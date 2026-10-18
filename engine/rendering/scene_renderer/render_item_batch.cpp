@@ -6,6 +6,8 @@ void RenderItemBatch::Clear() noexcept {
     frameSerial_ = 0;
     items_.clear();
     staticMeshItems_.clear();
+    shadowCasterItems_.clear();
+    shadowCasterBounds_.clear();
     skinnedMeshItems_.clear();
     particleItems_.clear();
     terrainPatchItems_.clear();
@@ -31,6 +33,21 @@ void RenderItemBatch::AddStaticMeshItem(RenderItem item) {
 
 auto RenderItemBatch::GetItems() const noexcept -> std::span<const RenderItem> {
     return items_;
+}
+
+void RenderItemBatch::AddShadowCasterItem(RenderItem item, math::AABB worldBounds) {
+    item.kind = RenderItemKind::StaticMesh;
+    item.queue = RenderQueue::ShadowCaster;
+    shadowCasterItems_.push_back(item);
+    shadowCasterBounds_.push_back(worldBounds);
+}
+
+auto RenderItemBatch::GetShadowCasterBounds() const noexcept -> std::span<const math::AABB> {
+    return shadowCasterBounds_;
+}
+
+auto RenderItemBatch::GetShadowCasterItems() const noexcept -> std::span<const RenderItem> {
+    return shadowCasterItems_;
 }
 
 auto RenderItemBatch::GetStaticMeshItems() const noexcept -> std::span<const RenderItem> {

@@ -353,6 +353,9 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
          "Scene action is unavailable"},
         {"duct.command.create.mesh.box", "Box", "", &SceneEditCoordinator::CanCreateBox,
          &SceneEditCoordinator::CreateBox, "Scene action is unavailable"},
+        {"duct.command.create.light.directional", "Directional", "",
+         &SceneEditCoordinator::CanCreateEmpty, &SceneEditCoordinator::CreateDirectionalLight,
+         "Scene action is unavailable"},
     };
     for (const auto& command : selectionCommands) {
         DUCT_TRY(

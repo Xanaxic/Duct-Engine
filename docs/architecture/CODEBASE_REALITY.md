@@ -476,3 +476,21 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 > E6 完成标准核实（§24，PR 10b audit；2026-06-24）已整体移入
 > [`docs/archive/editor-e6/e6-completion-audit.md`](../archive/editor-e6/e6-completion-audit.md)。
 > 归档内容保留当时结论，不代表当前 HEAD。
+
+### Directional shadow implementation
+
+Forward 支持显式开启的单方向光 4×1024 CSM；四个 Scene-owned shadow_depth_N pass 写独立 D32
+transient texture，scene_color/transparent 通过固定四元素 comparison sampler array 采样，默认关闭。
+透视使用 λ=.5 实用混合分割，正交均匀四级覆盖完整 near/far（允许负 near）。每级包围球含前一级
+blend 段，半径按固定 1/16 世界单位向上取整；光源旋转仅由光方向决定、网格原点固定在世界原点，
+球心按 2r/1024 对齐。上游 z 边界来自本帧全部投影者的真实世界 AABB 与接收球，下游来自接收球。
+ShadowUniforms 为 336 B，包含各级 texelWorld/depthRange；法线偏移沿插值几何法线，深度偏移按
+texelWorld/depthRange 换算，相邻级分别处理。DirectionalLight schema 2 偏移字段为 shadowDepthBias /
+shadowNormalOffset，texel 单位、默认 1 / 1，Inspector 提示 0–4 texels。GeometryPass 保留
+创建期 shader package 值，首次开启阴影不依赖创建期 ShaderLibrary 的生命周期。
+Editor 的 `Create → Light → Directional` 创建并选中带默认 DirectionalLight 的场景实体，
+支持撤销/重做与持久身份回读；在 Inspector 勾选 `Casts Shadow` 实时开启，保存场景后保留。
+Vulkan/D3D12 均支持 depth-only、OPAQUE vertex-only、MASK discard 和固定 descriptor array；数组
+逐元素写入、越界拒绝，D3D12 连续分配并追踪全部元素。数学与整条双后端投影图像回归见
+`test_csm_split_calculation.cpp`、`test_shadow_matrix_texel_snap.cpp`、`test_forward_transparency.cpp`。
+性能和 Sponza 视觉验收与实现分开记录于 `docs/reference/rendering/sponza-gpu-baseline.md`，不由构建成功推断。

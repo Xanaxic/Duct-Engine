@@ -90,7 +90,8 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | — | | | |
 | Mesh ▸ Box | | ✓ | `duct.command.create.mesh.box`；原点放置并选中新对象 |
 | Mesh ▸ Sphere / Cylinder / Plane / Capsule | | ○ | |
-| Light ▸ Directional / Point / Spot | | ○ | |
+| Light ▸ Directional | | ✓ | `duct.command.create.light.directional`；创建并选中，Inspector 中开启 Casts Shadow；支持撤销/重做 |
+| Light ▸ Point / Spot | | ○ | |
 | Camera | | ○ | |
 | — | | | |
 | Environment ▸ Sky / Reflection Probe | | ○ | |

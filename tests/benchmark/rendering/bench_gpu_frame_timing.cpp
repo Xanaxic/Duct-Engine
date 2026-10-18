@@ -55,6 +55,7 @@ using namespace duct;
 struct Options {
     std::string backend = "vulkan";
     std::string sample = "DamagedHelmet";
+    bool shadows = false;
     std::uint32_t width = 1920;
     std::uint32_t height = 1080;
     std::uint32_t warmupFrames = 120;
@@ -77,6 +78,12 @@ auto ParseOptions(int argc, char** argv) -> Result<Options> {
                 return Result<Options>::Err(ErrorCode::InvalidData, "Unknown benchmark backend",
                                             ErrorSubsystem::Rendering);
             }
+        } else if (key == "--shadows") {
+            if (value != "on" && value != "off") {
+                return Result<Options>::Err(ErrorCode::InvalidData, "--shadows requires on or off",
+                                            ErrorSubsystem::Rendering);
+            }
+            result.shadows = value == "on";
         } else if (key == "--out") {
             result.output = argv[index + 1];
         } else if (key == "--sample") {
@@ -203,7 +210,7 @@ struct SceneServices {
 };
 
 auto PopulateScene(app::EngineContext& context, const Content& content,
-                   const std::filesystem::path& directory, SceneServices& services)
+                   const std::filesystem::path& directory, SceneServices& services, bool shadows)
     -> Result<void> {
     DUCT_TRY(context.vfs->Mount({.virtualRoot = "/benchmark", .physicalRoot = directory}));
     DUCT_TRY_ASSIGN(auto mounted,
@@ -238,6 +245,7 @@ auto PopulateScene(app::EngineContext& context, const Content& content,
     DUCT_TRY_ASSIGN(auto light, context.sceneWorld->CreateEntity());
     DUCT_TRY_ASSIGN(auto lighting, context.world->AddComponent<scene::DirectionalLight>(light));
     lighting.get() = scene::DirectionalLight{};
+    lighting.get().castsShadow = shadows;
     DUCT_TRY_ASSIGN(auto environmentPath,
                     context.assetRegistry->GetPath(scene_renderer::kDefaultEnvironmentAssetId));
     DUCT_TRY_ASSIGN(auto environmentResource,
@@ -326,7 +334,8 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows) -> Resul
     summary
         << std::setprecision(12) << "backend=" << options.backend << " extent=" << options.width
         << 'x' << options.height << " frames=" << options.frames
-        << " warmup=" << options.warmupFrames << '\n'
+        << " shadows=" << (options.shadows ? "on" : "off") << " warmup=" << options.warmupFrames
+        << '\n'
         << "Scene: " << options.sample
         << " + DirectionalLight + kiara_1_dawn; fixed 600-frame orbit.\n"
         << "Requested present mode=Immediate; actual present mode=Immediate.\n"
@@ -391,7 +400,8 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
     desc.simulateMainWorld = false;
     desc.renderPathFactory =
         [&](app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
-        DUCT_TRY(PopulateScene(context.engine, content, temporary.Path(), services));
+        DUCT_TRY(
+            PopulateScene(context.engine, content, temporary.Path(), services, options.shadows));
         auto targetInfo = context.engine.rhiDevice->GetPresentationTargetInfo(
             context.engine.primaryPresentationTarget);
         if (targetInfo.IsErr()) {

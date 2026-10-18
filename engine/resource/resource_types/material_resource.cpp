@@ -90,6 +90,10 @@ auto MaterialResource::GetAlphaMode() const noexcept -> MaterialAlphaMode {
     return alphaMode_;
 }
 
+auto MaterialResource::IsShadowCaster() const noexcept -> bool {
+    return alphaMode_ == MaterialAlphaMode::Opaque || alphaMode_ == MaterialAlphaMode::Mask;
+}
+
 auto MaterialResource::GetAlphaCutoff() const noexcept -> float {
     return alphaCutoff_;
 }

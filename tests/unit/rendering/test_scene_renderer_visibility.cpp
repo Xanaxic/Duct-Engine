@@ -132,6 +132,33 @@ TEST(SceneRendererVisibility, MeshRendererVisibleFalseStillSkips) {
     EXPECT_EQ(renderer.GetFrameMetrics().hiddenEntityCount, 1U);
 }
 
+TEST(SceneRendererVisibility, CameraCulledOpaqueRemainsShadowCasterOnlyWhenRequested) {
+    SceneRendererVisFixture f;
+    f.world.GetComponent<duct::scene::Transform>(f.entity).Unwrap().get().position = {11, 7, -3};
+    f.world.GetComponent<duct::scene::TransformDirty>(f.entity).Unwrap().get().value = true;
+    duct::tests::scene::QueueTransformDirty(f.world, f.entity);
+    duct::scene::ComputeWorldTransforms(f.world).OnUpdate();
+    duct::scene_renderer::ViewCullingResult culling;
+    StampCulled(culling, f.entity, false);
+    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets);
+    ASSERT_TRUE(
+        renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(f.world), culling, nullptr, true)
+            .IsOk());
+    const auto& batch = renderer.GetRenderItemBatch();
+    EXPECT_TRUE(batch.GetItems().empty());
+    ASSERT_EQ(batch.GetShadowCasterItems().size(), 1U);
+    ASSERT_EQ(batch.GetShadowCasterBounds().size(), 1U);
+    EXPECT_EQ(batch.GetShadowCasterBounds()[0].min, (float3{11, 7, -3}));
+    EXPECT_EQ(batch.GetShadowCasterBounds()[0].max, (float3{12, 8, -3}));
+    EXPECT_EQ(batch.GetShadowCasterItems()[0].visibility,
+              duct::scene_renderer::VisibilityClassification::Culled);
+    EXPECT_EQ(batch.GetShadowCasterItems()[0].queue,
+              duct::scene_renderer::RenderQueue::ShadowCaster);
+    ASSERT_TRUE(renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(f.world), culling).IsOk());
+    EXPECT_TRUE(batch.GetShadowCasterItems().empty());
+    EXPECT_TRUE(batch.GetShadowCasterBounds().empty());
+}
+
 } // namespace
 
 TEST(SceneRendererVisibility, RecycledBatchStorageDoesNotMutateFrozenCopies) {

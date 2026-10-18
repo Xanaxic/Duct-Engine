@@ -9,7 +9,11 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
     uint4 environmentFlags;
 };
 
+#ifdef DUCT_CSM
+cbuffer ModelPushConstant : register(b0, space4) {
+#else
 cbuffer ModelPushConstant : register(b0, space3) {
+#endif
     float4x4 model;
 };
 

@@ -543,6 +543,47 @@ TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
     ASSERT_EQ(found, 1u);
 }
 
+TEST(SceneSerializer, DirectionalLightSchemaOneLoadsWithShadowsDisabled) {
+    core::TypeRegistry registry;
+    scene::Serializer serializer(registry);
+    ecs::World world;
+    scene::World sceneWorld(world);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = *sceneWorld.GetSceneId(entity);
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk());
+    auto current = registry.GetComponentType(scene::DirectionalLight::StaticTypeHash());
+    ASSERT_TRUE(current.IsOk());
+    auto schemaOne = current.Unwrap().get();
+    schemaOne.schemaVersion = 1;
+    std::erase_if(schemaOne.properties, [](const auto& property) { return property.version > 1; });
+    ASSERT_EQ(schemaOne.properties.size(), 4U);
+    core::TypeRegistry schemaOneRegistry;
+    ASSERT_TRUE(schemaOneRegistry.RegisterComponent(std::move(schemaOne)).IsOk());
+    scene::DirectionalLight light;
+    light.intensity = 3.25F;
+    serial::BinaryWriter writer(schemaOneRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&light, scene::DirectionalLight::StaticTypeHash()).IsOk());
+    auto payload = writer.EndDocument();
+    ASSERT_TRUE(payload.IsOk());
+    auto bytes = AppendRecord(std::move(saved).Unwrap(), id,
+                              scene::DirectionalLight::StaticTypeHash(), 1, payload.Unwrap());
+    ecs::World restored;
+    scene::World restoredScene(restored);
+    auto loaded = serializer.Load(restoredScene, bytes);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    EXPECT_FALSE(loaded.Unwrap().HasUnknownComponents());
+    auto restoredEntity = restoredScene.FindBySceneId(id);
+    ASSERT_TRUE(restoredEntity.has_value());
+    const auto* restoredLight = restored.TryGetComponent<scene::DirectionalLight>(*restoredEntity);
+    ASSERT_NE(restoredLight, nullptr);
+    EXPECT_FALSE(restoredLight->castsShadow);
+    EXPECT_FLOAT_EQ(restoredLight->intensity, 3.25F);
+    EXPECT_FLOAT_EQ(restoredLight->shadowDepthBias, 1.0F);
+    EXPECT_FLOAT_EQ(restoredLight->shadowNormalOffset, 1.0F);
+}
+
 TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
     core::TypeRegistry typeRegistry;
     ecs::World world;

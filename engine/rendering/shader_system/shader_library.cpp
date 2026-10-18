@@ -305,7 +305,7 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             continue;
         }
         if (parts[0] == "resource") {
-            if (parts.size() != 9) {
+            if (parts.size() != 9 && parts.size() != 10) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "invalid resource row at line " +
                                                 std::to_string(lineNumber),
@@ -318,7 +318,10 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             auto slot = ParseU32(parts[6], "resource slot");
             auto type = ParseBindingType(parts[7]);
             auto stages = ParseStageMask(parts[8]);
-            if (slot.IsErr() || type.IsErr() || stages.IsErr()) {
+            auto count = parts.size() == 10 ? ParseU32(parts[9], "resource count")
+                                            : Result<std::uint32_t>::Ok(1);
+            if (slot.IsErr() || type.IsErr() || stages.IsErr() || count.IsErr() ||
+                count.Unwrap() == 0) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "invalid shader resource binding row",
                                             duct::ErrorSubsystem::Rendering);
@@ -329,7 +332,7 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
                 .slot = slot.Unwrap(),
                 .type = type.Unwrap(),
                 .stages = stages.Unwrap(),
-                .count = 1,
+                .count = count.Unwrap(),
             };
             bool applied = false;
             const Id id{parts[1]};

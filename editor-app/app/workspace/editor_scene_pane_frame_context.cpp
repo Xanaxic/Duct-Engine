@@ -177,6 +177,7 @@ auto ScenePaneFrameContext::DrawInspector(const PaneDrawContext& context) const 
     auto desc = pane.surface;
     desc.rect = ContentRect(context.contentRect);
     desc.interactionEnabled = context.interactionEnabled;
+    desc.tooltipCanvas = &context.foregroundCanvas;
     DUCT_TRY_ASSIGN(auto result, inspector::Draw(context.canvas, context.dguiContext, desc));
     AppendIntents(frame.get().intents.inspector, std::move(result.intents));
     frame.get().intents.inspectorOwner = result.owner;

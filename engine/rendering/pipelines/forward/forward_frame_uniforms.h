@@ -6,6 +6,7 @@
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -24,6 +25,21 @@ struct alignas(16) FrameUniforms {
     duct::math::float4 lightColorAmbient{};
     std::uint32_t environmentFlags[4]{};
 };
+
+struct alignas(16) ShadowUniforms {
+    std::array<math::float4x4, 4> shadowMatrix{};
+    math::float4 splitDepth{};
+    math::float4 texelWorld{};
+    math::float4 depthRange{};
+    math::float4 viewForwardNear{};
+    math::float4 offsetsBlend{};
+};
+static_assert(sizeof(ShadowUniforms) == 336);
+static_assert(offsetof(ShadowUniforms, splitDepth) == 256);
+static_assert(offsetof(ShadowUniforms, texelWorld) == 272);
+static_assert(offsetof(ShadowUniforms, depthRange) == 288);
+static_assert(offsetof(ShadowUniforms, viewForwardNear) == 304);
+static_assert(offsetof(ShadowUniforms, offsetsBlend) == 320);
 
 #if defined(_MSC_VER)
 #pragma warning(pop)

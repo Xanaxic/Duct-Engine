@@ -79,7 +79,7 @@ constexpr Description kMeshes[]{
     {"Capsule", "duct.command.create.mesh.capsule", true},
 };
 constexpr Description kLights[]{
-    {"Directional", "duct.command.create.light.directional", true},
+    {"Directional", "duct.command.create.light.directional"},
     {"Point", "duct.command.create.light.point", true},
     {"Spot", "duct.command.create.light.spot", true},
 };
@@ -92,7 +92,7 @@ constexpr Description kCreateItems[]{
     {"Empty Child", "duct.command.create.empty_child"},
     kSeparator,
     {"Mesh", {}, false, kMeshes},
-    {"Light", {}, true, kLights},
+    {"Light", {}, false, kLights},
     {"Camera", "duct.command.create.camera", true},
     kSeparator,
     {"Environment", {}, true, kEnvironment},

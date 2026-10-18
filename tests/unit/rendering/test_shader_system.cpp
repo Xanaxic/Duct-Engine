@@ -36,6 +36,24 @@ constexpr std::string_view kSpirvMagicSha256 =
 constexpr std::string_view kDxbcTestSha256 =
     "178f669166308fb53d9cac1fb6f2350675bae55f9fb473cfcca8bc0e9282dc30";
 
+TEST(ShaderLibrary, ShadowSamplerArrayReflectionHasFourElementsOnBothBackends) {
+    auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+    const VariantKey key{
+        .shader = {"scene_renderer.forward"}, .variant = "shadowed", .entryPoint = {"main"}};
+    for (const auto backend : {rhi::Backend::Vulkan, rhi::Backend::D3D12}) {
+        auto package = library.Unwrap().FindVariantStage(key, Stage::Fragment, backend);
+        ASSERT_TRUE(package.IsOk()) << package.GetError().Message();
+        const auto& bindings = package.Unwrap().reflection.resources;
+        const auto array = std::find_if(bindings.begin(), bindings.end(), [](const auto& binding) {
+            return binding.name == "uShadowMaps";
+        });
+        ASSERT_NE(array, bindings.end());
+        EXPECT_EQ(array->count, 4U);
+        EXPECT_EQ(array->type, rhi::BindingType::CombinedImageSampler);
+    }
+}
+
 TEST(ShaderLibrary, RejectsAmbiguousVariantLookupWithoutStage) {
     auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
     ASSERT_TRUE(library.IsOk()) << library.GetError().Message();

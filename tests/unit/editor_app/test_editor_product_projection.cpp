@@ -37,6 +37,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
@@ -3586,6 +3587,38 @@ TEST_F(EditorCommandMenusTest, CreateMeshBoxMenuSelectsOriginBoxAndUndoesOnce) {
     ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
     EXPECT_EQ(sceneWorld.EntityCount(), 0U);
     EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 0U);
+}
+
+TEST_F(EditorCommandMenusTest, CreateDirectionalLightMenuSelectsLightAndSupportsUndoRedo) {
+    ASSERT_EQ(sceneWorld.EntityCount(), 0U);
+    RunProductFrame();
+    ClickProductTarget("editor.product.main_menu.Create.popup.trigger");
+    HoverProductTarget("editor.product.main_menu.Create.popup.item.Light");
+    ClickProductTarget("editor.product.main_menu.Create.popup.group.Light.item."
+                       "duct.command.create.light.directional");
+    ASSERT_EQ(sceneWorld.EntityCount(), 1U);
+    const auto& selection = domain.EditContext().selection;
+    ASSERT_TRUE(selection.primary.has_value());
+    ASSERT_EQ(selection.selected.size(), 1U);
+    EXPECT_EQ(selection.selected.front(), *selection.primary);
+    const auto id = *sceneWorld.GetSceneId(*selection.primary);
+    EXPECT_EQ(sceneWorld.GetName(*selection.primary), "Directional Light");
+    const auto* light = world.TryGetComponent<scene::DirectionalLight>(*selection.primary);
+    ASSERT_NE(light, nullptr);
+    EXPECT_FALSE(light->castsShadow);
+    EXPECT_FLOAT_EQ(light->shadowDepthBias, 1.0F);
+    EXPECT_FLOAT_EQ(light->shadowNormalOffset, 1.0F);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    EXPECT_EQ(sceneWorld.EntityCount(), 0U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.redo");
+    const auto restored = sceneWorld.FindBySceneId(id);
+    ASSERT_TRUE(restored.has_value());
+    EXPECT_EQ(sceneWorld.GetName(*restored), "Directional Light");
+    ASSERT_NE(world.TryGetComponent<scene::DirectionalLight>(*restored), nullptr);
+    EXPECT_FALSE(world.TryGetComponent<scene::DirectionalLight>(*restored)->castsShadow);
 }
 
 TEST_F(EditorCommandMenusTest, SelectAllDeleteAndUndoUseTheAuthoredScene) {

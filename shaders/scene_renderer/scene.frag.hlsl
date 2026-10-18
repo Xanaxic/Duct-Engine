@@ -93,6 +93,10 @@ float2 TransformUv(PixelInput input, uint slot) {
                   dot(textureUvRows[slot * 2 + 1].xyz, uv));
 }
 
+#ifdef DUCT_CSM
+#include "shadow_sampling.hlsl"
+#endif
+
 float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const float4 albedoSample = albedoTexture.Sample(albedoSampler, TransformUv(input, 0));
     const float3 albedo = albedoSample.rgb * baseColorFactor.rgb * input.color.rgb;
@@ -105,12 +109,14 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     normalSample.xy *= emissiveAndNormalScale.w;
     normalSample = normalize(normalSample);
 
+    float3 geometricNormal = normalize(input.worldNormal);
     const float3x3 tbn =
         float3x3(normalize(input.worldTangent), normalize(input.worldBitangent),
-                 normalize(input.worldNormal));
+                 geometricNormal);
     float3 normal = normalize(mul(normalSample, tbn));
     if (!isFrontFace) {
         normal = -normal;
+        geometricNormal = -geometricNormal;
     }
 
     const float4 mr = metallicRoughnessTexture.Sample(metallicRoughnessSampler, TransformUv(input, 2));
@@ -177,6 +183,9 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     }
 
     const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, TransformUv(input, 4)).r, metallicRoughnessPadding.z);
+    #ifdef DUCT_CSM
+    direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir);
+#endif
     const float3 color = ambient * occlusion + direct + emissive;
     return float4(max(color, 0.0.xxx), alpha);
 }

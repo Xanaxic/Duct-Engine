@@ -3,6 +3,8 @@
 #include "render_item.h"
 #include "visibility_set.h"
 
+#include "engine/core/math/geometry.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -29,8 +31,11 @@ class RenderItemBatch {
     [[nodiscard]] auto GetFrameSerial() const noexcept -> std::uint64_t;
 
     void AddStaticMeshItem(RenderItem item);
+    void AddShadowCasterItem(RenderItem item, math::AABB worldBounds);
 
     [[nodiscard]] auto GetItems() const noexcept -> std::span<const RenderItem>;
+    [[nodiscard]] auto GetShadowCasterItems() const noexcept -> std::span<const RenderItem>;
+    [[nodiscard]] auto GetShadowCasterBounds() const noexcept -> std::span<const math::AABB>;
     [[nodiscard]] auto GetStaticMeshItems() const noexcept -> std::span<const RenderItem>;
     [[nodiscard]] auto GetSkinnedMeshItems() const noexcept -> std::span<const RenderItem>;
     [[nodiscard]] auto GetParticleItems() const noexcept -> std::span<const RenderItem>;
@@ -46,6 +51,8 @@ class RenderItemBatch {
     std::uint64_t frameSerial_ = 0;
     std::vector<RenderItem> items_;
     std::vector<RenderItem> staticMeshItems_;
+    std::vector<RenderItem> shadowCasterItems_;
+    std::vector<math::AABB> shadowCasterBounds_;
     std::vector<RenderItem> skinnedMeshItems_;
     std::vector<RenderItem> particleItems_;
     std::vector<RenderItem> terrainPatchItems_;

@@ -29,4 +29,20 @@ class CreateEntityCommand final : public editor_framework::ICommand {
     std::string initialName_{};
 };
 
+/// Creates a directional light with the component defaults and one persistent identity.
+/// Shadow editing then uses the same Inspector/property commands as loaded scene entities.
+class CreateDirectionalLightCommand final : public editor_framework::ICommand {
+  public:
+    CreateDirectionalLightCommand();
+
+    [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }
+
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Label() const -> std::string_view override;
+
+  private:
+    core::SceneEntityId entityId_{};
+};
+
 } // namespace duct::editor_documents

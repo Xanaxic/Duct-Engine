@@ -2246,7 +2246,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     duct::resource::Registry& registry, duct::ecs::World& world,
     duct::scene::ComputeWorldTransforms& computeWorldTransforms,
     duct::camera::CameraSystem& cameraSystem, std::uint32_t expectedVisibleEntities,
-    float focusDistance, RealModelCaptureImage& capturedImage,
+    float auxiliaryViewDistance, RealModelCaptureImage& capturedImage,
     duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight})
     -> duct::Result<void> {
     (void)window;
@@ -2428,9 +2428,9 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             (void)jobSystem.Shutdown();
             return configured;
         }
-        const std::array positions{duct::math::float3{0, focusDistance, 0},
-                                   duct::math::float3{0, 0, focusDistance},
-                                   duct::math::float3{focusDistance, 0, 0}};
+        const std::array positions{duct::math::float3{0, auxiliaryViewDistance, 0},
+                                   duct::math::float3{0, 0, auxiliaryViewDistance},
+                                   duct::math::float3{auxiliaryViewDistance, 0, 0}};
         const auto position = perspective ? positions[1] : positions[axis];
         const auto up =
             !perspective && axis == 0 ? duct::math::float3{0, 0, -1} : duct::math::float3{0, 1, 0};
@@ -2445,7 +2445,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             static_cast<float>(extent.width / 2) / static_cast<float>(extent.height);
         const float verticalFov =
             2.0F * duct::math::Atan(1.0F / std::abs(fixedView.projectionMatrix.m[1][1]));
-        const float halfHeight = focusDistance * duct::math::Tan(verticalFov * 0.5F);
+        const float halfHeight = auxiliaryViewDistance * duct::math::Tan(verticalFov * 0.5F);
         auto projection =
             perspective ? duct::math::float4x4::TryPerspective(verticalFov, aspect, 0.1F, 100.0F)
                         : duct::Result<duct::math::float4x4>::Ok(duct::math::float4x4::Ortho(
@@ -2903,6 +2903,9 @@ struct RealModelCamera {
 struct RealModelImageSettings {
     duct::render::Extent2D extent{kRealModelCaptureWidth, kRealModelCaptureHeight};
     std::optional<RealModelCamera> camera;
+    bool shadows = false;
+    float shadowDepthBias = duct::scene::DirectionalLight{}.shadowDepthBias;
+    float shadowNormalOffset = duct::scene::DirectionalLight{}.shadowNormalOffset;
 };
 
 // GTest fatal assertions stay in a void recording body; both callers receive the owned image.
@@ -3090,7 +3093,8 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         const auto& bounds = loadedMesh.GetBoundingBox();
         const auto boundsCenter = duct::math::Center(bounds);
         const auto boundsRadius = (std::max)(duct::math::Length(duct::math::Extents(bounds)), 0.5F);
-        auto cameraDistance = boundsRadius * 3.25F;
+        const float auxiliaryViewDistance = boundsRadius * 3.25F;
+        auto cameraDistance = auxiliaryViewDistance;
         duct::math::float3 cameraPosition{0, 0, cameraDistance};
         duct::math::float3 cameraTarget{};
         auto cameraRotation = duct::math::Quat::Identity();
@@ -3178,6 +3182,9 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         {
             duct::scene::DirectionalLight light;
             light.directionTowardLight = {0.35F, 0.8F, 0.45F};
+            light.castsShadow = settings.shadows;
+            light.shadowDepthBias = settings.shadowDepthBias;
+            light.shadowNormalOffset = settings.shadowNormalOffset;
             light.intensity = 4.0F;
             light.ambientStrength = 0.12F;
             EXPECT_TRUE(
@@ -3219,7 +3226,8 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         ASSERT_TRUE(captureStarted.IsOk()) << captureStarted.GetError().Message();
         auto forwardRuntimeResult = RenderForwardRealModelGoldenFrames(
             platform, window, device, primaryTarget, gpuRuntime, vfs, assetRegistry, registry,
-            world, cwt, camSys, 1, cameraDistance, forwardCapture, settings.extent);
+            world, cwt, camSys, 1, (std::max)(cameraDistance, auxiliaryViewDistance),
+            forwardCapture, settings.extent);
         ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
         PrintUploadSubmissionDiagnostics(gpuRuntime);
         const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
@@ -3240,7 +3248,10 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
                      << cameraTarget.x << ',' << cameraTarget.y << ',' << cameraTarget.z
                      << "],\"sourceBoundsCenter\":[" << boundsCenter.x << ',' << boundsCenter.y
                      << ',' << boundsCenter.z << "],\"near\":" << cameraNear
-                     << ",\"far\":" << cameraFar << "}\n";
+                     << ",\"far\":" << cameraFar
+                     << ",\"shadows\":" << (settings.shadows ? "true" : "false")
+                     << ",\"depthBiasTexels\":" << settings.shadowDepthBias
+                     << ",\"normalOffsetTexels\":" << settings.shadowNormalOffset << "}\n";
         forwardCapture.cameraRecord = cameraRecord.str();
     };
     render();
@@ -4175,10 +4186,22 @@ TEST_P(RealModelComparison, RendersForwardPng) {
                                                             auto& gpuRuntime, const auto& sample,
                                                             auto* evidence) {
         const auto camera = ReadEnvString("DUCT_REAL_MODEL_CAMERA");
-        if (!camera.empty() && camera != "front" && camera != "oblique") {
-            FAIL() << "DUCT_REAL_MODEL_CAMERA must be front or oblique";
+        if (!camera.empty() && camera != "front" && camera != "oblique" && camera != "interior" &&
+            camera != "courtyard" && camera != "atrium") {
+            FAIL() << "Unknown DUCT_REAL_MODEL_CAMERA preset";
         }
         RealModelImageSettings settings;
+        settings.shadows = ReadEnvString("DUCT_REAL_MODEL_SHADOWS") == "on";
+        settings.shadowDepthBias =
+            static_cast<float>(ReadEnvInt("DUCT_REAL_MODEL_SHADOW_DEPTH_MILLITEXELS",
+                                          static_cast<int>(settings.shadowDepthBias * 1000), 0,
+                                          16000)) /
+            1000.0F;
+        settings.shadowNormalOffset =
+            static_cast<float>(ReadEnvInt("DUCT_REAL_MODEL_SHADOW_NORMAL_MILLITEXELS",
+                                          static_cast<int>(settings.shadowNormalOffset * 1000), 0,
+                                          16000)) /
+            1000.0F;
         settings.extent = {
             static_cast<std::uint32_t>(ReadEnvInt("DUCT_REAL_MODEL_CAPTURE_WIDTH", 512, 16, 4096)),
             static_cast<std::uint32_t>(
@@ -4189,10 +4212,17 @@ TEST_P(RealModelComparison, RendersForwardPng) {
         settings.camera->fovY = static_cast<float>(ReadEnvInt("DUCT_REAL_MODEL_CAMERA_FOV_DEGREES",
                                                               kComparisonFovYDegrees, 1, 175)) *
                                 duct::math::kPi / 180.0F;
-        if (camera.empty() && sample.name == "Sponza") {
-            // Low, upward view on the open courtyard centerline, relative to the bounds center.
-            const duct::math::float3 eye{7.0F, -4.2F, 0.0F};
+        if (sample.name == "Sponza" && (camera.empty() || camera == "interior" ||
+                                        camera == "courtyard" || camera == "atrium")) {
+            duct::math::float3 eye{7.0F, -4.2F, 0.0F};
             settings.camera->target = {-9.0F, -1.8F, 0.0F};
+            if (camera == "interior") {
+                eye = {9, -4.4F, 3.7F};
+                settings.camera->target = {-9, -4.4F, 3.7F};
+            } else if (camera == "atrium") {
+                eye = {0, -4.0F, 0};
+                settings.camera->target = {0, 4.0F, 0.5F};
+            }
             const auto direction = settings.camera->target - eye;
             settings.camera->forward = duct::math::Normalize(direction);
             settings.camera->distance = duct::math::Length(direction);

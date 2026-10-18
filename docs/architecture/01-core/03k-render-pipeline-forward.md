@@ -59,6 +59,46 @@ Back/None × CounterClockwise/Clockwise。单面 Back、双面 None；world 3×3
 emissiveFactor 可大于 1；导入器把 KHR_materials_emissive_strength 乘入该因子。
 KHR_materials_transmission 不支持，导入通过 sidecar warning 明确报告。
 
+## Directional CSM
+
+`DirectionalLight.castsShadow` 显式开启单方向光阴影，默认 false；旧 v1 光源载入时维持关闭。
+`RenderSceneSource` 仍拥有 CPU 提取；光源开启时额外收集未被作者隐藏的 OPAQUE/MASK caster，
+包含相机视锥外对象，独立于原 scene color 可见项。`MaterialResource::IsShadowCaster()` 排除 BLEND。
+`PipelineInstance::PrepareGpuFrame` 计算四级 CSM；缺相机、无有效单方向光或 Wireframe 时不注册阴影。
+
+- 固定四张 1024×1024 D32_SFloat transient texture：`shadow_map_cascade_0/1/2/3`。
+- `shadow_depth_N/<OutputId>`（Owner=Scene）先写深度；scene_color 与 scene_transparent 读取全部四张。
+  附件 clear=1、store=Store；FrameGraph 独占 DepthWrite→ShaderRead 转换，回调使用 External policy。
+- `CascadedShadowManager` 对透视用算术混合 split（λ=.5），对正交用均匀四级并覆盖完整带符号
+  near/far 区间。每级包含前一级末端 15% blend 段，在相机空间取八角点包围球，半径按固定
+  1/16 世界单位向上取整。为球心取最近 texel 时仍覆盖全部角点，取整前预留半 texel 余量。
+  光源视图只有由光方向决定的旋转，网格原点固定在世界原点；球心 XY 取最近的
+  `texelWorld=2r/1024` 网格点，XY 比例不受相机位置和朝向影响。
+  RenderItemBatch 随本帧 caster 列表发布各 submesh 经 worldFromLocal 变换的真实世界 AABB；
+  light-space 上游边界取这些包围盒与接收球的更上游者，下游边界取接收球下游端，
+  不再使用固定上游距离。无 caster 时用接收球自身 z 范围。
+- OPAQUE 深度 PSO 无 fragment；MASK 保留 albedo UV0/1、变换、base factor、vertex alpha 和 cutoff。
+  cull/front-face 延续材质双面与镜像世界矩阵规则。阴影只调制直接光，IBL/ambient/emissive 不变。
+- GeometryPass 在创建期持有所需四份 shader package 的值，创建期 ShaderLibrary 可立即销毁；
+  开启阴影时才创建相应 RHI shader/layout/PSO，不保留创建参数的借用指针。
+  关闭时仍使用原 `standard_pbr` shader/layout。
+  原 FrameUniforms ABI 保持 192 B。ShadowUniforms 为 336 B：4×matrix（0）、splits（256）、
+  texelWorld（272）、depthRange（288）、view-forward/near（304）、depth/normal/blend（320）。
+  Shadow group 位于 set/space 3：UBO 0、
+  comparison sampler array 1/count 4；scene model push 在 D3D12 space 4。
+- MaterialBindings 按 OutputId × 实际 RHI frameSlot 持有 shadow UBO/bind group，在该 slot 退休并
+  physicalize 后更新；四个数组元素均初始化再绑定。移除 view 后随最后提交 token 退休；sampler 经
+  GPU Runtime Acquire/Release 生命周期管理。不存在 descriptor frame scope 自动释放假设。
+- depth bias 与 normal offset 均以 texel 为单位，默认 1 / 1；三机位静态偏移对照见 R2 规格 §2.5，
+  连续运动与接触质量仍需用户人工验收。
+  采样位置沿插值顶点几何法线（背面翻转，不使用法线贴图结果）移动
+  `normalOffset * texelWorld[c] * (1-saturate(N·L))`；比较深度再减去
+  `depthBias * texelWorld[c] / depthRange[c]`。blend 时相邻两级各自换算，使用 linear comparison
+  的四邻 texel 硬件 PCF。Inspector 只在开启后显示两项数值，提示 0–4 texels；步长 .05、两位小数，
+  提示范围不作为静默 clamp。
+- 非有限/负偏移、无效 caster 包围盒、不可逆相机、非法裁剪区间、shader/descriptor/资源分配及录制失败沿 Result
+  返回原根因并结束本帧，不静默关闭阴影或降低级数/分辨率；构图/物理化失败仍遵守原帧事务回滚。
+
 ## 依赖
 
 - `render-core`：pipeline id, instance lifecycle contexts, frame context and render frame snapshot.

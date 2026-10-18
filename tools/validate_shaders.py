@@ -122,13 +122,19 @@ def ParseGlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
     """Return (declared sampler/uniform names per (descriptor set, binding), push constant names)."""
     declared: dict[tuple[int, int], set[str]] = {}
     push_blocks: set[str] = set()
-    text = source.read_text(encoding="utf-8")
+    def ReadSource(path: Path) -> str:
+        text = path.read_text(encoding="utf-8")
+        return re.sub(r'^\s*#include\s+"([^"\n]+)"\s*$',
+                      lambda match: ReadSource(path.parent / match.group(1)),
+                      text, flags=re.MULTILINE)
+
+    text = ReadSource(source)
     for match in GLSL_LAYOUT_BINDING_RE.finditer(text):
         descriptor_set = int(match.group(1))
         binding = int(match.group(2))
         name = None
         for token in match.group(3).replace("{", " ").replace(";", " ").split():
-            clean = token.strip(",()[]")
+            clean = token.strip(",()[]").split("[", 1)[0]
             if not clean or clean in GLSL_DECLARATION_QUALIFIERS:
                 continue
             if GLSL_DECLARATION_TYPES_RE.match(clean):
@@ -517,10 +523,12 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
             packages.add((package_id, variant, stage))
             continue
         if row == "resource":
-            if len(parts) != 9:
-                issues.append(f"{manifest}:{line_number}: resource row must have 9 fields")
+            if len(parts) not in (9, 10):
+                issues.append(f"{manifest}:{line_number}: resource row must have 9 or 10 fields")
                 continue
-            _, package_id, variant, stage, group, name, slot, resource_type, stages = parts
+            _, package_id, variant, stage, group, name, slot, resource_type, stages = parts[:9]
+            if len(parts) == 10 and (not parts[9].isdecimal() or int(parts[9]) == 0):
+                issues.append(f"{manifest}:{line_number}: resource count must be positive")
             if (package_id, variant, stage) not in packages:
                 issues.append(
                     f"{manifest}:{line_number}: resource references missing package stage")

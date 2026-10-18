@@ -32,42 +32,17 @@ namespace {
 
 constexpr log::Category kLogCategory{"ForwardMaterialBindings"};
 
-void RetireBufferOrFatal(gpu_runtime::Runtime* gpuRuntime, rhi::BufferHandle handle,
-                         const char* debugName) noexcept {
-    if (!handle.IsValid()) {
+template <class Handle>
+void RetireOrFatal(gpu_runtime::Runtime* gpuRuntime, Handle handle,
+                   const char* debugName) noexcept {
+    if (!handle.IsValid())
         return;
-    }
-    if (gpuRuntime == nullptr) {
-        Fatal("ForwardMaterialBindings",
-              "Forward material bindings: missing GpuRuntime for resource retirement");
-    }
-    if (gpuRuntime->GetDevice().IsDeviceLost()) {
-        // Device-lost abandonment: the record is dropped by the caller without a completion token.
+    DUCT_ASSERT(gpuRuntime != nullptr, "Forward bindings require a resource owner");
+    if (gpuRuntime->GetDevice().IsDeviceLost())
         return;
-    }
     auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime, handle, debugName);
-    if (retired.IsErr()) {
+    if (retired.IsErr())
         Fatal("ForwardMaterialBindings", retired.GetError().Message());
-    }
-}
-
-void RetireBindGroupOrFatal(gpu_runtime::Runtime* gpuRuntime, rhi::BindGroupHandle handle,
-                            const char* debugName) noexcept {
-    if (!handle.IsValid()) {
-        return;
-    }
-    if (gpuRuntime == nullptr) {
-        Fatal("ForwardMaterialBindings",
-              "Forward material bindings: missing GpuRuntime for resource retirement");
-    }
-    if (gpuRuntime->GetDevice().IsDeviceLost()) {
-        // Device-lost abandonment: the record is dropped by the caller without a completion token.
-        return;
-    }
-    auto retired = gpu_runtime::RetireAfterCompletedWork(*gpuRuntime, handle, debugName);
-    if (retired.IsErr()) {
-        Fatal("ForwardMaterialBindings", retired.GetError().Message());
-    }
 }
 
 auto ResolveTexture(resource::AssetRegistry& assets, resource::Registry& resources,
@@ -318,10 +293,22 @@ void MaterialBindings::Destroy() noexcept {
     }
     const bool deviceLost = device_->IsDeviceLost();
     for (auto& [id, binding] : frameBindings_) {
-        RetireBindGroupOrFatal(gpuRuntime_, binding.bindGroup, "scene_frame_binding_destroy");
-        RetireBufferOrFatal(gpuRuntime_, binding.ubo, "scene_frame_uniforms_destroy");
+        RetireOrFatal(gpuRuntime_, binding.bindGroup, "scene_frame_binding_destroy");
+        RetireOrFatal(gpuRuntime_, binding.ubo, "scene_frame_uniforms_destroy");
     }
     frameBindings_.clear();
+    for (auto& [id, slots] : shadowBindings_) {
+        for (auto& binding : slots) {
+            RetireOrFatal(gpuRuntime_, binding.bindGroup, "shadow_binding_destroy");
+            RetireOrFatal(gpuRuntime_, binding.ubo, "shadow_uniforms_destroy");
+        }
+    }
+    shadowBindings_.clear();
+    RetireOrFatal(gpuRuntime_, shadowSampler_, "shadow_sampler_destroy");
+    shadowSampler_.Reset();
+    if (!deviceLost)
+        device_->DestroyBindGroupLayout(shadowLayout_);
+    shadowLayout_.Reset();
     if (!deviceLost) {
         if (frameBindGroupLayout_.IsValid()) {
             device_->DestroyBindGroupLayout(frameBindGroupLayout_);
@@ -347,6 +334,22 @@ auto MaterialBindings::FrameBindGroup(const render::OutputId& outputId) const no
 
 auto MaterialBindings::RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
     -> Result<void> {
+    const auto shadows = shadowBindings_.find(outputId.value);
+    if (shadows != shadowBindings_.end()) {
+        if (!device_->IsDeviceLost()) {
+            for (auto& binding : shadows->second) {
+                if (binding.bindGroup.IsValid()) {
+                    DUCT_TRY(gpuRuntime_->RetireBindGroup(binding.bindGroup, token));
+                    binding.bindGroup.Reset();
+                }
+                if (binding.ubo.IsValid()) {
+                    DUCT_TRY(gpuRuntime_->RetireBuffer(binding.ubo, token));
+                    binding.ubo.Reset();
+                }
+            }
+        }
+        shadowBindings_.erase(shadows);
+    }
     const auto it = frameBindings_.find(outputId.value);
     if (it == frameBindings_.end()) {
         return Result<void>::Ok();
@@ -444,6 +447,73 @@ auto MaterialBindings::UploadFrameUniforms(const render::OutputId& outputId,
             .debugName = "forward_frame_ubo",
         })
         .AndThen([&](auto token) { return gpuRuntime_->ConsumeUpload(token); });
+}
+
+auto MaterialBindings::EnsureShadowLayout(const shader::PipelineLayoutDescriptor& layout)
+    -> Result<void> {
+    if (shadowLayout_.IsValid())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(auto group, FindLayoutGroup(layout, "Shadow"));
+    rhi::SamplerDesc sampler;
+    sampler.minFilter = rhi::FilterMode::Linear;
+    sampler.magFilter = rhi::FilterMode::Linear;
+    sampler.addressU = sampler.addressV = sampler.addressW = rhi::AddressMode::ClampToEdge;
+    sampler.enableCompare = true;
+    sampler.compareOp = rhi::CompareOp::LessOrEqual;
+    sampler.debugName = "shadow_compare";
+    DUCT_TRY_ASSIGN(shadowSampler_, gpuRuntime_->AcquireSampler(sampler));
+    DUCT_TRY_ASSIGN(shadowLayout_, CreateBindGroupLayout(*device_, *group, "shadow_layout"));
+    return Result<void>::Ok();
+}
+
+auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
+                                            rhi::FrameResourceContext frameResource,
+                                            const ShadowUniforms& uniforms,
+                                            std::span<const rhi::TextureHandle, 4> textures)
+    -> Result<rhi::BindGroupHandle> {
+    DUCT_ASSERT(frameResource.frameSlot < frameResource.framesInFlight,
+                "Invalid acquired frame slot");
+    auto& slots = shadowBindings_[outputId.value];
+    if (slots.size() < frameResource.framesInFlight)
+        slots.resize(frameResource.framesInFlight);
+    auto& binding = slots[frameResource.frameSlot];
+    const auto range = AlignUniformBindingRange(*device_, sizeof(ShadowUniforms));
+    if (!binding.ubo.IsValid()) {
+        DUCT_TRY_ASSIGN(binding.ubo,
+                        gpuRuntime_->CreateBuffer({.size = range,
+                                                   .usage = rhi::BufferUsage::Uniform,
+                                                   .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                                   .debugName = "shadow_uniforms"}));
+    }
+    if (!binding.bindGroup.IsValid()) {
+        DUCT_TRY_ASSIGN(binding.bindGroup, gpuRuntime_->AllocateBindGroup(
+                                               {.layout = shadowLayout_,
+                                                .scope = gpu_runtime::DescriptorScope::Global,
+                                                .kind = gpu_runtime::DescriptorKind::SampledTexture,
+                                                .debugName = "shadow_binding"}));
+    }
+    // Physicalization follows acquisition of this retired frame slot. Its descriptors may now
+    // change.
+    std::array<rhi::BindGroupWrite, 5> writes{};
+    writes[0] = {.bindGroup = binding.bindGroup,
+                 .binding = 0,
+                 .type = rhi::BindingType::UniformBuffer,
+                 .buffer = {.buffer = binding.ubo, .offset = 0, .range = range}};
+    for (std::uint32_t i = 0; i < 4; ++i) {
+        writes[i + 1] = {.bindGroup = binding.bindGroup,
+                         .binding = 1,
+                         .arrayElement = i,
+                         .type = rhi::BindingType::CombinedImageSampler,
+                         .image = {.texture = textures[i], .sampler = shadowSampler_}};
+    }
+    DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
+    DUCT_TRY_ASSIGN(auto uploaded,
+                    gpuRuntime_->UploadBuffer({.dst = binding.ubo,
+                                               .dstOffset = 0,
+                                               .data = std::as_bytes(std::span{&uniforms, 1}),
+                                               .debugName = "shadow_uniforms"}));
+    DUCT_TRY(gpuRuntime_->ConsumeUpload(uploaded));
+    return Result<rhi::BindGroupHandle>::Ok(binding.bindGroup);
 }
 
 } // namespace duct::render_pipeline_forward

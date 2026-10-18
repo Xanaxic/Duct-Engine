@@ -195,6 +195,7 @@ class MaterialResource : public Resource {
     [[nodiscard]] auto GetNormalScale() const noexcept -> float;
     [[nodiscard]] auto GetEmissiveFactor() const noexcept -> const duct::math::float3&;
     [[nodiscard]] auto GetAlphaMode() const noexcept -> MaterialAlphaMode;
+    [[nodiscard]] auto IsShadowCaster() const noexcept -> bool;
     [[nodiscard]] auto GetAlphaCutoff() const noexcept -> float;
     [[nodiscard]] auto IsDoubleSided() const noexcept -> bool;
 

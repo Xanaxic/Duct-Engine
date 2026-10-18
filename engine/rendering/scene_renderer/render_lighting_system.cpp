@@ -125,6 +125,9 @@ void RenderLightingSystem::OnUpdate() {
     }
 
     data.hasDirectionalLight = true;
+    data.castsShadow = light.castsShadow;
+    data.shadowDepthBias = light.shadowDepthBias;
+    data.shadowNormalOffset = light.shadowNormalOffset;
     data.status =
         clampedNegative ? RenderLightingStatus::InvalidLightData : RenderLightingStatus::Valid;
     data.directionTowardLight = normalizedDirection.Unwrap();

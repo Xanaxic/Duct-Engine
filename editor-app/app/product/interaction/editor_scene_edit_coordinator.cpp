@@ -695,6 +695,14 @@ auto SceneEditCoordinator::CreateBox() -> Result<void> {
     return CanCreateBox() ? PlaceBox({.worldPosition = {0, 0, 0}}) : Result<void>::Ok();
 }
 
+auto SceneEditCoordinator::CreateDirectionalLight() -> Result<void> {
+    if (!CanEditScene())
+        return Result<void>::Ok();
+    auto command = std::make_unique<editor_documents::CreateDirectionalLightCommand>();
+    const auto id = command->EntityId();
+    return Instantiate({.command = std::move(command), .selection = {id}});
+}
+
 auto SceneEditCoordinator::RenameEntity(core::SceneEntityId id, std::string name) -> Result<void> {
     if (!CanEditScene()) {
         return Result<void>::Err(ErrorCode::InvalidState, "Rename requires an editable scene",

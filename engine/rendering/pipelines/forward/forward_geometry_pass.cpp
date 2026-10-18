@@ -59,6 +59,14 @@ static constexpr std::array<rhi::VertexAttributeDesc, 6> kStaticVertexAttributes
     {.location = 5, .format = rhi::VertexFormat::Float32x4, .offset = 56},
 }};
 
+[[nodiscard]] auto IsReflectedTransform(const math::float4x4& model) noexcept -> bool {
+    const float determinant =
+        model.m[0][0] * (model.m[1][1] * model.m[2][2] - model.m[1][2] * model.m[2][1]) -
+        model.m[0][1] * (model.m[1][0] * model.m[2][2] - model.m[1][2] * model.m[2][0]) +
+        model.m[0][2] * (model.m[1][0] * model.m[2][1] - model.m[1][1] * model.m[2][0]);
+    return determinant < 0.0F;
+}
+
 struct WireframePushConstants {
     math::float4x4 model;
     math::float4 color;
@@ -141,7 +149,8 @@ static_assert(offsetof(WireframePushConstants, color) == 64);
 auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHandle pipelineLayout,
                                 std::span<const DrawCommand> draws, const ViewShading& shading,
                                 rhi::BindGroupHandle frameBindGroup,
-                                rhi::BindGroupHandle environmentBindGroup) -> Result<void> {
+                                rhi::BindGroupHandle environmentBindGroup,
+                                rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
     return std::visit(
         [&](const auto& mode) -> Result<void> {
             using Shading = std::decay_t<decltype(mode)>;
@@ -152,6 +161,9 @@ auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHand
                         DUCT_TRY(commandList.SetPipeline(draw.pipeline));
                         DUCT_TRY(commandList.SetBindGroup(0, pipelineLayout, frameBindGroup));
                         DUCT_TRY(commandList.SetBindGroup(2, pipelineLayout, environmentBindGroup));
+                        if (shadowBindGroup.IsValid()) {
+                            DUCT_TRY(commandList.SetBindGroup(3, pipelineLayout, shadowBindGroup));
+                        }
                         boundPipeline = draw.pipeline;
                     }
                 }
@@ -221,6 +233,21 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
     -> Result<std::unique_ptr<GeometryPass>> {
     auto pass = std::unique_ptr<GeometryPass>(new GeometryPass());
     pass->device_ = &device;
+    pass->baseLayouts_ = {frameLayout, materialLayout, environmentLayout};
+    // The creation-time library may be destroyed before the first shadow-enabled frame.
+    const auto find = [&](const char* id, const char* variant,
+                          shader::Stage stage) -> Result<shader::Package> {
+        const shader::VariantKey key{.shader = {id}, .variant = variant, .entryPoint = {"main"}};
+        return shaderLibrary.FindVariantStage(key, stage, device.GetBackend());
+    };
+    DUCT_TRY_ASSIGN(pass->shadowedVertexPackage_,
+                    find("scene_renderer.forward", "shadowed", shader::Stage::Vertex));
+    DUCT_TRY_ASSIGN(pass->shadowedFragmentPackage_,
+                    find("scene_renderer.forward", "shadowed", shader::Stage::Fragment));
+    DUCT_TRY_ASSIGN(pass->shadowDepthVertexPackage_,
+                    find("scene_renderer.shadow_depth", "default", shader::Stage::Vertex));
+    DUCT_TRY_ASSIGN(pass->shadowDepthMaskPackage_,
+                    find("scene_renderer.shadow_depth", "default", shader::Stage::Fragment));
 
     auto failError = [&device, &pass](Error error) -> Result<std::unique_ptr<GeometryPass>> {
         device.WaitIdle();
@@ -294,26 +321,24 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
 }
 
 auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
-                                       const math::float4x4& model) -> Result<rhi::PipelineHandle> {
-    const float determinant =
-        model.m[0][0] * (model.m[1][1] * model.m[2][2] - model.m[1][2] * model.m[2][1]) -
-        model.m[0][1] * (model.m[1][0] * model.m[2][2] - model.m[1][2] * model.m[2][0]) +
-        model.m[0][2] * (model.m[1][0] * model.m[2][1] - model.m[1][1] * model.m[2][0]);
-    const bool reflected = determinant < 0.0F;
+                                       const math::float4x4& model, bool shadowed)
+    -> Result<rhi::PipelineHandle> {
+    const bool reflected = IsReflectedTransform(model);
     const bool transparent = queue == scene_renderer::RenderQueue::Transparent;
     const std::size_t index =
         (transparent ? 4U : 0U) | (doubleSided ? 2U : 0U) | (reflected ? 1U : 0U);
-    if (pipelines_[index].IsValid()) {
-        return Result<rhi::PipelineHandle>::Ok(pipelines_[index]);
+    auto& pipelines = shadowed ? shadowedPipelines_ : pipelines_;
+    if (pipelines[index].IsValid()) {
+        return Result<rhi::PipelineHandle>::Ok(pipelines[index]);
     }
     const rhi::VertexBufferLayoutDesc vertices{.binding = 0,
                                                .stride = sizeof(resource::StaticMeshVertex),
                                                .attributes = kStaticVertexAttributes};
     DUCT_TRY_ASSIGN(auto state, MakeDrawQueuePipelineState(queue, depthFormat_));
     rhi::GraphicsPipelineDesc desc;
-    desc.vertexShader = vertexShader_;
-    desc.fragmentShader = fragmentShader_;
-    desc.pipelineLayout = pipelineLayout_;
+    desc.vertexShader = shadowed ? shadowedVertexShader_ : vertexShader_;
+    desc.fragmentShader = shadowed ? shadowedFragmentShader_ : fragmentShader_;
+    desc.pipelineLayout = shadowed ? shadowedLayout_ : pipelineLayout_;
     desc.vertexBuffers = std::span{&vertices, 1};
     desc.colorAttachmentFormat = colorFormat_;
     desc.depthStencil = state.depthStencil;
@@ -321,8 +346,82 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     desc.cullMode = doubleSided ? rhi::CullMode::None : rhi::CullMode::Back;
     desc.frontFace = reflected ? rhi::FrontFace::Clockwise : rhi::FrontFace::CounterClockwise;
     desc.debugName = "forward_material_pipeline";
-    DUCT_TRY_ASSIGN(pipelines_[index], device_->CreateGraphicsPipeline(desc));
-    return Result<rhi::PipelineHandle>::Ok(pipelines_[index]);
+    DUCT_TRY_ASSIGN(pipelines[index], device_->CreateGraphicsPipeline(desc));
+    return Result<rhi::PipelineHandle>::Ok(pipelines[index]);
+}
+
+auto GeometryPass::EnsureShadows(rhi::BindGroupLayoutHandle shadowLayout) -> Result<void> {
+    if (shadowDepthLayout_.IsValid())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(shadowedVertexShader_,
+                    LoadShaderModule(*device_, shadowedVertexPackage_, "scene_shadowed_vert"));
+    DUCT_TRY_ASSIGN(shadowedFragmentShader_,
+                    LoadShaderModule(*device_, shadowedFragmentPackage_, "scene_shadowed_frag"));
+    DUCT_TRY_ASSIGN(shadowDepthVertexShader_,
+                    LoadShaderModule(*device_, shadowDepthVertexPackage_, "shadow_depth_vert"));
+    DUCT_TRY_ASSIGN(shadowDepthMaskShader_,
+                    LoadShaderModule(*device_, shadowDepthMaskPackage_, "shadow_depth_mask"));
+    const std::array layouts{baseLayouts_[0], baseLayouts_[1], baseLayouts_[2], shadowLayout};
+    const rhi::PushConstantRange model{
+        .stages = rhi::ShaderStageMask::Vertex, .offset = 0, .size = 64};
+    DUCT_TRY_ASSIGN(shadowedLayout_,
+                    device_->CreatePipelineLayout({.bindGroupLayouts = layouts,
+                                                   .pushConstantRanges = std::span{&model, 1},
+                                                   .debugName = "scene_shadowed_layout"}));
+    const rhi::PushConstantRange depth{
+        .stages = rhi::ShaderStageMask::Vertex, .offset = 0, .size = 128};
+    DUCT_TRY_ASSIGN(shadowDepthLayout_, device_->CreatePipelineLayout(
+                                            {.bindGroupLayouts = std::span{baseLayouts_.data(), 2},
+                                             .pushConstantRanges = std::span{&depth, 1},
+                                             .debugName = "shadow_depth_layout"}));
+    return Result<void>::Ok();
+}
+
+auto GeometryPass::GetOrCreateShadowPipeline(bool masked, bool doubleSided,
+                                             const math::float4x4& model)
+    -> Result<rhi::PipelineHandle> {
+    const bool reflected = IsReflectedTransform(model);
+    const std::size_t index = (masked ? 4U : 0U) | (doubleSided ? 2U : 0U) | (reflected ? 1U : 0U);
+    if (shadowDepthPipelines_[index].IsValid())
+        return Result<rhi::PipelineHandle>::Ok(shadowDepthPipelines_[index]);
+    std::array attributes{kStaticVertexAttributes[0], kStaticVertexAttributes[2],
+                          kStaticVertexAttributes[4], kStaticVertexAttributes[5]};
+    for (std::uint32_t i = 0; i < attributes.size(); ++i)
+        attributes[i].location = i;
+    const rhi::VertexBufferLayoutDesc vertices{
+        .binding = 0, .stride = sizeof(resource::StaticMeshVertex), .attributes = attributes};
+    rhi::GraphicsPipelineDesc desc;
+    desc.vertexShader = shadowDepthVertexShader_;
+    if (masked)
+        desc.fragmentShader = shadowDepthMaskShader_;
+    desc.pipelineLayout = shadowDepthLayout_;
+    desc.vertexBuffers = std::span{&vertices, 1};
+    desc.depthStencil.depthAttachmentFormat = rhi::Format::D32_SFloat;
+    desc.depthStencil.depthTestEnable = true;
+    desc.depthStencil.depthWriteEnable = true;
+    desc.depthStencil.depthCompareOp = rhi::CompareOp::Less;
+    desc.cullMode = doubleSided ? rhi::CullMode::None : rhi::CullMode::Back;
+    desc.frontFace = reflected ? rhi::FrontFace::Clockwise : rhi::FrontFace::CounterClockwise;
+    desc.debugName = masked ? "shadow_depth_mask" : "shadow_depth_opaque";
+    DUCT_TRY_ASSIGN(shadowDepthPipelines_[index], device_->CreateGraphicsPipeline(desc));
+    return Result<rhi::PipelineHandle>::Ok(shadowDepthPipelines_[index]);
+}
+
+auto GeometryPass::RecordShadow(rhi::CommandList& commandList, const GeometryDraws& draws,
+                                const math::float4x4& shadowMatrix) -> Result<void> {
+    const std::array<math::float4x4, 2> push{math::float4x4::Identity(), shadowMatrix};
+    auto constants = push;
+    for (const auto& draw : draws.shadowCasters) {
+        constants[0] = draw.model;
+        DUCT_TRY(commandList.SetPipeline(draw.pipeline));
+        DUCT_TRY(commandList.SetBindGroup(1, shadowDepthLayout_, draw.materialBindGroup));
+        DUCT_TRY(commandList.PushConstants(shadowDepthLayout_, rhi::ShaderStageMask::Vertex, 0,
+                                           std::as_bytes(std::span{constants})));
+        DUCT_TRY(commandList.SetVertexBuffer(draw.vertexBuffer));
+        DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
+        DUCT_TRY(commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex, draw.vertexOffset));
+    }
+    return Result<void>::Ok();
 }
 
 auto GeometryPass::CreateWireframe(const shader::Library& shaderLibrary,
@@ -386,6 +485,16 @@ void GeometryPass::Destroy() noexcept {
         device_->DestroyGraphicsPipeline(pipeline);
         pipeline.Reset();
     }
+    for (auto& pipeline : shadowedPipelines_)
+        device_->DestroyGraphicsPipeline(pipeline);
+    for (auto& pipeline : shadowDepthPipelines_)
+        device_->DestroyGraphicsPipeline(pipeline);
+    device_->DestroyPipelineLayout(shadowedLayout_);
+    device_->DestroyPipelineLayout(shadowDepthLayout_);
+    device_->DestroyShaderModule(shadowedVertexShader_);
+    device_->DestroyShaderModule(shadowedFragmentShader_);
+    device_->DestroyShaderModule(shadowDepthVertexShader_);
+    device_->DestroyShaderModule(shadowDepthMaskShader_);
     device_->DestroyPipelineLayout(pipelineLayout_);
     pipelineLayout_.Reset();
     device_->DestroyShaderModule(fragmentShader_);
@@ -399,12 +508,15 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
                            resource::Registry& resources, render_residency::Manager& residency,
                            PipelineFrameDiagnostics& diagnostics,
-                           render_residency::UploadTransaction* upload) -> Result<void> {
+                           render_residency::UploadTransaction* upload,
+                           std::span<const scene_renderer::RenderItem> shadowCasters, bool shadowed)
+    -> Result<void> {
     draws.opaque.clear();
     draws.alphaTest.clear();
     draws.transparent.clear();
     draws.geometry.clear();
-    if (items.empty()) {
+    draws.shadowCasters.clear();
+    if (items.empty() && shadowCasters.empty()) {
         return Result<void>::Ok();
     }
 
@@ -428,7 +540,9 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                                      "Forward geometry pass only supports static mesh RenderItems",
                                      duct::ErrorSubsystem::Rendering);
         }
-        if (item.visibility != scene_renderer::VisibilityClassification::Visible) {
+        if (item.visibility != scene_renderer::VisibilityClassification::Visible &&
+            !(item.queue == scene_renderer::RenderQueue::ShadowCaster &&
+              item.visibility == scene_renderer::VisibilityClassification::Culled)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward geometry pass received a non-visible RenderItem",
                                      duct::ErrorSubsystem::Rendering);
@@ -464,8 +578,13 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         }
         const auto* material = materialResult.Unwrap();
 
-        DUCT_TRY_ASSIGN(auto pipeline, GetOrCreatePipeline(item.queue, material->doubleSided,
-                                                           item.worldFromLocal));
+        const bool caster = item.queue == scene_renderer::RenderQueue::ShadowCaster;
+        auto pipelineResult = caster ? GetOrCreateShadowPipeline(
+                                           material->alphaMode == resource::MaterialAlphaMode::Mask,
+                                           material->doubleSided, item.worldFromLocal)
+                                     : GetOrCreatePipeline(item.queue, material->doubleSided,
+                                                           item.worldFromLocal, shadowed);
+        DUCT_TRY_ASSIGN(auto pipeline, std::move(pipelineResult));
         outCommands.push_back(DrawCommand{
             .vertexBuffer = meshGpu.vertexBuffer,
             .indexBuffer = meshGpu.indexBuffer,
@@ -476,6 +595,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .materialBindGroup = material->bindGroup,
             .pipeline = pipeline,
         });
+        if (caster)
+            return Result<void>::Ok();
         auto coverage = ToIndexedGeometryCoverage(item.queue);
         if (coverage.IsErr()) {
             return Result<void>::Err(std::move(coverage).TakeError());
@@ -521,6 +642,10 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         }
     }
 
+    for (const auto& caster : shadowCasters) {
+        DUCT_TRY(appendItem(caster, draws.shadowCasters));
+    }
+
     if (!transparentItems.empty()) {
         auto sortOrder = SortTransparentRenderItems(transparentItems, viewMatrix);
         if (sortOrder.IsErr()) {
@@ -540,12 +665,14 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
 auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                             const GeometryDraws& draws,
                                             rhi::BindGroupHandle frameBindGroup,
-                                            rhi::BindGroupHandle environmentBindGroup)
-    -> Result<void> {
-    DUCT_TRY(DrawCommands(commandList, pipelineLayout_, draws.opaque, ViewLitShading{},
-                          frameBindGroup, environmentBindGroup));
-    return DrawCommands(commandList, pipelineLayout_, draws.alphaTest, ViewLitShading{},
-                        frameBindGroup, environmentBindGroup);
+                                            rhi::BindGroupHandle environmentBindGroup,
+                                            rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
+    DUCT_TRY(DrawCommands(
+        commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_, draws.opaque,
+        ViewLitShading{}, frameBindGroup, environmentBindGroup, shadowBindGroup));
+    return DrawCommands(commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
+                        draws.alphaTest, ViewLitShading{}, frameBindGroup, environmentBindGroup,
+                        shadowBindGroup);
 }
 
 auto GeometryPass::RecordWireframe(rhi::CommandList& commandList, const GeometryDraws& draws,
@@ -566,9 +693,11 @@ auto GeometryPass::RecordWireframe(rhi::CommandList& commandList, const Geometry
 
 auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const GeometryDraws& draws,
                                      rhi::BindGroupHandle frameBindGroup,
-                                     rhi::BindGroupHandle environmentBindGroup) -> Result<void> {
-    return DrawCommands(commandList, pipelineLayout_, draws.transparent, ViewLitShading{},
-                        frameBindGroup, environmentBindGroup);
+                                     rhi::BindGroupHandle environmentBindGroup,
+                                     rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
+    return DrawCommands(commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
+                        draws.transparent, ViewLitShading{}, frameBindGroup, environmentBindGroup,
+                        shadowBindGroup);
 }
 
 } // namespace duct::render_pipeline_forward

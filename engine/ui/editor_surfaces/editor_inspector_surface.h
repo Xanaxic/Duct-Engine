@@ -90,6 +90,8 @@ struct FloatRowModel {
     std::string_view label{};
     float value = 0.0F;
     float step = 0.1F;
+    int precision = 3;
+    std::string_view hint{};
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
 };
@@ -197,6 +199,7 @@ struct Desc {
     Style style{};
     dgui::InputState input{};
     bool interactionEnabled = true;
+    dgui::Canvas* tooltipCanvas = nullptr;
 };
 
 struct SetSectionExpandedIntent {

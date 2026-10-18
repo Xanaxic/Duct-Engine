@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
 #include "engine/rendering/pipelines/forward/forward_environment.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
 #include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
@@ -125,6 +126,11 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     struct ViewState {
         FrameTargets targets;
         GeometryDraws draws;
+        CascadedShadowManager shadows;
+        ShadowUniforms shadowUniforms;
+        std::array<frame_graph::ResourceHandle, kShadowCascadeCount> shadowMaps{};
+        rhi::BindGroupHandle shadowBindGroup{};
+        bool shadowsEnabled = false;
         PreparedEnvironment environment;
         scene_renderer::RenderViewData camera;
         PipelineViewSettings settings;
@@ -133,7 +139,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     };
     [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context, ViewState& view)
         -> Result<void>;
-    [[nodiscard]] auto PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization)
+    [[nodiscard]] auto PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
+                                                rhi::FrameResourceContext frameResource)
         -> Result<void>;
     [[nodiscard]] auto RetireUnusedViews() -> Result<void>;
     void ClearFramePublication() noexcept;

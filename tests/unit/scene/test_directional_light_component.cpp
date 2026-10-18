@@ -29,7 +29,7 @@ TEST(DirectionalLightComponent, DirectionalLightReflection) {
     ASSERT_TRUE(typeRes.IsOk());
     const auto& desc = typeRes.Unwrap().get();
 
-    ASSERT_TRUE(desc.properties.size() == 4);
+    ASSERT_TRUE(desc.properties.size() == 7);
     ASSERT_TRUE(desc.properties[0].name == "directionTowardLight");
     ASSERT_TRUE(desc.properties[0].type == core::PropertyType::Float3);
     ASSERT_TRUE(desc.properties[1].name == "color");
@@ -50,6 +50,9 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     original.color = duct::math::float3{0.75F, 0.8F, 1.0F};
     original.intensity = 3.5F;
     original.ambientStrength = 0.08F;
+    original.castsShadow = true;
+    original.shadowDepthBias = 0.75F;
+    original.shadowNormalOffset = 1.75F;
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
@@ -68,4 +71,14 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     ASSERT_TRUE(duct::math::NearlyEqual(restored.color, original.color));
     ASSERT_TRUE(duct::math::NearlyEqual(restored.intensity, original.intensity));
     ASSERT_TRUE(duct::math::NearlyEqual(restored.ambientStrength, original.ambientStrength));
+    EXPECT_TRUE(restored.castsShadow);
+    EXPECT_FLOAT_EQ(restored.shadowDepthBias, original.shadowDepthBias);
+    EXPECT_FLOAT_EQ(restored.shadowNormalOffset, original.shadowNormalOffset);
+}
+
+TEST(DirectionalLightComponent, ShadowsRequireExplicitEnablement) {
+    const scene::DirectionalLight light;
+    EXPECT_FALSE(light.castsShadow);
+    EXPECT_FLOAT_EQ(light.shadowDepthBias, 1.0F);
+    EXPECT_FLOAT_EQ(light.shadowNormalOffset, 1.0F);
 }

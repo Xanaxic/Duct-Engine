@@ -229,6 +229,8 @@ duct_add_gtest(duct_test_render_core
 
 duct_add_gtest(duct_test_forward_pipeline
     SOURCES
+        test_csm_split_calculation.cpp
+        test_shadow_matrix_texel_snap.cpp
         test_forward_pipeline.cpp
         test_forward_frame_targets.cpp
         test_indexed_object_mask.cpp

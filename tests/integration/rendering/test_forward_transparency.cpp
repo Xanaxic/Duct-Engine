@@ -2142,6 +2142,150 @@ TEST_F(ForwardMeshAttributes, TransparentSubmeshesInOneMeshBlendFarThenNear) {
     EXPECT_NEAR(actual.b, AcesByte(0.25F), 2);
 }
 
+TEST(ForwardShadow, TexelOffsetsRemainStableWhenCasterDepthRangeChanges) {
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "Shadow texel offset units",
+         .width = 128,
+         .height = 128,
+         .validationPolicy = duct::rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurfaceIntent});
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    auto& device = *setup.context.device;
+    validation.Arm(device, kBackend);
+    duct::tests::rendering::ForwardGpuScene scene;
+    const AssetId receiverMesh{0x5201, 0}, casterMesh{0x5202, 0}, material{0x5203, 0};
+    RegisterMesh(scene.resources, scene.assets, receiverMesh, "/shadow/receiver.mesh",
+                 MakeQuadMesh(-0.9F, 0.9F, -0.9F, 0.9F));
+    RegisterMesh(scene.resources, scene.assets, casterMesh, "/shadow/caster.mesh",
+                 MakeQuadMesh(0.2F, 0.65F, -0.25F, 0.25F));
+    RegisterMaterial(scene.resources, scene.assets, material, "/shadow/white.material",
+                     {1, 1, 1, 1}, MaterialAlphaMode::Opaque);
+    AddRenderable(scene.scene, scene.world, receiverMesh, material, 0);
+    AddRenderable(scene.scene, scene.world, casterMesh, material, 0.6F);
+    const auto entity = scene.scene.CreateEntity().Unwrap();
+    auto light = scene.world.AddComponent<duct::scene::DirectionalLight>(entity);
+    ASSERT_TRUE(light.IsOk());
+    light.Unwrap().get().directionTowardLight = {0.8F, 0, 1};
+    light.Unwrap().get().intensity = 2;
+    light.Unwrap().get().ambientStrength = 0.02F;
+    light.Unwrap().get().castsShadow = true;
+    duct::render_runtime::CreateOptions options;
+    options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+    options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+    auto started = scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner);
+    ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
+    const auto camera = MakeExternalCameraView().Unwrap();
+    const std::vector<duct::render_runtime::ViewRequest> views{
+        {.outputId = {"forward_transparency.viewport"},
+         .camera = duct::render_runtime::ViewExternalCamera{camera},
+         .extent = {kCaptureWidth, kCaptureHeight}}};
+    auto before = RenderAndReadViewport(*setup.context.platform, device,
+                                        setup.context.primaryPresentationTarget, *scene.runtime,
+                                        *scene.lifecycle, camera, {}, views);
+    ASSERT_TRUE(before.IsOk()) << before.GetError().Message();
+    EXPECT_LT(ReadPixel(before.Unwrap(), 57, 64).r + 32, ReadPixel(before.Unwrap(), 30, 64).r);
+    // This caster is behind the camera and far outside the receiver's shadow XY footprint,
+    // but must extend the upstream depth interval. It must not amplify the world-space bias.
+    AddRenderable(scene.scene, scene.world, casterMesh, material, 1000);
+    auto after = RenderAndReadViewport(*setup.context.platform, device,
+                                       setup.context.primaryPresentationTarget, *scene.runtime,
+                                       *scene.lifecycle, camera, {}, views);
+    ASSERT_TRUE(after.IsOk()) << after.GetError().Message();
+    for (std::uint32_t x = 40; x < 65; ++x) {
+        SCOPED_TRACE(x);
+        EXPECT_NEAR(ReadPixel(after.Unwrap(), x, 64).r, ReadPixel(before.Unwrap(), x, 64).r, 2);
+    }
+    scene.runtime->Shutdown();
+}
+
+TEST(ForwardShadow, OpaqueAndMaskedCastersDarkenReceiverWhileBlendAndDiscardedMaskDoNot) {
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "Directional shadow coverage",
+         .width = 128,
+         .height = 128,
+         .validationPolicy = duct::rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurfaceIntent});
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    auto& device = *setup.context.device;
+    validation.Arm(device, kBackend);
+    struct Case {
+        MaterialAlphaMode mode;
+        float alpha;
+        bool casts;
+    };
+    for (const auto test :
+         {Case{MaterialAlphaMode::Opaque, 1, true}, Case{MaterialAlphaMode::Mask, 0.75F, true},
+          Case{MaterialAlphaMode::Mask, 0.25F, false},
+          Case{MaterialAlphaMode::Blend, 0.25F, false}}) {
+        SCOPED_TRACE(static_cast<int>(test.mode));
+        SCOPED_TRACE(test.alpha);
+        duct::tests::rendering::ForwardGpuScene scene;
+        const AssetId receiverMesh{0x5101, 0}, casterMesh{0x5102, 0};
+        const AssetId receiverMaterial{0x5103, 0}, casterMaterial{0x5104, 0};
+        RegisterMesh(scene.resources, scene.assets, receiverMesh, "/shadow/receiver.mesh",
+                     MakeQuadMesh(-0.9F, 0.9F, -0.9F, 0.9F));
+        RegisterMesh(scene.resources, scene.assets, casterMesh, "/shadow/caster.mesh",
+                     MakeQuadMesh(0.2F, 0.65F, -0.25F, 0.25F));
+        RegisterMaterial(scene.resources, scene.assets, receiverMaterial,
+                         "/shadow/receiver.material", {1, 1, 1, 1}, MaterialAlphaMode::Opaque);
+        RegisterMaterial(scene.resources, scene.assets, casterMaterial, "/shadow/caster.material",
+                         {1, 1, 1, test.alpha}, test.mode);
+        AddRenderable(scene.scene, scene.world, receiverMesh, receiverMaterial, 0);
+        AddRenderable(scene.scene, scene.world, casterMesh, casterMaterial, 0.6F);
+        auto entity = scene.scene.CreateEntity();
+        ASSERT_TRUE(entity.IsOk());
+        auto light = scene.world.AddComponent<duct::scene::DirectionalLight>(entity.Unwrap());
+        ASSERT_TRUE(light.IsOk());
+        light.Unwrap().get().directionTowardLight = {0.8F, 0, 1};
+        light.Unwrap().get().intensity = 2;
+        light.Unwrap().get().ambientStrength = 0.02F;
+        duct::render_runtime::CreateOptions options;
+        options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+        options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        auto started = scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner);
+        ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
+        auto camera = MakeExternalCameraView();
+        ASSERT_TRUE(camera.IsOk());
+        const std::vector<duct::render_runtime::ViewRequest> views{
+            {.outputId = {"forward_transparency.viewport"},
+             .camera = duct::render_runtime::ViewExternalCamera{camera.Unwrap()},
+             .extent = {kCaptureWidth, kCaptureHeight}}};
+        auto baseline = RenderAndReadViewport(
+            *setup.context.platform, device, setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, camera.Unwrap(), {}, views);
+        ASSERT_TRUE(baseline.IsOk()) << baseline.GetError().Message();
+        // Application's creation-time shader library is gone before shadow activation.
+        scene.shaderLibrary.reset();
+        light.Unwrap().get().castsShadow = true;
+        for (int frame = 0; frame < 4; ++frame) {
+            auto image = RenderAndReadViewport(
+                *setup.context.platform, device, setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera.Unwrap(), {}, views);
+            ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+            const auto original = ReadPixel(baseline.Unwrap(), 57, 64);
+            const auto shadow = ReadPixel(image.Unwrap(), 57, 64);
+            const auto lit = ReadPixel(image.Unwrap(), 22, 64);
+            if (test.casts)
+                EXPECT_LT(shadow.r + 32, original.r);
+            else
+                EXPECT_NEAR(shadow.r, original.r, 2);
+            EXPECT_GT(lit.r, shadow.r - 2);
+        }
+        light.Unwrap().get().castsShadow = false;
+        auto restored = RenderAndReadViewport(
+            *setup.context.platform, device, setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, camera.Unwrap(), {}, views);
+        ASSERT_TRUE(restored.IsOk()) << restored.GetError().Message();
+        EXPECT_NEAR(ReadPixel(restored.Unwrap(), 57, 64).r, ReadPixel(baseline.Unwrap(), 57, 64).r,
+                    1);
+        ASSERT_TRUE(scene.Shutdown().IsOk());
+    }
+}
+
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
 TEST(D3D12ForwardPipeline, MipFilteringAndPerSlotUvTransform) {
     RunMaterialSamplingCapture();

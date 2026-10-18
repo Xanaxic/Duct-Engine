@@ -124,3 +124,23 @@ TEST(RenderLightingSystem, MultipleLightsDisableLighting) {
     EXPECT_TRUE(data.directionalLightCount == 2);
     EXPECT_TRUE(data.intensity == 0.0F);
 }
+
+TEST(RenderLightingSystem, PublishesExplicitShadowSettingsAndClearsWhenLightRemoved) {
+    ecs::World world;
+    const auto entity = world.CreateEntity();
+    auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
+    scene_renderer::RenderLightingSystem system(world);
+    system.OnUpdate();
+    EXPECT_FALSE(GetLightingData(world).castsShadow);
+    light.castsShadow = true;
+    light.shadowDepthBias = 0.75F;
+    light.shadowNormalOffset = 1.75F;
+    system.OnUpdate();
+    const auto data = GetLightingData(world);
+    EXPECT_TRUE(data.castsShadow);
+    EXPECT_FLOAT_EQ(data.shadowDepthBias, 0.75F);
+    EXPECT_FLOAT_EQ(data.shadowNormalOffset, 1.75F);
+    EXPECT_TRUE(world.RemoveComponent<scene::DirectionalLight>(entity).IsOk());
+    system.OnUpdate();
+    EXPECT_FALSE(GetLightingData(world).castsShadow);
+}

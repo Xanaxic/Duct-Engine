@@ -45,8 +45,8 @@ SceneRenderer::SceneRenderer(duct::ecs::World& world, duct::resource::Registry& 
 
 auto SceneRenderer::OnUpdate(
     const RenderViewData& view, const ViewCullingResult& culling,
-    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hiddenSceneEntityIds)
-    -> duct::Result<void> {
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hiddenSceneEntityIds,
+    bool collectShadowCasters) -> duct::Result<void> {
     DUCT_PROFILE_SCOPE("Extract render items", duct::profiler::Owner::Scene);
     renderItemBatch_.Clear();
     renderItemBatch_.SetFrameSerial(++extractionFrameSerial_);
@@ -123,12 +123,15 @@ auto SceneRenderer::OnUpdate(
             return;
         }
 
-        if (culling.IsCulled(entity)) {
+        const bool culled = culling.IsCulled(entity);
+        if (culled) {
             ++metrics_.culledEntityCount;
             addVisibility(VisibilityClassification::Culled, VisibilityReason::CulledByFrustum);
-            return;
+            if (!collectShadowCasters)
+                return;
         }
-        ++metrics_.visibleEntityCount;
+        if (!culled)
+            ++metrics_.visibleEntityCount;
         const VisibilityReason visibilityReason = VisibilityReason::Visible;
 
         if (meshRenderer.meshRef.IsNull()) {
@@ -276,9 +279,19 @@ auto SceneRenderer::OnUpdate(
             item.motion.hasPreviousTransform = false;
             item.motion.writesMotionVector = false;
 
-            renderItemBatch_.AddStaticMeshItem(item);
-            ++metrics_.generatedRenderItemCount;
-            emittedVisibility = true;
+            if (collectShadowCasters && resolved->material->IsShadowCaster()) {
+                auto caster = item;
+                if (culled) {
+                    caster.visibility = VisibilityClassification::Culled;
+                }
+                renderItemBatch_.AddShadowCasterItem(caster,
+                                                     math::TransformAABB(modelMatrix, bounds));
+            }
+            if (!culled) {
+                renderItemBatch_.AddStaticMeshItem(item);
+                ++metrics_.generatedRenderItemCount;
+                emittedVisibility = true;
+            }
             ++submeshIndex;
         }
 

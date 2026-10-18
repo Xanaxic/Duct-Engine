@@ -74,6 +74,7 @@ struct GeometryDraws {
     std::vector<DrawCommand> opaque;
     std::vector<DrawCommand> alphaTest;
     std::vector<DrawCommand> transparent;
+    std::vector<DrawCommand> shadowCasters;
     std::vector<IndexedGeometryRecord> geometry;
 };
 
@@ -97,21 +98,30 @@ class GeometryPass final {
     [[nodiscard]] auto PipelineLayout() const noexcept -> rhi::PipelineHandle {
         return pipelineLayout_;
     }
-    [[nodiscard]] auto Prepare(GeometryDraws& draws,
-                               std::span<const scene_renderer::RenderItem> items,
-                               const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
-                               resource::Registry& resources, render_residency::Manager& residency,
-                               PipelineFrameDiagnostics& diagnostics,
-                               render_residency::UploadTransaction* upload) -> Result<void>;
+    [[nodiscard]] auto EnsureShadows(rhi::BindGroupLayoutHandle shadowLayout) -> Result<void>;
+    [[nodiscard]] auto ShadowReflection() const noexcept -> const shader::Reflection& {
+        return shadowedFragmentPackage_.reflection;
+    }
+    [[nodiscard]] auto RecordShadow(rhi::CommandList& commandList, const GeometryDraws& draws,
+                                    const math::float4x4& shadowMatrix) -> Result<void>;
+    [[nodiscard]] auto
+    Prepare(GeometryDraws& draws, std::span<const scene_renderer::RenderItem> items,
+            const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
+            resource::Registry& resources, render_residency::Manager& residency,
+            PipelineFrameDiagnostics& diagnostics, render_residency::UploadTransaction* upload,
+            std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false)
+        -> Result<void>;
 
     [[nodiscard]] auto RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                                 const GeometryDraws& draws,
                                                 rhi::BindGroupHandle frameBindGroup,
-                                                rhi::BindGroupHandle environmentBindGroup)
+                                                rhi::BindGroupHandle environmentBindGroup,
+                                                rhi::BindGroupHandle shadowBindGroup = {})
         -> Result<void>;
     [[nodiscard]] auto RecordTransparent(rhi::CommandList& commandList, const GeometryDraws& draws,
                                          rhi::BindGroupHandle frameBindGroup,
-                                         rhi::BindGroupHandle environmentBindGroup) -> Result<void>;
+                                         rhi::BindGroupHandle environmentBindGroup,
+                                         rhi::BindGroupHandle shadowBindGroup = {}) -> Result<void>;
     [[nodiscard]] auto RecordWireframe(rhi::CommandList& commandList, const GeometryDraws& draws,
                                        rhi::BindGroupHandle frameBindGroup,
                                        const math::float4& color) -> Result<void>;
@@ -120,7 +130,10 @@ class GeometryPass final {
     GeometryPass() noexcept = default;
     void Destroy() noexcept;
     [[nodiscard]] auto GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
-                                           const math::float4x4& model)
+                                           const math::float4x4& model, bool shadowed)
+        -> Result<rhi::PipelineHandle>;
+    [[nodiscard]] auto GetOrCreateShadowPipeline(bool masked, bool doubleSided,
+                                                 const math::float4x4& model)
         -> Result<rhi::PipelineHandle>;
 
     [[nodiscard]] auto CreateWireframe(const shader::Library& shaderLibrary,
@@ -130,10 +143,23 @@ class GeometryPass final {
     [[nodiscard]] static auto
     DrawCommands(rhi::CommandList& commandList, rhi::PipelineHandle pipelineLayout,
                  std::span<const DrawCommand> draws, const ViewShading& shading,
-                 rhi::BindGroupHandle frameBindGroup, rhi::BindGroupHandle environmentBindGroup)
-        -> Result<void>;
+                 rhi::BindGroupHandle frameBindGroup, rhi::BindGroupHandle environmentBindGroup,
+                 rhi::BindGroupHandle shadowBindGroup = {}) -> Result<void>;
 
     rhi::Device* device_ = nullptr;
+    shader::Package shadowedVertexPackage_;
+    shader::Package shadowedFragmentPackage_;
+    shader::Package shadowDepthVertexPackage_;
+    shader::Package shadowDepthMaskPackage_;
+    std::array<rhi::BindGroupLayoutHandle, 3> baseLayouts_{};
+    rhi::ShaderHandle shadowedVertexShader_{};
+    rhi::ShaderHandle shadowedFragmentShader_{};
+    rhi::ShaderHandle shadowDepthVertexShader_{};
+    rhi::ShaderHandle shadowDepthMaskShader_{};
+    rhi::PipelineHandle shadowedLayout_{};
+    rhi::PipelineHandle shadowDepthLayout_{};
+    std::array<rhi::PipelineHandle, 8> shadowedPipelines_{};
+    std::array<rhi::PipelineHandle, 8> shadowDepthPipelines_{};
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};

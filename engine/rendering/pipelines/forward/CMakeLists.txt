@@ -1,4 +1,6 @@
 add_library(duct_render_pipeline_forward STATIC
+    cascaded_shadow_manager.cpp
+    cascaded_shadow_manager.h
     forward_environment.cpp
     forward_environment.h
     forward_frame_target_manager.cpp
@@ -54,6 +56,8 @@ duct_set_target_warnings(duct_render_pipeline_forward)
 duct_target_precompiled_headers(duct_render_pipeline_forward)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    cascaded_shadow_manager.cpp
+    cascaded_shadow_manager.h
     forward_environment.cpp
     forward_environment.h
     forward_frame_target_manager.cpp

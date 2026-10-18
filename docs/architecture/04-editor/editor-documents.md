@@ -49,6 +49,10 @@ standards:
   CreateEntityWithId → SetName → SetTransform → 可选 SetParent → Add `MeshRenderer`
   顺序执行，任一步失败销毁半成品；`Revert` 按持久身份销毁。命令不写 selection，也不识别
   产品 sample 或 builtin 目录；具体产品动作负责选择正式资源。
+- `CreateDirectionalLightCommand`：构造时分配稳定 `SceneEntityId`，Apply 创建名为
+  `Directional Light` 的实体并添加默认 `DirectionalLight`（castsShadow=false）；失败回滚半成品，
+  Undo 删除实体，Redo 复用身份。Editor 的 `Create → Light → Directional` 通过命令栈消费，
+  coordinator 在提交后选中新对象；阴影与 bias 继续由现有 Inspector 属性命令编辑和保存。
 - `RenameEntityCommand`：记录稳定 `SceneEntityId` 及 before/after 名称；Apply/Revert 重新解析实体
   并调用 `SceneWorld::SetName`，无名对象也可往返。coordinator 在创建命令前去掉首尾空白，
   空名或名称不变时不提交，不使用 merge key。Hierarchy 编辑目标、草稿与聚焦属于产品 UI 状态。

@@ -13,6 +13,7 @@
 #include "engine/ui/editor_widgets/duct_row.h"
 #include "engine/ui/editor_widgets/duct_scrollbar.h"
 #include "engine/ui/editor_widgets/duct_select.h"
+#include "engine/ui/editor_widgets/duct_tooltip.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,11 +47,13 @@ struct DrawContext {
     ui_runtime::LayoutScale scale;
     bool continuousCancelEmitted = false;
     bool continuousCommitEmitted = false;
+    editor_widgets::TooltipDesc tooltip{};
 };
 
 struct PropertyInteraction {
     bool active = false;
     bool pressed = false;
+    bool hovered = false;
 };
 
 constexpr float kHeaderHeight = 27.0F;
@@ -113,7 +116,8 @@ constexpr float kScrollbarGutterWidth = 11.0F;
                                 .scale = context.scale})
         .Map([](auto hit) {
             return PropertyInteraction{.active = hit.interaction.active,
-                                       .pressed = hit.interaction.pressed};
+                                       .pressed = hit.interaction.pressed,
+                                       .hovered = hit.interaction.hovered};
         });
 }
 
@@ -554,7 +558,8 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
 template <typename Row>
 [[nodiscard]] auto DrawScalarRow(DrawContext& context, const Rect& section, float y, const Row& row,
                                  std::string valueText, PropertyValue nextValue, bool changed,
-                                 std::string_view idPrefix) -> Result<void> {
+                                 std::string_view idPrefix, std::string_view hint = {})
+    -> Result<void> {
     auto label = DrawPropertyLabel(context, section, y, row.label);
     if (label.IsErr()) {
         return label;
@@ -578,6 +583,9 @@ template <typename Row>
     }
     AppendContinuousPropertyEdit(context, row.key, field, field, interaction.Unwrap(),
                                  std::move(nextValue), changed, row.editing);
+    if (interaction.Unwrap().hovered && !hint.empty()) {
+        context.tooltip = {.rect = ToDguiRect(propertyRow), .title = row.label, .hint = hint};
+    }
     return Result<void>::Ok();
 }
 
@@ -597,8 +605,9 @@ template <typename Row>
                                 const FloatRowModel& row) -> Result<void> {
     const float delta = context.desc.input.pointerDelta.x * row.step;
     const float next = row.value + delta;
-    return DrawScalarRow(context, section, y, row, FormatFloat(row.value), next,
-                         std::isfinite(next) && next != row.value, "editor.inspector.float.");
+    return DrawScalarRow(context, section, y, row, FormatFloat(row.value, row.precision), next,
+                         std::isfinite(next) && next != row.value, "editor.inspector.float.",
+                         row.hint);
 }
 
 [[nodiscard]] auto DrawFloat3Row(DrawContext& context, const Rect& section, float y,
@@ -1245,6 +1254,31 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     }
     if (std::fabs(scrollOffset - desc.model.scrollOffset) > 0.001F) {
         context.result.intents.emplace_back(SetScrollIntent{.offset = scrollOffset});
+    }
+    if (desc.tooltipCanvas != nullptr && !context.tooltip.title.empty()) {
+        auto& foreground = *desc.tooltipCanvas;
+        DUCT_TRY_ASSIGN(auto surface, dguiContext.ResolveColor(ui_theme::ColorRole::SurfacePopup));
+        const editor_widgets::TooltipStyle style{.bodyFont = desc.fonts.body,
+                                                 .annotationFont = desc.fonts.body,
+                                                 .surface = dgui::WithAlpha(surface, 248),
+                                                 .border =
+                                                     dgui::WithAlpha(desc.style.borderStrong, 210),
+                                                 .title = desc.style.text,
+                                                 .hint = desc.style.textSecondary};
+        const editor_widgets::TooltipMetrics metrics;
+        const auto origin = foreground.WindowPosition();
+        const auto size = foreground.WindowSize();
+        const dgui::Rect bounds{origin, {origin.x + size.x, origin.y + size.y}};
+        const auto anchor = context.tooltip.rect;
+        DUCT_TRY_ASSIGN(context.tooltip.rect,
+                        editor_widgets::PositionTooltip(foreground, context.tooltip, anchor, bounds,
+                                                        style, metrics, context.scale));
+        DUCT_TRY_ASSIGN(
+            auto tooltipClip,
+            foreground.BeginClipScope({.min = bounds.min, .max = bounds.max, .intersect = false}));
+        DUCT_TRY(
+            editor_widgets::Tooltip(foreground, context.tooltip, style, metrics, context.scale));
+        DUCT_TRY(tooltipClip.End());
     }
     return Result<DrawResult>::Ok(std::move(context.result));
 }

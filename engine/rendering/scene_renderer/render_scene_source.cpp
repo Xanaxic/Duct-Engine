@@ -452,8 +452,18 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         }
         DUCT_TRY_ASSIGN(auto visibility, world.cullingSystem->Run(viewData, cullingCandidates));
 
+        auto lightingResult = world.world->GetSingleton<RenderLightingData>();
+        if (lightingResult.IsErr()) {
+            return Result<void>::Err(std::move(lightingResult).TakeError().Code(),
+                                     "RenderSceneSource missing RenderLightingData",
+                                     duct::ErrorSubsystem::Rendering);
+        }
+
         world.sceneRenderer->RecycleRenderItemBatch(std::move(storage.items));
-        auto extract = world.sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds);
+        auto extract =
+            world.sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds,
+                                          lightingResult.Unwrap().get().hasDirectionalLight &&
+                                              lightingResult.Unwrap().get().castsShadow);
         const auto extractionMetrics = world.sceneRenderer->GetFrameMetrics();
         storage.items = world.sceneRenderer->TakeRenderItemBatch();
         if (extract.IsErr()) {
@@ -465,13 +475,6 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
             world.ResolveEnvironment(request.environmentFallback, fallbackLease, pendingLease);
         if (environment.IsErr()) {
             return Result<void>::Err(std::move(environment).TakeError());
-        }
-
-        auto lightingResult = world.world->GetSingleton<RenderLightingData>();
-        if (lightingResult.IsErr()) {
-            return Result<void>::Err(std::move(lightingResult).TakeError().Code(),
-                                     "RenderSceneSource missing RenderLightingData",
-                                     duct::ErrorSubsystem::Rendering);
         }
 
         RenderSceneFrame frame;

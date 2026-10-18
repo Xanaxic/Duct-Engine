@@ -5,6 +5,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
@@ -213,6 +214,14 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             if (!property.IsVisible()) {
                 continue;
             }
+            const bool directionalLight =
+                componentType->typeHash == scene::DirectionalLight::StaticTypeHash();
+            const bool shadowBias = directionalLight && property.name == "shadowDepthBias";
+            const bool shadowNormal = directionalLight && property.name == "shadowNormalOffset";
+            if ((shadowBias || shadowNormal) &&
+                !static_cast<const scene::DirectionalLight*>(instance.Unwrap().instance)
+                     ->castsShadow)
+                continue;
             PropertyStorage stored{
                 .key = UiKey{nextKey++},
                 .address = {.entity = selectedId,
@@ -224,6 +233,11 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 .typeLabel = std::string(PropertyTypeLabel(property.type)),
                 .editing = input.editingProperty == UiKey{nextKey - 1},
             };
+            if (shadowBias || shadowNormal) {
+                stored.step = 0.05F;
+                stored.precision = 2;
+                stored.hint = "0–4 texels";
+            }
             const bool writable = property.CanWrite() && !input.readOnly;
             switch (property.type) {
             case core::PropertyType::Bool: {
@@ -362,6 +376,9 @@ void InspectorProjection::RebuildViews() {
                     .key = property.key,
                     .label = property.label,
                     .value = std::get<float>(property.value),
+                    .step = property.step,
+                    .precision = property.precision,
+                    .hint = property.hint,
                     .editing = property.editing,
                     .access = property.access,
                 });

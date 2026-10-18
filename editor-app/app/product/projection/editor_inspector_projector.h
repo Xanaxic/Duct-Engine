@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -92,6 +93,9 @@ class InspectorProjection final {
         inspector::PropertyValue value{};
         bool editing = false;
         std::string textValue{};
+        float step = 0.1F;
+        int precision = 3;
+        std::string_view hint{};
         std::vector<EnumOptionStorage> enumOptions{};
         std::vector<inspector::EnumOptionModel> enumOptionViews{};
     };

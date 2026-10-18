@@ -94,10 +94,12 @@ auto ReadPayloadImpl(duct::ecs::World& world, duct::ecs::EntityHandle entity,
     return duct::Result<void>::Ok();
 }
 
-template <typename T> auto MakeEntry() -> ComponentPersistenceEntry {
+template <typename T>
+auto MakeEntry(std::uint32_t oldestReadableSchemaVersion = 0) -> ComponentPersistenceEntry {
     return ComponentPersistenceEntry{
         .typeHash = T::StaticTypeHash(),
         .schemaVersion = 0,
+        .oldestReadableSchemaVersion = oldestReadableSchemaVersion,
         .persistence = ComponentPersistence::Persistable,
         .has = &HasComponentImpl<T>,
         .writePayload = &WritePayloadImpl<T>,
@@ -144,13 +146,21 @@ auto RegisterComponentPersistence(ComponentPersistenceEntry entry,
             duct::ErrorSubsystem::Serialization);
     }
 
+    if (entry.oldestReadableSchemaVersion == 0)
+        entry.oldestReadableSchemaVersion = entry.schemaVersion;
+    if (entry.oldestReadableSchemaVersion > entry.schemaVersion) {
+        return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+                                       "Scene persistence readable version range is inverted",
+                                       duct::ErrorSubsystem::Serialization);
+    }
     auto& table = EntryTableInstance();
     auto existing = table.find(entry.typeHash);
     if (existing != table.end()) {
         const auto& current = existing->second;
         if (current.persistence != entry.persistence ||
-            current.schemaVersion != entry.schemaVersion || current.has != entry.has ||
-            current.writePayload != entry.writePayload ||
+            current.schemaVersion != entry.schemaVersion ||
+            current.oldestReadableSchemaVersion != entry.oldestReadableSchemaVersion ||
+            current.has != entry.has || current.writePayload != entry.writePayload ||
             current.readPayload != entry.readPayload) {
             return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
                                            "Scene persistence entry re-registration differs",
@@ -172,7 +182,7 @@ auto RegisterPersistenceDefaults(duct::core::TypeRegistry& registry) -> duct::Re
 
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<Transform>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<MeshRenderer>(), registry));
-    DUCT_TRY(RegisterComponentPersistence(MakeEntry<DirectionalLight>(), registry));
+    DUCT_TRY(RegisterComponentPersistence(MakeEntry<DirectionalLight>(1), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<EnvironmentComponent>(), registry));
     return duct::Result<void>::Ok();
 }

@@ -147,3 +147,12 @@ TEST(MaterialResource, ValidateMaterialRejectsInvalidFactors) {
                                          duct::resource::MaterialAlphaMode::Opaque, 0.5f, true);
     EXPECT_TRUE(duct::resource::ValidateMaterial(doubleSided).IsOk());
 }
+
+TEST(MaterialResource, OnlyOpaqueAndMaskedMaterialsCastShadows) {
+    using duct::resource::MaterialAlphaMode;
+    for (const auto mode :
+         {MaterialAlphaMode::Opaque, MaterialAlphaMode::Mask, MaterialAlphaMode::Blend}) {
+        const duct::resource::MaterialResource material({1, 1, 1, 1}, 0, 0.5F, 1, {}, {}, mode);
+        EXPECT_EQ(material.IsShadowCaster(), mode != MaterialAlphaMode::Blend);
+    }
+}

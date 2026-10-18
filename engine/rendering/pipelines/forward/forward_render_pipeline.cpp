@@ -18,6 +18,7 @@
 #include "engine/rendering/shader_system/shader_types.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <span>
 #include <string>
@@ -423,6 +424,44 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.settings = settings;
         view.camera = frame.view.camera;
         view.environment = {};
+        view.shadowBindGroup.Reset();
+        view.shadowsEnabled = view.camera.hasActiveCamera &&
+                              frame.scene.lighting.hasDirectionalLight &&
+                              frame.scene.lighting.castsShadow &&
+                              std::holds_alternative<ViewLitShading>(settings.shading);
+        if (view.shadowsEnabled) {
+            const auto& lighting = frame.scene.lighting;
+            if (!std::isfinite(lighting.shadowDepthBias) || lighting.shadowDepthBias < 0.0F ||
+                !std::isfinite(lighting.shadowNormalOffset) || lighting.shadowNormalOffset < 0.0F) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Shadow bias must be finite and nonnegative",
+                                         ErrorSubsystem::Rendering);
+            }
+            if (!materialBindings_->ShadowLayout().IsValid()) {
+                DUCT_TRY(materialBindings_->EnsureShadowLayout(
+                    shader::BuildPipelineLayoutDescriptor(geometry_->ShadowReflection())));
+            }
+            DUCT_TRY(geometry_->EnsureShadows(materialBindings_->ShadowLayout()));
+            DUCT_TRY(view.shadows.Update(view.camera, lighting.directionTowardLight,
+                                         frame.visibility.items.GetShadowCasterBounds()));
+            float splits[kShadowCascadeCount]{};
+            float texels[kShadowCascadeCount]{};
+            float ranges[kShadowCascadeCount]{};
+            for (std::size_t i = 0; i < kShadowCascadeCount; ++i) {
+                view.shadowUniforms.shadowMatrix[i] = view.shadows.Cascades()[i].shadowMatrix;
+                splits[i] = view.shadows.Cascades()[i].splitDepth;
+                texels[i] = view.shadows.Cascades()[i].texelWorld;
+                ranges[i] = view.shadows.Cascades()[i].depthRange;
+            }
+            view.shadowUniforms.splitDepth = {splits[0], splits[1], splits[2], splits[3]};
+            view.shadowUniforms.texelWorld = {texels[0], texels[1], texels[2], texels[3]};
+            view.shadowUniforms.depthRange = {ranges[0], ranges[1], ranges[2], ranges[3]};
+            const auto forward = view.shadows.ViewForward();
+            view.shadowUniforms.viewForwardNear = {forward.x, forward.y, forward.z,
+                                                   view.shadows.NearDepth()};
+            view.shadowUniforms.offsetsBlend = {
+                lighting.shadowDepthBias, lighting.shadowNormalOffset, kShadowBlendFraction, 0};
+        }
         view.targets.SetSceneColorClearValue(settings.clearColor);
         DUCT_TRY(view.targets.UpdateRenderTargets(frame.view.extent.width, frame.view.extent.height,
                                                   targetInfo.width, targetInfo.height,
@@ -434,7 +473,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                : std::span<const scene_renderer::RenderItem>{};
         auto geometry =
             geometry_->Prepare(view.draws, items, view.camera.viewMatrix, *device_.assetRegistry,
-                               *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload);
+                               *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
+                               view.shadowsEnabled ? frame.visibility.items.GetShadowCasterItems()
+                                                   : std::span<const scene_renderer::RenderItem>{},
+                               view.shadowsEnabled);
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -578,6 +620,66 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const bool hasOverlayPasses = !overlayPasses_.empty();
     const bool sceneDepthMustStore = hasTransparentPass || preserveSceneDepth_;
 
+    constexpr std::array kShadowMapNames{"shadow_map_cascade_0", "shadow_map_cascade_1",
+                                         "shadow_map_cascade_2", "shadow_map_cascade_3"};
+    if (view.shadowsEnabled) {
+        for (std::uint32_t cascade = 0; cascade < kShadowCascadeCount; ++cascade) {
+            const std::string suffix = std::to_string(cascade);
+            DUCT_TRY_ASSIGN(
+                view.shadowMaps[cascade],
+                builder.CreateTexture(
+                    {.width = kShadowMapSize,
+                     .height = kShadowMapSize,
+                     .usage =
+                         rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled,
+                     .format = rhi::Format::D32_SFloat,
+                     .optimizedClearValue = rhi::TextureOptimizedClearValue{.depth = 1.0F},
+                     .debugName = kShadowMapNames[cascade]}));
+            const auto resource = view.shadowMaps[cascade];
+            DUCT_TRY(builder.BeginPass(
+                "shadow_depth_" + suffix + "/" + view.settings.outputId.value,
+                frame_graph::PassType::Graphics,
+                [this, &view, resource, cascade](frame_graph::ExecuteContext& ctx) -> Result<void> {
+                    DUCT_TRY_ASSIGN(
+                        auto texture,
+                        ctx.ResolveTexture(resource, frame_graph::FrameAccessIntent::Write));
+                    rhi::RenderingInfo info;
+                    info.hasColor = false;
+                    info.hasDepth = true;
+                    info.renderWidth = info.renderHeight = kShadowMapSize;
+                    info.transitionPolicy = rhi::RenderingTransitionPolicy::External;
+                    info.depthAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+                    info.depthAttachment.target.texture = texture;
+                    info.depthAttachment.format = rhi::Format::D32_SFloat;
+                    info.depthAttachment.loadOp = rhi::LoadOp::Clear;
+                    info.depthAttachment.storeOp = rhi::StoreOp::Store;
+                    info.depthAttachment.clearDepth = 1.0F;
+                    info.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
+                    DUCT_TRY(ctx.commandList.BeginRendering(info));
+                    auto draw = [&]() -> Result<void> {
+                        DUCT_TRY(ctx.commandList.SetViewport(
+                            {0, 0, static_cast<float>(kShadowMapSize),
+                             static_cast<float>(kShadowMapSize), 0, 1}));
+                        DUCT_TRY(
+                            ctx.commandList.SetScissor({0, 0, kShadowMapSize, kShadowMapSize}));
+                        return geometry_->RecordShadow(
+                            ctx.commandList, view.draws,
+                            view.shadows.Cascades()[cascade].shadowMatrix);
+                    }();
+                    auto end = ctx.commandList.EndRendering();
+                    if (draw.IsErr()) {
+                        auto error = std::move(draw).TakeError();
+                        if (end.IsErr())
+                            error = std::move(error).WithRelated(std::move(end).TakeError());
+                        return Result<void>::Err(std::move(error));
+                    }
+                    return end;
+                },
+                {.owner = profiler::Owner::Scene, .displayName = "Shadow depth " + suffix}));
+            DUCT_TRY(builder.SetDepthAttachment(resource, rhi::LoadOp::Clear, rhi::StoreOp::Store));
+        }
+    }
+
     auto scenePassResult = builder.BeginPass(
         "scene_color/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
         [this, &view, hasTransparentPass, sceneDepthMustStore, sceneColorResource,
@@ -679,7 +781,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             auto geometryDraw = geometry_->RecordOpaqueAndAlphaTest(
                 ctx.commandList, view.draws,
                 materialBindings_->FrameBindGroup(view.settings.outputId),
-                preparedEnvironment.bindGroup);
+                preparedEnvironment.bindGroup, view.shadowBindGroup);
             if (geometryDraw.IsErr()) {
                 return failInPass(geometryDraw);
             }
@@ -688,6 +790,13 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         {.displayName = "Scene color"});
     if (scenePassResult.IsErr()) {
         return scenePassResult;
+    }
+    if (view.shadowsEnabled) {
+        for (auto resource : view.shadowMaps) {
+            DUCT_TRY(builder.Read(resource, rhi::ResourceState::ShaderRead,
+                                  frame_graph::FrameAccessStage::FragmentShader,
+                                  frame_graph::FrameQueueIntent::Graphics));
+        }
     }
     auto sceneColorAttachment =
         builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Clear, rhi::StoreOp::Store);
@@ -782,7 +891,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 auto transparentDraw = geometry_->RecordTransparent(
                     ctx.commandList, view.draws,
                     materialBindings_->FrameBindGroup(view.settings.outputId),
-                    preparedEnvironment.bindGroup);
+                    preparedEnvironment.bindGroup, view.shadowBindGroup);
                 if (transparentDraw.IsErr()) {
                     return failInPass(transparentDraw);
                 }
@@ -791,6 +900,13 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             {.displayName = "Transparent"});
         if (transparentPassResult.IsErr()) {
             return transparentPassResult;
+        }
+        if (view.shadowsEnabled) {
+            for (auto resource : view.shadowMaps) {
+                DUCT_TRY(builder.Read(resource, rhi::ResourceState::ShaderRead,
+                                      frame_graph::FrameAccessStage::FragmentShader,
+                                      frame_graph::FrameQueueIntent::Graphics));
+            }
         }
         auto transparentColorAttachment =
             builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store);
@@ -1257,9 +1373,10 @@ auto PipelineInstance::ClearOverlayPasses() -> Result<void> {
     return ConfigureOverlayPasses({});
 }
 
-auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization)
+auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
+                                                rhi::FrameResourceContext frameResource)
     -> Result<void> {
-    for (const auto* view : activeViews_) {
+    for (auto* view : activeViews_) {
         const auto publishedSceneColor = view->targets.PublishedSceneColor();
         if (!publishedSceneColor.has_value()) {
             return Result<void>::Err(
@@ -1277,6 +1394,21 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 duct::ErrorSubsystem::Rendering);
         }
         DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
+        if (view->shadowsEnabled) {
+            std::array<rhi::TextureHandle, kShadowCascadeCount> maps{};
+            for (std::size_t i = 0; i < kShadowCascadeCount; ++i) {
+                const auto found = physicalization.textureHandles.find(view->shadowMaps[i]);
+                if (found == physicalization.textureHandles.end() || !found->second.IsValid()) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Physicalization omitted a shadow map",
+                                             ErrorSubsystem::Rendering);
+                }
+                maps[i] = found->second;
+            }
+            DUCT_TRY_ASSIGN(view->shadowBindGroup, materialBindings_->UploadShadowUniforms(
+                                                       view->settings.outputId, frameResource,
+                                                       view->shadowUniforms, maps));
+        }
     }
     return Result<void>::Ok();
 }
@@ -1437,7 +1569,7 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
         queuedReleaseToken_ = rollbackToken;
     }
     auto physicalization = std::move(result).Unwrap().physicalization;
-    auto prepare = PreparePhysicalizedFrame(physicalization);
+    auto prepare = PreparePhysicalizedFrame(physicalization, frameResource);
     if (prepare.IsErr()) {
         auto error = std::move(prepare).TakeError().WithContext(
             "ForwardRenderPipeline physicalized frame preparation failed");

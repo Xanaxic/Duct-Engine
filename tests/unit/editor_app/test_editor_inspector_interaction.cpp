@@ -9,6 +9,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -318,6 +319,67 @@ class InspectorInteractionFixture : public ::testing::Test {
     UiKey projectionKey_{};
     math::float3 beforePosition_{};
 };
+
+TEST_F(InspectorInteractionFixture, CreatedDirectionalLightCanEnableAndPersistShadows) {
+    // The fixture's runtime camera is intentionally excluded from authored scene persistence.
+    ASSERT_TRUE(world_->RemoveComponent<camera::CameraComponent>(entity_).IsOk());
+    ASSERT_TRUE(coordinator_.CreateDirectionalLight().IsOk());
+    ASSERT_TRUE(editContext_.selection.primary.has_value());
+    entity_ = *editContext_.selection.primary;
+    id_ = *sceneWorld_->GetSceneId(entity_);
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto key = FindInspectorKey(projection_->Model(), "Casts Shadow");
+    ASSERT_TRUE(key.IsValid());
+    const std::array<inspector::Intent, 3> intents{
+        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Begin},
+        inspector::EditPropertyIntent{
+            .key = key, .phase = inspector::PropertyEditPhase::Update, .value = true},
+        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Commit},
+    };
+    ASSERT_TRUE(Dispatch(intents, Owner(key)).IsOk());
+    EXPECT_TRUE(world_->GetComponent<scene::DirectionalLight>(entity_).Unwrap().get().castsShadow);
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_TRUE(FindInspectorKey(projection_->Model(), "Shadow Depth Bias").IsValid());
+    EXPECT_TRUE(FindInspectorKey(projection_->Model(), "Shadow Normal Offset").IsValid());
+    auto saved = serializer_->Save(*sceneWorld_);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    ecs::World loadedWorld;
+    scene::World loadedScene{loadedWorld};
+    auto loaded = serializer_->Load(loadedScene, saved.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    const auto loadedEntity = loadedScene.FindBySceneId(id_);
+    ASSERT_TRUE(loadedEntity.has_value());
+    const auto* light = loadedWorld.TryGetComponent<scene::DirectionalLight>(*loadedEntity);
+    ASSERT_NE(light, nullptr);
+    EXPECT_TRUE(light->castsShadow);
+    EXPECT_EQ(loadedScene.GetName(*loadedEntity), "Directional Light");
+}
+
+TEST_F(InspectorInteractionFixture,
+       DirectionalLightShadowControlsFollowEnablementAndPreserveBiasPrecision) {
+    auto light = world_->AddComponent<scene::DirectionalLight>(entity_);
+    ASSERT_TRUE(light.IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_TRUE(FindInspectorKey(projection_->Model(), "Casts Shadow").IsValid());
+    EXPECT_FALSE(FindInspectorKey(projection_->Model(), "Shadow Depth Bias").IsValid());
+    EXPECT_FALSE(FindInspectorKey(projection_->Model(), "Shadow Normal Offset").IsValid());
+    light.Unwrap().get().castsShadow = true;
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_TRUE(FindInspectorKey(projection_->Model(), "Shadow Normal Offset").IsValid());
+    const inspector::FloatRowModel* bias = nullptr;
+    for (const auto& section : projection_->Model().sections) {
+        for (const auto& row : section.rows) {
+            const auto* scalar = std::get_if<inspector::FloatRowModel>(&row);
+            if (scalar && scalar->label == "Shadow Depth Bias")
+                bias = scalar;
+        }
+    }
+    ASSERT_NE(bias, nullptr);
+    EXPECT_EQ(bias->precision, 2);
+    EXPECT_FLOAT_EQ(bias->step, 0.05F);
+    EXPECT_FLOAT_EQ(bias->value, 1.0F);
+    EXPECT_EQ(bias->hint, "0–4 texels");
+}
 
 TEST_F(InspectorInteractionFixture, DiscreteBoolWritesOneUndoableCommand) {
     const bool before =

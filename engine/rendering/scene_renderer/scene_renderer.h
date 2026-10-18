@@ -27,7 +27,8 @@ class SceneRenderer {
 
     auto OnUpdate(const RenderViewData& view, const ViewCullingResult& culling,
                   const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>*
-                      hiddenSceneEntityIds = nullptr) -> duct::Result<void>;
+                      hiddenSceneEntityIds = nullptr,
+                  bool collectShadowCasters = false) -> duct::Result<void>;
 
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
     [[nodiscard]] auto TakeRenderItemBatch() -> RenderItemBatch;

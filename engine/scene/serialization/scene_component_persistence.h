@@ -44,6 +44,8 @@ using ComponentReadPayloadFn = duct::Result<void> (*)(duct::ecs::World& world,
 struct ComponentPersistenceEntry {
     std::uint64_t typeHash = 0;
     std::uint32_t schemaVersion = 0;
+    // Zero selects the current version. Older payloads require explicit opt-in by their codec.
+    std::uint32_t oldestReadableSchemaVersion = 0;
     ComponentPersistence persistence = ComponentPersistence::Persistable;
     // Type-erased presence predicate, required for both classifications.
     ComponentHasFn has = nullptr;

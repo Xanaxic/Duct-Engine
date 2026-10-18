@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 namespace duct::gpu_runtime {
 class Runtime;
@@ -76,6 +77,16 @@ class MaterialBindings final {
         -> rhi::BindGroupHandle;
     [[nodiscard]] auto UploadFrameUniforms(const render::OutputId& outputId,
                                            const FrameUniforms& uniforms) -> Result<void>;
+    [[nodiscard]] auto EnsureShadowLayout(const shader::PipelineLayoutDescriptor& layout)
+        -> Result<void>;
+    [[nodiscard]] auto ShadowLayout() const noexcept -> rhi::BindGroupLayoutHandle {
+        return shadowLayout_;
+    }
+    [[nodiscard]] auto UploadShadowUniforms(const render::OutputId& outputId,
+                                            rhi::FrameResourceContext frameResource,
+                                            const ShadowUniforms& uniforms,
+                                            std::span<const rhi::TextureHandle, 4> textures)
+        -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
         -> Result<void>;
 
@@ -92,6 +103,9 @@ class MaterialBindings final {
         rhi::BindGroupHandle bindGroup{};
     };
     std::unordered_map<std::string, FrameBinding> frameBindings_;
+    rhi::BindGroupLayoutHandle shadowLayout_{};
+    rhi::SamplerHandle shadowSampler_{};
+    std::unordered_map<std::string, std::vector<FrameBinding>> shadowBindings_;
 };
 
 } // namespace duct::render_pipeline_forward

@@ -61,7 +61,7 @@ unknown store；Inspector 仅以 identity status 字符串标示）。它不保�
 `duct_scene` 内 `scene_component_persistence` 的显式分类表登记（Persistable / Forbidden），
 不再靠"serializer 没有 include 某个组件头"隐含决定。Save 对 TypeRegistry 中每个已反射组件
 要求分类（未分类即 Err），对 Forbidden 类型（如 `CameraComponent`）扫实体并拒绝落盘。
-Load 遇到当前 build 不认识的 typeHash、或 schemaVersion 与当前不一致且该实体没有同
+Load 遇到当前 build 不认识的 typeHash、或 schemaVersion 超出该组件 codec 显式可读范围且该实体没有同
 typeHash 第二条记录的已知类型时，payload 按原样进入 ECS World 单例
 `UnknownComponentStore`（随 World move 一起换场景）。同一 `(SceneEntityId, typeHash)`
 在文件中最多一次（schemaVersion 不参与唯一性）；当前 typed 实例与同 typeHash 的 unknown
@@ -1432,3 +1432,12 @@ scene::World:
 - `03c-rendering-scene.md` — Scene Renderer 当前通过 ECS Query 读取 Transform/MeshRenderer；view-local `ViewCullingResult` 由 `RenderSceneSource` 拥有。future Scene-owned culling 将读取 `VisibilityState`、`SelectedLOD`
 - `07-physics.md` — 物理系统需要 Transform 和空间查询
 - `11-editor.md` — 编辑器 Scene Hierarchy 面板展示场景结构
+
+### DirectionalLight schema evolution
+
+DirectionalLight 的持久 schema 为 2，新增 castsShadow（默认 false）、shadowDepthBias（1.0 texel）、
+shadowNormalOffset（1.0 texel）。schema 2 尚未提交发布，直接采用这两个字段，不保留旧偏移字段别名或迁移。
+Inspector 只在 castsShadow 开启时显示两项偏移，范围提示为 0–4 texels。
+ComponentPersistenceEntry 显式声明 oldestReadableSchemaVersion；默认只读
+当前版本，DirectionalLight 唯一指定可读下限 1。BinaryReader 只读取原 payload 已声明的字段，
+新增字段保留构造默认值；未知/未来版本继续走原 opaque pass-through，不扩大其他组件的可读范围。

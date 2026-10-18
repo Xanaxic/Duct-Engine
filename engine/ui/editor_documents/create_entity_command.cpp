@@ -1,6 +1,9 @@
 #include "engine/ui/editor_documents/create_entity_command.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/ecs/world.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_support_internal.h"
 
@@ -66,6 +69,30 @@ auto CreateEntityCommand::Revert(editor_framework::ICommandContext& ctx) -> Resu
 
 auto CreateEntityCommand::Label() const -> std::string_view {
     return "Create Entity";
+}
+
+CreateDirectionalLightCommand::CreateDirectionalLightCommand()
+    : entityId_(core::GenerateSceneEntityIdV4()) {}
+
+auto CreateDirectionalLightCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "CreateDirectionalLightCommand"));
+    DUCT_TRY_ASSIGN(auto entity, world->CreateEntityWithId(entityId_));
+    if (auto named = world->SetName(entity, "Directional Light"); named.IsErr()) {
+        return detail::RollbackCreatedEntity(*world, entity, std::move(named).TakeError());
+    }
+    if (auto added = world->GetWorld().AddComponent<scene::DirectionalLight>(entity);
+        added.IsErr()) {
+        return detail::RollbackCreatedEntity(*world, entity, std::move(added).TakeError());
+    }
+    return Result<void>::Ok();
+}
+
+auto CreateDirectionalLightCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
+    return detail::RevertCreatedEntity(ctx, entityId_, "CreateDirectionalLightCommand");
+}
+
+auto CreateDirectionalLightCommand::Label() const -> std::string_view {
+    return "Create Directional Light";
 }
 
 } // namespace duct::editor_documents
