@@ -23,6 +23,11 @@ standards:
 window/RHI/render lifecycle，初始化 native backend 与 `Runtime`，把 `UiDrawContext`
 交给 `Frame`，再把 Project Manager、Workbench、panels 和 surfaces 组合起来。
 
+进程入口在 RunBootstrap 前初始化文件日志，路径为启动工作目录下的 `duct_engine.log`，
+并在 bootstrap 结束后关闭日志。RunBootstrap 返回错误时保留完整 FormatError：Windows 弹出
+错误及日志绝对路径，Linux 保持 stderr。Application 在 render-path teardown 前记录原始帧错误；
+清理期的致命错误进入统一 Fatal，先写文件日志并 emergency flush，再 abort，不能只 terminate。
+
 ## 强制 UI 边界
 
 editor-app 不包含 `<imgui.h>`，不调用 `ImGui::*`，不使用 `ImVec*`/`ImDrawList`/raw texture id。
@@ -360,6 +365,9 @@ Debug 菜单的 Profiler 打开同一页，Stats Overlay 在 Scene 页活动 vie
 5. `ProductUiHost` 只有 `Ready` / `FrameActive` 可以借用 live backend；调用顺序和
    lifecycle phase 错误返回 `InvalidState`，无效 descriptor/session identity/尺寸/handle 返回
    `InvalidData`，尚未建立 backend 服务返回 `NotInitialized`。
+   资源注销是清理例外：`RequestUnregisterTexture` 允许 live generation 的 `Ready` /
+   `RebuildPending` / `Failed`，仍拒绝活动或 finalized UI frame，并由 backend 保留 in-flight
+   退休约束；不把 Failed 改回 Ready。正常 shutdown 在 GPU drain 后注销缩略图，避免二次清理失败遮住原始错误。
 6. framebuffer resize 在 `Ready` / `FrameActive` 转发 resize controller；`Cold` / `Destroyed` /
    `RebuildPending` 保持 inactive/frozen no-op，`Failed` 显式返回 `InvalidState`。
 7. `editor::project_manager::SurfaceRoute` 只从活动 DGUI frame/theme runtime 借用 generation-bound font

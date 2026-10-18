@@ -401,6 +401,19 @@ TEST_F(EditorAssetThumbnails, NewCatalogRetriesMissingMaterialWithoutChangingRoo
     EXPECT_TRUE(recovered.Unwrap());
 }
 
+TEST_F(EditorAssetThumbnails, FailedUiFrameStillReleasesThumbnailRegistrationOnShutdown) {
+    const auto begun = host_.BeginFrame(*window_, 0);
+    ASSERT_TRUE(begun.IsErr());
+    EXPECT_EQ(begun.GetError().Code(), ErrorCode::InvalidData);
+    ASSERT_EQ(host_.State(), UiHostState::Failed);
+    EXPECT_FALSE(host_.HasFinalizedFrame());
+    const auto closed = thumbnails_.ShutdownAfterDrain(host_, false);
+    EXPECT_TRUE(closed.IsOk()) << (closed.IsErr() ? FormatError(closed.GetError()) : "");
+    // Cleanup must not make the failed host usable for another frame.
+    EXPECT_EQ(host_.State(), UiHostState::Failed);
+    EXPECT_TRUE(host_.BeginFrame(*window_, 1.0F / 60.0F).IsErr());
+}
+
 TEST_F(EditorAssetThumbnails, PendingCpuPreparationDoesNotBlockAndPageExitCancelsAdoption) {
     std::binary_semaphore entered{0}, release{0};
     auto blocker = jobs_.Submit({.body = [&](jobs::JobContext&) {

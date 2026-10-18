@@ -924,6 +924,14 @@ auto Application::Run() -> Result<void> {
     // return. Startup-aware ownership may refine this to StartupFailed before destruction.
     impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::RuntimeFailure;
     auto runResult = game_loop::Run(*this);
+    if (runResult.IsErr()) {
+        // Preserve the original frame error before render-path/resource teardown can fail.
+        DUCT_LOG_ERROR_OBJECT(kLogCategory, runResult.GetError());
+        const auto flushed = log::Flush();
+        if (flushed.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, flushed.GetError());
+        }
+    }
     if (runResult.IsOk()) {
         impl_->renderPathShutdownDisposition_ = RenderPathShutdownDisposition::NormalExit;
     } else if (impl_->startupHandoff_.has_value()) {

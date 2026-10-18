@@ -44,13 +44,7 @@ void AppendError(std::ostringstream& stream, const Error& error, std::size_t ind
     }
 }
 
-[[noreturn]] void FatalImpl(std::string_view moduleName, std::string_view message,
-                            const std::source_location& location) {
-    std::fprintf(stderr, "Fatal [%.*s]: %.*s\n  at %s:%u (%s)\n",
-                 static_cast<int>(moduleName.size()), moduleName.data(),
-                 static_cast<int>(message.size()), message.data(), location.file_name(),
-                 location.line(), location.function_name());
-    std::fflush(stderr);
+[[noreturn]] void FlushAndAbort() {
     const auto flushResult = log::EmergencyFlush();
     if (flushResult.IsErr()) {
         std::fprintf(stderr, "Fatal: emergency log flush failed: %.*s\n",
@@ -59,6 +53,20 @@ void AppendError(std::ostringstream& stream, const Error& error, std::size_t ind
         std::fflush(stderr);
     }
     std::abort();
+}
+
+[[noreturn]] void FatalImpl(std::string_view moduleName, std::string_view message,
+                            const std::source_location& location) {
+    std::fprintf(stderr, "Fatal [%.*s]: %.*s\n  at %s:%u (%s)\n",
+                 static_cast<int>(moduleName.size()), moduleName.data(),
+                 static_cast<int>(message.size()), message.data(), location.file_name(),
+                 location.line(), location.function_name());
+    std::fflush(stderr);
+    const std::string categoryName(moduleName);
+    log::WriteAt(log::Level::Fatal, {categoryName.c_str()}, location.file_name(),
+                 static_cast<int>(location.line()), "%.*s", static_cast<int>(message.size()),
+                 message.data());
+    FlushAndAbort();
 }
 
 } // namespace
@@ -236,7 +244,9 @@ auto FormatError(const Error& error) -> std::string {
 void AssertFailed(const char* condition, const char* message, const char* file, int line) {
     std::fprintf(stderr, "Assert failed: %s at %s:%d - %s\n", condition, file, line, message);
     std::fflush(stderr);
-    std::abort();
+    log::WriteAt(log::Level::Fatal, {"Assert"}, file, line, "Assert failed: %s - %s", condition,
+                 message);
+    FlushAndAbort();
 }
 
 void VerifyFailed(const char* condition, const char* message, const char* file, int line) {

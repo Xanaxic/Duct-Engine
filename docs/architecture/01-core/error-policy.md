@@ -249,7 +249,7 @@ return Result<void>::Err(std::move(error));
 
 ## 7. Fatal、assert 与 verify
 
-- `Fatal(module, message, source_location)`：打印调用点、尝试 `log::EmergencyFlush()`，然后 `abort()`。
+- `Fatal(module, message, source_location)`：将错误和调用点写入日志及 stderr，尝试 `log::EmergencyFlush()`，然后 `abort()`；断言失败也遵循先记录再 flush/abort 的顺序。
 - `Fatal(module, error, source_location)`：先用 `FormatError()` 输出完整根因、上下文和 related errors。
 - `DUCT_ASSERT`：程序员不变量，只在 Debug/Development 构建生效。
 - `DUCT_VERIFY`：表达应成立但调用方仍继续的诊断；不可替代 `Result`。
@@ -261,7 +261,7 @@ Debug 断言和 Release 返回错误不得表达同一个公共合同内的可�
 Logging 的 sink failure 以完整 `Error` 保存并返回；`Health::firstError/lastError`
 保存完整错误快照，不再拆成 code/message/boolean 三套状态。首个 sink failure 是返回错误的
 root，后续 failure 按发生顺序进入 `related`；结构化错误日志统一通过 `WriteErrorAt` /
-`DUCT_LOG_ERROR_OBJECT` 和 `FormatError` 输出。Fatal 路径只进行 emergency flush，不依赖异步
+`DUCT_LOG_ERROR_OBJECT` 和 `FormatError` 输出。Fatal 路径同步记录自身诊断再 emergency flush，不依赖异步
 worker 最终成功。
 
 Backend terminal/cleanup 边界若因 `void` / `noexcept` 无法把失败返回给调用方，Error 级日志必须

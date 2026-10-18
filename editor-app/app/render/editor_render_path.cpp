@@ -1,6 +1,7 @@
 #include "editor_render_path.h"
 #include "editor_asset_thumbnails.h"
 #include "editor_thumbnail_preview.h"
+#include "engine/core/error/assert.h"
 #include "engine/core/profiler/profiler.h"
 
 #include "editor-app/app/bootstrap/editor_startup_gates.h"
@@ -1479,9 +1480,10 @@ void EditorRenderPath::OnFramebufferResized(app::EngineContext& engine, std::uin
 void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
     auto shutdownPolicy = ResolveWorkbenchShutdownPolicy(context.disposition);
     if (shutdownPolicy.IsErr()) {
-        DUCT_LOG_FATAL(kLogCategory, "Editor render path shutdown disposition failed: %s",
-                       std::string(shutdownPolicy.GetError().Message()).c_str());
-        std::terminate();
+        Fatal(kLogCategory.name,
+              std::move(shutdownPolicy)
+                  .TakeError()
+                  .WithContext("Editor render path shutdown disposition failed"));
     }
     auto& engine = context.engine;
     const bool deviceLost = engine.rhiDevice != nullptr && engine.rhiDevice->IsDeviceLost();
@@ -1532,19 +1534,15 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
             if (impl_->uiHost->HasFinalizedFrame()) {
                 auto discarded = impl_->uiHost->DiscardFinalizedFrame();
                 if (discarded.IsErr()) {
-                    DUCT_LOG_FATAL(
-                        kLogCategory,
-                        "Editor Product UI Host finalized frame discard during shutdown failed: %s",
-                        std::string(discarded.GetError().Message()).c_str());
-                    std::terminate();
+                    Fatal(kLogCategory.name,
+                          std::move(discarded).TakeError().WithContext(
+                              "Finalized UI frame discard during shutdown failed"));
                 }
             }
             auto drained = impl_->DrainUiFramesForTransition(engine);
             if (drained.IsErr()) {
-                DUCT_LOG_FATAL(kLogCategory,
-                               "Editor Product UI Host drain during shutdown failed: %s",
-                               std::string(drained.GetError().Message()).c_str());
-                std::terminate();
+                Fatal(kLogCategory.name, std::move(drained).TakeError().WithContext(
+                                             "UI frame drain during shutdown failed"));
             }
         }
     }
@@ -1557,9 +1555,8 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
         auto closed =
             impl_->thumbnails.ShutdownAfterDrain(*impl_->uiHost, deviceLost || frameLifecycleLost);
         if (closed.IsErr()) {
-            DUCT_LOG_FATAL(kLogCategory, "Thumbnail shutdown failed: %s",
-                           std::string(closed.GetError().Message()).c_str());
-            std::terminate();
+            Fatal(kLogCategory.name,
+                  std::move(closed).TakeError().WithContext("Thumbnail shutdown failed"));
         }
     }
     if (impl_->uiHost) {
@@ -1567,19 +1564,17 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
             auto unregistered =
                 impl_->lifecycle->UnregisterRetirementSubscriber(impl_->uiHost.get());
             if (unregistered.IsErr()) {
-                DUCT_LOG_FATAL(
-                    kLogCategory,
-                    "Editor Product UI Host retirement unsubscribe during shutdown failed: %s",
-                    std::string(unregistered.GetError().Message()).c_str());
-                std::terminate();
+                Fatal(kLogCategory.name,
+                      std::move(unregistered)
+                          .TakeError()
+                          .WithContext("UI retirement unsubscribe during shutdown failed"));
             }
             impl_->uiHostRetirementSubscriberRegistered = false;
         }
         auto shutdown = impl_->uiHost->ShutdownAfterDrain(engine);
         if (shutdown.IsErr()) {
-            DUCT_LOG_FATAL(kLogCategory, "Editor Product UI Host shutdown failed: %s",
-                           std::string(shutdown.GetError().Message()).c_str());
-            std::terminate();
+            Fatal(kLogCategory.name,
+                  std::move(shutdown).TakeError().WithContext("UI Host shutdown failed"));
         }
     }
     if (!deviceLost && engine.rhiDevice != nullptr && impl_->viewportSampler.IsValid()) {

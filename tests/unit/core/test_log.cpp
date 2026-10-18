@@ -1,3 +1,4 @@
+#include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_sinks.h"
 
@@ -84,4 +85,28 @@ TEST(Log, CapturesCallSiteLocation) {
     const auto lineEnd = content.find('\n', withoutPos);
     const std::string withoutLine = content.substr(withoutPos, lineEnd - withoutPos);
     EXPECT_TRUE(withoutLine.find("(") == std::string::npos);
+}
+
+TEST(Log, FatalWritesAndFlushesItsMessageBeforeAbort) {
+    const std::string path = "duct_fatal_test.log";
+    std::filesystem::remove(path);
+    EXPECT_DEATH(
+        {
+            (void)duct::log::Shutdown();
+            duct::log::Init({.enableConsoleSink = false,
+                             .enableFileSink = true,
+                             .filePath = path.c_str(),
+                             .truncateFile = true})
+                .Unwrap();
+            duct::Fatal("LogTest", "fatal diagnostic persisted before abort");
+        },
+        "fatal diagnostic persisted before abort");
+    std::ifstream stream(path);
+    ASSERT_TRUE(stream.is_open());
+    const std::string content((std::istreambuf_iterator<char>(stream)),
+                              std::istreambuf_iterator<char>());
+    EXPECT_NE(content.find("fatal diagnostic persisted before abort"), std::string::npos);
+    EXPECT_NE(content.find("test_log.cpp"), std::string::npos);
+    stream.close();
+    std::filesystem::remove(path);
 }

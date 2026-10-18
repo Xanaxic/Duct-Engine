@@ -624,15 +624,22 @@ auto ProductUiHost::UpdateTextureForCurrentFrame(ui_runtime::UiTextureHandle han
 }
 
 auto ProductUiHost::RequestUnregisterTexture(ui_runtime::UiTextureHandle handle) -> Result<void> {
-    if (state_ != UiHostState::Ready || finalizedFrame_.has_value()) {
+    if ((state_ != UiHostState::Ready && state_ != UiHostState::RebuildPending &&
+         state_ != UiHostState::Failed) ||
+        finalizedFrame_.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
-                                 "EditorProductUiHost::RequestUnregisterTexture requires Ready "
-                                 "state without finalized frame",
+                                 "EditorProductUiHost::RequestUnregisterTexture requires an idle "
+                                 "host without finalized frame",
                                  duct::ErrorSubsystem::Editor);
     }
-    return RequireBackend("RequestUnregisterTexture").AndThen([&](auto backend) {
-        return backend->RequestUnregisterTexture(handle);
-    });
+    if (!generationLive_ || backend_ == nullptr) {
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "Texture cleanup requires a live UI generation",
+                                 ErrorSubsystem::Editor);
+    }
+    // Failed/rebuilding hosts cannot draw, but their registered resources still need retirement.
+    // Keep the state terminal/frozen; the backend retains its active-frame and in-flight guards.
+    return backend_->RequestUnregisterTexture(handle);
 }
 
 auto ProductUiHost::InputCaptureState() const -> Result<imgui_backend::InputCaptureState> {

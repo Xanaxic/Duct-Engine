@@ -1,6 +1,7 @@
 #include "app/bootstrap/editor_bootstrap.h"
 #include "engine/core/core.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/core/log/log.h"
 
 #if defined(DUCT_PLATFORM_WINDOWS)
 #ifndef NOMINMAX
@@ -20,6 +21,28 @@
 #include <utility>
 
 namespace {
+
+void ReportExitError(const duct::Error& error, const std::filesystem::path& logPath) {
+    const auto message = duct::FormatError(error);
+    std::cerr << "Editor exited with error: " << message << '\n';
+    DUCT_LOG_ERROR_OBJECT(duct::log::Category{"Editor"}, error);
+    const auto flushed = duct::log::EmergencyFlush();
+    if (flushed.IsErr()) {
+        std::cerr << "Log flush failed: " << duct::FormatError(flushed.GetError()) << '\n';
+    }
+#if defined(DUCT_PLATFORM_WINDOWS)
+    const int length = MultiByteToWideChar(CP_UTF8, 0, message.data(),
+                                           static_cast<int>(message.size()), nullptr, 0);
+    std::wstring text(static_cast<std::size_t>(length), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, message.data(), static_cast<int>(message.size()), text.data(),
+                        length);
+    text += L"\n\nLog: ";
+    text += logPath.wstring();
+    MessageBoxW(nullptr, text.c_str(), L"Duct Editor", MB_OK | MB_ICONERROR);
+#else
+    std::cerr << "Log: " << logPath << '\n';
+#endif
+}
 
 #if defined(DUCT_PLATFORM_WINDOWS)
 using NativeArgChar = wchar_t;
@@ -244,9 +267,28 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    const duct::log::Config logConfig;
+    std::error_code pathError;
+    const auto logPath = std::filesystem::absolute(logConfig.filePath, pathError);
+    if (pathError) {
+        std::cerr << "Cannot resolve editor log path: " << pathError.message() << '\n';
+        return 1;
+    }
+    const auto initialized = duct::log::Init(logConfig);
+    if (initialized.IsErr()) {
+        ReportExitError(initialized.GetError(), logPath);
+        return 1;
+    }
     duct::Result<void> result = duct::editor::RunBootstrap(launchArgs);
     if (result.IsErr()) {
-        std::cerr << "Editor exited with error: " << result.GetError().Message() << '\n';
+        ReportExitError(result.GetError(), logPath);
+    }
+    const auto shutdown = duct::log::Shutdown();
+    if (shutdown.IsErr()) {
+        ReportExitError(shutdown.GetError(), logPath);
+        return 1;
+    }
+    if (result.IsErr()) {
         return 1;
     }
     return 0;
