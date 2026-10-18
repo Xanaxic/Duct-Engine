@@ -6,6 +6,8 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
 
 - `scene.vert.glsl` -- Vertex shader: reads `SceneFrameUniforms` (set=0), reads push constant `model` matrix, computes world position, transforms normals/tangents for normal mapping, and forwards PBR inputs to the fragment shader.
 - `scene.frag.glsl` -- Fragment shader: reads the full material UBO, material samplers, and environment set=2 data; evaluates Cook-Torrance GGX direct lighting plus active-environment irradiance/prefilter/BRDF LUT contribution.
+- `scene_shadowed.frag.glsl` / `scene_shadowed.frag.hlsl` -- Shadow-enabled scene variants; shared CSM sampling applies per-cascade texel offsets, cascade blending and distance fade to direct light.
+- `shadow_depth.vert.glsl` / `shadow_depth.vert.hlsl`, `shadow_depth_mask.frag.glsl` / `shadow_depth_mask.frag.hlsl` -- Depth-only opaque and alpha-mask caster shaders.
 - `skybox.vert.glsl` -- Fullscreen triangle vertex shader: reconstructs world-space view directions from `inverseViewProjection`.
 - `skybox.frag.glsl` -- Fragment shader: samples the active environment cubemap from set=2 binding 1.
 
@@ -20,6 +22,7 @@ Poly Haven's CC0 Kiara 1 Dawn HDRI. Resource provenance and regeneration command
 | 0 | Vertex, Fragment | `SceneFrameUniforms { mat4 viewProjection; mat4 inverseViewProjection; vec4 cameraPosition; vec4 lightDirectionIntensity; vec4 lightColorAmbient; uvec4 environmentFlags; }` | - | - | - | - | - | Per-frame camera, light, and environment flags |
 | 1 | Fragment | `MaterialUniforms { vec4 baseColorFactor; vec4 emissiveAndNormalScale; vec4 metallicRoughnessPadding; vec4 alphaParams; vec4 textureUvRows[10]; }` | `sampler2D albedoTexture` | `sampler2D normalTexture` | `sampler2D metallicRoughnessTexture` | `sampler2D emissiveTexture` | `sampler2D occlusionTexture` | Per-material PBR data |
 | 2 | Fragment | `EnvironmentUniforms { vec4 params; }` | `samplerCube environmentCubemap` | `samplerCube irradianceCubemap` | `samplerCube prefilterCubemap` | `sampler2D brdfLutTexture` | - | Per-active-environment skybox and IBL data |
+| 3 | Fragment (shadowed variants) | `ShadowUniforms` (336 bytes) | `sampler2DShadow uShadowMaps[4]` | - | - | - | - | Four cascades, texel/depth-range offsets, blend and distance fade |
 | - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | - | Per-draw transform |
 
 ## Vertex Attributes
@@ -80,6 +83,7 @@ These commands must be run from this directory (`shaders/scene_renderer/`). The 
 - The vertex shader uses set=0 frame data and push constants for transform; normals use the inverse-transpose model basis, tangents use the model linear basis, are re-orthogonalized, and fall back to a stable tangent when degenerate, so non-uniform scale is supported for the B24 path.
 - Directional lighting is disabled by setting `lightDirectionIntensity.w` to zero; there is no separate shader-side `hasLight` flag in B24.
 - Metallic-roughness textures follow glTF ORM convention: roughness in G, metallic in B. Occlusion in R multiplies indirect diffuse/specular only.
-- Emissive contributes self-illumination only. Alpha MASK/BLEND and double-sided materials are supported; transparency sorts submesh bounds centers. Bloom/glow, shadows and point/spot lights are deferred.
+- Emissive contributes self-illumination only. Alpha MASK/BLEND and double-sided materials are supported; transparency sorts submesh bounds centers. Directional CSM is optional and defaults off; bloom/glow and point/spot lights are deferred. The [Forward contract](../../docs/architecture/01-core/03k-render-pipeline-forward.md) owns shadow coverage, uniforms and caster rules.
 - Environment lighting is enabled only when `environmentFlags.x != 0`; callers must still bind set=2 with an inert entry when no active environment exists so descriptor ABI stays complete without pretending an environment loaded.
+- IBL remains enabled at grazing angles with clamped `N dot V = 0`; switching the entire environment contribution off at that boundary creates a dark seam on interpolated normals.
 - The irradiance cubemap stores the hemispherical integral `E = integral(L cos(theta) domega)`. The fragment shader applies the Lambert `albedo / pi` term so direct and IBL diffuse use the same energy convention.

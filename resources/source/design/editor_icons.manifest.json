@@ -825,7 +825,7 @@
       "role": "EditorLight",
       "displayName": "Editor Light",
       "class": "icon",
-      "source": "icons/20/icon-editor-light-20-filled.svg",
+      "source": "icons/48/icon-editor-light-48-filled.svg",
       "variants": [
         {
           "atlas": "duct_editor_icons",

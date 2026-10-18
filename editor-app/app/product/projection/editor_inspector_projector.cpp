@@ -176,6 +176,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
         projection.identityName_ = FallbackEntityLabel(selectedId);
     }
     projection.identityType_ = "Scene Entity";
+    projection.identityIcon_ =
+        input.sceneWorld->GetWorld().HasComponent<scene::DirectionalLight>(*selected)
+            ? ui_theme::EditorIconRole::EditorLight
+            : ui_theme::EditorIconRole::EditorObject;
     // Minimal marker: only the identity status string is reused.
     projection.identityStatus_ =
         input.readOnly
@@ -218,7 +222,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 componentType->typeHash == scene::DirectionalLight::StaticTypeHash();
             const bool shadowBias = directionalLight && property.name == "shadowDepthBias";
             const bool shadowNormal = directionalLight && property.name == "shadowNormalOffset";
-            if ((shadowBias || shadowNormal) &&
+            const bool shadowDistance = directionalLight && property.name == "shadowDistance";
+            if ((shadowBias || shadowNormal || shadowDistance) &&
                 !static_cast<const scene::DirectionalLight*>(instance.Unwrap().instance)
                      ->castsShadow)
                 continue;
@@ -237,6 +242,15 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.step = 0.05F;
                 stored.precision = 2;
                 stored.hint = "0–4 texels";
+            }
+            if (directionalLight && (shadowBias || shadowNormal || property.name == "intensity" ||
+                                     property.name == "ambientStrength"))
+                stored.minimum = 0.0F;
+            if (shadowDistance) {
+                stored.step = 1.0F;
+                stored.precision = 2;
+                stored.minimum = 0.01F;
+                stored.hint = "m";
             }
             const bool writable = property.CanWrite() && !input.readOnly;
             switch (property.type) {
@@ -270,7 +284,17 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             case core::PropertyType::Float3: {
                 DUCT_TRY_ASSIGN(const math::float3 value,
                                 ReadProperty<math::float3>(property, instance.Unwrap().instance));
-                stored.kind = StoredRowKind::Float3;
+                stored.kind = directionalLight && property.name == "color" ? StoredRowKind::Color
+                                                                           : StoredRowKind::Float3;
+                stored.value = value;
+                stored.access = writable ? inspector::PropertyAccess::Editable
+                                         : inspector::PropertyAccess::ReadOnly;
+                break;
+            }
+            case core::PropertyType::Quat: {
+                DUCT_TRY_ASSIGN(const math::Quat value,
+                                ReadProperty<math::Quat>(property, instance.Unwrap().instance));
+                stored.kind = StoredRowKind::Rotation;
                 stored.value = value;
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
@@ -320,7 +344,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
 
 InspectorProjection::InspectorProjection(InspectorProjection&& other) noexcept
     : identityName_(std::move(other.identityName_)), identityType_(std::move(other.identityType_)),
-      identityStatus_(std::move(other.identityStatus_)),
+      identityStatus_(std::move(other.identityStatus_)), identityIcon_(other.identityIcon_),
       emptyMessage_(std::move(other.emptyMessage_)), scrollOffset_(other.scrollOffset_),
       sections_(std::move(other.sections_)) {
     RebuildViews();
@@ -333,6 +357,7 @@ auto InspectorProjection::operator=(InspectorProjection&& other) noexcept -> Ins
     identityName_ = std::move(other.identityName_);
     identityType_ = std::move(other.identityType_);
     identityStatus_ = std::move(other.identityStatus_);
+    identityIcon_ = other.identityIcon_;
     emptyMessage_ = std::move(other.emptyMessage_);
     scrollOffset_ = other.scrollOffset_;
     sections_ = std::move(other.sections_);
@@ -377,6 +402,7 @@ void InspectorProjection::RebuildViews() {
                     .label = property.label,
                     .value = std::get<float>(property.value),
                     .step = property.step,
+                    .minimum = property.minimum,
                     .precision = property.precision,
                     .hint = property.hint,
                     .editing = property.editing,
@@ -391,6 +417,22 @@ void InspectorProjection::RebuildViews() {
                     .editing = property.editing,
                     .access = property.access,
                 });
+                break;
+            case StoredRowKind::Color:
+                section.rowViews.emplace_back(
+                    inspector::ColorRowModel{.key = property.key,
+                                             .label = property.label,
+                                             .value = std::get<math::float3>(property.value),
+                                             .editing = property.editing,
+                                             .access = property.access});
+                break;
+            case StoredRowKind::Rotation:
+                section.rowViews.emplace_back(
+                    inspector::RotationRowModel{.key = property.key,
+                                                .label = property.label,
+                                                .value = std::get<math::Quat>(property.value),
+                                                .editing = property.editing,
+                                                .access = property.access});
                 break;
             case StoredRowKind::Enum:
                 section.rowViews.emplace_back(inspector::EnumRowModel{
@@ -433,7 +475,7 @@ void InspectorProjection::RebuildViews() {
         .identity = {.name = identityName_,
                      .typeLabel = identityType_,
                      .status = identityStatus_,
-                     .icon = ui_theme::EditorIconRole::EditorObject,
+                     .icon = identityIcon_,
                      .locked = false},
         .sections = sectionViews_,
         .emptyMessage = emptyMessage_,

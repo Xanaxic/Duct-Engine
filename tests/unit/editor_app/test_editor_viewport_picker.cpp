@@ -26,6 +26,7 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
@@ -171,6 +172,132 @@ struct PickerScene {
         };
     }
 };
+
+TEST(EditorViewportIcons, ScreenSizeClipDepthAndDeterministicOverlap) {
+    PickerScene scene;
+    const auto spawn = [&](core::SceneEntityId id, math::float3 position) {
+        const auto entity = scene.sceneWorld.CreateEntityWithId(id).Unwrap();
+        EXPECT_TRUE(scene.world.AddComponent<scene::DirectionalLight>(entity).IsOk());
+        scene::Transform pose;
+        pose.position = position;
+        EXPECT_TRUE(scene.sceneWorld.SetTransform(entity, pose).IsOk());
+    };
+    spawn({1, 1}, {0, 0, 0});
+    spawn({1, 2}, {0, 0, 0});
+    spawn({1, 3}, {0, 0, -1});
+    spawn({1, 4}, {0, 0, 10});    // Behind camera.
+    spawn({1, 5}, {0, 0, -2000}); // Beyond far plane.
+    spawn({1, 6}, {1000, 0, 0});  // Outside image.
+    scene.RebuildTransforms();
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> hidden{{1, 2}};
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> locked{{1, 1}};
+    const auto view = scene.CameraView();
+    auto icons = ProjectViewportLightIcons(scene.sceneWorld, view.viewProjectionMatrix,
+                                           scene.imageRect, 1, nullptr, nullptr);
+    ASSERT_EQ(icons.size(), 3U);
+    EXPECT_EQ(icons.front().entityId, (core::SceneEntityId{1, 3}));
+    EXPECT_FLOAT_EQ(icons.front().rect.Width(), 36);
+    EXPECT_FLOAT_EQ(icons.front().hitRect.Width(), 40);
+    const auto* hit = HitViewportLightIcon(icons, {320, 240});
+    ASSERT_NE(hit, nullptr);
+    EXPECT_EQ(hit->entityId, (core::SceneEntityId{1, 1}));
+    icons = ProjectViewportLightIcons(scene.sceneWorld, view.viewProjectionMatrix, scene.imageRect,
+                                      2, &hidden, &locked);
+    ASSERT_EQ(icons.size(), 2U);
+    EXPECT_FLOAT_EQ(icons.front().rect.Width(), 72);
+    EXPECT_FLOAT_EQ(icons.front().hitRect.Width(), 80);
+    hit = HitViewportLightIcon(icons, {320, 240});
+    ASSERT_NE(hit, nullptr);
+    EXPECT_EQ(hit->entityId, (core::SceneEntityId{1, 3}));
+}
+
+TEST(EditorViewportIcons, IconWinsOverOccludingMeshOnlyWhenShown) {
+    PickerScene scene;
+    const auto cube = scene.SpawnCube({});
+    const auto light = scene.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::DirectionalLight>(light).IsOk());
+    scene::Transform pose;
+    pose.position = {0, 0, -2};
+    ASSERT_TRUE(scene.sceneWorld.SetTransform(light, pose).IsOk());
+    scene.RebuildTransforms();
+    auto request = scene.MakeRequest({320, 240});
+    request.iconsVisible = true;
+    auto result = scene.picker.Pick(request, scene.sceneWorld, scene.assets, scene.resources);
+    ASSERT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.Unwrap().hit.has_value());
+    EXPECT_EQ(result.Unwrap().hit->entityId, *scene.sceneWorld.GetSceneId(light));
+    request.iconsVisible = false;
+    result = scene.picker.Pick(request, scene.sceneWorld, scene.assets, scene.resources);
+    ASSERT_TRUE(result.IsOk());
+    ASSERT_TRUE(result.Unwrap().hit.has_value());
+    EXPECT_EQ(result.Unwrap().hit->entityId, *scene.sceneWorld.GetSceneId(cube));
+}
+
+TEST(EditorViewportIcons, OffCenterAnchorStaysOnItsWorldPickingRayDuringRotation) {
+    PickerScene scene;
+    scene.imageRect = {{80, 40}, {720, 520}};
+    scene.camera.position = {0.6F, 1.6F, 6};
+    const auto light = scene.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::DirectionalLight>(light).IsOk());
+    scene::Transform pose;
+    pose.position = {0.4F, 0.8F, -0.2F};
+    for (const auto projection : {ViewportProjection::Perspective, ViewportProjection::Front}) {
+        scene.camera.projection = projection;
+        for (const auto [yaw, pitch] :
+             {std::pair{-0.25F, -0.2F}, std::pair{0.15F, 0.25F}, std::pair{0.35F, -0.1F}}) {
+            SCOPED_TRACE(::testing::Message() << "yaw=" << yaw << " pitch=" << pitch);
+            scene.camera.yawRadians = yaw;
+            scene.camera.pitchRadians = pitch;
+            pose.rotation = math::Quat::FromAxisAngle({1, 0, 0}, yaw);
+            ASSERT_TRUE(scene.sceneWorld.SetTransform(light, pose).IsOk());
+            scene.RebuildTransforms();
+            const auto view = scene.CameraView();
+            const auto expected = scene.PointerForWorld(pose.position);
+            for (const float scale : {1.0F, 2.0F}) {
+                const auto icons =
+                    ProjectViewportLightIcons(scene.sceneWorld, view.viewProjectionMatrix,
+                                              scene.imageRect, scale, nullptr, nullptr);
+                ASSERT_EQ(icons.size(), 1U);
+                const auto& rect = icons.front().rect;
+                const dgui::Vec2 center{(rect.min.x + rect.max.x) * 0.5F,
+                                        (rect.min.y + rect.max.y) * 0.5F};
+                EXPECT_NEAR(center.x, expected.x, 1e-4F);
+                EXPECT_NEAR(center.y, expected.y, 1e-4F);
+                const auto inverse = view.viewProjectionMatrix.TryInverse().Unwrap();
+                const auto ray = math::TryUnprojectScreenToWorldRay(
+                                     center.x - scene.imageRect.min.x,
+                                     center.y - scene.imageRect.min.y, inverse, 640, 480)
+                                     .Unwrap();
+                EXPECT_NEAR(math::Length(math::Cross(pose.position - ray.origin, ray.direction)), 0,
+                            2e-4F);
+                auto request = scene.MakeRequest(expected);
+                request.iconsVisible = true;
+                request.iconScale = scale;
+                auto picked =
+                    scene.picker.Pick(request, scene.sceneWorld, scene.assets, scene.resources);
+                ASSERT_TRUE(picked.IsOk());
+                ASSERT_TRUE(picked.Unwrap().hit);
+                EXPECT_EQ(picked.Unwrap().hit->entityId, *scene.sceneWorld.GetSceneId(light));
+            }
+        }
+    }
+}
+
+TEST(EditorViewportIcons, PerSlotVisibilitySurvivesLayoutAndPrimaryViewOverride) {
+    ViewportController viewport;
+    EXPECT_TRUE(viewport.IconsVisible(0));
+    viewport.SetIconsVisible(0, false);
+    ASSERT_TRUE(viewport.SetLayout(scene_viewport::LayoutMode::Four).IsOk());
+    EXPECT_TRUE(viewport.IconsVisible(1));
+    viewport.SetPrimaryOnly(true);
+    viewport.SetPrimaryOnly(false);
+    EXPECT_FALSE(viewport.IconsVisible(0));
+    EXPECT_TRUE(viewport.IconsVisible(1));
+    EXPECT_TRUE(viewport.PersistenceDirty()); // Layout changed; icon state alone is not persisted.
+    viewport.AcknowledgePersistenceWrite();
+    viewport.SetIconsVisible(1, false);
+    EXPECT_FALSE(viewport.PersistenceDirty());
+}
 
 TEST(EditorViewportLmbOwner, ModalDisablesViewportPointer) {
     EXPECT_EQ(ResolveViewportLmbOwner({.interactionEnabled = false,
@@ -640,6 +767,41 @@ TEST_F(EditorViewportPointerSelectionTest, ClickInSecondCellUsesItsCameraWithout
     ASSERT_TRUE(context.IsOk()) << context.GetError().Message();
     ASSERT_TRUE(context.Unwrap());
     EXPECT_NEAR(context.Unwrap()->z, 0, 1e-5F);
+}
+
+TEST_F(EditorViewportFrameTest, LightIconUsesSelectionModifiersContextAndShowStateAtHighDpi) {
+    const auto first = SpawnPoint({-0.5F, 0, 0});
+    const auto second = SpawnPoint({0.5F, 0, 0});
+    ASSERT_TRUE(world_.AddComponent<scene::DirectionalLight>(first).IsOk());
+    ASSERT_TRUE(world_.AddComponent<scene::DirectionalLight>(second).IsOk());
+    scene::ComputeWorldTransforms compute(world_);
+    compute.OnUpdate();
+    ViewportPointerSelectionRequest click{.imageRect = {{80, 40}, {720, 520}},
+                                          .dpiScale = 2,
+                                          .iconScale = 1.5F,
+                                          .input = {.primaryPointerPressed = true},
+                                          .pointerOwned = true};
+    click.input.pointerPosition = PointerForWorld(click.imageRect, 2, {-0.5F, 0, 0});
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(click).IsOk());
+    EXPECT_EQ(session_.EditContext().selection.primary, first);
+    click.input.pointerPosition = PointerForWorld(click.imageRect, 2, {0.5F, 0, 0});
+    click.input.shiftDown = true;
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(click).IsOk());
+    EXPECT_EQ(session_.EditContext().selection.selected.size(), 2U);
+    click.input.shiftDown = false;
+    click.input.ctrlDown = true;
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(click).IsOk());
+    EXPECT_EQ(session_.EditContext().selection.selected, (std::vector{first}));
+    click.input.ctrlDown = false;
+    auto context = session_.ApplyViewportContextSelection(click);
+    ASSERT_TRUE(context.IsOk());
+    ASSERT_TRUE(context.Unwrap());
+    EXPECT_NEAR(context.Unwrap()->x, 0.5F, 1e-5F);
+    EXPECT_EQ(session_.EditContext().selection.primary, second);
+    ASSERT_TRUE(ExecuteFrame("duct.command.view.show.icons").IsOk());
+    ASSERT_FALSE(session_.Viewport().IconsVisible(0));
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(click).IsOk());
+    EXPECT_FALSE(session_.EditContext().selection.HasSelection());
 }
 
 TEST_F(EditorViewportFrameTest, HideRemovesSelectionAndExcludesViewportPickUntilUnhidden) {

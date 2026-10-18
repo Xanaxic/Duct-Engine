@@ -1,7 +1,9 @@
 #include "engine/ui/editor_documents/create_entity_command.h"
 #include "engine/ui/editor_documents/instantiate_subtree_command.h"
 
+#include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
@@ -22,6 +24,33 @@ using duct::editor_documents::CreateEntityCommand;
 using duct::editor_documents::SceneCommandContext;
 using duct::editor_documents::SetTransformCommand;
 using duct::editor_framework::CommandStack;
+
+TEST(CreateDirectionalLightCommand, RedoRetainsAnchorOrientationAndIdentity) {
+    duct::ecs::World world;
+    duct::scene::World scene(world);
+    SceneCommandContext context(scene);
+    CommandStack stack;
+    auto command = std::make_unique<duct::editor_documents::CreateDirectionalLightCommand>(
+        duct::math::float3{3, 7, -2});
+    const auto id = command->EntityId();
+    ASSERT_TRUE(stack.Execute(std::move(command), context).IsOk());
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const auto entity = scene.FindBySceneId(id);
+        ASSERT_TRUE(entity.has_value());
+        EXPECT_FALSE(scene.GetParent(*entity));
+        const auto* transform = world.TryGetComponent<duct::scene::Transform>(*entity);
+        ASSERT_NE(transform, nullptr);
+        EXPECT_EQ(transform->position, (duct::math::float3{3, 7, -2}));
+        const auto emission = transform->rotation.RotateVector({0, 0, 1});
+        EXPECT_NEAR(emission.y, -1, 1e-5F);
+        EXPECT_NEAR(emission.z, 0, 1e-5F);
+        const auto* light = world.TryGetComponent<duct::scene::DirectionalLight>(*entity);
+        ASSERT_NE(light, nullptr);
+        EXPECT_FALSE(light->castsShadow);
+        ASSERT_TRUE(stack.Undo(context).IsOk());
+        ASSERT_TRUE(stack.Redo(context).IsOk());
+    }
+}
 
 TEST(CreateEntityCommand, ExecuteUndoRedoPreservesPersistentIdentity) {
     duct::ecs::World world;

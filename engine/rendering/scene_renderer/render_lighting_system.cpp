@@ -6,6 +6,9 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/transform.h"
+
+#include <algorithm>
 
 namespace duct::scene_renderer {
 
@@ -29,6 +32,7 @@ auto RenderLightingSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
     // Reads directional lights and writes the renderer-facing lighting resource.
     return duct::ecs::SystemAccess{}
         .Reads<duct::scene::DirectionalLight>()
+        .Reads<duct::scene::LocalToWorld>()
         .WritesResource<RenderLightingData>();
 }
 
@@ -48,13 +52,15 @@ void RenderLightingSystem::ClearLoggedIssue() noexcept {
 
 void RenderLightingSystem::OnUpdate() {
     const duct::scene::DirectionalLight* selectedLight = nullptr;
+    const duct::scene::LocalToWorld* selectedTransform = nullptr;
     std::uint32_t lightCount = 0;
 
     world_.ForEachEntityWith<const duct::scene::DirectionalLight>(
-        [&](duct::ecs::EntityHandle, const duct::scene::DirectionalLight& light) {
+        [&](duct::ecs::EntityHandle entity, const duct::scene::DirectionalLight& light) {
             ++lightCount;
             if (selectedLight == nullptr) {
                 selectedLight = &light;
+                selectedTransform = world_.TryGetComponent<duct::scene::LocalToWorld>(entity);
             }
         });
 
@@ -80,7 +86,9 @@ void RenderLightingSystem::OnUpdate() {
     }
 
     const auto& light = *selectedLight;
-    const auto normalizedDirection = duct::math::TryNormalize(light.directionTowardLight);
+    const auto normalizedDirection = duct::math::TryNormalize(
+        selectedTransform ? selectedTransform->rotation.RotateVector({0.0F, 0.0F, -1.0F})
+                          : duct::math::float3{});
     if (normalizedDirection.IsErr()) {
         data.status = RenderLightingStatus::InvalidLightData;
         if (ShouldLogIssue(LoggedIssue::DegenerateDirection, lightCount)) {
@@ -93,13 +101,16 @@ void RenderLightingSystem::OnUpdate() {
     }
 
     if (!duct::math::IsFinite(light.color) || !duct::math::IsFinite(light.intensity) ||
-        !duct::math::IsFinite(light.ambientStrength)) {
+        !duct::math::IsFinite(light.ambientStrength) ||
+        !duct::math::IsFinite(light.shadowDepthBias) ||
+        !duct::math::IsFinite(light.shadowNormalOffset) ||
+        !duct::math::IsFinite(light.shadowDistance)) {
         data.status = RenderLightingStatus::InvalidLightData;
         if (ShouldLogIssue(LoggedIssue::NonFiniteData, lightCount)) {
-            duct::log::Write(
-                duct::log::Level::Warn, kLogCategory,
-                "DirectionalLight has non-finite color, intensity, or ambient strength; disabling "
-                "directional lighting until it changes");
+            duct::log::Write(duct::log::Level::Warn, kLogCategory,
+                             "DirectionalLight has non-finite color, intensity, ambient strength, "
+                             "or shadow settings; disabling "
+                             "directional lighting until it changes");
         }
         world_.SetSingleton<RenderLightingData>(data);
         return;
@@ -126,8 +137,17 @@ void RenderLightingSystem::OnUpdate() {
 
     data.hasDirectionalLight = true;
     data.castsShadow = light.castsShadow;
+    // A nonpositive author distance has no shadow coverage; keep direct lighting alive.
+    data.shadowDistance = std::max(light.shadowDistance, 0.0F);
+    data.castsShadow &= data.shadowDistance > 0.0F;
+    clampedNegative |= light.shadowDistance <= 0.0F;
     data.shadowDepthBias = light.shadowDepthBias;
     data.shadowNormalOffset = light.shadowNormalOffset;
+    if (data.shadowDepthBias < 0.0F || data.shadowNormalOffset < 0.0F) {
+        data.shadowDepthBias = std::max(data.shadowDepthBias, 0.0F);
+        data.shadowNormalOffset = std::max(data.shadowNormalOffset, 0.0F);
+        clampedNegative = true;
+    }
     data.status =
         clampedNegative ? RenderLightingStatus::InvalidLightData : RenderLightingStatus::Valid;
     data.directionTowardLight = normalizedDirection.Unwrap();
@@ -135,7 +155,8 @@ void RenderLightingSystem::OnUpdate() {
     if (clampedNegative) {
         if (ShouldLogIssue(LoggedIssue::NegativeValuesClamped, lightCount)) {
             duct::log::Write(duct::log::Level::Warn, kLogCategory,
-                             "DirectionalLight has negative finite values; clamped them to zero");
+                             "DirectionalLight values are outside supported ranges; negative "
+                             "values are clamped, nonpositive shadow distance disables shadows");
         }
     } else {
         ClearLoggedIssue();

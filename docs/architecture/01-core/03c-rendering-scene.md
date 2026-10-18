@@ -86,7 +86,9 @@ Scene-owned 数据；产品路径不再把可见性写回 World 组件。`Render
   仅 *_MIPMAP_LINEAR 或未指定过滤（默认三线性）启用 min(16, device limit) 各向异性，
   其他模式为 1；缓存 key 包含实际各向异性值。材质 UBO 为 224 字节，含五槽各两个 float4 UV row，
   shader 分别应用 offset + rotation * scale * UV0，不把逐槽变换烘入共享顶点。
-- `RenderLightingSystem` 只读 ECS `DirectionalLight`，写入 renderer-owned singleton `RenderLightingData`；多 directional light、非有限输入和退化方向必须被显式标记为无效而不是隐式选第一个。
+- `RenderLightingSystem` 读取 ECS `DirectionalLight` 和派生的 `LocalToWorld.rotation`，旋转 local −Z 得到 toward-light 方向，写入 renderer-owned singleton `RenderLightingData`；不读取矩阵中的 scale/shear。多 directional light、非有限输入、缺失世界变换和退化旋转必须显式标记无效，不隐式选第一个。
+  `shadowDepthBias` / `shadowNormalOffset` 与 color/intensity/ambient 一起遵守已有输入策略：非有限值标记 InvalidLightData 并停用该光；负的有限值只在 renderer 输出中钳到 0 并标记 InvalidLightData，不改写 authored component。RenderLightingSystem 建立有限非负偏移保证，Forward 不重复校验。
+  `shadowDistance` 默认100 m，非有限值同样标记无效；非正有限距离只关闭阴影，保留直接光，修正后自动恢复。
 - `RenderEnvironmentSystem` 只读 ECS `EnvironmentComponent`，写入 renderer-owned singleton `RenderEnvironmentData`；没有 active environment 只是一种 extracted 状态，是否允许由 Forward/runtime 的显式 environment policy 决定。产品默认 `RequireActiveEnvironment` 会返回错误；editor/test 可显式选择 `AllowNoEnvironment`，此时才允许绑定 inert descriptor 维持 set=2 ABI，并通过 `render_pipeline_forward::PipelineFrameDiagnostics.allowedNoEnvironmentUseCount` 记录 policy 使用。多 active environment 或 active 空 `resource::Ref` 必须显式诊断并让渲染路径返回错误，而不是隐式选第一个或绑定默认环境。
 - `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：调用方传入本帧 `RenderViewData` 与 owning CPU bounds，
   `JobSystem::ParallelFor` 并行测试 AABB，返回 owning `ViewCullingResult`（缺失条目按可见处理）。没有
@@ -154,6 +156,8 @@ environment 时是否允许绑定 inert descriptor 由 runtime environment polic
 Runtime preview sample 不再创建默认 `EnvironmentComponent`，也不是 IBL 验证路径；只有显式
 `AllowNoEnvironment` 的 editor/test 路径可在没有 active environment 时绑定 inert set=2 descriptor 维持 shader ABI，`environmentFlags.x` 保持关闭。
 如果 scene/editor world 显式提供 active `EnvironmentComponent`，preview path 仍按上述
+IBL 是否启用只由 active environment 决定；插值/法线贴图使 `N·V` 越过零时仍使用 IBL，
+BRDF 查表使用 clamp 到零的 `N·V`，不能在掠射边缘切回常量 ambient 形成黑带。
 `RenderEnvironmentData` -> ResourceRef -> render residency environment record 路径解析并绘制 skybox/IBL。内置
 environment `resources/engine/kiara_1_dawn.ductenv` 由 Poly Haven Kiara 1 Dawn HDRI 经
 `tools/generate_ductenv_from_hdr.py` 的 diffuse convolution + GGX prefilter 生成，并通过 `/engine`

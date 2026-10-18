@@ -41,6 +41,7 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
@@ -3027,6 +3028,79 @@ TEST_F(EditorCommandMenusTest, ViewportDropdownsDriveLayoutsAndPerSlotProjection
     EXPECT_EQ(domain.Viewport().State().activeSlot, 1U);
 }
 
+TEST_F(EditorCommandMenusTest, ViewportShowIconsPopupDrivesTheSessionSetting) {
+    viewportTextureAvailable = true;
+    RunProductFrame();
+    EXPECT_TRUE(domain.Viewport().IconsVisible(0));
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.icons");
+    EXPECT_FALSE(domain.Viewport().IconsVisible(0));
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.icons");
+    EXPECT_TRUE(domain.Viewport().IconsVisible(0));
+}
+
+TEST_F(EditorCommandMenusTest, LightIconAndDirectionArrowTrackTheRenderedWorldAnchor) {
+    viewportTextureAvailable = true;
+    const auto light = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(light).IsOk());
+    scene::Transform pose;
+    pose.position = {1, 0.8F, 0};
+    pose.rotation = math::Quat::FromAxisAngle({1, 0, 0}, -math::kPi / 2);
+    ASSERT_TRUE(sceneWorld.SetTransform(light, pose).IsOk());
+    scene::ComputeWorldTransforms transforms(world);
+    transforms.OnUpdate();
+    SelectContextEntities(std::array{light});
+    const auto icon = fixture.icons.Icon(ui_theme::EditorIconRole::EditorLight).Unwrap();
+    for (const auto [yaw, pitch] :
+         {std::pair{-0.2F, 0.05F}, std::pair{0.15F, -0.1F}, std::pair{0.0F, 0.1F}}) {
+        SCOPED_TRACE(::testing::Message() << "yaw=" << yaw << " pitch=" << pitch);
+        auto camera = domain.Viewport().Camera(0);
+        camera.position = {0, 2, 8};
+        camera.yawRadians = yaw;
+        camera.pitchRadians = pitch;
+        ASSERT_TRUE(domain.Viewport().SetCamera(0, camera).IsOk());
+        pose.rotation =
+            math::TryFromToRotation({0, 0, 1}, BuildViewportCameraAxes(camera).up).Unwrap();
+        ASSERT_TRUE(sceneWorld.SetTransform(light, pose).IsOk());
+        transforms.OnUpdate();
+        RunProductFrame();
+        HoverProductTarget("editor.scene_viewport.layout");
+        const auto expected = ContextPointer(pose.position);
+        const auto* native = ImGui::GetCurrentContext()->HoveredWindow;
+        ASSERT_NE(native, nullptr);
+        const auto imageRect = domain.Viewport().Pane(0)->geometry.imageRect;
+        ASSERT_TRUE(dgui::ContainsPoint(imageRect, expected))
+            << "anchor is outside the fixture viewport: " << expected.x << ", " << expected.y;
+        std::optional<dgui::Rect> rect;
+        const auto& vertices = native->DrawList->VtxBuffer;
+        for (int index = 0; index + 3 < vertices.Size; ++index) {
+            const auto& first = vertices[index];
+            const auto& last = vertices[index + 2];
+            const dgui::Rect candidate{{first.pos.x, first.pos.y}, {last.pos.x, last.pos.y}};
+            if (first.uv.x == icon.uv.u0 && first.uv.y == icon.uv.v0 && last.uv.x == icon.uv.u1 &&
+                last.uv.y == icon.uv.v1 && candidate.Width() == 36 && candidate.Height() == 36 &&
+                dgui::ContainsPoint(imageRect, {(first.pos.x + last.pos.x) * 0.5F,
+                                                (first.pos.y + last.pos.y) * 0.5F})) {
+                ASSERT_FALSE(rect.has_value());
+                rect = candidate;
+            }
+        }
+        ASSERT_TRUE(rect);
+        // Icon quads snap to physical pixels at this fixture's 1x scale.
+        EXPECT_NEAR((rect->min.x + rect->max.x) * 0.5F, expected.x, 0.5F);
+        EXPECT_NEAR((rect->min.y + rect->max.y) * 0.5F, expected.y, 0.5F);
+        const dgui::Vec2 tip{expected.x, expected.y - 72};
+        bool tipDrawn = false;
+        for (const auto& vertex : native->DrawList->VtxBuffer) {
+            if ((vertex.col >> 24) != 0 && std::abs(vertex.pos.x - tip.x) < 3 &&
+                std::abs(vertex.pos.y - tip.y) < 3)
+                tipDrawn = true;
+        }
+        EXPECT_TRUE(tipDrawn);
+    }
+}
+
 TEST_F(EditorCommandMenusTest, ViewportContextOnUnselectedObjectReplacesSelection) {
     viewportTextureAvailable = true;
     auto camera = domain.Viewport().ActiveCamera();
@@ -3591,6 +3665,13 @@ TEST_F(EditorCommandMenusTest, CreateMeshBoxMenuSelectsOriginBoxAndUndoesOnce) {
 
 TEST_F(EditorCommandMenusTest, CreateDirectionalLightMenuSelectsLightAndSupportsUndoRedo) {
     ASSERT_EQ(sceneWorld.EntityCount(), 0U);
+    viewportTextureAvailable = true;
+    auto initialCamera = domain.Viewport().Camera(0);
+    initialCamera.position = {4, 3, 9};
+    initialCamera.yawRadians = 0.2F;
+    initialCamera.pitchRadians = -0.1F;
+    initialCamera.focusDistance = 6;
+    ASSERT_TRUE(domain.Viewport().SetCamera(0, initialCamera).IsOk());
     RunProductFrame();
     ClickProductTarget("editor.product.main_menu.Create.popup.trigger");
     HoverProductTarget("editor.product.main_menu.Create.popup.item.Light");
@@ -3608,6 +3689,33 @@ TEST_F(EditorCommandMenusTest, CreateDirectionalLightMenuSelectsLightAndSupports
     EXPECT_FALSE(light->castsShadow);
     EXPECT_FLOAT_EQ(light->shadowDepthBias, 1.0F);
     EXPECT_FLOAT_EQ(light->shadowNormalOffset, 1.0F);
+    const auto* pose = world.TryGetComponent<scene::Transform>(*selection.primary);
+    ASSERT_NE(pose, nullptr);
+    const auto frozenPosition = pose->position;
+    const auto& camera = domain.Viewport().ActiveCamera();
+    const auto focus =
+        camera.position + BuildViewportCameraAxes(camera).forward * camera.focusDistance;
+    EXPECT_EQ(frozenPosition, (math::float3{}));
+    EXPECT_NEAR(focus.x, 0, 1e-5F);
+    EXPECT_NEAR(focus.y, 0, 1e-5F);
+    EXPECT_NEAR(focus.z, 0, 1e-5F);
+    const auto emitted = pose->rotation.RotateVector({0, 0, 1});
+    EXPECT_NEAR(emitted.y, -1, 1e-5F);
+    auto snapshot = CaptureProductFrameSnapshot(domain).Unwrap();
+    const HierarchyUiState hierarchyState;
+    auto hierarchy =
+        HierarchyProjection::Project(
+            {.sceneWorld = &sceneWorld, .frame = snapshot.View(), .uiState = &hierarchyState})
+            .Unwrap();
+    bool found = false;
+    for (const auto& row : hierarchy.Model().rows) {
+        const auto address = hierarchy.Resolve(row.key).Unwrap();
+        if (address.entity == id) {
+            found = true;
+            EXPECT_EQ(row.kind, hierarchy::RowKind::Light);
+        }
+    }
+    EXPECT_TRUE(found);
     EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
     ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
     ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
@@ -3619,6 +3727,7 @@ TEST_F(EditorCommandMenusTest, CreateDirectionalLightMenuSelectsLightAndSupports
     EXPECT_EQ(sceneWorld.GetName(*restored), "Directional Light");
     ASSERT_NE(world.TryGetComponent<scene::DirectionalLight>(*restored), nullptr);
     EXPECT_FALSE(world.TryGetComponent<scene::DirectionalLight>(*restored)->castsShadow);
+    EXPECT_EQ(world.TryGetComponent<scene::Transform>(*restored)->position, frozenPosition);
 }
 
 TEST_F(EditorCommandMenusTest, SelectAllDeleteAndUndoUseTheAuthoredScene) {

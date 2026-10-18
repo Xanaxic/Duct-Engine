@@ -6,11 +6,13 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/intersections.h"
 #include "engine/core/math/picking.h"
+#include "engine/core/math/projection.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
@@ -230,16 +232,69 @@ auto ViewportToolDrawsGizmo(std::string_view toolName) noexcept -> bool {
     return toolName == "translate" || toolName == "rotate" || toolName == "scale";
 }
 
+auto ProjectViewportLightIcons(
+    const scene::World& world, const math::float4x4& viewProjection, dgui::Rect imageRect,
+    float iconScale, const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden,
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked)
+    -> std::vector<ViewportLightIcon> {
+    std::vector<ViewportLightIcon> icons;
+    world.GetWorld().ForEachEntityWith<const scene::DirectionalLight, const scene::LocalToWorld>(
+        [&](ecs::EntityHandle entity, const scene::DirectionalLight& light,
+            const scene::LocalToWorld& transform) {
+            const auto id = world.GetSceneId(entity);
+            if (!id || (hidden && hidden->contains(*id)))
+                return;
+            const auto position = TransformPoint(transform.matrix, {});
+            const auto clip = viewProjection * math::float4{position.x, position.y, position.z, 1};
+            if (!math::IsFinite(clip) || clip.w <= math::kEpsilon || clip.z < 0 ||
+                clip.z > clip.w || std::abs(clip.x) > clip.w || std::abs(clip.y) > clip.w)
+                return;
+            const auto screen = math::TryProjectWorldToScreen(position, viewProjection,
+                                                              imageRect.Width(), imageRect.Height())
+                                    .Unwrap();
+            const dgui::Vec2 center{imageRect.min.x + screen.x, imageRect.min.y + screen.y};
+            const float halfSize = 18 * iconScale;
+            const float halfHitSize = 20 * iconScale;
+            icons.push_back({.entityId = *id,
+                             .worldPosition = position,
+                             .emissionDirection = transform.rotation.RotateVector({0, 0, 1}),
+                             .color = light.color,
+                             .rect = {{center.x - halfSize, center.y - halfSize},
+                                      {center.x + halfSize, center.y + halfSize}},
+                             .hitRect = {{center.x - halfHitSize, center.y - halfHitSize},
+                                         {center.x + halfHitSize, center.y + halfHitSize}},
+                             .depth = clip.z / clip.w,
+                             .selectable = !locked || !locked->contains(*id)});
+        });
+    std::sort(icons.begin(), icons.end(), [](const auto& a, const auto& b) {
+        if (a.depth != b.depth)
+            return a.depth > b.depth;
+        return a.entityId.hi != b.entityId.hi ? a.entityId.hi > b.entityId.hi
+                                              : a.entityId.lo > b.entityId.lo;
+    });
+    return icons;
+}
+
+auto HitViewportLightIcon(std::span<const ViewportLightIcon> icons, dgui::Vec2 pointer) noexcept
+    -> const ViewportLightIcon* {
+    for (auto it = icons.rbegin(); it != icons.rend(); ++it) {
+        if (it->selectable && dgui::ContainsPoint(it->hitRect, pointer))
+            return &*it;
+    }
+    return nullptr;
+}
+
 auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& world,
                           resource::AssetRegistry& assets, resource::Registry& resources)
     -> Result<ViewportPickResult> {
     const float width = request.imageRect.Width();
     const float height = request.imageRect.Height();
     if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0F || height <= 0.0F ||
-        !math::IsFinite(request.inverseViewProjection)) {
+        !math::IsFinite(request.inverseViewProjection) ||
+        (request.iconsVisible && (!std::isfinite(request.iconScale) || request.iconScale <= 0))) {
         return Result<ViewportPickResult>::Err(
             ErrorCode::InvalidData,
-            "Viewport pick requires a finite image rect and inverse view-projection",
+            "Viewport pick requires finite image geometry, inverse view-projection and icon scale",
             ErrorSubsystem::Editor);
     }
     if (!dgui::ContainsPoint(request.imageRect, request.pointerScreen)) {
@@ -251,6 +306,20 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
     DUCT_TRY_ASSIGN(
         const auto ray,
         math::TryBuildPickingRay(localX, localY, request.inverseViewProjection, width, height));
+
+    if (request.iconsVisible) {
+        DUCT_TRY_ASSIGN(const auto viewProjection, request.inverseViewProjection.TryInverse());
+        const auto icons =
+            ProjectViewportLightIcons(world, viewProjection, request.imageRect, request.iconScale,
+                                      request.hidden, request.locked);
+        if (const auto* icon = HitViewportLightIcon(icons, request.pointerScreen)) {
+            return Result<ViewportPickResult>::Ok(
+                {.hit = ViewportPickHit{.entityId = icon->entityId,
+                                        .worldPosition = icon->worldPosition,
+                                        .worldDistance =
+                                            math::Length(icon->worldPosition - ray.origin)}});
+        }
+    }
 
     ViewportPickResult result{};
     float bestDistance = std::numeric_limits<float>::infinity();

@@ -2,12 +2,16 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/math/angle.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_checkbox.h"
+#include "engine/ui/editor_widgets/duct_color_picker.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_inspector_section_header.h"
+#include "engine/ui/editor_widgets/duct_number_field.h"
 #include "engine/ui/editor_widgets/duct_panel_shell.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_row.h"
@@ -130,15 +134,6 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
         EditPropertyIntent{.key = key, .phase = PropertyEditPhase::Commit});
 }
 
-void NoteContinuousOwner(DrawContext& context, UiKey key, const Rect& ownerRect, bool editing) {
-    const bool inside = Contains(ownerRect, context.desc.input.pointerPosition);
-    if (!editing && !(context.desc.input.primaryPointerPressed && inside)) {
-        return;
-    }
-    context.result.owner.observedKey = key;
-    context.result.owner.pointerInsideControl = inside;
-}
-
 [[nodiscard]] auto HasPropertyPhase(const DrawContext& context, UiKey key, PropertyEditPhase phase)
     -> bool {
     for (const Intent& intent : context.result.intents) {
@@ -153,9 +148,15 @@ void NoteContinuousOwner(DrawContext& context, UiKey key, const Rect& ownerRect,
 void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& hitRect,
                                   const Rect& ownerRect, const PropertyInteraction& interaction,
                                   PropertyValue value, bool changed, bool editing) {
-    NoteContinuousOwner(context, key, ownerRect, editing);
     const bool insideHit = Contains(hitRect, context.desc.input.pointerPosition);
     const bool insideOwner = Contains(ownerRect, context.desc.input.pointerPosition);
+    // Geometry alone cannot acquire a gesture: a popup or another item may own this pointer.
+    const bool started =
+        context.desc.input.primaryPointerPressed && insideHit && interaction.active;
+    if (editing || started) {
+        context.result.owner.observedKey = key;
+        context.result.owner.pointerInsideControl = insideOwner;
+    }
     if (editing && !insideOwner &&
         (context.desc.input.primaryPointerDown || context.desc.input.primaryPointerReleased) &&
         !context.continuousCancelEmitted) {
@@ -164,7 +165,7 @@ void AppendContinuousPropertyEdit(DrawContext& context, UiKey key, const Rect& h
         context.continuousCancelEmitted = true;
         return;
     }
-    if (context.desc.input.primaryPointerPressed && insideHit) {
+    if (started) {
         context.result.intents.emplace_back(
             EditPropertyIntent{.key = key, .phase = PropertyEditPhase::Begin});
     }
@@ -604,7 +605,9 @@ template <typename Row>
 [[nodiscard]] auto DrawFloatRow(DrawContext& context, const Rect& section, float y,
                                 const FloatRowModel& row) -> Result<void> {
     const float delta = context.desc.input.pointerDelta.x * row.step;
-    const float next = row.value + delta;
+    float next = row.value + delta;
+    if (row.minimum && std::isfinite(next))
+        next = std::max(*row.minimum, next);
     return DrawScalarRow(context, section, y, row, FormatFloat(row.value, row.precision), next,
                          std::isfinite(next) && next != row.value, "editor.inspector.float.",
                          row.hint);
@@ -667,6 +670,110 @@ template <typename Row>
         AppendContinuousPropertyEdit(context, row.key, field, propertyRow, interaction.Unwrap(),
                                      next, std::isfinite(nextAxis) && next != row.value,
                                      row.editing);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawColorRow(DrawContext& context, const Rect& section, float y,
+                                const ColorRowModel& row) -> Result<void> {
+    DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    const dgui::Rect field{
+        {section.x + Scaled(context, kLabelColumnWidth + 9), y + Scaled(context, 1)},
+        {section.x + section.width - Scaled(context, 9), y + Scaled(context, 22)}};
+    if (context.desc.colorPicker == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Inspector color rows require owned picker state",
+                                 ErrorSubsystem::Editor);
+    }
+    const auto id = PropertyId("editor.inspector.color.", row.key);
+    DUCT_TRY_ASSIGN(auto edited, editor_widgets::ColorPicker(
+                                     context.dguiContext, context.canvas,
+                                     {.id = {.value = id},
+                                      .rect = field,
+                                      .value = row.value,
+                                      .editing = row.editing,
+                                      .disabled = !context.desc.interactionEnabled ||
+                                                  row.access != PropertyAccess::Editable},
+                                     *context.desc.colorPicker));
+    const auto emit = [&](PropertyEditPhase phase, PropertyValue value = {}) {
+        context.result.intents.emplace_back(EditPropertyIntent{row.key, phase, std::move(value)});
+    };
+    if (edited.began)
+        emit(PropertyEditPhase::Begin);
+    if (edited.changed)
+        emit(PropertyEditPhase::Update, edited.value);
+    if (edited.applied)
+        emit(PropertyEditPhase::Commit);
+    if (edited.cancelled)
+        emit(PropertyEditPhase::Cancel);
+    if (edited.visible || edited.began) {
+        context.result.owner.observedKey = row.key;
+        context.result.owner.ownsEditFocus = true;
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawRotationRow(DrawContext& context, const Rect& section, float y,
+                                   const RotationRowModel& row) -> Result<void> {
+    DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    if (context.desc.rotationEdit == nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Inspector rotation rows require owned edit state",
+                                 ErrorSubsystem::Editor);
+    }
+    auto& state = *context.desc.rotationEdit;
+    if (state.key != row.key || !row.editing) {
+        math::ToEuler(row.value, state.degrees.x, state.degrees.y, state.degrees.z);
+        state.degrees = state.degrees * (180.0F / math::kPi);
+        state.key = row.key;
+    }
+    auto& angles = state.degrees;
+    const float startX = section.x + Scaled(context, kLabelColumnWidth + 8);
+    const float width = (section.width - Scaled(context, kLabelColumnWidth + 22)) / 3;
+    bool active = false;
+    bool deactivated = false;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        const Rect field{startX + static_cast<float>(axis) * (width + Scaled(context, 3)),
+                         y + Scaled(context, 2), width, Scaled(context, 21)};
+        const std::array values{angles.x, angles.y, angles.z};
+        const auto id = PropertyId("editor.inspector.rotation.", row.key, axis);
+        DUCT_TRY_ASSIGN(auto edit, editor_widgets::NumberField(
+                                       context.dguiContext, context.canvas,
+                                       {.id = {.value = id},
+                                        .rect = ToDguiRect(field),
+                                        .value = values[axis],
+                                        .precision = 1,
+                                        .suffix = "°",
+                                        .dragStep = 0.5F,
+                                        .font = context.desc.fonts.body,
+                                        .axisMarker = context.desc.style.axisColors[axis],
+                                        .disabled = row.access != PropertyAccess::Editable ||
+                                                    !context.desc.interactionEnabled}));
+        if (edit.interaction.pressed && !row.editing) {
+            context.result.intents.emplace_back(
+                EditPropertyIntent{row.key, PropertyEditPhase::Begin});
+        }
+        if (edit.interaction.edited && std::isfinite(edit.value)) {
+            if (axis == 0)
+                angles.x = edit.value;
+            if (axis == 1)
+                angles.y = edit.value;
+            if (axis == 2)
+                angles.z = edit.value;
+            const auto radians = angles * (math::kPi / 180.0F);
+            context.result.intents.emplace_back(
+                EditPropertyIntent{row.key, PropertyEditPhase::Update,
+                                   math::Quat::FromEuler(radians.x, radians.y, radians.z)});
+        }
+        active |= edit.interaction.active;
+        deactivated |= edit.interaction.deactivated;
+        if (edit.interaction.active) {
+            context.result.owner.observedKey = row.key;
+            context.result.owner.ownsEditFocus = true;
+        }
+    }
+    if (deactivated && !active && row.editing) {
+        context.result.intents.emplace_back(EditPropertyIntent{row.key, PropertyEditPhase::Commit});
     }
     return Result<void>::Ok();
 }
@@ -782,6 +889,8 @@ template <typename Row>
     if (std::holds_alternative<SegmentedRowModel>(row) ||
         std::holds_alternative<BoolRowModel>(row) || std::holds_alternative<IntegerRowModel>(row) ||
         std::holds_alternative<FloatRowModel>(row) || std::holds_alternative<Float3RowModel>(row) ||
+        std::holds_alternative<ColorRowModel>(row) ||
+        std::holds_alternative<RotationRowModel>(row) ||
         std::holds_alternative<EnumRowModel>(row) ||
         std::holds_alternative<UnsupportedRowModel>(row)) {
         return 23.0F;
@@ -820,6 +929,12 @@ template <typename Row>
     }
     if (const auto* enumeration = std::get_if<EnumRowModel>(&row)) {
         return DrawEnumRow(context, section, y, *enumeration);
+    }
+    if (const auto* color = std::get_if<ColorRowModel>(&row)) {
+        return DrawColorRow(context, section, y, *color);
+    }
+    if (const auto* rotation = std::get_if<RotationRowModel>(&row)) {
+        return DrawRotationRow(context, section, y, *rotation);
     }
     if (const auto* unsupported = std::get_if<UnsupportedRowModel>(&row)) {
         return DrawUnsupportedRow(context, section, y, *unsupported);
@@ -990,6 +1105,7 @@ template <typename Row>
     if (const auto* scalar = std::get_if<FloatRowModel>(&row)) {
         if (!scalar->key.IsValid() || scalar->label.empty() || !std::isfinite(scalar->value) ||
             !std::isfinite(scalar->step) || scalar->step <= 0.0F ||
+            (scalar->minimum && !std::isfinite(*scalar->minimum)) ||
             scalar->access == PropertyAccess::PresentationOnly) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
@@ -1006,6 +1122,24 @@ template <typename Row>
                 ErrorCode::InvalidData,
                 "Editor Inspector float3 rows require finite keyed values, access, and step",
                 ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    if (const auto* color = std::get_if<ColorRowModel>(&row)) {
+        if (!color->key.IsValid() || color->label.empty() || !math::IsFinite(color->value) ||
+            color->access == PropertyAccess::PresentationOnly) {
+            return Result<void>::Err(ErrorCode::InvalidData, "Inspector color row is invalid",
+                                     ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
+    if (const auto* rotation = std::get_if<RotationRowModel>(&row)) {
+        if (!rotation->key.IsValid() || rotation->label.empty() ||
+            !math::IsFinite(rotation->value) ||
+            math::Dot(rotation->value, rotation->value) <= math::kEpsilon ||
+            rotation->access == PropertyAccess::PresentationOnly) {
+            return Result<void>::Err(ErrorCode::InvalidData, "Inspector rotation row is invalid",
+                                     ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
     }
@@ -1102,6 +1236,38 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
     DUCT_TRY_ASSIGN(auto layoutScale, dguiContext.LayoutScale());
     const float scale = layoutScale.Value();
     DUCT_TRY(ValidateModel(desc.model));
+    if (desc.rotationEdit) {
+        bool editing = false;
+        for (const auto& section : desc.model.sections) {
+            if (!section.expanded)
+                continue;
+            for (const auto& row : section.rows) {
+                if (const auto* rotation = std::get_if<RotationRowModel>(&row)) {
+                    editing |= rotation->editing && rotation->key == desc.rotationEdit->key;
+                }
+            }
+        }
+        if (!editing)
+            desc.rotationEdit->key = {};
+    }
+    if (desc.colorPicker && !desc.colorPicker->popupId.empty()) {
+        bool ownerPresent = false;
+        for (const auto& section : desc.model.sections) {
+            if (!section.expanded)
+                continue;
+            for (const auto& row : section.rows) {
+                if (const auto* color = std::get_if<ColorRowModel>(&row)) {
+                    ownerPresent |= color->editing &&
+                                    PropertyId("editor.inspector.color.", color->key) + ".popup" ==
+                                        desc.colorPicker->popupId;
+                }
+            }
+        }
+        if (!ownerPresent) {
+            DUCT_TRY(dgui::ClosePopup(dguiContext, desc.colorPicker->popupId));
+            desc.colorPicker->popupId.clear();
+        }
+    }
     if (!dgui::IsFiniteRect(desc.rect) || desc.rect.Width() < 0.0F || desc.rect.Height() < 0.0F ||
         !IsValidFont(desc.fonts.body) || !IsValidFont(desc.fonts.panelTitle)) {
         return Result<DrawResult>::Err(
@@ -1152,8 +1318,12 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
         std::max(0.0F, logicalContentHeight - viewport.height / context.scale.Value());
     float scrollOffset = std::clamp(desc.model.scrollOffset, 0.0F, maxScroll);
     if (desc.interactionEnabled && maxScroll > 0.0F &&
-        Contains(viewport, desc.input.pointerPosition)) {
-        scrollOffset = std::clamp(scrollOffset - desc.input.scrollDelta.y * 34.0F, 0.0F, maxScroll);
+        Contains(viewport, desc.input.pointerPosition) && desc.input.scrollDelta.y != 0) {
+        DUCT_TRY_ASSIGN(const bool ownsPointer,
+                        dgui::QueryPointerHover(dguiContext, ToDguiRect(viewport)));
+        if (ownsPointer)
+            scrollOffset =
+                std::clamp(scrollOffset - desc.input.scrollDelta.y * 34.0F, 0.0F, maxScroll);
     }
 
     const bool scrollbarVisible = maxScroll > 0.0F;

@@ -353,9 +353,6 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
          "Scene action is unavailable"},
         {"duct.command.create.mesh.box", "Box", "", &SceneEditCoordinator::CanCreateBox,
          &SceneEditCoordinator::CreateBox, "Scene action is unavailable"},
-        {"duct.command.create.light.directional", "Directional", "",
-         &SceneEditCoordinator::CanCreateEmpty, &SceneEditCoordinator::CreateDirectionalLight,
-         "Scene action is unavailable"},
     };
     for (const auto& command : selectionCommands) {
         DUCT_TRY(
@@ -396,6 +393,32 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                 },
                 false)));
     }
+
+    DUCT_TRY(registerCommand(
+        {.stableName = "duct.command.create.light.directional", .displayName = "Directional"},
+        std::make_unique<LambdaCommandHandler>(
+            *this,
+            [this](const editor_framework::CommandInvokeContext&) {
+                return Result<CommandAvailability>::Ok(
+                    {.executable = desc_.sceneEdit->CanCreateEmpty()});
+            },
+            [this](editor_framework::CommandInvokeContext&) -> Result<void> {
+                DUCT_TRY(desc_.sceneEdit->CreateDirectionalLight({}));
+                return CanFrameScene(true).executable ? FrameScene(true) : Result<void>::Ok();
+            })));
+    DUCT_TRY(registerCommand(
+        {.stableName = "duct.command.view.show.icons", .displayName = "Icons"},
+        std::make_unique<LambdaCommandHandler>(
+            *this,
+            [this](const editor_framework::CommandInvokeContext&) {
+                return Result<CommandAvailability>::Ok(
+                    {.executable = desc_.viewport && !desc_.viewport->PrimaryOnly()});
+            },
+            [this](editor_framework::CommandInvokeContext&) {
+                const auto slot = desc_.viewport->DisplayActiveSlot();
+                desc_.viewport->SetIconsVisible(slot, !desc_.viewport->IconsVisible(slot));
+                return Result<void>::Ok();
+            })));
 
     const auto registerToolCommand = [&](std::string_view stableName, std::string_view displayName,
                                          std::string_view actionName, ToolId tool) -> Result<void> {

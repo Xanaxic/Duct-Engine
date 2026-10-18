@@ -793,15 +793,14 @@ auto Serializer::Load(World& sceneWorld, std::span<const std::byte> data) const
         createdEntities.push_back(entityRes.Unwrap());
     }
 
-    // Decode only versions explicitly supported by the component codec;
+    // Decode only the current component schema;
     // everything else passes through into the store.
     std::vector<std::vector<UnknownComponentRecord>> pendingUnknowns(entityCount);
     for (const auto& record : parsedRecords) {
         auto entity = createdEntities[static_cast<std::size_t>(record.entityIndex)];
         auto entry = FindComponentPersistence(record.typeHash);
         if (entry.has_value() && (*entry)->persistence == ComponentPersistence::Persistable &&
-            (*entry)->oldestReadableSchemaVersion <= record.schemaVersion &&
-            record.schemaVersion <= (*entry)->schemaVersion) {
+            record.schemaVersion == (*entry)->schemaVersion) {
             auto readRes = (*entry)->readPayload(world, entity, *registry_, record.payload);
             if (readRes.IsErr()) {
                 return failAfterMutation(readRes.GetError());

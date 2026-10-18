@@ -817,6 +817,10 @@ auto DomainSession::ApplyViewportPointerSelection(const ViewportPointerSelection
     return impl_->sceneEdit->RequestSelection(selectionRequest);
 }
 
+auto DomainSession::ViewportNavigationCaptured() const noexcept -> bool {
+    return impl_ && impl_->navigationCaptured;
+}
+
 auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionRequest& request)
     -> Result<ViewportPickRequest> {
     if (request.slot >= impl_->viewportController.ViewCount()) {
@@ -852,6 +856,9 @@ auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionReque
                         .y = static_cast<float>(renderSize.height)},
             },
         .inverseViewProjection = std::move(inverseViewProjection).Unwrap(),
+        .iconsVisible = !impl_->viewportController.PrimaryOnly() &&
+                        impl_->viewportController.IconsVisible(request.slot),
+        .iconScale = request.iconScale * scaleX,
         .hidden = &impl_->sceneEdit->HiddenSceneIds(),
         .locked = &impl_->sceneEdit->LockedSceneIds(),
     });

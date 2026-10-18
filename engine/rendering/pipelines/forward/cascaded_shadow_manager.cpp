@@ -1,5 +1,6 @@
 #include "cascaded_shadow_manager.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/vec4.h"
 
@@ -43,29 +44,36 @@ auto CascadedShadowManager::CalculateSplitDepths(float nearPlane, float farPlane
         const double logarithmic =
             nearPlane * std::pow(static_cast<double>(farPlane) / nearPlane, fraction);
         const double uniform = nearPlane + fraction * (farPlane - nearPlane);
-        splits[i - 1] = static_cast<float>(0.5 * logarithmic + 0.5 * uniform);
+        splits[i - 1] = static_cast<float>(0.8 * logarithmic + 0.2 * uniform);
     }
     splits.back() = farPlane;
     return Result<std::array<float, kShadowCascadeCount>>::Ok(splits);
 }
 
 auto CascadedShadowManager::Update(const scene_renderer::RenderViewData& camera,
-                                   math::float3 directionTowardLight,
-                                   std::span<const math::AABB> casterBounds) -> Result<void> {
+                                   math::float3 directionTowardLight, float shadowDistance,
+                                   std::span<const math::AABB> casterBounds) -> Result<bool> {
+    DUCT_ASSERT(std::isfinite(shadowDistance) && shadowDistance > 0,
+                "RenderLightingSystem guarantees a finite positive active shadow distance");
     DUCT_TRY_ASSIGN(auto inverseProjection, camera.projectionMatrix.TryInverse());
     DUCT_TRY_ASSIGN(auto inverseView, camera.viewMatrix.TryInverse());
     DUCT_TRY_ASSIGN(auto nearCenter, Unproject(inverseProjection, {0, 0, 0, 1}));
     DUCT_TRY_ASSIGN(auto farCenter, Unproject(inverseProjection, {0, 0, 1, 1}));
     const float nearDepth = -nearCenter.z;
-    const float farDepth = -farCenter.z;
+    const float cameraFar = -farCenter.z;
+    if (cameraFar <= nearDepth) {
+        return Result<bool>::Err(ErrorCode::InvalidData, "CSM requires ordered camera clip planes",
+                                 ErrorSubsystem::Rendering);
+    }
+    const float farDepth = std::min(cameraFar, shadowDistance);
+    if (farDepth <= nearDepth) {
+        cascades_ = {};
+        nearDepth_ = nearDepth;
+        return Result<bool>::Ok(false);
+    }
     const bool orthographic = camera.projectionMatrix.m[2][3] == 0.0F;
     std::array<float, kShadowCascadeCount> splits{};
     if (orthographic) {
-        if (farDepth <= nearDepth) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "CSM requires ordered orthographic clip planes",
-                                     ErrorSubsystem::Rendering);
-        }
         const double span = static_cast<double>(farDepth) - nearDepth;
         for (std::uint32_t i = 1; i <= kShadowCascadeCount; ++i) {
             splits[i - 1] = static_cast<float>(nearDepth + span * i / kShadowCascadeCount);
@@ -76,7 +84,7 @@ auto CascadedShadowManager::Update(const scene_renderer::RenderViewData& camera,
     }
     const float lengthSquared = math::LengthSquared(directionTowardLight);
     if (!std::isfinite(lengthSquared) || lengthSquared <= math::kEpsilon) {
-        return Result<void>::Err(ErrorCode::InvalidData, "CSM requires a valid light direction",
+        return Result<bool>::Err(ErrorCode::InvalidData, "CSM requires a valid light direction",
                                  ErrorSubsystem::Rendering);
     }
     directionTowardLight = math::Normalize(directionTowardLight);
@@ -97,7 +105,7 @@ auto CascadedShadowManager::Update(const scene_renderer::RenderViewData& camera,
     for (const auto& bounds : casterBounds) {
         if (bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y ||
             bounds.min.z > bounds.max.z) {
-            return Result<void>::Err(ErrorCode::InvalidData, "CSM caster bounds are unordered",
+            return Result<bool>::Err(ErrorCode::InvalidData, "CSM caster bounds are unordered",
                                      ErrorSubsystem::Rendering);
         }
         for (std::size_t corner = 0; corner < 8; ++corner) {
@@ -106,7 +114,7 @@ auto CascadedShadowManager::Update(const scene_renderer::RenderViewData& camera,
                                      (corner & 4) != 0 ? bounds.max.z : bounds.min.z, 1};
             const float depth = -(lightView * point).z;
             if (!std::isfinite(depth)) {
-                return Result<void>::Err(ErrorCode::InvalidData, "CSM caster bounds must be finite",
+                return Result<bool>::Err(ErrorCode::InvalidData, "CSM caster bounds must be finite",
                                          ErrorSubsystem::Rendering);
             }
             casterNear = std::min(casterNear, depth);
@@ -120,8 +128,8 @@ auto CascadedShadowManager::Update(const scene_renderer::RenderViewData& camera,
             const float previousNear = i == 1 ? nearDepth : splits[i - 2];
             splitNear -= (splitNear - previousNear) * kShadowBlendFraction;
         }
-        const float nearFraction = (splitNear - nearDepth) / (farDepth - nearDepth);
-        const float farFraction = (splits[i] - nearDepth) / (farDepth - nearDepth);
+        const float nearFraction = (splitNear - nearDepth) / (cameraFar - nearDepth);
+        const float farFraction = (splits[i] - nearDepth) / (cameraFar - nearDepth);
         std::array<math::float3, 8> points{};
         math::float3 center{};
         for (std::size_t corner = 0; corner < nearCorners.size(); ++corner) {
@@ -141,7 +149,7 @@ auto CascadedShadowManager::Update(const scene_renderer::RenderViewData& camera,
         const float radius =
             std::ceil(std::sqrt(radiusSquared) * snapGuard / kShadowRadiusStep) * kShadowRadiusStep;
         if (!std::isfinite(radius) || radius <= 0) {
-            return Result<void>::Err(ErrorCode::InvalidData, "CSM requires a finite split sphere",
+            return Result<bool>::Err(ErrorCode::InvalidData, "CSM requires a finite split sphere",
                                      ErrorSubsystem::Rendering);
         }
         DUCT_TRY_ASSIGN(auto worldCenter,
@@ -153,7 +161,7 @@ auto CascadedShadowManager::Update(const scene_renderer::RenderViewData& camera,
         const float farPlane = -lightCenter.z + radius;
         const float depthRange = farPlane - nearPlane;
         if (!std::isfinite(depthRange) || depthRange <= 0) {
-            return Result<void>::Err(ErrorCode::InvalidData, "CSM requires a finite depth range",
+            return Result<bool>::Err(ErrorCode::InvalidData, "CSM requires a finite depth range",
                                      ErrorSubsystem::Rendering);
         }
         auto projection =
@@ -171,7 +179,7 @@ auto CascadedShadowManager::Update(const scene_renderer::RenderViewData& camera,
     nearDepth_ = nearDepth;
     viewForward_ = {-camera.viewMatrix.m[0][2], -camera.viewMatrix.m[1][2],
                     -camera.viewMatrix.m[2][2]};
-    return Result<void>::Ok();
+    return Result<bool>::Ok(true);
 }
 
 } // namespace duct::render_pipeline_forward

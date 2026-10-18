@@ -154,7 +154,9 @@ void main() {
         }
     }
     vec3 ambient = albedo * ambientStrength;
-    if (frame.environmentFlags.x != 0u && nDotV > 0.0) {
+    // Interpolated/normal-mapped normals can face past the view at grazing angles.
+    // Keep IBL active there; switching to flat ambient introduces a black seam.
+    if (frame.environmentFlags.x != 0u) {
         vec3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
         vec3 kS = f;
         vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);

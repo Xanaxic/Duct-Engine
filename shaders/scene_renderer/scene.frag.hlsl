@@ -164,7 +164,9 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     }
 
     float3 ambient = albedo * ambientStrength;
-    if (environmentFlags.x != 0 && nDotV > 0.0) {
+    // Interpolated/normal-mapped normals can face past the view at grazing angles.
+    // Keep IBL active there; switching to flat ambient introduces a black seam.
+    if (environmentFlags.x != 0) {
         const float3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
         const float3 kS = f;
         const float3 kD = (1.0.xxx - kS) * (1.0 - metallic);

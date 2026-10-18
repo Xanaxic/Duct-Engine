@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/component_editor_registry.h"
@@ -17,7 +18,7 @@ class World;
 
 namespace duct::editor_documents {
 
-/// Command that writes a trivial (Bool/Int32/Float32/Float3/Enum) reflected
+/// Command that writes a trivial (Bool/Int32/Float32/Float3/Quat/Enum) reflected
 /// property value, capturing the old value at creation time so undo can restore
 /// it.
 ///
@@ -31,7 +32,8 @@ class SetTrivialReflectedPropertyCommand final : public editor_framework::IComma
     struct PropertyValue {
         core::PropertyType type = core::PropertyType::Unknown;
         std::size_t enumSize = 0;
-        std::variant<std::monostate, bool, std::int32_t, float, duct::math::float3, std::uint64_t>
+        std::variant<std::monostate, bool, std::int32_t, float, duct::math::float3,
+                     duct::math::Quat, std::uint64_t>
             value{};
         bool operator==(const PropertyValue&) const = default;
     };

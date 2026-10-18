@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/scene/components/transform.h"
 #include "engine/ui/editor_framework/editor_command.h"
 
 #include <optional>
@@ -33,7 +34,7 @@ class CreateEntityCommand final : public editor_framework::ICommand {
 /// Shadow editing then uses the same Inspector/property commands as loaded scene entities.
 class CreateDirectionalLightCommand final : public editor_framework::ICommand {
   public:
-    CreateDirectionalLightCommand();
+    explicit CreateDirectionalLightCommand(math::float3 position = {});
 
     [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }
 
@@ -43,6 +44,7 @@ class CreateDirectionalLightCommand final : public editor_framework::ICommand {
 
   private:
     core::SceneEntityId entityId_{};
+    scene::Transform transform_{};
 };
 
 } // namespace duct::editor_documents

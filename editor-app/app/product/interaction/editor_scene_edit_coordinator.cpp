@@ -125,6 +125,13 @@ constexpr std::string_view kNameWhitespace = " \t\r\n\f\v";
             return Result<const void*>::Ok(typed);
         }
         break;
+    case core::PropertyType::Quat:
+        if (const auto* typed = std::get_if<math::Quat>(&value);
+            typed != nullptr && math::IsFinite(*typed) &&
+            math::Dot(*typed, *typed) > math::kEpsilon) {
+            return Result<const void*>::Ok(typed);
+        }
+        break;
     case core::PropertyType::Enum:
         if (const auto* typed = std::get_if<std::uint64_t>(&value)) {
             auto enumType = reflection.Types().GetEnumType(property.enumHash);
@@ -695,10 +702,10 @@ auto SceneEditCoordinator::CreateBox() -> Result<void> {
     return CanCreateBox() ? PlaceBox({.worldPosition = {0, 0, 0}}) : Result<void>::Ok();
 }
 
-auto SceneEditCoordinator::CreateDirectionalLight() -> Result<void> {
+auto SceneEditCoordinator::CreateDirectionalLight(math::float3 position) -> Result<void> {
     if (!CanEditScene())
         return Result<void>::Ok();
-    auto command = std::make_unique<editor_documents::CreateDirectionalLightCommand>();
+    auto command = std::make_unique<editor_documents::CreateDirectionalLightCommand>(position);
     const auto id = command->EntityId();
     return Instantiate({.command = std::move(command), .selection = {id}});
 }
@@ -1133,7 +1140,7 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
     const auto* key = interaction_->InspectorKey();
     if (observation.paneDrawn && key != nullptr && observation.observedKey == *key) {
         interaction_->ObserveOwner();
-        if (!observation.pointerInsideControl) {
+        if (!observation.pointerInsideControl && !observation.ownsEditFocus) {
             return CancelActive(InteractionCancelReason::PointerLeftControl);
         }
     }

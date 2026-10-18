@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/scene_world.h"
 
@@ -154,7 +155,10 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             .address = {.kind = HierarchyAddressKind::Entity, .entity = record.id},
             .label = std::move(label),
             .depth = depth,
-            .kind = hierarchy::RowKind::Object,
+            .kind =
+                input.sceneWorld->GetWorld().HasComponent<scene::DirectionalLight>(record.handle)
+                    ? hierarchy::RowKind::Light
+                    : hierarchy::RowKind::Object,
             .expandable = !children.empty(),
             .expanded = !children.empty() && !input.uiState->collapsedEntities.contains(record.id),
             .selected =

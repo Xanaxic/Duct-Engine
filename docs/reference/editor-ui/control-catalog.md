@@ -920,3 +920,27 @@ CPU Hotspots 只有 Flat，按 scope 名与登记线程合并，默认 Excl avg 
 CPU 使用同一表格绘制、22 高行区与 Inspector Scrollbar；Scene / Editor 小计只填 Excl avg。
 CPU 截断在范围摘要后显示 TagWarning truncated，Tooltip 标题为 Scope limit reached (256)。
 CPU 轨道按整个缓冲的最大嵌套深度保留泳道，线程头保持无命中；事件复用 2 px 绘制、6 px 命中及已有搜索、定位、实例导航。
+
+## Viewport Entity Marker
+
+方向光的 Scene viewport 标记使用 `EditorLight` 太阳形 SVG（中心圆环与八条短射线），由 48 px 源图生成 atlas。
+36 logical px 图形、40 logical px 命中，固定屏幕尺寸，随 UI Scale 缩放；无底板，默认
+TextSecondary、hover TextPrimary、selected Accent。只给最上方可拾取图标 hover 反馈，遵守
+Chrome / Gizmo / 导航 / Create 的输入所有权。图标与选中方向辅助线裁剪到各自 viewport。
+选中方向辅助线为单条箭头，侧视基准 72 logical px、2 px 线宽、12 px 实心箭头，沿真实世界方向自然透视缩短，不参与拾取。中心圆盘显示灯色。变换 Gizmo 绘制在标记上方并保留输入优先权。
+名称 tooltip 复用 Tooltip 家族，单行、按内容宽度、无最小宽度，范围限制在本 viewport。
+Hierarchy 与 Inspector 的方向光身份使用同一个 `EditorLight`，根据组件识别，不依赖对象名字。
+
+本视图 `Show` 使用既有 `ToolbarItem::ContextIconDropdown` 与 `CommandMenu`，只有已接通的
+`Icons` checked 行；View → Show → Icons 使用同一状态。实体行为、过滤、会话边界见
+[Scene 方向光编辑](scene-tool-panels.md#scene-方向光编辑)。Profiler 不增加此编辑开关或标记。
+
+## ColorPicker / NumberField
+
+本轮用户批准的方向光定稿以 Color 色块作为入口；公共 recipe 位于 `editor_widgets`，DGUI 只提供绘图、环形命中、弹层和数字输入。
+
+- ColorPicker：Inset 色块入口；360×252 logical px 的 SurfacePopup 弹层，Border 边框，4 px 圆角。绑定色块所在的平台窗口，在窗口内向下或向上展开并收进边界，不能脱离为独立窗口。左侧色相环与内接饱和度/明度方块，右侧 Original / Current 色块和 R/G/B、H/S/V 数值，底部 Cancel / Apply 复用 Dialog Button；Apply 使用 Primary Accent。没有 Alpha。
+- RGB 为线性值；H 为度、S 为 0–1、V 与 RGB 为非负浮点并允许大于 1。打开不会修改数值；HDR 色块仅显示归一化色度。色相编辑保留 HDR 明度；SV 方块是 0–1 的直接选择，HDR 明度通过 V/RGB 数值输入。
+- 弹层内连续修改均为同一预览会话；Apply 提交一条 Undo，Cancel / Escape / 点击弹层外恢复打开前值。打开期间鼠标移出属性行不会终止会话；切换选择、文档或隐藏 owner 沿用产品取消规则。无变化的 Apply 不创建撤销步。
+- NumberField：复用 InsetSurface，原生数字输入负责键盘、剪贴板和光标；颜色弹层与 Inspector 旋转共用。旋转字段保留 XYZ 轴色条，显示一位小数，数值单位为度；颜色 RGB/S/V 三位小数、H 一位小数。颜色与尺寸来自主题和 LayoutScale。
+- 旋转可横向拖拽（0.5°/px），Ctrl-click / 双击精确输入。编辑期间保持用户的三个欧拉角，仅当前轴变化；结束后再按实际四元数刷新。缓存由 Inspector UI owner 持有，选择、文档或编辑会话结束时失效，不写入场景。

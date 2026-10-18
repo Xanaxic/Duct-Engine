@@ -137,6 +137,8 @@ class FailRevertCommand final : public editor_framework::ICommand {
 
 struct InspectorDrawSupport : duct::tests::ui_draw::Context {
     inspector::Fonts fonts;
+    editor_widgets::ColorPickerState colorPicker;
+    inspector::RotationEditState rotationEdit;
 
     auto Initialize() -> duct::Result<void> {
         DUCT_TRY(duct::tests::ui_draw::Context::Initialize());
@@ -174,7 +176,8 @@ struct InspectorDrawSupport : duct::tests::ui_draw::Context {
 }
 
 [[nodiscard]] auto DrawInspectorModel(dgui::Runtime& runtime, InspectorDrawSupport& support,
-                                      const inspector::Model& model, const dgui::InputState& input)
+                                      const inspector::Model& model,
+                                      std::optional<dgui::InputState> input = std::nullopt)
     -> Result<inspector::DrawResult> {
     dgui::test::ImGuiWindowScope window{"inspector", 360.0F, 280.0F};
     auto ui = support.ui;
@@ -193,13 +196,16 @@ struct InspectorDrawSupport : duct::tests::ui_draw::Context {
         return Result<inspector::DrawResult>::Err(std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
+    DUCT_TRY_ASSIGN(const auto nativeInput, dgui::QueryInputState(frame.Context()));
     auto result = inspector::Draw(
         canvas, frame.Context(),
         {.rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}},
          .model = model,
          .fonts = support.fonts,
          .style = MakeInspectorStyle(),
-         .input = input});
+         .input = input.value_or(nativeInput),
+         .colorPicker = &support.colorPicker,
+         .rotationEdit = &support.rotationEdit});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -758,6 +764,365 @@ TEST_F(InspectorInteractionFixture, UpdateCommandErrorReleasesMerge) {
     EXPECT_FALSE(editContext_.commandStack.IsMergeGestureActive());
     EXPECT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position,
               beforePosition_);
+}
+
+TEST_F(InspectorInteractionFixture, ColorPopupOwnsPreviewOutsideTheRowAndAppliesOneUndo) {
+    ASSERT_TRUE(world_->AddComponent<scene::DirectionalLight>(entity_).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto key = FindInspectorKey(projection_->Model(), "Color");
+    ASSERT_TRUE(key.IsValid());
+    const inspector::OwnerObservation owner{
+        .paneDrawn = true, .observedKey = key, .ownsEditFocus = true};
+    const std::array begin{
+        inspector::Intent{inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Begin}}};
+    ASSERT_TRUE(Dispatch(begin, owner).IsOk());
+    for (const math::float3 color : {math::float3{2, 0.5F, 0}, math::float3{4, 2, 1}}) {
+        const std::array update{inspector::Intent{
+            inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Update, color}}};
+        ASSERT_TRUE(Dispatch(update, owner).IsOk());
+        EXPECT_EQ(world_->TryGetComponent<scene::DirectionalLight>(entity_)->color, color);
+        EXPECT_TRUE(coordinator_.HasActiveInteraction());
+    }
+    const std::array commit{inspector::Intent{
+        inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Commit}}};
+    ASSERT_TRUE(Dispatch(commit, owner).IsOk());
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(world_->TryGetComponent<scene::DirectionalLight>(entity_)->color,
+              (math::float3{1, 1, 1}));
+}
+
+TEST_F(InspectorInteractionFixture, CancellingColorPreviewRestoresOriginalWithoutUndo) {
+    ASSERT_TRUE(world_->AddComponent<scene::DirectionalLight>(entity_).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto key = FindInspectorKey(projection_->Model(), "Color");
+    const inspector::OwnerObservation owner{
+        .paneDrawn = true, .observedKey = key, .ownsEditFocus = true};
+    const std::array begin{
+        inspector::Intent{inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Begin}}};
+    ASSERT_TRUE(Dispatch(begin, owner).IsOk());
+    const std::array update{inspector::Intent{inspector::EditPropertyIntent{
+        key, inspector::PropertyEditPhase::Update, math::float3{6, 2, 1}}}};
+    ASSERT_TRUE(Dispatch(update, owner).IsOk());
+    const std::array cancel{inspector::Intent{
+        inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Cancel}}};
+    ASSERT_TRUE(Dispatch(cancel, owner).IsOk());
+    EXPECT_EQ(world_->TryGetComponent<scene::DirectionalLight>(entity_)->color,
+              (math::float3{1, 1, 1}));
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+    EXPECT_FALSE(coordinator_.HasActiveInteraction());
+}
+
+TEST_F(InspectorInteractionFixture, RotationWritesQuaternionAndUndoesThroughThePropertyOwner) {
+    const auto key = FindInspectorKey(projection_->Model(), "Rotation");
+    ASSERT_TRUE(key.IsValid());
+    const auto before = world_->TryGetComponent<scene::Transform>(entity_)->rotation;
+    const auto rotation = math::Quat::FromEuler(0.4F, -0.6F, 0.2F);
+    const std::array edits{
+        inspector::Intent{inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Begin}},
+        inspector::Intent{
+            inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Update, rotation}},
+        inspector::Intent{
+            inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Commit}}};
+    ASSERT_TRUE(Dispatch(edits, Owner(key)).IsOk());
+    const auto actual = world_->TryGetComponent<scene::Transform>(entity_)->rotation;
+    EXPECT_NEAR(math::Dot(actual, rotation), 1, 1e-5F);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_NEAR(math::Dot(world_->TryGetComponent<scene::Transform>(entity_)->rotation, before), 1,
+                1e-5F);
+}
+
+TEST_F(InspectorInteractionFixture, DegreeInputCommitsBeforeOpeningColorAndOwnerLossClosesPopup) {
+    ASSERT_TRUE(world_->AddComponent<scene::DirectionalLight>(entity_).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto rotationKey = FindInspectorKey(projection_->Model(), "Rotation");
+    const auto colorKey = FindInspectorKey(projection_->Model(), "Color");
+    dgui::test::ImGuiContextGuard guard(800, 600);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    bool showRows = true;
+    const auto draw = [&]() {
+        coordinator_.BeginFrame();
+        const auto* editing = interaction_.InspectorKey();
+        const std::array rows{
+            inspector::RowModel{inspector::ColorRowModel{
+                .key = colorKey,
+                .label = "Color",
+                .value = world_->TryGetComponent<scene::DirectionalLight>(entity_)->color,
+                .editing = editing && *editing == colorKey}},
+            inspector::RowModel{inspector::RotationRowModel{
+                .key = rotationKey,
+                .label = "Rotation",
+                .value = world_->TryGetComponent<scene::Transform>(entity_)->rotation,
+                .editing = editing && *editing == rotationKey}}};
+        const std::array sections{inspector::SectionModel{.key = UiKey{20},
+                                                          .title = "LIGHT",
+                                                          .expanded = showRows,
+                                                          .bodySurfaceHeight = 46,
+                                                          .rows = rows}};
+        const inspector::Model model{
+            .identity = {.name = "Light", .typeLabel = "Directional Light", .status = "Editable"},
+            .sections = sections};
+        auto drawn = DrawInspectorModel(runtime, support, model, {});
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        const auto dispatched = Dispatch(drawn.Unwrap().intents, drawn.Unwrap().owner);
+        ASSERT_TRUE(dispatched.IsOk()) << dispatched.GetError().Message();
+        ASSERT_TRUE(coordinator_.EndFrame().IsOk());
+        ASSERT_TRUE(Reproject().IsOk());
+    };
+    draw();
+    dgui::test::QueueMousePosition(145, 153);
+    draw();
+    dgui::test::QueueKey(ImGuiMod_Ctrl, true);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(true);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(false);
+    draw();
+    dgui::test::QueueKey(ImGuiMod_Ctrl, false);
+    draw();
+    ASSERT_EQ(interaction_.InspectorKey() ? *interaction_.InspectorKey() : UiKey{}, rotationKey);
+    dgui::test::QueueKey(ImGuiMod_Ctrl, true);
+    dgui::test::QueueKey(ImGuiKey_A, true);
+    draw();
+    dgui::test::QueueKey(ImGuiKey_A, false);
+    dgui::test::QueueKey(ImGuiMod_Ctrl, false);
+    draw();
+    dgui::test::QueueText("90");
+    draw();
+    const auto expected = math::Quat::FromEuler(math::kPi * 0.5F, 0, 0);
+    EXPECT_NEAR(
+        std::abs(math::Dot(world_->TryGetComponent<scene::Transform>(entity_)->rotation, expected)),
+        1, 1e-5F);
+
+    dgui::test::QueueMousePosition(180, 130);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(true);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(false);
+    draw();
+    ASSERT_EQ(interaction_.InspectorKey() ? *interaction_.InspectorKey() : UiKey{}, colorKey);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(dgui::test::HasOpenPopup());
+    const std::array update{inspector::Intent{inspector::EditPropertyIntent{
+        colorKey, inspector::PropertyEditPhase::Update, math::float3{4, 2, 1}}}};
+    ASSERT_TRUE(
+        Dispatch(update, {.paneDrawn = true, .observedKey = colorKey, .ownsEditFocus = true})
+            .IsOk());
+    showRows = false;
+    draw();
+    EXPECT_FALSE(dgui::test::HasOpenPopup());
+    EXPECT_FALSE(coordinator_.HasActiveInteraction());
+    EXPECT_EQ(world_->TryGetComponent<scene::DirectionalLight>(entity_)->color,
+              (math::float3{1, 1, 1}));
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+}
+
+TEST_F(InspectorInteractionFixture, RotationDragRetainsOtherEulerAxesUntilEditEnds) {
+    const auto key = FindInspectorKey(projection_->Model(), "Rotation");
+    auto& rotation = world_->TryGetComponent<scene::Transform>(entity_)->rotation;
+    const auto initial = math::float3{89, 85, 17} * (math::kPi / 180.0F);
+    rotation = math::Quat::FromEuler(initial.x, initial.y, initial.z);
+    const auto before = rotation;
+    dgui::test::ImGuiContextGuard guard(800, 600);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const auto draw = [&]() {
+        coordinator_.BeginFrame();
+        const auto* editing = interaction_.InspectorKey();
+        const std::array rows{inspector::RowModel{
+            inspector::RotationRowModel{.key = key,
+                                        .label = "Rotation",
+                                        .value = rotation,
+                                        .editing = editing && *editing == key}}};
+        const std::array sections{inspector::SectionModel{
+            .key = UiKey{20}, .title = "TRANSFORM", .bodySurfaceHeight = 23, .rows = rows}};
+        const inspector::Model model{
+            .identity = {.name = "Light", .typeLabel = "Scene Entity", .status = "Editable"},
+            .sections = sections};
+        auto drawn = DrawInspectorModel(runtime, support, model);
+        ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
+        ASSERT_TRUE(Dispatch(drawn.Unwrap().intents, drawn.Unwrap().owner).IsOk());
+        ASSERT_TRUE(coordinator_.EndFrame().IsOk());
+    };
+    draw();
+    dgui::test::QueueMousePosition(220, 130);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(true);
+    draw();
+    ASSERT_TRUE(coordinator_.HasActiveInteraction());
+    const auto displayed = support.rotationEdit.degrees;
+    EXPECT_NEAR(displayed.x, 89, 0.001F);
+    EXPECT_NEAR(displayed.z, 17, 0.001F);
+    for (const float x : {240.0F, 260.0F, 280.0F}) {
+        dgui::test::QueueMousePosition(x, 130);
+        draw();
+        EXPECT_FLOAT_EQ(support.rotationEdit.degrees.x, displayed.x);
+        EXPECT_FLOAT_EQ(support.rotationEdit.degrees.z, displayed.z);
+        const auto radians = support.rotationEdit.degrees * (math::kPi / 180.0F);
+        EXPECT_NEAR(
+            std::abs(math::Dot(rotation, math::Quat::FromEuler(radians.x, radians.y, radians.z))),
+            1, 1e-5F);
+    }
+    EXPECT_GT(support.rotationEdit.degrees.y, 90);
+    dgui::test::QueuePrimaryMouseButton(false);
+    draw();
+    EXPECT_FALSE(coordinator_.HasActiveInteraction());
+    draw();
+    math::float3 decomposed;
+    math::ToEuler(rotation, decomposed.x, decomposed.y, decomposed.z);
+    EXPECT_NEAR(support.rotationEdit.degrees.x, decomposed.x * 180 / math::kPi, 0.001F);
+    EXPECT_NEAR(support.rotationEdit.degrees.z, decomposed.z * 180 / math::kPi, 0.001F);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_NEAR(std::abs(math::Dot(rotation, before)), 1, 1e-5F);
+}
+
+TEST_F(InspectorInteractionFixture, PaletteClicksDoNotStartEditsOnCoveredScalarOrVectorRows) {
+    ASSERT_TRUE(world_->AddComponent<scene::DirectionalLight>(entity_).IsOk());
+    world_->TryGetComponent<scene::DirectionalLight>(entity_)->color = {1, 0.5F, 0};
+    ASSERT_TRUE(Reproject().IsOk());
+    positionKey_ = FindInspectorKey(projection_->Model(), "Position");
+    const auto colorKey = FindInspectorKey(projection_->Model(), "Color");
+    const auto intensityKey = FindInspectorKey(projection_->Model(), "Intensity");
+    dgui::test::ImGuiContextGuard guard(800, 600);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const auto draw = [&]() {
+        coordinator_.BeginFrame();
+        const auto* editing = interaction_.InspectorKey();
+        const auto& light = *world_->TryGetComponent<scene::DirectionalLight>(entity_);
+        const std::array rows{inspector::RowModel{inspector::ColorRowModel{
+                                  .key = colorKey,
+                                  .label = "Color",
+                                  .value = light.color,
+                                  .editing = editing && *editing == colorKey}},
+                              inspector::RowModel{inspector::FloatRowModel{
+                                  .key = intensityKey,
+                                  .label = "Intensity",
+                                  .value = light.intensity,
+                                  .editing = editing && *editing == intensityKey}},
+                              inspector::RowModel{inspector::Float3RowModel{
+                                  .key = positionKey_,
+                                  .label = "Position",
+                                  .value = beforePosition_,
+                                  .editing = editing && *editing == positionKey_}}};
+        const std::array sections{inspector::SectionModel{
+            .key = UiKey{20}, .title = "LIGHT", .bodySurfaceHeight = 180, .rows = rows}};
+        const inspector::Model model{
+            .identity = {.name = "Light", .typeLabel = "Directional Light", .status = "Editable"},
+            .sections = sections};
+        auto drawn = DrawInspectorModel(runtime, support, model);
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        for (const auto& intent : drawn.Unwrap().intents) {
+            EXPECT_FALSE(std::holds_alternative<inspector::SetScrollIntent>(intent));
+            if (const auto* property = std::get_if<inspector::EditPropertyIntent>(&intent))
+                EXPECT_EQ(property->key, colorKey);
+        }
+        const auto dispatched = Dispatch(drawn.Unwrap().intents, drawn.Unwrap().owner);
+        ASSERT_TRUE(dispatched.IsOk()) << dispatched.GetError().Message();
+        ASSERT_TRUE(coordinator_.EndFrame().IsOk());
+        ASSERT_TRUE(Reproject().IsOk());
+    };
+    const auto click = [&](float x, float y) {
+        dgui::test::QueueMousePosition(x, y);
+        draw();
+        dgui::test::QueuePrimaryMouseButton(true);
+        draw();
+        dgui::test::QueuePrimaryMouseButton(false);
+        draw();
+    };
+    draw();
+    click(180, 130);
+    const auto popup = dgui::test::OpenPopupRect();
+    ASSERT_TRUE(popup.has_value());
+    // Blank palette chrome covers Intensity; the top of the hue ring covers Position.
+    click(popup->min.x + 30, popup->min.y + 8);
+    ASSERT_TRUE(dgui::test::HasOpenPopup());
+    ASSERT_EQ(interaction_.InspectorKey() ? *interaction_.InspectorKey() : UiKey{}, colorKey);
+    dgui::test::QueueMouseWheel(-1);
+    draw();
+    ASSERT_TRUE(dgui::test::HasOpenPopup());
+    click(popup->min.x + 92, popup->min.y + 41);
+    ASSERT_TRUE(dgui::test::HasOpenPopup());
+    ASSERT_EQ(interaction_.InspectorKey() ? *interaction_.InspectorKey() : UiKey{}, colorKey);
+    EXPECT_NE(world_->TryGetComponent<scene::DirectionalLight>(entity_)->color,
+              (math::float3{1, 0.5F, 0}));
+    EXPECT_FLOAT_EQ(world_->TryGetComponent<scene::DirectionalLight>(entity_)->intensity, 1);
+    EXPECT_EQ(world_->TryGetComponent<scene::Transform>(entity_)->position, beforePosition_);
+    click(popup->min.x + 300, popup->min.y + 226);
+    EXPECT_FALSE(dgui::test::HasOpenPopup());
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(world_->TryGetComponent<scene::DirectionalLight>(entity_)->color,
+              (math::float3{1, 0.5F, 0}));
+}
+
+TEST_F(InspectorInteractionFixture, LightScalarDragsRespectMinimaAndCanMoveBackIntoRange) {
+    ASSERT_TRUE(world_->AddComponent<scene::DirectionalLight>(entity_).IsOk());
+    auto& light = *world_->TryGetComponent<scene::DirectionalLight>(entity_);
+    light.castsShadow = true;
+    light.shadowDistance = 1;
+    dgui::test::ImGuiContextGuard guard(800, 600);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    for (const auto label : {"Shadow Depth Bias", "Shadow Normal Offset", "Shadow Distance",
+                             "Intensity", "Ambient Strength"}) {
+        SCOPED_TRACE(label);
+        ASSERT_TRUE(Reproject().IsOk());
+        const auto key = FindInspectorKey(projection_->Model(), label);
+        ASSERT_TRUE(key.IsValid());
+        const auto draw = [&]() {
+            coordinator_.BeginFrame();
+            std::vector<inspector::RowModel> rows;
+            for (const auto& section : projection_->Model().sections)
+                for (const auto& row : section.rows)
+                    if (const auto* scalar = std::get_if<inspector::FloatRowModel>(&row);
+                        scalar && scalar->key == key)
+                        rows.push_back(*scalar);
+            ASSERT_EQ(rows.size(), 1U);
+            const std::array sections{inspector::SectionModel{
+                .key = UiKey{20}, .title = "LIGHT", .bodySurfaceHeight = 23, .rows = rows}};
+            const inspector::Model model{.identity = {.name = "Light",
+                                                      .typeLabel = "Directional Light",
+                                                      .status = "Editable"},
+                                         .sections = sections};
+            auto drawn = DrawInspectorModel(runtime, support, model);
+            ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+            const auto dispatched = Dispatch(drawn.Unwrap().intents, drawn.Unwrap().owner);
+            ASSERT_TRUE(dispatched.IsOk()) << dispatched.GetError().Message();
+            ASSERT_TRUE(coordinator_.EndFrame().IsOk());
+            ASSERT_TRUE(Reproject().IsOk());
+        };
+        const auto value = [&]() {
+            if (std::string_view(label) == "Shadow Depth Bias")
+                return light.shadowDepthBias;
+            if (std::string_view(label) == "Shadow Normal Offset")
+                return light.shadowNormalOffset;
+            if (std::string_view(label) == "Shadow Distance")
+                return light.shadowDistance;
+            if (std::string_view(label) == "Intensity")
+                return light.intensity;
+            return light.ambientStrength;
+        };
+        draw();
+        dgui::test::QueueMousePosition(220, 130);
+        draw();
+        dgui::test::QueuePrimaryMouseButton(true);
+        draw();
+        dgui::test::QueueMousePosition(145, 130);
+        draw();
+        EXPECT_FLOAT_EQ(value(), std::string_view(label) == "Shadow Distance" ? 0.01F : 0.0F);
+        dgui::test::QueueMousePosition(165, 130);
+        draw();
+        EXPECT_GT(value(), 0);
+        dgui::test::QueuePrimaryMouseButton(false);
+        draw();
+        EXPECT_FALSE(coordinator_.HasActiveInteraction());
+    }
 }
 
 TEST_F(InspectorInteractionFixture, Float3SurfaceReleaseRoutesSingleCommit) {

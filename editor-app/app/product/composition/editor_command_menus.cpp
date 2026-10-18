@@ -205,7 +205,7 @@ constexpr Description kShadingItems[]{
 constexpr Description kShowItems[]{
     {"Grid", "duct.command.view.show.grid", true},
     {"Gizmos", "duct.command.view.show.gizmos", true},
-    {"Icons", "duct.command.view.show.icons", true},
+    {"Icons", "duct.command.view.show.icons", false},
     {"Bounds", "duct.command.view.show.bounds", true},
 };
 constexpr Description kToolGroup{"Tool", {}, false, kToolItems};
@@ -221,7 +221,7 @@ constexpr Description kViewMenuEntries[]{
     kSeparator,
     {"Camera", {}, true, kCameraItems},
     {"Shading", {}, true, kShadingItems},
-    {"Show", {}, true, kShowItems},
+    {"Show", {}, false, kShowItems},
     kSeparator,
     {"Fullscreen Viewport", "duct.command.view.fullscreen", true},
 };

@@ -37,5 +37,7 @@ float SampleShadowCSM(float3 worldPosition, float3 geometricNormal, float3 light
         float weight = clamp((depth - (end - band)) / band, 0.0, 1.0);
         if (weight > 0.0) shadow = lerp(shadow, SampleCascade(cascade + 1, worldPosition, geometricNormal, cosine), weight);
     }
-    return shadow;
+    float fadeStart = splitDepth.w * (1.0 - offsetsBlend.w);
+    float fade = saturate((depth - fadeStart) / (splitDepth.w * offsetsBlend.w));
+    return lerp(shadow, 1.0, fade);
 }

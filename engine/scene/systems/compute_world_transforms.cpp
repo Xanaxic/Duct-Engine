@@ -54,6 +54,7 @@ void SetIdentityAndClearDirtySubtree(duct::ecs::World& world, duct::ecs::EntityH
 
     if (auto* ltw = world.TryGetComponent<LocalToWorld>(entity); ltw != nullptr) {
         ltw->matrix = duct::math::float4x4::Identity();
+        ltw->rotation = duct::math::Quat::Identity();
     }
 
     MarkTransformClean(world, entity);
@@ -69,7 +70,8 @@ void SetIdentityAndClearDirtySubtree(duct::ecs::World& world, duct::ecs::EntityH
 }
 
 void UpdateRecursive(duct::ecs::World& world, duct::ecs::EntityHandle entity,
-                     const duct::math::float4x4& parentWorld, int depth,
+                     const duct::math::float4x4& parentWorld,
+                     const duct::math::Quat& parentRotation, int depth,
                      std::vector<duct::ecs::EntityHandle>& path) {
     if (HasHandle(path, entity)) {
         DUCT_LOG_ERROR(kSceneLog, "Cycle detected in hierarchy");
@@ -94,10 +96,12 @@ void UpdateRecursive(duct::ecs::World& world, duct::ecs::EntityHandle entity,
     auto local =
         duct::math::float4x4::TRS(transform->position, transform->rotation, transform->scale);
     auto worldMatrix = parentWorld * local;
+    const auto worldRotation = parentRotation * transform->rotation;
 
     auto* ltw = world.TryGetComponent<LocalToWorld>(entity);
     if (ltw != nullptr) {
         ltw->matrix = worldMatrix;
+        ltw->rotation = worldRotation;
     }
 
     MarkTransformClean(world, entity);
@@ -108,7 +112,7 @@ void UpdateRecursive(duct::ecs::World& world, duct::ecs::EntityHandle entity,
         auto childrenCopy = children->entities;
         for (auto child : childrenCopy) {
             if (world.IsEntityValid(child)) {
-                UpdateRecursive(world, child, worldMatrix, depth + 1, path);
+                UpdateRecursive(world, child, worldMatrix, worldRotation, depth + 1, path);
             }
         }
     }
@@ -201,16 +205,18 @@ void ComputeWorldTransforms::OnUpdate() {
         // Determine parent world matrix for this root
         auto* parentComp = world_.TryGetComponent<Parent>(root);
         duct::math::float4x4 parentWorld = identity;
+        auto parentRotation = duct::math::Quat::Identity();
 
         if (parentComp != nullptr && !parentComp->entity.IsNull()) {
             auto* parentLtw = world_.TryGetComponent<LocalToWorld>(parentComp->entity);
             if (parentLtw != nullptr) {
                 parentWorld = parentLtw->matrix;
+                parentRotation = parentLtw->rotation;
             }
         }
 
         path.clear();
-        UpdateRecursive(world_, root, parentWorld, 0, path);
+        UpdateRecursive(world_, root, parentWorld, parentRotation, 0, path);
     }
 }
 

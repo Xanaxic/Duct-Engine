@@ -61,7 +61,7 @@ unknown store；Inspector 仅以 identity status 字符串标示）。它不保�
 `duct_scene` 内 `scene_component_persistence` 的显式分类表登记（Persistable / Forbidden），
 不再靠"serializer 没有 include 某个组件头"隐含决定。Save 对 TypeRegistry 中每个已反射组件
 要求分类（未分类即 Err），对 Forbidden 类型（如 `CameraComponent`）扫实体并拒绝落盘。
-Load 遇到当前 build 不认识的 typeHash、或 schemaVersion 超出该组件 codec 显式可读范围且该实体没有同
+Load 遇到当前 build 不认识的 typeHash、或 schemaVersion 不等于该组件当前版本且该实体没有同
 typeHash 第二条记录的已知类型时，payload 按原样进入 ECS World 单例
 `UnknownComponentStore`（随 World move 一起换场景）。同一 `(SceneEntityId, typeHash)`
 在文件中最多一次（schemaVersion 不参与唯一性）；当前 typed 实例与同 typeHash 的 unknown
@@ -170,6 +170,7 @@ Component Transform:
 ```
 Component LocalToWorld:
   matrix: float4x4
+  rotation: Quat // 父级 rotation × 本地 rotation，不含 scale/shear
 
 // scene::World 创建的 runtime entity 默认带有该组件。
 // 由 System "ComputeWorldTransforms" 写入；系统执行期不结构性 add/remove 该组件。
@@ -192,12 +193,17 @@ Component MeshRenderer:
 
 ```
 Component DirectionalLight:
-  directionTowardLight: float3 = (0, 1, 0)
   color: float3 = (1, 1, 1)
   intensity: float = 1
   ambientStrength: float = 0.03
+  castsShadow: bool = false
+  shadowDepthBias: float = 1.0 // texel
+  shadowNormalOffset: float = 1.0 // texel
+  shadowDistance: float = 100.0 // metres; positive
 
-// 纯数据 Component。Scene 只定义可序列化输入；光照校验、归一化和 renderer singleton 输出由 Scene Renderer 负责。
+// 纯数据 Component。方向唯一来自 Transform：local +Z 为光线传播方向。
+// Scene Renderer 读取 LocalToWorld.rotation，旋转 -Z 得到 toward-light 方向；缩放和平移不参与。
+// 光照校验、归一化和 renderer singleton 输出由 Scene Renderer 负责。
 // Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
 
@@ -1433,11 +1439,13 @@ scene::World:
 - `07-physics.md` — 物理系统需要 Transform 和空间查询
 - `11-editor.md` — 编辑器 Scene Hierarchy 面板展示场景结构
 
-### DirectionalLight schema evolution
+### DirectionalLight 持久字段
 
-DirectionalLight 的持久 schema 为 2，新增 castsShadow（默认 false）、shadowDepthBias（1.0 texel）、
-shadowNormalOffset（1.0 texel）。schema 2 尚未提交发布，直接采用这两个字段，不保留旧偏移字段别名或迁移。
+DirectionalLight 的持久 schema 为 3；方向由 Transform 旋转决定，不再持久化 directionTowardLight。
+castsShadow（默认 false）、shadowDepthBias（1.0 texel）、shadowNormalOffset（1.0 texel）登记为版本 3。
+shadowDistance 同属 schema 3，单位米、默认 100；Inspector 在阴影开启时显示，最小输入 0.01 m。
+非有限值按既有 InvalidLightData 策略处理；非正距离只关闭本帧阴影，保留直接光，不修改作者数据。
+schema 2 的含方向 payload 不解码为当前组件，整个记录原样进入 opaque store，场景仍可打开和保存。
 Inspector 只在 castsShadow 开启时显示两项偏移，范围提示为 0–4 texels。
-ComponentPersistenceEntry 显式声明 oldestReadableSchemaVersion；默认只读
-当前版本，DirectionalLight 唯一指定可读下限 1。BinaryReader 只读取原 payload 已声明的字段，
-新增字段保留构造默认值；未知/未来版本继续走原 opaque pass-through，不扩大其他组件的可读范围。
+不提供旧字段别名、旧 schema 解码或方向迁移。已知组件仅解码当前 schema；不匹配版本继续按既有
+opaque record 合同保存，并非本批提供的迁移路径。测试场景直接使用当前组件字段和 Transform 旋转。

@@ -1,6 +1,7 @@
 #include "engine/ui/editor_documents/set_trivial_reflected_property_command.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/reflected_property_writeback.h"
@@ -45,6 +46,11 @@ struct MutableInstance {
             return Result<void>::Ok();
         }
         break;
+    case PT::Quat:
+        if (property.size == sizeof(math::Quat)) {
+            return Result<void>::Ok();
+        }
+        break;
     case PT::Enum:
         if (IsSupportedEnumSize(property.size) &&
             property.access.kind == core::PropertyAccessKind::OffsetTrivialCopy) {
@@ -56,7 +62,7 @@ struct MutableInstance {
     }
     return Result<void>::Err(ErrorCode::InvalidData,
                              "SetTrivialReflectedPropertyCommand supports only trivial "
-                             "Bool/Int32/Float32/Float3/Enum properties",
+                             "Bool/Int32/Float32/Float3/Quat/Enum properties",
                              duct::ErrorSubsystem::Editor);
 }
 
@@ -126,6 +132,12 @@ ResolveMutableInstance(scene::World& sceneWorld, const ecs::ComponentEditorRegis
         return Result<Command::PropertyValue>::Ok(
             Command::PropertyValue{.type = property.type, .value = value});
     }
+    case PT::Quat: {
+        math::Quat value{};
+        DUCT_TRY(property.CopyValue(instance, &value));
+        return Result<Command::PropertyValue>::Ok(
+            Command::PropertyValue{.type = property.type, .value = value});
+    }
     case PT::Enum: {
         std::uint64_t raw = 0;
         if (auto result = property.CopyValue(instance, &raw); result.IsErr()) {
@@ -167,6 +179,12 @@ ResolveMutableInstance(scene::World& sceneWorld, const ecs::ComponentEditorRegis
     }
     case PT::Float3: {
         duct::math::float3 value{};
+        std::memcpy(&value, input, sizeof(value));
+        return Result<Command::PropertyValue>::Ok(
+            Command::PropertyValue{.type = property.type, .value = value});
+    }
+    case PT::Quat: {
+        math::Quat value{};
         std::memcpy(&value, input, sizeof(value));
         return Result<Command::PropertyValue>::Ok(
             Command::PropertyValue{.type = property.type, .value = value});
@@ -236,6 +254,11 @@ template <typename T>
             return Result<void>::Err(std::move(stored).TakeError());
         }
         const duct::math::float3 typed = stored.Unwrap();
+        return editor::WriteReflectedProperty(property, instance, &typed, sceneWorld, entity,
+                                              componentTypeHash);
+    }
+    case PT::Quat: {
+        DUCT_TRY_ASSIGN(const auto typed, GetStoredValue<math::Quat>(value));
         return editor::WriteReflectedProperty(property, instance, &typed, sceneWorld, entity,
                                               componentTypeHash);
     }

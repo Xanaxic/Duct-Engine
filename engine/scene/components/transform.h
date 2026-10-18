@@ -17,6 +17,8 @@ struct Transform {
 
 struct LocalToWorld {
     duct::math::float4x4 matrix = duct::math::float4x4::Identity();
+    // Composed separately from the matrix so scale and shear cannot change orientation.
+    duct::math::Quat rotation = duct::math::Quat::Identity();
 };
 
 } // namespace duct::scene

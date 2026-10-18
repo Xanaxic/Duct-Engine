@@ -105,6 +105,7 @@ class DomainSession final {
                                            const editor_widgets::ViewportRect& viewportRect,
                                            float dpiScale, float deltaSeconds,
                                            GizmoOwnerFacts ownerFacts) -> Result<void>;
+    [[nodiscard]] auto ViewportNavigationCaptured() const noexcept -> bool;
     [[nodiscard]] auto ApplyViewportPointerSelection(const ViewportPointerSelectionRequest& request)
         -> Result<void>;
     // Selects the right-click target and returns its world point for the context menu.

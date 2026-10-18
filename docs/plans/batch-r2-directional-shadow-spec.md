@@ -1,6 +1,6 @@
 # R2 方向光阴影（RF-14C）执行规格
 
-> Status: 返工实现及自动验证完成（2026-10-18；三机位/双后端静态取证完成、六组性能预算通过；连续运动、接触质量和 Inspector 调参待用户人工验收；未提交）
+> Status: 收尾修正代码与自动验证完成，待用户人工验收（2026-10-18；完整 CTest 4976 项通过，日常配置禁用的 195 个 GPU 用例不计作通过；本批专用 GPU 门禁及复测通过）
 > Authority: [rendering-sample-scenes-plan §6 R2](rendering-sample-scenes-plan.md)、[RF-14 §14C](batch-rf-14-lighting-shadows-gi-sky-spec.md)
 > 前置：P0 GPU timestamp、R1 材质与导入、当前 Forward 单方向光
 
@@ -9,7 +9,7 @@
 实现 Cascaded Shadow Maps (CSM)，为 Sponza 室内外场景提供高质量方向光硬阴影与 PCF 软阴影。解决近处透视走样，同时保持中远距离覆盖。
 
 **做**：
-- 4 级 CSM，实用混合分割方案（对数 + 均匀，λ=0.5）
+- 4 级 CSM，实用混合分割方案（对数 + 均匀，λ=0.8；2026-10-18 用户追加条目 8）
 - 四张独立 1024×1024 D32_SFloat 纹理，命名 shadow_map_cascade_0/1/2/3；先补双后端 descriptor array 合同，再以 uShadowMaps[4] 绑定
 - 包围球取景 + texel 对齐（§2.4）：相机平移和原地旋转时阴影边缘不闪烁
 - 以每级 texel 世界尺寸为单位的法线偏移 + 深度偏移（§2.5）
@@ -24,7 +24,7 @@
 - PCSS / VSM / ESM（本批使用 4-tap 硬件 PCF）
 - Point / Spot 光源阴影（本批只做 directional）
 - 多个方向光的阴影（单光源验证通过后再扩展）
-- 动态级数调整、per-object 阴影开关、fade-out distance
+- 动态级数调整、per-object 阴影开关
 - Shadow atlas 复用、persistent shadow cache
 
 ## 2. 算法选型与依据
@@ -50,12 +50,18 @@ $$
 其中：
 - $C_{\text{log},i} = n \left( \frac{f}{n} \right)^{i/m}$（对数分割，理论最优透视走样分布）
 - $C_{\text{uniform},i} = n + \frac{i}{m}(f - n)$（均匀分割）
-- $\lambda = 0.5$（默认权重）
-- $n, f$ 为相机 near/far；$m=4$（级数）；$i \in [0, 4]$（分割平面索引）
+- $\lambda = 0.8$（用户指定默认权重）
+- $n$ 为相机 near，$f=\min(cameraFar, shadowDistance)$；shadowDistance 默认 100 m，必须为正。
+- $m=4$（级数）；$i \in [0, 4]$（分割平面索引）
 
 **理由**：对数分割在近处分配过多、中远不足；均匀分割近处不足、远处冗余。混合方案平衡两者，适应 Sponza 的室内外过渡。
 
-正交相机采用均匀四级分割，覆盖完整 near/far 区间，包括 near 为零或负数的情况；不把正交裁剪区间套入要求 near>0 的对数公式。透视相机仍使用上述 λ=0.5 混合分割。
+正交相机采用均匀四级分割，覆盖 near 到上述有效 far，包括 near 为零或负数的情况；
+不把正交裁剪区间套入要求 near>0 的对数公式。透视相机仍使用上述 λ=0.8 混合分割。
+有效区间为空时不生成阴影 pass。末尾 10% 有效距离线性淡出到受光：100 m 时为 90–100 m；
+淡出和选级都使用沿相机前方的 view depth：`mix(shadow, 1, saturate((depth - 0.9D)/(0.1D)))`，
+其中 D 为有效距离，不使用到相机的直线距离。范围外像素按受光处理。near=.1、cameraFar=1000、shadowDistance=100 时
+第 0 级 split 约 5.465 m；shadowDistance 大于 cameraFar 时以 cameraFar 为准。
 
 ### 2.3 投影范围
 
@@ -70,6 +76,8 @@ RF-14C 只要求范围明确，不要求与场景无关。本批：
    包围球最上游点)，下游端取包围球最下游点。不使用固定上游距离；z 区间只影响深度精度与投影者
    收录，不影响 XY 稳定性。
 4. shadow matrix = `Ortho * lightView`（引擎列向量约定）。
+5. RecordShadow 前按每级实际正交盒剔除投影者世界 AABB，只提交与本级盒相交的 draw。
+   此剔除发生在完整 caster 收集之后，保留视锥外投影者；不更改取景稳定化的 XY 范围。
 
 ### 2.4 稳定化
 
@@ -95,9 +103,10 @@ Shadow Techniques》的 stabilized cascades。
 代码默认值保留为 **1.0 / 1.0 texel**：0/0 在天井受光墙面产生条纹状 acne，1/1 消除这些条纹；
 4/4 会进一步缩小接触处的细阴影，不作为默认值。过大导致 Peter Panning，过小导致 shadow acne。
 
-依据：本轮返工任务的偏移合同；`engine/scene/components/light.h` 的默认值；
-`build/verification/r2-directional-shadow/rework/comparisons/` 的六张四列对照图及同目录覆盖估计。
-原始三机位 PNG/相机参数在 `rework/captures/{default,small,large}/`。静态图中多处地面已处于
+依据：用户的偏移合同及 2026-10-18 阴影距离追加条目；`engine/scene/components/light.h` 的默认值；
+`build/verification/r2-directional-shadow/final-corrections/comparisons/` 的双后端三偏移对照。
+当前原始三机位和拱门 PNG/相机参数在 `final-corrections/captures/editor/{default,small,large}/`，
+均使用编辑器 near=.1、far=1000。`rework/` 保留距离上限调整前的证据。静态图中多处地面已处于
 全阴影，不能据此充分判断所有柱脚/墙脚接触质量；该项连同连续运动、Inspector 调参仍由用户人工验收。
 
 ### 2.6 PCF 过滤
@@ -127,8 +136,9 @@ Shadow caster pass 使用简化 shader，只输出深度。对 `alphaMode=MASK` 
 | 4K | 31.9 ms | **6.0 ms** | Shadow depth: 2.5 ms; Scene shading: 3.5 ms |
 
 预算是本批分配上限，不来自逐项估算。返工前（紧贴 AABB）实测：四级 shadow depth 合计
-0.13–0.29 ms，新增合计 ≤ 0.32 ms（`build/verification/r2-directional-shadow/budget-tables.md`）；
-返工后重测。
+0.13–0.29 ms，新增合计 ≤ 0.32 ms（`build/verification/r2-directional-shadow/budget-tables.md`）。
+阴影距离与逐级剔除后的六组重测：shadow depth 均值 0.081–0.113 ms，新增合计最大 0.168312 ms，
+全部通过原预算；完整配置和波动限制见 [Sponza 基线](../reference/rendering/sponza-gpu-baseline.md)。
 
 超出预算时先调查并报告，不自动改成 3 级或 512 分辨率；本批固定 4×1024。
 
@@ -174,7 +184,7 @@ Standard PBR 的 UV 选择/变换、base color factor 与 vertex color alpha。
 ### 4.4 CPU 端逻辑
 
 `engine/rendering/pipelines/forward/cascaded_shadow_manager.*`。输入：相机 view/projection、指向光源的方向、
-本帧投影者世界包围盒；输出每级 shadow matrix、split depth、`texelWorld`、`depthRange`。流程：split（§2.2）→
+shadowDistance、本帧投影者世界包围盒；输出每级 shadow matrix、split depth、`texelWorld`、`depthRange`。流程：split（§2.2）→
 每级包围球与半径取整（§2.3）→ 球心 texel 对齐（§2.4）→ z 区间（§2.3）→ `Ortho * lightView`。
 
 ### 4.5 Forward Pipeline 修改
@@ -246,6 +256,9 @@ Standard PBR 的 UV 选择/变换、base color factor 与 vertex color alpha。
   - `test_shadow_matrix_texel_snap.cpp`：同一位置原地旋转相机、或沿任意方向平移时，各级投影尺寸不变，
     固定世界点的 shadow texel 坐标小数部分不变；各级覆盖其 view 区间（含 blend 段）全部角点
   - 偏移换算：同一 texel 数在不同级、不同 `depthRange` 下得到的世界距离按 `texelWorld[c]` 缩放
+- near=.1、far=1000、shadowDistance=100 时，第 0 级 split≤6 m；距离超过相机 far 时按 far 截断。
+- 0.9D 不改变可见度，0.95D 为原可见度与受光的中点，D 及更远处完全受光；验证在线性光照域进行。
+- 每级只保留与实际正交盒相交的 caster 世界 AABB；范围外 caster 不进入该级 draw 列表，次帧重新计算。
 - GPU 回归：DamagedHelmet、FlightHelmet 原场景阴影正确（单物体 + 环境光，无复杂遮挡）
 
 ### 5.5 文档同步
@@ -273,15 +286,19 @@ Standard PBR 的 UV 选择/变换、base color factor 与 vertex color alpha。
 - [x] Scene shading：几何法线偏移 + texel/depthRange 深度换算，两级 blend 分别换算
 - [x] Forward pipeline 集成（shadow pass 注册、uniform 绑定）
 - [x] 材质 `IsShadowCaster()` 判断
-- [x] DirectionalLight schema 2、持久化与 Inspector 改为 texel 字段，无旧别名
-- [x] 测试按 §5.4 更新：完整 CTest 4946 项通过；严格 GPU 门禁 79 项通过、零跳过；Helmet 双后端 4 项通过
+- [x] DirectionalLight schema 3、持久化与 Inspector 使用 texel 偏移及米制 shadowDistance，无旧别名
+- [x] 测试按 §5.4 更新；本轮严格 GPU 门禁 79 项通过、零跳过，最新 shader 的双后端 ForwardShadow 4 项及拱门环境光 4 项通过
+- [x] 本轮完整 CTest：4976 项通过、零失败；日常配置另有195个GPU用例Disabled，不计作通过。clang-format、error policy、23个shader校验、diff检查通过；20个已有测试文件修改逐项说明
 - [x] Vulkan + D3D12 Sponza 基准重测（1080p/1440p/4K，六组预算均通过）
-- [x] 三机位 × 双后端 × 三偏移组共 18 张 1600×900 原图；保留返工前六图，默认值 1/1 texel
+- [x] 32 张 1600×900 原图：默认相机裁剪面的三机位 × 双后端 × 三偏移组 18 张；拱门开关阴影及偏移 8 张；收紧裁剪面对照 6 张。默认值 1/1 texel
+- [x] schema 2 历史 payload 进入 opaque store、旋转编辑缓存、错误日志与退出提示、shadowDistance、逐级 caster 剔除
+- [x] 拱门黑带归因并修复：掠射角 N·V≤0 时错误关闭 IBL，与 CSM 开关无关；保留同机位 shader 修复前后图
 - [x] 文档同步（CODEBASE_REALITY、Forward 合同、scene-world schema、基线）
 - [ ] 用户人工验收（相机旋转/平移、Inspector 调参）
 
-本轮原始证据、失败尝试与最终结果均在 `build/verification/r2-directional-shadow/rework/`；
-入口为 `verification.md`。原目录中的截图、CSV 与日志仍是返工前证据，未删除或覆盖。
+本轮收尾原始证据、失败尝试与最终结果在 `build/verification/r2-directional-shadow/final-corrections/`，
+入口为 `verification.md`。`rework/` 为距离上限调整前的稳定化结果；根目录是更早的紧贴 AABB 结果，
+均作为返工前对照保留。连续运动、接触阴影质量和 Inspector 输入手感仍以用户验收为准。
 
 ## 8. 后续扩展（不在本批）
 
@@ -295,6 +312,6 @@ Standard PBR 的 UV 选择/变换、base color factor 与 vertex color alpha。
 
 ## 9. 本轮裁定补充
 
-- DirectionalLight.castsShadow 对新建方向光及缺失字段的旧场景均默认为 false。Inspector 复选框显式开启；偏移字段为 `shadowDepthBias`、`shadowNormalOffset`（texel 单位，§2.5）。schema 2 尚未提交发布，直接以此字段定义，不保留 `shadowBaseBias` / `shadowSlopeFactor` 别名。
+- DirectionalLight.castsShadow 对新建方向光默认为 false。Inspector 复选框显式开启；偏移字段为 `shadowDepthBias`、`shadowNormalOffset`（texel 单位，§2.5），shadowDistance 默认为 100 m。当前 schema 3 删除 directionTowardLight；schema 2 记录按 opaque 合同保留，不解码、不迁移，不保留旧字段别名。依据：2026-10-18 用户收尾条目 1、追加条目 8。
 - 编辑器真实入口为 `Create → Light → Directional`，创建后自动选中；Inspector 勾选 `Casts Shadow` 开启。创建和属性修改进入现有场景命令栈，支持撤销/重做与保存；不能以测试构造的方向光替代产品创建入口验收。
 - 默认关闭时保持原场景路径与画面；开启时收集视锥外 OPAQUE/MASK caster，作者隐藏对象与 BLEND 不投影。

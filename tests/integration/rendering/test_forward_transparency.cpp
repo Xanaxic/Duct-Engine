@@ -278,7 +278,9 @@ void AddAmbientOnlyLight(duct::scene::World& sceneWorld, duct::ecs::World& world
     ASSERT_TRUE(entityResult.IsOk()) << entityResult.GetError().Message();
     auto& light =
         world.AddComponent<duct::scene::DirectionalLight>(entityResult.Unwrap()).Unwrap().get();
-    light.directionTowardLight = float3{0.0f, 0.0f, 1.0f};
+    duct::scene::Transform lightPose;
+    lightPose.rotation = duct::math::TryFromToRotation({0, 0, -1}, {0, 0, 1}).Unwrap();
+    ASSERT_TRUE(sceneWorld.SetTransform(entityResult.Unwrap(), lightPose).IsOk());
     light.color = float3{1.0f, 1.0f, 1.0f};
     light.intensity = 0.0f;
     light.ambientStrength = 1.0f;
@@ -1684,7 +1686,11 @@ void RunMaterialRasterizationCapture() {
         ASSERT_TRUE(lightEntity.IsOk());
         auto light = scene.world.AddComponent<duct::scene::DirectionalLight>(lightEntity.Unwrap());
         ASSERT_TRUE(light.IsOk());
-        light.Unwrap().get().directionTowardLight = {0, 0, test.backView ? -1.0F : 1.0F};
+        duct::scene::Transform lightPose;
+        lightPose.rotation =
+            duct::math::TryFromToRotation({0, 0, -1}, {0, 0, test.backView ? -1.0F : 1.0F})
+                .Unwrap();
+        ASSERT_TRUE(scene.scene.SetTransform(lightEntity.Unwrap(), lightPose).IsOk());
         light.Unwrap().get().color = {1, 1, 1};
         light.Unwrap().get().intensity = test.emissive > 0 ? 0.0F : 2.0F;
         light.Unwrap().get().ambientStrength = 0;
@@ -1979,7 +1985,9 @@ class ForwardMeshAttributes : public ::testing::Test {
             DUCT_TRY_ASSIGN(auto light, scene.scene.CreateEntity());
             DUCT_TRY_ASSIGN(auto lighting,
                             scene.world.AddComponent<duct::scene::DirectionalLight>(light));
-            lighting.get().directionTowardLight = {0.70710678F, 0, 0.70710678F};
+            duct::scene::Transform lightPose;
+            lightPose.rotation = duct::math::TryFromToRotation({0, 0, -1}, {1, 0, 1}).Unwrap();
+            DUCT_TRY(scene.scene.SetTransform(light, lightPose));
             lighting.get().intensity = 3;
             lighting.get().ambientStrength = .05F;
         } else {
@@ -2167,7 +2175,9 @@ TEST(ForwardShadow, TexelOffsetsRemainStableWhenCasterDepthRangeChanges) {
     const auto entity = scene.scene.CreateEntity().Unwrap();
     auto light = scene.world.AddComponent<duct::scene::DirectionalLight>(entity);
     ASSERT_TRUE(light.IsOk());
-    light.Unwrap().get().directionTowardLight = {0.8F, 0, 1};
+    duct::scene::Transform lightPose;
+    lightPose.rotation = duct::math::TryFromToRotation({0, 0, -1}, {0.8F, 0, 1}).Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(entity, lightPose).IsOk());
     light.Unwrap().get().intensity = 2;
     light.Unwrap().get().ambientStrength = 0.02F;
     light.Unwrap().get().castsShadow = true;
@@ -2240,7 +2250,9 @@ TEST(ForwardShadow, OpaqueAndMaskedCastersDarkenReceiverWhileBlendAndDiscardedMa
         ASSERT_TRUE(entity.IsOk());
         auto light = scene.world.AddComponent<duct::scene::DirectionalLight>(entity.Unwrap());
         ASSERT_TRUE(light.IsOk());
-        light.Unwrap().get().directionTowardLight = {0.8F, 0, 1};
+        duct::scene::Transform lightPose;
+        lightPose.rotation = duct::math::TryFromToRotation({0, 0, -1}, {0.8F, 0, 1}).Unwrap();
+        ASSERT_TRUE(scene.scene.SetTransform(entity.Unwrap(), lightPose).IsOk());
         light.Unwrap().get().intensity = 2;
         light.Unwrap().get().ambientStrength = 0.02F;
         duct::render_runtime::CreateOptions options;
@@ -2274,6 +2286,35 @@ TEST(ForwardShadow, OpaqueAndMaskedCastersDarkenReceiverWhileBlendAndDiscardedMa
             else
                 EXPECT_NEAR(shadow.r, original.r, 2);
             EXPECT_GT(lit.r, shadow.r - 2);
+        }
+        if (test.mode == MaterialAlphaMode::Opaque) {
+            std::array<int, 5> samples{};
+            const std::array distances{6.0F, 5.0F / 0.9F, 5.0F / 0.95F, 5.0F, 4.0F};
+            for (std::size_t i = 0; i < distances.size(); ++i) {
+                light.Unwrap().get().shadowDistance = distances[i];
+                auto image = RenderAndReadViewport(
+                    *setup.context.platform, device, setup.context.primaryPresentationTarget,
+                    *scene.runtime, *scene.lifecycle, camera.Unwrap(), {}, views);
+                ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+                samples[i] = ReadPixel(image.Unwrap(), 57, 64).r;
+            }
+            // Receiver view depth is 5 m: no fade, 0.9D, 0.95D, D, then outside coverage.
+            // Undo the existing ACES output transform to compare the linear-light midpoint.
+            const auto hdr = [](int byte) {
+                const double y = byte / 255.0;
+                const double a = 2.51 - 2.43 * y;
+                const double b = 0.03 - 0.59 * y;
+                return (-b + std::sqrt(b * b + 4 * a * 0.14 * y)) / (2 * a);
+            };
+            const double midpoint = (hdr(samples[0]) + hdr(samples[4])) * 0.5;
+            const double mapped = (midpoint * (2.51 * midpoint + 0.03)) /
+                                  (midpoint * (2.43 * midpoint + 0.59) + 0.14) * 255;
+            EXPECT_NEAR(samples[1], samples[0], 2);
+            EXPECT_NEAR(samples[2], mapped, 3);
+            EXPECT_LT(samples[0] + 8, samples[2]);
+            EXPECT_LT(samples[2] + 8, samples[4]);
+            EXPECT_NEAR(samples[3], ReadPixel(baseline.Unwrap(), 57, 64).r, 2);
+            EXPECT_NEAR(samples[4], ReadPixel(baseline.Unwrap(), 57, 64).r, 2);
         }
         light.Unwrap().get().castsShadow = false;
         auto restored = RenderAndReadViewport(

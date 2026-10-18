@@ -430,20 +430,19 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                               frame.scene.lighting.castsShadow &&
                               std::holds_alternative<ViewLitShading>(settings.shading);
         if (view.shadowsEnabled) {
+            DUCT_TRY_ASSIGN(view.shadowsEnabled,
+                            view.shadows.Update(view.camera,
+                                                frame.scene.lighting.directionTowardLight,
+                                                frame.scene.lighting.shadowDistance,
+                                                frame.visibility.items.GetShadowCasterBounds()));
+        }
+        if (view.shadowsEnabled) {
             const auto& lighting = frame.scene.lighting;
-            if (!std::isfinite(lighting.shadowDepthBias) || lighting.shadowDepthBias < 0.0F ||
-                !std::isfinite(lighting.shadowNormalOffset) || lighting.shadowNormalOffset < 0.0F) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Shadow bias must be finite and nonnegative",
-                                         ErrorSubsystem::Rendering);
-            }
             if (!materialBindings_->ShadowLayout().IsValid()) {
                 DUCT_TRY(materialBindings_->EnsureShadowLayout(
                     shader::BuildPipelineLayoutDescriptor(geometry_->ShadowReflection())));
             }
             DUCT_TRY(geometry_->EnsureShadows(materialBindings_->ShadowLayout()));
-            DUCT_TRY(view.shadows.Update(view.camera, lighting.directionTowardLight,
-                                         frame.visibility.items.GetShadowCasterBounds()));
             float splits[kShadowCascadeCount]{};
             float texels[kShadowCascadeCount]{};
             float ranges[kShadowCascadeCount]{};
@@ -460,7 +459,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             view.shadowUniforms.viewForwardNear = {forward.x, forward.y, forward.z,
                                                    view.shadows.NearDepth()};
             view.shadowUniforms.offsetsBlend = {
-                lighting.shadowDepthBias, lighting.shadowNormalOffset, kShadowBlendFraction, 0};
+                lighting.shadowDepthBias, lighting.shadowNormalOffset, kShadowBlendFraction, 0.1F};
         }
         view.targets.SetSceneColorClearValue(settings.clearColor);
         DUCT_TRY(view.targets.UpdateRenderTargets(frame.view.extent.width, frame.view.extent.height,
@@ -481,6 +480,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
                                         "Forward geometry prepare failed");
+        }
+        if (view.shadowsEnabled) {
+            CullShadowCasters(view.draws, frame.visibility.items.GetShadowCasterBounds(),
+                              view.shadows.Cascades());
         }
         auto admission = Environment::ValidateAdmission(frame.scene.environment, environmentPolicy_,
                                                         frameDiagnostics_);
@@ -664,7 +667,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                             ctx.commandList.SetScissor({0, 0, kShadowMapSize, kShadowMapSize}));
                         return geometry_->RecordShadow(
                             ctx.commandList, view.draws,
-                            view.shadows.Cascades()[cascade].shadowMatrix);
+                            view.shadows.Cascades()[cascade].shadowMatrix, cascade);
                     }();
                     auto end = ctx.commandList.EndRendering();
                     if (draw.IsErr()) {

@@ -38,6 +38,14 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
         return Result<void>::Ok();
     auto next = viewport;
     for (const auto& intent : intents) {
+        if (const auto* icons = std::get_if<scene_viewport::SetIconsVisibleIntent>(&intent)) {
+            if (next.PrimaryOnly() || icons->slot >= next.ViewCount())
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Viewport Icons requires a visible Scene slot",
+                                         ErrorSubsystem::Editor);
+            next.SetIconsVisible(icons->slot, icons->visible);
+            continue;
+        }
         if (const auto* splitter = std::get_if<scene_viewport::ResizeSplitterIntent>(&intent)) {
             if (!desc.capabilities.layoutControl)
                 return Result<void>::Err(ErrorCode::InvalidState,

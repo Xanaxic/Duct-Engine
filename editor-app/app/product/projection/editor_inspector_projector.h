@@ -42,6 +42,8 @@ struct InspectorSectionAddress {
 struct InspectorUiState {
     float scrollOffset = 0.0F;
     std::unordered_set<std::uint64_t> collapsedComponents{};
+    editor_widgets::ColorPickerState colorPicker{};
+    inspector::RotationEditState rotationEdit{};
 };
 
 struct InspectorProjectorInput {
@@ -73,6 +75,8 @@ class InspectorProjection final {
         Integer,
         Float,
         Float3,
+        Color,
+        Rotation,
         Enum,
         Text,
         Unsupported,
@@ -94,6 +98,7 @@ class InspectorProjection final {
         bool editing = false;
         std::string textValue{};
         float step = 0.1F;
+        std::optional<float> minimum{};
         int precision = 3;
         std::string_view hint{};
         std::vector<EnumOptionStorage> enumOptions{};
@@ -115,6 +120,7 @@ class InspectorProjection final {
     std::string identityName_{};
     std::string identityType_{};
     std::string identityStatus_{};
+    ui_theme::EditorIconRole identityIcon_ = ui_theme::EditorIconRole::EditorObject;
     std::string emptyMessage_{};
     float scrollOffset_ = 0.0F;
     std::vector<SectionStorage> sections_{};

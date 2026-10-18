@@ -50,6 +50,30 @@ DUCT_REFLECT_BEGIN_STABLE(UnclassifiedDummyComponent, "duct::test::UnclassifiedD
 DUCT_PROPERTY(value, "Value")
 DUCT_REFLECT_END()
 
+// Exact reflected layout from 333571b7. A separate registry writes this historical payload;
+// production must preserve it opaquely rather than decoding it into the current component.
+struct DirectionalLightSchema2 {
+    math::float3 directionTowardLight{0.0F, 1.0F, 0.0F};
+    math::float3 color{1.0F, 1.0F, 1.0F};
+    float intensity = 1.0F;
+    float ambientStrength = 0.03F;
+    float shadowDepthBias = 1.0F;
+    float shadowNormalOffset = 1.0F;
+    bool castsShadow = false;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(DirectionalLightSchema2, "duct::scene::DirectionalLight")
+DUCT_PROPERTY(directionTowardLight, "Direction Toward Light")
+DUCT_PROPERTY(color, "Color")
+DUCT_PROPERTY(intensity, "Intensity")
+DUCT_PROPERTY(ambientStrength, "Ambient Strength")
+DUCT_VERSION(2)
+DUCT_PROPERTY(castsShadow, "Casts Shadow")
+DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
+DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
+DUCT_REFLECT_END()
+
 namespace {
 
 constexpr std::uint32_t kSceneMagic = 0x304E4353U;
@@ -517,7 +541,9 @@ TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
     auto addResult = world.AddComponent<scene::DirectionalLight>(e);
     ASSERT_TRUE(addResult.IsOk());
     auto& light = addResult.Unwrap().get();
-    light.directionTowardLight = duct::math::float3{0.0F, -1.0F, 0.25F};
+    scene::Transform pose;
+    pose.rotation = math::TryFromToRotation({0, 0, -1}, {0, -1, 0.25F}).Unwrap();
+    ASSERT_TRUE(sceneWorld.SetTransform(e, pose).IsOk());
     light.color = duct::math::float3{0.7F, 0.8F, 1.0F};
     light.intensity = 2.5F;
     light.ambientStrength = 0.05F;
@@ -532,56 +558,16 @@ TEST(SceneSerializer, SaveLoadDirectionalLightRoundtrip) {
 
     std::size_t found = 0;
     world2.ForEachEntityWith<const scene::DirectionalLight>(
-        [&](ecs::EntityHandle, const scene::DirectionalLight& loaded) {
+        [&](ecs::EntityHandle entity, const scene::DirectionalLight& loaded) {
             ++found;
-            ASSERT_TRUE(
-                duct::math::NearlyEqual(loaded.directionTowardLight, light.directionTowardLight));
+            const auto* loadedPose = world2.TryGetComponent<scene::Transform>(entity);
+            ASSERT_NE(loadedPose, nullptr);
+            EXPECT_EQ(loadedPose->rotation, pose.rotation);
             ASSERT_TRUE(duct::math::NearlyEqual(loaded.color, light.color));
             ASSERT_TRUE(FloatEq(loaded.intensity, light.intensity));
             ASSERT_TRUE(FloatEq(loaded.ambientStrength, light.ambientStrength));
         });
     ASSERT_EQ(found, 1u);
-}
-
-TEST(SceneSerializer, DirectionalLightSchemaOneLoadsWithShadowsDisabled) {
-    core::TypeRegistry registry;
-    scene::Serializer serializer(registry);
-    ecs::World world;
-    scene::World sceneWorld(world);
-    const auto entity = sceneWorld.CreateEntity().Unwrap();
-    const auto id = *sceneWorld.GetSceneId(entity);
-    auto saved = serializer.Save(sceneWorld);
-    ASSERT_TRUE(saved.IsOk());
-    auto current = registry.GetComponentType(scene::DirectionalLight::StaticTypeHash());
-    ASSERT_TRUE(current.IsOk());
-    auto schemaOne = current.Unwrap().get();
-    schemaOne.schemaVersion = 1;
-    std::erase_if(schemaOne.properties, [](const auto& property) { return property.version > 1; });
-    ASSERT_EQ(schemaOne.properties.size(), 4U);
-    core::TypeRegistry schemaOneRegistry;
-    ASSERT_TRUE(schemaOneRegistry.RegisterComponent(std::move(schemaOne)).IsOk());
-    scene::DirectionalLight light;
-    light.intensity = 3.25F;
-    serial::BinaryWriter writer(schemaOneRegistry);
-    writer.BeginDocument();
-    ASSERT_TRUE(writer.WriteObject(&light, scene::DirectionalLight::StaticTypeHash()).IsOk());
-    auto payload = writer.EndDocument();
-    ASSERT_TRUE(payload.IsOk());
-    auto bytes = AppendRecord(std::move(saved).Unwrap(), id,
-                              scene::DirectionalLight::StaticTypeHash(), 1, payload.Unwrap());
-    ecs::World restored;
-    scene::World restoredScene(restored);
-    auto loaded = serializer.Load(restoredScene, bytes);
-    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
-    EXPECT_FALSE(loaded.Unwrap().HasUnknownComponents());
-    auto restoredEntity = restoredScene.FindBySceneId(id);
-    ASSERT_TRUE(restoredEntity.has_value());
-    const auto* restoredLight = restored.TryGetComponent<scene::DirectionalLight>(*restoredEntity);
-    ASSERT_NE(restoredLight, nullptr);
-    EXPECT_FALSE(restoredLight->castsShadow);
-    EXPECT_FLOAT_EQ(restoredLight->intensity, 3.25F);
-    EXPECT_FLOAT_EQ(restoredLight->shadowDepthBias, 1.0F);
-    EXPECT_FLOAT_EQ(restoredLight->shadowNormalOffset, 1.0F);
 }
 
 TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
@@ -885,6 +871,56 @@ TEST(SceneSerializer, UnknownComponentLoadsAndSavesBackVerbatim) {
     EXPECT_EQ(unknown->entity, id.value());
     EXPECT_EQ(unknown->schemaVersion, 3u);
     EXPECT_EQ(unknown->payload, unknownPayload);
+}
+
+TEST(SceneSerializer, DirectionalLightSchema2LoadsAsOpaqueRecord) {
+    core::TypeRegistry payloadRegistry;
+    serial::ReflectionRegistry reflection(payloadRegistry);
+    ASSERT_TRUE(DirectionalLightSchema2::RegisterReflection(reflection).IsOk());
+    DirectionalLightSchema2 light;
+    light.castsShadow = true;
+    serial::BinaryWriter writer(payloadRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&light, DirectionalLightSchema2::StaticTypeHash()).IsOk());
+    auto payload = writer.EndDocument();
+    ASSERT_TRUE(payload.IsOk());
+
+    core::TypeRegistry registry;
+    ecs::World world;
+    scene::World sceneWorld(world);
+    scene::Serializer serializer(registry);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity).value();
+    auto saved = serializer.Save(sceneWorld);
+    ASSERT_TRUE(saved.IsOk());
+    const auto data = AppendRecord(std::move(saved).Unwrap(), id,
+                                   scene::DirectionalLight::StaticTypeHash(), 2U, payload.Unwrap());
+
+    ecs::World loadedWorld;
+    scene::World loadedScene(loadedWorld);
+    auto loaded = serializer.Load(loadedScene, data);
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    ASSERT_EQ(loaded.Unwrap().unknownComponents.size(), 1U);
+    EXPECT_EQ(loaded.Unwrap().unknownComponents[0].schemaVersion, 2U);
+    ASSERT_TRUE(loadedScene.FindBySceneId(id).has_value());
+    EXPECT_EQ(
+        loadedWorld.TryGetComponent<scene::DirectionalLight>(loadedScene.FindBySceneId(id).value()),
+        nullptr);
+    const auto records = loadedScene.GetUnknownComponents(id);
+    ASSERT_EQ(records.size(), 1U);
+    EXPECT_EQ(records[0].typeHash, scene::DirectionalLight::StaticTypeHash());
+    EXPECT_EQ(records[0].schemaVersion, 2U);
+    EXPECT_EQ(records[0].payload, payload.Unwrap());
+    const auto resaved = serializer.Save(loadedScene);
+    ASSERT_TRUE(resaved.IsOk());
+    const auto written = ParseRecords(resaved.Unwrap());
+    const auto stored =
+        std::find_if(written.begin(), written.end(), [](const SceneRecordView& record) {
+            return record.typeHash == scene::DirectionalLight::StaticTypeHash();
+        });
+    ASSERT_NE(stored, written.end());
+    EXPECT_EQ(stored->schemaVersion, 2U);
+    EXPECT_EQ(stored->payload, payload.Unwrap());
 }
 
 TEST(SceneSerializer, SameTypeHashDifferentSchemaIsLoadError) {

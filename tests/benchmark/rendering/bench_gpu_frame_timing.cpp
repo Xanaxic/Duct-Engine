@@ -245,6 +245,9 @@ auto PopulateScene(app::EngineContext& context, const Content& content,
     DUCT_TRY_ASSIGN(auto light, context.sceneWorld->CreateEntity());
     DUCT_TRY_ASSIGN(auto lighting, context.world->AddComponent<scene::DirectionalLight>(light));
     lighting.get() = scene::DirectionalLight{};
+    scene::Transform lightPose;
+    lightPose.rotation = math::TryFromToRotation({0, 0, -1}, {0, 1, 0}).Unwrap();
+    DUCT_TRY(context.sceneWorld->SetTransform(light, lightPose));
     lighting.get().castsShadow = shadows;
     DUCT_TRY_ASSIGN(auto environmentPath,
                     context.assetRegistry->GetPath(scene_renderer::kDefaultEnvironmentAssetId));

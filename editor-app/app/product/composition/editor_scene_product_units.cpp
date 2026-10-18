@@ -1,17 +1,25 @@
 #include "editor_scene_product_units.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/math/epsilon.h"
+#include "engine/core/math/projection.h"
 #include "engine/platform/window.h"
+#include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
+#include "engine/ui/editor_widgets/duct_color_picker.h"
+#include "engine/ui/editor_widgets/duct_tooltip.h"
 #include "engine/ui/editor_widgets/editor_viewport_rect.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -173,8 +181,10 @@ namespace {
 class SceneViewportOverlay final : public scene_viewport::IOverlay {
   public:
     SceneViewportOverlay(DomainSession& domain, float deltaSeconds, const profiler::Overlay* stats,
-                         ui_runtime::LayoutScale scale) noexcept
-        : domain_(&domain), deltaSeconds_(deltaSeconds), stats_(stats), scale_(scale) {}
+                         ui_runtime::LayoutScale scale, scene_viewport::Style style,
+                         editor_widgets::TooltipStyle tooltip) noexcept
+        : domain_(&domain), deltaSeconds_(deltaSeconds), stats_(stats), scale_(scale),
+          style_(style), tooltip_(tooltip) {}
 
     auto Draw(dgui::Canvas& viewportCanvas, const dgui::Context& context,
               const scene_viewport::OverlayFrame& frame)
@@ -190,8 +200,6 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
             if (activationAllowed && frame.input.primaryPointerPressed &&
                 !domain_->SceneEdit().HasActiveInteraction()) {
                 DUCT_TRY(viewport.Activate(frame.slot));
-            } else {
-                return Result<scene_viewport::OverlayResult>::Ok({});
             }
         }
         if (!sceneEditing) {
@@ -203,11 +211,26 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
             .width = frame.imageRect.Width(),
             .height = frame.imageRect.Height(),
         };
-        DUCT_TRY(domain_->DrawViewportOverlay(
-            viewportCanvas, context, viewportRect, frame.dpiScale, deltaSeconds_,
-            GizmoOwnerFacts{.imageFocused = frame.imageFocused,
-                            .activationAllowed = activationAllowed}));
-        const auto gizmoClaim = domain_->Tools().ViewportGizmoClaim();
+        std::optional<ViewportLightIcon> hoveredLight;
+        if (viewport.IconsVisible(frame.slot) && !viewport.PrimaryOnly()) {
+            DUCT_TRY_ASSIGN(
+                hoveredLight,
+                DrawLightIcons(viewportCanvas, frame,
+                               activationAllowed && !domain_->SceneEdit().HasActiveInteraction() &&
+                                   !domain_->ViewportNavigationCaptured() &&
+                                   ViewportToolPicksOnClick(domain_->Tools().ActiveToolName())));
+        }
+        if (frame.slot == viewport.DisplayActiveSlot()) {
+            DUCT_TRY(domain_->DrawViewportOverlay(
+                viewportCanvas, context, viewportRect, frame.dpiScale, deltaSeconds_,
+                GizmoOwnerFacts{.imageFocused = frame.imageFocused,
+                                .activationAllowed = activationAllowed}));
+        }
+        const auto gizmoClaim = frame.slot == viewport.DisplayActiveSlot()
+                                    ? domain_->Tools().ViewportGizmoClaim()
+                                    : ViewportGizmoClaim{};
+        if (hoveredLight && !gizmoClaim.hovered && !gizmoClaim.active)
+            DUCT_TRY(DrawLightTooltip(viewportCanvas, frame, *hoveredLight));
         return Result<scene_viewport::OverlayResult>::Ok(scene_viewport::OverlayResult{
             .pointerHovered = gizmoClaim.hovered,
             .pointerActive = gizmoClaim.active,
@@ -215,10 +238,103 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
     }
 
   private:
+    auto DrawLightIcons(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
+                        bool hoverAllowed) -> Result<std::optional<ViewportLightIcon>> {
+        const auto* world = domain_->SceneWorld();
+        if (!world)
+            return Result<std::optional<ViewportLightIcon>>::Ok({});
+        DUCT_TRY_ASSIGN(const auto size,
+                        ViewportController::MakeRenderSize(
+                            frame.imageRect.Width(), frame.imageRect.Height(), frame.dpiScale));
+        DUCT_TRY_ASSIGN(const auto view, domain_->Viewport().BuildCameraView(frame.slot, size));
+        const auto icons = ProjectViewportLightIcons(
+            *world, view.viewProjectionMatrix, frame.imageRect, scale_.Value(),
+            &domain_->SceneEdit().HiddenSceneIds(), &domain_->SceneEdit().LockedSceneIds());
+        const auto selected = domain_->SceneEdit().SelectedSceneIds();
+        const auto* hovered =
+            hoverAllowed ? HitViewportLightIcon(icons, frame.input.pointerPosition) : nullptr;
+        const auto project = [&](math::float3 point) -> std::optional<dgui::Vec2> {
+            const auto clip =
+                view.viewProjectionMatrix * math::float4{point.x, point.y, point.z, 1};
+            if (!math::IsFinite(clip) || clip.w <= math::kEpsilon || clip.z < 0 || clip.z > clip.w)
+                return std::nullopt;
+            const auto screen =
+                math::TryProjectWorldToScreen(point, view.viewProjectionMatrix,
+                                              frame.imageRect.Width(), frame.imageRect.Height())
+                    .Unwrap();
+            return dgui::Vec2{frame.imageRect.min.x + screen.x, frame.imageRect.min.y + screen.y};
+        };
+        for (const auto& icon : icons) {
+            const bool isSelected = std::ranges::find(selected, icon.entityId) != selected.end();
+            const auto tint = isSelected         ? style_.accent
+                              : &icon == hovered ? style_.text
+                                                 : style_.textSecondary;
+            if (isSelected) {
+                const auto direction = math::TryNormalize(icon.emissionDirection);
+                if (direction.IsOk()) {
+                    const auto clip =
+                        math::ProjectWorldToClip(icon.worldPosition, view.viewProjectionMatrix);
+                    const float worldLength =
+                        144 * scale_.Value() * clip.w /
+                        (std::abs(view.projectionMatrix.m[1][1]) * frame.imageRect.Height());
+                    const auto start = project(icon.worldPosition);
+                    const auto end = project(icon.worldPosition + direction.Unwrap() * worldLength);
+                    if (start && end) {
+                        const float dx = end->x - start->x;
+                        const float dy = end->y - start->y;
+                        const float length = std::hypot(dx, dy);
+                        if (length >= 1) {
+                            DUCT_TRY(
+                                canvas.AddLine(*start, *end, style_.accent, 2 * scale_.Value()));
+                            const float head = std::min(12 * scale_.Value(), length * 0.25F);
+                            const std::array triangle{
+                                *end,
+                                dgui::Vec2{end->x - dx / length * head + dy / length * head * 0.5F,
+                                           end->y - dy / length * head - dx / length * head * 0.5F},
+                                dgui::Vec2{end->x - dx / length * head - dy / length * head * 0.5F,
+                                           end->y - dy / length * head +
+                                               dx / length * head * 0.5F}};
+                            DUCT_TRY(canvas.AddConvexPolygonFilled(triangle, style_.accent));
+                        }
+                    }
+                }
+            }
+            const dgui::Vec2 center{(icon.rect.min.x + icon.rect.max.x) * 0.5F,
+                                    (icon.rect.min.y + icon.rect.max.y) * 0.5F};
+            DUCT_TRY(canvas.AddCircleFilled(center, 6 * scale_.Value(),
+                                            math::IsFinite(icon.color)
+                                                ? editor_widgets::ColorPreview(icon.color)
+                                                : style_.text));
+            DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorLight, icon.rect.min,
+                                    icon.rect.max, tint));
+        }
+        return Result<std::optional<ViewportLightIcon>>::Ok(hovered ? std::optional{*hovered}
+                                                                    : std::nullopt);
+    }
+
+    auto DrawLightTooltip(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
+                          const ViewportLightIcon& hovered) -> Result<void> {
+        const auto* world = domain_->SceneWorld();
+        const auto entity = world->FindBySceneId(hovered.entityId);
+        const std::string name = entity ? world->GetName(*entity) : std::string{};
+        if (!name.empty()) {
+            const editor_widgets::TooltipMetrics metrics{
+                .minimumWidth = 0, .maximumWidth = 280, .height = 26};
+            DUCT_TRY_ASSIGN(const auto rect, editor_widgets::PositionTooltip(
+                                                 canvas, {.title = name}, hovered.rect,
+                                                 frame.imageRect, tooltip_, metrics, scale_));
+            DUCT_TRY(editor_widgets::Tooltip(canvas,
+                                             {.rect = rect, .title = name, .elideText = true},
+                                             tooltip_, metrics, scale_));
+        }
+        return Result<void>::Ok();
+    }
     DomainSession* domain_ = nullptr;
     float deltaSeconds_ = 0.0F;
     const profiler::Overlay* stats_ = nullptr;
     ui_runtime::LayoutScale scale_;
+    scene_viewport::Style style_{};
+    editor_widgets::TooltipStyle tooltip_{};
 };
 
 } // namespace
@@ -284,11 +400,23 @@ auto ComposeSceneProductUnits(const SceneProductUnitsDesc& desc)
 auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
                           SceneProductUnitsResult& result) -> Result<void> {
     DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(*desc.frame));
-    const auto scene = desc.scene->View();
+    auto scene = desc.scene->View();
+    scene.viewport.iconsControlEnabled = desc.domain->CommandRouter().CanExecute().executable &&
+                                         !desc.domain->Viewport().PrimaryOnly();
+    for (std::size_t slot = 0; slot < kViewportSlotCount; ++slot)
+        scene.viewport.iconsVisible[slot] = desc.domain->Viewport().IconsVisible(slot);
     std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
     std::copy(scene.textures.begin(), scene.textures.end(), textures.begin());
-    SceneViewportOverlay overlay{*desc.domain, desc.frameDeltaSeconds, desc.statsOverlay,
-                                 desc.uiScale};
+    SceneViewportOverlay overlay{*desc.domain,
+                                 desc.frameDeltaSeconds,
+                                 desc.statsOverlay,
+                                 desc.uiScale,
+                                 desc.style.viewport,
+                                 {.bodyFont = desc.typography->body,
+                                  .annotationFont = desc.typography->annotation,
+                                  .surface = desc.style.toolbox.toolRail.tooltipSurface,
+                                  .border = desc.style.toolbox.toolRail.tooltipBorder,
+                                  .title = desc.style.viewport.text}};
     DUCT_TRY_ASSIGN(
         auto viewport,
         scene_viewport::DrawPane(
@@ -329,6 +457,7 @@ auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
             DUCT_TRY(desc.domain->ApplyViewportPointerSelection(
                 {.imageRect = cell.imageRect,
                  .dpiScale = cell.dpiScale,
+                 .iconScale = desc.uiScale.Value(),
                  .input = desc.input,
                  .interactionEnabled = desc.interactionEnabled,
                  .pointerOwned = pointerOwned,
@@ -346,6 +475,7 @@ auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
                     result.viewportPastePosition,
                     desc.domain->ApplyViewportContextSelection({.imageRect = cell.imageRect,
                                                                 .dpiScale = cell.dpiScale,
+                                                                .iconScale = desc.uiScale.Value(),
                                                                 .input = contextInput,
                                                                 .slot = slot}));
                 result.viewportContextMenuAt = desc.viewportContextMenuAt;

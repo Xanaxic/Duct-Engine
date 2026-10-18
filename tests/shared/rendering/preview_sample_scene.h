@@ -2,6 +2,7 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/result.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/math/constants.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
@@ -114,7 +115,9 @@ inline auto BootstrapPreviewSampleScene(ecs::World& world, scene::World& sceneWo
     }
     auto& light =
         world.AddComponent<scene::DirectionalLight>(lightEntityResult.Unwrap()).Unwrap().get();
-    light.directionTowardLight = math::float3{-0.35F, -0.8F, 0.45F};
+    scene::Transform lightPose;
+    lightPose.rotation = math::TryFromToRotation({0, 0, -1}, {-0.35F, -0.8F, 0.45F}).Unwrap();
+    DUCT_TRY(sceneWorld.SetTransform(lightEntityResult.Unwrap(), lightPose));
     light.color = math::float3{1.0F, 0.96F, 0.9F};
     light.intensity = 3.0F;
     light.ambientStrength = 0.04F;

@@ -481,15 +481,24 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 
 Forward 支持显式开启的单方向光 4×1024 CSM；四个 Scene-owned shadow_depth_N pass 写独立 D32
 transient texture，scene_color/transparent 通过固定四元素 comparison sampler array 采样，默认关闭。
-透视使用 λ=.5 实用混合分割，正交均匀四级覆盖完整 near/far（允许负 near）。每级包围球含前一级
+透视使用 λ=.8 实用混合分割，正交均匀四级（允许负 near），覆盖上限为 min(cameraFar, shadowDistance)。
+shadowDistance 默认 100 m，按 view depth 在有效距离末尾 10% 淡出到受光。每级包围球含前一级
 blend 段，半径按固定 1/16 世界单位向上取整；光源旋转仅由光方向决定、网格原点固定在世界原点，
 球心按 2r/1024 对齐。上游 z 边界来自本帧全部投影者的真实世界 AABB 与接收球，下游来自接收球。
 ShadowUniforms 为 336 B，包含各级 texelWorld/depthRange；法线偏移沿插值几何法线，深度偏移按
-texelWorld/depthRange 换算，相邻级分别处理。DirectionalLight schema 2 偏移字段为 shadowDepthBias /
+texelWorld/depthRange 换算，相邻级分别处理；RecordShadow 只提交与本级正交盒相交的 caster。
+Scene shading 的 IBL 按环境是否启用执行，掠射角 N·V 夹紧为零也保留环境光，不再出现由该分支
+突然关闭 IBL 引起的内拱黑带；Sponza 固定拱门机位在双后端、阴影开关两态有真实图像回归。
+DirectionalLight schema 3 偏移字段为 shadowDepthBias /
 shadowNormalOffset，texel 单位、默认 1 / 1，Inspector 提示 0–4 texels。GeometryPass 保留
 创建期 shader package 值，首次开启阴影不依赖创建期 ShaderLibrary 的生命周期。
 Editor 的 `Create → Light → Directional` 创建并选中带默认 DirectionalLight 的场景实体，
-支持撤销/重做与持久身份回读；在 Inspector 勾选 `Casts Shadow` 实时开启，保存场景后保留。
+支持撤销/重做与持久身份回读；锚点固定为世界原点，有有效 Scene 视图时自动 Frame Selected，
+初始光线朝 world −Y。方向只由 Transform 旋转决定，父级旋转参与，平移/缩放不影响光照。
+Scene viewport 使用 36 logical px 太阳 SVG / 40 px 命中区，选中时显示一根沿真实光向的箭头；Show → Icons 为每视图会话状态，
+Profiler / Play / Simulate 不绘制这些编辑标记。Inspector 勾选 `Casts Shadow` 实时开启，保存场景后保留。
+Inspector 旋转输入显示 XYZ 度数并写回 Quaternion，编辑期间缓存欧拉角且只改当前轴，结束后刷新；灯色使用公共 RGB / HSV / HDR ColorPicker，
+预览、确认的一次 Undo 与取消回滚由现有属性编辑会话持有。
 Vulkan/D3D12 均支持 depth-only、OPAQUE vertex-only、MASK discard 和固定 descriptor array；数组
 逐元素写入、越界拒绝，D3D12 连续分配并追踪全部元素。数学与整条双后端投影图像回归见
 `test_csm_split_calculation.cpp`、`test_shadow_matrix_texel_snap.cpp`、`test_forward_transparency.cpp`。

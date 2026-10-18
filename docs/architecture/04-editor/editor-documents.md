@@ -66,7 +66,7 @@ standards:
   `SceneCommandContext::World()` 重新解析实体，避免把 runtime handle 存成可撤销命令身份。
   Apply/Revert 接收 `ICommandContext&` 并 `dynamic_cast` 到 `SceneCommandContext*`；
   类型不匹配返回 `Err`，不静默 fallback。覆盖 v0 Inspector 的 trivial value 子集
-  (`Bool`/`Int32`/`Float32`/`Float3`/`Enum`)；非平凡或引用型属性返回显式错误。
+  (`Bool`/`Int32`/`Float32`/`Float3`/`Quat`/`Enum`)；非平凡或引用型属性返回显式错误。
 - `SetTransformCommand`：同样以 `SceneEntityId` 寻址，通过 `SceneWorld::SetTransform`
   写回并进入统一 transform dirty queue。`CreateSetTransformsCommand` 合成整批一个撤销步；
   `CreateResetTransformsCommand` 保留其它 local 分量并跳过目标值相同的对象，空工作返回 null 命令。

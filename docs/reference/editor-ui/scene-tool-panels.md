@@ -113,3 +113,29 @@
 
 - Pivot 轴心存储（新增持久偏移字段并升组件版本，或“移动物体、反向补偿子级”）。
 - Transform（T）三合一 gizmo 是否由 ImGuizmo 直接支持。
+
+
+## Scene 方向光编辑
+
+- `Create → Light → Directional` 在世界原点创建根实体并选中；有有效 Scene 视图时立即按已有 Frame Selected 规则取景。
+  初始光线朝 world −Y，白色、intensity 1、castsShadow 关闭。命令冻结身份和初始 Transform，Redo 不重新取相机。
+- Transform 是方向的唯一输入：local +Z 为光线传播方向，世界旋转包含父级，平移与任意缩放不改变光照方向。
+  W 移动编辑锚点，E 旋转光照及阴影，R 沿用普通对象/子树缩放但不改变光强、光向或图标尺寸。
+- Scene viewport 使用 `EditorLight` 的太阳形 SVG：36 logical px 绘制、40 logical px 命中，随 UI Scale 等比缩放，固定屏幕大小。48 px 源图经现有 atlas 生成 1x / 2x 图像。
+  无底板；默认 TextSecondary、hover TextPrimary、selected Accent。Hierarchy 及 Inspector 以组件类型选择 Light 图标。
+- 图标覆盖几何，不做深度遮挡或距离淡出；锚点在相机背后、近远裁剪外、视图外时不显示。绘制裁剪到本视图。
+  重叠时从远到近画，同深度按 SceneEntityId 排序；命中最上方可拾取图标，不新增循环选择。
+- 左键图标进入既有 Picker，优先于几何；Gizmo、Chrome、导航及 Create 保持原优先级。
+  Shift Extend、Ctrl Toggle（同时按下时 Shift 优先）；空白点击沿用选择规则。
+  图标拖拽不移动实体；使用现有变换柄。右键复用既有 context-click 识别与对象菜单，不抢 RMB 导航。
+- 选中时显示单条沿真实光向的箭头：侧视基准 72 logical px，2 px 线宽、实心箭头，按世界投影自然缩短；箭头不参与拾取。标记圆心显示灯色，HDR 色块按最大通道归一化显示，不修改 authored RGB。变换 Gizmo 后绘制，保持操作柄优先。hover tooltip 只显示对象名，Gizmo 拥有 hover 时不显示图标 tooltip。
+  F 对无网格对象使用锚点的有限包围范围，不采用无限方向光范围。
+- 本视图 `Show → Icons` 控制图标及方向箭头，默认 on；只保存在每 viewport slot 的会话状态，布局切换保留，
+  不写场景/工作区，不影响变换 Gizmo。View → Show → Icons 对当前活动视图执行同一开关。
+- 继承已有隐藏/锁定筛选：隐藏后不绘制/命中；锁定仍绘制，但不能从视口拾取，Hierarchy 仍能选择。
+  这不新增 light enabled 语义，也不改变既有隐藏对实际光照的行为。
+- Profiler 共享 Viewport 不显示本组编辑标记。Play / Simulate 隐藏并禁用编辑，Stop 后恢复原 Show 状态。
+  无效光向不隐藏位置有效的图标，可从 Hierarchy/viewport 修复；无效位置无法投影，仍可从 Hierarchy 选择。
+- 删除独立 authored direction 字段，直接更新测试场景；无兼容别名、旧场景读取特例或迁移设施。
+- Inspector 的 Quaternion 以 XYZ 度数编辑，使用 math 现有 intrinsic ZYX 转换；写回及持久化仍为 Quaternion。Color 使用公共 ColorPicker，线性 RGB / HSV 数值允许 HDR，拖动实时预览；Apply 一次撤销，Cancel / Escape / 点击弹层外 / 目标失效恢复原值。颜色事务和旋转事务复用 SceneInteractionSession。
+- Inspector 数值拖动必须由当前窗口的真实命中结果取得编辑权，弹层覆盖的底层行不能仅凭坐标开始编辑；滚轮同样遵守窗口/弹层输入所有权。Intensity、Ambient Strength、Shadow Depth Bias、Shadow Normal Offset 的拖动下限为 0。阴影的 0–4 texels 是调参提示，不把 4 当作硬上限。

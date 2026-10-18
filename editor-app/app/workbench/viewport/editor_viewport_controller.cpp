@@ -1,5 +1,6 @@
 #include "editor_viewport_controller.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
@@ -26,6 +27,16 @@ constexpr float kSelectionOutlineOccludedAlpha = 0.42F;
 }
 
 } // namespace
+
+auto ViewportController::IconsVisible(std::size_t slot) const noexcept -> bool {
+    DUCT_ASSERT(slot < views_.size(), "Viewport icon slot must exist");
+    return views_[slot].iconsVisible;
+}
+
+void ViewportController::SetIconsVisible(std::size_t slot, bool visible) noexcept {
+    DUCT_ASSERT(slot < views_.size(), "Viewport icon slot must exist");
+    views_[slot].iconsVisible = visible;
+}
 
 auto ValidateViewportWorkspaceState(const ViewportWorkspaceState& state) -> Result<void> {
     const auto count = scene_viewport::VisibleCellCount(state.layoutMode);

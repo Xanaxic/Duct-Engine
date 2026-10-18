@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
+#include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/indexed_object_mask_pass.h"
@@ -75,8 +76,13 @@ struct GeometryDraws {
     std::vector<DrawCommand> alphaTest;
     std::vector<DrawCommand> transparent;
     std::vector<DrawCommand> shadowCasters;
+    std::array<std::vector<std::size_t>, kShadowCascadeCount> cascadeCasters;
     std::vector<IndexedGeometryRecord> geometry;
 };
+
+// Bounds correspond one-to-one with the extracted/prepared shadow caster sequence.
+void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBounds,
+                       const std::array<CascadeData, kShadowCascadeCount>& cascades);
 
 class GeometryPass final {
   public:
@@ -103,7 +109,8 @@ class GeometryPass final {
         return shadowedFragmentPackage_.reflection;
     }
     [[nodiscard]] auto RecordShadow(rhi::CommandList& commandList, const GeometryDraws& draws,
-                                    const math::float4x4& shadowMatrix) -> Result<void>;
+                                    const math::float4x4& shadowMatrix, std::size_t cascade)
+        -> Result<void>;
     [[nodiscard]] auto
     Prepare(GeometryDraws& draws, std::span<const scene_renderer::RenderItem> items,
             const math::float4x4& viewMatrix, resource::AssetRegistry& assets,

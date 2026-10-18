@@ -6,13 +6,13 @@
 
 using duct::render_pipeline_forward::CascadedShadowManager;
 
-TEST(CascadedShadows, PracticalSplitsUseArithmeticLogUniformMidpoints) {
+TEST(CascadedShadows, PracticalSplitsUseEightyPercentLogarithmicWeight) {
     const auto result = CascadedShadowManager::CalculateSplitDepths(0.1F, 1000.0F);
     ASSERT_TRUE(result.IsOk());
     const auto& splits = result.Unwrap();
-    EXPECT_NEAR(splits[0], 125.5375F, 0.0001F);
-    EXPECT_NEAR(splits[1], 255.025F, 0.0001F);
-    EXPECT_NEAR(splits[2], 425.0125F, 0.0001F);
+    EXPECT_NEAR(splits[0], 50.815F, 0.0001F);
+    EXPECT_NEAR(splits[1], 108.01F, 0.0001F);
+    EXPECT_NEAR(splits[2], 230.005F, 0.0001F);
     EXPECT_FLOAT_EQ(splits[3], 1000.0F);
 }
 

@@ -510,6 +510,10 @@ TEST(EditorInspectorInteraction, ReturnsClampedScrollIntentWithoutMutatingModel)
         .sections = sections,
     };
 
+    // Wheel routing uses the native window/popup ownership as well as the domain input snapshot.
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueueMousePosition(100.0F, 110.0F);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
     auto scrolled =
         DrawInspector(runtime, fixture, model,
                       {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 150.0F}},

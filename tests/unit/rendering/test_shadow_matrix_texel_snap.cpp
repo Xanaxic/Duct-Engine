@@ -1,5 +1,6 @@
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
+#include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
 
 #include <array>
 #include <cmath>
@@ -47,13 +48,14 @@ class ShadowProjectionStability : public ::testing::TestWithParam<bool> {};
 TEST_P(ShadowProjectionStability, RotationPreservesScaleAndWorldTexelPhase) {
     const math::float3 eye{4, 3, -2};
     CascadedShadowManager first;
-    ASSERT_TRUE(
-        first.Update(CameraWithPose(GetParam(), eye, {0, 0, -1}), {0.35F, 0.8F, 0.45F}).IsOk());
+    ASSERT_TRUE(first.Update(CameraWithPose(GetParam(), eye, {0, 0, -1}), {0.35F, 0.8F, 0.45F}, 100)
+                    .IsOk());
     for (const auto forward : std::array{math::float3{1, 0, 0}, math::float3{-0.3F, 0.8F, 0.6F},
                                          math::float3{0.3F, -0.5F, -0.9F}}) {
         CascadedShadowManager rotated;
         ASSERT_TRUE(
-            rotated.Update(CameraWithPose(GetParam(), eye, forward), {0.35F, 0.8F, 0.45F}).IsOk());
+            rotated.Update(CameraWithPose(GetParam(), eye, forward), {0.35F, 0.8F, 0.45F}, 100)
+                .IsOk());
         ExpectSameWorldTexelPhase(first, rotated);
     }
 }
@@ -61,13 +63,14 @@ TEST_P(ShadowProjectionStability, RotationPreservesScaleAndWorldTexelPhase) {
 TEST_P(ShadowProjectionStability, TranslationPreservesScaleAndWorldTexelPhase) {
     CascadedShadowManager first;
     ASSERT_TRUE(
-        first.Update(CameraWithPose(GetParam(), {0, 0, 0}, {0, 0, -1}), {0.35F, 0.8F, 0.45F})
+        first.Update(CameraWithPose(GetParam(), {0, 0, 0}, {0, 0, -1}), {0.35F, 0.8F, 0.45F}, 100)
             .IsOk());
     for (const auto eye : std::array{math::float3{0.013F, 0, 0}, math::float3{0, -7.91F, 0},
                                      math::float3{0, 0, 9.23F}, math::float3{1000.25F, 37, -45}}) {
         CascadedShadowManager translated;
         ASSERT_TRUE(
-            translated.Update(CameraWithPose(GetParam(), eye, {0, 0, -1}), {0.35F, 0.8F, 0.45F})
+            translated
+                .Update(CameraWithPose(GetParam(), eye, {0, 0, -1}), {0.35F, 0.8F, 0.45F}, 100)
                 .IsOk());
         ExpectSameWorldTexelPhase(first, translated);
     }
@@ -77,7 +80,7 @@ TEST_P(ShadowProjectionStability, AllSplitAndBlendCornersAreCoveredAfterSnapping
     const auto camera = CameraWithPose(GetParam(), {11.23F, -4.7F, 3.91F}, {0.6F, 0.2F, -0.8F});
     const auto inverseView = camera.viewMatrix.TryInverse().Unwrap();
     CascadedShadowManager manager;
-    ASSERT_TRUE(manager.Update(camera, {0.35F, 0.8F, 0.45F}).IsOk());
+    ASSERT_TRUE(manager.Update(camera, {0.35F, 0.8F, 0.45F}, 100).IsOk());
     for (std::size_t i = 0; i < manager.Cascades().size(); ++i) {
         SCOPED_TRACE(i);
         const auto& cascade = manager.Cascades()[i];
@@ -108,11 +111,47 @@ INSTANTIATE_TEST_SUITE_P(CameraKinds, ShadowProjectionStability, ::testing::Bool
 
 TEST(CascadedShadows, OrthographicSplitsPreserveTheFullSignedClipRange) {
     CascadedShadowManager manager;
-    ASSERT_TRUE(manager.Update(CameraWithPose(true, {0, 0, 0}, {0, 0, -1}), {0, 1, 0}).IsOk());
+    ASSERT_TRUE(manager.Update(CameraWithPose(true, {0, 0, 0}, {0, 0, -1}), {0, 1, 0}, 100).IsOk());
     EXPECT_FLOAT_EQ(manager.NearDepth(), -100);
     const std::array expected{-50.0F, 0.0F, 50.0F, 100.0F};
     for (std::size_t i = 0; i < expected.size(); ++i)
         EXPECT_FLOAT_EQ(manager.Cascades()[i].splitDepth, expected[i]);
+}
+
+TEST(CascadedShadows, DistanceLimitsCoverageAndNearCascadeResolution) {
+    const auto camera = CameraWithPose(false, {0, 0, 0}, {0, 0, -1});
+    CascadedShadowManager manager;
+    ASSERT_TRUE(manager.Update(camera, {0, 1, 0}, 100).Unwrap());
+    EXPECT_LE(manager.Cascades()[0].splitDepth, 6.0F);
+    EXPECT_FLOAT_EQ(manager.Cascades().back().splitDepth, 100);
+    const auto nearTexel = manager.Cascades()[0].texelWorld;
+    ASSERT_TRUE(manager.Update(camera, {0, 1, 0}, 2000).Unwrap());
+    // Inverting a float perspective matrix incurs finite far-plane reconstruction error.
+    EXPECT_NEAR(manager.Cascades().back().splitDepth, 1000, 0.6F);
+    EXPECT_GT(manager.Cascades()[0].texelWorld, nearTexel * 8);
+    EXPECT_FALSE(manager.Update(camera, {0, 1, 0}, 0.05F).Unwrap());
+}
+
+TEST(CascadedShadows, EachDrawListExcludesCastersOutsideItsOrthographicBox) {
+    render_pipeline_forward::GeometryDraws draws;
+    draws.shadowCasters.resize(3);
+    const std::array bounds{math::AABB{{-0.5F, -0.5F, 0.2F}, {0.5F, 0.5F, 0.8F}},
+                            math::AABB{{9.5F, -0.5F, 0.2F}, {10.5F, 0.5F, 0.8F}},
+                            math::AABB{{-0.5F, -0.5F, -2}, {0.5F, 0.5F, -1}}};
+    std::array<render_pipeline_forward::CascadeData, 4> cascades;
+    cascades[1].shadowMatrix.m[3][0] = -10;
+    cascades[2].shadowMatrix.m[3][2] = 2;
+    cascades[3].shadowMatrix.m[3][1] = -10;
+    render_pipeline_forward::CullShadowCasters(draws, bounds, cascades);
+    EXPECT_EQ(draws.cascadeCasters[0], (std::vector<std::size_t>{0}));
+    EXPECT_EQ(draws.cascadeCasters[1], (std::vector<std::size_t>{1}));
+    EXPECT_EQ(draws.cascadeCasters[2], (std::vector<std::size_t>{2}));
+    EXPECT_TRUE(draws.cascadeCasters[3].empty());
+    // A subsequent frame does not retain indices from the previous view.
+    draws.shadowCasters.clear();
+    render_pipeline_forward::CullShadowCasters(draws, {}, cascades);
+    for (const auto& list : draws.cascadeCasters)
+        EXPECT_TRUE(list.empty());
 }
 
 TEST(CascadedShadows, UpstreamCasterBoundsExtendOnlyDepthCoverage) {
@@ -120,8 +159,8 @@ TEST(CascadedShadows, UpstreamCasterBoundsExtendOnlyDepthCoverage) {
     const std::array bounds{math::AABB{{-1, 1000, -1}, {1, 1002, 1}}};
     CascadedShadowManager withoutCaster;
     CascadedShadowManager withCaster;
-    ASSERT_TRUE(withoutCaster.Update(camera, {0, 1, 0}).IsOk());
-    ASSERT_TRUE(withCaster.Update(camera, {0, 1, 0}, bounds).IsOk());
+    ASSERT_TRUE(withoutCaster.Update(camera, {0, 1, 0}, 100).IsOk());
+    ASSERT_TRUE(withCaster.Update(camera, {0, 1, 0}, 100, bounds).IsOk());
     for (std::size_t i = 0; i < withCaster.Cascades().size(); ++i) {
         const auto& cascade = withCaster.Cascades()[i];
         EXPECT_FLOAT_EQ(cascade.texelWorld, withoutCaster.Cascades()[i].texelWorld);
@@ -137,7 +176,7 @@ TEST(CascadedShadows, TexelDepthConversionTracksWorldSizeAcrossCascadesAndDepthR
     for (const bool distantCaster : {false, true}) {
         CascadedShadowManager manager;
         ASSERT_TRUE(manager
-                        .Update(camera, {0, 1, 0},
+                        .Update(camera, {0, 1, 0}, 100,
                                 distantCaster ? std::span<const math::AABB>{bounds}
                                               : std::span<const math::AABB>{})
                         .IsOk());

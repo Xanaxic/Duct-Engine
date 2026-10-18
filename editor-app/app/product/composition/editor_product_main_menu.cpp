@@ -106,6 +106,12 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
                entry.slot == CommandMenuSlot::ResetWorkspace;
     });
     DUCT_TRY_ASSIGN(auto tree, BuildCommandMenu(entries, commands, bindings, invokeContext));
+    for (auto& level : tree.childLevels) {
+        for (auto& item : level) {
+            if (item.id == "duct.command.view.show.icons")
+                item.checked = model.viewportIcons;
+        }
+    }
     tree.childLevels.emplace_back();
     auto& panelItems = tree.childLevels.back();
     tree.childLevels.emplace_back();

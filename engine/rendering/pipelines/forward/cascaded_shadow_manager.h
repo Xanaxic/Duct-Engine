@@ -31,9 +31,11 @@ class CascadedShadowManager {
   public:
     [[nodiscard]] static auto CalculateSplitDepths(float nearPlane, float farPlane)
         -> Result<std::array<float, kShadowCascadeCount>>;
+    // shadowDistance is finite and positive (RenderLightingSystem's boundary guarantee).
+    // False means the distance ends before the view's near plane; no shadow passes are needed.
     [[nodiscard]] auto Update(const scene_renderer::RenderViewData& camera,
-                              math::float3 directionTowardLight,
-                              std::span<const math::AABB> casterBounds = {}) -> Result<void>;
+                              math::float3 directionTowardLight, float shadowDistance,
+                              std::span<const math::AABB> casterBounds = {}) -> Result<bool>;
     [[nodiscard]] auto Cascades() const noexcept
         -> const std::array<CascadeData, kShadowCascadeCount>& {
         return cascades_;

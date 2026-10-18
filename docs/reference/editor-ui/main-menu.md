@@ -142,7 +142,8 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | Camera ▸ Perspective / Top / Front / Right | Num 5/7/1/3 | ○ | |
 | Camera ▸ Align View to Selection | | ○ | |
 | Shading ▸ Lit / Unlit / Wireframe | | ○ | |
-| Show ▸ Grid / Gizmos / Icons / Bounds | | ○ | |
+| Show ▸ Icons | | ✓ | `duct.command.view.show.icons`；当前 Scene 视图会话开关，默认开启，不写场景/工作区 |
+| Show ▸ Grid / Gizmos / Bounds | | ○ | |
 | — | | | |
 | Fullscreen Viewport | Shift+Space | ○ | |
 

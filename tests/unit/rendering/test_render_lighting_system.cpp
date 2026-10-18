@@ -3,6 +3,9 @@
 #include "engine/rendering/scene_renderer/render_lighting.h"
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/transform.h"
+#include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 
 #include <gtest/gtest.h>
 #include <limits>
@@ -30,13 +33,48 @@ TEST(RenderLightingSystem, NoLightWritesNoLightData) {
     EXPECT_TRUE(data.intensity == 0.0F);
 }
 
+TEST(RenderLightingSystem, ParentRotationDrivesLightWhileScaleAndTranslationDoNot) {
+    ecs::World world;
+    scene::World scene(world);
+    const auto parent = scene.CreateEntity().Unwrap();
+    const auto light = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(light).IsOk());
+    ASSERT_TRUE(scene.SetParent(light, parent).IsOk());
+    scene::ComputeWorldTransforms transforms(world);
+    scene_renderer::RenderLightingSystem lighting(world);
+    scene::Transform parentPose;
+    parentPose.rotation = math::Quat::FromAxisAngle({0, 1, 0}, math::kPi / 2);
+    for (const auto scale :
+         {math::float3{2, 3, 4}, math::float3{-2, 0, 7}, math::float3{0, 0, 0}}) {
+        parentPose.position = {100, -50, 7};
+        parentPose.scale = scale;
+        ASSERT_TRUE(scene.SetTransform(parent, parentPose).IsOk());
+        transforms.OnUpdate();
+        lighting.OnUpdate();
+        const auto data = GetLightingData(world);
+        EXPECT_EQ(data.status, scene_renderer::RenderLightingStatus::Valid);
+        EXPECT_NEAR(data.directionTowardLight.x, -1, 1e-5F);
+        EXPECT_NEAR(data.directionTowardLight.y, 0, 1e-5F);
+        EXPECT_NEAR(data.directionTowardLight.z, 0, 1e-5F);
+    }
+    // An independently dirty child must compose with its already clean parent rotation.
+    scene::Transform local;
+    local.rotation = math::Quat::FromAxisAngle({1, 0, 0}, math::kPi / 2);
+    ASSERT_TRUE(scene.SetTransform(light, local).IsOk());
+    transforms.OnUpdate();
+    lighting.OnUpdate();
+    EXPECT_NEAR(GetLightingData(world).directionTowardLight.y, 1, 1e-5F);
+}
+
 TEST(RenderLightingSystem, OneValidLightNormalizesData) {
     ecs::World world;
     auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::LocalToWorld>(entity).IsOk());
     auto addResult = world.AddComponent<scene::DirectionalLight>(entity);
     ASSERT_TRUE(addResult.IsOk());
     auto& light = addResult.Unwrap().get();
-    light.directionTowardLight = duct::math::float3{0.0F, -2.0F, 0.0F};
+    world.TryGetComponent<scene::LocalToWorld>(entity)->rotation =
+        math::TryFromToRotation({0, 0, -1}, {0.0F, -2.0F, 0.0F}).Unwrap();
     light.color = duct::math::float3{0.7F, 0.8F, 1.0F};
     light.intensity = 4.0F;
     light.ambientStrength = 0.1F;
@@ -58,11 +96,16 @@ TEST(RenderLightingSystem, OneValidLightNormalizesData) {
 TEST(RenderLightingSystem, NegativeFiniteFieldsClampAndFlagInvalid) {
     ecs::World world;
     auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::LocalToWorld>(entity).IsOk());
     auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
-    light.directionTowardLight = duct::math::float3{1.0F, 0.0F, 0.0F};
+    world.TryGetComponent<scene::LocalToWorld>(entity)->rotation =
+        math::TryFromToRotation({0, 0, -1}, {1.0F, 0.0F, 0.0F}).Unwrap();
     light.color = duct::math::float3{-1.0F, 0.5F, -0.25F};
     light.intensity = -2.0F;
     light.ambientStrength = -0.5F;
+    light.castsShadow = true;
+    light.shadowDepthBias = -1;
+    light.shadowNormalOffset = -2;
 
     scene_renderer::RenderLightingSystem system(world);
     system.OnUpdate();
@@ -74,13 +117,68 @@ TEST(RenderLightingSystem, NegativeFiniteFieldsClampAndFlagInvalid) {
     EXPECT_TRUE(data.color == expectedColor);
     EXPECT_TRUE(data.intensity == 0.0F);
     EXPECT_TRUE(data.ambientStrength == 0.0F);
+    EXPECT_TRUE(data.castsShadow);
+    EXPECT_FLOAT_EQ(data.shadowDepthBias, 0);
+    EXPECT_FLOAT_EQ(data.shadowNormalOffset, 0);
+    EXPECT_FLOAT_EQ(light.shadowDepthBias, -1);
+    EXPECT_FLOAT_EQ(light.shadowNormalOffset, -2);
+}
+
+TEST(RenderLightingSystem, NonFiniteShadowOffsetsDisableLightingAndRecoverWhenCorrected) {
+    ecs::World world;
+    const auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::LocalToWorld>(entity).IsOk());
+    auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
+    light.castsShadow = true;
+    scene_renderer::RenderLightingSystem system(world);
+    for (auto member :
+         {&scene::DirectionalLight::shadowDepthBias, &scene::DirectionalLight::shadowNormalOffset,
+          &scene::DirectionalLight::shadowDistance}) {
+        for (const auto invalid :
+             {std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
+            light.*member = invalid;
+            system.OnUpdate();
+            const auto data = GetLightingData(world);
+            EXPECT_EQ(data.status, scene_renderer::RenderLightingStatus::InvalidLightData);
+            EXPECT_FALSE(data.hasDirectionalLight);
+            EXPECT_FALSE(data.castsShadow);
+            light.*member = 1;
+            system.OnUpdate();
+            EXPECT_EQ(GetLightingData(world).status, scene_renderer::RenderLightingStatus::Valid);
+            EXPECT_TRUE(GetLightingData(world).castsShadow);
+        }
+    }
+}
+
+TEST(RenderLightingSystem, NonpositiveShadowDistanceDisablesOnlyShadowsAndCanRecover) {
+    ecs::World world;
+    const auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::LocalToWorld>(entity).IsOk());
+    auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
+    light.castsShadow = true;
+    scene_renderer::RenderLightingSystem system(world);
+    for (const float distance : {0.0F, -1.0F, 75.0F}) {
+        light.shadowDistance = distance;
+        system.OnUpdate();
+        const auto data = GetLightingData(world);
+        EXPECT_TRUE(data.hasDirectionalLight);
+        EXPECT_EQ(data.castsShadow, distance > 0);
+        EXPECT_EQ(data.status, distance > 0
+                                   ? scene_renderer::RenderLightingStatus::Valid
+                                   : scene_renderer::RenderLightingStatus::InvalidLightData);
+        EXPECT_FLOAT_EQ(light.shadowDistance, distance);
+        if (distance > 0)
+            EXPECT_FLOAT_EQ(data.shadowDistance, distance);
+    }
 }
 
 TEST(RenderLightingSystem, NonFiniteFieldsDisableLighting) {
     ecs::World world;
     auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::LocalToWorld>(entity).IsOk());
     auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
-    light.directionTowardLight = duct::math::float3{0.0F, 1.0F, 0.0F};
+    world.TryGetComponent<scene::LocalToWorld>(entity)->rotation =
+        math::TryFromToRotation({0, 0, -1}, {0.0F, 1.0F, 0.0F}).Unwrap();
     light.intensity = std::numeric_limits<float>::infinity();
 
     scene_renderer::RenderLightingSystem system(world);
@@ -96,8 +194,9 @@ TEST(RenderLightingSystem, NonFiniteFieldsDisableLighting) {
 TEST(RenderLightingSystem, DegenerateDirectionDisablesLighting) {
     ecs::World world;
     auto entity = world.CreateEntity();
-    auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
-    light.directionTowardLight = duct::math::float3{0.0F, 0.0F, 0.0F};
+    ASSERT_TRUE(world.AddComponent<scene::LocalToWorld>(entity).IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(entity).IsOk());
+    world.TryGetComponent<scene::LocalToWorld>(entity)->rotation = math::Quat{0, 0, 0, 0};
 
     scene_renderer::RenderLightingSystem system(world);
     system.OnUpdate();
@@ -128,6 +227,7 @@ TEST(RenderLightingSystem, MultipleLightsDisableLighting) {
 TEST(RenderLightingSystem, PublishesExplicitShadowSettingsAndClearsWhenLightRemoved) {
     ecs::World world;
     const auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::LocalToWorld>(entity).IsOk());
     auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
     scene_renderer::RenderLightingSystem system(world);
     system.OnUpdate();

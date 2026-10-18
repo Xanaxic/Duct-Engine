@@ -14,6 +14,7 @@
 #include <span>
 #include <string_view>
 #include <unordered_set>
+#include <vector>
 
 namespace duct::resource {
 class AssetRegistry;
@@ -46,6 +47,8 @@ struct ViewportPickRequest {
     dgui::Vec2 pointerScreen{};
     dgui::Rect imageRect{};
     math::float4x4 inverseViewProjection{};
+    bool iconsVisible = false;
+    float iconScale = 1.0F;
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden = nullptr;
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked = nullptr;
 };
@@ -58,6 +61,28 @@ struct ViewportPickHit {
     math::float3 worldPosition{};
     float worldDistance = 0.0F;
 };
+
+struct ViewportLightIcon {
+    core::SceneEntityId entityId{};
+    math::float3 worldPosition{};
+    math::float3 emissionDirection{};
+    math::float3 color{};
+    dgui::Rect rect{};
+    dgui::Rect hitRect{};
+    float depth = 0.0F;
+    bool selectable = true;
+};
+
+// Screen coordinates use the supplied image rect and scale. Both draw and pick use this
+// projection; geometry never occludes these editor markers. Result order is back to front.
+[[nodiscard]] auto ProjectViewportLightIcons(
+    const scene::World& world, const math::float4x4& viewProjection, dgui::Rect imageRect,
+    float iconScale, const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden,
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked)
+    -> std::vector<ViewportLightIcon>;
+
+[[nodiscard]] auto HitViewportLightIcon(std::span<const ViewportLightIcon> icons,
+                                        dgui::Vec2 pointer) noexcept -> const ViewportLightIcon*;
 
 struct ViewportPickResult {
     std::optional<ViewportPickHit> hit{};
@@ -89,6 +114,7 @@ struct ViewportLmbFacts {
 struct ViewportPointerSelectionRequest {
     dgui::Rect imageRect{};
     float dpiScale = 1.0F;
+    float iconScale = 1.0F;
     dgui::InputState input{};
     bool interactionEnabled = true;
     // Native hover ownership of imageRect, supplied by the product input boundary.

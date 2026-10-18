@@ -2906,6 +2906,7 @@ struct RealModelImageSettings {
     bool shadows = false;
     float shadowDepthBias = duct::scene::DirectionalLight{}.shadowDepthBias;
     float shadowNormalOffset = duct::scene::DirectionalLight{}.shadowNormalOffset;
+    bool editorClipPlanes = false;
 };
 
 // GTest fatal assertions stay in a void recording body; both callers receive the owned image.
@@ -3115,6 +3116,10 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
             cameraNear = (std::max)(fit.radius * 0.001F, 0.0001F);
             cameraFar = cameraDistance + fit.radius * 4.0F;
         }
+        if (settings.editorClipPlanes) {
+            cameraNear = 0.1F;
+            cameraFar = 1000.0F;
+        }
         std::printf("[INFO] Mesh bounds: min(%.3f, %.3f, %.3f) max(%.3f, %.3f, %.3f), "
                     "center(%.3f, %.3f, %.3f), radius %.3f, cameraZ %.3f\n",
                     static_cast<double>(bounds.min.x), static_cast<double>(bounds.min.y),
@@ -3181,7 +3186,11 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         auto lightEntity = world.CreateEntity();
         {
             duct::scene::DirectionalLight light;
-            light.directionTowardLight = {0.35F, 0.8F, 0.45F};
+            duct::scene::LocalToWorld lightPose;
+            lightPose.rotation =
+                duct::math::TryFromToRotation({0, 0, -1}, {0.35F, 0.8F, 0.45F}).Unwrap();
+            EXPECT_TRUE(
+                world.AddComponent<duct::scene::LocalToWorld>(lightEntity, lightPose).IsOk());
             light.castsShadow = settings.shadows;
             light.shadowDepthBias = settings.shadowDepthBias;
             light.shadowNormalOffset = settings.shadowNormalOffset;
@@ -3618,7 +3627,10 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto lightEntity = world.CreateEntity();
     {
         duct::scene::DirectionalLight light;
-        light.directionTowardLight = {0.35F, 0.8F, 0.45F};
+        duct::scene::LocalToWorld lightPose;
+        lightPose.rotation =
+            duct::math::TryFromToRotation({0, 0, -1}, {0.35F, 0.8F, 0.45F}).Unwrap();
+        EXPECT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(lightEntity, lightPose).IsOk());
         light.intensity = 4.0F;
         light.ambientStrength = 0.12F;
         EXPECT_TRUE(world.AddComponent<duct::scene::DirectionalLight>(lightEntity, light).IsOk());
@@ -4180,6 +4192,46 @@ auto WriteComparisonPng(const duct::tests::rendering::GltfSample& sample,
 
 class RealModelComparison : public ::testing::TestWithParam<duct::tests::rendering::GltfSample> {};
 
+class RealModelLighting : public ::testing::TestWithParam<bool> {};
+
+TEST_P(RealModelLighting, GrazingArchKeepsEnvironmentLighting) {
+    const auto samples = duct::tests::rendering::GltfSamples();
+    const auto sample =
+        std::ranges::find(samples, "Sponza", &duct::tests::rendering::GltfSample::name);
+    ASSERT_NE(sample, samples.end());
+    const auto outcome = RunRealModelGpuTest(
+        *sample,
+        [shadows = GetParam()](auto& platform, auto& window, auto& device, auto primaryTarget,
+                               auto& gpuRuntime, const auto& model, auto* evidence) {
+            RealModelImageSettings settings;
+            settings.extent = {1600, 900};
+            settings.editorClipPlanes = true;
+            const duct::math::float3 direction{-5, 1.1F, 0};
+            settings.camera = RealModelCamera{.forward = duct::math::Normalize(direction),
+                                              .fovY = duct::math::kPi / 3,
+                                              .target = {-8, -2.2F, 0},
+                                              .distance = duct::math::Length(direction)};
+            settings.shadows = shadows;
+            auto rendered = RenderImportedModelImage(platform, window, device, primaryTarget,
+                                                     gpuRuntime, model, evidence, settings);
+            ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
+            // Pinned Sponza's front-facing arch has interpolated normals crossing N.V=0 here.
+            // The reported defect replaced IBL with flat ambient, producing RGB sums 8 and 10.
+            for (const auto pixel : {std::pair{905U, 485U}, std::pair{930U, 492U}}) {
+                const auto offset = (pixel.second * settings.extent.width + pixel.first) * 4U;
+                const auto& bytes = rendered.Unwrap().pixels;
+                const int sum = std::to_integer<int>(bytes[offset]) +
+                                std::to_integer<int>(bytes[offset + 1]) +
+                                std::to_integer<int>(bytes[offset + 2]);
+                EXPECT_GT(sum, 40) << pixel.first << ',' << pixel.second;
+            }
+        });
+    ASSERT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
+}
+
+INSTANTIATE_TEST_SUITE_P(ShadowStates, RealModelLighting, ::testing::Bool());
+
 TEST_P(RealModelComparison, RendersForwardPng) {
     const auto outcome = RunRealModelGpuTest(GetParam(), [](auto& platform, auto& window,
                                                             auto& device, auto primaryTarget,
@@ -4187,10 +4239,13 @@ TEST_P(RealModelComparison, RendersForwardPng) {
                                                             auto* evidence) {
         const auto camera = ReadEnvString("DUCT_REAL_MODEL_CAMERA");
         if (!camera.empty() && camera != "front" && camera != "oblique" && camera != "interior" &&
-            camera != "courtyard" && camera != "atrium") {
+            camera != "courtyard" && camera != "atrium" && camera != "arch") {
             FAIL() << "Unknown DUCT_REAL_MODEL_CAMERA preset";
         }
         RealModelImageSettings settings;
+        const auto clipRange = ReadEnvString("DUCT_REAL_MODEL_CLIP_RANGE");
+        ASSERT_TRUE(clipRange.empty() || clipRange == "editor" || clipRange == "tight");
+        settings.editorClipPlanes = clipRange == "editor";
         settings.shadows = ReadEnvString("DUCT_REAL_MODEL_SHADOWS") == "on";
         settings.shadowDepthBias =
             static_cast<float>(ReadEnvInt("DUCT_REAL_MODEL_SHADOW_DEPTH_MILLITEXELS",
@@ -4212,8 +4267,9 @@ TEST_P(RealModelComparison, RendersForwardPng) {
         settings.camera->fovY = static_cast<float>(ReadEnvInt("DUCT_REAL_MODEL_CAMERA_FOV_DEGREES",
                                                               kComparisonFovYDegrees, 1, 175)) *
                                 duct::math::kPi / 180.0F;
-        if (sample.name == "Sponza" && (camera.empty() || camera == "interior" ||
-                                        camera == "courtyard" || camera == "atrium")) {
+        if (sample.name == "Sponza" &&
+            (camera.empty() || camera == "interior" || camera == "courtyard" ||
+             camera == "atrium" || camera == "arch")) {
             duct::math::float3 eye{7.0F, -4.2F, 0.0F};
             settings.camera->target = {-9.0F, -1.8F, 0.0F};
             if (camera == "interior") {
@@ -4222,6 +4278,9 @@ TEST_P(RealModelComparison, RendersForwardPng) {
             } else if (camera == "atrium") {
                 eye = {0, -4.0F, 0};
                 settings.camera->target = {0, 4.0F, 0.5F};
+            } else if (camera == "arch") {
+                eye = {-3, -3.3F, 0};
+                settings.camera->target = {-8, -2.2F, 0};
             }
             const auto direction = settings.camera->target - eye;
             settings.camera->forward = duct::math::Normalize(direction);

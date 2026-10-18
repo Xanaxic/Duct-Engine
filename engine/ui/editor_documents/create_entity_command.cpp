@@ -71,14 +71,20 @@ auto CreateEntityCommand::Label() const -> std::string_view {
     return "Create Entity";
 }
 
-CreateDirectionalLightCommand::CreateDirectionalLightCommand()
-    : entityId_(core::GenerateSceneEntityIdV4()) {}
+CreateDirectionalLightCommand::CreateDirectionalLightCommand(math::float3 position)
+    : entityId_(core::GenerateSceneEntityIdV4()) {
+    transform_.position = position;
+    transform_.rotation = math::TryFromToRotation({0, 0, 1}, {0, -1, 0}).Unwrap();
+}
 
 auto CreateDirectionalLightCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
     DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "CreateDirectionalLightCommand"));
     DUCT_TRY_ASSIGN(auto entity, world->CreateEntityWithId(entityId_));
     if (auto named = world->SetName(entity, "Directional Light"); named.IsErr()) {
         return detail::RollbackCreatedEntity(*world, entity, std::move(named).TakeError());
+    }
+    if (auto posed = world->SetTransform(entity, transform_); posed.IsErr()) {
+        return detail::RollbackCreatedEntity(*world, entity, std::move(posed).TakeError());
     }
     if (auto added = world->GetWorld().AddComponent<scene::DirectionalLight>(entity);
         added.IsErr()) {

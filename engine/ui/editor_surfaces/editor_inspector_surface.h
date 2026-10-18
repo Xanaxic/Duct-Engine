@@ -2,16 +2,19 @@
 #include "engine/ui/ui_runtime/ui_scale_environment.h"
 
 #include "engine/core/error/result.h"
+#include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_ui_key.h"
+#include "engine/ui/editor_widgets/duct_color_picker.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -38,8 +41,8 @@ enum class PropertyEditPhase : std::uint8_t {
     Cancel,
 };
 
-using PropertyValue =
-    std::variant<std::monostate, bool, std::int32_t, float, math::float3, std::uint64_t>;
+using PropertyValue = std::variant<std::monostate, bool, std::int32_t, float, math::float3,
+                                   math::Quat, std::uint64_t>;
 
 struct AxisRowModel {
     std::string_view label{};
@@ -90,6 +93,7 @@ struct FloatRowModel {
     std::string_view label{};
     float value = 0.0F;
     float step = 0.1F;
+    std::optional<float> minimum{};
     int precision = 3;
     std::string_view hint{};
     bool editing = false;
@@ -101,6 +105,22 @@ struct Float3RowModel {
     std::string_view label{};
     math::float3 value{};
     float step = 0.1F;
+    bool editing = false;
+    PropertyAccess access = PropertyAccess::Editable;
+};
+
+struct ColorRowModel {
+    UiKey key{};
+    std::string_view label{};
+    math::float3 value{};
+    bool editing = false;
+    PropertyAccess access = PropertyAccess::Editable;
+};
+
+struct RotationRowModel {
+    UiKey key{};
+    std::string_view label{};
+    math::Quat value{};
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
 };
@@ -134,9 +154,10 @@ struct TagsRowModel {
     std::span<const TagModel> tags{};
 };
 
-using RowModel = std::variant<AxisRowModel, AssetRowModel, SegmentedRowModel, BoolRowModel,
-                              TextRowModel, IntegerRowModel, FloatRowModel, Float3RowModel,
-                              EnumRowModel, UnsupportedRowModel, TagsRowModel>;
+using RowModel =
+    std::variant<AxisRowModel, AssetRowModel, SegmentedRowModel, BoolRowModel, TextRowModel,
+                 IntegerRowModel, FloatRowModel, Float3RowModel, ColorRowModel, RotationRowModel,
+                 EnumRowModel, UnsupportedRowModel, TagsRowModel>;
 
 struct SectionModel {
     UiKey key{};
@@ -192,6 +213,11 @@ struct Style {
     dgui::Color materialOutline = 0;
 };
 
+struct RotationEditState {
+    UiKey key{};
+    math::float3 degrees{};
+};
+
 struct Desc {
     dgui::Rect rect{};
     Model model{};
@@ -200,6 +226,8 @@ struct Desc {
     dgui::InputState input{};
     bool interactionEnabled = true;
     dgui::Canvas* tooltipCanvas = nullptr;
+    editor_widgets::ColorPickerState* colorPicker = nullptr;
+    RotationEditState* rotationEdit = nullptr;
 };
 
 struct SetSectionExpandedIntent {
@@ -223,6 +251,8 @@ struct OwnerObservation {
     bool paneDrawn = false;
     UiKey observedKey{};
     bool pointerInsideControl = false;
+    // Native text input or a popup can retain a preview while the pointer leaves its row.
+    bool ownsEditFocus = false;
 };
 
 struct DrawResult {

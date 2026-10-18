@@ -24,6 +24,7 @@ struct RenderLightingData {
     float ambientStrength = 0.03F;
     float shadowDepthBias = 1.0F;
     float shadowNormalOffset = 1.0F;
+    float shadowDistance = 100.0F;
 };
 
 } // namespace duct::scene_renderer

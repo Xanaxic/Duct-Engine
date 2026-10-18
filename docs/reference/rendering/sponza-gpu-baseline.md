@@ -394,7 +394,7 @@ base bias=.001、slope=1.5，环境仍为 4K Kiara / 1024 cubemap。
 tonemap 专项调查的历史均值差混入阴影成本，也没有关闭其未定位的跟踪项。
 
 
-## 方向光 CSM 稳定化与 texel 偏移配对基线（2026-10-18）
+## 方向光 CSM 稳定化与 texel 偏移配对基线——距离上限调整前（2026-10-18）
 
 当前未提交返工实现（起点 main `9ff6d477`）。世界原点固定光源网格、含 blend 段的包围球 XY、
 真实 caster 世界 AABB 上游 Z；四张 1024² D32、四 pass 与 4-tap 硬件 PCF 不变。
@@ -430,3 +430,43 @@ GPU frame 残差小于 1e-7 ms。Shadow sum 先逐帧相加再统计。单位 ms
 第 0 级约 2.60–2.91 cm/texel，相比同一 split 的原始 tight AABB，各轴世界 texel 尺寸约增加
 1.10–1.81 倍；所有级范围为 1.03–1.81 倍。包围球的有效分辨率代价保留，未改回 AABB。
 六张四列对照图保留返工前/1/1/0/0/4/4；连续运动、柱脚/墙脚接触质量与 Inspector 调参仍待用户人工验收。
+
+## 方向光距离上限与逐级剔除配对基线（2026-10-18）
+
+起点 main `d0c62e2f` 上的未提交收尾修正：shadowDistance=100 m、透视分割 λ=.8，
+有效距离末尾 10% 按 view depth 淡出，每级按实际正交盒剔除 caster 世界 AABB；默认偏移仍为
+1/1 texel。四张 1024² D32 与 4-tap PCF 不变。同时修复 scene shading 在 N·V≤0 时错误关闭
+IBL 的分支；因此历史结果只供参照，本表仍以同一当前 EXE 的 off/on 配对测量阴影增量。
+
+沿用原 `run-budgets.ps1` / `summarize-budgets.py`、RTX 5060 Ti、Debug GPU 预设、
+Application 真实入口、Sponza/环境资源、FOV45°、near=.1、far=1000、600 帧一周路线和光照配置。
+每次预热120帧、测量600帧；十二次依次运行，没有并行 GPU 负载，没有锁频。
+十二次退出码均为0、每份CSV恰有600个连续帧号，有限非负耗时、shadow pass 数量与逐帧计时残差
+检查全部通过。证据：`build/verification/r2-directional-shadow/final-corrections/` 的
+`budget-runs.json`、`budget-summary.json`、`budget-tables.md` 和十二份原始 CSV。
+
+单位 ms；Shadow sum 为逐帧四级合计后统计，Added = Shadow avg + scene_color on/off 均值差。
+
+| 后端 | 分辨率 | Shadow avg / P99 | Scene off → on avg | Scene 增量 | Added avg | GPU on avg / P99 |
+|---|---|---:|---:|---:|---:|---:|
+| Vulkan | 1920×1080 | 0.081126 / 0.102560 | 0.187066 → 0.160023 | -0.027043 | 0.054083 | 0.261095 / 0.293696 |
+| Vulkan | 2560×1440 | 0.099291 / 0.121120 | 0.228378 → 0.230484 | 0.002106 | 0.101397 | 0.384217 / 0.475008 |
+| Vulkan | 3840×2160 | 0.112672 / 0.129568 | 0.469495 → 0.466862 | -0.002633 | 0.110038 | 0.752846 / 0.971584 |
+| D3D12 | 1920×1080 | 0.089994 / 0.136160 | 0.165271 → 0.167082 | 0.001811 | 0.091805 | 0.277394 / 0.342944 |
+| D3D12 | 2560×1440 | 0.102844 / 0.145824 | 0.229129 → 0.242221 | 0.013092 | 0.115937 | 0.386146 / 0.584544 |
+| D3D12 | 3840×2160 | 0.113317 / 0.150400 | 0.410704 → 0.465699 | 0.054995 | 0.168312 | 0.753341 / 1.012032 |
+
+六组的 shadow、scene 增量和新增合计均满足原预算；将负增量按零处理，结论不变。
+负增量不能解释成阴影加速；本表不把动态频率、缓存和不同启动的波动当作算法收益。
+未放宽预算、未降低阴影级数或分辨率，也未改变 tonemap 独立调查的结论。
+
+当前截图使用默认编辑器裁剪面 near=.1、far=1000、FOV60°，另外保留同机位 tight clip 对照。
+`final-corrections/comparisons/coverage-estimates.json` 是独立几何估计，并非 GPU uniform 读回：
+原默认相机 λ=.5、无距离上限时第0级 split=125.5375 m、约31.4 cm/texel；现在 split≈5.465 m、
+约1.37 cm/texel。此前 tight clip 截图不能代表默认编辑器相机的这项精度问题。
+包围球相对紧贴 AABB 的分辨率代价仍然存在，没有改回不稳定的取景方式。
+
+`final-corrections/comparisons/arch-ibl-before-after.png` 保留同机位阴影开/关的 shader 修复前后
+对照：内拱黑带来自掠射角关闭环境光的错误，与阴影偏移及 XY 越界无关。双后端真实 Sponza 回归
+覆盖阴影开关两态。默认1/1消除天井墙面0/0的条纹；4/4不作为默认值。32张原图和15张对照图
+保留在 `final-corrections/captures/` 与 `comparisons/`，人工连续运动、接触处质量及UI手感仍待验收。

@@ -6,6 +6,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_command_menu.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -246,6 +247,38 @@ struct DrawContext {
                     }
                 }
             }
+            continue;
+        }
+        if (index == 2 && context.desc.model.iconsControlEnabled) {
+            const std::string id = "editor.scene_viewport.show." +
+                                   std::string(context.desc.model.cells[slot].stableId);
+            const std::string popupId = id + ".popup";
+            DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(context.desc.context, popupId));
+            DUCT_TRY_ASSIGN(auto trigger,
+                            editor_widgets::ToolbarItem(
+                                context.desc.context, context.canvas,
+                                {.id = {id},
+                                 .rect = {.min = Min(button), .max = Max(button)},
+                                 .kind = editor_widgets::ToolbarItemKind::ContextIconDropdown,
+                                 .iconRole = ui_theme::EditorIconRole::EditorVisibility,
+                                 .label = "Show",
+                                 .dropdownRegion = editor_widgets::ContextDropdownRegion::Viewport,
+                                 .selected = open,
+                                 .disabled = !context.desc.interactionEnabled,
+                                 .scale = context.desc.uiScale}));
+            const std::array items{editor_widgets::CommandMenuItem{
+                .id = "icons", .label = "Icons", .checked = context.desc.model.iconsVisible[slot]}};
+            DUCT_TRY_ASSIGN(auto menu,
+                            editor_widgets::CommandMenu(
+                                context.desc.context, context.canvas,
+                                {.popupId = popupId,
+                                 .origin = {button.x, button.y + button.height},
+                                 .items = items,
+                                 .openRequested = trigger.clicked && !open,
+                                 .interactionEnabled = context.desc.interactionEnabled}));
+            if (menu.activatedId)
+                context.result.intents.emplace_back(
+                    SetIconsVisibleIntent{slot, !context.desc.model.iconsVisible[slot]});
             continue;
         }
         const Rect icon{.x = button.x + Scaled(context, 4.0F),

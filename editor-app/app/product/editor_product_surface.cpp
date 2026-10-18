@@ -1385,6 +1385,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             menuModel.importAsset = {.executable = true};
     }
     menuModel.statsOverlay = impl_->state.statsOverlay;
+    menuModel.viewportIcons =
+        desc.domain->Viewport().IconsVisible(desc.domain->Viewport().DisplayActiveSlot());
     for (const auto& chip : chromeInteractions.menus) {
         DUCT_TRY_ASSIGN(auto mainMenu,
                         DrawProductCommandMenu(desc.dguiFrame->Context(), canvas, menuModel,
@@ -1536,7 +1538,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                         .fonts = {.body = desc.style->typography.body,
                                   .panelTitle = desc.style->typography.panelTitle},
                         .style = productUnitsStyle.inspector,
-                        .input = input}};
+                        .input = input,
+                        .colorPicker = &impl_->state.inspector.colorPicker,
+                        .rotationEdit = &impl_->state.inspector.rotationEdit}};
         if (impl_->state.assetBrowserVisualReview.has_value()) {
             paneFrame.assetBrowser = AssetBrowserPaneFrame{
                 .availability = ready,
