@@ -8,6 +8,7 @@
 #include "engine/scene/components/scene_id.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace duct::scene_renderer {
 namespace {
@@ -50,31 +51,30 @@ auto ExtractReflectionProbes(const ecs::World& world, const resource::AssetRegis
                                                         component.boxMax, component.blendDistance);
             if (result.IsErr())
                 return;
+            if (component.reflection.IsNull())
+                return;
             RenderReflectionProbe probe{.sceneEntity = id->value,
                                         .capturePosition = component.capturePosition,
                                         .worldBounds = {component.boxMin, component.boxMax},
                                         .priority = component.priority,
                                         .blendDistance = component.blendDistance};
-            if (!component.reflection.IsNull()) {
-                auto resolved = FindLoadedResourceRef(component.reflection, assets, resources);
-                if (resolved.IsErr()) {
-                    result =
-                        duct::PropagateError(std::move(resolved).TakeError(),
-                                             "Reflection probe " + core::FormatGuid(id->value) +
-                                                 " asset resolve failed");
-                    return;
-                }
-                probe.resource = resolved.Unwrap();
-                auto loaded = resources.Get(probe.resource);
-                if (loaded.IsErr()) {
-                    result = Result<void>::Err(std::move(loaded).TakeError());
-                    return;
-                }
-                result = resource::ValidateReflectionProbe(loaded.Unwrap().get().GetDesc());
-                if (result.IsErr())
-                    return;
-                probe.status = ReflectionProbeStatus::Ready;
+            auto resolved = FindLoadedResourceRef(component.reflection, assets, resources);
+            if (resolved.IsErr()) {
+                result = duct::PropagateError(std::move(resolved).TakeError(),
+                                              "Reflection probe " + core::FormatGuid(id->value) +
+                                                  " asset resolve failed");
+                return;
             }
+            probe.resource = resolved.Unwrap();
+            auto loaded = resources.Get(probe.resource);
+            if (loaded.IsErr()) {
+                result = Result<void>::Err(std::move(loaded).TakeError());
+                return;
+            }
+            result = resource::ValidateReflectionProbe(loaded.Unwrap().get().GetDesc());
+            if (result.IsErr())
+                return;
+            probe.status = ReflectionProbeStatus::Ready;
             probes.push_back(probe);
         });
     DUCT_TRY(std::move(result));
@@ -88,6 +88,8 @@ auto SelectViewReflectionProbes(std::span<const RenderReflectionProbe> probes,
         if (probe.status == ReflectionProbeStatus::Ready)
             candidates.push_back(probe);
     }
+    if (candidates.empty())
+        return {};
     std::ranges::sort(candidates, [&](const auto& a, const auto& b) {
         if (a.priority != b.priority)
             return a.priority > b.priority;
@@ -96,9 +98,10 @@ auto SelectViewReflectionProbes(std::span<const RenderReflectionProbe> probes,
     });
     ViewReflectionProbes selected;
     selected.candidateCount = static_cast<std::uint32_t>(candidates.size());
-    selected.count =
-        static_cast<std::uint32_t>(std::min(candidates.size(), selected.probes.size()));
-    std::copy_n(candidates.begin(), selected.count, selected.probes.begin());
+    selected.count = static_cast<std::uint32_t>(
+        std::min(candidates.size(), static_cast<std::size_t>(render::kReflectionProbeSlots)));
+    candidates.resize(selected.count);
+    selected.probes = std::move(candidates);
     std::sort(selected.probes.begin(), selected.probes.begin() + selected.count,
               [](const auto& a, const auto& b) {
                   if (a.priority != b.priority)

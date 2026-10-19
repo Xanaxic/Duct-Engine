@@ -313,7 +313,15 @@ Environment::ValidateAdmission applies the same scene-state and RequireActiveEnv
 both modes, including per-view environment fallback. Only Lit calls Environment::Prepare to load BRDF
 and prepare IBL or inert descriptors; those resource-preparation failures affect Lit consumers.
 AllowNoEnvironment remains explicit. PreparedEnvironment is returned directly to the view, cleared
-before its next prepare and at frame closure; Environment keeps no copy. Wireframe uploads frame
+before its next prepare and at frame closure; Environment keeps no copy.
+With no ready reflection probes, extraction leaves the local list and per-view slots empty and
+Prepare returns the global binding without constructing local texture/400-byte uniform data.
+NotBaked components are validated but omitted from the render list; explicit asset failures still
+propagate. PreparedEnvironment owns local CPU data only while local probes are present.
+Local descriptors and UBOs are cached by OutputId, retired frame slot and draw mask: unchanged
+texture/sampler handles do not rewrite the 13 bindings, and unchanged packed uniforms are not
+uploaded again. Texture/sampler generations and uniform bytes invalidate their respective cache;
+view retirement retains the existing GPU-token release rules. Wireframe uploads frame
 uniforms with IBL disabled, including after a Lit frame. DrawCommands consumes the existing
 ViewShading variant explicitly and visits it once per draw queue, sharing one indexed-draw loop.
 

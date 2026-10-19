@@ -1453,9 +1453,9 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 duct::ErrorSubsystem::Rendering);
         }
         DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
-        if (view->environment.localUniforms.params.z > 0.0F) {
+        if (view->environment.local) {
             DUCT_TRY(environment_->BindLocalDraws(view->settings.outputId, frameResource,
-                                                  view->environment, view->draws));
+                                                  *view->environment.local, view->draws));
         }
         if (view->shadowsEnabled) {
             std::array<rhi::TextureHandle, kShadowCascadeCount> maps{};

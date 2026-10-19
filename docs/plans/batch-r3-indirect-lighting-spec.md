@@ -660,6 +660,22 @@ ReflectionProbe独立种类已注册、未接发布。ManifestDependencyUsage保
 验证记录、完整数值及口径位于`build/verification/asset-kind-registry/verification.md`，
 不入Git；同目录保留原始日志/CSV/补丁。benchmark测量设施单独提交，不混入XB注册表改造。
 
+### 6.9 无已烘焙探针路径与局部绑定缓存（2026-10-20）
+
+第0步独立改动，未提交。Capture在没有组件时跳过提取，NotBaked不组装渲染记录和每view槽；
+Environment::Prepare没有Ready候选时不建立局部payload、不上传局部UBO。局部绑定按output、
+已退休frame slot和draw mask缓存；纹理/采样器身份不变不重写13项descriptor，400 B元数据
+逐字节不变不上传（priority的bit-cast值可为NaN，不能用浮点相等判断）。变化输入仍更新，
+生命周期继续由现有GPU token管理。
+
+151项相关单元、Vulkan/D3D12各31项Forward GPU测试通过，两后端无探针对保留基线均0像素差异。
+同EXE none/two-boxes ABBA两轮均已记录；同时间段59b347ea→当前→当前→59b347ea无探针对照：
+D3D12 2.006510→2.066406 ms（+0.059896 ms，+2.99%），Vulkan 1.855469→1.576823 ms。
+D3D12当前均值在该轮旧版样本1.932292–2.080729 ms区间内；跨轮漂移明显，不能从两盒差值的
+正负变化声称固定节省量，也不将原+0.095 ms当作稳定剩余成本。CPU指标为主线程实际计费工作，
+不是wall帧时间或所有worker总和；完整分组数据与现有测试修改理由见
+`build/verification/r3-indirect-lighting/local-reflection-performance/verification.md`。
+
 ## 7. 决定、剩余阻塞与依赖评估
 
 ### 7.1 决定（2026-10-19，均来自用户本次裁定）

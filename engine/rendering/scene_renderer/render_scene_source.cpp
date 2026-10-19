@@ -19,6 +19,7 @@
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/components/viewport.h"
@@ -483,11 +484,14 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.scene.lighting = lightingResult.Unwrap().get();
         frame.scene.environment = std::move(environment).Unwrap();
         frame.scene.extraction = extractionMetrics;
-        DUCT_TRY_ASSIGN(frame.scene.reflectionProbes,
-                        ExtractReflectionProbes(*world.world, *impl_->services.assetRegistry,
-                                                *impl_->services.resourceRegistry));
-        frame.view.reflectionProbes =
-            SelectViewReflectionProbes(frame.scene.reflectionProbes, viewData.cameraPosition);
+        if (world.world->HasEntitiesWith<const scene::ReflectionProbe>()) {
+            DUCT_TRY_ASSIGN(frame.scene.reflectionProbes,
+                            ExtractReflectionProbes(*world.world, *impl_->services.assetRegistry,
+                                                    *impl_->services.resourceRegistry));
+            if (!frame.scene.reflectionProbes.empty())
+                frame.view.reflectionProbes = SelectViewReflectionProbes(
+                    frame.scene.reflectionProbes, viewData.cameraPosition);
+        }
         frame.view.camera = viewData;
         frame.view.worldId = request.worldId;
         frame.view.outputId = request.outputId;

@@ -40,8 +40,10 @@
 
 #include <gtest/gtest.h>
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -1559,4 +1561,116 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
     EXPECT_FALSE(device.GetBindGroupFreed(frameBindGroup.index));
     EXPECT_FALSE(device.GetLayoutDestroyed(frameLayout.index));
     EXPECT_FALSE(device.GetLayoutDestroyed(materialLayout.index));
+}
+
+TEST(ForwardEnvironment, NoLocalPayloadAndStableMaskBindingsOnlyWriteChangedInputs) {
+    using namespace duct;
+    tests::rendering::MockDevice device;
+    auto limits = device.GetFeatureProfile().limits;
+    limits.maxFragmentSamplers = 21;
+    limits.maxFragmentSampledImages = 21;
+    device.SetDeviceLimits(limits);
+    auto createdRuntime = gpu_runtime::Runtime::Create({.device = &device});
+    ASSERT_TRUE(createdRuntime.IsOk());
+    auto runtime = std::move(createdRuntime).Unwrap();
+    const auto layout = [](std::uint32_t imageCount) {
+        shader::PipelineLayoutGroup group{.group = {"Environment"}};
+        for (std::uint32_t i = 0; i <= imageCount; ++i) {
+            group.resources.push_back({.group = group.group,
+                                       .name = "environment_" + std::to_string(i),
+                                       .slot = i,
+                                       .type = i == 0 ? rhi::BindingType::UniformBuffer
+                                                      : rhi::BindingType::CombinedImageSampler,
+                                       .stages = rhi::ShaderStageMask::Fragment});
+        }
+        shader::PipelineLayoutDescriptor result;
+        result.groups.push_back(std::move(group));
+        return result;
+    };
+    auto createdEnvironment =
+        render_pipeline_forward::Environment::Create(device, runtime, layout(4));
+    ASSERT_TRUE(createdEnvironment.IsOk());
+    auto environment = std::move(createdEnvironment).Unwrap();
+    io::VFS vfs;
+    resource::AssetRegistry assets;
+    resource::Registry resources(vfs);
+    {
+        render_residency::Manager residency(device, runtime, {}, environment->Layout());
+        auto prepared = environment->Prepare({}, assets, resources, residency, nullptr);
+        ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+        EXPECT_FALSE(prepared.Unwrap().local);
+        EXPECT_FALSE(prepared.Unwrap().useImageBasedLighting);
+        const auto updates = device.GetUpdateBindGroupCount();
+        const auto allocations = runtime.CaptureLedgerSnapshot().runtimeAllocationLiveCount;
+        auto repeat = environment->Prepare({}, assets, resources, residency, nullptr);
+        ASSERT_TRUE(repeat.IsOk()) << repeat.GetError().Message();
+        EXPECT_FALSE(repeat.Unwrap().local);
+        EXPECT_EQ(device.GetUpdateBindGroupCount(), updates);
+        EXPECT_EQ(runtime.CaptureLedgerSnapshot().runtimeAllocationLiveCount, allocations);
+    }
+    ASSERT_TRUE(environment->EnsureLocalLayout(layout(12)).IsOk());
+    const rhi::TextureDesc textureDesc{.arrayLayers = 6,
+                                       .format = rhi::Format::R16G16B16A16_SFloat,
+                                       .dimension = rhi::TextureDimension::TextureCube};
+    auto firstTexture = runtime.CreateTexture(textureDesc);
+    auto secondTexture = runtime.CreateTexture(textureDesc);
+    auto samplerResult = runtime.AcquireSampler({});
+    ASSERT_TRUE(firstTexture.IsOk());
+    ASSERT_TRUE(secondTexture.IsOk());
+    ASSERT_TRUE(samplerResult.IsOk());
+    const auto texture = firstTexture.Unwrap(), replacement = secondTexture.Unwrap();
+    const auto sampler = samplerResult.Unwrap();
+    render_pipeline_forward::PreparedLocalReflections local;
+    local.globalTextures.fill({texture, sampler});
+    local.localTextures.fill({texture, sampler});
+    local.localUniforms.params = {2, 0, 1, 1};
+    local.localUniforms.capturePriority[0].w = std::bit_cast<float>(std::int32_t{-1});
+    render_pipeline_forward::GeometryDraws draws;
+    draws.opaque.resize(2);
+    draws.alphaTest.resize(1);
+    for (auto& draw : draws.opaque)
+        draw.reflectionProbeMask = 1;
+    draws.alphaTest.front().reflectionProbeMask = 1;
+    auto frame = rhi::FrameResourceContext{.frameSlot = 0, .framesInFlight = 2, .frameSerial = 1};
+    const auto initialUpdates = device.GetUpdateBindGroupCount();
+    ASSERT_TRUE(environment->BindLocalDraws({"test.first"}, frame, local, draws).IsOk());
+    const auto group = draws.opaque.front().environmentBindGroup;
+    EXPECT_EQ(group, draws.opaque.back().environmentBindGroup);
+    EXPECT_EQ(group, draws.alphaTest.front().environmentBindGroup);
+    EXPECT_EQ(device.GetUpdateBindGroupCount(), initialUpdates + 1);
+    const auto initialWrites = device.GetWriteBufferCount();
+    frame.frameSerial = 3;
+    ASSERT_TRUE(environment->BindLocalDraws({"test.first"}, frame, local, draws).IsOk());
+    EXPECT_EQ(device.GetUpdateBindGroupCount(), initialUpdates + 1);
+    EXPECT_EQ(device.GetWriteBufferCount(), initialWrites);
+    EXPECT_EQ(draws.opaque.front().environmentBindGroup, group);
+    local.localUniforms.capturePriority[0].x = .25F;
+    ASSERT_TRUE(environment->BindLocalDraws({"test.first"}, frame, local, draws).IsOk());
+    EXPECT_EQ(device.GetUpdateBindGroupCount(), initialUpdates + 1);
+    const auto& writes = device.GetBindGroupWrites(group);
+    ASSERT_EQ(writes.size(), 13U);
+    const auto& bytes = device.GetMockBuffer(writes[0].buffer.buffer).storage;
+    render_pipeline_forward::LocalReflectionUniforms uploaded;
+    ASSERT_GE(bytes.size(), sizeof(uploaded));
+    std::memcpy(&uploaded, bytes.data(), sizeof(uploaded));
+    EXPECT_FLOAT_EQ(uploaded.capturePriority[0].x, .25F);
+    EXPECT_FLOAT_EQ(uploaded.params.y, 1);
+    local.localTextures[0].texture = replacement;
+    ASSERT_TRUE(environment->BindLocalDraws({"test.first"}, frame, local, draws).IsOk());
+    EXPECT_EQ(device.GetUpdateBindGroupCount(), initialUpdates + 2);
+    const auto& changedWrites = device.GetBindGroupWrites(group);
+    ASSERT_EQ(changedWrites.size(), 26U);
+    EXPECT_EQ(changedWrites[18].binding, 5U);
+    EXPECT_EQ(changedWrites[18].image.texture, replacement);
+    frame.frameSlot = 1;
+    ASSERT_TRUE(environment->BindLocalDraws({"test.first"}, frame, local, draws).IsOk());
+    EXPECT_NE(draws.opaque.front().environmentBindGroup, group);
+    ASSERT_TRUE(environment->BindLocalDraws({"test.second"}, frame, local, draws).IsOk());
+    EXPECT_EQ(device.GetUpdateBindGroupCount(), initialUpdates + 4);
+    environment.reset();
+    EXPECT_TRUE(gpu_runtime::RetireAfterCompletedWork(runtime, texture, "test_texture").IsOk());
+    EXPECT_TRUE(gpu_runtime::RetireAfterCompletedWork(runtime, replacement, "test_texture").IsOk());
+    EXPECT_TRUE(gpu_runtime::RetireAfterCompletedWork(runtime, sampler, "test_sampler").IsOk());
+    runtime.CollectRetired();
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().runtimeAllocationLiveCount, 0U);
 }

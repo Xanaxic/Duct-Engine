@@ -6,7 +6,6 @@
 #include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/resource/resource_handle.h"
 
-#include <array>
 #include <span>
 #include <vector>
 
@@ -35,11 +34,11 @@ struct RenderReflectionProbe {
 
 struct ViewReflectionProbes {
     // D02 order, after B02 has limited the candidate set.
-    std::array<RenderReflectionProbe, render::kReflectionProbeSlots> probes{};
+    std::vector<RenderReflectionProbe> probes;
     std::uint32_t count = 0;
     std::uint32_t candidateCount = 0;
     [[nodiscard]] auto Overflowed() const noexcept -> bool {
-        return candidateCount > probes.size();
+        return candidateCount > render::kReflectionProbeSlots;
     }
 };
 

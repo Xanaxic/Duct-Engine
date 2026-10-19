@@ -25,6 +25,19 @@ auto Probe(std::uint64_t id, float x = 0, std::int32_t priority = 0)
 }
 } // namespace
 
+TEST(ReflectionProbes, EmptyAndNotBakedCandidatesDoNotBuildViewSlots) {
+    const auto empty = scene_renderer::SelectViewReflectionProbes({}, {});
+    EXPECT_EQ(empty.count, 0U);
+    EXPECT_TRUE(empty.probes.empty());
+    auto unbaked = Probe(1);
+    unbaked.status = scene_renderer::ReflectionProbeStatus::NotBaked;
+    const std::array candidates{unbaked};
+    const auto selected = scene_renderer::SelectViewReflectionProbes(candidates, {});
+    EXPECT_EQ(selected.count, 0U);
+    EXPECT_EQ(selected.candidateCount, 0U);
+    EXPECT_TRUE(selected.probes.empty());
+}
+
 TEST(ReflectionProbes, ViewCapacityUsesPriorityDistanceAndStableIdentityRegardlessOfTraversal) {
     std::vector<scene_renderer::RenderReflectionProbe> probes;
     for (std::uint64_t id = 1; id <= 9; ++id)
@@ -85,8 +98,7 @@ TEST(ReflectionProbes, UnassignedIsNotBakedButAssignedMissingAndCorruptAssetsFai
     auto& component = added.Unwrap().get();
     auto extracted = scene_renderer::ExtractReflectionProbes(world, assets, resources);
     ASSERT_TRUE(extracted.IsOk());
-    ASSERT_EQ(extracted.Unwrap().size(), 1U);
-    EXPECT_EQ(extracted.Unwrap()[0].status, scene_renderer::ReflectionProbeStatus::NotBaked);
+    EXPECT_TRUE(extracted.Unwrap().empty());
     EXPECT_EQ(scene_renderer::SelectViewReflectionProbes(extracted.Unwrap(), {}).count, 0U);
     component.reflection.assetId = {0x22, 1};
     EXPECT_TRUE(scene_renderer::ExtractReflectionProbes(world, assets, resources).IsErr());

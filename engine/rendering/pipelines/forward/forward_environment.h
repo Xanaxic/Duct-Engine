@@ -46,13 +46,17 @@ struct LocalReflectionUniforms {
 };
 static_assert(sizeof(LocalReflectionUniforms) == 400);
 
+struct PreparedLocalReflections {
+    std::array<rhi::CombinedImageSamplerBinding, 4> globalTextures{};
+    std::array<rhi::CombinedImageSamplerBinding, render::kReflectionProbeSlots> localTextures{};
+    LocalReflectionUniforms localUniforms{};
+};
+
 struct PreparedEnvironment {
     rhi::BindGroupHandle bindGroup{};
     bool useImageBasedLighting = false;
     bool drawSkybox = false;
-    std::array<rhi::CombinedImageSamplerBinding, 4> globalTextures{};
-    std::array<rhi::CombinedImageSamplerBinding, render::kReflectionProbeSlots> localTextures{};
-    LocalReflectionUniforms localUniforms{};
+    std::unique_ptr<PreparedLocalReflections> local;
 };
 
 class Environment final {
@@ -68,8 +72,8 @@ class Environment final {
     }
     [[nodiscard]] auto BindLocalDraws(const render::OutputId& output,
                                       rhi::FrameResourceContext frame,
-                                      const PreparedEnvironment& environment, GeometryDraws& draws)
-        -> Result<void>;
+                                      const PreparedLocalReflections& environment,
+                                      GeometryDraws& draws) -> Result<void>;
     [[nodiscard]] auto RetireView(const render::OutputId& output, rhi::GpuRetirementToken token)
         -> Result<void>;
     ~Environment();
@@ -105,6 +109,8 @@ class Environment final {
     struct LocalBinding {
         rhi::BufferHandle ubo{};
         rhi::BindGroupHandle bindGroup{};
+        std::array<rhi::CombinedImageSamplerBinding, 12> images{};
+        LocalReflectionUniforms uniforms{};
     };
     using MaskBindings = std::unordered_map<std::uint32_t, LocalBinding>;
     std::unordered_map<std::string, std::vector<MaskBindings>> localBindings_;

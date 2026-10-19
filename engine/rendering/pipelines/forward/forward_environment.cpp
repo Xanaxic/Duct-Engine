@@ -14,7 +14,9 @@
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include <algorithm>
 #include <bit>
+#include <cstring>
 
 #include <string>
 #include <utility>
@@ -227,41 +229,45 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
     result.bindGroup = global->bindGroup;
     result.useImageBasedLighting = !global->inert || probes.count > 0;
     result.drawSkybox = environment.drawSkybox;
+    if (probes.count == 0)
+        return Result<PreparedEnvironment>::Ok(std::move(result));
+    result.local = std::make_unique<PreparedLocalReflections>();
+    auto& local = *result.local;
     const render_residency::EnvironmentTexture* textures[]{
         &global->envCubemap, &global->irradianceCubemap, &global->prefilterCubemap,
         &global->brdfLut};
     for (std::size_t i = 0; i < 4; ++i)
-        result.globalTextures[i] = {textures[i]->texture, textures[i]->sampler};
-    result.localUniforms.params = {global->maxPrefilterLod, 0.0F, static_cast<float>(probes.count),
-                                   global->inert ? 0.0F : 1.0F};
-    if (probes.count > 0 && global->inert) {
+        local.globalTextures[i] = {textures[i]->texture, textures[i]->sampler};
+    local.localUniforms.params = {global->maxPrefilterLod, 0.0F, static_cast<float>(probes.count),
+                                  global->inert ? 0.0F : 1.0F};
+    if (global->inert) {
         DUCT_TRY_ASSIGN(auto handle, EnsureBrdfLutLoaded(assets, resources, brdfLutHandle_));
         DUCT_TRY_ASSIGN(auto lut, resources.Get(handle));
         DUCT_TRY_ASSIGN(
             auto gpu,
             residency.GetOrUploadTexture(
                 handle, lut.get(), {.colorSpace = resource::MaterialColorSpace::Linear}, upload));
-        result.globalTextures[3].texture = gpu.get().texture;
+        local.globalTextures[3].texture = gpu.get().texture;
     }
     for (std::uint32_t i = 0; i < render::kReflectionProbeSlots; ++i) {
-        result.localTextures[i] = result.globalTextures[2];
+        local.localTextures[i] = local.globalTextures[2];
         if (i >= probes.count)
             continue;
         const auto& probe = probes.probes[i];
         DUCT_TRY_ASSIGN(auto cpu, resources.Get(probe.resource));
         DUCT_TRY_ASSIGN(auto gpu,
                         residency.GetOrUploadReflectionProbe(probe.resource, cpu.get(), upload));
-        result.localTextures[i] = {gpu.get().cubemap.texture, gpu.get().cubemap.sampler};
+        local.localTextures[i] = {gpu.get().cubemap.texture, gpu.get().cubemap.sampler};
         const auto& lo = probe.worldBounds.min;
         const auto& hi = probe.worldBounds.max;
         const auto& capture = probe.capturePosition;
-        result.localUniforms.boxMinBlend[i] = {lo.x, lo.y, lo.z, probe.blendDistance};
-        result.localUniforms.boxMaxLod[i] = {hi.x, hi.y, hi.z,
-                                             static_cast<float>(cpu.get().GetDesc().mipLevels - 1)};
-        result.localUniforms.capturePriority[i] = {capture.x, capture.y, capture.z,
-                                                   std::bit_cast<float>(probe.priority)};
+        local.localUniforms.boxMinBlend[i] = {lo.x, lo.y, lo.z, probe.blendDistance};
+        local.localUniforms.boxMaxLod[i] = {hi.x, hi.y, hi.z,
+                                            static_cast<float>(cpu.get().GetDesc().mipLevels - 1)};
+        local.localUniforms.capturePriority[i] = {capture.x, capture.y, capture.z,
+                                                  std::bit_cast<float>(probe.priority)};
     }
-    return Result<PreparedEnvironment>::Ok(result);
+    return Result<PreparedEnvironment>::Ok(std::move(result));
 }
 
 auto Environment::EnsureLocalLayout(const shader::PipelineLayoutDescriptor& sceneLayout)
@@ -282,7 +288,7 @@ auto Environment::EnsureLocalLayout(const shader::PipelineLayoutDescriptor& scen
 }
 
 auto Environment::BindLocalDraws(const render::OutputId& output, rhi::FrameResourceContext frame,
-                                 const PreparedEnvironment& environment, GeometryDraws& draws)
+                                 const PreparedLocalReflections& environment, GeometryDraws& draws)
     -> Result<void> {
     auto& slots = localBindings_[output.value];
     if (slots.size() < frame.framesInFlight)
@@ -292,6 +298,10 @@ auto Environment::BindLocalDraws(const render::OutputId& output, rhi::FrameResou
     const auto range =
         alignment > 1 ? (sizeof(LocalReflectionUniforms) + alignment - 1) / alignment * alignment
                       : sizeof(LocalReflectionUniforms);
+    std::array<rhi::CombinedImageSamplerBinding, 12> images;
+    std::copy(environment.globalTextures.begin(), environment.globalTextures.end(), images.begin());
+    std::copy(environment.localTextures.begin(), environment.localTextures.end(),
+              images.begin() + 4);
     std::unordered_map<std::uint32_t, rhi::BindGroupHandle> prepared;
     for (auto* queue : {&draws.opaque, &draws.alphaTest, &draws.transparent}) {
         for (auto& draw : *queue) {
@@ -308,7 +318,8 @@ auto Environment::BindLocalDraws(const render::OutputId& output, rhi::FrameResou
                                                   .memoryUsage = rhi::MemoryUsage::CpuToGpu,
                                                   .debugName = "local_reflection_uniforms"}));
             }
-            if (!binding.bindGroup.IsValid()) {
+            const bool allocateDescriptors = !binding.bindGroup.IsValid();
+            if (allocateDescriptors) {
                 DUCT_TRY_ASSIGN(binding.bindGroup,
                                 gpuRuntime_->AllocateBindGroup(
                                     {.layout = localLayout_,
@@ -316,26 +327,37 @@ auto Environment::BindLocalDraws(const render::OutputId& output, rhi::FrameResou
                                      .kind = gpu_runtime::DescriptorKind::SampledTexture,
                                      .debugName = "local_reflection_environment"}));
             }
-            std::array<rhi::BindGroupWrite, 13> writes{};
-            writes[0] = {.bindGroup = binding.bindGroup,
-                         .binding = 0,
-                         .type = rhi::BindingType::UniformBuffer,
-                         .buffer = {binding.ubo, 0, range}};
-            for (std::uint32_t i = 0; i < 12; ++i) {
-                writes[i + 1] = {.bindGroup = binding.bindGroup,
-                                 .binding = i + 1,
-                                 .type = rhi::BindingType::CombinedImageSampler,
-                                 .image = i < 4 ? environment.globalTextures[i]
-                                                : environment.localTextures[i - 4]};
+            const bool imagesChanged =
+                !std::equal(images.begin(), images.end(), binding.images.begin(),
+                            [](const auto& a, const auto& b) {
+                                return a.texture == b.texture && a.sampler == b.sampler;
+                            });
+            if (allocateDescriptors || imagesChanged) {
+                std::array<rhi::BindGroupWrite, 13> writes{};
+                writes[0] = {.bindGroup = binding.bindGroup,
+                             .binding = 0,
+                             .type = rhi::BindingType::UniformBuffer,
+                             .buffer = {binding.ubo, 0, range}};
+                for (std::uint32_t i = 0; i < images.size(); ++i) {
+                    writes[i + 1] = {.bindGroup = binding.bindGroup,
+                                     .binding = i + 1,
+                                     .type = rhi::BindingType::CombinedImageSampler,
+                                     .image = images[i]};
+                }
+                DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
+                binding.images = images;
             }
-            DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
             auto uniforms = environment.localUniforms;
             uniforms.params.y = static_cast<float>(mask);
-            DUCT_TRY_ASSIGN(auto upload, gpuRuntime_->UploadBuffer(
-                                             {.dst = binding.ubo,
-                                              .data = std::as_bytes(std::span{&uniforms, 1}),
-                                              .debugName = "local_reflection_uniforms"}));
-            DUCT_TRY(gpuRuntime_->ConsumeUpload(upload));
+            // The 400-byte GPU payload has no padding; priorities are bit-cast and may be NaNs.
+            if (std::memcmp(&uniforms, &binding.uniforms, sizeof(uniforms)) != 0) {
+                DUCT_TRY_ASSIGN(auto upload, gpuRuntime_->UploadBuffer(
+                                                 {.dst = binding.ubo,
+                                                  .data = std::as_bytes(std::span{&uniforms, 1}),
+                                                  .debugName = "local_reflection_uniforms"}));
+                DUCT_TRY(gpuRuntime_->ConsumeUpload(upload));
+                binding.uniforms = uniforms;
+            }
             draw.environmentBindGroup = binding.bindGroup;
             prepared.emplace(mask, binding.bindGroup);
         }
