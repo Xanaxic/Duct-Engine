@@ -1,6 +1,6 @@
 # R2 方向光阴影（RF-14C）执行规格
 
-> Status: 收尾修正代码与自动验证完成，待用户人工验收（2026-10-18；完整 CTest 4976 项通过，日常配置禁用的 195 个 GPU 用例不计作通过；本批专用 GPU 门禁及复测通过）
+> Status: 已完成，用户人工验收通过（2026-10-19，用户明确授权标记；自动验证及独立 golden 基线缺口沿用各次原始记录，不将人工验收写成缺失基线已补齐）
 > Authority: [rendering-sample-scenes-plan §6 R2](rendering-sample-scenes-plan.md)、[RF-14 §14C](batch-rf-14-lighting-shadows-gi-sky-spec.md)
 > 前置：P0 GPU timestamp、R1 材质与导入、当前 Forward 单方向光
 
@@ -297,11 +297,11 @@ shadowDistance、本帧投影者世界包围盒；输出每级 shadow matrix、s
 - [x] schema 2 历史 payload 进入 opaque store、旋转编辑缓存、错误日志与退出提示、shadowDistance、逐级 caster 剔除
 - [x] 拱门黑带归因并修复：掠射角 N·V≤0 时错误关闭 IBL，与 CSM 开关无关；保留同机位 shader 修复前后图
 - [x] 文档同步（CODEBASE_REALITY、Forward 合同、scene-world schema、基线）
-- [ ] 用户人工验收（相机旋转/平移、Inspector 调参）
+- [x] 用户人工验收（相机旋转/平移、Inspector 调参；2026-10-19 用户明确确认通过）
 
 本轮收尾原始证据、失败尝试与最终结果在 `build/verification/r2-directional-shadow/final-corrections/`，
 入口为 `verification.md`。`rework/` 为距离上限调整前的稳定化结果；根目录是更早的紧贴 AABB 结果，
-均作为返工前对照保留。连续运动、接触阴影质量和 Inspector 输入手感仍以用户验收为准。
+均作为返工前对照保留。连续运动、接触阴影质量和 Inspector 输入手感已由用户验收通过。
 
 ## 8. 后续扩展（不在本批）
 
