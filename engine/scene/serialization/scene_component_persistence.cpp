@@ -7,6 +7,7 @@
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
@@ -169,11 +170,13 @@ auto RegisterPersistenceDefaults(duct::core::TypeRegistry& registry) -> duct::Re
     DUCT_TRY(MeshRenderer::RegisterReflection(refReg));
     DUCT_TRY(DirectionalLight::RegisterReflection(refReg));
     DUCT_TRY(EnvironmentComponent::RegisterReflection(refReg));
+    DUCT_TRY(ReflectionProbe::RegisterReflection(refReg));
 
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<Transform>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<MeshRenderer>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<DirectionalLight>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<EnvironmentComponent>(), registry));
+    DUCT_TRY(RegisterComponentPersistence(MakeEntry<ReflectionProbe>(), registry));
     return duct::Result<void>::Ok();
 }
 

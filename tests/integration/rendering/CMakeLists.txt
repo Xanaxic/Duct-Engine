@@ -480,3 +480,11 @@ foreach(target IN ITEMS duct_test_gpu_real_model_e2e duct_test_forward_real_mode
             DUCT_REAL_MODEL_ACTUAL_DIR="${CMAKE_BINARY_DIR}/verification/real_model_golden")
     endif()
 endforeach()
+
+foreach(target duct_test_forward_transparency duct_test_d3d12_forward_pipeline)
+    if(TARGET ${target})
+        target_compile_definitions(${target} PRIVATE
+            DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"
+        )
+    endif()
+endforeach()

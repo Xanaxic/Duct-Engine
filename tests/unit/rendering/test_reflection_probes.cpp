@@ -1,0 +1,186 @@
+#include "engine/core/io/vfs.h"
+#include "engine/ecs/world.h"
+#include "engine/rendering/scene_renderer/render_reflection_probes.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/scene/components/reflection_probe.h"
+#include "engine/scene/components/scene_id.h"
+#include "tests/shared/reflection_probe_fixture.h"
+
+#include <algorithm>
+#include <array>
+#include <gtest/gtest.h>
+
+using namespace duct;
+
+namespace {
+auto Probe(std::uint64_t id, float x = 0, std::int32_t priority = 0)
+    -> scene_renderer::RenderReflectionProbe {
+    return {.sceneEntity = {0, id},
+            .capturePosition = {x, 0, 0},
+            .worldBounds = {{-1, -1, -1}, {1, 1, 1}},
+            .priority = priority,
+            .blendDistance = .5F,
+            .status = scene_renderer::ReflectionProbeStatus::Ready};
+}
+} // namespace
+
+TEST(ReflectionProbes, ViewCapacityUsesPriorityDistanceAndStableIdentityRegardlessOfTraversal) {
+    std::vector<scene_renderer::RenderReflectionProbe> probes;
+    for (std::uint64_t id = 1; id <= 9; ++id)
+        probes.push_back(Probe(id, static_cast<float>(id)));
+    probes.push_back(Probe(10, 100, 1));
+    const auto first = scene_renderer::SelectViewReflectionProbes(probes, {});
+    std::reverse(probes.begin(), probes.end());
+    const auto reversed = scene_renderer::SelectViewReflectionProbes(probes, {});
+    EXPECT_EQ(first.candidateCount, 10U);
+    EXPECT_EQ(first.count, 8U);
+    EXPECT_TRUE(first.Overflowed());
+    EXPECT_EQ(first.probes.size(), 8U);
+    EXPECT_EQ(first.probes[0].sceneEntity.lo, 10U);
+    for (std::size_t i = 1; i < 8; ++i)
+        EXPECT_EQ(first.probes[i].sceneEntity.lo, i);
+    for (std::size_t i = 0; i < 8; ++i)
+        EXPECT_EQ(first.probes[i].sceneEntity, reversed.probes[i].sceneEntity);
+    const auto otherView = scene_renderer::SelectViewReflectionProbes(probes, {100, 0, 0});
+    EXPECT_EQ(otherView.probes[1].sceneEntity.lo, 3U);
+    EXPECT_EQ(first.probes[1].sceneEntity.lo, 1U);
+}
+
+TEST(ReflectionProbes, ViewDistanceTiesUseSceneIdentityAndPixelOrderPrefersSmallerVolume) {
+    std::array probes{Probe(2, -1), Probe(1, 1), Probe(3, 2)};
+    probes[2].worldBounds = {{-.5F, -.5F, -.5F}, {.5F, .5F, .5F}};
+    const auto selected = scene_renderer::SelectViewReflectionProbes(probes, {});
+    EXPECT_EQ(selected.probes[0].sceneEntity.lo, 3U);
+    EXPECT_EQ(selected.probes[1].sceneEntity.lo, 1U);
+    EXPECT_EQ(selected.probes[2].sceneEntity.lo, 2U);
+    // A tie at the capacity boundary must use Scene identity, not ECS insertion order.
+    std::vector<scene_renderer::RenderReflectionProbe> tied;
+    for (std::uint64_t id = 10; id > 0; --id)
+        tied.push_back(Probe(id));
+    const auto limited = scene_renderer::SelectViewReflectionProbes(tied, {});
+    EXPECT_EQ(limited.probes[7].sceneEntity.lo, 8U);
+}
+
+TEST(ReflectionProbes, DrawBoundsRetainBothBoxesAndRejectUnrelatedSlots) {
+    const std::array probes{Probe(1), Probe(2)};
+    auto selected = scene_renderer::SelectViewReflectionProbes(probes, {});
+    selected.probes[0].worldBounds = {{-2, -1, -1}, {0, 1, 1}};
+    selected.probes[1].worldBounds = {{0, -1, -1}, {2, 1, 1}};
+    EXPECT_EQ(scene_renderer::ReflectionProbeDrawMask(selected, {{-.5F, -.5F, 0}, {.5F, .5F, 0}}),
+              3U);
+    EXPECT_EQ(scene_renderer::ReflectionProbeDrawMask(selected, {{-1, 0, 0}, {-.1F, 0, 0}}), 1U);
+    EXPECT_EQ(scene_renderer::ReflectionProbeDrawMask(selected, {{3, 0, 0}, {4, 1, 1}}), 0U);
+}
+
+TEST(ReflectionProbes, UnassignedIsNotBakedButAssignedMissingAndCorruptAssetsFail) {
+    ecs::World world;
+    resource::AssetRegistry assets;
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    const auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::SceneId>(entity, scene::SceneId{{0x11, 1}}).IsOk());
+    auto added = world.AddComponent<scene::ReflectionProbe>(entity);
+    ASSERT_TRUE(added.IsOk());
+    auto& component = added.Unwrap().get();
+    auto extracted = scene_renderer::ExtractReflectionProbes(world, assets, resources);
+    ASSERT_TRUE(extracted.IsOk());
+    ASSERT_EQ(extracted.Unwrap().size(), 1U);
+    EXPECT_EQ(extracted.Unwrap()[0].status, scene_renderer::ReflectionProbeStatus::NotBaked);
+    EXPECT_EQ(scene_renderer::SelectViewReflectionProbes(extracted.Unwrap(), {}).count, 0U);
+    component.reflection.assetId = {0x22, 1};
+    EXPECT_TRUE(scene_renderer::ExtractReflectionProbes(world, assets, resources).IsErr());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(component.reflection.assetId, "/missing.ductreflection",
+                           resource::Traits<resource::ReflectionProbeResource>::GetTypeHash())
+            .IsOk());
+    EXPECT_TRUE(scene_renderer::ExtractReflectionProbes(world, assets, resources).IsErr());
+    resource::ReflectionProbeResourceDesc corrupt;
+    auto registered = resources.RegisterLoaded<resource::ReflectionProbeResource>(
+        "/missing.ductreflection", resource::ReflectionProbeResource(std::move(corrupt)));
+    ASSERT_TRUE(registered.IsOk());
+    EXPECT_TRUE(scene_renderer::ExtractReflectionProbes(world, assets, resources).IsErr());
+}
+
+// Compile the actual shader selection/parallax code as C++, not a second selector used to
+// manufacture expected pixels. Only shader vector swizzles/UBO reads need this test adapter.
+namespace shader_math {
+using uint = std::uint32_t;
+using std::clamp;
+using std::max;
+using std::min;
+struct Vector {
+    math::float3 xyz;
+    float w;
+};
+std::array<Vector, 8> minimum;
+std::array<Vector, 8> maximum;
+std::array<Vector, 8> capture;
+std::array<int, 8> priorities;
+#define DUCT_INDIRECT_FLOAT3 duct::math::float3
+#define DUCT_PROBE_MIN(i) minimum[i]
+#define DUCT_PROBE_MAX(i) maximum[i]
+#define DUCT_PROBE_CAPTURE(i) capture[i]
+#define DUCT_PROBE_PRIORITY(i) priorities[i]
+#include "shaders/common/reflection_probes.inc"
+#undef DUCT_INDIRECT_FLOAT3
+#undef DUCT_PROBE_MIN
+#undef DUCT_PROBE_MAX
+#undef DUCT_PROBE_CAPTURE
+#undef DUCT_PROBE_PRIORITY
+void Reset() {
+    minimum.fill({{-1, -1, -1}, .5F});
+    maximum.fill({{1, 1, 1}, 2});
+    capture.fill({{0, 0, 0}, 0});
+    priorities.fill(0);
+}
+} // namespace shader_math
+
+TEST(ReflectionProbeWeights, OnlyTopTwoShareUnitEnergyAndOutsideIsGlobal) {
+    shader_math::Reset();
+    const auto weights = shader_math::SelectLocalReflectionWeights({}, 255, 8);
+    EXPECT_EQ(weights.first, 0);
+    EXPECT_EQ(weights.second, 1);
+    EXPECT_FLOAT_EQ(weights.firstWeight, .5F);
+    EXPECT_FLOAT_EQ(weights.secondWeight, .5F);
+    EXPECT_FLOAT_EQ(weights.globalWeight, 0);
+    for (float x : {-1.1F, -.9F, -.5F, 0.0F, .5F, .9F, 1.1F}) {
+        const auto w = shader_math::SelectLocalReflectionWeights({x, 0, 0}, 255, 8);
+        EXPECT_NEAR(w.firstWeight + w.secondWeight + w.globalWeight, 1.0F, 1e-6F);
+    }
+    EXPECT_FLOAT_EQ(shader_math::SelectLocalReflectionWeights({2, 0, 0}, 255, 8).globalWeight, 1);
+    const auto edge = shader_math::SelectLocalReflectionWeights({.9F, 0, 0}, 1, 8);
+    EXPECT_NEAR(edge.firstWeight, .2F, 1e-6F);
+    EXPECT_NEAR(edge.globalWeight, .8F, 1e-6F);
+}
+
+TEST(ReflectionProbeWeights, HighestCoveringPriorityExcludesLowerEvenAtItsZeroWeightEdge) {
+    shader_math::Reset();
+    shader_math::priorities[0] = 4;
+    shader_math::minimum[0] = {{-.5F, -.5F, -.5F}, .5F};
+    shader_math::maximum[0] = {{.5F, .5F, .5F}, 2};
+    const auto w = shader_math::SelectLocalReflectionWeights({.5F, 0, 0}, 255, 8);
+    EXPECT_EQ(w.first, 0);
+    EXPECT_EQ(w.second, -1);
+    EXPECT_FLOAT_EQ(w.globalWeight, 1);
+}
+
+TEST(ReflectionProbeWeights, ParallaxUsesCapturePositionAndParallelAxesRemainFinite) {
+    shader_math::Reset();
+    shader_math::capture[0].xyz = {-.9F, 0, 0};
+    shader_math::maximum[0].xyz.z = .1F;
+    const auto ray = shader_math::ReflectionParallaxDirection({0, 0, 0}, {0, 0, 1}, 0);
+    EXPECT_FLOAT_EQ(ray.x, .9F);
+    EXPECT_FLOAT_EQ(ray.y, 0);
+    EXPECT_FLOAT_EQ(ray.z, .1F);
+}
+
+TEST(ReflectionProbeWeights, CaptureOnBoxFaceUsesTheDirectionalLimitInsteadOfAZeroCubeVector) {
+    shader_math::Reset();
+    shader_math::capture[0].xyz = {0, 0, 1};
+    const auto ray = shader_math::ReflectionParallaxDirection({0, 0, 1}, {0, 0, 1}, 0);
+    EXPECT_FLOAT_EQ(ray.x, 0);
+    EXPECT_FLOAT_EQ(ray.y, 0);
+    EXPECT_FLOAT_EQ(ray.z, 1);
+}

@@ -12,6 +12,7 @@
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
 #include <algorithm>
@@ -1489,6 +1490,55 @@ auto Manager::CreateInertEnvironmentRecord(UploadTransaction* transaction)
     return Result<EnvironmentRecord>::Ok(std::move(record));
 }
 
+auto Manager::GetOrUploadReflectionProbe(resource::Handle<resource::ReflectionProbeResource> handle,
+                                         const resource::ReflectionProbeResource& probe,
+                                         UploadTransaction* transaction)
+    -> Result<std::reference_wrapper<const ReflectionProbeRecord>> {
+    using Return = Result<std::reference_wrapper<const ReflectionProbeRecord>>;
+    if (!DeviceAvailable())
+        return Return::Err(ErrorCode::DeviceLost, "Reflection residency device unavailable",
+                           ErrorSubsystem::Rendering);
+    DUCT_TRY(ValidateUploadTransaction(transaction));
+    if (auto it = reflectionProbes_.find(handle); it != reflectionProbes_.end()) {
+        it->second.lastUseFrame = frameIndex_;
+        return Return::Ok(std::cref(it->second));
+    }
+    const auto& desc = probe.GetDesc();
+    DUCT_TRY(resource::ValidateReflectionProbe(desc));
+    ReflectionProbeRecord record;
+    record.resourceHandle = handle;
+    record.lastUseFrame = frameIndex_;
+    record.state = transaction ? State::Uploading : State::Resident;
+    record.residentByteSize = desc.pixels.size();
+    DUCT_TRY_ASSIGN(record.cubemap, UploadCube(*gpuRuntime_, desc.size, desc.mipLevels, desc.pixels,
+                                               "reflection_probe",
+                                               transaction ? &transaction->impl_->batch : nullptr));
+    auto sampler =
+        CreateSampler(*gpuRuntime_, "reflection_probe_sampler", rhi::AddressMode::ClampToEdge,
+                      static_cast<float>(desc.mipLevels - 1));
+    if (sampler.IsErr()) {
+        DestroyReflectionProbeRecord(record);
+        return Return::Err(std::move(sampler).TakeError());
+    }
+    record.cubemap.sampler = sampler.Unwrap();
+    auto it = reflectionProbes_.emplace(handle, std::move(record)).first;
+    if (transaction)
+        RegisterTransactionEntryActions(*transaction, reflectionProbes_, handle,
+                                        &Manager::DestroyReflectionProbeRecord);
+    RecomputeMetrics();
+    return Return::Ok(std::cref(it->second));
+}
+
+void Manager::DestroyReflectionProbeRecord(ReflectionProbeRecord& record) noexcept {
+    if (DeviceAvailable()) {
+        if (record.cubemap.texture.IsValid())
+            RetireOrFatal(*gpuRuntime_, record.cubemap.texture, "reflection_probe_texture");
+        if (record.cubemap.sampler.IsValid())
+            RetireOrFatal(*gpuRuntime_, record.cubemap.sampler, "reflection_probe_sampler");
+    }
+    record = {};
+}
+
 auto Manager::GetInertEnvironment(EnvironmentPolicy policy, UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const EnvironmentRecord>> {
     if (policy != EnvironmentPolicy::AllowNoEnvironment) {
@@ -1558,9 +1608,9 @@ void Manager::InvalidateForDeviceLost() noexcept {
     }
     deviceLost_ = true;
     ++metrics_.cumulative.deviceLostInvalidationCount;
-    std::size_t abandonedRecordCount = meshes_.size() + textures_.size() +
-                                       explicitTextures_.size() + materials_.size() +
-                                       explicitMaterials_.size() + environments_.size();
+    std::size_t abandonedRecordCount =
+        meshes_.size() + textures_.size() + explicitTextures_.size() + materials_.size() +
+        explicitMaterials_.size() + environments_.size() + reflectionProbes_.size();
     if (inertEnvironmentCreated_) {
         ++abandonedRecordCount;
     }
@@ -1590,6 +1640,8 @@ void Manager::InvalidateForDeviceLost() noexcept {
         (void)key;
         record.state = State::DeviceLost;
     }
+    for (auto& [key, record] : reflectionProbes_)
+        record.state = State::DeviceLost;
     if (inertEnvironmentCreated_) {
         inertEnvironment_.state = State::DeviceLost;
     }
@@ -1696,6 +1748,9 @@ void Manager::Shutdown() noexcept {
         DestroyEnvironmentRecord(record);
     }
     environments_.clear();
+    for (auto& [key, record] : reflectionProbes_)
+        DestroyReflectionProbeRecord(record);
+    reflectionProbes_.clear();
     if (inertEnvironmentCreated_) {
         DestroyEnvironmentRecord(inertEnvironment_);
         inertEnvironmentCreated_ = false;
@@ -1782,6 +1837,12 @@ void Manager::RecomputeMetrics() noexcept {
             metrics_.current.environmentBytes += record.residentByteSize;
         }
     }
+    for (const auto& [key, record] : reflectionProbes_) {
+        if (record.state == State::Resident) {
+            ++metrics_.current.environmentCount;
+            metrics_.current.environmentBytes += record.residentByteSize;
+        }
+    }
     if (inertEnvironmentCreated_ && inertEnvironment_.state == State::Resident) {
         ++metrics_.current.environmentCount;
         metrics_.current.environmentBytes += inertEnvironment_.residentByteSize;
@@ -1849,6 +1910,12 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
     eraseMatching(
         textures_, [&](const TextureRecord& record) { return usesUnloadedTexture(record.handle); },
         &Manager::DestroyTextureRecord);
+    eraseMatching(
+        reflectionProbes_,
+        [&](const ReflectionProbeRecord& record) {
+            return !resources.IsValid(record.resourceHandle);
+        },
+        &Manager::DestroyReflectionProbeRecord);
     if (released > 0) {
         RecomputeMetrics();
         DUCT_LOG_INFO(kLogCategory, "Released %u residency record(s) for unloaded CPU resources",
@@ -1911,6 +1978,8 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
                 [](const MaterialRecord&) { return true; });
     evictOldest(environments_, &Manager::DestroyEnvironmentRecord,
                 [](const EnvironmentRecord& record) { return !record.inert; });
+    evictOldest(reflectionProbes_, &Manager::DestroyReflectionProbeRecord,
+                [](const ReflectionProbeRecord&) { return true; });
     evictOldest(meshes_, &Manager::DestroyMeshRecord, [](const MeshRecord&) { return true; });
 
     std::vector<TextureHandle> referencedTextures;

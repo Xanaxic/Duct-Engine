@@ -9,8 +9,13 @@
 #include "engine/resource/resource_handle.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
+#include "engine/core/math/vec4.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/rendering/rhi/rhi_presentation.h"
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 
 namespace duct::render_residency {
 class Manager;
@@ -26,19 +31,47 @@ namespace duct::rhi {
 class Device;
 }
 
+namespace duct::gpu_runtime {
+class Runtime;
+}
+
 namespace duct::render_pipeline_forward {
+struct GeometryDraws;
+
+struct LocalReflectionUniforms {
+    math::float4 params{};
+    std::array<math::float4, render::kReflectionProbeSlots> boxMinBlend{};
+    std::array<math::float4, render::kReflectionProbeSlots> boxMaxLod{};
+    std::array<math::float4, render::kReflectionProbeSlots> capturePriority{};
+};
+static_assert(sizeof(LocalReflectionUniforms) == 400);
 
 struct PreparedEnvironment {
     rhi::BindGroupHandle bindGroup{};
     bool useImageBasedLighting = false;
     bool drawSkybox = false;
+    std::array<rhi::CombinedImageSamplerBinding, 4> globalTextures{};
+    std::array<rhi::CombinedImageSamplerBinding, render::kReflectionProbeSlots> localTextures{};
+    LocalReflectionUniforms localUniforms{};
 };
 
 class Environment final {
   public:
-    static auto Create(rhi::Device& device, const shader::PipelineLayoutDescriptor& sceneLayout)
+    static auto Create(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
+                       const shader::PipelineLayoutDescriptor& sceneLayout)
         -> Result<std::unique_ptr<Environment>>;
 
+    [[nodiscard]] auto EnsureLocalLayout(const shader::PipelineLayoutDescriptor& sceneLayout)
+        -> Result<void>;
+    [[nodiscard]] auto LocalLayout() const noexcept -> rhi::BindGroupLayoutHandle {
+        return localLayout_;
+    }
+    [[nodiscard]] auto BindLocalDraws(const render::OutputId& output,
+                                      rhi::FrameResourceContext frame,
+                                      const PreparedEnvironment& environment, GeometryDraws& draws)
+        -> Result<void>;
+    [[nodiscard]] auto RetireView(const render::OutputId& output, rhi::GpuRetirementToken token)
+        -> Result<void>;
     ~Environment();
 
     Environment(const Environment&) = delete;
@@ -58,7 +91,8 @@ class Environment final {
     [[nodiscard]] auto Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
                                resource::AssetRegistry& assets, resource::Registry& resources,
                                render_residency::Manager& residency,
-                               render_residency::UploadTransaction* upload)
+                               render_residency::UploadTransaction* upload,
+                               const scene_renderer::ViewReflectionProbes& probes = {})
         -> Result<PreparedEnvironment>;
 
   private:
@@ -66,6 +100,14 @@ class Environment final {
     void Destroy() noexcept;
 
     rhi::Device* device_ = nullptr;
+    gpu_runtime::Runtime* gpuRuntime_ = nullptr;
+    rhi::BindGroupLayoutHandle localLayout_{};
+    struct LocalBinding {
+        rhi::BufferHandle ubo{};
+        rhi::BindGroupHandle bindGroup{};
+    };
+    using MaskBindings = std::unordered_map<std::uint32_t, LocalBinding>;
+    std::unordered_map<std::string, std::vector<MaskBindings>> localBindings_;
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
     resource::Registry* resourceRegistry_ = nullptr;
     resource::Handle<resource::TextureResource> brdfLutHandle_{};

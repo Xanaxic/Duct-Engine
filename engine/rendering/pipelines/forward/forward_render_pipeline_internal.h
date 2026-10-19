@@ -123,9 +123,12 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> Result<void>;
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
+    [[nodiscard]] auto EnsureLocalGeometry() -> Result<void>;
     struct ViewState {
         FrameTargets targets;
         GeometryDraws draws;
+        GeometryPass* geometry = nullptr;
+        std::uint32_t lastReflectionCandidateCount = 0;
         CascadedShadowManager shadows;
         ShadowUniforms shadowUniforms;
         std::array<frame_graph::ResourceHandle, kShadowCascadeCount> shadowMaps{};
@@ -153,6 +156,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<MaterialBindings> materialBindings_;
     std::unique_ptr<Environment> environment_;
     std::unique_ptr<GeometryPass> geometry_;
+    std::unique_ptr<GeometryPass> localGeometry_;
+    // Application may destroy the creation-time Library before the first probe-enabled frame.
+    std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;
     std::unique_ptr<IndexedObjectMaskPass> objectMaskPass_;
     FrameTargetsConfig targetConfig_{};

@@ -32,6 +32,7 @@ class Runtime;
 
 namespace duct::resource {
 class EnvironmentResource;
+class ReflectionProbeResource;
 class MaterialResource;
 class MeshResource;
 class TextureResource;
@@ -252,6 +253,14 @@ struct EnvironmentTexture {
     std::vector<TextureSubresourceReadiness> layerReadiness{};
 };
 
+struct ReflectionProbeRecord {
+    State state = State::Missing;
+    std::uint64_t lastUseFrame = 0;
+    resource::Handle<resource::ReflectionProbeResource> resourceHandle{};
+    EnvironmentTexture cubemap{};
+    std::size_t residentByteSize = 0;
+};
+
 struct EnvironmentRecord {
     State state = State::Missing;
     std::uint64_t lastUseFrame = 0;
@@ -343,6 +352,11 @@ class Manager {
                            const resource::EnvironmentResource& environment,
                            const TextureRecord& brdfLut, UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const EnvironmentRecord>>;
+    [[nodiscard]] auto
+    GetOrUploadReflectionProbe(resource::Handle<resource::ReflectionProbeResource> handle,
+                               const resource::ReflectionProbeResource& probe,
+                               UploadTransaction* transaction = nullptr)
+        -> Result<std::reference_wrapper<const ReflectionProbeRecord>>;
     [[nodiscard]] auto GetInertEnvironment(EnvironmentPolicy policy,
                                            UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const EnvironmentRecord>>;
@@ -437,6 +451,7 @@ class Manager {
     void DestroyTextureRecord(TextureRecord& record) noexcept;
     void DestroyMaterialRecord(MaterialRecord& record) noexcept;
     void DestroyEnvironmentRecord(EnvironmentRecord& record) noexcept;
+    void DestroyReflectionProbeRecord(ReflectionProbeRecord& record) noexcept;
     void RecomputeMetrics() noexcept;
     [[nodiscard]] auto NextTextureHandle() noexcept -> TextureHandle;
     [[nodiscard]] auto DeviceAvailable() const noexcept -> bool;
@@ -461,6 +476,9 @@ class Manager {
     std::unordered_map<MaterialKey, MaterialRecord, MaterialKeyHash> materials_;
     std::unordered_map<std::string, MaterialRecord> explicitMaterials_;
     std::unordered_map<EnvironmentKey, EnvironmentRecord, EnvironmentKeyHash> environments_;
+    std::unordered_map<resource::Handle<resource::ReflectionProbeResource>, ReflectionProbeRecord,
+                       resource::Handle<resource::ReflectionProbeResource>::Hash>
+        reflectionProbes_;
     bool inertEnvironmentCreated_ = false;
     EnvironmentRecord inertEnvironment_{};
     render::ResidencyMetrics metrics_{};

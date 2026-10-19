@@ -442,7 +442,7 @@ duct_add_gtest(duct_test_render_lighting_system
 )
 
 duct_add_gtest(duct_test_render_environment_system
-    SOURCES test_render_environment_system.cpp
+    SOURCES test_render_environment_system.cpp test_reflection_probes.cpp
     LIBS
         duct_core
         duct_ecs
@@ -601,4 +601,8 @@ endif()
 
 add_custom_target(duct_test_rhi
     DEPENDS ${DUCT_TEST_RHI_TARGETS}
+)
+
+target_compile_definitions(duct_test_render_environment_system PRIVATE
+    DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"
 )

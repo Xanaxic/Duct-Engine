@@ -43,10 +43,12 @@
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/normal_transform_gltf.h"
+#include "tests/shared/reflection_probe_fixture.h"
 #include "tests/shared/rendering/forward_gpu_scene.h"
 #include "tests/shared/rendering/gpu_failure_evidence.h"
 #include "tests/shared/rendering/gpu_test_helpers.h"
@@ -54,6 +56,7 @@
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_importer/mesh_import.h"
+#include <cstdlib>
 
 #include <gtest/gtest.h>
 
@@ -2637,6 +2640,295 @@ TEST(ForwardShadow, OpaqueAndMaskedCastersDarkenReceiverWhileBlendAndDiscardedMa
                     1);
         ASSERT_TRUE(scene.Shutdown().IsOk());
     }
+}
+
+class ForwardLocalReflections : public ForwardIndirectLighting {
+  protected:
+    auto Capture(duct::render::IndirectLightingView mode) -> duct::Result<ViewportReadback> {
+        DUCT_TRY_ASSIGN(auto image, ForwardIndirectLighting::Capture(mode));
+        DUCT_TRY_ASSIGN(auto evidence, duct::tests::rendering::GpuFailureEvidence::Create(
+                                           "forward-local-reflections"));
+        DUCT_TRY(evidence.MarkCaptureStarted());
+        const auto name =
+            std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
+            std::to_string(++captures_) + ".ppm";
+        DUCT_TRY(evidence.WriteRgba8Ppm(std::filesystem::path("actual") / name, image.width,
+                                        image.height, image.pixels));
+        DUCT_TRY(evidence.MarkEvidenceReady());
+        DUCT_TRY(evidence.MarkCompleted());
+        return duct::Result<ViewportReadback>::Ok(std::move(image));
+    }
+    std::uint32_t captures_ = 0;
+    auto PrepareLocal(float roughness = .5F, const std::filesystem::path& shaders = DUCT_SHADER_DIR,
+                      float metallic = 1, bool diffuseGreen = false) -> duct::Result<void> {
+        scene_ = std::make_unique<duct::tests::rendering::ForwardGpuScene>();
+        auto& scene = *scene_;
+        const AssetId meshId{0x9101, 0}, materialId{0x9102, 0}, environmentId{0x9103, 0};
+        RegisterMesh(scene.resources, scene.assets, meshId, "/reflection/quad.mesh",
+                     MakeQuadMesh(-.75F, .75F, -.75F, .75F));
+        const AssetId mrId{0x9104, 0};
+        DUCT_TRY_ASSIGN(
+            [[maybe_unused]] auto mr,
+            scene.resources.RegisterLoaded<duct::resource::TextureResource>(
+                "/reflection/mr.texture",
+                duct::resource::TextureResource(
+                    1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                    {std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}}, 1)));
+        DUCT_TRY(scene.assets.RegisterAsset(
+            mrId, "/reflection/mr.texture",
+            duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash()));
+        duct::resource::MaterialTextureSlots materialTextures;
+        materialTextures.metallicRoughnessMap.texture.assetId = mrId;
+        DUCT_TRY_ASSIGN(
+            [[maybe_unused]] auto material,
+            scene.resources.RegisterLoaded<MaterialResource>(
+                "/reflection/white.material",
+                MaterialResource({1, 1, 1, 1}, metallic, roughness, 1, {}, materialTextures)));
+        DUCT_TRY(
+            scene.assets.RegisterAsset(materialId, "/reflection/white.material",
+                                       duct::resource::Traits<MaterialResource>::GetTypeHash()));
+        AddRenderable(scene.scene, scene.world, meshId, materialId, 0);
+        duct::resource::EnvironmentResourceDesc env;
+        env.envCubemapSize = env.irradianceSize = env.prefilterSize = 1;
+        env.envCubemapMipLevels = env.prefilterMipLevels = 1;
+        env.envCubemapPixels.resize(48);
+        env.irradiancePixels.resize(48);
+        if (diffuseGreen) {
+            for (std::size_t face = 0; face < 6; ++face) {
+                env.irradiancePixels[face * 8 + 2] = std::byte{0x48};
+                env.irradiancePixels[face * 8 + 3] = std::byte{0x42}; // E green = 3.140625.
+            }
+        }
+        for (int face = 0; face < 6; ++face) {
+            // Exact half float blue = (0,0,1,1). Diffuse E is zero.
+            for (const auto byte : {0, 0, 0, 0, 0, 60, 0, 60})
+                env.prefilterPixels.push_back(static_cast<std::byte>(byte));
+        }
+        DUCT_TRY_ASSIGN(auto environment,
+                        duct::resource::CreateEnvironmentResource(std::move(env)));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto environmentHandle,
+                        scene.resources.RegisterLoaded<duct::resource::EnvironmentResource>(
+                            "/reflection/global.ductenv", std::move(environment)));
+        DUCT_TRY(scene.assets.RegisterAsset(
+            environmentId, "/reflection/global.ductenv",
+            duct::resource::Traits<duct::resource::EnvironmentResource>::GetTypeHash()));
+        // Analytic BRDF LUT (1,0): a white metal returns exactly the sampled radiance.
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto lut,
+                        scene.resources.RegisterLoaded<duct::resource::TextureResource>(
+                            "/reflection/brdf.texture",
+                            duct::resource::TextureResource(
+                                1, 1, duct::resource::TextureFormat::R16G16_SFloat,
+                                {std::byte{0}, std::byte{60}, std::byte{0}, std::byte{0}}, 1)));
+        DUCT_TRY(scene.assets.RegisterAsset(
+            duct::scene_renderer::kBrdfLutAssetId, "/reflection/brdf.texture",
+            duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash()));
+        DUCT_TRY_ASSIGN(auto entity, scene.scene.CreateEntity());
+        DUCT_TRY_ASSIGN(auto component,
+                        scene.world.AddComponent<duct::scene::EnvironmentComponent>(entity));
+        component.get().environment.assetId = environmentId;
+        duct::render_runtime::CreateOptions options;
+        options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+        return scene.Start(setup_->context, shaders, options, kRenderOwner);
+    }
+    auto AddProbe(std::string_view fixture, std::uint64_t id, float3 lo = {-1, -1, -1},
+                  float3 hi = {1, 1, 1}, float3 capture = {}, float blend = .1F,
+                  std::int32_t priority = 0) -> duct::Result<duct::ecs::EntityHandle> {
+        DUCT_TRY_ASSIGN(auto cube, duct::tests::ReadReflectionProbeFixture(fixture));
+        const auto path = "/reflection/" + std::to_string(id) + ".ductreflection";
+        const AssetId assetId{0x9200, id};
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto resource,
+                        scene_->resources.RegisterLoaded<duct::resource::ReflectionProbeResource>(
+                            path, std::move(cube)));
+        DUCT_TRY(scene_->assets.RegisterAsset(
+            assetId, path,
+            duct::resource::Traits<duct::resource::ReflectionProbeResource>::GetTypeHash()));
+        DUCT_TRY_ASSIGN(auto entity, scene_->scene.CreateEntityWithId({0x9300, id}));
+        DUCT_TRY_ASSIGN(auto component,
+                        scene_->world.AddComponent<duct::scene::ReflectionProbe>(entity));
+        auto& probe = component.get();
+        probe.capturePosition = capture;
+        probe.boxMin = lo;
+        probe.boxMax = hi;
+        probe.blendDistance = blend;
+        probe.priority = priority;
+        probe.reflection.assetId = assetId;
+        return duct::Result<duct::ecs::EntityHandle>::Ok(entity);
+    }
+    static void ExpectRgb(const ViewportReadback& image, std::uint32_t x, std::uint32_t y,
+                          float3 expected) {
+        const auto pixel = ReadPixel(image, x, y);
+        EXPECT_NEAR(pixel.r, AcesByte(expected.x), 2) << x << "," << y;
+        EXPECT_NEAR(pixel.g, AcesByte(expected.y), 2) << x << "," << y;
+        EXPECT_NEAR(pixel.b, AcesByte(expected.z), 2) << x << "," << y;
+    }
+};
+
+TEST_F(ForwardLocalReflections, OneDrawCrossesTwoBoxesAndOutsideReturnsGlobalWithEdgeTransition) {
+    ASSERT_TRUE(PrepareLocal().IsOk());
+    ASSERT_TRUE(AddProbe("red.ductreflection", 1, {-.5F, -1, -1}, {0, 1, 1}, {-.25F, 0, 0}).IsOk());
+    ASSERT_TRUE(AddProbe("green.ductreflection", 2, {0, -1, -1}, {.5F, 1, 1}, {.25F, 0, 0}).IsOk());
+    auto image = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    ExpectRgb(image.Unwrap(), 48, 64, {1, 0, 0});
+    ExpectRgb(image.Unwrap(), 80, 64, {0, 1, 0});
+    ExpectRgb(image.Unwrap(), 18, 64, {0, 0, 1});
+    // Pixel 33 has world x=-0.4765625, 0.0234375m inside the left edge. Width=0.1m.
+    ExpectRgb(image.Unwrap(), 33, 64, {.234375F, 0, .765625F});
+    const auto diagnostics = scene_->runtime->GetFrameDiagnostics();
+    ASSERT_EQ(diagnostics.reflectionProbes.size(), 1U);
+    EXPECT_EQ(diagnostics.reflectionProbes[0].candidateCount, 2U);
+    EXPECT_EQ(diagnostics.reflectionProbes[0].limit, 8U);
+    EXPECT_EQ(diagnostics.reflectionProbes[0].specularSources,
+              duct::render::IndirectLightingSource::GlobalAndLocalReflection);
+}
+
+TEST_F(ForwardLocalReflections, OverlapSamplesOnlyTheTwoSmallestHighestPriorityBoxes) {
+    ASSERT_TRUE(PrepareLocal().IsOk());
+    ASSERT_TRUE(
+        AddProbe("red.ductreflection", 1, {-.5F, -.5F, -.5F}, {.5F, .5F, .5F}, {}, .1F, -2).IsOk());
+    ASSERT_TRUE(
+        AddProbe("green.ductreflection", 2, {-.75F, -.75F, -.75F}, {.75F, .75F, .75F}, {}, .1F, -2)
+            .IsOk());
+    ASSERT_TRUE(
+        AddProbe("directions.ductreflection", 3, {-1, -1, -1}, {1, 1, 1}, {}, .1F, -2).IsOk());
+    auto image = Capture(duct::render::IndirectLightingView::IndirectOnly);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    ExpectRgb(image.Unwrap(), 64, 64, {.5F, .5F, 0});
+    scene_->world.ForEachEntityWith<duct::scene::ReflectionProbe>([](auto, auto& probe) {
+        if (probe.reflection.assetId.lo == 1)
+            probe.priority = -1;
+    });
+    image = Capture(duct::render::IndirectLightingView::IndirectOnly);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    ExpectRgb(image.Unwrap(), 64, 64, {1, 0, 0});
+}
+
+TEST_F(ForwardLocalReflections, BoxParallaxUsesCapturePositionToAlignDirectionFaces) {
+    ASSERT_TRUE(PrepareLocal().IsOk());
+    auto added =
+        AddProbe("directions.ductreflection", 1, {-1, -1, -.1F}, {1, 1, .1F}, {-.9F, 0, 0}, 0);
+    ASSERT_TRUE(added.IsOk());
+    auto image = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    ExpectRgb(image.Unwrap(), 64, 64,
+              {1, 0, 0}); // Corrected ray hits +X, not the uncorrected blue +Z.
+    scene_->world.TryGetComponent<duct::scene::ReflectionProbe>(added.Unwrap())->capturePosition.x =
+        .9F;
+    image = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    ExpectRgb(image.Unwrap(), 64, 64, {0, 1, 1}); // -X is cyan.
+}
+
+TEST_F(ForwardLocalReflections, RoughnessUsesKnownMipColorsWithExplicitLod) {
+    for (const auto roughness : {.045F, .5F, 1.0F}) {
+        ASSERT_TRUE(PrepareLocal(roughness).IsOk());
+        ASSERT_TRUE(AddProbe("roughness.ductreflection", 1).IsOk());
+        auto image = Capture(duct::render::IndirectLightingView::Normal);
+        ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+        const float3 expected = roughness == .045F ? float3{.91F, .09F, 0}
+                                : roughness == .5F ? float3{0, 1, 0}
+                                                   : float3{0, 0, 1};
+        ExpectRgb(image.Unwrap(), 64, 64, expected);
+        ASSERT_TRUE(scene_->Shutdown().IsOk());
+    }
+}
+
+TEST_F(ForwardLocalReflections, LocalSpecularLeavesGlobalDiffuseIrradianceUnchanged) {
+    ASSERT_TRUE(PrepareLocal(.5F, DUCT_SHADER_DIR, 0, true).IsOk());
+    ASSERT_TRUE(AddProbe("red.ductreflection", 1).IsOk());
+    auto image = Capture(duct::render::IndirectLightingView::IndirectOnly);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    ExpectRgb(image.Unwrap(), 64, 64, {.04F, .96F * 3.140625F / 3.14159265359F, 0});
+}
+
+TEST_F(ForwardLocalReflections, ShadowedProfileAndItsDiagnosticVariantKeepLocalSpecular) {
+    ASSERT_TRUE(PrepareLocal().IsOk());
+    ASSERT_TRUE(AddProbe("red.ductreflection", 1).IsOk());
+    auto light = scene_->scene.CreateEntity();
+    ASSERT_TRUE(light.IsOk());
+    auto added = scene_->world.AddComponent<duct::scene::DirectionalLight>(light.Unwrap());
+    ASSERT_TRUE(added.IsOk());
+    added.Unwrap().get().castsShadow = true;
+    added.Unwrap().get().intensity = 0;
+    for (const auto mode : {duct::render::IndirectLightingView::Normal,
+                            duct::render::IndirectLightingView::IndirectOnly}) {
+        auto image = Capture(mode);
+        ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+        ExpectRgb(image.Unwrap(), 64, 64, {1, 0, 0});
+    }
+}
+
+TEST_F(ForwardLocalReflections, RepeatedFramesReuseResidencyAndClearingReferenceAllowsUnload) {
+    ASSERT_TRUE(PrepareLocal().IsOk());
+    auto added = AddProbe("red.ductreflection", 1);
+    ASSERT_TRUE(added.IsOk());
+    for (int i = 0; i < 4; ++i)
+        ASSERT_TRUE(Capture(duct::render::IndirectLightingView::Normal).IsOk());
+    const auto before = setup_->context.gpuRuntime->CaptureLedgerSnapshot();
+    const auto resident = scene_->runtime->GetFrameDiagnostics().residency.current;
+    EXPECT_EQ(resident.environmentCount, 2U);
+    for (int i = 0; i < 6; ++i) {
+        auto image = Capture(duct::render::IndirectLightingView::Normal);
+        ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+        ExpectRgb(image.Unwrap(), 64, 64, {1, 0, 0});
+    }
+    const auto after = setup_->context.gpuRuntime->CaptureLedgerSnapshot();
+    EXPECT_EQ(after.runtimeAllocationLiveCount, before.runtimeAllocationLiveCount);
+    EXPECT_EQ(after.descriptorLiveCount, before.descriptorLiveCount);
+    EXPECT_EQ(scene_->runtime->GetFrameDiagnostics().residency.current.environmentBytes,
+              resident.environmentBytes);
+    auto* probe = scene_->world.TryGetComponent<duct::scene::ReflectionProbe>(added.Unwrap());
+    probe->reflection = {};
+    auto handle = scene_->resources.FindLoaded<duct::resource::ReflectionProbeResource>(
+        "/reflection/1.ductreflection");
+    ASSERT_TRUE(handle.IsOk());
+    ASSERT_TRUE(scene_->resources.Unload(handle.Unwrap()).IsOk());
+    auto cleared = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(cleared.IsOk()) << cleared.GetError().Message();
+    ExpectRgb(cleared.Unwrap(), 64, 64, {0, 0, 1});
+    EXPECT_EQ(scene_->runtime->GetFrameDiagnostics().residency.current.environmentCount, 1U);
+}
+
+TEST_F(ForwardLocalReflections, LazyProfileOutlivesTheCreationShaderLibrary) {
+    ASSERT_TRUE(PrepareLocal().IsOk());
+    scene_->shaderLibrary.reset();
+    ASSERT_TRUE(AddProbe("red.ductreflection", 1).IsOk());
+    auto image = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    ExpectRgb(image.Unwrap(), 64, 64, {1, 0, 0});
+}
+
+TEST_F(ForwardLocalReflections, NotBakedDoesNotChangeAnyPixel) {
+    ASSERT_TRUE(PrepareLocal().IsOk());
+    auto before = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(before.IsOk());
+    auto entity = scene_->scene.CreateEntity();
+    ASSERT_TRUE(entity.IsOk());
+    ASSERT_TRUE(scene_->world.AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap()).IsOk());
+    auto after = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(after.IsOk()) << after.GetError().Message();
+    EXPECT_EQ(before.Unwrap().pixels, after.Unwrap().pixels);
+    EXPECT_TRUE(scene_->runtime->GetFrameDiagnostics().reflectionProbes.empty());
+}
+
+TEST_F(ForwardLocalReflections, GlobalOnlyMatchesRetainedBaselineShaderPackages) {
+    const auto baseline = duct::tests::rendering::detail::ReadEnvironmentVariable(
+        "DUCT_INDIRECT_BASELINE_SHADER_ROOT");
+    ASSERT_TRUE(baseline.IsOk());
+    if (!baseline.Unwrap())
+        GTEST_SKIP()
+            << "Set DUCT_INDIRECT_BASELINE_SHADER_ROOT to the pre-change shader package root";
+    ASSERT_TRUE(PrepareLocal(.5F, *baseline.Unwrap()).IsOk());
+    auto before = Capture(duct::render::IndirectLightingView::Normal);
+    auto repeat = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(before.IsOk());
+    ASSERT_TRUE(repeat.IsOk());
+    EXPECT_EQ(before.Unwrap().pixels, repeat.Unwrap().pixels);
+    ASSERT_TRUE(scene_->Shutdown().IsOk());
+    ASSERT_TRUE(PrepareLocal().IsOk());
+    auto after = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(after.IsOk()) << after.GetError().Message();
+    EXPECT_EQ(before.Unwrap().pixels, after.Unwrap().pixels);
 }
 
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)

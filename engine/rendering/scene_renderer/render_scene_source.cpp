@@ -483,6 +483,11 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.scene.lighting = lightingResult.Unwrap().get();
         frame.scene.environment = std::move(environment).Unwrap();
         frame.scene.extraction = extractionMetrics;
+        DUCT_TRY_ASSIGN(frame.scene.reflectionProbes,
+                        ExtractReflectionProbes(*world.world, *impl_->services.assetRegistry,
+                                                *impl_->services.resourceRegistry));
+        frame.view.reflectionProbes =
+            SelectViewReflectionProbes(frame.scene.reflectionProbes, viewData.cameraPosition);
         frame.view.camera = viewData;
         frame.view.worldId = request.worldId;
         frame.view.outputId = request.outputId;

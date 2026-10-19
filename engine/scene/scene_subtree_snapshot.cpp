@@ -8,6 +8,7 @@
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/velocity.h"
 #include "engine/scene/transform_dirty.h"
@@ -216,6 +217,25 @@ auto SceneSnapshotOperations::RegisterDefaultSnapshotCodecs(
     DUCT_TRY(RegisterCopyableSnapshotCodecs(codecs));
     DUCT_TRY(RegisterMeshRendererSnapshotCodec(codecs));
     DUCT_TRY(RegisterEnvironmentSnapshotCodec(codecs));
+    DUCT_TRY((codecs.Register<ReflectionProbe, ReflectionProbe>(
+        "duct::scene::ReflectionProbe",
+        [](const ReflectionProbe& value) -> Result<ReflectionProbe> {
+            auto snapshot = value;
+            snapshot.reflection.InvalidateCache();
+            return Result<ReflectionProbe>::Ok(snapshot);
+        },
+        [](ecs::World& world, Entity entity, const ReflectionProbe& snapshot) -> Result<void> {
+            auto value = snapshot;
+            value.reflection.InvalidateCache();
+            if (auto* existing = world.TryGetComponent<ReflectionProbe>(entity)) {
+                *existing = value;
+            } else {
+                auto added = world.AddComponent<ReflectionProbe>(entity, value);
+                if (added.IsErr())
+                    return Result<void>::Err(std::move(added).TakeError());
+            }
+            return Result<void>::Ok();
+        })));
     return duct::Result<void>::Ok();
 }
 
@@ -314,6 +334,7 @@ auto SceneSnapshotOperations::DefaultAccountedComponentTypes()
         duct::ecs::ComponentTypeIdOf<Velocity>(),
         duct::ecs::ComponentTypeIdOf<MeshRenderer>(),
         duct::ecs::ComponentTypeIdOf<EnvironmentComponent>(),
+        duct::ecs::ComponentTypeIdOf<ReflectionProbe>(),
     };
 }
 

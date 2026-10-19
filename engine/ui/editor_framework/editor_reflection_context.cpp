@@ -4,6 +4,7 @@
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/serialization/scene_component_persistence.h"
 
@@ -62,6 +63,12 @@ auto ReflectionContext::RegisterBuiltinComponents() -> Result<void> {
     }
     if (auto result = RegisterInspectorAccessors<scene::EnvironmentComponent>(inspectorRegistry_,
                                                                               editorRegistry_);
+        result.IsErr()) {
+        return result;
+    }
+
+    if (auto result =
+            RegisterInspectorAccessors<scene::ReflectionProbe>(inspectorRegistry_, editorRegistry_);
         result.IsErr()) {
         return result;
     }

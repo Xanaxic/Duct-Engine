@@ -6,6 +6,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/raw_data.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
 #include "engine/core/error/assert.h"
@@ -44,6 +45,7 @@ LoadQueue::LoadQueue(Registry& resources, const AssetRegistry& assets)
     RegisterDefaultLoader<MaterialResource>();
     RegisterDefaultLoader<TextureResource>();
     RegisterDefaultLoader<EnvironmentResource>();
+    RegisterDefaultLoader<ReflectionProbeResource>();
 }
 
 auto LoadQueue::Submit(LoadRequest request) -> Result<LoadTicket> {

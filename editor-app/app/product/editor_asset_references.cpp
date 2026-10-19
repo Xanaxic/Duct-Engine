@@ -9,6 +9,7 @@
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "tools/asset_database/asset_database.h"
@@ -140,7 +141,8 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
                   ErrorSubsystem::Editor));
     const std::array supported{
         scene::Transform::StaticTypeHash(), scene::MeshRenderer::StaticTypeHash(),
-        scene::DirectionalLight::StaticTypeHash(), scene::EnvironmentComponent::StaticTypeHash()};
+        scene::DirectionalLight::StaticTypeHash(), scene::EnvironmentComponent::StaticTypeHash(),
+        scene::ReflectionProbe::StaticTypeHash()};
     bool complete = true;
     registry.ForEachComponent([&](const auto& type) {
         if (std::ranges::find(supported, type.typeHash) == supported.end())
@@ -155,6 +157,7 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     DUCT_TRY(CollectComponentReferences<scene::MeshRenderer>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::DirectionalLight>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::EnvironmentComponent>(world, registry, ids));
+    DUCT_TRY(CollectComponentReferences<scene::ReflectionProbe>(world, registry, ids));
     return Result<std::vector<core::AssetId>>::Ok(std::move(ids));
 }
 

@@ -14,6 +14,7 @@
 #include "engine/rendering/scene_renderer/render_item_batch.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
 #include "engine/rendering/scene_renderer/render_metrics.h"
+#include "engine/rendering/scene_renderer/render_reflection_probes.h"
 #include "engine/resource/resource_handle.h"
 #include "engine/resource/resource_ref.h"
 
@@ -58,12 +59,14 @@ struct RenderSceneEnvironmentState {
 struct RenderSceneData {
     std::vector<RenderSceneCandidate> candidates;
     RenderLightingData lighting{};
+    std::vector<RenderReflectionProbe> reflectionProbes;
     RenderSceneEnvironmentState environment{};
     RenderMetrics extraction{};
 };
 
 struct RenderSceneView {
     RenderViewData camera{};
+    ViewReflectionProbes reflectionProbes{};
     render::WorldId worldId{};
     render::OutputId outputId{};
     render::Extent2D extent{};

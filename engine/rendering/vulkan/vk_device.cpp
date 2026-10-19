@@ -314,6 +314,12 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                 .maxSamplerAnisotropy = physicalInfo.features.samplerAnisotropy
                                             ? physicalInfo.properties.limits.maxSamplerAnisotropy
                                             : 1.0F,
+                .maxFragmentSamplers =
+                    std::min(physicalInfo.properties.limits.maxPerStageDescriptorSamplers,
+                             physicalInfo.properties.limits.maxDescriptorSetSamplers),
+                .maxFragmentSampledImages =
+                    std::min(physicalInfo.properties.limits.maxPerStageDescriptorSampledImages,
+                             physicalInfo.properties.limits.maxDescriptorSetSampledImages),
                 .timestampValidBits = timestampBits,
                 .timestampQueries = timestampBits != 0,
             },

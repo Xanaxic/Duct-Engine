@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/rendering/render_core/residency_metrics.h"
 
 #include "engine/core/error/result.h"
@@ -104,6 +105,7 @@ struct CreateOptions {
 };
 
 struct FrameDiagnostics {
+    std::vector<render::ReflectionProbeViewDiagnostics> reflectionProbes;
     std::size_t allowedNoEnvironmentUseCount = 0;
     std::size_t preparedGeometryCount = 0;
     render::ObjectMaskFrameDiagnostics objectMask{};

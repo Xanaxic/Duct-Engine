@@ -41,6 +41,7 @@ namespace {
 ToRuntimeDiagnostics(const render_pipeline_forward::PipelineFrameDiagnostics& diagnostics) noexcept
     -> render_runtime::FrameDiagnostics {
     return render_runtime::FrameDiagnostics{
+        .reflectionProbes = diagnostics.reflectionProbes,
         .allowedNoEnvironmentUseCount = diagnostics.allowedNoEnvironmentUseCount,
         .preparedGeometryCount = diagnostics.preparedGeometryCount,
         .objectMask = diagnostics.objectMask,

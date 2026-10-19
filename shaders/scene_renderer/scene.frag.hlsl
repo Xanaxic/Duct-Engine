@@ -22,6 +22,11 @@ SamplerState occlusionSampler : register(s5, space1);
 
 cbuffer EnvironmentUniforms : register(b0, space2) {
     float4 environmentParams;
+#ifdef DUCT_LOCAL_REFLECTIONS
+    float4 probeBoxMinBlend[8];
+    float4 probeBoxMaxLod[8];
+    float4 probeCapturePriority[8];
+#endif
 };
 
 TextureCube environmentCubemap : register(t1, space2);
@@ -86,6 +91,47 @@ float2 TransformUv(PixelInput input, uint slot) {
     return float2(dot(textureUvRows[slot * 2].xyz, uv),
                   dot(textureUvRows[slot * 2 + 1].xyz, uv));
 }
+
+
+#ifdef DUCT_LOCAL_REFLECTIONS
+TextureCube reflectionProbe0 : register(t5, space2);
+SamplerState reflectionProbeSampler0 : register(s5, space2);
+TextureCube reflectionProbe1 : register(t6, space2);
+SamplerState reflectionProbeSampler1 : register(s6, space2);
+TextureCube reflectionProbe2 : register(t7, space2);
+SamplerState reflectionProbeSampler2 : register(s7, space2);
+TextureCube reflectionProbe3 : register(t8, space2);
+SamplerState reflectionProbeSampler3 : register(s8, space2);
+TextureCube reflectionProbe4 : register(t9, space2);
+SamplerState reflectionProbeSampler4 : register(s9, space2);
+TextureCube reflectionProbe5 : register(t10, space2);
+SamplerState reflectionProbeSampler5 : register(s10, space2);
+TextureCube reflectionProbe6 : register(t11, space2);
+SamplerState reflectionProbeSampler6 : register(s11, space2);
+TextureCube reflectionProbe7 : register(t12, space2);
+SamplerState reflectionProbeSampler7 : register(s12, space2);
+float3 SampleReflectionProbe(int slot, float3 ray, float lod) {
+    switch (slot) {
+    case 0: return reflectionProbe0.SampleLevel(reflectionProbeSampler0, ray, lod).rgb;
+    case 1: return reflectionProbe1.SampleLevel(reflectionProbeSampler1, ray, lod).rgb;
+    case 2: return reflectionProbe2.SampleLevel(reflectionProbeSampler2, ray, lod).rgb;
+    case 3: return reflectionProbe3.SampleLevel(reflectionProbeSampler3, ray, lod).rgb;
+    case 4: return reflectionProbe4.SampleLevel(reflectionProbeSampler4, ray, lod).rgb;
+    case 5: return reflectionProbe5.SampleLevel(reflectionProbeSampler5, ray, lod).rgb;
+    case 6: return reflectionProbe6.SampleLevel(reflectionProbeSampler6, ray, lod).rgb;
+    case 7: return reflectionProbe7.SampleLevel(reflectionProbeSampler7, ray, lod).rgb;
+    }
+    return float3(0.0, 0.0, 0.0);
+}
+#define DUCT_PROBE_MIN(i) probeBoxMinBlend[i]
+#define DUCT_PROBE_MAX(i) probeBoxMaxLod[i]
+#define DUCT_PROBE_CAPTURE(i) probeCapturePriority[i]
+#define DUCT_PROBE_PRIORITY(i) asint(probeCapturePriority[i].w)
+#define DUCT_PROBE_GLOBAL_AVAILABLE (environmentParams.w > 0.0)
+#define DUCT_PROBE_MASK uint(environmentParams.y)
+#define DUCT_PROBE_COUNT int(environmentParams.z)
+#define DUCT_PROBE_SAMPLE(slot, ray, lod) SampleReflectionProbe(slot, ray, lod)
+#endif
 
 #define DUCT_INDIRECT_FLOAT3 float3
 #define DUCT_INDIRECT_IRRADIANCE(n) irradianceCubemap.Sample(irradianceSampler, n).rgb
@@ -171,6 +217,9 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
         const float3 kD = (1.0.xxx - kS) * (1.0 - metallic);
 
         const IndirectLightingSample indirect = QueryIndirectLighting(
+            #ifdef DUCT_LOCAL_REFLECTIONS
+            input.worldPosition,
+#endif
             normal, reflect(-viewDir, normal), roughness, environmentParams.x, true);
         const float3 irradiance = indirect.irradiance;
         const float3 diffuse = irradiance * albedo / kPi;
@@ -179,7 +228,11 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
         const float2 brdf = brdfLutTexture.Sample(brdfLutSampler, float2(nDotV, roughness)).rg;
         const float3 specular = prefiltered * (f * brdf.x + brdf.y);
 
+#ifdef DUCT_LOCAL_REFLECTIONS
+        ambient = DUCT_PROBE_GLOBAL_AVAILABLE ? kD * diffuse + specular : albedo * ambientStrength + specular;
+#else
         ambient = kD * diffuse + specular;
+#endif
     }
 
     const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, TransformUv(input, 4)).r, metallicRoughnessPadding.z);

@@ -12,9 +12,11 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <utility>
 
@@ -72,6 +74,32 @@ TEST(EditorReflectionContext, ResolvesCameraInstanceEndToEnd) {
     float farValue = 0.0F;
     ASSERT_TRUE(farProp->CopyValue(view.Unwrap().instance, &farValue).IsOk());
     EXPECT_FLOAT_EQ(farValue, 250.0F);
+}
+
+TEST(EditorReflectionContext, ReflectionProbeUsesExistingAutomaticPropertyAccessors) {
+    auto context = ReflectionContext::Create().Unwrap();
+    const auto type = scene::ReflectionProbe::StaticTypeHash();
+    EXPECT_TRUE(context.Inspector().Contains(type));
+    EXPECT_TRUE(context.Editors().Contains(type));
+    auto description = context.Types().GetComponentType(type);
+    ASSERT_TRUE(description.IsOk());
+    const auto& properties = description.Unwrap().get().properties;
+    ASSERT_EQ(properties.size(), 6U);
+    ecs::World world;
+    const auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::ReflectionProbe>(entity).IsOk());
+    auto view = context.Inspector().GetInstance(world, entity, type);
+    ASSERT_TRUE(view.IsOk());
+    ASSERT_TRUE(view.Unwrap().IsPresent());
+    const auto asset = std::find_if(properties.begin(), properties.end(), [](const auto& property) {
+        return property.name == "reflection";
+    });
+    ASSERT_NE(asset, properties.end());
+    EXPECT_EQ(asset->type, core::PropertyType::AssetId);
+    EXPECT_EQ(asset->access.kind, core::PropertyAccessKind::Callback);
+    core::AssetId value;
+    ASSERT_TRUE(asset->CopyValue(view.Unwrap().instance, &value).IsOk());
+    EXPECT_TRUE(value.IsNull());
 }
 
 TEST(EditorReflectionContext, MovePreservesRegistrations) {

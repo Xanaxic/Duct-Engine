@@ -5,11 +5,25 @@ struct IndirectLightingSample {
     DUCT_INDIRECT_FLOAT3 specularRadiance;
     float coverage;
     uint source;
+#ifdef DUCT_LOCAL_REFLECTIONS
+    uint specularSource;
+#endif
 };
 
-IndirectLightingSample QueryIndirectLighting(DUCT_INDIRECT_FLOAT3 normal,
+#ifdef DUCT_LOCAL_REFLECTIONS
+#include "reflection_probes.inc"
+#endif
+
+IndirectLightingSample QueryIndirectLighting(
+#ifdef DUCT_LOCAL_REFLECTIONS
+                                            DUCT_INDIRECT_FLOAT3 worldPosition,
+#endif
+                                            DUCT_INDIRECT_FLOAT3 normal,
                                             DUCT_INDIRECT_FLOAT3 reflection,
                                             float roughness, float maxLod, bool available) {
+#ifdef DUCT_LOCAL_REFLECTIONS
+    available = available && DUCT_PROBE_GLOBAL_AVAILABLE;
+#endif
     const uint kIndirectSourceNone = 0u;
     const uint kIndirectSourceGlobalEnvironment = 1u;
     IndirectLightingSample result;
@@ -17,11 +31,34 @@ IndirectLightingSample QueryIndirectLighting(DUCT_INDIRECT_FLOAT3 normal,
     result.specularRadiance = DUCT_INDIRECT_FLOAT3(0.0, 0.0, 0.0);
     result.coverage = available ? 1.0 : 0.0;
     result.source = available ? kIndirectSourceGlobalEnvironment : kIndirectSourceNone;
+#ifdef DUCT_LOCAL_REFLECTIONS
+    result.specularSource = result.source;
+#endif
     if (available) {
         result.irradiance = DUCT_INDIRECT_IRRADIANCE(normal);
         float lod = clamp(roughness * maxLod, 0.0, maxLod);
         result.specularRadiance = DUCT_INDIRECT_SPECULAR(reflection, lod);
     }
+#ifdef DUCT_LOCAL_REFLECTIONS
+    LocalReflectionWeights weights = SelectLocalReflectionWeights(worldPosition, DUCT_PROBE_MASK,
+                                                                   DUCT_PROBE_COUNT);
+    if (weights.firstWeight > 0.0 || weights.secondWeight > 0.0) {
+        result.specularRadiance *= weights.globalWeight;
+        if (weights.firstWeight > 0.0) {
+            int slot = weights.first;
+            result.specularRadiance += weights.firstWeight * DUCT_PROBE_SAMPLE(slot,
+                ReflectionParallaxDirection(worldPosition, reflection, slot),
+                roughness * DUCT_PROBE_MAX(slot).w);
+        }
+        if (weights.secondWeight > 0.0) {
+            int slot = weights.second;
+            result.specularRadiance += weights.secondWeight * DUCT_PROBE_SAMPLE(slot,
+                ReflectionParallaxDirection(worldPosition, reflection, slot),
+                roughness * DUCT_PROBE_MAX(slot).w);
+        }
+        result.specularSource = weights.globalWeight > 0.0 && available ? 3u : 2u;
+    }
+#endif
     return result;
 }
 

@@ -1,6 +1,9 @@
 #include "engine/rendering/pipelines/forward/forward_environment.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -9,7 +12,9 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include <bit>
 
 #include <string>
 #include <utility>
@@ -57,7 +62,7 @@ auto ResolveEnvironmentBindGroup(resource::AssetRegistry& assets, resource::Regi
                                  resource::Handle<resource::EnvironmentResource> environmentHandle,
                                  std::string_view label,
                                  render_residency::UploadTransaction* upload)
-    -> Result<rhi::BindGroupHandle> {
+    -> Result<const render_residency::EnvironmentRecord*> {
     auto environmentResult = resources.Get(environmentHandle);
     if (environmentResult.IsErr()) {
         return duct::PropagateError(std::move(environmentResult).TakeError(),
@@ -66,7 +71,8 @@ auto ResolveEnvironmentBindGroup(resource::AssetRegistry& assets, resource::Regi
 
     auto brdfHandleResult = EnsureBrdfLutLoaded(assets, resources, brdfLutHandle);
     if (brdfHandleResult.IsErr()) {
-        return Result<rhi::BindGroupHandle>::Err(std::move(brdfHandleResult).TakeError());
+        return Result<const render_residency::EnvironmentRecord*>::Err(
+            std::move(brdfHandleResult).TakeError());
     }
     auto brdfResourceResult = resources.Get(brdfHandleResult.Unwrap());
     if (brdfResourceResult.IsErr()) {
@@ -93,15 +99,18 @@ auto ResolveEnvironmentBindGroup(resource::AssetRegistry& assets, resource::Regi
         return duct::PropagateError(std::move(environmentEntryResult).TakeError(),
                                     std::string(label) + " GPU upload failed");
     }
-    return Result<rhi::BindGroupHandle>::Ok(environmentEntryResult.Unwrap().get().bindGroup);
+    return Result<const render_residency::EnvironmentRecord*>::Ok(
+        &environmentEntryResult.Unwrap().get());
 }
 
 } // namespace
 
-auto Environment::Create(rhi::Device& device, const shader::PipelineLayoutDescriptor& sceneLayout)
+auto Environment::Create(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
+                         const shader::PipelineLayoutDescriptor& sceneLayout)
     -> Result<std::unique_ptr<Environment>> {
     auto environment = std::unique_ptr<Environment>(new Environment());
     environment->device_ = &device;
+    environment->gpuRuntime_ = &gpuRuntime;
 
     auto groupResult = FindLayoutGroup(sceneLayout, "Environment");
     if (groupResult.IsErr()) {
@@ -123,6 +132,26 @@ Environment::~Environment() {
 }
 
 void Environment::Destroy() noexcept {
+    if (device_ && gpuRuntime_) {
+        for (auto& [output, slots] : localBindings_)
+            for (auto& slot : slots)
+                for (auto& [mask, binding] : slot) {
+                    auto retire = [](Result<void> result) {
+                        if (result.IsErr())
+                            Fatal("ForwardEnvironment", result.GetError().Message());
+                    };
+                    if (!device_->IsDeviceLost() && binding.bindGroup.IsValid())
+                        retire(gpu_runtime::RetireAfterCompletedWork(
+                            *gpuRuntime_, binding.bindGroup, "local_reflection_binding_destroy"));
+                    if (!device_->IsDeviceLost() && binding.ubo.IsValid())
+                        retire(gpu_runtime::RetireAfterCompletedWork(
+                            *gpuRuntime_, binding.ubo, "local_reflection_uniforms_destroy"));
+                }
+        localBindings_.clear();
+        if (!device_->IsDeviceLost())
+            device_->DestroyBindGroupLayout(localLayout_);
+        localLayout_.Reset();
+    }
     if (resourceRegistry_ != nullptr && !brdfLutHandle_.IsNull()) {
         (void)resourceRegistry_->Unload<resource::TextureResource>(brdfLutHandle_);
         brdfLutHandle_ = {};
@@ -179,27 +208,161 @@ auto Environment::ValidateAdmission(const scene_renderer::RenderSceneEnvironment
 auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& environment,
                           resource::AssetRegistry& assets, resource::Registry& resources,
                           render_residency::Manager& residency,
-                          render_residency::UploadTransaction* upload)
+                          render_residency::UploadTransaction* upload,
+                          const scene_renderer::ViewReflectionProbes& probes)
     -> Result<PreparedEnvironment> {
     resourceRegistry_ = &resources;
+    const render_residency::EnvironmentRecord* global = nullptr;
     if (!environment.resolvedHandle.IsNull()) {
-        auto bindGroupResult =
-            ResolveEnvironmentBindGroup(assets, resources, residency, brdfLutHandle_,
-                                        environment.resolvedHandle, "Forward environment", upload);
-        if (bindGroupResult.IsErr()) {
-            return Result<PreparedEnvironment>::Err(std::move(bindGroupResult).TakeError());
+        DUCT_TRY_ASSIGN(global, ResolveEnvironmentBindGroup(
+                                    assets, resources, residency, brdfLutHandle_,
+                                    environment.resolvedHandle, "Forward environment", upload));
+    } else {
+        DUCT_TRY_ASSIGN(auto inert,
+                        residency.GetInertEnvironment(
+                            render_residency::EnvironmentPolicy::AllowNoEnvironment, upload));
+        global = &inert.get();
+    }
+    PreparedEnvironment result;
+    result.bindGroup = global->bindGroup;
+    result.useImageBasedLighting = !global->inert || probes.count > 0;
+    result.drawSkybox = environment.drawSkybox;
+    const render_residency::EnvironmentTexture* textures[]{
+        &global->envCubemap, &global->irradianceCubemap, &global->prefilterCubemap,
+        &global->brdfLut};
+    for (std::size_t i = 0; i < 4; ++i)
+        result.globalTextures[i] = {textures[i]->texture, textures[i]->sampler};
+    result.localUniforms.params = {global->maxPrefilterLod, 0.0F, static_cast<float>(probes.count),
+                                   global->inert ? 0.0F : 1.0F};
+    if (probes.count > 0 && global->inert) {
+        DUCT_TRY_ASSIGN(auto handle, EnsureBrdfLutLoaded(assets, resources, brdfLutHandle_));
+        DUCT_TRY_ASSIGN(auto lut, resources.Get(handle));
+        DUCT_TRY_ASSIGN(
+            auto gpu,
+            residency.GetOrUploadTexture(
+                handle, lut.get(), {.colorSpace = resource::MaterialColorSpace::Linear}, upload));
+        result.globalTextures[3].texture = gpu.get().texture;
+    }
+    for (std::uint32_t i = 0; i < render::kReflectionProbeSlots; ++i) {
+        result.localTextures[i] = result.globalTextures[2];
+        if (i >= probes.count)
+            continue;
+        const auto& probe = probes.probes[i];
+        DUCT_TRY_ASSIGN(auto cpu, resources.Get(probe.resource));
+        DUCT_TRY_ASSIGN(auto gpu,
+                        residency.GetOrUploadReflectionProbe(probe.resource, cpu.get(), upload));
+        result.localTextures[i] = {gpu.get().cubemap.texture, gpu.get().cubemap.sampler};
+        const auto& lo = probe.worldBounds.min;
+        const auto& hi = probe.worldBounds.max;
+        const auto& capture = probe.capturePosition;
+        result.localUniforms.boxMinBlend[i] = {lo.x, lo.y, lo.z, probe.blendDistance};
+        result.localUniforms.boxMaxLod[i] = {hi.x, hi.y, hi.z,
+                                             static_cast<float>(cpu.get().GetDesc().mipLevels - 1)};
+        result.localUniforms.capturePriority[i] = {capture.x, capture.y, capture.z,
+                                                   std::bit_cast<float>(probe.priority)};
+    }
+    return Result<PreparedEnvironment>::Ok(result);
+}
+
+auto Environment::EnsureLocalLayout(const shader::PipelineLayoutDescriptor& sceneLayout)
+    -> Result<void> {
+    if (localLayout_.IsValid())
+        return Result<void>::Ok();
+    const auto& limits = device_->GetFeatureProfile().limits;
+    if (limits.maxFragmentSamplers < 21 || limits.maxFragmentSampledImages < 21) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Local reflection profile requires 21 fragment samplers and "
+                                 "sampled images; global-only remains supported",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto group, FindLayoutGroup(sceneLayout, "Environment"));
+    DUCT_TRY_ASSIGN(localLayout_,
+                    CreateBindGroupLayout(*device_, *group, "local_reflection_environment_layout"));
+    return Result<void>::Ok();
+}
+
+auto Environment::BindLocalDraws(const render::OutputId& output, rhi::FrameResourceContext frame,
+                                 const PreparedEnvironment& environment, GeometryDraws& draws)
+    -> Result<void> {
+    auto& slots = localBindings_[output.value];
+    if (slots.size() < frame.framesInFlight)
+        slots.resize(frame.framesInFlight);
+    auto& bindings = slots.at(frame.frameSlot);
+    const auto alignment = device_->GetFeatureProfile().limits.dynamicUniformBufferOffsetAlignment;
+    const auto range =
+        alignment > 1 ? (sizeof(LocalReflectionUniforms) + alignment - 1) / alignment * alignment
+                      : sizeof(LocalReflectionUniforms);
+    std::unordered_map<std::uint32_t, rhi::BindGroupHandle> prepared;
+    for (auto* queue : {&draws.opaque, &draws.alphaTest, &draws.transparent}) {
+        for (auto& draw : *queue) {
+            const auto mask = draw.reflectionProbeMask;
+            if (auto found = prepared.find(mask); found != prepared.end()) {
+                draw.environmentBindGroup = found->second;
+                continue;
+            }
+            auto& binding = bindings[mask];
+            if (!binding.ubo.IsValid()) {
+                DUCT_TRY_ASSIGN(binding.ubo, gpuRuntime_->CreateBuffer(
+                                                 {.size = range,
+                                                  .usage = rhi::BufferUsage::Uniform,
+                                                  .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                                  .debugName = "local_reflection_uniforms"}));
+            }
+            if (!binding.bindGroup.IsValid()) {
+                DUCT_TRY_ASSIGN(binding.bindGroup,
+                                gpuRuntime_->AllocateBindGroup(
+                                    {.layout = localLayout_,
+                                     .scope = gpu_runtime::DescriptorScope::Global,
+                                     .kind = gpu_runtime::DescriptorKind::SampledTexture,
+                                     .debugName = "local_reflection_environment"}));
+            }
+            std::array<rhi::BindGroupWrite, 13> writes{};
+            writes[0] = {.bindGroup = binding.bindGroup,
+                         .binding = 0,
+                         .type = rhi::BindingType::UniformBuffer,
+                         .buffer = {binding.ubo, 0, range}};
+            for (std::uint32_t i = 0; i < 12; ++i) {
+                writes[i + 1] = {.bindGroup = binding.bindGroup,
+                                 .binding = i + 1,
+                                 .type = rhi::BindingType::CombinedImageSampler,
+                                 .image = i < 4 ? environment.globalTextures[i]
+                                                : environment.localTextures[i - 4]};
+            }
+            DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
+            auto uniforms = environment.localUniforms;
+            uniforms.params.y = static_cast<float>(mask);
+            DUCT_TRY_ASSIGN(auto upload, gpuRuntime_->UploadBuffer(
+                                             {.dst = binding.ubo,
+                                              .data = std::as_bytes(std::span{&uniforms, 1}),
+                                              .debugName = "local_reflection_uniforms"}));
+            DUCT_TRY(gpuRuntime_->ConsumeUpload(upload));
+            draw.environmentBindGroup = binding.bindGroup;
+            prepared.emplace(mask, binding.bindGroup);
         }
-        return Result<PreparedEnvironment>::Ok({.bindGroup = bindGroupResult.Unwrap(),
-                                                .useImageBasedLighting = true,
-                                                .drawSkybox = environment.drawSkybox});
     }
-    auto inertResult = residency.GetInertEnvironment(
-        render_residency::EnvironmentPolicy::AllowNoEnvironment, upload);
-    if (inertResult.IsErr()) {
-        return duct::PropagateError(std::move(inertResult).TakeError(),
-                                    "Forward inert environment failed");
-    }
-    return Result<PreparedEnvironment>::Ok({.bindGroup = inertResult.Unwrap().get().bindGroup});
+    return Result<void>::Ok();
+}
+
+auto Environment::RetireView(const render::OutputId& output, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    const auto found = localBindings_.find(output.value);
+    if (found == localBindings_.end())
+        return Result<void>::Ok();
+    for (auto& slot : found->second)
+        for (auto& [mask, binding] : slot) {
+            if (!device_->IsDeviceLost()) {
+                if (binding.bindGroup.IsValid()) {
+                    DUCT_TRY(gpuRuntime_->RetireBindGroup(binding.bindGroup, token));
+                    binding.bindGroup.Reset();
+                }
+                if (binding.ubo.IsValid()) {
+                    DUCT_TRY(gpuRuntime_->RetireBuffer(binding.ubo, token));
+                    binding.ubo.Reset();
+                }
+            }
+        }
+    localBindings_.erase(found);
+    return Result<void>::Ok();
 }
 
 } // namespace duct::render_pipeline_forward

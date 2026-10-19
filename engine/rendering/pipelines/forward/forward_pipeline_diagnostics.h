@@ -5,12 +5,16 @@
 #include "engine/rendering/render_core/object_mask.h"
 #include "engine/rendering/scene_renderer/render_metrics.h"
 
+#include "engine/rendering/render_core/render_ids.h"
+#include "engine/rendering/render_core/render_indirect_lighting.h"
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace duct::render_pipeline_forward {
 
 struct PipelineFrameDiagnostics {
+    std::vector<render::ReflectionProbeViewDiagnostics> reflectionProbes;
     std::size_t allowedNoEnvironmentUseCount = 0;
     scene_renderer::RenderMetrics extraction{};
     std::size_t fallbackTextureUseCount = 0;

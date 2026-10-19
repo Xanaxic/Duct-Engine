@@ -23,6 +23,8 @@ add_library(duct_scene_renderer STATIC
     render_scene_frame.h
     render_scene_source.h
     render_scene_source.cpp
+    render_reflection_probes.h
+    render_reflection_probes.cpp
     scene_renderer.h
     scene_renderer.cpp
 )
@@ -73,6 +75,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_scene_frame.h
     render_scene_source.h
     render_scene_source.cpp
+    render_reflection_probes.h
+    render_reflection_probes.cpp
     scene_renderer.h
     scene_renderer.cpp
 )

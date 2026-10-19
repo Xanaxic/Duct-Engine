@@ -10,6 +10,7 @@
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/rendering/scene_renderer/render_item.h"
+#include "engine/rendering/scene_renderer/render_reflection_probes.h"
 #include "engine/rendering/shader_system/shader_types.h"
 
 #include <array>
@@ -66,6 +67,8 @@ struct DrawCommand {
     math::float4x4 model = math::float4x4::Identity();
     rhi::BindGroupHandle materialBindGroup{};
     rhi::PipelineHandle pipeline{};
+    std::uint32_t reflectionProbeMask = 0;
+    rhi::BindGroupHandle environmentBindGroup{};
 };
 #if defined(_MSC_VER)
 #pragma warning(pop)
@@ -94,7 +97,8 @@ class GeometryPass final {
            rhi::BindGroupLayoutHandle materialLayout, rhi::BindGroupLayoutHandle environmentLayout,
            rhi::Format colorFormat, rhi::Format depthFormat,
            std::span<const shader::PushConstantRange> pushConstants,
-           const shader::Library& shaderLibrary) -> Result<std::unique_ptr<GeometryPass>>;
+           const shader::Library& shaderLibrary, bool localReflections = false)
+        -> Result<std::unique_ptr<GeometryPass>>;
 
     ~GeometryPass();
 
@@ -119,8 +123,8 @@ class GeometryPass final {
             resource::Registry& resources, render_residency::Manager& residency,
             PipelineFrameDiagnostics& diagnostics, render_residency::UploadTransaction* upload,
             std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false,
-            render::IndirectLightingView indirectView = render::IndirectLightingView::Normal)
-        -> Result<void>;
+            render::IndirectLightingView indirectView = render::IndirectLightingView::Normal,
+            const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr) -> Result<void>;
 
     [[nodiscard]] auto RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                                 const GeometryDraws& draws,

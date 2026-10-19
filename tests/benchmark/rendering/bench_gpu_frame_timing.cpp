@@ -21,12 +21,14 @@
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/viewport.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "gltf_sample_manifest_data.h"
 #include "tests/benchmark/rendering/frame_timing_statistics.h"
 #include "tests/benchmark/rendering/gpu_benchmark_content.h"
+#include "tests/shared/reflection_probe_fixture.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/material_asset_output.h"
@@ -56,11 +58,13 @@ struct Options {
     std::string backend = "vulkan";
     std::string sample = "DamagedHelmet";
     bool shadows = false;
+    bool localReflections = false;
     std::uint32_t width = 1920;
     std::uint32_t height = 1080;
     std::uint32_t warmupFrames = 120;
     std::uint32_t frames = 600;
     std::filesystem::path output = "gpu_frame_timing.csv";
+    std::filesystem::path shaderRoot;
 };
 
 auto ParseOptions(int argc, char** argv) -> Result<Options> {
@@ -84,6 +88,15 @@ auto ParseOptions(int argc, char** argv) -> Result<Options> {
                                             ErrorSubsystem::Rendering);
             }
             result.shadows = value == "on";
+        } else if (key == "--reflection-probes") {
+            if (value != "none" && value != "two-boxes") {
+                return Result<Options>::Err(ErrorCode::InvalidData,
+                                            "--reflection-probes requires none or two-boxes",
+                                            ErrorSubsystem::Rendering);
+            }
+            result.localReflections = value == "two-boxes";
+        } else if (key == "--shader-root") {
+            result.shaderRoot = argv[index + 1];
         } else if (key == "--out") {
             result.output = argv[index + 1];
         } else if (key == "--sample") {
@@ -271,6 +284,35 @@ auto PopulateScene(app::EngineContext& context, const Content& content,
     return Result<void>::Ok();
 }
 
+auto AddReflectionBoxes(app::EngineContext& context, const Content& content) -> Result<void> {
+    const auto extent = content.radius / 3.0F;
+    for (std::uint64_t i = 0; i < 2; ++i) {
+        DUCT_TRY_ASSIGN(auto cube, tests::ReadReflectionProbeFixture(
+                                       i == 0 ? "red.ductreflection" : "green.ductreflection"));
+        const auto path = "/benchmark/reflection_" + std::to_string(i) + ".ductreflection";
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto handle,
+                        context.resourceRegistry->RegisterLoaded<resource::ReflectionProbeResource>(
+                            path, std::move(cube)));
+        const core::AssetId id{0x6b45ad90, i + 1};
+        DUCT_TRY(context.assetRegistry->RegisterAsset(
+            id, path, resource::Traits<resource::ReflectionProbeResource>::GetTypeHash()));
+        DUCT_TRY_ASSIGN(auto entity, context.sceneWorld->CreateEntityWithId({0x6b45ad91, i + 1}));
+        DUCT_TRY_ASSIGN(auto component,
+                        context.world->AddComponent<scene::ReflectionProbe>(entity));
+        auto& probe = component.get();
+        probe.boxMin = content.center - math::float3{extent, extent, extent};
+        probe.boxMax = content.center + math::float3{extent, extent, extent};
+        if (i == 0)
+            probe.boxMax.x = content.center.x;
+        else
+            probe.boxMin.x = content.center.x;
+        probe.capturePosition = (probe.boxMin + probe.boxMax) * .5F;
+        probe.blendDistance = extent * .1F;
+        probe.reflection.assetId = id;
+    }
+    return Result<void>::Ok();
+}
+
 auto SetOrbitCamera(SceneServices& services, const Content& content, std::uint32_t frame)
     -> Result<void> {
     // A 600-frame measured run covers exactly one orbit, independent of wall-clock pacing.
@@ -339,6 +381,7 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows) -> Resul
         << 'x' << options.height << " frames=" << options.frames
         << " shadows=" << (options.shadows ? "on" : "off") << " warmup=" << options.warmupFrames
         << '\n'
+        << "Reflection probes: " << (options.localReflections ? "two-boxes" : "none") << '\n'
         << "Scene: " << options.sample
         << " + DirectionalLight + kiara_1_dawn; fixed 600-frame orbit.\n"
         << "Requested present mode=Immediate; actual present mode=Immediate.\n"
@@ -405,6 +448,8 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
         [&](app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
         DUCT_TRY(
             PopulateScene(context.engine, content, temporary.Path(), services, options.shadows));
+        if (options.localReflections)
+            DUCT_TRY(AddReflectionBoxes(context.engine, content));
         auto targetInfo = context.engine.rhiDevice->GetPresentationTargetInfo(
             context.engine.primaryPresentationTarget);
         if (targetInfo.IsErr()) {
@@ -433,8 +478,11 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
                                .extentPolicy = render::ViewportExtentPolicy::Fixed};
         services.world->SetSingleton<scene::Viewport>(scene::Viewport{
             static_cast<float>(options.width) / static_cast<float>(options.height)});
-        return app::SceneRenderPathAdapter::Create(
-                   context.engine, std::string(context.shaderDirectory), std::move(setup))
+        return app::SceneRenderPathAdapter::Create(context.engine,
+                                                   options.shaderRoot.empty()
+                                                       ? std::string(context.shaderDirectory)
+                                                       : options.shaderRoot.string(),
+                                                   std::move(setup))
             .AndThen([](auto path) {
                 return app::RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(path));
             });

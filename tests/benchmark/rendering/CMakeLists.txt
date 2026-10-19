@@ -35,6 +35,7 @@ if(DUCT_ENABLE_GPU_TESTS)
     target_link_libraries(duct_bench_gpu_frame_timing PRIVATE
         duct_application duct_scene duct_camera duct_resource duct_asset_importer_core duct_asset_database)
     target_compile_definitions(duct_bench_gpu_frame_timing PRIVATE
+        DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"
         DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
         DUCT_ENGINE_RESOURCE_DIR="${PROJECT_SOURCE_DIR}/resources/engine")
     duct_set_target_warnings(duct_bench_gpu_frame_timing)

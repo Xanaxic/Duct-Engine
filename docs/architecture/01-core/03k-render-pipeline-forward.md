@@ -62,7 +62,10 @@ KHR_materials_transmission 不支持，导入通过 sidecar warning 明确报告
 ## Indirect lighting query and views
 
 GLSL/HLSL share `shaders/common/indirect_lighting.inc`: the query returns linear irradiance E,
-pre-BRDF specular radiance, coverage, and source (0=None, 1=GlobalEnvironment). Coverage comes
+pre-BRDF specular radiance, global diffuse coverage/source (0=None, 1=GlobalEnvironment), and
+independent specularSource in local profiles (0=None, 1=GlobalEnvironment, 2=LocalReflection,
+3=GlobalAndLocalReflection). Global-only profiles retain the original query signature/result,
+where source identifies both E and specular. Coverage comes
 from environment availability, never RGB brightness; a valid black environment replaces constant
 ambient. With no environment, the existing explicit constant ambient fallback remains.
 The consumer uses `kD * (E * albedo / pi) + prefiltered * splitSumBRDF`; coverage/source do not
@@ -76,7 +79,7 @@ retaining emissive and the independently rendered sky. AOOnly writes the materia
 then bypasses exposure and ACES in the per-view PostChain display pass: AO=1 is white.
 IndirectOff and IndirectOnly retain the normal display transform. Tonemap parameters contain
 float exposure and uint applyDisplayTransform (8 bytes); Normal defaults to the existing transform.
-No additional textures, descriptor limits or probe selection are required. `standard_pbr` and
+The global-only path requires no additional textures, descriptor limits or probe selection. `standard_pbr` and
 `shadowed` compile the Normal expression without diagnostic branches. The fragment variants
 `indirect_debug` / `shadowed_indirect_debug` share the same query, layouts and vertex modules;
 GeometryPass lazily creates their modules/PSOs only when a diagnostic view is prepared. Its PSO
@@ -85,6 +88,56 @@ The pass retains package lookup results and owns module/PSO destruction; it does
 creation-time Library. Missing diagnostic packages leave Normal available and return their original
 lookup error only when a diagnostic view is requested. Module/PSO failures propagate through the
 existing prepare error path.
+
+## Local reflection probes
+
+`scene::ReflectionProbe` contains world-space capture position and box min/max in meters,
+priority (default 0), edge transition (default 0.5 m), and a typed reflection asset reference.
+Its default box is [-1,1] m and the reference is unassigned (NotBaked). Existing reflection-driven
+Inspector rows, scene persistence, asset-reference inspection and Play/subtree cloning carry the
+author data; no capture or bake controls are added. Resource caches are not serialized/cloned.
+An assigned missing, wrong-type or corrupt asset is an error, not NotBaked.
+
+`ReflectionProbeResource` uses the independent DRFL format 1 (`.ductreflection`), a complete
+face-major RGBA16F cube/mip chain, original capture metadata and stable source identities.
+`LoadQueue` provides its typed loader; `RenderResidency::Manager` owns cube upload, sampler,
+transaction rollback, eviction, unload and shutdown through the existing cube/mip/GPU retirement
+path. Capture, prefiltering, source-dependency population and asset transaction publication belong
+to the later bake slice. `.ductenv` remains the global environment format.
+
+`RenderSceneSource` freezes the probe list in each published frame. Per view, Ready candidates
+are limited to K=8 by descending priority, ascending capture-to-camera distance, then stable
+SceneEntityId. The selected slots are ordered by descending priority, smaller box volume, then
+SceneEntityId. Per-output diagnostics for views with Ready candidates retain actual candidate count, selected count, limit and
+available specular sources; overflow limits selection rather than rejecting author data or
+changing another view. No-candidate views emit no new diagnostic row, avoiding per-frame
+allocation/copy costs on the global-only path. With no candidates, geometry also skips probe
+bounds/mask computation. Geometry computes each draw's intersecting slot mask from world bounds.
+Global-only query specialization and its existing SPIR-V/DXIL artifacts remain unchanged;
+no-probe and NotBaked readbacks match the pre-local-profile output pixel for pixel.
+
+The pipeline owns a creation-time Library value snapshot for deferred local-profile creation;
+the Application creation Library need not outlive Create. Once GeometryPass has copied its
+packages, the snapshot is released; Shutdown also releases unused creation input.
+Lit views with Ready probes lazily use the `local_reflections` shader/layout profile (plus
+shadowed/indirect_debug combinations). The original Environment group gains eight individually
+named cube bindings 5–12; binding 0 extends the existing UBO to 400 bytes. Frame remains 192 bytes,
+model push remains 64 bytes, and no bind group is added. The shadowed profile requires 21 fragment
+samplers/images and 56 D3D12 root DWORDs. Actual Vulkan limits and D3D12 binding tier populate the
+RHI limits; profile admission runs only when local reflections are enabled. No-probe/NotBaked and
+Wireframe views keep their original layouts and admission requirements.
+
+At the acquired, retired frame slot, Environment updates each view/draw-mask binding's UBO and
+descriptors. Cubes remain residency-owned; bindings retire with their output's submission token.
+Pixels test box coverage and take only the first two members of the highest-priority covering
+set. Each raw edge weight is clamp(distance to nearest box face / transition, 0, 1), or 1 for
+zero-width hard boundaries. Local coverage is the maximum of those two weights, divided between
+them proportionally; global receives 1 minus that coverage. A zero-weight high-priority boundary
+does not admit lower-priority boxes. Box ray exit minus capture position supplies parallax-corrected
+cube directions. Static switches sample separately named cubes with textureLod/SampleLevel;
+there is no nonuniform descriptor indexing. Roughness maps linearly to the full mip range.
+Only specular radiance is replaced; diffuse E, direct, emissive and AO composition retain their
+existing semantics. No by-source diagnostic menu is added.
 
 ## Directional CSM
 

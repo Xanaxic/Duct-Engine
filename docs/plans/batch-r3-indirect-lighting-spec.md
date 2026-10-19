@@ -1,7 +1,8 @@
 # R3 间接光设计规格
 
-> 状态：已获授权实施R3a第1–2片及D13数据/出图通路；局部反射未实施；B01诊断菜单与B02已裁定，局部反射/bake UI另审。
+> 状态：R3a第1–4片和B01诊断菜单已实施；第3–4片局部反射数据/资产/采样及相关门禁完成；capture、预滤波及bake/UI不在本批。
 > 2026-10-19，源码基点 `09b790db`；本轮结果与未通过项见§6.5，不代表完整R3a通过。
+> 第3–4片起点为 `59b347ea`；该片验证记录见§6.7，仍不代表第5片烘焙/发布完成。
 > 上级依据：[样例计划](rendering-sample-scenes-plan.md) §5、§6 R3/R4/R7、R-U8/R-U11，
 > [RF-14D](batch-rf-14-lighting-shadows-gi-sky-spec.md#rf-14d-indirect--reflection-合同)。
 > 保留工作区既有R2人工验收状态改动，不保存场景、不修改其他规格，不引入新依赖、不提交。
@@ -381,14 +382,37 @@ lightmap画面；R4不提供求交/AS/RT pipeline，不能承诺光传输自动�
 
 ### 6.2 按依赖执行的切片
 
+#### 第3–4片实施合同（2026-10-19，起点59b347ea）
+
+- 基础为第1–2片的 `QueryIndirectLighting`、`IndirectLightingView` 及已有诊断 shader；
+  无已烘焙局部探针时继续使用原 global-only shader/layout，不提高原路径的设备准入要求。
+- 新资源 `duct.resource.ReflectionProbeResource`，文件扩展名 `.ductreflection`，二进制
+  little-endian、magic `DRFL`、格式版本1，不与 `.ductenv` 共用文件格式。内容为线性RGBA16F
+  cube，面序 `+X,-X,+Y,-Y,+Z,-Z`，face-major完整mip链（一直到1×1），roughness线性映射
+  到 `[0,mipCount-1]`。元数据保存原capture的世界位置、世界盒min/max（米）、priority、
+  边缘过渡宽度，以及原探针 `SceneEntityId`；资产本身的稳定身份由现有 `AssetId`/目录登记持有，
+  不由路径、内容hash或GPU handle生成。源依赖字段为源Scene的 `AssetId`、既有
+  `SourceRevision` 字符串及依赖资产 `AssetId` 列表；本片保持空，第5片冻结输入后填写。
+- 纯数据 `ReflectionProbe`：`capturePosition={0,0,0}`、`boxMin={-1,-1,-1}`、
+  `boxMax={1,1,1}`（均为米制世界坐标，不随实体Transform暗中改变）、`priority=0`、
+  `blendDistance=0.5`米、`reflection`为空资产引用。盒各轴长度须为正，数值有限，capture在盒内，
+  blendDistance非负；0表示硬边界。反射引用为空是NotBaked；显式引用不可加载则传播资产错误。
+  字段直接注册为既有自动属性行，不增加创建入口、控件或烘焙UI。
+- 每view按B02截取8槽；槽内元数据按D02的priority、小体积、稳定Scene身份排序，像素只取
+  最高priority覆盖集的前2个。每个局部原始权重为到最近盒面的距离除过渡宽度并clamp，
+  局部总覆盖为两者最大权重，按两者原始权重比例分配该覆盖，global取得剩余权重；
+  这样单盒内部完全替换，边缘平滑回global，重叠不增能，总权重恒为1。
+  capture元数据记录烘焙时输入；当前覆盖/选择以Scene组件的冻结值为准。
+
 1. **预检与阻塞切分。** 复核§7决定、当前global-only图与双后端基线，列出实际资源槽限额，完成B02
    的首版资源profile和B01的UI方案展示。未获UI批准前可以先完成纯数据、采样及出图闭环；不能宣布R3a完成。
    Embree审批不阻塞R3a。实现前先核对模块依赖，不能让engine依赖tools/editor-app。
 2. **公共语义接现有global。** 共享GLSL/HLSL间接查询，返回E/specular radiance/coverage/来源；normal
    模式保持原公式和AO行为。调试选择通过ViewRequest进入真实shader，direct/emissive分离；AO-only直接
    显示实际AO（该Sponza为1），不把结果除亮度推算。没有局部producer时global-only对照不变。
-3. **Scene/资产与提取。** 新增局部反射纯数据组件及注册/序列化/Inspector投影（UI依B01），在scene
-   renderer提取不可变capture位置/世界AABB/priority/blend宽度/资产状态。默认priority=0；按priority降序、
+3. **Scene/资产与提取。** 新增局部反射纯数据组件及注册/序列化/既有自动Inspector属性投影，在scene
+   renderer提取不可变capture位置/世界AABB/priority/blend宽度/资产状态。默认priority=0；每view先按B02
+   的priority→capture离相机距离→稳定身份截取K=8，再在这些槽内按priority降序、
    同级体积小者优先、再按稳定SceneEntityId定序，不能受ECS遍历顺序或runtime handle影响。
    未烘焙且未指定资产是正常NotBaked，暂不参与局部选择；指定坏资产须报错，不能伪装NotBaked。
 4. **首版不用非一致动态索引。** 在现有Environment bind group内添加编译期固定的、**分别命名**的
@@ -534,6 +558,22 @@ B01菜单后续按用户验图意见修订：只补SHADING/LIGHTING分组和Show
 上方b01-b02目录保留修订前证据。
 2026-10-19用户人工确认此次菜单修订通过，并明确取消补拍截图；相关532项测试和门禁通过。
 
+### 6.7 第3–4片：局部反射数据与采样（2026-10-19）
+
+起点`59b347ea`；资产格式和组件默认值先按§6.2写定，再实现。组件沿现有自动属性、Scene持久化、
+引用扫描和clone路径；提取/每view八槽/每draw bounds粗筛进入真实Forward路径。
+两后端使用静态命名cube槽、盒校正、最高priority集内top-2和global剩余权重；仅替换specular。
+未指定引用为NotBaked；显式坏引用报错。没有新增来源菜单、capture、预滤波、烘焙任务或烘焙UI。
+
+相关单元/CPU集成418项通过；两个既有Forward GPU目标原21项回归通过，最终新增10项各通过。
+shader校验、静态访问、固定clang-format、error policy、check_test_edits、archmap和diff门禁通过。
+无探针与NotBaked两后端均逐像素0差异；既有8份global/diagnostic字节码保持不变。
+1080p两盒ABBA配对新增GPU均值为Vulkan 0.004397 ms、D3D12 0.004210 ms；本片暂计D11
+预算0.005 ms，不代表完整R3或最坏全屏覆盖成本。CPU wall帧时包含等待，原始上升与计时波动一并记录。
+第5片事务/目录发布尚未实施；其资产种类扩展触及OVR-009冻结项，须另批批准stable-ID注册表转换，
+不能扩枚举或借用EnvironmentMap别名。验证记录及逐项测试修改理由：
+[第3–4片验证记录](../reference/rendering/r3a-local-reflections-verification.md)。
+
 ## 7. 决定、剩余阻塞与依赖评估
 
 ### 7.1 决定（2026-10-19，均来自用户本次裁定）
@@ -550,7 +590,7 @@ B01菜单后续按用户验图意见修订：只补SHADING/LIGHTING分组和Show
 | D08 资产/Git | **已裁定**：元数据/小fixture进Git，大可重建产物用另批准工件存储；无服务则本地bake | Sponza原图/产物始终不进Git；不擅自部署服务 |
 | D09 lightmap | **已裁定**：沿AHD方向做fixture误差对照；xatlas仅为待引入候选 | 方向编码对照通过才定数值格式；UV依赖B04，非R3a前置 |
 | D10 能量/capture | **已裁定**：明确HDRI sun与analytic sun归属，做重复计光负测；真实Forward capture冻结已发布输入并排除自身局部反射/UI | 当前HDRI太阳重复程度未量化，不能据本次截图宣称重复已修；本轮不改光照入口 |
-| D11 预算 | **已裁定**：新增总上限1/1.5/3ms（1080p/1440p/4K），仍待真实测量 | 不含AO/DDGI更新；不是已有性能成绩，超标先调查 |
+| D11 预算 | **已裁定**：新增总上限1/1.5/3ms（1080p/1440p/4K）；第3–4片1080p两盒暂计0.005ms，见§6.7 | 不含AO/DDGI更新；其余producer、覆盖场景及分辨率仍待累计测量，超标先调查 |
 | D12 预览/发布 | **已裁定，按用户修改**：后台低采样→逐步细化、完整快照、改动失效自动排队 | §6.3明确取消/过期/发布/资源退出；UI另审，不保留旧的“先只做显式bake”建议 |
 | D13 调试视图 | **已裁定**：R3a两入口共语义；off/indirect-only/AO-only，producer随真实实现加入 | UI入口/布局B01；不能以临时shader实验代替实现 |
 | D14 R4顺序 | **已裁定**：不挡R3b；确认R3c真实compute消费者才提前到R3c前 | 否则R3c后；不等于已具RT/追踪能力 |
@@ -562,7 +602,7 @@ B01菜单后续按用户验图意见修订：只补SHADING/LIGHTING分组和Show
 | 项 | 还需要什么 / 谁决定 | 阻塞的工作 |
 |---|---|---|
 | **B01 UI** | **诊断菜单已裁定**：沿ViewportText；SHADING（Lit / Wireframe）、LIGHTING（Direct Lighting / Indirect Lighting / Ambient Occlusion）。标题不可交互；按钮状态保持现状。反射体积创建/范围/capture、渐进进度/失效/取消/错误的UI仍需原型审批 | 未裁定的局部反射/bake UI；本轮可实施诊断菜单 |
-| **B02 静态资源profile** | **已裁定**：K=8个每view候选槽；超限按优先级→离相机距离→稳定SceneEntityId确定性选前K个，诊断实际候选数和上限；作者编辑只警告、不拒绝，其他view不受影响 | 本轮只更新合同，不实现局部反射；设备profile仍按下表准入 |
+| **B02 静态资源profile** | **已裁定**：K=8个每view候选槽；超限按优先级→离相机距离→稳定SceneEntityId确定性选前K个，诊断实际候选数和上限；作者编辑只警告、不拒绝，其他view不受影响 | 第3–4片执行此合同，设备profile仍按下表准入；验收状态见§6.7 |
 | **B03 Embree引入** | 用户另批准版本、features/tasking、动态/静态部署及可接受体积；评估结果见§7.3 | R3b/共用CPU baker的库接入；不挡R3a的raster/CPU预滤波 |
 | **B04 UV依赖** | R3c前核对并批准xatlas或替代；定UV映射/真实mesh格式/重导入合同 | R3c；不挡R3a/R3b |
 
@@ -570,7 +610,7 @@ B01菜单后续按用户验图意见修订：只补SHADING/LIGHTING分组和Show
 若发现能量归属需换环境/分离太阳，先报告，T1前不重烘焙现有环境。其余质量profile数值由fixture测量，
 是正常实施工作，不代表可改已裁定混合政策、轴对齐布局或重新引入旧迁移设计。
 
-#### B02决定：固定槽数K=8与确定性超限选择（用户已裁定，局部反射未实现）
+#### B02决定：固定槽数K=8与确定性超限选择（用户已裁定，第3–4片执行）
 
 2026-10-19，RTX5060Ti，Vulkan驱动616.56；原始查询在
 `build/verification/r3-indirect-lighting/r3a-query/vulkan-limits.txt`与`d3d12-limits.txt`。
@@ -603,7 +643,7 @@ K不是实际sample次数，也不是全场景probe总数；不依赖非一致�
 SceneEntityId升序排序后选前K个。诊断包含实际候选数与上限8；作者编辑时只警告，不拒绝配置，
 不回退整个view到global-only。其他view各自收集/选择，不受影响。局部体积内最多2个probe的
 覆盖与混合仍按D02；候选容量选择与最终像素混合是两个步骤。设备不满足新增局部profile的情况
-仍须明确报告，不能阻断现有global-only/诊断视图；本轮不实施该局部功能。
+仍须明确报告，不能阻断现有global-only/诊断视图；第3–4片按此准入局部功能。
 
 **B01已裁定菜单**：沿现有ViewportText外壳、行高、尺寸规则与透明度，SHADING组下为Lit、Wireframe，
 LIGHTING组下Direct Lighting（IndirectOff）、Indirect Lighting（IndirectOnly）、Ambient Occlusion（AOOnly）；

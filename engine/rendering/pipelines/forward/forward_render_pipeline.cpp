@@ -294,11 +294,12 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
     }
     instance->materialBindings_ = std::move(materialBindings).Unwrap();
 
-    auto environment = Environment::Create(rhiDevice, sceneLayout);
+    auto environment = Environment::Create(rhiDevice, *desc.device.gpuRuntime, sceneLayout);
     if (environment.IsErr()) {
         return failError(std::move(environment).TakeError());
     }
     instance->environment_ = std::move(environment).Unwrap();
+    instance->localShaderLibrary_ = std::make_unique<shader::Library>(desc.shaderLibrary);
 
     instance->targetConfig_ = FrameTargetsConfig{
         .device = desc.device.rhiDevice,
@@ -388,6 +389,8 @@ void PipelineInstance::DestroyOwners() noexcept {
     objectMaskPass_.reset();
     sky_.reset();
     geometry_.reset();
+    localGeometry_.reset();
+    localShaderLibrary_.reset();
     environment_.reset();
     materialBindings_.reset();
     postChain_.DestroyResourcesOrFatal();
@@ -411,6 +414,34 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
                                               ++residencyFrameIndex_);
     }
     return begin;
+}
+
+auto PipelineInstance::EnsureLocalGeometry() -> Result<void> {
+    if (localGeometry_)
+        return Result<void>::Ok();
+    const auto backend = device_.rhiDevice->GetBackend();
+    DUCT_TRY_ASSIGN(auto vertex,
+                    localShaderLibrary_->FindVariantStage({.shader = {"scene_renderer.forward"},
+                                                           .variant = "standard_pbr",
+                                                           .entryPoint = {"main"}},
+                                                          shader::Stage::Vertex, backend));
+    DUCT_TRY_ASSIGN(auto fragment,
+                    localShaderLibrary_->FindVariantStage({.shader = {"scene_renderer.forward"},
+                                                           .variant = "local_reflections",
+                                                           .entryPoint = {"main"}},
+                                                          shader::Stage::Fragment, backend));
+    auto reflection = vertex.reflection;
+    MergeShaderReflection(reflection, fragment.reflection);
+    const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
+    DUCT_TRY(environment_->EnsureLocalLayout(layout));
+    DUCT_TRY_ASSIGN(
+        localGeometry_,
+        GeometryPass::Create(*device_.rhiDevice, vertex, fragment, materialBindings_->FrameLayout(),
+                             materialBindings_->MaterialLayout(), environment_->LocalLayout(),
+                             targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat,
+                             layout.pushConstants, *localShaderLibrary_, true));
+    localShaderLibrary_.reset();
+    return Result<void>::Ok();
 }
 
 auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<void> {
@@ -437,6 +468,30 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.settings = settings;
         view.camera = frame.view.camera;
         view.environment = {};
+        const auto& probes = frame.view.reflectionProbes;
+        const bool localReflections =
+            probes.count > 0 && std::holds_alternative<ViewLitShading>(settings.shading);
+        if (localReflections)
+            DUCT_TRY(EnsureLocalGeometry());
+        view.geometry = localReflections ? localGeometry_.get() : geometry_.get();
+        if (probes.count > 0) {
+            frameDiagnostics_.reflectionProbes.push_back(
+                {settings.outputId, probes.candidateCount, probes.count,
+                 static_cast<std::uint32_t>(render::kReflectionProbeSlots),
+                 probes.count > 0 ? (frame.scene.environment.resolvedHandle.IsNull()
+                                         ? render::IndirectLightingSource::LocalReflection
+                                         : render::IndirectLightingSource::GlobalAndLocalReflection)
+                                  : (frame.scene.environment.resolvedHandle.IsNull()
+                                         ? render::IndirectLightingSource::None
+                                         : render::IndirectLightingSource::GlobalEnvironment)});
+        }
+        if (probes.Overflowed() && probes.candidateCount != view.lastReflectionCandidateCount) {
+            DUCT_LOG_WARN(kLogCategory,
+                          "View %s has %u reflection candidates; selecting %u (limit %u)",
+                          settings.outputId.value.c_str(), probes.candidateCount, probes.count,
+                          render::kReflectionProbeSlots);
+        }
+        view.lastReflectionCandidateCount = probes.candidateCount;
         view.shadowBindGroup.Reset();
         view.shadowsEnabled = view.camera.hasActiveCamera &&
                               frame.scene.lighting.hasDirectionalLight &&
@@ -453,9 +508,9 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             const auto& lighting = frame.scene.lighting;
             if (!materialBindings_->ShadowLayout().IsValid()) {
                 DUCT_TRY(materialBindings_->EnsureShadowLayout(
-                    shader::BuildPipelineLayoutDescriptor(geometry_->ShadowReflection())));
+                    shader::BuildPipelineLayoutDescriptor(view.geometry->ShadowReflection())));
             }
-            DUCT_TRY(geometry_->EnsureShadows(materialBindings_->ShadowLayout()));
+            DUCT_TRY(view.geometry->EnsureShadows(materialBindings_->ShadowLayout()));
             float splits[kShadowCascadeCount]{};
             float texels[kShadowCascadeCount]{};
             float ranges[kShadowCascadeCount]{};
@@ -487,12 +542,12 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                           view.shadowsEnabled ? frame.visibility.items.GetShadowCasterBounds()
                                               : std::span<const math::AABB>{},
                           view.shadows.Cascades());
-        auto geometry =
-            geometry_->Prepare(view.draws, items, view.camera.viewMatrix, *device_.assetRegistry,
-                               *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
-                               view.shadowsEnabled ? frame.visibility.items.GetShadowCasterItems()
-                                                   : std::span<const scene_renderer::RenderItem>{},
-                               view.shadowsEnabled, settings.indirectLightingView);
+        auto geometry = view.geometry->Prepare(
+            view.draws, items, view.camera.viewMatrix, *device_.assetRegistry,
+            *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
+            view.shadowsEnabled ? frame.visibility.items.GetShadowCasterItems()
+                                : std::span<const scene_renderer::RenderItem>{},
+            view.shadowsEnabled, settings.indirectLightingView, &probes);
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -507,7 +562,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         if (std::holds_alternative<ViewLitShading>(settings.shading)) {
             auto environment =
                 environment_->Prepare(frame.scene.environment, *device_.assetRegistry,
-                                      *device_.resourceRegistry, *residency_, &upload);
+                                      *device_.resourceRegistry, *residency_, &upload, probes);
             if (environment.IsErr()) {
                 ++frameDiagnostics_.hardGpuErrorCount;
                 return Result<void>::Err(std::move(environment).TakeError());
@@ -679,7 +734,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                              static_cast<float>(kShadowMapSize), 0, 1}));
                         DUCT_TRY(
                             ctx.commandList.SetScissor({0, 0, kShadowMapSize, kShadowMapSize}));
-                        return geometry_->RecordShadow(
+                        return view.geometry->RecordShadow(
                             ctx.commandList, view.draws,
                             view.shadows.Cascades()[cascade].shadowMatrix, cascade);
                     }();
@@ -755,7 +810,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             }
 
             if (const auto* wireframe = std::get_if<ViewWireframeShading>(&view.settings.shading)) {
-                auto geometryDraw = geometry_->RecordWireframe(
+                auto geometryDraw = view.geometry->RecordWireframe(
                     ctx.commandList, view.draws,
                     materialBindings_->FrameBindGroup(view.settings.outputId), wireframe->color);
                 if (geometryDraw.IsErr()) {
@@ -783,7 +838,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 }
             }
 
-            auto geometryDraw = geometry_->RecordOpaqueAndAlphaTest(
+            auto geometryDraw = view.geometry->RecordOpaqueAndAlphaTest(
                 ctx.commandList, view.draws,
                 materialBindings_->FrameBindGroup(view.settings.outputId),
                 preparedEnvironment.bindGroup, view.shadowBindGroup);
@@ -889,7 +944,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                             duct::ErrorSubsystem::Rendering));
                 }
 
-                auto transparentDraw = geometry_->RecordTransparent(
+                auto transparentDraw = view.geometry->RecordTransparent(
                     ctx.commandList, view.draws,
                     materialBindings_->FrameBindGroup(view.settings.outputId),
                     preparedEnvironment.bindGroup, view.shadowBindGroup);
@@ -1301,6 +1356,7 @@ auto PipelineInstance::RetireUnusedViews() -> Result<void> {
         if (!active) {
             DUCT_TRY(view.targets.RetireResources(*token));
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
+            DUCT_TRY(environment_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(postChain_.RetireView(view.settings.outputId, *token));
             it = views_.erase(it);
         } else {
@@ -1397,6 +1453,10 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 duct::ErrorSubsystem::Rendering);
         }
         DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
+        if (view->environment.localUniforms.params.z > 0.0F) {
+            DUCT_TRY(environment_->BindLocalDraws(view->settings.outputId, frameResource,
+                                                  view->environment, view->draws));
+        }
         if (view->shadowsEnabled) {
             std::array<rhi::TextureHandle, kShadowCascadeCount> maps{};
             for (std::size_t i = 0; i < kShadowCascadeCount; ++i) {

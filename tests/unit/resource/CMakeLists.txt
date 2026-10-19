@@ -82,7 +82,7 @@ duct_add_gtest(duct_test_texture_resource_format
 )
 
 duct_add_gtest(duct_test_environment_resource
-    SOURCES test_environment_resource.cpp
+    SOURCES test_environment_resource.cpp test_reflection_probe_resource.cpp
     LIBS duct_resource
     LABELS "unit;resource"
 )
@@ -146,4 +146,8 @@ add_custom_target(duct_test_resource
         duct_test_resource_load_request
         duct_test_resource_load_queue
         duct_test_load_plan
+)
+
+target_compile_definitions(duct_test_environment_resource PRIVATE
+    DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"
 )

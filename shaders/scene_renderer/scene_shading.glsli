@@ -18,6 +18,11 @@ layout(set = 1, binding = 5) uniform sampler2D occlusionTexture;
 
 layout(set = 2, binding = 0) uniform EnvironmentUniforms {
     vec4 params;
+#ifdef DUCT_LOCAL_REFLECTIONS
+    vec4 probeBoxMinBlend[8];
+    vec4 probeBoxMaxLod[8];
+    vec4 probeCapturePriority[8];
+#endif
 } environmentData;
 
 layout(set = 2, binding = 1) uniform samplerCube environmentCubemap;
@@ -78,6 +83,39 @@ vec2 TransformUv(int slot) {
     return vec2(dot(material.textureUvRows[slot * 2].xyz, uv),
                 dot(material.textureUvRows[slot * 2 + 1].xyz, uv));
 }
+
+
+#ifdef DUCT_LOCAL_REFLECTIONS
+layout(set = 2, binding = 5) uniform samplerCube reflectionProbe0;
+layout(set = 2, binding = 6) uniform samplerCube reflectionProbe1;
+layout(set = 2, binding = 7) uniform samplerCube reflectionProbe2;
+layout(set = 2, binding = 8) uniform samplerCube reflectionProbe3;
+layout(set = 2, binding = 9) uniform samplerCube reflectionProbe4;
+layout(set = 2, binding = 10) uniform samplerCube reflectionProbe5;
+layout(set = 2, binding = 11) uniform samplerCube reflectionProbe6;
+layout(set = 2, binding = 12) uniform samplerCube reflectionProbe7;
+vec3 SampleReflectionProbe(int slot, vec3 ray, float lod) {
+    switch (slot) {
+    case 0: return textureLod(reflectionProbe0, ray, lod).rgb;
+    case 1: return textureLod(reflectionProbe1, ray, lod).rgb;
+    case 2: return textureLod(reflectionProbe2, ray, lod).rgb;
+    case 3: return textureLod(reflectionProbe3, ray, lod).rgb;
+    case 4: return textureLod(reflectionProbe4, ray, lod).rgb;
+    case 5: return textureLod(reflectionProbe5, ray, lod).rgb;
+    case 6: return textureLod(reflectionProbe6, ray, lod).rgb;
+    case 7: return textureLod(reflectionProbe7, ray, lod).rgb;
+    }
+    return vec3(0.0, 0.0, 0.0);
+}
+#define DUCT_PROBE_MIN(i) environmentData.probeBoxMinBlend[i]
+#define DUCT_PROBE_MAX(i) environmentData.probeBoxMaxLod[i]
+#define DUCT_PROBE_CAPTURE(i) environmentData.probeCapturePriority[i]
+#define DUCT_PROBE_PRIORITY(i) floatBitsToInt(environmentData.probeCapturePriority[i].w)
+#define DUCT_PROBE_GLOBAL_AVAILABLE (environmentData.params.w > 0.0)
+#define DUCT_PROBE_MASK uint(environmentData.params.y)
+#define DUCT_PROBE_COUNT int(environmentData.params.z)
+#define DUCT_PROBE_SAMPLE(slot, ray, lod) SampleReflectionProbe(slot, ray, lod)
+#endif
 
 #define DUCT_INDIRECT_FLOAT3 vec3
 #define DUCT_INDIRECT_IRRADIANCE(n) texture(irradianceCubemap, n).rgb
@@ -161,6 +199,9 @@ void main() {
         vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
 
         IndirectLightingSample indirect = QueryIndirectLighting(
+            #ifdef DUCT_LOCAL_REFLECTIONS
+            vWorldPosition,
+#endif
             normal, reflect(-viewDir, normal), roughness, environmentData.params.x, true);
         vec3 irradiance = indirect.irradiance;
         vec3 diffuse = irradiance * albedo / kPi;
@@ -169,7 +210,11 @@ void main() {
         vec2 brdf = texture(brdfLutTexture, vec2(nDotV, roughness)).rg;
         vec3 specular = prefiltered * (f * brdf.x + brdf.y);
 
+#ifdef DUCT_LOCAL_REFLECTIONS
+        ambient = DUCT_PROBE_GLOBAL_AVAILABLE ? kD * diffuse + specular : albedo * ambientStrength + specular;
+#else
         ambient = kD * diffuse + specular;
+#endif
     }
 
     float occlusion = mix(1.0, texture(occlusionTexture, TransformUv(4)).r, material.metallicRoughnessPadding.z);

@@ -156,16 +156,26 @@ auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHand
         [&](const auto& mode) -> Result<void> {
             using Shading = std::decay_t<decltype(mode)>;
             rhi::PipelineHandle boundPipeline{};
+            rhi::BindGroupHandle boundEnvironment{};
             for (const auto& draw : draws) {
                 if constexpr (std::is_same_v<Shading, ViewLitShading>) {
                     if (boundPipeline != draw.pipeline) {
                         DUCT_TRY(commandList.SetPipeline(draw.pipeline));
                         DUCT_TRY(commandList.SetBindGroup(0, pipelineLayout, frameBindGroup));
-                        DUCT_TRY(commandList.SetBindGroup(2, pipelineLayout, environmentBindGroup));
+                        boundEnvironment.Reset();
                         if (shadowBindGroup.IsValid()) {
                             DUCT_TRY(commandList.SetBindGroup(3, pipelineLayout, shadowBindGroup));
                         }
                         boundPipeline = draw.pipeline;
+                    }
+                }
+                if constexpr (std::is_same_v<Shading, ViewLitShading>) {
+                    const auto binding = draw.environmentBindGroup.IsValid()
+                                             ? draw.environmentBindGroup
+                                             : environmentBindGroup;
+                    if (boundEnvironment != binding) {
+                        DUCT_TRY(commandList.SetBindGroup(2, pipelineLayout, binding));
+                        boundEnvironment = binding;
                     }
                 }
                 DUCT_TRY(commandList.SetVertexBuffer(draw.vertexBuffer));
@@ -233,7 +243,7 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
                           rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
                           rhi::Format depthFormat,
                           std::span<const shader::PushConstantRange> pushConstants,
-                          const shader::Library& shaderLibrary)
+                          const shader::Library& shaderLibrary, bool localReflections)
     -> Result<std::unique_ptr<GeometryPass>> {
     // Keep the creation-time lookup results; diagnostics are required only when selected.
     const auto find = [&](const char* id, const char* variant,
@@ -242,14 +252,21 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
         return shaderLibrary.FindVariantStage(key, stage, device.GetBackend());
     };
     auto pass = std::unique_ptr<GeometryPass>(new GeometryPass(
-        {find("scene_renderer.forward", "indirect_debug", shader::Stage::Fragment),
-         find("scene_renderer.forward", "shadowed_indirect_debug", shader::Stage::Fragment)}));
+        {find("scene_renderer.forward",
+              localReflections ? "local_reflections_indirect_debug" : "indirect_debug",
+              shader::Stage::Fragment),
+         find("scene_renderer.forward",
+              localReflections ? "shadowed_local_reflections_indirect_debug"
+                               : "shadowed_indirect_debug",
+              shader::Stage::Fragment)}));
     pass->device_ = &device;
     pass->baseLayouts_ = {frameLayout, materialLayout, environmentLayout};
     DUCT_TRY_ASSIGN(pass->shadowedVertexPackage_,
                     find("scene_renderer.forward", "shadowed", shader::Stage::Vertex));
     DUCT_TRY_ASSIGN(pass->shadowedFragmentPackage_,
-                    find("scene_renderer.forward", "shadowed", shader::Stage::Fragment));
+                    find("scene_renderer.forward",
+                         localReflections ? "shadowed_local_reflections" : "shadowed",
+                         shader::Stage::Fragment));
     DUCT_TRY_ASSIGN(pass->shadowDepthVertexPackage_,
                     find("scene_renderer.shadow_depth", "default", shader::Stage::Vertex));
     DUCT_TRY_ASSIGN(pass->shadowDepthMaskPackage_,
@@ -562,7 +579,9 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            PipelineFrameDiagnostics& diagnostics,
                            render_residency::UploadTransaction* upload,
                            std::span<const scene_renderer::RenderItem> shadowCasters, bool shadowed,
-                           render::IndirectLightingView indirectView) -> Result<void> {
+                           render::IndirectLightingView indirectView,
+                           const scene_renderer::ViewReflectionProbes* reflectionProbes)
+    -> Result<void> {
     draws.opaque.clear();
     draws.alphaTest.clear();
     draws.transparent.clear();
@@ -648,6 +667,14 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .model = item.worldFromLocal,
             .materialBindGroup = material->bindGroup,
             .pipeline = pipeline,
+            .reflectionProbeMask =
+                reflectionProbes && reflectionProbes->count > 0 && !caster
+                    ? scene_renderer::ReflectionProbeDrawMask(
+                          *reflectionProbes,
+                          math::TransformAABB(
+                              item.worldFromLocal,
+                              mesh.GetAsset().submeshes[item.submeshIndex].bounds.aabb))
+                    : 0,
         });
         if (caster)
             return Result<void>::Ok();
