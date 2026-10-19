@@ -3,6 +3,28 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
+TEST(QuatEuler, RoundTripPreservesOrientationAtYawSingularities) {
+    using namespace duct::math;
+    for (const float yaw : {-kHalfPi, kHalfPi}) {
+        for (const float pitch : {0.35F, 0.78539816F, 1.05F}) {
+            for (const float roll : {-0.4F, 0.0F, 0.3F}) {
+                SCOPED_TRACE(testing::Message() << pitch << ", " << yaw << ", " << roll);
+                const auto original = Quat::FromEuler(pitch, yaw, roll);
+                float x = 0, y = 0, z = 0;
+                ToEuler(original, x, y, z);
+                const auto roundTrip = Quat::FromEuler(x, y, z);
+                for (const auto axis : {float3{1, 0, 0}, float3{0, 1, 0}, float3{0, 0, 1}}) {
+                    const auto expected = original.RotateVector(axis);
+                    const auto actual = roundTrip.RotateVector(axis);
+                    EXPECT_NEAR(actual.x, expected.x, 1.0e-5F);
+                    EXPECT_NEAR(actual.y, expected.y, 1.0e-5F);
+                    EXPECT_NEAR(actual.z, expected.z, 1.0e-5F);
+                }
+            }
+        }
+    }
+}
+
 namespace {
 
 bool AlmostEqual(float lhs, float rhs, float epsilon = 1.0e-4F) {

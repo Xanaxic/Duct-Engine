@@ -17,10 +17,10 @@
 namespace duct::editor_widgets {
 namespace {
 
-auto Hsv(math::float3 rgb, float previousHue) noexcept -> math::float3 {
+auto Hsv(math::float3 rgb, float previousHue, float previousSaturation) noexcept -> math::float3 {
     float h = 0, s = 0, v = 0;
     math::Color{std::max(0.0F, rgb.x), std::max(0.0F, rgb.y), std::max(0.0F, rgb.z)}.ToHSV(h, s, v);
-    return {s > 0 ? h : previousHue, s, v};
+    return {s > 0 ? h : previousHue, v > 0 ? s : previousSaturation, v};
 }
 
 auto Rgb(math::float3 hsv) noexcept -> math::float3 {
@@ -113,7 +113,9 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
         }
         state.original = desc.value;
         state.popupId = popupId;
-        state.hue = Hsv(desc.value, 0).x;
+        const auto hsv = Hsv(desc.value, 0, 0);
+        state.hue = hsv.x;
+        state.saturation = hsv.y;
         result.began = true;
         DUCT_TRY(dgui::OpenPopup(context, popupId));
     }
@@ -134,15 +136,29 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
     if (popup.IsVisible()) {
         DUCT_TRY_ASSIGN(auto canvas, hostCanvas.CreateForActiveWindow());
         DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context));
-        const auto origin = canvas.WindowPosition();
+        const auto popupOrigin = canvas.WindowPosition();
+        const auto popupSize = canvas.WindowSize();
+        const dgui::Vec2 popupEnd{popupOrigin.x + popupSize.x, popupOrigin.y + popupSize.y};
+        DUCT_TRY(canvas.AddRectFilled(popupOrigin, popupEnd, surface, 4 * scale));
+        DUCT_TRY(canvas.AddRect(popupOrigin, popupEnd, border, 4 * scale));
+        const bool constrained = popupSize.x < 360 * scale || popupSize.y < 252 * scale;
+        const float footerY = constrained ? std::max(0.0F, popupSize.y - 52 * scale) : 200 * scale;
+        dgui::ChildScope body;
+        if (constrained) {
+            DUCT_TRY(dgui::SetCursorScreenPosition(context, popupOrigin));
+            DUCT_TRY_ASSIGN(body, dgui::ChildScope::Begin(
+                                      context, {.stableId = popupId + ".body",
+                                                .size = {popupSize.x, std::max(1.0F, footerY)},
+                                                .horizontalScrollbar = true}));
+            DUCT_TRY_ASSIGN(canvas, hostCanvas.CreateForActiveWindow());
+        }
+        const auto origin = constrained ? canvas.CursorScreenPosition() : popupOrigin;
         const auto at = [&](float x, float y) -> dgui::Vec2 {
             return {origin.x + x * scale, origin.y + y * scale};
         };
         DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope(
-                                       {.min = origin, .max = at(360, 252), .intersect = false}));
-        DUCT_TRY(canvas.AddRectFilled(origin, at(360, 252), surface, 4 * scale));
-        DUCT_TRY(canvas.AddRect(origin, at(360, 252), border, 4 * scale));
-        auto hsv = Hsv(result.value, state.hue);
+                                       {.min = origin, .max = at(360, 252), .intersect = true}));
+        auto hsv = Hsv(result.value, state.hue, state.saturation);
         const auto center = at(92, 112);
         const dgui::Rect sv{at(50, 70), at(134, 154)};
         DUCT_TRY_ASSIGN(auto wheel, canvas.HitTarget({.id = {.value = popupId + ".hue"},
@@ -187,7 +203,7 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
                     result.value.y = edited.value;
                 if (index == 2)
                     result.value.z = edited.value;
-                hsv = Hsv(result.value, state.hue);
+                hsv = Hsv(result.value, state.hue, state.saturation);
             } else {
                 if (index == 3)
                     hsv.x = std::fmod(edited.value, 360.0F);
@@ -197,8 +213,10 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
                     hsv.z = edited.value;
                 result.value = Rgb(hsv);
             }
-            state.hue = hsv.x;
         }
+        // Black cannot encode saturation; preserve the authored HSV until RGB determines it.
+        state.hue = hsv.x;
+        state.saturation = hsv.y;
         DUCT_TRY(DrawWheel(canvas, center, scale));
         const auto hueColor = ColorPreview(Rgb({hsv.x, 1, 1}));
         const auto white = ColorPreview({1, 1, 1});
@@ -218,17 +236,49 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                       2 * scale));
         DUCT_TRY(
             canvas.AddRectFilled(at(266, 44), at(342, 70), ColorPreview(result.value), 2 * scale));
+        DUCT_TRY(clip.End());
+        if (constrained) {
+            // Canvas drawing does not advance layout. Register the complete fixed-size body,
+            // including offscreen numeric fields, with the native scroll container.
+            DUCT_TRY(dgui::SetCursorScreenPosition(context, origin));
+            DUCT_TRY(dgui::Dummy(context, {360 * scale, 200 * scale}));
+            DUCT_TRY(body.End());
+            DUCT_TRY_ASSIGN(canvas, hostCanvas.CreateForActiveWindow());
+        }
+        dgui::ChildScope footer;
+        dgui::Vec2 footerOrigin{popupOrigin.x, popupOrigin.y + footerY};
+        float footerWidth = popupSize.x;
+        const bool scrollFooter = popupSize.x < 196 * scale || popupSize.y < 52 * scale;
+        if (scrollFooter) {
+            DUCT_TRY(dgui::SetCursorScreenPosition(context, footerOrigin));
+            DUCT_TRY_ASSIGN(footer, dgui::ChildScope::Begin(
+                                        context, {.stableId = popupId + ".footer",
+                                                  .size = {popupSize.x, popupSize.y - footerY},
+                                                  .horizontalScrollbar = true}));
+            DUCT_TRY_ASSIGN(canvas, hostCanvas.CreateForActiveWindow());
+            footerOrigin = canvas.CursorScreenPosition();
+            footerWidth = 196 * scale;
+        }
+        const auto footerAt = [&](float x, float y) -> dgui::Vec2 {
+            return {footerOrigin.x + footerWidth - 360 * scale + x * scale,
+                    footerOrigin.y + y * scale};
+        };
         DUCT_TRY_ASSIGN(auto cancel, Button(context, canvas,
                                             {.id = {.value = popupId + ".cancel"},
-                                             .rect = {at(182, 212), at(258, 240)},
+                                             .rect = {footerAt(182, 12), footerAt(258, 40)},
                                              .label = "Cancel",
                                              .scale = scaleValue}));
         DUCT_TRY_ASSIGN(auto apply, Button(context, canvas,
                                            {.id = {.value = popupId + ".apply"},
-                                            .rect = {at(266, 212), at(342, 240)},
+                                            .rect = {footerAt(266, 12), footerAt(342, 40)},
                                             .semantics = {.role = ActionRole::Primary},
                                             .label = "Apply",
                                             .scale = scaleValue}));
+        if (scrollFooter) {
+            DUCT_TRY(dgui::SetCursorScreenPosition(context, footerOrigin));
+            DUCT_TRY(dgui::Dummy(context, {footerWidth, 40 * scale}));
+            DUCT_TRY(footer.End());
+        }
         DUCT_TRY_ASSIGN(auto escape, dgui::KeyPressed(context, dgui::Key::Escape, false));
         result.cancelled = cancel.clicked || escape.pressed;
         result.applied = !result.cancelled && apply.clicked;
@@ -238,7 +288,6 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
             state.popupId.clear();
             result.visible = false;
         }
-        DUCT_TRY(clip.End());
         DUCT_TRY(popup.End());
     } else {
         result.cancelled = desc.editing;

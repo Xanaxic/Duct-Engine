@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <numeric>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -963,9 +964,38 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
         return Result<void>::Ok();
     };
 
+    // Native text editing can deactivate after an earlier-drawn field has emitted Begin.
+    // Finish only the session that entered this frame before starting its replacement.
+    std::vector<std::size_t> dispatchOrder(intents.size());
+    std::iota(dispatchOrder.begin(), dispatchOrder.end(), 0U);
+    if (const auto* activeKey = interaction_->InspectorKey()) {
+        const UiKey enteringKey = *activeKey;
+        auto terminal = intents.size();
+        for (std::size_t index = 0; index < intents.size(); ++index) {
+            const auto* edit = AsPropertyEdit(intents[index]);
+            if (edit == nullptr || edit->key != enteringKey) {
+                continue;
+            }
+            if (edit->phase == inspector::PropertyEditPhase::Begin) {
+                break;
+            }
+            if (edit->phase == inspector::PropertyEditPhase::Commit ||
+                edit->phase == inspector::PropertyEditPhase::Cancel) {
+                terminal = index;
+                break;
+            }
+        }
+        if (terminal != intents.size()) {
+            std::stable_partition(
+                dispatchOrder.begin(), dispatchOrder.end(), [&](std::size_t index) {
+                    const auto* edit = AsPropertyEdit(intents[index]);
+                    return index <= terminal && edit != nullptr && edit->key == enteringKey;
+                });
+        }
+    }
     std::vector<bool> consumed(intents.size(), false);
     auto dispatched = Result<void>::Ok();
-    for (std::size_t index = 0; index < intents.size(); ++index) {
+    for (const std::size_t index : dispatchOrder) {
         if (consumed[index]) {
             continue;
         }

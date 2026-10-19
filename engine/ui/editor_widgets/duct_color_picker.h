@@ -12,6 +12,7 @@ struct ColorPickerState {
     std::string popupId;
     math::float3 original{};
     float hue = 0;
+    float saturation = 0;
 };
 
 struct ColorPickerDesc {

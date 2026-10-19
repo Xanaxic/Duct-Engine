@@ -332,19 +332,22 @@ void ApplyPopupPlacement(const PopupDesc& desc) {
         const auto* owner = ImGui::GetWindowViewport();
         const ImVec2 upper{owner->WorkPos.x + owner->WorkSize.x,
                            owner->WorkPos.y + owner->WorkSize.y};
+        const ImVec2 size{std::min(desc.initialSize.x, owner->WorkSize.x),
+                          std::min(desc.initialSize.y, owner->WorkSize.y)};
         auto position = ToImVec2(desc.anchor->min);
         position.y = desc.anchor->max.y;
-        if (position.y + desc.initialSize.y > upper.y)
-            position.y = desc.anchor->min.y - desc.initialSize.y;
-        position.x = std::clamp(position.x, owner->WorkPos.x,
-                                std::max(owner->WorkPos.x, upper.x - desc.initialSize.x));
-        position.y = std::clamp(position.y, owner->WorkPos.y,
-                                std::max(owner->WorkPos.y, upper.y - desc.initialSize.y));
+        if (position.y + size.y > upper.y)
+            position.y = desc.anchor->min.y - size.y;
+        position.x =
+            std::clamp(position.x, owner->WorkPos.x, std::max(owner->WorkPos.x, upper.x - size.x));
+        position.y =
+            std::clamp(position.y, owner->WorkPos.y, std::max(owner->WorkPos.y, upper.y - size.y));
         // Monitor-wide automatic popup placement can create a new OS window in multi-viewport
         // mode. Pin both ownership and position before Begin, including non-zero desktop origins.
         ImGui::SetNextWindowViewport(owner->ID);
         ImGui::SetNextWindowPos(position);
-        ImGui::SetNextWindowSize(ToImVec2(desc.initialSize));
+        ImGui::SetNextWindowSizeConstraints({0, 0}, owner->WorkSize);
+        ImGui::SetNextWindowSize(size);
     } else if (desc.initialSize.x > 0.0F) {
         ImGui::SetNextWindowSize(ToImVec2(desc.initialSize), ImGuiCond_Appearing);
     }
@@ -1071,6 +1074,9 @@ auto ChildScope::Begin(const Context& context, const ChildDesc& desc) -> Result<
     }
     ImGuiWindowFlags flags =
         desc.noScrollbar ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
+    if (desc.horizontalScrollbar) {
+        flags |= ImGuiWindowFlags_HorizontalScrollbar;
+    }
     if (desc.resetScrollToTop) {
         ImGui::SetNextWindowScroll(ImVec2{-1.0F, 0.0F});
     }

@@ -940,6 +940,9 @@ Hierarchy 与 Inspector 的方向光身份使用同一个 `EditorLight`，根据
 本轮用户批准的方向光定稿以 Color 色块作为入口；公共 recipe 位于 `editor_widgets`，DGUI 只提供绘图、环形命中、弹层和数字输入。
 
 - ColorPicker：Inset 色块入口；360×252 logical px 的 SurfacePopup 弹层，Border 边框，4 px 圆角。绑定色块所在的平台窗口，在窗口内向下或向上展开并收进边界，不能脱离为独立窗口。左侧色相环与内接饱和度/明度方块，右侧 Original / Current 色块和 R/G/B、H/S/V 数值，底部 Cancel / Apply 复用 Dialog Button；Apply 使用 Primary Accent。没有 Alpha。
+- owner 小于弹层时限制弹层尺寸，主体按完整内容范围提供横/纵向滚动；Footer 尽量固定，按钮右对齐。
+  宽度连两按钮也放不下时 Footer 自身可滚动，全部控件仍可访问。打开后缩小窗口及 UI 缩放同样适用；
+  不提高 owner 的最小尺寸。正常尺寸布局不变。HSV 会话保留黑色无法表达的饱和度，重开时重新初始化。
 - RGB 为线性值；H 为度、S 为 0–1、V 与 RGB 为非负浮点并允许大于 1。打开不会修改数值；HDR 色块仅显示归一化色度。色相编辑保留 HDR 明度；SV 方块是 0–1 的直接选择，HDR 明度通过 V/RGB 数值输入。
 - 弹层内连续修改均为同一预览会话；Apply 提交一条 Undo，Cancel / Escape / 点击弹层外恢复打开前值。打开期间鼠标移出属性行不会终止会话；切换选择、文档或隐藏 owner 沿用产品取消规则。无变化的 Apply 不创建撤销步。
 - NumberField：复用 InsetSurface，原生数字输入负责键盘、剪贴板和光标；颜色弹层与 Inspector 旋转共用。旋转字段保留 XYZ 轴色条，显示一位小数，数值单位为度；颜色 RGB/S/V 三位小数、H 一位小数。颜色与尺寸来自主题和 LayoutScale。

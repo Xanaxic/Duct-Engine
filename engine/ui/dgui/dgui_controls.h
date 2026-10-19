@@ -191,6 +191,7 @@ struct ChildDesc {
     Vec2 size{};
     bool border = false;
     bool noScrollbar = false;
+    bool horizontalScrollbar = false;
     /// Resets vertical scroll before this child begins; callers own one-shot request state.
     bool resetScrollToTop = false;
     /// Optional stable observation target for the native vertical scrollbar thumb geometry.

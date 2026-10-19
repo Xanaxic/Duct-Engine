@@ -4,6 +4,7 @@
 
 #include "engine/ui/editor_widgets/duct_color_picker.h"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 namespace {
@@ -15,16 +16,23 @@ class ColorPickerTest : public ::testing::Test {
     auto Draw() -> duct::editor_widgets::ColorPickerResult {
         ImGui::NewFrame();
         ImGui::SetNextWindowPos(hostPosition);
-        ImGui::SetNextWindowSize({800, 600});
+        ImGui::SetNextWindowSize(hostSize);
         ImGui::Begin("color picker");
         ownerViewport = ImGui::GetWindowViewport()->ID;
         auto frame = duct::dgui::test::BeginFrame(runtime, fixture.ui).Unwrap();
+        if (observeApply) {
+            EXPECT_TRUE(frame.ObserveSemanticTarget("test.color.popup.apply").IsOk());
+        }
         auto canvas = duct::dgui::Canvas::Create(frame).Unwrap();
         auto result = duct::editor_widgets::ColorPicker(
             frame.Context(), canvas,
             {.id = {.value = "test.color"}, .rect = swatch, .value = value, .editing = editing},
             state);
         EXPECT_TRUE(result.IsOk()) << (result.IsErr() ? result.GetError().Message() : "");
+        if (observeApply) {
+            auto target = frame.ObservedSemanticTarget();
+            applyRect = target.IsOk() ? std::optional{target.Unwrap().logicalRect} : std::nullopt;
+        }
         EXPECT_TRUE(frame.End().IsOk());
         ImGui::End();
         ImGui::Render();
@@ -65,6 +73,23 @@ class ColorPickerTest : public ::testing::Test {
         return popup->Pos;
     }
 
+    void EnterNumber(ImVec2 origin, int component, const char* text) {
+        Click(origin.x + (component < 3 ? 220 : 300),
+              origin.y + 99 + static_cast<float>(component % 3) * 27);
+        duct::dgui::test::QueueKey(ImGuiMod_Ctrl, true);
+        duct::dgui::test::QueueKey(ImGuiKey_A, true);
+        Draw();
+        duct::dgui::test::QueueKey(ImGuiKey_A, false);
+        duct::dgui::test::QueueKey(ImGuiMod_Ctrl, false);
+        Draw();
+        duct::dgui::test::QueueText(text);
+        Draw();
+        duct::dgui::test::QueueKey(ImGuiKey_Enter, true);
+        Draw();
+        duct::dgui::test::QueueKey(ImGuiKey_Enter, false);
+        Draw();
+    }
+
     duct::dgui::test::ImGuiContextGuard guard{800, 600};
     duct::tests::ui_draw::Context fixture;
     duct::dgui::Runtime runtime;
@@ -73,7 +98,10 @@ class ColorPickerTest : public ::testing::Test {
     duct::dgui::Rect swatch{{20, 30}, {180, 58}};
     bool editing = false;
     ImVec2 hostPosition{};
+    ImVec2 hostSize{800, 600};
     ImGuiID ownerViewport = 0;
+    bool observeApply = false;
+    std::optional<duct::dgui::Rect> applyRect;
 };
 
 TEST_F(ColorPickerTest, HueDragPreservesHdrMagnitudeUntilExplicitApply) {
@@ -95,6 +123,112 @@ TEST_F(ColorPickerTest, HueDragPreservesHdrMagnitudeUntilExplicitApply) {
     EXPECT_TRUE(applied.applied);
     EXPECT_FALSE(applied.visible);
     EXPECT_TRUE(state.popupId.empty());
+}
+
+TEST_F(ColorPickerTest, ValueZeroRoundTripPreservesSaturation) {
+    value = {1, 0, 0};
+    const auto origin = Open();
+    EnterNumber(origin, 5, "0");
+    EXPECT_EQ(value, (duct::math::float3{}));
+    Draw();
+    EnterNumber(origin, 5, "1");
+    EXPECT_EQ(value, (duct::math::float3{1, 0, 0}));
+    EXPECT_TRUE(Click(origin.x + 300, origin.y + 226).applied);
+}
+
+TEST_F(ColorPickerTest, SaturationCanBeAuthoredWhileBlackAndResetsOnReopen) {
+    value = {};
+    const auto origin = Open();
+    EnterNumber(origin, 4, "1");
+    Draw();
+    EnterNumber(origin, 5, "1");
+    EXPECT_EQ(value, (duct::math::float3{1, 0, 0}));
+    EXPECT_TRUE(Click(origin.x + 220, origin.y + 226).cancelled);
+    value = state.original;
+    EXPECT_EQ(value, (duct::math::float3{}));
+    const auto reopened = Open();
+    EnterNumber(reopened, 5, "1");
+    EXPECT_EQ(value, (duct::math::float3{1, 1, 1}));
+}
+
+TEST_F(ColorPickerTest, SmallOwnerAndResizeKeepScrollableInputsAndApplyAccessible) {
+    duct::dgui::test::PlatformViewportFixture platform;
+    hostPosition = {1100, 100};
+    observeApply = true;
+    swatch = {{1120, 130}, {1280, 158}};
+    for (const float userScale : {1.0F, 1.25F}) {
+        fixture.ui.scale = duct::ui_runtime::MakeScaleEnvironment(1, userScale).Unwrap();
+        for (const auto smallSize : {ImVec2{260, 150}, ImVec2{160, 120}}) {
+            for (const bool shrinkAfterOpen : {false, true}) {
+                SCOPED_TRACE(::testing::Message()
+                             << userScale << ", resize=" << shrinkAfterOpen
+                             << ", size=" << smallSize.x << "," << smallSize.y);
+                value = {2, 1, 0};
+                hostSize = shrinkAfterOpen ? ImVec2{800, 600} : smallSize;
+                Draw();
+                Draw();
+                Open();
+                hostSize = smallSize;
+                Draw();
+                Draw();
+                Draw();
+                const auto name = duct::dgui::test::OpenPopupWindowName();
+                ASSERT_TRUE(name.has_value());
+                auto* popup = ImGui::FindWindowByName(name->c_str());
+                const auto* owner = ImGui::FindViewportByID(ownerViewport);
+                ASSERT_NE(owner, nullptr);
+                EXPECT_EQ(popup->Viewport->ID, owner->ID);
+                EXPECT_GE(popup->Pos.x, owner->WorkPos.x);
+                EXPECT_GE(popup->Pos.y, owner->WorkPos.y);
+                EXPECT_LE(popup->Pos.x + popup->Size.x, owner->WorkPos.x + owner->WorkSize.x);
+                EXPECT_LE(popup->Pos.y + popup->Size.y, owner->WorkPos.y + owner->WorkSize.y);
+                ASSERT_GE(popup->DC.ChildWindows.Size, 1);
+                auto* body = popup->DC.ChildWindows[0];
+                EXPECT_GT(body->ScrollMax.x, 0);
+                EXPECT_GT(body->ScrollMax.y, 0);
+                EXPECT_GE(body->ContentSize.x, 360 * userScale - 1);
+                EXPECT_GE(body->ContentSize.y, 200 * userScale - 1);
+                // Scroll the native container to the fixed-position V field, then actually edit it.
+                ImGui::SetScrollX(body, 300 * userScale - body->InnerRect.GetWidth() * 0.5F);
+                ImGui::SetScrollY(body, 153 * userScale -
+                                            (body->InnerRect.GetHeight() - body->ScrollbarSizes.y) *
+                                                0.5F);
+                Draw();
+                Draw();
+                const auto origin = body->DC.CursorStartPos;
+                Click(origin.x + 300 * userScale, origin.y + 153 * userScale);
+                duct::dgui::test::QueueKey(ImGuiMod_Ctrl, true);
+                duct::dgui::test::QueueKey(ImGuiKey_A, true);
+                Draw();
+                duct::dgui::test::QueueKey(ImGuiMod_Ctrl, false);
+                duct::dgui::test::QueueKey(ImGuiKey_A, false);
+                Draw();
+                duct::dgui::test::QueueText("3");
+                Draw();
+                duct::dgui::test::QueueKey(ImGuiKey_Enter, true);
+                Draw();
+                duct::dgui::test::QueueKey(ImGuiKey_Enter, false);
+                Draw();
+                EXPECT_NEAR(std::max({value.x, value.y, value.z}), 3, 1e-5F);
+                if (popup->DC.ChildWindows.Size == 2) {
+                    auto* footer = popup->DC.ChildWindows[1];
+                    EXPECT_GT(footer->ScrollMax.x, 0);
+                    ImGui::SetScrollX(footer, footer->ScrollMax.x);
+                    Draw();
+                    Draw();
+                }
+                ASSERT_TRUE(applyRect.has_value());
+                const float applyX = (applyRect->min.x + applyRect->max.x) * 0.5F;
+                const float applyY = (applyRect->min.y + applyRect->max.y) * 0.5F;
+                EXPECT_GE(applyX, owner->WorkPos.x);
+                EXPECT_LT(applyX, owner->WorkPos.x + owner->WorkSize.x);
+                EXPECT_GE(applyY, owner->WorkPos.y);
+                EXPECT_LT(applyY, owner->WorkPos.y + owner->WorkSize.y);
+                EXPECT_TRUE(Click(applyX, applyY).applied);
+                EXPECT_FALSE(editing);
+            }
+        }
+    }
 }
 
 TEST_F(ColorPickerTest, SaturationSquareDoesNotActivateHueRing) {

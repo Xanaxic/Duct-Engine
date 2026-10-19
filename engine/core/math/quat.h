@@ -306,17 +306,20 @@ struct Quat {
 // angle output roles; swapping them would produce wrong rotation decomposition
 inline void ToEuler(Quat q, float& pitch, float& yaw, float& roll) {
     q = q.Normalized();
-    float sinRPitch = 2.0F * (q.w * q.x + q.y * q.z);
-    float cosRPitch = 1.0F - 2.0F * (q.x * q.x + q.y * q.y);
-    pitch = Atan2(sinRPitch, cosRPitch);
-
-    float sinYaw = 2.0F * (q.w * q.y - q.x * q.z);
-    sinYaw = sinYaw < -1.0F ? -1.0F : (sinYaw > 1.0F ? 1.0F : sinYaw);
-    yaw = Asin(sinYaw);
-
-    float sinRRoll = 2.0F * (q.w * q.z + q.x * q.y);
-    float cosRRoll = 1.0F - 2.0F * (q.y * q.y + q.z * q.z);
-    roll = Atan2(sinRRoll, cosRRoll);
+    const float sinYaw = 2.0F * (q.w * q.y - q.x * q.z);
+    const float sinRoll = 2.0F * (q.w * q.z + q.x * q.y);
+    const float cosRoll = 1.0F - 2.0F * (q.y * q.y + q.z * q.z);
+    const float cosYaw = Sqrt(sinRoll * sinRoll + cosRoll * cosRoll);
+    yaw = Atan2(sinYaw, cosYaw);
+    if (cosYaw <= kEpsilon) {
+        // At either pole only the combined X/Z rotation is identifiable. Choose Z=0
+        // and recover the equivalent X, rather than two undefined atan2(0,0) results.
+        pitch = Atan2(2.0F * (q.w * q.x - q.y * q.z), 1.0F - 2.0F * (q.x * q.x + q.z * q.z));
+        roll = 0.0F;
+    } else {
+        pitch = Atan2(2.0F * (q.w * q.x + q.y * q.z), 1.0F - 2.0F * (q.x * q.x + q.y * q.y));
+        roll = Atan2(sinRoll, cosRoll);
+    }
 }
 
 // Decompose quaternion into swing (rotation off twist axis) and twist
