@@ -8,7 +8,9 @@
 #include "engine/core/hash/sha256.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/geometry.h"
+#include "engine/core/profiler/profiler.h"
 #include "engine/ecs/world.h"
+#include "engine/platform/timer.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
@@ -35,17 +37,33 @@
 #include "tools/asset_importer/mesh_import.h"
 
 #include <algorithm>
+#include <array>
+#include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 #ifdef _MSC_VER
 #include <crtdbg.h>
@@ -54,11 +72,40 @@
 namespace {
 using namespace duct;
 
+// Owner-thread CPU accounting excludes blocked Present/fence and scheduler time.
+// Per-frame accounting can be quantized; paired run means are the comparison unit.
+auto ReadThreadCpuNs() -> Result<std::uint64_t> {
+#ifdef _WIN32
+    FILETIME creation{}, exit{}, kernel{}, user{};
+    if (!GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user)) {
+        return Result<std::uint64_t>::Err(
+            ErrorCode::PlatformFailure, "GetThreadTimes failed: " + std::to_string(GetLastError()),
+            ErrorSubsystem::Platform);
+    }
+    const auto ticks = [](FILETIME time) {
+        return (static_cast<std::uint64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+    };
+    return Result<std::uint64_t>::Ok((ticks(kernel) + ticks(user)) * 100);
+#else
+    timespec time{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time) != 0) {
+        return Result<std::uint64_t>::Err(
+            ErrorCode::PlatformFailure,
+            "clock_gettime failed: " + std::string(std::strerror(errno)), ErrorSubsystem::Platform);
+    }
+    return Result<std::uint64_t>::Ok(static_cast<std::uint64_t>(time.tv_sec) * 1'000'000'000 +
+                                     static_cast<std::uint64_t>(time.tv_nsec));
+#endif
+}
+
 struct Options {
     std::string backend = "vulkan";
     std::string sample = "DamagedHelmet";
     bool shadows = false;
     bool localReflections = false;
+    bool pairedReflections = false;
+    bool cpuWork = false;
+    bool cpuScopes = false;
     std::uint32_t width = 1920;
     std::uint32_t height = 1080;
     std::uint32_t warmupFrames = 120;
@@ -89,12 +136,26 @@ auto ParseOptions(int argc, char** argv) -> Result<Options> {
             }
             result.shadows = value == "on";
         } else if (key == "--reflection-probes") {
-            if (value != "none" && value != "two-boxes") {
+            if (value != "none" && value != "two-boxes" && value != "abba") {
                 return Result<Options>::Err(ErrorCode::InvalidData,
-                                            "--reflection-probes requires none or two-boxes",
+                                            "--reflection-probes requires none, two-boxes or abba",
                                             ErrorSubsystem::Rendering);
             }
             result.localReflections = value == "two-boxes";
+            result.pairedReflections = value == "abba";
+        } else if (key == "--cpu-work") {
+            if (value != "on" && value != "off") {
+                return Result<Options>::Err(ErrorCode::InvalidData, "--cpu-work requires on or off",
+                                            ErrorSubsystem::Rendering);
+            }
+            result.cpuWork = value == "on";
+        } else if (key == "--cpu-scopes") {
+            if (value != "on" && value != "off") {
+                return Result<Options>::Err(ErrorCode::InvalidData,
+                                            "--cpu-scopes requires on or off",
+                                            ErrorSubsystem::Rendering);
+            }
+            result.cpuScopes = value == "on";
         } else if (key == "--shader-root") {
             result.shaderRoot = argv[index + 1];
         } else if (key == "--out") {
@@ -220,6 +281,8 @@ struct SceneServices {
     scene::ComputeWorldTransforms* transforms = nullptr;
     camera::CameraSystem* cameraSystem = nullptr;
     ecs::EntityHandle camera;
+    std::array<ecs::EntityHandle, 2> reflectionEntities;
+    std::array<scene::ReflectionProbe, 2> reflectionSettings;
 };
 
 auto PopulateScene(app::EngineContext& context, const Content& content,
@@ -284,7 +347,8 @@ auto PopulateScene(app::EngineContext& context, const Content& content,
     return Result<void>::Ok();
 }
 
-auto AddReflectionBoxes(app::EngineContext& context, const Content& content) -> Result<void> {
+auto AddReflectionBoxes(app::EngineContext& context, const Content& content,
+                        SceneServices& services) -> Result<void> {
     const auto extent = content.radius / 3.0F;
     for (std::uint64_t i = 0; i < 2; ++i) {
         DUCT_TRY_ASSIGN(auto cube, tests::ReadReflectionProbeFixture(
@@ -309,6 +373,26 @@ auto AddReflectionBoxes(app::EngineContext& context, const Content& content) -> 
         probe.capturePosition = (probe.boxMin + probe.boxMax) * .5F;
         probe.blendDistance = extent * .1F;
         probe.reflection.assetId = id;
+        services.reflectionEntities[i] = entity;
+        services.reflectionSettings[i] = probe;
+    }
+    return Result<void>::Ok();
+}
+
+auto SetReflectionBoxes(SceneServices& services, bool enabled) -> Result<void> {
+    for (std::size_t i = 0; i < services.reflectionEntities.size(); ++i) {
+        const auto entity = services.reflectionEntities[i];
+        auto* probe = services.world->TryGetComponent<scene::ReflectionProbe>(entity);
+        if (!enabled && probe != nullptr) {
+            DUCT_TRY(services.world->RemoveComponent<scene::ReflectionProbe>(entity));
+        } else if (enabled) {
+            if (probe == nullptr) {
+                DUCT_TRY_ASSIGN(auto added,
+                                services.world->AddComponent<scene::ReflectionProbe>(entity));
+                probe = &added.get();
+            }
+            *probe = services.reflectionSettings[i];
+        }
     }
     return Result<void>::Ok();
 }
@@ -336,7 +420,8 @@ struct Row {
     app::GpuFrameTiming gpu;
 };
 
-auto WriteResults(const Options& options, const std::vector<Row>& rows) -> Result<void> {
+auto WriteResults(const Options& options, const std::vector<Row>& rows,
+                  std::uint64_t cpuWorkBeginNs, std::uint64_t cpuWorkEndNs) -> Result<void> {
     std::error_code error;
     if (!options.output.parent_path().empty()) {
         std::filesystem::create_directories(options.output.parent_path(), error);
@@ -351,7 +436,8 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows) -> Resul
         csv << ',' << std::quoted(pass.name);
     }
     csv << '\n';
-    std::vector<std::vector<double>> columns(3 + rows.front().gpu.passes.size());
+    const auto gpuColumns = 3 + rows.front().gpu.passes.size();
+    std::vector<std::vector<double>> columns(gpuColumns);
     for (const auto& row : rows) {
         csv << row.frame << ',' << row.cpuMs << ',' << row.gpu.frameGpuNs / 1.0e6 << ','
             << row.gpu.unattributedGpuNs / 1.0e6;
@@ -407,6 +493,16 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows) -> Resul
                     << " FPS=" << statistics.onePercentLowFps << '\n';
         }
     }
+    if (options.cpuWork) {
+        const double totalMs = (cpuWorkEndNs - cpuWorkBeginNs) / 1.0e6;
+        summary << "CPU work = cumulative owner-thread kernel + user CPU time across the "
+                   "measured loop, divided by measured frames; blocked Present/fence/scheduler "
+                   "time is excluded, RHI CPU work is retained. Per-frame accounting bins are "
+                   "not interpreted as latency.\n"
+                << "cpuWorkBeginNs=" << cpuWorkBeginNs << " cpuWorkEndNs=" << cpuWorkEndNs << '\n'
+                << "cpuWorkTotalMs=" << totalMs << " measuredFrames=" << options.frames
+                << " cpuWorkAvgMs=" << totalMs / options.frames << '\n';
+    }
     auto summaryPath = options.output;
     summaryPath += ".summary.txt";
     std::ofstream summaryFile(summaryPath);
@@ -448,8 +544,8 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
         [&](app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
         DUCT_TRY(
             PopulateScene(context.engine, content, temporary.Path(), services, options.shadows));
-        if (options.localReflections)
-            DUCT_TRY(AddReflectionBoxes(context.engine, content));
+        if (options.localReflections || options.pairedReflections)
+            DUCT_TRY(AddReflectionBoxes(context.engine, content, services));
         auto targetInfo = context.engine.rhiDevice->GetPresentationTargetInfo(
             context.engine.primaryPresentationTarget);
         if (targetInfo.IsErr()) {
@@ -488,47 +584,127 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
             });
     };
     DUCT_TRY_ASSIGN(auto application, app::Application::Create(desc));
-    const auto submittedFrames = options.warmupFrames + options.frames;
-    std::vector<double> cpuTimes(submittedFrames + 3);
-    std::vector<Row> rows;
-    rows.reserve(options.frames);
-    std::uint64_t lastSerial = 0;
-    // Two ordinary product frames read the final measured slots. They are outside the dataset;
-    // no WaitIdle, readback wait, or special command recording loop is introduced.
-    for (std::uint32_t frame = 0; frame < submittedFrames + 2; ++frame) {
-        const auto cpuBegin = std::chrono::steady_clock::now();
-        const auto orbitFrame = frame < options.warmupFrames ? frame : frame - options.warmupFrames;
-        DUCT_TRY(SetOrbitCamera(services, content, orbitFrame));
-        DUCT_TRY_ASSIGN(auto outcome, app::product_render_runtime::RenderOneFrame(application));
-        if (!std::holds_alternative<app::FramePresented>(outcome)) {
-            return Result<void>::Err(ErrorCode::InvalidState, "Benchmark frame was not presented",
-                                     ErrorSubsystem::Rendering);
+    std::unique_ptr<profiler::Recorder> scopeRecorder;
+    struct ScopeTotals {
+        std::uint64_t calls = 0, inclusiveNs = 0, selfNs = 0, maxNs = 0;
+    };
+    std::map<std::string, ScopeTotals> scopeTotals;
+    if (options.cpuScopes) {
+        DUCT_TRY_ASSIGN(scopeRecorder,
+                        profiler::Recorder::Create(platform::ReadMonotonicTimeNs, 1));
+        scopeRecorder->SetEnabled(true);
+    }
+    std::uint64_t renderedFrames = 0;
+    const std::array<bool, 4> pairedStates{false, true, true, false};
+    const auto phaseCount = options.pairedReflections ? pairedStates.size() : 1;
+    for (std::size_t stage = 0; stage < phaseCount; ++stage) {
+        auto phase = options;
+        if (options.pairedReflections) {
+            phase.localReflections = pairedStates[stage];
+            phase.pairedReflections = false;
+            const auto extension = phase.output.extension();
+            phase.output.replace_extension();
+            phase.output +=
+                "-" + std::to_string(stage + 1) + (phase.localReflections ? "-two-boxes" : "-none");
+            phase.output += extension.native();
+            DUCT_TRY(SetReflectionBoxes(services, phase.localReflections));
         }
-        cpuTimes[frame + 1] =
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpuBegin)
-                .count();
-        const auto& timing = application.GetGpuFrameTiming();
-        if (timing.status == app::GpuTimingStatus::Ready && timing.frameSerial > lastSerial) {
-            lastSerial = timing.frameSerial;
-            if (timing.truncated) {
+        scopeTotals.clear();
+        const auto serialBase = renderedFrames;
+        const auto submittedFrames = phase.warmupFrames + phase.frames;
+        std::vector<double> cpuTimes(submittedFrames + 3);
+        std::uint64_t cpuWorkBeginNs = 0, cpuWorkEndNs = 0;
+        std::vector<Row> rows;
+        rows.reserve(phase.frames);
+        std::uint64_t lastSerial = serialBase;
+        // Two ordinary product frames read the final measured slots. They are outside the dataset;
+        // no WaitIdle, readback wait, or special command recording loop is introduced.
+        for (std::uint32_t frame = 0; frame < submittedFrames + 2; ++frame) {
+            if (scopeRecorder) {
+                (void)scopeRecorder->BeginFrame(frame > 0);
+                if (frame > phase.warmupFrames && frame <= submittedFrames) {
+                    const auto completed = scopeRecorder->Latest();
+                    if (!completed || completed->empty() || completed->front().dropped > 0) {
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "CPU scope capture is unavailable or truncated",
+                                                 ErrorSubsystem::Rendering);
+                    }
+                    for (const auto& scope : completed->front().scopes) {
+                        auto& total = scopeTotals[scope.name];
+                        ++total.calls;
+                        total.inclusiveNs += scope.endNs - scope.beginNs;
+                        total.selfNs += scope.SelfNs();
+                        total.maxNs = std::max(total.maxNs, scope.endNs - scope.beginNs);
+                    }
+                }
+            }
+            const auto cpuBegin = std::chrono::steady_clock::now();
+            if (phase.cpuWork && frame == phase.warmupFrames) {
+                DUCT_TRY_ASSIGN(cpuWorkBeginNs, ReadThreadCpuNs());
+            }
+            const auto orbitFrame = frame < phase.warmupFrames ? frame : frame - phase.warmupFrames;
+            DUCT_TRY(SetOrbitCamera(services, content, orbitFrame));
+            DUCT_TRY_ASSIGN(auto outcome, app::product_render_runtime::RenderOneFrame(application));
+            if (!std::holds_alternative<app::FramePresented>(outcome)) {
                 return Result<void>::Err(ErrorCode::InvalidState,
-                                         "Benchmark GPU timing was truncated",
+                                         "Benchmark frame was not presented",
                                          ErrorSubsystem::Rendering);
             }
-            if (timing.frameSerial > options.warmupFrames &&
-                timing.frameSerial <= submittedFrames) {
-                rows.push_back({.frame = static_cast<std::uint32_t>(timing.frameSerial) -
-                                         options.warmupFrames - 1,
-                                .cpuMs = cpuTimes[timing.frameSerial],
-                                .gpu = timing});
+            cpuTimes[frame + 1] = std::chrono::duration<double, std::milli>(
+                                      std::chrono::steady_clock::now() - cpuBegin)
+                                      .count();
+            if (phase.cpuWork && frame + 1 == submittedFrames) {
+                DUCT_TRY_ASSIGN(cpuWorkEndNs, ReadThreadCpuNs());
+            }
+            ++renderedFrames;
+            const auto& timing = application.GetGpuFrameTiming();
+            if (timing.status == app::GpuTimingStatus::Ready && timing.frameSerial > lastSerial) {
+                lastSerial = timing.frameSerial;
+                if (timing.truncated) {
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Benchmark GPU timing was truncated",
+                                             ErrorSubsystem::Rendering);
+                }
+                if (timing.frameSerial > serialBase + phase.warmupFrames &&
+                    timing.frameSerial <= serialBase + submittedFrames) {
+                    rows.push_back(
+                        {.frame = static_cast<std::uint32_t>(timing.frameSerial - serialBase) -
+                                  phase.warmupFrames - 1,
+                         .cpuMs = cpuTimes[timing.frameSerial - serialBase],
+                         .gpu = timing});
+                }
+            }
+        }
+        if (rows.size() != phase.frames) {
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Not all measured GPU frames completed",
+                                     ErrorSubsystem::Rendering);
+        }
+        DUCT_TRY(WriteResults(phase, rows, cpuWorkBeginNs, cpuWorkEndNs));
+        if (phase.cpuScopes) {
+            if (scopeTotals.empty()) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "No owner-thread CPU scopes captured",
+                                         ErrorSubsystem::Rendering);
+            }
+            auto path = phase.output;
+            path += ".cpu-scopes.csv";
+            std::ofstream scopes(path);
+            scopes << "scope,calls,inclusiveMsPerFrame,selfMsPerFrame,maxCallMs\n"
+                   << std::setprecision(12);
+            for (const auto& [name, totals] : scopeTotals) {
+                scopes << std::quoted(name) << ',' << totals.calls << ','
+                       << totals.inclusiveNs / 1.0e6 / phase.frames << ','
+                       << totals.selfNs / 1.0e6 / phase.frames << ',' << totals.maxNs / 1.0e6
+                       << '\n';
+            }
+            if (!scopes) {
+                return Result<void>::Err(ErrorCode::PlatformFailure,
+                                         "Writing CPU scope results failed", ErrorSubsystem::IO);
             }
         }
     }
-    if (rows.size() != options.frames) {
-        return Result<void>::Err(ErrorCode::InvalidState, "Not all measured GPU frames completed",
-                                 ErrorSubsystem::Rendering);
-    }
-    return WriteResults(options, rows);
+    return Result<void>::Ok();
 }
 } // namespace
 
