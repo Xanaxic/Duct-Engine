@@ -183,8 +183,8 @@ class Builder {
 
     struct PassOptions {
         bool hasSideEffects = false;
-        std::optional<profiler::Owner> owner;
-        std::string displayName;
+        std::optional<profiler::Owner> owner{};
+        std::string displayName{};
     };
 
     struct PassDeclaration {

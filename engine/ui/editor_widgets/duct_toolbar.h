@@ -65,7 +65,7 @@ struct ToolbarItemDesc {
     ToolbarItemIconTone iconTone = ToolbarItemIconTone::Default;
     ToolbarItemTone tone = ToolbarItemTone::Neutral;
     // Same canvas and geometry as the main glyph; used for approved two-tone toggle icons.
-    std::optional<ToolbarIconDetail> iconDetail;
+    std::optional<ToolbarIconDetail> iconDetail{};
     std::string_view label{};
     ContextDropdownRegion dropdownRegion = ContextDropdownRegion::ContextBar;
     bool selected = false;

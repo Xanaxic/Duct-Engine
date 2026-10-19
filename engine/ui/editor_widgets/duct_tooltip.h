@@ -33,8 +33,8 @@ struct TooltipMetrics {
 struct TooltipDesc {
     dgui::Rect rect{};
     std::string_view title;
-    std::string_view shortcut;
-    std::string_view hint;
+    std::string_view shortcut{};
+    std::string_view hint{};
     bool elideText = false;
     bool wrapTitle = false;
 };

@@ -116,7 +116,7 @@ class ImGuiWindowScope {
 struct LabelDrawCommandRecord {
     std::uint32_t textColor = 0;
     std::uint32_t followingIconColor = 0;
-    std::vector<std::uint32_t> precedingColors;
+    std::vector<std::uint32_t> precedingColors{};
     std::array<float, 4> clipRect{};
     std::array<float, 4> bounds{};
 };

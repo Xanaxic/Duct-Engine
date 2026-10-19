@@ -109,7 +109,7 @@ struct EngineContext {
     scene::ComputeWorldTransforms* computeWorldTransforms = nullptr;
     camera::CameraSystem* cameraSystem = nullptr;
     // This frame only. A successful Stop invalidates the previous frame's borrow.
-    std::optional<PlayWorldView> playWorld;
+    std::optional<PlayWorldView> playWorld{};
 
     gpu_runtime::Runtime* gpuRuntime = nullptr;
     jobs::JobSystem* jobSystem = nullptr;

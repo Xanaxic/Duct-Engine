@@ -106,7 +106,7 @@ struct PaneResult {
     std::array<PaneGeometry, 4> cells{};
     std::size_t viewCount = 0;
     std::array<bool, 4> scenePreviewAvailable{};
-    std::vector<Intent> intents;
+    std::vector<Intent> intents{};
     bool chromePointerClaimed = false;
     // Surface-local overlay claim from this frame's overlay pass.
     std::array<OverlayResult, 4> overlayClaims{};

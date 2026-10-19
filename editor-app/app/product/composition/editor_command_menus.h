@@ -51,9 +51,9 @@ enum class CommandMenuSlot {
 
 struct CommandMenuDescription {
     std::string_view label;
-    std::string_view stableName;
+    std::string_view stableName{};
     bool reserved = false;
-    std::span<const CommandMenuDescription> children;
+    std::span<const CommandMenuDescription> children{};
     CommandMenuSlot slot = CommandMenuSlot::None;
 };
 

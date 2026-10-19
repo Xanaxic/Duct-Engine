@@ -29,7 +29,7 @@ struct Pass {
 struct GpuFrame {
     double startMs = 0, durationMs = 0, unattributedMs = 0;
     bool calibrated = false, truncated = false;
-    std::vector<Pass> passes;
+    std::vector<Pass> passes{};
 };
 struct CpuScope {
     std::string name;
@@ -40,10 +40,10 @@ struct CpuScope {
 struct Frame {
     std::uint64_t serial = 0;
     double startMs = 0, intervalMs = 0;
-    std::optional<double> workMs;
+    std::optional<double> workMs{};
     std::array<Wait, 2> waits{};
-    std::optional<GpuFrame> gpu;
-    std::vector<CpuScope> scopes;
+    std::optional<GpuFrame> gpu{};
+    std::vector<CpuScope> scopes{};
     bool cpuTruncated = false;
     bool cpuReady = false;
     // Absolute bounds, derived once when the model copies scope records (including cross-frame
@@ -74,8 +74,8 @@ struct Row {
     duct::profiler::Owner owner = duct::profiler::Owner::Scene;
     double avg = 0, p50 = 0, p99 = 0, max = 0, share = 0;
     std::size_t frameCount = 0;
-    std::vector<EventId> instances;
-    EventId maximum;
+    std::vector<EventId> instances{};
+    EventId maximum{};
     std::uint32_t thread = 0;
     double exclAvg = 0;
 };
@@ -172,8 +172,8 @@ struct Geometry {
 struct DrawDesc {
     dgui::Rect rect;
     const Model* model = nullptr;
-    State state;
-    dgui::InputState input;
+    State state{};
+    dgui::InputState input{};
     float deltaSeconds = 0;
     ui_runtime::LayoutScale scale;
     bool interactionEnabled = true;
@@ -182,7 +182,7 @@ struct DrawDesc {
 };
 struct DrawResult {
     State state;
-    Geometry geometry;
+    Geometry geometry{};
     bool togglePause = false;
 };
 

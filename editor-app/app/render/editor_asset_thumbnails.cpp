@@ -47,9 +47,9 @@ struct AssetThumbnails::Impl {
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         bool unavailable = false;
-        core::AssetId asset;
+        core::AssetId asset{};
         bool texture = true;
-        std::vector<ThumbnailDependency> dependencies;
+        std::vector<ThumbnailDependency> dependencies{};
     };
     struct Work {
         std::string id;
@@ -71,7 +71,7 @@ struct AssetThumbnails::Impl {
         std::string id;
         std::string key;
         std::uint32_t incompleteFrames = 0;
-        std::optional<std::size_t> cell;
+        std::optional<std::size_t> cell{};
         bool recorded = false;
         bool finished = false;
     };

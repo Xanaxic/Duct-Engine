@@ -15,7 +15,7 @@ namespace duct::editor_widgets {
 struct SelectOptionDesc {
     dgui::Id id{};
     std::string_view label{};
-    std::optional<ui_theme::EditorIconRole> iconRole;
+    std::optional<ui_theme::EditorIconRole> iconRole{};
     bool iconOnly = false;
     bool disabled = false;
 };

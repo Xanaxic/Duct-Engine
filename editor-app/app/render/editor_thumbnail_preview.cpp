@@ -82,7 +82,8 @@ auto ThumbnailPreview::Initialize(render_runtime::Instance& runtime) -> Result<v
     if (impl_->attached)
         return Result<void>::Ok();
     DUCT_TRY_ASSIGN(auto light, impl_->scene.CreateEntity());
-    DUCT_TRY_ASSIGN(auto lighting, impl_->world.AddComponent<scene::DirectionalLight>(light));
+    DUCT_TRY_ASSIGN([[maybe_unused]] auto lighting,
+                    impl_->world.AddComponent<scene::DirectionalLight>(light));
     scene::Transform lightPose;
     lightPose.rotation = math::TryFromToRotation({0, 0, -1}, {0, 1, 1}).Unwrap();
     DUCT_TRY(impl_->scene.SetTransform(light, lightPose));

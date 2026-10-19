@@ -208,8 +208,9 @@ TEST(DuctToolbarItem, SessionIconsUseThemeTonesIncludingHoverPressAndDisabled) {
                 ASSERT_GE(vertices.Size, 4);
                 for (int vertex = vertices.Size - 4; vertex < vertices.Size; ++vertex)
                     EXPECT_EQ(vertices[vertex].col, expected);
-                if (state.disabled)
+                if (state.disabled) {
                     EXPECT_FALSE(drawn.Unwrap().clicked);
+                }
             }
             ASSERT_TRUE(frame.End().IsOk());
         }

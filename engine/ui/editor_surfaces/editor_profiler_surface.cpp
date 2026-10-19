@@ -118,8 +118,8 @@ struct Painter {
     DrawDesc& desc;
     DrawResult& result;
     std::array<dgui::Color, ui_theme::kColorRoleCount> colors{};
-    ui_theme::FontBinding body, annotation, title, value;
-    std::string tipKey, tipTitle, tipHint;
+    ui_theme::FontBinding body{}, annotation{}, title{}, value{};
+    std::string tipKey{}, tipTitle{}, tipHint{};
     bool tipWrapTitle = false;
     Rect tipAnchor{};
     auto S(float amount) const -> float { return amount * desc.scale.Value(); }

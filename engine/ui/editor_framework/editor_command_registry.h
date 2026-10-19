@@ -35,9 +35,9 @@ struct CommandId {
 };
 
 struct CommandDesc {
-    std::string_view stableName;        // "duct.file.save"
-    std::string_view displayName;       // "Save"
-    std::string_view defaultActionName; // "duct.action.save"
+    std::string_view stableName;          // "duct.file.save"
+    std::string_view displayName;         // "Save"
+    std::string_view defaultActionName{}; // "duct.action.save"
 };
 
 /// Command invocation context — passed to ICommandHandler availability and execution.
@@ -50,7 +50,7 @@ struct CommandInvokeContext {
 struct CommandAvailability {
     bool executable = false;
     // Borrowed static text; remains valid after the invocation and registry lifetime.
-    std::string_view reason;
+    std::string_view reason{};
 };
 
 /// Command handler interface. A handler is the top-level "what happens when

@@ -76,7 +76,7 @@ auto CreateDeleteEntitiesCommand(scene::World& world, std::span<const core::Scen
     }
     struct Root {
         core::SceneEntityId id;
-        std::optional<std::size_t> siblingIndex;
+        std::optional<std::size_t> siblingIndex{};
     };
     std::vector<Root> ordered;
     ordered.reserve(selected.size());

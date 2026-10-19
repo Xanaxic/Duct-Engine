@@ -17,7 +17,7 @@ struct FrameTiming {
     std::uint64_t startNs = 0;
     std::uint64_t intervalNs = 0;
     // BeginPresentationBatch, then SubmitAndPresent. Includes their rebuild/retirement work.
-    std::optional<std::array<CpuWaitSpan, 2>> waits;
+    std::optional<std::array<CpuWaitSpan, 2>> waits{};
 
     [[nodiscard]] auto WaitNs() const noexcept -> std::optional<std::uint64_t> {
         if (!waits)

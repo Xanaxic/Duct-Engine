@@ -160,7 +160,8 @@ void CameraSystem::OnUpdate() {
         world_.SetSingleton<duct::scene::CameraView>(duct::scene::CameraView{});
         return;
     }
-    const auto& best = world_.GetComponent<CameraComponent>(*active).Unwrap().get();
+    const auto cameraResult = world_.GetComponent<CameraComponent>(*active);
+    const auto& best = cameraResult.Unwrap().get();
     const auto& matrix = world_.GetComponent<scene::LocalToWorld>(*active).Unwrap().get().matrix;
     const auto position = matrix.GetTranslation();
     const auto rotation = matrix.TryDecompose().Unwrap().rotation;
