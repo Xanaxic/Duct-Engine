@@ -284,6 +284,7 @@ TEST(EditorSceneViewportContract, RenderModeMenuCommitsOnlyAvailableChoices) {
         auto model = ValidModel();
         model.wireframeAvailable = available;
         float triggerX = 0;
+        float headingHeight = 0;
         const auto draw = [&]() -> duct::Result<scene_viewport::DrawResult> {
             duct::dgui::test::ImGuiWindowScope window{"viewport render modes", 1200, 800};
             DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(runtime, fixture.ui));
@@ -291,6 +292,9 @@ TEST(EditorSceneViewportContract, RenderModeMenuCommitsOnlyAvailableChoices) {
             DUCT_TRY_ASSIGN(auto font, frame.Context().ResolveFont(duct::ui_theme::FontRole::Body));
             DUCT_TRY_ASSIGN(auto projectionSize, canvas.MeasureText(font, "Perspective"));
             DUCT_TRY_ASSIGN(auto modeSize, canvas.MeasureText(font, "Lit"));
+            DUCT_TRY_ASSIGN(auto annotation,
+                            frame.Context().ResolveFont(duct::ui_theme::FontRole::Annotation));
+            headingHeight = annotation.sizePx + 8.0F;
             triggerX = ValidLayout().viewport.min.x + 8 + projectionSize.x + 19 + 4 +
                        (modeSize.x + 19) * 0.5F;
             auto result = scene_viewport::Draw(canvas, {.layout = ValidLayout(),
@@ -318,8 +322,7 @@ TEST(EditorSceneViewportContract, RenderModeMenuCommitsOnlyAvailableChoices) {
         }
         ASSERT_NE(popup, nullptr);
         const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
-        const float y = popup->DC.CursorStartPos.y +
-                        (popup->DC.CursorMaxPos.y - popup->DC.CursorStartPos.y) * 0.75F;
+        const float y = popup->Pos.y + 4.0F + headingHeight + 24.0F * 1.5F;
         duct::dgui::test::QueueMousePosition(x, y);
         duct::dgui::test::QueuePrimaryMouseButton(true);
         ASSERT_TRUE(draw().IsOk());

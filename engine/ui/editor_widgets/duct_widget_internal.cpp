@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_draw.h"
 #include "engine/ui/dgui/dgui_style.h"
@@ -26,6 +27,46 @@ constexpr float kProjectManagerSelectableSelectedStrokeWidth = 1.5F;
 }
 
 } // namespace
+
+auto ResolveViewportPopupStyle(const dgui::Context& context) -> Result<ViewportPopupStyle> {
+    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::FontRole::Body));
+    DUCT_TRY_ASSIGN(auto selected, context.ResolveColor(ui_theme::ColorRole::SurfaceSelected));
+    DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::ColorRole::BorderStrong));
+    DUCT_TRY_ASSIGN(auto text, context.ResolveColor(ui_theme::ColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto transparent,
+                    context.ResolveColor(ui_theme::ColorRole::OverlayTransparent));
+    DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
+    const float value = scale.Value();
+    return Result<ViewportPopupStyle>::Ok({
+        .font = font,
+        .shell = dgui::WithAlpha(selected, 153),
+        .border = dgui::WithAlpha(border, 56),
+        .text = text,
+        .hover = dgui::WithAlpha(text, 31),
+        .active = dgui::WithAlpha(text, 51),
+        .transparent = transparent,
+        .shellPad = 4.0F * value,
+        .rowHeight = 24.0F * value,
+        .textInset = 18.0F * value,
+        .endInset = 10.0F * value,
+        .rounding = 3.0F * value,
+        .rowRounding = 2.0F * value,
+        .borderWidth = value,
+        .minWidth = 112.0F * value,
+        .anchorGap = 4.0F * value,
+    });
+}
+
+auto DrawViewportPopupShell(dgui::Canvas& canvas, const dgui::Rect& rect,
+                            const ViewportPopupStyle& style) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto clip,
+                    canvas.BeginClipScope({.min = rect.min, .max = rect.max, .intersect = false}));
+    DUCT_TRY(canvas.AddRectFilled(rect.min, rect.max, style.shell, style.rounding));
+    const float halfBorder = style.borderWidth * 0.5F;
+    return canvas.AddRect({rect.min.x + halfBorder, rect.min.y + halfBorder},
+                          {rect.max.x - halfBorder, rect.max.y - halfBorder}, style.border,
+                          style.rounding, style.borderWidth);
+}
 
 auto InsertionLineRect(float lineX, float thickness, const dgui::Rect& stripRect,
                        float scale) noexcept -> dgui::Rect {

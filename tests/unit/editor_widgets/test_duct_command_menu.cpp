@@ -2,12 +2,14 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_command_menu.h"
 #include "engine/ui/editor_widgets/duct_tooltip.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -597,4 +599,60 @@ TEST(DuctTooltip, WrappedRegistrationTitleGrowsHeightAndKeepsTheStandardWidthLim
                     style, {}, scale.Unwrap())
                     .IsOk());
     ASSERT_TRUE(frame.Unwrap().End().IsOk());
+}
+
+TEST(DuctCommandMenu, ViewportRegionUsesSharedTranslucentShellAndSubmitsOneCheckAction) {
+    using namespace duct::editor_widgets;
+    for (const float scale : {1.0F, 1.5F}) {
+        for (const bool checked : {false, true}) {
+            SCOPED_TRACE(scale);
+            SCOPED_TRACE(checked);
+            duct::dgui::test::ImGuiContextGuard native{640, 480};
+            duct::tests::ui_draw::Context fixture;
+            ASSERT_TRUE(
+                fixture
+                    .Initialize({.themeUserScale = scale,
+                                 .drawScale = {.userScale = scale, .fontRasterScale = scale}})
+                    .IsOk());
+            duct::dgui::Runtime runtime;
+            const std::array items{
+                CommandMenuItem{.id = "icons", .label = "Icons", .checked = checked}};
+            CommandMenuDesc desc{.popupId = "viewport.show",
+                                 .origin = {20, 30},
+                                 .items = items,
+                                 .openRequested = true,
+                                 .region = CommandMenuRegion::Viewport};
+            ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+            desc.openRequested = false;
+            ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+            const auto* popup = FindOpenPopup();
+            ASSERT_NE(popup, nullptr);
+            EXPECT_FLOAT_EQ(popup->Size.x, 112.0F * scale);
+            EXPECT_FLOAT_EQ(popup->Size.y, 32.0F * scale);
+            EXPECT_FLOAT_EQ(popup->Pos.y, desc.origin.y + 4.0F * scale);
+            const auto colors = duct::dgui::test::WindowDrawListColors(popup->Name);
+            const auto shell = duct::dgui::WithAlpha(
+                PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::SurfaceSelected), 153);
+            EXPECT_NE(std::ranges::find(colors, shell), colors.end());
+            const auto ordinaryShell =
+                PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::SurfaceChrome);
+            EXPECT_EQ(std::ranges::find(colors, ordinaryShell), colors.end());
+            const auto accent = PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::Accent);
+            EXPECT_EQ(std::ranges::find(colors, accent) != colors.end(), checked);
+            const float x = popup->Pos.x + popup->Size.x * 0.5F;
+            const float y = popup->Pos.y + 16.0F * scale;
+            duct::dgui::test::QueueMousePosition(x, y);
+            duct::dgui::test::QueuePrimaryMouseButton(true);
+            ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+            duct::dgui::test::QueuePrimaryMouseButton(false);
+            auto result = DrawMenu(runtime, fixture, desc);
+            ASSERT_TRUE(result.IsOk());
+            ASSERT_TRUE(result.Unwrap().activatedId.has_value());
+            EXPECT_EQ(*result.Unwrap().activatedId, "icons");
+            EXPECT_EQ(items[0].checked, checked);
+            auto next = DrawMenu(runtime, fixture, desc);
+            ASSERT_TRUE(next.IsOk());
+            EXPECT_FALSE(next.Unwrap().activatedId.has_value());
+        }
+    }
 }

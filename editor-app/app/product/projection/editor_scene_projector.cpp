@@ -97,6 +97,7 @@ auto SceneProjection::Project(const SceneProjectorInput& input) -> Result<SceneP
     }
     projection.uiState_ = input.uiState;
     projection.capabilities_ = input.capabilities;
+    projection.indirectLightingViews_ = input.indirectLightingViews;
     projection.toolLabel_ = std::string(input.frame.activeToolName);
     projection.coordinateSummary_ =
         "CAMERA · " +
@@ -117,7 +118,8 @@ auto SceneProjection::Project(const SceneProjectorInput& input) -> Result<SceneP
 }
 
 SceneProjection::SceneProjection(SceneProjection&& other) noexcept
-    : uiState_(other.uiState_), capabilities_(other.capabilities_), textures_(other.textures_),
+    : uiState_(other.uiState_), capabilities_(other.capabilities_),
+      indirectLightingViews_(other.indirectLightingViews_), textures_(other.textures_),
       textureUnavailableReasons_(std::move(other.textureUnavailableReasons_)),
       toolLabel_(std::move(other.toolLabel_)),
       coordinateSummary_(std::move(other.coordinateSummary_)), stats_(std::move(other.stats_)) {
@@ -130,6 +132,7 @@ auto SceneProjection::operator=(SceneProjection&& other) noexcept -> SceneProjec
     }
     uiState_ = other.uiState_;
     capabilities_ = other.capabilities_;
+    indirectLightingViews_ = other.indirectLightingViews_;
     textures_ = other.textures_;
     textureUnavailableReasons_ = std::move(other.textureUnavailableReasons_);
     toolLabel_ = std::move(other.toolLabel_);
@@ -150,6 +153,19 @@ void SceneProjection::RebuildViews() noexcept {
                                           capabilities_.wireframeShading
                                       ? scene_viewport::RenderMode::Wireframe
                                       : scene_viewport::RenderMode::Lit;
+        switch (indirectLightingViews_[slot]) {
+        case render::IndirectLightingView::Normal:
+            break;
+        case render::IndirectLightingView::IndirectOff:
+            cells_[slot].renderMode = scene_viewport::RenderMode::IndirectOff;
+            break;
+        case render::IndirectLightingView::IndirectOnly:
+            cells_[slot].renderMode = scene_viewport::RenderMode::IndirectOnly;
+            break;
+        case render::IndirectLightingView::AOOnly:
+            cells_[slot].renderMode = scene_viewport::RenderMode::AOOnly;
+            break;
+        }
         textures_[slot].unavailableReason = textureUnavailableReasons_[slot];
     }
 }

@@ -44,10 +44,12 @@ struct CommandMenuMetrics {
     float scale = 1.0F;
     float shellPad = 0.0F;
     float rowPad = 0.0F;
+    float endPad = 0.0F;
     float rowHeight = 0.0F;
     float rounding = 0.0F;
     float border = 0.0F;
     float highlightInset = 0.0F;
+    float highlightRounding = 0.0F;
     float checkSlot = 0.0F;
     float chevronSlot = 0.0F;
     float iconSize = 0.0F;
@@ -122,6 +124,9 @@ struct LevelDrawResult {
 }
 
 [[nodiscard]] auto ValidateDesc(const CommandMenuDesc& desc) -> Result<void> {
+    if (desc.region != CommandMenuRegion::Ordinary && desc.region != CommandMenuRegion::Viewport) {
+        return Invalid("CommandMenu region is out of range");
+    }
     if (desc.popupId.empty()) {
         return Invalid("CommandMenu requires a stable popup id");
     }
@@ -182,10 +187,12 @@ struct LevelDrawResult {
         .scale = value,
         .shellPad = metrics.padXs,
         .rowPad = metrics.padSm,
+        .endPad = metrics.padSm,
         .rowHeight = kRowHeightLogical * value,
         .rounding = metrics.radiusXs,
         .border = metrics.border,
         .highlightInset = kHighlightInsetLogical * value,
+        .highlightRounding = metrics.radiusXs,
         .checkSlot = kSlotLogical * value,
         .chevronSlot = kSlotLogical * value,
         .iconSize = kIconLogical * value,
@@ -218,7 +225,7 @@ struct LevelDrawResult {
         layout.contentWidth = std::max(layout.contentWidth, size.x);
         layout.contentHeight += metrics.rowHeight;
     }
-    layout.contentWidth += metrics.rowPad * 2.0F;
+    layout.contentWidth += metrics.rowPad + metrics.endPad;
     if (layout.hasCheckSlot) {
         layout.contentWidth += metrics.checkSlot;
     }
@@ -244,14 +251,16 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                    std::string_view popupId, dgui::Vec2 origin,
                    std::span<const CommandMenuItem> items, bool interactionEnabled,
                    float parentOuterWidth, bool placeOrigin, dgui::Rect hostBounds,
-                   std::string_view title = {}) -> Result<LevelDrawResult> {
+                   std::string_view title = {},
+                   const detail::ViewportPopupStyle* viewportStyle = nullptr)
+    -> Result<LevelDrawResult> {
     DUCT_TRY_ASSIGN(auto layout, MeasureLevel(items, style, metrics));
     if (!title.empty()) {
         DUCT_TRY_ASSIGN(auto titleSize, dgui::MeasureText(style.shortcutFont, title));
         layout.contentWidth = std::max(layout.contentWidth, titleSize.x + metrics.rowPad * 2.0F);
         layout.contentHeight += metrics.rowHeight + metrics.separatorHeight;
     }
-    const float chrome = metrics.shellPad * 2.0F + metrics.border * 2.0F;
+    const float chrome = metrics.shellPad * 2.0F + (viewportStyle ? 0.0F : metrics.border * 2.0F);
     const float outerWidth = std::max(
         {std::ceil(layout.contentWidth + chrome), parentOuterWidth, metrics.minOuterWidth});
     layout.contentWidth = outerWidth - chrome;
@@ -263,11 +272,12 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = outerWidth, .y = outerHeight}));
     DUCT_TRY_ASSIGN(
         auto popupStyle,
-        dgui::StyleScope::Begin(context, {.preset = dgui::StylePreset::Popup,
-                                          .padding = {.x = metrics.shellPad, .y = metrics.shellPad},
-                                          .firstColor = style.shell,
-                                          .secondColor = style.popupBorder,
-                                          .popupRounding = metrics.rounding}));
+        dgui::StyleScope::Begin(
+            context, {.preset = dgui::StylePreset::Popup,
+                      .padding = {.x = metrics.shellPad, .y = metrics.shellPad},
+                      .firstColor = viewportStyle ? viewportStyle->transparent : style.shell,
+                      .secondColor = viewportStyle ? viewportStyle->transparent : style.popupBorder,
+                      .popupRounding = metrics.rounding}));
     DUCT_TRY_ASSIGN(auto popup, dgui::PopupScope::Begin(context, {.stableId = popupId,
                                                                   .noResize = true,
                                                                   .noMove = true,
@@ -281,8 +291,18 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
     }
 
     DUCT_TRY_ASSIGN(auto canvas, hostCanvas.CreateForActiveWindow());
+    if (viewportStyle) {
+        const auto position = canvas.WindowPosition();
+        const auto size = canvas.WindowSize();
+        DUCT_TRY(detail::DrawViewportPopupShell(
+            canvas, {.min = position, .max = {position.x + size.x, position.y + size.y}},
+            *viewportStyle));
+    }
     DUCT_TRY_ASSIGN(auto input, dgui::QueryInputState(context));
-    const auto contentOrigin = canvas.CursorScreenPosition();
+    const auto contentOrigin = viewportStyle
+                                   ? dgui::Vec2{canvas.WindowPosition().x + metrics.shellPad,
+                                                canvas.WindowPosition().y + metrics.shellPad}
+                                   : canvas.CursorScreenPosition();
 
     struct LaidOutEntry {
         const CommandMenuItem* item = nullptr;
@@ -385,7 +405,8 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                 .max = {.x = row.max.x, .y = row.max.y - metrics.highlightInset},
             };
             const auto fill = rowPressed ? style.active : style.hover;
-            DUCT_TRY(canvas.AddRectFilled(highlight.min, highlight.max, fill, metrics.rounding));
+            DUCT_TRY(canvas.AddRectFilled(highlight.min, highlight.max, fill,
+                                          metrics.highlightRounding));
         }
 
         float textX = row.min.x + metrics.rowPad;
@@ -412,7 +433,7 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                             canvas.MeasureText(style.shortcutFont, item.shortcut));
             DUCT_TRY(canvas.AddText(
                 style.shortcutFont,
-                {.x = row.max.x - metrics.rowPad -
+                {.x = row.max.x - metrics.endPad -
                       (layout.hasChevronSlot ? metrics.chevronSlot : 0.0F) - shortcutSize.x,
                  .y = row.min.y + (metrics.rowHeight - style.shortcutFont.sizePx) * 0.5F},
                 style.textDisabled, item.shortcut));
@@ -478,7 +499,8 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
         DUCT_TRY_ASSIGN(auto child,
                         DrawMenuLevel(context, hostCanvas, style, metrics, openGroup->popupId,
                                       openGroup->origin, openGroup->children, interactionEnabled,
-                                      canvas.WindowSize().x, openGroup->placeOrigin, hostBounds));
+                                      canvas.WindowSize().x, openGroup->placeOrigin, hostBounds, {},
+                                      viewportStyle));
         if (child.activatedId.has_value()) {
             result.activatedId = child.activatedId;
             result.closeStack = true;
@@ -503,6 +525,29 @@ auto CommandMenu(const dgui::Context& context, dgui::Canvas& canvas, const Comma
     }
     DUCT_TRY_ASSIGN(auto style, ResolveStyle(context));
     DUCT_TRY_ASSIGN(auto metrics, ResolveMetrics(context));
+    std::optional<detail::ViewportPopupStyle> viewportStyle;
+    auto origin = desc.origin;
+    if (desc.region == CommandMenuRegion::Viewport) {
+        DUCT_TRY_ASSIGN(auto resolved, detail::ResolveViewportPopupStyle(context));
+        viewportStyle = resolved;
+        style.font = resolved.font;
+        style.shell = resolved.shell;
+        style.popupBorder = resolved.border;
+        style.text = resolved.text;
+        style.hover = resolved.hover;
+        style.active = resolved.active;
+        metrics.shellPad = resolved.shellPad;
+        metrics.checkSlot = 14.0F * metrics.scale;
+        metrics.rowPad = resolved.textInset - metrics.checkSlot;
+        metrics.endPad = resolved.endInset;
+        metrics.rowHeight = resolved.rowHeight;
+        metrics.rounding = resolved.rounding;
+        metrics.border = resolved.borderWidth;
+        metrics.highlightInset = 0.0F;
+        metrics.highlightRounding = resolved.rowRounding;
+        metrics.minOuterWidth = resolved.minWidth;
+        origin.y += resolved.anchorGap;
+    }
     DUCT_TRY_ASSIGN(const bool wasOpen, dgui::IsPopupOpen(context, desc.popupId));
     if (desc.openRequested && desc.interactionEnabled && !wasOpen) {
         DUCT_TRY(dgui::OpenPopup(context, desc.popupId));
@@ -511,9 +556,10 @@ auto CommandMenu(const dgui::Context& context, dgui::Canvas& canvas, const Comma
     const auto hostSize = canvas.WindowSize();
     const dgui::Rect hostBounds{.min = hostPosition,
                                 .max = {hostPosition.x + hostSize.x, hostPosition.y + hostSize.y}};
-    DUCT_TRY_ASSIGN(auto drawn, DrawMenuLevel(context, canvas, style, metrics, desc.popupId,
-                                              desc.origin, desc.items, desc.interactionEnabled,
-                                              0.0F, !wasOpen, hostBounds, desc.title));
+    DUCT_TRY_ASSIGN(auto drawn,
+                    DrawMenuLevel(context, canvas, style, metrics, desc.popupId, origin, desc.items,
+                                  desc.interactionEnabled, 0.0F, !wasOpen, hostBounds, desc.title,
+                                  viewportStyle ? &*viewportStyle : nullptr));
     return Result<CommandMenuResult>::Ok({
         .visible = drawn.visible,
         .activatedId = drawn.activatedId,

@@ -18,6 +18,8 @@ struct SelectOptionDesc {
     std::optional<ui_theme::EditorIconRole> iconRole{};
     bool iconOnly = false;
     bool disabled = false;
+    // Non-interactive section heading immediately before this option.
+    std::string_view sectionLabel{};
 };
 
 struct SelectDesc {

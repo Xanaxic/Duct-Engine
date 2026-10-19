@@ -432,3 +432,73 @@ TEST(DuctSelect, ViewportPopupKeepsTheSceneVisibleWithCompactRowsAndRegionAnchor
         }
     }
 }
+
+TEST(DuctSelect, ViewportSectionHeadingsCannotSelectOrShiftOptionIdentity) {
+    using namespace duct::editor_widgets;
+    for (const float scale : {1.0F, 1.5F}) {
+        SCOPED_TRACE(scale);
+        duct::dgui::test::ImGuiContextGuard native{640, 480};
+        duct::tests::ui_draw::Context fixture;
+        ASSERT_TRUE(fixture
+                        .Initialize({.themeUserScale = scale,
+                                     .drawScale = {.userScale = scale, .fontRasterScale = scale}})
+                        .IsOk());
+        duct::dgui::Runtime runtime;
+        const std::array options{
+            SelectOptionDesc{.id = {"Lit"}, .label = "Lit", .sectionLabel = "SHADING"},
+            SelectOptionDesc{.id = {"Wireframe"}, .label = "Wireframe"},
+            SelectOptionDesc{
+                .id = {"Direct Lighting"}, .label = "Direct Lighting", .sectionLabel = "LIGHTING"}};
+        SelectPopupDesc desc{.id = {"viewport.sections"},
+                             .anchor = {{20, 20}, {80, 38}},
+                             .options = options,
+                             .selectedOption = {"Lit"},
+                             .fontRole = duct::ui_theme::FontRole::Body,
+                             .region = SelectPopupRegion::ViewportText,
+                             .openRequested = true};
+        float headingHeight = 0;
+        const auto draw = [&]() -> duct::Result<SelectPopupResult> {
+            duct::dgui::test::ImGuiWindowScope window{"viewport sections", 640, 480};
+            DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(runtime, fixture.ui));
+            DUCT_TRY_ASSIGN(auto canvas, duct::dgui::Canvas::Create(frame));
+            DUCT_TRY_ASSIGN(auto annotation,
+                            frame.Context().ResolveFont(duct::ui_theme::FontRole::Annotation));
+            headingHeight = annotation.sizePx + 8.0F * scale;
+            auto result = SelectPopup(frame.Context(), canvas, desc);
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto rendered, frame.End());
+            return result;
+        };
+        ASSERT_TRUE(draw().IsOk());
+        desc.openRequested = false;
+        ASSERT_TRUE(draw().IsOk());
+        const auto* popup = FindOpenPopup();
+        ASSERT_NE(popup, nullptr);
+        EXPECT_FLOAT_EQ(popup->Size.y, std::ceil(84.0F * scale + 2.0F * headingHeight));
+        const float x = popup->Pos.x + popup->Size.x * 0.5F;
+        const float firstHeading = popup->Pos.y + 4.0F * scale;
+        const float secondHeading = firstHeading + headingHeight + 52.0F * scale;
+        for (const auto heading : {firstHeading, secondHeading}) {
+            duct::dgui::test::QueueMousePosition(x, heading + headingHeight * 0.5F);
+            duct::dgui::test::QueuePrimaryMouseButton(true);
+            auto pressed = draw();
+            ASSERT_TRUE(pressed.IsOk());
+            EXPECT_FALSE(pressed.Unwrap().committedOption.has_value());
+            duct::dgui::test::QueuePrimaryMouseButton(false);
+            auto released = draw();
+            ASSERT_TRUE(released.IsOk());
+            EXPECT_FALSE(released.Unwrap().committedOption.has_value());
+            EXPECT_TRUE(released.Unwrap().visible);
+        }
+        duct::dgui::test::QueueMousePosition(x, secondHeading + headingHeight + 12.0F * scale);
+        duct::dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(draw().IsOk());
+        duct::dgui::test::QueuePrimaryMouseButton(false);
+        auto chosen = draw();
+        ASSERT_TRUE(chosen.IsOk());
+        ASSERT_TRUE(chosen.Unwrap().committedOption.has_value());
+        EXPECT_EQ(chosen.Unwrap().committedOption->value, "Direct Lighting");
+        auto next = draw();
+        ASSERT_TRUE(next.IsOk());
+        EXPECT_FALSE(next.Unwrap().committedOption.has_value());
+    }
+}

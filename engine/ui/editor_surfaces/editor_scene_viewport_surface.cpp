@@ -119,6 +119,12 @@ struct DrawContext {
         return "Lit";
     case RenderMode::Wireframe:
         return "Wireframe";
+    case RenderMode::IndirectOff:
+        return "Direct Lighting";
+    case RenderMode::IndirectOnly:
+        return "Indirect Lighting";
+    case RenderMode::AOOnly:
+        return "Ambient Occlusion";
     }
     return {};
 }
@@ -202,11 +208,19 @@ struct DrawContext {
         }
         if (index == 1) {
             const std::array options{
-                editor_widgets::SelectOptionDesc{.id = {"Lit"}, .label = "Lit"},
+                editor_widgets::SelectOptionDesc{
+                    .id = {"Lit"}, .label = "Lit", .sectionLabel = "SHADING"},
                 editor_widgets::SelectOptionDesc{.id = {"Wireframe"},
                                                  .label = "Wireframe",
                                                  .disabled =
                                                      !context.desc.model.wireframeAvailable},
+                editor_widgets::SelectOptionDesc{.id = {"Direct Lighting"},
+                                                 .label = "Direct Lighting",
+                                                 .sectionLabel = "LIGHTING"},
+                editor_widgets::SelectOptionDesc{.id = {"Indirect Lighting"},
+                                                 .label = "Indirect Lighting"},
+                editor_widgets::SelectOptionDesc{.id = {"Ambient Occlusion"},
+                                                 .label = "Ambient Occlusion"},
             };
             const auto label = RenderModeLabel(context.desc.model.cells[slot].renderMode);
             const std::string id = "editor.scene_viewport.render_mode." +
@@ -239,7 +253,9 @@ struct DrawContext {
                                  .closeRequested = disabled || (trigger.clicked && open),
                                  .interactionEnabled = !disabled}));
             if (selected.committedOption) {
-                constexpr std::array modes{RenderMode::Lit, RenderMode::Wireframe};
+                constexpr std::array modes{RenderMode::Lit, RenderMode::Wireframe,
+                                           RenderMode::IndirectOff, RenderMode::IndirectOnly,
+                                           RenderMode::AOOnly};
                 for (std::size_t option = 0; option < options.size(); ++option) {
                     if (selected.committedOption->value == options[option].id.value) {
                         context.result.intents.emplace_back(
@@ -275,7 +291,8 @@ struct DrawContext {
                                  .origin = {button.x, button.y + button.height},
                                  .items = items,
                                  .openRequested = trigger.clicked && !open,
-                                 .interactionEnabled = context.desc.interactionEnabled}));
+                                 .interactionEnabled = context.desc.interactionEnabled,
+                                 .region = editor_widgets::CommandMenuRegion::Viewport}));
             if (menu.activatedId)
                 context.result.intents.emplace_back(
                     SetIconsVisibleIntent{slot, !context.desc.model.iconsVisible[slot]});

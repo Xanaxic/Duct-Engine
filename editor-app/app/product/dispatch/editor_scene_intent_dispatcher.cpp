@@ -109,20 +109,29 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
                     "Scene viewport wireframe shading is unavailable on this device",
                     ErrorSubsystem::Editor);
             }
-            ViewportRenderMode target;
+            auto indirect = render::IndirectLightingView::Normal;
             switch (mode->renderMode) {
             case scene_viewport::RenderMode::Lit:
-                target = ViewportRenderMode::Lit;
+                DUCT_TRY(next.SetRenderMode(mode->slot, ViewportRenderMode::Lit));
                 break;
             case scene_viewport::RenderMode::Wireframe:
-                target = ViewportRenderMode::Wireframe;
+                DUCT_TRY(next.SetRenderMode(mode->slot, ViewportRenderMode::Wireframe));
+                break;
+            case scene_viewport::RenderMode::IndirectOff:
+                indirect = render::IndirectLightingView::IndirectOff;
+                break;
+            case scene_viewport::RenderMode::IndirectOnly:
+                indirect = render::IndirectLightingView::IndirectOnly;
+                break;
+            case scene_viewport::RenderMode::AOOnly:
+                indirect = render::IndirectLightingView::AOOnly;
                 break;
             default:
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "Scene viewport render mode intent is invalid",
                                          ErrorSubsystem::Editor);
             }
-            DUCT_TRY(next.SetRenderMode(mode->slot, target));
+            DUCT_TRY(next.SetIndirectLightingView(mode->slot, desc.playWorld, indirect));
             continue;
         }
         if (std::holds_alternative<scene_viewport::DropAssetIntoSceneIntent>(intent))

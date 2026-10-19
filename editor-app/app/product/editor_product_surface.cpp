@@ -1046,10 +1046,16 @@ struct ProductSurface::Impl {
         auto viewportCapabilities = SceneViewportDeviceCapabilities(*desc.engine);
         if (desc.domain->Viewport().PrimaryOnly())
             viewportCapabilities.splitLayoutControl = false;
+        std::array<render::IndirectLightingView, kViewportSlotCount> indirectViews{};
+        for (std::size_t slot = 0; slot < indirectViews.size(); ++slot) {
+            indirectViews[slot] = desc.domain->Viewport().IndirectLightingView(
+                slot, static_cast<bool>(desc.engine->playWorld));
+        }
         DUCT_TRY_ASSIGN(auto scene,
                         SceneProjection::Project({.frame = desc.frame,
                                                   .uiState = desc.domain->Viewport().DisplayState(),
                                                   .capabilities = viewportCapabilities,
+                                                  .indirectLightingViews = indirectViews,
                                                   .textures = textures}));
         next.scene.emplace(std::move(scene));
         DUCT_TRY_ASSIGN(
@@ -1938,7 +1944,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         });
         DUCT_TRY(DispatchSceneViewportIntents(
             desc.domain->Viewport(), viewportIntents,
-            {.capabilities = SceneViewportDeviceCapabilities(*desc.engine)}));
+            {.capabilities = SceneViewportDeviceCapabilities(*desc.engine),
+             .playWorld = static_cast<bool>(desc.engine->playWorld)}));
         if (!sceneEditing) {
             std::erase_if(pending.paneIntents.hierarchy, [](const auto& intent) {
                 return !std::holds_alternative<hierarchy::SelectTabIntent>(intent) &&

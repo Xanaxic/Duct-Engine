@@ -22,6 +22,7 @@ enum class SceneViewportEventTarget : std::uint8_t {
 
 struct SceneViewportIntentDispatchDesc {
     SceneViewportCapabilities capabilities{};
+    bool playWorld = false;
 };
 
 [[nodiscard]] auto DispatchSceneViewportIntents(ViewportController& viewport,

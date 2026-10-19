@@ -81,6 +81,10 @@ class ViewportController {
         CancelSplitter();
     }
     [[nodiscard]] auto PrimaryOnly() const noexcept -> bool { return primaryOnly_; }
+    [[nodiscard]] auto SetIndirectLightingView(std::size_t slot, bool playWorld,
+                                               render::IndirectLightingView view) -> Result<void>;
+    [[nodiscard]] auto IndirectLightingView(std::size_t slot, bool playWorld) const noexcept
+        -> render::IndirectLightingView;
     [[nodiscard]] auto IconsVisible(std::size_t slot) const noexcept -> bool;
     void SetIconsVisible(std::size_t slot, bool visible) noexcept;
     [[nodiscard]] auto DisplayActiveSlot() const noexcept -> std::size_t {
@@ -116,7 +120,7 @@ class ViewportController {
                                                       const ui_theme::RuntimeStore& theme) const
         -> Result<render_overlays::AnalyticGridConfig>;
     [[nodiscard]] auto BuildViewShading(std::size_t slot, const ui_theme::RuntimeStore& theme,
-                                        bool wireframeSupported) const
+                                        bool wireframeSupported, bool playWorld = false) const
         -> Result<render_runtime::ViewShading>;
     [[nodiscard]] auto ConstructionPlane(std::size_t slot) const noexcept -> math::Plane;
     [[nodiscard]] auto BuildSelectionOutlineConfig(const ui_theme::RuntimeStore& theme) const
@@ -133,6 +137,9 @@ class ViewportController {
         std::optional<ViewportPaneObservation> pane;
         bool hovered = false;
         bool iconsVisible = true;
+        render::IndirectLightingView indirectLightingView = render::IndirectLightingView::Normal;
+        render::IndirectLightingView playIndirectLightingView =
+            render::IndirectLightingView::Normal;
         render_overlays::AnalyticGridConfig gridConfig{};
     };
     ViewportWorkspaceState state_{};

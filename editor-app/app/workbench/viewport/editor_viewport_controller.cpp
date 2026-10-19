@@ -387,10 +387,30 @@ auto ViewportController::BuildActiveCameraView() const -> Result<scene::CameraVi
     return BuildCameraView(state_.activeSlot, *ActiveCameraSize());
 }
 
+auto ViewportController::SetIndirectLightingView(std::size_t slot, bool playWorld,
+                                                 render::IndirectLightingView view)
+    -> Result<void> {
+    if (slot >= views_.size()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Viewport slot is out of range",
+                                 ErrorSubsystem::Editor);
+    }
+    auto& state = views_[slot];
+    (playWorld ? state.playIndirectLightingView : state.indirectLightingView) = view;
+    return Result<void>::Ok();
+}
+
+auto ViewportController::IndirectLightingView(std::size_t slot, bool playWorld) const noexcept
+    -> render::IndirectLightingView {
+    DUCT_ASSERT(slot < views_.size(), "Viewport lighting slot must exist");
+    const auto& state = views_[slot];
+    return playWorld ? state.playIndirectLightingView : state.indirectLightingView;
+}
+
 auto ViewportController::BuildViewShading(std::size_t slot, const ui_theme::RuntimeStore& theme,
-                                          bool wireframeSupported) const
+                                          bool wireframeSupported, bool playWorld) const
     -> Result<render_runtime::ViewShading> {
-    if (state_.renderModes[slot] == ViewportRenderMode::Wireframe && wireframeSupported) {
+    if (IndirectLightingView(slot, playWorld) == render::IndirectLightingView::Normal &&
+        state_.renderModes[slot] == ViewportRenderMode::Wireframe && wireframeSupported) {
         DUCT_TRY_ASSIGN(auto color, ResolveThemeColor(theme, ui_theme::ColorRole::ViewportWireframe,
                                                       "Editor viewport wireframe color"));
         return Result<render_runtime::ViewShading>::Ok(render_runtime::ViewWireframeShading{color});

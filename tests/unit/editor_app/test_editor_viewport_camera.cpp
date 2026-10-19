@@ -153,3 +153,21 @@ TEST(EditorViewportController, ClearPreviewDiagnosticRestoresReady) {
     EXPECT_FALSE(diagnostic.rebuildDeferred);
     EXPECT_TRUE(diagnostic.message.empty());
 }
+
+TEST(EditorViewportController, IndirectViewsAreTransientAndSeparateEditorPlayAndSlots) {
+    using View = duct::render::IndirectLightingView;
+    duct::editor::ViewportController controller;
+    const auto workspace = controller.DisplayState();
+    ASSERT_TRUE(controller.SetIndirectLightingView(0, false, View::IndirectOff).IsOk());
+    ASSERT_TRUE(controller.SetIndirectLightingView(1, false, View::AOOnly).IsOk());
+    ASSERT_TRUE(controller.SetIndirectLightingView(0, true, View::IndirectOnly).IsOk());
+    EXPECT_EQ(controller.IndirectLightingView(0, false), View::IndirectOff);
+    EXPECT_EQ(controller.IndirectLightingView(1, false), View::AOOnly);
+    EXPECT_EQ(controller.IndirectLightingView(0, true), View::IndirectOnly);
+    EXPECT_EQ(controller.IndirectLightingView(1, true), View::Normal);
+    // Workspace projection has no lighting diagnostic field; a fresh controller starts normal.
+    EXPECT_EQ(controller.DisplayState().layoutMode, workspace.layoutMode);
+    duct::editor::ViewportController fresh;
+    EXPECT_EQ(fresh.IndirectLightingView(0, false), View::Normal);
+    EXPECT_EQ(fresh.IndirectLightingView(0, true), View::Normal);
+}

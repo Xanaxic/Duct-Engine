@@ -39,7 +39,7 @@ enum class LayoutMode : std::uint8_t {
     return 0;
 }
 
-enum class RenderMode : std::uint8_t { Lit, Wireframe };
+enum class RenderMode : std::uint8_t { Lit, Wireframe, IndirectOff, IndirectOnly, AOOnly };
 
 struct CellModel {
     std::string_view stableId;

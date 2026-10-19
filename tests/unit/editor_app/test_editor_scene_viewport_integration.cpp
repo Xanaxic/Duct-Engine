@@ -176,6 +176,82 @@ TEST(EditorViewportController, BuildViewShadingUsesLinearThemeColorAndCapability
     EXPECT_TRUE(controller.BuildViewShading(0, unavailableTheme, true).IsErr());
 }
 
+TEST(EditorSceneViewportIntegration,
+     DiagnosticMenuSelectionIsPerSlotAndWorldAndOverridesWireframe) {
+    using View = duct::render::IndirectLightingView;
+    using Mode = scene_viewport::RenderMode;
+    duct::tests::ui_draw::Context draw;
+    ASSERT_TRUE(draw.Initialize().IsOk());
+    ViewportController controller;
+    ASSERT_TRUE(controller.SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
+    controller.AcknowledgePersistenceWrite();
+    const auto workspace = controller.State();
+    const std::array editor{scene_viewport::Intent{
+        scene_viewport::SetRenderModeIntent{.slot = 1, .renderMode = Mode::IndirectOnly}}};
+    ASSERT_TRUE(
+        DispatchSceneViewportIntents(
+            controller, editor, {.capabilities = {.layoutControl = true, .wireframeShading = true}})
+            .IsOk());
+    EXPECT_EQ(controller.IndirectLightingView(1, false), View::IndirectOnly);
+    EXPECT_EQ(controller.IndirectLightingView(0, false), View::Normal);
+    EXPECT_EQ(controller.IndirectLightingView(1, true), View::Normal);
+    EXPECT_EQ(controller.State(), workspace);
+    EXPECT_FALSE(controller.PersistenceDirty());
+    auto shading = controller.BuildViewShading(1, draw.theme, true);
+    ASSERT_TRUE(shading.IsOk());
+    EXPECT_TRUE(std::holds_alternative<duct::render_runtime::ViewLitShading>(shading.Unwrap()));
+    auto playShading = controller.BuildViewShading(1, draw.theme, true, true);
+    ASSERT_TRUE(playShading.IsOk());
+    EXPECT_TRUE(
+        std::holds_alternative<duct::render_runtime::ViewWireframeShading>(playShading.Unwrap()));
+    const std::array play{scene_viewport::Intent{
+        scene_viewport::SetRenderModeIntent{.slot = 1, .renderMode = Mode::AOOnly}}};
+    ASSERT_TRUE(DispatchSceneViewportIntents(
+                    controller, play, {.capabilities = {.layoutControl = true}, .playWorld = true})
+                    .IsOk());
+    EXPECT_EQ(controller.IndirectLightingView(1, false), View::IndirectOnly);
+    EXPECT_EQ(controller.IndirectLightingView(1, true), View::AOOnly);
+    const std::array wireframe{scene_viewport::Intent{
+        scene_viewport::SetRenderModeIntent{.slot = 1, .renderMode = Mode::Wireframe}}};
+    ASSERT_TRUE(DispatchSceneViewportIntents(
+                    controller, wireframe,
+                    {.capabilities = {.layoutControl = true, .wireframeShading = true}})
+                    .IsOk());
+    EXPECT_EQ(controller.IndirectLightingView(1, false), View::Normal);
+    EXPECT_EQ(controller.IndirectLightingView(1, true), View::AOOnly);
+    const std::array lit{scene_viewport::Intent{
+        scene_viewport::SetRenderModeIntent{.slot = 1, .renderMode = Mode::Lit}}};
+    ASSERT_TRUE(DispatchSceneViewportIntents(
+                    controller, lit, {.capabilities = {.layoutControl = true}, .playWorld = true})
+                    .IsOk());
+    EXPECT_EQ(controller.IndirectLightingView(1, true), View::Normal);
+    EXPECT_EQ(controller.State().renderModes[1], ViewportRenderMode::Lit);
+}
+
+TEST(EditorSceneViewportIntegration, ProjectorDisplaysDiagnosticModeBeforeStoredWireframe) {
+    using View = duct::render::IndirectLightingView;
+    for (const auto mode : {View::IndirectOff, View::IndirectOnly, View::AOOnly}) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        ViewportWorkspaceState state;
+        state.renderModes[0] = ViewportRenderMode::Wireframe;
+        auto projection = SceneProjection::Project(
+            {.frame = Frame(),
+             .uiState = state,
+             .capabilities = {.layoutControl = true, .wireframeShading = true},
+             .indirectLightingViews = {mode},
+             .textures = {{{.state = scene_viewport::TextureState::Valid,
+                            .texture = {.index = 4, .generation = 2}}}}});
+        ASSERT_TRUE(projection.IsOk()) << projection.GetError().Message();
+        auto moved = std::move(projection).Unwrap();
+        const auto expected = mode == View::IndirectOff ? scene_viewport::RenderMode::IndirectOff
+                              : mode == View::IndirectOnly
+                                  ? scene_viewport::RenderMode::IndirectOnly
+                                  : scene_viewport::RenderMode::AOOnly;
+        EXPECT_EQ(moved.View().viewport.cells[0].renderMode, expected);
+        EXPECT_EQ(state.renderModes[0], ViewportRenderMode::Wireframe);
+    }
+}
+
 TEST(EditorSceneViewportIntegration, DispatchesUiStateAtomicallyAndRejectsInvalidProjection) {
     ViewportController state;
     const std::array valid{

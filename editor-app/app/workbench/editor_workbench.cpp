@@ -710,7 +710,8 @@ auto Workbench::PrepareScenePreviewViews(const app::EngineContext& engine,
                                          ? BuildSceneCameraView(*spectator, size.width, size.height)
                                          : viewport.BuildCameraView(slot, size));
         DUCT_TRY_ASSIGN(auto shading,
-                        viewport.BuildViewShading(slot, *impl_->theme, wireframeSupported));
+                        viewport.BuildViewShading(slot, *impl_->theme, wireframeSupported,
+                                                  static_cast<bool>(engine.playWorld)));
         const bool gameCamera = playUsesGameCamera && slot == viewport.DisplayActiveSlot();
         views.push_back(
             {.outputId = ViewportController::OutputId(slot),
@@ -723,6 +724,8 @@ auto Workbench::PrepareScenePreviewViews(const app::EngineContext& engine,
                                   : render_runtime::ViewCamera{render_runtime::ViewExternalCamera{
                                         .view = camera}},
              .shading = shading,
+             .indirectLightingView =
+                 viewport.IndirectLightingView(slot, static_cast<bool>(engine.playWorld)),
              .extent = {.width = size.width, .height = size.height}});
     }
     return Result<std::vector<render_runtime::ViewRequest>>::Ok(std::move(views));

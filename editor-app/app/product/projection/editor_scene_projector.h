@@ -2,6 +2,7 @@
 
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "engine/core/error/result.h"
+#include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 
 #include <array>
@@ -21,6 +22,7 @@ struct SceneProjectorInput {
     ProductFrameView frame{};
     ViewportWorkspaceState uiState{};
     SceneViewportCapabilities capabilities{};
+    std::array<render::IndirectLightingView, kViewportSlotCount> indirectLightingViews{};
     std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
 };
 
@@ -46,6 +48,7 @@ class SceneProjection final {
 
     ViewportWorkspaceState uiState_{};
     SceneViewportCapabilities capabilities_{};
+    std::array<render::IndirectLightingView, kViewportSlotCount> indirectLightingViews_{};
     std::array<scene_viewport::CellModel, kViewportSlotCount> cells_{};
     std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures_{};
     std::array<std::string, kViewportSlotCount> textureUnavailableReasons_{};

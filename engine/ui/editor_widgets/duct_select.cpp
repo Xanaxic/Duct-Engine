@@ -241,23 +241,42 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
     DUCT_TRY_ASSIGN(auto transparent,
                     context.ResolveColor(ui_theme::ColorRole::OverlayTransparent));
     DUCT_TRY_ASSIGN(auto accent, context.ResolveColor(ui_theme::ColorRole::Accent));
+    detail::ViewportPopupStyle viewportStyle;
     if (viewport) {
-        surface = dgui::WithAlpha(selected, 153);
-        DUCT_TRY_ASSIGN(border, context.ResolveColor(ui_theme::ColorRole::BorderStrong));
-        border = dgui::WithAlpha(border, 56);
-        hovered = dgui::WithAlpha(text, 31);
-        active = dgui::WithAlpha(text, 51);
+        DUCT_TRY_ASSIGN(viewportStyle, detail::ResolveViewportPopupStyle(context));
+        font = viewportStyle.font;
+        surface = viewportStyle.shell;
+        border = viewportStyle.border;
+        hovered = viewportStyle.hover;
+        active = viewportStyle.active;
     }
     DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
     const float scale = layoutScale.Value();
-    const float shellPad = 4.0F * scale;
-    const float rowPad = (viewport ? 18.0F : 8.0F) * scale;
-    const float rowHeight = 24.0F * scale;
-    const float rounding = (viewport ? 3.0F : 2.0F) * scale;
+    const float shellPad = viewport ? viewportStyle.shellPad : 4.0F * scale;
+    const float rowPad = viewport ? viewportStyle.textInset : 8.0F * scale;
+    const float rowHeight = viewport ? viewportStyle.rowHeight : 24.0F * scale;
+    const float rounding = viewport ? viewportStyle.rounding : 2.0F * scale;
     const float iconSize = 18.0F * scale;
     const float iconGap = 8.0F * scale;
     float labelWidth = 0.0F;
-    for (const auto& option : desc.options) {
+    ui_theme::FontBinding sectionFont{};
+    dgui::Color sectionText = 0;
+    float sectionHeight = 0.0F;
+    if (std::ranges::any_of(desc.options,
+                            [](const auto& option) { return !option.sectionLabel.empty(); })) {
+        DUCT_TRY_ASSIGN(sectionFont, context.ResolveFont(ui_theme::FontRole::Annotation));
+        DUCT_TRY_ASSIGN(sectionText, context.ResolveColor(ui_theme::ColorRole::TextSecondary));
+        sectionHeight = sectionFont.sizePx + 2.0F * shellPad;
+    }
+    float sectionsHeight = 0.0F;
+    for (std::size_t index = 0; index < desc.options.size(); ++index) {
+        const auto& option = desc.options[index];
+        if (!option.sectionLabel.empty()) {
+            sectionsHeight += sectionHeight + (index == 0 ? 0.0F : shellPad);
+            DUCT_TRY_ASSIGN(auto measured,
+                            hostCanvas.MeasureText(sectionFont, option.sectionLabel));
+            labelWidth = std::max(labelWidth, measured.x);
+        }
         if (option.iconRole) {
             DUCT_TRY(detail::ValidateIconRole(context, *option.iconRole, "Select option"));
         }
@@ -269,15 +288,16 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
     }
     const float width =
         layout ? 64.0F * scale
-               : std::ceil(std::max(viewport ? 112.0F * scale : desc.anchor.Width(),
-                                    labelWidth + rowPad + (viewport ? 10.0F * scale : rowPad) +
+               : std::ceil(std::max(viewport ? viewportStyle.minWidth : desc.anchor.Width(),
+                                    labelWidth + rowPad +
+                                        (viewport ? viewportStyle.endInset : rowPad) +
                                         2.0F * shellPad));
-    const float height =
-        std::ceil(rowHeight * static_cast<float>(desc.options.size()) + 2.0F * shellPad);
+    const float height = std::ceil(rowHeight * static_cast<float>(desc.options.size()) +
+                                   2.0F * shellPad + sectionsHeight);
     DUCT_TRY(dgui::SetNextWindowPosition(
-        context,
-        {.x = layout ? desc.anchor.max.x - width : desc.anchor.min.x,
-         .y = desc.anchor.max.y + (viewport ? 4.0F * scale : context.Style().metrics.gapXs)}));
+        context, {.x = layout ? desc.anchor.max.x - width : desc.anchor.min.x,
+                  .y = desc.anchor.max.y +
+                       (viewport ? viewportStyle.anchorGap : context.Style().metrics.gapXs)}));
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = width, .y = height}));
     // The native popup owns input and placement; all shell pixels belong to this recipe.
     DUCT_TRY_ASSIGN(auto popupStyle,
@@ -305,13 +325,27 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
             DUCT_TRY_ASSIGN(
                 auto shellClip,
                 canvas.BeginClipScope({.min = origin, .max = maximum, .intersect = false}));
-            DUCT_TRY(canvas.AddRectFilled(origin, maximum, surface, rounding));
-            const float halfBorder = scale * 0.5F;
-            DUCT_TRY(canvas.AddRect({origin.x + halfBorder, origin.y + halfBorder},
-                                    {maximum.x - halfBorder, maximum.y - halfBorder}, border,
-                                    rounding, scale));
+            if (viewport) {
+                DUCT_TRY(detail::DrawViewportPopupShell(canvas, {.min = origin, .max = maximum},
+                                                        viewportStyle));
+            } else {
+                DUCT_TRY(canvas.AddRectFilled(origin, maximum, surface, rounding));
+                const float halfBorder = scale * 0.5F;
+                DUCT_TRY(canvas.AddRect({origin.x + halfBorder, origin.y + halfBorder},
+                                        {maximum.x - halfBorder, maximum.y - halfBorder}, border,
+                                        rounding, scale));
+            }
             float y = origin.y + shellPad;
-            for (const auto& option : desc.options) {
+            for (std::size_t index = 0; index < desc.options.size(); ++index) {
+                const auto& option = desc.options[index];
+                if (!option.sectionLabel.empty()) {
+                    y += index == 0 ? 0.0F : shellPad;
+                    DUCT_TRY(canvas.AddTextClipped(
+                        sectionFont, {origin.x + shellPad + rowPad, y + shellPad}, sectionText,
+                        option.sectionLabel, {origin.x + shellPad, y},
+                        {maximum.x - shellPad, y + sectionHeight}));
+                    y += sectionHeight;
+                }
                 const dgui::Rect row{{origin.x + shellPad, y},
                                      {maximum.x - shellPad, y + rowHeight}};
                 const std::string optionId =
@@ -327,7 +361,8 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                                             : selected;
                     DUCT_TRY(canvas.AddRectFilled(
                         {row.min.x, row.min.y + (viewport ? 0.0F : scale)},
-                        {row.max.x, row.max.y - (viewport ? 0.0F : scale)}, fill, 2.0F * scale));
+                        {row.max.x, row.max.y - (viewport ? 0.0F : scale)}, fill,
+                        viewport ? viewportStyle.rowRounding : 2.0F * scale));
                 }
                 if (viewport && isSelected) {
                     DUCT_TRY(canvas.AddCircleFilled(

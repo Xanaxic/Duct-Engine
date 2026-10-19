@@ -9,6 +9,30 @@
 
 namespace duct::editor_widgets::detail {
 
+struct ViewportPopupStyle {
+    ui_theme::FontBinding font{};
+    dgui::Color shell = 0;
+    dgui::Color border = 0;
+    dgui::Color text = 0;
+    dgui::Color hover = 0;
+    dgui::Color active = 0;
+    dgui::Color transparent = 0;
+    float shellPad = 0.0F;
+    float rowHeight = 0.0F;
+    float textInset = 0.0F;
+    float endInset = 0.0F;
+    float rounding = 0.0F;
+    float rowRounding = 0.0F;
+    float borderWidth = 0.0F;
+    float minWidth = 0.0F;
+    float anchorGap = 0.0F;
+};
+
+[[nodiscard]] auto ResolveViewportPopupStyle(const dgui::Context& context)
+    -> Result<ViewportPopupStyle>;
+[[nodiscard]] auto DrawViewportPopupShell(dgui::Canvas& canvas, const dgui::Rect& rect,
+                                          const ViewportPopupStyle& style) -> Result<void>;
+
 struct StripInsertion {
     std::size_t index = 0;
     float lineX = 0.0F;

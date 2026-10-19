@@ -27,6 +27,8 @@ struct CommandMenuItem {
     std::span<const CommandMenuItem> children{};
 };
 
+enum class CommandMenuRegion : std::uint8_t { Ordinary, Viewport };
+
 struct CommandMenuDesc {
     std::string_view popupId{};
     dgui::Vec2 origin{};
@@ -34,6 +36,7 @@ struct CommandMenuDesc {
     std::string_view title{};
     bool openRequested = false;
     bool interactionEnabled = true;
+    CommandMenuRegion region = CommandMenuRegion::Ordinary;
 };
 
 struct CommandMenuResult {
