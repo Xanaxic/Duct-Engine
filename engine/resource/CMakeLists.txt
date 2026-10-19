@@ -2,7 +2,9 @@ add_library(duct_resource STATIC
     asset_manifest.h
     asset_manifest.cpp
     internal/asset_manifest_internal.h
-    asset_manifest_kinds.cpp
+    manifest_dependency_usage.cpp
+    asset_kind_registry.h
+    asset_kind_registry.cpp
     asset_manifest_mount.cpp
     asset_registry.h
     asset_registry.cpp
@@ -66,7 +68,9 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     asset_manifest.h
     asset_manifest.cpp
     internal/asset_manifest_internal.h
-    asset_manifest_kinds.cpp
+    manifest_dependency_usage.cpp
+    asset_kind_registry.h
+    asset_kind_registry.cpp
     asset_manifest_mount.cpp
     asset_registry.h
     asset_registry.cpp

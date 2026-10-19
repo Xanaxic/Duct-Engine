@@ -99,45 +99,6 @@ auto ContentNamesCollide(std::string_view left, std::string_view right) -> bool 
 
 namespace {
 
-struct TextureKindDescriptor {
-    duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
-    std::string_view kindName;
-    std::string_view subassetPrefix;
-};
-
-constexpr std::array kTextureKindDescriptors{
-    TextureKindDescriptor{duct::resource::ManifestAssetKind::BaseColorTexture, "albedo_texture",
-                          "albedo"},
-    TextureKindDescriptor{duct::resource::ManifestAssetKind::NormalTexture, "normal_texture",
-                          "normal"},
-    TextureKindDescriptor{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
-                          "metallic_roughness_texture", "metallic_roughness"},
-    TextureKindDescriptor{duct::resource::ManifestAssetKind::EmissiveTexture, "emissive_texture",
-                          "emissive"},
-    TextureKindDescriptor{duct::resource::ManifestAssetKind::OcclusionTexture, "occlusion_texture",
-                          "occlusion"},
-};
-
-[[nodiscard]] auto FindTextureKindDescriptor(duct::resource::ManifestAssetKind kind) noexcept
-    -> const TextureKindDescriptor* {
-    for (const auto& descriptor : kTextureKindDescriptors) {
-        if (descriptor.kind == kind) {
-            return &descriptor;
-        }
-    }
-    return nullptr;
-}
-
-[[nodiscard]] auto FindTextureKindDescriptor(std::string_view kindName) noexcept
-    -> const TextureKindDescriptor* {
-    for (const auto& descriptor : kTextureKindDescriptors) {
-        if (descriptor.kindName == kindName) {
-            return &descriptor;
-        }
-    }
-    return nullptr;
-}
-
 [[nodiscard]] auto NormalizeProjectRoot(const std::filesystem::path& path)
     -> Result<std::filesystem::path> {
     const auto candidate = path.empty() ? std::filesystem::path(".") : path;
@@ -230,67 +191,6 @@ constexpr std::array kTextureKindDescriptors{
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 
-[[nodiscard]] auto ParseAssetDatabaseKind(std::string_view kind)
-    -> Result<duct::resource::ManifestAssetKind> {
-    if (kind == "mesh") {
-        return Result<duct::resource::ManifestAssetKind>::Ok(
-            duct::resource::ManifestAssetKind::Mesh);
-    }
-    if (kind == "material") {
-        return Result<duct::resource::ManifestAssetKind>::Ok(
-            duct::resource::ManifestAssetKind::Material);
-    }
-    if (const auto* descriptor = FindTextureKindDescriptor(kind); descriptor != nullptr) {
-        return Result<duct::resource::ManifestAssetKind>::Ok(descriptor->kind);
-    }
-    return Result<duct::resource::ManifestAssetKind>::Err(
-        ErrorCode::InvalidData, "unknown asset database kind", duct::ErrorSubsystem::Tooling);
-}
-
-[[nodiscard]] auto AssetDatabaseKindName(duct::resource::ManifestAssetKind kind)
-    -> std::string_view {
-    switch (kind) {
-    case duct::resource::ManifestAssetKind::Mesh:
-        return "mesh";
-    case duct::resource::ManifestAssetKind::Material:
-        return "material";
-    case duct::resource::ManifestAssetKind::BaseColorTexture:
-    case duct::resource::ManifestAssetKind::NormalTexture:
-    case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
-    case duct::resource::ManifestAssetKind::EmissiveTexture:
-    case duct::resource::ManifestAssetKind::OcclusionTexture:
-        if (const auto* descriptor = FindTextureKindDescriptor(kind); descriptor != nullptr) {
-            return descriptor->kindName;
-        }
-        duct::Fatal("AssetDatabase", "Texture kind descriptor table is missing a manifest kind");
-    case duct::resource::ManifestAssetKind::Unknown:
-    default:
-        return "unknown";
-    }
-}
-
-[[nodiscard]] auto SemanticSubassetKey(duct::resource::ManifestAssetKind kind, std::uint32_t slot)
-    -> std::string {
-    switch (kind) {
-    case duct::resource::ManifestAssetKind::Mesh:
-        return {};
-    case duct::resource::ManifestAssetKind::Material:
-        return "material:" + std::to_string(slot);
-    case duct::resource::ManifestAssetKind::BaseColorTexture:
-    case duct::resource::ManifestAssetKind::NormalTexture:
-    case duct::resource::ManifestAssetKind::MetallicRoughnessTexture:
-    case duct::resource::ManifestAssetKind::EmissiveTexture:
-    case duct::resource::ManifestAssetKind::OcclusionTexture:
-        if (const auto* descriptor = FindTextureKindDescriptor(kind); descriptor != nullptr) {
-            return std::string(descriptor->subassetPrefix) + ":" + std::to_string(slot);
-        }
-        duct::Fatal("AssetDatabase", "Texture kind descriptor table is missing a manifest kind");
-    case duct::resource::ManifestAssetKind::Unknown:
-    default:
-        return "unknown:" + std::to_string(slot);
-    }
-}
-
 [[nodiscard]] auto EntryKey(const std::string& sourcePath, const std::string& subassetKey)
     -> std::string {
     return sourcePath + "|" + subassetKey;
@@ -323,7 +223,7 @@ constexpr std::array kTextureKindDescriptors{
                                      "Asset database entry has invalid sourcePath",
                                      duct::ErrorSubsystem::Tooling);
         }
-        if (entry.kind == duct::resource::ManifestAssetKind::Unknown) {
+        if (entry.kind == duct::resource::AssetKindId{}) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Asset database entry has unknown kind",
                                      duct::ErrorSubsystem::Tooling);
@@ -339,7 +239,7 @@ constexpr std::array kTextureKindDescriptors{
                                      duct::ErrorSubsystem::Tooling);
         }
         auto typeHashResult =
-            duct::resource::ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
+            duct::resource::DefaultAssetKinds().ResolveTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return duct::PropagateError(std::move(typeHashResult).TakeError(),
                                         "Asset database entry ");
@@ -751,7 +651,7 @@ auto CreateDatabase(std::filesystem::path projectRoot) -> Result<AssetDatabase> 
 }
 
 auto AssetDatabase::PrepareAsset(const std::filesystem::path& sourcePath,
-                                 duct::resource::ManifestAssetKind kind, std::uint32_t slot,
+                                 const duct::resource::AssetKindId& kind, std::uint32_t slot,
                                  std::string typeName,
                                  const std::filesystem::path& latestOutputPath,
                                  const SourceMeta* sourceMetadata) -> Result<duct::core::AssetId> {
@@ -760,7 +660,7 @@ auto AssetDatabase::PrepareAsset(const std::filesystem::path& sourcePath,
                                                 "Asset database project root is required",
                                                 duct::ErrorSubsystem::Tooling);
     }
-    if (kind == duct::resource::ManifestAssetKind::Unknown) {
+    if (kind == duct::resource::AssetKindId{}) {
         return Result<duct::core::AssetId>::Err(ErrorCode::InvalidData,
                                                 "Asset database asset kind is unknown",
                                                 duct::ErrorSubsystem::Tooling);
@@ -770,9 +670,18 @@ auto AssetDatabase::PrepareAsset(const std::filesystem::path& sourcePath,
                                                 "Asset database typeName is empty",
                                                 duct::ErrorSubsystem::Tooling);
     }
-    auto typeHashResult = duct::resource::ResolveManifestAssetTypeHash(kind, typeName);
+    auto typeHashResult = duct::resource::DefaultAssetKinds().ResolveTypeHash(kind, typeName);
     if (typeHashResult.IsErr()) {
         return duct::PropagateError(std::move(typeHashResult).TakeError(), "Asset database ");
+    }
+
+    DUCT_TRY_ASSIGN(auto kindDescriptor, duct::resource::DefaultAssetKinds().Find(kind));
+    const auto& prefix = kindDescriptor.get().importedSlotPrefix;
+    if (!prefix) {
+        return Result<core::AssetId>::Err(ErrorCode::InvalidData,
+                                          "Asset kind has no imported-slot identity contract: " +
+                                              kind.value,
+                                          ErrorSubsystem::Tooling);
     }
 
     auto normalizedSourceResult = NormalizePathForDatabase(projectRoot_, sourcePath);
@@ -809,7 +718,8 @@ auto AssetDatabase::PrepareAsset(const std::filesystem::path& sourcePath,
         meta.assetId = duct::core::GenerateAssetIdV4();
     }
 
-    const std::string subassetKey = SemanticSubassetKey(kind, slot);
+    const std::string subassetKey =
+        prefix->empty() ? std::string{} : *prefix + ":" + std::to_string(slot);
     duct::core::AssetId assetId = meta.assetId;
     bool metaChanged = !metaExists;
     if (!subassetKey.empty()) {
@@ -1065,7 +975,8 @@ auto ParseDatabaseFromJson(std::span<const std::byte> bytes) -> Result<AssetData
         if (idResult.IsErr()) {
             return Result<AssetDatabase>::Err(std::move(idResult).TakeError());
         }
-        auto kindResult = ParseAssetDatabaseKind(item["kind"].get<std::string>());
+        auto kindResult =
+            duct::resource::DefaultAssetKinds().Parse(item["kind"].get<std::string>());
         if (kindResult.IsErr()) {
             return Result<AssetDatabase>::Err(std::move(kindResult).TakeError());
         }
@@ -1125,7 +1036,7 @@ auto WriteDatabaseToJson(const AssetDatabase& database) -> Result<std::vector<st
         nlohmann::ordered_json item;
         item["assetId"] = duct::core::FormatGuid(entry.assetId);
         item["sourcePath"] = entry.sourcePath;
-        item["kind"] = std::string(AssetDatabaseKindName(entry.kind));
+        item["kind"] = std::string(entry.kind.value);
         item["slot"] = entry.slot;
         item["subassetKey"] = entry.subassetKey;
         item["typeName"] = entry.typeName;

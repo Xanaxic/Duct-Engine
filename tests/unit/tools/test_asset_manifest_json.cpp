@@ -2,6 +2,7 @@
 
 #include "engine/core/identity/artifact_id.h"
 #include "engine/resource/asset_manifest.h"
+#include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
@@ -60,7 +61,7 @@ TEST(AssetManifestJson, RoundtripV3ArtifactIds) {
     mesh.typeName =
         std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.kind = duct::resource::asset_kind_ids::kMesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -105,7 +106,7 @@ TEST(AssetManifestJson, RoundtripMeshOnly) {
     mesh.typeName =
         std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.kind = duct::resource::asset_kind_ids::kMesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -123,7 +124,7 @@ TEST(AssetManifestJson, RoundtripMeshOnly) {
     EXPECT_TRUE(parsed.assets[0].assetId == meshId);
     EXPECT_TRUE(!parsed.assets[0].artifactId.IsNull());
     EXPECT_TRUE(parsed.assets[0].path == "model.ductmesh");
-    EXPECT_TRUE(parsed.assets[0].kind == duct::resource::ManifestAssetKind::Mesh);
+    EXPECT_TRUE(parsed.assets[0].kind == duct::resource::asset_kind_ids::kMesh);
     EXPECT_TRUE(parsed.assets[0].slot == 0);
 }
 
@@ -143,7 +144,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     mesh.typeName =
         std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.kind = duct::resource::asset_kind_ids::kMesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -153,7 +154,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     tex.typeName =
         std::string(duct::resource::Traits<duct::resource::TextureResource>::GetTypeName());
     tex.path = "model_0.ducttex";
-    tex.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
+    tex.kind = duct::resource::asset_kind_ids::kBaseColorTexture;
     tex.slot = 0;
     manifest.assets.push_back(std::move(tex));
 
@@ -163,7 +164,7 @@ TEST(AssetManifestJson, RoundtripWithDeps) {
     mat.typeName =
         std::string(duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmat";
-    mat.kind = duct::resource::ManifestAssetKind::Material;
+    mat.kind = duct::resource::asset_kind_ids::kMaterial;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
@@ -201,7 +202,7 @@ TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
     mesh.typeName =
         std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.kind = duct::resource::asset_kind_ids::kMesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -211,28 +212,28 @@ TEST(AssetManifestJson, RoundtripTextureRoleKindsAndUsages) {
     mat.typeName =
         std::string(duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
     mat.path = "model_0.ductmat";
-    mat.kind = duct::resource::ManifestAssetKind::Material;
+    mat.kind = duct::resource::asset_kind_ids::kMaterial;
     mat.slot = 0;
     manifest.assets.push_back(std::move(mat));
 
     struct RoleCase {
-        duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+        duct::resource::AssetKindId kind{};
         duct::resource::ManifestDependencyUsage usage =
             duct::resource::ManifestDependencyUsage::Unknown;
         const char* path = "";
         AssetId assetId{};
     };
     const std::array roles{
-        RoleCase{duct::resource::ManifestAssetKind::BaseColorTexture,
+        RoleCase{duct::resource::asset_kind_ids::kBaseColorTexture,
                  duct::resource::ManifestDependencyUsage::BaseColor, "model_0_albedo.ducttex",
                  MakeTestAssetId(0x200, 2)},
-        RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
+        RoleCase{duct::resource::asset_kind_ids::kNormalTexture,
                  duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttex",
                  MakeTestAssetId(0x200, 3)},
-        RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
+        RoleCase{duct::resource::asset_kind_ids::kMetallicRoughnessTexture,
                  duct::resource::ManifestDependencyUsage::MetallicRoughness,
                  "model_0_metallic_roughness.ducttex", MakeTestAssetId(0x200, 4)},
-        RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture,
+        RoleCase{duct::resource::asset_kind_ids::kEmissiveTexture,
                  duct::resource::ManifestDependencyUsage::Emissive, "model_0_emissive.ducttex",
                  MakeTestAssetId(0x200, 5)},
     };
@@ -282,7 +283,7 @@ TEST(AssetManifestJson, RoundtripNullRoot) {
     mesh.typeName =
         std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.kind = duct::resource::asset_kind_ids::kMesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -471,7 +472,7 @@ TEST(AssetManifestJson, WriterScalarFields) {
     mesh.typeName =
         std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     mesh.path = "model.ductmesh";
-    mesh.kind = duct::resource::ManifestAssetKind::Mesh;
+    mesh.kind = duct::resource::asset_kind_ids::kMesh;
     mesh.slot = 0;
     manifest.assets.push_back(std::move(mesh));
 
@@ -496,4 +497,58 @@ TEST(AssetManifestJson, UnknownFieldsIgnored) {
     EXPECT_TRUE(manifest.manifestVersion == 3);
     EXPECT_TRUE(manifest.assets.size() == 1);
     EXPECT_TRUE(manifest.assets[0].path == "model.ductmesh");
+}
+
+TEST(AssetManifestJson, RegisteredKindIdentitiesRoundTripByteForByte) {
+    const auto bytes = MakeBytes(
+        R"({"manifestVersion":3,"rootMeshAssetId":"00000000-0000-0000-0000-000000000000","assets":[{"assetId":"00000000-0000-0001-0000-000000000001","artifactId":"00000000-0000-0002-0000-000000000001","typeName":"duct.resource.MeshResource","path":"asset_1.ductmesh","kind":"mesh","slot":0)"
+        R"(},{"assetId":"00000000-0000-0001-0000-000000000002","artifactId":"00000000-0000-0002-0000-000000000002","typeName":"duct.resource.MaterialResource","path":"asset_2.ductmat","kind":"material","slot":0)"
+        R"(},{"assetId":"00000000-0000-0001-0000-000000000003","artifactId":"00000000-0000-0002-0000-000000000003","typeName":"duct.resource.TextureResource","path":"asset_3.ducttex","kind":"albedo_texture","slot":0)"
+        R"(},{"assetId":"00000000-0000-0001-0000-000000000004","artifactId":"00000000-0000-0002-0000-000000000004","typeName":"duct.resource.TextureResource","path":"asset_4.ducttex","kind":"normal_texture","slot":0)"
+        R"(},{"assetId":"00000000-0000-0001-0000-000000000005","artifactId":"00000000-0000-0002-0000-000000000005","typeName":"duct.resource.TextureResource","path":"asset_5.ducttex","kind":"metallic_roughness_texture","slot":0)"
+        R"(},{"assetId":"00000000-0000-0001-0000-000000000006","artifactId":"00000000-0000-0002-0000-000000000006","typeName":"duct.resource.TextureResource","path":"asset_6.ducttex","kind":"emissive_texture","slot":0)"
+        R"(},{"assetId":"00000000-0000-0001-0000-000000000007","artifactId":"00000000-0000-0002-0000-000000000007","typeName":"duct.resource.TextureResource","path":"asset_7.ducttex","kind":"builtin_texture","slot":0)"
+        R"(},{"assetId":"00000000-0000-0001-0000-000000000008","artifactId":"00000000-0000-0002-0000-000000000008","typeName":"duct.resource.EnvironmentResource","path":"asset_8.ductenv","kind":"environment_map","slot":0)"
+        R"(},{"assetId":"00000000-0000-0001-0000-000000000009","artifactId":"00000000-0000-0002-0000-000000000009","typeName":"duct.resource.TextureResource","path":"asset_9.ducttex","kind":"occlusion_texture","slot":0}],"dependencies":[]})");
+    const auto before = bytes;
+    auto parsed = duct::asset_manifest_io::ParseManifestFromJson(bytes);
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
+    auto written = duct::asset_manifest_io::WriteManifestToJson(parsed.Unwrap());
+    ASSERT_TRUE(written.IsOk()) << written.GetError().Message();
+    EXPECT_EQ(written.Unwrap(), before);
+    EXPECT_EQ(bytes, before);
+}
+
+TEST(AssetManifestJson, ExplicitRegistryFlowsThroughCodecValidationAndMount) {
+    using namespace duct::resource;
+    AssetKindRegistry kinds;
+    const AssetKindId id{"fixture.mesh"};
+    ASSERT_TRUE(kinds
+                    .Register({id, "Fixture Mesh", ".ductmesh",
+                               std::string(Traits<MeshResource>::GetTypeName()),
+                               Traits<MeshResource>::GetTypeHash(), "fixture_mesh"})
+                    .IsOk());
+    kinds.Freeze();
+    AssetManifest manifest;
+    ManifestEntry entry;
+    entry.assetId = {1, 2};
+    entry.artifactId = {3, 4};
+    entry.kind = id;
+    entry.path = "fixture.ductmesh";
+    entry.typeName = Traits<MeshResource>::GetTypeName();
+    manifest.assets.push_back(entry);
+    auto bytes = duct::asset_manifest_io::WriteManifestToJson(manifest, kinds);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+    EXPECT_TRUE(duct::asset_manifest_io::ParseManifestFromJson(bytes.Unwrap()).IsErr());
+    auto parsed = duct::asset_manifest_io::ParseManifestFromJson(bytes.Unwrap(), kinds);
+    ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
+    EXPECT_EQ(parsed.Unwrap().assets.front().kind, id);
+    AssetRegistry assets;
+    auto mounted = MountAssetManifest(parsed.Unwrap(), assets, {.virtualRoot = "/fixtures"}, kinds);
+    ASSERT_TRUE(mounted.IsOk()) << mounted.GetError().Message();
+    EXPECT_EQ(mounted.Unwrap().registeredCount, 1u);
+    EXPECT_EQ(mounted.Unwrap().assets.front().typeHash, Traits<MeshResource>::GetTypeHash());
+    entry.kind = AssetKindId{"unregistered"};
+    manifest.assets.front() = entry;
+    EXPECT_TRUE(duct::asset_manifest_io::WriteManifestToJson(manifest, kinds).IsErr());
 }

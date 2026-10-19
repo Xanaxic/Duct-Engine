@@ -18,7 +18,7 @@ SelectMeshMaterials(std::uint32_t materialSlotCount,
     materials.reserve(materialSlotCount);
     for (std::uint32_t slot = 0; slot < materialSlotCount; ++slot) {
         const auto found = std::find_if(assets.begin(), assets.end(), [slot](const auto& asset) {
-            return asset.kind == resource::ManifestAssetKind::Material && asset.slot == slot;
+            return asset.kind == duct::resource::asset_kind_ids::kMaterial && asset.slot == slot;
         });
         if (found == assets.end()) {
             return Result<std::vector<core::AssetId>>::Err(

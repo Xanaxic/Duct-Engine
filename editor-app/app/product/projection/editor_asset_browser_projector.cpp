@@ -263,19 +263,10 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
         });
         auto classified = Classify(extension);
         if (asset.artifact) {
-            switch (asset.artifact->kind) {
-            case resource::ManifestAssetKind::Mesh:
-                classified = Classify(".ductmesh");
-                break;
-            case resource::ManifestAssetKind::Material:
-                classified = Classify(".ductmat");
-                break;
-            case resource::ManifestAssetKind::Unknown:
-                break;
-            default:
-                classified = Classify(".png");
-                break;
-            }
+            DUCT_TRY_ASSIGN(auto descriptor,
+                            resource::DefaultAssetKinds().Find(asset.artifact->kind));
+            classified = Classify(descriptor.get().fileExtension);
+            classified.type = descriptor.get().displayName;
         }
         if (!asset.subassetKey.empty() && classified.preview == asset_browser::PreviewKind::Mesh) {
             continue;
@@ -391,7 +382,7 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                          asset.identity == AssetIdentityState::Valid &&
                          asset.presence == AssetSourcePresence::Present &&
                          asset.artifactState == AssetArtifactState::Recorded && asset.artifact &&
-                         asset.artifact->kind == resource::ManifestAssetKind::Mesh &&
+                         asset.artifact->kind == duct::resource::asset_kind_ids::kMesh &&
                          asset.subassetKey.empty() &&
                          (asset.inputState == AssetInputState::Current ||
                           asset.inputState == AssetInputState::Unknown)

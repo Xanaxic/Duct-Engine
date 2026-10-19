@@ -2104,7 +2104,7 @@ TEST_F(EditorProjectAssetsTest, PlacementRejectsMissingSlotMaterial) {
     ASSERT_TRUE(parsed.IsOk()) << parsed.GetError().Message();
     auto manifest = std::move(parsed).Unwrap();
     std::erase_if(manifest.assets, [](const auto& entry) {
-        return entry.kind == resource::ManifestAssetKind::Material && entry.slot == 1;
+        return entry.kind == duct::resource::asset_kind_ids::kMaterial && entry.slot == 1;
     });
     auto written = asset_manifest_io::WriteManifestToJson(manifest);
     ASSERT_TRUE(written.IsOk()) << written.GetError().Message();

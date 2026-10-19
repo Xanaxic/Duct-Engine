@@ -15,7 +15,7 @@
 using duct::core::AssetId;
 using duct::resource::AssetManifest;
 using duct::resource::AssetRegistry;
-using duct::resource::ManifestAssetKind;
+
 using duct::resource::ManifestDependency;
 using duct::resource::ManifestDependencyUsage;
 using duct::resource::ManifestEntry;
@@ -37,7 +37,7 @@ static auto MakeMeshEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     entry.typeName =
         std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName());
     entry.path = "model" + std::to_string(slot) + ".ductmesh";
-    entry.kind = ManifestAssetKind::Mesh;
+    entry.kind = duct::resource::asset_kind_ids::kMesh;
     entry.slot = slot;
     return entry;
 }
@@ -49,7 +49,7 @@ static auto MakeTextureEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     entry.typeName =
         std::string(duct::resource::Traits<duct::resource::TextureResource>::GetTypeName());
     entry.path = "model_" + std::to_string(slot) + ".ducttex";
-    entry.kind = ManifestAssetKind::BaseColorTexture;
+    entry.kind = duct::resource::asset_kind_ids::kBaseColorTexture;
     entry.slot = slot;
     return entry;
 }
@@ -61,7 +61,7 @@ static auto MakeMaterialEntry(AssetId id, std::uint32_t slot) -> ManifestEntry {
     entry.typeName =
         std::string(duct::resource::Traits<duct::resource::MaterialResource>::GetTypeName());
     entry.path = "model_" + std::to_string(slot) + ".ductmat";
-    entry.kind = ManifestAssetKind::Material;
+    entry.kind = duct::resource::asset_kind_ids::kMaterial;
     entry.slot = slot;
     return entry;
 }
@@ -354,7 +354,7 @@ TEST(AssetManifestMount, ResultContainsMountedAssetSummary) {
     for (const auto& asset : mountResult.assets) {
         EXPECT_TRUE(asset.action == duct::resource::ManifestMountAction::Registered);
         EXPECT_TRUE(!asset.assetId.IsNull());
-        EXPECT_TRUE(asset.kind != ManifestAssetKind::Unknown);
+        EXPECT_TRUE(asset.kind != duct::resource::AssetKindId{});
         EXPECT_TRUE(!asset.vfsPath.empty());
     }
 
@@ -365,19 +365,19 @@ TEST(AssetManifestMount, ResultContainsMountedAssetSummary) {
     for (const auto& asset : mountResult.assets) {
         if (asset.assetId == meshId) {
             foundMesh = true;
-            EXPECT_TRUE(asset.kind == ManifestAssetKind::Mesh);
+            EXPECT_TRUE(asset.kind == duct::resource::asset_kind_ids::kMesh);
             EXPECT_TRUE(asset.slot == 0);
             EXPECT_TRUE(asset.vfsPath == "/models/model0.ductmesh");
         }
         if (asset.assetId == texId) {
             foundTex = true;
-            EXPECT_TRUE(asset.kind == ManifestAssetKind::BaseColorTexture);
+            EXPECT_TRUE(asset.kind == duct::resource::asset_kind_ids::kBaseColorTexture);
             EXPECT_TRUE(asset.slot == 0);
             EXPECT_TRUE(asset.vfsPath == "/models/model_0.ducttex");
         }
         if (asset.assetId == matId) {
             foundMat = true;
-            EXPECT_TRUE(asset.kind == ManifestAssetKind::Material);
+            EXPECT_TRUE(asset.kind == duct::resource::asset_kind_ids::kMaterial);
             EXPECT_TRUE(asset.slot == 0);
             EXPECT_TRUE(asset.vfsPath == "/models/model_0.ductmat");
         }

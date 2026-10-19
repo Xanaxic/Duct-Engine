@@ -14,7 +14,7 @@ namespace duct::resource {
 
 struct LoadNode {
     LoadRequest request;
-    ManifestAssetKind kind = ManifestAssetKind::Unknown;
+    AssetKindId kind{};
     std::uint32_t slot = 0;
     std::string vfsPath;
     std::vector<std::size_t> dependsOn;

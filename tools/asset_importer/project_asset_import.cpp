@@ -151,7 +151,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     DUCT_TRY_ASSIGN(auto database, LoadOrCreateDatabase(root));
     DUCT_TRY_ASSIGN(
         auto meshId,
-        database.PrepareAsset(identityPath, resource::ManifestAssetKind::Mesh, 0,
+        database.PrepareAsset(identityPath, duct::resource::asset_kind_ids::kMesh, 0,
                               std::string(resource::Traits<resource::MeshResource>::GetTypeName()),
                               output, sourceMetadata ? &*sourceMetadata : nullptr));
     if (request.useArtifactCache) {
@@ -277,7 +277,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     outcome.assets = std::move(sidecars.assetInfos);
     outcome.assets.insert(
         outcome.assets.begin(),
-        ProducedAssetInfo{resource::ManifestAssetKind::Mesh, 0, output, meshId, meshArtifact});
+        ProducedAssetInfo{duct::resource::asset_kind_ids::kMesh, 0, output, meshId, meshArtifact});
     outcome.warnings = std::move(sidecars.warnings);
     outcome.cleanupDiagnostic = std::move(committed.cleanupDiagnostic);
     return Result<ProjectAssetImportOutcome>::Ok(std::move(outcome));

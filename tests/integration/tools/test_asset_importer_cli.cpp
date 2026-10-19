@@ -270,7 +270,7 @@ TEST_F(AssetImporterCli, ForcePublishesAnotherGeneration) {
     ASSERT_TRUE(database.IsOk());
     std::filesystem::path publishedPath;
     for (const auto& entry : database.Unwrap().GetEntries())
-        if (entry.kind == duct::resource::ManifestAssetKind::Mesh)
+        if (entry.kind == duct::resource::asset_kind_ids::kMesh)
             publishedPath = tempDir / entry.latestOutputPath;
     ASSERT_FALSE(publishedPath.empty());
     EXPECT_NE(outputPath, publishedPath);

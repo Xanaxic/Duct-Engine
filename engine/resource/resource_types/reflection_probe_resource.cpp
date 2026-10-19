@@ -1,4 +1,5 @@
 #include "reflection_probe_resource.h"
+#include "engine/resource/resource_file_extensions.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/resource/resource_types/environment_resource.h"
@@ -9,6 +10,13 @@
 #include <limits>
 
 namespace duct::resource {
+
+auto RegisterReflectionProbeAssetKind(AssetKindRegistry& registry) -> Result<void> {
+    return registry.Register({asset_kind_ids::kReflectionProbe, "Reflection Probe",
+                              std::string(kReflectionProbeFileExtension),
+                              std::string(Traits<ReflectionProbeResource>::GetTypeName()),
+                              Traits<ReflectionProbeResource>::GetTypeHash(), std::nullopt});
+}
 
 namespace {
 constexpr std::uint32_t kMagic = 0x4c465244; // DRFL

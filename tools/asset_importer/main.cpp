@@ -134,7 +134,7 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
     if (!assetInfos.empty()) {
         std::printf("  Produced assets:\n");
         for (const auto& info : assetInfos) {
-            const auto kindName = duct::resource::ManifestAssetKindName(info.kind);
+            const auto kindName = info.kind.value;
             const std::string assetIdText = duct::core::FormatGuid(info.assetId);
             std::printf("    %.*s slot=%u path=%s AssetId=%s\n", static_cast<int>(kindName.size()),
                         kindName.data(), info.slot, info.outputPath.string().c_str(),

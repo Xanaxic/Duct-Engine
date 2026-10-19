@@ -14,10 +14,11 @@
 namespace duct::resource {
 
 auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& registry,
-                            std::string_view virtualRoot) -> Result<std::size_t> {
+                            std::string_view virtualRoot, const AssetKindRegistry& kinds)
+    -> Result<std::size_t> {
     DUCT_TRY(detail::ValidateVirtualRoot(virtualRoot));
 
-    DUCT_TRY(ValidateAssetManifest(manifest));
+    DUCT_TRY(ValidateAssetManifest(manifest, kinds));
 
     struct RegistrationPlan {
         duct::core::AssetId assetId{};
@@ -31,7 +32,7 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
 
     // Preflight every entry before mutating the registry so failures leave no partial state.
     for (const auto& entry : manifest.assets) {
-        auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
+        auto typeHashResult = kinds.ResolveTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return Result<std::size_t>::Err(std::move(typeHashResult).TakeError());
         }
@@ -92,10 +93,11 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
 }
 
 auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
-                        const ManifestMountDesc& desc) -> Result<ManifestMountResult> {
+                        const ManifestMountDesc& desc, const AssetKindRegistry& kinds)
+    -> Result<ManifestMountResult> {
     DUCT_TRY(detail::ValidateVirtualRoot(desc.virtualRoot));
 
-    DUCT_TRY(ValidateAssetManifest(manifest));
+    DUCT_TRY(ValidateAssetManifest(manifest, kinds));
 
     ManifestMountResult result;
     result.rootMeshAssetId = manifest.rootMeshAssetId;
@@ -105,7 +107,7 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
         duct::core::AssetId assetId{};
         std::string vfsPath{};
         std::uint64_t typeHash = 0;
-        ManifestAssetKind kind = ManifestAssetKind::Unknown;
+        AssetKindId kind{};
         std::uint32_t slot = 0;
         ManifestMountAction action = ManifestMountAction::AlreadyPresent;
     };
@@ -115,7 +117,7 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
 
     // Preflight every entry before mutating the registry.
     for (const auto& entry : manifest.assets) {
-        auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
+        auto typeHashResult = kinds.ResolveTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return Result<ManifestMountResult>::Err(std::move(typeHashResult).TakeError());
         }

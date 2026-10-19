@@ -91,7 +91,7 @@ class ProjectAssetQueryTest : public testing::Test {
             ASSERT_TRUE(stream.good());
         }
         auto prepared = database.Unwrap().PrepareAsset(
-            query.contentRoot / "box.gltf", resource::ManifestAssetKind::Mesh, 0,
+            query.contentRoot / "box.gltf", duct::resource::asset_kind_ids::kMesh, 0,
             std::string(resource::Traits<resource::MeshResource>::GetTypeName()), output);
         ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
         id = prepared.Unwrap();
@@ -306,7 +306,7 @@ TEST_F(ProjectAssetQueryTest, MissingArtifactRetainsRecordedVersion) {
     ASSERT_TRUE(database.IsOk());
     const auto output = directory->Subpath("Cooked/box.ductmesh");
     auto id = database.Unwrap().PrepareAsset(
-        query.contentRoot / "box.gltf", resource::ManifestAssetKind::Mesh, 0,
+        query.contentRoot / "box.gltf", duct::resource::asset_kind_ids::kMesh, 0,
         std::string(resource::Traits<resource::MeshResource>::GetTypeName()), output);
     ASSERT_TRUE(id.IsOk()) << id.GetError().Message();
     auto artifact = database.Unwrap().RecordArtifact(

@@ -25,7 +25,8 @@ namespace {
 
 // --- JSON field parsing helpers ---
 
-[[nodiscard]] auto ParseJsonAssetEntry(const nlohmann::json& jEntry, std::size_t index)
+[[nodiscard]] auto ParseJsonAssetEntry(const nlohmann::json& jEntry, std::size_t index,
+                                       const resource::AssetKindRegistry& kinds)
     -> duct::Result<duct::resource::ManifestEntry> {
     duct::resource::ManifestEntry entry;
     auto prefix = "Asset entry " + std::to_string(index) + ": ";
@@ -75,7 +76,7 @@ namespace {
                                                                 prefix + "missing or invalid kind",
                                                                 duct::ErrorSubsystem::Tooling);
     }
-    auto kindResult = duct::resource::ParseManifestAssetKind(jEntry["kind"].get<std::string>());
+    auto kindResult = kinds.Parse(jEntry["kind"].get<std::string>());
     if (kindResult.IsErr()) {
         return duct::PropagateError(std::move(kindResult).TakeError(), prefix);
     }
@@ -151,7 +152,8 @@ namespace {
 
 } // namespace
 
-auto ParseManifestFromJson(std::span<const std::byte> jsonData)
+auto ParseManifestFromJson(std::span<const std::byte> jsonData,
+                           const resource::AssetKindRegistry& kinds)
     -> duct::Result<duct::resource::AssetManifest> {
     if (jsonData.empty()) {
         return duct::Result<duct::resource::AssetManifest>::Err(duct::ErrorCode::InvalidData,
@@ -215,7 +217,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     }
     const auto& jAssets = j["assets"];
     for (std::size_t i = 0; i < jAssets.size(); ++i) {
-        auto entryResult = ParseJsonAssetEntry(jAssets[i], i);
+        auto entryResult = ParseJsonAssetEntry(jAssets[i], i, kinds);
         if (entryResult.IsErr()) {
             return duct::Result<duct::resource::AssetManifest>::Err(
                 std::move(entryResult).TakeError());
@@ -244,7 +246,7 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     }
 
     // Validate the parsed manifest
-    auto validationResult = duct::resource::ValidateAssetManifest(manifest);
+    auto validationResult = duct::resource::ValidateAssetManifest(manifest, kinds);
     if (validationResult.IsErr()) {
         return duct::Result<duct::resource::AssetManifest>::Err(
             std::move(validationResult).TakeError());
@@ -253,10 +255,11 @@ auto ParseManifestFromJson(std::span<const std::byte> jsonData)
     return duct::Result<duct::resource::AssetManifest>::Ok(std::move(manifest));
 }
 
-auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
+auto WriteManifestToJson(const duct::resource::AssetManifest& manifest,
+                         const resource::AssetKindRegistry& kinds)
     -> duct::Result<std::vector<std::byte>> {
     // Validate before writing
-    auto validationResult = duct::resource::ValidateAssetManifest(manifest);
+    auto validationResult = duct::resource::ValidateAssetManifest(manifest, kinds);
     if (validationResult.IsErr()) {
         return duct::Result<std::vector<std::byte>>::Err(std::move(validationResult).TakeError());
     }
@@ -274,7 +277,7 @@ auto WriteManifestToJson(const duct::resource::AssetManifest& manifest)
         jEntry["artifactId"] = duct::core::FormatGuid(entry.artifactId);
         jEntry["typeName"] = entry.typeName;
         jEntry["path"] = entry.path;
-        jEntry["kind"] = std::string(duct::resource::ManifestAssetKindName(entry.kind));
+        jEntry["kind"] = std::string(entry.kind.value);
         jEntry["slot"] = entry.slot;
         jAssets.push_back(std::move(jEntry));
     }

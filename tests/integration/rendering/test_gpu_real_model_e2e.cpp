@@ -176,7 +176,7 @@ void WriteBinaryFile(const std::filesystem::path& path, const std::vector<std::b
 }
 
 auto FindProducedAssetInfo(const std::vector<duct::asset_importer::ProducedAssetInfo>& infos,
-                           duct::resource::ManifestAssetKind kind, std::uint32_t slot)
+                           const duct::resource::AssetKindId& kind, std::uint32_t slot)
     -> const duct::asset_importer::ProducedAssetInfo* {
     const auto it = std::find_if(infos.begin(), infos.end(), [kind, slot](const auto& info) {
         return info.kind == kind && info.slot == slot;
@@ -2974,7 +2974,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
 
         auto meshAssetIdResult = assetDatabase.PrepareAsset(
-            sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+            sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
             std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()),
             meshOutputPath);
         ASSERT_TRUE(meshAssetIdResult.IsOk()) << meshAssetIdResult.GetError().Message();
@@ -3007,7 +3007,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         auto manifest = std::move(manifestResult).Unwrap();
 
         const auto* materialInfo = FindProducedAssetInfo(
-            sidecarData.assetInfos, duct::resource::ManifestAssetKind::Material, 0);
+            sidecarData.assetInfos, duct::resource::asset_kind_ids::kMaterial, 0);
         ASSERT_NE(materialInfo, nullptr);
 
         duct::io::VFS vfs;
@@ -3065,7 +3065,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         EXPECT_EQ(brdfLut.GetFormat(), duct::resource::TextureFormat::R16G16_SFloat);
 
         for (const auto& info : sidecarData.assetInfos) {
-            if (info.kind == duct::resource::ManifestAssetKind::Material) {
+            if (info.kind == duct::resource::asset_kind_ids::kMaterial) {
                 auto loaded = LoadRegisteredAsset<duct::resource::MaterialResource>(
                     assetRegistry, registry, info.assetId);
                 ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
@@ -3391,7 +3391,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
 
     auto meshAssetIdResult = assetDatabase.PrepareAsset(
-        sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+        sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
         std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()),
         meshOutputPath);
     ASSERT_TRUE(meshAssetIdResult.IsOk()) << meshAssetIdResult.GetError().Message();
@@ -3422,19 +3422,19 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     ASSERT_TRUE(manifestResult.IsOk()) << manifestResult.GetError().Message();
     auto manifest = std::move(manifestResult).Unwrap();
 
-    const auto* materialInfo = FindProducedAssetInfo(
-        sidecarData.assetInfos, duct::resource::ManifestAssetKind::Material, 0);
+    const auto* materialInfo =
+        FindProducedAssetInfo(sidecarData.assetInfos, duct::resource::asset_kind_ids::kMaterial, 0);
     const auto* albedoInfo = FindProducedAssetInfo(
-        sidecarData.assetInfos, duct::resource::ManifestAssetKind::BaseColorTexture, 0);
+        sidecarData.assetInfos, duct::resource::asset_kind_ids::kBaseColorTexture, 0);
     const auto* normalInfo = FindProducedAssetInfo(
-        sidecarData.assetInfos, duct::resource::ManifestAssetKind::NormalTexture, 0);
+        sidecarData.assetInfos, duct::resource::asset_kind_ids::kNormalTexture, 0);
     const auto* mrInfo = FindProducedAssetInfo(
-        sidecarData.assetInfos, duct::resource::ManifestAssetKind::MetallicRoughnessTexture, 0);
+        sidecarData.assetInfos, duct::resource::asset_kind_ids::kMetallicRoughnessTexture, 0);
     const auto* emissiveInfo = FindProducedAssetInfo(
-        sidecarData.assetInfos, duct::resource::ManifestAssetKind::EmissiveTexture, 0);
+        sidecarData.assetInfos, duct::resource::asset_kind_ids::kEmissiveTexture, 0);
 
     const auto* aoInfo = FindProducedAssetInfo(
-        sidecarData.assetInfos, duct::resource::ManifestAssetKind::OcclusionTexture, 0);
+        sidecarData.assetInfos, duct::resource::asset_kind_ids::kOcclusionTexture, 0);
     ASSERT_NE(aoInfo, nullptr);
     ASSERT_NE(materialInfo, nullptr);
 
@@ -3445,11 +3445,11 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     const auto textureInfoCount = static_cast<std::size_t>(std::count_if(
         sidecarData.assetInfos.begin(), sidecarData.assetInfos.end(), [](const auto& info) {
-            return info.kind == duct::resource::ManifestAssetKind::BaseColorTexture ||
-                   info.kind == duct::resource::ManifestAssetKind::NormalTexture ||
-                   info.kind == duct::resource::ManifestAssetKind::MetallicRoughnessTexture ||
-                   info.kind == duct::resource::ManifestAssetKind::EmissiveTexture ||
-                   info.kind == duct::resource::ManifestAssetKind::OcclusionTexture;
+            return info.kind == duct::resource::asset_kind_ids::kBaseColorTexture ||
+                   info.kind == duct::resource::asset_kind_ids::kNormalTexture ||
+                   info.kind == duct::resource::asset_kind_ids::kMetallicRoughnessTexture ||
+                   info.kind == duct::resource::asset_kind_ids::kEmissiveTexture ||
+                   info.kind == duct::resource::asset_kind_ids::kOcclusionTexture;
         }));
     EXPECT_EQ(textureInfoCount, 5u);
     EXPECT_EQ(manifest.dependencies.size(), 5u);

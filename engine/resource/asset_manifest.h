@@ -1,8 +1,8 @@
 #pragma once
 
-#include "engine/core/error/result.h"
 #include "engine/core/identity/artifact_id.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/resource/asset_kind_registry.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -11,19 +11,6 @@
 #include <vector>
 
 namespace duct::resource {
-
-enum class ManifestAssetKind : std::uint8_t {
-    Unknown = 0,
-    Mesh,
-    Material,
-    BaseColorTexture,
-    NormalTexture,
-    MetallicRoughnessTexture,
-    EmissiveTexture,
-    BuiltinTexture,
-    EnvironmentMap,
-    OcclusionTexture,
-};
 
 enum class ManifestDependencyUsage : std::uint8_t {
     Unknown = 0,
@@ -34,21 +21,17 @@ enum class ManifestDependencyUsage : std::uint8_t {
     Occlusion,
 };
 
-[[nodiscard]] auto ParseManifestAssetKind(std::string_view kind) -> Result<ManifestAssetKind>;
-[[nodiscard]] auto ManifestAssetKindName(ManifestAssetKind kind) noexcept -> std::string_view;
 [[nodiscard]] auto ParseManifestDependencyUsage(std::string_view usage)
     -> Result<ManifestDependencyUsage>;
 [[nodiscard]] auto ManifestDependencyUsageName(ManifestDependencyUsage usage) noexcept
     -> std::string_view;
-[[nodiscard]] auto ResolveManifestAssetTypeHash(ManifestAssetKind kind, std::string_view typeName)
-    -> Result<std::uint64_t>;
 
 struct ManifestEntry {
     duct::core::AssetId assetId{};
     duct::core::ArtifactId artifactId{};
     std::string typeName{};
     std::string path{};
-    ManifestAssetKind kind = ManifestAssetKind::Unknown;
+    AssetKindId kind{};
     std::uint32_t slot = 0;
 };
 
@@ -79,7 +62,7 @@ struct ManifestMountDesc {
 
 struct ManifestMountedAsset {
     duct::core::AssetId assetId{};
-    ManifestAssetKind kind = ManifestAssetKind::Unknown;
+    AssetKindId kind{};
     std::uint32_t slot = 0;
     std::uint64_t typeHash = 0;
     std::string vfsPath{};
@@ -106,7 +89,9 @@ class AssetRegistry;
 /// Validate manifest v3 structure, artifact IDs, kind/typeName pairs, paths, root mesh, and
 /// dependency shape.
 /// Does not parse JSON and does not read binary resource files.
-[[nodiscard]] auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void>;
+[[nodiscard]] auto ValidateAssetManifest(const AssetManifest& manifest,
+                                         const AssetKindRegistry& kinds = DefaultAssetKinds())
+    -> Result<void>;
 
 /// Register all assets from a manifest into an AssetRegistry.
 /// Joins manifest-relative paths with virtualRoot, then registers paths and type hashes.
@@ -114,7 +99,9 @@ class AssetRegistry;
 /// Returns the count of newly registered assets (skips already-registered with same data).
 /// Idempotent: re-registering the same manifest is safe.
 [[nodiscard]] auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& registry,
-                                          std::string_view virtualRoot) -> Result<std::size_t>;
+                                          std::string_view virtualRoot,
+                                          const AssetKindRegistry& kinds = DefaultAssetKinds())
+    -> Result<std::size_t>;
 
 /// Mount a validated manifest into an AssetRegistry with full result details.
 /// Validates the virtual root, calls ValidateAssetManifest(), resolves type hashes,
@@ -122,6 +109,8 @@ class AssetRegistry;
 /// and registers new entries. Returns a ManifestMountResult with per-asset and per-dependency
 /// summary data.
 [[nodiscard]] auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
-                                      const ManifestMountDesc& desc) -> Result<ManifestMountResult>;
+                                      const ManifestMountDesc& desc,
+                                      const AssetKindRegistry& kinds = DefaultAssetKinds())
+    -> Result<ManifestMountResult>;
 
 } // namespace duct::resource

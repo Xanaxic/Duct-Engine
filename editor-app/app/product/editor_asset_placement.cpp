@@ -76,7 +76,7 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
     if (record == catalog.assets.end() || record->identity != AssetIdentityState::Valid ||
         record->presence != AssetSourcePresence::Present ||
         record->artifactState != AssetArtifactState::Recorded || !record->artifact ||
-        record->artifact->kind != resource::ManifestAssetKind::Mesh ||
+        record->artifact->kind != duct::resource::asset_kind_ids::kMesh ||
         (record->inputState != AssetInputState::Current &&
          record->inputState != AssetInputState::Unknown))
         return Result<MeshPlacementAssets>::Err(
@@ -121,7 +121,7 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
         DUCT_TRY_ASSIGN(auto path, registry_->GetPath(entry.assetId));
         DUCT_TRY_ASSIGN(auto type, registry_->GetRegisteredTypeHash(entry.assetId));
         DUCT_TRY_ASSIGN(auto expectedType,
-                        resource::ResolveManifestAssetTypeHash(entry.kind, entry.typeName));
+                        resource::DefaultAssetKinds().ResolveTypeHash(entry.kind, entry.typeName));
         if (type != expectedType ||
             path != virtualRoot_ + "/" + indexed->artifact->latestOutputPath)
             return Result<MeshPlacementAssets>::Err(
@@ -151,7 +151,7 @@ auto ProjectAssets::PrepareMeshPlacement(const AssetDragPayload& payload,
     materialIds.reserve(slotCount);
     for (std::uint32_t slot = 0; slot < slotCount; ++slot) {
         const auto material = std::ranges::find_if(manifest.assets, [&](const auto& entry) {
-            return entry.kind == resource::ManifestAssetKind::Material && entry.slot == slot;
+            return entry.kind == duct::resource::asset_kind_ids::kMaterial && entry.slot == slot;
         });
         if (material == manifest.assets.end()) {
             return Result<MeshPlacementAssets>::Err(Error(

@@ -21,7 +21,7 @@ inline constexpr std::string_view kDefaultImporterProfile = "gltf-default-v1";
 inline constexpr std::string_view kImporterPlatform = "pc";
 
 struct ProducedAssetInfo {
-    duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+    duct::resource::AssetKindId kind{};
     std::uint32_t slot = 0;
     std::filesystem::path outputPath;
     duct::core::AssetId assetId{};
@@ -59,7 +59,7 @@ struct SidecarOutputResult {
                                            const std::string& uri) -> Result<std::filesystem::path>;
 
 /// Generate a sidecar output path from the mesh output path.
-/// Texture kinds use ManifestAssetKindName values, e.g. "albedo_texture" ->
+/// Texture kinds use registered kind IDs, e.g. "albedo_texture" ->
 /// "model_0_albedo.ducttex". Material uses the "model_0.ductmat" form.
 [[nodiscard]] auto MakeSidecarOutputPath(const std::filesystem::path& meshOutputPath,
                                          std::uint32_t slot, std::string_view kind)

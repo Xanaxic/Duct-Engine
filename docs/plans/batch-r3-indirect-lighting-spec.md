@@ -2,10 +2,10 @@
 
 > 状态：R3a第1–4片和B01诊断菜单已实施；第3–4片局部反射数据/资产/采样及相关门禁完成；capture、预滤波及bake/UI不在本批。
 > 2026-10-19，源码基点 `09b790db`；本轮结果与未通过项见§6.5，不代表完整R3a通过。
-> 第3–4片起点为 `59b347ea`；该片验证记录见§6.7，仍不代表第5片烘焙/发布完成。
+> 第3–4片起点为 `59b347ea`，已提交为`09cece28`；验证见§6.7。XB注册表批次已完成（§6.8），不含第5片发布。
 > 上级依据：[样例计划](rendering-sample-scenes-plan.md) §5、§6 R3/R4/R7、R-U8/R-U11，
 > [RF-14D](batch-rf-14-lighting-shadows-gi-sky-spec.md#rf-14d-indirect--reflection-合同)。
-> 保留工作区既有R2人工验收状态改动，不保存场景、不修改其他规格，不引入新依赖、不提交。
+> 保留工作区既有R2人工验收状态改动，不保存场景、不修改其他规格，不引入新依赖；XB按用户授权单独提交，第5片另批。
 > §1.3临时shader实验已完成并撤回；本轮正式实现另见§6.5，两者的证据分别保留。
 > §7.1的D01–D16为已裁定的目标行为，不代表已经实现；依赖引入、UI及资源容量准入的剩余阻塞见§7.2。
 
@@ -570,9 +570,95 @@ shader校验、静态访问、固定clang-format、error policy、check_test_edi
 无探针与NotBaked两后端均逐像素0差异；既有8份global/diagnostic字节码保持不变。
 1080p两盒ABBA配对新增GPU均值为Vulkan 0.004397 ms、D3D12 0.004210 ms；本片暂计D11
 预算0.005 ms，不代表完整R3或最坏全屏覆盖成本。CPU wall帧时包含等待，原始上升与计时波动一并记录。
-第5片事务/目录发布尚未实施；其资产种类扩展触及OVR-009冻结项，须另批批准stable-ID注册表转换，
-不能扩枚举或借用EnvironmentMap别名。验证记录及逐项测试修改理由：
+第5片事务/目录发布尚未实施；其OVR-009资产种类前置已由用户批准的XB注册表批次解除（§6.8），
+不扩枚举、不借用EnvironmentMap别名；发布链仍留给第5片。验证记录及逐项测试修改理由：
 [第3–4片验证记录](../reference/rendering/r3a-local-reflections-verification.md)。
+
+### 6.8 XB 注册表批次（起点09cece28）
+
+第3–4片及其[精简验证记录](../reference/rendering/r3a-local-reflections-verification.md)已提交为
+`09cece28`。XB只替换资产种类扩展边界和补CPU测量，不做第5片发布。
+
+**持久身份核对。** manifest v3的`kind`由`asset_manifest_json.cpp`读写JSON字符串，数据库v3的
+`kind`也为JSON字符串；没有持久化枚举数值。原9个有效身份逐字保持：`mesh`、`material`、
+`albedo_texture`、`normal_texture`、`metallic_roughness_texture`、`emissive_texture`、
+`builtin_texture`、`environment_map`、`occlusion_texture`。Unknown是无效哨兵，不是第10种资产。
+字段顺序、版本、AssetId、ArtifactId和子资产键不迁移。
+
+**当前全部使用点。** 下列是09cece28源码盘点；不存在的直接依赖不伪造为枚举分支。
+
+| 归属 | 使用点与职责 |
+|---|---|
+| resource | `asset_manifest.h`的ManifestEntry/MountedAsset；`asset_manifest_kinds.cpp`的ParseManifestAssetKind/ManifestAssetKindName/类型匹配；`asset_manifest.cpp`的kind-slot唯一性、root mesh和材质纹理依赖；`asset_manifest_mount.cpp`的预检/挂载；`load_plan.h`的冻结请求 |
+| manifest编解码 | `tools/asset_manifest_io/asset_manifest_json.cpp`读/写kind；load/mount入口沿用同一校验来源 |
+| AssetDatabase | `tools/asset_database/asset_database.h/.cpp`的持久记录、解析/写出、PrepareAsset与子资产身份前缀；旧kind名称表和枚举switch在此收敛 |
+| WriteSession | `tools/asset_database/project_asset_write_session.h/.cpp`不直接分支枚举，消费AssetDatabase/manifest的验证、序列化与原子事务结果 |
+| ProjectAssets | `editor-app/app/product/editor_project_assets.cpp`恢复/导入事务与mesh根选择；`tools/asset_database/project_asset_catalog.*`投影数据库/manifest记录；`editor_asset_placement.cpp`按mesh/material职责放置；`editor_asset_references.cpp`按resource类型与Scene引用检查，不直接分支kind |
+| importer | `tools/asset_importer/material_asset_output.h/.cpp`的ProducedAssetInfo、纹理角色、artifact格式和manifest组装；`project_asset_import.cpp`的真实导入/提交；`main.cpp`的诊断kind文本 |
+| Asset Browser | `editor-app/app/product/projection/editor_asset_browser_projector.cpp`的类型、图标、预览、过滤和mesh导出资格；`editor-app/app/render/editor_asset_thumbnails.cpp`与`editor_thumbnail_preview.cpp`的mesh/material缩略图资格 |
+| 测试及基准 | 下列全部直接使用文件；其余WriteSession/引用检查测试经上述实际路径覆盖 |
+
+- `tests/benchmark/rendering/bench_gpu_frame_timing.cpp`
+- `tests/benchmark/rendering/gpu_benchmark_content.h`
+- `tests/integration/asset_to_frame/test_asset_to_frame_e2e.cpp`
+- `tests/integration/rendering/test_gpu_real_model_e2e.cpp`
+- `tests/integration/tools/test_asset_importer_cli.cpp`
+- `tests/integration/tools/test_importer_manifest.cpp`
+- `tests/integration/tools/test_importer_textured_material.cpp`
+- `tests/integration/tools/test_manifest_e2e_load.cpp`
+- `tests/unit/editor_app/test_editor_asset_browser_operations.cpp`
+- `tests/unit/editor_app/test_editor_asset_browser_projector.cpp`
+- `tests/unit/editor_app/test_editor_asset_thumbnails.cpp`
+- `tests/unit/editor_app/test_editor_project_assets.cpp`
+- `tests/unit/editor_app/test_editor_utility_pane_integration.cpp`
+- `tests/unit/rendering/test_gpu_frame_timing.cpp`
+- `tests/unit/resource/test_asset_manifest.cpp`
+- `tests/unit/resource/test_asset_manifest_mount.cpp`
+- `tests/unit/resource/test_load_plan.cpp`
+- `tests/unit/resource/test_resource_load_request.cpp`
+- `tests/unit/tools/test_asset_database.cpp`
+- `tests/unit/tools/test_asset_manifest_json.cpp`
+- `tests/unit/tools/test_import_manifest_build.cpp`
+- `tests/unit/tools/test_manifest_load_and_mount.cpp`
+- `tests/unit/tools/test_project_asset_catalog.cpp`
+- `tests/unit/tools/test_project_asset_import.cpp`
+
+**第二个真实消费者。** 已存在的ReflectionProbeResource需要独立资产种类
+`reflection_probe`（`.ductreflection`）；第5片的事务/目录发布消费它。本批仅注册该种类，
+不接publisher、capture、bake任务或UI。
+
+**注册表形状与生命周期。** 采用`AssetKindId`强类型稳定文本身份与`AssetKindDescriptor`值，
+描述符包含稳定ID、显示名、资源文件扩展名、resource typeName/typeHash及现有子资产身份前缀。
+`AssetKindRegistry`拥有描述符，提供Register/Find/Parse/ResolveTypeHash；注册时拒绝重复ID及无效描述，
+未知ID仍返回InvalidData，不转为Unknown。对照RenderRuntimePipelineRegistry的具名注册/查找与值所有权，
+不引入ServiceLocator。resource模块注册原9种；ReflectionProbe资源注册自己的描述符。
+默认组合在首次使用前完成这些注册并Freeze，随后只暴露const注册表；显式组合可持有独立注册表，
+传入manifest编解码/验证/挂载。旧入口默认使用已冻结的资源种类表，不给现有调用者增加启动前提。
+导入槽前缀只为现有Mesh/Material/纹理导入身份提供；ReflectionProbe不注册槽身份策略，不能借slot为第5片预造AssetId。
+Asset Browser从注册描述符获取显示名/扩展名，保持已有Static Mesh/Material/Texture文本和过滤语义；
+importer保留实际纹理角色与支持writer职责，不再以封闭枚举维护通用名称映射。
+
+**ManifestDependencyUsage不扩展。** 第5片需要的是DRFL内已有的源Scene AssetId、
+SourceRevision和sourceAssets（§6.2），它们记录烘焙来源/失效，不是manifest内材质→纹理的采样usage。
+现有ManifestDependency要求from/to都在同一manifest，且只允许材质纹理形状；源Scene并不是本批
+要加入的manifest资产种类。保留这条现有合同，不把provenance伪装成采样边，也不新增usage/注册表。
+
+**验证口径。** 读取旧manifest/数据库不触发格式迁移；逐字节比较旧manifest及旧/新writer输出；
+真实force事务允许按既有合同改变mutable latestOutputPath，不改变稳定身份、kind或schema；
+跑真实AssetDatabase/WriteSession/ProjectAssets事务、Asset Browser类型/过滤、资源与编辑器资产测试。
+已有测试仅迁移类型/常量访问，不放宽断言。CPU补测使用同一EXE、同一场景的none/two-boxes ABBA，
+采用owner线程的OS kernel+user CPU时钟，排除Present/fence等阻塞，同时保留RHI调用内实际CPU工作；若有真实成本只定位不修。
+原+0.2 ms来自旧/新版本均无探针的wall差，不由none/two-boxes配对验证；用户另批准隔离构建59b347ea作版本间CPU对照。
+
+
+**实施/验证状态（2026-10-20）。** 已替换封闭枚举，原9种稳定文本及manifest字节不变；
+ReflectionProbe独立种类已注册、未接发布。ManifestDependencyUsage保持冻结；相关构建、447项资源/工具/编辑器资产测试及格式/error/include/archmap check/diff门禁完成。
+旧项目真实force事务通过，旧/新writer manifest逐字节一致；已有24个测试文件的修改理由逐项保留。
+同EXE同进程ABBA的两盒CPU新增为D3D12 0.110677 ms、Vulkan 0.020833 ms。
+另经59b347ea无探针旧CPU基线，两轮反向配对的D3D12主线程增量合计约0.095052 ms；
+原+0.2 ms wall量未同幅复现，新增执行工作主要在Capture scene/Render prepare，函数级归因仍缺，本批不修。
+验证记录、完整数值及口径位于`build/verification/asset-kind-registry/verification.md`，
+不入Git；同目录保留原始日志/CSV/补丁。benchmark测量设施单独提交，不混入XB注册表改造。
 
 ## 7. 决定、剩余阻塞与依赖评估
 

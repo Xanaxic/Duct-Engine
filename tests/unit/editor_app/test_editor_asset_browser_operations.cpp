@@ -581,9 +581,10 @@ TEST(EditorAssetBrowserOperations, BeginAssetRenameRejectsChildAsset) {
         .sourceAssetId = sourceId,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
-        .artifact = asset_database::AssetDatabaseEntry{.assetId = meshId,
-                                                       .sourcePath = "Content/Meshes/helmet.glb",
-                                                       .kind = resource::ManifestAssetKind::Mesh},
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = meshId,
+                                               .sourcePath = "Content/Meshes/helmet.glb",
+                                               .kind = duct::resource::asset_kind_ids::kMesh},
     });
     source.assets.push_back({
         .sourcePath = "Content/Meshes/helmet.glb",
@@ -595,7 +596,7 @@ TEST(EditorAssetBrowserOperations, BeginAssetRenameRejectsChildAsset) {
         .artifact =
             asset_database::AssetDatabaseEntry{.assetId = materialId,
                                                .sourcePath = "Content/Meshes/helmet.glb",
-                                               .kind = resource::ManifestAssetKind::Material},
+                                               .kind = duct::resource::asset_kind_ids::kMaterial},
     });
     auto scanned = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(scanned.IsOk()) << scanned.GetError().Message();

@@ -3,6 +3,7 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/vec3.h"
+#include "engine/resource/asset_kind_registry.h"
 #include "engine/resource/resource_base.h"
 #include "engine/resource/resource_traits.h"
 
@@ -11,6 +12,12 @@
 #include <vector>
 
 namespace duct::resource {
+
+namespace asset_kind_ids {
+inline const AssetKindId kReflectionProbe{"reflection_probe"};
+}
+
+[[nodiscard]] auto RegisterReflectionProbeAssetKind(AssetKindRegistry& registry) -> Result<void>;
 
 struct ReflectionProbeResourceDesc {
     core::SceneEntityId probeId{};

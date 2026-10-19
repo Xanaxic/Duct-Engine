@@ -48,7 +48,7 @@
 namespace {
 
 using duct::resource::Handle;
-using duct::resource::ManifestAssetKind;
+
 using duct::resource::ManifestDependencyUsage;
 using duct::resource::MaterialResource;
 using duct::resource::MeshResource;
@@ -121,7 +121,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
         .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000001ULL},
         .typeName = std::string(Traits<MeshResource>::GetTypeName()),
         .path = "model.ductmesh",
-        .kind = ManifestAssetKind::Mesh,
+        .kind = duct::resource::asset_kind_ids::kMesh,
         .slot = 0,
     });
     manifest.assets.push_back(duct::resource::ManifestEntry{
@@ -129,7 +129,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
         .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000002ULL},
         .typeName = std::string(Traits<TextureResource>::GetTypeName()),
         .path = "model_0.ducttex",
-        .kind = ManifestAssetKind::BaseColorTexture,
+        .kind = duct::resource::asset_kind_ids::kBaseColorTexture,
         .slot = 0,
     });
     manifest.assets.push_back(duct::resource::ManifestEntry{
@@ -137,7 +137,7 @@ void WriteResourceFiles(const duct::tests::TempDir& tempDir, const MeshResource&
         .artifactId = duct::core::ArtifactId{0x4000000000000000ULL, 0x0000000000000003ULL},
         .typeName = std::string(Traits<MaterialResource>::GetTypeName()),
         .path = "model_0.ductmat",
-        .kind = ManifestAssetKind::Material,
+        .kind = duct::resource::asset_kind_ids::kMaterial,
         .slot = 0,
     });
     manifest.dependencies.push_back(duct::resource::ManifestDependency{
@@ -184,7 +184,7 @@ struct LoadedSet {
     for (const auto& batch : plan.batches) {
         for (auto nodeIndex : batch.nodeIndices) {
             const auto& node = plan.nodes[nodeIndex];
-            if (node.kind == ManifestAssetKind::Mesh) {
+            if (node.kind == duct::resource::asset_kind_ids::kMesh) {
                 EXPECT_TRUE(node.request.expectedTypeHash == Traits<MeshResource>::GetTypeHash());
                 auto result =
                     duct::resource::LoadResourceNow<MeshResource>(resources, assets, node.request);
@@ -193,7 +193,7 @@ struct LoadedSet {
                     return loaded;
                 }
                 loaded.mesh = std::move(result).Unwrap();
-            } else if (node.kind == ManifestAssetKind::BaseColorTexture) {
+            } else if (node.kind == duct::resource::asset_kind_ids::kBaseColorTexture) {
                 EXPECT_TRUE(node.request.expectedTypeHash ==
                             Traits<TextureResource>::GetTypeHash());
                 auto result = duct::resource::LoadResourceNow<TextureResource>(resources, assets,
@@ -203,7 +203,7 @@ struct LoadedSet {
                     return loaded;
                 }
                 loaded.texture = std::move(result).Unwrap();
-            } else if (node.kind == ManifestAssetKind::Material) {
+            } else if (node.kind == duct::resource::asset_kind_ids::kMaterial) {
                 EXPECT_TRUE(node.request.expectedTypeHash ==
                             Traits<MaterialResource>::GetTypeHash());
                 auto result = duct::resource::LoadResourceNow<MaterialResource>(resources, assets,

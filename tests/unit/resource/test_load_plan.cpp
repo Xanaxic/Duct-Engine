@@ -10,7 +10,7 @@ using duct::resource::BuildLoadPlan;
 using duct::resource::LoadBatch;
 using duct::resource::LoadNode;
 using duct::resource::LoadPlan;
-using duct::resource::ManifestAssetKind;
+
 using duct::resource::ManifestDependencyUsage;
 using duct::resource::ManifestMountAction;
 using duct::resource::ManifestMountedAsset;
@@ -21,9 +21,9 @@ static auto MakeTestAssetId(std::uint64_t hi, std::uint64_t lo) -> AssetId {
     return AssetId{hi, lo};
 }
 
-static auto MakeMountedAsset(AssetId id, ManifestAssetKind kind, std::uint32_t slot = 0,
-                             std::uint64_t typeHash = 1, const char* vfsPath = "/test/asset")
-    -> ManifestMountedAsset {
+static auto MakeMountedAsset(AssetId id, const duct::resource::AssetKindId& kind,
+                             std::uint32_t slot = 0, std::uint64_t typeHash = 1,
+                             const char* vfsPath = "/test/asset") -> ManifestMountedAsset {
     ManifestMountedAsset asset;
     asset.assetId = id;
     asset.kind = kind;
@@ -60,7 +60,7 @@ TEST(LoadPlan, SingleAsset) {
     ManifestMountResult mountResult;
     auto id = MakeTestAssetId(1, 0);
     mountResult.assets.push_back(
-        MakeMountedAsset(id, ManifestAssetKind::Mesh, 0, 100, "/test/mesh"));
+        MakeMountedAsset(id, duct::resource::asset_kind_ids::kMesh, 0, 100, "/test/mesh"));
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsOk());
@@ -70,7 +70,7 @@ TEST(LoadPlan, SingleAsset) {
     EXPECT_TRUE(plan.batches[0].nodeIndices.size() == 1);
     EXPECT_TRUE(plan.batches[0].nodeIndices[0] == 0);
     EXPECT_TRUE(plan.nodes[0].request.assetId == id);
-    EXPECT_TRUE(plan.nodes[0].kind == ManifestAssetKind::Mesh);
+    EXPECT_TRUE(plan.nodes[0].kind == duct::resource::asset_kind_ids::kMesh);
     EXPECT_TRUE(plan.nodes[0].slot == 0);
     EXPECT_TRUE(plan.nodes[0].vfsPath == "/test/mesh");
     EXPECT_TRUE(plan.nodes[0].dependsOn.empty());
@@ -82,9 +82,9 @@ TEST(LoadPlan, TwoIndependentAssets) {
     auto idA = MakeTestAssetId(1, 0);
     auto idB = MakeTestAssetId(2, 0);
     mountResult.assets.push_back(
-        MakeMountedAsset(idA, ManifestAssetKind::Mesh, 0, 100, "/test/mesh_a"));
-    mountResult.assets.push_back(
-        MakeMountedAsset(idB, ManifestAssetKind::BaseColorTexture, 0, 200, "/test/tex_b"));
+        MakeMountedAsset(idA, duct::resource::asset_kind_ids::kMesh, 0, 100, "/test/mesh_a"));
+    mountResult.assets.push_back(MakeMountedAsset(
+        idB, duct::resource::asset_kind_ids::kBaseColorTexture, 0, 200, "/test/tex_b"));
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsOk());
@@ -100,10 +100,10 @@ TEST(LoadPlan, LinearChain) {
     ManifestMountResult mountResult;
     auto texId = MakeTestAssetId(1, 0);
     auto matId = MakeTestAssetId(2, 0);
+    mountResult.assets.push_back(MakeMountedAsset(
+        texId, duct::resource::asset_kind_ids::kBaseColorTexture, 0, 100, "/test/tex"));
     mountResult.assets.push_back(
-        MakeMountedAsset(texId, ManifestAssetKind::BaseColorTexture, 0, 100, "/test/tex"));
-    mountResult.assets.push_back(
-        MakeMountedAsset(matId, ManifestAssetKind::Material, 0, 200, "/test/mat"));
+        MakeMountedAsset(matId, duct::resource::asset_kind_ids::kMaterial, 0, 200, "/test/mat"));
     mountResult.dependencies.push_back(MakeDependency(matId, texId));
 
     auto result = BuildLoadPlan(mountResult);
@@ -130,13 +130,14 @@ TEST(LoadPlan, DiamondDependency) {
     auto idB = MakeTestAssetId(2, 0);
     auto idC = MakeTestAssetId(3, 0);
     auto idD = MakeTestAssetId(4, 0);
+    mountResult.assets.push_back(MakeMountedAsset(
+        idA, duct::resource::asset_kind_ids::kBaseColorTexture, 0, 100, "/test/a"));
+    mountResult.assets.push_back(MakeMountedAsset(
+        idB, duct::resource::asset_kind_ids::kBaseColorTexture, 1, 100, "/test/b"));
     mountResult.assets.push_back(
-        MakeMountedAsset(idA, ManifestAssetKind::BaseColorTexture, 0, 100, "/test/a"));
+        MakeMountedAsset(idC, duct::resource::asset_kind_ids::kMaterial, 0, 200, "/test/c"));
     mountResult.assets.push_back(
-        MakeMountedAsset(idB, ManifestAssetKind::BaseColorTexture, 1, 100, "/test/b"));
-    mountResult.assets.push_back(
-        MakeMountedAsset(idC, ManifestAssetKind::Material, 0, 200, "/test/c"));
-    mountResult.assets.push_back(MakeMountedAsset(idD, ManifestAssetKind::Mesh, 0, 300, "/test/d"));
+        MakeMountedAsset(idD, duct::resource::asset_kind_ids::kMesh, 0, 300, "/test/d"));
     mountResult.dependencies.push_back(MakeDependency(idC, idA));
     mountResult.dependencies.push_back(MakeDependency(idC, idB));
     mountResult.dependencies.push_back(MakeDependency(idD, idC));
@@ -166,21 +167,21 @@ TEST(LoadPlan, LargeLayeredDependencyPlan) {
     constexpr std::uint32_t kMeshCount = 256;
 
     for (std::uint32_t i = 0; i < kTextureCount; ++i) {
-        mountResult.assets.push_back(MakeMountedAsset(MakeTestAssetId(1000, i + 1),
-                                                      ManifestAssetKind::BaseColorTexture, i, 100,
-                                                      "/test/tex"));
+        mountResult.assets.push_back(MakeMountedAsset(
+            MakeTestAssetId(1000, i + 1), duct::resource::asset_kind_ids::kBaseColorTexture, i, 100,
+            "/test/tex"));
     }
     for (std::uint32_t i = 0; i < kMaterialCount; ++i) {
         const auto matId = MakeTestAssetId(2000, i + 1);
-        mountResult.assets.push_back(
-            MakeMountedAsset(matId, ManifestAssetKind::Material, i, 200, "/test/mat"));
+        mountResult.assets.push_back(MakeMountedAsset(
+            matId, duct::resource::asset_kind_ids::kMaterial, i, 200, "/test/mat"));
         mountResult.dependencies.push_back(MakeDependency(matId, MakeTestAssetId(1000, i + 1),
                                                           ManifestDependencyUsage::BaseColor));
     }
     for (std::uint32_t i = 0; i < kMeshCount; ++i) {
         const auto meshId = MakeTestAssetId(3000, i + 1);
         mountResult.assets.push_back(
-            MakeMountedAsset(meshId, ManifestAssetKind::Mesh, i, 300, "/test/mesh"));
+            MakeMountedAsset(meshId, duct::resource::asset_kind_ids::kMesh, i, 300, "/test/mesh"));
         mountResult.dependencies.push_back(MakeDependency(meshId, MakeTestAssetId(2000, i + 1)));
     }
     mountResult.rootMeshAssetId = MakeTestAssetId(3000, 1);
@@ -199,7 +200,8 @@ TEST(LoadPlan, LargeLayeredDependencyPlan) {
 TEST(LoadPlan, DanglingFromAssetId) {
     ManifestMountResult mountResult;
     auto idA = MakeTestAssetId(1, 0);
-    mountResult.assets.push_back(MakeMountedAsset(idA, ManifestAssetKind::Mesh, 0, 100, "/test/a"));
+    mountResult.assets.push_back(
+        MakeMountedAsset(idA, duct::resource::asset_kind_ids::kMesh, 0, 100, "/test/a"));
     mountResult.dependencies.push_back(MakeDependency(MakeTestAssetId(99, 0), idA));
 
     auto result = BuildLoadPlan(mountResult);
@@ -210,7 +212,8 @@ TEST(LoadPlan, DanglingFromAssetId) {
 TEST(LoadPlan, DanglingToAssetId) {
     ManifestMountResult mountResult;
     auto idA = MakeTestAssetId(1, 0);
-    mountResult.assets.push_back(MakeMountedAsset(idA, ManifestAssetKind::Mesh, 0, 100, "/test/a"));
+    mountResult.assets.push_back(
+        MakeMountedAsset(idA, duct::resource::asset_kind_ids::kMesh, 0, 100, "/test/a"));
     mountResult.dependencies.push_back(MakeDependency(idA, MakeTestAssetId(99, 0)));
 
     auto result = BuildLoadPlan(mountResult);
@@ -221,9 +224,10 @@ TEST(LoadPlan, DanglingToAssetId) {
 TEST(LoadPlan, DuplicateMountedAsset) {
     ManifestMountResult mountResult;
     auto idA = MakeTestAssetId(1, 0);
-    mountResult.assets.push_back(MakeMountedAsset(idA, ManifestAssetKind::Mesh, 0, 100, "/test/a"));
     mountResult.assets.push_back(
-        MakeMountedAsset(idA, ManifestAssetKind::BaseColorTexture, 0, 200, "/test/b"));
+        MakeMountedAsset(idA, duct::resource::asset_kind_ids::kMesh, 0, 100, "/test/a"));
+    mountResult.assets.push_back(MakeMountedAsset(
+        idA, duct::resource::asset_kind_ids::kBaseColorTexture, 0, 200, "/test/b"));
 
     auto result = BuildLoadPlan(mountResult);
     ASSERT_TRUE(result.IsErr());
@@ -233,7 +237,8 @@ TEST(LoadPlan, DuplicateMountedAsset) {
 TEST(LoadPlan, SelfLoop) {
     ManifestMountResult mountResult;
     auto idA = MakeTestAssetId(1, 0);
-    mountResult.assets.push_back(MakeMountedAsset(idA, ManifestAssetKind::Mesh, 0, 100, "/test/a"));
+    mountResult.assets.push_back(
+        MakeMountedAsset(idA, duct::resource::asset_kind_ids::kMesh, 0, 100, "/test/a"));
     mountResult.dependencies.push_back(MakeDependency(idA, idA));
 
     auto result = BuildLoadPlan(mountResult);
@@ -245,9 +250,10 @@ TEST(LoadPlan, Cycle) {
     ManifestMountResult mountResult;
     auto idA = MakeTestAssetId(1, 0);
     auto idB = MakeTestAssetId(2, 0);
-    mountResult.assets.push_back(MakeMountedAsset(idA, ManifestAssetKind::Mesh, 0, 100, "/test/a"));
     mountResult.assets.push_back(
-        MakeMountedAsset(idB, ManifestAssetKind::Material, 0, 200, "/test/b"));
+        MakeMountedAsset(idA, duct::resource::asset_kind_ids::kMesh, 0, 100, "/test/a"));
+    mountResult.assets.push_back(
+        MakeMountedAsset(idB, duct::resource::asset_kind_ids::kMaterial, 0, 200, "/test/b"));
     mountResult.dependencies.push_back(MakeDependency(idA, idB));
     mountResult.dependencies.push_back(MakeDependency(idB, idA));
 

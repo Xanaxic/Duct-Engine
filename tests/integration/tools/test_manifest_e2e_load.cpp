@@ -57,7 +57,6 @@
 
 namespace {
 
-using duct::resource::ManifestAssetKind;
 using MaterialType = duct::resource::MaterialResource;
 using MeshType = duct::resource::MeshResource;
 using TextureType = duct::resource::TextureResource;
@@ -399,8 +398,9 @@ auto LoadAndMount(const ImportedAssetSet& imported, duct::io::VFS& vfs,
     return std::move(mountResult).Unwrap();
 }
 
-auto FindMountedAsset(const duct::resource::ManifestMountResult& mountInfo, ManifestAssetKind kind,
-                      std::uint32_t slot) -> const duct::resource::ManifestMountedAsset* {
+auto FindMountedAsset(const duct::resource::ManifestMountResult& mountInfo,
+                      const duct::resource::AssetKindId& kind, std::uint32_t slot)
+    -> const duct::resource::ManifestMountedAsset* {
     auto iter = std::find_if(mountInfo.assets.begin(), mountInfo.assets.end(),
                              [kind, slot](const duct::resource::ManifestMountedAsset& asset) {
                                  return asset.kind == kind && asset.slot == slot;
@@ -440,9 +440,11 @@ auto LoadAllTexturedResources(duct::resource::Registry& resources,
                               const duct::resource::AssetRegistry& assets,
                               const duct::resource::ManifestMountResult& mountInfo)
     -> LoadedResourceSet {
-    const auto* meshAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Mesh, 0);
-    const auto* textureAsset = FindMountedAsset(mountInfo, ManifestAssetKind::BaseColorTexture, 0);
-    const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
+    const auto* meshAsset = FindMountedAsset(mountInfo, duct::resource::asset_kind_ids::kMesh, 0);
+    const auto* textureAsset =
+        FindMountedAsset(mountInfo, duct::resource::asset_kind_ids::kBaseColorTexture, 0);
+    const auto* materialAsset =
+        FindMountedAsset(mountInfo, duct::resource::asset_kind_ids::kMaterial, 0);
     EXPECT_TRUE(meshAsset != nullptr);
     EXPECT_TRUE(textureAsset != nullptr);
     EXPECT_TRUE(materialAsset != nullptr);
@@ -485,7 +487,7 @@ void CorruptManifestDependencyToSecondTexture(const ImportedAssetSet& imported) 
 
     auto textureIter = std::find_if(
         manifest.assets.begin(), manifest.assets.end(), [](const duct::resource::ManifestEntry& e) {
-            return e.kind == ManifestAssetKind::BaseColorTexture && e.slot == 0;
+            return e.kind == duct::resource::asset_kind_ids::kBaseColorTexture && e.slot == 0;
         });
     EXPECT_TRUE(textureIter != manifest.assets.end());
 
@@ -532,7 +534,8 @@ void TestFullPipelineImporterManifestMountLoad() {
     EXPECT_TRUE(mountInfo.assets.size() >= 3);
     EXPECT_TRUE(!mountInfo.dependencies.empty());
 
-    const auto* textureAsset = FindMountedAsset(mountInfo, ManifestAssetKind::BaseColorTexture, 0);
+    const auto* textureAsset =
+        FindMountedAsset(mountInfo, duct::resource::asset_kind_ids::kBaseColorTexture, 0);
     EXPECT_TRUE(textureAsset != nullptr);
     auto loaded = LoadAllTexturedResources(resources, assets, mountInfo);
     VerifyTexturedResourceData(resources, loaded, textureAsset->assetId);
@@ -547,8 +550,10 @@ void TestMaterialTextureDependencyChain() {
     duct::resource::Registry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
-    const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
-    const auto* textureAsset = FindMountedAsset(mountInfo, ManifestAssetKind::BaseColorTexture, 0);
+    const auto* materialAsset =
+        FindMountedAsset(mountInfo, duct::resource::asset_kind_ids::kMaterial, 0);
+    const auto* textureAsset =
+        FindMountedAsset(mountInfo, duct::resource::asset_kind_ids::kBaseColorTexture, 0);
     EXPECT_TRUE(materialAsset != nullptr);
     EXPECT_TRUE(textureAsset != nullptr);
 
@@ -595,10 +600,12 @@ void TestNoTextureMaterial() {
     duct::resource::Registry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
-    EXPECT_TRUE(FindMountedAsset(mountInfo, ManifestAssetKind::BaseColorTexture, 0) == nullptr);
+    EXPECT_TRUE(FindMountedAsset(mountInfo, duct::resource::asset_kind_ids::kBaseColorTexture, 0) ==
+                nullptr);
     EXPECT_TRUE(mountInfo.dependencies.empty());
 
-    const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
+    const auto* materialAsset =
+        FindMountedAsset(mountInfo, duct::resource::asset_kind_ids::kMaterial, 0);
     EXPECT_TRUE(materialAsset != nullptr);
 
     auto materialHandle = LoadMountedResource<MaterialType>(resources, assets, *materialAsset);
@@ -643,7 +650,7 @@ void TestDependencyDisagreementDetection() {
     auto manifest = std::move(parseResult).Unwrap();
     const auto textureIter = std::find_if(
         manifest.assets.begin(), manifest.assets.end(), [](const duct::resource::ManifestEntry& e) {
-            return e.kind == ManifestAssetKind::BaseColorTexture && e.slot == 0;
+            return e.kind == duct::resource::asset_kind_ids::kBaseColorTexture && e.slot == 0;
         });
     EXPECT_TRUE(textureIter != manifest.assets.end());
     const auto originalTextureId = textureIter->assetId;
@@ -655,7 +662,8 @@ void TestDependencyDisagreementDetection() {
     duct::resource::Registry resources(vfs);
 
     auto mountInfo = LoadAndMount(imported, vfs, assets);
-    const auto* materialAsset = FindMountedAsset(mountInfo, ManifestAssetKind::Material, 0);
+    const auto* materialAsset =
+        FindMountedAsset(mountInfo, duct::resource::asset_kind_ids::kMaterial, 0);
     EXPECT_TRUE(materialAsset != nullptr);
     const auto* dependency = FindAlbedoDependency(mountInfo, materialAsset->assetId);
     EXPECT_TRUE(dependency != nullptr);
@@ -692,7 +700,7 @@ void TestFullLifecycle() {
 
     auto secondLoaded = LoadAllTexturedResources(resources, assets, secondMount);
     const auto* textureAsset =
-        FindMountedAsset(secondMount, ManifestAssetKind::BaseColorTexture, 0);
+        FindMountedAsset(secondMount, duct::resource::asset_kind_ids::kBaseColorTexture, 0);
     EXPECT_TRUE(textureAsset != nullptr);
     VerifyTexturedResourceData(resources, secondLoaded, textureAsset->assetId);
 }
@@ -717,8 +725,10 @@ void TestTwoManifestsInOneRegistry() {
     EXPECT_TRUE(loadedA.texture != loadedB.texture);
     EXPECT_TRUE(loadedA.material != loadedB.material);
 
-    const auto* textureA = FindMountedAsset(mountA, ManifestAssetKind::BaseColorTexture, 0);
-    const auto* textureB = FindMountedAsset(mountB, ManifestAssetKind::BaseColorTexture, 0);
+    const auto* textureA =
+        FindMountedAsset(mountA, duct::resource::asset_kind_ids::kBaseColorTexture, 0);
+    const auto* textureB =
+        FindMountedAsset(mountB, duct::resource::asset_kind_ids::kBaseColorTexture, 0);
     EXPECT_TRUE(textureA != nullptr);
     EXPECT_TRUE(textureB != nullptr);
     VerifyTexturedResourceData(resources, loadedA, textureA->assetId);

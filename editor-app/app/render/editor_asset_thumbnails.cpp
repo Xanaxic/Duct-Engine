@@ -222,8 +222,8 @@ auto AssetThumbnails::Prepare(const std::shared_ptr<const ProjectAssetSnapshot>&
                 asset.artifactState != asset_database::AssetArtifactState::Recorded ||
                 (asset.artifact->typeName !=
                      resource::Traits<resource::TextureResource>::GetTypeName() &&
-                 asset.artifact->kind != resource::ManifestAssetKind::Mesh &&
-                 asset.artifact->kind != resource::ManifestAssetKind::Material))
+                 asset.artifact->kind != duct::resource::asset_kind_ids::kMesh &&
+                 asset.artifact->kind != duct::resource::asset_kind_ids::kMaterial))
                 continue;
             const auto& artifact = *asset.artifact;
             const auto id = "asset:" + core::FormatGuid(*asset.assetId);

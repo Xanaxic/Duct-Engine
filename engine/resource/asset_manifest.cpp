@@ -19,28 +19,29 @@ namespace {
 }
 
 [[nodiscard]] auto ExpectedTextureKindForUsage(ManifestDependencyUsage usage)
-    -> Result<ManifestAssetKind> {
+    -> Result<AssetKindId> {
     switch (usage) {
     case ManifestDependencyUsage::BaseColor:
-        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::BaseColorTexture);
+        return Result<AssetKindId>::Ok(duct::resource::asset_kind_ids::kBaseColorTexture);
     case ManifestDependencyUsage::Normal:
-        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::NormalTexture);
+        return Result<AssetKindId>::Ok(duct::resource::asset_kind_ids::kNormalTexture);
     case ManifestDependencyUsage::MetallicRoughness:
-        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::MetallicRoughnessTexture);
+        return Result<AssetKindId>::Ok(duct::resource::asset_kind_ids::kMetallicRoughnessTexture);
     case ManifestDependencyUsage::Occlusion:
-        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::OcclusionTexture);
+        return Result<AssetKindId>::Ok(duct::resource::asset_kind_ids::kOcclusionTexture);
     case ManifestDependencyUsage::Emissive:
-        return Result<ManifestAssetKind>::Ok(ManifestAssetKind::EmissiveTexture);
+        return Result<AssetKindId>::Ok(duct::resource::asset_kind_ids::kEmissiveTexture);
     case ManifestDependencyUsage::Unknown:
     default:
-        return Result<ManifestAssetKind>::Err(ErrorCode::InvalidData, "unsupported usage",
-                                              duct::ErrorSubsystem::Asset);
+        return Result<AssetKindId>::Err(ErrorCode::InvalidData, "unsupported usage",
+                                        duct::ErrorSubsystem::Asset);
     }
 }
 
 } // namespace
 
-auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
+auto ValidateAssetManifest(const AssetManifest& manifest, const AssetKindRegistry& kinds)
+    -> Result<void> {
     if (manifest.manifestVersion != 3) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Unsupported manifest version: " +
@@ -54,7 +55,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
     }
 
     struct KindSlotPair {
-        ManifestAssetKind kind = ManifestAssetKind::Unknown;
+        AssetKindId kind{};
         std::uint32_t slot = 0;
         bool operator==(const KindSlotPair& other) const {
             return kind == other.kind && slot == other.slot;
@@ -62,7 +63,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
     };
     struct KindSlotPairHash {
         std::size_t operator()(const KindSlotPair& ksp) const noexcept {
-            return std::hash<std::uint8_t>{}(static_cast<std::uint8_t>(ksp.kind)) ^
+            return std::hash<std::string>{}(ksp.kind.value) ^
                    (std::hash<std::uint32_t>{}(ksp.slot) << 1);
         }
     };
@@ -130,12 +131,12 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
                                      duct::ErrorSubsystem::Asset);
         }
 
-        if (entry.kind == ManifestAssetKind::Unknown) {
+        if (entry.kind == duct::resource::AssetKindId{}) {
             return Result<void>::Err(ErrorCode::InvalidData, entryPrefix + "unknown kind",
                                      duct::ErrorSubsystem::Asset);
         }
 
-        auto typeHashResult = ResolveManifestAssetTypeHash(entry.kind, entry.typeName);
+        auto typeHashResult = kinds.ResolveTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return duct::PropagateError(std::move(typeHashResult).TakeError(), entryPrefix);
         }
@@ -165,7 +166,7 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
                                      duct::ErrorSubsystem::Asset);
         }
         const auto& rootEntry = *rootIt->second;
-        if (rootEntry.kind != ManifestAssetKind::Mesh) {
+        if (rootEntry.kind != duct::resource::asset_kind_ids::kMesh) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "rootMeshAssetId must reference a mesh asset",
                                      duct::ErrorSubsystem::Asset);
@@ -210,9 +211,10 @@ auto ValidateAssetManifest(const AssetManifest& manifest) -> Result<void> {
         }
         const auto expectedTextureKind = std::move(expectedTextureKindResult).Unwrap();
 
-        const bool packedOcclusion = dep.usage == ManifestDependencyUsage::Occlusion &&
-                                     toEntry.kind == ManifestAssetKind::MetallicRoughnessTexture;
-        if (fromEntry.kind != ManifestAssetKind::Material ||
+        const bool packedOcclusion =
+            dep.usage == ManifestDependencyUsage::Occlusion &&
+            toEntry.kind == duct::resource::asset_kind_ids::kMetallicRoughnessTexture;
+        if (fromEntry.kind != duct::resource::asset_kind_ids::kMaterial ||
             (toEntry.kind != expectedTextureKind && !packedOcclusion)) {
             return Result<void>::Err(ErrorCode::InvalidData, depPrefix + "invalid dependency shape",
                                      duct::ErrorSubsystem::Asset);

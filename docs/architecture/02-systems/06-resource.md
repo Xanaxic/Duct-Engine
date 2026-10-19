@@ -49,11 +49,28 @@ standards:
 | Persistent refs | `resource::Ref<T>` 只序列化 `AssetId`；`cachedHandle` 是弱运行时缓存。 |
 | Resource storage | `resource::Registry` 是 owner-thread v0（无内部同步），会拒绝同路径 loading 中的重入加载，并支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`、`Unload<T>()`。 |
 | Resolve | `ResolveRef<T>()`（engine/resource）顺序为 cache validation -> type/path lookup -> weak loaded lookup（`FindLoaded` 借用）-> load fallback（`Load` AddRef）并写 cache；渲染层 `scene_renderer/loaded_resource_resolver.h` 的 `FindLoadedResourceRef<T>()` 是 borrow-only（`FindLoaded`，无 load fallback），scene-renderer/Forward 生产使用。两者所有权语义不同，保留并存，不为接口一致合并。 |
-| Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`、`EnvironmentResource`。 |
+| Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`、`EnvironmentResource`、`ReflectionProbeResource`。 |
 | Manifest consumption | `AssetManifest` v3 records import artifact IDs; runtime validation/mount still consumes `AssetId`/path/typeHash. |
-| Manifest type contract | `ResolveManifestAssetTypeHash()` is the public kind/typeName -> resource type hash contract shared by runtime manifest mount and offline tools. |
+| Manifest type contract | `AssetKindRegistry::ResolveTypeHash()` is the shared stable-kind/typeName contract for runtime mount and offline tools; the registry owns display name, extension, type identity and existing imported-slot identity metadata. |
 | Load request | `resource::LoadRequest`、`LoadResourceNow<T>()`、`LoadQueue`（v0，保留、无生产消费者）、`LoadPlan`/`BuildLoadPlan`（保留、有集成测试消费者）。 |
 | Tool boundary | `duct_asset_manifest_io`、`duct_asset_database`、`duct_asset_importer` 不属于 shipping runtime dependency。 |
+
+### Asset kind registration
+
+`AssetKindId` owns the persistent manifest `kind` text; it is independent of AssetId and runtime
+resource handles. The existing nine IDs remain byte-identical, without a schema migration.
+`AssetKindRegistry` owns descriptors and rejects duplicate IDs/invalid metadata at registration.
+`RegisterResourceAssetKinds` registers the existing resource kinds; ReflectionProbeResource owns
+`RegisterReflectionProbeAssetKind` for `reflection_probe` / `.ductreflection`. `DefaultAssetKinds`
+composes and freezes these registrations before its first read and exposes only a const catalog.
+Explicit compositions freeze their own registry and pass it through manifest parse/write,
+validation and mount. Existing callers use the frozen default without an extra startup step.
+Unknown IDs return InvalidData, and a mismatched typeName remains an error; no Unknown kind or
+closed kind-name/type switch is retained. Imported-slot prefixes describe only the current importer
+identity contract (an empty prefix is its root); absent prefixes, including ReflectionProbe, reject
+PrepareAsset rather than inventing slot-based identities for future publishers. This is a metadata registry, not a resource loader or
+service locator. `ManifestDependencyUsage` keeps its existing material-to-texture contract;
+baked source provenance belongs to the reflection resource, not those sampling edges.
 
 `resource::Registry` 的获取/借用/释放合同（R07.1）：`Load<T>()` 命中已加载资源时 AddRef，首次
 成功提交也 AddRef；`RegisterLoaded<T>()` AddRef；`FindLoaded<T>()` 只查不增（借用句柄，调用方不
@@ -89,7 +106,7 @@ revision 含有换绑 id 时刷新放置 lease 和场景 lease。`Registry::GetU
 owner，其合同是调用方负责配对 `Unload`；单元测试已为每条 fallback 引用补上对称 `Unload`。
 见总计划 R09.5。
 
-当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv` 是已实现的 dev/runtime resource formats；
+当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv`、`.ductreflection` 是已实现的 dev/runtime resource formats；
 `.ductmesh` 当前 runtime 格式是 DMSH v3 / mesh schema 3，承载 `MeshSchemaVersion::Current` 的 versioned
 `MeshAsset` / `MeshResource` 合同：显式 vertex stream layout、attribute layout、UInt32
 triangle-list index layout、submesh metadata、LOD group、bounds、optional cluster/meshlet metadata，
@@ -178,7 +195,7 @@ AO 使用 R 通道，仅调制间接光。Residency 只拒绝无法 backing 的 
 7. `.ductmanifest` v3 can register current import outputs and carry `ArtifactId`, but runtime
    registry/mount semantics remain `AssetId`/path/typeHash and cannot stand in for the project asset database.
 8. Manifest kind/typeName validation and type-hash resolution must go through the public
-   `ResolveManifestAssetTypeHash()` API; tools must not include resource `internal/` headers.
+   `AssetKindRegistry::ResolveTypeHash()` API; tools must not include resource `internal/` headers.
 9. Bundle/cook formats must be versioned before they become persistent project or shipping artifacts.
 
 ## Planned Work

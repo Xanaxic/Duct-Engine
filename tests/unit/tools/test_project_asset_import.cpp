@@ -221,7 +221,7 @@ TEST_F(ProjectAssetImportTest, TexturedPackagePublishesEveryAssetAsCurrent) {
     auto imported = ImportProjectAsset(CachedRequest(), cancelled);
     ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
     ASSERT_TRUE(std::ranges::any_of(imported.Unwrap().assets, [](const auto& asset) {
-        return asset.kind == resource::ManifestAssetKind::BaseColorTexture;
+        return asset.kind == duct::resource::asset_kind_ids::kBaseColorTexture;
     }));
     ExpectPackageInputState(imported.Unwrap(), asset_database::AssetInputState::Current);
 }
@@ -816,7 +816,7 @@ TEST_P(EncodedTextureUri, ProjectImportDecodesExternalImageExactlyOnce) {
     auto imported = ImportProjectAsset(CachedRequest(), cancelled);
     ASSERT_TRUE(imported.IsOk()) << FormatError(imported.GetError());
     const auto& assets = imported.Unwrap().assets;
-    const auto image = std::ranges::find(assets, resource::ManifestAssetKind::BaseColorTexture,
+    const auto image = std::ranges::find(assets, duct::resource::asset_kind_ids::kBaseColorTexture,
                                          &ProducedAssetInfo::kind);
     ASSERT_NE(image, assets.end());
     const auto bytes = ReadBytes(image->outputPath);

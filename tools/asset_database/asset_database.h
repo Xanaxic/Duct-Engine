@@ -58,7 +58,7 @@ struct SourceMeta {
 struct AssetDatabaseEntry {
     duct::core::AssetId assetId{};
     std::string sourcePath{};
-    duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+    duct::resource::AssetKindId kind{};
     std::uint32_t slot = 0;
     std::string subassetKey{};
     std::string typeName{};
@@ -107,7 +107,7 @@ class AssetDatabase {
     /// Prepare identity and index changes in memory. A project write session publishes the
     /// metadata together with the artifact set. Output paths never participate in AssetId.
     [[nodiscard]] auto PrepareAsset(const std::filesystem::path& sourcePath,
-                                    duct::resource::ManifestAssetKind kind, std::uint32_t slot,
+                                    const duct::resource::AssetKindId& kind, std::uint32_t slot,
                                     std::string typeName,
                                     const std::filesystem::path& latestOutputPath,
                                     const SourceMeta* sourceMetadata = nullptr)

@@ -70,9 +70,9 @@ TEST(FrameTimingStatistics, ASingleFrameSuppliesAllStatistics) {
 TEST(GpuBenchmarkContent, IgnoresUnusedSourceMaterialsOutsideTheMeshSlotTable) {
     const std::array<duct::asset_importer::ProducedAssetInfo, 2> assets{
         duct::asset_importer::ProducedAssetInfo{
-            .kind = duct::resource::ManifestAssetKind::Material, .slot = 0, .assetId = {1, 2}},
+            .kind = duct::resource::asset_kind_ids::kMaterial, .slot = 0, .assetId = {1, 2}},
         duct::asset_importer::ProducedAssetInfo{
-            .kind = duct::resource::ManifestAssetKind::Material, .slot = 1, .assetId = {3, 4}}};
+            .kind = duct::resource::asset_kind_ids::kMaterial, .slot = 1, .assetId = {3, 4}}};
     auto selected = duct::tests::rendering::SelectMeshMaterials(1, assets);
     ASSERT_TRUE(selected.IsOk()) << duct::FormatError(selected.GetError());
     ASSERT_EQ(selected.Unwrap().size(), 1U);
@@ -82,7 +82,7 @@ TEST(GpuBenchmarkContent, IgnoresUnusedSourceMaterialsOutsideTheMeshSlotTable) {
 TEST(GpuBenchmarkContent, RejectsAMissingReferencedMeshMaterial) {
     const std::array<duct::asset_importer::ProducedAssetInfo, 1> assets{
         duct::asset_importer::ProducedAssetInfo{
-            .kind = duct::resource::ManifestAssetKind::Material, .slot = 0, .assetId = {1, 2}}};
+            .kind = duct::resource::asset_kind_ids::kMaterial, .slot = 0, .assetId = {1, 2}}};
     auto selected = duct::tests::rendering::SelectMeshMaterials(2, assets);
     ASSERT_TRUE(selected.IsErr());
     EXPECT_EQ(selected.GetError().Code(), duct::ErrorCode::InvalidData);
@@ -91,13 +91,13 @@ TEST(GpuBenchmarkContent, RejectsAMissingReferencedMeshMaterial) {
 TEST(GpuBenchmarkContent, SelectsByMaterialSlotRatherThanArtifactOrder) {
     const std::array<duct::asset_importer::ProducedAssetInfo, 3> assets{
         duct::asset_importer::ProducedAssetInfo{
-            .kind = duct::resource::ManifestAssetKind::Material, .slot = 1, .assetId = {3, 4}},
+            .kind = duct::resource::asset_kind_ids::kMaterial, .slot = 1, .assetId = {3, 4}},
         duct::asset_importer::ProducedAssetInfo{
-            .kind = duct::resource::ManifestAssetKind::BaseColorTexture,
+            .kind = duct::resource::asset_kind_ids::kBaseColorTexture,
             .slot = 0,
             .assetId = {5, 6}},
         duct::asset_importer::ProducedAssetInfo{
-            .kind = duct::resource::ManifestAssetKind::Material, .slot = 0, .assetId = {1, 2}}};
+            .kind = duct::resource::asset_kind_ids::kMaterial, .slot = 0, .assetId = {1, 2}}};
     auto selected = duct::tests::rendering::SelectMeshMaterials(2, assets);
     ASSERT_TRUE(selected.IsOk()) << duct::FormatError(selected.GetError());
     ASSERT_EQ(selected.Unwrap().size(), 2U);

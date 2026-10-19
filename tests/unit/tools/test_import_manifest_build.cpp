@@ -38,7 +38,7 @@ TEST(ImportManifestBuild, SiblingOutputs) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
+        info.kind = duct::resource::asset_kind_ids::kBaseColorTexture;
         info.slot = 0;
         info.outputPath = "model_0.ducttex";
         info.assetId = texAssetId;
@@ -47,7 +47,7 @@ TEST(ImportManifestBuild, SiblingOutputs) {
     }
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::Material;
+        info.kind = duct::resource::asset_kind_ids::kMaterial;
         info.slot = 0;
         info.outputPath = "model_0.ductmat";
         info.assetId = matAssetId;
@@ -63,14 +63,14 @@ TEST(ImportManifestBuild, SiblingOutputs) {
     EXPECT_TRUE(manifest.assets.size() == 3);
     // Mesh path should be "model.ductmesh"
     EXPECT_TRUE(manifest.assets[0].path == "model.ductmesh");
-    EXPECT_TRUE(manifest.assets[0].kind == duct::resource::ManifestAssetKind::Mesh);
+    EXPECT_TRUE(manifest.assets[0].kind == duct::resource::asset_kind_ids::kMesh);
     EXPECT_TRUE(manifest.assets[0].slot == 0);
     // Texture path
     EXPECT_TRUE(manifest.assets[1].path == "model_0.ducttex");
-    EXPECT_TRUE(manifest.assets[1].kind == duct::resource::ManifestAssetKind::BaseColorTexture);
+    EXPECT_TRUE(manifest.assets[1].kind == duct::resource::asset_kind_ids::kBaseColorTexture);
     // Material path
     EXPECT_TRUE(manifest.assets[2].path == "model_0.ductmat");
-    EXPECT_TRUE(manifest.assets[2].kind == duct::resource::ManifestAssetKind::Material);
+    EXPECT_TRUE(manifest.assets[2].kind == duct::resource::asset_kind_ids::kMaterial);
 
     EXPECT_TRUE(manifest.rootMeshAssetId == meshAssetId);
     EXPECT_TRUE(manifest.manifestVersion == 3);
@@ -88,7 +88,7 @@ TEST(ImportManifestBuild, SubdirectoryPaths) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
+        info.kind = duct::resource::asset_kind_ids::kBaseColorTexture;
         info.slot = 0;
         info.outputPath = "outdir/textures/model_0.ducttex";
         info.assetId = texAssetId;
@@ -118,7 +118,7 @@ TEST(ImportManifestBuild, EscapingPathsRejected) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
+        info.kind = duct::resource::asset_kind_ids::kBaseColorTexture;
         info.slot = 0;
         info.outputPath = "outside/model_0.ducttex"; // Outside manifest dir
         info.assetId = texAssetId;
@@ -145,7 +145,7 @@ TEST(ImportManifestBuild, SlotsPropagated) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
+        info.kind = duct::resource::asset_kind_ids::kBaseColorTexture;
         info.slot = 2; // Non-default slot
         info.outputPath = "model_2.ducttex";
         info.assetId = texAssetId;
@@ -154,7 +154,7 @@ TEST(ImportManifestBuild, SlotsPropagated) {
     }
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::Material;
+        info.kind = duct::resource::asset_kind_ids::kMaterial;
         info.slot = 2;
         info.outputPath = "model_2.ductmat";
         info.assetId = matAssetId;
@@ -186,7 +186,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
+        info.kind = duct::resource::asset_kind_ids::kBaseColorTexture;
         info.slot = 0;
         info.outputPath = "model_0.ducttex";
         info.assetId = tex0AssetId;
@@ -195,7 +195,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
     }
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::Material;
+        info.kind = duct::resource::asset_kind_ids::kMaterial;
         info.slot = 0;
         info.outputPath = "model_0.ductmat";
         info.assetId = mat0AssetId;
@@ -206,7 +206,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
     }
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::BaseColorTexture;
+        info.kind = duct::resource::asset_kind_ids::kBaseColorTexture;
         info.slot = 1;
         info.outputPath = "model_1.ducttex";
         info.assetId = tex1AssetId;
@@ -215,7 +215,7 @@ TEST(ImportManifestBuild, DepsBySlot) {
     }
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::Material;
+        info.kind = duct::resource::asset_kind_ids::kMaterial;
         info.slot = 1;
         info.outputPath = "model_1.ductmat";
         info.assetId = mat1AssetId;
@@ -254,26 +254,26 @@ TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {
     std::filesystem::path manifestPath = "model.ductmanifest";
 
     struct RoleCase {
-        duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+        duct::resource::AssetKindId kind{};
         duct::resource::ManifestDependencyUsage usage =
             duct::resource::ManifestDependencyUsage::Unknown;
         const char* outputPath = "";
         AssetId assetId{};
     };
     const std::array roles{
-        RoleCase{duct::resource::ManifestAssetKind::BaseColorTexture,
+        RoleCase{duct::resource::asset_kind_ids::kBaseColorTexture,
                  duct::resource::ManifestDependencyUsage::BaseColor, "model_0_albedo.ducttex",
                  MakeTestAssetId(2, 2)},
-        RoleCase{duct::resource::ManifestAssetKind::NormalTexture,
+        RoleCase{duct::resource::asset_kind_ids::kNormalTexture,
                  duct::resource::ManifestDependencyUsage::Normal, "model_0_normal.ducttex",
                  MakeTestAssetId(3, 3)},
-        RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
+        RoleCase{duct::resource::asset_kind_ids::kMetallicRoughnessTexture,
                  duct::resource::ManifestDependencyUsage::MetallicRoughness,
                  "model_0_metallic_roughness.ducttex", MakeTestAssetId(4, 4)},
-        RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture,
+        RoleCase{duct::resource::asset_kind_ids::kEmissiveTexture,
                  duct::resource::ManifestDependencyUsage::Emissive, "model_0_emissive.ducttex",
                  MakeTestAssetId(5, 5)},
-        RoleCase{duct::resource::ManifestAssetKind::OcclusionTexture,
+        RoleCase{duct::resource::asset_kind_ids::kOcclusionTexture,
                  duct::resource::ManifestDependencyUsage::Occlusion, "model_0_occlusion.ducttex",
                  MakeTestAssetId(6, 6)},
     };
@@ -290,7 +290,7 @@ TEST(ImportManifestBuild, BuildsDependenciesForAllTextureRoles) {
     }
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::Material;
+        info.kind = duct::resource::asset_kind_ids::kMaterial;
         info.slot = 0;
         info.outputPath = "model_0.ductmat";
         info.assetId = materialAssetId;
@@ -333,7 +333,7 @@ TEST(ImportManifestBuild, ValidationErrorsPropagate) {
     std::vector<ProducedAssetInfo> sidecarInfos;
     {
         ProducedAssetInfo info;
-        info.kind = duct::resource::ManifestAssetKind::Unknown; // Unsupported
+        info.kind = duct::resource::AssetKindId{}; // Unsupported
         info.slot = 0;
         info.outputPath = "model_0.ductaudio";
         info.assetId = texAssetId;

@@ -29,7 +29,7 @@ using duct::core::ArtifactId;
 using duct::core::AssetId;
 using duct::resource::AssetManifest;
 using duct::resource::AssetRegistry;
-using duct::resource::ManifestAssetKind;
+
 using duct::resource::ManifestDependency;
 using duct::resource::ManifestDependencyUsage;
 using duct::resource::ManifestEntry;

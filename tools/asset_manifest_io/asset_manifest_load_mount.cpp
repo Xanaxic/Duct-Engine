@@ -57,7 +57,8 @@ namespace {
 
 auto LoadAndMountManifest(duct::io::VFS& vfs, duct::resource::AssetRegistry& registry,
                           std::string_view manifestVfsPath,
-                          const duct::resource::ManifestMountDesc* overrideDesc)
+                          const duct::resource::ManifestMountDesc* overrideDesc,
+                          const resource::AssetKindRegistry& kinds)
     -> duct::Result<duct::resource::ManifestMountResult> {
     auto normalizedPath = NormalizeManifestVfsPath(manifestVfsPath);
 
@@ -74,7 +75,7 @@ auto LoadAndMountManifest(duct::io::VFS& vfs, duct::resource::AssetRegistry& reg
             std::move(readResult).TakeError());
     }
 
-    auto parseResult = ParseManifestFromJson(std::move(readResult).Unwrap());
+    auto parseResult = ParseManifestFromJson(std::move(readResult).Unwrap(), kinds);
     if (parseResult.IsErr()) {
         return duct::Result<duct::resource::ManifestMountResult>::Err(
             std::move(parseResult).TakeError());
@@ -91,7 +92,7 @@ auto LoadAndMountManifest(duct::io::VFS& vfs, duct::resource::AssetRegistry& reg
         desc.allowIdempotent = (overrideDesc != nullptr) ? overrideDesc->allowIdempotent : true;
     }
 
-    return duct::resource::MountAssetManifest(manifest, registry, desc);
+    return duct::resource::MountAssetManifest(manifest, registry, desc, kinds);
 }
 
 } // namespace duct::asset_manifest_io

@@ -802,7 +802,7 @@ auto ProjectAssets::AdoptCatalog(ProjectAssetSnapshot& snapshot) -> Result<void>
             const auto& entry = *record->artifact;
             manifest.assets.push_back({entry.assetId, entry.artifactId, entry.typeName,
                                        entry.latestOutputPath, entry.kind, entry.slot});
-            if (entry.kind == resource::ManifestAssetKind::Mesh)
+            if (entry.kind == duct::resource::asset_kind_ids::kMesh)
                 manifest.rootMeshAssetId = entry.assetId;
         }
         if (!ready)

@@ -651,7 +651,7 @@ TEST(EditorUtilityPaneIntegration, SceneVisualReviewRoutesInspectorIntentsAwayFr
         .artifact =
             asset_database::AssetDatabaseEntry{.assetId = meshId,
                                                .sourcePath = "Content/Scenes/DamagedHelmet.glb",
-                                               .kind = resource::ManifestAssetKind::Mesh},
+                                               .kind = duct::resource::asset_kind_ids::kMesh},
     });
     source.assets.push_back({
         .sourcePath = "Content/loose.glb",
@@ -669,9 +669,10 @@ TEST(EditorUtilityPaneIntegration, TrashViewSelectsProjectedAssetsAndRejectsUnkn
         .presence = asset_database::AssetSourcePresence::Trashed,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
-        .artifact = asset_database::AssetDatabaseEntry{.assetId = trashedId,
-                                                       .sourcePath = "Content/Scenes/OldHelmet.glb",
-                                                       .kind = resource::ManifestAssetKind::Mesh},
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = trashedId,
+                                               .sourcePath = "Content/Scenes/OldHelmet.glb",
+                                               .kind = duct::resource::asset_kind_ids::kMesh},
     });
     auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();

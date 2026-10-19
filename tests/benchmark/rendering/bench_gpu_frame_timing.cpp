@@ -178,7 +178,7 @@ auto ImportContent(const tests::rendering::GltfSample& sample,
     DUCT_TRY_ASSIGN(auto database, asset_database::CreateDatabase(directory));
     DUCT_TRY_ASSIGN(
         auto meshId,
-        database.PrepareAsset(localSource, resource::ManifestAssetKind::Mesh, 0,
+        database.PrepareAsset(localSource, duct::resource::asset_kind_ids::kMesh, 0,
                               std::string(resource::Traits<resource::MeshResource>::GetTypeName()),
                               meshPath));
     const auto hash = core::Sha256(bytes);

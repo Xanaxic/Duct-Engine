@@ -778,7 +778,7 @@ static void TestForcePublishesAnotherGeneration() {
     ASSERT_TRUE(database.IsOk());
     const auto previousPath = meshPath;
     for (const auto& entry : database.Unwrap().GetEntries())
-        if (entry.kind == duct::resource::ManifestAssetKind::Mesh)
+        if (entry.kind == duct::resource::asset_kind_ids::kMesh)
             meshPath = tempDir / entry.latestOutputPath;
     ASSERT_NE(meshPath, previousPath);
     texPath = RequireSidecarOutputPath(meshPath, 0, "albedo_texture");
@@ -966,9 +966,9 @@ static void TestEmbeddedTexturePayloadsProduceRoleSidecars() {
     const duct::asset_importer::SidecarWritePlan* normalPlan = nullptr;
     const duct::asset_importer::SidecarWritePlan* materialPlan = nullptr;
     for (const auto& info : sidecars.assetInfos) {
-        if (info.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
+        if (info.kind == duct::resource::asset_kind_ids::kBaseColorTexture) {
             albedoId = info.assetId;
-        } else if (info.kind == duct::resource::ManifestAssetKind::NormalTexture) {
+        } else if (info.kind == duct::resource::asset_kind_ids::kNormalTexture) {
             normalId = info.assetId;
         }
     }
@@ -1074,7 +1074,7 @@ static void TestEmbeddedTextureArtifactIdentityUsesPackageBytes() {
 
     auto findAlbedoInfo = [](const duct::asset_importer::SidecarOutputResult& sidecars) {
         for (const auto& info : sidecars.assetInfos) {
-            if (info.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
+            if (info.kind == duct::resource::asset_kind_ids::kBaseColorTexture) {
                 return info;
             }
         }
@@ -1146,7 +1146,7 @@ static void TestEmbeddedRawTextureArtifactIdentityIncludesPackageShape() {
 
     auto findAlbedoInfo = [](const duct::asset_importer::SidecarOutputResult& sidecars) {
         for (const auto& info : sidecars.assetInfos) {
-            if (info.kind == duct::resource::ManifestAssetKind::BaseColorTexture) {
+            if (info.kind == duct::resource::asset_kind_ids::kBaseColorTexture) {
                 return info;
             }
         }

@@ -11,7 +11,8 @@
 > 约束：`AGENTS.md` Non-Negotiable Rules；`docs/engineering/project-coding-overrides.md` OVR-002 / OVR-005 / OVR-009 / OVR-010
 >
 > 本文件是**问题账本 + 裁决记录**，不是执行 spec。它的产出是"哪些是硬伤、哪些只是形状不好、
-> 哪些现在动了等于白动"，以及每条的裁决前提。当前只批准 `XB-1`（§3.1）；实现以该 spec 为准。
+> 哪些现在动了等于白动"，以及每条的裁决前提。原批准范围是 `XB-1`（§3.1）；2026-10-20用户另批准§4 Asset manifest行的稳定ID注册表批次，
+> 本次实现与验证见R3规格§6.8，其余条目仍按各自原裁决。
 >
 > 2026-08-17 修订撤回了"pane 先做 / 现在抽 `ITransport`"。语义裁决 C、OVR-009、
 > RHI provider 划掉、RF-17 推迟仍然有效。
@@ -222,13 +223,13 @@ XB-1 Scene Component Persistence spec（已完成并归档）。
 
 ## 4. 形状不好但**现在动等于白动**
 
-这些项方向对，但**触发点未到**。现在建注册表，会得到一张只有一个注册者的表——
+仍冻结的项方向对，但**触发点未到**。Asset manifest已由ReflectionProbe触发独立XB（见下表）；其余项现在建注册表，会得到一张只有一个注册者的表——
 焊点换了个位置，一寸没动。OVR-009 冻结加宽；需要加项时，那就是触发点。
 
 | 项 | 事实（已核实，`b226d3af`） | 为什么现在别动 | 触发点 |
 |----|---------------------------|--------------|--------|
 | **Application 总装** | `application.cpp:701-709` 用 `make_unique` 装 `ComputeWorldTransforms` / `CameraSystem` / `VelocityIntegrator` / `SimulationDomain`，再 `RegisterSystem` | 这四个全是核心侧、全都只有一个实现。改成注册制后焊点从 `application.cpp` 搬到 `registrar.cpp` | 第一个**可选** system，即 physics（不存在） |
-| **Asset manifest** | `ManifestAssetKind` 含 `Unknown` 共 9 项（Mesh / Material / 4 个 PBR 纹理槽 / `BuiltinTexture` / `EnvironmentMap`）；`rootMeshAssetId` 出现在 `AssetManifest` / `ManifestMountResult` / `LoadPlan` | manifest 已是 v3，只有一个 importer。现在重构 schema 是在给一个用户设计通用格式 | 第二种导入格式（FBX / USD） |
+| **Asset manifest** | XB以AssetKindId/AssetKindRegistry替换ManifestAssetKind；原9个持久kind字符串、manifest v3和数据库schema 3不迁移；另注册ReflectionProbe（.ductreflection） | **已解冻种类扩展**：描述符注册后Freeze，类型/显示/扩展名/子资产前缀共用来源；ManifestDependencyUsage仍冻结，源依赖写DRFL provenance字段 | ReflectionProbe发布是第二个真实消费者；本批只注册种类，不实施R3a第5片发布 |
 | **Material schema** | `MaterialModelId { StandardPBR = 1 }`；`MaterialTextureSlot` 固定 4 槽 | 只有一个 shading model | material-editor（planned） |
 | **Editor document type** | `EditorDocumentType` 7 项封闭 enum | 现有 7 项里只有 Scene 真正实现 | 第二个真实 document provider |
 | **Editor input context** | `EditorInputContext` 7 项封闭 enum，注释已留 TODO：升级成 registered `EditorInputContextId` | 注释已经记住了，不会丢 | panel-local context 真的需要用户注册时 |
@@ -240,7 +241,7 @@ XB-1 Scene Component Persistence spec（已完成并归档）。
 
 ### 4.1 这些地方现在的正确动作：定规矩，不建机制
 
-对上表所有项执行同一条规则（已落为 OVR-009）：
+对上表仍冻结的项执行同一条规则（已落为 OVR-009）：
 
 > **冻结加宽。** 不许再往这些 enum / struct 加项；不许往 `EngineContext` 加
 > `PhysicsSystem*` / `OceanSystem*` / `AudioSystem*` 这类 feature 指针。

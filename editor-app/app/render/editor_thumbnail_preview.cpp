@@ -141,7 +141,7 @@ auto PrepareThumbnail(core::AssetId asset, const asset_database::Catalog& catalo
         return Result<void>::Ok();
     };
     scene::MeshRenderer renderer;
-    const bool material = root->artifact->kind == resource::ManifestAssetKind::Material;
+    const bool material = root->artifact->kind == duct::resource::asset_kind_ids::kMaterial;
     const auto meshId = material ? scene_renderer::kPreviewSphereMeshAssetId : asset;
     DUCT_TRY_ASSIGN(auto meshResource, LoadPreviewResource<resource::MeshResource>(
                                            resources, assets, lease, loaded, meshId, cancelled));
@@ -156,7 +156,7 @@ auto PrepareThumbnail(core::AssetId asset, const asset_database::Catalog& catalo
         for (const auto slot : slots) {
             const auto found = std::ranges::find_if(catalog.assets, [&](const auto& value) {
                 return value.sourcePath == root->sourcePath && value.assetId && value.artifact &&
-                       value.artifact->kind == resource::ManifestAssetKind::Material &&
+                       value.artifact->kind == duct::resource::asset_kind_ids::kMaterial &&
                        value.artifact->slot == slot;
             });
             if (found == catalog.assets.end())

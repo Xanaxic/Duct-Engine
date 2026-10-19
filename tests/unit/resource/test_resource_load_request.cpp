@@ -344,7 +344,7 @@ TEST(ResourceLoadRequest, FromMountedAssetFactoryPreserves) {
     auto assetId = duct::core::AssetId{42, 42};
     duct::resource::ManifestMountedAsset mountedAsset;
     mountedAsset.assetId = assetId;
-    mountedAsset.kind = duct::resource::ManifestAssetKind::Mesh;
+    mountedAsset.kind = duct::resource::asset_kind_ids::kMesh;
     mountedAsset.slot = 0;
     mountedAsset.typeHash = duct::resource::Traits<MeshType>::GetTypeHash();
     mountedAsset.vfsPath = "/models/model.ductmesh";

@@ -101,8 +101,8 @@ class EditorAssetThumbnails : public testing::Test {
                  .artifactState = asset_database::AssetArtifactState::Recorded,
                  .artifact = asset_database::AssetDatabaseEntry{
                      .assetId = asset,
-                     .kind = material ? resource::ManifestAssetKind::Material
-                                      : resource::ManifestAssetKind::Mesh,
+                     .kind = material ? duct::resource::asset_kind_ids::kMaterial
+                                      : duct::resource::asset_kind_ids::kMesh,
                      .latestOutputPath = "unused",
                      .artifactId = {1, material ? 2ULL : 1ULL}}});
         }
@@ -198,7 +198,7 @@ class EditorAssetThumbnails : public testing::Test {
                                            "/thumbnail/" + artifact.latestOutputPath,
                                            resource::TypeHash(artifact.typeName))
                             .IsOk());
-            if (artifact.kind == resource::ManifestAssetKind::Mesh)
+            if (artifact.kind == duct::resource::asset_kind_ids::kMesh)
                 visible_ = {"asset:" + core::FormatGuid(artifact.assetId)};
         }
         ASSERT_TRUE(thumbnails_.Prepare(snapshot_).IsOk());
@@ -319,7 +319,7 @@ TEST_F(EditorAssetThumbnails, CurrentProjectTextureProducerReachesAtlasUpload) {
     ASSERT_NO_FATAL_FAILURE(ImportTexturedProject());
     const auto texture = std::ranges::find_if(snapshot_->catalog.assets, [](const auto& entry) {
         return entry.artifact &&
-               entry.artifact->kind == resource::ManifestAssetKind::BaseColorTexture;
+               entry.artifact->kind == duct::resource::asset_kind_ids::kBaseColorTexture;
     });
     ASSERT_NE(texture, snapshot_->catalog.assets.end());
     ASSERT_EQ(texture->artifact->format, "ducttex.v2");
@@ -365,7 +365,7 @@ TEST_F(EditorAssetThumbnails, RefreshRetriesMissingTextureWithUnchangedRootArtif
     ASSERT_NO_FATAL_FAILURE(ImportTexturedProject());
     const auto texture = std::ranges::find_if(snapshot_->catalog.assets, [](const auto& entry) {
         return entry.artifact &&
-               entry.artifact->kind == resource::ManifestAssetKind::BaseColorTexture;
+               entry.artifact->kind == duct::resource::asset_kind_ids::kBaseColorTexture;
     });
     ASSERT_NE(texture, snapshot_->catalog.assets.end());
     const auto file = projectDirectory_->Path() / texture->artifact->latestOutputPath;

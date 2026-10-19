@@ -34,7 +34,7 @@ namespace {
         .artifact =
             asset_database::AssetDatabaseEntry{.assetId = meshId,
                                                .sourcePath = "Content/Scenes/DamagedHelmet.glb",
-                                               .kind = resource::ManifestAssetKind::Mesh},
+                                               .kind = duct::resource::asset_kind_ids::kMesh},
     });
     source.assets.push_back({
         .sourcePath = "Content/Scenes/DamagedHelmet.glb",
@@ -47,7 +47,7 @@ namespace {
         .artifact =
             asset_database::AssetDatabaseEntry{.assetId = materialId,
                                                .sourcePath = "Content/Scenes/DamagedHelmet.glb",
-                                               .kind = resource::ManifestAssetKind::Material,
+                                               .kind = duct::resource::asset_kind_ids::kMaterial,
                                                .subassetKey = "material:0"},
     });
     source.assets.push_back({
@@ -58,11 +58,11 @@ namespace {
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
         .artifact =
-            asset_database::AssetDatabaseEntry{.assetId = textureId,
-                                               .sourcePath = "Content/Scenes/DamagedHelmet.glb",
-                                               .kind =
-                                                   resource::ManifestAssetKind::BaseColorTexture,
-                                               .subassetKey = "albedo:0"},
+            asset_database::AssetDatabaseEntry{
+                .assetId = textureId,
+                .sourcePath = "Content/Scenes/DamagedHelmet.glb",
+                .kind = duct::resource::asset_kind_ids::kBaseColorTexture,
+                .subassetKey = "albedo:0"},
     });
     source.assets.push_back({
         .sourcePath = "Content/Scenes/Main.ductscene",
@@ -289,9 +289,10 @@ TEST(EditorAssetBrowserProjector, TrashedRowsLeaveLiveFoldersAndFillTrashView) {
         .presence = asset_database::AssetSourcePresence::Trashed,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
-        .artifact = asset_database::AssetDatabaseEntry{.assetId = trashedId,
-                                                       .sourcePath = "Content/Scenes/OldHelmet.glb",
-                                                       .kind = resource::ManifestAssetKind::Mesh},
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = trashedId,
+                                               .sourcePath = "Content/Scenes/OldHelmet.glb",
+                                               .kind = duct::resource::asset_kind_ids::kMesh},
     });
     auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
@@ -356,9 +357,10 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
         .sourceAssetId = liveId,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
-        .artifact = asset_database::AssetDatabaseEntry{.assetId = liveId,
-                                                       .sourcePath = "Content/box.glb",
-                                                       .kind = resource::ManifestAssetKind::Mesh},
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = liveId,
+                                               .sourcePath = "Content/box.glb",
+                                               .kind = duct::resource::asset_kind_ids::kMesh},
     });
     source.assets.push_back({
         .sourcePath = "Content/box.glb",
@@ -371,7 +373,7 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
         .artifact =
             asset_database::AssetDatabaseEntry{.assetId = liveMaterial,
                                                .sourcePath = "Content/box.glb",
-                                               .kind = resource::ManifestAssetKind::Material,
+                                               .kind = duct::resource::asset_kind_ids::kMaterial,
                                                .subassetKey = "material:0"},
     });
     source.assets.push_back({
@@ -381,9 +383,10 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
         .presence = asset_database::AssetSourcePresence::Trashed,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
-        .artifact = asset_database::AssetDatabaseEntry{.assetId = trashedId,
-                                                       .sourcePath = "Content/box.glb",
-                                                       .kind = resource::ManifestAssetKind::Mesh},
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = trashedId,
+                                               .sourcePath = "Content/box.glb",
+                                               .kind = duct::resource::asset_kind_ids::kMesh},
         .diagnostic = "Asset is in Trash; its original path has a restore conflict.",
     });
     source.assets.push_back({
@@ -398,7 +401,7 @@ TEST(EditorAssetBrowserProjector, SameLocatorDifferentIdentitiesKeepIndependentC
         .artifact =
             asset_database::AssetDatabaseEntry{.assetId = trashedMaterial,
                                                .sourcePath = "Content/box.glb",
-                                               .kind = resource::ManifestAssetKind::Material,
+                                               .kind = duct::resource::asset_kind_ids::kMaterial,
                                                .subassetKey = "material:0"},
         .diagnostic = "Asset is in Trash; its original path has a restore conflict.",
     });
@@ -491,9 +494,10 @@ TEST(EditorAssetBrowserProjector, TrashedRowCanOnlyRestore) {
         .presence = asset_database::AssetSourcePresence::Trashed,
         .identity = asset_database::AssetIdentityState::Valid,
         .artifactState = asset_database::AssetArtifactState::Recorded,
-        .artifact = asset_database::AssetDatabaseEntry{.assetId = trashedId,
-                                                       .sourcePath = "Content/Scenes/OldHelmet.glb",
-                                                       .kind = resource::ManifestAssetKind::Mesh},
+        .artifact =
+            asset_database::AssetDatabaseEntry{.assetId = trashedId,
+                                               .sourcePath = "Content/Scenes/OldHelmet.glb",
+                                               .kind = duct::resource::asset_kind_ids::kMesh},
     });
     auto catalog = AssetBrowserCatalog::FromCatalog(source);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();

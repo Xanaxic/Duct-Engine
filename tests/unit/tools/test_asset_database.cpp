@@ -4,6 +4,7 @@
 #include "engine/core/identity/artifact_id.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "tests/shared/temp_dir.h"
 
@@ -237,7 +238,7 @@ TEST(AssetDatabase, FailedIdentityValidationDoesNotCreateSourceMetadata) {
     auto created = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(created.IsOk());
     auto database = std::move(created).Unwrap();
-    auto assigned = database.PrepareAsset(source, duct::resource::ManifestAssetKind::Mesh, 0,
+    auto assigned = database.PrepareAsset(source, duct::resource::asset_kind_ids::kMesh, 0,
                                           MeshTypeName(), tempDir->Subpath("mesh.ductmesh"));
     ASSERT_TRUE(assigned.IsErr());
     EXPECT_FALSE(std::filesystem::exists(duct::asset_database::SourceMetaPathFor(source)));
@@ -255,7 +256,7 @@ TEST(AssetDatabase, FailedIdentityValidationDoesNotExtendSourceMetadata) {
     auto created = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(created.IsOk());
     auto database = std::move(created).Unwrap();
-    auto assigned = database.PrepareAsset(source, duct::resource::ManifestAssetKind::Material, 0,
+    auto assigned = database.PrepareAsset(source, duct::resource::asset_kind_ids::kMaterial, 0,
                                           MaterialTypeName(), tempDir->Subpath("material.ductmat"));
     ASSERT_TRUE(assigned.IsErr());
     auto loaded = duct::asset_database::LoadSourceMeta(source);
@@ -283,8 +284,8 @@ TEST(AssetDatabase, LoadOrCreateUsesProjectRoot) {
     EXPECT_TRUE(std::filesystem::is_directory(tempDir->Subpath(".duct")));
 
     auto database = std::move(databaseResult).Unwrap();
-    auto assetIdResult = database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh,
-                                               0, MeshTypeName(), outputPath);
+    auto assetIdResult = database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
+                                               MeshTypeName(), outputPath);
     EXPECT_TRUE(assetIdResult.IsOk()) << assetIdResult.GetError().Message();
 }
 
@@ -309,14 +310,14 @@ TEST(AssetDatabase, RepeatedPreparationKeepsSourceIdentity) {
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
 
-    auto firstResult = database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+    auto firstResult = database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
                                              MeshTypeName(), tempDir->Subpath("a.ductmesh"));
     ASSERT_TRUE(firstResult.IsOk());
     const auto firstId = std::move(firstResult).Unwrap();
     EXPECT_TRUE(!firstId.IsNull());
 
-    auto secondResult = database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh,
-                                              0, MeshTypeName(), tempDir->Subpath("a.ductmesh"));
+    auto secondResult = database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
+                                              MeshTypeName(), tempDir->Subpath("a.ductmesh"));
     ASSERT_TRUE(secondResult.IsOk());
     const auto secondId = std::move(secondResult).Unwrap();
     EXPECT_TRUE(secondId == firstId);
@@ -337,11 +338,11 @@ TEST(AssetDatabase, DifferentOutputPathKeepsAssetId) {
     auto database = std::move(databaseResult).Unwrap();
 
     auto firstResult =
-        database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
-                              MeshTypeName(), tempDir->Subpath("out_a/mesh.ductmesh"));
+        database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0, MeshTypeName(),
+                              tempDir->Subpath("out_a/mesh.ductmesh"));
     auto secondResult =
-        database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
-                              MeshTypeName(), tempDir->Subpath("out_b/mesh.ductmesh"));
+        database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0, MeshTypeName(),
+                              tempDir->Subpath("out_b/mesh.ductmesh"));
 
     ASSERT_TRUE(firstResult.IsOk());
     ASSERT_TRUE(secondResult.IsOk());
@@ -361,13 +362,13 @@ TEST(AssetDatabase, DifferentKindOrSlotGetsSubassetIds) {
     auto databaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
-    auto meshResult = database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+    auto meshResult = database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
                                             MeshTypeName(), tempDir->Subpath("mesh.ductmesh"));
     auto materialResult =
-        database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Material, 0,
+        database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMaterial, 0,
                               MaterialTypeName(), tempDir->Subpath("material.ductmat"));
     auto slotResult =
-        database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Material, 1,
+        database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMaterial, 1,
                               MaterialTypeName(), tempDir->Subpath("material_1.ductmat"));
 
     ASSERT_TRUE(meshResult.IsOk());
@@ -400,21 +401,21 @@ TEST(AssetDatabase, TextureRolesUseStableSemanticSubassetKeys) {
     auto database = std::move(databaseResult).Unwrap();
 
     struct RoleCase {
-        duct::resource::ManifestAssetKind kind = duct::resource::ManifestAssetKind::Unknown;
+        duct::resource::AssetKindId kind{};
         const char* expectedKindName = "";
         const char* expectedSubassetKey = "";
         const char* outputName = "";
     };
     const std::array roles{
-        RoleCase{duct::resource::ManifestAssetKind::BaseColorTexture, "albedo_texture", "albedo:0",
+        RoleCase{duct::resource::asset_kind_ids::kBaseColorTexture, "albedo_texture", "albedo:0",
                  "model_0_albedo.ducttex"},
-        RoleCase{duct::resource::ManifestAssetKind::NormalTexture, "normal_texture", "normal:0",
+        RoleCase{duct::resource::asset_kind_ids::kNormalTexture, "normal_texture", "normal:0",
                  "model_0_normal.ducttex"},
-        RoleCase{duct::resource::ManifestAssetKind::MetallicRoughnessTexture,
+        RoleCase{duct::resource::asset_kind_ids::kMetallicRoughnessTexture,
                  "metallic_roughness_texture", "metallic_roughness:0",
                  "model_0_metallic_roughness.ducttex"},
-        RoleCase{duct::resource::ManifestAssetKind::EmissiveTexture, "emissive_texture",
-                 "emissive:0", "model_0_emissive.ducttex"},
+        RoleCase{duct::resource::asset_kind_ids::kEmissiveTexture, "emissive_texture", "emissive:0",
+                 "model_0_emissive.ducttex"},
     };
 
     for (const auto& role : roles) {
@@ -474,7 +475,7 @@ TEST(AssetDatabase, DbRebuildKeepsSidecarAssetId) {
     ASSERT_TRUE(firstDatabaseResult.IsOk());
     auto firstDatabase = std::move(firstDatabaseResult).Unwrap();
     auto firstIdResult =
-        firstDatabase.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+        firstDatabase.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
                                    MeshTypeName(), tempDir->Subpath("first.ductmesh"));
     ASSERT_TRUE(firstIdResult.IsOk());
     const auto firstId = std::move(firstIdResult).Unwrap();
@@ -484,7 +485,7 @@ TEST(AssetDatabase, DbRebuildKeepsSidecarAssetId) {
     ASSERT_TRUE(rebuiltDatabaseResult.IsOk());
     auto rebuiltDatabase = std::move(rebuiltDatabaseResult).Unwrap();
     auto rebuiltIdResult =
-        rebuiltDatabase.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+        rebuiltDatabase.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
                                      MeshTypeName(), tempDir->Subpath("rebuilt.ductmesh"));
     ASSERT_TRUE(rebuiltIdResult.IsOk());
     EXPECT_TRUE(std::move(rebuiltIdResult).Unwrap() == firstId);
@@ -502,7 +503,7 @@ TEST(AssetDatabase, MoveSourceAndMetaUpdatesLocatorForExistingDb) {
     auto database = std::move(databaseResult).Unwrap();
 
     auto firstResult =
-        database.PrepareAsset(oldSourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+        database.PrepareAsset(oldSourcePath, duct::resource::asset_kind_ids::kMesh, 0,
                               MeshTypeName(), tempDir->Subpath("old_output.ductmesh"));
     ASSERT_TRUE(firstResult.IsOk());
     const auto firstId = std::move(firstResult).Unwrap();
@@ -517,7 +518,7 @@ TEST(AssetDatabase, MoveSourceAndMetaUpdatesLocatorForExistingDb) {
                             duct::asset_database::SourceMetaPathFor(newSourcePath));
 
     auto secondResult =
-        database.PrepareAsset(newSourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+        database.PrepareAsset(newSourcePath, duct::resource::asset_kind_ids::kMesh, 0,
                               MeshTypeName(), tempDir->Subpath("new_output.ductmesh"));
     ASSERT_TRUE(secondResult.IsOk());
     const auto secondId = std::move(secondResult).Unwrap();
@@ -536,7 +537,7 @@ TEST(AssetDatabase, JsonRoundtripPreservesV3Index) {
     auto databaseResult = duct::asset_database::CreateDatabase(tempDir->Path());
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
-    auto idResult = database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+    auto idResult = database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
                                           MeshTypeName(), tempDir->Subpath("mesh.ductmesh"));
     ASSERT_TRUE(idResult.IsOk());
     const auto assetId = std::move(idResult).Unwrap();
@@ -579,7 +580,7 @@ TEST(AssetDatabase, RecordArtifactSensitivityKeepsAssetIdStable) {
     ASSERT_TRUE(databaseResult.IsOk());
     auto database = std::move(databaseResult).Unwrap();
 
-    auto assetResult = database.PrepareAsset(sourcePath, duct::resource::ManifestAssetKind::Mesh, 0,
+    auto assetResult = database.PrepareAsset(sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
                                              MeshTypeName(), tempDir->Subpath("mesh.ductmesh"));
     ASSERT_TRUE(assetResult.IsOk());
     const auto assetId = std::move(assetResult).Unwrap();
@@ -730,4 +731,22 @@ TEST(AssetDatabase, SourceMetaChecksumMismatchRejected) {
     auto result = duct::asset_database::LoadSourceMeta(sourcePath);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+}
+
+TEST(AssetDatabase, ReflectionKindRegistrationDoesNotInventImportedSlotIdentity) {
+    auto temporary = MakeTempDir("reflection_identity");
+    ASSERT_TRUE(temporary);
+    const auto source = temporary->Subpath("Scene.ductscene");
+    WriteTextFile(source, "source");
+    auto database = duct::asset_database::CreateDatabase(temporary->Path());
+    ASSERT_TRUE(database.IsOk());
+    auto prepared = database.Unwrap().PrepareAsset(
+        source, duct::resource::asset_kind_ids::kReflectionProbe, 0,
+        std::string(duct::resource::Traits<duct::resource::ReflectionProbeResource>::GetTypeName()),
+        temporary->Subpath("Probe.ductreflection"));
+    ASSERT_TRUE(prepared.IsErr());
+    EXPECT_EQ(prepared.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_TRUE(database.Unwrap().GetEntries().empty());
+    EXPECT_TRUE(database.Unwrap().SourceMetadataUpdates().empty());
+    EXPECT_FALSE(std::filesystem::exists(duct::asset_database::SourceMetaPathFor(source)));
 }

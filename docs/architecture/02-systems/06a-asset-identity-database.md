@@ -41,8 +41,16 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
   schema 3 记录 `assetId/sourcePath/kind/slot/subassetKey/typeName/latestOutputPath` 以及
   `artifactId/sourceContentHash/importerProfile/platform/format`。旧 schema 明确报错，不双读。
 - `latestOutputPath` 是 mutable metadata，不参与任何 source 或 artifact identity key。
-- 当前支持的 kind 范围跟 `.ductmanifest` v3 一致：mesh、material、
-  albedo_texture、normal_texture、metallic_roughness_texture、emissive_texture。
+- `kind`由资源模块冻结的`AssetKindRegistry`解析，数据库与manifest共用稳定ID和类型校验；
+  原JSON文本逐字保留，不把运行时枚举数值写入磁盘。显示名/扩展名和子资产前缀来自描述符；
+  mesh仍用源根AssetId，material/albedo/normal/metallic_roughness/emissive/occlusion的既有
+  `prefix:slot`身份键不变。未注册导入槽身份策略的种类不走PrepareAsset；ReflectionProbe只注册种类，
+  不预设slot到AssetId的发布策略。未知ID明确报错，不按Unknown接收。
+- ReflectionProbe注册独立`reflection_probe`种类和`.ductreflection`扩展名；本批不接它的项目
+  事务/目录发布。其源Scene/依赖字段属于资源provenance，不扩ManifestDependencyUsage。
+- `WriteSession`、ProjectAssets的准备/原子提交/恢复和Asset Browser继续消费同一数据库/manifest；
+  不新增发布owner或第二套种类表。Browser从描述符取显示名/扩展名，原Static Mesh/Material/Texture
+  分类与过滤不变。
 - `duct_resource::AssetRegistry` 是运行时注册表，只保存 `AssetId -> VFS path/typeHash`；
   它不是项目数据库，不负责扫描源文件、分配 GUID、迁移或 cook 决策。
 
