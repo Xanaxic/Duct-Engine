@@ -8,6 +8,7 @@
     "duct_test_vulkan_hidden_multi_target_presentation",
     "duct_test_vulkan_cube_texture",
     "duct_test_vulkan_texture_readback",
+    "duct_test_vulkan_resource_contract",
     {
       "name": "duct_test_vulkan_rendering_golden",
       "failureEvidence": {
@@ -47,6 +48,7 @@
     "duct_test_d3d12_timestamps",
     "duct_test_d3d12_hidden_multi_target_presentation",
     "duct_test_d3d12_resource_draw",
+    "duct_test_d3d12_resource_contract",
     "duct_test_d3d12_descriptor_device_config",
     "duct_test_d3d12_frame_graph_barriers",
     {

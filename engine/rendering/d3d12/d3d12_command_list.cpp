@@ -1374,7 +1374,7 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
                  !entry->samplerHandle.IsValid())) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "SetBindGroup: descriptor array element is not initialized",
+                    "SetBindGroup: descriptor array element has not been written",
                     ErrorSubsystem::Rendering);
             }
             if (table.kind == RootDescriptorTableKind::Cbv)
@@ -1389,13 +1389,6 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
                                          "SetBindGroup: root table requires a live CBV descriptor",
                                          duct::ErrorSubsystem::Rendering);
             }
-            if (!slot->bufferHandle.IsValid()) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "SetBindGroup: CBV descriptor has not been written with a buffer",
-                    duct::ErrorSubsystem::Rendering);
-            }
-            TrackBufferUse(slot->bufferHandle);
             commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
             break;
         case RootDescriptorTableKind::Srv:
@@ -1404,13 +1397,6 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
                                          "SetBindGroup: root table requires a live SRV descriptor",
                                          duct::ErrorSubsystem::Rendering);
             }
-            if (!slot->textureHandle.IsValid()) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "SetBindGroup: SRV descriptor has not been written with a texture",
-                    duct::ErrorSubsystem::Rendering);
-            }
-            TrackTextureUse(slot->textureHandle);
             commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
             break;
         case RootDescriptorTableKind::Sampler:
@@ -1418,12 +1404,6 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "SetBindGroup: root table requires a live sampler descriptor",
-                    duct::ErrorSubsystem::Rendering);
-            }
-            if (!slot->samplerHandle.IsValid()) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "SetBindGroup: sampler descriptor has not been written with a sampler",
                     duct::ErrorSubsystem::Rendering);
             }
             commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex,

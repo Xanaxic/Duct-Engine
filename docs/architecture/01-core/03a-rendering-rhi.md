@@ -265,6 +265,11 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       layout 校验 binding 是否存在、binding type 是否匹配；`SetBindGroup` 必须校验
       `groupIndex` 对应的 pipeline layout slot 与 bind group layout 相同，且所有数组元素已写入。
       D3D12 每个 binding 连续分配描述符；每个元素均参与资源使用追踪和 fence 退休。
+      binding 保持 HLSL 寄存器起点语义：数组占 `[binding, binding + count)`，区间不得溢出。
+      公共入口仍要求起点唯一，并拒绝同寄存器命名空间、实际 D3D12 可见性冲突的重叠区间；
+      首尾相邻合法。UniformBuffer 占 b，CombinedImageSampler 同时占 t/s；当前没有 u 类型。
+      精确 Vertex/Fragment 分别映射 VERTEX/PIXEL，其余阶段组合（含 Compute）映射 ALL，
+      不能仅按 RHI stage mask 的按位交集判断冲突。两后端使用相同准入规则。
     - `UpdateBindGroup` 在两个后端均先准备整批 native writes，再发布 descriptor 及资源引用；
       后项非法不得使前项生效。Vulkan uniform offset/range 按设备实际 limits 校验；D3D12
       保留 256-byte CBV 对齐。资源、descriptor 和 GPU Runtime scope 的生命周期职责不合并。
@@ -278,7 +283,8 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - D3D12 backend 已有 D1 minimal bounded descriptor storage：一个 shader-visible
       CBV/SRV/UAV heap + 一个 shader-visible SAMPLER heap，固定预算、free-list、generation 和
       non-zero fence retirement，耗尽返回包含 heap type/capacity/high-water 的
-      `DescriptorPoolExhausted`。`Config::descriptorHeapBudget` 是产品可见的创建期预算输入，
+      `DescriptorPoolExhausted`；连续范围耗尽另含 requested/free/largestRange，调用处保留 binding。
+      `Config::descriptorHeapBudget` 是产品可见的创建期预算输入，
       D3D12 device creation 直接用该预算创建 descriptor storage；zero budget 通过同一 storage
       validation 返回显式 `InvalidData`，不会 clamp 或 fallback 到默认值。`Device::CaptureDescriptorHeapDiagnostics()`
       暴露 descriptor heap capacity/live/high-water/free 诊断；非固定 heap backend 必须返回显式

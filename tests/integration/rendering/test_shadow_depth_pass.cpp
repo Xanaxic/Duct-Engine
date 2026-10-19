@@ -11,6 +11,42 @@ namespace {
 using namespace duct::rhi;
 using duct::tests::rendering::RhiResourceContract;
 
+TEST_F(RhiResourceContract, DescriptorRegisterRangesUseSharedAdmissionAndNativeLayouts) {
+    for (const auto type : {BindingType::UniformBuffer, BindingType::CombinedImageSampler}) {
+        std::array entries{BindGroupLayoutEntry{1, type, ShaderStageMask::Fragment, 4},
+                           BindGroupLayoutEntry{2, type, ShaderStageMask::Fragment, 1}};
+        EXPECT_TRUE(device_->CreateBindGroupLayout({entries}).IsErr());
+        entries[1].count = 4;
+        EXPECT_TRUE(device_->CreateBindGroupLayout({entries}).IsErr());
+        for (const bool reverse : {false, true}) {
+            for (int scenario = 0; scenario < 3; ++scenario) {
+                entries = {BindGroupLayoutEntry{1, type, ShaderStageMask::Fragment, 4},
+                           BindGroupLayoutEntry{scenario == 0 ? 5U : 8U, type,
+                                                ShaderStageMask::Fragment, 3}};
+                if (scenario == 2) {
+                    entries[0].stages = ShaderStageMask::Vertex;
+                    entries[1].binding = 2;
+                }
+                if (reverse) {
+                    std::reverse(entries.begin(), entries.end());
+                }
+                auto group = device_->CreateBindGroupLayout({entries});
+                ASSERT_TRUE(group.IsOk()) << group.GetError().Message();
+                bindGroupLayouts_.push_back(group.Unwrap());
+                const auto handle = group.Unwrap();
+                auto pipeline =
+                    device_->CreatePipelineLayout({.bindGroupLayouts = std::span{&handle, 1}});
+                ASSERT_TRUE(pipeline.IsOk()) << pipeline.GetError().Message();
+                layouts_.push_back(pipeline.Unwrap());
+            }
+        }
+        entries = {
+            BindGroupLayoutEntry{1, type, ShaderStageMask::Vertex | ShaderStageMask::Fragment, 4},
+            BindGroupLayoutEntry{2, type, ShaderStageMask::Compute, 1}};
+        EXPECT_TRUE(device_->CreateBindGroupLayout({entries}).IsErr());
+    }
+}
+
 TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWithoutColor) {
     constexpr std::uint32_t size = 16;
     const auto pitch = std::max<std::uint64_t>(

@@ -116,9 +116,30 @@ class MockCommandList final : public duct::rhi::CommandList {
     void SetFailNextBegin(bool value) noexcept { failNextBegin_ = value; }
     void SetFailNextEnd(bool value) noexcept { failNextEnd_ = value; }
     auto BeginRendering(const duct::rhi::RenderingInfo&) -> duct::Result<void> override {
+        ++beginRenderingCount;
+        if (beginRenderingCount == failRenderingPass && failBeginRendering) {
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                           "mock BeginRendering failed",
+                                           duct::ErrorSubsystem::Rendering);
+        }
         return duct::Result<void>::Ok();
     }
-    auto EndRendering() -> duct::Result<void> override { return duct::Result<void>::Ok(); }
+    auto EndRendering() -> duct::Result<void> override {
+        ++endRenderingCount;
+        if (beginRenderingCount == failRenderingPass && failEndRendering) {
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                           "mock EndRendering failed",
+                                           duct::ErrorSubsystem::Rendering);
+        }
+        return duct::Result<void>::Ok();
+    }
+    std::uint32_t beginRenderingCount = 0;
+    std::uint32_t endRenderingCount = 0;
+    std::uint32_t failRenderingPass = 0;
+    bool failBeginRendering = false;
+    bool failEndRendering = false;
+    bool failSetViewport = false;
+    bool failDrawIndexed = false;
     auto TransitionResources(std::span<const duct::rhi::ResourceBarrierDesc> barriers)
         -> duct::Result<void> override {
         auto validation = duct::rhi::ValidateResourceBarrierBatch(barriers);
@@ -161,6 +182,11 @@ class MockCommandList final : public duct::rhi::CommandList {
         return duct::Result<void>::Ok();
     }
     auto SetViewport(const duct::rhi::Viewport&) -> duct::Result<void> override {
+        if (beginRenderingCount == failRenderingPass && failSetViewport) {
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                           "mock SetViewport failed",
+                                           duct::ErrorSubsystem::Rendering);
+        }
         return duct::Result<void>::Ok();
     }
     auto SetScissor(const duct::rhi::ScissorRect&) -> duct::Result<void> override {
@@ -191,6 +217,11 @@ class MockCommandList final : public duct::rhi::CommandList {
     }
     auto DrawIndexed(std::uint32_t indexCount, std::uint32_t instanceCount = 1, std::uint32_t = 0,
                      std::int32_t = 0, std::uint32_t = 0) -> duct::Result<void> override {
+        if (beginRenderingCount == failRenderingPass && failDrawIndexed) {
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
+                                           "mock DrawIndexed failed",
+                                           duct::ErrorSubsystem::Rendering);
+        }
         return duct::rhi::ValidateDrawIndexedArgs(indexCount, instanceCount);
     }
     auto PushConstants(duct::rhi::PipelineHandle, duct::rhi::ShaderStageMask, std::uint32_t,
@@ -1726,9 +1757,9 @@ class MockDevice final : public duct::rhi::Device {
                                                "mock: write type does not match layout binding",
                                                duct::ErrorSubsystem::Rendering);
             }
-            if (binding->count != 1) {
+            if (write.arrayElement >= binding->count) {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "mock: descriptor arrays are not supported in v0",
+                                               "mock: descriptor array element out of range",
                                                duct::ErrorSubsystem::Rendering);
             }
 

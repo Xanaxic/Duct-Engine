@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 namespace duct::rhi {
@@ -85,6 +86,11 @@ struct BindGroupWrite {
         return Result<void>::Err(ErrorCode::InvalidData, "BindGroupLayoutEntry: count must be > 0",
                                  duct::ErrorSubsystem::Rendering);
     }
+    if (desc.count - 1U > (std::numeric_limits<std::uint32_t>::max)() - desc.binding) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BindGroupLayoutEntry: register range overflows",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     if (desc.stages == ShaderStageMask::None) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BindGroupLayoutEntry: stages must not be None",
@@ -99,15 +105,36 @@ struct BindGroupWrite {
                                  "BindGroupLayoutDesc: bindings must not be empty",
                                  duct::ErrorSubsystem::Rendering);
     }
-    // Check for duplicate bindings
-    for (std::size_t i = 0; i < desc.bindings.size(); ++i) {
-        auto bindResult = Validate(desc.bindings[i]);
-        if (bindResult.IsErr())
+    for (const auto& entry : desc.bindings) {
+        auto bindResult = Validate(entry);
+        if (bindResult.IsErr()) {
             return bindResult;
+        }
+    }
+    for (std::size_t i = 0; i < desc.bindings.size(); ++i) {
+        const auto& first = desc.bindings[i];
         for (std::size_t j = i + 1; j < desc.bindings.size(); ++j) {
-            if (desc.bindings[i].binding == desc.bindings[j].binding) {
+            const auto& second = desc.bindings[j];
+            if (first.binding == second.binding) {
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "BindGroupLayoutDesc: duplicate binding",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            // UniformBuffer occupies b registers; CombinedImageSampler occupies both t and s.
+            // These are the only supported types, so equal types share register namespaces.
+            const bool sameNamespace = first.type == second.type;
+            // D3D12 maps an exact Vertex/Fragment mask to VERTEX/PIXEL; all other masks map
+            // to ALL. Disjoint RHI masks (e.g. Vertex|Fragment and Compute) can still conflict.
+            const bool separateVisibility = (first.stages == ShaderStageMask::Vertex &&
+                                             second.stages == ShaderStageMask::Fragment) ||
+                                            (first.stages == ShaderStageMask::Fragment &&
+                                             second.stages == ShaderStageMask::Vertex);
+            const auto firstEnd = std::uint64_t{first.binding} + first.count;
+            const auto secondEnd = std::uint64_t{second.binding} + second.count;
+            if (sameNamespace && !separateVisibility && first.binding < secondEnd &&
+                second.binding < firstEnd) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "BindGroupLayoutDesc: overlapping register ranges",
                                          duct::ErrorSubsystem::Rendering);
             }
         }

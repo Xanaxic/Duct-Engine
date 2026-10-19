@@ -454,8 +454,10 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
     for (const BindGroupLayoutEntry& binding : layoutData.bindings) {
         auto views =
             impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::View, binding.count);
-        if (views.IsErr())
-            return failAllocation(std::move(views).TakeError());
+        if (views.IsErr()) {
+            return failAllocation(std::move(views).TakeError().WithContext(
+                "AllocateBindGroup view binding=" + std::to_string(binding.binding)));
+        }
         const auto first = record.descriptors.size();
         for (std::uint32_t element = 0; element < binding.count; ++element) {
             BindGroupRecord::DescriptorSlot slot;
@@ -469,8 +471,10 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
         if (binding.type == BindingType::CombinedImageSampler) {
             auto samplers =
                 impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::Sampler, binding.count);
-            if (samplers.IsErr())
-                return failAllocation(std::move(samplers).TakeError());
+            if (samplers.IsErr()) {
+                return failAllocation(std::move(samplers).TakeError().WithContext(
+                    "AllocateBindGroup sampler binding=" + std::to_string(binding.binding)));
+            }
             for (std::uint32_t element = 0; element < binding.count; ++element) {
                 auto& slot = record.descriptors[first + element];
                 slot.sampler = samplers.Unwrap()[element];

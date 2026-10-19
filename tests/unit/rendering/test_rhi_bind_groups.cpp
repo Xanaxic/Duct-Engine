@@ -3,7 +3,10 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
+#include <algorithm>
+#include <array>
 #include <gtest/gtest.h>
+#include <limits>
 #include <span>
 #include <utility>
 
@@ -98,6 +101,57 @@ TEST(RhibindGroups, LayoutDescRejectsDuplicateBindings) {
     EXPECT_TRUE(result.IsErr());
 }
 
+TEST(RhibindGroups, RegisterRangesRejectOverlapAndOverflowButAllowAdjacency) {
+    using namespace duct::rhi;
+    for (const auto type : {BindingType::UniformBuffer, BindingType::CombinedImageSampler}) {
+        std::array entries{BindGroupLayoutEntry{1, type, ShaderStageMask::Fragment, 4},
+                           BindGroupLayoutEntry{2, type, ShaderStageMask::Fragment, 1}};
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsErr());
+        entries[1].count = 4;
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsErr());
+        std::reverse(entries.begin(), entries.end());
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsErr());
+        entries = {BindGroupLayoutEntry{1, type, ShaderStageMask::Fragment, 4},
+                   BindGroupLayoutEntry{5, type, ShaderStageMask::Fragment, 3}};
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsOk());
+        entries[1].binding = 8;
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsOk());
+    }
+    const auto last = (std::numeric_limits<std::uint32_t>::max)();
+    EXPECT_TRUE(
+        Validate(BindGroupLayoutEntry{last, BindingType::UniformBuffer, ShaderStageMask::Vertex, 1})
+            .IsOk());
+    EXPECT_TRUE(
+        Validate(BindGroupLayoutEntry{last, BindingType::UniformBuffer, ShaderStageMask::Vertex, 2})
+            .IsErr());
+    EXPECT_TRUE(Validate(BindGroupLayoutEntry{1, BindingType::CombinedImageSampler,
+                                              ShaderStageMask::Fragment, last})
+                    .IsOk());
+    EXPECT_TRUE(Validate(BindGroupLayoutEntry{2, BindingType::CombinedImageSampler,
+                                              ShaderStageMask::Fragment, last})
+                    .IsErr());
+}
+
+TEST(RhibindGroups, RegisterOverlapUsesNativeVisibilityAndRegisterNamespaces) {
+    using namespace duct::rhi;
+    for (const auto type : {BindingType::UniformBuffer, BindingType::CombinedImageSampler}) {
+        std::array entries{BindGroupLayoutEntry{1, type, ShaderStageMask::Vertex, 4},
+                           BindGroupLayoutEntry{2, type, ShaderStageMask::Fragment, 4}};
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsOk());
+        entries[0].stages = ShaderStageMask::Vertex | ShaderStageMask::Fragment;
+        entries[1].stages = ShaderStageMask::Compute;
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsErr());
+        entries[0].stages = ShaderStageMask::Compute;
+        entries[1].stages = ShaderStageMask::Vertex;
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsErr());
+        entries[0].type = BindingType::UniformBuffer;
+        entries[1].type = BindingType::CombinedImageSampler;
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsOk());
+        entries[1].binding = entries[0].binding;
+        EXPECT_TRUE(Validate(BindGroupLayoutDesc{entries}).IsErr());
+    }
+}
+
 TEST(RhibindGroups, UpdateBindGroupRejectsBindingMissingFromLayout) {
     duct::tests::rendering::MockDevice device;
     const duct::rhi::BindGroupLayoutEntry binding{
@@ -127,6 +181,33 @@ TEST(RhibindGroups, UpdateBindGroupRejectsBindingMissingFromLayout) {
     const auto result =
         device.UpdateBindGroup(std::span<const duct::rhi::BindGroupWrite>(&write, 1));
     EXPECT_TRUE(result.IsErr());
+}
+
+TEST(RhibindGroups, ArrayWritesRetainElementIdentityAndRejectTheWholeInvalidBatch) {
+    using namespace duct::rhi;
+    duct::tests::rendering::MockDevice device;
+    const BindGroupLayoutEntry entry{1, BindingType::UniformBuffer, ShaderStageMask::Vertex, 2};
+    const auto layout = device.CreateBindGroupLayout({std::span{&entry, 1}}).Unwrap();
+    const auto group = device.AllocateBindGroup(layout).Unwrap();
+    const auto buffer =
+        device
+            .CreateBuffer(
+                {.size = 16, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu})
+            .Unwrap();
+    BindGroupWrite write{.bindGroup = group,
+                         .binding = 1,
+                         .arrayElement = 1,
+                         .type = BindingType::UniformBuffer,
+                         .buffer = {.buffer = buffer, .range = 16}};
+    ASSERT_TRUE(device.UpdateBindGroup(std::span{&write, 1}).IsOk());
+    ASSERT_EQ(device.GetBindGroupWrites(group).size(), 1U);
+    EXPECT_EQ(device.GetBindGroupWrites(group)[0].arrayElement, 1U);
+    std::array batch{write, write};
+    batch[0].arrayElement = 0;
+    batch[1].arrayElement = 2;
+    EXPECT_TRUE(device.UpdateBindGroup(batch).IsErr());
+    ASSERT_EQ(device.GetBindGroupWrites(group).size(), 1U);
+    EXPECT_EQ(device.GetBindGroupWrites(group)[0].arrayElement, 1U);
 }
 
 TEST(RhibindGroups, UpdateBindGroupRejectsLayoutTypeMismatch) {

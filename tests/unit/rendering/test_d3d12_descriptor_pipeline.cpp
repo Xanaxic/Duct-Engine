@@ -306,6 +306,11 @@ TEST(D3D12DescriptorStorage, FragmentedHeapRejectsRangeWithoutConsumingFreeSlots
     const auto rejected = storage.AllocateRange(DescriptorHeapKind::Sampler, 2);
     ASSERT_TRUE(rejected.IsErr());
     EXPECT_EQ(rejected.GetError().Code(), ErrorCode::DescriptorPoolExhausted);
+    const auto message = rejected.GetError().Message();
+    for (const auto field :
+         {"type=SAMPLER", "capacity=4", "highWater=4", "requested=2", "free=2", "largestRange=1"}) {
+        EXPECT_NE(message.find(field), std::string_view::npos) << message;
+    }
     EXPECT_EQ(storage.FreeCount(DescriptorHeapKind::Sampler), 2U);
     ASSERT_TRUE(storage.ReleaseUnreferenced(handles[1]).IsOk());
     const auto contiguous = storage.AllocateRange(DescriptorHeapKind::Sampler, 3);

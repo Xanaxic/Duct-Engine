@@ -160,6 +160,7 @@ auto DescriptorStorage::AllocateRange(DescriptorHeapKind kind, std::uint32_t cou
     }
     auto& heap = Heap(kind);
     std::uint32_t length = 0;
+    std::uint32_t largestRange = 0;
     std::uint32_t first = 0;
     for (std::uint32_t index = 0; index < heap.slots.size(); ++index) {
         if (heap.slots[index].state != SlotState::Free) {
@@ -168,13 +169,20 @@ auto DescriptorStorage::AllocateRange(DescriptorHeapKind kind, std::uint32_t cou
         }
         if (length == 0)
             first = index;
-        if (++length == count)
+        ++length;
+        largestRange = (std::max)(largestRange, length);
+        if (length == count)
             break;
     }
     if (length != count) {
         return Result<std::vector<DescriptorAllocation>>::Err(
             ErrorCode::DescriptorPoolExhausted,
-            "D3D12 descriptor heap has no contiguous free range", ErrorSubsystem::Rendering);
+            ExhaustedMessage(kind, static_cast<std::uint32_t>(heap.slots.size()),
+                             heap.highWaterMark) +
+                ", requested=" + std::to_string(count) +
+                ", free=" + std::to_string(heap.freeList.size()) +
+                ", largestRange=" + std::to_string(largestRange),
+            ErrorSubsystem::Rendering);
     }
     std::vector<DescriptorAllocation> allocations;
     allocations.reserve(count);
