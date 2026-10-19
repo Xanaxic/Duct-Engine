@@ -13,21 +13,17 @@ duct_add_gtest(duct_test_enum_reflection
     LABELS "unit;persistence"
 )
 
-duct_add_gtest(duct_test_binary_writer
-    SOURCES test_binary_writer.cpp
+duct_add_gtest(duct_test_serialization_binary
+    SOURCES
+        test_binary_writer.cpp
+        test_binary_reader.cpp
+        test_checksum_and_version.cpp
     LIBS
     duct_serialization
     LABELS "unit;persistence"
 )
 
-duct_add_gtest(duct_test_binary_reader
-    SOURCES test_binary_reader.cpp
-    LIBS
-    duct_serialization
-    LABELS "unit;persistence"
-)
-
-target_compile_definitions(duct_test_binary_reader PRIVATE
+target_compile_definitions(duct_test_serialization_binary PRIVATE
     DUCT_BINARY_COMPAT_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/binary_compat/v1"
 )
 
@@ -42,14 +38,6 @@ duct_add_gtest(duct_test_persistent_schema_gate
     SOURCES test_persistent_schema_gate.cpp
     LIBS
     duct_scene
-    LABELS "unit;persistence"
-)
-
-# A2: CRC-32 checksum integrity and binary format version enforcement tests.
-duct_add_gtest(duct_test_checksum_and_version
-    SOURCES test_checksum_and_version.cpp
-    LIBS
-    duct_serialization
     LABELS "unit;persistence"
 )
 

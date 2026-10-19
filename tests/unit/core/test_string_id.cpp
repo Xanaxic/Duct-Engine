@@ -9,6 +9,12 @@
 #include <thread>
 #include <type_traits>
 
+static_assert(!std::is_same_v<duct::core::StringId, duct::core::AssetId>);
+static_assert(!std::is_same_v<duct::core::StringId, duct::core::SceneEntityId>);
+static_assert(!std::is_constructible_v<duct::core::AssetId, duct::core::StringId>);
+static_assert(!std::is_constructible_v<duct::core::SceneEntityId, duct::core::StringId>);
+static_assert(!std::is_convertible_v<duct::core::StringId, duct::core::Guid>);
+
 namespace {
 
 [[nodiscard]] std::uint64_t ConstantCollisionHash(std::string_view text) {
@@ -133,16 +139,6 @@ TEST(StringInterner, ReservedNullHashReturnsError) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-}
-
-TEST(StringInterner, PersistentBoundaryIsNotIdentityAlias) {
-    static_assert(!std::is_same_v<duct::core::StringId, duct::core::AssetId>);
-    static_assert(!std::is_same_v<duct::core::StringId, duct::core::SceneEntityId>);
-    static_assert(!std::is_constructible_v<duct::core::AssetId, duct::core::StringId>);
-    static_assert(!std::is_constructible_v<duct::core::SceneEntityId, duct::core::StringId>);
-    static_assert(!std::is_convertible_v<duct::core::StringId, duct::core::Guid>);
-
-    SUCCEED() << "StringId remains a runtime-only value, not a persistent identity type";
 }
 
 #if defined(DUCT_DEBUG) || defined(DUCT_DEVELOPMENT)

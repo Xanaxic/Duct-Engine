@@ -124,6 +124,11 @@ groups and keep the CTest labels intact.
   bundles `duct_test_editor_workspace` / `duct_test_editor_app_services`. Other module
   directories (`duct_test_editor_surfaces`, `duct_test_editor_widgets`, `duct_test_dgui`, ...)
   follow the same case/label-preserving rules.
+- Binary serialization uses `duct_test_serialization_binary` for reader, writer, and checksum/version
+  sources. Build that target and select CTest with `-R "^duct_test_serialization_binary::"`;
+  append `BinaryReader\.`, `BinaryWriter\.`, or `ChecksumAndVersion\.` to select one suite.
+  Suite/case names and the `unit;persistence` labels are unchanged. Reflection and scene-schema
+  tests remain separate.
 
 ## Local Verification
 

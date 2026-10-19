@@ -86,6 +86,11 @@ TEST(Result, StoresErrorCodeAndMessage) {
     EXPECT_FALSE(errorResult.IsOk());
     EXPECT_EQ(errorResult.GetError().Code(), duct::ErrorCode::OutOfMemory);
     EXPECT_EQ(errorResult.GetError().Message(), std::string_view("out of memory"));
+
+    auto stringErrorResult = duct::Result<std::string>::Err(duct::ErrorCode::InvalidData,
+                                                            "expected", duct::ErrorSubsystem::Core);
+    EXPECT_TRUE(stringErrorResult.IsErr());
+    EXPECT_EQ(stringErrorResult.GetError().Message(), "expected");
 }
 
 TEST(ResultVoid, StoresOkState) {
