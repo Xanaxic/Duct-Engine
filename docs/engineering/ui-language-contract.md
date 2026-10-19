@@ -420,7 +420,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 
 | 家族 | Owner | 形状 | 共享 | 变体 / 区域 recipe | 禁区 | Catalog |
 |------|-------|------|------|---------------------|------|---------|
-| Select | 现有 `Select` | 已是 §2.1 | trigger、chevron、popup、option row、打开/取消不提交 | 普通 Select | 不得收 Filter / 命令菜单 / 未接通的展示字段 | 已裁定普通 Select |
+| Select | 现有 `Select` | 已是 §2.1 | trigger、chevron、popup、不可交互的section标题、option row、打开/取消不提交 | 普通 Select | 不得收 Filter / 命令菜单 / 未接通的展示字段 | 已裁定普通 Select |
 | SearchField | `SearchField`（`duct_search_field.h`） | §2.1；内部用 `dgui::TextInput`，不用 `SearchBox` | inset/filled chrome、search icon、placeholder、focus 线 | Hierarchy / AssetBrowser / WorkTray / ProjectManager 保持各页现有像素直到用户批目录 | Console 命令行；mock 展示 search | 待补；本批默认像素不变 |
 | PanelHeader | `PanelHeader`（`duct_panel_shell.h`） | §2.1 | 底板、标题、font、separator、Inspector more | Inspector / Workspace 保持现有像素直到用户批目录；高度是 recipe/product | Hierarchy Tab、Console/Asset Toolbar、Work Tray strip | 待补；本批默认像素不变 |
 | Button | `Button`（`duct_button.h`） | §2.1 | 身份、本帧 interaction、disabled/selected、角色×后果映射 | **按目录已登记区域视觉族**，不是一种皮 | 不得把 PM 主按钮、modal footer、Asset toolbar、Console toolbar 画成同一皮肤；Global/Context chrome 与 ToolRail 不是本族 | 已裁定动作角色/后果与区域族 |
@@ -429,7 +429,7 @@ Agent 不得把“有一条顶栏”当成 PanelHeader 家族。
 | Tab | `Tab`（单 Tab chrome）+ `PaneTabStrip`（Pane strip） | §2.1 | height、padding、font、icon、hover/selected/pressed、clip；Pane strip 另拥有排列、省略、间距和命中 | Workspace 保留 drag/overflow/dirty；Hierarchy / Work Tray 是 Basic 消费者；Pane 使用正式 strip owner | Mega Tab；让 Tab 控件拥有产品布局状态 | Pane Tab 与 Tab Group Drag 已裁定 |
 | Row | `Row`（`duct_row.h`） | §2.1 | row rect、primary action rect、hover/selected、交替底色、indent/action 边界 | Tree / Property / Log / ProjectManagerProject 已有默认产品消费者；Dense 仅在出现真实 canvas consumer 后准入 | UniversalRow；Inspector 业务行控件；把 `dgui::DenseRow` 当 canvas drop-in | PM Project 已裁定；其余默认像素不变 |
 | Card | `Card`（`duct_card.h`） | §2.1 | card rect、整块 interaction、hover/selected chrome | ProjectManagerTemplate 保持目录登记的 PM 像素 | 万能 Card；业务内容、layout、选择状态；重新引入 cursor `dgui::Card` | 已裁定 PM Template 区域 recipe |
-| Command Menu | `CommandMenu` canvas recipe | Editor `Window`、Asset Add、资产右键、Workspace Tab 右键 | popup shell（`SurfaceChrome`）、行高、内缩 hover、勾选槽、分隔线、group 子菜单；家族最低外宽；行高亮以行矩形 vs 指针为准，不把被 child popup 挡住的 native `hovered` 当 chrome 事实 | Filter 仍是独立目录条目 | 不得做成 Select；不得再走 ImGui `MenuItem` | 已裁定 Editor 命令菜单 |
+| Command Menu | `CommandMenu` canvas recipe | Editor `Window`、Asset Add、资产右键、Workspace Tab 右键 | popup shell、行高、hover、勾选槽、分隔线、group 子菜单；Ordinary 使用 `SurfaceChrome` 和160px最低外宽，Viewport 使用控件目录的半透明区域样式并与 SelectPopup 共源；行高亮以行矩形 vs 指针为准，不把被 child popup 挡住的 native `hovered` 当 chrome 事实 | Filter 仍是独立目录条目 | 不得做成 Select；不得再走 ImGui `MenuItem` | 已裁定 Editor 命令菜单 |
 | Tooltip | `editor_widgets` 唯一 Tooltip recipe（由 ToolRail 私有实现提升） | 纯绘制；调用方传锚点矩形与内容 | 底板/边框、标题、右对齐快捷键、说明行、求宽与翻边 | ToolRail 固定尺寸与位置；CommandMenu 行右侧 | 不可命中、不拥有状态、不提交 intent；不得各消费者各留一份绘制 | 已裁定 2026-09-30 |
 | Scrollbar | `Scrollbar`（`duct_scrollbar.h`） | §2.1 | gutter/track、thumb、hover、drag 后物理 offset | WorkTray / Inspector 保持既有非 overlay 像素；Asset / Hierarchy 延后 | 不得拥有 overflow/wheel/typed intent；不得做通用 overlay scrollbar 框架 | 已裁定两种区域 recipe |
 | Relief | `duct_raised_surface` + 批准的 inset | recipe 内部常量 | 少量 inset/raised | Inspector section relief 专用 | Elevation 0–24、effect graph | 部分已在 CODEBASE_REALITY 写死 |

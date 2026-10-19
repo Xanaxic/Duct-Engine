@@ -123,6 +123,11 @@ wireframe fill returns explicit InvalidData (`wireframe fill is not supported`) 
 path; the renderer never substitutes Lit. Environment admission still applies to both modes;
 Wireframe does not prepare or bind environment GPU resources. BRDF/IBL/inert preparation belongs to
 Lit consumers. Product adapters continue to request default Lit until wired.
+`ViewRequest.indirectLightingView` defaults to `render::IndirectLightingView::Normal`; Normal,
+IndirectOff, IndirectOnly and AOOnly are per-view inputs, not Scene data. Runtime forwards the
+value through neutral PipelineViewSettings and the provider into Forward's settings. Neither
+attached Play worlds nor another OutputId inherits a different request's diagnostic view.
+
 
 `FrameGraphContext::frameResource` is optional for non-swapchain/editor paths but mandatory for
 current-frame swapchain imports. When present, it must carry the RHI frame slot, frames-in-flight

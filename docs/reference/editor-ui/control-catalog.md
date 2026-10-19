@@ -140,13 +140,13 @@ Checkbox 投影产品 owner 持有的布尔状态；需要表达聚合状态时�
 
 命令菜单用于从 Chrome、toolbar 或上下文入口组织命令与带状态动作。它不是下拉选择框：菜单项可以执行命令、打开子菜单，或显式改变一个布尔产品状态；菜单本身不拥有该状态。
 
-Owner 是 `editor_widgets::CommandMenu`。`CommandMenuDesc::title` 借用当次绘制的对象名或 `N objects`，为空时省略标题行；标题不建立命中。当前正式消费者是 Editor 主 Chrome 的 11 个顶栏菜单、视口右键、Hierarchy 行 / 空白右键、Asset Browser Add、资产右键、文件夹右键（树 / 网格或列表文件夹 / 内容区空白）以及 Workspace Tab 右键。顶栏与视口 / Hierarchy 右键的条目以 [main-menu.md](main-menu.md) 为准。Asset Browser Add 菜单为 **New Folder** 与 **Import…** 两项，均为可用命令。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
+Owner 是 `editor_widgets::CommandMenu`。`CommandMenuDesc::title` 借用当次绘制的对象名或 `N objects`，为空时省略标题行；标题不建立命中。当前正式消费者是 Editor 主 Chrome 的 11 个顶栏菜单、视口右键、Hierarchy 行 / 空白右键、Asset Browser Add、资产右键、文件夹右键（树 / 网格或列表文件夹 / 内容区空白）以及 Workspace Tab 右键和视口 Show。顶栏与视口 / Hierarchy 右键的条目以 [main-menu.md](main-menu.md) 为准。Asset Browser Add 菜单为 **New Folder** 与 **Import…** 两项，均为可用命令。`Panels` 与 `Utilities` 是分组子菜单，Pane 行的勾选只反馈当前可见性；点击行提交一次 Show/Hide intent。`Reset Workspace Layout` 是普通命令行，不使用强调按钮样式。Asset Browser Filter 不是本族。
 
 ### 视觉合同
 
 命令菜单是抬起的浮层，不是 Chrome 的延续，也不是下拉选择框。密度参考专业桌面编辑器，只使用 Duct 主题角色：
 
-- 各层 popup 按本层最长标签、行内 padding，以及本层实际需要的勾选槽 / chevron 槽求宽。同一家族最低外宽 `160` logical px（随 UI Scale）；短标签菜单不得按单词收成细带。同一菜单树里，子 popup 外宽不得小于父层外宽；本层内容更长时可以更宽；
+- 各层 popup 按本层最长标签、行内 padding，以及本层实际需要的勾选槽 / chevron 槽求宽。普通区域最低外宽 `160` logical px（随 UI Scale）；视口 Show 的区域规则见下方“Viewport Entity Marker”。短标签菜单不得按单词收成细带。同一菜单树里，子 popup 外宽不得小于父层外宽；本层内容更长时可以更宽；
 - 所有分组行和命令行统一使用 `PanelTitle` regular 字体，基准字号 `12` logical px，行高 `24` logical px；不得把 `Ui` 19px 字体或 heading 字体用于命令菜单；
 - popup shell 使用 `SurfaceChrome` 底板、`SurfacePopupBorder` 边、`4` logical px 内边距、`1` logical px 边框和 `2` logical px 圆角；不使用卡片阴影、胶囊轮廓、大圆角或原生滚动条；外框一次算死，禁止 `autoResize` 把溢出变成滚动条；
 - 行内水平 padding 为 `8` logical px；分组行使用右侧紧凑 `EditorChevronRight`，不加粗、不放大，不绘制独立标题底板；子菜单贴父层窗口外沿右侧并对齐该行，不得重叠父层文字或 chevron；
@@ -610,7 +610,13 @@ Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整�
   Perspective / Top / Front / Left / Right；允许多个槽位选择相同投影。Right 从 +X 看向 -X，
   Left 从 -X 看向 +X；两者网格均为 ZY，平移方向按视角镜像。四视图默认为
   Perspective / Top / Front / Right。
-- 投影右侧为同一家族的渲染模式文字加 chevron，不显示图标；候选项只有 Lit / Wireframe。
+- 投影右侧为同一家族的渲染模式文字加 chevron，不显示图标；菜单分为 SHADING（Lit、Wireframe）和 LIGHTING
+  （Direct Lighting、Indirect Lighting、Ambient Occlusion）。分别对应 Normal、Wireframe、
+  IndirectOff、IndirectOnly、AOOnly，按钮显示当前模式名，单选互斥，按钮状态沿用现状。
+  分组标题使用 Annotation 字体、TextSecondary，与候选文字左对齐，不加底板或分隔线；
+  标题上下各留 4 logical px，后续组前额外留 4 logical px。标题计入测量，不建立候选ID、
+  命中或选中状态；每组首项通过 sectionLabel 提供标题，其余候选留空。来源诊断项仅在对应生产者功能实现后加入。诊断选择按槽位、Editor/Play 分开，
+  只放内存；选择 Lit/Wireframe 清除当前世界的诊断选择。
   默认按稳定槽位指定：槽 0 为 Lit，槽 1/2/3 为 Wireframe，与布局预设无关。
   不支持线框的设备禁用 Wireframe 候选项；已存 Wireframe 的槽位保留存储值，渲染请求、
   trigger 文字与 popup 选中点均生效为 Lit。此时选择 Lit 会真正把存储值改为 Lit。
@@ -621,7 +627,7 @@ Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整�
   常态透明、无常驻描边。投影和渲染模式文字左对齐，宽度由实际字体测量加左右各 4、文字 / 箭头间距 4、
   7 px chevron 求得；布局为 18 px SVG、间距 5、7 px chevron、左右各 5，共 40 px。
   工具栏左 / 上边距为 8，各控件相隔 4。每格始终显示投影与渲染模式，只有 active 格显示
-  Show 和 Camera 两个既有占位；其图标为 12、图文间距 4、左右边距各 4，与 trigger 共用
+  Show 开关菜单和 Camera 既有占位；其图标为 12、图文间距 4、左右边距各 4，与 trigger 共用
   行高和垂直基线。两种文字 trigger 的宽度均为实测文字宽 + 19 logical px。
 - 布局 trigger 距整个 viewport 右边 10 logical px，绘制和 chrome 命中使用同一矩形；
   不保留无产品行为的 Panel 占位图标，也不为它预留空间。
@@ -932,7 +938,11 @@ Chrome / Gizmo / 导航 / Create 的输入所有权。图标与选中方向辅�
 Hierarchy 与 Inspector 的方向光身份使用同一个 `EditorLight`，根据组件识别，不依赖对象名字。
 
 本视图 `Show` 使用既有 `ToolbarItem::ContextIconDropdown` 与 `CommandMenu`，只有已接通的
-`Icons` checked 行；View → Show → Icons 使用同一状态。实体行为、过滤、会话边界见
+`Icons` checked 行；CommandMenuRegion::Viewport 使用与 ViewportText 共源的半透明外壳，
+Body 字体、24 logical px 行高、4 px 内边距、3 px 圆角、112 px 最小外宽，距 trigger 下沿4 px。
+左右文字边距、hover/pressed 与 ViewportText 一致；Icons 保留12 px EditorCheck，不使用单选圆点。
+普通 CommandMenu 继续使用既有 SurfaceChrome、PanelTitle 与160 px最小外宽。
+View → Show → Icons 使用同一状态。实体行为、过滤、会话边界见
 [Scene 方向光编辑](scene-tool-panels.md#scene-方向光编辑)。Profiler 不增加此编辑开关或标记。
 
 ## ColorPicker / NumberField

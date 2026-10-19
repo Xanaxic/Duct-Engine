@@ -59,6 +59,33 @@ Back/None × CounterClockwise/Clockwise。单面 Back、双面 None；world 3×3
 emissiveFactor 可大于 1；导入器把 KHR_materials_emissive_strength 乘入该因子。
 KHR_materials_transmission 不支持，导入通过 sidecar warning 明确报告。
 
+## Indirect lighting query and views
+
+GLSL/HLSL share `shaders/common/indirect_lighting.inc`: the query returns linear irradiance E,
+pre-BRDF specular radiance, coverage, and source (0=None, 1=GlobalEnvironment). Coverage comes
+from environment availability, never RGB brightness; a valid black environment replaces constant
+ambient. With no environment, the existing explicit constant ambient fallback remains.
+The consumer uses `kD * (E * albedo / pi) + prefiltered * splitSumBRDF`; coverage/source do not
+depend on the receiving material or its AO.
+AO multiplies indirect only; direct and emissive remain separate.
+
+`FrameUniforms.environmentFlags.x` remains IBL availability; `.y` carries the per-view
+`render::IndirectLightingView` (0 Normal, 1 IndirectOff, 2 IndirectOnly, 3 AOOnly). The ABI remains
+192 B. Normal applies `ambient * AO + direct + emissive`; Off/Only isolate indirect/direct while
+retaining emissive and the independently rendered sky. AOOnly writes the material AO factor,
+then bypasses exposure and ACES in the per-view PostChain display pass: AO=1 is white.
+IndirectOff and IndirectOnly retain the normal display transform. Tonemap parameters contain
+float exposure and uint applyDisplayTransform (8 bytes); Normal defaults to the existing transform.
+No additional textures, descriptor limits or probe selection are required. `standard_pbr` and
+`shadowed` compile the Normal expression without diagnostic branches. The fragment variants
+`indirect_debug` / `shadowed_indirect_debug` share the same query, layouts and vertex modules;
+GeometryPass lazily creates their modules/PSOs only when a diagnostic view is prepared. Its PSO
+key includes the diagnostic bit, so changing one view does not mutate another view's pipeline.
+The pass retains package lookup results and owns module/PSO destruction; it does not retain the
+creation-time Library. Missing diagnostic packages leave Normal available and return their original
+lookup error only when a diagnostic view is requested. Module/PSO failures propagate through the
+existing prepare error path.
+
 ## Directional CSM
 
 `DirectionalLight.castsShadow` 显式开启单方向光阴影，默认 false。方向由 Scene Renderer 从 `LocalToWorld.rotation` 旋转 local −Z 得到；
