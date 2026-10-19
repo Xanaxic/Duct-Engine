@@ -15,5 +15,5 @@ tests/data/scene_compat/**/*.scene binary
 tests/data/binary_compat/**/*.bin binary
 
 # Trailing tabs in these ledgers represent empty TSV fields.
-docs/plans/naming/repository.tsv whitespace=-blank-at-eol
 docs/plans/maintainability/findings.tsv whitespace=-blank-at-eol
+docs/archive/code-maintenance/naming/maintainability-findings.tsv whitespace=-blank-at-eol

@@ -1,5 +1,10 @@
 # RHI 后端缺口实施计划
 
+> 2026-10-19 归档：保留 2026-09-28 至 09-29 的施工与停止决定，不作为当前执行入口。
+> E1 已取证，E2–E4 已施工；E5–E7 当时因缺少真实消费者或原假设不成立而停止，并非能力已实现。
+> 后续能力准入及 D7/D8 维护责任由[翻新总计划 R11](../../plans/codebase-renovation-plan.md#r11)承接。
+> 当前能力以 [RHI 合同](../../architecture/01-core/03a-rendering-rhi.md)和源码为准；下文“现在/事实”均为当时记录。
+
 | 项目 | 约定 |
 |---|---|
 | 状态 | 对照 2026-09-29 源码，不是表里原来的「未开始」。E2 已把设备和命令列表存成 `ID3D12Device10` / `ID3D12GraphicsCommandList7`。E3 的 Vulkan shader-read stage 已随 barrier 传递。E4 已把调试层和 GPU-based validation 拆开。E5 仍把 color attachment 数写成 1。E6 的 `BindingType` 仍只有 `UniformBuffer` 和 `CombinedImageSampler`。E7 仍是 `SubmitAndPresent`，没有队列身份和 timeline。E1 的 Agility 缺失结论没有写回本文 |

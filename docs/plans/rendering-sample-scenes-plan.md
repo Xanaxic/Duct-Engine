@@ -191,7 +191,10 @@ P1b 与 GPU 可读显示名：`6a68c0bc`，相关旧网格测试 fixture 修正�
 
 ### R2 — 方向光阴影（RF-14C）
 
-按 [RF-14](batch-rf-14-lighting-shadows-gi-sky-spec.md) 的第一阴影路径，以 Sponza 为主验收场景。
+状态：已完成，2026-10-19 用户人工验收通过。已按 [RF-14](batch-rf-14-lighting-shadows-gi-sky-spec.md)
+完成第一阴影路径，以 Sponza 为主验收场景。现行行为见
+[Forward 合同](../architecture/01-core/03k-render-pipeline-forward.md)，测量与原始验证缺口见
+[Sponza GPU 基线](../reference/rendering/sponza-gpu-baseline.md)；人工验收不补写独立 golden 基线。
 
 ### T1 — 纹理块压缩
 

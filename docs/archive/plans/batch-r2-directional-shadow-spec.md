@@ -1,7 +1,7 @@
 # R2 方向光阴影（RF-14C）执行规格
 
 > Status: 已完成，用户人工验收通过（2026-10-19，用户明确授权标记；自动验证及独立 golden 基线缺口沿用各次原始记录，不将人工验收写成缺失基线已补齐）
-> Authority: [rendering-sample-scenes-plan §6 R2](rendering-sample-scenes-plan.md)、[RF-14 §14C](batch-rf-14-lighting-shadows-gi-sky-spec.md)
+> Authority: [rendering-sample-scenes-plan §6 R2](../../plans/rendering-sample-scenes-plan.md)、[RF-14 §14C](../../plans/batch-rf-14-lighting-shadows-gi-sky-spec.md)
 > 前置：P0 GPU timestamp、R1 材质与导入、当前 Forward 单方向光
 
 ## 1. 目标与范围
@@ -130,7 +130,7 @@ Shadow caster pass 使用简化 shader，只输出深度。对 `alphaMode=MASK` 
 
 ## 3. Pass 预算
 
-从 [rendering-sample-scenes-plan §5](rendering-sample-scenes-plan.md) 的**后续功能可分配余量**中划出：
+从 [rendering-sample-scenes-plan §5](../../plans/rendering-sample-scenes-plan.md) 的**后续功能可分配余量**中划出：
 
 | 分辨率 | 可分配余量 | 本批预算分配 | 细分 |
 |---|---|---|---|
@@ -141,7 +141,7 @@ Shadow caster pass 使用简化 shader，只输出深度。对 `alphaMode=MASK` 
 预算是本批分配上限，不来自逐项估算。返工前（紧贴 AABB）实测：四级 shadow depth 合计
 0.13–0.29 ms，新增合计 ≤ 0.32 ms（`build/verification/r2-directional-shadow/budget-tables.md`）。
 阴影距离与逐级剔除后的六组重测：shadow depth 均值 0.081–0.113 ms，新增合计最大 0.168312 ms，
-全部通过原预算；完整配置和波动限制见 [Sponza 基线](../reference/rendering/sponza-gpu-baseline.md)。
+全部通过原预算；完整配置和波动限制见 [Sponza 基线](../../reference/rendering/sponza-gpu-baseline.md)。
 
 超出预算时先调查并报告，不自动改成 3 级或 512 分辨率；本批固定 4×1024。
 
@@ -266,10 +266,10 @@ shadowDistance、本帧投影者世界包围盒；输出每级 shadow matrix、s
 
 ### 5.5 文档同步
 
-- 更新 [CODEBASE_REALITY](../architecture/CODEBASE_REALITY.md)：现有阴影算法、pass 组织
-- 新增 [Shadow System 模块合同](../architecture/01-core/03k-render-pipeline-forward.md)（如需要）
-- 更新 [Forward Pipeline 合同](../architecture/01-core/03k-render-pipeline-forward.md)：shadow pass 依赖与 uniform 接口
-- 更新 [Sponza GPU 基线](../reference/rendering/sponza-gpu-baseline.md)：新基线数据（shadow 开启后）
+- 更新 [CODEBASE_REALITY](../../architecture/CODEBASE_REALITY.md)：现有阴影算法、pass 组织
+- 新增 [Shadow System 模块合同](../../architecture/01-core/03k-render-pipeline-forward.md)（如需要）
+- 更新 [Forward Pipeline 合同](../../architecture/01-core/03k-render-pipeline-forward.md)：shadow pass 依赖与 uniform 接口
+- 更新 [Sponza GPU 基线](../../reference/rendering/sponza-gpu-baseline.md)：新基线数据（shadow 开启后）
 
 ## 6. 不确定项与风险
 

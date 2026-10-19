@@ -737,6 +737,10 @@ shader stage/entry、反射绑定、alignment/格式、CPU/GPU 共享数据、li
 - R10.2 移交：本包不启用 Vulkan buffer/AS/scratch state barrier。公共 API 和后端继续明确报错，新增真实设备测试证明混合 batch 的 unsupported 不留下前半批布局；FrameGraph 的 fail-loud 保留，不能写成已支持。
 - R11.3：显式 Abort 与 submit 前失败回收归 Vulkan Device 的同一私有协议，逐 target 的失败均保留；不改 common progress、GPU/WSI 双完成证明、generation、两阶段关闭或 M2c Abandon。补零尺寸 follower 的主目标存活/恢复与真实双后端回归。真实 device-lost 注入仍按已有 B6 单列，不能以 CPU 错误分类测试或健康退出替代。
 
+**RHI 后续扩展准入（2026-10-19 收拢）：**多 color attachment、非单采样、额外 binding 类型与新队列都由真实产品消费者触发，不按枚举差异或计划条目预置；相关能力仍按各自功能规格单独授权。扩展提交模型前先确定队列身份、上传失败资源所有权及等待期间 device-lost 的结束方式，保留当前单次提交完成证明，不将 blocking copy 改成全队列 idle。
+
+两项按需维护责任继续保留：Vulkan 扩展函数加载增至约十处时再评估 volk，不为当前少量入口引入依赖；下次扩展 `CommandList` 纯虚接口时，先收拢共享 `MockCommandList`、`RecordingCommandList`、FrameGraph 本地 `MockCommandList` 与 `PostprocessCommandList` 的重复实现，保留命令顺序记录和专用失败注入，不能统一成全部返回成功。
+
 <a id="r12"></a>
 ## R12 — 平台、窗口、输入与原生对话框
 
