@@ -3,6 +3,7 @@ SamplerState sceneColorSampler : register(s0, space0);
 
 cbuffer TonemapParams : register(b0, space1) {
     float exposure;
+    uint applyDisplayTransform;
 };
 
 struct PixelInput {
@@ -20,7 +21,9 @@ float3 AcesFitted(float3 color) {
 }
 
 float4 main(PixelInput input) : SV_Target0 {
-    const float3 hdr = sceneColor.Sample(sceneColorSampler, input.uv).rgb * exposure;
-    const float3 ldr = AcesFitted(max(hdr, 0.0.xxx));
+    const float3 inputColor = sceneColor.Sample(sceneColorSampler, input.uv).rgb;
+    const float3 ldr = applyDisplayTransform != 0
+        ? AcesFitted(max(inputColor * exposure, 0.0.xxx))
+        : inputColor;
     return float4(ldr, 1.0);
 }

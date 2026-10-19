@@ -79,6 +79,11 @@ vec2 TransformUv(int slot) {
                 dot(material.textureUvRows[slot * 2 + 1].xyz, uv));
 }
 
+#define DUCT_INDIRECT_FLOAT3 vec3
+#define DUCT_INDIRECT_IRRADIANCE(n) texture(irradianceCubemap, n).rgb
+#define DUCT_INDIRECT_SPECULAR(r, lod) textureLod(prefilterCubemap, r, lod).rgb
+#include "../common/indirect_lighting.inc"
+
 #ifdef DUCT_CSM
 #include "shadow_sampling.glsli"
 #endif
@@ -155,12 +160,12 @@ void main() {
         vec3 kS = f;
         vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
 
-        vec3 irradiance = texture(irradianceCubemap, normal).rgb;
+        IndirectLightingSample indirect = QueryIndirectLighting(
+            normal, reflect(-viewDir, normal), roughness, environmentData.params.x, true);
+        vec3 irradiance = indirect.irradiance;
         vec3 diffuse = irradiance * albedo / kPi;
 
-        vec3 reflection = reflect(-viewDir, normal);
-        float lod = clamp(roughness * environmentData.params.x, 0.0, environmentData.params.x);
-        vec3 prefiltered = textureLod(prefilterCubemap, reflection, lod).rgb;
+        vec3 prefiltered = indirect.specularRadiance;
         vec2 brdf = texture(brdfLutTexture, vec2(nDotV, roughness)).rg;
         vec3 specular = prefiltered * (f * brdf.x + brdf.y);
 
@@ -171,6 +176,7 @@ void main() {
     #ifdef DUCT_CSM
     direct *= SampleShadowCSM(vWorldPosition, geometricNormal, lightDir);
 #endif
-    vec3 color = ambient * occlusion + direct + emissive;
+    vec3 color = ComposeIndirectLighting(ambient, occlusion, direct, emissive,
+                                        frame.environmentFlags.y);
     outColor = vec4(max(color, vec3(0.0)), alpha);
 }

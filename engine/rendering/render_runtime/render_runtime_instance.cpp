@@ -323,6 +323,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .outputId = request.outputId,
             .clearColor = request.clearColor,
             .shading = request.shading,
+            .indirectLightingView = request.indirectLightingView,
             .objectMask = std::move(request.objectMask),
             .owner = request.owner,
             .displayNamePrefix = request.displayNamePrefix,

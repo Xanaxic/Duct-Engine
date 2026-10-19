@@ -454,7 +454,7 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     EXPECT_TRUE(commandList.lastPushPipelineLayout == resources.pipelineLayout);
     EXPECT_TRUE(commandList.lastPushStages == ShaderStageMask::Fragment);
     EXPECT_TRUE(commandList.lastPushOffset == 0);
-    EXPECT_TRUE(commandList.lastPushSize == sizeof(float));
+    EXPECT_EQ(commandList.lastPushSize, sizeof(float) + sizeof(std::uint32_t));
     EXPECT_TRUE(commandList.lastVertexCount == 3);
     EXPECT_TRUE(commandList.lastInstanceCount == 1);
 

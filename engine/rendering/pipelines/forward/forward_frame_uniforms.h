@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec4.h"
+#include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
 
@@ -54,8 +55,10 @@ static_assert(offsetof(FrameUniforms, lightDirectionIntensity) == 144);
 static_assert(offsetof(FrameUniforms, lightColorAmbient) == 160);
 static_assert(offsetof(FrameUniforms, environmentFlags) == 176);
 
-[[nodiscard]] auto BuildFrameUniforms(const scene_renderer::RenderViewData& view,
-                                      const scene_renderer::RenderLightingData& lighting,
-                                      bool hasEnvironmentLighting = false) -> Result<FrameUniforms>;
+[[nodiscard]] auto BuildFrameUniforms(
+    const scene_renderer::RenderViewData& view, const scene_renderer::RenderLightingData& lighting,
+    bool hasEnvironmentLighting = false,
+    render::IndirectLightingView indirectLightingView = render::IndirectLightingView::Normal)
+    -> Result<FrameUniforms>;
 
 } // namespace duct::render_pipeline_forward

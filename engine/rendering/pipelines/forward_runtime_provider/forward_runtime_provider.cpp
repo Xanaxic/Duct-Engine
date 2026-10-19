@@ -110,6 +110,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
                 .outputId = std::move(view.outputId),
                 .clearColor = view.clearColor,
                 .shading = shading,
+                .indirectLightingView = view.indirectLightingView,
                 .objectMask = std::move(view.objectMask),
                 .owner = view.owner,
                 .displayNamePrefix = view.displayNamePrefix,

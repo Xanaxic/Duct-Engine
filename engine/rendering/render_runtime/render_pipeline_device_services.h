@@ -34,6 +34,7 @@ struct PipelineViewSettings {
     render::OutputId outputId{};
     rhi::ClearColor clearColor{};
     ViewShading shading{};
+    render::IndirectLightingView indirectLightingView = render::IndirectLightingView::Normal;
     render::ObjectMaskRequest objectMask{};
     profiler::Owner owner = profiler::Owner::Scene;
     std::string displayNamePrefix;

@@ -20,7 +20,8 @@ namespace duct::render {
 enum class ColorDomain : std::uint8_t {
     // SceneColor: R16G16B16A16_SFloat, linear HDR.
     SceneLinearHdr = 0,
-    // ViewportTexture: R8G8B8A8_UNorm storing ACES 0-1. The tonemap shader does not sRGB-encode.
+    // ViewportTexture: R8G8B8A8_UNorm; scene lighting uses ACES 0-1 without sRGB encoding.
+    // Numeric diagnostics (AO) bypass the display transform and store their linear 0-1 values.
     DisplayAcesUnorm,
     // Swapchain present encoding: Vulkan prefers sRGB formats + SRGB_NONLINEAR; D3D12 uses UNORM
     // storage with an sRGB RTV. The bound format is the acquired storage/view format.

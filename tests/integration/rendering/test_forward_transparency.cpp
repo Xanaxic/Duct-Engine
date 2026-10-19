@@ -30,14 +30,17 @@
 #include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
+#include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
@@ -2020,6 +2023,217 @@ class ForwardMeshAttributes : public ::testing::Test {
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation_;
     std::optional<duct::tests::rendering::GpuWindowSetupResult> setup_;
 };
+
+class ForwardIndirectLighting : public ForwardMeshAttributes {
+  protected:
+    auto Prepare(std::uint8_t ao, bool direct = false, float3 emissive = {},
+                 std::optional<std::uint16_t> irradiance = std::nullopt) -> duct::Result<void> {
+        scene_ = std::make_unique<duct::tests::rendering::ForwardGpuScene>();
+        auto& scene = *scene_;
+        const AssetId meshId{0x8101, 0}, materialId{0x8102, 0}, aoId{0x8103, 0};
+        RegisterMesh(scene.resources, scene.assets, meshId, "/indirect/quad.mesh",
+                     MakeQuadMesh(-.75F, .75F, -.75F, .75F));
+        const auto channel = static_cast<std::byte>(ao);
+        DUCT_TRY_ASSIGN(
+            [[maybe_unused]] auto aoHandle,
+            scene.resources.RegisterLoaded<duct::resource::TextureResource>(
+                "/indirect/ao.texture",
+                duct::resource::TextureResource(1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                                                {channel, channel, channel, std::byte{255}}, 1)));
+        DUCT_TRY(scene.assets.RegisterAsset(
+            aoId, "/indirect/ao.texture",
+            duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash()));
+        duct::resource::MaterialTextureSlots slots;
+        slots.occlusionMap.texture.assetId = aoId;
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto materialHandle,
+                        scene.resources.RegisterLoaded<MaterialResource>(
+                            "/indirect/white.material",
+                            MaterialResource({1, 1, 1, 1}, 0, 1, 1, emissive, slots)));
+        DUCT_TRY(
+            scene.assets.RegisterAsset(materialId, "/indirect/white.material",
+                                       duct::resource::Traits<MaterialResource>::GetTypeHash()));
+        AddRenderable(scene.scene, scene.world, meshId, materialId, 0);
+        DUCT_TRY_ASSIGN(auto light, scene.scene.CreateEntity());
+        duct::scene::Transform pose;
+        pose.rotation = duct::math::TryFromToRotation({0, 0, -1}, {0, 0, 1}).Unwrap();
+        DUCT_TRY(scene.scene.SetTransform(light, pose));
+        DUCT_TRY_ASSIGN(auto lighting,
+                        scene.world.AddComponent<duct::scene::DirectionalLight>(light));
+        lighting.get().intensity = direct ? 2.0F : 0.0F;
+        lighting.get().ambientStrength = .4F;
+        if (irradiance) {
+            duct::resource::EnvironmentResourceDesc desc;
+            desc.envCubemapSize = desc.irradianceSize = desc.prefilterSize = 1;
+            desc.envCubemapMipLevels = desc.prefilterMipLevels = 1;
+            desc.envCubemapPixels.resize(48);
+            desc.prefilterPixels.resize(48);
+            for (int face = 0; face != 6; ++face) {
+                for (int component = 0; component != 4; ++component) {
+                    const std::uint16_t value = component == 3 ? 0x3c00 : *irradiance;
+                    desc.irradiancePixels.push_back(static_cast<std::byte>(value & 255));
+                    desc.irradiancePixels.push_back(static_cast<std::byte>(value >> 8));
+                }
+            }
+            DUCT_TRY_ASSIGN(auto environment,
+                            duct::resource::CreateEnvironmentResource(std::move(desc)));
+            const AssetId environmentId{0x8104, 0};
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto environmentHandle,
+                            scene.resources.RegisterLoaded<duct::resource::EnvironmentResource>(
+                                "/indirect/environment.ductenv", std::move(environment)));
+            DUCT_TRY(scene.assets.RegisterAsset(
+                environmentId, "/indirect/environment.ductenv",
+                duct::resource::Traits<duct::resource::EnvironmentResource>::GetTypeHash()));
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto lutHandle,
+                            scene.resources.RegisterLoaded<duct::resource::TextureResource>(
+                                "/indirect/brdf.texture",
+                                duct::resource::TextureResource(
+                                    1, 1, duct::resource::TextureFormat::R16G16_SFloat,
+                                    std::vector<std::byte>(4), 1)));
+            DUCT_TRY(scene.assets.RegisterAsset(
+                duct::scene_renderer::kBrdfLutAssetId, "/indirect/brdf.texture",
+                duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash()));
+            DUCT_TRY_ASSIGN(auto entity, scene.scene.CreateEntity());
+            DUCT_TRY_ASSIGN(auto environmentComponent,
+                            scene.world.AddComponent<duct::scene::EnvironmentComponent>(entity));
+            environmentComponent.get().environment.assetId = environmentId;
+        }
+        duct::render_runtime::CreateOptions options;
+        options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+        options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        return scene.Start(setup_->context, DUCT_SHADER_DIR, options, kRenderOwner);
+    }
+
+    auto Capture(duct::render::IndirectLightingView mode) -> duct::Result<ViewportReadback> {
+        DUCT_TRY_ASSIGN(auto camera, MakeExternalCameraView());
+        return RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                                     setup_->context.primaryPresentationTarget, *scene_->runtime,
+                                     *scene_->lifecycle, camera, {},
+                                     {{.outputId = {"forward_transparency.viewport"},
+                                       .camera = duct::render_runtime::ViewExternalCamera{camera},
+                                       .indirectLightingView = mode,
+                                       .extent = {kCaptureWidth, kCaptureHeight}}});
+    }
+    void TearDown() override {
+        if (scene_) {
+            auto stopped = scene_->Shutdown();
+            EXPECT_TRUE(stopped.IsOk()) << stopped.GetError().Message();
+        }
+    }
+    std::unique_ptr<duct::tests::rendering::ForwardGpuScene> scene_;
+};
+
+TEST_F(ForwardIndirectLighting, BlackEnvironmentHasCoverageInsteadOfConstantAmbientFallback) {
+    ASSERT_TRUE(Prepare(255, false, {}, 0).IsOk());
+    auto image = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    const auto pixel = ReadPixel(image.Unwrap(), 64, 64);
+    EXPECT_EQ(pixel.r, 0);
+    EXPECT_EQ(pixel.g, 0);
+    EXPECT_EQ(pixel.b, 0);
+}
+
+TEST_F(ForwardIndirectLighting, IrradianceIsDividedByPiOnceWithoutAddingConstantAmbient) {
+    // Half-float 0x4248 is 3.140625, an independently specified E close to pi.
+    ASSERT_TRUE(Prepare(255, false, {}, 0x4248).IsOk());
+    auto image = Capture(duct::render::IndirectLightingView::IndirectOnly);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    const auto pixel = ReadPixel(image.Unwrap(), 64, 64);
+    const float expected = AcesByte(.96F * 3.140625F / 3.14159265359F);
+    EXPECT_NEAR(pixel.r, expected, 1);
+    EXPECT_NEAR(pixel.g, expected, 1);
+    EXPECT_NEAR(pixel.b, expected, 1);
+}
+
+TEST_F(ForwardIndirectLighting, ZeroAoLeavesDirectAndEmissiveVisible) {
+    ASSERT_TRUE(Prepare(0, true, {.1F, .2F, .3F}).IsOk());
+    auto normal = Capture(duct::render::IndirectLightingView::Normal);
+    auto off = Capture(duct::render::IndirectLightingView::IndirectOff);
+    auto indirect = Capture(duct::render::IndirectLightingView::IndirectOnly);
+    ASSERT_TRUE(normal.IsOk()) << normal.GetError().Message();
+    ASSERT_TRUE(off.IsOk()) << off.GetError().Message();
+    ASSERT_TRUE(indirect.IsOk()) << indirect.GetError().Message();
+    EXPECT_EQ(normal.Unwrap().pixels, off.Unwrap().pixels);
+    const auto emissive = ReadPixel(indirect.Unwrap(), 64, 64);
+    EXPECT_NEAR(emissive.r, AcesByte(.1F), 1);
+    EXPECT_NEAR(emissive.g, AcesByte(.2F), 1);
+    EXPECT_NEAR(emissive.b, AcesByte(.3F), 1);
+    EXPECT_GT(ReadPixel(normal.Unwrap(), 64, 64).r, emissive.r);
+}
+
+TEST_F(ForwardIndirectLighting, AoOnlyShowsLinearMaterialFactorWithoutLightingOrTonemap) {
+    ASSERT_TRUE(Prepare(64, true, {1, 0, 0}).IsOk());
+    auto image = Capture(duct::render::IndirectLightingView::AOOnly);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    const auto pixel = ReadPixel(image.Unwrap(), 64, 64);
+    EXPECT_NEAR(pixel.r, 64, 1);
+    EXPECT_EQ(pixel.r, pixel.g);
+    EXPECT_EQ(pixel.r, pixel.b);
+}
+
+TEST_F(ForwardIndirectLighting, UnoccludedAoOnlyIsWhite) {
+    ASSERT_TRUE(Prepare(255, true, {0, 1, 0}).IsOk());
+    auto image = Capture(duct::render::IndirectLightingView::AOOnly);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    const auto pixel = ReadPixel(image.Unwrap(), 64, 64);
+    EXPECT_EQ(pixel.r, 255);
+    EXPECT_EQ(pixel.g, 255);
+    EXPECT_EQ(pixel.b, 255);
+}
+
+TEST_F(ForwardIndirectLighting, TwoViewsAndAnAttachedPlayWorldKeepIndependentModesAcrossFrames) {
+    ASSERT_TRUE(Prepare(64).IsOk());
+    // Diagnostic modules may first be requested after the creation-time library is gone.
+    scene_->shaderLibrary.reset();
+    duct::ecs::World playWorld;
+    duct::scene::World playScene(playWorld);
+    duct::scene::ComputeWorldTransforms playTransforms(playWorld);
+    ASSERT_TRUE(scene_->scene.InitializeSnapshotCodecs().IsOk());
+    auto cloned = scene_->scene.CloneTo(playScene);
+    ASSERT_TRUE(cloned.IsOk()) << cloned.GetError().Message();
+    auto attached = scene_->runtime->AttachWorld(
+        {.world = &playWorld, .sceneWorld = &playScene, .computeWorldTransforms = &playTransforms});
+    ASSERT_TRUE(attached.IsOk()) << attached.GetError().Message();
+    auto camera = MakeExternalCameraView();
+    ASSERT_TRUE(camera.IsOk());
+    std::vector<duct::render_runtime::ViewRequest> views{
+        {.outputId = {"forward_transparency.viewport"},
+         .camera = duct::render_runtime::ViewExternalCamera{camera.Unwrap()},
+         .extent = {kCaptureWidth, kCaptureHeight}},
+        {.outputId = {"indirect.play"},
+         .world = duct::render_runtime::ViewAttachedWorld{attached.Unwrap()},
+         .camera = duct::render_runtime::ViewExternalCamera{camera.Unwrap()},
+         .indirectLightingView = duct::render::IndirectLightingView::AOOnly,
+         .extent = {kCaptureWidth, kCaptureHeight}}};
+    std::optional<std::vector<std::byte>> firstPlay;
+    std::optional<std::vector<std::byte>> firstEditor;
+    for (auto mode : {duct::render::IndirectLightingView::Normal,
+                      duct::render::IndirectLightingView::IndirectOff,
+                      duct::render::IndirectLightingView::Normal}) {
+        views[0].indirectLightingView = mode;
+        auto editor =
+            RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                                  setup_->context.primaryPresentationTarget, *scene_->runtime,
+                                  *scene_->lifecycle, camera.Unwrap(), {}, views);
+        ASSERT_TRUE(editor.IsOk()) << editor.GetError().Message();
+        auto play = ReadViewportColor(*setup_->context.device, *scene_->runtime, views[1].outputId);
+        ASSERT_TRUE(play.IsOk()) << play.GetError().Message();
+        if (!firstPlay)
+            firstPlay = play.Unwrap().pixels;
+        EXPECT_EQ(play.Unwrap().pixels, *firstPlay);
+        const auto center = ReadPixel(editor.Unwrap(), 64, 64);
+        if (mode == duct::render::IndirectLightingView::IndirectOff)
+            EXPECT_EQ(center.r, 0);
+        else
+            EXPECT_GT(center.r, 0);
+        if (mode == duct::render::IndirectLightingView::Normal) {
+            if (!firstEditor)
+                firstEditor = editor.Unwrap().pixels;
+            EXPECT_EQ(editor.Unwrap().pixels, *firstEditor);
+        }
+        EXPECT_NEAR(ReadPixel(play.Unwrap(), 64, 64).r, 64, 1);
+    }
+    ASSERT_TRUE(scene_->runtime->DetachWorld(attached.Unwrap()).IsOk());
+}
 
 TEST_F(ForwardMeshAttributes, GeneratedNormalTransformMatchesBakedUvLighting) {
     auto temporary = duct::tests::TempDir::Create("normal_transform_gpu");

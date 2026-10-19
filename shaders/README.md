@@ -38,7 +38,8 @@ not as a public contract of ad hoc shader file paths.
   drift with the installed toolchain. Pinning a shader compiler toolchain is a recorded source gap.
 - `imgui/imgui.ps.dxil` declares `dxc-1.8.0.4806`; the analytic grid stages declare
   `dxc-1.9.2602.24-5191-d355aa83`, from the shared vcpkg DXC toolchain. Other committed DXIL
-  artifacts declare `dxc-1.9.0.5180`. Each row records its producing compiler; manifest hashes and
+  artifacts retain their recorded producing compiler. The shared indirect-lighting scene fragments
+  and tonemap fragment use `dxc-1.8.0.4806`. Each row records its compiler; manifest hashes and
   DXBC container structure are validated.
 
 ## Clip-space ABI

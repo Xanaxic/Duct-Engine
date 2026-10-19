@@ -7,6 +7,7 @@
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/render_core/object_mask.h"
 #include "engine/rendering/render_core/render_ids.h"
+#include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/rendering/render_core/render_output_surface.h"
 #include "engine/rendering/render_core/render_runtime_contract.h"
 #include "engine/rendering/rhi/rhi_types.h"
@@ -54,6 +55,7 @@ struct ViewRequest {
     render::FrameKind frameKind = render::FrameKind::Scene;
     ViewCamera camera{};
     ViewShading shading{};
+    render::IndirectLightingView indirectLightingView = render::IndirectLightingView::Normal;
     render::Extent2D extent{};
     rhi::ClearColor clearColor{};
     std::optional<EnvironmentOverride> environmentFallback{};

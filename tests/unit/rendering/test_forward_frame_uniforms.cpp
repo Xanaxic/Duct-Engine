@@ -94,3 +94,27 @@ TEST(ForwardFrameUniforms, BuildFrameUniformsReturnsErrorForSingularViewProjecti
     EXPECT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
+
+TEST(ForwardFrameUniforms, DebugViewKeepsEnvironmentCoverageAndLightingIndependent) {
+    scene_renderer::RenderViewData view;
+    scene_renderer::RenderLightingData lighting;
+    lighting.hasDirectionalLight = true;
+    lighting.intensity = 4;
+    lighting.ambientStrength = .25F;
+    const std::array modes{
+        render::IndirectLightingView::Normal, render::IndirectLightingView::IndirectOff,
+        render::IndirectLightingView::IndirectOnly, render::IndirectLightingView::AOOnly};
+    for (std::uint32_t index = 0; index < modes.size(); ++index) {
+        SCOPED_TRACE(index);
+        auto result =
+            render_pipeline_forward::BuildFrameUniforms(view, lighting, true, modes[index]);
+        ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+        const auto& uniforms = result.Unwrap();
+        EXPECT_EQ(uniforms.environmentFlags[0], 1U);
+        EXPECT_EQ(uniforms.environmentFlags[1], index);
+        EXPECT_EQ(uniforms.environmentFlags[2], 0U);
+        EXPECT_EQ(uniforms.environmentFlags[3], 0U);
+        EXPECT_FLOAT_EQ(uniforms.lightDirectionIntensity.w, 4);
+        EXPECT_FLOAT_EQ(uniforms.lightColorAmbient.w, .25F);
+    }
+}

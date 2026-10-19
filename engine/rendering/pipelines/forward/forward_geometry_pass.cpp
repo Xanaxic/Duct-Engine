@@ -223,6 +223,9 @@ auto SortTransparentRenderItems(std::span<const scene_renderer::RenderItem> item
     return Result<std::vector<std::size_t>>::Ok(std::move(order));
 }
 
+GeometryPass::GeometryPass(std::array<Result<shader::Package>, 2> indirectPackages) noexcept
+    : indirectFragmentPackages_(std::move(indirectPackages)) {}
+
 auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPackage,
                           const shader::Package& fragmentPackage,
                           rhi::BindGroupLayoutHandle frameLayout,
@@ -232,15 +235,17 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
                           std::span<const shader::PushConstantRange> pushConstants,
                           const shader::Library& shaderLibrary)
     -> Result<std::unique_ptr<GeometryPass>> {
-    auto pass = std::unique_ptr<GeometryPass>(new GeometryPass());
-    pass->device_ = &device;
-    pass->baseLayouts_ = {frameLayout, materialLayout, environmentLayout};
-    // The creation-time library may be destroyed before the first shadow-enabled frame.
+    // Keep the creation-time lookup results; diagnostics are required only when selected.
     const auto find = [&](const char* id, const char* variant,
                           shader::Stage stage) -> Result<shader::Package> {
         const shader::VariantKey key{.shader = {id}, .variant = variant, .entryPoint = {"main"}};
         return shaderLibrary.FindVariantStage(key, stage, device.GetBackend());
     };
+    auto pass = std::unique_ptr<GeometryPass>(new GeometryPass(
+        {find("scene_renderer.forward", "indirect_debug", shader::Stage::Fragment),
+         find("scene_renderer.forward", "shadowed_indirect_debug", shader::Stage::Fragment)}));
+    pass->device_ = &device;
+    pass->baseLayouts_ = {frameLayout, materialLayout, environmentLayout};
     DUCT_TRY_ASSIGN(pass->shadowedVertexPackage_,
                     find("scene_renderer.forward", "shadowed", shader::Stage::Vertex));
     DUCT_TRY_ASSIGN(pass->shadowedFragmentPackage_,
@@ -322,12 +327,12 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
 }
 
 auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
-                                       const math::float4x4& model, bool shadowed)
-    -> Result<rhi::PipelineHandle> {
+                                       const math::float4x4& model, bool shadowed,
+                                       bool indirectDebug) -> Result<rhi::PipelineHandle> {
     const bool reflected = IsReflectedTransform(model);
     const bool transparent = queue == scene_renderer::RenderQueue::Transparent;
-    const std::size_t index =
-        (transparent ? 4U : 0U) | (doubleSided ? 2U : 0U) | (reflected ? 1U : 0U);
+    const std::size_t index = (indirectDebug ? 8U : 0U) | (transparent ? 4U : 0U) |
+                              (doubleSided ? 2U : 0U) | (reflected ? 1U : 0U);
     auto& pipelines = shadowed ? shadowedPipelines_ : pipelines_;
     if (pipelines[index].IsValid()) {
         return Result<rhi::PipelineHandle>::Ok(pipelines[index]);
@@ -339,6 +344,21 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     rhi::GraphicsPipelineDesc desc;
     desc.vertexShader = shadowed ? shadowedVertexShader_ : vertexShader_;
     desc.fragmentShader = shadowed ? shadowedFragmentShader_ : fragmentShader_;
+    if (indirectDebug) {
+        const std::size_t shaderIndex = shadowed ? 1U : 0U;
+        auto& shader = indirectFragmentShaders_[shaderIndex];
+        if (!shader.IsValid()) {
+            const auto& package = indirectFragmentPackages_[shaderIndex];
+            if (package.IsErr()) {
+                Error error = package.GetError();
+                return duct::PropagateError(std::move(error),
+                                            "Forward indirect lighting view shader unavailable");
+            }
+            DUCT_TRY_ASSIGN(
+                shader, LoadShaderModule(*device_, package.Unwrap(), "scene_indirect_debug_frag"));
+        }
+        desc.fragmentShader = shader;
+    }
     desc.pipelineLayout = shadowed ? shadowedLayout_ : pipelineLayout_;
     desc.vertexBuffers = std::span{&vertices, 1};
     desc.colorAttachmentFormat = colorFormat_;
@@ -527,6 +547,10 @@ void GeometryPass::Destroy() noexcept {
     pipelineLayout_.Reset();
     device_->DestroyShaderModule(fragmentShader_);
     fragmentShader_.Reset();
+    for (auto& shader : indirectFragmentShaders_) {
+        device_->DestroyShaderModule(shader);
+        shader.Reset();
+    }
     device_->DestroyShaderModule(vertexShader_);
     vertexShader_.Reset();
     device_ = nullptr;
@@ -537,8 +561,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            resource::Registry& resources, render_residency::Manager& residency,
                            PipelineFrameDiagnostics& diagnostics,
                            render_residency::UploadTransaction* upload,
-                           std::span<const scene_renderer::RenderItem> shadowCasters, bool shadowed)
-    -> Result<void> {
+                           std::span<const scene_renderer::RenderItem> shadowCasters, bool shadowed,
+                           render::IndirectLightingView indirectView) -> Result<void> {
     draws.opaque.clear();
     draws.alphaTest.clear();
     draws.transparent.clear();
@@ -607,11 +631,13 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         const auto* material = materialResult.Unwrap();
 
         const bool caster = item.queue == scene_renderer::RenderQueue::ShadowCaster;
-        auto pipelineResult = caster ? GetOrCreateShadowPipeline(
-                                           material->alphaMode == resource::MaterialAlphaMode::Mask,
-                                           material->doubleSided, item.worldFromLocal)
-                                     : GetOrCreatePipeline(item.queue, material->doubleSided,
-                                                           item.worldFromLocal, shadowed);
+        auto pipelineResult =
+            caster ? GetOrCreateShadowPipeline(material->alphaMode ==
+                                                   resource::MaterialAlphaMode::Mask,
+                                               material->doubleSided, item.worldFromLocal)
+                   : GetOrCreatePipeline(item.queue, material->doubleSided, item.worldFromLocal,
+                                         shadowed,
+                                         indirectView != render::IndirectLightingView::Normal);
         DUCT_TRY_ASSIGN(auto pipeline, std::move(pipelineResult));
         outCommands.push_back(DrawCommand{
             .vertexBuffer = meshGpu.vertexBuffer,

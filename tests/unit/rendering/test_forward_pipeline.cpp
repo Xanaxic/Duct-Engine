@@ -36,11 +36,14 @@
 #include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
 #include "tests/shared/rendering/preview_sample_scene.h"
+#include "tests/shared/temp_dir.h"
 
 #include <gtest/gtest.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -105,8 +108,10 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
     }});
 }
 
-[[nodiscard]] auto ExtractPublishedFrame(duct::render_pipeline_forward::PipelineInstance& instance,
-                                         duct::render::ObjectMaskRequest objectMask = {})
+[[nodiscard]] auto ExtractPublishedFrame(
+    duct::render_pipeline_forward::PipelineInstance& instance,
+    duct::render::ObjectMaskRequest objectMask = {},
+    duct::render::IndirectLightingView indirectView = duct::render::IndirectLightingView::Normal)
     -> duct::Result<void> {
     duct::render::FrameToken token;
     duct::render::FrameSnapshot snapshot{.serial = kForwardTestSerial};
@@ -122,6 +127,7 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
         .views = {{
             .outputId = duct::render::OutputId{"test.swapchain"},
             .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+            .indirectLightingView = indirectView,
             .objectMask = std::move(objectMask),
         }},
     });
@@ -988,6 +994,78 @@ TEST(ForwardRenderPipeline, AcceptsDoubleSidedAfterResidentMaterialsExist) {
     EXPECT_GE(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 2U);
     EXPECT_EQ(instance.Unwrap()->GetFrameDiagnostics().hardGpuErrorCount, 0U);
 
+    instance.Unwrap()->Shutdown();
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST(ForwardRenderPipeline, MissingDiagnosticPackagesLeaveNormalAvailableAndFailWhenSelected) {
+    auto temporary = duct::tests::TempDir::Create("indirect_shader_admission");
+    ASSERT_TRUE(temporary.IsOk());
+    std::error_code error;
+    std::filesystem::copy(DUCT_SHADER_PACKAGE_ROOT, temporary.Unwrap().Path(),
+                          std::filesystem::copy_options::recursive, error);
+    ASSERT_FALSE(error) << error.message();
+    const auto manifest = temporary.Unwrap().Subpath(duct::shader::kPackageManifestName);
+    std::ifstream input(manifest);
+    ASSERT_TRUE(input.is_open());
+    std::string filtered, row;
+    while (std::getline(input, row)) {
+        if (row.find("|indirect_debug|") == std::string::npos &&
+            row.find("|shadowed_indirect_debug|") == std::string::npos)
+            filtered += row + '\n';
+    }
+    input.close();
+    std::ofstream output(manifest, std::ios::trunc);
+    output << filtered;
+    output.close();
+    ASSERT_TRUE(output.good());
+    auto library = duct::shader::Library::LoadFromPackageRoot(temporary.Unwrap().Path());
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+
+    duct::tests::rendering::MockDevice device;
+    device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+    duct::io::VFS vfs;
+    duct::resource::Registry resources(vfs);
+    duct::resource::AssetRegistry assets;
+    MountForwardPreviewResources(vfs, assets);
+    duct::ecs::World world;
+    duct::scene::World sceneWorld(world);
+    duct::scene::ComputeWorldTransforms transforms(world);
+    duct::camera::CameraSystem cameraSystem(world);
+    duct::jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk());
+    auto runtimeResult =
+        duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
+    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
+    auto gpuRuntime = std::move(runtimeResult).Unwrap();
+    ASSERT_TRUE(
+        duct::tests::rendering::BootstrapPreviewSampleScene(world, sceneWorld, assets, resources)
+            .IsOk());
+    auto source = MakeForwardSceneSource(world, sceneWorld, transforms, cameraSystem, jobs, vfs,
+                                         assets, resources);
+    ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
+    auto instance = CreateAllowNoEnvironmentPipeline(
+        MakeForwardDeviceServices(device, gpuRuntime, assets, resources), library.Unwrap(),
+        *source.Unwrap());
+    ASSERT_TRUE(instance.IsOk()) << instance.GetError().Message();
+    ASSERT_TRUE(CaptureForwardTestFrame(*source.Unwrap()).IsOk());
+    for (auto mode :
+         {duct::render::IndirectLightingView::Normal,
+          duct::render::IndirectLightingView::IndirectOff,
+          duct::render::IndirectLightingView::Normal, duct::render::IndirectLightingView::AOOnly}) {
+        auto extracted = ExtractPublishedFrame(*instance.Unwrap(), {}, mode);
+        if (mode == duct::render::IndirectLightingView::Normal) {
+            ASSERT_TRUE(extracted.IsOk()) << extracted.GetError().Message();
+            EXPECT_GT(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 0U);
+        } else {
+            ASSERT_TRUE(extracted.IsErr());
+            EXPECT_EQ(extracted.GetError().Code(), duct::ErrorCode::InvalidData);
+            EXPECT_NE(std::string(extracted.GetError().Message())
+                          .find("scene_renderer.forward/indirect_debug"),
+                      std::string::npos);
+            EXPECT_EQ(instance.Unwrap()->GetFrameDiagnostics().preparedGeometryCount, 0U);
+        }
+    }
     instance.Unwrap()->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }

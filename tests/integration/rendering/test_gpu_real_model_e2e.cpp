@@ -2247,8 +2247,9 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     duct::scene::ComputeWorldTransforms& computeWorldTransforms,
     duct::camera::CameraSystem& cameraSystem, std::uint32_t expectedVisibleEntities,
     float auxiliaryViewDistance, RealModelCaptureImage& capturedImage,
-    duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight})
-    -> duct::Result<void> {
+    duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight},
+    duct::render::IndirectLightingView indirectLightingView =
+        duct::render::IndirectLightingView::Normal) -> duct::Result<void> {
     (void)window;
     duct::scene::World sceneWorld(world);
     duct::jobs::JobSystem jobSystem;
@@ -2471,6 +2472,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                  .outputId = duct::render::OutputId{"forward_golden.viewport"},
                  .frameKind = duct::render::FrameKind::Scene,
                  .camera = duct::render_runtime::ViewExternalCamera{fixedView},
+                 .indirectLightingView = indirectLightingView,
                  .extent = duct::render::Extent2D{.width = extent.width, .height = extent.height},
                  .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
                  .environmentFallback = std::nullopt,
@@ -2907,6 +2909,8 @@ struct RealModelImageSettings {
     float shadowDepthBias = duct::scene::DirectionalLight{}.shadowDepthBias;
     float shadowNormalOffset = duct::scene::DirectionalLight{}.shadowNormalOffset;
     bool editorClipPlanes = false;
+    duct::render::IndirectLightingView indirectLightingView =
+        duct::render::IndirectLightingView::Normal;
 };
 
 // GTest fatal assertions stay in a void recording body; both callers receive the owned image.
@@ -3236,7 +3240,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         auto forwardRuntimeResult = RenderForwardRealModelGoldenFrames(
             platform, window, device, primaryTarget, gpuRuntime, vfs, assetRegistry, registry,
             world, cwt, camSys, 1, (std::max)(cameraDistance, auxiliaryViewDistance),
-            forwardCapture, settings.extent);
+            forwardCapture, settings.extent, settings.indirectLightingView);
         ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
         PrintUploadSubmissionDiagnostics(gpuRuntime);
         const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
@@ -4243,6 +4247,18 @@ TEST_P(RealModelComparison, RendersForwardPng) {
             FAIL() << "Unknown DUCT_REAL_MODEL_CAMERA preset";
         }
         RealModelImageSettings settings;
+        const auto indirectView = ReadEnvString("DUCT_REAL_MODEL_INDIRECT_VIEW");
+        if (indirectView.empty() || indirectView == "normal") {
+            settings.indirectLightingView = duct::render::IndirectLightingView::Normal;
+        } else if (indirectView == "indirect-off") {
+            settings.indirectLightingView = duct::render::IndirectLightingView::IndirectOff;
+        } else if (indirectView == "indirect-only") {
+            settings.indirectLightingView = duct::render::IndirectLightingView::IndirectOnly;
+        } else if (indirectView == "ao-only") {
+            settings.indirectLightingView = duct::render::IndirectLightingView::AOOnly;
+        } else {
+            FAIL() << "Unknown DUCT_REAL_MODEL_INDIRECT_VIEW";
+        }
         const auto clipRange = ReadEnvString("DUCT_REAL_MODEL_CLIP_RANGE");
         ASSERT_TRUE(clipRange.empty() || clipRange == "editor" || clipRange == "tight");
         settings.editorClipPlanes = clipRange == "editor";

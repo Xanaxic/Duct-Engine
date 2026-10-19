@@ -46,6 +46,7 @@ struct TonemapPassDesc {
     Image hdrInput;
     Image ldrOutput;
     float exposure = 1.0f;
+    bool applyDisplayTransform = true;
     std::string passName = "tonemap";
 };
 

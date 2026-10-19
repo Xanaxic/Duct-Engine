@@ -492,7 +492,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
                                view.shadowsEnabled ? frame.visibility.items.GetShadowCasterItems()
                                                    : std::span<const scene_renderer::RenderItem>{},
-                               view.shadowsEnabled);
+                               view.shadowsEnabled, settings.indirectLightingView);
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -515,7 +515,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             view.environment = std::move(environment).Unwrap();
         }
         DUCT_TRY_ASSIGN(auto uniforms, BuildFrameUniforms(view.camera, frame.scene.lighting,
-                                                          view.environment.useImageBasedLighting));
+                                                          view.environment.useImageBasedLighting,
+                                                          settings.indirectLightingView));
         DUCT_TRY(materialBindings_->UploadFrameUniforms(settings.outputId, uniforms));
         frameDiagnostics_.extraction = frame.scene.extraction;
         frameDiagnostics_.preparedGeometryCount += view.draws.geometry.size();
@@ -1006,7 +1007,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         return Result<void>::Err(std::move(displayColorResult).TakeError());
     }
     const auto displayColor = displayColorResult.Unwrap();
-    auto tonemapResult = postChain_.Build(context.frameGraph, *publishedSceneColor, displayColor);
+    auto tonemapResult = postChain_.Build(context.frameGraph, *publishedSceneColor, displayColor,
+                                          view.settings.indirectLightingView !=
+                                              render::IndirectLightingView::AOOnly);
     if (tonemapResult.IsErr()) {
         view.targets.ClearPublishedGraphBindings();
         return Result<void>::Err(std::move(tonemapResult).TakeError());

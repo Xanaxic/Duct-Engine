@@ -3391,6 +3391,8 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
         views[1].objectMask.selectedSceneEntityIds = {ids[1]};
         views[1].owner = duct::profiler::Owner::Editor;
         views[1].displayNamePrefix = "Thumbnail";
+        views[0].indirectLightingView = duct::render::IndirectLightingView::IndirectOff;
+        views[1].indirectLightingView = duct::render::IndirectLightingView::AOOnly;
         if (!multiple) {
             views.resize(1);
         }
@@ -3534,6 +3536,8 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
                 std::get<duct::render_runtime::ViewExternalCamera>(views[index].camera).view;
             EXPECT_TRUE(
                 duct::math::NearlyEqual(uniforms.viewProjection, camera.viewProjectionMatrix));
+            EXPECT_EQ(uniforms.environmentFlags[1],
+                      static_cast<std::uint32_t>(views[index].indirectLightingView));
         }
         ASSERT_TRUE(harness.runtime->AbortPhysicalizedFrame(frame, rollback).IsOk());
         ASSERT_TRUE(harness.runtime->EndFrame(snapshot.serial, false).IsOk());

@@ -195,7 +195,8 @@ auto PostChain::BindSceneColor(const render::OutputId& outputId,
 }
 
 auto PostChain::Build(frame_graph::Graph& frameGraph, const render::ColorGraphBinding& sceneColor,
-                      const render::ColorGraphBinding& displayColor) -> Result<Image> {
+                      const render::ColorGraphBinding& displayColor, bool applyDisplayTransform)
+    -> Result<Image> {
     auto scene =
         render::RequireColorBinding(sceneColor, sceneColor.texture.identity,
                                     render::ColorDomain::SceneLinearHdr, "PostChain SceneColor");
@@ -254,6 +255,7 @@ auto PostChain::Build(frame_graph::Graph& frameGraph, const render::ColorGraphBi
         }
     }
     tonemapDesc.exposure = 1.0F;
+    tonemapDesc.applyDisplayTransform = applyDisplayTransform;
 
     const auto& outputId = sceneColor.texture.identity.outputId;
     DUCT_TRY_ASSIGN(auto input, GetOrCreateViewInput(outputId));

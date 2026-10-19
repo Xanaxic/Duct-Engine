@@ -285,7 +285,7 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
     rhi::PushConstantRange exposureRange;
     exposureRange.stages = rhi::ShaderStageMask::Fragment;
     exposureRange.offset = 0;
-    exposureRange.size = sizeof(float);
+    exposureRange.size = sizeof(float) + sizeof(std::uint32_t);
     std::array<rhi::PushConstantRange, 1> pushConstants{exposureRange};
 
     rhi::PipelineLayoutDesc pipelineLayoutDesc;
@@ -540,8 +540,11 @@ auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
             if (scissorResult.IsErr()) {
                 return failInPass(scissorResult);
             }
-            const float exposure = desc.exposure;
-            auto exposureBytes = std::as_bytes(std::span{&exposure, 1});
+            const struct {
+                float exposure;
+                std::uint32_t applyDisplayTransform;
+            } params{desc.exposure, desc.applyDisplayTransform ? 1U : 0U};
+            auto exposureBytes = std::as_bytes(std::span{&params, 1});
             auto pushResult = ctx.commandList.PushConstants(
                 resources.pipelineLayout, rhi::ShaderStageMask::Fragment, 0, exposureBytes);
             if (pushResult.IsErr()) {

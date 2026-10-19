@@ -87,6 +87,11 @@ float2 TransformUv(PixelInput input, uint slot) {
                   dot(textureUvRows[slot * 2 + 1].xyz, uv));
 }
 
+#define DUCT_INDIRECT_FLOAT3 float3
+#define DUCT_INDIRECT_IRRADIANCE(n) irradianceCubemap.Sample(irradianceSampler, n).rgb
+#define DUCT_INDIRECT_SPECULAR(r, lod) prefilterCubemap.SampleLevel(prefilterSampler, r, lod).rgb
+#include "../common/indirect_lighting.inc"
+
 #ifdef DUCT_CSM
 #include "shadow_sampling.hlsl"
 #endif
@@ -165,13 +170,12 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
         const float3 kS = f;
         const float3 kD = (1.0.xxx - kS) * (1.0 - metallic);
 
-        const float3 irradiance = irradianceCubemap.Sample(irradianceSampler, normal).rgb;
+        const IndirectLightingSample indirect = QueryIndirectLighting(
+            normal, reflect(-viewDir, normal), roughness, environmentParams.x, true);
+        const float3 irradiance = indirect.irradiance;
         const float3 diffuse = irradiance * albedo / kPi;
 
-        const float3 reflection = reflect(-viewDir, normal);
-        const float lod = clamp(roughness * environmentParams.x, 0.0, environmentParams.x);
-        const float3 prefiltered =
-            prefilterCubemap.SampleLevel(prefilterSampler, reflection, lod).rgb;
+        const float3 prefiltered = indirect.specularRadiance;
         const float2 brdf = brdfLutTexture.Sample(brdfLutSampler, float2(nDotV, roughness)).rg;
         const float3 specular = prefiltered * (f * brdf.x + brdf.y);
 
@@ -182,6 +186,7 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     #ifdef DUCT_CSM
     direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir);
 #endif
-    const float3 color = ambient * occlusion + direct + emissive;
+    const float3 color = ComposeIndirectLighting(ambient, occlusion, direct, emissive,
+                                                 environmentFlags.y);
     return float4(max(color, 0.0.xxx), alpha);
 }

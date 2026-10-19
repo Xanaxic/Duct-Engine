@@ -118,7 +118,8 @@ class GeometryPass final {
             const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
             resource::Registry& resources, render_residency::Manager& residency,
             PipelineFrameDiagnostics& diagnostics, render_residency::UploadTransaction* upload,
-            std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false)
+            std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false,
+            render::IndirectLightingView indirectView = render::IndirectLightingView::Normal)
         -> Result<void>;
 
     [[nodiscard]] auto RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
@@ -136,11 +137,11 @@ class GeometryPass final {
                                        const math::float4& color) -> Result<void>;
 
   private:
-    GeometryPass() noexcept = default;
+    explicit GeometryPass(std::array<Result<shader::Package>, 2> indirectPackages) noexcept;
     void Destroy() noexcept;
     [[nodiscard]] auto GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
-                                           const math::float4x4& model, bool shadowed)
-        -> Result<rhi::PipelineHandle>;
+                                           const math::float4x4& model, bool shadowed,
+                                           bool indirectDebug) -> Result<rhi::PipelineHandle>;
     [[nodiscard]] auto GetOrCreateShadowPipeline(bool masked, bool doubleSided,
                                                  const math::float4x4& model)
         -> Result<rhi::PipelineHandle>;
@@ -167,12 +168,14 @@ class GeometryPass final {
     rhi::ShaderHandle shadowDepthMaskShader_{};
     rhi::PipelineHandle shadowedLayout_{};
     rhi::PipelineHandle shadowDepthLayout_{};
-    std::array<rhi::PipelineHandle, 8> shadowedPipelines_{};
+    std::array<rhi::PipelineHandle, 16> shadowedPipelines_{};
     std::array<rhi::PipelineHandle, 8> shadowDepthPipelines_{};
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};
-    std::array<rhi::PipelineHandle, 8> pipelines_{};
+    std::array<rhi::PipelineHandle, 16> pipelines_{};
+    std::array<Result<shader::Package>, 2> indirectFragmentPackages_;
+    std::array<rhi::ShaderHandle, 2> indirectFragmentShaders_{};
     rhi::Format colorFormat_ = rhi::Format::Undefined;
     rhi::Format depthFormat_ = rhi::Format::Undefined;
     rhi::ShaderHandle wireframeVertexShader_{};

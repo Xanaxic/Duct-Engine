@@ -45,7 +45,8 @@ class PostChain final {
                                       rhi::TextureHandle physicalizedSceneColor) -> Result<void>;
     [[nodiscard]] auto Build(frame_graph::Graph& frameGraph,
                              const render::ColorGraphBinding& sceneColor,
-                             const render::ColorGraphBinding& displayColor) -> Result<Image>;
+                             const render::ColorGraphBinding& displayColor,
+                             bool applyDisplayTransform = true) -> Result<Image>;
     [[nodiscard]] auto RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
         -> Result<void>;
     void DestroyResourcesOrFatal() noexcept;

@@ -4,6 +4,7 @@ layout(set = 0, binding = 0) uniform sampler2D u_sceneColor;
 
 layout(push_constant) uniform TonemapParams {
     float exposure;
+    uint applyDisplayTransform;
 } u_params;
 
 layout(location = 0) in vec2 v_uv;
@@ -19,7 +20,9 @@ vec3 aces_fitted(vec3 color) {
 }
 
 void main() {
-    vec3 hdr = texture(u_sceneColor, v_uv).rgb * u_params.exposure;
-    vec3 ldr = aces_fitted(max(hdr, vec3(0.0)));
+    vec3 inputColor = texture(u_sceneColor, v_uv).rgb;
+    vec3 ldr = u_params.applyDisplayTransform != 0u
+        ? aces_fitted(max(inputColor * u_params.exposure, vec3(0.0)))
+        : inputColor;
     out_color = vec4(ldr, 1.0);
 }
