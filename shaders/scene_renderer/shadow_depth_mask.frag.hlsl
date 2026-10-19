@@ -1,10 +1,4 @@
-cbuffer MaterialUniforms : register(b0, space1) {
-    float4 baseColorFactor;
-    float4 emissiveAndNormalScale;
-    float4 metallicRoughnessPadding;
-    float4 alphaParams;
-    float4 textureUvRows[10];
-};
+#include "material_uniforms.hlsli"
 Texture2D albedoTexture : register(t1, space1);
 SamplerState albedoSampler : register(s1, space1);
 struct PixelInput {

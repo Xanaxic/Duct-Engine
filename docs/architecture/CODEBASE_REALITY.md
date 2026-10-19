@@ -482,11 +482,13 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 Forward 支持显式开启的单方向光 4×1024 CSM；四个 Scene-owned shadow_depth_N pass 写独立 D32
 transient texture，scene_color/transparent 通过固定四元素 comparison sampler array 采样，默认关闭。
 透视使用 λ=.8 实用混合分割，正交均匀四级（允许负 near），覆盖上限为 min(cameraFar, shadowDistance)。
-shadowDistance 默认 100 m，按 view depth 在有效距离末尾 10% 淡出到受光。每级包围球含前一级
+shadowDistance 默认 100 m，按 view depth 淡出：有效 far>0 保持 90%～100% far，far≤0 用实际
+覆盖区间末尾 10%；这是跨零不连续的分段规则。每级包围球含前一级
 blend 段，半径按固定 1/16 世界单位向上取整；光源旋转仅由光方向决定、网格原点固定在世界原点，
 球心按 2r/1024 对齐。上游 z 边界来自本帧全部投影者的真实世界 AABB 与接收球，下游来自接收球。
 ShadowUniforms 为 336 B，包含各级 texelWorld/depthRange；法线偏移沿插值几何法线，深度偏移按
-texelWorld/depthRange 换算，相邻级分别处理；RecordShadow 只提交与本级正交盒相交的 caster。
+texelWorld/depthRange 换算，相邻级分别处理；GPU Prepare 前按四级盒剔除，只准备可见并集的资源，
+RecordShadow 只提交与本级正交盒相交的 caster，四级外的驻留项继续老化。
 Scene shading 的 IBL 按环境是否启用执行，掠射角 N·V 夹紧为零也保留环境光，不再出现由该分支
 突然关闭 IBL 引起的内拱黑带；Sponza 固定拱门机位在双后端、阴影开关两态有真实图像回归。
 DirectionalLight schema 3 偏移字段为 shadowDepthBias /

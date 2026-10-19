@@ -19,6 +19,7 @@
 #include "engine/rendering/render_core/frame_context.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_core/render_ids.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/rendering/shader_system/shader_library.h"
@@ -28,6 +29,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
@@ -40,6 +42,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -589,6 +592,241 @@ TEST(ForwardRenderPipeline, BeginFrameReleasesResidencyOfUnloadedMesh) {
 
     instance.Unwrap()->Shutdown();
     EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
+class ForwardProductTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
+        MountForwardPreviewResources(vfs, assets);
+        ASSERT_TRUE(jobs.Initialize({}).IsOk());
+        auto createdGpu = duct::gpu_runtime::Runtime::Create(
+            {.device = &device, .budgetProvider = [this] { return device.CaptureMemoryBudget(); }});
+        ASSERT_TRUE(createdGpu.IsOk());
+        gpu.emplace(std::move(createdGpu).Unwrap());
+        auto loaded = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+        ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+        library.emplace(std::move(loaded).Unwrap());
+        ASSERT_TRUE(
+            duct::tests::rendering::BootstrapPreviewSampleScene(world, scene, assets, resources)
+                .IsOk());
+        world.ForEachEntityWith<duct::scene::DirectionalLight>(
+            [](auto, auto& light) { light.castsShadow = true; });
+        auto createdSource =
+            MakeForwardSceneSource(world, scene, transforms, camera, jobs, vfs, assets, resources);
+        ASSERT_TRUE(createdSource.IsOk());
+        source = std::move(createdSource).Unwrap();
+        auto createdPipeline = CreateAllowNoEnvironmentPipeline(
+            MakeForwardDeviceServices(device, *gpu, assets, resources), *library, *source);
+        ASSERT_TRUE(createdPipeline.IsOk()) << createdPipeline.GetError().Message();
+        pipeline = std::move(createdPipeline).Unwrap();
+    }
+
+    void TearDown() override {
+        if (pipeline) {
+            pipeline->Shutdown();
+        }
+        EXPECT_TRUE(jobs.Shutdown().IsOk());
+    }
+
+    void Prepare() {
+        ASSERT_TRUE(CaptureForwardTestFrame(*source).IsOk());
+        ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
+        ASSERT_TRUE(pipeline
+                        ->SetFrameSettings({.serial = kForwardTestSerial,
+                                            .views = {{.outputId = {"test.swapchain"}}}})
+                        .IsOk());
+        const auto extracted =
+            pipeline->Extract({.snapshot = snapshot, .frameContext = frameContext});
+        ASSERT_TRUE(extracted.IsOk()) << duct::FormatError(extracted.GetError());
+    }
+
+    void End() {
+        ASSERT_TRUE(pipeline->EndFrame({.serial = kForwardTestSerial, .submitted = false}).IsOk());
+    }
+
+    duct::tests::rendering::MockDevice device;
+    duct::io::VFS vfs;
+    duct::resource::Registry resources{vfs};
+    duct::resource::AssetRegistry assets;
+    duct::ecs::World world;
+    duct::scene::World scene{world};
+    duct::scene::ComputeWorldTransforms transforms{world};
+    duct::camera::CameraSystem camera{world};
+    duct::jobs::JobSystem jobs;
+    std::optional<duct::gpu_runtime::Runtime> gpu;
+    std::optional<duct::shader::Library> library;
+    std::unique_ptr<duct::scene_renderer::RenderSceneSource> source;
+    std::unique_ptr<duct::render_pipeline_forward::PipelineInstance> pipeline;
+    duct::render::FrameSnapshot snapshot{.serial = kForwardTestSerial};
+    duct::render::FrameToken token;
+    duct::render::FrameContext frameContext;
+};
+
+TEST_F(ForwardProductTest, FourCascadeCullingPrecedesUploadAndAllowsUnusedResourcesToAge) {
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    const auto baseline = pipeline->GetFrameDiagnostics().residency.current;
+    ASSERT_NO_FATAL_FAILURE(End());
+    const duct::core::AssetId meshId{0x6101, 0}, materialId{0x6102, 0}, textureId{0x6103, 0};
+    std::vector<duct::resource::StaticMeshVertex> vertices{
+        {{0, 0, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+        {{1, 0, 0}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+        {{0, 1, 0}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}}};
+    ASSERT_TRUE(
+        resources
+            .RegisterLoaded<duct::resource::MeshResource>(
+                "/shadow/mesh", duct::resource::MeshResource(
+                                    std::move(vertices), std::vector<std::uint32_t>{0, 1, 2},
+                                    std::vector<duct::resource::MeshResource::SubMesh>{{0, 3, 0}}))
+            .IsOk());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(meshId, "/shadow/mesh",
+                           duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash())
+            .IsOk());
+    ASSERT_TRUE(resources
+                    .RegisterLoaded<duct::resource::TextureResource>(
+                        "/shadow/texture", duct::resource::TextureResource(
+                                               1, 1, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+                                               std::vector<std::byte>(4, std::byte{255})))
+                    .IsOk());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(textureId, "/shadow/texture",
+                           duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash())
+            .IsOk());
+    duct::resource::MaterialTextureSlots slots;
+    slots.baseColorMap.texture.assetId = textureId;
+    ASSERT_TRUE(resources
+                    .RegisterLoaded<duct::resource::MaterialResource>(
+                        "/shadow/material",
+                        duct::resource::MaterialResource({1, 1, 1, 1}, 0, 0.5F, 1, {}, slots))
+                    .IsOk());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(materialId, "/shadow/material",
+                           duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash())
+            .IsOk());
+    const auto entity = scene.CreateEntity().Unwrap();
+    auto& renderer = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    renderer.meshRef.assetId = meshId;
+    renderer.materials.resize(1);
+    renderer.materials[0].assetId = materialId;
+    duct::scene::Transform pose;
+    pose.position = {10000, 0, 0};
+    ASSERT_TRUE(scene.SetTransform(entity, pose).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    const auto cold = pipeline->GetFrameDiagnostics().residency.current;
+    EXPECT_EQ(cold.meshCount, baseline.meshCount);
+    EXPECT_EQ(cold.materialCount, baseline.materialCount);
+    EXPECT_EQ(cold.textureCount, baseline.textureCount);
+    ASSERT_NO_FATAL_FAILURE(End());
+    pose.position = {0.5F, 0, 0};
+    ASSERT_TRUE(scene.SetTransform(entity, pose).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    const auto populated = pipeline->GetFrameDiagnostics().residency.current;
+    EXPECT_EQ(populated.meshCount, baseline.meshCount + 1);
+    EXPECT_EQ(populated.materialCount, baseline.materialCount + 1);
+    EXPECT_EQ(populated.textureCount, baseline.textureCount + 1);
+    ASSERT_NO_FATAL_FAILURE(End());
+    pose.position = {10000, 0, 0};
+    ASSERT_TRUE(scene.SetTransform(entity, pose).IsOk());
+    duct::rhi::GpuMemoryBudgetSnapshot budget;
+    budget.heaps.push_back({.domain = duct::rhi::GpuMemoryDomain::DeviceLocal,
+                            .budgetClass = duct::rhi::GpuMemoryBudgetClass::Default,
+                            .usageBytes = 850,
+                            .budgetBytes = 1000,
+                            .budgetSupported = true});
+    device.SetMemoryBudgetSnapshot(budget);
+    EXPECT_EQ(gpu->CaptureMemoryBudgetSnapshot().pressureLevel,
+              duct::rhi::GpuMemoryPressureLevel::Warning);
+    for (std::uint64_t frame = 0; frame < duct::render_residency::kMinimumEvictionAgeFrames + 10;
+         ++frame) {
+        ASSERT_NO_FATAL_FAILURE(Prepare());
+        ASSERT_NO_FATAL_FAILURE(End());
+    }
+    const auto aged = pipeline->GetFrameDiagnostics().residency;
+    EXPECT_EQ(aged.current.meshCount, baseline.meshCount);
+    EXPECT_EQ(aged.current.materialCount, baseline.materialCount);
+    EXPECT_EQ(aged.current.textureCount, baseline.textureCount);
+    EXPECT_GE(aged.cumulative.evictionsPerformed, 3U);
+}
+
+TEST_F(ForwardProductTest, PassRecordingKeepsDrawingAndEndRenderingErrors) {
+    const duct::core::AssetId blendId{0x6201, 0};
+    ASSERT_TRUE(resources
+                    .RegisterLoaded<duct::resource::MaterialResource>(
+                        "/shadow/blend",
+                        duct::resource::MaterialResource({1, 1, 1, 0.5F}, 0, 0.5F, 1, {}, {},
+                                                         duct::resource::MaterialAlphaMode::Blend))
+                    .IsOk());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(blendId, "/shadow/blend",
+                           duct::resource::Traits<duct::resource::MaterialResource>::GetTypeHash())
+            .IsOk());
+    const auto entity = scene.CreateEntity().Unwrap();
+    auto& mesh = world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+    mesh.meshRef.assetId = duct::scene_renderer::kPreviewMeshAssetId;
+    mesh.materials.resize(1);
+    mesh.materials[0].assetId = blendId;
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    auto retirement =
+        device.IssueCompletedRetirementToken(duct::rhi::GpuQueueClass::Graphics, "pass_error_test");
+    ASSERT_TRUE(retirement.IsOk()) << retirement.GetError().Message();
+    auto presentation =
+        duct::tests::rendering::BeginPresentationFrame(device, device.PrimaryPresentationTarget());
+    ASSERT_TRUE(presentation.IsOk());
+    auto active = std::move(presentation).Unwrap();
+    struct AbortBatch {
+        duct::tests::rendering::MockDevice& device;
+        duct::rhi::PresentationBatch& batch;
+        ~AbortBatch() {
+            if (batch.IsValid()) {
+                EXPECT_TRUE(device.AbortPresentationBatch(std::move(batch)).IsOk());
+            }
+        }
+    } abortBatch{device, active.batch};
+    const auto frame = active.frame;
+    pipeline->SetFrameResourceContext(frame);
+    duct::frame_graph::Graph graph;
+    ASSERT_TRUE(pipeline
+                    ->BuildGraph({.snapshot = snapshot,
+                                  .frameGraph = graph,
+                                  .frameContext = frameContext,
+                                  .acquiredPresentationTargets = active.acquired})
+                    .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto physical = pipeline->PhysicalizeFrameGraph(graph, frame, retirement.Unwrap());
+    ASSERT_TRUE(physical.IsOk()) << duct::FormatError(physical.GetError());
+    // Four shadows precede scene color and transparency. Exercise each actual recording boundary.
+    for (const auto pass : {1U, 5U, 6U}) {
+        for (int failure = 0; failure < 4; ++failure) {
+            duct::tests::rendering::MockCommandList commands;
+            commands.failRenderingPass = pass;
+            commands.failBeginRendering = failure == 0;
+            commands.failSetViewport = failure == 1;
+            commands.failDrawIndexed = failure == 2;
+            commands.failEndRendering = failure != 0;
+            auto result = graph.Execute(device, commands, physical.Unwrap());
+            ASSERT_TRUE(result.IsErr());
+            EXPECT_EQ(commands.beginRenderingCount, pass);
+            EXPECT_EQ(commands.endRenderingCount, failure == 0 ? pass - 1 : pass);
+            const auto text = duct::FormatError(result.GetError());
+            EXPECT_NE(text.find(failure == 0   ? "mock BeginRendering failed"
+                                : failure == 1 ? "mock SetViewport failed"
+                                : failure == 2 ? "mock DrawIndexed failed"
+                                               : "mock EndRendering failed"),
+                      std::string::npos)
+                << text;
+            if (failure == 1 || failure == 2) {
+                EXPECT_NE(text.find("mock EndRendering failed"), std::string::npos) << text;
+            }
+        }
+    }
+    ASSERT_TRUE(pipeline->AbortPhysicalizedFrame(frame, retirement.Unwrap()).IsOk());
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+    ASSERT_NO_FATAL_FAILURE(End());
 }
 
 TEST(ForwardRenderPipeline, UploadFailureDoesNotPublishPreparedGeometry) {

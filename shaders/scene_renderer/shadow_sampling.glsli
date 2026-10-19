@@ -36,7 +36,9 @@ float SampleShadowCSM(vec3 worldPosition, vec3 geometricNormal, vec3 lightDirect
         float weight = clamp((depth - (end - band)) / band, 0.0, 1.0);
         if (weight > 0.0) shadow = mix(shadow, SampleCascade(cascade + 1, worldPosition, geometricNormal, cosine), weight);
     }
-    float fadeStart = shadows.splitDepth.w * (1.0 - shadows.offsetsBlend.w);
-    float fade = clamp((depth - fadeStart) / (shadows.splitDepth.w * shadows.offsetsBlend.w), 0.0, 1.0);
+    float fadeWidth = shadows.offsetsBlend.w * (shadows.splitDepth.w > 0.0
+        ? shadows.splitDepth.w : shadows.splitDepth.w - shadows.viewForwardNear.w);
+    float fadeStart = shadows.splitDepth.w - fadeWidth;
+    float fade = clamp((depth - fadeStart) / fadeWidth, 0.0, 1.0);
     return mix(shadow, 1.0, fade);
 }

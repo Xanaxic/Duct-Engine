@@ -221,9 +221,12 @@ auto SceneRenderer::OnUpdate(
                 return failSlot(std::move(matGetResult).TakeError());
             }
             const auto* material = &matGetResult.Unwrap().get();
-            for (const auto& texture : material->TextureRefs()) {
-                if (!requireLoadedTexture(texture.binding->texture, texture.slot)) {
-                    return std::nullopt;
+            // Culled BLEND submeshes have no color or shadow consumer this frame.
+            if (!culled || material->IsShadowCaster()) {
+                for (const auto& texture : material->TextureRefs()) {
+                    if (!requireLoadedTexture(texture.binding->texture, texture.slot)) {
+                        return std::nullopt;
+                    }
                 }
             }
             auto renderQueueResult = RenderQueueFromAlphaMode(material->GetAlphaMode());

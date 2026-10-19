@@ -8,13 +8,7 @@ layout(set = 0, binding = 0) uniform SceneFrameUniforms {
     uvec4 environmentFlags;
 } frame;
 
-layout(set = 1, binding = 0) uniform MaterialUniforms {
-    vec4 baseColorFactor;
-    vec4 emissiveAndNormalScale;
-    vec4 metallicRoughnessPadding;
-    vec4 alphaParams;
-    vec4 textureUvRows[10];
-} material;
+#include "material_uniforms.glsli"
 
 layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
 layout(set = 1, binding = 2) uniform sampler2D normalTexture;

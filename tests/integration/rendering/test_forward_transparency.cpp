@@ -217,12 +217,13 @@ BeginRuntimeFrame(duct::render::FrameLifecycle& lifecycle,
     return cancel;
 }
 
-[[nodiscard]] auto MakeQuadMesh(float left, float right, float bottom, float top) -> MeshResource {
+[[nodiscard]] auto MakeQuadMesh(float left, float right, float bottom, float top,
+                                float3 normal = {0, 0, 1}) -> MeshResource {
     std::vector<StaticMeshVertex> vertices = {
-        {{left, bottom, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
-        {{right, bottom, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
-        {{right, top, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
-        {{left, top, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        {{left, bottom, 0.0f}, normal, {0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        {{right, bottom, 0.0f}, normal, {1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        {{right, top, 0.0f}, normal, {1.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        {{left, top, 0.0f}, normal, {0.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
     };
     std::vector<std::uint32_t> indices = {0, 1, 2, 0, 2, 3};
     std::vector<MeshResource::SubMesh> subMeshes = {{0, 6, 0}};
@@ -240,9 +241,9 @@ void RegisterMesh(duct::resource::Registry& resources, duct::resource::AssetRegi
 
 void RegisterMaterial(duct::resource::Registry& resources, duct::resource::AssetRegistry& assets,
                       AssetId assetId, const char* path, float4 baseColor,
-                      MaterialAlphaMode alphaMode) {
+                      MaterialAlphaMode alphaMode, bool doubleSided = false) {
     MaterialResource material(baseColor, 0.0f, 1.0f, 1.0f, float3{0.0f, 0.0f, 0.0f},
-                              duct::resource::MaterialTextureSlots{}, alphaMode, 0.5f, false);
+                              duct::resource::MaterialTextureSlots{}, alphaMode, 0.5f, doubleSided);
     auto resourceResult = resources.RegisterLoaded<MaterialResource>(path, std::move(material));
     ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetError().Message();
     auto assetResult = assets.RegisterAsset(
@@ -2208,6 +2209,103 @@ TEST(ForwardShadow, TexelOffsetsRemainStableWhenCasterDepthRangeChanges) {
         EXPECT_NEAR(ReadPixel(after.Unwrap(), x, 64).r, ReadPixel(before.Unwrap(), x, 64).r, 2);
     }
     scene.runtime->Shutdown();
+}
+
+TEST(ForwardShadow, OrthographicDistanceFadeSupportsSignedCoverageEndpoints) {
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "Signed orthographic shadow fade",
+         .width = 128,
+         .height = 128,
+         .validationPolicy = duct::rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurfaceIntent});
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    auto& device = *setup.context.device;
+    validation.Arm(device, kBackend);
+    for (const auto endpoints : {std::pair{-100.0F, -1.0F}, std::pair{-100.0F, 0.0F},
+                                 std::pair{-0.01F, 0.001F}, std::pair{0.1F, 20.0F}}) {
+        const auto [nearDepth, farDepth] = endpoints;
+        SCOPED_TRACE(::testing::Message() << nearDepth << "," << farDepth);
+        // Non-positive view depths put the receiver behind the view origin. Face its
+        // authored normal and light toward that origin so the lit control has direct light.
+        const float normalZ = farDepth <= 0 ? -1.0F : 1.0F;
+        duct::tests::rendering::ForwardGpuScene scene;
+        const AssetId receiverMesh{0x5301, 0}, casterMesh{0x5302, 0}, material{0x5303, 0};
+        RegisterMesh(scene.resources, scene.assets, receiverMesh, "/shadow/receiver.mesh",
+                     MakeQuadMesh(-0.9F, 0.9F, -0.9F, 0.9F, {0, 0, normalZ}));
+        RegisterMesh(scene.resources, scene.assets, casterMesh, "/shadow/caster.mesh",
+                     MakeQuadMesh(0.2F, 0.65F, -0.25F, 0.25F, {0, 0, normalZ}));
+        RegisterMaterial(scene.resources, scene.assets, material, "/shadow/white.material",
+                         {1, 1, 1, 1}, MaterialAlphaMode::Opaque, true);
+        const auto receiver = scene.scene.CreateEntity().Unwrap();
+        const auto caster = scene.scene.CreateEntity().Unwrap();
+        for (const auto entity : {receiver, caster}) {
+            auto& mesh = scene.world.AddComponent<duct::scene::MeshRenderer>(entity).Unwrap().get();
+            mesh.meshRef.assetId = entity == receiver ? receiverMesh : casterMesh;
+            mesh.materials.resize(1);
+            mesh.materials[0].assetId = material;
+        }
+        const auto lightEntity = scene.scene.CreateEntity().Unwrap();
+        auto& light =
+            scene.world.AddComponent<duct::scene::DirectionalLight>(lightEntity).Unwrap().get();
+        duct::scene::Transform pose;
+        pose.rotation = duct::math::TryFromToRotation({0, 0, -1}, {0.8F, 0, normalZ}).Unwrap();
+        ASSERT_TRUE(scene.scene.SetTransform(lightEntity, pose).IsOk());
+        light.ambientStrength = 0.02F;
+        duct::render_runtime::CreateOptions options;
+        options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+        options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        ASSERT_TRUE(scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner).IsOk());
+        duct::scene::CameraView camera;
+        camera.hasActiveCamera = true;
+        camera.viewMatrix = float4x4::Identity();
+        camera.projectionMatrix = float4x4::Ortho(-1, 1, -1, 1, nearDepth, farDepth);
+        camera.viewProjectionMatrix = camera.projectionMatrix;
+        const std::vector<duct::render_runtime::ViewRequest> views{
+            {.outputId = {"forward_transparency.viewport"},
+             .camera = duct::render_runtime::ViewExternalCamera{camera},
+             .extent = {kCaptureWidth, kCaptureHeight}}};
+        const auto capture = [&]() {
+            return RenderAndReadViewport(*setup.context.platform, device,
+                                         setup.context.primaryPresentationTarget, *scene.runtime,
+                                         *scene.lifecycle, camera, {}, views);
+        };
+        const auto linear = [](int byte) {
+            const double y = byte / 255.0;
+            const double a = 2.51 - 2.43 * y;
+            const double b = 0.03 - 0.59 * y;
+            return (-b + std::sqrt(b * b + 4 * a * 0.14 * y)) / (2 * a);
+        };
+        const float width = 0.1F * (farDepth > 0 ? farDepth : farDepth - nearDepth);
+        for (const float weight : {0.0F, 0.5F, 0.999F}) {
+            const float depth = farDepth - width * (1 - weight);
+            pose = {};
+            pose.position.z = -depth;
+            ASSERT_TRUE(scene.scene.SetTransform(receiver, pose).IsOk());
+            pose.position.z += 0.6F * normalZ;
+            ASSERT_TRUE(scene.scene.SetTransform(caster, pose).IsOk());
+            light.intensity = 0;
+            light.castsShadow = false;
+            auto ambient = capture();
+            ASSERT_TRUE(ambient.IsOk()) << ambient.GetError().Message();
+            light.intensity = 2;
+            auto lit = capture();
+            ASSERT_TRUE(lit.IsOk()) << lit.GetError().Message();
+            light.castsShadow = true;
+            auto faded = capture();
+            ASSERT_TRUE(faded.IsOk()) << faded.GetError().Message();
+            const int ambientByte = ReadPixel(ambient.Unwrap(), 57, 64).r;
+            const int litByte = ReadPixel(lit.Unwrap(), 57, 64).r;
+            EXPECT_GT(litByte, ambientByte + 32);
+            const double expectedLinear =
+                linear(ambientByte) * (1 - weight) + linear(litByte) * weight;
+            const double mapped = 255 * expectedLinear * (2.51 * expectedLinear + 0.03) /
+                                  (expectedLinear * (2.43 * expectedLinear + 0.59) + 0.14);
+            EXPECT_NEAR(ReadPixel(faded.Unwrap(), 57, 64).r, mapped, 4) << "weight=" << weight;
+        }
+        ASSERT_TRUE(scene.Shutdown().IsOk());
+    }
 }
 
 TEST(ForwardShadow, OpaqueAndMaskedCastersDarkenReceiverWhileBlendAndDiscardedMaskDoNot) {

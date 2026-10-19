@@ -159,6 +159,41 @@ TEST(SceneRendererVisibility, CameraCulledOpaqueRemainsShadowCasterOnlyWhenReque
     EXPECT_TRUE(batch.GetShadowCasterBounds().empty());
 }
 
+TEST(SceneRendererVisibility, CulledBlendDoesNotRequireUnusedTextureButVisibleBlendDoes) {
+    SceneRendererVisFixture f;
+    duct::resource::MaterialTextureSlots slots;
+    slots.baseColorMap.texture.assetId = {94, 0}; // Authored dependency is not loaded.
+    duct::resource::MaterialResource material({1, 1, 1, 0.5F}, 0, 0.5F, 1, {}, slots,
+                                              duct::resource::MaterialAlphaMode::Blend);
+    const duct::core::AssetId materialId{93, 0};
+    ASSERT_TRUE(f.resources
+                    .RegisterLoaded<duct::resource::MaterialResource>("/materials/culled_blend",
+                                                                      std::move(material))
+                    .IsOk());
+    ASSERT_TRUE(f.assets
+                    .RegisterAsset(materialId, "/materials/culled_blend",
+                                   Traits<duct::resource::MaterialResource>::GetTypeHash())
+                    .IsOk());
+    f.world.TryGetComponent<duct::scene::MeshRenderer>(f.entity)->materials[0].assetId = materialId;
+    duct::scene_renderer::SceneRenderer renderer(f.world, f.resources, f.assets);
+    duct::scene_renderer::ViewCullingResult culling;
+    StampCulled(culling, f.entity, false);
+    for (const bool collectShadows : {false, true}) {
+        ASSERT_TRUE(renderer
+                        .OnUpdate(duct::tests::rendering::ViewFromWorld(f.world), culling, nullptr,
+                                  collectShadows)
+                        .IsOk());
+        EXPECT_TRUE(renderer.GetRenderItemBatch().GetItems().empty());
+        EXPECT_TRUE(renderer.GetRenderItemBatch().GetShadowCasterItems().empty());
+        EXPECT_EQ(renderer.GetFrameMetrics().hardResourceErrorCount, 0U);
+    }
+    StampCulled(culling, f.entity, true);
+    EXPECT_TRUE(
+        renderer.OnUpdate(duct::tests::rendering::ViewFromWorld(f.world), culling, nullptr, true)
+            .IsErr());
+    EXPECT_EQ(renderer.GetFrameMetrics().hardResourceErrorCount, 1U);
+}
+
 } // namespace
 
 TEST(SceneRendererVisibility, RecycledBatchStorageDoesNotMutateFrozenCopies) {

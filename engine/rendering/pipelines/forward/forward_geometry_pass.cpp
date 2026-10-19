@@ -410,19 +410,25 @@ auto GeometryPass::GetOrCreateShadowPipeline(bool masked, bool doubleSided,
 
 void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBounds,
                        const std::array<CascadeData, kShadowCascadeCount>& cascades) {
-    DUCT_ASSERT(draws.shadowCasters.size() == worldBounds.size(),
-                "Prepared shadow casters and extracted bounds must have the same order/count");
-    for (std::size_t cascade = 0; cascade < cascades.size(); ++cascade) {
-        auto& visible = draws.cascadeCasters[cascade];
+    draws.visibleShadowCasterIndices.clear();
+    for (auto& visible : draws.cascadeCasters) {
         visible.clear();
-        for (std::size_t caster = 0; caster < worldBounds.size(); ++caster) {
+    }
+    for (std::size_t caster = 0; caster < worldBounds.size(); ++caster) {
+        const auto preparedIndex = draws.visibleShadowCasterIndices.size();
+        bool visible = false;
+        for (std::size_t cascade = 0; cascade < cascades.size(); ++cascade) {
             // The orthographic shadow matrix maps its light-space box to XY [-1,1], Z [0,1].
             const auto bounds =
                 math::TransformAABB(cascades[cascade].shadowMatrix, worldBounds[caster]);
             if (bounds.max.x < -1 || bounds.min.x > 1 || bounds.max.y < -1 || bounds.min.y > 1 ||
                 bounds.max.z < 0 || bounds.min.z > 1)
                 continue;
-            visible.push_back(caster);
+            draws.cascadeCasters[cascade].push_back(preparedIndex);
+            visible = true;
+        }
+        if (visible) {
+            draws.visibleShadowCasterIndices.push_back(caster);
         }
     }
 }
@@ -538,9 +544,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
     draws.transparent.clear();
     draws.geometry.clear();
     draws.shadowCasters.clear();
-    for (auto& casters : draws.cascadeCasters)
-        casters.clear();
-    if (items.empty() && shadowCasters.empty()) {
+    if (items.empty() && draws.visibleShadowCasterIndices.empty()) {
         return Result<void>::Ok();
     }
 
@@ -666,8 +670,9 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         }
     }
 
-    for (const auto& caster : shadowCasters) {
-        DUCT_TRY(appendItem(caster, draws.shadowCasters));
+    for (const auto index : draws.visibleShadowCasterIndices) {
+        DUCT_ASSERT(index < shadowCasters.size(), "Shadow visibility must match extraction");
+        DUCT_TRY(appendItem(shadowCasters[index], draws.shadowCasters));
     }
 
     if (!transparentItems.empty()) {

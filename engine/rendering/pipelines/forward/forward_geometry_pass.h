@@ -76,11 +76,13 @@ struct GeometryDraws {
     std::vector<DrawCommand> alphaTest;
     std::vector<DrawCommand> transparent;
     std::vector<DrawCommand> shadowCasters;
+    std::vector<std::size_t> visibleShadowCasterIndices;
     std::array<std::vector<std::size_t>, kShadowCascadeCount> cascadeCasters;
     std::vector<IndexedGeometryRecord> geometry;
 };
 
-// Bounds correspond one-to-one with the extracted/prepared shadow caster sequence.
+// Cull extracted bounds before Prepare: only the union of visible casters may touch residency.
+// Cascade lists index prepared shadowCasters; visibleShadowCasterIndices indexes extraction.
 void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBounds,
                        const std::array<CascadeData, kShadowCascadeCount>& cascades);
 

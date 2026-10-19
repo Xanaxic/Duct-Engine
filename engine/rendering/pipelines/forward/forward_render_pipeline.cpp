@@ -33,6 +33,19 @@ constexpr std::uint32_t kRequiredPushConstantBytes = 64;
 constexpr std::uint32_t kRequiredBindGroups = 3;
 constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
 
+// Called exactly once after a successful BeginRendering, including failed draw/setup paths.
+[[nodiscard]] auto EndRendering(rhi::CommandList& commandList, Result<void> draw) -> Result<void> {
+    auto ended = commandList.EndRendering();
+    if (draw.IsErr()) {
+        auto error = std::move(draw).TakeError();
+        if (ended.IsErr()) {
+            error = std::move(error).WithRelated(std::move(ended).TakeError());
+        }
+        return Result<void>::Err(std::move(error));
+    }
+    return ended;
+}
+
 [[nodiscard]] auto ValidateOverlayPhase(render::OverlayPhase phase) noexcept -> bool {
     switch (phase) {
     case render::OverlayPhase::SceneColorBeforeTonemap:
@@ -470,6 +483,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         const auto items = view.camera.hasActiveCamera
                                ? frame.visibility.items.GetItems()
                                : std::span<const scene_renderer::RenderItem>{};
+        CullShadowCasters(view.draws,
+                          view.shadowsEnabled ? frame.visibility.items.GetShadowCasterBounds()
+                                              : std::span<const math::AABB>{},
+                          view.shadows.Cascades());
         auto geometry =
             geometry_->Prepare(view.draws, items, view.camera.viewMatrix, *device_.assetRegistry,
                                *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
@@ -480,10 +497,6 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
                                         "Forward geometry prepare failed");
-        }
-        if (view.shadowsEnabled) {
-            CullShadowCasters(view.draws, frame.visibility.items.GetShadowCasterBounds(),
-                              view.shadows.Cascades());
         }
         auto admission = Environment::ValidateAdmission(frame.scene.environment, environmentPolicy_,
                                                         frameDiagnostics_);
@@ -669,14 +682,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                             ctx.commandList, view.draws,
                             view.shadows.Cascades()[cascade].shadowMatrix, cascade);
                     }();
-                    auto end = ctx.commandList.EndRendering();
-                    if (draw.IsErr()) {
-                        auto error = std::move(draw).TakeError();
-                        if (end.IsErr())
-                            error = std::move(error).WithRelated(std::move(end).TakeError());
-                        return Result<void>::Err(std::move(error));
-                    }
-                    return end;
+                    return EndRendering(ctx.commandList, std::move(draw));
                 },
                 {.owner = profiler::Owner::Scene, .displayName = "Shadow depth " + suffix}));
             DUCT_TRY(builder.SetDepthAttachment(resource, rhi::LoadOp::Clear, rhi::StoreOp::Store));
@@ -734,24 +740,17 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 return renderBegin;
             }
 
-            auto failInPass = [&ctx](Result<void> r) -> Result<void> {
-                if (r.IsErr()) {
-                    (void)ctx.commandList.EndRendering();
-                }
-                return r;
-            };
-
             rhi::Viewport viewport{
                 0.0F, 0.0F, static_cast<float>(renderWidth), static_cast<float>(renderHeight),
                 0.0F, 1.0F};
             auto vpSet = ctx.commandList.SetViewport(viewport);
             if (vpSet.IsErr()) {
-                return failInPass(vpSet);
+                return EndRendering(ctx.commandList, vpSet);
             }
             rhi::ScissorRect scissor{0, 0, renderWidth, renderHeight};
             auto scSet = ctx.commandList.SetScissor(scissor);
             if (scSet.IsErr()) {
-                return failInPass(scSet);
+                return EndRendering(ctx.commandList, scSet);
             }
 
             if (const auto* wireframe = std::get_if<ViewWireframeShading>(&view.settings.shading)) {
@@ -759,17 +758,19 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     ctx.commandList, view.draws,
                     materialBindings_->FrameBindGroup(view.settings.outputId), wireframe->color);
                 if (geometryDraw.IsErr()) {
-                    return failInPass(geometryDraw);
+                    return EndRendering(ctx.commandList, geometryDraw);
                 }
-                return ctx.commandList.EndRendering();
+                return EndRendering(ctx.commandList, Result<void>::Ok());
             }
 
             const auto& preparedEnvironment = view.environment;
             if (!preparedEnvironment.bindGroup.IsValid()) {
-                return failInPass(Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "Forward environment bind group was not resolved before rendering",
-                    duct::ErrorSubsystem::Rendering));
+                return EndRendering(
+                    ctx.commandList,
+                    Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Forward environment bind group was not resolved before rendering",
+                        duct::ErrorSubsystem::Rendering));
             }
 
             if (preparedEnvironment.drawSkybox) {
@@ -777,7 +778,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     ctx.commandList, materialBindings_->FrameBindGroup(view.settings.outputId),
                     preparedEnvironment.bindGroup);
                 if (skyDraw.IsErr()) {
-                    return failInPass(skyDraw);
+                    return EndRendering(ctx.commandList, skyDraw);
                 }
             }
 
@@ -786,9 +787,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 materialBindings_->FrameBindGroup(view.settings.outputId),
                 preparedEnvironment.bindGroup, view.shadowBindGroup);
             if (geometryDraw.IsErr()) {
-                return failInPass(geometryDraw);
+                return EndRendering(ctx.commandList, geometryDraw);
             }
-            return ctx.commandList.EndRendering();
+            return EndRendering(ctx.commandList, Result<void>::Ok());
         },
         {.displayName = "Scene color"});
     if (scenePassResult.IsErr()) {
@@ -862,33 +863,29 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 if (renderBegin.IsErr()) {
                     return renderBegin;
                 }
-                auto failInPass = [&ctx](Result<void> r) -> Result<void> {
-                    if (r.IsErr()) {
-                        (void)ctx.commandList.EndRendering();
-                    }
-                    return r;
-                };
 
                 rhi::Viewport viewport{
                     0.0F, 0.0F, static_cast<float>(renderWidth), static_cast<float>(renderHeight),
                     0.0F, 1.0F};
                 auto vpSet = ctx.commandList.SetViewport(viewport);
                 if (vpSet.IsErr()) {
-                    return failInPass(vpSet);
+                    return EndRendering(ctx.commandList, vpSet);
                 }
                 rhi::ScissorRect scissor{0, 0, renderWidth, renderHeight};
                 auto scSet = ctx.commandList.SetScissor(scissor);
                 if (scSet.IsErr()) {
-                    return failInPass(scSet);
+                    return EndRendering(ctx.commandList, scSet);
                 }
 
                 const auto& preparedEnvironment = view.environment;
                 if (!preparedEnvironment.bindGroup.IsValid()) {
-                    return failInPass(Result<void>::Err(
-                        ErrorCode::InvalidData,
-                        "Forward environment bind group was not resolved before transparent "
-                        "rendering",
-                        duct::ErrorSubsystem::Rendering));
+                    return EndRendering(
+                        ctx.commandList,
+                        Result<void>::Err(
+                            ErrorCode::InvalidData,
+                            "Forward environment bind group was not resolved before transparent "
+                            "rendering",
+                            duct::ErrorSubsystem::Rendering));
                 }
 
                 auto transparentDraw = geometry_->RecordTransparent(
@@ -896,9 +893,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     materialBindings_->FrameBindGroup(view.settings.outputId),
                     preparedEnvironment.bindGroup, view.shadowBindGroup);
                 if (transparentDraw.IsErr()) {
-                    return failInPass(transparentDraw);
+                    return EndRendering(ctx.commandList, transparentDraw);
                 }
-                return ctx.commandList.EndRendering();
+                return EndRendering(ctx.commandList, Result<void>::Ok());
             },
             {.displayName = "Transparent"});
         if (transparentPassResult.IsErr()) {

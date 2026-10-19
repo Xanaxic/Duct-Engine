@@ -1,11 +1,6 @@
 #version 450
-layout(set = 1, binding = 0) uniform MaterialUniforms {
-    vec4 baseColorFactor;
-    vec4 emissiveAndNormalScale;
-    vec4 metallicRoughnessPadding;
-    vec4 alphaParams;
-    vec4 textureUvRows[10];
-} material;
+#extension GL_GOOGLE_include_directive : require
+#include "material_uniforms.glsli"
 layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
 layout(location = 0) in vec2 vUV;
 layout(location = 1) in vec2 vUV1;

@@ -8,6 +8,7 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
 - `scene.frag.glsl` -- Fragment shader: reads the full material UBO, material samplers, and environment set=2 data; evaluates Cook-Torrance GGX direct lighting plus active-environment irradiance/prefilter/BRDF LUT contribution.
 - `scene_shadowed.frag.glsl` / `scene_shadowed.frag.hlsl` -- Shadow-enabled scene variants; shared CSM sampling applies per-cascade texel offsets, cascade blending and distance fade to direct light.
 - `shadow_depth.vert.glsl` / `shadow_depth.vert.hlsl`, `shadow_depth_mask.frag.glsl` / `shadow_depth_mask.frag.hlsl` -- Depth-only opaque and alpha-mask caster shaders.
+- `material_uniforms.glsli` / `material_uniforms.hlsli` -- Shared 224-byte material declaration for scene shading and MASK depth; pass-specific texture declarations remain at each entry.
 - `skybox.vert.glsl` -- Fullscreen triangle vertex shader: reconstructs world-space view directions from `inverseViewProjection`.
 - `skybox.frag.glsl` -- Fragment shader: samples the active environment cubemap from set=2 binding 1.
 

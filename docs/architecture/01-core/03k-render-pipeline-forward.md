@@ -79,7 +79,8 @@ KHR_materials_transmission 不支持，导入通过 sidecar warning 明确报告
   RenderItemBatch 随本帧 caster 列表发布各 submesh 经 worldFromLocal 变换的真实世界 AABB；
   light-space 上游边界取这些包围盒与接收球的更上游者，下游边界取接收球下游端，
   不再使用固定上游距离。无 caster 时用接收球自身 z 范围。
-  Prepare 后按每级实际正交盒剔除 caster 的世界 AABB，分别保留 draw 索引；RecordShadow 只提交
+  GPU Prepare 前按每级实际正交盒剔除 caster 的世界 AABB，仅给各级可见集合的并集上传和 touch
+  mesh/material/texture，级内索引映射到该并集；四级之外的驻留资源可以正常老化。RecordShadow 只提交
   本级列表，保留盒边界相交项，下一帧重建列表，不复用旧视图的可见性。
 - OPAQUE 深度 PSO 无 fragment；MASK 保留 albedo UV0/1、变换、base factor、vertex alpha 和 cutoff。
   cull/front-face 延续材质双面与镜像世界矩阵规则。阴影只调制直接光，IBL/ambient/emissive 不变。
@@ -88,7 +89,9 @@ KHR_materials_transmission 不支持，导入通过 sidecar warning 明确报告
   关闭时仍使用原 `standard_pbr` shader/layout。
   原 FrameUniforms ABI 保持 192 B。ShadowUniforms 为 336 B：4×matrix（0）、splits（256）、
   texelWorld（272）、depthRange（288）、view-forward/near（304）、depth/normal/blend/distance-fade（320）。
-  有效阴影距离末尾 10% 线性淡出到受光（100 m 时 90–100 m）；距离以外按受光处理。
+  有效 far>0 时在 90%～100% far 线性淡出（100 m 时 90–100 m）；far≤0 时用实际覆盖
+  `[near, far]` 的末尾 10%，宽度 `0.1*(far-near)`，起点 `far-width`。例如 [-100,-1]
+  在 -10.9～-1 淡出，far=0 不零除。保留正 far 外观的分段规则跨零不连续；范围外按受光处理。
   Shadow group 位于 set/space 3：UBO 0、
   comparison sampler array 1/count 4；scene model push 在 D3D12 space 4。
 - MaterialBindings 按 OutputId × 实际 RHI frameSlot 持有 shadow UBO/bind group，在该 slot 退休并

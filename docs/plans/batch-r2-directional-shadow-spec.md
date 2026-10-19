@@ -58,9 +58,12 @@ $$
 
 正交相机采用均匀四级分割，覆盖 near 到上述有效 far，包括 near 为零或负数的情况；
 不把正交裁剪区间套入要求 near>0 的对数公式。透视相机仍使用上述 λ=0.8 混合分割。
-有效区间为空时不生成阴影 pass。末尾 10% 有效距离线性淡出到受光：100 m 时为 90–100 m；
-淡出和选级都使用沿相机前方的 view depth：`mix(shadow, 1, saturate((depth - 0.9D)/(0.1D)))`，
-其中 D 为有效距离，不使用到相机的直线距离。范围外像素按受光处理。near=.1、cameraFar=1000、shadowDistance=100 时
+有效区间为空时不生成阴影 pass。有效 far>0 保留 `0.9*far`～`far` 淡出；far≤0 用实际覆盖
+端点 `[near, far]` 的末尾 10%：`width=0.1*(far-near)`、`start=far-width`。
+例如 [-100,-1] 在 -10.9～-1 淡出，far=0 也不零除。两种情况统一计算
+`mix(shadow, 1, saturate((depth-start)/width))`；这里保留正 far 外观，跨零处不连续。
+淡出和选级都使用沿相机前方的 view depth，不使用到相机的直线距离；范围外像素按受光处理。
+near=.1、cameraFar=1000、shadowDistance=100 时
 第 0 级 split 约 5.465 m；shadowDistance 大于 cameraFar 时以 cameraFar 为准。
 
 ### 2.3 投影范围

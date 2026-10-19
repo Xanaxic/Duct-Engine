@@ -134,7 +134,6 @@ TEST(CascadedShadows, DistanceLimitsCoverageAndNearCascadeResolution) {
 
 TEST(CascadedShadows, EachDrawListExcludesCastersOutsideItsOrthographicBox) {
     render_pipeline_forward::GeometryDraws draws;
-    draws.shadowCasters.resize(3);
     const std::array bounds{math::AABB{{-0.5F, -0.5F, 0.2F}, {0.5F, 0.5F, 0.8F}},
                             math::AABB{{9.5F, -0.5F, 0.2F}, {10.5F, 0.5F, 0.8F}},
                             math::AABB{{-0.5F, -0.5F, -2}, {0.5F, 0.5F, -1}}};
@@ -143,15 +142,32 @@ TEST(CascadedShadows, EachDrawListExcludesCastersOutsideItsOrthographicBox) {
     cascades[2].shadowMatrix.m[3][2] = 2;
     cascades[3].shadowMatrix.m[3][1] = -10;
     render_pipeline_forward::CullShadowCasters(draws, bounds, cascades);
+    EXPECT_EQ(draws.visibleShadowCasterIndices, (std::vector<std::size_t>{0, 1, 2}));
     EXPECT_EQ(draws.cascadeCasters[0], (std::vector<std::size_t>{0}));
     EXPECT_EQ(draws.cascadeCasters[1], (std::vector<std::size_t>{1}));
     EXPECT_EQ(draws.cascadeCasters[2], (std::vector<std::size_t>{2}));
     EXPECT_TRUE(draws.cascadeCasters[3].empty());
     // A subsequent frame does not retain indices from the previous view.
-    draws.shadowCasters.clear();
     render_pipeline_forward::CullShadowCasters(draws, {}, cascades);
+    EXPECT_TRUE(draws.visibleShadowCasterIndices.empty());
     for (const auto& list : draws.cascadeCasters)
         EXPECT_TRUE(list.empty());
+}
+
+TEST(CascadedShadows, PreparedCasterUnionKeepsIndicesAfterDiscardingSourceEntries) {
+    render_pipeline_forward::GeometryDraws draws;
+    const std::array bounds{math::AABB{{99, 99, 0}, {100, 100, 1}},
+                            math::AABB{{-0.5F, -0.5F, 0.2F}, {0.5F, 0.5F, 0.8F}},
+                            math::AABB{{99, 99, 0}, {100, 100, 1}},
+                            math::AABB{{4.5F, -0.5F, 0.2F}, {5.5F, 0.5F, 0.8F}}};
+    std::array<render_pipeline_forward::CascadeData, 4> cascades;
+    cascades[1].shadowMatrix.m[3][0] = -5;
+    render_pipeline_forward::CullShadowCasters(draws, bounds, cascades);
+    EXPECT_EQ(draws.visibleShadowCasterIndices, (std::vector<std::size_t>{1, 3}));
+    EXPECT_EQ(draws.cascadeCasters[0], (std::vector<std::size_t>{0}));
+    EXPECT_EQ(draws.cascadeCasters[1], (std::vector<std::size_t>{1}));
+    EXPECT_EQ(draws.cascadeCasters[2], (std::vector<std::size_t>{0}));
+    EXPECT_EQ(draws.cascadeCasters[3], (std::vector<std::size_t>{0}));
 }
 
 TEST(CascadedShadows, UpstreamCasterBoundsExtendOnlyDepthCoverage) {

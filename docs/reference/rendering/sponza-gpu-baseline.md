@@ -470,3 +470,38 @@ Application 真实入口、Sponza/环境资源、FOV45°、near=.1、far=1000、
 对照：内拱黑带来自掠射角关闭环境光的错误，与阴影偏移及 XY 越界无关。双后端真实 Sponza 回归
 覆盖阴影开关两态。默认1/1消除天井墙面0/0的条纹；4/4不作为默认值。32张原图和15张对照图
 保留在 `final-corrections/captures/` 与 `comparisons/`，人工连续运动、接触处质量及UI手感仍待验收。
+
+## 阴影可见集驻留配对复测（2026-10-19）
+
+起点 main `d2c99f21` 上的未提交审查修正。四级盒剔除移至 GPU 驻留准备之前，只准备颜色可见项
+和阴影可见并集；正 far 淡出外观保持，补齐非正 far 的正交区间规则。材质 uniform 声明在各 shader
+语言内共享。shadowDistance=100 m、λ=.8、偏移1/1 texel、四张1024² D32 与4-tap PCF不变。
+
+沿用 `build/verification/r2-directional-shadow/run-budgets.ps1` 和 `summarize-budgets.py`，
+没有改路线、场景/环境、分辨率、统计或预算。RTX 5060 Ti，当前 Windows 驱动版本
+32.0.16.1656；Debug GPU 预设，Application 真实入口，validation off、Immediate present、无锁频。
+编译和其他 GPU 回归结束后，十二次依次运行，每次120帧预热、600帧测量；同一当前EXE只切换
+`--shadows off/on`。测试进程隔离本机第三方隐式 Vulkan layer，没有改系统环境。
+
+十二次退出码均为0，每份CSV恰有600个连续帧号，有限非负耗时、四个shadow pass的有无及
+逐帧计时合计残差小于1e-7 ms的检查全部通过。证据：
+`build/verification/review-directional-light/budgets/` 的原始CSV、启动参数/退出码、
+`budget-summary.json` 和 `budget-tables.md`。单位ms，Shadow sum为逐帧四级合计后统计。
+
+| Backend | Resolution | Shadow sum avg / P99 | Scene off → on avg | Scene delta | Added avg | GPU on avg / P99 | Budget |
+|---|---|---:|---:|---:|---:|---:|---|
+| Vulkan | 1920×1080 | 0.080357 / 0.105664 | 0.182798 → 0.153848 | -0.028950 | 0.051407 | 0.253829 / 0.284416 | PASS |
+| Vulkan | 2560×1440 | 0.102548 / 0.121056 | 0.244467 → 0.214084 | -0.030383 | 0.072165 | 0.371618 / 0.566848 | PASS |
+| Vulkan | 3840×2160 | 0.113644 / 0.127872 | 0.424990 → 0.426318 | 0.001328 | 0.114972 | 0.714410 / 0.892128 | PASS |
+| D3D12 | 1920×1080 | 0.096600 / 0.130112 | 0.176456 → 0.173671 | -0.002785 | 0.093814 | 0.289780 / 0.334496 | PASS |
+| D3D12 | 2560×1440 | 0.106077 / 0.139936 | 0.239745 → 0.247357 | 0.007612 | 0.113689 | 0.394027 / 0.558976 | PASS |
+| D3D12 | 3840×2160 | 0.110414 / 0.151168 | 0.444183 → 0.455450 | 0.011267 | 0.121680 | 0.735228 / 0.956640 | PASS |
+
+六组的shadow、scene增量与新增合计均满足原预算；负增量按零处理时结论也不变。
+负增量不解释为阴影加速，不把不同阶段独立启动、缓存和动态频率造成的均值差归因于本次修正。
+四级外资源不上传和离开后正常老化，由真实Forward产品路径的资源计数/压力回归证明；
+本表的Sponza预算不能替代该边界验证，也没有关闭tonemap原有跟踪项。
+
+本轮完整验证记录见 `build/verification/review-directional-light/verification.md`。
+严格GPU门禁的24个real-model golden用例缺少已验收基线，实际图已保留，未自动接受为expected；
+本表只证明配对性能预算，不证明该视觉门禁已经通过。
