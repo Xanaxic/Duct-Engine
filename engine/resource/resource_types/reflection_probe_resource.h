@@ -29,10 +29,10 @@ struct ReflectionProbeResourceDesc {
     std::uint32_t size = 0;
     std::uint32_t mipLevels = 0;
     // RGBA16F, +X,-X,+Y,-Y,+Z,-Z, face-major complete mip chains through 1x1.
-    std::vector<std::byte> pixels;
+    std::vector<std::byte> pixels{};
     core::AssetId sourceScene{};
-    std::string sourceSceneRevision;
-    std::vector<core::AssetId> sourceAssets;
+    std::string sourceSceneRevision{};
+    std::vector<core::AssetId> sourceAssets{};
 };
 
 class ReflectionProbeResource : public Resource {

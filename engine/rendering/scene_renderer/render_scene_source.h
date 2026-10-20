@@ -79,6 +79,8 @@ struct RenderSceneCaptureRequest {
     RenderSceneCameraInput camera{};
     std::optional<RenderSceneEnvironmentFallback> environmentFallback{};
     std::span<const core::SceneEntityId> hiddenSceneEntityIds{};
+    bool captureReflectionRadiance = false;
+    std::shared_ptr<const std::vector<RenderReflectionProbe>> reflectionPreview;
 };
 
 class RenderSceneSource {

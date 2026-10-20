@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/render_runtime/
 group: renderer
 cmake_targets: [duct_render_runtime]
-depends_on: [core, rendering-rhi, render-core, scene, scene-renderer]
+depends_on: [core, rendering-rhi, render-core, scene, scene-renderer, gpu-runtime, render-assets]
 depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
@@ -225,3 +225,28 @@ ClearOverlayPasses returns Result and shares ConfigureOverlayPasses admission. A
 both; prior submitted frames drain through FrameLifecycle before replacement. FrameGraph
 retains callback owners through Reset/destruction for CPU recording lifetime. That retention is
 separate from GPU retirement. Terminal renderer Shutdown remains distinct from normal reconfiguration.
+
+## Linear HDR cube capture
+
+`HdrCubeCapture` is an owner-thread rendering service. It attaches a caller-owned frozen world,
+requests one 90-degree Capture output per frame through the same Forward provider, and appends a
+FrameGraph copy of this frame's RGBA16F SceneColor before tonemap. Local reflections and overlays
+are excluded by `captureReflectionRadiance`; viewport background visibility is not baked UI.
+Cube face/row orientation is shared with `render_assets::CubeRadiance`.
+Clear/sky-only faces with no visible meshes are valid capture input; readback still rejects
+failed outputs and any skipped source resources. The ordinary OutputContent completeness
+classification is unchanged.
+
+After graph construction call AppendReadback; after every submit/abort call FinishFrame with the
+actual GPU token or nullopt. Poll maps only retired buffers through GPU Runtime readback tickets.
+Cancel stops new views but retains submitted work; Shutdown drains those frame slots before
+DetachWorld and before the frozen world, runtime or device is destroyed. Untrackable submission
+must be reported separately and follows the RHI terminal-safety independent-idle teardown contract.
+
+ViewRequest's nullable immutable `reflectionPreview` is a product-owned complete set. Null uses
+ordinary authored references. Scene extraction still validates explicit authored references;
+capture ignores preview input. The frame retains the snapshot owner. Forward uploads every member,
+including those outside this view's K candidates, in its existing residency transaction. Product
+owners must check freshness before submission, accept a whole generation only at frame boundaries,
+and retain old CPU versions through their last GPU token. DomainSession automatic scheduling and
+menus are not wired by this service.

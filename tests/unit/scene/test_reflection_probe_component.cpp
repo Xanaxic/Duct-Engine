@@ -7,6 +7,7 @@
 #include "engine/serialization/binary_writer.h"
 
 #include <gtest/gtest.h>
+#include <limits>
 
 using namespace duct;
 
@@ -14,9 +15,7 @@ TEST(ReflectionProbeComponent, DefaultsAreWorldMetersAndNotBaked) {
     const scene::ReflectionProbe probe;
     EXPECT_TRUE(probe.reflection.IsNull());
     EXPECT_EQ(probe.priority, 0);
-    EXPECT_FLOAT_EQ(probe.capturePosition.x, 0);
-    EXPECT_FLOAT_EQ(probe.boxMin.x, -1);
-    EXPECT_FLOAT_EQ(probe.boxMax.x, 1);
+    EXPECT_FLOAT_EQ(probe.captureOffset.x, 0);
     EXPECT_FLOAT_EQ(probe.blendDistance, .5F);
 }
 
@@ -27,9 +26,7 @@ TEST(ReflectionProbeComponent, SceneRoundTripAndClonePreserveAuthorDataButNotRes
     auto created = scene.CreateEntity();
     ASSERT_TRUE(created.IsOk());
     scene::ReflectionProbe original;
-    original.capturePosition = {1, 2, 3};
-    original.boxMin = {-4, -5, -6};
-    original.boxMax = {4, 5, 6};
+    original.captureOffset = {1, 2, 3};
     original.priority = 23;
     original.blendDistance = .125F;
     original.reflection.assetId = {0x71, 5};
@@ -46,9 +43,7 @@ TEST(ReflectionProbeComponent, SceneRoundTripAndClonePreserveAuthorDataButNotRes
     loadedEcs.ForEachEntityWith<scene::ReflectionProbe>([&](auto, const auto& probe) {
         ++count;
         EXPECT_EQ(probe.priority, 23);
-        EXPECT_FLOAT_EQ(probe.capturePosition.z, 3);
-        EXPECT_FLOAT_EQ(probe.boxMin.y, -5);
-        EXPECT_FLOAT_EQ(probe.boxMax.z, 6);
+        EXPECT_FLOAT_EQ(probe.captureOffset.z, 3);
         EXPECT_FLOAT_EQ(probe.blendDistance, .125F);
         EXPECT_EQ(probe.reflection.assetId, original.reflection.assetId);
         EXPECT_TRUE(probe.reflection.GetCachedHandle().IsNull());
@@ -66,4 +61,41 @@ TEST(ReflectionProbeComponent, SceneRoundTripAndClonePreserveAuthorDataButNotRes
         EXPECT_EQ(probe.priority, 23);
     });
     EXPECT_EQ(count, 1);
+}
+
+TEST(ReflectionProbeVolume, ParentAndSignedScaleSetWorldAxisLengthsWithoutRotatingOffset) {
+    scene::ReflectionProbe probe;
+    probe.captureOffset = {1, 0, 0};
+    const auto parent = math::float4x4::TRS({7, 8, 9}, math::Quat::Identity(), {2, 2, 2});
+    const auto child =
+        math::float4x4::TRS({}, math::TryFromToRotation({1, 0, 0}, {0, 0, 1}).Unwrap(), {-4, 6, 8});
+    const auto volume = scene::ComputeReflectionProbeVolume(probe, {.matrix = parent * child});
+    EXPECT_EQ(volume.invalid, scene::ReflectionProbeInvalidReason::None);
+    EXPECT_FLOAT_EQ(volume.capturePosition.x, 8);
+    EXPECT_FLOAT_EQ(volume.capturePosition.y, 8);
+    EXPECT_NEAR(volume.bounds.min.x, 3, .0001F);
+    EXPECT_NEAR(volume.bounds.max.x, 11, .0001F);
+    EXPECT_NEAR(volume.bounds.min.y, 2, .0001F);
+    EXPECT_NEAR(volume.bounds.max.z, 17, .0001F);
+}
+
+TEST(ReflectionProbeVolume, EditingInvalidityAndInclusiveCaptureBoundaryAreNormalData) {
+    scene::ReflectionProbe probe;
+    probe.captureOffset = {.5F, 0, 0};
+    EXPECT_EQ(scene::ComputeReflectionProbeVolume(probe, {}).invalid,
+              scene::ReflectionProbeInvalidReason::None);
+    probe.captureOffset.x = .501F;
+    EXPECT_EQ(scene::ComputeReflectionProbeVolume(probe, {}).invalid,
+              scene::ReflectionProbeInvalidReason::CaptureOutside);
+    probe.captureOffset = {};
+    EXPECT_EQ(scene::ComputeReflectionProbeVolume(
+                  probe, {.matrix = math::float4x4::TRS({}, math::Quat::Identity(), {0, 1, 1})})
+                  .invalid,
+              scene::ReflectionProbeInvalidReason::BoxSize);
+    probe.blendDistance = -1;
+    EXPECT_EQ(scene::ComputeReflectionProbeVolume(probe, {}).invalid,
+              scene::ReflectionProbeInvalidReason::InvalidValue);
+    probe.blendDistance = std::numeric_limits<float>::infinity();
+    EXPECT_EQ(scene::ComputeReflectionProbeVolume(probe, {}).invalid,
+              scene::ReflectionProbeInvalidReason::InvalidValue);
 }

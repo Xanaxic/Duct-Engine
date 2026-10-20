@@ -115,6 +115,41 @@ TEST(ReflectionProbes, UnassignedIsNotBakedButAssignedMissingAndCorruptAssetsFai
     EXPECT_TRUE(scene_renderer::ExtractReflectionProbes(world, assets, resources).IsErr());
 }
 
+TEST(ReflectionProbes, InvalidAuthorVolumeSkipsOnlyItsOwnBakedProbe) {
+    ecs::World world;
+    resource::AssetRegistry assets;
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    const core::AssetId id{0x421, 1};
+    auto fixture = tests::ReadReflectionProbeFixture("red.ductreflection");
+    ASSERT_TRUE(fixture.IsOk());
+    ASSERT_TRUE(resources.RegisterLoaded("/reflection/red", std::move(fixture).Unwrap()).IsOk());
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(id, "/reflection/red",
+                           resource::Traits<resource::ReflectionProbeResource>::GetTypeHash())
+            .IsOk());
+    for (std::uint64_t i = 1; i <= 2; ++i) {
+        const auto entity = world.CreateEntity();
+        ASSERT_TRUE(world.AddComponent<scene::SceneId>(entity, scene::SceneId{{0x52, i}}).IsOk());
+        ASSERT_TRUE(world
+                        .AddComponent<scene::LocalToWorld>(
+                            entity, scene::LocalToWorld{.matrix = math::float4x4::TRS(
+                                                            {}, math::Quat::Identity(),
+                                                            i == 1 ? math::float3{0, 1, 1}
+                                                                   : math::float3{1, 1, 1})})
+                        .IsOk());
+        ASSERT_TRUE(world
+                        .AddComponent<scene::ReflectionProbe>(
+                            entity, scene::ReflectionProbe{.reflection = {.assetId = id}})
+                        .IsOk());
+    }
+    const auto extracted = scene_renderer::ExtractReflectionProbes(world, assets, resources);
+    ASSERT_TRUE(extracted.IsOk()) << extracted.GetError().Message();
+    ASSERT_EQ(extracted.Unwrap().size(), 1U);
+    EXPECT_EQ(extracted.Unwrap()[0].sceneEntity, (core::SceneEntityId{0x52, 2}));
+}
+
 // Compile the actual shader selection/parallax code as C++, not a second selector used to
 // manufacture expected pixels. Only shader vector swizzles/UBO reads need this test adapter.
 namespace shader_math {

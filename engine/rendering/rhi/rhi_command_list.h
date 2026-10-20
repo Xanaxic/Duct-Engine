@@ -503,6 +503,14 @@ class CommandList {
                                      std::uint32_t srcRowPitchBytes, TextureHandle dst,
                                      const TextureCopyRegion& dstRegion) -> Result<void> = 0;
 
+    // Record a complete, single-mip/layer 2D color image into a readback buffer at offset zero.
+    // Never submits or waits; FrameGraph declares CopySrc/CopyDst. Pitch is explicit bytes.
+    virtual auto CopyTextureToBuffer(TextureHandle, BufferHandle, std::uint32_t) -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Command list does not support texture readback",
+                                 ErrorSubsystem::Rendering);
+    }
+
     // Bind a graphics pipeline.
     virtual auto SetPipeline(PipelineHandle pipeline) -> Result<void> = 0;
 

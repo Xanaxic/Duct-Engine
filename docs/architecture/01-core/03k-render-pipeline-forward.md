@@ -350,3 +350,10 @@ systems and storage belong to each WorldId; Forward consumes published frame val
 without borrowing the ECS world. Detaching a world invalidates pipeline inputs before its owner may
 destroy it. Shared residency and upload ownership do not change. No-active-game-camera frames contain
 no geometry; Lit may still draw an admitted environment sky, while Wireframe retains its clear color.
+
+Reflection capture views use the ordinary Forward scene/lighting and pre-tonemap HDR SceneColor,
+but skip local-probe extraction and all editor overlay passes. Normal view behavior is unchanged.
+An immutable product reflection preview is uploaded as a whole set through the existing residency
+transaction before its view can submit; failed preparation leaves the previous accepted generation
+available to the product owner. Capture/readback scheduling belongs to render runtime; progressive
+CPU work, stale checks, preview replacement and final asset transactions belong to editor-app.

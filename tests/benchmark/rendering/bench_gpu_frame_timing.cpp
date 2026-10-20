@@ -104,6 +104,8 @@ struct Options {
     bool shadows = false;
     bool localReflections = false;
     bool pairedReflections = false;
+    bool overlappingReflections = false;
+    std::filesystem::path reflectionAssets;
     bool cpuWork = false;
     bool cpuScopes = false;
     std::uint32_t width = 1920;
@@ -143,6 +145,14 @@ auto ParseOptions(int argc, char** argv) -> Result<Options> {
             }
             result.localReflections = value == "two-boxes";
             result.pairedReflections = value == "abba";
+        } else if (key == "--reflection-layout") {
+            if (value != "split" && value != "overlap")
+                return Result<Options>::Err(ErrorCode::InvalidData,
+                                            "--reflection-layout requires split or overlap",
+                                            ErrorSubsystem::Rendering);
+            result.overlappingReflections = value == "overlap";
+        } else if (key == "--reflection-assets") {
+            result.reflectionAssets = value;
         } else if (key == "--cpu-work") {
             if (value != "on" && value != "off") {
                 return Result<Options>::Err(ErrorCode::InvalidData, "--cpu-work requires on or off",
@@ -348,11 +358,28 @@ auto PopulateScene(app::EngineContext& context, const Content& content,
 }
 
 auto AddReflectionBoxes(app::EngineContext& context, const Content& content,
-                        SceneServices& services) -> Result<void> {
-    const auto extent = content.radius / 3.0F;
+                        SceneServices& services, const Options& options) -> Result<void> {
+    const auto extent = options.overlappingReflections ? content.radius * 2 : content.radius / 3.0F;
     for (std::uint64_t i = 0; i < 2; ++i) {
-        DUCT_TRY_ASSIGN(auto cube, tests::ReadReflectionProbeFixture(
-                                       i == 0 ? "red.ductreflection" : "green.ductreflection"));
+        auto read = [&]() -> Result<resource::ReflectionProbeResource> {
+            if (options.reflectionAssets.empty())
+                return tests::ReadReflectionProbeFixture(i == 0 ? "red.ductreflection"
+                                                                : "green.ductreflection");
+            const auto source =
+                options.reflectionAssets / ("reflection_" + std::to_string(i) + ".ductreflection");
+            std::ifstream input(source, std::ios::binary);
+            if (!input)
+                return Result<resource::ReflectionProbeResource>::Err(
+                    ErrorCode::FileNotFound,
+                    "Cannot read reflection benchmark asset: " + source.string(),
+                    ErrorSubsystem::Resource);
+            const std::string bytes{std::istreambuf_iterator<char>{input}, {}};
+            return resource::Traits<resource::ReflectionProbeResource>::LoadFromBytes(
+                std::as_bytes(std::span{bytes.data(), bytes.size()}));
+        };
+        DUCT_TRY_ASSIGN(auto cube, read());
+        std::cout << "Reflection cube " << i << ": " << cube.GetDesc().size << "x"
+                  << cube.GetDesc().size << " mips=" << cube.GetDesc().mipLevels << '\n';
         const auto path = "/benchmark/reflection_" + std::to_string(i) + ".ductreflection";
         DUCT_TRY_ASSIGN([[maybe_unused]] auto handle,
                         context.resourceRegistry->RegisterLoaded<resource::ReflectionProbeResource>(
@@ -364,14 +391,17 @@ auto AddReflectionBoxes(app::EngineContext& context, const Content& content,
         DUCT_TRY_ASSIGN(auto component,
                         context.world->AddComponent<scene::ReflectionProbe>(entity));
         auto& probe = component.get();
-        probe.boxMin = content.center - math::float3{extent, extent, extent};
-        probe.boxMax = content.center + math::float3{extent, extent, extent};
-        if (i == 0)
-            probe.boxMax.x = content.center.x;
-        else
-            probe.boxMin.x = content.center.x;
-        probe.capturePosition = (probe.boxMin + probe.boxMax) * .5F;
-        probe.blendDistance = extent * .1F;
+        auto boxMin = content.center - math::float3{extent, extent, extent};
+        auto boxMax = content.center + math::float3{extent, extent, extent};
+        if (!options.overlappingReflections) {
+            if (i == 0)
+                boxMax.x = content.center.x;
+            else
+                boxMin.x = content.center.x;
+        }
+        DUCT_TRY(context.sceneWorld->SetTransform(
+            entity, {.position = (boxMin + boxMax) * .5F, .scale = boxMax - boxMin}));
+        probe.blendDistance = options.overlappingReflections ? extent * 4 : extent * .1F;
         probe.reflection.assetId = id;
         services.reflectionEntities[i] = entity;
         services.reflectionSettings[i] = probe;
@@ -468,6 +498,9 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows,
         << " shadows=" << (options.shadows ? "on" : "off") << " warmup=" << options.warmupFrames
         << '\n'
         << "Reflection probes: " << (options.localReflections ? "two-boxes" : "none") << '\n'
+        << "Reflection layout: "
+        << (options.overlappingReflections ? "overlap: two local + global" : "split") << '\n'
+        << "Reflection assets: " << options.reflectionAssets.string() << '\n'
         << "Scene: " << options.sample
         << " + DirectionalLight + kiara_1_dawn; fixed 600-frame orbit.\n"
         << "Requested present mode=Immediate; actual present mode=Immediate.\n"
@@ -545,7 +578,7 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
         DUCT_TRY(
             PopulateScene(context.engine, content, temporary.Path(), services, options.shadows));
         if (options.localReflections || options.pairedReflections)
-            DUCT_TRY(AddReflectionBoxes(context.engine, content, services));
+            DUCT_TRY(AddReflectionBoxes(context.engine, content, services, options));
         auto targetInfo = context.engine.rhiDevice->GetPresentationTargetInfo(
             context.engine.primaryPresentationTarget);
         if (targetInfo.IsErr()) {

@@ -313,6 +313,7 @@ struct ReadbackDesc {
     std::uint64_t byteOffset = 0;
     rhi::GpuMappingCoherency mappingCoherency = rhi::GpuMappingCoherency::PersistentMapped;
     const char* debugName = nullptr;
+    rhi::BufferHandle buffer{};
 };
 
 struct ReadbackLease {
@@ -573,6 +574,11 @@ class Runtime {
     [[nodiscard]] auto BeginReadbackAccess(ReadbackTicket ticket) -> Result<ReadbackLease>;
     [[nodiscard]] auto EndReadbackAccess(ReadbackLease lease) -> Result<void>;
     [[nodiscard]] auto ConsumeReadback(ReadbackTicket ticket) -> Result<void>;
+    [[nodiscard]] auto AbortReadback(ReadbackTicket ticket) -> Result<void>;
+    [[nodiscard]] auto GetReadbackState(ReadbackTicket ticket) const -> Result<TicketState>;
+    // Reads and consumes a Ready ticket's bound buffer without a submission or GPU wait.
+    [[nodiscard]] auto ReadReadback(ReadbackTicket ticket, std::span<std::byte> bytes)
+        -> Result<void>;
     [[nodiscard]] auto ValidateTextureUploadLayout(const TextureUploadLayoutDesc& desc) const
         -> Result<TextureUploadLayoutInfo>;
 

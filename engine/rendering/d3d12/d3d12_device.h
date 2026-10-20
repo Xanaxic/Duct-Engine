@@ -95,6 +95,10 @@ class Device final : public rhi::Device {
         -> Result<BlockingCopyBatchCompletion> override;
     [[nodiscard]] auto ReadBuffer(BufferHandle handle, std::uint64_t offset,
                                   std::span<std::byte> dst) -> Result<void> override;
+    [[nodiscard]] auto ReadCompletedBuffer(BufferHandle handle, std::uint64_t offset,
+                                           std::span<std::byte> dst,
+                                           const GpuRetirementToken& token)
+        -> Result<void> override;
     [[nodiscard]] auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                            const BufferTextureCopyRegion& region)
         -> Result<void> override;

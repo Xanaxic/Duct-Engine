@@ -46,16 +46,9 @@ auto ExtractReflectionProbes(const ecs::World& world, const resource::AssetRegis
                                            ErrorSubsystem::Rendering);
                 return;
             }
-            result =
-                resource::ValidateReflectionProbeVolume(component.capturePosition, component.boxMin,
-                                                        component.boxMax, component.blendDistance);
-            if (result.IsErr())
-                return;
             if (component.reflection.IsNull())
                 return;
             RenderReflectionProbe probe{.sceneEntity = id->value,
-                                        .capturePosition = component.capturePosition,
-                                        .worldBounds = {component.boxMin, component.boxMax},
                                         .priority = component.priority,
                                         .blendDistance = component.blendDistance};
             auto resolved = FindLoadedResourceRef(component.reflection, assets, resources);
@@ -74,6 +67,13 @@ auto ExtractReflectionProbes(const ecs::World& world, const resource::AssetRegis
             result = resource::ValidateReflectionProbe(loaded.Unwrap().get().GetDesc());
             if (result.IsErr())
                 return;
+            const auto* transform = world.TryGetComponent<scene::LocalToWorld>(entity);
+            const auto volume = scene::ComputeReflectionProbeVolume(
+                component, transform ? *transform : scene::LocalToWorld{});
+            if (volume.invalid != scene::ReflectionProbeInvalidReason::None)
+                return;
+            probe.capturePosition = volume.capturePosition;
+            probe.worldBounds = volume.bounds;
             probe.status = ReflectionProbeStatus::Ready;
             probes.push_back(probe);
         });

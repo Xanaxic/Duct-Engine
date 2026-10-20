@@ -143,3 +143,13 @@ handles remain outside the persistent render asset contract.
 | Residency is a separate runtime target | Runtime residency can depend on GPU runtime/upload/resource/render-assets without pulling those dependencies into persistent render asset schemas. |
 | Pressure signals are not policy | Render residency may report resident candidates and bytes under pressure; eviction of its own records is a bounded record-holder policy (`ApplyMemoryPressure`: LRU/pin/min-age/hysteresis/batch cap), while asset streaming, visibility, and load ownership remain upper-layer decisions. |
 | Future seams are observable contracts | Unsupported acceleration structures, DeviceAddressable GPU virtual addresses, sparse/tiled binding, compression, and defrag relocation must be visible through setup diagnostics; render residency records name the future shape without adding fallback resources or pipeline-private policy. |
+
+## CPU reflection cube filtering
+
+`environment/cube_radiance.h` defines linear HDR face order +X,-X,+Y,-Y,+Z,-Z and top-down
+face coordinates. `PrefilterReflectionCube` computes one complete RGBA16F GGX stage through 1x1;
+mip zero preserves captured radiance and roughness maps linearly across the complete mip range.
+Direction sampling crosses cube seams. Each sample-count stage is recomputed from the original
+unfiltered cube: the N-dependent Hammersley sequence is not treated as a refinement prefix.
+Cancellation returns an error without a publishable partial stage. The function neither owns a
+thread pool nor accesses resources/RHI; callers schedule it within their shared jobs budget.

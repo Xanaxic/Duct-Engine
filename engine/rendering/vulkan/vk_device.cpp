@@ -968,6 +968,27 @@ auto Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std
     return impl_->copyService_.ReadBuffer(handle, offset, dst);
 }
 
+auto Device::ReadCompletedBuffer(BufferHandle handle, std::uint64_t offset,
+                                 std::span<std::byte> dst, const GpuRetirementToken& token)
+    -> Result<void> {
+    if (!impl_)
+        return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                 ErrorSubsystem::Rendering);
+    if (IsDeviceLost())
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("ReadCompletedBuffer"),
+                                 ErrorSubsystem::Rendering);
+    if (!token.IsValid() || !IsGpuProgressRetired(token.progress))
+        return Result<void>::Err(ErrorCode::InvalidState, "Readback writer has not retired",
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(auto info, GetBufferInfo(handle));
+    if (info.memoryUsage != MemoryUsage::GpuToCpu)
+        return Result<void>::Err(ErrorCode::InvalidData, "Readback requires GpuToCpu buffer",
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(auto buffer, GetBuffer(handle));
+    return buffer.get().Read(offset, dst);
+}
+
 auto Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                  const BufferTextureCopyRegion& region) -> Result<void> {
     if (!impl_) {

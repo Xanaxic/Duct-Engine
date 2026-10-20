@@ -580,6 +580,20 @@ auto GpuAllocator::Map(GpuAllocation& allocation) -> Result<void*> {
     return Result<void*>::Ok(data);
 }
 
+auto GpuAllocator::Invalidate(GpuAllocation& allocation, VkDeviceSize offset, VkDeviceSize size)
+    -> Result<void> {
+    if (allocator_ == nullptr || !allocation.IsValid() || !allocation.IsMappable() ||
+        offset > allocation.GetSize() || size > allocation.GetSize() - offset)
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Vulkan readback invalidation requires a valid host-visible range",
+                                 ErrorSubsystem::Rendering);
+    const auto result =
+        vmaInvalidateAllocation(allocator_, allocation.GetVmaAllocation(), offset, size);
+    if (result != VK_SUCCESS)
+        return Result<void>::Err(MakeVkError("vmaInvalidateAllocation", result));
+    return Result<void>::Ok();
+}
+
 void GpuAllocator::Unmap(GpuAllocation& allocation) noexcept {
     if (allocator_ != nullptr && allocation.IsValid()) {
         vmaUnmapMemory(allocator_, allocation.GetVmaAllocation());

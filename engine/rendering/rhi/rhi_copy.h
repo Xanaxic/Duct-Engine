@@ -10,6 +10,43 @@
 
 namespace duct::rhi {
 
+[[nodiscard]] inline auto
+ValidateTextureReadback(const TextureInfo& source, const BufferInfo& destination,
+                        std::uint32_t rowPitch, std::uint64_t pitchAlignment)
+    -> Result<std::uint32_t> {
+    std::uint32_t texelBytes = 0;
+    switch (source.format) {
+    case Format::R8G8B8A8_UNorm:
+    case Format::R8G8B8A8_SRGB:
+    case Format::B8G8R8A8_UNorm:
+    case Format::B8G8R8A8_SRGB:
+    case Format::R16G16_SFloat:
+        texelBytes = 4;
+        break;
+    case Format::R16G16B16A16_SFloat:
+        texelBytes = 8;
+        break;
+    default:
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          "CopyTextureToBuffer: unsupported color format",
+                                          ErrorSubsystem::Rendering);
+    }
+    if (source.dimension != TextureDimension::Texture2D || source.samples != 1 ||
+        source.mipLevels != 1 || source.arrayLayers != 1 || source.width == 0 ||
+        source.height == 0 || !HasAnyFlag(source.usage, TextureUsage::TransferSrc) ||
+        !HasAnyFlag(destination.usage, BufferUsage::TransferDst) ||
+        destination.memoryUsage != MemoryUsage::GpuToCpu || pitchAlignment == 0 ||
+        rowPitch % pitchAlignment != 0 || rowPitch % texelBytes != 0 ||
+        rowPitch < static_cast<std::uint64_t>(source.width) * texelBytes ||
+        static_cast<std::uint64_t>(rowPitch) * source.height > destination.size) {
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureToBuffer: invalid 2D source, readback buffer, usage, size or row pitch",
+            ErrorSubsystem::Rendering);
+    }
+    return Result<std::uint32_t>::Ok(texelBytes);
+}
+
 // Shared preflight for the two frame-command backends. Returns the uncompressed texel size.
 [[nodiscard]] inline auto
 ValidateBufferTextureUpload(const BufferInfo& source, std::uint64_t offset, std::uint32_t rowPitch,

@@ -949,6 +949,38 @@ auto Device::Impl::CommandList::CopyBufferToTexture(BufferHandle src, std::uint6
     return Result<void>::Ok();
 }
 
+auto Device::Impl::CommandList::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
+                                                    std::uint32_t rowPitch) -> Result<void> {
+    if (state_ != State::Recording)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "CopyTextureToBuffer: must record outside rendering",
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(auto source,
+                    owner_.registries_.textures.Lookup(src, "CopyTextureToBuffer src"));
+    DUCT_TRY_ASSIGN(auto destination,
+                    owner_.registries_.buffers.Lookup(dst, "CopyTextureToBuffer dst"));
+    DUCT_TRY(ValidateTextureReadback(source.get().info, destination.get().info, rowPitch,
+                                     owner_.featureProfile_.limits.bufferCopyRowPitchAlignment)
+                 .Map([](auto) {}));
+    if (source.get().currentState != ResourceState::CopySrc ||
+        destination.get().currentState != ResourceState::CopyDst)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "CopyTextureToBuffer: resources require CopySrc/CopyDst",
+                                 ErrorSubsystem::Rendering);
+    D3D12_TEXTURE_COPY_LOCATION from{};
+    from.pResource = source.get().resource.Get();
+    from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    D3D12_TEXTURE_COPY_LOCATION to{};
+    to.pResource = destination.get().resource.Get();
+    to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    to.PlacedFootprint.Footprint = {source.get().resource->GetDesc().Format,
+                                    source.get().info.width, source.get().info.height, 1, rowPitch};
+    commandList_.CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+    TrackTextureUse(src);
+    TrackBufferUse(dst);
+    return Result<void>::Ok();
+}
+
 auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
                                                   TextureHandle destination,
                                                   const TextureCopyRegion& region) -> Result<void> {

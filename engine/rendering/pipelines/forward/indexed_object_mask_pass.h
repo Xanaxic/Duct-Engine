@@ -59,10 +59,6 @@ struct IndexedGeometryRecord {
     math::float4x4 worldFromLocal = math::float4x4::Identity();
 };
 
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-
 struct IndexedObjectMaskPassCreateDesc {
     rhi::Device* device = nullptr;
     const shader::Library* shaderLibrary = nullptr;
@@ -76,6 +72,10 @@ struct IndexedObjectMaskBuildDesc {
     std::span<const IndexedGeometryRecord> preparedGeometry{};
     render::ObjectMaskRequest request{};
 };
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 class IndexedObjectMaskPass final {
   public:

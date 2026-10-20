@@ -18,6 +18,7 @@
 #include "engine/resource/resource_handle.h"
 #include "engine/resource/resource_ref.h"
 
+#include <memory>
 #include <vector>
 
 namespace duct::resource {
@@ -61,6 +62,7 @@ struct RenderSceneData {
     RenderLightingData lighting{};
     std::vector<RenderReflectionProbe> reflectionProbes;
     RenderSceneEnvironmentState environment{};
+    std::shared_ptr<const std::vector<RenderReflectionProbe>> reflectionPreview;
     RenderMetrics extraction{};
 };
 

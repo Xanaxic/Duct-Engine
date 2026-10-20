@@ -33,7 +33,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 公共 RHI 合同要求 `kApiVersion == 9`。`duct_rhi` 只编译
+> 公共 RHI 合同要求 `kApiVersion == 10`。`duct_rhi` 只编译
 > backend-neutral contract/helper；`duct_rhi_vulkan` 与 Windows-only `duct_rhi_d3d12` 实现同一套
 > presentation-target/batch protocol；`duct_rhi_dispatch` 唯一定义公共 device/adapter factory。
 > `CreateDevice()` 返回 move-only `DeviceCreateResult`，把 device 与具名 primary
@@ -787,7 +787,7 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 > 设备创建入口为 `CreateDevice(config, adapter, window) -> Result<DeviceCreateResult>`；
 > `CreateDevice(config, window)` 在内部枚举并选择 adapter 后委托该入口。完整签名以公共头为准。
 
-公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 9`）。
+公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 10`）。
 
 `CommandList` 的纯虚方法：
 
@@ -1114,3 +1114,15 @@ P0 timestamp 的可选观测输出：设置 `DUCT_GPU_TIMING_CSV` 为已有目�
 frame/pass timestamp。一次进程中的多个 Application 顺序追加同一文件，frame serial 仅在
 各 Application 内有效；分析时应按实际 pass 名与 serial 重启分段。CPU 主线程缩略图服务开销
 由其独立 steady_clock 记录，不计入或冒充 GPU 时间。
+
+## In-frame HDR readback
+
+CommandList::CopyTextureToBuffer records a whole single-mip/layer 2D color copy into a GpuToCpu
+buffer with the backend's readback row-pitch alignment. Callers declare CopySrc/CopyDst access in
+the frame graph; D3D12 readback buffers start in COPY_DEST in both abstract and native tracking.
+ReadCompletedBuffer requires an already retired writer token and performs no GPU/Present wait.
+Vulkan invalidates mapped allocator memory before reading non-coherent allocations; D3D12 maps
+the completed read range. The older blocking ReadBuffer contract is unchanged.
+GPU Runtime binds buffer/range to the readback ticket, verifies Ready, and consumes its mapping
+lease on success or read failure. Abort releases unsubmitted capacity only; healthy submitted
+readbacks cannot be aborted before retirement. A lost generation uses terminal cleanup instead.

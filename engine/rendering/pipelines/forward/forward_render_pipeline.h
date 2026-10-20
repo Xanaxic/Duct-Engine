@@ -68,6 +68,7 @@ struct PipelineViewSettings {
     render::ObjectMaskRequest objectMask{};
     profiler::Owner owner = profiler::Owner::Scene;
     std::string displayNamePrefix;
+    bool captureReflectionRadiance = false;
 };
 
 struct PipelineFrameSettings {

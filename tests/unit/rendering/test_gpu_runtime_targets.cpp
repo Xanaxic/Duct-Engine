@@ -2024,4 +2024,30 @@ TEST(GpuRuntimeContracts, PublicEntryPointsAreThreadSafe) {
     EXPECT_EQ(snapshot.uploadTicketCount, kWorkers * kIterations);
 }
 
+TEST(GpuRuntimeContracts, ReadbackAbortReleasesOnlyUnsubmittedCapacityAndInvalidatesOldGeneration) {
+    MockDevice device;
+    auto created = Runtime::Create(CreateDesc{.device = &device, .readbackQueueCapacityBytes = 64});
+    ASSERT_TRUE(created.IsOk());
+    auto& runtime = created.Unwrap();
+    auto first = runtime.EnqueueReadback(64, "aborted capture");
+    ASSERT_TRUE(first.IsOk());
+    EXPECT_TRUE(runtime.EnqueueReadback(1, "full").IsErr());
+    ASSERT_TRUE(runtime.AbortReadback(first.Unwrap()).IsOk());
+    auto second = runtime.EnqueueReadback(64, "submitted capture");
+    ASSERT_TRUE(second.IsOk());
+    EXPECT_NE(first.Unwrap(), second.Unwrap());
+    EXPECT_TRUE(runtime.GetReadbackState(first.Unwrap()).IsErr());
+    const GpuRetirementToken token{
+        .queue = GpuQueueClass::Graphics, .progress = GpuProgressValue{4}, .frameSerial = 2};
+    ASSERT_TRUE(runtime.SubmitReadback(second.Unwrap(), token).IsOk());
+    EXPECT_TRUE(runtime.AbortReadback(second.Unwrap()).IsErr());
+    EXPECT_TRUE(runtime.ConsumeReadback(second.Unwrap()).IsErr());
+    EXPECT_TRUE(runtime.EnqueueReadback(1, "still full").IsErr());
+    device.MarkCompletedGpuProgressForTest(token.progress);
+    runtime.CollectRetired();
+    ASSERT_EQ(runtime.GetReadbackState(second.Unwrap()).Unwrap(), TicketState::Ready);
+    ASSERT_TRUE(runtime.ConsumeReadback(second.Unwrap()).IsOk());
+    EXPECT_TRUE(runtime.CaptureLeakReport().readbackTickets.empty());
+}
+
 } // namespace

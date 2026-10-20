@@ -1,3 +1,4 @@
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime_internal.h"
 
 namespace duct::gpu_runtime {
@@ -11,6 +12,16 @@ auto Runtime::EnqueueReadback(const ReadbackDesc& desc) -> Result<ReadbackTicket
         return Result<ReadbackTicket>::Err(ErrorCode::InvalidData,
                                            "GpuReadbackTicket: size must be > 0",
                                            duct::ErrorSubsystem::Rendering);
+    }
+
+    if (desc.buffer.IsValid()) {
+        DUCT_TRY_ASSIGN(auto info, state_->device->GetBufferInfo(desc.buffer));
+        if (info.memoryUsage != rhi::MemoryUsage::GpuToCpu || desc.byteOffset > info.size ||
+            desc.size > info.size - desc.byteOffset)
+            return Result<ReadbackTicket>::Err(
+                ErrorCode::InvalidData,
+                "Readback buffer is not host-readable or its range is too small",
+                ErrorSubsystem::Rendering);
     }
 
     std::lock_guard lock(state_->mutex);
@@ -35,6 +46,7 @@ auto Runtime::EnqueueReadback(const ReadbackDesc& desc) -> Result<ReadbackTicket
     }
     State::ReadbackRecord record;
     record.ticket = ReadbackTicket{.index = index, .generation = generation};
+    record.buffer = desc.buffer;
     record.state = TicketState::Staged;
     record.size = desc.size;
     record.byteOffset = desc.byteOffset;
@@ -184,6 +196,61 @@ auto Runtime::ConsumeReadback(ReadbackTicket ticket) -> Result<void> {
     record.state = TicketState::Consumed;
     QueueReusableReadback(*state_, record);
     return Result<void>::Ok();
+}
+
+auto Runtime::AbortReadback(ReadbackTicket ticket) -> Result<void> {
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::AbortReadback"));
+    std::lock_guard lock(state_->mutex);
+    if (!ticket.IsValid() || ticket.index >= state_->readbacks.size())
+        return MakeInvalidDataHandle("GpuReadbackTicket");
+    auto& record = state_->readbacks[ticket.index];
+    if (!(record.ticket == ticket) ||
+        (record.state != TicketState::Staged && !state_->device->IsDeviceLost()))
+        return MakeInvalidData(
+            "Only an unsubmitted readback or a lost device generation may be aborted");
+    record.state = TicketState::Failed;
+    QueueReusableReadback(*state_, record);
+    return Result<void>::Ok();
+}
+
+auto Runtime::GetReadbackState(ReadbackTicket ticket) const -> Result<TicketState> {
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::GetReadbackState"));
+    std::lock_guard lock(state_->mutex);
+    if (!ticket.IsValid() || ticket.index >= state_->readbacks.size() ||
+        !(state_->readbacks[ticket.index].ticket == ticket))
+        return Result<TicketState>::Err(ErrorCode::InvalidData, "Stale readback ticket",
+                                        ErrorSubsystem::Rendering);
+    return Result<TicketState>::Ok(state_->readbacks[ticket.index].state);
+}
+
+auto Runtime::ReadReadback(ReadbackTicket ticket, std::span<std::byte> bytes) -> Result<void> {
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::ReadReadback"));
+    rhi::BufferHandle buffer{};
+    rhi::GpuRetirementToken token{};
+    std::uint64_t offset = 0;
+    {
+        std::lock_guard lock(state_->mutex);
+        if (!ticket.IsValid() || ticket.index >= state_->readbacks.size())
+            return MakeInvalidDataHandle("GpuReadbackTicket");
+        const auto& record = state_->readbacks[ticket.index];
+        if (!(record.ticket == ticket) || record.state != TicketState::Ready ||
+            !record.buffer.IsValid() || bytes.size() != record.size)
+            return MakeInvalidData(
+                "Readback requires a Ready bound buffer and an exact output span");
+        buffer = record.buffer;
+        token = record.retireToken;
+        offset = record.byteOffset;
+    }
+    DUCT_TRY_ASSIGN(auto lease, BeginReadbackAccess(ticket));
+    auto read = state_->device->ReadCompletedBuffer(buffer, offset, bytes, token);
+    auto consumed = EndReadbackAccess(lease);
+    if (read.IsErr()) {
+        auto error = std::move(read).TakeError();
+        if (consumed.IsErr())
+            error = std::move(error).WithRelated(std::move(consumed).TakeError());
+        return Result<void>::Err(std::move(error));
+    }
+    return consumed;
 }
 
 } // namespace duct::gpu_runtime

@@ -1,4 +1,5 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -459,6 +460,16 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     for (auto& settings : frameSettings_->views) {
         DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
         const auto& frame = published.get();
+        // Upload the entire complete preview, not only this view's K selected candidates.
+        // The shared residency transaction rolls the whole set back on upload failure.
+        if (frame.scene.reflectionPreview) {
+            for (const auto& probe : *frame.scene.reflectionPreview) {
+                DUCT_TRY_ASSIGN(auto resource, device_.resourceRegistry->Get(probe.resource));
+                DUCT_TRY(
+                    residency_->GetOrUploadReflectionProbe(probe.resource, resource.get(), &upload)
+                        .Map([](auto) {}));
+            }
+        }
         auto& owner = views_[settings.outputId.value];
         if (!owner) {
             owner = std::make_shared<ViewState>();
@@ -689,7 +700,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto renderHeight = publishedSceneColor->texture.extent.height;
     const bool hasTransparentPass = std::holds_alternative<ViewLitShading>(view.settings.shading) &&
                                     !view.draws.transparent.empty();
-    const bool hasOverlayPasses = !overlayPasses_.empty();
+    const bool hasOverlayPasses =
+        !view.settings.captureReflectionRadiance && !overlayPasses_.empty();
     const bool sceneDepthMustStore = hasTransparentPass || preserveSceneDepth_;
 
     constexpr std::array kShadowMapNames{"shadow_map_cascade_0", "shadow_map_cascade_1",

@@ -458,6 +458,7 @@ struct Runtime::State {
 
     struct ReadbackRecord {
         ReadbackTicket ticket{};
+        rhi::BufferHandle buffer{};
         TicketState state = TicketState::Staged;
         rhi::GpuRetirementToken retireToken{};
         std::uint64_t size = 0;

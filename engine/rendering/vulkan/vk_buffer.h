@@ -7,7 +7,9 @@
 
 #include <vulkan/vulkan.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace duct::rhi::vulkan {
 
@@ -34,6 +36,7 @@ class Buffer {
 
     // Map CPU-visible memory. Returns pointer valid until Unmap().
     auto Map() -> Result<void*>;
+    auto Read(std::uint64_t offset, std::span<std::byte> data) -> Result<void>;
 
     // Unmap previously mapped memory.
     void Unmap() noexcept;

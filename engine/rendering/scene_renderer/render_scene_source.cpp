@@ -484,10 +484,45 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.scene.lighting = lightingResult.Unwrap().get();
         frame.scene.environment = std::move(environment).Unwrap();
         frame.scene.extraction = extractionMetrics;
-        if (world.world->HasEntitiesWith<const scene::ReflectionProbe>()) {
+        if (!request.captureReflectionRadiance &&
+            (request.reflectionPreview ||
+             world.world->HasEntitiesWith<const scene::ReflectionProbe>())) {
             DUCT_TRY_ASSIGN(frame.scene.reflectionProbes,
                             ExtractReflectionProbes(*world.world, *impl_->services.assetRegistry,
                                                     *impl_->services.resourceRegistry));
+            if (request.reflectionPreview) {
+                // Author references are still resolved first: a broken explicit asset is an error.
+                // The product owner validates document/input identity before offering this
+                // snapshot.
+                frame.scene.reflectionPreview = request.reflectionPreview;
+                std::vector<RenderReflectionProbe> authorProbes;
+                world.world
+                    ->ForEachEntityWith<const scene::ReflectionProbe, const scene::LocalToWorld>(
+                        [&](auto entity, const auto& probe, const auto& transform) {
+                            const auto* id = world.world->TryGetComponent<scene::SceneId>(entity);
+                            const auto volume =
+                                scene::ComputeReflectionProbeVolume(probe, transform);
+                            if (id && volume.invalid == scene::ReflectionProbeInvalidReason::None)
+                                authorProbes.push_back({.sceneEntity = id->value,
+                                                        .capturePosition = volume.capturePosition,
+                                                        .worldBounds = volume.bounds,
+                                                        .priority = probe.priority,
+                                                        .blendDistance = probe.blendDistance});
+                        });
+                for (const auto& preview : *request.reflectionPreview) {
+                    const auto author = std::ranges::find(authorProbes, preview.sceneEntity,
+                                                          &RenderReflectionProbe::sceneEntity);
+                    if (author == authorProbes.end())
+                        continue;
+                    std::erase_if(frame.scene.reflectionProbes, [&](const auto& probe) {
+                        return probe.sceneEntity == preview.sceneEntity;
+                    });
+                    auto current = *author;
+                    current.resource = preview.resource;
+                    current.status = preview.status;
+                    frame.scene.reflectionProbes.push_back(current);
+                }
+            }
             if (!frame.scene.reflectionProbes.empty())
                 frame.view.reflectionProbes = SelectViewReflectionProbes(
                     frame.scene.reflectionProbes, viewData.cameraPosition);

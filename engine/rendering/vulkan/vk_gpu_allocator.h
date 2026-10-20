@@ -165,6 +165,8 @@ class GpuAllocator {
     [[nodiscard]] auto BindBufferMemory(GpuAllocation& allocation, VkBuffer buffer) -> Result<void>;
     [[nodiscard]] auto BindImageMemory(GpuAllocation& allocation, VkImage image) -> Result<void>;
     [[nodiscard]] auto Map(GpuAllocation& allocation) -> Result<void*>;
+    [[nodiscard]] auto Invalidate(GpuAllocation& allocation, VkDeviceSize offset, VkDeviceSize size)
+        -> Result<void>;
     void Unmap(GpuAllocation& allocation) noexcept;
     [[nodiscard]] auto CreateAliasingBuffer(GpuAllocation& allocation, VkDeviceSize offset,
                                             const VkBufferCreateInfo& bufferInfo)

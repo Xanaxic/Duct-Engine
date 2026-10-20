@@ -9,7 +9,7 @@
 
 已完成纯数据组件、独立反射资产、冻结提取、每view K=8候选、每draw bounds mask，以及Vulkan/D3D12的局部specular选择和采样。基础仍是第1–2片的QueryIndirectLighting与诊断视图。资产字段/版本/身份与组件默认值先写入R3规格§6.2，再实施。
 
-- ReflectionProbe：capturePosition=(0,0,0)，世界盒[-1,1]米，priority=0，blendDistance=0.5米，reflection未指定。已有自动属性行、Scene持久化、引用扫描与clone均已接线。clone不携带资源缓存。
+- ReflectionProbe：captureOffset=(0,0,0)，世界盒由LocalToWorld列长与世界位置决定（默认Transform为1米盒），priority=0，blendDistance=0.5米，reflection未指定。三个自动属性行与首行只读Reflection状态；reflection为普通属性但在Inspector排除，Scene持久化、引用扫描与clone保留引用。clone不携带资源缓存。
 - ReflectionProbeResource：独立`.ductreflection`，DRFL little-endian格式1；104字节头，face-major RGBA16F完整cube mip链，capture/盒/priority/过渡/源SceneEntityId，源Scene AssetId、SourceRevision、依赖AssetId列表。稳定资产身份仍由AssetId持有。源依赖由第5片填充。
 - 未指定引用是NotBaked，不参与选择；显式缺失/错误类型/损坏引用传播Result错误。
 - B02先选priority降序→capture离相机距离升序→稳定SceneEntityId前8个；D02槽内再按priority→小体积→稳定ID排序。最高优先级覆盖集只取top-2，盒校正，边缘权重与global剩余项之和为1。
@@ -78,7 +78,7 @@ Windows使用watchdog + with_msvc_env；日常树`debug-msvc-vcpkg-ninja`，GPU�
 | tests/benchmark/rendering/bench_gpu_frame_timing.cpp | 增加none/two-boxes和shader-root对照输入；默认none，原计时范围、600帧轨道、指标口径不变 |
 | tests/integration/rendering/CMakeLists.txt | 双后端既有Forward目标共用fixture目录 |
 | tests/integration/rendering/test_forward_transparency.cpp | 新增10项真实Forward路径探针用例；解析纹理和BRDF LUT消除材质fallback干扰；既有测试保留 |
-| tests/unit/editor_framework/test_editor_reflection_context.cpp | 新增六个现有自动属性行/AssetId访问器的验证 |
+| tests/unit/editor_framework/test_editor_reflection_context.cpp | 组件四个反射字段/AssetId访问器；Inspector只投影三个自动编辑行与一行只读状态 |
 | tests/unit/rendering/CMakeLists.txt | 新单元源进入已有environment目标并提供fixture路径 |
 | tests/unit/resource/CMakeLists.txt | 独立资产格式测试进入已有environment资源目标 |
 | tests/unit/scene/CMakeLists.txt | 组件默认值、序列化与clone测试进入已有environment组件目标 |

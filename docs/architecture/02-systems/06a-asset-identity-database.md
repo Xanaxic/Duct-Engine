@@ -44,10 +44,19 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
 - `kind`由资源模块冻结的`AssetKindRegistry`解析，数据库与manifest共用稳定ID和类型校验；
   原JSON文本逐字保留，不把运行时枚举数值写入磁盘。显示名/扩展名和子资产前缀来自描述符；
   mesh仍用源根AssetId，material/albedo/normal/metallic_roughness/emissive/occlusion的既有
-  `prefix:slot`身份键不变。未注册导入槽身份策略的种类不走PrepareAsset；ReflectionProbe只注册种类，
-  不预设slot到AssetId的发布策略。未知ID明确报错，不按Unknown接收。
-- ReflectionProbe注册独立`reflection_probe`种类和`.ductreflection`扩展名；本批不接它的项目
-  事务/目录发布。其源Scene/依赖字段属于资源provenance，不扩ManifestDependencyUsage。
+  `prefix:slot`身份键不变。没有导入槽策略的种类仍不能走PrepareAsset，未知ID明确报错。
+- ReflectionProbe的`reflection_probe`/`.ductreflection`通过`PrepareDerivedAsset`使用已登记的
+  `.ductbake.ductmeta`根AssetId，不分配import slot、不从路径/内容派生AssetId。
+  recipe schema 1保存源Scene AssetId、probe SceneEntityId；最终提交补SourceRevision、cube尺寸、
+  sample数与依赖AssetId/已发布版本locator。源/目标身份和Scene的已发布reflection引用分开；
+  创建目标和发布均不改Scene，关联结果是明确作者命令。
+- `reflection_bake_package`在tools负责recipe编解码及WriteSession。最终完整stage的所有probe、
+  recipe/sidecar、DRFL和索引在同一事务中发布；产品先校验来源，成功后通知ProjectAssets采用目录。
+  `.ductbake`有派生产物，不按`.ductscene`的NotApplicable处理；其profile
+  `duct.reflection-bake.v1`以规范recipe字节SHA-256作为sourceContentHash，
+  `importerProfile=duct.reflection-bake.v1`、`platform=portable`、`format=DRFL:1`共同派生ArtifactId。目录的Current校验
+  证明recipe包未变；源Scene的内存SourceRevision及依赖版本仍由产品bake owner校验，不能用目录revision代替。
+  源Scene/依赖属于reflection provenance，不扩ManifestDependencyUsage。
 - `WriteSession`、ProjectAssets的准备/原子提交/恢复和Asset Browser继续消费同一数据库/manifest；
   不新增发布owner或第二套种类表。Browser从描述符取显示名/扩展名，原Static Mesh/Material/Texture
   分类与过滤不变。

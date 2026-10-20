@@ -214,7 +214,8 @@ auto Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     record.desc = desc;
     record.info = MakeBufferInfo(desc);
     record.debugName = DebugName(desc.debugName);
-    record.currentState = ResourceState::Common;
+    record.currentState =
+        desc.memoryUsage == MemoryUsage::GpuToCpu ? ResourceState::CopyDst : ResourceState::Common;
     record.nativeState = nativeInitialState;
     return Result<BufferHandle>::Ok(handle);
 }
@@ -1038,6 +1039,39 @@ auto Device::ReadBuffer(BufferHandle handle, std::uint64_t offset, std::span<std
     std::memcpy(dst.data(), mappedBytes, dst.size());
     const D3D12_RANGE writtenRange{0, 0};
     record.resource->Unmap(0, &writtenRange);
+    return Result<void>::Ok();
+}
+
+auto Device::ReadCompletedBuffer(BufferHandle handle, std::uint64_t offset,
+                                 std::span<std::byte> dst, const GpuRetirementToken& token)
+    -> Result<void> {
+    if (!impl_ || !impl_->device_)
+        return Result<void>::Err(ErrorCode::NotInitialized, "D3D12 device not initialized",
+                                 ErrorSubsystem::Rendering);
+    if (impl_->deviceLostTracker_.IsDeviceLost())
+        return Result<void>::Err(ErrorCode::DeviceLost,
+                                 impl_->DeviceLostMessage("ReadCompletedBuffer"),
+                                 ErrorSubsystem::Rendering);
+    if (!token.IsValid() || !IsGpuProgressRetired(token.progress))
+        return Result<void>::Err(ErrorCode::InvalidState, "Readback writer has not retired",
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(auto entry, impl_->registries_.buffers.Lookup(handle, "ReadCompletedBuffer"));
+    auto& record = entry.get();
+    if (record.desc.memoryUsage != MemoryUsage::GpuToCpu || dst.empty())
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Readback requires GpuToCpu buffer and bytes",
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY(CheckedRange(offset, dst.size(), record.desc.size, "ReadCompletedBuffer", "read"));
+    const D3D12_RANGE range{static_cast<SIZE_T>(offset), static_cast<SIZE_T>(offset + dst.size())};
+    void* mapped = nullptr;
+    const auto hr = record.resource->Map(0, &range, &mapped);
+    if (FAILED(hr))
+        return Result<void>::Err(MakeError(impl_->deviceLostTracker_,
+                                           "ID3D12Resource::Map(ReadCompletedBuffer)", hr,
+                                           impl_->device_.Get()));
+    std::memcpy(dst.data(), static_cast<const std::byte*>(mapped) + offset, dst.size());
+    const D3D12_RANGE written{0, 0};
+    record.resource->Unmap(0, &written);
     return Result<void>::Ok();
 }
 

@@ -3,6 +3,9 @@ add_library(duct_render_assets STATIC
     geometry/geometry_asset.h
     material/standard_pbr_material.cpp
     material/standard_pbr_material.h
+    environment/cube_radiance.h
+    environment/cube_prefilter.h
+    environment/cube_prefilter.cpp
 )
 
 target_include_directories(duct_render_assets PUBLIC
@@ -24,4 +27,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     geometry/geometry_asset.h
     material/standard_pbr_material.cpp
     material/standard_pbr_material.h
+    environment/cube_radiance.h
+    environment/cube_prefilter.h
+    environment/cube_prefilter.cpp
 )

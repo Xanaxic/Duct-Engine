@@ -254,7 +254,7 @@ duct_add_gtest(duct_test_forward_pipeline
 )
 
 duct_add_gtest(duct_test_material
-    SOURCES test_material_contract.cpp
+    SOURCES test_material_contract.cpp test_cube_prefilter.cpp
     LIBS
         duct_core
         duct_resource

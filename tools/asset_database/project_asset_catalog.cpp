@@ -504,8 +504,19 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
                         if (record.inputState == AssetInputState::Current) {
                             DUCT_TRY_ASSIGN(auto sourceName,
                                             io::PathToGenericUtf8(identitySource.filename()));
-                            currentPackageDigests[record.sourcePath] = CurrentSourcePackageDigest(
-                                sourceName, meta.Unwrap().imported->inputFingerprints);
+                            const auto& inputs = *meta.Unwrap().imported;
+                            if (inputs.importerProfile == kReflectionBakeProfile) {
+                                const auto root = inputs.inputFingerprints.find(sourceName);
+                                if (root != inputs.inputFingerprints.end()) {
+                                    DUCT_TRY_ASSIGN(auto digest,
+                                                    core::ParseSha256Hex(root->second));
+                                    currentPackageDigests[record.sourcePath] = digest;
+                                }
+                            } else {
+                                currentPackageDigests[record.sourcePath] =
+                                    CurrentSourcePackageDigest(sourceName,
+                                                               inputs.inputFingerprints);
+                            }
                         }
                     }
                 }

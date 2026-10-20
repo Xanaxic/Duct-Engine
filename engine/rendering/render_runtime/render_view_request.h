@@ -13,10 +13,15 @@
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/scene/components/camera_view.h"
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
 #include <vector>
+
+namespace duct::scene_renderer {
+struct RenderReflectionProbe;
+}
 
 namespace duct::render_runtime {
 
@@ -63,6 +68,10 @@ struct ViewRequest {
     std::vector<core::SceneEntityId> hiddenSceneEntityIds{};
     profiler::Owner owner = profiler::Owner::Scene;
     std::string displayNamePrefix{};
+    bool captureReflectionRadiance = false;
+    // Whole immutable preview; null keeps authored asset references. Its owner retains CPU
+    // versions.
+    std::shared_ptr<const std::vector<scene_renderer::RenderReflectionProbe>> reflectionPreview{};
 };
 
 } // namespace duct::render_runtime

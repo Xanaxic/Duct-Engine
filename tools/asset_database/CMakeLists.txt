@@ -1,6 +1,8 @@
 add_library(duct_asset_database STATIC
     asset_database.h
     asset_database.cpp
+    reflection_bake_package.h
+    reflection_bake_package.cpp
     project_asset_catalog.h
     project_asset_catalog.cpp
     project_asset_trash.h
@@ -43,6 +45,8 @@ duct_set_target_warnings(duct_asset_database)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     asset_database.h
     asset_database.cpp
+    reflection_bake_package.h
+    reflection_bake_package.cpp
     project_asset_catalog.h
     project_asset_catalog.cpp
     project_asset_trash.h

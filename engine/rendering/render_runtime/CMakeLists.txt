@@ -5,6 +5,8 @@ add_library(duct_render_runtime STATIC
     render_runtime_pipeline_registry.cpp
     render_runtime_pipeline_registry.h
     render_view_request.h
+    hdr_cube_capture.cpp
+    hdr_cube_capture.h
 )
 
 target_include_directories(duct_render_runtime PUBLIC
@@ -20,6 +22,8 @@ target_link_libraries(duct_render_runtime PUBLIC
     duct_render_core
     duct_scene
     duct_scene_renderer
+    duct_gpu_runtime
+    duct_render_assets
 )
 
 duct_set_target_warnings(duct_render_runtime)
@@ -32,4 +36,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_runtime_pipeline_registry.cpp
     render_runtime_pipeline_registry.h
     render_view_request.h
+    hdr_cube_capture.cpp
+    hdr_cube_capture.h
 )

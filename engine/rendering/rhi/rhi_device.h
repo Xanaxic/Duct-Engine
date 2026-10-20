@@ -29,7 +29,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kApiVersion = 9;
+inline constexpr std::uint32_t kApiVersion = 10;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -274,6 +274,17 @@ class Device {
     // use the command list / FrameGraph path and async readback ownership when that path lands.
     [[nodiscard]] virtual auto ReadBuffer(BufferHandle handle, std::uint64_t offset,
                                           std::span<std::byte> dst) -> Result<void> = 0;
+
+    // Never submits or waits. The token must prove completion of this buffer's writer; range
+    // ownership remains with the caller (normally a GPU Runtime readback lease). May run while
+    // another frame is active. The blocking setup ReadBuffer contract above is unchanged.
+    [[nodiscard]] virtual auto ReadCompletedBuffer(BufferHandle, std::uint64_t,
+                                                   std::span<std::byte>, const GpuRetirementToken&)
+        -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Device does not support completed buffer reads",
+                                 ErrorSubsystem::Rendering);
+    }
 
     // Copy a texture subresource region into a buffer (texture -> buffer).
     // src must have TextureUsage::TransferSrc, dst must have BufferUsage::TransferDst.

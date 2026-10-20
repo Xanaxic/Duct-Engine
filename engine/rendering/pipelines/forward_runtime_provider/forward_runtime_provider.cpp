@@ -115,6 +115,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
                 .objectMask = std::move(view.objectMask),
                 .owner = view.owner,
                 .displayNamePrefix = view.displayNamePrefix,
+                .captureReflectionRadiance = view.captureReflectionRadiance,
             });
         }
         return controls_->SetFrameSettings(std::move(forward));

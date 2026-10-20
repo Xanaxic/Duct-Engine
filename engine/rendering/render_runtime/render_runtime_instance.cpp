@@ -47,6 +47,8 @@ namespace {
     capture.worldId = attached ? attached->id : mainWorld;
     capture.outputId = request.outputId;
     capture.frameKind = request.frameKind;
+    capture.captureReflectionRadiance = request.captureReflectionRadiance;
+    capture.reflectionPreview = request.reflectionPreview;
     capture.extent = request.extent;
     capture.hiddenSceneEntityIds = request.hiddenSceneEntityIds;
     if (std::holds_alternative<ViewEcsCamera>(request.camera)) {
@@ -327,6 +329,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .objectMask = std::move(request.objectMask),
             .owner = request.owner,
             .displayNamePrefix = request.displayNamePrefix,
+            .captureReflectionRadiance = request.captureReflectionRadiance,
         });
     }
     inputState_ = FrameInputState::Consuming;

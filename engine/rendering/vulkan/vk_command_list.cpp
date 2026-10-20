@@ -694,6 +694,38 @@ auto CommandList::CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
     return Result<void>::Ok();
 }
 
+auto CommandList::CopyTextureToBuffer(TextureHandle src, BufferHandle dst, std::uint32_t rowPitch)
+    -> Result<void> {
+    if (!isRecording_ || isInRendering_)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "CopyTextureToBuffer: must record outside rendering",
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(auto sourceInfo, device_.GetTextureInfo(src));
+    DUCT_TRY_ASSIGN(auto destinationInfo, device_.GetBufferInfo(dst));
+    DUCT_TRY_ASSIGN(
+        auto texelBytes,
+        ValidateTextureReadback(sourceInfo, destinationInfo, rowPitch,
+                                device_.GetFeatureProfile().limits.bufferCopyRowPitchAlignment));
+    auto layout = detail::FindLatestPendingTextureLayout(pendingTextureLayouts_, src);
+    if (!layout) {
+        DUCT_TRY_ASSIGN(auto current, device_.GetTextureLayout(src));
+        layout = current;
+    }
+    if (*layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "CopyTextureToBuffer: source requires CopySrc",
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(auto source, device_.GetTexture(src));
+    DUCT_TRY_ASSIGN(auto destination, device_.GetBuffer(dst));
+    VkBufferImageCopy region{};
+    region.bufferRowLength = rowPitch / texelBytes;
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {sourceInfo.width, sourceInfo.height, 1};
+    vkCmdCopyImageToBuffer(commandBuffer_, source.get().GetVkImage(), *layout,
+                           destination.get().GetVkBuffer(), 1, &region);
+    return Result<void>::Ok();
+}
+
 auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
                                     TextureHandle destination, const TextureCopyRegion& region)
     -> Result<void> {

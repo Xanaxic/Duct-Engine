@@ -97,6 +97,23 @@ auto ContentNamesCollide(std::string_view left, std::string_view right) -> bool 
     return ComparePathTextHostCase(leftPath.Unwrap(), rightPath.Unwrap()) == 0;
 }
 
+auto NextContentName(std::string_view preferred, std::span<const std::string_view> siblingLabels)
+    -> Result<std::string> {
+    DUCT_TRY(asset_database::ValidateContentName(preferred));
+    const auto taken = [&](std::string_view name) {
+        return std::ranges::any_of(siblingLabels, [&](std::string_view sibling) {
+            return asset_database::ContentNamesCollide(sibling, name);
+        });
+    };
+    if (!taken(preferred))
+        return Result<std::string>::Ok(std::string(preferred));
+    for (int ordinal = 2;; ++ordinal) {
+        auto candidate = std::string(preferred) + " (" + std::to_string(ordinal) + ")";
+        if (!taken(candidate))
+            return Result<std::string>::Ok(std::move(candidate));
+    }
+}
+
 namespace {
 
 [[nodiscard]] auto NormalizeProjectRoot(const std::filesystem::path& path)
@@ -684,6 +701,44 @@ auto AssetDatabase::PrepareAsset(const std::filesystem::path& sourcePath,
                                           ErrorSubsystem::Tooling);
     }
 
+    return PrepareIdentity(sourcePath, kind, slot, std::move(typeName), latestOutputPath,
+                           sourceMetadata,
+                           prefix->empty() ? std::string{} : *prefix + ":" + std::to_string(slot));
+}
+
+auto AssetDatabase::PrepareDerivedAsset(const std::filesystem::path& sourcePath,
+                                        const resource::AssetKindId& kind, std::string typeName,
+                                        const std::filesystem::path& latestOutputPath,
+                                        const SourceMeta& sourceMetadata) -> Result<core::AssetId> {
+    DUCT_TRY_ASSIGN(auto descriptor, resource::DefaultAssetKinds().Find(kind));
+    if (descriptor.get().importedSlotPrefix || sourceMetadata.assetId.IsNull() ||
+        !sourceMetadata.subassets.empty())
+        return Result<core::AssetId>::Err(ErrorCode::InvalidData,
+                                          "Derived assets require a registered non-imported kind "
+                                          "and a pre-established source root identity",
+                                          ErrorSubsystem::Tooling);
+    DUCT_TRY(resource::DefaultAssetKinds().ResolveTypeHash(kind, typeName).Map([](auto) {}));
+    if (projectRoot_.empty())
+        return Result<core::AssetId>::Err(ErrorCode::InvalidPath,
+                                          "Asset database project root is required",
+                                          ErrorSubsystem::Tooling);
+    DUCT_TRY_ASSIGN(
+        auto existing,
+        LoadSourceMeta(sourcePath.is_absolute() ? sourcePath : projectRoot_ / sourcePath));
+    if (existing.assetId != sourceMetadata.assetId || !existing.subassets.empty())
+        return Result<core::AssetId>::Err(ErrorCode::InvalidData,
+                                          "Derived source sidecar identity changed",
+                                          ErrorSubsystem::Tooling);
+    return PrepareIdentity(sourcePath, kind, 0, std::move(typeName), latestOutputPath,
+                           &sourceMetadata, {});
+}
+
+auto AssetDatabase::PrepareIdentity(const std::filesystem::path& sourcePath,
+                                    const resource::AssetKindId& kind, std::uint32_t slot,
+                                    std::string typeName,
+                                    const std::filesystem::path& latestOutputPath,
+                                    const SourceMeta* sourceMetadata, std::string subassetKey)
+    -> Result<core::AssetId> {
     auto normalizedSourceResult = NormalizePathForDatabase(projectRoot_, sourcePath);
     if (normalizedSourceResult.IsErr()) {
         return Result<duct::core::AssetId>::Err(std::move(normalizedSourceResult).TakeError());
@@ -718,8 +773,6 @@ auto AssetDatabase::PrepareAsset(const std::filesystem::path& sourcePath,
         meta.assetId = duct::core::GenerateAssetIdV4();
     }
 
-    const std::string subassetKey =
-        prefix->empty() ? std::string{} : *prefix + ":" + std::to_string(slot);
     duct::core::AssetId assetId = meta.assetId;
     bool metaChanged = !metaExists;
     if (!subassetKey.empty()) {

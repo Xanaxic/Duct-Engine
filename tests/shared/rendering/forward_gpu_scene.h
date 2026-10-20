@@ -80,6 +80,8 @@ class ForwardGpuScene {
         return jobs_.Shutdown();
     }
 
+    [[nodiscard]] auto Jobs() noexcept -> jobs::JobSystem& { return jobs_; }
+
     io::VFS vfs;
     resource::AssetRegistry assets;
     resource::Registry resources{vfs};

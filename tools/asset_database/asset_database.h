@@ -21,6 +21,11 @@
 namespace duct::asset_database {
 
 /// Content names are portable UTF-8 components; filesystem collision checks are separate.
+// Uses the Asset Browser's existing suffix and host-case collision rules.
+[[nodiscard]] auto NextContentName(std::string_view preferred,
+                                   std::span<const std::string_view> siblingLabels)
+    -> Result<std::string>;
+
 [[nodiscard]] auto ValidateContentName(std::string_view name) -> Result<void>;
 
 /// True when two UTF-8 content names collide under the host filesystem's case rules.
@@ -35,6 +40,8 @@ namespace duct::asset_database {
 /// Negative, zero, or positive; the filesystem is not consulted.
 [[nodiscard]] auto ComparePathTextHostCase(const std::filesystem::path& left,
                                            const std::filesystem::path& right) -> int;
+
+inline constexpr std::string_view kReflectionBakeProfile = "duct.reflection-bake.v1";
 
 inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 3;
 inline constexpr std::uint32_t kSourceMetaVersion = 3;
@@ -113,6 +120,14 @@ class AssetDatabase {
                                     const SourceMeta* sourceMetadata = nullptr)
         -> Result<duct::core::AssetId>;
 
+    /// Authored derived source root: identity must already exist in its sidecar. No importer
+    /// slot and no ID allocation. The product publishes its recipe, metadata and artifact once.
+    [[nodiscard]] auto PrepareDerivedAsset(const std::filesystem::path& sourcePath,
+                                           const resource::AssetKindId& kind, std::string typeName,
+                                           const std::filesystem::path& latestOutputPath,
+                                           const SourceMeta& sourceMetadata)
+        -> Result<core::AssetId>;
+
     [[nodiscard]] auto
     RecordArtifact(duct::core::AssetId assetId, const duct::core::Sha256Digest& sourceContentHash,
                    std::string importerProfile, std::string platform, std::string format,
@@ -136,6 +151,12 @@ class AssetDatabase {
     [[nodiscard]] auto SetProjectRoot(std::filesystem::path projectRoot) -> Result<void>;
 
   private:
+    [[nodiscard]] auto PrepareIdentity(const std::filesystem::path& sourcePath,
+                                       const resource::AssetKindId& kind, std::uint32_t slot,
+                                       std::string typeName,
+                                       const std::filesystem::path& latestOutputPath,
+                                       const SourceMeta* sourceMetadata, std::string subassetKey)
+        -> Result<core::AssetId>;
     std::filesystem::path projectRoot_;
     std::vector<AssetDatabaseEntry> entries_;
     std::vector<PreparedSourceMetadata> sourceMetadataUpdates_;

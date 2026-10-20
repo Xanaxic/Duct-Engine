@@ -5,6 +5,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
+#include <cstring>
 #include <vulkan/vulkan.h>
 
 #include <string>
@@ -198,6 +199,21 @@ auto Buffer::Map() -> Result<void*> {
     mappedPtr_ = mapResult.Unwrap();
     mapped_ = true;
     return Result<void*>::Ok(mappedPtr_);
+}
+
+auto Buffer::Read(std::uint64_t offset, std::span<std::byte> data) -> Result<void> {
+    if (data.empty() || offset > size_ || data.size() > size_ - offset)
+        return Result<void>::Err(ErrorCode::InvalidData, "Readback range exceeds buffer",
+                                 ErrorSubsystem::Rendering);
+    DUCT_TRY_ASSIGN(auto mapped, Map());
+    auto invalidated = allocator_->Invalidate(allocation_, offset, data.size());
+    if (invalidated.IsErr()) {
+        Unmap();
+        return invalidated;
+    }
+    std::memcpy(data.data(), static_cast<const std::byte*>(mapped) + offset, data.size());
+    Unmap();
+    return Result<void>::Ok();
 }
 
 void Buffer::Unmap() noexcept {
