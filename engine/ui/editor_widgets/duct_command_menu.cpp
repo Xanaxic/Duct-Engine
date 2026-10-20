@@ -22,6 +22,7 @@ constexpr float kRowHeightLogical = 24.0F;
 constexpr float kHighlightInsetLogical = 1.0F;
 constexpr float kSlotLogical = 16.0F;
 constexpr float kIconLogical = 12.0F;
+constexpr float kCheckedDotDiameterLogical = 6.0F;
 constexpr float kSeparatorLogical = 8.0F;
 constexpr float kMinOuterWidthLogical = 160.0F;
 constexpr float kShortcutGapLogical = 18.0F;
@@ -138,8 +139,6 @@ struct LevelDrawResult {
 
 [[nodiscard]] auto ResolveStyle(const dgui::Context& context) -> Result<CommandMenuStyle> {
     DUCT_TRY(detail::ValidateContext(context, "CommandMenu"));
-    DUCT_TRY(
-        detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorCheck, "CommandMenu"));
     DUCT_TRY(detail::ValidateIconRole(context, ui_theme::EditorIconRole::EditorChevronRight,
                                       "CommandMenu"));
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::FontRole::PanelTitle));
@@ -416,9 +415,10 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                     .min = {.x = row.min.x, .y = row.min.y},
                     .max = {.x = row.min.x + metrics.checkSlot, .y = row.max.y},
                 };
-                const auto icon = IconRect(slot, metrics.iconSize);
-                DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorCheck, icon.min, icon.max,
-                                        style.accent));
+                const dgui::Vec2 center{(slot.min.x + slot.max.x) * 0.5F,
+                                        (slot.min.y + slot.max.y) * 0.5F};
+                DUCT_TRY(canvas.AddCircleFilled(
+                    center, kCheckedDotDiameterLogical * metrics.scale * 0.5F, style.accent));
             }
             textX += metrics.checkSlot;
         }

@@ -152,7 +152,7 @@ Owner 是 `editor_widgets::CommandMenu`。`CommandMenuDesc::title` 借用当次�
 - 行内水平 padding 为 `8` logical px；分组行使用右侧紧凑 `EditorChevronRight`，不加粗、不放大，不绘制独立标题底板；子菜单贴父层窗口外沿右侧并对齐该行，不得重叠父层文字或 chevron；
 - 普通文字使用 `TextPrimary`，disabled 使用 `TextDisabled`；
 - 行选中高亮画在 4px shell 内边距之内，上下再各缩 `1` logical px，圆角 `2`；hover 与 group open 使用 `SurfaceRaisedHover`，只有 pressed 使用 `SurfaceActive`；高亮以行矩形 vs 指针为准，不得贴弹层边框，也不得铺进滚动条槽；
-- 勾选使用 `Accent` 绘制 `EditorCheck`，但整行文字和背景不得变成橙色；只有本层存在勾选投影的命令时才留左侧同宽状态槽；无勾选投影的菜单不得留空槽；
+- 菜单已选状态统一为居中的 `6` logical px `Accent` 实心圆点，随 UI Scale 缩放，不使用对勾；整行文字和背景不得变成橙色。只有本层存在勾选投影的命令时才留左侧同宽状态槽；无勾选投影的菜单不得留空槽。普通 Checkbox 不变（维护者于 2026-10-20 批准）；
 - 分隔线使用 `Divider` 的 `1` logical px 中性线，不附加额外标题或大段垂直留白；
 - 快捷键列：命令有绑定时在行右侧右对齐显示快捷键文字，`Body`（`11` logical px），颜色 `TextDisabled`；与标签至少间隔 `18` logical px，计入本层求宽；hover 行的快捷键颜色不变。快捷键文字只来自绑定注册表，不在菜单数据里手写；
 - 右键菜单可有标题行：写对象名或 `N objects`，`Body`（`11` logical px）、`TextDisabled`、不可命中，行高 `24`，下接一条分隔线；
@@ -940,7 +940,7 @@ Hierarchy 与 Inspector 的方向光身份使用同一个 `EditorLight`，根据
 本视图 `Show` 使用既有 `ToolbarItem::ContextIconDropdown` 与 `CommandMenu`，只有已接通的
 `Icons` checked 行；CommandMenuRegion::Viewport 使用与 ViewportText 共源的半透明外壳，
 Body 字体、24 logical px 行高、4 px 内边距、3 px 圆角、112 px 最小外宽，距 trigger 下沿4 px。
-左右文字边距、hover/pressed 与 ViewportText 一致；Icons 保留12 px EditorCheck，不使用单选圆点。
+左右文字边距、hover/pressed 与 ViewportText 一致；Icons 沿用 CommandMenu 的 6 px Accent 实心圆点。
 普通 CommandMenu 继续使用既有 SurfaceChrome、PanelTitle 与160 px最小外宽。
 View → Show → Icons 使用同一状态。实体行为、过滤、会话边界见
 [Scene 方向光编辑](scene-tool-panels.md#scene-方向光编辑)。Profiler 不增加此编辑开关或标记。

@@ -656,3 +656,43 @@ TEST(DuctCommandMenu, ViewportRegionUsesSharedTranslucentShellAndSubmitsOneCheck
         }
     }
 }
+
+TEST(DuctCommandMenu, CheckedRowsUseSolidAccentDotsInBothRegions) {
+    using namespace duct::editor_widgets;
+    for (const auto region : {CommandMenuRegion::Ordinary, CommandMenuRegion::Viewport}) {
+        SCOPED_TRACE(static_cast<int>(region));
+        duct::dgui::test::ImGuiContextGuard native{640, 480};
+        duct::tests::ui_draw::Context fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        duct::dgui::Runtime runtime;
+        const std::array items{
+            CommandMenuItem{.id = "enabled", .label = "Enabled", .checked = true},
+            CommandMenuItem{.id = "disabled", .label = "Disabled", .checked = false}};
+        CommandMenuDesc desc{.popupId = "checked.dots",
+                             .origin = {20, 30},
+                             .items = items,
+                             .openRequested = true,
+                             .region = region};
+        ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+        desc.openRequested = false;
+        ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+        const auto* popup = FindOpenPopup();
+        ASSERT_NE(popup, nullptr);
+        const auto accent = PackedThemeColor(fixture.theme, duct::ui_theme::ColorRole::Accent);
+        const auto white = ImGui::GetIO().Fonts->TexUvWhitePixel;
+        std::vector<ImVec2> dot;
+        for (const auto& vertex : popup->DrawList->VtxBuffer) {
+            if (vertex.col != accent)
+                continue;
+            EXPECT_FLOAT_EQ(vertex.uv.x, white.x);
+            EXPECT_FLOAT_EQ(vertex.uv.y, white.y);
+            dot.push_back(vertex.pos);
+        }
+        ASSERT_GE(dot.size(), 4U);
+        const auto [left, right] = std::ranges::minmax_element(dot, {}, &ImVec2::x);
+        const auto [top, bottom] = std::ranges::minmax_element(dot, {}, &ImVec2::y);
+        // ImGui's half-pixel AA fringe leaves a 5 px opaque core in the 6 px dot.
+        EXPECT_NEAR(right->x - left->x, 5.0F, 0.25F);
+        EXPECT_NEAR(bottom->y - top->y, 5.0F, 0.25F);
+    }
+}

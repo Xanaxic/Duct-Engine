@@ -200,7 +200,7 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 
 | 项 | 键 | 状 | 备注 |
 |---|---|---|---|
-| Panels ▸ (Pane 注册表) | | ✓ | 勾选表示可见 |
+| Panels ▸ (Pane 注册表) | | ✓ | 橙色实心点表示可见 |
 | Utilities ▸ (Pane 注册表) | | ✓ | |
 | — | | | |
 | Reset Workspace Layout | | ✓ | ProductSurface 的工作区动作；保留 workspace reset 确认流程 |
@@ -275,7 +275,7 @@ File 的导入行提交 ImportAssetIntent，由 ProductSurface 进入 AssetBrows
 |---|---|---|
 | Bake | ✓ | duct.command.scene.lighting.bake |
 | Cancel Bake | ✓ | duct.command.scene.lighting.cancel |
-| Auto Bake | ✓ 勾选行、默认开启 | duct.command.scene.lighting.auto |
+| Auto Bake | ✓ 可切换行、默认开启，开启时显示橙色实心点 | duct.command.scene.lighting.auto |
 | Clear Baked | ○ 保持禁用 | duct.command.scene.lighting.clear |
 
 可用条件、逐字禁用原因和关联/撤销规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。
