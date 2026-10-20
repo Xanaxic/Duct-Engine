@@ -1,7 +1,9 @@
 #include "engine/resource/resource_types/resource_binary_io.h"
 #include "tests/shared/reflection_probe_fixture.h"
 
+#include <cstdio>
 #include <gtest/gtest.h>
+#include <unordered_set>
 
 using namespace duct;
 
@@ -76,4 +78,42 @@ TEST(ReflectionProbeResource, IncompleteMipChainAndInvalidBoxAreErrors) {
     d.capturePosition = {};
     d.boxMin.x = d.boxMax.x;
     EXPECT_TRUE(resource::ValidateReflectionProbe(d).IsErr());
+}
+
+TEST(ReflectionProbeResource, CompleteSnapshotsAndPublicationShareOnePixelStorePerCube) {
+    for (const std::size_t count : {1U, 10U, 100U}) {
+        std::vector<resource::ReflectionProbeData> snapshots;
+        std::vector<resource::ReflectionProbeResource> resources;
+        std::weak_ptr<const resource::ReflectionProbeResourceDesc> retained;
+        std::unordered_set<const std::byte*> uniquePixels;
+        std::size_t bytes = 0;
+        for (std::size_t i = 0; i < count * 2; ++i) {
+            resource::ReflectionProbeResourceDesc desc{
+                .probeId = {0x7ac2, i + 1}, .size = 128, .mipLevels = 8};
+            desc.pixels.resize(1048560);
+            auto data =
+                std::make_shared<const resource::ReflectionProbeResourceDesc>(std::move(desc));
+            if (i == 0)
+                retained = data;
+            resources.emplace_back(data);
+            EXPECT_EQ(&resources.back().GetDesc(), data.get());
+            EXPECT_EQ(resources.back().GetDesc().pixels.data(), data->pixels.data());
+            uniquePixels.insert(data->pixels.data());
+            bytes += data->pixels.size();
+            snapshots.push_back(std::move(data));
+        }
+        auto publication = snapshots;
+        for (std::size_t i = 0; i < publication.size(); ++i)
+            EXPECT_EQ(publication[i].get(), &resources[i].GetDesc());
+        EXPECT_EQ(uniquePixels.size(), count * 2);
+        EXPECT_EQ(bytes, count * 2 * 1048560);
+        std::printf("[CUBE_STORAGE] probes=%zu snapshots=2 uniquePixelBytes=%zu resourceCopies=0 "
+                    "publicationCopies=0\n",
+                    count, bytes);
+        snapshots.clear();
+        resources.clear();
+        EXPECT_FALSE(retained.expired());
+        publication.clear();
+        EXPECT_TRUE(retained.expired());
+    }
 }

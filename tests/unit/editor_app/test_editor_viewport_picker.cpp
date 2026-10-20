@@ -46,6 +46,8 @@
 #include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include <chrono>
+#include <cstdio>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -1197,6 +1199,18 @@ TEST(EditorViewportPicker, ProbePickingRejectsInvisibleSpheresAndClipsTheActualR
     const auto inverse = orthographic.TryInverse().Unwrap();
     EXPECT_NE(HitViewportEntityMarker(markers, {320, 240}, inverse, scene.imageRect), nullptr);
     EXPECT_EQ(HitViewportEntityMarker(markers, {348.8F, 240}, inverse, scene.imageRect), nullptr);
+    const auto eyeProjection =
+        math::float4x4::TryPerspective(math::kPi / 2, 4.0F / 3, .05F, 10).Unwrap();
+    ASSERT_TRUE(scene.sceneWorld.SetTransform(entity, {.position = {.26F, 0, -.03F}}).IsOk());
+    scene.RebuildTransforms();
+    const auto eyeMarkers = ProjectViewportEntityMarkers(
+        scene.sceneWorld, eyeProjection, scene.imageRect, 1, nullptr, nullptr, ids, false, {});
+    ASSERT_EQ(eyeMarkers.size(), 1U);
+    const auto eyeInverse = eyeProjection.TryInverse().Unwrap();
+    EXPECT_EQ(HitViewportEntityMarker(eyeMarkers, {320, 240}, eyeInverse, scene.imageRect),
+              nullptr);
+    EXPECT_NE(HitViewportEntityMarker(eyeMarkers, {600, 240}, eyeInverse, scene.imageRect),
+              nullptr);
 }
 
 TEST_F(EditorViewportFrameTest, FrameSelectedPointUsesMinimumRadius) {
@@ -1891,6 +1905,45 @@ TEST(EditorViewportEntityMarkers, PreviewProjectionStaysInWorldSpaceForTurnedAnd
                   nullptr);
         EXPECT_FALSE(render::ReflectionProbePreviewBounds(
             camera.position, view.viewProjectionMatrix, camera.position));
+    }
+}
+} // namespace duct::editor
+
+namespace duct::editor {
+TEST(EditorViewportEntityMarkers, ProjectionAndPickingAcrossProbeAndViewCounts) {
+    const auto matrix = math::float4x4::Ortho(-2, 2, -1.5F, 1.5F, .1F, 10) *
+                        math::float4x4::TryLookAt({0, 0, 5}, {0, 0, 0}, {0, 1, 0}).Unwrap();
+    const auto inverse = matrix.TryInverse().Unwrap();
+    for (const std::size_t count : {10U, 100U, 1000U}) {
+        PickerScene scene;
+        std::vector<core::SceneEntityId> requested;
+        for (std::size_t index = 0; index < count; ++index) {
+            auto entity = scene.sceneWorld.CreateEntity().Unwrap();
+            ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(entity).IsOk());
+            requested.push_back(*scene.sceneWorld.GetSceneId(entity));
+        }
+        scene.RebuildTransforms();
+        for (const std::size_t views : {1U, 4U}) {
+            std::vector<double> times;
+            for (int sample = 0; sample < 30; ++sample) {
+                const auto start = std::chrono::steady_clock::now();
+                for (std::size_t view = 0; view < views; ++view) {
+                    const auto markers =
+                        ProjectViewportEntityMarkers(scene.sceneWorld, matrix, scene.imageRect, 1,
+                                                     nullptr, nullptr, requested, false, {0, 0, 5});
+                    ASSERT_EQ(markers.size(), count);
+                    EXPECT_NE(
+                        HitViewportEntityMarker(markers, {320, 240}, inverse, scene.imageRect),
+                        nullptr);
+                }
+                times.push_back(std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - start)
+                                    .count());
+            }
+            std::sort(times.begin(), times.end());
+            std::printf("[PROBE_PICK] probes=%zu views=%zu samples=30 medianMs=%.3f p99Ms=%.3f\n",
+                        count, views, times[15], times[29]);
+        }
     }
 }
 } // namespace duct::editor

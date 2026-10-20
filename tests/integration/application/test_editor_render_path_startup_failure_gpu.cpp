@@ -12,6 +12,8 @@
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error.h"
 #include "engine/core/identity/project_id.h"
+#include "engine/core/log/log.h"
+#include "engine/core/log/recent_log.h"
 #include "engine/ecs/world.h"
 #include "engine/platform/input.h"
 #include "engine/platform/window.h"
@@ -23,6 +25,7 @@
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
@@ -38,6 +41,7 @@
 #include <algorithm>
 #include <array>
 #include <cfloat>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -46,6 +50,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -318,6 +323,99 @@ TEST(EditorRenderPathStartupFailureGpu,
                                << "; a SceneWithUiComposite frame must not poison the next frame";
     EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(second.Unwrap()) ||
                 std::holds_alternative<duct::app::FrameNotPresented>(second.Unwrap()));
+}
+
+TEST(EditorRenderPathStartupFailureGpu,
+     VulkanReadbackFailureAbortsOnlyTheBakeFrameAndDoesNotRetry) {
+    auto temporary = duct::tests::TempDir::Create("editor_capture_recovery_gpu");
+    ASSERT_TRUE(temporary.IsOk());
+    auto testDirectory = std::move(temporary).Unwrap();
+    duct::tests::ScopedEnvVar userConfig{"APPDATA"};
+    userConfig.Set(testDirectory.Path().string());
+    duct::editor::SettingsSession settings;
+    EditorRenderPathStartupFailureObservation observation;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto created =
+        CreateEditorRenderPathStartupFailureApplication(settings, {}, observation, validation);
+    ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
+    auto app = std::move(created).Unwrap();
+    auto entity = observation.sceneWorld->CreateEntity();
+    ASSERT_TRUE(entity.IsOk());
+    ASSERT_TRUE(
+        observation.world->AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap()).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    duct::app::EngineContext eventContext{
+        .window = static_cast<duct::platform::Window*>(ImGui::GetMainViewport()->PlatformHandle),
+        .primaryWindowId = observation.windowId,
+        .sceneWorld = observation.sceneWorld};
+    ASSERT_TRUE(eventContext.window->Activate().IsOk());
+    const auto focusDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!eventContext.window->IsFocused().Unwrap() &&
+           std::chrono::steady_clock::now() < focusDeadline) {
+        SDL_PumpEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_TRUE(eventContext.window->IsFocused().Unwrap())
+        << "The real editor input test requires its test window to have native keyboard focus";
+    duct::platform::Event pointer;
+    pointer.windowId = observation.windowId;
+    pointer.type = duct::platform::EventType::MouseButtonDown;
+    pointer.data.mouseButton.button = static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
+    const auto origin = ImGui::GetMainViewport()->Pos;
+    pointer.data.mouseButton.position = {.local = {300, 250},
+                                         .desktop = {origin.x + 300, origin.y + 250},
+                                         .hasLocal = true,
+                                         .hasDesktop = true};
+    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, pointer).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    pointer.type = duct::platform::EventType::MouseButtonUp;
+    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, pointer).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    const auto before = observation.world->GetEntityCount();
+    // A real author command starts Auto Bake; no direct LightingBake access or failure
+    // notification.
+    duct::platform::Event focus;
+    focus.type = duct::platform::EventType::WindowFocus;
+    focus.windowId = observation.windowId;
+    focus.data.windowFocus.gained = true;
+    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, focus).IsOk());
+    auto blocked = observation.gpuRuntime->EnqueueReadback(16U * 1024U * 1024U, "capture_capacity");
+    ASSERT_TRUE(blocked.IsOk());
+    duct::platform::Event key;
+    key.windowId = observation.windowId;
+    key.type = duct::platform::EventType::KeyDown;
+    key.data.key = {.key = static_cast<int>(duct::platform::KeyCode::N),
+                    .modifiers =
+                        duct::platform::KeyModifier::Ctrl | duct::platform::KeyModifier::Shift};
+    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, key).IsOk());
+    bool recovered = false;
+    for (int frame = 0; frame < 30 && !recovered; ++frame) {
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
+        if (const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap()))
+            recovered =
+                skipped->reason == duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure;
+        if (frame == 0) {
+            key.type = duct::platform::EventType::KeyUp;
+            key.data.key.modifiers = {};
+            ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, key).IsOk());
+        }
+    }
+    EXPECT_GT(observation.world->GetEntityCount(), before);
+    ASSERT_TRUE(recovered) << "The author command must reach the actual capture/readback boundary";
+    const auto logs = duct::log::SnapshotRecentEntries();
+    EXPECT_TRUE(std::ranges::any_of(logs.entries, [](const auto& entry) {
+        return entry.entry.message.find("readback queue full") != std::string::npos;
+    }));
+    // Keep the queue full: a retry would abort again, not present five healthy frames.
+    for (int frame = 0; frame < 5; ++frame) {
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
+        EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
+    }
+    const auto leak = observation.gpuRuntime->CaptureLeakReport();
+    EXPECT_EQ(leak.readbackTickets.size(), 1U); // Only the deliberately held ticket remains.
+    ASSERT_TRUE(observation.gpuRuntime->AbortReadback(blocked.Unwrap()).IsOk());
 }
 
 TEST(EditorRenderPathStartupFailureGpu,

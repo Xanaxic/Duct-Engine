@@ -1,6 +1,6 @@
 # 反射烘焙与 Inspector 审查修复计划
 
-状态：执行中。日期：2026-10-21。
+状态：实现与自动化修复已分批提交；正式 Editor 故障验收受原生焦点限制，R01/T01 尚未结案。日期：2026-10-21。
 
 ## 目标与起点
 
@@ -42,15 +42,19 @@
 
 ### 当前进度
 
-- 批次 1：已实现 R09、R11、R14，收口单处输入事件归序、Composite 的 source-input 传播和
-  M07 两处错误。248 个相关单元/产品集成用例通过，D3D12 七项窗口回归通过。
-- R01 已实现 graph-build 可恢复失败隔离、提交回调不再启动 CPU filter，以及 bake 清理错误聚合。
-  产品帧驱动的恢复/清理失败/DeviceLost 回归通过；正式 Editor 的真实捕获故障注入、真实上传失败
-  通知与保留旧预览证据仍待补，T01 未关闭。
-- Vulkan 已通过子进程空 implicit-layer 搜索路径隔离 OBS 重复清单；显式 validation 与零警告门禁不变，系统 OBS 配置未改。
-- 批次 2：R02/R07/R08 已实现，真实发布后整理操作、依赖删除、1 MiB 边界、超限事务保护、
-  分组/平铺缓存回收的回归通过；其余 204 项资产回归通过。
-- 批次 3：R03/R04/R05/R06/R12/R13、P02/M02 的目标、后台事务、采用凭证与不可变数据已实现；真实文档/命令、资产/发布、双后端烘焙回归通过。批次 4 的 R10/P01/M01 与批次 5 的 M03/M04/M06 已实现并完成相关 CPU 回归；正式 Editor 故障闭环、GPU 组合内容与 runner 收口继续执行。证据入口：`build/verification/reflection-lighting-review/verification.md`。
+- 已提交：输入取消/旋转与资源退休；recipe 引用、缓存和容量；Scene 身份与后台发布/采用；
+  精确拾取、帧内联结与 typed 状态；退役 API；真实 preview 上传的事务失败隔离。
+- R02–R14、P01/P02、M01–M07 的实现和对应自动化回归完成；不据此宣称整份报告已经验收。
+- T02 已用已知 emissive room + 白金属接收面验证低采样/最终/发布关联/Clear/Undo。
+  预期来自墙的已知辐射与 ACES 区间；有效黑 cube 是阴性对照，不调用生产选择函数生成期望。
+- GPU runner 已改成真实房间/资产 fixture 与具名测试直写事件/断言，不再使用十四个整数模式。
+  原有取消、完整 mip、源更改、文档换代、发布身份、保存/Undo 断言保留。
+- R01/T01：正式 Editor 的输入→Auto Bake→读回容量失败→帧恢复用例已构建，但测试窗口没有
+  原生键盘焦点，尚未走到故障注入。Forward 的实际资源/staging/copy 故障与 application 帧恢复
+  分别通过；它们不替代这个端到端用例，也不证明正式 Editor 保留旧完整预览的最终验收。
+- Vulkan 使用仅测试进程的空 implicit-layer 搜索路径，显式 validation 与零警告门禁不变；OBS 未改。
+- 完整记录、精确命令、测试修改理由和规模数据：
+  `build/verification/reflection-lighting-review/verification.md`。
 
 | 批次 | 负责的问题 | 完成条件 |
 |---|---|---|
@@ -258,4 +262,21 @@ N=10/100/1000，无/完整 preview，单/多视图比较抽取、准备和拾取
 扩大 recipe 支持预算、绕过 residency/事务 owner、或必须新增生产公开故障注入接口。
 不以这些局部问题阻塞可独立推进的修复。无新依赖、无无关清理；按用户最新授权，完成并验证的责任批次提交，不推送。
 
-摩擦/缺口：正式 Editor 捕获/上传故障的产品闭环证据、GPU 组合像素与 runner 收口未齐；可信 global-only shader 基线可用性待核对。
+摩擦/缺口：R01/T01 的正式 Editor 故障闭环仍需原生前台焦点，主 agent 在用户可配合时继续验收；
+可信完整 global-only shader 基线未配置；整进程 CPU/GPU 峰值未测。一次 D3D12 资产采用等待超时，
+未更改原 5 秒上限，孤立诊断复跑通过，记录保留。
+
+
+## 保留项与完成边界
+
+- recipe profile 的源摘要特判暂留：改成 package digest 会改变既有 ArtifactId 的派生输入，属于
+  尚未批准的持久身份变更；本批不新增更多 profile 分支或泛用框架。现有读写规则一致，未发现摘要算错。
+- preview PSO eager 创建与整库 shader 快照不在本批改成新的懒加载协议。没有其启动/内存退化实测，
+  shader 快照仍承担已批准的创建期 Library 销毁后保活合同；不能恢复 borrowed Library。
+- 每档 Prepare 对不可变 HDR 的有限性复查暂留；没有 owner P99 数据证明它是当前瓶颈，不通过删除
+  当前输入保证来换取速度。P01 已另完成抽取/准备/拾取的 N=10/100/1000 规模测量。
+- M02 的测试核对两个完整快照与 Resource/publication 共用像素存储及最后 owner 释放；它不是
+  包含 captured radiance、staging、GPU 与 allocator 的整进程峰值测量。
+- 本批未改 shader 或 RHI 实现；没有重新生成 shader 二进制，未跑未配置可信完整旧包的跨版本比较，
+  未以当前包充当旧基线；Linux 门禁本轮未运行。当前同 EXE 的 NotBaked 两后端逐像素相等已通过。
+- GPU 构建树保留用于尚未完成的正式 Editor 故障验收，不在证据缺口未结束时删除可复验入口。
