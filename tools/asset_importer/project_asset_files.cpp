@@ -116,6 +116,8 @@ auto ContentReferenceKind(std::string_view extension) -> std::string_view {
         return "manifest";
     if (extension == ".ductmat")
         return "material";
+    if (extension == ".ductbake")
+        return "bake_recipe";
     constexpr std::array leaves{".bin", ".png", ".jpg",      ".jpeg",    ".tga",    ".bmp",
                                 ".hdr", ".exr", ".ductmesh", ".ducttex", ".ductenv"};
     if (std::ranges::find(leaves, extension) != leaves.end())
@@ -719,7 +721,7 @@ auto RenameProjectFolder(
                 referrers.push_back(file);
             continue;
         }
-        if (kind == "leaf" || kind == "scene" || kind == "material")
+        if (kind == "leaf" || kind == "scene" || kind == "material" || kind == "bake_recipe")
             continue;
         if (kind == "gltf") {
             DUCT_TRY_ASSIGN(auto bytes, ReadOperationFile(file, budget));

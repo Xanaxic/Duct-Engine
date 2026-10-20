@@ -13,6 +13,7 @@
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "tools/asset_database/asset_database.h"
+#include "tools/asset_database/reflection_bake_package.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 #include "tools/asset_manifest_io/gltf_source_description.h"
@@ -40,10 +41,12 @@ auto InDeletionSet(const std::filesystem::path& path, const std::filesystem::pat
                io::IsPathStrictlyContained(root, path);
     });
 }
-auto ReadReferenceFile(const std::filesystem::path& path) -> Result<std::vector<std::byte>> {
+auto ReadReferenceFile(const std::filesystem::path& path,
+                       std::size_t limit = kMaxReferenceFileBytes)
+    -> Result<std::vector<std::byte>> {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
     const auto count = input.tellg();
-    if (!input || count < 0 || count > static_cast<std::streamoff>(kMaxReferenceFileBytes))
+    if (!input || count < 0 || count > static_cast<std::streamoff>(limit))
         return Result<std::vector<std::byte>>::Err(
             Error(ErrorCode::InvalidState,
                   "Reference file is unreadable or exceeds byte limit: " + path.string(),
@@ -222,8 +225,9 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         const bool metadata = extension == ".ductmeta";
         const bool manifest = extension == ".ductmanifest";
         const bool material = extension == ".ductmat";
+        const bool bakeRecipe = extension == ".ductbake";
         const bool inContent = io::IsPathContained(content, path);
-        if (!sceneFile && !gltf && !metadata && !manifest && !material) {
+        if (!sceneFile && !gltf && !metadata && !manifest && !material && !bakeRecipe) {
             constexpr std::array leaves{".bin", ".png", ".jpg",      ".jpeg",    ".tga",    ".bmp",
                                         ".hdr", ".exr", ".ductmesh", ".ducttex", ".ductenv"};
             if (inContent && std::ranges::find(leaves, extension) == leaves.end())
@@ -236,7 +240,10 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         // The other supported formats reference AssetIds; a path-only query needs glTF URIs.
         if (identities.empty() && !gltf)
             continue;
-        DUCT_TRY_ASSIGN(auto bytes, ReadReferenceFile(path));
+        DUCT_TRY_ASSIGN(auto bytes,
+                        ReadReferenceFile(path, bakeRecipe
+                                                    ? asset_database::kMaxReflectionBakeRecipeBytes
+                                                    : kMaxReferenceFileBytes));
         total += bytes.size();
         if (total > kMaxReferenceScanBytes)
             return Result<void>::Err(Error(ErrorCode::InvalidState,
@@ -246,6 +253,14 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
         if (sceneFile) {
             DUCT_TRY_ASSIGN(auto ids, InspectSceneAssetReferences(bytes));
             if (std::ranges::any_of(ids, referenced))
+                referrers.insert(path.string());
+        } else if (bakeRecipe) {
+            auto recipe = asset_database::InspectReflectionBakeRecipe(bytes);
+            if (recipe.IsErr())
+                return PropagateError(std::move(recipe).TakeError(),
+                                      "Inspect reflection bake recipe (" + path.string() + ")");
+            if (referenced(recipe.Unwrap().sourceScene) ||
+                std::ranges::any_of(recipe.Unwrap().sourceAssets, referenced))
                 referrers.insert(path.string());
         } else if (gltf) {
             DUCT_TRY_ASSIGN(auto description, asset_manifest_io::ParseGltfSourceDescription(bytes));
@@ -270,8 +285,21 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
                 if (!referenced(dependency.fromAssetId) && referenced(dependency.toAssetId))
                     referrers.insert(path.string());
         } else if (material && !ownedArtifacts.contains(path)) {
-            DUCT_TRY_ASSIGN(auto parsed, resource::MigrateMaterialBytesToCurrent(bytes));
-            for (const auto& texture : parsed.first.TextureRefs())
+            auto decode = [&]() -> Result<resource::MaterialResource> {
+                auto current = resource::Traits<resource::MaterialResource>::LoadFromBytes(bytes);
+                if (current.IsOk())
+                    return current;
+                // Keep the scanner's existing offline migration support; current outputs use
+                // the runtime codec. No migration or compatibility is added to runtime loads.
+                auto migrated = resource::MigrateMaterialBytesToCurrent(bytes);
+                if (migrated.IsErr())
+                    return PropagateError(
+                        std::move(current).TakeError().WithRelated(std::move(migrated).TakeError()),
+                        "Inspect material references (" + path.string() + ")");
+                return Result<resource::MaterialResource>::Ok(std::move(migrated).Unwrap().first);
+            };
+            DUCT_TRY_ASSIGN(auto parsed, decode());
+            for (const auto& texture : parsed.TextureRefs())
                 if (referenced(texture.binding->texture.assetId))
                     referrers.insert(path.string());
         }

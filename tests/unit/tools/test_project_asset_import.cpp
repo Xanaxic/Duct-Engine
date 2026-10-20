@@ -1211,6 +1211,60 @@ TEST_F(ProjectAssetImportTest, PurgeRemovesUnreferencedArtifactDirectoryAndKeeps
     EXPECT_EQ(CountArtifactGroups(directory->Path()), 1U);
 }
 
+TEST_F(ProjectAssetImportTest, FlatReflectionOutputsHonorAllArtifactProtections) {
+    auto imported = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    auto database = asset_database::LoadOrCreateDatabase(directory->Path());
+    ASSERT_TRUE(database.IsOk());
+    const auto entry = database.Unwrap().GetEntries().front();
+    const auto indexed = std::filesystem::path(".duct/artifacts") /
+                         (core::FormatGuid(entry.artifactId) + ".ductreflection");
+    ASSERT_TRUE(database.Unwrap()
+                    .RecordArtifact(entry.assetId, entry.sourceContentHash, entry.importerProfile,
+                                    entry.platform, entry.format, indexed)
+                    .IsOk());
+    auto index = asset_database::WriteDatabaseToJson(database.Unwrap());
+    ASSERT_TRUE(index.IsOk());
+    ASSERT_TRUE(
+        io::WriteBinaryFileAtomic(asset_database::PathForProject(directory->Path()), index.Unwrap())
+            .IsOk());
+    const core::ArtifactId inUse{core::GenerateGuidV4()};
+    const auto pathBound = std::filesystem::path(".duct/artifacts") /
+                           (core::FormatGuid(core::GenerateGuidV4()) + ".ductreflection");
+    const auto journalBound = std::filesystem::path(".duct/artifacts") /
+                              (core::FormatGuid(core::GenerateGuidV4()) + ".ductreflection");
+    const auto orphan = std::filesystem::path(".duct/artifacts") /
+                        (core::FormatGuid(core::GenerateGuidV4()) + ".ductreflection");
+    const auto identityBound =
+        std::filesystem::path(".duct/artifacts") / (core::FormatGuid(inUse) + ".ductreflection");
+    for (const auto& relative : {indexed, identityBound, pathBound, journalBound, orphan})
+        ASSERT_TRUE(io::WriteTextFileAtomic(directory->Path() / relative, "cube").IsOk());
+    const auto unknown = directory->Subpath(".duct/artifacts/unrecognized.ductreflection");
+    ASSERT_TRUE(io::WriteTextFileAtomic(unknown, "unowned").IsOk());
+    auto writer = asset_database::WriteSession::Begin(directory->Path());
+    ASSERT_TRUE(writer.IsOk());
+    const auto staging = writer.Unwrap()->StagingRoot();
+    const auto journal =
+        std::string(R"({"schemaVersion":2,"operation":")") + staging.filename().string() +
+        R"(","committed":false,"files":[{"path":")" + journalBound.generic_string() +
+        R"(","beforeHash":"","afterHash":""}],"newDirectories":[],"directories":[]})";
+    const auto journalPath = directory->Subpath(".duct/asset-transaction.json");
+    ASSERT_TRUE(io::WriteTextFileAtomic(journalPath, journal).IsOk());
+    writer.Unwrap().reset();
+    PurgeProjectCacheRequest request;
+    request.inUseArtifactIds = {inUse};
+    request.inUsePaths = {pathBound};
+    auto purged = PurgeRebuildableProjectCache(directory->Path(), request);
+    ASSERT_TRUE(purged.IsOk()) << purged.GetError().Message();
+    for (const auto& kept : {indexed, identityBound, pathBound, journalBound})
+        EXPECT_TRUE(std::filesystem::exists(directory->Path() / kept)) << kept;
+    EXPECT_FALSE(std::filesystem::exists(directory->Path() / orphan));
+    EXPECT_TRUE(std::filesystem::exists(unknown));
+    EXPECT_EQ(ReadBytes(journalPath), journal);
+    EXPECT_TRUE(std::filesystem::exists(staging));
+    EXPECT_TRUE(std::filesystem::exists(directory->Subpath("Content/mesh.gltf")));
+}
+
 TEST_F(ProjectAssetImportTest, PurgeKeepsTrashPackageAndContentSources) {
     auto imported = ImportProjectAsset(CachedRequest(), cancelled);
     ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();

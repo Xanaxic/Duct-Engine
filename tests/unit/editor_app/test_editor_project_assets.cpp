@@ -439,6 +439,7 @@ TEST_F(EditorProjectAssetsTest, RemovedFolderReturnsToExistingAncestorAndPrunesH
 
 TEST_F(EditorProjectAssetsTest,
        ReflectionBakeTargetHasIndependentIdentityAndPublishesOneRecoverablePackage) {
+    WriteMeshSource();
     core::TypeRegistry types;
     scene::Serializer serializer(types);
     ecs::World world;
@@ -451,6 +452,10 @@ TEST_F(EditorProjectAssetsTest,
     Complete();
     ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
     Complete();
+    ASSERT_TRUE(assets.ImportSource(project.contentRoot / "mesh.gltf", {}).IsOk());
+    Complete();
+    const auto dependency =
+        asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
     const auto sourceScene = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
     const auto probeId = core::GenerateSceneEntityIdV4();
     auto target = CreateReflectionBakeTarget(assets, "Room.ductbake", sourceScene, probeId);
@@ -474,6 +479,7 @@ TEST_F(EditorProjectAssetsTest,
     ASSERT_TRUE(filtered.IsOk());
     const std::array targets{target.Unwrap()};
     std::array probes{std::move(filtered).Unwrap()};
+    probes[0].sourceAssets = {dependency};
     auto published = PublishReflectionBake(assets, targets, probes, 4, registry, cancelled);
     ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
     Complete();
@@ -486,12 +492,63 @@ TEST_F(EditorProjectAssetsTest,
     ASSERT_TRUE(record->artifact);
     EXPECT_EQ(record->artifact->kind, resource::asset_kind_ids::kReflectionProbe);
     const auto originalOutput = project.projectRoot / record->artifact->latestOutputPath;
+    EXPECT_EQ(originalOutput.filename(), "reflection.ductreflection");
+    EXPECT_EQ(originalOutput.parent_path().filename(),
+              core::FormatGuid(record->artifact->artifactId));
+
+    // A real bake recipe must not block path-only moves or unrelated identity-based trash.
+    ASSERT_TRUE(assets.CreateFolder("Other").IsOk());
+    Complete();
+    ASSERT_TRUE(assets.RenameFolder("Other", "Elsewhere").IsOk());
+    Complete();
+    const auto unrelatedScene = project.contentRoot / "Other.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(unrelatedScene, sceneBytes.Unwrap()).IsOk());
+    ASSERT_TRUE(assets.RegisterAuthoredSource(unrelatedScene).IsOk());
+    Complete();
+    const auto unrelatedId = asset_database::LoadSourceMeta(unrelatedScene).Unwrap().assetId;
+    ASSERT_TRUE(assets.Move(unrelatedId, "Elsewhere/Other.ductscene").IsOk());
+    Complete();
+    ASSERT_TRUE(assets.Trash(unrelatedId, sceneWorld, types).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.TrashFolder("Elsewhere", sceneWorld, types).IsOk());
+    Complete();
+    for (auto referenced : {sourceScene, dependency}) {
+        ASSERT_TRUE(assets.Trash(referenced, sceneWorld, types).IsOk());
+        Complete(true);
+        EXPECT_NE(assets.Diagnostic().find("Room.ductbake"), std::string::npos);
+    }
     auto originalBytes = ReadBinaryFile(originalOutput);
     auto originalIndex = ReadBinaryFile(asset_database::PathForProject(project.projectRoot));
     auto originalRecipe = ReadBinaryFile(project.projectRoot / target.Unwrap().sourcePath);
     ASSERT_TRUE(originalBytes.IsOk());
     ASSERT_TRUE(originalIndex.IsOk());
     ASSERT_TRUE(originalRecipe.IsOk());
+    const auto originalSidecar = ReadBinaryFile(
+        asset_database::SourceMetaPathFor(project.projectRoot / target.Unwrap().sourcePath));
+    ASSERT_TRUE(originalSidecar.IsOk());
+    const auto sourceDependencies = probes[0].sourceAssets;
+    for (std::uint64_t i = 0; i < 5000; ++i) {
+        const core::AssetId sourceId{0x8be7, i + 1};
+        ASSERT_TRUE(registry
+                        .RegisterAsset(
+                            sourceId, "/recipe-inputs/" + std::string(120, 'x') + std::to_string(i),
+                            resource::Traits<resource::MeshResource>::GetTypeHash())
+                        .IsOk());
+        probes[0].sourceAssets.push_back(sourceId);
+    }
+    auto oversized = PublishReflectionBake(assets, targets, probes, 4, registry, cancelled);
+    ASSERT_TRUE(oversized.IsErr());
+    EXPECT_NE(oversized.GetError().Message().find("1 MiB"), std::string::npos);
+    EXPECT_EQ(ReadBinaryFile(originalOutput).Unwrap(), originalBytes.Unwrap());
+    EXPECT_EQ(ReadBinaryFile(asset_database::PathForProject(project.projectRoot)).Unwrap(),
+              originalIndex.Unwrap());
+    EXPECT_EQ(ReadBinaryFile(project.projectRoot / target.Unwrap().sourcePath).Unwrap(),
+              originalRecipe.Unwrap());
+    EXPECT_EQ(ReadBinaryFile(asset_database::SourceMetaPathFor(project.projectRoot /
+                                                               target.Unwrap().sourcePath))
+                  .Unwrap(),
+              originalSidecar.Unwrap());
+    probes[0].sourceAssets = sourceDependencies;
     probes[0].sourceSceneRevision = "next-revision";
     const std::atomic_bool cancelledBeforeCommit = true;
     EXPECT_TRUE(
@@ -520,6 +577,20 @@ TEST_F(EditorProjectAssetsTest,
                   .Unwrap()
                   .assetId,
               id);
+    asset_importer::PurgeProjectCacheRequest keepPrevious;
+    keepPrevious.inUsePaths.push_back(originalOutput);
+    ASSERT_TRUE(
+        asset_importer::PurgeRebuildableProjectCache(project.projectRoot, keepPrevious).IsOk());
+    EXPECT_TRUE(std::filesystem::exists(originalOutput));
+    ASSERT_TRUE(asset_importer::PurgeRebuildableProjectCache(project.projectRoot).IsOk());
+    EXPECT_FALSE(std::filesystem::exists(originalOutput));
+    EXPECT_TRUE(std::filesystem::exists(scenePath));
+    EXPECT_TRUE(std::filesystem::exists(project.projectRoot / target.Unwrap().sourcePath));
+    const auto latest = std::ranges::find(assets.Snapshot()->catalog.assets, std::optional{id},
+                                          &asset_database::CatalogRecord::assetId);
+    ASSERT_NE(latest, assets.Snapshot()->catalog.assets.end());
+    ASSERT_TRUE(latest->artifact);
+    EXPECT_TRUE(std::filesystem::exists(project.projectRoot / latest->artifact->latestOutputPath));
 }
 
 } // namespace

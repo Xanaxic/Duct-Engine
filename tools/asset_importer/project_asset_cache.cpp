@@ -163,7 +163,7 @@ auto PurgeRootChildren(const std::filesystem::path& projectRoot, std::string_vie
     }
     const auto foldedRoot = Folded(std::string(purgeRoot));
     const bool keepAll = protection.wholeRoots.contains(foldedRoot);
-    std::vector<std::filesystem::path> unreferenced;
+    std::vector<std::pair<std::filesystem::path, bool>> unreferenced;
     for (auto it = std::filesystem::directory_iterator(directory, ec);
          it != std::filesystem::directory_iterator(); it.increment(ec)) {
         if (ec) {
@@ -177,23 +177,39 @@ auto PurgeRootChildren(const std::filesystem::path& projectRoot, std::string_vie
                 ErrorCode::InvalidPath, "Cannot inspect rebuildable cache entry: " + ec.message(),
                 ErrorSubsystem::Tooling));
         }
-        if (std::filesystem::is_symlink(childStatus) || !std::filesystem::is_directory(childStatus))
+        if (std::filesystem::is_symlink(childStatus))
             continue;
+        const bool isDirectory = std::filesystem::is_directory(childStatus);
+        std::string artifactGroup;
+        if (!isDirectory) {
+            if (purgeRoot != ".duct/artifacts" || !std::filesystem::is_regular_file(childStatus) ||
+                it->path().extension() != ".ductreflection")
+                continue;
+            DUCT_TRY_ASSIGN(auto stem, io::PathToGenericUtf8(it->path().stem()));
+            auto identity = core::ParseGuid(stem);
+            if (identity.IsErr() || identity.Unwrap().IsNull())
+                continue;
+            // Flat reflection outputs use the same ArtifactId protections as directory groups.
+            artifactGroup =
+                Folded(std::string(purgeRoot) + "/" + core::FormatGuid(identity.Unwrap()));
+        }
         const auto relative = it->path().lexically_relative(projectRoot);
         DUCT_TRY_ASSIGN(auto locator, GenericRelative(relative));
-        if (keepAll || protection.groups.contains(Folded(locator)))
+        if (keepAll || protection.groups.contains(Folded(locator)) ||
+            (!artifactGroup.empty() && protection.groups.contains(artifactGroup)))
             continue;
-        unreferenced.push_back(it->path());
+        unreferenced.emplace_back(it->path(), isDirectory);
     }
-    for (const auto& victim : unreferenced) {
+    for (const auto& [victim, isDirectory] : unreferenced) {
         std::filesystem::remove_all(victim, ec);
         if (ec) {
             return Result<void>::Err(
                 Error(ErrorCode::PlatformFailure,
-                      "Cannot remove unreferenced cache directory: " + ec.message(),
+                      "Cannot remove unreferenced cache entry: " + ec.message(),
                       ErrorSubsystem::Tooling));
         }
-        ++removed;
+        if (isDirectory)
+            ++removed;
     }
     return Result<void>::Ok();
 }

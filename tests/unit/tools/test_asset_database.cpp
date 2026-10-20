@@ -1,4 +1,5 @@
 #include "tools/asset_database/asset_database.h"
+#include "tools/asset_database/reflection_bake_package.h"
 
 #include "engine/core/hash/sha256.h"
 #include "engine/core/identity/artifact_id.h"
@@ -28,6 +29,38 @@ namespace {
     std::vector<std::byte> bytes(text.size());
     std::memcpy(bytes.data(), text.data(), text.size());
     return bytes;
+}
+
+TEST(ReflectionBakeRecipe, SharedByteBudgetAcceptsItsBoundaryAndRejectsTheNextByte) {
+    const auto scene = duct::core::GenerateAssetIdV4();
+    const auto probe = duct::core::GenerateSceneEntityIdV4();
+    auto bytes =
+        MakeBytes("{\"schemaVersion\":1,\"sourceScene\":\"" + duct::core::FormatGuid(scene) +
+                  "\",\"probeId\":\"" + duct::core::FormatGuid(probe) + "\"}");
+    bytes.resize(duct::asset_database::kMaxReflectionBakeRecipeBytes, std::byte{' '});
+    auto inspected = duct::asset_database::InspectReflectionBakeRecipe(bytes);
+    ASSERT_TRUE(inspected.IsOk()) << inspected.GetError().Message();
+    EXPECT_EQ(inspected.Unwrap().sourceScene, scene);
+    EXPECT_EQ(inspected.Unwrap().probeId, probe);
+    bytes.push_back(std::byte{' '});
+    auto oversized = duct::asset_database::InspectReflectionBakeRecipe(bytes);
+    ASSERT_TRUE(oversized.IsErr());
+    EXPECT_NE(oversized.GetError().Message().find("1 MiB"), std::string::npos);
+}
+
+TEST(ReflectionBakeRecipe, DamagedProvenanceCannotMasqueradeAsAnEmptyReferenceSet) {
+    const auto header = "{\"schemaVersion\":1,\"sourceScene\":\"" +
+                        duct::core::FormatGuid(duct::core::GenerateAssetIdV4()) +
+                        "\",\"probeId\":\"" +
+                        duct::core::FormatGuid(duct::core::GenerateSceneEntityIdV4()) + "\"";
+    for (const auto& suffix :
+         {",\"sourceAssets\":[]} ", ",\"sourceRevision\":\"r\",\"cubeSize\":2,\"samples\":4,"
+                                    "\"sourceAssets\":[{\"assetId\":\"not-an-id\","
+                                    "\"publishedPath\":\"/project-assets/input\"}]}"}) {
+        SCOPED_TRACE(suffix);
+        EXPECT_TRUE(
+            duct::asset_database::InspectReflectionBakeRecipe(MakeBytes(header + suffix)).IsErr());
+    }
 }
 
 [[nodiscard]] auto MakeTempDir(std::string_view label) -> std::optional<duct::tests::TempDir> {

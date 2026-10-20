@@ -15,11 +15,14 @@
 namespace duct::asset_database {
 namespace {
 using Json = nlohmann::ordered_json;
-auto Bytes(const Json& value) -> std::vector<std::byte> {
+auto Bytes(const Json& value) -> Result<std::vector<std::byte>> {
     auto text = value.dump(2) + "\n";
+    if (text.size() > kMaxReflectionBakeRecipeBytes)
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData, "Reflection recipe exceeds 1 MiB", ErrorSubsystem::Tooling);
     std::vector<std::byte> bytes(text.size());
     std::memcpy(bytes.data(), text.data(), text.size());
-    return bytes;
+    return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 auto Recipe(const ReflectionBakeTarget& target) -> Json {
     return {{"schemaVersion", 1},
@@ -30,7 +33,7 @@ auto ValidateRecipe(const std::filesystem::path& absolute, const ReflectionBakeT
     -> Result<void> {
     std::ifstream input(absolute, std::ios::binary | std::ios::ate);
     const auto size = input.tellg();
-    if (!input || size < 0 || size > 1024 * 1024)
+    if (!input || size < 0 || size > static_cast<std::streamoff>(kMaxReflectionBakeRecipeBytes))
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Reflection recipe is missing, unreadable or exceeds 1 MiB",
                                  ErrorSubsystem::Tooling);
@@ -40,12 +43,8 @@ auto ValidateRecipe(const std::filesystem::path& absolute, const ReflectionBakeT
     if (!input)
         return Result<void>::Err(ErrorCode::PlatformFailure, "Cannot read reflection recipe",
                                  ErrorSubsystem::Tooling);
-    auto json = Json::parse(bytes.begin(), bytes.end(), nullptr, false);
-    if (json.is_discarded() || !json.is_object() ||
-        (!json.contains("schemaVersion") || json["schemaVersion"] != 1) ||
-        !json.contains("sourceScene") ||
-        json["sourceScene"] != core::FormatGuid(target.sourceScene) || !json.contains("probeId") ||
-        json["probeId"] != core::FormatGuid(target.probeId))
+    DUCT_TRY_ASSIGN(auto recipe, InspectReflectionBakeRecipe(bytes));
+    if (recipe.sourceScene != target.sourceScene || recipe.probeId != target.probeId)
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Reflection bake recipe identity changed or is corrupt",
                                  ErrorSubsystem::Tooling);
@@ -58,6 +57,58 @@ auto Update(asset_database::WriteSession& writer, const std::filesystem::path& r
         {relative, std::move(bytes), {}, std::move(before)});
 }
 } // namespace
+
+auto InspectReflectionBakeRecipe(std::span<const std::byte> bytes)
+    -> Result<ReflectionBakeRecipeReferences> {
+    using R = Result<ReflectionBakeRecipeReferences>;
+    if (bytes.size() > kMaxReflectionBakeRecipeBytes)
+        return R::Err(ErrorCode::InvalidData, "Reflection recipe exceeds 1 MiB",
+                      ErrorSubsystem::Tooling);
+    const auto json = Json::parse(bytes.begin(), bytes.end(), nullptr, false);
+    if (json.is_discarded() || !json.is_object() || json.value("schemaVersion", Json{}) != 1 ||
+        !json.contains("sourceScene") || !json["sourceScene"].is_string() ||
+        !json.contains("probeId") || !json["probeId"].is_string())
+        return R::Err(ErrorCode::InvalidData, "Reflection bake recipe schema is invalid",
+                      ErrorSubsystem::Tooling);
+    DUCT_TRY_ASSIGN(auto sourceScene,
+                    core::ParseAssetId(json["sourceScene"].get_ref<const std::string&>()));
+    DUCT_TRY_ASSIGN(auto probe, core::ParseGuid(json["probeId"].get_ref<const std::string&>()));
+    if (sourceScene.IsNull() || probe.IsNull())
+        return R::Err(ErrorCode::InvalidData, "Reflection bake recipe identities must be non-null",
+                      ErrorSubsystem::Tooling);
+    ReflectionBakeRecipeReferences result{.sourceScene = sourceScene,
+                                          .probeId = core::SceneEntityId{probe}};
+    // A target recipe has only identities; a published recipe has the complete provenance set.
+    const bool published = json.contains("sourceRevision") || json.contains("cubeSize") ||
+                           json.contains("samples") || json.contains("sourceAssets");
+    if (published) {
+        if (!json.contains("sourceRevision") || !json["sourceRevision"].is_string() ||
+            json["sourceRevision"].get_ref<const std::string&>().empty() ||
+            !json.contains("cubeSize") || !json["cubeSize"].is_number_unsigned() ||
+            json["cubeSize"] == 0 || !json.contains("samples") ||
+            !json["samples"].is_number_unsigned() || json["samples"] == 0 ||
+            !json.contains("sourceAssets") || !json["sourceAssets"].is_array())
+            return R::Err(ErrorCode::InvalidData, "Reflection bake recipe provenance is invalid",
+                          ErrorSubsystem::Tooling);
+        for (const auto& dependency : json["sourceAssets"]) {
+            if (!dependency.is_object() || !dependency.contains("assetId") ||
+                !dependency["assetId"].is_string() || !dependency.contains("publishedPath") ||
+                !dependency["publishedPath"].is_string() ||
+                dependency["publishedPath"].get_ref<const std::string&>().empty())
+                return R::Err(ErrorCode::InvalidData,
+                              "Reflection bake recipe source dependency is invalid",
+                              ErrorSubsystem::Tooling);
+            DUCT_TRY_ASSIGN(
+                auto id, core::ParseAssetId(dependency["assetId"].get_ref<const std::string&>()));
+            if (id.IsNull())
+                return R::Err(ErrorCode::InvalidData,
+                              "Reflection bake recipe source dependency identity is null",
+                              ErrorSubsystem::Tooling);
+            result.sourceAssets.push_back(id);
+        }
+    }
+    return R::Ok(std::move(result));
+}
 
 auto CreateReflectionBakeTarget(const std::filesystem::path& projectRoot,
                                 const std::filesystem::path& contentRoot,
@@ -101,7 +152,8 @@ auto CreateReflectionBakeTarget(const std::filesystem::path& projectRoot,
     target.assetId = core::GenerateAssetIdV4();
     DUCT_TRY_ASSIGN(auto metadata,
                     asset_database::SerializeSourceMeta({.assetId = target.assetId}));
-    std::array updates{asset_database::FileUpdate{target.sourcePath, Bytes(Recipe(target))},
+    DUCT_TRY_ASSIGN(auto recipeBytes, Bytes(Recipe(target)));
+    std::array updates{asset_database::FileUpdate{target.sourcePath, std::move(recipeBytes)},
                        asset_database::FileUpdate{sidecar, std::move(metadata)}};
     const std::atomic_bool cancelled = false;
     DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
@@ -157,7 +209,7 @@ auto PublishReflectionBake(
             recipe["sourceAssets"].push_back(
                 {{"assetId", core::FormatGuid(id)}, {"publishedPath", path}});
         }
-        auto recipeBytes = Bytes(recipe);
+        DUCT_TRY_ASSIGN(auto recipeBytes, Bytes(recipe));
         const auto hash = core::Sha256(recipeBytes);
         const auto artifact =
             core::DeriveArtifactId({.assetId = target.assetId,
@@ -165,8 +217,8 @@ auto PublishReflectionBake(
                                     .importerProfile = asset_database::kReflectionBakeProfile,
                                     .platform = "portable",
                                     .format = "DRFL:1"});
-        const auto output = std::filesystem::path(".duct/artifacts") /
-                            (core::FormatGuid(artifact) + ".ductreflection");
+        const auto output = std::filesystem::path(".duct/artifacts") / core::FormatGuid(artifact) /
+                            "reflection.ductreflection";
         const std::string typeName(
             resource::Traits<resource::ReflectionProbeResource>::GetTypeName());
         DUCT_TRY(database

@@ -52,6 +52,12 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
   创建目标和发布均不改Scene，关联结果是明确作者命令。
 - `reflection_bake_package`在tools负责recipe编解码及WriteSession。最终完整stage的所有probe、
   recipe/sidecar、DRFL和索引在同一事务中发布；产品先校验来源，成功后通知ProjectAssets采用目录。
+  recipe 的读写共用 1 MiB 字节预算；发布在提交前拒绝超限，保留先前完整包。
+  引用扫描复用 recipe 的 schema/身份/来源依赖解析，源 Scene 与 sourceAssets 都参与删除引用检查；
+  `.ductbake` 不是无引用叶子，也不阻塞无关资产的 path-only 移动。
+  新产物采用 `.duct/artifacts/<ArtifactId>/reflection.ductreflection` 分组布局。
+  缓存清理也识别已有的 `<ArtifactId>.ductreflection` 平铺文件，同时遵守索引、in-use ID/path、
+  未提交 journal 的保护，不搬移仍在使用的产物；removedDirectoryCount 仍只计删除的目录。
   `.ductbake`有派生产物，不按`.ductscene`的NotApplicable处理；其profile
   `duct.reflection-bake.v1`以规范recipe字节SHA-256作为sourceContentHash，
   `importerProfile=duct.reflection-bake.v1`、`platform=portable`、`format=DRFL:1`共同派生ArtifactId。目录的Current校验
