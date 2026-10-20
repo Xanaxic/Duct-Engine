@@ -77,7 +77,6 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_lighting_bake_inputs.cpp
     product/editor_lighting_bake.h
     product/editor_lighting_bake.cpp
-    product/editor_reflection_bake_assets.h
     product/editor_reflection_bake_assets.cpp
     product/editor_asset_placement.cpp
     product/editor_profiler_model.h

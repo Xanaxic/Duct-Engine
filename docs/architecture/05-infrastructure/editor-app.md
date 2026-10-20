@@ -497,8 +497,18 @@ same aggregate as UI/scene/lifecycle cleanup; one cleanup failure does not skip 
 
 Latest final snapshots automatically publish already associated probes through WriteSession and
 ProjectAssets without rewriting Scene. Unassociated automatic results remain memory-only. Bake
-records save intent, creates `.ductbake` targets, publishes all valid probes atomically, waits for
-catalog adoption/resolution, then associates new references with one `Bake Lighting` undo step.
+records save intent and prepares all `.ductbake` identities in memory. ProjectAssets submits one
+background WriteSession for recipes, sidecars, cubes and index. The operation's terminal receipt
+must prove committed artifacts and their runtime adoption revision before one `Bake Lighting`
+association edit; existing registration alone is not completion. Catalog failure becomes Failed,
+retains the complete preview and files already committed, and requires an explicit retry.
+Writable targets belong to source Scene + probe identity, independently of inherited references.
+Save As keeps the historical result until a new Scene-owned target is published and associated;
+it never rewrites the original Scene's recipe. Display names do not form output filenames.
+Cancel targets only this operation. Before publication begins it leaves no recipe; after commit
+it suppresses association without pretending that committed files were rolled back.
+Snapshot and registered resource share one immutable cube descriptor. Workers retain those data
+handles and frozen source locators, not mutable world/registry references or copied pixel arrays.
 The association command refreshes published reflection leases through DocumentController on Apply
 and Revert, so newly linked, reopened and redone references resolve on the real renderer path.
 Association Undo/Redo does not invalidate capture; Undo keeps the files. Cancel/close/project switch

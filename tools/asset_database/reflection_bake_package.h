@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "project_asset_write_session.h"
 
@@ -6,9 +7,6 @@
 #include <span>
 #include <vector>
 
-namespace duct::resource {
-class AssetRegistry;
-}
 namespace duct::asset_database {
 inline constexpr std::size_t kMaxReflectionBakeRecipeBytes = 1024U * 1024U;
 
@@ -27,19 +25,26 @@ struct ReflectionBakeTarget {
     core::AssetId sourceScene{};
     core::SceneEntityId probeId{};
 };
-struct ReflectionBakeTargetCreation {
-    ReflectionBakeTarget target;
-    std::optional<CommitOutcome> publication;
+struct ReflectionBakeSourceAsset {
+    core::AssetId assetId{};
+    std::string publishedPath;
 };
-[[nodiscard]] auto CreateReflectionBakeTarget(const std::filesystem::path& projectRoot,
-                                              const std::filesystem::path& contentRoot,
-                                              const std::filesystem::path& recipe,
-                                              core::AssetId sourceScene,
-                                              core::SceneEntityId probeId)
-    -> Result<ReflectionBakeTargetCreation>;
+struct ReflectionBakePublication {
+    CommitOutcome commit;
+    std::vector<resource::ManifestEntry> artifacts;
+};
+// Preparation establishes an identity in memory; only PublishReflectionBake writes it.
+[[nodiscard]] auto PrepareReflectionBakeTarget(const std::filesystem::path& projectRoot,
+                                               const std::filesystem::path& contentRoot,
+                                               const std::filesystem::path& recipe,
+                                               core::AssetId sourceScene,
+                                               core::SceneEntityId probeId)
+    -> Result<ReflectionBakeTarget>;
 [[nodiscard]] auto PublishReflectionBake(
-    const std::filesystem::path& projectRoot, std::span<const ReflectionBakeTarget> targets,
-    std::span<const resource::ReflectionProbeResourceDesc> probes, std::uint32_t sampleCount,
-    const resource::AssetRegistry& sourceAssets, const std::atomic_bool& cancelled,
-    const std::function<void(CommitStage, std::size_t)>& observe = {}) -> Result<CommitOutcome>;
+    const std::filesystem::path& projectRoot, const std::filesystem::path& contentRoot,
+    std::span<const ReflectionBakeTarget> targets,
+    std::span<const resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
+    std::span<const ReflectionBakeSourceAsset> sourceAssets, const std::atomic_bool& cancelled,
+    const std::function<void(CommitStage, std::size_t)>& observe = {})
+    -> Result<ReflectionBakePublication>;
 } // namespace duct::asset_database

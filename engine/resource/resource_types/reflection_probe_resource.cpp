@@ -1,6 +1,7 @@
 #include "reflection_probe_resource.h"
 #include "engine/resource/resource_file_extensions.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
@@ -25,7 +26,13 @@ constexpr std::size_t kHeaderBytes = 104;
 } // namespace
 
 ReflectionProbeResource::ReflectionProbeResource(ReflectionProbeResourceDesc desc)
-    : Resource(Traits<ReflectionProbeResource>::GetTypeHash()), desc_(std::move(desc)) {}
+    : ReflectionProbeResource(
+          std::make_shared<const ReflectionProbeResourceDesc>(std::move(desc))) {}
+
+ReflectionProbeResource::ReflectionProbeResource(ReflectionProbeData data)
+    : Resource(Traits<ReflectionProbeResource>::GetTypeHash()), data_(std::move(data)) {
+    DUCT_ASSERT(data_, "Reflection probe resource requires immutable data");
+}
 
 auto ValidateReflectionProbeVolume(const math::float3& capture, const math::float3& boxMin,
                                    const math::float3& boxMax, float blendDistance)

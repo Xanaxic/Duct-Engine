@@ -722,13 +722,19 @@ auto AssetDatabase::PrepareDerivedAsset(const std::filesystem::path& sourcePath,
         return Result<core::AssetId>::Err(ErrorCode::InvalidPath,
                                           "Asset database project root is required",
                                           ErrorSubsystem::Tooling);
-    DUCT_TRY_ASSIGN(
-        auto existing,
-        LoadSourceMeta(sourcePath.is_absolute() ? sourcePath : projectRoot_ / sourcePath));
-    if (existing.assetId != sourceMetadata.assetId || !existing.subassets.empty())
-        return Result<core::AssetId>::Err(ErrorCode::InvalidData,
-                                          "Derived source sidecar identity changed",
+    const auto absolute = sourcePath.is_absolute() ? sourcePath : projectRoot_ / sourcePath;
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(SourceMetaPathFor(absolute), ec);
+    if (ec)
+        return Result<core::AssetId>::Err(ErrorCode::InvalidPath, ec.message(),
                                           ErrorSubsystem::Tooling);
+    if (exists) {
+        DUCT_TRY_ASSIGN(auto existing, LoadSourceMeta(absolute));
+        if (existing.assetId != sourceMetadata.assetId || !existing.subassets.empty())
+            return Result<core::AssetId>::Err(ErrorCode::InvalidData,
+                                              "Derived source sidecar identity changed",
+                                              ErrorSubsystem::Tooling);
+    }
     return PrepareIdentity(sourcePath, kind, 0, std::move(typeName), latestOutputPath,
                            &sourceMetadata, {});
 }

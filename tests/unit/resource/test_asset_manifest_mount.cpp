@@ -5,6 +5,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <gtest/gtest.h>
@@ -600,4 +601,35 @@ TEST(AssetManifestMount, ResultContainsDependencyEdges) {
     EXPECT_TRUE(mountResult.dependencies[0].fromAssetId == matId);
     EXPECT_TRUE(mountResult.dependencies[0].toAssetId == texId);
     EXPECT_TRUE(mountResult.dependencies[0].usage == ManifestDependencyUsage::BaseColor);
+}
+
+TEST(AssetManifestMount, IndependentSourceSlotsPreflightTogetherBeforeAnyRebind) {
+    const AssetId first{0x321, 1}, second{0x321, 2};
+    std::array<AssetManifest, 2> manifests;
+    manifests[0].assets.push_back(MakeTextureEntry(first, 0));
+    manifests[0].assets[0].path = "first.ducttex";
+    manifests[1].assets.push_back(MakeTextureEntry(second, 0));
+    manifests[1].assets[0].path = "second.ducttex";
+    AssetRegistry registry;
+    const auto texture = duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash();
+    const auto mesh = duct::resource::Traits<duct::resource::MeshResource>::GetTypeHash();
+    ASSERT_TRUE(registry.RegisterAsset(first, "/previous.ducttex", texture).IsOk());
+    ASSERT_TRUE(registry.RegisterAsset(second, "/conflict", mesh).IsOk());
+    const ManifestMountDesc desc{.virtualRoot = "/project", .rebindChangedPaths = true};
+    auto rejected = duct::resource::MountAssetManifests(manifests, registry, desc);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(registry.GetPath(first).Unwrap(), "/previous.ducttex");
+    EXPECT_EQ(registry.GetPath(second).Unwrap(), "/conflict");
+    ASSERT_TRUE(registry.Unregister(second).IsOk());
+    auto accepted = duct::resource::MountAssetManifests(manifests, registry, desc);
+    ASSERT_TRUE(accepted.IsOk()) << accepted.GetError().Message();
+    EXPECT_EQ(accepted.Unwrap().reboundCount, 1U);
+    EXPECT_EQ(accepted.Unwrap().registeredCount, 1U);
+    EXPECT_TRUE(accepted.Unwrap().rootMeshAssetId.IsNull());
+    EXPECT_EQ(registry.GetPath(first).Unwrap(), "/project/first.ducttex");
+    EXPECT_EQ(registry.GetPath(second).Unwrap(), "/project/second.ducttex");
+    EXPECT_EQ(accepted.Unwrap().assets[0].slot, 0U);
+    EXPECT_EQ(accepted.Unwrap().assets[1].slot, 0U);
+    manifests[1].assets[0] = manifests[0].assets[0];
+    EXPECT_TRUE(duct::resource::MountAssetManifests(manifests, registry, desc).IsErr());
 }

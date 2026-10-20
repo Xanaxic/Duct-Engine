@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor_lighting_bake_inputs.h"
-#include "editor_reflection_bake_assets.h"
+#include "editor_project_assets.h"
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/render_runtime/hdr_cube_capture.h"
 
@@ -104,7 +104,7 @@ class LightingBake final {
         -> Result<void>;
     [[nodiscard]] auto Status() const noexcept -> const LightingBakeStatus&;
     [[nodiscard]] auto CompleteResources() const noexcept
-        -> std::span<const resource::ReflectionProbeResourceDesc>;
+        -> std::span<const resource::ReflectionProbeData>;
 
   private:
     class ReferencesCommand;

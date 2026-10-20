@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -111,6 +112,14 @@ class AssetRegistry;
 [[nodiscard]] auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
                                       const ManifestMountDesc& desc,
                                       const AssetKindRegistry& kinds = DefaultAssetKinds())
+    -> Result<ManifestMountResult>;
+
+/// Adopt independent source manifests after preflighting the whole set. Kind/slot identities
+/// remain local to each source; AssetIds and output paths must be distinct across the set.
+/// rootMeshAssetId is populated only for a single-manifest request.
+[[nodiscard]] auto MountAssetManifests(std::span<const AssetManifest> manifests,
+                                       AssetRegistry& registry, const ManifestMountDesc& desc,
+                                       const AssetKindRegistry& kinds = DefaultAssetKinds())
     -> Result<ManifestMountResult>;
 
 } // namespace duct::resource

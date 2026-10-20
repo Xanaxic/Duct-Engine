@@ -120,8 +120,9 @@ class AssetDatabase {
                                     const SourceMeta* sourceMetadata = nullptr)
         -> Result<duct::core::AssetId>;
 
-    /// Authored derived source root: identity must already exist in its sidecar. No importer
-    /// slot and no ID allocation. The product publishes its recipe, metadata and artifact once.
+    /// Authored derived source root: identity is supplied by its author (or existing sidecar). No
+    /// importer slot and no ID allocation. The product publishes its recipe, metadata and artifact
+    /// once.
     [[nodiscard]] auto PrepareDerivedAsset(const std::filesystem::path& sourcePath,
                                            const resource::AssetKindId& kind, std::string typeName,
                                            const std::filesystem::path& latestOutputPath,

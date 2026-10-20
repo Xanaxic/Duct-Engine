@@ -2990,7 +2990,8 @@ void RunHdrCubeCapture(bool cancelAfterSubmission, int coordinatorMode = 0) {
         auto settleAssets = [&] {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             while (projectAssets.IsScanning() && std::chrono::steady_clock::now() < deadline) {
-                ASSERT_TRUE(projectAssets.Poll().IsOk());
+                auto polled = projectAssets.Poll();
+                ASSERT_TRUE(polled.IsOk()) << projectAssets.Diagnostic();
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
             ASSERT_FALSE(projectAssets.IsScanning());
@@ -3023,9 +3024,10 @@ void RunHdrCubeCapture(bool cancelAfterSubmission, int coordinatorMode = 0) {
                 duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Content/Room.ductscene");
             source.sourceAssetId = metadata.Unwrap().assetId;
             for (std::size_t i = 0; coordinatorMode == 1 && i < probeEntities.size(); ++i) {
-                auto target = duct::editor::CreateReflectionBakeTarget(
-                    projectAssets, "Probe_" + std::to_string(i) + ".ductbake",
-                    *source.sourceAssetId, *scene.scene.GetSceneId(probeEntities[i]));
+                auto target = duct::asset_database::PrepareReflectionBakeTarget(
+                    project.projectRoot, project.contentRoot,
+                    "Probe_" + std::to_string(i) + ".ductbake", *source.sourceAssetId,
+                    *scene.scene.GetSceneId(probeEntities[i]));
                 ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
                 targets.push_back(std::move(target).Unwrap());
                 ASSERT_NO_FATAL_FAILURE(settleAssets());
@@ -3463,8 +3465,10 @@ void RunHdrCubeCapture(bool cancelAfterSubmission, int coordinatorMode = 0) {
             EXPECT_FALSE(bake.Status().published);
             auto published = bake.Publish(projectAssets, targets);
             ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
-            EXPECT_TRUE(bake.Status().published);
+            EXPECT_FALSE(bake.Status().published);
             ASSERT_NO_FATAL_FAILURE(settleAssets());
+            ASSERT_TRUE(bake.Poll().IsOk());
+            EXPECT_TRUE(bake.Status().published);
             for (std::size_t i = 0; i < targets.size(); ++i) {
                 const auto* component =
                     scene.world.TryGetComponent<duct::scene::ReflectionProbe>(probeEntities[i]);

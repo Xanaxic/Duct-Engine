@@ -27,6 +27,11 @@ standards:
 本文是 Resource 总入口。项目资产身份、导入图、cook/pack、运行时挂载和热重载边界已经拆到 06a-06d，
 不要再把所有资产管线细节塞回本文。
 
+反射探针的 `ReflectionProbeData` 是完整快照、CPU 资源和后台发布任务共用的不可变描述符；
+像素只持有一份。Resource 实例仍走 Registry 的独立 lease/引用生命周期，不共享 RHI handle，
+也不缩短 GPU 退休。`MountAssetManifests` 可整体预检并采用多个独立作者源；kind/slot 在各源内
+保持原身份，跨源 AssetId/path 必须唯一。原单 manifest 入口使用同一套实现，持久格式不变。
+
 ## 依赖
 
 - `02-core-foundation.md` - `Result<T>`、VFS、hash/type utilities、内存基础。

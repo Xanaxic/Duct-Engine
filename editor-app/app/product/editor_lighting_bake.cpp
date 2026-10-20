@@ -33,7 +33,7 @@ struct LightingBake::Impl {
     struct Snapshot {
         explicit Snapshot(resource::Registry& registry) : resources(registry) {}
         ResourceLease resources;
-        std::vector<resource::ReflectionProbeResourceDesc> descriptions;
+        std::vector<resource::ReflectionProbeData> descriptions;
         std::vector<scene_renderer::RenderReflectionProbe> probes;
         std::optional<rhi::GpuRetirementToken> lastUse;
         rhi::FrameResourceContext lastFrame{};
@@ -72,7 +72,10 @@ struct LightingBake::Impl {
     bool cancelled = false;
     bool untrackable = false;
     bool autoBake = true, saveIntent = false, needsRequest = false;
-    bool editedSinceOpen = false, publishedAssociated = false, awaitingAdoption = false;
+    bool editedSinceOpen = false, publishedAssociated = false;
+    std::shared_ptr<const AssetOperationReceipt> publication;
+    ProjectAssets* publicationOwner = nullptr;
+    bool associatePublication = false;
     bool failureReported = false, assetInputsChanged = false;
     std::optional<LightingBakeRequest> observed;
     std::uint64_t observedGeneration = 0, observedSequence = 0;
@@ -96,7 +99,51 @@ struct LightingBake::Impl {
         }
         return true;
     }
+    auto CheckPublication() const -> Result<bool> {
+        if (!publication || !publication->terminal)
+            return Result<bool>::Ok(false);
+        const auto& receipt = *publication;
+        const auto snapshot = publicationOwner->Snapshot();
+        if (receipt.catalogState != AssetCatalogState::Published ||
+            receipt.commitState != AssetCommitState::Committed || receipt.catalogRevision == 0 ||
+            !snapshot || receipt.sessionEpoch != snapshot->sessionEpoch) {
+            const auto error = receipt.catalogError ? *receipt.catalogError
+                               : receipt.writeError
+                                   ? *receipt.writeError
+                                   : Error{ErrorCode::InvalidState,
+                                           "Bake publication did not reach runtime adoption",
+                                           ErrorSubsystem::Editor};
+            return Result<bool>::Err(Error{error});
+        }
+        for (const auto& target : targets) {
+            const auto expected = std::ranges::find(receipt.artifacts, target.assetId,
+                                                    &resource::ManifestEntry::assetId);
+            const auto adopted =
+                std::ranges::find_if(snapshot->catalog.assets, [&](const auto& item) {
+                    return item.assetId == target.assetId;
+                });
+            if (expected == receipt.artifacts.end() || adopted == snapshot->catalog.assets.end() ||
+                !adopted->artifact || adopted->artifact->artifactId != expected->artifactId ||
+                adopted->artifact->latestOutputPath != expected->path)
+                return Result<bool>::Err(ErrorCode::InvalidState,
+                                         "Bake adoption no longer matches its publication",
+                                         ErrorSubsystem::Editor);
+        }
+        return Result<bool>::Ok(true);
+    }
+    void AcceptPublication() {
+        for (const auto& target : targets)
+            publishedProbes.insert(target.probeId);
+        status.published = current && publishedProbes.size() == current->probes.size();
+        status.saving = false;
+        publication.reset();
+        publicationOwner = nullptr;
+    }
     void Stop(LightingBakePhase phase) noexcept {
+        if (publication && publicationOwner)
+            publicationOwner->CancelOperation(publication->operationId);
+        publication.reset();
+        publicationOwner = nullptr;
         cancelled = true;
         if (capture)
             capture->Cancel();
@@ -115,7 +162,8 @@ struct LightingBake::Impl {
         request.reset();
         saveIntent = false;
         needsRequest = false;
-        awaitingAdoption = false;
+        publication.reset();
+        publicationOwner = nullptr;
         targets.clear();
         status.preview = LightingPreviewValidity::NotBaked;
         status.samples = 0;
@@ -139,7 +187,8 @@ struct LightingBake::Impl {
         sourceScene = request->document->Source().sourceAssetId.value_or(core::AssetId{});
         DUCT_TRY_ASSIGN(revision, request->document->SourceRevision());
         publishedAssociated = false;
-        awaitingAdoption = false;
+        publication.reset();
+        publicationOwner = nullptr;
         failureReported = false;
         startedAt = std::chrono::steady_clock::now();
         serial = nextResourceScope.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -260,15 +309,19 @@ struct LightingBake::Impl {
                     for (auto& face : completed->results)
                         DUCT_TRY(std::move(face));
                     auto snapshot = std::make_shared<Snapshot>(resources);
-                    snapshot->descriptions = std::move(completed->descriptions);
+                    for (auto& desc : completed->descriptions)
+                        snapshot->descriptions.push_back(
+                            std::make_shared<const resource::ReflectionProbeResourceDesc>(
+                                std::move(desc)));
                     snapshot->samples = request->quality.sampleStages[stage];
                     for (std::size_t i = 0; i < snapshot->descriptions.size(); ++i) {
-                        const auto& desc = snapshot->descriptions[i];
+                        const auto& data = snapshot->descriptions[i];
+                        const auto& desc = *data;
                         DUCT_TRY_ASSIGN(auto handle,
                                         resources.RegisterLoaded<resource::ReflectionProbeResource>(
                                             "/reflection_preview/" + std::to_string(serial) + "/" +
                                                 std::to_string(stage) + "/" + std::to_string(i),
-                                            resource::ReflectionProbeResource{desc}));
+                                            resource::ReflectionProbeResource{data}));
                         snapshot->resources.Hold({}, handle);
                         snapshot->probes.push_back(
                             {.sceneEntity = desc.probeId,
@@ -374,7 +427,7 @@ auto LightingBake::Request(LightingBakeRequest request) -> Result<void> {
             ErrorCode::InvalidData,
             "Lighting bake requires an author document and increasing sample stages",
             ErrorSubsystem::Editor);
-    if (impl_->capture || impl_->filter || impl_->uploading) {
+    if (impl_->capture || impl_->filter || impl_->uploading || impl_->publication) {
         const auto generation = request.documentGeneration();
         impl_->pending = Impl::Pending{std::move(request), generation};
         impl_->Stop(LightingBakePhase::Queued);
@@ -392,7 +445,6 @@ void LightingBake::Cancel() noexcept {
     impl_->saveIntent = false;
     impl_->needsRequest = false;
     impl_->targets.clear();
-    impl_->awaitingAdoption = false;
     if (impl_->observed)
         impl_->feedback = "Lighting bake cancelled";
     impl_->pending.reset();
@@ -417,10 +469,21 @@ void LightingBake::Fail(const Error& error) {
     }
 }
 auto LightingBake::Poll() -> Result<void> {
-    auto polled = impl_->Poll();
-    if (polled.IsErr()) {
+    auto polled = [&]() -> Result<void> {
+        DUCT_TRY(impl_->Poll());
+        if (impl_->publication && !impl_->associatePublication) {
+            DUCT_TRY_ASSIGN(auto complete, impl_->CheckPublication());
+            if (complete) {
+                if (impl_->Current())
+                    impl_->AcceptPublication();
+                else
+                    Invalidate(false);
+            }
+        }
+        return Result<void>::Ok();
+    }();
+    if (polled.IsErr())
         Fail(polled.GetError());
-    }
     return polled;
 }
 auto LightingBake::Capture() noexcept -> render_runtime::HdrCubeCapture* {
@@ -532,27 +595,25 @@ auto LightingBake::Publish(ProjectAssets& assets,
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Only a current final complete snapshot may be published",
                                  ErrorSubsystem::Editor);
-    std::vector<resource::ReflectionProbeResourceDesc> selected;
+    std::vector<resource::ReflectionProbeData> selected;
     for (const auto& target : targets) {
-        const auto probe = std::ranges::find(data, target.probeId,
-                                             &resource::ReflectionProbeResourceDesc::probeId);
+        const auto probe = std::ranges::find_if(
+            data, [&](const auto& value) { return value->probeId == target.probeId; });
         if (probe == data.end())
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Bake target is not in the complete snapshot",
                                      ErrorSubsystem::Editor);
         selected.push_back(*probe);
     }
-    const std::atomic_bool cancelled = false;
-    auto published = PublishReflectionBake(assets, targets, selected, impl_->status.samples,
-                                           impl_->assets, cancelled);
-    if (published.IsErr())
-        Fail(published.GetError());
-    else {
-        for (const auto& target : targets)
-            impl_->publishedProbes.insert(target.probeId);
-        impl_->status.published = impl_->publishedProbes.size() == data.size();
-    }
-    return published;
+    DUCT_TRY_ASSIGN(auto receipt,
+                    assets.PublishReflectionBake({targets.begin(), targets.end()},
+                                                 std::move(selected), impl_->status.samples));
+    impl_->targets.assign(targets.begin(), targets.end());
+    impl_->publication = std::move(receipt);
+    impl_->publicationOwner = &assets;
+    impl_->associatePublication = false;
+    impl_->status.saving = true;
+    return Result<void>::Ok();
 }
 
 auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, ProjectAssets& project)
@@ -584,7 +645,6 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->editedSinceOpen = true;
         impl_->publishedProbes.clear();
         impl_->needsRequest = impl_->autoBake || impl_->saveIntent;
-        impl_->awaitingAdoption = false;
         Invalidate(false);
     }
     if (next.world->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>())
@@ -615,12 +675,14 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
     }
     DUCT_TRY(Poll());
     const auto publish = [&]() -> Result<void> {
-        if (gestureActive || CompleteResources().empty() || project.IsScanning())
-            return Result<void>::Ok();
-        if (impl_->awaitingAdoption) {
-            for (const auto& target : impl_->targets)
-                if (!impl_->assets.IsRegistered(target.assetId))
-                    return Result<void>::Ok();
+        if (impl_->publication) {
+            DUCT_TRY_ASSIGN(auto complete, impl_->CheckPublication());
+            if (!complete)
+                return Result<void>::Ok();
+            if (!impl_->Current()) {
+                Invalidate(false);
+                return Result<void>::Ok();
+            }
             std::vector<ReferencesCommand::Entry> entries;
             for (const auto& target : impl_->targets) {
                 const auto entity = next.world->FindBySceneId(target.probeId);
@@ -628,8 +690,8 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                     continue;
                 const auto* probe =
                     next.world->GetWorld().TryGetComponent<scene::ReflectionProbe>(*entity);
-                if (probe && probe->reflection.IsNull())
-                    entries.push_back({target.probeId, {}, target.assetId});
+                if (probe && probe->reflection.assetId != target.assetId)
+                    entries.push_back({target.probeId, probe->reflection.assetId, target.assetId});
             }
             if (!entries.empty()) {
                 if (!impl_->documentResources)
@@ -642,9 +704,8 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                                                         *impl_->documentResources),
                     next.document->CommandContext()));
             }
+            impl_->AcceptPublication();
             impl_->saveIntent = false;
-            impl_->awaitingAdoption = false;
-            impl_->status.saving = false;
             impl_->feedback = "Lighting baked";
             DUCT_LOG_INFO(
                 log::Category{"LightingBake"},
@@ -654,11 +715,14 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                     .count());
             return Result<void>::Ok();
         }
+        if (gestureActive || CompleteResources().empty() || project.IsScanning())
+            return Result<void>::Ok();
         if (!impl_->saveIntent && impl_->publishedAssociated)
             return Result<void>::Ok();
         impl_->status.saving = impl_->saveIntent;
         bool hasLinked = false;
-        for (const auto& output : CompleteResources()) {
+        for (const auto& data : CompleteResources()) {
+            const auto& output = *data;
             const auto entity = next.world->FindBySceneId(output.probeId);
             hasLinked |= entity && !next.world->GetWorld()
                                         .TryGetComponent<scene::ReflectionProbe>(*entity)
@@ -669,64 +733,22 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             return Result<void>::Ok();
         }
         DUCT_TRY(project.ValidateWriteAdmission());
-        const auto& catalog = project.Snapshot()->catalog;
-        std::vector<asset_database::ReflectionBakeTarget> targets;
-        for (const auto& output : CompleteResources()) {
-            const auto entity = next.world->FindBySceneId(output.probeId);
+        std::vector<core::SceneEntityId> probes;
+        for (const auto& data : CompleteResources()) {
+            const auto entity = next.world->FindBySceneId(data->probeId);
             DUCT_ASSERT(entity, "Current snapshot probe still exists");
             const auto& probe =
                 *next.world->GetWorld().TryGetComponent<scene::ReflectionProbe>(*entity);
-            if (!probe.reflection.IsNull()) {
-                const auto asset =
-                    std::ranges::find(catalog.assets, std::optional{probe.reflection.assetId},
-                                      &asset_database::CatalogRecord::assetId);
-                if (asset == catalog.assets.end())
-                    return Result<void>::Err(
-                        ErrorCode::AssetNotFound,
-                        "Published reflection is absent from the project catalog",
-                        ErrorSubsystem::Editor);
-                DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(asset->sourcePath));
-                targets.push_back(
-                    {path, probe.reflection.assetId, output.sourceScene, output.probeId});
-            } else if (impl_->saveIntent) {
-                const auto target = std::ranges::find(
-                    impl_->targets, output.probeId, &asset_database::ReflectionBakeTarget::probeId);
-                if (target != impl_->targets.end())
-                    targets.push_back(*target);
-                else {
-                    const auto& scenePath = next.document->Source().absolutePath;
-                    auto folderName = scenePath.stem();
-                    folderName += "_Lighting";
-                    const auto folder = scenePath.parent_path() / folderName;
-                    const auto name = next.world->GetName(*entity);
-                    std::vector<std::string> labels;
-                    for (const auto& record : catalog.assets) {
-                        DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(record.sourcePath));
-                        if ((catalog.projectRoot / path).parent_path() == folder &&
-                            path.extension() == ".ductbake") {
-                            DUCT_TRY_ASSIGN(auto label, io::PathToUtf8(path.stem()));
-                            labels.push_back(std::move(label));
-                        }
-                    }
-                    std::vector<std::string_view> views(labels.begin(), labels.end());
-                    DUCT_TRY_ASSIGN(auto filename, asset_database::NextContentName(name, views));
-                    DUCT_TRY_ASSIGN(auto filenamePath, io::PathFromUtf8(filename + ".ductbake"));
-                    DUCT_TRY_ASSIGN(auto created,
-                                    CreateReflectionBakeTarget(project, folder / filenamePath,
-                                                               output.sourceScene, output.probeId));
-                    impl_->targets.push_back(std::move(created));
-                    return Result<void>::Ok(); // Adoption releases the next project write
-                                               // admission.
-                }
-            }
+            if (!probe.reflection.IsNull() || impl_->saveIntent)
+                probes.push_back(data->probeId);
         }
-        if (!targets.empty())
+        if (!probes.empty()) {
+            DUCT_TRY_ASSIGN(auto targets,
+                            project.PrepareReflectionBakeTargets(sourceScene, probes));
             DUCT_TRY(Publish(project, targets));
-        impl_->publishedAssociated = true;
-        if (impl_->saveIntent) {
-            impl_->targets = std::move(targets);
-            impl_->awaitingAdoption = true;
+            impl_->associatePublication = true;
         }
+        impl_->publishedAssociated = true;
         return Result<void>::Ok();
     };
     auto published = publish();
@@ -923,7 +945,7 @@ auto LightingBake::Status() const noexcept -> const LightingBakeStatus& {
     return impl_->status;
 }
 auto LightingBake::CompleteResources() const noexcept
-    -> std::span<const resource::ReflectionProbeResourceDesc> {
+    -> std::span<const resource::ReflectionProbeData> {
     if (!impl_->current || impl_->status.phase != LightingBakePhase::Complete ||
         impl_->status.preview != LightingPreviewValidity::Current)
         return {};

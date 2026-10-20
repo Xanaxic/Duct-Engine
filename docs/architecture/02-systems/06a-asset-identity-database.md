@@ -45,13 +45,17 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
   原JSON文本逐字保留，不把运行时枚举数值写入磁盘。显示名/扩展名和子资产前缀来自描述符；
   mesh仍用源根AssetId，material/albedo/normal/metallic_roughness/emissive/occlusion的既有
   `prefix:slot`身份键不变。没有导入槽策略的种类仍不能走PrepareAsset，未知ID明确报错。
-- ReflectionProbe的`reflection_probe`/`.ductreflection`通过`PrepareDerivedAsset`使用已登记的
+- ReflectionProbe的`reflection_probe`/`.ductreflection`通过`PrepareDerivedAsset`使用作者预先确定的
   `.ductbake.ductmeta`根AssetId，不分配import slot、不从路径/内容派生AssetId。
   recipe schema 1保存源Scene AssetId、probe SceneEntityId；最终提交补SourceRevision、cube尺寸、
   sample数与依赖AssetId/已发布版本locator。源/目标身份和Scene的已发布reflection引用分开；
-  创建目标和发布均不改Scene，关联结果是明确作者命令。
+  目标只在内存准备，recipe/sidecar 随完整产物最终事务一次写入；取消提交前工作不留下占位资产。
+  准备和发布均不改 Scene，关联结果是明确作者命令。
 - `reflection_bake_package`在tools负责recipe编解码及WriteSession。最终完整stage的所有probe、
-  recipe/sidecar、DRFL和索引在同一事务中发布；产品先校验来源，成功后通知ProjectAssets采用目录。
+  recipe/sidecar、DRFL和索引在同一事务中发布；产品先校验来源，通过 ProjectAssets 的共享 jobs 写任务提交，再由 owner 采用目录。
+  每次写入有独立 operation receipt，记录提交结果、预期 ArtifactId/locator 和采用 revision；
+  烘焙以整批产物为采用单元，目录/query/runtime mount 失败是终态，不能用已注册代替本次采用。
+  后台任务只持有不可变像素与已解析来源；不读取 Registry/world，也不冻结作者编辑。
   recipe 的读写共用 1 MiB 字节预算；发布在提交前拒绝超限，保留先前完整包。
   引用扫描复用 recipe 的 schema/身份/来源依赖解析，源 Scene 与 sourceAssets 都参与删除引用检查；
   `.ductbake` 不是无引用叶子，也不阻塞无关资产的 path-only 移动。

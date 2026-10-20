@@ -68,6 +68,7 @@ struct ProjectAssets::Operation {
     std::optional<Result<asset_database::Catalog>> result{};
     std::string feedback;
     AssetOperationReceipt receipt;
+    std::shared_ptr<AssetOperationReceipt> completion;
     std::uint64_t previewRequestId = 0;
     std::optional<Result<FolderTrashPreview>> previewResult;
 };
@@ -161,14 +162,14 @@ auto ProjectAssets::ImportSource(const std::filesystem::path& source,
             (project_->contentRoot / contentFolder / sourcePath.filename())
                 .lexically_relative(project_->projectRoot);
     }
-    return SubmitWrite([request](const std::atomic_bool& cancelled) -> Result<std::string> {
+    return SubmitWrite([request](const std::atomic_bool& cancelled) -> Result<WriteResult> {
         DUCT_TRY_ASSIGN(auto imported, asset_importer::ImportProjectAsset(request, cancelled));
         std::string feedback = "Asset import published.";
         for (const auto& warning : imported.warnings)
             feedback += " " + warning;
         if (!imported.cleanupDiagnostic.empty())
             feedback += " " + imported.cleanupDiagnostic;
-        return Result<std::string>::Ok(std::move(feedback));
+        return Result<WriteResult>::Ok({std::move(feedback)});
     });
 }
 
@@ -189,12 +190,13 @@ auto ProjectAssets::CreateFolder(const std::filesystem::path& contentRelativePat
         DUCT_TRY_ASSIGN(auto name, io::PathToUtf8(component));
         DUCT_TRY(asset_database::ValidateContentName(name));
     }
-    return SubmitWrite([root, relative](const std::atomic_bool& cancelled) -> Result<std::string> {
+    return SubmitWrite([root, relative](const std::atomic_bool& cancelled) -> Result<WriteResult> {
         DUCT_TRY_ASSIGN(auto writer, asset_database::WriteSession::Begin(root));
         const std::array folders{relative};
         DUCT_TRY_ASSIGN(auto committed, writer->Commit({}, cancelled, folders));
-        return Result<std::string>::Ok(
-            committed.cleanupDiagnostic.empty() ? "Folder created." : committed.cleanupDiagnostic);
+        return Result<WriteResult>::Ok({committed.cleanupDiagnostic.empty()
+                                            ? "Folder created."
+                                            : committed.cleanupDiagnostic});
     });
 }
 
@@ -345,7 +347,7 @@ auto ProjectAssets::RenameFolder(
         request.expectedProjectId = project_->id;
     }
     auto submitted =
-        SubmitWrite([request, observe](const std::atomic_bool& cancelled) -> Result<std::string> {
+        SubmitWrite([request, observe](const std::atomic_bool& cancelled) -> Result<WriteResult> {
             DUCT_TRY_ASSIGN(auto renamed,
                             asset_importer::RenameProjectFolder(request, cancelled, {}, observe));
             std::string feedback = "Folder renamed.";
@@ -354,7 +356,7 @@ auto ProjectAssets::RenameFolder(
                             " unregistered files moved.";
             if (!renamed.cleanupDiagnostic.empty())
                 feedback += " " + renamed.cleanupDiagnostic;
-            return Result<std::string>::Ok(std::move(feedback));
+            return Result<WriteResult>::Ok({std::move(feedback)});
         });
     if (submitted.IsErr()) {
         pendingFolderRelocation_ = false;
@@ -464,7 +466,8 @@ void ProjectAssets::NotifyAuthoredSourceCommitted(std::string cleanupDiagnostic)
     }
 }
 
-auto ProjectAssets::SubmitWrite(std::function<Result<std::string>(const std::atomic_bool&)> write)
+auto ProjectAssets::SubmitWrite(std::function<Result<WriteResult>(const std::atomic_bool&)> write,
+                                bool blockScene, std::shared_ptr<AssetOperationReceipt> completion)
     -> Result<void> {
     DUCT_TRY(ValidateWriteAdmission());
     auto operation = std::make_shared<Operation>();
@@ -472,6 +475,7 @@ auto ProjectAssets::SubmitWrite(std::function<Result<std::string>(const std::ato
     operation->receipt.operationId = nextOperationId_++;
     operation->receipt.sessionEpoch = epoch_;
     const auto submittedReceipt = operation->receipt;
+    operation->completion = std::move(completion);
     const asset_database::CatalogQuery query{project_->projectRoot, project_->contentRoot};
     DUCT_TRY_ASSIGN(
         auto submitted,
@@ -479,14 +483,14 @@ auto ProjectAssets::SubmitWrite(std::function<Result<std::string>(const std::ato
             .body =
                 [operation, write = std::move(write), query](jobs::JobContext&) {
                     auto result = [&]() -> Result<asset_database::Catalog> {
-                        Result<std::string> written = [&]() -> Result<std::string> {
+                        Result<WriteResult> written = [&]() -> Result<WriteResult> {
                             try {
                                 return write(operation->cancelled);
                             } catch (const std::exception& error) {
-                                return Result<std::string>::Err(
+                                return Result<WriteResult>::Err(
                                     ErrorCode::InvalidState, error.what(), ErrorSubsystem::Editor);
                             } catch (...) {
-                                return Result<std::string>::Err(ErrorCode::InvalidState,
+                                return Result<WriteResult>::Err(ErrorCode::InvalidState,
                                                                 "Asset write interrupted",
                                                                 ErrorSubsystem::Editor);
                             }
@@ -502,7 +506,9 @@ auto ProjectAssets::SubmitWrite(std::function<Result<std::string>(const std::ato
                                 std::move(written).TakeError());
                         }
                         operation->receipt.commitState = AssetCommitState::Committed;
-                        operation->feedback = std::move(written).Unwrap();
+                        auto output = std::move(written).Unwrap();
+                        operation->feedback = std::move(output.feedback);
+                        operation->receipt.artifacts = std::move(output.artifacts);
                         return asset_database::QueryAssets(query, operation->cancelled);
                     }();
                     std::scoped_lock lock(operation->mutex);
@@ -512,8 +518,10 @@ auto ProjectAssets::SubmitWrite(std::function<Result<std::string>(const std::ato
         }));
     counter_ = submitted;
     receipt_ = submittedReceipt;
+    if (operation->completion)
+        *operation->completion = submittedReceipt;
     operation_ = std::move(operation);
-    sceneMutationBlocked_ = true;
+    sceneMutationBlocked_ = blockScene;
     diagnostic_ = "Processing asset operation...";
     return Result<void>::Ok();
 }
@@ -592,17 +600,18 @@ auto ProjectAssets::Move(core::AssetId selectedId,
         request.relocatedDefaultScene = pendingDefaultScene_;
         request.expectedProjectId = project_->id;
     }
-    auto submitted = SubmitWrite([request](
-                                     const std::atomic_bool& cancelled) -> Result<std::string> {
-        auto validate = [&](std::span<const std::filesystem::path> deletion) {
-            return ValidateProjectAssetRemoval(request.projectRoot, request.contentRoot,
-                                               request.projectRoot / request.sourcePath, {}, {},
-                                               cancelled, deletion);
-        };
-        DUCT_TRY_ASSIGN(auto moved, asset_importer::MoveProjectAsset(request, cancelled, validate));
-        return Result<std::string>::Ok(moved.cleanupDiagnostic.empty() ? "Asset relocated."
-                                                                       : moved.cleanupDiagnostic);
-    });
+    auto submitted =
+        SubmitWrite([request](const std::atomic_bool& cancelled) -> Result<WriteResult> {
+            auto validate = [&](std::span<const std::filesystem::path> deletion) {
+                return ValidateProjectAssetRemoval(request.projectRoot, request.contentRoot,
+                                                   request.projectRoot / request.sourcePath, {}, {},
+                                                   cancelled, deletion);
+            };
+            DUCT_TRY_ASSIGN(auto moved,
+                            asset_importer::MoveProjectAsset(request, cancelled, validate));
+            return Result<WriteResult>::Ok(
+                {moved.cleanupDiagnostic.empty() ? "Asset relocated." : moved.cleanupDiagnostic});
+        });
     if (submitted.IsErr()) {
         pendingFolderRelocation_ = false;
         pendingDocumentRelocations_.clear();
@@ -624,7 +633,7 @@ auto ProjectAssets::Trash(core::AssetId selectedId, const scene::World& sceneWor
         project_->projectRoot, project_->contentRoot, path, {}, *source.assetId};
     sceneMutationBlocked_ = true;
     auto submitted = SubmitWrite([request, activeScene = std::move(activeScene)](
-                                     const std::atomic_bool& cancelled) -> Result<std::string> {
+                                     const std::atomic_bool& cancelled) -> Result<WriteResult> {
         auto validate = [&](std::span<const core::AssetId> ids,
                             std::span<const std::filesystem::path> deletion) {
             return ValidateProjectAssetRemoval(request.projectRoot, request.contentRoot,
@@ -633,9 +642,9 @@ auto ProjectAssets::Trash(core::AssetId selectedId, const scene::World& sceneWor
         };
         DUCT_TRY_ASSIGN(auto trashed,
                         asset_importer::TrashProjectAsset(request, validate, cancelled));
-        return Result<std::string>::Ok(trashed.cleanupDiagnostic.empty()
-                                           ? "Asset moved to Trash."
-                                           : trashed.cleanupDiagnostic);
+        return Result<WriteResult>::Ok({trashed.cleanupDiagnostic.empty()
+                                            ? "Asset moved to Trash."
+                                            : trashed.cleanupDiagnostic});
     });
     if (submitted.IsErr())
         sceneMutationBlocked_ = false;
@@ -742,7 +751,7 @@ auto ProjectAssets::TrashFolder(const std::filesystem::path& contentRelativeFold
     const auto activeSource = ResolveActiveSceneSource(*project_, activeSceneSource);
     sceneMutationBlocked_ = true;
     auto submitted = SubmitWrite([request, activeScene = std::move(activeScene), activeSource](
-                                     const std::atomic_bool& cancelled) -> Result<std::string> {
+                                     const std::atomic_bool& cancelled) -> Result<WriteResult> {
         auto validate = [&](std::span<const core::AssetId> ids,
                             std::span<const std::filesystem::path> deletionSet) {
             return ValidateProjectAssetRemoval(
@@ -753,9 +762,9 @@ auto ProjectAssets::TrashFolder(const std::filesystem::path& contentRelativeFold
         };
         DUCT_TRY_ASSIGN(auto trashed,
                         asset_importer::TrashProjectFolder(request, validate, cancelled));
-        return Result<std::string>::Ok(trashed.cleanupDiagnostic.empty()
-                                           ? "Folder moved to Trash."
-                                           : trashed.cleanupDiagnostic);
+        return Result<WriteResult>::Ok({trashed.cleanupDiagnostic.empty()
+                                            ? "Folder moved to Trash."
+                                            : trashed.cleanupDiagnostic});
     });
     if (submitted.IsErr())
         sceneMutationBlocked_ = false;
@@ -771,17 +780,51 @@ auto ProjectAssets::Restore(core::AssetId selectedId) -> Result<void> {
     const auto content = project_->contentRoot;
     const auto id = *source.assetId;
     return SubmitWrite([root, content,
-                        id](const std::atomic_bool& cancelled) -> Result<std::string> {
+                        id](const std::atomic_bool& cancelled) -> Result<WriteResult> {
         DUCT_TRY_ASSIGN(auto restored,
                         asset_importer::RestoreProjectAsset(root, content, id, cancelled));
-        return Result<std::string>::Ok(
-            restored.cleanupDiagnostic.empty() ? "Asset restored." : restored.cleanupDiagnostic);
+        return Result<WriteResult>::Ok(
+            {restored.cleanupDiagnostic.empty() ? "Asset restored." : restored.cleanupDiagnostic});
     });
 }
 
-auto ProjectAssets::AdoptCatalog(ProjectAssetSnapshot& snapshot) -> Result<void> {
+auto ProjectAssets::AdoptCatalog(ProjectAssetSnapshot& snapshot,
+                                 std::span<const resource::ManifestEntry> expected)
+    -> Result<void> {
     if (!registry_)
         return Result<void>::Ok();
+    // A published bake is one adoption unit: validate all versions before changing any locator.
+    if (!expected.empty()) {
+        std::vector<resource::AssetManifest> manifests;
+        for (const auto& entry : expected) {
+            const auto record =
+                std::ranges::find_if(snapshot.catalog.assets, [&](const auto& item) {
+                    return item.assetId == entry.assetId;
+                });
+            if (record == snapshot.catalog.assets.end() ||
+                record->identity != asset_database::AssetIdentityState::Valid ||
+                record->presence != asset_database::AssetSourcePresence::Present ||
+                record->artifactState != asset_database::AssetArtifactState::Recorded ||
+                record->inputState != asset_database::AssetInputState::Current ||
+                !record->artifact || record->artifact->artifactId != entry.artifactId ||
+                record->artifact->latestOutputPath != entry.path)
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Published bake is not the expected current catalog artifact",
+                    ErrorSubsystem::Editor);
+            resource::AssetManifest manifest;
+            manifest.assets.push_back(entry);
+            manifests.push_back(std::move(manifest));
+        }
+        DUCT_TRY_ASSIGN(auto mounted, resource::MountAssetManifests(manifests, *registry_,
+                                                                    {virtualRoot_, true, true}));
+        for (const auto& asset : mounted.assets) {
+            if (asset.action == resource::ManifestMountAction::Registered)
+                registeredAssets_.push_back(asset.assetId);
+            else if (asset.action == resource::ManifestMountAction::Rebound)
+                snapshot.reboundAssets.push_back(asset.assetId);
+        }
+    }
     std::map<std::string, std::vector<asset_database::CatalogRecord*>> groups;
     for (auto& asset : snapshot.catalog.assets) {
         if (asset.sourceAssetId && asset.presence != asset_database::AssetSourcePresence::Trashed)
@@ -918,15 +961,28 @@ auto ProjectAssets::Poll() -> Result<void> {
         return Result<void>::Ok();
     }
     auto operation = std::move(operation_);
+    const auto finish = [&](Result<void> result) {
+        if (operation->completion) {
+            receipt_.terminal = true;
+            if (result.IsErr()) {
+                receipt_.catalogState = AssetCatalogState::Failed;
+                if (!receipt_.catalogError)
+                    AssignReceiptCatalogError(receipt_, result.GetError());
+            }
+            *operation->completion = receipt_;
+        }
+        return result;
+    };
     sceneMutationBlocked_ = false;
     auto waited = jobs_->Wait(counter_);
     counter_ = {};
     if (waited.IsErr()) {
         diagnostic_ = std::string(waited.GetError().Message());
-        return Result<void>::Err(std::move(waited).TakeError());
+        return finish(Result<void>::Err(std::move(waited).TakeError()));
     }
-    if (!project_ || operation->epoch != epoch_ || operation->cancelled.load()) {
-        return Result<void>::Ok();
+    if (!project_ || operation->epoch != epoch_ ||
+        (operation->cancelled.load() && operation->receipt.operationId == 0)) {
+        return finish(Result<void>::Ok());
     }
     std::scoped_lock lock(operation->mutex);
     if (operation->previewRequestId != 0) {
@@ -941,7 +997,7 @@ auto ProjectAssets::Poll() -> Result<void> {
             preview.preview = std::move(*operation->previewResult).Unwrap();
         diagnostic_ = preview.error;
         trashPreview_ = std::move(preview);
-        return Result<void>::Ok();
+        return finish(Result<void>::Ok());
     }
     if (operation->receipt.operationId != 0) {
         receipt_ = operation->receipt;
@@ -957,7 +1013,7 @@ auto ProjectAssets::Poll() -> Result<void> {
                 pendingDocumentRelocations_.clear();
                 pendingDefaultScene_.clear();
                 diagnostic_ = std::string(relocated.GetError().Message());
-                return relocated;
+                return finish(std::move(relocated));
             }
         } else {
             pendingFolderRelocation_ = false;
@@ -967,7 +1023,8 @@ auto ProjectAssets::Poll() -> Result<void> {
     }
     if (!operation->result) {
         diagnostic_ = "Asset query completed without a result.";
-        return Result<void>::Err(ErrorCode::InvalidState, diagnostic_, ErrorSubsystem::Editor);
+        return finish(
+            Result<void>::Err(ErrorCode::InvalidState, diagnostic_, ErrorSubsystem::Editor));
     }
     if (operation->result->IsErr()) {
         diagnostic_ = std::string(operation->result->GetError().Message());
@@ -983,14 +1040,14 @@ auto ProjectAssets::Poll() -> Result<void> {
         } else if (writeAdmission_ == AssetWriteAdmission::Recovering) {
             writeAdmission_ = AssetWriteAdmission::RecoveryRequired;
         }
-        return Result<void>::Err(std::move(*operation->result).TakeError());
+        return finish(Result<void>::Err(std::move(*operation->result).TakeError()));
     }
     auto next = std::make_shared<ProjectAssetSnapshot>();
     next->projectId = project_->id;
     next->sessionEpoch = epoch_;
     next->revision = ++revision_;
     next->catalog = std::move(*operation->result).Unwrap();
-    auto adopted = AdoptCatalog(*next);
+    auto adopted = AdoptCatalog(*next, operation->receipt.artifacts);
     if (adopted.IsErr()) {
         diagnostic_ = std::string(adopted.GetError().Message());
         if (operation->receipt.operationId != 0) {
@@ -1000,10 +1057,12 @@ auto ProjectAssets::Poll() -> Result<void> {
         }
         if (writeAdmission_ == AssetWriteAdmission::Recovering)
             writeAdmission_ = AssetWriteAdmission::RecoveryRequired;
-        return adopted;
+        return finish(std::move(adopted));
     }
-    if (operation->receipt.operationId != 0)
+    if (operation->receipt.operationId != 0) {
         receipt_.catalogState = AssetCatalogState::Published;
+        receipt_.catalogRevision = next->revision;
+    }
     if (writeAdmission_ == AssetWriteAdmission::Recovering ||
         (operation->receipt.operationId == 0 &&
          writeAdmission_ == AssetWriteAdmission::RecoveryRequired))
@@ -1015,7 +1074,12 @@ auto ProjectAssets::Poll() -> Result<void> {
         DUCT_LOG_ERROR(log::Category{"AssetBrowser"}, "%s", next->catalog.indexDiagnostic.c_str());
     }
     snapshot_ = std::move(next);
-    return Result<void>::Ok();
+    return finish(Result<void>::Ok());
+}
+
+void ProjectAssets::CancelOperation(std::uint64_t operationId) noexcept {
+    if (operation_ && operation_->receipt.operationId == operationId)
+        operation_->cancelled.store(true, std::memory_order_release);
 }
 
 void ProjectAssets::Close() noexcept {
@@ -1033,6 +1097,15 @@ void ProjectAssets::Close() noexcept {
             if (drained.IsErr()) {
                 DUCT_LOG_ERROR_OBJECT(log::Category{"AssetBrowser"}, drained.GetError());
             }
+        }
+        if (operation_->completion) {
+            *operation_->completion = operation_->receipt;
+            operation_->completion->terminal = true;
+            operation_->completion->catalogState = AssetCatalogState::Failed;
+            AssignReceiptCatalogError(*operation_->completion,
+                                      Error{ErrorCode::OperationCancelled,
+                                            "Asset session closed before adoption",
+                                            ErrorSubsystem::Editor});
         }
         operation_.reset();
     }

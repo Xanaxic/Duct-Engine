@@ -2,7 +2,7 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
-#include "engine/resource/asset_registry.h"
+
 #include "tools/asset_database/asset_database.h"
 
 #include <algorithm>
@@ -11,6 +11,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <set>
+#include <unordered_map>
 
 namespace duct::asset_database {
 namespace {
@@ -29,6 +30,26 @@ auto Recipe(const ReflectionBakeTarget& target) -> Json {
             {"sourceScene", core::FormatGuid(target.sourceScene)},
             {"probeId", core::FormatGuid(target.probeId)}};
 }
+auto RecipePath(const std::filesystem::path& root, const std::filesystem::path& content,
+                const std::filesystem::path& recipe) -> Result<std::filesystem::path> {
+    std::error_code ec;
+    const auto absolute =
+        std::filesystem::weakly_canonical(recipe.is_absolute() ? recipe : content / recipe, ec);
+    const auto relative = absolute.lexically_relative(content);
+    if (ec || relative.empty() || relative.is_absolute() || io::ContainsParentTraversal(relative) ||
+        absolute.extension() != ".ductbake")
+        return Result<std::filesystem::path>::Err(
+            ErrorCode::InvalidPath, "Bake recipes must be .ductbake files inside project Content",
+            ErrorSubsystem::Tooling);
+    const auto projectRelative = absolute.lexically_relative(root);
+    if (projectRelative.empty() || projectRelative.is_absolute() ||
+        io::ContainsParentTraversal(projectRelative))
+        return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                  "Bake Content must belong to the project",
+                                                  ErrorSubsystem::Tooling);
+    return Result<std::filesystem::path>::Ok(absolute);
+}
+
 auto ValidateRecipe(const std::filesystem::path& absolute, const ReflectionBakeTarget& target)
     -> Result<void> {
     std::ifstream input(absolute, std::ios::binary | std::ios::ate);
@@ -110,104 +131,114 @@ auto InspectReflectionBakeRecipe(std::span<const std::byte> bytes)
     return R::Ok(std::move(result));
 }
 
-auto CreateReflectionBakeTarget(const std::filesystem::path& projectRoot,
-                                const std::filesystem::path& contentRoot,
-                                const std::filesystem::path& recipe, core::AssetId sourceScene,
-                                core::SceneEntityId probeId)
-    -> Result<ReflectionBakeTargetCreation> {
+auto PrepareReflectionBakeTarget(const std::filesystem::path& projectRoot,
+                                 const std::filesystem::path& contentRoot,
+                                 const std::filesystem::path& recipe, core::AssetId sourceScene,
+                                 core::SceneEntityId probeId) -> Result<ReflectionBakeTarget> {
     if (sourceScene.IsNull() || probeId.IsNull())
-        return Result<ReflectionBakeTargetCreation>::Err(
+        return Result<ReflectionBakeTarget>::Err(
             ErrorCode::InvalidData, "Bake target requires source Scene and probe identities",
             ErrorSubsystem::Tooling);
-    std::error_code ec;
-    const auto absolute =
-        std::filesystem::weakly_canonical(recipe.is_absolute() ? recipe : contentRoot / recipe, ec);
-    const auto relative = absolute.lexically_relative(contentRoot);
-    if (ec || relative.empty() || relative.is_absolute() || io::ContainsParentTraversal(relative) ||
-        absolute.extension() != ".ductbake")
-        return Result<ReflectionBakeTargetCreation>::Err(
-            ErrorCode::InvalidPath, "Bake recipes must be .ductbake files inside project Content",
-            ErrorSubsystem::Tooling);
+    DUCT_TRY_ASSIGN(auto absolute, RecipePath(projectRoot, contentRoot, recipe));
     ReflectionBakeTarget target{.sourcePath = absolute.lexically_relative(projectRoot),
                                 .sourceScene = sourceScene,
                                 .probeId = probeId};
-    DUCT_TRY_ASSIGN(auto writer, asset_database::WriteSession::Begin(projectRoot));
-    DUCT_TRY_ASSIGN(auto before, writer->CaptureBeforeHash(target.sourcePath));
-    if (!before.empty()) {
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(absolute, ec);
+    if (ec)
+        return Result<ReflectionBakeTarget>::Err(ErrorCode::InvalidPath, ec.message(),
+                                                 ErrorSubsystem::Tooling);
+    if (exists) {
         DUCT_TRY(ValidateRecipe(absolute, target));
-        DUCT_TRY_ASSIGN(auto meta, asset_database::LoadSourceMeta(absolute));
+        DUCT_TRY_ASSIGN(auto meta, LoadSourceMeta(absolute));
         if (meta.assetId.IsNull() || !meta.subassets.empty())
-            return Result<ReflectionBakeTargetCreation>::Err(
+            return Result<ReflectionBakeTarget>::Err(
                 ErrorCode::InvalidData, "Bake source identity is invalid", ErrorSubsystem::Tooling);
         target.assetId = meta.assetId;
-        DUCT_TRY(asset_database::ValidateIdentity(projectRoot, absolute, target.assetId));
-        return Result<ReflectionBakeTargetCreation>::Ok({target, {}});
+        DUCT_TRY(ValidateIdentity(projectRoot, absolute, target.assetId));
+    } else {
+        const bool sidecar = std::filesystem::exists(SourceMetaPathFor(absolute), ec);
+        if (ec || sidecar)
+            return Result<ReflectionBakeTarget>::Err(
+                ErrorCode::InvalidData, "An orphan bake sidecar already owns this path",
+                ErrorSubsystem::Tooling);
+        target.assetId = core::GenerateAssetIdV4();
     }
-    const auto sidecar = asset_database::SourceMetaPathFor(target.sourcePath);
-    DUCT_TRY_ASSIGN(auto metadataBefore, writer->CaptureBeforeHash(sidecar));
-    if (!metadataBefore.empty())
-        return Result<ReflectionBakeTargetCreation>::Err(
-            ErrorCode::InvalidData, "An orphan bake sidecar already owns this path",
-            ErrorSubsystem::Tooling);
-    target.assetId = core::GenerateAssetIdV4();
-    DUCT_TRY_ASSIGN(auto metadata,
-                    asset_database::SerializeSourceMeta({.assetId = target.assetId}));
-    DUCT_TRY_ASSIGN(auto recipeBytes, Bytes(Recipe(target)));
-    std::array updates{asset_database::FileUpdate{target.sourcePath, std::move(recipeBytes)},
-                       asset_database::FileUpdate{sidecar, std::move(metadata)}};
-    const std::atomic_bool cancelled = false;
-    DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled));
-    writer.reset();
-    return Result<ReflectionBakeTargetCreation>::Ok({target, std::move(committed)});
+    return Result<ReflectionBakeTarget>::Ok(std::move(target));
 }
 
 auto PublishReflectionBake(
-    const std::filesystem::path& root, std::span<const ReflectionBakeTarget> targets,
-    std::span<const resource::ReflectionProbeResourceDesc> probes, std::uint32_t sampleCount,
-    const resource::AssetRegistry& sourceAssets, const std::atomic_bool& cancelled,
+    const std::filesystem::path& root, const std::filesystem::path& content,
+    std::span<const ReflectionBakeTarget> targets,
+    std::span<const resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
+    std::span<const ReflectionBakeSourceAsset> sourceAssets, const std::atomic_bool& cancelled,
     const std::function<void(asset_database::CommitStage, std::size_t)>& observe)
-    -> Result<CommitOutcome> {
+    -> Result<ReflectionBakePublication> {
     if (targets.empty() || targets.size() != probes.size() || sampleCount == 0)
-        return Result<CommitOutcome>::Err(
+        return Result<ReflectionBakePublication>::Err(
             ErrorCode::InvalidData,
             "Publishing requires targets for every probe in a complete stage",
             ErrorSubsystem::Tooling);
     DUCT_TRY_ASSIGN(auto writer, asset_database::WriteSession::Begin(root));
     DUCT_TRY_ASSIGN(auto database, asset_database::LoadOrCreateDatabase(root));
     std::vector<asset_database::FileUpdate> updates;
-    std::set<std::string> identities, probeIdentities;
+    std::set<std::string> identities, probeIdentities, paths;
+    std::unordered_map<core::AssetId, std::string, core::AssetIdHash> sources;
+    for (const auto& source : sourceAssets)
+        sources.emplace(source.assetId, source.publishedPath);
+    std::vector<resource::ManifestEntry> artifacts;
     for (const auto& target : targets) {
         if (target.assetId.IsNull() || target.probeId.IsNull() || target.sourceScene.IsNull() ||
             !identities.insert(core::FormatGuid(target.assetId)).second ||
             !probeIdentities.insert(core::FormatGuid(target.probeId)).second)
-            return Result<CommitOutcome>::Err(
+            return Result<ReflectionBakePublication>::Err(
                 ErrorCode::InvalidData, "Bake target identities must be non-null and distinct",
                 ErrorSubsystem::Tooling);
-        const auto found = std::ranges::find(probes, target.probeId,
-                                             &resource::ReflectionProbeResourceDesc::probeId);
-        if (found == probes.end() || found->sourceScene.IsNull() ||
-            found->sourceScene != target.sourceScene || found->sourceSceneRevision.empty())
-            return Result<CommitOutcome>::Err(ErrorCode::InvalidData,
-                                              "Bake result does not belong to its source target",
-                                              ErrorSubsystem::Tooling);
-        DUCT_TRY(resource::ValidateReflectionProbe(*found));
+        const auto found = std::ranges::find_if(
+            probes, [&](const auto& data) { return data && data->probeId == target.probeId; });
+        if (found == probes.end() || (*found)->sourceScene != target.sourceScene ||
+            (*found)->sourceSceneRevision.empty())
+            return Result<ReflectionBakePublication>::Err(
+                ErrorCode::InvalidData, "Bake result does not belong to its source target",
+                ErrorSubsystem::Tooling);
+        const auto& data = **found;
+        DUCT_TRY(resource::ValidateReflectionProbe(data));
+        DUCT_TRY_ASSIGN(auto source, RecipePath(root, content, root / target.sourcePath));
+        DUCT_TRY_ASSIGN(auto pathKey, io::PathToGenericUtf8(source));
+        if (!paths.insert(pathKey).second)
+            return Result<ReflectionBakePublication>::Err(ErrorCode::InvalidData,
+                                                          "Bake targets must have distinct paths",
+                                                          ErrorSubsystem::Tooling);
         DUCT_TRY_ASSIGN(auto recipeBefore, writer->CaptureBeforeHash(target.sourcePath));
-        const auto source = root / target.sourcePath;
-        DUCT_TRY(ValidateRecipe(source, target));
-        DUCT_TRY_ASSIGN(auto metadata, asset_database::LoadSourceMeta(source));
-        if (metadata.assetId != target.assetId || !metadata.subassets.empty())
-            return Result<CommitOutcome>::Err(ErrorCode::InvalidData,
-                                              "Bake target identity changed before publication",
-                                              ErrorSubsystem::Tooling);
+        SourceMeta metadata{.assetId = target.assetId};
+        if (!recipeBefore.empty()) {
+            DUCT_TRY(ValidateRecipe(source, target));
+            DUCT_TRY_ASSIGN(metadata, LoadSourceMeta(source));
+            if (metadata.assetId != target.assetId || !metadata.subassets.empty())
+                return Result<ReflectionBakePublication>::Err(
+                    ErrorCode::InvalidData, "Bake target identity changed before publication",
+                    ErrorSubsystem::Tooling);
+        } else {
+            DUCT_TRY_ASSIGN(auto before,
+                            writer->CaptureBeforeHash(SourceMetaPathFor(target.sourcePath)));
+            if (!before.empty())
+                return Result<ReflectionBakePublication>::Err(
+                    ErrorCode::InvalidData, "An orphan bake sidecar already owns this path",
+                    ErrorSubsystem::Tooling);
+        }
         auto recipe = Recipe(target);
-        recipe["sourceRevision"] = found->sourceSceneRevision;
-        recipe["cubeSize"] = found->size;
+        recipe["sourceRevision"] = data.sourceSceneRevision;
+        recipe["cubeSize"] = data.size;
         recipe["samples"] = sampleCount;
         recipe["sourceAssets"] = Json::array();
-        for (auto id : found->sourceAssets) {
-            DUCT_TRY_ASSIGN(auto path, sourceAssets.GetPath(id));
+        for (auto id : data.sourceAssets) {
+            const auto path = sources.find(id);
+            if (path == sources.end() || path->second.empty())
+                return Result<ReflectionBakePublication>::Err(
+                    ErrorCode::AssetNotFound, "Bake source dependency was not frozen",
+                    ErrorSubsystem::Tooling);
             recipe["sourceAssets"].push_back(
-                {{"assetId", core::FormatGuid(id)}, {"publishedPath", path}});
+                {{"assetId", core::FormatGuid(id)}, {"publishedPath", path->second}});
         }
         DUCT_TRY_ASSIGN(auto recipeBytes, Bytes(recipe));
         const auto hash = core::Sha256(recipeBytes);
@@ -246,6 +277,9 @@ auto PublishReflectionBake(
                         Update(*writer, asset_database::SourceMetaPathFor(target.sourcePath),
                                std::move(metadataBytes)));
         updates.push_back(std::move(sidecar));
+        DUCT_TRY_ASSIGN(auto outputPath, io::PathToGenericUtf8(output));
+        artifacts.push_back({target.assetId, artifact, typeName, std::move(outputPath),
+                             resource::asset_kind_ids::kReflectionProbe, 0});
     }
     DUCT_TRY_ASSIGN(auto databaseBytes, asset_database::WriteDatabaseToJson(database));
     DUCT_TRY_ASSIGN(auto index,
@@ -254,6 +288,6 @@ auto PublishReflectionBake(
     updates.push_back(std::move(index));
     DUCT_TRY_ASSIGN(auto committed, writer->Commit(updates, cancelled, {}, {}, observe));
     writer.reset();
-    return Result<CommitOutcome>::Ok(std::move(committed));
+    return Result<ReflectionBakePublication>::Ok({std::move(committed), std::move(artifacts)});
 }
 } // namespace duct::asset_database

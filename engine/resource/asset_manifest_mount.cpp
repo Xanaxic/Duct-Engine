@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -95,13 +96,30 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
 auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
                         const ManifestMountDesc& desc, const AssetKindRegistry& kinds)
     -> Result<ManifestMountResult> {
-    DUCT_TRY(detail::ValidateVirtualRoot(desc.virtualRoot));
+    return MountAssetManifests({&manifest, 1}, registry, desc, kinds);
+}
 
-    DUCT_TRY(ValidateAssetManifest(manifest, kinds));
+auto MountAssetManifests(std::span<const AssetManifest> manifests, AssetRegistry& registry,
+                         const ManifestMountDesc& desc, const AssetKindRegistry& kinds)
+    -> Result<ManifestMountResult> {
+    DUCT_TRY(detail::ValidateVirtualRoot(desc.virtualRoot));
+    std::vector<const ManifestEntry*> entries;
+    std::unordered_set<core::AssetId, core::AssetIdHash> ids;
+    std::unordered_set<std::string> paths;
+    for (const auto& manifest : manifests) {
+        DUCT_TRY(ValidateAssetManifest(manifest, kinds));
+        for (const auto& entry : manifest.assets) {
+            if (!ids.insert(entry.assetId).second || !paths.insert(entry.path).second)
+                return Result<ManifestMountResult>::Err(
+                    ErrorCode::InvalidData, "Manifest set contains a duplicate AssetId or path",
+                    ErrorSubsystem::Asset);
+            entries.push_back(&entry);
+        }
+    }
 
     ManifestMountResult result;
-    result.rootMeshAssetId = manifest.rootMeshAssetId;
-    result.assets.reserve(manifest.assets.size());
+    result.rootMeshAssetId = manifests.size() == 1 ? manifests[0].rootMeshAssetId : core::AssetId{};
+    result.assets.reserve(entries.size());
 
     struct PlannedEntry {
         duct::core::AssetId assetId{};
@@ -113,10 +131,11 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
     };
 
     std::vector<PlannedEntry> planned;
-    planned.reserve(manifest.assets.size());
+    planned.reserve(entries.size());
 
     // Preflight every entry before mutating the registry.
-    for (const auto& entry : manifest.assets) {
+    for (const auto* sourceEntry : entries) {
+        const auto& entry = *sourceEntry;
         auto typeHashResult = kinds.ResolveTypeHash(entry.kind, entry.typeName);
         if (typeHashResult.IsErr()) {
             return Result<ManifestMountResult>::Err(std::move(typeHashResult).TakeError());
@@ -219,11 +238,10 @@ auto MountAssetManifest(const AssetManifest& manifest, AssetRegistry& registry,
                                                      plan.action});
     }
 
-    result.dependencies.reserve(manifest.dependencies.size());
-    for (const auto& dep : manifest.dependencies) {
-        result.dependencies.push_back(
-            ManifestMountedDependency{dep.fromAssetId, dep.toAssetId, dep.usage});
-    }
+    for (const auto& manifest : manifests)
+        for (const auto& dep : manifest.dependencies)
+            result.dependencies.push_back(
+                ManifestMountedDependency{dep.fromAssetId, dep.toAssetId, dep.usage});
 
     return Result<ManifestMountResult>::Ok(std::move(result));
 }

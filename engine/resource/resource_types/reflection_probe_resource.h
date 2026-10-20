@@ -7,6 +7,7 @@
 #include "engine/resource/resource_base.h"
 #include "engine/resource/resource_traits.h"
 
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -35,18 +36,21 @@ struct ReflectionProbeResourceDesc {
     std::vector<core::AssetId> sourceAssets{};
 };
 
+using ReflectionProbeData = std::shared_ptr<const ReflectionProbeResourceDesc>;
+
 class ReflectionProbeResource : public Resource {
   public:
     explicit ReflectionProbeResource(ReflectionProbeResourceDesc desc);
+    explicit ReflectionProbeResource(ReflectionProbeData data);
     ReflectionProbeResource(ReflectionProbeResource&&) noexcept = default;
     auto operator=(ReflectionProbeResource&&) -> ReflectionProbeResource& = delete;
 
     [[nodiscard]] auto GetDesc() const noexcept -> const ReflectionProbeResourceDesc& {
-        return desc_;
+        return *data_;
     }
 
   private:
-    ReflectionProbeResourceDesc desc_;
+    ReflectionProbeData data_;
 };
 
 [[nodiscard]] auto ValidateReflectionProbeVolume(const math::float3& capture,

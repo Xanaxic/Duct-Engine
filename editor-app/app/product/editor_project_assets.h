@@ -10,6 +10,7 @@
 #include "engine/ui/editor_surfaces/editor_asset_drag_payload.h"
 #include "tools/asset_database/project_asset_catalog.h"
 #include "tools/asset_database/project_asset_write_session.h"
+#include "tools/asset_database/reflection_bake_package.h"
 #include "tools/asset_importer/project_asset_import.h"
 
 #include <functional>
@@ -82,6 +83,8 @@ struct AssetOperationReceipt {
     AssetCommitState commitState = AssetCommitState::NotCommitted;
     AssetCatalogState catalogState = AssetCatalogState::Pending;
     bool terminal = false;
+    std::uint64_t catalogRevision = 0;
+    std::vector<resource::ManifestEntry> artifacts;
     std::string writeDiagnostic{};
     std::string catalogDiagnostic{};
     std::optional<Error> writeError{};
@@ -103,6 +106,15 @@ class ProjectAssets final {
     [[nodiscard]] auto Refresh() -> Result<void>;
     [[nodiscard]] auto ValidateWriteAdmission() const -> Result<void>;
     void NotifyAuthoredSourceCommitted(std::string cleanupDiagnostic);
+    [[nodiscard]] auto PrepareReflectionBakeTargets(core::AssetId sourceScene,
+                                                    std::span<const core::SceneEntityId> probes)
+        -> Result<std::vector<asset_database::ReflectionBakeTarget>>;
+    [[nodiscard]] auto PublishReflectionBake(
+        std::vector<asset_database::ReflectionBakeTarget> targets,
+        std::vector<resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
+        const std::function<void(asset_database::CommitStage, std::size_t)>& observe = {})
+        -> Result<std::shared_ptr<const AssetOperationReceipt>>;
+    void CancelOperation(std::uint64_t operationId) noexcept;
     /// Adopt the initial catalog before the first scene extraction can resolve assets.
     [[nodiscard]] auto CompleteInitialQuery() -> Result<void>;
     [[nodiscard]] auto ImportSource(const std::filesystem::path& source,
@@ -171,11 +183,19 @@ class ProjectAssets final {
 
   private:
     struct Operation;
+    struct WriteResult {
+        std::string feedback;
+        std::vector<resource::ManifestEntry> artifacts;
+    };
     [[nodiscard]] auto ResolveSource(core::AssetId selectedId, bool allowTrashed = false) const
         -> Result<asset_database::CatalogRecord>;
     [[nodiscard]] auto
-    SubmitWrite(std::function<Result<std::string>(const std::atomic_bool&)> write) -> Result<void>;
-    [[nodiscard]] auto AdoptCatalog(ProjectAssetSnapshot& snapshot) -> Result<void>;
+    SubmitWrite(std::function<Result<WriteResult>(const std::atomic_bool&)> write,
+                bool blockScene = true, std::shared_ptr<AssetOperationReceipt> completion = {})
+        -> Result<void>;
+    [[nodiscard]] auto AdoptCatalog(ProjectAssetSnapshot& snapshot,
+                                    std::span<const resource::ManifestEntry> expected = {})
+        -> Result<void>;
     [[nodiscard]] auto ValidateFolderTrashDocuments(const std::filesystem::path& folder) const
         -> Result<void>;
     [[nodiscard]] auto CollectFolderRenameDocuments(const std::filesystem::path& folder,
