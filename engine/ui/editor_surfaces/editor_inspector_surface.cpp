@@ -373,7 +373,7 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
         {.rect =
              ToDguiRect(Rect{.x = fieldX,
                              .y = y + Scaled(context, 8.0F),
-                             .width = section.x + section.width - fieldX - Scaled(context, 9.0F),
+                             .width = section.x + section.width - fieldX - Scaled(context, 12.0F),
                              .height = Scaled(context, 23.0F)}),
          .label = row.value,
          .fontRole = ui_theme::FontRole::Body,
@@ -443,14 +443,21 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto VectorField(const DrawContext& context, const Rect& section, float y,
+                               std::size_t axis) noexcept -> dgui::Rect {
+    const float start = section.x + LabelWidth(context) + Scaled(context, 12);
+    const float width = (section.width - LabelWidth(context) - Scaled(context, 32)) / 3;
+    const float x = start + static_cast<float>(axis) * (width + Scaled(context, 4));
+    return {{x, y + Scaled(context, 2)}, {x + width, y + Scaled(context, 22)}};
+}
+
 [[nodiscard]] auto DrawBoolRow(DrawContext& context, const Rect& section, float y,
                                const BoolRowModel& row) -> Result<void> {
     auto label = DrawPropertyLabel(context, section, y, row.label);
     if (label.IsErr()) {
         return label;
     }
-    const float contentX = section.x + (LabelWidth(context) + Scaled(context, 12.0));
-    const Rect checkbox{.x = contentX,
+    const Rect checkbox{.x = VectorField(context, section, y, 0).min.x,
                         .y = y + Scaled(context, 2.5F),
                         .width = Scaled(context, 18.0F),
                         .height = Scaled(context, 18.0F)};
@@ -534,19 +541,17 @@ template <typename Row>
     -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
     constexpr bool integer = std::is_same_v<Row, IntegerRowModel>;
-    const float x = section.x + LabelWidth(context) + Scaled(context, 12);
-    const float width = (section.width - LabelWidth(context) - Scaled(context, 24)) * 0.58F;
     const auto id =
         PropertyId(integer ? "editor.inspector.integer." : "editor.inspector.float.", row.key);
-    editor_widgets::NumberFieldDesc desc{
-        .id = {.value = id},
-        .rect = {{x, y + Scaled(context, 2)}, {x + width, y + Scaled(context, 22)}},
-        .value = static_cast<double>(row.value),
-        .minimum = row.minimum,
-        .maximum = row.maximum,
-        .font = context.desc.fonts.body,
-        .integer = integer,
-        .disabled = !context.desc.interactionEnabled || row.access != PropertyAccess::Editable};
+    editor_widgets::NumberFieldDesc desc{.id = {.value = id},
+                                         .rect = VectorField(context, section, y, 0),
+                                         .value = static_cast<double>(row.value),
+                                         .minimum = row.minimum,
+                                         .maximum = row.maximum,
+                                         .font = context.desc.fonts.body,
+                                         .integer = integer,
+                                         .disabled = !context.desc.interactionEnabled ||
+                                                     row.access != PropertyAccess::Editable};
     if constexpr (!integer) {
         desc.precision = row.precision;
         desc.unit = row.unit;
@@ -575,14 +580,6 @@ template <typename Row>
 [[nodiscard]] auto DrawFloatRow(DrawContext& context, const Rect& section, float y,
                                 const FloatRowModel& row) -> Result<void> {
     return DrawScalarRow(context, section, y, row);
-}
-
-[[nodiscard]] auto VectorField(const DrawContext& context, const Rect& section, float y,
-                               std::size_t axis) noexcept -> dgui::Rect {
-    const float start = section.x + LabelWidth(context) + Scaled(context, 12);
-    const float width = (section.width - LabelWidth(context) - Scaled(context, 32)) / 3;
-    const float x = start + static_cast<float>(axis) * (width + Scaled(context, 4));
-    return {{x, y + Scaled(context, 2)}, {x + width, y + Scaled(context, 22)}};
 }
 
 [[nodiscard]] auto DrawFloat3Row(DrawContext& context, const Rect& section, float y,
@@ -619,9 +616,7 @@ template <typename Row>
 [[nodiscard]] auto DrawColorRow(DrawContext& context, const Rect& section, float y,
                                 const ColorRowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
-    const dgui::Rect field{
-        {section.x + (LabelWidth(context) + Scaled(context, 12)), y + Scaled(context, 1)},
-        {section.x + section.width - Scaled(context, 9), y + Scaled(context, 22)}};
+    const auto field = VectorField(context, section, y, 0);
     if (context.desc.colorPicker == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Inspector color rows require owned picker state",
@@ -712,7 +707,7 @@ template <typename Row>
     const float contentWidth = section.width - (LabelWidth(context) + Scaled(context, 24.0));
     const Rect field{.x = contentX,
                      .y = y + Scaled(context, 1.0F),
-                     .width = contentWidth * 0.72F,
+                     .width = contentWidth,
                      .height = Scaled(context, 22.0F)};
     std::vector<std::string> optionIds;
     std::vector<editor_widgets::SelectOptionDesc> options;

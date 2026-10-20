@@ -383,6 +383,22 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             }
             section.properties.push_back(std::move(stored));
         }
+        if (componentType->typeHash == scene::DirectionalLight::StaticTypeHash()) {
+            const auto castsShadow = std::ranges::find(
+                section.properties, "castsShadow",
+                [](const PropertyStorage& property) { return property.address.propertyName; });
+            const auto shadow =
+                std::ranges::find_if(section.properties, [](const PropertyStorage& property) {
+                    const auto& name = property.address.propertyName;
+                    return name == "shadowDepthBias" || name == "shadowNormalOffset" ||
+                           name == "shadowDistance";
+                });
+            // Reflection follows memory offsets for persistence. Inspector groups the enable
+            // control before its dependent fields without changing component layout or row keys.
+            if (shadow != section.properties.end() && castsShadow != section.properties.end() &&
+                shadow < castsShadow)
+                std::rotate(shadow, castsShadow, castsShadow + 1);
+        }
         if (!section.properties.empty()) {
             projection.sections_.push_back(std::move(section));
         }

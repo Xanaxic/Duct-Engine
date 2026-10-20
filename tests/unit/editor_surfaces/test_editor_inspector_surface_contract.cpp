@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -17,6 +18,9 @@ namespace {
 
 struct InspectorFixture : duct::tests::ui_draw::Context {
     duct::editor::inspector::Fonts fonts;
+    duct::editor_widgets::ColorPickerState colorPicker;
+    std::string_view observedTarget;
+    std::optional<duct::dgui::Rect> observedRect;
     auto Initialize(float userScale = 1.0F) -> duct::Result<void> {
         DUCT_TRY(duct::tests::ui_draw::Context::Initialize({.themeUserScale = userScale}));
         const auto* current = theme.Current();
@@ -73,6 +77,8 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
+    if (!fixture.observedTarget.empty())
+        DUCT_TRY(frame.ObserveSemanticTarget(fixture.observedTarget));
     auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
         return duct::Result<duct::editor::inspector::DrawResult>::Err(
@@ -88,7 +94,14 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
                                                  .model = model,
                                                  .fonts = fixture.fonts,
                                                  .style = MakeStyle(),
-                                                 .input = inputOverride.value_or(input.Unwrap())});
+                                                 .input = inputOverride.value_or(input.Unwrap()),
+                                                 .colorPicker = &fixture.colorPicker});
+    fixture.observedRect.reset();
+    if (!fixture.observedTarget.empty()) {
+        auto target = frame.ObservedSemanticTarget();
+        if (target.IsOk())
+            fixture.observedRect = target.Unwrap().logicalRect;
+    }
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -152,6 +165,54 @@ TEST(EditorInspectorContract, DisabledResourceAndEditableEnumShareTriggerChromeA
     EXPECT_EQ(records[1].textColor, text);
     EXPECT_EQ(records[1].followingIconColor, icon);
     EXPECT_TRUE(drawn.Unwrap().intents.empty());
+}
+
+TEST(EditorInspectorContract, SingleFieldsMatchTheVectorCellAndSelectUsesTheFullValueColumn) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    constexpr std::array options{inspector::EnumOptionModel{.label = "Perspective", .rawValue = 0}};
+    const std::array rows{
+        inspector::RowModel{
+            inspector::FloatRowModel{.key = UiKey{1}, .label = "Intensity", .value = 1}},
+        inspector::RowModel{
+            inspector::IntegerRowModel{.key = UiKey{2}, .label = "Priority", .value = 1}},
+        inspector::RowModel{
+            inspector::ColorRowModel{.key = UiKey{3}, .label = "Color", .value = {1, 1, 1}}},
+        inspector::RowModel{inspector::BoolRowModel{.key = UiKey{4},
+                                                    .label = "Casts Shadow",
+                                                    .access = inspector::PropertyAccess::Editable}},
+        inspector::RowModel{inspector::Float3RowModel{.key = UiKey{5}, .label = "Position"}},
+        inspector::RowModel{
+            inspector::EnumRowModel{.key = UiKey{6}, .label = "Projection", .options = options}}};
+    const std::array sections{inspector::SectionModel{
+        .key = UiKey{20}, .title = "Properties", .bodySurfaceHeight = 144, .rows = rows}};
+    const inspector::Model model{
+        .identity = {.name = "Entity", .typeLabel = "Scene Entity", .status = "Editable"},
+        .sections = sections};
+    constexpr std::array targets{"editor.inspector.float.1.0",  "editor.inspector.integer.2.0",
+                                 "editor.inspector.color.3.0",  "editor.inspector.bool.4.0",
+                                 "editor.inspector.float3.5.0", "editor.inspector.float3.5.2",
+                                 "editor.inspector.enum.6.0"};
+    std::array<dgui::Rect, targets.size()> bounds{};
+    for (std::size_t index = 0; index < targets.size(); ++index) {
+        SCOPED_TRACE(targets[index]);
+        fixture.observedTarget = targets[index];
+        const auto drawn = DrawInspector(runtime, fixture, model, {{10, 10}, {330, 277}});
+        ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+        ASSERT_TRUE(fixture.observedRect.has_value());
+        bounds[index] = *fixture.observedRect;
+    }
+    const auto& x = bounds[4];
+    for (std::size_t index = 0; index < 3; ++index) {
+        EXPECT_FLOAT_EQ(bounds[index].min.x, x.min.x);
+        EXPECT_FLOAT_EQ(bounds[index].Width(), x.Width());
+    }
+    EXPECT_FLOAT_EQ(bounds[3].min.x, x.min.x);
+    EXPECT_FLOAT_EQ(bounds[6].min.x, x.min.x);
+    EXPECT_FLOAT_EQ(bounds[6].max.x, bounds[5].max.x);
+    EXPECT_GT(bounds[6].Width(), x.Width());
 }
 
 TEST(EditorInspectorContract, RejectsDuplicateSectionIds) {

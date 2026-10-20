@@ -444,6 +444,24 @@ TEST_F(InspectorInteractionFixture,
     EXPECT_EQ(bias->hint, "0–4 texels");
 }
 
+TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDependentRows) {
+    ASSERT_TRUE(world_->AddComponent<scene::DirectionalLight>(entity_).IsOk());
+    world_->GetComponent<scene::DirectionalLight>(entity_).Unwrap().get().castsShadow = true;
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto& sections = projection_->Model().sections;
+    const auto light =
+        std::ranges::find(sections, "Directional Light", &inspector::SectionModel::title);
+    ASSERT_NE(light, sections.end());
+    std::vector<std::string_view> labels;
+    for (const auto& row : light->rows)
+        labels.push_back(std::visit([](const auto& typed) { return typed.label; }, row));
+    const std::vector<std::string_view> expected{
+        "Color",          "Intensity",         "Ambient Strength",
+        "Casts Shadow",   "Shadow Depth Bias", "Shadow Normal Offset",
+        "Shadow Distance"};
+    EXPECT_EQ(labels, expected);
+}
+
 TEST_F(InspectorInteractionFixture, DiscreteBoolWritesOneUndoableCommand) {
     const bool before =
         world_->GetComponent<camera::CameraComponent>(entity_).Unwrap().get().active;
@@ -1338,7 +1356,7 @@ TEST_F(InspectorInteractionFixture, LightScalarDragsRespectMinimaAndCanMoveBackI
             return light.ambientStrength;
         };
         draw();
-        dgui::test::QueueMousePosition(220, 130);
+        dgui::test::QueueMousePosition(155, 130);
         draw();
         dgui::test::QueuePrimaryMouseButton(true);
         draw();
