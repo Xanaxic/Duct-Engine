@@ -229,7 +229,7 @@ constexpr Description kLightingItems[]{
     {"Bake", "duct.command.scene.lighting.bake"},
     {"Cancel Bake", "duct.command.scene.lighting.cancel"},
     {"Auto Bake", "duct.command.scene.lighting.auto"},
-    {"Clear Baked", "duct.command.scene.lighting.clear", true},
+    {"Clear Baked", "duct.command.scene.lighting.clear"},
 };
 constexpr Description kSceneItems[]{
     {"Scene Settings…", "duct.command.scene.settings", true},

@@ -1011,6 +1011,29 @@ auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailab
     return {.executable = true};
 }
 
+auto DomainSession::ClearBakedAvailability() const -> editor_framework::CommandAvailability {
+    if (impl_->playMode != PlayMode::Edit || impl_->pendingPlayMode)
+        return {.executable = false, .reason = "Stop Play first"};
+    if (impl_->lighting && impl_->lighting->HasWork())
+        return {.executable = false, .reason = "Cancel the bake first"};
+    bool hasBaked = false;
+    impl_->sceneWorld->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
+        [&](auto, const auto& probe) { hasBaked |= !probe.reflection.IsNull(); });
+    return {.executable = hasBaked, .reason = hasBaked ? "" : "No baked lighting in this scene"};
+}
+auto DomainSession::ClearBakedLighting() -> Result<void> {
+    const auto available = ClearBakedAvailability();
+    if (!available.executable)
+        return Result<void>::Err(ErrorCode::InvalidState, std::string(available.reason),
+                                 ErrorSubsystem::Editor);
+    DUCT_TRY(impl_->sceneEdit->CancelActive(InteractionCancelReason::DocumentChanging));
+    AdvanceLighting();
+    if (!impl_->lighting)
+        return Result<void>::Err(ErrorCode::NotInitialized, "Lighting owner is unavailable",
+                                 ErrorSubsystem::Editor);
+    return impl_->lighting->Clear();
+}
+
 auto DomainSession::Reflection() noexcept -> editor_framework::ReflectionContext* {
     return impl_ && impl_->reflection ? &*impl_->reflection : nullptr;
 }

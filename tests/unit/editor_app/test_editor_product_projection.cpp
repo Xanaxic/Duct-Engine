@@ -695,6 +695,12 @@ TEST_F(EditorPlayInputHarness, BakeRequiresStopPlayForASavedSceneWithProbes) {
     Enter(PlayMode::Play);
     ASSERT_FALSE(HasFatalFailure());
     EXPECT_EQ(workbench.Domain().BakeAvailability().reason, "Stop Play first");
+    const auto clear = workbench.Domain().Commands().Find("duct.command.scene.lighting.clear");
+    ASSERT_TRUE(clear.IsOk());
+    const auto clearAvailability = workbench.Domain().Commands().CanExecute(clear.Unwrap(), {});
+    ASSERT_TRUE(clearAvailability.IsOk());
+    EXPECT_FALSE(clearAvailability.Unwrap().executable);
+    EXPECT_EQ(clearAvailability.Unwrap().reason, "Stop Play first");
     ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
     ApplySessionBoundary();
     EXPECT_TRUE(workbench.Domain().BakeAvailability().executable);
@@ -3494,6 +3500,7 @@ TEST_F(EditorCommandMenusTest, LightingOrderAndAutoBakeCheckUseExistingCommandPr
         const auto& clear = group->children[3];
         EXPECT_EQ(clear.id, "duct.command.scene.lighting.clear");
         EXPECT_TRUE(clear.disabled);
+        EXPECT_EQ(clear.disabledReason, "No baked lighting in this scene");
     }
     const auto active = domain.Documents().ActiveDocument();
     domain.Documents().SetActiveDocument({});

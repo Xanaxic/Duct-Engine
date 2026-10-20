@@ -471,6 +471,21 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                 return Result<void>::Ok();
             })));
     DUCT_TRY(registerCommand(
+        {.stableName = "duct.command.scene.lighting.clear", .displayName = "Clear Baked"},
+        std::make_unique<LambdaCommandHandler>(
+            *this,
+            [this](const editor_framework::CommandInvokeContext&) {
+                return Result<CommandAvailability>::Ok(
+                    desc_.lighting
+                        ? desc_.lighting->ClearBakedAvailability()
+                        : CommandAvailability{.executable = false,
+                                              .reason = "No baked lighting in this scene"});
+            },
+            [this](editor_framework::CommandInvokeContext&) {
+                return desc_.lighting->ClearBakedLighting();
+            },
+            false)));
+    DUCT_TRY(registerCommand(
         {.stableName = "duct.command.view.show.icons", .displayName = "Icons"},
         std::make_unique<LambdaCommandHandler>(
             *this,

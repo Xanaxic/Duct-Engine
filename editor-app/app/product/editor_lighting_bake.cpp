@@ -29,51 +29,6 @@ namespace duct::editor {
 namespace {
 std::atomic_uint64_t nextResourceScope{0};
 }
-namespace {
-class AssociateLightingCommand final : public editor_framework::ICommand {
-  public:
-    struct Entry {
-        core::SceneEntityId entity;
-        core::AssetId before, after;
-    };
-    AssociateLightingCommand(std::vector<Entry> entries, DocumentController& resources)
-        : entries_(std::move(entries)), resources_(resources) {}
-    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override {
-        return Set(ctx, false);
-    }
-    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override {
-        return Set(ctx, true);
-    }
-    auto Label() const -> std::string_view override { return "Bake Lighting"; }
-    auto ChangesSourceInputs() const noexcept -> bool override { return false; }
-
-  private:
-    auto Set(editor_framework::ICommandContext& ctx, bool before) -> Result<void> {
-        auto* scene = dynamic_cast<editor_documents::SceneCommandContext*>(&ctx);
-        DUCT_ASSERT(scene, "Lighting association requires the Scene command context");
-        std::vector<scene::ReflectionProbe*> probes;
-        for (const auto& entry : entries_) {
-            const auto entity = scene->World().FindBySceneId(entry.entity);
-            auto* probe =
-                entity ? scene->World().GetWorld().TryGetComponent<scene::ReflectionProbe>(*entity)
-                       : nullptr;
-            if (!probe)
-                return Result<void>::Err(ErrorCode::EntityNotFound,
-                                         "Lighting association target no longer exists",
-                                         ErrorSubsystem::Editor);
-            probes.push_back(probe);
-        }
-        for (std::size_t i = 0; i < entries_.size(); ++i) {
-            probes[i]->reflection = {};
-            probes[i]->reflection.assetId = before ? entries_[i].before : entries_[i].after;
-        }
-        resources_.AcquireSceneResources(scene->World());
-        return Result<void>::Ok();
-    }
-    std::vector<Entry> entries_;
-    DocumentController& resources_;
-};
-} // namespace
 struct LightingBake::Impl {
     struct Snapshot {
         explicit Snapshot(resource::Registry& registry) : resources(registry) {}
@@ -150,6 +105,21 @@ struct LightingBake::Impl {
             retired.push_back(std::move(uploading));
         status.phase = phase;
         status.saving = false;
+    }
+    void DiscardPreview() noexcept {
+        pending.reset();
+        Stop(LightingBakePhase::Idle);
+        if (current)
+            retired.push_back(std::move(current));
+        request.reset();
+        saveIntent = false;
+        needsRequest = false;
+        awaitingAdoption = false;
+        targets.clear();
+        status.preview = LightingPreviewValidity::NotBaked;
+        status.samples = 0;
+        status.published = false;
+        status.diagnostic.clear();
     }
     auto Start(LightingBakeRequest next) -> Result<void> {
         if (!next.world->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>()) {
@@ -328,6 +298,56 @@ struct LightingBake::Impl {
         }
         return Result<void>::Ok();
     }
+};
+
+class LightingBake::ReferencesCommand final : public editor_framework::ICommand {
+  public:
+    struct Entry {
+        core::SceneEntityId entity;
+        core::AssetId before, after;
+    };
+    ReferencesCommand(std::vector<Entry> entries, DocumentController& resources,
+                      LightingBake* clearPreview = nullptr)
+        : entries_(std::move(entries)), resources_(resources), clearPreview_(clearPreview) {}
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override {
+        return Set(ctx, false);
+    }
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override {
+        return Set(ctx, true);
+    }
+    auto Label() const -> std::string_view override {
+        return clearPreview_ ? "Clear Baked Lighting" : "Bake Lighting";
+    }
+    auto ChangesSourceInputs() const noexcept -> bool override { return false; }
+
+  private:
+    auto Set(editor_framework::ICommandContext& ctx, bool before) -> Result<void> {
+        auto* scene = dynamic_cast<editor_documents::SceneCommandContext*>(&ctx);
+        DUCT_ASSERT(scene, "Lighting association requires the Scene command context");
+        std::vector<scene::ReflectionProbe*> probes;
+        for (const auto& entry : entries_) {
+            const auto entity = scene->World().FindBySceneId(entry.entity);
+            auto* probe =
+                entity ? scene->World().GetWorld().TryGetComponent<scene::ReflectionProbe>(*entity)
+                       : nullptr;
+            if (!probe)
+                return Result<void>::Err(ErrorCode::EntityNotFound,
+                                         "Lighting association target no longer exists",
+                                         ErrorSubsystem::Editor);
+            probes.push_back(probe);
+        }
+        for (std::size_t i = 0; i < entries_.size(); ++i) {
+            probes[i]->reflection = {};
+            probes[i]->reflection.assetId = before ? entries_[i].before : entries_[i].after;
+        }
+        resources_.AcquireSceneResources(scene->World());
+        if (clearPreview_)
+            clearPreview_->impl_->DiscardPreview();
+        return Result<void>::Ok();
+    }
+    std::vector<Entry> entries_;
+    DocumentController& resources_;
+    LightingBake* clearPreview_;
 };
 
 LightingBake::LightingBake(resource::Registry& resources, const resource::AssetRegistry& assets,
@@ -591,7 +611,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             for (const auto& target : impl_->targets)
                 if (!impl_->assets.IsRegistered(target.assetId))
                     return Result<void>::Ok();
-            std::vector<AssociateLightingCommand::Entry> entries;
+            std::vector<ReferencesCommand::Entry> entries;
             for (const auto& target : impl_->targets) {
                 const auto entity = next.world->FindBySceneId(target.probeId);
                 if (!entity)
@@ -608,8 +628,8 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                         "Lighting association requires a document resource owner",
                         ErrorSubsystem::Editor);
                 DUCT_TRY(next.document->CommandStack().Execute(
-                    std::make_unique<AssociateLightingCommand>(std::move(entries),
-                                                               *impl_->documentResources),
+                    std::make_unique<ReferencesCommand>(std::move(entries),
+                                                        *impl_->documentResources),
                     next.document->CommandContext()));
             }
             impl_->saveIntent = false;
@@ -717,6 +737,32 @@ void LightingBake::Bake() noexcept {
     }
     if (!working && CompleteResources().empty())
         impl_->needsRequest = true;
+}
+auto LightingBake::Clear() -> Result<void> {
+    if (HasWork())
+        return Result<void>::Err(ErrorCode::InvalidState, "Cancel the bake first",
+                                 ErrorSubsystem::Editor);
+    if (!impl_->observed || !impl_->documentResources)
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "Clearing baked lighting requires an observed scene document",
+                                 ErrorSubsystem::Editor);
+    auto& request = *impl_->observed;
+    std::vector<ReferencesCommand::Entry> entries;
+    request.world->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
+        [&](auto entity, const auto& probe) {
+            if (!probe.reflection.IsNull())
+                entries.push_back(
+                    {*request.world->GetSceneId(entity), probe.reflection.assetId, {}});
+        });
+    if (entries.empty())
+        return Result<void>::Err(ErrorCode::InvalidState, "No baked lighting in this scene",
+                                 ErrorSubsystem::Editor);
+    DUCT_TRY(request.document->CommandStack().Execute(
+        std::make_unique<ReferencesCommand>(std::move(entries), *impl_->documentResources, this),
+        request.document->CommandContext()));
+    impl_->feedback = "Baked lighting cleared";
+    DUCT_LOG_INFO(log::Category{"LightingBake"}, "Baked lighting cleared");
+    return Result<void>::Ok();
 }
 void LightingBake::NotifyAssetsChanged(std::span<const core::AssetId> changed) {
     if (!impl_->observed || changed.empty())

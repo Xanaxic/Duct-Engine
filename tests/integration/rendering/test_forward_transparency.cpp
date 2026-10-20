@@ -3395,6 +3395,45 @@ void RunHdrCubeCapture(bool cancelAfterSubmission, int coordinatorMode = 0) {
             bake.Cancel();
             EXPECT_EQ(bake.TakeFeedback(), "Lighting bake cancelled");
             EXPECT_EQ(duct::editor::ReadBinaryFile(source.absolutePath).Unwrap(), savedScene);
+            // Clear removes the retained in-memory preview as well as every published link.
+            // Undo must render the original packages, not silently reuse that preview.
+            ASSERT_TRUE(bake.AutoBake());
+            auto previewBeforeClear = bake.PreviewForFrame();
+            ASSERT_TRUE(previewBeforeClear.IsOk());
+            ASSERT_TRUE(previewBeforeClear.Unwrap());
+            ASSERT_TRUE(bake.Clear().IsOk());
+            EXPECT_EQ(commands.GetUndoCursor(), 2U);
+            EXPECT_EQ(bake.TakeFeedback(), "Baked lighting cleared");
+            for (auto entity : probeEntities)
+                EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(entity)), "Not baked");
+            EXPECT_EQ(bake.StatusText(), "Not baked");
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_FALSE(bake.HasWork());
+            EXPECT_EQ(commands.SourceEditSequence(), sourceSequence);
+            EXPECT_FALSE(bake.PreviewForFrame().Unwrap());
+            EXPECT_FALSE(bake.CanSubmitPreview(previewBeforeClear.Unwrap()));
+            EXPECT_TRUE(duct::scene_renderer::ExtractReflectionProbes(scene.world, scene.assets,
+                                                                      scene.resources)
+                            .Unwrap()
+                            .empty());
+            ASSERT_TRUE(commands.Undo(document->CommandContext()).IsOk());
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_FALSE(bake.HasWork());
+            EXPECT_EQ(commands.SourceEditSequence(), sourceSequence);
+            EXPECT_FALSE(bake.PreviewForFrame().Unwrap());
+            for (auto entity : probeEntities)
+                EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(entity)), "Baked");
+            auto restored = RenderAndReadViewport(
+                *setup.context.platform, device, setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera, {}, publishedViews, nullptr, {}, &bake);
+            ASSERT_TRUE(restored.IsOk()) << restored.GetError().Message();
+            EXPECT_EQ(restored.Unwrap().pixels, renderedPublished.Unwrap().pixels);
+            ASSERT_TRUE(commands.Redo(document->CommandContext()).IsOk());
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_FALSE(bake.HasWork());
+            EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Not baked");
+            ASSERT_TRUE(commands.Undo(document->CommandContext()).IsOk());
+            EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Baked");
             bake.SetAutoBake(false);
             edit();
             ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());

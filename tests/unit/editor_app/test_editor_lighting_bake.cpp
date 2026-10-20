@@ -1,7 +1,20 @@
 #include "editor-app/app/product/editor_lighting_bake_inputs.h"
 
+#include "editor-app/app/product/editor_domain_session.h"
+#include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/workbench/command/editor_command_router.h"
+#include "editor-app/app/workbench/document/editor_document_controller.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "engine/core/io/atomic_file.h"
+#include "engine/core/log/log.h"
+#include "engine/core/log/recent_log.h"
 #include "engine/core/math/packing.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
+#include "engine/rendering/render_runtime/render_runtime_instance.h"
+#include "engine/rendering/scene_renderer/render_reflection_probes.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
@@ -13,12 +26,19 @@
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
+#include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_services.h"
+#include "tests/shared/rendering/mock_rhi_device.h"
+#include "tests/shared/temp_dir.h"
+#include "tests/unit/editor_app/editor_box_resource_test_support.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <fstream>
 #include <memory>
 
 namespace duct::editor {
@@ -288,4 +308,198 @@ TEST(FrozenLightingScene, InvalidProbesAreReportedByIdentityAndDoNotSuppressVali
     EXPECT_FALSE(
         frozen.Unwrap()->Scene().GetWorld().HasEntitiesWith<const scene::ReflectionProbe>());
 }
+
+namespace {
+class LightingClear : public testing::Test {
+  protected:
+    void SetUp() override {
+        ASSERT_TRUE(resources.Initialize().IsOk());
+        ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
+        auto createdGpu = gpu_runtime::Runtime::Create({.device = &device});
+        ASSERT_TRUE(createdGpu.IsOk());
+        gpu.emplace(std::move(createdGpu).Unwrap());
+        auto loadedShaders = shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+        ASSERT_TRUE(loadedShaders.IsOk());
+        shaders.emplace(std::move(loadedShaders).Unwrap());
+        ASSERT_TRUE(
+            pipelines.Register(render_pipeline_forward_runtime::CreateForwardRuntimeProvider())
+                .IsOk());
+        render_runtime::CreateDesc desc{.shaderLibrary = *shaders};
+        desc.pipelineId = render_pipeline_forward::kRenderPipelineId;
+        desc.pipelineRegistry = &pipelines;
+        desc.context = {.rhiDevice = &device,
+                        .primaryPresentationTarget = device.PrimaryPresentationTarget(),
+                        .gpuRuntime = &*gpu,
+                        .vfs = &resources.vfs,
+                        .assetRegistry = &resources.assets,
+                        .resourceRegistry = &resources.resources,
+                        .world = &world,
+                        .sceneWorld = &scene,
+                        .computeWorldTransforms = &transforms,
+                        .jobSystem = &jobs};
+        desc.options.output = render_runtime::ViewportOutput::ViewportTexture;
+        desc.options.environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        auto created = render_runtime::Instance::Create(desc);
+        ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+        runtime = std::move(created).Unwrap();
+        engine.world = &world;
+        engine.sceneWorld = &scene;
+        engine.jobSystem = &jobs;
+        engine.gpuRuntime = &*gpu;
+        resources.Bind(engine);
+        ASSERT_TRUE(domain.Initialize(engine).IsOk());
+        domain.EnsureLighting(engine, *runtime, {});
+        ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+        auto temporary = tests::TempDir::Create("lighting_clear");
+        ASSERT_TRUE(temporary.IsOk());
+        directory.emplace(std::move(temporary).Unwrap());
+    }
+    void TearDown() override {
+        if (domain.IsFrameActive())
+            EXPECT_TRUE(domain.EndFrame().IsOk());
+        domain.Shutdown();
+        if (runtime)
+            runtime->Shutdown();
+        runtime.reset();
+        EXPECT_TRUE(jobs.Shutdown().IsOk());
+    }
+    auto AddProbe(core::AssetId asset = {}) -> ecs::EntityHandle {
+        const auto entity = scene.CreateEntity().Unwrap();
+        world.AddComponent<scene::ReflectionProbe>(entity).Unwrap().get().reflection.assetId =
+            asset;
+        return entity;
+    }
+    auto Execute(std::string_view name) -> Result<void> {
+        editor_framework::Services services{.editContext = &domain.EditContext()};
+        return domain.CommandRouter().ExecuteByName(name, services);
+    }
+    auto ClearAvailability() -> editor_framework::CommandAvailability {
+        const auto id = domain.Commands().Find("duct.command.scene.lighting.clear").Unwrap();
+        return domain.Commands().CanExecute(id, {}).Unwrap();
+    }
+    test_support::BoxResourceHarness resources;
+    tests::rendering::MockDevice device;
+    jobs::JobSystem jobs;
+    ecs::World world;
+    scene::World scene{world};
+    scene::ComputeWorldTransforms transforms{world};
+    std::optional<gpu_runtime::Runtime> gpu;
+    std::optional<shader::Library> shaders;
+    render_runtime::PipelineRegistry pipelines;
+    std::unique_ptr<render_runtime::Instance> runtime;
+    app::EngineContext engine;
+    DomainSession domain;
+    std::optional<tests::TempDir> directory;
+};
+
+TEST_F(LightingClear, ClearsAllReferencesInOneUndoStepAndRestoresOriginalRenderResources) {
+    std::array<ecs::EntityHandle, 2> entities;
+    std::array<resource::Handle<resource::ReflectionProbeResource>, 2> handles;
+    std::array<std::vector<std::byte>, 2> packages;
+    for (std::size_t i = 0; i < entities.size(); ++i) {
+        const core::AssetId id{0x1234, i + 1};
+        entities[i] = AddProbe(id);
+        resource::ReflectionProbeResourceDesc desc{.probeId = *scene.GetSceneId(entities[i]),
+                                                   .size = 1,
+                                                   .mipLevels = 1,
+                                                   .pixels = CubePixels(static_cast<float>(i + 1))};
+        auto package =
+            resource::WriteReflectionProbeToBytes(resource::ReflectionProbeResource{desc});
+        ASSERT_TRUE(package.IsOk());
+        packages[i] = std::move(package).Unwrap();
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(directory->Subpath(std::to_string(i) + ".ductbake"),
+                                              packages[i])
+                        .IsOk());
+        const auto path = "/lighting/" + std::to_string(i);
+        ASSERT_TRUE(
+            resources.assets
+                .RegisterAsset(id, path,
+                               resource::Traits<resource::ReflectionProbeResource>::GetTypeHash())
+                .IsOk());
+        auto loaded = resources.resources.RegisterLoaded(
+            path, resource::ReflectionProbeResource{std::move(desc)});
+        ASSERT_TRUE(loaded.IsOk());
+        handles[i] = loaded.Unwrap();
+    }
+    const auto unbaked = AddProbe();
+    domain.AdvanceLighting();
+    auto& bake = *domain.Lighting();
+    ASSERT_TRUE(bake.AutoBake());
+    ASSERT_TRUE(ClearAvailability().executable);
+    auto& stack = domain.EditContext().commandStack;
+    const auto sequence = stack.SourceEditSequence();
+    const auto check = [&](bool linked) {
+        domain.AdvanceLighting();
+        auto offered = bake.PreviewForFrame();
+        ASSERT_TRUE(offered.IsOk());
+        EXPECT_FALSE(offered.Unwrap());
+        auto extracted =
+            scene_renderer::ExtractReflectionProbes(world, resources.assets, resources.resources);
+        ASSERT_TRUE(extracted.IsOk()) << FormatError(extracted.GetError());
+        EXPECT_EQ(extracted.Unwrap().size(), linked ? 2U : 0U);
+        for (std::size_t i = 0; i < entities.size(); ++i) {
+            const auto entityId = *scene.GetSceneId(entities[i]);
+            EXPECT_EQ(bake.ProbeText(entityId), linked ? "Baked" : "Not baked");
+            EXPECT_EQ(
+                world.TryGetComponent<scene::ReflectionProbe>(entities[i])->reflection.IsNull(),
+                !linked);
+            if (linked) {
+                const auto probe =
+                    std::ranges::find(extracted.Unwrap(), entityId,
+                                      &scene_renderer::RenderReflectionProbe::sceneEntity);
+                ASSERT_NE(probe, extracted.Unwrap().end());
+                EXPECT_EQ(probe->resource, handles[i]);
+                const auto cpu = resources.resources.Get(probe->resource);
+                ASSERT_TRUE(cpu.IsOk());
+                EXPECT_EQ(cpu.Unwrap().get().GetDesc().pixels,
+                          CubePixels(static_cast<float>(i + 1)));
+            }
+            std::ifstream file(directory->Subpath(std::to_string(i) + ".ductbake"),
+                               std::ios::binary);
+            std::vector<std::byte> contents(packages[i].size());
+            file.read(reinterpret_cast<char*>(contents.data()),
+                      static_cast<std::streamsize>(contents.size()));
+            ASSERT_TRUE(file);
+            EXPECT_EQ(contents, packages[i]);
+            EXPECT_EQ(file.peek(), std::char_traits<char>::eof());
+        }
+        EXPECT_EQ(bake.ProbeText(*scene.GetSceneId(unbaked)), "Not baked");
+        EXPECT_EQ(bake.StatusText(), "Not baked");
+        EXPECT_EQ(stack.SourceEditSequence(), sequence);
+        EXPECT_FALSE(bake.HasWork());
+        EXPECT_EQ(bake.Capture(), nullptr);
+    };
+    ASSERT_TRUE(Execute("duct.command.scene.lighting.clear").IsOk());
+    EXPECT_EQ(stack.GetUndoCursor(), 1U);
+    EXPECT_TRUE(stack.IsDirty());
+    EXPECT_EQ(bake.TakeFeedback(), "Baked lighting cleared");
+    const auto logs = log::SnapshotRecentEntries();
+    EXPECT_TRUE(std::ranges::any_of(logs.entries, [](const auto& entry) {
+        return entry.entry.level == log::Level::Info &&
+               entry.entry.message == "Baked lighting cleared";
+    }));
+    check(false);
+    EXPECT_EQ(ClearAvailability().reason, "No baked lighting in this scene");
+    ASSERT_TRUE(Execute("duct.command.edit.undo").IsOk());
+    EXPECT_EQ(stack.GetUndoCursor(), 0U);
+    check(true);
+    ASSERT_TRUE(Execute("duct.command.edit.redo").IsOk());
+    check(false);
+}
+
+TEST_F(LightingClear, RegisteredCommandReportsNoResultsAndActiveBakeReasons) {
+    EXPECT_FALSE(ClearAvailability().executable);
+    EXPECT_EQ(ClearAvailability().reason, "No baked lighting in this scene");
+    AddProbe();
+    domain.AdvanceLighting();
+    domain.Lighting()->Bake();
+    EXPECT_FALSE(ClearAvailability().executable);
+    EXPECT_EQ(ClearAvailability().reason, "Cancel the bake first");
+    EXPECT_TRUE(Execute("duct.command.scene.lighting.clear").IsOk());
+    EXPECT_TRUE(domain.Lighting()->Clear().IsErr());
+    EXPECT_EQ(domain.EditContext().commandStack.GetHistoryCount(), 0U);
+    domain.Lighting()->Cancel();
+    EXPECT_EQ(ClearAvailability().reason, "No baked lighting in this scene");
+}
+} // namespace
 } // namespace duct::editor

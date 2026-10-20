@@ -276,6 +276,6 @@ File 的导入行提交 ImportAssetIntent，由 ProductSurface 进入 AssetBrows
 | Bake | ✓ | duct.command.scene.lighting.bake |
 | Cancel Bake | ✓ | duct.command.scene.lighting.cancel |
 | Auto Bake | ✓ 可切换行、默认开启，开启时显示橙色实心点 | duct.command.scene.lighting.auto |
-| Clear Baked | ○ 保持禁用 | duct.command.scene.lighting.clear |
+| Clear Baked | ✓ 清空本场景全部探针引用，可撤销，不删除资产 | duct.command.scene.lighting.clear |
 
 可用条件、逐字禁用原因和关联/撤销规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。

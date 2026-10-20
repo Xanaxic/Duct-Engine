@@ -129,6 +129,8 @@ class DomainSession final {
     [[nodiscard]] auto Lighting() noexcept -> LightingBake*;
     [[nodiscard]] auto Lighting() const noexcept -> const LightingBake*;
     [[nodiscard]] auto BakeAvailability() const -> editor_framework::CommandAvailability;
+    [[nodiscard]] auto ClearBakedAvailability() const -> editor_framework::CommandAvailability;
+    [[nodiscard]] auto ClearBakedLighting() -> Result<void>;
 
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::ReflectionContext*;
     [[nodiscard]] auto Reflection() const noexcept -> const editor_framework::ReflectionContext*;

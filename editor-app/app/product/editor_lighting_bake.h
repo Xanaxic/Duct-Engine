@@ -69,6 +69,9 @@ class LightingBake final {
     [[nodiscard]] auto Observe(LightingBakeRequest request, bool gestureActive,
                                ProjectAssets& assets) -> Result<void>;
     void Bake() noexcept;
+    // One scene edit; published packages remain intact. This owner and documentResources
+    // outlive execution/undo/redo of the reference commands retained by the document.
+    [[nodiscard]] auto Clear() -> Result<void>;
     void NotifyAssetsChanged(std::span<const core::AssetId> assets);
     void SetAutoBake(bool enabled) noexcept;
     [[nodiscard]] auto AutoBake() const noexcept -> bool;
@@ -104,6 +107,7 @@ class LightingBake final {
         -> std::span<const resource::ReflectionProbeResourceDesc>;
 
   private:
+    class ReferencesCommand;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

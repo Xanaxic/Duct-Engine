@@ -178,9 +178,15 @@
   一次事务发布全部有效探针，等 ProjectAssets 采用/AssetId 可解析、且手势结束后，以一步 `Bake Lighting` 关联。
   无新增关联不加撤销步；关联及其 Undo/Redo 不是烘焙输入。Undo 保留文件，最新预览显示 Not saved。
   Cancel/关闭场景/切项目清保存意图；Bake 后的作者编辑保留意图，跟随最新请求。
-- Scene→Lighting 顺序：Bake、Cancel Bake、Auto Bake（勾选）、Clear Baked（保持禁用）。无快捷键/右键入口。
+- Scene→Lighting 顺序：Bake、Cancel Bake、Auto Bake（开启时显示橙色实心点）、Clear Baked。无快捷键/右键入口。
   Bake 按优先级禁用原因：`No reflection probes in this scene`、`Save the scene first`、`Stop Play first`；
   进行中可用。Cancel Bake 没任务时为 `No bake running`；Auto Bake 有活动 Scene 文档时可用。
+- Clear Baked 以一次可撤销场景编辑 `Clear Baked Lighting` 清空当前场景所有 ReflectionProbe 的 reflection 引用，
+  同时撤掉内存预览，状态为 `Not baked`；不删除或重写任何 `.ductbake` 资产文件，不自动保存场景。
+  Undo 恢复引用并重新使用原已发布结果，Redo 再次清空；清除及其 Undo/Redo 与 Bake 关联一样不算烘焙输入，
+  Auto Bake 开启也不因此排队。Play/Simulate 中禁用原因为 `Stop Play first`，烘焙进行中为 `Cancel the bake first`，
+  无任何探针带已发布结果时为 `No baked lighting in this scene`。
+  执行后消息槽显示 `Baked lighting cleared` 并写入 Output Log；Lighting 段按现有规则显示 `Not baked`。
 - 每探针状态：无效时仅 `Box size must be positive` / `Capture point outside box` / `Invalid value`；
   其余按最新发布、最新未存预览、过期结果、无结果依次显示 `Baked` / `Not saved` / `Out of date` / `Not baked`。
   活动以 ` · ` 追加：`Queued`、`Baking N/M`、`Saving`、`Cancelled`、`Failed`；空闲/完成不追加。
