@@ -104,7 +104,6 @@ namespace {
         .surfaceActive = palette.surfaceActive,
         .raised = palette.raised,
         .headerShadow = palette.shadow,
-        .sectionShadow = Srgb(0, 0, 0),
         .accent = palette.accent,
         .accentHigh = palette.accentHigh,
         .text = palette.text,

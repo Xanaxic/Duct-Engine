@@ -200,6 +200,7 @@ void Runtime::Reset() noexcept {
     observedSemanticTarget_.reset();
     deferredScopeCleanupError_.reset();
     inputObservations_.clear();
+    numberEdits_.clear();
 }
 
 auto Runtime::CompleteFrame(std::uint64_t serial) -> Result<void> {
@@ -213,6 +214,8 @@ auto Runtime::CompleteFrame(std::uint64_t serial) -> Result<void> {
                                  "Runtime frame completed with open semantic scopes",
                                  duct::ErrorSubsystem::Editor);
     }
+    std::erase_if(numberEdits_,
+                  [serial](const auto& entry) { return entry.second.observedFrame != serial; });
     activeSerial_ = 0;
     visibleModalStableId_.clear();
     observedSemanticTargetId_.clear();
@@ -307,6 +310,7 @@ void Runtime::ClearScopeCleanupFailure() noexcept {
 
 auto Runtime::AbortFrame(std::uint64_t serial) -> Result<void> {
     inputObservations_.clear();
+    numberEdits_.clear();
     return CompleteFrame(serial);
 }
 

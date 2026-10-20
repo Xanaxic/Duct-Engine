@@ -99,10 +99,12 @@ class InspectorProjection final {
         inspector::PropertyValue value{};
         bool editing = false;
         std::string textValue{};
-        float step = 0.1F;
+        float step = 0.01F;
         std::optional<float> minimum{};
         int precision = 3;
         std::string_view hint{};
+        editor_widgets::NumberUnit unit = editor_widgets::NumberUnit::None;
+        bool warning = false;
         std::vector<EnumOptionStorage> enumOptions{};
         std::vector<inspector::EnumOptionModel> enumOptionViews{};
     };

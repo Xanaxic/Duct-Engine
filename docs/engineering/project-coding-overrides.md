@@ -71,6 +71,9 @@
 
 - Base Rule: `AGENTS.md` Non-Negotiable Rules 第 1、4、5、10 条；Base 第 5 章 架构与设计约束；Base 第 7 章 变更策略
 - Override: 收敛期内冻结 widget 级 public API 的增长，不得在 `duct::dgui` 中新增 `*EditDesc`、`*NodeDesc` 等“一个控件一个入口”的 API。canvas primitive 层不冻结：rect、line、text、icon、image、clip、hit-test、style scope 等 primitive 在编辑器 UI 重写确有需要时可以新增，但 PR 必须说明为何不能由现有 primitive 组合实现。允许 bug 修复、安全修复和既有契约收敛。UI 表达层可以把已有颜色/几何/交互 helper 收进 `dgui_color` / `dgui_layout` / 既有 `dgui::InteractionResult`，产品 recipe 只进 `editor_widgets`；这仍不是授权新增 widget 级 DGUI API，也不是授权替换 imgui_backend。
+- I1 定向准入：用户批准 `dgui::NumberEdit`，用于全部 Inspector 数值与 ColorPicker。
+  原生文字输入、3 logical px 点击/拖动判定与会话状态不能用纯 Canvas 绘图组合替代；
+  视觉仍只由 `editor_widgets::NumberField` 提供。仅准入此数值控件，其他 widget 表面积继续冻结。
 - Scope: `engine/ui/dgui/**`、`engine/ui/imgui_backend/**` 及其直接测试和架构文档
 - Reason: DGUI primitive 层是正确的 Duct-owned 可替换边界；继续扩大 widget 级 API 会加深仓库内两种 UI 构建模式，而冻结整个 DGUI 又会阻断建立在 primitive 上的编辑器 UI 重写。
 - Risk: 个别语义控件需要在调用侧组合更多 primitive；若误把真实 primitive 缺口当作 widget 需求，可能产生重复代码。

@@ -44,6 +44,7 @@ Manager IO、document dirty state 或 native context。
 | `NumberField` | inset 数值输入，复用 DGUI FloatEdit 的字体、精度、可选拖拽和原生输入所有权；可带 XYZ 轴色标 |
 | `ColorPicker` | 线性 RGB / HSV / HDR 调色弹层；返回 Begin / Change / Apply / Cancel，预览回滚与 Undo 仍归属性编辑会话 |
 | `DuctCheckbox` | canvas-rect Checkbox 视觉核心；投影 checked / unchecked / indeterminate，不拥有产品值或行命中 |
+| `NumberField` / `ColorPicker` | Inspector 与颜色弹层共用的 canvas-rect 数值 recipe；DGUI NumberEdit 拥有输入会话，recipe 拥有轴字母、单位、Body 字体与 Inset/hover 视觉；颜色弹层预览会话和 Apply/Cancel 保持独立 |
 | `Row` / `Card` | canvas-rect selectable chrome；PM Project/Template 使用目录登记的区域 recipe，surface 保留领域内容与选择状态 |
 | `FeedbackBanner` | §2.1 canvas-rect 的 Editor UI 帧恢复诊断 recipe；只拥有纯显示 Banner 内部视觉 |
 | `PanelHeader` / `StructuredModal` | canvas PanelHeader 与 structured modal shell |
@@ -69,8 +70,7 @@ surface/app 负责 state transition 与 IO；DGUI 负责 native boundary；theme
 layer；fixture 不拥有 palette，也不定义产品视觉。
 
 `ToolRail` 的 selected state、快捷键优先级和 Context Deck 开关都由产品 surface 拥有；
-widget 只校验稳定 item id、计算确定几何、绘制当前帧并返回 intent。Inspector 的深层四向
-relief 不属于通用 widget 风格，继续限制在 Inspector section。`Scrollbar` 同样不拥有
+widget 只校验稳定 item id、计算确定几何、绘制当前帧并返回 intent。Inspector 组件标题按控件目录使用 26 logical px 的折叠箭头与标题，不再使用深层四向 relief 或橙色竖条。`Scrollbar` 同样不拥有
 overflow、gutter reservation、wheel、逻辑单位换算或 typed intent；这些继续属于调用 surface。
 
 Profiler 的 SearchField 使用现有 Work Tray recipe，通过 `trailingWidth` 留出领域命中数与

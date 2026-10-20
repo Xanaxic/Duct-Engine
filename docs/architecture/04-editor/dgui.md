@@ -46,6 +46,10 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
 - `Runtime` 在首个 frame 为当前 lifecycle 分配进程内单调且不回绕的 generation，`Reset()`
   使该 generation 失效。generation 空间耗尽返回 `PoolExhausted`，禁止以 native context 地址作为
   lifecycle identity，因为 allocator 可以在 backend rebuild 后复用同一地址。
+- `NumberEdit` 在 Runtime 内持有活动数字字段的 raw、按下值与文字缓冲；每个 native item 独立，
+  字段消失、帧中止或 Reset 后释放。3 logical px 阈值区分点击输入和横向拖动；Shift 只改变后续速率，
+  Ctrl 从 raw 派生吸附值。文字编辑复用 native input 的键盘、剪贴板、选择和 Tab 导航。
+  返回 typed 开始/更新/提交/取消事实，产品层继续拥有回滚与 Undo；外观属于 `editor_widgets::NumberField`。
 - `DockRuntime` 以 opaque host/pane/node identity 管理独立消费者的 docking lifecycle，并在
   transaction copy 上校验 topology 后提交；正式 Editor Workspace 不调用该设施，产品状态只保存到
   `editor_workspace.json`。

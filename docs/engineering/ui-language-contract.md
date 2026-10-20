@@ -75,6 +75,7 @@ Phase 0 **确认**下列类型，不发明替代品。实现批次只强化、�
 | 样式解析 | `dgui::ResolveStyle()` | `engine/ui/dgui/dgui_style.h` | Theme 一套默认、Style 再写一套 |
 | 颜色打包 | `dgui::Color` + `dgui::PackColor()` | `dgui_color.h` / `dgui_controls.h` | 各文件私有 pack |
 | 语义色 / 字体 / 度量源 | `ui_theme::UiColorRole` / `UiFontRole` / `UiMetricRole` | `engine/ui/ui_theme/ui_theme_tokens.h` | 新的全局 token enum |
+| 标准数值字段 | `editor_widgets::NumberField`；`dgui::NumberEdit` 处理点击/拖动/原生文字输入 | `duct_number_field.h`；Inspector 全部数值和颜色弹层 | Surface 自写拖动；FloatEdit DragFloat 路径 |
 | 标准下拉 | `editor_widgets::Select` | `duct_select.h` | Surface 手搓 Select / `DrawDropDownField` 再发明一份 trigger |
 | 标准按钮 | 产品 recipe `editor_widgets::Button`（§2.1；按目录区域 kind 分皮）。`dgui::Button` 只是 ImGui-layout primitive，不是 canvas surface owner | `duct_button.h` / `dgui_widgets.h` | Surface 手搓标准 Button；为 canvas 再包一套 Compat overload |
 | 标准 Checkbox | 产品视觉 recipe `DuctCheckbox`；Surface 保留整行命中和 typed intent | `duct_checkbox.h` | Inspector / Project Manager 各自用线段拼对勾或保留专属选中填色 |
@@ -376,7 +377,7 @@ Surface 里的本地 `Fill` / `Stroke` / `DrawContext` 不是提取对象。
 | 标准 Card chrome | `editor_widgets::Card` canvas recipe | Project Manager Template 已迁；内容仍由 PM surface 持有 |
 | Command Menu | `CommandMenu` canvas recipe | Editor `Window`、Asset Add、资产右键与 Workspace Tab 右键走目录文法 |
 | Scrollbar | `editor_widgets::Scrollbar` canvas recipe | Console / Output Log / Inspector / Hierarchy / Asset Browser 已迁；区域 public kind 保持独立 |
-| Raised / Inset relief | 批准的少量 recipe | workspace inset 已收口；Inspector header 与 pane relief 仍是有意特化 |
+| Raised / Inset relief | 批准的少量 recipe | workspace inset 已收口；Inspector 分组按目录 NumberField / Inspector 条目使用 26px 标题、无橙色条与 8px 组间距；pane relief 仍特化 |
 | Chrome 基础 | 共享 button / title / inset，不是万能 Chrome | 4 个 chrome 文件 + `editor_product_surface` 手绘标题栏 |
 
 Console 命令行 **不是** SearchField。它只共享更底层的 TextField / Input primitive。
@@ -545,3 +546,16 @@ Approved commit: 54a4dac88ceffbc616977e4bc3d4a34683a34545
 
 以上由用户 2026-08-13 书面同意后记录。Agent 不得在没有新的用户批准时改写本栏。
 批准意味着 §2.1、§7.1、§7.2 一并生效。缺这三节的旧合同文本不得当批准依据。
+
+## Inspector 数值字段与版式
+
+用户已批准 I1（当前修复之后、B11 之前）。具体交互和尺寸的唯一来源为
+[NumberField / Inspector](../reference/editor-ui/control-catalog.md#numberfield点击输入横拖调值)。
+本次允许补充 DGUI 的 NumberEdit primitive，消费点是全部 Inspector 数值字段与 ColorPicker；不新增 UI 库或主题 token。
+
+- NumberField 是 canvas-rect recipe，DGUI 只承担输入状态、严格十进制解析与原生文字编辑。
+- Shift 只影响之后的位移；Ctrl 从未吸附的 raw 派生显示/提交值，松开恢复 raw，再钳制。不得反向写回吸附误差。
+- Body 正文字号贯穿数值、颜色弹层的 Original/Current 与通道标签；米前留空格、度不留空格。
+- Inspector 不再自写整数/浮点/向量拖动、轴色竖条或 label/value 分隔线。只读状态不是输入框。
+- 身份区非交互状态不伪装成 Select：Editable 隐藏，Read only / Has unknown components 为 TextSecondary 纯文字。
+- 交付按 Vulkan、D3D12 真实 Editor 截图和实际 Inspector 操作核对；样稿、单测和构建不替代视觉证据。

@@ -6,11 +6,13 @@
 #include "engine/ui/ui_runtime/ui_frame_contract.h"
 #include "engine/ui/ui_runtime/ui_resource_handles.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace duct::dgui {
@@ -111,6 +113,17 @@ class Runtime final {
     }
 
   private:
+    struct NumberEditSession {
+        std::uint64_t observedFrame = 0;
+        double initial = 0;
+        double raw = 0;
+        float pressX = 0;
+        float previousX = 0;
+        bool dragging = false;
+        bool textEditing = false;
+        std::array<char, 256> buffer{};
+    };
+
     struct SemanticScopeRecord {
         std::uint64_t id = 0;
         SemanticScopeKind kind = SemanticScopeKind::Style;
@@ -160,10 +173,12 @@ class Runtime final {
     std::optional<SemanticTarget> observedSemanticTarget_{};
     std::optional<Error> deferredScopeCleanupError_{};
     std::vector<InputObservation> inputObservations_;
+    std::unordered_map<std::uint32_t, NumberEditSession> numberEdits_;
 
     friend class Frame;
     friend class Context;
     friend struct detail::ContextAccess;
+    friend auto NumberEdit(const Context&, const NumberEditDesc&) -> Result<NumberEditResult>;
     friend auto detail::BuildContext(Runtime&, ui_runtime::HostFrameToken,
                                      const ui_runtime::UiDrawContext&) -> Result<Context>;
 };

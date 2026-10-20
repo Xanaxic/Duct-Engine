@@ -75,7 +75,7 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
     }
     DUCT_TRY_ASSIGN(auto scaleValue, context.LayoutScale());
     const float scale = scaleValue.Value();
-    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::FontRole::Ui));
+    DUCT_TRY_ASSIGN(auto font, context.ResolveFont(ui_theme::FontRole::Body));
     DUCT_TRY_ASSIGN(auto surface, context.ResolveColor(ui_theme::ColorRole::SurfacePopup));
     DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::ColorRole::Border));
     DUCT_TRY_ASSIGN(auto inset, context.ResolveColor(ui_theme::ColorRole::SurfaceInset));
@@ -131,7 +131,8 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                                       .noResize = true,
                                                       .noMove = true,
                                                       .noScrollbar = true,
-                                                      .noScrollWithMouse = true}));
+                                                      .noScrollWithMouse = true,
+                                                      .closeOnEscape = false}));
     result.visible = popup.IsVisible();
     if (popup.IsVisible()) {
         DUCT_TRY_ASSIGN(auto canvas, hostCanvas.CreateForActiveWindow());
@@ -181,6 +182,7 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
             result.value = Rgb(hsv);
         }
 
+        bool numberCancelled = false;
         const std::array labels{"R", "G", "B", "H", "S", "V"};
         for (std::size_t index = 0; index < labels.size(); ++index) {
             const float x = index < 3 ? 182.0F : 266.0F;
@@ -189,28 +191,35 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
             const std::array values{result.value.x, result.value.y, result.value.z,
                                     hsv.x,          hsv.y,          hsv.z};
             const std::string id = popupId + "." + labels[index];
-            DUCT_TRY_ASSIGN(auto edited, NumberField(context, canvas,
-                                                     {.id = {.value = id},
-                                                      .rect = {at(x + 15, y), at(x + 76, y + 23)},
-                                                      .value = values[index],
-                                                      .precision = index == 3 ? 1 : 3}));
-            if (!edited.interaction.edited || !std::isfinite(edited.value) || edited.value < 0)
+            DUCT_TRY_ASSIGN(
+                auto edited,
+                NumberField(context, canvas,
+                            {.id = {.value = id},
+                             .rect = {at(x + 15, y), at(x + 76, y + 20)},
+                             .value = values[index],
+                             .precision = index == 3 ? 1 : 3,
+                             .unit = index == 3 ? NumberUnit::Degrees : NumberUnit::None,
+                             .minimum = 0,
+                             .maximum = index == 4 ? std::optional<double>{1} : std::nullopt}));
+            numberCancelled |= edited.cancelled;
+            if (!edited.interaction.edited && !edited.cancelled)
                 continue;
+            const float value = static_cast<float>(edited.value);
             if (index < 3) {
                 if (index == 0)
-                    result.value.x = edited.value;
+                    result.value.x = value;
                 if (index == 1)
-                    result.value.y = edited.value;
+                    result.value.y = value;
                 if (index == 2)
-                    result.value.z = edited.value;
+                    result.value.z = value;
                 hsv = Hsv(result.value, state.hue, state.saturation);
             } else {
                 if (index == 3)
-                    hsv.x = std::fmod(edited.value, 360.0F);
+                    hsv.x = std::fmod(value, 360.0F);
                 if (index == 4)
-                    hsv.y = std::clamp(edited.value, 0.0F, 1.0F);
+                    hsv.y = value;
                 if (index == 5)
-                    hsv.z = edited.value;
+                    hsv.z = value;
                 result.value = Rgb(hsv);
             }
         }
@@ -280,7 +289,7 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
             DUCT_TRY(footer.End());
         }
         DUCT_TRY_ASSIGN(auto escape, dgui::KeyPressed(context, dgui::Key::Escape, false));
-        result.cancelled = cancel.clicked || escape.pressed;
+        result.cancelled = cancel.clicked || (escape.pressed && !numberCancelled);
         result.applied = !result.cancelled && apply.clicked;
         result.changed = !result.cancelled && result.value != desc.value;
         if (result.cancelled || result.applied) {

@@ -1,5 +1,6 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 
+#include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/epsilon.h"
@@ -7,6 +8,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/reflection_probe.h"
+#include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
@@ -183,7 +185,6 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
         : input.sceneWorld->GetWorld().HasComponent<scene::ReflectionProbe>(*selected)
             ? ui_theme::EditorIconRole::EditorReflectionProbe
             : ui_theme::EditorIconRole::EditorObject;
-    // Minimal marker: only the identity status string is reused.
     projection.identityStatus_ =
         input.readOnly
             ? "Read only"
@@ -229,6 +230,12 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                                            ? input.reflectionStatus(selectedId)
                                                        : probe->reflection.IsNull() ? "Not baked"
                                                                                     : "Baked"});
+        }
+        if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash()) {
+            auto& status = section.properties.front();
+            status.warning = status.textValue.starts_with("Box size must be positive") ||
+                             status.textValue.starts_with("Capture point outside box") ||
+                             status.textValue.starts_with("Invalid value");
         }
         for (const core::PropertyInfo& property : componentType->properties) {
             if (!property.IsVisible()) {
@@ -276,6 +283,25 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 property.name == "blendDistance") {
                 stored.minimum = 0.0F;
                 stored.hint = "m";
+            }
+            if ((componentType->typeHash == scene::Transform::StaticTypeHash() &&
+                 property.name == "position") ||
+                (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash() &&
+                 property.name == "captureOffset") ||
+                shadowDistance ||
+                (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash() &&
+                 property.name == "blendDistance")) {
+                stored.unit = editor_widgets::NumberUnit::Metres;
+                stored.precision = 3;
+            }
+            if (componentType->typeHash == camera::CameraComponent::StaticTypeHash()) {
+                if (property.name == "fovY") {
+                    stored.unit = editor_widgets::NumberUnit::Radians;
+                    stored.precision = 1;
+                } else if (property.name == "nearPlane" || property.name == "farPlane" ||
+                           property.name == "orthoSize") {
+                    stored.unit = editor_widgets::NumberUnit::Metres;
+                }
             }
             const bool writable = property.CanWrite() && !input.readOnly;
             switch (property.type) {
@@ -430,6 +456,7 @@ void InspectorProjection::RebuildViews() {
                     .minimum = property.minimum,
                     .precision = property.precision,
                     .hint = property.hint,
+                    .unit = property.unit,
                     .editing = property.editing,
                     .access = property.access,
                 });
@@ -439,6 +466,8 @@ void InspectorProjection::RebuildViews() {
                     .key = property.key,
                     .label = property.label,
                     .value = std::get<math::float3>(property.value),
+                    .step = property.step,
+                    .unit = property.unit,
                     .editing = property.editing,
                     .access = property.access,
                 });
@@ -474,6 +503,7 @@ void InspectorProjection::RebuildViews() {
                     .label = property.label,
                     .value = property.textValue,
                     .access = property.access,
+                    .warning = property.warning,
                 });
                 break;
             case StoredRowKind::Unsupported:
@@ -485,10 +515,7 @@ void InspectorProjection::RebuildViews() {
                 break;
             }
         }
-        float bodySurfaceHeight = 0.0F;
-        for (const PropertyStorage& property : section.properties) {
-            bodySurfaceHeight += property.kind == StoredRowKind::Text ? 27.0F : 23.0F;
-        }
+        const float bodySurfaceHeight = static_cast<float>(section.properties.size()) * 24.0F;
         sectionViews_.push_back({.key = section.key,
                                  .title = section.title,
                                  .expanded = section.expanded,

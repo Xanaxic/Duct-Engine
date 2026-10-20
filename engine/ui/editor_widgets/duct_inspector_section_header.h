@@ -12,9 +12,6 @@ struct InspectorSectionHeaderStyle {
     dgui::Color surface = 0;
     dgui::Color surfaceHovered = 0;
     dgui::Color surfacePressed = 0;
-    dgui::Color shadow = 0;
-    dgui::Color border = 0;
-    dgui::Color accent = 0;
     dgui::Color text = 0;
     dgui::Color textMuted = 0;
 };
@@ -37,8 +34,7 @@ struct InspectorSectionHeaderResult {
     bool active = false;
 };
 
-/// Draws the approved Inspector section relief. This relief is intentionally scoped to
-/// Inspector sections and must not be reused as a general panel/header treatment.
+/// Inspector component heading: collapse arrow and title; no accent marker.
 [[nodiscard]] auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
                                               const InspectorSectionHeaderDesc& desc)
     -> Result<InspectorSectionHeaderResult>;

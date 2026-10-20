@@ -8,6 +8,7 @@
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_ui_key.h"
 #include "engine/ui/editor_widgets/duct_color_picker.h"
+#include "engine/ui/editor_widgets/duct_number_field.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
@@ -47,7 +48,7 @@ using PropertyValue = std::variant<std::monostate, bool, std::int32_t, float, ma
 struct AxisRowModel {
     std::string_view label{};
     std::array<std::string_view, 3> values{};
-    float advance = 27.0F;
+    float advance = 24.0F;
 };
 
 struct AssetRowModel {
@@ -75,15 +76,17 @@ struct TextRowModel {
     UiKey key{};
     std::string_view label{};
     std::string_view value{};
-    float advance = 27.0F;
+    float advance = 24.0F;
     PropertyAccess access = PropertyAccess::PresentationOnly;
+    bool warning = false;
 };
 
 struct IntegerRowModel {
     UiKey key{};
     std::string_view label{};
     std::int32_t value = 0;
-    std::int32_t step = 1;
+    std::optional<std::int32_t> minimum{};
+    std::optional<std::int32_t> maximum{};
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
 };
@@ -92,10 +95,12 @@ struct FloatRowModel {
     UiKey key{};
     std::string_view label{};
     float value = 0.0F;
-    float step = 0.1F;
+    float step = 0.01F;
     std::optional<float> minimum{};
+    std::optional<float> maximum{};
     int precision = 3;
     std::string_view hint{};
+    editor_widgets::NumberUnit unit = editor_widgets::NumberUnit::None;
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
 };
@@ -104,7 +109,8 @@ struct Float3RowModel {
     UiKey key{};
     std::string_view label{};
     math::float3 value{};
-    float step = 0.1F;
+    float step = 0.01F;
+    editor_widgets::NumberUnit unit = editor_widgets::NumberUnit::None;
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
 };
@@ -164,9 +170,6 @@ struct SectionModel {
     std::string_view title{};
     bool expanded = true;
 
-    // The approved Preview has section relief/divider extents that intentionally differ from
-    // row advance in Transform and Lighting. Preserve that visual contract independently from
-    // content layout instead of silently normalizing it during graduation.
     float bodySurfaceHeight = 0.0F;
     std::span<const RowModel> rows{};
 };
@@ -199,7 +202,6 @@ struct Style {
     dgui::Color surfaceActive = 0;
     dgui::Color raised = 0;
     dgui::Color headerShadow = 0;
-    dgui::Color sectionShadow = 0;
     dgui::Color accent = 0;
     dgui::Color accentHigh = 0;
     dgui::Color text = 0;

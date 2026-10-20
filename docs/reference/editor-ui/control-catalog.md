@@ -959,6 +959,42 @@ hover 外盒 TextSecondary；1 logical px，盒不可拾取。齐次近平面裁
   宽度连两按钮也放不下时 Footer 自身可滚动，全部控件仍可访问。打开后缩小窗口及 UI 缩放同样适用；
   不提高 owner 的最小尺寸。正常尺寸布局不变。HSV 会话保留黑色无法表达的饱和度，重开时重新初始化。
 - RGB 为线性值；H 为度、S 为 0–1、V 与 RGB 为非负浮点并允许大于 1。打开不会修改数值；HDR 色块仅显示归一化色度。色相编辑保留 HDR 明度；SV 方块是 0–1 的直接选择，HDR 明度通过 V/RGB 数值输入。
-- 弹层内连续修改均为同一预览会话；Apply 提交一条 Undo，Cancel / Escape / 点击弹层外恢复打开前值。打开期间鼠标移出属性行不会终止会话；切换选择、文档或隐藏 owner 沿用产品取消规则。无变化的 Apply 不创建撤销步。
-- NumberField：复用 InsetSurface，原生数字输入负责键盘、剪贴板和光标；颜色弹层与 Inspector 旋转共用。旋转字段保留 XYZ 轴色条，显示一位小数，数值单位为度；颜色 RGB/S/V 三位小数、H 一位小数。颜色与尺寸来自主题和 LayoutScale。
-- 旋转可横向拖拽（0.5°/px），Ctrl-click / 双击精确输入。编辑期间保持用户的三个欧拉角，仅当前轴变化；结束后再按实际四元数刷新。缓存由 Inspector UI owner 持有，选择、文档或编辑会话结束时失效，不写入场景。
+- 弹层内连续修改均为同一预览会话；Apply 提交一条 Undo，Cancel / 无数字编辑时的 Escape / 点击弹层外恢复打开前值。打开期间鼠标移出属性行不会终止会话；切换选择、文档或隐藏 owner 沿用产品取消规则。无变化的 Apply 不创建撤销步。
+
+### NumberField：点击输入，横拖调值
+
+Inspector 的整数、浮点、向量、旋转与颜色弹层的 R/G/B/H/S/V 均使用
+`editor_widgets::NumberField(context, canvas, desc)`；`dgui::NumberEdit` 负责手势与原生文字输入，
+recipe 负责 InsetSurface、轴字母和单位。DGUI Runtime 拥有正在进行的数字会话，字段消失、帧中止或
+runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStack 管理。不再走 FloatEdit 的 DragFloat。
+
+- 悬停用 SurfaceControlHover（普通背景为 SurfaceInset），光标为左右双箭头。禁用时不响应悬停、拖动或文字编辑。
+- 按下后水平位移不超过 3 logical px 就松开：进入原生文字编辑并全选数值，显示 I 形光标。
+  水平位移超过 3 logical px 才拖动；从按下值累计，移出字段仍继续，光标可见、不回绕。
+- 每 logical px：长度 0.01 m，角度 0.2°，无单位浮点按 hint.step（缺省 0.01），整数 0.1（每 10 px 为 1，四舍五入）。
+- 内部维护不吸附的 `raw`：每帧 `raw += 位移 × 当前速率`。Shift 只把之后的速率乘 0.1，不重算已累计值。
+  Ctrl 按住时显示和提交 `round(raw / snapStep) × snapStep`，松开回到 raw；随后按 min/max 钳制。
+  snapStep：长度 0.1 m、角度 5°、整数 1、无单位 0.1。两个修饰键同时按下时先精调再吸附。
+  按 Ctrl 时跳到最近格点是预期行为；反复按松不把吸附误差写回 raw。
+- 拖动中 Esc / 右键恢复按下值，不创建 Undo。一次拖动松手或一次文字提交只产生一条 Undo，值没变不记录。
+- 文字编辑：Enter / 点击外部提交；Tab 提交并依次跳到 X→Y→Z→下一行，Shift+Tab 反向；Esc 恢复进入编辑前值。
+  继续用原生输入处理键盘、剪贴板、光标和选择。
+- 仅接受十进制（可带正负号、小数和科学计数）、可选本字段单位后缀，忽略首尾空格；不支持表达式、NaN 或 Infinity。
+  解析失败恢复原值、不提交、不弹窗。整数字段四舍五入；数值按 hint min/max 钳制。滚轮只滚面板，永不改数值。
+- 字段高 20 logical px、2 px 圆角、InsetSurface；值左对齐，TextPrimary。向量三格等宽、间距 4 px，
+  左内边距 6 px 后画 XYZ 轴色字母，再留 4 px 放数值；不画轴色竖条。
+- 单位 TextDisabled：米前空一格（`2.000 m`），度紧贴数值（`22.5°`，颜色 H 同样如此）；Scale 不带单位。
+  长度 3 位小数、角度 1 位、Scale 3 位、整数无小数；RGB/S/V 3 位、H 1 位。
+  Camera FOV 的源值仍为弧度，字段按度显示与编辑并转换回弧度；near/far/orthoSize 按米显示，不改数据含义。
+- 旋转编辑期间保持三个欧拉角，只修改当前轴；会话结束再按四元数刷新。缓存归 Inspector UI owner，不写入场景。
+- 颜色弹层 Original/Current、R/G/B/H/S/V 标签及数字均用 Body 正文字号。
+  数值正在编辑时 Esc 先取消该字段；没有数值编辑时 Esc 取消整个颜色预览。Apply/Cancel 的弹层会话合同不变。
+
+### Inspector：紧凑行与纯文字状态
+
+- 属性行高 24 logical px；label 列宽 `clamp(面板宽 × 38%, 96, 160)`，label 用 TextSecondary，列间不画分隔线。
+- 只读状态用无输入框的纯文字：正常状态 TextPrimary，无效原因 Warning。
+- 分组标题高 26 logical px，仅折叠箭头和标题，不画橙色竖条；组间留 8 px。
+- 实体身份状态只有 `Editable`、`Read only`、`Has unknown components`。
+  `Editable` 不显示；另两种按文字宽度用 TextSecondary 显示，不画边框和箭头，不提供菜单或切换动作。
+- Reflection Probe 保持 Reflection（只读状态）、Capture Offset、Priority、Blend Distance；大小通过 Transform Scale 编辑。

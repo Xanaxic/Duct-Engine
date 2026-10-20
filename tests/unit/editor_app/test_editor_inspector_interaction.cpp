@@ -163,7 +163,6 @@ struct InspectorDrawSupport : duct::tests::ui_draw::Context {
         .surfaceActive = 0xFF202020U,
         .raised = 0xFF282828U,
         .headerShadow = 0xFF060606U,
-        .sectionShadow = 0xFF000000U,
         .accent = 0xFF0080FFU,
         .accentHigh = 0xFF20A0FFU,
         .text = 0xFFFFFFFFU,
@@ -288,6 +287,33 @@ class InspectorInteractionFixture : public ::testing::Test {
     auto Dispatch(std::span<const inspector::Intent> intents,
                   const inspector::OwnerObservation& owner) -> Result<void> {
         return coordinator_.DispatchInspector(intents, owner, *projection_, *reflection_);
+    }
+
+    auto DrawPositionInspector(dgui::Runtime& runtime, InspectorDrawSupport& support)
+        -> Result<inspector::DrawResult> {
+        coordinator_.BeginFrame();
+        DUCT_TRY(Reproject());
+        const std::array rows{inspector::RowModel{inspector::Float3RowModel{
+            .key = positionKey_,
+            .label = "Position",
+            .value = world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position,
+            .editing = interaction_.InspectorKey() != nullptr}}};
+        const std::array sections{inspector::SectionModel{
+            .key = UiKey{20}, .title = "TRANSFORM", .bodySurfaceHeight = 24, .rows = rows}};
+        const inspector::Model model{
+            .identity = {.name = "Inspector", .typeLabel = "Scene Entity", .status = "Editable"},
+            .sections = sections};
+        DUCT_TRY_ASSIGN(auto drawn, DrawInspectorModel(runtime, support, model));
+        InspectorIntentDispatcher dispatcher;
+        DUCT_TRY(RouteInspectorIntents({.dispatcher = &dispatcher,
+                                        .state = &uiState_,
+                                        .projection = projection_.get(),
+                                        .sceneEdit = &coordinator_,
+                                        .intents = drawn.intents,
+                                        .owner = &drawn.owner,
+                                        .reflection = reflection_.get()}));
+        DUCT_TRY(coordinator_.EndFrame());
+        return Result<inspector::DrawResult>::Ok(std::move(drawn));
     }
 
     [[nodiscard]] auto MakeObservation(core::SceneEntityId entityId, const scene::Transform& source,
@@ -1316,10 +1342,10 @@ TEST_F(InspectorInteractionFixture, LightScalarDragsRespectMinimaAndCanMoveBackI
         draw();
         dgui::test::QueuePrimaryMouseButton(true);
         draw();
-        dgui::test::QueueMousePosition(145, 130);
+        dgui::test::QueueMousePosition(-220, 130);
         draw();
         EXPECT_FLOAT_EQ(value(), std::string_view(label) == "Shadow Distance" ? 0.01F : 0.0F);
-        dgui::test::QueueMousePosition(165, 130);
+        dgui::test::QueueMousePosition(240, 130);
         draw();
         EXPECT_GT(value(), 0);
         dgui::test::QueuePrimaryMouseButton(false);
@@ -1329,62 +1355,137 @@ TEST_F(InspectorInteractionFixture, LightScalarDragsRespectMinimaAndCanMoveBackI
 }
 
 TEST_F(InspectorInteractionFixture, Float3SurfaceReleaseRoutesSingleCommit) {
-    const std::array begin{inspector::Intent{inspector::EditPropertyIntent{
-        .key = positionKey_, .phase = inspector::PropertyEditPhase::Begin}}};
-    ASSERT_TRUE(Dispatch(begin, Owner(positionKey_)).IsOk());
-    const math::float3 preview{4.0F, 5.0F, 6.0F};
-    const std::array update{inspector::Intent{inspector::EditPropertyIntent{
-        .key = positionKey_, .phase = inspector::PropertyEditPhase::Update, .value = preview}}};
-    ASSERT_TRUE(Dispatch(update, Owner(positionKey_)).IsOk());
-    ASSERT_TRUE(Reproject().IsOk());
-    ASSERT_TRUE(*PropertyEditing(projection_->Model(), "Position"));
-
-    const std::array compactRows{
-        inspector::RowModel{inspector::Float3RowModel{
-            .key = positionKey_,
-            .label = "Position",
-            .value = preview,
-            .editing = true,
-        }},
-    };
-    const std::array sections{inspector::SectionModel{
-        .key = UiKey{20},
-        .title = "TRANSFORM",
-        .bodySurfaceHeight = 23.0F,
-        .rows = compactRows,
-    }};
-    const inspector::Model model{
-        .identity = {.name = "Inspector", .typeLabel = "Scene Entity", .status = "Editable"},
-        .sections = sections,
-    };
-
-    dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
+    dgui::test::ImGuiContextGuard guard(360, 280);
     InspectorDrawSupport support;
-    auto supportInitialized = support.Initialize();
-    ASSERT_TRUE(supportInitialized.IsOk()) << supportInitialized.GetError().Message();
+    ASSERT_TRUE(support.Initialize().IsOk());
     dgui::Runtime runtime;
-    dgui::InputState input{};
-    input.primaryPointerReleased = true;
-    input.pointerPosition = {.x = 180.0F, .y = 130.0F};
-    auto drawn = DrawInspectorModel(runtime, support, model, input);
-    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    const auto drawAndRoute = [&] { return DrawPositionInspector(runtime, support); };
+    ASSERT_TRUE(drawAndRoute().IsOk());
+    dgui::test::QueueMousePosition(155, 134);
+    ASSERT_TRUE(drawAndRoute().IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(drawAndRoute().IsOk());
+    dgui::test::QueueMousePosition(175, 134);
+    ASSERT_TRUE(drawAndRoute().IsOk());
+    const auto preview = world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position;
+    EXPECT_GT(preview.x, beforePosition_.x);
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto drawn = drawAndRoute();
+    ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
     EXPECT_TRUE(drawn.Unwrap().owner.pointerInsideControl);
     EXPECT_EQ(CountPropertyPhase(drawn.Unwrap().intents, inspector::PropertyEditPhase::Commit), 1U);
     EXPECT_EQ(CountPropertyPhase(drawn.Unwrap().intents, inspector::PropertyEditPhase::Cancel), 0U);
-
-    InspectorIntentDispatcher dispatcher;
-    const auto routed = RouteInspectorIntents({.dispatcher = &dispatcher,
-                                               .state = &uiState_,
-                                               .projection = projection_.get(),
-                                               .sceneEdit = &coordinator_,
-                                               .intents = drawn.Unwrap().intents,
-                                               .owner = &drawn.Unwrap().owner,
-                                               .reflection = reflection_.get()});
-    ASSERT_TRUE(routed.IsOk()) << routed.GetError().Message();
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
     EXPECT_FALSE(editContext_.commandStack.IsMergeGestureActive());
     EXPECT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position, preview);
-    EXPECT_TRUE(editContext_.commandStack.CanUndo());
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position,
+              beforePosition_);
+}
+
+enum class NumberCancellation { Escape, RightButton, ReturnToStart, InvalidText, UnchangedText };
+class InspectorNumberCancellationTest : public InspectorInteractionFixture,
+                                        public ::testing::WithParamInterface<NumberCancellation> {};
+
+TEST_P(InspectorNumberCancellationTest, RestoresOriginalWithoutAnUndoRecord) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const auto draw = [&] {
+        const auto result = DrawPositionInspector(runtime, support);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    };
+    draw();
+    dgui::test::QueueMousePosition(155, 134);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(true);
+    draw();
+    if (GetParam() == NumberCancellation::InvalidText ||
+        GetParam() == NumberCancellation::UnchangedText) {
+        dgui::test::QueuePrimaryMouseButton(false);
+        draw();
+        dgui::test::QueueText(GetParam() == NumberCancellation::InvalidText ? "2 + 3" : "0");
+        draw();
+        dgui::test::QueueKey(ImGuiKey_Enter, true);
+        draw();
+    } else {
+        dgui::test::QueueMousePosition(175, 134);
+        draw();
+        EXPECT_GT(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position.x,
+                  beforePosition_.x);
+        if (GetParam() == NumberCancellation::Escape) {
+            dgui::test::QueueKey(ImGuiKey_Escape, true);
+            draw();
+        } else if (GetParam() == NumberCancellation::RightButton) {
+            ImGui::GetIO().AddMouseButtonEvent(1, true);
+            draw();
+        } else {
+            dgui::test::QueueMousePosition(155, 134);
+            draw();
+        }
+        dgui::test::QueuePrimaryMouseButton(false);
+        draw();
+    }
+    EXPECT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position,
+              beforePosition_);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 0U);
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+    EXPECT_FALSE(coordinator_.HasActiveInteraction());
+}
+INSTANTIATE_TEST_SUITE_P(CancelAndNoChange, InspectorNumberCancellationTest,
+                         ::testing::Values(NumberCancellation::Escape,
+                                           NumberCancellation::RightButton,
+                                           NumberCancellation::ReturnToStart,
+                                           NumberCancellation::InvalidText,
+                                           NumberCancellation::UnchangedText));
+
+TEST_F(InspectorInteractionFixture, NumericTextCommitMakesOneUndoAndTabOpensTheNextAxis) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const auto draw = [&] {
+        const auto result = DrawPositionInspector(runtime, support);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    };
+    draw();
+    dgui::test::QueueMousePosition(155, 134);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(true);
+    draw();
+    dgui::test::QueuePrimaryMouseButton(false);
+    draw();
+    dgui::test::QueueText("2");
+    draw();
+    dgui::test::QueueText("5");
+    draw();
+    dgui::test::QueueKey(ImGuiKey_Tab, true);
+    draw();
+    dgui::test::QueueKey(ImGuiKey_Tab, false);
+    draw();
+    EXPECT_FLOAT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position.x, 25);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+    dgui::test::QueueText("4");
+    draw();
+    dgui::test::QueueKey(ImGuiMod_Shift, true);
+    draw();
+    dgui::test::QueueKey(ImGuiKey_Tab, true);
+    draw();
+    dgui::test::QueueKey(ImGuiKey_Tab, false);
+    draw();
+    dgui::test::QueueKey(ImGuiMod_Shift, false);
+    draw();
+    EXPECT_FLOAT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position.x, 25);
+    EXPECT_FLOAT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position.y, 4);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 2U);
+    ASSERT_TRUE(coordinator_.CancelActive(InteractionCancelReason::Escape).IsOk());
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position,
+              beforePosition_);
 }
 
 } // namespace

@@ -5,19 +5,26 @@
 
 namespace duct::editor_widgets {
 
+// Source units. Both angular variants are displayed and edited in degrees.
+enum class NumberUnit : std::uint8_t { None, Metres, Degrees, Radians };
+
 struct NumberFieldDesc {
     dgui::Id id{};
     dgui::Rect rect{};
-    float value = 0;
+    double value = 0;
     int precision = 3;
-    std::string_view suffix{};
-    float dragStep = 0;
-    dgui::TextInputFontSource font = ui_theme::FontRole::Ui;
-    dgui::Color axisMarker = 0;
+    NumberUnit unit = NumberUnit::None;
+    double step = 0.01;
+    std::optional<double> minimum{};
+    std::optional<double> maximum{};
+    dgui::TextInputFontSource font = ui_theme::FontRole::Body;
+    std::string_view axis{};
+    dgui::Color axisColor = 0;
+    bool integer = false;
     bool disabled = false;
 };
 
 [[nodiscard]] auto NumberField(const dgui::Context& context, dgui::Canvas& canvas,
-                               const NumberFieldDesc& desc) -> Result<dgui::EditResult<float>>;
+                               const NumberFieldDesc& desc) -> Result<dgui::NumberEditResult>;
 
 } // namespace duct::editor_widgets

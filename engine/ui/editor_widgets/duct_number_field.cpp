@@ -2,20 +2,25 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/math/constants.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <limits>
 
 namespace duct::editor_widgets {
 
 auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const NumberFieldDesc& desc)
-    -> Result<dgui::EditResult<float>> {
+    -> Result<dgui::NumberEditResult> {
     if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.rect) ||
-        !std::isfinite(desc.value)) {
-        return Result<dgui::EditResult<float>>::Err(
-            ErrorCode::InvalidData, "Number field requires an id, bounds and finite value",
+        !std::isfinite(desc.value) || desc.precision < 0 || desc.precision > 9) {
+        return Result<dgui::NumberEditResult>::Err(
+            ErrorCode::InvalidData,
+            "Number field requires an id, bounds, finite value and precision 0..9",
             ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
@@ -23,37 +28,85 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
     DUCT_TRY_ASSIGN(auto text,
                     context.ResolveColor(desc.disabled ? ui_theme::ColorRole::TextDisabled
                                                        : ui_theme::ColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(auto muted, context.ResolveColor(ui_theme::ColorRole::TextDisabled));
+    DUCT_TRY_ASSIGN(auto hover, context.ResolveColor(ui_theme::ColorRole::SurfaceControlHover));
+    DUCT_TRY_ASSIGN(auto font, std::holds_alternative<ui_theme::FontRole>(desc.font)
+                                   ? context.ResolveFont(std::get<ui_theme::FontRole>(desc.font))
+                                   : Result<ui_theme::FontBinding>::Ok(
+                                         std::get<ui_theme::FontBinding>(desc.font)));
+    DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(context, desc.rect));
     DUCT_TRY(DrawInsetSurface(context, canvas,
                               {.rect = desc.rect, .rounding = 2 * unit, .scale = scale}));
-    if (desc.axisMarker != 0) {
-        DUCT_TRY(canvas.AddRectFilled({desc.rect.min.x + 4 * unit, desc.rect.min.y + 4 * unit},
-                                      {desc.rect.min.x + 6 * unit, desc.rect.max.y - 4 * unit},
-                                      desc.axisMarker, unit));
+    if (hovered && !desc.disabled)
+        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hover, 2 * unit));
+    float x = desc.rect.min.x + 6 * unit;
+    const float y = desc.rect.min.y + (desc.rect.Height() - font.sizePx) * 0.5F;
+    if (!desc.axis.empty()) {
+        DUCT_TRY(canvas.AddText(font, {x, y}, desc.disabled ? muted : desc.axisColor, desc.axis));
+        DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, desc.axis));
+        x += measured.x + 4 * unit;
     }
-    const float inset = desc.axisMarker != 0 ? 10 * unit : 4 * unit;
-    DUCT_TRY(
-        dgui::SetCursorScreenPosition(context, {desc.rect.min.x + inset, desc.rect.min.y + unit}));
-    DUCT_TRY(dgui::SetNextItemWidth(context, std::max(unit, desc.rect.Width() - inset - 2 * unit)));
-    DUCT_TRY_ASSIGN(auto style,
-                    dgui::StyleScope::Begin(context, {.preset = dgui::StylePreset::TransparentInput,
-                                                      .padding = {0, 2 * unit},
-                                                      .firstColor = 0,
-                                                      .secondColor = text}));
-    dgui::DisabledScope disabled;
-    if (desc.disabled) {
-        DUCT_TRY_ASSIGN(disabled, dgui::DisabledScope::Begin(context));
-    }
-    DUCT_TRY_ASSIGN(auto result, dgui::FloatEdit(context, {.id = desc.id,
-                                                           .label = "##number",
-                                                           .value = desc.value,
-                                                           .font = desc.font,
-                                                           .precision = desc.precision,
-                                                           .suffix = desc.suffix,
-                                                           .dragStep = desc.dragStep}));
-    if (disabled.IsActive())
-        DUCT_TRY(disabled.End());
+    const dgui::Rect textRect{{x, desc.rect.min.y}, {desc.rect.max.x - 3 * unit, desc.rect.max.y}};
+    DUCT_TRY_ASSIGN(
+        auto style,
+        dgui::StyleScope::Begin(
+            context, {.preset = dgui::StylePreset::TransparentInput,
+                      .padding = {0, std::max(0.0F, (desc.rect.Height() - font.sizePx) * 0.5F)},
+                      .firstColor = 0,
+                      .secondColor = text}));
+    const bool length = desc.unit == NumberUnit::Metres;
+    const bool angle = desc.unit == NumberUnit::Degrees || desc.unit == NumberUnit::Radians;
+    const double displayScale = desc.unit == NumberUnit::Radians ? 180.0 / math::kPi : 1;
+    const auto suffix = length ? "m" : (angle ? "°" : "");
+    DUCT_TRY_ASSIGN(
+        auto result,
+        dgui::NumberEdit(
+            context,
+            {.id = desc.id,
+             .rect = desc.rect,
+             .textRect = textRect,
+             .value = desc.unit == NumberUnit::Radians
+                          ? static_cast<double>(static_cast<float>(desc.value * displayScale))
+                          : desc.value,
+             .step = desc.integer ? 0.1 : (length ? 0.01 : (angle ? 0.2 : desc.step)),
+             .snapStep = desc.integer ? 1 : (angle ? 5 : 0.1),
+             .minimum =
+                 desc.minimum
+                     ? *desc.minimum * displayScale
+                     : (desc.integer ? static_cast<double>(std::numeric_limits<std::int32_t>::min())
+                                     : -static_cast<double>(std::numeric_limits<float>::max())),
+             .maximum =
+                 desc.maximum
+                     ? *desc.maximum * displayScale
+                     : (desc.integer ? static_cast<double>(std::numeric_limits<std::int32_t>::max())
+                                     : static_cast<double>(std::numeric_limits<float>::max())),
+             .suffix = suffix,
+             .font = desc.font,
+             .integer = desc.integer,
+             .disabled = desc.disabled}));
     DUCT_TRY(style.End());
-    return Result<dgui::EditResult<float>>::Ok(result);
+    if (!result.textEditing) {
+        char buffer[128]{};
+        const auto formatted =
+            std::to_chars(buffer, buffer + sizeof(buffer), result.value, std::chars_format::fixed,
+                          desc.integer ? 0 : desc.precision);
+        const std::string_view value{buffer, static_cast<std::size_t>(formatted.ptr - buffer)};
+        DUCT_TRY_ASSIGN(
+            auto clip,
+            canvas.BeginClipScope({.min = textRect.min, .max = textRect.max, .intersect = true}));
+        DUCT_TRY(canvas.AddText(font, {x, y}, text, value));
+        if (*suffix != '\0') {
+            DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, value));
+            const auto label = length ? " m" : "°";
+            DUCT_TRY(canvas.AddText(font, {x + measured.x, y}, muted, label));
+        }
+        DUCT_TRY(clip.End());
+    }
+    if (desc.unit == NumberUnit::Radians) {
+        result.value = static_cast<double>(static_cast<float>(result.value / displayScale));
+        result.interaction.edited &= result.value != desc.value;
+    }
+    return Result<dgui::NumberEditResult>::Ok(result);
 }
 
 } // namespace duct::editor_widgets

@@ -261,7 +261,7 @@ TEST_F(ColorPickerTest, OutsideClickAndEscapeCancelTheSession) {
     EXPECT_TRUE(state.popupId.empty());
 }
 
-TEST_F(ColorPickerTest, RgbKeyboardEntryPreservesHdrAndEscapeCancelsWhileEditing) {
+TEST_F(ColorPickerTest, RgbKeyboardEntryPreservesHdrAndEscapeCancelsFieldBeforePopup) {
     const auto origin = Open();
     Click(origin.x + 220, origin.y + 100);
     ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
@@ -278,9 +278,16 @@ TEST_F(ColorPickerTest, RgbKeyboardEntryPreservesHdrAndEscapeCancelsWhileEditing
     EXPECT_FLOAT_EQ(value.z, 0);
     EXPECT_EQ(state.original, (duct::math::float3{2, 1, 0}));
     ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
-    auto cancelled = Draw();
+    auto fieldCancelled = Draw();
+    EXPECT_FALSE(fieldCancelled.cancelled);
+    EXPECT_FALSE(fieldCancelled.applied);
+    EXPECT_TRUE(editing);
+    EXPECT_FLOAT_EQ(value.x, 2);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+    Draw();
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+    const auto cancelled = Draw();
     EXPECT_TRUE(cancelled.cancelled);
-    EXPECT_FALSE(cancelled.applied);
     EXPECT_FALSE(editing);
 }
 

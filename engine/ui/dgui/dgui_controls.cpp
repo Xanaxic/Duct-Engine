@@ -15,8 +15,11 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
+#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -1603,12 +1606,10 @@ auto Int32Edit(const Context& context, const Int32EditDesc& desc)
 auto FloatEdit(const Context& context, const FloatEditDesc& desc) -> Result<EditResult<float>> {
     DUCT_TRY(ValidateEditIdentity(desc.id, desc.label, "DGUI float edit"));
     DUCT_TRY(ValidateContext(context, true));
-    if (desc.precision < 0 || desc.precision > 9 || !std::isfinite(desc.dragStep) ||
-        desc.dragStep < 0) {
-        return Result<EditResult<float>>::Err(
-            ErrorCode::InvalidData,
-            "DGUI float edit requires precision 0..9 and a finite nonnegative drag step",
-            ErrorSubsystem::Editor);
+    if (desc.precision < 0 || desc.precision > 9) {
+        return Result<EditResult<float>>::Err(ErrorCode::InvalidData,
+                                              "DGUI float edit requires precision 0..9",
+                                              ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto font, ResolveTextInputFont(context, desc.font, "DGUI float edit"));
     const ScopedControlFont scopedFont(font.nativeFont, font.binding.sizePx);
@@ -1621,10 +1622,7 @@ auto FloatEdit(const Context& context, const FloatEditDesc& desc) -> Result<Edit
         format += character;
     }
     const auto label = NativeLabel(desc.label, "dgui.float_edit");
-    const bool changed =
-        desc.dragStep > 0
-            ? ImGui::DragFloat(label.c_str(), &value, desc.dragStep, 0, 0, format.c_str())
-            : ImGui::InputFloat(label.c_str(), &value, 0, 0, format.c_str());
+    const bool changed = ImGui::InputFloat(label.c_str(), &value, 0, 0, format.c_str());
     const InteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
     const auto min = ImGui::GetItemRectMin();
     const auto max = ImGui::GetItemRectMax();
@@ -1635,6 +1633,220 @@ auto FloatEdit(const Context& context, const FloatEditDesc& desc) -> Result<Edit
         .interaction = interaction,
         .value = value,
     });
+}
+
+namespace {
+
+auto TrimNumber(std::string_view text) noexcept -> std::string_view {
+    constexpr std::string_view whitespace = " \t\r\n";
+    const auto begin = text.find_first_not_of(whitespace);
+    if (begin == std::string_view::npos)
+        return {};
+    return text.substr(begin, text.find_last_not_of(whitespace) - begin + 1);
+}
+
+auto ParseNumber(std::string_view text, std::string_view suffix) -> std::optional<double> {
+    text = TrimNumber(text);
+    if (!suffix.empty() && text.ends_with(suffix))
+        text = TrimNumber(text.substr(0, text.size() - suffix.size()));
+    // from_chars accepts hex-like prefixes and special values on some libraries. Validate the
+    // decimal grammar first, independently of the native text editor and locale.
+    std::size_t at = 0;
+    if (at < text.size() && (text[at] == '+' || text[at] == '-'))
+        ++at;
+    const auto digits = [&] {
+        const auto begin = at;
+        while (at < text.size() && text[at] >= '0' && text[at] <= '9')
+            ++at;
+        return at - begin;
+    };
+    auto count = digits();
+    if (at < text.size() && text[at] == '.') {
+        ++at;
+        count += digits();
+    }
+    if (count == 0)
+        return {};
+    if (at < text.size() && (text[at] == 'e' || text[at] == 'E')) {
+        ++at;
+        if (at < text.size() && (text[at] == '+' || text[at] == '-'))
+            ++at;
+        if (digits() == 0)
+            return {};
+    }
+    if (at != text.size())
+        return {};
+    if (text.front() == '+')
+        text.remove_prefix(1);
+    double value = 0;
+    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (parsed.ec != std::errc{} || !std::isfinite(value))
+        return {};
+    return value;
+}
+
+auto BoundNumber(double value, const NumberEditDesc& desc) noexcept -> double {
+    if (desc.integer)
+        value = std::round(value);
+    if (desc.minimum)
+        value = std::max(value, *desc.minimum);
+    if (desc.maximum)
+        value = std::min(value, *desc.maximum);
+    return desc.integer ? value : static_cast<double>(static_cast<float>(value));
+}
+
+} // namespace
+
+auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<NumberEditResult> {
+    DUCT_TRY(ValidateId(desc.id, "DGUI number edit"));
+    DUCT_TRY(ValidateContext(context, true));
+    if (!IsFiniteNonEmptyRect(desc.rect) || !IsFiniteNonEmptyRect(desc.textRect) ||
+        !std::isfinite(desc.value) || !std::isfinite(desc.step) || desc.step <= 0 ||
+        !std::isfinite(desc.snapStep) || desc.snapStep <= 0 ||
+        (desc.minimum && !std::isfinite(*desc.minimum)) ||
+        (desc.maximum && !std::isfinite(*desc.maximum)) ||
+        (desc.minimum && desc.maximum && *desc.minimum > *desc.maximum)) {
+        return Result<NumberEditResult>::Err(ErrorCode::InvalidData,
+                                             "Number edit requires finite bounds, value and steps",
+                                             ErrorSubsystem::Editor);
+    }
+    DUCT_TRY_ASSIGN(auto font, ResolveTextInputFont(context, desc.font, "DGUI number edit"));
+    DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
+    const ScopedControlFont scopedFont(font.nativeFont, font.binding.sizePx);
+    DUCT_TRY_ASSIGN(auto idScope, IdScope::Begin(context, desc.id));
+    auto* window = ImGui::GetCurrentWindow();
+    auto& g = *GImGui;
+    const char* label = "##number_edit";
+    const ImGuiID id = window->GetID(label);
+    const ImRect bounds{ToImVec2(desc.rect.min), ToImVec2(desc.rect.max)};
+    const bool disabled = desc.disabled || (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+    ImGui::ItemSize(bounds);
+    const bool visible = ImGui::ItemAdd(bounds, id, &bounds, ImGuiItemFlags_Inputable);
+    NumberEditResult result{.value = desc.value};
+    if (disabled || (!visible && g.ActiveId != id && g.InputTextDeactivatedState.ID != id)) {
+        if (disabled) {
+            if (g.ActiveId == id)
+                ImGui::ClearActiveID();
+            context.runtime_->numberEdits_.erase(id);
+        }
+        DUCT_TRY(idScope.End());
+        return Result<NumberEditResult>::Ok(result);
+    }
+    const bool hovered = ImGui::ItemHoverable(bounds, id, g.LastItemData.ItemFlags);
+    auto& sessions = context.runtime_->numberEdits_;
+    auto session = sessions.find(id);
+    const bool activeText = session != sessions.end() && session->second.textEditing;
+    const bool clicked = !activeText && hovered && ImGui::IsMouseClicked(0, 0, id);
+    const bool navigated = !activeText && g.NavActivateId == id;
+    bool startText = navigated;
+    if (clicked || navigated) {
+        ImGui::SetActiveID(id, window);
+        ImGui::SetFocusID(id, window);
+        ImGui::FocusWindow(window);
+        ImGui::SetKeyOwner(ImGuiKey_MouseLeft, id);
+        session = sessions
+                      .insert_or_assign(id, Runtime::NumberEditSession{.initial = desc.value,
+                                                                       .raw = desc.value,
+                                                                       .pressX = g.IO.MousePos.x,
+                                                                       .previousX = g.IO.MousePos.x,
+                                                                       .textEditing = navigated})
+                      .first;
+        auto& buffer = session->second.buffer;
+        const auto formatted =
+            desc.integer
+                ? std::to_chars(buffer.data(), buffer.data() + buffer.size() - 1, desc.value)
+                : std::to_chars(buffer.data(), buffer.data() + buffer.size() - 1,
+                                static_cast<float>(desc.value));
+        *formatted.ptr = '\0';
+    }
+    if (session != sessions.end()) {
+        auto& state = session->second;
+        state.observedFrame = context.HostFrameSerial();
+        if (!state.textEditing && g.ActiveId == id) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsMouseClicked(1)) {
+                result.cancelled = true;
+                ImGui::SetKeyOwner(ImGuiKey_Escape, id);
+                ImGui::ClearActiveID();
+            } else {
+                const double distance = (g.IO.MousePos.x - state.pressX) / scale.Value();
+                // Accumulate from press, even below the activation threshold. Shift cannot
+                // retroactively rescale the motion that arrived before it was pressed.
+                const double delta = (g.IO.MousePos.x - state.previousX) / scale.Value();
+                state.raw += delta * desc.step * (g.IO.KeyShift ? 0.1 : 1);
+                state.dragging |= std::abs(distance) > 3;
+                if (state.dragging) {
+                    result.value = BoundNumber(
+                        g.IO.KeyCtrl ? std::round(state.raw / desc.snapStep) * desc.snapStep
+                                     : state.raw,
+                        desc);
+                    result.committed = !g.IO.MouseDown[0];
+                    if (result.committed)
+                        ImGui::ClearActiveID();
+                } else if (!g.IO.MouseDown[0]) {
+                    state.textEditing = startText = true;
+                    g.NavActivateId = id;
+                    g.NavActivateFlags = ImGuiActivateFlags_PreferInput;
+                }
+                state.previousX = g.IO.MousePos.x;
+            }
+        } else if (!state.textEditing) {
+            result.cancelled = true;
+        }
+        if (state.textEditing) {
+            const bool escape = g.ActiveId == id && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            const bool tab = g.ActiveId == id && ImGui::IsKeyPressed(ImGuiKey_Tab, false);
+            const ImRect textBounds{ToImVec2(desc.textRect.min), ToImVec2(desc.textRect.max)};
+            constexpr ImGuiInputTextFlags flags = ImGuiInputTextFlags_EnterReturnsTrue;
+            if (startText || g.ActiveId == id) {
+                ImGui::TempInputText(textBounds, id, label, state.buffer.data(),
+                                     state.buffer.size(), flags);
+            } else {
+                // Another field may be drawn first. Native input delivers the old final buffer
+                // without stealing the replacement field's keyboard ownership.
+                const auto cursor = window->DC.CursorPos;
+                window->DC.CursorPos = textBounds.Min;
+                ImGui::InputTextEx(label, nullptr, state.buffer.data(),
+                                   static_cast<int>(state.buffer.size()), textBounds.GetSize(),
+                                   flags | ImGuiInputTextFlags_TempInput);
+                window->DC.CursorPos = cursor;
+            }
+            // Native Tab navigation can activate a later item in this same submission. Finish
+            // this field now, before that replacement begins its own property transaction.
+            if (tab && g.ActiveId == id)
+                ImGui::ClearActiveID();
+            result.textEditing = g.ActiveId == id;
+            result.cancelled = escape;
+            result.committed = !result.textEditing && !escape;
+            if (const auto parsed = ParseNumber(state.buffer.data(), desc.suffix)) {
+                result.value = BoundNumber(*parsed, desc);
+            } else if (result.committed) {
+                result.committed = false;
+                result.cancelled = true;
+            }
+            if (escape)
+                ImGui::SetKeyOwner(ImGuiKey_Escape, id);
+        }
+        if (result.committed && result.value == state.initial) {
+            // Drop the whole preview gesture, including a drag that returned to its start value.
+            result.committed = false;
+            result.cancelled = true;
+        }
+        if (result.cancelled)
+            result.value = state.initial;
+        if (result.committed || result.cancelled)
+            sessions.erase(session);
+    }
+    const bool changed = result.value != desc.value && !result.cancelled;
+    if (changed)
+        ImGui::MarkItemEdited(id);
+    result.interaction = detail::CaptureNativeInteraction(clicked || navigated, changed);
+    result.interaction.edited = changed;
+    result.interaction.hovered = hovered;
+    if (!result.textEditing && (hovered || g.ActiveId == id))
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    DUCT_TRY(detail::RecordWidgetSemanticTarget(context, desc.id.value, desc.rect));
+    DUCT_TRY(idScope.End());
+    return Result<NumberEditResult>::Ok(result);
 }
 
 auto Float3Edit(const Context& context, const Float3EditDesc& desc)

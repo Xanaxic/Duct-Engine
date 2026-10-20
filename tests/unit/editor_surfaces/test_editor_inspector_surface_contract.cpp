@@ -38,7 +38,6 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
         .surfaceActive = 0xFF202020U,
         .raised = 0xFF282828U,
         .headerShadow = 0xFF060606U,
-        .sectionShadow = 0xFF000000U,
         .accent = 0xFF0080FFU,
         .accentHigh = 0xFF20A0FFU,
         .text = 0xFFFFFFFFU,
@@ -267,7 +266,7 @@ TEST(EditorInspectorContract, StoresExplicitPropertyEditPhases) {
     }
 }
 
-TEST(EditorInspectorContract, ContinuousLeaveEmitsCancelNotCommit) {
+TEST(EditorInspectorContract, ContinuousLeaveRetainsNativePointerOwnership) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorFixture fixture;
     auto fixtureInitialized = fixture.Initialize();
@@ -289,24 +288,26 @@ TEST(EditorInspectorContract, ContinuousLeaveEmitsCancelNotCommit) {
         .identity = {.name = "Camera Rig", .typeLabel = "Scene Entity", .status = "Editable"},
         .sections = sections,
     };
-    dgui::InputState input{};
-    input.primaryPointerDown = true;
-    input.pointerPosition = {.x = 8000.0F, .y = 8000.0F};
-
-    auto drawn =
-        DrawInspector(runtime, fixture, model,
-                      {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}}, input);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueueMousePosition(155, 134);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueueMousePosition(800, 500);
+    auto drawn = DrawInspector(runtime, fixture, model);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().owner.paneDrawn);
+    EXPECT_TRUE(drawn.Unwrap().owner.ownsEditFocus);
+    EXPECT_EQ(drawn.Unwrap().owner.observedKey, UiKey{23});
     ASSERT_EQ(drawn.Unwrap().intents.size(), 1U);
     const auto* edit = std::get_if<inspector::EditPropertyIntent>(&drawn.Unwrap().intents[0]);
     ASSERT_NE(edit, nullptr);
     EXPECT_EQ(edit->key, UiKey{23});
-    EXPECT_EQ(edit->phase, inspector::PropertyEditPhase::Cancel);
+    EXPECT_EQ(edit->phase, inspector::PropertyEditPhase::Update);
 }
 
-TEST(EditorInspectorContract, ContinuousReleaseOutsideEmitsCancelNotCommit) {
+TEST(EditorInspectorContract, ContinuousReleaseOutsideCommitsNativeGesture) {
     dgui::test::ImGuiContextGuard guard(360.0F, 280.0F);
     InspectorFixture fixture;
     auto fixtureInitialized = fixture.Initialize();
@@ -326,19 +327,21 @@ TEST(EditorInspectorContract, ContinuousReleaseOutsideEmitsCancelNotCommit) {
         .identity = {.name = "Camera Rig", .typeLabel = "Scene Entity", .status = "Editable"},
         .sections = sections,
     };
-    dgui::InputState input{};
-    input.primaryPointerReleased = true;
-    input.pointerPosition = {.x = 8000.0F, .y = 8000.0F};
-
-    auto drawn =
-        DrawInspector(runtime, fixture, model,
-                      {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}}, input);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueueMousePosition(155, 134);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueueMousePosition(800, 500);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto drawn = DrawInspector(runtime, fixture, model);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
-    ASSERT_EQ(drawn.Unwrap().intents.size(), 1U);
-    const auto* edit = std::get_if<inspector::EditPropertyIntent>(&drawn.Unwrap().intents[0]);
+    ASSERT_FALSE(drawn.Unwrap().intents.empty());
+    const auto* edit = std::get_if<inspector::EditPropertyIntent>(&drawn.Unwrap().intents.back());
     ASSERT_NE(edit, nullptr);
-    EXPECT_EQ(edit->phase, inspector::PropertyEditPhase::Cancel);
+    EXPECT_EQ(edit->phase, inspector::PropertyEditPhase::Commit);
 }
 
 TEST(EditorInspectorContract, ContinuousFloat3ReleaseInsideEmitsSingleCommit) {
@@ -361,13 +364,15 @@ TEST(EditorInspectorContract, ContinuousFloat3ReleaseInsideEmitsSingleCommit) {
         .identity = {.name = "Delete Root", .typeLabel = "Scene Entity", .status = "Editable"},
         .sections = sections,
     };
-    dgui::InputState input{};
-    input.primaryPointerReleased = true;
-    input.pointerPosition = {.x = 180.0F, .y = 130.0F};
-
-    auto drawn =
-        DrawInspector(runtime, fixture, model,
-                      {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 330.0F, .y = 240.0F}}, input);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueueMousePosition(155, 134);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueueMousePosition(175, 134);
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    auto drawn = DrawInspector(runtime, fixture, model);
 
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
     EXPECT_TRUE(drawn.Unwrap().owner.pointerInsideControl);

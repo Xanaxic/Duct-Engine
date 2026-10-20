@@ -4,6 +4,7 @@ duct_add_gtest(duct_test_editor_widgets
         test_duct_card.cpp
         test_duct_checkbox.cpp
         test_duct_color_picker.cpp
+        test_duct_number_field.cpp
     test_duct_structured_modal.cpp
         test_duct_select.cpp
         test_duct_command_menu.cpp

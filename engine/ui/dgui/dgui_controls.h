@@ -225,9 +225,34 @@ struct FloatEditDesc {
     TextInputFontSource font = ui_theme::FontRole::Ui;
     int precision = 3;
     std::string_view suffix{};
-    // Positive enables drag editing; Ctrl-click/double-click enters precise text input.
-    float dragStep = 0;
 };
+
+// Gesture/keyboard behavior only. The caller draws the field and its formatted value.
+struct NumberEditDesc {
+    Id id{};
+    Rect rect{};
+    Rect textRect{};
+    double value = 0;
+    double step = 0.01;
+    double snapStep = 0.1;
+    std::optional<double> minimum{};
+    std::optional<double> maximum{};
+    std::string_view suffix{};
+    TextInputFontSource font = ui_theme::FontRole::Body;
+    bool integer = false;
+    bool disabled = false;
+};
+
+struct NumberEditResult {
+    InteractionResult interaction{};
+    double value = 0;
+    bool textEditing = false;
+    bool committed = false;
+    bool cancelled = false;
+};
+
+[[nodiscard]] auto NumberEdit(const Context& context, const NumberEditDesc& desc)
+    -> Result<NumberEditResult>;
 
 struct Float3EditDesc {
     Id id{};

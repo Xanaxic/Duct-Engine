@@ -16,6 +16,8 @@ class Context;
 class Canvas;
 class ChildScope;
 class DockRuntime;
+struct NumberEditDesc;
+struct NumberEditResult;
 enum class SemanticTargetKind : std::uint8_t;
 
 namespace detail {
@@ -111,6 +113,7 @@ class Context final {
     friend class DockRuntime;
     friend auto detail::RecordWidgetSemanticTarget(const Context&, std::string_view, Rect)
         -> Result<void>;
+    friend auto NumberEdit(const Context&, const NumberEditDesc&) -> Result<NumberEditResult>;
 };
 
 } // namespace duct::dgui
