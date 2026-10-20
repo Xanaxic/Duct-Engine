@@ -27,7 +27,7 @@
 
 ### 1.3 裁剪空间 (Clip Space)
 
-- **深度范围**：Vulkan `Z ∈ [0, 1]`（零到一，非 OpenGL 的 [-1, 1]）
+- **深度范围**：齐次裁剪空间为 `0 ≤ z ≤ w`；透视除法后的 NDC Z 为 `[0, 1]`，非 OpenGL 的 `[-1, 1]`
 - **NDC Y 方向**：向下（Y-down），与 Vulkan NDC 一致
 - `float4x4::TryPerspective(fovY, aspect, near, far)` 生成匹配此约定的投影矩阵
 
@@ -36,6 +36,34 @@
 - 原点：左上角
 - X 向右，Y 向下
 - 坐标范围取决于 viewport（通常像素坐标）
+
+### 1.5 世界投影到视口：不要重复翻转 Y
+
+场景、标记、盒线和拾取使用同一套 Duct logical clip/NDC 约定。共用世界坐标和相机还不够，
+必须核对最后的屏幕映射；相机矩阵相同而屏幕 Y 符号不同，仍会产生上下镜像。
+
+- 世界点到屏幕优先复用 [`TryProjectWorldToScreen`](../../engine/core/math/projection.h)；
+  拾取反投影复用同文件的 `TryUnprojectScreenToWorldRay`。不要照搬 Y-up NDC 的屏幕公式。
+- 点和线的可见性由调用方处理；跨近平面的线先在齐次空间裁剪，再除以 w。
+  裁剪后的端点仍是 Duct logical clip，不能因为绕过世界点 helper 就另用一套 Y 约定。
+- 对有效端点，`ndc = clip.xy / clip.w`，映射到目标视口为：
+
+  ```text
+  screen.x = imageRect.min.x + (ndc.x + 1) * 0.5 * imageRect.width
+  screen.y = imageRect.min.y + (ndc.y + 1) * 0.5 * imageRect.height
+  ```
+
+  **这里不能写 `(1 - ndc.y)`**：投影矩阵已处理 Y 方向。矩形、宽高和输出坐标须使用同一单位；
+  framebuffer 像素与 UI logical px 的换算只在两者边界做，不能把 DPI 再乘进已换算的结果。
+- D3D12 native clip 的 Y 转换只由既有 HLSL vertex-stage adapter 负责，见
+  [RHI 坐标系合同](../architecture/01-core/03a-rendering-rhi.md#9-坐标系定义-coordinate-systems)。
+  CPU overlay 不按后端再翻转；不要通过改相机、UI 坐标或单个 pass 补偿错误。
+- 修改这条路径时，回归须包含偏离画面中心、上下不对称的位置，以及相机 yaw/pitch 变化。
+  `ndc.y = 0` 在正反两种公式下结果相同，不能单独证明 Y 方向正确。端点期望值使用已知坐标
+  或既有场景投影合同，不调用被测的局部映射生成；沿实际绘制入口检查它与场景投影对齐。
+  现有回归在 [`test_editor_viewport_picker.cpp`](../../tests/unit/editor_app/test_editor_viewport_picker.cpp)
+  和 [`test_editor_product_projection.cpp`](../../tests/unit/editor_app/test_editor_product_projection.cpp)，
+  优先扩展这些用例，不另建平行验证设施。
 
 ## 2. 矩阵约定
 
@@ -206,3 +234,4 @@ namespace duct::math {
 |------|------|
 | 2026-04-26 | 初始创建 — 固化坐标系、矩阵、角度、容差、命名等核心约定 |
 | 2026-04-26 | 补充曲线弧长表、RidgedNoise 与 DomainWarp 的显式失败策略 |
+| 2026-10-20 | 补齐世界到视口的 Y-down 映射、后端转换边界及非中心/转动相机回归要求 |

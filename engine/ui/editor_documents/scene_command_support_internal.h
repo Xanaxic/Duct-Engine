@@ -11,13 +11,18 @@
 #include "engine/ui/editor_framework/editor_command_context.h"
 
 #include <cstddef>
+#include <string>
 #include <string_view>
+#include <unordered_set>
 
 namespace duct::scene {
 class World;
 } // namespace duct::scene
 
 namespace duct::editor_documents::detail {
+
+[[nodiscard]] auto ClaimUniqueSceneName(std::string name, std::unordered_set<std::string>& names)
+    -> std::string;
 
 /// Resolves the SceneWorld behind a SceneCommandContext. `commandName` prefixes
 /// the diagnostic so each command keeps its own message identity.

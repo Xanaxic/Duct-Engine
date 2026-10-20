@@ -4,12 +4,14 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "tests/shared/ui_draw_test_support.h"
 
+#include "editor-app/app/product/editor_asset_references.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -326,6 +328,34 @@ class InspectorInteractionFixture : public ::testing::Test {
     UiKey projectionKey_{};
     math::float3 beforePosition_{};
 };
+
+TEST_F(InspectorInteractionFixture, ReflectionStatusReplacesOnlyTheBakeOwnedAssetRow) {
+    ASSERT_TRUE(world_->RemoveComponent<camera::CameraComponent>(entity_).IsOk());
+    ASSERT_TRUE(coordinator_.CreateReflectionProbe().IsOk());
+    entity_ = *editContext_.selection.primary;
+    id_ = *sceneWorld_->GetSceneId(entity_);
+    auto* probe = world_->TryGetComponent<scene::ReflectionProbe>(entity_);
+    ASSERT_NE(probe, nullptr);
+    probe->reflection.assetId = {0x581, 7};
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(projection_->Model().identity.icon, ui_theme::EditorIconRole::EditorReflectionProbe);
+    for (const auto& section : projection_->Model().sections) {
+        if (section.title != "Reflection Probe")
+            continue;
+        ASSERT_EQ(section.rows.size(), 4U);
+        const auto* reflection = std::get_if<inspector::TextRowModel>(&section.rows.front());
+        ASSERT_NE(reflection, nullptr);
+        EXPECT_EQ(reflection->label, "Reflection");
+        EXPECT_EQ(reflection->value, "Baked");
+        EXPECT_EQ(reflection->access, inspector::PropertyAccess::ReadOnly);
+    }
+    auto bytes = serializer_->Save(*sceneWorld_);
+    ASSERT_TRUE(bytes.IsOk());
+    auto references = InspectSceneAssetReferences(bytes.Unwrap());
+    ASSERT_TRUE(references.IsOk()) << references.GetError().Message();
+    EXPECT_NE(std::ranges::find(references.Unwrap(), probe->reflection.assetId),
+              references.Unwrap().end());
+}
 
 TEST_F(InspectorInteractionFixture, CreatedDirectionalLightCanEnableAndPersistShadows) {
     // The fixture's runtime camera is intentionally excluded from authored scene persistence.

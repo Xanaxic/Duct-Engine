@@ -1467,6 +1467,10 @@ void Workbench::SetInputCaptureState(InputCaptureState state) noexcept {
     impl_->inputCapture = state;
 }
 
+auto Workbench::Domain() noexcept -> DomainSession& {
+    return impl_->domainSession;
+}
+
 auto Workbench::Services() -> Result<editor_framework::Services> {
     if (!impl_) {
         return Result<editor_framework::Services>::Err(ErrorCode::NotInitialized,

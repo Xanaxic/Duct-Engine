@@ -1,3 +1,11 @@
+#include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "engine/core/error/assert.h"
+#include "engine/core/error/result_macros.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/scene/components/reflection_probe.h"
+#include "engine/scene/components/scene_id.h"
+#include "engine/scene/scene_serializer.h"
 // Integration test: Real-content rendering E2E — import a downloaded glTF model
 // through the asset importer, round-trip it as .ductmesh via ResourceRegistry,
 // upload to a real GPU, feed into SceneRenderer, verify render items,
@@ -317,9 +325,12 @@ constexpr std::uint32_t kRealModelCaptureHeight = 160;
 
 [[nodiscard]] auto BeginForwardGoldenRuntimeFrame(
     duct::render::FrameLifecycle& lifecycle,
-    duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight})
+    duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight},
+    std::optional<duct::render::OutputDesc> captureOutput = {})
     -> duct::Result<ForwardGoldenRuntimeFrame> {
     auto outputSet = MakeForwardGoldenOutputSet(extent);
+    if (captureOutput)
+        outputSet.outputs.push_back(*captureOutput);
     auto tokenResult = lifecycle.BeginFrame(duct::render::FrameBeginDesc{
         .kind = duct::render::FrameKind::Scene,
         .ownerToken = kForwardGoldenRenderOwner,
@@ -2249,9 +2260,23 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     float auxiliaryViewDistance, RealModelCaptureImage& capturedImage,
     duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight},
     duct::render::IndirectLightingView indirectLightingView =
-        duct::render::IndirectLightingView::Normal) -> duct::Result<void> {
+        duct::render::IndirectLightingView::Normal,
+    bool bakeReflections = false) -> duct::Result<void> {
     (void)window;
     duct::scene::World sceneWorld(world);
+    duct::core::TypeRegistry bakeTypes;
+    duct::scene::Serializer bakeSerializer(bakeTypes);
+    duct::editor_framework::CommandStack bakeCommands;
+    std::unique_ptr<duct::editor::SceneDocument> bakeDocument;
+    std::unique_ptr<duct::editor::LightingBake> bake;
+    if (bakeReflections) {
+        DUCT_TRY(sceneWorld.RebuildIndices());
+        DUCT_TRY(sceneWorld.InitializeSnapshotCodecs());
+        DUCT_TRY_ASSIGN(bakeDocument,
+                        duct::editor::SceneDocument::Create(
+                            duct::editor::SceneDocumentSource::Unsaved("Sponza preview.ductscene"),
+                            sceneWorld, bakeSerializer, bakeCommands, {}, 1, true));
+    }
     duct::jobs::JobSystem jobSystem;
     auto jobInit = jobSystem.Initialize(duct::jobs::JobSystemDesc{});
     if (jobInit.IsErr()) {
@@ -2285,6 +2310,14 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         return duct::Result<void>::Err(std::move(cameraSnapshot).TakeError());
     }
     const auto fixedView = cameraSnapshot.Unwrap().get();
+    if (bakeReflections) {
+        // This private comparison camera is viewport state, not an author Scene component.
+        // All rendering below uses the captured external views; keep it out of SourceRevision.
+        std::vector<duct::ecs::EntityHandle> viewportCameras;
+        world.ForEachEntityWith<const duct::camera::CameraComponent>(
+            [&](auto entity, const auto&) { viewportCameras.push_back(entity); });
+        DUCT_TRY(world.DestroyEntities(viewportCameras));
+    }
 
     auto shaderLibrary = duct::shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR);
     if (shaderLibrary.IsErr()) {
@@ -2318,10 +2351,31 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                                     "Forward golden RenderRuntimeInstance::Create failed");
     }
     auto runtime = std::move(runtimeResult).Unwrap();
+    const auto shutdownRuntime = [&] {
+        if (bake) {
+            auto closed = bake->Shutdown();
+            if (closed.IsErr())
+                duct::Fatal("RealModelLightingBake", closed.GetError());
+            bake.reset();
+        }
+        runtime->Shutdown();
+    };
+    auto bakeStarted = std::chrono::steady_clock::time_point{};
+    int warmupRemaining =
+        bakeReflections ? ReadEnvInt("DUCT_REFLECTION_WARMUP_FRAMES", 0, 0, 600) : 0;
+    std::uint64_t peakDeviceLocalBytes = 0;
+    bool budgetSupported = false;
+    std::array<std::vector<double>, 3> bakeFrameWallMs;
+    if (bakeReflections) {
+        bake = std::make_unique<duct::editor::LightingBake>(registry, assetRegistry, jobSystem,
+                                                            gpuRuntime, *runtime);
+    }
+    bool recordedFirstPreview = false;
+    std::optional<std::chrono::steady_clock::time_point> finalCompletedAt;
     auto gridResult = duct::render_overlays::AnalyticGridPass::Create(
         {.device = &device, .shaderLibrary = &shaderService});
     if (gridResult.IsErr()) {
-        runtime->Shutdown();
+        shutdownRuntime();
         (void)jobSystem.Shutdown();
         return duct::Result<void>::Err(std::move(gridResult).TakeError());
     }
@@ -2329,7 +2383,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     auto overlays =
         runtime->ConfigureOverlayPasses({.passes = {{.id = "analytic_grid", .pass = grid}}});
     if (overlays.IsErr()) {
-        runtime->Shutdown();
+        shutdownRuntime();
         (void)jobSystem.Shutdown();
         return overlays;
     }
@@ -2341,7 +2395,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         .ownerToken = kForwardGoldenRenderOwner,
     });
     if (lifecycleResult.IsErr()) {
-        runtime->Shutdown();
+        shutdownRuntime();
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
         return duct::PropagateError(std::move(lifecycleResult).TakeError(),
@@ -2350,7 +2404,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     auto frameLifecycle = std::move(lifecycleResult).Unwrap();
     auto bindLifecycle = runtime->BindFrameLifecycle(frameLifecycle);
     if (bindLifecycle.IsErr()) {
-        runtime->Shutdown();
+        shutdownRuntime();
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
         return duct::PropagateError(std::move(bindLifecycle).TakeError(),
@@ -2363,14 +2417,69 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     RealModelCaptureImage perspectiveBaseline;
     RealModelCaptureImage gridVisibleCapture;
     // Perspective -> each axial view (grid on/off) -> Perspective, while the first view stays put.
-    for (int frame = 0; frame < 8; ++frame) {
+    for (int frame = 0; frame < 8;) {
+        const auto renderStarted = std::chrono::steady_clock::now();
+        const bool warming = warmupRemaining > 0;
+        if (bake && !warming && bakeStarted == std::chrono::steady_clock::time_point{}) {
+            bakeStarted = std::chrono::steady_clock::now();
+            std::uint64_t baselineDeviceLocalBytes = 0;
+            for (const auto& heap : device.CaptureMemoryBudget().heaps)
+                if (heap.domain == duct::rhi::GpuMemoryDomain::DeviceLocal && heap.budgetSupported)
+                    baselineDeviceLocalBytes += heap.usageBytes;
+            std::printf("[REFLECTION_BAKE] begin baselineDeviceLocalBytes=%llu\n",
+                        static_cast<unsigned long long>(baselineDeviceLocalBytes));
+            std::fflush(stdout);
+            DUCT_TRY(bake->Request({.world = &sceneWorld,
+                                    .document = bakeDocument.get(),
+                                    .documentGeneration = [] { return std::uint64_t{1}; },
+                                    .quality = {.cubeSize = static_cast<std::uint32_t>(ReadEnvInt(
+                                                    "DUCT_REFLECTION_CUBE_SIZE", 128, 4, 256)),
+                                                .sampleStages = {16, 64, 256}}}));
+        }
+        if (bake && !warming) {
+            DUCT_TRY(bake->Poll());
+            if (!finalCompletedAt &&
+                bake->Status().phase == duct::editor::LightingBakePhase::Complete) {
+                finalCompletedAt = std::chrono::steady_clock::now();
+                std::printf("[REFLECTION_BAKE] finalReady\n");
+                std::fflush(stdout);
+            }
+            if (!recordedFirstPreview &&
+                bake->Status().preview == duct::editor::LightingPreviewValidity::Current) {
+                std::printf("[REFLECTION_BAKE] firstCompletePreviewMs=%.3f\n",
+                            std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - bakeStarted)
+                                .count());
+                recordedFirstPreview = true;
+                if (ReadEnvString("DUCT_REFLECTION_CANCEL_AFTER_PREVIEW") == "on") {
+                    const auto cancelledAt = std::chrono::steady_clock::now();
+                    bake->Cancel();
+                    DUCT_TRY(bake->Shutdown());
+                    std::printf("[REFLECTION_CANCEL] ownerDrainMs=%.3f\n",
+                                std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - cancelledAt)
+                                    .count());
+                    bake.reset();
+                }
+            }
+        }
+        const bool baking =
+            bake && !warming && bake->Status().phase != duct::editor::LightingBakePhase::Complete;
+        auto preview = duct::editor::LightingPreview{};
+        std::optional<duct::render_runtime::CubeCaptureView> captureView;
+        if (bake) {
+            DUCT_TRY_ASSIGN(preview, bake->PreviewForFrame());
+            if (bake->Capture()) {
+                DUCT_TRY_ASSIGN(captureView, bake->Capture()->NextView());
+            }
+        }
         (void)platform.PollEvents();
         if (!submittedFrames.empty()) {
             device.WaitIdle();
             for (auto& submittedFrame : submittedFrames) {
                 auto retired = MarkForwardGoldenFrameGpuRetired(submittedFrame);
                 if (retired.IsErr()) {
-                    runtime->Shutdown();
+                    shutdownRuntime();
                     auto shutdown = jobSystem.Shutdown();
                     (void)shutdown;
                     return retired;
@@ -2379,9 +2488,11 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             submittedFrames.clear();
         }
 
-        auto runtimeFrameResult = BeginForwardGoldenRuntimeFrame(frameLifecycle, extent);
+        auto runtimeFrameResult = BeginForwardGoldenRuntimeFrame(
+            frameLifecycle, extent,
+            captureView ? std::optional{captureView->output} : std::nullopt);
         if (runtimeFrameResult.IsErr()) {
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(runtimeFrameResult).TakeError(),
@@ -2389,7 +2500,12 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         }
         auto runtimeFrame = std::move(runtimeFrameResult).Unwrap();
         bool runtimeFrameBegun = false;
-        auto abortRuntimeFrame = [&runtime, &runtimeFrame, &runtimeFrameBegun]() {
+        auto abortRuntimeFrame = [&runtime, &runtimeFrame, &runtimeFrameBegun, &bake]() {
+            if (bake && bake->Capture()) {
+                auto aborted = bake->Capture()->FinishFrame(std::nullopt);
+                if (aborted.IsErr())
+                    duct::Fatal("RealModelLightingBake", aborted.GetError());
+            }
             if (runtimeFrameBegun) {
                 (void)runtime->EndFrame(runtimeFrame.serial, false);
                 runtimeFrameBegun = false;
@@ -2403,7 +2519,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto pipelineBegin = runtime->BeginFrame(runtimeFrame.snapshot, runtimeFrame.token);
         if (pipelineBegin.IsErr()) {
             abortRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(pipelineBegin).TakeError(),
@@ -2425,7 +2541,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto configured = grid->SetConfigs(gridConfigs);
         if (configured.IsErr()) {
             abortRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             (void)jobSystem.Shutdown();
             return configured;
         }
@@ -2438,7 +2554,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto viewMatrix = duct::math::float4x4::TryLookAt(position, {}, up);
         if (viewMatrix.IsErr()) {
             abortRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             (void)jobSystem.Shutdown();
             return duct::Result<void>::Err(std::move(viewMatrix).TakeError());
         }
@@ -2454,7 +2570,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                               -100.0F, 100.0F));
         if (projection.IsErr()) {
             abortRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             (void)jobSystem.Shutdown();
             return duct::Result<void>::Err(std::move(projection).TakeError());
         }
@@ -2466,28 +2582,33 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             .cameraPosition = position,
         };
 
-        auto extract = runtime->Extract(
-            runtimeFrame.snapshot, runtimeFrame.frameContext,
-            {duct::render_runtime::ViewRequest{
-                 .outputId = duct::render::OutputId{"forward_golden.viewport"},
-                 .frameKind = duct::render::FrameKind::Scene,
-                 .camera = duct::render_runtime::ViewExternalCamera{fixedView},
-                 .indirectLightingView = indirectLightingView,
-                 .extent = duct::render::Extent2D{.width = extent.width, .height = extent.height},
-                 .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
-                 .environmentFallback = std::nullopt,
-                 .objectMask = {},
-             },
-             duct::render_runtime::ViewRequest{
-                 .outputId = {"forward_golden.side"},
-                 .frameKind = duct::render::FrameKind::Scene,
-                 .camera = duct::render_runtime::ViewExternalCamera{switchingView},
-                 .extent = {extent.width / 2, extent.height},
-                 .clearColor = {0.0F, 0.0F, 0.0F, 1.0F},
-             }});
+        std::vector<duct::render_runtime::ViewRequest> requests{
+            duct::render_runtime::ViewRequest{
+                .outputId = duct::render::OutputId{"forward_golden.viewport"},
+                .frameKind = duct::render::FrameKind::Scene,
+                .camera = duct::render_runtime::ViewExternalCamera{fixedView},
+                .indirectLightingView = indirectLightingView,
+                .extent = duct::render::Extent2D{.width = extent.width, .height = extent.height},
+                .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
+                .environmentFallback = std::nullopt,
+                .objectMask = {},
+            },
+            duct::render_runtime::ViewRequest{
+                .outputId = {"forward_golden.side"},
+                .frameKind = duct::render::FrameKind::Scene,
+                .camera = duct::render_runtime::ViewExternalCamera{switchingView},
+                .extent = {extent.width / 2, extent.height},
+                .clearColor = {0.0F, 0.0F, 0.0F, 1.0F},
+            }};
+        for (auto& request : requests)
+            request.reflectionPreview = preview;
+        if (captureView)
+            requests.push_back(captureView->request);
+        auto extract =
+            runtime->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext, std::move(requests));
         if (extract.IsErr()) {
             abortRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(extract).TakeError(),
@@ -2497,7 +2618,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         const auto visibleRenderableCount = CountForwardVisibleRenderableEntities(world);
         if (visibleRenderableCount != expectedVisibleEntities) {
             abortRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::Result<void>::Err(
@@ -2511,7 +2632,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             duct::rhi::GpuQueueClass::Graphics, "forward_golden_physicalization_rollback");
         if (rollbackToken.IsErr()) {
             abortRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(
@@ -2522,7 +2643,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto beginRhiFrame = duct::tests::rendering::BeginPresentationFrame(device, primaryTarget);
         if (beginRhiFrame.IsErr()) {
             abortRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(beginRhiFrame).TakeError(),
@@ -2544,7 +2665,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto commandListResult = device.BeginCommandList();
         if (commandListResult.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(commandListResult).TakeError(),
@@ -2555,7 +2676,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto recordBegin = commandList->Begin();
         if (recordBegin.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(recordBegin).TakeError(),
@@ -2566,7 +2687,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto graphBegin = BeginForwardGoldenFrameGraph(runtimeFrame);
         if (graphBegin.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(graphBegin).TakeError(),
@@ -2583,7 +2704,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                                                    graphContext);
         if (buildGraph.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(
@@ -2591,10 +2712,18 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                 "Forward golden RenderRuntimeInstance::BuildFrameGraph failed");
         }
 
+        if (bake && bake->Capture()) {
+            auto readback = bake->Capture()->AppendReadback(graph, active.frame);
+            if (readback.IsErr()) {
+                abortRhiAndRuntimeFrame();
+                shutdownRuntime();
+                return readback;
+            }
+        }
         auto presentationPass = AppendForwardGoldenPresentationPass(graph, active);
         if (presentationPass.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(presentationPass).TakeError(),
@@ -2604,7 +2733,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto compile = graph.Compile();
         if (compile.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(compile).TakeError(),
@@ -2613,16 +2742,17 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto plan = graph.GetCompilePlan();
         if (plan.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(plan).TakeError(),
                                         "Forward golden FrameGraph::GetCompilePlan failed");
         }
-        auto planValidation = ValidateForwardGoldenCompilePlan(plan.Unwrap().get());
+        auto planValidation = baking ? duct::Result<void>::Ok()
+                                     : ValidateForwardGoldenCompilePlan(plan.Unwrap().get());
         if (planValidation.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return planValidation;
@@ -2632,7 +2762,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             runtime->PhysicalizeFrameGraph(graph, active.frame, rollbackToken.Unwrap());
         if (physicalize.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(
@@ -2642,7 +2772,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         physicalization = std::move(physicalize).Unwrap();
         if (physicalization->IsEmpty()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::Result<void>::Err(
@@ -2654,7 +2784,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto execute = graph.Execute(device, *commandList, *physicalization);
         if (execute.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(execute).TakeError(),
@@ -2664,7 +2794,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto recordEnd = commandList->End();
         if (recordEnd.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(recordEnd).TakeError(),
@@ -2674,12 +2804,19 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto prepareLifecycle = PrepareForwardGoldenRuntimeFrame(runtimeFrame);
         if (prepareLifecycle.IsErr()) {
             abortRhiAndRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return prepareLifecycle;
         }
 
+        if (bake && !bake->CanSubmitPreview(preview)) {
+            abortRhiAndRuntimeFrame();
+            shutdownRuntime();
+            return duct::Result<void>::Err(ErrorCode::InvalidState,
+                                           "Bake inputs changed before submission",
+                                           duct::ErrorSubsystem::Rendering);
+        }
         auto submitRhi = device.SubmitAndPresent(std::move(active.batch), *commandList);
         if (submitRhi.IsErr()) {
             if (physicalization.has_value() && !physicalization->IsEmpty()) {
@@ -2687,19 +2824,31 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                 physicalization.reset();
             }
             abortRuntimeFrame();
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::PropagateError(std::move(submitRhi).TakeError(),
                                         "Forward golden RHIDevice::SubmitAndPresent failed");
         }
         auto submitOutcome = std::move(submitRhi).Unwrap();
+        if (bake) {
+            if (auto* tracked =
+                    std::get_if<duct::rhi::SubmittedPresentationBatch>(&submitOutcome)) {
+                DUCT_TRY(bake->FinishFrame(
+                    active.frame,
+                    duct::rhi::GpuRetirementToken{.queue = duct::rhi::GpuQueueClass::Graphics,
+                                                  .progress = tracked->Progress(),
+                                                  .frameSerial = active.frame.frameSerial},
+                    preview));
+            } else
+                bake->NotifyUntrackableSubmission();
+        }
 
         auto confirmLifecycle = ConfirmForwardGoldenRuntimeFrame(runtimeFrame);
         if (confirmLifecycle.IsErr()) {
             (void)runtimeFrame.lifecycle->NotifyDeviceLost(
                 "Forward golden lifecycle confirmation failed after GPU submission");
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return confirmLifecycle;
@@ -2710,7 +2859,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             auto error = std::move(*untrackable).TakeError();
             (void)runtimeFrame.lifecycle->NotifyDeviceLost(
                 "Forward golden RHI submission became untrackable");
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::Result<void>::Err(std::move(error));
@@ -2730,7 +2879,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                                  .WithContext("Forward golden SubmitPhysicalizedFrame failed");
                 (void)runtimeFrame.lifecycle->NotifyDeviceLost(
                     "Forward golden physicalized frame submit tracking failed");
-                runtime->Shutdown();
+                shutdownRuntime();
                 auto shutdown = jobSystem.Shutdown();
                 (void)shutdown;
                 return duct::Result<void>::Err(std::move(error));
@@ -2740,7 +2889,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         auto runtimeEnd = runtime->EndFrame(runtimeFrame.serial, true);
         if (runtimeEnd.IsErr()) {
             (void)runtimeFrame.lifecycle->NotifyDeviceLost("Forward scene frame closure failed");
-            runtime->Shutdown();
+            shutdownRuntime();
             (void)jobSystem.Shutdown();
             return runtimeEnd;
         }
@@ -2749,7 +2898,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                                                       targetOutcomes.front()) != primaryTarget) {
             (void)runtimeFrame.lifecycle->NotifyDeviceLost(
                 "Forward golden submission returned invalid primary-target facts");
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::Result<void>::Err(
@@ -2762,7 +2911,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         if (std::holds_alternative<duct::rhi::PresentedTarget>(primaryOutcome)) {
             auto presented = PresentAndRetireForwardGoldenFrame(runtimeFrame);
             if (presented.IsErr()) {
-                runtime->Shutdown();
+                shutdownRuntime();
                 auto shutdown = jobSystem.Shutdown();
                 (void)shutdown;
                 return presented;
@@ -2770,7 +2919,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         } else {
             auto retired = runtimeFrame.lifecycle->RetireFrame(runtimeFrame.serial);
             if (retired.IsErr()) {
-                runtime->Shutdown();
+                shutdownRuntime();
                 auto shutdown = jobSystem.Shutdown();
                 (void)shutdown;
                 return duct::Result<void>::Err(std::move(retired).TakeError());
@@ -2780,49 +2929,110 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         if (auto* presentFailed =
                 std::get_if<duct::rhi::FailedPresentationTarget>(&primaryOutcome)) {
             auto error = std::move(presentFailed->failure);
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return duct::Result<void>::Err(std::move(error));
         }
         submittedFrames.push_back(std::move(runtimeFrame));
         device.WaitIdle();
-        auto fixedCapture = ReadForwardViewportCapture(
-            device, *runtime, {"forward_golden.viewport"}, {extent.width, extent.height});
-        auto switchingCapture = ReadForwardViewportCapture(
-            device, *runtime, {"forward_golden.side"}, {extent.width / 2, extent.height});
-        if (fixedCapture.IsErr() || switchingCapture.IsErr()) {
-            auto error = fixedCapture.IsErr() ? std::move(fixedCapture).TakeError()
-                                              : std::move(switchingCapture).TakeError();
-            runtime->Shutdown();
-            (void)jobSystem.Shutdown();
-            return duct::Result<void>::Err(std::move(error));
+        if (bake && !warming) {
+            std::uint64_t local = 0;
+            for (const auto& heap : device.CaptureMemoryBudget().heaps)
+                if (heap.domain == duct::rhi::GpuMemoryDomain::DeviceLocal &&
+                    heap.budgetSupported) {
+                    budgetSupported = true;
+                    local += heap.usageBytes;
+                }
+            peakDeviceLocalBytes = (std::max)(peakDeviceLocalBytes, local);
+            bakeFrameWallMs[captureView ? 0
+                            : baking    ? 1
+                                        : 2]
+                .push_back(std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - renderStarted)
+                               .count());
         }
-        SCOPED_TRACE(frame);
-        if (frame == 0) {
-            fixedViewBaseline = std::move(fixedCapture).Unwrap();
-            perspectiveBaseline = std::move(switchingCapture).Unwrap();
-        } else {
-            EXPECT_TRUE(fixedCapture.Unwrap().pixels == fixedViewBaseline.pixels)
-                << "Switching another view must not change the fixed view's shading or pixels";
-            if (frame == 7) {
-                EXPECT_TRUE(switchingCapture.Unwrap().pixels == perspectiveBaseline.pixels)
-                    << "Returning to Perspective must reproduce its pixels";
-            } else if (gridVisible) {
-                gridVisibleCapture = std::move(switchingCapture).Unwrap();
-                EXPECT_FALSE(gridVisibleCapture.pixels == perspectiveBaseline.pixels);
-            } else {
-                EXPECT_FALSE(switchingCapture.Unwrap().pixels == gridVisibleCapture.pixels)
-                    << "Each axial grid must contribute visible pixels";
+        if (warming) {
+            --warmupRemaining;
+            continue;
+        }
+        if (!baking) {
+            auto fixedCapture = ReadForwardViewportCapture(
+                device, *runtime, {"forward_golden.viewport"}, {extent.width, extent.height});
+            auto switchingCapture = ReadForwardViewportCapture(
+                device, *runtime, {"forward_golden.side"}, {extent.width / 2, extent.height});
+            if (fixedCapture.IsErr() || switchingCapture.IsErr()) {
+                auto error = fixedCapture.IsErr() ? std::move(fixedCapture).TakeError()
+                                                  : std::move(switchingCapture).TakeError();
+                shutdownRuntime();
+                (void)jobSystem.Shutdown();
+                return duct::Result<void>::Err(std::move(error));
             }
+            SCOPED_TRACE(frame);
+            if (frame == 0) {
+                fixedViewBaseline = std::move(fixedCapture).Unwrap();
+                perspectiveBaseline = std::move(switchingCapture).Unwrap();
+            } else {
+                EXPECT_TRUE(fixedCapture.Unwrap().pixels == fixedViewBaseline.pixels)
+                    << "Switching another view must not change the fixed view's shading or pixels";
+                if (frame == 7) {
+                    EXPECT_TRUE(switchingCapture.Unwrap().pixels == perspectiveBaseline.pixels)
+                        << "Returning to Perspective must reproduce its pixels";
+                } else if (gridVisible) {
+                    gridVisibleCapture = std::move(switchingCapture).Unwrap();
+                    EXPECT_FALSE(gridVisibleCapture.pixels == perspectiveBaseline.pixels);
+                } else {
+                    EXPECT_FALSE(switchingCapture.Unwrap().pixels == gridVisibleCapture.pixels)
+                        << "Each axial grid must contribute visible pixels";
+                }
+            }
+            ++frame;
         }
     }
 
+    if (bake) {
+        std::printf("[REFLECTION_BAKE] sampledPeakDeviceLocalBytes=%llu budgetSupported=%d\n",
+                    static_cast<unsigned long long>(peakDeviceLocalBytes), budgetSupported);
+        for (std::size_t phase = 0; phase < bakeFrameWallMs.size(); ++phase) {
+            auto& samples = bakeFrameWallMs[phase];
+            if (samples.empty())
+                continue;
+            std::ranges::sort(samples);
+            double sum = 0;
+            for (const auto value : samples)
+                sum += value;
+            std::printf("[REFLECTION_VIEWPORT] phase=%s count=%zu renderSubmitWallMeanMs=%.3f "
+                        "p50Ms=%.3f p95Ms=%.3f p99Ms=%.3f "
+                        "maxMs=%.3f includesPresentAndFenceWaits=1 excludesLdrReadbacks=1\n",
+                        phase == 0   ? "capture"
+                        : phase == 1 ? "filter"
+                                     : "settled",
+                        samples.size(), sum / samples.size(), samples[(samples.size() - 1) / 2],
+                        samples[(samples.size() - 1) * 95 / 100],
+                        samples[(samples.size() - 1) * 99 / 100], samples.back());
+        }
+        const auto directory = ReadEnvString("DUCT_REFLECTION_ASSET_DIR");
+        if (!directory.empty()) {
+            const auto probes = bake->CompleteResources();
+            for (std::size_t i = 0; i < probes.size(); ++i) {
+                DUCT_TRY_ASSIGN(auto bytes,
+                                duct::resource::WriteReflectionProbeToBytes(
+                                    duct::resource::ReflectionProbeResource{probes[i]}));
+                DUCT_TRY(duct::tests::rendering::detail::WriteEvidenceBytes(
+                    directory, "reflection_" + std::to_string(i) + ".ductreflection", bytes));
+            }
+        }
+    }
+    if (bake)
+        std::printf(
+            "[REFLECTION_BAKE] finalCompleteMs=%.3f samples=%u\n",
+            std::chrono::duration<double, std::milli>(*finalCompletedAt - bakeStarted).count(),
+            bake->Status().samples);
     device.WaitIdle();
     auto capture = ReadForwardViewportCapture(device, *runtime, {"forward_golden.viewport"},
                                               {extent.width, extent.height});
     if (capture.IsErr()) {
-        runtime->Shutdown();
+        shutdownRuntime();
         auto shutdown = jobSystem.Shutdown();
         (void)shutdown;
         return duct::PropagateError(std::move(capture).TakeError(),
@@ -2831,7 +3041,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     auto sideCapture = ReadForwardViewportCapture(device, *runtime, {"forward_golden.side"},
                                                   {extent.width / 2, extent.height});
     if (sideCapture.IsErr()) {
-        runtime->Shutdown();
+        shutdownRuntime();
         (void)jobSystem.Shutdown();
         return duct::PropagateError(std::move(sideCapture).TakeError(),
                                     "Forward second view capture failed");
@@ -2850,7 +3060,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         }
     }
     if (!differentPixels) {
-        runtime->Shutdown();
+        shutdownRuntime();
         (void)jobSystem.Shutdown();
         return duct::Result<void>::Err(ErrorCode::InvalidData,
                                        "Forward dual-view readback has identical RGB pixels",
@@ -2860,14 +3070,14 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     for (auto& submittedFrame : submittedFrames) {
         auto retired = MarkForwardGoldenFrameGpuRetired(submittedFrame);
         if (retired.IsErr()) {
-            runtime->Shutdown();
+            shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
             (void)shutdown;
             return retired;
         }
     }
 
-    runtime->Shutdown();
+    shutdownRuntime();
     auto jobShutdown = jobSystem.Shutdown();
     if (jobShutdown.IsErr()) {
         return duct::PropagateError(std::move(jobShutdown).TakeError(),
@@ -2909,6 +3119,7 @@ struct RealModelImageSettings {
     float shadowDepthBias = duct::scene::DirectionalLight{}.shadowDepthBias;
     float shadowNormalOffset = duct::scene::DirectionalLight{}.shadowNormalOffset;
     bool editorClipPlanes = false;
+    bool bakeReflections = false;
     duct::render::IndirectLightingView indirectLightingView =
         duct::render::IndirectLightingView::Normal;
 };
@@ -3215,6 +3426,49 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
                     .IsOk());
         }
 
+        if (settings.bakeReflections) {
+            for (auto entity : {renderableEntity, lightEntity, environmentEntity})
+                ASSERT_TRUE(
+                    world
+                        .AddComponent<duct::scene::SceneId>(
+                            entity, duct::scene::SceneId{duct::core::GenerateSceneEntityIdV4()})
+                        .IsOk());
+            duct::scene::Transform lightTransform;
+            lightTransform.rotation =
+                world.TryGetComponent<duct::scene::LocalToWorld>(lightEntity)->rotation;
+            ASSERT_TRUE(
+                world.AddComponent<duct::scene::Transform>(lightEntity, lightTransform).IsOk());
+            ASSERT_TRUE(world
+                            .AddComponent<duct::scene::TransformDirty>(
+                                lightEntity, duct::scene::TransformDirty{true})
+                            .IsOk());
+            ASSERT_TRUE(world.AddComponent<duct::scene::Transform>(environmentEntity).IsOk());
+            ASSERT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(environmentEntity).IsOk());
+            ASSERT_TRUE(world
+                            .AddComponent<duct::scene::TransformDirty>(
+                                environmentEntity, duct::scene::TransformDirty{true})
+                            .IsOk());
+            duct::scene::World author(world);
+            ASSERT_TRUE(author.RebuildIndices().IsOk());
+            const duct::math::float3 centers[]{{0, -3.4F, 4.5F}, {0, .1F, 0}};
+            const duct::math::float3 sizes[]{{22, 4.8F, 4}, {22, 11.8F, 4.8F}};
+            const duct::math::float3 captures[]{{0, -4.2F, 3.7F}, {0, -3, 0}};
+            for (std::size_t i = 0; i < 2; ++i) {
+                auto entity = author.CreateEntity();
+                ASSERT_TRUE(entity.IsOk());
+                ASSERT_TRUE(
+                    author
+                        .SetTransform(entity.Unwrap(), {.position = centers[i], .scale = sizes[i]})
+                        .IsOk());
+                ASSERT_TRUE(
+                    world
+                        .AddComponent<duct::scene::ReflectionProbe>(
+                            entity.Unwrap(),
+                            duct::scene::ReflectionProbe{.captureOffset = captures[i] - centers[i],
+                                                         .blendDistance = i == 0 ? .7F : 1.F})
+                        .IsOk());
+            }
+        }
         // Resolve transforms and camera view.
         duct::scene::ComputeWorldTransforms cwt(world);
         cwt.OnUpdate();
@@ -3240,16 +3494,21 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         auto forwardRuntimeResult = RenderForwardRealModelGoldenFrames(
             platform, window, device, primaryTarget, gpuRuntime, vfs, assetRegistry, registry,
             world, cwt, camSys, 1, (std::max)(cameraDistance, auxiliaryViewDistance),
-            forwardCapture, settings.extent, settings.indirectLightingView);
+            forwardCapture, settings.extent, settings.indirectLightingView,
+            settings.bakeReflections);
         ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
         PrintUploadSubmissionDiagnostics(gpuRuntime);
         const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
-        EXPECT_EQ(uploadDiagnostics.blockingSubmissionCount, 1U)
-            << "real-model startup uploads must remain one explicit blocking batch";
-        EXPECT_GT(uploadDiagnostics.stagingCopyOperationCount, 1U);
-        EXPECT_EQ(uploadDiagnostics.maxCopyOperationsPerSubmission,
-                  uploadDiagnostics.stagingCopyOperationCount)
-            << "all real-model startup copies must remain consolidated in one submission";
+        if (!settings.bakeReflections) {
+            EXPECT_EQ(uploadDiagnostics.blockingSubmissionCount, 1U)
+                << "real-model startup uploads must remain one explicit blocking batch";
+            EXPECT_GT(uploadDiagnostics.stagingCopyOperationCount, 1U);
+            EXPECT_EQ(uploadDiagnostics.maxCopyOperationsPerSubmission,
+                      uploadDiagnostics.stagingCopyOperationCount)
+                << "all real-model startup copies must remain consolidated in one submission";
+        } else {
+            EXPECT_GT(uploadDiagnostics.blockingSubmissionCount, 1U);
+        }
 
         std::ostringstream cameraRecord;
         cameraRecord << "{\"sample\":\"" << sample.name << "\",\"width\":" << settings.extent.width
@@ -4039,6 +4298,16 @@ auto RunRealModelGpuTest(const duct::tests::rendering::GltfSample& sample, Rende
     gpuDesc.probeAppName = "Duct Test - Real Model E2E GPU Probe";
     gpuDesc.windowTitle = "Real Model E2E Test";
 #endif
+#if defined(DUCT_REAL_MODEL_COMPARISON)
+#if defined(NDEBUG)
+    // Release comparison measures runtime cost; the required-validation GPU gates stay separate.
+    gpuDesc.validationPolicy = duct::rhi::ValidationPolicy::Disabled;
+    std::printf("[MEASUREMENT] configuration=Release validation=disabled\n");
+#else
+    gpuDesc.validationPolicy = duct::rhi::ValidationPolicy::Required;
+    std::printf("[MEASUREMENT] configuration=Debug validation=required\n");
+#endif
+#endif
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validationDiagnostics;
     auto gpuSetup = duct::tests::rendering::CreateGpuWindowTestContext(gpuDesc);
     if (gpuSetup.status == duct::tests::rendering::GpuWindowSetupStatus::Skip) {
@@ -4079,7 +4348,8 @@ auto RunRealModelGpuTest(const duct::tests::rendering::GltfSample& sample, Rende
     }
 #endif
 #if defined(DUCT_D3D12_REAL_MODEL_E2E)
-    validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
+    if (gpuDesc.validationPolicy != duct::rhi::ValidationPolicy::Disabled)
+        validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
 #endif
 
     render(platform, window, device, gpuSetup.context.primaryPresentationTarget, gpuRuntime, sample,
@@ -4247,6 +4517,10 @@ TEST_P(RealModelComparison, RendersForwardPng) {
             FAIL() << "Unknown DUCT_REAL_MODEL_CAMERA preset";
         }
         RealModelImageSettings settings;
+        const auto reflectionBake = ReadEnvString("DUCT_REAL_MODEL_REFLECTION_BAKE");
+        ASSERT_TRUE(reflectionBake.empty() || reflectionBake == "two-boxes");
+        settings.bakeReflections = reflectionBake == "two-boxes";
+        ASSERT_TRUE(!settings.bakeReflections || sample.name == "Sponza");
         const auto indirectView = ReadEnvString("DUCT_REAL_MODEL_INDIRECT_VIEW");
         if (indirectView.empty() || indirectView == "normal") {
             settings.indirectLightingView = duct::render::IndirectLightingView::Normal;

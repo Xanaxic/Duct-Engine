@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/epsilon.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_documents/set_transform_command.h"
@@ -266,16 +267,23 @@ auto SceneInteractionSession::PreviewGizmo(scene::World& world, const scene::Tra
         gizmo_->operation == editor_widgets::GizmoOperation::Scale && scaleDelta == math::float3{};
     std::vector<editor_documents::TransformChange> changes;
     for (const auto& target : gizmo_->targets) {
+        const auto entity = world.FindBySceneId(target.id);
+        const bool probeBox =
+            entity && world.GetWorld().HasComponent<scene::ReflectionProbe>(*entity);
         if (unchangedScale) {
             changes.push_back({target.id, target.beforeLocal, target.beforeLocal});
         } else if (gizmo_->operation == editor_widgets::GizmoOperation::Scale &&
-                   gizmo_->space == CoordinateSpace::Local &&
-                   target.id == gizmo_->identity.entityId) {
-            // Authored Local scale must not round-trip through a huge world-space multiplier.
+                   (probeBox || (gizmo_->space == CoordinateSpace::Local &&
+                                 target.id == gizmo_->identity.entityId))) {
+            // Probe box lengths follow authored scale axes, not the entity's rotated basis.
+            // Multiplying the world matrix would introduce shear into a world-aligned volume.
             auto after = target.beforeLocal;
-            after.scale = {std::copysign(requestedScale.x, after.scale.x),
-                           std::copysign(requestedScale.y, after.scale.y),
-                           std::copysign(requestedScale.z, after.scale.z)};
+            after.scale = probeBox ? math::float3{after.scale.x * applied.scale.x / before.scale.x,
+                                                  after.scale.y * applied.scale.y / before.scale.y,
+                                                  after.scale.z * applied.scale.z / before.scale.z}
+                                   : math::float3{std::copysign(requestedScale.x, after.scale.x),
+                                                  std::copysign(requestedScale.y, after.scale.y),
+                                                  std::copysign(requestedScale.z, after.scale.z)};
             const auto origin = target.beforeWorld.GetTranslation();
             if (gizmo_->pivotPoint != PivotPoint::Individual && origin != before.position) {
                 const auto offset =

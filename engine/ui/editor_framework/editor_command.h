@@ -23,6 +23,8 @@ class ICommand {
         (void)other;
         return false;
     }
+    // Derived-result association still dirties the document but does not change source inputs.
+    [[nodiscard]] virtual auto ChangesSourceInputs() const noexcept -> bool { return true; }
     [[nodiscard]] virtual auto Label() const -> std::string_view = 0;
 };
 

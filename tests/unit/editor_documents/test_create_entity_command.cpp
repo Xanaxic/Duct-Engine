@@ -5,6 +5,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
@@ -377,3 +378,75 @@ TEST(InstantiateSubtreeCommand, DuplicateAppendsToOriginalParentAndPreservesLoca
 }
 
 } // namespace
+
+TEST(CreateReflectionProbeCommand, DefaultsAndUniqueNameSurviveUndoRedoWithOneIdentity) {
+    duct::ecs::World world;
+    duct::scene::World scene{world};
+    SceneCommandContext context{scene};
+    CommandStack stack;
+    auto existing = scene.CreateEntity();
+    ASSERT_TRUE(existing.IsOk());
+    ASSERT_TRUE(scene.SetName(existing.Unwrap(), "Reflection Probe").IsOk());
+    auto command = std::make_unique<duct::editor_documents::CreateReflectionProbeCommand>();
+    const auto id = command->EntityId();
+    ASSERT_TRUE(stack.Execute(std::move(command), context).IsOk());
+    auto entity = scene.FindBySceneId(id);
+    ASSERT_TRUE(entity.has_value());
+    EXPECT_EQ(scene.GetName(*entity), "Reflection Probe.001");
+    EXPECT_FALSE(scene.GetParent(*entity).has_value());
+    const auto* transform = world.TryGetComponent<duct::scene::Transform>(*entity);
+    ASSERT_NE(transform, nullptr);
+    EXPECT_FLOAT_EQ(transform->position.x, 0);
+    EXPECT_FLOAT_EQ(transform->rotation.w, 1);
+    EXPECT_FLOAT_EQ(transform->scale.x, 10);
+    EXPECT_FLOAT_EQ(transform->scale.y, 10);
+    EXPECT_FLOAT_EQ(transform->scale.z, 10);
+    const auto* probe = world.TryGetComponent<duct::scene::ReflectionProbe>(*entity);
+    ASSERT_NE(probe, nullptr);
+    EXPECT_FLOAT_EQ(probe->captureOffset.x, 0);
+    EXPECT_FLOAT_EQ(probe->blendDistance, .5F);
+    EXPECT_EQ(probe->priority, 0);
+    EXPECT_TRUE(probe->reflection.IsNull());
+    ASSERT_TRUE(stack.Undo(context).IsOk());
+    EXPECT_FALSE(scene.FindBySceneId(id).has_value());
+    ASSERT_TRUE(stack.Redo(context).IsOk());
+    entity = scene.FindBySceneId(id);
+    ASSERT_TRUE(entity.has_value());
+    EXPECT_EQ(scene.GetName(*entity), "Reflection Probe.001");
+    EXPECT_TRUE(world.HasComponent<duct::scene::ReflectionProbe>(*entity));
+}
+
+TEST(InstantiateSubtreeCommand, DuplicateAndPasteClearOnlyDerivedReflectionReferences) {
+    duct::ecs::World world;
+    duct::scene::World scene{world};
+    ASSERT_TRUE(scene.InitializeSnapshotCodecs().IsOk());
+    SceneCommandContext context{scene};
+    CommandStack stack;
+    auto entity = scene.CreateEntity();
+    ASSERT_TRUE(entity.IsOk());
+    duct::scene::ReflectionProbe source;
+    source.captureOffset = {.1F, .2F, .3F};
+    source.reflection.assetId = {0x32, 91};
+    ASSERT_TRUE(world.AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap(), source).IsOk());
+    const std::array ids{*scene.GetSceneId(entity.Unwrap())};
+    auto duplicate = duct::editor_documents::CreateDuplicateEntitiesCommand(scene, ids, {});
+    ASSERT_TRUE(duplicate.IsOk());
+    const auto copyId = duplicate.Unwrap().selection.front();
+    ASSERT_TRUE(stack.Execute(std::move(duplicate.Unwrap().command), context).IsOk());
+    const auto* copy =
+        world.TryGetComponent<duct::scene::ReflectionProbe>(*scene.FindBySceneId(copyId));
+    ASSERT_NE(copy, nullptr);
+    EXPECT_TRUE(copy->reflection.IsNull());
+    EXPECT_FLOAT_EQ(copy->captureOffset.z, .3F);
+    auto clipboard = duct::editor_documents::CaptureSceneClipboard(scene, ids);
+    ASSERT_TRUE(clipboard.IsOk());
+    auto paste = duct::editor_documents::CreatePasteEntitiesCommand(scene, clipboard.Unwrap(), {});
+    ASSERT_TRUE(paste.IsOk());
+    const auto pasteId = paste.Unwrap().selection.front();
+    ASSERT_TRUE(stack.Execute(std::move(paste.Unwrap().command), context).IsOk());
+    EXPECT_TRUE(world.TryGetComponent<duct::scene::ReflectionProbe>(*scene.FindBySceneId(pasteId))
+                    ->reflection.IsNull());
+    EXPECT_EQ(
+        world.TryGetComponent<duct::scene::ReflectionProbe>(entity.Unwrap())->reflection.assetId,
+        source.reflection.assetId);
+}

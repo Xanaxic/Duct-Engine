@@ -1,6 +1,7 @@
 #include "editor_command_router.h"
 
 #include "editor-app/app/product/editor_domain_session.h"
+#include "editor-app/app/product/editor_lighting_bake.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
@@ -16,6 +17,7 @@
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
+#include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
@@ -405,6 +407,68 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
             [this](editor_framework::CommandInvokeContext&) -> Result<void> {
                 DUCT_TRY(desc_.sceneEdit->CreateDirectionalLight({}));
                 return CanFrameScene(true).executable ? FrameScene(true) : Result<void>::Ok();
+            })));
+    DUCT_TRY(registerCommand({.stableName = "duct.command.create.environment.reflection_probe",
+                              .displayName = "Reflection Probe"},
+                             std::make_unique<LambdaCommandHandler>(
+                                 *this,
+                                 [this](const editor_framework::CommandInvokeContext&) {
+                                     return Result<CommandAvailability>::Ok(
+                                         {.executable = desc_.sceneEdit->CanCreateEmpty()});
+                                 },
+                                 [this](editor_framework::CommandInvokeContext&) -> Result<void> {
+                                     DUCT_TRY(desc_.sceneEdit->CreateReflectionProbe());
+                                     return CanFrameScene(true).executable ? FrameScene(true)
+                                                                           : Result<void>::Ok();
+                                 })));
+    DUCT_TRY(registerCommand(
+        {.stableName = "duct.command.scene.lighting.bake", .displayName = "Bake"},
+        std::make_unique<LambdaCommandHandler>(
+            *this,
+            [this](const editor_framework::CommandInvokeContext&) {
+                return Result<CommandAvailability>::Ok(
+                    desc_.lighting
+                        ? desc_.lighting->BakeAvailability()
+                        : CommandAvailability{.executable = false,
+                                              .reason = "No reflection probes in this scene"});
+            },
+            [this](editor_framework::CommandInvokeContext&) {
+                if (desc_.lighting && desc_.lighting->Lighting())
+                    desc_.lighting->Lighting()->Bake();
+                return Result<void>::Ok();
+            })));
+    DUCT_TRY(registerCommand(
+        {.stableName = "duct.command.scene.lighting.cancel", .displayName = "Cancel Bake"},
+        std::make_unique<LambdaCommandHandler>(
+            *this,
+            [this](const editor_framework::CommandInvokeContext&) {
+                const bool active = desc_.lighting && desc_.lighting->Lighting() &&
+                                    desc_.lighting->Lighting()->HasWork();
+                return Result<CommandAvailability>::Ok(
+                    {.executable = active, .reason = active ? "" : "No bake running"});
+            },
+            [this](editor_framework::CommandInvokeContext&) {
+                if (desc_.lighting && desc_.lighting->Lighting())
+                    desc_.lighting->Lighting()->Cancel();
+                return Result<void>::Ok();
+            })));
+    DUCT_TRY(registerCommand(
+        {.stableName = "duct.command.scene.lighting.auto", .displayName = "Auto Bake"},
+        std::make_unique<LambdaCommandHandler>(
+            *this,
+            [this](const editor_framework::CommandInvokeContext&) {
+                const auto* document =
+                    desc_.lighting ? desc_.lighting->Documents().GetActiveDocument() : nullptr;
+                return Result<CommandAvailability>::Ok(
+                    {.executable =
+                         document && document->Type() == editor_framework::DocumentType::Scene});
+            },
+            [this](editor_framework::CommandInvokeContext&) {
+                if (desc_.lighting && desc_.lighting->Lighting()) {
+                    auto& bake = *desc_.lighting->Lighting();
+                    bake.SetAutoBake(!bake.AutoBake());
+                }
+                return Result<void>::Ok();
             })));
     DUCT_TRY(registerCommand(
         {.stableName = "duct.command.view.show.icons", .displayName = "Icons"},

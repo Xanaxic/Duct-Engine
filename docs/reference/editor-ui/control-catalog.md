@@ -945,6 +945,11 @@ Body 字体、24 logical px 行高、4 px 内边距、3 px 圆角、112 px 最�
 View → Show → Icons 使用同一状态。实体行为、过滤、会话边界见
 [Scene 方向光编辑](scene-tool-panels.md#scene-方向光编辑)。Profiler 不增加此编辑开关或标记。
 
+反射探针沿同一标记 owner，种类 Light / ReflectionProbe，共享深度/SceneEntityId 排序与 Picker。
+仅 Light 持有方向/颜色，探针图标位于 capture 点、无色点；选中外盒 Accent、有效内缩盒 TextSecondary，
+hover 外盒 TextSecondary；1 logical px，盒不可拾取。齐次近平面裁剪后投影，Show Icons 同时门控。
+盒线先于全部图标、Gizmo 最后；完整产品规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。
+
 ## ColorPicker / NumberField
 
 本轮用户批准的方向光定稿以 Color 色块作为入口；公共 recipe 位于 `editor_widgets`，DGUI 只提供绘图、环形命中、弹层和数字输入。

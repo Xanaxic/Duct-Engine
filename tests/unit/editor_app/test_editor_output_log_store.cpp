@@ -145,4 +145,34 @@ TEST(EditorOutputLogStore, RepeatedLiveSyncKeepsEntriesWithinRecentLogCapacity) 
     EXPECT_TRUE(log::Shutdown().IsOk());
 }
 
+TEST(EditorOutputLogStore, RejectedDeltaDoesNotAppendAPrefixOrAdvanceTheRevision) {
+    (void)log::Shutdown();
+    ASSERT_TRUE(
+        log::Init({.enableConsoleSink = false, .enableFileSink = false, .recentEntryCapacity = 3})
+            .IsOk());
+    log::SetLevel(log::Level::Verbose);
+    const log::Category category{"AssetBrowser"};
+    OutputLogUiState state;
+    OutputLogStore store;
+    log::Write(log::Level::Info, category, "initial");
+    ASSERT_TRUE(store.Sync(state, true).IsOk());
+    log::Write(log::Level::Info, category, "published");
+    log::Write(log::Level::Info, category, "");
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        auto rejected = store.Sync(state, true);
+        ASSERT_TRUE(rejected.IsErr());
+        EXPECT_EQ(rejected.GetError().Message(),
+                  "Recent log entries require a category and message");
+        EXPECT_FALSE(store.LastSyncStats().formattedEntries);
+        ASSERT_EQ(store.Projection().Model().entries.size(), 1U);
+        EXPECT_EQ(store.Projection().Model().entries.front().message, "initial");
+    }
+    for (int entry = 0; entry < 3; ++entry)
+        log::Write(log::Level::Info, category, "retained %d", entry);
+    ASSERT_TRUE(store.Sync(state, true).IsOk());
+    ASSERT_EQ(store.Projection().Model().entries.size(), 3U);
+    EXPECT_EQ(store.Projection().Model().entries.front().message, "retained 0");
+    EXPECT_TRUE(log::Shutdown().IsOk());
+}
+
 } // namespace duct::editor

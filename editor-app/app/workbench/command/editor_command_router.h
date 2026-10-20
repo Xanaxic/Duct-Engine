@@ -26,6 +26,7 @@ namespace duct::editor {
 enum class PlayMode : std::uint8_t;
 
 class DocumentController;
+class DomainSession;
 class SceneEditCoordinator;
 class ToolManager;
 class ViewportController;
@@ -45,6 +46,7 @@ struct CommandRouterDesc {
     const PlayMode* playMode = nullptr;
     const std::optional<PlayMode>* pendingPlayMode = nullptr;
     const scene::World* const* frameWorld = nullptr;
+    DomainSession* lighting = nullptr;
 };
 
 class CommandRouter {

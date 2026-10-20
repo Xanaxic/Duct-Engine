@@ -1,4 +1,5 @@
 #include "editor_domain_session.h"
+#include "editor_lighting_bake.h"
 #include "editor_project_assets.h"
 #include "engine/ui/dgui/dgui_layout.h"
 
@@ -201,6 +202,8 @@ struct DomainSession::Impl {
     ResourceLease placementLease{};
     std::uint64_t adoptedAssetRevision = 0;
     bool navigationCaptured = false;
+    std::unique_ptr<LightingBake> lighting;
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> lightingEnvironment;
 };
 
 DomainSession::DomainSession() noexcept = default;
@@ -391,6 +394,7 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
         .playMode = &next->playMode,
         .pendingPlayMode = &next->pendingPlayMode,
         .frameWorld = &next->frameWorld,
+        .lighting = this,
     }));
     DUCT_TRY(next->commandRouter.RegisterBuiltinCommands());
     DUCT_TRY(ValidateTriggerCommandRoutes(next->actionRegistry, *next->bindingRegistry,
@@ -462,6 +466,7 @@ void DomainSession::Shutdown() noexcept {
                            std::string(cancelled.GetError().Message()).c_str());
         }
     }
+    impl_->lighting.reset();
     impl_->projectAssets.Close();
     impl_->editContext.sceneWorld = nullptr;
     impl_->frameActive = false;
@@ -493,6 +498,8 @@ auto DomainSession::BeginFrame(const app::EngineContext& engine) -> Result<std::
         if (!snapshot->reboundAssets.empty()) {
             impl_->placementLease.ReloadAssets(snapshot->reboundAssets, *impl_->assets);
             impl_->documentController.AcquireSceneResources(sceneWorld);
+            if (impl_->lighting)
+                impl_->lighting->NotifyAssetsChanged(snapshot->reboundAssets);
             DUCT_LOG_INFO(kLogCategory, "Rebound %zu asset(s) at revision %llu",
                           snapshot->reboundAssets.size(),
                           static_cast<unsigned long long>(snapshot->revision));
@@ -507,6 +514,7 @@ auto DomainSession::BeginFrame(const app::EngineContext& engine) -> Result<std::
     impl_->frameActionStates.clear();
     impl_->sceneEdit->SetActiveDocument(impl_->documentRegistry.GetActiveDocument());
     impl_->sceneEdit->BeginFrame();
+    AdvanceLighting();
     return Result<std::uint64_t>::Ok(impl_->frameSerial);
 }
 
@@ -953,6 +961,54 @@ auto DomainSession::PlaceAssetAtViewport(const scene_viewport::DropAssetIntoScen
                                  ErrorSubsystem::Editor);
     }
     return PlaceAsset(drop.payload, *position);
+}
+
+void DomainSession::EnsureLighting(app::EngineContext& engine, render_runtime::Instance& renderer,
+                                   std::optional<render_runtime::EnvironmentOverride> fallback) {
+    impl_->lightingEnvironment = fallback
+                                     ? std::optional{scene_renderer::RenderSceneEnvironmentFallback{
+                                           .environmentAssetId = fallback->environmentAssetId,
+                                           .drawSkybox = fallback->drawSkybox}}
+                                     : std::nullopt;
+    if (!impl_->lighting) {
+        impl_->lighting = std::make_unique<LightingBake>(*impl_->resources, *impl_->assets,
+                                                         *engine.jobSystem, *engine.gpuRuntime,
+                                                         renderer, &impl_->documentController);
+        AdvanceLighting();
+    }
+}
+void DomainSession::AdvanceLighting() {
+    if (!impl_->lighting)
+        return;
+    auto* document = dynamic_cast<SceneDocument*>(impl_->documentRegistry.GetActiveDocument());
+    if (!document)
+        return;
+    auto observed = impl_->lighting->Observe(
+        {.world = impl_->sceneWorld,
+         .document = document,
+         .documentGeneration = [this] { return impl_->sceneEdit->DocumentGeneration(); },
+         .environmentFallback = impl_->lightingEnvironment},
+        impl_->sceneEdit->HasActiveInteraction() || document->CommandStack().IsMergeGestureActive(),
+        impl_->projectAssets);
+    if (observed.IsErr())
+        impl_->lighting->Fail(observed.GetError());
+}
+
+auto DomainSession::Lighting() noexcept -> LightingBake* {
+    return impl_ ? impl_->lighting.get() : nullptr;
+}
+auto DomainSession::Lighting() const noexcept -> const LightingBake* {
+    return impl_ ? impl_->lighting.get() : nullptr;
+}
+auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailability {
+    if (!impl_->sceneWorld->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>())
+        return {.executable = false, .reason = "No reflection probes in this scene"};
+    const auto* document = impl_->documentRegistry.GetActiveDocument();
+    if (!document || !document->SourcePath())
+        return {.executable = false, .reason = "Save the scene first"};
+    if (impl_->playMode != PlayMode::Edit)
+        return {.executable = false, .reason = "Stop Play first"};
+    return {.executable = true};
 }
 
 auto DomainSession::Reflection() noexcept -> editor_framework::ReflectionContext* {

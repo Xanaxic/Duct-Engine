@@ -85,7 +85,7 @@ constexpr Description kLights[]{
 };
 constexpr Description kEnvironment[]{
     {"Sky", "duct.command.create.environment.sky", true},
-    {"Reflection Probe", "duct.command.create.environment.reflection_probe", true},
+    {"Reflection Probe", "duct.command.create.environment.reflection_probe"},
 };
 constexpr Description kCreateItems[]{
     {"Empty Entity", "duct.command.create.empty"},
@@ -95,7 +95,7 @@ constexpr Description kCreateItems[]{
     {"Light", {}, false, kLights},
     {"Camera", "duct.command.create.camera", true},
     kSeparator,
-    {"Environment", {}, true, kEnvironment},
+    {"Environment", {}, false, kEnvironment},
     {"Audio Source", "duct.command.create.audio_source", true},
     {"Prefab Instance…", "duct.command.create.prefab_instance", true},
 };
@@ -226,13 +226,15 @@ constexpr Description kViewMenuEntries[]{
     {"Fullscreen Viewport", "duct.command.view.fullscreen", true},
 };
 constexpr Description kLightingItems[]{
-    {"Bake", "duct.command.scene.lighting.bake", true},
+    {"Bake", "duct.command.scene.lighting.bake"},
+    {"Cancel Bake", "duct.command.scene.lighting.cancel"},
+    {"Auto Bake", "duct.command.scene.lighting.auto"},
     {"Clear Baked", "duct.command.scene.lighting.clear", true},
 };
 constexpr Description kSceneItems[]{
     {"Scene Settings…", "duct.command.scene.settings", true},
     {"Environment…", "duct.command.scene.environment", true},
-    {"Lighting", {}, true, kLightingItems},
+    {"Lighting", {}, false, kLightingItems},
     kSeparator,
     {"Add Scene…", "duct.command.scene.add", true},
     {"Reload Scene", "duct.command.scene.reload", true},

@@ -1,11 +1,12 @@
 # R3 间接光设计规格
 
-> 状态：R3a第1–4片和B01诊断菜单已实施；第3–4片局部反射数据/资产/采样及相关门禁完成；capture、预滤波及bake/UI不在本批。
-> 2026-10-19，源码基点 `09b790db`；本轮结果与未通过项见§6.5，不代表完整R3a通过。
-> 第3–4片起点为 `59b347ea`，已提交为`09cece28`；验证见§6.7。XB注册表批次已完成（§6.8），不含第5片发布。
+> 状态：R3a第1–5片与第0步性能修正已实施；第5片 capture、GGX、整代预览和事务发布见§6.10。
+> 第6片已按维护者最终A/B规格接入DomainSession自动排队、菜单与烘焙UI；实际截图、帧统计和人工验收仍待完成。
+> 第1–2片历史基点 `09b790db` 及结果见§6.5；第5片起点 `df789d24`（XB之后），2026-10-20；不代表完整R3a人工验收通过。
+> 第3–4片起点为 `59b347ea`，已提交为`09cece28`；验证见§6.7。XB注册表批次已完成（§6.8）；它不含第5片发布，后续实现见§6.10。
 > 上级依据：[样例计划](rendering-sample-scenes-plan.md) §5、§6 R3/R4/R7、R-U8/R-U11，
 > [RF-14D](batch-rf-14-lighting-shadows-gi-sky-spec.md#rf-14d-indirect--reflection-合同)。
-> 保留工作区既有R2人工验收状态改动，不保存场景、不修改其他规格，不引入新依赖；XB按用户授权单独提交，第5片另批。
+> 不保存Sponza场景、不修改其他规格、不引入新外部依赖；XB、benchmark及第0步已分别提交，第5片与编辑器补充仅自查、不提交。
 > §1.3临时shader实验已完成并撤回；本轮正式实现另见§6.5，两者的证据分别保留。
 > §7.1的D01–D16为已裁定的目标行为，不代表已经实现；依赖引入、UI及资源容量准入的剩余阻塞见§7.2。
 
@@ -362,7 +363,7 @@ producer加入，显示实际来源/覆盖/权重，不出现尚未实现的prod
 真实消费者时才插入R4，否则保持R3c后。不得为调序编造consumer。提前的代价是双后端基础建设延后
 lightmap画面；R4不提供求交/AS/RT pipeline，不能承诺光传输自动提速。GTAO仍在R4后另批，未并入R3。
 
-## 6. R3a可执行计划（第1–2片已实施，其余未实施）
+## 6. R3a可执行计划（第1–4片已实施；第5片执行合同见§6.10）
 
 ### 6.1 入口、管理职责与接线位置
 
@@ -393,11 +394,11 @@ lightmap画面；R4不提供求交/AS/RT pipeline，不能承诺光传输自动�
   边缘过渡宽度，以及原探针 `SceneEntityId`；资产本身的稳定身份由现有 `AssetId`/目录登记持有，
   不由路径、内容hash或GPU handle生成。源依赖字段为源Scene的 `AssetId`、既有
   `SourceRevision` 字符串及依赖资产 `AssetId` 列表；本片保持空，第5片冻结输入后填写。
-- 纯数据 `ReflectionProbe`：`capturePosition={0,0,0}`、`boxMin={-1,-1,-1}`、
-  `boxMax={1,1,1}`（均为米制世界坐标，不随实体Transform暗中改变）、`priority=0`、
-  `blendDistance=0.5`米、`reflection`为空资产引用。盒各轴长度须为正，数值有限，capture在盒内，
-  blendDistance非负；0表示硬边界。反射引用为空是NotBaked；显式引用不可加载则传播资产错误。
-  字段直接注册为既有自动属性行，不增加创建入口、控件或烘焙UI。
+- 纯数据 `ReflectionProbe`：`captureOffset={0,0,0}`（米制世界轴偏移）、`priority=0`、
+  `blendDistance=0.5`米、`reflection`为空资产引用。中心为实体世界位置，世界盒各轴边长取
+  LocalToWorld 对应列长度；默认组件不定义独立盒字段，Create 默认 Transform Scale=(10,10,10)。
+  capture=中心+offset；盒有限正长、capture在盒内、blend非负。无效编辑状态跳过该探针，坏资产仍传播错误。
+  reflection 保持普通属性，序列化/引用扫描/clone保留；Inspector projector 排除资产行，仅 Bake Lighting 命令关联。
 - 每view按B02截取8槽；槽内元数据按D02的priority、小体积、稳定Scene身份排序，像素只取
   最高priority覆盖集的前2个。每个局部原始权重为到最近盒面的距离除过渡宽度并clamp，
   局部总覆盖为两者最大权重，按两者原始权重比例分配该覆盖，global取得剩余权重；
@@ -442,11 +443,15 @@ lightmap画面；R4不提供求交/AS/RT pipeline，不能承诺光传输自动�
 
 - **队列**：作者几何/变换/材质/灯/环境/capture覆盖变化（含Undo/Redo/拖动中实际变化）立即将结果
   标Stale，取消旧请求，并让最新输入自动排队；一个文档只保留一个活动请求和一个最新待办，
-  不积累每次鼠标移动的bake。新请求等当前编辑手势结束再冻结输入，拖动期间持续显示Stale/Queued。
+  不积累每次鼠标移动的bake。新请求等当前编辑手势结束再冻结输入，拖动期间只标过期；松手后才冻结输入/排队。
   资产热重载由ProjectAssets发布的相关依赖变化触发同样失效；只移动相机、选择对象不重排队。
-- **依赖闭环**：作者操作先建立正式bake source资产/目标AssetId并关联Scene；烘焙只更新派生产物，
-  不在发布后偷偷回写Scene引用。跟踪真实源依赖，**本次reflection输出、预览进度、无关目录revision
-  不作自身输入**，避免每次发布再次触发自己。已发布diffuse改变可以触发reflection重capture，反向不成立。
+- **依赖闭环**：目标身份与发布引用分开。Bake 是唯一首次关联入口；设置保存意图，最终最新档完成后
+  创建目标并一次发布，等 ProjectAssets 采用且手势结束，以一步 `Bake Lighting` 写入新关联。
+  已关联探针的最终最新档自动发布，引用不变；未关联探针的自动烘焙只有内存预览。
+  关联及其 Undo/Redo 不计源输入序号，不触发过期/排队/取消；完整编辑序号和 Scene dirty 语义不变。
+  SourceRevision 记录冻结时的源内容出处；后续以源输入编辑序号、文档代次/源身份、相关资产locator核对新鲜度，
+  不把派生关联后的完整 Scene 字节误判为烘焙输入变化。
+  本次 reflection 输出、预览进度、无关目录 revision 不作自身输入。已发布 diffuse 可触发反射重捕获，反向不成立。
 - **细化**：固定输入下先低采样，再提高有效采样数至目标；低采样起点/增长档位/目标作为质量profile，
   由首个fixture测收敛/首次预览延迟后给出数值，不捏造本机秒数。每个阶段必须涵盖此请求全部probe、
   六面、mip和metadata；R3b/c扩展为全部受影响probe/lightmap块的完整一致快照。
@@ -467,11 +472,11 @@ lightmap画面；R4不提供求交/AS/RT pipeline，不能承诺光传输自动�
   ProjectAssets一次发布最终资产。取消或失败不改最后已提交包；不逐阶段写大文件、不自动保存Scene。
   项目读写准入不足时可保留未保存预览并报告发布失败，不能假报最终资产已Ready。
 
-**UI状态语义，非UI定稿**：phase=`Idle / Queued / Baking / Uploading / Ready / Cancelled / Failed`；
-预览有效性单独为`NotBaked / Current / Stale`，避免把“旧图可看”和“新任务正在跑”混成一个状态。
-UI需可辨识低采样预览/当前与目标采样数、正在排队/细化、Stale、失败根因及是否最终已保存，
-并能取消/重新启动；这些是展示的信息与行为，**不是批准了这些英文标签、控件数量或位置**。
-开始/取消、失败展开、自动排队时机的可见反馈和debug入口原型必须另展示给用户审批（B01）。
+**B01 已定稿（2026-10-20 维护者完整规格与补充裁定）**：见
+[Scene 反射探针编辑](../reference/editor-ui/scene-tool-panels.md#scene-反射探针编辑)。
+phase 与预览有效性仍分开；Cancelled 只来自用户取消。组件 captureOffset/priority/blendDistance/reflection，
+世界轴盒取 LocalToWorld 列长；reflection 不使用 Hidden，保持普通持久属性，仅由 Inspector projector 排除资产行。
+正式界面不加 HTML 原型、按钮或未规定提示；状态/菜单/线框/图标按已定稿文案与规则实现。
 
 ### 6.4 测试、GPU门禁和人工验收
 
@@ -570,7 +575,7 @@ shader校验、静态访问、固定clang-format、error policy、check_test_edi
 无探针与NotBaked两后端均逐像素0差异；既有8份global/diagnostic字节码保持不变。
 1080p两盒ABBA配对新增GPU均值为Vulkan 0.004397 ms、D3D12 0.004210 ms；本片暂计D11
 预算0.005 ms，不代表完整R3或最坏全屏覆盖成本。CPU wall帧时包含等待，原始上升与计时波动一并记录。
-第5片事务/目录发布尚未实施；其OVR-009资产种类前置已由用户批准的XB注册表批次解除（§6.8），
+第3–4片当时未实施事务/目录发布；第5片现状见§6.10。其OVR-009资产种类前置由用户批准的XB注册表批次解除（§6.8），
 不扩枚举、不借用EnvironmentMap别名；发布链仍留给第5片。验证记录及逐项测试修改理由：
 [第3–4片验证记录](../reference/rendering/r3a-local-reflections-verification.md)。
 
@@ -660,9 +665,10 @@ ReflectionProbe独立种类已注册、未接发布。ManifestDependencyUsage保
 验证记录、完整数值及口径位于`build/verification/asset-kind-registry/verification.md`，
 不入Git；同目录保留原始日志/CSV/补丁。benchmark测量设施单独提交，不混入XB注册表改造。
 
+
 ### 6.9 无已烘焙探针路径与局部绑定缓存（2026-10-20）
 
-第0步独立改动，未提交。Capture在没有组件时跳过提取，NotBaked不组装渲染记录和每view槽；
+第0步独立提交 `cf1cd387`。Capture在没有组件时跳过提取，NotBaked不组装渲染记录和每view槽；
 Environment::Prepare没有Ready候选时不建立局部payload、不上传局部UBO。局部绑定按output、
 已退休frame slot和draw mask缓存；纹理/采样器身份不变不重写13项descriptor，400 B元数据
 逐字节不变不上传（priority的bit-cast值可为NaN，不能用浮点相等判断）。变化输入仍更新，
@@ -675,6 +681,64 @@ D3D12当前均值在该轮旧版样本1.932292–2.080729 ms区间内；跨轮�
 正负变化声称固定节省量，也不将原+0.095 ms当作稳定剩余成本。CPU指标为主线程实际计费工作，
 不是wall帧时间或所有worker总和；完整分组数据与现有测试修改理由见
 `build/verification/r3-indirect-lighting/local-reflection-performance/verification.md`。
+
+### 6.10 第5片及其性能前置（2026-10-20）
+
+顺序固定：XB注册表`b4e7b5ee` → benchmark测量设施`df789d24`（均已提交）→ 第0步性能修正 → 第5片。
+第0步已独立提交 `cf1cd387`；第5片及后续编辑器接线已实施，维护者于2026-10-20亲测后授权分批提交。
+以下按维护者补充合同更新，实施和验证状态见本节末。
+
+- 第0步：没有已烘焙引用时Capture不组装局部列表/每view固定槽；NotBaked不进入冻结渲染列表，显式坏引用仍报错。
+  Prepare跳过局部payload与UBO；按view/退休frame slot/draw mask复用绑定，同一输入跨帧不重写13项descriptor。
+  纹理/采样器身份或元数据改变必须更新，不能仅按mask命中就继续读旧数据。双后端同EXE CPU-work ABBA及global-only零像素差异验证；与59b347ea工作时长记录比较。
+- 第5片：CommandStack真实变更边界补编辑序号（合并拖动、取消回滚、Undo/Redo、失败残留），选择与相机不增加。
+  owner克隆作者world，lease不可变的已驻留mesh/material/texture/environment版本，复用GPU驻留；失败不启动。
+  rendering正式Forward六面90°、tonemap前线性HDR capture/readback；GPU runtime ticket/token负责完成与取消退休，不调用测试helper。
+  render_assets共用CPU GGX渐进预滤波，低样本先完成全部probe/六面/mip，再整快照细化；不把依赖N的Hammersley误作前缀，使用共享jobs预算。
+  editor-app产品协调者管理§6.3独立phase/有效性、取消/过期/失败保留完整快照、帧边界换代及GPU退休；通过WriteSession/ProjectAssets最终一次发布reflection_probe，补稳定发布身份及源依赖。
+  编辑器补充批次已接DomainSession自动排队/菜单，测试和出图入口继续驱动同一真实产品服务。
+  首次烘焙按2026-10-20用户裁定：烘焙目标身份与已发布reflection引用分开；目标由作者操作建立并与Scene关联，
+  产物完成后由明确的作者操作关联结果，协调者发布不回写Scene。原reflection指定缺失/损坏资产仍报错；
+  不把已登记但尚未产出的目标伪装成可加载反射或改写该错误合同。
+- Sponza出图入口按程序放柱廊/中庭两个盒并烘焙，不保存场景；interior/atrium × Normal/Indirect Lighting × 两后端。
+  1080p/1440p/4K测最坏覆盖GPU成本、记D11；另记录首个完整预览/最终细化延迟、峰值CPU/VRAM、取消延迟和viewport影响。
+- B01按维护者最终A/B规格实现；真实编辑器截图与维护者手动验收独立于自动门禁。
+  第5片测试和门禁沿§6.4第3–5行；已有测试修改逐项解释，验证记录仅进build/verification，不进reference。
+
+
+**第5片实施和验证。** 正式 HDR capture/readback 位于 rendering；RHI API 10 提供录制期 copy
+和退休后非阻塞 read，原 setup read 不变。共享 jobs 每档重算完整 GGX cube；默认 128²，
+16→64→256 samples；支持 256²测量。editor-app 的 LightingBake 独立拥有 phase、预览有效性和
+最后完整结果是否已保存；显式 pending、取消/失败、旧 CPU/GPU 结果拦截、整代换图和 token 退休
+均走真实 Forward。临时资源路径使用进程内请求 scope，多个 owner 不共享版本身份。
+
+发布源为独立 `.ductbake` schema 1 recipe 与 `.ductmeta` root UUID，关联 sourceScene/probeId；
+最终用 `duct.reflection-bake.v1` / portable / DRFL:1，通过一次 WriteSession 写入全部 recipe、sidecar、
+DRFL 和数据库，再由 ProjectAssets 采用。SourceRevision 取实际作者文档快照；sourceAssets 记录真实依赖，
+recipe 记录相应发布 locator。输出自身与无关 catalog revision 不触发失效。Scene.reflection 保持不变，
+首次关联结果留给明确作者命令；未发布目标不当作可加载反射。
+
+Sponza interior/atrium × normal/indirect-only × 双后端共8图已出并自查；没有保存场景。
+Debug必需验证下128²首个完整预览：Vulkan 2.078–3.381 s，D3D12 7.238–11.288 s；
+最终分别12.674–13.983 s、17.548–21.881 s。完整CPU/VRAM、取消和双view帧时记录在
+`build/verification/r3-indirect-lighting/reflection-bake/verification.md`。该配置首次上传有秒级卡顿，
+D3D12包含GPU-based validation，不作为Release等待时间或正式Editor手感验收。
+
+D11同EXE ABBA使用真实256²/9mip产物、两盒覆盖全部模型几何且每片元采2局部+全局，固定600帧路线，
+1080p/1440p/4K两后端成对测量。整帧新增均值：Vulkan 0.030816/0.046504/0.085394 ms，
+D3D12 0.003068/0.015728/0.018003 ms；后者被其他pass波动抵消，scene_color新增为
+0.033771/0.047949/0.078048 ms。综合整帧和scene_color各自均值/P99，R3a稳态保守计入
+**0.06/0.20/0.15 ms**，替代第3–4片简单fixture的暂记0.005 ms，不重复相加；不是100%屏幕填充保证。
+
+第5片原型已由维护者A/B规格替代，不作为当前UI证据。DomainSession现拥有LightingBake，
+按ProjectAssets Poll/采用→作者变更Observe→frame offer/capture→提交前有效性检查→
+原生token FinishFrame→EndFrame接线；关闭时先退休bake再销毁服务。自动只发布已关联探针，
+手动保存意图在完整产物采用后通过一次Bake Lighting命令关联新引用；该命令及Undo/Redo不改变源输入序号。
+组件字段、世界盒与captureOffset、标记、Inspector、菜单和状态栏的最终合同见
+`docs/reference/editor-ui/scene-tool-panels.md`。当前A/B验证记录在
+`build/verification/r3-indirect-lighting/editor-reflection-probes/verification.md`。Linux GCC15.2的Editor/Vulkan构建、454项相关测试与29项shader校验已通过；正式Editor捕获补齐CaptureOutput协商和SceneWithUiComposite帧身份，六面读回/退休保留双后端Forward回归覆盖。维护者已亲测本轮编辑器交互，要求撤掉焦点、自动点击和截图测试并收尾提交；不再补跑窗口验收。实际Editor帧统计未补测；Inspector改版作为后续独立工作，当前样稿尚未实施。
+前述Debug数值和D11记录属于第5片原实现，不作为A1/A2修正后的等待时间结论。
+构建、单元、双后端Forward及逐项测试修改理由在各自验证目录；不提交一次性日志。
 
 ## 7. 决定、剩余阻塞与依赖评估
 
@@ -692,7 +756,7 @@ D3D12当前均值在该轮旧版样本1.932292–2.080729 ms区间内；跨轮�
 | D08 资产/Git | **已裁定**：元数据/小fixture进Git，大可重建产物用另批准工件存储；无服务则本地bake | Sponza原图/产物始终不进Git；不擅自部署服务 |
 | D09 lightmap | **已裁定**：沿AHD方向做fixture误差对照；xatlas仅为待引入候选 | 方向编码对照通过才定数值格式；UV依赖B04，非R3a前置 |
 | D10 能量/capture | **已裁定**：明确HDRI sun与analytic sun归属，做重复计光负测；真实Forward capture冻结已发布输入并排除自身局部反射/UI | 当前HDRI太阳重复程度未量化，不能据本次截图宣称重复已修；本轮不改光照入口 |
-| D11 预算 | **已裁定**：新增总上限1/1.5/3ms（1080p/1440p/4K）；第3–4片1080p两盒暂计0.005ms，见§6.7 | 不含AO/DDGI更新；其余producer、覆盖场景及分辨率仍待累计测量，超标先调查 |
+| D11 预算 | **已裁定**：新增总上限1/1.5/3ms（1080p/1440p/4K）；第3–5片最坏重叠保守计0.06/0.20/0.15ms，见§6.10 | 不含AO/DDGI更新；后续producer仍须累计计入；最坏探针重叠测量不冒称全屏填充上界，超标先调查 |
 | D12 预览/发布 | **已裁定，按用户修改**：后台低采样→逐步细化、完整快照、改动失效自动排队 | §6.3明确取消/过期/发布/资源退出；UI另审，不保留旧的“先只做显式bake”建议 |
 | D13 调试视图 | **已裁定**：R3a两入口共语义；off/indirect-only/AO-only，producer随真实实现加入 | UI入口/布局B01；不能以临时shader实验代替实现 |
 | D14 R4顺序 | **已裁定**：不挡R3b；确认R3c真实compute消费者才提前到R3c前 | 否则R3c后；不等于已具RT/追踪能力 |
@@ -703,7 +767,7 @@ D3D12当前均值在该轮旧版样本1.932292–2.080729 ms区间内；跨轮�
 
 | 项 | 还需要什么 / 谁决定 | 阻塞的工作 |
 |---|---|---|
-| **B01 UI** | **诊断菜单已裁定**：沿ViewportText；SHADING（Lit / Wireframe）、LIGHTING（Direct Lighting / Indirect Lighting / Ambient Occlusion）。标题不可交互；按钮状态保持现状。反射体积创建/范围/capture、渐进进度/失效/取消/错误的UI仍需原型审批 | 未裁定的局部反射/bake UI；本轮可实施诊断菜单 |
+| **B01 UI** | **诊断菜单已裁定**：沿ViewportText；SHADING（Lit / Wireframe）、LIGHTING（Direct Lighting / Indirect Lighting / Ambient Occlusion）。标题不可交互；按钮状态保持现状。反射体积创建/范围、渐进进度/失效/取消/错误及结果关联已于2026-10-20定稿，见§6.3与Scene反射探针编辑；正式实现/门禁进行中 | 第6片局部反射/bake UI实现；已实现的诊断菜单保持不变 |
 | **B02 静态资源profile** | **已裁定**：K=8个每view候选槽；超限按优先级→离相机距离→稳定SceneEntityId确定性选前K个，诊断实际候选数和上限；作者编辑只警告、不拒绝，其他view不受影响 | 第3–4片执行此合同，设备profile仍按下表准入；验收状态见§6.7 |
 | **B03 Embree引入** | 用户另批准版本、features/tasking、动态/静态部署及可接受体积；评估结果见§7.3 | R3b/共用CPU baker的库接入；不挡R3a的raster/CPU预滤波 |
 | **B04 UV依赖** | R3c前核对并批准xatlas或替代；定UV映射/真实mesh格式/重导入合同 | R3c；不挡R3a/R3b |

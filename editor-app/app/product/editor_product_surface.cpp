@@ -1,4 +1,5 @@
 #include "editor-app/app/product/editor_product_surface.h"
+#include "editor-app/app/product/editor_lighting_bake.h"
 #include "editor-app/app/product/editor_profiler_model.h"
 #include "editor-app/app/render/editor_asset_thumbnails.h"
 #include "editor_project_assets.h"
@@ -607,7 +608,8 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
                                  const ProductTypography& typography, const ProductPalette& palette,
                                  ui_runtime::LayoutScale layoutScale,
                                  std::string_view operationFeedback,
-                                 std::string_view assetDiagnostic) -> Result<void> {
+                                 std::string_view assetDiagnostic, const LightingBake* lighting)
+    -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(rect)) {
         return Result<void>::Ok();
     }
@@ -623,12 +625,24 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
     } else if (activePage == WorkspacePage::Profiler) {
         workspace = "Workspace: Profiler";
     }
-    const std::array left{StatusBarSegmentModel{.stableId = "status.selection",
-                                                .label = selected,
-                                                .tone = StatusBarTextTone::Secondary},
-                          StatusBarSegmentModel{.stableId = "status.tool",
-                                                .label = tool,
-                                                .tone = StatusBarTextTone::Muted}};
+    std::vector left{StatusBarSegmentModel{.stableId = "status.selection",
+                                           .label = selected,
+                                           .tone = StatusBarTextTone::Secondary},
+                     StatusBarSegmentModel{.stableId = "status.tool",
+                                           .label = tool,
+                                           .tone = StatusBarTextTone::Muted}};
+    std::string lightingLabel;
+    if (lighting) {
+        const auto text = lighting->StatusText();
+        if (!text.empty()) {
+            lightingLabel = "Lighting: " + text;
+            left.push_back({.stableId = "status.lighting",
+                            .label = lightingLabel,
+                            .tone = lighting->ActivityText().empty()
+                                        ? StatusBarTextTone::Muted
+                                        : StatusBarTextTone::Secondary});
+        }
+    }
     const std::array right{StatusBarSegmentModel{.stableId = "status.document",
                                                  .label = frame.activeDocumentName,
                                                  .tone = StatusBarTextTone::Standard},
@@ -1084,13 +1098,18 @@ struct ProductSurface::Impl {
         if (const auto* key = desc.domain->SceneEdit().ActiveInspectorKey()) {
             editingProperty = *key;
         }
-        DUCT_TRY_ASSIGN(auto inspector,
-                        InspectorProjection::Project({.sceneWorld = displayedWorld,
-                                                      .reflection = desc.domain->Reflection(),
-                                                      .frame = desc.frame,
-                                                      .uiState = &state.inspector,
-                                                      .editingProperty = editingProperty,
-                                                      .readOnly = sceneReadOnly}));
+        DUCT_TRY_ASSIGN(auto inspector, InspectorProjection::Project(
+                                            {.sceneWorld = displayedWorld,
+                                             .reflection = desc.domain->Reflection(),
+                                             .frame = desc.frame,
+                                             .uiState = &state.inspector,
+                                             .editingProperty = editingProperty,
+                                             .readOnly = sceneReadOnly,
+                                             .reflectionStatus = [domain = desc.domain](auto id) {
+                                                 return domain->Lighting()
+                                                            ? domain->Lighting()->ProbeText(id)
+                                                            : std::string{"Not baked"};
+                                             }}));
         next.inspector.emplace(std::move(inspector));
         const auto& assets = desc.domain->ProjectAssets();
         assetUnavailableReason = std::string(assets.Diagnostic());
@@ -1391,6 +1410,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             menuModel.importAsset = {.executable = true};
     }
     menuModel.statsOverlay = impl_->state.statsOverlay;
+    menuModel.autoBake = !desc.domain->Lighting() || desc.domain->Lighting()->AutoBake();
     menuModel.viewportIcons =
         desc.domain->Viewport().IconsVisible(desc.domain->Viewport().DisplayActiveSlot());
     for (const auto& chip : chromeInteractions.menus) {
@@ -1800,9 +1820,15 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         DUCT_TRY(DrawUnavailable(canvas, ToDguiRect(layout.workspace), reason,
                                  desc.style->typography, palette, layoutScale));
     }
+    if (auto* lighting = desc.domain->Lighting()) {
+        auto feedback = lighting->TakeFeedback();
+        if (!feedback.empty())
+            impl_->assetBrowserSession.Feedback() = std::move(feedback);
+    }
     DUCT_TRY(DrawStatusBar(canvas, ToDguiRect(layout.statusBar), desc.frame,
                            impl_->state.activePage, desc.style->typography, palette, layoutScale,
-                           impl_->assetBrowserSession.Feedback(), impl_->assetUnavailableReason));
+                           impl_->assetBrowserSession.Feedback(), impl_->assetUnavailableReason,
+                           desc.domain->Lighting()));
     if (width >= 1.0F && height >= 1.0F) {
         DUCT_TRY(canvas.AddRect({rootOrigin.x + 0.5F, rootOrigin.y + 0.5F},
                                 {rootOrigin.x + width - 0.5F, rootOrigin.y + height - 0.5F},

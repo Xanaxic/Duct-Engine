@@ -16,6 +16,7 @@
 #include "editor-app/app/product/projection/editor_scene_controls_projector.h"
 #include "editor-app/app/product/projection/editor_scene_projector.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/editor_workbench.h"
 #include "editor-app/app/workspace/editor_scene_pane_frame_context.h"
 #include "editor-app/app/workspace/editor_scene_pane_providers.h"
@@ -38,6 +39,7 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
@@ -305,8 +307,9 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
         auto dguiFrame = dgui::test::BeginFrame(dguiRuntime, fixture.ui);
         ASSERT_TRUE(dguiFrame.IsOk()) << dguiFrame.GetError().Message();
         observedTarget.reset();
-        if (!observeTarget.empty())
+        if (!observeTarget.empty()) {
             ASSERT_TRUE(dguiFrame.Unwrap().ObserveSemanticTarget(observeTarget).IsOk());
+        }
         auto begun = workbench.BeginFrame(engine, {.dguiFrame = &dguiFrame.Unwrap(),
                                                    .theme = &fixture.theme,
                                                    .scenePreview = TestScenePreview()});
@@ -678,6 +681,25 @@ class EditorPlayInputTest : public EditorPlayInputHarness,
 class EditorPlaySourceTest : public EditorPlayInputHarness,
                              public ::testing::WithParamInterface<bool> {};
 
+TEST_F(EditorPlayInputHarness, BakeRequiresStopPlayForASavedSceneWithProbes) {
+    const auto entity = worlds.mainWorld.sceneWorld.CreateEntity();
+    ASSERT_TRUE(entity.IsOk());
+    ASSERT_TRUE(
+        worlds.mainWorld.world.AddComponent<scene::ReflectionProbe>(entity.Unwrap()).IsOk());
+    auto* document =
+        dynamic_cast<SceneDocument*>(workbench.Domain().Documents().GetActiveDocument());
+    ASSERT_NE(document, nullptr);
+    ASSERT_TRUE(document->SaveAs(directory->Subpath("Content/Lighting.ductscene")).IsOk());
+    ASSERT_TRUE(document->SourcePath().has_value());
+    EXPECT_TRUE(workbench.Domain().BakeAvailability().executable);
+    Enter(PlayMode::Play);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_EQ(workbench.Domain().BakeAvailability().reason, "Stop Play first");
+    ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
+    ApplySessionBoundary();
+    EXPECT_TRUE(workbench.Domain().BakeAvailability().executable);
+}
+
 TEST_F(EditorPlayInputHarness, ProfilerPassNameClickReachesStatisticsThroughProductInput) {
     ClickTarget("editor.global_toolbar.workspace.profiler");
     for (std::uint64_t serial = 1; serial <= 3; ++serial) {
@@ -687,7 +709,8 @@ TEST_F(EditorPlayInputHarness, ProfilerPassNameClickReachesStatisticsThroughProd
                              .frameSerial = serial,
                              .frameGpuNs = 150'000,
                              .passes = {{"scene_color/editor.viewport.0", 1'000, 70'000,
-                                         duct::profiler::Owner::Scene, "Scene color"}}};
+                                         duct::profiler::Owner::Scene, "Scene color"}},
+                             .gpuStartCpuNs = {}};
         RunFrame(true);
     }
     ClickTarget("profiler.pause");
@@ -1000,17 +1023,20 @@ TEST_F(EditorPlayInputTest, NonActiveNavigationUsesItsOwnActionsDuringEitherSess
             const auto moved =
                 std::get<render_runtime::ViewExternalCamera>(preparedViews[1].camera).view;
             EXPECT_NE(moved.cameraPosition, second.cameraPosition);
-            if (projection == "Perspective")
+            if (projection == "Perspective") {
                 EXPECT_NE(moved.viewMatrix.TryDecompose().Unwrap().rotation,
                           second.viewMatrix.TryDecompose().Unwrap().rotation);
-            if (projection == "Top")
+            }
+            if (projection == "Top") {
                 EXPECT_FLOAT_EQ(moved.cameraPosition.y, second.cameraPosition.y);
+            }
             EXPECT_EQ(CameraPosition(), first.cameraPosition);
             EXPECT_EQ(std::get<render_runtime::ViewExternalCamera>(preparedViews[0].camera)
                           .view.viewMatrix,
                       first.viewMatrix);
-            if (mode == PlayMode::Play)
+            if (mode == PlayMode::Play) {
                 EXPECT_EQ(workbench.PlayActiveOutputId(), preparedViews[0].outputId);
+            }
             button.type = platform::EventType::MouseButtonUp;
             Queue(button);
             key.type = platform::EventType::KeyUp;
@@ -1212,8 +1238,9 @@ TEST_P(EditorPlayInputTest, CaptureTeardownRestoresPointerThenReleasesButtonsAnd
     const auto lateRelease = workbench.HandleEvent(engine, button);
     ASSERT_TRUE(lateRelease.IsOk());
     EXPECT_EQ(lateRelease.Unwrap().disposition, app::EventDisposition::Consumed);
-    if (GetParam() != GameInputReleaseTrigger::FocusLoss)
+    if (GetParam() != GameInputReleaseTrigger::FocusLoss) {
         EXPECT_FALSE(lateRelease.Unwrap().deliverToUi);
+    }
     ApplySessionBoundary();
     EXPECT_EQ(engine.playWorld.has_value(), GetParam() != GameInputReleaseTrigger::Stop);
 }
@@ -1274,8 +1301,9 @@ TEST_F(EditorPlayInputTest, SpectatorAndRmbApplyTheSameMouseTravelOnceAcrossFram
         for (int event = 0; event < 4; ++event)
             Queue(motion);
         RunFrame(true);
-        if (frame == 0)
+        if (frame == 0) {
             EXPECT_NE(cameraRotation(), rmbBefore);
+        }
     }
     const auto rmbAfter = cameraRotation();
     Key(platform::KeyCode::W, false);
@@ -2793,7 +2821,8 @@ class EditorCommandMenusTest : public EditorProductPathTest {
                                           .chrome = &chrome,
                                           .managedWindows = &managedWindow,
                                           .services = &services,
-                                          .settings = &settings});
+                                          .settings = &settings,
+                                          .requestPlayMode = {}});
         ASSERT_TRUE(committed.IsOk()) << committed.GetError().Message();
         auto published = surface->PublishInputFocus(inputSession, dguiRuntime.InputObservations(),
                                                     managedWindow, window->Id());
@@ -3101,6 +3130,48 @@ TEST_F(EditorCommandMenusTest, LightIconAndDirectionArrowTrackTheRenderedWorldAn
     }
 }
 
+TEST_F(EditorCommandMenusTest, ReflectionProbeBoxTracksSceneProjectionWhileCameraRotates) {
+    viewportTextureAvailable = true;
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    auto probe = world.AddComponent<scene::ReflectionProbe>(entity);
+    ASSERT_TRUE(probe.IsOk()) << probe.GetError().Message();
+    probe.Unwrap().get().blendDistance = 0;
+    ASSERT_TRUE(
+        sceneWorld.SetTransform(entity, {.position = {1, .8F, 0}, .scale = {2, 2, 2}}).IsOk());
+    scene::ComputeWorldTransforms transforms(world);
+    transforms.OnUpdate();
+    SelectContextEntities(std::array{entity});
+    for (const auto [yaw, pitch] :
+         {std::pair{-.2F, .05F}, std::pair{.15F, -.1F}, std::pair{0.0F, .1F}}) {
+        SCOPED_TRACE(::testing::Message() << "yaw=" << yaw << " pitch=" << pitch);
+        auto camera = domain.Viewport().Camera(0);
+        camera.position = {0, 1, 12};
+        camera.yawRadians = yaw;
+        camera.pitchRadians = pitch;
+        ASSERT_TRUE(domain.Viewport().SetCamera(0, camera).IsOk());
+        RunProductFrame();
+        HoverProductTarget("editor.scene_viewport.layout");
+        const auto* native = ImGui::GetCurrentContext()->HoveredWindow;
+        ASSERT_NE(native, nullptr);
+        const auto imageRect = domain.Viewport().Pane(0)->geometry.imageRect;
+        for (unsigned i = 0; i < 8; ++i) {
+            SCOPED_TRACE(i);
+            // Known authored box corners, projected through the established scene camera path.
+            const auto expected =
+                ContextPointer({i & 1 ? 2.0F : 0.0F, i & 2 ? 1.8F : -.2F, i & 4 ? 1.0F : -1.0F});
+            ASSERT_TRUE(dgui::ContainsPoint(imageRect, expected));
+            bool drawn = false;
+            for (const auto& vertex : native->DrawList->VtxBuffer) {
+                if ((vertex.col >> 24) != 0 && std::abs(vertex.pos.x - expected.x) < 2 &&
+                    std::abs(vertex.pos.y - expected.y) < 2)
+                    drawn = true;
+            }
+            EXPECT_TRUE(drawn) << "Missing box corner at scene pixel " << expected.x << ", "
+                               << expected.y;
+        }
+    }
+}
+
 TEST_F(EditorCommandMenusTest, ViewportContextOnUnselectedObjectReplacesSelection) {
     viewportTextureAvailable = true;
     auto camera = domain.Viewport().ActiveCamera();
@@ -3396,6 +3467,45 @@ TEST_F(EditorCommandMenusTest, ReservedCommandsAreExactlyTheUnregisteredEntries)
         check(std::span{menu, 1});
 }
 
+TEST_F(EditorCommandMenusTest, LightingOrderAndAutoBakeCheckUseExistingCommandProjection) {
+    const auto scene =
+        std::ranges::find(kMainCommandMenus, "Scene", &CommandMenuDescription::label);
+    ASSERT_NE(scene, kMainCommandMenus.end());
+    const auto lighting =
+        std::ranges::find(scene->children, "Lighting", &CommandMenuDescription::label);
+    ASSERT_NE(lighting, scene->children.end());
+    ASSERT_EQ(lighting->children.size(), 4U);
+    EXPECT_EQ(lighting->children[0].label, "Bake");
+    EXPECT_EQ(lighting->children[1].label, "Cancel Bake");
+    EXPECT_EQ(lighting->children[2].label, "Auto Bake");
+    EXPECT_EQ(lighting->children[3].label, "Clear Baked");
+    for (const bool checked : {false, true}) {
+        auto tree = BuildProductMenuCommands(*scene, {.autoBake = checked}, domain.Commands(),
+                                             domain.Bindings(), {.services = &services}, true);
+        ASSERT_TRUE(tree.IsOk());
+        const auto* group = Find(tree.Unwrap(), "Lighting");
+        ASSERT_NE(group, nullptr);
+        ASSERT_EQ(group->children.size(), 4U);
+        const auto& automatic = group->children[2];
+        EXPECT_EQ(automatic.id, "duct.command.scene.lighting.auto");
+        EXPECT_EQ(automatic.checked, std::optional{checked});
+        EXPECT_FALSE(automatic.disabled);
+        EXPECT_TRUE(automatic.shortcut.empty());
+        const auto& clear = group->children[3];
+        EXPECT_EQ(clear.id, "duct.command.scene.lighting.clear");
+        EXPECT_TRUE(clear.disabled);
+    }
+    const auto active = domain.Documents().ActiveDocument();
+    domain.Documents().SetActiveDocument({});
+    const auto command = domain.Commands().Find("duct.command.scene.lighting.auto");
+    ASSERT_TRUE(command.IsOk());
+    const auto unavailable =
+        domain.Commands().CanExecute(command.Unwrap(), {.services = &services});
+    ASSERT_TRUE(unavailable.IsOk());
+    EXPECT_FALSE(unavailable.Unwrap().executable);
+    domain.Documents().SetActiveDocument(active);
+}
+
 TEST_F(EditorCommandMenusTest, SaveRowShowsCtrlS) {
     auto tree = Build("File");
     ASSERT_TRUE(tree.IsOk()) << tree.GetError().Message();
@@ -3434,8 +3544,9 @@ TEST_F(EditorCommandMenusTest, ImportSlotProjectsAvailabilityAndWorkspaceChord) 
             ASSERT_NE(item, nullptr);
             EXPECT_EQ(item->disabled, !canImport || !interactionEnabled);
             EXPECT_EQ(item->shortcut, "Ctrl+Shift+I");
-            if (item->disabled)
+            if (item->disabled) {
                 EXPECT_FALSE(item->disabledReason.empty());
+            }
         }
     }
 }
@@ -3611,6 +3722,7 @@ TEST_F(EditorCommandMenusTest, SaveRowClickCommitsOneAuthoredSceneSave) {
 
 TEST_F(EditorCommandMenusTest, SceneActionGroupsAreAccessibleInMainAndContextMenus) {
     const std::array cases{std::pair{"Create", "Mesh"},
+                           std::pair{"Create", "Environment"},
                            std::pair{"Object", "Transform"},
                            std::pair{"Object", "Parent"},
                            std::pair{"Viewport Empty", "Create"},
@@ -3638,6 +3750,61 @@ TEST_F(EditorCommandMenusTest, SceneActionGroupsAreAccessibleInMainAndContextMen
         ASSERT_NE(group, nullptr);
         EXPECT_FALSE(group->disabled);
         EXPECT_EQ(group->kind, editor_widgets::CommandMenuItemKind::Group);
+        if (menuLabel == std::string_view{"Viewport Empty"} ||
+            menuLabel == std::string_view{"Hierarchy Empty"}) {
+            const auto environment = std::ranges::find(group->children, "Environment",
+                                                       &editor_widgets::CommandMenuItem::id);
+            ASSERT_NE(environment, group->children.end());
+            EXPECT_FALSE(environment->disabled);
+            EXPECT_EQ(environment->kind, editor_widgets::CommandMenuItemKind::Group);
+        }
+    }
+}
+
+TEST_F(EditorCommandMenusTest, ReflectionProbeIsReachableThroughCreateEnvironmentMenu) {
+    ASSERT_EQ(sceneWorld.EntityCount(), 0U);
+    RunProductFrame();
+    ClickProductTarget("editor.product.main_menu.Create.popup.trigger");
+    HoverProductTarget("editor.product.main_menu.Create.popup.item.Environment");
+    ClickProductTarget("editor.product.main_menu.Create.popup.group.Environment.item."
+                       "duct.command.create.environment.reflection_probe");
+    ASSERT_EQ(sceneWorld.EntityCount(), 1U);
+    const auto& selection = domain.EditContext().selection;
+    ASSERT_TRUE(selection.primary.has_value());
+    EXPECT_NE(world.TryGetComponent<scene::ReflectionProbe>(*selection.primary), nullptr);
+    const auto probe = *selection.primary;
+    const auto id = *sceneWorld.GetSceneId(probe);
+    ASSERT_TRUE(sceneWorld.SetName(probe, "Courtyard").IsOk());
+    for (const bool hasLight : {false, true}) {
+        SCOPED_TRACE(hasLight);
+        if (hasLight)
+            ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(probe).IsOk());
+        auto snapshot = CaptureProductFrameSnapshot(domain).Unwrap();
+        const HierarchyUiState state;
+        auto hierarchy = HierarchyProjection::Project(
+            {.sceneWorld = &sceneWorld, .frame = snapshot.View(), .uiState = &state});
+        ASSERT_TRUE(hierarchy.IsOk()) << hierarchy.GetError().Message();
+        bool found = false;
+        for (const auto& row : hierarchy.Unwrap().Model().rows) {
+            if (hierarchy.Unwrap().Resolve(row.key).Unwrap().entity == id) {
+                found = true;
+                EXPECT_EQ(row.kind, hasLight ? hierarchy::RowKind::Light
+                                             : hierarchy::RowKind::ReflectionProbe);
+            }
+        }
+        ASSERT_TRUE(found);
+        HoverProductTarget(HierarchyTarget(probe));
+        const auto* native = ImGui::GetCurrentContext()->HoveredWindow;
+        ASSERT_NE(native, nullptr);
+        const auto icon = fixture.icons
+                              .Icon(hasLight ? ui_theme::EditorIconRole::EditorLight
+                                             : ui_theme::EditorIconRole::EditorReflectionProbe)
+                              .Unwrap();
+        const auto drawn = dgui::test::FindWindowIconRect(
+            native->Name, {icon.uv.u0, icon.uv.v0, icon.uv.u1, icon.uv.v1});
+        ASSERT_TRUE(drawn.has_value()) << "Hierarchy must draw the component identity SVG";
+        EXPECT_FLOAT_EQ(drawn->Width(), 15);
+        EXPECT_FLOAT_EQ(drawn->Height(), 15);
     }
 }
 

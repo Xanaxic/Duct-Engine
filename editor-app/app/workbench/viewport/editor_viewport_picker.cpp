@@ -14,6 +14,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_visibility.h"
@@ -23,6 +24,7 @@
 #include "engine/ui/editor_documents/scene_entity_selection.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -160,6 +162,11 @@ auto FrameViewportScene(ViewportController& viewport, const scene::World& world,
                 entityBounds = math::TransformAABB(transform->matrix, mesh->get().GetBoundingBox());
             }
         }
+        if (const auto* probe = world.GetWorld().TryGetComponent<scene::ReflectionProbe>(entity)) {
+            const auto volume = scene::ComputeReflectionProbeVolume(*probe, *transform);
+            if (volume.invalid == scene::ReflectionProbeInvalidReason::None)
+                entityBounds = volume.bounds;
+        }
         bounds = bounds.has_value() ? math::Union(*bounds, entityBounds) : entityBounds;
     }
     if (!bounds.has_value()) {
@@ -232,39 +239,49 @@ auto ViewportToolDrawsGizmo(std::string_view toolName) noexcept -> bool {
     return toolName == "translate" || toolName == "rotate" || toolName == "scale";
 }
 
-auto ProjectViewportLightIcons(
+auto ProjectViewportEntityMarkers(
     const scene::World& world, const math::float4x4& viewProjection, dgui::Rect imageRect,
     float iconScale, const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden,
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked)
-    -> std::vector<ViewportLightIcon> {
-    std::vector<ViewportLightIcon> icons;
+    -> std::vector<ViewportEntityMarker> {
+    std::vector<ViewportEntityMarker> icons;
+    const auto append = [&](ecs::EntityHandle entity, math::float3 position,
+                            ViewportEntityMarkerKind kind,
+                            std::optional<ViewportMarkerLight> light) {
+        const auto id = world.GetSceneId(entity);
+        if (!id || (hidden && hidden->contains(*id)))
+            return;
+        const auto clip = viewProjection * math::float4{position.x, position.y, position.z, 1};
+        if (!math::IsFinite(clip) || clip.w <= math::kEpsilon || clip.z < 0 || clip.z > clip.w ||
+            std::abs(clip.x) > clip.w || std::abs(clip.y) > clip.w)
+            return;
+        const auto screen = math::TryProjectWorldToScreen(position, viewProjection,
+                                                          imageRect.Width(), imageRect.Height())
+                                .Unwrap();
+        const dgui::Vec2 center{imageRect.min.x + screen.x, imageRect.min.y + screen.y};
+        const float halfSize = 18 * iconScale, halfHitSize = 20 * iconScale;
+        icons.push_back({.entityId = *id,
+                         .worldPosition = position,
+                         .kind = kind,
+                         .light = light,
+                         .rect = {{center.x - halfSize, center.y - halfSize},
+                                  {center.x + halfSize, center.y + halfSize}},
+                         .hitRect = {{center.x - halfHitSize, center.y - halfHitSize},
+                                     {center.x + halfHitSize, center.y + halfHitSize}},
+                         .depth = clip.z / clip.w,
+                         .selectable = !locked || !locked->contains(*id)});
+    };
     world.GetWorld().ForEachEntityWith<const scene::DirectionalLight, const scene::LocalToWorld>(
         [&](ecs::EntityHandle entity, const scene::DirectionalLight& light,
             const scene::LocalToWorld& transform) {
-            const auto id = world.GetSceneId(entity);
-            if (!id || (hidden && hidden->contains(*id)))
-                return;
-            const auto position = TransformPoint(transform.matrix, {});
-            const auto clip = viewProjection * math::float4{position.x, position.y, position.z, 1};
-            if (!math::IsFinite(clip) || clip.w <= math::kEpsilon || clip.z < 0 ||
-                clip.z > clip.w || std::abs(clip.x) > clip.w || std::abs(clip.y) > clip.w)
-                return;
-            const auto screen = math::TryProjectWorldToScreen(position, viewProjection,
-                                                              imageRect.Width(), imageRect.Height())
-                                    .Unwrap();
-            const dgui::Vec2 center{imageRect.min.x + screen.x, imageRect.min.y + screen.y};
-            const float halfSize = 18 * iconScale;
-            const float halfHitSize = 20 * iconScale;
-            icons.push_back({.entityId = *id,
-                             .worldPosition = position,
-                             .emissionDirection = transform.rotation.RotateVector({0, 0, 1}),
-                             .color = light.color,
-                             .rect = {{center.x - halfSize, center.y - halfSize},
-                                      {center.x + halfSize, center.y + halfSize}},
-                             .hitRect = {{center.x - halfHitSize, center.y - halfHitSize},
-                                         {center.x + halfHitSize, center.y + halfHitSize}},
-                             .depth = clip.z / clip.w,
-                             .selectable = !locked || !locked->contains(*id)});
+            append(entity, TransformPoint(transform.matrix, {}), ViewportEntityMarkerKind::Light,
+                   ViewportMarkerLight{transform.rotation.RotateVector({0, 0, 1}), light.color});
+        });
+    world.GetWorld().ForEachEntityWith<const scene::ReflectionProbe, const scene::LocalToWorld>(
+        [&](ecs::EntityHandle entity, const scene::ReflectionProbe& probe,
+            const scene::LocalToWorld& transform) {
+            append(entity, scene::ComputeReflectionProbeVolume(probe, transform).capturePosition,
+                   ViewportEntityMarkerKind::ReflectionProbe, {});
         });
     std::sort(icons.begin(), icons.end(), [](const auto& a, const auto& b) {
         if (a.depth != b.depth)
@@ -275,13 +292,52 @@ auto ProjectViewportLightIcons(
     return icons;
 }
 
-auto HitViewportLightIcon(std::span<const ViewportLightIcon> icons, dgui::Vec2 pointer) noexcept
-    -> const ViewportLightIcon* {
+auto HitViewportEntityMarker(std::span<const ViewportEntityMarker> icons,
+                             dgui::Vec2 pointer) noexcept -> const ViewportEntityMarker* {
     for (auto it = icons.rbegin(); it != icons.rend(); ++it) {
         if (it->selectable && dgui::ContainsPoint(it->hitRect, pointer))
             return &*it;
     }
     return nullptr;
+}
+
+auto ProjectViewportEdge(math::float3 start, math::float3 end, const math::float4x4& viewProjection,
+                         dgui::Rect imageRect) -> std::optional<std::pair<dgui::Vec2, dgui::Vec2>> {
+    auto a = viewProjection * math::float4{start.x, start.y, start.z, 1};
+    auto b = viewProjection * math::float4{end.x, end.y, end.z, 1};
+    if (!math::IsFinite(a) || !math::IsFinite(b))
+        return {};
+    // Vulkan/D3D clip depth is [0,w]. The positive-w plane protects the divide at the eye.
+    const auto planes = [](math::float4 p) {
+        return std::array{
+            p.z, p.w - math::kEpsilon, p.w - p.z, p.w + p.x, p.w - p.x, p.w + p.y, p.w - p.y};
+    };
+    float begin = 0, endT = 1;
+    const auto pa = planes(a), pb = planes(b);
+    for (std::size_t i = 0; i < pa.size(); ++i) {
+        if (pa[i] < 0 && pb[i] < 0)
+            return {};
+        if ((pa[i] < 0) != (pb[i] < 0)) {
+            const float t = pa[i] / (pa[i] - pb[i]);
+            if (pa[i] < 0)
+                begin = std::max(begin, t);
+            else
+                endT = std::min(endT, t);
+        }
+    }
+    if (begin > endT)
+        return {};
+    const auto delta = b - a;
+    b = a + delta * endT;
+    a = a + delta * begin;
+    if (a.w <= 0 || b.w <= 0)
+        return {};
+    // Match the scene projection's Y-down NDC convention; the projection already flips Y.
+    const auto screen = [&](math::float4 p) {
+        return dgui::Vec2{imageRect.min.x + (p.x / p.w + 1) * .5F * imageRect.Width(),
+                          imageRect.min.y + (p.y / p.w + 1) * .5F * imageRect.Height()};
+    };
+    return std::pair{screen(a), screen(b)};
 }
 
 auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& world,
@@ -310,9 +366,9 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
     if (request.iconsVisible) {
         DUCT_TRY_ASSIGN(const auto viewProjection, request.inverseViewProjection.TryInverse());
         const auto icons =
-            ProjectViewportLightIcons(world, viewProjection, request.imageRect, request.iconScale,
-                                      request.hidden, request.locked);
-        if (const auto* icon = HitViewportLightIcon(icons, request.pointerScreen)) {
+            ProjectViewportEntityMarkers(world, viewProjection, request.imageRect,
+                                         request.iconScale, request.hidden, request.locked);
+        if (const auto* icon = HitViewportEntityMarker(icons, request.pointerScreen)) {
             return Result<ViewportPickResult>::Ok(
                 {.hit = ViewportPickHit{.entityId = icon->entityId,
                                         .worldPosition = icon->worldPosition,

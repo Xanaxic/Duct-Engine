@@ -838,6 +838,22 @@
       ]
     },
     {
+      "role": "EditorReflectionProbe",
+      "displayName": "Editor Reflection Probe",
+      "class": "icon",
+      "source": "icons/48/icon-editor-reflection-probe-48-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
       "role": "EditorVolume",
       "displayName": "Editor Volume",
       "class": "icon",

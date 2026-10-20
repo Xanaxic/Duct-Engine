@@ -883,7 +883,9 @@
         "rendering-rhi",
         "render-core",
         "scene",
-        "scene-renderer"
+        "scene-renderer",
+        "gpu-runtime",
+        "render-assets"
       ],
       "depends_on_planned": [
         "gpu-memory",
@@ -1517,6 +1519,8 @@
         "platform",
         "application",
         "render-runtime",
+        "render-assets",
+        "gpu-runtime",
         "render-pipeline-forward",
         "pipeline-cache",
         "editor-framework",
@@ -2420,6 +2424,16 @@
     },
     {
       "from": "render-runtime",
+      "to": "gpu-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "render-assets",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
       "to": "gpu-memory",
       "kind": "depends_on_planned"
     },
@@ -2991,6 +3005,16 @@
     {
       "from": "editor-app",
       "to": "render-runtime",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "render-assets",
+      "kind": "depends_on"
+    },
+    {
+      "from": "editor-app",
+      "to": "gpu-runtime",
       "kind": "depends_on"
     },
     {

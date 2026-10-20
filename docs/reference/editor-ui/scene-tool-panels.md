@@ -139,3 +139,55 @@
 - 删除独立 authored direction 字段，直接更新测试场景；无兼容别名、旧场景读取特例或迁移设施。
 - Inspector 的 Quaternion 以 XYZ 度数编辑，使用 math 现有 intrinsic ZYX 转换；写回及持久化仍为 Quaternion。Color 使用公共 ColorPicker，线性 RGB / HSV 数值允许 HDR，拖动实时预览；Apply 一次撤销，Cancel / Escape / 点击弹层外 / 目标失效恢复原值。颜色事务和旋转事务复用 SceneInteractionSession。
 - Inspector 数值拖动必须由当前窗口的真实命中结果取得编辑权，弹层覆盖的底层行不能仅凭坐标开始编辑；滚轮同样遵守窗口/弹层输入所有权。Intensity、Ambient Strength、Shadow Depth Bias、Shadow Normal Offset 的拖动下限为 0。阴影的 0–4 texels 是调参提示，不把 4 当作硬上限。
+
+
+## Scene 反射探针编辑
+
+- `Create → Environment → Reflection Probe` 在世界原点创建根实体、选中并按 Frame Selected 取景；
+  名称 `Reflection Probe` 按现有 `.001` 规则去重。初始位置零、旋转单位、Scale=(10,10,10)。
+  创建命令冻结身份及名称，Undo/Redo 不重新取相机；主菜单与视口/Hierarchy 空白 Create 共用描述。
+- Transform 决定世界轴对齐盒：中心是世界位置，各轴边长取 LocalToWorld 对应列的长度。
+  盒子与世界轴对齐，旋转不改变盒子朝向；在非均匀缩放的父级下旋转会改变各轴边长。
+  父级和负缩放生效。capture=中心+世界轴米制 Capture Offset，不旋转或缩放 offset。
+  世界边长必须有限且正、capture 在盒内（含边界）、Blend Distance 有限且非负。
+- Inspector `Reflection Probe` 第一行为只读 `Reflection` 状态，其后仅自动行 `Capture Offset`、
+  `Priority`、`Blend Distance`（m，下限0）。资产字段保持普通反射属性以便持久化、引用扫描、clone；
+  projector 按组件类型+字段名隐去 bake-owned reference，不改变 Hidden 的读写合同。
+  只有 `Bake Lighting` 命令直接写关联；Duplicate/Paste 清空该派生引用，Play clone 保留已发布引用。
+- Hierarchy 行和 Inspector 身份图标按组件选择：DirectionalLight 优先用 `EditorLight`，
+  其次 ReflectionProbe 用维护者提供的 `EditorReflectionProbe` SVG，其余用 `EditorObject`；
+  重命名不改变图标。探针采用维护者于 2026-10-20 批准的实心球＋负形高光设计，
+  Hierarchy、Inspector、视口共用 `icon-editor-reflection-probe-48-filled.svg`，方向光图形保持不变。
+- 视口复用 ViewportEntityMarker：Light/ReflectionProbe 同表远到近、同深度 SceneEntityId 排序，命中最上方。
+  `EditorReflectionProbe` 在 capture 点：36 logical px 绘制、40 px 命中，随 UI Scale；
+  TextSecondary/hover TextPrimary/selected Accent，无底板、无灯色圆点。选择、Shift/Ctrl、右键、tooltip、
+  隐藏/锁定、视图裁剪、Profiler/Play/Simulate 的规则沿用灯。Gizmo 输入和绘制始终最高优先级。
+- 选中外框12棱：1 logical px Accent；blend>0 且内缩后三轴仍为正时加1px TextSecondary 内框。
+  hover 未选中只画 TextSecondary 外框；其他只画图标。盒线→全部图标→Gizmo；
+  齐次近平面裁剪后才投影，不能投影 w≤0；屏幕映射沿用场景的 Y-down 约定，不再次翻转 Y。
+  裁剪到本视图。盒不可拾取，不加填充、文字、手柄或进度。
+  Show→Icons 同时控制图标/盒线，F 使用世界盒。尺寸仅通过 R、Inspector Scale 或父级缩放编辑。
+  探针的 R 缩放手柄沿世界盒轴绘制，直接调整对应 Scale 分量；对象已有旋转也可单轴拉长，
+  不通过剪切世界矩阵实现。World/Local 切换不旋转探针的尺寸手柄；普通对象的变换规则不变。
+- DomainSession 持有 LightingBake。Auto Bake 默认开启、会话内保存；作者编辑/Undo/Redo/相关热重载标过期，
+  手势结束才冻结并排队。选择、相机、切页不触发；开场景不自动烘焙。关闭 Auto Bake 后只标过期。
+  无探针或全部无效不发任务，无效原因按实体记录，其余探针继续；坏资产按原错误合同报告。
+- 最终最新档自动发布已关联探针，引用不变、Scene 不自动保存；未关联探针自动烘焙仅内存预览。
+  Bake 设置保存意图：最新最终档直接用，正在烘焙不重启，否则立即请求（不受 Auto Bake 开关限制）。
+  新目标路径 `<SceneDir>/<SceneStem>_Lighting/<EntityName>.ductbake`，使用 Asset Browser 现有命名校验与去重。
+  一次事务发布全部有效探针，等 ProjectAssets 采用/AssetId 可解析、且手势结束后，以一步 `Bake Lighting` 关联。
+  无新增关联不加撤销步；关联及其 Undo/Redo 不是烘焙输入。Undo 保留文件，最新预览显示 Not saved。
+  Cancel/关闭场景/切项目清保存意图；Bake 后的作者编辑保留意图，跟随最新请求。
+- Scene→Lighting 顺序：Bake、Cancel Bake、Auto Bake（勾选）、Clear Baked（保持禁用）。无快捷键/右键入口。
+  Bake 按优先级禁用原因：`No reflection probes in this scene`、`Save the scene first`、`Stop Play first`；
+  进行中可用。Cancel Bake 没任务时为 `No bake running`；Auto Bake 有活动 Scene 文档时可用。
+- 每探针状态：无效时仅 `Box size must be positive` / `Capture point outside box` / `Invalid value`；
+  其余按最新发布、最新未存预览、过期结果、无结果依次显示 `Baked` / `Not saved` / `Out of date` / `Not baked`。
+  活动以 ` · ` 追加：`Queued`、`Baking N/M`、`Saving`、`Cancelled`、`Failed`；空闲/完成不追加。
+  Cancelled 只表示用户 Cancel；失败/取消保留最后完整结果，不自动重试，不写黑图/半成品。
+- 状态栏在 status.tool 后加 `Lighting: <文案>`：活动用 Secondary，否则按
+  Not baked > Out of date > Not saved > Baked 取最差的有效探针并用 Muted；无探针或空闲全 Baked 隐藏。
+  消息槽复用 Asset Browser 生命周期：失败 `Lighting bake failed: <根因消息>` 并记 warning 上下文；
+  手动保存完成 `Lighting baked` 并记 info（探针数/样本/cube尺寸/耗时）；用户取消 `Lighting bake cancelled`。
+  自动完成/取消/过期安静。视口不加烘焙信息。
+- Play/Simulate 不取消作者烘焙，Play world 只消费已发布数据，期间标记隐藏、Bake 禁用。

@@ -47,4 +47,21 @@ class CreateDirectionalLightCommand final : public editor_framework::ICommand {
     scene::Transform transform_{};
 };
 
+// Creates a root probe at the origin with a 10m world-axis box.
+class CreateReflectionProbeCommand final : public editor_framework::ICommand {
+  public:
+    CreateReflectionProbeCommand();
+
+    [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }
+
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Label() const -> std::string_view override;
+
+  private:
+    core::SceneEntityId entityId_{};
+    scene::Transform transform_{};
+    std::string initialName_;
+};
+
 } // namespace duct::editor_documents

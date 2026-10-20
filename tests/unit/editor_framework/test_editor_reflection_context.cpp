@@ -84,7 +84,7 @@ TEST(EditorReflectionContext, ReflectionProbeUsesExistingAutomaticPropertyAccess
     auto description = context.Types().GetComponentType(type);
     ASSERT_TRUE(description.IsOk());
     const auto& properties = description.Unwrap().get().properties;
-    ASSERT_EQ(properties.size(), 6U);
+    ASSERT_EQ(properties.size(), 4U);
     ecs::World world;
     const auto entity = world.CreateEntity();
     ASSERT_TRUE(world.AddComponent<scene::ReflectionProbe>(entity).IsOk());

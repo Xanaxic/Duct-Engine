@@ -157,17 +157,7 @@ void OutputLogStore::EnsureActiveChannel(const OutputLogUiState& state) {
         {.stableId = state.activeChannelId, .label = std::move(label), .allChannels = false});
 }
 
-auto OutputLogStore::AppendFormatted(const log::RecentEntry& source) -> Result<void> {
-    if (source.sequence == 0 || source.entry.category.empty() || source.entry.message.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Recent log entries require ordered stable sequences",
-                                 ErrorSubsystem::Editor);
-    }
-    if (!entryStorage_.empty() && source.sequence <= entryStorage_.back().sequence) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Recent log entries require ordered stable sequences",
-                                 ErrorSubsystem::Editor);
-    }
+void OutputLogStore::AppendFormatted(const log::RecentEntry& source) {
     InternChannel(source.entry.category);
     const auto severity = Severity(source.entry.level);
     entryStorage_.push_back({.sequence = source.sequence,
@@ -180,7 +170,6 @@ auto OutputLogStore::AppendFormatted(const log::RecentEntry& source) -> Result<v
                              .detail = FormatDetail(source.entry),
                              .action = OutputLogEntryAction::None});
     stats_.formattedEntries = true;
-    return Result<void>::Ok();
 }
 
 void OutputLogStore::TrimLivePrefix(std::uint64_t firstSequence) {
@@ -299,14 +288,10 @@ void OutputLogStore::BindProjection(const OutputLogUiState& state) {
 
 auto OutputLogStore::ConsumeDelta(const log::RecentDelta& delta, const OutputLogUiState& state,
                                   bool paneOpen) -> Result<void> {
-    if (delta.resetRequired) {
-        entryStorage_.clear();
-        ResetChannels();
-        filterDirty_ = true;
-    } else {
-        TrimLivePrefix(delta.firstSequence);
-    }
-    std::uint64_t previousSequence = entryStorage_.empty() ? 0 : entryStorage_.back().sequence;
+    // Validate the whole delta before changing storage. A rejected entry must not leave
+    // an appended prefix behind the unchanged cursor for the next Sync to replay.
+    std::uint64_t previousSequence =
+        delta.resetRequired || entryStorage_.empty() ? 0 : entryStorage_.back().sequence;
     for (const auto& sourceEntry : delta.entries) {
         if (sourceEntry.sequence == 0 || sourceEntry.sequence >= delta.nextSequence ||
             sourceEntry.sequence <= previousSequence) {
@@ -314,8 +299,22 @@ auto OutputLogStore::ConsumeDelta(const log::RecentDelta& delta, const OutputLog
                                      "Recent log entries require ordered stable sequences",
                                      ErrorSubsystem::Editor);
         }
+        if (sourceEntry.entry.category.empty() || sourceEntry.entry.message.empty()) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Recent log entries require a category and message",
+                                     ErrorSubsystem::Editor);
+        }
         previousSequence = sourceEntry.sequence;
-        DUCT_TRY(AppendFormatted(sourceEntry));
+    }
+    if (delta.resetRequired) {
+        entryStorage_.clear();
+        ResetChannels();
+        filterDirty_ = true;
+    } else {
+        TrimLivePrefix(delta.firstSequence);
+    }
+    for (const auto& sourceEntry : delta.entries) {
+        AppendFormatted(sourceEntry);
     }
     lastSequence_ = delta.nextSequence == 0 ? 0 : delta.nextSequence - 1;
     EnsureActiveChannel(state);
@@ -341,8 +340,9 @@ auto OutputLogStore::ApplySnapshot(const log::RecentSnapshot& source, const Outp
         .resetRequired = true,
     };
     stats_.copiedDelta = true;
-    sourceRevision_.value += 1;
     DUCT_TRY(ConsumeDelta(delta, state, paneOpen));
+    sourceRevision_.value += 1;
+    filterKey_.sourceRevision = sourceRevision_.value;
     paneOpen_ = paneOpen;
     BindProjection(state);
     if (paneOpen) {
@@ -388,8 +388,9 @@ auto OutputLogStore::Sync(const OutputLogUiState& state, bool paneOpen) -> Resul
     if (!sourceUnchanged) {
         const auto delta = log::ReadRecentDelta(lastSequence_);
         stats_.copiedDelta = true;
-        sourceRevision_ = revision;
         DUCT_TRY(ConsumeDelta(delta, state, paneOpen));
+        sourceRevision_ = revision;
+        filterKey_.sourceRevision = revision.value;
     } else {
         EnsureActiveChannel(state);
         RecomputeCounts(state);

@@ -94,7 +94,7 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | Light ▸ Point / Spot | | ○ | |
 | Camera | | ○ | |
 | — | | | |
-| Environment ▸ Sky / Reflection Probe | | ○ | |
+| Environment ▸ Sky / Reflection Probe | | ✓ | |
 | Audio Source | | ○ | |
 | Prefab Instance… | | ○ | |
 
@@ -268,3 +268,14 @@ surface 插槽接入 ProductSurface。重置行提交 ResetWorkspaceIntent，打
 不注册 DomainSession 命令。没有 Workspace owner 时，三个插槽均禁用并显示无工作区原因。
 
 File 的导入行提交 ImportAssetIntent，由 ProductSurface 进入 AssetBrowserSession::QueuePaneAction。
+
+### Scene → Lighting（反射烘焙）
+
+| 项 | 状态 | 命令 |
+|---|---|---|
+| Bake | ✓ | duct.command.scene.lighting.bake |
+| Cancel Bake | ✓ | duct.command.scene.lighting.cancel |
+| Auto Bake | ✓ 勾选行、默认开启 | duct.command.scene.lighting.auto |
+| Clear Baked | ○ 保持禁用 | duct.command.scene.lighting.clear |
+
+可用条件、逐字禁用原因和关联/撤销规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。

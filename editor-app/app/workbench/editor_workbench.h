@@ -56,6 +56,7 @@ struct InputEvent;
 namespace duct::editor {
 
 class SettingsSession;
+class DomainSession;
 class IManagedWindowPlatform;
 enum class PlayMode : std::uint8_t;
 
@@ -69,7 +70,7 @@ struct WorkbenchDesc {
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     SettingsSession* settings = nullptr;
-    std::shared_ptr<const app::StartupTransaction> startupTransaction;
+    std::shared_ptr<const app::StartupTransaction> startupTransaction{};
 };
 
 struct WorkbenchFrameDesc {
@@ -162,6 +163,7 @@ class Workbench {
     /// Continuous navigation uses the latest native text gate; triggers use event receipts.
     void SetInputCaptureState(InputCaptureState state) noexcept;
 
+    [[nodiscard]] auto Domain() noexcept -> DomainSession&;
     [[nodiscard]] auto Services() -> Result<editor_framework::Services>;
 
     /// Resolve the editor grid floor overlay config from current workbench state

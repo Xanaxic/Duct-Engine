@@ -4,6 +4,8 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_support_internal.h"
 
@@ -99,6 +101,41 @@ auto CreateDirectionalLightCommand::Revert(editor_framework::ICommandContext& ct
 
 auto CreateDirectionalLightCommand::Label() const -> std::string_view {
     return "Create Directional Light";
+}
+
+CreateReflectionProbeCommand::CreateReflectionProbeCommand()
+    : entityId_(core::GenerateSceneEntityIdV4()) {
+    transform_.scale = {10, 10, 10};
+}
+
+auto CreateReflectionProbeCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "CreateReflectionProbeCommand"));
+    DUCT_TRY_ASSIGN(auto entity, world->CreateEntityWithId(entityId_));
+    if (initialName_.empty()) {
+        std::unordered_set<std::string> names;
+        world->GetWorld().ForEachEntityWith<const scene::Name>(
+            [&](auto, const auto& name) { names.insert(name.value); });
+        initialName_ = detail::ClaimUniqueSceneName("Reflection Probe", names);
+    }
+    if (auto named = world->SetName(entity, initialName_); named.IsErr()) {
+        return detail::RollbackCreatedEntity(*world, entity, std::move(named).TakeError());
+    }
+    if (auto posed = world->SetTransform(entity, transform_); posed.IsErr()) {
+        return detail::RollbackCreatedEntity(*world, entity, std::move(posed).TakeError());
+    }
+    if (auto added = world->GetWorld().AddComponent<scene::ReflectionProbe>(entity);
+        added.IsErr()) {
+        return detail::RollbackCreatedEntity(*world, entity, std::move(added).TakeError());
+    }
+    return Result<void>::Ok();
+}
+
+auto CreateReflectionProbeCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
+    return detail::RevertCreatedEntity(ctx, entityId_, "CreateReflectionProbeCommand");
+}
+
+auto CreateReflectionProbeCommand::Label() const -> std::string_view {
+    return "Create Reflection Probe";
 }
 
 } // namespace duct::editor_documents

@@ -68,6 +68,9 @@ auto CommandStack::CancelMergeGesture(CommandMergeKey mergeKey, ICommandContext&
     activeMergeGesture_.reset();
 
     while (cursor_ > start) {
+        ++editSequence_;
+        if (commands_[cursor_ - 1].command->ChangesSourceInputs())
+            ++sourceEditSequence_;
         auto reverted = commands_[cursor_ - 1].command->Revert(ctx);
         if (reverted.IsErr()) {
             savePoint_.reset();
@@ -109,6 +112,9 @@ auto CommandStack::Execute(std::unique_ptr<ICommand> command, ICommandContext& c
                                  duct::ErrorSubsystem::Editor);
     }
 
+    ++editSequence_;
+    if (command->ChangesSourceInputs())
+        ++sourceEditSequence_;
     if (auto result = command->Apply(ctx); result.IsErr()) {
         return result;
     }
@@ -121,6 +127,7 @@ auto CommandStack::Execute(std::unique_ptr<ICommand> command, ICommandContext& c
     }
 
     if (mergeKey.IsActive() && cursor_ > 0 &&
+        (!activeMergeGesture_ || cursor_ > activeMergeGesture_->startCursor) &&
         commands_[cursor_ - 1].mergeKey.gestureId == mergeKey.gestureId &&
         commands_[cursor_ - 1].command->MergeWith(*command)) {
         // Merging rewrites the command at the active cursor. If that cursor was
@@ -148,6 +155,9 @@ auto CommandStack::Undo(ICommandContext& ctx) -> Result<void> {
                                  duct::ErrorSubsystem::Editor);
     }
 
+    ++editSequence_;
+    if (commands_[cursor_ - 1].command->ChangesSourceInputs())
+        ++sourceEditSequence_;
     if (auto result = commands_[cursor_ - 1].command->Revert(ctx); result.IsErr()) {
         return result;
     }
@@ -166,6 +176,9 @@ auto CommandStack::Redo(ICommandContext& ctx) -> Result<void> {
                                  duct::ErrorSubsystem::Editor);
     }
 
+    ++editSequence_;
+    if (commands_[cursor_].command->ChangesSourceInputs())
+        ++sourceEditSequence_;
     if (auto result = commands_[cursor_].command->Apply(ctx); result.IsErr()) {
         return result;
     }

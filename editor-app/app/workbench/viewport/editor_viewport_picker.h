@@ -14,6 +14,7 @@
 #include <span>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace duct::resource {
@@ -62,11 +63,16 @@ struct ViewportPickHit {
     float worldDistance = 0.0F;
 };
 
-struct ViewportLightIcon {
-    core::SceneEntityId entityId{};
-    math::float3 worldPosition{};
+enum class ViewportEntityMarkerKind { Light, ReflectionProbe };
+struct ViewportMarkerLight {
     math::float3 emissionDirection{};
     math::float3 color{};
+};
+struct ViewportEntityMarker {
+    core::SceneEntityId entityId{};
+    math::float3 worldPosition{};
+    ViewportEntityMarkerKind kind = ViewportEntityMarkerKind::Light;
+    std::optional<ViewportMarkerLight> light;
     dgui::Rect rect{};
     dgui::Rect hitRect{};
     float depth = 0.0F;
@@ -75,14 +81,20 @@ struct ViewportLightIcon {
 
 // Screen coordinates use the supplied image rect and scale. Both draw and pick use this
 // projection; geometry never occludes these editor markers. Result order is back to front.
-[[nodiscard]] auto ProjectViewportLightIcons(
+[[nodiscard]] auto ProjectViewportEntityMarkers(
     const scene::World& world, const math::float4x4& viewProjection, dgui::Rect imageRect,
     float iconScale, const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden,
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked)
-    -> std::vector<ViewportLightIcon>;
+    -> std::vector<ViewportEntityMarker>;
 
-[[nodiscard]] auto HitViewportLightIcon(std::span<const ViewportLightIcon> icons,
-                                        dgui::Vec2 pointer) noexcept -> const ViewportLightIcon*;
+[[nodiscard]] auto HitViewportEntityMarker(std::span<const ViewportEntityMarker> icons,
+                                           dgui::Vec2 pointer) noexcept
+    -> const ViewportEntityMarker*;
+
+// Clips in homogeneous space before division; native drawing still clips to the view rect.
+[[nodiscard]] auto ProjectViewportEdge(math::float3 start, math::float3 end,
+                                       const math::float4x4& viewProjection, dgui::Rect imageRect)
+    -> std::optional<std::pair<dgui::Vec2, dgui::Vec2>>;
 
 struct ViewportPickResult {
     std::optional<ViewportPickHit> hit{};

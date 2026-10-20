@@ -50,6 +50,15 @@ native chrome coordination，以及 command registry。它持有每帧 borrowed 
 documents、project session 和 owner window。panel/widget 只返回本帧 `Result`/interaction，
 命令执行、dirty state、native dialog 和持久化仍由 editor-app/document owners 管理。
 
+`CommandStack::EditSequence()` 是作者写入边界的单调序号，不是undo cursor或保存版本。
+每次实际进入Apply/Revert（含合并拖动、Undo/Redo、取消回滚）即递增；失败可能保留修改，
+不因返回错误而回退序号。入口拒绝、开始/提交手势、保存点和历史裁剪不递增。
+`Transaction`在预览写入及回滚边界同步记录，因此Gizmo拖动未提交时也可使输入快照失效；
+选择和观察相机移动不经过作者写入边界。`SourceEditSequence()` 另计影响源输入的变更；
+派生结果关联命令声明 `ChangesSourceInputs=false`，仍增加完整编辑序号和 dirty/undo 历史。
+产品 bake 在冻结时记录 SourceRevision 作为持久 provenance；接受结果与发布前检查文档代际、
+源输入序号和相关资产 locator，避免关联结果本身触发重烘。
+
 命令 handler 的 `CanExecute` 返回 `Result<CommandAvailability>`，其中 `executable` 与
 不可用原因由 handler 一次回答，`reason` 只借用静态字符串。Registry 原样转交该回答；菜单与
 surface 不另判断可用性。Router 对不可执行的用户命令返回 Ok，保持 no-op 语义。

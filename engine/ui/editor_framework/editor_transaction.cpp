@@ -34,6 +34,7 @@ auto Transaction::Preview(std::unique_ptr<IPreviewMutation> mutation) -> Result<
 
     // Revert and release the previous preview mutation before applying the new one.
     if (preview_ != nullptr) {
+        document_->CommandStack().RecordPreviewEdit();
         auto revertResult = preview_->Revert();
         if (revertResult.IsErr()) {
             return duct::PropagateError(std::move(revertResult).TakeError(),
@@ -43,6 +44,7 @@ auto Transaction::Preview(std::unique_ptr<IPreviewMutation> mutation) -> Result<
         preview_.reset();
     }
 
+    document_->CommandStack().RecordPreviewEdit();
     auto applyResult = mutation->Apply();
     if (applyResult.IsErr()) {
         return duct::PropagateError(std::move(applyResult).TakeError(),
@@ -67,6 +69,7 @@ auto Transaction::Commit(std::unique_ptr<ICommand> command) -> Result<void> {
 
     // Revert the preview (restores before-state) before executing the command.
     if (preview_ != nullptr) {
+        document_->CommandStack().RecordPreviewEdit();
         auto revertResult = preview_->Revert();
         if (revertResult.IsErr()) {
             // Exit active state even on error to avoid stuck transaction.
@@ -100,6 +103,7 @@ auto Transaction::Cancel() -> Result<void> {
     }
 
     if (preview_ != nullptr) {
+        document_->CommandStack().RecordPreviewEdit();
         auto revertResult = preview_->Revert();
         if (revertResult.IsErr()) {
             // Exit active state even on error.

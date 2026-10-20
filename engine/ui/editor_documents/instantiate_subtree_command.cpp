@@ -3,6 +3,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/name_tag.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/scene/transform_utils.h"
@@ -24,29 +25,6 @@ auto CollectNames(const scene::World& world) -> UsedNames {
     world.GetWorld().ForEachEntityWith<const scene::Name>(
         [&](ecs::EntityHandle, const scene::Name& name) { names.insert(name.value); });
     return names;
-}
-
-auto CopyRootName(std::string name, UsedNames& names) -> std::string {
-    if (name.empty() || names.insert(name).second) {
-        return name;
-    }
-    constexpr std::size_t kSuffixLength = 4;
-    if (name.size() >= kSuffixLength && name[name.size() - kSuffixLength] == '.' &&
-        std::ranges::all_of(name.substr(name.size() - 3),
-                            [](char c) { return c >= '0' && c <= '9'; })) {
-        name.resize(name.size() - kSuffixLength);
-    }
-    for (std::size_t number = 1;; ++number) {
-        auto digits = std::to_string(number);
-        constexpr std::size_t kMinimumDigits = 3;
-        if (digits.size() < kMinimumDigits) {
-            digits.insert(0, kMinimumDigits - digits.size(), '0');
-        }
-        auto candidate = name + '.' + digits;
-        if (names.insert(candidate).second) {
-            return candidate;
-        }
-    }
 }
 
 auto CreateIdentities(const scene::World& world,
@@ -86,7 +64,13 @@ auto InstantiateSubtreeCommand::Ids() const noexcept -> const scene::SubtreeIden
 
 auto InstantiateSubtreeCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
     DUCT_TRY_ASSIGN(auto* world, detail::ResolveSceneWorld(ctx, "InstantiateSubtreeCommand"));
-    return world->RestoreSubtreeWithIds(*snapshot_, ids_, placement_);
+    DUCT_TRY(world->RestoreSubtreeWithIds(*snapshot_, ids_, placement_));
+    for (const auto& [source, identity] : ids_) {
+        const auto entity = world->FindBySceneId(identity.id);
+        if (auto* probe = world->GetWorld().TryGetComponent<scene::ReflectionProbe>(*entity))
+            probe->reflection = {};
+    }
+    return Result<void>::Ok();
 }
 
 auto InstantiateSubtreeCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
@@ -143,7 +127,7 @@ auto CreateDuplicateEntitiesCommand(scene::World& world,
         const auto metadata = snapshot.EntityMetadata();
         const auto rootMetadata =
             std::ranges::find(metadata, root, &scene::SubtreeEntityMetadata::id);
-        placement.rootName = CopyRootName(rootMetadata->name.value_or(""), names);
+        placement.rootName = detail::ClaimUniqueSceneName(rootMetadata->name.value_or(""), names);
         auto ids = CreateIdentities(world, metadata, assignedTags);
         auto command = std::make_unique<InstantiateSubtreeCommand>(
             std::make_shared<const scene::SubtreeSnapshot>(std::move(snapshot)),
@@ -188,7 +172,7 @@ auto CreatePasteEntitiesCommand(scene::World& world, std::span<const ClipboardSu
         const auto metadata = subtree.snapshot->EntityMetadata();
         const auto rootMetadata = std::ranges::find(metadata, subtree.snapshot->RootId(),
                                                     &scene::SubtreeEntityMetadata::id);
-        placement.rootName = CopyRootName(rootMetadata->name.value_or(""), names);
+        placement.rootName = detail::ClaimUniqueSceneName(rootMetadata->name.value_or(""), names);
         auto command = std::make_unique<InstantiateSubtreeCommand>(
             subtree.snapshot, std::move(placement),
             CreateIdentities(world, metadata, assignedTags));

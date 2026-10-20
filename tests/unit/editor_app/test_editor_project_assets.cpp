@@ -1,13 +1,16 @@
+#include "editor-app/app/product/diagnostics/editor_output_log_store.h"
 #include "editor-app/app/product/dispatch/editor_asset_browser_session.h"
 #include "editor-app/app/product/editor_asset_references.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_project_assets.h"
+#include "editor-app/app/product/editor_reflection_bake_assets.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_binding.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
+#include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error.h"
@@ -17,6 +20,7 @@
 #include "engine/core/log/recent_log.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/render_assets/environment/cube_prefilter.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
@@ -431,6 +435,91 @@ TEST_F(EditorProjectAssetsTest, RemovedFolderReturnsToExistingAncestorAndPrunesH
     EXPECT_EQ(state.history.size(), 2U);
     EXPECT_TRUE(state.collapsedFolderIds.empty());
     EXPECT_TRUE(ValidateAssetBrowserProductState(catalog.Unwrap(), state).IsOk());
+}
+
+TEST_F(EditorProjectAssetsTest,
+       ReflectionBakeTargetHasIndependentIdentityAndPublishesOneRecoverablePackage) {
+    core::TypeRegistry types;
+    scene::Serializer serializer(types);
+    ecs::World world;
+    scene::World sceneWorld(world);
+    auto sceneBytes = serializer.Save(sceneWorld);
+    ASSERT_TRUE(sceneBytes.IsOk());
+    const auto scenePath = project.contentRoot / "Main.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, sceneBytes.Unwrap()).IsOk());
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.RegisterAuthoredSource(scenePath).IsOk());
+    Complete();
+    const auto sourceScene = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
+    const auto probeId = core::GenerateSceneEntityIdV4();
+    auto target = CreateReflectionBakeTarget(assets, "Room.ductbake", sourceScene, probeId);
+    ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
+    Complete();
+    const auto id = target.Unwrap().assetId;
+    EXPECT_NE(id, sourceScene);
+    EXPECT_FALSE(
+        registry.IsRegistered(id)); // Target alone is not a published reflection reference.
+    auto again = CreateReflectionBakeTarget(assets, "Room.ductbake", sourceScene, probeId);
+    ASSERT_TRUE(again.IsOk());
+    EXPECT_EQ(again.Unwrap().assetId, id);
+    render_assets::CubeRadiance source{.size = 2};
+    for (auto& face : source.faces)
+        face.assign(4, {2, 3, 4, 1});
+    const std::atomic_bool cancelled = false;
+    auto filtered = render_assets::PrefilterReflectionCube(
+        source,
+        {.probeId = probeId, .sourceScene = sourceScene, .sourceSceneRevision = "source-revision"},
+        4, cancelled);
+    ASSERT_TRUE(filtered.IsOk());
+    const std::array targets{target.Unwrap()};
+    std::array probes{std::move(filtered).Unwrap()};
+    auto published = PublishReflectionBake(assets, targets, probes, 4, registry, cancelled);
+    ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
+    Complete();
+    ASSERT_TRUE(registry.IsRegistered(id));
+    auto record = std::ranges::find(assets.Snapshot()->catalog.assets, std::optional{id},
+                                    &asset_database::CatalogRecord::assetId);
+    ASSERT_NE(record, assets.Snapshot()->catalog.assets.end());
+    EXPECT_EQ(record->artifactState, asset_database::AssetArtifactState::Recorded);
+    EXPECT_EQ(record->inputState, asset_database::AssetInputState::Current);
+    ASSERT_TRUE(record->artifact);
+    EXPECT_EQ(record->artifact->kind, resource::asset_kind_ids::kReflectionProbe);
+    const auto originalOutput = project.projectRoot / record->artifact->latestOutputPath;
+    auto originalBytes = ReadBinaryFile(originalOutput);
+    auto originalIndex = ReadBinaryFile(asset_database::PathForProject(project.projectRoot));
+    auto originalRecipe = ReadBinaryFile(project.projectRoot / target.Unwrap().sourcePath);
+    ASSERT_TRUE(originalBytes.IsOk());
+    ASSERT_TRUE(originalIndex.IsOk());
+    ASSERT_TRUE(originalRecipe.IsOk());
+    probes[0].sourceSceneRevision = "next-revision";
+    const std::atomic_bool cancelledBeforeCommit = true;
+    EXPECT_TRUE(
+        PublishReflectionBake(assets, targets, probes, 8, registry, cancelledBeforeCommit).IsErr());
+    EXPECT_THROW((void)PublishReflectionBake(
+                     assets, targets, probes, 8, registry, cancelled,
+                     [](asset_database::CommitStage stage, std::size_t) {
+                         if (stage == asset_database::CommitStage::FilePublished)
+                             throw std::runtime_error("interrupted reflection package publication");
+                     }),
+                 std::runtime_error);
+    auto recovered = asset_database::WriteSession::Begin(project.projectRoot);
+    ASSERT_TRUE(recovered.IsOk());
+    recovered.Unwrap().reset();
+    EXPECT_EQ(ReadBinaryFile(originalOutput).Unwrap(), originalBytes.Unwrap());
+    EXPECT_EQ(ReadBinaryFile(asset_database::PathForProject(project.projectRoot)).Unwrap(),
+              originalIndex.Unwrap());
+    EXPECT_EQ(ReadBinaryFile(project.projectRoot / target.Unwrap().sourcePath).Unwrap(),
+              originalRecipe.Unwrap());
+    EXPECT_EQ(ReadBinaryFile(scenePath).Unwrap(),
+              sceneBytes.Unwrap()); // Never saves/associates the Scene.
+    auto republished = PublishReflectionBake(assets, targets, probes, 8, registry, cancelled);
+    ASSERT_TRUE(republished.IsOk()) << republished.GetError().Message();
+    Complete();
+    EXPECT_EQ(asset_database::LoadSourceMeta(project.projectRoot / target.Unwrap().sourcePath)
+                  .Unwrap()
+                  .assetId,
+              id);
 }
 
 } // namespace
@@ -2217,6 +2306,29 @@ TEST_F(EditorProjectAssetsTest, FailedOperationLogsOneWarningWhenItsReceiptIsRec
         }
     }
     EXPECT_EQ(entries, 1U);
+}
+
+TEST_F(EditorProjectAssetsTest, AuthoredPublicationWithoutFeedbackKeepsOutputLogUsable) {
+    ASSERT_TRUE(assets.Open(project, jobs).IsOk());
+    Complete();
+    AssetBrowserSession session;
+    AssetBrowserProductState state;
+    OutputLogStore output;
+    OutputLogUiState outputState;
+    ASSERT_TRUE(output.Sync(outputState, true).IsOk());
+    const auto sequence = log::SnapshotRecentEntries().nextSequence - 1;
+    assets.NotifyAuthoredSourceCommitted({});
+    Complete();
+    ASSERT_TRUE(assets.OperationReceipt().terminal);
+    EXPECT_EQ(assets.OperationReceipt().commitState, AssetCommitState::Committed);
+    EXPECT_EQ(assets.OperationReceipt().catalogState, AssetCatalogState::Published);
+    for (int frame = 0; frame < 8; ++frame) {
+        ASSERT_TRUE(session.Poll(state, assets).IsOk());
+        auto synced = output.Sync(outputState, true);
+        ASSERT_TRUE(synced.IsOk()) << synced.GetError().Message();
+    }
+    for (const auto& entry : log::ReadRecentDelta(sequence).entries)
+        EXPECT_FALSE(entry.entry.message.empty()) << entry.entry.category;
 }
 
 TEST_F(EditorProjectAssetsTest, MoveRejectsAnExternalGltfReferenceToAnOwnedAttachment) {

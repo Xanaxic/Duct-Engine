@@ -11,6 +11,29 @@
 
 namespace duct::editor_documents::detail {
 
+auto ClaimUniqueSceneName(std::string name, std::unordered_set<std::string>& names) -> std::string {
+    if (name.empty() || names.insert(name).second) {
+        return name;
+    }
+    constexpr std::size_t kSuffixLength = 4;
+    if (name.size() >= kSuffixLength && name[name.size() - kSuffixLength] == '.' &&
+        std::ranges::all_of(name.substr(name.size() - 3),
+                            [](char c) { return c >= '0' && c <= '9'; })) {
+        name.resize(name.size() - kSuffixLength);
+    }
+    for (std::size_t number = 1;; ++number) {
+        auto digits = std::to_string(number);
+        constexpr std::size_t kMinimumDigits = 3;
+        if (digits.size() < kMinimumDigits) {
+            digits.insert(0, kMinimumDigits - digits.size(), '0');
+        }
+        auto candidate = name + '.' + digits;
+        if (names.insert(candidate).second) {
+            return candidate;
+        }
+    }
+}
+
 auto ResolveSceneWorld(editor_framework::ICommandContext& ctx, std::string_view commandName)
     -> Result<scene::World*> {
     auto* sceneContext = dynamic_cast<SceneCommandContext*>(&ctx);

@@ -23,8 +23,8 @@ class MockCommandContext final : public duct::editor_framework::ICommandContext 
 
 class AddValueCommand final : public duct::editor_framework::ICommand {
   public:
-    AddValueCommand(int& value, int delta, bool shouldFail = false)
-        : value_(value), delta_(delta), shouldFail_(shouldFail) {}
+    AddValueCommand(int& value, int delta, bool shouldFail = false, bool sourceInput = true)
+        : value_(value), delta_(delta), shouldFail_(shouldFail), sourceInput_(sourceInput) {}
 
     auto Apply(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
         if (shouldFail_) {
@@ -47,11 +47,13 @@ class AddValueCommand final : public duct::editor_framework::ICommand {
     }
 
     [[nodiscard]] auto Label() const -> std::string_view override { return "AddValue"; }
+    auto ChangesSourceInputs() const noexcept -> bool override { return sourceInput_; }
 
   private:
     int& value_;
     int delta_ = 0;
     bool shouldFail_ = false;
+    bool sourceInput_ = true;
     bool applied_ = false;
 };
 
@@ -646,4 +648,148 @@ TEST(EditorCommandStack, ObservationCountsTrackHistoryCursorRedoAndMergeDisplace
     EXPECT_EQ(stack.GetMergeDisplacedRedoCount(), 0U);
 }
 
+class PartialFailureCommand final : public duct::editor_framework::ICommand {
+  public:
+    PartialFailureCommand(int& value, bool& failApply, bool& failRevert)
+        : value_(value), failApply_(failApply), failRevert_(failRevert) {}
+    auto Apply(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
+        value_ += 5;
+        return Outcome(failApply_);
+    }
+    auto Revert(duct::editor_framework::ICommandContext&) -> duct::Result<void> override {
+        value_ -= 5;
+        return Outcome(failRevert_);
+    }
+    auto Label() const -> std::string_view override { return "Partial failure"; }
+
+  private:
+    static auto Outcome(bool fail) -> duct::Result<void> {
+        if (fail)
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "write left changes",
+                                           duct::ErrorSubsystem::Editor);
+        return duct::Result<void>::Ok();
+    }
+    int& value_;
+    bool& failApply_;
+    bool& failRevert_;
+};
+
+TEST(EditorCommandStack, EditSequenceTracksMergedWritesUndoRedoAndCancellation) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 812};
+    int value = 0;
+    EXPECT_EQ(stack.EditSequence(), 0U);
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 4, 5), ctx, gesture).IsOk());
+    EXPECT_EQ(stack.EditSequence(), 1U);
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 4, 9), ctx, gesture).IsOk());
+    EXPECT_EQ(stack.GetHistoryCount(), 1U);
+    EXPECT_EQ(stack.EditSequence(), 2U);
+    ASSERT_TRUE(stack.CommitMergeGesture(gesture).IsOk());
+    stack.MarkSavePoint();
+    stack.SetHistoryLimit(8);
+    EXPECT_EQ(stack.EditSequence(), 2U);
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    EXPECT_EQ(value, 0);
+    EXPECT_EQ(stack.EditSequence(), 3U);
+    ASSERT_TRUE(stack.Redo(ctx).IsOk());
+    EXPECT_EQ(value, 9);
+    EXPECT_EQ(stack.EditSequence(), 4U);
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<MergeSetValueCommand>(value, 4, 11), ctx, gesture).IsOk());
+    ASSERT_TRUE(stack.CancelMergeGesture(gesture, ctx).IsOk());
+    EXPECT_EQ(value, 9);
+    EXPECT_EQ(stack.EditSequence(), 6U);
+}
+
+TEST(EditorCommandStack, RejectedEntriesDoNotAdvanceEditSequence) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    EXPECT_TRUE(stack.Execute(nullptr, ctx).IsErr());
+    EXPECT_TRUE(stack.Undo(ctx).IsErr());
+    EXPECT_TRUE(stack.Redo(ctx).IsErr());
+    EXPECT_TRUE(stack.BeginMergeGesture({}).IsErr());
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 813};
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    int value = 0;
+    EXPECT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), ctx).IsErr());
+    EXPECT_TRUE(stack.CancelMergeGesture({.gestureId = 814}, ctx).IsErr());
+    ASSERT_TRUE(stack.CancelMergeGesture(gesture, ctx).IsOk());
+    EXPECT_EQ(value, 0);
+    EXPECT_EQ(stack.EditSequence(), 0U);
+}
+
+TEST(EditorCommandStack, FailedWritesInvalidateEvenWhenHistoryDoesNotMove) {
+    MockCommandContext ctx;
+    bool failApply = true, failRevert = false;
+    int value = 0;
+    duct::editor_framework::CommandStack stack;
+    EXPECT_TRUE(
+        stack.Execute(std::make_unique<PartialFailureCommand>(value, failApply, failRevert), ctx)
+            .IsErr());
+    EXPECT_EQ(value, 5);
+    EXPECT_EQ(stack.GetUndoCursor(), 0U);
+    EXPECT_EQ(stack.EditSequence(), 1U);
+    failApply = false;
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<PartialFailureCommand>(value, failApply, failRevert), ctx)
+            .IsOk());
+    failRevert = true;
+    EXPECT_TRUE(stack.Undo(ctx).IsErr());
+    EXPECT_EQ(value, 5);
+    EXPECT_EQ(stack.GetUndoCursor(), 1U);
+    EXPECT_EQ(stack.EditSequence(), 3U);
+    failRevert = false;
+    ASSERT_TRUE(stack.Undo(ctx).IsOk());
+    failApply = true;
+    EXPECT_TRUE(stack.Redo(ctx).IsErr());
+    EXPECT_EQ(value, 5);
+    EXPECT_EQ(stack.GetUndoCursor(), 0U);
+    EXPECT_EQ(stack.EditSequence(), 5U);
+}
+
+TEST(EditorCommandStack, FailedCancelWithResidualWriteStillAdvancesEditSequence) {
+    MockCommandContext ctx;
+    duct::editor_framework::CommandStack stack;
+    bool failApply = false, failRevert = true;
+    int value = 0;
+    const duct::editor_framework::CommandMergeKey gesture{.gestureId = 815};
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(stack
+                    .Execute(std::make_unique<PartialFailureCommand>(value, failApply, failRevert),
+                             ctx, gesture)
+                    .IsOk());
+    EXPECT_TRUE(stack.CancelMergeGesture(gesture, ctx).IsErr());
+    EXPECT_EQ(value, 0);
+    EXPECT_TRUE(stack.IsDirty());
+    EXPECT_EQ(stack.EditSequence(), 2U);
+}
+
 } // namespace
+
+TEST(EditorCommandStack, DerivedAssociationsDirtyHistoryWithoutInvalidatingSourceInputs) {
+    MockCommandContext context;
+    duct::editor_framework::CommandStack stack;
+    int value = 0;
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 1), context).IsOk());
+    const auto source = stack.SourceEditSequence();
+    const auto full = stack.EditSequence();
+    stack.MarkSavePoint();
+    ASSERT_TRUE(
+        stack.Execute(std::make_unique<AddValueCommand>(value, 2, false, false), context).IsOk());
+    EXPECT_EQ(stack.SourceEditSequence(), source);
+    EXPECT_EQ(stack.EditSequence(), full + 1);
+    EXPECT_TRUE(stack.IsDirty());
+    ASSERT_TRUE(stack.Undo(context).IsOk());
+    EXPECT_EQ(stack.SourceEditSequence(), source);
+    EXPECT_FALSE(stack.IsDirty());
+    ASSERT_TRUE(stack.Redo(context).IsOk());
+    EXPECT_EQ(stack.SourceEditSequence(), source);
+    EXPECT_TRUE(stack.IsDirty());
+    ASSERT_TRUE(stack.Execute(std::make_unique<AddValueCommand>(value, 3), context).IsOk());
+    EXPECT_EQ(stack.SourceEditSequence(), source + 1);
+}

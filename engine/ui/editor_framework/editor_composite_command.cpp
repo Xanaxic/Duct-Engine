@@ -14,7 +14,7 @@ auto CompositeCommand::Create(std::string label, std::vector<std::unique_ptr<ICo
             ErrorCode::InvalidData, "CompositeCommand requires child commands",
             ErrorSubsystem::Editor);
     }
-    for (const auto& command : commands) {
+    for ([[maybe_unused]] const auto& command : commands) {
         DUCT_ASSERT(command != nullptr, "CompositeCommand child must be present");
     }
     return Result<std::unique_ptr<CompositeCommand>>::Ok(std::unique_ptr<CompositeCommand>(

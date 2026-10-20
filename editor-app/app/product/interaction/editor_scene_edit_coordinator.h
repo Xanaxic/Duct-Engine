@@ -117,6 +117,7 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto CreateEmpty() -> Result<void>;
     [[nodiscard]] auto CreateEmptyChild() -> Result<void>;
     [[nodiscard]] auto CreateBox() -> Result<void>;
+    [[nodiscard]] auto CreateReflectionProbe() -> Result<void>;
     [[nodiscard]] auto CreateDirectionalLight(math::float3 position = {}) -> Result<void>;
     [[nodiscard]] auto CopyAvailability() const -> editor_framework::CommandAvailability;
     [[nodiscard]] auto SelectedSceneEditAvailability() const

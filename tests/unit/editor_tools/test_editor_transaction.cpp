@@ -229,4 +229,87 @@ TEST_F(TransactionFixture, CancelWithoutBeginReturnsErr) {
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
 }
 
+TEST_F(TransactionFixture, PreviewAndRollbackAdvanceEditSequenceWithoutUndoEntries) {
+    Transaction tx;
+    const auto before = CurrentTransform();
+    auto after = before;
+    after.position.x = 5;
+    ASSERT_TRUE(tx.Begin(Document(), {"Transform Entity"}).IsOk());
+    EXPECT_EQ(CommandStack().EditSequence(), 0U);
+    ASSERT_TRUE(
+        tx.Preview(std::make_unique<DirectTransformMutation>(SceneWorld(), Entity(), before, after))
+            .IsOk());
+    EXPECT_EQ(CommandStack().EditSequence(), 1U);
+    after.position.x = 9;
+    ASSERT_TRUE(
+        tx.Preview(std::make_unique<DirectTransformMutation>(SceneWorld(), Entity(), before, after))
+            .IsOk());
+    EXPECT_EQ(CommandStack().EditSequence(), 3U);
+    EXPECT_FALSE(CommandStack().CanUndo());
+    ASSERT_TRUE(tx.Cancel().IsOk());
+    EXPECT_FLOAT_EQ(CurrentTransform().position.x, before.position.x);
+    EXPECT_EQ(CommandStack().EditSequence(), 4U);
+    ASSERT_TRUE(tx.Begin(Document(), {"Transform Entity"}).IsOk());
+    ASSERT_TRUE(
+        tx.Preview(std::make_unique<DirectTransformMutation>(SceneWorld(), Entity(), before, after))
+            .IsOk());
+    ASSERT_TRUE(tx.Commit(std::make_unique<SetTransformCommand>(SceneId(), before, after)).IsOk());
+    EXPECT_EQ(CommandStack().EditSequence(), 7U);
+    EXPECT_FLOAT_EQ(CurrentTransform().position.x, 9);
+}
+
+class PartialTransformMutation final : public IPreviewMutation {
+  public:
+    PartialTransformMutation(scene::World& world, ecs::EntityHandle entity, bool failApply)
+        : world_(world), entity_(entity), failApply_(failApply) {}
+    auto Apply() -> Result<void> override {
+        scene::Transform transform;
+        transform.position.x = 17;
+        auto written = world_.SetTransform(entity_, transform);
+        if (written.IsErr())
+            return written;
+        if (failApply_)
+            return Result<void>::Err(ErrorCode::InvalidData, "preview failed after write",
+                                     ErrorSubsystem::Editor);
+        return Result<void>::Ok();
+    }
+    auto Revert() -> Result<void> override {
+        scene::Transform transform;
+        transform.position.x = 3;
+        auto written = world_.SetTransform(entity_, transform);
+        if (written.IsErr())
+            return written;
+        return Result<void>::Err(ErrorCode::InvalidData, "rollback left changes",
+                                 ErrorSubsystem::Editor);
+    }
+
+  private:
+    scene::World& world_;
+    ecs::EntityHandle entity_;
+    bool failApply_;
+};
+
+TEST_F(TransactionFixture, FailedPreviewWithResidualChangeAdvancesEditSequence) {
+    Transaction tx;
+    ASSERT_TRUE(tx.Begin(Document(), {"Transform Entity"}).IsOk());
+    EXPECT_TRUE(tx.Preview(std::make_unique<PartialTransformMutation>(SceneWorld(), Entity(), true))
+                    .IsErr());
+    EXPECT_FLOAT_EQ(CurrentTransform().position.x, 17);
+    EXPECT_EQ(CommandStack().EditSequence(), 1U);
+    ASSERT_TRUE(tx.Cancel().IsOk());
+    EXPECT_EQ(CommandStack().EditSequence(), 1U);
+}
+
+TEST_F(TransactionFixture, FailedPreviewRollbackWithResidualChangeAdvancesEditSequence) {
+    Transaction tx;
+    ASSERT_TRUE(tx.Begin(Document(), {"Transform Entity"}).IsOk());
+    ASSERT_TRUE(
+        tx.Preview(std::make_unique<PartialTransformMutation>(SceneWorld(), Entity(), false))
+            .IsOk());
+    EXPECT_TRUE(tx.Cancel().IsErr());
+    EXPECT_FLOAT_EQ(CurrentTransform().position.x, 3);
+    EXPECT_EQ(CommandStack().EditSequence(), 2U);
+    EXPECT_FALSE(tx.IsActive());
+}
+
 } // namespace

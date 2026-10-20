@@ -3,6 +3,7 @@
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
 #include "engine/core/error/result.h"
+#include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/ui/editor_framework/editor_viewport_camera_tuning.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
 
@@ -36,6 +37,10 @@ namespace duct::editor_widgets {
 struct ViewportRect;
 } // namespace duct::editor_widgets
 
+namespace duct::render_runtime {
+class Instance;
+}
+
 namespace duct::platform {
 class Input;
 } // namespace duct::platform
@@ -48,6 +53,7 @@ namespace duct::editor {
 
 struct InputOwnershipFacts;
 class ProjectAssets;
+class LightingBake;
 class CommandRouter;
 class DocumentController;
 struct ProjectSession;
@@ -116,6 +122,13 @@ class DomainSession final {
         -> Result<void>;
     [[nodiscard]] auto PlaceAssetAtViewport(const scene_viewport::DropAssetIntoSceneIntent& drop)
         -> Result<void>;
+
+    void EnsureLighting(app::EngineContext& engine, render_runtime::Instance& renderer,
+                        std::optional<render_runtime::EnvironmentOverride> fallback);
+    void AdvanceLighting();
+    [[nodiscard]] auto Lighting() noexcept -> LightingBake*;
+    [[nodiscard]] auto Lighting() const noexcept -> const LightingBake*;
+    [[nodiscard]] auto BakeAvailability() const -> editor_framework::CommandAvailability;
 
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::ReflectionContext*;
     [[nodiscard]] auto Reflection() const noexcept -> const editor_framework::ReflectionContext*;

@@ -13,6 +13,8 @@ class Registry;
 class MeshResource;
 class MaterialResource;
 class TextureResource;
+class EnvironmentResource;
+class ReflectionProbeResource;
 } // namespace duct::resource
 
 namespace duct::editor {
@@ -37,6 +39,11 @@ class ResourceLease final {
     void Hold(core::AssetId assetId, resource::Handle<resource::MeshResource> handle) noexcept;
     void Hold(core::AssetId assetId, resource::Handle<resource::MaterialResource> handle) noexcept;
     void Hold(core::AssetId assetId, resource::Handle<resource::TextureResource> handle) noexcept;
+    void Hold(core::AssetId assetId,
+              resource::Handle<resource::EnvironmentResource> handle) noexcept;
+
+    void Hold(core::AssetId assetId,
+              resource::Handle<resource::ReflectionProbeResource> handle) noexcept;
 
     /// Take over the references of `other`; overlapping handles keep one reference in total.
     void Adopt(ResourceLease&& other) noexcept;
@@ -54,7 +61,9 @@ class ResourceLease final {
         core::AssetId assetId{};
         std::variant<resource::Handle<resource::MeshResource>,
                      resource::Handle<resource::MaterialResource>,
-                     resource::Handle<resource::TextureResource>>
+                     resource::Handle<resource::TextureResource>,
+                     resource::Handle<resource::EnvironmentResource>,
+                     resource::Handle<resource::ReflectionProbeResource>>
             handle{};
     };
 

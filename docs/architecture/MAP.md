@@ -232,6 +232,8 @@ flowchart TB
   m_render_runtime --> m_render_core
   m_render_runtime --> m_scene
   m_render_runtime --> m_scene_renderer
+  m_render_runtime --> m_gpu_runtime
+  m_render_runtime --> m_render_assets
   m_render_runtime -. planned .-> m_gpu_memory
   m_render_runtime -. planned .-> m_descriptor_bindless
   m_render_transient_runtime --> m_core
@@ -347,6 +349,8 @@ flowchart TB
   m_editor_app --> m_platform
   m_editor_app --> m_application
   m_editor_app --> m_render_runtime
+  m_editor_app --> m_render_assets
+  m_editor_app --> m_gpu_runtime
   m_editor_app --> m_render_pipeline_forward
   m_editor_app --> m_pipeline_cache
   m_editor_app --> m_editor_framework
@@ -591,7 +595,7 @@ flowchart TB
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
 | render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward, duct_render_pipeline_forward_runtime_provider | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, rendering-rhi, render-core, render-runtime, render-transient-runtime, scene-renderer, render-assets, post-processing, gpu-runtime, resource, pipeline-cache |
-| render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, scene, scene-renderer |
+| render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, scene, scene-renderer, gpu-runtime, render-assets |
 | render-transient-runtime | L6 | Render Transient Runtime | v0 | duct_render_transient_runtime | [01-core/03m-render-transient-runtime.md](01-core/03m-render-transient-runtime.md) | core, rendering-rhi, render-core, gpu-runtime |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |
@@ -617,7 +621,7 @@ flowchart TB
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, scene-renderer, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli |
+| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-assets, gpu-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | editor-window-hosts | L12 | Editor Window Hosts | v0 |  | [04-editor/editor-window-hosts.md](04-editor/editor-window-hosts.md) | core, platform, application, imgui-backend, dgui, ui-runtime |
 | editor-workspace-runtime | L12 | Editor Workspace Runtime | v0 |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, platform, editor-framework, editor-widgets, dgui, ui-runtime |

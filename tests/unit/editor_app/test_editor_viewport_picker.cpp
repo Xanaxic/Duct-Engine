@@ -28,6 +28,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
@@ -192,21 +193,21 @@ TEST(EditorViewportIcons, ScreenSizeClipDepthAndDeterministicOverlap) {
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> hidden{{1, 2}};
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> locked{{1, 1}};
     const auto view = scene.CameraView();
-    auto icons = ProjectViewportLightIcons(scene.sceneWorld, view.viewProjectionMatrix,
-                                           scene.imageRect, 1, nullptr, nullptr);
+    auto icons = ProjectViewportEntityMarkers(scene.sceneWorld, view.viewProjectionMatrix,
+                                              scene.imageRect, 1, nullptr, nullptr);
     ASSERT_EQ(icons.size(), 3U);
     EXPECT_EQ(icons.front().entityId, (core::SceneEntityId{1, 3}));
     EXPECT_FLOAT_EQ(icons.front().rect.Width(), 36);
     EXPECT_FLOAT_EQ(icons.front().hitRect.Width(), 40);
-    const auto* hit = HitViewportLightIcon(icons, {320, 240});
+    const auto* hit = HitViewportEntityMarker(icons, {320, 240});
     ASSERT_NE(hit, nullptr);
     EXPECT_EQ(hit->entityId, (core::SceneEntityId{1, 1}));
-    icons = ProjectViewportLightIcons(scene.sceneWorld, view.viewProjectionMatrix, scene.imageRect,
-                                      2, &hidden, &locked);
+    icons = ProjectViewportEntityMarkers(scene.sceneWorld, view.viewProjectionMatrix,
+                                         scene.imageRect, 2, &hidden, &locked);
     ASSERT_EQ(icons.size(), 2U);
     EXPECT_FLOAT_EQ(icons.front().rect.Width(), 72);
     EXPECT_FLOAT_EQ(icons.front().hitRect.Width(), 80);
-    hit = HitViewportLightIcon(icons, {320, 240});
+    hit = HitViewportEntityMarker(icons, {320, 240});
     ASSERT_NE(hit, nullptr);
     EXPECT_EQ(hit->entityId, (core::SceneEntityId{1, 3}));
 }
@@ -255,8 +256,8 @@ TEST(EditorViewportIcons, OffCenterAnchorStaysOnItsWorldPickingRayDuringRotation
             const auto expected = scene.PointerForWorld(pose.position);
             for (const float scale : {1.0F, 2.0F}) {
                 const auto icons =
-                    ProjectViewportLightIcons(scene.sceneWorld, view.viewProjectionMatrix,
-                                              scene.imageRect, scale, nullptr, nullptr);
+                    ProjectViewportEntityMarkers(scene.sceneWorld, view.viewProjectionMatrix,
+                                                 scene.imageRect, scale, nullptr, nullptr);
                 ASSERT_EQ(icons.size(), 1U);
                 const auto& rect = icons.front().rect;
                 const dgui::Vec2 center{(rect.min.x + rect.max.x) * 0.5F,
@@ -977,6 +978,38 @@ TEST_F(EditorViewportFrameTest, FrameSelectedBoxPreservesOrientationAndCentersIn
     EXPECT_NEAR(camera.focusDistance, 5.0F / 3.0F, 1e-5F);
 }
 
+TEST_F(EditorViewportFrameTest, ReflectionProbeCreationFramesWorldBoxButRedoDoesNotMoveCamera) {
+    ASSERT_TRUE(ExecuteFrame("duct.command.create.environment.reflection_probe").IsOk());
+    ASSERT_TRUE(session_.EditContext().selection.primary.has_value());
+    const auto entity = *session_.EditContext().selection.primary;
+    ASSERT_NE(world_.TryGetComponent<scene::ReflectionProbe>(entity), nullptr);
+    const auto id = *sceneWorld_.GetSceneId(entity);
+    const auto createdCamera = session_.Viewport().ActiveCamera();
+    // A 10 m cube has radius sqrt(75); framing uses the box, not the marker/capture offset.
+    EXPECT_NEAR(createdCamera.focusDistance, std::sqrt(75.0F) / 0.6F, 1e-4F);
+    auto camera = createdCamera;
+    camera.position = {20, 30, 40};
+    ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.edit.undo").IsOk());
+    EXPECT_FALSE(sceneWorld_.FindBySceneId(id).has_value());
+    ASSERT_TRUE(ExecuteFrame("duct.command.edit.redo").IsOk());
+    EXPECT_TRUE(sceneWorld_.FindBySceneId(id).has_value());
+    EXPECT_EQ(session_.Viewport().ActiveCamera().position, camera.position);
+}
+
+TEST_F(EditorViewportFrameTest, LightingMenuUsesProbeThenSavedSceneAvailabilityAndNoWorkReason) {
+    EXPECT_EQ(session_.BakeAvailability().reason, "No reflection probes in this scene");
+    const auto entity = SpawnPoint({});
+    ASSERT_TRUE(world_.AddComponent<scene::ReflectionProbe>(entity).IsOk());
+    EXPECT_EQ(session_.BakeAvailability().reason, "Save the scene first");
+    const auto cancel = session_.Commands().Find("duct.command.scene.lighting.cancel");
+    ASSERT_TRUE(cancel.IsOk());
+    const auto availability = session_.Commands().CanExecute(cancel.Unwrap(), {});
+    ASSERT_TRUE(availability.IsOk());
+    EXPECT_FALSE(availability.Unwrap().executable);
+    EXPECT_EQ(availability.Unwrap().reason, "No bake running");
+}
+
 TEST_F(EditorViewportFrameTest, FrameSelectedPointUsesMinimumRadius) {
     const auto entity = SpawnPoint({2.0F, 3.0F, 4.0F});
     ASSERT_TRUE(session_.SceneEdit()
@@ -1549,4 +1582,58 @@ TEST_P(ViewportShiftSelectionTest, ExtendsPickedMeshAndMakesItPrimary) {
 INSTANTIATE_TEST_SUITE_P(Modifiers, ViewportShiftSelectionTest, ::testing::Bool());
 
 } // namespace
+} // namespace duct::editor
+
+namespace duct::editor {
+TEST(EditorViewportEntityMarkers, ProbeCaptureAndLightShareDepthOrderingAndLockedPicking) {
+    PickerScene scene;
+    auto light = scene.sceneWorld.CreateEntityWithId({2, 1});
+    auto probe = scene.sceneWorld.CreateEntityWithId({2, 2});
+    ASSERT_TRUE(light.IsOk());
+    ASSERT_TRUE(probe.IsOk());
+    ASSERT_TRUE(scene.world.AddComponent<scene::DirectionalLight>(light.Unwrap()).IsOk());
+    auto added = scene.world.AddComponent<scene::ReflectionProbe>(probe.Unwrap());
+    ASSERT_TRUE(added.IsOk());
+    added.Unwrap().get().captureOffset = {0, 0, 1};
+    scene.RebuildTransforms();
+    auto markers =
+        ProjectViewportEntityMarkers(scene.sceneWorld, scene.CameraView().viewProjectionMatrix,
+                                     scene.imageRect, 1, nullptr, nullptr);
+    ASSERT_EQ(markers.size(), 2U);
+    EXPECT_EQ(markers.front().kind, ViewportEntityMarkerKind::Light);
+    EXPECT_TRUE(markers.front().light.has_value());
+    EXPECT_EQ(markers.back().kind, ViewportEntityMarkerKind::ReflectionProbe);
+    EXPECT_FALSE(markers.back().light.has_value());
+    EXPECT_FLOAT_EQ(markers.back().worldPosition.z, 1);
+    const auto* hit = HitViewportEntityMarker(markers, {320, 240});
+    ASSERT_NE(hit, nullptr);
+    EXPECT_EQ(hit->entityId, (core::SceneEntityId{2, 2}));
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> locked{{2, 2}};
+    markers =
+        ProjectViewportEntityMarkers(scene.sceneWorld, scene.CameraView().viewProjectionMatrix,
+                                     scene.imageRect, 1, nullptr, &locked);
+    hit = HitViewportEntityMarker(markers, {320, 240});
+    ASSERT_NE(hit, nullptr);
+    EXPECT_EQ(hit->entityId, (core::SceneEntityId{2, 1}));
+    markers =
+        ProjectViewportEntityMarkers(scene.sceneWorld, scene.CameraView().viewProjectionMatrix,
+                                     scene.imageRect, 1, &locked, nullptr);
+    ASSERT_EQ(markers.size(), 1U);
+    EXPECT_EQ(markers[0].entityId, (core::SceneEntityId{2, 1}));
+}
+
+TEST(EditorViewportEntityMarkers, HomogeneousNearClipKeepsOnlyVisibleEdgeSegment) {
+    const auto identity = math::float4x4::Identity();
+    const dgui::Rect rect{{10, 20}, {210, 120}};
+    const auto crossing = ProjectViewportEdge({-.5F, .5F, -.5F}, {.5F, .5F, .5F}, identity, rect);
+    ASSERT_TRUE(crossing.has_value());
+    EXPECT_FLOAT_EQ(crossing->first.x, 110);
+    EXPECT_FLOAT_EQ(crossing->first.y, 95);
+    EXPECT_FLOAT_EQ(crossing->second.x, 160);
+    EXPECT_FLOAT_EQ(crossing->second.y, 95);
+    EXPECT_FALSE(ProjectViewportEdge({0, 0, -1}, {0, 0, -.1F}, identity, rect).has_value());
+    auto eyePlane = identity;
+    eyePlane.m[3][3] = -1;
+    EXPECT_FALSE(ProjectViewportEdge({}, {1, 0, 0}, eyePlane, rect).has_value());
+}
 } // namespace duct::editor

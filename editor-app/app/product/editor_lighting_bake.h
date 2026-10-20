@@ -1,0 +1,110 @@
+#pragma once
+
+#include "editor_lighting_bake_inputs.h"
+#include "editor_reflection_bake_assets.h"
+#include "engine/jobs/job_system.h"
+#include "engine/rendering/render_runtime/hdr_cube_capture.h"
+
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace duct::editor {
+class SceneDocument;
+class DocumentController;
+
+enum class LightingBakePhase {
+    Idle,
+    Queued,
+    Capturing,
+    Filtering,
+    Uploading,
+    Complete,
+    Cancelled,
+    Failed
+};
+enum class LightingPreviewValidity { NotBaked, Current, Stale };
+
+struct LightingBakeQuality {
+    std::uint32_t cubeSize = 128;
+    std::vector<std::uint32_t> sampleStages{16, 64, 256};
+};
+
+struct LightingBakeRequest {
+    scene::World* world = nullptr;
+    SceneDocument* document = nullptr;
+    // Checked before dereferencing document/world, including while a cancelled job retires.
+    std::function<std::uint64_t()> documentGeneration;
+    LightingBakeQuality quality{};
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback;
+};
+
+using LightingPreview = std::shared_ptr<const std::vector<scene_renderer::RenderReflectionProbe>>;
+
+struct LightingBakeStatus {
+    LightingBakePhase phase = LightingBakePhase::Idle;
+    LightingPreviewValidity preview = LightingPreviewValidity::NotBaked;
+    std::uint32_t samples = 0;
+    std::uint32_t targetSamples = 0;
+    std::uint32_t activeSamples = 0;
+    bool published = false;
+    bool saving = false;
+    std::string diagnostic;
+    std::vector<FrozenLightingScene::InvalidProbe> invalidProbes;
+};
+
+// Product-layer owner of reflection capture, refinement and whole-preview publication.
+// Close before the document, renderer, assets, jobs and GPU runtime.
+class LightingBake final {
+  public:
+    LightingBake(resource::Registry& resources, const resource::AssetRegistry& assets,
+                 jobs::JobSystem& jobs, gpu_runtime::Runtime& gpu,
+                 render_runtime::Instance& renderer,
+                 DocumentController* documentResources = nullptr);
+    ~LightingBake();
+    LightingBake(const LightingBake&) = delete;
+    auto operator=(const LightingBake&) -> LightingBake& = delete;
+    // Editor owner calls Observe after author edits/asset adoption, outside a runtime frame.
+    // Associating results requires documentResources; it outlives command execution/undo/redo.
+    [[nodiscard]] auto Observe(LightingBakeRequest request, bool gestureActive,
+                               ProjectAssets& assets) -> Result<void>;
+    void Bake() noexcept;
+    void NotifyAssetsChanged(std::span<const core::AssetId> assets);
+    void SetAutoBake(bool enabled) noexcept;
+    [[nodiscard]] auto AutoBake() const noexcept -> bool;
+    [[nodiscard]] auto HasWork() const noexcept -> bool;
+    [[nodiscard]] auto ProbeText(core::SceneEntityId id) const -> std::string;
+    [[nodiscard]] auto ActivityText() const -> std::string;
+    [[nodiscard]] auto StatusText() const -> std::string;
+    [[nodiscard]] auto TakeFeedback() -> std::string;
+    [[nodiscard]] auto Request(LightingBakeRequest request) -> Result<void>;
+    void Cancel() noexcept;
+    // Author invalidation stops work without reporting a user cancellation. The owner queues
+    // the next frozen request after the editing gesture ends.
+    void Invalidate(bool queued = false) noexcept;
+    // The frame owner reports capture/upload/submission failures with the original root error.
+    void Fail(const Error& error);
+    [[nodiscard]] auto Poll() -> Result<void>;
+    [[nodiscard]] auto Capture() noexcept -> render_runtime::HdrCubeCapture*;
+    // Offer before Extract; Forward uploads all members in its existing residency transaction.
+    [[nodiscard]] auto PreviewForFrame() -> Result<LightingPreview>;
+    // After recording, before native submission: a false result requires aborting that frame.
+    [[nodiscard]] auto CanSubmitPreview(const LightingPreview& offered) const -> bool;
+    // Every submitted/aborted frame, before EndFrame, including frames with no capture view.
+    [[nodiscard]] auto FinishFrame(rhi::FrameResourceContext frame,
+                                   std::optional<rhi::GpuRetirementToken> submitted,
+                                   LightingPreview offered = {}) -> Result<void>;
+    void NotifyUntrackableSubmission() noexcept;
+    [[nodiscard]] auto Shutdown() -> Result<void>;
+    [[nodiscard]] auto Publish(ProjectAssets& assets,
+                               std::span<const asset_database::ReflectionBakeTarget> targets)
+        -> Result<void>;
+    [[nodiscard]] auto Status() const noexcept -> const LightingBakeStatus&;
+    [[nodiscard]] auto CompleteResources() const noexcept
+        -> std::span<const resource::ReflectionProbeResourceDesc>;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+} // namespace duct::editor

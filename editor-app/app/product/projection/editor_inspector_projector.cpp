@@ -6,6 +6,7 @@
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
@@ -179,6 +180,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     projection.identityIcon_ =
         input.sceneWorld->GetWorld().HasComponent<scene::DirectionalLight>(*selected)
             ? ui_theme::EditorIconRole::EditorLight
+        : input.sceneWorld->GetWorld().HasComponent<scene::ReflectionProbe>(*selected)
+            ? ui_theme::EditorIconRole::EditorReflectionProbe
             : ui_theme::EditorIconRole::EditorObject;
     // Minimal marker: only the identity status string is reused.
     projection.identityStatus_ =
@@ -214,10 +217,27 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             .title = HumanizeIdentifier(componentType->typeName),
             .expanded = !input.uiState->collapsedComponents.contains(componentType->typeHash),
         };
+        if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash()) {
+            const auto* probe =
+                static_cast<const scene::ReflectionProbe*>(instance.Unwrap().instance);
+            section.properties.push_back({.key = UiKey{nextKey++},
+                                          .address = {.entity = selectedId},
+                                          .label = "Reflection",
+                                          .kind = StoredRowKind::Text,
+                                          .access = inspector::PropertyAccess::ReadOnly,
+                                          .textValue = input.reflectionStatus
+                                                           ? input.reflectionStatus(selectedId)
+                                                       : probe->reflection.IsNull() ? "Not baked"
+                                                                                    : "Baked"});
+        }
         for (const core::PropertyInfo& property : componentType->properties) {
             if (!property.IsVisible()) {
                 continue;
             }
+            // bake-owned reference: association is written only by Bake Lighting.
+            if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash() &&
+                property.name == "reflection")
+                continue;
             const bool directionalLight =
                 componentType->typeHash == scene::DirectionalLight::StaticTypeHash();
             const bool shadowBias = directionalLight && property.name == "shadowDepthBias";
@@ -250,6 +270,11 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.step = 1.0F;
                 stored.precision = 2;
                 stored.minimum = 0.01F;
+                stored.hint = "m";
+            }
+            if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash() &&
+                property.name == "blendDistance") {
+                stored.minimum = 0.0F;
                 stored.hint = "m";
             }
             const bool writable = property.CanWrite() && !input.readOnly;

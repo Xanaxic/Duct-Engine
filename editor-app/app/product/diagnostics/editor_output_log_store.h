@@ -61,7 +61,7 @@ class OutputLogStore final {
 
     [[nodiscard]] auto ConsumeDelta(const log::RecentDelta& delta, const OutputLogUiState& state,
                                     bool paneOpen) -> Result<void>;
-    [[nodiscard]] auto AppendFormatted(const log::RecentEntry& source) -> Result<void>;
+    void AppendFormatted(const log::RecentEntry& source);
     void ResetChannels();
     void InternChannel(std::string_view category);
     void EnsureActiveChannel(const OutputLogUiState& state);

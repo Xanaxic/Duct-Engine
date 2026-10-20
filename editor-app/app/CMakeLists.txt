@@ -73,6 +73,12 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_asset_references.cpp
     product/editor_resource_lease.h
     product/editor_resource_lease.cpp
+    product/editor_lighting_bake_inputs.h
+    product/editor_lighting_bake_inputs.cpp
+    product/editor_lighting_bake.h
+    product/editor_lighting_bake.cpp
+    product/editor_reflection_bake_assets.h
+    product/editor_reflection_bake_assets.cpp
     product/editor_asset_placement.cpp
     product/editor_profiler_model.h
     product/editor_profiler_model.cpp
@@ -228,6 +234,8 @@ target_link_libraries(duct_editor_app
             duct_render_runtime
             duct_render_overlays
     PRIVATE duct_core
+            duct_render_assets
+            duct_gpu_runtime
             duct_jobs
             duct_camera
             duct_editor_framework

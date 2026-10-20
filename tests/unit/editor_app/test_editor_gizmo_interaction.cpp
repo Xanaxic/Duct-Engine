@@ -11,6 +11,7 @@
 #include "engine/core/math/angle.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -819,6 +820,45 @@ TEST_F(GizmoDragFixture, NativeAxisDragCanShrinkLargeScaleToTheMinimum) {
     EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale, (math::float3{10, 1, 1}));
     ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
     EXPECT_NEAR(ReadTransform(SceneWorld(), entityA_).scale.x, 0.001F, 0.00001F);
+}
+
+TEST_F(GizmoDragFixture, RotatedProbeAxisDragChangesOnlyItsWorldBoxWidthAndSupportsUndo) {
+    scene::Transform initial;
+    initial.rotation =
+        math::Quat::FromEuler(math::DegreesToRadians(22.5F), math::DegreesToRadians(-20.0F),
+                              math::DegreesToRadians(6.0F));
+    initial.scale = {18.9F, 18.9F, 18.9F};
+    ASSERT_TRUE(SceneWorld().SetTransform(entityA_, initial).IsOk());
+    ASSERT_TRUE(World().AddComponent<scene::ReflectionProbe>(entityA_).IsOk());
+    ASSERT_TRUE(tools_.Register(std::make_unique<ScaleTool>()).IsOk());
+    ASSERT_TRUE(coordinator_.RequestTool(ToolId::Scale).IsOk());
+    for (const auto space : {CoordinateSpace::World, CoordinateSpace::Local}) {
+        SCOPED_TRACE(static_cast<int>(space));
+        auto settings = coordinator_.ToolSettings();
+        settings.space = space;
+        ASSERT_TRUE(coordinator_.SetToolSettings(settings).IsOk());
+        EXPECT_EQ(coordinator_.GizmoTransform().Unwrap().rotation, math::Quat::Identity());
+        Drag(420, 300, 460, 300);
+        ASSERT_FALSE(HasFatalFailure());
+        const auto changed = ReadTransform(SceneWorld(), entityA_);
+        EXPECT_GT(changed.scale.x, initial.scale.x);
+        EXPECT_FLOAT_EQ(changed.scale.y, initial.scale.y);
+        EXPECT_FLOAT_EQ(changed.scale.z, initial.scale.z);
+        EXPECT_EQ(changed.rotation, initial.rotation);
+        EXPECT_EQ(changed.position, initial.position);
+        scene::ComputeWorldTransforms(World()).OnUpdate();
+        const auto volume = scene::ComputeReflectionProbeVolume(
+            *World().TryGetComponent<scene::ReflectionProbe>(entityA_),
+            *World().TryGetComponent<scene::LocalToWorld>(entityA_));
+        EXPECT_NEAR(volume.bounds.max.x - volume.bounds.min.x, changed.scale.x, 0.0001F);
+        EXPECT_NEAR(volume.bounds.max.y - volume.bounds.min.y, 18.9F, 0.0001F);
+        EXPECT_NEAR(volume.bounds.max.z - volume.bounds.min.z, 18.9F, 0.0001F);
+        ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+        EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale, initial.scale);
+        ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+        EXPECT_EQ(ReadTransform(SceneWorld(), entityA_).scale, changed.scale);
+        ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    }
 }
 
 TEST_F(GizmoDragFixture, NativeThinAxisDragRecoversAndCancelRestoresTheInitialScale) {

@@ -1,3 +1,8 @@
+#include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/ui/editor_documents/rename_entity_command.h"
 // Integration test: Forward transparency product path.
 //
 // Builds a small deterministic ECS scene and renders it through:
@@ -6,11 +11,19 @@
 // alpha blending plus read-only depth behavior. It is not a command-list-only
 // smoke test and does not inspect screenshots manually.
 
+#include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+#include "editor-app/app/product/interaction/editor_scene_interaction_session.h"
+#include "editor-app/app/product/interaction/editor_selection_controller.h"
+#include "editor-app/app/workbench/document/editor_document_controller.h"
+#include "editor-app/app/workbench/document/editor_scene_binding.h"
+#include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/io/atomic_file.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
+#include "engine/core/log/recent_log.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
@@ -26,6 +39,7 @@
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
+#include "engine/rendering/render_runtime/hdr_cube_capture.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/rendering/rhi/rhi_config.h"
@@ -47,6 +61,9 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_document_registry.h"
+#include "engine/ui/editor_framework/editor_project_session.h"
 #include "tests/shared/normal_transform_gltf.h"
 #include "tests/shared/reflection_probe_fixture.h"
 #include "tests/shared/rendering/forward_gpu_scene.h"
@@ -62,14 +79,17 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -457,7 +477,11 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     duct::rhi::PresentationTargetHandle primaryTarget, duct::render_runtime::Instance& runtime,
     duct::render::FrameLifecycle& lifecycle, const duct::scene::CameraView& cameraView,
     const duct::render::ObjectMaskRequest& selection = {},
-    std::vector<duct::render_runtime::ViewRequest> views = {}) -> duct::Result<ViewportReadback> {
+    std::vector<duct::render_runtime::ViewRequest> views = {},
+    duct::render_runtime::HdrCubeCapture* capture = nullptr,
+    const std::function<void()>& afterCaptureSubmit = {},
+    duct::editor::LightingBake* bake = nullptr, const std::function<void()>& beforeSubmission = {})
+    -> duct::Result<ViewportReadback> {
     (void)platform.PollEvents();
 
     const bool validateTransparency = views.empty();
@@ -472,6 +496,18 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
             .objectMask = selection,
         });
     }
+    duct::editor::LightingPreview offered;
+    if (bake) {
+        DUCT_TRY_ASSIGN(offered, bake->PreviewForFrame());
+        for (auto& view : views)
+            view.reflectionPreview = offered;
+        capture = bake->Capture();
+    }
+    if (capture) {
+        DUCT_TRY_ASSIGN(auto next, capture->NextView());
+        if (next)
+            views.push_back(next->request);
+    }
     auto outputSet = MakeViewportOutputSet();
     const auto prototype = outputSet.outputs.front();
     outputSet.outputs.clear();
@@ -479,6 +515,10 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
         auto output = prototype;
         output.outputId = view.outputId;
         output.extent = view.extent;
+        if (view.captureReflectionRadiance) {
+            output.kind = duct::render::OutputKind::Capture;
+            output.format = duct::rhi::Format::B8G8R8A8_UNorm;
+        }
         outputSet.outputs.push_back(std::move(output));
     }
     const auto readbackOutput = views.front().outputId;
@@ -488,9 +528,16 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     }
     auto frame = std::move(frameResult).Unwrap();
     bool runtimeFrameBegun = false;
-    auto abortCpuFrame = [&runtime, &frame, &runtimeFrameBegun](
-                             ErrorCode code,
-                             std::string message) -> duct::Result<ViewportReadback> {
+    auto abortCpuFrame = [&runtime, &frame, &runtimeFrameBegun, capture, bake,
+                          &offered](ErrorCode code,
+                                    std::string message) -> duct::Result<ViewportReadback> {
+        if (capture) {
+            auto aborted = capture->FinishFrame(std::nullopt);
+            if (aborted.IsErr())
+                return duct::Result<ViewportReadback>::Err(std::move(aborted).TakeError());
+        }
+        if (bake && bake->CanSubmitPreview(offered))
+            bake->Fail(duct::Error{code, message, duct::ErrorSubsystem::Rendering});
         if (runtimeFrameBegun) {
             (void)runtime.EndFrame(frame.serial, false);
             runtimeFrameBegun = false;
@@ -536,6 +583,7 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     auto abortFrame = [&device, &active, &abortCpuFrame, &runtime, &rollbackToken,
                        &physicalization](ErrorCode code,
                                          std::string message) -> duct::Result<ViewportReadback> {
+        (void)device.AbortPresentationBatch(std::move(active.batch));
         if (physicalization.has_value() && !physicalization->IsEmpty()) {
             auto abortPhysicalized =
                 runtime.AbortPhysicalizedFrame(active.frame, rollbackToken.Unwrap());
@@ -545,7 +593,6 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
                            std::string(abortPhysicalized.GetError().Message());
             }
         }
-        (void)device.AbortPresentationBatch(std::move(active.batch));
         return abortCpuFrame(code, std::move(message));
     };
     auto commandListResult = device.BeginCommandList();
@@ -646,6 +693,12 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
                               std::string(presentationAttachment.GetError().Message()));
     }
 
+    if (capture) {
+        auto appended = capture->AppendReadback(graph, active.frame);
+        if (appended.IsErr())
+            return abortFrame(appended.GetError().Code(),
+                              std::string(appended.GetError().Message()));
+    }
     auto compile = graph.Compile();
     if (compile.IsErr()) {
         return abortFrame(compile.GetError().Code(),
@@ -694,6 +747,10 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
                           "RenderFrameLifecycle::PrepareSubmission: " +
                               std::string(lifecyclePrepare.GetError().Message()));
     }
+    if (beforeSubmission)
+        beforeSubmission();
+    if (bake && !bake->CanSubmitPreview(offered))
+        return abortFrame(ErrorCode::InvalidState, "Bake input changed before submission");
     auto submit = device.SubmitAndPresent(std::move(active.batch), *commandList);
     const auto enterTerminalSafety =
         [&frame](duct::Error error, std::string message) -> duct::Result<ViewportReadback> {
@@ -706,6 +763,11 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     };
 
     if (submit.IsErr()) {
+        if (capture) {
+            auto aborted = capture->FinishFrame(std::nullopt);
+            if (aborted.IsErr())
+                return duct::Result<ViewportReadback>::Err(std::move(aborted).TakeError());
+        }
         auto error = std::move(submit).TakeError().WithContext(
             "RHIDevice::SubmitAndPresent failed before GPU submission");
         if (physicalization.has_value() && !physicalization->IsEmpty()) {
@@ -750,6 +812,27 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
         return duct::Result<ViewportReadback>::Err(std::move(error));
     }
     auto submitOutcome = std::move(submit).Unwrap();
+    if (capture || bake) {
+        if (const auto* tracked =
+                std::get_if<duct::rhi::SubmittedPresentationBatch>(&submitOutcome)) {
+            const auto token =
+                duct::rhi::GpuRetirementToken{.queue = duct::rhi::GpuQueueClass::Graphics,
+                                              .progress = tracked->Progress(),
+                                              .frameSerial = active.frame.frameSerial};
+            auto finished = bake ? bake->FinishFrame(active.frame, token, offered)
+                                 : capture->FinishFrame(token);
+            if (finished.IsErr())
+                return enterTerminalSafety(std::move(finished).TakeError(),
+                                           "Capture readback submission tracking failed");
+            if (afterCaptureSubmit)
+                afterCaptureSubmit();
+        } else {
+            if (bake)
+                bake->NotifyUntrackableSubmission();
+            else
+                capture->NotifyUntrackableSubmission();
+        }
+    }
 
     auto confirm = frame.lifecycle->ConfirmGpuSubmission(frame.serial);
     if (confirm.IsErr()) {
@@ -760,6 +843,8 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     }
 
     if (auto* untrackable = std::get_if<duct::rhi::UntrackableSubmission>(&submitOutcome)) {
+        if (capture)
+            capture->NotifyUntrackableSubmission();
         auto error =
             std::move(*untrackable)
                 .TakeError()
@@ -2746,9 +2831,9 @@ class ForwardLocalReflections : public ForwardIndirectLighting {
         DUCT_TRY_ASSIGN(auto component,
                         scene_->world.AddComponent<duct::scene::ReflectionProbe>(entity));
         auto& probe = component.get();
-        probe.capturePosition = capture;
-        probe.boxMin = lo;
-        probe.boxMax = hi;
+        const auto center = (lo + hi) * .5F;
+        DUCT_TRY(scene_->scene.SetTransform(entity, {.position = center, .scale = hi - lo}));
+        probe.captureOffset = capture - center;
         probe.blendDistance = blend;
         probe.priority = priority;
         probe.reflection.assetId = assetId;
@@ -2762,6 +2847,754 @@ class ForwardLocalReflections : public ForwardIndirectLighting {
         EXPECT_NEAR(pixel.b, AcesByte(expected.z), 2) << x << "," << y;
     }
 };
+
+void RunHdrCubeCapture(bool cancelAfterSubmission, int coordinatorMode = 0) {
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "HDR reflection capture",
+         .width = 128,
+         .height = 128,
+         .validationPolicy = duct::rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurfaceIntent});
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    auto& device = *setup.context.device;
+    validation.Arm(device, kBackend);
+    duct::tests::rendering::ForwardGpuScene scene;
+    ASSERT_TRUE(scene.scene.InitializeSnapshotCodecs().IsOk());
+    const std::array<float3, 6> colors{float3{2, 0, 0}, {0, 3, 0}, {0, 0, 4},
+                                       {2, 3, 0},       {0, 3, 4}, {2, 0, 4}};
+    std::vector<StaticMeshVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    std::vector<MeshResource::SubMesh> submeshes;
+    std::vector<AssetId> materials;
+    for (std::uint32_t face = 0; face < 6; ++face) {
+        const auto center = duct::render_assets::kCubeForward[face] * 2;
+        const auto right = duct::render_assets::kCubeRight[face] * 3;
+        const auto up = duct::render_assets::kCubeUp[face] * 3;
+        const auto normal = -duct::render_assets::kCubeForward[face];
+        for (const auto point :
+             {center - right - up, center + right - up, center + right + up, center - right + up})
+            vertices.push_back({.position = point,
+                                .normal = normal,
+                                .texCoord0 = {},
+                                .tangent = {right.x, right.y, right.z, 1}});
+        const auto base = face * 4;
+        for (auto index : {0U, 2U, 1U, 2U, 0U, 3U})
+            indices.push_back(base + index);
+        submeshes.push_back({face * 6, 6, face});
+        const AssetId id{0x7b81, face + 1};
+        materials.push_back(id);
+        const auto path = "/capture/material/" + std::to_string(face);
+        ASSERT_TRUE(
+            scene.assets
+                .RegisterAsset(id, path, duct::resource::Traits<MaterialResource>::GetTypeHash())
+                .IsOk());
+        ASSERT_TRUE(scene.resources
+                        .RegisterLoaded(path, MaterialResource{{0, 0, 0, 1},
+                                                               0,
+                                                               .5F,
+                                                               1,
+                                                               colors[face],
+                                                               {},
+                                                               MaterialAlphaMode::Opaque,
+                                                               .5F,
+                                                               true})
+                        .IsOk());
+    }
+    const AssetId markerMaterial{0x7b81, 7};
+    materials.push_back(markerMaterial);
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(markerMaterial, "/capture/marker",
+                                   duct::resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    ASSERT_TRUE(
+        scene.resources
+            .RegisterLoaded(
+                "/capture/marker",
+                MaterialResource{
+                    {0, 0, 0, 1}, 0, .5F, 1, {5, 5, 5}, {}, MaterialAlphaMode::Opaque, .5F, false})
+            .IsOk());
+    for (std::uint32_t face = 0; face < 6; ++face) {
+        const auto center = duct::render_assets::kCubeForward[face] * 1.99F +
+                            duct::render_assets::kCubeRight[face] * 1.5F +
+                            duct::render_assets::kCubeUp[face] * 1.5F;
+        const auto right = duct::render_assets::kCubeRight[face] * .35F;
+        const auto up = duct::render_assets::kCubeUp[face] * .35F;
+        const auto base = static_cast<std::uint32_t>(vertices.size());
+        for (const auto point :
+             {center - right - up, center + right - up, center + right + up, center - right + up})
+            vertices.push_back({.position = point,
+                                .normal = -duct::render_assets::kCubeForward[face],
+                                .texCoord0 = {},
+                                .tangent = {right.x, right.y, right.z, 1}});
+        submeshes.push_back({static_cast<std::uint32_t>(indices.size()), 6, 6});
+        for (auto index : {0U, 2U, 1U, 2U, 0U, 3U})
+            indices.push_back(base + index);
+    }
+    const AssetId meshId{0x7b82, 1};
+    RegisterMesh(scene.resources, scene.assets, meshId, "/capture/room",
+                 MeshResource{std::move(vertices), std::move(indices), std::move(submeshes)});
+    const auto room = scene.scene.CreateEntity();
+    ASSERT_TRUE(room.IsOk());
+    auto renderer = scene.world.AddComponent<duct::scene::MeshRenderer>(room.Unwrap());
+    ASSERT_TRUE(renderer.IsOk());
+    renderer.Unwrap().get().meshRef.assetId = meshId;
+    for (auto id : materials)
+        renderer.Unwrap().get().materials.push_back({.assetId = id});
+    duct::render_runtime::CreateOptions options;
+    options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+    options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+    ASSERT_TRUE(scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner).IsOk());
+    if (coordinatorMode != 0) {
+        ASSERT_TRUE(scene.assets
+                        .RegisterAsset(
+                            duct::scene_renderer::kBrdfLutAssetId, "/capture/brdf",
+                            duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash())
+                        .IsOk());
+        ASSERT_TRUE(scene.resources
+                        .RegisterLoaded<duct::resource::TextureResource>(
+                            "/capture/brdf",
+                            duct::resource::TextureResource{
+                                1,
+                                1,
+                                duct::resource::TextureFormat::R16G16_SFloat,
+                                {std::byte{0}, std::byte{60}, std::byte{0}, std::byte{0}},
+                                1})
+                        .IsOk());
+        std::vector<duct::ecs::EntityHandle> probeEntities;
+        for (int index = 0; index < 2; ++index) {
+            auto entity = scene.scene.CreateEntity();
+            ASSERT_TRUE(entity.IsOk());
+            ASSERT_TRUE(
+                scene.world.AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap()).IsOk());
+            if (coordinatorMode >= 14)
+                ASSERT_TRUE(
+                    scene.scene.SetName(entity.Unwrap(), "Probe_" + std::to_string(index)).IsOk());
+            probeEntities.push_back(entity.Unwrap());
+        }
+        duct::core::TypeRegistry types;
+        duct::scene::Serializer serializer(types);
+        duct::editor_framework::CommandStack commands;
+        auto source = duct::editor::SceneDocumentSource::Unsaved("Reflection room.ductscene");
+        std::optional<duct::tests::TempDir> projectDirectory;
+        duct::editor::ProjectAssets projectAssets;
+        std::vector<duct::asset_database::ReflectionBakeTarget> targets;
+        std::vector<std::byte> savedScene;
+        auto settleAssets = [&] {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (projectAssets.IsScanning() && std::chrono::steady_clock::now() < deadline) {
+                ASSERT_TRUE(projectAssets.Poll().IsOk());
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            ASSERT_FALSE(projectAssets.IsScanning());
+        };
+        if (coordinatorMode == 1 || coordinatorMode >= 14) {
+            auto directory = duct::tests::TempDir::Create("forward_reflection_publication");
+            ASSERT_TRUE(directory.IsOk());
+            projectDirectory.emplace(std::move(directory).Unwrap());
+            duct::config::Project project;
+            project.id = duct::core::GenerateProjectIdV4();
+            project.projectRoot = projectDirectory->Path();
+            project.contentRoot = projectDirectory->Subpath("Content");
+            ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
+            // An on-disk source can be older than the dirty author document being baked.
+            duct::ecs::World savedWorld;
+            duct::scene::World saved(savedWorld);
+            auto bytes = serializer.Save(saved);
+            ASSERT_TRUE(bytes.IsOk());
+            savedScene = std::move(bytes).Unwrap();
+            const auto path = project.contentRoot / "Room.ductscene";
+            ASSERT_TRUE(duct::io::WriteBinaryFileAtomic(path, savedScene).IsOk());
+            ASSERT_TRUE(
+                projectAssets.Open(project, scene.Jobs(), &scene.assets, &scene.vfs).IsOk());
+            ASSERT_TRUE(projectAssets.CompleteInitialQuery().IsOk());
+            ASSERT_TRUE(projectAssets.RegisterAuthoredSource(path).IsOk());
+            ASSERT_NO_FATAL_FAILURE(settleAssets());
+            auto metadata = duct::asset_database::LoadSourceMeta(path);
+            ASSERT_TRUE(metadata.IsOk());
+            source =
+                duct::editor::SceneDocumentSource::ProjectSceneFile(path, "Content/Room.ductscene");
+            source.sourceAssetId = metadata.Unwrap().assetId;
+            for (std::size_t i = 0; coordinatorMode == 1 && i < probeEntities.size(); ++i) {
+                auto target = duct::editor::CreateReflectionBakeTarget(
+                    projectAssets, "Probe_" + std::to_string(i) + ".ductbake",
+                    *source.sourceAssetId, *scene.scene.GetSceneId(probeEntities[i]));
+                ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
+                targets.push_back(std::move(target).Unwrap());
+                ASSERT_NO_FATAL_FAILURE(settleAssets());
+            }
+        }
+        auto createdDocument = duct::editor::SceneDocument::Create(source, scene.scene, serializer,
+                                                                   commands, {}, 1, true);
+        ASSERT_TRUE(createdDocument.IsOk());
+        auto document = std::move(createdDocument).Unwrap();
+        std::uint64_t generation = 1;
+        duct::editor_framework::DocumentRegistry resourceDocuments;
+        duct::editor_framework::EditContext resourceEdit{.sceneWorld = &scene.scene};
+        duct::editor::SceneInteractionSession resourceInteraction;
+        duct::editor::SelectionController resourceSelection;
+        duct::editor::SceneEditCoordinator resourceEdits(resourceEdit, resourceInteraction,
+                                                         resourceSelection);
+        duct::editor::SceneBinding resourceBinding;
+        duct::editor::ProjectSession resourceProject;
+        duct::editor::DocumentController documentResources;
+        if (coordinatorMode >= 14)
+            ASSERT_TRUE(documentResources
+                            .Initialize({.documents = &resourceDocuments,
+                                         .editContext = &resourceEdit,
+                                         .serializer = &serializer,
+                                         .binding = &resourceBinding,
+                                         .projectSession = &resourceProject,
+                                         .sceneEdit = &resourceEdits,
+                                         .projectAssets = &projectAssets,
+                                         .resources = &scene.resources,
+                                         .assets = &scene.assets})
+                            .IsOk());
+        duct::editor::LightingBake bake(scene.resources, scene.assets, scene.Jobs(),
+                                        *setup.context.gpuRuntime, *scene.runtime,
+                                        coordinatorMode >= 14 ? &documentResources : nullptr);
+        const duct::editor::LightingBakeRequest editorRequest{
+            .world = &scene.scene,
+            .document = document.get(),
+            .documentGeneration = [&] { return generation; },
+            .quality = {.cubeSize = 4, .sampleStages = {1, 4}}};
+        if (coordinatorMode == 10 || coordinatorMode == 11) {
+            for (const auto entity : probeEntities) {
+                if (coordinatorMode == 10) {
+                    ASSERT_TRUE(
+                        scene.world.RemoveComponent<duct::scene::ReflectionProbe>(entity).IsOk());
+                } else {
+                    scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)
+                        ->captureOffset.x = std::numeric_limits<float>::infinity();
+                }
+            }
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            ASSERT_TRUE(bake.Request(editorRequest).IsOk());
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Idle);
+            EXPECT_EQ(bake.Capture(), nullptr);
+            EXPECT_TRUE(bake.CompleteResources().empty());
+            EXPECT_TRUE(bake.StatusText().empty());
+            if (coordinatorMode == 11) {
+                EXPECT_EQ(bake.Status().invalidProbes.size(), 2U);
+                EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])),
+                          "Invalid value");
+            }
+            ASSERT_TRUE(bake.Shutdown().IsOk());
+            ASSERT_TRUE(scene.Shutdown().IsOk());
+            return;
+        }
+        if (coordinatorMode == 13) {
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            const auto firstId = *scene.scene.GetSceneId(probeEntities[0]);
+            auto transform = *scene.world.TryGetComponent<duct::scene::Transform>(probeEntities[0]);
+            transform.scale = {};
+            ASSERT_TRUE(scene.scene.SetTransform(probeEntities[0], transform).IsOk());
+            auto* second =
+                scene.world.TryGetComponent<duct::scene::ReflectionProbe>(probeEntities[1]);
+            second->captureOffset = {1, 0, 0};
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake.ProbeText(firstId), "Box size must be positive");
+            EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[1])),
+                      "Capture point outside box");
+            EXPECT_TRUE(bake.StatusText().empty());
+            transform.scale = {1, 1, 1};
+            ASSERT_TRUE(scene.scene.SetTransform(probeEntities[0], transform).IsOk());
+            second->captureOffset = {};
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            bake.Fail(duct::Error{ErrorCode::OutOfMemory, "Fixture allocation failure",
+                                  duct::ErrorSubsystem::Rendering}
+                          .WithContext("Publishing fixture"));
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake.ProbeText(firstId), "Not baked · Failed");
+            EXPECT_EQ(bake.StatusText(), "Failed");
+            EXPECT_EQ(bake.TakeFeedback(), "Lighting bake failed: Fixture allocation failure");
+            const auto logs = duct::log::SnapshotRecentEntries();
+            EXPECT_TRUE(std::ranges::any_of(logs.entries, [](const auto& entry) {
+                return entry.entry.level == duct::log::Level::Warn &&
+                       entry.entry.message.find("Fixture allocation failure") !=
+                           std::string::npos &&
+                       entry.entry.message.find("Publishing fixture") != std::string::npos;
+            }));
+            // A derived reflection output is never a source asset, even after failure.
+            bake.NotifyAssetsChanged(std::array{AssetId{0x3344, 99}});
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake.ActivityText(), "Failed");
+            EXPECT_TRUE(bake.TakeFeedback().empty());
+            ASSERT_TRUE(bake.Request(editorRequest).IsOk());
+            ASSERT_TRUE(bake.Request(editorRequest).IsOk());
+            EXPECT_EQ(bake.ProbeText(firstId), "Not baked · Queued");
+            EXPECT_EQ(bake.StatusText(), "Queued");
+            bake.Cancel();
+            EXPECT_EQ(bake.ProbeText(firstId), "Not baked · Cancelled");
+            EXPECT_EQ(bake.StatusText(), "Cancelled");
+            ASSERT_TRUE(bake.Shutdown().IsOk());
+            ASSERT_TRUE(scene.Shutdown().IsOk());
+            return;
+        }
+        if (coordinatorMode == 12) {
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_TRUE(bake.AutoBake());
+            EXPECT_FALSE(bake.HasWork());
+            EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Not baked");
+            EXPECT_EQ(bake.StatusText(), "Not baked");
+            const auto editSource = [&](const char* name) {
+                ASSERT_TRUE(
+                    commands
+                        .Execute(std::make_unique<duct::editor_documents::RenameEntityCommand>(
+                                     *scene.scene.GetSceneId(room.Unwrap()),
+                                     scene.scene.GetName(room.Unwrap()), name),
+                                 document->CommandContext())
+                        .IsOk());
+            };
+            bake.SetAutoBake(false);
+            editSource("Auto disabled");
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_FALSE(bake.HasWork());
+            EXPECT_EQ(bake.Capture(), nullptr);
+            bake.SetAutoBake(true);
+            editSource("Dragging");
+            ASSERT_TRUE(bake.Observe(editorRequest, true, projectAssets).IsOk());
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Idle);
+            EXPECT_FALSE(bake.HasWork());
+            EXPECT_TRUE(bake.ActivityText().empty());
+            bake.SetAutoBake(false); // Turning it off before release must remove the auto request.
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake.Capture(), nullptr);
+            bake.SetAutoBake(true);
+            editSource("Dragging again");
+            ASSERT_TRUE(bake.Observe(editorRequest, true, projectAssets).IsOk());
+            EXPECT_FALSE(bake.HasWork());
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Capturing);
+            EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])),
+                      "Not baked · Baking 1/4");
+            EXPECT_EQ(bake.StatusText(), "Baking 1/4");
+            bake.Cancel();
+            EXPECT_EQ(bake.TakeFeedback(), "Lighting bake cancelled");
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_FALSE(bake.HasWork());
+            EXPECT_EQ(bake.ActivityText(), "Cancelled");
+            // Cancelled/failed work must still recover on an actual source-asset reload.
+            bake.NotifyAssetsChanged(std::array{meshId});
+            ASSERT_TRUE(bake.Observe(editorRequest, true, projectAssets).IsOk());
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Idle);
+            EXPECT_FALSE(bake.HasWork());
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Capturing);
+            bake.Cancel();
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            bake.SetAutoBake(false);
+            bake.Bake();
+            editSource("Manual intent survives editing");
+            ASSERT_TRUE(bake.Observe(editorRequest, true, projectAssets).IsOk());
+            EXPECT_TRUE(
+                bake.HasWork()); // Explicit pending intent can be cancelled during the gesture.
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Capturing);
+            bake.Cancel();
+            editSource("Cancel clears intent");
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_FALSE(bake.HasWork());
+            ASSERT_TRUE(bake.Shutdown().IsOk());
+            ASSERT_TRUE(scene.Shutdown().IsOk());
+            return;
+        }
+        if (coordinatorMode >= 14) {
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Idle);
+            EXPECT_EQ(bake.Capture(), nullptr);
+            bake.Bake();
+        }
+        auto requested = coordinatorMode >= 14 ? bake.Observe(editorRequest, false, projectAssets)
+                                               : bake.Request(editorRequest);
+        ASSERT_TRUE(requested.IsOk()) << requested.GetError().Message();
+        if (coordinatorMode == 1) {
+            // A second document owner shares the Registry, not request-local version paths.
+            duct::editor::LightingBake sibling(scene.resources, scene.assets, scene.Jobs(),
+                                               *setup.context.gpuRuntime, *scene.runtime);
+            auto parallel = sibling.Request({.world = &scene.scene,
+                                             .document = document.get(),
+                                             .documentGeneration = [&] { return generation; },
+                                             .quality = {.cubeSize = 4, .sampleStages = {1, 4}}});
+            ASSERT_TRUE(parallel.IsOk()) << parallel.GetError().Message();
+            ASSERT_TRUE(sibling.Shutdown().IsOk());
+        }
+        const auto camera = MakeExternalCameraView().Unwrap();
+        bool changed = false, sawLowComplete = false, associationGestureChecked = false;
+        const auto edit = [&] {
+            auto renamed =
+                commands.Execute(std::make_unique<duct::editor_documents::RenameEntityCommand>(
+                                     *scene.scene.GetSceneId(room.Unwrap()), "", "Changed source"),
+                                 document->CommandContext());
+            ASSERT_TRUE(renamed.IsOk());
+            changed = true;
+        };
+        for (int frame = 0; frame < (coordinatorMode >= 14 ? 240 : 80); ++frame) {
+            if (coordinatorMode >= 14)
+                ASSERT_TRUE(projectAssets.Poll().IsOk());
+            const bool holdGesture =
+                coordinatorMode == 14 && !associationGestureChecked &&
+                bake.Status().phase == duct::editor::LightingBakePhase::Complete;
+            auto polled = coordinatorMode >= 14
+                              ? bake.Observe(editorRequest, holdGesture, projectAssets)
+                              : bake.Poll();
+            if (holdGesture) {
+                EXPECT_EQ(commands.GetUndoCursor(), 0U);
+                for (auto entity : probeEntities)
+                    EXPECT_TRUE(scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)
+                                    ->reflection.IsNull());
+                associationGestureChecked = true;
+            }
+            ASSERT_TRUE(polled.IsOk()) << polled.GetError().Message();
+            if (bake.Status().samples == 1) {
+                sawLowComplete = true;
+                if (coordinatorMode == 14)
+                    EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])),
+                              "Not saved · Baking 4/4");
+            }
+            if (coordinatorMode == 2 && sawLowComplete && !changed)
+                edit();
+            if (coordinatorMode == 7 && sawLowComplete && !changed) {
+                ASSERT_TRUE(scene.assets.Unregister(meshId).IsOk());
+                ASSERT_TRUE(scene.assets
+                                .RegisterAsset(meshId, "/capture/reimported-room",
+                                               duct::resource::Traits<MeshResource>::GetTypeHash())
+                                .IsOk());
+                changed = true;
+            }
+            if (coordinatorMode == 8 && sawLowComplete && !changed) {
+                bake.Cancel();
+                changed = true;
+                break;
+            }
+            if (coordinatorMode == 6 && sawLowComplete && !changed) {
+                bake.Fail(duct::Error{ErrorCode::OutOfMemory,
+                                      "Reflection preview upload allocation failed",
+                                      duct::ErrorSubsystem::Rendering});
+                changed = true;
+                break;
+            }
+            if ((coordinatorMode == 4 || coordinatorMode == 5) && sawLowComplete && !changed) {
+                if (coordinatorMode == 5) {
+                    ASSERT_TRUE(bake.Request({.world = &scene.scene,
+                                              .document = document.get(),
+                                              .documentGeneration = [&] { return generation; },
+                                              .quality = {.cubeSize = 4, .sampleStages = {1, 4}}})
+                                    .IsOk());
+                    EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Queued);
+                }
+                ++generation;
+                document.reset();
+                changed = true;
+            }
+            if (changed && bake.Status().phase == duct::editor::LightingBakePhase::Idle &&
+                (coordinatorMode != 5 ||
+                 bake.Status().diagnostic == "Queued document changed; request discarded"))
+                break;
+            if (bake.Status().phase == duct::editor::LightingBakePhase::Complete &&
+                (coordinatorMode < 14 ||
+                 (!bake.Status().saving &&
+                  !scene.world.TryGetComponent<duct::scene::ReflectionProbe>(probeEntities[0])
+                       ->reflection.IsNull())))
+                break;
+            auto offer = bake.PreviewForFrame();
+            ASSERT_TRUE(offer.IsOk());
+            if (offer.Unwrap()) {
+                ASSERT_EQ(offer.Unwrap()->size(), 2U);
+                for (const auto& probe : *offer.Unwrap()) {
+                    auto cpu = scene.resources.Get(probe.resource);
+                    ASSERT_TRUE(cpu.IsOk());
+                    EXPECT_TRUE(
+                        duct::resource::ValidateReflectionProbe(cpu.Unwrap().get().GetDesc())
+                            .IsOk());
+                    EXPECT_EQ(cpu.Unwrap().get().GetDesc().mipLevels, 3U);
+                }
+            }
+            const std::vector<duct::render_runtime::ViewRequest> views{
+                {.outputId = {"forward_transparency.viewport"},
+                 .camera = duct::render_runtime::ViewExternalCamera{camera},
+                 .extent = {kCaptureWidth, kCaptureHeight}}};
+            auto image = RenderAndReadViewport(
+                *setup.context.platform, device, setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera, {}, views, nullptr, {}, &bake, [&] {
+                    if (coordinatorMode == 3 && sawLowComplete &&
+                        bake.Status().phase == duct::editor::LightingBakePhase::Uploading &&
+                        !changed)
+                        edit();
+                });
+            if (changed && coordinatorMode == 3) {
+                EXPECT_TRUE(image.IsErr());
+                ASSERT_TRUE(bake.Poll().IsOk());
+                break;
+            }
+            ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+        }
+        ASSERT_TRUE(sawLowComplete);
+        if (coordinatorMode >= 14) {
+            ASSERT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Complete)
+                << bake.Status().diagnostic;
+            ASSERT_FALSE(bake.Status().saving);
+            const auto sourceSequence = commands.SourceEditSequence();
+            const auto fullSequence = commands.EditSequence();
+            EXPECT_TRUE(associationGestureChecked);
+            EXPECT_EQ(commands.GetUndoCursor(), 1U);
+            for (auto entity : probeEntities) {
+                const auto& probe =
+                    *scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity);
+                EXPECT_FALSE(probe.reflection.IsNull());
+                EXPECT_TRUE(scene.assets.IsRegistered(probe.reflection.assetId));
+                EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(entity)), "Baked");
+            }
+            EXPECT_TRUE(bake.StatusText().empty());
+            auto published = duct::scene_renderer::ExtractReflectionProbes(
+                scene.world, scene.assets, scene.resources);
+            ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
+            EXPECT_EQ(published.Unwrap().size(),
+                      2U); // The real renderer can resolve published refs.
+            const std::vector<duct::render_runtime::ViewRequest> publishedViews{
+                {.outputId = {"forward_transparency.viewport"},
+                 .camera = duct::render_runtime::ViewExternalCamera{camera},
+                 .extent = {kCaptureWidth, kCaptureHeight}}};
+            auto renderedPublished = RenderAndReadViewport(
+                *setup.context.platform, device, setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera, {}, publishedViews);
+            ASSERT_TRUE(renderedPublished.IsOk()) << renderedPublished.GetError().Message();
+            ASSERT_TRUE(commands.Undo(document->CommandContext()).IsOk());
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(commands.SourceEditSequence(), sourceSequence);
+            EXPECT_EQ(bake.Capture(), nullptr);
+            EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Not saved");
+            EXPECT_EQ(bake.StatusText(), "Not saved");
+            EXPECT_TRUE(duct::scene_renderer::ExtractReflectionProbes(scene.world, scene.assets,
+                                                                      scene.resources)
+                            .Unwrap()
+                            .empty());
+            ASSERT_TRUE(commands.Redo(document->CommandContext()).IsOk());
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(commands.SourceEditSequence(), sourceSequence);
+            EXPECT_EQ(commands.EditSequence(), fullSequence + 2);
+            EXPECT_EQ(bake.Capture(), nullptr);
+            EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Baked");
+            published = duct::scene_renderer::ExtractReflectionProbes(scene.world, scene.assets,
+                                                                      scene.resources);
+            ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
+            EXPECT_EQ(published.Unwrap().size(), 2U);
+            renderedPublished = RenderAndReadViewport(
+                *setup.context.platform, device, setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera, {}, publishedViews);
+            ASSERT_TRUE(renderedPublished.IsOk()) << renderedPublished.GetError().Message();
+            bake.Bake();
+            EXPECT_TRUE(bake.HasWork());
+            EXPECT_EQ(bake.ActivityText(), "Saving");
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Complete);
+            EXPECT_EQ(bake.Capture(),
+                      nullptr); // Reuse the final snapshot, no new six-face capture.
+            ASSERT_TRUE(bake.Observe(editorRequest, true, projectAssets).IsOk());
+            EXPECT_EQ(commands.GetUndoCursor(), 1U);
+            bake.Cancel();
+            EXPECT_EQ(bake.TakeFeedback(), "Lighting bake cancelled");
+            EXPECT_EQ(duct::editor::ReadBinaryFile(source.absolutePath).Unwrap(), savedScene);
+            bake.SetAutoBake(false);
+            edit();
+            ASSERT_TRUE(bake.Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Out of date");
+            EXPECT_EQ(bake.StatusText(), "Out of date");
+            ASSERT_TRUE(bake.Request(editorRequest).IsOk());
+            ASSERT_TRUE(bake.Request(editorRequest).IsOk());
+            EXPECT_EQ(bake.ProbeText(*scene.scene.GetSceneId(probeEntities[0])),
+                      "Out of date · Queued");
+            EXPECT_EQ(bake.StatusText(), "Queued");
+        } else if (coordinatorMode == 9) {
+            ASSERT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Complete);
+            edit();
+            ASSERT_TRUE(bake.Poll().IsOk());
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Idle);
+            EXPECT_EQ(bake.Status().preview, duct::editor::LightingPreviewValidity::Stale);
+        } else if (coordinatorMode == 1) {
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Complete);
+            EXPECT_EQ(bake.Status().samples, 4U);
+            EXPECT_EQ(bake.CompleteResources().size(), 2U);
+            EXPECT_FALSE(bake.Status().published);
+            auto published = bake.Publish(projectAssets, targets);
+            ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
+            EXPECT_TRUE(bake.Status().published);
+            ASSERT_NO_FATAL_FAILURE(settleAssets());
+            for (std::size_t i = 0; i < targets.size(); ++i) {
+                const auto* component =
+                    scene.world.TryGetComponent<duct::scene::ReflectionProbe>(probeEntities[i]);
+                EXPECT_TRUE(component->reflection.IsNull());
+                auto path = scene.assets.GetPath(targets[i].assetId);
+                ASSERT_TRUE(path.IsOk());
+                auto loaded =
+                    scene.resources.Load<duct::resource::ReflectionProbeResource>(path.Unwrap());
+                ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+                auto cpu = scene.resources.Get(loaded.Unwrap());
+                ASSERT_TRUE(cpu.IsOk());
+                EXPECT_EQ(cpu.Unwrap().get().GetDesc().sourceScene, *source.sourceAssetId);
+                EXPECT_EQ(cpu.Unwrap().get().GetDesc().sourceSceneRevision,
+                          document->SourceRevision().Unwrap());
+            }
+            EXPECT_EQ(duct::editor::ReadBinaryFile(source.absolutePath).Unwrap(), savedScene);
+            // Publishing output does not invalidate its own input; rebaking identical input
+            // changes phase, not the validity or saved state of the retained final snapshot.
+            ASSERT_TRUE(bake.Request({.world = &scene.scene,
+                                      .document = document.get(),
+                                      .documentGeneration = [&] { return generation; },
+                                      .quality = {.cubeSize = 4, .sampleStages = {1, 4}}})
+                            .IsOk());
+            EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Capturing);
+            EXPECT_EQ(bake.Status().preview, duct::editor::LightingPreviewValidity::Current);
+            EXPECT_TRUE(bake.Status().published);
+            bake.Cancel();
+        } else {
+            EXPECT_TRUE(changed);
+            if (coordinatorMode == 5)
+                EXPECT_EQ(bake.Status().diagnostic, "Queued document changed; request discarded");
+            EXPECT_EQ(bake.Status().preview, (coordinatorMode == 6 || coordinatorMode == 8)
+                                                 ? duct::editor::LightingPreviewValidity::Current
+                                                 : duct::editor::LightingPreviewValidity::Stale);
+            if (coordinatorMode == 6)
+                EXPECT_EQ(bake.Status().phase, duct::editor::LightingBakePhase::Failed);
+            EXPECT_EQ(bake.Status().samples, 1U);
+            EXPECT_TRUE(bake.CompleteResources().empty());
+            auto retained = bake.PreviewForFrame();
+            ASSERT_TRUE(retained.IsOk());
+            ASSERT_TRUE(retained.Unwrap());
+            EXPECT_EQ(retained.Unwrap()->size(), 2U);
+        }
+        ASSERT_TRUE(bake.Shutdown().IsOk());
+        projectAssets.Close();
+        ASSERT_TRUE(scene.Shutdown().IsOk());
+        EXPECT_TRUE(setup.context.gpuRuntime->CaptureLeakReport().readbackTickets.empty());
+        return;
+    }
+    duct::ecs::World frozenWorld;
+    duct::scene::World frozenScene(frozenWorld);
+    ASSERT_TRUE(scene.scene.CloneTo(frozenScene).IsOk());
+    duct::scene::ComputeWorldTransforms transforms(frozenWorld);
+    // Deliberately unreadable local result: the formal reflection capture policy must exclude it.
+    const auto local = frozenScene.CreateEntity();
+    ASSERT_TRUE(local.IsOk());
+    auto probe = frozenWorld.AddComponent<duct::scene::ReflectionProbe>(local.Unwrap());
+    ASSERT_TRUE(probe.IsOk());
+    probe.Unwrap().get().reflection.assetId = {0x7b83, 99};
+    const std::array<float3, 1> positions{float3{0, 0, 0}};
+    auto started = duct::render_runtime::HdrCubeCapture::Create(
+        *setup.context.gpuRuntime, *scene.runtime,
+        {.world = &frozenWorld, .sceneWorld = &frozenScene, .computeWorldTransforms = &transforms},
+        positions, 4, {"hdr_capture"}, .05F, 20);
+    ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
+    auto capture = std::move(started).Unwrap();
+    const auto camera = MakeExternalCameraView().Unwrap();
+    const std::vector<duct::render_runtime::ViewRequest> mainView{
+        {.outputId = {"forward_transparency.viewport"},
+         .camera = duct::render_runtime::ViewExternalCamera{camera},
+         .extent = {kCaptureWidth, kCaptureHeight}}};
+    for (std::uint32_t face = 0; face < (cancelAfterSubmission ? 1U : 6U); ++face) {
+        EXPECT_FALSE(capture->TakeCubes().has_value());
+        auto image = RenderAndReadViewport(
+            *setup.context.platform, device, setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, camera, {}, mainView, capture.get(), [&] {
+                EXPECT_FALSE(capture->IsRetired());
+                if (cancelAfterSubmission) {
+                    capture->Cancel();
+                    EXPECT_FALSE(capture->IsRetired());
+                    EXPECT_FALSE(capture->TakeCubes().has_value());
+                }
+            });
+        ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+        ASSERT_TRUE(capture->Poll().IsOk());
+        if (face < 5)
+            EXPECT_FALSE(capture->IsComplete());
+    }
+    if (cancelAfterSubmission) {
+        EXPECT_TRUE(capture->IsRetired());
+        EXPECT_FALSE(capture->IsComplete());
+        EXPECT_FALSE(capture->TakeCubes().has_value());
+    } else {
+        ASSERT_TRUE(capture->IsComplete());
+        auto cubes = capture->TakeCubes();
+        ASSERT_TRUE(cubes.has_value());
+        ASSERT_EQ(cubes->size(), 1U);
+        for (std::size_t face = 0; face < 6; ++face) {
+            SCOPED_TRACE(face);
+            ASSERT_EQ((*cubes)[0].faces[face].size(), 16U);
+            const auto center = (*cubes)[0].faces[face][10];
+            EXPECT_NEAR(center.x, colors[face].x, .02F);
+            EXPECT_NEAR(center.y, colors[face].y, .02F);
+            EXPECT_NEAR(center.z, colors[face].z, .02F);
+            // The upper-right marker fixes both handedness and row direction, not only face order.
+            const auto marker = (*cubes)[0].faces[face][3];
+            EXPECT_NEAR(marker.x, 5, .02F);
+            EXPECT_NEAR(marker.y, 5, .02F);
+            EXPECT_NEAR(marker.z, 5, .02F);
+        }
+    }
+    ASSERT_TRUE(capture->Shutdown().IsOk());
+    capture.reset();
+    ASSERT_TRUE(scene.Shutdown().IsOk());
+    setup.context.gpuRuntime->CollectRetired();
+    EXPECT_EQ(setup.context.gpuRuntime->CaptureLeakReport().readbackTickets.size(), 0U);
+}
+
+TEST(ForwardReflectionBake, WholeLowAndFinalStagesReachTheRealForwardConsumer) {
+    RunHdrCubeCapture(false, 1);
+}
+TEST(ForwardReflectionBake, SourceEditDiscardsOldCpuRefinementAndKeepsLastCompletePreview) {
+    RunHdrCubeCapture(false, 2);
+}
+TEST(ForwardReflectionBake, SourceEditAfterGpuUploadCannotPublishOldSnapshot) {
+    RunHdrCubeCapture(false, 3);
+}
+TEST(ForwardReflectionBake, ReplacedDocumentIsCheckedBeforeBorrowedSourceAccess) {
+    RunHdrCubeCapture(false, 4);
+}
+
+TEST(ForwardReflectionBake, QueuedRequestCannotRestartADestroyedDocument) {
+    RunHdrCubeCapture(false, 5);
+}
+
+TEST(ForwardReflectionBake, ReportedUploadFailureKeepsLastCompletePreview) {
+    RunHdrCubeCapture(false, 6);
+}
+
+TEST(ForwardReflectionBake, SourceAssetVersionDiscardsOldRefinement) {
+    RunHdrCubeCapture(false, 7);
+}
+TEST(ForwardReflectionBake, CancellationKeepsLastCompletePreview) {
+    RunHdrCubeCapture(false, 8);
+}
+
+TEST(ForwardReflectionCapture, SixForwardViewsReadLinearHdrKnownFaces) {
+    RunHdrCubeCapture(false);
+}
+TEST(ForwardReflectionCapture, CancellationKeepsSubmittedReadbackUntilRetirement) {
+    RunHdrCubeCapture(true);
+}
+
+TEST(ForwardReflectionBake, NoProbeSceneStaysIdleWithoutStartingCapture) {
+    RunHdrCubeCapture(false, 10);
+}
+TEST(ForwardReflectionBake, AllNonfiniteProbesAreInvalidWithoutWorkOrStatusSegment) {
+    RunHdrCubeCapture(false, 11);
+}
+
+TEST(ForwardReflectionBake, StatusUsesExactInvalidFailureQueuedAndCancelledText) {
+    RunHdrCubeCapture(false, 13);
+}
+
+TEST(ForwardReflectionBake, AutoPolicyWaitsForGestureAndManualIntentSurvivesEditsUntilCancel) {
+    RunHdrCubeCapture(false, 12);
+}
+
+TEST(ForwardReflectionBake, ManualBakePublishesAndAssociatesOneUndoWithoutRecaptureOnUndoRedo) {
+    RunHdrCubeCapture(false, 14);
+}
+
+TEST(ForwardReflectionBake, EditingACompleteBakeMarksStaleWithoutUserCancellation) {
+    RunHdrCubeCapture(false, 9);
+}
 
 TEST_F(ForwardLocalReflections, OneDrawCrossesTwoBoxesAndOutsideReturnsGlobalWithEdgeTransition) {
     ASSERT_TRUE(PrepareLocal().IsOk());
@@ -2812,7 +3645,7 @@ TEST_F(ForwardLocalReflections, BoxParallaxUsesCapturePositionToAlignDirectionFa
     ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
     ExpectRgb(image.Unwrap(), 64, 64,
               {1, 0, 0}); // Corrected ray hits +X, not the uncorrected blue +Z.
-    scene_->world.TryGetComponent<duct::scene::ReflectionProbe>(added.Unwrap())->capturePosition.x =
+    scene_->world.TryGetComponent<duct::scene::ReflectionProbe>(added.Unwrap())->captureOffset.x =
         .9F;
     image = Capture(duct::render::IndirectLightingView::Normal);
     ASSERT_TRUE(image.IsOk()) << image.GetError().Message();

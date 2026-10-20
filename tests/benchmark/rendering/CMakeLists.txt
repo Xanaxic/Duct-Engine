@@ -19,6 +19,7 @@ if(DUCT_ENABLE_GPU_TESTS)
                  SDL3::SDL3 duct_rhi_dispatch
             LABELS "benchmark;gpu;window;${backend};real-content;comparison")
         target_include_directories(${comparison_target} SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
+        target_compile_options(${comparison_target} PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
         target_compile_definitions(${comparison_target} PRIVATE
             DUCT_FORWARD_REAL_MODEL_GOLDEN=1
             DUCT_REAL_MODEL_COMPARISON=1

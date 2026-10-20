@@ -105,7 +105,7 @@ class DocumentController {
     [[nodiscard]] auto SyncBindingFromActiveDocument(scene::World* sceneWorldOverride = nullptr)
         -> Result<void>;
 
-    // Load mesh, material, and material-texture references used by `world`.
+    // Load mesh, material, material-texture and published reflection references used by `world`.
     // A single missing asset is logged and skipped. Replaces the previous scene lease only
     // after the new references are held. The caller passes the scene world; registries must
     // already be bound.

@@ -7,6 +7,7 @@
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -53,6 +54,7 @@ struct InspectorProjectorInput {
     const InspectorUiState* uiState = nullptr;
     std::optional<UiKey> editingProperty{};
     bool readOnly = false;
+    std::function<std::string(core::SceneEntityId)> reflectionStatus;
 };
 
 class InspectorProjection final {

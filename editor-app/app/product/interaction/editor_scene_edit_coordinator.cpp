@@ -7,6 +7,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
@@ -711,6 +712,14 @@ auto SceneEditCoordinator::CreateDirectionalLight(math::float3 position) -> Resu
     return Instantiate({.command = std::move(command), .selection = {id}});
 }
 
+auto SceneEditCoordinator::CreateReflectionProbe() -> Result<void> {
+    if (!CanEditScene())
+        return Result<void>::Ok();
+    auto command = std::make_unique<editor_documents::CreateReflectionProbeCommand>();
+    const auto id = command->EntityId();
+    return Instantiate({.command = std::move(command), .selection = {id}});
+}
+
 auto SceneEditCoordinator::RenameEntity(core::SceneEntityId id, std::string name) -> Result<void> {
     if (!CanEditScene()) {
         return Result<void>::Err(ErrorCode::InvalidState, "Rename requires an editable scene",
@@ -758,7 +767,9 @@ auto SceneEditCoordinator::GizmoTransform() -> Result<scene::Transform> {
             std::span<const editor_documents::TransformTarget>{targets},
             [](const auto& target) -> const math::float4x4& { return target.beforeWorld; });
     }
-    if (toolSettings_.space == CoordinateSpace::Local) {
+    const bool probeScale = tools_ != nullptr && tools_->ActiveToolName() == "scale" &&
+                            world.GetWorld().HasComponent<scene::ReflectionProbe>(entity);
+    if (toolSettings_.space == CoordinateSpace::Local && !probeScale) {
         // Rotation remains defined when a scale axis is zero or too small to decompose.
         for (auto current = std::optional{entity}; current.has_value();
              current = world.GetParent(*current)) {

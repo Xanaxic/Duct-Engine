@@ -4,8 +4,10 @@
 #include "engine/core/log/log.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 
 #include <algorithm>
@@ -52,6 +54,16 @@ void ResourceLease::Hold(core::AssetId assetId,
 
 void ResourceLease::Hold(core::AssetId assetId,
                          resource::Handle<resource::TextureResource> handle) noexcept {
+    Hold(Entry{assetId, handle});
+}
+
+void ResourceLease::Hold(core::AssetId assetId,
+                         resource::Handle<resource::EnvironmentResource> handle) noexcept {
+    Hold(Entry{assetId, handle});
+}
+
+void ResourceLease::Hold(core::AssetId assetId,
+                         resource::Handle<resource::ReflectionProbeResource> handle) noexcept {
     Hold(Entry{assetId, handle});
 }
 

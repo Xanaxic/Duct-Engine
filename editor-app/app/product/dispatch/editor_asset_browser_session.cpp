@@ -23,25 +23,6 @@ namespace {
 
 constexpr std::string_view kAssetBrowserNewFolderLabel = "New Folder";
 
-auto NextNewFolderLabel(std::span<const std::string_view> siblingLabels) -> std::string {
-    const auto taken = [&](std::string_view name) {
-        return std::ranges::any_of(siblingLabels, [&](std::string_view sibling) {
-            return asset_database::ContentNamesCollide(sibling, name);
-        });
-    };
-    if (!taken(kAssetBrowserNewFolderLabel) &&
-        asset_database::ValidateContentName(kAssetBrowserNewFolderLabel).IsOk()) {
-        return std::string(kAssetBrowserNewFolderLabel);
-    }
-    for (int ordinal = 2;; ++ordinal) {
-        std::string candidate =
-            std::string(kAssetBrowserNewFolderLabel) + " (" + std::to_string(ordinal) + ")";
-        if (!taken(candidate) && asset_database::ValidateContentName(candidate).IsOk()) {
-            return candidate;
-        }
-    }
-}
-
 auto MakeContentFolderStableId(std::string_view parentFolderId, std::string_view name)
     -> std::string {
     if (parentFolderId == kProjectContentRootId) {
@@ -581,7 +562,9 @@ auto AssetBrowserSession::CreateFolder(AssetBrowserProductState& state, std::str
         feedback_ = "Folder creation target does not exist";
         return Result<void>::Ok();
     }
-    const auto label = NextNewFolderLabel(SiblingFolderLabels(*services.catalog, parentId));
+    DUCT_TRY_ASSIGN(const auto label, asset_database::NextContentName(
+                                          kAssetBrowserNewFolderLabel,
+                                          SiblingFolderLabels(*services.catalog, parentId)));
     const auto folderId = MakeContentFolderStableId(parentId, label);
     DUCT_TRY_ASSIGN(auto relative, ContentRelativeFolderPath(folderId));
     auto created = assets.CreateFolder(relative);
@@ -741,7 +724,7 @@ auto AssetBrowserSession::Poll(AssetBrowserProductState& state, ProjectAssets& a
             completed.catalogState == AssetCatalogState::Failed ||
             (assets.Snapshot() && !assets.Snapshot()->catalog.indexDiagnostic.empty())) {
             DUCT_LOG_WARN(log::Category{"AssetBrowser"}, "%s", feedback_.c_str());
-        } else {
+        } else if (!feedback_.empty()) {
             DUCT_LOG_INFO(log::Category{"AssetBrowser"}, "%s", feedback_.c_str());
         }
     }

@@ -6,7 +6,7 @@ status: v1
 path: editor-app/app/
 group: infrastructure
 cmake_targets: [duct_editor_app]
-depends_on: [core, job-system, platform, application, render-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli]
+depends_on: [core, job-system, platform, application, render-runtime, render-assets, gpu-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli]
 standards:
   layer-discipline: implements
   result-error-handling: implements
@@ -452,3 +452,38 @@ Multi-window 的底层 GPU/平台长期交互证据仍由 opt-in `multi_window_l
 supplemental transaction、managed Floating Tool Window、compact Chrome、close/redock 与 placement
 persistence。Project Manager 保持 Disabled。正式可见交互、错误 UX、多显示器/DPI、任务栏/owner 和
 Chrome 审美仍须走 Editor 人工门；lab 证据不能替代这些产品验收。
+
+## Reflection bake ownership
+
+DomainSession owns LightingBake and advances it after ProjectAssets adoption and author commits.
+EditorRenderPath initializes it with the live GPU runtime, renderer and viewport environment.
+Its composite setup requires CaptureOutput alongside viewport, offscreen and UI output capabilities.
+Capture requests join the editor's SceneWithUiComposite frame rather than a separate Scene frame.
+Opening a document only establishes state; Auto Bake (session-only, default on) requests after source
+editing gestures finish. Selection, navigation and page changes do not enqueue. Play uses published
+author data and does not cancel capture. Document generation is checked before borrowed pointers.
+CommandStack's source-input sequence excludes derived-result association; the complete edit sequence
+and Scene dirty/save meaning remain unchanged. SourceRevision records the captured provenance.
+Relevant source identities/asset locators are checked before accepting CPU/GPU/final results.
+
+FrozenLightingScene clones author data on its owner thread, leases immutable mesh/material/texture/
+environment handles and removes all local-reflection components. Capture reuses GPU residency.
+Each probe × face runs as one shared JobSystem job; the entire stage finishes before exposure.
+The frame driver appends capture views/readbacks, checks CanSubmitPreview, and calls FinishFrame
+with the actual GPU token (or nullopt on abort) before runtime EndFrame. Shutdown drains jobs,
+readbacks and retired preview leases before documents, resources or renderer are destroyed.
+
+Latest final snapshots automatically publish already associated probes through WriteSession and
+ProjectAssets without rewriting Scene. Unassociated automatic results remain memory-only. Bake
+records save intent, creates `.ductbake` targets, publishes all valid probes atomically, waits for
+catalog adoption/resolution, then associates new references with one `Bake Lighting` undo step.
+The association command refreshes published reflection leases through DocumentController on Apply
+and Revert, so newly linked, reopened and redone references resolve on the real renderer path.
+Association Undo/Redo does not invalidate capture; Undo keeps the files. Cancel/close/project switch
+clear save intent. Source edits preserve it for the newest request. Failures retain complete previews
+and wait for a new edit or explicit retry; no-probe/all-invalid scenes issue no capture request.
+
+The approved UI is documented in `docs/reference/editor-ui/scene-tool-panels.md`. Reflection is a
+normal reflected/persisted field, excluded by the Inspector projector as a bake-owned reference;
+HiddenBlocksReadAndWrite remains unchanged. Formal UI/GPU/manual acceptance is tracked separately
+in `build/verification/r3-indirect-lighting/editor-reflection-probes/verification.md`.

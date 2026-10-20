@@ -6,7 +6,10 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/core/math/projection.h"
+#include "engine/ecs/world.h"
 #include "engine/platform/window.h"
+#include "engine/scene/components/reflection_probe.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_color.h"
@@ -211,14 +214,14 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
             .width = frame.imageRect.Width(),
             .height = frame.imageRect.Height(),
         };
-        std::optional<ViewportLightIcon> hoveredLight;
+        std::optional<ViewportEntityMarker> hoveredMarker;
         if (viewport.IconsVisible(frame.slot) && !viewport.PrimaryOnly()) {
-            DUCT_TRY_ASSIGN(
-                hoveredLight,
-                DrawLightIcons(viewportCanvas, frame,
-                               activationAllowed && !domain_->SceneEdit().HasActiveInteraction() &&
-                                   !domain_->ViewportNavigationCaptured() &&
-                                   ViewportToolPicksOnClick(domain_->Tools().ActiveToolName())));
+            DUCT_TRY_ASSIGN(hoveredMarker,
+                            DrawEntityMarkers(
+                                viewportCanvas, frame,
+                                activationAllowed && !domain_->SceneEdit().HasActiveInteraction() &&
+                                    !domain_->ViewportNavigationCaptured() &&
+                                    ViewportToolPicksOnClick(domain_->Tools().ActiveToolName())));
         }
         if (frame.slot == viewport.DisplayActiveSlot()) {
             DUCT_TRY(domain_->DrawViewportOverlay(
@@ -229,8 +232,8 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
         const auto gizmoClaim = frame.slot == viewport.DisplayActiveSlot()
                                     ? domain_->Tools().ViewportGizmoClaim()
                                     : ViewportGizmoClaim{};
-        if (hoveredLight && !gizmoClaim.hovered && !gizmoClaim.active)
-            DUCT_TRY(DrawLightTooltip(viewportCanvas, frame, *hoveredLight));
+        if (hoveredMarker && !gizmoClaim.hovered && !gizmoClaim.active)
+            DUCT_TRY(DrawMarkerTooltip(viewportCanvas, frame, *hoveredMarker));
         return Result<scene_viewport::OverlayResult>::Ok(scene_viewport::OverlayResult{
             .pointerHovered = gizmoClaim.hovered,
             .pointerActive = gizmoClaim.active,
@@ -238,21 +241,21 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
     }
 
   private:
-    auto DrawLightIcons(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
-                        bool hoverAllowed) -> Result<std::optional<ViewportLightIcon>> {
+    auto DrawEntityMarkers(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
+                           bool hoverAllowed) -> Result<std::optional<ViewportEntityMarker>> {
         const auto* world = domain_->SceneWorld();
         if (!world)
-            return Result<std::optional<ViewportLightIcon>>::Ok({});
+            return Result<std::optional<ViewportEntityMarker>>::Ok({});
         DUCT_TRY_ASSIGN(const auto size,
                         ViewportController::MakeRenderSize(
                             frame.imageRect.Width(), frame.imageRect.Height(), frame.dpiScale));
         DUCT_TRY_ASSIGN(const auto view, domain_->Viewport().BuildCameraView(frame.slot, size));
-        const auto icons = ProjectViewportLightIcons(
+        const auto icons = ProjectViewportEntityMarkers(
             *world, view.viewProjectionMatrix, frame.imageRect, scale_.Value(),
             &domain_->SceneEdit().HiddenSceneIds(), &domain_->SceneEdit().LockedSceneIds());
         const auto selected = domain_->SceneEdit().SelectedSceneIds();
         const auto* hovered =
-            hoverAllowed ? HitViewportLightIcon(icons, frame.input.pointerPosition) : nullptr;
+            hoverAllowed ? HitViewportEntityMarker(icons, frame.input.pointerPosition) : nullptr;
         const auto project = [&](math::float3 point) -> std::optional<dgui::Vec2> {
             const auto clip =
                 view.viewProjectionMatrix * math::float4{point.x, point.y, point.z, 1};
@@ -264,13 +267,53 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                     .Unwrap();
             return dgui::Vec2{frame.imageRect.min.x + screen.x, frame.imageRect.min.y + screen.y};
         };
+        const auto drawBox = [&](const math::AABB& bounds, dgui::Color color) -> Result<void> {
+            std::array<math::float3, 8> corners;
+            for (unsigned i = 0; i < 8; ++i)
+                corners[i] = {i & 1 ? bounds.max.x : bounds.min.x,
+                              i & 2 ? bounds.max.y : bounds.min.y,
+                              i & 4 ? bounds.max.z : bounds.min.z};
+            for (unsigned i = 0; i < 8; ++i)
+                for (unsigned axis = 1; axis <= 4; axis <<= 1)
+                    if (!(i & axis))
+                        if (auto edge =
+                                ProjectViewportEdge(corners[i], corners[i | axis],
+                                                    view.viewProjectionMatrix, frame.imageRect))
+                            DUCT_TRY(
+                                canvas.AddLine(edge->first, edge->second, color, scale_.Value()));
+            return Result<void>::Ok();
+        };
+        auto boxResult = Result<void>::Ok();
+        world->GetWorld()
+            .ForEachEntityWith<const scene::ReflectionProbe, const scene::LocalToWorld>(
+                [&](auto entity, const auto& probe, const auto& transform) {
+                    const auto id = world->GetSceneId(entity);
+                    if (boxResult.IsErr() || !id ||
+                        domain_->SceneEdit().HiddenSceneIds().contains(*id))
+                        return;
+                    const bool isSelected = std::ranges::find(selected, *id) != selected.end();
+                    if (!isSelected && (!hovered || hovered->entityId != *id))
+                        return;
+                    const auto volume = scene::ComputeReflectionProbeVolume(probe, transform);
+                    if (volume.invalid != scene::ReflectionProbeInvalidReason::None)
+                        return;
+                    boxResult =
+                        drawBox(volume.bounds, isSelected ? style_.accent : style_.textSecondary);
+                    const math::float3 inset{probe.blendDistance, probe.blendDistance,
+                                             probe.blendDistance};
+                    const auto lo = volume.bounds.min + inset, hi = volume.bounds.max - inset;
+                    if (boxResult.IsOk() && isSelected && probe.blendDistance > 0 && lo.x < hi.x &&
+                        lo.y < hi.y && lo.z < hi.z)
+                        boxResult = drawBox({lo, hi}, style_.textSecondary);
+                });
+        DUCT_TRY(std::move(boxResult));
         for (const auto& icon : icons) {
             const bool isSelected = std::ranges::find(selected, icon.entityId) != selected.end();
             const auto tint = isSelected         ? style_.accent
                               : &icon == hovered ? style_.text
                                                  : style_.textSecondary;
-            if (isSelected) {
-                const auto direction = math::TryNormalize(icon.emissionDirection);
+            if (isSelected && icon.light) {
+                const auto direction = math::TryNormalize(icon.light->emissionDirection);
                 if (direction.IsOk()) {
                     const auto clip =
                         math::ProjectWorldToClip(icon.worldPosition, view.viewProjectionMatrix);
@@ -301,19 +344,23 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
             }
             const dgui::Vec2 center{(icon.rect.min.x + icon.rect.max.x) * 0.5F,
                                     (icon.rect.min.y + icon.rect.max.y) * 0.5F};
-            DUCT_TRY(canvas.AddCircleFilled(center, 6 * scale_.Value(),
-                                            math::IsFinite(icon.color)
-                                                ? editor_widgets::ColorPreview(icon.color)
-                                                : style_.text));
-            DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorLight, icon.rect.min,
-                                    icon.rect.max, tint));
+            if (icon.light)
+                DUCT_TRY(
+                    canvas.AddCircleFilled(center, 6 * scale_.Value(),
+                                           math::IsFinite(icon.light->color)
+                                               ? editor_widgets::ColorPreview(icon.light->color)
+                                               : style_.text));
+            DUCT_TRY(canvas.AddIcon(icon.kind == ViewportEntityMarkerKind::Light
+                                        ? ui_theme::EditorIconRole::EditorLight
+                                        : ui_theme::EditorIconRole::EditorReflectionProbe,
+                                    icon.rect.min, icon.rect.max, tint));
         }
-        return Result<std::optional<ViewportLightIcon>>::Ok(hovered ? std::optional{*hovered}
-                                                                    : std::nullopt);
+        return Result<std::optional<ViewportEntityMarker>>::Ok(hovered ? std::optional{*hovered}
+                                                                       : std::nullopt);
     }
 
-    auto DrawLightTooltip(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
-                          const ViewportLightIcon& hovered) -> Result<void> {
+    auto DrawMarkerTooltip(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
+                           const ViewportEntityMarker& hovered) -> Result<void> {
         const auto* world = domain_->SceneWorld();
         const auto entity = world->FindBySceneId(hovered.entityId);
         const std::string name = entity ? world->GetName(*entity) : std::string{};

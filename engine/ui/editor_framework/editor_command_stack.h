@@ -53,6 +53,15 @@ class CommandStack {
     void MarkSavePoint();
     [[nodiscard]] auto IsDirty() const noexcept -> bool;
 
+    // Monotonic author-write boundary, independent of undo depth/save points. An entered
+    // Apply/Revert may leave changes on failure, so its sequence is never rolled back.
+    // Selection, viewport navigation and history bookkeeping do not enter this boundary.
+    [[nodiscard]] auto EditSequence() const noexcept -> std::uint64_t { return editSequence_; }
+
+    [[nodiscard]] auto SourceEditSequence() const noexcept -> std::uint64_t {
+        return sourceEditSequence_;
+    }
+
     // Read-only counts for memory observation. These are O(1) reads of the
     // stack's own state and expose entry counts only; there is no ICommand
     // deep-size interface. CommandStack is single-thread-owned (no internal
@@ -79,6 +88,12 @@ class CommandStack {
     [[nodiscard]] auto GetHistoryLimit() const noexcept -> std::size_t;
 
   private:
+    friend class Transaction;
+    void RecordPreviewEdit() noexcept {
+        ++editSequence_;
+        ++sourceEditSequence_;
+    }
+
     struct Entry {
         std::unique_ptr<ICommand> command{};
         CommandMergeKey mergeKey{};
@@ -100,6 +115,8 @@ class CommandStack {
 
     std::vector<Entry> commands_{};
     std::size_t cursor_ = 0;
+    std::uint64_t editSequence_ = 0;
+    std::uint64_t sourceEditSequence_ = 0;
     std::size_t historyLimit_ = kDefaultHistoryLimit;
     std::optional<std::size_t> savePoint_ = std::size_t{0};
     std::optional<ActiveMergeGesture> activeMergeGesture_{};

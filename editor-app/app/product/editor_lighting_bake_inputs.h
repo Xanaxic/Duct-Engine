@@ -1,0 +1,61 @@
+#pragma once
+
+#include "editor_resource_lease.h"
+#include "engine/core/error/result.h"
+#include "engine/rendering/scene_renderer/render_scene_source.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
+#include "engine/scene/components/reflection_probe.h"
+
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace duct::scene {
+class ComputeWorldTransforms;
+}
+
+namespace duct::editor {
+
+// Owner-thread world clone and leases of immutable resource versions. The capture owner retains
+// this object through its last GPU retirement.
+class FrozenLightingScene final {
+  public:
+    explicit FrozenLightingScene(resource::Registry& resources);
+    ~FrozenLightingScene();
+    FrozenLightingScene(const FrozenLightingScene&) = delete;
+    auto operator=(const FrozenLightingScene&) -> FrozenLightingScene& = delete;
+
+    [[nodiscard]] static auto
+    Freeze(const scene::World& author, const resource::AssetRegistry& assets,
+           resource::Registry& resources,
+           std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback = {})
+        -> Result<std::unique_ptr<FrozenLightingScene>>;
+    [[nodiscard]] auto RenderWorld() noexcept -> scene_renderer::RenderSceneWorldDesc;
+    [[nodiscard]] auto Scene() const noexcept -> const scene::World&;
+    [[nodiscard]] auto Probes() const noexcept
+        -> std::span<const resource::ReflectionProbeResourceDesc> {
+        return probes_;
+    }
+    struct InvalidProbe {
+        core::SceneEntityId entity;
+        scene::ReflectionProbeInvalidReason reason;
+    };
+    [[nodiscard]] auto InvalidProbes() const noexcept -> std::span<const InvalidProbe> {
+        return invalidProbes_;
+    }
+    [[nodiscard]] auto SourceAssets() const noexcept -> std::span<const core::AssetId> {
+        return sourceAssets_;
+    }
+
+  private:
+    std::unique_ptr<ecs::World> world_;
+    std::unique_ptr<scene::World> scene_;
+    std::unique_ptr<scene::ComputeWorldTransforms> transforms_;
+    ResourceLease resources_;
+    std::vector<resource::ReflectionProbeResourceDesc> probes_;
+    std::vector<core::AssetId> sourceAssets_;
+    std::vector<InvalidProbe> invalidProbes_;
+};
+
+} // namespace duct::editor
