@@ -4,6 +4,7 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
 #include "engine/rendering/pipelines/forward/forward_runtime_controls.h"
+#include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
 
 #include "engine/camera/camera_system.h"
 #include "engine/core/identity/asset_id.h"
@@ -1673,4 +1674,96 @@ TEST(ForwardEnvironment, NoLocalPayloadAndStableMaskBindingsOnlyWriteChangedInpu
     EXPECT_TRUE(gpu_runtime::RetireAfterCompletedWork(runtime, sampler, "test_sampler").IsOk());
     runtime.CollectRetired();
     EXPECT_EQ(runtime.CaptureLedgerSnapshot().runtimeAllocationLiveCount, 0U);
+}
+
+namespace {
+struct PreviewBindingFixture {
+    duct::tests::rendering::MockDevice device;
+    std::optional<duct::gpu_runtime::Runtime> gpu;
+    std::unique_ptr<duct::render_pipeline_forward::ReflectionProbePreviewPass> pass;
+    duct::rhi::BindGroupLayoutHandle frameLayout;
+    duct::rhi::TextureHandle texture;
+    duct::rhi::SamplerHandle sampler;
+
+    auto Initialize(std::uint32_t capacity) -> duct::Result<void> {
+        using namespace duct;
+        DUCT_TRY_ASSIGN(gpu, gpu_runtime::Runtime::Create(
+                                 {.device = &device, .descriptorPools = {.global = capacity}}));
+        const std::array entries{rhi::BindGroupLayoutEntry{
+            .binding = 0,
+            .type = rhi::BindingType::UniformBuffer,
+            .stages = rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment}};
+        DUCT_TRY_ASSIGN(frameLayout, device.CreateBindGroupLayout({.bindings = entries}));
+        DUCT_TRY_ASSIGN(auto library,
+                        shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT));
+        DUCT_TRY_ASSIGN(pass, render_pipeline_forward::ReflectionProbePreviewPass::Create(
+                                  device, *gpu, library, frameLayout,
+                                  rhi::Format::R16G16B16A16_SFloat, rhi::Format::D32_SFloat));
+        DUCT_TRY_ASSIGN(texture,
+                        device.CreateTexture({.arrayLayers = 6,
+                                              .format = rhi::Format::R16G16B16A16_SFloat,
+                                              .dimension = rhi::TextureDimension::TextureCube,
+                                              .usage = rhi::TextureUsage::Sampled}));
+        DUCT_TRY_ASSIGN(sampler, device.CreateSampler({}));
+        return Result<void>::Ok();
+    }
+    ~PreviewBindingFixture() {
+        pass.reset();
+        if (gpu)
+            gpu->CollectRetired();
+        device.DestroySampler(sampler);
+        device.DestroyTexture(texture);
+        device.DestroyBindGroupLayout(frameLayout);
+    }
+};
+} // namespace
+
+TEST(ForwardReflectionProbePreview, SecondAllocationFailureLeavesOnlyAcquiredBindingsToRetire) {
+    using namespace duct;
+    PreviewBindingFixture fixture;
+    ASSERT_TRUE(fixture.Initialize(1).IsOk());
+    std::array<render_pipeline_forward::ReflectionProbePreviewDraw, 2> draws{};
+    for (auto& draw : draws)
+        draw.image = {fixture.texture, fixture.sampler};
+    const render::OutputId output{"preview_allocation_failure"};
+    const auto bound = fixture.pass->BindDraws(
+        output, {.frameSlot = 0, .framesInFlight = 1, .frameSerial = 1}, draws, {});
+    ASSERT_TRUE(bound.IsErr());
+    ASSERT_TRUE(draws[0].binding.IsValid());
+    EXPECT_FALSE(draws[1].binding.IsValid());
+    auto token = fixture.device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "test");
+    ASSERT_TRUE(token.IsOk());
+    ASSERT_TRUE(fixture.pass->RetireView(output, token.Unwrap()).IsOk());
+    EXPECT_TRUE(fixture.pass->RetireView(output, token.Unwrap()).IsOk());
+    fixture.gpu->CollectRetired();
+    EXPECT_TRUE(fixture.device.GetBindGroupFreed(draws[0].binding.index));
+    EXPECT_EQ(fixture.gpu->CaptureLedgerSnapshot().descriptorLiveCount, 0U);
+}
+
+TEST(ForwardReflectionProbePreview, PartialRetirementCanResumeWithoutRetiringTheFirstBindingTwice) {
+    using namespace duct;
+    PreviewBindingFixture fixture;
+    ASSERT_TRUE(fixture.Initialize(2).IsOk());
+    std::array<render_pipeline_forward::ReflectionProbePreviewDraw, 2> draws{};
+    for (auto& draw : draws)
+        draw.image = {fixture.texture, fixture.sampler};
+    const render::OutputId output{"preview_retirement_failure"};
+    ASSERT_TRUE(
+        fixture.pass
+            ->BindDraws(output, {.frameSlot = 0, .framesInFlight = 1, .frameSerial = 1}, draws, {})
+            .IsOk());
+    auto write = fixture.gpu->BeginBindGroupWrite(draws[1].binding);
+    ASSERT_TRUE(write.IsOk());
+    auto token = fixture.device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "test");
+    ASSERT_TRUE(token.IsOk());
+    auto first = fixture.pass->RetireView(output, token.Unwrap());
+    ASSERT_TRUE(first.IsErr());
+    EXPECT_EQ(first.GetError().Code(), ErrorCode::InvalidData);
+    ASSERT_TRUE(fixture.gpu->CommitBindGroupWrite(write.Unwrap()).IsOk());
+    EXPECT_TRUE(fixture.pass->RetireView(output, token.Unwrap()).IsOk());
+    fixture.pass.reset();
+    fixture.gpu->CollectRetired();
+    EXPECT_TRUE(fixture.device.GetBindGroupFreed(draws[0].binding.index));
+    EXPECT_TRUE(fixture.device.GetBindGroupFreed(draws[1].binding.index));
+    EXPECT_EQ(fixture.gpu->CaptureLedgerSnapshot().descriptorLiveCount, 0U);
 }

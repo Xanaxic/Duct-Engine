@@ -473,7 +473,11 @@ Its composite setup requires CaptureOutput alongside viewport, offscreen and UI 
 Capture requests join the editor's SceneWithUiComposite frame rather than a separate Scene frame.
 Opening a document only establishes state; Auto Bake (session-only, default on) requests after source
 editing gestures finish. Selection, navigation and page changes do not enqueue. Play uses published
-author data and does not cancel capture. Document generation is checked before borrowed pointers.
+author data and does not cancel capture. Cancel Bake and Auto Bake are session controls, not author edits; they remain usable in Play/Simulate. Bake and Clear keep their own ordered availability rules.
+Document generation changes at successful document replacement, not when requesting an Open dialog.
+Cancellation or load failure preserves the current document generation. Lighting also checks the actual
+document and source Scene identity before borrowing it; closing clears those borrows. DomainSession
+has a stable address and is not movable.
 CommandStack's source-input sequence excludes derived-result association; the complete edit sequence
 and Scene dirty/save meaning remain unchanged. SourceRevision records the captured provenance.
 Relevant source identities/asset locators are checked before accepting CPU/GPU/final results.
@@ -484,6 +488,12 @@ Each probe × face runs as one shared JobSystem job; the entire stage finishes b
 The frame driver appends capture views/readbacks, checks CanSubmitPreview, and calls FinishFrame
 with the actual GPU token (or nullopt on abort) before runtime EndFrame. Shutdown drains jobs,
 readbacks and retired preview leases before documents, resources or renderer are destroyed.
+Submission callbacks only account for GPU ownership and complete snapshot replacement. The next
+CPU filtering stage is scheduled by the normal owner-thread Poll, so preparation/job submission
+errors fail the bake rather than being classified as GPU submission tracking failures.
+Health-preserving capture/readback graph errors mark the bake Failed and request an unsubmitted
+frame abort through the existing application recovery channel. Bake cleanup participates in the
+same aggregate as UI/scene/lifecycle cleanup; one cleanup failure does not skip the others.
 
 Latest final snapshots automatically publish already associated probes through WriteSession and
 ProjectAssets without rewriting Scene. Unassociated automatic results remain memory-only. Bake

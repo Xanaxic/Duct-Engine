@@ -880,6 +880,10 @@ is available as an Application-owned service, but only opt-in renderer culling c
     warning-only messages.
   - FrameGraph compile also rejects undeclared access, missing imported ownership/extent, invalid
     output policy, and stale represented output serial/extent instead of falling back to raw RHI state.
+  - A successful `Tick` or `BuildFrameGraph` may report a frame-local failure through
+    `TakeRecoverableFrameFailure`. The driver consumes it before further graph work/submission,
+    aborts all acquired ownership, and continues only if cleanup succeeds. A normal `Result` error,
+    device loss, or failed cleanup still terminates the run; partially built graphs are not submitted.
   - Command list begin/end failure aborts the frame.
   - Product submission prepares the render lifecycle before `SubmitAndPresent()`. The RHI result is
     the single source of truth for submission: outer `Err` means the command list definitely did not

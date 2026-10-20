@@ -596,6 +596,14 @@ struct RenderFrameTransaction::Impl {
                                         render::FrameAbortReason::ValidationFailed);
             }
 
+            if (auto recovered = path.TakeRecoverableFrameFailure(); recovered.has_value()) {
+                return CompleteRecoverableUnsubmitted(
+                    std::move(*recovered)
+                        .WithContext("Render path '" + std::string(path.Name()) +
+                                     "' recovered its graph-build failure"),
+                    render::FrameAbortReason::ValidationFailed);
+            }
+
             auto compileResult = [&] {
                 DUCT_PROFILE_SCOPE("Compile frame graph", duct::profiler::Owner::Scene);
                 return graph.Compile();
@@ -1000,6 +1008,9 @@ struct RenderFrameTransaction::Impl {
     [[nodiscard]] auto CompleteRecoverableUnsubmitted(Error diagnostic,
                                                       render::FrameAbortReason lifecycleReason)
         -> Result<FrameOutcome> {
+        if (diagnostic.Code() == ErrorCode::DeviceLost || device.IsDeviceLost()) {
+            return AbortUnsubmitted(std::move(diagnostic), render::FrameAbortReason::DeviceLost);
+        }
         auto cleanup = CleanupUnsubmitted(std::move(diagnostic), lifecycleReason, {});
         if (cleanup.cleanupFailed) {
             return Result<FrameOutcome>::Err(std::move(cleanup.diagnostic));

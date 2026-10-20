@@ -1330,7 +1330,16 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                 return Result<void>::Err(ErrorCode::InvalidState,
                                          "Lighting capture requires a bound frame resource",
                                          ErrorSubsystem::Editor);
-            DUCT_TRY(capture->AppendReadback(context.frameGraph, *sceneFrameResource));
+            auto appended = capture->AppendReadback(context.frameGraph, *sceneFrameResource);
+            if (appended.IsErr()) {
+                auto error = std::move(appended).TakeError();
+                if (error.Code() == ErrorCode::DeviceLost ||
+                    context.engine.rhiDevice->IsDeviceLost())
+                    return Result<void>::Err(std::move(error));
+                bake->Fail(error);
+                impl_->recoverableFrameFailure = std::move(error);
+                return Result<void>::Ok();
+            }
         }
     std::vector<frame_graph::ResourceHandle> viewportColorResources;
     for (const auto& view : impl_->renderViews) {
@@ -1710,9 +1719,10 @@ auto EditorRenderPath::BeginFrameGraphBuild(app::EngineContext&) -> Result<void>
 }
 
 auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<void> {
+    Result<void> bakeCleanup = Result<void>::Ok();
     if (impl_->workbench)
         if (auto* bake = impl_->workbench->Domain().Lighting()) {
-            DUCT_TRY(bake->FinishFrame({}, std::nullopt));
+            bakeCleanup = bake->FinishFrame({}, std::nullopt);
             impl_->lightingPreview.reset();
         }
     impl_->thumbnails.AbortFrame();
@@ -1720,7 +1730,7 @@ auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<voi
     if (!impl_->activeToken.has_value()) {
         impl_->renderFramePreparationActive = false;
         impl_->fallbackViewportSize.reset();
-        return Result<void>::Ok();
+        return bakeCleanup;
     }
     Result<void> discard = Result<void>::Ok();
     if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
@@ -1736,6 +1746,8 @@ auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<voi
     impl_->fallbackViewportSize.reset();
     if (abort.IsErr()) {
         auto error = std::move(abort).TakeError();
+        if (bakeCleanup.IsErr())
+            error = std::move(error).WithRelated(std::move(bakeCleanup).TakeError());
         if (discard.IsErr()) {
             error = std::move(error).WithRelated(std::move(discard).TakeError());
         }
@@ -1754,24 +1766,20 @@ auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<voi
         }
         return Result<void>::Err(std::move(error));
     }
-    auto retire = impl_->lifecycle->RetireFrame(serial);
-    auto cancellation = impl_->lifecycle->CancelUnsubmittedFrame(serial);
-    if (discard.IsErr()) {
-        return discard;
+    std::vector<Error> cleanupFailures;
+    for (auto* result : {&bakeCleanup, &discard, &pipelineEnd}) {
+        if (result->IsErr())
+            cleanupFailures.push_back(std::move(*result).TakeError());
     }
-    if (pipelineEnd.IsErr()) {
-        return pipelineEnd;
-    }
-    if (retire.IsErr()) {
-        return retire;
-    }
-    return cancellation;
+    return app::detail::CompletePreparedFrameAbort(*impl_->lifecycle, serial,
+                                                   std::move(cleanupFailures), "EditorRenderPath");
 }
 
 auto EditorRenderPath::AbortPreparedFrame(render::FrameAbortReason reason) -> Result<void> {
+    Result<void> bakeCleanup = Result<void>::Ok();
     if (impl_->workbench)
         if (auto* bake = impl_->workbench->Domain().Lighting()) {
-            DUCT_TRY(bake->FinishFrame({}, std::nullopt));
+            bakeCleanup = bake->FinishFrame({}, std::nullopt);
             impl_->lightingPreview.reset();
         }
     (void)reason;
@@ -1779,9 +1787,11 @@ auto EditorRenderPath::AbortPreparedFrame(render::FrameAbortReason reason) -> Re
     if (!impl_->activeToken.has_value()) {
         impl_->renderFramePreparationActive = false;
         impl_->fallbackViewportSize.reset();
-        return Result<void>::Ok();
+        return bakeCleanup;
     }
     std::vector<Error> cleanupFailures;
+    if (bakeCleanup.IsErr())
+        cleanupFailures.push_back(std::move(bakeCleanup).TakeError());
     if (impl_->uiHost != nullptr && impl_->uiHost->HasFinalizedFrame()) {
         auto discard = impl_->uiHost->DiscardFinalizedFrame();
         if (discard.IsErr()) {

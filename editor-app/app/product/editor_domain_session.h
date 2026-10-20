@@ -74,8 +74,8 @@ class DomainSession final {
 
     DomainSession(const DomainSession&) = delete;
     auto operator=(const DomainSession&) -> DomainSession& = delete;
-    DomainSession(DomainSession&&) noexcept;
-    auto operator=(DomainSession&&) noexcept -> DomainSession&;
+    DomainSession(DomainSession&&) = delete;
+    auto operator=(DomainSession&&) -> DomainSession& = delete;
 
     [[nodiscard]] auto Initialize(app::EngineContext& engine,
                                   app::StartupGateWriter* startupGates = nullptr) -> Result<void>;

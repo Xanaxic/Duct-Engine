@@ -218,6 +218,8 @@ struct Style {
 struct RotationEditState {
     UiKey key{};
     math::float3 degrees{};
+    math::Quat initial{};
+    std::uint64_t inputGeneration = 0;
 };
 
 struct Desc {
@@ -230,6 +232,7 @@ struct Desc {
     dgui::Canvas* tooltipCanvas = nullptr;
     editor_widgets::ColorPickerState* colorPicker = nullptr;
     RotationEditState* rotationEdit = nullptr;
+    std::uint64_t inputGeneration = 0;
 };
 
 struct SetSectionExpandedIntent {

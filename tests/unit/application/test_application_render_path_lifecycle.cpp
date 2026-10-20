@@ -146,6 +146,7 @@ struct TestRenderPathFailureConfig {
     bool failRuntimeEnd = false;
     bool failTick = false;
     bool recoverableTickFailure = false;
+    std::optional<ErrorCode> recoverableGraphFailure;
     bool failPrepareSubmission = false;
     bool failEarlyLifecycleAbort = false;
     bool physicalizeFrame = false;
@@ -199,6 +200,13 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
     }
 
     auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> Result<void> override {
+        if (cleanupFailures_.recoverableGraphFailure && !recoverableGraphFailureEmitted_) {
+            recoverableGraphFailureEmitted_ = true;
+            recoverableFrameFailure_.emplace(*cleanupFailures_.recoverableGraphFailure,
+                                             "test recoverable graph failure",
+                                             duct::ErrorSubsystem::Application);
+            return Result<void>::Ok();
+        }
         if (cleanupFailures_.failExecute) {
             return context.frameGraph.GetBuilder().BeginPass(
                 "test_execute_failure", duct::frame_graph::PassType::Graphics,
@@ -469,6 +477,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
     TestRenderPathFailureConfig cleanupFailures_;
     std::optional<duct::Error> recoverableFrameFailure_;
     bool recoverableTickFailureEmitted_ = false;
+    bool recoverableGraphFailureEmitted_ = false;
     TestRetirementWaiter retirementWaiter_;
     std::optional<FrameLifecycle> lifecycle_;
     std::optional<FrameToken> activeToken_;
@@ -2401,4 +2410,52 @@ TEST(GpuFrameTimer, CalibrationAndReadbackDeviceLossKeepTheirFailureAndFrameClea
         EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
         EXPECT_EQ(timer->Latest().frameSerial, 0U);
     }
+}
+
+TEST(ApplicationRenderPathLifecycle,
+     RecoverableGraphFailureAbortsBeforeSubmissionAndRunsNextFrame) {
+    MockDevice device;
+    auto runtime = MakeTestRenderRuntime({.recoverableGraphFailure = ErrorCode::OutOfMemory});
+    auto context = MakeProductContext(device);
+    auto first =
+        duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    const auto* outcome = std::get_if<duct::app::FrameNotPresented>(&first.Unwrap());
+    ASSERT_NE(outcome, nullptr);
+    EXPECT_EQ(outcome->reason, duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
+    EXPECT_EQ(runtime.path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
+    // MockDevice slots are explicitly driven; an acquired then aborted RHI attempt used slot 0.
+    device.SetFrameConfig(2, 1);
+    auto second =
+        duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);
+    ASSERT_TRUE(second.IsOk()) << second.GetError().Message();
+    EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(second.Unwrap()));
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 1U);
+}
+
+TEST(ApplicationRenderPathLifecycle, RecoverableGraphFailureDoesNotHideCleanupFailure) {
+    MockDevice device;
+    auto runtime = MakeTestRenderRuntime(
+        {.recoverableGraphFailure = ErrorCode::OutOfMemory, .failEarlyLifecycleAbort = true});
+    auto context = MakeProductContext(device);
+    auto failed =
+        duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);
+    ASSERT_TRUE(failed.IsErr());
+    EXPECT_EQ(failed.GetError().Code(), ErrorCode::OutOfMemory);
+    EXPECT_EQ(failed.GetError().Message(), "test recoverable graph failure");
+    EXPECT_FALSE(failed.GetError().RelatedErrors().empty());
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+}
+
+TEST(ApplicationRenderPathLifecycle, GraphDeviceLossCannotBeReportedAsRecoverable) {
+    MockDevice device;
+    auto runtime = MakeTestRenderRuntime({.recoverableGraphFailure = ErrorCode::DeviceLost});
+    auto context = MakeProductContext(device);
+    auto failed =
+        duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);
+    ASSERT_TRUE(failed.IsErr());
+    EXPECT_EQ(failed.GetError().Code(), ErrorCode::DeviceLost);
+    EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
 }

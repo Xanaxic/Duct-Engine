@@ -136,6 +136,7 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto ObserveGizmo(const GizmoObservation& observation,
                                     GizmoOwnerFacts ownerFacts = {}) -> Result<void>;
     [[nodiscard]] auto ActiveInspectorKey() const noexcept -> const UiKey*;
+    [[nodiscard]] auto InspectorInputGeneration() const noexcept -> std::uint64_t;
     [[nodiscard]] auto DispatchInspector(std::span<const inspector::Intent> intents,
                                          const inspector::OwnerObservation& observation,
                                          const InspectorProjection& projection,

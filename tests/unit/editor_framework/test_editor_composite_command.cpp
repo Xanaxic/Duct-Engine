@@ -21,6 +21,7 @@ struct ChildState {
     bool applied = false;
     bool failApply = false;
     bool failRevert = false;
+    bool changesSourceInputs = true;
 };
 
 class RecordingCommand final : public ICommand {
@@ -47,6 +48,9 @@ class RecordingCommand final : public ICommand {
         return Result<void>::Ok();
     }
     auto Label() const -> std::string_view override { return "Child"; }
+    auto ChangesSourceInputs() const noexcept -> bool override {
+        return state_.changesSourceInputs;
+    }
 
   private:
     int id_;
@@ -147,4 +151,25 @@ TEST(CompositeCommand, RejectsEmptyChildrenAtCreation) {
 }
 
 } // namespace
+
+TEST_F(CompositeCommandTest, DerivedOnlyCompositeDoesNotChangeSourceInputs) {
+    for (auto& state : states_)
+        state.changesSourceInputs = false;
+    EXPECT_FALSE(composite_->ChangesSourceInputs());
+    CommandStack stack;
+    ASSERT_TRUE(stack.Execute(std::move(composite_), context_).IsOk());
+    EXPECT_EQ(stack.SourceEditSequence(), 0U);
+    EXPECT_EQ(stack.EditSequence(), 1U);
+    ASSERT_TRUE(stack.Undo(context_).IsOk());
+    EXPECT_EQ(stack.SourceEditSequence(), 0U);
+    ASSERT_TRUE(stack.Redo(context_).IsOk());
+    EXPECT_EQ(stack.SourceEditSequence(), 0U);
+}
+TEST_F(CompositeCommandTest, AnySourceChildMakesTheCompositeChangeSourceInputs) {
+    for (auto& state : states_)
+        state.changesSourceInputs = false;
+    states_[1].changesSourceInputs = true;
+    EXPECT_TRUE(composite_->ChangesSourceInputs());
+}
+
 } // namespace duct::editor_framework

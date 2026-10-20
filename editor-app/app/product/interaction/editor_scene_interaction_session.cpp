@@ -416,7 +416,8 @@ auto SceneInteractionSession::FinishWithoutCommand() -> Result<void> {
 
 auto SceneInteractionSession::Cancel(InteractionCancelReason reason) -> Result<void> {
     if (inspector_.has_value()) {
-        auto released = ReleaseInspector();
+        ++inspectorInputGeneration_;
+        auto released = CancelInspector();
         if (released.IsErr()) {
             return Result<void>::Err(
                 std::move(released).TakeError().WithContext(CancelContext(reason)));
@@ -450,7 +451,7 @@ auto SceneInteractionSession::ReleaseGizmo() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto SceneInteractionSession::ReleaseInspector() -> Result<void> {
+auto SceneInteractionSession::CancelInspector() -> Result<void> {
     if (!inspector_.has_value()) {
         return Result<void>::Ok();
     }

@@ -99,6 +99,9 @@ class SceneInteractionSession final {
     [[nodiscard]] auto GizmoOperation() const noexcept -> const editor_widgets::GizmoOperation*;
     [[nodiscard]] auto InspectorKey() const noexcept -> const UiKey*;
     [[nodiscard]] auto InspectorAddress() const noexcept -> const InspectorPropertyAddress*;
+    [[nodiscard]] auto InspectorInputGeneration() const noexcept -> std::uint64_t {
+        return inspectorInputGeneration_;
+    }
     [[nodiscard]] auto AwaitingPointerRelease() const noexcept -> bool;
 
     void ResetHeartbeat() noexcept;
@@ -121,18 +124,20 @@ class SceneInteractionSession final {
     [[nodiscard]] auto UpdateInspector(std::unique_ptr<editor_framework::ICommand> command)
         -> Result<void>;
     [[nodiscard]] auto CommitInspector() -> Result<void>;
+    // The input itself has ended; rollback does not invalidate a replacement field in this frame.
+    [[nodiscard]] auto CancelInspector() -> Result<void>;
 
     [[nodiscard]] auto Cancel(InteractionCancelReason reason) -> Result<void>;
 
   private:
     [[nodiscard]] auto HasActiveGesture() const noexcept -> bool;
     [[nodiscard]] auto ReleaseGizmo() -> Result<void>;
-    [[nodiscard]] auto ReleaseInspector() -> Result<void>;
 
     std::optional<GizmoInteractionState> gizmo_{};
     std::optional<InspectorInteractionState> inspector_{};
     std::uint64_t nextLeaseId_ = 1;
     std::uint64_t nextMergeGestureId_ = 1;
+    std::uint64_t inspectorInputGeneration_ = 0;
     bool observedThisFrame_ = false;
     bool awaitingPointerRelease_ = false;
 };

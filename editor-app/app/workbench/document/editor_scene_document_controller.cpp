@@ -243,6 +243,7 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
         return Result<OpenSceneDocumentResult>::Err(std::move(available).TakeError());
     }
     DUCT_TRY(desc_.documents->CanReplaceDocument(activeValue.handle, *documentValue));
+    DUCT_TRY(desc_.sceneEdit->NotifyDocumentChanging());
 
     ecs::World previousWorld = std::move(desc_.sceneWorld->GetWorld());
     desc_.sceneWorld->GetWorld() = std::move(loadedWorld);
@@ -262,6 +263,9 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
         return Result<OpenSceneDocumentResult>::Err(std::move(replaced).TakeError());
     }
 
+    // Publish the new borrowed document and its generation at the replacement commit, not when
+    // the asynchronous Open dialog starts. Cancelled/failed loads keep the prior generation.
+    desc_.sceneEdit->SetActiveDocument(desc_.documents->GetActiveDocument());
     *desc_.commandStack = editor_framework::CommandStack{};
     desc_.commandStack->MarkSavePoint();
     DUCT_TRY(desc_.sceneEdit->RequestSelection(SelectionRequest{

@@ -115,6 +115,7 @@ class Runtime final {
   private:
     struct NumberEditSession {
         std::uint64_t observedFrame = 0;
+        std::uint64_t inputGeneration = 0;
         double initial = 0;
         double raw = 0;
         float pressX = 0;

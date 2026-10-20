@@ -1568,7 +1568,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                         .style = productUnitsStyle.inspector,
                         .input = input,
                         .colorPicker = &impl_->state.inspector.colorPicker,
-                        .rotationEdit = &impl_->state.inspector.rotationEdit}};
+                        .rotationEdit = &impl_->state.inspector.rotationEdit,
+                        .inputGeneration = desc.domain->SceneEdit().InspectorInputGeneration()}};
         if (impl_->state.assetBrowserVisualReview.has_value()) {
             paneFrame.assetBrowser = AssetBrowserPaneFrame{
                 .availability = ready,

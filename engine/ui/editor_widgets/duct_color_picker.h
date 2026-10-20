@@ -21,6 +21,7 @@ struct ColorPickerDesc {
     math::float3 value{}; // Linear RGB; positive HDR values are preserved.
     bool editing = false;
     bool disabled = false;
+    std::uint64_t inputGeneration = 0;
 };
 
 struct ColorPickerResult {

@@ -5,6 +5,7 @@
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "editor-app/app/workbench/document/editor_scene_document_controller.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
@@ -28,6 +29,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/temp_dir.h"
@@ -40,9 +42,13 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <type_traits>
 
 namespace duct::editor {
 namespace {
+
+static_assert(!std::is_move_constructible_v<DomainSession>);
+static_assert(!std::is_move_assignable_v<DomainSession>);
 
 auto CubePixels(float value) -> std::vector<std::byte> {
     const std::array<std::uint16_t, 4> pixel{math::FloatToHalfBits(value), 0, 0,
@@ -374,7 +380,10 @@ class LightingClear : public testing::Test {
         return domain.CommandRouter().ExecuteByName(name, services);
     }
     auto ClearAvailability() -> editor_framework::CommandAvailability {
-        const auto id = domain.Commands().Find("duct.command.scene.lighting.clear").Unwrap();
+        return Availability("duct.command.scene.lighting.clear");
+    }
+    auto Availability(std::string_view name) -> editor_framework::CommandAvailability {
+        const auto id = domain.Commands().Find(name).Unwrap();
         return domain.Commands().CanExecute(id, {}).Unwrap();
     }
     test_support::BoxResourceHarness resources;
@@ -485,6 +494,120 @@ TEST_F(LightingClear, ClearsAllReferencesInOneUndoStepAndRestoresOriginalRenderR
     check(true);
     ASSERT_TRUE(Execute("duct.command.edit.redo").IsOk());
     check(false);
+}
+
+TEST_F(LightingClear, PendingOpenDoesNotChangeGenerationAndReplacementDoesNotAutoBake) {
+    auto& bake = *domain.Lighting();
+    bake.SetAutoBake(false);
+    ASSERT_TRUE(domain.SceneEdit().CreateReflectionProbe().IsOk());
+    domain.AdvanceLighting();
+    ASSERT_GT(domain.EditContext().commandStack.SourceEditSequence(), 0U);
+    bake.SetAutoBake(true);
+    const auto generation = domain.SceneEdit().DocumentGeneration();
+    auto* originalDocument = domain.Documents().GetActiveDocument();
+    ASSERT_TRUE(Execute("duct.command.file.open_scene").IsOk());
+    ASSERT_TRUE(domain.DocumentController().PendingDocumentAction());
+    // The asynchronous request crosses a normal owner frame while A is still the document.
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    EXPECT_EQ(domain.SceneEdit().DocumentGeneration(), generation);
+    EXPECT_EQ(domain.Documents().GetActiveDocument(), originalDocument);
+    EXPECT_FALSE(bake.HasWork());
+    ASSERT_TRUE(domain.DocumentController()
+                    .CompletePendingDirtyDecision(engine, DirtyDecisionAction::Cancel)
+                    .IsOk());
+    domain.AdvanceLighting();
+    EXPECT_EQ(domain.SceneEdit().DocumentGeneration(), generation);
+    EXPECT_FALSE(bake.HasWork());
+
+    ecs::World targetWorld;
+    scene::World targetScene{targetWorld};
+    const auto target = targetScene.CreateEntity().Unwrap();
+    ASSERT_TRUE(targetWorld.AddComponent<scene::ReflectionProbe>(target).IsOk());
+    scene::Serializer serializer{domain.Reflection()->Types()};
+    auto bytes = serializer.Save(targetScene);
+    ASSERT_TRUE(bytes.IsOk());
+    const auto path = directory->Subpath("Opened.ductscene");
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(path, bytes.Unwrap()).IsOk());
+    SceneDocumentController controller{{.documents = &domain.Documents(),
+                                        .sceneWorld = &scene,
+                                        .serializer = &serializer,
+                                        .commandStack = &domain.EditContext().commandStack,
+                                        .sceneEdit = &domain.SceneEdit(),
+                                        .binding = &domain.SceneBinding(),
+                                        .projectSession = &domain.ProjectSession(),
+                                        .projectAssets = &domain.ProjectAssets()}};
+    auto opened = controller.OpenScene(path, OpenSceneDirtyPolicy::ReplaceDirty);
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    EXPECT_NE(domain.Documents().GetActiveDocument(), originalDocument);
+    EXPECT_EQ(domain.SceneEdit().DocumentGeneration(), generation + 1);
+    EXPECT_EQ(domain.EditContext().commandStack.SourceEditSequence(), 0U);
+    domain.AdvanceLighting();
+    EXPECT_EQ(bake.Status().phase, LightingBakePhase::Idle);
+    EXPECT_FALSE(bake.HasWork());
+    EXPECT_EQ(bake.Capture(), nullptr);
+}
+
+TEST_F(LightingClear, RegisteredSessionCommandsRemainUsableDuringPlayAndSimulate) {
+    struct Control final : app::IApplicationControl {
+        void RequestQuit() override {}
+        auto RequestPlaySession(app::PlaySessionAction) -> Result<void> override {
+            return Result<void>::Ok();
+        }
+        auto TakePlaySessionError() -> std::optional<Error> override { return {}; }
+        void ReleaseGameInput() noexcept override {}
+        auto GetFrameTiming() const noexcept -> std::optional<app::FrameTiming> override {
+            return {};
+        }
+        auto GetGpuFrameTiming() const noexcept -> const app::GpuFrameTiming& override {
+            return gpu;
+        }
+        auto GetCpuScopeTiming() const noexcept
+            -> std::optional<app::CpuScopeFrameTiming> override {
+            return {};
+        }
+        void SetCpuScopeRecordingEnabled(bool) noexcept override {}
+        app::GpuFrameTiming gpu;
+    } control;
+    AddProbe();
+    domain.AdvanceLighting();
+    auto* document = dynamic_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
+    ASSERT_NE(document, nullptr);
+    ASSERT_TRUE(document->SaveAs(directory->Subpath("Author.ductscene")).IsOk());
+    auto& bake = *domain.Lighting();
+    ecs::World playWorld;
+    scene::World playScene{playWorld};
+    engine.applicationControl = &control;
+    ASSERT_TRUE(domain.SynchronizePlaySession(engine).IsOk());
+    for (auto mode : {PlayMode::Play, PlayMode::Simulate}) {
+        SCOPED_TRACE(static_cast<int>(mode));
+        ASSERT_TRUE(Execute("duct.command.scene.lighting.bake").IsOk());
+        domain.AdvanceLighting();
+        ASSERT_TRUE(bake.HasWork());
+        ASSERT_TRUE(domain.RequestPlayMode(mode).IsOk());
+        EXPECT_TRUE(Availability("duct.command.scene.lighting.cancel").executable);
+        EXPECT_TRUE(Availability("duct.command.scene.lighting.auto").executable);
+        EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason, "Stop Play first");
+        engine.playWorld = app::PlayWorldView{.sceneWorld = std::cref(playScene)};
+        ASSERT_TRUE(domain.SynchronizePlaySession(engine).IsOk());
+        ASSERT_EQ(domain.CurrentPlayMode(), mode);
+        const auto sequence = document->CommandStack().EditSequence();
+        EXPECT_EQ(ClearAvailability().reason, "Stop Play first");
+        ASSERT_TRUE(Execute("duct.command.scene.lighting.auto").IsOk());
+        EXPECT_FALSE(bake.AutoBake());
+        ASSERT_TRUE(Execute("duct.command.scene.lighting.auto").IsOk());
+        EXPECT_TRUE(bake.AutoBake());
+        EXPECT_TRUE(Availability("duct.command.scene.lighting.cancel").executable);
+        ASSERT_TRUE(Execute("duct.command.scene.lighting.cancel").IsOk());
+        ASSERT_TRUE(bake.Poll().IsOk());
+        EXPECT_FALSE(bake.HasWork());
+        EXPECT_EQ(bake.Status().phase, LightingBakePhase::Cancelled);
+        EXPECT_EQ(document->CommandStack().EditSequence(), sequence);
+        ASSERT_TRUE(domain.RequestPlayMode(PlayMode::Edit).IsOk());
+        engine.playWorld.reset();
+        ASSERT_TRUE(domain.SynchronizePlaySession(engine).IsOk());
+    }
+    engine.applicationControl = nullptr;
 }
 
 TEST_F(LightingClear, RegisteredCommandReportsNoResultsAndActiveBakeReasons) {

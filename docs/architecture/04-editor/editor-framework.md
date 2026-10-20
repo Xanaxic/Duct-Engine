@@ -56,6 +56,8 @@ documents、project session 和 owner window。panel/widget 只返回本帧 `Res
 `Transaction`在预览写入及回滚边界同步记录，因此Gizmo拖动未提交时也可使输入快照失效；
 选择和观察相机移动不经过作者写入边界。`SourceEditSequence()` 另计影响源输入的变更；
 派生结果关联命令声明 `ChangesSourceInputs=false`，仍增加完整编辑序号和 dirty/undo 历史。
+`CompositeCommand` 对子命令的 `ChangesSourceInputs` 取 OR：纯派生组合不改变源输入序号，
+含作者输入修改的组合仍改变。空组合在创建时拒绝。
 产品 bake 在冻结时记录 SourceRevision 作为持久 provenance；接受结果与发布前检查文档代际、
 源输入序号和相关资产 locator，避免关联结果本身触发重烘。
 

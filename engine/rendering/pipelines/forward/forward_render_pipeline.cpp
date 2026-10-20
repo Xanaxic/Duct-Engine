@@ -508,12 +508,9 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             frameDiagnostics_.reflectionProbes.push_back(
                 {settings.outputId, probes.candidateCount, probes.count,
                  static_cast<std::uint32_t>(render::kReflectionProbeSlots),
-                 probes.count > 0 ? (frame.scene.environment.resolvedHandle.IsNull()
-                                         ? render::IndirectLightingSource::LocalReflection
-                                         : render::IndirectLightingSource::GlobalAndLocalReflection)
-                                  : (frame.scene.environment.resolvedHandle.IsNull()
-                                         ? render::IndirectLightingSource::None
-                                         : render::IndirectLightingSource::GlobalEnvironment)});
+                 frame.scene.environment.resolvedHandle.IsNull()
+                     ? render::IndirectLightingSource::LocalReflection
+                     : render::IndirectLightingSource::GlobalAndLocalReflection});
         }
         if (probes.Overflowed() && probes.candidateCount != view.lastReflectionCandidateCount) {
             DUCT_LOG_WARN(kLogCategory,

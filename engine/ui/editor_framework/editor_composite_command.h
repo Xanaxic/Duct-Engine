@@ -19,6 +19,7 @@ class CompositeCommand final : public ICommand {
     auto Revert(ICommandContext& ctx) -> Result<void> override;
     auto MergeWith(const ICommand& other) -> bool override;
     [[nodiscard]] auto Label() const -> std::string_view override;
+    [[nodiscard]] auto ChangesSourceInputs() const noexcept -> bool override;
 
   private:
     CompositeCommand(std::string label, std::vector<std::unique_ptr<ICommand>> commands);

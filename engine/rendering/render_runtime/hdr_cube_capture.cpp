@@ -223,11 +223,12 @@ auto HdrCubeCapture::Poll() -> Result<void> {
             }
         }
         auto retired = gpu_.RetireBuffer(record.buffer, *record.submitted);
+        const bool retirementSucceeded = retired.IsOk();
         if (read.IsErr()) {
             auto error = std::move(read).TakeError();
             if (retired.IsErr())
                 error = std::move(error).WithRelated(std::move(retired).TakeError());
-            if (retired.IsOk()) {
+            if (retirementSucceeded) {
                 record.buffer.Reset();
                 it = pending_.erase(it);
             }

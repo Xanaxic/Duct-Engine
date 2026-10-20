@@ -3,6 +3,7 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace duct::editor_framework {
@@ -67,6 +68,11 @@ auto CompositeCommand::MergeWith(const ICommand&) -> bool {
 
 auto CompositeCommand::Label() const -> std::string_view {
     return label_;
+}
+
+auto CompositeCommand::ChangesSourceInputs() const noexcept -> bool {
+    return std::ranges::any_of(commands_,
+                               [](const auto& command) { return command->ChangesSourceInputs(); });
 }
 
 } // namespace duct::editor_framework

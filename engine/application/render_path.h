@@ -106,11 +106,12 @@ class IRenderPath {
     [[nodiscard]] virtual auto AttachWorld(const scene_renderer::RenderSceneWorldDesc& desc)
         -> Result<render::WorldId>;
     [[nodiscard]] virtual auto DetachWorld(render::WorldId id) -> Result<void>;
-    /// Consume a frame-local failure that Tick already recovered inside the concrete path.
+    /// Consume a frame-local failure reported by a successful Tick or BuildFrameGraph call.
     ///
     /// A returned diagnostic requests that the application abort the still-unsubmitted render
     /// lifecycle, report the error, and continue without presenting this frame. Implementations
-    /// must return a value only after restoring their own frame state; ordinary Tick errors remain
+    /// must stop work on that frame and leave their state safe for the normal abort cleanup.
+    /// The application checks before graph compilation/submission; ordinary Result errors remain
     /// fatal to the current application run.
     [[nodiscard]] virtual auto TakeRecoverableFrameFailure() -> std::optional<Error>;
     virtual auto BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> = 0;

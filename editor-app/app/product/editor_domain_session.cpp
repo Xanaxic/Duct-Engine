@@ -211,15 +211,6 @@ DomainSession::DomainSession() noexcept = default;
 DomainSession::~DomainSession() {
     Shutdown();
 }
-DomainSession::DomainSession(DomainSession&&) noexcept = default;
-auto DomainSession::operator=(DomainSession&& other) noexcept -> DomainSession& {
-    if (this != &other) {
-        Shutdown();
-        impl_ = std::move(other.impl_);
-    }
-    return *this;
-}
-
 auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWriter* startupGates)
     -> Result<void> {
     if (impl_ && impl_->initialized) {
@@ -988,8 +979,12 @@ void DomainSession::AdvanceLighting() {
     if (!impl_->lighting)
         return;
     auto* document = dynamic_cast<SceneDocument*>(impl_->documentRegistry.GetActiveDocument());
-    if (!document)
+    if (!document) {
+        auto shutdown = impl_->lighting->Shutdown();
+        if (shutdown.IsErr())
+            impl_->lighting->Fail(shutdown.GetError());
         return;
+    }
     auto observed = impl_->lighting->Observe(
         {.world = impl_->sceneWorld,
          .document = document,
@@ -1013,7 +1008,7 @@ auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailab
     const auto* document = impl_->documentRegistry.GetActiveDocument();
     if (!document || !document->SourcePath())
         return {.executable = false, .reason = "Save the scene first"};
-    if (impl_->playMode != PlayMode::Edit)
+    if (impl_->playMode != PlayMode::Edit || impl_->pendingPlayMode)
         return {.executable = false, .reason = "Stop Play first"};
     return {.executable = true};
 }

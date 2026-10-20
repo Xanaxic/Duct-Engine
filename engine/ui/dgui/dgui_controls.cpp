@@ -1735,6 +1735,17 @@ auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<Nu
     const bool hovered = ImGui::ItemHoverable(bounds, id, g.LastItemData.ItemFlags);
     auto& sessions = context.runtime_->numberEdits_;
     auto session = sessions.find(id);
+    if (session != sessions.end() && session->second.inputGeneration != desc.inputGeneration) {
+        if (g.ActiveId == id)
+            ImGui::ClearActiveID();
+        if (g.TempInputId == id)
+            g.TempInputId = 0;
+        if (g.InputTextDeactivatedState.ID == id)
+            g.InputTextDeactivatedState.ID = 0;
+        sessions.erase(session);
+        DUCT_TRY(idScope.End());
+        return Result<NumberEditResult>::Ok(result);
+    }
     const bool activeText = session != sessions.end() && session->second.textEditing;
     const bool clicked = !activeText && hovered && ImGui::IsMouseClicked(0, 0, id);
     const bool navigated = !activeText && g.NavActivateId == id;
@@ -1745,11 +1756,13 @@ auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<Nu
         ImGui::FocusWindow(window);
         ImGui::SetKeyOwner(ImGuiKey_MouseLeft, id);
         session = sessions
-                      .insert_or_assign(id, Runtime::NumberEditSession{.initial = desc.value,
-                                                                       .raw = desc.value,
-                                                                       .pressX = g.IO.MousePos.x,
-                                                                       .previousX = g.IO.MousePos.x,
-                                                                       .textEditing = navigated})
+                      .insert_or_assign(
+                          id, Runtime::NumberEditSession{.inputGeneration = desc.inputGeneration,
+                                                         .initial = desc.value,
+                                                         .raw = desc.value,
+                                                         .pressX = g.IO.MousePos.x,
+                                                         .previousX = g.IO.MousePos.x,
+                                                         .textEditing = navigated})
                       .first;
         auto& buffer = session->second.buffer;
         const auto formatted =

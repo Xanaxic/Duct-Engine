@@ -241,6 +241,8 @@ struct NumberEditDesc {
     TextInputFontSource font = ui_theme::FontRole::Body;
     bool integer = false;
     bool disabled = false;
+    // An owner increments this on external cancellation, independent of value or focus.
+    std::uint64_t inputGeneration = 0;
 };
 
 struct NumberEditResult {

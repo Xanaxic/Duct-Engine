@@ -142,6 +142,7 @@ struct InspectorDrawSupport : duct::tests::ui_draw::Context {
     inspector::Fonts fonts;
     editor_widgets::ColorPickerState colorPicker;
     inspector::RotationEditState rotationEdit;
+    std::uint64_t inputGeneration = 0;
 
     auto Initialize() -> duct::Result<void> {
         DUCT_TRY(duct::tests::ui_draw::Context::Initialize());
@@ -207,7 +208,8 @@ struct InspectorDrawSupport : duct::tests::ui_draw::Context {
          .style = MakeInspectorStyle(),
          .input = input.value_or(nativeInput),
          .colorPicker = &support.colorPicker,
-         .rotationEdit = &support.rotationEdit});
+         .rotationEdit = &support.rotationEdit,
+         .inputGeneration = support.inputGeneration});
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -303,6 +305,7 @@ class InspectorInteractionFixture : public ::testing::Test {
         const inspector::Model model{
             .identity = {.name = "Inspector", .typeLabel = "Scene Entity", .status = "Editable"},
             .sections = sections};
+        support.inputGeneration = coordinator_.InspectorInputGeneration();
         DUCT_TRY_ASSIGN(auto drawn, DrawInspectorModel(runtime, support, model));
         InspectorIntentDispatcher dispatcher;
         DUCT_TRY(RouteInspectorIntents({.dispatcher = &dispatcher,
@@ -365,16 +368,16 @@ TEST_F(InspectorInteractionFixture, ReflectionStatusReplacesOnlyTheBakeOwnedAsse
     probe->reflection.assetId = {0x581, 7};
     ASSERT_TRUE(Reproject().IsOk());
     EXPECT_EQ(projection_->Model().identity.icon, ui_theme::EditorIconRole::EditorReflectionProbe);
-    for (const auto& section : projection_->Model().sections) {
-        if (section.title != "Reflection Probe")
-            continue;
-        ASSERT_EQ(section.rows.size(), 4U);
-        const auto* reflection = std::get_if<inspector::TextRowModel>(&section.rows.front());
-        ASSERT_NE(reflection, nullptr);
-        EXPECT_EQ(reflection->label, "Reflection");
-        EXPECT_EQ(reflection->value, "Baked");
-        EXPECT_EQ(reflection->access, inspector::PropertyAccess::ReadOnly);
-    }
+    const auto& sections = projection_->Model().sections;
+    const auto found =
+        std::ranges::find(sections, "Reflection Probe", &inspector::SectionModel::title);
+    ASSERT_NE(found, sections.end());
+    ASSERT_EQ(found->rows.size(), 4U);
+    const auto* reflection = std::get_if<inspector::TextRowModel>(&found->rows.front());
+    ASSERT_NE(reflection, nullptr);
+    EXPECT_EQ(reflection->label, "Reflection");
+    EXPECT_EQ(reflection->value, "Baked");
+    EXPECT_EQ(reflection->access, inspector::PropertyAccess::ReadOnly);
     auto bytes = serializer_->Save(*sceneWorld_);
     ASSERT_TRUE(bytes.IsOk());
     auto references = InspectSceneAssetReferences(bytes.Unwrap());
@@ -1504,6 +1507,156 @@ TEST_F(InspectorInteractionFixture, NumericTextCommitMakesOneUndoAndTabOpensTheN
     ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
     EXPECT_EQ(world_->GetComponent<scene::Transform>(entity_).Unwrap().get().position,
               beforePosition_);
+}
+
+class InspectorExternalCancelTest : public InspectorInteractionFixture,
+                                    public ::testing::WithParamInterface<bool> {};
+
+TEST_P(InspectorExternalCancelTest, WindowFocusCancellationEndsTheNativeNumberSession) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const auto draw = [&] { return DrawPositionInspector(runtime, support); };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(155, 134);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    if (GetParam()) {
+        dgui::test::QueuePrimaryMouseButton(false);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueText("42");
+    } else {
+        dgui::test::QueueMousePosition(175, 134);
+    }
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_NE(world_->TryGetComponent<scene::Transform>(entity_)->position, beforePosition_);
+    ASSERT_TRUE(coordinator_.CancelActive(InteractionCancelReason::WindowFocusLost).IsOk());
+    ImGui::GetIO().AddFocusEvent(false);
+    auto cancelled = draw();
+    ASSERT_TRUE(cancelled.IsOk()) << FormatError(cancelled.GetError());
+    EXPECT_EQ(CountPropertyPhase(cancelled.Unwrap().intents, inspector::PropertyEditPhase::Update),
+              0U);
+    EXPECT_EQ(CountPropertyPhase(cancelled.Unwrap().intents, inspector::PropertyEditPhase::Commit),
+              0U);
+    dgui::test::QueuePrimaryMouseButton(false);
+    ImGui::GetIO().AddFocusEvent(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueText("7");
+    auto resumed = draw();
+    ASSERT_TRUE(resumed.IsOk()) << FormatError(resumed.GetError());
+    EXPECT_EQ(CountPropertyPhase(resumed.Unwrap().intents, inspector::PropertyEditPhase::Update),
+              0U);
+    EXPECT_EQ(world_->TryGetComponent<scene::Transform>(entity_)->position, beforePosition_);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 0U);
+    EXPECT_FALSE(coordinator_.HasActiveInteraction());
+}
+INSTANTIATE_TEST_SUITE_P(TextAndDrag, InspectorExternalCancelTest, ::testing::Bool());
+
+TEST_F(InspectorInteractionFixture, SelectionCancellationDoesNotReuseThePreviousEntityTextBuffer) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const auto draw = [&] { return DrawPositionInspector(runtime, support); };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(155, 134);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueText("42");
+    ASSERT_TRUE(draw().IsOk());
+    const auto previous = entity_;
+    auto created = sceneWorld_->CreateEntity();
+    ASSERT_TRUE(created.IsOk());
+    entity_ = created.Unwrap();
+    id_ = *sceneWorld_->GetSceneId(entity_);
+    ASSERT_TRUE(world_->AddComponent<camera::CameraComponent>(entity_).IsOk());
+    ASSERT_TRUE(coordinator_.RequestSelection({.targets = {id_}}).IsOk());
+    auto switched = draw();
+    ASSERT_TRUE(switched.IsOk()) << FormatError(switched.GetError());
+    EXPECT_EQ(CountPropertyPhase(switched.Unwrap().intents, inspector::PropertyEditPhase::Update),
+              0U);
+    EXPECT_EQ(world_->TryGetComponent<scene::Transform>(previous)->position, beforePosition_);
+    EXPECT_EQ(world_->TryGetComponent<scene::Transform>(entity_)->position, (math::float3{}));
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 0U);
+    // A fresh click on the reused field ID must start with the new entity's value.
+    dgui::test::QueueMousePosition(155, 134);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(false);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueText("7");
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueKey(ImGuiKey_Enter, true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueKey(ImGuiKey_Enter, false);
+    ASSERT_TRUE(draw().IsOk());
+    EXPECT_FLOAT_EQ(world_->TryGetComponent<scene::Transform>(entity_)->position.x, 7);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+}
+
+TEST_F(InspectorInteractionFixture, InvalidRotationTextRollsBackBeforeTheNextAxisBegins) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const auto key = FindInspectorKey(projection_->Model(), "Rotation");
+    ASSERT_TRUE(key.IsValid());
+    const auto before = world_->TryGetComponent<scene::Transform>(entity_)->rotation;
+    const auto draw = [&]() -> Result<inspector::DrawResult> {
+        coordinator_.BeginFrame();
+        DUCT_TRY(Reproject());
+        const std::array rows{inspector::RowModel{inspector::RotationRowModel{
+            .key = key,
+            .label = "Rotation",
+            .value = world_->TryGetComponent<scene::Transform>(entity_)->rotation,
+            .editing = interaction_.InspectorKey() != nullptr}}};
+        const std::array sections{inspector::SectionModel{
+            .key = UiKey{20}, .title = "TRANSFORM", .bodySurfaceHeight = 24, .rows = rows}};
+        const inspector::Model model{
+            .identity = {.name = "Entity", .typeLabel = "Scene Entity", .status = "Editable"},
+            .sections = sections};
+        support.inputGeneration = coordinator_.InspectorInputGeneration();
+        DUCT_TRY_ASSIGN(auto drawn, DrawInspectorModel(runtime, support, model));
+        DUCT_TRY(Dispatch(drawn.intents, drawn.owner));
+        DUCT_TRY(coordinator_.EndFrame());
+        return Result<inspector::DrawResult>::Ok(std::move(drawn));
+    };
+    ASSERT_TRUE(draw().IsOk());
+    const auto click = [&](float x) {
+        dgui::test::QueueMousePosition(x, 134);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueuePrimaryMouseButton(false);
+        const auto result = draw();
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    };
+    click(155);
+    dgui::test::QueueText("42");
+    ASSERT_TRUE(draw().IsOk());
+    ASSERT_NE(world_->TryGetComponent<scene::Transform>(entity_)->rotation, before);
+    dgui::test::QueueText("x");
+    ASSERT_TRUE(draw().IsOk());
+    click(220);
+    dgui::test::QueueText("15");
+    auto updated = draw();
+    ASSERT_TRUE(updated.IsOk()) << FormatError(updated.GetError());
+    dgui::test::QueueKey(ImGuiKey_Enter, true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueKey(ImGuiKey_Enter, false);
+    ASSERT_TRUE(draw().IsOk());
+    const auto& rotation = world_->TryGetComponent<scene::Transform>(entity_)->rotation;
+    const auto expected = math::Quat::FromEuler(0, 15 * math::kPi / 180.0F, 0);
+    EXPECT_NEAR(std::abs(math::Dot(rotation, expected)), 1.0F, 1e-5F);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(world_->TryGetComponent<scene::Transform>(entity_)->rotation, before);
 }
 
 } // namespace

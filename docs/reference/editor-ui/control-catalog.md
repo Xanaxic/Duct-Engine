@@ -987,6 +987,9 @@ Inspector 的整数、浮点、向量、旋转与颜色弹层的 R/G/B/H/S/V 均
 `editor_widgets::NumberField(context, canvas, desc)`；`dgui::NumberEdit` 负责手势与原生文字输入，
 recipe 负责 InsetSurface、轴字母和单位。DGUI Runtime 拥有正在进行的数字会话，字段消失、帧中止或
 runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStack 管理。不再走 FloatEdit 的 DragFloat。
+产品外部取消还通过 `inputGeneration` 同步到字段：终止旧的 raw、文字缓冲与原生焦点，
+不再次发送旧会话的 Update/Commit。默认 generation 不要求其他调用者接入 Inspector 事务。
+控件自身取消已结束输入，不使同帧刚开始的替代字段失效；属性事件仅由 Surface 按旧终结先于新 Begin 归序。
 
 - 悬停用 SurfaceControlHover（普通背景为 SurfaceInset），光标为左右双箭头。禁用时不响应悬停、拖动或文字编辑。
 - 按下后水平位移不超过 3 logical px 就松开：进入原生文字编辑并全选数值，显示 I 形光标。
@@ -1007,6 +1010,7 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
   长度 3 位小数、角度 1 位、Scale 3 位、整数无小数；RGB/S/V 3 位、H 1 位。
   Camera FOV 的源值仍为弧度，字段按度显示与编辑并转换回弧度；near/far/orthoSize 按米显示，不改数据含义。
 - 旋转编辑期间保持三个欧拉角，只修改当前轴；会话结束再按四元数刷新。缓存归 Inspector UI owner，不写入场景。
+  取消恢复本次手势开始时的整项旋转，再处理同帧新轴编辑，不保留已取消轴的缓存值。
 - 颜色弹层 Original/Current、R/G/B/H/S/V 标签及数字均用 Body 正文字号。
   数值正在编辑时 Esc 先取消该字段；没有数值编辑时 Esc 取消整个颜色预览。Apply/Cancel 的弹层会话合同不变。
 

@@ -200,7 +200,8 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
                              .precision = index == 3 ? 1 : 3,
                              .unit = index == 3 ? NumberUnit::Degrees : NumberUnit::None,
                              .minimum = 0,
-                             .maximum = index == 4 ? std::optional<double>{1} : std::nullopt}));
+                             .maximum = index == 4 ? std::optional<double>{1} : std::nullopt,
+                             .inputGeneration = desc.inputGeneration}));
             numberCancelled |= edited.cancelled;
             if (!edited.interaction.edited && !edited.cancelled)
                 continue;

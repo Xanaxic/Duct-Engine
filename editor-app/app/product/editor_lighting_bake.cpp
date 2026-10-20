@@ -76,6 +76,7 @@ struct LightingBake::Impl {
     bool failureReported = false, assetInputsChanged = false;
     std::optional<LightingBakeRequest> observed;
     std::uint64_t observedGeneration = 0, observedSequence = 0;
+    core::AssetId observedSourceScene{};
     std::vector<asset_database::ReflectionBakeTarget> targets;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> publishedProbes;
     std::string feedback;
@@ -242,9 +243,10 @@ struct LightingBake::Impl {
                     std::move(*capture->TakeCubes()));
                 DUCT_TRY(capture->Shutdown());
                 capture.reset();
-                DUCT_TRY(StartFilter());
             }
         }
+        if (!cancelled && !capture && !filter && !uploading && cubes && frozen)
+            DUCT_TRY(StartFilter());
         if (filter && jobs.IsComplete(filter->counter)) {
             auto completed = std::move(filter);
             DUCT_TRY(jobs.Wait(completed->counter));
@@ -476,8 +478,10 @@ auto LightingBake::FinishFrame(rhi::FrameResourceContext frame,
         impl_->status.samples = impl_->current->samples;
         impl_->status.published = false;
         impl_->status.preview = LightingPreviewValidity::Current;
-        if (++impl_->stage < impl_->request->quality.sampleStages.size())
-            return impl_->StartFilter();
+        if (++impl_->stage < impl_->request->quality.sampleStages.size()) {
+            impl_->status.phase = LightingBakePhase::Filtering;
+            return Result<void>::Ok();
+        }
         impl_->status.phase = LightingBakePhase::Complete;
         impl_->frozen.reset();
         impl_->cubes.reset();
@@ -515,6 +519,8 @@ auto LightingBake::Shutdown() -> Result<void> {
     impl_->uploading.reset();
     impl_->frozen.reset();
     impl_->cubes.reset();
+    impl_->request.reset();
+    impl_->observed.reset();
     return Result<void>::Ok();
 }
 auto LightingBake::Publish(ProjectAssets& assets,
@@ -553,7 +559,10 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
     -> Result<void> {
     const auto generation = next.documentGeneration();
     const auto sequence = next.document->CommandStack().SourceEditSequence();
-    const bool opening = !impl_->observed || generation != impl_->observedGeneration;
+    const auto sourceScene = next.document->Source().sourceAssetId.value_or(core::AssetId{});
+    const bool opening = !impl_->observed || generation != impl_->observedGeneration ||
+                         next.document != impl_->observed->document ||
+                         sourceScene != impl_->observedSourceScene;
     if (opening) {
         DUCT_TRY(Shutdown());
         impl_->status = {};
@@ -570,6 +579,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
     impl_->observed = next;
     impl_->observedGeneration = generation;
     impl_->observedSequence = sequence;
+    impl_->observedSourceScene = sourceScene;
     if (changed) {
         impl_->editedSinceOpen = true;
         impl_->publishedProbes.clear();

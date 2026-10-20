@@ -501,19 +501,25 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
                               row.value, color, 0);
 }
 
+[[nodiscard]] auto PropertyEditInsertion(const DrawContext& context, bool finishesPriorGesture)
+    -> std::size_t {
+    const auto& intents = context.result.intents;
+    if (!finishesPriorGesture)
+        return intents.size();
+    // Native deactivation can arrive after the replacement field was drawn (Shift+Tab).
+    // Normalize once here, where the actual field terminal/Begin facts are still available.
+    const auto begin = std::ranges::find_if(intents, [](const Intent& intent) {
+        const auto* property = std::get_if<EditPropertyIntent>(&intent);
+        return property && property->phase == PropertyEditPhase::Begin;
+    });
+    return static_cast<std::size_t>(begin - intents.begin());
+}
+
 void AppendNumberEdit(DrawContext& context, UiKey key, const dgui::NumberEditResult& edit,
                       PropertyValue value) {
     auto& intents = context.result.intents;
-    auto insertion = intents.size();
-    if ((edit.committed || edit.cancelled) && !edit.interaction.pressed) {
-        // Shift+Tab can draw the replacement axis before the old one. Deliver the old field's
-        // final update/terminal phase before any replacement Begin, even for the same property.
-        const auto begin = std::ranges::find_if(intents, [](const Intent& intent) {
-            const auto* property = std::get_if<EditPropertyIntent>(&intent);
-            return property && property->phase == PropertyEditPhase::Begin;
-        });
-        insertion = static_cast<std::size_t>(begin - intents.begin());
-    }
+    auto insertion = PropertyEditInsertion(context, (edit.committed || edit.cancelled) &&
+                                                        !edit.interaction.pressed);
     const auto emit = [&](PropertyEditPhase phase, PropertyValue candidate = {}) {
         intents.insert(intents.begin() + static_cast<std::ptrdiff_t>(insertion++),
                        EditPropertyIntent{key, phase, std::move(candidate)});
@@ -552,6 +558,7 @@ template <typename Row>
                                          .integer = integer,
                                          .disabled = !context.desc.interactionEnabled ||
                                                      row.access != PropertyAccess::Editable};
+    desc.inputGeneration = context.desc.inputGeneration;
     if constexpr (!integer) {
         desc.precision = row.precision;
         desc.unit = row.unit;
@@ -572,16 +579,6 @@ template <typename Row>
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawIntegerRow(DrawContext& context, const Rect& section, float y,
-                                  const IntegerRowModel& row) -> Result<void> {
-    return DrawScalarRow(context, section, y, row);
-}
-
-[[nodiscard]] auto DrawFloatRow(DrawContext& context, const Rect& section, float y,
-                                const FloatRowModel& row) -> Result<void> {
-    return DrawScalarRow(context, section, y, row);
-}
-
 [[nodiscard]] auto DrawFloat3Row(DrawContext& context, const Rect& section, float y,
                                  const Float3RowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
@@ -600,7 +597,8 @@ template <typename Row>
                                         .axis = axes[axis],
                                         .axisColor = context.desc.style.axisColors[axis],
                                         .disabled = !context.desc.interactionEnabled ||
-                                                    row.access != PropertyAccess::Editable}));
+                                                    row.access != PropertyAccess::Editable,
+                                        .inputGeneration = context.desc.inputGeneration}));
         auto next = row.value;
         if (axis == 0)
             next.x = static_cast<float>(edit.value);
@@ -623,17 +621,22 @@ template <typename Row>
                                  ErrorSubsystem::Editor);
     }
     const auto id = PropertyId("editor.inspector.color.", row.key);
-    DUCT_TRY_ASSIGN(auto edited, editor_widgets::ColorPicker(
-                                     context.dguiContext, context.canvas,
-                                     {.id = {.value = id},
-                                      .rect = field,
-                                      .value = row.value,
-                                      .editing = row.editing,
-                                      .disabled = !context.desc.interactionEnabled ||
-                                                  row.access != PropertyAccess::Editable},
-                                     *context.desc.colorPicker));
+    DUCT_TRY_ASSIGN(auto edited,
+                    editor_widgets::ColorPicker(context.dguiContext, context.canvas,
+                                                {.id = {.value = id},
+                                                 .rect = field,
+                                                 .value = row.value,
+                                                 .editing = row.editing,
+                                                 .disabled = !context.desc.interactionEnabled ||
+                                                             row.access != PropertyAccess::Editable,
+                                                 .inputGeneration = context.desc.inputGeneration},
+                                                *context.desc.colorPicker));
+    auto insertion =
+        PropertyEditInsertion(context, (edited.applied || edited.cancelled) && !edited.began);
     const auto emit = [&](PropertyEditPhase phase, PropertyValue value = {}) {
-        context.result.intents.emplace_back(EditPropertyIntent{row.key, phase, std::move(value)});
+        context.result.intents.insert(context.result.intents.begin() +
+                                          static_cast<std::ptrdiff_t>(insertion++),
+                                      EditPropertyIntent{row.key, phase, std::move(value)});
     };
     if (edited.began)
         emit(PropertyEditPhase::Begin);
@@ -659,28 +662,51 @@ template <typename Row>
                                  ErrorSubsystem::Editor);
     }
     auto& state = *context.desc.rotationEdit;
-    if (state.key != row.key || !row.editing) {
+    if (state.key != row.key || !row.editing ||
+        state.inputGeneration != context.desc.inputGeneration) {
         math::ToEuler(row.value, state.degrees.x, state.degrees.y, state.degrees.z);
         state.degrees = state.degrees * (180.0F / math::kPi);
+        state.initial = row.value;
         state.key = row.key;
+        state.inputGeneration = context.desc.inputGeneration;
     }
     auto& angles = state.degrees;
     constexpr std::array axes{"X", "Y", "Z"};
+    std::array<dgui::NumberEditResult, 3> edits;
+    const std::array values{angles.x, angles.y, angles.z};
     for (std::size_t axis = 0; axis < 3; ++axis) {
-        const std::array values{angles.x, angles.y, angles.z};
         const auto id = PropertyId("editor.inspector.rotation.", row.key, axis);
-        DUCT_TRY_ASSIGN(auto edit, editor_widgets::NumberField(
-                                       context.dguiContext, context.canvas,
-                                       {.id = {.value = id},
-                                        .rect = VectorField(context, section, y, axis),
-                                        .value = values[axis],
-                                        .precision = 1,
-                                        .unit = editor_widgets::NumberUnit::Degrees,
-                                        .font = context.desc.fonts.body,
-                                        .axis = axes[axis],
-                                        .axisColor = context.desc.style.axisColors[axis],
-                                        .disabled = row.access != PropertyAccess::Editable ||
-                                                    !context.desc.interactionEnabled}));
+        DUCT_TRY_ASSIGN(edits[axis], editor_widgets::NumberField(
+                                         context.dguiContext, context.canvas,
+                                         {.id = {.value = id},
+                                          .rect = VectorField(context, section, y, axis),
+                                          .value = values[axis],
+                                          .precision = 1,
+                                          .unit = editor_widgets::NumberUnit::Degrees,
+                                          .font = context.desc.fonts.body,
+                                          .axis = axes[axis],
+                                          .axisColor = context.desc.style.axisColors[axis],
+                                          .disabled = row.access != PropertyAccess::Editable ||
+                                                      !context.desc.interactionEnabled,
+                                          .inputGeneration = context.desc.inputGeneration}));
+    }
+    // Restore/finish the whole previous quaternion before deriving any replacement-axis value.
+    // This is the same terminal-before-Begin order used for the surface's property intents.
+    std::array<std::size_t, 3> order{0, 1, 2};
+    std::stable_partition(order.begin(), order.end(), [&](std::size_t axis) {
+        const auto& edit = edits[axis];
+        return (edit.cancelled || edit.committed) && !edit.interaction.pressed;
+    });
+    for (const auto axis : order) {
+        const auto& edit = edits[axis];
+        if (edit.cancelled) {
+            math::ToEuler(state.initial, angles.x, angles.y, angles.z);
+            angles = angles * (180.0F / math::kPi);
+        }
+        if (edit.interaction.pressed) {
+            const auto radians = angles * (math::kPi / 180.0F);
+            state.initial = math::Quat::FromEuler(radians.x, radians.y, radians.z);
+        }
         if (edit.interaction.edited && !edit.cancelled) {
             if (axis == 0)
                 angles.x = static_cast<float>(edit.value);
@@ -837,10 +863,10 @@ template <typename Row>
         return DrawTextRow(context, section, y, *text);
     }
     if (const auto* integer = std::get_if<IntegerRowModel>(&row)) {
-        return DrawIntegerRow(context, section, y, *integer);
+        return DrawScalarRow(context, section, y, *integer);
     }
     if (const auto* scalar = std::get_if<FloatRowModel>(&row)) {
-        return DrawFloatRow(context, section, y, *scalar);
+        return DrawScalarRow(context, section, y, *scalar);
     }
     if (const auto* vector = std::get_if<Float3RowModel>(&row)) {
         return DrawFloat3Row(context, section, y, *vector);

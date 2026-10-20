@@ -436,7 +436,8 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                 if (desc_.lighting && desc_.lighting->Lighting())
                     desc_.lighting->Lighting()->Bake();
                 return Result<void>::Ok();
-            })));
+            },
+            false)));
     DUCT_TRY(registerCommand(
         {.stableName = "duct.command.scene.lighting.cancel", .displayName = "Cancel Bake"},
         std::make_unique<LambdaCommandHandler>(
@@ -451,7 +452,8 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                 if (desc_.lighting && desc_.lighting->Lighting())
                     desc_.lighting->Lighting()->Cancel();
                 return Result<void>::Ok();
-            })));
+            },
+            false)));
     DUCT_TRY(registerCommand(
         {.stableName = "duct.command.scene.lighting.auto", .displayName = "Auto Bake"},
         std::make_unique<LambdaCommandHandler>(
@@ -469,7 +471,8 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                     bake.SetAutoBake(!bake.AutoBake());
                 }
                 return Result<void>::Ok();
-            })));
+            },
+            false)));
     DUCT_TRY(registerCommand(
         {.stableName = "duct.command.scene.lighting.clear", .displayName = "Clear Baked"},
         std::make_unique<LambdaCommandHandler>(

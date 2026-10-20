@@ -41,7 +41,6 @@ Manager IO、document dirty state 或 native context。
 | 语义 | 责任 |
 | --- | --- |
 | `Button` | canvas-rect action button；按目录区域 kind 分皮 |
-| `NumberField` | inset 数值输入，复用 DGUI FloatEdit 的字体、精度、可选拖拽和原生输入所有权；可带 XYZ 轴色标 |
 | `ColorPicker` | 线性 RGB / HSV / HDR 调色弹层；返回 Begin / Change / Apply / Cancel，预览回滚与 Undo 仍归属性编辑会话 |
 | `DuctCheckbox` | canvas-rect Checkbox 视觉核心；投影 checked / unchecked / indeterminate，不拥有产品值或行命中 |
 | `NumberField` / `ColorPicker` | Inspector 与颜色弹层共用的 canvas-rect 数值 recipe；DGUI NumberEdit 拥有输入会话，recipe 拥有轴字母、单位、Body 字体与 Inset/hover 视觉；颜色弹层预览会话和 Apply/Cancel 保持独立 |
@@ -55,6 +54,9 @@ Manager IO、document dirty state 或 native context。
 | `ToolRail` | 无状态工具轨；显式 item id/style/scale，返回 activated/hovered/auxiliary intent |
 | `WorkspaceTabStrip` | Workspace tab 特化：layout、drag、overflow；tab chrome 走 `Tab`；context menu 走 `CommandMenu` |
 | `Scrollbar` | canvas-rect 非 overlay scrollbar；只拥有已登记区域的 chrome、thumb hit 与本帧 drag offset |
+
+NumberField 与颜色弹层数值行转发产品的 `inputGeneration`；外部取消使旧原生输入会话失效，
+不重新发送已回滚的 Update/Commit。控件自身结束输入与同帧开始下一字段不递增该代际。
 | `DuctCompactDivider` | 仅用于短小工具组的 recessed 色带分隔，不承担 panel 边界 |
 | `DrawSplitterFeedback` | Workspace / Viewport 共用的纯 hover / drag 中心线；1px BorderStrong、2px Accent，乘 UI Scale；调用方拥有 hit、capture、cursor 与产品 intent |
 | `Gizmo` / `ViewGizmo` | Duct-owned transform/result adapter；绘制必须传入 Viewport pane 的 `Canvas`；native gizmo 实现由 DGUI private seam 承担 |

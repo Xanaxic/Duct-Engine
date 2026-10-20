@@ -143,17 +143,16 @@ auto ReflectionProbePreviewPass::BindDraws(const render::OutputId& output,
         slots.resize(frame.framesInFlight);
     auto& bindings = slots.at(frame.frameSlot);
     for (std::size_t i = 0; i < draws.size(); ++i) {
-        if (i == bindings.size())
-            bindings.emplace_back();
-        auto& binding = bindings[i];
-        const bool created = !binding.group.IsValid();
+        const bool created = i == bindings.size();
         if (created) {
-            DUCT_TRY_ASSIGN(binding.group, gpu_->AllocateBindGroup(
-                                               {.layout = cubeLayout_,
-                                                .scope = gpu_runtime::DescriptorScope::Global,
-                                                .kind = gpu_runtime::DescriptorKind::SampledTexture,
-                                                .debugName = "reflection_probe_preview"}));
+            DUCT_TRY_ASSIGN(auto group, gpu_->AllocateBindGroup(
+                                            {.layout = cubeLayout_,
+                                             .scope = gpu_runtime::DescriptorScope::Global,
+                                             .kind = gpu_runtime::DescriptorKind::SampledTexture,
+                                             .debugName = "reflection_probe_preview"}));
+            bindings.push_back({.group = group});
         }
+        auto& binding = bindings[i];
         const auto image = draws[i].image;
         if (created || image.texture != binding.image.texture ||
             image.sampler != binding.image.sampler) {
@@ -203,8 +202,12 @@ auto ReflectionProbePreviewPass::RetireView(const render::OutputId& output,
         return Result<void>::Ok();
     if (!device_->IsDeviceLost())
         for (auto& slot : found->second)
-            for (auto& binding : slot)
+            for (auto& binding : slot) {
+                if (!binding.group.IsValid())
+                    continue;
                 DUCT_TRY(gpu_->RetireBindGroup(binding.group, token));
+                binding.group.Reset();
+            }
     bindings_.erase(found);
     return Result<void>::Ok();
 }

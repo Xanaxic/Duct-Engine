@@ -22,6 +22,7 @@ struct NumberFieldDesc {
     dgui::Color axisColor = 0;
     bool integer = false;
     bool disabled = false;
+    std::uint64_t inputGeneration = 0;
 };
 
 [[nodiscard]] auto NumberField(const dgui::Context& context, dgui::Canvas& canvas,
