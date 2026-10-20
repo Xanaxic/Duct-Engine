@@ -222,7 +222,7 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | dgui | [Int32Edit](../../../engine/ui/dgui/dgui_controls.cpp#L1532) / [FloatEdit](../../../engine/ui/dgui/dgui_controls.cpp#L1561) / [Float3Edit](../../../engine/ui/dgui/dgui_controls.cpp#L1590) | 原生 drag/input numeric | token / native mapping | 编辑并返回 changed | DGUI 属性原语 |
+| 定义 | dgui | [Int32Edit](../../../engine/ui/dgui/dgui_controls.cpp#L1532) / [NumberEdit](../../../engine/ui/dgui/dgui_controls.cpp) / [Float3Edit](../../../engine/ui/dgui/dgui_controls.cpp#L1590) | 数值手势/原生文字输入 | token / native mapping | 编辑并返回 changed | DGUI 属性原语 |
 | 调用 | Inspector | [axis row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L387) / [scalar/int/float/float3](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L567) | label + inset fields；axis 色条；lock utility | token + 内联语义色/透明度 | commit property edit intent | XYZ 使用 `GizmoX`/`GizmoY`/`GizmoZ`（X 同 Accent）；surface 自绘字段，不调用 DGUI numeric primitives |
 | 调用 | Inspector | [asset row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L428) / [tags](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L725) | thumbnail/asset select、tag chips、utility buttons | token + 内联语义色 | 资产/标签动作 | property-specific |
 | 调用 | Context Deck | [field](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L518) / [axis fields](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L561) | 静态 inset field 与 XYZ fields | token | 命中后发 intent 或仅显示 | XYZ 使用 `GizmoX`/`GizmoY`/`GizmoZ`（与 Inspector 轴色同一套）；dispatcher 能力受限 |

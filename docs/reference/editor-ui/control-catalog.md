@@ -986,7 +986,7 @@ Profiler 照常渲染但不显示名称/盒框、不可拾取，Reflection Probe
 Inspector 的整数、浮点、向量、旋转与颜色弹层的 R/G/B/H/S/V 均使用
 `editor_widgets::NumberField(context, canvas, desc)`；`dgui::NumberEdit` 负责手势与原生文字输入，
 recipe 负责 InsetSurface、轴字母和单位。DGUI Runtime 拥有正在进行的数字会话，字段消失、帧中止或
-runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStack 管理。不再走 FloatEdit 的 DragFloat。
+runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStack 管理。数值手势统一走 NumberEdit。
 产品外部取消还通过 `inputGeneration` 同步到字段：终止旧的 raw、文字缓冲与原生焦点，
 不再次发送旧会话的 Update/Commit。默认 generation 不要求其他调用者接入 Inspector 事务。
 控件自身取消已结束输入，不使同帧刚开始的替代字段失效；属性事件仅由 Surface 按旧终结先于新 Begin 归序。

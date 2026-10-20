@@ -166,18 +166,4 @@ auto PrefilterReflectionFace(const CubeRadiance& source, std::uint32_t face,
     return Result<void>::Ok();
 }
 
-auto PrefilterReflectionCube(const CubeRadiance& source,
-                             resource::ReflectionProbeResourceDesc metadata,
-                             std::uint32_t sampleCount, const std::atomic_bool& cancelled)
-    -> Result<resource::ReflectionProbeResourceDesc> {
-    if (sampleCount == 0)
-        return Result<resource::ReflectionProbeResourceDesc>::Err(
-            ErrorCode::InvalidData, "GGX cube requires positive sample count",
-            ErrorSubsystem::Rendering);
-    DUCT_TRY_ASSIGN(auto output, PrepareReflectionCube(source, std::move(metadata)));
-    for (std::uint32_t face = 0; face < 6; ++face)
-        DUCT_TRY(PrefilterReflectionFace(source, face, output, sampleCount, cancelled));
-    return Result<resource::ReflectionProbeResourceDesc>::Ok(std::move(output));
-}
-
 } // namespace duct::render_assets

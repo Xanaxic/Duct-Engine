@@ -75,7 +75,7 @@ Phase 0 **确认**下列类型，不发明替代品。实现批次只强化、�
 | 样式解析 | `dgui::ResolveStyle()` | `engine/ui/dgui/dgui_style.h` | Theme 一套默认、Style 再写一套 |
 | 颜色打包 | `dgui::Color` + `dgui::PackColor()` | `dgui_color.h` / `dgui_controls.h` | 各文件私有 pack |
 | 语义色 / 字体 / 度量源 | `ui_theme::UiColorRole` / `UiFontRole` / `UiMetricRole` | `engine/ui/ui_theme/ui_theme_tokens.h` | 新的全局 token enum |
-| 标准数值字段 | `editor_widgets::NumberField`；`dgui::NumberEdit` 处理点击/拖动/原生文字输入 | `duct_number_field.h`；Inspector 全部数值和颜色弹层 | Surface 自写拖动；FloatEdit DragFloat 路径 |
+| 标准数值字段 | `editor_widgets::NumberField`；`dgui::NumberEdit` 处理点击/拖动/原生文字输入 | `duct_number_field.h`；Inspector 全部数值和颜色弹层 | Surface 自写数值手势或单位解析 |
 | 标准下拉 | `editor_widgets::Select` | `duct_select.h` | Surface 手搓 Select / `DrawDropDownField` 再发明一份 trigger |
 | 标准按钮 | 产品 recipe `editor_widgets::Button`（§2.1；按目录区域 kind 分皮）。`dgui::Button` 只是 ImGui-layout primitive，不是 canvas surface owner | `duct_button.h` / `dgui_widgets.h` | Surface 手搓标准 Button；为 canvas 再包一套 Compat overload |
 | 标准 Checkbox | 产品视觉 recipe `DuctCheckbox`；Surface 保留整行命中和 typed intent | `duct_checkbox.h` | Inspector / Project Manager 各自用线段拼对勾或保留专属选中填色 |

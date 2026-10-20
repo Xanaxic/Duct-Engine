@@ -1603,38 +1603,6 @@ auto Int32Edit(const Context& context, const Int32EditDesc& desc)
     });
 }
 
-auto FloatEdit(const Context& context, const FloatEditDesc& desc) -> Result<EditResult<float>> {
-    DUCT_TRY(ValidateEditIdentity(desc.id, desc.label, "DGUI float edit"));
-    DUCT_TRY(ValidateContext(context, true));
-    if (desc.precision < 0 || desc.precision > 9) {
-        return Result<EditResult<float>>::Err(ErrorCode::InvalidData,
-                                              "DGUI float edit requires precision 0..9",
-                                              ErrorSubsystem::Editor);
-    }
-    DUCT_TRY_ASSIGN(auto font, ResolveTextInputFont(context, desc.font, "DGUI float edit"));
-    const ScopedControlFont scopedFont(font.nativeFont, font.binding.sizePx);
-    DUCT_TRY_ASSIGN(auto activeIdScope, IdScope::Begin(context, desc.id));
-    float value = desc.value;
-    std::string format = "%." + std::to_string(desc.precision) + "f";
-    for (char character : desc.suffix) {
-        if (character == '%')
-            format += '%';
-        format += character;
-    }
-    const auto label = NativeLabel(desc.label, "dgui.float_edit");
-    const bool changed = ImGui::InputFloat(label.c_str(), &value, 0, 0, format.c_str());
-    const InteractionResult interaction = detail::CaptureActivatedNativeInteraction(changed);
-    const auto min = ImGui::GetItemRectMin();
-    const auto max = ImGui::GetItemRectMax();
-    DUCT_TRY(detail::RecordWidgetSemanticTarget(context, desc.id.value,
-                                                {{min.x, min.y}, {max.x, max.y}}));
-    DUCT_TRY(activeIdScope.End());
-    return Result<EditResult<float>>::Ok(EditResult<float>{
-        .interaction = interaction,
-        .value = value,
-    });
-}
-
 namespace {
 
 auto TrimNumber(std::string_view text) noexcept -> std::string_view {

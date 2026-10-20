@@ -147,9 +147,11 @@ handles remain outside the persistent render asset contract.
 ## CPU reflection cube filtering
 
 `environment/cube_radiance.h` defines linear HDR face order +X,-X,+Y,-Y,+Z,-Z and top-down
-face coordinates. `PrefilterReflectionCube` computes one complete RGBA16F GGX stage through 1x1;
+face coordinates. `PrepareReflectionCube` validates the HDR input and allocates every face/mip.
+`PrefilterReflectionFace` fills one prepared face through 1x1; the caller schedules the six faces
+on shared jobs and waits for all of them before publishing a complete RGBA16F GGX stage;
 mip zero preserves captured radiance and roughness maps linearly across the complete mip range.
 Direction sampling crosses cube seams. Each sample-count stage is recomputed from the original
 unfiltered cube: the N-dependent Hammersley sequence is not treated as a refinement prefix.
 Cancellation returns an error without a publishable partial stage. The function neither owns a
-thread pool nor accesses resources/RHI; callers schedule it within their shared jobs budget.
+thread pool nor accesses resources/RHI; callers schedule faces within their shared jobs budget.

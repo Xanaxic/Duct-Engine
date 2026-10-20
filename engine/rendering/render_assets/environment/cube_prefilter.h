@@ -19,11 +19,4 @@ namespace duct::render_assets {
                                            std::uint32_t sampleCount,
                                            const std::atomic_bool& cancelled) -> Result<void>;
 
-// One complete GGX stage, always recomputed from the same unfiltered HDR input. N-dependent
-// Hammersley samples are not accumulated across stages. Run on the shared jobs budget.
-[[nodiscard]] auto
-PrefilterReflectionCube(const CubeRadiance& source, resource::ReflectionProbeResourceDesc metadata,
-                        std::uint32_t sampleCount, const std::atomic_bool& cancelled)
-    -> Result<resource::ReflectionProbeResourceDesc>;
-
 } // namespace duct::render_assets

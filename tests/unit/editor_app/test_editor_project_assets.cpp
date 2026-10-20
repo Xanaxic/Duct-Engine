@@ -791,11 +791,14 @@ TEST_F(EditorProjectAssetsTest,
     for (auto& face : source.faces)
         face.assign(4, {2, 3, 4, 1});
     const std::atomic_bool cancelled = false;
-    auto filtered = render_assets::PrefilterReflectionCube(
+    auto filtered = render_assets::PrepareReflectionCube(
         source,
-        {.probeId = probeId, .sourceScene = sourceScene, .sourceSceneRevision = "source-revision"},
-        4, cancelled);
+        {.probeId = probeId, .sourceScene = sourceScene, .sourceSceneRevision = "source-revision"});
     ASSERT_TRUE(filtered.IsOk());
+    for (std::uint32_t face = 0; face < 6; ++face)
+        ASSERT_TRUE(
+            render_assets::PrefilterReflectionFace(source, face, filtered.Unwrap(), 4, cancelled)
+                .IsOk());
     const std::array targets{target.Unwrap()};
     std::array probes{std::move(filtered).Unwrap()};
     probes[0].sourceAssets = {dependency};

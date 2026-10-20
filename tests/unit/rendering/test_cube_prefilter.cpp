@@ -1,3 +1,4 @@
+#include "engine/core/error/result_macros.h"
 #include "engine/core/math/packing.h"
 #include "engine/rendering/render_assets/environment/cube_prefilter.h"
 
@@ -7,6 +8,17 @@
 #include <cstring>
 
 namespace {
+auto FilterStage(const duct::render_assets::CubeRadiance& source,
+                 duct::resource::ReflectionProbeResourceDesc metadata, std::uint32_t samples,
+                 const std::atomic_bool& cancelled)
+    -> duct::Result<duct::resource::ReflectionProbeResourceDesc> {
+    DUCT_TRY_ASSIGN(auto output,
+                    duct::render_assets::PrepareReflectionCube(source, std::move(metadata)));
+    for (std::uint32_t face = 0; face < 6; ++face)
+        DUCT_TRY(
+            duct::render_assets::PrefilterReflectionFace(source, face, output, samples, cancelled));
+    return duct::Result<duct::resource::ReflectionProbeResourceDesc>::Ok(std::move(output));
+}
 auto Metadata() -> duct::resource::ReflectionProbeResourceDesc {
     return {.probeId = {0x78, 1}};
 }
@@ -22,7 +34,7 @@ TEST(CubePrefilter, LowSampleStageContainsEveryFaceAndMipIncludingOneByOne) {
     for (auto& face : cube.faces)
         face.assign(16, {2, 3, 4, 1});
     const std::atomic_bool cancelled = false;
-    auto filtered = duct::render_assets::PrefilterReflectionCube(cube, Metadata(), 8, cancelled);
+    auto filtered = FilterStage(cube, Metadata(), 8, cancelled);
     ASSERT_TRUE(filtered.IsOk()) << filtered.GetError().Message();
     const auto& output = filtered.Unwrap();
     EXPECT_EQ(output.size, 4U);
@@ -48,7 +60,7 @@ TEST(CubePrefilter, RoughnessOneMatchesCosineIntegralOfKnownDirectionalRadiance)
             }
     }
     const std::atomic_bool cancelled = false;
-    auto result = duct::render_assets::PrefilterReflectionCube(cube, Metadata(), 1024, cancelled);
+    auto result = FilterStage(cube, Metadata(), 1024, cancelled);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto faceBytes = result.Unwrap().pixels.size() / 6;
     // For roughness=1 GGX samples L uniformly over the hemisphere. N.L weighting gives
@@ -64,12 +76,12 @@ TEST(CubePrefilter, CancellationAndIncompleteInputReturnNoPublishableStage) {
     for (auto& face : cube.faces)
         face.assign(16, {2, 3, 4, 1});
     std::atomic_bool cancelled = true;
-    auto stopped = duct::render_assets::PrefilterReflectionCube(cube, Metadata(), 8, cancelled);
+    auto stopped = FilterStage(cube, Metadata(), 8, cancelled);
     ASSERT_TRUE(stopped.IsErr());
     EXPECT_EQ(stopped.GetError().Code(), duct::ErrorCode::OperationCancelled);
     cancelled = false;
     cube.faces[5].clear();
-    auto incomplete = duct::render_assets::PrefilterReflectionCube(cube, Metadata(), 8, cancelled);
+    auto incomplete = FilterStage(cube, Metadata(), 8, cancelled);
     ASSERT_TRUE(incomplete.IsErr());
     EXPECT_EQ(incomplete.GetError().Code(), duct::ErrorCode::InvalidData);
 }

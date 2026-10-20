@@ -2661,8 +2661,9 @@ TEST(DguiDrawContracts, PropertyEditControlsRequireStableIdentity) {
         frame.Context(), duct::dgui::BoolEditDesc{.label = "Enabled", .value = true});
     auto missingInt = duct::dgui::Int32Edit(
         frame.Context(), duct::dgui::Int32EditDesc{.label = "Count", .value = 1});
-    auto missingFloat = duct::dgui::FloatEdit(
-        frame.Context(), duct::dgui::FloatEditDesc{.label = "Speed", .value = 1.0F});
+    auto missingFloat = duct::dgui::NumberEdit(
+        frame.Context(),
+        {.rect = {{0, 0}, {100, 20}}, .textRect = {{0, 0}, {100, 20}}, .value = 1});
     auto missingFloat3 =
         duct::dgui::Float3Edit(frame.Context(), duct::dgui::Float3EditDesc{.label = "Position"});
 
@@ -2671,12 +2672,10 @@ TEST(DguiDrawContracts, PropertyEditControlsRequireStableIdentity) {
     EXPECT_TRUE(missingFloat.IsErr());
     EXPECT_TRUE(missingFloat3.IsErr());
 
-    auto valid =
-        duct::dgui::FloatEdit(frame.Context(), duct::dgui::FloatEditDesc{
-                                                   .id = duct::dgui::Id{.value = "inspector.speed"},
-                                                   .label = "Speed",
-                                                   .value = 1.0F,
-                                               });
+    auto valid = duct::dgui::NumberEdit(frame.Context(), {.id = {.value = "inspector.speed"},
+                                                          .rect = {{0, 0}, {100, 20}},
+                                                          .textRect = {{0, 0}, {100, 20}},
+                                                          .value = 1});
     ASSERT_TRUE(valid.IsOk()) << valid.GetError().Message();
     EXPECT_FALSE(valid.Unwrap().interaction.edited);
 

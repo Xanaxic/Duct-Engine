@@ -91,21 +91,28 @@ existing prepare error path.
 
 ## Local reflection probes
 
-`scene::ReflectionProbe` contains world-space capture position and box min/max in meters,
-priority (default 0), edge transition (default 0.5 m), and a typed reflection asset reference.
-Its default box is [-1,1] m and the reference is unassigned (NotBaked). Existing reflection-driven
-Inspector rows, scene persistence, asset-reference inspection and Play/subtree cloning carry the
-author data; no capture or bake controls are added. Resource caches are not serialized/cloned.
-An assigned missing, wrong-type or corrupt asset is an error, not NotBaked.
+`scene::ReflectionProbe` stores captureOffset (world-axis meters, default zero), priority
+(default 0), blendDistance (default 0.5 m), and a typed reflection reference (default unassigned,
+NotBaked). The capture point is LocalToWorld translation + captureOffset; the offset is not
+rotated or scaled. The world-axis-aligned influence box is centered at that translation, with
+axis lengths equal to the three LocalToWorld column lengths. Identity Transform gives a 1 m box
+[-0.5,0.5]. Rotation does not orient the box; under a nonuniformly scaled parent it can change
+those column lengths. Inspector exposes the three author fields and a read-only Reflection
+status; the normal serialized reflection field is bake-owned and omitted from editable rows.
+Asset-reference inspection and Play/subtree cloning carry the reference through the existing
+paths. Assigned missing, wrong-type or corrupt assets are errors, not NotBaked.
 
-`ReflectionProbeResource` uses the independent DRFL format 1 (`.ductreflection`), a complete
-face-major RGBA16F cube/mip chain, original capture metadata and stable source identities.
-`LoadQueue` provides its typed loader; `RenderResidency::Manager` owns cube upload, sampler,
-transaction rollback, eviction, unload and shutdown through the existing cube/mip/GPU retirement
-path. Capture, prefiltering, source-dependency population and asset transaction publication belong
-to the later bake slice. `.ductenv` remains the global environment format.
+`ReflectionProbeResource` uses DRFL format 1 (`.ductreflection`), complete face-major RGBA16F
+cube/mips, capture metadata, source Scene/revision and source asset identities. LoadQueue provides
+the typed loader; RenderResidency::Manager owns upload, sampler, rollback, eviction and GPU
+retirement. HdrCubeCapture performs six real Forward HDR views/readbacks; render_assets exposes
+PrepareReflectionCube + parallel face filtering, while editor-app LightingBake owns frozen
+inputs, whole-stage previews, cancellation and publication through ProjectAssets/WriteSession.
+The independent recipe is `.ductbake`; `.ductenv` remains the global environment format.
 
-`RenderSceneSource` freezes the probe list in each published frame. Per view, Ready candidates
+`RenderSceneSource` joins author validity/volume, requested markers and offered preview versions
+once per extracted view, while preserving explicit-resource errors. The snapshot retains the
+preview lease; consumers use identity indexes rather than repeated linear joins. Per view, Ready candidates
 are limited to K=8 by descending priority, ascending capture-to-camera distance, then stable
 SceneEntityId. The selected slots are ordered by descending priority, smaller box volume, then
 SceneEntityId. Per-output diagnostics for views with Ready candidates retain actual candidate count, selected count, limit and

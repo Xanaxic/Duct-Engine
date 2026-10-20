@@ -218,15 +218,6 @@ struct Int32EditDesc {
     std::int32_t value = 0;
 };
 
-struct FloatEditDesc {
-    Id id{};
-    std::string_view label{};
-    float value = 0.0F;
-    TextInputFontSource font = ui_theme::FontRole::Ui;
-    int precision = 3;
-    std::string_view suffix{};
-};
-
 // Gesture/keyboard behavior only. The caller draws the field and its formatted value.
 struct NumberEditDesc {
     Id id{};
@@ -434,8 +425,6 @@ class MenuScope final {
     -> Result<EditResult<bool>>;
 [[nodiscard]] auto Int32Edit(const Context& context, const Int32EditDesc& desc)
     -> Result<EditResult<std::int32_t>>;
-[[nodiscard]] auto FloatEdit(const Context& context, const FloatEditDesc& desc)
-    -> Result<EditResult<float>>;
 [[nodiscard]] auto Float3Edit(const Context& context, const Float3EditDesc& desc)
     -> Result<EditResult<math::float3>>;
 

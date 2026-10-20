@@ -174,9 +174,6 @@ imgui_backend  ->  ui_runtime  ->  dgui  ->  editor_widgets  ->  surfaces/panels
   未指定 anchor 的已有弹层继续使用原来的 placement。原生 viewport 身份不向 widget 暴露。
 - `Canvas::AddTriangleFilledMultiColor` 提供逐顶点颜色三角形；`HitTarget` 可限定圆环命中区域，
   保留按下后的原生 capture，供色相环使用。颜色含义、布局与 HSV 换算由 editor_widgets 拥有。
-- `FloatEdit` 接受语义字体或 opaque font binding 与小数精度，记录真实输入矩形；
-  dragStep 为正时使用原生拖拽，Ctrl-click / 双击进入精确输入；为零时直接文本输入。
-  原生焦点、编辑和失焦状态以 interaction result 返回，预览事务由产品拥有。
 - `NumberEdit` 的 `inputGeneration` 是调用方外部取消事实，不是属性值版本。
   世代变化时结束该字段的 native input 与 raw/buffer，会话消失后不发 Update/Commit；
   默认值保持普通 NumberField/颜色通道的既有用法。DGUI 不持有 Scene 或 CommandStack。
