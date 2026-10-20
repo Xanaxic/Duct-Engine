@@ -69,6 +69,7 @@ struct PipelineViewSettings {
     profiler::Owner owner = profiler::Owner::Scene;
     std::string displayNamePrefix;
     bool captureReflectionRadiance = false;
+    std::vector<core::SceneEntityId> reflectionProbePreviews{};
 };
 
 struct PipelineFrameSettings {

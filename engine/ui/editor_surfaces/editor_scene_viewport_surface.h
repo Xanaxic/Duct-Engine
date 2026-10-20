@@ -58,7 +58,10 @@ struct Model {
     bool splitLayoutControlEnabled = true;
     bool wireframeAvailable = false;
     bool iconsControlEnabled = false;
+    bool reflectionProbesControlEnabled = false;
+    std::string_view iconsDisabledReason{};
     std::array<bool, 4> iconsVisible{true, true, true, true};
+    std::array<bool, 4> reflectionProbesVisible{true, true, true, true};
 };
 
 struct Layout {
@@ -133,6 +136,11 @@ struct SetIconsVisibleIntent {
     bool visible = true;
 };
 
+struct SetReflectionProbesVisibleIntent {
+    std::size_t slot = 0;
+    bool visible = true;
+};
+
 struct DropAssetIntoSceneIntent {
     AssetDragPayload payload;
     dgui::Vec2 pointerPosition;
@@ -142,7 +150,8 @@ struct DropAssetIntoSceneIntent {
 };
 
 using Intent = std::variant<SetLayoutIntent, SetProjectionIntent, SetRenderModeIntent,
-                            DropAssetIntoSceneIntent, ResizeSplitterIntent, SetIconsVisibleIntent>;
+                            DropAssetIntoSceneIntent, ResizeSplitterIntent, SetIconsVisibleIntent,
+                            SetReflectionProbesVisibleIntent>;
 
 struct Desc {
     Layout layout{};

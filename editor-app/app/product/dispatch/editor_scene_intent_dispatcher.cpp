@@ -46,6 +46,15 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
             next.SetIconsVisible(icons->slot, icons->visible);
             continue;
         }
+        if (const auto* previews =
+                std::get_if<scene_viewport::SetReflectionProbesVisibleIntent>(&intent)) {
+            if (previews->slot >= next.ViewCount())
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Reflection Probes requires a visible Scene slot",
+                                         ErrorSubsystem::Editor);
+            next.SetReflectionProbesVisible(previews->slot, previews->visible);
+            continue;
+        }
         if (const auto* splitter = std::get_if<scene_viewport::ResizeSplitterIntent>(&intent)) {
             if (!desc.capabilities.layoutControl)
                 return Result<void>::Err(ErrorCode::InvalidState,

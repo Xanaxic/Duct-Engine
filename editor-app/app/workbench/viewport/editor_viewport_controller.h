@@ -87,6 +87,8 @@ class ViewportController {
         -> render::IndirectLightingView;
     [[nodiscard]] auto IconsVisible(std::size_t slot) const noexcept -> bool;
     void SetIconsVisible(std::size_t slot, bool visible) noexcept;
+    [[nodiscard]] auto ReflectionProbesVisible(std::size_t slot) const noexcept -> bool;
+    void SetReflectionProbesVisible(std::size_t slot, bool visible) noexcept;
     [[nodiscard]] auto DisplayActiveSlot() const noexcept -> std::size_t {
         return primaryOnly_ ? 0 : state_.activeSlot;
     }
@@ -137,6 +139,7 @@ class ViewportController {
         std::optional<ViewportPaneObservation> pane;
         bool hovered = false;
         bool iconsVisible = true;
+        bool reflectionProbesVisible = true;
         render::IndirectLightingView indirectLightingView = render::IndirectLightingView::Normal;
         render::IndirectLightingView playIndirectLightingView =
             render::IndirectLightingView::Normal;

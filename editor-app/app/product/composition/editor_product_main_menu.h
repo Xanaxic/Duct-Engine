@@ -32,6 +32,7 @@ struct WorkspaceMenuModel {
 struct ProductMenuModel {
     bool statsOverlay = false;
     bool viewportIcons = true;
+    bool reflectionProbes = true;
     bool autoBake = true;
     std::optional<WorkspaceMenuModel> workspace{};
     editor_framework::CommandAvailability importAsset{

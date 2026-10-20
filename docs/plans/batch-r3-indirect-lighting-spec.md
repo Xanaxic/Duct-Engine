@@ -478,6 +478,30 @@ phase 与预览有效性仍分开；Cancelled 只来自用户取消。组件 cap
 世界轴盒取 LocalToWorld 列长；reflection 不使用 Hidden，保持普通持久属性，仅由 Inspector projector 排除资产行。
 正式界面不加 HTML 原型、按钮或未规定提示；状态/菜单/线框/图标按已定稿文案与规则实现。
 
+**B11 预览球（维护者补充裁定，2026-10-20）**：编辑器的 ViewRequest 仅列出本视图请求的
+SceneEntityId；SceneSource 为请求的标记保留 NotBaked / Invalid 项，其余提取与 K=8 选择合同不变。
+Forward 从本帧完整探针列表解析（reflectionPreview 优先），Ready cube 走 residency 的正式
+GetOrUploadReflectionProbe 路径，不受 K=8 槽位限制。不存在实体静默跳过；无数据/无效项按球标志
+在同一 pass/shader 画金属占位球，已确认效果按维护者提供的光滑深灰金属参考：
+三个相机相对的各向同性柔光瓣及弱边缘反光，上方柔亮斑、暗部、下方弱反光，不画条纹。
+不读场景灯光/阴影/环境贴图，不新建材质资产、MatCap 贴图或控件；参数归 control-catalog 的反射探针条目。
+占位球描述符复用 residency 的 inert cube，不绕过管理者。显式坏资产、上传和绑定失败仍返回 Result。
+所有探针在视口只用固定世界半径 0.25 m 解析球标记：有数据时理想镜面采样自身 LOD 0，无数据时用占位材质。
+写 tonemap 前 HDR 与深度，不进 object mask。球内相机、Play/Simulate、反射捕获、Wireframe、AO Only 不画球，
+不回退图标；非有限捕获位置无法投影。其余三种 Lit 诊断模式照常显示。
+独立命令 `Reflection Probes` / `duct.command.view.show.reflection_probes` 默认开，作用域与 Icons 相同，
+无旧 id 别名；Icons 不影响探针。关闭后不可视口拾取，选中盒线仍显示。拾取仅取投影半径，无图标最小范围。
+`EditorReflectionProbe` 仅保留 Hierarchy/Inspector 身份用途。
+悬停显示球的 TextPrimary 细轮廓与方向光同款半透明名称 tooltip，不画范围框；
+选中时显示 Accent 球轮廓和当前实体名，Body/TextPrimary 轻暗描边、不重复弹同名 tooltip，
+无底板，上方居中间距 8 logical px，顶部不足移到下方，限制在本视口并单行省略。
+选中外框和有效内框沿用原画法、独立于 Show 开关；球内材质不因选中/悬停变化。
+Profiler 页请求 slot 0，Reflection Probes 可在该页切换，Icons 禁用原因为 `Not available in Profiler`；
+球不可拾取，不显示名称、图标或盒线，Gizmo 不变。Forward 的 `Reflection probe previews` 独立 GPU pass
+在 GPU Hotspots 单独成行。Release editor 在 Profiler 页测 8 个已烘焙可见球，Icons 固定关，
+该 pass GPU 耗时 ≤0.5 ms，同时报告 Reflection Probes 开/关帧时间。所有最终证据使用本合同版本。
+产品与拾取细则以 Scene 反射探针编辑一节为准。
+
 ### 6.4 测试、GPU门禁和人工验收
 
 | 合同 / 错误实现应怎样失败 | 测试归属与现有接线（新增用例，不机械新增target） |

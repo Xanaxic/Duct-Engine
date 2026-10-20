@@ -98,9 +98,11 @@ auto HdrCubeCapture::AppendReadback(frame_graph::Graph& graph, rhi::FrameResourc
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Reflection capture scene content is incomplete",
                                  ErrorSubsystem::Rendering);
+    // Render lifecycle and RHI submission serials advance independently (for example, after
+    // an unsubmitted UI frame). The graph scope proves this is the current graph's binding;
+    // the RHI frame below owns only the readback's submission and retirement.
     if (!color || color->colorDomain != render::ColorDomain::SceneLinearHdr ||
         color->texture.format != rhi::Format::R16G16B16A16_SFloat ||
-        color->texture.identity.frameSerial.value != frame.frameSerial ||
         color->texture.scope != graph.GetBuilder().GetScope())
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "HDR capture requires this frame's pre-tonemap RGBA16F SceneColor",

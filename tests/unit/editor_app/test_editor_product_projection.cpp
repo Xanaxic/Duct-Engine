@@ -1160,6 +1160,7 @@ TEST_F(EditorPlayInputTest, DomainSpectatorUsesCapturedActionsWithoutChangingEdi
     ASSERT_TRUE(worlds.ApplyPlaySessionRequest(&attachment).IsOk());
     engine.playWorld = worlds.PlayWorld();
     ASSERT_TRUE(domain.SynchronizePlaySession(engine).IsOk());
+    EXPECT_TRUE(domain.ReflectionProbePreviews(slot).Unwrap().empty());
     ASSERT_TRUE(domain.PlaySpectatorCamera());
     platform::Input input;
     platform::Event key;
@@ -3073,6 +3074,39 @@ TEST_F(EditorCommandMenusTest, ViewportShowIconsPopupDrivesTheSessionSetting) {
     ClickProductTarget("editor.scene_viewport.show.0");
     ClickProductTarget("editor.scene_viewport.show.0.popup.item.icons");
     EXPECT_TRUE(domain.Viewport().IconsVisible(0));
+    const bool dirty = domain.EditContext().commandStack.IsDirty();
+    const auto source = domain.EditContext().commandStack.SourceEditSequence();
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.reflection_probes");
+    EXPECT_FALSE(domain.Viewport().ReflectionProbesVisible(0));
+    EXPECT_TRUE(domain.Viewport().IconsVisible(0));
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.reflection_probes");
+    EXPECT_TRUE(domain.Viewport().ReflectionProbesVisible(0));
+    EXPECT_EQ(domain.EditContext().commandStack.IsDirty(), dirty);
+    EXPECT_EQ(domain.EditContext().commandStack.SourceEditSequence(), source);
+}
+
+TEST_F(EditorCommandMenusTest, ProfilerPreviewSwitchUsesPrimarySlotAndRestoresItInScene) {
+    viewportTextureAvailable = true;
+    RunProductFrame();
+    ClickProductTarget("editor.global_toolbar.workspace.profiler");
+    domain.Viewport().SetPrimaryOnly(true);
+    RunProductFrame();
+    const auto icons = domain.Commands().Find("duct.command.view.show.icons").Unwrap();
+    const auto availability = domain.Commands().CanExecute(icons, {}).Unwrap();
+    EXPECT_FALSE(availability.executable);
+    EXPECT_EQ(availability.reason, "Not available in Profiler");
+    const bool dirty = domain.EditContext().commandStack.IsDirty();
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.reflection_probes");
+    EXPECT_FALSE(domain.Viewport().ReflectionProbesVisible(0));
+    EXPECT_TRUE(domain.Viewport().IconsVisible(0));
+    ClickProductTarget("editor.global_toolbar.workspace.scene");
+    domain.Viewport().SetPrimaryOnly(false);
+    RunProductFrame();
+    EXPECT_FALSE(domain.Viewport().ReflectionProbesVisible(0));
+    EXPECT_EQ(domain.EditContext().commandStack.IsDirty(), dirty);
 }
 
 TEST_F(EditorCommandMenusTest, LightIconAndDirectionArrowTrackTheRenderedWorldAnchor) {

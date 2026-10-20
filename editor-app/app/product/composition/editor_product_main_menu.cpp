@@ -110,6 +110,8 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
         for (auto& item : level) {
             if (item.id == "duct.command.view.show.icons")
                 item.checked = model.viewportIcons;
+            if (item.id == "duct.command.view.show.reflection_probes")
+                item.checked = model.reflectionProbes;
             if (item.id == "duct.command.scene.lighting.auto")
                 item.checked = model.autoBake;
         }

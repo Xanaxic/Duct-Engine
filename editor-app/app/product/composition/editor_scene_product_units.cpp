@@ -8,6 +8,7 @@
 #include "engine/core/math/projection.h"
 #include "engine/ecs/world.h"
 #include "engine/platform/window.h"
+#include "engine/rendering/render_core/reflection_probe_preview.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/scene_world.h"
@@ -25,6 +26,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <string>
 #include <utility>
 
@@ -214,7 +216,7 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
             .height = frame.imageRect.Height(),
         };
         std::optional<ViewportEntityMarker> hoveredMarker;
-        if (viewport.IconsVisible(frame.slot) && !viewport.PrimaryOnly()) {
+        if (!viewport.PrimaryOnly()) {
             DUCT_TRY_ASSIGN(hoveredMarker,
                             DrawEntityMarkers(
                                 viewportCanvas, frame,
@@ -249,9 +251,11 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                         ViewportController::MakeRenderSize(
                             frame.imageRect.Width(), frame.imageRect.Height(), frame.dpiScale));
         DUCT_TRY_ASSIGN(const auto view, domain_->Viewport().BuildCameraView(frame.slot, size));
+        DUCT_TRY_ASSIGN(auto previews, domain_->ReflectionProbePreviews(frame.slot));
         const auto icons = ProjectViewportEntityMarkers(
             *world, view.viewProjectionMatrix, frame.imageRect, scale_.Value(),
-            &domain_->SceneEdit().HiddenSceneIds(), &domain_->SceneEdit().LockedSceneIds());
+            &domain_->SceneEdit().HiddenSceneIds(), &domain_->SceneEdit().LockedSceneIds(),
+            previews, domain_->Viewport().IconsVisible(frame.slot), view.cameraPosition);
         const auto selected = domain_->SceneEdit().SelectedSceneIds();
         const auto* hovered =
             hoverAllowed ? HitViewportEntityMarker(icons, frame.input.pointerPosition) : nullptr;
@@ -291,23 +295,30 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                         domain_->SceneEdit().HiddenSceneIds().contains(*id))
                         return;
                     const bool isSelected = std::ranges::find(selected, *id) != selected.end();
-                    if (!isSelected && (!hovered || hovered->entityId != *id))
+                    if (!isSelected)
                         return;
                     const auto volume = scene::ComputeReflectionProbeVolume(probe, transform);
                     if (volume.invalid != scene::ReflectionProbeInvalidReason::None)
                         return;
-                    boxResult =
-                        drawBox(volume.bounds, isSelected ? style_.accent : style_.textSecondary);
+                    boxResult = drawBox(volume.bounds, style_.accent);
                     const math::float3 inset{probe.blendDistance, probe.blendDistance,
                                              probe.blendDistance};
                     const auto lo = volume.bounds.min + inset, hi = volume.bounds.max - inset;
-                    if (boxResult.IsOk() && isSelected && probe.blendDistance > 0 && lo.x < hi.x &&
-                        lo.y < hi.y && lo.z < hi.z)
+                    if (boxResult.IsOk() && probe.blendDistance > 0 && lo.x < hi.x && lo.y < hi.y &&
+                        lo.z < hi.z)
                         boxResult = drawBox({lo, hi}, style_.textSecondary);
                 });
         DUCT_TRY(std::move(boxResult));
         for (const auto& icon : icons) {
             const bool isSelected = std::ranges::find(selected, icon.entityId) != selected.end();
+            if (icon.kind == ViewportEntityMarkerKind::ReflectionProbe) {
+                if (isSelected || &icon == hovered)
+                    DUCT_TRY(DrawProbeOutline(canvas, frame, view, icon,
+                                              isSelected ? style_.accent : style_.text));
+                if (isSelected)
+                    DUCT_TRY(DrawProbeName(canvas, frame, icon));
+                continue;
+            }
             const auto tint = isSelected         ? style_.accent
                               : &icon == hovered ? style_.text
                                                  : style_.textSecondary;
@@ -349,17 +360,89 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                                            math::IsFinite(icon.light->color)
                                                ? editor_widgets::ColorPreview(icon.light->color)
                                                : style_.text));
-            DUCT_TRY(canvas.AddIcon(icon.kind == ViewportEntityMarkerKind::Light
-                                        ? ui_theme::EditorIconRole::EditorLight
-                                        : ui_theme::EditorIconRole::EditorReflectionProbe,
-                                    icon.rect.min, icon.rect.max, tint));
+            DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorLight, icon.rect.min,
+                                    icon.rect.max, tint));
         }
         return Result<std::optional<ViewportEntityMarker>>::Ok(hovered ? std::optional{*hovered}
                                                                        : std::nullopt);
     }
 
+    auto DrawProbeOutline(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
+                          const scene::CameraView& view, const ViewportEntityMarker& marker,
+                          dgui::Color color) -> Result<void> {
+        constexpr float radius = render::kReflectionProbePreviewRadius;
+        const auto& matrix = view.viewMatrix;
+        const bool perspective = view.projectionMatrix.m[3][3] == 0;
+        const auto toCamera = view.cameraPosition - marker.worldPosition;
+        const float distance = math::Length(toCamera);
+        const auto normal = perspective
+                                ? toCamera / distance
+                                : math::float3{matrix.m[0][2], matrix.m[1][2], matrix.m[2][2]};
+        const math::float3 cameraRight{matrix.m[0][0], matrix.m[1][0], matrix.m[2][0]};
+        const auto tangent = cameraRight - normal * math::Dot(cameraRight, normal);
+        const auto right = tangent / math::Length(tangent);
+        const auto up = math::Cross(normal, right);
+        // Perspective silhouette lies on the tangent circle, not the sphere's equator.
+        // Projecting that circle keeps the outline aligned off-axis and under camera rotation.
+        const float ratio = perspective ? radius / distance : 0;
+        const auto center = marker.worldPosition + normal * (radius * ratio);
+        const float ringRadius = radius * std::sqrt(std::max(0.0F, 1 - ratio * ratio));
+        constexpr unsigned segments = 64;
+        auto previous = center + right * ringRadius;
+        for (unsigned i = 1; i <= segments; ++i) {
+            const float angle = 2 * std::numbers::pi_v<float> * i / segments;
+            const auto point =
+                center + (right * std::cos(angle) + up * std::sin(angle)) * ringRadius;
+            if (const auto edge = ProjectViewportEdge(previous, point, view.viewProjectionMatrix,
+                                                      frame.imageRect))
+                DUCT_TRY(canvas.AddLine(edge->first, edge->second, color, scale_.Value()));
+            previous = point;
+        }
+        return Result<void>::Ok();
+    }
+
+    auto DrawProbeName(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
+                       const ViewportEntityMarker& marker) -> Result<void> {
+        const auto* world = domain_->SceneWorld();
+        const auto entity = world->FindBySceneId(marker.entityId);
+        const std::string name = entity ? world->GetName(*entity) : std::string{};
+        if (name.empty())
+            return Result<void>::Ok();
+        const float outline = scale_.Value();
+        const float width = frame.imageRect.Width() - 2 * outline;
+        if (width <= 0)
+            return Result<void>::Ok();
+        DUCT_TRY_ASSIGN(const auto text,
+                        canvas.ElideText(tooltip_.bodyFont, name, width, dgui::TextElideMode::End));
+        DUCT_TRY_ASSIGN(const auto measured, canvas.MeasureText(tooltip_.bodyFont, text.text));
+        const float gap = 8 * scale_.Value();
+        const float top = frame.imageRect.min.y + outline;
+        float y = marker.rect.min.y - gap - measured.y;
+        if (y < top)
+            y = marker.rect.max.y + gap;
+        const dgui::Vec2 position{
+            std::clamp((marker.rect.min.x + marker.rect.max.x - measured.x) * .5F,
+                       frame.imageRect.min.x + outline,
+                       std::max(frame.imageRect.min.x + outline,
+                                frame.imageRect.max.x - outline - measured.x)),
+            std::clamp(y, top, std::max(top, frame.imageRect.max.y - outline - measured.y))};
+        // Text only: no hit target or tooltip shell can claim the viewport pointer.
+        for (const dgui::Vec2 offset :
+             {dgui::Vec2{-outline, 0}, {outline, 0}, {0, -outline}, {0, outline}})
+            DUCT_TRY(canvas.AddTextClipped(
+                tooltip_.bodyFont, {position.x + offset.x, position.y + offset.y}, style_.shadow,
+                text.text, frame.imageRect.min, frame.imageRect.max));
+        return canvas.AddTextClipped(tooltip_.bodyFont, position, style_.text, text.text,
+                                     frame.imageRect.min, frame.imageRect.max);
+    }
+
     auto DrawMarkerTooltip(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
                            const ViewportEntityMarker& hovered) -> Result<void> {
+        if (hovered.kind == ViewportEntityMarkerKind::ReflectionProbe) {
+            const auto selected = domain_->SceneEdit().SelectedSceneIds();
+            if (std::ranges::find(selected, hovered.entityId) != selected.end())
+                return Result<void>::Ok(); // Its persistent name already identifies it.
+        }
         const auto* world = domain_->SceneWorld();
         const auto entity = world->FindBySceneId(hovered.entityId);
         const std::string name = entity ? world->GetName(*entity) : std::string{};
@@ -447,22 +530,36 @@ auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
                           SceneProductUnitsResult& result) -> Result<void> {
     DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(*desc.frame));
     auto scene = desc.scene->View();
-    scene.viewport.iconsControlEnabled = desc.domain->CommandRouter().CanExecute().executable &&
-                                         !desc.domain->Viewport().PrimaryOnly();
-    for (std::size_t slot = 0; slot < kViewportSlotCount; ++slot)
+    DUCT_TRY_ASSIGN(auto iconsCommand,
+                    desc.domain->Commands().Find("duct.command.view.show.icons"));
+    DUCT_TRY_ASSIGN(auto iconsAvailability, desc.domain->Commands().CanExecute(iconsCommand, {}));
+    scene.viewport.iconsControlEnabled = iconsAvailability.executable;
+    scene.viewport.iconsDisabledReason = iconsAvailability.reason;
+    DUCT_TRY_ASSIGN(auto previewsCommand,
+                    desc.domain->Commands().Find("duct.command.view.show.reflection_probes"));
+    DUCT_TRY_ASSIGN(auto previewsAvailability,
+                    desc.domain->Commands().CanExecute(previewsCommand, {}));
+    scene.viewport.reflectionProbesControlEnabled = previewsAvailability.executable;
+    for (std::size_t slot = 0; slot < kViewportSlotCount; ++slot) {
         scene.viewport.iconsVisible[slot] = desc.domain->Viewport().IconsVisible(slot);
+        scene.viewport.reflectionProbesVisible[slot] =
+            desc.domain->Viewport().ReflectionProbesVisible(slot);
+    }
     std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
     std::copy(scene.textures.begin(), scene.textures.end(), textures.begin());
-    SceneViewportOverlay overlay{*desc.domain,
-                                 desc.frameDeltaSeconds,
-                                 desc.statsOverlay,
-                                 desc.uiScale,
-                                 desc.style.viewport,
-                                 {.bodyFont = desc.typography->body,
-                                  .annotationFont = desc.typography->annotation,
-                                  .surface = desc.style.toolbox.toolRail.tooltipSurface,
-                                  .border = desc.style.toolbox.toolRail.tooltipBorder,
-                                  .title = desc.style.viewport.text}};
+    SceneViewportOverlay overlay{
+        *desc.domain,
+        desc.frameDeltaSeconds,
+        desc.statsOverlay,
+        desc.uiScale,
+        desc.style.viewport,
+        {.bodyFont = desc.typography->body,
+         .annotationFont = desc.typography->annotation,
+         // Viewport labels use the translucent viewport shell, not
+         // the opaque tool-rail tooltip background.
+         .surface = dgui::WithAlpha(desc.style.toolbox.contextDeck.surfaceSelected, 153),
+         .border = 0,
+         .title = desc.style.viewport.text}};
     DUCT_TRY_ASSIGN(
         auto viewport,
         scene_viewport::DrawPane(

@@ -1,6 +1,7 @@
 #include "editor_domain_session.h"
 #include "editor_lighting_bake.h"
 #include "editor_project_assets.h"
+#include "engine/rendering/scene_renderer/render_reflection_probes.h"
 #include "engine/ui/dgui/dgui_layout.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
@@ -849,6 +850,10 @@ auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionReque
                 .WithContext("Viewport pick inverse view-projection"));
     }
 
+    std::vector<core::SceneEntityId> previews;
+    if (!impl_->viewportController.PrimaryOnly()) {
+        DUCT_TRY_ASSIGN(previews, ReflectionProbePreviews(request.slot));
+    }
     const float scaleX = static_cast<float>(renderSize.width) / logicalWidth;
     const float scaleY = static_cast<float>(renderSize.height) / logicalHeight;
     return Result<ViewportPickRequest>::Ok({
@@ -866,6 +871,8 @@ auto DomainSession::BuildViewportPickRequest(const ViewportPointerSelectionReque
         .inverseViewProjection = std::move(inverseViewProjection).Unwrap(),
         .iconsVisible = !impl_->viewportController.PrimaryOnly() &&
                         impl_->viewportController.IconsVisible(request.slot),
+        .reflectionProbePreviews = std::move(previews),
+        .cameraPosition = view.cameraPosition,
         .iconScale = request.iconScale * scaleX,
         .hidden = &impl_->sceneEdit->HiddenSceneIds(),
         .locked = &impl_->sceneEdit->LockedSceneIds(),
@@ -1032,6 +1039,27 @@ auto DomainSession::ClearBakedLighting() -> Result<void> {
         return Result<void>::Err(ErrorCode::NotInitialized, "Lighting owner is unavailable",
                                  ErrorSubsystem::Editor);
     return impl_->lighting->Clear();
+}
+
+auto DomainSession::ReflectionProbePreviews(std::size_t slot)
+    -> Result<std::vector<core::SceneEntityId>> {
+    std::vector<core::SceneEntityId> result;
+    const auto& viewport = impl_->viewportController;
+    if (impl_->playMode != PlayMode::Edit || !viewport.ReflectionProbesVisible(slot) ||
+        viewport.State().renderModes[slot] == ViewportRenderMode::Wireframe ||
+        viewport.IndirectLightingView(slot, false) == render::IndirectLightingView::AOOnly)
+        return Result<std::vector<core::SceneEntityId>>::Ok(std::move(result));
+    // Marker visibility is independent of bake/resource validity. The renderer resolves the
+    // requested identities against its immutable frame and chooses cubemap or placeholder shading.
+    impl_->sceneWorld->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
+        [&](auto entity, const auto&) {
+            const auto id = impl_->sceneWorld->GetSceneId(entity);
+            if (id && !impl_->sceneEdit->HiddenSceneIds().contains(*id))
+                result.push_back(*id);
+        });
+    std::ranges::sort(result,
+                      [](auto a, auto b) { return a.hi != b.hi ? a.hi < b.hi : a.lo < b.lo; });
+    return Result<std::vector<core::SceneEntityId>>::Ok(std::move(result));
 }
 
 auto DomainSession::Reflection() noexcept -> editor_framework::ReflectionContext* {

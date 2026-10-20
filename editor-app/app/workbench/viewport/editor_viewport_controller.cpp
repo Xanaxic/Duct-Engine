@@ -38,6 +38,15 @@ void ViewportController::SetIconsVisible(std::size_t slot, bool visible) noexcep
     views_[slot].iconsVisible = visible;
 }
 
+auto ViewportController::ReflectionProbesVisible(std::size_t slot) const noexcept -> bool {
+    DUCT_ASSERT(slot < views_.size(), "Viewport preview slot must exist");
+    return views_[slot].reflectionProbesVisible;
+}
+void ViewportController::SetReflectionProbesVisible(std::size_t slot, bool visible) noexcept {
+    DUCT_ASSERT(slot < views_.size(), "Viewport preview slot must exist");
+    views_[slot].reflectionProbesVisible = visible;
+}
+
 auto ValidateViewportWorkspaceState(const ViewportWorkspaceState& state) -> Result<void> {
     const auto count = scene_viewport::VisibleCellCount(state.layoutMode);
     if (count == 0 || state.activeSlot >= count) {

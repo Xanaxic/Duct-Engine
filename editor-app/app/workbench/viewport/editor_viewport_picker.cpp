@@ -8,6 +8,7 @@
 #include "engine/core/math/picking.h"
 #include "engine/core/math/projection.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/render_core/reflection_probe_preview.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
@@ -242,7 +243,8 @@ auto ViewportToolDrawsGizmo(std::string_view toolName) noexcept -> bool {
 auto ProjectViewportEntityMarkers(
     const scene::World& world, const math::float4x4& viewProjection, dgui::Rect imageRect,
     float iconScale, const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden,
-    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked)
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked,
+    std::span<const core::SceneEntityId> previews, bool iconsVisible, math::float3 cameraPosition)
     -> std::vector<ViewportEntityMarker> {
     std::vector<ViewportEntityMarker> icons;
     const auto append = [&](ecs::EntityHandle entity, math::float3 position,
@@ -250,6 +252,34 @@ auto ProjectViewportEntityMarkers(
                             std::optional<ViewportMarkerLight> light) {
         const auto id = world.GetSceneId(entity);
         if (!id || (hidden && hidden->contains(*id)))
+            return;
+        if (kind == ViewportEntityMarkerKind::ReflectionProbe) {
+            if (std::ranges::find(previews, *id) == previews.end())
+                return;
+            const auto bounds =
+                render::ReflectionProbePreviewBounds(position, viewProjection, cameraPosition);
+            if (!bounds)
+                return;
+            const float rx = (bounds->z - bounds->x) * imageRect.Width() * 0.25F;
+            const float ry = (bounds->w - bounds->y) * imageRect.Height() * 0.25F;
+            const dgui::Vec2 center{
+                imageRect.min.x + ((bounds->x + bounds->z) * 0.5F + 1) * imageRect.Width() * 0.5F,
+                imageRect.min.y + ((bounds->y + bounds->w) * 0.5F + 1) * imageRect.Height() * 0.5F};
+            const float hit = std::max(rx, ry);
+            const auto clip = viewProjection * math::float4{position.x, position.y, position.z, 1};
+            icons.push_back(
+                {.entityId = *id,
+                 .worldPosition = position,
+                 .kind = kind,
+                 .rect = {{center.x - rx, center.y - ry}, {center.x + rx, center.y + ry}},
+                 .hitRect = {{center.x - hit, center.y - hit}, {center.x + hit, center.y + hit}},
+                 .depth = clip.z / clip.w,
+                 .hitRadius = hit,
+                 .cameraDistance = math::Length(position - cameraPosition),
+                 .selectable = !locked || !locked->contains(*id)});
+            return;
+        }
+        if (!iconsVisible)
             return;
         const auto clip = viewProjection * math::float4{position.x, position.y, position.z, 1};
         if (!math::IsFinite(clip) || clip.w <= math::kEpsilon || clip.z < 0 || clip.z > clip.w ||
@@ -294,11 +324,23 @@ auto ProjectViewportEntityMarkers(
 
 auto HitViewportEntityMarker(std::span<const ViewportEntityMarker> icons,
                              dgui::Vec2 pointer) noexcept -> const ViewportEntityMarker* {
+    const ViewportEntityMarker* nearest = nullptr;
     for (auto it = icons.rbegin(); it != icons.rend(); ++it) {
-        if (it->selectable && dgui::ContainsPoint(it->hitRect, pointer))
-            return &*it;
+        if (!it->selectable || !dgui::ContainsPoint(it->hitRect, pointer))
+            continue;
+        if (it->hitRadius > 0) {
+            const float x = pointer.x - (it->hitRect.min.x + it->hitRect.max.x) * 0.5F;
+            const float y = pointer.y - (it->hitRect.min.y + it->hitRect.max.y) * 0.5F;
+            if (x * x + y * y > it->hitRadius * it->hitRadius)
+                continue;
+            if (!nearest ||
+                (nearest->hitRadius > 0 && it->cameraDistance < nearest->cameraDistance))
+                nearest = &*it;
+        } else if (!nearest) {
+            nearest = &*it;
+        }
     }
-    return nullptr;
+    return nearest;
 }
 
 auto ProjectViewportEdge(math::float3 start, math::float3 end, const math::float4x4& viewProjection,
@@ -363,11 +405,12 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
         const auto ray,
         math::TryBuildPickingRay(localX, localY, request.inverseViewProjection, width, height));
 
-    if (request.iconsVisible) {
+    if (request.iconsVisible || !request.reflectionProbePreviews.empty()) {
         DUCT_TRY_ASSIGN(const auto viewProjection, request.inverseViewProjection.TryInverse());
-        const auto icons =
-            ProjectViewportEntityMarkers(world, viewProjection, request.imageRect,
-                                         request.iconScale, request.hidden, request.locked);
+        const auto icons = ProjectViewportEntityMarkers(
+            world, viewProjection, request.imageRect, request.iconScale, request.hidden,
+            request.locked, request.reflectionProbePreviews, request.iconsVisible,
+            request.cameraPosition);
         if (const auto* icon = HitViewportEntityMarker(icons, request.pointerScreen)) {
             return Result<ViewportPickResult>::Ok(
                 {.hit = ViewportPickHit{.entityId = icon->entityId,

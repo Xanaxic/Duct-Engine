@@ -142,7 +142,8 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | Camera ▸ Perspective / Top / Front / Right | Num 5/7/1/3 | ○ | |
 | Camera ▸ Align View to Selection | | ○ | |
 | Shading ▸ Lit / Unlit / Wireframe | | ○ | |
-| Show ▸ Icons | | ✓ | `duct.command.view.show.icons`；当前 Scene 视图会话开关，默认开启，不写场景/工作区 |
+| Show ▸ Icons | | ✓ | `duct.command.view.show.icons`；当前 Scene 视图会话开关，默认开启，不写场景/工作区；Profiler 禁用原因为 `Not available in Profiler` |
+| Show ▸ Reflection Probes | | ✓ | `duct.command.view.show.reflection_probes`；独立于 Icons，当前视图会话开关，默认开启；Profiler 可执行且作用于 slot 0，切回 Scene 保留状态；不写场景/工作区、不产生撤销或 dirty；控制所有镜面/金属占位探针球及其名称、轮廓和 tooltip，选中盒线不受影响；关闭后不可视口拾取；Play/Wireframe/AO Only/捕获不显示且不回退图标 |
 | Show ▸ Grid / Gizmos / Bounds | | ○ | |
 | — | | | |
 | Fullscreen Viewport | Shift+Space | ○ | |

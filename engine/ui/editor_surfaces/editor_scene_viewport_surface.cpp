@@ -265,7 +265,8 @@ struct DrawContext {
             }
             continue;
         }
-        if (index == 2 && context.desc.model.iconsControlEnabled) {
+        if (index == 2 && (context.desc.model.iconsControlEnabled ||
+                           context.desc.model.reflectionProbesControlEnabled)) {
             const std::string id = "editor.scene_viewport.show." +
                                    std::string(context.desc.model.cells[slot].stableId);
             const std::string popupId = id + ".popup";
@@ -282,8 +283,17 @@ struct DrawContext {
                                  .selected = open,
                                  .disabled = !context.desc.interactionEnabled,
                                  .scale = context.desc.uiScale}));
-            const std::array items{editor_widgets::CommandMenuItem{
-                .id = "icons", .label = "Icons", .checked = context.desc.model.iconsVisible[slot]}};
+            const std::array items{
+                editor_widgets::CommandMenuItem{.id = "icons",
+                                                .label = "Icons",
+                                                .disabledReason =
+                                                    context.desc.model.iconsDisabledReason,
+                                                .disabled = !context.desc.model.iconsControlEnabled,
+                                                .checked = context.desc.model.iconsVisible[slot]},
+                editor_widgets::CommandMenuItem{
+                    .id = "reflection_probes",
+                    .label = "Reflection Probes",
+                    .checked = context.desc.model.reflectionProbesVisible[slot]}};
             DUCT_TRY_ASSIGN(auto menu,
                             editor_widgets::CommandMenu(
                                 context.desc.context, context.canvas,
@@ -293,9 +303,12 @@ struct DrawContext {
                                  .openRequested = trigger.clicked && !open,
                                  .interactionEnabled = context.desc.interactionEnabled,
                                  .region = editor_widgets::CommandMenuRegion::Viewport}));
-            if (menu.activatedId)
+            if (menu.activatedId == "icons")
                 context.result.intents.emplace_back(
                     SetIconsVisibleIntent{slot, !context.desc.model.iconsVisible[slot]});
+            if (menu.activatedId == "reflection_probes")
+                context.result.intents.emplace_back(SetReflectionProbesVisibleIntent{
+                    slot, !context.desc.model.reflectionProbesVisible[slot]});
             continue;
         }
         const Rect icon{.x = button.x + Scaled(context, 4.0F),

@@ -349,6 +349,13 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         return failError(std::move(sky).TakeError());
     }
     instance->sky_ = std::move(sky).Unwrap();
+    auto previews = ReflectionProbePreviewPass::Create(
+        rhiDevice, *desc.device.gpuRuntime, desc.shaderLibrary,
+        instance->materialBindings_->FrameLayout(), instance->targetConfig_.sceneColorFormat,
+        instance->targetConfig_.sceneDepthFormat);
+    if (previews.IsErr())
+        return failError(std::move(previews).TakeError());
+    instance->reflectionProbePreviews_ = std::move(previews).Unwrap();
 
     auto objectMaskPass = IndexedObjectMaskPass::Create(IndexedObjectMaskPassCreateDesc{
         .device = &rhiDevice,
@@ -388,6 +395,7 @@ PipelineInstance::~PipelineInstance() {
 void PipelineInstance::DestroyOwners() noexcept {
     residency_.reset();
     objectMaskPass_.reset();
+    reflectionProbePreviews_.reset();
     sky_.reset();
     geometry_.reset();
     localGeometry_.reset();
@@ -479,6 +487,17 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.settings = settings;
         view.camera = frame.view.camera;
         view.environment = {};
+        const bool showPreviews =
+            !settings.captureReflectionRadiance &&
+            std::holds_alternative<ViewLitShading>(settings.shading) &&
+            settings.indirectLightingView != render::IndirectLightingView::AOOnly;
+        DUCT_TRY_ASSIGN(
+            view.reflectionProbePreviews,
+            reflectionProbePreviews_->Prepare(
+                showPreviews
+                    ? std::span<const core::SceneEntityId>{settings.reflectionProbePreviews}
+                    : std::span<const core::SceneEntityId>{},
+                frame, *device_.resourceRegistry, *residency_, upload));
         const auto& probes = frame.view.reflectionProbes;
         const bool localReflections =
             probes.count > 0 && std::holds_alternative<ViewLitShading>(settings.shading);
@@ -700,9 +719,11 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto renderHeight = publishedSceneColor->texture.extent.height;
     const bool hasTransparentPass = std::holds_alternative<ViewLitShading>(view.settings.shading) &&
                                     !view.draws.transparent.empty();
+    const bool hasProbePreviews = !view.reflectionProbePreviews.empty();
+    const bool hasFollowingScenePass = hasTransparentPass || hasProbePreviews;
     const bool hasOverlayPasses =
         !view.settings.captureReflectionRadiance && !overlayPasses_.empty();
-    const bool sceneDepthMustStore = hasTransparentPass || preserveSceneDepth_;
+    const bool sceneDepthMustStore = hasFollowingScenePass || preserveSceneDepth_;
 
     constexpr std::array kShadowMapNames{"shadow_map_cascade_0", "shadow_map_cascade_1",
                                          "shadow_map_cascade_2", "shadow_map_cascade_3"};
@@ -759,7 +780,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
 
     auto scenePassResult = builder.BeginPass(
         "scene_color/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
-        [this, &view, hasTransparentPass, sceneDepthMustStore, sceneColorResource,
+        [this, &view, hasFollowingScenePass, sceneDepthMustStore, sceneColorResource,
          sceneDepthResource, sceneColorFormat, sceneDepthFormat, renderWidth,
          renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneColor =
@@ -780,7 +801,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             renderingInfo.colorAttachment.target.texture = sceneColor.Unwrap();
             renderingInfo.colorAttachment.format = sceneColorFormat;
             renderingInfo.colorAttachment.clearColor = view.settings.clearColor;
-            if (hasTransparentPass) {
+            if (hasFollowingScenePass) {
                 renderingInfo.colorAttachment.finalState = rhi::ResourceState::ColorAttachment;
             } else {
                 auto sceneColorFinalState = ctx.ResolveAttachmentFinalState(sceneColorResource);
@@ -880,6 +901,56 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         sceneDepthMustStore ? rhi::StoreOp::Store : rhi::StoreOp::DontCare);
     if (sceneDepthAttachment.IsErr()) {
         return sceneDepthAttachment;
+    }
+
+    if (hasProbePreviews) {
+        DUCT_TRY(builder.BeginPass(
+            "reflection_probe_previews/" + view.settings.outputId.value,
+            frame_graph::PassType::Graphics,
+            [this, &view, sceneColorResource, sceneDepthResource, sceneColorFormat,
+             sceneDepthFormat, renderWidth,
+             renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
+                DUCT_TRY_ASSIGN(
+                    auto color,
+                    ctx.ResolveTexture(sceneColorResource, frame_graph::FrameAccessIntent::Write));
+                DUCT_TRY_ASSIGN(
+                    auto depth,
+                    ctx.ResolveTexture(sceneDepthResource, frame_graph::FrameAccessIntent::Write));
+                DUCT_TRY_ASSIGN(auto colorFinal,
+                                ctx.ResolveAttachmentFinalState(sceneColorResource));
+                rhi::RenderingInfo info;
+                info.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+                info.colorAttachment.target.texture = color;
+                info.colorAttachment.format = sceneColorFormat;
+                info.colorAttachment.loadOp = rhi::LoadOp::Load;
+                info.colorAttachment.storeOp = rhi::StoreOp::Store;
+                info.colorAttachment.finalState = colorFinal;
+                info.renderWidth = renderWidth;
+                info.renderHeight = renderHeight;
+                info.hasDepth = true;
+                info.depthAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+                info.depthAttachment.target.texture = depth;
+                info.depthAttachment.format = sceneDepthFormat;
+                info.depthAttachment.loadOp = rhi::LoadOp::Load;
+                info.depthAttachment.storeOp = rhi::StoreOp::Store;
+                info.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
+                info.transitionPolicy = rhi::RenderingTransitionPolicy::External;
+                DUCT_TRY(ctx.commandList.BeginRendering(info));
+                auto draw = [&]() -> Result<void> {
+                    DUCT_TRY(ctx.commandList.SetViewport({0, 0, static_cast<float>(renderWidth),
+                                                          static_cast<float>(renderHeight), 0, 1}));
+                    DUCT_TRY(ctx.commandList.SetScissor({0, 0, renderWidth, renderHeight}));
+                    return reflectionProbePreviews_->Record(
+                        ctx.commandList, materialBindings_->FrameBindGroup(view.settings.outputId),
+                        view.reflectionProbePreviews);
+                }();
+                return EndRendering(ctx.commandList, std::move(draw));
+            },
+            {.displayName = "Reflection probe previews"}));
+        DUCT_TRY(
+            builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
+        DUCT_TRY(
+            builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
     }
 
     if (hasTransparentPass) {
@@ -1369,6 +1440,7 @@ auto PipelineInstance::RetireUnusedViews() -> Result<void> {
             DUCT_TRY(view.targets.RetireResources(*token));
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(environment_->RetireView(view.settings.outputId, *token));
+            DUCT_TRY(reflectionProbePreviews_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(postChain_.RetireView(view.settings.outputId, *token));
             it = views_.erase(it);
         } else {
@@ -1465,6 +1537,9 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 duct::ErrorSubsystem::Rendering);
         }
         DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
+        DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
+                                                     view->reflectionProbePreviews,
+                                                     view->lastSubmission));
         if (view->environment.local) {
             DUCT_TRY(environment_->BindLocalDraws(view->settings.outputId, frameResource,
                                                   *view->environment.local, view->draws));

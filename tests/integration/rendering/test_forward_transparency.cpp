@@ -24,6 +24,7 @@
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
+#include "engine/core/math/color.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
@@ -2745,7 +2746,9 @@ class ForwardLocalReflections : public ForwardIndirectLighting {
     }
     std::uint32_t captures_ = 0;
     auto PrepareLocal(float roughness = .5F, const std::filesystem::path& shaders = DUCT_SHADER_DIR,
-                      float metallic = 1, bool diffuseGreen = false) -> duct::Result<void> {
+                      float metallic = 1, bool diffuseGreen = false,
+                      bool allowNoEnvironment = false, bool preserveSceneDepth = false)
+        -> duct::Result<void> {
         scene_ = std::make_unique<duct::tests::rendering::ForwardGpuScene>();
         auto& scene = *scene_;
         const AssetId meshId{0x9101, 0}, materialId{0x9102, 0}, environmentId{0x9103, 0};
@@ -2813,6 +2816,9 @@ class ForwardLocalReflections : public ForwardIndirectLighting {
         component.get().environment.assetId = environmentId;
         duct::render_runtime::CreateOptions options;
         options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+        options.preserveSceneDepth = preserveSceneDepth;
+        if (allowNoEnvironment)
+            options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
         return scene.Start(setup_->context, shaders, options, kRenderOwner);
     }
     auto AddProbe(std::string_view fixture, std::uint64_t id, float3 lo = {-1, -1, -1},
@@ -3525,6 +3531,9 @@ void RunHdrCubeCapture(bool cancelAfterSubmission, int coordinatorMode = 0) {
         positions, 4, {"hdr_capture"}, .05F, 20);
     ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
     auto capture = std::move(started).Unwrap();
+    // Scene/UI frames can advance the renderer without submitting a device frame. Capture
+    // bindings belong to the current graph, not to the RHI's independent frame serial.
+    ASSERT_TRUE(RunEmptyRuntimeFrame(*scene.lifecycle, *scene.runtime).IsOk());
     const auto camera = MakeExternalCameraView().Unwrap();
     const std::vector<duct::render_runtime::ViewRequest> mainView{
         {.outputId = {"forward_transparency.viewport"},
@@ -3652,6 +3661,180 @@ TEST_F(ForwardLocalReflections, OneDrawCrossesTwoBoxesAndOutsideReturnsGlobalWit
     EXPECT_EQ(diagnostics.reflectionProbes[0].limit, 8U);
     EXPECT_EQ(diagnostics.reflectionProbes[0].specularSources,
               duct::render::IndirectLightingSource::GlobalAndLocalReflection);
+}
+
+TEST_F(ForwardLocalReflections, PreviewSphereSamplesItsOwnCubeAndNeverEntersReflectionCapture) {
+    ASSERT_TRUE(PrepareLocal(.5F, DUCT_SHADER_DIR, 1, false, true, true).IsOk());
+    // The real editor's grid reads depth after the depth-writing preview pass.
+    auto grid = duct::render_overlays::AnalyticGridPass::Create(
+        {.device = setup_->context.device.get(), .shaderLibrary = &scene_->shaderLibrary.value()});
+    ASSERT_TRUE(grid.IsOk());
+    const std::array gridConfigs{duct::render_overlays::AnalyticGridViewConfig{
+        {"forward_transparency.viewport"}, {.planeOffset = -1000}}};
+    ASSERT_TRUE(grid.Unwrap()->SetConfigs(gridConfigs).IsOk());
+    ASSERT_TRUE(
+        scene_->runtime
+            ->ConfigureOverlayPasses(
+                {.passes = {{.id = "grid",
+                             .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap},
+                             .readsSceneDepth = true,
+                             .writesSceneColor = true,
+                             .pass = grid.Unwrap()}}})
+            .IsOk());
+    scene_->world.ForEachEntityWith<duct::scene::EnvironmentComponent>(
+        [](auto, auto& environment) { environment.isActive = false; });
+    auto target = AddProbe("red.ductreflection", 99);
+    ASSERT_TRUE(target.IsOk());
+    const auto id = *scene_->scene.GetSceneId(target.Unwrap());
+    const auto asset = scene_->world.TryGetComponent<duct::scene::ReflectionProbe>(target.Unwrap())
+                           ->reflection.assetId;
+    auto path = scene_->assets.GetPath(asset).Unwrap();
+    auto handle =
+        scene_->resources.FindLoaded<duct::resource::ReflectionProbeResource>(path).Unwrap();
+    auto desc = scene_->resources.Get(handle).Unwrap().get().GetDesc();
+    // Only +X is red; every other face is black. This is not an expected-value selector.
+    const auto bytesPerFace = desc.pixels.size() / 6;
+    std::fill(desc.pixels.begin() + bytesPerFace, desc.pixels.end(), std::byte{0});
+    auto directional = scene_->resources.RegisterLoaded(
+        "/preview/directional", duct::resource::ReflectionProbeResource{std::move(desc)});
+    ASSERT_TRUE(directional.IsOk());
+    auto& component = *scene_->world.TryGetComponent<duct::scene::ReflectionProbe>(target.Unwrap());
+    const AssetId directionalId{0x9201, 99};
+    ASSERT_TRUE(
+        scene_->assets
+            .RegisterAsset(
+                directionalId, "/preview/directional",
+                duct::resource::Traits<duct::resource::ReflectionProbeResource>::GetTypeHash())
+            .IsOk());
+    component.reflection.assetId = directionalId;
+    // Eight higher-priority candidates exclude this sphere's probe from local shading slots.
+    for (std::uint64_t i = 1; i <= 8; ++i)
+        ASSERT_TRUE(
+            AddProbe("green.ductreflection", i, {-1, -1, -1}, {1, 1, 1}, {}, .1F, 10).IsOk());
+    auto camera = MakeExternalCameraView().Unwrap();
+    camera.cameraPosition = {4, 0, 0};
+    camera.viewMatrix =
+        duct::math::float4x4::TryLookAt(camera.cameraPosition, {}, {0, 1, 0}).Unwrap();
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    for (const auto mode : {duct::render::IndirectLightingView::Normal,
+                            duct::render::IndirectLightingView::IndirectOff,
+                            duct::render::IndirectLightingView::IndirectOnly}) {
+        const std::vector<duct::render_runtime::ViewRequest> views{
+            {.outputId = {"forward_transparency.viewport"},
+             .camera = duct::render_runtime::ViewExternalCamera{camera},
+             .indirectLightingView = mode,
+             .extent = {kCaptureWidth, kCaptureHeight},
+             .clearColor = {.r = .02F, .g = .03F, .b = .04F, .a = 1},
+             .reflectionProbePreviews = {id}}};
+        auto image = RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                                           setup_->context.primaryPresentationTarget,
+                                           *scene_->runtime, *scene_->lifecycle, camera, {}, views);
+        ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+        ExpectRgb(image.Unwrap(), 64, 64, {1, 0, 0});
+        ExpectRgb(image.Unwrap(), 4, 4, {.02F, .03F, .04F});
+    }
+    std::vector<duct::render_runtime::ViewRequest> captured{
+        {.outputId = {"forward_transparency.viewport"},
+         .camera = duct::render_runtime::ViewExternalCamera{camera},
+         .extent = {kCaptureWidth, kCaptureHeight},
+         .clearColor = {.r = .02F, .g = .03F, .b = .04F, .a = 1},
+         .captureReflectionRadiance = true}};
+    auto captureWithout =
+        RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                              setup_->context.primaryPresentationTarget, *scene_->runtime,
+                              *scene_->lifecycle, camera, {}, captured);
+    ASSERT_TRUE(captureWithout.IsOk()) << captureWithout.GetError().Message();
+    captured[0].reflectionProbePreviews = {id};
+    auto captureWith =
+        RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                              setup_->context.primaryPresentationTarget, *scene_->runtime,
+                              *scene_->lifecycle, camera, {}, captured);
+    ASSERT_TRUE(captureWith.IsOk()) << captureWith.GetError().Message();
+    EXPECT_EQ(captureWith.Unwrap().pixels, captureWithout.Unwrap().pixels);
+
+    // A complete in-progress snapshot takes precedence over the published red cube.
+    auto extracted = duct::scene_renderer::ExtractReflectionProbes(scene_->world, scene_->assets,
+                                                                   scene_->resources);
+    ASSERT_TRUE(extracted.IsOk());
+    auto preview = std::move(extracted).Unwrap();
+    const auto green = std::ranges::find(preview, duct::core::SceneEntityId{0x9300, 1},
+                                         &duct::scene_renderer::RenderReflectionProbe::sceneEntity);
+    const auto targetPreview =
+        std::ranges::find(preview, id, &duct::scene_renderer::RenderReflectionProbe::sceneEntity);
+    ASSERT_NE(green, preview.end());
+    ASSERT_NE(targetPreview, preview.end());
+    targetPreview->resource = green->resource;
+    captured[0].captureReflectionRadiance = false;
+    captured[0].reflectionPreview =
+        std::make_shared<const std::vector<duct::scene_renderer::RenderReflectionProbe>>(
+            std::move(preview));
+    auto progressing =
+        RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                              setup_->context.primaryPresentationTarget, *scene_->runtime,
+                              *scene_->lifecycle, camera, {}, captured);
+    ASSERT_TRUE(progressing.IsOk()) << progressing.GetError().Message();
+    ExpectRgb(progressing.Unwrap(), 64, 64, {0, 1, 0});
+    // Unbaked shading follows the maintainer's smooth gray-metal reference, not a scene cube.
+    auto notBaked = scene_->scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene_->world.AddComponent<duct::scene::ReflectionProbe>(notBaked).IsOk());
+    captured[0].reflectionPreview.reset();
+    captured[0].reflectionProbePreviews.clear();
+    auto withoutMarkers =
+        RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                              setup_->context.primaryPresentationTarget, *scene_->runtime,
+                              *scene_->lifecycle, camera, {}, captured);
+    ASSERT_TRUE(withoutMarkers.IsOk());
+    captured[0].reflectionProbePreviews = {*scene_->scene.GetSceneId(notBaked), {0xdead, 0xbeef}};
+    auto unavailable =
+        RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                              setup_->context.primaryPresentationTarget, *scene_->runtime,
+                              *scene_->lifecycle, camera, {}, captured);
+    ASSERT_TRUE(unavailable.IsOk()) << unavailable.GetError().Message();
+    // Gray-metal reference: soft upper highlight, dark lower-left, weaker bottom bounce.
+    // Reference bytes come from the supplied 150x144 image; 20/255 allows its compression
+    // and the analytical approximation. Existing cube/background tolerances stay unchanged.
+    const std::array referenceSamples{std::array{64, 64, 91}, std::array{64, 57, 224},
+                                      std::array{56, 66, 23}, std::array{65, 76, 139}};
+    for (const auto& sample : referenceSamples) {
+        SCOPED_TRACE(::testing::Message()
+                     << "unbaked metal pixel " << sample[0] << ',' << sample[1]);
+        const auto pixel = ReadPixel(unavailable.Unwrap(), sample[0], sample[1]);
+        // Viewport readback is linear UNorm; the editor displays it through an sRGB target.
+        EXPECT_NEAR(255 * duct::math::Color::LinearToSRGB(pixel.r / 255.0F), sample[2], 20);
+        EXPECT_NEAR(255 * duct::math::Color::LinearToSRGB(pixel.g / 255.0F), sample[2], 20);
+        EXPECT_NEAR(255 * duct::math::Color::LinearToSRGB(pixel.b / 255.0F), sample[2], 20);
+    }
+    ExpectRgb(unavailable.Unwrap(), 4, 4, {.02F, .03F, .04F});
+    // An invalid author volume uses the same placeholder, even with a published red cube.
+    auto& invalidProbe =
+        *scene_->world.TryGetComponent<duct::scene::ReflectionProbe>(target.Unwrap());
+    invalidProbe.blendDistance = -1;
+    captured[0].reflectionProbePreviews = {id};
+    auto invalid =
+        RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                              setup_->context.primaryPresentationTarget, *scene_->runtime,
+                              *scene_->lifecycle, camera, {}, captured);
+    ASSERT_TRUE(invalid.IsOk()) << invalid.GetError().Message();
+    EXPECT_EQ(invalid.Unwrap().pixels, unavailable.Unwrap().pixels);
+    invalidProbe.blendDistance = .5F;
+    captured[0].reflectionProbePreviews = {{0xdead, 0xbeef}};
+    auto missing =
+        RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                              setup_->context.primaryPresentationTarget, *scene_->runtime,
+                              *scene_->lifecycle, camera, {}, captured);
+    ASSERT_TRUE(missing.IsOk()) << missing.GetError().Message();
+    EXPECT_EQ(missing.Unwrap().pixels, withoutMarkers.Unwrap().pixels);
+    camera.projectionMatrix = duct::math::float4x4::Ortho(-2, 2, -2, 2, .1F, 100);
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    captured[0].camera = duct::render_runtime::ViewExternalCamera{camera};
+    captured[0].reflectionProbePreviews = {id};
+    auto orthographic =
+        RenderAndReadViewport(*setup_->context.platform, *setup_->context.device,
+                              setup_->context.primaryPresentationTarget, *scene_->runtime,
+                              *scene_->lifecycle, camera, {}, captured);
+    ASSERT_TRUE(orthographic.IsOk()) << orthographic.GetError().Message();
+    ExpectRgb(orthographic.Unwrap(), 64, 64, {1, 0, 0});
+    ExpectRgb(orthographic.Unwrap(), 4, 4, {.02F, .03F, .04F});
 }
 
 TEST_F(ForwardLocalReflections, OverlapSamplesOnlyTheTwoSmallestHighestPriorityBoxes) {

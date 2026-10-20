@@ -727,6 +727,10 @@ auto Workbench::PrepareScenePreviewViews(const app::EngineContext& engine,
              .indirectLightingView =
                  viewport.IndirectLightingView(slot, static_cast<bool>(engine.playWorld)),
              .extent = {.width = size.width, .height = size.height}});
+        if (!engine.playWorld) {
+            DUCT_TRY_ASSIGN(views.back().reflectionProbePreviews,
+                            impl_->domainSession.ReflectionProbePreviews(slot));
+        }
     }
     return Result<std::vector<render_runtime::ViewRequest>>::Ok(std::move(views));
 }

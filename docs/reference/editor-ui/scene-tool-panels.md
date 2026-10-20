@@ -157,18 +157,42 @@
 - Hierarchy 行和 Inspector 身份图标按组件选择：DirectionalLight 优先用 `EditorLight`，
   其次 ReflectionProbe 用维护者提供的 `EditorReflectionProbe` SVG，其余用 `EditorObject`；
   重命名不改变图标。探针采用维护者于 2026-10-20 批准的实心球＋负形高光设计，
-  Hierarchy、Inspector、视口共用 `icon-editor-reflection-probe-48-filled.svg`，方向光图形保持不变。
-- 视口复用 ViewportEntityMarker：Light/ReflectionProbe 同表远到近、同深度 SceneEntityId 排序，命中最上方。
-  `EditorReflectionProbe` 在 capture 点：36 logical px 绘制、40 px 命中，随 UI Scale；
-  TextSecondary/hover TextPrimary/selected Accent，无底板、无灯色圆点。选择、Shift/Ctrl、右键、tooltip、
-  隐藏/锁定、视图裁剪、Profiler/Play/Simulate 的规则沿用灯。Gizmo 输入和绘制始终最高优先级。
+  Hierarchy、Inspector 共用 `icon-editor-reflection-probe-48-filled.svg`；视口只画球，方向光图形保持不变。
+- 反射探针在视口中只使用球标记，不画 `EditorReflectionProbe` 图标。球心为 capture 点，
+  世界半径固定 0.25 m，不受实体缩放或选中/悬停影响，不限选中或 K=8 局部采样候选。
+- `View → Show → Reflection Probes`（`duct.command.view.show.reflection_probes`）默认开启，
+  按活动 viewport slot 保存会话状态；布局切换保留，不写场景/工作区，不产生撤销或 dirty。
+  Icons 只控制方向光图标，不影响探针。关闭 Reflection Probes 后探针不可见、不可在视口拾取，
+  仍可从 Hierarchy 选择；选中外/内框不受这两个开关影响。
+- 有 Ready 数据时，球直接采样自身 cubemap 的 LOD 0；烘焙中优先使用 PreviewForFrame 的完整快照，
+  否则使用已发布结果。不加直接光、阴影、底色、视差校正、混合或高亮环。
+  无数据、Not baked、无效或无可用资源时，同一 pass / shader 按每球标志画金属占位球：
+  已确认效果按维护者提供的光滑深灰金属参考：上方柔亮斑、暗部与下方弱反光，不加条纹。
+  直接由相机空间法线计算，不采样 MatCap、不读场景光照、不新建材质资产或控件；
+  规则以 [控件目录](control-catalog.md) 为准。
+  两者均写 tonemap 前线性 HDR scene color，随场景曝光/tonemap，深度测试并写深度。
+  显式指定的坏资产仍按已有错误合同报错；上传、绑定失败不吞错。
+- Play/Simulate、反射捕获、Wireframe、AO Only 不提交球，也不回退图标。
+  Normal、Indirect Off、Indirect Only 照常显示，球内容不受诊断模式影响。
+  相机距 capture 小于 0.25 m 时跳过该球；非有限捕获位置无法投影，仍可从 Hierarchy 选择。
+- 球仅按投影圆拾取，命中半径就是投影半径，不加图标最小命中范围；重叠时取离相机最近的球。
+  隐藏不画/不命中，锁定仍画但不可从视口拾取。悬停时球显示 1 logical px TextPrimary 轮廓，
+  未选中球显示与方向光相同的半透明单行名称 tooltip，不用不透明黑底；遵守原输入所有权。
+  只在选中且球显示时画当前实体名（重命名即时更新），Body / TextPrimary、轻暗描边，无底板/边框。
+  名称在球投影上方居中、间距 8 logical px；顶部不足改为下方，限制在本视口内，过长单行省略。
+  多选各自显示；选中球不重复弹同名 tooltip。名称不参与拾取或 Gizmo 输入。
+  关闭 Reflection Probes 同时隐藏名称、轮廓及 tooltip。
 - 选中外框12棱：1 logical px Accent；blend>0 且内缩后三轴仍为正时加1px TextSecondary 内框。
-  hover 未选中只画 TextSecondary 外框；其他只画图标。盒线→全部图标→Gizmo；
-  齐次近平面裁剪后才投影，不能投影 w≤0；屏幕映射沿用场景的 Y-down 约定，不再次翻转 Y。
-  裁剪到本视图。盒不可拾取，不加填充、文字、手柄或进度。
-  Show→Icons 同时控制图标/盒线，F 使用世界盒。尺寸仅通过 R、Inspector Scale 或父级缩放编辑。
-  探针的 R 缩放手柄沿世界盒轴绘制，直接调整对应 Scale 分量；对象已有旋转也可单轴拉长，
-  不通过剪切世界矩阵实现。World/Local 切换不旋转探针的尺寸手柄；普通对象的变换规则不变。
+  未选中或仅 hover 不画范围框。选中球增加 1 logical px Accent 轮廓；轮廓和盒线都不可拾取。
+  齐次近平面裁剪后才投影，屏幕映射沿用场景 Y-down 约定，不再次翻转 Y；Gizmo 最后绘制且输入优先。
+  F 使用世界盒；尺寸仅通过 R、Inspector Scale 或父级缩放编辑。R 手柄沿世界盒轴调整对应 Scale
+  分量，不通过剪切世界矩阵实现；对象已有旋转仍可单轴拉长，World/Local 不旋转尺寸手柄。
+- Profiler 共享视口照常渲染球，固定消费 slot 0 的 Reflection Probes 开关；不画名称、图标或盒线，
+  球不可拾取，Gizmo 不变。Reflection Probes 可执行，切回 Scene 保留 slot 0 状态；
+  Icons 禁用原因为 `Not available in Profiler`。
+  Forward 的独立 `Reflection probe previews` GPU pass 在 GPU Hotspots 单独成行。
+  Release editor 在 Profiler 页测 8 个已烘焙、可见且未遮挡的球，Icons 固定关；该 pass GPU 时间
+  ≤0.5 ms，并报告 Reflection Probes 开/关帧时间，不新增测量设施。
 - DomainSession 持有 LightingBake。Auto Bake 默认开启、会话内保存；作者编辑/Undo/Redo/相关热重载标过期，
   手势结束才冻结并排队。选择、相机、切页不触发；开场景不自动烘焙。关闭 Auto Bake 后只标过期。
   无探针或全部无效不发任务，无效原因按实体记录，其余探针继续；坏资产按原错误合同报告。

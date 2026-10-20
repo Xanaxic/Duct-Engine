@@ -131,6 +131,8 @@ class DomainSession final {
     [[nodiscard]] auto BakeAvailability() const -> editor_framework::CommandAvailability;
     [[nodiscard]] auto ClearBakedAvailability() const -> editor_framework::CommandAvailability;
     [[nodiscard]] auto ClearBakedLighting() -> Result<void>;
+    [[nodiscard]] auto ReflectionProbePreviews(std::size_t slot)
+        -> Result<std::vector<core::SceneEntityId>>;
 
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::ReflectionContext*;
     [[nodiscard]] auto Reflection() const noexcept -> const editor_framework::ReflectionContext*;

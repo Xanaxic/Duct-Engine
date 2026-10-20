@@ -80,6 +80,7 @@ struct RenderSceneCaptureRequest {
     std::optional<RenderSceneEnvironmentFallback> environmentFallback{};
     std::span<const core::SceneEntityId> hiddenSceneEntityIds{};
     bool captureReflectionRadiance = false;
+    std::span<const core::SceneEntityId> reflectionProbePreviews{};
     std::shared_ptr<const std::vector<RenderReflectionProbe>> reflectionPreview;
 };
 

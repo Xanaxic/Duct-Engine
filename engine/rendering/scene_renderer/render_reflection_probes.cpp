@@ -31,7 +31,8 @@ auto DistanceSquared(const RenderReflectionProbe& probe, const math::float3& cam
 } // namespace
 
 auto ExtractReflectionProbes(const ecs::World& world, const resource::AssetRegistry& assets,
-                             resource::Registry& resources)
+                             resource::Registry& resources,
+                             std::span<const core::SceneEntityId> markers)
     -> Result<std::vector<RenderReflectionProbe>> {
     std::vector<RenderReflectionProbe> probes;
     auto result = Result<void>::Ok();
@@ -46,35 +47,42 @@ auto ExtractReflectionProbes(const ecs::World& world, const resource::AssetRegis
                                            ErrorSubsystem::Rendering);
                 return;
             }
-            if (component.reflection.IsNull())
+            const bool marker = std::ranges::find(markers, id->value) != markers.end();
+            if (component.reflection.IsNull() && !marker)
                 return;
             RenderReflectionProbe probe{.sceneEntity = id->value,
                                         .priority = component.priority,
                                         .blendDistance = component.blendDistance};
-            auto resolved = FindLoadedResourceRef(component.reflection, assets, resources);
-            if (resolved.IsErr()) {
-                result = duct::PropagateError(std::move(resolved).TakeError(),
-                                              "Reflection probe " + core::FormatGuid(id->value) +
-                                                  " asset resolve failed");
-                return;
+            if (!component.reflection.IsNull()) {
+                auto resolved = FindLoadedResourceRef(component.reflection, assets, resources);
+                if (resolved.IsErr()) {
+                    result =
+                        duct::PropagateError(std::move(resolved).TakeError(),
+                                             "Reflection probe " + core::FormatGuid(id->value) +
+                                                 " asset resolve failed");
+                    return;
+                }
+                probe.resource = resolved.Unwrap();
+                auto loaded = resources.Get(probe.resource);
+                if (loaded.IsErr()) {
+                    result = Result<void>::Err(std::move(loaded).TakeError());
+                    return;
+                }
+                result = resource::ValidateReflectionProbe(loaded.Unwrap().get().GetDesc());
+                if (result.IsErr())
+                    return;
+                probe.status = ReflectionProbeStatus::Ready;
             }
-            probe.resource = resolved.Unwrap();
-            auto loaded = resources.Get(probe.resource);
-            if (loaded.IsErr()) {
-                result = Result<void>::Err(std::move(loaded).TakeError());
-                return;
-            }
-            result = resource::ValidateReflectionProbe(loaded.Unwrap().get().GetDesc());
-            if (result.IsErr())
-                return;
             const auto* transform = world.TryGetComponent<scene::LocalToWorld>(entity);
             const auto volume = scene::ComputeReflectionProbeVolume(
                 component, transform ? *transform : scene::LocalToWorld{});
-            if (volume.invalid != scene::ReflectionProbeInvalidReason::None)
-                return;
+            if (volume.invalid != scene::ReflectionProbeInvalidReason::None) {
+                if (!marker)
+                    return;
+                probe.status = ReflectionProbeStatus::Invalid;
+            }
             probe.capturePosition = volume.capturePosition;
             probe.worldBounds = volume.bounds;
-            probe.status = ReflectionProbeStatus::Ready;
             probes.push_back(probe);
         });
     DUCT_TRY(std::move(result));

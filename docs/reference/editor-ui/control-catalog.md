@@ -934,21 +934,41 @@ CPU 轨道按整个缓冲的最大嵌套深度保留泳道，线程头保持无�
 TextSecondary、hover TextPrimary、selected Accent。只给最上方可拾取图标 hover 反馈，遵守
 Chrome / Gizmo / 导航 / Create 的输入所有权。图标与选中方向辅助线裁剪到各自 viewport。
 选中方向辅助线为单条箭头，侧视基准 72 logical px、2 px 线宽、12 px 实心箭头，沿真实世界方向自然透视缩短，不参与拾取。中心圆盘显示灯色。变换 Gizmo 绘制在标记上方并保留输入优先权。
-名称 tooltip 复用 Tooltip 家族，单行、按内容宽度、无最小宽度，范围限制在本 viewport。
+名称 tooltip 复用 Tooltip 的排版与定位，单行、内容宽度、无最小宽度，限制在本 viewport；
+视口名称提示使用 SurfaceSelected 的 153/255 alpha 半透明灰底、无边框，不使用工具栏的不透明黑底。
 Hierarchy 与 Inspector 的方向光身份使用同一个 `EditorLight`，根据组件识别，不依赖对象名字。
 
 本视图 `Show` 使用既有 `ToolbarItem::ContextIconDropdown` 与 `CommandMenu`，只有已接通的
-`Icons` checked 行；CommandMenuRegion::Viewport 使用与 ViewportText 共源的半透明外壳，
+`Icons` 与 `Reflection Probes` 两个独立 checked 行；CommandMenuRegion::Viewport 使用与 ViewportText 共源的半透明外壳，
 Body 字体、24 logical px 行高、4 px 内边距、3 px 圆角、112 px 最小外宽，距 trigger 下沿4 px。
 左右文字边距、hover/pressed 与 ViewportText 一致；Icons 沿用 CommandMenu 的 6 px Accent 实心圆点。
 普通 CommandMenu 继续使用既有 SurfaceChrome、PanelTitle 与160 px最小外宽。
-View → Show → Icons 使用同一状态。实体行为、过滤、会话边界见
-[Scene 方向光编辑](scene-tool-panels.md#scene-方向光编辑)。Profiler 不增加此编辑开关或标记。
+View → Show 使用相同的两个命令和当前 viewport slot 状态，不产生场景编辑。实体行为、过滤、会话边界见
+[Scene 方向光编辑](scene-tool-panels.md#scene-方向光编辑)。Profiler 不画图标、名称或编辑框；Show 中 Icons 禁用，原因为 `Not available in Profiler`。
+Reflection Probes 仍可执行并反映 slot 0，球照常渲染但不可拾取，切回 Scene 后状态一致。
 
-反射探针沿同一标记 owner，种类 Light / ReflectionProbe，共享深度/SceneEntityId 排序与 Picker。
-仅 Light 持有方向/颜色，探针图标位于 capture 点、无色点；选中外盒 Accent、有效内缩盒 TextSecondary，
-hover 外盒 TextSecondary；1 logical px，盒不可拾取。齐次近平面裁剪后投影，Show Icons 同时门控。
-盒线先于全部图标、Gizmo 最后；完整产品规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。
+反射探针在视口只画固定世界半径 0.25 m 的解析球，不使用 SVG 图标；`EditorReflectionProbe`
+资源继续用于 Hierarchy / Inspector。Reflection Probes 独立于 Icons，默认开启；关闭后不画球、
+不可在视口点选，Hierarchy 仍能选择。只有选中时画外盒 Accent、有效内缩盒 TextSecondary；
+均为 1 logical px，不受两个 Show 开关影响。悬停不画范围框，框不可拾取。
+参照方向光的状态优先级，球悬停时增加 1 logical px TextPrimary 轮廓，选中为 Accent 轮廓；
+只给最上方可拾取标记 hover 反馈，遵守原 Chrome / Gizmo / 导航输入所有权。
+轮廓是编辑器辅助线，不改变球内部的反射颜色；按真实球体切线圆投影，不能拿包围矩形代替。
+有可用数据时采样自身 cube LOD 0；无数据/Not baked/无效时同一 shader 使用金属占位材质。
+维护者最新参考为光滑深灰金属球：上方单个柔亮斑、暗部与下方弱反光，不要条纹。
+占位材质直接由相机空间法线计算三个各向同性柔光瓣及弱边缘反光；不采样 MatCap，
+不使用场景灯光/阴影/环境贴图，不创建材质资产或控件。已烘焙球不叠此材质。此版已由维护者实机确认。
+两者写 HDR 与深度，随后统一曝光/tonemap；选中或悬停不改变球内材质。
+球只按投影圆拾取，命中半径就是投影半径，重叠时取离相机最近的球。
+未选中的探针悬停时恢复与方向光相同的单行名称 tooltip：SurfaceSelected 153/255 alpha、无边框，
+复用既有 Tooltip 排版与定位，不使用不透明黑底。选中且球显示时绘制 Hierarchy 中的当前实体名：Body 字体、
+TextPrimary、轻暗描边，无底板/边框。名称在球投影上方水平居中，相距 8 logical px；顶部不足放到下方，
+限制在所属视口内，过长单行末尾省略。已选中球不再重复弹同名 tooltip。
+多选各自显示名称，文字和轮廓不参与拾取、不抢 Gizmo 输入。
+Play/Simulate、Wireframe、AO Only、反射捕获不提交球，不回退图标；相机在球内时跳过该球。
+Profiler 照常渲染但不显示名称/盒框、不可拾取，Reflection Probes 控制 slot 0，Icons 禁用原因为
+`Not available in Profiler`。Gizmo 绘制/输入保持现状。
+完整产品规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。
 
 ## ColorPicker / NumberField
 

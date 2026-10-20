@@ -489,7 +489,8 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
              world.world->HasEntitiesWith<const scene::ReflectionProbe>())) {
             DUCT_TRY_ASSIGN(frame.scene.reflectionProbes,
                             ExtractReflectionProbes(*world.world, *impl_->services.assetRegistry,
-                                                    *impl_->services.resourceRegistry));
+                                                    *impl_->services.resourceRegistry,
+                                                    request.reflectionProbePreviews));
             if (request.reflectionPreview) {
                 // Author references are still resolved first: a broken explicit asset is an error.
                 // The product owner validates document/input identity before offering this

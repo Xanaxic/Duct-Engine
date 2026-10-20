@@ -69,6 +69,7 @@ struct ViewRequest {
     profiler::Owner owner = profiler::Owner::Scene;
     std::string displayNamePrefix{};
     bool captureReflectionRadiance = false;
+    std::vector<core::SceneEntityId> reflectionProbePreviews{};
     // Whole immutable preview; null keeps authored asset references. Its owner retains CPU
     // versions.
     std::shared_ptr<const std::vector<scene_renderer::RenderReflectionProbe>> reflectionPreview{};

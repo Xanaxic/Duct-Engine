@@ -49,6 +49,8 @@ struct ViewportPickRequest {
     dgui::Rect imageRect{};
     math::float4x4 inverseViewProjection{};
     bool iconsVisible = false;
+    std::vector<core::SceneEntityId> reflectionProbePreviews{};
+    math::float3 cameraPosition{};
     float iconScale = 1.0F;
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden = nullptr;
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked = nullptr;
@@ -76,16 +78,19 @@ struct ViewportEntityMarker {
     dgui::Rect rect{};
     dgui::Rect hitRect{};
     float depth = 0.0F;
+    float hitRadius = 0.0F;
+    float cameraDistance = 0.0F;
     bool selectable = true;
 };
 
-// Screen coordinates use the supplied image rect and scale. Both draw and pick use this
-// projection; geometry never occludes these editor markers. Result order is back to front.
+// Screen coordinates use the supplied image rect and scale. Light icons ignore scene depth;
+// probe spheres are depth-tested by Forward. Result order is back to front.
 [[nodiscard]] auto ProjectViewportEntityMarkers(
     const scene::World& world, const math::float4x4& viewProjection, dgui::Rect imageRect,
     float iconScale, const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hidden,
-    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked)
-    -> std::vector<ViewportEntityMarker>;
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* locked,
+    std::span<const core::SceneEntityId> previews = {}, bool iconsVisible = true,
+    math::float3 cameraPosition = {}) -> std::vector<ViewportEntityMarker>;
 
 [[nodiscard]] auto HitViewportEntityMarker(std::span<const ViewportEntityMarker> icons,
                                            dgui::Vec2 pointer) noexcept

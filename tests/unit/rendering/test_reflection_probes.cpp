@@ -100,6 +100,20 @@ TEST(ReflectionProbes, UnassignedIsNotBakedButAssignedMissingAndCorruptAssetsFai
     ASSERT_TRUE(extracted.IsOk());
     EXPECT_TRUE(extracted.Unwrap().empty());
     EXPECT_EQ(scene_renderer::SelectViewReflectionProbes(extracted.Unwrap(), {}).count, 0U);
+    const std::array markers{core::SceneEntityId{0x11, 1}};
+    auto visible = scene_renderer::ExtractReflectionProbes(world, assets, resources, markers);
+    ASSERT_TRUE(visible.IsOk());
+    ASSERT_EQ(visible.Unwrap().size(), 1U);
+    EXPECT_EQ(visible.Unwrap()[0].status, scene_renderer::ReflectionProbeStatus::NotBaked);
+    EXPECT_TRUE(visible.Unwrap()[0].resource.IsNull());
+    EXPECT_EQ(scene_renderer::SelectViewReflectionProbes(visible.Unwrap(), {}).count, 0U);
+    component.blendDistance = -1;
+    visible = scene_renderer::ExtractReflectionProbes(world, assets, resources, markers);
+    ASSERT_TRUE(visible.IsOk());
+    ASSERT_EQ(visible.Unwrap().size(), 1U);
+    EXPECT_EQ(visible.Unwrap()[0].status, scene_renderer::ReflectionProbeStatus::Invalid);
+    EXPECT_EQ(scene_renderer::SelectViewReflectionProbes(visible.Unwrap(), {}).count, 0U);
+    component.blendDistance = .5F;
     component.reflection.assetId = {0x22, 1};
     EXPECT_TRUE(scene_renderer::ExtractReflectionProbes(world, assets, resources).IsErr());
     ASSERT_TRUE(

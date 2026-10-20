@@ -48,6 +48,7 @@ namespace {
     capture.outputId = request.outputId;
     capture.frameKind = request.frameKind;
     capture.captureReflectionRadiance = request.captureReflectionRadiance;
+    capture.reflectionProbePreviews = request.reflectionProbePreviews;
     capture.reflectionPreview = request.reflectionPreview;
     capture.extent = request.extent;
     capture.hiddenSceneEntityIds = request.hiddenSceneEntityIds;
@@ -330,6 +331,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .owner = request.owner,
             .displayNamePrefix = request.displayNamePrefix,
             .captureReflectionRadiance = request.captureReflectionRadiance,
+            .reflectionProbePreviews = std::move(request.reflectionProbePreviews),
         });
     }
     inputState_ = FrameInputState::Consuming;

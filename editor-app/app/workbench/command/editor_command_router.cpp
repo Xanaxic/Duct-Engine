@@ -491,13 +491,31 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
             *this,
             [this](const editor_framework::CommandInvokeContext&) {
                 return Result<CommandAvailability>::Ok(
-                    {.executable = desc_.viewport && !desc_.viewport->PrimaryOnly()});
+                    {.executable = desc_.viewport && !desc_.viewport->PrimaryOnly(),
+                     .reason = desc_.viewport && desc_.viewport->PrimaryOnly()
+                                   ? "Not available in Profiler"
+                                   : ""});
             },
             [this](editor_framework::CommandInvokeContext&) {
                 const auto slot = desc_.viewport->DisplayActiveSlot();
                 desc_.viewport->SetIconsVisible(slot, !desc_.viewport->IconsVisible(slot));
                 return Result<void>::Ok();
             })));
+
+    DUCT_TRY(registerCommand({.stableName = "duct.command.view.show.reflection_probes",
+                              .displayName = "Reflection Probes"},
+                             std::make_unique<LambdaCommandHandler>(
+                                 *this,
+                                 [this](const editor_framework::CommandInvokeContext&) {
+                                     return Result<CommandAvailability>::Ok(
+                                         {.executable = desc_.viewport != nullptr});
+                                 },
+                                 [this](editor_framework::CommandInvokeContext&) {
+                                     const auto slot = desc_.viewport->DisplayActiveSlot();
+                                     desc_.viewport->SetReflectionProbesVisible(
+                                         slot, !desc_.viewport->ReflectionProbesVisible(slot));
+                                     return Result<void>::Ok();
+                                 })));
 
     const auto registerToolCommand = [&](std::string_view stableName, std::string_view displayName,
                                          std::string_view actionName, ToolId tool) -> Result<void> {

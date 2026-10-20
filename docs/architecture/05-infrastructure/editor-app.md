@@ -208,6 +208,18 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。Workspace Viewport 点选由
   editor-app `ViewportPicker` 拥有：pane overlay 先 tick Gizmo，pane 返回 chrome / preview
   事实后才 `RequestSelection`。`SelectTool` 仍只负责激活。
+- 反射探针的预览显示请求由 DomainSession / Workbench 写入 `ViewRequest.reflectionProbePreviews`，
+  仅携带稳定 SceneEntityId，不取得 GPU cube 或访问 residency 内部状态。Forward 解析本帧完整
+  reflectionPreview / 提取列表并通过 residency 上传，绘制镜面/金属占位解析球与正确深度，不进入 object mask。
+  Reflection Probes 与 Icons 是独立的每槽位会话命令，默认开启，不参与场景 dirty / Undo 或工作区持久化；
+  探针在视口只画世界半径 0.25 m 球，无数据时用维护者已确认的光滑灰金属着色器占位材质；
+  上方柔高光、下方弱反光，无条纹、无 MatCap 贴图依赖；
+  AO Only / Play / Wireframe / 捕获不请求球且不回退图标。悬停显示浅色轮廓及半透明名称 tooltip，
+  选中显示 Accent 轮廓、名称和盒线，不重复弹 tooltip；盒线不受两个开关影响。
+  名称、轮廓和 tooltip 跟随球显隐；Profiler 不画这些辅助表达。
+  Profiler 的 PrimaryOnly 只排除编辑标记/拾取，不排除球请求；该页 Reflection Probes 命令和菜单作用于
+  slot 0，Icons 禁用原因为 `Not available in Profiler`。Forward 的独立 `Reflection probe previews`
+  pass 由既有 frame graph GPU timing 计时，不增加测量设施或修改 SceneRenderPathAdapter。
 - `ViewportController` 独占四个稳定槽位的相机、projection、pane 观测、extent 与网格参数，以及
   Single / TwoColumns / TwoRows / Three / Four 布局和 active 槽位。Three 为左大右上下。
   布局与每 cell 的投影使用 ContextIconDropdown / SelectPopup 返回 intent；鼠标交互选择该槽位，捕获导航保持起始槽位，

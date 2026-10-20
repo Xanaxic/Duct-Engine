@@ -206,6 +206,7 @@ constexpr Description kShowItems[]{
     {"Grid", "duct.command.view.show.grid", true},
     {"Gizmos", "duct.command.view.show.gizmos", true},
     {"Icons", "duct.command.view.show.icons", false},
+    {"Reflection Probes", "duct.command.view.show.reflection_probes", false},
     {"Bounds", "duct.command.view.show.bounds", true},
 };
 constexpr Description kToolGroup{"Tool", {}, false, kToolItems};

@@ -1,4 +1,6 @@
 add_library(duct_render_core STATIC
+    reflection_probe_preview.h
+    reflection_probe_preview.cpp
     render_ids.h
     render_indirect_lighting.h
     render_diagnostics.h

@@ -15,6 +15,7 @@
 #include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/shader_system/shader_library.h"
+#include "reflection_probe_preview_pass.h"
 
 #include <cstdint>
 #include <memory>
@@ -135,6 +136,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::BindGroupHandle shadowBindGroup{};
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
+        std::vector<ReflectionProbePreviewDraw> reflectionProbePreviews;
         scene_renderer::RenderViewData camera;
         PipelineViewSettings settings;
         std::optional<rhi::GpuRetirementToken> lastSubmission;
@@ -160,6 +162,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     // Application may destroy the creation-time Library before the first probe-enabled frame.
     std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;
+    std::unique_ptr<ReflectionProbePreviewPass> reflectionProbePreviews_;
     std::unique_ptr<IndexedObjectMaskPass> objectMaskPass_;
     FrameTargetsConfig targetConfig_{};
     std::unordered_map<std::string, std::shared_ptr<ViewState>> views_;

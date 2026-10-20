@@ -20,7 +20,7 @@ class ReflectionProbeResource;
 
 namespace duct::scene_renderer {
 
-enum class ReflectionProbeStatus { NotBaked, Ready };
+enum class ReflectionProbeStatus { NotBaked, Ready, Invalid };
 
 struct RenderReflectionProbe {
     core::SceneEntityId sceneEntity{};
@@ -44,7 +44,8 @@ struct ViewReflectionProbes {
 
 [[nodiscard]] auto ExtractReflectionProbes(const ecs::World& world,
                                            const resource::AssetRegistry& assets,
-                                           resource::Registry& resources)
+                                           resource::Registry& resources,
+                                           std::span<const core::SceneEntityId> markers = {})
     -> Result<std::vector<RenderReflectionProbe>>;
 [[nodiscard]] auto SelectViewReflectionProbes(std::span<const RenderReflectionProbe> probes,
                                               const math::float3& camera) -> ViewReflectionProbes;

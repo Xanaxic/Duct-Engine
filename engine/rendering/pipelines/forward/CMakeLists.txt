@@ -22,6 +22,8 @@ add_library(duct_render_pipeline_forward STATIC
     forward_runtime_controls.h
     forward_shader_layout.cpp
     forward_shader_layout.h
+    reflection_probe_preview_pass.cpp
+    reflection_probe_preview_pass.h
     hdri_sky_pass.cpp
     hdri_sky_pass.h
     indexed_object_mask_pass.cpp
@@ -79,6 +81,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     forward_runtime_controls.h
     forward_shader_layout.cpp
     forward_shader_layout.h
+    reflection_probe_preview_pass.cpp
+    reflection_probe_preview_pass.h
     hdri_sky_pass.cpp
     hdri_sky_pass.h
     indexed_object_mask_pass.cpp
