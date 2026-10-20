@@ -116,6 +116,43 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
 
 namespace duct::editor::test {
 
+TEST(EditorInspectorContract, RecessedDividerFollowsTheDynamicLabelColumn) {
+    dgui::test::ImGuiContextGuard guard(460, 480);
+    InspectorFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const std::array rows{
+        inspector::RowModel{inspector::TextRowModel{.label = "Reflection", .value = "Not baked"}}};
+    const std::array sections{inspector::SectionModel{
+        .key = UiKey{1}, .title = "Reflection Probe", .bodySurfaceHeight = 24, .rows = rows}};
+    const inspector::Model model{
+        .identity = {.name = "Probe", .typeLabel = "Scene Entity", .status = "Editable"},
+        .sections = sections};
+
+    for (const float width : {320.0F, 440.0F}) {
+        SCOPED_TRACE(width);
+        ASSERT_TRUE(
+            DrawInspector(runtime, fixture, model, {.min = {10, 10}, .max = {10 + width, 470}})
+                .IsOk());
+        const auto count = dgui::test::WindowDrawListVertexCount("inspector");
+        ASSERT_TRUE(count.has_value());
+        // At 320px the label is 121.6px wide; at 440px it reaches the 160px limit.
+        const float dividerX = width == 320.0F ? 131.0F : 170.0F;
+        std::array<bool, 4> bands{};
+        for (std::size_t index = 0; index + 4 <= *count; ++index) {
+            const auto quad = dgui::test::WindowDrawListQuadAt("inspector", index);
+            for (std::size_t band = 0; band < bands.size(); ++band) {
+                const float x = dividerX + static_cast<float>(band) - 1;
+                bands[band] = bands[band] || (quad->topLeft.x == x && quad->topRight.x == x + 1 &&
+                                              quad->topLeft.y == 123 && quad->bottomLeft.y == 147 &&
+                                              quad->topLeftAlpha > 0 && quad->bottomLeftAlpha > 0);
+            }
+        }
+        for (const bool drawn : bands)
+            EXPECT_TRUE(drawn);
+    }
+}
+
 TEST(EditorInspectorContract, DisabledResourceAndEditableEnumShareTriggerChromeAndBodyFont) {
     dgui::test::ImGuiContextGuard guard(460.0F, 480.0F);
     InspectorFixture fixture;

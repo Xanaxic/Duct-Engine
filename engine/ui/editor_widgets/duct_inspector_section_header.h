@@ -12,6 +12,8 @@ struct InspectorSectionHeaderStyle {
     dgui::Color surface = 0;
     dgui::Color surfaceHovered = 0;
     dgui::Color surfacePressed = 0;
+    dgui::Color shadow = 0;
+    dgui::Color border = 0;
     dgui::Color text = 0;
     dgui::Color textMuted = 0;
 };
@@ -34,7 +36,7 @@ struct InspectorSectionHeaderResult {
     bool active = false;
 };
 
-/// Inspector component heading: collapse arrow and title; no accent marker.
+/// Raised Inspector component heading with shadow and inner bevel; no accent marker.
 [[nodiscard]] auto DrawInspectorSectionHeader(dgui::Canvas& canvas,
                                               const InspectorSectionHeaderDesc& desc)
     -> Result<InspectorSectionHeaderResult>;

@@ -556,6 +556,7 @@ Approved commit: 54a4dac88ceffbc616977e4bc3d4a34683a34545
 - NumberField 是 canvas-rect recipe，DGUI 只承担输入状态、严格十进制解析与原生文字编辑。
 - Shift 只影响之后的位移；Ctrl 从未吸附的 raw 派生显示/提交值，松开恢复 raw，再钳制。不得反向写回吸附误差。
 - Body 正文字号贯穿数值、颜色弹层的 Original/Current 与通道标签；米前留空格、度不留空格。
-- Inspector 不再自写整数/浮点/向量拖动、轴色竖条或 label/value 分隔线。只读状态不是输入框。
+- Inspector 不再自写整数/浮点/向量拖动或轴色竖条。label/value 边界复用 CompactDivider 凹槽线；
+  分组标题复用 InspectorSectionHeader 的凸起底板、外阴影与内缘高光，尺寸与留白按目录，不恢复橙色竖条。只读状态不是输入框。
 - 身份区非交互状态不伪装成 Select：Editable 隐藏，Read only / Has unknown components 为 TextSecondary 纯文字。
 - 交付按 Vulkan、D3D12 真实 Editor 截图和实际 Inspector 操作核对；样稿、单测和构建不替代视觉证据。

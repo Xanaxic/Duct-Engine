@@ -7,6 +7,7 @@
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -14,6 +15,14 @@
 namespace duct::editor_widgets {
 
 namespace {
+
+struct GradientRect {
+    dgui::Rect rect{};
+    dgui::Color upperLeft = 0;
+    dgui::Color upperRight = 0;
+    dgui::Color lowerRight = 0;
+    dgui::Color lowerLeft = 0;
+};
 
 [[nodiscard]] auto ValidateDesc(const InspectorSectionHeaderDesc& desc) -> Result<void> {
     if (!desc.id.IsValid() || desc.label.empty()) {
@@ -35,6 +44,19 @@ namespace {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DuctInspectorSectionHeader requires a valid font binding",
                                  ErrorSubsystem::Editor);
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawGradients(dgui::Canvas& canvas, const std::array<GradientRect, 8>& gradients)
+    -> Result<void> {
+    for (const GradientRect& gradient : gradients) {
+        auto drawn = canvas.AddRectFilledMultiColor(gradient.rect.min, gradient.rect.max,
+                                                    gradient.upperLeft, gradient.upperRight,
+                                                    gradient.lowerRight, gradient.lowerLeft);
+        if (drawn.IsErr()) {
+            return drawn;
+        }
     }
     return Result<void>::Ok();
 }
@@ -68,10 +90,123 @@ auto DrawInspectorSectionHeader(dgui::Canvas& canvas, const InspectorSectionHead
 
     const float headerX = desc.rect.min.x;
     const float headerY = desc.rect.min.y;
-    DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max,
-                                  interaction.active    ? desc.style.surfacePressed
-                                  : interaction.hovered ? desc.style.surfaceHovered
-                                                        : desc.style.surface));
+    const float headerRight = desc.rect.max.x;
+    const float surfaceX = headerX + scaled(3.0F);
+    const float surfaceY = headerY + scaled(1.5F);
+    const float surfaceRight = headerRight - scaled(3.0F);
+    const float surfaceBottom = desc.rect.max.y - scaled(1.5F);
+    const dgui::Color transparent = dgui::WithAlpha(desc.style.shadow, 0);
+    const dgui::Color shadow = desc.style.shadow;
+
+    const std::array outerShadow{
+        GradientRect{{.min = {surfaceX, surfaceY - scaled(3.0F)}, .max = {surfaceRight, surfaceY}},
+                     transparent,
+                     transparent,
+                     shadow,
+                     shadow},
+        GradientRect{
+            {.min = {surfaceX, surfaceBottom}, .max = {surfaceRight, surfaceBottom + scaled(3.0F)}},
+            shadow,
+            shadow,
+            transparent,
+            transparent},
+        GradientRect{{.min = {headerX, surfaceY}, .max = {surfaceX, surfaceBottom}},
+                     transparent,
+                     shadow,
+                     shadow,
+                     transparent},
+        GradientRect{{.min = {surfaceRight, surfaceY}, .max = {headerRight, surfaceBottom}},
+                     shadow,
+                     transparent,
+                     transparent,
+                     shadow},
+        GradientRect{{.min = {headerX, surfaceY - scaled(3.0F)}, .max = {surfaceX, surfaceY}},
+                     transparent,
+                     transparent,
+                     shadow,
+                     transparent},
+        GradientRect{
+            {.min = {surfaceRight, surfaceY - scaled(3.0F)}, .max = {headerRight, surfaceY}},
+            transparent,
+            transparent,
+            transparent,
+            shadow},
+        GradientRect{
+            {.min = {headerX, surfaceBottom}, .max = {surfaceX, surfaceBottom + scaled(3.0F)}},
+            transparent,
+            shadow,
+            transparent,
+            transparent},
+        GradientRect{{.min = {surfaceRight, surfaceBottom},
+                      .max = {headerRight, surfaceBottom + scaled(3.0F)}},
+                     shadow,
+                     transparent,
+                     transparent,
+                     transparent},
+    };
+    DUCT_TRY(DrawGradients(canvas, outerShadow));
+
+    const dgui::Color surfaceTone =
+        interaction.active ? desc.style.surfacePressed
+                           : (interaction.hovered ? desc.style.surfaceHovered : desc.style.surface);
+    auto surface =
+        canvas.AddRectFilled({surfaceX, surfaceY}, {surfaceRight, surfaceBottom}, surfaceTone);
+    if (surface.IsErr()) {
+        return Result<InspectorSectionHeaderResult>::Err(std::move(surface).TakeError());
+    }
+
+    const dgui::Color transparentBorder = dgui::WithAlpha(desc.style.border, 0);
+    const dgui::Color innerGlow = dgui::WithAlpha(desc.style.border, 96);
+    const float one = scaled(1.0F);
+    const std::array innerEdges{
+        GradientRect{
+            {.min = {surfaceX + one, surfaceY}, .max = {surfaceRight - one, surfaceY + one}},
+            innerGlow,
+            innerGlow,
+            transparentBorder,
+            transparentBorder},
+        GradientRect{{.min = {surfaceX + one, surfaceBottom - one},
+                      .max = {surfaceRight - one, surfaceBottom}},
+                     transparentBorder,
+                     transparentBorder,
+                     innerGlow,
+                     innerGlow},
+        GradientRect{
+            {.min = {surfaceX, surfaceY + one}, .max = {surfaceX + one, surfaceBottom - one}},
+            innerGlow,
+            transparentBorder,
+            transparentBorder,
+            innerGlow},
+        GradientRect{{.min = {surfaceRight - one, surfaceY + one},
+                      .max = {surfaceRight, surfaceBottom - one}},
+                     transparentBorder,
+                     innerGlow,
+                     innerGlow,
+                     transparentBorder},
+        GradientRect{{.min = {surfaceX, surfaceY}, .max = {surfaceX + one, surfaceY + one}},
+                     innerGlow,
+                     innerGlow,
+                     transparentBorder,
+                     innerGlow},
+        GradientRect{{.min = {surfaceRight - one, surfaceY}, .max = {surfaceRight, surfaceY + one}},
+                     innerGlow,
+                     innerGlow,
+                     innerGlow,
+                     transparentBorder},
+        GradientRect{
+            {.min = {surfaceX, surfaceBottom - one}, .max = {surfaceX + one, surfaceBottom}},
+            innerGlow,
+            transparentBorder,
+            innerGlow,
+            innerGlow},
+        GradientRect{{.min = {surfaceRight - one, surfaceBottom - one},
+                      .max = {surfaceRight, surfaceBottom}},
+                     transparentBorder,
+                     innerGlow,
+                     innerGlow,
+                     innerGlow},
+    };
+    DUCT_TRY(DrawGradients(canvas, innerEdges));
 
     const float chevronSize = scaled(10.0F);
     const dgui::Vec2 chevronMin{

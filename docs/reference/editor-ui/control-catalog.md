@@ -1012,13 +1012,16 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
 
 ### Inspector：紧凑行与纯文字状态
 
-- 属性行高 24 logical px；label 列宽 `clamp(面板宽 × 38%, 96, 160)`，label 用 TextSecondary，列间不画分隔线。
+- 属性行高 24 logical px；label 列宽 `clamp(面板宽 × 38%, 96, 160)`，label 用 TextSecondary；
+  列间在 label 列末端使用现有 CompactDivider 四带凹槽线，跟随列宽变化。
 - 单值 float/int 和颜色色条的宽度等于向量单格宽度，左侧与 X 格对齐；Checkbox 从 X 格起点放置。
   文字输入、Select、资产引用组仍占满值列，不缩成单格。
 - Directional Light 顺序：Color、Intensity、Ambient Strength、Casts Shadow、Shadow Depth Bias、
   Shadow Normal Offset、Shadow Distance；后三项仍只在 Casts Shadow 开启时显示。
 - 只读状态用无输入框的纯文字：正常状态 TextPrimary，无效原因 Warning。
-- 分组标题高 26 logical px，仅折叠箭头和标题，不画橙色竖条；组间留 8 px。
+- 分组标题高 26 logical px，保留凸起底板、外侧渐变阴影和内缘渐变高光；内容仅折叠箭头和标题，
+  不画橙色竖条。底板左右内缩 3 px、上下内缩 1.5 px，阴影向外扩 3 px，内缘高光宽 1 px，
+  均随 LayoutScale 缩放；组间留 8 px。
 - 实体身份状态只有 `Editable`、`Read only`、`Has unknown components`。
   `Editable` 不显示；另两种按文字宽度用 TextSecondary 显示，不画边框和箭头，不提供菜单或切换动作。
 - Reflection Probe 保持 Reflection（只读状态）、Capture Offset、Priority、Blend Distance；大小通过 Transform Scale 编辑。

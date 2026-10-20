@@ -872,7 +872,13 @@ template <typename Row>
 }
 
 [[nodiscard]] auto DrawSectionBody(DrawContext& context, const Rect& rect) -> Result<void> {
-    return Fill(context, rect, context.desc.style.panel);
+    DUCT_TRY(Fill(context, rect, context.desc.style.panel));
+    return editor_widgets::DrawCompactDivider(
+        context.canvas, {.orientation = editor_widgets::CompactDividerOrientation::Vertical,
+                         .position = rect.x + LabelWidth(context),
+                         .start = rect.y,
+                         .end = rect.y + rect.height,
+                         .baseColor = context.desc.style.panel});
 }
 
 [[nodiscard]] auto DrawPanelChrome(DrawContext& context, const Rect& panel) -> Result<void> {
@@ -1263,9 +1269,11 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
                      .interactionClip = ToDguiRect(contentViewport),
                      .label = section.title,
                      .font = desc.fonts.panelTitle,
-                     .style = {.surface = desc.style.raised,
+                     .style = {.surface = desc.style.surfaceActive,
                                .surfaceHovered = desc.style.raised,
                                .surfacePressed = desc.style.toolbar,
+                               .shadow = dgui::WithAlpha(desc.style.headerShadow, 44),
+                               .border = desc.style.border,
                                .text = desc.style.text,
                                .textMuted = desc.style.textMuted},
                      .uiScale = context.scale,

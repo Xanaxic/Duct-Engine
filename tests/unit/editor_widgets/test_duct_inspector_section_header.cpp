@@ -35,6 +35,8 @@ struct InspectorHeaderFixture : duct::tests::ui_draw::Context {
         .style = {.surface = 0xFF202020U,
                   .surfaceHovered = 0xFF282828U,
                   .surfacePressed = 0xFF181818U,
+                  .shadow = 0x2C000000U,
+                  .border = 0xFF404040U,
                   .text = 0xFFB0B0B0U,
                   .textMuted = 0xFF707070U},
         .uiScale = duct::test::MakeLayoutScale(),
@@ -70,6 +72,46 @@ struct InspectorHeaderFixture : duct::tests::ui_draw::Context {
 }
 
 } // namespace
+
+TEST(DuctInspectorSectionHeader, ExpandedAndCollapsedHeadersKeepShadowAndInnerBevel) {
+    duct::dgui::test::ImGuiContextGuard guard(340.0F, 200.0F);
+    InspectorHeaderFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    auto desc = MakeDesc(fixture);
+    desc.rect.max.y = desc.rect.min.y + 26.0F;
+
+    for (const bool expanded : {false, true}) {
+        SCOPED_TRACE(expanded);
+        desc.expanded = expanded;
+        ASSERT_TRUE(DrawHeader(runtime, fixture, desc).IsOk());
+        const auto count = duct::dgui::test::WindowDrawListVertexCount("inspector header");
+        ASSERT_TRUE(count.has_value());
+        bool topShadow = false;
+        bool bottomShadow = false;
+        bool topBevel = false;
+        bool bottomBevel = false;
+        for (std::size_t index = 0; index + 4 <= *count; ++index) {
+            const auto quad = duct::dgui::test::WindowDrawListQuadAt("inspector header", index);
+            if (quad->topLeft.x == 13 && quad->topRight.x == 307) {
+                topShadow |= quad->topLeft.y == 18.5F && quad->bottomLeft.y == 21.5F &&
+                             quad->topLeftAlpha == 0 && quad->bottomLeftAlpha == 44;
+                bottomShadow |= quad->topLeft.y == 44.5F && quad->bottomLeft.y == 47.5F &&
+                                quad->topLeftAlpha == 44 && quad->bottomLeftAlpha == 0;
+            }
+            if (quad->topLeft.x == 14 && quad->topRight.x == 306) {
+                topBevel |= quad->topLeft.y == 21.5F && quad->bottomLeft.y == 22.5F &&
+                            quad->topLeftAlpha == 96 && quad->bottomLeftAlpha == 0;
+                bottomBevel |= quad->topLeft.y == 43.5F && quad->bottomLeft.y == 44.5F &&
+                               quad->topLeftAlpha == 0 && quad->bottomLeftAlpha == 96;
+            }
+        }
+        EXPECT_TRUE(topShadow);
+        EXPECT_TRUE(bottomShadow);
+        EXPECT_TRUE(topBevel);
+        EXPECT_TRUE(bottomBevel);
+    }
+}
 
 TEST(DuctInspectorSectionHeader, AcceptsFiniteZeroWidthGeometryWithoutDrawing) {
     InspectorHeaderFixture fixture;
