@@ -5,6 +5,7 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
 #include "engine/rendering/pipelines/forward/forward_runtime_controls.h"
 #include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
 
 #include "engine/camera/camera_system.h"
 #include "engine/core/identity/asset_id.h"
@@ -39,6 +40,8 @@
 #include "tests/shared/rendering/preview_sample_scene.h"
 #include "tests/shared/temp_dir.h"
 
+#include <chrono>
+#include <cstdio>
 #include <gtest/gtest.h>
 
 #include <bit>
@@ -99,7 +102,9 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
         });
 }
 
-[[nodiscard]] auto CaptureForwardTestFrame(duct::scene_renderer::RenderSceneSource& source)
+[[nodiscard]] auto CaptureForwardTestFrame(
+    duct::scene_renderer::RenderSceneSource& source,
+    std::shared_ptr<const std::vector<duct::scene_renderer::RenderReflectionProbe>> preview = {})
     -> duct::Result<void> {
     return source.Capture({duct::scene_renderer::RenderSceneCaptureRequest{
         .serial = kForwardTestSerial,
@@ -108,6 +113,7 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
         .frameKind = duct::render::FrameKind::Scene,
         .extent = duct::render::Extent2D{.width = 1280, .height = 720},
         .camera = duct::scene_renderer::EcsCameraRequest{},
+        .reflectionPreview = std::move(preview),
     }});
 }
 
@@ -671,6 +677,55 @@ class ForwardProductTest : public ::testing::Test {
     duct::render::FrameToken token;
     duct::render::FrameContext frameContext;
 };
+
+TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingResidentSnapshot) {
+    using namespace duct;
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    ASSERT_NO_FATAL_FAILURE(End());
+    const auto makePreview = [&](const char* path, std::uint64_t identity) {
+        resource::ReflectionProbeResourceDesc desc{
+            .probeId = {0x7a21, identity}, .size = 1, .mipLevels = 1};
+        desc.pixels.resize(6 * 8);
+        auto handle = resources.RegisterLoaded(path, resource::ReflectionProbeResource{desc});
+        EXPECT_TRUE(handle.IsOk());
+        auto preview = std::make_shared<std::vector<scene_renderer::RenderReflectionProbe>>();
+        if (handle.IsOk())
+            preview->push_back({.sceneEntity = desc.probeId,
+                                .worldBounds = {{-1, -1, -1}, {1, 1, 1}},
+                                .status = scene_renderer::ReflectionProbeStatus::Ready,
+                                .resource = handle.Unwrap()});
+        return preview;
+    };
+    const auto retained = makePreview("/upload/complete", 1);
+    ASSERT_TRUE(CaptureForwardTestFrame(*source, retained).IsOk());
+    ASSERT_TRUE(ExtractPublishedFrame(*pipeline).IsOk());
+    gpu->CollectRetired();
+    const auto baseline = gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount;
+    for (int failure = 0; failure < 3; ++failure) {
+        SCOPED_TRACE(failure);
+        const auto replacement =
+            makePreview(("/upload/stage" + std::to_string(failure)).c_str(), 2 + failure);
+        ASSERT_TRUE(CaptureForwardTestFrame(*source, replacement).IsOk());
+        device.SetFailNextCreateTexture(failure == 0);
+        device.SetFailNextCreateBuffer(failure == 1);
+        device.SetFailNextCopyBatch(failure == 2);
+        const auto failed = ExtractPublishedFrame(*pipeline);
+        ASSERT_TRUE(failed.IsErr());
+        EXPECT_TRUE(pipeline->GetFrameDiagnostics().reflectionPreviewUploadFailed);
+        EXPECT_FALSE(device.IsDeviceLost());
+        ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
+        EXPECT_FALSE(pipeline->GetFrameDiagnostics().reflectionPreviewUploadFailed);
+        ASSERT_NO_FATAL_FAILURE(End());
+        device.SetFailNextCreateTexture(false);
+        device.SetFailNextCreateBuffer(false);
+        device.SetFailNextCopyBatch(false);
+        gpu->CollectRetired();
+        EXPECT_EQ(gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount, baseline);
+        ASSERT_TRUE(CaptureForwardTestFrame(*source, retained).IsOk());
+        ASSERT_TRUE(ExtractPublishedFrame(*pipeline).IsOk());
+        EXPECT_FALSE(pipeline->GetFrameDiagnostics().reflectionPreviewUploadFailed);
+    }
+}
 
 TEST_F(ForwardProductTest, FourCascadeCullingPrecedesUploadAndAllowsUnusedResourcesToAge) {
     ASSERT_NO_FATAL_FAILURE(Prepare());
@@ -1766,4 +1821,66 @@ TEST(ForwardReflectionProbePreview, PartialRetirementCanResumeWithoutRetiringThe
     EXPECT_TRUE(fixture.device.GetBindGroupFreed(draws[0].binding.index));
     EXPECT_TRUE(fixture.device.GetBindGroupFreed(draws[1].binding.index));
     EXPECT_EQ(fixture.gpu->CaptureLedgerSnapshot().descriptorLiveCount, 0U);
+}
+
+TEST(ForwardReflectionProbePreview, PreparationAcrossProbeAndViewCounts) {
+    using namespace duct;
+    PreviewBindingFixture fixture;
+    ASSERT_TRUE(fixture.Initialize(1).IsOk());
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    resource::ReflectionProbeResourceDesc desc{.probeId = {0x7ac1, 1}, .size = 1, .mipLevels = 1};
+    desc.pixels.resize(48);
+    auto handle =
+        resources.RegisterLoaded("/prepare/cube", resource::ReflectionProbeResource{desc});
+    ASSERT_TRUE(handle.IsOk());
+    render_residency::Manager residency(fixture.device, *fixture.gpu, {}, {});
+    for (std::uint64_t count : {10U, 100U, 1000U}) {
+        scene_renderer::RenderSceneFrame frame;
+        frame.view.camera.cameraPosition = {0, 0, 5};
+        frame.view.camera.viewProjectionMatrix =
+            math::float4x4::Ortho(-2, 2, -2, 2, .1F, 10) *
+            math::float4x4::TryLookAt({0, 0, 5}, {0, 0, 0}, {0, 1, 0}).Unwrap();
+        std::vector<core::SceneEntityId> requested;
+        for (std::uint64_t id = 1; id <= count; ++id) {
+            requested.push_back({0x7ac1, id});
+            frame.scene.reflectionProbes.push_back(
+                {.sceneEntity = requested.back(),
+                 .status = scene_renderer::ReflectionProbeStatus::Ready,
+                 .resource = handle.Unwrap()});
+        }
+        std::reverse(requested.begin(), requested.end());
+        for (const bool offered : {false, true}) {
+            frame.scene.reflectionPreview =
+                offered
+                    ? std::make_shared<const std::vector<scene_renderer::RenderReflectionProbe>>(
+                          frame.scene.reflectionProbes)
+                    : nullptr;
+            for (const std::size_t views : {1U, 4U}) {
+                std::vector<double> times;
+                for (int sample = -1; sample < 30; ++sample) {
+                    auto transaction = residency.BeginUploadTransaction();
+                    ASSERT_TRUE(transaction.IsOk());
+                    const auto start = std::chrono::steady_clock::now();
+                    for (std::size_t view = 0; view < views; ++view) {
+                        auto draws = fixture.pass->Prepare(requested, frame, resources, residency,
+                                                           transaction.Unwrap());
+                        ASSERT_TRUE(draws.IsOk()) << draws.GetError().Message();
+                        ASSERT_EQ(draws.Unwrap().size(), count);
+                    }
+                    const double elapsed = std::chrono::duration<double, std::milli>(
+                                               std::chrono::steady_clock::now() - start)
+                                               .count();
+                    ASSERT_TRUE(residency.SubmitUploadTransaction(transaction.Unwrap()).IsOk());
+                    if (sample >= 0)
+                        times.push_back(elapsed);
+                }
+                std::sort(times.begin(), times.end());
+                std::printf("[PROBE_PREPARE] probes=%llu preview=%d views=%zu samples=30 "
+                            "medianMs=%.3f p99Ms=%.3f\n",
+                            static_cast<unsigned long long>(count), offered, views, times[15],
+                            times[29]);
+            }
+        }
+    }
 }

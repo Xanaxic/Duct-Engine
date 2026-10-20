@@ -42,6 +42,7 @@ ToRuntimeDiagnostics(const render_pipeline_forward::PipelineFrameDiagnostics& di
     -> render_runtime::FrameDiagnostics {
     return render_runtime::FrameDiagnostics{
         .reflectionProbes = diagnostics.reflectionProbes,
+        .reflectionPreviewUploadFailed = diagnostics.reflectionPreviewUploadFailed,
         .allowedNoEnvironmentUseCount = diagnostics.allowedNoEnvironmentUseCount,
         .preparedGeometryCount = diagnostics.preparedGeometryCount,
         .objectMask = diagnostics.objectMask,

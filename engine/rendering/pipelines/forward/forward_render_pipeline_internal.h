@@ -124,6 +124,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> Result<void>;
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
+    [[nodiscard]] auto UploadReflectionPreviews(render::FrameSerial serial) -> Result<void>;
     [[nodiscard]] auto EnsureLocalGeometry() -> Result<void>;
     struct ViewState {
         FrameTargets targets;

@@ -413,6 +413,7 @@ void PipelineInstance::DestroyOwners() noexcept {
 auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> Result<void> {
     auto begin = frameState_.BeginFrame();
     if (begin.IsOk()) {
+        frameDiagnostics_.reflectionPreviewUploadFailed = false;
         activeFrameSerial_ = context.snapshot.serial;
         // Owner-thread residency clock tick at the frame boundary. The budget snapshot is a small
         // value type (one GpuRuntime query, no provider wired yet) and ApplyMemoryPressure scans
@@ -453,6 +454,52 @@ auto PipelineInstance::EnsureLocalGeometry() -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto PipelineInstance::UploadReflectionPreviews(render::FrameSerial serial) -> Result<void> {
+    std::optional<render_residency::UploadTransaction> transaction;
+    for (const auto& settings : frameSettings_->views) {
+        DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
+        const auto& preview = published.get().scene.reflectionPreview;
+        if (!preview || preview->empty())
+            continue;
+        if (!transaction) {
+            DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
+            transaction.emplace(std::move(opened));
+        }
+        for (const auto& probe : *preview) {
+            auto queued = device_.resourceRegistry->Get(probe.resource)
+                              .AndThen([&](const auto& resource) -> Result<void> {
+                                  return residency_
+                                      ->GetOrUploadReflectionProbe(probe.resource, resource.get(),
+                                                                   &*transaction)
+                                      .Map([](auto) {});
+                              });
+            if (queued.IsErr()) {
+                auto error = std::move(queued).TakeError();
+                auto aborted = residency_->AbortUploadTransaction(*transaction);
+                if (aborted.IsErr())
+                    return Result<void>::Err(
+                        std::move(error).WithRelated(std::move(aborted).TakeError()));
+                frameDiagnostics_.reflectionPreviewUploadFailed =
+                    error.Code() != ErrorCode::DeviceLost && !device_.rhiDevice->IsDeviceLost() &&
+                    error.RelatedErrors().empty();
+                return Result<void>::Err(std::move(error));
+            }
+        }
+    }
+    if (!transaction)
+        return Result<void>::Ok();
+    // Complete snapshots are atomic independently of unrelated scene/material uploads.
+    auto submitted = residency_->SubmitUploadTransaction(*transaction);
+    if (submitted.IsErr()) {
+        auto error = std::move(submitted).TakeError();
+        frameDiagnostics_.reflectionPreviewUploadFailed = error.Code() != ErrorCode::DeviceLost &&
+                                                          !device_.rhiDevice->IsDeviceLost() &&
+                                                          error.RelatedErrors().empty();
+        return Result<void>::Err(std::move(error));
+    }
+    return Result<void>::Ok();
+}
+
 auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<void> {
     frameDiagnostics_ = {};
     activeViews_.clear();
@@ -464,20 +511,11 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     }
     DUCT_TRY_ASSIGN(auto targetInfo, device_.rhiDevice->GetPresentationTargetInfo(
                                          device_.primaryPresentationTarget));
+    DUCT_TRY(UploadReflectionPreviews(serial));
     DUCT_TRY_ASSIGN(auto upload, residency_->BeginUploadTransaction());
     for (auto& settings : frameSettings_->views) {
         DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
         const auto& frame = published.get();
-        // Upload the entire complete preview, not only this view's K selected candidates.
-        // The shared residency transaction rolls the whole set back on upload failure.
-        if (frame.scene.reflectionPreview) {
-            for (const auto& probe : *frame.scene.reflectionPreview) {
-                DUCT_TRY_ASSIGN(auto resource, device_.resourceRegistry->Get(probe.resource));
-                DUCT_TRY(
-                    residency_->GetOrUploadReflectionProbe(probe.resource, resource.get(), &upload)
-                        .Map([](auto) {}));
-            }
-        }
         auto& owner = views_[settings.outputId.value];
         if (!owner) {
             owner = std::make_shared<ViewState>();

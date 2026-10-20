@@ -1257,7 +1257,16 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext,
                                              std::move(requestedViews));
     if (sceneResult.IsErr()) {
-        return discardFinalizedError(std::move(sceneResult).TakeError());
+        auto error = std::move(sceneResult).TakeError();
+        if (impl_->scene->GetFrameDiagnostics().reflectionPreviewUploadFailed &&
+            error.Code() != ErrorCode::DeviceLost && !engine.rhiDevice->IsDeviceLost()) {
+            if (auto* bake = impl_->workbench->Domain().Lighting()) {
+                bake->Fail(error);
+                impl_->recoverableFrameFailure = std::move(error);
+                return Result<void>::Ok();
+            }
+        }
+        return discardFinalizedError(std::move(error));
     }
     auto regResult = impl_->EnsureViewportTexturesRegistered(impl_->renderViews.size());
     if (regResult.IsErr()) {

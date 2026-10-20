@@ -495,7 +495,11 @@ Submission callbacks only account for GPU ownership and complete snapshot replac
 CPU filtering stage is scheduled by the normal owner-thread Poll, so preparation/job submission
 errors fail the bake rather than being classified as GPU submission tracking failures.
 Health-preserving capture/readback graph errors mark the bake Failed and request an unsubmitted
-frame abort through the existing application recovery channel. Bake cleanup participates in the
+frame abort through the existing application recovery channel.
+Complete-preview uploads use a residency transaction separate from author geometry/material uploads.
+Forward diagnostics report a preview upload failure only after rollback succeeds, scoped to the current
+frame. Editor uses that fact to fail the bake and abort the unsubmitted frame; device loss or cleanup
+errors retain the terminal policy. Ordinary scene failures are not relabelled as bake failures. Bake cleanup participates in the
 same aggregate as UI/scene/lifecycle cleanup; one cleanup failure does not skip the others.
 
 Latest final snapshots automatically publish already associated probes through WriteSession and
