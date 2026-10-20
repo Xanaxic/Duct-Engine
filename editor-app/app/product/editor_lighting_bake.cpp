@@ -35,6 +35,7 @@ struct LightingBake::Impl {
         ResourceLease resources;
         std::vector<resource::ReflectionProbeData> descriptions;
         std::vector<scene_renderer::RenderReflectionProbe> probes;
+        std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> probeIds;
         std::optional<rhi::GpuRetirementToken> lastUse;
         rhi::FrameResourceContext lastFrame{};
         std::uint32_t samples = 0;
@@ -195,7 +196,9 @@ struct LightingBake::Impl {
         const auto scope = std::to_string(serial);
         DUCT_TRY_ASSIGN(auto clone, FrozenLightingScene::Freeze(*request->world, assets, resources,
                                                                 request->environmentFallback));
-        status.invalidProbes.assign(clone->InvalidProbes().begin(), clone->InvalidProbes().end());
+        status.invalidProbes.clear();
+        for (const auto& invalid : clone->InvalidProbes())
+            status.invalidProbes.emplace(invalid.entity, invalid.reason);
         if (clone->Probes().empty()) {
             if (current)
                 retired.push_back(std::move(current));
@@ -323,6 +326,7 @@ struct LightingBake::Impl {
                                                 std::to_string(stage) + "/" + std::to_string(i),
                                             resource::ReflectionProbeResource{data}));
                         snapshot->resources.Hold({}, handle);
+                        snapshot->probeIds.insert(desc.probeId);
                         snapshot->probes.push_back(
                             {.sceneEntity = desc.probeId,
                              .capturePosition = desc.capturePosition,
@@ -659,8 +663,8 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                 if (volume.invalid == scene::ReflectionProbeInvalidReason::None)
                     ++valid;
                 else
-                    impl_->status.invalidProbes.push_back(
-                        {*next.world->GetSceneId(entity), volume.invalid});
+                    impl_->status.invalidProbes.emplace(*next.world->GetSceneId(entity),
+                                                        volume.invalid);
             });
     if (count == 0 || valid == 0) {
         impl_->pending.reset();
@@ -869,11 +873,9 @@ auto Activity(const LightingBakeStatus& status) -> std::string {
     }
 }
 } // namespace
-auto LightingBake::ProbeText(core::SceneEntityId id) const -> std::string {
-    const auto invalid = std::ranges::find(impl_->status.invalidProbes, id,
-                                           &FrozenLightingScene::InvalidProbe::entity);
-    if (invalid != impl_->status.invalidProbes.end()) {
-        switch (invalid->reason) {
+auto FormatLightingProbeState(LightingProbeState state, std::string_view activity) -> std::string {
+    if (state.invalid != scene::ReflectionProbeInvalidReason::None) {
+        switch (state.invalid) {
         case scene::ReflectionProbeInvalidReason::BoxSize:
             return "Box size must be positive";
         case scene::ReflectionProbeInvalidReason::CaptureOutside:
@@ -882,6 +884,30 @@ auto LightingBake::ProbeText(core::SceneEntityId id) const -> std::string {
             return "Invalid value";
         }
     }
+    std::string text;
+    switch (state.validity) {
+    case LightingProbeValidity::NotBaked:
+        text = "Not baked";
+        break;
+    case LightingProbeValidity::OutOfDate:
+        text = "Out of date";
+        break;
+    case LightingProbeValidity::NotSaved:
+        text = "Not saved";
+        break;
+    case LightingProbeValidity::Baked:
+        text = "Baked";
+        break;
+    }
+    if (!activity.empty())
+        text += " · " + std::string(activity);
+    return text;
+}
+
+auto LightingBake::ProbeState(core::SceneEntityId id) const -> LightingProbeState {
+    const auto invalid = impl_->status.invalidProbes.find(id);
+    if (invalid != impl_->status.invalidProbes.end())
+        return {.invalid = invalid->second};
     bool linked = false;
     if (impl_->observed) {
         const auto entity = impl_->observed->world->FindBySceneId(id);
@@ -891,20 +917,19 @@ auto LightingBake::ProbeText(core::SceneEntityId id) const -> std::string {
                         *entity))
                 linked = !probe->reflection.IsNull();
     }
-    const bool preview =
-        impl_->current && std::ranges::any_of(impl_->current->probes, [&](const auto& probe) {
-            return probe.sceneEntity == id;
-        });
-    std::string validity =
-        linked && (!impl_->editedSinceOpen || impl_->publishedProbes.contains(id)) ? "Baked"
-        : preview && impl_->status.preview == LightingPreviewValidity::Current     ? "Not saved"
-        : preview || linked                                                        ? "Out of date"
-                                                                                   : "Not baked";
-    const auto activity = Activity(impl_->status);
-    if (!activity.empty())
-        validity += " · " + activity;
-    return validity;
+    const bool preview = impl_->current && impl_->current->probeIds.contains(id);
+    return {.validity = linked && (!impl_->editedSinceOpen || impl_->publishedProbes.contains(id))
+                            ? LightingProbeValidity::Baked
+                        : preview && impl_->status.preview == LightingPreviewValidity::Current
+                            ? LightingProbeValidity::NotSaved
+                        : preview || linked ? LightingProbeValidity::OutOfDate
+                                            : LightingProbeValidity::NotBaked};
 }
+
+auto LightingBake::ProbeText(core::SceneEntityId id) const -> std::string {
+    return FormatLightingProbeState(ProbeState(id), Activity(impl_->status));
+}
+
 auto LightingBake::ActivityText() const -> std::string {
     return Activity(impl_->status);
 }
@@ -913,30 +938,23 @@ auto LightingBake::StatusText() const -> std::string {
         !impl_->observed->world->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>())
         return {};
     std::size_t validCount = 0;
+    auto worst = LightingProbeValidity::Baked;
     impl_->observed->world->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
         [&](auto entity, const auto&) {
-            const auto id = *impl_->observed->world->GetSceneId(entity);
-            validCount += std::ranges::find(impl_->status.invalidProbes, id,
-                                            &FrozenLightingScene::InvalidProbe::entity) ==
-                          impl_->status.invalidProbes.end();
+            const auto state = ProbeState(*impl_->observed->world->GetSceneId(entity));
+            if (state.invalid != scene::ReflectionProbeInvalidReason::None)
+                return;
+            ++validCount;
+            worst = std::min(worst, state.validity);
         });
     if (validCount == 0)
         return {};
     if (auto activity = Activity(impl_->status); !activity.empty())
         return activity;
-    int worst = 4;
-    impl_->observed->world->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
-        [&](auto entity, const auto&) {
-            const auto text = ProbeText(*impl_->observed->world->GetSceneId(entity));
-            const std::array<std::string_view, 4> order{"Not baked", "Out of date", "Not saved",
-                                                        "Baked"};
-            const auto value = std::ranges::find(order, text);
-            if (value != order.end())
-                worst = std::min(worst, static_cast<int>(value - order.begin()));
-        });
-    const std::array<std::string_view, 3> visible{"Not baked", "Out of date", "Not saved"};
-    return worst < 3 ? std::string(visible[worst]) : std::string{};
+    return worst == LightingProbeValidity::Baked ? std::string{}
+                                                 : FormatLightingProbeState({worst});
 }
+
 auto LightingBake::TakeFeedback() -> std::string {
     return std::exchange(impl_->feedback, {});
 }

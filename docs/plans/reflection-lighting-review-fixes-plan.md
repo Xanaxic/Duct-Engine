@@ -47,10 +47,10 @@
 - R01 已实现 graph-build 可恢复失败隔离、提交回调不再启动 CPU filter，以及 bake 清理错误聚合。
   产品帧驱动的恢复/清理失败/DeviceLost 回归通过；正式 Editor 的真实捕获故障注入、真实上传失败
   通知与保留旧预览证据仍待补，T01 未关闭。
-- Vulkan 八项窗口回归被 OBS 重复 layer 警告阻断严格验证；未放宽零警告门禁，未改 OBS 配置。
+- Vulkan 已通过子进程空 implicit-layer 搜索路径隔离 OBS 重复清单；显式 validation 与零警告门禁不变，系统 OBS 配置未改。
 - 批次 2：R02/R07/R08 已实现，真实发布后整理操作、依赖删除、1 MiB 边界、超限事务保护、
   分组/平铺缓存回收的回归通过；其余 204 项资产回归通过。
-- 批次 3：R03/R04/R05/R06/R12/R13、P02/M02 的目标、后台事务、采用凭证与不可变数据已实现；真实文档/命令、资产/发布、双后端烘焙回归通过。批次 4 正在执行，批次 5 待执行。证据入口：`build/verification/reflection-lighting-review/verification.md`。
+- 批次 3：R03/R04/R05/R06/R12/R13、P02/M02 的目标、后台事务、采用凭证与不可变数据已实现；真实文档/命令、资产/发布、双后端烘焙回归通过。批次 4 的 R10/P01/M01 与批次 5 的 M03/M04/M06 已实现并完成相关 CPU 回归；正式 Editor 故障闭环、GPU 组合内容与 runner 收口继续执行。证据入口：`build/verification/reflection-lighting-review/verification.md`。
 
 | 批次 | 负责的问题 | 完成条件 |
 |---|---|---|
@@ -258,5 +258,4 @@ N=10/100/1000，无/完整 preview，单/多视图比较抽取、准备和拾取
 扩大 recipe 支持预算、绕过 residency/事务 owner、或必须新增生产公开故障注入接口。
 不以这些局部问题阻塞可独立推进的修复。无新依赖、无无关清理；按用户最新授权，完成并验证的责任批次提交，不推送。
 
-摩擦/缺口：正式 Editor 捕获/上传故障的产品闭环证据未齐；Vulkan 严格门禁受 OBS 重复 layer
-警告阻断。本次发布采用凭证与取消 API 尚待批次 3；可信 global-only shader 基线可用性待核对。
+摩擦/缺口：正式 Editor 捕获/上传故障的产品闭环证据、GPU 组合像素与 runner 收口未齐；可信 global-only shader 基线可用性待核对。

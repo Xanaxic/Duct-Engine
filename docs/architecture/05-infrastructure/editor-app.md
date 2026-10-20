@@ -217,6 +217,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   AO Only / Play / Wireframe / 捕获不请求球且不回退图标。悬停显示浅色轮廓及半透明名称 tooltip，
   选中显示 Accent 轮廓、名称和盒线，不重复弹 tooltip；盒线不受两个开关影响。
   名称、轮廓和 tooltip 跟随球显隐；Profiler 不画这些辅助表达。
+  绘制范围只作保守包围；拾取用同一 logical near/far 射线与球交点，拒绝完全在视锥外或有效深度外的球。
+  作者、预览与标记身份在帧内索引联结；状态聚合使用 typed validity/invalid reason，界面只负责格式化，
+  不从英文状态文案反推等级或 Warning。
   Profiler 的 PrimaryOnly 只排除编辑标记/拾取，不排除球请求；该页 Reflection Probes 命令和菜单作用于
   slot 0，Icons 禁用原因为 `Not available in Profiler`。Forward 的独立 `Reflection probe previews`
   pass 由既有 frame graph GPU timing 计时，不增加测量设施或修改 SceneRenderPathAdapter。

@@ -247,6 +247,8 @@ auto ProjectViewportEntityMarkers(
     std::span<const core::SceneEntityId> previews, bool iconsVisible, math::float3 cameraPosition)
     -> std::vector<ViewportEntityMarker> {
     std::vector<ViewportEntityMarker> icons;
+    const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> previewIds(
+        previews.begin(), previews.end());
     const auto append = [&](ecs::EntityHandle entity, math::float3 position,
                             ViewportEntityMarkerKind kind,
                             std::optional<ViewportMarkerLight> light) {
@@ -254,7 +256,7 @@ auto ProjectViewportEntityMarkers(
         if (!id || (hidden && hidden->contains(*id)))
             return;
         if (kind == ViewportEntityMarkerKind::ReflectionProbe) {
-            if (std::ranges::find(previews, *id) == previews.end())
+            if (!previewIds.contains(*id))
                 return;
             const auto bounds =
                 render::ReflectionProbePreviewBounds(position, viewProjection, cameraPosition);
@@ -273,7 +275,7 @@ auto ProjectViewportEntityMarkers(
                  .kind = kind,
                  .rect = {{center.x - rx, center.y - ry}, {center.x + rx, center.y + ry}},
                  .hitRect = {{center.x - hit, center.y - hit}, {center.x + hit, center.y + hit}},
-                 .depth = clip.z / clip.w,
+                 .depth = clip.w > math::kEpsilon ? std::clamp(clip.z / clip.w, 0.0F, 1.0F) : 0,
                  .hitRadius = hit,
                  .cameraDistance = math::Length(position - cameraPosition),
                  .selectable = !locked || !locked->contains(*id)});
@@ -322,16 +324,40 @@ auto ProjectViewportEntityMarkers(
     return icons;
 }
 
-auto HitViewportEntityMarker(std::span<const ViewportEntityMarker> icons,
-                             dgui::Vec2 pointer) noexcept -> const ViewportEntityMarker* {
+auto HitViewportEntityMarker(std::span<const ViewportEntityMarker> icons, dgui::Vec2 pointer,
+                             const math::float4x4& inverseViewProjection,
+                             dgui::Rect imageRect) noexcept -> const ViewportEntityMarker* {
+    if (icons.empty() || !dgui::ContainsPoint(imageRect, pointer))
+        return nullptr;
+    const auto ray =
+        math::TryBuildPickingRay(pointer.x - imageRect.min.x, pointer.y - imageRect.min.y,
+                                 inverseViewProjection, imageRect.Width(), imageRect.Height());
+    if (ray.IsErr())
+        return nullptr;
+    const float x = (pointer.x - imageRect.min.x) * 2 / imageRect.Width() - 1;
+    const float y = (pointer.y - imageRect.min.y) * 2 / imageRect.Height() - 1;
+    const auto farH = inverseViewProjection * math::float4{x, y, 1, 1};
+    if (!math::IsFinite(farH) || std::abs(farH.w) <= math::kEpsilon)
+        return nullptr;
+    const math::float3 farPoint{farH.x / farH.w, farH.y / farH.w, farH.z / farH.w};
+    const float farDistance = math::Length(farPoint - ray.Unwrap().origin);
     const ViewportEntityMarker* nearest = nullptr;
     for (auto it = icons.rbegin(); it != icons.rend(); ++it) {
         if (!it->selectable || !dgui::ContainsPoint(it->hitRect, pointer))
             continue;
-        if (it->hitRadius > 0) {
-            const float x = pointer.x - (it->hitRect.min.x + it->hitRect.max.x) * 0.5F;
-            const float y = pointer.y - (it->hitRect.min.y + it->hitRect.max.y) * 0.5F;
-            if (x * x + y * y > it->hitRadius * it->hitRadius)
+        if (it->kind == ViewportEntityMarkerKind::ReflectionProbe) {
+            const auto delta = ray.Unwrap().origin - it->worldPosition;
+            const float b = math::Dot(delta, ray.Unwrap().direction);
+            const float discriminant =
+                b * b - math::Dot(delta, delta) +
+                render::kReflectionProbePreviewRadius * render::kReflectionProbePreviewRadius;
+            if (discriminant < 0)
+                continue;
+            const float root = std::sqrt(discriminant);
+            float t = -b - root;
+            if (t < 0)
+                t = -b + root;
+            if (t < 0 || t > farDistance)
                 continue;
             if (!nearest ||
                 (nearest->hitRadius > 0 && it->cameraDistance < nearest->cameraDistance))
@@ -411,7 +437,8 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
             world, viewProjection, request.imageRect, request.iconScale, request.hidden,
             request.locked, request.reflectionProbePreviews, request.iconsVisible,
             request.cameraPosition);
-        if (const auto* icon = HitViewportEntityMarker(icons, request.pointerScreen)) {
+        if (const auto* icon = HitViewportEntityMarker(
+                icons, request.pointerScreen, request.inverseViewProjection, request.imageRect)) {
             return Result<ViewportPickResult>::Ok(
                 {.hit = ViewportPickHit{.entityId = icon->entityId,
                                         .worldPosition = icon->worldPosition,

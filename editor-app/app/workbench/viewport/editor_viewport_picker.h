@@ -92,8 +92,9 @@ struct ViewportEntityMarker {
     std::span<const core::SceneEntityId> previews = {}, bool iconsVisible = true,
     math::float3 cameraPosition = {}) -> std::vector<ViewportEntityMarker>;
 
-[[nodiscard]] auto HitViewportEntityMarker(std::span<const ViewportEntityMarker> icons,
-                                           dgui::Vec2 pointer) noexcept
+[[nodiscard]] auto
+HitViewportEntityMarker(std::span<const ViewportEntityMarker> icons, dgui::Vec2 pointer,
+                        const math::float4x4& inverseViewProjection, dgui::Rect imageRect) noexcept
     -> const ViewportEntityMarker*;
 
 // Clips in homogeneous space before division; native drawing still clips to the view rect.

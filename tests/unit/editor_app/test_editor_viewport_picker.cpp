@@ -201,7 +201,8 @@ TEST(EditorViewportIcons, ScreenSizeClipDepthAndDeterministicOverlap) {
     EXPECT_EQ(icons.front().entityId, (core::SceneEntityId{1, 3}));
     EXPECT_FLOAT_EQ(icons.front().rect.Width(), 36);
     EXPECT_FLOAT_EQ(icons.front().hitRect.Width(), 40);
-    const auto* hit = HitViewportEntityMarker(icons, {320, 240});
+    const auto* hit = HitViewportEntityMarker(
+        icons, {320, 240}, view.viewProjectionMatrix.TryInverse().Unwrap(), scene.imageRect);
     ASSERT_NE(hit, nullptr);
     EXPECT_EQ(hit->entityId, (core::SceneEntityId{1, 1}));
     icons = ProjectViewportEntityMarkers(scene.sceneWorld, view.viewProjectionMatrix,
@@ -209,7 +210,8 @@ TEST(EditorViewportIcons, ScreenSizeClipDepthAndDeterministicOverlap) {
     ASSERT_EQ(icons.size(), 2U);
     EXPECT_FLOAT_EQ(icons.front().rect.Width(), 72);
     EXPECT_FLOAT_EQ(icons.front().hitRect.Width(), 80);
-    hit = HitViewportEntityMarker(icons, {320, 240});
+    hit = HitViewportEntityMarker(icons, {320, 240},
+                                  view.viewProjectionMatrix.TryInverse().Unwrap(), scene.imageRect);
     ASSERT_NE(hit, nullptr);
     EXPECT_EQ(hit->entityId, (core::SceneEntityId{1, 3}));
 }
@@ -1122,7 +1124,10 @@ TEST(EditorViewportPicker, ProbeSphereHitsItsCircleAndNearestOverlappingCapture)
     const auto outsideCircle =
         dgui::Vec2{(sphere.hitRect.min.x + sphere.hitRect.max.x) * .5F + sphere.hitRadius * .95F,
                    (sphere.hitRect.min.y + sphere.hitRect.max.y) * .5F + sphere.hitRadius * .95F};
-    EXPECT_EQ(HitViewportEntityMarker(markers, outsideCircle), nullptr);
+    EXPECT_EQ(HitViewportEntityMarker(markers, outsideCircle,
+                                      view.viewProjectionMatrix.TryInverse().Unwrap(),
+                                      scene.imageRect),
+              nullptr);
     // A distant sphere never inherits the light icon's minimum hit size.
     ASSERT_TRUE(scene.sceneWorld.SetTransform(near, {.position = {0, 0, -40}}).IsOk());
     scene.RebuildTransforms();
@@ -1137,6 +1142,61 @@ TEST(EditorViewportPicker, ProbeSphereHitsItsCircleAndNearestOverlappingCapture)
     hit = scene.picker.Pick(request, scene.sceneWorld, scene.assets, scene.resources);
     ASSERT_TRUE(hit.IsOk());
     EXPECT_FALSE(hit.Unwrap().hit);
+}
+
+TEST(EditorViewportPicker, ProbePickingRejectsInvisibleSpheresAndClipsTheActualRayIntersection) {
+    PickerScene scene;
+    const auto entity = scene.sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(entity).IsOk());
+    const auto id = *scene.sceneWorld.GetSceneId(entity);
+    const auto cube = scene.SpawnCube({.position = {0, 0, -3}});
+    const auto cubeId = *scene.sceneWorld.GetSceneId(cube);
+    const auto perspective =
+        math::float4x4::TryPerspective(math::kPi / 2, 4.0F / 3, 1, 10).Unwrap();
+    const auto orthographic = math::float4x4::Ortho(-2, 2, -1.5F, 1.5F, 1, 10);
+    for (const auto& projection : {perspective, orthographic}) {
+        ViewportPickRequest request{.pointerScreen = {320, 240},
+                                    .imageRect = scene.imageRect,
+                                    .inverseViewProjection = projection.TryInverse().Unwrap(),
+                                    .reflectionProbePreviews = {id},
+                                    .cameraPosition = {}};
+        for (const auto center : {math::float3{2, 0, 0}, math::float3{0, 0, -.5F},
+                                  math::float3{0, 0, -20}, math::float3{5, 0, -3}}) {
+            ASSERT_TRUE(scene.sceneWorld.SetTransform(entity, {.position = center}).IsOk());
+            scene.RebuildTransforms();
+            const auto markers = ProjectViewportEntityMarkers(
+                scene.sceneWorld, projection, scene.imageRect, 1, nullptr, nullptr,
+                request.reflectionProbePreviews, false, {});
+            EXPECT_TRUE(markers.empty());
+            const auto hit =
+                scene.picker.Pick(request, scene.sceneWorld, scene.assets, scene.resources);
+            ASSERT_TRUE(hit.IsOk());
+            ASSERT_TRUE(hit.Unwrap().hit);
+            EXPECT_EQ(hit.Unwrap().hit->entityId, cubeId); // Invisible probe cannot steal the cube.
+        }
+        for (const float z : {-.9F, -10.1F}) {
+            ASSERT_TRUE(scene.sceneWorld.SetTransform(entity, {.position = {0, 0, z}}).IsOk());
+            scene.RebuildTransforms();
+            const auto markers = ProjectViewportEntityMarkers(
+                scene.sceneWorld, projection, scene.imageRect, 1, nullptr, nullptr,
+                request.reflectionProbePreviews, false, {});
+            ASSERT_EQ(markers.size(), 1U); // Partial near/far intersections remain visible.
+            const auto* hit = HitViewportEntityMarker(
+                markers, {320, 240}, request.inverseViewProjection, scene.imageRect);
+            ASSERT_NE(hit, nullptr);
+            EXPECT_EQ(hit->entityId, id);
+        }
+    }
+    // The projected rectangle of a near-clipped sphere contains pixels the shader discards.
+    ASSERT_TRUE(scene.sceneWorld.SetTransform(entity, {.position = {0, 0, -.8F}}).IsOk());
+    scene.RebuildTransforms();
+    const std::array ids{id};
+    const auto markers = ProjectViewportEntityMarkers(
+        scene.sceneWorld, orthographic, scene.imageRect, 1, nullptr, nullptr, ids, false, {});
+    ASSERT_EQ(markers.size(), 1U);
+    const auto inverse = orthographic.TryInverse().Unwrap();
+    EXPECT_NE(HitViewportEntityMarker(markers, {320, 240}, inverse, scene.imageRect), nullptr);
+    EXPECT_EQ(HitViewportEntityMarker(markers, {348.8F, 240}, inverse, scene.imageRect), nullptr);
 }
 
 TEST_F(EditorViewportFrameTest, FrameSelectedPointUsesMinimumRadius) {
@@ -1735,14 +1795,18 @@ TEST(EditorViewportEntityMarkers, ProbeCaptureAndLightShareDepthOrderingAndLocke
     EXPECT_EQ(markers.back().kind, ViewportEntityMarkerKind::ReflectionProbe);
     EXPECT_FALSE(markers.back().light.has_value());
     EXPECT_FLOAT_EQ(markers.back().worldPosition.z, 1);
-    const auto* hit = HitViewportEntityMarker(markers, {320, 240});
+    const auto* hit = HitViewportEntityMarker(
+        markers, {320, 240}, scene.CameraView().viewProjectionMatrix.TryInverse().Unwrap(),
+        scene.imageRect);
     ASSERT_NE(hit, nullptr);
     EXPECT_EQ(hit->entityId, (core::SceneEntityId{2, 2}));
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> locked{{2, 2}};
     markers = ProjectViewportEntityMarkers(
         scene.sceneWorld, scene.CameraView().viewProjectionMatrix, scene.imageRect, 1, nullptr,
         &locked, previews, true, scene.camera.position);
-    hit = HitViewportEntityMarker(markers, {320, 240});
+    hit = HitViewportEntityMarker(markers, {320, 240},
+                                  scene.CameraView().viewProjectionMatrix.TryInverse().Unwrap(),
+                                  scene.imageRect);
     ASSERT_NE(hit, nullptr);
     EXPECT_EQ(hit->entityId, (core::SceneEntityId{2, 1}));
     markers = ProjectViewportEntityMarkers(
@@ -1805,6 +1869,26 @@ TEST(EditorViewportEntityMarkers, PreviewProjectionStaysInWorldSpaceForTurnedAnd
                 EXPECT_GE(clip.y / clip.w, bounds->y - 1e-5F);
                 EXPECT_LE(clip.y / clip.w, bounds->w + 1e-5F);
             }
+        PickerScene scene;
+        const auto entity = scene.sceneWorld.CreateEntity().Unwrap();
+        ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(entity).IsOk());
+        ASSERT_TRUE(scene.sceneWorld.SetTransform(entity, {.position = center}).IsOk());
+        scene.RebuildTransforms();
+        const auto id = *scene.sceneWorld.GetSceneId(entity);
+        const std::array ids{id};
+        const dgui::Rect image{{20, 35}, {820, 635}};
+        const auto markers =
+            ProjectViewportEntityMarkers(scene.sceneWorld, view.viewProjectionMatrix, image, 1,
+                                         nullptr, nullptr, ids, false, camera.position);
+        ASSERT_EQ(markers.size(), 1U);
+        const dgui::Vec2 screen{20 + (point.x / point.w + 1) * 400,
+                                35 + (point.y / point.w + 1) * 300};
+        const auto inverse = view.viewProjectionMatrix.TryInverse().Unwrap();
+        const auto* hit = HitViewportEntityMarker(markers, screen, inverse, image);
+        ASSERT_NE(hit, nullptr);
+        EXPECT_EQ(hit->entityId, id);
+        EXPECT_EQ(HitViewportEntityMarker(markers, {screen.x + 80, screen.y}, inverse, image),
+                  nullptr);
         EXPECT_FALSE(render::ReflectionProbePreviewBounds(
             camera.position, view.viewProjectionMatrix, camera.position));
     }

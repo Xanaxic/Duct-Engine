@@ -90,24 +90,29 @@ auto ReflectionProbePreviewPass::Prepare(std::span<const core::SceneEntityId> re
                                          render_residency::UploadTransaction& upload)
     -> Result<std::vector<ReflectionProbePreviewDraw>> {
     std::vector<ReflectionProbePreviewDraw> draws;
+    if (requested.empty())
+        return Result<std::vector<ReflectionProbePreviewDraw>>::Ok(std::move(draws));
+    using Probe = scene_renderer::RenderReflectionProbe;
+    std::unordered_map<core::SceneEntityId, const Probe*, core::SceneEntityIdHash> authors,
+        previews;
+    for (const auto& probe : scene.scene.reflectionProbes)
+        authors.emplace(probe.sceneEntity, &probe);
+    if (scene.scene.reflectionPreview)
+        for (const auto& probe : *scene.scene.reflectionPreview)
+            previews.emplace(probe.sceneEntity, &probe);
     for (auto id : requested) {
-        const auto& probes = scene.scene.reflectionPreview ? *scene.scene.reflectionPreview
-                                                           : scene.scene.reflectionProbes;
-        const auto probe =
-            std::ranges::find(probes, id, &scene_renderer::RenderReflectionProbe::sceneEntity);
-        // Extraction supplies current author validity and capture position; the retained
-        // preview supplies the immutable cubemap version, never K-limited view slots.
-        const auto author = std::ranges::find(scene.scene.reflectionProbes, id,
-                                              &scene_renderer::RenderReflectionProbe::sceneEntity);
-        if (author == scene.scene.reflectionProbes.end())
+        const auto found = authors.find(id);
+        if (found == authors.end())
             continue;
+        const auto* author = found->second;
+        const auto offered = previews.find(id);
+        const auto* probe = offered != previews.end() ? offered->second : author;
         const auto bounds = render::ReflectionProbePreviewBounds(
             author->capturePosition, scene.view.camera.viewProjectionMatrix,
             scene.view.camera.cameraPosition);
         if (!bounds)
             continue;
         const bool sample = author->status != scene_renderer::ReflectionProbeStatus::Invalid &&
-                            probe != probes.end() &&
                             probe->status == scene_renderer::ReflectionProbeStatus::Ready &&
                             !probe->resource.IsNull();
         rhi::CombinedImageSamplerBinding image;

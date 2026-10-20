@@ -1,4 +1,5 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
+#include "editor-app/app/product/editor_lighting_bake.h"
 
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
@@ -221,21 +222,20 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
         if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash()) {
             const auto* probe =
                 static_cast<const scene::ReflectionProbe*>(instance.Unwrap().instance);
-            section.properties.push_back({.key = UiKey{nextKey++},
-                                          .address = {.entity = selectedId},
-                                          .label = "Reflection",
-                                          .kind = StoredRowKind::Text,
-                                          .access = inspector::PropertyAccess::ReadOnly,
-                                          .textValue = input.reflectionStatus
-                                                           ? input.reflectionStatus(selectedId)
-                                                       : probe->reflection.IsNull() ? "Not baked"
-                                                                                    : "Baked"});
-        }
-        if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash()) {
-            auto& status = section.properties.front();
-            status.warning = status.textValue.starts_with("Box size must be positive") ||
-                             status.textValue.starts_with("Capture point outside box") ||
-                             status.textValue.starts_with("Invalid value");
+            const auto state =
+                input.reflectionStatus
+                    ? input.reflectionStatus(selectedId)
+                    : LightingProbeState{.validity = probe->reflection.IsNull()
+                                                         ? LightingProbeValidity::NotBaked
+                                                         : LightingProbeValidity::Baked};
+            section.properties.push_back(
+                {.key = UiKey{nextKey++},
+                 .address = {.entity = selectedId},
+                 .label = "Reflection",
+                 .kind = StoredRowKind::Text,
+                 .access = inspector::PropertyAccess::ReadOnly,
+                 .textValue = FormatLightingProbeState(state, input.lightingActivity),
+                 .warning = state.invalid != scene::ReflectionProbeInvalidReason::None});
         }
         for (const core::PropertyInfo& property : componentType->properties) {
             if (!property.IsVisible()) {

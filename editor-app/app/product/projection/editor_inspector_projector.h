@@ -24,6 +24,8 @@ class World;
 
 namespace duct::editor {
 
+struct LightingProbeState;
+
 struct InspectorPropertyAddress {
     core::SceneEntityId entity{};
     std::uint64_t componentTypeHash = 0;
@@ -54,7 +56,8 @@ struct InspectorProjectorInput {
     const InspectorUiState* uiState = nullptr;
     std::optional<UiKey> editingProperty{};
     bool readOnly = false;
-    std::function<std::string(core::SceneEntityId)> reflectionStatus;
+    std::function<LightingProbeState(core::SceneEntityId)> reflectionStatus;
+    std::string lightingActivity;
 };
 
 class InspectorProjection final {

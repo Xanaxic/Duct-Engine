@@ -45,7 +45,8 @@ struct ViewReflectionProbes {
 [[nodiscard]] auto ExtractReflectionProbes(const ecs::World& world,
                                            const resource::AssetRegistry& assets,
                                            resource::Registry& resources,
-                                           std::span<const core::SceneEntityId> markers = {})
+                                           std::span<const core::SceneEntityId> markers = {},
+                                           std::span<const RenderReflectionProbe> preview = {})
     -> Result<std::vector<RenderReflectionProbe>>;
 [[nodiscard]] auto SelectViewReflectionProbes(std::span<const RenderReflectionProbe> probes,
                                               const math::float3& camera) -> ViewReflectionProbes;

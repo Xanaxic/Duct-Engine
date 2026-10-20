@@ -8,6 +8,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 
 namespace duct::editor {
 class SceneDocument;
@@ -41,6 +43,14 @@ struct LightingBakeRequest {
 
 using LightingPreview = std::shared_ptr<const std::vector<scene_renderer::RenderReflectionProbe>>;
 
+enum class LightingProbeValidity { NotBaked, OutOfDate, NotSaved, Baked };
+struct LightingProbeState {
+    LightingProbeValidity validity = LightingProbeValidity::NotBaked;
+    scene::ReflectionProbeInvalidReason invalid = scene::ReflectionProbeInvalidReason::None;
+};
+[[nodiscard]] auto FormatLightingProbeState(LightingProbeState state,
+                                            std::string_view activity = {}) -> std::string;
+
 struct LightingBakeStatus {
     LightingBakePhase phase = LightingBakePhase::Idle;
     LightingPreviewValidity preview = LightingPreviewValidity::NotBaked;
@@ -50,7 +60,9 @@ struct LightingBakeStatus {
     bool published = false;
     bool saving = false;
     std::string diagnostic;
-    std::vector<FrozenLightingScene::InvalidProbe> invalidProbes;
+    std::unordered_map<core::SceneEntityId, scene::ReflectionProbeInvalidReason,
+                       core::SceneEntityIdHash>
+        invalidProbes;
 };
 
 // Product-layer owner of reflection capture, refinement and whole-preview publication.
@@ -76,6 +88,7 @@ class LightingBake final {
     void SetAutoBake(bool enabled) noexcept;
     [[nodiscard]] auto AutoBake() const noexcept -> bool;
     [[nodiscard]] auto HasWork() const noexcept -> bool;
+    [[nodiscard]] auto ProbeState(core::SceneEntityId id) const -> LightingProbeState;
     [[nodiscard]] auto ProbeText(core::SceneEntityId id) const -> std::string;
     [[nodiscard]] auto ActivityText() const -> std::string;
     [[nodiscard]] auto StatusText() const -> std::string;

@@ -2,6 +2,7 @@
 
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
@@ -400,6 +401,47 @@ class LightingClear : public testing::Test {
     DomainSession domain;
     std::optional<tests::TempDir> directory;
 };
+
+TEST_F(LightingClear, TypedValidityAndInvalidReasonsDriveAggregationAndInspectorWarning) {
+    const auto good = AddProbe(), badBox = AddProbe(), badCapture = AddProbe();
+    ASSERT_TRUE(scene.SetTransform(badBox, {.scale = {0, 1, 1}}).IsOk());
+    world.TryGetComponent<scene::ReflectionProbe>(badCapture)->captureOffset = {1, 0, 0};
+    domain.AdvanceLighting();
+    auto& bake = *domain.Lighting();
+    EXPECT_EQ(bake.ProbeState(*scene.GetSceneId(good)).validity, LightingProbeValidity::NotBaked);
+    EXPECT_EQ(bake.ProbeState(*scene.GetSceneId(badBox)).invalid,
+              scene::ReflectionProbeInvalidReason::BoxSize);
+    EXPECT_EQ(bake.ProbeState(*scene.GetSceneId(badCapture)).invalid,
+              scene::ReflectionProbeInvalidReason::CaptureOutside);
+    EXPECT_EQ(bake.StatusText(), "Not baked");
+    bake.Fail(Error{ErrorCode::OutOfMemory, "Fixture phase failure", ErrorSubsystem::Rendering});
+    EXPECT_EQ(bake.StatusText(), "Failed");
+    InspectorUiState ui;
+    const auto id = *scene.GetSceneId(badBox);
+    auto projected = InspectorProjection::Project(
+        {.sceneWorld = &scene,
+         .reflection = domain.Reflection(),
+         .frame = {.frameSerial = 1, .primarySelection = id},
+         .uiState = &ui,
+         .reflectionStatus = [&](auto probe) { return bake.ProbeState(probe); },
+         .lightingActivity = bake.ActivityText()});
+    ASSERT_TRUE(projected.IsOk()) << FormatError(projected.GetError());
+    const auto& sections = projected.Unwrap().Model().sections;
+    const auto section =
+        std::ranges::find(sections, "Reflection Probe", &inspector::SectionModel::title);
+    ASSERT_NE(section, sections.end());
+    const auto* row = std::get_if<inspector::TextRowModel>(&section->rows.front());
+    ASSERT_NE(row, nullptr);
+    EXPECT_TRUE(row->warning);
+    EXPECT_EQ(row->value, "Box size must be positive"); // Activity does not hide an invalid reason.
+    ASSERT_TRUE(scene.SetTransform(good, {.scale = {0, 1, 1}}).IsOk());
+    domain.AdvanceLighting();
+    EXPECT_TRUE(bake.StatusText().empty()); // All invalid stays hidden, even during failure.
+    EXPECT_EQ(FormatLightingProbeState({LightingProbeValidity::NotSaved}, "Cancelled"),
+              "Not saved · Cancelled");
+    EXPECT_EQ(FormatLightingProbeState({LightingProbeValidity::OutOfDate}), "Out of date");
+    EXPECT_EQ(FormatLightingProbeState({LightingProbeValidity::Baked}), "Baked");
+}
 
 TEST_F(LightingClear, ClearsAllReferencesInOneUndoStepAndRestoresOriginalRenderResources) {
     std::array<ecs::EntityHandle, 2> entities;

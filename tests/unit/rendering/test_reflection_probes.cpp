@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cstdio>
 #include <gtest/gtest.h>
 
 using namespace duct;
@@ -162,6 +164,124 @@ TEST(ReflectionProbes, InvalidAuthorVolumeSkipsOnlyItsOwnBakedProbe) {
     ASSERT_TRUE(extracted.IsOk()) << extracted.GetError().Message();
     ASSERT_EQ(extracted.Unwrap().size(), 1U);
     EXPECT_EQ(extracted.Unwrap()[0].sceneEntity, (core::SceneEntityId{0x52, 2}));
+}
+
+TEST(ReflectionProbes, PreviewJoinKeepsCurrentAuthorVolumeAndCannotHideBrokenExplicitAssets) {
+    ecs::World world;
+    resource::AssetRegistry assets;
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    auto data = tests::ReadReflectionProbeFixture("red.ductreflection").Unwrap();
+    const auto resource = resources.RegisterLoaded("/preview/red", std::move(data)).Unwrap();
+    const core::SceneEntityId id{0x441, 1};
+    const auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::SceneId>(entity, scene::SceneId{id}).IsOk());
+    auto& probe = world.AddComponent<scene::ReflectionProbe>(entity).Unwrap().get();
+    probe.priority = 4;
+    probe.blendDistance = .2F;
+    ASSERT_TRUE(
+        world
+            .AddComponent<scene::LocalToWorld>(
+                entity, scene::LocalToWorld{.matrix = math::float4x4::TRS(
+                                                {2, 3, 4}, math::Quat::Identity(), {2, 4, 6})})
+            .IsOk());
+    const std::array preview{scene_renderer::RenderReflectionProbe{
+        .sceneEntity = id,
+        .capturePosition = {90, 90, 90},
+        .priority = -9,
+        .status = scene_renderer::ReflectionProbeStatus::Ready,
+        .resource = resource}};
+    auto result = scene_renderer::ExtractReflectionProbes(world, assets, resources, {}, preview);
+    ASSERT_TRUE(result.IsOk());
+    ASSERT_EQ(result.Unwrap().size(), 1U);
+    const auto& joined = result.Unwrap()[0];
+    EXPECT_EQ(joined.capturePosition, (math::float3{2, 3, 4}));
+    EXPECT_EQ(joined.worldBounds.min, (math::float3{1, 1, 1}));
+    EXPECT_EQ(joined.worldBounds.max, (math::float3{3, 5, 7}));
+    EXPECT_EQ(joined.priority, 4);
+    EXPECT_EQ(joined.resource, resource);
+    EXPECT_EQ(joined.status, scene_renderer::ReflectionProbeStatus::Ready);
+    probe.reflection.assetId = {0x541, 9};
+    EXPECT_TRUE(
+        scene_renderer::ExtractReflectionProbes(world, assets, resources, {}, preview).IsErr());
+    probe.reflection = {};
+    probe.captureOffset = {100, 0, 0};
+    EXPECT_TRUE(scene_renderer::ExtractReflectionProbes(world, assets, resources, {}, preview)
+                    .Unwrap()
+                    .empty());
+    result =
+        scene_renderer::ExtractReflectionProbes(world, assets, resources, std::array{id}, preview);
+    ASSERT_TRUE(result.IsOk());
+    ASSERT_EQ(result.Unwrap().size(), 1U);
+    EXPECT_EQ(result.Unwrap()[0].status, scene_renderer::ReflectionProbeStatus::Invalid);
+}
+
+TEST(ReflectionProbes, ExtractionAndSelectionAcrossProbeAndViewCounts) {
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    resource::AssetRegistry assets;
+    const core::AssetId asset{0x644, 1};
+    const auto handle =
+        resources
+            .RegisterLoaded("/reflection/red",
+                            tests::ReadReflectionProbeFixture("red.ductreflection").Unwrap())
+            .Unwrap();
+    ASSERT_TRUE(
+        assets
+            .RegisterAsset(asset, "/reflection/red",
+                           resource::Traits<resource::ReflectionProbeResource>::GetTypeHash())
+            .IsOk());
+    for (const std::size_t count : {10U, 100U, 1000U}) {
+        ecs::World world;
+        std::vector<core::SceneEntityId> markers;
+        std::vector<scene_renderer::RenderReflectionProbe> preview;
+        for (std::size_t i = 0; i < count; ++i) {
+            const core::SceneEntityId id{0x755, i + 1};
+            const auto entity = world.CreateEntity();
+            ASSERT_TRUE(world.AddComponent<scene::SceneId>(entity, scene::SceneId{id}).IsOk());
+            ASSERT_TRUE(world
+                            .AddComponent<scene::ReflectionProbe>(
+                                entity, scene::ReflectionProbe{.reflection = {.assetId = asset}})
+                            .IsOk());
+            markers.push_back(id);
+            preview.push_back({.sceneEntity = id,
+                               .status = scene_renderer::ReflectionProbeStatus::Ready,
+                               .resource = handle});
+        }
+        std::reverse(markers.begin(), markers.end());
+        std::reverse(preview.begin(), preview.end());
+        for (const bool offered : {false, true})
+            for (const std::size_t views : {1U, 4U}) {
+                std::vector<double> times;
+                for (int sample = 0; sample < 30; ++sample) {
+                    const auto start = std::chrono::steady_clock::now();
+                    for (std::size_t view = 0; view < views; ++view) {
+                        auto extracted = scene_renderer::ExtractReflectionProbes(
+                            world, assets, resources, markers,
+                            offered
+                                ? std::span<const scene_renderer::RenderReflectionProbe>{preview}
+                                : std::span<const scene_renderer::RenderReflectionProbe>{});
+                        ASSERT_TRUE(extracted.IsOk());
+                        ASSERT_EQ(extracted.Unwrap().size(), count);
+                        const auto selected = scene_renderer::SelectViewReflectionProbes(
+                            extracted.Unwrap(), {static_cast<float>(view), 0, 0});
+                        EXPECT_EQ(selected.candidateCount, count);
+                        ASSERT_EQ(selected.probes.size(), 8U);
+                        EXPECT_EQ(selected.probes.front().sceneEntity,
+                                  (core::SceneEntityId{0x755, 1}));
+                        EXPECT_EQ(selected.probes.back().sceneEntity,
+                                  (core::SceneEntityId{0x755, 8}));
+                    }
+                    times.push_back(std::chrono::duration<double, std::milli>(
+                                        std::chrono::steady_clock::now() - start)
+                                        .count());
+                }
+                std::sort(times.begin(), times.end());
+                std::printf("[PROBE_EXTRACTION] probes=%zu preview=%d views=%zu samples=30 "
+                            "medianMs=%.3f p99Ms=%.3f\n",
+                            count, offered, views, times[15], times[29]);
+            }
+    }
 }
 
 // Compile the actual shader selection/parallax code as C++, not a second selector used to

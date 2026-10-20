@@ -1098,18 +1098,22 @@ struct ProductSurface::Impl {
         if (const auto* key = desc.domain->SceneEdit().ActiveInspectorKey()) {
             editingProperty = *key;
         }
-        DUCT_TRY_ASSIGN(auto inspector, InspectorProjection::Project(
-                                            {.sceneWorld = displayedWorld,
-                                             .reflection = desc.domain->Reflection(),
-                                             .frame = desc.frame,
-                                             .uiState = &state.inspector,
-                                             .editingProperty = editingProperty,
-                                             .readOnly = sceneReadOnly,
-                                             .reflectionStatus = [domain = desc.domain](auto id) {
-                                                 return domain->Lighting()
-                                                            ? domain->Lighting()->ProbeText(id)
-                                                            : std::string{"Not baked"};
-                                             }}));
+        DUCT_TRY_ASSIGN(auto inspector,
+                        InspectorProjection::Project(
+                            {.sceneWorld = displayedWorld,
+                             .reflection = desc.domain->Reflection(),
+                             .frame = desc.frame,
+                             .uiState = &state.inspector,
+                             .editingProperty = editingProperty,
+                             .readOnly = sceneReadOnly,
+                             .reflectionStatus =
+                                 [domain = desc.domain](auto id) {
+                                     return domain->Lighting() ? domain->Lighting()->ProbeState(id)
+                                                               : LightingProbeState{};
+                                 },
+                             .lightingActivity = desc.domain->Lighting()
+                                                     ? desc.domain->Lighting()->ActivityText()
+                                                     : std::string{}}));
         next.inspector.emplace(std::move(inspector));
         const auto& assets = desc.domain->ProjectAssets();
         assetUnavailableReason = std::string(assets.Diagnostic());

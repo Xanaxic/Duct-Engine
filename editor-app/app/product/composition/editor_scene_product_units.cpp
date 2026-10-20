@@ -257,8 +257,12 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
             &domain_->SceneEdit().HiddenSceneIds(), &domain_->SceneEdit().LockedSceneIds(),
             previews, domain_->Viewport().IconsVisible(frame.slot), view.cameraPosition);
         const auto selected = domain_->SceneEdit().SelectedSceneIds();
-        const auto* hovered =
-            hoverAllowed ? HitViewportEntityMarker(icons, frame.input.pointerPosition) : nullptr;
+        const ViewportEntityMarker* hovered = nullptr;
+        if (hoverAllowed && !icons.empty()) {
+            DUCT_TRY_ASSIGN(auto inverse, view.viewProjectionMatrix.TryInverse());
+            hovered = HitViewportEntityMarker(icons, frame.input.pointerPosition, inverse,
+                                              frame.imageRect);
+        }
         const auto project = [&](math::float3 point) -> std::optional<dgui::Vec2> {
             const auto clip =
                 view.viewProjectionMatrix * math::float4{point.x, point.y, point.z, 1};

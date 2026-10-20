@@ -15,6 +15,19 @@ auto ReflectionProbePreviewBounds(math::float3 center, const math::float4x4& mat
     const float rw = r * math::Length(w);
     if (!math::IsFinite(clip) || clip.w + rw <= 0)
         return {};
+    // Reject a sphere wholly outside any logical clip plane, including near/far.
+    // Extrema below are only a conservative raster rectangle, never a hit region.
+    const auto outside = [&](math::float4 plane) {
+        return math::Dot(plane, math::float4{center.x, center.y, center.z, 1}) <
+               -r * math::Length(math::float3{plane.x, plane.y, plane.z});
+    };
+    const auto row = [&](std::size_t i) {
+        return math::float4{matrix.m[0][i], matrix.m[1][i], matrix.m[2][i], matrix.m[3][i]};
+    };
+    const auto xPlane = row(0), yPlane = row(1), zPlane = row(2), wPlane = row(3);
+    if (outside(wPlane + xPlane) || outside(wPlane - xPlane) || outside(wPlane + yPlane) ||
+        outside(wPlane - yPlane) || outside(zPlane) || outside(wPlane - zPlane))
+        return {};
     const auto extrema = [&](std::size_t axis, float a) {
         const math::float3 p{matrix.m[0][axis], matrix.m[1][axis], matrix.m[2][axis]};
         const float aa = clip.w * clip.w - rw * rw;
