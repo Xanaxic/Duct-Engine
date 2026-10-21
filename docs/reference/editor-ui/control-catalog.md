@@ -1033,3 +1033,13 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
 - 实体身份状态只有 `Editable`、`Read only`、`Has unknown components`。
   `Editable` 不显示；另两种按文字宽度用 TextSecondary 显示，不画边框和箭头，不提供菜单或切换动作。
 - Reflection Probe 保持 Reflection（只读状态）、Capture Offset、Priority、Blend Distance；大小通过 Transform Scale 编辑。
+
+## Viewport Show：绘制对象与视口范围
+
+Show 命令菜单顺序：Grid、Icons、Reflection Probes、Bounds，选中沿用橙色实心点。
+四项按视口独立、只在内存中保存，不改变场景/Undo。Grid 默认开，其余 Icons/Reflection Probes 默认开、Bounds 默认关。
+Grid 控制解析网格，Profiler 可切换 slot 0；Play 输出不画网格。
+Bounds 为每个选中的非隐藏 MeshRenderer 画世界 AABB（mesh 本地 bounds × LocalToWorld，不合并子级）；
+使用 viewport style.text，线宽与探针框一致，Canvas 最上层不做深度遮挡。Play 不画；Profiler 禁用，
+原因 `Not available in Profiler`，与 Icons 相同。Reflection Probes 在 Profiler 可切换，状态同步 Scene slot 0。
+变换手柄跟随当前工具，选中探针的外框/内框沿用已有规则，不设额外的变换辅助开关。

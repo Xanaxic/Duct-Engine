@@ -221,3 +221,10 @@
   手动保存完成 `Lighting baked` 并记 info（探针数/样本/cube尺寸/耗时）；用户取消 `Lighting bake cancelled`。
   自动完成/取消/过期安静。视口不加烘焙信息。
 - Play/Simulate 不取消作者烘焙，Play world 只消费已发布数据，期间标记隐藏、Bake 禁用。
+
+## 视口 Show
+
+Grid、Icons、Reflection Probes、Bounds 均为每视口的内存设置，不持久化，不改变场景保存状态。
+Grid 默认开，控制解析网格；Bounds 默认关，仅为选中且未隐藏的 MeshRenderer 各画一个世界轴对齐包围盒，
+不合并子级、不改变探针外框/内框。Bounds 用 TextPrimary、与探针框相同的线宽，Canvas 最上层无深度遮挡。
+Play 输出无网格和 Bounds；Profiler 中 Grid/Reflection Probes 控制 slot 0，Icons/Bounds 禁用并提示 `Not available in Profiler`。

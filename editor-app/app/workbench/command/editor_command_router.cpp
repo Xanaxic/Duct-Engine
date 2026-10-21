@@ -488,37 +488,38 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                 return desc_.lighting->ClearBakedLighting();
             },
             false)));
-    DUCT_TRY(registerCommand(
-        {.stableName = "duct.command.view.show.icons", .displayName = "Icons"},
-        std::make_unique<LambdaCommandHandler>(
-            *this,
-            [this](const editor_framework::CommandInvokeContext&) {
-                return Result<CommandAvailability>::Ok(
-                    {.executable = desc_.viewport && !desc_.viewport->PrimaryOnly(),
-                     .reason = desc_.viewport && desc_.viewport->PrimaryOnly()
-                                   ? "Not available in Profiler"
-                                   : ""});
-            },
-            [this](editor_framework::CommandInvokeContext&) {
-                const auto slot = desc_.viewport->DisplayActiveSlot();
-                desc_.viewport->SetIconsVisible(slot, !desc_.viewport->IconsVisible(slot));
-                return Result<void>::Ok();
-            })));
-
-    DUCT_TRY(registerCommand({.stableName = "duct.command.view.show.reflection_probes",
-                              .displayName = "Reflection Probes"},
-                             std::make_unique<LambdaCommandHandler>(
-                                 *this,
-                                 [this](const editor_framework::CommandInvokeContext&) {
-                                     return Result<CommandAvailability>::Ok(
-                                         {.executable = desc_.viewport != nullptr});
-                                 },
-                                 [this](editor_framework::CommandInvokeContext&) {
-                                     const auto slot = desc_.viewport->DisplayActiveSlot();
-                                     desc_.viewport->SetReflectionProbesVisible(
-                                         slot, !desc_.viewport->ReflectionProbesVisible(slot));
-                                     return Result<void>::Ok();
-                                 })));
+    const auto registerShowCommand = [&](std::string_view name, std::string_view label, auto read,
+                                         auto write, bool availableInProfiler) {
+        return registerCommand(
+            {.stableName = name, .displayName = label},
+            std::make_unique<LambdaCommandHandler>(
+                *this,
+                [this, availableInProfiler](const editor_framework::CommandInvokeContext&) {
+                    const bool profiler = desc_.viewport && desc_.viewport->PrimaryOnly();
+                    return Result<CommandAvailability>::Ok(
+                        {.executable = desc_.viewport && (!profiler || availableInProfiler),
+                         .reason =
+                             profiler && !availableInProfiler ? "Not available in Profiler" : ""});
+                },
+                [this, read, write](editor_framework::CommandInvokeContext&) {
+                    const auto slot = desc_.viewport->DisplayActiveSlot();
+                    (desc_.viewport->*write)(slot, !(desc_.viewport->*read)(slot));
+                    return Result<void>::Ok();
+                },
+                true));
+    };
+    DUCT_TRY(registerShowCommand("duct.command.view.show.grid", "Grid",
+                                 &ViewportController::GridVisible,
+                                 &ViewportController::SetGridVisible, true));
+    DUCT_TRY(registerShowCommand("duct.command.view.show.icons", "Icons",
+                                 &ViewportController::IconsVisible,
+                                 &ViewportController::SetIconsVisible, false));
+    DUCT_TRY(registerShowCommand("duct.command.view.show.reflection_probes", "Reflection Probes",
+                                 &ViewportController::ReflectionProbesVisible,
+                                 &ViewportController::SetReflectionProbesVisible, true));
+    DUCT_TRY(registerShowCommand("duct.command.view.show.bounds", "Bounds",
+                                 &ViewportController::BoundsVisible,
+                                 &ViewportController::SetBoundsVisible, false));
 
     const auto registerToolCommand = [&](std::string_view stableName, std::string_view displayName,
                                          std::string_view actionName, ToolId tool) -> Result<void> {

@@ -85,6 +85,10 @@ class ViewportController {
                                                render::IndirectLightingView view) -> Result<void>;
     [[nodiscard]] auto IndirectLightingView(std::size_t slot, bool playWorld) const noexcept
         -> render::IndirectLightingView;
+    [[nodiscard]] auto GridVisible(std::size_t slot) const noexcept -> bool;
+    void SetGridVisible(std::size_t slot, bool visible) noexcept;
+    [[nodiscard]] auto BoundsVisible(std::size_t slot) const noexcept -> bool;
+    void SetBoundsVisible(std::size_t slot, bool visible) noexcept;
     [[nodiscard]] auto IconsVisible(std::size_t slot) const noexcept -> bool;
     void SetIconsVisible(std::size_t slot, bool visible) noexcept;
     [[nodiscard]] auto ReflectionProbesVisible(std::size_t slot) const noexcept -> bool;
@@ -139,6 +143,7 @@ class ViewportController {
         std::optional<ViewportPaneObservation> pane;
         bool hovered = false;
         bool iconsVisible = true;
+        bool boundsVisible = false;
         bool reflectionProbesVisible = true;
         render::IndirectLightingView indirectLightingView = render::IndirectLightingView::Normal;
         render::IndirectLightingView playIndirectLightingView =

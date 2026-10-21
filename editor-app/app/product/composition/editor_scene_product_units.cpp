@@ -9,6 +9,10 @@
 #include "engine/ecs/world.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/render_core/reflection_probe_preview.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
+#include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/scene_world.h"
@@ -184,11 +188,12 @@ namespace {
 
 class SceneViewportOverlay final : public scene_viewport::IOverlay {
   public:
-    SceneViewportOverlay(DomainSession& domain, float deltaSeconds, const profiler::Overlay* stats,
+    SceneViewportOverlay(DomainSession& domain, const app::EngineContext& engine,
+                         float deltaSeconds, const profiler::Overlay* stats,
                          ui_runtime::LayoutScale scale, scene_viewport::Style style,
                          editor_widgets::TooltipStyle tooltip) noexcept
-        : domain_(&domain), deltaSeconds_(deltaSeconds), stats_(stats), scale_(scale),
-          style_(style), tooltip_(tooltip) {}
+        : domain_(&domain), engine_(&engine), deltaSeconds_(deltaSeconds), stats_(stats),
+          scale_(scale), style_(style), tooltip_(tooltip) {}
 
     auto Draw(dgui::Canvas& viewportCanvas, const dgui::Context& context,
               const scene_viewport::OverlayFrame& frame)
@@ -235,6 +240,8 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                                     : ViewportGizmoClaim{};
         if (hoveredMarker && !gizmoClaim.hovered && !gizmoClaim.active)
             DUCT_TRY(DrawMarkerTooltip(viewportCanvas, frame, *hoveredMarker));
+        if (!viewport.PrimaryOnly() && viewport.BoundsVisible(frame.slot))
+            DUCT_TRY(DrawSelectedBounds(viewportCanvas, frame));
         return Result<scene_viewport::OverlayResult>::Ok(scene_viewport::OverlayResult{
             .pointerHovered = gizmoClaim.hovered,
             .pointerActive = gizmoClaim.active,
@@ -274,22 +281,6 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                     .Unwrap();
             return dgui::Vec2{frame.imageRect.min.x + screen.x, frame.imageRect.min.y + screen.y};
         };
-        const auto drawBox = [&](const math::AABB& bounds, dgui::Color color) -> Result<void> {
-            std::array<math::float3, 8> corners;
-            for (unsigned i = 0; i < 8; ++i)
-                corners[i] = {i & 1 ? bounds.max.x : bounds.min.x,
-                              i & 2 ? bounds.max.y : bounds.min.y,
-                              i & 4 ? bounds.max.z : bounds.min.z};
-            for (unsigned i = 0; i < 8; ++i)
-                for (unsigned axis = 1; axis <= 4; axis <<= 1)
-                    if (!(i & axis))
-                        if (auto edge =
-                                ProjectViewportEdge(corners[i], corners[i | axis],
-                                                    view.viewProjectionMatrix, frame.imageRect))
-                            DUCT_TRY(
-                                canvas.AddLine(edge->first, edge->second, color, scale_.Value()));
-            return Result<void>::Ok();
-        };
         auto boxResult = Result<void>::Ok();
         world->GetWorld()
             .ForEachEntityWith<const scene::ReflectionProbe, const scene::LocalToWorld>(
@@ -304,13 +295,15 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                     const auto volume = scene::ComputeReflectionProbeVolume(probe, transform);
                     if (volume.invalid != scene::ReflectionProbeInvalidReason::None)
                         return;
-                    boxResult = drawBox(volume.bounds, style_.accent);
+                    boxResult = DrawBox(canvas, frame, view.viewProjectionMatrix, volume.bounds,
+                                        style_.accent);
                     const math::float3 inset{probe.blendDistance, probe.blendDistance,
                                              probe.blendDistance};
                     const auto lo = volume.bounds.min + inset, hi = volume.bounds.max - inset;
                     if (boxResult.IsOk() && probe.blendDistance > 0 && lo.x < hi.x && lo.y < hi.y &&
                         lo.z < hi.z)
-                        boxResult = drawBox({lo, hi}, style_.textSecondary);
+                        boxResult = DrawBox(canvas, frame, view.viewProjectionMatrix, {lo, hi},
+                                            style_.textSecondary);
                 });
         DUCT_TRY(std::move(boxResult));
         for (const auto& icon : icons) {
@@ -369,6 +362,60 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
         }
         return Result<std::optional<ViewportEntityMarker>>::Ok(hovered ? std::optional{*hovered}
                                                                        : std::nullopt);
+    }
+
+    auto DrawBox(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
+                 const math::float4x4& viewProjection, const math::AABB& bounds, dgui::Color color)
+        -> Result<void> {
+        std::array<math::float3, 8> corners;
+        for (unsigned i = 0; i < 8; ++i)
+            corners[i] = {i & 1 ? bounds.max.x : bounds.min.x, i & 2 ? bounds.max.y : bounds.min.y,
+                          i & 4 ? bounds.max.z : bounds.min.z};
+        for (unsigned i = 0; i < 8; ++i)
+            for (unsigned axis = 1; axis <= 4; axis <<= 1)
+                if (!(i & axis))
+                    if (auto edge = ProjectViewportEdge(corners[i], corners[i | axis],
+                                                        viewProjection, frame.imageRect))
+                        DUCT_TRY(canvas.AddLine(edge->first, edge->second, color, scale_.Value()));
+        return Result<void>::Ok();
+    }
+
+    auto DrawSelectedBounds(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame)
+        -> Result<void> {
+        const auto* world = domain_->SceneWorld();
+        if (!world)
+            return Result<void>::Ok();
+        DUCT_TRY_ASSIGN(const auto size,
+                        ViewportController::MakeRenderSize(
+                            frame.imageRect.Width(), frame.imageRect.Height(), frame.dpiScale));
+        DUCT_TRY_ASSIGN(const auto view, domain_->Viewport().BuildCameraView(frame.slot, size));
+        for (const auto id : domain_->SceneEdit().SelectedSceneIds()) {
+            if (domain_->SceneEdit().HiddenSceneIds().contains(id))
+                continue;
+            const auto entity = world->FindBySceneId(id);
+            if (!entity)
+                continue;
+            const auto* mesh = world->GetWorld().TryGetComponent<scene::MeshRenderer>(*entity);
+            const auto* transform = world->GetWorld().TryGetComponent<scene::LocalToWorld>(*entity);
+            if (!mesh || mesh->meshRef.IsNull() || !transform)
+                continue;
+            auto loaded =
+                scene_renderer::FindLoadedResourceRef(mesh->meshRef, *engine_->assetRegistry,
+                                                      *engine_->resourceRegistry)
+                    .AndThen([&](auto handle) {
+                        return engine_->resourceRegistry->Get<resource::MeshResource>(handle);
+                    });
+            if (loaded.IsErr()) {
+                if (scene_renderer::IsOptionalResourceMissing(loaded.GetError().Code()))
+                    continue;
+                return Result<void>::Err(std::move(loaded).TakeError());
+            }
+            DUCT_TRY(DrawBox(
+                canvas, frame, view.viewProjectionMatrix,
+                math::TransformAABB(transform->matrix, loaded.Unwrap().get().GetBoundingBox()),
+                style_.text));
+        }
+        return Result<void>::Ok();
     }
 
     auto DrawProbeOutline(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
@@ -463,6 +510,7 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
         return Result<void>::Ok();
     }
     DomainSession* domain_ = nullptr;
+    const app::EngineContext* engine_ = nullptr;
     float deltaSeconds_ = 0.0F;
     const profiler::Overlay* stats_ = nullptr;
     ui_runtime::LayoutScale scale_;
@@ -537,6 +585,14 @@ auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
     DUCT_TRY_ASSIGN(auto iconsCommand,
                     desc.domain->Commands().Find("duct.command.view.show.icons"));
     DUCT_TRY_ASSIGN(auto iconsAvailability, desc.domain->Commands().CanExecute(iconsCommand, {}));
+    DUCT_TRY_ASSIGN(auto gridCommand, desc.domain->Commands().Find("duct.command.view.show.grid"));
+    DUCT_TRY_ASSIGN(auto gridAvailability, desc.domain->Commands().CanExecute(gridCommand, {}));
+    scene.viewport.gridControlEnabled = gridAvailability.executable;
+    DUCT_TRY_ASSIGN(auto boundsCommand,
+                    desc.domain->Commands().Find("duct.command.view.show.bounds"));
+    DUCT_TRY_ASSIGN(auto boundsAvailability, desc.domain->Commands().CanExecute(boundsCommand, {}));
+    scene.viewport.boundsControlEnabled = boundsAvailability.executable;
+    scene.viewport.boundsDisabledReason = boundsAvailability.reason;
     scene.viewport.iconsControlEnabled = iconsAvailability.executable;
     scene.viewport.iconsDisabledReason = iconsAvailability.reason;
     DUCT_TRY_ASSIGN(auto previewsCommand,
@@ -545,6 +601,8 @@ auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
                     desc.domain->Commands().CanExecute(previewsCommand, {}));
     scene.viewport.reflectionProbesControlEnabled = previewsAvailability.executable;
     for (std::size_t slot = 0; slot < kViewportSlotCount; ++slot) {
+        scene.viewport.gridVisible[slot] = desc.domain->Viewport().GridVisible(slot);
+        scene.viewport.boundsVisible[slot] = desc.domain->Viewport().BoundsVisible(slot);
         scene.viewport.iconsVisible[slot] = desc.domain->Viewport().IconsVisible(slot);
         scene.viewport.reflectionProbesVisible[slot] =
             desc.domain->Viewport().ReflectionProbesVisible(slot);
@@ -553,6 +611,7 @@ auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
     std::copy(scene.textures.begin(), scene.textures.end(), textures.begin());
     SceneViewportOverlay overlay{
         *desc.domain,
+        *desc.engine,
         desc.frameDeltaSeconds,
         desc.statsOverlay,
         desc.uiScale,

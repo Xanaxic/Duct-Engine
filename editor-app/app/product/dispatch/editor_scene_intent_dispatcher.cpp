@@ -38,6 +38,22 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
         return Result<void>::Ok();
     auto next = viewport;
     for (const auto& intent : intents) {
+        if (const auto* grid = std::get_if<scene_viewport::SetGridVisibleIntent>(&intent)) {
+            if (grid->slot >= next.ViewCount())
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Grid requires a visible viewport slot",
+                                         ErrorSubsystem::Editor);
+            next.SetGridVisible(grid->slot, grid->visible);
+            continue;
+        }
+        if (const auto* bounds = std::get_if<scene_viewport::SetBoundsVisibleIntent>(&intent)) {
+            if (next.PrimaryOnly() || bounds->slot >= next.ViewCount())
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Bounds requires a visible Scene slot",
+                                         ErrorSubsystem::Editor);
+            next.SetBoundsVisible(bounds->slot, bounds->visible);
+            continue;
+        }
         if (const auto* icons = std::get_if<scene_viewport::SetIconsVisibleIntent>(&intent)) {
             if (next.PrimaryOnly() || icons->slot >= next.ViewCount())
                 return Result<void>::Err(ErrorCode::InvalidData,

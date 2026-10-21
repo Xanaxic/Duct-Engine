@@ -57,9 +57,14 @@ struct Model {
     bool layoutControlEnabled = true;
     bool splitLayoutControlEnabled = true;
     bool wireframeAvailable = false;
+    bool gridControlEnabled = false;
+    bool boundsControlEnabled = false;
     bool iconsControlEnabled = false;
     bool reflectionProbesControlEnabled = false;
     std::string_view iconsDisabledReason{};
+    std::string_view boundsDisabledReason{};
+    std::array<bool, 4> gridVisible{true, true, true, true};
+    std::array<bool, 4> boundsVisible{false, false, false, false};
     std::array<bool, 4> iconsVisible{true, true, true, true};
     std::array<bool, 4> reflectionProbesVisible{true, true, true, true};
 };
@@ -131,6 +136,15 @@ struct SetRenderModeIntent {
     RenderMode renderMode = RenderMode::Lit;
 };
 
+struct SetGridVisibleIntent {
+    std::size_t slot = 0;
+    bool visible = true;
+};
+struct SetBoundsVisibleIntent {
+    std::size_t slot = 0;
+    bool visible = false;
+};
+
 struct SetIconsVisibleIntent {
     std::size_t slot = 0;
     bool visible = true;
@@ -149,9 +163,10 @@ struct DropAssetIntoSceneIntent {
     std::size_t slot = 0;
 };
 
-using Intent = std::variant<SetLayoutIntent, SetProjectionIntent, SetRenderModeIntent,
-                            DropAssetIntoSceneIntent, ResizeSplitterIntent, SetIconsVisibleIntent,
-                            SetReflectionProbesVisibleIntent>;
+using Intent =
+    std::variant<SetLayoutIntent, SetProjectionIntent, SetRenderModeIntent,
+                 DropAssetIntoSceneIntent, ResizeSplitterIntent, SetIconsVisibleIntent,
+                 SetReflectionProbesVisibleIntent, SetGridVisibleIntent, SetBoundsVisibleIntent>;
 
 struct Desc {
     Layout layout{};

@@ -108,6 +108,10 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
     DUCT_TRY_ASSIGN(auto tree, BuildCommandMenu(entries, commands, bindings, invokeContext));
     for (auto& level : tree.childLevels) {
         for (auto& item : level) {
+            if (item.id == "duct.command.view.show.grid")
+                item.checked = model.viewportGrid;
+            if (item.id == "duct.command.view.show.bounds")
+                item.checked = model.viewportBounds;
             if (item.id == "duct.command.view.show.icons")
                 item.checked = model.viewportIcons;
             if (item.id == "duct.command.view.show.reflection_probes")

@@ -1417,6 +1417,10 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     menuModel.autoBake = !desc.domain->Lighting() || desc.domain->Lighting()->AutoBake();
     menuModel.reflectionProbes = desc.domain->Viewport().ReflectionProbesVisible(
         desc.domain->Viewport().DisplayActiveSlot());
+    menuModel.viewportGrid =
+        desc.domain->Viewport().GridVisible(desc.domain->Viewport().DisplayActiveSlot());
+    menuModel.viewportBounds =
+        desc.domain->Viewport().BoundsVisible(desc.domain->Viewport().DisplayActiveSlot());
     menuModel.viewportIcons =
         desc.domain->Viewport().IconsVisible(desc.domain->Viewport().DisplayActiveSlot());
     for (const auto& chip : chromeInteractions.menus) {

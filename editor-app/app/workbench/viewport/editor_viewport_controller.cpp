@@ -28,6 +28,23 @@ constexpr float kSelectionOutlineOccludedAlpha = 0.42F;
 
 } // namespace
 
+auto ViewportController::GridVisible(std::size_t slot) const noexcept -> bool {
+    DUCT_ASSERT(slot < views_.size(), "Viewport grid slot must exist");
+    return views_[slot].gridConfig.visible;
+}
+void ViewportController::SetGridVisible(std::size_t slot, bool visible) noexcept {
+    DUCT_ASSERT(slot < views_.size(), "Viewport grid slot must exist");
+    views_[slot].gridConfig.visible = visible;
+}
+auto ViewportController::BoundsVisible(std::size_t slot) const noexcept -> bool {
+    DUCT_ASSERT(slot < views_.size(), "Viewport bounds slot must exist");
+    return views_[slot].boundsVisible;
+}
+void ViewportController::SetBoundsVisible(std::size_t slot, bool visible) noexcept {
+    DUCT_ASSERT(slot < views_.size(), "Viewport bounds slot must exist");
+    views_[slot].boundsVisible = visible;
+}
+
 auto ViewportController::IconsVisible(std::size_t slot) const noexcept -> bool {
     DUCT_ASSERT(slot < views_.size(), "Viewport icon slot must exist");
     return views_[slot].iconsVisible;

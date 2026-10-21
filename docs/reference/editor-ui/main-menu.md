@@ -144,7 +144,8 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | Shading ▸ Lit / Unlit / Wireframe | | ○ | |
 | Show ▸ Icons | | ✓ | `duct.command.view.show.icons`；当前 Scene 视图会话开关，默认开启，不写场景/工作区；Profiler 禁用原因为 `Not available in Profiler` |
 | Show ▸ Reflection Probes | | ✓ | `duct.command.view.show.reflection_probes`；独立于 Icons，当前视图会话开关，默认开启；Profiler 可执行且作用于 slot 0，切回 Scene 保留状态；不写场景/工作区、不产生撤销或 dirty；控制所有镜面/金属占位探针球及其名称、轮廓和 tooltip，选中盒线不受影响；关闭后不可视口拾取；Play/Wireframe/AO Only/捕获不显示且不回退图标 |
-| Show ▸ Grid / Gizmos / Bounds | | ○ | |
+| Show ▸ Grid | | ● | 当前视口网格，默认开；Profiler 为 slot 0 |
+| Show ▸ Bounds | | ● | 当前视口选中 mesh 的世界 AABB，默认关；Profiler 禁用 |
 | — | | | |
 | Fullscreen Viewport | Shift+Space | ○ | |
 
@@ -280,3 +281,13 @@ File 的导入行提交 ImportAssetIntent，由 ProductSurface 进入 AssetBrows
 | Clear Baked | ✓ 清空本场景全部探针引用，可撤销，不删除资产 | duct.command.scene.lighting.clear |
 
 可用条件、逐字禁用原因和关联/撤销规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。
+
+### Show 开关的作用范围
+
+顺序为 Grid、Icons、Reflection Probes、Bounds。四项均为真正命令，菜单状态反映当前视口；
+只保存在内存中，不写项目/布局设置，不产生 Undo 或场景未保存状态。
+Grid 控制 AnalyticGridPass，Play 输出仍无网格；Profiler 可切换 slot 0。
+Bounds 对每个选中的可见 MeshRenderer 各画一个世界 AABB（不合并子级），使用 TextPrimary、与探针框相同的线宽，
+Canvas 最上层、不做深度遮挡；Play 不画。Profiler 的 Bounds/Icons 均禁用，原因 `Not available in Profiler`。
+Reflection Probes 在 Profiler 可切换 slot 0，切回 Scene 保留该状态。
+不设独立的变换辅助开关：变换手柄由当前工具控制，探针框只在选中时出现，没有独立的控制对象。

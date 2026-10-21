@@ -347,7 +347,7 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
         preparedGrids = std::move(grids).Unwrap();
         if (!observeTarget.empty()) {
             const auto target = dguiFrame.Unwrap().ObservedSemanticTarget();
-            ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
+            ASSERT_TRUE(target.IsOk()) << observeTarget << ": " << target.GetError().Message();
             observedTarget = target.Unwrap().logicalRect;
         }
         ASSERT_TRUE(dguiFrame.Unwrap().End().IsOk());
@@ -704,6 +704,33 @@ TEST_F(EditorPlayInputHarness, BakeRequiresStopPlayForASavedSceneWithProbes) {
     ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
     ApplySessionBoundary();
     EXPECT_TRUE(workbench.Domain().BakeAvailability().executable);
+}
+
+TEST_F(EditorPlayInputHarness, PlayOutputHidesEnabledGridAndSelectedMeshBounds) {
+    AddGameCamera();
+    RunFrame(true);
+    auto& domain = workbench.Domain();
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    ASSERT_TRUE(domain.SceneEdit().CreateBox().IsOk());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    domain.Viewport().SetBoundsVisible(0, true);
+    domain.Viewport().SetGridVisible(0, true);
+    RunFrame(true);
+    Enter(PlayMode::Play);
+    ASSERT_FALSE(HasFatalFailure());
+    RunFrame(true);
+    ASSERT_EQ(preparedGrids.size(), 1U);
+    EXPECT_FALSE(preparedGrids.front().config.visible);
+    const auto withBounds = ImGui::GetDrawData()->TotalVtxCount;
+    domain.Viewport().SetBoundsVisible(0, false);
+    RunFrame(true);
+    EXPECT_EQ(ImGui::GetDrawData()->TotalVtxCount, withBounds);
+    EXPECT_TRUE(domain.Viewport().GridVisible(0));
+    ASSERT_TRUE(workbench.RequestPlayMode(engine, PlayMode::Edit).IsOk());
+    ApplySessionBoundary();
+    RunFrame(true);
+    ASSERT_EQ(preparedGrids.size(), 1U);
+    EXPECT_TRUE(preparedGrids.front().config.visible);
 }
 
 TEST_F(EditorPlayInputHarness, ProfilerPassNameClickReachesStatisticsThroughProductInput) {
@@ -2818,7 +2845,7 @@ class EditorCommandMenusTest : public EditorProductPathTest {
         ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
         if (!observeTarget.empty()) {
             auto target = frame.Unwrap().ObservedSemanticTarget();
-            ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
+            ASSERT_TRUE(target.IsOk()) << observeTarget << ": " << target.GetError().Message();
             observedTarget = target.Unwrap().logicalRect;
         }
         ASSERT_TRUE(frame.Unwrap().End().IsOk());
@@ -3107,6 +3134,119 @@ TEST_F(EditorCommandMenusTest, ProfilerPreviewSwitchUsesPrimarySlotAndRestoresIt
     RunProductFrame();
     EXPECT_FALSE(domain.Viewport().ReflectionProbesVisible(0));
     EXPECT_EQ(domain.EditContext().commandStack.IsDirty(), dirty);
+}
+
+TEST_F(EditorCommandMenusTest, ShowGridMenuControlsEachViewportWithoutEditingTheScene) {
+    viewportTextureAvailable = true;
+    RunProductFrame();
+    ClickProductTarget("editor.scene_viewport.layout");
+    ClickProductTarget("editor.scene_viewport.layout.popup.option.Four");
+    const auto source = domain.EditContext().commandStack.SourceEditSequence();
+    const auto undo = domain.EditContext().commandStack.GetUndoCursor();
+    const bool dirty = domain.EditContext().commandStack.IsDirty();
+    domain.Viewport().AcknowledgePersistenceWrite();
+    RunProductFrame();
+    for (const auto slot : {1U, 2U}) {
+        const auto pane = domain.Viewport().Pane(slot)->geometry.imageRect;
+        ImGui::GetIO().AddMousePosEvent((pane.min.x + pane.max.x) * 0.5F,
+                                        (pane.min.y + pane.max.y) * 0.5F);
+        RunProductFrame();
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        RunProductFrame();
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        RunProductFrame();
+        ASSERT_EQ(domain.Viewport().State().activeSlot, slot);
+        domain.Viewport().AcknowledgePersistenceWrite();
+        const auto base = "editor.scene_viewport.show." + std::to_string(slot);
+        ClickProductTarget(base);
+        ClickProductTarget(base + ".popup.item.grid");
+        EXPECT_FALSE(domain.Viewport().PersistenceDirty());
+    }
+    for (std::size_t slot = 0; slot < 4; ++slot) {
+        const bool expected = slot == 0 || slot == 3;
+        EXPECT_EQ(domain.Viewport().GridVisible(slot), expected);
+        auto config = domain.Viewport().BuildAnalyticGridOverlayConfig(slot, fixture.theme);
+        ASSERT_TRUE(config.IsOk());
+        EXPECT_EQ(config.Unwrap().visible, expected);
+    }
+    EXPECT_FALSE(domain.Viewport().PersistenceDirty());
+    EXPECT_EQ(domain.EditContext().commandStack.SourceEditSequence(), source);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), undo);
+    EXPECT_EQ(domain.EditContext().commandStack.IsDirty(), dirty);
+    EXPECT_TRUE(domain.Commands().Find("duct.command.view.show.gizmos").IsErr());
+    ClickProductTarget("editor.global_toolbar.workspace.profiler");
+    domain.Viewport().SetPrimaryOnly(true);
+    RunProductFrame();
+    for (const auto name : {"duct.command.view.show.icons", "duct.command.view.show.bounds"}) {
+        const auto command = domain.Commands().Find(name).Unwrap();
+        const auto availability = domain.Commands().CanExecute(command, {}).Unwrap();
+        EXPECT_FALSE(availability.executable);
+        EXPECT_EQ(availability.reason, "Not available in Profiler");
+    }
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.grid");
+    EXPECT_FALSE(domain.Viewport().GridVisible(0));
+    ClickProductTarget("editor.global_toolbar.workspace.scene");
+    domain.Viewport().SetPrimaryOnly(false);
+    RunProductFrame();
+    EXPECT_FALSE(domain.Viewport().GridVisible(0));
+}
+
+TEST_F(EditorCommandMenusTest, BoundsDrawsEachVisibleSelectedMeshInWorldSpace) {
+    viewportTextureAvailable = true;
+    const auto a = SpawnContextBox({-1, .8F, 0}, "Left mesh");
+    const auto b = SpawnContextBox({1, .8F, 0}, "Right mesh");
+    const auto probe = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTransform(probe, {.position = {0, .8F, -1}}).IsOk());
+    scene::ComputeWorldTransforms transforms(world);
+    transforms.OnUpdate();
+    SelectContextEntities(std::array{a, b, probe});
+    domain.Viewport().SetReflectionProbesVisible(0, false);
+    const auto undo = domain.EditContext().commandStack.GetUndoCursor();
+    RunProductFrame();
+    EXPECT_FALSE(domain.Viewport().BoundsVisible(0));
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.bounds");
+    EXPECT_TRUE(domain.Viewport().BoundsVisible(0));
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), undo);
+    for (const auto [yaw, pitch] : {std::pair{-.2F, .05F}, std::pair{.15F, -.1F}}) {
+        auto camera = domain.Viewport().Camera(0);
+        camera.position = {0, 1, 12};
+        camera.yawRadians = yaw;
+        camera.pitchRadians = pitch;
+        ASSERT_TRUE(domain.Viewport().SetCamera(0, camera).IsOk());
+        RunProductFrame();
+        HoverProductTarget("editor.scene_viewport.layout");
+        const auto* native = ImGui::GetCurrentContext()->HoveredWindow;
+        ASSERT_NE(native, nullptr);
+        const auto text = dgui::PackColor(
+            fixture.theme.Current()
+                ->colors[static_cast<std::size_t>(ui_theme::ColorRole::TextPrimary)]);
+        for (const float center : {-1.0F, 1.0F})
+            for (unsigned i = 0; i < 8; ++i) {
+                const auto expected = ContextPointer(
+                    {center + (i & 1 ? .5F : -.5F), i & 2 ? 1.3F : .3F, i & 4 ? .5F : -.5F});
+                bool drawn = false;
+                for (const auto& vertex : native->DrawList->VtxBuffer)
+                    if (vertex.col == text && std::abs(vertex.pos.x - expected.x) < 2 &&
+                        std::abs(vertex.pos.y - expected.y) < 2)
+                        drawn = true;
+                EXPECT_TRUE(drawn)
+                    << "Missing mesh AABB corner at " << expected.x << ", " << expected.y;
+            }
+    }
+    SelectContextEntities(std::array{a});
+    EXPECT_TRUE(domain.BeginFrame(engine).IsOk());
+    ASSERT_TRUE(domain.SceneEdit().Hide().IsOk());
+    EXPECT_TRUE(domain.EndFrame().IsOk());
+    // A hidden mesh selected from the hierarchy and a probe must not create mesh Bounds geometry.
+    SelectContextEntities(std::array{a, probe});
+    RunProductFrame();
+    const auto withBounds = ImGui::GetDrawData()->TotalVtxCount;
+    domain.Viewport().SetBoundsVisible(0, false);
+    RunProductFrame();
+    EXPECT_EQ(ImGui::GetDrawData()->TotalVtxCount, withBounds);
 }
 
 TEST_F(EditorCommandMenusTest, LightIconAndDirectionArrowTrackTheRenderedWorldAnchor) {

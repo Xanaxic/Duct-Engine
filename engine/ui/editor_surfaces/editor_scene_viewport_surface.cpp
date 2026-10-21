@@ -265,8 +265,10 @@ struct DrawContext {
             }
             continue;
         }
-        if (index == 2 && (context.desc.model.iconsControlEnabled ||
-                           context.desc.model.reflectionProbesControlEnabled)) {
+        if (index == 2 &&
+            (context.desc.model.iconsControlEnabled ||
+             context.desc.model.reflectionProbesControlEnabled ||
+             context.desc.model.gridControlEnabled || context.desc.model.boundsControlEnabled)) {
             const std::string id = "editor.scene_viewport.show." +
                                    std::string(context.desc.model.cells[slot].stableId);
             const std::string popupId = id + ".popup";
@@ -284,6 +286,10 @@ struct DrawContext {
                                  .disabled = !context.desc.interactionEnabled,
                                  .scale = context.desc.uiScale}));
             const std::array items{
+                editor_widgets::CommandMenuItem{.id = "grid",
+                                                .label = "Grid",
+                                                .disabled = !context.desc.model.gridControlEnabled,
+                                                .checked = context.desc.model.gridVisible[slot]},
                 editor_widgets::CommandMenuItem{.id = "icons",
                                                 .label = "Icons",
                                                 .disabledReason =
@@ -293,7 +299,14 @@ struct DrawContext {
                 editor_widgets::CommandMenuItem{
                     .id = "reflection_probes",
                     .label = "Reflection Probes",
-                    .checked = context.desc.model.reflectionProbesVisible[slot]}};
+                    .disabled = !context.desc.model.reflectionProbesControlEnabled,
+                    .checked = context.desc.model.reflectionProbesVisible[slot]},
+                editor_widgets::CommandMenuItem{
+                    .id = "bounds",
+                    .label = "Bounds",
+                    .disabledReason = context.desc.model.boundsDisabledReason,
+                    .disabled = !context.desc.model.boundsControlEnabled,
+                    .checked = context.desc.model.boundsVisible[slot]}};
             DUCT_TRY_ASSIGN(auto menu,
                             editor_widgets::CommandMenu(
                                 context.desc.context, context.canvas,
@@ -303,6 +316,12 @@ struct DrawContext {
                                  .openRequested = trigger.clicked && !open,
                                  .interactionEnabled = context.desc.interactionEnabled,
                                  .region = editor_widgets::CommandMenuRegion::Viewport}));
+            if (menu.activatedId == "grid")
+                context.result.intents.emplace_back(
+                    SetGridVisibleIntent{slot, !context.desc.model.gridVisible[slot]});
+            if (menu.activatedId == "bounds")
+                context.result.intents.emplace_back(
+                    SetBoundsVisibleIntent{slot, !context.desc.model.boundsVisible[slot]});
             if (menu.activatedId == "icons")
                 context.result.intents.emplace_back(
                     SetIconsVisibleIntent{slot, !context.desc.model.iconsVisible[slot]});

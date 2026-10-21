@@ -203,11 +203,10 @@ constexpr Description kShadingItems[]{
     {"Wireframe", "duct.command.view.shading.wireframe", true},
 };
 constexpr Description kShowItems[]{
-    {"Grid", "duct.command.view.show.grid", true},
-    {"Gizmos", "duct.command.view.show.gizmos", true},
+    {"Grid", "duct.command.view.show.grid"},
     {"Icons", "duct.command.view.show.icons", false},
     {"Reflection Probes", "duct.command.view.show.reflection_probes", false},
-    {"Bounds", "duct.command.view.show.bounds", true},
+    {"Bounds", "duct.command.view.show.bounds"},
 };
 constexpr Description kToolGroup{"Tool", {}, false, kToolItems};
 constexpr Description kViewMenuEntries[]{
