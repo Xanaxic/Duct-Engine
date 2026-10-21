@@ -71,8 +71,11 @@ auto Compress(const DirectX::Image& source, resource::TextureFormat format)
             ErrorSubsystem::Tooling);
     }
     DirectX::ScratchImage encoded;
-    const auto hr = DirectX::Compress(source, NativeFormat(format), DirectX::TEX_COMPRESS_DEFAULT,
-                                      0.5F, encoded);
+    const auto flags = (format == resource::TextureFormat::BC7_UNorm ||
+                        format == resource::TextureFormat::BC7_SRGB)
+                           ? DirectX::TEX_COMPRESS_BC7_QUICK
+                           : DirectX::TEX_COMPRESS_DEFAULT;
+    const auto hr = DirectX::Compress(source, NativeFormat(format), flags, 0.5F, encoded);
     if (FAILED(hr)) {
         return Result<std::vector<std::byte>>::Err(
             Error{ErrorCode::BackendFailure, "DirectXTex CPU texture compression failed",

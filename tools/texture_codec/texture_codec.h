@@ -12,9 +12,10 @@
 
 namespace duct::texture_codec {
 
-// Part of artifact identity: CPU default quality, alpha threshold 0.5, no internal threads.
+// Part of artifact identity: BC7 QUICK, other formats DEFAULT; alpha threshold 0.5, no internal
+// threads.
 inline constexpr std::string_view kEncoderProfile =
-    "directxtex.2026-05-07.cpu.default.threshold0.5.serial";
+    "directxtex.2026-05-07.cpu.bc7quick.threshold0.5.serial";
 
 struct ImageView {
     std::uint32_t width = 0;

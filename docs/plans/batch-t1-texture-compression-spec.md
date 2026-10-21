@@ -328,7 +328,7 @@ ambientStrength=0.12（`tests/integration/rendering/test_gpu_real_model_e2e.cpp:
 | 编号 | 已批准的合同 |
 |---|---|
 | **T-D01** | vcpkg baseline `8cc2c328d01d27914329cfc097abace97310bf39` 的 DirectXTex **2026-05-07**，`default-features=false`，只用 CPU API。允许 OpenMP 构建依赖；禁止 `TEX_COMPRESS_PARALLEL`，并行由 shared jobs 按 face/mip 分派。SDK 类型仅留在编码/解码实现文件，不进入 RHI/resource 公共头。 |
-| **T-D02** | 渐进预览保持 RGBA16F；最终发布时只编码一次 BC6H UF16。≤10 s 从请求接受到最终写入并采用，分列 capture / filter / encode / commit。 |
+| **T-D02** | 材质 BC7 UNorm / sRGB 唯一档为 QUICK。参考测量：Release、16 个 worker、Sponza 完整 cook，DEFAULT 1125 s / QUICK 56 s；mip0 RGB PSNR 42.77 / 38.93 dB。否决 DEFAULT：导入时间过长。渐进预览保持 RGBA16F；最终发布时只编码一次 BC6H UF16。≤10 s 从请求接受到最终写入并采用，分列 capture / filter / encode / commit。 |
 | **T-D03** | 缺所需格式能力时只拒绝该资产，错误包含格式、用途、资产，不全局拒绝启动。顶层尺寸非 4 倍数的材质纹理保留新格式 RGBA8，并输出一条导入警告。 |
 | **T-D04** | DTEX v3 / DENV v2 / DRFL v2；每个 blob 记录自身格式，布局由格式推导。旧版本明确要求重新导入/生成，不留旧 reader、转换器或迁移层。 |
 | **T-D05** | §1.4 的未压缩例外保持。Normal 先归一化再存 XY；负 Z / 越界 texel 不拒绝，警告报告数量。shader 先重建 Z，再 normalScale，再归一化；解码分支来自实际资源格式。 |
@@ -340,7 +340,7 @@ ambientStrength=0.12（`tests/integration/rendering/test_gpu_real_model_e2e.cpp:
 编解码统一入口为 `tools/texture_codec/` / `duct_texture_codec`，仅其 `.cpp` 调用 DirectXTex。
 依赖向 core/resource，不允许 engine 反向依赖；当前消费者是材质导入、后台纹理缩略图和 BC GPU
 fixture；环境生成与反射发布后续复用。材质 importer 在自己的 shared jobs 中按 image/mip 编码，
-CLI 只拥有一份 Duct jobs，不在 SDK 内启用并行。编码 profile 固定 CPU DEFAULT / threshold=0.5，
+CLI 只拥有一份 Duct jobs，不在 SDK 内启用并行。编码 profile 固定 BC7 QUICK、其余格式 DEFAULT / threshold=0.5，
 输入先生成完整语义 mip；BC5 mip0 也归一化，负 Z / XY 超单位圆仅计数警告。
 
 
@@ -359,7 +359,8 @@ codec 的 Windows/Linux 各 288/288 重复编码一致，跨平台 288/288 一�
 配对表见 [Sponza 基线](../reference/rendering/sponza-gpu-baseline.md#t1-材质纹理压缩对照2026-10-21release)。
 双后端同机位前后图、命令、原始数据与逐项测试修改理由在
 `build/verification/t1-texture-compression/slice2/verification.md`；产物未入库。Linux 另对四个
-受影响实现做 GCC C++20 严格语法检查，未做全引擎/GPU 验收。片 3 仍待用户确认接线方案。
+受影响实现做 GCC C++20 严格语法检查，未做全引擎/GPU 验收。片 3 接线已按用户裁定：Python 生成全 RGBA16F DENV2 到 build，现有 importer 压缩 env/prefilter，保留 irradiance，再写最终 meta。
+材质档位裁定已落实：QUICK 唯一档、profile 已换代；两个预 cook 测量入口已删除。193 项相关 CPU、双后端各 18 项 GPU 复验通过；BC7 两格式 Windows/Linux 各 72/72 重复及跨平台字节一致。最终本地 Sponza 已重 cook；17 号挂布双后端 DEFAULT/QUICK 特写供用户验收，记录仍在片 2 verification。
 实施同步 CODEBASE_REALITY、资源合同、R3 D10 与上级 T1 顺序；每片交付最后一行记录“摩擦/缺口”。
 
 ## 6. 来源与本轮证据
@@ -404,4 +405,4 @@ codec 的 Windows/Linux 各 288/288 重复编码一致，跨平台 288/288 一�
 - **S23** [D3D12 OPTIONS8：顶层 BC 尺寸对齐](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options8)。
 - **S24** [Poly Haven kiara_1_dawn](https://polyhaven.com/a/kiara_1_dawn)；[官方 asset info](https://api.polyhaven.com/info/kiara_1_dawn)。
 
-摩擦/缺口：片 2 DEFAULT CPU cook 约 20 分钟，Vulkan 部分尾延迟上升；片 4 的 Release BC6H 吞吐、完整发布 ≤10 s 与质量验收尚待实施。不再将物理太阳分割作为 T1 前置。
+摩擦/缺口：同一源图仍按输出资产重复编码（15/16 MR、17/18/19 MR），纹理共享身份另议；环境卷积仍在 Python，未来编辑器 HDR 导入需迁至 C++；片 4 的 Release BC6H 吞吐、完整发布 ≤10 s 与质量验收尚待实施。不再将物理太阳分割作为 T1 前置。

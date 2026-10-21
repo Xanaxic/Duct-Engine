@@ -28,6 +28,6 @@ standards:
 调用方保留 shared jobs 分派、取消和产物发布职责。CPU API 失败返回带 HRESULT 的 Result。
 
 DirectXTex 固定为 2026-05-07，仅本模块 `.cpp` 包含和调用 SDK；公共头仅用 Duct/标准库类型。
-profile 为 CPU DEFAULT quality、alpha threshold 0.5、串行 SDK 调用，不启用
+profile 为 BC7 QUICK（UNorm / sRGB），其余格式 CPU DEFAULT quality、alpha threshold 0.5、串行 SDK 调用，不启用
 `TEX_COMPRESS_PARALLEL`。`kEncoderProfile` 由 importer 加入 artifact profile；修改编码参数必须
 改变该身份。块布局使用 resource 的格式定义，不维护第二份块尺寸表。

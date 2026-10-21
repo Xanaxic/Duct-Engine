@@ -514,7 +514,7 @@ Application 真实入口、Sponza/环境资源、FOV45°、near=.1、far=1000、
 1080p / 1440p / 4K、双后端共 12 次，均成功。采样期间无并发构建、cook 或测试。
 
 槽格式为 BaseColor/Emissive BC7 sRGB、Normal BC5、MR/Occlusion BC7 UNorm，先生成语义 mip
-再编码；DirectXTex 2026-05-07 CPU DEFAULT、threshold 0.5，每次 SDK 调用串行，由 Duct shared
+再编码；该次历史测量使用 DirectXTex 2026-05-07 CPU DEFAULT、threshold 0.5，每次 SDK 调用串行，由 Duct shared
 jobs 按 image/mip 调度。完整 cook 约 19 分 48 秒，未降低质量。
 
 | 体积口径 | 压缩前 bytes | 压缩后 bytes | 变化 |
@@ -544,3 +544,6 @@ GPU timestamp 毫秒，单元格为**压缩前 / 后**。P50/P99 为 nearest-ran
 完整记录、测试修改理由、原始 CSV 和图片在
 `build/verification/t1-texture-compression/slice2/verification.md`；最终数据只取其 `paired-final/`，
 图片在 `comparison/{before,after}/{vulkan,d3d12}/Sponza.png`。Sponza cook 和图片均不入库。
+
+当前材质 BC7 UNorm / sRGB 已统一采用 QUICK，DEFAULT 因导入时间过长被否决。
+基准与 RealModelComparison 均只从源导入，不再接受预 cook 产物入口；上述历史数值不重新标作 QUICK 数据。
