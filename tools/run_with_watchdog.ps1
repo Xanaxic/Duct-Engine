@@ -217,6 +217,8 @@ if ([string]::IsNullOrWhiteSpace($LogDirectory)) {
     $LogDirectory = Join-Path $repoRoot 'build\watchdog-logs'
 }
 
+# PowerShell's location can differ from the process directory used by .NET APIs.
+$LogDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LogDirectory)
 New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
 
 $commandPath = $Command[0]
@@ -281,6 +283,7 @@ $stderrWriter.AutoFlush = $true
 
 $processInfo = [System.Diagnostics.ProcessStartInfo]::new()
 $processInfo.FileName = $filePath
+$processInfo.WorkingDirectory = (Get-Location).ProviderPath
 foreach ($argument in $processArgs) {
     [void]$processInfo.ArgumentList.Add($argument)
 }

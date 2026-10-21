@@ -47,6 +47,9 @@ git pull
 .\tools\run_with_watchdog.ps1 -- .\tools\with_msvc_env.ps1 ctest --preset debug-msvc-ninja-no-benchmark --output-on-failure
 ```
 
+The watchdog runs its child command in the current PowerShell directory. Relative `-LogDirectory`
+paths are also resolved there, even when the shell's process working directory differs.
+
 The direct importer smoke is useful after dependency or CMake changes:
 
 ```powershell

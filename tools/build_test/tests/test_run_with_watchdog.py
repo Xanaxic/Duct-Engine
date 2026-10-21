@@ -107,6 +107,42 @@ def _watchdog_command(shell: str, log_directory: Path, child_command: str) -> st
     )
 
 
+@pytest.mark.parametrize("relative_logs", [True, False])
+def test_run_with_watchdog_uses_shell_location_for_logs_and_child(
+    tmp_path: Path, relative_logs: bool
+) -> None:
+    shell = _powershell()
+    if shell is None:
+        pytest.skip("PowerShell is required to exercise run_with_watchdog.ps1")
+
+    shell_directory = tmp_path / "shell location"
+    process_directory = tmp_path / "process location"
+    shell_directory.mkdir()
+    process_directory.mkdir()
+    log_directory = shell_directory / "logs"
+    log_argument = Path("logs") if relative_logs else log_directory
+    child_command = (
+        "[Console]::WriteLine([System.Environment]::CurrentDirectory); "
+        '[Console]::Error.WriteLine("stderr-marker")'
+    )
+    command = (
+        f"[System.Environment]::CurrentDirectory = '{process_directory}'; "
+        f"Set-Location -LiteralPath '{shell_directory}'; "
+        + _watchdog_command(shell, log_argument, child_command)
+    )
+
+    result = _run_watchdog_command(shell, command)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    stdout_logs = list(log_directory.glob("*.out.log"))
+    stderr_logs = list(log_directory.glob("*.err.log"))
+    assert len(stdout_logs) == 1
+    assert len(stderr_logs) == 1
+    assert stdout_logs[0].read_text(encoding="utf-8").strip() == str(shell_directory)
+    assert stderr_logs[0].read_text(encoding="utf-8").strip() == "stderr-marker"
+    assert not (process_directory / "logs").exists()
+
+
 def test_run_with_watchdog_propagates_child_failure_exit_code(tmp_path: Path) -> None:
     shell = _powershell()
     if shell is None:
