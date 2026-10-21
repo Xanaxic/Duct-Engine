@@ -286,6 +286,31 @@ struct ActionProbe {
     }
 };
 
+TEST(EditorInputOwnership, ViewportCreationChordDoesNotResolveAssetFolderAction) {
+    ActionProbe probe;
+    platform::Event event;
+    event.type = platform::EventType::KeyDown;
+    event.data.key = {.key = static_cast<std::int32_t>(platform::KeyCode::N),
+                      .modifiers = platform::KeyModifier::Ctrl | platform::KeyModifier::Shift};
+    for (const bool viewportFocused : {true, false}) {
+        const auto contexts = ActiveInputContexts({.viewportFocused = viewportFocused});
+        auto resolved =
+            probe.inputSystem.ResolveTriggerEvent({.event = event, .activeContexts = contexts});
+        ASSERT_TRUE(resolved.IsOk());
+        ASSERT_TRUE(resolved.Unwrap().pressedAction);
+        const auto action = probe.actions.Get(*resolved.Unwrap().pressedAction);
+        ASSERT_TRUE(action.IsOk());
+        EXPECT_EQ(action.Unwrap().stableName,
+                  viewportFocused ? "duct.action.create.empty" : "duct.action.folder.create");
+    }
+    EXPECT_EQ(ActiveInputContexts({.textInputActive = true, .viewportFocused = true}),
+              std::vector{InputContext::TextEditing});
+    EXPECT_EQ(ActiveInputContexts({.modalOpen = true, .viewportFocused = true}),
+              std::vector{InputContext::Modal});
+    EXPECT_EQ(ActiveInputContexts({.navigationCaptured = true, .viewportFocused = true}),
+              std::vector{InputContext::Viewport});
+}
+
 [[nodiscard]] auto Held(const std::vector<ActionState>& states, ActionId id) -> bool {
     for (const auto& state : states) {
         if (state.action == id && state.held) {

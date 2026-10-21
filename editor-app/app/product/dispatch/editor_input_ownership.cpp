@@ -173,6 +173,8 @@ auto ActiveInputContexts(const InputOwnershipFacts& facts)
     }
     if (facts.profilerFocused)
         return {Ctx::Global};
+    if (facts.viewportFocused)
+        return {Ctx::Workspace, Ctx::Global};
     return {Ctx::Panel, Ctx::Workspace, Ctx::Global};
 }
 

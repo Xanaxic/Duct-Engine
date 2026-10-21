@@ -80,6 +80,7 @@ struct InputOwnershipFacts {
     bool modalOpen = false;
     // Play spectator capture stands in for the navigation gate.
     bool playPointerCaptured = false;
+    bool viewportFocused = false;
 };
 
 struct GizmoActivationFacts {

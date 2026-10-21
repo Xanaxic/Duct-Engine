@@ -453,7 +453,8 @@ struct Workbench::Impl {
             const auto contexts = ActiveInputContexts(
                 {.profilerFocused = inputSession.Owns(ProfilerFocus{}, source.event.windowId),
                  .textInputActive = source.textEditing,
-                 .modalOpen = modal});
+                 .modalOpen = modal,
+                 .viewportFocused = inputSession.Owns(ViewportFocus{}, source.event.windowId)});
             DUCT_TRY_ASSIGN(const auto resolution,
                             domainSession.InputSystem()->ResolveTriggerEvent(
                                 {.event = source.event, .activeContexts = contexts}));

@@ -85,7 +85,7 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 
 | 项 | 键 | 状 | 备注 |
 |---|---|---|---|
-| Empty Entity | Ctrl+Shift+N | ✓ | `duct.command.create.empty`；Workspace 与 Panel 的 folder.create 同键共存 |
+| Empty Entity | Ctrl+Shift+N | ✓ | `duct.command.create.empty`；视口焦点启用 Workspace、不启用 Panel；Asset Browser 焦点仍由 Panel 的 folder.create 接收同键 |
 | Empty Child | Alt+Shift+N | ✓ | `duct.command.create.empty_child`；CreateEntityCommand 的 parent 为 primary |
 | — | | | |
 | Mesh ▸ Box | | ✓ | `duct.command.create.mesh.box`；原点放置并选中新对象 |
