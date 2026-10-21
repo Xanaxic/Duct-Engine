@@ -8,12 +8,7 @@ import hashlib
 import json
 import math
 import struct
-import sys
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from generate_ductenv_from_hdr import dot, hammersley, importance_sample_ggx, normalize
-
 
 MAGIC_DTEX = 0x58455444
 VERSION = 3
@@ -23,6 +18,77 @@ TOOL_VERSION = "brdf-lut-cpu-v1"
 
 class BrdfLutError(RuntimeError):
     pass
+
+
+def dot(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def cross(a: tuple[float, float, float], b: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def normalize(v: tuple[float, float, float]) -> tuple[float, float, float]:
+    length_sq = max(dot(v, v), 1.0e-20)
+    inv_len = 1.0 / math.sqrt(length_sq)
+    return v[0] * inv_len, v[1] * inv_len, v[2] * inv_len
+
+
+def tangent_frame(n: tuple[float, float, float]) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    # Choose an axis that is not parallel to n so the generated basis stays stable near the poles.
+    up = (0.0, 1.0, 0.0) if abs(n[1]) < 0.999 else (1.0, 0.0, 0.0)
+    tangent = normalize(cross(up, n))
+    bitangent = cross(n, tangent)
+    return tangent, bitangent
+
+
+def to_world(
+    local: tuple[float, float, float],
+    n: tuple[float, float, float],
+    tangent: tuple[float, float, float],
+    bitangent: tuple[float, float, float],
+) -> tuple[float, float, float]:
+    return normalize(
+        (
+            tangent[0] * local[0] + bitangent[0] * local[1] + n[0] * local[2],
+            tangent[1] * local[0] + bitangent[1] * local[1] + n[1] * local[2],
+            tangent[2] * local[0] + bitangent[2] * local[1] + n[2] * local[2],
+        )
+    )
+
+
+def radical_inverse_vdc(bits: int) -> float:
+    bits = ((bits << 16) | (bits >> 16)) & 0xFFFFFFFF
+    bits = (((bits & 0x55555555) << 1) | ((bits & 0xAAAAAAAA) >> 1)) & 0xFFFFFFFF
+    bits = (((bits & 0x33333333) << 2) | ((bits & 0xCCCCCCCC) >> 2)) & 0xFFFFFFFF
+    bits = (((bits & 0x0F0F0F0F) << 4) | ((bits & 0xF0F0F0F0) >> 4)) & 0xFFFFFFFF
+    bits = (((bits & 0x00FF00FF) << 8) | ((bits & 0xFF00FF00) >> 8)) & 0xFFFFFFFF
+    return bits * 2.3283064365386963e-10
+
+
+def hammersley(index: int, count: int) -> tuple[float, float]:
+    return index / float(count), radical_inverse_vdc(index)
+
+
+def importance_sample_ggx(
+    xi: tuple[float, float], n: tuple[float, float, float], roughness: float
+) -> tuple[float, float, float]:
+    a = roughness * roughness
+    phi = 2.0 * math.pi * xi[0]
+    denom = 1.0 + (a * a - 1.0) * xi[1]
+    cos_theta = math.sqrt(max(0.0, (1.0 - xi[1]) / max(denom, 1.0e-8)))
+    sin_theta = math.sqrt(max(0.0, 1.0 - cos_theta * cos_theta))
+    tangent, bitangent = tangent_frame(n)
+    return to_world(
+        (math.cos(phi) * sin_theta, math.sin(phi) * sin_theta, cos_theta),
+        n,
+        tangent,
+        bitangent,
+    )
 
 
 def geometry_schlick_ggx(n_dot_v: float, roughness: float) -> float:

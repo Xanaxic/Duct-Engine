@@ -13,6 +13,8 @@ add_library(duct_asset_importer_core STATIC
     texture_decode.cpp
     texture_mips.h
     texture_mips.cpp
+    environment_import.h
+    environment_import.cpp
     environment_compression.h
     environment_compression.cpp
     material_asset_output.h
@@ -33,6 +35,7 @@ target_include_directories(duct_asset_importer_core PUBLIC
 
 # stb_image — importer-private, never link or expose to runtime targets
 find_package(Stb REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 target_include_directories(duct_asset_importer_core PRIVATE ${Stb_INCLUDE_DIR})
 find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
 target_include_directories(duct_asset_importer_core SYSTEM PRIVATE ${CGLTF_INCLUDE_DIR})
@@ -63,7 +66,7 @@ duct_set_target_warnings(duct_asset_importer_core)
 find_package(assimp CONFIG REQUIRED)
 target_link_libraries(duct_asset_importer_core PRIVATE assimp::assimp)
 target_link_libraries(duct_asset_importer_core PRIVATE duct_asset_manifest_io)
-target_link_libraries(duct_asset_importer_core PRIVATE duct_texture_codec)
+target_link_libraries(duct_asset_importer_core PRIVATE duct_texture_codec duct_render_assets nlohmann_json::nlohmann_json)
 target_link_libraries(duct_asset_importer_core PRIVATE duct_jobs)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
@@ -79,6 +82,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     texture_decode.cpp
     texture_mips.h
     texture_mips.cpp
+    environment_import.h
+    environment_import.cpp
     environment_compression.h
     environment_compression.cpp
     material_asset_output.h

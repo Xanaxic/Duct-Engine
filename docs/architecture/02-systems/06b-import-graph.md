@@ -26,11 +26,12 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
 ## Current v0
 
 - `duct_asset_importer` 支持 `.gltf` / `.glb` mesh import。
-- 离线环境模式 `--compress-environment <input.ductenv> --output <output.ductenv>` 读写 DENV2，
-  拒绝同文件输入/输出；共享 jobs + codec 按 face/mip 编码 env/prefilter 为 BC6H，保留 FP16 irradiance。
-  该模式不登记项目资产；最后完整序列化后原子写出。最终 provenance 包含已有 importer profile
-  机制产生的环境格式/段策略和 encoder 身份。Python 负责 HDR 读取、卷积和 build 中的 FP16 中间文件，
-  然后调用此模式；不另建编码可执行文件。
+- 离线环境模式 `--import-environment <input.hdr> --output <output.ductenv>` 用已有 stb 读取
+  Radiance HDR，经 render-assets 的 CPU shared jobs 完成 cube、cosine irradiance 和 GGX 卷积，
+  再由统一 codec 按 face/mip 编码 env/prefilter 为 BC6H，保留 FP16 irradiance，写出 DENV2 与 meta。
+  该模式不登记项目资产、不新增 UI，也不另建 executable；不再使用 Python 环境生成器。
+  完整资源验证/编码/序列化成功后才原子替换输出；meta 包含源/输出摘要、参数和实际 encoder profile。
+  CLI 固定参数：env 1024/11 mip、irradiance 32/128 samples、prefilter 256/9 mip/64 samples。
 - glTF/GLB 只经 importer-private cgltf 1.15（MIT，vcpkg 固定基线）解析；Assimp 的非 glTF
   直接 API `ImportMeshAssimp` 保留并拒绝 glTF/GLB；OBJ 由现有导入测试覆盖，其他格式不作额外产品支持承诺。
   它仅供直接工具调用，编辑器与项目导入仍只接收 glTF/GLB，不新增格式或后端开关。

@@ -112,7 +112,8 @@ paths. Assigned missing, wrong-type or corrupt assets are errors, not NotBaked.
 cube/mips, capture metadata, source Scene/revision and source asset identities. LoadQueue provides
 the typed loader; RenderResidency::Manager owns upload, sampler, rollback, eviction and GPU
 retirement. HdrCubeCapture performs six real Forward HDR views/readbacks; render_assets exposes
-PrepareReflectionCube + parallel face filtering, while editor-app LightingBake owns frozen
+PrepareCubePrefilter + parallel face filtering. The generic filter has no probe identity;
+editor-app LightingBake attaches the real probe/source metadata and owns frozen
 inputs, whole-stage previews, cancellation and publication through ProjectAssets/WriteSession.
 The independent recipe is `.ductbake`; `.ductenv` remains the global environment format.
 

@@ -202,7 +202,11 @@ P1b 与 GPU 可读显示名：`6a68c0bc`，相关旧网格测试 fixture 修正�
 （BaseColor BC7 sRGB、Normal BC5、ORM BC7、HDR 环境 BC6H）；编码器已批准 DirectXTex CPU-only，分片合同见 [T1 规格](batch-t1-texture-compression-spec.md)。
 原动因：默认环境未压缩约 68 MiB。片 3 已按 T-D06 重新生成 DENV2：env/prefilter BC6H、
 irradiance RGBA16F，文件 8,962,432 B（约 8.55 MiB），最终文件与 meta 普通 Git 替换。
-Python 卷积保留，现有 importer 负责压缩；片 4 的局部反射发布与计时仍待实施。
+T1 片 1–3 已交付。后续缺口收口片 4 已将卷积迁入 C++，统一命令为
+`duct_asset_importer --import-environment <in.hdr> --output <out.ductenv>`；不新增 UI。
+局部反射仍为 RGBA16F / DRFL1，GPU BC6H 发布安排在缺口收口片 5/6，须分别确认后实施；
+“探针保持 RGBA16F、取消片 4”的旧收尾方案已作废。顺序为 R3a → T1 片 1–3 →
+[缺口收口](batch-gap-closure-research.md#裁定) → R3b → R3c，不把待确认项写成完成。
 
 ### R3 — 烘焙间接光（RF-14D 第一实现）
 

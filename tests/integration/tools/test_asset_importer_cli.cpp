@@ -7,6 +7,7 @@
 #include "tests/shared/importer_project.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
+#include "tools/asset_importer/environment_import.h"
 #include "tools/asset_importer/mesh_import.h"
 #include "tools/texture_codec/texture_codec.h"
 
@@ -198,36 +199,33 @@ class AssetImporterCli : public ::testing::Test {
     }
 };
 
-TEST_F(AssetImporterCli, EnvironmentCompressionPreservesIrradianceAndPublishesCompleteRepeatBytes) {
-    auto directory = duct::tests::TempDir::Create("environment_compression");
+TEST_F(AssetImporterCli, HdrImportConvolvesAndPublishesCompleteRepeatBytes) {
+    auto directory = duct::tests::TempDir::Create("environment_import");
     ASSERT_TRUE(directory.IsOk());
-    const auto input = directory.Unwrap().Subpath("input.ductenv");
+    const auto input = directory.Unwrap().Subpath("input.hdr");
     const auto output = directory.Unwrap().Subpath("output.ductenv");
-    duct::resource::EnvironmentResourceDesc desc;
-    desc.envCubemapSize = desc.prefilterSize = 4;
-    desc.envCubemapMipLevels = desc.prefilterMipLevels = 3;
-    desc.irradianceSize = 1;
-    desc.maxPrefilterLod = 2;
-    // Half-float RGB=(1,2,4), A=1 on every face and every mip, with HDR values above one.
-    const std::array pixel{std::byte{0}, std::byte{0x3c}, std::byte{0}, std::byte{0x40},
-                           std::byte{0}, std::byte{0x44}, std::byte{0}, std::byte{0x3c}};
-    for (unsigned i = 0; i < 6 * 21; ++i)
-        desc.envCubemapPixels.insert(desc.envCubemapPixels.end(), pixel.begin(), pixel.end());
-    desc.prefilterPixels = desc.envCubemapPixels;
-    desc.irradiancePixels.assign(48, std::byte{0x37});
-    const auto irradiance = desc.irradiancePixels;
-    auto environment = duct::resource::CreateEnvironmentResource(std::move(desc));
-    ASSERT_TRUE(environment.IsOk());
-    auto source = duct::resource::WriteEnvironmentToBytes(environment.Unwrap());
-    ASSERT_TRUE(source.IsOk());
     {
         std::ofstream file(input, std::ios::binary);
-        file.write(reinterpret_cast<const char*>(source.Unwrap().data()),
-                   std::streamsize(source.Unwrap().size()));
+        file << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n";
+        const std::array<unsigned char, 4> rgbe{32, 64, 128, 131};
+        for (unsigned pixel = 0; pixel < 4; ++pixel)
+            file.write(reinterpret_cast<const char*>(rgbe.data()), rgbe.size());
     }
+    // Cosine-convolved constant radiance (1,2,4) is pi*(1,2,4), stored in FP16.
+    const std::array pixel{std::byte{0x48}, std::byte{0x42}, std::byte{0x48}, std::byte{0x46},
+                           std::byte{0x48}, std::byte{0x4a}, std::byte{0},    std::byte{0x3c}};
+    std::vector<std::byte> irradiance;
+    for (unsigned face = 0; face < 6; ++face)
+        irradiance.insert(irradiance.end(), pixel.begin(), pixel.end());
+    const auto source = ReadBinaryFile(input);
     const auto compress = [&](const auto& destination) {
-        return RunImporter(std::vector<std::string>{"--compress-environment", input.string(),
-                                                    "--output", destination.string()});
+        const auto result = duct::asset_importer::ImportEnvironment(input, destination,
+                                                                    {.envSize = 4,
+                                                                     .irradianceSize = 1,
+                                                                     .irradianceSamples = 128,
+                                                                     .prefilterSize = 4,
+                                                                     .prefilterSamples = 64});
+        return result.IsOk() ? 0 : 1;
     };
     ASSERT_EQ(compress(output), 0);
     const auto first = ReadBinaryFile(output);
@@ -258,7 +256,7 @@ TEST_F(AssetImporterCli, EnvironmentCompressionPreservesIrradianceAndPublishesCo
     ASSERT_EQ(compress(output), 0);
     EXPECT_EQ(ReadBinaryFile(output), first);
     EXPECT_NE(compress(input), 0);
-    EXPECT_EQ(ReadBinaryFile(input), source.Unwrap());
+    EXPECT_EQ(ReadBinaryFile(input), source);
     // A failed decode must not overwrite the last complete output.
     {
         std::ofstream file(input, std::ios::binary);
@@ -266,6 +264,13 @@ TEST_F(AssetImporterCli, EnvironmentCompressionPreservesIrradianceAndPublishesCo
     }
     EXPECT_NE(compress(output), 0);
     EXPECT_EQ(ReadBinaryFile(output), first);
+    EXPECT_NE(RunImporter(std::vector<std::string>{"--import-environment", input.string(),
+                                                   "--output", output.string()}),
+              0);
+    EXPECT_EQ(ReadBinaryFile(output), first);
+    auto metadata = output;
+    metadata += ".meta.json";
+    EXPECT_TRUE(std::filesystem::is_regular_file(metadata));
 }
 
 // Test: execute the CLI, then verify .ductmesh output.

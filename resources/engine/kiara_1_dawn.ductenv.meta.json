@@ -1,10 +1,10 @@
 {
-  "tool": "generate_ductenv_from_hdr.py",
-  "baker_version": "ductenv-cpu-ibl-v2",
+  "tool": "duct_asset_importer --import-environment",
+  "baker_version": "ductenv-cpu-ibl-v3",
   "input": "build/verification/HDR/source/kiara_1_dawn_4k.hdr",
   "input_sha256": "61f024d80f21bc9800bfdd5bf5d4034bc36d7a10494da73185edc40e1b81dc8b",
   "output": "resources/engine/kiara_1_dawn.ductenv",
-  "output_sha256": "78d3d0e7a29344616a4a75a5a0f4b4adcc7b7d07ab0761955588e6f85e9d82d9",
+  "output_sha256": "1d6e60d0bf849fc52084805e834e11d526cd0729a8b04d67575328cc1d306531",
   "format": {
     "magic": "DENV",
     "version": 2,

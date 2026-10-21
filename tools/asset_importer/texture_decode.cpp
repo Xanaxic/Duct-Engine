@@ -1,12 +1,18 @@
+#if defined(_WIN32)
+#define STBI_WINDOWS_UTF8
+#endif
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
 #include "tools/asset_importer/texture_decode.h"
 
+#include "engine/core/error/result_macros.h"
+#include "engine/core/io/path_codec.h"
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -208,6 +214,36 @@ auto DecodeBgra8ToRgba8(std::uint32_t width, std::uint32_t height,
     }
 
     return Result<DecodedTexture>::Ok(std::move(decoded));
+}
+
+auto DecodeHdrFile(const std::filesystem::path& path)
+    -> Result<render_assets::EquirectangularRadiance> {
+    DUCT_TRY_ASSIGN(auto filename, io::PathToUtf8(path));
+    if (path.extension() != ".hdr" || !stbi_is_hdr(filename.c_str()))
+        return Result<render_assets::EquirectangularRadiance>::Err(
+            ErrorCode::InvalidData, "Environment input must be a Radiance .hdr file",
+            ErrorSubsystem::Tooling);
+    int width = 0, height = 0, channels = 0;
+    std::unique_ptr<float, void (*)(void*)> data(
+        stbi_loadf(filename.c_str(), &width, &height, &channels, 4), stbi_image_free);
+    if (!data)
+        return Result<render_assets::EquirectangularRadiance>::Err(
+            ErrorCode::InvalidData, "HDR decode failed: " + std::string(stbi_failure_reason()),
+            ErrorSubsystem::Tooling);
+    if (width <= 0 || height <= 0 ||
+        static_cast<std::uint64_t>(width) * height > kMaxDecodedTextureBytes / sizeof(math::float4))
+        return Result<render_assets::EquirectangularRadiance>::Err(
+            ErrorCode::InvalidData, "HDR exceeds the decoded image byte budget",
+            ErrorSubsystem::Tooling);
+    render_assets::EquirectangularRadiance image{.width = static_cast<std::uint32_t>(width),
+                                                 .height = static_cast<std::uint32_t>(height),
+                                                 .pixels = {}};
+    image.pixels.resize(static_cast<std::size_t>(width) * height);
+    for (std::size_t pixel = 0; pixel < image.pixels.size(); ++pixel) {
+        const auto* rgba = data.get() + pixel * 4;
+        image.pixels[pixel] = {rgba[0], rgba[1], rgba[2], rgba[3]};
+    }
+    return Result<render_assets::EquirectangularRadiance>::Ok(std::move(image));
 }
 
 } // namespace duct::asset_importer

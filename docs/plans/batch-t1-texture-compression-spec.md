@@ -1,6 +1,6 @@
 # T1 纹理块压缩：调研、裁定与实施
 
-状态：**T-D01…T-D07 已由用户裁定；按片 1→2→3→4 实施。片 1、2 及 BC7 QUICK 裁定已交付；片 3 已实现并完成自动验证，双后端截图待用户人工验收；片 4 未开始。**
+状态：**T1 片 1–3 与 BC7 QUICK 裁定已交付。后续按缺口收口裁定推进；环境卷积已迁 C++，探针 GPU BC6H / DRFL2 待片 5、6 分别确认，尚未实施。**
 核查日期：2026-10-21。源码基点：`2c6f78f17ceda35e8498d7ba70fb9e341bf31b02`。
 §1–3 的仓内 `file:line` 是上述调研基点的事实，不代表实施后的现状；外部资料见文末链接。
 当前实施合同与分片在 §5；验证记录位于 `build/verification/t1-texture-compression/slice1/verification.md`。
@@ -201,7 +201,7 @@ BC1/3/7 的 UNorm/sRGB 是不同枚举；BC5 不设 sRGB；BC6H UF16/SF16 不混
 ### 3.4 新格式与一次重 cook：不用迁移层怎么落地
 
 选项一是旧版本里扩展格式值，旧 loader 将未知值拒绝；选项二是**显式提升 cooked schema 版本**并整体重 cook。
-用户已批准后者：**DTEX v3、DENV v2、DRFL v2**，分别在片 1、3、4 落地。
+用户已批准后者：**DTEX v3、DENV v2** 已落地；**DRFL v2** 待缺口收口片 5/6 经确认后实施，当前仍只写读 DRFL1。
 保留真实稳定 AssetId / SceneEntityId / source 归属；更新 encoder/profile/schema 使 ArtifactId 换代。
 每个 blob 明确存储格式，布局从格式规则推导，不同时持久化可互相矛盾的 BPP/块宽副本。
 依据：现有三个格式及 artifact profile 见 §1.3；不迁移的裁定见 §1.1。
@@ -318,10 +318,9 @@ ambientStrength=0.12（`tests/integration/rendering/test_gpu_real_model_e2e.cpp:
 本批**不需要新增 UI**：已有槽角色、import/bake 入口足以承载默认策略。只有用户以后要求逐资产质量/格式覆盖，
 才需要独立定义配置与界面；本报告不提前设计设置面板。
 
-片 4 的性能判别点是固定候选 CPU 的 Release 编码：8×256² 全 mip、同输入/质量/线程预算，记录耗时、误差与取消，
-并比较重复运行字节及 Windows/Linux 结果。若不能在整体 ≤10 s 的剩余预算内达到可接受质量，再由用户决定换候选或改时限，
-不自动再装第二个库。随后实施验证覆盖块尾 mip/行对齐、sRGB、normalScale、已发布采样、无格式设备错误和重 cook 闭环。
-这些是后续分片的验收条件，不是片 1 已完成的探针性能测量。
+探针 CPU BC6H 的 Release 实测为 8×256² 全 mip 47.042 s、8×128² 11.208 s，均非整体 ≤10 s。
+用户已裁定后续移植 GPU 编码，仍须片 5/6 分别确认后开始；不将环境 CPU 编码更换为 GPU，
+不降低质量或改变时限。测量和待实施合同见缺口收口研究的 B 节及末尾裁定。
 
 ## 5. 用户裁定与分片验收
 
@@ -346,14 +345,13 @@ CLI 只拥有一份 Duct jobs，不在 SDK 内启用并行。编码 profile 固�
 
 1. **RHI 与资源格式**：两后端 BC1/3/7 UNorm+sRGB、BC5 UNorm、BC6H UF16；按 sampled / linear filter / cube 查询。共享块布局覆盖 §1.2 的上传、拷贝、预算与驻留；BC 不可作 render target；DTEX3。每种格式双后端 GPU 采样与 DirectXTex CPU 解码对照，含 1×1/2×2 尾 mip、六面 cube、缺能力错误与重复编码逐字节一致性。内置 LUT/常量纹理由源生成 DTEX3，暂不动全局环境。
 2. **材质纹理**：先生成 mip 再按槽编码；encoder 版本、参数、质量进入 artifact profile。八个 fragment 入口接 BC5，缩略图先 CPU 解码。重 cook 本地 Sponza，报告磁盘/驻留体积、Release 双后端基线帧时及同机位前后图。
-3. **全局环境（用户已裁定）**：Python 直接生成全 RGBA16F DENV2 到 build 临时目录；
-   resource 定义每段格式，loader 只认 v2，旧版本明确要求重新生成。现有 importer 增加
-   `--compress-environment <input.ductenv> --output <output.ductenv>`，输入输出必须不同，
-   shared jobs 按 face/mip 调统一 codec，将 env/prefilter 全链编码 BC6H，irradiance 原样保留。
-   Python `--importer <exe>` 一条命令完成生成、压缩和最终 meta；中间文件不进 resources/Git。
-   仅最终 kiara/meta 普通 Git 替换，报告文件/仓库增量、相对 FP16 的 PSNR、驻留、Release 编码时间
-   和双后端同机位前后图。不新增 executable，不迁移 HDR 卷积，不开始片 4。
-4. **反射探针**：DRFL2；最终发布仅编码一次 BC6H，commit 前取消/过期不发布。Release 双后端测 8×256² 探针，按 T-D02 分段，超 10 s 报告，不降低质量。
+3. **全局环境**：DENV2 分段格式与 CPU BC6H 已交付；缺口收口片 4 用
+   `duct_asset_importer --import-environment <input.hdr> --output <output.ductenv>` 替代环境 Python
+   生成器和单独压缩命令。已有 stb 读取 HDR，render-assets 的 shared jobs 做 cube、cosine/π
+   irradiance 和共享 GGX 卷积，统一 codec 编码 env/prefilter，irradiance 保持 FP16。
+   命令直接写 DENV2 和相同 schema 的 meta；不引入额外 FP16 导出文件或 executable。
+   仅最终 kiara/meta 普通 Git 替换；验证用未压缩 DENV 留在 build。
+4. **反射探针（尚未实施）**：现行仍是 DRFL1 / RGBA16F；取消此片的旧收尾方案已作废。按缺口收口裁定，先由用户确认最小 compute，再确认 GPU BC6H 发布；确认后的片 6 才更新 T-D02/T-D04 与 DRFL2 的当前实施状态。最终仅编码一次，commit 前取消/过期不发布；Release 双后端整体 ≤10 s，不降质量。
 
 同输入、同参数重复编码必须逐字节一致；跨平台一致性记录实际结果，不作为通过条件。
 片 1：579 项相关 CPU 测试、Vulkan 20 / D3D12 19 项 GPU 用例通过；Windows/Linux 各 288 组重复编码一致，本批跨平台 288/288 一致。完整日志只放 `build/verification/t1-texture-compression/slice1/`。
@@ -365,9 +363,9 @@ codec 的 Windows/Linux 各 288/288 重复编码一致，跨平台 288/288 一�
 配对表见 [Sponza 基线](../reference/rendering/sponza-gpu-baseline.md#t1-材质纹理压缩对照2026-10-21release)。
 双后端同机位前后图、命令、原始数据与逐项测试修改理由在
 `build/verification/t1-texture-compression/slice2/verification.md`；产物未入库。Linux 另对四个
-受影响实现做 GCC C++20 严格语法检查，未做全引擎/GPU 验收。片 3 接线已按用户裁定：Python 生成全 RGBA16F DENV2 到 build，现有 importer 压缩 env/prefilter，保留 irradiance，再写最终 meta。
+受影响实现做 GCC C++20 严格语法检查，未做全引擎/GPU 验收。
 材质档位裁定已落实：QUICK 唯一档、profile 已换代；两个预 cook 测量入口已删除。193 项相关 CPU、双后端各 18 项 GPU 复验通过；BC7 两格式 Windows/Linux 各 72/72 重复及跨平台字节一致。最终本地 Sponza 已重 cook；17 号挂布双后端 DEFAULT/QUICK 特写供用户验收，记录仍在片 2 verification。
-片 3：DENV2 分段格式、唯一 codec 环境压缩模式和 Python 一命令再生成已接通。
+片 3 的历史交付：DENV2 分段格式、唯一 codec 环境压缩和当时的 Python 编排已接通；当前命令见上文。
 kiara 71352340 → 8962432 B（减少 87.439%），irradiance 原样；新 DENV 的 Git loose blob
 新增 8488339 B，旧 blob 保留在历史中（不是仓库缩减）；实际环境逻辑驻留 Vulkan
 71352352 → 8962432 B、D3D12 71352544 → 8962624 B（含各后端对齐 UBO）。
@@ -376,8 +374,18 @@ kiara 71352340 → 8962432 B（减少 87.439%），irradiance 原样；新 DENV 
 不是片 4 的八探针计时。完整重复编码逐字节一致。96 项 CPU、8 项 Python、双后端各 6 项 GPU
 及各 1 项 Sponza 实际出图通过；新旧相机 JSON 完全一致，截图保留给用户人工验收。
 具体命令、逐项测试修改理由、质量数据和 Git 增量见
-`build/verification/t1-texture-compression/slice3/verification.md`；片 4 未开始。
+`build/verification/t1-texture-compression/slice3/verification.md`；探针发布待缺口收口片 5/6 确认。
 实施同步 CODEBASE_REALITY、资源合同、R3 D10 与上级 T1 顺序；每片交付最后一行记录“摩擦/缺口”。
+
+缺口收口片 3/4（2026-10-22）：Sponza 同源图解码/mip/编码复用，73 个 AssetId 与文件保留，
+Release 完整 cook 53.733718 s（对照 56.0 s）；两组 MR 同字节、不同身份已核实。
+HDR 卷积已迁入 C++：相对旧 FP16 中间产物，env/irradiance/prefilter 的全脸全 mip 线性 RGB
+PSNR 分别为 97.9238 / 75.6811 / 96.9555 dB，均达到 ≥45 dB。Release 原生命令的卷积
+0.2920743 s（原 Python 70.8 s），BC6H 编码另计 194.9849491 s。kiara 文件前后均
+8,962,432 B；新环境和 meta 的 Git loose blob 合计增加 8,489,275 B，旧产物留在历史中。
+双后端各前后同机位 PNG 已生成，视觉判断由用户完成。命令、原始数据、测试与逐项测试修改理由见
+`build/verification/gap-closure/verification.md`。到此停止，片 5/6 尚待分别确认。
+
 
 ## 6. 来源与本轮证据
 
@@ -421,4 +429,4 @@ kiara 71352340 → 8962432 B（减少 87.439%），irradiance 原样；新 DENV 
 - **S23** [D3D12 OPTIONS8：顶层 BC 尺寸对齐](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options8)。
 - **S24** [Poly Haven kiara_1_dawn](https://polyhaven.com/a/kiara_1_dawn)；[官方 asset info](https://api.polyhaven.com/info/kiara_1_dawn)。
 
-摩擦/缺口：同一源图仍按输出资产重复编码（15/16 MR、17/18/19 MR），纹理共享身份另议；环境卷积仍在 Python，未来编辑器 HDR 导入需迁至 C++；片 4 的 Release BC6H 吞吐、完整发布 ≤10 s 与质量验收尚待实施。不再将物理太阳分割作为 T1 前置。
+摩擦/缺口：同源图计算已复用，73 个输出身份/文件仍各自保留；HDR 卷积已迁 C++，编辑器 HDR 导入 UI 未实现；探针 GPU BC6H、DRFL2 与整体 ≤10 s 待缺口收口片 5/6 确认。不再将物理太阳分割作为 T1 前置。

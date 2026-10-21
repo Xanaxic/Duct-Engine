@@ -5,7 +5,7 @@ title: Render Assets
 status: v0
 group: renderer
 cmake_targets: [duct_render_assets, duct_render_residency]
-depends_on: [core, resource, rendering-rhi, gpu-runtime, gpu-upload, render-core]
+depends_on: [core, resource, job-system, rendering-rhi, gpu-runtime, gpu-upload, render-core]
 depends_on_planned: [gpu-memory]
 standards:
   layer-discipline: implements
@@ -41,6 +41,7 @@ RF-06 covered the material slice and RF-07 adds the geometry slice:
 
 - `duct_core` for `Result<T>` and error codes.
 - `duct_resource` for persistent material and texture resource types.
+- `duct_jobs` for caller-owned CPU environment convolution scheduling.
 - `duct_rhi`, `duct_gpu_runtime`, and `duct_gpu_upload` for RF-10 typed residency ownership.
 
 `duct_render_assets` itself stays CPU/cook-facing. `duct_render_residency` may depend on RHI,
@@ -85,7 +86,7 @@ handles remain outside the persistent render asset contract.
   candidate-only pressure API and its eviction-request counter have been removed; actual eviction,
   pin/reference protection, upload completion, and device-loss invalidation remain Manager policies.
 - Environment loader and residency admission both call `resource::ValidateEnvironmentCubeBlob`
-  for RGBA16F size/mip/overflow validation. The two admission boundaries remain necessary because
+  for per-format cube size/mip/block-layout validation. The two admission boundaries remain necessary because
   callers may construct an EnvironmentResource directly.
 - Mesh residency consumes RF-07 geometry compatibility validation and preserves submesh metadata,
   bounds, RHI buffer handles, and resident byte metrics.
@@ -144,14 +145,24 @@ handles remain outside the persistent render asset contract.
 | Pressure signals are not policy | Render residency may report resident candidates and bytes under pressure; eviction of its own records is a bounded record-holder policy (`ApplyMemoryPressure`: LRU/pin/min-age/hysteresis/batch cap), while asset streaming, visibility, and load ownership remain upper-layer decisions. |
 | Future seams are observable contracts | Unsupported acceleration structures, DeviceAddressable GPU virtual addresses, sparse/tiled binding, compression, and defrag relocation must be visible through setup diagnostics; render residency records name the future shape without adding fallback resources or pipeline-private policy. |
 
-## CPU reflection cube filtering
+## CPU environment convolution and cube filtering
 
 `environment/cube_radiance.h` defines linear HDR face order +X,-X,+Y,-Y,+Z,-Z and top-down
-face coordinates. `PrepareReflectionCube` validates the HDR input and allocates every face/mip.
-`PrefilterReflectionFace` fills one prepared face through 1x1; the caller schedules the six faces
+face coordinates. `PrepareCubePrefilter` validates the HDR input and allocates a generic
+`CubeMipChain`, without probe/source identities or a persistent resource dependency.
+`PrefilterCubeFace` fills one prepared face through 1x1; the caller schedules the six faces
 on shared jobs and waits for all of them before publishing a complete RGBA16F GGX stage;
 mip zero preserves captured radiance and roughness maps linearly across the complete mip range.
 Direction sampling crosses cube seams. Each sample-count stage is recomputed from the original
 unfiltered cube: the N-dependent Hammersley sequence is not treated as a refinement prefix.
 Cancellation returns an error without a publishable partial stage. The function neither owns a
 thread pool nor accesses resources/RHI; callers schedule faces within their shared jobs budget.
+
+`ConvolveEnvironment` consumes owned linear `EquirectangularRadiance` and a caller-owned shared
+JobSystem. Pixel-centred bilinear panorama sampling wraps longitude and clamps latitude; environment
+mips use 2x2 box reduction. Irradiance uses cosine-weighted Hammersley integration with the pi
+factor, not SH. GGX uses the same face filter with panorama radiance sampling and the existing
+environment tangent basis; probe filtering keeps seamless cube sampling and its original basis.
+The result is a complete FP16 `EnvironmentResourceDesc`, returned only after every job joins;
+cancellation or any job failure returns no publishable environment. HDR file decoding and BC6H
+encoding remain tooling responsibilities, not engine dependencies.

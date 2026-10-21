@@ -196,7 +196,7 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | Terrain | | ○ | |
 | — | | | |
 | Icon Generator | | ○ | `tools/generate_windows_icon.ps1` 的编辑器入口 |
-| Environment Map Generator | | ○ | `tools/generate_ductenv_from_hdr.py` |
+| Environment Map Generator | | ○ | 离线已有 `duct_asset_importer --import-environment`；编辑器入口仍预留 |
 
 ### Window
 

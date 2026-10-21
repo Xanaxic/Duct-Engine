@@ -5,7 +5,7 @@ title: Tools CLI
 status: v0
 group: infrastructure
 cmake_targets: [duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer]
-depends_on: [core, resource, asset-identity-database, texture-codec, job-system]
+depends_on: [core, resource, render-assets, asset-identity-database, texture-codec, job-system]
 depends_on_planned: [import-graph, runtime-resource-resolution, serialization, cook-pack-pipeline, gpu-runtime]
 standards:
   layer-discipline: implements
@@ -39,7 +39,7 @@ standards:
 
 | Tool / area | Status | Owns now | Must not be treated as |
 |---|---|---|---|
-| `duct_asset_importer` | Current v0 | glTF/glb mesh import, material/texture sidecars, `.ductmanifest` v3, `.ductmeta` source `AssetId`, SHA-256 based `ArtifactId` | full cook pipeline, editor UI, project generator |
+| `duct_asset_importer` | Current v0 | glTF/glb mesh/material/texture import; standalone HDR convolution and DENV2/meta output; `.ductmanifest` v3, `.ductmeta` source `AssetId`, SHA-256 based `ArtifactId` | full cook pipeline, editor UI, project generator |
 | `duct_asset_database` | Current v0 | JSON schema v3 rebuildable index with source locator and latest artifact fields | complete project source asset database |
 | `duct_asset_manifest_io` | Current v0/dev | JSON read/write and dev `LoadAndMountManifest()` convenience | shipping pack manifest loader |
 | `duct-cook` / `duct-pack` | Planned | deterministic cook, platform profiles, bundle/chunk manifests | currently available CLI targets |
@@ -116,8 +116,9 @@ Current behavior:
   Both `.gltf` JSON and a GLB JSON chunk have a 16 MiB read budget, checked before allocation;
   the GLB binary chunk is not subject to that JSON budget. Multiple GLB JSON chunks are rejected
   so preflight and Assimp cannot select different graphs. This protects Assimp's recursive
-  import independently of Duct scene hierarchy depth. nlohmann remains private to
-  `duct_asset_manifest_io`; the importer does not link or include it directly.
+  import independently of Duct scene hierarchy depth. glTF JSON preflight remains private to
+  `duct_asset_manifest_io`; the importer additionally uses private nlohmann only for environment
+  provenance metadata, not for a second glTF parser.
 - External texture URIs for the albedo, normal, metallic-roughness, and emissive roles are
   resolved relative to the input glTF directory after strict percent-decoding and traversal checks.
   Embedded GLB texture references such as `*0` are supported through importer-owned payloads for
@@ -128,6 +129,23 @@ Current behavior:
 - Multi-file writes use preflight conflict checks, per-file `.tmp` writes, and finalize/cleanup semantics so predictable failures do not leave partial sidecars.
 
 This tool remains an offline importer. It serializes `MeshResource`, `MaterialResource`, and `TextureResource` sidecars (`.ductmesh` / `.ductmat` / `.ducttex`), maintains stable generated artifact identity through `<project>/.duct/assets.json`, and produces a `.ductmanifest` JSON file recording the imported AssetIds, types, relative paths, and limited dependencies. It does not create in-memory asset registry records, a complete source asset database, `.ductbundle`, or editor/runtime UI state.
+
+### HDR Environment Import
+
+```powershell
+duct_asset_importer --import-environment build/verification/HDR/source/kiara_1_dawn_4k.hdr --output resources/engine/kiara_1_dawn.ductenv
+```
+
+This standalone mode requires no project. Existing stb reads Radiance `.hdr` into owned linear HDR
+pixels. `render_assets::ConvolveEnvironment` runs CPU shared jobs for environment cube/mips,
+cosine-weighted irradiance (including pi), and GGX prefilter. It reuses the probe face filter without
+probe identities. The CLI fixes env=1024/11 mips, irradiance=32/128 samples, prefilter=256/9 mips/64
+samples. `duct_texture_codec` encodes env/prefilter as BC6H UF16; irradiance stays FP16. Only a
+complete validated result is serialized as DENV2 and atomically replaces the output; its meta
+records source/output hashes, parameters, formats and encoder profile. Source attribution is
+preserved from existing metadata only for the same HDR input digest. No Python environment
+generator, intermediate export manifest, additional executable or editor UI is involved. Engine
+code depends on neither stb HDR decoding nor the tools-side codec.
 
 ### Planned Asset Cooker (`duct-cook`)
 

@@ -1,6 +1,8 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/packing.h"
+#include "engine/jobs/job_system.h"
 #include "engine/rendering/render_assets/environment/cube_prefilter.h"
+#include "engine/rendering/render_assets/environment/environment_convolution.h"
 
 #include <gtest/gtest.h>
 
@@ -8,19 +10,14 @@
 #include <cstring>
 
 namespace {
-auto FilterStage(const duct::render_assets::CubeRadiance& source,
-                 duct::resource::ReflectionProbeResourceDesc metadata, std::uint32_t samples,
+auto FilterStage(const duct::render_assets::CubeRadiance& source, std::uint32_t samples,
                  const std::atomic_bool& cancelled)
-    -> duct::Result<duct::resource::ReflectionProbeResourceDesc> {
-    DUCT_TRY_ASSIGN(auto output,
-                    duct::render_assets::PrepareReflectionCube(source, std::move(metadata)));
+    -> duct::Result<duct::render_assets::CubeMipChain> {
+    DUCT_TRY_ASSIGN(auto output, duct::render_assets::PrepareCubePrefilter(source));
     for (std::uint32_t face = 0; face < 6; ++face)
-        DUCT_TRY(
-            duct::render_assets::PrefilterReflectionFace(source, face, output, samples, cancelled));
-    return duct::Result<duct::resource::ReflectionProbeResourceDesc>::Ok(std::move(output));
-}
-auto Metadata() -> duct::resource::ReflectionProbeResourceDesc {
-    return {.probeId = {0x78, 1}};
+        DUCT_TRY(duct::render_assets::PrefilterCubeFace(source, face, output.pixels, samples,
+                                                        cancelled));
+    return duct::Result<duct::render_assets::CubeMipChain>::Ok(std::move(output));
 }
 auto Pixel(const std::vector<std::byte>& bytes, std::size_t offset) -> duct::math::float3 {
     std::uint16_t values[4];
@@ -34,7 +31,7 @@ TEST(CubePrefilter, LowSampleStageContainsEveryFaceAndMipIncludingOneByOne) {
     for (auto& face : cube.faces)
         face.assign(16, {2, 3, 4, 1});
     const std::atomic_bool cancelled = false;
-    auto filtered = FilterStage(cube, Metadata(), 8, cancelled);
+    auto filtered = FilterStage(cube, 8, cancelled);
     ASSERT_TRUE(filtered.IsOk()) << filtered.GetError().Message();
     const auto& output = filtered.Unwrap();
     EXPECT_EQ(output.size, 4U);
@@ -60,7 +57,7 @@ TEST(CubePrefilter, RoughnessOneMatchesCosineIntegralOfKnownDirectionalRadiance)
             }
     }
     const std::atomic_bool cancelled = false;
-    auto result = FilterStage(cube, Metadata(), 1024, cancelled);
+    auto result = FilterStage(cube, 1024, cancelled);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     const auto faceBytes = result.Unwrap().pixels.size() / 6;
     // For roughness=1 GGX samples L uniformly over the hemisphere. N.L weighting gives
@@ -76,13 +73,128 @@ TEST(CubePrefilter, CancellationAndIncompleteInputReturnNoPublishableStage) {
     for (auto& face : cube.faces)
         face.assign(16, {2, 3, 4, 1});
     std::atomic_bool cancelled = true;
-    auto stopped = FilterStage(cube, Metadata(), 8, cancelled);
+    auto stopped = FilterStage(cube, 8, cancelled);
     ASSERT_TRUE(stopped.IsErr());
     EXPECT_EQ(stopped.GetError().Code(), duct::ErrorCode::OperationCancelled);
     cancelled = false;
     cube.faces[5].clear();
-    auto incomplete = FilterStage(cube, Metadata(), 8, cancelled);
+    auto incomplete = FilterStage(cube, 8, cancelled);
     ASSERT_TRUE(incomplete.IsErr());
     EXPECT_EQ(incomplete.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 } // namespace
+
+TEST(EnvironmentConvolution, ConstantRadiancePreservesMipEnergyAndPiIrradiance) {
+    using namespace duct;
+    render_assets::EquirectangularRadiance source{.width = 4, .height = 2};
+    source.pixels.assign(8, {1, 2, 3, 1});
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 2}).IsOk());
+    const std::atomic_bool cancelled = false;
+    auto result = render_assets::ConvolveEnvironment(source,
+                                                     {.envSize = 4,
+                                                      .irradianceSize = 2,
+                                                      .irradianceSamples = 128,
+                                                      .prefilterSize = 2,
+                                                      .prefilterSamples = 64},
+                                                     jobs, cancelled);
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& output = result.Unwrap();
+    EXPECT_EQ(output.envCubemapMipLevels, 3U);
+    EXPECT_EQ(output.prefilterMipLevels, 2U);
+    for (const auto& bytes : {output.envCubemapPixels, output.prefilterPixels})
+        for (std::size_t offset = 0; offset < bytes.size(); offset += 8) {
+            const auto pixel = Pixel(bytes, offset);
+            EXPECT_NEAR(pixel.x, 1, .002F);
+            EXPECT_NEAR(pixel.y, 2, .004F);
+            EXPECT_NEAR(pixel.z, 3, .004F);
+        }
+    for (std::size_t offset = 0; offset < output.irradiancePixels.size(); offset += 8) {
+        const auto pixel = Pixel(output.irradiancePixels, offset);
+        EXPECT_NEAR(pixel.x, math::kPi, .002F);
+        EXPECT_NEAR(pixel.y, 2 * math::kPi, .004F);
+        EXPECT_NEAR(pixel.z, 3 * math::kPi, .008F);
+    }
+}
+
+TEST(EnvironmentConvolution, PanoramaWrapsLongitudeAndClampsBothPoles) {
+    using namespace duct;
+    render_assets::EquirectangularRadiance source{.width = 4, .height = 2};
+    constexpr std::array longitude{0.F, 2.F, 4.F, 8.F};
+    for (unsigned y = 0; y < 2; ++y)
+        for (unsigned x = 0; x < 4; ++x)
+            source.pixels.push_back({longitude[x], 10.F * y, 0, 1});
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 2}).IsOk());
+    const std::atomic_bool cancelled = false;
+    auto result = render_assets::ConvolveEnvironment(source,
+                                                     {.envSize = 1,
+                                                      .irradianceSize = 1,
+                                                      .irradianceSamples = 4,
+                                                      .prefilterSize = 1,
+                                                      .prefilterSamples = 4},
+                                                     jobs, cancelled);
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    constexpr std::array red{3.F, 4.F, 3.F, 3.F, 6.F, 1.F};
+    constexpr std::array green{5.F, 5.F, 0.F, 10.F, 5.F, 5.F};
+    for (std::size_t face = 0; face < 6; ++face) {
+        const auto pixel = Pixel(result.Unwrap().envCubemapPixels, face * 8);
+        EXPECT_NEAR(pixel.x, red[face], .004F);
+        EXPECT_NEAR(pixel.y, green[face], .008F);
+    }
+}
+
+TEST(EnvironmentConvolution, CancelledWorkReturnsNoEnvironment) {
+    using namespace duct;
+    render_assets::EquirectangularRadiance source{.width = 2, .height = 1};
+    source.pixels.assign(2, {1, 1, 1, 1});
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 2}).IsOk());
+    const std::atomic_bool cancelled = true;
+    auto result = render_assets::ConvolveEnvironment(source,
+                                                     {.envSize = 2,
+                                                      .irradianceSize = 1,
+                                                      .irradianceSamples = 4,
+                                                      .prefilterSize = 1,
+                                                      .prefilterSamples = 4},
+                                                     jobs, cancelled);
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::OperationCancelled);
+}
+
+TEST(EnvironmentConvolution, RoughnessBroadensDirectionalRadianceAndRepeatedJobsAreDeterministic) {
+    using namespace duct;
+    render_assets::EquirectangularRadiance source{.width = 16, .height = 8};
+    for (unsigned y = 0; y < source.height; ++y)
+        for (unsigned x = 0; x < source.width; ++x) {
+            const float theta = (static_cast<float>(y) + .5F) / source.height * math::kPi;
+            const float phi = ((static_cast<float>(x) + .5F) / source.width - .5F) * 2 * math::kPi;
+            const float direction = std::sin(theta) * std::cos(phi);
+            source.pixels.push_back({direction > .85F ? 8.F : .25F, 0, 0, 1});
+        }
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 2}).IsOk());
+    const std::atomic_bool cancelled = false;
+    const render_assets::EnvironmentConvolutionParameters p{.envSize = 16,
+                                                            .irradianceSize = 2,
+                                                            .irradianceSamples = 16,
+                                                            .prefilterSize = 8,
+                                                            .prefilterSamples = 32};
+    auto first = render_assets::ConvolveEnvironment(source, p, jobs, cancelled);
+    auto repeated = render_assets::ConvolveEnvironment(source, p, jobs, cancelled);
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+    ASSERT_TRUE(first.IsOk());
+    ASSERT_TRUE(repeated.IsOk());
+    const auto& output = first.Unwrap();
+    EXPECT_EQ(output.envCubemapPixels, repeated.Unwrap().envCubemapPixels);
+    EXPECT_EQ(output.irradiancePixels, repeated.Unwrap().irradiancePixels);
+    EXPECT_EQ(output.prefilterPixels, repeated.Unwrap().prefilterPixels);
+    float peak = 0;
+    for (std::size_t texel = 0; texel < 64; ++texel)
+        peak = std::max(peak, Pixel(output.prefilterPixels, texel * 8).x);
+    const auto rough = Pixel(output.prefilterPixels, (64 + 16 + 4) * 8).x;
+    EXPECT_GT(peak, rough);
+}

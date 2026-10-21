@@ -247,9 +247,13 @@ struct LightingBake::Impl {
         }
         const auto samples = request->quality.sampleStages[stage];
         for (std::size_t i = 0; i < metadata.size(); ++i) {
-            DUCT_TRY_ASSIGN(auto prepared, render_assets::PrepareReflectionCube(
-                                               (*input)[i], std::move(metadata[i])));
-            task->descriptions.push_back(std::move(prepared));
+            DUCT_TRY_ASSIGN(auto prepared, render_assets::PrepareCubePrefilter((*input)[i]));
+            auto& probe = metadata[i];
+            probe.size = prepared.size;
+            probe.mipLevels = prepared.mipLevels;
+            probe.pixels = std::move(prepared.pixels);
+            DUCT_TRY(resource::ValidateReflectionProbe(probe));
+            task->descriptions.push_back(std::move(probe));
         }
         const auto count = static_cast<std::uint32_t>(metadata.size() * 6);
         task->results.resize(count, Result<void>::Ok());
@@ -260,11 +264,10 @@ struct LightingBake::Impl {
                                   [task, input, samples](jobs::JobContext&, std::uint32_t begin,
                                                          std::uint32_t end) {
                                       for (auto index = begin; index < end; ++index)
-                                          task->results[index] =
-                                              render_assets::PrefilterReflectionFace(
-                                                  (*input)[index / 6], index % 6,
-                                                  task->descriptions[index / 6], samples,
-                                                  task->cancelled);
+                                          task->results[index] = render_assets::PrefilterCubeFace(
+                                              (*input)[index / 6], index % 6,
+                                              task->descriptions[index / 6].pixels, samples,
+                                              task->cancelled);
                                   },
                               .grainSize = 1,
                               .debugName = "reflection_cube_prefilter"}));

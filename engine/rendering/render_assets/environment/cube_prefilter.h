@@ -1,22 +1,36 @@
 #pragma once
 
 #include "cube_radiance.h"
-#include "engine/resource/resource_types/reflection_probe_resource.h"
+#include "engine/core/error/result.h"
 
 #include <atomic>
+#include <cstddef>
+#include <functional>
+#include <span>
 
 namespace duct::render_assets {
 
-// Validate the source and allocate all six faces and mips before submitting face jobs.
-[[nodiscard]] auto PrepareReflectionCube(const CubeRadiance& source,
-                                         resource::ReflectionProbeResourceDesc metadata)
-    -> Result<resource::ReflectionProbeResourceDesc>;
+// Face-major RGBA16F; no scene/probe identity belongs to the filtering algorithm.
+struct CubeMipChain {
+    std::uint32_t size = 0;
+    std::uint32_t mipLevels = 0;
+    std::vector<std::byte> pixels;
+};
 
-// Fill exactly one face of a prepared cube. Distinct faces may run concurrently; the owner
-// waits for every face before exposing the cube. No partial result is publishable.
-[[nodiscard]] auto PrefilterReflectionFace(const CubeRadiance& source, std::uint32_t face,
-                                           resource::ReflectionProbeResourceDesc& output,
-                                           std::uint32_t sampleCount,
-                                           const std::atomic_bool& cancelled) -> Result<void>;
+struct RadianceSampling {
+    // Empty means seamless sampling of the source cube. Environment convolution samples its
+    // original equirectangular HDR and retains that baker's Y-axis Hammersley frame.
+    std::function<math::float4(math::float3)> radiance;
+    math::float3 tangentAxis{0, 0, 1};
+};
+
+[[nodiscard]] auto RadicalInverse(std::uint32_t bits) noexcept -> float;
+// Validate and allocate all faces/mips before scheduling face jobs.
+[[nodiscard]] auto PrepareCubePrefilter(const CubeRadiance& source) -> Result<CubeMipChain>;
+// Each job owns exactly one face of the prepared storage. Join all jobs before publishing.
+[[nodiscard]] auto PrefilterCubeFace(const CubeRadiance& source, std::uint32_t face,
+                                     std::span<std::byte> pixels, std::uint32_t sampleCount,
+                                     const std::atomic_bool& cancelled,
+                                     const RadianceSampling& sampling = {}) -> Result<void>;
 
 } // namespace duct::render_assets

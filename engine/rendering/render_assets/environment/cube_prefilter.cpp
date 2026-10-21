@@ -57,15 +57,6 @@ auto Sample(const CubeRadiance& cube, math::float3 direction) -> math::float4 {
            Tap(cube, uv.face, ix + 1, iy + 1) * tx * ty;
 }
 
-auto RadicalInverse(std::uint32_t bits) -> float {
-    bits = (bits << 16) | (bits >> 16);
-    bits = ((bits & 0x55555555U) << 1) | ((bits & 0xAAAAAAAAU) >> 1);
-    bits = ((bits & 0x33333333U) << 2) | ((bits & 0xCCCCCCCCU) >> 2);
-    bits = ((bits & 0x0F0F0F0FU) << 4) | ((bits & 0xF0F0F0F0U) >> 4);
-    bits = ((bits & 0x00FF00FFU) << 8) | ((bits & 0xFF00FF00U) >> 8);
-    return static_cast<float>(bits) * 2.3283064365386963e-10F;
-}
-
 void Store(std::byte* destination, math::float4 color) {
     const std::array<std::uint16_t, 4> bits{
         math::FloatToHalfBits(color.x), math::FloatToHalfBits(color.y),
@@ -78,21 +69,30 @@ auto Cancelled() -> Result<void> {
 }
 } // namespace
 
-auto PrepareReflectionCube(const CubeRadiance& source, resource::ReflectionProbeResourceDesc output)
-    -> Result<resource::ReflectionProbeResourceDesc> {
+auto RadicalInverse(std::uint32_t bits) noexcept -> float {
+    bits = (bits << 16) | (bits >> 16);
+    bits = ((bits & 0x55555555U) << 1) | ((bits & 0xAAAAAAAAU) >> 1);
+    bits = ((bits & 0x33333333U) << 2) | ((bits & 0xCCCCCCCCU) >> 2);
+    bits = ((bits & 0x0F0F0F0FU) << 4) | ((bits & 0xF0F0F0F0U) >> 4);
+    bits = ((bits & 0x00FF00FFU) << 8) | ((bits & 0xFF00FF00U) >> 8);
+    return static_cast<float>(bits) * 2.3283064365386963e-10F;
+}
+
+auto PrepareCubePrefilter(const CubeRadiance& source) -> Result<CubeMipChain> {
+    CubeMipChain output;
     if (!std::has_single_bit(source.size))
-        return Result<resource::ReflectionProbeResourceDesc>::Err(
-            ErrorCode::InvalidData, "GGX cube requires a power-of-two size",
-            ErrorSubsystem::Rendering);
+        return Result<CubeMipChain>::Err(ErrorCode::InvalidData,
+                                         "GGX cube requires a power-of-two size",
+                                         ErrorSubsystem::Rendering);
     const auto pixels = static_cast<std::uint64_t>(source.size) * source.size;
     for (const auto& face : source.faces) {
         if (face.size() != pixels || std::ranges::any_of(face, [](auto pixel) {
                 return !std::isfinite(pixel.x) || !std::isfinite(pixel.y) ||
                        !std::isfinite(pixel.z);
             }))
-            return Result<resource::ReflectionProbeResourceDesc>::Err(
-                ErrorCode::InvalidData, "GGX cube requires six complete, finite HDR faces",
-                ErrorSubsystem::Rendering);
+            return Result<CubeMipChain>::Err(ErrorCode::InvalidData,
+                                             "GGX cube requires six complete, finite HDR faces",
+                                             ErrorSubsystem::Rendering);
     }
     output.size = source.size;
     output.mipLevels = std::bit_width(source.size);
@@ -103,21 +103,19 @@ auto PrepareReflectionCube(const CubeRadiance& source, resource::ReflectionProbe
             break;
     }
     output.pixels.resize(faceBytes * 6);
-    DUCT_TRY(resource::ValidateReflectionProbe(output));
-    return Result<resource::ReflectionProbeResourceDesc>::Ok(std::move(output));
+    return Result<CubeMipChain>::Ok(std::move(output));
 }
 
-auto PrefilterReflectionFace(const CubeRadiance& source, std::uint32_t face,
-                             resource::ReflectionProbeResourceDesc& output,
-                             std::uint32_t sampleCount, const std::atomic_bool& cancelled)
-    -> Result<void> {
+auto PrefilterCubeFace(const CubeRadiance& source, std::uint32_t face, std::span<std::byte> pixels,
+                       std::uint32_t sampleCount, const std::atomic_bool& cancelled,
+                       const RadianceSampling& sampling) -> Result<void> {
     DUCT_ASSERT(face < 6 && sampleCount > 0, "Prepared face requires a valid face and samples");
-    const auto faceBytes = output.pixels.size() / 6;
+    const auto faceBytes = pixels.size() / 6;
+    const auto mipLevels = static_cast<std::uint32_t>(std::bit_width(source.size));
     std::size_t offset = faceBytes * face;
-    for (std::uint32_t mip = 0; mip < output.mipLevels; ++mip) {
+    for (std::uint32_t mip = 0; mip < mipLevels; ++mip) {
         const auto size = std::max(1U, source.size >> mip);
-        const float roughness =
-            output.mipLevels > 1 ? static_cast<float>(mip) / (output.mipLevels - 1) : 0;
+        const float roughness = mipLevels > 1 ? static_cast<float>(mip) / (mipLevels - 1) : 0;
         const float alpha = roughness * roughness;
         for (std::uint32_t y = 0; y < size; ++y) {
             if (cancelled.load(std::memory_order_relaxed))
@@ -130,8 +128,9 @@ auto PrefilterReflectionFace(const CubeRadiance& source, std::uint32_t face,
                     const auto normal =
                         CubeDirection(face, 2 * (static_cast<float>(x) + 0.5F) / size - 1,
                                       2 * (static_cast<float>(y) + 0.5F) / size - 1);
-                    const auto up =
-                        std::abs(normal.z) < 0.999F ? math::float3{0, 0, 1} : math::float3{1, 0, 0};
+                    const auto up = std::abs(math::Dot(normal, sampling.tangentAxis)) < 0.999F
+                                        ? sampling.tangentAxis
+                                        : math::float3{1, 0, 0};
                     const auto tangent = math::Normalize(math::Cross(up, normal));
                     const auto bitangent = math::Cross(normal, tangent);
                     float weight = 0;
@@ -148,7 +147,9 @@ auto PrefilterReflectionFace(const CubeRadiance& source, std::uint32_t face,
                         const auto light = half * (2 * math::Dot(normal, half)) - normal;
                         const auto nDotL = std::max(0.0F, math::Dot(normal, light));
                         if (nDotL > 0) {
-                            color += Sample(source, light) * nDotL;
+                            color += (sampling.radiance ? sampling.radiance(light)
+                                                        : Sample(source, light)) *
+                                     nDotL;
                             weight += nDotL;
                         }
                     }
@@ -157,8 +158,7 @@ auto PrefilterReflectionFace(const CubeRadiance& source, std::uint32_t face,
                     DUCT_ASSERT(weight > 0, "GGX normal sample must contribute");
                     color = color * (1 / weight);
                 }
-                Store(output.pixels.data() + offset + (static_cast<std::size_t>(y) * size + x) * 8,
-                      color);
+                Store(pixels.data() + offset + (static_cast<std::size_t>(y) * size + x) * 8, color);
             }
         }
         offset += static_cast<std::size_t>(size) * size * 8;

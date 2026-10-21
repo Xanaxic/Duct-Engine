@@ -670,6 +670,7 @@
       "depends_on": [
         "core",
         "resource",
+        "job-system",
         "rendering-rhi",
         "gpu-runtime",
         "gpu-upload",
@@ -1778,6 +1779,7 @@
       "depends_on": [
         "core",
         "resource",
+        "render-assets",
         "asset-identity-database",
         "texture-codec",
         "job-system"
@@ -2198,6 +2200,11 @@
     {
       "from": "render-assets",
       "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-assets",
+      "to": "job-system",
       "kind": "depends_on"
     },
     {
@@ -3308,6 +3315,11 @@
     {
       "from": "tools-cli",
       "to": "resource",
+      "kind": "depends_on"
+    },
+    {
+      "from": "tools-cli",
+      "to": "render-assets",
       "kind": "depends_on"
     },
     {

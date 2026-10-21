@@ -160,7 +160,7 @@ IBL 是否启用只由 active environment 决定；插值/法线贴图使 `N·V`
 BRDF 查表使用 clamp 到零的 `N·V`，不能在掠射边缘切回常量 ambient 形成黑带。
 `RenderEnvironmentData` -> ResourceRef -> render residency environment record 路径解析并绘制 skybox/IBL。内置
 environment `resources/engine/kiara_1_dawn.ductenv` 由 Poly Haven Kiara 1 Dawn HDRI 经
-`tools/generate_ductenv_from_hdr.py` 的 diffuse convolution + GGX prefilter 生成，并通过 `/engine`
+`duct_asset_importer --import-environment` 的 C++ CPU cosine convolution + GGX prefilter 生成，并通过 `/engine`
 built-in asset 注册；prefilter cubemap sampler 的 `maxLod` 必须覆盖 resource 声明的 prefilter
 mip chain。缺失或损坏必须让加载/渲染返回 `Err`，不得重新合成色块环境。real-content
 DamagedHelmet GPU E2E 是当前 IBL smoke/golden 候选验证路径：它挂载 `/engine`，加载

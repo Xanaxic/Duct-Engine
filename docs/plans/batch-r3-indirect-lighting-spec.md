@@ -10,6 +10,11 @@
 > §1.3临时shader实验已完成并撤回；本轮正式实现另见§6.5，两者的证据分别保留。
 > §7.1的D01–D16为已裁定的目标行为，不代表已经实现；依赖引入、UI及资源容量准入的剩余阻塞见§7.2。
 
+> 缺口收口片 4：HDR 卷积当前由 `render_assets::ConvolveEnvironment` 完成；共用 GGX 为
+> `PrepareCubePrefilter` / `PrefilterCubeFace`，不携带探针身份。工具入口为
+> `duct_asset_importer --import-environment <in.hdr> --output <out.ductenv>`，不再启动 Python。
+> 下文历史基点中已删除工具的源码位置仅作当时算法证据，不是现行调用入口。
+
 ## 1. 当前事实与问题归因
 
 ### 1.1 Forward 的实际组合

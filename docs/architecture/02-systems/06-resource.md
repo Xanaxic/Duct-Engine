@@ -154,16 +154,16 @@ loader 只读 v2；v1 / 其他版本返回 SchemaVersionMismatch 并要求重新
 或转换器。损坏布局返回明确 Result，不创建默认环境。
 
 `resources/engine/kiara_1_dawn.ductenv` 从 Poly Haven Kiara 1 Dawn **4K** HDRI 生成。
-`tools/generate_ductenv_from_hdr.py --importer <duct_asset_importer>` 执行原有 diffuse cosine
-convolution / GGX prefilter，将全 RGBA16F DENV2 暂存在 `build/environment_generation/`，再调用
-现有 importer 的 `--compress-environment <input.ductenv> --output <output.ductenv>`。
-输入/输出必须不同（包括同文件别名）；该离线模式不需要 project，不写项目索引。
-importer 用 shared jobs 按 face/mip 调统一 codec，将 env/prefilter 全链编码 BC6H UF16，
-irradiance 原字节保留，验证完整资源后原子替换输出。失败不覆盖已有最终文件。
-SDK 只在工具侧 codec 中使用；engine 不依赖它，也不在 runtime 解压回退。
-Python 根据最终文件写 meta：源与输出 hash、分段格式、卷积参数、源许可和实际 encoder profile。
-只有最终 kiara 和 meta 作为普通 Git 文件提交；HDR、中间 DENV 和局部 bake 保持本地。
-这不是 project-level HDR 导入 UI；编辑器直接导入 HDR 还需把 Python 卷积迁至 C++。
+`duct_asset_importer --import-environment <input.hdr> --output <output.ductenv>` 一步完成导入。
+工具侧现有 stb/stbi_loadf 读取 HDR；render-assets 的 C++ CPU shared jobs 完成像素中心
+双线性等距柱状图转 cube、2×2 box mip、带 π 的 cosine/Hammersley irradiance 与 GGX 预过滤。
+固定参数为 env 1024/11 mip、irradiance 32/128 样本、prefilter 256/9 mip/64 样本。
+随后 importer 按 face/mip 调统一 codec，将 env/prefilter 全链编码 BC6H UF16，irradiance
+保持 FP16，验证完整资源后原子替换输出。该离线模式不需要 project，不写项目索引。
+engine 不依赖 stb HDR 解码或工具侧 codec，也不在 runtime 解压回退。
+同一命令根据最终文件写 meta：源与输出 hash、分段格式、卷积参数和实际 encoder profile；
+已有 meta 的源许可/URL 仅在 HDR 摘要相同时保留。只有最终 kiara 和 meta 普通 Git 入库，
+HDR、验证用 FP16 和局部 bake 保持本地。编辑器 project-level HDR 导入 UI 仍未实现。
 `resources/engine/brdf_lut.ducttex` 由 `tools/generate_brdf_lut.py` 生成 256×256
 `R16G16_SFloat` split-sum GGX LUT，并写出 metadata sidecar 记录工具版本、参数和输出 hash。
 `resources/engine/scene_preview*.duct*` 是 checked-in preview sample 资源，由 Application

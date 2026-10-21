@@ -466,13 +466,16 @@ class ReflectionPublicationTest : public EditorProjectAssetsTest {
         render_assets::CubeRadiance source{.size = 2};
         for (auto& face : source.faces)
             face.assign(4, {2, 3, 4, 1});
-        DUCT_TRY_ASSIGN(auto output, render_assets::PrepareReflectionCube(
-                                         source, {.probeId = probeId,
-                                                  .sourceScene = sceneId,
-                                                  .sourceSceneRevision = std::move(revision)}));
+        DUCT_TRY_ASSIGN(auto filtered, render_assets::PrepareCubePrefilter(source));
+        resource::ReflectionProbeResourceDesc output{.probeId = probeId,
+                                                     .size = filtered.size,
+                                                     .mipLevels = filtered.mipLevels,
+                                                     .pixels = std::move(filtered.pixels),
+                                                     .sourceScene = sceneId,
+                                                     .sourceSceneRevision = std::move(revision)};
         const std::atomic_bool cancelled = false;
         for (std::uint32_t face = 0; face < 6; ++face)
-            DUCT_TRY(render_assets::PrefilterReflectionFace(source, face, output, 4, cancelled));
+            DUCT_TRY(render_assets::PrefilterCubeFace(source, face, output.pixels, 4, cancelled));
         return Result<resource::ReflectionProbeData>::Ok(
             std::make_shared<const resource::ReflectionProbeResourceDesc>(std::move(output)));
     }
@@ -791,16 +794,19 @@ TEST_F(EditorProjectAssetsTest,
     for (auto& face : source.faces)
         face.assign(4, {2, 3, 4, 1});
     const std::atomic_bool cancelled = false;
-    auto filtered = render_assets::PrepareReflectionCube(
-        source,
-        {.probeId = probeId, .sourceScene = sourceScene, .sourceSceneRevision = "source-revision"});
-    ASSERT_TRUE(filtered.IsOk());
+    auto prepared = render_assets::PrepareCubePrefilter(source);
+    ASSERT_TRUE(prepared.IsOk());
+    resource::ReflectionProbeResourceDesc filtered{.probeId = probeId,
+                                                   .size = prepared.Unwrap().size,
+                                                   .mipLevels = prepared.Unwrap().mipLevels,
+                                                   .pixels = std::move(prepared).Unwrap().pixels,
+                                                   .sourceScene = sourceScene,
+                                                   .sourceSceneRevision = "source-revision"};
     for (std::uint32_t face = 0; face < 6; ++face)
         ASSERT_TRUE(
-            render_assets::PrefilterReflectionFace(source, face, filtered.Unwrap(), 4, cancelled)
-                .IsOk());
+            render_assets::PrefilterCubeFace(source, face, filtered.pixels, 4, cancelled).IsOk());
     const std::array targets{target.Unwrap()};
-    std::array probes{std::move(filtered).Unwrap()};
+    std::array probes{std::move(filtered)};
     probes[0].sourceAssets = {dependency};
     const auto payload = [&] {
         return std::vector<resource::ReflectionProbeData>{

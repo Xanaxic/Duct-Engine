@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/render_assets/environment/environment_convolution.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -10,6 +11,9 @@
 #include <vector>
 
 namespace duct::asset_importer {
+
+[[nodiscard]] auto DecodeHdrFile(const std::filesystem::path& path)
+    -> Result<render_assets::EquirectangularRadiance>;
 
 struct DecodedTexture {
     std::uint32_t width = 0;
