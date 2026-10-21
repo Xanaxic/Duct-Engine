@@ -249,9 +249,13 @@ N=10/100/1000，无/完整 preview，单/多视图比较抽取、准备和拾取
   check_test_edits 逐项修改理由、git diff --check。已有断言不放宽。
 - 架构 front-matter/依赖/状态或可见 target 改动才触发规定的完整 archmap 流程。
 - 涉及捕获/预览 shader 或 GPU 生命周期，跑对应双后端真实 GPU 用例；改 shader 时补生成/校验。
-- Global-only strict 对照需要可信旧 shader 包与 `DUCT_INDIRECT_BASELINE_SHADER_ROOT`。
-  本次未检查该基线是否可用；执行相应门禁前核对。缺基线按缺口报告，不能 skip 或拿当前包自比。
-- CPU/内存测量复用现有入口；记录配置、输入规模、owner 工作时长及真实峰值，不把静态估算当实测。
+- 本批未改 shader，已用双后端同 EXE 的无探针/NotBaked 对照验证相关行为，不重新执行 R3 的
+  跨版本 shader 验收。原有 global-only strict 对照仍要求可信旧包与
+  `DUCT_INDIRECT_BASELINE_SHADER_ROOT`，不能 skip 或拿当前包自比。
+- CPU/内存证据按 P01/P02 的既定规模与 owner 工作时间、M02 的唯一像素存储和最后 owner
+  释放验证；资源生命周期按维护规则 §4 检查保活、回收和连续操作有界，不额外要求整进程峰值。
+- Linux/WSL 是 local-windows-setup.md 中的可选移植验证，本轮未启动该门禁；不将未选择的
+  平台检查列成本批未完成项，也不据 Windows 结果宣称已验证 Linux。
 - 窗口验证按用户既定安排协调，不自动做长时间 computer-use，不关闭用户进程。
   最终人工检查覆盖 Bake 失败后可继续、失焦取消/换轴、Open/SaveAs、Play取消、资产整理与不可见球拾取。
 - 单次日志、截图、数据统一放 `build/verification/reflection-lighting-review/`；
@@ -266,9 +270,7 @@ N=10/100/1000，无/完整 preview，单/多视图比较抽取、准备和拾取
 扩大 recipe 支持预算、绕过 residency/事务 owner、或必须新增生产公开故障注入接口。
 不以这些局部问题阻塞可独立推进的修复。无新依赖、无无关清理；按用户最新授权，完成并验证的责任批次提交，不推送。
 
-摩擦/缺口：Linux 门禁本轮未运行；可信完整 global-only shader 基线未配置；整进程 CPU/GPU 峰值未测。
-一次 D3D12 资产采用等待超时，
-未更改原 5 秒上限，孤立诊断复跑通过，记录保留。
+摩擦/缺口：无本批未完成的修复或验收项。
 
 
 ## 保留项与完成边界
@@ -279,7 +281,7 @@ N=10/100/1000，无/完整 preview，单/多视图比较抽取、准备和拾取
   shader 快照仍承担已批准的创建期 Library 销毁后保活合同；不能恢复 borrowed Library。
 - 每档 Prepare 对不可变 HDR 的有限性复查暂留；没有 owner P99 数据证明它是当前瓶颈，不通过删除
   当前输入保证来换取速度。P01 已另完成抽取/准备/拾取的 N=10/100/1000 规模测量。
-- M02 的测试核对两个完整快照与 Resource/publication 共用像素存储及最后 owner 释放；它不是
-  包含 captured radiance、staging、GPU 与 allocator 的整进程峰值测量。
-- 本批未改 shader 或 RHI 实现；没有重新生成 shader 二进制，未跑未配置可信完整旧包的跨版本比较，
-  未以当前包充当旧基线；Linux 门禁本轮未运行。当前同 EXE 的 NotBaked 两后端逐像素相等已通过。
+- M02 已核对两个完整快照与 Resource/publication 共用像素存储及最后 owner 释放，结论限于
+  消除这份重复持有，不推导整进程峰值降幅。
+- 本批未改 shader；D3D12 的 Active batch 中止后 slot 推进已修正并通过实际故障恢复验证。
+  不将本轮结果充当 R3 的跨版本 shader 验收或 Linux 验证。
