@@ -40,7 +40,8 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
 - 导入输出 `.ductmesh`，并可生成 `.ductmat`、`.ducttex` sidecar。
 - 材质先生成完整语义 mip，再经 `duct_texture_codec` 编码：BaseColor/Emissive 为 BC7 sRGB，
   Normal 为 BC5 UNorm，MetallicRoughness/Occlusion 为 BC7 UNorm；同一材质的共享 ORM 共用资产，
-  跨材质的同源图仍分别编码/登记，纹理资产共享模型另议。
+  一次导入内按源 glTF/profile、image URI（或 embedded image index）、目标格式、法线像素/mip 处理复用解码、mip 和编码。
+  跨材质仍分别登记 AssetId、subasset key、依赖和文件；不合并身份，Sampler/UV 绑定仍归各材质。
   顶层任一尺寸非 4 倍数则保持 DTEX3 RGBA8，每个输出一条带尺寸的 warning。
   BC5 输入包括 mip0 先归一化 XYZ，存 XY；负 Z 和 XY 超单位圆的源 texel 只统计警告，不拒绝。
   RGBA8 例外保持原始顶层数据和原有 mip 语义。导入 profile 同时包含格式/mip 规则与

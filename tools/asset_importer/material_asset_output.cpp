@@ -4,7 +4,6 @@
 #include "engine/jobs/job_system.h"
 #include "tools/asset_importer/texture_mips.h"
 #include "tools/texture_codec/texture_codec.h"
-#include <optional>
 
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/resource_file_extensions.h"
@@ -18,8 +17,11 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -370,9 +372,16 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
     struct TextureEncoding {
         resource::TextureResource source;
         resource::TextureFormat format;
-        std::size_t plan;
+        std::vector<std::size_t> plans;
+        std::size_t negativeZ = 0;
+        std::size_t outsideUnitDisk = 0;
     };
     std::vector<TextureEncoding> pending;
+    // Source glTF identity and profile are constant for this invocation. The remaining key
+    // records image identity, actual output format and the normal-map pixel/mip processing.
+    using TextureKey = std::tuple<std::string, resource::TextureFormat, bool>;
+    std::map<TextureKey, std::size_t> encodedTextures;
+    std::map<std::string, std::pair<std::uint32_t, std::uint32_t>> imageDimensions;
     SidecarOutputResult result;
     const auto& identityPath = sourceIdentityPath.empty() ? inputPath : sourceIdentityPath;
 
@@ -415,59 +424,72 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 continue;
             }
 
-            auto sourceResult = ResolveTextureSourceToRgba8(importResult, inputPath, uri);
-            if (sourceResult.IsErr()) {
-                return Result<SidecarOutputResult>::Err(std::move(sourceResult).TakeError());
+            const bool normalMap = role.role == TextureRole::Normal;
+            const auto outputFormat = [&](std::uint32_t width, std::uint32_t height) {
+                if (width % 4 != 0 || height % 4 != 0)
+                    return role.colorSpace;
+                return normalMap ? resource::TextureFormat::BC5_UNorm
+                       : role.colorSpace == resource::TextureFormat::R8G8B8A8_SRGB
+                           ? resource::TextureFormat::BC7_SRGB
+                           : resource::TextureFormat::BC7_UNorm;
+            };
+            auto textureIndex = pending.size();
+            if (const auto dimensions = imageDimensions.find(uri);
+                dimensions != imageDimensions.end()) {
+                const TextureKey key{
+                    uri, outputFormat(dimensions->second.first, dimensions->second.second),
+                    normalMap};
+                if (const auto found = encodedTextures.find(key); found != encodedTextures.end())
+                    textureIndex = found->second;
             }
-            auto decoded = std::move(sourceResult).Unwrap();
-
-            if (role.role == TextureRole::Normal && decoded.width % 4 == 0 &&
-                decoded.height % 4 == 0) {
+            if (textureIndex == pending.size()) {
+                DUCT_TRY_ASSIGN(auto decoded,
+                                ResolveTextureSourceToRgba8(importResult, inputPath, uri));
+                const auto format = outputFormat(decoded.width, decoded.height);
+                imageDimensions.insert_or_assign(uri, std::pair{decoded.width, decoded.height});
                 std::size_t negativeZ = 0, outsideUnitDisk = 0;
-                for (std::size_t pixel = 0; pixel < decoded.pixels.size(); pixel += 4) {
-                    const auto component = [&](std::size_t axis) {
-                        return float(std::to_integer<unsigned>(decoded.pixels[pixel + axis])) /
-                                   127.5F -
-                               1.0F;
-                    };
-                    const std::array normal{component(0), component(1), component(2)};
-                    negativeZ += normal[2] < 0;
-                    outsideUnitDisk += normal[0] * normal[0] + normal[1] * normal[1] > 1;
-                    const float length = std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] +
-                                                   normal[2] * normal[2]);
-                    for (std::size_t axis = 0; axis < normal.size(); ++axis) {
-                        const float value =
-                            length > 1e-6F ? normal[axis] / length : (axis == 2 ? 1.F : 0.F);
-                        decoded.pixels[pixel + axis] =
-                            std::byte(std::lround((value * .5F + .5F) * 255.F));
+                if (role.role == TextureRole::Normal && decoded.width % 4 == 0 &&
+                    decoded.height % 4 == 0) {
+                    for (std::size_t pixel = 0; pixel < decoded.pixels.size(); pixel += 4) {
+                        const auto component = [&](std::size_t axis) {
+                            return float(std::to_integer<unsigned>(decoded.pixels[pixel + axis])) /
+                                       127.5F -
+                                   1.0F;
+                        };
+                        const std::array normal{component(0), component(1), component(2)};
+                        negativeZ += normal[2] < 0;
+                        outsideUnitDisk += normal[0] * normal[0] + normal[1] * normal[1] > 1;
+                        const float length = std::sqrt(
+                            normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+                        for (std::size_t axis = 0; axis < normal.size(); ++axis) {
+                            const float value =
+                                length > 1e-6F ? normal[axis] / length : (axis == 2 ? 1.F : 0.F);
+                            decoded.pixels[pixel + axis] =
+                                std::byte(std::lround((value * .5F + .5F) * 255.F));
+                        }
                     }
                 }
-                if (negativeZ != 0 || outsideUnitDisk != 0) {
-                    result.warnings.push_back(
-                        "Material slot " + std::to_string(slot) +
-                        " normal: negative Z texels=" + std::to_string(negativeZ) +
-                        ", XY outside unit disk texels=" + std::to_string(outsideUnitDisk));
-                }
+
+                auto source = BuildTextureMipChain(
+                    resource::TextureResource(decoded.width, decoded.height, role.colorSpace,
+                                              std::move(decoded.pixels)),
+                    normalMap);
+                pending.push_back({std::move(source), format, {}, negativeZ, outsideUnitDisk});
+                encodedTextures.emplace(TextureKey{uri, format, normalMap}, textureIndex);
             }
-
-            auto textureResource = BuildTextureMipChain(
-                duct::resource::TextureResource(decoded.width, decoded.height, role.colorSpace,
-                                                std::move(decoded.pixels)),
-                role.role == TextureRole::Normal);
-
-            auto format = textureResource.GetFormat();
-            if (decoded.width % 4 != 0 || decoded.height % 4 != 0) {
+            auto& texture = pending[textureIndex];
+            if (texture.negativeZ != 0 || texture.outsideUnitDisk != 0)
                 result.warnings.push_back(
-                    "Material slot " + std::to_string(slot) + " " +
-                    std::string(role.filenameSuffix) + ": top-level dimensions " +
-                    std::to_string(decoded.width) + "x" + std::to_string(decoded.height) +
-                    " are not multiples of 4; keeping RGBA8");
-            } else {
-                format = role.role == TextureRole::Normal ? resource::TextureFormat::BC5_UNorm
-                         : role.colorSpace == resource::TextureFormat::R8G8B8A8_SRGB
-                             ? resource::TextureFormat::BC7_SRGB
-                             : resource::TextureFormat::BC7_UNorm;
-            }
+                    "Material slot " + std::to_string(slot) +
+                    " normal: negative Z texels=" + std::to_string(texture.negativeZ) +
+                    ", XY outside unit disk texels=" + std::to_string(texture.outsideUnitDisk));
+            if (!resource::TextureFormatBlockLayout(texture.format).compressed)
+                result.warnings.push_back("Material slot " + std::to_string(slot) + " " +
+                                          std::string(role.filenameSuffix) +
+                                          ": top-level dimensions " +
+                                          std::to_string(texture.source.GetWidth()) + "x" +
+                                          std::to_string(texture.source.GetHeight()) +
+                                          " are not multiples of 4; keeping RGBA8");
             auto texOutputPathResult =
                 MakeSidecarOutputPath(outputMeshPath, slot, role.manifestKind.value);
             if (texOutputPathResult.IsErr()) {
@@ -501,7 +523,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
             SidecarWritePlan texPlan;
             texPlan.finalPath = texOutputPath;
-            pending.push_back({std::move(textureResource), format, result.plans.size()});
+            texture.plans.push_back(result.plans.size());
             result.plans.push_back(std::move(texPlan));
 
             result.assetInfos.push_back(ProducedAssetInfo{role.manifestKind, slot, texOutputPath,
@@ -616,9 +638,11 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
     }
     std::size_t nextMip = 0;
     for (auto& texture : pending) {
-        auto& plan = result.plans[texture.plan];
+        auto& plan = result.plans[texture.plans.front()];
         if (!resource::TextureFormatBlockLayout(texture.format).compressed) {
             DUCT_TRY_ASSIGN(plan.bytes, resource::WriteTextureToBytes(texture.source));
+            for (std::size_t index = 1; index < texture.plans.size(); ++index)
+                result.plans[texture.plans[index]].bytes = plan.bytes;
             continue;
         }
         std::vector<std::byte> pixels;
@@ -635,6 +659,8 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                         resource::WriteTextureToBytes(resource::TextureResource{
                             texture.source.GetWidth(), texture.source.GetHeight(), texture.format,
                             std::move(pixels), texture.source.GetMipLevels()}));
+        for (std::size_t index = 1; index < texture.plans.size(); ++index)
+            result.plans[texture.plans[index]].bytes = plan.bytes;
     }
     return Result<SidecarOutputResult>::Ok(std::move(result));
 }

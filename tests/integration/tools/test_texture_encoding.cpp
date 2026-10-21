@@ -138,3 +138,28 @@ TEST_F(MaterialTextureEncoding, SrgbMipFilteringPrecedesBlockEncoding) {
     EXPECT_NEAR(decoded.Unwrap()[0][0], .5F, .015F);
 }
 } // namespace
+
+TEST_F(MaterialTextureEncoding, SharedImageKeepsBothAssetIdentitiesAndTheSamePayload) {
+    AddImage(4, 4, {std::byte{180}, std::byte{100}, std::byte{40}, std::byte{255}});
+    imported.materialSlots.front().albedoTextureUri = "*0";
+    auto second = imported.materialSlots.front();
+    second.materialSlot = 1;
+    second.textureSampling[0].texCoord = 1;
+    imported.materialSlots.push_back(second);
+    auto cooked = Cook();
+    ASSERT_TRUE(cooked.IsOk()) << FormatError(cooked.GetError());
+    std::vector<const asset_importer::ProducedAssetInfo*> textures;
+    std::vector<const asset_importer::SidecarWritePlan*> plans;
+    for (const auto& asset : cooked.Unwrap().assetInfos)
+        if (asset.kind == resource::asset_kind_ids::kBaseColorTexture)
+            textures.push_back(&asset);
+    for (const auto& plan : cooked.Unwrap().plans)
+        if (plan.finalPath.extension() == ".ducttex")
+            plans.push_back(&plan);
+    ASSERT_EQ(textures.size(), 2U);
+    ASSERT_EQ(plans.size(), 2U);
+    EXPECT_NE(textures[0]->assetId, textures[1]->assetId);
+    EXPECT_NE(textures[0]->artifactId, textures[1]->artifactId);
+    EXPECT_NE(plans[0]->finalPath, plans[1]->finalPath);
+    EXPECT_EQ(plans[0]->bytes, plans[1]->bytes);
+}
