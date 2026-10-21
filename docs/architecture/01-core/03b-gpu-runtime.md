@@ -41,6 +41,11 @@ Forward startup residency opens one move-only `UploadTransaction`, threads it th
 scene extraction plus mesh/texture/material/environment resolution, and submits it at the explicit
 pre-frame boundary. Records remain `Uploading` until the synchronous batch proof succeeds.
 
+For integration fault tests, `CreateDesc::uploadStagingAllocationProbe` may reject a staging
+allocation on the upload owner thread. The resulting error uses the same ticket cleanup and
+propagation as an RHI allocation failure. It is empty in the product runtime; there is no editor
+command, configuration setting, retry, or alternate upload path associated with it.
+
 本文是 GPU Runtime 总入口。Descriptor/bindless、pipeline cache、GPU memory、frame resource sync、
 CPU resource upload glue 的细节仍拆到专门文档。
 

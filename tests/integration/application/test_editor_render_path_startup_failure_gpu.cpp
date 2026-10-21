@@ -42,10 +42,12 @@
 #include <array>
 #include <cfloat>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -88,13 +90,14 @@ struct EditorRenderPathStartupFailureScenario final {
     bool writeCorruptDefaultScene = false;
     bool enableVsync = false;
     duct::rhi::Backend backend = duct::rhi::Backend::Vulkan;
+    std::function<duct::Result<void>(const duct::rhi::BufferDesc&)> uploadStagingAllocationProbe{};
 };
 
 [[nodiscard]] auto CreateEditorRenderPathFactory(
     duct::editor::SettingsSession& settings, EditorRenderPathStartupFailureObservation& observation,
     duct::tests::rendering::RequiredValidationDiagnosticsGuard& validationDiagnostics,
-    duct::rhi::Backend backend) -> duct::app::RenderPathFactory {
-    return [&settings, &observation, backend,
+    EditorRenderPathStartupFailureScenario scenario) -> duct::app::RenderPathFactory {
+    return [&settings, &observation, scenario,
             &validationDiagnostics](duct::app::RenderPathCreateContext context)
                -> duct::Result<duct::app::RenderPathRuntimeContract> {
         if (context.engine.window == nullptr || context.engine.rhiDevice == nullptr) {
@@ -104,13 +107,27 @@ struct EditorRenderPathStartupFailureScenario final {
                 "RHI device",
                 duct::ErrorSubsystem::Application);
         }
+        if (scenario.uploadStagingAllocationProbe) {
+            // Application has created the runtime but no render-path allocations yet. Configure
+            // the approved test probe before handing that same runtime object to the real Editor.
+            auto runtime = duct::gpu_runtime::Runtime::Create(
+                {.device = context.engine.rhiDevice,
+                 .debugName = "application_gpu_runtime",
+                 .budgetProvider =
+                     [device = context.engine.rhiDevice] { return device->CaptureMemoryBudget(); },
+                 .uploadStagingAllocationProbe = scenario.uploadStagingAllocationProbe});
+            if (runtime.IsErr())
+                return duct::Result<duct::app::RenderPathRuntimeContract>::Err(
+                    std::move(runtime).TakeError());
+            *context.engine.gpuRuntime = std::move(runtime).Unwrap();
+        }
         observation.factoryCalled = true;
         observation.windowId = context.engine.window->Id();
         observation.sceneWorld = context.engine.sceneWorld;
         observation.world = context.engine.world;
         observation.gpuRuntime = context.engine.gpuRuntime;
         observation.validationDiagnostics = context.engine.rhiDevice->GetValidationDiagnostics();
-        validationDiagnostics.Arm(observation.validationDiagnostics, backend);
+        validationDiagnostics.Arm(observation.validationDiagnostics, scenario.backend);
         return duct::editor::EditorRenderPath::Create(std::move(context), {.settings = &settings})
             .AndThen([&context, &observation](auto renderPath) {
                 observation.renderPath = renderPath.get();
@@ -226,8 +243,8 @@ struct EditorRenderPathStartupFailureScenario final {
     duct::app::ApplicationDesc desc;
     desc.projectPath = manifestPath;
     desc.expectedProjectId = projectId;
-    desc.renderPathFactory = CreateEditorRenderPathFactory(settings, observation,
-                                                           validationDiagnostics, scenario.backend);
+    desc.renderPathFactory =
+        CreateEditorRenderPathFactory(settings, observation, validationDiagnostics, scenario);
     desc.renderPathRequiresEngineResources = scenario.mountEngineResources;
     if (scenario.mountEngineResources) {
         desc.engineResourceRoot = std::filesystem::path(DUCT_ENGINE_RESOURCE_DIR);
@@ -331,23 +348,8 @@ TEST(EditorRenderPathStartupFailureGpu,
                 std::holds_alternative<duct::app::FrameNotPresented>(second.Unwrap()));
 }
 
-void VerifyReadbackFailureRecovery(duct::rhi::Backend backend) {
-    auto temporary = duct::tests::TempDir::Create("editor_capture_recovery_gpu");
-    ASSERT_TRUE(temporary.IsOk());
-    auto testDirectory = std::move(temporary).Unwrap();
-    duct::tests::ScopedEnvVar userConfig{"APPDATA"};
-    userConfig.Set(testDirectory.Path().string());
-    duct::editor::SettingsSession settings;
-    EditorRenderPathStartupFailureObservation observation;
-    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
-    auto created = CreateEditorRenderPathStartupFailureApplication(settings, {.backend = backend},
-                                                                   observation, validation);
-    ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
-    auto app = std::move(created).Unwrap();
-    auto entity = observation.sceneWorld->CreateEntity();
-    ASSERT_TRUE(entity.IsOk());
-    ASSERT_TRUE(
-        observation.world->AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap()).IsOk());
+void FocusEditorViewport(duct::app::Application& app,
+                         EditorRenderPathStartupFailureObservation& observation) {
     ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
     duct::app::EngineContext eventContext{
         .window = static_cast<duct::platform::Window*>(ImGui::GetMainViewport()->PlatformHandle),
@@ -385,14 +387,50 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend) {
     pointer.type = duct::platform::EventType::MouseButtonUp;
     ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, pointer).IsOk());
     ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
-    const auto before = observation.world->GetEntityCount();
-    // A real author command starts Auto Bake; no direct LightingBake access or failure
-    // notification.
     duct::platform::Event focus;
     focus.type = duct::platform::EventType::WindowFocus;
     focus.windowId = observation.windowId;
     focus.data.windowFocus.gained = true;
     ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, focus).IsOk());
+}
+
+void SendCreateEntityKey(EditorRenderPathStartupFailureObservation& observation,
+                         duct::platform::EventType type) {
+    duct::app::EngineContext context{
+        .window = static_cast<duct::platform::Window*>(ImGui::GetMainViewport()->PlatformHandle),
+        .primaryWindowId = observation.windowId,
+        .sceneWorld = observation.sceneWorld};
+    duct::platform::Event key;
+    key.windowId = observation.windowId;
+    key.type = type;
+    key.data.key.key = static_cast<int>(duct::platform::KeyCode::N);
+    if (type == duct::platform::EventType::KeyDown) {
+        key.data.key.modifiers =
+            duct::platform::KeyModifier::Ctrl | duct::platform::KeyModifier::Shift;
+        key.data.key.mods = SDL_KMOD_CTRL | SDL_KMOD_SHIFT;
+    }
+    ASSERT_TRUE(observation.renderPath->HandleEvent(context, key).IsOk());
+}
+
+void VerifyReadbackFailureRecovery(duct::rhi::Backend backend) {
+    auto temporary = duct::tests::TempDir::Create("editor_capture_recovery_gpu");
+    ASSERT_TRUE(temporary.IsOk());
+    auto testDirectory = std::move(temporary).Unwrap();
+    duct::tests::ScopedEnvVar userConfig{"APPDATA"};
+    userConfig.Set(testDirectory.Path().string());
+    duct::editor::SettingsSession settings;
+    EditorRenderPathStartupFailureObservation observation;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto created = CreateEditorRenderPathStartupFailureApplication(settings, {.backend = backend},
+                                                                   observation, validation);
+    ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
+    auto app = std::move(created).Unwrap();
+    auto entity = observation.sceneWorld->CreateEntity();
+    ASSERT_TRUE(entity.IsOk());
+    ASSERT_TRUE(
+        observation.world->AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap()).IsOk());
+    ASSERT_NO_FATAL_FAILURE(FocusEditorViewport(app, observation));
+    const auto before = observation.world->GetEntityCount();
     auto blocked = observation.gpuRuntime->EnqueueReadback(16U * 1024U * 1024U, "capture_capacity");
     ASSERT_TRUE(blocked.IsOk());
     struct ReadbackReservation {
@@ -403,14 +441,9 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend) {
             EXPECT_TRUE(aborted.IsOk()) << duct::FormatError(aborted.GetError());
         }
     } reservation{*observation.gpuRuntime, blocked.Unwrap()};
-    duct::platform::Event key;
-    key.windowId = observation.windowId;
-    key.type = duct::platform::EventType::KeyDown;
-    key.data.key = {.key = static_cast<int>(duct::platform::KeyCode::N),
-                    .modifiers =
-                        duct::platform::KeyModifier::Ctrl | duct::platform::KeyModifier::Shift,
-                    .mods = SDL_KMOD_CTRL | SDL_KMOD_SHIFT};
-    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, key).IsOk());
+    // A real author command starts Auto Bake; no direct LightingBake access or failure
+    // notification.
+    ASSERT_NO_FATAL_FAILURE(SendCreateEntityKey(observation, duct::platform::EventType::KeyDown));
     bool recovered = false;
     for (int frame = 0; frame < 30 && !recovered; ++frame) {
         auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
@@ -419,10 +452,8 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend) {
             recovered =
                 skipped->reason == duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure;
         if (frame == 0) {
-            key.type = duct::platform::EventType::KeyUp;
-            key.data.key.modifiers = {};
-            key.data.key.mods = 0;
-            ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, key).IsOk());
+            ASSERT_NO_FATAL_FAILURE(
+                SendCreateEntityKey(observation, duct::platform::EventType::KeyUp));
         }
     }
     EXPECT_GT(observation.world->GetEntityCount(), before);
@@ -453,6 +484,196 @@ TEST(EditorRenderPathStartupFailureGpu,
 #if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
 TEST(EditorRenderPathStartupFailureGpu, D3D12ReadbackFailureAbortsOnlyTheBakeFrameAndDoesNotRetry) {
     VerifyReadbackFailureRecovery(duct::rhi::Backend::D3D12);
+}
+#endif
+
+auto ReflectionPreviewTextures(duct::rhi::Device& device) -> std::vector<duct::rhi::TextureHandle> {
+    std::vector<duct::rhi::TextureHandle> textures;
+    for (const auto& record : device.CaptureResourceLeakReport().committedResources) {
+        if (record.handleKind == "Texture" && record.debugName == "reflection_probe")
+            textures.emplace_back(record.handleIndex, record.handleGeneration);
+    }
+    return textures;
+}
+
+void ReadEditorViewport(duct::rhi::Device& device, std::vector<std::byte>& pixels) {
+    // Observe the renderer's real output through public RHI diagnostics, not an alternate renderer
+    // or a test-owned preview. The largest viewport excludes the 128x128 capture-face outputs.
+    duct::rhi::TextureHandle viewport;
+    duct::rhi::TextureInfo info;
+    for (const auto& record : device.CaptureResourceLeakReport().committedResources) {
+        if (record.handleKind != "Texture" || record.debugName != "forward_viewport_color")
+            continue;
+        const duct::rhi::TextureHandle handle{record.handleIndex, record.handleGeneration};
+        auto queried = device.GetTextureInfo(handle);
+        ASSERT_TRUE(queried.IsOk()) << duct::FormatError(queried.GetError());
+        if (queried.Unwrap().width * queried.Unwrap().height > info.width * info.height) {
+            viewport = handle;
+            info = queried.Unwrap();
+        }
+    }
+    ASSERT_TRUE(viewport.IsValid());
+    ASSERT_EQ(info.format, duct::rhi::Format::R8G8B8A8_UNorm);
+    const auto alignment = device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
+    const std::uint64_t rowBytes = info.width * 4U;
+    const auto pitch = (rowBytes + alignment - 1) / alignment * alignment;
+    auto created = device.CreateBuffer({.size = pitch * info.height,
+                                        .usage = duct::rhi::BufferUsage::TransferDst,
+                                        .memoryUsage = duct::rhi::MemoryUsage::GpuToCpu,
+                                        .debugName = "editor_preview_observation"});
+    ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
+    struct ReadbackBuffer {
+        duct::rhi::Device& device;
+        duct::rhi::BufferHandle handle;
+        ~ReadbackBuffer() { device.DestroyBuffer(handle); }
+    } buffer{device, created.Unwrap()};
+    // This synchronous tooling read runs outside the product frame. Production Bake still uses
+    // HdrCubeCapture's runtime tickets, submissions and retirement, unchanged.
+    auto copied =
+        device.CopyTextureToBuffer(viewport, buffer.handle,
+                                   {.bufferRowLength = static_cast<std::uint32_t>(pitch / 4),
+                                    .width = info.width,
+                                    .height = info.height});
+    ASSERT_TRUE(copied.IsOk()) << duct::FormatError(copied.GetError());
+    std::vector<std::byte> padded(pitch * info.height);
+    auto read = device.ReadBuffer(buffer.handle, 0, padded);
+    ASSERT_TRUE(read.IsOk()) << duct::FormatError(read.GetError());
+    pixels.resize(rowBytes * info.height);
+    for (std::uint32_t y = 0; y < info.height; ++y)
+        std::copy_n(padded.begin() + y * pitch, rowBytes, pixels.begin() + y * rowBytes);
+}
+
+void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
+    auto temporary = duct::tests::TempDir::Create("editor_preview_recovery_gpu");
+    ASSERT_TRUE(temporary.IsOk());
+    auto testDirectory = std::move(temporary).Unwrap();
+    duct::tests::ScopedEnvVar userConfig{"APPDATA"};
+    userConfig.Set(testDirectory.Path().string());
+    duct::editor::SettingsSession settings;
+    bool failNextAllocation = false;
+    bool observeRefinement = false;
+    std::size_t refinementAllocations = 0;
+    std::size_t injectedFailures = 0;
+    EditorRenderPathStartupFailureObservation observation;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto created = CreateEditorRenderPathStartupFailureApplication(
+        settings,
+        {.backend = backend,
+         .uploadStagingAllocationProbe =
+             [&](const duct::rhi::BufferDesc& desc) {
+                 if (observeRefinement &&
+                     std::string_view{desc.debugName} == "render_residency_frame_uploads")
+                     ++refinementAllocations;
+                 if (failNextAllocation) {
+                     failNextAllocation = false;
+                     ++injectedFailures;
+                     return duct::Result<void>::Err(duct::ErrorCode::OutOfMemory,
+                                                    "Preview upload staging allocation refused",
+                                                    duct::ErrorSubsystem::Rendering);
+                 }
+                 return duct::Result<void>::Ok();
+             }},
+        observation, validation);
+    ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
+    auto app = std::move(created).Unwrap();
+    auto entity = observation.sceneWorld->CreateEntity();
+    ASSERT_TRUE(entity.IsOk());
+    ASSERT_TRUE(
+        observation.world->AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap()).IsOk());
+    // Place it in front of the isolated workspace's default camera (0,2,-6), looking along -Z.
+    ASSERT_TRUE(
+        observation.sceneWorld->SetTransform(entity.Unwrap(), {.position = {0, 2, -10}}).IsOk());
+    ASSERT_NO_FATAL_FAILURE(FocusEditorViewport(app, observation));
+    auto& gpu = *observation.gpuRuntime;
+    auto& device = gpu.GetDevice();
+    ASSERT_TRUE(ReflectionPreviewTextures(device).empty());
+    std::vector<std::byte> notBaked;
+    ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, notBaked));
+    const auto before = observation.world->GetEntityCount();
+    ASSERT_NO_FATAL_FAILURE(SendCreateEntityKey(observation, duct::platform::EventType::KeyDown));
+    std::vector<duct::rhi::TextureHandle> completeTextures;
+    const auto previewDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    bool keyDown = true;
+    while (completeTextures.empty() && std::chrono::steady_clock::now() < previewDeadline) {
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
+        ASSERT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
+        if (keyDown) {
+            ASSERT_NO_FATAL_FAILURE(
+                SendCreateEntityKey(observation, duct::platform::EventType::KeyUp));
+            keyDown = false;
+        }
+        completeTextures = ReflectionPreviewTextures(device);
+    }
+    ASSERT_GT(observation.world->GetEntityCount(), before);
+    ASSERT_EQ(completeTextures.size(), 1U) << "The real Bake must upload its first complete stage";
+    std::vector<std::byte> complete;
+    ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, complete));
+    ASSERT_EQ(complete.size(), notBaked.size());
+    std::size_t changedBytes = 0;
+    for (std::size_t i = 0; i < complete.size(); ++i)
+        changedBytes += complete[i] != notBaked[i];
+    ASSERT_GT(changedBytes, 100U)
+        << "Negative control: the complete preview must visibly differ from Not baked";
+    ::testing::Test::RecordProperty("complete_preview_changed_bytes", changedBytes);
+
+    // Fail only the next real staging allocation, after Forward accepted the first complete stage.
+    // Neither the coordinator nor its Fail method is called by this test.
+    observeRefinement = true;
+    failNextAllocation = true;
+    bool recovered = false;
+    const auto failureDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (!recovered && std::chrono::steady_clock::now() < failureDeadline) {
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
+        if (const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap()))
+            recovered =
+                skipped->reason == duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure;
+    }
+    ASSERT_TRUE(recovered) << "The next complete stage must fail through the real upload boundary";
+    ASSERT_EQ(injectedFailures, 1U);
+    const auto logs = duct::log::SnapshotRecentEntries();
+    EXPECT_TRUE(std::ranges::any_of(logs.entries, [](const auto& entry) {
+        return entry.entry.message.find("Reflection bake request") != std::string::npos &&
+               entry.entry.message.find("Preview upload staging allocation refused") !=
+                   std::string::npos;
+    }));
+    // No retry is requested. The resident complete preview must remain the real Forward input.
+    for (int frame = 0; frame < 5; ++frame) {
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
+        EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
+    }
+    std::vector<std::byte> afterFailure;
+    ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, afterFailure));
+    ASSERT_EQ(afterFailure.size(), complete.size());
+    std::size_t mismatchedBytes = 0;
+    for (std::size_t i = 0; i < complete.size(); ++i)
+        mismatchedBytes += afterFailure[i] != complete[i];
+    EXPECT_EQ(mismatchedBytes, 0U) << "Forward must keep consuming the last complete preview";
+    EXPECT_EQ(ReflectionPreviewTextures(device), completeTextures);
+    EXPECT_EQ(refinementAllocations, 1U) << "Failure must not restart refinement automatically";
+    const auto probe =
+        observation.world->GetComponent<duct::scene::ReflectionProbe>(entity.Unwrap());
+    ASSERT_TRUE(probe.IsOk());
+    EXPECT_TRUE(probe.Unwrap().get().reflection.assetId.IsNull())
+        << "No published asset can mask loss of the in-memory preview";
+    gpu.CollectRetired();
+    const auto ledger = gpu.CaptureLedgerSnapshot();
+    EXPECT_EQ(ledger.stagingRingInFlightBytes, 0U);
+    EXPECT_EQ(ledger.uploadTicketCount, 0U);
+    EXPECT_EQ(ledger.readbackTicketCount, 0U);
+}
+
+TEST(EditorRenderPathStartupFailureGpu,
+     VulkanPreviewUploadFailureKeepsRenderingTheLastCompleteStage) {
+    VerifyPreviewUploadFailureRecovery(duct::rhi::Backend::Vulkan);
+}
+
+#if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
+TEST(EditorRenderPathStartupFailureGpu,
+     D3D12PreviewUploadFailureKeepsRenderingTheLastCompleteStage) {
+    VerifyPreviewUploadFailureRecovery(duct::rhi::Backend::D3D12);
 }
 #endif
 

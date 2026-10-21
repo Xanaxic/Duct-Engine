@@ -12,6 +12,7 @@ Runtime::Runtime(const CreateDesc& desc) : state_(std::make_shared<State>()) {
     state_->readbackQueueCapacityBytes = desc.readbackQueueCapacityBytes;
     state_->pressureLevel = desc.deterministicPressureLevel;
     state_->budgetProvider = desc.budgetProvider;
+    state_->uploadStagingAllocationProbe = desc.uploadStagingAllocationProbe;
 }
 
 auto Runtime::Create(const CreateDesc& desc) -> Result<Runtime> {

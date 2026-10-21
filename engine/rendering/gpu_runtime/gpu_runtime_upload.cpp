@@ -71,12 +71,17 @@ auto Runtime::SubmitStagingCopy(const StagingCopyRequest& request,
                                     FailStagedUploads(cleanupTickets)));
     };
 
-    auto stagingResult = state_->device->CreateBuffer(rhi::BufferDesc{
+    const rhi::BufferDesc stagingDesc{
         .size = request.stagingSize,
         .usage = rhi::BufferUsage::TransferSrc,
         .memoryUsage = rhi::MemoryUsage::CpuToGpu,
         .debugName = request.stagingDebugName,
-    });
+    };
+    auto stagingResult = [&]() -> Result<rhi::BufferHandle> {
+        if (state_->uploadStagingAllocationProbe)
+            DUCT_TRY(state_->uploadStagingAllocationProbe(stagingDesc));
+        return state_->device->CreateBuffer(stagingDesc);
+    }();
     if (stagingResult.IsErr()) {
         return failSubmission(std::move(stagingResult).TakeError(), request.stagingCreateContext);
     }

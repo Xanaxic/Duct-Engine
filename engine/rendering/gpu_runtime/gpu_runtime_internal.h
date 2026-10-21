@@ -492,6 +492,7 @@ struct Runtime::State {
     std::uint64_t readbackQueueCapacityBytes = 0;
     MemoryPressureLevel pressureLevel = MemoryPressureLevel::Normal;
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
+    std::function<Result<void>(const rhi::BufferDesc&)> uploadStagingAllocationProbe{};
     UploadSubmissionDiagnostics uploadSubmissionDiagnostics{};
 
     mutable std::mutex mutex;

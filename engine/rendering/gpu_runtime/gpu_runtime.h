@@ -488,6 +488,9 @@ struct CreateDesc {
     std::uint64_t readbackQueueCapacityBytes = 16u * 1024u * 1024u;
     MemoryPressureLevel deterministicPressureLevel = MemoryPressureLevel::Normal;
     std::function<rhi::GpuMemoryBudgetSnapshot()> budgetProvider{};
+    // Optional fault probe for integration tests, called on the upload owner before staging
+    // allocation. An Err follows the real allocation-failure cleanup; production leaves it empty.
+    std::function<Result<void>(const rhi::BufferDesc&)> uploadStagingAllocationProbe{};
 };
 
 class Runtime {
