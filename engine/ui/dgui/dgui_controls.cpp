@@ -1669,13 +1669,12 @@ auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<Nu
     DUCT_TRY(ValidateId(desc.id, "DGUI number edit"));
     DUCT_TRY(ValidateContext(context, true));
     if (!IsFiniteNonEmptyRect(desc.rect) || !IsFiniteNonEmptyRect(desc.textRect) ||
-        !std::isfinite(desc.value) || !std::isfinite(desc.step) || desc.step <= 0 ||
-        !std::isfinite(desc.snapStep) || desc.snapStep <= 0 ||
-        (desc.minimum && !std::isfinite(*desc.minimum)) ||
+        !std::isfinite(desc.step) || desc.step <= 0 || !std::isfinite(desc.snapStep) ||
+        desc.snapStep <= 0 || (desc.minimum && !std::isfinite(*desc.minimum)) ||
         (desc.maximum && !std::isfinite(*desc.maximum)) ||
         (desc.minimum && desc.maximum && *desc.minimum > *desc.maximum)) {
         return Result<NumberEditResult>::Err(ErrorCode::InvalidData,
-                                             "Number edit requires finite bounds, value and steps",
+                                             "Number edit requires finite bounds and steps",
                                              ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto font, ResolveTextInputFont(context, desc.font, "DGUI number edit"));
@@ -1717,6 +1716,9 @@ auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<Nu
     const bool activeText = session != sessions.end() && session->second.textEditing;
     const bool clicked = !activeText && hovered && ImGui::IsMouseClicked(0, 0, id);
     const bool navigated = !activeText && g.NavActivateId == id;
+    const bool finite = std::isfinite(desc.value);
+    bool began = (clicked && finite) || navigated;
+    bool discardedPress = false;
     bool startText = navigated;
     if (clicked || navigated) {
         ImGui::SetActiveID(id, window);
@@ -1739,6 +1741,13 @@ auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<Nu
                 : std::to_chars(buffer.data(), buffer.data() + buffer.size() - 1,
                                 static_cast<float>(desc.value));
         *formatted.ptr = '\0';
+        if (!finite) {
+            const std::string_view value = std::isnan(desc.value) ? "NaN"
+                                           : desc.value > 0       ? "Inf"
+                                                                  : "-Inf";
+            std::copy(value.begin(), value.end(), buffer.begin());
+            buffer[value.size()] = '\0';
+        }
     }
     if (session != sessions.end()) {
         auto& state = session->second;
@@ -1746,6 +1755,7 @@ auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<Nu
         if (!state.textEditing && g.ActiveId == id) {
             if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsMouseClicked(1)) {
                 result.cancelled = true;
+                discardedPress = !std::isfinite(state.initial);
                 ImGui::SetKeyOwner(ImGuiKey_Escape, id);
                 ImGui::ClearActiveID();
             } else {
@@ -1753,17 +1763,23 @@ auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<Nu
                 // Accumulate from press, even below the activation threshold. Shift cannot
                 // retroactively rescale the motion that arrived before it was pressed.
                 const double delta = (g.IO.MousePos.x - state.previousX) / scale.Value();
-                state.raw += delta * desc.step * (g.IO.KeyShift ? 0.1 : 1);
+                if (std::isfinite(state.initial))
+                    state.raw += delta * desc.step * (g.IO.KeyShift ? 0.1 : 1);
                 state.dragging |= std::abs(distance) > 3;
                 if (state.dragging) {
-                    result.value = BoundNumber(
-                        g.IO.KeyCtrl ? std::round(state.raw / desc.snapStep) * desc.snapStep
-                                     : state.raw,
-                        desc);
-                    result.committed = !g.IO.MouseDown[0];
-                    if (result.committed)
+                    if (std::isfinite(state.initial))
+                        result.value = BoundNumber(
+                            g.IO.KeyCtrl ? std::round(state.raw / desc.snapStep) * desc.snapStep
+                                         : state.raw,
+                            desc);
+                    result.committed = !g.IO.MouseDown[0] && std::isfinite(state.initial);
+                    discardedPress = !g.IO.MouseDown[0] && !std::isfinite(state.initial);
+                    if (discardedPress)
+                        result.cancelled = true;
+                    if (result.committed || discardedPress)
                         ImGui::ClearActiveID();
                 } else if (!g.IO.MouseDown[0]) {
+                    began |= !std::isfinite(state.initial);
                     state.textEditing = startText = true;
                     g.NavActivateId = id;
                     g.NavActivateFlags = ImGuiActivateFlags_PreferInput;
@@ -1817,13 +1833,16 @@ auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<Nu
         if (result.committed || result.cancelled)
             sessions.erase(session);
     }
-    const bool changed = result.value != desc.value && !result.cancelled;
+    if (discardedPress)
+        result.cancelled = false;
+    const bool changed =
+        std::isfinite(result.value) && result.value != desc.value && !result.cancelled;
     if (changed)
         ImGui::MarkItemEdited(id);
-    result.interaction = detail::CaptureNativeInteraction(clicked || navigated, changed);
+    result.interaction = detail::CaptureNativeInteraction(began, changed);
     result.interaction.edited = changed;
     result.interaction.hovered = hovered;
-    if (!result.textEditing && (hovered || g.ActiveId == id))
+    if (finite && !result.textEditing && (hovered || g.ActiveId == id))
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     DUCT_TRY(detail::RecordWidgetSemanticTarget(context, desc.id.value, desc.rect));
     DUCT_TRY(idScope.End());

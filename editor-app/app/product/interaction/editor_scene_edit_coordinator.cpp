@@ -25,6 +25,7 @@
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <string_view>
@@ -101,7 +102,8 @@ constexpr std::string_view kNameWhitespace = " \t\r\n\f\v";
 
 [[nodiscard]] auto ValidateInspectorValue(const core::PropertyInfo& property,
                                           const inspector::PropertyValue& value,
-                                          const editor_framework::ReflectionContext& reflection)
+                                          const editor_framework::ReflectionContext& reflection,
+                                          const math::float3* previousVector)
     -> Result<const void*> {
     switch (property.type) {
     case core::PropertyType::Bool:
@@ -121,9 +123,18 @@ constexpr std::string_view kNameWhitespace = " \t\r\n\f\v";
         }
         break;
     case core::PropertyType::Float3:
-        if (const auto* typed = std::get_if<math::float3>(&value);
-            typed != nullptr && math::IsFinite(*typed)) {
-            return Result<const void*>::Ok(typed);
+        if (const auto* typed = std::get_if<math::float3>(&value)) {
+            // A finite axis stays editable even if another axis is damaged. An edit may retain
+            // an unchanged nonfinite component, but may never introduce or replace one.
+            const auto acceptable = [](float candidate, float previous) {
+                return std::isfinite(candidate) || std::bit_cast<std::uint32_t>(candidate) ==
+                                                       std::bit_cast<std::uint32_t>(previous);
+            };
+            if (math::IsFinite(*typed) ||
+                (previousVector && acceptable(typed->x, previousVector->x) &&
+                 acceptable(typed->y, previousVector->y) &&
+                 acceptable(typed->z, previousVector->z)))
+                return Result<const void*>::Ok(typed);
         }
         break;
     case core::PropertyType::Quat:
@@ -952,7 +963,31 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
                     ErrorSubsystem::Editor);
         }
         DUCT_TRY_ASSIGN(core::PropertyInfo property, ResolveInspectorProperty(address, reflection));
-        DUCT_TRY_ASSIGN(const void* newValue, ValidateInspectorValue(property, value, reflection));
+        math::float3 previousVector;
+        const auto* vector = property.type == core::PropertyType::Float3
+                                 ? std::get_if<math::float3>(&value)
+                                 : nullptr;
+        if (vector && !math::IsFinite(*vector)) {
+            const auto entity = editContext_->sceneWorld->FindBySceneId(address.entity);
+            if (!entity)
+                return Result<
+                    std::unique_ptr<editor_documents::SetTrivialReflectedPropertyCommand>>::
+                    Err(ErrorCode::EntityNotFound, "Inspector property entity no longer exists",
+                        ErrorSubsystem::Editor);
+            DUCT_TRY_ASSIGN(auto instance,
+                            reflection.Editors().GetInstance(editContext_->sceneWorld->GetWorld(),
+                                                             *entity, address.componentTypeHash));
+            if (!instance.IsPresent())
+                return Result<
+                    std::unique_ptr<editor_documents::SetTrivialReflectedPropertyCommand>>::
+                    Err(ErrorCode::ComponentRequired,
+                        "Inspector property component no longer exists", ErrorSubsystem::Editor);
+            DUCT_TRY(property.CopyValue(instance.instance, &previousVector));
+        }
+        DUCT_TRY_ASSIGN(
+            const void* newValue,
+            ValidateInspectorValue(property, value, reflection,
+                                   vector && !math::IsFinite(*vector) ? &previousVector : nullptr));
         return editor_documents::SetTrivialReflectedPropertyCommand::Create(
             *editContext_->sceneWorld, reflection.Editors(), address.entity,
             address.componentTypeHash, std::move(property), newValue);

@@ -6,6 +6,8 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
+#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -311,4 +313,60 @@ INSTANTIATE_TEST_SUITE_P(
                       ParseCase{"2m", editor_widgets::NumberUnit::None, 1},
                       ParseCase{" ", editor_widgets::NumberUnit::None, 1},
                       ParseCase{"1e", editor_widgets::NumberUnit::None, 1}));
+class NonfiniteNumberTest : public NumberFieldTest, public ::testing::WithParamInterface<double> {};
+
+TEST_P(NonfiniteNumberTest, IgnoresDragAndWheelButClickCanReplaceTheWholeValue) {
+    values[0] = GetParam();
+    desc.unit = editor_widgets::NumberUnit::Metres;
+    Draw();
+    const auto font =
+        support.theme.Current()->fonts[static_cast<std::size_t>(ui_theme::FontRole::Body)];
+    const auto label = std::isnan(GetParam()) ? "NaN" : GetParam() > 0 ? "Inf" : "-Inf";
+    const auto records =
+        dgui::test::RecordWindowLabelDrawCommands(label, font.sizePx, "number fields");
+    ASSERT_EQ(records.size(), 1U);
+    const auto warning = dgui::PackColor(
+        support.theme.Current()->colors[static_cast<std::size_t>(ui_theme::ColorRole::Warning)]);
+    EXPECT_EQ(records.front().textColor, warning);
+
+    Move(50);
+    EXPECT_NE(ImGui::GetMouseCursor(), ImGuiMouseCursor_ResizeEW);
+    Press();
+    EXPECT_FALSE(edits[0].interaction.pressed);
+    Move(90);
+    EXPECT_FALSE(edits[0].interaction.edited);
+    Release();
+    EXPECT_FALSE(edits[0].committed);
+    EXPECT_FALSE(edits[0].cancelled);
+    EXPECT_FALSE(edits[0].textEditing);
+    ImGui::GetIO().AddMouseWheelEvent(0, 1);
+    Draw();
+    EXPECT_FALSE(edits[0].interaction.edited);
+    Edit("2.5 m");
+    EXPECT_DOUBLE_EQ(values[0], 2.5);
+}
+
+TEST_P(NonfiniteNumberTest, InvalidTextOrEscapeRestoresTheNonfiniteOriginal) {
+    for (const bool escape : {false, true}) {
+        values[0] = GetParam();
+        Draw();
+        Move(50);
+        Press();
+        Release();
+        ASSERT_TRUE(edits[0].textEditing);
+        Type(escape ? "42" : "garbage");
+        Key(escape ? ImGuiKey_Escape : ImGuiKey_Enter, true);
+        EXPECT_TRUE(edits[0].cancelled);
+        EXPECT_FALSE(edits[0].committed);
+        if (std::isnan(GetParam()))
+            EXPECT_TRUE(std::isnan(values[0]));
+        else
+            EXPECT_DOUBLE_EQ(values[0], GetParam());
+        Key(escape ? ImGuiKey_Escape : ImGuiKey_Enter, false);
+    }
+}
+INSTANTIATE_TEST_SUITE_P(DisplayValues, NonfiniteNumberTest,
+                         ::testing::Values(std::numeric_limits<double>::quiet_NaN(),
+                                           std::numeric_limits<double>::infinity(),
+                                           -std::numeric_limits<double>::infinity()));
 } // namespace

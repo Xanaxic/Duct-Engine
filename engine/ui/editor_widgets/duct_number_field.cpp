@@ -16,18 +16,20 @@ namespace duct::editor_widgets {
 
 auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const NumberFieldDesc& desc)
     -> Result<dgui::NumberEditResult> {
-    if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.rect) ||
-        !std::isfinite(desc.value) || desc.precision < 0 || desc.precision > 9) {
+    if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.rect) || desc.precision < 0 ||
+        desc.precision > 9) {
         return Result<dgui::NumberEditResult>::Err(
             ErrorCode::InvalidData,
-            "Number field requires an id, bounds, finite value and precision 0..9",
+            "Number field requires an id, finite bounds and step, and precision 0..9",
             ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
     const float unit = scale.Value();
-    DUCT_TRY_ASSIGN(auto text,
-                    context.ResolveColor(desc.disabled ? ui_theme::ColorRole::TextDisabled
-                                                       : ui_theme::ColorRole::TextPrimary));
+    const bool finite = std::isfinite(desc.value);
+    DUCT_TRY_ASSIGN(auto text, context.ResolveColor(
+                                   !finite ? ui_theme::ColorRole::Warning
+                                           : (desc.disabled ? ui_theme::ColorRole::TextDisabled
+                                                            : ui_theme::ColorRole::TextPrimary)));
     DUCT_TRY_ASSIGN(auto muted, context.ResolveColor(ui_theme::ColorRole::TextDisabled));
     DUCT_TRY_ASSIGN(auto hover, context.ResolveColor(ui_theme::ColorRole::SurfaceControlHover));
     DUCT_TRY_ASSIGN(auto font, std::holds_alternative<ui_theme::FontRole>(desc.font)
@@ -91,12 +93,15 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
         const auto formatted =
             std::to_chars(buffer, buffer + sizeof(buffer), result.value, std::chars_format::fixed,
                           desc.integer ? 0 : desc.precision);
-        const std::string_view value{buffer, static_cast<std::size_t>(formatted.ptr - buffer)};
+        const std::string_view value =
+            std::isfinite(result.value)
+                ? std::string_view{buffer, formatted.ptr}
+                : (std::isnan(result.value) ? "NaN" : (result.value > 0 ? "Inf" : "-Inf"));
         DUCT_TRY_ASSIGN(
             auto clip,
             canvas.BeginClipScope({.min = textRect.min, .max = textRect.max, .intersect = true}));
         DUCT_TRY(canvas.AddText(font, {x, y}, text, value));
-        if (*suffix != '\0') {
+        if (*suffix != '\0' && std::isfinite(result.value)) {
             DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, value));
             const auto label = length ? " m" : "°";
             DUCT_TRY(canvas.AddText(font, {x + measured.x, y}, muted, label));

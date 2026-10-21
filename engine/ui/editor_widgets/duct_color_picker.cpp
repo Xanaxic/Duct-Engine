@@ -67,10 +67,9 @@ auto ColorPreview(math::float3 linearRgb) noexcept -> dgui::Color {
 auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
                  const ColorPickerDesc& desc, ColorPickerState& state)
     -> Result<ColorPickerResult> {
-    if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.rect) ||
-        !math::IsFinite(desc.value)) {
+    if (!desc.id.IsValid() || !dgui::IsFiniteNonEmptyRect(desc.rect)) {
         return Result<ColorPickerResult>::Err(ErrorCode::InvalidData,
-                                              "Color picker requires an id, bounds and finite RGB",
+                                              "Color picker requires an id and bounds",
                                               ErrorSubsystem::Editor);
     }
     DUCT_TRY_ASSIGN(auto scaleValue, context.LayoutScale());
@@ -88,14 +87,26 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
     DUCT_TRY_ASSIGN(
         auto trigger,
         hostCanvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
-    DUCT_TRY(hostCanvas.AddRectFilled(desc.rect.min, desc.rect.max, inset, 2 * scale));
+    const bool finite = math::IsFinite(desc.value);
     const dgui::Rect swatch{{desc.rect.min.x + 3 * scale, desc.rect.min.y + 3 * scale},
                             {desc.rect.max.x - 3 * scale, desc.rect.max.y - 3 * scale}};
-    DUCT_TRY(hostCanvas.AddRectFilled(swatch.min, swatch.max, ColorPreview(desc.value), scale));
-    DUCT_TRY(hostCanvas.AddRect(desc.rect.min, desc.rect.max, trigger.hovered ? text : border,
-                                2 * scale));
+    if (finite) {
+        DUCT_TRY(hostCanvas.AddRectFilled(desc.rect.min, desc.rect.max, inset, 2 * scale));
+        DUCT_TRY(hostCanvas.AddRectFilled(swatch.min, swatch.max, ColorPreview(desc.value), scale));
+        DUCT_TRY(hostCanvas.AddRect(desc.rect.min, desc.rect.max, trigger.hovered ? text : border,
+                                    2 * scale));
+    } else {
+        DUCT_TRY_ASSIGN(auto warning, context.ResolveColor(ui_theme::ColorRole::Warning));
+        DUCT_TRY_ASSIGN(auto clip,
+                        hostCanvas.BeginClipScope(
+                            {.min = desc.rect.min, .max = desc.rect.max, .intersect = true}));
+        DUCT_TRY(hostCanvas.AddText(
+            font, {desc.rect.min.x, desc.rect.min.y + (desc.rect.Height() - font.sizePx) * 0.5F},
+            warning, "Invalid"));
+        DUCT_TRY(clip.End());
+    }
 
-    ColorPickerResult result{.value = desc.value};
+    ColorPickerResult result{.value = finite ? desc.value : math::float3{0, 0, 0}};
     if (wasOpen && (desc.disabled || !desc.editing)) {
         DUCT_TRY(dgui::ClosePopup(context, popupId));
         state.popupId.clear();
@@ -111,9 +122,9 @@ auto ColorPicker(const dgui::Context& context, dgui::Canvas& hostCanvas,
         if (!trigger.pressed || desc.disabled) {
             return Result<ColorPickerResult>::Ok(result);
         }
-        state.original = desc.value;
+        state.original = result.value;
         state.popupId = popupId;
-        const auto hsv = Hsv(desc.value, 0, 0);
+        const auto hsv = Hsv(result.value, 0, 0);
         state.hue = hsv.x;
         state.saturation = hsv.y;
         result.began = true;

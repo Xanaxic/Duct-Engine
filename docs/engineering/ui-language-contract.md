@@ -554,6 +554,8 @@ Approved commit: 54a4dac88ceffbc616977e4bc3d4a34683a34545
 本次允许补充 DGUI 的 NumberEdit primitive，消费点是全部 Inspector 数值字段与 ColorPicker；不新增 UI 库或主题 token。
 
 - NumberField 是 canvas-rect recipe，DGUI 只承担输入状态、严格十进制解析与原生文字编辑。
+- Inspector 展示允许 NaN/±Inf，按目录显示警告文字；非有限值不能拖动，只能以有限文字输入修复。
+  旋转和颜色的修复初值、取消与 Undo 合同见同一目录，不扩大提交数据域。
 - Shift 只影响之后的位移；Ctrl 从未吸附的 raw 派生显示/提交值，松开恢复 raw，再钳制。不得反向写回吸附误差。
 - Body 正文字号贯穿数值、颜色弹层的 Original/Current 与通道标签；米前留空格、度不留空格。
 - Inspector 不再自写整数/浮点/向量拖动或轴色竖条。label/value 边界复用 CompactDivider 凹槽线；

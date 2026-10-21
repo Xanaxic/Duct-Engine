@@ -35,8 +35,10 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1660,4 +1662,142 @@ TEST_F(InspectorInteractionFixture, InvalidRotationTextRollsBackBeforeTheNextAxi
 }
 
 } // namespace
+TEST_F(InspectorInteractionFixture, FiniteVectorAxisCanChangeWithoutReplacingDamagedAxes) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    auto& position = world_->TryGetComponent<scene::Transform>(entity_)->position;
+    position.y = std::numeric_limits<float>::quiet_NaN();
+    const auto draw = [&] { return DrawPositionInspector(runtime, support); };
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(155, 134);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(draw().IsOk());
+    dgui::test::QueueMousePosition(175, 134);
+    auto updated = draw();
+    ASSERT_TRUE(updated.IsOk()) << FormatError(updated.GetError());
+    EXPECT_NEAR(position.x, 0.2F, 1e-6F);
+    EXPECT_TRUE(std::isnan(position.y));
+    dgui::test::QueuePrimaryMouseButton(false);
+    ASSERT_TRUE(draw().IsOk());
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_FLOAT_EQ(position.x, 0);
+    EXPECT_TRUE(std::isnan(position.y));
+}
+
+enum class NonfiniteProperty { Position, Rotation, Color };
+class InspectorNonfiniteTest : public InspectorInteractionFixture,
+                               public ::testing::WithParamInterface<NonfiniteProperty> {};
+
+TEST_P(InspectorNonfiniteTest, DisplaysWarningAndTextRepairCanBeUndone) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    auto& transform = *world_->TryGetComponent<scene::Transform>(entity_);
+    std::string_view label;
+    if (GetParam() == NonfiniteProperty::Position) {
+        transform.position.y = nan;
+        label = "Position";
+    } else if (GetParam() == NonfiniteProperty::Rotation) {
+        transform.rotation.x = std::numeric_limits<float>::infinity();
+        label = "Rotation";
+    } else {
+        ASSERT_TRUE(world_->AddComponent<scene::DirectionalLight>(entity_).IsOk());
+        world_->TryGetComponent<scene::DirectionalLight>(entity_)->color = {nan, 1, 1};
+        label = "Color";
+    }
+    const auto draw = [&]() -> Result<inspector::DrawResult> {
+        coordinator_.BeginFrame();
+        DUCT_TRY(Reproject());
+        // Draw the actual projected property, then route its native UI intents to the real owner.
+        const auto key = FindInspectorKey(projection_->Model(), label);
+        std::vector<inspector::RowModel> rows;
+        for (const auto& section : projection_->Model().sections)
+            for (const auto& row : section.rows)
+                if (std::visit([&](const auto& typed) { return typed.label == label; }, row))
+                    rows.push_back(row);
+        if (rows.size() != 1 || !key.IsValid())
+            return Result<inspector::DrawResult>::Err(
+                ErrorCode::InvalidState, "Missing projected property", ErrorSubsystem::Editor);
+        const std::array sections{inspector::SectionModel{
+            .key = UiKey{20}, .title = "Component", .bodySurfaceHeight = 24, .rows = rows}};
+        const inspector::Model model{
+            .identity = {.name = "Entity", .typeLabel = "Scene Entity", .status = "Editable"},
+            .sections = sections};
+        support.inputGeneration = coordinator_.InspectorInputGeneration();
+        DUCT_TRY_ASSIGN(auto drawn, DrawInspectorModel(runtime, support, model));
+        DUCT_TRY(Dispatch(drawn.intents, drawn.owner));
+        DUCT_TRY(coordinator_.EndFrame());
+        return Result<inspector::DrawResult>::Ok(std::move(drawn));
+    };
+    ASSERT_TRUE(draw().IsOk());
+    const bool color = GetParam() == NonfiniteProperty::Color;
+    const auto records = dgui::test::RecordWindowLabelDrawCommands(
+        color ? "Invalid" : "NaN", support.fonts.body.sizePx, "inspector");
+    EXPECT_EQ(records.size(), GetParam() == NonfiniteProperty::Rotation ? 3U : 1U);
+    const auto warning = dgui::PackColor(
+        support.theme.Current()->colors[static_cast<std::size_t>(ui_theme::ColorRole::Warning)]);
+    for (const auto& record : records)
+        EXPECT_EQ(record.textColor, warning);
+    const auto click = [&](float x, float y) {
+        dgui::test::QueueMousePosition(x, y);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueuePrimaryMouseButton(false);
+        auto result = draw();
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    };
+    if (color) {
+        click(155, 134);
+        const auto name = dgui::test::OpenPopupWindowName();
+        ASSERT_TRUE(name.has_value());
+        auto* popup = ImGui::FindWindowByName(name->c_str());
+        ASSERT_NE(popup, nullptr);
+        const auto origin = popup->Pos;
+        EXPECT_EQ(support.colorPicker.original, (math::float3{0, 0, 0}));
+        ASSERT_TRUE(draw().IsOk());
+        click(origin.x + 220, origin.y + 99);
+        dgui::test::QueueText("0.5");
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueKey(ImGuiKey_Enter, true);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueKey(ImGuiKey_Enter, false);
+        ASSERT_TRUE(draw().IsOk());
+        click(origin.x + 300, origin.y + 226);
+        EXPECT_EQ(world_->TryGetComponent<scene::DirectionalLight>(entity_)->color,
+                  (math::float3{0.5F, 0, 0}));
+    } else {
+        click(GetParam() == NonfiniteProperty::Position ? 220.0F : 155.0F, 134);
+        dgui::test::QueueText("25");
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueKey(ImGuiKey_Enter, true);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueKey(ImGuiKey_Enter, false);
+        ASSERT_TRUE(draw().IsOk());
+        if (GetParam() == NonfiniteProperty::Position)
+            EXPECT_EQ(transform.position, (math::float3{0, 25, 0}));
+        else {
+            const auto expected = math::Quat::FromEuler(25 * math::kPi / 180.0F, 0, 0);
+            EXPECT_NEAR(std::abs(math::Dot(transform.rotation, expected)), 1.0F, 1e-5F);
+        }
+    }
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    if (color)
+        EXPECT_TRUE(std::isnan(world_->TryGetComponent<scene::DirectionalLight>(entity_)->color.x));
+    else if (GetParam() == NonfiniteProperty::Position)
+        EXPECT_TRUE(std::isnan(transform.position.y));
+    else
+        EXPECT_TRUE(std::isinf(transform.rotation.x));
+}
+INSTANTIATE_TEST_SUITE_P(Repair, InspectorNonfiniteTest,
+                         ::testing::Values(NonfiniteProperty::Position, NonfiniteProperty::Rotation,
+                                           NonfiniteProperty::Color));
+
 } // namespace duct::editor

@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -653,6 +654,16 @@ template <typename Row>
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto RotationDegrees(const math::Quat& rotation) noexcept -> math::float3 {
+    if (!math::IsFinite(rotation)) {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        return {nan, nan, nan};
+    }
+    math::float3 angles;
+    math::ToEuler(rotation, angles.x, angles.y, angles.z);
+    return angles * (180.0F / math::kPi);
+}
+
 [[nodiscard]] auto DrawRotationRow(DrawContext& context, const Rect& section, float y,
                                    const RotationRowModel& row) -> Result<void> {
     DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
@@ -664,8 +675,7 @@ template <typename Row>
     auto& state = *context.desc.rotationEdit;
     if (state.key != row.key || !row.editing ||
         state.inputGeneration != context.desc.inputGeneration) {
-        math::ToEuler(row.value, state.degrees.x, state.degrees.y, state.degrees.z);
-        state.degrees = state.degrees * (180.0F / math::kPi);
+        state.degrees = RotationDegrees(row.value);
         state.initial = row.value;
         state.key = row.key;
         state.inputGeneration = context.desc.inputGeneration;
@@ -700,14 +710,19 @@ template <typename Row>
     for (const auto axis : order) {
         const auto& edit = edits[axis];
         if (edit.cancelled) {
-            math::ToEuler(state.initial, angles.x, angles.y, angles.z);
-            angles = angles * (180.0F / math::kPi);
+            angles = RotationDegrees(state.initial);
         }
         if (edit.interaction.pressed) {
             const auto radians = angles * (math::kPi / 180.0F);
-            state.initial = math::Quat::FromEuler(radians.x, radians.y, radians.z);
+            state.initial = math::IsFinite(angles)
+                                ? math::Quat::FromEuler(radians.x, radians.y, radians.z)
+                                : row.value;
         }
         if (edit.interaction.edited && !edit.cancelled) {
+            // Repairing one Euler axis starts the other axes at zero. The original quaternion
+            // remains owned by the property transaction for Cancel and Undo.
+            if (!math::IsFinite(angles))
+                angles = {};
             if (axis == 0)
                 angles.x = static_cast<float>(edit.value);
             if (axis == 1)
@@ -1041,32 +1056,30 @@ template <typename Row>
         return Result<void>::Ok();
     }
     if (const auto* scalar = std::get_if<FloatRowModel>(&row)) {
-        if (!scalar->key.IsValid() || scalar->label.empty() || !std::isfinite(scalar->value) ||
-            !std::isfinite(scalar->step) || scalar->step <= 0.0F ||
-            (scalar->minimum && !std::isfinite(*scalar->minimum)) ||
+        if (!scalar->key.IsValid() || scalar->label.empty() || !std::isfinite(scalar->step) ||
+            scalar->step <= 0.0F || (scalar->minimum && !std::isfinite(*scalar->minimum)) ||
             (scalar->maximum && !std::isfinite(*scalar->maximum)) ||
             (scalar->minimum && scalar->maximum && *scalar->minimum > *scalar->maximum) ||
             scalar->access == PropertyAccess::PresentationOnly) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Editor Inspector float rows require finite keyed values, access, and step",
+                "Editor Inspector float rows require a key, access, and finite bounds and step",
                 ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
     }
     if (const auto* vector = std::get_if<Float3RowModel>(&row)) {
-        if (!vector->key.IsValid() || vector->label.empty() || !math::IsFinite(vector->value) ||
-            !std::isfinite(vector->step) || vector->step <= 0.0F ||
-            vector->access == PropertyAccess::PresentationOnly) {
+        if (!vector->key.IsValid() || vector->label.empty() || !std::isfinite(vector->step) ||
+            vector->step <= 0.0F || vector->access == PropertyAccess::PresentationOnly) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Editor Inspector float3 rows require finite keyed values, access, and step",
+                "Editor Inspector float3 rows require a key, access, and finite step",
                 ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
     }
     if (const auto* color = std::get_if<ColorRowModel>(&row)) {
-        if (!color->key.IsValid() || color->label.empty() || !math::IsFinite(color->value) ||
+        if (!color->key.IsValid() || color->label.empty() ||
             color->access == PropertyAccess::PresentationOnly) {
             return Result<void>::Err(ErrorCode::InvalidData, "Inspector color row is invalid",
                                      ErrorSubsystem::Editor);
@@ -1075,8 +1088,8 @@ template <typename Row>
     }
     if (const auto* rotation = std::get_if<RotationRowModel>(&row)) {
         if (!rotation->key.IsValid() || rotation->label.empty() ||
-            !math::IsFinite(rotation->value) ||
-            math::Dot(rotation->value, rotation->value) <= math::kEpsilon ||
+            (math::IsFinite(rotation->value) &&
+             math::Dot(rotation->value, rotation->value) <= math::kEpsilon) ||
             rotation->access == PropertyAccess::PresentationOnly) {
             return Result<void>::Err(ErrorCode::InvalidData, "Inspector rotation row is invalid",
                                      ErrorSubsystem::Editor);
