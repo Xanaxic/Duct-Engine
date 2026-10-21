@@ -131,6 +131,7 @@ auto Device::AbortPresentationBatch(PresentationBatch&& batch) -> Result<void> {
         return consumed;
     }
     impl_->AbortCurrentFrame();
+    impl_->frameExecutor_.CompleteFrame();
     impl_->presentationOwner_->ClearActiveBatch();
     return Result<void>::Ok();
 }

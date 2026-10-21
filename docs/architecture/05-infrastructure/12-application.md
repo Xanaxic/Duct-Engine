@@ -285,6 +285,9 @@ move-only `RenderFrameTransaction`, which begins the declared lifecycle profile,
 physicalization before an RHI batch is active, asks the optional supplemental owner for its current
 targets, validates each handle is unique/live/Follower/non-primary and bound to a WindowId owned by
 that same owner, then calls `BeginPresentationBatch()` with the explicit primary-first request set.
+For physicalized paths, `RenderPathFrameContext::unsubmittedRetirementToken` carries that same
+pre-batch proof into graph construction. Resource owners retain it before allocation and use it
+only after an unsubmitted batch is aborted; it does not cover any submitted GPU use.
 It handles Inactive as a normal no-submit resize/unavailable disposition, binds the Active batch's real
 `FrameResourceContext` and complete target facts, acquires render outputs, builds/compiles
 the FrameGraph, validates the graph against the closed service profile, physicalizes when declared,

@@ -59,7 +59,7 @@ class FrameExecutor {
     [[nodiscard]] auto BeginFrame() -> Result<void>;
     void EndFrameAfterFailure() noexcept;
     void AbortFrame() noexcept;
-    void CompleteSubmittedFrame() noexcept;
+    void CompleteFrame() noexcept;
 
     [[nodiscard]] auto NativeCommandList() const noexcept -> ID3D12GraphicsCommandList7*;
     [[nodiscard]] auto ResetCurrentCommandList() -> Result<ID3D12GraphicsCommandList7*>;

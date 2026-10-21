@@ -32,7 +32,9 @@ class HdrCubeCapture final {
                                      float farPlane = 1000.0F)
         -> Result<std::unique_ptr<HdrCubeCapture>>;
     [[nodiscard]] auto NextView() const -> Result<std::optional<CubeCaptureView>>;
-    [[nodiscard]] auto AppendReadback(frame_graph::Graph& graph, rhi::FrameResourceContext frame)
+    // The frame owner supplies its pre-batch rollback proof before any readback allocation.
+    [[nodiscard]] auto AppendReadback(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
+                                      rhi::GpuRetirementToken unsubmittedRetirementToken)
         -> Result<void>;
     [[nodiscard]] auto FinishFrame(std::optional<rhi::GpuRetirementToken> submitted)
         -> Result<void>;

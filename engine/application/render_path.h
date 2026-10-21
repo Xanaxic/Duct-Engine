@@ -38,6 +38,8 @@ struct RenderPathFrameContext {
     std::span<const rhi::AcquiredPresentationTarget> acquiredPresentationTargets{};
     std::span<const rhi::UnavailablePresentationTarget> unavailablePresentationTargets{};
     std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
+    // Issued before the RHI batch. Only for resources whose GPU use was never submitted.
+    std::optional<rhi::GpuRetirementToken> unsubmittedRetirementToken;
 
     [[nodiscard]] auto
     FindAcquiredPresentationTarget(rhi::PresentationTargetHandle target) const noexcept

@@ -200,6 +200,7 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
     }
 
     auto BuildFrameGraph(duct::app::RenderPathFrameContext& context) -> Result<void> override {
+        graphRollbackToken_ = context.unsubmittedRetirementToken;
         if (cleanupFailures_.recoverableGraphFailure && !recoverableGraphFailureEmitted_) {
             recoverableGraphFailureEmitted_ = true;
             recoverableFrameFailure_.emplace(*cleanupFailures_.recoverableGraphFailure,
@@ -473,8 +474,14 @@ class TestSceneRuntimeLifecyclePath final : public IRenderPath,
         return physicalizedSubmitAttempts_;
     }
 
+    [[nodiscard]] auto GraphRollbackToken() const noexcept
+        -> std::optional<duct::rhi::GpuRetirementToken> {
+        return graphRollbackToken_;
+    }
+
   private:
     TestRenderPathFailureConfig cleanupFailures_;
+    std::optional<duct::rhi::GpuRetirementToken> graphRollbackToken_;
     std::optional<duct::Error> recoverableFrameFailure_;
     bool recoverableTickFailureEmitted_ = false;
     bool recoverableGraphFailureEmitted_ = false;
@@ -2427,6 +2434,9 @@ TEST(ApplicationRenderPathLifecycle,
     EXPECT_EQ(device.GetAbortPresentationBatchCount(), 1U);
     EXPECT_EQ(runtime.path->LifecycleState(), duct::render::FrameLifecycleState::Idle);
     // MockDevice slots are explicitly driven; an acquired then aborted RHI attempt used slot 0.
+    ASSERT_TRUE(runtime.path->GraphRollbackToken());
+    EXPECT_TRUE(runtime.path->GraphRollbackToken()->IsValid());
+    EXPECT_TRUE(device.IsGpuProgressRetired(runtime.path->GraphRollbackToken()->progress));
     device.SetFrameConfig(2, 1);
     auto second =
         duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);

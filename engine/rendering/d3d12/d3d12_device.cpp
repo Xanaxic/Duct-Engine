@@ -210,7 +210,7 @@ void Device::Impl::AbortCurrentFrame() noexcept {
 
 void Device::Impl::CompleteSubmittedFrame() noexcept {
     currentCommandList_.reset();
-    frameExecutor_.CompleteSubmittedFrame();
+    frameExecutor_.CompleteFrame();
     if (presentationOwner_ != nullptr) {
         presentationOwner_->ClearActiveBatch();
     }

@@ -74,6 +74,7 @@ void VerifyEarlyAbortContract(duct::app::IFrameLifecyclePath& path,
 
 struct EditorRenderPathStartupFailureObservation final {
     bool factoryCalled = false;
+    std::optional<duct::tests::TempDir> projectDirectory;
     duct::rhi::ValidationDiagnosticsHandle validationDiagnostics;
     duct::editor::EditorRenderPath* renderPath = nullptr;
     duct::platform::WindowId windowId{};
@@ -86,13 +87,14 @@ struct EditorRenderPathStartupFailureScenario final {
     bool mountEngineResources = true;
     bool writeCorruptDefaultScene = false;
     bool enableVsync = false;
+    duct::rhi::Backend backend = duct::rhi::Backend::Vulkan;
 };
 
 [[nodiscard]] auto CreateEditorRenderPathFactory(
     duct::editor::SettingsSession& settings, EditorRenderPathStartupFailureObservation& observation,
-    duct::tests::rendering::RequiredValidationDiagnosticsGuard& validationDiagnostics)
-    -> duct::app::RenderPathFactory {
-    return [&settings, &observation,
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard& validationDiagnostics,
+    duct::rhi::Backend backend) -> duct::app::RenderPathFactory {
+    return [&settings, &observation, backend,
             &validationDiagnostics](duct::app::RenderPathCreateContext context)
                -> duct::Result<duct::app::RenderPathRuntimeContract> {
         if (context.engine.window == nullptr || context.engine.rhiDevice == nullptr) {
@@ -108,7 +110,7 @@ struct EditorRenderPathStartupFailureScenario final {
         observation.world = context.engine.world;
         observation.gpuRuntime = context.engine.gpuRuntime;
         observation.validationDiagnostics = context.engine.rhiDevice->GetValidationDiagnostics();
-        validationDiagnostics.Arm(observation.validationDiagnostics, duct::rhi::Backend::Vulkan);
+        validationDiagnostics.Arm(observation.validationDiagnostics, backend);
         return duct::editor::EditorRenderPath::Create(std::move(context), {.settings = &settings})
             .AndThen([&context, &observation](auto renderPath) {
                 observation.renderPath = renderPath.get();
@@ -119,7 +121,8 @@ struct EditorRenderPathStartupFailureScenario final {
     };
 }
 
-[[nodiscard]] auto WriteEngineConfig(duct::tests::TempDir& tempDir, bool enableVsync = false)
+[[nodiscard]] auto WriteEngineConfig(duct::tests::TempDir& tempDir, bool enableVsync = false,
+                                     duct::rhi::Backend backend = duct::rhi::Backend::Vulkan)
     -> duct::Result<std::filesystem::path> {
     const std::filesystem::path configPath = tempDir.Subpath("engine.toml");
     std::ofstream output(configPath, std::ios::binary | std::ios::trunc);
@@ -136,7 +139,9 @@ struct EditorRenderPathStartupFailureScenario final {
               "resizable = true\n"
               "high_dpi = true\n\n"
               "[rendering]\n"
-              "backend = \"vulkan\"\n"
+              "backend = \""
+           << (backend == duct::rhi::Backend::D3D12 ? "d3d12" : "vulkan")
+           << "\"\n"
               "validation = \"required\"\n"
               "vsync = \""
            << (enableVsync ? "on" : "off") << "\"\nmode = \"scene\"\n";
@@ -159,8 +164,9 @@ struct EditorRenderPathStartupFailureScenario final {
     if (tempDirResult.IsErr()) {
         return duct::Result<duct::app::Application>::Err(std::move(tempDirResult).TakeError());
     }
-    auto tempDir = std::move(tempDirResult).Unwrap();
-    auto configPathResult = WriteEngineConfig(tempDir, scenario.enableVsync);
+    observation.projectDirectory.emplace(std::move(tempDirResult).Unwrap());
+    auto& tempDir = *observation.projectDirectory;
+    auto configPathResult = WriteEngineConfig(tempDir, scenario.enableVsync, scenario.backend);
     if (configPathResult.IsErr()) {
         return duct::Result<duct::app::Application>::Err(std::move(configPathResult).TakeError());
     }
@@ -220,8 +226,8 @@ struct EditorRenderPathStartupFailureScenario final {
     duct::app::ApplicationDesc desc;
     desc.projectPath = manifestPath;
     desc.expectedProjectId = projectId;
-    desc.renderPathFactory =
-        CreateEditorRenderPathFactory(settings, observation, validationDiagnostics);
+    desc.renderPathFactory = CreateEditorRenderPathFactory(settings, observation,
+                                                           validationDiagnostics, scenario.backend);
     desc.renderPathRequiresEngineResources = scenario.mountEngineResources;
     if (scenario.mountEngineResources) {
         desc.engineResourceRoot = std::filesystem::path(DUCT_ENGINE_RESOURCE_DIR);
@@ -325,8 +331,7 @@ TEST(EditorRenderPathStartupFailureGpu,
                 std::holds_alternative<duct::app::FrameNotPresented>(second.Unwrap()));
 }
 
-TEST(EditorRenderPathStartupFailureGpu,
-     VulkanReadbackFailureAbortsOnlyTheBakeFrameAndDoesNotRetry) {
+void VerifyReadbackFailureRecovery(duct::rhi::Backend backend) {
     auto temporary = duct::tests::TempDir::Create("editor_capture_recovery_gpu");
     ASSERT_TRUE(temporary.IsOk());
     auto testDirectory = std::move(temporary).Unwrap();
@@ -335,8 +340,8 @@ TEST(EditorRenderPathStartupFailureGpu,
     duct::editor::SettingsSession settings;
     EditorRenderPathStartupFailureObservation observation;
     duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
-    auto created =
-        CreateEditorRenderPathStartupFailureApplication(settings, {}, observation, validation);
+    auto created = CreateEditorRenderPathStartupFailureApplication(settings, {.backend = backend},
+                                                                   observation, validation);
     ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
     auto app = std::move(created).Unwrap();
     auto entity = observation.sceneWorld->CreateEntity();
@@ -357,11 +362,20 @@ TEST(EditorRenderPathStartupFailureGpu,
     }
     ASSERT_TRUE(eventContext.window->IsFocused().Unwrap())
         << "The real editor input test requires its test window to have native keyboard focus";
+    duct::platform::Event motion;
+    motion.windowId = observation.windowId;
+    motion.type = duct::platform::EventType::MouseMove;
+    const auto origin = ImGui::GetMainViewport()->Pos;
+    motion.data.mouseMove.position = {.local = {300, 250},
+                                      .desktop = {origin.x + 300, origin.y + 250},
+                                      .hasLocal = true,
+                                      .hasDesktop = true};
+    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, motion).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
     duct::platform::Event pointer;
     pointer.windowId = observation.windowId;
     pointer.type = duct::platform::EventType::MouseButtonDown;
     pointer.data.mouseButton.button = static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
-    const auto origin = ImGui::GetMainViewport()->Pos;
     pointer.data.mouseButton.position = {.local = {300, 250},
                                          .desktop = {origin.x + 300, origin.y + 250},
                                          .hasLocal = true,
@@ -381,12 +395,21 @@ TEST(EditorRenderPathStartupFailureGpu,
     ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, focus).IsOk());
     auto blocked = observation.gpuRuntime->EnqueueReadback(16U * 1024U * 1024U, "capture_capacity");
     ASSERT_TRUE(blocked.IsOk());
+    struct ReadbackReservation {
+        duct::gpu_runtime::Runtime& runtime;
+        duct::gpu_runtime::ReadbackTicket ticket;
+        ~ReadbackReservation() {
+            const auto aborted = runtime.AbortReadback(ticket);
+            EXPECT_TRUE(aborted.IsOk()) << duct::FormatError(aborted.GetError());
+        }
+    } reservation{*observation.gpuRuntime, blocked.Unwrap()};
     duct::platform::Event key;
     key.windowId = observation.windowId;
     key.type = duct::platform::EventType::KeyDown;
     key.data.key = {.key = static_cast<int>(duct::platform::KeyCode::N),
                     .modifiers =
-                        duct::platform::KeyModifier::Ctrl | duct::platform::KeyModifier::Shift};
+                        duct::platform::KeyModifier::Ctrl | duct::platform::KeyModifier::Shift,
+                    .mods = SDL_KMOD_CTRL | SDL_KMOD_SHIFT};
     ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, key).IsOk());
     bool recovered = false;
     for (int frame = 0; frame < 30 && !recovered; ++frame) {
@@ -398,6 +421,7 @@ TEST(EditorRenderPathStartupFailureGpu,
         if (frame == 0) {
             key.type = duct::platform::EventType::KeyUp;
             key.data.key.modifiers = {};
+            key.data.key.mods = 0;
             ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, key).IsOk());
         }
     }
@@ -415,8 +439,22 @@ TEST(EditorRenderPathStartupFailureGpu,
     }
     const auto leak = observation.gpuRuntime->CaptureLeakReport();
     EXPECT_EQ(leak.readbackTickets.size(), 1U); // Only the deliberately held ticket remains.
-    ASSERT_TRUE(observation.gpuRuntime->AbortReadback(blocked.Unwrap()).IsOk());
+    const auto resources = observation.gpuRuntime->GetDevice().CaptureResourceLeakReport();
+    EXPECT_FALSE(std::ranges::any_of(resources.committedResources, [](const auto& record) {
+        return record.debugName == "reflection_hdr_readback";
+    }));
 }
+
+TEST(EditorRenderPathStartupFailureGpu,
+     VulkanReadbackFailureAbortsOnlyTheBakeFrameAndDoesNotRetry) {
+    VerifyReadbackFailureRecovery(duct::rhi::Backend::Vulkan);
+}
+
+#if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
+TEST(EditorRenderPathStartupFailureGpu, D3D12ReadbackFailureAbortsOnlyTheBakeFrameAndDoesNotRetry) {
+    VerifyReadbackFailureRecovery(duct::rhi::Backend::D3D12);
+}
+#endif
 
 TEST(EditorRenderPathStartupFailureGpu,
      VulkanLayoutSelectAndResizeRenderEveryPresetThroughProductDriver) {

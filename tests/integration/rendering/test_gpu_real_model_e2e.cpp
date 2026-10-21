@@ -2713,7 +2713,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         }
 
         if (bake && bake->Capture()) {
-            auto readback = bake->Capture()->AppendReadback(graph, active.frame);
+            auto readback =
+                bake->Capture()->AppendReadback(graph, active.frame, rollbackToken.Unwrap());
             if (readback.IsErr()) {
                 abortRhiAndRuntimeFrame();
                 shutdownRuntime();

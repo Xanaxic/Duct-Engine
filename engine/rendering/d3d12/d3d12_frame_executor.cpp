@@ -208,7 +208,7 @@ void FrameExecutor::AbortFrame() noexcept {
     }
 }
 
-void FrameExecutor::CompleteSubmittedFrame() noexcept {
+void FrameExecutor::CompleteFrame() noexcept {
     frameInProgress_ = false;
     currentFrameSlot_ = (currentFrameSlot_ + 1) % framesInFlight_;
 }

@@ -695,7 +695,7 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     }
 
     if (capture) {
-        auto appended = capture->AppendReadback(graph, active.frame);
+        auto appended = capture->AppendReadback(graph, active.frame, rollbackToken.Unwrap());
         if (appended.IsErr())
             return abortFrame(appended.GetError().Code(),
                               std::string(appended.GetError().Message()));

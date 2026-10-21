@@ -582,6 +582,7 @@ struct RenderFrameTransaction::Impl {
                 .acquiredPresentationTargets = acquiredTargets,
                 .unavailablePresentationTargets = unavailableTargets,
                 .failedPresentationTargets = failedAcquires,
+                .unsubmittedRetirementToken = physicalizeRollbackToken,
             };
             auto graphBuildResult = [&] {
                 DUCT_PROFILE_SCOPE("Build frame graph", duct::profiler::Owner::Scene);

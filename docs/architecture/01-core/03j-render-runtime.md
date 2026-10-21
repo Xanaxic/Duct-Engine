@@ -237,8 +237,12 @@ Clear/sky-only faces with no visible meshes are valid capture input; readback st
 failed outputs and any skipped source resources. The ordinary OutputContent completeness
 classification is unchanged.
 
-After graph construction call AppendReadback; after every submit/abort call FinishFrame with the
-actual GPU token or nullopt. Poll maps only retired buffers through GPU Runtime readback tickets.
+After graph construction call AppendReadback with the frame owner's completed pre-batch rollback
+token; the service retains that proof before allocating the readback buffer. After every submit/
+abort call FinishFrame with the actual GPU token or nullopt. An aborted, unsubmitted copy retires
+its buffer with the retained proof after the RHI batch is aborted, without requesting device-wide
+completion or waiting for unrelated frames. Submitted copies always use their actual submission
+token. Poll maps only retired buffers through GPU Runtime readback tickets.
 Cancel stops new views but retains submitted work; Shutdown drains those frame slots before
 DetachWorld and before the frozen world, runtime or device is destroyed. Untrackable submission
 must be reported separately and follows the RHI terminal-safety independent-idle teardown contract.

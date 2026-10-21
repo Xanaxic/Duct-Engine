@@ -87,6 +87,8 @@ struct FrameResourceContext {
 
 - frame slot（`currentFrameSlot_`）由 backend 独占管理；上层只能通过 `FrameResourceContext::frameSlot` 读取其当前值。
 - 上层必须在收到 `PresentationBatchActive` 后、在 `SubmitAndPresent()`/`AbortPresentationBatch()` 之前查询上下文；查询返回的 `FrameResourceContext` 在此 batch 内保持稳定。
+- 每个已返回的 Active batch 在提交或中止后均推进一个 backend frame slot；Inactive batch 不推进。
+  中止只丢弃本次未提交录制，不把该 slot 伪报为 GPU 已提交或已完成。
 - 上层不得把 `frameSlot` 用于跨帧的跨帧资源推进逻辑（slot 轮转由 backend 在 `AdvanceFrameSlot()` 中执行）。
 
 **不适用情形：**

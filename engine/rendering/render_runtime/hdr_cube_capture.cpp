@@ -17,6 +17,7 @@ struct HdrCubeCapture::Readback {
     gpu_runtime::ReadbackTicket ticket{};
     rhi::FrameResourceContext frame{};
     std::optional<rhi::GpuRetirementToken> submitted;
+    rhi::GpuRetirementToken unsubmittedRetirementToken;
     std::uint32_t rowPitch = 0;
     std::size_t cube = 0, face = 0;
     bool recorded = false;
@@ -84,11 +85,17 @@ auto HdrCubeCapture::NextView() const -> Result<std::optional<CubeCaptureView>> 
     return Result<std::optional<CubeCaptureView>>::Ok(std::move(result));
 }
 
-auto HdrCubeCapture::AppendReadback(frame_graph::Graph& graph, rhi::FrameResourceContext frame)
+auto HdrCubeCapture::AppendReadback(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
+                                    rhi::GpuRetirementToken unsubmittedRetirementToken)
     -> Result<void> {
     DUCT_TRY_ASSIGN(auto next, NextView());
     if (!next)
         return Result<void>::Ok();
+    if (!unsubmittedRetirementToken.IsValid() ||
+        !gpu_.GetDevice().IsGpuProgressRetired(unsubmittedRetirementToken.progress))
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "HDR capture requires a completed pre-batch rollback token",
+                                 ErrorSubsystem::Rendering);
     const auto color = renderer_.GetPublishedSceneColor(next->request.outputId);
     DUCT_TRY_ASSIGN(auto content, renderer_.GetOutputContent(next->request.outputId));
     // A cube face may contain only clear/sky radiance. Zero visible meshes is valid here;
@@ -113,6 +120,7 @@ auto HdrCubeCapture::AppendReadback(frame_graph::Graph& graph, rhi::FrameResourc
         (static_cast<std::uint64_t>(size_) * 8 + alignment - 1) / alignment * alignment;
     auto record = std::make_shared<Readback>();
     record->frame = frame;
+    record->unsubmittedRetirementToken = unsubmittedRetirementToken;
     record->cube = next_ / 6;
     record->face = next_ % 6;
     record->rowPitch = static_cast<std::uint32_t>(pitch);
@@ -171,11 +179,13 @@ auto HdrCubeCapture::FinishFrame(std::optional<rhi::GpuRetirementToken> submitte
         }
         ++next_;
     } else {
-        if (record->ticket.IsValid())
+        if (record->ticket.IsValid()) {
             DUCT_TRY(gpu_.AbortReadback(record->ticket));
-        DUCT_TRY_ASSIGN(auto token, gpu_.GetDevice().IssueCompletedRetirementToken(
-                                        rhi::GpuQueueClass::Graphics, "reflection_capture_abort"));
-        DUCT_TRY(gpu_.RetireBuffer(record->buffer, token));
+            record->ticket = {};
+        }
+        // The RHI frame was aborted without submission. Newer, unrelated work need not retire
+        // before releasing this allocation; its frame's pre-batch proof is sufficient.
+        DUCT_TRY(gpu_.RetireBuffer(record->buffer, record->unsubmittedRetirementToken));
         record->buffer.Reset();
         std::erase(pending_, record);
         planned_.reset();

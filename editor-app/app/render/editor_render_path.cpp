@@ -1335,11 +1335,13 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
     }
     if (auto* bake = impl_->workbench->Domain().Lighting())
         if (auto* capture = bake->Capture()) {
-            if (!sceneFrameResource)
+            if (!sceneFrameResource || !context.unsubmittedRetirementToken)
                 return Result<void>::Err(ErrorCode::InvalidState,
-                                         "Lighting capture requires a bound frame resource",
+                                         "Lighting capture requires a bound frame resource and "
+                                         "pre-batch rollback token",
                                          ErrorSubsystem::Editor);
-            auto appended = capture->AppendReadback(context.frameGraph, *sceneFrameResource);
+            auto appended = capture->AppendReadback(context.frameGraph, *sceneFrameResource,
+                                                    *context.unsubmittedRetirementToken);
             if (appended.IsErr()) {
                 auto error = std::move(appended).TakeError();
                 if (error.Code() == ErrorCode::DeviceLost ||
