@@ -283,8 +283,9 @@ RTX2060 在1080p约0.56 ms，RTX3070 在4K约1.4 ms；bent-normal 扩展约增�
 | 方向性 lightmap | 若以3份RGBA16F方向数据、4096²完整mips作上界例，为约512 MiB/atlas；若候选编码为2份BC6H+1份BC7，约64 MiB/atlas（估算，不代表编码误差已通过）[S7][S11] | 元数据/依赖与小fixture可入Git；Sponza图像/烘焙产物不入库。大产物不要随每次bake写普通Git历史 |
 | DDGI | 复用上例静态probe数据约1.516 MiB；1024×256 rays按8B/ray再约2 MiB scratch；AS、几何/material RT数据、历史/variability另算，不能把3.516 MiB当完整显存 [S4] | 参数与shader入Git；每帧probe状态、ray scratch不入Git；是否保存warm-start是R7决定 |
 
-本地已有 `resources/engine/kiara_1_dawn.ductenv` **实际文件大小71352340B，约68.05 MiB**，
-当前 RGBA16F，见其 provenance sidecar。T1 前不重烘焙此环境的上级禁令继续有效。
+R3a 阶段的内置 `kiara_1_dawn.ductenv` 为 RGBA16F，71352340B（约68.05 MiB），T1 前未重烘焙。
+T1 片 3 已按 T-D06 重新生成：DENV2 env/prefilter BC6H、irradiance RGBA16F，8962432B；
+仅最终 kiara 与 meta 以普通 Git 替换，源 HDR 和局部 bake 仍保持本地。
 
 ### 3.6 总预算核算与已裁定分配
 
@@ -779,7 +780,7 @@ D3D12 0.003068/0.015728/0.018003 ms；后者被其他pass波动抵消，scene_co
 | D07 AO | **已裁定**：R3不新增SSAO/GTAO；R4后GTAO另批 | 不以AO替代GI，现有材质AO仍消费 |
 | D08 资产/Git | **已裁定**：元数据/小fixture进Git，大可重建产物用另批准工件存储；无服务则本地bake | Sponza原图/产物始终不进Git；不擅自部署服务；内置压缩 kiara 与 meta 按 T1 T-D06 例外以普通 Git 替换，HDR 与局部 bake 仍仅本地 |
 | D09 lightmap | **已裁定**：沿AHD方向做fixture误差对照；xatlas仅为待引入候选 | 方向编码对照通过才定数值格式；UV依赖B04，非R3a前置 |
-| D10 能量/capture | **已裁定**：明确HDRI sun与analytic sun归属，做重复计光负测；真实Forward capture冻结已发布输入并排除自身局部反射/UI | T1 §3.6：解析光与 HDRI 最亮点夹角 65.151°、与曙光窗口加权方向夹角 48.906°；方向上无重复，解析光与 HDRI 方向不一致属艺术组合。不改 HDR、不分离太阳 |
+| D10 能量/capture | **已裁定**：明确HDRI sun与analytic sun归属，做重复计光负测；真实Forward capture冻结已发布输入并排除自身局部反射/UI | T1 §3.6：解析光与 HDRI 最亮点夹角 65.151°、与曙光窗口加权方向夹角 48.906°；方向上无重复，解析光与 HDRI 方向不一致属艺术组合。不改 HDR、不分离太阳；T1 片 3 重 cook 只改变编码，不改变源 HDR 或卷积 |
 | D11 预算 | **已裁定**：新增总上限1/1.5/3ms（1080p/1440p/4K）；第3–5片最坏重叠保守计0.06/0.20/0.15ms，见§6.10 | 不含AO/DDGI更新；后续producer仍须累计计入；最坏探针重叠测量不冒称全屏填充上界，超标先调查 |
 | D12 预览/发布 | **已裁定，按用户修改**：后台低采样→逐步细化、完整快照、改动失效自动排队 | §6.3明确取消/过期/发布/资源退出；UI另审，不保留旧的“先只做显式bake”建议 |
 | D13 调试视图 | **已裁定**：R3a两入口共语义；off/indirect-only/AO-only，producer随真实实现加入 | UI入口/布局B01；不能以临时shader实验代替实现 |

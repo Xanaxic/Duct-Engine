@@ -185,12 +185,13 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     return std::max(1U, size >> mip);
 }
 
-[[nodiscard]] auto FaceByteSize(std::uint32_t size, std::uint32_t mipLevels) noexcept
-    -> std::size_t {
+[[nodiscard]] auto FaceByteSize(std::uint32_t size, std::uint32_t mipLevels,
+                                resource::TextureFormat format) noexcept -> std::size_t {
     std::size_t bytes = 0;
     for (std::uint32_t mip = 0; mip < mipLevels; ++mip) {
         const std::uint32_t extent = MipExtent(size, mip);
-        bytes += static_cast<std::size_t>(extent) * extent * kRgba16fBytesPerTexel;
+        const auto block = resource::TextureFormatBlockLayout(format);
+        bytes += block.RowBytes(extent) * block.Rows(extent);
     }
     return bytes;
 }
@@ -199,18 +200,19 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     -> Result<void> {
     auto envResult = resource::ValidateEnvironmentCubeBlob(
         "envCubemap", environment.GetEnvCubemapSize(), environment.GetEnvCubemapMipLevels(),
-        environment.GetEnvCubemapData().size());
+        environment.GetEnvCubemapData().size(), environment.GetEnvCubemapFormat());
     if (envResult.IsErr()) {
         return envResult;
     }
     auto irradianceResult = resource::ValidateEnvironmentCubeBlob(
-        "irradiance", environment.GetIrradianceSize(), 1, environment.GetIrradianceData().size());
+        "irradiance", environment.GetIrradianceSize(), 1, environment.GetIrradianceData().size(),
+        environment.GetIrradianceFormat());
     if (irradianceResult.IsErr()) {
         return irradianceResult;
     }
     auto prefilterResult = resource::ValidateEnvironmentCubeBlob(
         "prefilter", environment.GetPrefilterSize(), environment.GetPrefilterMipLevels(),
-        environment.GetPrefilterData().size());
+        environment.GetPrefilterData().size(), environment.GetPrefilterFormat());
     if (prefilterResult.IsErr()) {
         return prefilterResult;
     }
@@ -226,22 +228,15 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto MipByteOffset(std::uint32_t size, std::uint32_t mipLevel) noexcept
-    -> std::size_t {
-    std::size_t offset = 0;
-    for (std::uint32_t mip = 0; mip < mipLevel; ++mip) {
-        const std::uint32_t extent = MipExtent(size, mip);
-        offset += static_cast<std::size_t>(extent) * extent * kRgba16fBytesPerTexel;
-    }
-    return offset;
-}
-
-[[nodiscard]] auto UploadCube(gpu_runtime::Runtime& gpuRuntime, std::uint32_t size,
-                              std::uint32_t mipLevels, std::span<const std::byte> pixels,
-                              const char* debugName, gpu_runtime::UploadBatch* batch)
+[[nodiscard]] auto
+UploadCube(gpu_runtime::Runtime& gpuRuntime, rhi::Device& device, std::uint32_t size,
+           std::uint32_t mipLevels, std::span<const std::byte> pixels, const char* debugName,
+           gpu_runtime::UploadBatch* batch,
+           resource::TextureFormat format = resource::TextureFormat::R16G16B16A16_SFloat)
     -> Result<EnvironmentTexture> {
-    DUCT_TRY(resource::ValidateEnvironmentCubeBlob(debugName, size, mipLevels, pixels.size()));
-    const std::size_t faceBytes = FaceByteSize(size, mipLevels);
+    DUCT_TRY(
+        resource::ValidateEnvironmentCubeBlob(debugName, size, mipLevels, pixels.size(), format));
+    const std::size_t faceBytes = FaceByteSize(size, mipLevels, format);
 
     rhi::TextureDesc desc{};
     desc.width = size;
@@ -249,11 +244,13 @@ static_assert(alignof(EnvironmentUniforms) == 16);
     desc.depth = 1;
     desc.mipLevels = mipLevels;
     desc.arrayLayers = 6;
-    desc.format = rhi::Format::R16G16B16A16_SFloat;
+    DUCT_TRY_ASSIGN(desc.format, TextureFormatToRhi(format));
     desc.dimension = rhi::TextureDimension::TextureCube;
     desc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
     desc.debugName = debugName;
 
+    DUCT_TRY(rhi::ValidateTextureFormatSupport(desc, device.QueryTextureFormatSupport(desc.format),
+                                               true));
     auto textureResult = gpuRuntime.CreateTexture(desc);
     if (textureResult.IsErr()) {
         return Result<EnvironmentTexture>::Err(std::move(textureResult).TakeError());
@@ -265,9 +262,10 @@ static_assert(alignof(EnvironmentUniforms) == 16);
         for (std::uint32_t mip = 0; mip < mipLevels; ++mip) {
             const std::uint32_t extent = MipExtent(size, mip);
             const std::size_t mipBytes =
-                static_cast<std::size_t>(extent) * extent * kRgba16fBytesPerTexel;
+                resource::TextureFormatBlockLayout(format).RowBytes(extent) *
+                resource::TextureFormatBlockLayout(format).Rows(extent);
             const std::size_t offset =
-                static_cast<std::size_t>(face) * faceBytes + MipByteOffset(size, mip);
+                static_cast<std::size_t>(face) * faceBytes + FaceByteSize(size, mip, format);
 
             gpu_runtime::TextureUploadRequest upload;
             upload.dst = residency.texture;
@@ -275,7 +273,7 @@ static_assert(alignof(EnvironmentUniforms) == 16);
             upload.arrayLayer = face;
             upload.width = extent;
             upload.height = extent;
-            upload.format = rhi::Format::R16G16B16A16_SFloat;
+            upload.format = desc.format;
             upload.data = pixels.subspan(offset, mipBytes);
 
             auto uploadResult = batch != nullptr
@@ -1284,29 +1282,32 @@ auto Manager::CreateEnvironmentRecord(const resource::EnvironmentResource& envir
     record.resourceHandle = handle;
     record.maxPrefilterLod = environment.GetMaxPrefilterLod();
 
-    auto env = UploadCube(*gpuRuntime_, environment.GetEnvCubemapSize(),
+    auto env = UploadCube(*gpuRuntime_, *device_, environment.GetEnvCubemapSize(),
                           environment.GetEnvCubemapMipLevels(), environment.GetEnvCubemapData(),
                           "render_residency_environment_env",
-                          transaction == nullptr ? nullptr : &transaction->impl_->batch);
+                          transaction == nullptr ? nullptr : &transaction->impl_->batch,
+                          environment.GetEnvCubemapFormat());
     if (env.IsErr()) {
         return Result<EnvironmentRecord>::Err(std::move(env).TakeError());
     }
     record.envCubemap = std::move(env).Unwrap();
 
     auto irradiance =
-        UploadCube(*gpuRuntime_, environment.GetIrradianceSize(), 1,
+        UploadCube(*gpuRuntime_, *device_, environment.GetIrradianceSize(), 1,
                    environment.GetIrradianceData(), "render_residency_environment_irradiance",
-                   transaction == nullptr ? nullptr : &transaction->impl_->batch);
+                   transaction == nullptr ? nullptr : &transaction->impl_->batch,
+                   environment.GetIrradianceFormat());
     if (irradiance.IsErr()) {
         DestroyEnvironmentRecord(record);
         return Result<EnvironmentRecord>::Err(std::move(irradiance).TakeError());
     }
     record.irradianceCubemap = std::move(irradiance).Unwrap();
 
-    auto prefilter = UploadCube(*gpuRuntime_, environment.GetPrefilterSize(),
+    auto prefilter = UploadCube(*gpuRuntime_, *device_, environment.GetPrefilterSize(),
                                 environment.GetPrefilterMipLevels(), environment.GetPrefilterData(),
                                 "render_residency_environment_prefilter",
-                                transaction == nullptr ? nullptr : &transaction->impl_->batch);
+                                transaction == nullptr ? nullptr : &transaction->impl_->batch,
+                                environment.GetPrefilterFormat());
     if (prefilter.IsErr()) {
         DestroyEnvironmentRecord(record);
         return Result<EnvironmentRecord>::Err(std::move(prefilter).TakeError());
@@ -1417,21 +1418,23 @@ auto Manager::CreateInertEnvironmentRecord(UploadTransaction* transaction)
     std::vector<std::byte> blackCube(6U * kRgba16fBytesPerTexel, std::byte{0});
     std::vector<std::byte> blackBrdf(4U, std::byte{0});
 
-    auto env = UploadCube(*gpuRuntime_, 1, 1, blackCube, "render_residency_inert_env",
+    auto env = UploadCube(*gpuRuntime_, *device_, 1, 1, blackCube, "render_residency_inert_env",
                           transaction == nullptr ? nullptr : &transaction->impl_->batch);
     if (env.IsErr()) {
         return Result<EnvironmentRecord>::Err(std::move(env).TakeError());
     }
     record.envCubemap = std::move(env).Unwrap();
-    auto irradiance = UploadCube(*gpuRuntime_, 1, 1, blackCube, "render_residency_inert_irradiance",
-                                 transaction == nullptr ? nullptr : &transaction->impl_->batch);
+    auto irradiance =
+        UploadCube(*gpuRuntime_, *device_, 1, 1, blackCube, "render_residency_inert_irradiance",
+                   transaction == nullptr ? nullptr : &transaction->impl_->batch);
     if (irradiance.IsErr()) {
         DestroyEnvironmentRecord(record);
         return Result<EnvironmentRecord>::Err(std::move(irradiance).TakeError());
     }
     record.irradianceCubemap = std::move(irradiance).Unwrap();
-    auto prefilter = UploadCube(*gpuRuntime_, 1, 1, blackCube, "render_residency_inert_prefilter",
-                                transaction == nullptr ? nullptr : &transaction->impl_->batch);
+    auto prefilter =
+        UploadCube(*gpuRuntime_, *device_, 1, 1, blackCube, "render_residency_inert_prefilter",
+                   transaction == nullptr ? nullptr : &transaction->impl_->batch);
     if (prefilter.IsErr()) {
         DestroyEnvironmentRecord(record);
         return Result<EnvironmentRecord>::Err(std::move(prefilter).TakeError());
@@ -1537,8 +1540,8 @@ auto Manager::GetOrUploadReflectionProbe(resource::Handle<resource::ReflectionPr
     record.lastUseFrame = frameIndex_;
     record.state = transaction ? State::Uploading : State::Resident;
     record.residentByteSize = desc.pixels.size();
-    DUCT_TRY_ASSIGN(record.cubemap, UploadCube(*gpuRuntime_, desc.size, desc.mipLevels, desc.pixels,
-                                               "reflection_probe",
+    DUCT_TRY_ASSIGN(record.cubemap, UploadCube(*gpuRuntime_, *device_, desc.size, desc.mipLevels,
+                                               desc.pixels, "reflection_probe",
                                                transaction ? &transaction->impl_->batch : nullptr));
     auto sampler =
         CreateSampler(*gpuRuntime_, "reflection_probe_sampler", rhi::AddressMode::ClampToEdge,

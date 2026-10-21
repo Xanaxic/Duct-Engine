@@ -18,9 +18,8 @@ using duct::resource::detail::ReadU32LE;
 using duct::resource::detail::WriteU32LE;
 
 constexpr std::uint32_t kMagicDENV = 0x564E4544; // "DENV" in little-endian
-constexpr std::uint32_t kFormatVersion1 = 1;
-constexpr std::size_t kHeaderSize = 52;
-constexpr std::size_t kRgba16fBytesPerTexel = 8;
+constexpr std::uint32_t kFormatVersion = 2;
+constexpr std::size_t kHeaderSize = 64;
 
 [[nodiscard]] auto CheckedMul(std::size_t lhs, std::size_t rhs) noexcept
     -> std::optional<std::size_t> {
@@ -39,33 +38,19 @@ constexpr std::size_t kRgba16fBytesPerTexel = 8;
     return levels;
 }
 
-[[nodiscard]] auto MipChainTexelCount(std::uint32_t size, std::uint32_t mipLevels) noexcept
+[[nodiscard]] auto ExpectedCubeByteSize(std::uint32_t size, std::uint32_t mipLevels,
+                                        duct::resource::TextureFormat format) noexcept
     -> std::optional<std::size_t> {
-    std::size_t total = 0;
+    const auto block = duct::resource::TextureFormatBlockLayout(format);
+    std::size_t faceBytes = 0;
     for (std::uint32_t mip = 0; mip < mipLevels; ++mip) {
-        const std::uint32_t extent = std::max(1U, size >> mip);
-        const auto rowTexels =
-            CheckedMul(static_cast<std::size_t>(extent), static_cast<std::size_t>(extent));
-        if (!rowTexels.has_value() ||
-            *rowTexels > std::numeric_limits<std::size_t>::max() - total) {
+        const auto extent = std::max(1U, size >> mip);
+        const auto bytes = CheckedMul(block.RowBytes(extent), block.Rows(extent));
+        if (!bytes || *bytes > std::numeric_limits<std::size_t>::max() - faceBytes)
             return std::nullopt;
-        }
-        total += *rowTexels;
+        faceBytes += *bytes;
     }
-    return total;
-}
-
-[[nodiscard]] auto ExpectedCubeByteSize(std::uint32_t size, std::uint32_t mipLevels) noexcept
-    -> std::optional<std::size_t> {
-    const auto texels = MipChainTexelCount(size, mipLevels);
-    if (!texels.has_value()) {
-        return std::nullopt;
-    }
-    const auto faceBytes = CheckedMul(*texels, kRgba16fBytesPerTexel);
-    if (!faceBytes.has_value()) {
-        return std::nullopt;
-    }
-    return CheckedMul(6U, *faceBytes);
+    return CheckedMul(6U, faceBytes);
 }
 
 [[nodiscard]] auto ToU32Size(std::size_t size, const char* label) -> duct::Result<std::uint32_t> {
@@ -82,8 +67,13 @@ constexpr std::size_t kRgba16fBytesPerTexel = 8;
 namespace duct::resource {
 
 [[nodiscard]] auto ValidateEnvironmentCubeBlob(std::string_view label, std::uint32_t size,
-                                               std::uint32_t mipLevels, std::size_t byteSize)
-    -> duct::Result<void> {
+                                               std::uint32_t mipLevels, std::size_t byteSize,
+                                               TextureFormat format) -> duct::Result<void> {
+    if (format != TextureFormat::R16G16B16A16_SFloat && format != TextureFormat::BC6H_UFloat) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string(label) + " requires RGBA16F or BC6H UF16",
+                                 ErrorSubsystem::Resource);
+    }
     if (size == 0U) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        std::string(label) + " size must be non-zero",
@@ -99,7 +89,7 @@ namespace duct::resource {
                                        std::string(label) + " mipLevels exceed texture size",
                                        duct::ErrorSubsystem::Resource);
     }
-    const auto expectedBytes = ExpectedCubeByteSize(size, mipLevels);
+    const auto expectedBytes = ExpectedCubeByteSize(size, mipLevels, format);
     if (!expectedBytes.has_value()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                        std::string(label) + " byte size overflow",
@@ -122,7 +112,9 @@ EnvironmentResource::EnvironmentResource(EnvironmentResourceDesc desc)
     : Resource(TypeHash("duct.resource.EnvironmentResource")), envCubemapSize_(desc.envCubemapSize),
       envCubemapMipLevels_(desc.envCubemapMipLevels), irradianceSize_(desc.irradianceSize),
       prefilterSize_(desc.prefilterSize), prefilterMipLevels_(desc.prefilterMipLevels),
-      maxPrefilterLod_(desc.maxPrefilterLod), envCubemapPixels_(std::move(desc.envCubemapPixels)),
+      maxPrefilterLod_(desc.maxPrefilterLod), envCubemapFormat_(desc.envCubemapFormat),
+      irradianceFormat_(desc.irradianceFormat), prefilterFormat_(desc.prefilterFormat),
+      envCubemapPixels_(std::move(desc.envCubemapPixels)),
       irradiancePixels_(std::move(desc.irradiancePixels)),
       prefilterPixels_(std::move(desc.prefilterPixels)) {}
 
@@ -150,6 +142,16 @@ auto EnvironmentResource::GetMaxPrefilterLod() const noexcept -> float {
     return maxPrefilterLod_;
 }
 
+auto EnvironmentResource::GetEnvCubemapFormat() const noexcept -> TextureFormat {
+    return envCubemapFormat_;
+}
+auto EnvironmentResource::GetIrradianceFormat() const noexcept -> TextureFormat {
+    return irradianceFormat_;
+}
+auto EnvironmentResource::GetPrefilterFormat() const noexcept -> TextureFormat {
+    return prefilterFormat_;
+}
+
 auto EnvironmentResource::GetEnvCubemapData() const noexcept -> std::span<const std::byte> {
     return envCubemapPixels_;
 }
@@ -163,24 +165,30 @@ auto EnvironmentResource::GetPrefilterData() const noexcept -> std::span<const s
 }
 
 auto ValidateEnvironmentResourceDesc(const EnvironmentResourceDesc& desc) -> Result<void> {
-    auto envResult = ValidateEnvironmentCubeBlob(
-        "envCubemap", desc.envCubemapSize, desc.envCubemapMipLevels, desc.envCubemapPixels.size());
+    auto envResult =
+        ValidateEnvironmentCubeBlob("envCubemap", desc.envCubemapSize, desc.envCubemapMipLevels,
+                                    desc.envCubemapPixels.size(), desc.envCubemapFormat);
     if (envResult.IsErr()) {
         return envResult;
     }
 
-    auto irradianceResult = ValidateEnvironmentCubeBlob("irradiance", desc.irradianceSize, 1,
-                                                        desc.irradiancePixels.size());
+    auto irradianceResult = ValidateEnvironmentCubeBlob(
+        "irradiance", desc.irradianceSize, 1, desc.irradiancePixels.size(), desc.irradianceFormat);
     if (irradianceResult.IsErr()) {
         return irradianceResult;
     }
 
-    auto prefilterResult = ValidateEnvironmentCubeBlob(
-        "prefilter", desc.prefilterSize, desc.prefilterMipLevels, desc.prefilterPixels.size());
+    auto prefilterResult =
+        ValidateEnvironmentCubeBlob("prefilter", desc.prefilterSize, desc.prefilterMipLevels,
+                                    desc.prefilterPixels.size(), desc.prefilterFormat);
     if (prefilterResult.IsErr()) {
         return prefilterResult;
     }
 
+    if (desc.irradianceFormat != TextureFormat::R16G16B16A16_SFloat) {
+        return Result<void>::Err(ErrorCode::InvalidData, "irradiance requires RGBA16F",
+                                 ErrorSubsystem::Resource);
+    }
     if (!std::isfinite(desc.maxPrefilterLod) || desc.maxPrefilterLod < 0.0F ||
         desc.maxPrefilterLod > static_cast<float>(desc.prefilterMipLevels - 1U)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -205,6 +213,9 @@ auto WriteEnvironmentToBytes(const EnvironmentResource& environment)
     desc.prefilterSize = environment.GetPrefilterSize();
     desc.prefilterMipLevels = environment.GetPrefilterMipLevels();
     desc.maxPrefilterLod = environment.GetMaxPrefilterLod();
+    desc.envCubemapFormat = environment.GetEnvCubemapFormat();
+    desc.irradianceFormat = environment.GetIrradianceFormat();
+    desc.prefilterFormat = environment.GetPrefilterFormat();
     desc.envCubemapPixels.assign(environment.GetEnvCubemapData().begin(),
                                  environment.GetEnvCubemapData().end());
     desc.irradiancePixels.assign(environment.GetIrradianceData().begin(),
@@ -231,7 +242,7 @@ auto WriteEnvironmentToBytes(const EnvironmentResource& environment)
     out.reserve(kHeaderSize + environment.GetEnvCubemapData().size() +
                 environment.GetIrradianceData().size() + environment.GetPrefilterData().size());
     WriteU32LE(out, kMagicDENV);
-    WriteU32LE(out, kFormatVersion1);
+    WriteU32LE(out, kFormatVersion);
     WriteU32LE(out, 0); // flags
     WriteU32LE(out, environment.GetEnvCubemapSize());
     WriteU32LE(out, environment.GetEnvCubemapMipLevels());
@@ -243,6 +254,9 @@ auto WriteEnvironmentToBytes(const EnvironmentResource& environment)
     WriteU32LE(out, irradianceBytes.Unwrap());
     WriteU32LE(out, prefilterBytes.Unwrap());
     WriteU32LE(out, 0); // reserved
+    WriteU32LE(out, TextureFormatStorageId(environment.GetEnvCubemapFormat()));
+    WriteU32LE(out, TextureFormatStorageId(environment.GetIrradianceFormat()));
+    WriteU32LE(out, TextureFormatStorageId(environment.GetPrefilterFormat()));
     out.insert(out.end(), environment.GetEnvCubemapData().begin(),
                environment.GetEnvCubemapData().end());
     out.insert(out.end(), environment.GetIrradianceData().begin(),
@@ -258,7 +272,7 @@ auto duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(
     std::span<const std::byte> data) -> duct::Result<duct::resource::EnvironmentResource> {
     using namespace duct::resource;
 
-    if (data.size() < kHeaderSize) {
+    if (data.size() < 8) {
         return duct::Result<EnvironmentResource>::Err(
             duct::ErrorCode::InvalidData,
             "Data too small for .ductenv header (got " + std::to_string(data.size()) +
@@ -275,12 +289,18 @@ auto duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(
     ptr += 4;
 
     const std::uint32_t version = ReadU32LE(ptr);
-    if (version != kFormatVersion1) {
-        return duct::Result<EnvironmentResource>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                                      "Unsupported .ductenv version",
-                                                      duct::ErrorSubsystem::Resource);
+    if (version != kFormatVersion) {
+        return duct::Result<EnvironmentResource>::Err(
+            duct::ErrorCode::SchemaVersionMismatch,
+            "Unsupported .ductenv version; needs regeneration (requires DENV v2)",
+            duct::ErrorSubsystem::Resource);
     }
     ptr += 4;
+
+    if (data.size() < kHeaderSize) {
+        return Result<EnvironmentResource>::Err(
+            ErrorCode::InvalidData, "Data too small for DENV v2 header", ErrorSubsystem::Resource);
+    }
 
     const std::uint32_t flags = ReadU32LE(ptr);
     if (flags != 0U) {
@@ -316,6 +336,13 @@ auto duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(
                                                       "Non-zero .ductenv reserved field",
                                                       duct::ErrorSubsystem::Resource);
     }
+    ptr += 4;
+
+    desc.envCubemapFormat = TextureFormatFromStorageId(ReadU32LE(ptr));
+    ptr += 4;
+    desc.irradianceFormat = TextureFormatFromStorageId(ReadU32LE(ptr));
+    ptr += 4;
+    desc.prefilterFormat = TextureFormatFromStorageId(ReadU32LE(ptr));
     ptr += 4;
 
     const std::size_t payloadBytes = static_cast<std::size_t>(envBytes) +

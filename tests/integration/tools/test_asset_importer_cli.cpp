@@ -2,14 +2,18 @@
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/importer_project.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/mesh_import.h"
+#include "tools/texture_codec/texture_codec.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 
 #include <cstdio>
@@ -193,6 +197,76 @@ class AssetImporterCli : public ::testing::Test {
         ASSERT_TRUE(std::filesystem::exists(gImporterExe)) << gImporterExe.string();
     }
 };
+
+TEST_F(AssetImporterCli, EnvironmentCompressionPreservesIrradianceAndPublishesCompleteRepeatBytes) {
+    auto directory = duct::tests::TempDir::Create("environment_compression");
+    ASSERT_TRUE(directory.IsOk());
+    const auto input = directory.Unwrap().Subpath("input.ductenv");
+    const auto output = directory.Unwrap().Subpath("output.ductenv");
+    duct::resource::EnvironmentResourceDesc desc;
+    desc.envCubemapSize = desc.prefilterSize = 4;
+    desc.envCubemapMipLevels = desc.prefilterMipLevels = 3;
+    desc.irradianceSize = 1;
+    desc.maxPrefilterLod = 2;
+    // Half-float RGB=(1,2,4), A=1 on every face and every mip, with HDR values above one.
+    const std::array pixel{std::byte{0}, std::byte{0x3c}, std::byte{0}, std::byte{0x40},
+                           std::byte{0}, std::byte{0x44}, std::byte{0}, std::byte{0x3c}};
+    for (unsigned i = 0; i < 6 * 21; ++i)
+        desc.envCubemapPixels.insert(desc.envCubemapPixels.end(), pixel.begin(), pixel.end());
+    desc.prefilterPixels = desc.envCubemapPixels;
+    desc.irradiancePixels.assign(48, std::byte{0x37});
+    const auto irradiance = desc.irradiancePixels;
+    auto environment = duct::resource::CreateEnvironmentResource(std::move(desc));
+    ASSERT_TRUE(environment.IsOk());
+    auto source = duct::resource::WriteEnvironmentToBytes(environment.Unwrap());
+    ASSERT_TRUE(source.IsOk());
+    {
+        std::ofstream file(input, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(source.Unwrap().data()),
+                   std::streamsize(source.Unwrap().size()));
+    }
+    const auto compress = [&](const auto& destination) {
+        return RunImporter(std::vector<std::string>{"--compress-environment", input.string(),
+                                                    "--output", destination.string()});
+    };
+    ASSERT_EQ(compress(output), 0);
+    const auto first = ReadBinaryFile(output);
+    auto loaded = duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(first);
+    ASSERT_TRUE(loaded.IsOk()) << duct::FormatError(loaded.GetError());
+    EXPECT_EQ(loaded.Unwrap().GetEnvCubemapFormat(), duct::resource::TextureFormat::BC6H_UFloat);
+    EXPECT_EQ(loaded.Unwrap().GetPrefilterFormat(), duct::resource::TextureFormat::BC6H_UFloat);
+    EXPECT_EQ(loaded.Unwrap().GetEnvCubemapData().size(), 6 * 3 * 16);
+    EXPECT_EQ(loaded.Unwrap().GetPrefilterData().size(), 6 * 3 * 16);
+    EXPECT_TRUE(std::ranges::equal(loaded.Unwrap().GetIrradianceData(), irradiance));
+    for (const auto blob :
+         {loaded.Unwrap().GetEnvCubemapData(), loaded.Unwrap().GetPrefilterData()}) {
+        for (unsigned face = 0; face < 6; ++face) {
+            for (unsigned mip = 0; mip < 3; ++mip) {
+                const auto extent = 4U >> mip;
+                auto decoded = duct::texture_codec::DecodeImage(
+                    {extent, extent, duct::resource::TextureFormat::BC6H_UFloat,
+                     blob.subspan((face * 3 + mip) * 16, 16)});
+                ASSERT_TRUE(decoded.IsOk());
+                for (const auto& rgba : decoded.Unwrap()) {
+                    EXPECT_NEAR(rgba[0], 1.0F, .02F);
+                    EXPECT_NEAR(rgba[1], 2.0F, .04F);
+                    EXPECT_NEAR(rgba[2], 4.0F, .08F);
+                }
+            }
+        }
+    }
+    ASSERT_EQ(compress(output), 0);
+    EXPECT_EQ(ReadBinaryFile(output), first);
+    EXPECT_NE(compress(input), 0);
+    EXPECT_EQ(ReadBinaryFile(input), source.Unwrap());
+    // A failed decode must not overwrite the last complete output.
+    {
+        std::ofstream file(input, std::ios::binary);
+        file << "broken";
+    }
+    EXPECT_NE(compress(output), 0);
+    EXPECT_EQ(ReadBinaryFile(output), first);
+}
 
 // Test: execute the CLI, then verify .ductmesh output.
 TEST_F(AssetImporterCli, CliImportThenWriteLoadRoundtrip) {

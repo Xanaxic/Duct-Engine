@@ -218,7 +218,10 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
     if (!environment.resolvedHandle.IsNull()) {
         DUCT_TRY_ASSIGN(global, ResolveEnvironmentBindGroup(
                                     assets, resources, residency, brdfLutHandle_,
-                                    environment.resolvedHandle, "Forward environment", upload));
+                                    environment.resolvedHandle,
+                                    "Forward environment asset " +
+                                        core::FormatGuid(environment.resolvedEnvironment.assetId),
+                                    upload));
     } else {
         DUCT_TRY_ASSIGN(auto inert,
                         residency.GetInertEnvironment(

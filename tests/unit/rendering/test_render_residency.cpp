@@ -1556,3 +1556,46 @@ TEST(RenderResidencyManager, CompressedTextureRetainsItsFormatAndBlockMetadata) 
     EXPECT_EQ(harness.device.GetTextureInfo(record.texture).Unwrap().format,
               duct::rhi::Format::BC7_SRGB);
 }
+
+TEST(RenderResidencyManager, CompressedEnvironmentUsesBlocksAndRequiresFormatCapability) {
+    ResidencyHarness h;
+    auto brdfTexture = MakeTexture(1, 1, duct::resource::TextureFormat::R16G16_SFloat);
+    auto brdf = h.manager->GetOrUploadTexture(Handle<TextureResource>{901, 1}, brdfTexture, {});
+    ASSERT_TRUE(brdf.IsOk());
+    duct::resource::EnvironmentResourceDesc desc;
+    desc.envCubemapSize = desc.prefilterSize = 4;
+    desc.envCubemapMipLevels = desc.prefilterMipLevels = 3;
+    desc.irradianceSize = 1;
+    desc.maxPrefilterLod = 2;
+    desc.envCubemapFormat = desc.prefilterFormat = duct::resource::TextureFormat::BC6H_UFloat;
+    desc.envCubemapPixels.assign(288, std::byte{0});
+    desc.prefilterPixels.assign(288, std::byte{0});
+    desc.irradiancePixels.assign(48, std::byte{0});
+    auto environment = duct::resource::CreateEnvironmentResource(std::move(desc));
+    ASSERT_TRUE(environment.IsOk());
+    h.device.SetTextureCompressionSupport(false);
+    auto rejected = h.manager->GetOrUploadEnvironment(Handle<EnvironmentResource>{902, 1},
+                                                      environment.Unwrap(), brdf.Unwrap().get());
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_NE(rejected.GetError().Message().find("BC6H_UFloat"), std::string_view::npos);
+    EXPECT_NE(rejected.GetError().Message().find("sampled"), std::string_view::npos);
+    EXPECT_NE(rejected.GetError().Message().find("render_residency_environment_env"),
+              std::string_view::npos);
+    EXPECT_EQ(h.manager->Metrics().current.environmentCount, 0U);
+    h.device.SetTextureCompressionSupport(true);
+    const auto copies = h.device.GetCopyBufferToTextureCount();
+    auto uploaded = h.manager->GetOrUploadEnvironment(Handle<EnvironmentResource>{902, 1},
+                                                      environment.Unwrap(), brdf.Unwrap().get());
+    ASSERT_TRUE(uploaded.IsOk()) << duct::FormatError(uploaded.GetError());
+    const auto& record = uploaded.Unwrap().get();
+    EXPECT_EQ(h.device.GetTextureDesc(record.envCubemap.texture).format,
+              duct::rhi::Format::BC6H_UFloat);
+    EXPECT_EQ(h.device.GetTextureDesc(record.irradianceCubemap.texture).format,
+              duct::rhi::Format::R16G16B16A16_SFloat);
+    EXPECT_EQ(h.device.GetTextureDesc(record.prefilterCubemap.texture).format,
+              duct::rhi::Format::BC6H_UFloat);
+    EXPECT_EQ(h.device.GetCopyBufferToTextureCount() - copies, 18U + 6U + 18U);
+    EXPECT_EQ(h.manager->Metrics().current.environmentBytes, record.residentByteSize);
+    EXPECT_GE(record.residentByteSize, 624U);
+    EXPECT_LE(record.residentByteSize, 624U + 256U);
+}

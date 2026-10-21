@@ -20,7 +20,8 @@ standards:
 `duct_texture_codec` 是离线 BC 编码和编辑器 CPU 解码的唯一入口，不属于 engine。
 材质导入由 `BuildSidecarOutputs` 调用，Asset Browser 的 `LoadTextureThumbnail` 在现有
 后台准备任务中解码后沿原缩放和缓存路径处理；GPU fixture 同样调用此模块。
-环境生成与反射发布后续接入这里，不能另包一套 SDK。engine 不依赖本模块。
+环境 importer 的 `CompressEnvironment` 复用此入口编码 BC6H；反射发布后续也复用，不能另包一套 SDK。
+engine 不依赖本模块。
 
 `EncodeImage` 每次处理一面/一层，接收紧密排列的现有 TextureFormat 字节或线性 RGBA float，
 返回 BC 块字节。`DecodeImage` 返回线性 RGBA float，sRGB 转线性包含在解码内；不解释法线语义。

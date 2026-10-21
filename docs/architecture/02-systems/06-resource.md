@@ -140,17 +140,30 @@ engine/resource 不调用编码器，也不依赖该工具模块。法线是否�
 经既有材质 UBO 传给 Forward，而不是由纹理路径或材质槽名猜测。缩略图在 editor-app 后台任务
 用同一 codec 解码为线性 RGBA，再使用原面积缩放和 sRGB 缓存。
 导入工具生成完整 mip 链：面积 box，sRGB RGB 在线性空间滤波，normal 重新归一化；
-Runtime 资源格式只保存层数据，不在加载时生成 mip。`.ductenv`
-记录 CPU-side environment lighting payload：environment cubemap、irradiance cubemap、
-prefilter cubemap 统一为 RGBA16F cube blob，并携带尺寸、mip 数与 `maxPrefilterLod`；
-cube blob 子资源布局固定为 face-major，每个 face 保存完整 mip chain，face 顺序为
-`+X, -X, +Y, -Y, +Z, -Z`，与 runtime cube upload offset 计算一致；
-格式校验失败返回显式 `Result<T>` 错误，不创建默认环境。
-`resources/engine/kiara_1_dawn.ductenv` 是当前内置 demo environment，由
-`tools/generate_ductenv_from_hdr.py` 从 Poly Haven Kiara 1 Dawn 1K HDRI 生成；该脚本执行
-diffuse cosine convolution、GGX specular prefilter，并可写出 `*.meta.json` provenance sidecar
-记录工具版本、输入 hash、source metadata、参数和输出 hash。它仍只是 engine built-in resource baker，不替代后续
-project-level environment import/cook UI、bundle 集成或 GPU readback/golden 验收。
+Runtime 资源格式只保存层数据，不在加载时生成 mip。`.ductenv` 当前为 **DENV v2**：
+每个段各自保存格式，environment / prefilter 支持 RGBA16F 或 BC6H UF16，irradiance 保持
+RGBA16F。cube 为 face-major，每面完整 mip chain，顺序 `+X, -X, +Y, -Y, +Z, -Z`。
+布局由 `TextureFormatBlockLayout` 推导，BC6H 的 1×1 / 2×2 尾层各占一块；不保存 BPP 副本。
+
+64 B little-endian 头：magic、version、flags、envSize、envMipCount、irradianceSize、
+prefilterSize、prefilterMipCount、maxPrefilterLod(float)、envBytes、irradianceBytes、
+prefilterBytes、reserved、envFormat、irradianceFormat、prefilterFormat，之后顺序写三个 blob。
+flags/reserved 必须为 0。格式字段复用 DTEX 稳定存储 tag（RGBA16F=2，BC6H UF16=11），
+由 `TextureFormatStorageId/TextureFormatFromStorageId` 统一映射，不持久化 C++ enum ordinal。
+loader 只读 v2；v1 / 其他版本返回 SchemaVersionMismatch 并要求重新生成，不提供旧 reader
+或转换器。损坏布局返回明确 Result，不创建默认环境。
+
+`resources/engine/kiara_1_dawn.ductenv` 从 Poly Haven Kiara 1 Dawn **4K** HDRI 生成。
+`tools/generate_ductenv_from_hdr.py --importer <duct_asset_importer>` 执行原有 diffuse cosine
+convolution / GGX prefilter，将全 RGBA16F DENV2 暂存在 `build/environment_generation/`，再调用
+现有 importer 的 `--compress-environment <input.ductenv> --output <output.ductenv>`。
+输入/输出必须不同（包括同文件别名）；该离线模式不需要 project，不写项目索引。
+importer 用 shared jobs 按 face/mip 调统一 codec，将 env/prefilter 全链编码 BC6H UF16，
+irradiance 原字节保留，验证完整资源后原子替换输出。失败不覆盖已有最终文件。
+SDK 只在工具侧 codec 中使用；engine 不依赖它，也不在 runtime 解压回退。
+Python 根据最终文件写 meta：源与输出 hash、分段格式、卷积参数、源许可和实际 encoder profile。
+只有最终 kiara 和 meta 作为普通 Git 文件提交；HDR、中间 DENV 和局部 bake 保持本地。
+这不是 project-level HDR 导入 UI；编辑器直接导入 HDR 还需把 Python 卷积迁至 C++。
 `resources/engine/brdf_lut.ducttex` 由 `tools/generate_brdf_lut.py` 生成 256×256
 `R16G16_SFloat` split-sum GGX LUT，并写出 metadata sidecar 记录工具版本、参数和输出 hash。
 `resources/engine/scene_preview*.duct*` 是 checked-in preview sample 资源，由 Application

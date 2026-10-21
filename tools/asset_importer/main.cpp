@@ -1,10 +1,14 @@
 #include "engine/core/config/project_config.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/identity/artifact_id.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/core/io/atomic_file.h"
+#include "engine/core/io/vfs.h"
 #include "engine/jobs/job_system.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "environment_compression.h"
 #include "material_asset_output.h"
 #include "mesh_import.h"
 #include "project_asset_import.h"
@@ -13,6 +17,7 @@
 
 #include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -42,6 +47,8 @@ void PrintUsage() {
                 "[--force] [--importer-profile <name>]\n");
     std::printf("       duct_asset_importer -i <path> -o <path> --project <path> [-f] "
                 "[--importer-profile <name>]\n");
+    std::printf("       duct_asset_importer --compress-environment <input.ductenv> --output "
+                "<output.ductenv>\n");
     std::printf("\n");
     std::printf("Supported input formats: .gltf, .glb\n");
     std::printf("Output format: %.*s (with %.*s / %.*s sidecars)\n",
@@ -161,10 +168,65 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
     }
 }
 
+auto CompressEnvironmentFile(const std::filesystem::path& input,
+                             const std::filesystem::path& output) -> duct::Result<void> {
+    using namespace duct;
+    std::error_code ec;
+    const auto source = std::filesystem::weakly_canonical(input, ec);
+    if (ec)
+        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+    const auto destination = std::filesystem::weakly_canonical(output, ec);
+    if (ec)
+        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+    const bool sameFile = std::filesystem::equivalent(source, destination, ec);
+    // A destination that does not exist yet is expected; canonical paths still catch aliases.
+    if (ec && ec != std::errc::no_such_file_or_directory)
+        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+    if (source == destination || sameFile)
+        return Result<void>::Err(ErrorCode::InvalidPath,
+                                 "Environment input and output paths must differ",
+                                 ErrorSubsystem::Tooling);
+    if (GetOutputExtension(source) != ".ductenv" || GetOutputExtension(destination) != ".ductenv")
+        return Result<void>::Err(ErrorCode::InvalidPath, "Environment paths must use .ductenv",
+                                 ErrorSubsystem::Tooling);
+    io::VFS vfs;
+    DUCT_TRY(vfs.Mount({.virtualRoot = "/environment", .physicalRoot = source.parent_path()}));
+    DUCT_TRY_ASSIGN(auto bytes, vfs.ReadBinary("/environment/" + source.filename().string()));
+    DUCT_TRY_ASSIGN(auto environment,
+                    resource::Traits<resource::EnvironmentResource>::LoadFromBytes(bytes));
+    jobs::JobSystem jobs;
+    DUCT_TRY(jobs.Initialize({}));
+    const auto begin = std::chrono::steady_clock::now();
+    auto compressed = asset_importer::CompressEnvironment(environment, jobs);
+    const auto seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    auto stopped = jobs.Shutdown();
+    if (compressed.IsErr()) {
+        auto error = std::move(compressed).TakeError();
+        if (stopped.IsErr())
+            error = std::move(error).WithRelated(std::move(stopped).TakeError());
+        return Result<void>::Err(std::move(error));
+    }
+    DUCT_TRY(stopped);
+    DUCT_TRY_ASSIGN(auto encoded, resource::WriteEnvironmentToBytes(compressed.Unwrap()));
+    std::filesystem::create_directories(destination.parent_path(), ec);
+    if (ec)
+        return Result<void>::Err(ErrorCode::InvalidPath, ec.message(), ErrorSubsystem::Tooling);
+    DUCT_TRY(io::WriteBinaryFileAtomic(destination, encoded));
+    // Machine-readable report consumed by the Python generator's final provenance metadata.
+    std::printf("{\"encoder_profile\":\"%s\",\"encode_seconds\":%.9f,\"bytes\":%zu}\n",
+                asset_importer::BuildImporterProfile(
+                    "environment.ductenv.v2.env-bc6h.irr-rgba16f.prefilter-bc6h")
+                    .c_str(),
+                seconds, encoded.size());
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
     std::filesystem::path inputPath;
+    std::filesystem::path environmentPath;
     std::filesystem::path outputPath;
     std::filesystem::path projectPath;
     std::string importerProfile(duct::asset_importer::kDefaultImporterProfile);
@@ -179,6 +241,12 @@ auto main(int argc, char* argv[]) -> int {
                 return 1;
             }
             inputPath = argv[++i];
+        } else if (std::strcmp(argv[i], "--compress-environment") == 0) {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "Error: --compress-environment requires a value\n");
+                return 1;
+            }
+            environmentPath = argv[++i];
         } else if ((std::strcmp(argv[i], "--output") == 0 || std::strcmp(argv[i], "-o") == 0)) {
             if (i + 1 >= argc) {
                 std::fprintf(stderr, "Error: --output requires a value\n");
@@ -214,6 +282,20 @@ auto main(int argc, char* argv[]) -> int {
             PrintUsage();
             return 1;
         }
+    }
+
+    if (!environmentPath.empty()) {
+        if (outputPath.empty() || !inputPath.empty() || !projectPath.empty() || force ||
+            importerProfile != duct::asset_importer::kDefaultImporterProfile) {
+            std::fprintf(stderr, "Error: environment mode requires only input and output paths\n");
+            return 1;
+        }
+        auto result = CompressEnvironmentFile(environmentPath, outputPath);
+        if (result.IsErr()) {
+            std::fprintf(stderr, "%s\n", duct::FormatError(result.GetError()).c_str());
+            return 1;
+        }
+        return 0;
     }
 
     if (inputPath.empty() || outputPath.empty() || projectPath.empty()) {

@@ -31,6 +31,10 @@ enum class TextureFormat : std::uint8_t {
 [[nodiscard]] auto TextureFormatBlockLayout(TextureFormat format) noexcept
     -> core::TextureBlockLayout;
 
+// Stable on-disk tags shared by DTEX and DENV; never serialize enum ordinals.
+[[nodiscard]] auto TextureFormatStorageId(TextureFormat format) noexcept -> std::uint32_t;
+[[nodiscard]] auto TextureFormatFromStorageId(std::uint32_t id) noexcept -> TextureFormat;
+
 class TextureResource : public Resource {
   public:
     TextureResource();

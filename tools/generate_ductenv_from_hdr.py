@@ -8,12 +8,14 @@ import hashlib
 import json
 import math
 import struct
+import subprocess
+import tempfile
 from array import array
 from pathlib import Path
 
 
 MAGIC_DENV = 0x564E4544
-VERSION = 1
+VERSION = 2
 BAKER_VERSION = "ductenv-cpu-ibl-v2"
 RGBA16F_BYTES_PER_TEXEL = 8
 
@@ -487,7 +489,7 @@ def write_ductenv(
 ) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     header = struct.pack(
-        "<IIIIIIIIfIIII",
+        "<IIIIIIIIfIIIIIII",
         MAGIC_DENV,
         VERSION,
         0,
@@ -501,6 +503,9 @@ def write_ductenv(
         len(irradiance_pixels),
         len(prefilter_pixels),
         0,
+        2,  # DTEX/DENV stable format tag: RGBA16F. Not the C++ enum ordinal.
+        2,
+        2,
     )
     output.write_bytes(header + env_pixels + irradiance_pixels + prefilter_pixels)
 
@@ -523,10 +528,17 @@ def write_metadata(
     prefilter_samples: int,
     source_url: str | None = None,
     source_license: str | None = None,
+    encoder_report: dict | None = None,
 ) -> None:
     metadata_output.parent.mkdir(parents=True, exist_ok=True)
     output_bytes = output.read_bytes()
     input_bytes = input_path.read_bytes()
+    if len(output_bytes) < 64 or struct.unpack_from("<II", output_bytes) != (MAGIC_DENV, VERSION):
+        raise DuctEnvError("Metadata requires a complete DENV v2 output")
+    formats = {2: "RGBA16F", 11: "BC6H_UF16"}
+    tags = struct.unpack_from("<III", output_bytes, 52)
+    if any(tag not in formats for tag in tags):
+        raise DuctEnvError("Unsupported environment segment format")
     metadata = {
         "tool": "generate_ductenv_from_hdr.py",
         "baker_version": BAKER_VERSION,
@@ -538,7 +550,9 @@ def write_metadata(
             "magic": "DENV",
             "version": VERSION,
             "payload_layout": "face-major mip chains",
-            "pixel_format": "RGBA16F",
+            "segment_formats": dict(
+                zip(("env", "irradiance", "prefilter"), (formats[tag] for tag in tags))
+            ),
         },
         "parameters": {
             "env_size": env_size,
@@ -550,6 +564,8 @@ def write_metadata(
             "prefilter_samples": prefilter_samples,
         },
     }
+    if encoder_report is not None:
+        metadata["encoder_profile"] = encoder_report["encoder_profile"]
     if source_url is not None:
         metadata["source_url"] = source_url
     if source_license is not None:
@@ -566,6 +582,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--importer", required=True, type=Path)
     parser.add_argument("--env-size", type=int, default=512)
     parser.add_argument("--irradiance-size", type=int, default=32)
     parser.add_argument("--prefilter-size", type=int, default=256)
@@ -611,8 +628,14 @@ def main() -> int:
             )
         )
 
+        temporary_root = Path(__file__).resolve().parents[1] / "build" / "environment_generation"
+        temporary_root.mkdir(parents=True, exist_ok=True)
+        # Retain this build-only intermediate for quality/provenance inspection; never in resources.
+        intermediate = (
+            Path(tempfile.mkdtemp(prefix="environment-", dir=temporary_root)) / "uncompressed.ductenv"
+        )
         write_ductenv(
-            args.output,
+            intermediate,
             env_pixels,
             args.env_size,
             env_mips,
@@ -622,6 +645,20 @@ def main() -> int:
             args.prefilter_size,
             prefilter_mips,
         )
+        print(f"Uncompressed environment: {intermediate}", flush=True)
+        completed = subprocess.run(
+            [str(args.importer.resolve()), "--compress-environment", str(intermediate),
+             "--output", str(args.output.resolve())],
+            check=True, capture_output=True, text=True,
+        )
+        print(completed.stdout, end="", flush=True)
+        report = next(
+            (json.loads(line) for line in completed.stdout.splitlines()
+             if line.startswith('{"encoder_profile":')),
+            None,
+        )
+        if report is None:
+            raise DuctEnvError("Environment importer did not return an encoding report")
         if args.metadata_output is not None:
             write_metadata(
                 args.output,
@@ -636,8 +673,12 @@ def main() -> int:
                 args.prefilter_samples,
                 args.source_url,
                 args.source_license,
+                report,
             )
-    except (OSError, ValueError, DuctEnvError) as exc:
+    except (OSError, ValueError, DuctEnvError, subprocess.CalledProcessError) as exc:
+        if isinstance(exc, subprocess.CalledProcessError):
+            print(exc.stdout, end="")
+            print(exc.stderr, end="")
         print(f"generate_ductenv_from_hdr: {exc}")
         return 1
     return 0

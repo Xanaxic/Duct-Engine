@@ -4,12 +4,16 @@
   "input": "build/verification/HDR/source/kiara_1_dawn_4k.hdr",
   "input_sha256": "61f024d80f21bc9800bfdd5bf5d4034bc36d7a10494da73185edc40e1b81dc8b",
   "output": "resources/engine/kiara_1_dawn.ductenv",
-  "output_sha256": "9397daaf4fefebba9f79659ef85a61801e41029fce5ce7dd37065008e9e1b0f7",
+  "output_sha256": "78d3d0e7a29344616a4a75a5a0f4b4adcc7b7d07ab0761955588e6f85e9d82d9",
   "format": {
     "magic": "DENV",
-    "version": 1,
+    "version": 2,
     "payload_layout": "face-major mip chains",
-    "pixel_format": "RGBA16F"
+    "segment_formats": {
+      "env": "BC6H_UF16",
+      "irradiance": "RGBA16F",
+      "prefilter": "BC6H_UF16"
+    }
   },
   "parameters": {
     "env_size": 1024,
@@ -20,6 +24,7 @@
     "prefilter_mips": 9,
     "prefilter_samples": 64
   },
+  "encoder_profile": "environment.ductenv.v2.env-bc6h.irr-rgba16f.prefilter-bc6h+source-package-v1+cgltf-1.15+ductmesh.v3+ductmat.v5+ducttex.v3+normal-unit-xyz+directxtex.2026-05-07.cpu.bc7quick.threshold0.5.serial",
   "source_url": "https://polyhaven.com/a/kiara_1_dawn",
   "source_license": "CC0"
 }

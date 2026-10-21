@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/resource/resource_traits.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -128,4 +129,51 @@ TEST(EnvironmentResource, BuiltinPolyHavenEnvironmentLoads) {
     EXPECT_TRUE(loaded.GetPrefilterSize() == 256U);
     EXPECT_TRUE(loaded.GetPrefilterMipLevels() == 9U);
     EXPECT_TRUE(loaded.GetMaxPrefilterLod() == 8.0F);
+}
+
+TEST(EnvironmentResource, MixedSegmentFormatsPreserveBlocksAndTailMips) {
+    auto desc = MakeEnvironmentDesc();
+    desc.envCubemapFormat = desc.prefilterFormat = duct::resource::TextureFormat::BC6H_UFloat;
+    // Each of 4x4, 2x2 and 1x1 occupies one 16-byte BC6H block, on each of six faces.
+    desc.envCubemapPixels.assign(6 * 3 * 16, std::byte{0x31});
+    desc.prefilterPixels.assign(6 * 3 * 16, std::byte{0x72});
+    const auto irradiance = desc.irradiancePixels;
+    auto source = duct::resource::CreateEnvironmentResource(std::move(desc));
+    ASSERT_TRUE(source.IsOk());
+    auto bytes = duct::resource::WriteEnvironmentToBytes(source.Unwrap());
+    ASSERT_TRUE(bytes.IsOk());
+    EXPECT_EQ(bytes.Unwrap().size(), 64 + 288 + irradiance.size() + 288);
+    EXPECT_EQ(bytes.Unwrap()[52], std::byte{11});
+    EXPECT_EQ(bytes.Unwrap()[56], std::byte{2});
+    EXPECT_EQ(bytes.Unwrap()[60], std::byte{11});
+    auto loaded =
+        duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(loaded.IsOk());
+    EXPECT_EQ(loaded.Unwrap().GetEnvCubemapFormat(), duct::resource::TextureFormat::BC6H_UFloat);
+    EXPECT_EQ(loaded.Unwrap().GetIrradianceFormat(),
+              duct::resource::TextureFormat::R16G16B16A16_SFloat);
+    EXPECT_EQ(loaded.Unwrap().GetPrefilterFormat(), duct::resource::TextureFormat::BC6H_UFloat);
+    EXPECT_TRUE(std::ranges::equal(loaded.Unwrap().GetEnvCubemapData(),
+                                   source.Unwrap().GetEnvCubemapData()));
+    EXPECT_TRUE(std::ranges::equal(loaded.Unwrap().GetIrradianceData(), irradiance));
+    EXPECT_TRUE(
+        std::ranges::equal(loaded.Unwrap().GetPrefilterData(), source.Unwrap().GetPrefilterData()));
+    bytes.Unwrap()[60] = std::byte{9}; // BC7 is not an HDR environment format.
+    EXPECT_TRUE(
+        duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(bytes.Unwrap())
+            .IsErr());
+}
+
+TEST(EnvironmentResource, PreviousVersionRequiresRegeneration) {
+    std::vector<std::byte> header(52);
+    header[0] = std::byte{'D'};
+    header[1] = std::byte{'E'};
+    header[2] = std::byte{'N'};
+    header[3] = std::byte{'V'};
+    header[4] = std::byte{1};
+    auto loaded =
+        duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(header);
+    ASSERT_TRUE(loaded.IsErr());
+    EXPECT_EQ(loaded.GetError().Code(), duct::ErrorCode::SchemaVersionMismatch);
+    EXPECT_NE(loaded.GetError().Message().find("needs regeneration"), std::string_view::npos);
 }

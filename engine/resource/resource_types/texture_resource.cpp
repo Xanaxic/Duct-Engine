@@ -49,7 +49,17 @@ using duct::resource::detail::WriteU32LE;
     return total;
 }
 
-[[nodiscard]] auto GetTextureFormatValue(duct::resource::TextureFormat format) noexcept
+[[nodiscard]] auto GetTextureFormatBytesPerPixel(duct::resource::TextureFormat format) noexcept
+    -> std::uint32_t {
+    const auto block = duct::resource::TextureFormatBlockLayout(format);
+    return block.compressed ? 0 : block.bytesPerBlock;
+}
+
+} // namespace
+
+namespace duct::resource {
+
+[[nodiscard]] auto TextureFormatStorageId(duct::resource::TextureFormat format) noexcept
     -> std::uint32_t {
     switch (format) {
     case duct::resource::TextureFormat::R8G8B8A8_UNorm:
@@ -82,7 +92,7 @@ using duct::resource::detail::WriteU32LE;
     return std::numeric_limits<std::uint32_t>::max();
 }
 
-[[nodiscard]] auto TextureFormatFromValue(std::uint32_t value) noexcept
+[[nodiscard]] auto TextureFormatFromStorageId(std::uint32_t value) noexcept
     -> duct::resource::TextureFormat {
     switch (value) {
     case 0:
@@ -113,16 +123,6 @@ using duct::resource::detail::WriteU32LE;
         return duct::resource::TextureFormat::Unknown;
     }
 }
-
-[[nodiscard]] auto GetTextureFormatBytesPerPixel(duct::resource::TextureFormat format) noexcept
-    -> std::uint32_t {
-    const auto block = duct::resource::TextureFormatBlockLayout(format);
-    return block.compressed ? 0 : block.bytesPerBlock;
-}
-
-} // namespace
-
-namespace duct::resource {
 
 static constexpr std::uint32_t kMagicDTEX = 0x58455444; // "DTEX" in LE
 static constexpr std::uint32_t kFormatVersion = 3;
@@ -164,7 +164,8 @@ TextureResource::TextureResource(std::uint32_t width, std::uint32_t height, Text
     const auto block = TextureFormatBlockLayout(format);
     DUCT_ASSERT(block.bytesPerBlock != 0, "TextureResource: unsupported texture format");
 
-    const auto expectedByteSize = MipChainByteSize(width, height, block, mipLevels);
+    [[maybe_unused]] const auto expectedByteSize =
+        MipChainByteSize(width, height, block, mipLevels);
     DUCT_ASSERT(expectedByteSize.has_value(),
                 "TextureResource: byte size exceeds addressable range");
     DUCT_ASSERT(pixels_.size() == *expectedByteSize,
@@ -255,7 +256,7 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
     WriteU32LE(out, 0); // flags
     WriteU32LE(out, w);
     WriteU32LE(out, h);
-    WriteU32LE(out, GetTextureFormatValue(fmt));
+    WriteU32LE(out, TextureFormatStorageId(fmt));
     WriteU32LE(out, texture.GetMipLevels());
 
     // Pixel data
@@ -325,7 +326,7 @@ auto duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(
     ptr += 4;
 
     std::uint32_t formatValue = ReadU32LE(ptr);
-    auto format = TextureFormatFromValue(formatValue);
+    auto format = TextureFormatFromStorageId(formatValue);
     if (format == TextureFormat::Unknown) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
                                                   "Unsupported texture format value: " +

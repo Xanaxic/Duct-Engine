@@ -26,6 +26,11 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
 ## Current v0
 
 - `duct_asset_importer` 支持 `.gltf` / `.glb` mesh import。
+- 离线环境模式 `--compress-environment <input.ductenv> --output <output.ductenv>` 读写 DENV2，
+  拒绝同文件输入/输出；共享 jobs + codec 按 face/mip 编码 env/prefilter 为 BC6H，保留 FP16 irradiance。
+  该模式不登记项目资产；最后完整序列化后原子写出。最终 provenance 包含已有 importer profile
+  机制产生的环境格式/段策略和 encoder 身份。Python 负责 HDR 读取、卷积和 build 中的 FP16 中间文件，
+  然后调用此模式；不另建编码可执行文件。
 - glTF/GLB 只经 importer-private cgltf 1.15（MIT，vcpkg 固定基线）解析；Assimp 的非 glTF
   直接 API `ImportMeshAssimp` 保留并拒绝 glTF/GLB；OBJ 由现有导入测试覆盖，其他格式不作额外产品支持承诺。
   它仅供直接工具调用，编辑器与项目导入仍只接收 glTF/GLB，不新增格式或后端开关。
@@ -34,7 +39,8 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
   `KHR_texture_transform.texCoord` 覆盖普通 textureInfo.texCoord；offset/rotation/scale 直接读取源值。
 - 导入输出 `.ductmesh`，并可生成 `.ductmat`、`.ducttex` sidecar。
 - 材质先生成完整语义 mip，再经 `duct_texture_codec` 编码：BaseColor/Emissive 为 BC7 sRGB，
-  Normal 为 BC5 UNorm，MetallicRoughness/Occlusion 为 BC7 UNorm；共享 ORM 仍共用同一资产。
+  Normal 为 BC5 UNorm，MetallicRoughness/Occlusion 为 BC7 UNorm；同一材质的共享 ORM 共用资产，
+  跨材质的同源图仍分别编码/登记，纹理资产共享模型另议。
   顶层任一尺寸非 4 倍数则保持 DTEX3 RGBA8，每个输出一条带尺寸的 warning。
   BC5 输入包括 mip0 先归一化 XYZ，存 XY；负 Z 和 XY 超单位圆的源 texel 只统计警告，不拒绝。
   RGBA8 例外保持原始顶层数据和原有 mip 语义。导入 profile 同时包含格式/mip 规则与

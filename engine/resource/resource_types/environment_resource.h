@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/resource/resource_base.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/texture_resource.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +20,9 @@ struct EnvironmentResourceDesc {
     std::uint32_t prefilterSize = 0;
     std::uint32_t prefilterMipLevels = 0;
     float maxPrefilterLod = 0.0F;
+    TextureFormat envCubemapFormat = TextureFormat::R16G16B16A16_SFloat;
+    TextureFormat irradianceFormat = TextureFormat::R16G16B16A16_SFloat;
+    TextureFormat prefilterFormat = TextureFormat::R16G16B16A16_SFloat;
     // Cubemap blobs are face-major so runtime upload can address one face mip chain at a time.
     // Face order follows Vulkan cube convention: +X, -X, +Y, -Y, +Z, -Z.
     std::vector<std::byte> envCubemapPixels;
@@ -38,6 +42,9 @@ class EnvironmentResource : public Resource {
     [[nodiscard]] auto GetPrefilterSize() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetPrefilterMipLevels() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetMaxPrefilterLod() const noexcept -> float;
+    [[nodiscard]] auto GetEnvCubemapFormat() const noexcept -> TextureFormat;
+    [[nodiscard]] auto GetIrradianceFormat() const noexcept -> TextureFormat;
+    [[nodiscard]] auto GetPrefilterFormat() const noexcept -> TextureFormat;
     [[nodiscard]] auto GetEnvCubemapData() const noexcept -> std::span<const std::byte>;
     [[nodiscard]] auto GetIrradianceData() const noexcept -> std::span<const std::byte>;
     [[nodiscard]] auto GetPrefilterData() const noexcept -> std::span<const std::byte>;
@@ -51,6 +58,9 @@ class EnvironmentResource : public Resource {
     std::uint32_t prefilterSize_ = 0;
     std::uint32_t prefilterMipLevels_ = 0;
     float maxPrefilterLod_ = 0.0F;
+    TextureFormat envCubemapFormat_ = TextureFormat::R16G16B16A16_SFloat;
+    TextureFormat irradianceFormat_ = TextureFormat::R16G16B16A16_SFloat;
+    TextureFormat prefilterFormat_ = TextureFormat::R16G16B16A16_SFloat;
     std::vector<std::byte> envCubemapPixels_;
     std::vector<std::byte> irradiancePixels_;
     std::vector<std::byte> prefilterPixels_;
@@ -59,11 +69,11 @@ class EnvironmentResource : public Resource {
         -> Result<EnvironmentResource>;
 };
 
-// Validates one face-major RGBA16F cube, including mip bounds and byte-size overflow.
+// Validates one face-major RGBA16F or BC6H UF16 cube, including mip bounds and byte-size overflow.
 // Loading and GPU residency both use this contract without copying pixel storage.
-[[nodiscard]] auto ValidateEnvironmentCubeBlob(std::string_view label, std::uint32_t size,
-                                               std::uint32_t mipLevels, std::size_t byteSize)
-    -> Result<void>;
+[[nodiscard]] auto ValidateEnvironmentCubeBlob(
+    std::string_view label, std::uint32_t size, std::uint32_t mipLevels, std::size_t byteSize,
+    TextureFormat format = TextureFormat::R16G16B16A16_SFloat) -> Result<void>;
 [[nodiscard]] auto ValidateEnvironmentResourceDesc(const EnvironmentResourceDesc& desc)
     -> Result<void>;
 [[nodiscard]] auto CreateEnvironmentResource(EnvironmentResourceDesc desc)

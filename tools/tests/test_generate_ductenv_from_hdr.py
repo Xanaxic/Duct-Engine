@@ -115,7 +115,7 @@ def test_ductenv_bake_golden_hash_is_stable(tmp_path):
     )
 
     assert hashlib.sha256(output.read_bytes()).hexdigest() == (
-        "e3b3efb4523ffa994391383ff6870dd4a001809282623987e08c8ab69759dfdd"
+        "b94b7447faac91e79919867d54906af978adfb2e1d4ed9315fc314b6ce2906e0"
     )
 
 
@@ -124,7 +124,7 @@ def test_metadata_records_baker_version_and_hash(tmp_path):
     output = tmp_path / "sample.ductenv"
     input_path = tmp_path / "input.hdr"
     metadata = tmp_path / "sample.ductenv.meta.json"
-    output.write_bytes(b"resource-bytes")
+    generator.write_ductenv(output, bytes(6*8), 1, 1, bytes(6*8), 1, bytes(6*8), 1, 1)
     input_path.write_bytes(b"input-hdr-bytes")
 
     generator.write_metadata(
@@ -143,6 +143,8 @@ def test_metadata_records_baker_version_and_hash(tmp_path):
     )
 
     data = json.loads(metadata.read_text(encoding="utf-8"))
+    assert data["format"]["version"] == 2
+    assert data["format"]["segment_formats"] == {"env": "RGBA16F", "irradiance": "RGBA16F", "prefilter": "RGBA16F"}
     assert data["baker_version"] == generator.BAKER_VERSION
     assert "\\" not in data["input"]
     assert "\\" not in data["output"]

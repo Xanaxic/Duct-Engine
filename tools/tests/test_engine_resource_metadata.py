@@ -59,7 +59,7 @@ def test_engine_resource_sidecar_versions_match_runtime_loaders():
     )
     environment_version = _read_cpp_constant(
         REPO_ROOT / "engine" / "resource" / "resource_types" / "environment_resource.cpp",
-        "kFormatVersion1",
+        "kFormatVersion",
     )
     mesh_version = _read_cpp_constant(
         REPO_ROOT / "engine" / "resource" / "resource_types" / "mesh_resource.cpp",

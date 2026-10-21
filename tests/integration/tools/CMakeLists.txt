@@ -8,6 +8,7 @@ duct_add_gtest(duct_test_mesh_import
 duct_add_gtest(duct_test_asset_importer_cli
     SOURCES test_asset_importer_cli.cpp
     LIBS
+    duct_texture_codec
     duct_asset_importer_core
     duct_gpu_upload
     LABELS "integration;tools"

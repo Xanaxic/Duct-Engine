@@ -13,6 +13,8 @@ add_library(duct_asset_importer_core STATIC
     texture_decode.cpp
     texture_mips.h
     texture_mips.cpp
+    environment_compression.h
+    environment_compression.cpp
     material_asset_output.h
     material_asset_output.cpp
     source_package.h
@@ -77,6 +79,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     texture_decode.cpp
     texture_mips.h
     texture_mips.cpp
+    environment_compression.h
+    environment_compression.cpp
     material_asset_output.h
     material_asset_output.cpp
     source_package.h

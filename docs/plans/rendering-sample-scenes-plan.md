@@ -200,8 +200,9 @@ P1b 与 GPU 可读显示名：`6a68c0bc`，相关旧网格测试 fixture 修正�
 
 在完整 R3a 之后、R3b 之前完成（R3a → T1 → R3b → R3c）。RHI 两后端补 BC1 / BC3 / BC5 / BC7 / BC6H 格式与能力查询；导入按槽选择压缩格式
 （BaseColor BC7 sRGB、Normal BC5、ORM BC7、HDR 环境 BC6H）；编码器已批准 DirectXTex CPU-only，分片合同见 [T1 规格](batch-t1-texture-compression-spec.md)。
-动因：默认环境 `kiara_1_dawn.ductenv` 以 RGBA16F 存储约 68 MiB，每次重烘焙都进 Git 历史；
-T1 之前不重烘焙环境资源。
+原动因：默认环境未压缩约 68 MiB。片 3 已按 T-D06 重新生成 DENV2：env/prefilter BC6H、
+irradiance RGBA16F，文件 8,962,432 B（约 8.55 MiB），最终文件与 meta 普通 Git 替换。
+Python 卷积保留，现有 importer 负责压缩；片 4 的局部反射发布与计时仍待实施。
 
 ### R3 — 烘焙间接光（RF-14D 第一实现）
 
@@ -271,7 +272,7 @@ view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素�
 | 外部 PresentMon 对拍未完成（FrameViewSDK 附带 1.8 版 exit 1 无 CSV） | P0 整帧时间缺外部交叉验证 | 用户安装 PresentMon 2.x 后补一次 |
 | 旧 Assimp 项目的材质槽可能不同于 glTF 源索引（旧 TextureTransformTest 副本实测 NeedsRemap） | 现有身份保护拒绝直接重导入，避免错绑；本批新导入正常 | 用户另定显式重映射方案，不在 R1b 写迁移 |
 | 2026-10-17 4K 交错 A/B：历史双后端约 +0.055 ms 未原样复现；Vulkan 无稳定增量，D3D12 四组配对均偏高，A/B 均值 0.153089/0.166664 ms（+0.013575 ms）。已进入专项调查，详见 [受控复测](../reference/rendering/sponza-gpu-baseline.md#r2-前的-4k-tonemap-受控复测2026-10-17) | 剩余 D3D12 差异仍可能干扰性能归因，不将其冒称为 tonemap shader 自身回归 | R2 前处理剩余归因；后续按当前 P1 固定配置基线对照，不再直接减跨日历史单次均值 |
-| 环境资源未压缩（约 68 MiB），未用 LFS | Git 历史随重烘焙增长 | T1 |
+| 环境资源已压缩为约 8.55 MiB，按 T-D06 用普通 Git | 旧 Git 历史仍保留；后续重生成也会新增 blob | T1 片 3 已处理，增长量见验证记录 |
 | `tests/data/golden/real_model/<backend>/` 缺少清单中 12 个样例的已批准图像基线；2026-10-17 strict GPU gate 的两后端共 24 项因此失败 | 真实渲染已执行，但不能完成图像回归门禁 | 按 R-U3 人工验收后建立基线；不以当次 actual 自证或放宽断言 |
 | 编辑器启动首批模型仍同步 `LoadResourceNow`（历史主线程峰值 62.57 ms）；缩略图 CPU 链已移至独立 worker 准备，主线程仅接纳 | 启动卡顿；缩略图旧同步缺口已处理 | 启动路径另定异步加载合同；缩略图线程边界见 [线程合同](../architecture/01-core/threading-model.md) |
 | dgui `HitTarget` 读取 ImGui 内部 `ImDrawList::_ClipRectStack` | ImGui 升级可能失效 | 升级 ImGui 时核对；非本计划 |
