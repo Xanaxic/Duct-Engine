@@ -86,6 +86,35 @@ paths for its default `config/engine.toml` and `config/project_manager.toml`; la
 repository root is not required. Opening a project still uses that project's engine config.
 Relative resource paths in a config resolve against the config file's directory.
 
+## DirectXTex in Debug builds
+
+`vcpkg-configuration.json` registers `cmake/vcpkg-triplets/`. Its `x64-windows` and `x64-linux`
+triplets include the pinned built-in triplets and customize only `PORT=directxtex` through
+[`VCPKG_CMAKE_CONFIGURE_OPTIONS_DEBUG`](https://learn.microsoft.com/en-us/vcpkg/users/triplets#vcpkg_cmake_configure_options).
+Triplet names, linkage, package versions/features, and `build/debug/vcpkg_installed` stay unchanged.
+There is no DirectXTex overlay port or change to Duct's compiler flags. `.gitattributes` keeps these
+triplet files LF-only so checkout line-ending conversion does not invalidate their package ABIs.
+
+- Windows DirectXTex Debug replaces `/MDd /Z7 /Ob0 /Od /RTC1` with `/MDd /Z7 /O2 /Ob2`.
+  Replacing the Debug flag string removes `/RTC1`, which cannot be combined with `/O2`, rather
+  than appending an optimization flag to incompatible defaults. `/MDd`, Debug configuration,
+  `_DEBUG`, and `_ITERATOR_DEBUG_LEVEL=2` remain; do not link the Release library into Debug.
+- Linux DirectXTex Debug uses `-g -O2`, without defining `NDEBUG`. Other ports and Release flags
+  keep their built-in settings. CPU encoding still uses Duct shared jobs, not
+  `TEX_COMPRESS_PARALLEL`.
+
+Install through the existing bootstrap command above so vcpkg sees the registered overlay triplets,
+then rebuild the importer and editor in the canonical tree. A triplet change invalidates package
+ABIs even for ports whose flags are unchanged; allow vcpkg to rebuild them. Do not delete the
+shared installed directory, create another dependency tree, or copy Release DLLs into Debug.
+
+If Windows and Linux packages coexist in that shared directory, inspect `vcpkg install --dry-run`
+before a manifest install: manifest mode removes packages outside the requested dependency set.
+For a host-only rebuild that must preserve the other host's packages, use vcpkg's classic
+remove/install commands with the recorded package/feature set, the same pinned checkout,
+`--x-install-root=build/debug/vcpkg_installed`, `--overlay-triplets=cmake/vcpkg-triplets`, and
+`--overlay-ports=cmake/vcpkg-overlays`. Run Windows and WSL package operations serially.
+
 ## Optional Build Profiling
 
 Use `tools/build_test/profile_build.ps1` when clean or incremental build time needs evidence before

@@ -14,6 +14,9 @@ tests/data/project_compat/v1/** text eol=lf
 tests/data/scene_compat/**/*.scene binary
 tests/data/binary_compat/**/*.bin binary
 
+# Keep vcpkg triplet inputs stable across Windows/WSL checkouts.
+cmake/vcpkg-triplets/*.cmake text eol=lf
+
 # Trailing tabs in these ledgers represent empty TSV fields.
 docs/plans/maintainability/findings.tsv whitespace=-blank-at-eol
 docs/archive/code-maintenance/naming/maintainability-findings.tsv whitespace=-blank-at-eol

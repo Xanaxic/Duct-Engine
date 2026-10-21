@@ -1,4 +1,5 @@
 {
   "registries": [],
-  "overlay-ports": ["cmake/vcpkg-overlays"]
+  "overlay-ports": ["cmake/vcpkg-overlays"],
+  "overlay-triplets": ["cmake/vcpkg-triplets"]
 }

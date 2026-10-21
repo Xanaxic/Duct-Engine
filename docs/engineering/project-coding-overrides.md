@@ -143,7 +143,8 @@
 
 - Base Rule: `AGENTS.md` Build & Test Commands；Base 第 7 章 变更策略
 - Override: Windows 日常开发、编辑器 configure/build/test、产品启动、默认 CTest 只允许 `debug-msvc-vcpkg-ninja` → `build/debug-msvc-ninja`，测试 preset 为 `debug-msvc-ninja-no-benchmark`。VS Code / CLion / Visual Studio / agent / 终端必须使用同一组 preset，不得因 IDE 默认值另开 `build/debug`。`debug-msvc-vcpkg-ninja-gpu` 只用于 GPU gate，用完删除除非下一任务仍需要。`debug-clangcl-vcpkg` 只在 MSVC+Ninja 失败时作为编译器回退。Linux/WSL 树只用于移植门禁。禁止使用不存在的 `debug-vcpkg`、裸 `debug` preset、NMake、或临时 `-B build/<new-name>` 作为本地 Windows 工作树。共享依赖只放 `build/debug/vcpkg_installed`；禁止在仓库根再装一份 `vcpkg_installed/`。一次性 verification / parent-profile / 旧 generator 树在任务结束后删除。
-- Scope: `.vscode/**`、`CMakePresets.json`、本地 `build/**`、agent 构建命令、`docs/engineering/local-windows-setup.md`、README 运行路径
+- `cmake/vcpkg-triplets/` 保留 `x64-windows` / `x64-linux` 名称和共享依赖路径；只对 DirectXTex 的 Debug 编译启用优化，Windows 保持 `/MDd` 和 `_ITERATOR_DEBUG_LEVEL=2`，移除与 `/O2` 冲突的 `/RTC1`。不得改 Duct 自身或其他端口的编译选项，也不得混用 Release 库。安装与 ABI 重建说明见 [Windows 开发说明](local-windows-setup.md#directxtex-in-debug-builds)。
+- Scope: `.vscode/**`、`CMakePresets.json`、`cmake/vcpkg-triplets/**`、本地 `build/**`、agent 构建命令、`docs/engineering/local-windows-setup.md`、README 运行路径
 - Reason: 每个 preset 写独立 `binaryDir`。IDE 曾默认不存在的 `debug-vcpkg`，CMake Tools 落到 `build/debug`，与正规 Ninja 树并存，全量越跑越占空间。
 - Risk: GPU / clang-cl / WSL 验证需要重配对应树；这是有意取舍，避免三套 Debug 产物常驻。
 - Verification: 打开仓库后 CMake Tools 默认 preset 必须是 `debug-msvc-vcpkg-ninja`；日常 exe 来自 `build/debug-msvc-ninja/`；`git grep debug-vcpkg` 在活跃工程文件中不得再作为 Windows 默认。
