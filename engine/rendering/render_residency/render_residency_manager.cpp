@@ -842,6 +842,7 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
     record.resourceHandle = handle;
     record.colorSpace = policy.colorSpace;
     record.texture = std::move(textureResult).Unwrap();
+    record.format = desc.format;
     record.width = texture.GetWidth();
     record.height = texture.GetHeight();
     record.mipLevels = desc.mipLevels;
@@ -996,7 +997,8 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
         .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
                                    material.GetEmissiveFactor().z, material.GetNormalScale()},
         .metallicRoughnessPadding = {material.GetMetallicFactor(), material.GetRoughnessFactor(),
-                                     material.GetOcclusionStrength(), 0.0f},
+                                     material.GetOcclusionStrength(),
+                                     normalTexture.format == rhi::Format::BC5_UNorm ? 1.F : 0.F},
         .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()),
                         0.0f, 0.0f},
     };

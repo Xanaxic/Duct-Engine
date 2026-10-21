@@ -1,7 +1,7 @@
 layout(set = 1, binding = 0) uniform MaterialUniforms {
     vec4 baseColorFactor;
     vec4 emissiveAndNormalScale;
-    vec4 metallicRoughnessPadding;
+    vec4 metallicRoughnessPadding; // metallic, roughness, occlusion strength, normal is BC5
     vec4 alphaParams;
     vec4 textureUvRows[10];
 } material;

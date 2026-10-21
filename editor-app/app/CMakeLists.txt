@@ -253,6 +253,7 @@ target_link_libraries(duct_editor_app
             duct_startup_presentation
             duct_asset_database
             duct_asset_importer_core
+            duct_texture_codec
             duct_resource
             duct_scene
 )

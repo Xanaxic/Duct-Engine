@@ -5,6 +5,7 @@
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/packing.h"
+#include "tools/texture_codec/texture_codec.h"
 
 #include <algorithm>
 #include <cmath>
@@ -41,36 +42,13 @@ auto Srgb(float value) -> float {
     return value <= 0.0031308F ? value * 12.92F : 1.055F * std::pow(value, 1.0F / 2.4F) - 0.055F;
 }
 
-} // namespace
-
-auto ResizeTextureThumbnail(const resource::TextureResource& source) -> resource::TextureResource {
-    const auto width = source.GetWidth();
-    const auto height = source.GetHeight();
+template <class Read>
+auto Resize(std::uint32_t width, std::uint32_t height, const Read& read)
+    -> resource::TextureResource {
     const double scale =
         std::min(1.0, static_cast<double>(kThumbnailExtent) / std::max(width, height));
     const auto outWidth = std::max(1U, static_cast<std::uint32_t>(std::lround(width * scale)));
     const auto outHeight = std::max(1U, static_cast<std::uint32_t>(std::lround(height * scale)));
-    const auto format = source.GetFormat();
-    const bool srgb = format == resource::TextureFormat::R8G8B8A8_SRGB;
-    const bool half = format == resource::TextureFormat::R16G16B16A16_SFloat ||
-                      format == resource::TextureFormat::R16G16_SFloat;
-    const auto channels = format == resource::TextureFormat::R16G16_SFloat ? 2U : 4U;
-    const auto data = source.GetData();
-    const auto read = [&](std::uint32_t x, std::uint32_t y, std::uint32_t c) {
-        if (c >= channels)
-            return c == 3 ? 1.0F : 0.0F;
-        const auto pixel = (static_cast<std::size_t>(y) * width + x) * channels + c;
-        float value;
-        if (half) {
-            std::uint16_t bits;
-            std::memcpy(&bits, data.data() + pixel * 2, 2);
-            value = math::HalfBitsToFloat(bits);
-            value = std::isnan(value) ? 0.0F : std::clamp(value, 0.0F, 1.0F);
-        } else {
-            value = static_cast<float>(std::to_integer<unsigned char>(data[pixel])) / 255.0F;
-        }
-        return srgb && c < 3 ? Linear(value) : value;
-    };
     std::vector<std::byte> pixels(static_cast<std::size_t>(outWidth) * outHeight * 4);
     for (std::uint32_t y = 0; y < outHeight; ++y) {
         const double top = static_cast<double>(y) * height / outHeight;
@@ -100,6 +78,35 @@ auto ResizeTextureThumbnail(const resource::TextureResource& source) -> resource
     }
     return resource::TextureResource(outWidth, outHeight, resource::TextureFormat::R8G8B8A8_SRGB,
                                      std::move(pixels));
+}
+
+} // namespace
+
+auto ResizeTextureThumbnail(const resource::TextureResource& source) -> resource::TextureResource {
+    const auto width = source.GetWidth();
+    const auto height = source.GetHeight();
+    const auto format = source.GetFormat();
+    const bool srgb = format == resource::TextureFormat::R8G8B8A8_SRGB;
+    const bool half = format == resource::TextureFormat::R16G16B16A16_SFloat ||
+                      format == resource::TextureFormat::R16G16_SFloat;
+    const auto channels = format == resource::TextureFormat::R16G16_SFloat ? 2U : 4U;
+    const auto data = source.GetData();
+    const auto read = [&](std::uint32_t x, std::uint32_t y, std::uint32_t c) {
+        if (c >= channels)
+            return c == 3 ? 1.0F : 0.0F;
+        const auto pixel = (static_cast<std::size_t>(y) * width + x) * channels + c;
+        float value;
+        if (half) {
+            std::uint16_t bits;
+            std::memcpy(&bits, data.data() + pixel * 2, 2);
+            value = math::HalfBitsToFloat(bits);
+            value = std::isnan(value) ? 0.0F : std::clamp(value, 0.0F, 1.0F);
+        } else {
+            value = static_cast<float>(std::to_integer<unsigned char>(data[pixel])) / 255.0F;
+        }
+        return srgb && c < 3 ? Linear(value) : value;
+    };
+    return Resize(width, height, read);
 }
 
 auto ForwardThumbnailKey(core::AssetId asset, std::span<const core::ArtifactId> dependencies)
@@ -134,7 +141,23 @@ auto LoadTextureThumbnail(const std::filesystem::path& source, const std::filesy
         return Result<TextureThumbnailLoad>::Ok({std::move(cached).Unwrap(), true});
     }
     DUCT_TRY_ASSIGN(auto texture, ReadTexture(source));
-    auto resized = ResizeTextureThumbnail(texture);
+    auto resizedResult = [&]() -> Result<resource::TextureResource> {
+        if (resource::TextureFormatBlockLayout(texture.GetFormat()).compressed) {
+            DUCT_TRY_ASSIGN(auto decoded,
+                            texture_codec::DecodeImage({.width = texture.GetWidth(),
+                                                        .height = texture.GetHeight(),
+                                                        .format = texture.GetFormat(),
+                                                        .pixels = texture.GetMipData(0)}));
+            return Result<resource::TextureResource>::Ok(Resize(
+                texture.GetWidth(), texture.GetHeight(),
+                [&](std::uint32_t x, std::uint32_t y, std::uint32_t channel) {
+                    const float value = decoded[std::size_t(y) * texture.GetWidth() + x][channel];
+                    return std::isnan(value) ? 0.F : std::clamp(value, 0.F, 1.F);
+                }));
+        }
+        return Result<resource::TextureResource>::Ok(ResizeTextureThumbnail(texture));
+    }();
+    DUCT_TRY_ASSIGN(auto resized, std::move(resizedResult));
     if (!cancelled.load()) {
         DUCT_TRY_ASSIGN(auto bytes, resource::WriteTextureToBytes(resized));
         std::error_code error;

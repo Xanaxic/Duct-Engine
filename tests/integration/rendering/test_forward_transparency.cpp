@@ -74,6 +74,7 @@
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_importer/mesh_import.h"
+#include "tools/texture_codec/texture_codec.h"
 #include <cstdlib>
 
 #include <gtest/gtest.h>
@@ -4098,6 +4099,89 @@ TEST_F(ForwardLocalReflections, GlobalOnlyMatchesRetainedBaselineShaderPackages)
     auto after = Capture(duct::render::IndirectLightingView::Normal);
     ASSERT_TRUE(after.IsOk()) << after.GetError().Message();
     EXPECT_EQ(before.Unwrap().pixels, after.Unwrap().pixels);
+}
+
+TEST(ForwardMaterialNormals, Bc5ReconstructsZBeforeNormalScale) {
+    using duct::resource::TextureFormat;
+    using duct::resource::TextureResource;
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto setup = duct::tests::rendering::CreateGpuWindowTestContext(
+        {.windowTitle = "Forward BC5 normal sampling",
+         .width = 128,
+         .height = 128,
+         .validationPolicy = duct::rhi::ValidationPolicy::Required,
+         .preferredBackend = kBackend,
+         .surfaceIntent = kSurfaceIntent});
+    ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+    validation.Arm(*setup.context.device, kBackend);
+    std::vector<std::byte> rgba;
+    for (int pixel = 0; pixel < 16; ++pixel)
+        rgba.insert(rgba.end(), {std::byte{204}, std::byte{128}, std::byte{230}, std::byte{255}});
+    auto blocks = duct::texture_codec::EncodeImage({4, 4, TextureFormat::R8G8B8A8_UNorm, rgba},
+                                                   TextureFormat::BC5_UNorm);
+    ASSERT_TRUE(blocks.IsOk()) << duct::FormatError(blocks.GetError());
+    for (const float scale : {.25F, 1.5F}) {
+        SCOPED_TRACE(scale);
+        std::array<Rgba8, 2> colors;
+        for (int compressed = 0; compressed < 2; ++compressed) {
+            duct::tests::rendering::ForwardGpuScene scene;
+            const AssetId meshId{0xBC501, 0}, materialId{0xBC502, 0}, textureId{0xBC503, 0};
+            RegisterMesh(scene.resources, scene.assets, meshId, "/bc5/quad",
+                         MakeQuadMesh(-.9F, .9F, -.9F, .9F));
+            auto texture = scene.resources.RegisterLoaded<TextureResource>(
+                "/bc5/normal", TextureResource(4, 4,
+                                               compressed ? TextureFormat::BC5_UNorm
+                                                          : TextureFormat::R8G8B8A8_UNorm,
+                                               compressed ? blocks.Unwrap() : rgba));
+            ASSERT_TRUE(texture.IsOk()) << duct::FormatError(texture.GetError());
+            ASSERT_TRUE(scene.assets
+                            .RegisterAsset(textureId, "/bc5/normal",
+                                           duct::resource::Traits<TextureResource>::GetTypeHash())
+                            .IsOk());
+            duct::resource::MaterialTextureSlots slots;
+            slots.normalMap.texture.assetId = textureId;
+            auto material = scene.resources.RegisterLoaded<MaterialResource>(
+                "/bc5/material", MaterialResource({.4F, .4F, .4F, 1}, 0, 1, scale, {}, slots));
+            ASSERT_TRUE(material.IsOk()) << duct::FormatError(material.GetError());
+            ASSERT_TRUE(scene.assets
+                            .RegisterAsset(materialId, "/bc5/material",
+                                           duct::resource::Traits<MaterialResource>::GetTypeHash())
+                            .IsOk());
+            AddRenderable(scene.scene, scene.world, meshId, materialId, 0);
+            auto light = scene.scene.CreateEntity();
+            ASSERT_TRUE(light.IsOk());
+            duct::scene::Transform pose;
+            pose.rotation = duct::math::TryFromToRotation({0, 0, -1}, {1, 0, 1}).Unwrap();
+            ASSERT_TRUE(scene.scene.SetTransform(light.Unwrap(), pose).IsOk());
+            auto lighting = scene.world.AddComponent<duct::scene::DirectionalLight>(light.Unwrap());
+            ASSERT_TRUE(lighting.IsOk());
+            lighting.Unwrap().get().intensity = 3;
+            lighting.Unwrap().get().ambientStrength = 0;
+            duct::render_runtime::CreateOptions options;
+            options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
+            options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+            auto started = scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner);
+            ASSERT_TRUE(started.IsOk()) << duct::FormatError(started.GetError());
+            auto camera = MakeExternalCameraView();
+            ASSERT_TRUE(camera.IsOk());
+            auto image = RenderAndReadViewport(
+                *setup.context.platform, *setup.context.device,
+                setup.context.primaryPresentationTarget, *scene.runtime, *scene.lifecycle,
+                camera.Unwrap(), {},
+                {{.outputId = {"forward_transparency.viewport"},
+                  .camera = duct::render_runtime::ViewExternalCamera{camera.Unwrap()},
+                  .extent = {kCaptureWidth, kCaptureHeight}}});
+            ASSERT_TRUE(image.IsOk()) << duct::FormatError(image.GetError());
+            colors[compressed] = ReadPixel(image.Unwrap(), 64, 64);
+            ASSERT_TRUE(scene.Shutdown().IsOk());
+        }
+        // Known (.6, ~0, .8) normal, independently stored in the RGBA reference. Two code
+        // values allow its 8-bit Z quantization, not reconstruction after scaling or missing Z.
+        EXPECT_GT(colors[0].r, 40);
+        EXPECT_NEAR(colors[1].r, colors[0].r, 2);
+        EXPECT_NEAR(colors[1].g, colors[0].g, 2);
+        EXPECT_NEAR(colors[1].b, colors[0].b, 2);
+    }
 }
 
 #if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)

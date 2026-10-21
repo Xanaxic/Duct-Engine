@@ -337,6 +337,13 @@ ambientStrength=0.12（`tests/integration/rendering/test_gpu_real_model_e2e.cpp:
 
 每片单独交付、单独提交，经用户确认后才开始下一片；不新增 UI。
 
+编解码统一入口为 `tools/texture_codec/` / `duct_texture_codec`，仅其 `.cpp` 调用 DirectXTex。
+依赖向 core/resource，不允许 engine 反向依赖；当前消费者是材质导入、后台纹理缩略图和 BC GPU
+fixture；环境生成与反射发布后续复用。材质 importer 在自己的 shared jobs 中按 image/mip 编码，
+CLI 只拥有一份 Duct jobs，不在 SDK 内启用并行。编码 profile 固定 CPU DEFAULT / threshold=0.5，
+输入先生成完整语义 mip；BC5 mip0 也归一化，负 Z / XY 超单位圆仅计数警告。
+
+
 1. **RHI 与资源格式**：两后端 BC1/3/7 UNorm+sRGB、BC5 UNorm、BC6H UF16；按 sampled / linear filter / cube 查询。共享块布局覆盖 §1.2 的上传、拷贝、预算与驻留；BC 不可作 render target；DTEX3。每种格式双后端 GPU 采样与 DirectXTex CPU 解码对照，含 1×1/2×2 尾 mip、六面 cube、缺能力错误与重复编码逐字节一致性。内置 LUT/常量纹理由源生成 DTEX3，暂不动全局环境。
 2. **材质纹理**：先生成 mip 再按槽编码；encoder 版本、参数、质量进入 artifact profile。八个 fragment 入口接 BC5，缩略图先 CPU 解码。重 cook 本地 Sponza，报告磁盘/驻留体积、Release 双后端基线帧时及同机位前后图。
 3. **全局环境**：先用不超过 5 行说明 Python/C++ 衔接及中间产物位置，等用户确认。DENV2 env/prefilter BC6H、irradiance RGBA16F；重生成 kiara 与 meta，报告文件和仓库增长。
@@ -344,6 +351,15 @@ ambientStrength=0.12（`tests/integration/rendering/test_gpu_real_model_e2e.cpp:
 
 同输入、同参数重复编码必须逐字节一致；跨平台一致性记录实际结果，不作为通过条件。
 片 1：579 项相关 CPU 测试、Vulkan 20 / D3D12 19 项 GPU 用例通过；Windows/Linux 各 288 组重复编码一致，本批跨平台 288/288 一致。完整日志只放 `build/verification/t1-texture-compression/slice1/`。
+片 2：材质槽压缩、唯一 codec、八组双语言 BC5 shader 和 BC 缩略图已接线；238 项相关 CPU、
+Vulkan 18 / D3D12 18 项 GPU 测试通过，Windows 串行/共享 jobs 编码逐字节一致；当前统一
+codec 的 Windows/Linux 各 288/288 重复编码一致，跨平台 288/288 一致（仅记录实测结果）。
+本地 Sponza 的 73 张 DTEX 总大小 402655216 → 100667308 bytes；两后端真实纹理逻辑驻留
+402915332 → 100927424 bytes。Release 固定路线六组均值/中位数下降，部分尾延迟上升；
+配对表见 [Sponza 基线](../reference/rendering/sponza-gpu-baseline.md#t1-材质纹理压缩对照2026-10-21release)。
+双后端同机位前后图、命令、原始数据与逐项测试修改理由在
+`build/verification/t1-texture-compression/slice2/verification.md`；产物未入库。Linux 另对四个
+受影响实现做 GCC C++20 严格语法检查，未做全引擎/GPU 验收。片 3 仍待用户确认接线方案。
 实施同步 CODEBASE_REALITY、资源合同、R3 D10 与上级 T1 顺序；每片交付最后一行记录“摩擦/缺口”。
 
 ## 6. 来源与本轮证据
@@ -359,7 +375,7 @@ ambientStrength=0.12（`tests/integration/rendering/test_gpu_real_model_e2e.cpp:
 - `size-and-workload.json`：块数/文件容量/条件吞吐换算；`hdri-statistics.json`、`hdri-direction-analysis.json`、`hdr-overview.png`：本地 HDR 只读统计与区域检查。
 - `polyhaven-kiara-info.json`：来源元数据；`document-checks.json`：源码行号与文档检查记录。
 
-本轮验证是源码/port 核查、上游资料核查、HDR 数值积分与格式容量计算；没有编码器实测、引擎构建、GPU 测试或质量排名。
+调研阶段验证是源码/port 核查、上游资料核查、HDR 数值积分与格式容量计算；当时没有编码器实测、引擎构建、GPU 测试或质量排名。后续实施证据另见 §5。
 
 ### 外部一手来源（2026-10-21 核查）
 
@@ -388,4 +404,4 @@ ambientStrength=0.12（`tests/integration/rendering/test_gpu_real_model_e2e.cpp:
 - **S23** [D3D12 OPTIONS8：顶层 BC 尺寸对齐](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_d3d12_options8)。
 - **S24** [Poly Haven kiara_1_dawn](https://polyhaven.com/a/kiara_1_dawn)；[官方 asset info](https://api.polyhaven.com/info/kiara_1_dawn)。
 
-摩擦/缺口：片 1 验证记录见 §5；片 4 的 Release BC6H 吞吐、完整发布 ≤10 s 与质量验收尚待实施。不再将物理太阳分割作为 T1 前置。
+摩擦/缺口：片 2 DEFAULT CPU cook 约 20 分钟，Vulkan 部分尾延迟上升；片 4 的 Release BC6H 吞吐、完整发布 ≤10 s 与质量验收尚待实施。不再将物理太阳分割作为 T1 前置。

@@ -1,38 +1,35 @@
 #include "tests/shared/rendering/bc_texture_fixture.h"
-#include <cstring>
-#include <string>
-#ifdef _WIN32
-#include <Windows.h>
-#endif
-#include <DirectXTex.h>
+#include "engine/core/error/result_macros.h"
+#include "tools/texture_codec/texture_codec.h"
+
 namespace duct::tests::rendering {
 auto EncodeBcTextureFixture(rhi::Format format, std::uint32_t size, std::uint32_t seed)
     -> Result<BcTextureFixture> {
-    DXGI_FORMAT native = DXGI_FORMAT_UNKNOWN;
+    resource::TextureFormat target = resource::TextureFormat::Unknown;
     switch (format) {
     case rhi::Format::BC1_UNorm:
-        native = DXGI_FORMAT_BC1_UNORM;
+        target = resource::TextureFormat::BC1_UNorm;
         break;
     case rhi::Format::BC1_SRGB:
-        native = DXGI_FORMAT_BC1_UNORM_SRGB;
+        target = resource::TextureFormat::BC1_SRGB;
         break;
     case rhi::Format::BC3_UNorm:
-        native = DXGI_FORMAT_BC3_UNORM;
+        target = resource::TextureFormat::BC3_UNorm;
         break;
     case rhi::Format::BC3_SRGB:
-        native = DXGI_FORMAT_BC3_UNORM_SRGB;
+        target = resource::TextureFormat::BC3_SRGB;
         break;
     case rhi::Format::BC5_UNorm:
-        native = DXGI_FORMAT_BC5_UNORM;
+        target = resource::TextureFormat::BC5_UNorm;
         break;
     case rhi::Format::BC7_UNorm:
-        native = DXGI_FORMAT_BC7_UNORM;
+        target = resource::TextureFormat::BC7_UNorm;
         break;
     case rhi::Format::BC7_SRGB:
-        native = DXGI_FORMAT_BC7_UNORM_SRGB;
+        target = resource::TextureFormat::BC7_SRGB;
         break;
     case rhi::Format::BC6H_UFloat:
-        native = DXGI_FORMAT_BC6H_UF16;
+        target = resource::TextureFormat::BC6H_UFloat;
         break;
     default:
         break;
@@ -48,37 +45,13 @@ auto EncodeBcTextureFixture(rhi::Format format, std::uint32_t size, std::uint32_
                     input[y * size + x][channel] *= 4;
             }
         }
-    const DirectX::Image source{size,
-                                size,
-                                DXGI_FORMAT_R32G32B32A32_FLOAT,
-                                size * sizeof(input[0]),
-                                input.size() * sizeof(input[0]),
-                                reinterpret_cast<std::uint8_t*>(input.data())};
     BcTextureFixture result;
-    DirectX::ScratchImage encoded;
-    for (int run = 0; run < 2; ++run) {
-        const auto hr =
-            DirectX::Compress(source, native, DirectX::TEX_COMPRESS_DEFAULT, 0.5F, encoded);
-        if (FAILED(hr))
-            return Result<BcTextureFixture>::Err(
-                Error{ErrorCode::BackendFailure, "DirectXTex CPU fixture compression failed",
-                      ErrorSubsystem::Tooling, NativeErrorCode{NativeErrorDomain::HResult, hr}});
-        const auto* begin = reinterpret_cast<const std::byte*>(encoded.GetPixels());
-        (run == 0 ? result.encoded : result.repeated)
-            .assign(begin, begin + encoded.GetPixelsSize());
-    }
-    DirectX::ScratchImage decoded;
-    const auto hr =
-        DirectX::Decompress(*encoded.GetImage(0, 0, 0), DXGI_FORMAT_R32G32B32A32_FLOAT, decoded);
-    if (FAILED(hr))
-        return Result<BcTextureFixture>::Err(
-            Error{ErrorCode::BackendFailure, "DirectXTex CPU fixture decompression failed",
-                  ErrorSubsystem::Tooling, NativeErrorCode{NativeErrorDomain::HResult, hr}});
-    result.decoded.resize(input.size());
-    const auto& image = *decoded.GetImage(0, 0, 0);
-    for (std::uint32_t y = 0; y < size; ++y)
-        std::memcpy(result.decoded.data() + y * size, image.pixels + y * image.rowPitch,
-                    size * sizeof(input[0]));
+    DUCT_TRY_ASSIGN(result.encoded, texture_codec::EncodeImage(size, size, input, target));
+    DUCT_TRY_ASSIGN(result.repeated, texture_codec::EncodeImage(size, size, input, target));
+    DUCT_TRY_ASSIGN(
+        result.decoded,
+        texture_codec::DecodeImage(
+            {.width = size, .height = size, .format = target, .pixels = result.encoded}));
     return Result<BcTextureFixture>::Ok(std::move(result));
 }
 } // namespace duct::tests::rendering

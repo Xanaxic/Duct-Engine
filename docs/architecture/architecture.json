@@ -542,7 +542,9 @@
       "depends_on": [
         "core",
         "resource",
-        "asset-identity-database"
+        "asset-identity-database",
+        "texture-codec",
+        "job-system"
       ],
       "depends_on_planned": [
         "serialization"
@@ -629,6 +631,29 @@
         "result-error-handling": "implements",
         "stable-guid-identity": "implements",
         "versioned-persistent-format": "implements",
+        "components-pure-data": "n/a"
+      }
+    },
+    {
+      "id": "texture-codec",
+      "layer": 4,
+      "title": "Texture Codec",
+      "status": "v0",
+      "cmake_targets": [
+        "duct_texture_codec"
+      ],
+      "doc": "02-systems/texture-codec.md",
+      "depends_on": [
+        "core",
+        "resource"
+      ],
+      "depends_on_planned": [],
+      "peer_of": [],
+      "standards": {
+        "layer-discipline": "implements",
+        "result-error-handling": "implements",
+        "stable-guid-identity": "n/a",
+        "versioned-persistent-format": "n/a",
         "components-pure-data": "n/a"
       }
     },
@@ -1537,7 +1562,8 @@
         "resource",
         "scene",
         "asset-identity-database",
-        "tools-cli"
+        "tools-cli",
+        "texture-codec"
       ],
       "depends_on_planned": [],
       "peer_of": [],
@@ -1752,7 +1778,9 @@
       "depends_on": [
         "core",
         "resource",
-        "asset-identity-database"
+        "asset-identity-database",
+        "texture-codec",
+        "job-system"
       ],
       "depends_on_planned": [
         "import-graph",
@@ -2074,6 +2102,16 @@
     },
     {
       "from": "import-graph",
+      "to": "texture-codec",
+      "kind": "depends_on"
+    },
+    {
+      "from": "import-graph",
+      "to": "job-system",
+      "kind": "depends_on"
+    },
+    {
+      "from": "import-graph",
       "to": "serialization",
       "kind": "depends_on_planned"
     },
@@ -2141,6 +2179,16 @@
       "from": "runtime-resource-resolution",
       "to": "cook-pack-pipeline",
       "kind": "depends_on_planned"
+    },
+    {
+      "from": "texture-codec",
+      "to": "core",
+      "kind": "depends_on"
+    },
+    {
+      "from": "texture-codec",
+      "to": "resource",
+      "kind": "depends_on"
     },
     {
       "from": "render-assets",
@@ -3103,6 +3151,11 @@
       "kind": "depends_on"
     },
     {
+      "from": "editor-app",
+      "to": "texture-codec",
+      "kind": "depends_on"
+    },
+    {
       "from": "editor-project",
       "to": "core",
       "kind": "depends_on"
@@ -3264,6 +3317,16 @@
     },
     {
       "from": "tools-cli",
+      "to": "texture-codec",
+      "kind": "depends_on"
+    },
+    {
+      "from": "tools-cli",
+      "to": "job-system",
+      "kind": "depends_on"
+    },
+    {
+      "from": "tools-cli",
       "to": "import-graph",
       "kind": "depends_on_planned"
     },
@@ -3324,7 +3387,8 @@
       "import-graph",
       "post-processing",
       "resource",
-      "runtime-resource-resolution"
+      "runtime-resource-resolution",
+      "texture-codec"
     ],
     "5": [
       "render-assets",

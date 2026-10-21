@@ -151,6 +151,9 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     }
 
     float3 normalSample = normalTexture.Sample(normalSampler, TransformUv(input, 1)).xyz * 2.0 - 1.0;
+    if (metallicRoughnessPadding.w > 0.5) {
+        normalSample.z = sqrt(max(0.0, 1.0 - dot(normalSample.xy, normalSample.xy)));
+    }
     normalSample.xy *= emissiveAndNormalScale.w;
     normalSample = normalize(normalSample);
 

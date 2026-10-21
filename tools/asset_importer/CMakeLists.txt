@@ -61,6 +61,8 @@ duct_set_target_warnings(duct_asset_importer_core)
 find_package(assimp CONFIG REQUIRED)
 target_link_libraries(duct_asset_importer_core PRIVATE assimp::assimp)
 target_link_libraries(duct_asset_importer_core PRIVATE duct_asset_manifest_io)
+target_link_libraries(duct_asset_importer_core PRIVATE duct_texture_codec)
+target_link_libraries(duct_asset_importer_core PRIVATE duct_jobs)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     mesh_import.h

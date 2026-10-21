@@ -35,6 +35,7 @@
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_importer/mesh_import.h"
+#include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include <algorithm>
 #include <array>
@@ -114,6 +115,7 @@ struct Options {
     std::uint32_t frames = 600;
     std::filesystem::path output = "gpu_frame_timing.csv";
     std::filesystem::path shaderRoot;
+    std::filesystem::path manifest;
 };
 
 auto ParseOptions(int argc, char** argv) -> Result<Options> {
@@ -168,6 +170,8 @@ auto ParseOptions(int argc, char** argv) -> Result<Options> {
             result.cpuScopes = value == "on";
         } else if (key == "--shader-root") {
             result.shaderRoot = argv[index + 1];
+        } else if (key == "--manifest") {
+            result.manifest = std::filesystem::absolute(argv[index + 1]);
         } else if (key == "--out") {
             result.output = argv[index + 1];
         } else if (key == "--sample") {
@@ -255,7 +259,9 @@ auto ImportContent(const tests::rendering::GltfSample& sample,
     const auto hash = core::Sha256(bytes);
     DUCT_TRY_ASSIGN(auto sidecars, asset_importer::BuildSidecarOutputs(
                                        imported, localSource, meshPath, hash,
-                                       asset_importer::kDefaultImporterProfile, database));
+                                       asset_importer::BuildImporterProfile(
+                                           asset_importer::kDefaultImporterProfile),
+                                       database));
     for (const auto& warning : imported.warnings) {
         std::cout << "Import warning: " << warning.message << '\n';
     }
@@ -265,10 +271,12 @@ auto ImportContent(const tests::rendering::GltfSample& sample,
     for (const auto& plan : sidecars.plans) {
         DUCT_TRY(WriteBytes(plan.finalPath, plan.bytes));
     }
-    DUCT_TRY_ASSIGN(auto artifact,
-                    database.RecordArtifact(
-                        meshId, hash, std::string(asset_importer::kDefaultImporterProfile),
-                        std::string(asset_importer::kImporterPlatform), "ductmesh.v3", meshPath));
+    DUCT_TRY_ASSIGN(
+        auto artifact,
+        database.RecordArtifact(
+            meshId, hash,
+            asset_importer::BuildImporterProfile(asset_importer::kDefaultImporterProfile),
+            std::string(asset_importer::kImporterPlatform), "ductmesh.v3", meshPath));
     DUCT_TRY_ASSIGN(auto manifest, asset_importer::BuildImportManifest(
                                        meshId, artifact, sidecars.assetInfos, meshPath,
                                        asset_importer::MakeManifestOutputPath(meshPath)));
@@ -282,6 +290,39 @@ auto ImportContent(const tests::rendering::GltfSample& sample,
     const auto bounds = imported.mesh.GetAsset().bounds.aabb;
     result.center = math::Center(bounds);
     result.radius = 3.0F * math::Length(math::Extents(bounds));
+    return Result<Content>::Ok(std::move(result));
+}
+
+// Reuse one immutable cook for paired format measurements instead of paying encoding on
+// every run. The scene construction and fixed orbit below are identical to ImportContent.
+auto LoadContent(const std::filesystem::path& path) -> Result<Content> {
+    io::VFS files;
+    DUCT_TRY(files.Mount({.virtualRoot = "/content", .physicalRoot = path.parent_path()}));
+    DUCT_TRY_ASSIGN(auto bytes, files.ReadBinary("/content/" + path.filename().string()));
+    DUCT_TRY_ASSIGN(auto manifest, asset_manifest_io::ParseManifestFromJson(bytes));
+    const auto meshEntry =
+        std::find_if(manifest.assets.begin(), manifest.assets.end(),
+                     [&](const auto& asset) { return asset.assetId == manifest.rootMeshAssetId; });
+    DUCT_TRY_ASSIGN(auto meshBytes, files.ReadBinary("/content/" + meshEntry->path));
+    DUCT_TRY_ASSIGN(auto mesh, resource::Traits<resource::MeshResource>::LoadFromBytes(meshBytes));
+    std::uint32_t materialSlots = 0;
+    for (const auto& submesh : mesh.GetSubMeshes())
+        materialSlots = std::max(materialSlots, submesh.materialSlot + 1);
+    std::vector<asset_importer::ProducedAssetInfo> produced;
+    for (const auto& asset : manifest.assets)
+        produced.push_back({.kind = asset.kind,
+                            .slot = asset.slot,
+                            .outputPath = path.parent_path() / asset.path,
+                            .assetId = asset.assetId,
+                            .artifactId = asset.artifactId,
+                            .dependencies = {}});
+    Content result;
+    DUCT_TRY_ASSIGN(result.materials,
+                    tests::rendering::SelectMeshMaterials(materialSlots, produced));
+    result.center = math::Center(mesh.GetAsset().bounds.aabb);
+    result.radius = 3.F * math::Length(math::Extents(mesh.GetAsset().bounds.aabb));
+    result.manifest = std::move(manifest);
+    std::cout << "Cooked manifest: " << path.string() << '\n';
     return Result<Content>::Ok(std::move(result));
 }
 
@@ -552,7 +593,10 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows,
 
 auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> Result<void> {
     DUCT_TRY_ASSIGN(auto temporary, tests::TempDir::Create("gpu_frame_timing"));
-    DUCT_TRY_ASSIGN(auto content, ImportContent(sample, temporary.Path()));
+    DUCT_TRY_ASSIGN(auto content, options.manifest.empty() ? ImportContent(sample, temporary.Path())
+                                                           : LoadContent(options.manifest));
+    const auto contentDirectory =
+        options.manifest.empty() ? temporary.Path() : options.manifest.parent_path();
     const auto configurationPath = temporary.Subpath("engine.toml");
     {
         std::ofstream config(configurationPath);
@@ -576,7 +620,7 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
     desc.renderPathFactory =
         [&](app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
         DUCT_TRY(
-            PopulateScene(context.engine, content, temporary.Path(), services, options.shadows));
+            PopulateScene(context.engine, content, contentDirectory, services, options.shadows));
         if (options.localReflections || options.pairedReflections)
             DUCT_TRY(AddReflectionBoxes(context.engine, content, services, options));
         auto targetInfo = context.engine.rhiDevice->GetPresentationTargetInfo(
@@ -762,7 +806,8 @@ int main(int argc, char** argv) {
         std::cerr << "Unknown sample: " << parsed.Unwrap().sample << '\n';
         return 1;
     }
-    if (std::any_of(sample->files.begin(), sample->files.end(), [](const auto& file) {
+    if (parsed.Unwrap().manifest.empty() &&
+        std::any_of(sample->files.begin(), sample->files.end(), [](const auto& file) {
             return !std::filesystem::is_regular_file(
                 std::filesystem::path(DUCT_GLTF_SAMPLE_ASSETS_DIR) / file);
         })) {

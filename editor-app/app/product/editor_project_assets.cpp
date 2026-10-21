@@ -162,15 +162,17 @@ auto ProjectAssets::ImportSource(const std::filesystem::path& source,
             (project_->contentRoot / contentFolder / sourcePath.filename())
                 .lexically_relative(project_->projectRoot);
     }
-    return SubmitWrite([request](const std::atomic_bool& cancelled) -> Result<WriteResult> {
-        DUCT_TRY_ASSIGN(auto imported, asset_importer::ImportProjectAsset(request, cancelled));
-        std::string feedback = "Asset import published.";
-        for (const auto& warning : imported.warnings)
-            feedback += " " + warning;
-        if (!imported.cleanupDiagnostic.empty())
-            feedback += " " + imported.cleanupDiagnostic;
-        return Result<WriteResult>::Ok({std::move(feedback)});
-    });
+    return SubmitWrite(
+        [request, jobs = jobs_](const std::atomic_bool& cancelled) -> Result<WriteResult> {
+            DUCT_TRY_ASSIGN(auto imported,
+                            asset_importer::ImportProjectAsset(request, cancelled, jobs));
+            std::string feedback = "Asset import published.";
+            for (const auto& warning : imported.warnings)
+                feedback += " " + warning;
+            if (!imported.cleanupDiagnostic.empty())
+                feedback += " " + imported.cleanupDiagnostic;
+            return Result<WriteResult>::Ok({std::move(feedback)});
+        });
 }
 
 auto ProjectAssets::CreateFolder(const std::filesystem::path& contentRelativePath) -> Result<void> {

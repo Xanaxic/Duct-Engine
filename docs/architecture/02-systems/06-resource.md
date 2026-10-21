@@ -135,6 +135,10 @@ floor-halving，最小 1×1。每层按格式推导存储布局：未压缩为 t
 GetBytesPerPixel 对 BC 返回 0，存储字节计算应使用块布局。旧 v1/v2 明确拒绝并提示重新导入/生成。
 BC 资产驻留前按实际格式核对 sampled、linear filter、cube 能力；缺能力返回格式/用途/资产诊断，
 不全局禁止设备启动，不自动解压或换格式。运行时仅支持 BC 采样/拷贝，不支持 BC render target。
+材质导入在语义 mip 生成后使用工具侧 `duct_texture_codec` 编码 BC7 sRGB / BC5 / BC7 UNorm；
+engine/resource 不调用编码器，也不依赖该工具模块。法线是否重建 Z 由实际驻留格式 BC5 决定，
+经既有材质 UBO 传给 Forward，而不是由纹理路径或材质槽名猜测。缩略图在 editor-app 后台任务
+用同一 codec 解码为线性 RGBA，再使用原面积缩放和 sRGB 缓存。
 导入工具生成完整 mip 链：面积 box，sRGB RGB 在线性空间滤波，normal 重新归一化；
 Runtime 资源格式只保存层数据，不在加载时生成 mip。`.ductenv`
 记录 CPU-side environment lighting payload：environment cubemap、irradiance cubemap、

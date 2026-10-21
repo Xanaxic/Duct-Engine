@@ -40,6 +40,7 @@ flowchart TB
     m_post_processing["Post-Processing"]
     m_resource["Resource"]
     m_runtime_resource_resolution["Runtime Resource Resolution"]
+    m_texture_codec["Texture Codec"]
   end
   subgraph L5[L5]
     m_render_assets["Render Assets"]
@@ -162,6 +163,8 @@ flowchart TB
   m_import_graph --> m_core
   m_import_graph --> m_resource
   m_import_graph --> m_asset_identity_database
+  m_import_graph --> m_texture_codec
+  m_import_graph --> m_job_system
   m_import_graph -. planned .-> m_serialization
   m_post_processing --> m_core
   m_post_processing --> m_rendering_rhi
@@ -176,6 +179,8 @@ flowchart TB
   m_runtime_resource_resolution --> m_resource
   m_runtime_resource_resolution -. planned .-> m_gpu_runtime
   m_runtime_resource_resolution -. planned .-> m_cook_pack_pipeline
+  m_texture_codec --> m_core
+  m_texture_codec --> m_resource
   m_render_assets --> m_core
   m_render_assets --> m_resource
   m_render_assets --> m_rendering_rhi
@@ -368,6 +373,7 @@ flowchart TB
   m_editor_app --> m_scene
   m_editor_app --> m_asset_identity_database
   m_editor_app --> m_tools_cli
+  m_editor_app --> m_texture_codec
   m_editor_project --> m_core
   m_editor_project --> m_serialization
   m_editor_project --> m_scene
@@ -400,6 +406,8 @@ flowchart TB
   m_tools_cli --> m_core
   m_tools_cli --> m_resource
   m_tools_cli --> m_asset_identity_database
+  m_tools_cli --> m_texture_codec
+  m_tools_cli --> m_job_system
   m_tools_cli -. planned .-> m_import_graph
   m_tools_cli -. planned .-> m_runtime_resource_resolution
   m_tools_cli -. planned .-> m_serialization
@@ -463,6 +471,8 @@ flowchart TB
   click m_resource "02-systems/06-resource.md" "Resource"
   class m_runtime_resource_resolution v0
   click m_runtime_resource_resolution "02-systems/06d-runtime-resource-resolution.md" "Runtime Resource Resolution"
+  class m_texture_codec v0
+  click m_texture_codec "02-systems/texture-codec.md" "Texture Codec"
   class m_render_assets v0
   click m_render_assets "01-core/03l-render-assets.md" "Render Assets"
   class m_scene v0
@@ -582,10 +592,11 @@ flowchart TB
 | asset-identity-database | L4 | Asset Identity Database | v0 | duct_asset_database | [02-systems/06a-asset-identity-database.md](02-systems/06a-asset-identity-database.md) | core, resource |
 | cook-pack-pipeline | L4 | Cook Pack Pipeline | planned |  | [02-systems/06c-cook-pack-pipeline.md](02-systems/06c-cook-pack-pipeline.md) | core, resource, asset-identity-database, import-graph |
 | gpu-upload | L4 | GPU Upload | v0 | duct_gpu_upload | [01-core/03d-gpu-upload.md](01-core/03d-gpu-upload.md) | core, rendering-rhi, gpu-runtime, resource |
-| import-graph | L4 | Import Graph | v0 |  | [02-systems/06b-import-graph.md](02-systems/06b-import-graph.md) | core, resource, asset-identity-database |
+| import-graph | L4 | Import Graph | v0 |  | [02-systems/06b-import-graph.md](02-systems/06b-import-graph.md) | core, resource, asset-identity-database, texture-codec, job-system |
 | post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi, gpu-runtime, render-core, pipeline-cache |
 | resource | L4 | Resource | v0 | duct_resource | [02-systems/06-resource.md](02-systems/06-resource.md) | core |
 | runtime-resource-resolution | L4 | Runtime Resource Resolution | v0 |  | [02-systems/06d-runtime-resource-resolution.md](02-systems/06d-runtime-resource-resolution.md) | core, resource |
+| texture-codec | L4 | Texture Codec | v0 | duct_texture_codec | [02-systems/texture-codec.md](02-systems/texture-codec.md) | core, resource |
 | render-assets | L5 | Render Assets | v0 | duct_render_assets, duct_render_residency | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource, rendering-rhi, gpu-runtime, gpu-upload, render-core |
 | scene | L5 | Scene World | v0 | duct_scene | [02-systems/05-scene-world.md](02-systems/05-scene-world.md) | ecs, serialization, resource |
 | scene-identity-prefab | L5 | Scene Identity And Prefab Boundary | v0 |  | [02-systems/scene-identity-prefab.md](02-systems/scene-identity-prefab.md) | scene, ecs, serialization, resource |
@@ -621,7 +632,7 @@ flowchart TB
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, scene-renderer, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-assets, gpu-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli |
+| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-assets, gpu-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli, texture-codec |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | editor-window-hosts | L12 | Editor Window Hosts | v0 |  | [04-editor/editor-window-hosts.md](04-editor/editor-window-hosts.md) | core, platform, application, imgui-backend, dgui, ui-runtime |
 | editor-workspace-runtime | L12 | Editor Workspace Runtime | v0 |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, platform, editor-framework, editor-widgets, dgui, ui-runtime |
@@ -630,4 +641,4 @@ flowchart TB
 | replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |
 | testing | L12 | Testing | v0 |  | [05-infrastructure/28-testing.md](05-infrastructure/28-testing.md) | build-system |
 | testing-gates | L12 | Testing Gates | v0 |  | [05-infrastructure/testing-gates.md](05-infrastructure/testing-gates.md) | build-system, testing |
-| tools-cli | L12 | Tools CLI | v0 | duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource, asset-identity-database |
+| tools-cli | L12 | Tools CLI | v0 | duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource, asset-identity-database, texture-codec, job-system |

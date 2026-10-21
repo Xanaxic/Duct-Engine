@@ -18,10 +18,11 @@ duct_add_gtest(duct_test_asset_importer_cli
 add_dependencies(duct_test_asset_importer_cli duct_asset_importer)
 
 duct_add_gtest(duct_test_importer_textured_material
-    SOURCES test_importer_textured_material.cpp test_texture_mips.cpp
+    SOURCES test_importer_textured_material.cpp test_texture_mips.cpp test_texture_encoding.cpp
     LIBS
     duct_asset_importer_core
     duct_gpu_upload
+    duct_texture_codec
     LABELS "integration;tools"
     PROPERTIES
     ENVIRONMENT "DUCT_TEST_IMPORTER_EXE=$<TARGET_FILE:duct_asset_importer>"

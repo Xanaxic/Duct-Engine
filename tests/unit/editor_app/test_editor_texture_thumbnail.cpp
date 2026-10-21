@@ -4,6 +4,7 @@
 #include "engine/core/math/packing.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/temp_dir.h"
+#include "tools/texture_codec/texture_codec.h"
 
 #include <cstring>
 #include <gtest/gtest.h>
@@ -70,6 +71,33 @@ TEST(EditorTextureThumbnail, FitsLongestEdgeWithoutUpscaling) {
     const auto kept = ResizeTextureThumbnail(small);
     EXPECT_EQ(kept.GetWidth(), 3U);
     EXPECT_EQ(kept.GetHeight(), 7U);
+}
+
+TEST(EditorTextureThumbnail, DecodesBcSrgbBeforeResizeAndCachesTheResult) {
+    auto directory = tests::TempDir::Create("bc_texture_thumbnail").Unwrap();
+    std::vector<std::byte> rgba(4 * 4 * 4, std::byte{128});
+    for (std::size_t i = 3; i < rgba.size(); i += 4)
+        rgba[i] = std::byte{255};
+    auto encoded = texture_codec::EncodeImage({4, 4, resource::TextureFormat::R8G8B8A8_SRGB, rgba},
+                                              resource::TextureFormat::BC7_SRGB);
+    ASSERT_TRUE(encoded.IsOk()) << FormatError(encoded.GetError());
+    resource::TextureResource source(4, 4, resource::TextureFormat::BC7_SRGB,
+                                     std::move(encoded).Unwrap());
+    auto bytes = resource::WriteTextureToBytes(source);
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    const auto input = directory.Subpath("source.ducttex");
+    const auto cache = directory.Subpath("cache.ducttex");
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(input, bytes.Unwrap()).IsOk());
+    const std::atomic_bool cancelled{false};
+    auto loaded = LoadTextureThumbnail(input, cache, cancelled);
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    EXPECT_FALSE(loaded.Unwrap().cacheHit);
+    for (std::size_t channel = 0; channel < 3; ++channel)
+        EXPECT_NEAR(std::to_integer<int>(loaded.Unwrap().texture.GetData()[channel]), 128, 2);
+    auto cached = LoadTextureThumbnail(input, cache, cancelled);
+    ASSERT_TRUE(cached.IsOk()) << FormatError(cached.GetError());
+    EXPECT_TRUE(cached.Unwrap().cacheHit);
+    EXPECT_EQ(cached.Unwrap().texture.GetFormat(), resource::TextureFormat::R8G8B8A8_SRGB);
 }
 
 TEST(EditorTextureThumbnail, FiltersSrgbBlackAndWhiteInLinearSpace) {

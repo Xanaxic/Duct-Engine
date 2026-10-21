@@ -6,7 +6,7 @@ status: v0
 path: tools/asset_importer/
 group: tooling
 cmake_targets: []
-depends_on: [core, resource, asset-identity-database]
+depends_on: [core, resource, asset-identity-database, texture-codec, job-system]
 depends_on_planned: [serialization]
 standards:
   layer-discipline: implements
@@ -33,6 +33,15 @@ reimport、cook 输入、编辑器预览和诊断，不是运行时加载图。
   不按遍历顺序重编号，也不依赖材质名。额外的默认槽位于源材质数组末尾。
   `KHR_texture_transform.texCoord` 覆盖普通 textureInfo.texCoord；offset/rotation/scale 直接读取源值。
 - 导入输出 `.ductmesh`，并可生成 `.ductmat`、`.ducttex` sidecar。
+- 材质先生成完整语义 mip，再经 `duct_texture_codec` 编码：BaseColor/Emissive 为 BC7 sRGB，
+  Normal 为 BC5 UNorm，MetallicRoughness/Occlusion 为 BC7 UNorm；共享 ORM 仍共用同一资产。
+  顶层任一尺寸非 4 倍数则保持 DTEX3 RGBA8，每个输出一条带尺寸的 warning。
+  BC5 输入包括 mip0 先归一化 XYZ，存 XY；负 Z 和 XY 超单位圆的源 texel 只统计警告，不拒绝。
+  RGBA8 例外保持原始顶层数据和原有 mip 语义。导入 profile 同时包含格式/mip 规则与
+  `texture_codec::kEncoderProfile` 的 encoder 版本、CPU 质量、参数和线程策略。
+- 编码先冻结本次 mip 输入，按 image/mip 交给调用方的 shared JobSystem，等待全部任务结束再
+  序列化并进入已有 WriteSession；不在 SDK 内开 OpenMP。编辑器传现有项目 jobs，CLI 拥有一份
+  Duct jobs；未提供 jobs 的直接工具调用仍可串行执行。源像素只由本次导入持有，不借用 world/registry。
 - `<source>.ductmeta` 为 source asset/subasset 提供稳定 `AssetId`；`<project>/.duct/assets.json`
   schema 3 是可重建索引，并记录最近一次 import 的 `ArtifactId`、有效源 SHA-256、
   importer profile、platform、format 和 latest output path。

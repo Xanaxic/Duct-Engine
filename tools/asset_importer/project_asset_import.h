@@ -48,7 +48,8 @@ struct ProjectAssetImportOutcome {
 /// Captures the source package, prepares identity and artifacts, then publishes one project
 /// transaction. Does not access a live resource registry, scene, or GPU device.
 [[nodiscard]] auto ImportProjectAsset(const ProjectAssetImportRequest& request,
-                                      const std::atomic_bool& cancelled)
+                                      const std::atomic_bool& cancelled,
+                                      jobs::JobSystem* jobs = nullptr)
     -> Result<ProjectAssetImportOutcome>;
 
 /// Optional live bindings. Last-good index locators are always protected, even when this is empty.

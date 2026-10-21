@@ -1293,7 +1293,10 @@ TEST(ImporterTexturedMaterialIntegration, SourceMaterialStatesAndExtensionsReach
             }
             EXPECT_TRUE(sawMaterial);
             EXPECT_EQ(textureCount, 1U);
-            ASSERT_EQ(sidecars.Unwrap().warnings.size(), 1U);
+            ASSERT_EQ(sidecars.Unwrap().warnings.size(), 2U);
+            EXPECT_NE(
+                sidecars.Unwrap().warnings[1].find("2x2 are not multiples of 4; keeping RGBA8"),
+                std::string::npos);
             EXPECT_NE(sidecars.Unwrap().warnings[0].find("KHR_materials_transmission"),
                       std::string::npos);
         }
@@ -1439,10 +1442,14 @@ TEST(ImporterTexturedMaterialIntegration,
             EXPECT_EQ(warning.find("KHR_texture_transform.texCoord="), std::string::npos);
         }
         if (test.texCoord >= 2) {
-            ASSERT_EQ(outputs.Unwrap().warnings.size(), 1U);
+            ASSERT_EQ(outputs.Unwrap().warnings.size(), 2U);
+            EXPECT_NE(outputs.Unwrap().warnings[1].find("are not multiples of 4; keeping RGBA8"),
+                      std::string::npos);
             EXPECT_NE(outputs.Unwrap().warnings[0].find("TEXCOORD_2"), std::string::npos);
         } else {
-            EXPECT_TRUE(outputs.Unwrap().warnings.empty());
+            ASSERT_EQ(outputs.Unwrap().warnings.size(), 1U);
+            EXPECT_NE(outputs.Unwrap().warnings[0].find("are not multiples of 4; keeping RGBA8"),
+                      std::string::npos);
         }
         bool checked = false;
         const auto path = RequireSidecarOutputPath(

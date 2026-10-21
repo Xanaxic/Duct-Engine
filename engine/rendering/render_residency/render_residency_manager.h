@@ -200,6 +200,7 @@ struct TextureRecord {
     std::string explicitPolicyKey{};
     resource::MaterialColorSpace colorSpace = resource::MaterialColorSpace::SRGB;
     rhi::TextureHandle texture{};
+    rhi::Format format = rhi::Format::Undefined;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::uint32_t mipLevels = 0;

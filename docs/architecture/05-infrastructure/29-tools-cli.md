@@ -5,7 +5,7 @@ title: Tools CLI
 status: v0
 group: infrastructure
 cmake_targets: [duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer]
-depends_on: [core, resource, asset-identity-database]
+depends_on: [core, resource, asset-identity-database, texture-codec, job-system]
 depends_on_planned: [import-graph, runtime-resource-resolution, serialization, cook-pack-pipeline, gpu-runtime]
 standards:
   layer-discipline: implements

@@ -15,10 +15,16 @@
 #include <string_view>
 #include <vector>
 
+namespace duct::jobs {
+class JobSystem;
+}
+
 namespace duct::asset_importer {
 
 inline constexpr std::string_view kDefaultImporterProfile = "gltf-default-v1";
 inline constexpr std::string_view kImporterPlatform = "pc";
+
+[[nodiscard]] auto BuildImporterProfile(std::string_view profile) -> std::string;
 
 struct ProducedAssetInfo {
     duct::resource::AssetKindId kind{};
@@ -49,7 +55,8 @@ struct SidecarOutputResult {
     const MeshImportResult& importResult, const std::filesystem::path& inputPath,
     const std::filesystem::path& outputMeshPath, const duct::core::Sha256Digest& sourceContentHash,
     std::string_view importerProfile, duct::asset_database::AssetDatabase& assetDatabase,
-    const std::filesystem::path& sourceIdentityPath = {}) -> Result<SidecarOutputResult>;
+    const std::filesystem::path& sourceIdentityPath = {}, jobs::JobSystem* jobs = nullptr)
+    -> Result<SidecarOutputResult>;
 
 /// Resolve a glTF external texture URI to an absolute file path.
 /// Embedded textures are resolved from MeshImportResult payloads, not through filesystem paths.

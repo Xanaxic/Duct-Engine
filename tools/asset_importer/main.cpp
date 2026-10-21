@@ -1,6 +1,7 @@
 #include "engine/core/config/project_config.h"
 #include "engine/core/identity/artifact_id.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/jobs/job_system.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/mesh_resource.h"
@@ -240,14 +241,30 @@ auto main(int argc, char* argv[]) -> int {
     auto project = std::move(projectResult).Unwrap();
     const auto assetDatabasePath = duct::asset_database::PathForProject(project.projectRoot);
 
+    duct::jobs::JobSystem jobs;
+    auto initialized = jobs.Initialize({});
+    if (initialized.IsErr()) {
+        std::fprintf(stderr, "Error starting import jobs: %s\n",
+                     duct::FormatError(initialized.GetError()).c_str());
+        return 1;
+    }
     const std::atomic_bool cancelled = false;
     auto imported = duct::asset_importer::ImportProjectAsset(
         {project.projectRoot, std::filesystem::absolute(inputPath),
          std::filesystem::absolute(outputPath), importerProfile, force},
-        cancelled);
+        cancelled, &jobs);
+    auto stopped = jobs.Shutdown();
     if (imported.IsErr()) {
+        auto error = std::move(imported).TakeError();
+        if (stopped.IsErr())
+            error = std::move(error).WithRelated(std::move(stopped).TakeError());
         std::fprintf(stderr, "Error importing project asset: %s\n",
-                     std::string(imported.GetError().Message()).c_str());
+                     duct::FormatError(error).c_str());
+        return 1;
+    }
+    if (stopped.IsErr()) {
+        std::fprintf(stderr, "Error stopping import jobs: %s\n",
+                     duct::FormatError(stopped.GetError()).c_str());
         return 1;
     }
     const auto& outcome = imported.Unwrap();

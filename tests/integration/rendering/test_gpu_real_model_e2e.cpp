@@ -88,6 +88,7 @@
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_importer/mesh_import.h"
+#include "tools/asset_manifest_io/asset_manifest_json.h"
 
 #include <gtest/gtest.h>
 
@@ -1080,7 +1081,9 @@ BuildRealModelDrawPayloads(const duct::scene_renderer::SceneRenderer& sceneRende
         .emissiveAndNormalScale = {material.GetEmissiveFactor().x, material.GetEmissiveFactor().y,
                                    material.GetEmissiveFactor().z, material.GetNormalScale()},
         .metallicRoughnessPadding = {material.GetMetallicFactor(), roughnessFactor,
-                                     material.GetOcclusionStrength(), 0.0f},
+                                     material.GetOcclusionStrength(),
+                                     normalTexture.format == duct::rhi::Format::BC5_UNorm ? 1.F
+                                                                                          : 0.F},
         .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()), 0,
                         0},
     };
@@ -2991,6 +2994,10 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         }
     }
 
+    const auto& residency = runtime->GetFrameDiagnostics().residency.current;
+    std::printf("[TEXTURE_RESIDENCY] count=%u bytes=%llu environmentBytes=%llu\n",
+                residency.textureCount, static_cast<unsigned long long>(residency.textureBytes),
+                static_cast<unsigned long long>(residency.environmentBytes));
     if (bake) {
         std::printf("[REFLECTION_BAKE] sampledPeakDeviceLocalBytes=%llu budgetSupported=%d\n",
                     static_cast<unsigned long long>(peakDeviceLocalBytes), budgetSupported);
@@ -3114,6 +3121,7 @@ struct RealModelCamera {
 };
 
 struct RealModelImageSettings {
+    std::filesystem::path cookedManifest;
     duct::render::Extent2D extent{kRealModelCaptureWidth, kRealModelCaptureHeight};
     std::optional<RealModelCamera> camera;
     bool shadows = false;
@@ -3172,51 +3180,81 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         EXPECT_GE(importData.subMeshCount, 1u);
         EXPECT_GE(importData.mesh.GetSubMeshes().size(), 1u);
 
-        // 2. Build the importer outputs exactly as the CLI does: mesh sidecar, texture/material
-        // sidecars, then an asset manifest that runtime resource resolution can mount.
-        auto meshOutputPath = sourcePath;
-        meshOutputPath.replace_extension(".ductmesh");
+        duct::core::AssetId meshAssetId;
+        duct::resource::AssetManifest manifest;
+        duct::asset_importer::SidecarOutputResult sidecarData;
+        if (settings.cookedManifest.empty()) {
+            // 2. Build the importer outputs exactly as the CLI does: mesh sidecar, texture/material
+            // sidecars, then an asset manifest that runtime resource resolution can mount.
+            auto meshOutputPath = sourcePath;
+            meshOutputPath.replace_extension(".ductmesh");
 
-        auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
-        ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
-        WriteBinaryFile(meshOutputPath, std::move(writeResult).Unwrap());
+            auto writeResult = duct::resource::WriteMeshToBytes(importData.mesh);
+            ASSERT_TRUE(writeResult.IsOk()) << writeResult.GetError().Message();
+            WriteBinaryFile(meshOutputPath, std::move(writeResult).Unwrap());
 
-        auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir.Path());
-        ASSERT_TRUE(assetDatabaseResult.IsOk()) << assetDatabaseResult.GetError().Message();
-        auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
+            auto assetDatabaseResult = duct::asset_database::CreateDatabase(tempDir.Path());
+            ASSERT_TRUE(assetDatabaseResult.IsOk()) << assetDatabaseResult.GetError().Message();
+            auto assetDatabase = std::move(assetDatabaseResult).Unwrap();
 
-        auto meshAssetIdResult = assetDatabase.PrepareAsset(
-            sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
-            std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()),
-            meshOutputPath);
-        ASSERT_TRUE(meshAssetIdResult.IsOk()) << meshAssetIdResult.GetError().Message();
-        const auto meshAssetId = meshAssetIdResult.Unwrap();
+            auto meshAssetIdResult = assetDatabase.PrepareAsset(
+                sourcePath, duct::resource::asset_kind_ids::kMesh, 0,
+                std::string(duct::resource::Traits<duct::resource::MeshResource>::GetTypeName()),
+                meshOutputPath);
+            ASSERT_TRUE(meshAssetIdResult.IsOk()) << meshAssetIdResult.GetError().Message();
+            meshAssetId = meshAssetIdResult.Unwrap();
 
-        auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
-            importData, sourcePath, meshOutputPath, sourceContentHash,
-            duct::asset_importer::kDefaultImporterProfile, assetDatabase);
-        ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetError().Message();
-        auto sidecarData = std::move(sidecarResult).Unwrap();
+            auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
+                importData, sourcePath, meshOutputPath, sourceContentHash,
+                duct::asset_importer::BuildImporterProfile(
+                    duct::asset_importer::kDefaultImporterProfile),
+                assetDatabase);
+            ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetError().Message();
+            sidecarData = std::move(sidecarResult).Unwrap();
 
-        for (const auto& warning : sidecarData.warnings) {
-            std::printf("[INFO] Sidecar warning: %s\n", warning.c_str());
+            for (const auto& warning : sidecarData.warnings) {
+                std::printf("[INFO] Sidecar warning: %s\n", warning.c_str());
+            }
+            for (const auto& plan : sidecarData.plans) {
+                WriteBinaryFile(plan.finalPath, plan.bytes);
+            }
+
+            auto meshArtifactResult =
+                assetDatabase.RecordArtifact(meshAssetId, sourceContentHash,
+                                             duct::asset_importer::BuildImporterProfile(
+                                                 duct::asset_importer::kDefaultImporterProfile),
+                                             std::string(duct::asset_importer::kImporterPlatform),
+                                             "ductmesh.v3", meshOutputPath);
+            ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetError().Message();
+            const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
+
+            const auto manifestPath = duct::asset_importer::MakeManifestOutputPath(meshOutputPath);
+            auto manifestResult = duct::asset_importer::BuildImportManifest(
+                meshAssetId, meshArtifactId, sidecarData.assetInfos, meshOutputPath, manifestPath);
+            ASSERT_TRUE(manifestResult.IsOk()) << manifestResult.GetError().Message();
+            manifest = std::move(manifestResult).Unwrap();
+
+        } else {
+            // Compare already published generations through the same runtime consumer, without
+            // changing production import defaults or repeatedly encoding the same source.
+            auto bytes = ReadBinaryFileBytes(settings.cookedManifest);
+            ASSERT_TRUE(bytes.IsOk()) << duct::FormatError(bytes.GetError());
+            auto parsed = duct::asset_manifest_io::ParseManifestFromJson(bytes.Unwrap());
+            ASSERT_TRUE(parsed.IsOk()) << duct::FormatError(parsed.GetError());
+            manifest = std::move(parsed).Unwrap();
+            meshAssetId = manifest.rootMeshAssetId;
+            for (const auto& asset : manifest.assets) {
+                if (asset.assetId == meshAssetId)
+                    continue;
+                sidecarData.assetInfos.push_back(
+                    {.kind = asset.kind,
+                     .slot = asset.slot,
+                     .outputPath = settings.cookedManifest.parent_path() / asset.path,
+                     .assetId = asset.assetId,
+                     .artifactId = asset.artifactId,
+                     .dependencies = {}});
+            }
         }
-        for (const auto& plan : sidecarData.plans) {
-            WriteBinaryFile(plan.finalPath, plan.bytes);
-        }
-
-        auto meshArtifactResult = assetDatabase.RecordArtifact(
-            meshAssetId, sourceContentHash,
-            std::string(duct::asset_importer::kDefaultImporterProfile),
-            std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v3", meshOutputPath);
-        ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetError().Message();
-        const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
-
-        const auto manifestPath = duct::asset_importer::MakeManifestOutputPath(meshOutputPath);
-        auto manifestResult = duct::asset_importer::BuildImportManifest(
-            meshAssetId, meshArtifactId, sidecarData.assetInfos, meshOutputPath, manifestPath);
-        ASSERT_TRUE(manifestResult.IsOk()) << manifestResult.GetError().Message();
-        auto manifest = std::move(manifestResult).Unwrap();
 
         const auto* materialInfo = FindProducedAssetInfo(
             sidecarData.assetInfos, duct::resource::asset_kind_ids::kMaterial, 0);
@@ -3225,7 +3263,9 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
         duct::io::VFS vfs;
         duct::io::MountDesc mount;
         mount.virtualRoot = "/sample";
-        mount.physicalRoot = tempDir.Path();
+        mount.physicalRoot = settings.cookedManifest.empty()
+                                 ? tempDir.Path()
+                                 : settings.cookedManifest.parent_path();
         auto mountResult = vfs.Mount(mount);
         ASSERT_TRUE(mountResult.IsOk()) << mountResult.GetError().Message();
 
@@ -3659,7 +3699,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
 
     auto sidecarResult = duct::asset_importer::BuildSidecarOutputs(
         importData, sourcePath, meshOutputPath, sourceContentHash,
-        duct::asset_importer::kDefaultImporterProfile, assetDatabase);
+        duct::asset_importer::BuildImporterProfile(duct::asset_importer::kDefaultImporterProfile),
+        assetDatabase);
     ASSERT_TRUE(sidecarResult.IsOk()) << sidecarResult.GetError().Message();
     auto sidecarData = std::move(sidecarResult).Unwrap();
 
@@ -3671,7 +3712,9 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     }
 
     auto meshArtifactResult = assetDatabase.RecordArtifact(
-        meshAssetId, sourceContentHash, std::string(duct::asset_importer::kDefaultImporterProfile),
+        meshAssetId, sourceContentHash,
+        std::string(duct::asset_importer::BuildImporterProfile(
+            duct::asset_importer::kDefaultImporterProfile)),
         std::string(duct::asset_importer::kImporterPlatform), "ductmesh.v3", meshOutputPath);
     ASSERT_TRUE(meshArtifactResult.IsOk()) << meshArtifactResult.GetError().Message();
     const auto meshArtifactId = std::move(meshArtifactResult).Unwrap();
@@ -4518,6 +4561,9 @@ TEST_P(RealModelComparison, RendersForwardPng) {
             FAIL() << "Unknown DUCT_REAL_MODEL_CAMERA preset";
         }
         RealModelImageSettings settings;
+        const auto manifest = ReadEnvString("DUCT_REAL_MODEL_COOKED_MANIFEST");
+        if (!manifest.empty())
+            settings.cookedManifest = std::filesystem::absolute(manifest);
         const auto reflectionBake = ReadEnvString("DUCT_REAL_MODEL_REFLECTION_BAKE");
         ASSERT_TRUE(reflectionBake.empty() || reflectionBake == "two-boxes");
         settings.bakeReflections = reflectionBake == "two-boxes";

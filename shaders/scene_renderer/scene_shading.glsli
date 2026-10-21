@@ -136,6 +136,9 @@ void main() {
     }
 
     vec3 normalSample = texture(normalTexture, TransformUv(1)).xyz * 2.0 - 1.0;
+    if (material.metallicRoughnessPadding.w > 0.5) {
+        normalSample.z = sqrt(max(0.0, 1.0 - dot(normalSample.xy, normalSample.xy)));
+    }
     normalSample.xy *= material.emissiveAndNormalScale.w;
     normalSample = normalize(normalSample);
 

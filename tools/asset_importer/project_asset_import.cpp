@@ -12,8 +12,8 @@
 #include <set>
 
 namespace duct::asset_importer {
-auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::atomic_bool& cancelled)
-    -> Result<ProjectAssetImportOutcome> {
+auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::atomic_bool& cancelled,
+                        jobs::JobSystem* jobs) -> Result<ProjectAssetImportOutcome> {
     using namespace asset_database;
     if (request.inputPath.empty() || request.outputPath.empty() || request.importerProfile.empty())
         return Result<ProjectAssetImportOutcome>::Err(
@@ -84,8 +84,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                 ErrorSubsystem::Tooling);
     }
     DUCT_TRY_ASSIGN(auto imported, ImportMesh(package.stagedInput));
-    const auto profile =
-        request.importerProfile + "+source-package-v1+cgltf-1.15+ductmesh.v3+ductmat.v5+ducttex.v3";
+    const auto profile = BuildImporterProfile(request.importerProfile);
     SourceImportRecord importRecord;
     importRecord.importerProfile = profile;
     for (const auto& file : package.files) {
@@ -171,7 +170,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     }
     DUCT_TRY_ASSIGN(auto sidecars,
                     BuildSidecarOutputs(imported, package.stagedInput, output, package.contentHash,
-                                        profile, database, identityPath));
+                                        profile, database, identityPath, jobs));
     DUCT_TRY_ASSIGN(auto meshBytes, resource::WriteMeshToBytes(imported.mesh));
     DUCT_TRY_ASSIGN(auto meshArtifact,
                     database.RecordArtifact(meshId, package.contentHash, profile,

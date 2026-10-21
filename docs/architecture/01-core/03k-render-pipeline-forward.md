@@ -59,6 +59,12 @@ Back/None × CounterClockwise/Clockwise。单面 Back、双面 None；world 3×3
 emissiveFactor 可大于 1；导入器把 KHR_materials_emissive_strength 乘入该因子。
 KHR_materials_transmission 不支持，导入通过 sidecar warning 明确报告。
 
+BC5 normals use the actual resident texture format carried in the existing Material UBO:
+`metallicRoughnessPadding.w` is 1 for BC5 and 0 otherwise; the UBO stays 224 bytes.
+All eight GLSL/HLSL fragment variants reconstruct positive Z from sampled XY first, then apply
+normalScale to XY and normalize. RGBA8 normals retain their XYZ path, including fallback textures.
+No new binding or bind group is introduced.
+
 ## Indirect lighting query and views
 
 GLSL/HLSL share `shaders/common/indirect_lighting.inc`: the query returns linear irradiance E,
