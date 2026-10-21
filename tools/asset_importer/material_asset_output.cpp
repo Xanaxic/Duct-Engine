@@ -98,7 +98,7 @@ const std::array kTextureRoles{
     if (kind == resource::asset_kind_ids::kMaterial)
         return Result<std::string_view>::Ok("ductmat.v5");
     if (FindTextureRole(kind) != nullptr)
-        return Result<std::string_view>::Ok("ducttex.v2");
+        return Result<std::string_view>::Ok("ducttex.v3");
     return Result<std::string_view>::Err(ErrorCode::InvalidData,
                                          "Unsupported artifact kind: " + std::string(kind.value),
                                          duct::ErrorSubsystem::Tooling);

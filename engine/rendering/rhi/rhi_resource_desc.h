@@ -98,13 +98,7 @@ enum class TextureCompressionProfile : std::uint8_t {
     ASTC,
 };
 
-struct TextureBlockLayout {
-    bool compressed = false;
-    std::uint32_t blockWidth = 1;
-    std::uint32_t blockHeight = 1;
-    std::uint32_t blockDepth = 1;
-    std::uint32_t bytesPerBlock = 0;
-};
+using core::TextureBlockLayout;
 
 enum class PlacedResourceKind : std::uint32_t {
     None = 0,
@@ -848,6 +842,17 @@ struct TextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "TextureDesc: format must not be Undefined",
                                  duct::ErrorSubsystem::Rendering);
+    }
+    const auto block = FormatBlockLayout(desc.format);
+    if (block.compressed &&
+        (HasAnyFlag(desc.usage, TextureUsage::ColorAttachment |
+                                    TextureUsage::DepthStencilAttachment | TextureUsage::Storage) ||
+         desc.samples != 1 || desc.width % block.blockWidth != 0 ||
+         desc.height % block.blockHeight != 0)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "BC textures require aligned top-level dimensions, one sample and sampled/copy usage",
+            ErrorSubsystem::Rendering);
     }
     // Dimension-specific constraints
     if (desc.dimension == TextureDimension::Texture1D) {

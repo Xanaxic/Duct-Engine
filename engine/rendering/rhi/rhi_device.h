@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -29,7 +30,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kApiVersion = 10;
+inline constexpr std::uint32_t kApiVersion = 11;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -88,6 +89,32 @@ struct FeatureProfile {
     return Result<void>::Ok();
 }
 
+struct TextureFormatSupport {
+    bool sampled = false;
+    bool linearFilter = false;
+    bool cube = false;
+};
+
+[[nodiscard]] inline auto ValidateTextureFormatSupport(const TextureDesc& desc,
+                                                       TextureFormatSupport support,
+                                                       bool linearFilter = false) -> Result<void> {
+    const char* missing = nullptr;
+    if (HasAnyFlag(desc.usage, TextureUsage::Sampled) && !support.sampled)
+        missing = "sampled";
+    else if (linearFilter && !support.linearFilter)
+        missing = "linear filter";
+    else if (desc.dimension == TextureDimension::TextureCube && !support.cube)
+        missing = "cube";
+    if (missing != nullptr) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string("Unsupported texture format ") +
+                                     FormatName(desc.format) + " for " + missing + " asset '" +
+                                     (desc.debugName ? desc.debugName : "unnamed texture") + "'",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
 // Device is owned by the render thread unless a backend explicitly documents stronger
 // guarantees. Frame lifecycle, command-list creation, resource creation/destruction, and transition
 // ownership must all be driven from that owner thread. Higher layers may move ownership by
@@ -119,6 +146,9 @@ class Device {
     // Whether the given format is usable as a depth attachment on this device.
     // Non-depth formats always return false.
     [[nodiscard]] virtual auto IsDepthFormatSupported(Format format) const noexcept -> bool = 0;
+
+    [[nodiscard]] virtual auto QueryTextureFormatSupport(Format format) const noexcept
+        -> TextureFormatSupport = 0;
 
     [[nodiscard]] virtual auto CreatePresentationTarget(const platform::Window& window,
                                                         const PresentationTargetDesc& desc)

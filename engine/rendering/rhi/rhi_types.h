@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/core/image/texture_block_layout.h"
+
 #include <cstdint>
 
 namespace duct::rhi {
@@ -23,7 +25,84 @@ enum class Format : std::uint32_t {
     R16G16_SFloat,
     D32_SFloat,
     D16_UNorm,
+    BC1_UNorm,
+    BC1_SRGB,
+    BC3_UNorm,
+    BC3_SRGB,
+    BC5_UNorm,
+    BC7_UNorm,
+    BC7_SRGB,
+    BC6H_UFloat,
 };
+
+[[nodiscard]] constexpr auto FormatBlockLayout(Format format) noexcept -> core::TextureBlockLayout {
+    switch (format) {
+    case Format::BC1_UNorm:
+    case Format::BC1_SRGB:
+        return {true, 4, 4, 1, 8};
+    case Format::BC3_UNorm:
+    case Format::BC3_SRGB:
+    case Format::BC5_UNorm:
+    case Format::BC7_UNorm:
+    case Format::BC7_SRGB:
+    case Format::BC6H_UFloat:
+        return {true, 4, 4, 1, 16};
+    case Format::R16G16B16A16_SFloat:
+        return {false, 1, 1, 1, 8};
+    case Format::D16_UNorm:
+        return {false, 1, 1, 1, 2};
+    case Format::B8G8R8A8_UNorm:
+    case Format::R8G8B8A8_UNorm:
+    case Format::B8G8R8A8_SRGB:
+    case Format::R8G8B8A8_SRGB:
+    case Format::R16G16_SFloat:
+    case Format::D32_SFloat:
+        return {false, 1, 1, 1, 4};
+    case Format::Undefined:
+        return {};
+    }
+    return {};
+}
+
+[[nodiscard]] constexpr auto FormatName(Format format) noexcept -> const char* {
+    switch (format) {
+    case Format::Undefined:
+        return "Undefined";
+    case Format::B8G8R8A8_UNorm:
+        return "B8G8R8A8_UNorm";
+    case Format::R8G8B8A8_UNorm:
+        return "R8G8B8A8_UNorm";
+    case Format::B8G8R8A8_SRGB:
+        return "B8G8R8A8_SRGB";
+    case Format::R8G8B8A8_SRGB:
+        return "R8G8B8A8_SRGB";
+    case Format::R16G16B16A16_SFloat:
+        return "R16G16B16A16_SFloat";
+    case Format::R16G16_SFloat:
+        return "R16G16_SFloat";
+    case Format::D32_SFloat:
+        return "D32_SFloat";
+    case Format::D16_UNorm:
+        return "D16_UNorm";
+    case Format::BC1_UNorm:
+        return "BC1_UNorm";
+    case Format::BC1_SRGB:
+        return "BC1_SRGB";
+    case Format::BC3_UNorm:
+        return "BC3_UNorm";
+    case Format::BC3_SRGB:
+        return "BC3_SRGB";
+    case Format::BC5_UNorm:
+        return "BC5_UNorm";
+    case Format::BC7_UNorm:
+        return "BC7_UNorm";
+    case Format::BC7_SRGB:
+        return "BC7_SRGB";
+    case Format::BC6H_UFloat:
+        return "BC6H_UFloat";
+    }
+    return "Undefined";
+}
 
 // Depth-only formats (no stencil aspect). They share the RHI depth attachment path.
 [[nodiscard]] constexpr auto IsDepthFormat(Format format) noexcept -> bool {

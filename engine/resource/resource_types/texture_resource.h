@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/image/texture_block_layout.h"
 #include "engine/resource/resource_base.h"
 #include "engine/resource/resource_traits.h"
 
@@ -17,7 +18,18 @@ enum class TextureFormat : std::uint8_t {
     R8G8B8A8_SRGB,
     R16G16B16A16_SFloat,
     R16G16_SFloat,
+    BC1_UNorm,
+    BC1_SRGB,
+    BC3_UNorm,
+    BC3_SRGB,
+    BC5_UNorm,
+    BC7_UNorm,
+    BC7_SRGB,
+    BC6H_UFloat,
 };
+
+[[nodiscard]] auto TextureFormatBlockLayout(TextureFormat format) noexcept
+    -> core::TextureBlockLayout;
 
 class TextureResource : public Resource {
   public:
@@ -33,6 +45,7 @@ class TextureResource : public Resource {
     // All mip levels, tightly packed in increasing level order.
     [[nodiscard]] auto GetData() const noexcept -> std::span<const std::byte>;
     [[nodiscard]] auto GetByteSize() const noexcept -> std::size_t;
+    // Zero for block-compressed data; use TextureFormatBlockLayout for storage layout.
     [[nodiscard]] auto GetBytesPerPixel() const noexcept -> std::uint32_t;
 
   private:

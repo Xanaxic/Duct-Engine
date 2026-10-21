@@ -126,9 +126,15 @@ offset 依次为 0/12/24/32/48/56。切线和颜色以四个连续 float 存储�
 整体显式 bounds 的 roundtrip 保留，不用第一个 submesh bounds 代替整体 bounds。
 
 `.ducttex` 当前记录 CPU-side `TextureResource` 数据，格式范围包含
-`R8G8B8A8_UNorm/SRGB`、`R16G16B16A16_SFloat` 和 `R16G16_SFloat`。
-DTEX v2 的 28 字节头保存 mipCount，payload 按 mip-major 紧密排列；层尺寸逐级 floor-halving，
-最小 1×1。GetData 返回完整链，GetMipData 返回单层。旧 v1 明确拒绝并提示重新导入/生成。
+`R8G8B8A8_UNorm/SRGB`、`R16G16B16A16_SFloat`、`R16G16_SFloat`，以及
+BC1/BC3/BC7 的 UNorm/sRGB、BC5 UNorm、BC6H UF16。
+DTEX v3 的 28 字节头显式保存 format 与 mipCount，payload 按 mip-major 紧密排列；层尺寸逐级
+floor-halving，最小 1×1。每层按格式推导存储布局：未压缩为 texel，BC 为 4×4 block，BC1 每块
+8 B，其余 BC 每块 16 B；1×1/2×2 尾 mip 仍至少一块。`TextureFormatBlockLayout` 与 RHI
+共享 core 的块布局计算；不持久化可冲突的 BPP/块宽副本。GetData 返回完整链，GetMipData 返回单层。
+GetBytesPerPixel 对 BC 返回 0，存储字节计算应使用块布局。旧 v1/v2 明确拒绝并提示重新导入/生成。
+BC 资产驻留前按实际格式核对 sampled、linear filter、cube 能力；缺能力返回格式/用途/资产诊断，
+不全局禁止设备启动，不自动解压或换格式。运行时仅支持 BC 采样/拷贝，不支持 BC render target。
 导入工具生成完整 mip 链：面积 box，sRGB RGB 在线性空间滤波，normal 重新归一化；
 Runtime 资源格式只保存层数据，不在加载时生成 mip。`.ductenv`
 记录 CPU-side environment lighting payload：environment cubemap、irradiance cubemap、

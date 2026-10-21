@@ -68,6 +68,8 @@ class Device final : public rhi::Device {
     void UnregisterDeviceLostObserver(DeviceLostObserverId id) noexcept override;
     [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> Format override;
     [[nodiscard]] auto IsDepthFormatSupported(Format format) const noexcept -> bool override;
+    [[nodiscard]] auto QueryTextureFormatSupport(Format format) const noexcept
+        -> TextureFormatSupport override;
     [[nodiscard]] auto CreatePresentationTarget(const platform::Window& window,
                                                 const PresentationTargetDesc& desc)
         -> Result<PresentationTargetHandle> override;

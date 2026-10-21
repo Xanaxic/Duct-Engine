@@ -29,16 +29,16 @@ using duct::resource::detail::WriteU32LE;
 }
 
 [[nodiscard]] auto MipChainByteSize(std::uint32_t width, std::uint32_t height,
-                                    std::uint32_t bytesPerPixel, std::uint32_t levels) noexcept
-    -> std::optional<std::size_t> {
-    if (width == 0 || height == 0 || bytesPerPixel == 0 || levels == 0 ||
+                                    duct::core::TextureBlockLayout block,
+                                    std::uint32_t levels) noexcept -> std::optional<std::size_t> {
+    if (width == 0 || height == 0 || block.bytesPerBlock == 0 || levels == 0 ||
         levels > static_cast<std::uint32_t>(std::bit_width((std::max)(width, height)))) {
         return std::nullopt;
     }
     std::size_t total = 0;
     for (std::uint32_t level = 0; level < levels; ++level) {
-        const auto pixels = CheckedMul(width, height);
-        const auto bytes = pixels ? CheckedMul(*pixels, bytesPerPixel) : std::nullopt;
+        const auto bytes = CheckedMul(static_cast<std::size_t>(block.RowBytes(width)),
+                                      static_cast<std::size_t>(block.Rows(height)));
         if (!bytes || *bytes > (std::numeric_limits<std::size_t>::max)() - total) {
             return std::nullopt;
         }
@@ -60,6 +60,22 @@ using duct::resource::detail::WriteU32LE;
         return 2;
     case duct::resource::TextureFormat::R16G16_SFloat:
         return 3;
+    case duct::resource::TextureFormat::BC1_UNorm:
+        return 4;
+    case duct::resource::TextureFormat::BC1_SRGB:
+        return 5;
+    case duct::resource::TextureFormat::BC3_UNorm:
+        return 6;
+    case duct::resource::TextureFormat::BC3_SRGB:
+        return 7;
+    case duct::resource::TextureFormat::BC5_UNorm:
+        return 8;
+    case duct::resource::TextureFormat::BC7_UNorm:
+        return 9;
+    case duct::resource::TextureFormat::BC7_SRGB:
+        return 10;
+    case duct::resource::TextureFormat::BC6H_UFloat:
+        return 11;
     case duct::resource::TextureFormat::Unknown:
         return std::numeric_limits<std::uint32_t>::max();
     }
@@ -77,6 +93,22 @@ using duct::resource::detail::WriteU32LE;
         return duct::resource::TextureFormat::R16G16B16A16_SFloat;
     case 3:
         return duct::resource::TextureFormat::R16G16_SFloat;
+    case 4:
+        return duct::resource::TextureFormat::BC1_UNorm;
+    case 5:
+        return duct::resource::TextureFormat::BC1_SRGB;
+    case 6:
+        return duct::resource::TextureFormat::BC3_UNorm;
+    case 7:
+        return duct::resource::TextureFormat::BC3_SRGB;
+    case 8:
+        return duct::resource::TextureFormat::BC5_UNorm;
+    case 9:
+        return duct::resource::TextureFormat::BC7_UNorm;
+    case 10:
+        return duct::resource::TextureFormat::BC7_SRGB;
+    case 11:
+        return duct::resource::TextureFormat::BC6H_UFloat;
     default:
         return duct::resource::TextureFormat::Unknown;
     }
@@ -84,18 +116,8 @@ using duct::resource::detail::WriteU32LE;
 
 [[nodiscard]] auto GetTextureFormatBytesPerPixel(duct::resource::TextureFormat format) noexcept
     -> std::uint32_t {
-    switch (format) {
-    case duct::resource::TextureFormat::R8G8B8A8_UNorm:
-    case duct::resource::TextureFormat::R8G8B8A8_SRGB:
-        return 4;
-    case duct::resource::TextureFormat::R16G16B16A16_SFloat:
-        return 8;
-    case duct::resource::TextureFormat::R16G16_SFloat:
-        return 4;
-    case duct::resource::TextureFormat::Unknown:
-        return 0;
-    }
-    return 0;
+    const auto block = duct::resource::TextureFormatBlockLayout(format);
+    return block.compressed ? 0 : block.bytesPerBlock;
 }
 
 } // namespace
@@ -103,8 +125,32 @@ using duct::resource::detail::WriteU32LE;
 namespace duct::resource {
 
 static constexpr std::uint32_t kMagicDTEX = 0x58455444; // "DTEX" in LE
-static constexpr std::uint32_t kFormatVersion = 2;
+static constexpr std::uint32_t kFormatVersion = 3;
 static constexpr std::size_t kHeaderSize = 28;
+
+auto TextureFormatBlockLayout(TextureFormat format) noexcept -> core::TextureBlockLayout {
+    switch (format) {
+    case TextureFormat::BC1_UNorm:
+    case TextureFormat::BC1_SRGB:
+        return {true, 4, 4, 1, 8};
+    case TextureFormat::BC3_UNorm:
+    case TextureFormat::BC3_SRGB:
+    case TextureFormat::BC5_UNorm:
+    case TextureFormat::BC7_UNorm:
+    case TextureFormat::BC7_SRGB:
+    case TextureFormat::BC6H_UFloat:
+        return {true, 4, 4, 1, 16};
+    case TextureFormat::R16G16B16A16_SFloat:
+        return {false, 1, 1, 1, 8};
+    case TextureFormat::R16G16_SFloat:
+    case TextureFormat::R8G8B8A8_UNorm:
+    case TextureFormat::R8G8B8A8_SRGB:
+        return {false, 1, 1, 1, 4};
+    case TextureFormat::Unknown:
+        return {};
+    }
+    return {};
+}
 
 TextureResource::TextureResource() : Resource(TypeHash("duct.resource.TextureResource")) {}
 
@@ -115,10 +161,10 @@ TextureResource::TextureResource(std::uint32_t width, std::uint32_t height, Text
     DUCT_ASSERT(width > 0 && height > 0 && format != TextureFormat::Unknown,
                 "TextureResource: width and height must be positive, format must not be Unknown");
 
-    const auto bpp = GetTextureFormatBytesPerPixel(format);
-    DUCT_ASSERT(bpp != 0, "TextureResource: unsupported texture format");
+    const auto block = TextureFormatBlockLayout(format);
+    DUCT_ASSERT(block.bytesPerBlock != 0, "TextureResource: unsupported texture format");
 
-    const auto expectedByteSize = MipChainByteSize(width, height, bpp, mipLevels);
+    const auto expectedByteSize = MipChainByteSize(width, height, block, mipLevels);
     DUCT_ASSERT(expectedByteSize.has_value(),
                 "TextureResource: byte size exceeds addressable range");
     DUCT_ASSERT(pixels_.size() == *expectedByteSize,
@@ -144,14 +190,16 @@ auto TextureResource::GetMipLevels() const noexcept -> std::uint32_t {
 auto TextureResource::GetMipData(std::uint32_t level) const noexcept -> std::span<const std::byte> {
     DUCT_ASSERT(level < mipLevels_, "TextureResource: mip level is out of range");
     std::size_t offset = 0;
+    const auto block = TextureFormatBlockLayout(format_);
     auto width = width_;
     auto height = height_;
     for (std::uint32_t i = 0; i < level; ++i) {
-        offset += std::size_t(width) * height * GetBytesPerPixel();
+        offset += static_cast<std::size_t>(block.RowBytes(width) * block.Rows(height));
         width = (std::max)(width / 2, 1U);
         height = (std::max)(height / 2, 1U);
     }
-    return std::span{pixels_}.subspan(offset, std::size_t(width) * height * GetBytesPerPixel());
+    return std::span{pixels_}.subspan(
+        offset, static_cast<std::size_t>(block.RowBytes(width) * block.Rows(height)));
 }
 
 auto TextureResource::GetData() const noexcept -> std::span<const std::byte> {
@@ -181,8 +229,8 @@ auto WriteTextureToBytes(const TextureResource& texture) -> Result<std::vector<s
             ErrorCode::InvalidData, "Texture has zero dimensions", duct::ErrorSubsystem::Resource);
     }
 
-    const auto bpp = GetTextureFormatBytesPerPixel(fmt);
-    const auto expectedSize = MipChainByteSize(w, h, bpp, texture.GetMipLevels());
+    const auto block = TextureFormatBlockLayout(fmt);
+    const auto expectedSize = MipChainByteSize(w, h, block, texture.GetMipLevels());
     if (!expectedSize.has_value()) {
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
                                                    "Texture mip layout is invalid or overflows",
@@ -289,8 +337,8 @@ auto duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(
     const std::uint32_t mipLevels = ReadU32LE(ptr);
     ptr += 4;
 
-    const auto bytesPerPixel = GetTextureFormatBytesPerPixel(format);
-    const auto pixelDataSize = MipChainByteSize(width, height, bytesPerPixel, mipLevels);
+    const auto block = TextureFormatBlockLayout(format);
+    const auto pixelDataSize = MipChainByteSize(width, height, block, mipLevels);
     if (!pixelDataSize.has_value()) {
         return duct::Result<TextureResource>::Err(duct::ErrorCode::InvalidData,
                                                   "Texture mip layout is invalid or overflows",

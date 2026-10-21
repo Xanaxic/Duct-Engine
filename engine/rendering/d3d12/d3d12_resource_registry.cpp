@@ -150,7 +150,7 @@ auto MakeFeatureProfile(const BackendCapabilitySnapshot& capabilities) noexcept 
         .supportsBufferDeviceAddress = false,
         .supportsAccelerationStructures = capabilities.dxrSupported,
         .supportsSparseTiledResources = false,
-        .supportsTextureCompression = false,
+        .supportsTextureCompression = true,
         .supportsDefragRelocation = false,
         .supportsMemoryBudget = capabilities.memoryBudgetSupported,
         .supportsWireframeFill = true,

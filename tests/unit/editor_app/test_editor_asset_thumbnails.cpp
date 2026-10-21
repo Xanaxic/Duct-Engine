@@ -322,7 +322,7 @@ TEST_F(EditorAssetThumbnails, CurrentProjectTextureProducerReachesAtlasUpload) {
                entry.artifact->kind == duct::resource::asset_kind_ids::kBaseColorTexture;
     });
     ASSERT_NE(texture, snapshot_->catalog.assets.end());
-    ASSERT_EQ(texture->artifact->format, "ducttex.v2");
+    ASSERT_EQ(texture->artifact->format, "ducttex.v3");
     const auto id = "asset:" + core::FormatGuid(*texture->assetId);
     const std::array visible{id};
     ASSERT_TRUE(thumbnails_.ObserveVisible(visible).IsOk());

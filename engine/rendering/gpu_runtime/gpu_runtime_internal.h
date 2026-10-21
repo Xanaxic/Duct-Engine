@@ -98,57 +98,31 @@ enum class SamplerCacheRecordState : std::uint8_t {
     return {alignedOffset, alignedEnd - alignedOffset};
 }
 
-[[nodiscard]] inline auto UploadBytesPerPixel(rhi::Format format) -> Result<std::uint32_t> {
-    switch (format) {
-    case rhi::Format::B8G8R8A8_UNorm:
-    case rhi::Format::R8G8B8A8_UNorm:
-    case rhi::Format::B8G8R8A8_SRGB:
-    case rhi::Format::R8G8B8A8_SRGB:
-    case rhi::Format::R16G16_SFloat:
-        return Result<std::uint32_t>::Ok(4);
-    case rhi::Format::R16G16B16A16_SFloat:
-        return Result<std::uint32_t>::Ok(8);
-    case rhi::Format::D32_SFloat:
-    case rhi::Format::D16_UNorm:
+[[nodiscard]] inline auto UploadBytesPerBlock(rhi::Format format) -> Result<std::uint32_t> {
+    if (rhi::IsDepthFormat(format)) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: depth/stencil upload is unsupported",
             duct::ErrorSubsystem::Rendering);
-    case rhi::Format::Undefined:
-        break;
+    }
+    const auto block = rhi::FormatBlockLayout(format);
+    if (block.bytesPerBlock != 0 && !rhi::IsDepthFormat(format)) {
+        return Result<std::uint32_t>::Ok(block.bytesPerBlock);
     }
     return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                      "GpuTextureUploadLayout: format is unsupported",
+                                      "Texture copy requires a supported color format",
                                       duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] inline auto TextureDescEstimatedBytes(const rhi::TextureDesc& desc) noexcept
     -> std::uint64_t {
-    std::uint64_t bytesPerPixel = 0;
-    switch (desc.format) {
-    case rhi::Format::B8G8R8A8_UNorm:
-    case rhi::Format::R8G8B8A8_UNorm:
-    case rhi::Format::B8G8R8A8_SRGB:
-    case rhi::Format::R8G8B8A8_SRGB:
-    case rhi::Format::R16G16_SFloat:
-    case rhi::Format::D32_SFloat:
-        bytesPerPixel = 4;
-        break;
-    case rhi::Format::R16G16B16A16_SFloat:
-        bytesPerPixel = 8;
-        break;
-    case rhi::Format::D16_UNorm:
-        bytesPerPixel = 2;
-        break;
-    case rhi::Format::Undefined:
-        return 0;
-    }
-
+    const auto block = rhi::FormatBlockLayout(desc.format);
     std::uint64_t total = 0;
     for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
         const std::uint64_t width = (std::max)(1U, desc.width >> mip);
         const std::uint64_t height = (std::max)(1U, desc.height >> mip);
         const std::uint64_t depth = (std::max)(1U, desc.depth >> mip);
-        total += width * height * depth * bytesPerPixel;
+        total += block.RowBytes(static_cast<std::uint32_t>(width)) *
+                 block.Rows(static_cast<std::uint32_t>(height)) * depth;
     }
     return total * (desc.arrayLayers == 0 ? 1U : desc.arrayLayers);
 }

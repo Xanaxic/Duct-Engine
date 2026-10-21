@@ -1,4 +1,5 @@
 #include "d3d12_device_internal.h"
+#include "d3d12_device_resource_util_internal.h"
 
 #include "d3d12_adapter.h"
 #include "d3d12_debug.h"
@@ -410,6 +411,21 @@ void Device::UnregisterDeviceLostObserver(DeviceLostObserverId id) noexcept {
 
 auto Device::GetPreferredDepthFormat() const noexcept -> Format {
     return Format::D32_SFloat;
+}
+
+auto Device::QueryTextureFormatSupport(Format format) const noexcept -> TextureFormatSupport {
+    if (!impl_)
+        return {};
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{};
+    support.Format = device_detail::ToD3D12ShaderResourceFormat(format);
+    if (support.Format == DXGI_FORMAT_UNKNOWN ||
+        FAILED(impl_->device_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support,
+                                                   sizeof(support))))
+        return {};
+    const auto flags = support.Support1;
+    const bool sampled = (flags & D3D12_FORMAT_SUPPORT1_TEXTURE2D) != 0 &&
+                         (flags & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE) != 0;
+    return {sampled, sampled, sampled && (flags & D3D12_FORMAT_SUPPORT1_TEXTURECUBE) != 0};
 }
 
 auto Device::IsDepthFormatSupported(Format format) const noexcept -> bool {

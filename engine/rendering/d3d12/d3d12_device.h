@@ -36,6 +36,8 @@ class Device final : public rhi::Device {
 
     [[nodiscard]] auto GetPreferredDepthFormat() const noexcept -> Format override;
     [[nodiscard]] auto IsDepthFormatSupported(Format format) const noexcept -> bool override;
+    [[nodiscard]] auto QueryTextureFormatSupport(Format format) const noexcept
+        -> TextureFormatSupport override;
     [[nodiscard]] auto CaptureResourceLeakReport() const -> ResourceLeakReport override;
     [[nodiscard]] auto CaptureDescriptorHeapDiagnostics() const
         -> DescriptorHeapDiagnostics override;

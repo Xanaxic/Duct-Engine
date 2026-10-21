@@ -19,23 +19,13 @@ namespace duct::rhi::vulkan {
 
 namespace {
 
-[[nodiscard]] auto TextureCopyBytesPerPixel(Format format) -> Result<std::uint32_t> {
-    switch (format) {
-    case Format::B8G8R8A8_UNorm:
-    case Format::R8G8B8A8_UNorm:
-    case Format::B8G8R8A8_SRGB:
-    case Format::R8G8B8A8_SRGB:
-    case Format::R16G16_SFloat:
-        return Result<std::uint32_t>::Ok(4);
-    case Format::R16G16B16A16_SFloat:
-        return Result<std::uint32_t>::Ok(8);
-    case Format::Undefined:
-    case Format::D32_SFloat:
-    case Format::D16_UNorm:
-        break;
+[[nodiscard]] auto TextureCopyBytesPerBlock(Format format) -> Result<std::uint32_t> {
+    const auto block = FormatBlockLayout(format);
+    if (block.bytesPerBlock != 0 && !IsDepthFormat(format)) {
+        return Result<std::uint32_t>::Ok(block.bytesPerBlock);
     }
     return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                      "Texture copy: unsupported color format",
+                                      "Texture copy requires a supported color format",
                                       duct::ErrorSubsystem::Rendering);
 }
 
@@ -355,7 +345,7 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
                 "ExecuteBlockingCopyBatch: texture destination must include TransferDst",
                 duct::ErrorSubsystem::Rendering);
         }
-        auto bppResult = TextureCopyBytesPerPixel(dstInfo.format);
+        auto bppResult = TextureCopyBytesPerBlock(dstInfo.format);
         if (bppResult.IsErr()) {
             return Result<void>::Err(std::move(bppResult).TakeError());
         }
@@ -374,24 +364,25 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
                                      "ExecuteBlockingCopyBatch: texture region out of bounds",
                                      duct::ErrorSubsystem::Rendering);
         }
-        const std::uint64_t rowLength =
-            region.bufferRowLength == 0 ? region.width : region.bufferRowLength;
-        if (static_cast<std::uint64_t>(region.height) - 1U >
-            (std::numeric_limits<std::uint64_t>::max() - region.width) / rowLength) {
+        const auto block = FormatBlockLayout(dstInfo.format);
+        if (!block.IsRegionAligned(region.offsetX, region.offsetY, region.width, region.height,
+                                   mipWidth, mipHeight) ||
+            (region.bufferRowLength != 0 && region.bufferRowLength % block.blockWidth != 0) ||
+            region.bufferOffset % block.bytesPerBlock != 0) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ExecuteBlockingCopyBatch: texture source range overflows",
+                                     "ExecuteBlockingCopyBatch: copy region is not block aligned",
                                      duct::ErrorSubsystem::Rendering);
         }
-        const std::uint64_t requiredTexels =
-            (static_cast<std::uint64_t>(region.height) - 1U) * rowLength + region.width;
-        if (requiredTexels > std::numeric_limits<std::uint64_t>::max() /
-                                 static_cast<std::uint64_t>(bppResult.Unwrap())) {
+        const auto pitch =
+            block.RowBytes(region.bufferRowLength == 0 ? region.width : region.bufferRowLength);
+        const auto rows = block.Rows(region.height);
+        const auto rowBytes = block.RowBytes(region.width);
+        if (rows - 1 > (std::numeric_limits<std::uint64_t>::max() - rowBytes) / pitch) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ExecuteBlockingCopyBatch: texture source size overflows",
+                                     "ExecuteBlockingCopyBatch: source range overflows",
                                      duct::ErrorSubsystem::Rendering);
         }
-        const std::uint64_t requiredSize =
-            requiredTexels * static_cast<std::uint64_t>(bppResult.Unwrap());
+        const std::uint64_t requiredSize = (rows - 1) * pitch + rowBytes;
         if (region.bufferOffset > srcInfo.size ||
             requiredSize > srcInfo.size - region.bufferOffset) {
             return Result<void>::Err(ErrorCode::InvalidData,
@@ -639,11 +630,10 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    auto bytesPerPixelResult = TextureCopyBytesPerPixel(srcInfo.format);
+    auto bytesPerPixelResult = TextureCopyBytesPerBlock(srcInfo.format);
     if (bytesPerPixelResult.IsErr()) {
         return Result<void>::Err(std::move(bytesPerPixelResult).TakeError());
     }
-    const std::uint32_t bytesPerPixel = bytesPerPixelResult.Unwrap();
 
     auto dstResult = callbacks_.getBuffer(dst);
     if (dstResult.IsErr()) {
@@ -684,9 +674,15 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    const std::uint64_t rowStride =
-        static_cast<std::uint64_t>(region.width) * static_cast<std::uint64_t>(bytesPerPixel);
-    const std::uint64_t requiredSize = rowStride * static_cast<std::uint64_t>(region.height);
+    const auto block = FormatBlockLayout(srcInfo.format);
+    if (!block.IsRegionAligned(region.offsetX, region.offsetY, region.width, region.height,
+                               mipWidth, mipHeight) ||
+        region.bufferOffset % block.bytesPerBlock != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Readback region is not block aligned",
+                                 duct::ErrorSubsystem::Rendering);
+    }
+    const std::uint64_t rowStride = block.RowBytes(region.width);
+    const std::uint64_t requiredSize = rowStride * block.Rows(region.height);
     if (region.bufferOffset + requiredSize < region.bufferOffset) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureToBuffer: bufferOffset + size overflow",

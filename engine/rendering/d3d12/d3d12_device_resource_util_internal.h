@@ -34,6 +34,22 @@ using Microsoft::WRL::ComPtr;
         return DXGI_FORMAT_D32_FLOAT;
     case Format::D16_UNorm:
         return DXGI_FORMAT_D16_UNORM;
+    case Format::BC1_UNorm:
+        return DXGI_FORMAT_BC1_UNORM;
+    case Format::BC1_SRGB:
+        return DXGI_FORMAT_BC1_UNORM_SRGB;
+    case Format::BC3_UNorm:
+        return DXGI_FORMAT_BC3_UNORM;
+    case Format::BC3_SRGB:
+        return DXGI_FORMAT_BC3_UNORM_SRGB;
+    case Format::BC5_UNorm:
+        return DXGI_FORMAT_BC5_UNORM;
+    case Format::BC7_UNorm:
+        return DXGI_FORMAT_BC7_UNORM;
+    case Format::BC7_SRGB:
+        return DXGI_FORMAT_BC7_UNORM_SRGB;
+    case Format::BC6H_UFloat:
+        return DXGI_FORMAT_BC6H_UF16;
     case Format::Undefined:
         break;
     }
@@ -244,7 +260,7 @@ struct CopyFootprint {
 [[nodiscard]] inline auto BuildCopyFootprint(Format format, std::uint32_t width,
                                              std::uint32_t height, std::uint32_t bufferRowLength,
                                              std::uint64_t bufferOffset,
-                                             std::uint32_t bytesPerPixel, const char* operation)
+                                             std::uint32_t bytesPerBlock, const char* operation)
     -> Result<CopyFootprint> {
     const DXGI_FORMAT nativeFormat = ToD3D12CopyFormat(format);
     if (nativeFormat == DXGI_FORMAT_UNKNOWN) {
@@ -253,12 +269,13 @@ struct CopyFootprint {
             duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t rowTexels = bufferRowLength == 0 ? width : bufferRowLength;
-    if (rowTexels > (std::numeric_limits<std::uint64_t>::max)() / bytesPerPixel) {
+    if (rowTexels > (std::numeric_limits<std::uint64_t>::max)() / bytesPerBlock) {
         return Result<CopyFootprint>::Err(ErrorCode::InvalidData,
                                           std::string(operation) + ": row pitch overflow",
                                           duct::ErrorSubsystem::Rendering);
     }
-    const std::uint64_t rowPitch = rowTexels * bytesPerPixel;
+    const auto block = FormatBlockLayout(format);
+    const std::uint64_t rowPitch = block.RowBytes(static_cast<std::uint32_t>(rowTexels));
     if (rowPitch > (std::numeric_limits<UINT>::max)()) {
         return Result<CopyFootprint>::Err(
             ErrorCode::InvalidData, std::string(operation) + ": row pitch exceeds D3D12 UINT range",
@@ -281,11 +298,12 @@ struct CopyFootprint {
     CopyFootprint result{};
     result.footprint.Offset = bufferOffset;
     result.footprint.Footprint.Format = nativeFormat;
-    result.footprint.Footprint.Width = width;
-    result.footprint.Footprint.Height = height;
+    result.footprint.Footprint.Width =
+        static_cast<UINT>(block.RowBytes(width) / block.bytesPerBlock) * block.blockWidth;
+    result.footprint.Footprint.Height = static_cast<UINT>(block.Rows(height)) * block.blockHeight;
     result.footprint.Footprint.Depth = 1;
     result.footprint.Footprint.RowPitch = static_cast<UINT>(rowPitch);
-    result.requiredBytes = rowPitch * height;
+    result.requiredBytes = rowPitch * block.Rows(height);
     return Result<CopyFootprint>::Ok(result);
 }
 

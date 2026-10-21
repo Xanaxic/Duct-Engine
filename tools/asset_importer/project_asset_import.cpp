@@ -85,7 +85,7 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     }
     DUCT_TRY_ASSIGN(auto imported, ImportMesh(package.stagedInput));
     const auto profile =
-        request.importerProfile + "+source-package-v1+cgltf-1.15+ductmesh.v3+ductmat.v5+ducttex.v2";
+        request.importerProfile + "+source-package-v1+cgltf-1.15+ductmesh.v3+ductmat.v5+ducttex.v3";
     SourceImportRecord importRecord;
     importRecord.importerProfile = profile;
     for (const auto& file : package.files) {

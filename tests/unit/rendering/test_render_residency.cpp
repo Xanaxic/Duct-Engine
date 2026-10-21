@@ -1524,3 +1524,35 @@ TEST(RenderResidencyManager, MaterialSamplerFailurePreservesRootAndRetirementFai
     EXPECT_EQ(h.manager->Metrics().current.materialCount, 0U);
     EXPECT_EQ(h.manager->Metrics().cumulative.failedRequests, 1U);
 }
+
+TEST(RenderResidencyManager, MissingBcCapabilityFailsBeforeAllocatingTexture) {
+    ResidencyHarness harness;
+    TextureResource texture(4, 4, duct::resource::TextureFormat::BC7_UNorm,
+                            std::vector<std::byte>(16));
+    auto uploaded = harness.manager->CreateExplicitTextureEntry(
+        texture, "Content/bc_fixture.ducttex",
+        {.colorSpace = duct::resource::MaterialColorSpace::Linear});
+    ASSERT_TRUE(uploaded.IsErr());
+    EXPECT_NE(uploaded.GetError().Message().find("BC7_UNorm"), std::string_view::npos);
+    EXPECT_NE(uploaded.GetError().Message().find("Content/bc_fixture.ducttex"),
+              std::string_view::npos);
+    EXPECT_EQ(harness.manager->Metrics().current.textureCount, 0U);
+}
+
+TEST(RenderResidencyManager, CompressedTextureRetainsItsFormatAndBlockMetadata) {
+    ResidencyHarness harness;
+    harness.device.SetTextureCompressionSupport(true);
+    TextureResource texture(4, 4, duct::resource::TextureFormat::BC7_SRGB,
+                            std::vector<std::byte>(48), 3);
+    auto uploaded = harness.manager->CreateExplicitTextureEntry(
+        texture, "Content/bc_fixture.ducttex",
+        {.colorSpace = duct::resource::MaterialColorSpace::Linear});
+    ASSERT_TRUE(uploaded.IsOk()) << uploaded.GetError().Message();
+    const auto& record = uploaded.Unwrap().get();
+    EXPECT_EQ(record.residentByteSize, 48U);
+    EXPECT_EQ(record.compression.profile, duct::rhi::TextureCompressionProfile::BC);
+    EXPECT_EQ(record.compression.blockLayout.bytesPerBlock, 16U);
+    EXPECT_EQ(record.mipLevels, 3U);
+    EXPECT_EQ(harness.device.GetTextureInfo(record.texture).Unwrap().format,
+              duct::rhi::Format::BC7_SRGB);
+}

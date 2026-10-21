@@ -270,11 +270,20 @@ auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& reques
     }
     if (request.format != textureInfo.format || request.width == 0 || request.height == 0 ||
         request.mipLevel >= textureInfo.mipLevels ||
-        request.arrayLayer >= textureInfo.arrayLayers || request.offsetX >= textureInfo.width ||
-        request.width > textureInfo.width - request.offsetX ||
-        request.offsetY >= textureInfo.height ||
-        request.height > textureInfo.height - request.offsetY) {
+        request.arrayLayer >= textureInfo.arrayLayers) {
         return MakeInvalidData("GpuRuntime::QueueUpload: texture upload region is invalid");
+    }
+
+    const auto block = rhi::FormatBlockLayout(request.format);
+    const auto mipWidth = (std::max)(1U, textureInfo.width >> request.mipLevel);
+    const auto mipHeight = (std::max)(1U, textureInfo.height >> request.mipLevel);
+    if (request.offsetX > mipWidth || request.width > mipWidth - request.offsetX ||
+        request.offsetY > mipHeight || request.height > mipHeight - request.offsetY ||
+        !block.IsRegionAligned(request.offsetX, request.offsetY, request.width, request.height,
+                               mipWidth, mipHeight)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Texture upload region exceeds the mip or is not block aligned",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto layoutResult = ValidateTextureUploadLayout(TextureUploadLayoutDesc{
@@ -298,14 +307,14 @@ auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& reques
             "is unsupported",
             duct::ErrorSubsystem::Rendering);
     }
-    auto bppResult = UploadBytesPerPixel(request.format);
+    auto bppResult = UploadBytesPerBlock(request.format);
     if (bppResult.IsErr()) {
         return Result<void>::Err(std::move(bppResult).TakeError());
     }
-    const std::uint64_t rowCopyBytes =
-        static_cast<std::uint64_t>(request.width) * bppResult.Unwrap();
-    auto repacked =
-        BuildTextureUploadStagingData(layout, rowCopyBytes, request.height, 1, request.data);
+    const std::uint64_t rowCopyBytes = block.RowBytes(request.width);
+    auto repacked = BuildTextureUploadStagingData(
+        layout, rowCopyBytes, static_cast<std::uint32_t>(block.Rows(request.height)), 1,
+        request.data);
     if (repacked.IsErr()) {
         return Result<void>::Err(std::move(repacked).TakeError());
     }
@@ -319,14 +328,15 @@ auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& reques
     }
 
     rhi::BufferTextureCopyRegion region{};
-    region.bufferRowLength =
-        layout.copyRowPitch == rowCopyBytes
-            ? 0
-            : static_cast<std::uint32_t>(layout.copyRowPitch / bppResult.Unwrap());
+    region.bufferRowLength = layout.copyRowPitch == rowCopyBytes
+                                 ? 0
+                                 : static_cast<std::uint32_t>(
+                                       layout.copyRowPitch / bppResult.Unwrap() * block.blockWidth);
     region.bufferImageHeight =
-        layout.copySlicePitch == layout.copyRowPitch * request.height
+        layout.copySlicePitch == layout.copyRowPitch * block.Rows(request.height)
             ? 0
-            : static_cast<std::uint32_t>(layout.copySlicePitch / layout.copyRowPitch);
+            : static_cast<std::uint32_t>(layout.copySlicePitch / layout.copyRowPitch *
+                                         block.blockHeight);
     region.subresource =
         rhi::TextureSubresource{.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer};
     region.offsetX = request.offsetX;
@@ -448,9 +458,10 @@ auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchComplet
     for (const auto& pending : batch.impl_->copies) {
         auto alignment = bufferAlignment;
         if (const auto* texture = std::get_if<UploadBatch::Impl::PendingTexture>(&pending)) {
-            // QueueUpload validated the format; a texture offset must also align to its texel size.
+            // QueueUpload validated the format; a texture offset must also align to its storage
+            // block size.
             const auto texelBytes =
-                UploadBytesPerPixel(texture->target.textureDesc.format).Unwrap();
+                UploadBytesPerBlock(texture->target.textureDesc.format).Unwrap();
             alignment = (std::max)(alignment, static_cast<std::uint64_t>(texelBytes));
         }
         const auto byteCount = std::visit(
@@ -869,14 +880,23 @@ auto Runtime::UploadTexture2D(const TextureUploadRequest& request) -> Result<Upl
                                          "GpuRuntime::UploadTexture2D: source format mismatch",
                                          duct::ErrorSubsystem::Rendering);
     }
-    if (request.width == 0 || request.height == 0 ||
-        request.offsetX + request.width > textureInfo.width ||
-        request.offsetY + request.height > textureInfo.height ||
-        request.mipLevel >= textureInfo.mipLevels ||
+    if (request.width == 0 || request.height == 0 || request.mipLevel >= textureInfo.mipLevels ||
         request.arrayLayer >= textureInfo.arrayLayers) {
         return Result<UploadTicket>::Err(ErrorCode::InvalidData,
                                          "GpuRuntime::UploadTexture2D: upload region is invalid",
                                          duct::ErrorSubsystem::Rendering);
+    }
+
+    const auto block = rhi::FormatBlockLayout(request.format);
+    const auto mipWidth = (std::max)(1U, textureInfo.width >> request.mipLevel);
+    const auto mipHeight = (std::max)(1U, textureInfo.height >> request.mipLevel);
+    if (request.offsetX > mipWidth || request.width > mipWidth - request.offsetX ||
+        request.offsetY > mipHeight || request.height > mipHeight - request.offsetY ||
+        !block.IsRegionAligned(request.offsetX, request.offsetY, request.width, request.height,
+                               mipWidth, mipHeight)) {
+        return Result<UploadTicket>::Err(
+            ErrorCode::InvalidData, "Texture upload region exceeds the mip or is not block aligned",
+            duct::ErrorSubsystem::Rendering);
     }
 
     auto layoutResult = ValidateTextureUploadLayout(TextureUploadLayoutDesc{
@@ -927,16 +947,17 @@ auto Runtime::UploadTexture2D(const TextureUploadRequest& request) -> Result<Upl
     }
     const auto ticket = ticketResult.Unwrap();
 
-    auto bppResult = UploadBytesPerPixel(request.format);
+    auto bppResult = UploadBytesPerBlock(request.format);
     if (bppResult.IsErr()) {
         auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
         return Result<UploadTicket>::Err(
             WithFailedStagedUploads(std::move(bppResult).TakeError(), std::move(cleanup)));
     }
-    const std::uint32_t bytesPerPixel = bppResult.Unwrap();
-    const std::uint64_t rowCopyBytes = static_cast<std::uint64_t>(request.width) * bytesPerPixel;
-    auto repacked =
-        BuildTextureUploadStagingData(layout, rowCopyBytes, request.height, 1, request.data);
+    const std::uint32_t bytesPerBlock = bppResult.Unwrap();
+    const std::uint64_t rowCopyBytes = block.RowBytes(request.width);
+    auto repacked = BuildTextureUploadStagingData(
+        layout, rowCopyBytes, static_cast<std::uint32_t>(block.Rows(request.height)), 1,
+        request.data);
     if (repacked.IsErr()) {
         auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
         return Result<UploadTicket>::Err(
@@ -954,13 +975,15 @@ auto Runtime::UploadTexture2D(const TextureUploadRequest& request) -> Result<Upl
 
     rhi::BufferTextureCopyRegion region{};
     region.bufferOffset = 0;
-    region.bufferRowLength = layout.copyRowPitch == rowCopyBytes
-                                 ? 0
-                                 : static_cast<std::uint32_t>(layout.copyRowPitch / bytesPerPixel);
-    region.bufferImageHeight =
-        layout.copySlicePitch == layout.copyRowPitch * request.height
+    region.bufferRowLength =
+        layout.copyRowPitch == rowCopyBytes
             ? 0
-            : static_cast<std::uint32_t>(layout.copySlicePitch / layout.copyRowPitch);
+            : static_cast<std::uint32_t>(layout.copyRowPitch / bytesPerBlock * block.blockWidth);
+    region.bufferImageHeight =
+        layout.copySlicePitch == layout.copyRowPitch * block.Rows(request.height)
+            ? 0
+            : static_cast<std::uint32_t>(layout.copySlicePitch / layout.copyRowPitch *
+                                         block.blockHeight);
     region.subresource =
         rhi::TextureSubresource{.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer};
     region.offsetX = request.offsetX;
@@ -1218,44 +1241,41 @@ auto Runtime::ValidateTextureUploadLayout(const TextureUploadLayoutDesc& desc) c
             ErrorCode::InvalidData, "GpuTextureUploadLayout: width/height/depth must be > 0",
             duct::ErrorSubsystem::Rendering);
     }
-    if (desc.blockCompressed) {
-        if (desc.blockWidth == 0 || desc.blockHeight == 0 || desc.bytesPerBlock == 0) {
-            return Result<TextureUploadLayoutInfo>::Err(
-                ErrorCode::InvalidData,
-                "GpuTextureUploadLayout: block-compressed metadata is incomplete",
-                duct::ErrorSubsystem::Rendering);
-        }
+    const auto block = rhi::FormatBlockLayout(desc.format);
+    if ((desc.blockCompressed && !block.compressed) ||
+        (desc.blockWidth != 0 && desc.blockWidth != block.blockWidth) ||
+        (desc.blockHeight != 0 && desc.blockHeight != block.blockHeight) ||
+        (desc.bytesPerBlock != 0 && desc.bytesPerBlock != block.bytesPerBlock)) {
         return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData,
-            "GpuTextureUploadLayout: block-compressed uploads are unsupported",
+            "GpuTextureUploadLayout: block-compressed metadata disagrees with the format",
             duct::ErrorSubsystem::Rendering);
     }
-
-    auto bppResult = UploadBytesPerPixel(desc.format);
+    auto bppResult = UploadBytesPerBlock(desc.format);
     if (bppResult.IsErr()) {
         return Result<TextureUploadLayoutInfo>::Err(std::move(bppResult).TakeError());
     }
-    const std::uint64_t bytesPerPixel = bppResult.Unwrap();
-    if (desc.width > (std::numeric_limits<std::uint64_t>::max)() / bytesPerPixel) {
+    const std::uint64_t bytesPerBlock = bppResult.Unwrap();
+    if (desc.width > (std::numeric_limits<std::uint64_t>::max)() / bytesPerBlock) {
         return Result<TextureUploadLayoutInfo>::Err(ErrorCode::InvalidData,
                                                     "GpuTextureUploadLayout: row pitch overflow",
                                                     duct::ErrorSubsystem::Rendering);
     }
 
     const auto& limits = state_->device->GetFeatureProfile().limits;
-    const std::uint64_t tightRowPitch = static_cast<std::uint64_t>(desc.width) * bytesPerPixel;
+    const std::uint64_t tightRowPitch = block.RowBytes(desc.width);
     const std::uint64_t rowPitch = desc.rowPitch == 0 ? tightRowPitch : desc.rowPitch;
     if (rowPitch < tightRowPitch) {
         return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: rowPitch is smaller than tight row",
             duct::ErrorSubsystem::Rendering);
     }
-    if (rowPitch > (std::numeric_limits<std::uint64_t>::max)() / desc.height) {
+    if (rowPitch > (std::numeric_limits<std::uint64_t>::max)() / block.Rows(desc.height)) {
         return Result<TextureUploadLayoutInfo>::Err(ErrorCode::InvalidData,
                                                     "GpuTextureUploadLayout: slice pitch overflow",
                                                     duct::ErrorSubsystem::Rendering);
     }
-    const std::uint64_t minSlicePitch = rowPitch * desc.height;
+    const std::uint64_t minSlicePitch = rowPitch * block.Rows(desc.height);
     const std::uint64_t slicePitch = desc.slicePitch == 0 ? minSlicePitch : desc.slicePitch;
     if (slicePitch < minSlicePitch) {
         return Result<TextureUploadLayoutInfo>::Err(
@@ -1276,12 +1296,12 @@ auto Runtime::ValidateTextureUploadLayout(const TextureUploadLayoutDesc& desc) c
             duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t copyRowPitch = AlignUp(tightRowPitch, rowAlignment);
-    if (copyRowPitch > (std::numeric_limits<std::uint64_t>::max)() / desc.height) {
+    if (copyRowPitch > (std::numeric_limits<std::uint64_t>::max)() / block.Rows(desc.height)) {
         return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: copy slice pitch overflow",
             duct::ErrorSubsystem::Rendering);
     }
-    const std::uint64_t copySlicePitch = copyRowPitch * desc.height;
+    const std::uint64_t copySlicePitch = copyRowPitch * block.Rows(desc.height);
     if (copySlicePitch > (std::numeric_limits<std::uint64_t>::max)() / desc.depth) {
         return Result<TextureUploadLayoutInfo>::Err(
             ErrorCode::InvalidData, "GpuTextureUploadLayout: copy required size overflow",

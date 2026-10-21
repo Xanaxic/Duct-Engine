@@ -33,7 +33,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 公共 RHI 合同要求 `kApiVersion == 10`。`duct_rhi` 只编译
+> 公共 RHI 合同要求 `kApiVersion == 11`。`duct_rhi` 只编译
 > backend-neutral contract/helper；`duct_rhi_vulkan` 与 Windows-only `duct_rhi_d3d12` 实现同一套
 > presentation-target/batch protocol；`duct_rhi_dispatch` 唯一定义公共 device/adapter factory。
 > `CreateDevice()` 返回 move-only `DeviceCreateResult`，把 device 与具名 primary
@@ -144,7 +144,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 
 ### 1. RHI (Rendering Hardware Interface)
 
-**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。当前 Vulkan 1.3 与 D3D12 都有 public resource/command/draw path，D3D12 已被 Forward product path 消费并有 GPU/real-content gate；D3D12 的 AS native owner、dedicated async queue、完整 bindless allocator、压缩/深度 copy/readback 和更完整 image-diff/perf gate 仍是后续缺口。公共 RHI contract 必须保持 backend-neutral，并通过 `FeatureProfile`、`ShaderBytecodeFormat` 和 `ResourceState` 表达真实 backend 能力，不能把 Vulkan 私有概念泄漏成上层长期 API。D3D12 是长期 public parity target：当某 shared contract 只在 Vulkan 上可执行时，文档、测试和 diagnostics 必须明确 D3D12 的 unsupported gate 或待补 parity 项，不能把 proof slice 当成最终后端。
+**RHI 不是"封装 Vulkan"** , 它是渲染概念的抽象层。RHI 只提供"机制"，不关心"画什么"。当前 Vulkan 1.3 与 D3D12 都有 public resource/command/draw path，D3D12 已被 Forward product path 消费并有 GPU/real-content gate；D3D12 的 AS native owner、dedicated async queue、完整 bindless allocator、深度 copy/readback 和更完整 image-diff/perf gate 仍是后续缺口。公共 RHI contract 必须保持 backend-neutral，并通过 `FeatureProfile`、`ShaderBytecodeFormat` 和 `ResourceState` 表达真实 backend 能力，不能把 Vulkan 私有概念泄漏成上层长期 API。D3D12 是长期 public parity target：当某 shared contract 只在 Vulkan 上可执行时，文档、测试和 diagnostics 必须明确 D3D12 的 unsupported gate 或待补 parity 项，不能把 proof slice 当成最终后端。
 
 #### 核心抽象
 
@@ -380,7 +380,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - Vulkan upload/copy path 当前仍是 graphics queue 上的 immediate synchronous copy；
       `CopyBufferToTexture` 支持显式 mip/array layer、tight 或 `bufferRowLength` 描述的
       buffer-to-image copy region，并按目标格式验证源数据范围；当前支持的 upload/copy
-      格式范围为 RGBA8、BGRA8、RGBA16F 与 R16G16F。
+      格式范围为 RGBA8、BGRA8、RGBA16F、R16G16F 以及 BC1/3/5/7/BC6H。
       因 public RHI 未暴露 dedicated copy queue 调度/提交接口，`supportsDedicatedCopyQueue`
       必须保持 `false`，即使物理设备存在 dedicated transfer queue。
     - Texture readback 公共合同已落地：`ReadBuffer(handle, offset, dst span)` 从
@@ -394,7 +394,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       `oldLayout`，stage/access 由 layout helper 推导，tracking layout 保持不变（不固定转回
       `SHADER_READ_ONLY_OPTIMAL`）。D3D12 texture copy 使用 D3D12 row-pitch/placement alignment，
       并在 active frame 内显式拒绝这些阻塞 helper，要求产品路径改走 command list / FrameGraph。
-      支持格式与 upload 一致（RGBA8 / BGRA8 / RGBA16F / R16G16F）；depth/stencil、压缩格式是已知后续缺口，
+      支持格式与 upload 一致（含 BC）；depth/stencil 是已知后续缺口，
       当前显式返回错误。
     - `ShaderModuleDesc` 包含 `format`、`bytecode`、`entryPoint` 和 debug name。`format` 默认
       `ShaderBytecodeFormat::Undefined`，调用方必须显式选择 `Spirv` 或 `Dxil`。Vulkan backend 只接受
@@ -411,7 +411,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       pipeline layout/root signature、graphics PSO 创建、blocking setup/tooling copy/readback helper、
       `BeginCommandList`、`TransitionResources`、`SetBindGroup`、`Draw`/`DrawIndexed`、push constants
       和 `SubmitAndPresent`，并支撑当前 Forward D3D12 product path。AS storage/barrier execution、
-      dedicated async queue、shader-visible bindless product table、压缩/深度 copy/readback 和更完整
+      dedicated async queue、shader-visible bindless product table、深度 copy/readback 和更完整
       image-diff/perf gates 仍是显式缺口。
       D3D12 submit 使用 per-frame command allocator 与 per-frame fence slot：command list 执行并完成
       本批所有 `Present` 后才向同一 direct queue signal，所得 common progress 同时作为 frame slot、
@@ -787,7 +787,7 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 > 设备创建入口为 `CreateDevice(config, adapter, window) -> Result<DeviceCreateResult>`；
 > `CreateDevice(config, window)` 在内部枚举并选择 adapter 后委托该入口。完整签名以公共头为准。
 
-公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 10`）。
+公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 11`）。
 
 `CommandList` 的纯虚方法：
 
@@ -1083,10 +1083,10 @@ TransferDst；目标 CopyDst 由调用方或 FrameGraph 声明，方法不偷偷
 CPU 写入安全由产品 owner 负责；GPU-only 源还需 CopySrc 状态。
 
 区域使用 `TextureCopyRegion` 的 destinationSubresource、destinationOffset 和 extent；source
-字段须为零。当前支持单采样、未压缩 color 2D 纹理，拒绝 depth、错误 mip/layer、越界及无效
+字段须为零。当前支持单采样 color 2D/cube 子资源（含 BC），拒绝 depth、错误 mip/layer、越界及无效
 pitch。`DeviceLimits::textureUploadOffsetAlignment` / `textureUploadRowPitchAlignment` 是
 帧内上传对齐基数，调用方还须满足格式 texel-block 字节数。D3D12 为 512 / 256；Vulkan 基数
-为 1 / 1，当前格式约束取 4 或 8 字节。源 offset、row pitch 不对齐时返回 InvalidData，不在
+为 1 / 1，格式字节对齐为未压缩 texel 大小或 BC 的 8/16 B block。BC 区域起点需块对齐，非整块 extent 仅允许到 mip 边缘。源 offset、row pitch 不对齐时返回 InvalidData，不在
 内部修正。D3D12 使用 PLACED_FOOTPRINT 的 CopyTextureRegion，Vulkan 使用 vkCmdCopyBufferToImage。
 
 Editor 缩略图服务在每个 RHI frame slot 持有 CpuToGpu buffer，容量是两个按上述约束对齐的
@@ -1126,3 +1126,17 @@ the completed read range. The older blocking ReadBuffer contract is unchanged.
 GPU Runtime binds buffer/range to the readback ticket, verifies Ready, and consumes its mapping
 lease on success or read failure. Abort releases unsubmitted capacity only; healthy submitted
 readbacks cannot be aborted before retirement. A lost generation uses terminal cleanup instead.
+
+### BC 采样格式与能力
+
+RHI v11 支持 BC1/BC3/BC7 UNorm+sRGB、BC5 UNorm、BC6H UF16。
+`Device::QueryTextureFormatSupport(format)` 按实际设备返回 sampled / linearFilter / cube；
+Vulkan 查询 optimal-tiling format features 与 cube image properties，并仅启用支持的 textureCompressionBC；
+D3D12 查询 FORMAT_SUPPORT 的 TEXTURE2D、SHADER_SAMPLE 与 TEXTURECUBE（采样支持也覆盖线性过滤）。
+`ValidateTextureFormatSupport` 报告格式、缺失用途和 debugName；资源消费者补充稳定资产身份。
+缺 BC 不拒绝 device 启动。BC 禁止 color/depth attachment、storage 与 MSAA，顶层宽高须 4 对齐。
+
+`FormatBlockLayout` 是 RHI 格式的存储依据；frame upload/readback 与 blocking copy 按块行校验和布局，
+bufferRowLength 仍以 texel 表示。texture-to-texture copy 同样校验源、目标的块边界。D3D12 的 box 与 placed footprint
+使用向上对齐的物理 block extent（含小于 4 的尾 mip），RHI extent 仍表示逻辑 texel 尺寸。
+GPU runtime 与后端预算估算按完整 mip blocks 计算，1×1/2×2 尾 mip 各占一块。

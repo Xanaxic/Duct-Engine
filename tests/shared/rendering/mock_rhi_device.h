@@ -246,25 +246,6 @@ class MockCommandList final : public duct::rhi::CommandList {
     bool failNextEnd_ = false;
 };
 
-[[nodiscard]] inline auto MockTextureBytesPerPixel(duct::rhi::Format format) -> std::size_t {
-    switch (format) {
-    case duct::rhi::Format::B8G8R8A8_UNorm:
-    case duct::rhi::Format::R8G8B8A8_UNorm:
-    case duct::rhi::Format::B8G8R8A8_SRGB:
-    case duct::rhi::Format::R8G8B8A8_SRGB:
-    case duct::rhi::Format::R16G16_SFloat:
-    case duct::rhi::Format::D32_SFloat:
-        return 4;
-    case duct::rhi::Format::D16_UNorm:
-        return 2;
-    case duct::rhi::Format::R16G16B16A16_SFloat:
-        return 8;
-    case duct::rhi::Format::Undefined:
-        break;
-    }
-    return 0;
-}
-
 [[nodiscard]] inline auto MockMipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
     -> std::uint32_t {
     return (std::max)(1u, baseExtent >> mipLevel);
@@ -272,15 +253,16 @@ class MockCommandList final : public duct::rhi::CommandList {
 
 [[nodiscard]] inline auto MockMipByteSize(const duct::rhi::TextureDesc& desc,
                                           std::uint32_t mipLevel,
-                                          std::size_t bytesPerPixel) noexcept -> std::size_t {
-    return static_cast<std::size_t>(MockMipExtent(desc.width, mipLevel)) *
-           static_cast<std::size_t>(MockMipExtent(desc.height, mipLevel)) * bytesPerPixel;
+                                          duct::rhi::TextureBlockLayout block) noexcept
+    -> std::size_t {
+    return block.RowBytes(MockMipExtent(desc.width, mipLevel)) *
+           block.Rows(MockMipExtent(desc.height, mipLevel));
 }
 
 [[nodiscard]] inline auto MockTextureAllocationBytes(const duct::rhi::TextureDesc& desc)
     -> duct::Result<std::uint64_t> {
-    const std::size_t bytesPerPixel = MockTextureBytesPerPixel(desc.format);
-    if (bytesPerPixel == 0) {
+    const auto block = duct::rhi::FormatBlockLayout(desc.format);
+    if (block.bytesPerBlock == 0) {
         return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
                                                 "mock: unsupported texture format",
                                                 duct::ErrorSubsystem::Rendering);
@@ -289,7 +271,7 @@ class MockCommandList final : public duct::rhi::CommandList {
     std::uint64_t total = 0;
     for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
         const std::uint64_t mipBytes =
-            static_cast<std::uint64_t>(MockMipByteSize(desc, mip, bytesPerPixel));
+            static_cast<std::uint64_t>(MockMipByteSize(desc, mip, block));
         if (mipBytes > (std::numeric_limits<std::uint64_t>::max)() /
                            static_cast<std::uint64_t>(desc.arrayLayers)) {
             return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
@@ -309,7 +291,7 @@ class MockCommandList final : public duct::rhi::CommandList {
 
 [[nodiscard]] inline auto MockTextureStorageOffset(const duct::rhi::TextureDesc& desc,
                                                    const duct::rhi::BufferTextureCopyRegion& region,
-                                                   std::size_t bytesPerPixel)
+                                                   duct::rhi::TextureBlockLayout block)
     -> duct::Result<std::size_t> {
     if (region.subresource.mipLevel >= desc.mipLevels) {
         return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
@@ -335,38 +317,38 @@ class MockCommandList final : public duct::rhi::CommandList {
                                               duct::ErrorSubsystem::Rendering);
     }
 
+    if (!block.IsRegionAligned(region.offsetX, region.offsetY, region.width, region.height,
+                               mipWidth, mipHeight)) {
+        return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
+                                              "mock: copy region is not block aligned",
+                                              duct::ErrorSubsystem::Rendering);
+    }
     std::size_t offset = 0;
     for (std::uint32_t mip = 0; mip < region.subresource.mipLevel; ++mip) {
-        offset +=
-            MockMipByteSize(desc, mip, bytesPerPixel) * static_cast<std::size_t>(desc.arrayLayers);
+        offset += MockMipByteSize(desc, mip, block) * static_cast<std::size_t>(desc.arrayLayers);
     }
 
-    const std::size_t currentMipBytes =
-        MockMipByteSize(desc, region.subresource.mipLevel, bytesPerPixel);
-    const std::size_t rowStride = static_cast<std::size_t>(mipWidth) * bytesPerPixel;
+    const std::size_t currentMipBytes = MockMipByteSize(desc, region.subresource.mipLevel, block);
+    const std::size_t rowStride = block.RowBytes(mipWidth);
     offset += currentMipBytes * static_cast<std::size_t>(region.subresource.arrayLayer);
-    offset += static_cast<std::size_t>(region.offsetY) * rowStride;
-    offset += static_cast<std::size_t>(region.offsetX) * bytesPerPixel;
+    offset += (region.offsetY / block.blockHeight) * rowStride;
+    offset += (region.offsetX / block.blockWidth) * block.bytesPerBlock;
     return duct::Result<std::size_t>::Ok(offset);
 }
 
 [[nodiscard]] inline auto
 MockBufferTextureRequiredSize(const duct::rhi::BufferTextureCopyRegion& region,
-                              std::size_t bytesPerPixel) -> duct::Result<std::uint64_t> {
-    const std::uint64_t rowLength =
-        region.bufferRowLength == 0 ? region.width : region.bufferRowLength;
-    std::uint64_t requiredTexels = 0;
-    if (region.height > 1) {
-        requiredTexels = (static_cast<std::uint64_t>(region.height) - 1U) * rowLength;
-    }
-    requiredTexels += region.width;
-    if (requiredTexels >
-        (std::numeric_limits<std::uint64_t>::max)() / static_cast<std::uint64_t>(bytesPerPixel)) {
+                              duct::rhi::TextureBlockLayout block) -> duct::Result<std::uint64_t> {
+    const auto rowTexels = region.bufferRowLength == 0 ? region.width : region.bufferRowLength;
+    const auto rowBytes = block.RowBytes(rowTexels);
+    const auto rows = block.Rows(region.height);
+    const auto lastRowBytes = block.RowBytes(region.width);
+    if (rows - 1 > ((std::numeric_limits<std::uint64_t>::max)() - lastRowBytes) / rowBytes) {
         return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
                                                 "mock: buffer texture copy byte size overflow",
                                                 duct::ErrorSubsystem::Rendering);
     }
-    return duct::Result<std::uint64_t>::Ok(requiredTexels * bytesPerPixel);
+    return duct::Result<std::uint64_t>::Ok((rows - 1) * rowBytes + lastRowBytes);
 }
 
 struct MockBindGroupLayout {
@@ -496,6 +478,13 @@ class MockDevice final : public duct::rhi::Device {
         return preferredDepthFormat_;
     }
 
+    [[nodiscard]] auto QueryTextureFormatSupport(duct::rhi::Format format) const noexcept
+        -> duct::rhi::TextureFormatSupport override {
+        const bool supported = duct::rhi::FormatBlockLayout(format).bytesPerBlock != 0 &&
+                               (!duct::rhi::FormatBlockLayout(format).compressed ||
+                                featureProfile_.supportsTextureCompression);
+        return {supported, supported, supported};
+    }
     [[nodiscard]] auto IsDepthFormatSupported(duct::rhi::Format format) const noexcept
         -> bool override {
         if (!duct::rhi::IsDepthFormat(format)) {
@@ -1368,13 +1357,13 @@ class MockDevice final : public duct::rhi::Device {
                 "mock: CopyBufferToTexture dst texture must have TransferDst usage",
                 duct::ErrorSubsystem::Rendering);
         }
-        const std::size_t bytesPerPixel = MockTextureBytesPerPixel(texture.desc.format);
-        if (bytesPerPixel == 0) {
+        const auto block = duct::rhi::FormatBlockLayout(texture.desc.format);
+        if (block.bytesPerBlock == 0) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "mock: unsupported texture format",
                                            duct::ErrorSubsystem::Rendering);
         }
-        auto requiredSizeResult = MockBufferTextureRequiredSize(region, bytesPerPixel);
+        auto requiredSizeResult = MockBufferTextureRequiredSize(region, block);
         if (requiredSizeResult.IsErr()) {
             return duct::Result<void>::Err(std::move(requiredSizeResult).TakeError());
         }
@@ -1386,25 +1375,21 @@ class MockDevice final : public duct::rhi::Device {
                                            "mock: copy buffer to texture bounds",
                                            duct::ErrorSubsystem::Rendering);
         }
-        auto dstOffsetResult = MockTextureStorageOffset(texture.desc, region, bytesPerPixel);
+        auto dstOffsetResult = MockTextureStorageOffset(texture.desc, region, block);
         if (dstOffsetResult.IsErr()) {
             return duct::Result<void>::Err(std::move(dstOffsetResult).TakeError());
         }
         const auto dstOffset = dstOffsetResult.Unwrap();
-        const auto dstRowStride = static_cast<std::size_t>(MockMipExtent(
-                                      texture.desc.width, region.subresource.mipLevel)) *
-                                  bytesPerPixel;
-        const auto rowCopyBytes = static_cast<std::size_t>(region.width) * bytesPerPixel;
-        const auto dstCopyBytes =
-            (static_cast<std::size_t>(region.height) - 1U) * dstRowStride + rowCopyBytes;
+        const auto dstRowStride =
+            block.RowBytes(MockMipExtent(texture.desc.width, region.subresource.mipLevel));
+        const auto rowCopyBytes = block.RowBytes(region.width);
+        const auto dstCopyBytes = (block.Rows(region.height) - 1U) * dstRowStride + rowCopyBytes;
         if (texture.storage.size() < dstOffset + dstCopyBytes) {
             texture.storage.resize(dstOffset + dstCopyBytes);
         }
         const auto srcRowStride =
-            static_cast<std::size_t>(region.bufferRowLength == 0 ? region.width
-                                                                 : region.bufferRowLength) *
-            bytesPerPixel;
-        for (std::uint32_t row = 0; row < region.height; ++row) {
+            block.RowBytes(region.bufferRowLength == 0 ? region.width : region.bufferRowLength);
+        for (std::uint32_t row = 0; row < block.Rows(region.height); ++row) {
             std::memcpy(texture.storage.data() + dstOffset + row * dstRowStride,
                         srcStorage.data() + static_cast<std::size_t>(region.bufferOffset) +
                             row * srcRowStride,
@@ -1555,25 +1540,24 @@ class MockDevice final : public duct::rhi::Device {
                 "mock: CopyTextureToBuffer dst buffer must have TransferDst usage",
                 duct::ErrorSubsystem::Rendering);
         }
-        const std::size_t bytesPerPixel = MockTextureBytesPerPixel(texture.desc.format);
-        if (bytesPerPixel == 0) {
+        const auto block = duct::rhi::FormatBlockLayout(texture.desc.format);
+        if (block.bytesPerBlock == 0) {
             return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                            "mock: unsupported texture format",
                                            duct::ErrorSubsystem::Rendering);
         }
-        // v0 tightly-packed destination: row stride == width * bytesPerPixel, no row padding.
-        const auto rowCopyBytes = static_cast<std::size_t>(region.width) * bytesPerPixel;
-        const auto copySize = rowCopyBytes * static_cast<std::size_t>(region.height);
-        auto srcOffsetResult = MockTextureStorageOffset(texture.desc, region, bytesPerPixel);
+        // Tightly packed destination rows count storage blocks, including tail mips.
+        const auto rowCopyBytes = block.RowBytes(region.width);
+        const auto copySize = rowCopyBytes * block.Rows(region.height);
+        auto srcOffsetResult = MockTextureStorageOffset(texture.desc, region, block);
         if (srcOffsetResult.IsErr()) {
             return duct::Result<void>::Err(std::move(srcOffsetResult).TakeError());
         }
         const auto srcOffset = srcOffsetResult.Unwrap();
-        const auto srcRowStride = static_cast<std::size_t>(MockMipExtent(
-                                      texture.desc.width, region.subresource.mipLevel)) *
-                                  bytesPerPixel;
+        const auto srcRowStride =
+            block.RowBytes(MockMipExtent(texture.desc.width, region.subresource.mipLevel));
         const auto requiredSourceBytes =
-            (static_cast<std::size_t>(region.height) - 1U) * srcRowStride + rowCopyBytes;
+            (block.Rows(region.height) - 1U) * srcRowStride + rowCopyBytes;
         if (srcOffset > texture.storage.size() ||
             requiredSourceBytes > texture.storage.size() - srcOffset) {
             return duct::Result<void>::Err(
@@ -1588,7 +1572,7 @@ class MockDevice final : public duct::rhi::Device {
                                            duct::ErrorSubsystem::Rendering);
         }
         const auto dstRowStride = rowCopyBytes;
-        for (std::uint32_t row = 0; row < region.height; ++row) {
+        for (std::uint32_t row = 0; row < block.Rows(region.height); ++row) {
             std::memcpy(buffer.storage.data() + static_cast<std::size_t>(region.bufferOffset) +
                             row * dstRowStride,
                         texture.storage.data() + srcOffset + row * srcRowStride, dstRowStride);

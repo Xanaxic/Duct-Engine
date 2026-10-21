@@ -2,10 +2,10 @@
   "tool": "generate_brdf_lut.py",
   "tool_version": "brdf-lut-cpu-v1",
   "output": "resources/engine/brdf_lut.ducttex",
-  "output_sha256": "91c152b1fcdd81116179c39bce0732a116558e0ea66d2ab550b7476bbd484c73",
+  "output_sha256": "367011cd8c809533dd044547a76170b1d3914bb8ea95379cb53c3ecd8d1d1003",
   "format": {
     "magic": "DTEX",
-    "version": 2,
+    "version": 3,
     "texture_format": "R16G16_SFloat"
   },
   "parameters": {

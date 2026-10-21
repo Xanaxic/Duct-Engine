@@ -198,8 +198,8 @@ P1b 与 GPU 可读显示名：`6a68c0bc`，相关旧网格测试 fixture 修正�
 
 ### T1 — 纹理块压缩
 
-在 R3 前完成。RHI 两后端补 BC1 / BC3 / BC5 / BC7 / BC6H 格式与能力查询；导入按槽选择压缩格式
-（BaseColor BC7 sRGB、Normal BC5、ORM BC7、HDR 环境 BC6H）；编码器为新依赖，开工前报用户定。
+在完整 R3a 之后、R3b 之前完成（R3a → T1 → R3b → R3c）。RHI 两后端补 BC1 / BC3 / BC5 / BC7 / BC6H 格式与能力查询；导入按槽选择压缩格式
+（BaseColor BC7 sRGB、Normal BC5、ORM BC7、HDR 环境 BC6H）；编码器已批准 DirectXTex CPU-only，分片合同见 [T1 规格](batch-t1-texture-compression-spec.md)。
 动因：默认环境 `kiara_1_dawn.ductenv` 以 RGBA16F 存储约 68 MiB，每次重烘焙都进 Git 历史；
 T1 之前不重烘焙环境资源。
 

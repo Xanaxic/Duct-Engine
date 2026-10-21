@@ -74,6 +74,22 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
         return DXGI_FORMAT_D32_FLOAT;
     case Format::D16_UNorm:
         return DXGI_FORMAT_D16_UNORM;
+    case Format::BC1_UNorm:
+        return DXGI_FORMAT_BC1_UNORM;
+    case Format::BC1_SRGB:
+        return DXGI_FORMAT_BC1_UNORM_SRGB;
+    case Format::BC3_UNorm:
+        return DXGI_FORMAT_BC3_UNORM;
+    case Format::BC3_SRGB:
+        return DXGI_FORMAT_BC3_UNORM_SRGB;
+    case Format::BC5_UNorm:
+        return DXGI_FORMAT_BC5_UNORM;
+    case Format::BC7_UNorm:
+        return DXGI_FORMAT_BC7_UNORM;
+    case Format::BC7_SRGB:
+        return DXGI_FORMAT_BC7_UNORM_SRGB;
+    case Format::BC6H_UFloat:
+        return DXGI_FORMAT_BC6H_UF16;
     case Format::Undefined:
         break;
     }
@@ -98,37 +114,13 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
     return std::max(1u, baseExtent >> mipLevel);
 }
 
-[[nodiscard]] auto BytesPerTexel(Format format) noexcept -> std::uint64_t {
-    switch (format) {
-    case Format::B8G8R8A8_UNorm:
-    case Format::R8G8B8A8_UNorm:
-    case Format::B8G8R8A8_SRGB:
-    case Format::R8G8B8A8_SRGB:
-    case Format::R16G16_SFloat:
-    case Format::D32_SFloat:
-        return 4;
-    case Format::D16_UNorm:
-        return 2;
-    case Format::R16G16B16A16_SFloat:
-        return 8;
-    case Format::Undefined:
-        break;
-    }
-    return 0;
-}
-
 [[nodiscard]] auto ApproxTextureBytes(const TextureDesc& desc) noexcept -> std::uint64_t {
-    const std::uint64_t bytesPerTexel = BytesPerTexel(desc.format);
-    if (bytesPerTexel == 0) {
-        return 0;
-    }
-
+    const auto block = FormatBlockLayout(desc.format);
     std::uint64_t total = 0;
     for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
-        total += static_cast<std::uint64_t>(MipExtent(desc.width, mip)) *
-                 static_cast<std::uint64_t>(MipExtent(desc.height, mip)) *
-                 static_cast<std::uint64_t>(desc.depth) *
-                 static_cast<std::uint64_t>(desc.arrayLayers) * bytesPerTexel;
+        total += block.RowBytes(MipExtent(desc.width, mip)) *
+                 block.Rows(MipExtent(desc.height, mip)) * static_cast<std::uint64_t>(desc.depth) *
+                 static_cast<std::uint64_t>(desc.arrayLayers);
     }
     return total * static_cast<std::uint64_t>(desc.samples);
 }

@@ -33,6 +33,22 @@ namespace {
         return DXGI_FORMAT_D32_FLOAT;
     case Format::D16_UNorm:
         return DXGI_FORMAT_D16_UNORM;
+    case Format::BC1_UNorm:
+        return DXGI_FORMAT_BC1_UNORM;
+    case Format::BC1_SRGB:
+        return DXGI_FORMAT_BC1_UNORM_SRGB;
+    case Format::BC3_UNorm:
+        return DXGI_FORMAT_BC3_UNORM;
+    case Format::BC3_SRGB:
+        return DXGI_FORMAT_BC3_UNORM_SRGB;
+    case Format::BC5_UNorm:
+        return DXGI_FORMAT_BC5_UNORM;
+    case Format::BC7_UNorm:
+        return DXGI_FORMAT_BC7_UNORM;
+    case Format::BC7_SRGB:
+        return DXGI_FORMAT_BC7_UNORM_SRGB;
+    case Format::BC6H_UFloat:
+        return DXGI_FORMAT_BC6H_UF16;
     case Format::Undefined:
         break;
     }

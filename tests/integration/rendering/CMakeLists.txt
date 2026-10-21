@@ -1,4 +1,5 @@
 find_package(SDL3 CONFIG REQUIRED)
+find_package(directxtex CONFIG REQUIRED)
 
 if(DUCT_ENABLE_GPU_TESTS)
     set(DUCT_GPU_TEST_DISABLED 0)
@@ -25,7 +26,9 @@ endif()
 if(DUCT_RHI_ENABLE_D3D12)
     duct_add_gtest(duct_test_d3d12_resource_contract
         SOURCES test_rhi_resource_contract.cpp test_rhi_device_loss.cpp test_shadow_depth_pass.cpp
-        LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system duct_frame_graph
+            test_bc_texture_sampling.cpp ${PROJECT_SOURCE_DIR}/tests/shared/rendering/bc_texture_fixture.cpp
+        LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system
+            duct_frame_graph duct_gpu_runtime Microsoft::DirectXTex
         LABELS "integration;d3d12;gpu;window"
         PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}
     )
@@ -164,7 +167,9 @@ target_compile_definitions(duct_test_vulkan_hidden_multi_target_presentation PRI
 
 duct_add_gtest(duct_test_vulkan_resource_contract
     SOURCES test_rhi_resource_contract.cpp test_rhi_device_loss.cpp test_shadow_depth_pass.cpp
-    LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system duct_frame_graph
+            test_bc_texture_sampling.cpp ${PROJECT_SOURCE_DIR}/tests/shared/rendering/bc_texture_fixture.cpp
+    LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system
+            duct_frame_graph duct_gpu_runtime Microsoft::DirectXTex
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
@@ -488,5 +493,12 @@ foreach(target duct_test_forward_transparency duct_test_d3d12_forward_pipeline)
         target_compile_definitions(${target} PRIVATE
             DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"
         )
+    endif()
+endforeach()
+
+foreach(target duct_test_vulkan_resource_contract duct_test_d3d12_resource_contract)
+    if(TARGET ${target})
+        target_compile_definitions(${target} PRIVATE
+            DUCT_BC_SHADER_DIR="${PROJECT_SOURCE_DIR}/tests/data/rhi")
     endif()
 endforeach()

@@ -934,9 +934,11 @@ auto Device::Impl::CommandList::CopyBufferToTexture(BufferHandle src, std::uint6
     sourceLocation.pResource = source.get().resource.Get();
     sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     sourceLocation.PlacedFootprint.Offset = srcOffset;
-    sourceLocation.PlacedFootprint.Footprint = {destination.get().resource->GetDesc().Format,
-                                                dstRegion.width, dstRegion.height, 1,
-                                                srcRowPitchBytes};
+    const auto block = FormatBlockLayout(destination.get().info.format);
+    sourceLocation.PlacedFootprint.Footprint = {
+        destination.get().resource->GetDesc().Format,
+        static_cast<UINT>(block.RowBytes(dstRegion.width) / block.bytesPerBlock) * block.blockWidth,
+        static_cast<UINT>(block.Rows(dstRegion.height)) * block.blockHeight, 1, srcRowPitchBytes};
     D3D12_TEXTURE_COPY_LOCATION destinationLocation{};
     destinationLocation.pResource = destination.get().resource.Get();
     destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -1099,6 +1101,17 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
                                  duct::ErrorSubsystem::Rendering);
     }
 
+    const auto block = FormatBlockLayout(sourceInfo.format);
+    if (!block.IsRegionAligned(region.sourceOffsetX, region.sourceOffsetY, region.width,
+                               region.height, sourceWidth, sourceHeight) ||
+        !block.IsRegionAligned(region.destinationOffsetX, region.destinationOffsetY, region.width,
+                               region.height, destinationWidth, destinationHeight)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: region is not block aligned or at the mip edge",
+            duct::ErrorSubsystem::Rendering);
+    }
+
     D3D12_TEXTURE_COPY_LOCATION sourceLocation{};
     sourceLocation.pResource = sourceResource;
     sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -1111,12 +1124,16 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
     destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     destinationLocation.SubresourceIndex =
         SubresourceIndex(destinationRecord.desc, region.destinationSubresource);
+    // D3D12 copy boxes use physical block extents, not the logical tail-mip dimensions.
+    const auto copyWidth =
+        static_cast<UINT>(block.RowBytes(region.width) / block.bytesPerBlock) * block.blockWidth;
+    const auto copyHeight = static_cast<UINT>(block.Rows(region.height)) * block.blockHeight;
     const D3D12_BOX sourceBox{
         .left = region.sourceOffsetX,
         .top = region.sourceOffsetY,
         .front = 0,
-        .right = region.sourceOffsetX + region.width,
-        .bottom = region.sourceOffsetY + region.height,
+        .right = region.sourceOffsetX + copyWidth,
+        .bottom = region.sourceOffsetY + copyHeight,
         .back = 1,
     };
     commandList_.CopyTextureRegion(&destinationLocation, region.destinationOffsetX,

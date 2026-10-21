@@ -543,6 +543,10 @@ auto Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<Textur
                                           impl_->DeviceLostMessage("CreatePlacedTexture"),
                                           duct::ErrorSubsystem::Rendering);
     }
+    if (FormatBlockLayout(desc.texture.format).compressed) {
+        DUCT_TRY(ValidateTextureFormatSupport(desc.texture,
+                                              QueryTextureFormatSupport(desc.texture.format)));
+    }
     auto backingResult =
         impl_->registries_.backingBlocks.Lookup(desc.backingBlock, "CreatePlacedTexture");
     if (backingResult.IsErr()) {
@@ -1164,12 +1168,16 @@ auto Device::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
     dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     dstLocation.PlacedFootprint = footprint.footprint;
 
+    const auto block = FormatBlockLayout(srcRecord.desc.format);
+    const auto copyWidth =
+        static_cast<UINT>(block.RowBytes(region.width) / block.bytesPerBlock) * block.blockWidth;
+    const auto copyHeight = static_cast<UINT>(block.Rows(region.height)) * block.blockHeight;
     const D3D12_BOX srcBox{
         region.offsetX,
         region.offsetY,
         region.offsetZ,
-        region.offsetX + region.width,
-        region.offsetY + region.height,
+        region.offsetX + copyWidth,
+        region.offsetY + copyHeight,
         region.offsetZ + region.depth,
     };
     command.commandList->CopyTextureRegion(&dstLocation, 0, 0, 0, &srcLocation, &srcBox);
@@ -1192,6 +1200,10 @@ auto Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
                                           duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
+    if (FormatBlockLayout(desc.format).compressed) {
+        DUCT_TRY(ValidateTextureFormatSupport(desc, QueryTextureFormatSupport(desc.format)));
+    }
+
     auto createInfo = MakeTextureAllocationCreateInfo(desc);
     if (createInfo.IsErr()) {
         return Result<TextureHandle>::Err(std::move(createInfo).TakeError());

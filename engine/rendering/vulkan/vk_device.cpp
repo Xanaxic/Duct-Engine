@@ -168,6 +168,23 @@ auto Device::GetPreferredDepthFormat() const noexcept -> Format {
     return impl_ ? impl_->preferredDepthFormat_ : Format::Undefined;
 }
 
+auto Device::QueryTextureFormatSupport(Format format) const noexcept -> TextureFormatSupport {
+    if (!impl_ || ToVkFormat(format) == VK_FORMAT_UNDEFINED ||
+        (FormatBlockLayout(format).compressed &&
+         !impl_->featureProfile_.supportsTextureCompression))
+        return {};
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(impl_->physicalDevice_, ToVkFormat(format), &properties);
+    const auto flags = properties.optimalTilingFeatures;
+    VkImageFormatProperties cube{};
+    const auto result = vkGetPhysicalDeviceImageFormatProperties(
+        impl_->physicalDevice_, ToVkFormat(format), VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+        VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT, &cube);
+    return {(flags & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0,
+            (flags & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0,
+            result == VK_SUCCESS && cube.maxArrayLayers >= 6};
+}
+
 auto Device::IsDepthFormatSupported(Format format) const noexcept -> bool {
     if (!impl_ || impl_->physicalDevice_ == VK_NULL_HANDLE || !IsDepthFormat(format)) {
         return false;
@@ -377,6 +394,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     VkPhysicalDeviceFeatures deviceFeatures{};
     deviceFeatures.samplerAnisotropy = physicalInfo.features.samplerAnisotropy;
     deviceFeatures.fillModeNonSolid = physicalInfo.features.fillModeNonSolid;
+    deviceFeatures.textureCompressionBC = physicalInfo.features.textureCompressionBC;
 
 #if defined(VK_EXT_swapchain_maintenance1)
     VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT enabledPresentMaintenance{};
@@ -430,6 +448,8 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     }
     impl->device_ = logicalDevice;
     DUCT_TRY(impl->InitializeTimestampClock());
+    impl->featureProfile_.supportsTextureCompression =
+        deviceFeatures.textureCompressionBC == VK_TRUE;
     impl->featureProfile_.supportsWireframeFill = deviceFeatures.fillModeNonSolid == VK_TRUE;
     auto* implRaw = impl.get();
     auto resourceManagerInit = impl->resourceManager_.Init(ResourceManagerInitInfo{
@@ -818,6 +838,10 @@ auto Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<Textur
         return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                           duct::ErrorSubsystem::Rendering);
     }
+    if (FormatBlockLayout(desc.texture.format).compressed) {
+        DUCT_TRY(ValidateTextureFormatSupport(desc.texture,
+                                              QueryTextureFormatSupport(desc.texture.format)));
+    }
     return impl_->resourceManager_.CreatePlacedTexture(desc);
 }
 
@@ -1003,6 +1027,9 @@ auto Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
     if (!impl_) {
         return Result<TextureHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                           duct::ErrorSubsystem::Rendering);
+    }
+    if (FormatBlockLayout(desc.format).compressed) {
+        DUCT_TRY(ValidateTextureFormatSupport(desc, QueryTextureFormatSupport(desc.format)));
     }
     return impl_->resourceManager_.CreateTexture(desc);
 }

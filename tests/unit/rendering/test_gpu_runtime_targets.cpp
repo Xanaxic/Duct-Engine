@@ -2051,3 +2051,89 @@ TEST(GpuRuntimeContracts, ReadbackAbortReleasesOnlyUnsubmittedCapacityAndInvalid
 }
 
 } // namespace
+
+TEST(GpuRuntimeContracts, CompressedTailMipsUseOneBlockRowWithPaddedStaging) {
+    MockDevice device;
+    device.SetDeviceLimits(duct::rhi::DeviceLimits{.bufferCopyRowPitchAlignment = 256});
+    auto created = Runtime::Create(CreateDesc{.device = &device});
+    ASSERT_TRUE(created.IsOk());
+    auto& runtime = created.Unwrap();
+    for (std::uint32_t size : {1U, 2U, 4U}) {
+        auto layout = runtime.ValidateTextureUploadLayout(
+            {.format = duct::rhi::Format::BC7_UNorm, .width = size, .height = size});
+        ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+        EXPECT_EQ(layout.Unwrap().requiredBytes, 16U);
+        EXPECT_EQ(layout.Unwrap().copyRowPitch, 256U);
+        EXPECT_EQ(layout.Unwrap().copyRequiredBytes, 256U);
+    }
+}
+
+TEST(GpuRuntimeContracts, CompressedUploadPreflightChecksBlockOffsetsAndBufferRange) {
+    using namespace duct::rhi;
+    const TextureInfo texture{.width = 8,
+                              .height = 8,
+                              .depth = 1,
+                              .mipLevels = 4,
+                              .arrayLayers = 6,
+                              .format = Format::BC1_UNorm,
+                              .dimension = TextureDimension::TextureCube,
+                              .usage = TextureUsage::TransferDst};
+    BufferInfo source{
+        .size = 8, .usage = BufferUsage::TransferSrc, .memoryUsage = MemoryUsage::CpuToGpu};
+    TextureCopyRegion region{
+        .destinationSubresource = {.mipLevel = 3, .arrayLayer = 5}, .width = 1, .height = 1};
+    auto valid = ValidateBufferTextureUpload(source, 0, 8, texture, region, 4, 1);
+    ASSERT_TRUE(valid.IsOk()) << valid.GetError().Message();
+    EXPECT_EQ(valid.Unwrap(), 8U);
+    source.size = 7;
+    EXPECT_TRUE(ValidateBufferTextureUpload(source, 0, 8, texture, region, 4, 1).IsErr());
+    source.size = 64;
+    region.destinationSubresource.mipLevel = 0;
+    region.destinationOffsetX = 1;
+    region.width = region.height = 4;
+    EXPECT_TRUE(ValidateBufferTextureUpload(source, 0, 8, texture, region, 4, 1).IsErr());
+}
+
+TEST(GpuRuntimeContracts, MissingFormatCapabilityReportsAssetAndRequestedUsage) {
+    using namespace duct::rhi;
+    const TextureDesc texture{.width = 4,
+                              .height = 4,
+                              .format = Format::BC7_SRGB,
+                              .debugName = "Content/test/base_color.ducttex"};
+    auto missing = ValidateTextureFormatSupport(texture, {});
+    ASSERT_TRUE(missing.IsErr());
+    for (auto text : {"BC7_SRGB", "sampled", "Content/test/base_color.ducttex"})
+        EXPECT_NE(missing.GetError().Message().find(text), std::string_view::npos);
+    auto linear = ValidateTextureFormatSupport(texture, {true, false, true}, true);
+    ASSERT_TRUE(linear.IsErr());
+    EXPECT_NE(linear.GetError().Message().find("linear filter"), std::string_view::npos);
+    auto cube = texture;
+    cube.dimension = TextureDimension::TextureCube;
+    auto unsupported = ValidateTextureFormatSupport(cube, {true, true, false});
+    ASSERT_TRUE(unsupported.IsErr());
+    EXPECT_NE(unsupported.GetError().Message().find("cube"), std::string_view::npos);
+}
+
+TEST(GpuRuntimeContracts, CompressedTextureLedgerCountsBlocksAcrossFacesAndTailMips) {
+    using namespace duct::rhi;
+    MockDevice device;
+    auto created = Runtime::Create(CreateDesc{.device = &device});
+    ASSERT_TRUE(created.IsOk());
+    auto& runtime = created.Unwrap();
+    auto texture = runtime.CreateTexture(
+        TextureDesc{.width = 8,
+                    .height = 8,
+                    .mipLevels = 4,
+                    .arrayLayers = 6,
+                    .format = Format::BC1_UNorm,
+                    .dimension = TextureDimension::TextureCube,
+                    .usage = TextureUsage::Sampled | TextureUsage::TransferDst});
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    // Each face has four blocks in mip 0 and one in each of the three remaining mips.
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().committedRhiMirrorBytes,
+              6U * (4U + 1U + 1U + 1U) * 8U);
+    ASSERT_TRUE(duct::gpu_runtime::RetireAfterCompletedWork(runtime, texture.Unwrap(),
+                                                            "BC cube ledger test")
+                    .IsOk());
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().committedRhiMirrorBytes, 0U);
+}

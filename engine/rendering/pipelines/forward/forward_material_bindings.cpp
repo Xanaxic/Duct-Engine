@@ -3,6 +3,7 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/identity/guid.h"
 #include "engine/core/log/log.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
@@ -85,7 +86,9 @@ auto ResolveTexture(resource::AssetRegistry& assets, resource::Registry& resourc
                                                      upload);
     if (uploadResult.IsErr()) {
         return duct::PropagateError(std::move(uploadResult).TakeError(),
-                                    "Forward " + std::string(role) + " texture upload failed");
+                                    "Forward " + std::string(role) +
+                                        " texture upload failed for asset " +
+                                        core::FormatGuid(textureRef.assetId));
     }
     return Result<const render_residency::TextureRecord*>::Ok(&uploadResult.Unwrap().get());
 }

@@ -15,6 +15,10 @@
       "features": ["vulkan", "x11", "wayland"],
       "platform": "linux"
     },
+    {
+      "name": "directxtex",
+      "default-features": false
+    },
     "vulkan-headers",
     "vulkan-memory-allocator",
     {

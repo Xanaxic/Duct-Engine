@@ -1,11 +1,11 @@
 {
   "output": "resources/engine/scene_preview_0.ducttex",
-  "output_sha256": "15e94aeec399bcbe2cf6babbd20fcb72dcfe5048074fe4d97c2a3db4a49dc043",
+  "output_sha256": "aa17ce792ce24c5ee527d652b24bad3b0943b83e9e0980e92d6c48cb44ba8af5",
   "format": {
     "magic": "DTEX",
-    "version": 2
+    "version": 3
   },
-  "provenance": "historical preview fixture; no generator tool is tracked in this repository",
+  "provenance": "authored constant: 1x1 RGBA8 UNorm white (255,255,255,255)",
   "consumers": [
     "engine/application/application.cpp (built-in asset registration for the scene mode)",
     "tests/shared/rendering/preview_sample_scene.h"

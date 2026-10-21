@@ -147,6 +147,22 @@ static_assert(alignof(EnvironmentUniforms) == 16);
         return Result<rhi::Format>::Ok(rhi::Format::R16G16B16A16_SFloat);
     case resource::TextureFormat::R16G16_SFloat:
         return Result<rhi::Format>::Ok(rhi::Format::R16G16_SFloat);
+    case resource::TextureFormat::BC1_UNorm:
+        return Result<rhi::Format>::Ok(rhi::Format::BC1_UNorm);
+    case resource::TextureFormat::BC1_SRGB:
+        return Result<rhi::Format>::Ok(rhi::Format::BC1_SRGB);
+    case resource::TextureFormat::BC3_UNorm:
+        return Result<rhi::Format>::Ok(rhi::Format::BC3_UNorm);
+    case resource::TextureFormat::BC3_SRGB:
+        return Result<rhi::Format>::Ok(rhi::Format::BC3_SRGB);
+    case resource::TextureFormat::BC5_UNorm:
+        return Result<rhi::Format>::Ok(rhi::Format::BC5_UNorm);
+    case resource::TextureFormat::BC7_UNorm:
+        return Result<rhi::Format>::Ok(rhi::Format::BC7_UNorm);
+    case resource::TextureFormat::BC7_SRGB:
+        return Result<rhi::Format>::Ok(rhi::Format::BC7_SRGB);
+    case resource::TextureFormat::BC6H_UFloat:
+        return Result<rhi::Format>::Ok(rhi::Format::BC6H_UFloat);
     case resource::TextureFormat::Unknown:
         break;
     }
@@ -810,6 +826,11 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
     const std::string debugNameStorage{debugName};
     desc.debugName = debugNameStorage.c_str();
 
+    const auto block = rhi::FormatBlockLayout(desc.format);
+    if (block.compressed) {
+        DUCT_TRY(rhi::ValidateTextureFormatSupport(
+            desc, device_->QueryTextureFormatSupport(desc.format), true));
+    }
     auto textureResult = gpuRuntime_->CreateTexture(desc);
     if (textureResult.IsErr()) {
         return Result<TextureRecord>::Err(std::move(textureResult).TakeError());
@@ -826,6 +847,10 @@ auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> ha
     record.mipLevels = desc.mipLevels;
     record.arrayLayers = desc.arrayLayers;
     record.residentByteSize = texture.GetData().size();
+    record.compression = {.profile = block.compressed
+                                         ? rhi::TextureCompressionProfile::BC
+                                         : rhi::TextureCompressionProfile::Uncompressed,
+                          .blockLayout = block};
 
     for (std::uint32_t level = 0; level < record.mipLevels; ++level) {
         gpu_runtime::TextureUploadRequest upload;

@@ -120,6 +120,22 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::ui
         return VK_FORMAT_D32_SFLOAT;
     case Format::D16_UNorm:
         return VK_FORMAT_D16_UNORM;
+    case Format::BC1_UNorm:
+        return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    case Format::BC1_SRGB:
+        return VK_FORMAT_BC1_RGBA_SRGB_BLOCK;
+    case Format::BC3_UNorm:
+        return VK_FORMAT_BC3_UNORM_BLOCK;
+    case Format::BC3_SRGB:
+        return VK_FORMAT_BC3_SRGB_BLOCK;
+    case Format::BC5_UNorm:
+        return VK_FORMAT_BC5_UNORM_BLOCK;
+    case Format::BC7_UNorm:
+        return VK_FORMAT_BC7_UNORM_BLOCK;
+    case Format::BC7_SRGB:
+        return VK_FORMAT_BC7_SRGB_BLOCK;
+    case Format::BC6H_UFloat:
+        return VK_FORMAT_BC6H_UFLOAT_BLOCK;
     case Format::Undefined:
         break;
     }

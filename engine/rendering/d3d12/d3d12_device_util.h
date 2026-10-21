@@ -12,28 +12,13 @@
 
 namespace duct::rhi::d3d12::device_detail {
 
-[[nodiscard]] inline auto CopyBytesPerPixel(Format format) -> Result<std::uint32_t> {
-    switch (format) {
-    case Format::B8G8R8A8_UNorm:
-    case Format::R8G8B8A8_UNorm:
-    case Format::B8G8R8A8_SRGB:
-    case Format::R8G8B8A8_SRGB:
-    case Format::R16G16_SFloat:
-        return Result<std::uint32_t>::Ok(4);
-    case Format::R16G16B16A16_SFloat:
-        return Result<std::uint32_t>::Ok(8);
-    case Format::D32_SFloat:
-    case Format::D16_UNorm:
-        return Result<std::uint32_t>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 texture copy supports color formats only; depth upload/readback requires a "
-            "depth-specific copy contract",
-            duct::ErrorSubsystem::Rendering);
-    case Format::Undefined:
-        break;
+[[nodiscard]] inline auto CopyBytesPerBlock(Format format) -> Result<std::uint32_t> {
+    const auto block = FormatBlockLayout(format);
+    if (block.bytesPerBlock != 0 && !IsDepthFormat(format)) {
+        return Result<std::uint32_t>::Ok(block.bytesPerBlock);
     }
     return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                      "D3D12 texture copy format is unsupported",
+                                      "Texture copy requires a supported color format",
                                       duct::ErrorSubsystem::Rendering);
 }
 
@@ -90,7 +75,15 @@ namespace duct::rhi::d3d12::device_detail {
                                               ": region height exceeds texture bounds",
                                           duct::ErrorSubsystem::Rendering);
     }
-    return CopyBytesPerPixel(texture.format);
+    const auto block = FormatBlockLayout(texture.format);
+    if (!block.IsRegionAligned(region.offsetX, region.offsetY, region.width, region.height,
+                               mipWidth, mipHeight) ||
+        (region.bufferRowLength != 0 && region.bufferRowLength % block.blockWidth != 0)) {
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData, std::string(operation) + ": copy region is not block aligned",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return CopyBytesPerBlock(texture.format);
 }
 
 [[nodiscard]] inline auto SubresourceIndex(const TextureDesc& texture,

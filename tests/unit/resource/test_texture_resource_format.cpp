@@ -327,3 +327,60 @@ TEST(TextureResourceFormat, WriteRejectsDefaultTexture) {
 }
 
 } // namespace
+
+class CompressedTextureFormat : public testing::TestWithParam<duct::resource::TextureFormat> {};
+
+TEST_P(CompressedTextureFormat, RoundTripKeepsCompleteBlocksForBothTailMips) {
+    using namespace duct::resource;
+    const auto format = GetParam();
+    const std::size_t blockBytes =
+        (format == TextureFormat::BC1_UNorm || format == TextureFormat::BC1_SRGB) ? 8 : 16;
+    std::vector<std::byte> pixels(blockBytes * 3);
+    for (std::size_t i = 0; i < pixels.size(); ++i)
+        pixels[i] = std::byte(i);
+    TextureResource texture(4, 4, format, pixels, 3);
+    EXPECT_EQ(texture.GetBytesPerPixel(), 0U);
+    for (std::uint32_t level = 0; level < 3; ++level) {
+        const auto mip = texture.GetMipData(level);
+        ASSERT_EQ(mip.size(), blockBytes) << "mip=" << level;
+        EXPECT_EQ(mip.front(), pixels[level * blockBytes]) << "mip=" << level;
+    }
+    auto bytes = WriteTextureToBytes(texture);
+    ASSERT_TRUE(bytes.IsOk()) << bytes.GetError().Message();
+    EXPECT_EQ(bytes.Unwrap()[4], std::byte{3});
+    auto decoded = Traits<TextureResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(decoded.IsOk()) << decoded.GetError().Message();
+    EXPECT_EQ(decoded.Unwrap().GetFormat(), format);
+    EXPECT_EQ(std::vector<std::byte>(decoded.Unwrap().GetData().begin(),
+                                     decoded.Unwrap().GetData().end()),
+              pixels);
+}
+
+INSTANTIATE_TEST_SUITE_P(BlockFormats, CompressedTextureFormat,
+                         testing::Values(duct::resource::TextureFormat::BC1_UNorm,
+                                         duct::resource::TextureFormat::BC1_SRGB,
+                                         duct::resource::TextureFormat::BC3_UNorm,
+                                         duct::resource::TextureFormat::BC3_SRGB,
+                                         duct::resource::TextureFormat::BC5_UNorm,
+                                         duct::resource::TextureFormat::BC7_UNorm,
+                                         duct::resource::TextureFormat::BC7_SRGB,
+                                         duct::resource::TextureFormat::BC6H_UFloat));
+
+TEST(TextureResourceFormat, VersionTwoRequiresRegeneration) {
+    auto bytes = MakeValidBytes();
+    bytes[4] = std::byte{2};
+    auto result = duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(bytes);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(result.GetError().Message().find("reimport"), std::string_view::npos);
+}
+
+TEST(TextureResourceFormat, TruncatedCompressedTailIsRejected) {
+    using namespace duct::resource;
+    TextureResource texture(4, 4, TextureFormat::BC7_UNorm, std::vector<std::byte>(48), 3);
+    auto bytes = WriteTextureToBytes(texture);
+    ASSERT_TRUE(bytes.IsOk());
+    bytes.Unwrap().pop_back();
+    auto result = Traits<TextureResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}

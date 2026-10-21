@@ -435,3 +435,23 @@ TEST(RhiShaderPipeline, DepthAttachmentFormatColorFormatFails) {
 }
 
 } // namespace
+
+TEST(RhiShaderPipeline, CompressedFormatsCannotBeRenderTargets) {
+    using namespace duct::rhi;
+    for (auto format :
+         {Format::BC1_UNorm, Format::BC1_SRGB, Format::BC3_UNorm, Format::BC3_SRGB,
+          Format::BC5_UNorm, Format::BC7_UNorm, Format::BC7_SRGB, Format::BC6H_UFloat}) {
+        GraphicsPipelineDesc pipeline{.vertexShader = ShaderHandle(0, 0),
+                                      .fragmentShader = ShaderHandle(1, 0),
+                                      .pipelineLayout = PipelineHandle(0, 0),
+                                      .colorAttachmentFormat = format};
+        EXPECT_TRUE(Validate(pipeline).IsErr()) << FormatName(format);
+        TextureDesc texture{
+            .width = 4, .height = 4, .format = format, .usage = TextureUsage::ColorAttachment};
+        EXPECT_TRUE(Validate(texture).IsErr()) << FormatName(format);
+        texture.usage = TextureUsage::Sampled | TextureUsage::TransferDst;
+        EXPECT_TRUE(Validate(texture).IsOk()) << FormatName(format);
+        texture.width = 3;
+        EXPECT_TRUE(Validate(texture).IsErr()) << FormatName(format);
+    }
+}

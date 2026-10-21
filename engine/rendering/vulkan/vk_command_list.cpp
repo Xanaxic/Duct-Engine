@@ -683,7 +683,8 @@ auto CommandList::CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
     DUCT_TRY_ASSIGN(auto destination, device_.GetTexture(dst));
     VkBufferImageCopy copy{};
     copy.bufferOffset = srcOffset;
-    copy.bufferRowLength = srcRowPitchBytes / texelBytes;
+    copy.bufferRowLength =
+        srcRowPitchBytes / texelBytes * FormatBlockLayout(destinationInfo.format).blockWidth;
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, dstRegion.destinationSubresource.mipLevel,
                              dstRegion.destinationSubresource.arrayLayer, 1};
     copy.imageOffset = {static_cast<std::int32_t>(dstRegion.destinationOffsetX),
@@ -718,7 +719,8 @@ auto CommandList::CopyTextureToBuffer(TextureHandle src, BufferHandle dst, std::
     DUCT_TRY_ASSIGN(auto source, device_.GetTexture(src));
     DUCT_TRY_ASSIGN(auto destination, device_.GetBuffer(dst));
     VkBufferImageCopy region{};
-    region.bufferRowLength = rowPitch / texelBytes;
+    region.bufferRowLength =
+        rowPitch / texelBytes * FormatBlockLayout(sourceInfo.format).blockWidth;
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.imageExtent = {sourceInfo.width, sourceInfo.height, 1};
     vkCmdCopyImageToBuffer(commandBuffer_, source.get().GetVkImage(), *layout,
@@ -876,6 +878,17 @@ auto CommandList::CopyTextureRegion(const RenderingAttachmentTarget& source,
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureRegion: region exceeds a 2D texture subresource",
                                  duct::ErrorSubsystem::Rendering);
+    }
+
+    const auto block = FormatBlockLayout(sourceInfo.format);
+    if (!block.IsRegionAligned(region.sourceOffsetX, region.sourceOffsetY, region.width,
+                               region.height, sourceWidth, sourceHeight) ||
+        !block.IsRegionAligned(region.destinationOffsetX, region.destinationOffsetY, region.width,
+                               region.height, destinationWidth, destinationHeight)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "CopyTextureRegion: region is not block aligned or at the mip edge",
+            duct::ErrorSubsystem::Rendering);
     }
 
     VkImageCopy2 copy{};

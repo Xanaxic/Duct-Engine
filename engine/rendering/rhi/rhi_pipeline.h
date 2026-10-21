@@ -208,6 +208,11 @@ struct GraphicsPipelineDesc {
                                  "format",
                                  duct::ErrorSubsystem::Rendering);
     }
+    if (FormatBlockLayout(desc.colorAttachmentFormat).compressed) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "GraphicsPipelineDesc: BC color attachments are unsupported",
+                                 duct::ErrorSubsystem::Rendering);
+    }
     for (const auto& vb : desc.vertexBuffers) {
         auto vbResult = Validate(vb);
         if (vbResult.IsErr())

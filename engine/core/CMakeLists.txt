@@ -4,6 +4,7 @@ add_library(duct_core STATIC
     identity/generational_pool.h
     identity/project_id.h
     identity/typed_guid.h
+    image/texture_block_layout.h
     core.cpp
     core.h
     identity/entity_handle.h
@@ -145,6 +146,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     identity/generational_pool.h
     identity/project_id.h
     identity/typed_guid.h
+    image/texture_block_layout.h
     core.cpp
     core.h
     identity/entity_handle.h
