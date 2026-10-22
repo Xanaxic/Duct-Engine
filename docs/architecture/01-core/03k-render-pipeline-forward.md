@@ -67,16 +67,14 @@ No new binding or bind group is introduced.
 
 ## Indirect lighting query and views
 
-GLSL/HLSL share `shaders/common/indirect_lighting.inc`: the query returns linear irradiance E,
-pre-BRDF specular radiance, global diffuse coverage/source (0=None, 1=GlobalEnvironment), and
-independent specularSource in local profiles (0=None, 1=GlobalEnvironment, 2=LocalReflection,
-3=GlobalAndLocalReflection). Global-only profiles retain the original query signature/result,
-where source identifies both E and specular. Coverage comes
-from environment availability, never RGB brightness; a valid black environment replaces constant
-ambient. With no environment, the existing explicit constant ambient fallback remains.
-The consumer uses `kD * (E * albedo / pi) + prefiltered * splitSumBRDF`; coverage/source do not
-depend on the receiving material or its AO.
-AO multiplies indirect only; direct and emissive remain separate.
+GLSL/HLSL share `shaders/common/indirect_lighting.inc`. The query selects diffuse E from the
+valid volume containing the shading point, otherwise from global irradiance. Coverage expresses
+availability, not RGB brightness: valid black E replaces constant ambient. With neither volume nor
+global diffuse, the existing constant ambient fallback remains. GI capture returns zero indirect
+specular; ordinary local-reflection profiles retain their existing cube selection/parallax path,
+and other profiles use global prefilter. The consumer evaluates the receiver Fresnel/BRDF once
+and calls ComposeIndirectLighting once; AO multiplies the combined indirect contribution only.
+Direct and emissive remain separate.
 
 `FrameUniforms.environmentFlags.x` remains IBL availability; `.y` carries the per-view
 `render::IndirectLightingView` (0 Normal, 1 IndirectOff, 2 IndirectOnly, 3 AOOnly). The ABI remains
@@ -85,7 +83,8 @@ retaining emissive and the independently rendered sky. AOOnly writes the materia
 then bypasses exposure and ACES in the per-view PostChain display pass: AO=1 is white.
 IndirectOff and IndirectOnly retain the normal display transform. Tonemap parameters contain
 float exposure and uint applyDisplayTransform (8 bytes); Normal defaults to the existing transform.
-The global-only path requires no additional textures, descriptor limits or probe selection. `standard_pbr` and
+All eight forward profiles share the fixed Frame atlas bindings below; no local-reflection
+selection is performed without Ready reflection candidates. `standard_pbr` and
 `shadowed` compile the Normal expression without diagnostic branches. The fragment variants
 `indirect_debug` / `shadowed_indirect_debug` share the same query, layouts and vertex modules;
 GeometryPass lazily creates their modules/PSOs only when a diagnostic view is prepared. Its PSO
@@ -132,20 +131,20 @@ available specular sources; overflow limits selection rather than rejecting auth
 changing another view. No-candidate views emit no new diagnostic row, avoiding per-frame
 allocation/copy costs on the global-only path. With no candidates, geometry also skips probe
 bounds/mask computation. Geometry computes each draw's intersecting slot mask from world bounds.
-Global-only query specialization and its existing SPIR-V/DXIL artifacts remain unchanged;
-no-probe and NotBaked readbacks match the pre-local-profile output pixel for pixel.
+Without a GI volume, its uniform counts are zero and the query skips atlas sampling.
+No-probe and NotBaked views preserve the global-lighting and constant-ambient semantics.
 
-The pipeline owns a creation-time Library value snapshot for deferred local-reflection and
-irradiance-capture profiles; the Application creation Library need not outlive Create. Once both
-geometry consumers have copied their packages, the snapshot is released; Shutdown also releases
-unused creation input.
+The pipeline owns a creation-time Library value snapshot for the deferred local-reflection
+profile; the Application creation Library need not outlive Create. Once local geometry has copied
+its packages, the snapshot is released; Shutdown also releases unused creation input.
 Lit views with Ready probes lazily use the `local_reflections` shader/layout profile (plus
 shadowed/indirect_debug combinations). The original Environment group gains eight individually
 named cube bindings 5–12; binding 0 extends the existing UBO to 400 bytes. Frame remains 192 bytes,
-model push remains 64 bytes, and no bind group is added. The shadowed profile requires 21 fragment
-samplers/images and 56 D3D12 root DWORDs. Actual Vulkan limits and D3D12 binding tier populate the
-RHI limits; profile admission runs only when local reflections are enabled. No-probe/NotBaked and
-Wireframe views keep their original layouts and admission requirements.
+model push remains 64 bytes, and no bind group is added. With both GI atlases, the shadowed local
+profile requires 23 fragment samplers/images. Root-signature admission retains the RHI's 64-DWORD limit. Actual Vulkan limits and D3D12 binding tier populate the
+RHI limits; profile admission runs only when local reflections are enabled. No-probe/NotBaked Lit
+views use the global-lighting variants. Wireframe uses a Frame[0]-only layout and bind group and
+does not prepare environment or atlas textures.
 
 At the acquired, retired frame slot, Environment updates each view/draw-mask binding's UBO and
 descriptors. Cubes remain residency-owned; bindings retire with their output's submission token.
@@ -381,22 +380,30 @@ failure only after successful rollback, allowing the editor to abort the unsubmi
 bake without relabelling unrelated scene or device/cleanup errors. Capture/readback scheduling belongs to render runtime; progressive
 CPU work, stale checks, preview replacement and final asset transactions belong to editor-app.
 
-### Irradiance capture feedback
+### Irradiance volume consumption and capture
 
-The `irradiance` / `shadowed_irradiance` packages serve HDR capture feedback. The original 192-byte
-Frame UBO is unchanged; the capture Frame group additionally binds a 48-byte volume UBO and two
-2D atlases. RenderResidency owns RGBA16F energy/validity and RG16F distance upload, rollback,
-eviction and retirement. MaterialBindings owns per-acquired-frame-slot uniforms and bind groups.
-No texture-array, MRT, depth readback or extra RHI capability is introduced.
+All eight standard/shadowed/local-reflection/indirect-debug packages use the same GI source.
+Frame binding 0 remains the 192-byte Frame UBO; binding 1 is IrradianceVolumeUniforms (48 bytes),
+bindings 2/3 are the RGBA16F energy/validity and RG16F distance atlases. Zero grid counts disable
+sampling. With no volume, RenderResidency supplies 1×1 inert atlases through its existing explicit
+texture cache/transaction/retirement mechanism. MaterialBindings owns the sampler and per-acquired-
+frame-slot UBOs/bind groups. Wireframe reads only Frame[0] through its dedicated binding layout;
+it does not allocate fallback atlases or a GI UBO. Lit views, including sky-only views without
+an active camera, retain the complete forward Frame ABI.
 
-GI capture uses cull-none pipelines and preserves normal RGB blending for BLEND materials. Opaque
-and MASK fragments write signed radial distance to alpha; double-sided materials always use a
-positive sign. BLEND fragments keep their opacity output for RGB blending, while independent
-alpha factors Zero/One preserve the opaque/background distance. Sky and clear alpha are +65504.
-The GI fragment variant disables indirect specular, retains direct/emissive/sky, samples only the
-previous complete round inside the volume, and retains global irradiance outside it. Reflection
-capture can use the final GI diffuse without changing its alpha, culling or specular behavior.
+RenderSceneSource resolves the authored volume reference using the same loaded-resource policy
+as reflections; broken explicit references remain errors. A valid single author volume can use
+the editor's complete offered snapshot; otherwise the published reference is used. Outdated data
+continues to display until replaced, following the reflection bake owner. Invalid author grids
+or multiple volumes contribute no GI. Published atlas bounds/grid belong to that baked snapshot.
+Editor Scene views and Play worlds pass through this shared source. SceneRenderPathAdapter also
+uses it; the runtime executable still does not open an author Scene at launch, so this batch does
+not add a separate startup Scene loader for either reflection or GI assets.
 
-Current admission applies GI shading to capture views only. Ordinary views can upload the offered
-whole snapshot but retain their existing geometry/local-reflection profile; authored/runtime GI
-selection and main-view shading are the following consumer integration step.
+GI capture uses the standard/shadowed shaders with cull-none pipeline states. Frame flags.z alone
+controls indirect-specular suppression and signed radial alpha; neither depends on the debug
+macro. OPAQUE/MASK write signed radial distance, double-sided surfaces positive, sky/clear +65504.
+BLEND keeps opacity for RGB blending while alpha factors Zero/One preserve the underlying distance.
+The previous complete E is sampled inside; global irradiance remains outside. Reflection capture
+uses final GI diffuse with its ordinary alpha/culling/specular behavior. No GI-specific shader
+variant, extra bind group, depth readback or new RHI capability is required.

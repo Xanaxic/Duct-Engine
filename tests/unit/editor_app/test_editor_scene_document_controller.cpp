@@ -18,9 +18,11 @@
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
@@ -1295,6 +1297,39 @@ TEST(EditorDocumentController, AcquireSceneResourcesLoadsMeshMaterialAndTextures
     EXPECT_TRUE(
         duct::scene_renderer::FindLoadedResourceRef(textureRef, box.assets, box.resources).IsOk());
     EXPECT_EQ(box.resources.GetHeldRefCountTotal(), before + 3);
+}
+
+TEST(EditorDocumentController, AcquireSceneResourcesKeepsEnvironmentUntilSceneReplacement) {
+    using namespace duct;
+    editor::test_support::BoxResourceHarness box;
+    ASSERT_TRUE(box.Initialize().IsOk());
+    ControllerHarness harness;
+    const auto entity = harness.sceneWorld.CreateEntity().Unwrap();
+    auto& environment =
+        harness.world.AddComponent<scene::EnvironmentComponent>(entity).Unwrap().get();
+    environment.environment.assetId = scene_renderer::kDefaultEnvironmentAssetId;
+    ASSERT_TRUE(
+        box.resources
+            .FindLoaded<resource::EnvironmentResource>(scene_renderer::kDefaultEnvironmentVfsPath)
+            .IsErr());
+    const auto before = box.resources.GetHeldRefCountTotal();
+    auto controller = InitializeResourceController(harness, box);
+
+    controller.AcquireSceneResources(harness.sceneWorld);
+    auto loaded =
+        scene_renderer::FindLoadedResourceRef(environment.environment, box.assets, box.resources);
+    ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
+    const auto handle = loaded.Unwrap();
+    EXPECT_EQ(box.resources.GetHeldRefCountTotal(), before + 1);
+    controller.AcquireSceneResources(harness.sceneWorld);
+    EXPECT_TRUE(box.resources.IsValid(handle));
+    EXPECT_EQ(box.resources.GetHeldRefCountTotal(), before + 1);
+
+    ecs::World emptyWorld;
+    scene::World emptyScene(emptyWorld);
+    controller.AcquireSceneResources(emptyScene);
+    EXPECT_FALSE(box.resources.IsValid(handle));
+    EXPECT_EQ(box.resources.GetHeldRefCountTotal(), before);
 }
 
 TEST(EditorDocumentController, AcquireSceneResourcesSkipsMissingAssetWithoutFailing) {

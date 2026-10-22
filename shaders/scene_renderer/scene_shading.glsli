@@ -117,6 +117,8 @@ vec3 SampleReflectionProbe(int slot, vec3 ray, float lod) {
 #define DUCT_PROBE_SAMPLE(slot, ray, lod) SampleReflectionProbe(slot, ray, lod)
 #endif
 
+#include "irradiance_volume.glsli"
+
 #define DUCT_INDIRECT_FLOAT3 vec3
 #define DUCT_INDIRECT_IRRADIANCE(n) texture(irradianceCubemap, n).rgb
 #define DUCT_INDIRECT_SPECULAR(r, lod) textureLod(prefilterCubemap, r, lod).rgb
@@ -126,9 +128,6 @@ vec3 SampleReflectionProbe(int slot, vec3 ray, float lod) {
 #include "shadow_sampling.glsli"
 #endif
 
-#ifdef DUCT_IRRADIANCE_VOLUME
-#include "irradiance_volume.glsli"
-#endif
 
 void main() {
     vec4 albedoSample = texture(albedoTexture, TransformUv(0));
@@ -200,61 +199,31 @@ void main() {
     vec3 ambient = albedo * ambientStrength;
     // Interpolated/normal-mapped normals can face past the view at grazing angles.
     // Keep IBL active there; switching to flat ambient introduces a black seam.
-    if (frame.environmentFlags.x != 0u) {
+    bool volumeDiffuse = IsInsideIrradianceVolume(vWorldPosition);
+    if (frame.environmentFlags.x != 0u || volumeDiffuse) {
         vec3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
-        vec3 kS = f;
-        vec3 kD = (vec3(1.0) - kS) * (1.0 - metallic);
-
+        vec3 kD = (vec3(1.0) - f) * (1.0 - metallic);
         IndirectLightingSample indirect = QueryIndirectLighting(
-            #ifdef DUCT_LOCAL_REFLECTIONS
-            vWorldPosition,
-#endif
-            normal, reflect(-viewDir, normal), roughness, environmentData.params.x, true);
-        vec3 irradiance = indirect.irradiance;
-        vec3 diffuse = irradiance * albedo / kPi;
-
-        vec3 prefiltered = indirect.specularRadiance;
+            vWorldPosition, normal, reflect(-viewDir, normal), viewDir, roughness,
+            environmentData.params.x, frame.environmentFlags.x != 0u,
+            frame.environmentFlags.z != 0u);
         vec2 brdf = texture(brdfLutTexture, vec2(nDotV, roughness)).rg;
-        vec3 specular = prefiltered * (f * brdf.x + brdf.y);
-
-#ifdef DUCT_LOCAL_REFLECTIONS
-        ambient = DUCT_PROBE_GLOBAL_AVAILABLE ? kD * diffuse + specular : albedo * ambientStrength + specular;
-#else
-        ambient = kD * diffuse + specular;
-#endif
+        vec3 specular = indirect.specularRadiance * (f * brdf.x + brdf.y);
+        ambient = indirect.coverage > 0.0
+                    ? kD * indirect.irradiance * albedo / kPi
+                    : albedo * ambientStrength;
+        ambient += specular;
     }
 
-#ifdef DUCT_IRRADIANCE_VOLUME
-    if (frame.environmentFlags.z != 0u) {
-        // GI transports diffuse only; direct specular above remains part of captured radiance.
-        if (frame.environmentFlags.x != 0u) {
-            vec3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
-            vec3 globalE = texture(irradianceCubemap, normal).rgb;
-            ambient = (vec3(1.0) - f) * (1.0 - metallic) * globalE * albedo / kPi;
-        }
-    }
-    if (IsInsideIrradianceVolume(vWorldPosition)) {
-        vec3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
-        vec3 e = SampleIrradianceVolume(vWorldPosition, normal, viewDir);
-        vec3 specular = vec3(0);
-        if (frame.environmentFlags.z == 0u && frame.environmentFlags.x != 0u) {
-            vec2 brdf = texture(brdfLutTexture, vec2(nDotV, roughness)).rg;
-            specular = textureLod(prefilterCubemap, reflect(-viewDir, normal), roughness * environmentData.params.x).rgb * (f * brdf.x + brdf.y);
-        }
-        ambient = (vec3(1.0) - f) * (1.0 - metallic) * e * albedo / kPi + specular;
-    }
-#endif
     float occlusion = mix(1.0, texture(occlusionTexture, TransformUv(4)).r, material.metallicRoughnessPadding.z);
     #ifdef DUCT_CSM
     direct *= SampleShadowCSM(vWorldPosition, geometricNormal, lightDir);
 #endif
     vec3 color = ComposeIndirectLighting(ambient, occlusion, direct, emissive,
                                         frame.environmentFlags.y);
-#ifdef DUCT_IRRADIANCE_VOLUME
     if (frame.environmentFlags.z != 0u && material.alphaParams.y < 1.5) {
         float sign = gl_FrontFacing || material.alphaParams.z > 0.5 ? 1.0 : -1.0;
         alpha = sign * length(vWorldPosition - frame.cameraPosition.xyz);
     }
-#endif
     outColor = vec4(max(color, vec3(0.0)), alpha);
 }

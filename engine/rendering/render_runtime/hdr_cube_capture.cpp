@@ -59,13 +59,6 @@ auto HdrCubeCapture::Create(gpu_runtime::Runtime& gpu, Instance& renderer,
     return Result<std::unique_ptr<HdrCubeCapture>>::Ok(std::move(result));
 }
 
-auto HdrCubeCapture::NextView() const -> Result<std::optional<CubeCaptureView>> {
-    if (cancelled_ || next_ == positions_.size() * 6 || !planned_.empty())
-        return Result<std::optional<CubeCaptureView>>::Ok(std::nullopt);
-    DUCT_TRY_ASSIGN(auto view, MakeView(next_));
-    return Result<std::optional<CubeCaptureView>>::Ok(std::move(view));
-}
-
 auto HdrCubeCapture::NextViews() const -> Result<std::vector<CubeCaptureView>> {
     std::vector<CubeCaptureView> views;
     // A streaming batch never outruns its pending readbacks. Ordinary single-face reflection

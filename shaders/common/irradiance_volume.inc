@@ -18,7 +18,7 @@
 #undef DUCT_OCT_EPSILON
 
 bool IsInsideIrradianceVolume(DUCT_GI_FLOAT3 p) {
-    return DUCT_GI_INSIDE(p);
+    return DUCT_GI_COUNTS.x > 0u && DUCT_GI_INSIDE(p);
 }
 
 DUCT_GI_FLOAT3 SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,

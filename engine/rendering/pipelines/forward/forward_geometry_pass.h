@@ -92,15 +92,15 @@ void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBo
 
 class GeometryPass final {
   public:
-    static auto Create(rhi::Device& device, const shader::Package& vertexPackage,
-                       const shader::Package& fragmentPackage,
-                       rhi::BindGroupLayoutHandle frameLayout,
-                       rhi::BindGroupLayoutHandle materialLayout,
-                       rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
-                       rhi::Format depthFormat,
-                       std::span<const shader::PushConstantRange> pushConstants,
-                       const shader::Library& shaderLibrary, bool localReflections = false,
-                       bool irradianceVolume = false) -> Result<std::unique_ptr<GeometryPass>>;
+    static auto
+    Create(rhi::Device& device, const shader::Package& vertexPackage,
+           const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
+           rhi::BindGroupLayoutHandle wireframeFrameLayout,
+           rhi::BindGroupLayoutHandle materialLayout, rhi::BindGroupLayoutHandle environmentLayout,
+           rhi::Format colorFormat, rhi::Format depthFormat,
+           std::span<const shader::PushConstantRange> pushConstants,
+           const shader::Library& shaderLibrary, bool localReflections = false)
+        -> Result<std::unique_ptr<GeometryPass>>;
 
     ~GeometryPass();
 

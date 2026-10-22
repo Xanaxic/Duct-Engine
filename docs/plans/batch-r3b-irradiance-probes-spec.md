@@ -1,6 +1,6 @@
 # R3b 光照探针（Irradiance Volume）实施规格
 
-状态（2026-10-22）：片 1 已验收并提交 `d81ab8a6`；片 2 已实现，构建及相关自动回归通过，未提交，等待用户验收；未开始片 3。
+状态（2026-10-23）：片 1 已验收并提交 `d81ab8a6`；片 2 已验收并提交 `1b77d822`；片 3 已验收；片 3b、片 4 未开始。
 修订（2026-10-22）：RHI 不支持深度→buffer 拷贝，不为 R3b 扩展；改由颜色 alpha 携带距离。
 
 ## 0. 前置与边界
@@ -63,6 +63,37 @@
 - 材质 AO 只乘一次。全局 irradiance 路径上已有的 AO 不能在 probe 路径里再乘一次。
 - 反射探针 specular 路径不变。
 - 调试视图 indirect-only 必须显示 probe 结果，不新增调试模式（D13）。
+
+片 3 补充裁定（2026-10-22，覆盖片 2 的独立 GI 变体结构）：
+
+#### 1. 变体结构（取消 GI 变体）
+- GI 采样并入现有前向着色器源码，由运行时的 uniform 标志控制是否启用：没有已发布的体积时标志为 0，跳过采样。删除 `DUCT_IRRADIANCE_VOLUME` 宏、`scene_irradiance.*`、`scene_shadowed_irradiance.*` 及其包登记；前向变体数恢复到片 2 之前的 8 个，不新增。
+- 所有前向变体的 Frame 组都固定绑定 `IrradianceVolumeUniforms` 和两张 atlas。没有体积时绑定 1×1 默认纹理，归 RenderResidency 所有，与现有默认纹理同一机制。
+- 捕获沿用标准 / 阴影变体，加上捕获标志和它自己的管线状态（cull none、alpha 混合因子 Zero/One），不再依赖 `DUCT_INDIRECT_DEBUG`。“关闭间接镜面”和“alpha 写距离”只由捕获标志决定，与调试宏无关。
+
+#### 2. 间接光只组合一次
+- diffuse 的 E：着色点在体积内且体积有效 → `SampleIrradianceVolume`；否则 → 全局 irradiance。
+- specular：捕获模式 → 0；局部反射变体 → 现有反射探针路径；其余 → 全局 prefilter。
+- 两者各算一次 Fresnel，最后只调用一次 `ComposeIndirectLighting`，AO 也只在那里乘一次。删掉片 2 中覆盖 `ambient` 的整块代码。
+- 新增一个 GPU 测试（双后端）：体积 atlas 填成均匀 E，并令它等于全局 irradiance 在同一法线方向的值；体积内外同材质、同法线的像素读回结果必须一致（容差按 FP16）。用它证明 AO 和 Fresnel 没有算两遍，且镜面反射路径没有变化。
+
+#### 3. 捕获接口只留一条
+- 删除 `NextView`。反射烘焙改用 `NextViews`，viewsPerFrame = 1，保持现有每帧一个面的节奏。
+- `TakeCubes` 仅在反射仍然需要一次拿到整组 cube 时保留，并在头文件里用一行注释写明原因；不需要就删掉，改成流式消费。
+
+#### 4. 消费范围
+- 作者视口、Play、runtime-app 都消费已发布的 GI。规则与 Baked Reflection 相同：反射在哪里被消费，GI 就在哪里被消费；反射没被消费的地方 GI 也不接，并在交付中写明。
+- indirect-only 调试视图显示 GI 的结果，不新增调试模式。
+- 编辑过程中失效的结果按现有反射规则处理（Outdated 期间继续显示旧结果，或直接不显示——以反射现有行为为准，不另立规则）。
+
+#### 5. 证据
+- 构建，运行相关单元测试和双后端 GPU 测试，全仓 include / error-policy / clang-format、shader 检查、archmap。
+- 用 Sponza（Debug 即可）在同一机位截三张图：烘焙前、烘焙后、indirect-only。这三张只作为证据，不算人工验收；性能测量放到片 5。
+- 在 python tools/check_test_edits.py 列出的每个已有测试旁写明修改理由。
+
+#### 停止条件
+- 合并变体后，任一后端的管线或 shader 校验失败，且只有恢复独立变体才能修好。
+- §2 的等价测试不通过，且原因不在本片的改动里。
 
 ### 1.5 捕获调度与内存
 - 修改 HdrCubeCapture 调度：每帧可以返回多个 view。
@@ -174,6 +205,13 @@ BakeAvailability 和状态栏已接线。Vulkan/D3D12 各 28 项捕获回归通�
 首次因窗口焦点前置失败，取得焦点后补跑均通过，实际进入错误注入并验证恢复与不重试。
 片 2 累计 400 个不同 C++ 用例通过，不重复计算补跑；全仓 include、错误策略、格式及
 shader/archmap 检查通过。完整命令、边界和初次失败记录见上述证据。
-主视口/作者 GI 消费仍属片 3，创建/Inspector/Show 属片 4，完整场景与性能证据属片 5。
 
-摩擦/缺口：片 2 无未决项；其余切片按 §2 等待验收后推进。
+片 3 证据：`build/verification/r3-indirect-lighting/r3b/slice3/verification.md`。
+统一八个 Forward 变体、作者/Play/共享 runtime 消费、单次 AO/BRDF 组合与 NextViews 调用迁移已完成。
+Forward/runtime/residency 单元分别 61/63/46 项通过；双后端各 51 个不同 GPU 用例通过，包含
+等 E 体积内外比较、黑 E 真实消费对照、原全局 shader 像素对照、BC5 normal 与 Lit/Wireframe 回归。
+三张 Vulkan Debug Sponza 图使用相同机位和 60-probe 粗网格，仅证明本片消费接线，
+不替代片 5 的 2 m 网格和性能验收。全部门禁、既有测试变更理由与初次失败修复见证据记录。
+创建/Inspector/Show 属片 4，完整场景与性能证据属片 5；未开始下一片。
+
+摩擦/缺口：片 3 无未决项；runtime-app 没有作者场景启动加载入口，与反射现状一致。

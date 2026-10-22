@@ -942,6 +942,7 @@ TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDi
 
 TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeTonemap) {
     duct::tests::rendering::MockDevice device;
+    device.SetTextureCompressionSupport(true);
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
     duct::io::VFS vfs;
     duct::resource::Registry resources(vfs);
@@ -1361,7 +1362,10 @@ struct SceneRuntimeHarness {
     std::optional<duct::render::FrameLifecycle> lifecycle;
 
     SceneRuntimeHarness()
-        : resources(vfs), sceneWorld(world), transforms(world), cameraSystem(world) {}
+        : resources(vfs), sceneWorld(world), transforms(world), cameraSystem(world) {
+        // The mounted engine environment contains BC6H env/prefilter segments.
+        device.SetTextureCompressionSupport(true);
+    }
 
     [[nodiscard]] auto CreateRuntime(bool mountEnvironment,
                                      duct::render::IFrameRetirementWaiter* waiter = nullptr,
@@ -3501,8 +3505,11 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
         for (std::size_t index = 0; index < commands.recordedBindGroups.size(); ++index) {
             const auto group = commands.recordedBindGroups[index];
             const auto& writes = harness.device.GetBindGroupWrites(group);
-            if (commands.recordedBindGroupSlots[index] == 0 && writes.size() == 1 &&
+            if (commands.recordedBindGroupSlots[index] == 0 && writes.size() == 4 &&
                 writes[0].type == duct::rhi::BindingType::UniformBuffer &&
+                writes[1].type == duct::rhi::BindingType::UniformBuffer &&
+                writes[2].type == duct::rhi::BindingType::CombinedImageSampler &&
+                writes[3].type == duct::rhi::BindingType::CombinedImageSampler &&
                 std::find(frameGroups.begin(), frameGroups.end(), group) == frameGroups.end()) {
                 frameGroups.push_back(group);
             }

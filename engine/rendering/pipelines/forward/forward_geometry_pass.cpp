@@ -240,15 +240,13 @@ auto SortTransparentRenderItems(std::span<const scene_renderer::RenderItem> item
 GeometryPass::GeometryPass(std::array<Result<shader::Package>, 2> indirectPackages) noexcept
     : indirectFragmentPackages_(std::move(indirectPackages)) {}
 
-auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPackage,
-                          const shader::Package& fragmentPackage,
-                          rhi::BindGroupLayoutHandle frameLayout,
-                          rhi::BindGroupLayoutHandle materialLayout,
-                          rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
-                          rhi::Format depthFormat,
-                          std::span<const shader::PushConstantRange> pushConstants,
-                          const shader::Library& shaderLibrary, bool localReflections,
-                          bool irradianceVolume) -> Result<std::unique_ptr<GeometryPass>> {
+auto GeometryPass::Create(
+    rhi::Device& device, const shader::Package& vertexPackage,
+    const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
+    rhi::BindGroupLayoutHandle wireframeFrameLayout, rhi::BindGroupLayoutHandle materialLayout,
+    rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat, rhi::Format depthFormat,
+    std::span<const shader::PushConstantRange> pushConstants, const shader::Library& shaderLibrary,
+    bool localReflections) -> Result<std::unique_ptr<GeometryPass>> {
     // Keep the creation-time lookup results; diagnostics are required only when selected.
     const auto find = [&](const char* id, const char* variant,
                           shader::Stage stage) -> Result<shader::Package> {
@@ -257,14 +255,11 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
     };
     auto pass = std::unique_ptr<GeometryPass>(new GeometryPass(
         {find("scene_renderer.forward",
-              irradianceVolume
-                  ? "irradiance"
-                  : (localReflections ? "local_reflections_indirect_debug" : "indirect_debug"),
+              localReflections ? "local_reflections_indirect_debug" : "indirect_debug",
               shader::Stage::Fragment),
          find("scene_renderer.forward",
-              irradianceVolume ? "shadowed_irradiance"
-                               : (localReflections ? "shadowed_local_reflections_indirect_debug"
-                                                   : "shadowed_indirect_debug"),
+              localReflections ? "shadowed_local_reflections_indirect_debug"
+                               : "shadowed_indirect_debug",
               shader::Stage::Fragment)}));
     pass->device_ = &device;
     pass->baseLayouts_ = {frameLayout, materialLayout, environmentLayout};
@@ -272,9 +267,7 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
                     find("scene_renderer.forward", "shadowed", shader::Stage::Vertex));
     DUCT_TRY_ASSIGN(pass->shadowedFragmentPackage_,
                     find("scene_renderer.forward",
-                         irradianceVolume
-                             ? "shadowed_irradiance"
-                             : (localReflections ? "shadowed_local_reflections" : "shadowed"),
+                         localReflections ? "shadowed_local_reflections" : "shadowed",
                          shader::Stage::Fragment));
     DUCT_TRY_ASSIGN(pass->shadowDepthVertexPackage_,
                     find("scene_renderer.shadow_depth", "default", shader::Stage::Vertex));
@@ -344,7 +337,7 @@ auto GeometryPass::Create(rhi::Device& device, const shader::Package& vertexPack
     pipelineDesc.debugName = "scene_renderer_pipeline";
 
     if (device.GetFeatureProfile().supportsWireframeFill) {
-        auto wireframe = pass->CreateWireframe(shaderLibrary, frameLayout, pipelineDesc);
+        auto wireframe = pass->CreateWireframe(shaderLibrary, wireframeFrameLayout, pipelineDesc);
         if (wireframe.IsErr()) {
             return failError(std::move(wireframe).TakeError());
         }

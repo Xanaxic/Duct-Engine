@@ -1671,12 +1671,27 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
             },
     });
 
+    for (std::uint32_t slot = 1; slot < 4; ++slot)
+        sceneLayout.groups[0].resources.push_back(
+            {.group = frameGroup,
+             .name = "irradiance_" + std::to_string(slot),
+             .slot = slot,
+             .type = slot == 1 ? duct::rhi::BindingType::UniformBuffer
+                               : duct::rhi::BindingType::CombinedImageSampler,
+             .stages = duct::rhi::ShaderStageMask::Fragment});
+    auto atlas = gpuRuntime.CreateTexture({.width = 1,
+                                           .height = 1,
+                                           .format = duct::rhi::Format::R16G16B16A16_SFloat,
+                                           .usage = duct::rhi::TextureUsage::Sampled});
+    ASSERT_TRUE(atlas.IsOk());
     auto bindingsResult =
         duct::render_pipeline_forward::MaterialBindings::Create(device, gpuRuntime, sceneLayout);
     ASSERT_TRUE(bindingsResult.IsOk()) << bindingsResult.GetError().Message();
     auto bindings = std::move(bindingsResult).Unwrap();
-    ASSERT_TRUE(bindings->UploadFrameUniforms({"test.swapchain"}, {}).IsOk());
-    const auto frameBindGroup = bindings->FrameBindGroup({"test.swapchain"});
+    auto bound = bindings->BindFrame({"test.swapchain"}, {.frameSlot = 0, .framesInFlight = 2}, {},
+                                     {}, {.texture = atlas.Unwrap()}, {.texture = atlas.Unwrap()});
+    ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
+    const auto frameBindGroup = bound.Unwrap();
     const auto frameLayout = bindings->FrameLayout();
     const auto materialLayout = bindings->MaterialLayout();
     const auto progressBefore = device.GetLastSubmittedGpuProgress();
@@ -1698,8 +1713,8 @@ TEST(ForwardEnvironment, NoLocalPayloadAndStableMaskBindingsOnlyWriteChangedInpu
     using namespace duct;
     tests::rendering::MockDevice device;
     auto limits = device.GetFeatureProfile().limits;
-    limits.maxFragmentSamplers = 21;
-    limits.maxFragmentSampledImages = 21;
+    limits.maxFragmentSamplers = 23;
+    limits.maxFragmentSampledImages = 23;
     device.SetDeviceLimits(limits);
     auto createdRuntime = gpu_runtime::Runtime::Create({.device = &device});
     ASSERT_TRUE(createdRuntime.IsOk());

@@ -372,6 +372,9 @@ class Manager {
                                 const resource::IrradianceVolumeResource& volume,
                                 UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const IrradianceVolumeRecord>>;
+    [[nodiscard]] auto GetIrradianceFallbackTexture(bool distance,
+                                                    UploadTransaction* transaction = nullptr)
+        -> Result<std::reference_wrapper<const TextureRecord>>;
     [[nodiscard]] auto GetInertEnvironment(EnvironmentPolicy policy,
                                            UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const EnvironmentRecord>>;

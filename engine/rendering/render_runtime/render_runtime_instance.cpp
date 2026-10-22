@@ -50,6 +50,7 @@ namespace {
     capture.captureReflectionRadiance = request.captureReflectionRadiance;
     capture.reflectionProbePreviews = request.reflectionProbePreviews;
     capture.reflectionPreview = request.reflectionPreview;
+    capture.irradiancePreview = request.irradianceVolume;
     capture.extent = request.extent;
     capture.hiddenSceneEntityIds = request.hiddenSceneEntityIds;
     if (std::holds_alternative<ViewEcsCamera>(request.camera)) {

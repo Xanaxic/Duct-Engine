@@ -1571,6 +1571,16 @@ void Manager::DestroyReflectionProbeRecord(ReflectionProbeRecord& record) noexce
     record = {};
 }
 
+auto Manager::GetIrradianceFallbackTexture(bool distance, UploadTransaction* transaction)
+    -> Result<std::reference_wrapper<const TextureRecord>> {
+    const auto format = distance ? resource::TextureFormat::R16G16_SFloat
+                                 : resource::TextureFormat::R16G16B16A16_SFloat;
+    const resource::TextureResource texture(1, 1, format, std::vector<std::byte>(distance ? 4 : 8));
+    return CreateExplicitTextureEntry(
+        texture, distance ? "irradiance_fallback_distance" : "irradiance_fallback_energy",
+        {.colorSpace = resource::MaterialColorSpace::Linear}, transaction);
+}
+
 auto Manager::GetOrUploadIrradianceVolume(
     resource::Handle<resource::IrradianceVolumeResource> handle,
     const resource::IrradianceVolumeResource& volume, UploadTransaction* transaction)

@@ -28,7 +28,7 @@ struct CubeCaptureSchedule {
     std::function<bool()> readyForBatch;
 };
 
-// Owner-thread service. The caller owns the frozen world through Shutdown, includes NextView in
+// Owner-thread service. The caller owns the frozen world through Shutdown, includes NextViews in
 // its ordinary runtime frame, appends readback after BuildFrameGraph, and calls FinishFrame on
 // every submitted/aborted frame. CPU filtering never touches this service or the RHI.
 #if defined(_MSC_VER)
@@ -47,7 +47,6 @@ class HdrCubeCapture final {
                                      const render::OutputId& outputPrefix, float nearPlane = 0.05F,
                                      float farPlane = 1000.0F, CubeCaptureSchedule schedule = {})
         -> Result<std::unique_ptr<HdrCubeCapture>>;
-    [[nodiscard]] auto NextView() const -> Result<std::optional<CubeCaptureView>>;
     [[nodiscard]] auto NextViews() const -> Result<std::vector<CubeCaptureView>>;
     // The frame owner supplies its pre-batch rollback proof before any readback allocation.
     [[nodiscard]] auto AppendReadback(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
@@ -63,6 +62,7 @@ class HdrCubeCapture final {
         return static_cast<std::uint32_t>(completed_ / 6);
     }
     [[nodiscard]] auto IsRetired() const noexcept -> bool;
+    // Reflection prefiltering prepares the complete probe set together before dispatching faces.
     [[nodiscard]] auto TakeCubes() -> std::optional<std::vector<render_assets::CubeRadiance>>;
     // Outside an active renderer frame, before destroying the renderer/GPU runtime. Waits only
     // submitted capture frame slots; ordinary Cancel/Poll never waits.

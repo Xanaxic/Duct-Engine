@@ -334,9 +334,11 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
 
     auto geometry = GeometryPass::Create(
         rhiDevice, sceneVertPackage.Unwrap(), sceneFragPackage.Unwrap(),
-        instance->materialBindings_->FrameLayout(), instance->materialBindings_->MaterialLayout(),
-        instance->environment_->Layout(), instance->targetConfig_.sceneColorFormat,
-        instance->targetConfig_.sceneDepthFormat, sceneLayout.pushConstants, desc.shaderLibrary);
+        instance->materialBindings_->FrameLayout(),
+        instance->materialBindings_->WireframeFrameLayout(),
+        instance->materialBindings_->MaterialLayout(), instance->environment_->Layout(),
+        instance->targetConfig_.sceneColorFormat, instance->targetConfig_.sceneDepthFormat,
+        sceneLayout.pushConstants, desc.shaderLibrary);
     if (geometry.IsErr()) {
         return failError(std::move(geometry).TakeError());
     }
@@ -400,7 +402,6 @@ void PipelineInstance::DestroyOwners() noexcept {
     sky_.reset();
     geometry_.reset();
     localGeometry_.reset();
-    irradianceGeometry_.reset();
     localShaderLibrary_.reset();
     environment_.reset();
     materialBindings_.reset();
@@ -449,37 +450,11 @@ auto PipelineInstance::EnsureLocalGeometry() -> Result<void> {
     DUCT_TRY_ASSIGN(
         localGeometry_,
         GeometryPass::Create(*device_.rhiDevice, vertex, fragment, materialBindings_->FrameLayout(),
+                             materialBindings_->WireframeFrameLayout(),
                              materialBindings_->MaterialLayout(), environment_->LocalLayout(),
                              targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat,
                              layout.pushConstants, *localShaderLibrary_, true));
-    if (localGeometry_ && irradianceGeometry_)
-        localShaderLibrary_.reset();
-    return Result<void>::Ok();
-}
-
-auto PipelineInstance::EnsureIrradianceGeometry() -> Result<void> {
-    if (irradianceGeometry_)
-        return Result<void>::Ok();
-    DUCT_ASSERT(localShaderLibrary_, "Deferred irradiance packages require their library");
-    const shader::VariantKey key{
-        .shader = {"scene_renderer.forward"}, .variant = "irradiance", .entryPoint = {"main"}};
-    DUCT_TRY_ASSIGN(auto vertex, localShaderLibrary_->FindVariantStage(
-                                     key, shader::Stage::Vertex, device_.rhiDevice->GetBackend()));
-    DUCT_TRY_ASSIGN(auto fragment,
-                    localShaderLibrary_->FindVariantStage(key, shader::Stage::Fragment,
-                                                          device_.rhiDevice->GetBackend()));
-    auto reflection = vertex.reflection;
-    MergeShaderReflection(reflection, fragment.reflection);
-    const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
-    DUCT_TRY(materialBindings_->EnsureIrradianceLayout(layout));
-    DUCT_TRY_ASSIGN(irradianceGeometry_,
-                    GeometryPass::Create(
-                        *device_.rhiDevice, vertex, fragment, materialBindings_->IrradianceLayout(),
-                        materialBindings_->MaterialLayout(), environment_->Layout(),
-                        targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat,
-                        layout.pushConstants, *localShaderLibrary_, false, true));
-    if (localGeometry_)
-        localShaderLibrary_.reset();
+    localShaderLibrary_.reset();
     return Result<void>::Ok();
 }
 
@@ -579,21 +554,32 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             probes.count > 0 && std::holds_alternative<ViewLitShading>(settings.shading);
         if (localReflections)
             DUCT_TRY(EnsureLocalGeometry());
-        view.irradiance = nullptr;
-        view.irradianceFrame.Reset();
-        // Main-view GI shading is integrated separately; capture feedback already consumes it.
-        if (settings.captureReflectionRadiance && settings.irradianceVolume) {
-            DUCT_TRY(EnsureIrradianceGeometry());
-            const auto handle = settings.irradianceVolume->resource;
-            DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(handle));
-            DUCT_TRY_ASSIGN(auto resident,
-                            residency_->GetOrUploadIrradianceVolume(handle, source.get(), &upload));
-            view.irradiance = &resident.get();
+        view.irradianceUniforms = {};
+        view.frameBindGroup.Reset();
+        const auto* volume =
+            settings.captureReflectionRadiance && settings.irradianceVolume
+                ? settings.irradianceVolume.get()
+                : (frame.scene.irradianceVolume ? &*frame.scene.irradianceVolume : nullptr);
+        const bool shaded = std::holds_alternative<ViewLitShading>(settings.shading);
+        view.irradianceEnergy = {};
+        view.irradianceDistance = {};
+        if (shaded && volume) {
+            DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(volume->resource));
+            DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
+                                               volume->resource, source.get(), &upload));
+            const auto& record = resident.get();
+            view.irradianceEnergy = {.texture = record.irradiance.texture,
+                                     .sampler = record.irradiance.sampler};
+            view.irradianceDistance = {.texture = record.distance.texture,
+                                       .sampler = record.distance.sampler};
             view.irradianceUniforms = BuildIrradianceVolumeUniforms(source.get().GetDesc());
+        } else if (shaded) {
+            DUCT_TRY_ASSIGN(auto energy, residency_->GetIrradianceFallbackTexture(false, &upload));
+            DUCT_TRY_ASSIGN(auto distance, residency_->GetIrradianceFallbackTexture(true, &upload));
+            view.irradianceEnergy = {.texture = energy.get().texture};
+            view.irradianceDistance = {.texture = distance.get().texture};
         }
-        view.geometry = view.irradiance
-                            ? irradianceGeometry_.get()
-                            : (localReflections ? localGeometry_.get() : geometry_.get());
+        view.geometry = localReflections ? localGeometry_.get() : geometry_.get();
         if (probes.count > 0) {
             frameDiagnostics_.reflectionProbes.push_back(
                 {settings.outputId, probes.candidateCount, probes.count,
@@ -691,7 +677,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                                           view.environment.useImageBasedLighting,
                                                           settings.indirectLightingView));
         uniforms.environmentFlags[2] = settings.captureIrradiance ? 1U : 0U;
-        DUCT_TRY(materialBindings_->UploadFrameUniforms(settings.outputId, uniforms));
+        view.frameUniforms = uniforms;
         frameDiagnostics_.extraction = frame.scene.extraction;
         frameDiagnostics_.preparedGeometryCount += view.draws.geometry.size();
         frameDiagnostics_.objectMask.requestedEntityCount +=
@@ -933,8 +919,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
 
             if (const auto* wireframe = std::get_if<ViewWireframeShading>(&view.settings.shading)) {
                 auto geometryDraw = view.geometry->RecordWireframe(
-                    ctx.commandList, view.draws,
-                    materialBindings_->FrameBindGroup(view.settings.outputId), wireframe->color);
+                    ctx.commandList, view.draws, view.frameBindGroup, wireframe->color);
                 if (geometryDraw.IsErr()) {
                     return EndRendering(ctx.commandList, geometryDraw);
                 }
@@ -952,20 +937,16 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             }
 
             if (preparedEnvironment.drawSkybox) {
-                auto skyDraw = sky_->Record(
-                    ctx.commandList, materialBindings_->FrameBindGroup(view.settings.outputId),
-                    preparedEnvironment.bindGroup);
+                auto skyDraw = sky_->Record(ctx.commandList, view.frameBindGroup,
+                                            preparedEnvironment.bindGroup);
                 if (skyDraw.IsErr()) {
                     return EndRendering(ctx.commandList, skyDraw);
                 }
             }
 
             auto geometryDraw = view.geometry->RecordOpaqueAndAlphaTest(
-                ctx.commandList, view.draws,
-                view.irradianceFrame.IsValid()
-                    ? view.irradianceFrame
-                    : materialBindings_->FrameBindGroup(view.settings.outputId),
-                preparedEnvironment.bindGroup, view.shadowBindGroup);
+                ctx.commandList, view.draws, view.frameBindGroup, preparedEnvironment.bindGroup,
+                view.shadowBindGroup);
             if (geometryDraw.IsErr()) {
                 return EndRendering(ctx.commandList, geometryDraw);
             }
@@ -1031,9 +1012,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     DUCT_TRY(ctx.commandList.SetViewport({0, 0, static_cast<float>(renderWidth),
                                                           static_cast<float>(renderHeight), 0, 1}));
                     DUCT_TRY(ctx.commandList.SetScissor({0, 0, renderWidth, renderHeight}));
-                    return reflectionProbePreviews_->Record(
-                        ctx.commandList, materialBindings_->FrameBindGroup(view.settings.outputId),
-                        view.reflectionProbePreviews);
+                    return reflectionProbePreviews_->Record(ctx.commandList, view.frameBindGroup,
+                                                            view.reflectionProbePreviews);
                 }();
                 return EndRendering(ctx.commandList, std::move(draw));
             },
@@ -1119,11 +1099,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 }
 
                 auto transparentDraw = view.geometry->RecordTransparent(
-                    ctx.commandList, view.draws,
-                    view.irradianceFrame.IsValid()
-                        ? view.irradianceFrame
-                        : materialBindings_->FrameBindGroup(view.settings.outputId),
-                    preparedEnvironment.bindGroup, view.shadowBindGroup);
+                    ctx.commandList, view.draws, view.frameBindGroup, preparedEnvironment.bindGroup,
+                    view.shadowBindGroup);
                 if (transparentDraw.IsErr()) {
                     return EndRendering(ctx.commandList, transparentDraw);
                 }
@@ -1630,12 +1607,11 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 duct::ErrorSubsystem::Rendering);
         }
         DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
-        if (view->irradiance) {
-            DUCT_TRY_ASSIGN(view->irradianceFrame,
-                            materialBindings_->BindIrradianceVolume(
-                                view->settings.outputId, frameResource, view->irradianceUniforms,
-                                *view->irradiance));
-        }
+        DUCT_TRY_ASSIGN(view->frameBindGroup,
+                        materialBindings_->BindFrame(view->settings.outputId, frameResource,
+                                                     view->frameUniforms, view->irradianceUniforms,
+                                                     view->irradianceEnergy,
+                                                     view->irradianceDistance));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

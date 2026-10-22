@@ -82,6 +82,7 @@ struct RenderSceneCaptureRequest {
     bool captureReflectionRadiance = false;
     std::span<const core::SceneEntityId> reflectionProbePreviews{};
     std::shared_ptr<const std::vector<RenderReflectionProbe>> reflectionPreview;
+    std::shared_ptr<const RenderIrradianceVolume> irradiancePreview;
 };
 
 class RenderSceneSource {

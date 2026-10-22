@@ -13,10 +13,12 @@
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_registry.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
@@ -95,17 +97,17 @@ void CollectSceneResources(scene::World& world, resource::Registry& resources,
                 }
             }
         });
-    world.GetWorld().ForEachEntityWith<const scene::ReflectionProbe>([&](auto, const auto& probe) {
-        probe.reflection.InvalidateCache();
-        if (auto handle = holdLoaded(probe.reflection))
-            probe.reflection.CacheHandle(*handle);
-    });
+    const auto refreshReference = [&](const auto& reference) {
+        reference.InvalidateCache();
+        if (auto handle = holdLoaded(reference))
+            reference.CacheHandle(*handle);
+    };
+    world.GetWorld().ForEachEntityWith<const scene::EnvironmentComponent>(
+        [&](auto, const auto& environment) { refreshReference(environment.environment); });
+    world.GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
+        [&](auto, const auto& probe) { refreshReference(probe.reflection); });
     world.GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
-        [&](auto, const auto& volume) {
-            volume.irradiance.InvalidateCache();
-            if (auto handle = holdLoaded(volume.irradiance))
-                volume.irradiance.CacheHandle(*handle);
-        });
+        [&](auto, const auto& volume) { refreshReference(volume.irradiance); });
 }
 
 [[nodiscard]] auto SceneFileFilter() -> platform::NativeDialogFilter {

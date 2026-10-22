@@ -11,12 +11,14 @@
 #include "engine/rendering/scene_renderer/culling_types.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_environment.h"
+#include "engine/rendering/scene_renderer/render_irradiance_volume.h"
 #include "engine/rendering/scene_renderer/render_item_batch.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
 #include "engine/rendering/scene_renderer/render_metrics.h"
 #include "engine/rendering/scene_renderer/render_reflection_probes.h"
 #include "engine/resource/resource_handle.h"
 #include "engine/resource/resource_ref.h"
+#include <optional>
 
 #include <memory>
 #include <vector>
@@ -61,6 +63,7 @@ struct RenderSceneData {
     std::vector<RenderSceneCandidate> candidates;
     RenderLightingData lighting{};
     std::vector<RenderReflectionProbe> reflectionProbes;
+    std::optional<RenderIrradianceVolume> irradianceVolume;
     RenderSceneEnvironmentState environment{};
     std::shared_ptr<const std::vector<RenderReflectionProbe>> reflectionPreview;
     RenderMetrics extraction{};

@@ -72,6 +72,7 @@
 #include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/transform.h"
@@ -326,11 +327,11 @@ constexpr std::uint32_t kRealModelCaptureHeight = 160;
 [[nodiscard]] auto BeginForwardGoldenRuntimeFrame(
     duct::render::FrameLifecycle& lifecycle,
     duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight},
-    std::optional<duct::render::OutputDesc> captureOutput = {})
+    std::span<const duct::render_runtime::CubeCaptureView> captureViews = {})
     -> duct::Result<ForwardGoldenRuntimeFrame> {
     auto outputSet = MakeForwardGoldenOutputSet(extent);
-    if (captureOutput)
-        outputSet.outputs.push_back(*captureOutput);
+    for (const auto& view : captureViews)
+        outputSet.outputs.push_back(view.output);
     auto tokenResult = lifecycle.BeginFrame(duct::render::FrameBeginDesc{
         .kind = duct::render::FrameKind::Scene,
         .ownerToken = kForwardGoldenRenderOwner,
@@ -2263,7 +2264,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight},
     duct::render::IndirectLightingView indirectLightingView =
         duct::render::IndirectLightingView::Normal,
-    bool bakeReflections = false) -> duct::Result<void> {
+    bool bakeLighting = false) -> duct::Result<void> {
     (void)window;
     duct::scene::World sceneWorld(world);
     duct::core::TypeRegistry bakeTypes;
@@ -2271,7 +2272,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     duct::editor_framework::CommandStack bakeCommands;
     std::unique_ptr<duct::editor::SceneDocument> bakeDocument;
     std::unique_ptr<duct::editor::LightingBake> bake;
-    if (bakeReflections) {
+    if (bakeLighting) {
         DUCT_TRY(sceneWorld.RebuildIndices());
         DUCT_TRY(sceneWorld.InitializeSnapshotCodecs());
         DUCT_TRY_ASSIGN(bakeDocument,
@@ -2312,7 +2313,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         return duct::Result<void>::Err(std::move(cameraSnapshot).TakeError());
     }
     const auto fixedView = cameraSnapshot.Unwrap().get();
-    if (bakeReflections) {
+    if (bakeLighting) {
         // This private comparison camera is viewport state, not an author Scene component.
         // All rendering below uses the captured external views; keep it out of SourceRevision.
         std::vector<duct::ecs::EntityHandle> viewportCameras;
@@ -2363,12 +2364,11 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         runtime->Shutdown();
     };
     auto bakeStarted = std::chrono::steady_clock::time_point{};
-    int warmupRemaining =
-        bakeReflections ? ReadEnvInt("DUCT_REFLECTION_WARMUP_FRAMES", 0, 0, 600) : 0;
+    int warmupRemaining = bakeLighting ? ReadEnvInt("DUCT_REFLECTION_WARMUP_FRAMES", 0, 0, 600) : 0;
     std::uint64_t peakDeviceLocalBytes = 0;
     bool budgetSupported = false;
     std::array<std::vector<double>, 3> bakeFrameWallMs;
-    if (bakeReflections) {
+    if (bakeLighting) {
         bake = std::make_unique<duct::editor::LightingBake>(registry, assetRegistry, jobSystem,
                                                             gpuRuntime, *runtime);
     }
@@ -2468,11 +2468,11 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
         const bool baking =
             bake && !warming && bake->Status().phase != duct::editor::LightingBakePhase::Complete;
         auto preview = duct::editor::LightingPreview{};
-        std::optional<duct::render_runtime::CubeCaptureView> captureView;
+        std::vector<duct::render_runtime::CubeCaptureView> captureViews;
         if (bake) {
             DUCT_TRY_ASSIGN(preview, bake->PreviewForFrame());
             if (bake->Capture()) {
-                DUCT_TRY_ASSIGN(captureView, bake->Capture()->NextView());
+                DUCT_TRY_ASSIGN(captureViews, bake->Capture()->NextViews());
             }
         }
         (void)platform.PollEvents();
@@ -2490,9 +2490,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
             submittedFrames.clear();
         }
 
-        auto runtimeFrameResult = BeginForwardGoldenRuntimeFrame(
-            frameLifecycle, extent,
-            captureView ? std::optional{captureView->output} : std::nullopt);
+        auto runtimeFrameResult =
+            BeginForwardGoldenRuntimeFrame(frameLifecycle, extent, captureViews);
         if (runtimeFrameResult.IsErr()) {
             shutdownRuntime();
             auto shutdown = jobSystem.Shutdown();
@@ -2602,10 +2601,13 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                 .extent = {extent.width / 2, extent.height},
                 .clearColor = {0.0F, 0.0F, 0.0F, 1.0F},
             }};
-        for (auto& request : requests)
+        for (auto& request : requests) {
             request.reflectionPreview = preview;
-        if (captureView)
-            requests.push_back(captureView->request);
+            if (bake)
+                request.irradianceVolume = bake->IrradianceForFrame();
+        }
+        for (const auto& view : captureViews)
+            requests.push_back(view.request);
         auto extract =
             runtime->Extract(runtimeFrame.snapshot, runtimeFrame.frameContext, std::move(requests));
         if (extract.IsErr()) {
@@ -2948,9 +2950,9 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
                     local += heap.usageBytes;
                 }
             peakDeviceLocalBytes = (std::max)(peakDeviceLocalBytes, local);
-            bakeFrameWallMs[captureView ? 0
-                            : baking    ? 1
-                                        : 2]
+            bakeFrameWallMs[!captureViews.empty() ? 0
+                            : baking              ? 1
+                                                  : 2]
                 .push_back(std::chrono::duration<double, std::milli>(
                                std::chrono::steady_clock::now() - renderStarted)
                                .count());
@@ -3127,6 +3129,7 @@ struct RealModelImageSettings {
     float shadowNormalOffset = duct::scene::DirectionalLight{}.shadowNormalOffset;
     bool editorClipPlanes = false;
     bool bakeReflections = false;
+    bool bakeIrradiance = false;
     duct::render::IndirectLightingView indirectLightingView =
         duct::render::IndirectLightingView::Normal;
 };
@@ -3443,7 +3446,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
                     .IsOk());
         }
 
-        if (settings.bakeReflections) {
+        if (settings.bakeReflections || settings.bakeIrradiance) {
             for (auto entity : {renderableEntity, lightEntity, environmentEntity})
                 ASSERT_TRUE(
                     world
@@ -3470,7 +3473,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
             const duct::math::float3 centers[]{{0, -3.4F, 4.5F}, {0, .1F, 0}};
             const duct::math::float3 sizes[]{{22, 4.8F, 4}, {22, 11.8F, 4.8F}};
             const duct::math::float3 captures[]{{0, -4.2F, 3.7F}, {0, -3, 0}};
-            for (std::size_t i = 0; i < 2; ++i) {
+            for (std::size_t i = 0; i < (settings.bakeReflections ? 2U : 0U); ++i) {
                 auto entity = author.CreateEntity();
                 ASSERT_TRUE(entity.IsOk());
                 ASSERT_TRUE(
@@ -3485,6 +3488,17 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
                                                          .blendDistance = i == 0 ? .7F : 1.F})
                         .IsOk());
             }
+        }
+        if (settings.bakeIrradiance) {
+            duct::scene::World author(world);
+            ASSERT_TRUE(author.RebuildIndices().IsOk());
+            const auto entity = author.CreateEntity().Unwrap();
+            ASSERT_TRUE(
+                author.SetTransform(entity, {.position = {0, 0, 0}, .scale = {30, 16, 18}}).IsOk());
+            ASSERT_TRUE(world
+                            .AddComponent<duct::scene::IrradianceVolume>(
+                                entity, duct::scene::IrradianceVolume{.spacing = 8})
+                            .IsOk());
         }
         // Resolve transforms and camera view.
         duct::scene::ComputeWorldTransforms cwt(world);
@@ -3512,11 +3526,11 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
             platform, window, device, primaryTarget, gpuRuntime, vfs, assetRegistry, registry,
             world, cwt, camSys, 1, (std::max)(cameraDistance, auxiliaryViewDistance),
             forwardCapture, settings.extent, settings.indirectLightingView,
-            settings.bakeReflections);
+            settings.bakeReflections || settings.bakeIrradiance);
         ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
         PrintUploadSubmissionDiagnostics(gpuRuntime);
         const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
-        if (!settings.bakeReflections) {
+        if (!settings.bakeReflections && !settings.bakeIrradiance) {
             EXPECT_EQ(uploadDiagnostics.blockingSubmissionCount, 1U)
                 << "real-model startup uploads must remain one explicit blocking batch";
             EXPECT_GT(uploadDiagnostics.stagingCopyOperationCount, 1U);
@@ -4540,6 +4554,10 @@ TEST_P(RealModelComparison, RendersForwardPng) {
         const auto reflectionBake = ReadEnvString("DUCT_REAL_MODEL_REFLECTION_BAKE");
         ASSERT_TRUE(reflectionBake.empty() || reflectionBake == "two-boxes");
         settings.bakeReflections = reflectionBake == "two-boxes";
+        const auto irradianceBake = ReadEnvString("DUCT_REAL_MODEL_IRRADIANCE_BAKE");
+        ASSERT_TRUE(irradianceBake.empty() || irradianceBake == "on");
+        settings.bakeIrradiance = irradianceBake == "on";
+        ASSERT_TRUE(!settings.bakeIrradiance || sample.name == "Sponza");
         ASSERT_TRUE(!settings.bakeReflections || sample.name == "Sponza");
         const auto indirectView = ReadEnvString("DUCT_REAL_MODEL_INDIRECT_VIEW");
         if (indirectView.empty() || indirectView == "normal") {

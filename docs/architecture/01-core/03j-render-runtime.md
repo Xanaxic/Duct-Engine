@@ -244,7 +244,8 @@ its buffer with the retained proof after the RHI batch is aborted, without reque
 completion or waiting for unrelated frames. Submitted copies always use their actual submission
 token. Poll maps only retired buffers through GPU Runtime readback tickets.
 The default reflection schedule remains one face per frame and retains complete cubes for
-TakeCubes. NextViews supports a fixed per-frame view budget. A streaming completedCube consumer
+TakeCubes for the whole-set reflection prefilter. NextViews is the sole capture request API and
+supports a fixed per-frame view budget (reflection defaults to one). A streaming completedCube consumer
 takes each cube immediately after all six readbacks retire; the capture releases that cube and
 readyForBatch applies owner-thread backpressure while shared jobs convolve the previous batch.
 Cancel stops new views but retains submitted work; Shutdown drains those frame slots before
@@ -252,7 +253,7 @@ DetachWorld and before the frozen world, runtime or device is destroyed. Untrack
 must be reported separately and follows the RHI terminal-safety independent-idle teardown contract.
 
 GI captures specialize the same HDR request with `captureIrradiance` and an immutable
-`irradianceVolume` from the previous complete round. Forward owns the GI pipeline and atlas
+`irradianceVolume` from the previous complete round. Forward owns the capture pipeline state, unified shaders and atlas
 residency; the service does not bypass that owner. Color alpha carries signed radial meters,
 with sky/clear +65504. No RHI depth readback is involved. The schedule/consumer owns neither the
 world nor GPU lifetime: callers retain the frozen world and previous-round resources through

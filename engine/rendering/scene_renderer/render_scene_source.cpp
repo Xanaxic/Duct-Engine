@@ -18,6 +18,7 @@
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
@@ -503,6 +504,45 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
             if (!frame.scene.reflectionProbes.empty())
                 frame.view.reflectionProbes = SelectViewReflectionProbes(
                     frame.scene.reflectionProbes, viewData.cameraPosition);
+        }
+        if (!request.captureReflectionRadiance) {
+            std::uint32_t volumes = 0;
+            auto resolvedVolume = Result<void>::Ok();
+            world.world->ForEachEntityWith<const scene::IrradianceVolume>(
+                [&](ecs::EntityHandle entity, const scene::IrradianceVolume& component) {
+                    ++volumes;
+                    if (resolvedVolume.IsErr())
+                        return;
+                    resource::Handle<resource::IrradianceVolumeResource> handle;
+                    if (!component.irradiance.IsNull()) {
+                        auto resolved = FindLoadedResourceRef(component.irradiance,
+                                                              *impl_->services.assetRegistry,
+                                                              *impl_->services.resourceRegistry);
+                        if (resolved.IsErr()) {
+                            resolvedVolume =
+                                duct::PropagateError(std::move(resolved).TakeError(),
+                                                     "Irradiance volume asset resolve failed");
+                            return;
+                        }
+                        handle = resolved.Unwrap();
+                    }
+                    const auto* transform =
+                        world.world->TryGetComponent<scene::LocalToWorld>(entity);
+                    auto grid = scene::ComputeIrradianceGrid(
+                        component, transform ? *transform : scene::LocalToWorld{});
+                    if (grid.IsErr()) {
+                        (void)std::move(grid)
+                            .TakeError(); // Invalid author volume contributes no GI.
+                        return;
+                    }
+                    if (request.irradiancePreview)
+                        handle = request.irradiancePreview->resource;
+                    if (!handle.IsNull())
+                        frame.scene.irradianceVolume = RenderIrradianceVolume{handle};
+                });
+            DUCT_TRY(std::move(resolvedVolume));
+            if (volumes != 1)
+                frame.scene.irradianceVolume.reset(); // The author contract permits one volume.
         }
         frame.view.camera = viewData;
         frame.view.worldId = request.worldId;

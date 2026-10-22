@@ -557,10 +557,13 @@ results or explicit Bake save the final set through one write/adoption and one a
 There is no separate GI preview publisher. GI-only scenes can bake and publish without reflection
 cubes. Clear Baked clears both kinds in the same undo edit, preserves files and does not change
 the source-input sequence. DocumentController leases both baked resource kinds on apply/revert
-and document loading. Scene reference inspection includes both component reference fields.
+and document loading. The same document lease loads authored EnvironmentComponent references
+before scene extraction and releases them on scene replacement. Scene reference inspection includes
+both baked component reference fields.
 
 Bake availability accepts reflection probes or a single valid volume, rejects oversized grids,
 and names all conflicting volumes. CommandAvailability owns its reason text; menu trees retain
 those dynamic reasons through projection and tree moves. The single Lighting status reports GI
 Preview/Final round and completed/total probes, then Reflections progress. Volume creation,
-custom Inspector rows, Show and author/runtime shading are separate integration steps.
+custom Inspector rows and Show remain separate integration steps. Author views consume the complete
+offered GI snapshot; Play consumes published references through the same RenderSceneSource as reflections.

@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
+#include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/scene_renderer/render_item.h"
 #include "engine/rendering/shader_system/shader_types.h"
@@ -24,7 +25,6 @@ class Manager;
 class UploadTransaction;
 struct MaterialRecord;
 struct TextureRecord;
-struct IrradianceVolumeRecord;
 } // namespace duct::render_residency
 
 namespace duct::resource {
@@ -71,22 +71,17 @@ class MaterialBindings final {
     [[nodiscard]] auto FrameLayout() const noexcept -> rhi::BindGroupLayoutHandle {
         return frameBindGroupLayout_;
     }
+    [[nodiscard]] auto WireframeFrameLayout() const noexcept -> rhi::BindGroupLayoutHandle {
+        return wireframeFrameLayout_;
+    }
     [[nodiscard]] auto MaterialLayout() const noexcept -> rhi::BindGroupLayoutHandle {
         return materialBindGroupLayout_;
     }
-    [[nodiscard]] auto FrameBindGroup(const render::OutputId& outputId) const noexcept
-        -> rhi::BindGroupHandle;
-    [[nodiscard]] auto UploadFrameUniforms(const render::OutputId& outputId,
-                                           const FrameUniforms& uniforms) -> Result<void>;
-    [[nodiscard]] auto EnsureIrradianceLayout(const shader::PipelineLayoutDescriptor& layout)
-        -> Result<void>;
-    [[nodiscard]] auto IrradianceLayout() const noexcept -> rhi::BindGroupLayoutHandle {
-        return irradianceLayout_;
-    }
-    [[nodiscard]] auto BindIrradianceVolume(const render::OutputId& output,
-                                            rhi::FrameResourceContext frame,
-                                            const IrradianceVolumeUniforms& uniforms,
-                                            const render_residency::IrradianceVolumeRecord& volume)
+    [[nodiscard]] auto BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
+                                 const FrameUniforms& uniforms,
+                                 const IrradianceVolumeUniforms& irradianceUniforms,
+                                 rhi::CombinedImageSamplerBinding irradiance,
+                                 rhi::CombinedImageSamplerBinding distance)
         -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto EnsureShadowLayout(const shader::PipelineLayoutDescriptor& layout)
         -> Result<void>;
@@ -108,14 +103,18 @@ class MaterialBindings final {
     rhi::Device* device_ = nullptr;
     gpu_runtime::Runtime* gpuRuntime_ = nullptr;
     rhi::BindGroupLayoutHandle frameBindGroupLayout_{};
+    rhi::BindGroupLayoutHandle wireframeFrameLayout_{};
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
+    rhi::SamplerHandle atlasSampler_{};
     struct FrameBinding {
         rhi::BufferHandle ubo{};
         rhi::BindGroupHandle bindGroup{};
     };
-    std::unordered_map<std::string, FrameBinding> frameBindings_;
-    rhi::BindGroupLayoutHandle irradianceLayout_{};
-    std::unordered_map<std::string, std::vector<FrameBinding>> irradianceBindings_;
+    struct SceneFrameBinding {
+        rhi::BufferHandle frameUbo{}, irradianceUbo{};
+        rhi::BindGroupHandle bindGroup{}, wireframeBindGroup{};
+    };
+    std::unordered_map<std::string, std::vector<SceneFrameBinding>> frameBindings_;
     rhi::BindGroupLayoutHandle shadowLayout_{};
     rhi::SamplerHandle shadowSampler_{};
     std::unordered_map<std::string, std::vector<FrameBinding>> shadowBindings_;

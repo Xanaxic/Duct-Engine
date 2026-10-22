@@ -4609,6 +4609,124 @@ TEST_F(ForwardLocalReflections, LocalSpecularLeavesGlobalDiffuseIrradianceUnchan
     ExpectRgb(image.Unwrap(), 64, 64, {.04F, .96F * 3.140625F / 3.14159265359F, 0});
 }
 
+TEST_F(ForwardLocalReflections, UniformVolumeMatchesGlobalDiffuseWithoutChangingAoOrSpecular) {
+    using namespace duct;
+    ASSERT_TRUE(PrepareLocal(.5F, DUCT_SHADER_DIR, .25F, true).IsOk());
+    auto& scene = *scene_;
+    const AssetId aoId{0x9160, 1}, materialId{0x9160, 2};
+    ASSERT_TRUE(scene.resources
+                    .RegisterLoaded("/gi/ao", resource::TextureResource(
+                                                  1, 1, resource::TextureFormat::R8G8B8A8_UNorm,
+                                                  {std::byte{128}, std::byte{128}, std::byte{128},
+                                                   std::byte{255}}))
+                    .IsOk());
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(aoId, "/gi/ao",
+                                   resource::Traits<resource::TextureResource>::GetTypeHash())
+                    .IsOk());
+    resource::MaterialTextureSlots textures;
+    textures.occlusionMap.texture.assetId = aoId;
+    textures.metallicRoughnessMap.texture.assetId = {0x9104, 0};
+    ASSERT_TRUE(scene.resources
+                    .RegisterLoaded("/gi/material",
+                                    MaterialResource({1, 1, 1, 1}, .25F, .5F, 1, {}, textures))
+                    .IsOk());
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(materialId, "/gi/material",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    scene.world.ForEachEntityWith<scene::MeshRenderer>(
+        [&](auto, auto& renderer) { renderer.materials = {{.assetId = materialId}}; });
+    const auto entity = scene.scene.CreateEntityWithId({0x9161, 1}).Unwrap();
+    auto& volume = scene.world.AddComponent<scene::IrradianceVolume>(entity).Unwrap().get();
+    ASSERT_TRUE(
+        scene.scene.SetTransform(entity, {.position = {.5F, 0, 0}, .scale = {1, 2, 2}}).IsOk());
+    resource::IrradianceVolumeResourceDesc data;
+    data.volumeId = {0x9161, 1};
+    data.grid = resource::MakeIrradianceGrid({{0, -1, -1}, {1, 1, 1}}, 2).Unwrap();
+    data.maxDistance = data.grid.MaxDistance();
+    const auto append = [](auto& bytes, std::uint16_t bits) {
+        bytes.push_back(static_cast<std::byte>(bits & 255));
+        bytes.push_back(static_cast<std::byte>(bits >> 8));
+    };
+    const auto layout = resource::MakeIrradianceAtlasLayout(8);
+    for (std::size_t pixel = 0; pixel < layout.SlotCount() * 64; ++pixel) {
+        for (const auto bits : {0x0000, 0x4248, 0x0000, 0x3c00})
+            append(data.irradiance, static_cast<std::uint16_t>(bits));
+    }
+    for (std::size_t value = 0; value < layout.SlotCount() * 256 * 2; ++value)
+        append(data.distance, 0x3c00);
+    const AssetId equalId{0x9162, 1}, blackId{0x9162, 2};
+    ASSERT_TRUE(
+        scene.resources.RegisterLoaded("/gi/equal", resource::IrradianceVolumeResource(data))
+            .IsOk());
+    ASSERT_TRUE(
+        scene.assets
+            .RegisterAsset(equalId, "/gi/equal",
+                           resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
+            .IsOk());
+    for (std::size_t pixel = 0; pixel < layout.SlotCount() * 64; ++pixel)
+        for (std::size_t byte = 0; byte < 6; ++byte)
+            data.irradiance[pixel * 8 + byte] = std::byte{0};
+    ASSERT_TRUE(
+        scene.resources
+            .RegisterLoaded("/gi/black", resource::IrradianceVolumeResource(std::move(data)))
+            .IsOk());
+    ASSERT_TRUE(
+        scene.assets
+            .RegisterAsset(blackId, "/gi/black",
+                           resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
+            .IsOk());
+    const auto lightEntity = scene.scene.CreateEntity().Unwrap();
+    auto& light = scene.world.AddComponent<scene::DirectionalLight>(lightEntity).Unwrap().get();
+    light.intensity = 0;
+    for (bool local : {false, true}) {
+        if (local)
+            ASSERT_TRUE(AddProbe("red.ductreflection", 1).IsOk());
+        for (bool shadows : {false, true}) {
+            light.castsShadow = shadows;
+            for (auto mode :
+                 {render::IndirectLightingView::Normal, render::IndirectLightingView::IndirectOnly,
+                  render::IndirectLightingView::IndirectOff,
+                  render::IndirectLightingView::AOOnly}) {
+                SCOPED_TRACE(local);
+                SCOPED_TRACE(shadows);
+                SCOPED_TRACE(static_cast<int>(mode));
+                volume.irradiance = {};
+                auto global = Capture(mode);
+                ASSERT_TRUE(global.IsOk()) << global.GetError().Message();
+                volume.irradiance = {.assetId = equalId};
+                auto equal = Capture(mode);
+                ASSERT_TRUE(equal.IsOk()) << equal.GetError().Message();
+                for (auto x : {48U, 80U}) {
+                    const auto actual = ReadPixel(equal.Unwrap(), x, 64);
+                    const auto expected = ReadPixel(global.Unwrap(), x, 64);
+                    EXPECT_NEAR(actual.r, expected.r, 1);
+                    EXPECT_NEAR(actual.g, expected.g, 1);
+                    EXPECT_NEAR(actual.b, expected.b, 1);
+                }
+                const auto outside = ReadPixel(equal.Unwrap(), 48, 64);
+                const auto inside = ReadPixel(equal.Unwrap(), 80, 64);
+                EXPECT_NEAR(inside.r, outside.r, 1);
+                EXPECT_NEAR(inside.g, outside.g, 1);
+                EXPECT_NEAR(inside.b, outside.b, 1);
+                if (mode == render::IndirectLightingView::Normal ||
+                    mode == render::IndirectLightingView::IndirectOnly) {
+                    EXPECT_GT(inside.g, 16);
+                    EXPECT_GT(local ? inside.r : inside.b, 8);
+                    volume.irradiance = {.assetId = blackId};
+                    auto black = Capture(mode);
+                    ASSERT_TRUE(black.IsOk()) << black.GetError().Message();
+                    const auto dark = ReadPixel(black.Unwrap(), 80, 64);
+                    EXPECT_LT(dark.g + 16, inside.g); // Proves the atlas is actually consumed.
+                    EXPECT_NEAR(dark.r, inside.r, 1);
+                    EXPECT_NEAR(dark.b, inside.b, 1);
+                }
+            }
+        }
+    }
+}
+
 TEST_F(ForwardLocalReflections, ShadowedProfileAndItsDiagnosticVariantKeepLocalSpecular) {
     ASSERT_TRUE(PrepareLocal().IsOk());
     ASSERT_TRUE(AddProbe("red.ductreflection", 1).IsOk());
