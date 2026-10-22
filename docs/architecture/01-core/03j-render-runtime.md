@@ -229,7 +229,7 @@ separate from GPU retirement. Terminal renderer Shutdown remains distinct from n
 ## Linear HDR cube capture
 
 `HdrCubeCapture` is an owner-thread rendering service. It attaches a caller-owned frozen world,
-requests one 90-degree Capture output per frame through the same Forward provider, and appends a
+requests 90-degree Capture outputs through the same Forward provider, and appends a
 FrameGraph copy of this frame's RGBA16F SceneColor before tonemap. Local reflections and overlays
 are excluded by `captureReflectionRadiance`; viewport background visibility is not baked UI.
 Cube face/row orientation is shared with `render_assets::CubeRadiance`.
@@ -243,9 +243,20 @@ abort call FinishFrame with the actual GPU token or nullopt. An aborted, unsubmi
 its buffer with the retained proof after the RHI batch is aborted, without requesting device-wide
 completion or waiting for unrelated frames. Submitted copies always use their actual submission
 token. Poll maps only retired buffers through GPU Runtime readback tickets.
+The default reflection schedule remains one face per frame and retains complete cubes for
+TakeCubes. NextViews supports a fixed per-frame view budget. A streaming completedCube consumer
+takes each cube immediately after all six readbacks retire; the capture releases that cube and
+readyForBatch applies owner-thread backpressure while shared jobs convolve the previous batch.
 Cancel stops new views but retains submitted work; Shutdown drains those frame slots before
 DetachWorld and before the frozen world, runtime or device is destroyed. Untrackable submission
 must be reported separately and follows the RHI terminal-safety independent-idle teardown contract.
+
+GI captures specialize the same HDR request with `captureIrradiance` and an immutable
+`irradianceVolume` from the previous complete round. Forward owns the GI pipeline and atlas
+residency; the service does not bypass that owner. Color alpha carries signed radial meters,
+with sky/clear +65504. No RHI depth readback is involved. The schedule/consumer owns neither the
+world nor GPU lifetime: callers retain the frozen world and previous-round resources through
+submission/retirement, drain convolution jobs, then call Shutdown.
 
 ViewRequest's nullable immutable `reflectionPreview` is a product-owned complete set. Null uses
 ordinary authored references. Scene extraction still validates explicit authored references;

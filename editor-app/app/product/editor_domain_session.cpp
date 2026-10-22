@@ -2,6 +2,8 @@
 #include "editor_lighting_bake.h"
 #include "editor_project_assets.h"
 #include "engine/rendering/scene_renderer/render_reflection_probes.h"
+#include "engine/scene/components/irradiance_volume.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/dgui/dgui_layout.h"
 
 #include "editor-app/app/bootstrap/editor_project_paths.h"
@@ -1007,7 +1009,31 @@ auto DomainSession::Lighting() const noexcept -> const LightingBake* {
     return impl_ ? impl_->lighting.get() : nullptr;
 }
 auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailability {
-    if (!impl_->sceneWorld->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>())
+    scene::ComputeWorldTransforms(impl_->sceneWorld->GetWorld()).OnUpdate();
+    std::vector<std::string> volumes;
+    auto volumeValidation = Result<void>::Ok();
+    impl_->sceneWorld->GetWorld()
+        .ForEachEntityWith<const scene::IrradianceVolume, const scene::LocalToWorld>(
+            [&](auto entity, const auto& volume, const auto& transform) {
+                volumes.push_back(impl_->sceneWorld->GetName(entity));
+                if (volumeValidation.IsErr())
+                    return;
+                auto grid = scene::ComputeIrradianceGrid(volume, transform);
+                if (grid.IsErr())
+                    volumeValidation = Result<void>::Err(std::move(grid).TakeError());
+                else
+                    volumeValidation = resource::ValidateIrradianceGrid(grid.Unwrap());
+            });
+    if (volumes.size() > 1) {
+        std::string reason = "Multiple irradiance volumes: ";
+        for (std::size_t i = 0; i < volumes.size(); ++i)
+            reason += (i ? ", " : "") + volumes[i];
+        return {.executable = false, .reason = std::move(reason)};
+    }
+    if (volumeValidation.IsErr())
+        return {.executable = false, .reason = std::string(volumeValidation.GetError().Message())};
+    if (volumes.empty() &&
+        !impl_->sceneWorld->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>())
         return {.executable = false, .reason = "No reflection probes in this scene"};
     const auto* document =
         dynamic_cast<const SceneDocument*>(impl_->documentRegistry.GetActiveDocument());
@@ -1017,7 +1043,7 @@ auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailab
     if (source.kind != SceneDocumentSourceKind::ProjectSceneFile || !source.sourceAssetId ||
         source.sourceAssetId->IsNull())
         return {.executable = false, .reason = "Save the scene in this project first"};
-    if (!impl_->projectAssets.FindReflectionBakeScene(*source.sourceAssetId)) {
+    if (!impl_->projectAssets.FindLightingBakeScene(*source.sourceAssetId)) {
         if (impl_->projectAssets.IsScanning())
             return {.executable = false, .reason = "Waiting for scene registration"};
         const auto& receipt = impl_->projectAssets.OperationReceipt();
@@ -1038,6 +1064,8 @@ auto DomainSession::ClearBakedAvailability() const -> editor_framework::CommandA
     bool hasBaked = false;
     impl_->sceneWorld->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
         [&](auto, const auto& probe) { hasBaked |= !probe.reflection.IsNull(); });
+    impl_->sceneWorld->GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
+        [&](auto, const auto& volume) { hasBaked |= !volume.irradiance.IsNull(); });
     return {.executable = hasBaked, .reason = hasBaked ? "" : "No baked lighting in this scene"};
 }
 auto DomainSession::ClearBakedLighting() -> Result<void> {

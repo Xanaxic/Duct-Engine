@@ -9,9 +9,9 @@
 #include "engine/ui/editor_framework/editor_document_id.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_surfaces/editor_asset_drag_payload.h"
+#include "tools/asset_database/lighting_bake_package.h"
 #include "tools/asset_database/project_asset_catalog.h"
 #include "tools/asset_database/project_asset_write_session.h"
-#include "tools/asset_database/reflection_bake_package.h"
 #include "tools/asset_importer/project_asset_import.h"
 
 #include <functional>
@@ -109,15 +109,17 @@ class ProjectAssets final {
     [[nodiscard]] auto ValidateWriteAdmission() const -> Result<void>;
     void NotifyAuthoredSourceCommitted(std::string cleanupDiagnostic);
     // Borrowed from the adopted snapshot; valid until the next catalog adoption or Close.
-    [[nodiscard]] auto FindReflectionBakeScene(core::AssetId scene) const
+    [[nodiscard]] auto FindLightingBakeScene(core::AssetId scene) const
         -> const asset_database::CatalogRecord*;
-    [[nodiscard]] auto PrepareReflectionBakeTargets(core::AssetId sourceScene,
-                                                    std::span<const core::SceneEntityId> probes)
-        -> Result<std::vector<asset_database::ReflectionBakeTarget>>;
-    [[nodiscard]] auto PublishReflectionBake(
-        std::vector<asset_database::ReflectionBakeTarget> targets,
+    [[nodiscard]] auto PrepareLightingBakeTargets(
+        core::AssetId sourceScene, std::span<const core::SceneEntityId> probes,
+        resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe)
+        -> Result<std::vector<asset_database::LightingBakeTarget>>;
+    [[nodiscard]] auto PublishLightingBake(
+        std::vector<asset_database::LightingBakeTarget> targets,
         std::vector<resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
-        const std::function<void(asset_database::CommitStage, std::size_t)>& observe = {})
+        const std::function<void(asset_database::CommitStage, std::size_t)>& observe = {},
+        resource::IrradianceVolumeData irradiance = {})
         -> Result<std::shared_ptr<const AssetOperationReceipt>>;
     void CancelOperation(std::uint64_t operationId) noexcept;
     /// Adopt the initial catalog before the first scene extraction can resolve assets.

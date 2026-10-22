@@ -307,6 +307,15 @@ void MaterialBindings::Destroy() noexcept {
         }
     }
     shadowBindings_.clear();
+    for (auto& [id, slots] : irradianceBindings_)
+        for (auto& binding : slots) {
+            RetireOrFatal(gpuRuntime_, binding.bindGroup, "irradiance_binding_destroy");
+            RetireOrFatal(gpuRuntime_, binding.ubo, "irradiance_uniforms_destroy");
+        }
+    irradianceBindings_.clear();
+    if (!deviceLost)
+        device_->DestroyBindGroupLayout(irradianceLayout_);
+    irradianceLayout_.Reset();
     RetireOrFatal(gpuRuntime_, shadowSampler_, "shadow_sampler_destroy");
     shadowSampler_.Reset();
     if (!deviceLost)
@@ -352,6 +361,19 @@ auto MaterialBindings::RetireView(const render::OutputId& outputId, rhi::GpuReti
             }
         }
         shadowBindings_.erase(shadows);
+    }
+    if (auto found = irradianceBindings_.find(outputId.value); found != irradianceBindings_.end()) {
+        for (auto& binding : found->second) {
+            if (!device_->IsDeviceLost() && binding.bindGroup.IsValid()) {
+                DUCT_TRY(gpuRuntime_->RetireBindGroup(binding.bindGroup, token));
+                binding.bindGroup.Reset();
+            }
+            if (!device_->IsDeviceLost() && binding.ubo.IsValid()) {
+                DUCT_TRY(gpuRuntime_->RetireBuffer(binding.ubo, token));
+                binding.ubo.Reset();
+            }
+        }
+        irradianceBindings_.erase(found);
     }
     const auto it = frameBindings_.find(outputId.value);
     if (it == frameBindings_.end()) {
@@ -515,6 +537,72 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
                                                .dstOffset = 0,
                                                .data = std::as_bytes(std::span{&uniforms, 1}),
                                                .debugName = "shadow_uniforms"}));
+    DUCT_TRY(gpuRuntime_->ConsumeUpload(uploaded));
+    return Result<rhi::BindGroupHandle>::Ok(binding.bindGroup);
+}
+
+auto MaterialBindings::EnsureIrradianceLayout(const shader::PipelineLayoutDescriptor& layout)
+    -> Result<void> {
+    if (irradianceLayout_.IsValid())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(auto group, FindLayoutGroup(layout, "Frame"));
+    DUCT_TRY_ASSIGN(irradianceLayout_,
+                    CreateBindGroupLayout(*device_, *group, "irradiance_frame_layout"));
+    return Result<void>::Ok();
+}
+
+auto MaterialBindings::BindIrradianceVolume(const render::OutputId& output,
+                                            rhi::FrameResourceContext frame,
+                                            const IrradianceVolumeUniforms& uniforms,
+                                            const render_residency::IrradianceVolumeRecord& volume)
+    -> Result<rhi::BindGroupHandle> {
+    DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
+    auto& slots = irradianceBindings_[output.value];
+    if (slots.size() < frame.framesInFlight)
+        slots.resize(frame.framesInFlight);
+    auto& binding = slots[frame.frameSlot];
+    const auto range = AlignUniformBindingRange(*device_, sizeof(uniforms));
+    if (!binding.ubo.IsValid()) {
+        DUCT_TRY_ASSIGN(binding.ubo,
+                        gpuRuntime_->CreateBuffer({.size = range,
+                                                   .usage = rhi::BufferUsage::Uniform,
+                                                   .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                                   .debugName = "irradiance_volume_uniforms"}));
+    }
+    if (!binding.bindGroup.IsValid()) {
+        DUCT_TRY_ASSIGN(binding.bindGroup, gpuRuntime_->AllocateBindGroup(
+                                               {.layout = irradianceLayout_,
+                                                .kind = gpu_runtime::DescriptorKind::SampledTexture,
+                                                .debugName = "irradiance_volume_binding"}));
+    }
+    const auto found = frameBindings_.find(output.value);
+    DUCT_ASSERT(found != frameBindings_.end(), "Frame uniforms must precede GI binding");
+    const auto& frameBinding = found->second;
+    const std::array writes{rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
+                                                .binding = 0,
+                                                .type = rhi::BindingType::UniformBuffer,
+                                                .buffer = {.buffer = frameBinding.ubo,
+                                                           .range = AlignUniformBindingRange(
+                                                               *device_, sizeof(FrameUniforms))}},
+                            rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
+                                                .binding = 1,
+                                                .type = rhi::BindingType::UniformBuffer,
+                                                .buffer = {.buffer = binding.ubo, .range = range}},
+                            rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
+                                                .binding = 2,
+                                                .type = rhi::BindingType::CombinedImageSampler,
+                                                .image = {.texture = volume.irradiance.texture,
+                                                          .sampler = volume.irradiance.sampler}},
+                            rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
+                                                .binding = 3,
+                                                .type = rhi::BindingType::CombinedImageSampler,
+                                                .image = {.texture = volume.distance.texture,
+                                                          .sampler = volume.distance.sampler}}};
+    DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
+    DUCT_TRY_ASSIGN(auto uploaded,
+                    gpuRuntime_->UploadBuffer({.dst = binding.ubo,
+                                               .data = std::as_bytes(std::span{&uniforms, 1}),
+                                               .debugName = "irradiance_volume_uniforms"}));
     DUCT_TRY(gpuRuntime_->ConsumeUpload(uploaded));
     return Result<rhi::BindGroupHandle>::Ok(binding.bindGroup);
 }

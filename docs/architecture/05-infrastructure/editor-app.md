@@ -473,7 +473,7 @@ supplemental transaction、managed Floating Tool Window、compact Chrome、close
 persistence。Project Manager 保持 Disabled。正式可见交互、错误 UX、多显示器/DPI、任务栏/owner 和
 Chrome 审美仍须走 Editor 人工门；lab 证据不能替代这些产品验收。
 
-## Reflection bake ownership
+## Lighting bake ownership
 
 DomainSession owns LightingBake and advances it after ProjectAssets adoption and author commits.
 EditorRenderPath initializes it with the live GPU runtime, renderer and viewport environment.
@@ -491,8 +491,10 @@ and Scene dirty/save meaning remain unchanged. SourceRevision records the captur
 Relevant source identities/asset locators are checked before accepting CPU/GPU/final results.
 
 FrozenLightingScene clones author data on its owner thread, leases immutable mesh/material/texture/
-environment handles and removes all local-reflection components. Capture reuses GPU residency.
-Each probe × face runs as one shared JobSystem job; the entire stage finishes before exposure.
+environment handles and removes all local-reflection and authored irradiance-volume components.
+The latter supplies only its validated grid: prior baked references never seed a new request.
+Capture reuses GPU residency. Reflection filtering runs each probe × face as one shared JobSystem
+job; the entire stage finishes before exposure.
 The frame driver appends capture views/readbacks, checks CanSubmitPreview, and calls FinishFrame
 with the actual GPU token (or nullopt on abort) before runtime EndFrame. Shutdown drains jobs,
 readbacks and retired preview leases before documents, resources or renderer are destroyed.
@@ -521,7 +523,8 @@ Persistent Bake admission and target preparation use ProjectAssets' same adopted
 lookup. Pending Scene registration queues accepted work before capture; registration failure keeps
 its root error. An external or unidentified Scene must be saved in the project before publishing.
 This admission does not restrict unassociated, memory-only automatic previews.
-Writable targets belong to source Scene + probe identity, independently of inherited references.
+Writable targets belong to source Scene + component kind + entity identity, independently of
+inherited references.
 Save As keeps the historical result until a new Scene-owned target is published and associated;
 it never rewrites the original Scene's recipe. Display names do not form output filenames.
 Cancel targets only this operation. Before publication begins it leaves no recipe; after commit
@@ -538,3 +541,26 @@ The approved UI is documented in `docs/reference/editor-ui/scene-tool-panels.md`
 normal reflected/persisted field, excluded by the Inspector projector as a bake-owned reference;
 HiddenBlocksReadAndWrite remains unchanged. Formal UI/GPU/manual acceptance is tracked separately
 in `build/verification/r3-indirect-lighting/editor-reflection-probes/verification.md`.
+
+Irradiance work shares this same LightingBake owner, Snapshot/ResourceLease, Forward whole-upload
+transaction and ProjectAssets/WriteSession publication/adoption receipt. A volume runs preview
+32²/2 rounds followed by final 64²/3 rounds; both tiers start with independent zero E. Each round
+reads only its previous complete atlas. Distance moments are generated only in each tier's first
+round. The capture budget is fixed at 36 faces/frame for preview and 12 for final; backpressure
+holds the next batch until completed cubes have become tiles on shared jobs. Cubes are discarded
+immediately after their jobs, not accumulated for the entire grid.
+
+Only completed tiers become offered snapshots. The final GI tier is accepted before reflection
+capture starts; reflection captures use that final diffuse. Disk timing remains the reflection
+policy above: automatic unassociated results remain in the common complete snapshot; associated
+results or explicit Bake save the final set through one write/adoption and one association edit.
+There is no separate GI preview publisher. GI-only scenes can bake and publish without reflection
+cubes. Clear Baked clears both kinds in the same undo edit, preserves files and does not change
+the source-input sequence. DocumentController leases both baked resource kinds on apply/revert
+and document loading. Scene reference inspection includes both component reference fields.
+
+Bake availability accepts reflection probes or a single valid volume, rejects oversized grids,
+and names all conflicting volumes. CommandAvailability owns its reason text; menu trees retain
+those dynamic reasons through projection and tree moves. The single Lighting status reports GI
+Preview/Final round and completed/total probes, then Reflections progress. Volume creation,
+custom Inspector rows, Show and author/runtime shading are separate integration steps.

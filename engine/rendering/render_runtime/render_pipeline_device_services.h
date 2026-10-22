@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/rendering/scene_renderer/render_irradiance_volume.h"
+
 #include "engine/core/profiler/profile_owner.h"
 
 #include "engine/rendering/render_core/object_mask.h"
@@ -39,6 +41,8 @@ struct PipelineViewSettings {
     profiler::Owner owner = profiler::Owner::Scene;
     std::string displayNamePrefix;
     bool captureReflectionRadiance = false;
+    bool captureIrradiance = false;
+    std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume{};
     std::vector<core::SceneEntityId> reflectionProbePreviews{};
 };
 

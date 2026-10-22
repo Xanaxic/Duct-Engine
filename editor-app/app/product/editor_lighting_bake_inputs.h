@@ -3,6 +3,7 @@
 #include "editor_resource_lease.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
+#include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/scene/components/reflection_probe.h"
 
@@ -37,6 +38,13 @@ class FrozenLightingScene final {
         -> std::span<const resource::ReflectionProbeResourceDesc> {
         return probes_;
     }
+    struct IrradianceVolume {
+        core::SceneEntityId entity;
+        resource::IrradianceGrid grid;
+    };
+    [[nodiscard]] auto Irradiance() const noexcept -> const std::optional<IrradianceVolume>& {
+        return irradiance_;
+    }
     struct InvalidProbe {
         core::SceneEntityId entity;
         scene::ReflectionProbeInvalidReason reason;
@@ -56,6 +64,7 @@ class FrozenLightingScene final {
     std::vector<resource::ReflectionProbeResourceDesc> probes_;
     std::vector<core::AssetId> sourceAssets_;
     std::vector<InvalidProbe> invalidProbes_;
+    std::optional<IrradianceVolume> irradiance_;
 };
 
 } // namespace duct::editor

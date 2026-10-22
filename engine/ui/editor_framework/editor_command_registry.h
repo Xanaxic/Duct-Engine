@@ -49,8 +49,8 @@ struct CommandInvokeContext {
 
 struct CommandAvailability {
     bool executable = false;
-    // Borrowed static text; remains valid after the invocation and registry lifetime.
-    std::string_view reason{};
+    // Owns dynamic reasons (for example, conflicting scene entity names) across projection.
+    std::string reason{};
 };
 
 /// Command handler interface. A handler is the top-level "what happens when

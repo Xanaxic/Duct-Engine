@@ -31,6 +31,7 @@ class Graph;
 
 namespace duct::render_residency {
 class Manager;
+struct IrradianceVolumeRecord;
 } // namespace duct::render_residency
 
 namespace duct::scene_renderer {
@@ -124,8 +125,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> Result<void>;
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
-    [[nodiscard]] auto UploadReflectionPreviews(render::FrameSerial serial) -> Result<void>;
+    [[nodiscard]] auto UploadLightingPreviews(render::FrameSerial serial) -> Result<void>;
     [[nodiscard]] auto EnsureLocalGeometry() -> Result<void>;
+    [[nodiscard]] auto EnsureIrradianceGeometry() -> Result<void>;
     struct ViewState {
         FrameTargets targets;
         GeometryDraws draws;
@@ -135,6 +137,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         ShadowUniforms shadowUniforms;
         std::array<frame_graph::ResourceHandle, kShadowCascadeCount> shadowMaps{};
         rhi::BindGroupHandle shadowBindGroup{};
+        rhi::BindGroupHandle irradianceFrame{};
+        const render_residency::IrradianceVolumeRecord* irradiance = nullptr;
+        IrradianceVolumeUniforms irradianceUniforms{};
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
         std::vector<ReflectionProbePreviewDraw> reflectionProbePreviews;
@@ -160,6 +165,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<Environment> environment_;
     std::unique_ptr<GeometryPass> geometry_;
     std::unique_ptr<GeometryPass> localGeometry_;
+    std::unique_ptr<GeometryPass> irradianceGeometry_;
     // Application may destroy the creation-time Library before the first probe-enabled frame.
     std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;

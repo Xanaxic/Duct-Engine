@@ -24,6 +24,7 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/scene/components/environment.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
@@ -412,7 +413,7 @@ void SendCreateEntityKey(EditorRenderPathStartupFailureObservation& observation,
     ASSERT_TRUE(observation.renderPath->HandleEvent(context, key).IsOk());
 }
 
-void VerifyReadbackFailureRecovery(duct::rhi::Backend backend) {
+void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance = false) {
     auto temporary = duct::tests::TempDir::Create("editor_capture_recovery_gpu");
     ASSERT_TRUE(temporary.IsOk());
     auto testDirectory = std::move(temporary).Unwrap();
@@ -427,8 +428,13 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend) {
     auto app = std::move(created).Unwrap();
     auto entity = observation.sceneWorld->CreateEntity();
     ASSERT_TRUE(entity.IsOk());
-    ASSERT_TRUE(
-        observation.world->AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap()).IsOk());
+    if (irradiance) {
+        ASSERT_TRUE(
+            observation.world->AddComponent<duct::scene::IrradianceVolume>(entity.Unwrap()).IsOk());
+    } else {
+        ASSERT_TRUE(
+            observation.world->AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap()).IsOk());
+    }
     ASSERT_NO_FATAL_FAILURE(FocusEditorViewport(app, observation));
     const auto before = observation.world->GetEntityCount();
     auto blocked = observation.gpuRuntime->EnqueueReadback(16U * 1024U * 1024U, "capture_capacity");
@@ -484,6 +490,17 @@ TEST(EditorRenderPathStartupFailureGpu,
 #if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
 TEST(EditorRenderPathStartupFailureGpu, D3D12ReadbackFailureAbortsOnlyTheBakeFrameAndDoesNotRetry) {
     VerifyReadbackFailureRecovery(duct::rhi::Backend::D3D12);
+}
+#endif
+
+TEST(EditorRenderPathStartupFailureGpu,
+     VulkanIrradianceMultiViewReadbackFailureRecoversProductFrames) {
+    VerifyReadbackFailureRecovery(duct::rhi::Backend::Vulkan, true);
+}
+#if defined(DUCT_TEST_APPLICATION_D3D12_PRESENT_READY)
+TEST(EditorRenderPathStartupFailureGpu,
+     D3D12IrradianceMultiViewReadbackFailureRecoversProductFrames) {
+    VerifyReadbackFailureRecovery(duct::rhi::Backend::D3D12, true);
 }
 #endif
 
@@ -634,7 +651,7 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     ASSERT_EQ(injectedFailures, 1U);
     const auto logs = duct::log::SnapshotRecentEntries();
     EXPECT_TRUE(std::ranges::any_of(logs.entries, [](const auto& entry) {
-        return entry.entry.message.find("Reflection bake request") != std::string::npos &&
+        return entry.entry.message.find("Lighting bake request") != std::string::npos &&
                entry.entry.message.find("Preview upload staging allocation refused") !=
                    std::string::npos;
     }));

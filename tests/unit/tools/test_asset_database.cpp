@@ -1,5 +1,5 @@
 #include "tools/asset_database/asset_database.h"
-#include "tools/asset_database/reflection_bake_package.h"
+#include "tools/asset_database/lighting_bake_package.h"
 
 #include "engine/core/hash/sha256.h"
 #include "engine/core/identity/artifact_id.h"
@@ -37,13 +37,13 @@ TEST(ReflectionBakeRecipe, SharedByteBudgetAcceptsItsBoundaryAndRejectsTheNextBy
     auto bytes =
         MakeBytes("{\"schemaVersion\":1,\"sourceScene\":\"" + duct::core::FormatGuid(scene) +
                   "\",\"probeId\":\"" + duct::core::FormatGuid(probe) + "\"}");
-    bytes.resize(duct::asset_database::kMaxReflectionBakeRecipeBytes, std::byte{' '});
-    auto inspected = duct::asset_database::InspectReflectionBakeRecipe(bytes);
+    bytes.resize(duct::asset_database::kMaxLightingBakeRecipeBytes, std::byte{' '});
+    auto inspected = duct::asset_database::InspectLightingBakeRecipe(bytes);
     ASSERT_TRUE(inspected.IsOk()) << inspected.GetError().Message();
     EXPECT_EQ(inspected.Unwrap().sourceScene, scene);
-    EXPECT_EQ(inspected.Unwrap().probeId, probe);
+    EXPECT_EQ(inspected.Unwrap().entity, probe);
     bytes.push_back(std::byte{' '});
-    auto oversized = duct::asset_database::InspectReflectionBakeRecipe(bytes);
+    auto oversized = duct::asset_database::InspectLightingBakeRecipe(bytes);
     ASSERT_TRUE(oversized.IsErr());
     EXPECT_NE(oversized.GetError().Message().find("1 MiB"), std::string::npos);
 }
@@ -59,7 +59,7 @@ TEST(ReflectionBakeRecipe, DamagedProvenanceCannotMasqueradeAsAnEmptyReferenceSe
                                     "\"publishedPath\":\"/project-assets/input\"}]}"}) {
         SCOPED_TRACE(suffix);
         EXPECT_TRUE(
-            duct::asset_database::InspectReflectionBakeRecipe(MakeBytes(header + suffix)).IsErr());
+            duct::asset_database::InspectLightingBakeRecipe(MakeBytes(header + suffix)).IsErr());
     }
 }
 

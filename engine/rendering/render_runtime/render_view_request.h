@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/rendering/scene_renderer/render_irradiance_volume.h"
+
 #include "engine/core/profiler/profile_owner.h"
 
 #include "engine/core/identity/asset_id.h"
@@ -69,6 +71,8 @@ struct ViewRequest {
     profiler::Owner owner = profiler::Owner::Scene;
     std::string displayNamePrefix{};
     bool captureReflectionRadiance = false;
+    bool captureIrradiance = false;
+    std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume{};
     std::vector<core::SceneEntityId> reflectionProbePreviews{};
     // Whole immutable preview; null keeps authored asset references. Its owner retains CPU
     // versions.

@@ -8,6 +8,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/environment.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
@@ -111,7 +112,39 @@ auto FrozenLightingScene::Freeze(
     for (auto entity : probes)
         DUCT_TRY(result->world_->RemoveComponent<scene::ReflectionProbe>(entity));
 
-    if (result->probes_.empty())
+    std::vector<ecs::EntityHandle> volumes;
+    result->world_->ForEachEntityWith<const scene::IrradianceVolume>([&](auto entity,
+                                                                         const auto& volume) {
+        if (status.IsErr())
+            return;
+        if (result->irradiance_) {
+            status =
+                Result<void>::Err(ErrorCode::InvalidData,
+                                  "Only one irradiance volume may participate in lighting capture",
+                                  ErrorSubsystem::Editor);
+            return;
+        }
+        const auto* transform = result->world_->TryGetComponent<scene::LocalToWorld>(entity);
+        DUCT_ASSERT(transform, "Scene clone provides world transforms");
+        auto grid = scene::ComputeIrradianceGrid(volume, *transform);
+        if (grid.IsErr()) {
+            status = Result<void>::Err(std::move(grid).TakeError());
+            return;
+        }
+        status = resource::ValidateIrradianceGrid(grid.Unwrap());
+        if (status.IsOk()) {
+            result->irradiance_ =
+                IrradianceVolume{*result->scene_->GetSceneId(entity), grid.Unwrap()};
+            volumes.push_back(entity);
+        }
+    });
+    DUCT_TRY(std::move(status));
+    // A new request never starts from previously authored GI. The capture request supplies only
+    // its own previous complete round; final-tier round one receives an independent zero atlas.
+    for (auto entity : volumes)
+        DUCT_TRY(result->world_->RemoveComponent<scene::IrradianceVolume>(entity));
+
+    if (result->probes_.empty() && !result->irradiance_)
         return Result<std::unique_ptr<FrozenLightingScene>>::Ok(std::move(result));
     FrozenResources held{.assets = assets,
                          .resources = resources,

@@ -315,8 +315,9 @@ struct EditorRenderPath::Impl {
     std::optional<render::FrameToken> activeToken;
     std::optional<app::FrameResourceContext> activeFrameResource;
     std::optional<render::FrameSnapshot> activeSnapshot;
-    std::optional<render_runtime::CubeCaptureView> lightingCaptureView;
+    std::vector<render_runtime::CubeCaptureView> lightingCaptureViews;
     LightingPreview lightingPreview;
+    IrradiancePreview irradiancePreview;
     render::FrameContext frameContext;
     render::FrameSerial activeSerial{};
     bool renderFramePreparationActive = false;
@@ -689,8 +690,8 @@ struct EditorRenderPath::Impl {
         auto requestedViews = renderViews;
         if (thumbnailView)
             requestedViews.push_back(*thumbnailView);
-        if (lightingCaptureView)
-            requestedViews.push_back(lightingCaptureView->request);
+        for (const auto& view : lightingCaptureViews)
+            requestedViews.push_back(view.request);
         auto outputSet =
             BuildEditorCompositeOutputSet(scene.get(), requestedViews, targetInfo.Unwrap());
         if (outputSet.IsErr()) {
@@ -1223,15 +1224,16 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
     impl_->workbench->Domain().AdvanceLighting();
     auto* lighting = impl_->workbench->Domain().Lighting();
-    impl_->lightingCaptureView.reset();
+    impl_->lightingCaptureViews.clear();
     impl_->lightingPreview.reset();
+    impl_->irradiancePreview.reset();
     if (lighting) {
         DUCT_TRY_ASSIGN(impl_->lightingPreview, lighting->PreviewForFrame());
+        impl_->irradiancePreview = lighting->IrradianceForFrame();
         if (auto* capture = lighting->Capture()) {
-            DUCT_TRY_ASSIGN(impl_->lightingCaptureView, capture->NextView());
-            if (impl_->lightingCaptureView)
-                impl_->lightingCaptureView->request.frameKind =
-                    render::FrameKind::SceneWithUiComposite;
+            DUCT_TRY_ASSIGN(impl_->lightingCaptureViews, capture->NextViews());
+            for (auto& view : impl_->lightingCaptureViews)
+                view.request.frameKind = render::FrameKind::SceneWithUiComposite;
         }
     }
     auto sceneBegin = impl_->BeginSceneFrameAfterLayout(engine);
@@ -1244,6 +1246,9 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         view.environmentFallback = impl_->previewEnvironment;
         if (playOutput != view.outputId)
             view.reflectionPreview = impl_->lightingPreview;
+        // The same whole-snapshot offer keeps GI resources alive through submission.
+        if (playOutput != view.outputId)
+            view.irradianceVolume = impl_->irradiancePreview;
         view.objectMask = render::ObjectMaskRequest{.selectedSceneEntityIds =
                                                         playOutput == view.outputId
                                                             ? std::vector<core::SceneEntityId>{}
@@ -1253,13 +1258,13 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     auto requestedViews = impl_->renderViews;
     if (impl_->thumbnailView)
         requestedViews.push_back(*impl_->thumbnailView);
-    if (impl_->lightingCaptureView)
-        requestedViews.push_back(impl_->lightingCaptureView->request);
+    for (const auto& view : impl_->lightingCaptureViews)
+        requestedViews.push_back(view.request);
     auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext,
                                              std::move(requestedViews));
     if (sceneResult.IsErr()) {
         auto error = std::move(sceneResult).TakeError();
-        if (impl_->scene->GetFrameDiagnostics().reflectionPreviewUploadFailed &&
+        if (impl_->scene->GetFrameDiagnostics().lightingPreviewUploadFailed &&
             error.Code() != ErrorCode::DeviceLost && !engine.rhiDevice->IsDeviceLost()) {
             if (auto* bake = impl_->workbench->Domain().Lighting()) {
                 bake->Fail(error);
@@ -1749,6 +1754,7 @@ auto EditorRenderPath::AbortFrame(render::FrameAbortReason reason) -> Result<voi
         if (auto* bake = impl_->workbench->Domain().Lighting()) {
             bakeCleanup = bake->FinishFrame({}, std::nullopt);
             impl_->lightingPreview.reset();
+            impl_->irradiancePreview.reset();
         }
     impl_->thumbnails.AbortFrame();
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
@@ -1806,6 +1812,7 @@ auto EditorRenderPath::AbortPreparedFrame(render::FrameAbortReason reason) -> Re
         if (auto* bake = impl_->workbench->Domain().Lighting()) {
             bakeCleanup = bake->FinishFrame({}, std::nullopt);
             impl_->lightingPreview.reset();
+            impl_->irradiancePreview.reset();
         }
     (void)reason;
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
@@ -2109,6 +2116,7 @@ auto EditorRenderPath::SubmitPhysicalizedFrame(app::FrameResourceContext frameRe
                                     .framesInFlight = frameResource.framesInFlight,
                                     .frameSerial = frameResource.frameSerial},
                                    token, std::exchange(impl_->lightingPreview, {})));
+    impl_->irradiancePreview.reset();
     return Result<void>::Ok();
 }
 

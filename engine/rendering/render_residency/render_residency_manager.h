@@ -33,6 +33,7 @@ class Runtime;
 namespace duct::resource {
 class EnvironmentResource;
 class ReflectionProbeResource;
+class IrradianceVolumeResource;
 class MaterialResource;
 class MeshResource;
 class TextureResource;
@@ -262,6 +263,14 @@ struct ReflectionProbeRecord {
     std::size_t residentByteSize = 0;
 };
 
+struct IrradianceVolumeRecord {
+    State state = State::Missing;
+    std::uint64_t lastUseFrame = 0;
+    resource::Handle<resource::IrradianceVolumeResource> resourceHandle{};
+    EnvironmentTexture irradiance{}, distance{};
+    std::size_t residentByteSize = 0;
+};
+
 struct EnvironmentRecord {
     State state = State::Missing;
     std::uint64_t lastUseFrame = 0;
@@ -358,6 +367,11 @@ class Manager {
                                const resource::ReflectionProbeResource& probe,
                                UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const ReflectionProbeRecord>>;
+    [[nodiscard]] auto
+    GetOrUploadIrradianceVolume(resource::Handle<resource::IrradianceVolumeResource> handle,
+                                const resource::IrradianceVolumeResource& volume,
+                                UploadTransaction* transaction = nullptr)
+        -> Result<std::reference_wrapper<const IrradianceVolumeRecord>>;
     [[nodiscard]] auto GetInertEnvironment(EnvironmentPolicy policy,
                                            UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const EnvironmentRecord>>;
@@ -453,6 +467,7 @@ class Manager {
     void DestroyMaterialRecord(MaterialRecord& record) noexcept;
     void DestroyEnvironmentRecord(EnvironmentRecord& record) noexcept;
     void DestroyReflectionProbeRecord(ReflectionProbeRecord& record) noexcept;
+    void DestroyIrradianceVolumeRecord(IrradianceVolumeRecord& record) noexcept;
     void RecomputeMetrics() noexcept;
     [[nodiscard]] auto NextTextureHandle() noexcept -> TextureHandle;
     [[nodiscard]] auto DeviceAvailable() const noexcept -> bool;
@@ -480,6 +495,9 @@ class Manager {
     std::unordered_map<resource::Handle<resource::ReflectionProbeResource>, ReflectionProbeRecord,
                        resource::Handle<resource::ReflectionProbeResource>::Hash>
         reflectionProbes_;
+    std::unordered_map<resource::Handle<resource::IrradianceVolumeResource>, IrradianceVolumeRecord,
+                       resource::Handle<resource::IrradianceVolumeResource>::Hash>
+        irradianceVolumes_;
     bool inertEnvironmentCreated_ = false;
     EnvironmentRecord inertEnvironment_{};
     render::ResidencyMetrics metrics_{};

@@ -24,6 +24,7 @@ class Manager;
 class UploadTransaction;
 struct MaterialRecord;
 struct TextureRecord;
+struct IrradianceVolumeRecord;
 } // namespace duct::render_residency
 
 namespace duct::resource {
@@ -77,6 +78,16 @@ class MaterialBindings final {
         -> rhi::BindGroupHandle;
     [[nodiscard]] auto UploadFrameUniforms(const render::OutputId& outputId,
                                            const FrameUniforms& uniforms) -> Result<void>;
+    [[nodiscard]] auto EnsureIrradianceLayout(const shader::PipelineLayoutDescriptor& layout)
+        -> Result<void>;
+    [[nodiscard]] auto IrradianceLayout() const noexcept -> rhi::BindGroupLayoutHandle {
+        return irradianceLayout_;
+    }
+    [[nodiscard]] auto BindIrradianceVolume(const render::OutputId& output,
+                                            rhi::FrameResourceContext frame,
+                                            const IrradianceVolumeUniforms& uniforms,
+                                            const render_residency::IrradianceVolumeRecord& volume)
+        -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto EnsureShadowLayout(const shader::PipelineLayoutDescriptor& layout)
         -> Result<void>;
     [[nodiscard]] auto ShadowLayout() const noexcept -> rhi::BindGroupLayoutHandle {
@@ -103,6 +114,8 @@ class MaterialBindings final {
         rhi::BindGroupHandle bindGroup{};
     };
     std::unordered_map<std::string, FrameBinding> frameBindings_;
+    rhi::BindGroupLayoutHandle irradianceLayout_{};
+    std::unordered_map<std::string, std::vector<FrameBinding>> irradianceBindings_;
     rhi::BindGroupLayoutHandle shadowLayout_{};
     rhi::SamplerHandle shadowSampler_{};
     std::unordered_map<std::string, std::vector<FrameBinding>> shadowBindings_;

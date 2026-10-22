@@ -331,6 +331,8 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .owner = request.owner,
             .displayNamePrefix = request.displayNamePrefix,
             .captureReflectionRadiance = request.captureReflectionRadiance,
+            .captureIrradiance = request.captureIrradiance,
+            .irradianceVolume = request.irradianceVolume,
             .reflectionProbePreviews = std::move(request.reflectionProbePreviews),
         });
     }

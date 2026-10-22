@@ -330,8 +330,8 @@ auto SetMenuShortcut(editor_widgets::CommandMenuItem& item, CommandMenuTree& tre
     if (chord) {
         DUCT_TRY_ASSIGN(auto shortcut, editor_framework::FormatChord(*chord),
                         "formatting menu binding " + std::string(action));
-        tree.shortcuts.push_back(std::move(shortcut));
-        item.shortcut = tree.shortcuts.back();
+        tree.text.push_back(std::move(shortcut));
+        item.shortcut = tree.text.back();
     }
     return Result<void>::Ok();
 }
@@ -385,7 +385,10 @@ auto AppendMenuEntries(std::span<const Description> source,
             DUCT_TRY_ASSIGN(auto availability, commands.CanExecute(id, context),
                             "querying menu entry " + std::string(entry.stableName));
             item.disabled = !availability.executable;
-            item.disabledReason = availability.reason;
+            if (!availability.reason.empty()) {
+                tree.text.push_back(std::move(availability.reason));
+                item.disabledReason = tree.text.back();
+            }
             const auto& command = *commands.Get(id);
             if (!command.defaultActionName.empty()) {
                 DUCT_TRY(SetMenuShortcut(item, tree, bindings, command.defaultActionName));

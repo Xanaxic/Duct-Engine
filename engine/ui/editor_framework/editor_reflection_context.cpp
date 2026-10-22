@@ -2,6 +2,7 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/scene/components/environment.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
@@ -69,6 +70,12 @@ auto ReflectionContext::RegisterBuiltinComponents() -> Result<void> {
 
     if (auto result =
             RegisterInspectorAccessors<scene::ReflectionProbe>(inspectorRegistry_, editorRegistry_);
+        result.IsErr()) {
+        return result;
+    }
+
+    if (auto result = RegisterInspectorAccessors<scene::IrradianceVolume>(inspectorRegistry_,
+                                                                          editorRegistry_);
         result.IsErr()) {
         return result;
     }

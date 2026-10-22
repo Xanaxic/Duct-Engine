@@ -120,7 +120,8 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
 [[nodiscard]] auto ExtractPublishedFrame(
     duct::render_pipeline_forward::PipelineInstance& instance,
     duct::render::ObjectMaskRequest objectMask = {},
-    duct::render::IndirectLightingView indirectView = duct::render::IndirectLightingView::Normal)
+    duct::render::IndirectLightingView indirectView = duct::render::IndirectLightingView::Normal,
+    std::shared_ptr<const duct::scene_renderer::RenderIrradianceVolume> irradiance = {})
     -> duct::Result<void> {
     duct::render::FrameToken token;
     duct::render::FrameSnapshot snapshot{.serial = kForwardTestSerial};
@@ -138,6 +139,7 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
             .clearColor = duct::rhi::ClearColor{0.0F, 0.0F, 0.0F, 1.0F},
             .indirectLightingView = indirectView,
             .objectMask = std::move(objectMask),
+            .irradianceVolume = std::move(irradiance),
         }},
     });
     if (settings.IsErr()) {
@@ -711,10 +713,10 @@ TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingR
         device.SetFailNextCopyBatch(failure == 2);
         const auto failed = ExtractPublishedFrame(*pipeline);
         ASSERT_TRUE(failed.IsErr());
-        EXPECT_TRUE(pipeline->GetFrameDiagnostics().reflectionPreviewUploadFailed);
+        EXPECT_TRUE(pipeline->GetFrameDiagnostics().lightingPreviewUploadFailed);
         EXPECT_FALSE(device.IsDeviceLost());
         ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
-        EXPECT_FALSE(pipeline->GetFrameDiagnostics().reflectionPreviewUploadFailed);
+        EXPECT_FALSE(pipeline->GetFrameDiagnostics().lightingPreviewUploadFailed);
         ASSERT_NO_FATAL_FAILURE(End());
         device.SetFailNextCreateTexture(false);
         device.SetFailNextCreateBuffer(false);
@@ -723,7 +725,80 @@ TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingR
         EXPECT_EQ(gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount, baseline);
         ASSERT_TRUE(CaptureForwardTestFrame(*source, retained).IsOk());
         ASSERT_TRUE(ExtractPublishedFrame(*pipeline).IsOk());
-        EXPECT_FALSE(pipeline->GetFrameDiagnostics().reflectionPreviewUploadFailed);
+        EXPECT_FALSE(pipeline->GetFrameDiagnostics().lightingPreviewUploadFailed);
+    }
+}
+
+TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot) {
+    using namespace duct;
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    ASSERT_NO_FATAL_FAILURE(End());
+    const auto makeVolume = [&](int identity) {
+        resource::IrradianceVolumeResourceDesc data;
+        data.volumeId = {0x9152, static_cast<std::uint64_t>(identity)};
+        data.grid = resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap();
+        data.maxDistance = data.grid.MaxDistance();
+        const auto layout = resource::MakeIrradianceAtlasLayout(8);
+        data.irradiance.resize(layout.SlotCount() * 64 * 8);
+        data.distance.resize(layout.SlotCount() * 256 * 4);
+        const auto handle =
+            resources.RegisterLoaded("/gi-upload/" + std::to_string(identity),
+                                     resource::IrradianceVolumeResource{std::move(data)});
+        EXPECT_TRUE(handle.IsOk());
+        return std::make_shared<const scene_renderer::RenderIrradianceVolume>(
+            scene_renderer::RenderIrradianceVolume{handle.Unwrap()});
+    };
+    const auto retained = makeVolume(1);
+    const auto extract = [&](const auto& volume) {
+        return ExtractPublishedFrame(*pipeline, {}, render::IndirectLightingView::Normal, volume);
+    };
+    ASSERT_TRUE(CaptureForwardTestFrame(*source).IsOk());
+    ASSERT_TRUE(extract(retained).IsOk());
+    gpu->CollectRetired();
+    const auto baseline = gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount;
+    for (int failure = 0; failure < 3; ++failure) {
+        SCOPED_TRACE(failure);
+        const auto replacement = makeVolume(failure + 2);
+        ASSERT_TRUE(CaptureForwardTestFrame(*source).IsOk());
+        device.SetFailNextCreateTexture(failure == 0);
+        device.SetFailNextCreateBuffer(failure == 1);
+        device.SetFailNextCopyBatch(failure == 2);
+        const auto failed = extract(replacement);
+        ASSERT_TRUE(failed.IsErr());
+        EXPECT_TRUE(pipeline->GetFrameDiagnostics().lightingPreviewUploadFailed);
+        EXPECT_FALSE(device.IsDeviceLost());
+        ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
+        ASSERT_NO_FATAL_FAILURE(End());
+        device.SetFailNextCreateTexture(false);
+        device.SetFailNextCreateBuffer(false);
+        device.SetFailNextCopyBatch(false);
+        gpu->CollectRetired();
+        EXPECT_EQ(gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount, baseline);
+        ASSERT_TRUE(CaptureForwardTestFrame(*source).IsOk());
+        ASSERT_TRUE(extract(retained).IsOk());
+    }
+}
+
+TEST(ForwardIrradianceCapture, BlendingPreservesOpaqueDistanceAndNormalColorBlending) {
+    using namespace duct;
+    for (auto queue : {scene_renderer::RenderQueue::Opaque, scene_renderer::RenderQueue::AlphaTest,
+                       scene_renderer::RenderQueue::Transparent}) {
+        const auto capture = render_pipeline_forward::MakeDrawQueuePipelineState(
+            queue, rhi::Format::D32_SFloat, true);
+        const auto ordinary =
+            render_pipeline_forward::MakeDrawQueuePipelineState(queue, rhi::Format::D32_SFloat);
+        ASSERT_TRUE(capture.IsOk());
+        ASSERT_TRUE(ordinary.IsOk());
+        const auto& blend = capture.Unwrap().colorBlend;
+        EXPECT_EQ(blend.blendEnable, ordinary.Unwrap().colorBlend.blendEnable);
+        EXPECT_EQ(blend.srcColorBlendFactor, ordinary.Unwrap().colorBlend.srcColorBlendFactor);
+        EXPECT_EQ(blend.dstColorBlendFactor, ordinary.Unwrap().colorBlend.dstColorBlendFactor);
+        if (queue == scene_renderer::RenderQueue::Transparent) {
+            EXPECT_EQ(blend.srcAlphaBlendFactor, rhi::BlendFactor::Zero);
+            EXPECT_EQ(blend.dstAlphaBlendFactor, rhi::BlendFactor::One);
+            EXPECT_FALSE(capture.Unwrap().depthStencil.depthWriteEnable);
+        } else
+            EXPECT_FALSE(blend.blendEnable);
     }
 }
 

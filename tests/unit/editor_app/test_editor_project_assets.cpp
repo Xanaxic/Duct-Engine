@@ -485,9 +485,79 @@ class ReflectionPublicationTest : public EditorProjectAssetsTest {
     core::SceneEntityId probeId;
 };
 
+TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCatalogAdoption) {
+    resource::IrradianceVolumeResourceDesc gi;
+    gi.volumeId =
+        probeId; // Different components on the same entity retain distinct asset identities.
+    gi.grid = resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap();
+    gi.maxDistance = gi.grid.MaxDistance();
+    gi.sourceScene = sourceScene;
+    gi.sourceSceneRevision = "captured-inputs";
+    const auto layout = resource::MakeIrradianceAtlasLayout(8);
+    gi.irradiance.resize(layout.SlotCount() * 8 * 8 * 8);
+    gi.distance.resize(layout.SlotCount() * 16 * 16 * 4);
+    const auto data = std::make_shared<const resource::IrradianceVolumeResourceDesc>(std::move(gi));
+    const std::array ids{probeId};
+    auto reflection = assets.PrepareLightingBakeTargets(sourceScene, ids);
+    auto volume = assets.PrepareLightingBakeTargets(sourceScene, ids,
+                                                    resource::asset_kind_ids::kIrradianceVolume);
+    ASSERT_TRUE(reflection.IsOk());
+    ASSERT_TRUE(volume.IsOk());
+    EXPECT_NE(reflection.Unwrap()[0].assetId, volume.Unwrap()[0].assetId);
+    const std::vector targets{reflection.Unwrap()[0], volume.Unwrap()[0]};
+    // Cancellation is checked by the same transaction before any recipe/sidecar/blob commit.
+    const std::atomic_bool cancelled{true};
+    const auto stopped = asset_database::PublishLightingBake(
+        project.projectRoot, project.contentRoot, targets, std::array{Data(sourceScene).Unwrap()},
+        4, {}, cancelled, {}, data);
+    EXPECT_TRUE(stopped.IsErr());
+    for (const auto& target : targets)
+        EXPECT_FALSE(std::filesystem::exists(project.projectRoot / target.sourcePath));
+    auto receipt = assets.PublishLightingBake(targets, {Data(sourceScene).Unwrap()}, 4, {}, data);
+    ASSERT_TRUE(receipt.IsOk()) << FormatError(receipt.GetError());
+    EXPECT_FALSE(receipt.Unwrap()->terminal);
+    Complete();
+    EXPECT_EQ(receipt.Unwrap()->catalogState, AssetCatalogState::Published);
+    ASSERT_EQ(receipt.Unwrap()->artifacts.size(), 2U);
+    for (const auto& target : targets) {
+        EXPECT_TRUE(registry.IsRegistered(target.assetId));
+        const auto record =
+            std::ranges::find(assets.Snapshot()->catalog.assets, std::optional{target.assetId},
+                              &asset_database::CatalogRecord::assetId);
+        ASSERT_NE(record, assets.Snapshot()->catalog.assets.end());
+        ASSERT_TRUE(record->artifact);
+        EXPECT_EQ(record->artifact->kind, target.kind);
+        EXPECT_EQ(record->inputState, asset_database::AssetInputState::Current);
+    }
+    auto repeated = assets.PrepareLightingBakeTargets(sourceScene, ids,
+                                                      resource::asset_kind_ids::kIrradianceVolume);
+    ASSERT_TRUE(repeated.IsOk());
+    EXPECT_EQ(repeated.Unwrap()[0].assetId, volume.Unwrap()[0].assetId);
+    const auto giArtifact = std::ranges::find(
+        receipt.Unwrap()->artifacts, volume.Unwrap()[0].assetId, &resource::ManifestEntry::assetId);
+    ASSERT_NE(giArtifact, receipt.Unwrap()->artifacts.end());
+    const auto bytes = vfs.ReadBinary(registry.GetPath(giArtifact->assetId).Unwrap());
+    ASSERT_TRUE(bytes.IsOk());
+    const auto decoded =
+        resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
+    EXPECT_EQ(decoded.Unwrap().GetDesc().irradiance, data->irradiance);
+    // Both recipes participate in source reference checks, rather than being ignored as leaves.
+    core::TypeRegistry types;
+    ecs::World world;
+    scene::World empty(world);
+    ASSERT_TRUE(assets.Trash(sourceScene, empty, types).IsOk());
+    Complete(true);
+    EXPECT_NE(assets.Diagnostic().find("Irradiance Volume"), std::string::npos);
+    ASSERT_TRUE(assets.CreateFolder("Unrelated").IsOk());
+    Complete();
+    ASSERT_TRUE(assets.RenameFolder("Unrelated", "Renamed").IsOk());
+    Complete();
+}
+
 TEST_F(ReflectionPublicationTest, FirstPublicationCancellationDoesNotCreateAnOrphanRecipe) {
     const auto path = project.contentRoot / "Room_Lighting/Probe.ductbake";
-    auto target = asset_database::PrepareReflectionBakeTarget(
+    auto target = asset_database::PrepareLightingBakeTarget(
         project.projectRoot, project.contentRoot, path, sourceScene, probeId);
     ASSERT_TRUE(target.IsOk());
     auto data = Data(sourceScene).Unwrap();
@@ -510,7 +580,7 @@ TEST_F(ReflectionPublicationTest, FirstPublicationCancellationDoesNotCreateAnOrp
         release.release();
         FAIL() << "Shared worker did not start";
     }
-    auto receipt = assets.PublishReflectionBake({target.Unwrap()}, {data}, 4);
+    auto receipt = assets.PublishLightingBake({target.Unwrap()}, {data}, 4);
     if (receipt.IsOk())
         assets.CancelOperation(receipt.Unwrap()->operationId);
     release.release();
@@ -533,11 +603,10 @@ TEST_F(ReflectionPublicationTest, FirstPublicationCancellationDoesNotCreateAnOrp
     EXPECT_FALSE(std::filesystem::exists(asset_database::SourceMetaPathFor(path)));
     ASSERT_TRUE(jobs.Shutdown().IsOk());
     ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
-    auto retry = asset_database::PrepareReflectionBakeTarget(
-        project.projectRoot, project.contentRoot, path, sourceScene, probeId);
+    auto retry = asset_database::PrepareLightingBakeTarget(project.projectRoot, project.contentRoot,
+                                                           path, sourceScene, probeId);
     ASSERT_TRUE(retry.IsOk());
-    auto committed =
-        assets.PublishReflectionBake({retry.Unwrap()}, {Data(sourceScene).Unwrap()}, 4);
+    auto committed = assets.PublishLightingBake({retry.Unwrap()}, {Data(sourceScene).Unwrap()}, 4);
     ASSERT_TRUE(committed.IsOk());
     Complete();
     EXPECT_EQ(committed.Unwrap()->catalogState, AssetCatalogState::Published);
@@ -547,8 +616,8 @@ TEST_F(ReflectionPublicationTest, FirstPublicationCancellationDoesNotCreateAnOrp
 
 TEST_F(ReflectionPublicationTest, CatalogFailureIsTerminalForNewAndPreviouslyRegisteredTargets) {
     auto target =
-        asset_database::PrepareReflectionBakeTarget(project.projectRoot, project.contentRoot,
-                                                    "Probe.ductbake", sourceScene, probeId)
+        asset_database::PrepareLightingBakeTarget(project.projectRoot, project.contentRoot,
+                                                  "Probe.ductbake", sourceScene, probeId)
             .Unwrap();
     const auto invalidRecord = project.projectRoot / ".duct/trash" /
                                core::FormatGuid(core::GenerateAssetIdV4()) / "record.json";
@@ -558,7 +627,7 @@ TEST_F(ReflectionPublicationTest, CatalogFailureIsTerminalForNewAndPreviouslyReg
         if (linked)
             oldPath = registry.GetPath(target.assetId).Unwrap();
         ASSERT_TRUE(io::WriteTextFileAtomic(invalidRecord, "invalid trash record").IsOk());
-        auto receipt = assets.PublishReflectionBake(
+        auto receipt = assets.PublishLightingBake(
             {target}, {Data(sourceScene, linked ? "next" : "first").Unwrap()}, 4);
         ASSERT_TRUE(receipt.IsOk());
         Complete(true);
@@ -571,7 +640,7 @@ TEST_F(ReflectionPublicationTest, CatalogFailureIsTerminalForNewAndPreviouslyReg
         else
             EXPECT_FALSE(registry.IsRegistered(target.assetId));
         std::filesystem::remove(invalidRecord);
-        auto retry = assets.PublishReflectionBake({target}, {Data(sourceScene).Unwrap()}, 4);
+        auto retry = assets.PublishLightingBake({target}, {Data(sourceScene).Unwrap()}, 4);
         ASSERT_TRUE(retry.IsOk());
         Complete();
         EXPECT_EQ(retry.Unwrap()->catalogState, AssetCatalogState::Published);
@@ -582,10 +651,10 @@ TEST_F(ReflectionPublicationTest, CatalogFailureIsTerminalForNewAndPreviouslyReg
 
 TEST_F(ReflectionPublicationTest, AdoptionFailureDoesNotPretendAnExistingRegistrationIsSuccess) {
     auto target =
-        asset_database::PrepareReflectionBakeTarget(project.projectRoot, project.contentRoot,
-                                                    "Probe.ductbake", sourceScene, probeId)
+        asset_database::PrepareLightingBakeTarget(project.projectRoot, project.contentRoot,
+                                                  "Probe.ductbake", sourceScene, probeId)
             .Unwrap();
-    auto receipt = assets.PublishReflectionBake({target}, {Data(sourceScene).Unwrap()}, 4);
+    auto receipt = assets.PublishLightingBake({target}, {Data(sourceScene).Unwrap()}, 4);
     ASSERT_TRUE(receipt.IsOk());
     ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk()); // Files committed; owner has not adopted them.
     ASSERT_TRUE(registry
@@ -600,7 +669,7 @@ TEST_F(ReflectionPublicationTest, AdoptionFailureDoesNotPretendAnExistingRegistr
     EXPECT_EQ(assets.Snapshot(), before);
     EXPECT_EQ(registry.GetPath(target.assetId).Unwrap(), "/wrong-type");
     ASSERT_TRUE(registry.Unregister(target.assetId).IsOk());
-    auto retry = assets.PublishReflectionBake({target}, {Data(sourceScene).Unwrap()}, 4);
+    auto retry = assets.PublishLightingBake({target}, {Data(sourceScene).Unwrap()}, 4);
     ASSERT_TRUE(retry.IsOk());
     Complete();
     EXPECT_EQ(retry.Unwrap()->catalogState, AssetCatalogState::Published);
@@ -616,7 +685,7 @@ TEST_F(ReflectionPublicationTest,
     probeId = *sceneWorld.GetSceneId(entity);
     auto& probe = world.AddComponent<scene::ReflectionProbe>(entity).Unwrap().get();
     for (const bool linked : {false, true}) {
-        auto original = assets.PrepareReflectionBakeTargets(sourceScene, std::array{probeId});
+        auto original = assets.PrepareLightingBakeTargets(sourceScene, std::array{probeId});
         ASSERT_TRUE(original.IsOk());
         ASSERT_EQ(original.Unwrap().size(), 1U);
         const auto originalTarget = original.Unwrap()[0];
@@ -624,7 +693,7 @@ TEST_F(ReflectionPublicationTest,
         std::filesystem::path originalOutput;
         if (linked) {
             auto publish =
-                assets.PublishReflectionBake(original.Unwrap(), {Data(sourceScene).Unwrap()}, 4);
+                assets.PublishLightingBake(original.Unwrap(), {Data(sourceScene).Unwrap()}, 4);
             ASSERT_TRUE(publish.IsOk());
             Complete();
             oldRecipe = ReadBinaryFile(project.projectRoot / originalTarget.sourcePath).Unwrap();
@@ -649,14 +718,13 @@ TEST_F(ReflectionPublicationTest,
         const auto nextScene = *document->Source().sourceAssetId;
         EXPECT_NE(nextScene, sourceScene);
         EXPECT_EQ(probe.reflection.assetId, linked ? originalTarget.assetId : core::AssetId{});
-        auto next = assets.PrepareReflectionBakeTargets(nextScene, std::array{probeId});
+        auto next = assets.PrepareLightingBakeTargets(nextScene, std::array{probeId});
         ASSERT_TRUE(next.IsOk());
         ASSERT_EQ(next.Unwrap().size(), 1U);
         EXPECT_EQ(next.Unwrap()[0].sourceScene, nextScene);
         EXPECT_NE(next.Unwrap()[0].assetId, originalTarget.assetId);
         EXPECT_NE(next.Unwrap()[0].sourcePath, originalTarget.sourcePath);
-        auto publication =
-            assets.PublishReflectionBake(next.Unwrap(), {Data(nextScene).Unwrap()}, 4);
+        auto publication = assets.PublishLightingBake(next.Unwrap(), {Data(nextScene).Unwrap()}, 4);
         ASSERT_TRUE(publication.IsOk());
         Complete();
         EXPECT_EQ(publication.Unwrap()->catalogState, AssetCatalogState::Published);
@@ -668,7 +736,7 @@ TEST_F(ReflectionPublicationTest,
         // Reopening uses the persisted Scene identity, not the former document's address.
         ASSERT_TRUE(assets.Refresh().IsOk());
         Complete();
-        auto reopened = assets.PrepareReflectionBakeTargets(
+        auto reopened = assets.PrepareLightingBakeTargets(
             asset_database::LoadSourceMeta(destination).Unwrap().assetId, std::array{probeId});
         ASSERT_TRUE(reopened.IsOk());
         EXPECT_EQ(reopened.Unwrap()[0].assetId, next.Unwrap()[0].assetId);
@@ -688,7 +756,7 @@ TEST_F(ReflectionPublicationTest, ProbeDisplayNamesDoNotParticipateInFilesystemI
         ids.push_back(*sceneWorld.GetSceneId(entity));
         entities.push_back(entity);
     }
-    auto targets = assets.PrepareReflectionBakeTargets(sourceScene, ids);
+    auto targets = assets.PrepareLightingBakeTargets(sourceScene, ids);
     ASSERT_TRUE(targets.IsOk());
     ASSERT_EQ(targets.Unwrap().size(), ids.size());
     for (std::size_t i = 0; i < ids.size(); ++i) {
@@ -711,17 +779,17 @@ TEST_F(ReflectionPublicationTest, BatchPublicationHasOneCommitAndAdoptionAcrossP
             data.push_back(Data(sourceScene).Unwrap());
         }
         const auto prepareStart = std::chrono::steady_clock::now();
-        auto targets = assets.PrepareReflectionBakeTargets(sourceScene, ids);
+        auto targets = assets.PrepareLightingBakeTargets(sourceScene, ids);
         ASSERT_TRUE(targets.IsOk());
         const auto submitStart = std::chrono::steady_clock::now();
         const auto revision = assets.Snapshot()->revision;
         std::atomic_uint commits = 0;
         auto receipt =
-            assets.PublishReflectionBake(std::move(targets).Unwrap(), std::move(data), 4,
-                                         [&](asset_database::CommitStage stage, std::size_t) {
-                                             if (stage == asset_database::CommitStage::CommitMarked)
-                                                 ++commits;
-                                         });
+            assets.PublishLightingBake(std::move(targets).Unwrap(), std::move(data), 4,
+                                       [&](asset_database::CommitStage stage, std::size_t) {
+                                           if (stage == asset_database::CommitStage::CommitMarked)
+                                               ++commits;
+                                       });
         const auto submitEnd = std::chrono::steady_clock::now();
         ASSERT_TRUE(receipt.IsOk());
         EXPECT_FALSE(assets.IsSceneMutationBlocked());
@@ -747,10 +815,10 @@ TEST_F(ReflectionPublicationTest, BatchPublicationHasOneCommitAndAdoptionAcrossP
 
 TEST_F(ReflectionPublicationTest, ClosingCompletesTheReceiptWithoutClaimingAdoption) {
     auto target =
-        asset_database::PrepareReflectionBakeTarget(project.projectRoot, project.contentRoot,
-                                                    "Probe.ductbake", sourceScene, probeId)
+        asset_database::PrepareLightingBakeTarget(project.projectRoot, project.contentRoot,
+                                                  "Probe.ductbake", sourceScene, probeId)
             .Unwrap();
-    auto receipt = assets.PublishReflectionBake({target}, {Data(sourceScene).Unwrap()}, 4);
+    auto receipt = assets.PublishLightingBake({target}, {Data(sourceScene).Unwrap()}, 4);
     ASSERT_TRUE(receipt.IsOk());
     ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
     assets.Close();
@@ -780,7 +848,7 @@ TEST_F(EditorProjectAssetsTest,
         asset_database::LoadSourceMeta(project.contentRoot / "mesh.gltf").Unwrap().assetId;
     const auto sourceScene = asset_database::LoadSourceMeta(scenePath).Unwrap().assetId;
     const auto probeId = core::GenerateSceneEntityIdV4();
-    auto target = asset_database::PrepareReflectionBakeTarget(
+    auto target = asset_database::PrepareLightingBakeTarget(
         project.projectRoot, project.contentRoot, "Room.ductbake", sourceScene, probeId);
     ASSERT_TRUE(target.IsOk()) << target.GetError().Message();
     Complete();
@@ -813,7 +881,7 @@ TEST_F(EditorProjectAssetsTest,
         return std::vector<resource::ReflectionProbeData>{
             std::make_shared<const resource::ReflectionProbeResourceDesc>(probes[0])};
     };
-    auto published = assets.PublishReflectionBake({targets.begin(), targets.end()}, payload(), 4);
+    auto published = assets.PublishLightingBake({targets.begin(), targets.end()}, payload(), 4);
     ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
     EXPECT_FALSE(published.Unwrap()->terminal);
     EXPECT_FALSE(assets.IsSceneMutationBlocked());
@@ -822,8 +890,8 @@ TEST_F(EditorProjectAssetsTest,
     EXPECT_EQ(published.Unwrap()->catalogState, AssetCatalogState::Published);
     EXPECT_EQ(published.Unwrap()->catalogRevision, assets.Snapshot()->revision);
     ASSERT_EQ(published.Unwrap()->artifacts.size(), 1U);
-    auto again = asset_database::PrepareReflectionBakeTarget(
-        project.projectRoot, project.contentRoot, "Room.ductbake", sourceScene, probeId);
+    auto again = asset_database::PrepareLightingBakeTarget(project.projectRoot, project.contentRoot,
+                                                           "Room.ductbake", sourceScene, probeId);
     ASSERT_TRUE(again.IsOk());
     EXPECT_EQ(again.Unwrap().assetId, id);
     ASSERT_TRUE(registry.IsRegistered(id));
@@ -879,7 +947,7 @@ TEST_F(EditorProjectAssetsTest,
                         .IsOk());
         probes[0].sourceAssets.push_back(sourceId);
     }
-    auto oversized = assets.PublishReflectionBake({targets.begin(), targets.end()}, payload(), 4);
+    auto oversized = assets.PublishLightingBake({targets.begin(), targets.end()}, payload(), 4);
     ASSERT_TRUE(oversized.IsOk());
     Complete(true);
     ASSERT_TRUE(oversized.Unwrap()->terminal);
@@ -897,14 +965,14 @@ TEST_F(EditorProjectAssetsTest,
               originalSidecar.Unwrap());
     probes[0].sourceAssets = sourceDependencies;
     probes[0].sourceSceneRevision = "next-revision";
-    const std::vector<asset_database::ReflectionBakeSourceAsset> dependencies{
+    const std::vector<asset_database::LightingBakeSourceAsset> dependencies{
         {dependency, std::string(registry.GetPath(dependency).Unwrap())}};
     const std::atomic_bool cancelledBeforeCommit = true;
-    EXPECT_TRUE(asset_database::PublishReflectionBake(project.projectRoot, project.contentRoot,
-                                                      targets, payload(), 8, dependencies,
-                                                      cancelledBeforeCommit)
+    EXPECT_TRUE(asset_database::PublishLightingBake(project.projectRoot, project.contentRoot,
+                                                    targets, payload(), 8, dependencies,
+                                                    cancelledBeforeCommit)
                     .IsErr());
-    EXPECT_THROW((void)asset_database::PublishReflectionBake(
+    EXPECT_THROW((void)asset_database::PublishLightingBake(
                      project.projectRoot, project.contentRoot, targets, payload(), 8, dependencies,
                      cancelled,
                      [](asset_database::CommitStage stage, std::size_t) {
@@ -922,7 +990,7 @@ TEST_F(EditorProjectAssetsTest,
               originalRecipe.Unwrap());
     EXPECT_EQ(ReadBinaryFile(scenePath).Unwrap(),
               sceneBytes.Unwrap()); // Never saves/associates the Scene.
-    auto republished = assets.PublishReflectionBake({targets.begin(), targets.end()}, payload(), 8);
+    auto republished = assets.PublishLightingBake({targets.begin(), targets.end()}, payload(), 8);
     ASSERT_TRUE(republished.IsOk()) << republished.GetError().Message();
     Complete();
     EXPECT_EQ(asset_database::LoadSourceMeta(project.projectRoot / target.Unwrap().sourcePath)
@@ -2787,10 +2855,9 @@ TEST_F(ReflectionPublicationTest, BakedReflectionBrowserReadsSavedNamesAndOverla
     ASSERT_TRUE(world.SetName(entity, "Hall Probe").IsOk());
     auto& component = ecs.AddComponent<scene::ReflectionProbe>(entity).Unwrap().get();
     ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, serializer.Save(world).Unwrap()).IsOk());
-    auto targets = assets.PrepareReflectionBakeTargets(sourceScene, std::array{probeId});
+    auto targets = assets.PrepareLightingBakeTargets(sourceScene, std::array{probeId});
     ASSERT_TRUE(targets.IsOk());
-    auto published =
-        assets.PublishReflectionBake(targets.Unwrap(), {Data(sourceScene).Unwrap()}, 4);
+    auto published = assets.PublishLightingBake(targets.Unwrap(), {Data(sourceScene).Unwrap()}, 4);
     ASSERT_TRUE(published.IsOk());
     Complete();
     const auto& snapshot = *assets.Snapshot();

@@ -12,6 +12,7 @@
 
 #include "engine/camera/camera_component.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
@@ -39,6 +40,9 @@ TEST(EditorReflectionContext, CreateRegistersBuiltinComponents) {
     EXPECT_TRUE(context.Inspector().Contains(camera::CameraComponent::StaticTypeHash()));
     EXPECT_TRUE(context.Editors().Contains(scene::Transform::StaticTypeHash()));
     EXPECT_TRUE(context.Editors().Contains(camera::CameraComponent::StaticTypeHash()));
+
+    EXPECT_TRUE(context.Inspector().Contains(scene::IrradianceVolume::StaticTypeHash()));
+    EXPECT_TRUE(context.Editors().Contains(scene::IrradianceVolume::StaticTypeHash()));
 
     // ProjectionType enum registered for the projection property.
     EXPECT_TRUE(context.Types()

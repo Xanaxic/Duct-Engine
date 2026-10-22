@@ -71,10 +71,10 @@ struct CommandMenuTree {
     CommandMenuTree(CommandMenuTree&&) noexcept = default;
     auto operator=(CommandMenuTree&&) noexcept -> CommandMenuTree& = default;
 
-    // Deques keep child spans and shortcut views stable through append and tree moves.
+    // Deques keep child spans and text views stable through append and tree moves.
     std::vector<editor_widgets::CommandMenuItem> items;
     std::deque<std::vector<editor_widgets::CommandMenuItem>> childLevels;
-    std::deque<std::string> shortcuts;
+    std::deque<std::string> text;
 };
 
 [[nodiscard]] auto BuildCommandMenu(std::span<const CommandMenuDescription> descriptions,

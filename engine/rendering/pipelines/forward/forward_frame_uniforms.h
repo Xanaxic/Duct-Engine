@@ -6,6 +6,7 @@
 #include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
+#include "engine/resource/resource_types/irradiance_volume_resource.h"
 
 #include <array>
 #include <cstddef>
@@ -26,6 +27,23 @@ struct alignas(16) FrameUniforms {
     duct::math::float4 lightColorAmbient{};
     std::uint32_t environmentFlags[4]{};
 };
+
+struct alignas(16) IrradianceVolumeUniforms {
+    math::float4 boxMinDmax{}, boxMaxBias{};
+    std::array<std::uint32_t, 4> countsColumns{};
+};
+static_assert(sizeof(IrradianceVolumeUniforms) == 48);
+
+[[nodiscard]] inline auto
+BuildIrradianceVolumeUniforms(const resource::IrradianceVolumeResourceDesc& desc)
+    -> IrradianceVolumeUniforms {
+    const auto layout =
+        resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(desc.grid.ProbeCount()));
+    const auto& b = desc.grid.bounds;
+    return {{b.min.x, b.min.y, b.min.z, desc.maxDistance},
+            {b.max.x, b.max.y, b.max.z, desc.grid.SurfaceBias()},
+            {desc.grid.counts[0], desc.grid.counts[1], desc.grid.counts[2], layout.columns}};
+}
 
 struct alignas(16) ShadowUniforms {
     std::array<math::float4x4, 4> shadowMatrix{};

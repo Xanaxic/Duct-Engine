@@ -51,7 +51,7 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
   sample数与依赖AssetId/已发布版本locator。源/目标身份和Scene的已发布reflection引用分开；
   目标只在内存准备，recipe/sidecar 随完整产物最终事务一次写入；取消提交前工作不留下占位资产。
   准备和发布均不改 Scene，关联结果是明确作者命令。
-- `reflection_bake_package`在tools负责recipe编解码及WriteSession。最终完整stage的所有probe、
+- `lighting_bake_package`在tools负责recipe编解码及WriteSession。最终完整stage的所有probe、
   recipe/sidecar、DRFL和索引在同一事务中发布；产品先校验来源，通过 ProjectAssets 的共享 jobs 写任务提交，再由 owner 采用目录。
   每次写入有独立 operation receipt，记录提交结果、预期 ArtifactId/locator 和采用 revision；
   烘焙以整批产物为采用单元，目录/query/runtime mount 失败是终态，不能用已注册代替本次采用。
@@ -204,3 +204,16 @@ authored scene/save 的长期身份合同。
   texture sidecar 使用嵌入 payload 的原始内容 hash。
 - 不得把 `ResourceHandle<T>`、RHI handle、entity handle 或测试映射写入持久资产引用。
 - 不得把 `.ductmanifest` 当成项目资产数据库的替代品。
+
+
+## Baked lighting packages
+
+`lighting_bake_package` owns the common `.ductbake` recipe/sidecar/artifact/index transaction for
+Baked Reflection and Baked Irradiance Volume. Reflection recipe schema/identity remains unchanged;
+a volume recipe identifies kind `irradiance_volume`, source Scene and `volumeId`, with published
+revision, grid counts and source dependencies. Inspection validates either schema before exposing
+references. Output identity includes the corresponding profile and DIRV:1 or DRFL:2 format; blobs
+use the existing `.duct/artifacts/<ArtifactId>/` cache layout. Preparation is in-memory only.
+ProjectAssets runs publication through its existing shared write job and adopts the exact receipt
+artifacts before linking the results. Neither published-file existence nor an older registration
+counts as completion.

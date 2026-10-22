@@ -62,7 +62,7 @@ documents、project session 和 owner window。panel/widget 只返回本帧 `Res
 源输入序号和相关资产 locator，避免关联结果本身触发重烘。
 
 命令 handler 的 `CanExecute` 返回 `Result<CommandAvailability>`，其中 `executable` 与
-不可用原因由 handler 一次回答，`reason` 只借用静态字符串。Registry 原样转交该回答；菜单与
+不可用原因由 handler 一次回答，`reason` 拥有文案，可安全返回含场景实体名的动态原因。Registry 原样转交该回答；菜单与
 surface 不另判断可用性。Router 对不可执行的用户命令返回 Ok，保持 no-op 语义。
 
 `Settings` 是 version 3 的进程级偏好数据合同；`[ui].scale` 只接受

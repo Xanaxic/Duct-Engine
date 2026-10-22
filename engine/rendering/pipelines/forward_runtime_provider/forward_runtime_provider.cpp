@@ -42,7 +42,7 @@ ToRuntimeDiagnostics(const render_pipeline_forward::PipelineFrameDiagnostics& di
     -> render_runtime::FrameDiagnostics {
     return render_runtime::FrameDiagnostics{
         .reflectionProbes = diagnostics.reflectionProbes,
-        .reflectionPreviewUploadFailed = diagnostics.reflectionPreviewUploadFailed,
+        .lightingPreviewUploadFailed = diagnostics.lightingPreviewUploadFailed,
         .allowedNoEnvironmentUseCount = diagnostics.allowedNoEnvironmentUseCount,
         .preparedGeometryCount = diagnostics.preparedGeometryCount,
         .objectMask = diagnostics.objectMask,
@@ -117,6 +117,8 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
                 .owner = view.owner,
                 .displayNamePrefix = view.displayNamePrefix,
                 .captureReflectionRadiance = view.captureReflectionRadiance,
+                .captureIrradiance = view.captureIrradiance,
+                .irradianceVolume = view.irradianceVolume,
                 .reflectionProbePreviews = std::move(view.reflectionProbePreviews),
             });
         }

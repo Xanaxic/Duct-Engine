@@ -142,6 +142,10 @@ float3 SampleReflectionProbe(int slot, float3 ray, float lod) {
 #include "shadow_sampling.hlsl"
 #endif
 
+#ifdef DUCT_IRRADIANCE_VOLUME
+#include "irradiance_volume.hlsli"
+#endif
+
 float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const float4 albedoSample = albedoTexture.Sample(albedoSampler, TransformUv(input, 0));
     const float3 albedo = albedoSample.rgb * baseColorFactor.rgb * input.color.rgb;
@@ -238,11 +242,34 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
 #endif
     }
 
+#ifdef DUCT_IRRADIANCE_VOLUME
+    if (environmentFlags.z != 0u && environmentFlags.x != 0u) {
+        const float3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
+        const float3 globalE = irradianceCubemap.Sample(irradianceSampler, normal).rgb;
+        ambient = (1.0.xxx - f) * (1.0 - metallic) * globalE * albedo / kPi;
+    }
+    if (IsInsideIrradianceVolume(input.worldPosition)) {
+        const float3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
+        const float3 e = SampleIrradianceVolume(input.worldPosition, normal, viewDir);
+        float3 specular = 0.0.xxx;
+        if (environmentFlags.z == 0u && environmentFlags.x != 0u) {
+            const float2 brdf = brdfLutTexture.Sample(brdfLutSampler, float2(nDotV, roughness)).rg;
+            specular = prefilterCubemap.SampleLevel(prefilterSampler, reflect(-viewDir, normal), roughness * environmentParams.x).rgb * (f * brdf.x + brdf.y);
+        }
+        ambient = (1.0.xxx - f) * (1.0 - metallic) * e * albedo / kPi + specular;
+    }
+#endif
     const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, TransformUv(input, 4)).r, metallicRoughnessPadding.z);
     #ifdef DUCT_CSM
     direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir);
 #endif
     const float3 color = ComposeIndirectLighting(ambient, occlusion, direct, emissive,
                                                  environmentFlags.y);
+#ifdef DUCT_IRRADIANCE_VOLUME
+    if (environmentFlags.z != 0u && alphaParams.y < 1.5) {
+        const float sign = isFrontFace || alphaParams.z > 0.5 ? 1.0 : -1.0;
+        return float4(max(color, 0.0.xxx), sign * length(input.worldPosition - cameraPosition.xyz));
+    }
+#endif
     return float4(max(color, 0.0.xxx), alpha);
 }

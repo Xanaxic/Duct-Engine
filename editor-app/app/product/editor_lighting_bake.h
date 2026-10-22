@@ -61,7 +61,12 @@ struct LightingBakeTiming {
     double encodeSeconds = 0;
     double commitSeconds = 0;
 };
+enum class LightingBakeStage { Reflections, IrradiancePreview, IrradianceFinal };
+using IrradiancePreview = std::shared_ptr<const scene_renderer::RenderIrradianceVolume>;
+
 struct LightingBakeStatus {
+    LightingBakeStage stage = LightingBakeStage::Reflections;
+    std::uint32_t round = 0, rounds = 0, completedProbes = 0, totalProbes = 0;
     LightingBakePhase phase = LightingBakePhase::Idle;
     LightingPreviewValidity preview = LightingPreviewValidity::NotBaked;
     std::uint32_t samples = 0;
@@ -118,6 +123,7 @@ class LightingBake final {
     [[nodiscard]] auto Capture() noexcept -> render_runtime::HdrCubeCapture*;
     // Offer before Extract; Forward uploads all members in its existing residency transaction.
     [[nodiscard]] auto PreviewForFrame() -> Result<LightingPreview>;
+    [[nodiscard]] auto IrradianceForFrame() -> IrradiancePreview;
     // After recording, before native submission: a false result requires aborting that frame.
     [[nodiscard]] auto CanSubmitPreview(const LightingPreview& offered) const -> bool;
     // Every submitted/aborted frame, before EndFrame, including frames with no capture view.
@@ -127,7 +133,7 @@ class LightingBake final {
     void NotifyUntrackableSubmission() noexcept;
     [[nodiscard]] auto Shutdown() -> Result<void>;
     [[nodiscard]] auto Publish(ProjectAssets& assets,
-                               std::span<const asset_database::ReflectionBakeTarget> targets)
+                               std::span<const asset_database::LightingBakeTarget> targets)
         -> Result<void>;
     [[nodiscard]] auto Status() const noexcept -> const LightingBakeStatus&;
     [[nodiscard]] auto CompleteResources() const noexcept

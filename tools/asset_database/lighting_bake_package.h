@@ -1,0 +1,52 @@
+#pragma once
+#include "engine/resource/asset_manifest.h"
+#include "engine/resource/resource_types/irradiance_volume_resource.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
+#include "project_asset_write_session.h"
+
+#include <cstddef>
+#include <span>
+#include <vector>
+
+namespace duct::asset_database {
+inline constexpr std::size_t kMaxLightingBakeRecipeBytes = 1024U * 1024U;
+
+struct LightingBakeRecipeReferences {
+    core::AssetId sourceScene{};
+    core::SceneEntityId entity{};
+    resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe;
+    std::vector<core::AssetId> sourceAssets;
+};
+// Validates the recipe schema before exposing its persistent source references.
+[[nodiscard]] auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
+    -> Result<LightingBakeRecipeReferences>;
+
+struct LightingBakeTarget {
+    std::filesystem::path sourcePath; // Project-relative .ductbake recipe, not the published cube.
+    core::AssetId assetId{};
+    core::AssetId sourceScene{};
+    core::SceneEntityId entity{};
+    resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe;
+};
+struct LightingBakeSourceAsset {
+    core::AssetId assetId{};
+    std::string publishedPath;
+};
+struct LightingBakePublication {
+    CommitOutcome commit;
+    std::vector<resource::ManifestEntry> artifacts;
+};
+// Preparation establishes an identity in memory; only PublishLightingBake writes it.
+[[nodiscard]] auto PrepareLightingBakeTarget(
+    const std::filesystem::path& projectRoot, const std::filesystem::path& contentRoot,
+    const std::filesystem::path& recipe, core::AssetId sourceScene, core::SceneEntityId probeId,
+    resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe)
+    -> Result<LightingBakeTarget>;
+[[nodiscard]] auto PublishLightingBake(
+    const std::filesystem::path& projectRoot, const std::filesystem::path& contentRoot,
+    std::span<const LightingBakeTarget> targets,
+    std::span<const resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
+    std::span<const LightingBakeSourceAsset> sourceAssets, const std::atomic_bool& cancelled,
+    const std::function<void(CommitStage, std::size_t)>& observe = {},
+    resource::IrradianceVolumeData irradiance = {}) -> Result<LightingBakePublication>;
+} // namespace duct::asset_database

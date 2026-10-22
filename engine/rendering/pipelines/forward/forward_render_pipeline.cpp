@@ -1,4 +1,5 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
+#include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 
 #include "engine/core/error/error_code.h"
@@ -399,6 +400,7 @@ void PipelineInstance::DestroyOwners() noexcept {
     sky_.reset();
     geometry_.reset();
     localGeometry_.reset();
+    irradianceGeometry_.reset();
     localShaderLibrary_.reset();
     environment_.reset();
     materialBindings_.reset();
@@ -413,7 +415,7 @@ void PipelineInstance::DestroyOwners() noexcept {
 auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> Result<void> {
     auto begin = frameState_.BeginFrame();
     if (begin.IsOk()) {
-        frameDiagnostics_.reflectionPreviewUploadFailed = false;
+        frameDiagnostics_.lightingPreviewUploadFailed = false;
         activeFrameSerial_ = context.snapshot.serial;
         // Owner-thread residency clock tick at the frame boundary. The budget snapshot is a small
         // value type (one GpuRuntime query, no provider wired yet) and ApplyMemoryPressure scans
@@ -450,40 +452,76 @@ auto PipelineInstance::EnsureLocalGeometry() -> Result<void> {
                              materialBindings_->MaterialLayout(), environment_->LocalLayout(),
                              targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat,
                              layout.pushConstants, *localShaderLibrary_, true));
-    localShaderLibrary_.reset();
+    if (localGeometry_ && irradianceGeometry_)
+        localShaderLibrary_.reset();
     return Result<void>::Ok();
 }
 
-auto PipelineInstance::UploadReflectionPreviews(render::FrameSerial serial) -> Result<void> {
+auto PipelineInstance::EnsureIrradianceGeometry() -> Result<void> {
+    if (irradianceGeometry_)
+        return Result<void>::Ok();
+    DUCT_ASSERT(localShaderLibrary_, "Deferred irradiance packages require their library");
+    const shader::VariantKey key{
+        .shader = {"scene_renderer.forward"}, .variant = "irradiance", .entryPoint = {"main"}};
+    DUCT_TRY_ASSIGN(auto vertex, localShaderLibrary_->FindVariantStage(
+                                     key, shader::Stage::Vertex, device_.rhiDevice->GetBackend()));
+    DUCT_TRY_ASSIGN(auto fragment,
+                    localShaderLibrary_->FindVariantStage(key, shader::Stage::Fragment,
+                                                          device_.rhiDevice->GetBackend()));
+    auto reflection = vertex.reflection;
+    MergeShaderReflection(reflection, fragment.reflection);
+    const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
+    DUCT_TRY(materialBindings_->EnsureIrradianceLayout(layout));
+    DUCT_TRY_ASSIGN(irradianceGeometry_,
+                    GeometryPass::Create(
+                        *device_.rhiDevice, vertex, fragment, materialBindings_->IrradianceLayout(),
+                        materialBindings_->MaterialLayout(), environment_->Layout(),
+                        targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat,
+                        layout.pushConstants, *localShaderLibrary_, false, true));
+    if (localGeometry_)
+        localShaderLibrary_.reset();
+    return Result<void>::Ok();
+}
+
+auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial) -> Result<void> {
     std::optional<render_residency::UploadTransaction> transaction;
     for (const auto& settings : frameSettings_->views) {
         DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
         const auto& preview = published.get().scene.reflectionPreview;
-        if (!preview || preview->empty())
+        if ((!preview || preview->empty()) && !settings.irradianceVolume)
             continue;
         if (!transaction) {
             DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
             transaction.emplace(std::move(opened));
         }
-        for (const auto& probe : *preview) {
-            auto queued = device_.resourceRegistry->Get(probe.resource)
-                              .AndThen([&](const auto& resource) -> Result<void> {
-                                  return residency_
-                                      ->GetOrUploadReflectionProbe(probe.resource, resource.get(),
-                                                                   &*transaction)
-                                      .Map([](auto) {});
-                              });
-            if (queued.IsErr()) {
-                auto error = std::move(queued).TakeError();
-                auto aborted = residency_->AbortUploadTransaction(*transaction);
-                if (aborted.IsErr())
-                    return Result<void>::Err(
-                        std::move(error).WithRelated(std::move(aborted).TakeError()));
-                frameDiagnostics_.reflectionPreviewUploadFailed =
-                    error.Code() != ErrorCode::DeviceLost && !device_.rhiDevice->IsDeviceLost() &&
-                    error.RelatedErrors().empty();
-                return Result<void>::Err(std::move(error));
+        auto queued = [&]() -> Result<void> {
+            if (settings.irradianceVolume) {
+                const auto handle = settings.irradianceVolume->resource;
+                DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(handle));
+                DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
+                                                   handle, source.get(), &*transaction));
+                (void)resident;
             }
+            if (preview)
+                for (const auto& probe : *preview) {
+                    DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(probe.resource));
+                    DUCT_TRY_ASSIGN(auto resident,
+                                    residency_->GetOrUploadReflectionProbe(
+                                        probe.resource, source.get(), &*transaction));
+                    (void)resident;
+                }
+            return Result<void>::Ok();
+        }();
+        if (queued.IsErr()) {
+            auto error = std::move(queued).TakeError();
+            auto aborted = residency_->AbortUploadTransaction(*transaction);
+            if (aborted.IsErr())
+                return Result<void>::Err(
+                    std::move(error).WithRelated(std::move(aborted).TakeError()));
+            frameDiagnostics_.lightingPreviewUploadFailed = error.Code() != ErrorCode::DeviceLost &&
+                                                            !device_.rhiDevice->IsDeviceLost() &&
+                                                            error.RelatedErrors().empty();
+            return Result<void>::Err(std::move(error));
         }
     }
     if (!transaction)
@@ -492,9 +530,9 @@ auto PipelineInstance::UploadReflectionPreviews(render::FrameSerial serial) -> R
     auto submitted = residency_->SubmitUploadTransaction(*transaction);
     if (submitted.IsErr()) {
         auto error = std::move(submitted).TakeError();
-        frameDiagnostics_.reflectionPreviewUploadFailed = error.Code() != ErrorCode::DeviceLost &&
-                                                          !device_.rhiDevice->IsDeviceLost() &&
-                                                          error.RelatedErrors().empty();
+        frameDiagnostics_.lightingPreviewUploadFailed = error.Code() != ErrorCode::DeviceLost &&
+                                                        !device_.rhiDevice->IsDeviceLost() &&
+                                                        error.RelatedErrors().empty();
         return Result<void>::Err(std::move(error));
     }
     return Result<void>::Ok();
@@ -511,7 +549,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     }
     DUCT_TRY_ASSIGN(auto targetInfo, device_.rhiDevice->GetPresentationTargetInfo(
                                          device_.primaryPresentationTarget));
-    DUCT_TRY(UploadReflectionPreviews(serial));
+    DUCT_TRY(UploadLightingPreviews(serial));
     DUCT_TRY_ASSIGN(auto upload, residency_->BeginUploadTransaction());
     for (auto& settings : frameSettings_->views) {
         DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
@@ -541,7 +579,21 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             probes.count > 0 && std::holds_alternative<ViewLitShading>(settings.shading);
         if (localReflections)
             DUCT_TRY(EnsureLocalGeometry());
-        view.geometry = localReflections ? localGeometry_.get() : geometry_.get();
+        view.irradiance = nullptr;
+        view.irradianceFrame.Reset();
+        // Main-view GI shading is integrated separately; capture feedback already consumes it.
+        if (settings.captureReflectionRadiance && settings.irradianceVolume) {
+            DUCT_TRY(EnsureIrradianceGeometry());
+            const auto handle = settings.irradianceVolume->resource;
+            DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(handle));
+            DUCT_TRY_ASSIGN(auto resident,
+                            residency_->GetOrUploadIrradianceVolume(handle, source.get(), &upload));
+            view.irradiance = &resident.get();
+            view.irradianceUniforms = BuildIrradianceVolumeUniforms(source.get().GetDesc());
+        }
+        view.geometry = view.irradiance
+                            ? irradianceGeometry_.get()
+                            : (localReflections ? localGeometry_.get() : geometry_.get());
         if (probes.count > 0) {
             frameDiagnostics_.reflectionProbes.push_back(
                 {settings.outputId, probes.candidateCount, probes.count,
@@ -612,7 +664,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
             view.shadowsEnabled ? frame.visibility.items.GetShadowCasterItems()
                                 : std::span<const scene_renderer::RenderItem>{},
-            view.shadowsEnabled, settings.indirectLightingView, &probes);
+            view.shadowsEnabled, settings.indirectLightingView, &probes,
+            settings.captureIrradiance);
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -637,6 +690,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         DUCT_TRY_ASSIGN(auto uniforms, BuildFrameUniforms(view.camera, frame.scene.lighting,
                                                           view.environment.useImageBasedLighting,
                                                           settings.indirectLightingView));
+        uniforms.environmentFlags[2] = settings.captureIrradiance ? 1U : 0U;
         DUCT_TRY(materialBindings_->UploadFrameUniforms(settings.outputId, uniforms));
         frameDiagnostics_.extraction = frame.scene.extraction;
         frameDiagnostics_.preparedGeometryCount += view.draws.geometry.size();
@@ -908,7 +962,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
 
             auto geometryDraw = view.geometry->RecordOpaqueAndAlphaTest(
                 ctx.commandList, view.draws,
-                materialBindings_->FrameBindGroup(view.settings.outputId),
+                view.irradianceFrame.IsValid()
+                    ? view.irradianceFrame
+                    : materialBindings_->FrameBindGroup(view.settings.outputId),
                 preparedEnvironment.bindGroup, view.shadowBindGroup);
             if (geometryDraw.IsErr()) {
                 return EndRendering(ctx.commandList, geometryDraw);
@@ -1064,7 +1120,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
 
                 auto transparentDraw = view.geometry->RecordTransparent(
                     ctx.commandList, view.draws,
-                    materialBindings_->FrameBindGroup(view.settings.outputId),
+                    view.irradianceFrame.IsValid()
+                        ? view.irradianceFrame
+                        : materialBindings_->FrameBindGroup(view.settings.outputId),
                     preparedEnvironment.bindGroup, view.shadowBindGroup);
                 if (transparentDraw.IsErr()) {
                     return EndRendering(ctx.commandList, transparentDraw);
@@ -1572,6 +1630,12 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 duct::ErrorSubsystem::Rendering);
         }
         DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
+        if (view->irradiance) {
+            DUCT_TRY_ASSIGN(view->irradianceFrame,
+                            materialBindings_->BindIrradianceVolume(
+                                view->settings.outputId, frameResource, view->irradianceUniforms,
+                                *view->irradiance));
+        }
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

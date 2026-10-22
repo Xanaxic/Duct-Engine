@@ -10,6 +10,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
@@ -998,7 +999,7 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
                                      material.GetOcclusionStrength(),
                                      normalTexture.format == rhi::Format::BC5_UNorm ? 1.F : 0.F},
         .alphaParams = {material.GetAlphaCutoff(), static_cast<float>(material.GetAlphaMode()),
-                        0.0f, 0.0f},
+                        material.IsDoubleSided() ? 1.0f : 0.0f, 0.0f},
     };
 
     for (const auto& entry : material.TextureRefs()) {
@@ -1570,6 +1571,85 @@ void Manager::DestroyReflectionProbeRecord(ReflectionProbeRecord& record) noexce
     record = {};
 }
 
+auto Manager::GetOrUploadIrradianceVolume(
+    resource::Handle<resource::IrradianceVolumeResource> handle,
+    const resource::IrradianceVolumeResource& volume, UploadTransaction* transaction)
+    -> Result<std::reference_wrapper<const IrradianceVolumeRecord>> {
+    using Return = Result<std::reference_wrapper<const IrradianceVolumeRecord>>;
+    if (!DeviceAvailable())
+        return Return::Err(ErrorCode::DeviceLost, "Irradiance residency device unavailable",
+                           ErrorSubsystem::Rendering);
+    DUCT_TRY(ValidateUploadTransaction(transaction));
+    if (auto it = irradianceVolumes_.find(handle); it != irradianceVolumes_.end()) {
+        it->second.lastUseFrame = frameIndex_;
+        return Return::Ok(std::cref(it->second));
+    }
+    const auto& desc = volume.GetDesc();
+    DUCT_TRY(resource::ValidateIrradianceVolume(desc));
+    const auto layout =
+        resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(desc.grid.ProbeCount()));
+    IrradianceVolumeRecord record;
+    record.resourceHandle = handle;
+    record.lastUseFrame = frameIndex_;
+    record.state = transaction ? State::Uploading : State::Resident;
+    record.residentByteSize = desc.irradiance.size() + desc.distance.size();
+    auto prepare = [&]() -> Result<void> {
+        for (bool distance : {false, true}) {
+            auto& atlas = distance ? record.distance : record.irradiance;
+            const auto side =
+                distance ? resource::kIrradianceDistanceTileSize : resource::kIrradianceTileSize;
+            const auto format =
+                distance ? rhi::Format::R16G16_SFloat : rhi::Format::R16G16B16A16_SFloat;
+            const rhi::TextureDesc image{
+                .width = layout.columns * side,
+                .height = layout.rows * side,
+                .format = format,
+                .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst,
+                .debugName = distance ? "irradiance_distance_atlas" : "irradiance_energy_atlas"};
+            DUCT_TRY(rhi::ValidateTextureFormatSupport(
+                image, device_->QueryTextureFormatSupport(format), true));
+            DUCT_TRY_ASSIGN(atlas.texture, gpuRuntime_->CreateTexture(image));
+            const gpu_runtime::TextureUploadRequest upload{
+                .dst = atlas.texture,
+                .width = image.width,
+                .height = image.height,
+                .format = format,
+                .data = distance ? std::span(desc.distance) : std::span(desc.irradiance)};
+            if (transaction)
+                DUCT_TRY(gpuRuntime_->QueueUpload(transaction->impl_->batch, upload));
+            else
+                DUCT_TRY(gpuRuntime_->UploadTexture2D(upload).AndThen(
+                    [&](auto token) { return gpuRuntime_->ConsumeUpload(token); }));
+            DUCT_TRY_ASSIGN(atlas.sampler, CreateSampler(*gpuRuntime_, "irradiance_atlas_sampler",
+                                                         rhi::AddressMode::ClampToEdge, 0));
+            atlas.mipReadiness = ReadyVector(1);
+            atlas.layerReadiness = ReadyVector(1);
+        }
+        return Result<void>::Ok();
+    }();
+    if (prepare.IsErr()) {
+        DestroyIrradianceVolumeRecord(record);
+        return Return::Err(std::move(prepare).TakeError());
+    }
+    auto it = irradianceVolumes_.emplace(handle, std::move(record)).first;
+    if (transaction)
+        RegisterTransactionEntryActions(*transaction, irradianceVolumes_, handle,
+                                        &Manager::DestroyIrradianceVolumeRecord);
+    RecomputeMetrics();
+    return Return::Ok(std::cref(it->second));
+}
+
+void Manager::DestroyIrradianceVolumeRecord(IrradianceVolumeRecord& record) noexcept {
+    if (DeviceAvailable())
+        for (auto* atlas : {&record.irradiance, &record.distance}) {
+            if (atlas->texture.IsValid())
+                RetireOrFatal(*gpuRuntime_, atlas->texture, "irradiance_atlas_texture");
+            if (atlas->sampler.IsValid())
+                RetireOrFatal(*gpuRuntime_, atlas->sampler, "irradiance_atlas_sampler");
+        }
+    record = {};
+}
+
 auto Manager::GetInertEnvironment(EnvironmentPolicy policy, UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const EnvironmentRecord>> {
     if (policy != EnvironmentPolicy::AllowNoEnvironment) {
@@ -1639,9 +1719,10 @@ void Manager::InvalidateForDeviceLost() noexcept {
     }
     deviceLost_ = true;
     ++metrics_.cumulative.deviceLostInvalidationCount;
-    std::size_t abandonedRecordCount =
-        meshes_.size() + textures_.size() + explicitTextures_.size() + materials_.size() +
-        explicitMaterials_.size() + environments_.size() + reflectionProbes_.size();
+    std::size_t abandonedRecordCount = meshes_.size() + textures_.size() +
+                                       explicitTextures_.size() + materials_.size() +
+                                       explicitMaterials_.size() + environments_.size() +
+                                       reflectionProbes_.size() + irradianceVolumes_.size();
     if (inertEnvironmentCreated_) {
         ++abandonedRecordCount;
     }
@@ -1672,6 +1753,8 @@ void Manager::InvalidateForDeviceLost() noexcept {
         record.state = State::DeviceLost;
     }
     for (auto& [key, record] : reflectionProbes_)
+        record.state = State::DeviceLost;
+    for (auto& [key, record] : irradianceVolumes_)
         record.state = State::DeviceLost;
     if (inertEnvironmentCreated_) {
         inertEnvironment_.state = State::DeviceLost;
@@ -1782,6 +1865,9 @@ void Manager::Shutdown() noexcept {
     for (auto& [key, record] : reflectionProbes_)
         DestroyReflectionProbeRecord(record);
     reflectionProbes_.clear();
+    for (auto& [key, record] : irradianceVolumes_)
+        DestroyIrradianceVolumeRecord(record);
+    irradianceVolumes_.clear();
     if (inertEnvironmentCreated_) {
         DestroyEnvironmentRecord(inertEnvironment_);
         inertEnvironmentCreated_ = false;
@@ -1874,6 +1960,11 @@ void Manager::RecomputeMetrics() noexcept {
             metrics_.current.environmentBytes += record.residentByteSize;
         }
     }
+    for (const auto& [key, record] : irradianceVolumes_)
+        if (record.state == State::Resident) {
+            ++metrics_.current.environmentCount;
+            metrics_.current.environmentBytes += record.residentByteSize;
+        }
     if (inertEnvironmentCreated_ && inertEnvironment_.state == State::Resident) {
         ++metrics_.current.environmentCount;
         metrics_.current.environmentBytes += inertEnvironment_.residentByteSize;
@@ -1947,6 +2038,12 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
             return !resources.IsValid(record.resourceHandle);
         },
         &Manager::DestroyReflectionProbeRecord);
+    eraseMatching(
+        irradianceVolumes_,
+        [&](const IrradianceVolumeRecord& record) {
+            return !resources.IsValid(record.resourceHandle);
+        },
+        &Manager::DestroyIrradianceVolumeRecord);
     if (released > 0) {
         RecomputeMetrics();
         DUCT_LOG_INFO(kLogCategory, "Released %u residency record(s) for unloaded CPU resources",
@@ -2009,6 +2106,8 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
                 [](const MaterialRecord&) { return true; });
     evictOldest(environments_, &Manager::DestroyEnvironmentRecord,
                 [](const EnvironmentRecord& record) { return !record.inert; });
+    evictOldest(irradianceVolumes_, &Manager::DestroyIrradianceVolumeRecord,
+                [](const auto&) { return true; });
     evictOldest(reflectionProbes_, &Manager::DestroyReflectionProbeRecord,
                 [](const ReflectionProbeRecord&) { return true; });
     evictOldest(meshes_, &Manager::DestroyMeshRecord, [](const MeshRecord&) { return true; });

@@ -4,6 +4,7 @@
 #include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -16,9 +17,24 @@ struct CubeCaptureView {
     ViewRequest request;
 };
 
+struct CubeCaptureSchedule {
+    std::uint32_t viewsPerFrame = 1;
+    bool captureIrradiance = false;
+    std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume;
+    // Streaming consumers take ownership as soon as all six faces retire. They must finish
+    // their jobs before Shutdown. Without a consumer, TakeCubes retains its existing contract.
+    std::function<Result<void>(std::size_t, render_assets::CubeRadiance)> completedCube;
+    // Owner-thread backpressure while a previous streaming batch is being convolved.
+    std::function<bool()> readyForBatch;
+};
+
 // Owner-thread service. The caller owns the frozen world through Shutdown, includes NextView in
 // its ordinary runtime frame, appends readback after BuildFrameGraph, and calls FinishFrame on
 // every submitted/aborted frame. CPU filtering never touches this service or the RHI.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324) // owner embeds an aligned projection matrix
+#endif
 class HdrCubeCapture final {
   public:
     HdrCubeCapture(gpu_runtime::Runtime& gpu, Instance& renderer);
@@ -29,9 +45,10 @@ class HdrCubeCapture final {
                                      const scene_renderer::RenderSceneWorldDesc& frozenWorld,
                                      std::span<const math::float3> positions, std::uint32_t size,
                                      const render::OutputId& outputPrefix, float nearPlane = 0.05F,
-                                     float farPlane = 1000.0F)
+                                     float farPlane = 1000.0F, CubeCaptureSchedule schedule = {})
         -> Result<std::unique_ptr<HdrCubeCapture>>;
     [[nodiscard]] auto NextView() const -> Result<std::optional<CubeCaptureView>>;
+    [[nodiscard]] auto NextViews() const -> Result<std::vector<CubeCaptureView>>;
     // The frame owner supplies its pre-batch rollback proof before any readback allocation.
     [[nodiscard]] auto AppendReadback(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken unsubmittedRetirementToken)
@@ -42,6 +59,9 @@ class HdrCubeCapture final {
     [[nodiscard]] auto Poll() -> Result<void>;
     void Cancel() noexcept { cancelled_ = true; }
     [[nodiscard]] auto IsComplete() const noexcept -> bool;
+    [[nodiscard]] auto CompletedCubeCount() const noexcept -> std::uint32_t {
+        return static_cast<std::uint32_t>(completed_ / 6);
+    }
     [[nodiscard]] auto IsRetired() const noexcept -> bool;
     [[nodiscard]] auto TakeCubes() -> std::optional<std::vector<render_assets::CubeRadiance>>;
     // Outside an active renderer frame, before destroying the renderer/GPU runtime. Waits only
@@ -57,11 +77,22 @@ class HdrCubeCapture final {
     std::vector<math::float3> positions_;
     std::vector<render_assets::CubeRadiance> cubes_;
     std::vector<std::shared_ptr<Readback>> pending_;
-    std::shared_ptr<Readback> planned_;
+    std::vector<std::shared_ptr<Readback>> planned_;
+    std::vector<std::uint8_t> completedFaces_;
+    CubeCaptureSchedule schedule_;
+    [[nodiscard]] auto MakeView(std::size_t index) const -> Result<CubeCaptureView>;
+    [[nodiscard]] auto AppendViewReadback(frame_graph::Graph& graph,
+                                          rhi::FrameResourceContext frame,
+                                          rhi::GpuRetirementToken rollback,
+                                          const CubeCaptureView& view, std::size_t index)
+        -> Result<void>;
     math::float4x4 projection_;
     std::uint32_t size_ = 0;
     std::size_t next_ = 0, completed_ = 0;
     bool cancelled_ = false;
 };
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 } // namespace duct::render_runtime

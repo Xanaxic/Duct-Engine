@@ -135,9 +135,10 @@ bounds/mask computation. Geometry computes each draw's intersecting slot mask fr
 Global-only query specialization and its existing SPIR-V/DXIL artifacts remain unchanged;
 no-probe and NotBaked readbacks match the pre-local-profile output pixel for pixel.
 
-The pipeline owns a creation-time Library value snapshot for deferred local-profile creation;
-the Application creation Library need not outlive Create. Once GeometryPass has copied its
-packages, the snapshot is released; Shutdown also releases unused creation input.
+The pipeline owns a creation-time Library value snapshot for deferred local-reflection and
+irradiance-capture profiles; the Application creation Library need not outlive Create. Once both
+geometry consumers have copied their packages, the snapshot is released; Shutdown also releases
+unused creation input.
 Lit views with Ready probes lazily use the `local_reflections` shader/layout profile (plus
 shadowed/indirect_debug combinations). The original Environment group gains eight individually
 named cube bindings 5–12; binding 0 extends the existing UBO to 400 bytes. Frame remains 192 bytes,
@@ -372,9 +373,30 @@ no geometry; Lit may still draw an admitted environment sky, while Wireframe ret
 
 Reflection capture views use the ordinary Forward scene/lighting and pre-tonemap HDR SceneColor,
 but skip local-probe extraction and all editor overlay passes. Normal view behavior is unchanged.
-An immutable product reflection preview is uploaded as a whole set in its own residency transaction
+An immutable product lighting preview (reflection cubes and irradiance atlases) is uploaded as
+a whole set in its own residency transaction
 before the normal geometry/material upload transaction. Failure rolls back the whole offered set while
 the previous accepted generation remains available. This-frame diagnostics identify a preview upload
 failure only after successful rollback, allowing the editor to abort the unsubmitted frame and fail the
 bake without relabelling unrelated scene or device/cleanup errors. Capture/readback scheduling belongs to render runtime; progressive
 CPU work, stale checks, preview replacement and final asset transactions belong to editor-app.
+
+### Irradiance capture feedback
+
+The `irradiance` / `shadowed_irradiance` packages serve HDR capture feedback. The original 192-byte
+Frame UBO is unchanged; the capture Frame group additionally binds a 48-byte volume UBO and two
+2D atlases. RenderResidency owns RGBA16F energy/validity and RG16F distance upload, rollback,
+eviction and retirement. MaterialBindings owns per-acquired-frame-slot uniforms and bind groups.
+No texture-array, MRT, depth readback or extra RHI capability is introduced.
+
+GI capture uses cull-none pipelines and preserves normal RGB blending for BLEND materials. Opaque
+and MASK fragments write signed radial distance to alpha; double-sided materials always use a
+positive sign. BLEND fragments keep their opacity output for RGB blending, while independent
+alpha factors Zero/One preserve the opaque/background distance. Sky and clear alpha are +65504.
+The GI fragment variant disables indirect specular, retains direct/emissive/sky, samples only the
+previous complete round inside the volume, and retains global irradiance outside it. Reflection
+capture can use the final GI diffuse without changing its alpha, culling or specular behavior.
+
+Current admission applies GI shading to capture views only. Ordinary views can upload the offered
+whole snapshot but retain their existing geometry/local-reflection profile; authored/runtime GI
+selection and main-view shading are the following consumer integration step.

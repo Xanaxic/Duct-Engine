@@ -17,6 +17,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_serializer.h"
@@ -99,6 +100,12 @@ void CollectSceneResources(scene::World& world, resource::Registry& resources,
         if (auto handle = holdLoaded(probe.reflection))
             probe.reflection.CacheHandle(*handle);
     });
+    world.GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
+        [&](auto, const auto& volume) {
+            volume.irradiance.InvalidateCache();
+            if (auto handle = holdLoaded(volume.irradiance))
+                volume.irradiance.CacheHandle(*handle);
+        });
 }
 
 [[nodiscard]] auto SceneFileFilter() -> platform::NativeDialogFilter {

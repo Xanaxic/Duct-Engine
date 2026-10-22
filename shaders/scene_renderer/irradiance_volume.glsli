@@ -1,0 +1,18 @@
+layout(set = 0, binding = 1) uniform IrradianceVolumeUniforms {
+    vec4 boxMinDmax;
+    vec4 boxMaxBias;
+    uvec4 countsColumns;
+} irradianceVolume;
+layout(set = 0, binding = 2) uniform sampler2D irradianceEnergyAtlas;
+layout(set = 0, binding = 3) uniform sampler2D irradianceDistanceAtlas;
+#define DUCT_GI_INSIDE(p) (all(greaterThanEqual(p, irradianceVolume.boxMinDmax.xyz)) && all(lessThanEqual(p, irradianceVolume.boxMaxBias.xyz)))
+#define DUCT_GI_FLOAT2 vec2
+#define DUCT_GI_FLOAT3 vec3
+#define DUCT_GI_FLOAT4 vec4
+#define DUCT_GI_INT3 ivec3
+#define DUCT_GI_MIN irradianceVolume.boxMinDmax
+#define DUCT_GI_MAX irradianceVolume.boxMaxBias
+#define DUCT_GI_COUNTS irradianceVolume.countsColumns
+#define DUCT_GI_E(uv) textureLod(irradianceEnergyAtlas, uv, 0.0)
+#define DUCT_GI_M(uv) textureLod(irradianceDistanceAtlas, uv, 0.0).rg
+#include "../common/irradiance_volume.inc"

@@ -7,13 +7,14 @@
 #include "engine/ecs/world.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/scene/components/environment.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "tools/asset_database/asset_database.h"
-#include "tools/asset_database/reflection_bake_package.h"
+#include "tools/asset_database/lighting_bake_package.h"
 #include "tools/asset_importer/material_asset_output.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 #include "tools/asset_manifest_io/gltf_source_description.h"
@@ -143,9 +144,9 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
                   "Scene contains unknown components; asset references cannot be proven complete",
                   ErrorSubsystem::Editor));
     const std::array supported{
-        scene::Transform::StaticTypeHash(), scene::MeshRenderer::StaticTypeHash(),
+        scene::Transform::StaticTypeHash(),        scene::MeshRenderer::StaticTypeHash(),
         scene::DirectionalLight::StaticTypeHash(), scene::EnvironmentComponent::StaticTypeHash(),
-        scene::ReflectionProbe::StaticTypeHash()};
+        scene::ReflectionProbe::StaticTypeHash(),  scene::IrradianceVolume::StaticTypeHash()};
     bool complete = true;
     registry.ForEachComponent([&](const auto& type) {
         if (std::ranges::find(supported, type.typeHash) == supported.end())
@@ -161,6 +162,7 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     DUCT_TRY(CollectComponentReferences<scene::DirectionalLight>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::EnvironmentComponent>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::ReflectionProbe>(world, registry, ids));
+    DUCT_TRY(CollectComponentReferences<scene::IrradianceVolume>(world, registry, ids));
     return Result<std::vector<core::AssetId>>::Ok(std::move(ids));
 }
 
@@ -242,7 +244,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
             continue;
         DUCT_TRY_ASSIGN(auto bytes,
                         ReadReferenceFile(path, bakeRecipe
-                                                    ? asset_database::kMaxReflectionBakeRecipeBytes
+                                                    ? asset_database::kMaxLightingBakeRecipeBytes
                                                     : kMaxReferenceFileBytes));
         total += bytes.size();
         if (total > kMaxReferenceScanBytes)
@@ -255,7 +257,7 @@ auto ValidateProjectAssetRemoval(const std::filesystem::path& root,
             if (std::ranges::any_of(ids, referenced))
                 referrers.insert(path.string());
         } else if (bakeRecipe) {
-            auto recipe = asset_database::InspectReflectionBakeRecipe(bytes);
+            auto recipe = asset_database::InspectLightingBakeRecipe(bytes);
             if (recipe.IsErr())
                 return PropagateError(std::move(recipe).TakeError(),
                                       "Inspect reflection bake recipe (" + path.string() + ")");

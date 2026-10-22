@@ -1,6 +1,6 @@
 # R3b 光照探针（Irradiance Volume）实施规格
 
-状态（2026-10-22）：片 1 已由用户验收；提交片 1 后开始片 2，停在片 2 交付点。
+状态（2026-10-22）：片 1 已验收并提交 `d81ab8a6`；片 2 已实现，构建及相关自动回归通过，未提交，等待用户验收；未开始片 3。
 修订（2026-10-22）：RHI 不支持深度→buffer 拷贝，不为 R3b 扩展；改由颜色 alpha 携带距离。
 
 ## 0. 前置与边界
@@ -165,7 +165,15 @@ GPU BC6H slice 6 `d9532c4e` 均已包含（两次 ancestor 检查 exit 0）。
 
 片 1 证据：`build/verification/r3-indirect-lighting/r3b/slice1/verification.md`。
 组件已进入 Scene v6 持久化与快照克隆，DIRV v1 已注册 kind/默认 loader；CPU 卷积只接收单个
-cube 并输出固定尺寸 tile。实际 GI 捕获、atlas GPU 消费、创建和 Inspector 按片 2–4 接线，
-本片不将数学/资源测试记为整批产品验收。
+cube 并输出固定尺寸 tile。片 1 不将数学/资源测试记为整批产品验收。
 
-摩擦/缺口：无（片 1）；后续切片仍按 §2 执行。
+片 2 证据：`build/verification/r3-indirect-lighting/r3b/slice2/verification.md`。
+GI 多 view 捕获、符号距离、跨轮反馈、完整档快照、统一写盘采用、双类 Clear/Undo、
+BakeAvailability 和状态栏已接线。Vulkan/D3D12 各 28 项捕获回归通过，新增真实 Editor GI
+多视图回读失败恢复及原有预览上传失败保留各在双后端通过。两条旧 Reflection 回读回归
+首次因窗口焦点前置失败，取得焦点后补跑均通过，实际进入错误注入并验证恢复与不重试。
+片 2 累计 400 个不同 C++ 用例通过，不重复计算补跑；全仓 include、错误策略、格式及
+shader/archmap 检查通过。完整命令、边界和初次失败记录见上述证据。
+主视口/作者 GI 消费仍属片 3，创建/Inspector/Show 属片 4，完整场景与性能证据属片 5。
+
+摩擦/缺口：片 2 无未决项；其余切片按 §2 等待验收后推进。

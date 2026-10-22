@@ -47,7 +47,8 @@ struct DrawQueuePipelineState {
 };
 
 [[nodiscard]] auto MakeDrawQueuePipelineState(scene_renderer::RenderQueue queue,
-                                              rhi::Format depthFormat)
+                                              rhi::Format depthFormat,
+                                              bool captureIrradiance = false)
     -> Result<DrawQueuePipelineState>;
 
 [[nodiscard]] auto SortTransparentRenderItems(std::span<const scene_renderer::RenderItem> items,
@@ -91,14 +92,15 @@ void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBo
 
 class GeometryPass final {
   public:
-    static auto
-    Create(rhi::Device& device, const shader::Package& vertexPackage,
-           const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
-           rhi::BindGroupLayoutHandle materialLayout, rhi::BindGroupLayoutHandle environmentLayout,
-           rhi::Format colorFormat, rhi::Format depthFormat,
-           std::span<const shader::PushConstantRange> pushConstants,
-           const shader::Library& shaderLibrary, bool localReflections = false)
-        -> Result<std::unique_ptr<GeometryPass>>;
+    static auto Create(rhi::Device& device, const shader::Package& vertexPackage,
+                       const shader::Package& fragmentPackage,
+                       rhi::BindGroupLayoutHandle frameLayout,
+                       rhi::BindGroupLayoutHandle materialLayout,
+                       rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
+                       rhi::Format depthFormat,
+                       std::span<const shader::PushConstantRange> pushConstants,
+                       const shader::Library& shaderLibrary, bool localReflections = false,
+                       bool irradianceVolume = false) -> Result<std::unique_ptr<GeometryPass>>;
 
     ~GeometryPass();
 
@@ -124,7 +126,8 @@ class GeometryPass final {
             PipelineFrameDiagnostics& diagnostics, render_residency::UploadTransaction* upload,
             std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false,
             render::IndirectLightingView indirectView = render::IndirectLightingView::Normal,
-            const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr) -> Result<void>;
+            const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr,
+            bool captureIrradiance = false) -> Result<void>;
 
     [[nodiscard]] auto RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                                 const GeometryDraws& draws,
@@ -145,7 +148,8 @@ class GeometryPass final {
     void Destroy() noexcept;
     [[nodiscard]] auto GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
                                            const math::float4x4& model, bool shadowed,
-                                           bool indirectDebug) -> Result<rhi::PipelineHandle>;
+                                           bool indirectDebug, bool captureIrradiance)
+        -> Result<rhi::PipelineHandle>;
     [[nodiscard]] auto GetOrCreateShadowPipeline(bool masked, bool doubleSided,
                                                  const math::float4x4& model)
         -> Result<rhi::PipelineHandle>;
@@ -172,12 +176,12 @@ class GeometryPass final {
     rhi::ShaderHandle shadowDepthMaskShader_{};
     rhi::PipelineHandle shadowedLayout_{};
     rhi::PipelineHandle shadowDepthLayout_{};
-    std::array<rhi::PipelineHandle, 16> shadowedPipelines_{};
+    std::array<rhi::PipelineHandle, 32> shadowedPipelines_{};
     std::array<rhi::PipelineHandle, 8> shadowDepthPipelines_{};
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};
-    std::array<rhi::PipelineHandle, 16> pipelines_{};
+    std::array<rhi::PipelineHandle, 32> pipelines_{};
     std::array<Result<shader::Package>, 2> indirectFragmentPackages_;
     std::array<rhi::ShaderHandle, 2> indirectFragmentShaders_{};
     rhi::Format colorFormat_ = rhi::Format::Undefined;

@@ -1,5 +1,6 @@
 #include "editor-app/app/product/editor_lighting_bake_inputs.h"
 
+#include "editor-app/app/product/composition/editor_command_menus.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_lighting_bake.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
@@ -24,6 +25,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/environment.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
@@ -198,6 +200,30 @@ TEST(FrozenLightingScene, LeasesReuseResidentVersionsAndExcludeEveryLocalReflect
     EXPECT_EQ(frozenEnvironment.Unwrap().get().GetPrefilterData().size(), 48U);
     snapshot.reset();
     EXPECT_EQ(resources.GetLoadedCount(), before);
+}
+
+TEST(FrozenLightingScene, IrradianceGridIsFrozenWithoutAuthorBakedFeedback) {
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    resource::AssetRegistry assets;
+    ecs::World world;
+    scene::World author(world);
+    ASSERT_TRUE(author.InitializeSnapshotCodecs().IsOk());
+    const auto entity = author.CreateEntity().Unwrap();
+    auto& volume = world.AddComponent<scene::IrradianceVolume>(entity).Unwrap().get();
+    volume.irradiance.assetId = {0x4512,
+                                 1}; // Deliberately unavailable: a new capture must not load it.
+    ASSERT_TRUE(author.SetTransform(entity, {.position = {3, 2, 1}, .scale = {4, 2, 6}}).IsOk());
+    auto frozen = FrozenLightingScene::Freeze(author, assets, resources);
+    ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+    ASSERT_TRUE(frozen.Unwrap()->Irradiance());
+    EXPECT_EQ(frozen.Unwrap()->Irradiance()->entity, *author.GetSceneId(entity));
+    EXPECT_EQ(frozen.Unwrap()->Irradiance()->grid.counts, (std::array<std::uint32_t, 3>{3, 2, 4}));
+    EXPECT_FALSE(
+        frozen.Unwrap()->Scene().GetWorld().HasEntitiesWith<const scene::IrradianceVolume>());
+    EXPECT_EQ(volume.irradiance.assetId, (core::AssetId{0x4512, 1}));
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(author.CreateEntity().Unwrap()).IsOk());
+    EXPECT_TRUE(FrozenLightingScene::Freeze(author, assets, resources).IsErr());
 }
 
 TEST(FrozenLightingScene, CloneFailureReturnsNoSnapshotAndHoldsNoResources) {
@@ -773,5 +799,54 @@ TEST_F(LightingClear, RegisteredCommandReportsNoResultsAndActiveBakeReasons) {
     domain.Lighting()->Cancel();
     EXPECT_EQ(ClearAvailability().reason, "No baked lighting in this scene");
 }
+TEST_F(LightingClear, IrradianceOnlyAdmissionNamesConflictsAndClearsBothKindsInOneUndo) {
+    const auto volumeEntity = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.SetName(volumeEntity, "Hall volume").IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(volumeEntity).IsOk());
+    domain.AdvanceLighting();
+    EXPECT_EQ(domain.BakeAvailability().reason, "Save the scene first");
+    EXPECT_EQ(domain.Lighting()->StatusText(), "Not baked");
+    const auto second = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.SetName(second, "Side volume").IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(second).IsOk());
+    const auto conflict = domain.BakeAvailability();
+    EXPECT_FALSE(conflict.executable);
+    EXPECT_NE(conflict.reason.find("Hall volume"), std::string::npos);
+    EXPECT_NE(conflict.reason.find("Side volume"), std::string::npos);
+    const std::array descriptions{
+        CommandMenuDescription{"Bake", "duct.command.scene.lighting.bake"}};
+    auto menu = BuildCommandMenu(descriptions, domain.Commands(), domain.Bindings(), {});
+    ASSERT_TRUE(menu.IsOk());
+    auto movedMenu = std::move(menu).Unwrap();
+    ASSERT_EQ(movedMenu.items.size(), 1U);
+    EXPECT_NE(movedMenu.items[0].disabledReason.find("Hall volume"), std::string::npos);
+    EXPECT_NE(movedMenu.items[0].disabledReason.find("Side volume"), std::string::npos);
+    ASSERT_TRUE(world.RemoveComponent<scene::IrradianceVolume>(second).IsOk());
+    ASSERT_TRUE(scene.SetTransform(volumeEntity, {.scale = {100, 100, 100}}).IsOk());
+    domain.AdvanceLighting();
+    EXPECT_FALSE(domain.BakeAvailability().executable);
+    EXPECT_NE(domain.BakeAvailability().reason.find("32768"), std::string::npos);
+    ASSERT_TRUE(scene.SetTransform(volumeEntity, {}).IsOk());
+    // Association/Clear are derived edits even when a single entity carries both components.
+    const core::AssetId gi{0x4512, 2}, reflection{0x4512, 3};
+    world.TryGetComponent<scene::IrradianceVolume>(volumeEntity)->irradiance.assetId = gi;
+    world.AddComponent<scene::ReflectionProbe>(volumeEntity).Unwrap().get().reflection.assetId =
+        reflection;
+    domain.AdvanceLighting();
+    const auto sourceSequence = domain.EditContext().commandStack.SourceEditSequence();
+    ASSERT_TRUE(ClearAvailability().executable);
+    ASSERT_TRUE(Execute("duct.command.scene.lighting.clear").IsOk());
+    EXPECT_TRUE(world.TryGetComponent<scene::IrradianceVolume>(volumeEntity)->irradiance.IsNull());
+    EXPECT_TRUE(world.TryGetComponent<scene::ReflectionProbe>(volumeEntity)->reflection.IsNull());
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(Execute("duct.command.edit.undo").IsOk());
+    EXPECT_EQ(world.TryGetComponent<scene::IrradianceVolume>(volumeEntity)->irradiance.assetId, gi);
+    EXPECT_EQ(world.TryGetComponent<scene::ReflectionProbe>(volumeEntity)->reflection.assetId,
+              reflection);
+    domain.AdvanceLighting();
+    EXPECT_EQ(domain.EditContext().commandStack.SourceEditSequence(), sourceSequence);
+    EXPECT_FALSE(domain.Lighting()->HasWork());
+}
+
 } // namespace
 } // namespace duct::editor

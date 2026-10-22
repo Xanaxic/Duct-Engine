@@ -357,25 +357,25 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
          &SceneEditCoordinator::CreateBox, "Scene action is unavailable"},
     };
     for (const auto& command : selectionCommands) {
-        DUCT_TRY(
-            registerCommand({.stableName = command.stableName,
-                             .displayName = command.displayName,
-                             .defaultActionName = command.actionName},
-                            std::make_unique<LambdaCommandHandler>(
-                                *this,
-                                [this, command](const editor_framework::CommandInvokeContext&) {
-                                    if (command.availability != nullptr) {
-                                        return Result<CommandAvailability>::Ok(
-                                            (desc_.sceneEdit->*command.availability)());
-                                    }
-                                    const bool executable = (desc_.sceneEdit->*command.available)();
-                                    return Result<CommandAvailability>::Ok(
-                                        {.executable = executable,
-                                         .reason = executable ? "" : command.unavailableReason});
-                                },
-                                [this, command](editor_framework::CommandInvokeContext&) {
-                                    return (desc_.sceneEdit->*command.execute)();
-                                })));
+        DUCT_TRY(registerCommand(
+            {.stableName = command.stableName,
+             .displayName = command.displayName,
+             .defaultActionName = command.actionName},
+            std::make_unique<LambdaCommandHandler>(
+                *this,
+                [this, command](const editor_framework::CommandInvokeContext&) {
+                    if (command.availability != nullptr) {
+                        return Result<CommandAvailability>::Ok(
+                            (desc_.sceneEdit->*command.availability)());
+                    }
+                    const bool executable = (desc_.sceneEdit->*command.available)();
+                    return Result<CommandAvailability>::Ok(
+                        {.executable = executable,
+                         .reason = std::string(executable ? "" : command.unavailableReason)});
+                },
+                [this, command](editor_framework::CommandInvokeContext&) {
+                    return (desc_.sceneEdit->*command.execute)();
+                })));
     }
 
     for (const bool selectedOnly : {true, false}) {
