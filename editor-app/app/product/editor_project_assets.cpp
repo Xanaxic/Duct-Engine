@@ -65,7 +65,7 @@ struct ProjectAssets::Operation {
     std::atomic_bool cancelled = false;
     std::uint64_t epoch = 0;
     std::mutex mutex{};
-    std::optional<Result<asset_database::Catalog>> result{};
+    std::optional<Result<ProjectAssetSnapshot>> result{};
     std::string feedback;
     AssetOperationReceipt receipt;
     std::shared_ptr<AssetOperationReceipt> completion;
@@ -484,7 +484,7 @@ auto ProjectAssets::SubmitWrite(std::function<Result<WriteResult>(const std::ato
         jobs_->Submit(jobs::JobDesc{
             .body =
                 [operation, write = std::move(write), query](jobs::JobContext&) {
-                    auto result = [&]() -> Result<asset_database::Catalog> {
+                    auto result = [&]() -> Result<ProjectAssetSnapshot> {
                         Result<WriteResult> written = [&]() -> Result<WriteResult> {
                             try {
                                 return write(operation->cancelled);
@@ -504,14 +504,14 @@ auto ProjectAssets::SubmitWrite(std::function<Result<WriteResult>(const std::ato
                                 query.projectRoot / ".duct/asset-transaction.json", ec);
                             if (journal || ec)
                                 operation->receipt.commitState = AssetCommitState::RecoveryRequired;
-                            return Result<asset_database::Catalog>::Err(
+                            return Result<ProjectAssetSnapshot>::Err(
                                 std::move(written).TakeError());
                         }
                         operation->receipt.commitState = AssetCommitState::Committed;
                         auto output = std::move(written).Unwrap();
                         operation->feedback = std::move(output.feedback);
                         operation->receipt.artifacts = std::move(output.artifacts);
-                        return asset_database::QueryAssets(query, operation->cancelled);
+                        return QuerySnapshot(query, operation->cancelled);
                     }();
                     std::scoped_lock lock(operation->mutex);
                     operation->result.emplace(std::move(result));
@@ -888,29 +888,29 @@ auto ProjectAssets::Refresh() -> Result<void> {
     auto submitted = jobs_->Submit(jobs::JobDesc{
         .body =
             [operation, query](jobs::JobContext&) {
-                auto result = [&]() -> Result<asset_database::Catalog> {
+                auto result = [&]() -> Result<ProjectAssetSnapshot> {
                     std::error_code ec;
                     const bool recoveryRequired = std::filesystem::exists(
                         query.projectRoot / ".duct/asset-transaction.json", ec);
                     if (ec) {
-                        return Result<asset_database::Catalog>::Err(
+                        return Result<ProjectAssetSnapshot>::Err(
                             ErrorCode::InvalidPath,
                             "Cannot inspect asset recovery state: " + ec.message(),
                             ErrorSubsystem::Tooling);
                     }
                     if (operation->cancelled.load()) {
-                        return Result<asset_database::Catalog>::Err(ErrorCode::OperationCancelled,
-                                                                    "Asset query cancelled",
-                                                                    ErrorSubsystem::Tooling);
+                        return Result<ProjectAssetSnapshot>::Err(ErrorCode::OperationCancelled,
+                                                                 "Asset query cancelled",
+                                                                 ErrorSubsystem::Tooling);
                     }
                     if (recoveryRequired) {
                         auto recovered = asset_database::WriteSession::Begin(query.projectRoot);
                         if (recovered.IsErr()) {
-                            return Result<asset_database::Catalog>::Err(
+                            return Result<ProjectAssetSnapshot>::Err(
                                 std::move(recovered).TakeError());
                         }
                     }
-                    return asset_database::QueryAssets(query, operation->cancelled);
+                    return QuerySnapshot(query, operation->cancelled);
                 }();
                 std::scoped_lock lock(operation->mutex);
                 operation->result.emplace(std::move(result));
@@ -1044,11 +1044,10 @@ auto ProjectAssets::Poll() -> Result<void> {
         }
         return finish(Result<void>::Err(std::move(*operation->result).TakeError()));
     }
-    auto next = std::make_shared<ProjectAssetSnapshot>();
+    auto next = std::make_shared<ProjectAssetSnapshot>(std::move(*operation->result).Unwrap());
     next->projectId = project_->id;
     next->sessionEpoch = epoch_;
     next->revision = ++revision_;
-    next->catalog = std::move(*operation->result).Unwrap();
     auto adopted = AdoptCatalog(*next, operation->receipt.artifacts);
     if (adopted.IsErr()) {
         diagnostic_ = std::string(adopted.GetError().Message());

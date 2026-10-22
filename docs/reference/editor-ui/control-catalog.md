@@ -498,6 +498,7 @@ Settings 齿轮图标作为临时入口：
   位置不变。沿用现有字体与颜色，反馈生命周期由 AssetBrowserSession 持有，状态栏不保存或
   清除消息。每次操作在完成边界写一条 Output Log，成功 info、错误 warning，不在绘制时写。
   选中资产的项目相对路径显示在内容标题行右侧，过长中间省略；没有选中时不显示。
+  Baked Reflection 例外：这里显示逻辑归属 `Scene / Probe`，不是磁盘路径。
 - 空目录与搜索/过滤无结果使用不同文字；首次扫描失败保留可重试入口。
 - `Sort: Name` 使用自然排序，连续数字段按数值比较；数值相等时按名称原文、同名时按稳定身份
   确定顺序。`Sort: Type` 保持既有类型和名称排序规则。
@@ -529,6 +530,18 @@ Settings 齿轮图标作为临时入口：
   一段，所有网格单元格尺寸一致；不绘制向下增高的子面板。列表和左树保留缩进子行。
   展开三角、意图和 session 状态沿用，不新增 popup / 下拉。贴图标题为“材质名 · 用途”
   （Albedo / Normal / MetallicRoughness / Emissive / Occlusion），空材质名沿用原有标题。
+- Reflection Probe 是场景组件；烘焙结果资产的类型名为 **Baked Reflection**。
+  Scene 父卡沿用现有展开三角，默认折叠；结果按 recipe 的 `sourceScene` / `probeId` 归组，
+  名称取探针名，不解析文件名、不展示内部 UUID。树、网格和列表共用这份分组；搜索/过滤命中结果时
+  摊平显示，位置和选中标题为人类可读的逻辑归属。Scene 同名时附所在目录；同场景探针同名时
+  用 Hierarchy 路径，仍同名或多个历史结果再附显示序号，不改实体名或资产身份。
+  当前作者 Scene 的未保存改名及 Undo 即时反映；未打开 Scene 读保存的实体名录，目录刷新时后台读取，
+  不打开文档、不加载资源。缺失或损坏时保留 `Missing Scene` / `Missing Probe` 条目和具体诊断，
+  诊断走选中后的既有状态栏。只含已归组结果的物理目录不重复显示，混有用户文件的目录保留。
+  Baked Reflection 的 Rename/F2 禁用，名称在 Hierarchy 改；Move/Delete/Restore 沿用原资产管理、
+  引用检查和确认框，删除确认显示逻辑名称，显式 Move 路径输入仍使用真实磁盘路径。
+  Clear Baked 仅解除引用，不从 Browser 删除结果；历史结果不按同名合并。归组是展示关系，
+  不是 Scene 的持久 subasset；不改 recipe、sidecar 或文件名。无新缩略图或独立打开工具。
 - Texture 资产和贴图子卡在缩略图 Ready 时，按原图宽高比居中显示实际图像；Mesh 显示携带导入材质的
   网格，Material（含子资产）显示内置球体上的材质。Pending / Unavailable 沿用现有占位图，不绘制
   旋转进度动画；Prefab / Scene 保留占位图。surface 只显示产品传入的 UI 纹理句柄、UV 和状态，

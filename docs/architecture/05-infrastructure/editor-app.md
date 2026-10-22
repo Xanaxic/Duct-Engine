@@ -109,6 +109,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   首帧 Scene extraction 前完成可用资产注册。后续操作在 domain BeginFrame 发布
   `{ProjectId, sessionEpoch, revision, catalog}` owned immutable snapshot；失败保留上一份快照。
   查询复用 `tools/asset_database/project_asset_catalog`，只读源、sidecar、Trash 与 schema 3 索引。
+  同一查询 worker 读取 `.ductbake` 的真实 sourceScene/probeId，每个相关 Scene 只读取一次
+  `scene::ReadEntityNames` 元数据名录，连同 `bakedReflections` 发布；逐项损坏保留名称诊断，
+  不使整个目录失败。Browser 将独立结果以 Baked Reflection 类型、人类可读探针名投影到 Scene
+  父卡。作者线程仅叠加当前文档的实时实体/祖先名，不在帧内读盘，也不从 Play clone 取名称。
+  展示父子关系不写回 Scene sidecar 的 subassets，不改变 AssetId、文件名、写事务或 Clear Baked。
   Browser 按 AssetId 保持选择，提供 Refresh、状态、Import/Reimport 和文件管理 Actions。
   Import 使用异步原生文件选择器、共享 `ImportProjectAsset` worker 与主线程资源注册；重导入
   在下一帧换绑并刷新场景与放置引用。  文件夹 New Folder / Rename 使用就地

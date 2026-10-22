@@ -5,6 +5,7 @@
 #include "engine/core/identity/guid.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/resource_file_extensions.h"
+#include "engine/scene/scene_world.h"
 
 #include <algorithm>
 #include <cctype>
@@ -44,6 +45,42 @@ auto AssetIdFromBrowserKey(std::string_view key) -> Result<core::AssetId> {
                                           ErrorSubsystem::Editor);
     }
     return parsed;
+}
+
+void ResolveBakedReflectionNames(core::AssetId sourceScene,
+                                 std::span<const scene::EntityName> names,
+                                 std::span<BakedReflectionAsset> reflections) {
+    std::unordered_map<core::SceneEntityId, const scene::EntityName*, core::SceneEntityIdHash>
+        index;
+    for (const auto& entry : names)
+        index.emplace(entry.id, &entry);
+    for (auto& reflection : reflections) {
+        if (reflection.sourceScene != sourceScene)
+            continue;
+        reflection.name = "Missing Probe";
+        reflection.hierarchyPath.clear();
+        const auto probe = index.find(reflection.probeId);
+        if (probe == index.end()) {
+            reflection.diagnostic = "Missing Probe: entity is absent from the source Scene";
+            continue;
+        }
+        reflection.diagnostic.clear();
+        reflection.name = probe->second->name.empty() ? "Reflection Probe" : probe->second->name;
+        reflection.hierarchyPath = reflection.name;
+        auto parent = probe->second->parentId;
+        std::size_t remaining = names.size();
+        while (!parent.IsNull() && remaining-- > 0) {
+            const auto found = index.find(parent);
+            if (found == index.end())
+                break;
+            reflection.hierarchyPath =
+                (found->second->name.empty() ? "Unnamed Entity" : found->second->name) + " / " +
+                reflection.hierarchyPath;
+            parent = found->second->parentId;
+        }
+        if (!parent.IsNull())
+            reflection.diagnostic = "Probe hierarchy is incomplete or cyclic";
+    }
 }
 
 namespace {
@@ -200,10 +237,47 @@ void CloseTransientChrome(AssetBrowserProductState& state) {
     state.surface.contextMenu = {};
 }
 
+// A location is presentation, not a filesystem locator. Physical paths remain on the asset.
+void LabelBakedReflections(std::span<ProjectContentAsset> assets) {
+    std::unordered_map<std::string, std::size_t> nameCounts, pathCounts, sequence;
+    for (const auto& asset : assets) {
+        if (!asset.bakedReflection)
+            continue;
+        const auto& bake = *asset.bakedReflection;
+        const auto scene = core::FormatGuid(bake.sourceScene);
+        ++nameCounts[scene + ":" + bake.name];
+        ++pathCounts[scene + ":" + bake.hierarchyPath];
+    }
+    // Catalog order need not be stable across source rename; identity defines duplicate suffixes.
+    std::vector<std::size_t> ordered;
+    for (std::size_t i = 0; i < assets.size(); ++i)
+        if (assets[i].bakedReflection)
+            ordered.push_back(i);
+    std::ranges::sort(ordered,
+                      [&](auto a, auto b) { return assets[a].stableId < assets[b].stableId; });
+    std::unordered_map<std::string_view, const ProjectContentAsset*> parents;
+    for (const auto& asset : assets)
+        parents.emplace(asset.stableId, &asset);
+    for (const auto i : ordered) {
+        auto& asset = assets[i];
+        const auto& bake = *asset.bakedReflection;
+        const auto sceneKey = core::FormatGuid(bake.sourceScene) + ":";
+        asset.label = bake.name;
+        if (nameCounts[sceneKey + bake.name] > 1 && !bake.hierarchyPath.empty())
+            asset.label = bake.hierarchyPath;
+        if (nameCounts[sceneKey + bake.name] > 1 && pathCounts[sceneKey + bake.hierarchyPath] > 1)
+            asset.label += " (" + std::to_string(++sequence[sceneKey + bake.hierarchyPath]) + ")";
+        const auto parent = parents.find(asset.parentStableId);
+        const auto owner = parent == parents.end() ? "Missing Scene" : parent->second->label;
+        asset.displayLocation = std::string(owner) + " / " + asset.label;
+    }
+}
+
 } // namespace
 
 auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
-                                      core::ProjectId projectId, std::uint64_t sessionEpoch)
+                                      core::ProjectId projectId, std::uint64_t sessionEpoch,
+                                      std::span<const BakedReflectionAsset> reflections)
     -> Result<AssetBrowserCatalog> {
     AssetBrowserCatalog catalog;
     std::unordered_map<std::string, std::size_t> folderIndices;
@@ -241,6 +315,9 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                                 .parentIndex = asset_browser::kNoFolder,
                                 .depth = 0,
                                 .contentFolder = false});
+    std::unordered_map<std::string, const BakedReflectionAsset*> reflectionIndex;
+    for (const auto& reflection : reflections)
+        reflectionIndex.emplace(reflection.sourcePath, &reflection);
     std::unordered_map<std::string, std::vector<std::size_t>> sourceGroups;
     for (const auto& asset : source.assets) {
         DUCT_TRY_ASSIGN(auto nativePath, io::PathFromUtf8(asset.sourcePath));
@@ -390,6 +467,17 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                      : std::nullopt,
              .icon = classified.icon,
              .preview = classified.preview});
+        auto& row = catalog.assets_.back();
+        if (extension == ".ductbake") {
+            row.type = "Baked Reflection";
+            row.icon = ui_theme::EditorIconRole::EditorReflectionProbe;
+            const auto found = reflectionIndex.find(asset.sourcePath);
+            row.bakedReflection =
+                found == reflectionIndex.end()
+                    ? BakedReflectionAsset{.sourcePath = asset.sourcePath,
+                                           .diagnostic = "Baked Reflection names unavailable"}
+                    : *found->second;
+        }
         if (!trashed) {
             catalog.folders_[folderIndices.at(folder)].expandable = true;
         }
@@ -416,6 +504,84 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
             catalog.assets_[childIndex].parentStableId = parent.stableId;
         }
     }
+    // Only presentation parenting: recipes remain independently managed source assets.
+    std::unordered_map<core::AssetId, std::size_t, core::AssetIdHash> scenes;
+    std::unordered_map<std::string, std::size_t> sceneNames;
+    std::vector<std::string> physicalFolders;
+    for (std::size_t i = 0; i < catalog.assets_.size(); ++i) {
+        const auto& asset = catalog.assets_[i];
+        physicalFolders.push_back(asset.parentFolderId);
+        if (asset.preview == asset_browser::PreviewKind::Scene && asset.sourceAvailable &&
+            !asset.trashed) {
+            DUCT_TRY_ASSIGN(auto id, AssetIdFromBrowserKey(asset.stableId));
+            scenes.emplace(id, i);
+            ++sceneNames[asset.label];
+        }
+    }
+    for (const auto& [id, i] : scenes) {
+        auto& asset = catalog.assets_[i];
+        if (sceneNames[asset.label] > 1) {
+            DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(asset.sourcePath));
+            DUCT_TRY_ASSIGN(auto parent, io::PathToGenericUtf8(path.parent_path()));
+            asset.label += " (" + parent + ")";
+        }
+    }
+    for (auto& asset : catalog.assets_) {
+        if (!asset.bakedReflection || asset.trashed)
+            continue;
+        const auto parent = scenes.find(asset.bakedReflection->sourceScene);
+        if (parent == scenes.end())
+            continue;
+        auto& owner = catalog.assets_[parent->second];
+        asset.parentStableId = owner.stableId;
+        asset.parentFolderId = owner.parentFolderId;
+        ++owner.childCount;
+    }
+    LabelBakedReflections(catalog.assets_);
+    // Suppress only directories proven to contain grouped results and nothing else.
+    // Mixed folders and unresolvable sources remain navigable, independent of their names.
+    std::vector<bool> hidden(catalog.folders_.size(), false);
+    std::vector<bool> grouped(catalog.folders_.size(), false),
+        other(catalog.folders_.size(), false);
+    for (std::size_t a = 0; a < catalog.assets_.size(); ++a) {
+        const auto& asset = catalog.assets_[a];
+        if (asset.trashed)
+            continue;
+        const auto folder =
+            folderIndices.at(physicalFolders[a].substr(kProjectContentRootId.size()));
+        if (asset.bakedReflection && !asset.parentStableId.empty())
+            grouped[folder] = true;
+        else
+            other[folder] = true;
+    }
+    for (std::size_t i = catalog.folders_.size(); i-- > 0;) {
+        const auto parent = catalog.folders_[i].parentIndex;
+        if (parent == asset_browser::kNoFolder)
+            continue;
+        hidden[i] = grouped[i] && !other[i];
+        grouped[parent] = grouped[parent] || hidden[i];
+        other[parent] = other[parent] || !hidden[i];
+    }
+    std::unordered_set<std::string_view> assetFolders;
+    for (const auto& asset : catalog.assets_)
+        if (!asset.trashed)
+            assetFolders.insert(asset.parentFolderId);
+    std::vector<ProjectContentFolder> visibleFolders;
+    std::vector<std::size_t> remap(catalog.folders_.size(), asset_browser::kNoFolder);
+    for (std::size_t i = 0; i < catalog.folders_.size(); ++i) {
+        if (hidden[i])
+            continue;
+        auto folder = catalog.folders_[i];
+        remap[i] = visibleFolders.size();
+        if (folder.parentIndex != asset_browser::kNoFolder)
+            folder.parentIndex = remap[folder.parentIndex];
+        folder.expandable = assetFolders.contains(folder.stableId);
+        visibleFolders.push_back(std::move(folder));
+    }
+    for (const auto& folder : visibleFolders)
+        if (folder.parentIndex != asset_browser::kNoFolder)
+            visibleFolders[folder.parentIndex].expandable = true;
+    catalog.folders_ = std::move(visibleFolders);
     return Result<AssetBrowserCatalog>::Ok(std::move(catalog));
 }
 
@@ -445,6 +611,9 @@ void ReconcileAssetBrowserState(const AssetBrowserCatalog& catalog,
                    state.filter == asset_browser::Filter::All && state.search.empty())) {
         state.currentFolderId = selected->parentFolderId;
     }
+    if (previousFolderId != state.currentFolderId && selected != catalog.Assets().end() &&
+        !state.selectedAssetId.empty() && !selected->parentStableId.empty())
+        state.expandedAssetIds.insert(selected->parentStableId);
     if (!state.selectedFolderId.empty() && !hasFolder(state.selectedFolderId)) {
         state.selectedFolderId.clear();
     }
@@ -541,7 +710,8 @@ auto ValidateAssetBrowserProductState(const AssetBrowserCatalog& catalog,
 }
 
 auto AssetBrowserProjection::Project(const AssetBrowserCatalog& catalog,
-                                     const AssetBrowserProductState& state)
+                                     const AssetBrowserProductState& state,
+                                     core::AssetId activeScene, const scene::World* liveWorld)
     -> Result<AssetBrowserProjection> {
     DUCT_TRY(ValidateAssetBrowserProductState(catalog, state));
     AssetBrowserProjection projection;
@@ -576,6 +746,55 @@ auto AssetBrowserProjection::Project(const AssetBrowserCatalog& catalog,
         projected.expanded =
             asset.childCount > 0 && state.expandedAssetIds.contains(asset.stableId);
         projection.assetStorage_.push_back(std::move(projected));
+    }
+    if (liveWorld && !activeScene.IsNull()) {
+        std::vector<BakedReflectionAsset> liveReflections;
+        for (const auto& asset : projection.assetStorage_)
+            if (asset.bakedReflection && asset.bakedReflection->sourceScene == activeScene)
+                liveReflections.push_back(*asset.bakedReflection);
+        if (!liveReflections.empty()) {
+            std::vector<scene::EntityName> names;
+            std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> seen;
+            for (const auto& reflection : liveReflections) {
+                auto entity = liveWorld->FindBySceneId(reflection.probeId);
+                while (entity) {
+                    const auto id = liveWorld->GetSceneId(*entity);
+                    if (!id || !seen.insert(*id).second)
+                        break;
+                    const auto parent = liveWorld->GetParent(*entity);
+                    names.push_back(
+                        {*id,
+                         parent ? liveWorld->GetSceneId(*parent).value_or(core::SceneEntityId{})
+                                : core::SceneEntityId{},
+                         liveWorld->GetName(*entity)});
+                    entity = parent;
+                }
+            }
+            ResolveBakedReflectionNames(activeScene, names, liveReflections);
+            std::size_t i = 0;
+            for (auto& asset : projection.assetStorage_)
+                if (asset.bakedReflection && asset.bakedReflection->sourceScene == activeScene)
+                    asset.bakedReflection = std::move(liveReflections[i++]);
+        }
+    }
+    LabelBakedReflections(projection.assetStorage_);
+    for (auto& asset : projection.assetStorage_) {
+        if (!asset.bakedReflection)
+            continue;
+        asset.folderRelativePath =
+            state.search.empty() && state.filter == asset_browser::Filter::All
+                ? std::string{}
+                : asset.displayLocation.substr(0, asset.displayLocation.size() -
+                                                      asset.label.size() - 3);
+        if (!asset.bakedReflection->diagnostic.empty()) {
+            if (!asset.diagnostic.empty())
+                asset.diagnostic += "; ";
+            asset.diagnostic += asset.bakedReflection->diagnostic;
+            if (asset.status.empty())
+                asset.status = "Names unavailable";
+        }
+        if (asset.trashed)
+            asset.status = "Trashed";
     }
     projection.RebuildModel();
     DUCT_TRY(asset_browser::ValidateModel(projection.model_));
@@ -628,6 +847,8 @@ namespace {
             .status = asset.status,
             .sourcePath = asset.sourcePath,
             .diagnostic = asset.diagnostic,
+            .displayLocation = asset.displayLocation,
+            .sceneOwnedName = asset.bakedReflection.has_value(),
             .childCount = asset.childCount,
             .expanded = asset.expanded,
             .sourceAvailable = asset.sourceAvailable,

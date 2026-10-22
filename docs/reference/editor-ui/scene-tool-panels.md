@@ -198,7 +198,10 @@
   无探针或全部无效不发任务，无效原因按实体记录，其余探针继续；坏资产按原错误合同报告。
 - 最终最新档自动发布已关联探针，引用不变、Scene 不自动保存；未关联探针自动烘焙仅内存预览。
   Bake 设置保存意图：最新最终档直接用，正在烘焙不重启，否则立即请求（不受 Auto Bake 开关限制）。
-  新目标路径 `<SceneDir>/<SceneStem>_Lighting/<EntityName>.ductbake`，使用 Asset Browser 现有命名校验与去重。
+  新目标物理路径为 `<SceneDir>/<SceneStem>_Lighting/Reflection Probe <SceneAssetId>_<ProbeId>.ductbake`，
+  内部身份不随实体改名变化；Asset Browser 不展示该文件名，而是在 Scene 父卡下以探针名显示
+  **Baked Reflection**，当前 Scene 的未保存改名及 Undo 同步显示。未打开的 Scene 使用保存的实体名录。
+  Move/Delete/Restore 仍操作独立资产；Clear Baked 不删除这些条目。Save As 不转移旧结果的归属。
   一次事务发布全部有效探针，等 ProjectAssets 采用/AssetId 可解析、且手势结束后，以一步 `Bake Lighting` 关联。
   无新增关联不加撤销步；关联及其 Undo/Redo 不是烘焙输入。Undo 保留文件，最新预览显示 Not saved。
   Cancel/关闭场景/切项目清保存意图；Bake 后的作者编辑保留意图，跟随最新请求。

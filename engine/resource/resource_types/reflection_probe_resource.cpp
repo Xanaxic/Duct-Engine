@@ -13,7 +13,7 @@
 namespace duct::resource {
 
 auto RegisterReflectionProbeAssetKind(AssetKindRegistry& registry) -> Result<void> {
-    return registry.Register({asset_kind_ids::kReflectionProbe, "Reflection Probe",
+    return registry.Register({asset_kind_ids::kReflectionProbe, "Baked Reflection",
                               std::string(kReflectionProbeFileExtension),
                               std::string(Traits<ReflectionProbeResource>::GetTypeName()),
                               Traits<ReflectionProbeResource>::GetTypeHash(), std::nullopt});

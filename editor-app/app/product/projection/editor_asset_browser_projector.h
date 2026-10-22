@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/identity/asset_id.h"
+#include "engine/scene/scene_serializer.h"
 #include "engine/ui/editor_surfaces/editor_asset_browser_surface.h"
 #include "tools/asset_database/project_asset_catalog.h"
 
@@ -11,6 +12,10 @@
 #include <string>
 #include <unordered_set>
 #include <vector>
+
+namespace duct::scene {
+class World;
+}
 
 namespace duct::editor {
 
@@ -31,6 +36,21 @@ struct ProjectContentFolder {
     bool contentFolder = true;
 };
 
+struct BakedReflectionAsset {
+    std::string sourcePath;
+    core::AssetId assetId{};
+    core::AssetId sourceScene{};
+    core::SceneEntityId probeId{};
+    std::string name{"Missing Probe"};
+    std::string hierarchyPath;
+    std::string diagnostic;
+};
+
+// Same naming rules for the saved directory and the owner-thread live World overlay.
+void ResolveBakedReflectionNames(core::AssetId sourceScene,
+                                 std::span<const scene::EntityName> names,
+                                 std::span<BakedReflectionAsset> reflections);
+
 struct ProjectContentAsset {
     std::string stableId{};
     std::string parentFolderId{};
@@ -44,6 +64,8 @@ struct ProjectContentAsset {
     std::string status{};
     std::string sourcePath{};
     std::string diagnostic{};
+    std::string displayLocation{};
+    std::optional<BakedReflectionAsset> bakedReflection{};
     std::size_t childCount = 0;
     bool expanded = false;
     bool sourceAvailable = false;
@@ -57,7 +79,8 @@ class AssetBrowserCatalog final {
   public:
     [[nodiscard]] static auto FromCatalog(const asset_database::Catalog& catalog,
                                           core::ProjectId projectId = {},
-                                          std::uint64_t sessionEpoch = 0)
+                                          std::uint64_t sessionEpoch = 0,
+                                          std::span<const BakedReflectionAsset> reflections = {})
         -> Result<AssetBrowserCatalog>;
 
     [[nodiscard]] auto Folders() const noexcept -> const std::vector<ProjectContentFolder>&;
@@ -86,8 +109,9 @@ struct AssetBrowserProductState {
 
 class AssetBrowserProjection final {
   public:
-    [[nodiscard]] static auto Project(const AssetBrowserCatalog& catalog,
-                                      const AssetBrowserProductState& state)
+    [[nodiscard]] static auto
+    Project(const AssetBrowserCatalog& catalog, const AssetBrowserProductState& state,
+            core::AssetId activeScene = {}, const scene::World* liveWorld = nullptr)
         -> Result<AssetBrowserProjection>;
 
     AssetBrowserProjection(const AssetBrowserProjection&) = delete;

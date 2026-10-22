@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor-app/app/product/editor_resource_lease.h"
+#include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/error/error.h"
 #include "engine/jobs/job_system.h"
@@ -52,6 +53,7 @@ struct ProjectAssetSnapshot {
     std::uint64_t sessionEpoch = 0;
     std::uint64_t revision = 0;
     asset_database::Catalog catalog{};
+    std::vector<BakedReflectionAsset> bakedReflections;
     std::vector<core::AssetId> reboundAssets;
 };
 
@@ -193,6 +195,9 @@ class ProjectAssets final {
     SubmitWrite(std::function<Result<WriteResult>(const std::atomic_bool&)> write,
                 bool blockScene = true, std::shared_ptr<AssetOperationReceipt> completion = {})
         -> Result<void>;
+    [[nodiscard]] static auto QuerySnapshot(const asset_database::CatalogQuery& query,
+                                            const std::atomic_bool& cancelled)
+        -> Result<ProjectAssetSnapshot>;
     [[nodiscard]] auto AdoptCatalog(ProjectAssetSnapshot& snapshot,
                                     std::span<const resource::ManifestEntry> expected = {})
         -> Result<void>;

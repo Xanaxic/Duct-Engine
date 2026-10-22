@@ -172,6 +172,150 @@ struct EntityMetadata {
     bool hasTag = false;
 };
 
+struct EntityTable {
+    std::vector<core::SceneEntityId> ids;
+    std::vector<EntityMetadata> metadata;
+    std::unordered_map<core::SceneEntityId, std::uint32_t, core::SceneEntityIdHash> indices;
+};
+
+auto ReadEntityTable(std::span<const std::byte> data, std::size_t& offset) -> Result<EntityTable> {
+    if (data.size() < 16) {
+        return Result<EntityTable>::Err(duct::ErrorCode::InvalidData,
+                                        "Data too small for scene header",
+                                        duct::ErrorSubsystem::Serialization);
+    }
+
+    auto magicRes = ReadU32(data, offset);
+    if (magicRes.IsErr()) {
+        return Result<EntityTable>::Err(std::move(magicRes).TakeError());
+    }
+    if (magicRes.Unwrap() != kSceneMagic) {
+        return Result<EntityTable>::Err(duct::ErrorCode::InvalidData, "Invalid scene magic",
+                                        duct::ErrorSubsystem::Serialization);
+    }
+
+    auto versionRes = ReadU32(data, offset);
+    if (versionRes.IsErr()) {
+        return Result<EntityTable>::Err(std::move(versionRes).TakeError());
+    }
+    auto version = versionRes.Unwrap();
+    if (version != kSceneFormatVersion) {
+        return Result<EntityTable>::Err(duct::ErrorCode::SchemaVersionMismatch,
+                                        "Scene data does not match the current schema version",
+                                        duct::ErrorSubsystem::Serialization);
+    }
+
+    auto entityCountRes = ReadU32(data, offset);
+    if (entityCountRes.IsErr()) {
+        return Result<EntityTable>::Err(std::move(entityCountRes).TakeError());
+    }
+    const auto entityCount = entityCountRes.Unwrap();
+
+    // Validate the full table range before reserving storage so malformed
+    // counts fail with Result errors instead of allocator failures.
+    const std::size_t remainingIdTableBytes = data.size() - offset;
+    if (static_cast<std::size_t>(entityCount) >
+        remainingIdTableBytes / kSceneEntityIdSerializedSize) {
+        return Result<EntityTable>::Err(duct::ErrorCode::InvalidData,
+                                        "SceneEntityId table extends beyond data",
+                                        duct::ErrorSubsystem::Serialization);
+    }
+
+    // Validate no null and no duplicate ids before touching the world.
+    std::vector<duct::core::SceneEntityId> sceneIds;
+    sceneIds.reserve(entityCount);
+    std::unordered_map<duct::core::SceneEntityId, std::uint32_t, duct::core::SceneEntityIdHash>
+        idToRecord;
+    for (std::uint32_t i = 0; i < entityCount; ++i) {
+        auto idRes = ReadSceneEntityId(data, offset);
+        if (idRes.IsErr()) {
+            return Result<EntityTable>::Err(std::move(idRes).TakeError());
+        }
+        auto id = idRes.Unwrap();
+        if (id.IsNull()) {
+            return Result<EntityTable>::Err(duct::ErrorCode::InvalidData,
+                                            "Null SceneEntityId in scene id table",
+                                            duct::ErrorSubsystem::Serialization);
+        }
+        if (!idToRecord.emplace(id, i).second) {
+            return Result<EntityTable>::Err(duct::ErrorCode::InvalidData,
+                                            "Duplicate SceneEntityId in scene id table",
+                                            duct::ErrorSubsystem::Serialization);
+        }
+        sceneIds.push_back(id);
+    }
+
+    // Read the metadata envelope: per-entity flags + optional parent/name/tag.
+    // The declared size must cover exactly this stream.
+    auto metadataSizeRes = ReadU32(data, offset);
+    if (metadataSizeRes.IsErr()) {
+        return Result<EntityTable>::Err(std::move(metadataSizeRes).TakeError());
+    }
+    const auto metadataSize = metadataSizeRes.Unwrap();
+    if (static_cast<std::uint64_t>(offset) + metadataSize > data.size()) {
+        return Result<EntityTable>::Err(duct::ErrorCode::InvalidData,
+                                        "Scene metadata section extends beyond data",
+                                        duct::ErrorSubsystem::Serialization);
+    }
+    std::span<const std::byte> metadata(data.data() + offset, metadataSize);
+    std::size_t metadataOffset = 0;
+    std::vector<EntityMetadata> entityMetadata;
+    entityMetadata.reserve(entityCount);
+    for (std::uint32_t i = 0; i < entityCount; ++i) {
+        EntityMetadata meta;
+        auto flagsRes = ReadU8(metadata, metadataOffset);
+        if (flagsRes.IsErr()) {
+            return Result<EntityTable>::Err(std::move(flagsRes).TakeError());
+        }
+        const auto flags = flagsRes.Unwrap();
+        if ((flags & static_cast<std::uint8_t>(~kKnownMetadataFlags)) != 0) {
+            return Result<EntityTable>::Err(
+                duct::ErrorCode::InvalidData,
+                "Unknown scene metadata flags (the envelope is not a component extension point)",
+                duct::ErrorSubsystem::Serialization);
+        }
+        meta.hasParent = (flags & kFlagHasParent) != 0;
+        meta.hasName = (flags & kFlagHasName) != 0;
+        meta.hasTag = (flags & kFlagHasTag) != 0;
+        if (meta.hasParent) {
+            auto parentRes = ReadSceneEntityId(metadata, metadataOffset);
+            if (parentRes.IsErr()) {
+                return Result<EntityTable>::Err(std::move(parentRes).TakeError());
+            }
+            meta.parentSceneId = parentRes.Unwrap();
+            if (idToRecord.find(meta.parentSceneId) == idToRecord.end()) {
+                return Result<EntityTable>::Err(duct::ErrorCode::InvalidData,
+                                                "Parent SceneEntityId not found in scene",
+                                                duct::ErrorSubsystem::Serialization);
+            }
+        }
+        if (meta.hasName) {
+            auto nameRes = ReadString(metadata, metadataOffset);
+            if (nameRes.IsErr()) {
+                return Result<EntityTable>::Err(std::move(nameRes).TakeError());
+            }
+            meta.name = std::move(nameRes).Unwrap();
+        }
+        if (meta.hasTag) {
+            auto tagRes = ReadString(metadata, metadataOffset);
+            if (tagRes.IsErr()) {
+                return Result<EntityTable>::Err(std::move(tagRes).TakeError());
+            }
+            meta.tag = std::move(tagRes).Unwrap();
+        }
+        entityMetadata.push_back(std::move(meta));
+    }
+    if (metadataOffset != metadataSize) {
+        return Result<EntityTable>::Err(duct::ErrorCode::InvalidData,
+                                        "Scene metadata size does not match the declared envelope",
+                                        duct::ErrorSubsystem::Serialization);
+    }
+    offset += metadataSize;
+
+    return Result<EntityTable>::Ok(
+        {std::move(sceneIds), std::move(entityMetadata), std::move(idToRecord)});
+}
+
 struct ParsedComponentRecord {
     std::uint32_t entityIndex = 0;
     std::uint64_t typeHash = 0;
@@ -207,6 +351,18 @@ struct UnknownReportKeyHash {
 };
 
 } // namespace
+
+auto ReadEntityNames(std::span<const std::byte> data) -> Result<std::vector<EntityName>> {
+    std::size_t offset = 0;
+    DUCT_TRY_ASSIGN(auto table, ReadEntityTable(data, offset));
+    std::vector<EntityName> names;
+    names.reserve(table.ids.size());
+    for (std::size_t i = 0; i < table.ids.size(); ++i) {
+        names.push_back(
+            {table.ids[i], table.metadata[i].parentSceneId, std::move(table.metadata[i].name)});
+    }
+    return Result<std::vector<EntityName>>::Ok(std::move(names));
+}
 
 Serializer::Serializer(duct::core::TypeRegistry& registry) : registry_(&registry) {}
 
@@ -520,141 +676,12 @@ auto Serializer::Load(World& sceneWorld, std::span<const std::byte> data) const
     }
     DUCT_TRY(sceneWorld.RebuildIndices());
 
-    if (data.size() < 16) {
-        return duct::Result<LoadReport>::Err(duct::ErrorCode::InvalidData,
-                                             "Data too small for scene header",
-                                             duct::ErrorSubsystem::Serialization);
-    }
-
     std::size_t offset = 0;
-
-    auto magicRes = ReadU32(data, offset);
-    if (magicRes.IsErr()) {
-        return duct::Result<LoadReport>::Err(std::move(magicRes).TakeError());
-    }
-    if (magicRes.Unwrap() != kSceneMagic) {
-        return duct::Result<LoadReport>::Err(duct::ErrorCode::InvalidData, "Invalid scene magic",
-                                             duct::ErrorSubsystem::Serialization);
-    }
-
-    auto versionRes = ReadU32(data, offset);
-    if (versionRes.IsErr()) {
-        return duct::Result<LoadReport>::Err(std::move(versionRes).TakeError());
-    }
-    auto version = versionRes.Unwrap();
-    if (version != kSceneFormatVersion) {
-        return duct::Result<LoadReport>::Err(duct::ErrorCode::SchemaVersionMismatch,
-                                             "Scene data does not match the current schema version",
-                                             duct::ErrorSubsystem::Serialization);
-    }
-
-    auto entityCountRes = ReadU32(data, offset);
-    if (entityCountRes.IsErr()) {
-        return duct::Result<LoadReport>::Err(std::move(entityCountRes).TakeError());
-    }
-    const auto entityCount = entityCountRes.Unwrap();
-
-    // Validate the full table range before reserving storage so malformed
-    // counts fail with Result errors instead of allocator failures.
-    const std::size_t remainingIdTableBytes = data.size() - offset;
-    if (static_cast<std::size_t>(entityCount) >
-        remainingIdTableBytes / kSceneEntityIdSerializedSize) {
-        return duct::Result<LoadReport>::Err(duct::ErrorCode::InvalidData,
-                                             "SceneEntityId table extends beyond data",
-                                             duct::ErrorSubsystem::Serialization);
-    }
-
-    // Validate no null and no duplicate ids before touching the world.
-    std::vector<duct::core::SceneEntityId> sceneIds;
-    sceneIds.reserve(entityCount);
-    std::unordered_map<duct::core::SceneEntityId, std::uint32_t, duct::core::SceneEntityIdHash>
-        idToRecord;
-    for (std::uint32_t i = 0; i < entityCount; ++i) {
-        auto idRes = ReadSceneEntityId(data, offset);
-        if (idRes.IsErr()) {
-            return duct::Result<LoadReport>::Err(std::move(idRes).TakeError());
-        }
-        auto id = idRes.Unwrap();
-        if (id.IsNull()) {
-            return duct::Result<LoadReport>::Err(duct::ErrorCode::InvalidData,
-                                                 "Null SceneEntityId in scene id table",
-                                                 duct::ErrorSubsystem::Serialization);
-        }
-        if (!idToRecord.emplace(id, i).second) {
-            return duct::Result<LoadReport>::Err(duct::ErrorCode::InvalidData,
-                                                 "Duplicate SceneEntityId in scene id table",
-                                                 duct::ErrorSubsystem::Serialization);
-        }
-        sceneIds.push_back(id);
-    }
-
-    // Read the metadata envelope: per-entity flags + optional parent/name/tag.
-    // The declared size must cover exactly this stream.
-    auto metadataSizeRes = ReadU32(data, offset);
-    if (metadataSizeRes.IsErr()) {
-        return duct::Result<LoadReport>::Err(std::move(metadataSizeRes).TakeError());
-    }
-    const auto metadataSize = metadataSizeRes.Unwrap();
-    if (static_cast<std::uint64_t>(offset) + metadataSize > data.size()) {
-        return duct::Result<LoadReport>::Err(duct::ErrorCode::InvalidData,
-                                             "Scene metadata section extends beyond data",
-                                             duct::ErrorSubsystem::Serialization);
-    }
-    std::span<const std::byte> metadata(data.data() + offset, metadataSize);
-    std::size_t metadataOffset = 0;
-    std::vector<EntityMetadata> entityMetadata;
-    entityMetadata.reserve(entityCount);
-    for (std::uint32_t i = 0; i < entityCount; ++i) {
-        EntityMetadata meta;
-        auto flagsRes = ReadU8(metadata, metadataOffset);
-        if (flagsRes.IsErr()) {
-            return duct::Result<LoadReport>::Err(std::move(flagsRes).TakeError());
-        }
-        const auto flags = flagsRes.Unwrap();
-        if ((flags & static_cast<std::uint8_t>(~kKnownMetadataFlags)) != 0) {
-            return duct::Result<LoadReport>::Err(
-                duct::ErrorCode::InvalidData,
-                "Unknown scene metadata flags (the envelope is not a component extension point)",
-                duct::ErrorSubsystem::Serialization);
-        }
-        meta.hasParent = (flags & kFlagHasParent) != 0;
-        meta.hasName = (flags & kFlagHasName) != 0;
-        meta.hasTag = (flags & kFlagHasTag) != 0;
-        if (meta.hasParent) {
-            auto parentRes = ReadSceneEntityId(metadata, metadataOffset);
-            if (parentRes.IsErr()) {
-                return duct::Result<LoadReport>::Err(std::move(parentRes).TakeError());
-            }
-            meta.parentSceneId = parentRes.Unwrap();
-            if (idToRecord.find(meta.parentSceneId) == idToRecord.end()) {
-                return duct::Result<LoadReport>::Err(duct::ErrorCode::InvalidData,
-                                                     "Parent SceneEntityId not found in scene",
-                                                     duct::ErrorSubsystem::Serialization);
-            }
-        }
-        if (meta.hasName) {
-            auto nameRes = ReadString(metadata, metadataOffset);
-            if (nameRes.IsErr()) {
-                return duct::Result<LoadReport>::Err(std::move(nameRes).TakeError());
-            }
-            meta.name = std::move(nameRes).Unwrap();
-        }
-        if (meta.hasTag) {
-            auto tagRes = ReadString(metadata, metadataOffset);
-            if (tagRes.IsErr()) {
-                return duct::Result<LoadReport>::Err(std::move(tagRes).TakeError());
-            }
-            meta.tag = std::move(tagRes).Unwrap();
-        }
-        entityMetadata.push_back(std::move(meta));
-    }
-    if (metadataOffset != metadataSize) {
-        return duct::Result<LoadReport>::Err(
-            duct::ErrorCode::InvalidData,
-            "Scene metadata size does not match the declared envelope",
-            duct::ErrorSubsystem::Serialization);
-    }
-    offset += metadataSize;
+    DUCT_TRY_ASSIGN(auto table, ReadEntityTable(data, offset));
+    auto& sceneIds = table.ids;
+    auto& entityMetadata = table.metadata;
+    auto& idToRecord = table.indices;
+    const auto entityCount = static_cast<std::uint32_t>(sceneIds.size());
 
     // Validate structure, uniqueness, and payload CRCs before any World
     // mutation.

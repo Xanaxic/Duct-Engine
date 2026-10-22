@@ -1355,7 +1355,7 @@ TEST(AssetKindRegistry, ReflectionProbeHasItsOwnRegisteredResourceIdentity) {
     auto descriptor = kinds.Find(probe.Unwrap());
     ASSERT_TRUE(descriptor.IsOk());
     EXPECT_EQ(descriptor.Unwrap().get().fileExtension, ".ductreflection");
-    EXPECT_EQ(descriptor.Unwrap().get().displayName, "Reflection Probe");
+    EXPECT_EQ(descriptor.Unwrap().get().displayName, "Baked Reflection");
     EXPECT_FALSE(descriptor.Unwrap().get().importedSlotPrefix.has_value());
     EXPECT_EQ(descriptor.Unwrap().get().typeHash, Traits<ReflectionProbeResource>::GetTypeHash());
     EXPECT_TRUE(

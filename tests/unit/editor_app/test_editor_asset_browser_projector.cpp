@@ -774,3 +774,124 @@ TEST(EditorAssetBrowserProjector, TextureTitlesUseMaterialNameAndRoleOrTheExisti
 
 } // namespace
 } // namespace duct::editor
+
+namespace duct::editor {
+TEST(EditorAssetBrowserProjector, BakedReflectionsGroupBySceneIdentityNotFolderOrFilename) {
+    asset_database::Catalog source;
+    source.projectRoot = "C:/duct/project";
+    source.contentRoot = "C:/duct/project/Content";
+    source.folders = {"", "Scenes", "Scenes/Room_Lighting", "Other", "Mixed"};
+    const auto sceneA = core::GenerateAssetIdV4(), sceneB = core::GenerateAssetIdV4();
+    const auto probeA = core::GenerateSceneEntityIdV4(), probeB = core::GenerateSceneEntityIdV4();
+    const auto bakeA = core::GenerateAssetIdV4(), bakeB = core::GenerateAssetIdV4();
+    source.assets = {{.sourcePath = "Content/Scenes/Room.ductscene",
+                      .assetId = sceneA,
+                      .identity = asset_database::AssetIdentityState::Valid,
+                      .nativeAuthoredSource = true},
+                     {.sourcePath = "Content/Other/Room.ductscene",
+                      .assetId = sceneB,
+                      .identity = asset_database::AssetIdentityState::Valid,
+                      .nativeAuthoredSource = true},
+                     {.sourcePath = "Content/Scenes/Room_Lighting/arbitrary.ductbake",
+                      .assetId = bakeA,
+                      .identity = asset_database::AssetIdentityState::Valid},
+                     {.sourcePath = "Content/Mixed/unrelated.ductbake",
+                      .assetId = bakeB,
+                      .identity = asset_database::AssetIdentityState::Valid},
+                     {.sourcePath = "Content/Mixed/keep.txt"}};
+    const std::array reflections{BakedReflectionAsset{.sourcePath = source.assets[2].sourcePath,
+                                                      .assetId = bakeA,
+                                                      .sourceScene = sceneA,
+                                                      .probeId = probeA,
+                                                      .name = "Entrance"},
+                                 BakedReflectionAsset{.sourcePath = source.assets[3].sourcePath,
+                                                      .assetId = bakeB,
+                                                      .sourceScene = sceneB,
+                                                      .probeId = probeB,
+                                                      .name = "Entrance"}};
+    auto catalog = AssetBrowserCatalog::FromCatalog(source, {}, 0, reflections);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState state;
+    state.currentFolderId = "content:/Scenes/Room_Lighting";
+    state.history = {state.currentFolderId};
+    state.selectedAssetId = "asset:" + core::FormatGuid(bakeA);
+    ReconcileAssetBrowserState(catalog.Unwrap(), state);
+    EXPECT_EQ(state.currentFolderId, "content:/Scenes");
+    EXPECT_TRUE(state.expandedAssetIds.contains("asset:" + core::FormatGuid(sceneA)));
+    state.expandedAssetIds.clear(); // unrelated Scenes are still collapsed by default
+    EXPECT_FALSE(std::ranges::any_of(catalog.Unwrap().Folders(), [](const auto& f) {
+        return f.stableId == "content:/Scenes/Room_Lighting";
+    }));
+    EXPECT_TRUE(std::ranges::any_of(catalog.Unwrap().Folders(),
+                                    [](const auto& f) { return f.stableId == "content:/Mixed"; }));
+    for (const auto view : {asset_browser::ViewMode::Grid, asset_browser::ViewMode::List}) {
+        state.viewMode = view;
+        auto projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
+        ASSERT_TRUE(projected.IsOk()) << projected.GetError().Message();
+        const auto& model = projected.Unwrap().Model();
+        const auto* bake = asset_browser::FindAsset(model, state.selectedAssetId);
+        ASSERT_NE(bake, nullptr);
+        EXPECT_EQ(bake->label, "Entrance");
+        EXPECT_EQ(bake->type, "Baked Reflection");
+        EXPECT_EQ(bake->parentStableId, "asset:" + core::FormatGuid(sceneA));
+        EXPECT_EQ(bake->displayLocation, "Room (Content/Scenes) / Entrance");
+        EXPECT_FALSE(asset_browser::AssetAllowsInlineRename(*bake));
+        EXPECT_TRUE(projected.Unwrap().Capabilities().moveAssets);
+        EXPECT_TRUE(projected.Unwrap().Capabilities().trashAssets);
+        EXPECT_EQ(asset_browser::ProjectAssets(model).size(), 1U); // collapsed Scene only
+        state.search = "Entrance";
+        projected = AssetBrowserProjection::Project(catalog.Unwrap(), state);
+        ASSERT_TRUE(projected.IsOk());
+        EXPECT_EQ(Labels(projected.Unwrap().Model(),
+                         asset_browser::ProjectAssets(projected.Unwrap().Model())),
+                  (std::vector<std::string>{"Entrance"}));
+        state.search.clear();
+    }
+}
+
+TEST(EditorAssetBrowserProjector, DuplicateProbeNamesUseHierarchyThenStableDisplaySequence) {
+    const auto scene = core::GenerateAssetIdV4();
+    const auto hall = core::GenerateSceneEntityIdV4(), yard = core::GenerateSceneEntityIdV4();
+    const auto first = core::GenerateSceneEntityIdV4(), second = core::GenerateSceneEntityIdV4();
+    std::array reflections{BakedReflectionAsset{.sourceScene = scene, .probeId = first},
+                           BakedReflectionAsset{.sourceScene = scene, .probeId = second}};
+    const std::array names{scene::EntityName{hall, {}, "Hall"}, scene::EntityName{yard, {}, "Yard"},
+                           scene::EntityName{first, hall, "Probe"},
+                           scene::EntityName{second, yard, "Probe"}};
+    ResolveBakedReflectionNames(scene, names, reflections);
+    EXPECT_EQ(reflections[0].hierarchyPath, "Hall / Probe");
+    EXPECT_EQ(reflections[1].hierarchyPath, "Yard / Probe");
+    EXPECT_TRUE(reflections[0].diagnostic.empty());
+    asset_database::Catalog source;
+    source.projectRoot = "C:/duct/project";
+    source.contentRoot = "C:/duct/project/Content";
+    source.folders = {""};
+    source.assets.push_back({.sourcePath = "Content/Room.ductscene",
+                             .assetId = scene,
+                             .identity = asset_database::AssetIdentityState::Valid,
+                             .nativeAuthoredSource = true});
+    std::vector<BakedReflectionAsset> recipes{reflections.begin(), reflections.end()};
+    recipes.push_back(reflections[0]); // independent historical result for the same probe
+    for (std::size_t i = 0; i < recipes.size(); ++i) {
+        recipes[i].sourcePath = "Content/result" + std::to_string(i) + ".ductbake";
+        recipes[i].assetId = core::GenerateAssetIdV4();
+        source.assets.push_back({.sourcePath = recipes[i].sourcePath,
+                                 .assetId = recipes[i].assetId,
+                                 .identity = asset_database::AssetIdentityState::Valid});
+    }
+    auto catalog = AssetBrowserCatalog::FromCatalog(source, {}, 0, recipes);
+    ASSERT_TRUE(catalog.IsOk());
+    AssetBrowserProductState state;
+    state.search = "Probe";
+    auto projection = AssetBrowserProjection::Project(catalog.Unwrap(), state);
+    ASSERT_TRUE(projection.IsOk());
+    auto labels = Labels(projection.Unwrap().Model(),
+                         asset_browser::ProjectAssets(projection.Unwrap().Model()));
+    EXPECT_EQ(labels,
+              (std::vector<std::string>{"Hall / Probe (1)", "Hall / Probe (2)", "Yard / Probe"}));
+
+    ResolveBakedReflectionNames(scene, {}, reflections);
+    EXPECT_EQ(reflections[0].name, "Missing Probe");
+    EXPECT_FALSE(reflections[0].diagnostic.empty());
+}
+} // namespace duct::editor

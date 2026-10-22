@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace duct::core {
@@ -38,6 +39,17 @@ struct LoadReport {
         return !unknownComponents.empty();
     }
 };
+
+// Read-only metadata directory; no component decoding, resource loads or World creation.
+struct EntityName {
+    core::SceneEntityId id{};
+    core::SceneEntityId parentId{};
+    std::string name;
+};
+
+// Validates the current header, identity table and metadata envelope only.
+[[nodiscard]] auto ReadEntityNames(std::span<const std::byte> data)
+    -> Result<std::vector<EntityName>>;
 
 class World;
 

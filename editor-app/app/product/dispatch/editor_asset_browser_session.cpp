@@ -491,7 +491,7 @@ auto AssetBrowserSession::Apply(AssetBrowserProductState& state,
                     if (typed.action == asset_browser::Action::NewFolder) {
                         DUCT_TRY(CreateFolder(next, {}, services));
                     } else {
-                        DUCT_TRY(OpenPathForm(typed.action, next, services));
+                        DUCT_TRY(OpenPathForm(typed.action, next, projection, services));
                     }
                 }
                 return Result<void>::Ok();
@@ -626,8 +626,9 @@ void AssetBrowserSession::StartRename(AssetBrowserProductState& state,
             feedback_ = "Asset cannot be renamed";
             return;
         }
-        if (!asset->parentStableId.empty()) {
-            feedback_ = "Child assets cannot be renamed";
+        if (asset->bakedReflection || !asset->parentStableId.empty()) {
+            feedback_ = asset->bakedReflection ? "Rename the Reflection Probe in Hierarchy"
+                                               : "Child assets cannot be renamed";
             return;
         }
         edit.kind = AssetBrowserNameEditKind::Asset;
@@ -639,6 +640,7 @@ void AssetBrowserSession::StartRename(AssetBrowserProductState& state,
 
 auto AssetBrowserSession::OpenPathForm(asset_browser::Action action,
                                        const AssetBrowserProductState& state,
+                                       const AssetBrowserProjection& projection,
                                        const AssetBrowserServices& services) -> Result<void> {
     auto& assets = *services.assets;
     if (assets.IsScanning())
@@ -660,9 +662,12 @@ auto AssetBrowserSession::OpenPathForm(asset_browser::Action action,
     DUCT_TRY_ASSIGN(auto value,
                     io::PathToGenericUtf8((snapshot->catalog.projectRoot / sourcePath)
                                               .lexically_relative(snapshot->catalog.contentRoot)));
+    const auto* row = asset_browser::FindAsset(projection.Model(), state.selectedAssetId);
+    const std::string displayName = row ? std::string(row->displayLocation) : std::string{};
     pathForm_ = AssetPathForm{.action = action,
                               .assetId = assetId,
                               .value = std::move(value),
+                              .displayName = std::move(displayName),
                               .parentFolderId = state.currentFolderId,
                               .dialog = {.sessionEpoch = snapshot->sessionEpoch},
                               .revision = snapshot->revision};

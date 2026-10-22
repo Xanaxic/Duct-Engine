@@ -1621,3 +1621,38 @@ TEST(SceneSerializer, LoadsTenThousandLevelHierarchy) {
     const auto root = loaded.FindBySceneId(ids.front()).value();
     EXPECT_TRUE(loaded.SetParent(root, leaf).IsErr());
 }
+
+TEST(SceneSerializer, EntityNameDirectoryReadsMetadataWithoutLoadingComponents) {
+    core::TypeRegistry types;
+    scene::Serializer serializer(types);
+    ecs::World ecs;
+    scene::World world(ecs);
+    const auto parent = world.CreateEntity().Unwrap();
+    const auto child = world.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.SetName(parent, "Hall").IsOk());
+    ASSERT_TRUE(world.SetName(child, "North Probe").IsOk());
+    ASSERT_TRUE(world.SetParent(child, parent).IsOk());
+    auto saved = serializer.Save(world);
+    ASSERT_TRUE(saved.IsOk());
+    auto names = scene::ReadEntityNames(saved.Unwrap());
+    ASSERT_TRUE(names.IsOk()) << names.GetError().Message();
+    ASSERT_EQ(names.Unwrap().size(), 2U);
+    const auto entry =
+        std::ranges::find(names.Unwrap(), *world.GetSceneId(child), &scene::EntityName::id);
+    ASSERT_NE(entry, names.Unwrap().end());
+    EXPECT_EQ(entry->name, "North Probe");
+    EXPECT_EQ(entry->parentId, *world.GetSceneId(parent));
+    // Name inspection owns only the metadata envelope, not component payload validation.
+    auto bytes = saved.Unwrap();
+    bytes[4] = std::byte{5};
+    auto wrongVersion = scene::ReadEntityNames(bytes);
+    ASSERT_TRUE(wrongVersion.IsErr());
+    EXPECT_EQ(wrongVersion.GetError().Code(), ErrorCode::SchemaVersionMismatch);
+    bytes = saved.Unwrap();
+    bytes.resize(12 + 2 * 16 + 4); // envelope length remains, body is missing
+    EXPECT_TRUE(scene::ReadEntityNames(bytes).IsErr());
+    bytes = saved.Unwrap();
+    std::copy_n(bytes.begin() + 12, 16, bytes.begin() + 28);
+    EXPECT_TRUE(scene::ReadEntityNames(bytes).IsErr());
+    EXPECT_EQ(world.EntityCount(), 2U);
+}

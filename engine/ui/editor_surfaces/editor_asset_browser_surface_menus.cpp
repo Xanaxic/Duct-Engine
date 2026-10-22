@@ -248,7 +248,7 @@ void ApplyActivatedAssetCommand(DrawContext& context, std::span<const MenuComman
             .id = "rename",
             .label = "Rename",
             .disabled = !context.desc.capabilities.beginRename || !target->sourceAvailable ||
-                        !target->parentStableId.empty() || !interactionEnabled,
+                        !AssetAllowsInlineRename(*target) || !interactionEnabled,
             .action = Action::Rename,
         });
         commands.push_back({

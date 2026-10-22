@@ -179,8 +179,10 @@ auto AssetMatchesFilter(const AssetModel& asset, Filter filter) noexcept -> bool
 }
 
 auto AssetMatchesQuery(const AssetModel& asset, Filter filter, std::string_view search) -> bool {
-    return AssetMatchesFilter(asset, filter) && (ContainsCaseInsensitive(asset.label, search) ||
-                                                 ContainsCaseInsensitive(asset.type, search));
+    return AssetMatchesFilter(asset, filter) &&
+           (ContainsCaseInsensitive(asset.label, search) ||
+            ContainsCaseInsensitive(asset.type, search) ||
+            ContainsCaseInsensitive(asset.displayLocation, search));
 }
 
 auto ValidateModel(const Model& model) -> Result<void> {
@@ -340,7 +342,8 @@ auto RenamePresentationForFolder(const Model& model, std::string_view stableId)
 }
 
 auto AssetAllowsInlineRename(const AssetModel& asset) noexcept -> bool {
-    return asset.sourceAvailable && !asset.trashed && asset.parentStableId.empty();
+    return asset.sourceAvailable && !asset.trashed && !asset.sceneOwnedName &&
+           asset.parentStableId.empty();
 }
 
 auto BeginRenameEnabled(const Model& model) noexcept -> bool {

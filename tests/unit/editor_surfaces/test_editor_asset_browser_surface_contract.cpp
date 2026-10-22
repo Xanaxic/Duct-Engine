@@ -1934,3 +1934,71 @@ TEST(EditorAssetBrowserSurfaceContract, ExpandedGridCardsReserveScrollbarGutter)
 }
 
 } // namespace duct::editor::test
+
+namespace duct::editor::test {
+TEST(EditorAssetBrowserSurfaceInteraction, BakedReflectionUsesLogicalLocationInBothLayouts) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const std::array assets{
+        asset_browser::AssetModel{.stableId = "scene.room",
+                                  .parentFolderId = "content",
+                                  .label = "Room",
+                                  .type = "Scene",
+                                  .extension = ".ductscene",
+                                  .childCount = 1,
+                                  .expanded = true,
+                                  .icon = ui_theme::EditorIconRole::EditorScene,
+                                  .preview = asset_browser::PreviewKind::Scene},
+        asset_browser::AssetModel{.stableId = "asset.internal-id",
+                                  .parentStableId = "scene.room",
+                                  .parentFolderId = "content",
+                                  .label = "JProbe",
+                                  .type = "Baked Reflection",
+                                  .extension = ".ductbake",
+                                  .sourcePath = "Content/ZZZZ/internal-identity.ductbake",
+                                  .displayLocation = "Room / Probe",
+                                  .sceneOwnedName = true,
+                                  .sourceAvailable = true,
+                                  .icon = ui_theme::EditorIconRole::EditorReflectionProbe,
+                                  .preview = asset_browser::PreviewKind::Generic}};
+    asset_browser::Model model{.folders = kFolders,
+                               .assets = assets,
+                               .currentFolderId = "content",
+                               .selectedAssetId = "asset.internal-id"};
+    for (const auto mode : {asset_browser::ViewMode::Grid, asset_browser::ViewMode::List}) {
+        model.viewMode = mode;
+        auto draw = [&] {
+            return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1,
+                                    {.sourcesOpen = false}, {}, &model);
+        };
+        ASSERT_TRUE(draw().IsOk());
+        // The old raw-source header would draw a Z; neither the card nor header should expose it.
+        EXPECT_FALSE(
+            dgui::test::FindWindowGlyphRect("asset-browser", 'Z', fixture.fonts.body.sizePx)
+                .has_value());
+        const auto name =
+            dgui::test::FindWindowGlyphRect("asset-browser", 'J', fixture.fonts.body.sizePx);
+        ASSERT_TRUE(name.has_value());
+        EXPECT_FALSE(asset_browser::AssetAllowsInlineRename(assets[1]));
+        const auto pointerX = (name->min.x + name->max.x) * 0.5F;
+        const auto pointerY = (name->min.y + name->max.y) * 0.5F;
+        dgui::test::QueueMousePosition(pointerX, pointerY);
+        dgui::test::QueuePrimaryMouseButton(true);
+        auto pressed = draw();
+        ASSERT_TRUE(pressed.IsOk());
+        dgui::test::QueuePrimaryMouseButton(false);
+        auto released = draw();
+        ASSERT_TRUE(released.IsOk());
+        const auto selected = [](const auto& result) {
+            return std::ranges::any_of(result.intents, [](const auto& intent) {
+                const auto* selection = std::get_if<asset_browser::SelectAssetIntent>(&intent);
+                return selection && selection->stableId == "asset.internal-id";
+            });
+        };
+        EXPECT_TRUE(selected(pressed.Unwrap()) || selected(released.Unwrap()));
+    }
+}
+
+} // namespace duct::editor::test

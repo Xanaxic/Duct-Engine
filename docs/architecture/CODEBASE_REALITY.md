@@ -327,7 +327,7 @@ DomainSession 从运行帧取得 Application 控制接口，创建阶段不缓�
 | 层 | planned / 未实现 feature |
 |----|--------------------------|
 | L12 | localization、debugging、真实网络 session/server/socket |
-| L11 | sequencer、Asset Browser 的真实缩略图及最终人工验收（项目资产目录、Refresh、Import/Reimport、Rename/Move、Trash/Restore 与多材质 Scene 创建/Undo/Redo/保存重开已接通并有自动化证据）、Material Graph / Animation / Console 的真实 owner、Profiler CPU scopes/Hotspots 与真实页面人工验收、完整 editor world、多场景 tab、Play Mode、viewport box selection、keymap.json IO；Linux 上的 Viewport 相机导航因相对指针模式 fail-closed 而降级为光标可见且在屏幕边缘停住 |
+| L11 | sequencer、Asset Browser 的真实缩略图及最终人工验收（项目资产目录、Refresh、Import/Reimport、Rename/Move、Trash/Restore 与多材质 Scene 创建/Undo/Redo/保存重开已接通并有自动化证据；Baked Reflection 按真实 Scene 归组、探针名展示，保存名录由查询 worker 读取，当前作者名由帧内投影叠加）、Material Graph / Animation / Console 的真实 owner、Profiler CPU scopes/Hotspots 与真实页面人工验收、完整 editor world、多场景 tab、Play Mode、viewport box selection、keymap.json IO；Linux 上的 Viewport 相机导航因相对指针模式 fail-closed 而降级为光标可见且在屏幕边缘停住 |
 | L10 | blueprint、material-editor |
 | L9 | runtime-ui |
 | L8 | scripting |

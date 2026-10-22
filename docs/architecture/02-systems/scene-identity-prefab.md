@@ -37,6 +37,10 @@ Implemented (v0 — scene entity identity foundation):
 - `SceneWorld` owns a bidirectional `SceneEntityId <-> EntityHandle` remap
   (`FindBySceneId` / `GetSceneId`) rebuilt by `RebuildIndices` and invalidated on
   `Clear`/unload. This is the Runtime Remap Contract below.
+- `ReadEntityNames` validates the current header, identity table and metadata envelope and
+  returns stable entity IDs, parent IDs and names without a World, component decoding or resource
+  loads. It shares the metadata reader with Load; it does not validate the component record stream.
+  ProjectAssets uses this directory for saved Scene / Baked Reflection presentation.
 - `Serializer` writes current scene format **v6**: a `SceneEntityId` table
   owns persistent entity identity, parent links are stored by `SceneEntityId`
   rather than record index, and persistable scene-rendering components

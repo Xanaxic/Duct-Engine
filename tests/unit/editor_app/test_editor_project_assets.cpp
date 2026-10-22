@@ -28,6 +28,7 @@
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/rename_entity_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command_stack.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
@@ -2774,4 +2775,103 @@ TEST_F(EditorProjectAssetsTest, MoveRejectsAnExternalGltfReferenceToAnOwnedAttac
     EXPECT_EQ(retained.Unwrap().assetId, metadata.Unwrap().assetId);
 }
 
+} // namespace duct::editor
+
+namespace duct::editor {
+TEST_F(ReflectionPublicationTest, BakedReflectionBrowserReadsSavedNamesAndOverlaysUndoableRename) {
+    core::TypeRegistry types;
+    scene::Serializer serializer(types);
+    ecs::World ecs;
+    scene::World world(ecs);
+    const auto entity = world.CreateEntityWithId(probeId).Unwrap();
+    ASSERT_TRUE(world.SetName(entity, "Hall Probe").IsOk());
+    auto& component = ecs.AddComponent<scene::ReflectionProbe>(entity).Unwrap().get();
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, serializer.Save(world).Unwrap()).IsOk());
+    auto targets = assets.PrepareReflectionBakeTargets(sourceScene, std::array{probeId});
+    ASSERT_TRUE(targets.IsOk());
+    auto published =
+        assets.PublishReflectionBake(targets.Unwrap(), {Data(sourceScene).Unwrap()}, 4);
+    ASSERT_TRUE(published.IsOk());
+    Complete();
+    const auto& snapshot = *assets.Snapshot();
+    ASSERT_EQ(snapshot.bakedReflections.size(), 1U);
+    EXPECT_EQ(snapshot.bakedReflections.front().name, "Hall Probe");
+    auto catalog = AssetBrowserCatalog::FromCatalog(
+        snapshot.catalog, snapshot.projectId, snapshot.sessionEpoch, snapshot.bakedReflections);
+    ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
+    AssetBrowserProductState state;
+    state.selectedAssetId = "asset:" + core::FormatGuid(targets.Unwrap()[0].assetId);
+    ReconcileAssetBrowserState(catalog.Unwrap(), state);
+    const auto label = [&](const scene::World* live) {
+        auto projection =
+            AssetBrowserProjection::Project(catalog.Unwrap(), state, sourceScene, live);
+        EXPECT_TRUE(projection.IsOk());
+        if (projection.IsErr())
+            return std::string{};
+        const auto* asset =
+            asset_browser::FindAsset(projection.Unwrap().Model(), state.selectedAssetId);
+        EXPECT_NE(asset, nullptr);
+        return asset ? std::string(asset->label) : std::string{};
+    };
+    EXPECT_EQ(label(nullptr), "Hall Probe");
+    editor_framework::CommandStack stack;
+    editor_documents::SceneCommandContext context(world);
+    ASSERT_TRUE(stack
+                    .Execute(std::make_unique<editor_documents::RenameEntityCommand>(
+                                 probeId, "Hall Probe", "Entrance Probe"),
+                             context)
+                    .IsOk());
+    EXPECT_EQ(label(&world), "Entrance Probe");
+    EXPECT_EQ(label(nullptr), "Hall Probe"); // unopened Scene still uses saved metadata
+    ASSERT_TRUE(stack.Undo(context).IsOk());
+    EXPECT_EQ(label(&world), "Hall Probe");
+    EXPECT_TRUE(component.reflection.IsNull()); // grouping does not infer linked/Baked state
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, serializer.Save(world).Unwrap()).IsOk());
+    ASSERT_TRUE(assets.Refresh().IsOk());
+    Complete();
+    EXPECT_EQ(assets.Snapshot()->bakedReflections.front().name, "Hall Probe");
+    const auto bakeId = targets.Unwrap()[0].assetId;
+    ASSERT_TRUE(assets.Move(sourceScene, "Renamed.ductscene").IsOk());
+    Complete();
+    scenePath = project.contentRoot / "Renamed.ductscene";
+    ASSERT_TRUE(assets.Move(bakeId, "Stored.ductbake").IsOk());
+    Complete();
+    auto moved = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog, {}, 0,
+                                                  assets.Snapshot()->bakedReflections);
+    ASSERT_TRUE(moved.IsOk());
+    const auto movedRow = std::ranges::find(moved.Unwrap().Assets(), state.selectedAssetId,
+                                            &ProjectContentAsset::stableId);
+    ASSERT_NE(movedRow, moved.Unwrap().Assets().end());
+    EXPECT_EQ(movedRow->displayLocation, "Renamed / Hall Probe");
+    // Generated children keep the same managed delete/restore path as independent assets.
+    ASSERT_TRUE(assets.Trash(bakeId, world, types).IsOk());
+    Complete();
+    ASSERT_EQ(assets.Snapshot()->bakedReflections.size(), 1U);
+    EXPECT_EQ(assets.Snapshot()->bakedReflections.front().name, "Hall Probe");
+    ASSERT_TRUE(assets.Restore(bakeId).IsOk());
+    Complete();
+    EXPECT_EQ(assets.Snapshot()->bakedReflections.front().assetId, bakeId);
+    // A damaged names envelope is row-local, and a damaged recipe keeps a visible asset too.
+    ASSERT_TRUE(io::WriteTextFileAtomic(scenePath, "damaged scene").IsOk());
+    ASSERT_TRUE(assets.Refresh().IsOk());
+    Complete();
+    EXPECT_FALSE(assets.Snapshot()->bakedReflections.front().diagnostic.empty());
+    const auto path = project.contentRoot / "Stored.ductbake";
+    ASSERT_TRUE(io::WriteTextFileAtomic(path, "damaged recipe").IsOk());
+    ASSERT_TRUE(assets.Refresh().IsOk());
+    Complete();
+    const auto& broken = *assets.Snapshot();
+    auto brokenCatalog = AssetBrowserCatalog::FromCatalog(
+        broken.catalog, broken.projectId, broken.sessionEpoch, broken.bakedReflections);
+    ASSERT_TRUE(brokenCatalog.IsOk());
+    ReconcileAssetBrowserState(brokenCatalog.Unwrap(), state);
+    auto projection = AssetBrowserProjection::Project(brokenCatalog.Unwrap(), state);
+    ASSERT_TRUE(projection.IsOk());
+    const auto* row = asset_browser::FindAsset(projection.Unwrap().Model(), state.selectedAssetId);
+    ASSERT_NE(row, nullptr);
+    EXPECT_EQ(row->type, "Baked Reflection");
+    EXPECT_EQ(row->label, "Missing Probe");
+    EXPECT_EQ(row->displayLocation, "Missing Scene / Missing Probe");
+    EXPECT_FALSE(row->diagnostic.empty());
+}
 } // namespace duct::editor

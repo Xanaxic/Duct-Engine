@@ -137,7 +137,10 @@ constexpr std::array<ListColumn, 5> kListColumns{{
                                    " · " + std::to_string(folderCount) + " folders · " +
                                    std::to_string(assetCount) + " assets";
     const auto* selected = FindAsset(context.desc.model, context.desc.model.selectedAssetId);
-    const bool hasPath = selected != nullptr && !selected->sourcePath.empty();
+    const auto location = selected == nullptr                 ? std::string_view{}
+                          : selected->displayLocation.empty() ? selected->sourcePath
+                                                              : selected->displayLocation;
+    const bool hasPath = !location.empty();
     DUCT_TRY_ASSIGN(auto countSize, Measure(context, context.desc.fonts.body, countLabel));
     const float countWidth = hasPath
                                  ? std::min(titleRow.width * 0.5F,
@@ -149,8 +152,8 @@ constexpr std::array<ListColumn, 5> kListColumns{{
     const float pathWidth = titleRow.width - countWidth - Scaled(context, 9.0F);
     if (hasPath && pathWidth > 0.0F) {
         DUCT_TRY_ASSIGN(auto path,
-                        context.canvas.ElideText(context.desc.fonts.body, selected->sourcePath,
-                                                 pathWidth, dgui::TextElideMode::Middle));
+                        context.canvas.ElideText(context.desc.fonts.body, location, pathWidth,
+                                                 dgui::TextElideMode::Middle));
         DUCT_TRY_ASSIGN(auto pathSize, Measure(context, context.desc.fonts.body, path.text));
         DUCT_TRY(
             TextVerticalCenter(context, context.desc.fonts.body,

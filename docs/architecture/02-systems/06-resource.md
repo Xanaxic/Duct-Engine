@@ -66,7 +66,8 @@ standards:
 resource handles. The existing nine IDs remain byte-identical, without a schema migration.
 `AssetKindRegistry` owns descriptors and rejects duplicate IDs/invalid metadata at registration.
 `RegisterResourceAssetKinds` registers the existing resource kinds; ReflectionProbeResource owns
-`RegisterReflectionProbeAssetKind` for `reflection_probe` / `.ductreflection`. `DefaultAssetKinds`
+`RegisterReflectionProbeAssetKind` for `reflection_probe` / `.ductreflection`, displayed as
+**Baked Reflection** in asset UI (the Scene component remains Reflection Probe). `DefaultAssetKinds`
 composes and freezes these registrations before its first read and exposes only a const catalog.
 Explicit compositions freeze their own registry and pass it through manifest parse/write,
 validation and mount. Existing callers use the frozen default without an extra startup step.

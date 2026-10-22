@@ -3,11 +3,111 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/asset_registry.h"
+#include "tools/asset_database/project_asset_trash.h"
 #include <algorithm>
+#include <cctype>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
 namespace duct::editor {
+namespace {
+auto ReadCatalogSource(const asset_database::Catalog& catalog,
+                       const asset_database::CatalogRecord& record, std::size_t maxBytes)
+    -> Result<std::vector<std::byte>> {
+    DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(record.sourcePath));
+    if (record.presence == asset_database::AssetSourcePresence::Trashed && record.sourceAssetId) {
+        DUCT_TRY_ASSIGN(auto trash, asset_database::LoadTrashRecord(catalog.projectRoot,
+                                                                    *record.sourceAssetId));
+        DUCT_TRY_ASSIGN(auto original, io::PathFromUtf8(trash.sourcePath));
+        path = asset_database::TrashRoot(catalog.projectRoot, trash.sourceId) / "package" /
+               original.filename();
+    }
+    return ReadBinaryFile(catalog.projectRoot / path, maxBytes);
+}
+} // namespace
+
+auto ProjectAssets::QuerySnapshot(const asset_database::CatalogQuery& query,
+                                  const std::atomic_bool& cancelled)
+    -> Result<ProjectAssetSnapshot> {
+    ProjectAssetSnapshot snapshot;
+    DUCT_TRY_ASSIGN(snapshot.catalog, asset_database::QueryAssets(query, cancelled));
+    const auto& catalog = snapshot.catalog;
+    std::unordered_map<core::AssetId, const asset_database::CatalogRecord*, core::AssetIdHash>
+        scenes;
+    for (const auto& record : catalog.assets) {
+        if (record.assetId && record.nativeAuthoredSource &&
+            record.identity == asset_database::AssetIdentityState::Valid &&
+            (record.presence == asset_database::AssetSourcePresence::Present ||
+             record.presence == asset_database::AssetSourcePresence::Trashed))
+            scenes.emplace(*record.assetId, &record);
+    }
+    for (const auto& record : catalog.assets) {
+        if (cancelled.load())
+            return Result<ProjectAssetSnapshot>::Err(ErrorCode::OperationCancelled,
+                                                     "Asset presentation query cancelled",
+                                                     ErrorSubsystem::Editor);
+        DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(record.sourcePath));
+        auto extension = path.extension().string();
+        std::ranges::transform(extension, extension.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (extension != ".ductbake")
+            continue;
+        BakedReflectionAsset reflection{.sourcePath = record.sourcePath,
+                                        .assetId = record.assetId.value_or(core::AssetId{})};
+        if (record.presence == asset_database::AssetSourcePresence::Present ||
+            record.presence == asset_database::AssetSourcePresence::Trashed) {
+            auto recipe =
+                ReadCatalogSource(catalog, record, asset_database::kMaxReflectionBakeRecipeBytes)
+                    .AndThen(asset_database::InspectReflectionBakeRecipe);
+            if (recipe.IsOk()) {
+                reflection.sourceScene = recipe.Unwrap().sourceScene;
+                reflection.probeId = recipe.Unwrap().probeId;
+            } else {
+                reflection.diagnostic = std::string(recipe.GetError().Message());
+            }
+        } else {
+            reflection.diagnostic = "Baked Reflection source is not available";
+        }
+        snapshot.bakedReflections.push_back(std::move(reflection));
+    }
+    auto& reflections = snapshot.bakedReflections;
+    std::ranges::sort(reflections, [](const auto& a, const auto& b) {
+        return std::tie(a.sourceScene.hi, a.sourceScene.lo) <
+               std::tie(b.sourceScene.hi, b.sourceScene.lo);
+    });
+    for (std::size_t first = 0; first < reflections.size();) {
+        const auto sceneId = reflections[first].sourceScene;
+        auto end = first + 1;
+        while (end < reflections.size() && reflections[end].sourceScene == sceneId)
+            ++end;
+        const auto group = std::span(reflections).subspan(first, end - first);
+        first = end;
+        if (sceneId.IsNull())
+            continue;
+        const auto source = scenes.find(sceneId);
+        if (source == scenes.end()) {
+            for (auto& item : group)
+                item.diagnostic = "Missing Scene: baked result's source Scene is unavailable";
+            continue;
+        }
+        auto names = ReadCatalogSource(catalog, *source->second, kMaxSceneFileBytes)
+                         .AndThen(scene::ReadEntityNames);
+        if (names.IsOk()) {
+            ResolveBakedReflectionNames(sceneId, names.Unwrap(), group);
+        } else {
+            for (auto& item : group)
+                item.diagnostic =
+                    "Scene names unavailable: " + std::string(names.GetError().Message());
+        }
+        if (cancelled.load())
+            return Result<ProjectAssetSnapshot>::Err(ErrorCode::OperationCancelled,
+                                                     "Asset presentation query cancelled",
+                                                     ErrorSubsystem::Editor);
+    }
+    return Result<ProjectAssetSnapshot>::Ok(std::move(snapshot));
+}
+
 auto ProjectAssets::PrepareReflectionBakeTargets(core::AssetId sourceScene,
                                                  std::span<const core::SceneEntityId> probes)
     -> Result<std::vector<asset_database::ReflectionBakeTarget>> {

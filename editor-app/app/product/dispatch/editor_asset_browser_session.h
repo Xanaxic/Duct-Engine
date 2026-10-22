@@ -34,6 +34,7 @@ struct AssetPathForm {
     asset_browser::Action action = asset_browser::Action::Move;
     core::AssetId assetId{};
     std::string value{};
+    std::string displayName{};
     std::string parentFolderId{};
     AssetPathDialogStatus dialog{};
     std::uint64_t revision = 0;
@@ -85,6 +86,7 @@ class AssetBrowserSession {
                      const AssetBrowserServices& services);
     [[nodiscard]] auto OpenPathForm(asset_browser::Action action,
                                     const AssetBrowserProductState& state,
+                                    const AssetBrowserProjection& projection,
                                     const AssetBrowserServices& services) -> Result<void>;
     void PrepareFolderTrash(std::string_view folderId, const AssetBrowserServices& services);
 

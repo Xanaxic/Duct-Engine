@@ -32,6 +32,7 @@
 #include "editor-app/app/product/projection/editor_scene_projector.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workspace/editor_scene_pane_frame_context.h"
 #include "editor-app/app/workspace/editor_workspace_composition.h"
 #include "editor-app/app/workspace/editor_workspace_layout_ops.h"
@@ -750,7 +751,9 @@ struct AssetPathFormResult {
     } else {
         DUCT_TRY(canvas.AddText(
             typography.body, {origin.x + 20.0F * unit, origin.y + 68.0F * unit}, palette.text,
-            confirmation ? std::string_view{form.value} : "Destination path relative to Content"));
+            confirmation
+                ? std::string_view{form.displayName.empty() ? form.value : form.displayName}
+                : "Destination path relative to Content"));
         DUCT_TRY(dgui::SetCursorScreenPosition(frame.Context(),
                                                {origin.x + 20.0F * unit, origin.y + 96.0F * unit}));
         if (!busy && !confirmation) {
@@ -1121,9 +1124,10 @@ struct ProductSurface::Impl {
             assetSnapshot = assets.Snapshot();
             assetCatalog.reset();
             if (assetSnapshot) {
-                DUCT_TRY_ASSIGN(auto catalog, AssetBrowserCatalog::FromCatalog(
-                                                  assetSnapshot->catalog, assetSnapshot->projectId,
-                                                  assetSnapshot->sessionEpoch));
+                DUCT_TRY_ASSIGN(auto catalog,
+                                AssetBrowserCatalog::FromCatalog(
+                                    assetSnapshot->catalog, assetSnapshot->projectId,
+                                    assetSnapshot->sessionEpoch, assetSnapshot->bakedReflections));
                 assetCatalog.emplace(std::move(catalog));
                 ReconcileAssetBrowserState(*assetCatalog, state.assetBrowser);
             }
@@ -1136,8 +1140,19 @@ struct ProductSurface::Impl {
             ReconcileAssetBrowserState(*assetCatalog, state.assetBrowser);
         }
         if (assetCatalog.has_value() && !state.assetBrowserVisualReview.has_value()) {
-            DUCT_TRY_ASSIGN(auto asset,
-                            AssetBrowserProjection::Project(*assetCatalog, state.assetBrowser));
+            core::AssetId activeScene;
+            const auto* document = desc.domain->Documents().GetActiveDocument();
+            if (document && document->Type() == editor_framework::DocumentType::Scene)
+                activeScene =
+                    static_cast<const SceneDocument*>(document)->Source().sourceAssetId.value_or(
+                        core::AssetId{});
+            DUCT_TRY_ASSIGN(auto asset, AssetBrowserProjection::Project(
+                                            *assetCatalog, state.assetBrowser, activeScene,
+                                            desc.domain->SceneWorld()));
+            const auto* selected =
+                asset_browser::FindAsset(asset.Model(), state.assetBrowser.selectedAssetId);
+            if (selected && !selected->diagnostic.empty())
+                assetUnavailableReason = selected->diagnostic;
             next.assetBrowser.emplace(std::move(asset));
         }
         const bool outputLogOpen =

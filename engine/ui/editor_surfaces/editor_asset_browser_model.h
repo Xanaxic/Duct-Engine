@@ -92,6 +92,8 @@ struct AssetModel {
     std::string_view status{};
     std::string_view sourcePath{};
     std::string_view diagnostic{};
+    std::string_view displayLocation{};
+    bool sceneOwnedName = false;
     std::size_t childCount = 0;
     bool expanded = false;
     bool sourceAvailable = false;
