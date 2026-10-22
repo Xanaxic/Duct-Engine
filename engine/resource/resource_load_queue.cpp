@@ -3,6 +3,7 @@
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/raw_data.h"
@@ -46,6 +47,7 @@ LoadQueue::LoadQueue(Registry& resources, const AssetRegistry& assets)
     RegisterDefaultLoader<TextureResource>();
     RegisterDefaultLoader<EnvironmentResource>();
     RegisterDefaultLoader<ReflectionProbeResource>();
+    RegisterDefaultLoader<IrradianceVolumeResource>();
 }
 
 auto LoadQueue::Submit(LoadRequest request) -> Result<LoadTicket> {

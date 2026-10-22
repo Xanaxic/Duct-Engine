@@ -4,6 +4,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
@@ -101,6 +102,9 @@ auto DefaultAssetKinds() -> const AssetKindRegistry& {
         auto reflections = RegisterReflectionProbeAssetKind(result);
         if (reflections.IsErr())
             Fatal("AssetKinds", reflections.GetError().Message());
+        auto irradiance = RegisterIrradianceVolumeAssetKind(result);
+        if (irradiance.IsErr())
+            Fatal("AssetKinds", irradiance.GetError().Message());
         result.Freeze();
         return result;
     }();

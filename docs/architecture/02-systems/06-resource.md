@@ -54,7 +54,7 @@ standards:
 | Persistent refs | `resource::Ref<T>` 只序列化 `AssetId`；`cachedHandle` 是弱运行时缓存。 |
 | Resource storage | `resource::Registry` 是 owner-thread v0（无内部同步），会拒绝同路径 loading 中的重入加载，并支持 `Load<T>()`、`RegisterLoaded<T>()`、`FindLoaded<T>()`、`Get<T>()`、`Unload<T>()`。 |
 | Resolve | `ResolveRef<T>()`（engine/resource）顺序为 cache validation -> type/path lookup -> weak loaded lookup（`FindLoaded` 借用）-> load fallback（`Load` AddRef）并写 cache；渲染层 `scene_renderer/loaded_resource_resolver.h` 的 `FindLoadedResourceRef<T>()` 是 borrow-only（`FindLoaded`，无 load fallback），scene-renderer/Forward 生产使用。两者所有权语义不同，保留并存，不为接口一致合并。 |
-| Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`、`EnvironmentResource`、`ReflectionProbeResource`。 |
+| Resource types | `RawData`、`MeshResource`、`MaterialResource`、`TextureResource`、`EnvironmentResource`、`ReflectionProbeResource`、`IrradianceVolumeResource`。 |
 | Manifest consumption | `AssetManifest` v3 records import artifact IDs; runtime validation/mount still consumes `AssetId`/path/typeHash. |
 | Manifest type contract | `AssetKindRegistry::ResolveTypeHash()` is the shared stable-kind/typeName contract for runtime mount and offline tools; the registry owns display name, extension, type identity and existing imported-slot identity metadata. |
 | Load request | `resource::LoadRequest`、`LoadResourceNow<T>()`、`LoadQueue`（v0，保留、无生产消费者）、`LoadPlan`/`BuildLoadPlan`（保留、有集成测试消费者）。 |
@@ -67,7 +67,9 @@ resource handles. The existing nine IDs remain byte-identical, without a schema 
 `AssetKindRegistry` owns descriptors and rejects duplicate IDs/invalid metadata at registration.
 `RegisterResourceAssetKinds` registers the existing resource kinds; ReflectionProbeResource owns
 `RegisterReflectionProbeAssetKind` for `reflection_probe` / `.ductreflection`, displayed as
-**Baked Reflection** in asset UI (the Scene component remains Reflection Probe). `DefaultAssetKinds`
+**Baked Reflection** in asset UI (the Scene component remains Reflection Probe).
+`RegisterIrradianceVolumeAssetKind` registers `irradiance_volume` / `.ductirradiance` as
+**Baked Irradiance Volume**, without an imported-slot prefix. `DefaultAssetKinds`
 composes and freezes these registrations before its first read and exposes only a const catalog.
 Explicit compositions freeze their own registry and pass it through manifest parse/write,
 validation and mount. Existing callers use the frozen default without an extra startup step.
@@ -119,7 +121,21 @@ from that format. CPU/in-memory progressive snapshots use RGBA16F, final GPU-enc
 use BC6H. DRFL1 fails with SchemaVersionMismatch and an explicit regeneration message; no old
 reader or converter is retained.
 
-当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv`、`.ductreflection` 是已实现的 dev/runtime resource formats；
+`.ductirradiance` uses DIRV v1, with a 96-byte little-endian header: magic/version at 0/4,
+volume SceneEntityId at 8/16, world AABB min/max at 24/36, axis counts at 48/52/56,
+Dmax (meters) at 60, source Scene AssetId at 64/72, revision length/source-asset count at 80/84,
+and irradiance/distance byte counts at 88/92. Payload order is revision text, source AssetIds,
+irradiance atlas, distance atlas. DIRV v1 fixes RGBA16F irradiance/validity and RG16F normalized
+distance moments; there are no mips or compression fields. A near-square tile grid uses
+`ceil(sqrt(probeCount))` columns and enough rows, including unused slots. Tiles are 8×8 and
+16×16 with one folded octahedral border texel. Counts are x-major, include both box ends and
+must total at most 32768; Dmax equals 1.5 times the actual cell diagonal. The loader validates
+header lengths, grid and atlas sizes before copying payload, then finite FP16 values, binary
+validity and normalized moments. Unsupported versions require regeneration. Immutable
+`IrradianceVolumeData` follows the existing shared baked-data ownership model; registration
+and the default LoadQueue loader are present. GPU residency and GI publication are not yet wired.
+
+当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv`、`.ductreflection`、`.ductirradiance` 是已实现的 dev/runtime resource formats；
 `.ductmesh` 当前 runtime 格式是 DMSH v3 / mesh schema 3，承载 `MeshSchemaVersion::Current` 的 versioned
 `MeshAsset` / `MeshResource` 合同：显式 vertex stream layout、attribute layout、UInt32
 triangle-list index layout、submesh metadata、LOD group、bounds、optional cluster/meshlet metadata，

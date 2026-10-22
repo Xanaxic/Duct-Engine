@@ -45,13 +45,14 @@ standards:
 | 范围 | 当前事实 | 计划合约 |
 |------|---------|----------|
 | Runtime entity | 使用 `ecs::EntityHandle` 访问当前 `ecs::World` 中的实体。 | 仍只作为 runtime handle，不可作为持久身份。 |
-| Serializer | v6 格式（`kSceneFormatVersion == 6`）写入 `SceneEntityId` table + 自描述 component record 流；父子关系以 `SceneEntityId` 重建；可持久化组件为 Transform、MeshRenderer、DirectionalLight、EnvironmentComponent（显式分类表登记，有实例才有记录，无占位行）。当前 build 不认识的组件无损直通：保留 opaque payload，加载成功并逐条进入 `LoadReport`，保存时原样写回。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支（无 v5 reader）。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
+| Serializer | v6 格式（`kSceneFormatVersion == 6`）写入 `SceneEntityId` table + 自描述 component record 流；父子关系以 `SceneEntityId` 重建；可持久化组件为 Transform、MeshRenderer、DirectionalLight、EnvironmentComponent、ReflectionProbe、IrradianceVolume（显式分类表登记，有实例才有记录，无占位行）。当前 build 不认识的组件无损直通：保留 opaque payload，加载成功并逐条进入 `LoadReport`，保存时原样写回。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支（无 v5 reader）。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
 | Scene entity identity | 已实现 `SceneEntityId` + `SceneId` 纯数据 Component；`scene::World` 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Prefab instance ID、override path、cross-scene reference、save-delta identity 仍 planned。 |
 | Resource references | `resource::Ref<T>` 可落盘部分仅为 `AssetId`；`cachedHandle` 反序列化后必须重新 resolve。 | 长期可考虑纯 `AssetRef<T>` 与 runtime resolved ref 分离。 |
 | Name/Tag | Name/Tag 是 lookup/editor metadata。 | 不得用作 persistent scene identity 或 prefab override path。 |
 | Prefab | 尚无 prefab asset、instance、variant、nested prefab 或 override path 格式。 | 以 `scene-identity-prefab.md` 为准。 |
 
-Scene v6 的序列化能力保证 Transform/MeshRenderer/DirectionalLight/EnvironmentComponent 数据与 `SceneEntityId`
+Scene v6 的序列化能力保证 Transform/MeshRenderer/DirectionalLight/EnvironmentComponent、
+ReflectionProbe/IrradianceVolume 数据与 `SceneEntityId`
 稳定保存/加载，且未知组件按"显式记录、显式呈现、原样保真"直通（`LoadReport` + `scene::World`
 unknown store；Inspector 仅以 identity status 字符串标示）。它不保证 record order、runtime
 `EntityHandle`、Name、Tag 或 hierarchy path 在编辑器会话、
@@ -218,6 +219,18 @@ Component EnvironmentComponent:
 // 多 active environment、空 resource::Ref 和 GPU 绑定错误由 Scene Renderer 显式诊断。
 // Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
+
+### Irradiance Volume
+
+`IrradianceVolume` is pure data: author spacing (default 2 m, range 0.25–8 m) and a
+bake-owned `Ref<IrradianceVolumeResource>`. `ComputeIrradianceGrid` uses LocalToWorld translation
+and column lengths for an axis-aligned box, matching reflection-probe volume semantics; rotation
+does not orient the box. Each axis includes both ends with `max(2, ceil(extent/spacing)+1)` probes.
+Actual spacing fills the box, and Dmax is 1.5 times the actual three-axis cell diagonal.
+Resource validation limits the total to 32768, while grid construction can retain an over-limit
+total for display. Editor creation/Bake/Inspector and GPU consumption are not yet connected.
+Scene v6 persists spacing and the baked AssetId; snapshot restore and Play cloning clear its
+runtime cached handle, as for ReflectionProbe. Scene owns no bake jobs or resource loading.
 
 ### Hierarchy
 

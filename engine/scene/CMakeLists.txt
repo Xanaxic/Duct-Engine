@@ -13,6 +13,8 @@ add_library(duct_scene STATIC
     components/environment.cpp
     components/reflection_probe.h
     components/reflection_probe.cpp
+    components/irradiance_volume.h
+    components/irradiance_volume.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
     components/name_tag.h
@@ -79,6 +81,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     components/environment.cpp
     components/reflection_probe.h
     components/reflection_probe.cpp
+    components/irradiance_volume.h
+    components/irradiance_volume.cpp
     components/mesh_renderer.h
     components/mesh_renderer.cpp
     components/name_tag.h

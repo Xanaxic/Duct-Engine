@@ -13,7 +13,7 @@ duct_add_gtest(duct_test_directional_light_component
 )
 
 duct_add_gtest(duct_test_environment_component
-    SOURCES test_environment_component.cpp test_reflection_probe_component.cpp
+    SOURCES test_environment_component.cpp test_reflection_probe_component.cpp test_irradiance_volume_component.cpp
     LIBS
     duct_scene
     LABELS "unit;asset-identity"

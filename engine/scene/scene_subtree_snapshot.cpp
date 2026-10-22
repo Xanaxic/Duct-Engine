@@ -5,6 +5,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
@@ -236,6 +237,25 @@ auto SceneSnapshotOperations::RegisterDefaultSnapshotCodecs(
             }
             return Result<void>::Ok();
         })));
+    DUCT_TRY((codecs.Register<IrradianceVolume, IrradianceVolume>(
+        "duct::scene::IrradianceVolume",
+        [](const IrradianceVolume& value) -> Result<IrradianceVolume> {
+            auto snapshot = value;
+            snapshot.irradiance.InvalidateCache();
+            return Result<IrradianceVolume>::Ok(snapshot);
+        },
+        [](ecs::World& world, Entity entity, const IrradianceVolume& snapshot) -> Result<void> {
+            auto value = snapshot;
+            value.irradiance.InvalidateCache();
+            if (auto* existing = world.TryGetComponent<IrradianceVolume>(entity)) {
+                *existing = value;
+            } else {
+                auto added = world.AddComponent<IrradianceVolume>(entity, value);
+                if (added.IsErr())
+                    return Result<void>::Err(std::move(added).TakeError());
+            }
+            return Result<void>::Ok();
+        })));
     return duct::Result<void>::Ok();
 }
 
@@ -335,6 +355,7 @@ auto SceneSnapshotOperations::DefaultAccountedComponentTypes()
         duct::ecs::ComponentTypeIdOf<MeshRenderer>(),
         duct::ecs::ComponentTypeIdOf<EnvironmentComponent>(),
         duct::ecs::ComponentTypeIdOf<ReflectionProbe>(),
+        duct::ecs::ComponentTypeIdOf<IrradianceVolume>(),
     };
 }
 

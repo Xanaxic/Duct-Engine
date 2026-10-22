@@ -1348,7 +1348,7 @@ TEST(AssetKindRegistry, ReflectionProbeHasItsOwnRegisteredResourceIdentity) {
     using namespace duct::resource;
     const auto& kinds = DefaultAssetKinds();
     EXPECT_TRUE(kinds.IsFrozen());
-    EXPECT_EQ(kinds.Size(), 10u);
+    EXPECT_EQ(kinds.Size(), 11u);
     auto probe = kinds.Parse("reflection_probe");
     ASSERT_TRUE(probe.IsOk());
     EXPECT_EQ(probe.Unwrap(), asset_kind_ids::kReflectionProbe);

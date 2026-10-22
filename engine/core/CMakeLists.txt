@@ -51,6 +51,7 @@ add_library(duct_core STATIC
     math/math_utils.h
     math/noise.h
     math/packing.h
+    math/octahedral.inc
     math/picking.h
     math/projection.h
     math/quat.h
@@ -193,6 +194,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     math/math_utils.h
     math/noise.h
     math/packing.h
+    math/octahedral.inc
     math/picking.h
     math/projection.h
     math/quat.h

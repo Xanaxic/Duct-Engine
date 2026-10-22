@@ -89,33 +89,24 @@ namespace duct::math {
     return value;
 }
 
-// Octahedral encoding of a unit normal into 2 normalized components.
-// Returns packed normal in [0,1]²; the Z component is recovered on decode.
-// Reference: Cigolle 2014, "A Survey of Efficient Representations for Independent Unit Vectors"
-[[nodiscard]] inline float2 PackNormalOctahedral(float3 normal) {
-    float3 n = Normalize(normal);
-    float absSum = std::abs(n.x) + std::abs(n.y) + std::abs(n.z);
-    if (absSum <= kEpsilon)
-        return {0.5F, 0.5F};
-    float2 oct{n.x / absSum, n.y / absSum};
-    if (n.z < 0.0F) {
-        float tx = (1.0F - std::abs(oct.y)) * (oct.x >= 0.0F ? 1.0F : -1.0F);
-        float ty = (1.0F - std::abs(oct.x)) * (oct.y >= 0.0F ? 1.0F : -1.0F);
-        oct = {tx, ty};
-    }
-    return {oct.x * 0.5F + 0.5F, oct.y * 0.5F + 0.5F};
-}
-
-// Decode an octahedral-encoded normal from [0,1]² to a unit vector.
-[[nodiscard]] inline float3 UnpackNormalOctahedral(float2 packed) {
-    float2 oct{packed.x * 2.0F - 1.0F, packed.y * 2.0F - 1.0F};
-    float3 n{oct.x, oct.y, 1.0F - std::abs(oct.x) - std::abs(oct.y)};
-    if (n.z < 0.0F) {
-        float tx = (1.0F - std::abs(oct.y)) * (oct.x >= 0.0F ? 1.0F : -1.0F);
-        float ty = (1.0F - std::abs(oct.x)) * (oct.y >= 0.0F ? 1.0F : -1.0F);
-        n = {tx, ty, n.z};
-    }
-    return Normalize(n);
-}
+// Octahedral unit-vector encoding in [0,1]^2. CPU and shaders instantiate one definition.
+// Reference: Cigolle 2014, A Survey of Efficient Representations for Independent Unit Vectors.
+#define DUCT_OCT_INLINE [[nodiscard]] inline
+#define DUCT_OCT_FLOAT2 float2
+#define DUCT_OCT_FLOAT3 float3
+#define DUCT_OCT_PACK PackNormalOctahedral
+#define DUCT_OCT_UNPACK UnpackNormalOctahedral
+#define DUCT_OCT_NORMALIZE Normalize
+#define DUCT_OCT_ABS std::abs
+#define DUCT_OCT_EPSILON kEpsilon
+#include "octahedral.inc"
+#undef DUCT_OCT_INLINE
+#undef DUCT_OCT_FLOAT2
+#undef DUCT_OCT_FLOAT3
+#undef DUCT_OCT_PACK
+#undef DUCT_OCT_UNPACK
+#undef DUCT_OCT_NORMALIZE
+#undef DUCT_OCT_ABS
+#undef DUCT_OCT_EPSILON
 
 } // namespace duct::math
