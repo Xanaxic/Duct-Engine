@@ -80,6 +80,7 @@
 
 验证范围按维护规则 §2 确定；提交不触发全量验证，相关检查通过后只为新变化、失败或未决风险补跑。内存/资源变更按 §4 带对应回归；日常观测与专项堆栈审计分开，不每次改名做长压测。
 
+- 每片交付都运行全仓 `python tools/check_include_boundaries.py --root .`、`python tools/check_error_policy.py --root .` 和钉定版本的 `python tools/check_clang_format.py --root .`；不得用文件或模块子集代替这三项门禁。
 - Windows 日常唯一构建：`debug-msvc-vcpkg-ninja` → `build/debug-msvc-ninja`；CTest：`debug-msvc-ninja-no-benchmark`；Editor：`build/debug-msvc-ninja/editor-app/duct_editor.exe`。
 - 共享 vcpkg 仅用 `build/debug/vcpkg_installed`；该路径不是编译树。不使用不存在的 `debug-vcpkg`、裸 `debug`、NMake 或随意新建 Debug 树，不安装第二份 repo-root vcpkg。
 - GPU 专用 `debug-msvc-vcpkg-ninja-gpu`；编译器回退仅用 `debug-clangcl-vcpkg`；Linux/WSL 仅用于相应门禁。专用/临时树用完清理，除非下一任务仍需要；只清理已确认由本任务拥有的路径。详见 OVR-011 和 [Windows 开发说明](docs/engineering/local-windows-setup.md)。

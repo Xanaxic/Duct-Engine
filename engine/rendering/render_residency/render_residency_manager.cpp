@@ -1540,9 +1540,10 @@ auto Manager::GetOrUploadReflectionProbe(resource::Handle<resource::ReflectionPr
     record.lastUseFrame = frameIndex_;
     record.state = transaction ? State::Uploading : State::Resident;
     record.residentByteSize = desc.pixels.size();
-    DUCT_TRY_ASSIGN(record.cubemap, UploadCube(*gpuRuntime_, *device_, desc.size, desc.mipLevels,
-                                               desc.pixels, "reflection_probe",
-                                               transaction ? &transaction->impl_->batch : nullptr));
+    DUCT_TRY_ASSIGN(record.cubemap,
+                    UploadCube(*gpuRuntime_, *device_, desc.size, desc.mipLevels, desc.pixels,
+                               "reflection_probe",
+                               transaction ? &transaction->impl_->batch : nullptr, desc.format));
     auto sampler =
         CreateSampler(*gpuRuntime_, "reflection_probe_sampler", rhi::AddressMode::ClampToEdge,
                       static_cast<float>(desc.mipLevels - 1));

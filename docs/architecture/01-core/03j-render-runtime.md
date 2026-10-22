@@ -6,7 +6,7 @@ status: v0
 path: engine/rendering/render_runtime/
 group: renderer
 cmake_targets: [duct_render_runtime]
-depends_on: [core, rendering-rhi, render-core, scene, scene-renderer, gpu-runtime, render-assets]
+depends_on: [core, rendering-rhi, render-core, scene, scene-renderer, gpu-runtime, render-assets, pipeline-cache]
 depends_on_planned: [gpu-memory, descriptor-bindless]
 standards:
   layer-discipline: implements
@@ -254,3 +254,28 @@ including those outside this view's K candidates, in its existing residency tran
 owners must check freshness before submission, accept a whole generation only at frame boundaries,
 and retain old CPU versions through their last GPU token. DomainSession automatic scheduling and
 menus are not wired by this service.
+
+## Final reflection cube encoding
+
+`ReflectionCubeEncoder` owns final-publication GPU BC6H UF16 encoding. LightingBake initializes
+only the compute package from the existing ShaderLibrary; GPU pipeline creation is lazy at final
+publication. The package uses one HLSL source, DXC DXIL/SPIR-V and the usual package validator.
+The algorithm is GPURealTimeBC6H Quality at upstream commit
+`0416fd30fd85e29d3ae673dee2cb9d0d09a36f61`; its complete MIT license is retained beside the shader
+in `shaders/render_runtime/gpu_real_time_bc6h.LICENSE`, following the colocated third-party
+license convention used by `extern/imguizmo/LICENSE` and the engine fonts.
+Upstream: https://github.com/knarkowicz/GPURealTimeBC6H/tree/0416fd30fd85e29d3ae673dee2cb9d0d09a36f61.
+
+Start receives immutable final FP16 descriptions outside a renderer frame, uploads through GPU
+Runtime's batch and retains the source owners. AppendCommands adds compute passes and one block
+buffer readback to the ordinary FrameGraph. Each face/mip dispatch is a graph pass, so FrameGraph
+owns output UAV ordering and the subsequent copy transition; callers emit no manual barriers.
+The shader writes uint4 blocks to StorageBuffer, reads CombinedImageSampler and clamps sampling
+coordinates for 2x2/1x1 tail mips. There are no storage images or integer texture additions.
+
+FinishFrame accepts the actual submission token or abort proof. Poll reads only completed GPU
+Runtime tickets and produces immutable BC6H descriptions; progressive/current preview resources
+remain FP16. Cancel retains submitted resources until retirement and discards encoded results.
+Partial allocations are retired once, successful retirement clears each handle, and Shutdown
+drains the actual encoding frame before releasing layouts/pipeline. The product owner checks
+scene/input freshness before publication through the existing ProjectAssets write/adoption receipt.

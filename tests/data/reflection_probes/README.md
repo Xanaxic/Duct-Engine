@@ -1,7 +1,8 @@
 # Analytic reflection cubes
 
 Regenerate with `python tests/data/reflection_probes/generate_fixtures.py` (Python standard library).
-All four files are 4x4 RGBA16F, six faces, three full mips, face-major, DRFL format 1.
+All four files are 4x4 RGBA16F, six faces, three full mips, face-major, DRFL format 2
+with explicit FP16 format ID 2 and a 108-byte header.
 
 - `roughness.ductreflection`: mip 0 red, mip 1 green, mip 2 blue, on every face.
 - `red.ductreflection`: red on every face and mip.

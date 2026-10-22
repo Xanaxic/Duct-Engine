@@ -277,3 +277,10 @@ package|rhi.storage_buffer|default|1|0|compute|main|dxil|tests/storage_buffer.co
 resource|rhi.storage_buffer|default|compute|Frame|outputValues|0|storage_buffer|compute
 resource|rhi.storage_buffer|default|compute|Frame|inputTexture|1|combined_image_sampler|compute
 push|rhi.storage_buffer|default|compute|parameters|compute|0|16
+
+# GPURealTimeBC6H Quality; MIT license beside source.
+package|render_runtime.reflection_cube_encode|default|1|0|compute|main|spirv|render_runtime/reflection_cube_encode.comp.spv|dxc.1.9.2602.24.d355aa836|637129a6d8bdca89a8d4ff6d7371ae6e6c70b2dfd2839de5603a60cf67457521
+package|render_runtime.reflection_cube_encode|default|1|0|compute|main|dxil|render_runtime/reflection_cube_encode.comp.dxil|dxc.1.9.2602.24.d355aa836|38788070ab776ede5a941314a3bfe8a28e95f735768b03d304f1ff73364f78ef
+resource|render_runtime.reflection_cube_encode|default|compute|Frame|OutputBlocks|0|storage_buffer|compute
+resource|render_runtime.reflection_cube_encode|default|compute|Frame|SrcTexture|1|combined_image_sampler|compute
+push|render_runtime.reflection_cube_encode|default|compute|parameters|compute|0|16

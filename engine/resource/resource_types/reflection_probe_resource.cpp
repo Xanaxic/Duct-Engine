@@ -21,8 +21,8 @@ auto RegisterReflectionProbeAssetKind(AssetKindRegistry& registry) -> Result<voi
 
 namespace {
 constexpr std::uint32_t kMagic = 0x4c465244; // DRFL
-constexpr std::uint32_t kFormatVersion = 1;
-constexpr std::size_t kHeaderBytes = 104;
+constexpr std::uint32_t kFormatVersion = 2;
+constexpr std::size_t kHeaderBytes = 108;
 } // namespace
 
 ReflectionProbeResource::ReflectionProbeResource(ReflectionProbeResourceDesc desc)
@@ -65,8 +65,13 @@ auto ValidateReflectionProbe(const ReflectionProbeResourceDesc& desc) -> Result<
                                  "Reflection capture requires a stable probe SceneEntityId",
                                  ErrorSubsystem::Resource);
     }
-    DUCT_TRY(
-        ValidateEnvironmentCubeBlob("reflection", desc.size, desc.mipLevels, desc.pixels.size()));
+    if (desc.format != TextureFormat::R16G16B16A16_SFloat &&
+        desc.format != TextureFormat::BC6H_UFloat)
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Reflection cube format must be RGBA16F or BC6H UF16",
+                                 ErrorSubsystem::Resource);
+    DUCT_TRY(ValidateEnvironmentCubeBlob("reflection", desc.size, desc.mipLevels,
+                                         desc.pixels.size(), desc.format));
     if (desc.mipLevels != static_cast<std::uint32_t>(std::bit_width(desc.size))) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Reflection cube requires a complete mip chain",
@@ -104,6 +109,7 @@ auto WriteReflectionProbeToBytes(const ReflectionProbeResource& probe)
     WriteU32LE(bytes, static_cast<std::uint32_t>(d.sourceSceneRevision.size()));
     WriteU32LE(bytes, static_cast<std::uint32_t>(d.sourceAssets.size()));
     WriteU32LE(bytes, static_cast<std::uint32_t>(d.pixels.size()));
+    WriteU32LE(bytes, TextureFormatStorageId(d.format));
     const auto revision =
         std::as_bytes(std::span{d.sourceSceneRevision.data(), d.sourceSceneRevision.size()});
     bytes.insert(bytes.end(), revision.begin(), revision.end());
@@ -118,15 +124,19 @@ auto WriteReflectionProbeToBytes(const ReflectionProbeResource& probe)
 auto Traits<ReflectionProbeResource>::LoadFromBytes(std::span<const std::byte> data)
     -> Result<ReflectionProbeResource> {
     using namespace detail;
-    if (data.size() < kHeaderBytes || ReadU32LE(data.data()) != kMagic) {
+    if (data.size() < 8 || ReadU32LE(data.data()) != kMagic) {
         return Result<ReflectionProbeResource>::Err(
             ErrorCode::InvalidData, "Invalid .ductreflection header", ErrorSubsystem::Resource);
     }
     if (ReadU32LE(data.data() + 4) != kFormatVersion) {
-        return Result<ReflectionProbeResource>::Err(ErrorCode::SchemaVersionMismatch,
-                                                    "Unsupported .ductreflection version",
-                                                    ErrorSubsystem::Resource);
+        return Result<ReflectionProbeResource>::Err(
+            ErrorCode::SchemaVersionMismatch,
+            "Unsupported .ductreflection version; regenerate baked lighting",
+            ErrorSubsystem::Resource);
     }
+    if (data.size() < kHeaderBytes)
+        return Result<ReflectionProbeResource>::Err(
+            ErrorCode::InvalidData, "Truncated .ductreflection header", ErrorSubsystem::Resource);
     ReflectionProbeResourceDesc d;
     const auto* p = data.data();
     d.size = ReadU32LE(p + 8);
@@ -145,6 +155,7 @@ auto Traits<ReflectionProbeResource>::LoadFromBytes(std::span<const std::byte> d
         return Result<ReflectionProbeResource>::Err(
             ErrorCode::InvalidData, "Reflection payload length mismatch", ErrorSubsystem::Resource);
     }
+    d.format = TextureFormatFromStorageId(ReadU32LE(p + 104));
     std::size_t offset = kHeaderBytes;
     d.sourceSceneRevision.assign(reinterpret_cast<const char*>(p + offset),
                                  static_cast<std::size_t>(revisionBytes));

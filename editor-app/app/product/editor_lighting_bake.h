@@ -11,6 +11,10 @@
 #include <string_view>
 #include <unordered_map>
 
+namespace duct::shader {
+class Library;
+}
+
 namespace duct::editor {
 class SceneDocument;
 class DocumentController;
@@ -51,6 +55,12 @@ struct LightingProbeState {
 [[nodiscard]] auto FormatLightingProbeState(LightingProbeState state,
                                             std::string_view activity = {}) -> std::string;
 
+struct LightingBakeTiming {
+    double captureSeconds = 0;
+    double filterSeconds = 0;
+    double encodeSeconds = 0;
+    double commitSeconds = 0;
+};
 struct LightingBakeStatus {
     LightingBakePhase phase = LightingBakePhase::Idle;
     LightingPreviewValidity preview = LightingPreviewValidity::NotBaked;
@@ -60,6 +70,7 @@ struct LightingBakeStatus {
     bool published = false;
     bool saving = false;
     std::string diagnostic;
+    LightingBakeTiming timing;
     std::unordered_map<core::SceneEntityId, scene::ReflectionProbeInvalidReason,
                        core::SceneEntityIdHash>
         invalidProbes;
@@ -80,6 +91,9 @@ class LightingBake final {
     // Associating results requires documentResources; it outlives command execution/undo/redo.
     [[nodiscard]] auto Observe(LightingBakeRequest request, bool gestureActive,
                                ProjectAssets& assets) -> Result<void>;
+    [[nodiscard]] auto InitializeEncoding(const shader::Library& shaders) -> Result<void>;
+    [[nodiscard]] auto AppendEncoding(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
+                                      rhi::GpuRetirementToken rollback) -> Result<void>;
     void Bake() noexcept;
     // One scene edit; published packages remain intact. This owner and documentResources
     // outlive execution/undo/redo of the reference commands retained by the document.

@@ -285,7 +285,10 @@ L0 平台
   foundation，PBR spheres 与 grid line pipeline 尚未毕业为真实 GPU 管线或产品路径能力。
 - `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB 只走私有 cgltf 1.15（MIT）；材质 slot 保留源数组索引，primitive 直接绑定，扩展 texCoord 优先。Assimp 仅保留非 glTF 实现；sidecar、manifest/meta 输出。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
-- `duct_texture_codec`（`tools/texture_codec/`）：唯一 DirectXTex CPU 编解码入口；当前真实消费者为材质导入和 Asset Browser 后台缩略图，GPU fixture 复用同一实现。engine 不依赖它。
+- 反射探针渐进预览保持 FP16；最终结果由 `render_runtime::ReflectionCubeEncoder` 在现有 FrameGraph/GPU Runtime
+  路径执行 GPURealTimeBC6H Quality，输出 BC6H UF16 / DRFL2，再走既有 ProjectAssets 写盘与采用。
+  尾 mip 各占至少一个块，DRFL1 明确要求重新生成；engine 不依赖 tools 的 texture_codec 或 DirectXTex。
+- `duct_texture_codec`（`tools/texture_codec/`）：唯一 DirectXTex CPU 编解码入口；当前真实消费者为材质/环境导入和 Asset Browser 后台缩略图，GPU fixture 与 CPU 质量参考复用同一实现。探针产品发布走 GPU 编码；engine 不依赖它。
 
 ---
 

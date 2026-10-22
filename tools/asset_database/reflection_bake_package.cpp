@@ -247,7 +247,7 @@ auto PublishReflectionBake(
                                     .sourceContentHash = hash,
                                     .importerProfile = asset_database::kReflectionBakeProfile,
                                     .platform = "portable",
-                                    .format = "DRFL:1"});
+                                    .format = "DRFL:2"});
         const auto output = std::filesystem::path(".duct/artifacts") / core::FormatGuid(artifact) /
                             "reflection.ductreflection";
         const std::string typeName(
@@ -259,7 +259,7 @@ auto PublishReflectionBake(
         DUCT_TRY(database
                      .RecordArtifact(target.assetId, hash,
                                      std::string(asset_database::kReflectionBakeProfile),
-                                     "portable", "DRFL:1", output)
+                                     "portable", "DRFL:2", output)
                      .Map([](auto) {}));
         DUCT_TRY_ASSIGN(auto sourceName, io::PathToGenericUtf8(source.filename()));
         metadata.imported = asset_database::SourceImportRecord{

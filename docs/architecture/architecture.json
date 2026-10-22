@@ -911,7 +911,8 @@
         "scene",
         "scene-renderer",
         "gpu-runtime",
-        "render-assets"
+        "render-assets",
+        "pipeline-cache"
       ],
       "depends_on_planned": [
         "gpu-memory",
@@ -2485,6 +2486,11 @@
     {
       "from": "render-runtime",
       "to": "render-assets",
+      "kind": "depends_on"
+    },
+    {
+      "from": "render-runtime",
+      "to": "pipeline-cache",
       "kind": "depends_on"
     },
     {

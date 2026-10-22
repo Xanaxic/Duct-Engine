@@ -12,10 +12,10 @@ def write(name, colors):
         for mip in range(levels):
             color = colors(face, mip)
             pixels += struct.pack("<4e", *color, 1) * (max(1, size >> mip) ** 2)
-    header = struct.pack("<4I2Q9fif2Q3I", 0x4C465244, 1, size, levels,
+    header = struct.pack("<4I2Q9fif2Q4I", 0x4C465244, 2, size, levels,
                          0x51, 1, 0, 0, 0, -1, -1, -1, 1, 1, 1,
-                         0, .5, 0, 0, 0, 0, len(pixels))
-    assert len(header) == 104
+                         0, .5, 0, 0, 0, 0, len(pixels), 2)
+    assert len(header) == 108
     (ROOT / name).write_bytes(header + pixels)
 
 write("roughness.ductreflection", lambda face, mip: [(1, 0, 0), (0, 1, 0), (0, 0, 1)][mip])

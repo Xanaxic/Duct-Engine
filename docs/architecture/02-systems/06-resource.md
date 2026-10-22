@@ -112,6 +112,13 @@ revision 含有换绑 id 时刷新放置 lease 和场景 lease。`Registry::GetU
 owner，其合同是调用方负责配对 `Unload`；单元测试已为每条 fallback 引用补上对称 `Unload`。
 见总计划 R09.5。
 
+`.ductreflection` uses DRFL v2 only: 108-byte little-endian fixed header, with the shared texture
+format storage ID at byte 104 (2 = RGBA16F, 11 = BC6H UF16); the preceding volume, identity,
+provenance lengths and pixel byte count retain their fields. Face-major full mip layout derives
+from that format. CPU/in-memory progressive snapshots use RGBA16F, final GPU-encoded publications
+use BC6H. DRFL1 fails with SchemaVersionMismatch and an explicit regeneration message; no old
+reader or converter is retained.
+
 当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv`、`.ductreflection` 是已实现的 dev/runtime resource formats；
 `.ductmesh` 当前 runtime 格式是 DMSH v3 / mesh schema 3，承载 `MeshSchemaVersion::Current` 的 versioned
 `MeshAsset` / `MeshResource` 合同：显式 vertex stream layout、attribute layout、UInt32

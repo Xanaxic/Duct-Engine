@@ -961,8 +961,10 @@ auto DomainSession::PlaceAssetAtViewport(const scene_viewport::DropAssetIntoScen
     return PlaceAsset(drop.payload, *position);
 }
 
-void DomainSession::EnsureLighting(app::EngineContext& engine, render_runtime::Instance& renderer,
-                                   std::optional<render_runtime::EnvironmentOverride> fallback) {
+auto DomainSession::EnsureLighting(app::EngineContext& engine, render_runtime::Instance& renderer,
+                                   const shader::Library& shaders,
+                                   std::optional<render_runtime::EnvironmentOverride> fallback)
+    -> Result<void> {
     impl_->lightingEnvironment = fallback
                                      ? std::optional{scene_renderer::RenderSceneEnvironmentFallback{
                                            .environmentAssetId = fallback->environmentAssetId,
@@ -972,8 +974,10 @@ void DomainSession::EnsureLighting(app::EngineContext& engine, render_runtime::I
         impl_->lighting = std::make_unique<LightingBake>(*impl_->resources, *impl_->assets,
                                                          *engine.jobSystem, *engine.gpuRuntime,
                                                          renderer, &impl_->documentController);
+        DUCT_TRY(impl_->lighting->InitializeEncoding(shaders));
         AdvanceLighting();
     }
+    return Result<void>::Ok();
 }
 void DomainSession::AdvanceLighting() {
     if (!impl_->lighting)

@@ -1,6 +1,8 @@
 #include "editor_lighting_bake.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
+#include "engine/rendering/render_runtime/reflection_cube_encoder.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -65,6 +67,10 @@ struct LightingBake::Impl {
     std::vector<std::pair<core::AssetId, std::string>> dependencies;
     std::unique_ptr<FrozenLightingScene> frozen;
     std::unique_ptr<render_runtime::HdrCubeCapture> capture;
+    std::optional<shader::Package> encoderShader;
+    std::unique_ptr<render_runtime::ReflectionCubeEncoder> encoder;
+    std::vector<resource::ReflectionProbeData> encoded;
+    bool encodingStarted = false;
     std::shared_ptr<const std::vector<render_assets::CubeRadiance>> cubes;
     std::shared_ptr<Filter> filter;
     std::shared_ptr<Snapshot> current, uploading;
@@ -84,7 +90,7 @@ struct LightingBake::Impl {
     std::vector<asset_database::ReflectionBakeTarget> targets;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> publishedProbes;
     std::string feedback;
-    std::chrono::steady_clock::time_point startedAt{};
+    std::chrono::steady_clock::time_point startedAt{}, capturedAt{}, encodingAt{}, commitAt{};
 
     auto Current() const -> bool {
         if (!request || request->documentGeneration() != generation)
@@ -133,6 +139,8 @@ struct LightingBake::Impl {
         return Result<bool>::Ok(true);
     }
     void AcceptPublication() {
+        status.timing.commitSeconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - commitAt).count();
         for (const auto& target : targets)
             publishedProbes.insert(target.probeId);
         status.published = current && publishedProbes.size() == current->probes.size();
@@ -146,6 +154,10 @@ struct LightingBake::Impl {
         publication.reset();
         publicationOwner = nullptr;
         cancelled = true;
+        encoded.clear();
+        encodingStarted = false;
+        if (encoder)
+            encoder->Cancel();
         if (capture)
             capture->Cancel();
         if (filter)
@@ -192,6 +204,7 @@ struct LightingBake::Impl {
         publicationOwner = nullptr;
         failureReported = false;
         startedAt = std::chrono::steady_clock::now();
+        status.timing = {};
         serial = nextResourceScope.fetch_add(1, std::memory_order_relaxed) + 1;
         const auto scope = std::to_string(serial);
         DUCT_TRY_ASSIGN(auto clone, FrozenLightingScene::Freeze(*request->world, assets, resources,
@@ -288,12 +301,25 @@ struct LightingBake::Impl {
                 status.preview = LightingPreviewValidity::Stale;
             status.diagnostic = "Source changed; previous complete preview retained";
         }
+        if (encoder) {
+            DUCT_TRY(encoder->Poll());
+            auto completed = encoder->TakeResults();
+            if (!cancelled && Current() && !completed.empty()) {
+                status.timing.encodeSeconds =
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - encodingAt)
+                        .count();
+                encoded = std::move(completed);
+            }
+        }
         if (capture) {
             DUCT_TRY(capture->Poll());
             if (cancelled && capture->IsRetired()) {
                 DUCT_TRY(capture->Shutdown());
                 capture.reset();
             } else if (capture->IsComplete()) {
+                capturedAt = std::chrono::steady_clock::now();
+                status.timing.captureSeconds =
+                    std::chrono::duration<double>(capturedAt - startedAt).count();
                 cubes = std::make_shared<const std::vector<render_assets::CubeRadiance>>(
                     std::move(*capture->TakeCubes()));
                 DUCT_TRY(capture->Shutdown());
@@ -344,7 +370,7 @@ struct LightingBake::Impl {
                 }
             }
         }
-        if (cancelled && !capture && !filter) {
+        if (cancelled && !capture && !filter && (!encoder || encoder->IsRetired())) {
             frozen.reset();
             cubes.reset();
             if (pending) {
@@ -352,6 +378,7 @@ struct LightingBake::Impl {
                 pending.reset();
                 if (next.request.documentGeneration() != next.documentGeneration) {
                     status.phase = LightingBakePhase::Idle;
+                    request.reset();
                     status.diagnostic = "Queued document changed; request discarded";
                     return Result<void>::Ok();
                 }
@@ -422,6 +449,21 @@ LightingBake::~LightingBake() {
     if (closed.IsErr())
         duct::Fatal("LightingBake", closed.GetError());
 }
+auto LightingBake::InitializeEncoding(const shader::Library& shaders) -> Result<void> {
+    if (!impl_->encoderShader) {
+        DUCT_TRY_ASSIGN(
+            impl_->encoderShader,
+            shaders.FindVariantStage(
+                {.shader = {"render_runtime.reflection_cube_encode"}, .entryPoint = {"main"}},
+                shader::Stage::Compute, impl_->gpu.GetDevice().GetBackend()));
+    }
+    return Result<void>::Ok();
+}
+auto LightingBake::AppendEncoding(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
+                                  rhi::GpuRetirementToken rollback) -> Result<void> {
+    return impl_->encoder ? impl_->encoder->AppendCommands(graph, frame, rollback)
+                          : Result<void>::Ok();
+}
 auto LightingBake::Request(LightingBakeRequest request) -> Result<void> {
     if (!request.world || !request.document || !request.documentGeneration ||
         !std::has_single_bit(request.quality.cubeSize) || request.quality.sampleStages.empty() ||
@@ -434,7 +476,8 @@ auto LightingBake::Request(LightingBakeRequest request) -> Result<void> {
             ErrorCode::InvalidData,
             "Lighting bake requires an author document and increasing sample stages",
             ErrorSubsystem::Editor);
-    if (impl_->capture || impl_->filter || impl_->uploading || impl_->publication) {
+    if (impl_->capture || impl_->filter || impl_->uploading || impl_->publication ||
+        (impl_->encoder && !impl_->encoder->IsRetired())) {
         const auto generation = request.documentGeneration();
         impl_->pending = Impl::Pending{std::move(request), generation};
         impl_->Stop(LightingBakePhase::Queued);
@@ -478,6 +521,11 @@ void LightingBake::Fail(const Error& error) {
 auto LightingBake::Poll() -> Result<void> {
     auto polled = [&]() -> Result<void> {
         DUCT_TRY(impl_->Poll());
+        if (!impl_->publication && impl_->publicationOwner && !impl_->associatePublication &&
+            impl_->Current()) {
+            const auto targets = impl_->targets;
+            DUCT_TRY(Publish(*impl_->publicationOwner, targets));
+        }
         if (impl_->publication && !impl_->associatePublication) {
             DUCT_TRY_ASSIGN(auto complete, impl_->CheckPublication());
             if (complete) {
@@ -520,6 +568,8 @@ auto LightingBake::FinishFrame(rhi::FrameResourceContext frame,
                                LightingPreview offered) -> Result<void> {
     if (impl_->capture)
         DUCT_TRY(impl_->capture->FinishFrame(submitted));
+    if (impl_->encoder)
+        DUCT_TRY(impl_->encoder->FinishFrame(submitted));
     if (!submitted)
         return Result<void>::Ok();
     for (auto& snapshot : impl_->retired)
@@ -553,6 +603,11 @@ auto LightingBake::FinishFrame(rhi::FrameResourceContext frame,
             return Result<void>::Ok();
         }
         impl_->status.phase = LightingBakePhase::Complete;
+        impl_->status.timing.filterSeconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - impl_->capturedAt)
+                .count();
+        impl_->encoded.clear();
+        impl_->encodingStarted = false;
         impl_->frozen.reset();
         impl_->cubes.reset();
     }
@@ -560,6 +615,8 @@ auto LightingBake::FinishFrame(rhi::FrameResourceContext frame,
 }
 void LightingBake::NotifyUntrackableSubmission() noexcept {
     impl_->untrackable = true;
+    if (impl_->encoder)
+        impl_->encoder->NotifyUntrackableSubmission();
     if (impl_->capture)
         impl_->capture->NotifyUntrackableSubmission();
     impl_->Stop(LightingBakePhase::Idle);
@@ -567,6 +624,10 @@ void LightingBake::NotifyUntrackableSubmission() noexcept {
 auto LightingBake::Shutdown() -> Result<void> {
     impl_->pending.reset();
     impl_->Stop(LightingBakePhase::Idle);
+    if (impl_->encoder) {
+        DUCT_TRY(impl_->encoder->Shutdown());
+        impl_->encoder.reset();
+    }
     if (impl_->filter) {
         DUCT_TRY(impl_->jobs.Wait(impl_->filter->counter));
         impl_->filter.reset();
@@ -602,16 +663,37 @@ auto LightingBake::Publish(ProjectAssets& assets,
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Only a current final complete snapshot may be published",
                                  ErrorSubsystem::Editor);
+    if (!impl_->encoderShader)
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "Reflection publication requires GPU encoding initialization",
+                                 ErrorSubsystem::Editor);
+    if (!impl_->encodingStarted)
+        impl_->encodingAt = std::chrono::steady_clock::now();
+    if (!impl_->encoder) {
+        DUCT_TRY_ASSIGN(impl_->encoder, render_runtime::ReflectionCubeEncoder::Create(
+                                            impl_->gpu, *impl_->encoderShader));
+    }
+    if (impl_->encoded.empty()) {
+        if (!impl_->encodingStarted && impl_->encoder->IsRetired()) {
+            DUCT_TRY(impl_->encoder->Start(data));
+            impl_->encodingStarted = true;
+        }
+        impl_->targets.assign(targets.begin(), targets.end());
+        impl_->publicationOwner = &assets;
+        impl_->status.saving = true;
+        return Result<void>::Ok();
+    }
     std::vector<resource::ReflectionProbeData> selected;
     for (const auto& target : targets) {
         const auto probe = std::ranges::find_if(
-            data, [&](const auto& value) { return value->probeId == target.probeId; });
-        if (probe == data.end())
+            impl_->encoded, [&](const auto& value) { return value->probeId == target.probeId; });
+        if (probe == impl_->encoded.end())
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Bake target is not in the complete snapshot",
                                      ErrorSubsystem::Editor);
         selected.push_back(*probe);
     }
+    impl_->commitAt = std::chrono::steady_clock::now();
     DUCT_TRY_ASSIGN(auto receipt,
                     assets.PublishReflectionBake({targets.begin(), targets.end()},
                                                  std::move(selected), impl_->status.samples));
@@ -736,10 +818,13 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             impl_->feedback = "Lighting baked";
             DUCT_LOG_INFO(
                 log::Category{"LightingBake"},
-                "Lighting baked: probes=%zu samples=%u cube=%u elapsed=%.3fs",
+                "Lighting baked: probes=%zu samples=%u cube=%u elapsed=%.3fs "
+                "capture=%.3fs filter=%.3fs encode=%.3fs commit=%.3fs",
                 impl_->targets.size(), impl_->status.samples, next.quality.cubeSize,
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - impl_->startedAt)
-                    .count());
+                    .count(),
+                impl_->status.timing.captureSeconds, impl_->status.timing.filterSeconds,
+                impl_->status.timing.encodeSeconds, impl_->status.timing.commitSeconds);
             return Result<void>::Ok();
         }
         if (gestureActive || CompleteResources().empty() || project.IsScanning())
@@ -767,7 +852,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             DUCT_TRY(Publish(project, targets));
             impl_->associatePublication = true;
         }
-        impl_->publishedAssociated = true;
+        impl_->publishedAssociated = impl_->publication != nullptr;
         return Result<void>::Ok();
     };
     auto published = publish();

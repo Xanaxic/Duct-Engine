@@ -41,7 +41,8 @@ namespace duct::asset_database {
 [[nodiscard]] auto ComparePathTextHostCase(const std::filesystem::path& left,
                                            const std::filesystem::path& right) -> int;
 
-inline constexpr std::string_view kReflectionBakeProfile = "duct.reflection-bake.v1";
+inline constexpr std::string_view kReflectionBakeProfile =
+    "duct.reflection-bake.v2.gpu-bc6h-quality";
 
 inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 3;
 inline constexpr std::uint32_t kSourceMetaVersion = 3;

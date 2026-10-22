@@ -240,6 +240,7 @@ flowchart TB
   m_render_runtime --> m_scene_renderer
   m_render_runtime --> m_gpu_runtime
   m_render_runtime --> m_render_assets
+  m_render_runtime --> m_pipeline_cache
   m_render_runtime -. planned .-> m_gpu_memory
   m_render_runtime -. planned .-> m_descriptor_bindless
   m_render_transient_runtime --> m_core
@@ -608,7 +609,7 @@ flowchart TB
 | camera | L6 | Camera | v0 | duct_camera | [02-systems/24-camera.md](02-systems/24-camera.md) | core, ecs, scene, serialization |
 | physics | L6 | Physics | planned |  | [02-systems/07-physics.md](02-systems/07-physics.md) | core, ecs, scene |
 | render-pipeline-forward | L6 | Forward Render Pipeline | v0 | duct_render_pipeline_forward, duct_render_pipeline_forward_runtime_provider | [01-core/03k-render-pipeline-forward.md](01-core/03k-render-pipeline-forward.md) | core, rendering-rhi, render-core, render-runtime, render-transient-runtime, scene-renderer, render-assets, post-processing, gpu-runtime, resource, pipeline-cache |
-| render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, scene, scene-renderer, gpu-runtime, render-assets |
+| render-runtime | L6 | Render Runtime | v0 | duct_render_runtime | [01-core/03j-render-runtime.md](01-core/03j-render-runtime.md) | core, rendering-rhi, render-core, scene, scene-renderer, gpu-runtime, render-assets, pipeline-cache |
 | render-transient-runtime | L6 | Render Transient Runtime | v0 | duct_render_transient_runtime | [01-core/03m-render-transient-runtime.md](01-core/03m-render-transient-runtime.md) | core, rendering-rhi, render-core, gpu-runtime |
 | save | L6 | Save System | planned |  | [02-systems/25-save-system.md](02-systems/25-save-system.md) | ecs, serialization, resource, scene |
 | ai-navigation | L7 | AI Navigation | planned |  | [03-world/23-ai-navigation.md](03-world/23-ai-navigation.md) | ecs, scene, physics |

@@ -58,7 +58,7 @@ TEST(ReflectionProbeResource, TruncatedCorruptAndUnsupportedPackagesFail) {
     bytes[0] = std::byte{0};
     EXPECT_TRUE(resource::Traits<resource::ReflectionProbeResource>::LoadFromBytes(bytes).IsErr());
     bytes = encoded.Unwrap();
-    bytes[4] = std::byte{2};
+    bytes[4] = std::byte{1};
     const auto unsupported =
         resource::Traits<resource::ReflectionProbeResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(unsupported.IsErr());
@@ -116,4 +116,21 @@ TEST(ReflectionProbeResource, CompleteSnapshotsAndPublicationShareOnePixelStoreP
         publication.clear();
         EXPECT_TRUE(retained.expired());
     }
+}
+
+TEST(ReflectionProbeResource, CompressedBlobKeepsItsFormatAndMinimumTailBlocks) {
+    auto fixture = tests::ReadReflectionProbeFixture("green.ductreflection");
+    ASSERT_TRUE(fixture.IsOk());
+    auto desc = fixture.Unwrap().GetDesc();
+    desc.format = resource::TextureFormat::BC6H_UFloat;
+    desc.pixels.assign(6 * 3 * 16, std::byte{});
+    auto bytes = resource::WriteReflectionProbeToBytes(resource::ReflectionProbeResource(desc));
+    ASSERT_TRUE(bytes.IsOk());
+    auto loaded =
+        resource::Traits<resource::ReflectionProbeResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    EXPECT_EQ(loaded.Unwrap().GetDesc().format, resource::TextureFormat::BC6H_UFloat);
+    EXPECT_EQ(loaded.Unwrap().GetDesc().pixels, desc.pixels);
+    desc.pixels.resize(6 * 16);
+    EXPECT_TRUE(resource::ValidateReflectionProbe(desc).IsErr());
 }

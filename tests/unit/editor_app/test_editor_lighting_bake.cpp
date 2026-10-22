@@ -356,7 +356,7 @@ class LightingClear : public testing::Test {
         engine.gpuRuntime = &*gpu;
         resources.Bind(engine);
         ASSERT_TRUE(domain.Initialize(engine).IsOk());
-        domain.EnsureLighting(engine, *runtime, {});
+        ASSERT_TRUE(domain.EnsureLighting(engine, *runtime, *shaders, {}).IsOk());
         ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
         auto temporary = tests::TempDir::Create("lighting_clear");
         ASSERT_TRUE(temporary.IsOk());

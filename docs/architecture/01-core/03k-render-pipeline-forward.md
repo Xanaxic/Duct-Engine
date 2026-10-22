@@ -108,8 +108,10 @@ status; the normal serialized reflection field is bake-owned and omitted from ed
 Asset-reference inspection and Play/subtree cloning carry the reference through the existing
 paths. Assigned missing, wrong-type or corrupt assets are errors, not NotBaked.
 
-`ReflectionProbeResource` uses DRFL format 1 (`.ductreflection`), complete face-major RGBA16F
-cube/mips, capture metadata, source Scene/revision and source asset identities. LoadQueue provides
+`ReflectionProbeResource` uses DRFL format 2 (`.ductreflection`), explicit per-blob format and
+complete face-major cube/mips, capture metadata, source Scene/revision and source asset identities.
+Progressive previews stay RGBA16F; final publication uses GPU BC6H UF16. Residency derives upload
+layout and bytes from the actual format, including minimum tail blocks. DRFL1 requires regeneration. LoadQueue provides
 the typed loader; RenderResidency::Manager owns upload, sampler, rollback, eviction and GPU
 retirement. HdrCubeCapture performs six real Forward HDR views/readbacks; render_assets exposes
 PrepareCubePrefilter + parallel face filtering. The generic filter has no probe identity;

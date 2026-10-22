@@ -1060,7 +1060,8 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         frameDesc.deltaSeconds = dt;
         DUCT_TRY(impl_->workbench->BeginFrame(engine, frameDesc));
         workbenchFrameActive = true;
-        impl_->workbench->Domain().EnsureLighting(engine, *impl_->scene, impl_->previewEnvironment);
+        DUCT_TRY(impl_->workbench->Domain().EnsureLighting(
+            engine, *impl_->scene, *impl_->thumbnailShaders, impl_->previewEnvironment));
         impl_->SubmitMemorySampleIfDue(engine);
 
         if (impl_->gridOverlay) {
@@ -1352,6 +1353,19 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                 return Result<void>::Ok();
             }
         }
+    if (auto* bake = impl_->workbench->Domain().Lighting();
+        bake && sceneFrameResource && context.unsubmittedRetirementToken) {
+        auto encoding = bake->AppendEncoding(context.frameGraph, *sceneFrameResource,
+                                             *context.unsubmittedRetirementToken);
+        if (encoding.IsErr()) {
+            auto error = std::move(encoding).TakeError();
+            if (error.Code() == ErrorCode::DeviceLost || context.engine.rhiDevice->IsDeviceLost())
+                return Result<void>::Err(std::move(error));
+            bake->Fail(error);
+            impl_->recoverableFrameFailure = std::move(error);
+            return Result<void>::Ok();
+        }
+    }
     std::vector<frame_graph::ResourceHandle> viewportColorResources;
     for (const auto& view : impl_->renderViews) {
         const auto publishedDisplay = impl_->scene->GetPublishedDisplayColor(view.outputId);

@@ -6,6 +6,7 @@
 #include "engine/resource/asset_kind_registry.h"
 #include "engine/resource/resource_base.h"
 #include "engine/resource/resource_traits.h"
+#include "engine/resource/resource_types/texture_resource.h"
 
 #include <memory>
 #include <span>
@@ -29,7 +30,8 @@ struct ReflectionProbeResourceDesc {
     float blendDistance = 0.5F;
     std::uint32_t size = 0;
     std::uint32_t mipLevels = 0;
-    // RGBA16F, +X,-X,+Y,-Y,+Z,-Z, face-major complete mip chains through 1x1.
+    TextureFormat format = TextureFormat::R16G16B16A16_SFloat;
+    // +X,-X,+Y,-Y,+Z,-Z, face-major complete mip chains through 1x1.
     std::vector<std::byte> pixels{};
     core::AssetId sourceScene{};
     std::string sourceSceneRevision{};

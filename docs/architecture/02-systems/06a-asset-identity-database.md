@@ -55,7 +55,8 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
   recipe/sidecar、DRFL和索引在同一事务中发布；产品先校验来源，通过 ProjectAssets 的共享 jobs 写任务提交，再由 owner 采用目录。
   每次写入有独立 operation receipt，记录提交结果、预期 ArtifactId/locator 和采用 revision；
   烘焙以整批产物为采用单元，目录/query/runtime mount 失败是终态，不能用已注册代替本次采用。
-  后台任务只持有不可变像素与已解析来源；不读取 Registry/world，也不冻结作者编辑。
+  最终完整 FP16 结果先经 render_runtime 的 GPU Quality 编码，commit 前取消或过期不发布。
+  后台任务只持有不可变 BC6H 像素与已解析来源；不读取 Registry/world，也不冻结作者编辑。
   recipe 的读写共用 1 MiB 字节预算；发布在提交前拒绝超限，保留先前完整包。
   引用扫描复用 recipe 的 schema/身份/来源依赖解析，源 Scene 与 sourceAssets 都参与删除引用检查；
   `.ductbake` 不是无引用叶子，也不阻塞无关资产的 path-only 移动。
@@ -63,8 +64,8 @@ import/cook 产物身份分离：`AssetId` 来自源文件旁 `.ductmeta` sideca
   缓存清理也识别已有的 `<ArtifactId>.ductreflection` 平铺文件，同时遵守索引、in-use ID/path、
   未提交 journal 的保护，不搬移仍在使用的产物；removedDirectoryCount 仍只计删除的目录。
   `.ductbake`有派生产物，不按`.ductscene`的NotApplicable处理；其profile
-  `duct.reflection-bake.v1`以规范recipe字节SHA-256作为sourceContentHash，
-  `importerProfile=duct.reflection-bake.v1`、`platform=portable`、`format=DRFL:1`共同派生ArtifactId。目录的Current校验
+  `duct.reflection-bake.v2.gpu-bc6h-quality`以规范recipe字节SHA-256作为sourceContentHash，
+  `importerProfile=duct.reflection-bake.v2.gpu-bc6h-quality`、`platform=portable`、`format=DRFL:2`共同派生ArtifactId。目录的Current校验
   证明recipe包未变；源Scene的内存SourceRevision及依赖版本仍由产品bake owner校验，不能用目录revision代替。
   源Scene/依赖属于reflection provenance，不扩ManifestDependencyUsage。
 - `WriteSession`、ProjectAssets的准备/原子提交/恢复和Asset Browser继续消费同一数据库/manifest；

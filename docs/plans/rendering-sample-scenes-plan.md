@@ -204,9 +204,9 @@ P1b 与 GPU 可读显示名：`6a68c0bc`，相关旧网格测试 fixture 修正�
 irradiance RGBA16F，文件 8,962,432 B（约 8.55 MiB），最终文件与 meta 普通 Git 替换。
 T1 片 1–3 已交付。后续缺口收口片 4 已将卷积迁入 C++，统一命令为
 `duct_asset_importer --import-environment <in.hdr> --output <out.ductenv>`；不新增 UI。
-局部反射仍为 RGBA16F / DRFL1，GPU BC6H 发布安排在缺口收口片 5/6，须分别确认后实施；
+局部反射渐进预览为 RGBA16F，最终 GPU Quality BC6H / DRFL2 发布由已确认的缺口收口片 6 接入；
 “探针保持 RGBA16F、取消片 4”的旧收尾方案已作废。顺序为 R3a → T1 片 1–3 →
-[缺口收口](batch-gap-closure-research.md#裁定) → R3b → R3c，不把待确认项写成完成。
+[缺口收口](batch-gap-closure-research.md#裁定) → R3b → R3c。片 6 的质量与 Release 八探针 ≤10 s 自动验证已完成，等待用户确认，不开始 R3b。
 
 ### R3 — 烘焙间接光（RF-14D 第一实现）
 

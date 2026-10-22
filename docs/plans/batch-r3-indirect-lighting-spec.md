@@ -360,7 +360,7 @@ producer加入，显示实际来源/覆盖/权重，不出现尚未实现的prod
 ### 5.2 T1与R4顺序
 
 **D01已批准：完整R3a → T1 → R3b → R3c。** 条件：R3a局部probe可先用本地RGBA16F，
-不重烘焙现有全局环境，不把大产物放普通Git；T1后重新cook局部产物一次，不新增兼容/迁移层。
+不重烘焙现有全局环境，不把大产物放普通Git；T1后重新cook局部产物一次，不新增兼容/迁移层。当前缺口收口片 6 采用 GPU Quality 编码与 DRFL2；预览仍为 FP16。
 代价：未压缩容量/IO与一次重cook（8个256² cube的约32MiB只是§3容量例，不是已裁定的槽数）。
 原顺序先付BC格式/编码器成本能减少重cook，但会延后可见反射闭环；只先做语义则不能验收完整R3a。
 这是本次用户对D01的明确裁定，执行时优先于上级计划旧顺序；按本轮边界**不修改其他规格**。
@@ -394,8 +394,9 @@ lightmap画面；R4不提供求交/AS/RT pipeline，不能承诺光传输自动�
 - 基础为第1–2片的 `QueryIndirectLighting`、`IndirectLightingView` 及已有诊断 shader；
   无已烘焙局部探针时继续使用原 global-only shader/layout，不提高原路径的设备准入要求。
 - 新资源 `duct.resource.ReflectionProbeResource`，文件扩展名 `.ductreflection`，二进制
-  little-endian、magic `DRFL`、格式版本1，不与 `.ductenv` 共用文件格式。内容为线性RGBA16F
-  cube，面序 `+X,-X,+Y,-Y,+Z,-Z`，face-major完整mip链（一直到1×1），roughness线性映射
+  little-endian、magic `DRFL`、格式版本2，不与 `.ductenv` 共用文件格式。blob 显式记录格式；
+  渐进预览线性 RGBA16F，最终发布 GPURealTimeBC6H Quality 编码为 BC6H UF16。旧版明确要求重新生成。
+  cube 面序 `+X,-X,+Y,-Y,+Z,-Z`，face-major完整mip链（一直到1×1），roughness线性映射
   到 `[0,mipCount-1]`。元数据保存原capture的世界位置、世界盒min/max（米）、priority、
   边缘过渡宽度，以及原探针 `SceneEntityId`；资产本身的稳定身份由现有 `AssetId`/目录登记持有，
   不由路径、内容hash或GPU handle生成。源依赖字段为源Scene的 `AssetId`、既有
@@ -743,7 +744,7 @@ D3D12当前均值在该轮旧版样本1.932292–2.080729 ms区间内；跨轮�
 均走真实 Forward。临时资源路径使用进程内请求 scope，多个 owner 不共享版本身份。
 
 发布源为独立 `.ductbake` schema 1 recipe 与 `.ductmeta` root UUID，关联 sourceScene/probeId；
-最终用 `duct.reflection-bake.v1` / portable / DRFL:1，通过一次 WriteSession 写入全部 recipe、sidecar、
+最终用 `duct.reflection-bake.v2.gpu-bc6h-quality` / portable / DRFL:2，通过一次 WriteSession 写入全部 recipe、sidecar、
 DRFL 和数据库，再由 ProjectAssets 采用。SourceRevision 取实际作者文档快照；sourceAssets 记录真实依赖，
 recipe 记录相应发布 locator。输出自身与无关 catalog revision 不触发失效。Scene.reflection 保持不变，
 首次关联结果留给明确作者命令；未发布目标不当作可加载反射。

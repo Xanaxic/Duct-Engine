@@ -533,8 +533,9 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     auto abortCpuFrame = [&runtime, &frame, &runtimeFrameBegun, capture, bake,
                           &offered](ErrorCode code,
                                     std::string message) -> duct::Result<ViewportReadback> {
-        if (capture) {
-            auto aborted = capture->FinishFrame(std::nullopt);
+        if (bake || capture) {
+            auto aborted =
+                bake ? bake->FinishFrame({}, std::nullopt) : capture->FinishFrame(std::nullopt);
             if (aborted.IsErr())
                 return duct::Result<ViewportReadback>::Err(std::move(aborted).TakeError());
         }
@@ -697,6 +698,12 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
 
     if (capture) {
         auto appended = capture->AppendReadback(graph, active.frame, rollbackToken.Unwrap());
+        if (appended.IsErr())
+            return abortFrame(appended.GetError().Code(),
+                              std::string(appended.GetError().Message()));
+    }
+    if (bake) {
+        auto appended = bake->AppendEncoding(graph, active.frame, rollbackToken.Unwrap());
         if (appended.IsErr())
             return abortFrame(appended.GetError().Code(),
                               std::string(appended.GetError().Message()));
@@ -3122,6 +3129,7 @@ class ForwardReflectionBake : public ForwardReflectionCapture {
         bake = std::make_unique<duct::editor::LightingBake>(scene.resources, scene.assets,
                                                             scene.Jobs(), *setup.context.gpuRuntime,
                                                             *scene.runtime, &documentResources);
+        ASSERT_TRUE(bake->InitializeEncoding(*scene.shaderLibrary).IsOk());
         camera = MakeExternalCameraView().Unwrap();
     }
     void SettleAssets() {
@@ -3266,6 +3274,15 @@ class ForwardReflectionBake : public ForwardReflectionCapture {
     void PublishFinal() {
         ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
         ASSERT_TRUE(bake->Status().saving);
+        for (int frame = 0; frame < 80 && !projectAssets.IsScanning(); ++frame) {
+            ASSERT_TRUE(bake->Poll().IsOk());
+            ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+            if (!projectAssets.IsScanning()) {
+                auto rendered = Draw();
+                ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+            }
+        }
+        ASSERT_TRUE(projectAssets.IsScanning());
         ASSERT_NO_FATAL_FAILURE(SettleAssets());
     }
     void PublishUnassociatedResult() {
@@ -3826,6 +3843,57 @@ TEST_F(ForwardReflectionBake, ManualBakePublishesAndAssociatesOneUndoWithoutReca
     EXPECT_EQ(bake->StatusText(), "Queued");
 }
 
+TEST_F(ForwardReflectionBake, CancellingFinalEncodingDoesNotPublishOrLoseTheFp16Preview) {
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Request());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_TRUE(bake->Status().saving);
+    ASSERT_FALSE(projectAssets.IsScanning());
+    auto submitted = Draw();
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+    bake->Cancel();
+    ASSERT_TRUE(bake->Poll().IsOk());
+    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Cancelled);
+    EXPECT_FALSE(bake->Status().published);
+    auto preview = bake->PreviewForFrame();
+    ASSERT_TRUE(preview.IsOk());
+    ASSERT_NE(preview.Unwrap(), nullptr);
+    ASSERT_EQ(preview.Unwrap()->size(), 2U);
+    for (const auto& probe : *preview.Unwrap()) {
+        auto resource = scene.resources.Get(probe.resource);
+        ASSERT_TRUE(resource.IsOk());
+        EXPECT_EQ(resource.Unwrap().get().GetDesc().format,
+                  duct::resource::TextureFormat::R16G16B16A16_SFloat);
+    }
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator(projectDirectory->Path()))
+        EXPECT_NE(entry.path().extension(), ".ductbake");
+}
+
+TEST_F(ForwardReflectionBake, SourceEditDuringFinalEncodingCannotCommitStaleBytes) {
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Request());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_TRUE(bake->Status().saving);
+    auto submitted = Draw();
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+    ASSERT_NO_FATAL_FAILURE(EditSource());
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    ASSERT_TRUE(bake->Poll().IsOk());
+    EXPECT_FALSE(bake->Status().saving);
+    EXPECT_FALSE(bake->Status().published);
+    EXPECT_EQ(bake->Status().preview, duct::editor::LightingPreviewValidity::Stale);
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator(projectDirectory->Path()))
+        EXPECT_NE(entry.path().extension(), ".ductbake");
+}
+
 TEST_F(ForwardReflectionBake, WholeLowAndFinalStagesReachTheRealForwardConsumer) {
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
     ASSERT_NO_FATAL_FAILURE(AddReceiver());
@@ -3892,6 +3960,7 @@ TEST_F(ForwardReflectionBake, WholeLowAndFinalStagesReachTheRealForwardConsumer)
     auto published = bake->Publish(projectAssets, targets);
     ASSERT_TRUE(published.IsOk()) << published.GetError().Message();
     EXPECT_FALSE(bake->Status().published);
+    AdvanceUntil([&] { return projectAssets.IsScanning(); });
     ASSERT_NO_FATAL_FAILURE(SettleAssets());
     ASSERT_TRUE(bake->Poll().IsOk());
     EXPECT_TRUE(bake->Status().published);
@@ -3905,6 +3974,7 @@ TEST_F(ForwardReflectionBake, WholeLowAndFinalStagesReachTheRealForwardConsumer)
         ASSERT_TRUE(loaded.IsOk()) << loaded.GetError().Message();
         auto cpu = scene.resources.Get(loaded.Unwrap());
         ASSERT_TRUE(cpu.IsOk());
+        EXPECT_EQ(cpu.Unwrap().get().GetDesc().format, duct::resource::TextureFormat::BC6H_UFloat);
         EXPECT_EQ(cpu.Unwrap().get().GetDesc().sourceScene, *source.sourceAssetId);
         EXPECT_EQ(cpu.Unwrap().get().GetDesc().sourceSceneRevision,
                   document->SourceRevision().Unwrap());

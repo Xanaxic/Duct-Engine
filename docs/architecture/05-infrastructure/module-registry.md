@@ -42,7 +42,7 @@
 | 34 | animation | L6 | planned |  | ecs, rendering-rhi, resource |
 | 35 | camera | L6 | v0 | duct_camera | core, ecs, scene, serialization |
 | 36 | physics | L6 | planned |  | core, ecs, scene |
-| 37 | render-runtime | L6 | v0 | duct_render_runtime | core, rendering-rhi, render-core, scene, scene-renderer, gpu-runtime, render-assets |
+| 37 | render-runtime | L6 | v0 | duct_render_runtime | core, rendering-rhi, render-core, scene, scene-renderer, gpu-runtime, render-assets, pipeline-cache |
 | 38 | render-transient-runtime | L6 | v0 | duct_render_transient_runtime | core, rendering-rhi, render-core, gpu-runtime |
 | 39 | render-pipeline-forward | L6 | v0 | duct_render_pipeline_forward, duct_render_pipeline_forward_runtime_provider | core, rendering-rhi, render-core, render-runtime, render-transient-runtime, scene-renderer, render-assets, post-processing, gpu-runtime, resource, pipeline-cache |
 | 40 | save | L6 | planned |  | ecs, serialization, resource, scene |
@@ -260,7 +260,7 @@
 - `duct_camera` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_serialization`
 - `duct_render_pipeline_forward` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_transient_runtime`, `duct_scene_renderer`, `duct_render_assets`, `duct_render_residency`, `duct_postprocess`, `duct_gpu_runtime`, `duct_resource`, `duct_shader_system`
 - `duct_render_pipeline_forward_runtime_provider` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_transient_runtime`, `duct_scene_renderer`, `duct_render_assets`, `duct_render_residency`, `duct_postprocess`, `duct_gpu_runtime`, `duct_resource`, `duct_shader_system`
-- `duct_render_runtime` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_scene`, `duct_scene_renderer`, `duct_gpu_runtime`, `duct_render_assets`, `duct_render_residency`
+- `duct_render_runtime` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_scene`, `duct_scene_renderer`, `duct_gpu_runtime`, `duct_render_assets`, `duct_render_residency`, `duct_shader_system`
 - `duct_render_transient_runtime` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_gpu_runtime`
 - `duct_imgui_backend` -> `duct_core`, `duct_ui_theme`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_shader_system`, `duct_platform`
 - `duct_ui_runtime` -> `duct_core`, `duct_ui_theme`

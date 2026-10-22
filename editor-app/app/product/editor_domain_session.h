@@ -37,6 +37,10 @@ namespace duct::editor_widgets {
 struct ViewportRect;
 } // namespace duct::editor_widgets
 
+namespace duct::shader {
+class Library;
+}
+
 namespace duct::render_runtime {
 class Instance;
 }
@@ -123,8 +127,11 @@ class DomainSession final {
     [[nodiscard]] auto PlaceAssetAtViewport(const scene_viewport::DropAssetIntoSceneIntent& drop)
         -> Result<void>;
 
-    void EnsureLighting(app::EngineContext& engine, render_runtime::Instance& renderer,
-                        std::optional<render_runtime::EnvironmentOverride> fallback);
+    [[nodiscard]] auto EnsureLighting(app::EngineContext& engine,
+                                      render_runtime::Instance& renderer,
+                                      const shader::Library& shaders,
+                                      std::optional<render_runtime::EnvironmentOverride> fallback)
+        -> Result<void>;
     void AdvanceLighting();
     [[nodiscard]] auto Lighting() noexcept -> LightingBake*;
     [[nodiscard]] auto Lighting() const noexcept -> const LightingBake*;
