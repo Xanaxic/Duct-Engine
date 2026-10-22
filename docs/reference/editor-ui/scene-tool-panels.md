@@ -203,11 +203,16 @@
   **Baked Reflection**，当前 Scene 的未保存改名及 Undo 同步显示。未打开的 Scene 使用保存的实体名录。
   Move/Delete/Restore 仍操作独立资产；Clear Baked 不删除这些条目。Save As 不转移旧结果的归属。
   一次事务发布全部有效探针，等 ProjectAssets 采用/AssetId 可解析、且手势结束后，以一步 `Bake Lighting` 关联。
+  发布期间新开始的 Inspector 编辑会推迟关联，保持 `Saving`；手势结束重新核对输入，过期结果不关联。
   无新增关联不加撤销步；关联及其 Undo/Redo 不是烘焙输入。Undo 保留文件，最新预览显示 Not saved。
   Cancel/关闭场景/切项目清保存意图；Bake 后的作者编辑保留意图，跟随最新请求。
 - Scene→Lighting 顺序：Bake、Cancel Bake、Auto Bake（开启时显示橙色实心点）、Clear Baked。无快捷键/右键入口。
-  Bake 按优先级禁用原因：`No reflection probes in this scene`、`Save the scene first`、`Stop Play first`；
-  进行中可用。Cancel Bake 没任务时为 `No bake running`；Auto Bake 有活动 Scene 文档时可用。
+  Bake 按优先级检查探针、已保存的项目 Scene 身份、Play 状态。无探针为 `No reflection probes in this scene`，
+  未保存为 `Save the scene first`；外部场景或缺少身份为 `Save the scene in this project first`。
+  身份尚未被目录采用为 `Waiting for scene registration`；采用失败为 `Scene registration failed`（根因写 Output Log），
+  空闲目录中没有对应有效 Scene 为 `Scene is not registered in this project`；Play 为 `Stop Play first`。
+  已接受的持久烘焙请求等待身份采用后才捕获，采用失败直接结束；未关联探针的自动内存预览仍可运行。
+  满足上述身份条件时，烘焙进行中仍可用。Cancel Bake 没任务时为 `No bake running`；Auto Bake 有活动 Scene 文档时可用。
 - Clear Baked 以一次可撤销场景编辑 `Clear Baked Lighting` 清空当前场景所有 ReflectionProbe 的 reflection 引用，
   同时撤掉内存预览，状态为 `Not baked`；不删除或重写任何 `.ductbake` 资产文件，不自动保存场景。
   Undo 恢复引用并重新使用原已发布结果，Redo 再次清空；清除及其 Undo/Redo 与 Bake 关联一样不算烘焙输入，

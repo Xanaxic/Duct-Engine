@@ -30,6 +30,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
@@ -376,6 +377,37 @@ class LightingClear : public testing::Test {
             asset;
         return entity;
     }
+    void OpenProjectScene(bool registered = true) {
+        config::Project project{.id = core::GenerateProjectIdV4(),
+                                .projectRoot = directory->Path(),
+                                .contentRoot = directory->Subpath("Content")};
+        ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
+        domain.ProjectSession().project = project;
+        auto& assets = domain.ProjectAssets();
+        ASSERT_TRUE(assets.Open(project, jobs, &resources.assets, &resources.vfs).IsOk());
+        ASSERT_TRUE(assets.CompleteInitialQuery().IsOk());
+        projectSerializer.emplace(domain.Reflection()->Types());
+        auto& serializer = *projectSerializer;
+        auto bytes = serializer.Save(scene);
+        ASSERT_TRUE(bytes.IsOk());
+        const auto path = project.contentRoot / "Author.ductscene";
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(path, bytes.Unwrap()).IsOk());
+        if (registered) {
+            ASSERT_TRUE(assets.RegisterAuthoredSource(path).IsOk());
+            ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+            ASSERT_TRUE(assets.Poll().IsOk());
+        }
+        SceneDocumentController controller{{.documents = &domain.Documents(),
+                                            .sceneWorld = &scene,
+                                            .serializer = &serializer,
+                                            .commandStack = &domain.EditContext().commandStack,
+                                            .sceneEdit = &domain.SceneEdit(),
+                                            .binding = &domain.SceneBinding(),
+                                            .projectSession = &domain.ProjectSession(),
+                                            .projectAssets = &assets}};
+        ASSERT_TRUE(controller.OpenScene(path, OpenSceneDirtyPolicy::ReplaceDirty).IsOk());
+        domain.AdvanceLighting();
+    }
     auto Execute(std::string_view name) -> Result<void> {
         editor_framework::Services services{.editContext = &domain.EditContext()};
         return domain.CommandRouter().ExecuteByName(name, services);
@@ -398,6 +430,7 @@ class LightingClear : public testing::Test {
     render_runtime::PipelineRegistry pipelines;
     std::unique_ptr<render_runtime::Instance> runtime;
     app::EngineContext engine;
+    std::optional<scene::Serializer> projectSerializer;
     DomainSession domain;
     std::optional<tests::TempDir> directory;
 };
@@ -612,10 +645,9 @@ TEST_F(LightingClear, RegisteredSessionCommandsRemainUsableDuringPlayAndSimulate
         app::GpuFrameTiming gpu;
     } control;
     AddProbe();
-    domain.AdvanceLighting();
+    ASSERT_NO_FATAL_FAILURE(OpenProjectScene());
     auto* document = dynamic_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
     ASSERT_NE(document, nullptr);
-    ASSERT_TRUE(document->SaveAs(directory->Subpath("Author.ductscene")).IsOk());
     auto& bake = *domain.Lighting();
     ecs::World playWorld;
     scene::World playScene{playWorld};
@@ -650,6 +682,81 @@ TEST_F(LightingClear, RegisteredSessionCommandsRemainUsableDuringPlayAndSimulate
         ASSERT_TRUE(domain.SynchronizePlaySession(engine).IsOk());
     }
     engine.applicationControl = nullptr;
+}
+
+TEST_F(LightingClear, ExternalSceneCannotStartPersistentBake) {
+    AddProbe();
+    domain.AdvanceLighting();
+    auto* document = dynamic_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
+    ASSERT_NE(document, nullptr);
+    ASSERT_TRUE(document->SaveAs(directory->Subpath("External.ductscene")).IsOk());
+    const auto availability = Availability("duct.command.scene.lighting.bake");
+    EXPECT_FALSE(availability.executable);
+    EXPECT_EQ(availability.reason, "Save the scene in this project first");
+    EXPECT_TRUE(Execute("duct.command.scene.lighting.bake").IsOk());
+    EXPECT_FALSE(domain.Lighting()->HasWork());
+}
+
+TEST_F(LightingClear, ProjectSceneWithoutIdentityStillAllowsAutomaticMemoryPreview) {
+    const auto id = *scene.GetSceneId(AddProbe());
+    ASSERT_NO_FATAL_FAILURE(OpenProjectScene(false));
+    EXPECT_FALSE(Availability("duct.command.scene.lighting.bake").executable);
+    EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason,
+              "Save the scene in this project first");
+    ASSERT_TRUE(domain.SceneEdit().RenameEntity(id, "Preview only").IsOk());
+    domain.AdvanceLighting();
+    EXPECT_EQ(domain.Lighting()->Status().phase, LightingBakePhase::Capturing);
+    EXPECT_NE(domain.Lighting()->Capture(), nullptr);
+    domain.Lighting()->Cancel();
+}
+
+TEST_F(LightingClear, SavedSceneWaitsForRegistrationBeforeStartingPersistentBake) {
+    AddProbe();
+    ASSERT_NO_FATAL_FAILURE(OpenProjectScene(false));
+    auto* document = dynamic_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
+    ASSERT_NE(document, nullptr);
+    ASSERT_TRUE(document->Save().IsOk());
+    ASSERT_TRUE(domain.ProjectAssets().IsScanning());
+    domain.AdvanceLighting(); // Observe the newly assigned Scene identity before accepting Bake.
+    EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason,
+              "Waiting for scene registration");
+    domain.Lighting()->Bake();
+    domain.AdvanceLighting();
+    EXPECT_EQ(domain.Lighting()->Status().phase, LightingBakePhase::Queued);
+    EXPECT_EQ(domain.Lighting()->Capture(), nullptr);
+    ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+    ASSERT_TRUE(domain.ProjectAssets().Poll().IsOk());
+    EXPECT_TRUE(Availability("duct.command.scene.lighting.bake").executable);
+    domain.AdvanceLighting();
+    EXPECT_EQ(domain.Lighting()->Status().phase, LightingBakePhase::Capturing);
+    domain.Lighting()->Cancel();
+}
+
+TEST_F(LightingClear, RegistrationFailureEndsPendingBakeBeforeCaptureWithItsRootError) {
+    AddProbe();
+    ASSERT_NO_FATAL_FAILURE(OpenProjectScene(false));
+    auto* document = dynamic_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
+    ASSERT_NE(document, nullptr);
+    const auto invalidRecord = directory->Subpath(".duct/trash") /
+                               core::FormatGuid(core::GenerateAssetIdV4()) / "record.json";
+    ASSERT_TRUE(io::WriteTextFileAtomic(invalidRecord, "invalid trash record").IsOk());
+    ASSERT_TRUE(document->Save().IsOk());
+    domain.AdvanceLighting();
+    domain.Lighting()->Bake();
+    domain.AdvanceLighting();
+    ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+    auto adopted = domain.ProjectAssets().Poll();
+    ASSERT_TRUE(adopted.IsErr());
+    const auto& receipt = domain.ProjectAssets().OperationReceipt();
+    ASSERT_TRUE(receipt.catalogError.has_value());
+    const auto root = std::string(receipt.catalogError->Message());
+    EXPECT_FALSE(Availability("duct.command.scene.lighting.bake").executable);
+    EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason, "Scene registration failed");
+    domain.AdvanceLighting();
+    EXPECT_EQ(domain.Lighting()->Status().phase, LightingBakePhase::Failed);
+    EXPECT_EQ(domain.Lighting()->Status().diagnostic, root);
+    EXPECT_EQ(domain.Lighting()->Capture(), nullptr);
+    EXPECT_FALSE(domain.Lighting()->HasWork());
 }
 
 TEST_F(LightingClear, RegisteredCommandReportsNoResultsAndActiveBakeReasons) {

@@ -108,6 +108,9 @@ class ProjectAssets final {
     [[nodiscard]] auto Refresh() -> Result<void>;
     [[nodiscard]] auto ValidateWriteAdmission() const -> Result<void>;
     void NotifyAuthoredSourceCommitted(std::string cleanupDiagnostic);
+    // Borrowed from the adopted snapshot; valid until the next catalog adoption or Close.
+    [[nodiscard]] auto FindReflectionBakeScene(core::AssetId scene) const
+        -> const asset_database::CatalogRecord*;
     [[nodiscard]] auto PrepareReflectionBakeTargets(core::AssetId sourceScene,
                                                     std::span<const core::SceneEntityId> probes)
         -> Result<std::vector<asset_database::ReflectionBakeTarget>>;

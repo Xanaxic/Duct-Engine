@@ -1005,9 +1005,22 @@ auto DomainSession::Lighting() const noexcept -> const LightingBake* {
 auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailability {
     if (!impl_->sceneWorld->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>())
         return {.executable = false, .reason = "No reflection probes in this scene"};
-    const auto* document = impl_->documentRegistry.GetActiveDocument();
+    const auto* document =
+        dynamic_cast<const SceneDocument*>(impl_->documentRegistry.GetActiveDocument());
     if (!document || !document->SourcePath())
         return {.executable = false, .reason = "Save the scene first"};
+    const auto& source = document->Source();
+    if (source.kind != SceneDocumentSourceKind::ProjectSceneFile || !source.sourceAssetId ||
+        source.sourceAssetId->IsNull())
+        return {.executable = false, .reason = "Save the scene in this project first"};
+    if (!impl_->projectAssets.FindReflectionBakeScene(*source.sourceAssetId)) {
+        if (impl_->projectAssets.IsScanning())
+            return {.executable = false, .reason = "Waiting for scene registration"};
+        const auto& receipt = impl_->projectAssets.OperationReceipt();
+        return {.executable = false,
+                .reason = receipt.catalogError ? "Scene registration failed"
+                                               : "Scene is not registered in this project"};
+    }
     if (impl_->playMode != PlayMode::Edit || impl_->pendingPlayMode)
         return {.executable = false, .reason = "Stop Play first"};
     return {.executable = true};

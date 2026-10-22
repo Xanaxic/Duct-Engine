@@ -108,17 +108,26 @@ auto ProjectAssets::QuerySnapshot(const asset_database::CatalogQuery& query,
     return Result<ProjectAssetSnapshot>::Ok(std::move(snapshot));
 }
 
+auto ProjectAssets::FindReflectionBakeScene(core::AssetId scene) const
+    -> const asset_database::CatalogRecord* {
+    if (scene.IsNull() || !snapshot_)
+        return nullptr;
+    const auto& records = snapshot_->catalog.assets;
+    const auto source = std::ranges::find_if(records, [&](const auto& record) {
+        return record.assetId == scene && record.nativeAuthoredSource &&
+               record.identity == asset_database::AssetIdentityState::Valid &&
+               record.presence == asset_database::AssetSourcePresence::Present;
+    });
+    return source != records.end() ? &*source : nullptr;
+}
+
 auto ProjectAssets::PrepareReflectionBakeTargets(core::AssetId sourceScene,
                                                  std::span<const core::SceneEntityId> probes)
     -> Result<std::vector<asset_database::ReflectionBakeTarget>> {
     DUCT_TRY(ValidateWriteAdmission());
     const auto& catalog = Snapshot()->catalog;
-    const auto source = std::ranges::find_if(catalog.assets, [&](const auto& record) {
-        return record.assetId == sourceScene && record.nativeAuthoredSource &&
-               record.identity == asset_database::AssetIdentityState::Valid &&
-               record.presence == asset_database::AssetSourcePresence::Present;
-    });
-    if (source == catalog.assets.end())
+    const auto* source = FindReflectionBakeScene(sourceScene);
+    if (!source)
         return Result<std::vector<asset_database::ReflectionBakeTarget>>::Err(
             ErrorCode::InvalidData, "Bake source is not a registered project Scene",
             ErrorSubsystem::Editor);

@@ -514,6 +514,13 @@ background WriteSession for recipes, sidecars, cubes and index. The operation's 
 must prove committed artifacts and their runtime adoption revision before one `Bake Lighting`
 association edit; existing registration alone is not completion. Catalog failure becomes Failed,
 retains the complete preview and files already committed, and requires an explicit retry.
+Association waits for any newly started Inspector gesture, retaining the receipt and Saving state;
+freshness is checked again after the gesture. An update requiring no reference edit can complete
+without waiting for an unrelated gesture. Cancellation or changed inputs cannot attach old results.
+Persistent Bake admission and target preparation use ProjectAssets' same adopted native-Scene
+lookup. Pending Scene registration queues accepted work before capture; registration failure keeps
+its root error. An external or unidentified Scene must be saved in the project before publishing.
+This admission does not restrict unassociated, memory-only automatic previews.
 Writable targets belong to source Scene + probe identity, independently of inherited references.
 Save As keeps the historical result until a new Scene-owned target is published and associated;
 it never rewrites the original Scene's recipe. Display names do not form output filenames.

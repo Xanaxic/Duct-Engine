@@ -3106,8 +3106,11 @@ class ForwardReflectionBake : public ForwardReflectionCapture {
         ForwardReflectionCapture::TearDown();
     }
     void CreateDocument() {
-        auto createdDocument = duct::editor::SceneDocument::Create(source, scene.scene, serializer,
-                                                                   commands, {}, 1, true);
+        const auto root = projectDirectory ? std::optional{projectDirectory->Path()} : std::nullopt;
+        const auto content =
+            projectDirectory ? std::optional{projectDirectory->Subpath("Content")} : std::nullopt;
+        auto createdDocument = duct::editor::SceneDocument::Create(
+            source, scene.scene, serializer, commands, content, 1, true, root, &projectAssets);
         ASSERT_TRUE(createdDocument.IsOk());
         document = std::move(createdDocument).Unwrap();
 
@@ -3260,6 +3263,18 @@ class ForwardReflectionBake : public ForwardReflectionCapture {
         AdvanceUntil(
             [&] { return bake->Status().phase == duct::editor::LightingBakePhase::Complete; });
     }
+    void PublishFinal() {
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+        ASSERT_TRUE(bake->Status().saving);
+        ASSERT_NO_FATAL_FAILURE(SettleAssets());
+    }
+    void PublishUnassociatedResult() {
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+        bake->Bake();
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+        ASSERT_NO_FATAL_FAILURE(Complete());
+        ASSERT_NO_FATAL_FAILURE(PublishFinal());
+    }
     void ExpectRetained(duct::editor::LightingPreviewValidity validity) {
         EXPECT_EQ(bake->Status().preview, validity);
         EXPECT_EQ(bake->Status().samples, 1U);
@@ -3340,6 +3355,7 @@ TEST_F(ForwardReflectionBake, StatusUsesExactInvalidFailureQueuedAndCancelledTex
 }
 
 TEST_F(ForwardReflectionBake, AutoPolicyWaitsForGestureAndManualIntentSurvivesEditsUntilCancel) {
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_TRUE(bake->AutoBake());
     EXPECT_FALSE(bake->HasWork());
@@ -3507,6 +3523,154 @@ TEST_F(ForwardReflectionBake, EditingACompleteBakeMarksStaleWithoutUserCancellat
     ASSERT_TRUE(bake->Poll().IsOk());
     EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Idle);
     EXPECT_EQ(bake->Status().preview, duct::editor::LightingPreviewValidity::Stale);
+}
+
+TEST_F(ForwardReflectionBake, PublicationAssociationWaitsForInspectorGestureAndRemainsOneUndo) {
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_NO_FATAL_FAILURE(PublishUnassociatedResult());
+    const auto sourceSequence = commands.SourceEditSequence();
+    const duct::editor_framework::CommandMergeKey gesture{42};
+    ASSERT_TRUE(commands.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Complete)
+        << bake->Status().diagnostic;
+    EXPECT_TRUE(bake->Status().saving);
+    EXPECT_EQ(commands.GetUndoCursor(), 0U);
+    for (auto entity : probeEntities) {
+        EXPECT_TRUE(
+            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.IsNull());
+        EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(entity)), "Not saved · Saving");
+    }
+    ASSERT_TRUE(commands.CancelMergeGesture(gesture, document->CommandContext()).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(commands.SourceEditSequence(), sourceSequence);
+    EXPECT_EQ(commands.GetUndoCursor(), 1U);
+    for (auto entity : probeEntities)
+        EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(entity)), "Baked");
+    ASSERT_TRUE(commands.Undo(document->CommandContext()).IsOk());
+    for (auto entity : probeEntities)
+        EXPECT_TRUE(
+            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.IsNull());
+}
+
+TEST_F(ForwardReflectionBake, AutoPublicationAfterSaveAsWaitsForInspectorGesture) {
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_NO_FATAL_FAILURE(PublishUnassociatedResult());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    const auto originalScene = document->Source().sourceAssetId;
+    std::vector<AssetId> originalResults;
+    for (auto entity : probeEntities)
+        originalResults.push_back(
+            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.assetId);
+    ASSERT_TRUE(document->SaveAs(projectDirectory->Subpath("Content/Copy.ductscene")).IsOk());
+    ASSERT_NE(document->Source().sourceAssetId, originalScene);
+    ASSERT_NO_FATAL_FAILURE(SettleAssets());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    ASSERT_NO_FATAL_FAILURE(EditSource("Changed copy"));
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    ASSERT_NO_FATAL_FAILURE(PublishFinal());
+    const auto undoCursor = commands.GetUndoCursor();
+    const duct::editor_framework::CommandMergeKey gesture{42};
+    ASSERT_TRUE(commands.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Complete)
+        << bake->Status().diagnostic;
+    EXPECT_TRUE(bake->Status().saving);
+    EXPECT_EQ(commands.GetUndoCursor(), undoCursor);
+    ASSERT_TRUE(commands.CommitMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(commands.GetUndoCursor(), undoCursor + 1);
+    for (std::size_t index = 0; index < probeEntities.size(); ++index) {
+        const auto entity = probeEntities[index];
+        EXPECT_NE(
+            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.assetId,
+            originalResults[index]);
+        EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(entity)), "Baked");
+    }
+}
+
+TEST_F(ForwardReflectionBake, SourceEditDuringDeferredAssociationPublishesOnlyTheLatestResult) {
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_NO_FATAL_FAILURE(PublishUnassociatedResult());
+    const duct::editor_framework::CommandMergeKey gesture{42};
+    ASSERT_TRUE(commands.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    ASSERT_TRUE(
+        commands
+            .Execute(std::make_unique<duct::editor_documents::RenameEntityCommand>(
+                         *scene.scene.GetSceneId(room), scene.scene.GetName(room), "Latest room"),
+                     document->CommandContext(), gesture)
+            .IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    for (auto entity : probeEntities)
+        EXPECT_TRUE(
+            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.IsNull());
+    ASSERT_TRUE(commands.CommitMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto capturedRevision = document->SourceRevision().Unwrap();
+    ASSERT_NO_FATAL_FAILURE(PublishFinal());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(commands.GetUndoCursor(), 2U); // Source edit and one result association.
+    for (auto entity : probeEntities) {
+        EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(entity)), "Baked");
+        const auto& ref =
+            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection;
+        auto loaded = scene.resources.Load<duct::resource::ReflectionProbeResource>(
+            scene.assets.GetPath(ref.assetId).Unwrap());
+        ASSERT_TRUE(loaded.IsOk());
+        EXPECT_EQ(scene.resources.Get(loaded.Unwrap()).Unwrap().get().GetDesc().sourceSceneRevision,
+                  capturedRevision);
+    }
+}
+
+TEST_F(ForwardReflectionBake, CancelledDeferredAssociationDoesNotAttachResultsAfterGestureEnds) {
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_NO_FATAL_FAILURE(PublishUnassociatedResult());
+    const duct::editor_framework::CommandMergeKey gesture{42};
+    ASSERT_TRUE(commands.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    bake->Cancel();
+    ASSERT_TRUE(commands.CancelMergeGesture(gesture, document->CommandContext()).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Cancelled);
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(commands.GetUndoCursor(), 0U);
+    for (auto entity : probeEntities)
+        EXPECT_TRUE(
+            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.IsNull());
+}
+
+TEST_F(ForwardReflectionBake, LinkedAutoPublicationCompletesDuringUnchangedInspectorGesture) {
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_NO_FATAL_FAILURE(PublishUnassociatedResult());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    std::vector<AssetId> refs;
+    for (auto entity : probeEntities)
+        refs.push_back(
+            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.assetId);
+    ASSERT_NO_FATAL_FAILURE(EditSource());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    ASSERT_NO_FATAL_FAILURE(PublishFinal());
+    const auto undoCursor = commands.GetUndoCursor();
+    const duct::editor_framework::CommandMergeKey gesture{42};
+    ASSERT_TRUE(commands.BeginMergeGesture(gesture).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(commands.GetUndoCursor(), undoCursor);
+    for (std::size_t index = 0; index < probeEntities.size(); ++index) {
+        const auto entity = probeEntities[index];
+        EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(entity)), "Baked");
+        EXPECT_EQ(
+            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.assetId,
+            refs[index]);
+    }
+    ASSERT_TRUE(commands.CancelMergeGesture(gesture, document->CommandContext()).IsOk());
 }
 
 TEST_F(ForwardReflectionBake, ManualBakePublishesAndAssociatesOneUndoWithoutRecaptureOnUndoRedo) {

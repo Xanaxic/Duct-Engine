@@ -658,14 +658,16 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         scene::ComputeWorldTransforms(next.world->GetWorld()).OnUpdate();
     impl_->status.invalidProbes.clear();
     std::size_t count = 0, valid = 0;
+    bool hasLinked = false;
     next.world->GetWorld()
         .ForEachEntityWith<const scene::ReflectionProbe, const scene::LocalToWorld>(
             [&](auto entity, const auto& probe, const auto& transform) {
                 ++count;
                 const auto volume = scene::ComputeReflectionProbeVolume(probe, transform);
-                if (volume.invalid == scene::ReflectionProbeInvalidReason::None)
+                if (volume.invalid == scene::ReflectionProbeInvalidReason::None) {
                     ++valid;
-                else
+                    hasLinked |= !probe.reflection.IsNull();
+                } else
                     impl_->status.invalidProbes.emplace(*next.world->GetSceneId(entity),
                                                         volume.invalid);
             });
@@ -677,8 +679,23 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             impl_->retired.push_back(std::move(impl_->current));
         impl_->status.preview = LightingPreviewValidity::NotBaked;
     } else if (!gestureActive && impl_->needsRequest) {
-        impl_->needsRequest = false;
-        DUCT_TRY(Request(next));
+        const bool publicationRequired = impl_->saveIntent || hasLinked;
+        if (publicationRequired && !project.FindReflectionBakeScene(sourceScene)) {
+            if (project.IsScanning() && !sourceScene.IsNull()) {
+                impl_->status.phase = LightingBakePhase::Queued;
+            } else {
+                impl_->needsRequest = false;
+                const auto& receipt = project.OperationReceipt();
+                return Result<void>::Err(
+                    receipt.catalogError ? Error{*receipt.catalogError}
+                                         : Error{ErrorCode::InvalidData,
+                                                 "Bake source is not a registered project Scene",
+                                                 ErrorSubsystem::Editor});
+            }
+        } else {
+            impl_->needsRequest = false;
+            DUCT_TRY(Request(next));
+        }
     }
     DUCT_TRY(Poll());
     const auto publish = [&]() -> Result<void> {
@@ -701,6 +718,9 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                     entries.push_back({target.probeId, probe->reflection.assetId, target.assetId});
             }
             if (!entries.empty()) {
+                // Publication may finish after a different Inspector edit has begun.
+                if (gestureActive)
+                    return Result<void>::Ok();
                 if (!impl_->documentResources)
                     return Result<void>::Err(
                         ErrorCode::InvalidState,
@@ -727,14 +747,6 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         if (!impl_->saveIntent && impl_->publishedAssociated)
             return Result<void>::Ok();
         impl_->status.saving = impl_->saveIntent;
-        bool hasLinked = false;
-        for (const auto& data : CompleteResources()) {
-            const auto& output = *data;
-            const auto entity = next.world->FindBySceneId(output.probeId);
-            hasLinked |= entity && !next.world->GetWorld()
-                                        .TryGetComponent<scene::ReflectionProbe>(*entity)
-                                        ->reflection.IsNull();
-        }
         if (!impl_->saveIntent && !hasLinked) {
             impl_->publishedAssociated = true;
             return Result<void>::Ok();
