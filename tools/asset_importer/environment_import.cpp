@@ -8,10 +8,9 @@
 #include "environment_compression.h"
 #include "material_asset_output.h"
 #include "texture_decode.h"
+#include "tools/asset_manifest_io/environment_metadata.h"
 
 #include <chrono>
-#include <fstream>
-#include <nlohmann/json.hpp>
 
 namespace duct::asset_importer {
 auto ImportEnvironment(const std::filesystem::path& input, const std::filesystem::path& output,
@@ -47,18 +46,8 @@ auto ImportEnvironment(const std::filesystem::path& input, const std::filesystem
     const auto inputHash = core::FormatSha256Hex(core::Sha256(bytes));
     auto metadataPath = destination;
     metadataPath += ".meta.json";
-    nlohmann::ordered_json previousMetadata;
-    if (std::filesystem::exists(metadataPath, ec)) {
-        std::ifstream metadataFile(metadataPath);
-        previousMetadata = nlohmann::ordered_json::parse(metadataFile, nullptr, false);
-        if (!previousMetadata.is_object())
-            return Result<EnvironmentImportReport>::Err(ErrorCode::InvalidData,
-                                                        "Environment metadata is not a JSON object",
-                                                        ErrorSubsystem::Tooling);
-    }
-    if (ec)
-        return Result<EnvironmentImportReport>::Err(ErrorCode::InvalidPath, ec.message(),
-                                                    ErrorSubsystem::Tooling);
+    DUCT_TRY_ASSIGN(auto attribution,
+                    asset_manifest_io::ReadEnvironmentSourceAttribution(metadataPath, inputHash));
     const auto readBegin = std::chrono::steady_clock::now();
     DUCT_TRY_ASSIGN(auto sourceRadiance, asset_importer::DecodeHdrFile(source));
     const auto readSeconds =
@@ -107,36 +96,22 @@ auto ImportEnvironment(const std::filesystem::path& input, const std::filesystem
     DUCT_TRY_ASSIGN(auto outputName, metadataName(destination));
     const auto profile = asset_importer::BuildImporterProfile(
         "environment.ductenv.v2.env-bc6h.irr-rgba16f.prefilter-bc6h");
-    nlohmann::ordered_json metadata{
-        {"tool", "duct_asset_importer --import-environment"},
-        {"baker_version", "ductenv-cpu-ibl-v3"},
-        {"input", inputName},
-        {"input_sha256", inputHash},
-        {"output", outputName},
-        {"output_sha256", core::FormatSha256Hex(core::Sha256(encoded))},
-        {"format",
-         {{"magic", "DENV"},
-          {"version", 2},
-          {"payload_layout", "face-major mip chains"},
-          {"segment_formats",
-           {{"env", "BC6H_UF16"}, {"irradiance", "RGBA16F"}, {"prefilter", "BC6H_UF16"}}}}},
-        {"parameters",
-         {{"env_size", parameters.envSize},
-          {"env_mips", compressed.Unwrap().GetEnvCubemapMipLevels()},
-          {"irradiance_size", parameters.irradianceSize},
-          {"irradiance_samples", parameters.irradianceSamples},
-          {"prefilter_size", parameters.prefilterSize},
-          {"prefilter_mips", compressed.Unwrap().GetPrefilterMipLevels()},
-          {"prefilter_samples", parameters.prefilterSamples}}},
-        {"encoder_profile", profile}};
-    // Keep supplied source attribution only when it still describes the identical HDR input.
-    if (previousMetadata.contains("input_sha256") && previousMetadata["input_sha256"] == inputHash)
-        for (const auto key : {"source_url", "source_license"})
-            if (previousMetadata.contains(key) && previousMetadata[key].is_string())
-                metadata[key] = previousMetadata[key];
-    const auto metadataText = metadata.dump(2) + "\n";
     DUCT_TRY(io::WriteBinaryFileAtomic(destination, encoded));
-    DUCT_TRY(io::WriteTextFileAtomic(metadataPath, metadataText));
+    DUCT_TRY(asset_manifest_io::WriteEnvironmentMetadata(
+        metadataPath,
+        {.input = inputName,
+         .inputSha256 = inputHash,
+         .output = outputName,
+         .outputSha256 = core::FormatSha256Hex(core::Sha256(encoded)),
+         .encoderProfile = profile,
+         .envSize = parameters.envSize,
+         .envMips = compressed.Unwrap().GetEnvCubemapMipLevels(),
+         .irradianceSize = parameters.irradianceSize,
+         .irradianceSamples = parameters.irradianceSamples,
+         .prefilterSize = parameters.prefilterSize,
+         .prefilterMips = compressed.Unwrap().GetPrefilterMipLevels(),
+         .prefilterSamples = parameters.prefilterSamples},
+        attribution));
     return Result<EnvironmentImportReport>::Ok({.encoderProfile = profile,
                                                 .hdrReadSeconds = readSeconds,
                                                 .convolutionSeconds = convolutionSeconds,

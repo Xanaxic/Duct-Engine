@@ -117,8 +117,8 @@ Current behavior:
   the GLB binary chunk is not subject to that JSON budget. Multiple GLB JSON chunks are rejected
   so preflight and Assimp cannot select different graphs. This protects Assimp's recursive
   import independently of Duct scene hierarchy depth. glTF JSON preflight remains private to
-  `duct_asset_manifest_io`; the importer additionally uses private nlohmann only for environment
-  provenance metadata, not for a second glTF parser.
+  `duct_asset_manifest_io`; environment provenance sidecar JSON parsing/writing also belongs there.
+  The importer passes typed metadata and does not include or directly link nlohmann-json.
 - External texture URIs for the albedo, normal, metallic-roughness, and emissive roles are
   resolved relative to the input glTF directory after strict percent-decoding and traversal checks.
   Embedded GLB texture references such as `*0` are supported through importer-owned payloads for
@@ -143,7 +143,9 @@ probe identities. The CLI fixes env=1024/11 mips, irradiance=32/128 samples, pre
 samples. `duct_texture_codec` encodes env/prefilter as BC6H UF16; irradiance stays FP16. Only a
 complete validated result is serialized as DENV2 and atomically replaces the output; its meta
 records source/output hashes, parameters, formats and encoder profile. Source attribution is
-preserved from existing metadata only for the same HDR input digest. No Python environment
+preserved from existing metadata only for the same HDR input digest. `duct_asset_manifest_io` owns
+sidecar JSON IO; `duct_render_assets/environment/` is the importer's only permitted rendering
+include subtree because the module is pure CPU data preparation using core/resource/jobs. No Python environment
 generator, intermediate export manifest, additional executable or editor UI is involved. Engine
 code depends on neither stb HDR decoding nor the tools-side codec.
 

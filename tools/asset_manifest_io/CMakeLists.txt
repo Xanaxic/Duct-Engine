@@ -1,6 +1,8 @@
 add_library(duct_asset_manifest_io STATIC
     asset_manifest_json.h
     asset_manifest_json.cpp
+    environment_metadata.h
+    environment_metadata.cpp
     asset_manifest_load_mount.cpp
     gltf_source_description.h
     gltf_source_description.cpp
@@ -39,6 +41,8 @@ duct_set_target_warnings(duct_asset_manifest_io)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     asset_manifest_json.h
     asset_manifest_json.cpp
+    environment_metadata.h
+    environment_metadata.cpp
     asset_manifest_load_mount.cpp
     gltf_source_description.h
     gltf_source_description.cpp

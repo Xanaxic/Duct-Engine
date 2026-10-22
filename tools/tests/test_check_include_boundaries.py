@@ -299,3 +299,31 @@ def test_lifecycle_fault_seams_authorize_only_exact_test_header_pairs(tmp_path: 
     other_header = _write_source_with_include(
         tmp_path, source, '"engine/rendering/vulkan/vk_resource_manager.h"')
     assert module.check_file(other_header, tmp_path)
+
+
+def test_importer_allows_only_cpu_environment_render_assets(tmp_path: Path) -> None:
+    module = _load_module()
+    for header in ("environment_convolution.h", "cube_radiance.h", "cube_prefilter.h"):
+        source = _write_source_with_include(
+            tmp_path, "tools/asset_importer/environment.cpp",
+            f'"engine/rendering/render_assets/environment/{header}"',
+        )
+        assert module.check_file(source, tmp_path) == []
+
+    for header in (
+        "render_assets/material/standard_pbr_material.h",
+        "render_assets/environment_extra/extension.h",
+        "rhi/rhi_device.h", "gpu_runtime/gpu_runtime.h", "render_runtime/hdr_cube_capture.h",
+    ):
+        source = _write_source_with_include(
+            tmp_path, "tools/asset_importer/environment.cpp", f'"engine/rendering/{header}"',
+        )
+        assert module.check_file(source, tmp_path), header
+
+
+def test_importer_still_rejects_json(tmp_path: Path) -> None:
+    module = _load_module()
+    source = _write_source_with_include(
+        tmp_path, "tools/asset_importer/environment.cpp", "<nlohmann/json.hpp>",
+    )
+    assert module.check_file(source, tmp_path)

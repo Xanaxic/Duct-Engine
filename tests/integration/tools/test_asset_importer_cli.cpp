@@ -257,6 +257,39 @@ TEST_F(AssetImporterCli, HdrImportConvolvesAndPublishesCompleteRepeatBytes) {
     EXPECT_EQ(ReadBinaryFile(output), first);
     EXPECT_NE(compress(input), 0);
     EXPECT_EQ(ReadBinaryFile(input), source);
+    auto metadata = output;
+    metadata += ".meta.json";
+    const auto metadataBytes = ReadBinaryFile(metadata);
+    auto metadataText =
+        std::string(reinterpret_cast<const char*>(metadataBytes.data()), metadataBytes.size());
+    EXPECT_NE(metadataText.find("\"env_mips\": 3"), std::string::npos);
+    EXPECT_NE(metadataText.find("\"encoder_profile\":"), std::string::npos);
+    // Matching HDR provenance retains attribution through the relocated sidecar IO.
+    metadataText.insert(
+        metadataText.rfind('}'),
+        ", \"source_url\": \"https://example.com/hdr\", \"source_license\": \"CC0\"");
+    {
+        std::ofstream file(metadata);
+        file << metadataText;
+    }
+    ASSERT_EQ(compress(output), 0);
+    const auto attributedBytes = ReadBinaryFile(metadata);
+    const std::string attributed(reinterpret_cast<const char*>(attributedBytes.data()),
+                                 attributedBytes.size());
+    EXPECT_NE(attributed.find("https://example.com/hdr"), std::string::npos);
+    EXPECT_NE(attributed.find("CC0"), std::string::npos);
+    EXPECT_EQ(ReadBinaryFile(output), first);
+    // Corrupt sidecars fail before replacing an already published environment.
+    {
+        std::ofstream file(metadata);
+        file << "not JSON";
+    }
+    EXPECT_NE(compress(output), 0);
+    EXPECT_EQ(ReadBinaryFile(output), first);
+    {
+        std::ofstream file(metadata);
+        file << attributed;
+    }
     // A failed decode must not overwrite the last complete output.
     {
         std::ofstream file(input, std::ios::binary);
@@ -268,8 +301,6 @@ TEST_F(AssetImporterCli, HdrImportConvolvesAndPublishesCompleteRepeatBytes) {
                                                    "--output", output.string()}),
               0);
     EXPECT_EQ(ReadBinaryFile(output), first);
-    auto metadata = output;
-    metadata += ".meta.json";
     EXPECT_TRUE(std::filesystem::is_regular_file(metadata));
 }
 

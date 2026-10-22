@@ -593,12 +593,13 @@ RULES: List[Rule] = [
         "scene unit tests must not include rendering, platform, application, SDL, Vulkan, or EnTT headers",
     ),
     # Asset importer tools must not pull in runtime/rendering/SDL/Vulkan/ECS/Scene/Application
+    # duct_render_assets depends only on core/resource/jobs; environment/ is pure CPU data preparation.
     (
         "tools/asset_importer/**",
         [
             r"<vulkan/",
             r'"vulkan/',
-            r'"engine/rendering/',
+            r'"engine/rendering/(?!render_assets/environment/)',
             r'"engine/platform/',
             r'"engine/ecs/',
             r'"engine/scene/',
@@ -607,7 +608,7 @@ RULES: List[Rule] = [
             r"<SDL3/",
             r'"SDL3/',
         ],
-        "tools/asset_importer must not include rendering, platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
+        "tools/asset_importer must not include rendering (except render_assets/environment/), platform, ECS, Scene, Serialization, Application, SDL, or Vulkan headers",
     ),
     # stb_image.h stays private to explicitly registered owners:
     # tools/asset_importer for offline texture import and duct_imgui_backend for
