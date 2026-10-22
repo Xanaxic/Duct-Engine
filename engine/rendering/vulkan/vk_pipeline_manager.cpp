@@ -413,7 +413,8 @@ void PipelineManager::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
     }
 
     auto& entry = pipelines_[handle.index];
-    if (entry.generation != handle.generation) {
+    if (entry.generation != handle.generation ||
+        !std::holds_alternative<GraphicsPipeline>(entry.pipeline)) {
         return;
     }
 
@@ -444,12 +445,102 @@ auto PipelineManager::GetGraphicsPipeline(PipelineHandle handle)
             duct::ErrorSubsystem::Rendering);
     }
     auto& entry = pipelines_[handle.index];
-    if (entry.generation != handle.generation || !entry.pipeline.IsValid()) {
+    if (entry.generation != handle.generation ||
+        !std::holds_alternative<GraphicsPipeline>(entry.pipeline) ||
+        !std::get<GraphicsPipeline>(entry.pipeline).IsValid()) {
         return Result<std::reference_wrapper<GraphicsPipeline>>::Err(
             ErrorCode::InvalidData, "Graphics pipeline handle is stale or destroyed",
             duct::ErrorSubsystem::Rendering);
     }
-    return Result<std::reference_wrapper<GraphicsPipeline>>::Ok(std::ref(entry.pipeline));
+    return Result<std::reference_wrapper<GraphicsPipeline>>::Ok(
+        std::ref(std::get<GraphicsPipeline>(entry.pipeline)));
+}
+
+auto PipelineManager::CreateComputePipeline(const ComputePipelineDesc& desc)
+    -> Result<PipelineHandle> {
+    if (device_ == VK_NULL_HANDLE) {
+        return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                           ErrorSubsystem::Rendering);
+    }
+    if (IsDeviceLost()) {
+        return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
+                                           DeviceLostMessage("CreateComputePipeline"),
+                                           ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY(rhi::Validate(desc));
+    DUCT_TRY_ASSIGN(auto shader, GetShaderModule(desc.computeShader));
+    DUCT_TRY_ASSIGN(auto layout, GetPipelineLayout(desc.pipelineLayout));
+    if (shader.get().GetStage() != VK_SHADER_STAGE_COMPUTE_BIT) {
+        return Result<PipelineHandle>::Err(ErrorCode::InvalidData,
+                                           "CreateComputePipeline: shader stage must be Compute",
+                                           ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto pipeline,
+                    ComputePipeline::Create(
+                        device_, shader.get().GetVkShaderModule(), shader.get().GetEntryPoint(),
+                        layout.get().GetVkPipelineLayout(), desc.pipelineLayout, desc.debugName));
+    std::uint32_t index = 0;
+    std::uint32_t generation = 0;
+    if (!freePipelineIndices_.empty()) {
+        index = freePipelineIndices_.back();
+        freePipelineIndices_.pop_back();
+        generation = ++pipelines_[index].generation;
+        pipelines_[index].pipeline = std::move(pipeline);
+    } else {
+        index = static_cast<std::uint32_t>(pipelines_.size());
+        pipelines_.push_back({std::move(pipeline), generation});
+    }
+
+    return Result<PipelineHandle>::Ok(PipelineHandle(index, generation));
+}
+
+void PipelineManager::DestroyComputePipeline(PipelineHandle handle) noexcept {
+    if (!handle.IsValid() || handle.index >= pipelines_.size()) {
+        return;
+    }
+
+    auto& entry = pipelines_[handle.index];
+    if (entry.generation != handle.generation ||
+        !std::holds_alternative<ComputePipeline>(entry.pipeline)) {
+        return;
+    }
+
+    entry.pipeline = ComputePipeline{};
+    ++entry.generation;
+    freePipelineIndices_.push_back(handle.index);
+}
+
+auto PipelineManager::GetComputePipeline(PipelineHandle handle)
+    -> Result<std::reference_wrapper<ComputePipeline>> {
+    if (device_ == VK_NULL_HANDLE) {
+        return Result<std::reference_wrapper<ComputePipeline>>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
+    }
+    if (!handle.IsValid()) {
+        return Result<std::reference_wrapper<ComputePipeline>>::Err(
+            ErrorCode::InvalidData, "Invalid compute pipeline handle",
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (IsDeviceLost()) {
+        return Result<std::reference_wrapper<ComputePipeline>>::Err(
+            ErrorCode::DeviceLost, DeviceLostMessage("GetComputePipeline"),
+            duct::ErrorSubsystem::Rendering);
+    }
+    if (handle.index >= pipelines_.size()) {
+        return Result<std::reference_wrapper<ComputePipeline>>::Err(
+            ErrorCode::InvalidData, "Compute pipeline handle index is out of range",
+            duct::ErrorSubsystem::Rendering);
+    }
+    auto& entry = pipelines_[handle.index];
+    if (entry.generation != handle.generation ||
+        !std::holds_alternative<ComputePipeline>(entry.pipeline) ||
+        !std::get<ComputePipeline>(entry.pipeline).IsValid()) {
+        return Result<std::reference_wrapper<ComputePipeline>>::Err(
+            ErrorCode::InvalidData, "Compute pipeline handle is stale or destroyed",
+            duct::ErrorSubsystem::Rendering);
+    }
+    return Result<std::reference_wrapper<ComputePipeline>>::Ok(
+        std::ref(std::get<ComputePipeline>(entry.pipeline)));
 }
 
 auto PipelineManager::ValidateCallbacks() const -> Result<void> {

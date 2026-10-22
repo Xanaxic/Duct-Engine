@@ -2,6 +2,7 @@ find_package(Python3 QUIET COMPONENTS Interpreter)
 find_program(DUCT_GLSLANG_VALIDATOR glslangValidator)
 find_program(DUCT_SPIRV_VAL spirv-val)
 find_program(DUCT_SPIRV_DIS spirv-dis)
+find_package(directx-dxc CONFIG QUIET)
 
 set(DUCT_SHADER_VALIDATION_MISSING_TOOLS)
 if(NOT Python3_Interpreter_FOUND)
@@ -15,6 +16,9 @@ if(NOT DUCT_SPIRV_VAL)
 endif()
 if(NOT DUCT_SPIRV_DIS)
     list(APPEND DUCT_SHADER_VALIDATION_MISSING_TOOLS "spirv-dis")
+endif()
+if(NOT DIRECTX_DXC_TOOL OR NOT EXISTS "${DIRECTX_DXC_TOOL}")
+    list(APPEND DUCT_SHADER_VALIDATION_MISSING_TOOLS "vcpkg directx-dxc")
 endif()
 
 if(DUCT_SHADER_VALIDATION_MISSING_TOOLS)
@@ -52,7 +56,8 @@ else()
         --build-dir ${CMAKE_BINARY_DIR}/shader-validation
         --glslang ${DUCT_GLSLANG_VALIDATOR}
         --spirv-val ${DUCT_SPIRV_VAL}
-        --spirv-dis ${DUCT_SPIRV_DIS})
+        --spirv-dis ${DUCT_SPIRV_DIS}
+        --dxc ${DIRECTX_DXC_TOOL})
 
     add_custom_target(duct_validate_shaders
         COMMAND ${DUCT_SHADER_VALIDATION_COMMAND}

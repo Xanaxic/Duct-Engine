@@ -514,6 +514,27 @@ class CommandList {
     // Bind a graphics pipeline.
     virtual auto SetPipeline(PipelineHandle pipeline) -> Result<void> = 0;
 
+    // Compute records on the existing graphics queue, outside rendering scopes.
+    virtual auto SetComputePipeline(PipelineHandle) -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidState, "Compute pipeline binding unsupported",
+                                 ErrorSubsystem::Rendering);
+    }
+    virtual auto SetComputeBindGroup(std::uint32_t, PipelineHandle, BindGroupHandle)
+        -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidState, "Compute bind group binding unsupported",
+                                 ErrorSubsystem::Rendering);
+    }
+    virtual auto Dispatch(std::uint32_t, std::uint32_t, std::uint32_t) -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidState, "Compute dispatch unsupported",
+                                 ErrorSubsystem::Rendering);
+    }
+    // Records only. FrameGraph owns CopySrc/CopyDst transitions and resource lifetimes.
+    virtual auto CopyBufferRegion(BufferHandle, std::uint64_t, BufferHandle, std::uint64_t,
+                                  std::uint64_t) -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidState, "Buffer region copy unsupported",
+                                 ErrorSubsystem::Rendering);
+    }
+
     // Set the viewport.
     virtual auto SetViewport(const Viewport& viewport) -> Result<void> = 0;
 

@@ -216,6 +216,12 @@ class CommandList final : public rhi::CommandList {
     auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst, std::uint32_t rowPitch)
         -> Result<void> override;
     auto SetPipeline(PipelineHandle pipeline) -> Result<void> override;
+    auto SetComputePipeline(PipelineHandle pipeline) -> Result<void> override;
+    auto SetComputeBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                             BindGroupHandle bindGroup) -> Result<void> override;
+    auto Dispatch(std::uint32_t x, std::uint32_t y, std::uint32_t z) -> Result<void> override;
+    auto CopyBufferRegion(BufferHandle src, std::uint64_t srcOffset, BufferHandle dst,
+                          std::uint64_t dstOffset, std::uint64_t size) -> Result<void> override;
     auto SetViewport(const Viewport& viewport) -> Result<void> override;
     auto SetScissor(const ScissorRect& rect) -> Result<void> override;
     auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> override;
@@ -274,6 +280,7 @@ class CommandList final : public rhi::CommandList {
     VkFormat activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     bool boundPipelineWritesDepth_ = false;
     bool hasBoundGraphicsPipeline_ = false;
+    PipelineHandle computeLayout_{};
     VkFormat boundPipelineColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     bool isRecording_ = false;

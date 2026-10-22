@@ -10,6 +10,25 @@
 
 namespace duct::rhi {
 
+[[nodiscard]] inline auto ValidateBufferRegionCopy(BufferHandle src, const BufferInfo& source,
+                                                   std::uint64_t srcOffset, BufferHandle dst,
+                                                   const BufferInfo& destination,
+                                                   std::uint64_t dstOffset, std::uint64_t size)
+    -> Result<void> {
+    if (!HasAnyFlag(source.usage, BufferUsage::TransferSrc) ||
+        !HasAnyFlag(destination.usage, BufferUsage::TransferDst) || size == 0 ||
+        srcOffset % 4 != 0 || dstOffset % 4 != 0 || size % 4 != 0 || srcOffset > source.size ||
+        size > source.size - srcOffset || dstOffset > destination.size ||
+        size > destination.size - dstOffset || source.memoryUsage == MemoryUsage::GpuToCpu ||
+        destination.memoryUsage == MemoryUsage::CpuToGpu ||
+        (src == dst && srcOffset < dstOffset + size && dstOffset < srcOffset + size)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyBufferRegion: invalid usage, memory, alignment or range",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
 [[nodiscard]] inline auto
 ValidateTextureReadback(const TextureInfo& source, const BufferInfo& destination,
                         std::uint32_t rowPitch, std::uint64_t pitchAlignment)

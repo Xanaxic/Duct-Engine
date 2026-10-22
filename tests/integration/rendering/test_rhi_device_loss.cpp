@@ -153,6 +153,10 @@ TEST_F(RhiDeviceLoss, CreateEntriesReportDeviceLossBeforeInvalidDescription) {
     backend::DeviceTestAccess::LoseTracking(BackendDevice());
     ASSERT_TRUE(device_->IsDeviceLost());
 
+    auto rejectedCompute = device_->CreateComputePipeline(rhi::ComputePipelineDesc{});
+    ASSERT_TRUE(rejectedCompute.IsErr());
+    EXPECT_EQ(rejectedCompute.GetError().Code(), ErrorCode::DeviceLost);
+
     rhi::SamplerDesc invalidSampler;
     invalidSampler.minFilter = static_cast<rhi::FilterMode>(255);
     auto rejectedSampler = device_->CreateSampler(invalidSampler);

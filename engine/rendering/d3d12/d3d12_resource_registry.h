@@ -210,6 +210,16 @@ struct GraphicsPipelineRecord {
     GraphicsPipeline pipeline{};
 };
 
+struct ComputePipelineRecord {
+    std::uint32_t generation = 3;
+    RegistryRecordState state = RegistryRecordState::Free;
+    GpuProgressValue retireProgress{};
+    GpuProgressValue lastUseProgress{};
+    std::string debugName;
+    PipelineHandle pipelineLayout{};
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
+};
+
 struct AccelerationStructureRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
@@ -393,9 +403,11 @@ struct ResourceRegistries {
     HandleRegistry<BindGroupLayoutHandle, BindGroupLayoutRecord> bindGroupLayouts{
         "BindGroupLayout"};
     HandleRegistry<BindGroupHandle, BindGroupRecord> bindGroups{"BindGroup"};
-    HandleRegistry<PipelineHandle, PipelineLayoutRecord> pipelineLayouts{"PipelineLayout", 1, 2};
+    // PipelineHandle is shared; generation residues separate layout, graphics and compute.
+    HandleRegistry<PipelineHandle, PipelineLayoutRecord> pipelineLayouts{"PipelineLayout", 1, 4};
     HandleRegistry<PipelineHandle, GraphicsPipelineRecord> graphicsPipelines{"GraphicsPipeline", 2,
-                                                                             2};
+                                                                             4};
+    HandleRegistry<PipelineHandle, ComputePipelineRecord> computePipelines{"ComputePipeline", 3, 4};
     HandleRegistry<AccelerationStructureHandle, AccelerationStructureRecord> accelerationStructures{
         "AccelerationStructure"};
 };

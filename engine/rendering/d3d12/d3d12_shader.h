@@ -16,6 +16,7 @@ namespace duct::rhi::d3d12 {
 enum class ShaderResourceKind : std::uint8_t {
     ConstantBuffer,
     TextureSrv,
+    StorageBuffer,
     Sampler,
 };
 

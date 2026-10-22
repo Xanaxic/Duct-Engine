@@ -27,6 +27,21 @@ struct PipelineLayoutDesc {
     const char* debugName = nullptr;
 };
 
+struct ComputePipelineDesc {
+    ShaderHandle computeShader{};
+    PipelineHandle pipelineLayout{};
+    const char* debugName = nullptr;
+};
+
+[[nodiscard]] inline auto Validate(const ComputePipelineDesc& desc) -> Result<void> {
+    if (!desc.computeShader.IsValid() || !desc.pipelineLayout.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ComputePipelineDesc: shader and layout handles must be valid",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
 struct VertexAttributeDesc {
     std::uint32_t location = 0;
     VertexFormat format = VertexFormat::Undefined;

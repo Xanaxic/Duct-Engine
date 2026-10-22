@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "rhi_handles.h"
+#include "rhi_resource_desc.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,7 @@ namespace duct::rhi {
 enum class BindingType : std::uint8_t {
     UniformBuffer,
     CombinedImageSampler,
+    StorageBuffer,
 };
 
 enum class ShaderStageMask : std::uint32_t {
@@ -53,7 +55,25 @@ struct BufferBinding {
     BufferHandle buffer;
     std::uint64_t offset = 0;
     std::uint64_t range = 0;
+    // StorageBuffer is a read/write structured buffer; stride is its element size in bytes.
+    std::uint32_t stride = 0;
 };
+
+[[nodiscard]] inline auto ValidateStorageBinding(const BufferBinding& binding,
+                                                 const BufferInfo& info) -> Result<void> {
+    if (!HasAnyFlag(info.usage, BufferUsage::Storage) || info.memoryUsage != MemoryUsage::GpuOnly ||
+        binding.stride == 0 || binding.stride > 2048 || binding.stride % 4 != 0 ||
+        binding.offset % binding.stride != 0 || binding.range == 0 ||
+        binding.range % binding.stride != 0 || binding.offset > info.size ||
+        binding.range > info.size - binding.offset ||
+        binding.range / binding.stride > (std::numeric_limits<std::uint32_t>::max)()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "StorageBuffer: requires GPU-only Storage usage and an in-bounds "
+                                 "structured range (4-byte aligned stride, at most 2048 bytes)",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
 
 struct CombinedImageSamplerBinding {
     TextureHandle texture;
@@ -76,11 +96,17 @@ struct BindGroupWrite {
     switch (desc.type) {
     case BindingType::UniformBuffer:
     case BindingType::CombinedImageSampler:
+    case BindingType::StorageBuffer:
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BindGroupLayoutEntry: unsupported binding type",
                                  duct::ErrorSubsystem::Rendering);
+    }
+    if (desc.type == BindingType::StorageBuffer && desc.stages != ShaderStageMask::Compute) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "StorageBuffer: only the Compute stage is supported",
+                                 ErrorSubsystem::Rendering);
     }
     if (desc.count == 0) {
         return Result<void>::Err(ErrorCode::InvalidData, "BindGroupLayoutEntry: count must be > 0",
@@ -120,8 +146,7 @@ struct BindGroupWrite {
                                          "BindGroupLayoutDesc: duplicate binding",
                                          duct::ErrorSubsystem::Rendering);
             }
-            // UniformBuffer occupies b registers; CombinedImageSampler occupies both t and s.
-            // These are the only supported types, so equal types share register namespaces.
+            // UniformBuffer uses b, CombinedImageSampler uses t/s, StorageBuffer uses u.
             const bool sameNamespace = first.type == second.type;
             // D3D12 maps an exact Vertex/Fragment mask to VERTEX/PIXEL; all other masks map
             // to ALL. Disjoint RHI masks (e.g. Vertex|Fragment and Compute) can still conflict.

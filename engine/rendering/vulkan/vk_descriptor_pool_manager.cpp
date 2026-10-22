@@ -86,6 +86,12 @@ auto ValidateDescriptorPoolBudget(const DescriptorPoolBudget& budget) -> Result<
             "VulkanDescriptorPoolBudget.combinedImageSamplersPerPool must be greater than 0",
             duct::ErrorSubsystem::Rendering);
     }
+    if (budget.storageBuffersPerPool == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "VulkanDescriptorPoolBudget.storageBuffersPerPool must be greater than 0",
+            ErrorSubsystem::Rendering);
+    }
     return Result<void>::Ok();
 }
 
@@ -94,7 +100,8 @@ auto FormatDescriptorPoolBudget(const DescriptorPoolBudget& budget, std::uint32_
     return "pools=" + std::to_string(livePoolCount) + "/" + std::to_string(budget.maxPools) +
            ", setsPerPool=" + std::to_string(budget.setsPerPool) +
            ", uniformBuffersPerPool=" + std::to_string(budget.uniformBuffersPerPool) +
-           ", combinedImageSamplersPerPool=" + std::to_string(budget.combinedImageSamplersPerPool);
+           ", combinedImageSamplersPerPool=" + std::to_string(budget.combinedImageSamplersPerPool) +
+           ", storageBuffersPerPool=" + std::to_string(budget.storageBuffersPerPool);
 }
 
 auto BindlessTableKindName(BindlessTableKind kind) noexcept -> const char* {
@@ -270,11 +277,13 @@ void DescriptorPoolManager::Destroy() noexcept {
 }
 
 auto DescriptorPoolManager::CreatePool() -> Result<void> {
-    std::array<VkDescriptorPoolSize, 2> poolSizes{};
+    std::array<VkDescriptorPoolSize, 3> poolSizes{};
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     poolSizes[0].descriptorCount = budget_.uniformBuffersPerPool;
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     poolSizes[1].descriptorCount = budget_.combinedImageSamplersPerPool;
+    poolSizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    poolSizes[2].descriptorCount = budget_.storageBuffersPerPool;
 
     VkDescriptorPoolCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;

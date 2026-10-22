@@ -229,3 +229,36 @@ def test_manifest_requires_standard_pbr_material_sampler_slots(tmp_path):
 
     assert len(issues) == 1
     assert "missing required Material sampled slot 4" in issues[0]
+
+
+def test_compute_manifest_uses_hlsl_and_rejects_resource_name_drift(tmp_path):
+    validator = load_validator_module()
+    spirv = bytes([0x03, 0x02, 0x23, 0x07])
+    (tmp_path / "storage.comp.spv").write_bytes(spirv)
+    (tmp_path / "storage.comp.hlsl").write_text(
+        "[[vk::binding(0, 0)]] RWStructuredBuffer<uint4> outputValues : register(u0);\n"
+        "[[vk::push_constant]] ConstantBuffer<Parameters> parameters : register(b0, space1);\n",
+        encoding="utf-8")
+    write_package(tmp_path,
+        [package_row("storage", "default", "compute", "spirv", "storage.comp.spv", sha256_of(spirv))],
+        resource_rows=["resource|storage|default|compute|Frame|outputValues|0|storage_buffer|compute"],
+        push_rows=["push|storage|default|compute|parameters|compute|0|16"])
+    issues = []
+    validator.ValidateShaderPackageManifest(tmp_path, issues)
+    assert issues == []
+    manifest = tmp_path / "shader_packages.ductshader"
+    manifest.write_text(manifest.read_text().replace("|outputValues|", "|wrongName|"))
+    validator.ValidateShaderPackageManifest(tmp_path, issues)
+    assert len(issues) == 1
+    assert "outputValues" in issues[0]
+
+
+def test_dxil_comparison_ignores_only_host_compiler_identity_and_container_hash():
+    validator = load_validator_module()
+    windows = ('; shader hash: 0123\n%v = add i32 %a, 1\n'
+               '!llvm.ident = !{!0}\n!0 = !{!"dxcoob 1.9.2602.24 (d355aa836)"}\n'
+               '!1 = !{!"outputValues"}\n')
+    linux = windows.replace('0123', '4567').replace('dxcoob 1.9.2602.24', 'dxc(private) 1.9.0.5191')
+    assert validator.NormalizeDxilDisassembly(windows) == validator.NormalizeDxilDisassembly(linux)
+    assert validator.NormalizeDxilDisassembly(windows) != validator.NormalizeDxilDisassembly(linux.replace('add i32', 'sub i32'))
+    assert validator.NormalizeDxilDisassembly(windows) != validator.NormalizeDxilDisassembly(linux.replace('outputValues', 'wrongBinding'))

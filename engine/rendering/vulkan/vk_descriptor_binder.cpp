@@ -16,6 +16,8 @@ namespace {
 
 [[nodiscard]] auto ToVkWriteDescriptorType(BindingType type) -> Result<VkDescriptorType> {
     switch (type) {
+    case BindingType::StorageBuffer:
+        return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     case BindingType::UniformBuffer:
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
     case BindingType::CombinedImageSampler:
@@ -48,6 +50,8 @@ auto DescriptorBinder::Init(DescriptorBinderInitInfo info) -> Result<void> {
     device_ = info.device;
     uniformBufferOffsetAlignment_ = info.uniformBufferOffsetAlignment;
     maxUniformBufferRange_ = info.maxUniformBufferRange;
+    storageBufferOffsetAlignment_ = info.storageBufferOffsetAlignment;
+    maxStorageBufferRange_ = info.maxStorageBufferRange;
     callbacks_ = std::move(info.callbacks);
 
     if (device_ == VK_NULL_HANDLE || uniformBufferOffsetAlignment_ == 0 ||
@@ -327,6 +331,22 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
         vkWrite.descriptorType = descriptorTypeResult.Unwrap();
 
         switch (bindingEntry->type) {
+        case BindingType::StorageBuffer: {
+            DUCT_TRY_ASSIGN(auto buffer, callbacks_.getBuffer(write.buffer.buffer));
+            DUCT_TRY_ASSIGN(auto info, callbacks_.getBufferInfo(write.buffer.buffer));
+            DUCT_TRY(ValidateStorageBinding(write.buffer, info));
+            if (write.buffer.offset % storageBufferOffsetAlignment_ != 0 ||
+                write.buffer.range > maxStorageBufferRange_) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "StorageBuffer: offset or range violates Vulkan device limits",
+                    ErrorSubsystem::Rendering);
+            }
+            bufferInfos.push_back(
+                {buffer.get().GetVkBuffer(), write.buffer.offset, write.buffer.range});
+            vkWrite.pBufferInfo = &bufferInfos.back();
+            break;
+        }
         case BindingType::UniformBuffer: {
             auto bufferResult = callbacks_.getBuffer(write.buffer.buffer);
             if (bufferResult.IsErr()) {

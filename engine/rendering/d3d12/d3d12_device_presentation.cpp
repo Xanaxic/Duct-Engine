@@ -287,6 +287,18 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
         }
         recordResult.Unwrap().get().lastUseProgress = submittedProgress;
     }
+    for (PipelineHandle pipeline : d3d12CommandList->UsedComputePipelines()) {
+        auto recordResult =
+            impl_->registries_.computePipelines.Lookup(pipeline, "SubmitAndPresent pipeline");
+        if (recordResult.IsErr()) {
+            return finishUntrackable(
+                "D3D12 submitted command list compute pipeline lifetime tracking failed",
+                std::move(recordResult)
+                    .TakeError()
+                    .WithContext("tracking submitted D3D12 compute pipeline lifetime"));
+        }
+        recordResult.Unwrap().get().lastUseProgress = submittedProgress;
+    }
     for (BindGroupHandle bindGroup : d3d12CommandList->UsedBindGroups()) {
         auto recordResult = impl_->registries_.bindGroups.Lookup(bindGroup, "SubmitAndPresent");
         if (recordResult.IsErr()) {

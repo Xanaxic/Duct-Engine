@@ -62,6 +62,8 @@ struct DescriptorBinderInitInfo {
     VkDevice device = VK_NULL_HANDLE;
     VkDeviceSize uniformBufferOffsetAlignment = 1;
     VkDeviceSize maxUniformBufferRange = 0;
+    VkDeviceSize storageBufferOffsetAlignment = 1;
+    VkDeviceSize maxStorageBufferRange = 0;
     DescriptorBinderCallbacks callbacks;
 };
 
@@ -122,6 +124,8 @@ class DescriptorBinder {
     VkDevice device_ = VK_NULL_HANDLE;
     VkDeviceSize uniformBufferOffsetAlignment_ = 1;
     VkDeviceSize maxUniformBufferRange_ = 0;
+    VkDeviceSize storageBufferOffsetAlignment_ = 1;
+    VkDeviceSize maxStorageBufferRange_ = 0;
     DescriptorBinderCallbacks callbacks_{};
     std::vector<DescriptorLayoutEntry> bindGroupLayouts_;
     std::vector<std::uint32_t> freeDescriptorLayoutIndices_;

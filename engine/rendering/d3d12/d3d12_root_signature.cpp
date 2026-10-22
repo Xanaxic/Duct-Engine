@@ -27,6 +27,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     switch (kind) {
     case RootDescriptorTableKind::Cbv:
         return D3D12_DESCRIPTOR_RANGE_TYPE_CBV;
+    case RootDescriptorTableKind::Uav:
+        return D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
     case RootDescriptorTableKind::Srv:
         return D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     case RootDescriptorTableKind::Sampler:
@@ -47,6 +49,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
 
 [[nodiscard]] auto ExpectedBindingType(ShaderResourceKind kind) -> Result<BindingType> {
     switch (kind) {
+    case ShaderResourceKind::StorageBuffer:
+        return Result<BindingType>::Ok(BindingType::StorageBuffer);
     case ShaderResourceKind::ConstantBuffer:
         return Result<BindingType>::Ok(BindingType::UniformBuffer);
     case ShaderResourceKind::TextureSrv:
@@ -60,6 +64,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
 
 [[nodiscard]] auto ShaderResourceKindName(ShaderResourceKind kind) noexcept -> std::string_view {
     switch (kind) {
+    case ShaderResourceKind::StorageBuffer:
+        return "storage-buffer";
     case ShaderResourceKind::ConstantBuffer:
         return "constant-buffer";
     case ShaderResourceKind::TextureSrv:
@@ -100,6 +106,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
 [[nodiscard]] auto TableKindForResource(ShaderResourceKind kind)
     -> Result<RootDescriptorTableKind> {
     switch (kind) {
+    case ShaderResourceKind::StorageBuffer:
+        return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Uav);
     case ShaderResourceKind::ConstantBuffer:
         return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Cbv);
     case ShaderResourceKind::TextureSrv:
@@ -287,6 +295,9 @@ auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignatu
     for (std::uint32_t groupIndex = 0; groupIndex < desc.bindGroupLayouts.size(); ++groupIndex) {
         for (const BindGroupLayoutEntry& entry : desc.bindGroupLayouts[groupIndex].bindings) {
             switch (entry.type) {
+            case BindingType::StorageBuffer:
+                AppendTable(plan, RootDescriptorTableKind::Uav, groupIndex, entry);
+                break;
             case BindingType::UniformBuffer:
                 AppendTable(plan, RootDescriptorTableKind::Cbv, groupIndex, entry);
                 break;

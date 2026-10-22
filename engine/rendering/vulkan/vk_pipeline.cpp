@@ -331,4 +331,50 @@ void GraphicsPipeline::Destroy() noexcept {
     depthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
 }
 
+ComputePipeline::~ComputePipeline() {
+    if (pipeline_ != VK_NULL_HANDLE) {
+        vkDestroyPipeline(device_, pipeline_, nullptr);
+    }
+}
+
+ComputePipeline::ComputePipeline(ComputePipeline&& other) noexcept
+    : device_(other.device_), pipeline_(std::exchange(other.pipeline_, VK_NULL_HANDLE)),
+      layout_(other.layout_) {}
+
+auto ComputePipeline::operator=(ComputePipeline&& other) noexcept -> ComputePipeline& {
+    if (this != &other) {
+        if (pipeline_ != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device_, pipeline_, nullptr);
+        }
+        device_ = other.device_;
+        pipeline_ = std::exchange(other.pipeline_, VK_NULL_HANDLE);
+        layout_ = other.layout_;
+    }
+    return *this;
+}
+
+auto ComputePipeline::Create(VkDevice device, VkShaderModule shader, const char* entryPoint,
+                             VkPipelineLayout layout, PipelineHandle layoutHandle,
+                             const char* debugName) -> Result<ComputePipeline> {
+    VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    info.stage.module = shader;
+    info.stage.pName = entryPoint;
+    info.layout = layout;
+    ComputePipeline pipeline;
+    pipeline.device_ = device;
+    const auto result =
+        vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline.pipeline_);
+    if (result != VK_SUCCESS) {
+        return Result<ComputePipeline>::Err(MakeVkError("vkCreateComputePipelines", result));
+    }
+    pipeline.layout_ = layoutHandle;
+    if (debugName) {
+        SetDebugObjectName(device, VK_OBJECT_TYPE_PIPELINE,
+                           reinterpret_cast<std::uint64_t>(pipeline.pipeline_), debugName);
+    }
+    return Result<ComputePipeline>::Ok(std::move(pipeline));
+}
+
 } // namespace duct::rhi::vulkan

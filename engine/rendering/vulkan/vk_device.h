@@ -18,6 +18,7 @@ class Buffer;
 class CommandList;
 class DescriptorLayout;
 class GraphicsPipeline;
+class ComputePipeline;
 class Instance;
 class PipelineLayout;
 class Sampler;
@@ -138,6 +139,10 @@ class Device final : public rhi::Device {
     auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         -> Result<PipelineHandle> override;
     void DestroyGraphicsPipeline(PipelineHandle handle) noexcept override;
+    auto CreateComputePipeline(const ComputePipelineDesc& desc) -> Result<PipelineHandle> override;
+    void DestroyComputePipeline(PipelineHandle handle) noexcept override;
+    [[nodiscard]] auto GetComputePipeline(PipelineHandle handle)
+        -> Result<std::reference_wrapper<ComputePipeline>>;
 
     // ── Texture / Sampler ────────────────────────────────────────
     auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;

@@ -38,7 +38,7 @@ Pipeline cache 是 backend/runtime 内部性能缓存，不是资产数据库、
 
 | 范围 | 当前事实 |
 |------|----------|
-| Pipeline API | RHI 支持 shader module、pipeline layout、graphics pipeline handle。 |
+| Pipeline API | RHI 支持 shader module、pipeline layout、graphics / compute pipeline handle；compute 在现有 graphics queue 录制，不引入独立 queue 或 cache。 |
 | Graphics pipeline | Vulkan 使用 dynamic rendering，D3D12 使用 graphics PSO；当前公开状态包含 vertex/可选 fragment shader、单 color attachment 或 depth-only、可选 depth attachment、动态 viewport/scissor、blend、fill、cull 和 front-face。 |
 | Pipeline cache | `duct_shader_system` 已提供 deterministic `PipelineCacheKey`、schema/backend/device/driver compatibility report 与 hash/equality。当前 key schema 2 纳入 CullMode / FrontFace，二者变化分别影响 equality、hash 和兼容报告；尚未写 driver blob 或磁盘 payload，也尚未接成产品 PSO 查找缓存。 |
 | Shader package | `shaders/shader_packages.ductshader` 是当前 checked-in package manifest；每个 package row 声明 `artifact_sha256`，`shader::Library::LoadFromPackageRoot()` 读取时按 sha256 校验 artifact 内容，不一致返回 `FileCorrupted`。resource 行第十列可声明固定数组 count，省略为标量 1；非法值或 0 拒绝。reflection 的 resource/push 名与 shader source 标识符对齐，由 `tools/validate_shaders.py` 交叉锁定。 |

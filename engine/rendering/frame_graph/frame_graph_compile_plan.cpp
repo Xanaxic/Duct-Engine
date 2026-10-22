@@ -740,7 +740,16 @@ void AnalyzeBarriers(CompilePlan& plan) {
         const auto srcState = currentState[resource];
         const auto srcQueue = currentQueue[resource];
         const bool queueTransfer = srcQueue != FrameQueueIntent::Unknown && srcQueue != queue;
-        if (srcState != state || queueTransfer) {
+        // Graphics read/read remains coalesced. A new compute/graphics reader scope needs a
+        // dependency even when the texture stays in ShaderRead layout.
+        const bool computeReadScope =
+            stage == FrameAccessStage::ComputeShader ||
+            rhi::HasAnyFlag(shaderReads[resource], rhi::ShaderStageMask::Compute);
+        const bool newComputeReadScope =
+            state == rhi::ResourceState::ShaderRead && computeReadScope &&
+            !rhi::HasAllFlags(shaderReads[resource], ShaderReadStagesFor(stage));
+        if (srcState != state || queueTransfer || newComputeReadScope ||
+            state == rhi::ResourceState::ShaderWrite) {
             const auto srcShaderReads = srcState == rhi::ResourceState::ShaderRead
                                             ? shaderReads[resource]
                                             : rhi::ShaderStageMask::Fragment;

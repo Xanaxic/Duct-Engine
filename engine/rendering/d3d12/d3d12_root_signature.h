@@ -27,6 +27,7 @@ namespace duct::rhi::d3d12 {
 enum class RootDescriptorTableKind : std::uint8_t {
     Cbv,
     Srv,
+    Uav,
     Sampler,
 };
 

@@ -491,6 +491,9 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         .uniformBufferOffsetAlignment =
             physicalInfo.properties.limits.minUniformBufferOffsetAlignment,
         .maxUniformBufferRange = physicalInfo.properties.limits.maxUniformBufferRange,
+        .storageBufferOffsetAlignment =
+            physicalInfo.properties.limits.minStorageBufferOffsetAlignment,
+        .maxStorageBufferRange = physicalInfo.properties.limits.maxStorageBufferRange,
         .callbacks = DescriptorBinderCallbacks{
             .isDeviceLost = [implRaw]() -> bool {
                 return implRaw->deviceLostObservers_.HasDeviceLost();
@@ -931,6 +934,29 @@ auto Device::GetGraphicsPipeline(PipelineHandle handle)
             ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
     return impl_->pipelineManager_.GetGraphicsPipeline(handle);
+}
+
+auto Device::CreateComputePipeline(const ComputePipelineDesc& desc) -> Result<PipelineHandle> {
+    if (!impl_) {
+        return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
+                                           duct::ErrorSubsystem::Rendering);
+    }
+    return impl_->pipelineManager_.CreateComputePipeline(desc);
+}
+
+void Device::DestroyComputePipeline(PipelineHandle handle) noexcept {
+    if (impl_) {
+        impl_->pipelineManager_.DestroyComputePipeline(handle);
+    }
+}
+
+auto Device::GetComputePipeline(PipelineHandle handle)
+    -> Result<std::reference_wrapper<ComputePipeline>> {
+    if (!impl_) {
+        return Result<std::reference_wrapper<ComputePipeline>>::Err(
+            ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
+    }
+    return impl_->pipelineManager_.GetComputePipeline(handle);
 }
 
 // ── Buffer info / write / copy ──────────────────────────────────

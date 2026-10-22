@@ -84,6 +84,9 @@ namespace {
 }
 
 [[nodiscard]] auto ParseBindingType(const std::string& text) -> Result<rhi::BindingType> {
+    if (text == "storage_buffer") {
+        return Result<rhi::BindingType>::Ok(rhi::BindingType::StorageBuffer);
+    }
     if (text == "uniform") {
         return Result<rhi::BindingType>::Ok(rhi::BindingType::UniformBuffer);
     }

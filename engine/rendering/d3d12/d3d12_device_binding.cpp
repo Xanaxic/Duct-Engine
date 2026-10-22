@@ -1,3 +1,4 @@
+#include "d3d12_debug.h"
 #include "d3d12_device_internal.h"
 #include "d3d12_device_resource_util_internal.h"
 #include "d3d12_device_util.h"
@@ -346,6 +347,76 @@ void Device::DestroyGraphicsPipeline(PipelineHandle handle) noexcept {
     impl_->registries_.graphicsPipelines.Destroy(handle);
 }
 
+auto Device::CreateComputePipeline(const ComputePipelineDesc& desc) -> Result<PipelineHandle> {
+    if (!impl_) {
+        return Result<PipelineHandle>::Err(ErrorCode::NotInitialized,
+                                           "CreateComputePipeline: device not initialized",
+                                           ErrorSubsystem::Rendering);
+    }
+    if (impl_->deviceLostTracker_.IsDeviceLost()) {
+        return Result<PipelineHandle>::Err(ErrorCode::DeviceLost,
+                                           impl_->DeviceLostMessage("CreateComputePipeline"),
+                                           ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY(rhi::Validate(desc));
+    DUCT_TRY_ASSIGN(auto layout, impl_->registries_.pipelineLayouts.Lookup(
+                                     desc.pipelineLayout, "CreateComputePipeline"));
+    DUCT_TRY_ASSIGN(auto shader, impl_->registries_.shaderModules.Lookup(desc.computeShader,
+                                                                         "CreateComputePipeline"));
+    if (shader.get().module.Stage() != ShaderStage::Compute) {
+        return Result<PipelineHandle>::Err(ErrorCode::InvalidData,
+                                           "CreateComputePipeline: shader stage must be Compute",
+                                           ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY(ValidateRootSignatureCompatibility(layout.get().rootSignaturePlan,
+                                                shader.get().module.Reflection()));
+    D3D12_COMPUTE_PIPELINE_STATE_DESC native{};
+    native.pRootSignature = layout.get().rootSignature.Native();
+    const auto bytes = shader.get().module.Bytecode();
+    native.CS = {bytes.data(), bytes.size()};
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
+    const auto result =
+        impl_->device_->CreateComputePipelineState(&native, IID_PPV_ARGS(&pipeline));
+    if (FAILED(result)) {
+        return Result<PipelineHandle>::Err(
+            MakeError("CreateComputePipelineState", result, ErrorCode::PipelineCreationFailed));
+    }
+    SetObjectName(*pipeline.Get(), desc.debugName, impl_->enableDebugLabels_);
+    const auto handle = impl_->registries_.computePipelines.Allocate(desc.debugName);
+    auto& record =
+        impl_->registries_.computePipelines.Lookup(handle, "CreateComputePipeline").Unwrap().get();
+    record.pipeline = std::move(pipeline);
+    record.pipelineLayout = desc.pipelineLayout;
+    return Result<PipelineHandle>::Ok(handle);
+}
+
+void Device::DestroyComputePipeline(PipelineHandle handle) noexcept {
+    if (!impl_) {
+        return;
+    }
+    if (impl_->IsFrameInProgress()) {
+        DUCT_LOG_ERROR(log::Category{"D3D12"},
+                       "DestroyComputePipeline rejected while a D3D12 frame is active");
+        return;
+    }
+    auto lookup = impl_->registries_.computePipelines.Lookup(handle, "DestroyComputePipeline");
+    if (lookup.IsErr()) {
+        return;
+    }
+    auto& record = lookup.Unwrap().get();
+    if (record.lastUseProgress.IsValid()) {
+        auto retire = impl_->registries_.computePipelines.Retire(handle, record.lastUseProgress,
+                                                                 "DestroyComputePipeline");
+        if (retire.IsErr()) {
+            DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
+        }
+        impl_->ReleaseRetired();
+    } else {
+        record.pipeline.Reset();
+        impl_->registries_.computePipelines.Destroy(handle);
+    }
+}
+
 auto Device::CreateSampler(const SamplerDesc& desc) -> Result<SamplerHandle> {
     if (!impl_) {
         return Result<SamplerHandle>::Err(ErrorCode::NotInitialized,
@@ -543,6 +614,12 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         D3D12_CONSTANT_BUFFER_VIEW_DESC view;
         BufferHandle buffer;
     };
+    struct StorageWrite {
+        BindGroupRecord::DescriptorSlot* slot;
+        ID3D12Resource* resource;
+        D3D12_UNORDERED_ACCESS_VIEW_DESC view;
+        BufferHandle buffer;
+    };
     struct ImageWrite {
         BindGroupRecord::DescriptorSlot* slot;
         ID3D12Resource* resource;
@@ -551,7 +628,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         TextureHandle texture;
         SamplerHandle samplerHandle;
     };
-    std::vector<std::variant<UniformWrite, ImageWrite>> prepared;
+    std::vector<std::variant<UniformWrite, StorageWrite, ImageWrite>> prepared;
     prepared.reserve(writes.size());
 
     // No native descriptor or resource reference changes until every write is valid.
@@ -619,6 +696,20 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         }
 
         switch (binding->type) {
+        case BindingType::StorageBuffer: {
+            DUCT_TRY_ASSIGN(auto buffer, impl_->registries_.buffers.Lookup(
+                                             write.buffer.buffer, "UpdateBindGroup StorageBuffer"));
+            DUCT_TRY(ValidateStorageBinding(write.buffer, buffer.get().info));
+            D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
+            uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
+            uav.Format = DXGI_FORMAT_UNKNOWN;
+            uav.Buffer.FirstElement = write.buffer.offset / write.buffer.stride;
+            uav.Buffer.NumElements = static_cast<UINT>(write.buffer.range / write.buffer.stride);
+            uav.Buffer.StructureByteStride = write.buffer.stride;
+            prepared.emplace_back(
+                StorageWrite{descriptor, buffer.get().resource.Get(), uav, write.buffer.buffer});
+            break;
+        }
         case BindingType::UniformBuffer: {
             if (!descriptor->hasView) {
                 return Result<void>::Err(
@@ -759,6 +850,12 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                 using Write = std::decay_t<decltype(native)>;
                 if constexpr (std::is_same_v<Write, UniformWrite>) {
                     impl_->device_->CreateConstantBufferView(&native.view, slot.view.cpu);
+                    slot.bufferHandle = native.buffer;
+                    slot.textureHandle.Reset();
+                    slot.samplerHandle.Reset();
+                } else if constexpr (std::is_same_v<Write, StorageWrite>) {
+                    impl_->device_->CreateUnorderedAccessView(native.resource, nullptr,
+                                                              &native.view, slot.view.cpu);
                     slot.bufferHandle = native.buffer;
                     slot.textureHandle.Reset();
                     slot.samplerHandle.Reset();

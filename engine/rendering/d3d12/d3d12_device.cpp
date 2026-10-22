@@ -111,6 +111,8 @@ void Device::Impl::Destroy() noexcept {
 }
 
 void Device::Impl::ReleaseAllRegisteredResources() noexcept {
+    registries_.computePipelines.ForEachRecord(
+        [](std::uint32_t, ComputePipelineRecord& record) { record.pipeline.Reset(); });
     registries_.graphicsPipelines.ForEachRecord([](std::uint32_t, GraphicsPipelineRecord& record) {
         record.pipeline = GraphicsPipeline{};
     });

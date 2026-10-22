@@ -50,7 +50,9 @@ auto FakeCreatePool(void* context, VkDevice device, const VkDescriptorPoolCreate
     EXPECT_EQ(createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
               VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT);
     EXPECT_EQ(createInfo.maxSets, state.maxSetsPerPool);
-    EXPECT_EQ(createInfo.poolSizeCount, 2U);
+    EXPECT_EQ(createInfo.poolSizeCount, 3U);
+    EXPECT_EQ(createInfo.pPoolSizes[2].type, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+    EXPECT_GT(createInfo.pPoolSizes[2].descriptorCount, 0U);
 
     const VkDescriptorPool handle = MakePoolHandle(state.createCount);
     ++state.createCount;
@@ -128,6 +130,7 @@ auto MakeBudget(std::uint32_t maxPools, std::uint32_t setsPerPool) -> Descriptor
     budget.setsPerPool = setsPerPool;
     budget.uniformBuffersPerPool = setsPerPool;
     budget.combinedImageSamplersPerPool = setsPerPool;
+    budget.storageBuffersPerPool = setsPerPool;
     return budget;
 }
 
@@ -136,6 +139,7 @@ TEST(VulkanDescriptorPoolManager, DefaultBudgetPreservesPerPoolCapacity) {
     EXPECT_EQ(budget.setsPerPool, 64U);
     EXPECT_EQ(budget.uniformBuffersPerPool, 64U);
     EXPECT_EQ(budget.combinedImageSamplersPerPool, 64U);
+    EXPECT_EQ(budget.storageBuffersPerPool, 64U);
     EXPECT_EQ(budget.maxPools, 8U);
 }
 
@@ -150,11 +154,12 @@ TEST(VulkanDescriptorPoolManager, RejectsZeroMaxPools) {
 }
 
 TEST(VulkanDescriptorPoolManager, RejectsZeroPerPoolDescriptorCounts) {
-    std::array<DescriptorPoolBudget, 3> budgets{DescriptorPoolBudget{}, DescriptorPoolBudget{},
-                                                DescriptorPoolBudget{}};
+    std::array<DescriptorPoolBudget, 4> budgets{DescriptorPoolBudget{}, DescriptorPoolBudget{},
+                                                DescriptorPoolBudget{}, DescriptorPoolBudget{}};
     budgets[0].setsPerPool = 0;
     budgets[1].uniformBuffersPerPool = 0;
     budgets[2].combinedImageSamplersPerPool = 0;
+    budgets[3].storageBuffersPerPool = 0;
 
     for (const auto& budget : budgets) {
         const auto result = ValidateDescriptorPoolBudget(budget);
@@ -172,6 +177,7 @@ TEST(VulkanDescriptorPoolManager, FormatsBudgetDiagnosticsWithPoolAndDescriptorC
     EXPECT_NE(message.find("setsPerPool=7"), std::string::npos);
     EXPECT_NE(message.find("uniformBuffersPerPool=7"), std::string::npos);
     EXPECT_NE(message.find("combinedImageSamplersPerPool=7"), std::string::npos);
+    EXPECT_NE(message.find("storageBuffersPerPool=7"), std::string::npos);
 }
 
 TEST(VulkanDescriptorPoolManager, GrowsToSecondPoolWhenFirstPoolIsExhausted) {

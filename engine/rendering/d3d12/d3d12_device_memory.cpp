@@ -119,6 +119,14 @@ void Device::Impl::ReleaseRetiredResources() noexcept {
     registries_.textures.ReleaseRetired(completed);
     registries_.pipelineLayouts.ReleaseRetired(completed);
     registries_.graphicsPipelines.ReleaseRetired(completed);
+    registries_.computePipelines.ForEachRecord([completed](std::uint32_t,
+                                                           ComputePipelineRecord& record) {
+        if (record.state == RegistryRecordState::Retired && !(record.retireProgress > completed)) {
+            record.pipeline.Reset();
+            record.pipelineLayout.Reset();
+        }
+    });
+    registries_.computePipelines.ReleaseRetired(completed);
 }
 
 [[nodiscard]] auto Device::Impl::CreateTextureAttachmentViews(TextureRecord& record)

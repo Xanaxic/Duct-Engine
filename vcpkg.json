@@ -31,7 +31,7 @@
     },
     {
       "name": "directx-dxc",
-      "platform": "windows"
+      "platform": "windows | (linux & x64)"
     },
     "fmt",
     "gtest",

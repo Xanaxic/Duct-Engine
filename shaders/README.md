@@ -15,12 +15,12 @@ not as a public contract of ad hoc shader file paths.
 - Direct `.spv` / `.dxil` path loading is reserved for explicit tools, tests, samples, and
   migration bridges.
 - Every stage source uses an explicit suffix such as `.vert.glsl`, `.frag.glsl`, `.vert.hlsl`,
-  `.frag.hlsl`, or `.comp.glsl`.
+  `.frag.hlsl`, or `.comp.hlsl`.
 - Every GLSL stage source must have a matching committed `.spv` next to it. Product HLSL stage
   sources that are consumed by `shader_packages.ductshader` must have a matching committed `.dxil`
   package artifact.
 - Manifest `resource` and `push` names are the shader source identifiers (`albedoTexture`,
-  `MaterialUniforms`, `ModelPushConstant`, ...). Validation cross-checks them against the GLSL
+  `MaterialUniforms`, `ModelPushConstant`, ...). Validation cross-checks them against the GLSL graphics or HLSL compute
   declarations and pins the standard PBR material sampled slots 1-4. The manifest has no `set`
   column: validation derives each group's descriptor set from the declarations of its named
   bindings and rejects a group whose rows map to more than one set in the same stage source.
@@ -30,9 +30,8 @@ not as a public contract of ad hoc shader file paths.
 - Committed `.spv` files must validate with `spirv-val`, match regenerated SPIR-V disassembly, and
   be covered by the package manifest when consumed by product rendering. Committed `.dxil` files
   must be generated with the manifest-declared DXC version, hash to the manifest value, match the
-  DXBC container structure, and be covered by the package manifest. Deeper DXIL validation
-  (disassembly, validator version, DXIL validator) is not available without a DXC toolchain and is
-  tracked as a gap.
+  DXBC container structure, and be covered by the package manifest. Compute artifacts additionally require regenerated DXIL disassembly to match (see Compute below).
+  Graphics artifacts retain their existing container/hash validation.
 - `glslang-committed-spirv-v1` is a repository label, not a pinned glslang release: validation takes
   `glslangValidator` from `PATH` with no version pin, so the regenerated-disassembly comparison can
   drift with the installed toolchain. Pinning a shader compiler toolchain is a recorded source gap.
@@ -69,7 +68,7 @@ python tools\validate_shaders.py --root .
 ```
 
 Both paths require Vulkan SDK or platform packages that provide `glslangValidator`, `spirv-val`,
-and `spirv-dis` on `PATH`.
+and `spirv-dis` on `PATH`, plus the baseline vcpkg `directx-dxc` tool.
 
 Linux CI jobs configure with `DUCT_REQUIRE_SHADER_VALIDATION_TOOLS=ON`, so missing validation tools
 fail their configure step. Those jobs' CTest steps run `-L unit -LE tools`, which excludes
@@ -79,3 +78,39 @@ which does not set that requirement. The canonical local daily preset
 (`ctest --preset debug-msvc-ninja-no-benchmark`) has no `tools` exclusion and runs
 `duct_validate_shaders` when the tools are installed. Whether CI should run the shader gate is
 tracked as a pending gate decision.
+
+## Compute
+
+New compute shaders have one `.comp.hlsl` source and adjacent `.comp.spv` / `.comp.dxil` artifacts.
+Both rows use stage `compute` in the existing package v2 manifest. A `storage_buffer` resource row
+represents a read/write structured buffer; no storage-image or new texture-format contract is added.
+Graphics shaders retain their existing GLSL + HLSL sources.
+
+DXC comes from the manifest's fixed vcpkg baseline: `directx-dxc` 2026-05-27,
+[Microsoft release v1.9.2602.24](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2602.24),
+commit `d355aa836`. The port supports Windows and Linux x64; Linux installs the official
+`linux_dxc_2026_05_26.x86_64.tar.gz` payload. CMake obtains `DIRECTX_DXC_TOOL` from the port config:
+`<installed>/<triplet>/tools/directx-dxc/dxc[.exe]`. The engine does not link a Linux compiler or
+compile shaders at runtime. Missing DXC fails the validation target (and configure when validation
+tools are required).
+
+Both outputs use `-T cs_6_0 -E main -HV 2021 -O3 -WX`; SPIR-V additionally uses
+`-spirv -fspv-target-env=vulkan1.3`. For example, with the port's DXC executable:
+
+```text
+dxc -T cs_6_0 -E main -HV 2021 -O3 -WX storage_buffer.comp.hlsl -Fo storage_buffer.comp.dxil
+dxc -T cs_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.3 storage_buffer.comp.hlsl -Fo storage_buffer.comp.spv
+```
+
+Use `register(uN, spaceS)` for structured storage, explicit `vk::binding(N,S)` for Vulkan, and
+`vk::combinedImageSampler` on a texture/sampler pair sharing one RHI combined binding. Guard
+Vulkan attributes with `__spirv__`. A push constant uses `vk::push_constant` for Vulkan and the
+existing next-register-space constant-buffer convention for D3D12.
+
+`validate_shaders.py --dxc <port-tool>` and `duct_validate_shaders` recompile both compute artifacts,
+run spirv-val and compare SPIR-V disassembly, validate the committed artifact hashes/container,
+and compare DXIL instructions/reflection disassembly. The official Windows/Linux compilers embed
+different `llvm.ident` strings (`dxcoob` versus `dxc(private)`); only that identified metadata record
+and its dependent shader-hash comment are normalized. Instructions, entry points, resource bindings
+and every other metadata record remain in the comparison. The DXC commit is checked explicitly.
+The package's committed SHA-256 remains exact, independent of this host normalization.

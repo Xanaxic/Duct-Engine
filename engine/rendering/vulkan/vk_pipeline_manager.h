@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace duct::rhi {
@@ -65,6 +66,11 @@ class PipelineManager {
     [[nodiscard]] auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         -> Result<PipelineHandle>;
     void DestroyGraphicsPipeline(PipelineHandle handle) noexcept;
+    [[nodiscard]] auto CreateComputePipeline(const ComputePipelineDesc& desc)
+        -> Result<PipelineHandle>;
+    void DestroyComputePipeline(PipelineHandle handle) noexcept;
+    [[nodiscard]] auto GetComputePipeline(PipelineHandle handle)
+        -> Result<std::reference_wrapper<ComputePipeline>>;
     [[nodiscard]] auto GetGraphicsPipeline(PipelineHandle handle)
         -> Result<std::reference_wrapper<GraphicsPipeline>>;
 
@@ -81,7 +87,7 @@ class PipelineManager {
     };
 
     struct PipelineEntry {
-        GraphicsPipeline pipeline;
+        std::variant<GraphicsPipeline, ComputePipeline> pipeline;
         std::uint32_t generation = 0;
     };
 

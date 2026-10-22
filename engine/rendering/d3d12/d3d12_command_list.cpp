@@ -208,6 +208,11 @@ namespace {
 [[nodiscard]] auto ValidateDescriptorTableSlot(RootDescriptorTableKind tableKind,
                                                BindingType slotType) -> Result<void> {
     switch (tableKind) {
+    case RootDescriptorTableKind::Uav:
+        if (slotType == BindingType::StorageBuffer) {
+            return Result<void>::Ok();
+        }
+        break;
     case RootDescriptorTableKind::Cbv:
         if (slotType == BindingType::UniformBuffer) {
             return Result<void>::Ok();
@@ -331,6 +336,8 @@ auto Device::Impl::CommandList::Begin() -> Result<void> {
     usedTextures_.clear();
     usedPipelineLayouts_.clear();
     usedGraphicsPipelines_.clear();
+    usedComputePipelines_.clear();
+    computeLayout_.Reset();
     state_ = State::Recording;
     return Result<void>::Ok();
 }
@@ -1145,6 +1152,68 @@ auto Device::Impl::CommandList::CopyTextureRegion(const RenderingAttachmentTarge
     return Result<void>::Ok();
 }
 
+auto Device::Impl::CommandList::SetComputePipeline(PipelineHandle pipeline) -> Result<void> {
+    DUCT_TRY(RequireRecording("SetComputePipeline"));
+    if (state_ != State::Recording) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "SetComputePipeline: must record outside rendering",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto record,
+                    owner_.registries_.computePipelines.Lookup(pipeline, "SetComputePipeline"));
+    commandList_.SetPipelineState(record.get().pipeline.Get());
+    computeLayout_ = record.get().pipelineLayout;
+    hasBoundGraphicsPipeline_ = false;
+    if (std::find(usedComputePipelines_.begin(), usedComputePipelines_.end(), pipeline) ==
+        usedComputePipelines_.end()) {
+        usedComputePipelines_.push_back(pipeline);
+    }
+    TrackPipelineLayoutUse(computeLayout_);
+    return Result<void>::Ok();
+}
+
+auto Device::Impl::CommandList::Dispatch(std::uint32_t x, std::uint32_t y, std::uint32_t z)
+    -> Result<void> {
+    if (state_ != State::Recording || !computeLayout_.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Dispatch: requires a compute pipeline outside rendering",
+                                 ErrorSubsystem::Rendering);
+    }
+    if (x == 0 || y == 0 || z == 0 || x > 65535 || y > 65535 || z > 65535) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Dispatch: group counts must be in [1,65535]",
+                                 ErrorSubsystem::Rendering);
+    }
+    commandList_.Dispatch(x, y, z);
+    return Result<void>::Ok();
+}
+
+auto Device::Impl::CommandList::CopyBufferRegion(BufferHandle src, std::uint64_t srcOffset,
+                                                 BufferHandle dst, std::uint64_t dstOffset,
+                                                 std::uint64_t size) -> Result<void> {
+    if (state_ != State::Recording) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "CopyBufferRegion: must record outside rendering",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto source, owner_.registries_.buffers.Lookup(src, "CopyBufferRegion src"));
+    DUCT_TRY_ASSIGN(auto destination,
+                    owner_.registries_.buffers.Lookup(dst, "CopyBufferRegion dst"));
+    DUCT_TRY(ValidateBufferRegionCopy(src, source.get().info, srcOffset, dst,
+                                      destination.get().info, dstOffset, size));
+    if ((source.get().nativeState & D3D12_RESOURCE_STATE_COPY_SOURCE) == 0 ||
+        destination.get().nativeState != D3D12_RESOURCE_STATE_COPY_DEST) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "CopyBufferRegion: resources must be in CopySrc/CopyDst states",
+                                 ErrorSubsystem::Rendering);
+    }
+    commandList_.CopyBufferRegion(destination.get().resource.Get(), dstOffset,
+                                  source.get().resource.Get(), srcOffset, size);
+    TrackBufferUse(src);
+    TrackBufferUse(dst);
+    return Result<void>::Ok();
+}
+
 auto Device::Impl::CommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     auto recording = RequireRecording("SetPipeline");
     if (recording.IsErr()) {
@@ -1194,6 +1263,7 @@ auto Device::Impl::CommandList::SetPipeline(PipelineHandle pipeline) -> Result<v
     commandList_.IASetPrimitiveTopology(topology);
     TrackGraphicsPipelineUse(pipeline);
     TrackPipelineLayoutUse(pipelineRecord.pipelineLayout);
+    computeLayout_.Reset();
     hasBoundGraphicsPipeline_ = true;
     boundPipeline_ = pipeline;
     boundPipelineLayout_ = pipelineRecord.pipelineLayout;
@@ -1346,6 +1416,17 @@ auto Device::Impl::CommandList::SetIndexBuffer(BufferHandle buffer, std::uint64_
 auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
                                              PipelineHandle pipelineLayout,
                                              BindGroupHandle bindGroup) -> Result<void> {
+    return BindGroup(groupIndex, pipelineLayout, bindGroup, false);
+}
+
+auto Device::Impl::CommandList::SetComputeBindGroup(std::uint32_t groupIndex,
+                                                    PipelineHandle pipelineLayout,
+                                                    BindGroupHandle bindGroup) -> Result<void> {
+    return BindGroup(groupIndex, pipelineLayout, bindGroup, true);
+}
+
+auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                                          BindGroupHandle bindGroup, bool compute) -> Result<void> {
     auto recording = RequireRecording("SetBindGroup");
     if (recording.IsErr()) {
         return recording;
@@ -1376,11 +1457,11 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
                                  "SetBindGroup: pipeline layout root signature is not live",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (hasBoundGraphicsPipeline_ && pipelineLayout != boundPipelineLayout_) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "SetBindGroup: pipeline layout does not match the bound graphics pipeline",
-            duct::ErrorSubsystem::Rendering);
+    if ((compute && (state_ != State::Recording || pipelineLayout != computeLayout_)) ||
+        (!compute && hasBoundGraphicsPipeline_ && pipelineLayout != boundPipelineLayout_)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "SetBindGroup: pipeline layout does not match the bound pipeline",
+                                 duct::ErrorSubsystem::Rendering);
     }
 
     ID3D12DescriptorHeap* heaps[] = {
@@ -1388,7 +1469,11 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
         owner_.descriptorStorage_.SamplerHeap(),
     };
     commandList_.SetDescriptorHeaps(2, heaps);
-    commandList_.SetGraphicsRootSignature(layout.rootSignature.Native());
+    if (compute) {
+        commandList_.SetComputeRootSignature(layout.rootSignature.Native());
+    } else {
+        commandList_.SetGraphicsRootSignature(layout.rootSignature.Native());
+    }
     TrackPipelineLayoutUse(pipelineLayout);
 
     for (const RootDescriptorTable& table : layout.rootSignaturePlan.tables) {
@@ -1417,7 +1502,9 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
         for (std::uint32_t element = 0; element < table.descriptorCount; ++element) {
             const auto* entry = FindDescriptorSlot(group.descriptors, table.binding, element);
             if (entry == nullptr ||
-                (table.kind == RootDescriptorTableKind::Cbv && !entry->bufferHandle.IsValid()) ||
+                ((table.kind == RootDescriptorTableKind::Cbv ||
+                  table.kind == RootDescriptorTableKind::Uav) &&
+                 !entry->bufferHandle.IsValid()) ||
                 (table.kind == RootDescriptorTableKind::Srv && !entry->textureHandle.IsValid()) ||
                 (table.kind == RootDescriptorTableKind::Sampler &&
                  !entry->samplerHandle.IsValid())) {
@@ -1426,38 +1513,23 @@ auto Device::Impl::CommandList::SetBindGroup(std::uint32_t groupIndex,
                     "SetBindGroup: descriptor array element has not been written",
                     ErrorSubsystem::Rendering);
             }
-            if (table.kind == RootDescriptorTableKind::Cbv)
+            if (table.kind == RootDescriptorTableKind::Cbv ||
+                table.kind == RootDescriptorTableKind::Uav)
                 TrackBufferUse(entry->bufferHandle);
             if (table.kind == RootDescriptorTableKind::Srv)
                 TrackTextureUse(entry->textureHandle);
         }
-        switch (table.kind) {
-        case RootDescriptorTableKind::Cbv:
-            if (!slot->hasView) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "SetBindGroup: root table requires a live CBV descriptor",
-                                         duct::ErrorSubsystem::Rendering);
-            }
-            commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
-            break;
-        case RootDescriptorTableKind::Srv:
-            if (!slot->hasView) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "SetBindGroup: root table requires a live SRV descriptor",
-                                         duct::ErrorSubsystem::Rendering);
-            }
-            commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, slot->view.gpu);
-            break;
-        case RootDescriptorTableKind::Sampler:
-            if (!slot->hasSampler) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "SetBindGroup: root table requires a live sampler descriptor",
-                    duct::ErrorSubsystem::Rendering);
-            }
-            commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex,
-                                                        slot->sampler.gpu);
-            break;
+        const bool samplerTable = table.kind == RootDescriptorTableKind::Sampler;
+        if (samplerTable ? !slot->hasSampler : !slot->hasView) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "SetBindGroup: root table requires a live descriptor",
+                                     ErrorSubsystem::Rendering);
+        }
+        const auto gpu = samplerTable ? slot->sampler.gpu : slot->view.gpu;
+        if (compute) {
+            commandList_.SetComputeRootDescriptorTable(table.rootParameterIndex, gpu);
+        } else {
+            commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, gpu);
         }
     }
     TrackBindGroupUse(bindGroup);
@@ -1536,11 +1608,13 @@ auto Device::Impl::CommandList::PushConstants(PipelineHandle pipelineLayout, Sha
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
     PipelineLayoutRecord& layout = layoutResult.Unwrap().get();
-    if (hasBoundGraphicsPipeline_ && pipelineLayout != boundPipelineLayout_) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            "PushConstants: pipeline layout does not match the bound graphics pipeline",
-            duct::ErrorSubsystem::Rendering);
+    if ((stages == ShaderStageMask::Compute &&
+         (state_ != State::Recording || pipelineLayout != computeLayout_)) ||
+        (stages != ShaderStageMask::Compute && hasBoundGraphicsPipeline_ &&
+         pipelineLayout != boundPipelineLayout_)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "PushConstants: pipeline layout does not match the bound pipeline",
+                                 duct::ErrorSubsystem::Rendering);
     }
     auto coverage =
         ValidatePushConstantRangeCoverage(layout.rootSignaturePlan, stages, offset, data);
@@ -1550,9 +1624,15 @@ auto Device::Impl::CommandList::PushConstants(PipelineHandle pipelineLayout, Sha
     const RootConstantRange* range = coverage.Unwrap();
     const std::uint32_t dwordOffset = (offset - range->offsetBytes) / 4;
     const std::uint32_t dwordCount = static_cast<std::uint32_t>(data.size() / 4);
-    commandList_.SetGraphicsRootSignature(layout.rootSignature.Native());
-    commandList_.SetGraphicsRoot32BitConstants(range->rootParameterIndex, dwordCount, data.data(),
-                                               dwordOffset);
+    if (stages == ShaderStageMask::Compute) {
+        commandList_.SetComputeRootSignature(layout.rootSignature.Native());
+        commandList_.SetComputeRoot32BitConstants(range->rootParameterIndex, dwordCount,
+                                                  data.data(), dwordOffset);
+    } else {
+        commandList_.SetGraphicsRootSignature(layout.rootSignature.Native());
+        commandList_.SetGraphicsRoot32BitConstants(range->rootParameterIndex, dwordCount,
+                                                   data.data(), dwordOffset);
+    }
     TrackPipelineLayoutUse(pipelineLayout);
     return Result<void>::Ok();
 }

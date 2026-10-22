@@ -270,3 +270,10 @@ package|scene_renderer.reflection_probe_preview|default|1|0|fragment|main|dxil|s
 resource|scene_renderer.reflection_probe_preview|default|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.reflection_probe_preview|default|fragment|Environment|reflectionCubemap|0|combined_image_sampler|fragment
 push|scene_renderer.reflection_probe_preview|default|fragment|ProbePreviewPush|vertex+fragment|0|48
+
+# RHI compute contract fixture (one HLSL source, both backends).
+package|rhi.storage_buffer|default|1|0|compute|main|spirv|tests/storage_buffer.comp.spv|dxc-1.9.2602.24-d355aa836|9a2650bf690b9d002b676c542e038672bf27eb7f24d62e6b5db736b36e2dd3d7
+package|rhi.storage_buffer|default|1|0|compute|main|dxil|tests/storage_buffer.comp.dxil|dxc-1.9.2602.24-d355aa836|855394f6d890e95d9ba363ad8a2e5f13d92c0d922a4f05592d99947404c9fed8
+resource|rhi.storage_buffer|default|compute|Frame|outputValues|0|storage_buffer|compute
+resource|rhi.storage_buffer|default|compute|Frame|inputTexture|1|combined_image_sampler|compute
+push|rhi.storage_buffer|default|compute|parameters|compute|0|16

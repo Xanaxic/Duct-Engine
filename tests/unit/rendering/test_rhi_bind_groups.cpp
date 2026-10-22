@@ -284,7 +284,7 @@ TEST(RhibindGroups, RenderingInfoDefaults) {
 }
 
 TEST(RhibindGroups, RhiApiVersionIsExplicit) {
-    EXPECT_EQ(duct::rhi::kApiVersion, 11U);
+    EXPECT_EQ(duct::rhi::kApiVersion, 12U);
 }
 
 TEST(RhibindGroups, RenderingInfoCustom) {
@@ -341,6 +341,36 @@ TEST(RhibindGroups, RenderingInfoHasDepthDefaultsFalse) {
                 duct::rhi::RenderingAttachmentTargetKind::PresentationTarget);
     EXPECT_TRUE(info.colorAttachment.format == duct::rhi::Format::Undefined);
     EXPECT_TRUE(info.colorAttachment.finalState == duct::rhi::ResourceState::Present);
+}
+
+TEST(RhibindGroups, StorageBufferRequiresStructuredRangeAndGpuStorage) {
+    using namespace duct::rhi;
+    BindGroupLayoutEntry entry{.type = BindingType::StorageBuffer,
+                               .stages = ShaderStageMask::Compute};
+    EXPECT_TRUE(Validate(entry).IsOk());
+    entry.stages = ShaderStageMask::Fragment;
+    EXPECT_TRUE(Validate(entry).IsErr());
+    const BufferInfo info{
+        .size = 256, .usage = BufferUsage::Storage, .memoryUsage = MemoryUsage::GpuOnly};
+    BufferBinding binding{.buffer = {1, 1}, .offset = 16, .range = 128, .stride = 16};
+    EXPECT_TRUE(ValidateStorageBinding(binding, info).IsOk());
+    for (const auto stride : {0U, 3U, 2052U}) {
+        auto invalid = binding;
+        invalid.stride = stride;
+        EXPECT_TRUE(ValidateStorageBinding(invalid, info).IsErr());
+    }
+    auto invalid = binding;
+    invalid.offset = (std::numeric_limits<std::uint64_t>::max)();
+    EXPECT_TRUE(ValidateStorageBinding(invalid, info).IsErr());
+    invalid = binding;
+    invalid.range = 256;
+    EXPECT_TRUE(ValidateStorageBinding(invalid, info).IsErr());
+    auto wrongMemory = info;
+    wrongMemory.memoryUsage = MemoryUsage::GpuToCpu;
+    EXPECT_TRUE(ValidateStorageBinding(binding, wrongMemory).IsErr());
+    auto wrongUsage = info;
+    wrongUsage.usage = BufferUsage::Uniform;
+    EXPECT_TRUE(ValidateStorageBinding(binding, wrongUsage).IsErr());
 }
 
 } // namespace

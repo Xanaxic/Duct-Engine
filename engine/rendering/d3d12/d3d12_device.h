@@ -114,6 +114,8 @@ class Device final : public rhi::Device {
     [[nodiscard]] auto CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
         -> Result<PipelineHandle> override;
     void DestroyGraphicsPipeline(PipelineHandle handle) noexcept override;
+    auto CreateComputePipeline(const ComputePipelineDesc& desc) -> Result<PipelineHandle> override;
+    void DestroyComputePipeline(PipelineHandle handle) noexcept override;
 
     [[nodiscard]] auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;
     void DestroyTexture(TextureHandle handle) noexcept override;

@@ -61,6 +61,9 @@ class RhiResourceContract : public testing::Test {
         device_->WaitIdle();
         for (auto group : bindGroups_)
             device_->FreeBindGroup(group);
+        for (const auto pipeline : computePipelines_) {
+            device_->DestroyComputePipeline(pipeline);
+        }
         for (const auto pipeline : pipelines_) {
             device_->DestroyGraphicsPipeline(pipeline);
         }
@@ -135,6 +138,7 @@ class RhiResourceContract : public testing::Test {
     std::vector<TextureHandle> textures_;
     std::vector<SamplerHandle> samplers_;
     std::vector<PipelineHandle> pipelines_;
+    std::vector<PipelineHandle> computePipelines_;
     std::vector<PipelineHandle> layouts_;
     std::vector<BindGroupHandle> bindGroups_;
     std::vector<BindGroupLayoutHandle> bindGroupLayouts_;

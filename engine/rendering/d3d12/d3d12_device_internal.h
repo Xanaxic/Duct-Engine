@@ -59,6 +59,12 @@ struct Device::Impl {
         auto CopyTextureToBuffer(TextureHandle src, BufferHandle dst, std::uint32_t rowPitch)
             -> Result<void> override;
         auto SetPipeline(PipelineHandle pipeline) -> Result<void> override;
+        auto SetComputePipeline(PipelineHandle pipeline) -> Result<void> override;
+        auto SetComputeBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                                 BindGroupHandle bindGroup) -> Result<void> override;
+        auto Dispatch(std::uint32_t x, std::uint32_t y, std::uint32_t z) -> Result<void> override;
+        auto CopyBufferRegion(BufferHandle src, std::uint64_t srcOffset, BufferHandle dst,
+                              std::uint64_t dstOffset, std::uint64_t size) -> Result<void> override;
         auto SetViewport(const Viewport& viewport) -> Result<void> override;
         auto SetScissor(const ScissorRect& rect) -> Result<void> override;
         auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0)
@@ -100,7 +106,14 @@ struct Device::Impl {
             return usedGraphicsPipelines_;
         }
 
+        [[nodiscard]] auto UsedComputePipelines() const noexcept
+            -> std::span<const PipelineHandle> {
+            return usedComputePipelines_;
+        }
+
       private:
+        auto BindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                       BindGroupHandle bindGroup, bool compute) -> Result<void>;
         enum class State : std::uint8_t {
             Initial,
             Recording,
@@ -133,6 +146,7 @@ struct Device::Impl {
         ResourceState activeDepthFinalState_ = ResourceState::DepthWrite;
         bool boundPipelineWritesDepth_ = false;
         bool hasBoundGraphicsPipeline_ = false;
+        PipelineHandle computeLayout_{};
         PipelineHandle boundPipeline_{};
         PipelineHandle boundPipelineLayout_{};
         Format boundPipelineColorAttachmentFormat_ = Format::Undefined;
@@ -145,6 +159,7 @@ struct Device::Impl {
         std::vector<TextureHandle> usedTextures_;
         std::vector<PipelineHandle> usedPipelineLayouts_;
         std::vector<PipelineHandle> usedGraphicsPipelines_;
+        std::vector<PipelineHandle> usedComputePipelines_;
     };
 
     ~Impl();

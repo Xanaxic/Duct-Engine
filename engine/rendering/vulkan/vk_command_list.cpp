@@ -125,6 +125,7 @@ auto CommandList::Begin() -> Result<void> {
     activeColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     hasBoundGraphicsPipeline_ = false;
+    computeLayout_.Reset();
     boundPipelineColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     boundPipelineWritesDepth_ = false;
@@ -479,11 +480,26 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             continue;
         }
 
+        if (barrier.kind == ResourceBarrierKind::Buffer) {
+            DUCT_TRY_ASSIGN(auto buffer, device_.GetBuffer(barrier.buffer));
+            VkBufferMemoryBarrier2 native{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
+            const auto source = BufferBarrierScope(barrier.before);
+            const auto destination = BufferBarrierScope(barrier.after);
+            native.srcStageMask = source.first;
+            native.srcAccessMask = source.second;
+            native.dstStageMask = destination.first;
+            native.dstAccessMask = destination.second;
+            native.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            native.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            native.buffer = buffer.get().GetVkBuffer();
+            native.size = VK_WHOLE_SIZE;
+            prepared.emplace_back(native);
+            continue;
+        }
         if (barrier.kind != ResourceBarrierKind::Texture) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "TransitionResources: Vulkan backend supports only texture and aliasing barriers "
-                "(buffer/acceleration-structure state barriers are not yet implemented)",
+                "TransitionResources: acceleration-structure barriers require a native AS owner",
                 duct::ErrorSubsystem::Rendering);
         }
 
@@ -1013,6 +1029,69 @@ auto CommandList::ValidateBoundGraphicsPipeline() const -> Result<void> {
         boundPipelineColorAttachmentFormat_, boundPipelineDepthAttachmentFormat_);
 }
 
+auto CommandList::SetComputePipeline(PipelineHandle pipeline) -> Result<void> {
+    if (!isRecording_ || isInRendering_) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "SetComputePipeline: must record outside rendering",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto native, device_.GetComputePipeline(pipeline));
+    vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE, native.get().GetVkPipeline());
+    computeLayout_ = native.get().Layout();
+    hasBoundGraphicsPipeline_ = false;
+    return Result<void>::Ok();
+}
+
+auto CommandList::SetComputeBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
+                                      BindGroupHandle bindGroup) -> Result<void> {
+    if (!isRecording_ || isInRendering_ || !computeLayout_.IsValid() ||
+        pipelineLayout != computeLayout_) {
+        return Result<void>::Err(
+            ErrorCode::InvalidState,
+            "SetComputeBindGroup: requires the bound compute pipeline layout outside rendering",
+            ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto set,
+                    device_.ValidateBindGroupBinding(groupIndex, pipelineLayout, bindGroup));
+    DUCT_TRY_ASSIGN(auto layout, device_.GetPipelineLayout(pipelineLayout));
+    vkCmdBindDescriptorSets(commandBuffer_, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            layout.get().GetVkPipelineLayout(), groupIndex, 1, &set, 0, nullptr);
+    return Result<void>::Ok();
+}
+
+auto CommandList::Dispatch(std::uint32_t x, std::uint32_t y, std::uint32_t z) -> Result<void> {
+    if (!isRecording_ || isInRendering_ || !computeLayout_.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Dispatch: requires a compute pipeline outside rendering",
+                                 ErrorSubsystem::Rendering);
+    }
+    if (x == 0 || y == 0 || z == 0 || x > 65535 || y > 65535 || z > 65535) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Dispatch: group counts must be in [1,65535]",
+                                 ErrorSubsystem::Rendering);
+    }
+    vkCmdDispatch(commandBuffer_, x, y, z);
+    return Result<void>::Ok();
+}
+
+auto CommandList::CopyBufferRegion(BufferHandle src, std::uint64_t srcOffset, BufferHandle dst,
+                                   std::uint64_t dstOffset, std::uint64_t size) -> Result<void> {
+    if (!isRecording_ || isInRendering_) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "CopyBufferRegion: must record outside rendering",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto source, device_.GetBufferInfo(src));
+    DUCT_TRY_ASSIGN(auto destination, device_.GetBufferInfo(dst));
+    DUCT_TRY(ValidateBufferRegionCopy(src, source, srcOffset, dst, destination, dstOffset, size));
+    DUCT_TRY_ASSIGN(auto sourceBuffer, device_.GetBuffer(src));
+    DUCT_TRY_ASSIGN(auto destinationBuffer, device_.GetBuffer(dst));
+    const VkBufferCopy region{srcOffset, dstOffset, size};
+    vkCmdCopyBuffer(commandBuffer_, sourceBuffer.get().GetVkBuffer(),
+                    destinationBuffer.get().GetVkBuffer(), 1, &region);
+    return Result<void>::Ok();
+}
+
 auto CommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
@@ -1042,6 +1121,7 @@ auto CommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     }
 
     vkCmdBindPipeline(commandBuffer_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineRef.GetVkPipeline());
+    computeLayout_.Reset();
     hasBoundGraphicsPipeline_ = true;
     boundPipelineColorAttachmentFormat_ = pipelineRef.GetColorAttachmentFormat();
     boundPipelineDepthAttachmentFormat_ = pipelineRef.GetDepthAttachmentFormat();

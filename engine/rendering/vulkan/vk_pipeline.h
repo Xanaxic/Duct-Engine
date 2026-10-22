@@ -109,4 +109,25 @@ class GraphicsPipeline {
     bool depthWriteEnable_ = false;
 };
 
+class ComputePipeline {
+  public:
+    ComputePipeline() noexcept = default;
+    ~ComputePipeline();
+    ComputePipeline(const ComputePipeline&) = delete;
+    auto operator=(const ComputePipeline&) -> ComputePipeline& = delete;
+    ComputePipeline(ComputePipeline&& other) noexcept;
+    auto operator=(ComputePipeline&& other) noexcept -> ComputePipeline&;
+    static auto Create(VkDevice device, VkShaderModule shader, const char* entryPoint,
+                       VkPipelineLayout layout, PipelineHandle layoutHandle, const char* debugName)
+        -> Result<ComputePipeline>;
+    [[nodiscard]] auto GetVkPipeline() const noexcept -> VkPipeline { return pipeline_; }
+    [[nodiscard]] auto Layout() const noexcept -> PipelineHandle { return layout_; }
+    [[nodiscard]] auto IsValid() const noexcept -> bool { return pipeline_ != VK_NULL_HANDLE; }
+
+  private:
+    VkDevice device_ = VK_NULL_HANDLE;
+    VkPipeline pipeline_ = VK_NULL_HANDLE;
+    PipelineHandle layout_{};
+};
+
 } // namespace duct::rhi::vulkan

@@ -30,7 +30,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kApiVersion = 11;
+inline constexpr std::uint32_t kApiVersion = 12;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -336,6 +336,14 @@ class Device {
     [[nodiscard]] virtual auto CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         -> Result<PipelineHandle> = 0;
     virtual void DestroyGraphicsPipeline(PipelineHandle handle) noexcept = 0;
+
+    [[nodiscard]] virtual auto CreateComputePipeline(const ComputePipelineDesc&)
+        -> Result<PipelineHandle> {
+        return Result<PipelineHandle>::Err(ErrorCode::InvalidState,
+                                           "Device does not support compute pipelines",
+                                           ErrorSubsystem::Rendering);
+    }
+    virtual void DestroyComputePipeline(PipelineHandle) noexcept {}
 
     // ── Texture ─────────────────────────────────────────────────────
     [[nodiscard]] virtual auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> = 0;

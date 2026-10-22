@@ -50,7 +50,7 @@ PACKAGE_STAGES = {
 }
 PACKAGE_FORMATS = {"spirv", "dxil"}
 PACKAGE_FIELDS = 11
-RESOURCE_TYPES = {"uniform", "combined_image_sampler"}
+RESOURCE_TYPES = {"uniform", "combined_image_sampler", "storage_buffer"}
 STAGE_MASKS = {"vertex", "fragment", "compute"}
 SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
@@ -146,6 +146,77 @@ def ParseGlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
     for match in GLSL_PUSH_BLOCK_RE.finditer(text):
         push_blocks.add(match.group(1))
     return declared, push_blocks
+
+
+def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]], set[str]]:
+    text = source.read_text(encoding="utf-8")
+    # Preprocessor guards retain vk attributes for SPIR-V and register() for DXIL.
+    text = re.sub(r"^\s*#.*$", "", text, flags=re.MULTILINE)
+    declared: dict[tuple[int, int], set[str]] = {}
+    pattern = (r"\[\[vk::binding\((\d+),\s*(\d+)\).*?\]\]\s*"
+               r"(?:RWStructuredBuffer|Texture\w*|SamplerState|ConstantBuffer)(?:<[^>]+>)?\s+(\w+)")
+    for match in re.finditer(pattern, text, flags=re.DOTALL):
+        declared.setdefault((int(match[2]), int(match[1])), set()).add(match[3])
+    push = set(re.findall(r"\[\[vk::push_constant\]\]\s*ConstantBuffer<\w+>\s+(\w+)", text))
+    return declared, push
+
+
+def CompileCompute(source: Path, output: Path, dxc: str, spirv: bool, issues: list[str]) -> bool:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    command = [dxc, "-T", "cs_6_0", "-E", "main", "-HV", "2021", "-O3", "-WX"]
+    if spirv:
+        command += ["-spirv", "-fspv-target-env=vulkan1.3"]
+    command += [str(source), "-Fo", str(output)]
+    result = RunCommand(command)
+    if result.returncode != 0:
+        AppendCommandFailure(issues, f"compile {source}", command, result)
+        return False
+    return True
+
+
+def NormalizeDxilDisassembly(text: str) -> str:
+    # Official Windows/Linux builds at the same DXC commit embed different llvm.ident strings.
+    # Preserve every instruction, resource/entry-point record and all other metadata.
+    identity = re.search(r"^!llvm\.ident = !\{!(\d+)\}$", text, flags=re.MULTILINE)
+    if identity:
+        text = re.sub(rf'^!{identity[1]} = !\{{!"[^"\n]*"\}}$',
+                      f'!{identity[1]} = !{{!"<compiler-ident>"}}', text, flags=re.MULTILINE)
+    text = re.sub(r"^; shader hash: [0-9a-f]+$", "; shader hash: <container-dependent>",
+                  text, flags=re.MULTILINE)
+    return NormalizeDisassembly(text)
+
+
+def DisassembleDxil(artifact: Path, dxc: str, issues: list[str]) -> str | None:
+    command = [dxc, "-dumpbin", str(artifact)]
+    result = RunCommand(command)
+    if result.returncode != 0:
+        AppendCommandFailure(issues, f"disassemble {artifact}", command, result)
+        return None
+    return NormalizeDxilDisassembly(result.stdout)
+
+
+def ValidateCompute(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val: str,
+                    spirv_dis: str, issues: list[str]) -> None:
+    for extension in (".spv", ".dxil"):
+        committed = source.with_suffix(extension)
+        compiled = (build_dir / source.relative_to(root)).with_suffix(extension)
+        if not committed.is_file():
+            issues.append(f"Missing committed compute artifact: {committed}")
+            continue
+        if not CompileCompute(source, compiled, dxc, extension == ".spv", issues):
+            continue
+        if extension == ".spv":
+            if not (ValidateSpirv(committed, spirv_val, issues) and ValidateSpirv(compiled, spirv_val, issues)):
+                continue
+            before = Disassemble(committed, spirv_dis, issues)
+            after = Disassemble(compiled, spirv_dis, issues)
+            if before is not None and after is not None and before != after:
+                AppendDisassemblyDiff(issues, source, committed, compiled, before, after)
+        else:
+            before = DisassembleDxil(committed, dxc, issues)
+            after = DisassembleDxil(compiled, dxc, issues)
+            if before is not None and after is not None and before != after:
+                issues.append(f"Committed compute DXIL is out of date for {source}")
 
 
 def ValidateDxilContainer(artifact: Path, data: bytes) -> list[str]:
@@ -375,7 +446,8 @@ def ValidateReflectionNames(glsl_sources: dict[tuple[str, str, str], Path],
             if source is None or not source.is_file():
                 declarations[key] = ({}, set())
             else:
-                declarations[key] = ParseGlslDeclarations(source)
+                declarations[key] = (ParseHlslDeclarations(source) if source.suffix == ".hlsl"
+                                     else ParseGlslDeclarations(source))
         return declarations[key]
 
     def SourceLabel(key: tuple[str, str, str]) -> str:
@@ -519,7 +591,7 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
                                                          artifact_path.read_bytes()):
                         issues.append(f"{manifest}:{line_number}: {problem}")
             if bytecode_format == "spirv":
-                glsl_sources[(package_id, variant, stage)] = artifact_path.with_suffix(".glsl")
+                glsl_sources[(package_id, variant, stage)] = artifact_path.with_suffix(".hlsl" if stage == "compute" else ".glsl")
             packages.add((package_id, variant, stage))
             continue
         if row == "resource":
@@ -586,12 +658,13 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate Duct Engine GLSL/SPIR-V shaders")
+    parser = argparse.ArgumentParser(description="Validate Duct Engine shader package artifacts")
     parser.add_argument("--root", default=None, help="Project root directory")
     parser.add_argument("--build-dir", default=None, help="Directory for generated validation files")
     parser.add_argument("--glslang", default=None, help="Path to glslangValidator")
     parser.add_argument("--spirv-val", default=None, help="Path to spirv-val")
     parser.add_argument("--spirv-dis", default=None, help="Path to spirv-dis")
+    parser.add_argument("--dxc", default=None, help="Fixed vcpkg directx-dxc executable")
     args = parser.parse_args()
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parent.parent
@@ -602,10 +675,11 @@ def main() -> int:
     glslang = ResolveTool(args.glslang, "glslangValidator")
     spirv_val = ResolveTool(args.spirv_val, "spirv-val")
     spirv_dis = ResolveTool(args.spirv_dis, "spirv-dis")
+    dxc = ResolveTool(args.dxc, "dxc")
 
     missing_tools = [
         name for name, value in (("glslangValidator", glslang), ("spirv-val", spirv_val),
-                                 ("spirv-dis", spirv_dis)) if value is None
+                                 ("spirv-dis", spirv_dis), ("dxc", dxc)) if value is None
     ]
     if missing_tools:
         print("Missing shader validation tool(s): " + ", ".join(missing_tools), file=sys.stderr)
@@ -622,14 +696,21 @@ def main() -> int:
         print(f"No GLSL shader sources found under {shader_root}", file=sys.stderr)
         return 2
 
-    print(f"Validating {len(sources)} shader source(s)")
+    print(f"Validating {len(sources)} graphics source(s) and {len(list(shader_root.rglob('*.comp.hlsl')))} compute source(s)")
     print(f"glslangValidator: {glslang}")
     print(f"spirv-val: {spirv_val}")
     print(f"spirv-dis: {spirv_dis}")
 
+    version = RunCommand([dxc, "--version"])
+    if version.returncode != 0 or "d355aa83" not in version.stdout:
+        print("Compute shaders require the baseline DXC commit d355aa83 (directx-dxc 2026-05-27).", file=sys.stderr)
+        return 2
+    print(f"DXC: {version.stdout.strip()}")
     issues: list[str] = []
     for source in sources:
         ValidateShader(source, root, build_dir, glslang, spirv_val, spirv_dis, issues)
+    for source in sorted(shader_root.rglob("*.comp.hlsl")):
+        ValidateCompute(source, root, build_dir, dxc, spirv_val, spirv_dis, issues)
     ValidateShaderPackageManifest(shader_root, issues)
 
     if issues:
