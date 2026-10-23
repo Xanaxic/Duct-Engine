@@ -310,6 +310,10 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       validation 返回显式 `InvalidData`，不会 clamp 或 fallback 到默认值。`Device::CaptureDescriptorHeapDiagnostics()`
       暴露 descriptor heap capacity/live/high-water/free 诊断；非固定 heap backend 必须返回显式
       unsupported diagnostic，不伪造 D3D12 heap 数值。Resource Binding Tier 3 是 bindless material/scene table 的显式 gate。
+      sampler table 在 backend-private descriptor storage 按有序 native sampler 状态共享，
+      不以逻辑 handle/debugName 为身份；固定数组仍是连续 table。bind group 分配不预占 sampler，
+      完整更新先取得共享 table，再原子采用；最后一个 owner 释放且最大使用 fence 已完成后回收。
+      部分数组写入只保留状态，完整前不可绑定。默认 SAMPLER heap 仍为 1,024，不因捕获视图数扩容。
       `UniformBuffer` 映射为 CBV table；`CombinedImageSampler` 拆成 SRV table + sampler table；public root signature / PSO 创建会用
       DXIL reflection 校验 register/space/stage visibility 与 `BindGroupLayoutDesc` 一致；
       layout/table 的 stage mask 必须完整覆盖 shader resource 的 stage mask。

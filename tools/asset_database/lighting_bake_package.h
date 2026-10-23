@@ -16,6 +16,7 @@ struct LightingBakeRecipeReferences {
     core::SceneEntityId entity{};
     resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe;
     std::vector<core::AssetId> sourceAssets;
+    std::string inputRevision;
 };
 // Validates the recipe schema before exposing its persistent source references.
 [[nodiscard]] auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
@@ -27,6 +28,7 @@ struct LightingBakeTarget {
     core::AssetId sourceScene{};
     core::SceneEntityId entity{};
     resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe;
+    std::string inputRevision;
 };
 struct LightingBakeSourceAsset {
     core::AssetId assetId{};

@@ -34,6 +34,7 @@
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
+#include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/temp_dir.h"
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
 #include "tools/asset_database/asset_database.h"
@@ -486,16 +487,11 @@ class ReflectionPublicationTest : public EditorProjectAssetsTest {
 };
 
 TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCatalogAdoption) {
-    resource::IrradianceVolumeResourceDesc gi;
-    gi.volumeId =
-        probeId; // Different components on the same entity retain distinct asset identities.
-    gi.grid = resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap();
-    gi.maxDistance = gi.grid.MaxDistance();
+    // Different components on the same entity retain distinct asset identities.
+    auto gi = tests::MakeUniformIrradianceVolume(
+        probeId, resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap());
     gi.sourceScene = sourceScene;
     gi.sourceSceneRevision = "captured-inputs";
-    const auto layout = resource::MakeIrradianceAtlasLayout(8);
-    gi.irradiance.resize(layout.SlotCount() * 8 * 8 * 8);
-    gi.distance.resize(layout.SlotCount() * 16 * 16 * 4);
     const auto data = std::make_shared<const resource::IrradianceVolumeResourceDesc>(std::move(gi));
     const std::array ids{probeId};
     auto reflection = assets.PrepareLightingBakeTargets(sourceScene, ids);
@@ -504,6 +500,8 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
     ASSERT_TRUE(reflection.IsOk());
     ASSERT_TRUE(volume.IsOk());
     EXPECT_NE(reflection.Unwrap()[0].assetId, volume.Unwrap()[0].assetId);
+    reflection.Unwrap()[0].inputRevision = "reflection-stage-inputs";
+    volume.Unwrap()[0].inputRevision = "irradiance-stage-inputs";
     const std::vector targets{reflection.Unwrap()[0], volume.Unwrap()[0]};
     // Cancellation is checked by the same transaction before any recipe/sidecar/blob commit.
     const std::atomic_bool cancelled{true};
@@ -531,8 +529,17 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
     }
     auto repeated = assets.PrepareLightingBakeTargets(sourceScene, ids,
                                                       resource::asset_kind_ids::kIrradianceVolume);
-    ASSERT_TRUE(repeated.IsOk());
+    ASSERT_TRUE(repeated.IsOk()) << FormatError(repeated.GetError());
     EXPECT_EQ(repeated.Unwrap()[0].assetId, volume.Unwrap()[0].assetId);
+    EXPECT_EQ(repeated.Unwrap()[0].inputRevision, "irradiance-stage-inputs");
+    const auto recipes = assets.ReadLightingBakeTargets(sourceScene);
+    ASSERT_TRUE(recipes.IsOk());
+    ASSERT_EQ(recipes.Unwrap().size(), 2U);
+    const auto reflectionRecipe =
+        std::ranges::find(recipes.Unwrap(), resource::asset_kind_ids::kReflectionProbe,
+                          &asset_database::LightingBakeTarget::kind);
+    ASSERT_NE(reflectionRecipe, recipes.Unwrap().end());
+    EXPECT_EQ(reflectionRecipe->inputRevision, "reflection-stage-inputs");
     const auto giArtifact = std::ranges::find(
         receipt.Unwrap()->artifacts, volume.Unwrap()[0].assetId, &resource::ManifestEntry::assetId);
     ASSERT_NE(giArtifact, receipt.Unwrap()->artifacts.end());
@@ -542,6 +549,7 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
         resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes.Unwrap());
     ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
     EXPECT_EQ(decoded.Unwrap().GetDesc().irradiance, data->irradiance);
+    EXPECT_EQ(decoded.Unwrap().GetDesc().probeData, data->probeData);
     // Both recipes participate in source reference checks, rather than being ignored as leaves.
     core::TypeRegistry types;
     ecs::World world;

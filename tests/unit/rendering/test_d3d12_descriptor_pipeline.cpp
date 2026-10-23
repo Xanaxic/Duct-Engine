@@ -292,6 +292,39 @@ TEST(D3D12DescriptorStorage, ArrayRangeIsContiguousAndRetiresEveryElement) {
         EXPECT_FALSE(storage.IsLive(handle));
 }
 
+TEST(D3D12DescriptorStorage, SharedSamplerTableRetiresAfterEveryOwnerAndItsLatestFence) {
+    auto device = CreateWarpDevice();
+    ASSERT_TRUE(device.IsOk()) << device.GetError().Message();
+    auto created = DescriptorStorage::Create(*device.Unwrap().Get(), DescriptorStorageBudget{1, 2});
+    ASSERT_TRUE(created.IsOk());
+    auto storage = std::move(created).Unwrap();
+    D3D12_SAMPLER_DESC state{};
+    state.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    state.AddressU = state.AddressV = state.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    state.MaxAnisotropy = 1;
+    state.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+    state.MaxLOD = 1;
+    const std::array states{state, state};
+    auto acquired = storage.AcquireSamplerTable(*device.Unwrap().Get(), states);
+    ASSERT_TRUE(acquired.IsOk());
+    auto first = std::move(acquired).Unwrap();
+    auto repeated = storage.AcquireSamplerTable(*device.Unwrap().Get(), states);
+    ASSERT_TRUE(repeated.IsOk());
+    auto second = std::move(repeated).Unwrap();
+    EXPECT_EQ(first.get(), second.get());
+    const auto descriptors = first->descriptors;
+    EXPECT_EQ(descriptors[1].index, descriptors[0].index + 1);
+    storage.ReleaseSamplerTable(first, 5);
+    EXPECT_EQ(storage.FreeCount(DescriptorHeapKind::Sampler), 0U);
+    storage.ReleaseSamplerTable(second, 7);
+    storage.ReleaseCompleted(6);
+    EXPECT_EQ(storage.FreeCount(DescriptorHeapKind::Sampler), 0U);
+    storage.ReleaseCompleted(7);
+    EXPECT_EQ(storage.FreeCount(DescriptorHeapKind::Sampler), 2U);
+    for (const auto descriptor : descriptors)
+        EXPECT_FALSE(storage.IsLive(descriptor));
+}
+
 TEST(D3D12DescriptorStorage, FragmentedHeapRejectsRangeWithoutConsumingFreeSlots) {
     auto device = CreateWarpDevice();
     ASSERT_TRUE(device.IsOk()) << device.GetError().Message();

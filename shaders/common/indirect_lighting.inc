@@ -34,7 +34,7 @@ IndirectLightingSample QueryIndirectLighting(
 #ifdef DUCT_LOCAL_REFLECTIONS
     result.specularSource = result.source;
 #endif
-    if (IsInsideIrradianceVolume(worldPosition)) {
+    if (IsInsideIrradianceVolume(worldPosition, normal)) {
         result.irradiance = SampleIrradianceVolume(worldPosition, normal, viewDirection);
         result.coverage = 1.0;
     } else if (available) {

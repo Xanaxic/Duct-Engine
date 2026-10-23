@@ -21,23 +21,29 @@ auto Description() -> resource::IrradianceVolumeResourceDesc {
     const auto layout = resource::MakeIrradianceAtlasLayout(24);
     d.irradiance.resize(layout.SlotCount() * 8 * 8 * 8);
     d.distance.resize(layout.SlotCount() * 16 * 16 * 4);
+    d.probeData.resize(layout.SlotCount() * 8);
+    for (std::size_t i = 7; i < d.irradiance.size(); i += 8)
+        d.irradiance[i] = std::byte{0x3c};
+    for (std::size_t i = 7; i < d.grid.ProbeCount() * 8; i += 8)
+        d.probeData[i] = std::byte{0x3c};
+    d.probeData[1] = std::byte{0x34}; // First probe is relocated +0.25 m along X.
     d.sourceScene = {0x41, 7};
     d.sourceSceneRevision = "test-scene-revision";
     d.sourceAssets = {{0x41, 8}, {0x41, 9}};
     return d;
 }
 
-TEST(IrradianceGrid, CountsUseCeilingAndBothEndsRatherThanExtendingTheBox) {
+TEST(IrradianceGrid, CountsUseCeilingAndProbesOccupyCellCenters) {
     auto result = resource::MakeIrradianceGrid(
         {{-15.367568F, -1.011540F, -9.462457F}, {14.399265F, 11.435466F, 8.843409F}}, 2);
     ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
     const auto& g = result.Unwrap();
-    EXPECT_EQ(g.counts, (std::array<std::uint32_t, 3>{16, 8, 11}));
-    EXPECT_EQ(g.ProbeCount(), 1408U);
-    EXPECT_FLOAT_EQ(g.Position(0).x, -15.367568F);
-    EXPECT_FLOAT_EQ(g.Position(1407).x, 14.399265F);
-    EXPECT_FLOAT_EQ(g.Position(1407).y, 11.435466F);
-    EXPECT_FLOAT_EQ(g.Position(1407).z, 8.843409F);
+    EXPECT_EQ(g.counts, (std::array<std::uint32_t, 3>{15, 7, 10}));
+    EXPECT_EQ(g.ProbeCount(), 1050U);
+    EXPECT_NEAR(g.Position(0).x, -15.367568F + 29.766833F / 30, 1e-5F);
+    EXPECT_NEAR(g.Position(1049).x, 14.399265F - 29.766833F / 30, 1e-5F);
+    EXPECT_NEAR(g.Position(1049).y, 11.435466F - 12.447006F / 14, 1e-5F);
+    EXPECT_NEAR(g.Position(1049).z, 8.843409F - 18.305866F / 20, 1e-5F);
     const auto spacing = g.Spacing();
     EXPECT_NEAR(spacing.x, 29.766833F / 15, 1e-5F);
     EXPECT_NEAR(spacing.y, 12.447006F / 7, 1e-5F);
@@ -49,21 +55,26 @@ TEST(IrradianceGrid, LinearIndexIsXThenYThenZ) {
     EXPECT_EQ(d.grid.Index(0, 1, 0), 2U);
     EXPECT_EQ(d.grid.Index(0, 0, 1), 6U);
     EXPECT_EQ(d.grid.Index(1, 2, 3), 23U);
-    EXPECT_FLOAT_EQ(d.grid.Position(7).x, 1);
-    EXPECT_FLOAT_EQ(d.grid.Position(7).y, -2);
-    EXPECT_FLOAT_EQ(d.grid.Position(7).z, -1);
+    EXPECT_FLOAT_EQ(d.grid.Position(7).x, .5F);
+    EXPECT_FLOAT_EQ(d.grid.Position(7).y, -4.0F / 3);
+    EXPECT_FLOAT_EQ(d.grid.Position(7).z, -.75F);
 }
 TEST(IrradianceGrid, DmaxUsesActualAnisotropicCellDiagonalAndBiasUsesShortestAxis) {
-    auto d = Description();        // actual spacing (2,2,2)
-    d.grid.bounds.max = {1, 4, 9}; // actual spacing (2,3,4)
+    auto d = Description();
+    d.grid.bounds.max = {3, 7, 13}; // actual spacing (2,3,4)
     EXPECT_FLOAT_EQ(d.grid.MaxDistance(), 1.5F * std::sqrt(29.0F));
     EXPECT_FLOAT_EQ(d.grid.SurfaceBias(), .2F);
 }
 TEST(IrradianceGrid, MinimumAxisCountAndBakeCountLimitAreSeparateFromDisplayCounts) {
     auto small = resource::MakeIrradianceGrid({{0, 0, 0}, {.1F, .2F, .3F}}, 8);
     ASSERT_TRUE(small.IsOk());
-    EXPECT_EQ(small.Unwrap().counts, (std::array<std::uint32_t, 3>{2, 2, 2}));
-    auto large = resource::MakeIrradianceGrid({{0, 0, 0}, {64, 64, 64}}, 2);
+    EXPECT_EQ(small.Unwrap().counts, (std::array<std::uint32_t, 3>{1, 1, 1}));
+    EXPECT_FLOAT_EQ(small.Unwrap().Position(0).x, .05F);
+    EXPECT_FLOAT_EQ(small.Unwrap().Position(0).y, .1F);
+    EXPECT_FLOAT_EQ(small.Unwrap().Position(0).z, .15F);
+    EXPECT_FLOAT_EQ(small.Unwrap().Spacing().z, .3F);
+    EXPECT_TRUE(resource::ValidateIrradianceGrid(small.Unwrap()).IsOk());
+    auto large = resource::MakeIrradianceGrid({{0, 0, 0}, {66, 66, 66}}, 2);
     ASSERT_TRUE(large.IsOk());
     EXPECT_EQ(large.Unwrap().ProbeCount(), 35937U);
     EXPECT_TRUE(resource::ValidateIrradianceGrid(large.Unwrap()).IsErr());
@@ -82,16 +93,17 @@ TEST(IrradianceAtlas, NearSquareLayoutIncludesUnusedSlotsInStorage) {
     EXPECT_EQ(max.columns, 182U);
     EXPECT_EQ(max.rows, 181U);
 }
-TEST(IrradianceVolumeResource, DirvHeaderProvenanceAndBothAtlasesRoundTrip) {
+TEST(IrradianceVolumeResource, DirvHeaderProvenanceAtlasesAndProbeDataRoundTrip) {
     auto d = Description();
     d.irradiance[0] = std::byte{0x00};
     d.irradiance[1] = std::byte{0x3c};
     auto encoded = resource::WriteIrradianceVolumeToBytes(resource::IrradianceVolumeResource(d));
     ASSERT_TRUE(encoded.IsOk()) << FormatError(encoded.GetError());
     EXPECT_EQ(resource::detail::ReadU32LE(encoded.Unwrap().data()), 0x56524944U);
-    EXPECT_EQ(resource::detail::ReadU32LE(encoded.Unwrap().data() + 4), 1U);
+    EXPECT_EQ(resource::detail::ReadU32LE(encoded.Unwrap().data() + 4), 2U);
     EXPECT_EQ(resource::detail::ReadU32LE(encoded.Unwrap().data() + 48), 2U);
     EXPECT_EQ(resource::detail::ReadU32LE(encoded.Unwrap().data() + 88), d.irradiance.size());
+    EXPECT_EQ(resource::detail::ReadU32LE(encoded.Unwrap().data() + 96), d.probeData.size());
     auto loaded =
         resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(encoded.Unwrap());
     ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
@@ -104,6 +116,7 @@ TEST(IrradianceVolumeResource, DirvHeaderProvenanceAndBothAtlasesRoundTrip) {
     EXPECT_EQ(actual.sourceAssets, d.sourceAssets);
     EXPECT_EQ(actual.irradiance, d.irradiance);
     EXPECT_EQ(actual.distance, d.distance);
+    EXPECT_EQ(actual.probeData, d.probeData);
 }
 TEST(IrradianceVolumeResource, TruncatedLengthsAndUnknownVersionAreRejectedBeforePayloadReads) {
     auto encoded =
@@ -116,10 +129,14 @@ TEST(IrradianceVolumeResource, TruncatedLengthsAndUnknownVersionAreRejectedBefor
     bytes[84] = std::byte{0xff};
     EXPECT_TRUE(resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes).IsErr());
     bytes = encoded.Unwrap();
-    bytes[4] = std::byte{2};
+    bytes[4] = std::byte{1};
     auto bad = resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(bad.IsErr());
     EXPECT_EQ(bad.GetError().Code(), ErrorCode::SchemaVersionMismatch);
+    bytes[4] = std::byte{3};
+    auto unknown = resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes);
+    ASSERT_TRUE(unknown.IsErr());
+    EXPECT_EQ(unknown.GetError().Code(), ErrorCode::SchemaVersionMismatch);
 }
 TEST(IrradianceVolumeResource, InvalidDmaxValidityAndDistanceChannelsCannotBePublished) {
     auto d = Description();
@@ -127,7 +144,14 @@ TEST(IrradianceVolumeResource, InvalidDmaxValidityAndDistanceChannelsCannotBePub
     EXPECT_TRUE(resource::ValidateIrradianceVolume(d).IsErr());
     d = Description();
     d.irradiance[6] = std::byte{0x00};
-    d.irradiance[7] = std::byte{0x38}; // validity=0.5
+    d.irradiance[7] = std::byte{0x38}; // Energy alpha must remain 1.
+    EXPECT_TRUE(resource::ValidateIrradianceVolume(d).IsErr());
+    d = Description();
+    d.probeData[6] = std::byte{0};
+    d.probeData[7] = std::byte{0x38}; // validity=0.5
+    EXPECT_TRUE(resource::ValidateIrradianceVolume(d).IsErr());
+    d = Description();
+    d.probeData.pop_back();
     EXPECT_TRUE(resource::ValidateIrradianceVolume(d).IsErr());
     d = Description();
     d.distance[0] = std::byte{0x00};

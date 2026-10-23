@@ -32,6 +32,8 @@ auto Recipe(const LightingBakeTarget& target) -> Json {
         recipe["volumeId"] = core::FormatGuid(target.entity);
     } else
         recipe["probeId"] = core::FormatGuid(target.entity);
+    if (!target.inputRevision.empty())
+        recipe["inputRevision"] = target.inputRevision;
     return recipe;
 }
 auto RecipePath(const std::filesystem::path& root, const std::filesystem::path& content,
@@ -119,6 +121,13 @@ auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
                       ErrorSubsystem::Tooling);
     LightingBakeRecipeReferences result{
         .sourceScene = sourceScene, .entity = core::SceneEntityId{owner}, .kind = kind};
+    if (json.contains("inputRevision")) {
+        if (!json["inputRevision"].is_string() ||
+            json["inputRevision"].get_ref<const std::string&>().empty())
+            return R::Err(ErrorCode::InvalidData, "Lighting input revision is invalid",
+                          ErrorSubsystem::Tooling);
+        result.inputRevision = json["inputRevision"].get<std::string>();
+    }
     // A target recipe has only identities; a published recipe has the complete provenance set.
     const bool published = json.contains("sourceRevision") || json.contains("cubeSize") ||
                            json.contains("samples") || json.contains("sourceAssets") ||
@@ -137,7 +146,7 @@ auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
             (!json.contains("gridCounts") || !json["gridCounts"].is_array() ||
              json["gridCounts"].size() != 3 ||
              std::ranges::any_of(json["gridCounts"], [](const auto& n) {
-                 return !n.is_number_unsigned() || n < 2 || n > resource::kIrradianceProbeLimit;
+                 return !n.is_number_unsigned() || n < 1 || n > resource::kIrradianceProbeLimit;
              })))
             return R::Err(ErrorCode::InvalidData, "Irradiance recipe grid counts are invalid",
                           ErrorSubsystem::Tooling);
@@ -250,7 +259,7 @@ auto PublishLightingBake(
                                          : resource::WriteReflectionProbeToBytes(
                                                resource::ReflectionProbeResource{*found}));
         const auto profile = gi ? kIrradianceBakeProfile : kReflectionBakeProfile;
-        const auto format = gi ? "DIRV:1" : "DRFL:2";
+        const auto format = gi ? "DIRV:2" : "DRFL:2";
         auto type =
             gi ? resource::DefaultAssetKinds().Find(resource::asset_kind_ids::kIrradianceVolume)
                : resource::DefaultAssetKinds().Find(resource::asset_kind_ids::kReflectionProbe);

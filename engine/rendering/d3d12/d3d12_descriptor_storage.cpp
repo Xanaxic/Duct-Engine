@@ -5,6 +5,7 @@
 #include "engine/core/error/result_macros.h"
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -24,6 +25,16 @@ namespace {
 
 [[nodiscard]] auto IsKnownHeapKind(DescriptorHeapKind kind) noexcept -> bool {
     return kind == DescriptorHeapKind::View || kind == DescriptorHeapKind::Sampler;
+}
+
+[[nodiscard]] auto SameSamplerState(const D3D12_SAMPLER_DESC& a,
+                                    const D3D12_SAMPLER_DESC& b) noexcept -> bool {
+    return a.Filter == b.Filter && a.AddressU == b.AddressU && a.AddressV == b.AddressV &&
+           a.AddressW == b.AddressW && a.MipLODBias == b.MipLODBias &&
+           a.MaxAnisotropy == b.MaxAnisotropy && a.ComparisonFunc == b.ComparisonFunc &&
+           a.MinLOD == b.MinLOD && a.MaxLOD == b.MaxLOD &&
+           std::equal(std::begin(a.BorderColor), std::end(a.BorderColor),
+                      std::begin(b.BorderColor));
 }
 
 [[nodiscard]] auto HeapType(DescriptorHeapKind kind) noexcept -> D3D12_DESCRIPTOR_HEAP_TYPE {
@@ -198,6 +209,34 @@ auto DescriptorStorage::AllocateRange(DescriptorHeapKind kind, std::uint32_t cou
     return Result<std::vector<DescriptorAllocation>>::Ok(std::move(allocations));
 }
 
+auto DescriptorStorage::AcquireSamplerTable(ID3D12Device& device,
+                                            std::span<const D3D12_SAMPLER_DESC> states)
+    -> Result<std::shared_ptr<SamplerDescriptorTable>> {
+    ReleaseCompleted(completedFence_);
+    for (const auto& table : samplerTables_) {
+        if (std::ranges::equal(table->states, states, SameSamplerState))
+            return Result<std::shared_ptr<SamplerDescriptorTable>>::Ok(table);
+    }
+    DUCT_TRY_ASSIGN(auto descriptors, AllocateRange(DescriptorHeapKind::Sampler,
+                                                    static_cast<std::uint32_t>(states.size())));
+    auto table = std::make_shared<SamplerDescriptorTable>();
+    table->states.assign(states.begin(), states.end());
+    table->descriptors = std::move(descriptors);
+    for (std::size_t i = 0; i < states.size(); ++i)
+        device.CreateSampler(&states[i], table->descriptors[i].cpu);
+    samplerTables_.push_back(table);
+    return Result<std::shared_ptr<SamplerDescriptorTable>>::Ok(std::move(table));
+}
+
+void DescriptorStorage::ReleaseSamplerTable(std::shared_ptr<SamplerDescriptorTable>& table,
+                                            std::uint64_t lastUseFence) noexcept {
+    if (!table)
+        return;
+    table->lastUseFence = std::max(table->lastUseFence, lastUseFence);
+    table.reset();
+    ReleaseCompleted(completedFence_);
+}
+
 auto DescriptorStorage::ReleaseUnreferenced(DescriptorAllocation allocation) -> Result<void> {
     if (!IsKnownHeapKind(allocation.kind)) {
         return Result<void>::Err(
@@ -274,6 +313,19 @@ auto DescriptorStorage::Retire(DescriptorAllocation allocation, std::uint64_t fe
 }
 
 void DescriptorStorage::ReleaseCompleted(std::uint64_t completedFenceValue) noexcept {
+    completedFence_ = std::max(completedFence_, completedFenceValue);
+    for (auto it = samplerTables_.begin(); it != samplerTables_.end();) {
+        const auto& table = *it;
+        if (table.use_count() != 1 || table->lastUseFence > completedFence_) {
+            ++it;
+            continue;
+        }
+        for (const auto descriptor : table->descriptors) {
+            const auto released = ReleaseUnreferenced(descriptor);
+            DUCT_ASSERT(released.IsOk(), "A completed sampler table owns its live descriptors");
+        }
+        it = samplerTables_.erase(it);
+    }
     for (DescriptorHeapKind kind : {DescriptorHeapKind::View, DescriptorHeapKind::Sampler}) {
         HeapState& heap = Heap(kind);
         for (std::uint32_t index = 0; index < heap.slots.size(); ++index) {

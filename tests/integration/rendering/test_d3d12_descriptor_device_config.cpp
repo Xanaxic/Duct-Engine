@@ -12,9 +12,11 @@
 #undef CreateWindow
 #endif
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -131,6 +133,70 @@ TEST(D3D12DescriptorDeviceConfig, ZeroDescriptorHeapBudgetFailsDeviceCreation) {
     EXPECT_EQ(zeroView.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(zeroView.GetError().Message().find("viewDescriptors must be > 0"),
               std::string_view::npos);
+}
+
+TEST(D3D12DescriptorDeviceConfig, EqualSamplerStatesShareArrayDescriptorsAcrossBindGroups) {
+    using namespace duct::rhi;
+    auto setupResult = CreateD3D12DeviceTestSetup();
+    ASSERT_TRUE(setupResult.IsOk()) << setupResult.GetError().Message();
+    auto setup = std::move(setupResult).Unwrap();
+    duct::tests::rendering::RequiredValidationDiagnosticsGuard validation;
+    auto created =
+        Device::Create(MakeD3D12Config({.viewDescriptors = 128, .samplerDescriptors = 2}),
+                       setup.adapter, setup.window);
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto device = std::move(created).Unwrap().device;
+    validation.Arm(*device, Backend::D3D12);
+    const auto texture = device->CreateTexture({.width = 1,
+                                                .height = 1,
+                                                .format = Format::R8G8B8A8_UNorm,
+                                                .usage = TextureUsage::Sampled});
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    const std::array entries{
+        BindGroupLayoutEntry{0, BindingType::CombinedImageSampler, ShaderStageMask::Fragment, 2}};
+    const auto layout = device->CreateBindGroupLayout({.bindings = entries});
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    SamplerDesc state;
+    state.maxLod = 1;
+    state.debugName = "sampler state a";
+    const auto first = device->CreateSampler(state);
+    state.debugName = "same state with another owner";
+    const auto equal = device->CreateSampler(state);
+    state.maxLod = 2;
+    const auto different = device->CreateSampler(state);
+    ASSERT_TRUE(first.IsOk());
+    ASSERT_TRUE(equal.IsOk());
+    ASSERT_TRUE(different.IsOk());
+    std::vector<BindGroupHandle> groups;
+    for (std::uint32_t index = 0; index < 64; ++index) {
+        SCOPED_TRACE(index);
+        const auto group = device->AllocateBindGroup(layout.Unwrap());
+        ASSERT_TRUE(group.IsOk()) << group.GetError().Message();
+        groups.push_back(group.Unwrap());
+        const std::array writes{
+            BindGroupWrite{
+                .bindGroup = group.Unwrap(),
+                .binding = 0,
+                .arrayElement = 0,
+                .type = BindingType::CombinedImageSampler,
+                .image = {texture.Unwrap(), index % 2 ? first.Unwrap() : equal.Unwrap()}},
+            BindGroupWrite{.bindGroup = group.Unwrap(),
+                           .binding = 0,
+                           .arrayElement = 1,
+                           .type = BindingType::CombinedImageSampler,
+                           .image = {texture.Unwrap(), different.Unwrap()}}};
+        const auto updated = device->UpdateBindGroup(writes);
+        ASSERT_TRUE(updated.IsOk()) << updated.GetError().Message();
+        EXPECT_EQ(device->CaptureDescriptorHeapDiagnostics().samplerDescriptors.liveCount, 2U);
+    }
+    for (auto group : groups)
+        device->FreeBindGroup(group);
+    EXPECT_EQ(device->CaptureDescriptorHeapDiagnostics().samplerDescriptors.freeCount, 2U);
+    device->DestroySampler(different.Unwrap());
+    device->DestroySampler(equal.Unwrap());
+    device->DestroySampler(first.Unwrap());
+    device->DestroyBindGroupLayout(layout.Unwrap());
+    device->DestroyTexture(texture.Unwrap());
 }
 
 } // namespace

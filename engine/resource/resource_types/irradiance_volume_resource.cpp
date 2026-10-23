@@ -14,8 +14,8 @@
 namespace duct::resource {
 namespace {
 constexpr std::uint32_t kMagic = 0x56524944; // DIRV
-constexpr std::uint32_t kFormatVersion = 1;
-constexpr std::size_t kHeaderBytes = 96;
+constexpr std::uint32_t kFormatVersion = 2;
+constexpr std::size_t kHeaderBytes = 100;
 auto ValidBounds(const math::AABB& bounds) -> bool {
     return math::IsFinite(bounds.min) && math::IsFinite(bounds.max) &&
            bounds.max.x > bounds.min.x && bounds.max.y > bounds.min.y &&
@@ -28,7 +28,7 @@ auto IrradianceGrid::ProbeCount() const noexcept -> std::uint64_t {
 }
 auto IrradianceGrid::Spacing() const noexcept -> math::float3 {
     const auto extent = bounds.max - bounds.min;
-    return {extent.x / (counts[0] - 1), extent.y / (counts[1] - 1), extent.z / (counts[2] - 1)};
+    return {extent.x / counts[0], extent.y / counts[1], extent.z / counts[2]};
 }
 auto IrradianceGrid::MaxDistance() const noexcept -> float {
     return 1.5F * math::Length(Spacing());
@@ -48,9 +48,8 @@ auto IrradianceGrid::Position(std::uint32_t index) const noexcept -> math::float
     const auto x = index % counts[0], y = index / counts[0] % counts[1];
     const auto z = index / (counts[0] * counts[1]);
     const auto p = Spacing();
-    return {x + 1 == counts[0] ? bounds.max.x : bounds.min.x + p.x * x,
-            y + 1 == counts[1] ? bounds.max.y : bounds.min.y + p.y * y,
-            z + 1 == counts[2] ? bounds.max.z : bounds.min.z + p.z * z};
+    return {bounds.min.x + p.x * (x + .5F), bounds.min.y + p.y * (y + .5F),
+            bounds.min.z + p.z * (z + .5F)};
 }
 auto MakeIrradianceGrid(const math::AABB& bounds, float spacing) -> Result<IrradianceGrid> {
     if (!ValidBounds(bounds) || !std::isfinite(spacing) || spacing < kIrradianceSpacingMin ||
@@ -63,7 +62,7 @@ auto MakeIrradianceGrid(const math::AABB& bounds, float spacing) -> Result<Irrad
     const double extent[]{double(bounds.max.x) - bounds.min.x, double(bounds.max.y) - bounds.min.y,
                           double(bounds.max.z) - bounds.min.z};
     for (std::size_t axis = 0; axis < 3; ++axis) {
-        const double count = std::max(2.0, std::ceil(extent[axis] / spacing) + 1);
+        const double count = std::max(1.0, std::ceil(extent[axis] / spacing));
         if (count > kIrradianceProbeLimit)
             return Result<IrradianceGrid>::Err(ErrorCode::InvalidData,
                                                "Irradiance probe count exceeds 32768",
@@ -74,7 +73,7 @@ auto MakeIrradianceGrid(const math::AABB& bounds, float spacing) -> Result<Irrad
 }
 auto ValidateIrradianceGrid(const IrradianceGrid& grid) -> Result<void> {
     if (!ValidBounds(grid.bounds) ||
-        std::ranges::any_of(grid.counts, [](auto n) { return n < 2 || n > kIrradianceProbeLimit; }))
+        std::ranges::any_of(grid.counts, [](auto n) { return n < 1 || n > kIrradianceProbeLimit; }))
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Invalid irradiance grid bounds or axis count",
                                  ErrorSubsystem::Resource);
@@ -121,7 +120,7 @@ auto RegisterIrradianceVolumeAssetKind(AssetKindRegistry& registry) -> Result<vo
 }
 namespace {
 auto ValidateMetadata(const IrradianceVolumeResourceDesc& d, std::uint64_t irradianceBytes,
-                      std::uint64_t distanceBytes) -> Result<void> {
+                      std::uint64_t distanceBytes, std::uint64_t probeBytes) -> Result<void> {
     DUCT_TRY(ValidateIrradianceGrid(d.grid));
     if (d.volumeId.IsNull() || !std::isfinite(d.maxDistance) || d.maxDistance <= 0 ||
         std::abs(d.maxDistance - d.grid.MaxDistance()) > d.grid.MaxDistance() * 1e-5F)
@@ -132,23 +131,28 @@ auto ValidateMetadata(const IrradianceVolumeResourceDesc& d, std::uint64_t irrad
     if (irradianceBytes !=
             std::size_t(layout.SlotCount()) * kIrradianceTileSize * kIrradianceTileSize * 8 ||
         distanceBytes != std::size_t(layout.SlotCount()) * kIrradianceDistanceTileSize *
-                             kIrradianceDistanceTileSize * 4)
+                             kIrradianceDistanceTileSize * 4 ||
+        probeBytes != std::size_t(layout.SlotCount()) * 8)
         return Result<void>::Err(ErrorCode::InvalidData, "Irradiance atlas byte count mismatch",
                                  ErrorSubsystem::Resource);
     return Result<void>::Ok();
 }
-auto ValidatePixels(std::span<const std::byte> irradiance, std::span<const std::byte> distances)
-    -> Result<void> {
-    for (const auto& [bytes, distance] : {std::pair{irradiance, false}, std::pair{distances, true}})
+auto ValidatePixels(std::span<const std::byte> irradiance, std::span<const std::byte> distances,
+                    std::span<const std::byte> probes) -> Result<void> {
+    enum class Pixels { Energy, Distance, ProbeData };
+    for (const auto& [bytes, kind] :
+         {std::pair{irradiance, Pixels::Energy}, std::pair{distances, Pixels::Distance},
+          std::pair{probes, Pixels::ProbeData}})
         for (std::size_t i = 0; i < bytes.size(); i += 2) {
             const auto bits = std::uint16_t(std::to_integer<unsigned>(bytes[i]) |
                                             (std::to_integer<unsigned>(bytes[i + 1]) << 8));
             const float value = math::HalfBitsToFloat(bits);
-            if (!std::isfinite(value) || (distance && (value < 0 || value > 1)) ||
-                (!distance && i % 8 == 6 && value != 0 && value != 1))
+            if (!std::isfinite(value) || (kind == Pixels::Distance && (value < 0 || value > 1)) ||
+                (kind == Pixels::Energy && i % 8 == 6 && value != 1) ||
+                (kind == Pixels::ProbeData && i % 8 == 6 && value != 0 && value != 1))
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "Irradiance atlas has invalid FP16, validity or normalized distance values",
+                    "Irradiance data has invalid FP16, energy alpha, validity or distance values",
                     ErrorSubsystem::Resource);
         }
     return Result<void>::Ok();
@@ -156,8 +160,8 @@ auto ValidatePixels(std::span<const std::byte> irradiance, std::span<const std::
 } // namespace
 
 auto ValidateIrradianceVolume(const IrradianceVolumeResourceDesc& d) -> Result<void> {
-    DUCT_TRY(ValidateMetadata(d, d.irradiance.size(), d.distance.size()));
-    return ValidatePixels(d.irradiance, d.distance);
+    DUCT_TRY(ValidateMetadata(d, d.irradiance.size(), d.distance.size(), d.probeData.size()));
+    return ValidatePixels(d.irradiance, d.distance, d.probeData);
 }
 
 auto WriteIrradianceVolumeToBytes(const IrradianceVolumeResource& volume)
@@ -186,6 +190,7 @@ auto WriteIrradianceVolumeToBytes(const IrradianceVolumeResource& volume)
     WriteU32LE(bytes, static_cast<std::uint32_t>(d.sourceAssets.size()));
     WriteU32LE(bytes, static_cast<std::uint32_t>(d.irradiance.size()));
     WriteU32LE(bytes, static_cast<std::uint32_t>(d.distance.size()));
+    WriteU32LE(bytes, static_cast<std::uint32_t>(d.probeData.size()));
     const auto revision =
         std::as_bytes(std::span{d.sourceSceneRevision.data(), d.sourceSceneRevision.size()});
     bytes.insert(bytes.end(), revision.begin(), revision.end());
@@ -195,6 +200,7 @@ auto WriteIrradianceVolumeToBytes(const IrradianceVolumeResource& volume)
     }
     bytes.insert(bytes.end(), d.irradiance.begin(), d.irradiance.end());
     bytes.insert(bytes.end(), d.distance.begin(), d.distance.end());
+    bytes.insert(bytes.end(), d.probeData.begin(), d.probeData.end());
     return Result<std::vector<std::byte>>::Ok(std::move(bytes));
 }
 auto Traits<IrradianceVolumeResource>::LoadFromBytes(std::span<const std::byte> data)
@@ -214,7 +220,8 @@ auto Traits<IrradianceVolumeResource>::LoadFromBytes(std::span<const std::byte> 
     const auto* p = data.data();
     const std::uint64_t revision = ReadU32LE(p + 80), assets = ReadU32LE(p + 84);
     const std::uint64_t irradiance = ReadU32LE(p + 88), distance = ReadU32LE(p + 92);
-    if (kHeaderBytes + revision + assets * 16 + irradiance + distance != data.size())
+    const std::uint64_t probes = ReadU32LE(p + 96);
+    if (kHeaderBytes + revision + assets * 16 + irradiance + distance + probes != data.size())
         return Result<IrradianceVolumeResource>::Err(
             ErrorCode::InvalidData, "Irradiance payload length mismatch", ErrorSubsystem::Resource);
     IrradianceVolumeResourceDesc d;
@@ -223,7 +230,7 @@ auto Traits<IrradianceVolumeResource>::LoadFromBytes(std::span<const std::byte> 
     d.grid.counts = {ReadU32LE(p + 48), ReadU32LE(p + 52), ReadU32LE(p + 56)};
     d.maxDistance = ReadFloatLE(p + 60);
     d.sourceScene = {ReadU64LE(p + 64), ReadU64LE(p + 72)};
-    DUCT_TRY(ValidateMetadata(d, irradiance, distance));
+    DUCT_TRY(ValidateMetadata(d, irradiance, distance, probes));
     std::size_t offset = kHeaderBytes;
     d.sourceSceneRevision.assign(reinterpret_cast<const char*>(p + offset),
                                  static_cast<std::size_t>(revision));
@@ -232,8 +239,10 @@ auto Traits<IrradianceVolumeResource>::LoadFromBytes(std::span<const std::byte> 
         d.sourceAssets.push_back({ReadU64LE(p + offset), ReadU64LE(p + offset + 8)});
     d.irradiance.assign(data.begin() + offset, data.begin() + offset + irradiance);
     offset += static_cast<std::size_t>(irradiance);
-    d.distance.assign(data.begin() + offset, data.end());
-    DUCT_TRY(ValidatePixels(d.irradiance, d.distance));
+    d.distance.assign(data.begin() + offset, data.begin() + offset + distance);
+    offset += static_cast<std::size_t>(distance);
+    d.probeData.assign(data.begin() + offset, data.end());
+    DUCT_TRY(ValidatePixels(d.irradiance, d.distance, d.probeData));
     return Result<IrradianceVolumeResource>::Ok(IrradianceVolumeResource(std::move(d)));
 }
 } // namespace duct::resource

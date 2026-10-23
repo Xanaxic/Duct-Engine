@@ -3505,7 +3505,7 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
         for (std::size_t index = 0; index < commands.recordedBindGroups.size(); ++index) {
             const auto group = commands.recordedBindGroups[index];
             const auto& writes = harness.device.GetBindGroupWrites(group);
-            if (commands.recordedBindGroupSlots[index] == 0 && writes.size() == 4 &&
+            if (commands.recordedBindGroupSlots[index] == 0 && writes.size() == 5 &&
                 writes[0].type == duct::rhi::BindingType::UniformBuffer &&
                 writes[1].type == duct::rhi::BindingType::UniformBuffer &&
                 writes[2].type == duct::rhi::BindingType::CombinedImageSampler &&

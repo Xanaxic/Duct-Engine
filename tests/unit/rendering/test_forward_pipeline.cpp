@@ -6,6 +6,7 @@
 #include "engine/rendering/pipelines/forward/forward_runtime_controls.h"
 #include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
+#include "tests/shared/irradiance_volume_fixture.h"
 
 #include "engine/camera/camera_system.h"
 #include "engine/core/identity/asset_id.h"
@@ -734,13 +735,9 @@ TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot
     ASSERT_NO_FATAL_FAILURE(Prepare());
     ASSERT_NO_FATAL_FAILURE(End());
     const auto makeVolume = [&](int identity) {
-        resource::IrradianceVolumeResourceDesc data;
-        data.volumeId = {0x9152, static_cast<std::uint64_t>(identity)};
-        data.grid = resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap();
-        data.maxDistance = data.grid.MaxDistance();
-        const auto layout = resource::MakeIrradianceAtlasLayout(8);
-        data.irradiance.resize(layout.SlotCount() * 64 * 8);
-        data.distance.resize(layout.SlotCount() * 256 * 4);
+        auto data = tests::MakeUniformIrradianceVolume(
+            {0x9152, static_cast<std::uint64_t>(identity)},
+            resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap());
         const auto handle =
             resources.RegisterLoaded("/gi-upload/" + std::to_string(identity),
                                      resource::IrradianceVolumeResource{std::move(data)});
@@ -1671,7 +1668,7 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
             },
     });
 
-    for (std::uint32_t slot = 1; slot < 4; ++slot)
+    for (std::uint32_t slot = 1; slot < 5; ++slot)
         sceneLayout.groups[0].resources.push_back(
             {.group = frameGroup,
              .name = "irradiance_" + std::to_string(slot),
@@ -1689,7 +1686,8 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
     ASSERT_TRUE(bindingsResult.IsOk()) << bindingsResult.GetError().Message();
     auto bindings = std::move(bindingsResult).Unwrap();
     auto bound = bindings->BindFrame({"test.swapchain"}, {.frameSlot = 0, .framesInFlight = 2}, {},
-                                     {}, {.texture = atlas.Unwrap()}, {.texture = atlas.Unwrap()});
+                                     {}, {.texture = atlas.Unwrap()}, {.texture = atlas.Unwrap()},
+                                     {.texture = atlas.Unwrap()});
     ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
     const auto frameBindGroup = bound.Unwrap();
     const auto frameLayout = bindings->FrameLayout();
@@ -1713,8 +1711,8 @@ TEST(ForwardEnvironment, NoLocalPayloadAndStableMaskBindingsOnlyWriteChangedInpu
     using namespace duct;
     tests::rendering::MockDevice device;
     auto limits = device.GetFeatureProfile().limits;
-    limits.maxFragmentSamplers = 23;
-    limits.maxFragmentSampledImages = 23;
+    limits.maxFragmentSamplers = 24;
+    limits.maxFragmentSampledImages = 24;
     device.SetDeviceLimits(limits);
     auto createdRuntime = gpu_runtime::Runtime::Create({.device = &device});
     ASSERT_TRUE(createdRuntime.IsOk());

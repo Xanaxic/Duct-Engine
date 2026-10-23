@@ -52,13 +52,10 @@ void Device::Impl::ReleaseRetiredDescriptors() noexcept {
             }
             descriptor.hasView = false;
         }
-        if (descriptor.hasSampler) {
-            auto release = ReleaseDescriptor(descriptor.sampler, record.lastUseProgress, operation);
-            if (release.IsErr()) {
-                return release;
-            }
-            descriptor.hasSampler = false;
-        }
+        descriptorStorage_.ReleaseSamplerTable(
+            descriptor.samplerTable,
+            record.lastUseProgress.IsValid() ? record.lastUseProgress.value : 0);
+        descriptor.hasSampler = false;
         descriptor.bufferHandle.Reset();
         descriptor.textureHandle.Reset();
         descriptor.samplerHandle.Reset();
@@ -529,7 +526,6 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
             return failAllocation(std::move(views).TakeError().WithContext(
                 "AllocateBindGroup view binding=" + std::to_string(binding.binding)));
         }
-        const auto first = record.descriptors.size();
         for (std::uint32_t element = 0; element < binding.count; ++element) {
             BindGroupRecord::DescriptorSlot slot;
             slot.binding = binding.binding;
@@ -538,19 +534,6 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
             slot.view = views.Unwrap()[element];
             slot.hasView = true;
             record.descriptors.push_back(slot);
-        }
-        if (binding.type == BindingType::CombinedImageSampler) {
-            auto samplers =
-                impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::Sampler, binding.count);
-            if (samplers.IsErr()) {
-                return failAllocation(std::move(samplers).TakeError().WithContext(
-                    "AllocateBindGroup sampler binding=" + std::to_string(binding.binding)));
-            }
-            for (std::uint32_t element = 0; element < binding.count; ++element) {
-                auto& slot = record.descriptors[first + element];
-                slot.sampler = samplers.Unwrap()[element];
-                slot.hasSampler = true;
-            }
         }
     }
 
@@ -622,6 +605,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
     };
     struct ImageWrite {
         BindGroupRecord::DescriptorSlot* slot;
+        BindGroupRecord* group;
         ID3D12Resource* resource;
         D3D12_SHADER_RESOURCE_VIEW_DESC view;
         D3D12_SAMPLER_DESC sampler;
@@ -763,12 +747,11 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             break;
         }
         case BindingType::CombinedImageSampler: {
-            if (!descriptor->hasView || !descriptor->hasSampler) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: combined image sampler binding is missing SRV or "
-                    "SAMPLER descriptor",
-                    duct::ErrorSubsystem::Rendering);
+            if (!descriptor->hasView) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "D3D12 UpdateBindGroup: combined image sampler binding is "
+                                         "missing its SRV descriptor",
+                                         duct::ErrorSubsystem::Rendering);
             }
             auto textureRecord =
                 impl_->registries_.textures.Lookup(write.image.texture, "UpdateBindGroup texture");
@@ -833,6 +816,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             }
 
             prepared.emplace_back(ImageWrite{.slot = descriptor,
+                                             .group = &bindGroup,
                                              .resource = texture.resource.Get(),
                                              .view = srv,
                                              .sampler = samplerDesc.Unwrap(),
@@ -841,6 +825,50 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             break;
         }
         }
+    }
+
+    struct SamplerTableWrite {
+        BindGroupRecord* group;
+        std::uint32_t binding;
+        std::shared_ptr<SamplerDescriptorTable> table;
+    };
+    std::vector<SamplerTableWrite> samplerTables;
+    for (const auto& write : prepared) {
+        const auto* image = std::get_if<ImageWrite>(&write);
+        if (!image || std::ranges::any_of(samplerTables, [&](const auto& table) {
+                return table.group == image->group && table.binding == image->slot->binding;
+            }))
+            continue;
+        std::vector<D3D12_SAMPLER_DESC> states;
+        bool complete = true;
+        for (const auto& slot : image->group->descriptors) {
+            if (slot.binding != image->slot->binding)
+                continue;
+            const ImageWrite* latest = nullptr;
+            for (auto it = prepared.rbegin(); it != prepared.rend(); ++it) {
+                const auto* candidate = std::get_if<ImageWrite>(&*it);
+                if (candidate && candidate->slot == &slot) {
+                    latest = candidate;
+                    break;
+                }
+            }
+            if (!latest && !slot.samplerHandle.IsValid()) {
+                complete = false;
+                break;
+            }
+            states.push_back(latest ? latest->sampler : slot.samplerState);
+        }
+        // Partial array writes retain their states until every element can form a native table.
+        if (!complete)
+            continue;
+        auto table = impl_->descriptorStorage_.AcquireSamplerTable(*impl_->device_.Get(), states);
+        if (table.IsErr()) {
+            for (auto& pending : samplerTables)
+                impl_->descriptorStorage_.ReleaseSamplerTable(pending.table, 0);
+            return Result<void>::Err(std::move(table).TakeError().WithContext(
+                "UpdateBindGroup sampler binding=" + std::to_string(image->slot->binding)));
+        }
+        samplerTables.push_back({image->group, image->slot->binding, std::move(table).Unwrap()});
     }
 
     for (const auto& write : prepared) {
@@ -862,13 +890,26 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                 } else {
                     impl_->device_->CreateShaderResourceView(native.resource, &native.view,
                                                              slot.view.cpu);
-                    impl_->device_->CreateSampler(&native.sampler, slot.sampler.cpu);
+                    slot.samplerState = native.sampler;
                     slot.bufferHandle.Reset();
                     slot.textureHandle = native.texture;
                     slot.samplerHandle = native.samplerHandle;
                 }
             },
             write);
+    }
+    for (auto& pending : samplerTables) {
+        auto* first = FindDescriptorSlot(pending.group->descriptors, pending.binding, 0);
+        impl_->descriptorStorage_.ReleaseSamplerTable(
+            first->samplerTable,
+            pending.group->lastUseProgress.IsValid() ? pending.group->lastUseProgress.value : 0);
+        for (auto& slot : pending.group->descriptors) {
+            if (slot.binding == pending.binding) {
+                slot.sampler = pending.table->descriptors[slot.arrayElement];
+                slot.hasSampler = true;
+            }
+        }
+        first->samplerTable = std::move(pending.table);
     }
     return Result<void>::Ok();
 }

@@ -1,6 +1,7 @@
 #include "editor_lighting_bake_inputs.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/core/hash/sha256.h"
 #include "engine/ecs/world.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_types/environment_resource.h"
@@ -9,6 +10,7 @@
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
@@ -16,6 +18,8 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 
 #include <algorithm>
+#include <bit>
+#include <map>
 #include <unordered_map>
 #include <utility>
 
@@ -63,6 +67,136 @@ struct FrozenResources {
     }
 };
 } // namespace
+
+namespace {
+struct InputBytes {
+    std::vector<std::byte> bytes;
+    void Number(std::uint64_t value) {
+        for (unsigned i = 0; i < 8; ++i)
+            bytes.push_back(static_cast<std::byte>(value >> (i * 8)));
+    }
+    void Float(float value) { Number(std::bit_cast<std::uint32_t>(value)); }
+    void Vector(math::float3 value) {
+        Float(value.x);
+        Float(value.y);
+        Float(value.z);
+    }
+    void Text(std::string_view value) {
+        Number(value.size());
+        const auto data = std::as_bytes(std::span{value.data(), value.size()});
+        bytes.insert(bytes.end(), data.begin(), data.end());
+    }
+    void Asset(core::AssetId id, const resource::AssetRegistry& assets) {
+        Number(id.hi);
+        Number(id.lo);
+        const auto path = assets.GetPath(id);
+        Text(path.IsOk() ? path.Unwrap() : std::string_view{});
+    }
+    void Transform(const scene::LocalToWorld& transform) {
+        for (const auto& row : transform.matrix.m)
+            for (float value : row)
+                Float(value);
+        Float(transform.rotation.x);
+        Float(transform.rotation.y);
+        Float(transform.rotation.z);
+        Float(transform.rotation.w);
+    }
+    auto Revision() const -> std::string { return core::FormatSha256Hex(core::Sha256(bytes)); }
+};
+} // namespace
+
+auto CaptureLightingBakeInputs(
+    scene::World& author, const resource::AssetRegistry& assets, resource::Registry& resources,
+    std::string_view irradianceIdentity,
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback)
+    -> LightingBakeInputs {
+    auto& world = author.GetWorld();
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    // Entity order in an ECS is not persistent identity. Sort physical records by SceneEntityId.
+    std::map<std::pair<std::uint64_t, std::uint64_t>, InputBytes> giRecords, reflectionRecords;
+    bool activeEnvironment = false;
+    world.ForEachEntityWith<const scene::SceneId, const scene::LocalToWorld>(
+        [&](auto entity, const auto& identity, const auto& transform) {
+            InputBytes gi, reflection;
+            if (const auto* mesh = world.TryGetComponent<scene::MeshRenderer>(entity);
+                mesh && mesh->visible) {
+                gi.Text("mesh");
+                gi.Transform(transform);
+                gi.Asset(mesh->meshRef.assetId, assets);
+                gi.Number(mesh->materials.size());
+                for (const auto& ref : mesh->materials) {
+                    gi.Asset(ref.assetId, assets);
+                    const auto path = assets.GetPath(ref.assetId);
+                    if (path.IsErr())
+                        continue;
+                    const auto handle =
+                        resources.FindLoaded<resource::MaterialResource>(path.Unwrap());
+                    if (handle.IsErr())
+                        continue;
+                    const auto material = resources.Get(handle.Unwrap());
+                    if (material.IsOk())
+                        for (const auto& texture : material.Unwrap().get().TextureRefs())
+                            gi.Asset(texture.binding->texture.assetId, assets);
+                }
+            }
+            if (const auto* light = world.TryGetComponent<scene::DirectionalLight>(entity)) {
+                gi.Text("directional");
+                gi.Transform(transform);
+                gi.Vector(light->color);
+                gi.Float(light->intensity);
+                gi.Float(light->ambientStrength);
+                gi.Float(light->shadowDepthBias);
+                gi.Float(light->shadowNormalOffset);
+                gi.Float(light->shadowDistance);
+                gi.Number(light->castsShadow);
+            }
+            if (const auto* sky = world.TryGetComponent<scene::EnvironmentComponent>(entity);
+                sky && sky->isActive) {
+                activeEnvironment = true;
+                gi.Text("environment");
+                gi.Asset(sky->environment.assetId, assets);
+            }
+            if (const auto* volume = world.TryGetComponent<scene::IrradianceVolume>(entity)) {
+                gi.Text("irradiance");
+                gi.Transform(transform);
+                gi.Float(volume->spacing);
+            }
+            if (const auto* probe = world.TryGetComponent<scene::ReflectionProbe>(entity)) {
+                reflection.Text("reflection");
+                reflection.Transform(transform);
+                reflection.Vector(probe->captureOffset);
+                reflection.Number(probe->priority);
+                reflection.Float(probe->blendDistance);
+            }
+            const auto key = std::pair{identity.value.hi, identity.value.lo};
+            if (!gi.bytes.empty())
+                giRecords.emplace(key, std::move(gi));
+            if (!reflection.bytes.empty())
+                reflectionRecords.emplace(key, std::move(reflection));
+        });
+    InputBytes gi;
+    const auto append = [](InputBytes& output, const auto& records) {
+        for (const auto& [id, record] : records) {
+            output.Number(id.first);
+            output.Number(id.second);
+            output.Number(record.bytes.size());
+            output.bytes.insert(output.bytes.end(), record.bytes.begin(), record.bytes.end());
+        }
+    };
+    append(gi, giRecords);
+    if (!activeEnvironment && environmentFallback) {
+        gi.Text("fallback");
+        gi.Asset(environmentFallback->environmentAssetId, assets);
+        gi.Number(environmentFallback->drawSkybox);
+    }
+    LightingBakeInputs result{.irradiance = gi.Revision()};
+    InputBytes reflections;
+    reflections.Text(result.irradiance);
+    reflections.Text(irradianceIdentity);
+    append(reflections, reflectionRecords);
+    result.reflections = reflections.Revision();
+    return result;
+}
 
 FrozenLightingScene::FrozenLightingScene(resource::Registry& resources)
     : world_(std::make_unique<ecs::World>()), scene_(std::make_unique<scene::World>(*world_)),
@@ -152,7 +286,7 @@ auto FrozenLightingScene::Freeze(
                          .dependencies = result->sourceAssets_};
     result->world_->ForEachEntityWith<scene::MeshRenderer>(
         [&](ecs::EntityHandle, scene::MeshRenderer& renderer) {
-            if (status.IsErr())
+            if (status.IsErr() || !renderer.visible)
                 return;
             status = held.Hold(renderer.meshRef, held.meshes);
             for (auto& material : renderer.materials) {

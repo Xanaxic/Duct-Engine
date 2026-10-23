@@ -111,6 +111,8 @@ class ProjectAssets final {
     // Borrowed from the adopted snapshot; valid until the next catalog adoption or Close.
     [[nodiscard]] auto FindLightingBakeScene(core::AssetId scene) const
         -> const asset_database::CatalogRecord*;
+    [[nodiscard]] auto ReadLightingBakeTargets(core::AssetId sourceScene) const
+        -> Result<std::vector<asset_database::LightingBakeTarget>>;
     [[nodiscard]] auto PrepareLightingBakeTargets(
         core::AssetId sourceScene, std::span<const core::SceneEntityId> probes,
         resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe)

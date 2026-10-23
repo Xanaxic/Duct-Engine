@@ -10,6 +10,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace duct::scene {
@@ -17,6 +19,17 @@ class ComputeWorldTransforms;
 }
 
 namespace duct::editor {
+
+struct LightingBakeInputs {
+    std::string irradiance;
+    std::string reflections;
+};
+// Physical stage inputs, independent of names, editor state and output associations.
+[[nodiscard]] auto CaptureLightingBakeInputs(
+    scene::World& author, const resource::AssetRegistry& assets, resource::Registry& resources,
+    std::string_view irradianceIdentity,
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback = {})
+    -> LightingBakeInputs;
 
 // Owner-thread world clone and leases of immutable resource versions. The capture owner retains
 // this object through its last GPU retirement.

@@ -59,5 +59,5 @@ TEST(IrradianceVolumeComponent, TranslatedRotatedAndSignedScaleProduceTheWorldAx
     EXPECT_NEAR(grid.Unwrap().bounds.min.x, 2, 1e-5);
     EXPECT_NEAR(grid.Unwrap().bounds.max.x, 12, 1e-5);
     EXPECT_NEAR(grid.Unwrap().bounds.min.y, 6, 1e-5);
-    EXPECT_EQ(grid.Unwrap().counts, (std::array<std::uint32_t, 3>{6, 3, 4}));
+    EXPECT_EQ(grid.Unwrap().counts, (std::array<std::uint32_t, 3>{5, 2, 3}));
 }

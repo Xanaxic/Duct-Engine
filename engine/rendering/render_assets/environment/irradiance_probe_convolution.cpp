@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 
 namespace duct::render_assets {
 namespace {
@@ -32,6 +33,56 @@ void CopyBorder(std::array<std::uint16_t, Size>& tile, std::uint32_t inner,
         }
 }
 } // namespace
+
+auto RelocateIrradianceProbe(const CubeRadiance& cube, math::float3 spacing, math::float3 offset,
+                             const std::atomic_bool& cancelled) -> Result<math::float3> {
+    if (!std::has_single_bit(cube.size) || !math::IsFinite(spacing) || !math::IsFinite(offset) ||
+        std::min({spacing.x, spacing.y, spacing.z}) <= 0 ||
+        std::ranges::any_of(cube.faces, [&](const auto& face) {
+            return face.size() != std::uint64_t(cube.size) * cube.size ||
+                   std::ranges::any_of(face, [](auto p) { return !std::isfinite(p.w); });
+        }))
+        return Result<math::float3>::Err(
+            ErrorCode::InvalidData,
+            "Probe relocation requires six finite distance faces, positive spacing and offset",
+            ErrorSubsystem::Rendering);
+    double totalAngle = 0, backAngle = 0;
+    float nearestBack = std::numeric_limits<float>::max(), nearestFront = nearestBack;
+    math::float3 backDirection{}, frontDirection{};
+    for (std::uint32_t face = 0; face < 6; ++face)
+        for (std::uint32_t y = 0; y < cube.size; ++y) {
+            if (cancelled.load(std::memory_order_relaxed))
+                return Result<math::float3>::Err(ErrorCode::OperationCancelled,
+                                                 "Irradiance probe relocation cancelled",
+                                                 ErrorSubsystem::Rendering);
+            for (std::uint32_t x = 0; x < cube.size; ++x) {
+                const float distance = cube.faces[face][std::size_t(y) * cube.size + x].w;
+                const double omega = SolidAngle(x, y, cube.size);
+                totalAngle += omega;
+                if (distance < 0) {
+                    backAngle += omega;
+                    if (-distance < nearestBack) {
+                        nearestBack = -distance;
+                        backDirection = CubeDirection(face, 2 * (x + .5F) / cube.size - 1,
+                                                      2 * (y + .5F) / cube.size - 1);
+                    }
+                } else if (distance < nearestFront) {
+                    nearestFront = distance;
+                    frontDirection = CubeDirection(face, 2 * (x + .5F) / cube.size - 1,
+                                                   2 * (y + .5F) / cube.size - 1);
+                }
+            }
+        }
+    const float minFront = .25F * std::min({spacing.x, spacing.y, spacing.z});
+    if (static_cast<float>(backAngle / totalAngle) > .25F)
+        offset += backDirection * (nearestBack + .5F * minFront);
+    else if (nearestFront < minFront)
+        offset -= frontDirection * (minFront - nearestFront);
+    offset.x = std::clamp(offset.x, -.45F * spacing.x, .45F * spacing.x);
+    offset.y = std::clamp(offset.y, -.45F * spacing.y, .45F * spacing.y);
+    offset.z = std::clamp(offset.z, -.45F * spacing.z, .45F * spacing.z);
+    return Result<math::float3>::Ok(offset);
+}
 
 auto IrradianceDistanceMoments(float signedDistance, float maxDistance) noexcept -> math::float2 {
     const float d = std::min(std::abs(signedDistance) / maxDistance, 1.0F);
@@ -114,7 +165,7 @@ auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance, bool i
                                                             ErrorSubsystem::Rendering);
                 output.irradiance[offset + c] = math::FloatToHalfBits(value);
             }
-            output.irradiance[offset + 3] = math::FloatToHalfBits(output.IsValid() ? 1.0F : 0.0F);
+            output.irradiance[offset + 3] = math::FloatToHalfBits(1.0F);
         }
     if (includeDistance)
         for (std::uint32_t y = 1; y <= kDistanceInner; ++y)

@@ -199,7 +199,7 @@ void main() {
     vec3 ambient = albedo * ambientStrength;
     // Interpolated/normal-mapped normals can face past the view at grazing angles.
     // Keep IBL active there; switching to flat ambient introduces a black seam.
-    bool volumeDiffuse = IsInsideIrradianceVolume(vWorldPosition);
+    bool volumeDiffuse = IsInsideIrradianceVolume(vWorldPosition, normal);
     if (frame.environmentFlags.x != 0u || volumeDiffuse) {
         vec3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
         vec3 kD = (vec3(1.0) - f) * (1.0 - metallic);

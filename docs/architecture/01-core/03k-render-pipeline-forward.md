@@ -140,8 +140,8 @@ its packages, the snapshot is released; Shutdown also releases unused creation i
 Lit views with Ready probes lazily use the `local_reflections` shader/layout profile (plus
 shadowed/indirect_debug combinations). The original Environment group gains eight individually
 named cube bindings 5–12; binding 0 extends the existing UBO to 400 bytes. Frame remains 192 bytes,
-model push remains 64 bytes, and no bind group is added. With both GI atlases, the shadowed local
-profile requires 23 fragment samplers/images. Root-signature admission retains the RHI's 64-DWORD limit. Actual Vulkan limits and D3D12 binding tier populate the
+model push remains 64 bytes, and no bind group is added. With GI atlases and probe data, the shadowed
+local profile requires 24 fragment samplers/images. Root-signature admission retains the RHI's 64-DWORD limit. Actual Vulkan limits and D3D12 binding tier populate the
 RHI limits; profile admission runs only when local reflections are enabled. No-probe/NotBaked Lit
 views use the global-lighting variants. Wireframe uses a Frame[0]-only layout and bind group and
 does not prepare environment or atlas textures.
@@ -384,7 +384,8 @@ CPU work, stale checks, preview replacement and final asset transactions belong 
 
 All eight standard/shadowed/local-reflection/indirect-debug packages use the same GI source.
 Frame binding 0 remains the 192-byte Frame UBO; binding 1 is IrradianceVolumeUniforms (48 bytes),
-bindings 2/3 are the RGBA16F energy/validity and RG16F distance atlases. Zero grid counts disable
+bindings 2/3 are the RGBA16F energy and RG16F distance atlases, and binding 4 is RGBA16F probe data
+(relocation xyz in meters, validity w). Energy alpha remains 1. Zero grid counts disable
 sampling. With no volume, RenderResidency supplies 1×1 inert atlases through its existing explicit
 texture cache/transaction/retirement mechanism. MaterialBindings owns the sampler and per-acquired-
 frame-slot UBOs/bind groups. Wireframe reads only Frame[0] through its dedicated binding layout;
@@ -392,13 +393,25 @@ it does not allocate fallback atlases or a GI UBO. Lit views, including sky-only
 an active camera, retain the complete forward Frame ABI.
 
 RenderSceneSource resolves the authored volume reference using the same loaded-resource policy
-as reflections; broken explicit references remain errors. A valid single author volume can use
-the editor's complete offered snapshot; otherwise the published reference is used. Outdated data
+as other optional loaded resources. Registered results that failed loading, including DIRV v1,
+contribute no GI and appear as Not Baked; the resource-loading owner retains the diagnostic.
+Unregistered or wrong-type references remain errors. A valid single author volume prefers the
+editor's complete offered snapshot before resolving its published reference. Outdated data
 continues to display until replaced, following the reflection bake owner. Invalid author grids
 or multiple volumes contribute no GI. Published atlas bounds/grid belong to that baked snapshot.
 Editor Scene views and Play worlds pass through this shared source. SceneRenderPathAdapter also
 uses it; the runtime executable still does not open an author Scene at launch, so this batch does
 not add a separate startup Scene loader for either reflection or GI assets.
+
+Volume membership tests `p + finalNormal * SurfaceBias`, with the same normal bias constant used
+by sampling. The final TBN normal includes the double-sided backface flip. Capture and main
+viewport share this test; no boundary epsilon or author-volume expansion is applied.
+
+The grid is cell-centered, including axes with a single probe. Sampling clamps unrelocated grid
+coordinates, then uses each neighbor's relocated position for wrapped normal weighting and biased
+distance visibility. Chebyshev is cubed with a 0.05 floor; weights are clamped to 1e-6, crushed
+below 0.2, then multiplied by trilinear weights. Probe data uses an exact texel fetch, not filtered
+validity. Invalid neighbors are skipped; no surviving weight gives black, without a sky fallback.
 
 GI capture uses the standard/shadowed shaders with cull-none pipeline states. Frame flags.z alone
 controls indirect-specular suppression and signed radial alpha; neither depends on the debug

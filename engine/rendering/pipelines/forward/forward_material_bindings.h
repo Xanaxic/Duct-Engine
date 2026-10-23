@@ -77,11 +77,11 @@ class MaterialBindings final {
     [[nodiscard]] auto MaterialLayout() const noexcept -> rhi::BindGroupLayoutHandle {
         return materialBindGroupLayout_;
     }
-    [[nodiscard]] auto BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
-                                 const FrameUniforms& uniforms,
-                                 const IrradianceVolumeUniforms& irradianceUniforms,
-                                 rhi::CombinedImageSamplerBinding irradiance,
-                                 rhi::CombinedImageSamplerBinding distance)
+    [[nodiscard]] auto
+    BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
+              const FrameUniforms& uniforms, const IrradianceVolumeUniforms& irradianceUniforms,
+              rhi::CombinedImageSamplerBinding irradiance,
+              rhi::CombinedImageSamplerBinding distance, rhi::CombinedImageSamplerBinding probeData)
         -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto EnsureShadowLayout(const shader::PipelineLayoutDescriptor& layout)
         -> Result<void>;

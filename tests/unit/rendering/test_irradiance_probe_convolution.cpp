@@ -18,6 +18,41 @@ auto Cube(math::float4 value, std::uint32_t size = 32) -> render_assets::CubeRad
 }
 const std::atomic_bool kRunning{false};
 
+TEST(IrradianceProbeRelocation, BackfacingProbeEscapesTowardTheNearestBackHit) {
+    auto cube = Cube({0, 0, 0, -10}, 1);
+    cube.faces[0][0].w = -.1F;
+    const auto moved = render_assets::RelocateIrradianceProbe(cube, {2, 4, 6}, {}, kRunning);
+    ASSERT_TRUE(moved.IsOk()) << FormatError(moved.GetError());
+    EXPECT_NEAR(moved.Unwrap().x, .35F, 1e-6F);
+    EXPECT_FLOAT_EQ(moved.Unwrap().y, 0);
+    EXPECT_FLOAT_EQ(moved.Unwrap().z, 0);
+}
+TEST(IrradianceProbeRelocation, FrontFacingProbeMovesAwayAndClampsToItsOwnCell) {
+    auto cube = Cube({0, 0, 0, 65504}, 1);
+    cube.faces[4][0].w = .1F;
+    const auto moved =
+        render_assets::RelocateIrradianceProbe(cube, {2, 4, 6}, {.2F, .4F, -2.6F}, kRunning);
+    ASSERT_TRUE(moved.IsOk());
+    EXPECT_FLOAT_EQ(moved.Unwrap().x, .2F);
+    EXPECT_FLOAT_EQ(moved.Unwrap().y, .4F);
+    EXPECT_NEAR(moved.Unwrap().z, -2.7F, 1e-6F);
+}
+TEST(IrradianceProbeRelocation, EmptySpaceRetainsTheOffsetFromThePreviousIteration) {
+    const auto unchanged = render_assets::RelocateIrradianceProbe(
+        Cube({0, 0, 0, 65504}, 1), {2, 4, 6}, {.2F, -.4F, .6F}, kRunning);
+    ASSERT_TRUE(unchanged.IsOk());
+    EXPECT_FLOAT_EQ(unchanged.Unwrap().x, .2F);
+    EXPECT_FLOAT_EQ(unchanged.Unwrap().y, -.4F);
+    EXPECT_FLOAT_EQ(unchanged.Unwrap().z, .6F);
+}
+TEST(IrradianceProbeRelocation, CancellationReturnsNoPartialOffset) {
+    const std::atomic_bool cancelled{true};
+    const auto moved =
+        render_assets::RelocateIrradianceProbe(Cube({0, 0, 0, -1}, 1), {2, 2, 2}, {}, cancelled);
+    ASSERT_TRUE(moved.IsErr());
+    EXPECT_EQ(moved.GetError().Code(), ErrorCode::OperationCancelled);
+}
+
 TEST(IrradianceProbeConvolution, UniformRadianceProducesPiTimesRadianceAndValidBlackIsRetained) {
     for (auto [radiance, size] :
          {std::pair{0.0F, 32U}, std::pair{2.0F, 32U}, std::pair{0.0F, 64U}, std::pair{2.0F, 64U}}) {
@@ -49,7 +84,7 @@ TEST(IrradianceProbeConvolution, ClosedSolidCubeInteriorIsEntirelyBackfacingAndI
     EXPECT_FLOAT_EQ(result.Unwrap().backfaceFraction, 1);
     EXPECT_FALSE(result.Unwrap().IsValid());
     for (std::size_t i = 3; i < result.Unwrap().irradiance.size(); i += 4)
-        EXPECT_FLOAT_EQ(math::HalfBitsToFloat(result.Unwrap().irradiance[i]), 0);
+        EXPECT_FLOAT_EQ(math::HalfBitsToFloat(result.Unwrap().irradiance[i]), 1);
 }
 TEST(IrradianceProbeConvolution, ClassificationUsesSolidAngleAndStrictlyGreaterThanQuarter) {
     auto cube = Cube({1, 1, 1, 2});

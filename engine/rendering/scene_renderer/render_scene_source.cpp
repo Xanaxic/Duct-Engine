@@ -514,11 +514,18 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                     if (resolvedVolume.IsErr())
                         return;
                     resource::Handle<resource::IrradianceVolumeResource> handle;
-                    if (!component.irradiance.IsNull()) {
+                    if (request.irradiancePreview)
+                        handle = request.irradiancePreview->resource;
+                    else if (!component.irradiance.IsNull()) {
                         auto resolved = FindLoadedResourceRef(component.irradiance,
                                                               *impl_->services.assetRegistry,
                                                               *impl_->services.resourceRegistry);
                         if (resolved.IsErr()) {
+                            if (IsOptionalResourceMissing(resolved.GetError().Code())) {
+                                // Loading owns the diagnostic; rejected derived data is Not Baked.
+                                (void)std::move(resolved).TakeError();
+                                return;
+                            }
                             resolvedVolume =
                                 duct::PropagateError(std::move(resolved).TakeError(),
                                                      "Irradiance volume asset resolve failed");
@@ -535,8 +542,6 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                             .TakeError(); // Invalid author volume contributes no GI.
                         return;
                     }
-                    if (request.irradiancePreview)
-                        handle = request.irradiancePreview->resource;
                     if (!handle.IsNull())
                         frame.scene.irradianceVolume = RenderIrradianceVolume{handle};
                 });

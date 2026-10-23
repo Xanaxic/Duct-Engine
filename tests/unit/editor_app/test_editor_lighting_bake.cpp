@@ -218,12 +218,77 @@ TEST(FrozenLightingScene, IrradianceGridIsFrozenWithoutAuthorBakedFeedback) {
     ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
     ASSERT_TRUE(frozen.Unwrap()->Irradiance());
     EXPECT_EQ(frozen.Unwrap()->Irradiance()->entity, *author.GetSceneId(entity));
-    EXPECT_EQ(frozen.Unwrap()->Irradiance()->grid.counts, (std::array<std::uint32_t, 3>{3, 2, 4}));
+    EXPECT_EQ(frozen.Unwrap()->Irradiance()->grid.counts, (std::array<std::uint32_t, 3>{2, 1, 3}));
     EXPECT_FALSE(
         frozen.Unwrap()->Scene().GetWorld().HasEntitiesWith<const scene::IrradianceVolume>());
     EXPECT_EQ(volume.irradiance.assetId, (core::AssetId{0x4512, 1}));
     ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(author.CreateEntity().Unwrap()).IsOk());
     EXPECT_TRUE(FrozenLightingScene::Freeze(author, assets, resources).IsErr());
+}
+
+TEST(LightingBakeInputs, PhysicalInputsSeparateReflectionEditsAndAdoptedIrradiance) {
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    resource::AssetRegistry assets;
+    ecs::World world;
+    scene::World author(world);
+    ASSERT_TRUE(author.InitializeSnapshotCodecs().IsOk());
+    const auto geometry = author.CreateEntity().Unwrap();
+    auto& mesh = world.AddComponent<scene::MeshRenderer>(geometry).Unwrap().get();
+    mesh.meshRef.assetId = {31, 1};
+    mesh.materials.push_back({.assetId = {31, 2}});
+    const auto lightEntity = author.CreateEntity().Unwrap();
+    auto& light = world.AddComponent<scene::DirectionalLight>(lightEntity).Unwrap().get();
+    const auto volumeEntity = author.CreateEntity().Unwrap();
+    auto& volume = world.AddComponent<scene::IrradianceVolume>(volumeEntity).Unwrap().get();
+    const auto probeEntity = author.CreateEntity().Unwrap();
+    auto& probe = world.AddComponent<scene::ReflectionProbe>(probeEntity).Unwrap().get();
+    const auto inputs = [&](std::string_view gi = "adopted GI") {
+        return CaptureLightingBakeInputs(author, assets, resources, gi);
+    };
+    const auto first = inputs();
+    probe.captureOffset.x = .1F;
+    const auto movedProbe = inputs();
+    EXPECT_EQ(first.irradiance, movedProbe.irradiance);
+    EXPECT_NE(first.reflections, movedProbe.reflections);
+    const auto adopted = inputs("replacement GI");
+    EXPECT_EQ(movedProbe.irradiance, adopted.irradiance);
+    EXPECT_NE(movedProbe.reflections, adopted.reflections);
+    volume.irradiance.assetId = {41, 1};
+    probe.reflection.assetId = {41, 2};
+    EXPECT_EQ(inputs().irradiance, movedProbe.irradiance);
+    EXPECT_EQ(inputs().reflections, movedProbe.reflections);
+    const auto expectBothChanged = [&](const auto& before) {
+        const auto after = inputs();
+        EXPECT_NE(before.irradiance, after.irradiance);
+        EXPECT_NE(before.reflections, after.reflections);
+    };
+    auto before = inputs();
+    light.intensity += 1;
+    expectBothChanged(before);
+    before = inputs();
+    volume.spacing += 1;
+    expectBothChanged(before);
+    before = inputs();
+    mesh.materials[0].assetId = {31, 3};
+    expectBothChanged(before);
+    before = inputs();
+    ASSERT_TRUE(author.SetTransform(geometry, {.position = {1, 2, 3}}).IsOk());
+    expectBothChanged(before);
+    before = inputs();
+    ASSERT_TRUE(assets
+                    .RegisterAsset({31, 1}, "/published/mesh",
+                                   resource::Traits<resource::MeshResource>::GetTypeHash())
+                    .IsOk());
+    expectBothChanged(before);
+    mesh.visible = false;
+    const auto hidden = inputs();
+    mesh.meshRef.assetId = {51, 1};
+    mesh.materials[0].assetId = {51, 2};
+    EXPECT_EQ(hidden.irradiance, inputs().irradiance);
+    EXPECT_EQ(hidden.reflections, inputs().reflections);
+    // Hidden, unavailable geometry is not a capture input and must not prevent a bake.
+    EXPECT_TRUE(FrozenLightingScene::Freeze(author, assets, resources).IsOk());
 }
 
 TEST(FrozenLightingScene, CloneFailureReturnsNoSnapshotAndHoldsNoResources) {
@@ -534,7 +599,7 @@ TEST_F(LightingClear, ClearsAllReferencesInOneUndoStepAndRestoresOriginalRenderR
     const auto unbaked = AddProbe();
     domain.AdvanceLighting();
     auto& bake = *domain.Lighting();
-    ASSERT_TRUE(bake.AutoBake());
+    ASSERT_FALSE(bake.AutoBake());
     ASSERT_TRUE(ClearAvailability().executable);
     auto& stack = domain.EditContext().commandStack;
     const auto sequence = stack.SourceEditSequence();
@@ -694,9 +759,9 @@ TEST_F(LightingClear, RegisteredSessionCommandsRemainUsableDuringPlayAndSimulate
         const auto sequence = document->CommandStack().EditSequence();
         EXPECT_EQ(ClearAvailability().reason, "Stop Play first");
         ASSERT_TRUE(Execute("duct.command.scene.lighting.auto").IsOk());
-        EXPECT_FALSE(bake.AutoBake());
-        ASSERT_TRUE(Execute("duct.command.scene.lighting.auto").IsOk());
         EXPECT_TRUE(bake.AutoBake());
+        ASSERT_TRUE(Execute("duct.command.scene.lighting.auto").IsOk());
+        EXPECT_FALSE(bake.AutoBake());
         EXPECT_TRUE(Availability("duct.command.scene.lighting.cancel").executable);
         ASSERT_TRUE(Execute("duct.command.scene.lighting.cancel").IsOk());
         ASSERT_TRUE(bake.Poll().IsOk());
@@ -729,6 +794,10 @@ TEST_F(LightingClear, ProjectSceneWithoutIdentityStillAllowsAutomaticMemoryPrevi
     EXPECT_FALSE(Availability("duct.command.scene.lighting.bake").executable);
     EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason,
               "Save the scene in this project first");
+    domain.Lighting()->SetAutoBake(true);
+    auto transform = *world.TryGetComponent<scene::Transform>(*scene.FindBySceneId(id));
+    transform.position.x += .1F;
+    ASSERT_TRUE(scene.SetTransform(*scene.FindBySceneId(id), transform).IsOk());
     ASSERT_TRUE(domain.SceneEdit().RenameEntity(id, "Preview only").IsOk());
     domain.AdvanceLighting();
     EXPECT_EQ(domain.Lighting()->Status().phase, LightingBakePhase::Capturing);

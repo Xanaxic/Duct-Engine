@@ -1602,29 +1602,38 @@ auto Manager::GetOrUploadIrradianceVolume(
     record.resourceHandle = handle;
     record.lastUseFrame = frameIndex_;
     record.state = transaction ? State::Uploading : State::Resident;
-    record.residentByteSize = desc.irradiance.size() + desc.distance.size();
+    record.residentByteSize = desc.irradiance.size() + desc.distance.size() + desc.probeData.size();
+    struct Image {
+        EnvironmentTexture* output;
+        std::uint32_t side;
+        rhi::Format format;
+        std::span<const std::byte> data;
+        const char* name;
+    };
+    const std::array images{
+        Image{&record.irradiance, resource::kIrradianceTileSize, rhi::Format::R16G16B16A16_SFloat,
+              desc.irradiance, "irradiance_energy_atlas"},
+        Image{&record.distance, resource::kIrradianceDistanceTileSize, rhi::Format::R16G16_SFloat,
+              desc.distance, "irradiance_distance_atlas"},
+        Image{&record.probeData, 1, rhi::Format::R16G16B16A16_SFloat, desc.probeData,
+              "irradiance_probe_data"}};
     auto prepare = [&]() -> Result<void> {
-        for (bool distance : {false, true}) {
-            auto& atlas = distance ? record.distance : record.irradiance;
-            const auto side =
-                distance ? resource::kIrradianceDistanceTileSize : resource::kIrradianceTileSize;
-            const auto format =
-                distance ? rhi::Format::R16G16_SFloat : rhi::Format::R16G16B16A16_SFloat;
-            const rhi::TextureDesc image{
-                .width = layout.columns * side,
-                .height = layout.rows * side,
-                .format = format,
-                .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst,
-                .debugName = distance ? "irradiance_distance_atlas" : "irradiance_energy_atlas"};
+        for (const auto& input : images) {
+            auto& atlas = *input.output;
+            const rhi::TextureDesc image{.width = layout.columns * input.side,
+                                         .height = layout.rows * input.side,
+                                         .format = input.format,
+                                         .usage = rhi::TextureUsage::Sampled |
+                                                  rhi::TextureUsage::TransferDst,
+                                         .debugName = input.name};
             DUCT_TRY(rhi::ValidateTextureFormatSupport(
-                image, device_->QueryTextureFormatSupport(format), true));
+                image, device_->QueryTextureFormatSupport(input.format), true));
             DUCT_TRY_ASSIGN(atlas.texture, gpuRuntime_->CreateTexture(image));
-            const gpu_runtime::TextureUploadRequest upload{
-                .dst = atlas.texture,
-                .width = image.width,
-                .height = image.height,
-                .format = format,
-                .data = distance ? std::span(desc.distance) : std::span(desc.irradiance)};
+            const gpu_runtime::TextureUploadRequest upload{.dst = atlas.texture,
+                                                           .width = image.width,
+                                                           .height = image.height,
+                                                           .format = input.format,
+                                                           .data = input.data};
             if (transaction)
                 DUCT_TRY(gpuRuntime_->QueueUpload(transaction->impl_->batch, upload));
             else
@@ -1651,7 +1660,7 @@ auto Manager::GetOrUploadIrradianceVolume(
 
 void Manager::DestroyIrradianceVolumeRecord(IrradianceVolumeRecord& record) noexcept {
     if (DeviceAvailable())
-        for (auto* atlas : {&record.irradiance, &record.distance}) {
+        for (auto* atlas : {&record.irradiance, &record.distance, &record.probeData}) {
             if (atlas->texture.IsValid())
                 RetireOrFatal(*gpuRuntime_, atlas->texture, "irradiance_atlas_texture");
             if (atlas->sampler.IsValid())

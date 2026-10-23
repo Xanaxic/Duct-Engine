@@ -28,6 +28,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -175,6 +176,9 @@ struct BindGroupRecord {
         SamplerHandle samplerHandle{};
         DescriptorAllocation view{};
         DescriptorAllocation sampler{};
+        D3D12_SAMPLER_DESC samplerState{};
+        // The first array element owns the shared immutable table for this binding.
+        std::shared_ptr<SamplerDescriptorTable> samplerTable;
         bool hasView = false;
         bool hasSampler = false;
     };

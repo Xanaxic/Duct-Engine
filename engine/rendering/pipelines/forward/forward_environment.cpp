@@ -278,9 +278,9 @@ auto Environment::EnsureLocalLayout(const shader::PipelineLayoutDescriptor& scen
     if (localLayout_.IsValid())
         return Result<void>::Ok();
     const auto& limits = device_->GetFeatureProfile().limits;
-    if (limits.maxFragmentSamplers < 23 || limits.maxFragmentSampledImages < 23) {
+    if (limits.maxFragmentSamplers < 24 || limits.maxFragmentSampledImages < 24) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Local reflection profile requires 23 fragment samplers and "
+                                 "Local reflection profile requires 24 fragment samplers and "
                                  "sampled images; global-only remains supported",
                                  ErrorSubsystem::Rendering);
     }

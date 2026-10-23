@@ -29,7 +29,7 @@ inline constexpr std::uint32_t kIrradianceDistanceTileSize = 16;
 
 struct IrradianceGrid {
     math::AABB bounds{};
-    std::array<std::uint32_t, 3> counts{2, 2, 2};
+    std::array<std::uint32_t, 3> counts{1, 1, 1};
     [[nodiscard]] auto ProbeCount() const noexcept -> std::uint64_t;
     [[nodiscard]] auto Spacing() const noexcept -> math::float3;
     [[nodiscard]] auto MaxDistance() const noexcept -> float;
@@ -60,9 +60,11 @@ struct IrradianceVolumeResourceDesc {
     core::SceneEntityId volumeId{};
     IrradianceGrid grid{};
     float maxDistance = 0;
-    // Row-major near-square tile atlases, no mips: RGBA16F E/validity, RG16F distance moments.
+    // Row-major near-square atlases, no mips: RGBA16F E (alpha=1), RG16F distance moments.
     std::vector<std::byte> irradiance;
     std::vector<std::byte> distance;
+    // One RGBA16F texel per tile slot: relocation in meters (xyz), validity (w).
+    std::vector<std::byte> probeData;
     core::AssetId sourceScene{};
     std::string sourceSceneRevision;
     std::vector<core::AssetId> sourceAssets;

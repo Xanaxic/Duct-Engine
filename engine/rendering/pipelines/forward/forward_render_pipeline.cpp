@@ -563,6 +563,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         const bool shaded = std::holds_alternative<ViewLitShading>(settings.shading);
         view.irradianceEnergy = {};
         view.irradianceDistance = {};
+        view.irradianceData = {};
         if (shaded && volume) {
             DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(volume->resource));
             DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
@@ -572,12 +573,15 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                      .sampler = record.irradiance.sampler};
             view.irradianceDistance = {.texture = record.distance.texture,
                                        .sampler = record.distance.sampler};
+            view.irradianceData = {.texture = record.probeData.texture,
+                                   .sampler = record.probeData.sampler};
             view.irradianceUniforms = BuildIrradianceVolumeUniforms(source.get().GetDesc());
         } else if (shaded) {
             DUCT_TRY_ASSIGN(auto energy, residency_->GetIrradianceFallbackTexture(false, &upload));
             DUCT_TRY_ASSIGN(auto distance, residency_->GetIrradianceFallbackTexture(true, &upload));
             view.irradianceEnergy = {.texture = energy.get().texture};
             view.irradianceDistance = {.texture = distance.get().texture};
+            view.irradianceData = view.irradianceEnergy;
         }
         view.geometry = localReflections ? localGeometry_.get() : geometry_.get();
         if (probes.count > 0) {
@@ -1608,10 +1612,10 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
         }
         DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
         DUCT_TRY_ASSIGN(view->frameBindGroup,
-                        materialBindings_->BindFrame(view->settings.outputId, frameResource,
-                                                     view->frameUniforms, view->irradianceUniforms,
-                                                     view->irradianceEnergy,
-                                                     view->irradianceDistance));
+                        materialBindings_->BindFrame(
+                            view->settings.outputId, frameResource, view->frameUniforms,
+                            view->irradianceUniforms, view->irradianceEnergy,
+                            view->irradianceDistance, view->irradianceData));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

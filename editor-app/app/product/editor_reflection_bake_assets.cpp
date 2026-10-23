@@ -123,6 +123,33 @@ auto ProjectAssets::FindLightingBakeScene(core::AssetId scene) const
     return source != records.end() ? &*source : nullptr;
 }
 
+auto ProjectAssets::ReadLightingBakeTargets(core::AssetId sourceScene) const
+    -> Result<std::vector<asset_database::LightingBakeTarget>> {
+    std::vector<asset_database::LightingBakeTarget> result;
+    if (!snapshot_)
+        return Result<std::vector<asset_database::LightingBakeTarget>>::Ok(std::move(result));
+    const auto& catalog = snapshot_->catalog;
+    for (const auto& record : catalog.assets) {
+        if (record.presence != asset_database::AssetSourcePresence::Present)
+            continue;
+        DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(record.sourcePath));
+        if (path.extension() != ".ductbake")
+            continue;
+        DUCT_TRY_ASSIGN(auto bytes, ReadBinaryFile(catalog.projectRoot / path,
+                                                   asset_database::kMaxLightingBakeRecipeBytes));
+        DUCT_TRY_ASSIGN(auto recipe, asset_database::InspectLightingBakeRecipe(bytes));
+        if (recipe.sourceScene == sourceScene) {
+            if (!record.assetId || record.identity != asset_database::AssetIdentityState::Valid)
+                return Result<std::vector<asset_database::LightingBakeTarget>>::Err(
+                    ErrorCode::InvalidData, "Bake recipe has no valid catalog identity",
+                    ErrorSubsystem::Editor);
+            result.push_back({path, *record.assetId, sourceScene, recipe.entity, recipe.kind,
+                              std::move(recipe.inputRevision)});
+        }
+    }
+    return Result<std::vector<asset_database::LightingBakeTarget>>::Ok(std::move(result));
+}
+
 auto ProjectAssets::PrepareLightingBakeTargets(core::AssetId sourceScene,
                                                std::span<const core::SceneEntityId> probes,
                                                resource::AssetKindId kind)
@@ -137,25 +164,10 @@ auto ProjectAssets::PrepareLightingBakeTargets(core::AssetId sourceScene,
     std::unordered_map<core::SceneEntityId, asset_database::LightingBakeTarget,
                        core::SceneEntityIdHash>
         recipes;
-    for (const auto& record : catalog.assets) {
-        if (record.presence != asset_database::AssetSourcePresence::Present)
-            continue;
-        DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(record.sourcePath));
-        if (path.extension() != ".ductbake")
-            continue;
-        DUCT_TRY_ASSIGN(auto bytes, ReadBinaryFile(catalog.projectRoot / path,
-                                                   asset_database::kMaxLightingBakeRecipeBytes));
-        DUCT_TRY_ASSIGN(auto recipe, asset_database::InspectLightingBakeRecipe(bytes));
-        if (recipe.sourceScene == sourceScene && recipe.kind == kind) {
-            if (!record.assetId || record.identity != asset_database::AssetIdentityState::Valid)
-                return Result<std::vector<asset_database::LightingBakeTarget>>::Err(
-                    ErrorCode::InvalidData, "Bake recipe has no valid catalog identity",
-                    ErrorSubsystem::Editor);
-            recipes.try_emplace(recipe.entity,
-                                asset_database::LightingBakeTarget{
-                                    path, *record.assetId, sourceScene, recipe.entity, kind});
-        }
-    }
+    DUCT_TRY_ASSIGN(auto existingTargets, ReadLightingBakeTargets(sourceScene));
+    for (auto& target : existingTargets)
+        if (target.kind == kind)
+            recipes.try_emplace(target.entity, std::move(target));
     DUCT_TRY_ASSIGN(auto scenePath, io::PathFromUtf8(source->sourcePath));
     auto folderName = scenePath.stem();
     folderName += "_Lighting";

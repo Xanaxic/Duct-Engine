@@ -17,6 +17,8 @@
 #endif
 
 #include <cstdint>
+#include <memory>
+#include <span>
 #include <vector>
 
 namespace duct::rhi::d3d12 {
@@ -37,6 +39,13 @@ struct DescriptorAllocation {
     std::uint32_t generation = 0;
     D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
     D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
+};
+
+// A sampler array is one immutable, contiguous table, shared by equal native states.
+struct SamplerDescriptorTable {
+    std::vector<D3D12_SAMPLER_DESC> states;
+    std::vector<DescriptorAllocation> descriptors;
+    std::uint64_t lastUseFence = 0;
 };
 
 [[nodiscard]] auto ValidateBindlessTier(D3D12_RESOURCE_BINDING_TIER tier, const char* tableRole)
@@ -63,6 +72,11 @@ class DescriptorStorage {
     // generation and retirement contract; a failed range allocation changes no slots.
     [[nodiscard]] auto AllocateRange(DescriptorHeapKind kind, std::uint32_t count)
         -> Result<std::vector<DescriptorAllocation>>;
+    [[nodiscard]] auto AcquireSamplerTable(ID3D12Device& device,
+                                           std::span<const D3D12_SAMPLER_DESC> states)
+        -> Result<std::shared_ptr<SamplerDescriptorTable>>;
+    void ReleaseSamplerTable(std::shared_ptr<SamplerDescriptorTable>& table,
+                             std::uint64_t lastUseFence) noexcept;
     // Releases a live allocation only when the caller has proven no submitted GPU work can
     // reference it. Descriptors that may have been referenced by submitted work must use
     // Retire(non-zero fenceValue) followed by ReleaseCompleted.
@@ -123,6 +137,8 @@ class DescriptorStorage {
     DescriptorStorageBudget budget_{};
     HeapState viewHeap_;
     HeapState samplerHeap_;
+    std::vector<std::shared_ptr<SamplerDescriptorTable>> samplerTables_;
+    std::uint64_t completedFence_ = 0;
 };
 
 } // namespace duct::rhi::d3d12

@@ -1459,9 +1459,11 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
     }
     if ((compute && (state_ != State::Recording || pipelineLayout != computeLayout_)) ||
         (!compute && hasBoundGraphicsPipeline_ && pipelineLayout != boundPipelineLayout_)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetBindGroup: pipeline layout does not match the bound pipeline",
-                                 duct::ErrorSubsystem::Rendering);
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            compute ? "SetBindGroup: pipeline layout does not match the bound compute pipeline"
+                    : "SetBindGroup: pipeline layout does not match the bound graphics pipeline",
+            duct::ErrorSubsystem::Rendering);
     }
 
     ID3D12DescriptorHeap* heaps[] = {

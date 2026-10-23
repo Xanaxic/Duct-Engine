@@ -121,19 +121,24 @@ from that format. CPU/in-memory progressive snapshots use RGBA16F, final GPU-enc
 use BC6H. DRFL1 fails with SchemaVersionMismatch and an explicit regeneration message; no old
 reader or converter is retained.
 
-`.ductirradiance` uses DIRV v1, with a 96-byte little-endian header: magic/version at 0/4,
+`.ductirradiance` uses DIRV v2, with a 100-byte little-endian header: magic/version at 0/4,
 volume SceneEntityId at 8/16, world AABB min/max at 24/36, axis counts at 48/52/56,
 Dmax (meters) at 60, source Scene AssetId at 64/72, revision length/source-asset count at 80/84,
-and irradiance/distance byte counts at 88/92. Payload order is revision text, source AssetIds,
-irradiance atlas, distance atlas. DIRV v1 fixes RGBA16F irradiance/validity and RG16F normalized
-distance moments; there are no mips or compression fields. A near-square tile grid uses
+and irradiance/distance/probe-data byte counts at 88/92/96. Payload order is revision text, source
+AssetIds, irradiance atlas, distance atlas, probe data. RGBA16F irradiance has alpha fixed to 1;
+RG16F stores normalized distance moments. One RGBA16F probe-data texel per tile slot stores
+relocation in meters (xyz) and the sole binary validity value (w). There are no mips or compression
+fields. A near-square tile grid uses
 `ceil(sqrt(probeCount))` columns and enough rows, including unused slots. Tiles are 8×8 and
-16×16 with one folded octahedral border texel. Counts are x-major, include both box ends and
-must total at most 32768; Dmax equals 1.5 times the actual cell diagonal. The loader validates
+16×16 with one folded octahedral border texel. Counts are x-major; each axis has
+max(1, ceil(extent/spacing)) probes at cell centers and must total at most 32768. Actual spacing
+is extent/count; Dmax equals 1.5 times that cell diagonal. The loader validates
 header lengths, grid and atlas sizes before copying payload, then finite FP16 values, binary
-validity and normalized moments. Unsupported versions require regeneration. Immutable
+validity, energy alpha and normalized moments. v1 and other unsupported versions require
+regeneration, without migration. Immutable
 `IrradianceVolumeData` follows the existing shared baked-data ownership model; registration
-and the default LoadQueue loader are present. GPU residency and GI publication are not yet wired.
+and the default LoadQueue loader are present. GPU residency uploads all three textures in one
+transaction; GI publication uses the same lighting package and adoption path as reflection data.
 
 当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv`、`.ductreflection`、`.ductirradiance` 是已实现的 dev/runtime resource formats；
 `.ductmesh` 当前 runtime 格式是 DMSH v3 / mesh schema 3，承载 `MeshSchemaVersion::Current` 的 versioned

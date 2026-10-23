@@ -256,7 +256,9 @@ GI captures specialize the same HDR request with `captureIrradiance` and an immu
 `irradianceVolume` from the previous complete round. Forward owns the capture pipeline state, unified shaders and atlas
 residency; the service does not bypass that owner. Color alpha carries signed radial meters,
 with sky/clear +65504. No RHI depth readback is involved. The schedule/consumer owns neither the
-world nor GPU lifetime: callers retain the frozen world and previous-round resources through
+world nor GPU lifetime. Distance-only relocation uses the same streaming service at 16² and
+72 faces/frame; the bake owner recaptures at moved positions and owns both iterations. Callers
+retain the frozen world and previous-round resources through
 submission/retirement, drain convolution jobs, then call Shutdown.
 
 ViewRequest's nullable immutable `reflectionPreview` is a product-owned complete set. Null uses

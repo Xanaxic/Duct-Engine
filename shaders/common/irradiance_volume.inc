@@ -17,18 +17,20 @@
 #undef DUCT_OCT_ABS
 #undef DUCT_OCT_EPSILON
 
-bool IsInsideIrradianceVolume(DUCT_GI_FLOAT3 p) {
-    return DUCT_GI_COUNTS.x > 0u && DUCT_GI_INSIDE(p);
+bool IsInsideIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal) {
+    DUCT_GI_FLOAT3 biased = p + normal * DUCT_GI_MAX.w;
+    return DUCT_GI_COUNTS.x > 0u && DUCT_GI_INSIDE(biased);
 }
 
 DUCT_GI_FLOAT3 SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,
                                      DUCT_GI_FLOAT3 viewDirection) {
     DUCT_GI_INT3 counts = DUCT_GI_INT3(DUCT_GI_COUNTS.xyz);
     DUCT_GI_FLOAT3 spacing = (DUCT_GI_MAX.xyz - DUCT_GI_MIN.xyz) /
-                            DUCT_GI_FLOAT3(counts - DUCT_GI_INT3(1, 1, 1));
-    DUCT_GI_FLOAT3 coordinate = clamp((p - DUCT_GI_MIN.xyz) / spacing,
+                            DUCT_GI_FLOAT3(counts);
+    DUCT_GI_FLOAT3 coordinate = clamp((p - DUCT_GI_MIN.xyz) / spacing - 0.5,
         DUCT_GI_FLOAT3(0, 0, 0), DUCT_GI_FLOAT3(counts - DUCT_GI_INT3(1, 1, 1)));
-    DUCT_GI_INT3 base = min(DUCT_GI_INT3(floor(coordinate)), counts - DUCT_GI_INT3(2, 2, 2));
+    DUCT_GI_INT3 base = min(DUCT_GI_INT3(floor(coordinate)),
+        max(counts - DUCT_GI_INT3(2, 2, 2), DUCT_GI_INT3(0, 0, 0)));
     DUCT_GI_FLOAT3 fraction = coordinate - DUCT_GI_FLOAT3(base);
     DUCT_GI_FLOAT3 biased = p + (normal + viewDirection) * DUCT_GI_MAX.w;
     DUCT_GI_FLOAT2 normalUv = IrradianceOctEncode(normal);
@@ -40,13 +42,16 @@ DUCT_GI_FLOAT3 SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,
     for (int y = 0; y < 2; ++y)
     for (int x = 0; x < 2; ++x) {
         DUCT_GI_INT3 cell = base + DUCT_GI_INT3(x, y, z);
+        if (cell.x >= counts.x || cell.y >= counts.y || cell.z >= counts.z) continue;
         int index = cell.x + counts.x * (cell.y + counts.y * cell.z);
+        DUCT_GI_FLOAT4 probeData = DUCT_GI_P(index % columns, index / columns);
+        if (probeData.w == 0) continue;
         DUCT_GI_FLOAT2 tile = DUCT_GI_FLOAT2(index % columns, index / columns);
         DUCT_GI_FLOAT2 dimensions = DUCT_GI_FLOAT2(columns, rows);
         DUCT_GI_FLOAT2 eUv = (tile * 8.0 + 1.0 + normalUv * 6.0) / (dimensions * 8.0);
         DUCT_GI_FLOAT4 e = DUCT_GI_E(eUv);
-        if (e.a == 0) continue;
-        DUCT_GI_FLOAT3 probe = DUCT_GI_MIN.xyz + DUCT_GI_FLOAT3(cell) * spacing;
+        DUCT_GI_FLOAT3 probe = DUCT_GI_MIN.xyz + (DUCT_GI_FLOAT3(cell) + 0.5) * spacing +
+                               probeData.xyz;
         DUCT_GI_FLOAT3 delta = biased - probe;
         float distance = length(delta);
         DUCT_GI_FLOAT3 direction = distance > 0 ? delta / distance : normal;
@@ -54,18 +59,22 @@ DUCT_GI_FLOAT3 SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,
                              (dimensions * 16.0);
         DUCT_GI_FLOAT2 moments = DUCT_GI_M(dUv);
         float d = min(distance / DUCT_GI_MIN.w, 1.0);
-        float visibility = 1;
+        DUCT_GI_FLOAT3 towardProbe = probe - p;
+        float probeDistance = length(towardProbe);
+        float cosine = probeDistance > 0 ? dot(normal, towardProbe / probeDistance) : 1.0;
+        float wrapped = (cosine + 1.0) * 0.5;
+        float weight = wrapped * wrapped + 0.2;
         if (d > moments.x) {
             float variance = max(moments.y - moments.x * moments.x, 0.0);
             float gap = d - moments.x;
-            visibility = variance / (variance + gap * gap);
+            float chebyshev = variance / (variance + gap * gap);
+            weight *= max(chebyshev * chebyshev * chebyshev, 0.05);
         }
-        DUCT_GI_FLOAT3 towardProbe = probe - p;
-        float probeDistance = length(towardProbe);
-        float normalWeight = probeDistance > 0 ? max(dot(normal, towardProbe / probeDistance), 0.0) : 1.0;
-        float weight = (x == 0 ? 1.0 - fraction.x : fraction.x) *
-                       (y == 0 ? 1.0 - fraction.y : fraction.y) *
-                       (z == 0 ? 1.0 - fraction.z : fraction.z) * normalWeight * visibility;
+        weight = max(weight, 0.000001);
+        if (weight < 0.2) weight *= weight * weight / 0.04;
+        weight *= (x == 0 ? 1.0 - fraction.x : fraction.x) *
+                  (y == 0 ? 1.0 - fraction.y : fraction.y) *
+                  (z == 0 ? 1.0 - fraction.z : fraction.z);
         energy += e.rgb * weight;
         sum += weight;
     }

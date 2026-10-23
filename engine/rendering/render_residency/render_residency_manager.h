@@ -267,7 +267,7 @@ struct IrradianceVolumeRecord {
     State state = State::Missing;
     std::uint64_t lastUseFrame = 0;
     resource::Handle<resource::IrradianceVolumeResource> resourceHandle{};
-    EnvironmentTexture irradiance{}, distance{};
+    EnvironmentTexture irradiance{}, distance{}, probeData{};
     std::size_t residentByteSize = 0;
 };
 

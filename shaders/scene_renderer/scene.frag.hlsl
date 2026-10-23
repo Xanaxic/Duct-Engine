@@ -217,7 +217,7 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     float3 ambient = albedo * ambientStrength;
     // Interpolated/normal-mapped normals can face past the view at grazing angles.
     // Keep IBL active there; switching to flat ambient introduces a black seam.
-    const bool volumeDiffuse = IsInsideIrradianceVolume(input.worldPosition);
+    const bool volumeDiffuse = IsInsideIrradianceVolume(input.worldPosition, normal);
     if (environmentFlags.x != 0u || volumeDiffuse) {
         const float3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
         const float3 kD = (1.0.xxx - f) * (1.0 - metallic);

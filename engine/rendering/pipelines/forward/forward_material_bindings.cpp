@@ -467,7 +467,8 @@ auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResou
                                  const FrameUniforms& uniforms,
                                  const IrradianceVolumeUniforms& irradianceUniforms,
                                  rhi::CombinedImageSamplerBinding irradiance,
-                                 rhi::CombinedImageSamplerBinding distance)
+                                 rhi::CombinedImageSamplerBinding distance,
+                                 rhi::CombinedImageSamplerBinding probeData)
     -> Result<rhi::BindGroupHandle> {
     DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
     auto& slots = frameBindings_[output.value];
@@ -523,6 +524,8 @@ auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResou
         irradiance.sampler = atlasSampler_;
     if (!distance.sampler.IsValid())
         distance.sampler = atlasSampler_;
+    if (!probeData.sampler.IsValid())
+        probeData.sampler = atlasSampler_;
     const std::array writes{
         rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
                             .binding = 0,
@@ -539,7 +542,11 @@ auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResou
         rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
                             .binding = 3,
                             .type = rhi::BindingType::CombinedImageSampler,
-                            .image = distance}};
+                            .image = distance},
+        rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
+                            .binding = 4,
+                            .type = rhi::BindingType::CombinedImageSampler,
+                            .image = probeData}};
     DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
     DUCT_TRY_ASSIGN(
         auto uploadedVolume,
