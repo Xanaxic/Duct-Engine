@@ -65,7 +65,7 @@ TEST(IrradianceProbeConvolution, UniformRadianceProducesPiTimesRadianceAndValidB
                         .01 * std::max(1.0F, radiance * math::kPi));
             EXPECT_FLOAT_EQ(math::HalfBitsToFloat(result.Unwrap().irradiance[i + 3]), 1);
         }
-        for (auto channel : result.Unwrap().distance)
+        for (auto channel : std::span(result.Unwrap().geometry).first(16 * 16 * 2))
             EXPECT_FLOAT_EQ(math::HalfBitsToFloat(channel), 1);
     }
 }
@@ -109,9 +109,9 @@ TEST(IrradianceProbeConvolution, DistanceIsClampedAndSquaredBeforeAngularFilteri
     auto result = render_assets::ConvolveIrradianceProbe(cube, 4, true, kRunning);
     ASSERT_TRUE(result.IsOk());
     bool mixed = false;
-    for (std::size_t i = 0; i < result.Unwrap().distance.size(); i += 2) {
-        const float mean = math::HalfBitsToFloat(result.Unwrap().distance[i]);
-        const float square = math::HalfBitsToFloat(result.Unwrap().distance[i + 1]);
+    for (std::size_t i = 0; i < 16 * 16 * 2; i += 2) {
+        const float mean = math::HalfBitsToFloat(result.Unwrap().geometry[i]);
+        const float square = math::HalfBitsToFloat(result.Unwrap().geometry[i + 1]);
         EXPECT_GE(mean, .5F);
         EXPECT_LE(mean, 1);
         EXPECT_GE(square + .001F, mean * mean);
@@ -121,6 +121,52 @@ TEST(IrradianceProbeConvolution, DistanceIsClampedAndSquaredBeforeAngularFilteri
         }
     }
     EXPECT_TRUE(mixed);
+}
+TEST(IrradianceProbeConvolution, SkyVisibilityDistinguishesDarkSkyFromBrightDistantWalls) {
+    for (const auto distance : {65504.0F, 100.0F, -100.0F}) {
+        const float radiance = distance == 65504.0F ? 0.0F : 10.0F;
+        auto result = render_assets::ConvolveIrradianceProbe(
+            Cube({radiance, radiance, radiance, distance}), 4, true, kRunning);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        const auto& geometry = result.Unwrap().geometry;
+        // All three cases have identical clamped distance moments. Only the sky is visible.
+        for (auto bits : std::span(geometry).first(16 * 16 * 2))
+            EXPECT_FLOAT_EQ(math::HalfBitsToFloat(bits), 1);
+        for (auto bits : std::span(geometry).subspan(16 * 16 * 2))
+            EXPECT_FLOAT_EQ(math::HalfBitsToFloat(bits), distance == 65504.0F ? 1.0F : 0.0F);
+    }
+}
+TEST(IrradianceProbeConvolution, SkyVisibilityRetainsDirectionAndBroadensWithGgxRoughness) {
+    auto cube = Cube({0, 0, 0, 10}, 64);
+    for (std::uint32_t f = 0; f < 6; ++f)
+        for (std::uint32_t y = 0; y < cube.size; ++y)
+            for (std::uint32_t x = 0; x < cube.size; ++x) {
+                const auto d = render_assets::CubeDirection(f, 2 * (x + .5F) / cube.size - 1,
+                                                            2 * (y + .5F) / cube.size - 1);
+                cube.faces[f][y * cube.size + x].w = d.y > 0 ? 65504.0F : 10.0F;
+            }
+    auto result = render_assets::ConvolveIrradianceProbe(cube, 4, true, kRunning);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& geometry = result.Unwrap().geometry;
+    for (std::uint32_t y = 1; y <= 6; ++y)
+        for (std::uint32_t x = 1; x <= 6; ++x) {
+            const auto direction = math::UnpackNormalOctahedral({(x - .5F) / 6, (y - .5F) / 6});
+            const auto pixel = ((16 + y) * 16 + x) * 2;
+            const float sharp = math::HalfBitsToFloat(geometry[pixel]);
+            if (direction.y > .1F)
+                EXPECT_FLOAT_EQ(sharp, 1);
+            else if (direction.y < -.1F)
+                EXPECT_FLOAT_EQ(sharp, 0);
+            // At alpha=1 the GGX prefilter's normalized NdotL kernel is cosine weighted.
+            // Integrating an open +Y hemisphere gives (1 + N.y)/2.
+            const float rough = math::HalfBitsToFloat(geometry[pixel + 8 * 2 + 1]);
+            EXPECT_NEAR(rough, (1 + direction.y) * .5F, .04F);
+        }
+    for (std::uint32_t pair = 0; pair < 2; ++pair)
+        for (std::uint32_t x = 1; x <= 6; ++x)
+            for (std::uint32_t channel = 0; channel < 2; ++channel)
+                EXPECT_EQ(geometry[(16 * 16 + pair * 8 + x) * 2 + channel],
+                          geometry[(17 * 16 + pair * 8 + 7 - x) * 2 + channel]);
 }
 TEST(IrradianceProbeConvolution, OctahedralBordersAreFoldedCopiesIncludingCorners) {
     constexpr std::uint32_t n = 6;
@@ -183,10 +229,10 @@ TEST(IrradianceProbeConvolution,
     EXPECT_LT(worstMean, .01F);
     EXPECT_LT(worstSquare, .01F);
 }
-TEST(IrradianceProbeConvolution, LaterRoundsDoNotComputeDistance) {
+TEST(IrradianceProbeConvolution, LaterRoundsDoNotComputeGeometry) {
     auto result = render_assets::ConvolveIrradianceProbe(Cube({1, 1, 1, 4}), 8, false, kRunning);
     ASSERT_TRUE(result.IsOk());
-    for (auto bits : result.Unwrap().distance)
+    for (auto bits : result.Unwrap().geometry)
         EXPECT_EQ(bits, 0);
 }
 TEST(IrradianceProbeConvolution, CancellationReturnsNoPartialTile) {

@@ -25,6 +25,7 @@ class World;
 namespace duct::editor {
 
 struct LightingProbeState;
+struct LightingVolumeState;
 
 struct InspectorPropertyAddress {
     core::SceneEntityId entity{};
@@ -58,6 +59,7 @@ struct InspectorProjectorInput {
     bool readOnly = false;
     std::function<LightingProbeState(core::SceneEntityId)> reflectionStatus;
     std::string lightingActivity;
+    std::function<LightingVolumeState(core::SceneEntityId)> irradianceStatus;
 };
 
 class InspectorProjection final {
@@ -73,6 +75,7 @@ class InspectorProjection final {
     [[nodiscard]] auto Model() const noexcept -> const inspector::Model&;
     [[nodiscard]] auto ResolveProperty(UiKey key) const -> Result<InspectorPropertyAddress>;
     [[nodiscard]] auto ResolveSection(UiKey key) const -> Result<InspectorSectionAddress>;
+    [[nodiscard]] auto ResolveAction(UiKey key) const -> Result<core::SceneEntityId>;
 
   private:
     enum class StoredRowKind : std::uint8_t {
@@ -84,6 +87,7 @@ class InspectorProjection final {
         Rotation,
         Enum,
         Text,
+        Action,
         Unsupported,
     };
 
@@ -102,12 +106,19 @@ class InspectorProjection final {
         inspector::PropertyValue value{};
         bool editing = false;
         std::string textValue{};
+        std::string secondaryText{};
         float step = 0.01F;
         std::optional<float> minimum{};
+        std::optional<float> maximum{};
         int precision = 3;
         std::string_view hint{};
         editor_widgets::NumberUnit unit = editor_widgets::NumberUnit::None;
         bool warning = false;
+        bool error = false;
+        bool muted = false;
+        bool fullWidth = false;
+        float advance = 24.0F;
+        std::string diagnostic;
         std::vector<EnumOptionStorage> enumOptions{};
         std::vector<inspector::EnumOptionModel> enumOptionViews{};
     };

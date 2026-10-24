@@ -36,20 +36,20 @@ struct ProjectContentFolder {
     bool contentFolder = true;
 };
 
-struct BakedReflectionAsset {
+struct BakedLightingAsset {
     std::string sourcePath;
     core::AssetId assetId{};
     core::AssetId sourceScene{};
-    core::SceneEntityId probeId{};
-    std::string name{"Missing Probe"};
+    core::SceneEntityId entityId{};
+    resource::AssetKindId kind{};
+    std::string name{"Missing Entity"};
     std::string hierarchyPath;
     std::string diagnostic;
 };
 
 // Same naming rules for the saved directory and the owner-thread live World overlay.
-void ResolveBakedReflectionNames(core::AssetId sourceScene,
-                                 std::span<const scene::EntityName> names,
-                                 std::span<BakedReflectionAsset> reflections);
+void ResolveBakedLightingNames(core::AssetId sourceScene, std::span<const scene::EntityName> names,
+                               std::span<BakedLightingAsset> bakes);
 
 struct ProjectContentAsset {
     std::string stableId{};
@@ -65,7 +65,7 @@ struct ProjectContentAsset {
     std::string sourcePath{};
     std::string diagnostic{};
     std::string displayLocation{};
-    std::optional<BakedReflectionAsset> bakedReflection{};
+    std::optional<BakedLightingAsset> bakedLighting{};
     std::size_t childCount = 0;
     bool expanded = false;
     bool sourceAvailable = false;
@@ -77,10 +77,9 @@ struct ProjectContentAsset {
 
 class AssetBrowserCatalog final {
   public:
-    [[nodiscard]] static auto FromCatalog(const asset_database::Catalog& catalog,
-                                          core::ProjectId projectId = {},
-                                          std::uint64_t sessionEpoch = 0,
-                                          std::span<const BakedReflectionAsset> reflections = {})
+    [[nodiscard]] static auto
+    FromCatalog(const asset_database::Catalog& catalog, core::ProjectId projectId = {},
+                std::uint64_t sessionEpoch = 0, std::span<const BakedLightingAsset> bakes = {})
         -> Result<AssetBrowserCatalog>;
 
     [[nodiscard]] auto Folders() const noexcept -> const std::vector<ProjectContentFolder>&;

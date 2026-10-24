@@ -1,8 +1,10 @@
 #include "editor_domain_session.h"
 #include "editor_lighting_bake.h"
 #include "editor_project_assets.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/rendering/scene_renderer/render_reflection_probes.h"
 #include "engine/scene/components/irradiance_volume.h"
+#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/dgui/dgui_layout.h"
 
@@ -1025,7 +1027,7 @@ auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailab
                     volumeValidation = resource::ValidateIrradianceGrid(grid.Unwrap());
             });
     if (volumes.size() > 1) {
-        std::string reason = "Multiple irradiance volumes: ";
+        std::string reason = "Only one irradiance volume is supported: ";
         for (std::size_t i = 0; i < volumes.size(); ++i)
             reason += (i ? ", " : "") + volumes[i];
         return {.executable = false, .reason = std::move(reason)};
@@ -1079,6 +1081,50 @@ auto DomainSession::ClearBakedLighting() -> Result<void> {
         return Result<void>::Err(ErrorCode::NotInitialized, "Lighting owner is unavailable",
                                  ErrorSubsystem::Editor);
     return impl_->lighting->Clear();
+}
+
+auto DomainSession::FitIrradianceVolume(core::SceneEntityId id) -> Result<void> {
+    scene::ComputeWorldTransforms(impl_->sceneWorld->GetWorld()).OnUpdate();
+    std::optional<math::AABB> bounds;
+    auto result = Result<void>::Ok();
+    impl_->sceneWorld->GetWorld()
+        .ForEachEntityWith<const scene::MeshRenderer, const scene::LocalToWorld>(
+            [&](auto, const auto& renderer, const auto& transform) {
+                if (result.IsErr() || renderer.meshRef.IsNull())
+                    return;
+                auto loaded = scene_renderer::FindLoadedResourceRef(
+                    renderer.meshRef, *impl_->assets, *impl_->resources);
+                if (loaded.IsErr()) {
+                    result = Result<void>::Err(std::move(loaded).TakeError());
+                    return;
+                }
+                auto mesh = impl_->resources->Get(loaded.Unwrap());
+                if (mesh.IsErr()) {
+                    result = Result<void>::Err(std::move(mesh).TakeError());
+                    return;
+                }
+                const auto box =
+                    math::TransformAABB(transform.matrix, mesh.Unwrap().get().GetBoundingBox());
+                bounds = bounds ? math::Union(*bounds, box) : box;
+            });
+    DUCT_TRY(std::move(result));
+    if (!bounds)
+        return Result<void>::Err(ErrorCode::InvalidState, "Scene has no renderable bounds",
+                                 ErrorSubsystem::Editor);
+    return impl_->sceneEdit->FitIrradianceVolume(id, *bounds);
+}
+
+auto DomainSession::IrradianceVolumePreview(std::size_t slot) const -> core::SceneEntityId {
+    if (impl_->playMode != PlayMode::Edit ||
+        !impl_->viewportController.IrradianceVolumesVisible(slot))
+        return {};
+    const auto id = impl_->sceneEdit->PrimarySceneEntity();
+    if (!id || impl_->sceneEdit->HiddenSceneIds().contains(*id))
+        return {};
+    const auto entity = impl_->sceneWorld->FindBySceneId(*id);
+    return entity && impl_->sceneWorld->GetWorld().HasComponent<scene::IrradianceVolume>(*entity)
+               ? *id
+               : core::SceneEntityId{};
 }
 
 auto DomainSession::ReflectionProbePreviews(std::size_t slot)

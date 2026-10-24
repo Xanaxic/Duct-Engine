@@ -65,7 +65,7 @@ struct ViewportPickHit {
     float worldDistance = 0.0F;
 };
 
-enum class ViewportEntityMarkerKind { Light, ReflectionProbe };
+enum class ViewportEntityMarkerKind { Light, ReflectionProbe, IrradianceVolume };
 struct ViewportMarkerLight {
     math::float3 emissionDirection{};
     math::float3 color{};

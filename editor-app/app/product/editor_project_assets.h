@@ -53,7 +53,7 @@ struct ProjectAssetSnapshot {
     std::uint64_t sessionEpoch = 0;
     std::uint64_t revision = 0;
     asset_database::Catalog catalog{};
-    std::vector<BakedReflectionAsset> bakedReflections;
+    std::vector<BakedLightingAsset> bakedLighting;
     std::vector<core::AssetId> reboundAssets;
 };
 

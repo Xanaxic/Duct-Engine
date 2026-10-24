@@ -2,6 +2,7 @@
 
 #include "editor-app/app/product/development/editor_scene_visual_review.h"
 #include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
+#include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 
 #include "engine/core/error/error_code.h"
@@ -27,7 +28,14 @@ auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>
     uiIntents.reserve(desc.intents.size());
     propertyIntents.reserve(desc.intents.size());
     for (const inspector::Intent& intent : desc.intents) {
-        if (std::holds_alternative<inspector::EditPropertyIntent>(intent)) {
+        if (const auto* action = std::get_if<inspector::InvokeActionIntent>(&intent)) {
+            if (!desc.domain)
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Inspector action requires an editable Scene",
+                                         ErrorSubsystem::Editor);
+            DUCT_TRY_ASSIGN(auto id, desc.projection->ResolveAction(action->key));
+            DUCT_TRY(desc.domain->FitIrradianceVolume(id));
+        } else if (std::holds_alternative<inspector::EditPropertyIntent>(intent)) {
             propertyIntents.push_back(intent);
         } else {
             uiIntents.push_back(intent);

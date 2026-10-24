@@ -1,5 +1,6 @@
 #include "editor_asset_browser_session.h"
 #include "editor-app/app/product/editor_project_assets.h"
+#include "engine/resource/resource_types/irradiance_volume_resource.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -626,9 +627,13 @@ void AssetBrowserSession::StartRename(AssetBrowserProductState& state,
             feedback_ = "Asset cannot be renamed";
             return;
         }
-        if (asset->bakedReflection || !asset->parentStableId.empty()) {
-            feedback_ = asset->bakedReflection ? "Rename the Reflection Probe in Hierarchy"
-                                               : "Child assets cannot be renamed";
+        if (asset->bakedLighting || !asset->parentStableId.empty()) {
+            feedback_ =
+                asset->bakedLighting
+                    ? (asset->bakedLighting->kind == resource::asset_kind_ids::kIrradianceVolume
+                           ? "Rename the Irradiance Volume in Hierarchy"
+                           : "Rename the Reflection Probe in Hierarchy")
+                    : "Child assets cannot be renamed";
             return;
         }
         edit.kind = AssetBrowserNameEditKind::Asset;

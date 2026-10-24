@@ -31,8 +31,9 @@ struct alignas(16) FrameUniforms {
 struct alignas(16) IrradianceVolumeUniforms {
     math::float4 boxMinDmax{}, boxMaxBias{};
     std::array<std::uint32_t, 4> countsColumns{};
+    std::array<std::uint32_t, 4> geometryColumnsRows{};
 };
-static_assert(sizeof(IrradianceVolumeUniforms) == 48);
+static_assert(sizeof(IrradianceVolumeUniforms) == 64);
 
 [[nodiscard]] inline auto
 BuildIrradianceVolumeUniforms(const resource::IrradianceVolumeResourceDesc& desc)
@@ -40,9 +41,11 @@ BuildIrradianceVolumeUniforms(const resource::IrradianceVolumeResourceDesc& desc
     const auto layout =
         resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(desc.grid.ProbeCount()));
     const auto& b = desc.grid.bounds;
+    const auto geometry = resource::MakeIrradianceGeometryLayout(desc.grid);
     return {{b.min.x, b.min.y, b.min.z, desc.maxDistance},
             {b.max.x, b.max.y, b.max.z, desc.grid.SurfaceBias()},
-            {desc.grid.counts[0], desc.grid.counts[1], desc.grid.counts[2], layout.columns}};
+            {desc.grid.counts[0], desc.grid.counts[1], desc.grid.counts[2], layout.columns},
+            {geometry.columns, geometry.rows, 0, 0}};
 }
 
 struct alignas(16) ShadowUniforms {

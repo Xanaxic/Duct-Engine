@@ -19,8 +19,8 @@ struct IrradianceProbeTile {
     std::array<std::uint16_t, resource::kIrradianceTileSize * resource::kIrradianceTileSize * 4>
         irradiance{};
     std::array<std::uint16_t,
-               resource::kIrradianceDistanceTileSize * resource::kIrradianceDistanceTileSize * 2>
-        distance{};
+               resource::kIrradianceGeometryTileWidth * resource::kIrradianceGeometryTileHeight * 2>
+        geometry{};
     float backfaceFraction = 0;
     [[nodiscard]] auto IsValid() const noexcept -> bool { return backfaceFraction <= .25F; }
 };
@@ -31,8 +31,13 @@ struct IrradianceProbeTile {
 // One cube in, one bounded tile result out; callable directly inside a shared jobs probe task.
 // Irradiance integrates L*cos(theta) dOmega, matching environment_convolution (uniform L -> pi*L).
 // Distance is projected with solid-angle-weighted bilinear splats, squaring BEFORE filtering.
-// Later rounds set includeDistance=false and retain the first round's distance atlas.
+// Sky visibility uses the unclamped sky sentinel, independent of captured radiance.
+// Later rounds set includeGeometry=false and retain the first round's geometric data.
 [[nodiscard]] auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance,
-                                           bool includeDistance, const std::atomic_bool& cancelled)
+                                           bool includeGeometry, const std::atomic_bool& cancelled)
+    -> Result<IrradianceProbeTile>;
+// Boundary sky samples need geometry and validity only; irradiance remains uncomputed.
+[[nodiscard]] auto ConvolveSkyVisibility(const CubeRadiance& cube, float maxDistance,
+                                         const std::atomic_bool& cancelled)
     -> Result<IrradianceProbeTile>;
 } // namespace duct::render_assets

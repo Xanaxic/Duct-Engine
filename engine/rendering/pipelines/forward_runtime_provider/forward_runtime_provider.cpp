@@ -120,6 +120,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
                 .captureIrradiance = view.captureIrradiance,
                 .irradianceVolume = view.irradianceVolume,
                 .reflectionProbePreviews = std::move(view.reflectionProbePreviews),
+                .irradianceProbePreview = view.irradianceProbePreview,
             });
         }
         return controls_->SetFrameSettings(std::move(forward));

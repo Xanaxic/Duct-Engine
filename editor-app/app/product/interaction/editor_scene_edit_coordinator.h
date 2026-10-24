@@ -5,6 +5,7 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 
 #include "engine/core/error/result.h"
+#include "engine/core/math/geometry.h"
 #include "engine/core/math/vec3.h"
 #include "engine/ui/editor_documents/instantiate_subtree_command.h"
 #include "engine/ui/editor_documents/set_transform_command.h"
@@ -118,6 +119,9 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto CreateEmptyChild() -> Result<void>;
     [[nodiscard]] auto CreateBox() -> Result<void>;
     [[nodiscard]] auto CreateReflectionProbe() -> Result<void>;
+    [[nodiscard]] auto CreateIrradianceVolume() -> Result<void>;
+    [[nodiscard]] auto FitIrradianceVolume(core::SceneEntityId id, const math::AABB& bounds)
+        -> Result<void>;
     [[nodiscard]] auto CreateDirectionalLight(math::float3 position = {}) -> Result<void>;
     [[nodiscard]] auto CopyAvailability() const -> editor_framework::CommandAvailability;
     [[nodiscard]] auto SelectedSceneEditAvailability() const

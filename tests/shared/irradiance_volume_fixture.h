@@ -23,12 +23,16 @@ namespace duct::tests {
     for (std::size_t i = 0; i < std::size_t(layout.SlotCount()) * 64; ++i)
         for (float value : {energy.x, energy.y, energy.z, 1.0F})
             append(data.irradiance, value);
-    for (std::size_t i = 0; i < std::size_t(layout.SlotCount()) * 256 * 2; ++i)
-        append(data.distance, 1);
-    for (std::size_t i = 0; i < layout.SlotCount(); ++i) {
+    const auto geometry = resource::MakeIrradianceGeometryLayout(grid);
+    for (std::size_t i = 0;
+         i < std::size_t(geometry.SlotCount()) * resource::kIrradianceGeometryTileWidth *
+                 resource::kIrradianceGeometryTileHeight * 2;
+         ++i)
+        append(data.geometry, 1);
+    for (std::size_t i = 0; i < geometry.SlotCount(); ++i) {
         for (int axis = 0; axis < 3; ++axis)
             append(data.probeData, 0);
-        append(data.probeData, i < grid.ProbeCount() ? 1.0F : 0.0F);
+        append(data.probeData, i < grid.SkyProbeCount() ? 1.0F : 0.0F);
     }
     return data;
 }

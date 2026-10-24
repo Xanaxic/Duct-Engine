@@ -2,9 +2,10 @@ layout(set = 0, binding = 1) uniform IrradianceVolumeUniforms {
     vec4 boxMinDmax;
     vec4 boxMaxBias;
     uvec4 countsColumns;
+    uvec4 geometryColumnsRows;
 } irradianceVolume;
 layout(set = 0, binding = 2) uniform sampler2D irradianceEnergyAtlas;
-layout(set = 0, binding = 3) uniform sampler2D irradianceDistanceAtlas;
+layout(set = 0, binding = 3) uniform sampler2D irradianceGeometryAtlas;
 layout(set = 0, binding = 4) uniform sampler2D irradianceProbeData;
 #define DUCT_GI_INSIDE(p) (all(greaterThanEqual(p, irradianceVolume.boxMinDmax.xyz)) && all(lessThanEqual(p, irradianceVolume.boxMaxBias.xyz)))
 #define DUCT_GI_FLOAT2 vec2
@@ -14,7 +15,8 @@ layout(set = 0, binding = 4) uniform sampler2D irradianceProbeData;
 #define DUCT_GI_MIN irradianceVolume.boxMinDmax
 #define DUCT_GI_MAX irradianceVolume.boxMaxBias
 #define DUCT_GI_COUNTS irradianceVolume.countsColumns
+#define DUCT_GI_GEOMETRY irradianceVolume.geometryColumnsRows
 #define DUCT_GI_E(uv) textureLod(irradianceEnergyAtlas, uv, 0.0)
-#define DUCT_GI_M(uv) textureLod(irradianceDistanceAtlas, uv, 0.0).rg
+#define DUCT_GI_G(uv) textureLod(irradianceGeometryAtlas, uv, 0.0).rg
 #define DUCT_GI_P(x, y) texelFetch(irradianceProbeData, ivec2(x, y), 0)
 #include "../common/irradiance_volume.inc"

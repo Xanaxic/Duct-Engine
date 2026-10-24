@@ -15,6 +15,7 @@
 #include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/shader_system/shader_library.h"
+#include "irradiance_probe_preview_pass.h"
 #include "reflection_probe_preview_pass.h"
 
 #include <cstdint>
@@ -138,11 +139,12 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::BindGroupHandle shadowBindGroup{};
         rhi::BindGroupHandle frameBindGroup{};
         FrameUniforms frameUniforms{};
-        rhi::CombinedImageSamplerBinding irradianceEnergy{}, irradianceDistance{}, irradianceData{};
+        rhi::CombinedImageSamplerBinding irradianceEnergy{}, irradianceGeometry{}, irradianceData{};
         IrradianceVolumeUniforms irradianceUniforms{};
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
         std::vector<ReflectionProbePreviewDraw> reflectionProbePreviews;
+        std::uint32_t irradianceProbePreviewCount = 0;
         scene_renderer::RenderViewData camera;
         PipelineViewSettings settings;
         std::optional<rhi::GpuRetirementToken> lastSubmission;
@@ -169,6 +171,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;
     std::unique_ptr<ReflectionProbePreviewPass> reflectionProbePreviews_;
+    std::unique_ptr<IrradianceProbePreviewPass> irradianceProbePreviews_;
     std::unique_ptr<IndexedObjectMaskPass> objectMaskPass_;
     FrameTargetsConfig targetConfig_{};
     std::unordered_map<std::string, std::shared_ptr<ViewState>> views_;

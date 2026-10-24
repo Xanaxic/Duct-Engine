@@ -7,6 +7,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
@@ -25,6 +26,7 @@
 #include "engine/ui/editor_tools/editor_tool_manager.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -730,6 +732,53 @@ auto SceneEditCoordinator::CreateReflectionProbe() -> Result<void> {
     auto command = std::make_unique<editor_documents::CreateReflectionProbeCommand>();
     const auto id = command->EntityId();
     return Instantiate({.command = std::move(command), .selection = {id}});
+}
+
+auto SceneEditCoordinator::CreateIrradianceVolume() -> Result<void> {
+    if (!CanEditScene())
+        return Result<void>::Ok();
+    auto command = std::make_unique<editor_documents::CreateIrradianceVolumeCommand>();
+    const auto id = command->EntityId();
+    return Instantiate({.command = std::move(command), .selection = {id}});
+}
+
+auto SceneEditCoordinator::FitIrradianceVolume(core::SceneEntityId id, const math::AABB& bounds)
+    -> Result<void> {
+    if (!CanEditScene())
+        return Result<void>::Ok();
+    const auto entity = editContext_->sceneWorld->FindBySceneId(id);
+    if (!entity ||
+        !editContext_->sceneWorld->GetWorld().HasComponent<scene::IrradianceVolume>(*entity))
+        return Result<void>::Err(ErrorCode::EntityNotFound, "Irradiance volume no longer exists",
+                                 ErrorSubsystem::Editor);
+    DUCT_TRY(CancelActive(InteractionCancelReason::ToolChanging));
+    const std::array selected{id};
+    DUCT_TRY_ASSIGN(auto targets,
+                    editor_documents::CaptureTransformTargets(*editContext_->sceneWorld, selected));
+    const auto& target = targets.front();
+    auto after = target.beforeLocal;
+    DUCT_TRY_ASSIGN(auto inverse, target.parentWorld.TryInverse());
+    const auto center = math::Center(bounds);
+    const auto position = inverse * math::float4{center.x, center.y, center.z, 1};
+    after.position = {position.x, position.y, position.z};
+    const auto basis = target.parentWorld * math::float4x4::TRS({}, after.rotation, {1, 1, 1});
+    const auto& m = basis.m;
+    const math::float3 lengths{math::Length(math::float3{m[0][0], m[0][1], m[0][2]}),
+                               math::Length(math::float3{m[1][0], m[1][1], m[1][2]}),
+                               math::Length(math::float3{m[2][0], m[2][1], m[2][2]})};
+    const auto padding = 2 * editContext_->sceneWorld->GetWorld()
+                                 .TryGetComponent<scene::IrradianceVolume>(*entity)
+                                 ->spacing;
+    const auto size = bounds.max - bounds.min + math::float3{padding, padding, padding};
+    if (size.x <= 0 || size.y <= 0 || size.z <= 0)
+        return Result<void>::Err(ErrorCode::InvalidData, "Scene bounds must have positive size",
+                                 ErrorSubsystem::Editor);
+    after.scale = {std::copysign(size.x / lengths.x, after.scale.x),
+                   std::copysign(size.y / lengths.y, after.scale.y),
+                   std::copysign(size.z / lengths.z, after.scale.z)};
+    const std::array changes{editor_documents::TransformChange{id, target.beforeLocal, after}};
+    DUCT_TRY_ASSIGN(auto command, editor_documents::CreateSetTransformsCommand(changes));
+    return command ? ExecuteSceneCommand(std::move(command)) : Result<void>::Ok();
 }
 
 auto SceneEditCoordinator::RenameEntity(core::SceneEntityId id, std::string name) -> Result<void> {

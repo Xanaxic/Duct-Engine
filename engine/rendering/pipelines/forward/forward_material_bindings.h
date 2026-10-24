@@ -81,7 +81,7 @@ class MaterialBindings final {
     BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
               const FrameUniforms& uniforms, const IrradianceVolumeUniforms& irradianceUniforms,
               rhi::CombinedImageSamplerBinding irradiance,
-              rhi::CombinedImageSamplerBinding distance, rhi::CombinedImageSamplerBinding probeData)
+              rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData)
         -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto EnsureShadowLayout(const shader::PipelineLayoutDescriptor& layout)
         -> Result<void>;

@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
@@ -161,6 +162,8 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
                     ? hierarchy::RowKind::Light
                 : input.sceneWorld->GetWorld().HasComponent<scene::ReflectionProbe>(record.handle)
                     ? hierarchy::RowKind::ReflectionProbe
+                : input.sceneWorld->GetWorld().HasComponent<scene::IrradianceVolume>(record.handle)
+                    ? hierarchy::RowKind::IrradianceVolume
                     : hierarchy::RowKind::Object,
             .expandable = !children.empty(),
             .expanded = !children.empty() && !input.uiState->collapsedEntities.contains(record.id),

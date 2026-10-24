@@ -332,8 +332,10 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                                            math::IsFinite(icon.light->color)
                                                ? editor_widgets::ColorPreview(icon.light->color)
                                                : style_.text));
-            DUCT_TRY(canvas.AddIcon(ui_theme::EditorIconRole::EditorLight, icon.rect.min,
-                                    icon.rect.max, tint));
+            const auto role = icon.kind == ViewportEntityMarkerKind::IrradianceVolume
+                                  ? ui_theme::EditorIconRole::EditorIrradianceVolume
+                                  : ui_theme::EditorIconRole::EditorLight;
+            DUCT_TRY(canvas.AddIcon(role, icon.rect.min, icon.rect.max, tint));
         }
         return Result<std::optional<ViewportEntityMarker>>::Ok(hovered ? std::optional{*hovered}
                                                                        : std::nullopt);

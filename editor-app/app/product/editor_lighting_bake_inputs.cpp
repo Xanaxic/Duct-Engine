@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <map>
 #include <unordered_map>
 #include <utility>
@@ -141,7 +142,16 @@ auto CaptureLightingBakeInputs(
             }
             if (const auto* light = world.TryGetComponent<scene::DirectionalLight>(entity)) {
                 gi.Text("directional");
-                gi.Transform(transform);
+                const auto direction = math::Normalize(transform.rotation.RotateVector({0, 0, -1}));
+                // Canonical revision precision ignores light-axis rotation roundoff without
+                // changing the direction used for rendering.
+                constexpr double kDirectionInputStep = 1e-5;
+                for (float component : {direction.x, direction.y, direction.z}) {
+                    const auto canonical = static_cast<float>(
+                        std::round(static_cast<double>(component) / kDirectionInputStep) *
+                        kDirectionInputStep);
+                    gi.Float(canonical == 0.0F ? 0.0F : canonical);
+                }
                 gi.Vector(light->color);
                 gi.Float(light->intensity);
                 gi.Float(light->ambientStrength);

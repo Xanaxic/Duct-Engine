@@ -6,6 +6,8 @@
 #include "editor-app/app/product/composition/editor_product_layout.h"
 #include "editor-app/app/product/composition/editor_product_main_menu.h"
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
+#include "editor-app/app/product/dispatch/editor_inspector_intent_dispatcher.h"
+#include "editor-app/app/product/dispatch/editor_inspector_intent_route.h"
 #include "editor-app/app/product/dispatch/editor_scene_intent_dispatcher.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
@@ -70,6 +72,7 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <thread>
 #include <tuple>
 
 namespace duct::editor {
@@ -696,6 +699,13 @@ TEST_F(EditorPlayInputHarness, BakeRequiresStopPlayForASavedSceneWithProbes) {
     ASSERT_NE(document, nullptr);
     ASSERT_TRUE(document->SaveAs(directory->Subpath("Content/Lighting.ductscene")).IsOk());
     ASSERT_TRUE(document->SourcePath().has_value());
+    auto& assets = workbench.Domain().ProjectAssets();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (assets.IsScanning() && std::chrono::steady_clock::now() < deadline) {
+        ASSERT_TRUE(assets.Poll().IsOk()) << assets.Diagnostic();
+        std::this_thread::yield();
+    }
+    ASSERT_FALSE(assets.IsScanning());
     EXPECT_TRUE(workbench.Domain().BakeAvailability().executable);
     Enter(PlayMode::Play);
     ASSERT_FALSE(HasFatalFailure());
@@ -3979,6 +3989,117 @@ TEST_F(EditorCommandMenusTest, SceneActionGroupsAreAccessibleInMainAndContextMen
     }
 }
 
+TEST_F(EditorCommandMenusTest, IrradianceVolumeCreateSelectsDefaultBoxAndSupportsUndo) {
+    RunProductFrame();
+    ClickProductTarget("editor.product.main_menu.Create.popup.trigger");
+    HoverProductTarget("editor.product.main_menu.Create.popup.item.Environment");
+    ClickProductTarget("editor.product.main_menu.Create.popup.group.Environment.item."
+                       "duct.command.create.environment.irradiance_volume");
+    ASSERT_EQ(sceneWorld.EntityCount(), 1U);
+    const auto entity = *domain.EditContext().selection.primary;
+    EXPECT_EQ(sceneWorld.GetName(entity), "Irradiance Volume");
+    ASSERT_NE(world.TryGetComponent<scene::IrradianceVolume>(entity), nullptr);
+    const auto* transform = world.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(transform, nullptr);
+    EXPECT_EQ(transform->scale, (math::float3{10, 4, 10}));
+    EXPECT_EQ(transform->position, math::float3{});
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    EXPECT_EQ(sceneWorld.EntityCount(), 0U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.redo");
+    EXPECT_EQ(sceneWorld.EntityCount(), 1U);
+}
+
+TEST_F(EditorCommandMenusTest, IrradianceInspectorFitsRenderableBoundsAsOneUndoStep) {
+    const auto mesh = SpawnContextBox({3, 7, -2}, "Architecture");
+    ASSERT_TRUE(
+        sceneWorld.SetTransform(mesh, {.position = {3, 7, -2}, .scale = {30, 14, 20}}).IsOk());
+    RunProductFrame();
+    ClickProductTarget("editor.product.main_menu.Create.popup.trigger");
+    HoverProductTarget("editor.product.main_menu.Create.popup.item.Environment");
+    ClickProductTarget("editor.product.main_menu.Create.popup.group.Environment.item."
+                       "duct.command.create.environment.irradiance_volume");
+    const auto entity = *domain.EditContext().selection.primary;
+    InspectorUiState inspectorState;
+    const auto projectInspector = [&] {
+        scene::ComputeWorldTransforms(world).OnUpdate();
+        const auto snapshot = CaptureProductFrameSnapshot(domain).Unwrap();
+        const InspectorUiState state;
+        return InspectorProjection::Project({.sceneWorld = &sceneWorld,
+                                             .reflection = domain.Reflection(),
+                                             .frame = snapshot.View(),
+                                             .uiState = &state});
+    };
+    auto before = projectInspector();
+    ASSERT_TRUE(before.IsOk()) << FormatError(before.GetError());
+    const auto section = std::ranges::find(before.Unwrap().Model().sections, "Irradiance Volume",
+                                           &inspector::SectionModel::title);
+    ASSERT_NE(section, before.Unwrap().Model().sections.end());
+    ASSERT_EQ(section->rows.size(), 5U);
+    EXPECT_EQ(before.Unwrap().Model().sections.front().title, "Irradiance Volume");
+    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[0]).label, "Irradiance");
+    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[0]).value, "Not baked");
+    const auto* spacing = std::get_if<inspector::FloatRowModel>(&section->rows[1]);
+    ASSERT_NE(spacing, nullptr);
+    EXPECT_EQ(spacing->label, "Probe Spacing");
+    EXPECT_EQ(spacing->minimum, .25F);
+    EXPECT_EQ(spacing->maximum, 8.0F);
+    EXPECT_EQ(spacing->unit, editor_widgets::NumberUnit::Metres);
+    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[2]).label, "Probes");
+    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[3]).label, "Invalid Probes");
+    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[3]).value, "—");
+    const auto& fit = std::get<inspector::ActionRowModel>(section->rows[4]);
+    EXPECT_EQ(fit.label, "Bounds");
+    const auto originalTransform = *world.TryGetComponent<scene::Transform>(entity);
+    const auto undo = domain.EditContext().commandStack.GetUndoCursor();
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    InspectorIntentDispatcher dispatcher;
+    const std::array<inspector::Intent, 1> intents{inspector::InvokeActionIntent{fit.key}};
+    ASSERT_TRUE(RouteInspectorIntents({.dispatcher = &dispatcher,
+                                       .state = &inspectorState,
+                                       .projection = &before.Unwrap(),
+                                       .sceneEdit = &domain.SceneEdit(),
+                                       .intents = intents,
+                                       .reflection = domain.Reflection(),
+                                       .domain = &domain})
+                    .IsOk());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    const auto* transform = world.TryGetComponent<scene::Transform>(entity);
+    ASSERT_NE(transform, nullptr);
+    EXPECT_EQ(transform->position, (math::float3{3, 7, -2}));
+    EXPECT_EQ(transform->scale, (math::float3{34, 18, 24}));
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), undo + 1);
+    auto after = projectInspector();
+    ASSERT_TRUE(after.IsOk());
+    const auto fitted = std::ranges::find(after.Unwrap().Model().sections, "Irradiance Volume",
+                                          &inspector::SectionModel::title);
+    EXPECT_EQ(std::get<inspector::TextRowModel>(fitted->rows[2]).value, "1,836");
+    world.TryGetComponent<scene::IrradianceVolume>(entity)->spacing = 3;
+    EXPECT_EQ(world.TryGetComponent<scene::Transform>(entity)->scale, (math::float3{34, 18, 24}));
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    const auto* restored = world.TryGetComponent<scene::Transform>(entity);
+    EXPECT_EQ(restored->position, originalTransform.position);
+    EXPECT_EQ(restored->rotation, originalTransform.rotation);
+    EXPECT_EQ(restored->scale, originalTransform.scale);
+    world.TryGetComponent<scene::IrradianceVolume>(entity)->spacing = .25F;
+    ASSERT_TRUE(sceneWorld
+                    .SetTransform(entity, {.rotation = math::Quat::FromEuler(.2F, .3F, 0),
+                                           .scale = {64, 64, 64}})
+                    .IsOk());
+    auto rejected = projectInspector();
+    ASSERT_TRUE(rejected.IsOk());
+    const auto invalid = std::ranges::find(rejected.Unwrap().Model().sections, "Irradiance Volume",
+                                           &inspector::SectionModel::title);
+    ASSERT_EQ(invalid->rows.size(), 6U);
+    const auto& count = std::get<inspector::TextRowModel>(invalid->rows[2]);
+    EXPECT_TRUE(count.error);
+    EXPECT_EQ(count.value, "16,777,216 · Limit 32,768");
+    EXPECT_EQ(std::get<inspector::TextRowModel>(invalid->rows[5]).value,
+              "Rotation ignored. The volume is always axis-aligned.");
+}
+
 TEST_F(EditorCommandMenusTest, IrradianceBoxRequiresSelectionAndViewportVisibility) {
     viewportTextureAvailable = true;
     const auto entity = sceneWorld.CreateEntity().Unwrap();
@@ -4017,6 +4138,65 @@ TEST_F(EditorCommandMenusTest, IrradianceBoxRequiresSelectionAndViewportVisibili
                 std::abs(vertex.pos.y - corner.y) < 2)
                 drawn = true;
         EXPECT_FALSE(drawn) << "Volume edges must not bypass scene depth through the UI canvas";
+    }
+}
+
+TEST_F(EditorCommandMenusTest, IrradianceRotationWarningKeepsPropertyIdentityAcrossFrames) {
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(entity).IsOk());
+    SelectContextEntities(std::array{entity});
+    InspectorUiState state;
+    const auto projectInspector = [&] {
+        scene::ComputeWorldTransforms(world).OnUpdate();
+        const auto snapshot = CaptureProductFrameSnapshot(domain).Unwrap();
+        return InspectorProjection::Project({.sceneWorld = &sceneWorld,
+                                             .reflection = domain.Reflection(),
+                                             .frame = snapshot.View(),
+                                             .uiState = &state});
+    };
+    const auto rotationKey = [](const auto& projection) {
+        const auto& sections = projection.Model().sections;
+        const auto section =
+            std::ranges::find(sections, "Transform", &inspector::SectionModel::title);
+        return std::get<inspector::RotationRowModel>(section->rows[1]).key;
+    };
+    auto before = projectInspector();
+    ASSERT_TRUE(before.IsOk());
+    const auto key = rotationKey(before.Unwrap());
+    const inspector::OwnerObservation owner{
+        .paneDrawn = true, .observedKey = key, .pointerInsideControl = true, .ownsEditFocus = true};
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    const std::array<inspector::Intent, 2> preview{
+        inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Begin,
+                                      math::Quat::Identity()},
+        inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Update,
+                                      math::Quat::FromEuler(.01F, 0, 0)}};
+    ASSERT_TRUE(domain.SceneEdit()
+                    .DispatchInspector(preview, owner, before.Unwrap(), *domain.Reflection())
+                    .IsOk());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    auto during = projectInspector();
+    ASSERT_TRUE(during.IsOk());
+    const std::array<inspector::Intent, 1> commit{inspector::EditPropertyIntent{
+        key, inspector::PropertyEditPhase::Commit, math::Quat::FromEuler(.01F, 0, 0)}};
+    ASSERT_TRUE(domain.SceneEdit()
+                    .DispatchInspector(commit, owner, during.Unwrap(), *domain.Reflection())
+                    .IsOk());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    for (int frame = 0; frame < 5; ++frame) {
+        SCOPED_TRACE(frame);
+        RunProductFrame();
+        auto projected = projectInspector();
+        ASSERT_TRUE(projected.IsOk());
+        EXPECT_EQ(rotationKey(projected.Unwrap()), key);
+        const auto& sections = projected.Unwrap().Model().sections;
+        const auto section =
+            std::ranges::find(sections, "Irradiance Volume", &inspector::SectionModel::title);
+        ASSERT_NE(section, sections.end());
+        ASSERT_EQ(section->rows.size(), 6U);
+        EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows.back()).value,
+                  "Rotation ignored. The volume is always axis-aligned.");
     }
 }
 

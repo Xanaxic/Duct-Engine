@@ -3,6 +3,7 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/guid.h"
 #include "engine/resource/asset_manifest.h"
+#include "engine/resource/resource_types/reflection_probe_resource.h"
 
 #include <gtest/gtest.h>
 
@@ -799,16 +800,19 @@ TEST(EditorAssetBrowserProjector, BakedReflectionsGroupBySceneIdentityNotFolderO
                       .assetId = bakeB,
                       .identity = asset_database::AssetIdentityState::Valid},
                      {.sourcePath = "Content/Mixed/keep.txt"}};
-    const std::array reflections{BakedReflectionAsset{.sourcePath = source.assets[2].sourcePath,
-                                                      .assetId = bakeA,
-                                                      .sourceScene = sceneA,
-                                                      .probeId = probeA,
-                                                      .name = "Entrance"},
-                                 BakedReflectionAsset{.sourcePath = source.assets[3].sourcePath,
-                                                      .assetId = bakeB,
-                                                      .sourceScene = sceneB,
-                                                      .probeId = probeB,
-                                                      .name = "Entrance"}};
+    const std::array reflections{
+        BakedLightingAsset{.sourcePath = source.assets[2].sourcePath,
+                           .assetId = bakeA,
+                           .sourceScene = sceneA,
+                           .entityId = probeA,
+                           .kind = resource::asset_kind_ids::kReflectionProbe,
+                           .name = "Entrance"},
+        BakedLightingAsset{.sourcePath = source.assets[3].sourcePath,
+                           .assetId = bakeB,
+                           .sourceScene = sceneB,
+                           .entityId = probeB,
+                           .kind = resource::asset_kind_ids::kReflectionProbe,
+                           .name = "Entrance"}};
     auto catalog = AssetBrowserCatalog::FromCatalog(source, {}, 0, reflections);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
     AssetBrowserProductState state;
@@ -853,12 +857,16 @@ TEST(EditorAssetBrowserProjector, DuplicateProbeNamesUseHierarchyThenStableDispl
     const auto scene = core::GenerateAssetIdV4();
     const auto hall = core::GenerateSceneEntityIdV4(), yard = core::GenerateSceneEntityIdV4();
     const auto first = core::GenerateSceneEntityIdV4(), second = core::GenerateSceneEntityIdV4();
-    std::array reflections{BakedReflectionAsset{.sourceScene = scene, .probeId = first},
-                           BakedReflectionAsset{.sourceScene = scene, .probeId = second}};
+    std::array reflections{BakedLightingAsset{.sourceScene = scene,
+                                              .entityId = first,
+                                              .kind = resource::asset_kind_ids::kReflectionProbe},
+                           BakedLightingAsset{.sourceScene = scene,
+                                              .entityId = second,
+                                              .kind = resource::asset_kind_ids::kReflectionProbe}};
     const std::array names{scene::EntityName{hall, {}, "Hall"}, scene::EntityName{yard, {}, "Yard"},
                            scene::EntityName{first, hall, "Probe"},
                            scene::EntityName{second, yard, "Probe"}};
-    ResolveBakedReflectionNames(scene, names, reflections);
+    ResolveBakedLightingNames(scene, names, reflections);
     EXPECT_EQ(reflections[0].hierarchyPath, "Hall / Probe");
     EXPECT_EQ(reflections[1].hierarchyPath, "Yard / Probe");
     EXPECT_TRUE(reflections[0].diagnostic.empty());
@@ -870,7 +878,7 @@ TEST(EditorAssetBrowserProjector, DuplicateProbeNamesUseHierarchyThenStableDispl
                              .assetId = scene,
                              .identity = asset_database::AssetIdentityState::Valid,
                              .nativeAuthoredSource = true});
-    std::vector<BakedReflectionAsset> recipes{reflections.begin(), reflections.end()};
+    std::vector<BakedLightingAsset> recipes{reflections.begin(), reflections.end()};
     recipes.push_back(reflections[0]); // independent historical result for the same probe
     for (std::size_t i = 0; i < recipes.size(); ++i) {
         recipes[i].sourcePath = "Content/result" + std::to_string(i) + ".ductbake";
@@ -890,7 +898,7 @@ TEST(EditorAssetBrowserProjector, DuplicateProbeNamesUseHierarchyThenStableDispl
     EXPECT_EQ(labels,
               (std::vector<std::string>{"Hall / Probe (1)", "Hall / Probe (2)", "Yard / Probe"}));
 
-    ResolveBakedReflectionNames(scene, {}, reflections);
+    ResolveBakedLightingNames(scene, {}, reflections);
     EXPECT_EQ(reflections[0].name, "Missing Probe");
     EXPECT_FALSE(reflections[0].diagnostic.empty());
 }

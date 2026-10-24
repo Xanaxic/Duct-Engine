@@ -54,6 +54,14 @@ struct LightingProbeState {
 };
 [[nodiscard]] auto FormatLightingProbeState(LightingProbeState state,
                                             std::string_view activity = {}) -> std::string;
+[[nodiscard]] auto FormatLightingCount(std::uint64_t value) -> std::string;
+
+struct LightingVolumeState {
+    LightingProbeValidity validity = LightingProbeValidity::NotBaked;
+    std::uint32_t invalidProbes = 0;
+    std::uint32_t probeCount = 0;
+    std::string activity;
+};
 
 struct LightingBakeTiming {
     double captureSeconds = 0;
@@ -109,6 +117,8 @@ class LightingBake final {
     [[nodiscard]] auto HasWork() const noexcept -> bool;
     [[nodiscard]] auto ProbeState(core::SceneEntityId id) const -> LightingProbeState;
     [[nodiscard]] auto ProbeText(core::SceneEntityId id) const -> std::string;
+    [[nodiscard]] auto VolumeState(core::SceneEntityId id) const -> LightingVolumeState;
+    [[nodiscard]] auto VolumeText(core::SceneEntityId id) const -> std::string;
     [[nodiscard]] auto ActivityText() const -> std::string;
     [[nodiscard]] auto StatusText() const -> std::string;
     [[nodiscard]] auto TakeFeedback() -> std::string;

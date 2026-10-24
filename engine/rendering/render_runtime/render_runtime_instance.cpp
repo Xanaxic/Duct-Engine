@@ -335,6 +335,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .captureIrradiance = request.captureIrradiance,
             .irradianceVolume = request.irradianceVolume,
             .reflectionProbePreviews = std::move(request.reflectionProbePreviews),
+            .irradianceProbePreview = request.irradianceProbePreview,
         });
     }
     inputState_ = FrameInputState::Consuming;

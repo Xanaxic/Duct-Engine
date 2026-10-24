@@ -140,6 +140,8 @@ class DomainSession final {
     [[nodiscard]] auto BakeAvailability() const -> editor_framework::CommandAvailability;
     [[nodiscard]] auto ClearBakedAvailability() const -> editor_framework::CommandAvailability;
     [[nodiscard]] auto ClearBakedLighting() -> Result<void>;
+    [[nodiscard]] auto FitIrradianceVolume(core::SceneEntityId id) -> Result<void>;
+    [[nodiscard]] auto IrradianceVolumePreview(std::size_t slot) const -> core::SceneEntityId;
     [[nodiscard]] auto ReflectionProbePreviews(std::size_t slot)
         -> Result<std::vector<core::SceneEntityId>>;
     // Selected, visible GI/reflection boxes in the active semantic frame.

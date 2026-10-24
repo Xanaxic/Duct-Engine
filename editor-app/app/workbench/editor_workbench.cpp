@@ -730,6 +730,8 @@ auto Workbench::PrepareScenePreviewViews(const app::EngineContext& engine,
                  viewport.IndirectLightingView(slot, static_cast<bool>(engine.playWorld)),
              .extent = {.width = size.width, .height = size.height}});
         if (!engine.playWorld) {
+            views.back().irradianceProbePreview =
+                impl_->domainSession.IrradianceVolumePreview(slot);
             DUCT_TRY_ASSIGN(views.back().reflectionProbePreviews,
                             impl_->domainSession.ReflectionProbePreviews(slot));
         }

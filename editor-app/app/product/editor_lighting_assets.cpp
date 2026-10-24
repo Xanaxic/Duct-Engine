@@ -3,6 +3,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "tools/asset_database/project_asset_trash.h"
 #include <algorithm>
 #include <cctype>
@@ -53,37 +54,42 @@ auto ProjectAssets::QuerySnapshot(const asset_database::CatalogQuery& query,
                                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (extension != ".ductbake")
             continue;
-        BakedReflectionAsset reflection{.sourcePath = record.sourcePath,
-                                        .assetId = record.assetId.value_or(core::AssetId{})};
+        BakedLightingAsset bake{.sourcePath = record.sourcePath,
+                                .assetId = record.assetId.value_or(core::AssetId{}),
+                                .kind = record.artifact ? record.artifact->kind
+                                                        : resource::AssetKindId{}};
         if (record.presence == asset_database::AssetSourcePresence::Present ||
             record.presence == asset_database::AssetSourcePresence::Trashed) {
             auto recipe =
                 ReadCatalogSource(catalog, record, asset_database::kMaxLightingBakeRecipeBytes)
                     .AndThen(asset_database::InspectLightingBakeRecipe);
             if (recipe.IsOk()) {
-                if (recipe.Unwrap().kind != resource::asset_kind_ids::kReflectionProbe)
-                    continue;
-                reflection.sourceScene = recipe.Unwrap().sourceScene;
-                reflection.probeId = recipe.Unwrap().entity;
+                bake.kind = recipe.Unwrap().kind;
+                bake.sourceScene = recipe.Unwrap().sourceScene;
+                bake.entityId = recipe.Unwrap().entity;
             } else {
-                reflection.diagnostic = std::string(recipe.GetError().Message());
+                bake.diagnostic = std::string(recipe.GetError().Message());
             }
         } else {
-            reflection.diagnostic = "Baked Reflection source is not available";
+            bake.diagnostic = "Baked lighting source is not available";
         }
-        snapshot.bakedReflections.push_back(std::move(reflection));
+        if (bake.kind == resource::asset_kind_ids::kIrradianceVolume)
+            bake.name = "Missing Volume";
+        else if (bake.kind == resource::asset_kind_ids::kReflectionProbe)
+            bake.name = "Missing Probe";
+        snapshot.bakedLighting.push_back(std::move(bake));
     }
-    auto& reflections = snapshot.bakedReflections;
-    std::ranges::sort(reflections, [](const auto& a, const auto& b) {
+    auto& bakes = snapshot.bakedLighting;
+    std::ranges::sort(bakes, [](const auto& a, const auto& b) {
         return std::tie(a.sourceScene.hi, a.sourceScene.lo) <
                std::tie(b.sourceScene.hi, b.sourceScene.lo);
     });
-    for (std::size_t first = 0; first < reflections.size();) {
-        const auto sceneId = reflections[first].sourceScene;
+    for (std::size_t first = 0; first < bakes.size();) {
+        const auto sceneId = bakes[first].sourceScene;
         auto end = first + 1;
-        while (end < reflections.size() && reflections[end].sourceScene == sceneId)
+        while (end < bakes.size() && bakes[end].sourceScene == sceneId)
             ++end;
-        const auto group = std::span(reflections).subspan(first, end - first);
+        const auto group = std::span(bakes).subspan(first, end - first);
         first = end;
         if (sceneId.IsNull())
             continue;
@@ -96,7 +102,7 @@ auto ProjectAssets::QuerySnapshot(const asset_database::CatalogQuery& query,
         auto names = ReadCatalogSource(catalog, *source->second, kMaxSceneFileBytes)
                          .AndThen(scene::ReadEntityNames);
         if (names.IsOk()) {
-            ResolveBakedReflectionNames(sceneId, names.Unwrap(), group);
+            ResolveBakedLightingNames(sceneId, names.Unwrap(), group);
         } else {
             for (auto& item : group)
                 item.diagnostic =

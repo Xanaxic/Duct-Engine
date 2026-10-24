@@ -74,6 +74,7 @@ struct PipelineViewSettings {
     bool captureIrradiance = false;
     std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume{};
     std::vector<core::SceneEntityId> reflectionProbePreviews{};
+    core::SceneEntityId irradianceProbePreview{};
 };
 
 struct PipelineFrameSettings {

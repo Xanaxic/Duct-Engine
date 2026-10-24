@@ -259,7 +259,8 @@ auto PublishLightingBake(
                                          : resource::WriteReflectionProbeToBytes(
                                                resource::ReflectionProbeResource{*found}));
         const auto profile = gi ? kIrradianceBakeProfile : kReflectionBakeProfile;
-        const auto format = gi ? "DIRV:2" : "DRFL:2";
+        const auto format = gi ? "DIRV:" + std::to_string(resource::kIrradianceVolumeFormatVersion)
+                               : std::string("DRFL:2");
         auto type =
             gi ? resource::DefaultAssetKinds().Find(resource::asset_kind_ids::kIrradianceVolume)
                : resource::DefaultAssetKinds().Find(resource::asset_kind_ids::kReflectionProbe);

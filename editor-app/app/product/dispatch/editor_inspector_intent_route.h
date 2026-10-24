@@ -12,6 +12,7 @@ class ReflectionContext;
 namespace duct::editor {
 
 class InspectorIntentDispatcher;
+class DomainSession;
 class InspectorProjection;
 class SceneEditCoordinator;
 class SceneVisualReview;
@@ -26,6 +27,7 @@ struct InspectorIntentRouteDesc {
     std::span<const inspector::Intent> intents{};
     const inspector::OwnerObservation* owner = nullptr;
     const editor_framework::ReflectionContext* reflection = nullptr;
+    DomainSession* domain = nullptr;
 };
 
 [[nodiscard]] auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>;

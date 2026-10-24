@@ -79,6 +79,18 @@ struct TextRowModel {
     float advance = 24.0F;
     PropertyAccess access = PropertyAccess::PresentationOnly;
     bool warning = false;
+    bool error = false;
+    bool fullWidth = false;
+    std::string_view diagnostic{};
+    std::string_view secondaryText{};
+    bool muted = false;
+};
+
+struct ActionRowModel {
+    UiKey key{};
+    std::string_view label{};
+    std::string_view buttonLabel{};
+    bool enabled = true;
 };
 
 struct IntegerRowModel {
@@ -162,8 +174,8 @@ struct TagsRowModel {
 
 using RowModel =
     std::variant<AxisRowModel, AssetRowModel, SegmentedRowModel, BoolRowModel, TextRowModel,
-                 IntegerRowModel, FloatRowModel, Float3RowModel, ColorRowModel, RotationRowModel,
-                 EnumRowModel, UnsupportedRowModel, TagsRowModel>;
+                 ActionRowModel, IntegerRowModel, FloatRowModel, Float3RowModel, ColorRowModel,
+                 RotationRowModel, EnumRowModel, UnsupportedRowModel, TagsRowModel>;
 
 struct SectionModel {
     UiKey key{};
@@ -246,11 +258,16 @@ struct EditPropertyIntent {
     PropertyValue value{};
 };
 
+struct InvokeActionIntent {
+    UiKey key{};
+};
+
 struct SetScrollIntent {
     float offset = 0.0F;
 };
 
-using Intent = std::variant<SetSectionExpandedIntent, EditPropertyIntent, SetScrollIntent>;
+using Intent =
+    std::variant<SetSectionExpandedIntent, EditPropertyIntent, InvokeActionIntent, SetScrollIntent>;
 
 struct OwnerObservation {
     bool paneDrawn = false;

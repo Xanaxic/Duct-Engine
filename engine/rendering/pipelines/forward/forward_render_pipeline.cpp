@@ -277,9 +277,18 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         return failError(std::move(tonemapFragPackage).TakeError());
     }
 
+    const shader::VariantKey irradiancePreviewKey{
+        .shader = {"scene_renderer.irradiance_probe_preview"},
+        .variant = "default",
+        .entryPoint = {"main"}};
+    auto irradiancePreviewVertex =
+        desc.shaderLibrary.FindVariantStage(irradiancePreviewKey, shader::Stage::Vertex, backend);
+    if (irradiancePreviewVertex.IsErr())
+        return failError(std::move(irradiancePreviewVertex).TakeError());
     shader::Reflection sceneReflection;
     MergeShaderReflection(sceneReflection, sceneVertPackage.Unwrap().reflection);
     MergeShaderReflection(sceneReflection, sceneFragPackage.Unwrap().reflection);
+    MergeShaderReflection(sceneReflection, irradiancePreviewVertex.Unwrap().reflection);
     const shader::PipelineLayoutDescriptor sceneLayout =
         shader::BuildPipelineLayoutDescriptor(sceneReflection);
     const shader::PipelineCacheCompatibilityReport sceneLayoutReport =
@@ -359,6 +368,12 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
     if (previews.IsErr())
         return failError(std::move(previews).TakeError());
     instance->reflectionProbePreviews_ = std::move(previews).Unwrap();
+    auto irradiancePreviews = IrradianceProbePreviewPass::Create(
+        rhiDevice, desc.shaderLibrary, instance->materialBindings_->FrameLayout(),
+        instance->targetConfig_.sceneColorFormat, instance->targetConfig_.sceneDepthFormat);
+    if (irradiancePreviews.IsErr())
+        return failError(std::move(irradiancePreviews).TakeError());
+    instance->irradianceProbePreviews_ = std::move(irradiancePreviews).Unwrap();
 
     auto objectMaskPass = IndexedObjectMaskPass::Create(IndexedObjectMaskPassCreateDesc{
         .device = &rhiDevice,
@@ -399,6 +414,7 @@ void PipelineInstance::DestroyOwners() noexcept {
     residency_.reset();
     objectMaskPass_.reset();
     reflectionProbePreviews_.reset();
+    irradianceProbePreviews_.reset();
     sky_.reset();
     geometry_.reset();
     localGeometry_.reset();
@@ -524,6 +540,9 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     }
     DUCT_TRY_ASSIGN(auto targetInfo, device_.rhiDevice->GetPresentationTargetInfo(
                                          device_.primaryPresentationTarget));
+    // Capture batches replace their view IDs. Retire the completed batch before allocating
+    // its replacement, not after both batches have consumed the descriptor budget.
+    DUCT_TRY(RetireUnusedViews());
     DUCT_TRY(UploadLightingPreviews(serial));
     DUCT_TRY_ASSIGN(auto upload, residency_->BeginUploadTransaction());
     for (auto& settings : frameSettings_->views) {
@@ -554,6 +573,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             probes.count > 0 && std::holds_alternative<ViewLitShading>(settings.shading);
         if (localReflections)
             DUCT_TRY(EnsureLocalGeometry());
+        view.irradianceProbePreviewCount = 0;
         view.irradianceUniforms = {};
         view.frameBindGroup.Reset();
         const auto* volume =
@@ -562,7 +582,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 : (frame.scene.irradianceVolume ? &*frame.scene.irradianceVolume : nullptr);
         const bool shaded = std::holds_alternative<ViewLitShading>(settings.shading);
         view.irradianceEnergy = {};
-        view.irradianceDistance = {};
+        view.irradianceGeometry = {};
         view.irradianceData = {};
         if (shaded && volume) {
             DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(volume->resource));
@@ -571,16 +591,20 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             const auto& record = resident.get();
             view.irradianceEnergy = {.texture = record.irradiance.texture,
                                      .sampler = record.irradiance.sampler};
-            view.irradianceDistance = {.texture = record.distance.texture,
-                                       .sampler = record.distance.sampler};
+            view.irradianceGeometry = {.texture = record.geometry.texture,
+                                       .sampler = record.geometry.sampler};
             view.irradianceData = {.texture = record.probeData.texture,
                                    .sampler = record.probeData.sampler};
             view.irradianceUniforms = BuildIrradianceVolumeUniforms(source.get().GetDesc());
+            if (showPreviews && !settings.captureIrradiance &&
+                settings.irradianceProbePreview == source.get().GetDesc().volumeId)
+                view.irradianceProbePreviewCount =
+                    static_cast<std::uint32_t>(source.get().GetDesc().grid.ProbeCount());
         } else if (shaded) {
             DUCT_TRY_ASSIGN(auto energy, residency_->GetIrradianceFallbackTexture(false, &upload));
             DUCT_TRY_ASSIGN(auto distance, residency_->GetIrradianceFallbackTexture(true, &upload));
             view.irradianceEnergy = {.texture = energy.get().texture};
-            view.irradianceDistance = {.texture = distance.get().texture};
+            view.irradianceGeometry = {.texture = distance.get().texture};
             view.irradianceData = view.irradianceEnergy;
         }
         view.geometry = localReflections ? localGeometry_.get() : geometry_.get();
@@ -798,7 +822,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto renderHeight = publishedSceneColor->texture.extent.height;
     const bool hasTransparentPass = std::holds_alternative<ViewLitShading>(view.settings.shading) &&
                                     !view.draws.transparent.empty();
-    const bool hasProbePreviews = !view.reflectionProbePreviews.empty();
+    const bool hasProbePreviews =
+        !view.reflectionProbePreviews.empty() || view.irradianceProbePreviewCount != 0;
     const bool hasFollowingScenePass = hasTransparentPass || hasProbePreviews;
     const bool hasOverlayPasses =
         !view.settings.captureReflectionRadiance && !overlayPasses_.empty();
@@ -979,13 +1004,12 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         return sceneDepthAttachment;
     }
 
-    if (hasProbePreviews) {
+    const auto appendProbePreviews = [&](std::string_view name, std::string_view label,
+                                         auto record) -> Result<void> {
         DUCT_TRY(builder.BeginPass(
-            "reflection_probe_previews/" + view.settings.outputId.value,
-            frame_graph::PassType::Graphics,
-            [this, &view, sceneColorResource, sceneDepthResource, sceneColorFormat,
-             sceneDepthFormat, renderWidth,
-             renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
+            std::string(name) + "/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
+            [record, sceneColorResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat,
+             renderWidth, renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
                 DUCT_TRY_ASSIGN(
                     auto color,
                     ctx.ResolveTexture(sceneColorResource, frame_graph::FrameAccessIntent::Write));
@@ -1016,17 +1040,31 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                     DUCT_TRY(ctx.commandList.SetViewport({0, 0, static_cast<float>(renderWidth),
                                                           static_cast<float>(renderHeight), 0, 1}));
                     DUCT_TRY(ctx.commandList.SetScissor({0, 0, renderWidth, renderHeight}));
-                    return reflectionProbePreviews_->Record(ctx.commandList, view.frameBindGroup,
-                                                            view.reflectionProbePreviews);
+                    return record(ctx.commandList);
                 }();
                 return EndRendering(ctx.commandList, std::move(draw));
             },
-            {.displayName = "Reflection probe previews"}));
+            {.displayName = std::string(label)}));
         DUCT_TRY(
             builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
         DUCT_TRY(
             builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
-    }
+        return Result<void>::Ok();
+    };
+    if (!view.reflectionProbePreviews.empty())
+        DUCT_TRY(appendProbePreviews("reflection_probe_previews", "Reflection probe previews",
+                                     [this, &view](rhi::CommandList& commands) {
+                                         return reflectionProbePreviews_->Record(
+                                             commands, view.frameBindGroup,
+                                             view.reflectionProbePreviews);
+                                     }));
+    if (view.irradianceProbePreviewCount != 0)
+        DUCT_TRY(appendProbePreviews("irradiance_probe_previews", "Irradiance probe previews",
+                                     [this, &view](rhi::CommandList& commands) {
+                                         return irradianceProbePreviews_->Record(
+                                             commands, view.frameBindGroup,
+                                             view.irradianceProbePreviewCount);
+                                     }));
 
     if (hasTransparentPass) {
         auto transparentPassResult = builder.BeginPass(
@@ -1615,7 +1653,7 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                         materialBindings_->BindFrame(
                             view->settings.outputId, frameResource, view->frameUniforms,
                             view->irradianceUniforms, view->irradianceEnergy,
-                            view->irradianceDistance, view->irradianceData));
+                            view->irradianceGeometry, view->irradianceData));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

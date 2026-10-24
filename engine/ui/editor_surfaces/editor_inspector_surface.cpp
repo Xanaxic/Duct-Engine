@@ -7,6 +7,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_checkbox.h"
 #include "engine/ui/editor_widgets/duct_color_picker.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
@@ -398,11 +399,12 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
 }
 
 [[nodiscard]] auto DrawPropertyLabel(DrawContext& context, const Rect& section, float y,
-                                     std::string_view label) -> Result<void> {
+                                     std::string_view label, std::optional<dgui::Color> color = {})
+    -> Result<void> {
     return TextVerticalCenter(
         context, context.desc.fonts.body,
         {.x = section.x, .y = y, .width = LabelWidth(context), .height = Scaled(context, 23.0F)},
-        label, context.desc.style.textSecondary, 12.0F);
+        label, color.value_or(context.desc.style.textSecondary), 12.0F);
 }
 
 [[nodiscard]] auto DrawSegmentedRow(DrawContext& context, const Rect& section, float y,
@@ -490,16 +492,72 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
 
 [[nodiscard]] auto DrawTextRow(DrawContext& context, const Rect& section, float y,
                                const TextRowModel& row) -> Result<void> {
-    DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
-    auto color = context.desc.style.text;
+    auto color = row.muted ? context.desc.style.textMuted : context.desc.style.text;
     if (row.warning) {
         DUCT_TRY_ASSIGN(color, context.dguiContext.ResolveColor(ui_theme::ColorRole::Warning));
     }
-    return TextVerticalCenter(context, context.desc.fonts.body,
-                              {section.x + LabelWidth(context) + Scaled(context, 12), y,
-                               section.width - LabelWidth(context) - Scaled(context, 24),
-                               Scaled(context, 24)},
-                              row.value, color, 0);
+    if (row.error) {
+        DUCT_TRY_ASSIGN(color, context.dguiContext.ResolveColor(ui_theme::ColorRole::Error));
+    }
+    if (!row.fullWidth)
+        DUCT_TRY(DrawPropertyLabel(context, section, y, row.label,
+                                   row.error ? color : context.desc.style.textSecondary));
+    if (!row.diagnostic.empty() &&
+        Contains({section.x, y, section.width, Scaled(context, row.advance)},
+                 context.desc.input.pointerPosition))
+        context.tooltip = {
+            .rect = ToDguiRect({section.x, y, section.width, Scaled(context, row.advance)}),
+            .title = row.diagnostic};
+    if (row.fullWidth) {
+        const float iconAdvance = row.warning ? Scaled(context, 22) : 0;
+        if (row.warning)
+            DUCT_TRY(context.canvas.AddIcon(
+                ui_theme::EditorIconRole::EditorWarning,
+                {section.x + Scaled(context, 12), y + Scaled(context, 4)},
+                {section.x + Scaled(context, 28), y + Scaled(context, 20)}, color));
+        DUCT_TRY_ASSIGN(auto wrapped,
+                        context.canvas.WrapText(
+                            context.desc.fonts.body, row.value,
+                            std::max(1.0F, section.width - Scaled(context, 24) - iconAdvance)));
+        return Text(context, context.desc.fonts.body,
+                    {section.x + Scaled(context, 12) + iconAdvance, y + Scaled(context, 4)},
+                    wrapped, color);
+    }
+    const Rect valueRect{section.x + LabelWidth(context) + Scaled(context, 12), y,
+                         section.width - LabelWidth(context) - Scaled(context, 24),
+                         Scaled(context, row.advance)};
+    DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, valueRect, row.value, color, 0));
+    if (!row.secondaryText.empty()) {
+        DUCT_TRY_ASSIGN(auto measured, Measure(context, context.desc.fonts.body, row.value));
+        const Rect suffix{valueRect.x + measured.x + Scaled(context, 8), y,
+                          valueRect.width - measured.x - Scaled(context, 8), valueRect.height};
+        DUCT_TRY(TextVerticalCenter(context, context.desc.fonts.body, suffix, row.secondaryText,
+                                    row.error ? color : context.desc.style.textMuted, 0));
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawActionRow(DrawContext& context, const Rect& section, float y,
+                                 const ActionRowModel& row) -> Result<void> {
+    DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    DUCT_TRY_ASSIGN(auto measured, Measure(context, context.desc.fonts.body, row.buttonLabel));
+    DUCT_TRY_ASSIGN(
+        auto button,
+        editor_widgets::Button(
+            context.dguiContext, context.canvas,
+            {.id = {.value = PropertyId("editor.inspector.action.", row.key)},
+             .rect = ToDguiRect({section.x + LabelWidth(context) + Scaled(context, 12),
+                                 y + Scaled(context, 2), measured.x + Scaled(context, 18),
+                                 Scaled(context, 20)}),
+             .kind = editor_widgets::ButtonKind::Dialog,
+             .semantics = {.role = editor_widgets::ActionRole::Secondary},
+             .label = row.buttonLabel,
+             .fontRole = ui_theme::FontRole::Body,
+             .disabled = !row.enabled || !context.desc.interactionEnabled,
+             .scale = context.scale}));
+    if (button.clicked)
+        context.result.intents.emplace_back(InvokeActionIntent{row.key});
+    return Result<void>::Ok();
 }
 
 [[nodiscard]] auto PropertyEditInsertion(const DrawContext& context, bool finishesPriorGesture)
@@ -850,7 +908,7 @@ template <typename Row>
         std::holds_alternative<FloatRowModel>(row) || std::holds_alternative<Float3RowModel>(row) ||
         std::holds_alternative<ColorRowModel>(row) ||
         std::holds_alternative<RotationRowModel>(row) ||
-        std::holds_alternative<EnumRowModel>(row) ||
+        std::holds_alternative<EnumRowModel>(row) || std::holds_alternative<ActionRowModel>(row) ||
         std::holds_alternative<UnsupportedRowModel>(row)) {
         return 24.0F;
     }
@@ -874,6 +932,8 @@ template <typename Row>
     if (const auto* boolean = std::get_if<BoolRowModel>(&row)) {
         return DrawBoolRow(context, section, y, *boolean);
     }
+    if (const auto* action = std::get_if<ActionRowModel>(&row))
+        return DrawActionRow(context, section, y, *action);
     if (const auto* text = std::get_if<TextRowModel>(&row)) {
         return DrawTextRow(context, section, y, *text);
     }
@@ -1030,6 +1090,13 @@ template <typename Row>
                 "Editor Inspector bool rows require a label and one unambiguous value state",
                 ErrorSubsystem::Editor);
         }
+        return Result<void>::Ok();
+    }
+    if (const auto* action = std::get_if<ActionRowModel>(&row)) {
+        if (!action->key.IsValid() || action->label.empty() || action->buttonLabel.empty())
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Inspector action requires a key and label",
+                                     ErrorSubsystem::Editor);
         return Result<void>::Ok();
     }
     if (const auto* text = std::get_if<TextRowModel>(&row)) {

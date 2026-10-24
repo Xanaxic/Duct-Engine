@@ -100,6 +100,8 @@ constexpr std::array<std::string_view, 3> kTabIds{
         return ui_theme::EditorIconRole::EditorLight;
     case RowKind::ReflectionProbe:
         return ui_theme::EditorIconRole::EditorReflectionProbe;
+    case RowKind::IrradianceVolume:
+        return ui_theme::EditorIconRole::EditorIrradianceVolume;
     case RowKind::Layer:
         return ui_theme::EditorIconRole::EditorLayer;
     case RowKind::SelectionSet:

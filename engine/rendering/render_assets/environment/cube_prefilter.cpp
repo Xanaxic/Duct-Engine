@@ -51,10 +51,10 @@ auto Sample(const CubeRadiance& cube, math::float3 direction) -> math::float4 {
     const float x = (uv.u + 1) * 0.5F * cube.size - 0.5F, y = (uv.v + 1) * 0.5F * cube.size - 0.5F;
     const auto ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
     const float tx = x - std::floor(x), ty = y - std::floor(y);
-    return Tap(cube, uv.face, ix, iy) * (1 - tx) * (1 - ty) +
-           Tap(cube, uv.face, ix + 1, iy) * tx * (1 - ty) +
-           Tap(cube, uv.face, ix, iy + 1) * (1 - tx) * ty +
-           Tap(cube, uv.face, ix + 1, iy + 1) * tx * ty;
+    const auto a = Tap(cube, uv.face, ix, iy), b = Tap(cube, uv.face, ix + 1, iy);
+    const auto c = Tap(cube, uv.face, ix, iy + 1), d = Tap(cube, uv.face, ix + 1, iy + 1);
+    const auto top = a + (b - a) * tx, bottom = c + (d - c) * tx;
+    return top + (bottom - top) * ty;
 }
 
 void Store(std::byte* destination, math::float4 color) {
@@ -106,6 +106,45 @@ auto PrepareCubePrefilter(const CubeRadiance& source) -> Result<CubeMipChain> {
     return Result<CubeMipChain>::Ok(std::move(output));
 }
 
+auto FilterCubeDirection(const CubeRadiance& source, math::float3 normal, float roughness,
+                         std::uint32_t sampleCount, const std::atomic_bool& cancelled,
+                         const RadianceSampling& sampling) -> Result<math::float4> {
+    DUCT_ASSERT(sampleCount > 0, "GGX directional filter requires samples");
+    if (roughness == 0)
+        return Result<math::float4>::Ok(sampling.radiance ? sampling.radiance(normal)
+                                                          : Sample(source, normal));
+    const float alpha = roughness * roughness;
+    math::float4 color{};
+    const auto up = std::abs(math::Dot(normal, sampling.tangentAxis)) < 0.999F
+                        ? sampling.tangentAxis
+                        : math::float3{1, 0, 0};
+    const auto tangent = math::Normalize(math::Cross(up, normal));
+    const auto bitangent = math::Cross(normal, tangent);
+    float weight = 0;
+    for (std::uint32_t sample = 0; sample < sampleCount; ++sample) {
+        if ((sample & 63U) == 0 && cancelled.load(std::memory_order_relaxed))
+            return Result<math::float4>::Err(ErrorCode::OperationCancelled,
+                                             "GGX directional filter cancelled",
+                                             ErrorSubsystem::Rendering);
+        const float u = static_cast<float>(sample) / sampleCount, v = RadicalInverse(sample);
+        const float phi = 2 * math::kPi * u;
+        const float cosine = std::sqrt((1 - v) / (1 + (alpha * alpha - 1) * v));
+        const float sine = std::sqrt(std::max(0.0F, 1 - cosine * cosine));
+        const auto half =
+            tangent * (std::cos(phi) * sine) + bitangent * (std::sin(phi) * sine) + normal * cosine;
+        const auto light = half * (2 * math::Dot(normal, half)) - normal;
+        const auto nDotL = std::max(0.0F, math::Dot(normal, light));
+        if (nDotL > 0) {
+            color += (sampling.radiance ? sampling.radiance(light) : Sample(source, light)) * nDotL;
+            weight += nDotL;
+        }
+    }
+    // Hammersley sample zero has H=N and L=N, so every texel has positive
+    // weight.
+    DUCT_ASSERT(weight > 0, "GGX normal sample must contribute");
+    return Result<math::float4>::Ok(color / weight);
+}
+
 auto PrefilterCubeFace(const CubeRadiance& source, std::uint32_t face, std::span<std::byte> pixels,
                        std::uint32_t sampleCount, const std::atomic_bool& cancelled,
                        const RadianceSampling& sampling) -> Result<void> {
@@ -116,7 +155,6 @@ auto PrefilterCubeFace(const CubeRadiance& source, std::uint32_t face, std::span
     for (std::uint32_t mip = 0; mip < mipLevels; ++mip) {
         const auto size = std::max(1U, source.size >> mip);
         const float roughness = mipLevels > 1 ? static_cast<float>(mip) / (mipLevels - 1) : 0;
-        const float alpha = roughness * roughness;
         for (std::uint32_t y = 0; y < size; ++y) {
             if (cancelled.load(std::memory_order_relaxed))
                 return Cancelled();
@@ -128,35 +166,8 @@ auto PrefilterCubeFace(const CubeRadiance& source, std::uint32_t face, std::span
                     const auto normal =
                         CubeDirection(face, 2 * (static_cast<float>(x) + 0.5F) / size - 1,
                                       2 * (static_cast<float>(y) + 0.5F) / size - 1);
-                    const auto up = std::abs(math::Dot(normal, sampling.tangentAxis)) < 0.999F
-                                        ? sampling.tangentAxis
-                                        : math::float3{1, 0, 0};
-                    const auto tangent = math::Normalize(math::Cross(up, normal));
-                    const auto bitangent = math::Cross(normal, tangent);
-                    float weight = 0;
-                    for (std::uint32_t sample = 0; sample < sampleCount; ++sample) {
-                        if ((sample & 63U) == 0 && cancelled.load(std::memory_order_relaxed))
-                            return Cancelled();
-                        const float u = static_cast<float>(sample) / sampleCount,
-                                    v = RadicalInverse(sample);
-                        const float phi = 2 * math::kPi * u;
-                        const float cosine = std::sqrt((1 - v) / (1 + (alpha * alpha - 1) * v));
-                        const float sine = std::sqrt(std::max(0.0F, 1 - cosine * cosine));
-                        const auto half = tangent * (std::cos(phi) * sine) +
-                                          bitangent * (std::sin(phi) * sine) + normal * cosine;
-                        const auto light = half * (2 * math::Dot(normal, half)) - normal;
-                        const auto nDotL = std::max(0.0F, math::Dot(normal, light));
-                        if (nDotL > 0) {
-                            color += (sampling.radiance ? sampling.radiance(light)
-                                                        : Sample(source, light)) *
-                                     nDotL;
-                            weight += nDotL;
-                        }
-                    }
-                    // Hammersley sample zero has H=N and L=N, so every texel has positive
-                    // weight.
-                    DUCT_ASSERT(weight > 0, "GGX normal sample must contribute");
-                    color = color * (1 / weight);
+                    DUCT_TRY_ASSIGN(color, FilterCubeDirection(source, normal, roughness,
+                                                               sampleCount, cancelled, sampling));
                 }
                 Store(pixels.data() + offset + (static_cast<std::size_t>(y) * size + x) * 8, color);
             }

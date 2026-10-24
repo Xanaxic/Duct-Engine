@@ -1116,7 +1116,12 @@ struct ProductSurface::Impl {
                                  },
                              .lightingActivity = desc.domain->Lighting()
                                                      ? desc.domain->Lighting()->ActivityText()
-                                                     : std::string{}}));
+                                                     : std::string{},
+                             .irradianceStatus =
+                                 [domain = desc.domain](auto id) {
+                                     return domain->Lighting() ? domain->Lighting()->VolumeState(id)
+                                                               : LightingVolumeState{};
+                                 }}));
         next.inspector.emplace(std::move(inspector));
         const auto& assets = desc.domain->ProjectAssets();
         assetUnavailableReason = std::string(assets.Diagnostic());
@@ -1127,7 +1132,7 @@ struct ProductSurface::Impl {
                 DUCT_TRY_ASSIGN(auto catalog,
                                 AssetBrowserCatalog::FromCatalog(
                                     assetSnapshot->catalog, assetSnapshot->projectId,
-                                    assetSnapshot->sessionEpoch, assetSnapshot->bakedReflections));
+                                    assetSnapshot->sessionEpoch, assetSnapshot->bakedLighting));
                 assetCatalog.emplace(std::move(catalog));
                 ReconcileAssetBrowserState(*assetCatalog, state.assetBrowser);
             }
@@ -2010,7 +2015,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                        !std::holds_alternative<hierarchy::SetRowExpandedIntent>(intent);
             });
             std::erase_if(pending.paneIntents.inspector, [](const auto& intent) {
-                return std::holds_alternative<inspector::EditPropertyIntent>(intent);
+                return std::holds_alternative<inspector::EditPropertyIntent>(intent) ||
+                       std::holds_alternative<inspector::InvokeActionIntent>(intent);
             });
         }
         if (!pending.paneIntents.hierarchy.empty()) {
@@ -2043,7 +2049,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                  .sceneEdit = sceneEditing ? &desc.domain->SceneEdit() : nullptr,
                  .intents = pending.paneIntents.inspector,
                  .owner = sceneEditing ? &pending.paneIntents.inspectorOwner : nullptr,
-                 .reflection = desc.domain->Reflection()}));
+                 .reflection = desc.domain->Reflection(),
+                 .domain = sceneEditing ? desc.domain : nullptr}));
         }
         if (!pending.paneIntents.assetBrowser.empty()) {
             impl_->assetBrowserSession.Feedback().clear();

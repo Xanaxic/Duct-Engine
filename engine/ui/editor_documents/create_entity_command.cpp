@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/reflection_probe.h"
@@ -136,6 +137,40 @@ auto CreateReflectionProbeCommand::Revert(editor_framework::ICommandContext& ctx
 
 auto CreateReflectionProbeCommand::Label() const -> std::string_view {
     return "Create Reflection Probe";
+}
+
+CreateIrradianceVolumeCommand::CreateIrradianceVolumeCommand()
+    : entityId_(core::GenerateSceneEntityIdV4()) {}
+
+auto CreateIrradianceVolumeCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "CreateIrradianceVolumeCommand"));
+    DUCT_TRY_ASSIGN(auto entity, world->CreateEntityWithId(entityId_));
+    if (initialName_.empty()) {
+        std::unordered_set<std::string> names;
+        world->GetWorld().ForEachEntityWith<const scene::Name>(
+            [&](auto, const auto& name) { names.insert(name.value); });
+        initialName_ = detail::ClaimUniqueSceneName("Irradiance Volume", names);
+    }
+    if (auto named = world->SetName(entity, initialName_); named.IsErr()) {
+        return detail::RollbackCreatedEntity(*world, entity, std::move(named).TakeError());
+    }
+    if (auto posed = world->SetTransform(entity, scene::Transform{.scale = {10, 4, 10}});
+        posed.IsErr()) {
+        return detail::RollbackCreatedEntity(*world, entity, std::move(posed).TakeError());
+    }
+    if (auto added = world->GetWorld().AddComponent<scene::IrradianceVolume>(entity);
+        added.IsErr()) {
+        return detail::RollbackCreatedEntity(*world, entity, std::move(added).TakeError());
+    }
+    return Result<void>::Ok();
+}
+
+auto CreateIrradianceVolumeCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
+    return detail::RevertCreatedEntity(ctx, entityId_, "CreateIrradianceVolumeCommand");
+}
+
+auto CreateIrradianceVolumeCommand::Label() const -> std::string_view {
+    return "Create Irradiance Volume";
 }
 
 } // namespace duct::editor_documents

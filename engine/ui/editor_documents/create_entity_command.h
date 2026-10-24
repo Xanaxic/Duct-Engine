@@ -64,4 +64,17 @@ class CreateReflectionProbeCommand final : public editor_framework::ICommand {
     std::string initialName_;
 };
 
+class CreateIrradianceVolumeCommand final : public editor_framework::ICommand {
+  public:
+    CreateIrradianceVolumeCommand();
+    [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Label() const -> std::string_view override;
+
+  private:
+    core::SceneEntityId entityId_{};
+    std::string initialName_;
+};
+
 } // namespace duct::editor_documents

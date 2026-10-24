@@ -35,6 +35,7 @@
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
+#include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/temp_dir.h"
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
@@ -291,6 +292,82 @@ TEST(LightingBakeInputs, PhysicalInputsSeparateReflectionEditsAndAdoptedIrradian
     EXPECT_TRUE(FrozenLightingScene::Freeze(author, assets, resources).IsOk());
 }
 
+class DirectionalLightBakeInputs : public testing::Test {
+  protected:
+    void SetUp() override {
+        parent = author.CreateEntity().Unwrap();
+        light = author.CreateEntity().Unwrap();
+        ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(light).IsOk());
+        ASSERT_TRUE(author.SetParent(light, parent).IsOk());
+    }
+    auto Inputs() -> LightingBakeInputs {
+        return CaptureLightingBakeInputs(author, assets, resources, "published GI");
+    }
+    io::VFS vfs;
+    resource::Registry resources{vfs};
+    resource::AssetRegistry assets;
+    ecs::World world;
+    scene::World author{world};
+    ecs::EntityHandle parent, light;
+};
+
+TEST_F(DirectionalLightBakeInputs, DirectionalTranslationAndScalePreserveBothStageRevisions) {
+    scene::Transform transform{
+        .rotation = math::Quat::FromAxisAngle(math::Normalize(math::float3{1, 2, 3}), .7F)};
+    ASSERT_TRUE(author.SetTransform(light, transform).IsOk());
+    const auto before = Inputs();
+    transform.position = {5, -3, 8};
+    ASSERT_TRUE(author.SetTransform(light, transform).IsOk());
+    const auto moved = Inputs();
+    EXPECT_EQ(before.irradiance, moved.irradiance);
+    EXPECT_EQ(before.reflections, moved.reflections);
+    transform.scale = {2, .25F, 4};
+    ASSERT_TRUE(author.SetTransform(light, transform).IsOk());
+    ASSERT_TRUE(author.SetTransform(parent, {.position = {-9, 4, 7}, .scale = {.5F, 3, 2}}).IsOk());
+    const auto scaled = Inputs();
+    EXPECT_EQ(before.irradiance, scaled.irradiance);
+    EXPECT_EQ(before.reflections, scaled.reflections);
+}
+
+TEST_F(DirectionalLightBakeInputs, DirectionalWorldDirectionChangesInvalidateBothStages) {
+    const auto before = Inputs();
+    ASSERT_TRUE(
+        author.SetTransform(light, {.rotation = math::Quat::FromAxisAngle({0, 1, 0}, .4F)}).IsOk());
+    const auto turned = Inputs();
+    EXPECT_NE(before.irradiance, turned.irradiance);
+    EXPECT_NE(before.reflections, turned.reflections);
+    ASSERT_TRUE(author.SetTransform(parent, {.rotation = math::Quat::FromAxisAngle({1, 0, 0}, .3F)})
+                    .IsOk());
+    const auto inherited = Inputs();
+    EXPECT_NE(turned.irradiance, inherited.irradiance);
+    EXPECT_NE(turned.reflections, inherited.reflections);
+}
+
+TEST_F(DirectionalLightBakeInputs, DirectionalLightAxisRotationPreservesBothStageRevisions) {
+    ASSERT_TRUE(author.SetTransform(parent, {.rotation = math::Quat::FromAxisAngle({0, 1, 0}, .6F)})
+                    .IsOk());
+    const auto rotation = math::Quat::FromAxisAngle(math::Normalize(math::float3{1, 2, 3}), .7F);
+    ASSERT_TRUE(author.SetTransform(light, {.rotation = rotation}).IsOk());
+    const auto before = Inputs();
+    const auto direction = math::Normalize(
+        world.TryGetComponent<scene::LocalToWorld>(light)->rotation.RotateVector({0, 0, -1}));
+    for (float angle : {.35F, .8F, 1.2F, 2.4F, math::kPi}) {
+        SCOPED_TRACE(angle);
+        ASSERT_TRUE(author
+                        .SetTransform(light, {.rotation = rotation * math::Quat::FromAxisAngle(
+                                                                         {0, 0, -1}, angle)})
+                        .IsOk());
+        const auto after = Inputs();
+        const auto actual = math::Normalize(
+            world.TryGetComponent<scene::LocalToWorld>(light)->rotation.RotateVector({0, 0, -1}));
+        EXPECT_NEAR(direction.x, actual.x, math::kEpsilon);
+        EXPECT_NEAR(direction.y, actual.y, math::kEpsilon);
+        EXPECT_NEAR(direction.z, actual.z, math::kEpsilon);
+        EXPECT_EQ(before.irradiance, after.irradiance);
+        EXPECT_EQ(before.reflections, after.reflections);
+    }
+}
+
 TEST(FrozenLightingScene, CloneFailureReturnsNoSnapshotAndHoldsNoResources) {
     io::VFS vfs;
     resource::Registry resources(vfs);
@@ -539,7 +616,8 @@ TEST_F(LightingClear, TypedValidityAndInvalidReasonsDriveAggregationAndInspector
               scene::ReflectionProbeInvalidReason::CaptureOutside);
     EXPECT_EQ(bake.StatusText(), "Not baked");
     bake.Fail(Error{ErrorCode::OutOfMemory, "Fixture phase failure", ErrorSubsystem::Rendering});
-    EXPECT_EQ(bake.StatusText(), "Failed");
+    EXPECT_EQ(bake.StatusText(), "Not baked");
+    EXPECT_EQ(bake.ActivityText(), "Failed");
     InspectorUiState ui;
     const auto id = *scene.GetSceneId(badBox);
     auto projected = InspectorProjection::Project(
@@ -868,6 +946,42 @@ TEST_F(LightingClear, RegisteredCommandReportsNoResultsAndActiveBakeReasons) {
     domain.Lighting()->Cancel();
     EXPECT_EQ(ClearAvailability().reason, "No baked lighting in this scene");
 }
+TEST_F(LightingClear, IrradianceInspectorCountsInvalidProbeDataAndClearRestoresNotBaked) {
+    const auto entity = scene.CreateEntity().Unwrap();
+    const auto id = *scene.GetSceneId(entity);
+    ASSERT_TRUE(scene.SetTransform(entity, {.scale = {6, 2, 2}}).IsOk());
+    auto& volume = world.AddComponent<scene::IrradianceVolume>(entity).Unwrap().get();
+    auto data = tests::MakeUniformIrradianceVolume(
+        id, resource::MakeIrradianceGrid({{-3, -1, -1}, {3, 1, 1}}, 2).Unwrap(), {1, 2, 3});
+    // Neither the invalid boundary samples nor atlas padding belong to the authored probe count.
+    for (std::size_t offset : {6U, 14U})
+        data.probeData[offset] = data.probeData[offset + 1] = std::byte{0};
+    const auto invalid = data.grid.SkyIndex(1) * 8 + 6;
+    data.probeData[invalid] = data.probeData[invalid + 1] = std::byte{0};
+    const core::AssetId asset{0x4512, 101};
+    ASSERT_TRUE(resources.resources
+                    .RegisterLoaded("/lighting/invalid_counts",
+                                    resource::IrradianceVolumeResource{std::move(data)})
+                    .IsOk());
+    ASSERT_TRUE(
+        resources.assets
+            .RegisterAsset(asset, "/lighting/invalid_counts",
+                           resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
+            .IsOk());
+    volume.irradiance.assetId = asset;
+    domain.AdvanceLighting();
+    auto& bake = *domain.Lighting();
+    EXPECT_EQ(bake.VolumeState(id).invalidProbes, 1U);
+    EXPECT_EQ(bake.VolumeText(id), "Out of date");
+    volume.spacing = 3;
+    domain.AdvanceLighting();
+    EXPECT_EQ(bake.VolumeText(id), "Out of date");
+    EXPECT_EQ(bake.StatusText(), "Out of date");
+    ASSERT_TRUE(Execute("duct.command.scene.lighting.clear").IsOk());
+    domain.AdvanceLighting();
+    EXPECT_EQ(bake.VolumeText(id), "Not baked");
+}
+
 TEST_F(LightingClear, IrradianceOnlyAdmissionNamesConflictsAndClearsBothKindsInOneUndo) {
     const auto volumeEntity = scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.SetName(volumeEntity, "Hall volume").IsOk());
@@ -894,7 +1008,7 @@ TEST_F(LightingClear, IrradianceOnlyAdmissionNamesConflictsAndClearsBothKindsInO
     ASSERT_TRUE(scene.SetTransform(volumeEntity, {.scale = {100, 100, 100}}).IsOk());
     domain.AdvanceLighting();
     EXPECT_FALSE(domain.BakeAvailability().executable);
-    EXPECT_NE(domain.BakeAvailability().reason.find("32768"), std::string::npos);
+    EXPECT_NE(domain.BakeAvailability().reason.find("32,768"), std::string::npos);
     ASSERT_TRUE(scene.SetTransform(volumeEntity, {}).IsOk());
     // Association/Clear are derived edits even when a single entity carries both components.
     const core::AssetId gi{0x4512, 2}, reflection{0x4512, 3};

@@ -34,8 +34,12 @@ IndirectLightingSample QueryIndirectLighting(
 #ifdef DUCT_LOCAL_REFLECTIONS
     result.specularSource = result.source;
 #endif
+    float skyVisibility = 1.0;
     if (IsInsideIrradianceVolume(worldPosition, normal)) {
-        result.irradiance = SampleIrradianceVolume(worldPosition, normal, viewDirection);
+        IrradianceVolumeSample volume = SampleIrradianceVolume(worldPosition, normal, viewDirection,
+                                                               reflection, roughness, !captureIrradiance);
+        result.irradiance = volume.irradiance;
+        skyVisibility = volume.skyVisibility;
         result.coverage = 1.0;
     } else if (available) {
         result.irradiance = DUCT_INDIRECT_IRRADIANCE(normal);
@@ -44,7 +48,7 @@ IndirectLightingSample QueryIndirectLighting(
         return result;
     if (available) {
         float lod = clamp(roughness * maxLod, 0.0, maxLod);
-        result.specularRadiance = DUCT_INDIRECT_SPECULAR(reflection, lod);
+        result.specularRadiance = DUCT_INDIRECT_SPECULAR(reflection, lod) * skyVisibility;
     }
 #ifdef DUCT_LOCAL_REFLECTIONS
     LocalReflectionWeights weights = SelectLocalReflectionWeights(worldPosition, DUCT_PROBE_MASK,

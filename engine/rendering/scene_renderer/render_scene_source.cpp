@@ -522,7 +522,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                                                               *impl_->services.resourceRegistry);
                         if (resolved.IsErr()) {
                             if (IsOptionalResourceMissing(resolved.GetError().Code())) {
-                                // Loading owns the diagnostic; rejected derived data is Not Baked.
+                                // Loading owns the diagnostic; rejected derived data is Not baked.
                                 (void)std::move(resolved).TakeError();
                                 return;
                             }

@@ -1,5 +1,7 @@
 #include "irradiance_probe_convolution.h"
 
+#include "cube_prefilter.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/math/packing.h"
 
 #include <algorithm>
@@ -10,7 +12,11 @@
 namespace duct::render_assets {
 namespace {
 constexpr std::uint32_t kEnergyInner = resource::kIrradianceTileSize - 2;
-constexpr std::uint32_t kDistanceInner = resource::kIrradianceDistanceTileSize - 2;
+constexpr std::uint32_t kGeometrySide = resource::kIrradianceDistanceTileSize;
+constexpr std::uint32_t kDistanceInner = kGeometrySide - 2;
+constexpr std::uint32_t kSkySide = resource::kIrradianceSkyTileSize;
+constexpr std::uint32_t kSkyInner = kSkySide - 2;
+constexpr std::uint32_t kSkyFilterSamples = 256;
 auto SolidAngle(std::uint32_t x, std::uint32_t y, std::uint32_t size) -> double {
     const auto area = [](double u, double v) {
         return std::atan2(u * v, std::sqrt(u * u + v * v + 1));
@@ -19,9 +25,7 @@ auto SolidAngle(std::uint32_t x, std::uint32_t y, std::uint32_t size) -> double 
     const double u1 = 2.0 * (x + 1) / size - 1, v1 = 2.0 * (y + 1) / size - 1;
     return area(u0, v0) - area(u0, v1) - area(u1, v0) + area(u1, v1);
 }
-template <std::size_t Size>
-void CopyBorder(std::array<std::uint16_t, Size>& tile, std::uint32_t inner,
-                std::uint32_t channels) {
+void CopyBorder(std::span<std::uint16_t> tile, std::uint32_t inner, std::uint32_t channels) {
     const auto side = inner + 2;
     for (std::uint32_t y = 0; y < side; ++y)
         for (std::uint32_t x = 0; x < side; ++x) {
@@ -88,8 +92,10 @@ auto IrradianceDistanceMoments(float signedDistance, float maxDistance) noexcept
     const float d = std::min(std::abs(signedDistance) / maxDistance, 1.0F);
     return {d, d * d};
 }
-auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance, bool includeDistance,
-                             const std::atomic_bool& cancelled) -> Result<IrradianceProbeTile> {
+namespace {
+auto ConvolveProbe(const CubeRadiance& cube, float maxDistance, bool includeEnergy,
+                   bool includeGeometry, const std::atomic_bool& cancelled)
+    -> Result<IrradianceProbeTile> {
     if (!std::has_single_bit(cube.size) || !std::isfinite(maxDistance) || maxDistance <= 0 ||
         std::ranges::any_of(cube.faces, [&](const auto& face) {
             return face.size() != std::uint64_t(cube.size) * cube.size ||
@@ -104,9 +110,7 @@ auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance, bool i
     struct Moment {
         double weight = 0, first = 0, second = 0;
     };
-    std::array<Moment,
-               resource::kIrradianceDistanceTileSize * resource::kIrradianceDistanceTileSize>
-        moments{};
+    std::array<Moment, kGeometrySide * kGeometrySide> moments{};
     for (std::uint32_t y = 0; y < kEnergyInner; ++y)
         for (std::uint32_t x = 0; x < kEnergyInner; ++x)
             normals[y * kEnergyInner + x] =
@@ -126,13 +130,13 @@ auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance, bool i
                 totalAngle += omega;
                 if (p.w < 0)
                     backAngle += omega;
-                for (std::size_t n = 0; n < normals.size(); ++n) {
+                for (std::size_t n = 0; includeEnergy && n < normals.size(); ++n) {
                     const double w = omega * std::max(0.0F, math::Dot(normals[n], direction));
                     energy[n][0] += p.x * w;
                     energy[n][1] += p.y * w;
                     energy[n][2] += p.z * w;
                 }
-                if (!includeDistance)
+                if (!includeGeometry)
                     continue;
                 const auto uv = math::PackNormalOctahedral(direction);
                 const float px = uv.x * kDistanceInner + .5F, py = uv.y * kDistanceInner + .5F;
@@ -144,8 +148,7 @@ auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance, bool i
                             resource::IrradianceBorderSource(ix + dx, iy + dy, kDistanceInner);
                         const double weight =
                             omega * (dx ? px - ix : 1 - (px - ix)) * (dy ? py - iy : 1 - (py - iy));
-                        auto& m =
-                            moments[dest[1] * resource::kIrradianceDistanceTileSize + dest[0]];
+                        auto& m = moments[dest[1] * kGeometrySide + dest[0]];
                         m.weight += weight;
                         m.first += weight * d.x;
                         m.second += weight * d.y;
@@ -154,7 +157,7 @@ auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance, bool i
         }
     IrradianceProbeTile output;
     output.backfaceFraction = static_cast<float>(backAngle / totalAngle);
-    for (std::uint32_t y = 0; y < kEnergyInner; ++y)
+    for (std::uint32_t y = 0; includeEnergy && y < kEnergyInner; ++y)
         for (std::uint32_t x = 0; x < kEnergyInner; ++x) {
             const auto offset = ((y + 1) * resource::kIrradianceTileSize + x + 1) * 4;
             for (std::uint32_t c = 0; c < 3; ++c) {
@@ -167,10 +170,10 @@ auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance, bool i
             }
             output.irradiance[offset + 3] = math::FloatToHalfBits(1.0F);
         }
-    if (includeDistance)
+    if (includeGeometry)
         for (std::uint32_t y = 1; y <= kDistanceInner; ++y)
             for (std::uint32_t x = 1; x <= kDistanceInner; ++x) {
-                const auto index = y * resource::kIrradianceDistanceTileSize + x;
+                const auto index = y * kGeometrySide + x;
                 const auto& m = moments[index];
                 math::float2 value;
                 if (m.weight > 0)
@@ -181,12 +184,62 @@ auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance, bool i
                         ErrorCode::InvalidData,
                         "GI distance atlas texel has no captured directions",
                         ErrorSubsystem::Rendering);
-                output.distance[index * 2] = math::FloatToHalfBits(value.x);
-                output.distance[index * 2 + 1] = math::FloatToHalfBits(value.y);
+                output.geometry[index * 2] = math::FloatToHalfBits(value.x);
+                output.geometry[index * 2 + 1] = math::FloatToHalfBits(value.y);
             }
     CopyBorder(output.irradiance, kEnergyInner, 4);
-    if (includeDistance)
-        CopyBorder(output.distance, kDistanceInner, 2);
+    if (includeGeometry) {
+        // Test the original signed distance before its Dmax clamp: distant walls are not sky.
+        CubeRadiance sky{.size = cube.size};
+        for (std::size_t face = 0; face < sky.faces.size(); ++face) {
+            sky.faces[face].reserve(cube.faces[face].size());
+            for (const auto pixel : cube.faces[face]) {
+                const float visible = pixel.w == 65504.0F ? 1.0F : 0.0F;
+                sky.faces[face].push_back({visible, visible, visible, 1});
+            }
+        }
+        std::array<std::array<std::uint16_t, kSkySide * kSkySide * 2>, 2> visibility{};
+        for (std::uint32_t y = 1; y <= kSkyInner; ++y) {
+            if (cancelled.load(std::memory_order_relaxed))
+                return Result<IrradianceProbeTile>::Err(ErrorCode::OperationCancelled,
+                                                        "GI sky visibility convolution cancelled",
+                                                        ErrorSubsystem::Rendering);
+            for (std::uint32_t x = 1; x <= kSkyInner; ++x) {
+                const auto direction =
+                    math::UnpackNormalOctahedral({(x - .5F) / kSkyInner, (y - .5F) / kSkyInner});
+                for (std::uint32_t level = 0; level < resource::kIrradianceSkyRoughnessLevels;
+                     ++level) {
+                    const float roughness =
+                        float(level) / (resource::kIrradianceSkyRoughnessLevels - 1);
+                    DUCT_TRY_ASSIGN(const auto filtered,
+                                    FilterCubeDirection(sky, direction, roughness,
+                                                        kSkyFilterSamples, cancelled));
+                    visibility[level / 2][(y * kSkySide + x) * 2 + level % 2] =
+                        math::FloatToHalfBits(std::clamp(filtered.x, 0.0F, 1.0F));
+                }
+            }
+        }
+        CopyBorder(std::span(output.geometry).first(kGeometrySide * kGeometrySide * 2),
+                   kDistanceInner, 2);
+        for (std::uint32_t pair = 0; pair < visibility.size(); ++pair) {
+            CopyBorder(visibility[pair], kSkyInner, 2);
+            for (std::uint32_t y = 0; y < kSkySide; ++y)
+                std::copy_n(visibility[pair].begin() + y * kSkySide * 2, kSkySide * 2,
+                            output.geometry.begin() +
+                                ((kGeometrySide + y) * kGeometrySide + pair * kSkySide) * 2);
+        }
+    }
     return Result<IrradianceProbeTile>::Ok(std::move(output));
+}
+} // namespace
+
+auto ConvolveIrradianceProbe(const CubeRadiance& cube, float maxDistance, bool includeGeometry,
+                             const std::atomic_bool& cancelled) -> Result<IrradianceProbeTile> {
+    return ConvolveProbe(cube, maxDistance, true, includeGeometry, cancelled);
+}
+
+auto ConvolveSkyVisibility(const CubeRadiance& cube, float maxDistance,
+                           const std::atomic_bool& cancelled) -> Result<IrradianceProbeTile> {
+    return ConvolveProbe(cube, maxDistance, false, true, cancelled);
 }
 } // namespace duct::render_assets

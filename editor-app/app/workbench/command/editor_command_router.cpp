@@ -421,6 +421,19 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                                      return CanFrameScene(true).executable ? FrameScene(true)
                                                                            : Result<void>::Ok();
                                  })));
+    DUCT_TRY(registerCommand({.stableName = "duct.command.create.environment.irradiance_volume",
+                              .displayName = "Irradiance Volume"},
+                             std::make_unique<LambdaCommandHandler>(
+                                 *this,
+                                 [this](const editor_framework::CommandInvokeContext&) {
+                                     return Result<CommandAvailability>::Ok(
+                                         {.executable = desc_.sceneEdit->CanCreateEmpty()});
+                                 },
+                                 [this](editor_framework::CommandInvokeContext&) -> Result<void> {
+                                     DUCT_TRY(desc_.sceneEdit->CreateIrradianceVolume());
+                                     return CanFrameScene(true).executable ? FrameScene(true)
+                                                                           : Result<void>::Ok();
+                                 })));
     DUCT_TRY(registerCommand(
         {.stableName = "duct.command.scene.lighting.bake", .displayName = "Bake"},
         std::make_unique<LambdaCommandHandler>(

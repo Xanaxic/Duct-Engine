@@ -467,7 +467,7 @@ auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResou
                                  const FrameUniforms& uniforms,
                                  const IrradianceVolumeUniforms& irradianceUniforms,
                                  rhi::CombinedImageSamplerBinding irradiance,
-                                 rhi::CombinedImageSamplerBinding distance,
+                                 rhi::CombinedImageSamplerBinding geometry,
                                  rhi::CombinedImageSamplerBinding probeData)
     -> Result<rhi::BindGroupHandle> {
     DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
@@ -522,8 +522,8 @@ auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResou
     // Descriptor changes follow acquisition of this retired frame slot.
     if (!irradiance.sampler.IsValid())
         irradiance.sampler = atlasSampler_;
-    if (!distance.sampler.IsValid())
-        distance.sampler = atlasSampler_;
+    if (!geometry.sampler.IsValid())
+        geometry.sampler = atlasSampler_;
     if (!probeData.sampler.IsValid())
         probeData.sampler = atlasSampler_;
     const std::array writes{
@@ -542,7 +542,7 @@ auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResou
         rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
                             .binding = 3,
                             .type = rhi::BindingType::CombinedImageSampler,
-                            .image = distance},
+                            .image = geometry},
         rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
                             .binding = 4,
                             .type = rhi::BindingType::CombinedImageSampler,

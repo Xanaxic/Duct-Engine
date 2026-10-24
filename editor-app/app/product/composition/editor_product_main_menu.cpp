@@ -146,22 +146,16 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
                 item->checked = model.statsOverlay;
             continue;
         }
-        if (entry.slot == CommandMenuSlot::ImportAsset) {
-            item->disabled = !interactionEnabled || !model.importAsset.executable;
-            item->disabledReason = interactionEnabled ? model.importAsset.reason
-                                                      : "Finish the current interaction first";
-            continue;
-        }
-        if (entry.slot == CommandMenuSlot::RenameEntity) {
-            item->disabled = !interactionEnabled || !model.renameEntity.executable;
-            item->disabledReason = interactionEnabled ? model.renameEntity.reason
-                                                      : "Finish the current interaction first";
-            continue;
-        }
-        if (entry.slot == CommandMenuSlot::Paste) {
-            item->disabled = !interactionEnabled || !model.paste.executable;
-            item->disabledReason =
-                interactionEnabled ? model.paste.reason : "Finish the current interaction first";
+        if (entry.slot == CommandMenuSlot::ImportAsset ||
+            entry.slot == CommandMenuSlot::RenameEntity || entry.slot == CommandMenuSlot::Paste) {
+            const auto& availability =
+                entry.slot == CommandMenuSlot::ImportAsset    ? model.importAsset
+                : entry.slot == CommandMenuSlot::RenameEntity ? model.renameEntity
+                                                              : model.paste;
+            item->disabled = !interactionEnabled || !availability.executable;
+            tree.text.push_back(interactionEnabled ? availability.reason
+                                                   : "Finish the current interaction first");
+            item->disabledReason = tree.text.back();
             continue;
         }
         if (!model.workspace.has_value()) {

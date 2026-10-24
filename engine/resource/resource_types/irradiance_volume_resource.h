@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -24,8 +25,13 @@ inline constexpr float kIrradianceSpacingMin = 0.25F;
 inline constexpr float kIrradianceSpacingMax = 8.0F;
 inline constexpr float kIrradianceSpacingDefault = 2.0F;
 inline constexpr std::uint32_t kIrradianceProbeLimit = 32768;
+inline constexpr std::uint32_t kIrradianceVolumeFormatVersion = 3;
 inline constexpr std::uint32_t kIrradianceTileSize = 8;
 inline constexpr std::uint32_t kIrradianceDistanceTileSize = 16;
+inline constexpr std::uint32_t kIrradianceSkyTileSize = 8;
+inline constexpr std::uint32_t kIrradianceGeometryTileWidth = 16;
+inline constexpr std::uint32_t kIrradianceGeometryTileHeight = 24;
+inline constexpr std::uint32_t kIrradianceSkyRoughnessLevels = 4;
 
 struct IrradianceGrid {
     math::AABB bounds{};
@@ -37,6 +43,13 @@ struct IrradianceGrid {
     [[nodiscard]] auto Index(std::uint32_t x, std::uint32_t y, std::uint32_t z) const noexcept
         -> std::uint32_t;
     [[nodiscard]] auto Position(std::uint32_t index) const noexcept -> math::float3;
+    // Sky visibility has one cell of samples beyond every side of the authored volume.
+    // Interior samples share the irradiance probes' positions, relocation and validity.
+    [[nodiscard]] auto SkyProbeCount() const noexcept -> std::uint32_t;
+    [[nodiscard]] auto SkyIndex(std::uint32_t irradianceIndex) const noexcept -> std::uint32_t;
+    [[nodiscard]] auto IrradianceIndex(std::uint32_t skyIndex) const noexcept
+        -> std::optional<std::uint32_t>;
+    [[nodiscard]] auto SkyPosition(std::uint32_t index) const noexcept -> math::float3;
 };
 
 // Computes counts even above the bake limit, so Inspector can display the rejected count.
@@ -51,6 +64,8 @@ struct IrradianceAtlasLayout {
 };
 [[nodiscard]] auto MakeIrradianceAtlasLayout(std::uint32_t probeCount) noexcept
     -> IrradianceAtlasLayout;
+[[nodiscard]] auto MakeIrradianceGeometryLayout(const IrradianceGrid& grid) noexcept
+    -> IrradianceAtlasLayout;
 // Interior coordinates are [1, innerSize]. The one-texel octahedral border folds at seams.
 [[nodiscard]] auto IrradianceBorderSource(std::uint32_t x, std::uint32_t y,
                                           std::uint32_t innerSize) noexcept
@@ -60,10 +75,12 @@ struct IrradianceVolumeResourceDesc {
     core::SceneEntityId volumeId{};
     IrradianceGrid grid{};
     float maxDistance = 0;
-    // Row-major near-square atlases, no mips: RGBA16F E (alpha=1), RG16F distance moments.
+    // Row-major near-square atlas, no mips: RGBA16F E (alpha=1).
     std::vector<std::byte> irradiance;
-    std::vector<std::byte> distance;
-    // One RGBA16F texel per tile slot: relocation in meters (xyz), validity (w).
+    // RG16F sky-grid atlas. Each 16x24 tile has 16x16 distance moments above two
+    // side-by-side 8x8 sky-visibility tiles (roughness 0, 1/3 and 2/3, 1).
+    std::vector<std::byte> geometry;
+    // One RGBA16F texel per sky-grid atlas slot: relocation in meters (xyz), validity (w).
     std::vector<std::byte> probeData;
     core::AssetId sourceScene{};
     std::string sourceSceneRevision;

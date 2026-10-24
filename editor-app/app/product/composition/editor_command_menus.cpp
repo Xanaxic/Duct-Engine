@@ -86,6 +86,7 @@ constexpr Description kLights[]{
 constexpr Description kEnvironment[]{
     {"Sky", "duct.command.create.environment.sky", true},
     {"Reflection Probe", "duct.command.create.environment.reflection_probe"},
+    {"Irradiance Volume", "duct.command.create.environment.irradiance_volume"},
 };
 constexpr Description kCreateItems[]{
     {"Empty Entity", "duct.command.create.empty"},

@@ -7,6 +7,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
@@ -14,7 +15,9 @@
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -185,6 +188,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             ? ui_theme::EditorIconRole::EditorLight
         : input.sceneWorld->GetWorld().HasComponent<scene::ReflectionProbe>(*selected)
             ? ui_theme::EditorIconRole::EditorReflectionProbe
+        : input.sceneWorld->GetWorld().HasComponent<scene::IrradianceVolume>(*selected)
+            ? ui_theme::EditorIconRole::EditorIrradianceVolume
             : ui_theme::EditorIconRole::EditorObject;
     projection.identityStatus_ =
         input.readOnly
@@ -237,6 +242,23 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                  .textValue = FormatLightingProbeState(state, input.lightingActivity),
                  .warning = state.invalid != scene::ReflectionProbeInvalidReason::None});
         }
+        LightingVolumeState volumeState;
+        if (componentType->typeHash == scene::IrradianceVolume::StaticTypeHash()) {
+            const auto& volume =
+                *static_cast<const scene::IrradianceVolume*>(instance.Unwrap().instance);
+            volumeState =
+                input.irradianceStatus
+                    ? input.irradianceStatus(selectedId)
+                    : LightingVolumeState{.validity = volume.irradiance.IsNull()
+                                                          ? LightingProbeValidity::NotBaked
+                                                          : LightingProbeValidity::Baked};
+            section.properties.push_back({.key = UiKey{nextKey++},
+                                          .address = {.entity = selectedId},
+                                          .label = "Irradiance",
+                                          .kind = StoredRowKind::Text,
+                                          .textValue = FormatLightingProbeState(
+                                              {volumeState.validity}, volumeState.activity)});
+        }
         for (const core::PropertyInfo& property : componentType->properties) {
             if (!property.IsVisible()) {
                 continue;
@@ -244,6 +266,9 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             // bake-owned reference: association is written only by Bake Lighting.
             if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash() &&
                 property.name == "reflection")
+                continue;
+            if (componentType->typeHash == scene::IrradianceVolume::StaticTypeHash() &&
+                property.name == "irradiance")
                 continue;
             const bool directionalLight =
                 componentType->typeHash == scene::DirectionalLight::StaticTypeHash();
@@ -261,7 +286,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                             .propertyName = property.name,
                             .propertyType = property.type,
                             .propertySize = property.size},
-                .label = HumanizeIdentifier(property.name),
+                .label = componentType->typeHash == scene::IrradianceVolume::StaticTypeHash() &&
+                                 property.name == "spacing"
+                             ? "Probe Spacing"
+                             : HumanizeIdentifier(property.name),
                 .typeLabel = std::string(PropertyTypeLabel(property.type)),
                 .editing = input.editingProperty == UiKey{nextKey - 1},
             };
@@ -293,6 +321,12 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                  property.name == "blendDistance")) {
                 stored.unit = editor_widgets::NumberUnit::Metres;
                 stored.precision = 3;
+            }
+            if (componentType->typeHash == scene::IrradianceVolume::StaticTypeHash() &&
+                property.name == "spacing") {
+                stored.minimum = resource::kIrradianceSpacingMin;
+                stored.maximum = resource::kIrradianceSpacingMax;
+                stored.unit = editor_widgets::NumberUnit::Metres;
             }
             if (componentType->typeHash == camera::CameraComponent::StaticTypeHash()) {
                 if (property.name == "fovY") {
@@ -399,6 +433,92 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 shadow < castsShadow)
                 std::rotate(shadow, castsShadow, castsShadow + 1);
         }
+        if (componentType->typeHash == scene::IrradianceVolume::StaticTypeHash()) {
+            const auto& volume =
+                *static_cast<const scene::IrradianceVolume*>(instance.Unwrap().instance);
+            const auto* transform =
+                input.sceneWorld->GetWorld().TryGetComponent<scene::LocalToWorld>(*selected);
+            auto grid = transform ? scene::ComputeIrradianceGrid(volume, *transform)
+                                  : Result<resource::IrradianceGrid>::Err(ErrorCode::InvalidState,
+                                                                          "Missing world transform",
+                                                                          ErrorSubsystem::Editor);
+            std::string count, dimensions, reason;
+            if (grid.IsOk()) {
+                const auto& counts = grid.Unwrap().counts;
+                count = FormatLightingCount(grid.Unwrap().ProbeCount());
+                if (grid.Unwrap().ProbeCount() > resource::kIrradianceProbeLimit) {
+                    count += " · Limit " + FormatLightingCount(resource::kIrradianceProbeLimit);
+                    reason = "Increase Probe Spacing or reduce the volume size";
+                } else {
+                    dimensions = FormatLightingCount(counts[0]) + " × " +
+                                 FormatLightingCount(counts[1]) + " × " +
+                                 FormatLightingCount(counts[2]);
+                }
+            } else {
+                count = "—";
+                reason = grid.GetError().Message();
+            }
+            section.properties.push_back({.key = UiKey{nextKey++},
+                                          .address = {.entity = selectedId},
+                                          .label = "Probes",
+                                          .kind = StoredRowKind::Text,
+                                          .textValue = std::move(count),
+                                          .secondaryText = std::move(dimensions),
+                                          .error = !reason.empty(),
+                                          .diagnostic = reason});
+            std::string invalid = "—", percentage;
+            if (volumeState.probeCount != 0) {
+                invalid = FormatLightingCount(volumeState.invalidProbes);
+                if (volumeState.invalidProbes != 0) {
+                    std::array<char, 16> buffer{};
+                    const auto end =
+                        std::to_chars(buffer.data(), buffer.data() + buffer.size(),
+                                      100.0 * volumeState.invalidProbes / volumeState.probeCount,
+                                      std::chars_format::fixed, 1)
+                            .ptr;
+                    percentage.assign(buffer.data(), end);
+                    percentage += '%';
+                }
+            }
+            section.properties.push_back({.key = UiKey{nextKey++},
+                                          .address = {.entity = selectedId},
+                                          .label = "Invalid Probes",
+                                          .kind = StoredRowKind::Text,
+                                          .textValue = std::move(invalid),
+                                          .secondaryText = std::move(percentage),
+                                          .muted = volumeState.probeCount == 0});
+            section.properties.push_back({.key = UiKey{nextKey++},
+                                          .address = {.entity = selectedId},
+                                          .label = "Bounds",
+                                          .kind = StoredRowKind::Action,
+                                          .access = input.readOnly
+                                                        ? inspector::PropertyAccess::ReadOnly
+                                                        : inspector::PropertyAccess::Editable,
+                                          .textValue = "Fit to Scene"});
+            // Conditional feedback must not renumber the following editable Transform rows:
+            // changing their keys loses the active property owner and cancels its preview.
+            const UiKey rotationWarningKey{nextKey++};
+            const auto* authored =
+                input.sceneWorld->GetWorld().TryGetComponent<scene::Transform>(*selected);
+            if (authored) {
+                math::float3 degrees;
+                math::ToEuler(authored->rotation, degrees.x, degrees.y, degrees.z);
+                degrees *= 180.0F / math::kPi;
+                constexpr float kRotationWarningDegrees = 1e-4F;
+                if (std::abs(degrees.x) > kRotationWarningDegrees ||
+                    std::abs(degrees.y) > kRotationWarningDegrees ||
+                    std::abs(degrees.z) > kRotationWarningDegrees)
+                    section.properties.push_back(
+                        {.key = rotationWarningKey,
+                         .address = {.entity = selectedId},
+                         .label = "Rotation",
+                         .kind = StoredRowKind::Text,
+                         .textValue = "Rotation ignored. The volume is always axis-aligned.",
+                         .warning = true,
+                         .fullWidth = true,
+                         .advance = 40.0F});
+            }
+        }
         if (!section.properties.empty()) {
             projection.sections_.push_back(std::move(section));
         }
@@ -470,6 +590,7 @@ void InspectorProjection::RebuildViews() {
                     .value = std::get<float>(property.value),
                     .step = property.step,
                     .minimum = property.minimum,
+                    .maximum = property.maximum,
                     .precision = property.precision,
                     .hint = property.hint,
                     .unit = property.unit,
@@ -513,13 +634,26 @@ void InspectorProjection::RebuildViews() {
                     .access = property.access,
                 });
                 break;
+            case StoredRowKind::Action:
+                section.rowViews.emplace_back(inspector::ActionRowModel{
+                    .key = property.key,
+                    .label = property.label,
+                    .buttonLabel = property.textValue,
+                    .enabled = property.access == inspector::PropertyAccess::Editable});
+                break;
             case StoredRowKind::Text:
                 section.rowViews.emplace_back(inspector::TextRowModel{
                     .key = property.key,
                     .label = property.label,
                     .value = property.textValue,
+                    .advance = property.advance,
                     .access = property.access,
                     .warning = property.warning,
+                    .error = property.error,
+                    .fullWidth = property.fullWidth,
+                    .diagnostic = property.diagnostic,
+                    .secondaryText = property.secondaryText,
+                    .muted = property.muted,
                 });
                 break;
             case StoredRowKind::Unsupported:
@@ -531,7 +665,10 @@ void InspectorProjection::RebuildViews() {
                 break;
             }
         }
-        const float bodySurfaceHeight = static_cast<float>(section.properties.size()) * 24.0F;
+        float bodySurfaceHeight = 0;
+        for (const auto& property : section.properties)
+            if (!property.fullWidth)
+                bodySurfaceHeight += property.advance;
         sectionViews_.push_back({.key = section.key,
                                  .title = section.title,
                                  .expanded = section.expanded,
@@ -579,6 +716,15 @@ auto InspectorProjection::ResolveSection(UiKey key) const -> Result<InspectorSec
             ErrorSubsystem::Editor);
     }
     return Result<InspectorSectionAddress>::Ok(found->address);
+}
+
+auto InspectorProjection::ResolveAction(UiKey key) const -> Result<core::SceneEntityId> {
+    for (const auto& section : sections_)
+        for (const auto& property : section.properties)
+            if (property.key == key && property.kind == StoredRowKind::Action)
+                return Result<core::SceneEntityId>::Ok(property.address.entity);
+    return Result<core::SceneEntityId>::Err(ErrorCode::InvalidData, "Unknown Inspector action",
+                                            ErrorSubsystem::Editor);
 }
 
 } // namespace duct::editor

@@ -27,6 +27,13 @@ struct RadianceSampling {
 [[nodiscard]] auto RadicalInverse(std::uint32_t bits) noexcept -> float;
 // Validate and allocate all faces/mips before scheduling face jobs.
 [[nodiscard]] auto PrepareCubePrefilter(const CubeRadiance& source) -> Result<CubeMipChain>;
+// Source and sampling have already been validated by the caller. The normal is unit length.
+// The same GGX kernel filters reflection radiance and geometric sky visibility.
+[[nodiscard]] auto FilterCubeDirection(const CubeRadiance& source, math::float3 normal,
+                                       float roughness, std::uint32_t sampleCount,
+                                       const std::atomic_bool& cancelled,
+                                       const RadianceSampling& sampling = {})
+    -> Result<math::float4>;
 // Each job owns exactly one face of the prepared storage. Join all jobs before publishing.
 [[nodiscard]] auto PrefilterCubeFace(const CubeRadiance& source, std::uint32_t face,
                                      std::span<std::byte> pixels, std::uint32_t sampleCount,

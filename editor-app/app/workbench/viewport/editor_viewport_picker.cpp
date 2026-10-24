@@ -13,6 +13,7 @@
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
@@ -314,6 +315,11 @@ auto ProjectViewportEntityMarkers(
             const scene::LocalToWorld& transform) {
             append(entity, scene::ComputeReflectionProbeVolume(probe, transform).capturePosition,
                    ViewportEntityMarkerKind::ReflectionProbe, {});
+        });
+    world.GetWorld().ForEachEntityWith<const scene::IrradianceVolume, const scene::LocalToWorld>(
+        [&](ecs::EntityHandle entity, const auto&, const scene::LocalToWorld& transform) {
+            append(entity, TransformPoint(transform.matrix, {}),
+                   ViewportEntityMarkerKind::IrradianceVolume, {});
         });
     std::sort(icons.begin(), icons.end(), [](const auto& a, const auto& b) {
         if (a.depth != b.depth)

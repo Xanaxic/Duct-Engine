@@ -487,6 +487,17 @@ class ReflectionPublicationTest : public EditorProjectAssetsTest {
 };
 
 TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCatalogAdoption) {
+    core::TypeRegistry nameTypes;
+    scene::Serializer nameSerializer(nameTypes);
+    ecs::World nameWorld;
+    scene::World namedScene(nameWorld);
+    const auto entity = namedScene.CreateEntity().Unwrap();
+    probeId = *namedScene.GetSceneId(entity);
+    ASSERT_TRUE(namedScene.SetName(entity, "Hall volume").IsOk());
+    ASSERT_TRUE(
+        io::WriteBinaryFileAtomic(scenePath, nameSerializer.Save(namedScene).Unwrap()).IsOk());
+    ASSERT_TRUE(assets.Refresh().IsOk());
+    Complete();
     // Different components on the same entity retain distinct asset identities.
     auto gi = tests::MakeUniformIrradianceVolume(
         probeId, resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap());
@@ -517,6 +528,21 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
     Complete();
     EXPECT_EQ(receipt.Unwrap()->catalogState, AssetCatalogState::Published);
     ASSERT_EQ(receipt.Unwrap()->artifacts.size(), 2U);
+    const auto browser = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog, project.id,
+                                                          assets.Snapshot()->sessionEpoch,
+                                                          assets.Snapshot()->bakedLighting);
+    ASSERT_TRUE(browser.IsOk());
+    for (const auto& target : targets) {
+        const auto row = std::ranges::find(browser.Unwrap().Assets(),
+                                           "asset:" + core::FormatGuid(target.assetId),
+                                           &ProjectContentAsset::stableId);
+        ASSERT_NE(row, browser.Unwrap().Assets().end());
+        const bool irradiance = target.kind == resource::asset_kind_ids::kIrradianceVolume;
+        EXPECT_EQ(row->type, irradiance ? "Baked Irradiance" : "Baked Reflection");
+        EXPECT_EQ(row->icon, irradiance ? ui_theme::EditorIconRole::EditorIrradianceVolume
+                                        : ui_theme::EditorIconRole::EditorReflectionProbe);
+        EXPECT_TRUE(row->label.starts_with("Hall volume"));
+    }
     for (const auto& target : targets) {
         EXPECT_TRUE(registry.IsRegistered(target.assetId));
         const auto record =
@@ -549,6 +575,7 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
         resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes.Unwrap());
     ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
     EXPECT_EQ(decoded.Unwrap().GetDesc().irradiance, data->irradiance);
+    EXPECT_EQ(decoded.Unwrap().GetDesc().geometry, data->geometry);
     EXPECT_EQ(decoded.Unwrap().GetDesc().probeData, data->probeData);
     // Both recipes participate in source reference checks, rather than being ignored as leaves.
     core::TypeRegistry types;
@@ -2869,10 +2896,10 @@ TEST_F(ReflectionPublicationTest, BakedReflectionBrowserReadsSavedNamesAndOverla
     ASSERT_TRUE(published.IsOk());
     Complete();
     const auto& snapshot = *assets.Snapshot();
-    ASSERT_EQ(snapshot.bakedReflections.size(), 1U);
-    EXPECT_EQ(snapshot.bakedReflections.front().name, "Hall Probe");
-    auto catalog = AssetBrowserCatalog::FromCatalog(
-        snapshot.catalog, snapshot.projectId, snapshot.sessionEpoch, snapshot.bakedReflections);
+    ASSERT_EQ(snapshot.bakedLighting.size(), 1U);
+    EXPECT_EQ(snapshot.bakedLighting.front().name, "Hall Probe");
+    auto catalog = AssetBrowserCatalog::FromCatalog(snapshot.catalog, snapshot.projectId,
+                                                    snapshot.sessionEpoch, snapshot.bakedLighting);
     ASSERT_TRUE(catalog.IsOk()) << catalog.GetError().Message();
     AssetBrowserProductState state;
     state.selectedAssetId = "asset:" + core::FormatGuid(targets.Unwrap()[0].assetId);
@@ -2904,7 +2931,7 @@ TEST_F(ReflectionPublicationTest, BakedReflectionBrowserReadsSavedNamesAndOverla
     ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, serializer.Save(world).Unwrap()).IsOk());
     ASSERT_TRUE(assets.Refresh().IsOk());
     Complete();
-    EXPECT_EQ(assets.Snapshot()->bakedReflections.front().name, "Hall Probe");
+    EXPECT_EQ(assets.Snapshot()->bakedLighting.front().name, "Hall Probe");
     const auto bakeId = targets.Unwrap()[0].assetId;
     ASSERT_TRUE(assets.Move(sourceScene, "Renamed.ductscene").IsOk());
     Complete();
@@ -2912,7 +2939,7 @@ TEST_F(ReflectionPublicationTest, BakedReflectionBrowserReadsSavedNamesAndOverla
     ASSERT_TRUE(assets.Move(bakeId, "Stored.ductbake").IsOk());
     Complete();
     auto moved = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog, {}, 0,
-                                                  assets.Snapshot()->bakedReflections);
+                                                  assets.Snapshot()->bakedLighting);
     ASSERT_TRUE(moved.IsOk());
     const auto movedRow = std::ranges::find(moved.Unwrap().Assets(), state.selectedAssetId,
                                             &ProjectContentAsset::stableId);
@@ -2921,23 +2948,23 @@ TEST_F(ReflectionPublicationTest, BakedReflectionBrowserReadsSavedNamesAndOverla
     // Generated children keep the same managed delete/restore path as independent assets.
     ASSERT_TRUE(assets.Trash(bakeId, world, types).IsOk());
     Complete();
-    ASSERT_EQ(assets.Snapshot()->bakedReflections.size(), 1U);
-    EXPECT_EQ(assets.Snapshot()->bakedReflections.front().name, "Hall Probe");
+    ASSERT_EQ(assets.Snapshot()->bakedLighting.size(), 1U);
+    EXPECT_EQ(assets.Snapshot()->bakedLighting.front().name, "Hall Probe");
     ASSERT_TRUE(assets.Restore(bakeId).IsOk());
     Complete();
-    EXPECT_EQ(assets.Snapshot()->bakedReflections.front().assetId, bakeId);
+    EXPECT_EQ(assets.Snapshot()->bakedLighting.front().assetId, bakeId);
     // A damaged names envelope is row-local, and a damaged recipe keeps a visible asset too.
     ASSERT_TRUE(io::WriteTextFileAtomic(scenePath, "damaged scene").IsOk());
     ASSERT_TRUE(assets.Refresh().IsOk());
     Complete();
-    EXPECT_FALSE(assets.Snapshot()->bakedReflections.front().diagnostic.empty());
+    EXPECT_FALSE(assets.Snapshot()->bakedLighting.front().diagnostic.empty());
     const auto path = project.contentRoot / "Stored.ductbake";
     ASSERT_TRUE(io::WriteTextFileAtomic(path, "damaged recipe").IsOk());
     ASSERT_TRUE(assets.Refresh().IsOk());
     Complete();
     const auto& broken = *assets.Snapshot();
     auto brokenCatalog = AssetBrowserCatalog::FromCatalog(
-        broken.catalog, broken.projectId, broken.sessionEpoch, broken.bakedReflections);
+        broken.catalog, broken.projectId, broken.sessionEpoch, broken.bakedLighting);
     ASSERT_TRUE(brokenCatalog.IsOk());
     ReconcileAssetBrowserState(brokenCatalog.Unwrap(), state);
     auto projection = AssetBrowserProjection::Project(brokenCatalog.Unwrap(), state);

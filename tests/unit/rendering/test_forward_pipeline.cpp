@@ -776,6 +776,59 @@ TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot
     }
 }
 
+TEST_F(ForwardProductTest, CompletedViewBindingsRetireBeforePreparingReplacementViews) {
+    using namespace duct;
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    auto completed =
+        device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "view_replacement");
+    ASSERT_TRUE(completed.IsOk());
+    auto presentation =
+        tests::rendering::BeginPresentationFrame(device, device.PrimaryPresentationTarget());
+    ASSERT_TRUE(presentation.IsOk());
+    auto active = std::move(presentation).Unwrap();
+    const auto frame = active.frame;
+    pipeline->SetFrameResourceContext(frame);
+    frame_graph::Graph graph;
+    ASSERT_TRUE(pipeline
+                    ->BuildGraph({.snapshot = snapshot,
+                                  .frameGraph = graph,
+                                  .frameContext = frameContext,
+                                  .acquiredPresentationTargets = active.acquired})
+                    .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    auto physicalized = pipeline->PhysicalizeFrameGraph(graph, frame, completed.Unwrap());
+    ASSERT_TRUE(physicalized.IsOk()) << FormatError(physicalized.GetError());
+    const auto binding = device.GetLastAllocatedBindGroup();
+    ASSERT_TRUE(binding.IsValid());
+    ASSERT_TRUE(pipeline->SubmitPhysicalizedFrame(frame, completed.Unwrap()).IsOk());
+    ASSERT_TRUE(device.AbortPresentationBatch(std::move(active.batch)).IsOk());
+    ASSERT_NO_FATAL_FAILURE(End());
+    EXPECT_FALSE(device.GetBindGroupFreed(binding.index));
+    const auto waits = device.GetWaitIdleCount();
+
+    ASSERT_TRUE(source
+                    ->Capture({scene_renderer::RenderSceneCaptureRequest{
+                        .serial = kForwardTestSerial,
+                        .worldId = source->MainWorldId(),
+                        .outputId = {"test.replacement"},
+                        .frameKind = render::FrameKind::Scene,
+                        .extent = {.width = 1280, .height = 720},
+                        .camera = scene_renderer::EcsCameraRequest{},
+                    }})
+                    .IsOk());
+    ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
+    ASSERT_TRUE(pipeline
+                    ->SetFrameSettings({.serial = kForwardTestSerial,
+                                        .views = {{.outputId = {"test.replacement"}}}})
+                    .IsOk());
+    const auto extracted = pipeline->Extract({.snapshot = snapshot, .frameContext = frameContext});
+    ASSERT_TRUE(extracted.IsOk()) << FormatError(extracted.GetError());
+    EXPECT_TRUE(device.GetBindGroupFreed(binding.index))
+        << "completed capture views must release bindings before the next batch allocates";
+    EXPECT_EQ(device.GetWaitIdleCount(), waits);
+    ASSERT_NO_FATAL_FAILURE(End());
+}
+
 TEST(ForwardIrradianceCapture, BlendingPreservesOpaqueDistanceAndNormalColorBlending) {
     using namespace duct;
     for (auto queue : {scene_renderer::RenderQueue::Opaque, scene_renderer::RenderQueue::AlphaTest,
