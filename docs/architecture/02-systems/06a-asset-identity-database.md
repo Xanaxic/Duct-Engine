@@ -209,10 +209,10 @@ authored scene/save 的长期身份合同。
 ## Baked lighting packages
 
 `lighting_bake_package` owns the common `.ductbake` recipe/sidecar/artifact/index transaction for
-Baked Reflection and Baked Irradiance Volume. Reflection recipe schema/identity remains unchanged;
+Baked Reflection and Baked Irradiance. Reflection recipe schema/identity remains unchanged;
 a volume recipe identifies kind `irradiance_volume`, source Scene and `volumeId`, with published
 revision, grid counts and source dependencies. Inspection validates either schema before exposing
-references. Output identity includes the corresponding profile and DIRV:1 or DRFL:2 format; blobs
+references. Output identity includes the corresponding profile and DIRV:3 or DRFL:2 format; blobs
 use the existing `.duct/artifacts/<ArtifactId>/` cache layout. Preparation is in-memory only.
 ProjectAssets runs publication through its existing shared write job and adopts the exact receipt
 artifacts before linking the results. Neither published-file existence nor an older registration

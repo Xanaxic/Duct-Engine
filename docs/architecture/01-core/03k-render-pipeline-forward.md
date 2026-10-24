@@ -351,9 +351,10 @@ bindings are also keyed by OutputId. All view passes enter the same FrameGraph w
 GraphBindingIdentity values; SceneColor/SceneDepth remain transient and use the existing pool.
 Sky and geometry recording select their graphics pipeline before binding their view's frame and
 environment groups, so a previous view's postprocess pipeline cannot govern those bindings.
-ViewportColor is created on that view's first prepare. Replaced outputs and views omitted from the
-next accepted request are retired after frame closure using their last GPU submission token; a view
-with no submission uses existing completed retirement. Collection waits for the GPU frontier, and
+ViewportColor is created on that view's first prepare. Views omitted from the next accepted request
+are retired before preparing its replacements; replaced outputs are retired after frame closure.
+Both use their last GPU submission token; a view with no submission uses existing completed
+retirement. Collection waits for the GPU frontier, and
 retained same-size views keep their output handles. Product adapters deliver
 SubmitPhysicalizedFrame's actual submission token before submitted
 EndFrame clears active views or retires replaced textures; GPU confirmation alone does not end
@@ -389,7 +390,7 @@ CPU work, stale checks, preview replacement and final asset transactions belong 
 
 All eight standard/shadowed/local-reflection/indirect-debug packages use the same GI source.
 Frame binding 0 remains the 192-byte Frame UBO; binding 1 is IrradianceVolumeUniforms (48 bytes),
-bindings 2/3 are the RGBA16F energy and RG16F distance atlases, and binding 4 is RGBA16F probe data
+bindings 2/3 are the RGBA16F energy and RG16F geometric atlases, and binding 4 is RGBA16F probe data
 (relocation xyz in meters, validity w). Energy alpha remains 1. Zero grid counts disable
 sampling. With no volume, RenderResidency supplies 1×1 inert atlases through its existing explicit
 texture cache/transaction/retirement mechanism. MaterialBindings owns the sampler and per-acquired-
@@ -398,10 +399,10 @@ it does not allocate fallback atlases or a GI UBO. Lit views, including sky-only
 an active camera, retain the complete forward Frame ABI.
 
 RenderSceneSource resolves the authored volume reference using the same loaded-resource policy
-as other optional loaded resources. Registered results that failed loading, including DIRV v1,
-contribute no GI and appear as Not Baked; the resource-loading owner retains the diagnostic.
+as other optional loaded resources. Registered results that failed loading, including DIRV v1/v2,
+contribute no GI and appear as Not baked; the resource-loading owner retains the diagnostic.
 Unregistered or wrong-type references remain errors. A valid single author volume prefers the
-editor's complete offered snapshot before resolving its published reference. Outdated data
+editor's complete offered snapshot before resolving its published reference. Out-of-date data
 continues to display until replaced, following the reflection bake owner. Invalid author grids
 or multiple volumes contribute no GI. Published atlas bounds/grid belong to that baked snapshot.
 Editor Scene views and Play worlds pass through this shared source. SceneRenderPathAdapter also
@@ -418,10 +419,41 @@ distance visibility. Chebyshev is cubed with a 0.05 floor; weights are clamped t
 below 0.2, then multiplied by trilinear weights. Probe data uses an exact texel fetch, not filtered
 validity. Invalid neighbors are skipped; no surviving weight gives black, without a sky fallback.
 
+The sky grid extends the authored cell-centered grid by one sample on every side. Its interior
+samples share irradiance relocation and validity; boundary samples do not contribute to E or the
+editor's authored probe counts. Each RG16F geometry tile is 16x24: 16x16 distance moments above
+two 8x8 visibility tiles for roughness (0, 1/3) and (2/3, 1). Each octahedral tile has folded borders.
+Capture classifies only the original +65504 sentinel as sky before clamping distance; the shared
+GGX kernel filters this mask with 256 samples. E retains its original eight neighbors. Sky
+visibility interpolates eight neighbors from the extended grid with the same distance/normal
+weighting formula. This gives outer walls samples on their visible side without changing authored
+bounds or inventing a brightness-dependent fallback. The 64-byte volume uniform carries both
+atlas layouts; exact probe-data fetches use the geometry layout.
+This geometric factor attenuates only global prefiltered sky radiance, including its residual
+weight at local-reflection boundaries. Local cubes are not occluded a second time. No volume and
+outside-volume queries retain the global environment contract. Separate prefiltering of radiance
+and visibility is a low-frequency approximation, not per-pixel ray visibility. Three textures and
+the 24-image / 63-DWORD local-shadowed profile are unchanged.
+
 GI capture uses the standard/shadowed shaders with cull-none pipeline states. Frame flags.z alone
 controls indirect-specular suppression and signed radial alpha; neither depends on the debug
 macro. OPAQUE/MASK write signed radial distance, double-sided surfaces positive, sky/clear +65504.
 BLEND keeps opacity for RGB blending while alpha factors Zero/One preserve the underlying distance.
 The previous complete E is sampled inside; global irradiance remains outside. Reflection capture
-uses final GI diffuse with its ordinary alpha/culling/specular behavior. No GI-specific shader
+uses final GI diffuse and geometric sky visibility with its ordinary alpha/culling behavior. No GI-specific shader
 variant, extra bind group, depth readback or new RHI capability is required.
+
+### Irradiance probe visualization
+
+The editor forwards the selected visible IrradianceVolume identity per view. Forward resolves it
+against that view's actual baked volume; absent results issue no sphere draw. The
+`IrradianceProbePreviewPass` borrows the existing Frame binding and resident E/probe-data atlases.
+One instanced analytic draw uses two triangles per probe. The vertex stage reads grid cell centers
+plus FP16 relocation xyz, with radius clamped between 0.05 and 0.2 m from 0.05 times the smallest
+baked grid-axis spacing. Its reflection widens Frame bindings 1 and 4 to vertex visibility without
+adding a bind group or texture copy.
+The fragment stage ray-intersects each sphere, writes logical scene depth, and samples that probe's
+E along its world normal and displays E / π; invalid w=0 writes solid red. Both backends use the existing clip-space
+boundary. The distinct `Irradiance probe previews` pass precedes transparency/tonemap and is excluded
+from reflection/GI captures. The existing Reflection probe previews pass, bindings and shading are
+unchanged.

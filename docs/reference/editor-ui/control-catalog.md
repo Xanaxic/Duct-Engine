@@ -1047,6 +1047,18 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
   `Editable` 不显示；另两种按文字宽度用 TextSecondary 显示，不画边框和箭头，不提供菜单或切换动作。
 - Reflection Probe 保持 Reflection（只读状态）、Capture Offset、Priority、Blend Distance；大小通过 Transform Scale 编辑。
 
+Irradiance Volume 段固定为 Irradiance、Probe Spacing、Probes、Invalid Probes、Bounds、旋转警告；
+领域组件段与 Reflection Probe 一样位于 Transform 前。
+Irradiance 复用 Reflection 的只读状态行；Probe Spacing 复用米制 NumberField。
+Probes 的总数为 TextPrimary、网格维度为 TextMuted，超限时整行 Error；Invalid Probes 的比例为
+TextMuted，无结果的 `—` 也为 TextMuted。值与辅文间距 8 logical px，数字带千位分隔符。
+Bounds 复用标准 dialog button 的 Secondary / Normal、Body 字体，按钮 `Fit to Scene` 放在值列，
+自身宽度左对齐，不新增按钮变体。
+维护者已批准扩展现有无标签 Warning 文字行：使用 EditorWarning、16 logical px、Warning tint，
+图标与 Body 文字间距 6 logical px，文字自动换行，位于列分割线结束后的段末。
+文案为 `Rotation ignored. The volume is always axis-aligned.`；无旋转时整行不显示。
+完整文案和状态见 [体积编辑](scene-tool-panels.md#scene-irradiance-volume-编辑)。
+
 ## Viewport Show：绘制对象与视口范围
 
 Show 命令菜单顺序：Grid、Icons、Reflection Probes、Irradiance Volumes、Volume Bounds、Bounds，选中沿用橙色实心点。
@@ -1062,4 +1074,7 @@ Volume Bounds 只控制选中的 GI / Reflection Probe 外框与 blend 内框，
 盒线由 `BoxOutlinePass` 在 tonemap 后读取场景深度、不写深度，分别绘制两层连续细线：
 可见段 LessOrEqual，SelectionOutline RGB / 40% 原 alpha；遮挡段 Greater，RGB 与自身亮度各混合 50%、10% 原 alpha。
 两层均为 1 logical px（随 UI scale 与视口 DPI 换算），不加虚线或填面。变换 Gizmo 仍由 UI 置顶绘制。
+Irradiance Volume 未选中时盒与球均不画；
+选中并有结果时全部球位于实际重定位位置，有效球按法线采样自身 E 后除以 π，无效球纯红；半径为 `clamp(0.05 × 最小轴间距, 0.05 m, 0.2 m)`。
+选中但无结果时只画盒。Irradiance Volume 实体图标使用 EditorIrradianceVolume，独立跟随 Icons；不新增名称、颜色控件或持久设置。
 变换手柄跟随当前工具，选中探针的外框/内框沿用已有规则，不设额外的变换辅助开关。

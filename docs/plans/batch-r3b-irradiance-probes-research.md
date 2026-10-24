@@ -26,7 +26,7 @@
 | Godot 4 LightmapGI 的 probes | 自动生成点或手工 LightmapProbe；4.5 源码为每点 9 个颜色 SH 系数 + 四面体/BSP | 和 GPU lightmap bake 一起生成；probe 只存间接光，动态物体的 direct 仍实时计算 | 低密度插值有精度限制；并非 DDGI 的方向距离矩防漏光 | LightmapGI Bake Lightmaps；白球/Gizmos；[G01]、[G02]、[G06] |
 | Godot 4 VoxelGI | 有界体素 GI，不是每点八面体网格；Node 原点 + Extents，Subdiv 控制分辨率 | 先 bake 静态几何；灯与配置允许的动态物体可实时贡献；可启用 Two Bounces | Bias/Normal Bias、Interior 等；加大偏移有漏光代价 | Node、盒体手柄、顶部 Bake；Forward+ 限定；[G03] |
 | Godot 4 SDFGI | 跟随相机的 SDF cascades/probes，不是固定作者体积 | 自动生成；支持动态灯，不支持动态遮挡体贡献 | Use Occlusion 增加射线；cell size/偏移；反馈过强可能发散 | WorldEnvironment → Environment → SDFGI；无独立盒子 Bake；[G04]、[G05] |
-| NVIDIA RTXGI DDGI SDK / UE4 插件 | 规则 probe grid、八面体 irradiance + 距离矩、probe 状态/偏移；当前 SDK 用 texture arrays，不等于 Duct 的 2D atlas ABI | RT 采集、时间累计、递归 irradiance；SDK 仍要求应用负责追踪/材质；UE 插件可 Runtime Static | 距离统计可见性、relocation/classification；薄墙仍可能漏光 | UE4 DDGIVolume Actor、Transform、Probe Counts、球/距离调试；[N01]–[N05] |
+| NVIDIA RTXGI DDGI SDK / UE4 插件 | 规则 probe grid、八面体 irradiance + 距离矩、probe 状态/偏移；当前 SDK 用 texture arrays，不等于 Duct 的 2D atlas ABI | RT 采集、时间累计、递归 irradiance；SDK 仍要求应用负责追踪/材质；UE 插件可 Runtime Static | 距离统计可见性、relocation/classification；薄墙仍可能漏光 | UE4 DDGIVolume Actor、Transform、每轴探针数量、球/距离调试；[N01]–[N05] |
 | Frostbite（公开的 2018 Flux / 2024 GIBS） | Flux 输出 lightmaps/irradiance volumes；GiGrid 流送体积；GIBS 的探针后来改为八面体与距离衰减 | Flux：CPU path tracing + Embree；GIBS：动态 surfels/probes + RT，不能混称一种 baker | GIBS 公开展示 variance depth attenuation；不证明 Duct 已有其能力 | 公开演讲说明艺术工作流，但未核实完整创建/状态 UI；[F01]、[F02] |
 
 **不能把“有探针球”当作同一种方案。** Unity Group/Godot LightmapGI 的 SH 点、UE 的自适应 VLM、DDGI 的带可见性规则网格，存储与失效责任不同；D05 已选最后一种方向，前几种主要提供交互和质量问题的参照。[U01]、[E01]、[G06]、[N01]
@@ -218,7 +218,7 @@
 ### 4.7 RTXGI DDGI 的 UE4 插件
 
 - **版本边界**：这里核对的是仓库 `ue4-plugin/4.27/RTXGI` 文档的 RTXGI 1.1 系工作流，不是 UE5 默认功能；该插件的 Vulkan 静态模式限制不等于 DDGI SDK 不支持 Vulkan。[N04]、[N01]
-- **创建/调整**：Volumes 中放 `RTXGI DDGI Volume` Actor，用 UE Transform 平移/旋转/缩放拟合；Probe Counts 控各轴点数，网格密度由数量/体积形成。本文不从中推出 Duct 可以旋转其已定的轴对齐网格。[N04]；数量字段另见 [N06] 的 `ProbeCounts`。
+- **创建/调整**：Volumes 中放 `RTXGI DDGI Volume` Actor，用 UE Transform 平移/旋转/缩放拟合；各轴点数由探针数量控制，网格密度由数量/体积形成。本文不从中推出 Duct 可以旋转其已定的轴对齐网格。[N04]；数量字段另见 [N06] 的 `ProbeCounts`。
 - **球/内容**：组件 Visualize Probes 控制本体积球显示（[N06]）；项目设置可统一关闭、切 irradiance/Hit Distance/Squared Hit Distance，Debug Probe Radius 是世界单位。[N04]。材质颜色、hit 距离、有效状态不是同一模式。
 - **无效/漏光诊断**：ProbesTextureVis 的 miss/hit/backface 分别蓝/绿/红，可查几何是否参与 RT；SDK relocation/classification 资料有内部点移动和 inactive 红轮廓对照。不能据此声称插件已经有每个 relocation 失败的可点击列表。[N04]、[N02]
 - **更新/成本**：放入后时间累计；一帧按加权 round-robin 更新一个 volume，Probe Update Ray Budget 限制更新量。[N04]。Runtime Static 只在编辑器更新、运行时保留已存结果，见 [N06]。文档不是离线 Bake ETA/取消事务；未核实它有 D12 的完整快照保证。

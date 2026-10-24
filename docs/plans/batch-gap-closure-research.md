@@ -123,7 +123,7 @@ BC6H 使用 DEFAULT，而 BC7 才用 QUICK：`tools/texture_codec/texture_codec.
 |---|---|---|
 | 六面捕获 | Forward 的 GPU scene color 是 RGBA16F；HdrCubeCapture 通过 GPU runtime readback ticket 等待退休后读回，把 half 解成 CPU float4 的 CubeRadiance | `engine/rendering/render_runtime/hdr_cube_capture.cpp:109–146,205–244` |
 | GGX 完整阶段 | CPU `PrepareReflectionCube` 分配完整链；`PrefilterReflectionFace` 写 RGBA16F bytes；不可变 ReflectionProbeData 保留这些 bytes，GPU residency 再上传用于预览/场景采样 | `engine/rendering/render_assets/environment/cube_prefilter.cpp:81–108,110–168`；`engine/resource/resource_types/reflection_probe_resource.h:23–45`；`editor-app/app/product/editor_lighting_bake.cpp:238–270,502–537` |
-| 发布 | CompleteResources → ProjectAssets::PublishReflectionBake → SubmitWrite，共享 jobs 中执行工具 publisher；owner 线程确认本次 receipt 和 catalog adoption 后关联 Scene 引用 | `editor-app/app/product/editor_lighting_bake.cpp:593–619,681–719`；`editor-app/app/product/editor_reflection_bake_assets.cpp:69–94` |
+| 发布 | CompleteResources → ProjectAssets::PublishLightingBake → SubmitWrite，共享 jobs 中执行工具 publisher；owner 线程确认本次 receipt 和 catalog adoption 后关联 Scene 引用 | `editor-app/app/product/editor_lighting_bake.cpp:593–619,681–719`；`editor-app/app/product/editor_lighting_assets.cpp:201–247` |
 | DRFL 写盘 | 当前 DRFL **1**、固定头 104 B、像素 RGBA16F；publisher 通过 resource writer 把 recipe、sidecar、cube、index 放进一次 WriteSession Commit | `engine/resource/resource_types/reflection_probe_resource.cpp:23–25,89–106`；`tools/asset_database/reflection_bake_package.cpp:243–289` |
 
 **推论：** 只把最后一次 CPU 编码换 GPU，并不能省去当前 capture 的 readback；最终 filter 输出已经在 CPU。

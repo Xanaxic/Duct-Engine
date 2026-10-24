@@ -1,6 +1,7 @@
 # R3b 光照探针（Irradiance Volume）实施规格
 
-状态（2026-10-23）：片 1 已验收并提交 `d81ab8a6`；片 2 已验收并提交 `1b77d822`；片 3 已验收并提交 `8f0e3e21`；片 3b 已由用户验收，本次提交包含“续 2”全部实现与验证：F1 双后端通过、sampler 去重、E/F2/F3 完成；片 4 尚未开始。结果见 §10.3。
+状态（2026-10-24）：片 1/2/3 已验收并提交 `d81ab8a6` / `1b77d822` / `8f0e3e21`；片 3b 已验收并提交 `a21b0763`；片 4/4b 视觉验收已关闭（可达空间），采用 GISkyPlaced，正常巡视无明显问题，穿墙异常按 §9 不修。提交分组见 [工作区交接 §11](r3b-workspace-handoff.md#11-提交分组)。后续依次为 GPU 卷积提速、片 5 Release 性能、影响盒与投影盒分离、需用户批准的清理。
+补充（2026-10-23）：用户已将反射覆盖/全局天空镜面漏光纳入修复，并批准方向性天空可见度、DIRV 格式升级，以及保持漫反射网格不变的外侧几何采样与独立进度；见 §1.8。
 修订（2026-10-22）：RHI 不支持深度→buffer 拷贝，不为 R3b 扩展；改由颜色 alpha 携带距离。
 
 ## 0. 前置与边界
@@ -29,7 +30,7 @@
   - 每档完成后发布一次完整快照。
 - 反射探针捕获排在最终档 GI 发布之后（Q03），捕获时 diffuse 使用最终 GI。
 - 编辑失效与排队范围按 §1.7；取消、Play/Profiler 下的行为沿用现有反射烘焙。
-- 距离矩只在每档第 1 轮计算（几何在各轮之间不变），后续轮只算 E。不新增“几何是否变化”的状态。
+- 内部探针的距离矩与方向性天空可见度只在每档第 1 轮计算；外侧几何样本在 Preview 反弹前以 64² 捕获一次。几何在各轮之间不变，后续轮只算 E。
 
 补充裁定（2026-10-22）：
 1. 最终档从零开始（第 1 轮体积内间接 diffuse = 0），不用预览档的 E 作为初值；预览档与最终档互相独立，结果不依赖是否经过预览。
@@ -46,11 +47,11 @@
 - 线性索引 x + Nx*(y + Ny*z)。八面体映射复用 engine/core/math/packing.h，baker 与 shader 共用同一定义。
 - atlas：
   - E：内区 6²＋1 px 边框＝8² tile，RGBA16F，存线性 E，约定与 environment_convolution 相同：均匀 L 时 E = πL，已写入单元测试。
-  - 距离：内区 14²＋边框＝16² tile，RG16F，存 d/Dmax 和 (d/Dmax)²。Dmax = 1.5 × √(sx² + sy² + sz²)，sx/sy/sz 为格子实际轴间距；写入 metadata（米制）。
-  - probe data：RGBA16F，每个探针 1 个 texel，排布与 atlas 的 tile 索引相同（columns × rows）。xyz 存 offset（米），w 存有效位。
+  - 几何 atlas：覆盖原网格及外侧一圈的 RG16F atlas，每样本 16×24 tile。上方 16×16 存 d/Dmax 和 (d/Dmax)²；下方并排两个 8×8 存 §1.8 的四档方向性天空可见度。Dmax = 1.5 × √(sx² + sy² + sz²)，sx/sy/sz 为格子实际轴间距；写入 metadata（米制）。
+  - probe data：RGBA16F，每个几何样本 1 个 texel，排布与几何 atlas 的 tile 索引相同（columns × rows）；原探针映射到扩展网格的内部 slot。xyz 存 offset（米），w 存有效位。
   - E atlas 的 alpha 固定写 1，有效位只存 probe data 一份。
 - 采样偏移：normalBias = viewBias = 0.1 × 最小轴 spacing，固定常量，不暴露给作者。
-- 新资产类型 Baked Irradiance Volume，持久格式标识 DIRV v2。读取 v1 时明确报错，不写迁移代码；编辑器在结果无法加载时显示 Not Baked，不能崩溃或卡住。持久化、AssetId、归属 Scene 以及 Asset Browser 分组（参照 99eb89e1）全部照 Baked Reflection 现有家族；扩展名、kind 命名照同一家族规则。
+- 新资产类型 Baked Irradiance，持久格式标识 DIRV v3。读取 v1/v2 时明确报错，不写迁移代码；编辑器在结果无法加载时显示 Not baked，不能崩溃或卡住。持久化、AssetId、归属 Scene 以及 Asset Browser 分组（参照 99eb89e1）全部照 Baked Reflection 现有家族；扩展名、kind 命名照同一家族规则。
 - runtime-app：Baked Reflection 怎么在 runtime 被消费，GI 就怎么被消费。若 runtime 本来不消费反射，GI 也不接，并在交付中写明。
 
 ### 1.3 有效性（Q07/Q10）
@@ -68,7 +69,7 @@
 片 3b 续 2 裁定（2026-10-23，覆盖原第 1 步停止条件及完整 Indirect Only 隔离门槛；不能改）：
 
 1. 第 1 步已确认漫反射根因。执行第 2 步：IsInsideIrradianceVolume 的判定点改为 p + n × SurfaceBias，捕获与主视口共用同一函数，并新增边界面内向 / 外向用例（双后端）。fixture 恢复为体积正好等于内部盒体。n 为最终着色法线，含双面材质的背面翻转；SurfaceBias 与采样所用常量相同，不另加容差参数。
-2. F1 门槛改为：Indirect Only 中漫反射分量的平均与最大亮度差都 < 1%（双后端）。镜面分量照常报告数值，不作为门槛。原因见 §9 已知限制。不修改 reflection_probes.inc 和 R3a 合同。墙角比值门槛 ≤ 1.1 保留。
+2. F1 门槛改为：Indirect Only 中漫反射分量的平均与最大亮度差都 < 1%（双后端）。镜面分量照常报告数值，不作为门槛。原因见 §9 已知限制。该阶段不修改 reflection_probes.inc 和 R3a 合同；2026-10-23 后续修复按 §1.8 修改全局天空镜面遮挡。墙角比值门槛 ≤ 1.1 保留。
 3. D3D12 sampler 堆：查清诊断进程中 1,024 个 sampler 耗尽的增长规律——按视图、绘制、材质还是帧数线性增长，并给出每帧实际分配数。
    - 若随视图数或绘制次数增长（同一 sampler 状态被重复分配），就是缺陷：在 D3D12 的 sampler 分配处按状态去重修复，加回归测试；不调大堆容量。
    - 若只随不同 sampler 状态的数量增长且属于合理上限，就报告数值，不改动。
@@ -98,9 +99,9 @@
 
 #### 2. 间接光只组合一次
 - diffuse 的 E：按最终法线偏移后的判定点在体积内且体积有效 → `SampleIrradianceVolume`；否则 → 全局 irradiance。
-- specular：捕获模式 → 0；局部反射变体 → 现有反射探针路径；其余 → 全局 prefilter。
+- specular：GI 捕获模式 → 0；全局 prefilter 按 §1.8 受方向性天空可见度约束；局部反射继续按现有覆盖权重混合，不重复乘这份天空遮挡。
 - 两者各算一次 Fresnel，最后只调用一次 `ComposeIndirectLighting`，AO 也只在那里乘一次。删掉片 2 中覆盖 `ambient` 的整块代码。
-- 新增一个 GPU 测试（双后端）：体积 atlas 填成均匀 E，并令它等于全局 irradiance 在同一法线方向的值；体积内外同材质、同法线的像素读回结果必须一致（容差按 FP16）。用它证明 AO 和 Fresnel 没有算两遍，且镜面反射路径没有变化。
+- 新增一个 GPU 测试（双后端）：体积 atlas 填成均匀 E，并令它等于全局 irradiance 在同一法线方向的值；体积内外同材质、同法线的像素读回结果必须一致（容差按 FP16）。用它证明 AO 和 Fresnel 没有算两遍，且无遮挡体积不会改变镜面反射。
 
 #### 3. 捕获接口只留一条
 - 删除 `NextView`。反射烘焙改用 `NextViews`，viewsPerFrame = 1，保持现有每帧一个面的节奏。
@@ -109,7 +110,7 @@
 #### 4. 消费范围
 - 作者视口、Play、runtime-app 都消费已发布的 GI。规则与 Baked Reflection 相同：反射在哪里被消费，GI 就在哪里被消费；反射没被消费的地方 GI 也不接，并在交付中写明。
 - indirect-only 调试视图显示 GI 的结果，不新增调试模式。
-- 编辑过程中失效的结果按现有反射规则处理（Outdated 期间继续显示旧结果，或直接不显示——以反射现有行为为准，不另立规则）。
+- 编辑过程中失效的结果按现有反射规则处理（Out of date 期间继续显示旧结果，或直接不显示——以反射现有行为为准，不另立规则）。
 
 #### 5. 证据
 - 构建，运行相关单元测试和双后端 GPU 测试，全仓 include / error-policy / clang-format、shader 检查、archmap。
@@ -123,38 +124,112 @@
 ### 1.5 捕获调度与内存
 - 修改 HdrCubeCapture 调度：每帧可以返回多个 view。
   - 32² 档：每帧最多 6 个 probe（36 face）。
-  - 64² 档：每帧最多 2 个 probe（12 face）。
+  - 64² 档：每帧最多 2 个 probe（12 face）。外侧几何捕获固定用 64²，也遵守此预算。
   - 以常量形式实现，不做自适应。
 - 不扩展 RHI 深度回读；GI 捕获沿用现有 RGBA16F 颜色回读路径。
 - 距离 tile 由 |s| 计算 d/Dmax 和 (d/Dmax)²。只在每档第 1 轮使用。
-- 某个 probe 的 6 个 face 回读完成后，立刻在 jobs 上卷积成 E tile 和距离 tile，然后丢弃 cube。全程不保留整组 cube。
+- 某个 probe 的 6 个 face 回读完成后，立刻在 jobs 上卷积成 E tile 和几何 tile，然后丢弃 cube。全程不保留整组 cube。
 
-### 1.6 UI（Q08/Q09/Q11，全部由我定）
-- 创建：与 Reflection Probe 放在同一个创建菜单分组，条目名 `Irradiance Volume`。放置规则同 Reflection Probe，默认缩放 10×4×10 m。
-- Inspector（IrradianceVolume 段），顺序固定：
-  1. `Spacing`：数值框，单位 m，范围同 §1.2。
-  2. `Probe Count`：只读，格式 `15 × 7 × 10 = 1,050`；超上限时显示为错误色并附原因。
-  3. `Fit to Scene Bounds`：按钮，把 Transform 位置/缩放设为场景可渲染物 AABB，进入 undo。
-  4. `Status`：只读，取值 `Not Baked` / `Baking · Preview 1/2` / `Baking · Final 2/3` / `Baked` / `Outdated`。已烘焙时追加 ` · Invalid 37`。
-  5. 旋转非单位时显示一行警告：`Rotation is ignored; the volume is always axis-aligned.`
-- Show 菜单：新增 `Irradiance Volumes`，放在 `Reflection Probes` 之后，每视口内存设置，默认开。同步更新 scene-tool-panels.md 中的 Show 描述句。
-  - 未选中：不画盒体线框。
-  - 选中：盒体＋全部 probe 小球。有效 probe 的球面按球面法线方向采样该 probe 的 E 着色；无效 probe 为纯红实心小球。球半径 = 0.1 × 最小轴 spacing。
+### 1.6 UI（片 4b 用户裁定，2026-10-23）
+
+#### 词汇与格式
+- 状态值复用 Reflection Probe：`Not baked` / `Out of date` / `Not saved` / `Baked`；标签与命令用标题大写。
+- 用户界面统一使用 `Irradiance`、`Bounce`、`Preview`、`Placing probes`、`Placing sky samples`、`Sky visibility`；最终档不另加名称。不得显示内部术语 GI、E、tier、round、atlas、DIRV、relocation、Dmax、snapshot。
+- 数字带千位分隔符，长度带单位 m；不显示等式或公式。
+
+#### Inspector：Irradiance Volume 段，顺序固定
+- 各段与 Reflection Probe 实体保持相同顺序：领域组件段在前，Transform 在后。
+- 标签/值列分割线贯穿每段内容区，不按属性行切成短线段。
+- 只消费现有 Inspector 行、NumberField、Button、只读文字 recipe，不新增 recipe。
+
+| 顺序 | 标签 | 值与行为 |
+|---|---|---|
+| 1 | `Irradiance` | 与 Reflection Probe 第一行 `Reflection` 的只读状态控件、样式和位置一致。状态后可用 ` · ` 追加 `Queued`、`Baking 640/1,050`、`Saving`、`Cancelled`、`Failed`；不显示 Preview、Final、Bounce。 |
+| 2 | `Probe Spacing` | 米制 NumberField，范围 0.25–8，默认 2。 |
+| 3 | `Probes` | 主文字 `1,050`，Muted 辅文 `  15 × 7 × 10`。超限时整行 Error 色，值为 `40,000 · Limit 32,768`。 |
+| 4 | `Invalid Probes` | 行始终存在。有结果且非零时主文字 `79`、Muted 辅文 `  7.5%`；为零显示 `0`；无结果显示 Muted `—`。比例以当前显示的烘焙结果探针总数为分母。 |
+| 5 | `Bounds` | 值列左对齐、自身宽度的 Secondary 按钮 `Fit to Scene`；把 Transform 位置/缩放设为场景可渲染物 AABB 每侧外扩一个 Probe Spacing，进入一次撤销历史。不占用标签列、不撑满整行、不居中。 |
+| 6 | 无标签 | 仅有旋转时显示 Warning 图标及 `Rotation ignored. The volume is always axis-aligned.`，位于段末。 |
+
+Warning 样式补充批准：用户已批准给现有 Warning 行补上图标支持；扩展现有行，不新增独立 recipe。
+
+#### Show 与可视化
+- `Irradiance Volumes` 位于 Show 菜单的 `Reflection Probes` 之后；每视口独立、默认开启，仅保存会话内存状态。
+- 未选中不画盒体或探针球；选中且 Volume Bounds 开启时画盒体，有烘焙结果时增加全部探针球。Show → Irradiance Volumes 控制该视口的盒体及探针球，实体图标仍由 Icons 控制。
 - 2026-10-24 用户后续裁定：Show 新增 `Volume Bounds`，默认开、按视口独立、仅会话内保存，统一控制选中 GI / Reflection 外框与 blend 内框。关闭不影响球或 Gizmo，更换选择不自动开启；原 Mesh Bounds 仍默认关。
 - 盒线使用场景深度分成两层连续线、不写深度：可见层保留选中色，遮挡层低饱和、低 alpha；当前样式与验收以 control-catalog 的 Viewport Show 合同为准。
-- 状态栏：只有一个 Lighting 状态。格式 `Lighting: GI Preview 1/2 · 640/1408` → `Lighting: GI Final 3/3 · …` → `Lighting: Reflections 5/8` → 完成态沿用现有文案。N/M 统一为“本轮已完成 probe / 总 probe”。
-- Bake 仍是一个入口。BakeAvailability 改为：≥1 个 ReflectionProbe，或恰好 1 个启用的 IrradianceVolume（editor_domain_session.cpp 现有判断处）。
-- Clear Baked 同时清除反射结果和 GI 结果。
-- 所有新文案写入 scene-tool-panels.md，结构参照 Reflection Probe 一节。
+- 盒体沿用 Reflection Probe 盒体样式。球位于实际重定位位置，不受光照、不参与光照计算。
+- 有效球颜色为按球面法线采样自身 E 后除以 π，再与场景使用同一套曝光和色调映射。
+- 半径固定为 `clamp(0.05 × 最小轴间距, 0.05 m, 0.2 m)`；无效球为相同半径的纯红实心球。
+
+#### 图标与创建
+- 新图标角色 `EditorIrradianceVolume`，源 SVG 为 `resources/source/design/icons/48/icon-editor-irradiance-volume-48-filled.svg`。
+- 图形为正方形描边框与内部 3 × 3 等距实心圆点；无渐变、阴影、文字。采用已确认的实寸原型，并沿用 Reflection Probe 的 viewBox、视觉尺度、填充与圆角规则。
+- 按现有生成流程更新 manifest 和 provenance，不手改生成文件。
+- 接入 Hierarchy、Inspector 标题、受 Show → Icons 控制的视口实体图标、Asset Browser 烘焙资产；创建菜单仅在 Reflection Probe 同位置有图标时对应接入。
+- `Create → Environment → Irradiance Volume` 与 Reflection Probe 同组，同放置规则；默认缩放 10 × 4 × 10 m。
+- Asset Browser 的资产类型显示为 `Baked Irradiance`，与 `Baked Reflection` 对应。核实 `Missing Probe (…)` 的来源；缺陷修复，既有合同规定的行为附截图报告而不更改。
+
+#### 状态栏与菜单
+- 只有一个 Lighting 状态，活动阶段依次显示：
+  1. `Lighting: Placing probes 300/1,050`
+  2. `Lighting: Placing sky samples 300/786`，随后 `Lighting: Sky visibility 300/786`（Preview 反弹前）
+  3. `Lighting: Irradiance preview · Bounce 1/2 · 640/1,050`
+  4. `Lighting: Irradiance · Bounce 2/3 · 640/1,050`
+  5. `Lighting: Reflections 5/8`
+- 空闲时依反射的聚合规则显示最差状态：`Lighting: Out of date` / `Lighting: Not saved` / `Lighting: Not baked`；全部 Baked 时隐藏。
+- `Auto Bake` 复用现有菜单项，不移动、不改名。默认关闭。
+- BakeAvailability：至少一个 ReflectionProbe，或恰好一个启用的 IrradianceVolume。多体积禁用原因：`Only one irradiance volume is supported: <name>, <name>`。
+- Clear Baked 同时清除两类结果。
+
+不得自行改变上述文案、顺序、默认值、颜色、菜单位置、半径与颜色规则；不增加作者字段、Show 项或设置，不改变反射探针 UI。
 
 ### 1.7 烘焙范围与 Auto Bake（片 3b，2026-10-23）
 - GI 输入：可渲染几何、材质、变换、灯光、环境、IrradianceVolume，不含 ReflectionProbe。
+- DirectionalLight 的阶段输入只记录世界空间光照方向、颜色、强度、捕获使用的 Ambient Strength 与阴影参数；不记录位置、缩放或绕光轴的旋转。方向分量以 `1e-5` 为修订精度，消除旋转运算的 FP32 舍入噪声；此精度内的细微变化不要求标过时，实际渲染方向不量化。
 - 反射输入：GI 输入 ＋ ReflectionProbe ＋ 已采用的 GI 结果身份。只改 ReflectionProbe → 只有反射过时；GI 重新烘焙后 → 反射也过时。
 - `Bake` 只烘过时或缺失的阶段，需要时先 GI、后反射；都不过时时，全部重烘。入口仍然只有一个。
-- Auto Bake 复用现有 `duct.command.scene.lighting.auto` 命令与菜单项，菜单位置保持现状，不新增第二份。默认关闭：编辑只标记 Outdated，不自动开始，继续显示旧结果，状态栏显示 `Lighting: Outdated`。开启后沿用现有机制，只排过时的阶段。
+- Auto Bake 复用现有 `duct.command.scene.lighting.auto` 命令与菜单项，菜单位置保持现状，不新增第二份。默认关闭：编辑只标记 Out of date，不自动开始，继续显示旧结果，状态栏显示 `Lighting: Out of date`。开启后沿用现有机制，只排过时的阶段。
 - 原条件偏好条款由后续“只改默认值和排队范围”裁定收窄：保留现有会话内 Auto Bake，不扩展 Settings 持久合同。交付写明。不改变 Scene 持久格式或 Undo 模型。
 - 阶段物理输入身份写入现有 `.ductbake` recipe 的 `inputRevision`；完整 `sourceSceneRevision` 保持原有 Scene provenance 含义。没有阶段身份的旧 recipe 继续显示结果，但标记过时，重烘后建立阶段身份。
+- 方向光输入计算方式调整后，包含方向光的既有 recipe 会标为过时，继续显示原结果；不改持久格式、不迁移修订值，下一次正常烘焙写入当前输入身份。
 - 烘焙每帧捕获预算保持 §1.5；重定位预捕获预算按 §1.3。帧率影响在片 5 实测。
+
+### 1.8 方向性天空镜面遮挡（2026-10-23 用户批准）
+
+夹层异常亮及反射盒明暗分区已由 HDR 分量隔离定位为镜面来源；本项覆盖此前“不改反射路径”的限制。
+用户批准扩展烘焙数据、升级 DIRV、不做旧格式迁移、不新增作者调参。
+
+- 从每档第 1 轮原始捕获 alpha 判定几何可见性：`+65504` 为天空，正背面的有限几何命中均为遮挡。
+  判定先于 Dmax 钳制；远墙不能因距离矩饱和而被当成天空。颜色和 E 大小不参与判断。
+- 天空可见度使用带一圈外侧样本的网格，轴数量为 `(Nx+2, Ny+2, Nz+2)`；原 Bounds、Spacing、
+  漫反射探针数量、位置、E 与权重不变。内部样本与漫反射探针共用重定位和唯一有效位，不保存同义副本。
+  外侧样本位于边界外半个实际格距，使用同一重定位/背面分类算法，不参与 E、预览球或 Inspector 的 Probes/Invalid Probes 统计。
+- Preview 前完成原探针的两次重定位，再完成外侧样本的两次重定位及一次 64² 几何捕获，随后进入原来的两次反弹。
+  最终档仍独立重定位原探针、清零 E 并执行三次反弹；冻结几何未变，因此复用外侧几何及其位置，不重复捕获。
+  状态栏分别显示 `Placing sky samples N/M`、`Sky visibility N/M`；M 只计本次额外样本。
+  外侧捕获同样流式回读、jobs 卷积、立即释放 cube，取消和失败沿同一捕获 owner 收尾；不发布部分几何结果。
+- 每个几何样本的 RG16F tile 为 16×24：上方 16×16 存内区 14² 的距离矩，下方并排两个 8×8
+  存内区 6² 的四档方向可见度，各有独立的八面体折叠边框。roughness = 0、1/3、2/3、1 使用现有
+  GGX prefilter 同一核（256 Hammersley 样本）卷积，范围 [0,1]，运行时按方向和粗糙度插值。
+  几何 atlas 列数为 `ceil(sqrt(1.5×几何样本数))`，行数向上取整；RGBA16F probe data 采用相同 slot 布局。
+- Frame binding 3 原位承载完整几何 atlas，仍共三张 GI 纹理，最坏 local/shadowed 路径仍为
+  24 个采样纹理和 63 DWORD。体积 uniform 扩为 64 字节，增加几何 atlas 的列/行，不新增 descriptor。
+  Sponza 1,050 个漫反射探针对应 1,836 个几何样本，其中 786 个在外侧；几何 atlas 为 848×840、
+  2.717285 MiB，三张纹理合计 3.247063 MiB。最细长的合法 1×1×32,768 网格对应 294,930 个几何样本，
+  三张纹理合计约 450.52 MiB，几何图像 10,656×10,632；未突破原有 512 MiB 单文件预算或桌面 16K 图像上限。
+- E 继续使用原 8 邻居；天空可见度使用扩展网格中的 8 邻居，并采用相同的有效位、重定位、距离与法线
+  权重公式，无有效估计为 0。仅约束全局天空 prefilter 及局部反射混合里的全局剩余项，不乘到局部反射
+  cube、漫反射、直接光或 emissive 上。无体积和体积外保持既有全局环境行为。反射捕获消费最终可见度；
+  GI 捕获仍关闭间接镜面。
+- DIRV v3 保留 100 字节头、Scene/Asset 身份与事务；offset 92 改为完整几何 atlas 字节数。
+  v1/v2 需要重新烘焙；未加载结果沿现有 `Not baked` 行为处理，不自动迁移、不覆盖 Scene 作者数据。
+- 分开预滤波天空 radiance 与可见度是低频近似；不把它描述为逐像素射线遮挡或精确镜面求交。
+  现有探针空间插值与局部反射盒近似仍须由实际图像检查。
+- 验证恢复封闭房间**完整间接光**均值/最大值的天空开关差 <1%，保留漫反射和墙角门槛；
+  无遮挡均匀天空保持原能量；检验黑天空/远亮墙、方向与粗糙度、格式拒绝和发布/退休。
+  额外验证同一封闭盒的内外墙：两表面均处于作者 Bounds 内、原探针全在墙内，外墙镜面保持无遮挡对照的至少 95%，内墙小于 1%。
+  Vulkan、D3D12 都运行，并复查 Sponza 原夹层/走廊机位、真实外墙及开放空间，不以压暗整图通过验收。
 
 ## 2. 切片（每片：构建＋相关测试＋全仓 include / error-policy / clang-format 检查，然后报告；不跨片堆积）
 1. 数据与数学：
@@ -168,7 +243,7 @@
 3. 着色消费：双后端、AO 规则、indirect-only。
 3b. 漏光修正与烘焙范围拆分：§1.2 格子中心、§1.4 DDGI 权重、§1.3 重定位、DIRV v2 / probe data、§1.7。证据与停止条件见 §3.1；停在本片交付点，不开始片 4。
 4. UI：创建、Inspector、Show、probe 可视化、文档。交付前自己按 §4 验收脚本完整走一遍并截图。完成后停下，等用户做人工视觉验收。
-5. 测量与证据（§3）。
+5. 测量与证据（§3）：在 GPU 卷积提速之后执行 Release 性能验收，并查清现有 Debug 用例中 Vulkan 烘焙比 D3D12 慢约 7 倍的原因；Debug 倍率与 Release 门槛分别记录。
 
 ## 3. 测试与证据
 - 单元测试（从合同推导，不抄实现）：
@@ -199,15 +274,34 @@
 
 以下任一成立则停下报告：法线偏移修正后 F1 漫反射门槛仍不达标；sampler 问题需要改变 RHI 公共接口；Sponza 2 m 重定位后有效比例低于 70%；依赖拆分需要改变 Scene 持久格式或 Undo 模型。片 4 UI 不在本片范围。
 
-## 4. 验收脚本（你自己走，用户再走一遍）
-1. 打开 Sponza，创建 Irradiance Volume，点 Fit to Scene Bounds，确认 Probe Count = 15 × 7 × 10 = 1,050 附近。
-2. 点 Bake，观察状态栏依次出现 GI Preview → GI Final → Reflections → 完成；预览档发布后室内即变暗。
-3. 选中体积，看到 probe 小球；柱子内部的 probe 为红色；Inspector 显示 Invalid 数。
-4. 把 Spacing 改为 3，状态变为 Outdated；Auto Bake 关闭时不排队，开启时只排过时阶段。
-5. Show 中关闭 Irradiance Volumes，盒体和小球全部消失，另一个视口不受影响。
-6. Clear Baked 后两类结果都消失，Status = Not Baked，室内恢复全局 irradiance 的亮度。
-7. 再加一个体积，Bake 不可用且提示列出两个体积名；删掉其中一个后恢复可用。
-8. 保存、重开场景，烘焙结果仍在并直接生效。
+### 3.2 片 4b 正确性与能量门槛
+
+按序执行，各步未通过时停止后续步骤；第 0 步失败允许定位根因并修复，不降低门槛。
+
+1. 双后端空场景：只有均匀亮天空与 4 × 4 × 4 m、spacing 2 的体积，无几何、无太阳，完成 Preview 两轮和最终三轮。所有探针有效、重定位数为零；逐 texel 的 E 与同方向全局 irradiance 相差 < 2%。烘焙后加入 roughness=1 的白色平面，其体积路径与全局路径的 Indirect Only 读回相差 < 2%；预览球颜色读回与 E / π 相差 < 2%。修复后重跑双后端 F1、F2。
+2. Sponza：逐有效探针报告第一轮捕获的天空立体角占比 f，以及同方向 E / 全局 E 的平均值；分组为 0、(0, 0.1]、(0.1, 0.3]、> 0.3。报告重定位距离最小值、中位数、P90、最大值（m）。任一 f ≥ 0.25 的有效探针，其 E 低于全局 E 的 10% 时停止。
+3. 第 2 步通过后，落实 §1.6 的预览球、图标、Inspector 和文案。
+4. 不得为提高亮度调整曝光、强度或其他常量。
+
+## 4. 验收脚本（执行者先完整走一遍并截图，用户再验收）
+1. 打开 Sponza，创建 Irradiance Volume，点 Fit to Scene，确认 Probes 为 `1,836  17 × 9 × 12`。
+2. Auto Bake 关闭时点 Bake：状态栏依次出现 Placing probes、Irradiance preview、Irradiance、Reflections；全部 Baked 后隐藏。
+3. 选中体积：显示小球和盒体，Inspector 显示 Invalid Probes。2 m 间距下球肉眼看为小点，无效球纯红。
+4. Probe Spacing 改为 3：Irradiance 为 Out of date，状态栏同状态，不自动烘焙；点 Bake 后先处理体积，再反射。
+5. 只移动一个 Reflection Probe 后点 Bake：只出现 Reflections 阶段。
+6. Auto Bake 开启后改 Probe Spacing：自动排队，只烘过时阶段。
+7. 关闭一个视口 Show → Irradiance Volumes：该视口盒体与球消失，另一视口不变。
+8. Clear Baked：两类结果引用消失，Irradiance 为 Not baked、Invalid Probes 为 `—`，室内恢复全局 irradiance。
+9. 添加第二个体积：Bake 不可用，原因列出两个名称；删除其中一个后恢复可用。
+10. 烘焙、保存并重新打开：结果保留并直接生效。
+
+额外证据：
+- Inspector：Not baked、Baking、Baked（Invalid > 0）、超限、旋转 Warning 五张截图。
+- Sponza 中庭仰视和中庭地面 Lit 两张同机位对照：朝天探针球不是黑色，墙面不是全黑，2 m 间距下球为小点，四处图标都显示。任一项不满足不得交付。
+- 搜索产品代码、测试和文档，旧 UI 词 `Not Baked`、`Outdated`、`GI Preview`、`GI Final`、`Probe Count` 清零；本条为修订说明，保留搜索词。
+- 重建 duct_editor，运行相关测试、全仓 include/error-policy/clang-format、shader、archmap；运行 check_test_edits.py 并逐项说明已有测试修改理由。
+
+完成后停下等待用户人工视觉验收，不提交片 4/4b。
 
 ## 5. 你不能决定的事
 - 上述任何常量、档位、文案、菜单位置、Inspector 顺序。
@@ -237,7 +331,17 @@ GPU BC6H slice 6 `d9532c4e` 均已包含（两次 ancestor 检查 exit 0）。
 
 ## 9. 已知限制
 
-反射探针在盒面上按 R3a 混合合同退回全局 prefilter；盒体等于室内时，墙面镜面来自天空。影响盒与投影盒分离、镜面遮蔽另立批次。
+从几何内部、楼板/墙体夹层、地下或单面模型背面观察时，间接光与直接光阴影均为未定义结果；视觉验收只覆盖可达空间。GISkyPlaced 正常巡视无明显问题，穿墙观察到的异常按本条不修，截图与用户反馈见 [placement-check/visual-feedback.md](../../build/verification/r3-indirect-lighting/r3b/fit-padding/placement-check/visual-feedback.md)。
+
+Fit to Scene 外扩后，靠近薄墙或棱边的外层探针可能向室内漏光。upper (722,242) 实测 Tight 作者 Bounds 外探针贡献加权 E 亮度的 **48.06%**，正常巡视未见明显问题；该值是单点贡献，不是漏光率。依据为 [Fit 外扩与七机位证据](../../build/verification/r3-indirect-lighting/r3b/fit-padding/verification.md)及 [Placed 单点数据](../../build/verification/r3-indirect-lighting/r3b/fit-padding/placement-check/upper-energy.json)。统一网格的 [F1 邻居与能量取证](../../build/verification/r3-indirect-lighting/r3b/lattice-check/f1-visibility/verification.md)表明距离方差受天空距离影响，正常可见的墙外邻居也可能无法由既有 Chebyshev 权重排除；统一网格已撤回，不继续尝试其他权重。
+
+开启 GBV 的 D3D12 长流程烘焙会出现 SDK 内部内存增长（[根因报告](../../build/verification/d3d12-device-removal/README.md)、[纯 API 复现](../../build/verification/r3-indirect-lighting/r3b/slice4b/sky-visibility/native-standalone/texture_lifetime.cpp)），本候选已跑的短 GPU 测试通过，长流程问题已搁置。
+
+天空可见度是按网格插值的低频近似，屋顶细边等小于一个格子的结构可能残留亮点，见[天空修复报告与同机位对照](../../build/verification/r3-indirect-lighting/r3b/slice4b/sky-visibility/verification.md)。
+
+反射探针使用单一轴对齐盒，影响范围与淡出共用同一个盒；中庭类空间无法同时覆盖内壁又排除外侧屋面，需按 [反射探针放置规则](../reference/editor-ui/scene-tool-panels.md)折中。盒面上仍按 R3a 混合合同退回全局 prefilter，全局天空镜面按 §1.8 接受几何可见度约束。**影响盒与投影盒分离 / 镜面遮挡**列为后续批次，本批不改反射模型。
+
+片 4 第 0 项用户裁定：墙地交界蓝边按局部对照判为镜面，归入上述镜面限制；漫反射沿柱脚的阶梯状浅带判为光从帘子下方进入后形成的真实反弹，不是漏光。单像素蓝通道占比不再作为停止依据，停止定点调查并恢复片 4。完整/镜面/漫反射图及裁定来源进入片 4 交付记录。
 
 体积边界采用硬切换，不做边界淡出。探针按 §1.3 有限重定位；体积内没有有效邻居时输出黑色，
 不回退天空。其余不做项保持 §0，不能为通过漏光或性能门槛自行放宽。
@@ -260,7 +364,7 @@ Forward/runtime/residency 单元分别 61/63/46 项通过；双后端各 51 个�
 等 E 体积内外比较、黑 E 真实消费对照、原全局 shader 像素对照、BC5 normal 与 Lit/Wireframe 回归。
 三张 Vulkan Debug Sponza 图使用相同机位和 60-probe 粗网格，仅证明本片消费接线，
 不替代片 5 的 2 m 网格和性能验收。全部门禁、既有测试变更理由与初次失败修复见证据记录。
-创建/Inspector/Show 属片 4，完整场景与性能证据属片 5；片 4 未开始。
+上述为片 3 交付时的范围记录；当前片 4/4b 的可达空间视觉验收已关闭，性能证据仍属片 5。
 
 ## 10. 片 3b 历史停止与续阶段记录（2026-10-23）
 
@@ -314,7 +418,7 @@ D3D12 原 sampler 分配随重复视图/绘制增长：仅 4 种状态，首个 
 high-water=12，所有捕获帧新增 0。
 
 E 已完成：GI/反射输入分离并把阶段输入身份写入既有 recipe；Auto Bake 会话默认关闭，
-编辑只标记 Outdated 并保留旧结果，开启后只排过时阶段；手动 Bake 在全部新鲜时全部重烘。
+编辑只标记 Out of date 并保留旧结果，开启后只排过时阶段；手动 Bake 在全部新鲜时全部重烘。
 真实项目发布、保存重开、仅反射重烘沿用已采用 GI、Clear/Undo 与取消/失败保留路径均已验证。
 Scene 持久格式、Undo 模型、Settings 与菜单位置未改变。
 

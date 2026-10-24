@@ -173,6 +173,8 @@ E/radiance 使用当前渲染线性 RGB 能量标度，不在没有物理灯光�
    这里不预授权残差算法；必须有独立定义并证明未重复计入，才允许实现。
 2. **Specular**：盒形局部反射覆盖时替代全局 prefilter；体积边缘只作同域归一化过渡，
    总权重包含全局剩余项且和为 1。重叠规则和最多两个局部probe的归一混合见D02及§6.2。
+   2026-10-23 用户批准：已烘焙体积内的全局天空镜面及其剩余项受方向性几何可见度约束；
+   局部反射 cube 不重复乘天空遮挡。数据、GGX 卷积与 DIRV v3 见 [R3b §1.8](batch-r3b-irradiance-probes-spec.md#18-方向性天空镜面遮挡2026-10-23-用户批准)。
 3. **AO**：只衰减 indirect，不压暗 CSM direct 或 emissive。材质 AO 与屏幕 AO 有重叠尺度时，
    采用 `min` 而非直接连乘（第二AO producer实际加入时实现）；独立 specular occlusion 由 roughness/方向信息推导，不默认
    把 diffuse AO 等量乘到所有镜面。以上为第二producer加入时的目标；R3a的global基准仍保持现有

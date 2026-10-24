@@ -118,9 +118,9 @@ Compressonator Core 也是全格式备选，但没有固定 baseline port；bc7e
 ### 3.1 渐进预览、BC6H 发布与 ≤10 s
 
 **推荐分开工作格式和发布格式：**capture / GGX 各完整渐进快照保持线性 RGBA16F，只在最终完整结果发布时编码一次 BC6H。
-现有 `LightingBake::StartFilter` 和 `ProjectAssets::PublishReflectionBake → SubmitWrite` 已分别掌握 CPU 工作与后台发布，
+现有 `LightingBake::StartFilter` 和 `ProjectAssets::PublishLightingBake → SubmitWrite` 已分别掌握 CPU 工作与后台发布，
 不需要新建编码线程池或发布 Manager。出处：`editor-app/app/product/editor_lighting_bake.cpp:238–271,600–615`；
-`editor-app/app/product/editor_reflection_bake_assets.cpp:69–108`。
+`editor-app/app/product/editor_lighting_assets.cpp:201–247`。
 
 | 方案 | 代价 / 结论 |
 |---|---|
@@ -216,7 +216,7 @@ BC1/3/7 的 UNorm/sRGB 是不同枚举；BC5 不设 sRGB；BC6H UF16/SF16 不混
 
 这意味着旧项目必须完成一次重 cook 后再用新 loader；不是“旧文件无需操作仍可读”。BRDF LUT 即使保持 RG16F，
 若 DTEX 统一升版，也要由现有生成器重写新 header；UI PNG 不涉及这个版本变化。
-发布真实入口为 `editor-app/app/product/editor_reflection_bake_assets.cpp:69–108`、`tools/asset_database/reflection_bake_package.cpp:243–280`；
+发布真实入口为 `editor-app/app/product/editor_lighting_assets.cpp:201–247`、`tools/asset_database/reflection_bake_package.cpp:243–280`；
 现有 DTEX 版本拒绝已有明确 regenerate 诊断（`engine/resource/resource_types/texture_resource.cpp:247–252`）。
 
 ### 3.5 kiara 预计容量与 D08

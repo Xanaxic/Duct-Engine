@@ -150,19 +150,21 @@
   盒子与世界轴对齐，旋转不改变盒子朝向；在非均匀缩放的父级下旋转会改变各轴边长。
   父级和负缩放生效。capture=中心+世界轴米制 Capture Offset，不旋转或缩放 offset。
   世界边长必须有限且正、capture 在盒内（含边界）、Blend Distance 有限且非负。
+  影响盒应越过地面与外墙至少 Blend Distance。
+  影响盒不应包含能直接看到天空的外表面，否则这些表面的天空镜面会被盒内捕获结果替代。
 - Inspector `Reflection Probe` 第一行为只读 `Reflection` 状态，其后仅自动行 `Capture Offset`、
   `Priority`、`Blend Distance`（m，下限0）。资产字段保持普通反射属性以便持久化、引用扫描、clone；
   projector 按组件类型+字段名隐去 bake-owned reference，不改变 Hidden 的读写合同。
   只有 `Bake Lighting` 命令直接写关联；Duplicate/Paste 清空该派生引用，Play clone 保留已发布引用。
 - Hierarchy 行和 Inspector 身份图标按组件选择：DirectionalLight 优先用 `EditorLight`，
-  其次 ReflectionProbe 用维护者提供的 `EditorReflectionProbe` SVG，其余用 `EditorObject`；
+  其次 ReflectionProbe 用 `EditorReflectionProbe`，IrradianceVolume 用 `EditorIrradianceVolume`，其余用 `EditorObject`；
   重命名不改变图标。探针采用维护者于 2026-10-20 批准的实心球＋负形高光设计，
   Hierarchy、Inspector 共用 `icon-editor-reflection-probe-48-filled.svg`；视口只画球，方向光图形保持不变。
 - 反射探针在视口中只使用球标记，不画 `EditorReflectionProbe` 图标。球心为 capture 点，
   世界半径固定 0.25 m，不受实体缩放或选中/悬停影响，不限选中或 K=8 局部采样候选。
 - `View → Show → Reflection Probes`（`duct.command.view.show.reflection_probes`）默认开启，
   按活动 viewport slot 保存会话状态；布局切换保留，不写场景/工作区，不产生撤销或 dirty。
-  Icons 只控制方向光图标，不影响探针。关闭 Reflection Probes 后探针不可见、不可在视口拾取，
+  Icons 控制方向光和 Irradiance Volume 实体图标，不影响反射球。关闭 Reflection Probes 后探针不可见、不可在视口拾取，
   仍可从 Hierarchy 选择；选中外/内框不受这两个开关影响。
 - 有 Ready 数据时，球直接采样自身 cubemap 的 LOD 0；烘焙中优先使用 PreviewForFrame 的完整快照，
   否则使用已发布结果。不加直接光、阴影、底色、视差校正、混合或高亮环。
@@ -197,9 +199,10 @@
   Forward 的独立 `Reflection probe previews` GPU pass 在 GPU Hotspots 单独成行。
   Release editor 在 Profiler 页测 8 个已烘焙、可见且未遮挡的球，Icons 固定关；该 pass GPU 时间
   ≤0.5 ms，并报告 Reflection Probes 开/关帧时间，不新增测量设施。
-- DomainSession 持有 LightingBake。Auto Bake 默认开启、会话内保存；作者编辑/Undo/Redo/相关热重载标过期，
+- DomainSession 持有 LightingBake。Auto Bake 默认关闭、会话内保存；作者编辑/Undo/Redo/相关热重载标过期，
   手势结束才冻结并排队。选择、相机、切页不触发；开场景不自动烘焙。关闭 Auto Bake 后只标过期。
   无探针或全部无效不发任务，无效原因按实体记录，其余探针继续；坏资产按原错误合同报告。
+- 方向光的烘焙输入为世界空间方向、颜色、强度、捕获使用的 Ambient Strength 与阴影参数。平移、缩放及绕光轴旋转不使 GI/反射过时；改变方向使两者过时。仅输入修订的方向分量采用 `1e-5` 精度，实际渲染方向不量化；此精度内的细微变化不要求过时。输入计算方式调整后，既有含方向光 recipe 显示旧结果并标过时，不迁移持久数据。
 - 最终最新档自动发布已关联探针，引用不变、Scene 不自动保存；未关联探针自动烘焙仅内存预览。
   Bake 设置保存意图：最新最终档直接用，正在烘焙不重启，否则立即请求（不受 Auto Bake 开关限制）。
   新目标物理路径为 `<SceneDir>/<SceneStem>_Lighting/Reflection Probe <SceneAssetId>_<ProbeId>.ductbake`，
@@ -217,7 +220,7 @@
   空闲目录中没有对应有效 Scene 为 `Scene is not registered in this project`；Play 为 `Stop Play first`。
   已接受的持久烘焙请求等待身份采用后才捕获，采用失败直接结束；未关联探针的自动内存预览仍可运行。
   满足上述身份条件时，烘焙进行中仍可用。Cancel Bake 没任务时为 `No bake running`；Auto Bake 有活动 Scene 文档时可用。
-- Clear Baked 以一次可撤销场景编辑 `Clear Baked Lighting` 清空当前场景所有 ReflectionProbe 的 reflection 引用，
+- Clear Baked 以一次可撤销场景编辑 `Clear Baked Lighting` 清空当前场景所有 ReflectionProbe 的 reflection 与 IrradianceVolume 的 irradiance 引用，
   同时撤掉内存预览，状态为 `Not baked`；不删除或重写任何 `.ductbake` 资产文件，不自动保存场景。
   Undo 恢复引用并重新使用原已发布结果，Redo 再次清空；清除及其 Undo/Redo 与 Bake 关联一样不算烘焙输入，
   Auto Bake 开启也不因此排队。Play/Simulate 中禁用原因为 `Stop Play first`，烘焙进行中为 `Cancel the bake first`，
@@ -234,9 +237,62 @@
   自动完成/取消/过期安静。视口不加烘焙信息。
 - Play/Simulate 不取消作者烘焙，Play world 只消费已发布数据，期间标记隐藏、Bake 禁用。
 
+## Scene Irradiance Volume 编辑
+
+- `Create → Environment → Irradiance Volume` 与 Reflection Probe 同组，在世界原点创建根实体，
+  自动选中并按 Frame Selected 取景；名称沿用 `.001` 去重，默认 Scale=(10,4,10) m，Probe Spacing=2 m。
+  创建与 Fit 都使用现有场景命令/Undo，不新增持久格式。
+- Transform 决定世界轴对齐盒；世界位置和各列长度分别确定中心与边长，父级和负缩放生效。
+  旋转不改变盒的轴向。Probe Spacing 范围为 0.25–8 m，数量采用格子中心规则，上限 32,768。
+- Inspector 段顺序与 Reflection Probe 一致：`Irradiance Volume` 在前，`Transform` 在后。
+  bake-owned 资产引用不显示为作者字段。只消费现有行/NumberField/Button/只读文字 recipe，
+  标签和值之间使用贯穿内容区的连续分割线。体积段顺序为：
+  1. `Irradiance`：与 `Reflection` 同位置、同样式的只读状态。状态为 `Not baked`、`Out of date`、
+     `Not saved`、`Baked`；活动追加 ` · Queued`、` · Baking 640/1,050`、` · Saving`、
+     ` · Cancelled` 或 ` · Failed`。这里不显示 Preview、Final 或 Bounce。
+  2. `Probe Spacing`：现有米制 NumberField，默认 2，范围 0.25–8。
+  3. `Probes`：主文字为 `1,050`，Muted 辅文为 `  15 × 7 × 10`；不显示等式。
+     超限时标签和值都为 Error 色，值为 `40,000 · Limit 32,768`。
+  4. `Invalid Probes`：始终显示。已有结果时为 `79` 加 Muted `  7.5%`；比例使用该烘焙结果的
+     探针总数，不使用已编辑的新网格。无效数为零显示 `0`，无结果显示 Muted `—`。
+  5. `Bounds`：值列左对齐、自身宽度的 Secondary 按钮 `Fit to Scene`，将位置/缩放设为当前
+     可渲染物的世界 AABB 每侧外扩一个当前 Probe Spacing，进入一次 Undo；不撑满行，不占用标签列。
+     后续改变 Spacing 不自动重新外扩；没有可渲染物时保持现有行为。
+     手动框选时，朝外的表面与 Bounds 之间至少留一个 Probe Spacing，否则这些表面会从室内探针插值；
+     贴合密闭室内的体积可以不留。
+  6. 有旋转时在段末显示无标签 Warning 行：`EditorWarning` 图标加
+     `Rotation ignored. The volume is always axis-aligned.`。复用并扩展现有 Warning 文字行。
+- Hierarchy、Inspector 身份标题、视口实体图标、Asset Browser 的 Baked Irradiance 结果使用
+  `EditorIrradianceVolume`，源文件为 `icon-editor-irradiance-volume-48-filled.svg`。
+  图形为方框内 3 × 3 实心圆点，沿用现有 tint。视口实体图标跟随 Show → Icons，隐藏不画/不命中，
+  锁定仍画但不可从视口拾取。创建菜单与 Reflection Probe 一致，现有条目都不带图标。
+- `View → Show → Irradiance Volumes` 位于 Reflection Probes 之后，每视口独立、默认开启，
+  仅保存会话内存状态。关闭时只隐藏该视口的体积盒和探针球，实体图标仍由 Icons 控制。
+  - 未选中不画盒体或探针球；选中时画盒体 12 棱，沿用 Reflection Probe 选中外框的
+    1 logical px Accent、投影和裁剪规则。有结果时增加全部探针球，位置采用实际重定位结果；
+    无结果时只有盒体。Show → Irradiance Volumes 同时控制该视口的盒体和探针球。
+  有效球按球面法线采样自身 E 并除以 π，无效球纯红，二者半径均为
+  `clamp(0.05 × 最小轴间距, 0.05 m, 0.2 m)`。球不受光、不参与光照计算，
+  写入 tonemap 前线性 HDR scene color，随场景曝光/tonemap，深度测试并写深度。
+- Scene → Lighting 保留 Bake、Cancel Bake、Auto Bake、Clear Baked 的菜单位置和名称。
+  先放置探针，再完成 Preview 的两次反弹与最终结果的三次反弹，最后烘焙反射，只处理过时阶段。
+  状态栏依次使用 `Lighting: Placing probes 300/1,050`、
+    `Lighting: Placing sky samples 300/786`、`Lighting: Sky visibility 300/786`（额外外侧几何样本）、
+  `Lighting: Irradiance preview · Bounce 1/2 · 640/1,050`、
+  `Lighting: Irradiance · Bounce 2/3 · 640/1,050`、`Lighting: Reflections 5/8`。
+  空闲显示聚合后的最差状态 `Lighting: Not baked` / `Lighting: Out of date` / `Lighting: Not saved`，
+  全部 Baked 后隐藏。所有数量带千位分隔符。
+- Auto Bake 默认关闭；开启后在手势结束时排队，不因选择、相机或 Clear Baked 重烘。
+  多体积禁用原因固定为 `Only one irradiance volume is supported: <name>, <name>`。
+  Clear Baked 以一次撤销操作清除两类结果引用与内存预览，不删除资产；状态回到 `Not baked`，
+  Invalid Probes 为 `—`。保存并重新打开场景会重新采用已关联结果。
+- 烘焙资产按 recipe 的真实 kind、来源 Scene 与实体身份显示为 **Baked Irradiance**，使用实体名称，
+  与 Baked Reflection 共用 Scene 分组、实时改名与 Undo 展示。两类 `.ductbake` 不按扩展名互相猜测。
+  原实体已删除或来源 Scene 不存在的结果保留缺失诊断，不自动删资产。
+
 ## 视口 Show
 
-Grid、Icons、Reflection Probes、Bounds 均为每视口的内存设置，不持久化，不改变场景保存状态。
+Grid、Icons、Reflection Probes、Irradiance Volumes、Bounds 均为每视口的内存设置，不持久化，不改变场景保存状态。
 Grid 默认开，控制解析网格；Bounds 默认关，仅为选中且未隐藏的 MeshRenderer 各画一个世界轴对齐包围盒，
 不合并子级、不改变探针外框/内框。Bounds 用 TextPrimary、与探针框相同的线宽，Canvas 最上层无深度遮挡。
 Play 输出无网格和 Bounds；Profiler 中 Grid/Reflection Probes 控制 slot 0，Icons/Bounds 禁用并提示 `Not available in Profiler`。

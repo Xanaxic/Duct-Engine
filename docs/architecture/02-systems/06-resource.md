@@ -69,7 +69,7 @@ resource handles. The existing nine IDs remain byte-identical, without a schema 
 `RegisterReflectionProbeAssetKind` for `reflection_probe` / `.ductreflection`, displayed as
 **Baked Reflection** in asset UI (the Scene component remains Reflection Probe).
 `RegisterIrradianceVolumeAssetKind` registers `irradiance_volume` / `.ductirradiance` as
-**Baked Irradiance Volume**, without an imported-slot prefix. `DefaultAssetKinds`
+**Baked Irradiance**, without an imported-slot prefix. `DefaultAssetKinds`
 composes and freezes these registrations before its first read and exposes only a const catalog.
 Explicit compositions freeze their own registry and pass it through manifest parse/write,
 validation and mount. Existing callers use the frozen default without an extra startup step.
@@ -121,20 +121,23 @@ from that format. CPU/in-memory progressive snapshots use RGBA16F, final GPU-enc
 use BC6H. DRFL1 fails with SchemaVersionMismatch and an explicit regeneration message; no old
 reader or converter is retained.
 
-`.ductirradiance` uses DIRV v2, with a 100-byte little-endian header: magic/version at 0/4,
+`.ductirradiance` uses DIRV v3, with a 100-byte little-endian header: magic/version at 0/4,
 volume SceneEntityId at 8/16, world AABB min/max at 24/36, axis counts at 48/52/56,
 Dmax (meters) at 60, source Scene AssetId at 64/72, revision length/source-asset count at 80/84,
-and irradiance/distance/probe-data byte counts at 88/92/96. Payload order is revision text, source
-AssetIds, irradiance atlas, distance atlas, probe data. RGBA16F irradiance has alpha fixed to 1;
-RG16F stores normalized distance moments. One RGBA16F probe-data texel per tile slot stores
-relocation in meters (xyz) and the sole binary validity value (w). There are no mips or compression
-fields. A near-square tile grid uses
-`ceil(sqrt(probeCount))` columns and enough rows, including unused slots. Tiles are 8×8 and
-16×16 with one folded octahedral border texel. Counts are x-major; each axis has
+and irradiance/geometry/probe-data byte counts at 88/92/96. Payload order is revision text, source
+AssetIds, irradiance atlas, geometry atlas, probe data. RGBA16F irradiance has alpha fixed to 1.
+The RG16F geometry atlas covers `(Nx+2, Ny+2, Nz+2)` sky samples, including one outer cell on
+every side. Each 16x24 tile contains 16x16 normalized distance moments and two side-by-side 8x8
+visibility tiles for roughness (0, 1/3) and (2/3, 1). Visibility is derived from geometric sky hits, not
+radiance. Each square tile has a folded octahedral border. One RGBA16F probe-data texel per geometry
+slot stores relocation in meters (xyz) and binary validity (w); interior samples are shared with E.
+The irradiance layout uses `ceil(sqrt(probeCount))` columns, while geometry uses
+`ceil(sqrt(1.5*skySampleCount))`; both include unused slots. Irradiance tiles remain 8x8.
+There are no mips or compression fields. Counts are x-major; each axis has
 max(1, ceil(extent/spacing)) probes at cell centers and must total at most 32768. Actual spacing
 is extent/count; Dmax equals 1.5 times that cell diagonal. The loader validates
 header lengths, grid and atlas sizes before copying payload, then finite FP16 values, binary
-validity, energy alpha and normalized moments. v1 and other unsupported versions require
+validity, energy alpha and geometry channels in [0,1]. v1/v2 and other unsupported versions require
 regeneration, without migration. Immutable
 `IrradianceVolumeData` follows the existing shared baked-data ownership model; registration
 and the default LoadQueue loader are present. GPU residency uploads all three textures in one

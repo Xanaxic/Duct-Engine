@@ -204,7 +204,7 @@ SaveMetadata:
   playerName: string          // 玩家角色名称
   playerLevel: uint32         // 玩家等级（若有）
   isCorrupted: bool           // 是否检测到损坏
-  isOutdated: bool            // 需要版本迁移
+  needsMigration: bool        // 需要版本迁移
   isEncrypted: bool           // 是否加密
   modList: string[]           // 存档时的 Mod 列表
   tags: string[]              // 用户自定义标签（如 "Boss战前"、"100%收集"）
@@ -905,7 +905,7 @@ ValidationError (阻断加载):
   DependencyMissing          // 存档依赖的 Mod/资源缺失
 
 ValidationWarning (可继续但提示):
-  SchemaVersionOutdated      // 需要迁移（可自动处理）
+  SchemaMigrationRequired    // 需要迁移（可自动处理）
   ModListChanged             // Mod 列表与存档时不同
   LevelFileMissing           // 关卡文件不存在（可能被删除）
   ThumbnailMissing           // 缩略图丢失（不影响游戏）
