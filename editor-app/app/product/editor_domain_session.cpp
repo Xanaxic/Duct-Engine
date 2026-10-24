@@ -1102,6 +1102,46 @@ auto DomainSession::ReflectionProbePreviews(std::size_t slot)
     return Result<std::vector<core::SceneEntityId>>::Ok(std::move(result));
 }
 
+auto DomainSession::VolumeBounds(std::size_t slot) const -> std::vector<math::AABB> {
+    std::vector<math::AABB> bounds;
+    const auto& viewport = impl_->viewportController;
+    if (impl_->playMode != PlayMode::Edit || viewport.PrimaryOnly() ||
+        !viewport.VolumeBoundsVisible(slot))
+        return bounds;
+    const auto& world = impl_->sceneWorld->GetWorld();
+    for (const auto id : impl_->sceneEdit->SelectedSceneIds()) {
+        if (impl_->sceneEdit->HiddenSceneIds().contains(id))
+            continue;
+        const auto entity = impl_->sceneWorld->FindBySceneId(id);
+        if (!entity)
+            continue;
+        const auto* transform = world.TryGetComponent<scene::LocalToWorld>(*entity);
+        if (!transform)
+            continue;
+        if (viewport.IrradianceVolumesVisible(slot)) {
+            const auto* volume = world.TryGetComponent<scene::IrradianceVolume>(*entity);
+            if (volume) {
+                const auto grid = scene::ComputeIrradianceGrid(*volume, *transform);
+                if (grid.IsOk())
+                    bounds.push_back(grid.Unwrap().bounds);
+            }
+        }
+        const auto* probe = world.TryGetComponent<scene::ReflectionProbe>(*entity);
+        if (!probe)
+            continue;
+        const auto volume = scene::ComputeReflectionProbeVolume(*probe, *transform);
+        if (volume.invalid != scene::ReflectionProbeInvalidReason::None)
+            continue;
+        bounds.push_back(volume.bounds);
+        const math::float3 inset{probe->blendDistance, probe->blendDistance, probe->blendDistance};
+        const auto lo = volume.bounds.min + inset;
+        const auto hi = volume.bounds.max - inset;
+        if (probe->blendDistance > 0 && lo.x < hi.x && lo.y < hi.y && lo.z < hi.z)
+            bounds.push_back({lo, hi});
+    }
+    return bounds;
+}
+
 auto DomainSession::Reflection() noexcept -> editor_framework::ReflectionContext* {
     return impl_ && impl_->reflection ? &*impl_->reflection : nullptr;
 }

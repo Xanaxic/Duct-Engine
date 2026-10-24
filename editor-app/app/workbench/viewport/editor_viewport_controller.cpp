@@ -45,6 +45,15 @@ void ViewportController::SetBoundsVisible(std::size_t slot, bool visible) noexce
     views_[slot].boundsVisible = visible;
 }
 
+auto ViewportController::VolumeBoundsVisible(std::size_t slot) const noexcept -> bool {
+    DUCT_ASSERT(slot < views_.size(), "Viewport volume bounds slot must exist");
+    return views_[slot].volumeBoundsVisible;
+}
+void ViewportController::SetVolumeBoundsVisible(std::size_t slot, bool visible) noexcept {
+    DUCT_ASSERT(slot < views_.size(), "Viewport volume bounds slot must exist");
+    views_[slot].volumeBoundsVisible = visible;
+}
+
 auto ViewportController::IconsVisible(std::size_t slot) const noexcept -> bool {
     DUCT_ASSERT(slot < views_.size(), "Viewport icon slot must exist");
     return views_[slot].iconsVisible;
@@ -62,6 +71,15 @@ auto ViewportController::ReflectionProbesVisible(std::size_t slot) const noexcep
 void ViewportController::SetReflectionProbesVisible(std::size_t slot, bool visible) noexcept {
     DUCT_ASSERT(slot < views_.size(), "Viewport preview slot must exist");
     views_[slot].reflectionProbesVisible = visible;
+}
+
+auto ViewportController::IrradianceVolumesVisible(std::size_t slot) const noexcept -> bool {
+    DUCT_ASSERT(slot < views_.size(), "Viewport preview slot must exist");
+    return views_[slot].irradianceVolumesVisible;
+}
+void ViewportController::SetIrradianceVolumesVisible(std::size_t slot, bool visible) noexcept {
+    DUCT_ASSERT(slot < views_.size(), "Viewport preview slot must exist");
+    views_[slot].irradianceVolumesVisible = visible;
 }
 
 auto ValidateViewportWorkspaceState(const ViewportWorkspaceState& state) -> Result<void> {

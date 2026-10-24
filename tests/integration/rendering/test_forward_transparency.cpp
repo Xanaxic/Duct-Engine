@@ -28,6 +28,7 @@
 #include "engine/core/math/color.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/packing.h"
+#include "engine/core/math/projection.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 #include "engine/core/math/vec4.h"
@@ -36,6 +37,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
+#include "engine/rendering/overlays/box_outline_overlay.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
@@ -5073,6 +5075,135 @@ TEST_F(ForwardLocalReflections, OneDrawCrossesTwoBoxesAndOutsideReturnsGlobalWit
     EXPECT_EQ(diagnostics.reflectionProbes[0].limit, 8U);
     EXPECT_EQ(diagnostics.reflectionProbes[0].specularSources,
               duct::render::IndirectLightingSource::GlobalAndLocalReflection);
+}
+
+TEST_F(ForwardLocalReflections, BoxOutlinesDistinguishVisibleAndOccludedEdgesWithRotatedCameras) {
+    ASSERT_TRUE(PrepareLocal(.5F, DUCT_SHADER_DIR, 1, false, true, true).IsOk());
+    auto& device = *setup_->context.device;
+    auto pass = duct::render_overlays::BoxOutlinePass::Create(device, *scene_->shaderLibrary);
+    ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
+    ASSERT_TRUE(
+        scene_->runtime
+            ->ConfigureOverlayPasses(
+                {.passes = {{.id = "volume_bounds",
+                             .phases = {duct::render::OverlayPhase::ViewportColorAfterTonemap},
+                             .readsSceneDepth = true,
+                             .writesSceneColor = false,
+                             .writesViewportColor = true,
+                             .pass = pass.Unwrap()}}})
+            .IsOk());
+    auto evidence = duct::tests::rendering::GpuFailureEvidence::Create("volume-box");
+    ASSERT_TRUE(evidence.IsOk());
+    ASSERT_TRUE(evidence.Unwrap().MarkCaptureStarted().IsOk());
+    for (std::size_t index = 0; const auto eye : {float3{0, 0, 5}, float3{1.1F, .6F, 5}}) {
+        SCOPED_TRACE(index);
+        auto camera = MakeExternalCameraView().Unwrap();
+        camera.cameraPosition = eye;
+        camera.viewMatrix = float4x4::TryLookAt(eye, {.2F, .1F, 0}, {0, 1, 0}).Unwrap();
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        auto capture = [&](std::string_view name) {
+            const std::vector<duct::render_runtime::ViewRequest> views{
+                {.outputId = {"forward_transparency.viewport"},
+                 .camera = duct::render_runtime::ViewExternalCamera{camera},
+                 .extent = {kCaptureWidth, kCaptureHeight}}};
+            auto image = RenderAndReadViewport(
+                *setup_->context.platform, device, setup_->context.primaryPresentationTarget,
+                *scene_->runtime, *scene_->lifecycle, camera, {}, views);
+            if (image.IsOk())
+                EXPECT_TRUE(evidence.Unwrap()
+                                .WriteRgba8Ppm(
+                                    std::filesystem::path("actual") /
+                                        (std::to_string(index) + "-" + std::string(name) + ".ppm"),
+                                    image.Unwrap().width, image.Unwrap().height,
+                                    image.Unwrap().pixels)
+                                .IsOk());
+            return image;
+        };
+        ASSERT_TRUE(pass.Unwrap()->SetConfigs({}).IsOk());
+        auto baseline = capture("baseline");
+        ASSERT_TRUE(baseline.IsOk()) << baseline.GetError().Message();
+        std::array configs{duct::render_overlays::BoxOutlineViewConfig{
+            {"forward_transparency.viewport"},
+            {{.visibleColor = {1, 0, 1, .4F},
+              .occludedColor = {.6F, .2F, .6F, .1F},
+              .bounds = {{-.5F, .1F, -.6F}, {.1F, .55F, -.4F}}}}}};
+        ASSERT_TRUE(pass.Unwrap()->SetConfigs(configs).IsOk());
+        auto behind = capture("behind");
+        ASSERT_TRUE(behind.IsOk()) << behind.GetError().Message();
+        const auto signal = [&](const ViewportReadback& image) {
+            std::uint64_t total = 0;
+            for (std::size_t pixel = 0; pixel < image.pixels.size(); pixel += 4)
+                for (std::size_t channel = 0; channel < 3; ++channel)
+                    total += static_cast<std::uint64_t>(
+                        std::abs(std::to_integer<int>(image.pixels[pixel + channel]) -
+                                 std::to_integer<int>(baseline.Unwrap().pixels[pixel + channel])));
+            return total;
+        };
+        EXPECT_GT(signal(behind.Unwrap()), 0U) << "Occluded edges must remain faintly visible";
+        const duct::math::AABB frontBounds{{-.5F, .1F, .4F}, {.1F, .55F, .6F}};
+        configs.front().boxes.front().bounds = frontBounds;
+        ASSERT_TRUE(pass.Unwrap()->SetConfigs(configs).IsOk());
+        auto front = capture("front");
+        ASSERT_TRUE(front.IsOk());
+        float minX = kCaptureWidth, minY = kCaptureHeight, maxX = 0, maxY = 0;
+        for (unsigned corner = 0; corner < 8; ++corner) {
+            const float3 point{corner & 1 ? frontBounds.max.x : frontBounds.min.x,
+                               corner & 2 ? frontBounds.max.y : frontBounds.min.y,
+                               corner & 4 ? frontBounds.max.z : frontBounds.min.z};
+            const auto screen =
+                duct::math::TryProjectWorldToScreen(point, camera.viewProjectionMatrix,
+                                                    kCaptureWidth, kCaptureHeight)
+                    .Unwrap();
+            minX = (std::min)(minX, screen.x);
+            minY = (std::min)(minY, screen.y);
+            maxX = (std::max)(maxX, screen.x);
+            maxY = (std::max)(maxY, screen.y);
+        }
+        std::size_t changed = 0;
+        for (std::size_t pixel = 0; pixel < front.Unwrap().pixels.size(); pixel += 4)
+            if (!std::equal(front.Unwrap().pixels.begin() + pixel,
+                            front.Unwrap().pixels.begin() + pixel + 4,
+                            baseline.Unwrap().pixels.begin() + pixel)) {
+                ++changed;
+                const float x = static_cast<float>((pixel / 4) % kCaptureWidth);
+                const float y = static_cast<float>((pixel / 4) / kCaptureWidth);
+                EXPECT_GE(x, minX - 2);
+                EXPECT_LE(x, maxX + 2);
+                EXPECT_GE(y, minY - 2);
+                EXPECT_LE(y, maxY + 2);
+            }
+        EXPECT_GT(changed, 40U) << "The same box in front of the quad must remain visible";
+        EXPECT_LT(signal(behind.Unwrap()), signal(front.Unwrap()) * .6)
+            << "Occluded edges must be substantially weaker than visible edges";
+        configs.front().boxes.front().bounds = {{-1, .1F, -.6F}, {-.4F, .55F, -.4F}};
+        ASSERT_TRUE(pass.Unwrap()->SetConfigs(configs).IsOk());
+        auto partial = capture("partial");
+        ASSERT_TRUE(partial.IsOk());
+        std::size_t visiblePixels = 0, occludedPixels = 0;
+        for (std::size_t pixel = 0; pixel < partial.Unwrap().pixels.size(); pixel += 4) {
+            const int red = std::to_integer<int>(partial.Unwrap().pixels[pixel]);
+            const int baseRed = std::to_integer<int>(baseline.Unwrap().pixels[pixel]);
+            if (red == baseRed)
+                continue;
+            const int baseBlue = std::to_integer<int>(baseline.Unwrap().pixels[pixel + 2]);
+            if (baseBlue > 20) {
+                ++occludedPixels;
+                EXPECT_LT(red - baseRed, 60) << "The wall-covered portion must use the faint layer";
+            } else {
+                ++visiblePixels;
+                EXPECT_GT(red - baseRed, 60) << "The exposed portion must use the visible layer";
+            }
+        }
+        EXPECT_GT(visiblePixels, 5U);
+        EXPECT_GT(occludedPixels, 5U);
+        ASSERT_TRUE(pass.Unwrap()->SetConfigs({}).IsOk());
+        auto cleared = capture("cleared");
+        ASSERT_TRUE(cleared.IsOk());
+        EXPECT_EQ(cleared.Unwrap().pixels, baseline.Unwrap().pixels);
+        ++index;
+    }
+    ASSERT_TRUE(evidence.Unwrap().MarkEvidenceReady().IsOk());
+    ASSERT_TRUE(evidence.Unwrap().MarkCompleted().IsOk());
 }
 
 TEST_F(ForwardLocalReflections, PreviewSphereSamplesItsOwnCubeAndNeverEntersReflectionCapture) {

@@ -362,7 +362,12 @@ AnalyticGridPass owns grid configuration, including
 the XZ/XY/ZY axis plane and offset, keyed by OutputId. SetConfigs validates and replaces the whole
 table, removing omitted views; Build selects it with OverlayFrameContext.expectedIdentity.outputId
 and rejects missing configuration. Grid types and configuration remain in render_overlays, outside the
-view request and generic rendering contracts. Selection input bindings distinguish (frameSlot,
+view request and generic rendering contracts. BoxOutlinePass likewise receives per-output world AABBs
+from the editor; it draws display-referred wire boxes after tonemap using read-only SceneDepth
+(LessOrEqual for visible edges, Greater for faint occluded edges; neither writes depth).
+Both layers use the same geometry and pixel width. Omitted outputs draw nothing. The editor owns
+selection, hidden-entity and per-view Show filtering; the render pass does not borrow ECS or UI state.
+Selection input bindings distinguish (frameSlot,
 viewIndex). Any view capture/build failure aborts the whole frame before submission. Views may select
 different explicitly attached worlds and ECS/external camera sources in the same frame. CPU source
 systems and storage belong to each WorldId; Forward consumes published frame values and asset handles

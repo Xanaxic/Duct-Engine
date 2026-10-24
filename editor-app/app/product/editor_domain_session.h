@@ -3,6 +3,7 @@
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
 #include "engine/core/error/result.h"
+#include "engine/core/math/geometry.h"
 #include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/ui/editor_framework/editor_viewport_camera_tuning.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
@@ -11,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace duct::app {
 struct EngineContext;
@@ -140,6 +142,8 @@ class DomainSession final {
     [[nodiscard]] auto ClearBakedLighting() -> Result<void>;
     [[nodiscard]] auto ReflectionProbePreviews(std::size_t slot)
         -> Result<std::vector<core::SceneEntityId>>;
+    // Selected, visible GI/reflection boxes in the active semantic frame.
+    [[nodiscard]] auto VolumeBounds(std::size_t slot) const -> std::vector<math::AABB>;
 
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::ReflectionContext*;
     [[nodiscard]] auto Reflection() const noexcept -> const editor_framework::ReflectionContext*;

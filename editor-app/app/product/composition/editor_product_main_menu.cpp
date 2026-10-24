@@ -112,10 +112,14 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
                 item.checked = model.viewportGrid;
             if (item.id == "duct.command.view.show.bounds")
                 item.checked = model.viewportBounds;
+            if (item.id == "duct.command.view.show.volume_bounds")
+                item.checked = model.volumeBounds;
             if (item.id == "duct.command.view.show.icons")
                 item.checked = model.viewportIcons;
             if (item.id == "duct.command.view.show.reflection_probes")
                 item.checked = model.reflectionProbes;
+            if (item.id == "duct.command.view.show.irradiance_volumes")
+                item.checked = model.irradianceVolumes;
             if (item.id == "duct.command.scene.lighting.auto")
                 item.checked = model.autoBake;
         }

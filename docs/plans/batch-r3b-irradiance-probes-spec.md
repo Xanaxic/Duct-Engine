@@ -138,8 +138,10 @@
   4. `Status`：只读，取值 `Not Baked` / `Baking · Preview 1/2` / `Baking · Final 2/3` / `Baked` / `Outdated`。已烘焙时追加 ` · Invalid 37`。
   5. 旋转非单位时显示一行警告：`Rotation is ignored; the volume is always axis-aligned.`
 - Show 菜单：新增 `Irradiance Volumes`，放在 `Reflection Probes` 之后，每视口内存设置，默认开。同步更新 scene-tool-panels.md 中的 Show 描述句。
-  - 未选中：只画盒体线框，样式同 Reflection Probe 盒体。
+  - 未选中：不画盒体线框。
   - 选中：盒体＋全部 probe 小球。有效 probe 的球面按球面法线方向采样该 probe 的 E 着色；无效 probe 为纯红实心小球。球半径 = 0.1 × 最小轴 spacing。
+- 2026-10-24 用户后续裁定：Show 新增 `Volume Bounds`，默认开、按视口独立、仅会话内保存，统一控制选中 GI / Reflection 外框与 blend 内框。关闭不影响球或 Gizmo，更换选择不自动开启；原 Mesh Bounds 仍默认关。
+- 盒线使用场景深度分成两层连续线、不写深度：可见层保留选中色，遮挡层低饱和、低 alpha；当前样式与验收以 control-catalog 的 Viewport Show 合同为准。
 - 状态栏：只有一个 Lighting 状态。格式 `Lighting: GI Preview 1/2 · 640/1408` → `Lighting: GI Final 3/3 · …` → `Lighting: Reflections 5/8` → 完成态沿用现有文案。N/M 统一为“本轮已完成 probe / 总 probe”。
 - Bake 仍是一个入口。BakeAvailability 改为：≥1 个 ReflectionProbe，或恰好 1 个启用的 IrradianceVolume（editor_domain_session.cpp 现有判断处）。
 - Clear Baked 同时清除反射结果和 GI 结果。
@@ -209,9 +211,9 @@
 
 ## 5. 你不能决定的事
 - 上述任何常量、档位、文案、菜单位置、Inspector 顺序。
-- 新增作者字段、调试模式、Show 项或设置。
+- 新增作者字段、调试模式、设置或 §1.6 已裁定 `Volume Bounds` 以外的 Show 项。
 - 用全局 irradiance 或 AO 填补体积内的空洞。
-- 改变反射探针现有行为（§1.1 规定的捕获时序除外）。
+- 改变反射探针现有行为（§1.1 规定的捕获时序及 §1.6 用户裁定的体积框显示除外）。
 
 ## 6. 停止条件（停下报告，不自行换方向）
 - 任一后端的 GI 变体无法按管线单独设置 alpha 混合因子。

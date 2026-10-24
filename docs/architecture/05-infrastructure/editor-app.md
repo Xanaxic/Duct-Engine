@@ -221,6 +221,11 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   上方柔高光、下方弱反光，无条纹、无 MatCap 贴图依赖；
   AO Only / Play / Wireframe / 捕获不请求球且不回退图标。悬停显示浅色轮廓及半透明名称 tooltip，
   选中显示 Accent 轮廓、名称和盒线，不重复弹 tooltip；盒线不受两个开关影响。
+  GI / Reflection 的选中盒（含 blend 内框）由 DomainSession 生成世界 AABB，Workbench 按槽位解析
+  theme 选中色与线宽，EditorRenderPath 交给 BoxOutlinePass。Show → Volume Bounds 按槽位默认开启，
+  关闭后更换选择不重开，不改变 Mesh Bounds 默认关闭的合同，也不关闭探针球。
+  盒线在 tonemap 后只读场景深度、不写深度，使用 1 logical px 连续线：可见段 SelectionOutline
+  RGB / 40% 原 alpha；遮挡段与自身亮度混合 50%、10% 原 alpha。Gizmo 保持 UI 置顶。
   名称、轮廓和 tooltip 跟随球显隐；Profiler 不画这些辅助表达。
   绘制范围只作保守包围；拾取用同一 logical near/far 射线与球交点，拒绝完全在视锥外或有效深度外的球。
   作者、预览与标记身份在帧内索引联结；状态聚合使用 typed validity/invalid reason，界面只负责格式化，

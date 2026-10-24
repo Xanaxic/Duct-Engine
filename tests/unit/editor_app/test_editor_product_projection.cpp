@@ -38,6 +38,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
@@ -345,6 +346,9 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
         auto grids = workbench.BuildAnalyticGridOverlayConfigs();
         ASSERT_TRUE(grids.IsOk()) << grids.GetError().Message();
         preparedGrids = std::move(grids).Unwrap();
+        auto volumeBounds = workbench.BuildVolumeBoundsOverlayConfigs();
+        ASSERT_TRUE(volumeBounds.IsOk()) << volumeBounds.GetError().Message();
+        preparedVolumeBounds = std::move(volumeBounds).Unwrap();
         if (!observeTarget.empty()) {
             const auto target = dguiFrame.Unwrap().ObservedSemanticTarget();
             ASSERT_TRUE(target.IsOk()) << observeTarget << ": " << target.GetError().Message();
@@ -473,6 +477,7 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
     std::vector<imgui_backend::InputEvent> processedInput;
     std::vector<render_runtime::ViewRequest> preparedViews;
     std::vector<render_overlays::AnalyticGridViewConfig> preparedGrids;
+    std::vector<render_overlays::BoxOutlineViewConfig> preparedVolumeBounds;
 };
 
 enum class GameInputReleaseTrigger { Shortcut, FocusLoss, Stop };
@@ -1937,6 +1942,30 @@ INSTANTIATE_TEST_SUITE_P(Panes, SceneClipboardFocusTest,
                          ::testing::Values("scene.hierarchy", "editor.viewport",
                                            "scene.asset_browser"));
 
+TEST_F(EditorWorkbenchProductPathTest, SelectedVolumeBoundsReachTheRenderOutputWithThemeColor) {
+    const auto entity = engine.sceneWorld->CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(entity).IsOk());
+    ASSERT_TRUE(engine.sceneWorld->SetTransform(entity, {.scale = {2, 3, 4}}).IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    selectionToInstall = {*engine.sceneWorld->GetSceneId(entity)};
+    RunFrame(true);
+    ASSERT_EQ(preparedVolumeBounds.size(), 1U);
+    EXPECT_EQ(preparedVolumeBounds[0].outputId, ViewportController::OutputId(0));
+    ASSERT_EQ(preparedVolumeBounds[0].boxes.size(), 1U);
+    const auto& box = preparedVolumeBounds[0].boxes[0];
+    EXPECT_EQ(box.bounds.min, (math::float3{-1, -1.5F, -2}));
+    EXPECT_EQ(box.bounds.max, (math::float3{1, 1.5F, 2}));
+    auto color = ui_theme::TryColor(fixture.theme, ui_theme::ColorRole::SelectionOutline).Unwrap();
+    color.w *= .4F;
+    EXPECT_EQ(box.visibleColor, color);
+    EXPECT_FLOAT_EQ(box.occludedColor.w, .1F);
+    EXPECT_LT(box.occludedColor.x - box.occludedColor.z, color.x - color.z);
+    EXPECT_FLOAT_EQ(box.lineWidthPixels, 1.0F);
+    workbench.Domain().Viewport().SetIrradianceVolumesVisible(0, false);
+    RunFrame(true);
+    EXPECT_TRUE(preparedVolumeBounds[0].boxes.empty());
+}
+
 TEST_F(EditorWorkbenchProductPathTest, HierarchyTextEditingSuppressesSceneClipboardActions) {
     const auto entity = BeginHierarchyRename();
     SettleInput();
@@ -3310,7 +3339,7 @@ TEST_F(EditorCommandMenusTest, LightIconAndDirectionArrowTrackTheRenderedWorldAn
     }
 }
 
-TEST_F(EditorCommandMenusTest, ReflectionProbeBoxTracksSceneProjectionWhileCameraRotates) {
+TEST_F(EditorCommandMenusTest, ReflectionProbeBoxLeavesTheUiCanvasWhileCameraRotates) {
     viewportTextureAvailable = true;
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     auto probe = world.AddComponent<scene::ReflectionProbe>(entity);
@@ -3330,6 +3359,14 @@ TEST_F(EditorCommandMenusTest, ReflectionProbeBoxTracksSceneProjectionWhileCamer
         camera.pitchRadians = pitch;
         ASSERT_TRUE(domain.Viewport().SetCamera(0, camera).IsOk());
         RunProductFrame();
+        ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+        const auto bounds = domain.VolumeBounds(0);
+        ASSERT_EQ(bounds.size(), 1U);
+        EXPECT_EQ(bounds.front().min.x, 0);
+        EXPECT_FLOAT_EQ(bounds.front().min.y, -.2F);
+        EXPECT_EQ(bounds.front().min.z, -1);
+        EXPECT_EQ(bounds.front().max, (math::float3{2, 1.8F, 1}));
+        ASSERT_TRUE(domain.EndFrame().IsOk());
         HoverProductTarget("editor.scene_viewport.layout");
         const auto* native = ImGui::GetCurrentContext()->HoveredWindow;
         ASSERT_NE(native, nullptr);
@@ -3346,8 +3383,8 @@ TEST_F(EditorCommandMenusTest, ReflectionProbeBoxTracksSceneProjectionWhileCamer
                     std::abs(vertex.pos.y - expected.y) < 2)
                     drawn = true;
             }
-            EXPECT_TRUE(drawn) << "Missing box corner at scene pixel " << expected.x << ", "
-                               << expected.y;
+            EXPECT_FALSE(drawn)
+                << "Volume edges must be rendered with scene depth, not UI vertices";
         }
     }
 }
@@ -3940,6 +3977,138 @@ TEST_F(EditorCommandMenusTest, SceneActionGroupsAreAccessibleInMainAndContextMen
             EXPECT_EQ(environment->kind, editor_widgets::CommandMenuItemKind::Group);
         }
     }
+}
+
+TEST_F(EditorCommandMenusTest, IrradianceBoxRequiresSelectionAndViewportVisibility) {
+    viewportTextureAvailable = true;
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(entity).IsOk());
+    ASSERT_TRUE(
+        sceneWorld.SetTransform(entity, {.position = {1, .8F, 0}, .scale = {2, 2, 2}}).IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    auto camera = domain.Viewport().Camera(0);
+    camera.position = {0, 1, 12};
+    camera.yawRadians = camera.pitchRadians = 0;
+    ASSERT_TRUE(domain.Viewport().SetCamera(0, camera).IsOk());
+    for (int phase = 0; phase < 3; ++phase) {
+        SCOPED_TRACE(phase);
+        if (phase == 1)
+            SelectContextEntities(std::array{entity});
+        if (phase == 2)
+            domain.Viewport().SetIrradianceVolumesVisible(0, false);
+        RunProductFrame();
+        ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+        const auto bounds = domain.VolumeBounds(0);
+        ASSERT_EQ(bounds.size(), phase == 1 ? 1U : 0U);
+        if (!bounds.empty()) {
+            EXPECT_EQ(bounds.front().min.x, 0);
+            EXPECT_FLOAT_EQ(bounds.front().min.y, -.2F);
+            EXPECT_EQ(bounds.front().min.z, -1);
+            EXPECT_EQ(bounds.front().max, (math::float3{2, 1.8F, 1}));
+        }
+        ASSERT_TRUE(domain.EndFrame().IsOk());
+        HoverProductTarget("editor.scene_viewport.layout");
+        const auto* native = ImGui::GetCurrentContext()->HoveredWindow;
+        ASSERT_NE(native, nullptr);
+        const auto corner = ContextPointer({2, 1.8F, 1});
+        bool drawn = false;
+        for (const auto& vertex : native->DrawList->VtxBuffer)
+            if ((vertex.col >> 24) != 0 && std::abs(vertex.pos.x - corner.x) < 2 &&
+                std::abs(vertex.pos.y - corner.y) < 2)
+                drawn = true;
+        EXPECT_FALSE(drawn) << "Volume edges must not bypass scene depth through the UI canvas";
+    }
+}
+
+TEST_F(EditorCommandMenusTest, VolumeBoundsRespectSelectionAndEachViewsShowFlags) {
+    const auto gi = sceneWorld.CreateEntity().Unwrap();
+    const auto reflection = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(gi).IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::ReflectionProbe>(reflection).IsOk());
+    ASSERT_TRUE(
+        sceneWorld.SetTransform(reflection, {.position = {1, 2, 3}, .scale = {4, 6, 8}}).IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    ASSERT_TRUE(domain.Viewport().SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    EXPECT_TRUE(domain.VolumeBounds(0).empty());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    SelectContextEntities(std::array{gi, reflection});
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    const auto bounds = domain.VolumeBounds(0);
+    ASSERT_EQ(bounds.size(), 3U);
+    EXPECT_EQ(bounds[1].min, (math::float3{-1, -1, -1}));
+    EXPECT_EQ(bounds[1].max, (math::float3{3, 5, 7}));
+    EXPECT_EQ(bounds[2].min, (math::float3{-.5F, -.5F, -.5F}));
+    EXPECT_EQ(bounds[2].max, (math::float3{2.5F, 4.5F, 6.5F}));
+    domain.Viewport().SetIrradianceVolumesVisible(0, false);
+    EXPECT_EQ(domain.VolumeBounds(0).size(), 2U);
+    domain.Viewport().SetReflectionProbesVisible(0, false);
+    EXPECT_EQ(domain.VolumeBounds(0).size(), 2U); // Reflection Probes controls spheres, not boxes.
+    EXPECT_EQ(domain.VolumeBounds(1).size(), 3U);
+    ASSERT_TRUE(
+        domain.SceneEdit().SetEntityVisible(*sceneWorld.GetSceneId(reflection), false).IsOk());
+    EXPECT_TRUE(domain.VolumeBounds(0).empty());
+    EXPECT_EQ(domain.VolumeBounds(1).size(), 1U);
+    domain.Viewport().SetPrimaryOnly(true);
+    EXPECT_TRUE(domain.VolumeBounds(1).empty());
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+}
+
+TEST_F(EditorCommandMenusTest, IrradianceShowIsPerViewportAndDoesNotEnterSceneHistory) {
+    viewportTextureAvailable = true;
+    RunProductFrame();
+    ClickProductTarget("editor.scene_viewport.layout");
+    ClickProductTarget("editor.scene_viewport.layout.popup.option.Four");
+    const auto undo = domain.EditContext().commandStack.GetUndoCursor();
+    const auto source = domain.EditContext().commandStack.SourceEditSequence();
+    EXPECT_TRUE(domain.Viewport().IrradianceVolumesVisible(0));
+    EXPECT_TRUE(domain.Viewport().IrradianceVolumesVisible(1));
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.irradiance_volumes");
+    EXPECT_FALSE(domain.Viewport().IrradianceVolumesVisible(0));
+    EXPECT_TRUE(domain.Viewport().IrradianceVolumesVisible(1));
+    EXPECT_TRUE(domain.Viewport().ReflectionProbesVisible(0));
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), undo);
+    EXPECT_EQ(domain.EditContext().commandStack.SourceEditSequence(), source);
+}
+
+TEST_F(EditorCommandMenusTest, VolumeBoundsShowIsPerViewAndSurvivesSelectionChanges) {
+    viewportTextureAvailable = true;
+    const auto gi = sceneWorld.CreateEntity().Unwrap();
+    const auto reflection = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(gi).IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::ReflectionProbe>(reflection).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTransform(reflection, {.scale = {4, 4, 4}}).IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    SelectContextEntities(std::array{gi});
+    RunProductFrame();
+    ClickProductTarget("editor.scene_viewport.layout");
+    ClickProductTarget("editor.scene_viewport.layout.popup.option.Four");
+    const auto undo = domain.EditContext().commandStack.GetUndoCursor();
+    const auto source = domain.EditContext().commandStack.SourceEditSequence();
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    EXPECT_EQ(domain.VolumeBounds(0).size(), 1U);
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.volume_bounds");
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    EXPECT_TRUE(domain.VolumeBounds(0).empty());
+    EXPECT_EQ(domain.VolumeBounds(1).size(), 1U);
+    EXPECT_FALSE(domain.Viewport().BoundsVisible(0));
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    SelectContextEntities(std::array{reflection});
+    RunProductFrame();
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    EXPECT_TRUE(domain.VolumeBounds(0).empty());
+    EXPECT_EQ(domain.VolumeBounds(1).size(), 2U);
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+    ClickProductTarget("editor.scene_viewport.show.0");
+    ClickProductTarget("editor.scene_viewport.show.0.popup.item.volume_bounds");
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    EXPECT_EQ(domain.VolumeBounds(0).size(), 2U);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), undo);
+    EXPECT_EQ(domain.EditContext().commandStack.SourceEditSequence(), source);
+    ASSERT_TRUE(domain.EndFrame().IsOk());
 }
 
 TEST_F(EditorCommandMenusTest, ReflectionProbeIsReachableThroughCreateEnvironmentMenu) {

@@ -281,31 +281,6 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                     .Unwrap();
             return dgui::Vec2{frame.imageRect.min.x + screen.x, frame.imageRect.min.y + screen.y};
         };
-        auto boxResult = Result<void>::Ok();
-        world->GetWorld()
-            .ForEachEntityWith<const scene::ReflectionProbe, const scene::LocalToWorld>(
-                [&](auto entity, const auto& probe, const auto& transform) {
-                    const auto id = world->GetSceneId(entity);
-                    if (boxResult.IsErr() || !id ||
-                        domain_->SceneEdit().HiddenSceneIds().contains(*id))
-                        return;
-                    const bool isSelected = std::ranges::find(selected, *id) != selected.end();
-                    if (!isSelected)
-                        return;
-                    const auto volume = scene::ComputeReflectionProbeVolume(probe, transform);
-                    if (volume.invalid != scene::ReflectionProbeInvalidReason::None)
-                        return;
-                    boxResult = DrawBox(canvas, frame, view.viewProjectionMatrix, volume.bounds,
-                                        style_.accent);
-                    const math::float3 inset{probe.blendDistance, probe.blendDistance,
-                                             probe.blendDistance};
-                    const auto lo = volume.bounds.min + inset, hi = volume.bounds.max - inset;
-                    if (boxResult.IsOk() && probe.blendDistance > 0 && lo.x < hi.x && lo.y < hi.y &&
-                        lo.z < hi.z)
-                        boxResult = DrawBox(canvas, frame, view.viewProjectionMatrix, {lo, hi},
-                                            style_.textSecondary);
-                });
-        DUCT_TRY(std::move(boxResult));
         for (const auto& icon : icons) {
             const bool isSelected = std::ranges::find(selected, icon.entityId) != selected.end();
             if (icon.kind == ViewportEntityMarkerKind::ReflectionProbe) {
@@ -593,6 +568,12 @@ auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
     DUCT_TRY_ASSIGN(auto boundsAvailability, desc.domain->Commands().CanExecute(boundsCommand, {}));
     scene.viewport.boundsControlEnabled = boundsAvailability.executable;
     scene.viewport.boundsDisabledReason = boundsAvailability.reason;
+    DUCT_TRY_ASSIGN(auto volumeBoundsCommand,
+                    desc.domain->Commands().Find("duct.command.view.show.volume_bounds"));
+    DUCT_TRY_ASSIGN(auto volumeBoundsAvailability,
+                    desc.domain->Commands().CanExecute(volumeBoundsCommand, {}));
+    scene.viewport.volumeBoundsControlEnabled = volumeBoundsAvailability.executable;
+    scene.viewport.volumeBoundsDisabledReason = volumeBoundsAvailability.reason;
     scene.viewport.iconsControlEnabled = iconsAvailability.executable;
     scene.viewport.iconsDisabledReason = iconsAvailability.reason;
     DUCT_TRY_ASSIGN(auto previewsCommand,
@@ -600,12 +581,21 @@ auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
     DUCT_TRY_ASSIGN(auto previewsAvailability,
                     desc.domain->Commands().CanExecute(previewsCommand, {}));
     scene.viewport.reflectionProbesControlEnabled = previewsAvailability.executable;
+    DUCT_TRY_ASSIGN(auto volumesCommand,
+                    desc.domain->Commands().Find("duct.command.view.show.irradiance_volumes"));
+    DUCT_TRY_ASSIGN(auto volumesAvailability,
+                    desc.domain->Commands().CanExecute(volumesCommand, {}));
+    scene.viewport.irradianceVolumesControlEnabled = volumesAvailability.executable;
     for (std::size_t slot = 0; slot < kViewportSlotCount; ++slot) {
         scene.viewport.gridVisible[slot] = desc.domain->Viewport().GridVisible(slot);
         scene.viewport.boundsVisible[slot] = desc.domain->Viewport().BoundsVisible(slot);
+        scene.viewport.volumeBoundsVisible[slot] =
+            desc.domain->Viewport().VolumeBoundsVisible(slot);
         scene.viewport.iconsVisible[slot] = desc.domain->Viewport().IconsVisible(slot);
         scene.viewport.reflectionProbesVisible[slot] =
             desc.domain->Viewport().ReflectionProbesVisible(slot);
+        scene.viewport.irradianceVolumesVisible[slot] =
+            desc.domain->Viewport().IrradianceVolumesVisible(slot);
     }
     std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
     std::copy(scene.textures.begin(), scene.textures.end(), textures.begin());

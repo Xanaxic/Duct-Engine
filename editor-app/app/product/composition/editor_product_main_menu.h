@@ -34,7 +34,9 @@ struct ProductMenuModel {
     bool viewportGrid = true;
     bool viewportIcons = true;
     bool viewportBounds = false;
+    bool volumeBounds = true;
     bool reflectionProbes = true;
+    bool irradianceVolumes = true;
     bool autoBake = true;
     std::optional<WorkspaceMenuModel> workspace{};
     editor_framework::CommandAvailability importAsset{

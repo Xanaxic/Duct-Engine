@@ -59,14 +59,19 @@ struct Model {
     bool wireframeAvailable = false;
     bool gridControlEnabled = false;
     bool boundsControlEnabled = false;
+    bool volumeBoundsControlEnabled = false;
     bool iconsControlEnabled = false;
     bool reflectionProbesControlEnabled = false;
+    bool irradianceVolumesControlEnabled = false;
     std::string_view iconsDisabledReason{};
     std::string_view boundsDisabledReason{};
+    std::string_view volumeBoundsDisabledReason{};
     std::array<bool, 4> gridVisible{true, true, true, true};
     std::array<bool, 4> boundsVisible{false, false, false, false};
+    std::array<bool, 4> volumeBoundsVisible{true, true, true, true};
     std::array<bool, 4> iconsVisible{true, true, true, true};
     std::array<bool, 4> reflectionProbesVisible{true, true, true, true};
+    std::array<bool, 4> irradianceVolumesVisible{true, true, true, true};
 };
 
 struct Layout {
@@ -145,12 +150,22 @@ struct SetBoundsVisibleIntent {
     bool visible = false;
 };
 
+struct SetVolumeBoundsVisibleIntent {
+    std::size_t slot = 0;
+    bool visible = true;
+};
+
 struct SetIconsVisibleIntent {
     std::size_t slot = 0;
     bool visible = true;
 };
 
 struct SetReflectionProbesVisibleIntent {
+    std::size_t slot = 0;
+    bool visible = true;
+};
+
+struct SetIrradianceVolumesVisibleIntent {
     std::size_t slot = 0;
     bool visible = true;
 };
@@ -166,7 +181,8 @@ struct DropAssetIntoSceneIntent {
 using Intent =
     std::variant<SetLayoutIntent, SetProjectionIntent, SetRenderModeIntent,
                  DropAssetIntoSceneIntent, ResizeSplitterIntent, SetIconsVisibleIntent,
-                 SetReflectionProbesVisibleIntent, SetGridVisibleIntent, SetBoundsVisibleIntent>;
+                 SetReflectionProbesVisibleIntent, SetIrradianceVolumesVisibleIntent,
+                 SetGridVisibleIntent, SetBoundsVisibleIntent, SetVolumeBoundsVisibleIntent>;
 
 struct Desc {
     Layout layout{};

@@ -35,7 +35,7 @@ not as a public contract of ad hoc shader file paths.
 - `glslang-committed-spirv-v1` is a repository label, not a pinned glslang release: validation takes
   `glslangValidator` from `PATH` with no version pin, so the regenerated-disassembly comparison can
   drift with the installed toolchain. Pinning a shader compiler toolchain is a recorded source gap.
-- `imgui/imgui.ps.dxil` declares `dxc-1.8.0.4806`; the analytic grid stages declare
+- `imgui/imgui.ps.dxil` declares `dxc-1.8.0.4806`; the analytic grid and box outline stages declare
   `dxc-1.9.2602.24-5191-d355aa83`, from the shared vcpkg DXC toolchain. Other committed DXIL
   artifacts retain their recorded producing compiler. The shared indirect-lighting scene fragments
   and tonemap fragment use `dxc-1.8.0.4806`. Each row records its compiler; manifest hashes and

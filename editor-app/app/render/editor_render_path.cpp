@@ -30,6 +30,7 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
+#include "engine/rendering/overlays/box_outline_overlay.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
@@ -323,6 +324,7 @@ struct EditorRenderPath::Impl {
     bool renderFramePreparationActive = false;
     std::optional<ViewportSize> fallbackViewportSize;
     std::shared_ptr<render_overlays::AnalyticGridPass> gridOverlay;
+    std::shared_ptr<render_overlays::BoxOutlinePass> volumeBounds;
     std::shared_ptr<render_overlays::EditorSelectionOutlinePass> selectionOutline;
 
     std::chrono::steady_clock::time_point lastTime{};
@@ -856,6 +858,15 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath selection outline");
     }
     auto selectionOutlinePass = selectionOutline.Unwrap();
+    auto volumeBounds = render_overlays::BoxOutlinePass::Create(*context.rhiDevice, shaderService);
+    if (volumeBounds.IsErr()) {
+        selectionOutlinePass->Shutdown();
+        gridOverlayPass->Shutdown();
+        scene->Shutdown();
+        return duct::PropagateError(std::move(volumeBounds).TakeError(),
+                                    "EditorRenderPath volume bounds");
+    }
+    auto volumeBoundsPass = volumeBounds.Unwrap();
     auto overlayInstall = scene->ConfigureOverlayPasses(render::OverlaySetDesc{
         .passes =
             {
@@ -876,9 +887,18 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                     .writesViewportColor = true,
                     .pass = selectionOutlinePass,
                 },
+                render::OverlayPassDesc{
+                    .id = "duct.editor.overlay.volume_bounds",
+                    .phases = {render::OverlayPhase::ViewportColorAfterTonemap},
+                    .readsSceneDepth = true,
+                    .writesSceneColor = false,
+                    .writesViewportColor = true,
+                    .pass = volumeBoundsPass,
+                },
             },
     });
     if (overlayInstall.IsErr()) {
+        volumeBoundsPass->Shutdown();
         selectionOutlinePass->Shutdown();
         gridOverlayPass->Shutdown();
         scene->Shutdown();
@@ -891,6 +911,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
         createdViewport.has_value() ? createdViewport->format : rhi::Format::Undefined;
     if (createdViewportFormat != rhi::Format::Undefined &&
         createdViewportFormat != setupDesc.outputSet.outputs.front().format) {
+        volumeBoundsPass->Shutdown();
         selectionOutlinePass->Shutdown();
         gridOverlayPass->Shutdown();
         scene->Shutdown();
@@ -919,6 +940,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     path->impl_->thumbnailShaders = std::move(shaderService);
     path->impl_->scene = std::move(scene);
     path->impl_->gridOverlay = std::move(gridOverlayPass);
+    path->impl_->volumeBounds = std::move(volumeBoundsPass);
     path->impl_->selectionOutline = std::move(selectionOutlinePass);
     path->impl_->uiHost = std::make_unique<ProductUiHost>();
     path->impl_->workbench = std::make_unique<Workbench>();
@@ -1078,6 +1100,11 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                 return duct::PropagateError(std::move(gridApply).TakeError(),
                                             "EditorRenderPath analytic grid apply");
             }
+        }
+        if (impl_->volumeBounds) {
+            DUCT_TRY_ASSIGN(const auto configs,
+                            impl_->workbench->BuildVolumeBoundsOverlayConfigs());
+            DUCT_TRY(impl_->volumeBounds->SetConfigs(configs));
         }
         if (impl_->selectionOutline) {
             auto selectionConfig = impl_->workbench->BuildSelectionOutlineConfig();
@@ -1657,6 +1684,10 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
     if (impl_->gridOverlay) {
         impl_->gridOverlay->Shutdown();
         impl_->gridOverlay.reset();
+    }
+    if (impl_->volumeBounds) {
+        impl_->volumeBounds->Shutdown();
+        impl_->volumeBounds.reset();
     }
     if (impl_->selectionOutline) {
         impl_->selectionOutline->Shutdown();

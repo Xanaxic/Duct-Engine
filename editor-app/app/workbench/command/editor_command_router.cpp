@@ -517,9 +517,15 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
     DUCT_TRY(registerShowCommand("duct.command.view.show.reflection_probes", "Reflection Probes",
                                  &ViewportController::ReflectionProbesVisible,
                                  &ViewportController::SetReflectionProbesVisible, true));
+    DUCT_TRY(registerShowCommand("duct.command.view.show.irradiance_volumes", "Irradiance Volumes",
+                                 &ViewportController::IrradianceVolumesVisible,
+                                 &ViewportController::SetIrradianceVolumesVisible, true));
     DUCT_TRY(registerShowCommand("duct.command.view.show.bounds", "Bounds",
                                  &ViewportController::BoundsVisible,
                                  &ViewportController::SetBoundsVisible, false));
+    DUCT_TRY(registerShowCommand("duct.command.view.show.volume_bounds", "Volume Bounds",
+                                 &ViewportController::VolumeBoundsVisible,
+                                 &ViewportController::SetVolumeBoundsVisible, false));
 
     const auto registerToolCommand = [&](std::string_view stableName, std::string_view displayName,
                                          std::string_view actionName, ToolId tool) -> Result<void> {

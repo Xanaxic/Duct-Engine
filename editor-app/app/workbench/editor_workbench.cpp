@@ -34,6 +34,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/core/math/color.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/platform/window.h"
@@ -1521,6 +1522,39 @@ auto Workbench::BuildAnalyticGridOverlayConfigs() const
         configs.push_back({output, config});
     }
     return Result<std::vector<render_overlays::AnalyticGridViewConfig>>::Ok(std::move(configs));
+}
+
+auto Workbench::BuildVolumeBoundsOverlayConfigs() const
+    -> Result<std::vector<render_overlays::BoxOutlineViewConfig>> {
+    if (!impl_ || !impl_->initialized || impl_->theme == nullptr)
+        return Result<std::vector<render_overlays::BoxOutlineViewConfig>>::Err(
+            ErrorCode::NotInitialized, "Editor volume bounds require an active UI theme",
+            ErrorSubsystem::Editor);
+    DUCT_TRY_ASSIGN(auto color,
+                    ui_theme::TryColor(*impl_->theme, ui_theme::ColorRole::SelectionOutline));
+    const float gray = math::Luminance709({color.x, color.y, color.z});
+    const math::float4 occludedColor{(color.x + gray) * .5F, (color.y + gray) * .5F,
+                                     (color.z + gray) * .5F, color.w * .1F};
+    color.w *= .4F;
+    DUCT_TRY_ASSIGN(const auto layoutScale,
+                    ui_runtime::ResolveLayoutScale(impl_->settings->Settings().uiScale));
+    const auto& viewport = impl_->domainSession.Viewport();
+    const auto playOutput = PlayActiveOutputId();
+    std::vector<render_overlays::BoxOutlineViewConfig> configs;
+    for (std::size_t slot = 0; slot < viewport.ViewCount(); ++slot) {
+        auto& config = configs.emplace_back();
+        config.outputId = ViewportController::OutputId(slot);
+        if (playOutput == config.outputId)
+            continue;
+        const auto& pane = viewport.Pane(slot);
+        const float dpi = pane ? pane->geometry.dpiScale : 1.0F;
+        for (const auto& bounds : impl_->domainSession.VolumeBounds(slot))
+            config.boxes.push_back({.visibleColor = color,
+                                    .occludedColor = occludedColor,
+                                    .bounds = bounds,
+                                    .lineWidthPixels = layoutScale.Value() * dpi});
+    }
+    return Result<std::vector<render_overlays::BoxOutlineViewConfig>>::Ok(std::move(configs));
 }
 
 auto Workbench::BuildSelectionOutlineConfig() const

@@ -54,6 +54,15 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
             next.SetBoundsVisible(bounds->slot, bounds->visible);
             continue;
         }
+        if (const auto* bounds =
+                std::get_if<scene_viewport::SetVolumeBoundsVisibleIntent>(&intent)) {
+            if (next.PrimaryOnly() || bounds->slot >= next.ViewCount())
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Volume Bounds requires a visible Scene slot",
+                                         ErrorSubsystem::Editor);
+            next.SetVolumeBoundsVisible(bounds->slot, bounds->visible);
+            continue;
+        }
         if (const auto* icons = std::get_if<scene_viewport::SetIconsVisibleIntent>(&intent)) {
             if (next.PrimaryOnly() || icons->slot >= next.ViewCount())
                 return Result<void>::Err(ErrorCode::InvalidData,
@@ -69,6 +78,15 @@ auto DispatchSceneViewportIntents(ViewportController& viewport,
                                          "Reflection Probes requires a visible Scene slot",
                                          ErrorSubsystem::Editor);
             next.SetReflectionProbesVisible(previews->slot, previews->visible);
+            continue;
+        }
+        if (const auto* volumes =
+                std::get_if<scene_viewport::SetIrradianceVolumesVisibleIntent>(&intent)) {
+            if (volumes->slot >= next.ViewCount())
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Irradiance Volumes requires a visible Scene slot",
+                                         ErrorSubsystem::Editor);
+            next.SetIrradianceVolumesVisible(volumes->slot, volumes->visible);
             continue;
         }
         if (const auto* splitter = std::get_if<scene_viewport::ResizeSplitterIntent>(&intent)) {

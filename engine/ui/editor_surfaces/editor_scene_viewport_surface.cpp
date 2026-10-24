@@ -268,6 +268,8 @@ struct DrawContext {
         if (index == 2 &&
             (context.desc.model.iconsControlEnabled ||
              context.desc.model.reflectionProbesControlEnabled ||
+             context.desc.model.irradianceVolumesControlEnabled ||
+             context.desc.model.volumeBoundsControlEnabled ||
              context.desc.model.gridControlEnabled || context.desc.model.boundsControlEnabled)) {
             const std::string id = "editor.scene_viewport.show." +
                                    std::string(context.desc.model.cells[slot].stableId);
@@ -302,6 +304,17 @@ struct DrawContext {
                     .disabled = !context.desc.model.reflectionProbesControlEnabled,
                     .checked = context.desc.model.reflectionProbesVisible[slot]},
                 editor_widgets::CommandMenuItem{
+                    .id = "irradiance_volumes",
+                    .label = "Irradiance Volumes",
+                    .disabled = !context.desc.model.irradianceVolumesControlEnabled,
+                    .checked = context.desc.model.irradianceVolumesVisible[slot]},
+                editor_widgets::CommandMenuItem{
+                    .id = "volume_bounds",
+                    .label = "Volume Bounds",
+                    .disabledReason = context.desc.model.volumeBoundsDisabledReason,
+                    .disabled = !context.desc.model.volumeBoundsControlEnabled,
+                    .checked = context.desc.model.volumeBoundsVisible[slot]},
+                editor_widgets::CommandMenuItem{
                     .id = "bounds",
                     .label = "Bounds",
                     .disabledReason = context.desc.model.boundsDisabledReason,
@@ -322,12 +335,18 @@ struct DrawContext {
             if (menu.activatedId == "bounds")
                 context.result.intents.emplace_back(
                     SetBoundsVisibleIntent{slot, !context.desc.model.boundsVisible[slot]});
+            if (menu.activatedId == "volume_bounds")
+                context.result.intents.emplace_back(SetVolumeBoundsVisibleIntent{
+                    slot, !context.desc.model.volumeBoundsVisible[slot]});
             if (menu.activatedId == "icons")
                 context.result.intents.emplace_back(
                     SetIconsVisibleIntent{slot, !context.desc.model.iconsVisible[slot]});
             if (menu.activatedId == "reflection_probes")
                 context.result.intents.emplace_back(SetReflectionProbesVisibleIntent{
                     slot, !context.desc.model.reflectionProbesVisible[slot]});
+            if (menu.activatedId == "irradiance_volumes")
+                context.result.intents.emplace_back(SetIrradianceVolumesVisibleIntent{
+                    slot, !context.desc.model.irradianceVolumesVisible[slot]});
             continue;
         }
         const Rect icon{.x = button.x + Scaled(context, 4.0F),

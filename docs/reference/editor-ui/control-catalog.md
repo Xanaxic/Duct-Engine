@@ -1049,10 +1049,17 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
 
 ## Viewport Show：绘制对象与视口范围
 
-Show 命令菜单顺序：Grid、Icons、Reflection Probes、Bounds，选中沿用橙色实心点。
-四项按视口独立、只在内存中保存，不改变场景/Undo。Grid 默认开，其余 Icons/Reflection Probes 默认开、Bounds 默认关。
+Show 命令菜单顺序：Grid、Icons、Reflection Probes、Irradiance Volumes、Volume Bounds、Bounds，选中沿用橙色实心点。
+六项按视口独立、只在内存中保存，不改变场景/Undo。除 Mesh Bounds 默认关，其余五项默认开。
 Grid 控制解析网格，Profiler 可切换 slot 0；Play 输出不画网格。
 Bounds 为每个选中的非隐藏 MeshRenderer 画世界 AABB（mesh 本地 bounds × LocalToWorld，不合并子级）；
 使用 viewport style.text，线宽与探针框一致，Canvas 最上层不做深度遮挡。Play 不画；Profiler 禁用，
 原因 `Not available in Profiler`，与 Icons 相同。Reflection Probes 在 Profiler 可切换，状态同步 Scene slot 0。
+Irradiance Volumes 默认开启，关闭同时隐藏该视口的体积盒和探针球。
+Volume Bounds 只控制选中的 GI / Reflection Probe 外框与 blend 内框，不改变探针球、图标或 Gizmo；
+关闭后更换选择不会重新开启。Profiler 禁用该项，原因 `Not available in Profiler`，回到 Scene 保留各槽位状态。
+两类体积框仅在选中、非隐藏且 Volume Bounds 开启时绘制；反射盒仍不受 Icons / Reflection Probes 开关影响。
+盒线由 `BoxOutlinePass` 在 tonemap 后读取场景深度、不写深度，分别绘制两层连续细线：
+可见段 LessOrEqual，SelectionOutline RGB / 40% 原 alpha；遮挡段 Greater，RGB 与自身亮度各混合 50%、10% 原 alpha。
+两层均为 1 logical px（随 UI scale 与视口 DPI 换算），不加虚线或填面。变换 Gizmo 仍由 UI 置顶绘制。
 变换手柄跟随当前工具，选中探针的外框/内框沿用已有规则，不设额外的变换辅助开关。
