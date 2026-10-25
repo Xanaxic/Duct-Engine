@@ -28,6 +28,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
@@ -745,6 +746,25 @@ class EditorViewportFrameTest : public EditorViewportPointerSelectionTest {
         editor_framework::Services services{.editContext = &session_.EditContext()};
         return session_.CommandRouter().ExecuteByName(command, services);
     }
+
+    void ExpectBoundsInView(const math::AABB& bounds) {
+        const auto view = session_.Viewport().BuildActiveCameraView();
+        ASSERT_TRUE(view.IsOk()) << FormatError(view.GetError());
+        for (unsigned corner = 0; corner < 8; ++corner) {
+            SCOPED_TRACE(corner);
+            const math::float4 point{corner & 1 ? bounds.max.x : bounds.min.x,
+                                     corner & 2 ? bounds.max.y : bounds.min.y,
+                                     corner & 4 ? bounds.max.z : bounds.min.z, 1};
+            const auto clip = view.Unwrap().viewProjectionMatrix * point;
+            ASSERT_GT(clip.w, 0);
+            EXPECT_GE(clip.x, -clip.w);
+            EXPECT_LE(clip.x, clip.w);
+            EXPECT_GE(clip.y, -clip.w);
+            EXPECT_LE(clip.y, clip.w);
+            EXPECT_GE(clip.z, 0);
+            EXPECT_LE(clip.z, clip.w);
+        }
+    }
 };
 
 TEST_F(EditorViewportPointerSelectionTest, ClickInSecondCellUsesItsCameraWithoutOwningActivation) {
@@ -1001,6 +1021,97 @@ TEST_F(EditorViewportFrameTest, ReflectionProbeCreationFramesWorldBoxButRedoDoes
     ASSERT_TRUE(ExecuteFrame("duct.command.edit.redo").IsOk());
     EXPECT_TRUE(sceneWorld_.FindBySceneId(id).has_value());
     EXPECT_EQ(session_.Viewport().ActiveCamera().position, camera.position);
+}
+
+TEST_F(EditorViewportFrameTest, IrradianceCreationFramesEightCornersWithoutReframingUndoRedo) {
+    for (const auto projection : {ViewportProjection::Perspective, ViewportProjection::Front}) {
+        SCOPED_TRACE(static_cast<int>(projection));
+        auto camera = session_.Viewport().ActiveCamera();
+        camera.projection = projection;
+        camera.yawRadians = .4F;
+        camera.pitchRadians = -.2F;
+        ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
+        ASSERT_TRUE(ExecuteFrame("duct.command.create.environment.irradiance_volume").IsOk());
+        ExpectBoundsInView({{-5, -2, -5}, {5, 2, 5}});
+        camera = session_.Viewport().ActiveCamera();
+        camera.position = {20, 30, 40};
+        ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
+        ASSERT_TRUE(ExecuteFrame("duct.command.edit.undo").IsOk());
+        EXPECT_EQ(session_.Viewport().ActiveCamera().position, camera.position);
+        EXPECT_FLOAT_EQ(session_.Viewport().ActiveCamera().orthographicHeight,
+                        camera.orthographicHeight);
+        ASSERT_TRUE(ExecuteFrame("duct.command.edit.redo").IsOk());
+        EXPECT_EQ(session_.Viewport().ActiveCamera().position, camera.position);
+        EXPECT_FLOAT_EQ(session_.Viewport().ActiveCamera().focusDistance, camera.focusDistance);
+        ASSERT_TRUE(ExecuteFrame("duct.command.edit.undo").IsOk());
+    }
+}
+
+TEST_F(EditorViewportFrameTest, IrradianceFramingUsesTranslatedParentScaledBoxForSelectedAndAll) {
+    const auto parent = SpawnPoint({12, -3, 9});
+    ASSERT_TRUE(
+        sceneWorld_.SetTransform(parent, {.position = {12, -3, 9}, .scale = {2, 3, 4}}).IsOk());
+    const auto volume = SpawnPoint({});
+    ASSERT_TRUE(world_.AddComponent<scene::IrradianceVolume>(volume).IsOk());
+    ASSERT_TRUE(sceneWorld_.SetParent(volume, parent).IsOk());
+    ASSERT_TRUE(
+        sceneWorld_.SetTransform(volume, {.position = {1, 2, -1}, .scale = {10, 4, 10}}).IsOk());
+    const auto volumeId = *sceneWorld_.GetSceneId(volume);
+    ASSERT_TRUE(session_.SceneEdit().RequestSelection({.targets = {volumeId}}).IsOk());
+    for (const auto projection : {ViewportProjection::Perspective, ViewportProjection::Right}) {
+        for (const auto command :
+             {"duct.command.view.frame_selected", "duct.command.view.frame_all"}) {
+            SCOPED_TRACE(static_cast<int>(projection));
+            SCOPED_TRACE(command);
+            auto camera = session_.Viewport().ActiveCamera();
+            camera.projection = projection;
+            camera.yawRadians = -.6F;
+            camera.pitchRadians = .3F;
+            ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
+            ASSERT_TRUE(ExecuteFrame(command).IsOk());
+            ExpectBoundsInView({{4, -3, -15}, {24, 9, 25}});
+        }
+    }
+}
+
+TEST_F(EditorViewportFrameTest, IrradianceFitUsesAuthorVisibilityAndUndoRestoresPreviousBounds) {
+    ASSERT_TRUE(ExecuteFrame("duct.command.create.environment.irradiance_volume").IsOk());
+    const auto volume = *session_.EditContext().selection.primary;
+    const auto volumeId = *sceneWorld_.GetSceneId(volume);
+    const auto visible = SpawnCube({.scale = {2, 2, 2}});
+    const auto distant = SpawnCube({.position = {1000, 0, 0}, .scale = {2, 2, 2}});
+    world_.TryGetComponent<scene::MeshRenderer>(distant)->visible = false;
+    // Temporary viewport hiding is deliberately not author visibility.
+    ASSERT_TRUE(session_.SceneEdit()
+                    .RequestSelection({.targets = {*sceneWorld_.GetSceneId(visible)}})
+                    .IsOk());
+    ASSERT_TRUE(ExecuteFrame("duct.command.object.hide").IsOk());
+    ASSERT_TRUE(session_.FitIrradianceVolume(volumeId).IsOk());
+    // Fit changes local author data; evaluate through the normal world-transform update.
+    const auto currentGrid = [&] {
+        scene::ComputeWorldTransforms(world_).OnUpdate();
+        return scene::ComputeIrradianceGrid(
+            *world_.TryGetComponent<scene::IrradianceVolume>(volume),
+            *world_.TryGetComponent<scene::LocalToWorld>(volume));
+    };
+    auto grid = currentGrid();
+    ASSERT_TRUE(grid.IsOk()) << FormatError(grid.GetError());
+    EXPECT_EQ(grid.Unwrap().bounds.min, (math::float3{-3, -3, -3}));
+    EXPECT_EQ(grid.Unwrap().bounds.max, (math::float3{3, 3, 3}));
+    EXPECT_EQ(grid.Unwrap().ProbeCount(), 27U);
+    world_.TryGetComponent<scene::MeshRenderer>(distant)->visible = true;
+    ASSERT_TRUE(session_.FitIrradianceVolume(volumeId).IsOk());
+    grid = currentGrid();
+    ASSERT_TRUE(grid.IsOk()) << FormatError(grid.GetError());
+    EXPECT_EQ(grid.Unwrap().bounds.min, (math::float3{-3, -3, -3}));
+    EXPECT_EQ(grid.Unwrap().bounds.max, (math::float3{1003, 3, 3}));
+    EXPECT_EQ(grid.Unwrap().ProbeCount(), 4527U);
+    ASSERT_TRUE(ExecuteFrame("duct.command.edit.undo").IsOk());
+    grid = currentGrid();
+    ASSERT_TRUE(grid.IsOk()) << FormatError(grid.GetError());
+    EXPECT_EQ(grid.Unwrap().bounds.min, (math::float3{-3, -3, -3}));
+    EXPECT_EQ(grid.Unwrap().bounds.max, (math::float3{3, 3, 3}));
+    EXPECT_EQ(grid.Unwrap().ProbeCount(), 27U);
 }
 
 TEST_F(EditorViewportFrameTest, LightingMenuUsesProbeThenSavedSceneAvailabilityAndNoWorkReason) {

@@ -169,6 +169,12 @@ auto FrameViewportScene(ViewportController& viewport, const scene::World& world,
             if (volume.invalid == scene::ReflectionProbeInvalidReason::None)
                 entityBounds = volume.bounds;
         }
+        if (const auto* volume =
+                world.GetWorld().TryGetComponent<scene::IrradianceVolume>(entity)) {
+            const auto grid = scene::ComputeIrradianceGrid(*volume, *transform);
+            if (grid.IsOk())
+                entityBounds = grid.Unwrap().bounds;
+        }
         bounds = bounds.has_value() ? math::Union(*bounds, entityBounds) : entityBounds;
     }
     if (!bounds.has_value()) {

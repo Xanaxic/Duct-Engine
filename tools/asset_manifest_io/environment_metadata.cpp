@@ -34,9 +34,8 @@ auto ReadEnvironmentSourceAttribution(const std::filesystem::path& path,
     return Result<EnvironmentSourceAttribution>::Ok(std::move(attribution));
 }
 
-auto WriteEnvironmentMetadata(const std::filesystem::path& path,
-                              const EnvironmentMetadata& metadata,
-                              const EnvironmentSourceAttribution& attribution) -> Result<void> {
+auto SerializeEnvironmentMetadata(const EnvironmentMetadata& metadata,
+                                  const EnvironmentSourceAttribution& attribution) -> std::string {
     nlohmann::ordered_json json{
         {"tool", "duct_asset_importer --import-environment"},
         {"baker_version", "ductenv-cpu-ibl-v3"},
@@ -63,6 +62,12 @@ auto WriteEnvironmentMetadata(const std::filesystem::path& path,
         json["source_url"] = *attribution.url;
     if (attribution.license)
         json["source_license"] = *attribution.license;
-    return io::WriteTextFileAtomic(path, json.dump(2) + "\n");
+    return json.dump(2) + "\n";
+}
+
+auto WriteEnvironmentMetadata(const std::filesystem::path& path,
+                              const EnvironmentMetadata& metadata,
+                              const EnvironmentSourceAttribution& attribution) -> Result<void> {
+    return io::WriteTextFileAtomic(path, SerializeEnvironmentMetadata(metadata, attribution));
 }
 } // namespace duct::asset_manifest_io

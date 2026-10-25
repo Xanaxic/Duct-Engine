@@ -1,16 +1,19 @@
 #include "environment_import.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/sha256.h"
-#include "engine/core/io/atomic_file.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/io/vfs.h"
+#include "engine/core/log/log.h"
 #include "engine/jobs/job_system.h"
 #include "environment_compression.h"
 #include "material_asset_output.h"
 #include "texture_decode.h"
+#include "tools/asset_database/project_asset_write_session.h"
 #include "tools/asset_manifest_io/environment_metadata.h"
 
+#include <array>
 #include <chrono>
+#include <limits>
 
 namespace duct::asset_importer {
 auto ImportEnvironment(const std::filesystem::path& input, const std::filesystem::path& output,
@@ -46,10 +49,8 @@ auto ImportEnvironment(const std::filesystem::path& input, const std::filesystem
     const auto inputHash = core::FormatSha256Hex(core::Sha256(bytes));
     auto metadataPath = destination;
     metadataPath += ".meta.json";
-    DUCT_TRY_ASSIGN(auto attribution,
-                    asset_manifest_io::ReadEnvironmentSourceAttribution(metadataPath, inputHash));
     const auto readBegin = std::chrono::steady_clock::now();
-    DUCT_TRY_ASSIGN(auto sourceRadiance, asset_importer::DecodeHdrFile(source));
+    DUCT_TRY_ASSIGN(auto sourceRadiance, asset_importer::DecodeHdrMemory(bytes, sourceName));
     const auto readSeconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - readBegin).count();
     jobs::JobSystem jobs;
@@ -96,9 +97,16 @@ auto ImportEnvironment(const std::filesystem::path& input, const std::filesystem
     DUCT_TRY_ASSIGN(auto outputName, metadataName(destination));
     const auto profile = asset_importer::BuildImporterProfile(
         "environment.ductenv.v2.env-bc6h.irr-rgba16f.prefilter-bc6h");
-    DUCT_TRY(io::WriteBinaryFileAtomic(destination, encoded));
-    DUCT_TRY(asset_manifest_io::WriteEnvironmentMetadata(
-        metadataPath,
+    // Recover the previous pair before inspecting attribution. This standalone producer admits
+    // large outputs explicitly; ordinary project writers retain their default byte budget.
+    DUCT_TRY_ASSIGN(auto writer,
+                    asset_database::WriteSession::Begin(destination.parent_path(),
+                                                        std::numeric_limits<std::uint64_t>::max()));
+    DUCT_TRY_ASSIGN(auto attribution,
+                    asset_manifest_io::ReadEnvironmentSourceAttribution(metadataPath, inputHash));
+    DUCT_TRY_ASSIGN(auto beforeOutput, writer->CaptureBeforeHash(destination.filename()));
+    DUCT_TRY_ASSIGN(auto beforeMetadata, writer->CaptureBeforeHash(metadataPath.filename()));
+    const auto metadata = asset_manifest_io::SerializeEnvironmentMetadata(
         {.input = inputName,
          .inputSha256 = inputHash,
          .output = outputName,
@@ -111,11 +119,23 @@ auto ImportEnvironment(const std::filesystem::path& input, const std::filesystem
          .prefilterSize = parameters.prefilterSize,
          .prefilterMips = compressed.Unwrap().GetPrefilterMipLevels(),
          .prefilterSamples = parameters.prefilterSamples},
-        attribution));
+        attribution);
+    const auto metadataBytes = std::as_bytes(std::span{metadata});
+    const auto encodedBytes = encoded.size();
+    const std::array updates{
+        asset_database::FileUpdate{destination.filename(), std::move(encoded), {}, beforeOutput},
+        asset_database::FileUpdate{
+            metadataPath.filename(),
+            std::vector<std::byte>{metadataBytes.begin(), metadataBytes.end()},
+            {},
+            beforeMetadata}};
+    DUCT_TRY_ASSIGN(auto outcome, writer->Commit(updates, cancelled));
+    if (!outcome.cleanupDiagnostic.empty())
+        DUCT_LOG_WARN(log::Category{"EnvironmentImport"}, "%s", outcome.cleanupDiagnostic.c_str());
     return Result<EnvironmentImportReport>::Ok({.encoderProfile = profile,
                                                 .hdrReadSeconds = readSeconds,
                                                 .convolutionSeconds = convolutionSeconds,
                                                 .encodeSeconds = encodeSeconds,
-                                                .bytes = encoded.size()});
+                                                .bytes = encodedBytes});
 }
 } // namespace duct::asset_importer

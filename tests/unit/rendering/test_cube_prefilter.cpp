@@ -198,3 +198,83 @@ TEST(EnvironmentConvolution, RoughnessBroadensDirectionalRadianceAndRepeatedJobs
     const auto rough = Pixel(output.prefilterPixels, (64 + 16 + 4) * 8).x;
     EXPECT_GT(peak, rough);
 }
+
+TEST(EnvironmentConvolution, HalfStorageSaturatesFiniteBrightRadianceAcrossEveryOutput) {
+    using namespace duct;
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 2}).IsOk());
+    const std::atomic_bool cancelled = false;
+    for (const auto radiance : {65504.F, 65536.F, 70144.F}) {
+        SCOPED_TRACE(radiance);
+        render_assets::EquirectangularRadiance source{.width = 8, .height = 4};
+        source.pixels.assign(32, {radiance, radiance, radiance, 1});
+        auto result = render_assets::ConvolveEnvironment(source,
+                                                         {.envSize = 4,
+                                                          .irradianceSize = 2,
+                                                          .irradianceSamples = 16,
+                                                          .prefilterSize = 4,
+                                                          .prefilterSamples = 16},
+                                                         jobs, cancelled);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        const auto& output = result.Unwrap();
+        for (const auto* bytes :
+             {&output.envCubemapPixels, &output.irradiancePixels, &output.prefilterPixels}) {
+            for (std::size_t offset = 0; offset < bytes->size(); offset += 8) {
+                SCOPED_TRACE(offset);
+                const auto pixel = Pixel(*bytes, offset);
+                EXPECT_TRUE(math::IsFinite(pixel));
+                // At the endpoint, float accumulation can land just below 65504;
+                // the existing half conversion truncates by at most one FP16 ULP (32).
+                const float tolerance = radiance == 65504.F ? 32.F : 0.F;
+                EXPECT_NEAR(pixel.x, 65504.F, tolerance);
+                EXPECT_NEAR(pixel.y, 65504.F, tolerance);
+                EXPECT_NEAR(pixel.z, 65504.F, tolerance);
+            }
+        }
+    }
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+}
+
+TEST(EnvironmentConvolution, LocalHighlightRemainsUnclippedUntilHalfStorage) {
+    using namespace duct;
+    render_assets::EquirectangularRadiance source{.width = 8, .height = 4};
+    source.pixels.assign(32, {0, 0, 0, 1});
+    source.pixels[12] = {70144, 70144, 70144, 1};
+    auto clipped = source;
+    clipped.pixels[12] = {65504, 65504, 65504, 1};
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 2}).IsOk());
+    const std::atomic_bool cancelled = false;
+    const render_assets::EnvironmentConvolutionParameters parameters{.envSize = 8,
+                                                                     .irradianceSize = 2,
+                                                                     .irradianceSamples = 64,
+                                                                     .prefilterSize = 8,
+                                                                     .prefilterSamples = 64};
+    auto result = render_assets::ConvolveEnvironment(source, parameters, jobs, cancelled);
+    auto earlyClipped = render_assets::ConvolveEnvironment(clipped, parameters, jobs, cancelled);
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    ASSERT_TRUE(earlyClipped.IsOk()) << FormatError(earlyClipped.GetError());
+    const auto& output = result.Unwrap();
+    for (const auto* bytes :
+         {&output.envCubemapPixels, &output.irradiancePixels, &output.prefilterPixels})
+        for (std::size_t offset = 0; offset < bytes->size(); offset += 8) {
+            SCOPED_TRACE(offset);
+            const auto pixel = Pixel(*bytes, offset);
+            EXPECT_TRUE(math::IsFinite(pixel));
+            EXPECT_GE(pixel.x, 0);
+            EXPECT_LE(pixel.x, 65504);
+        }
+    EXPECT_NE(output.irradiancePixels, earlyClipped.Unwrap().irradiancePixels);
+    EXPECT_NE(output.prefilterPixels, earlyClipped.Unwrap().prefilterPixels);
+}
+
+TEST(CubePrefilter, NonFiniteIntermediateReturnsNoPublishableStage) {
+    duct::render_assets::CubeRadiance cube{.size = 2};
+    for (auto& face : cube.faces)
+        face.assign(4, {1e38F, 1e38F, 1e38F, 1});
+    const std::atomic_bool cancelled = false;
+    auto result = FilterStage(cube, 64, cancelled);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}

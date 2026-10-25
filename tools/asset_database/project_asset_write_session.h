@@ -84,7 +84,10 @@ enum class CommitStage : std::uint8_t {
 // The journal restores an interrupted, uncommitted file set before another writer is admitted.
 class WriteSession final {
   public:
-    [[nodiscard]] static auto Begin(const std::filesystem::path& projectRoot)
+    // The default project budget is unchanged. Offline producers may explicitly admit larger
+    // files; recovery uses the journal's captured sizes, not the next writer's budget.
+    [[nodiscard]] static auto Begin(const std::filesystem::path& projectRoot,
+                                    std::uint64_t maxFileBytes = kMaxFileBytes)
         -> Result<std::unique_ptr<WriteSession>>;
     /// Exclusive OS lock only. Does not recover a journal or create staging.
     [[nodiscard]] static auto BeginExclusiveLock(const std::filesystem::path& projectRoot)

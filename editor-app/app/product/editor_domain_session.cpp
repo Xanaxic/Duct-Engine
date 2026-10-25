@@ -1090,7 +1090,7 @@ auto DomainSession::FitIrradianceVolume(core::SceneEntityId id) -> Result<void> 
     impl_->sceneWorld->GetWorld()
         .ForEachEntityWith<const scene::MeshRenderer, const scene::LocalToWorld>(
             [&](auto, const auto& renderer, const auto& transform) {
-                if (result.IsErr() || renderer.meshRef.IsNull())
+                if (result.IsErr() || !renderer.visible || renderer.meshRef.IsNull())
                     return;
                 auto loaded = scene_renderer::FindLoadedResourceRef(
                     renderer.meshRef, *impl_->assets, *impl_->resources);

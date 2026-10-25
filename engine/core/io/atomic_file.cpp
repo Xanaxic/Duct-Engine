@@ -1,8 +1,10 @@
 #include "engine/core/io/atomic_file.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
@@ -69,8 +71,8 @@ constexpr auto kNativeDomain = NativeErrorDomain::Errno;
                  ErrorSubsystem::IO, NativeErrorCode{kNativeDomain, native});
 }
 
-[[nodiscard]] auto WriteAndFlush(FileHandle file, std::span<const std::byte> bytes,
-                                 const std::filesystem::path& path, std::string_view context)
+[[nodiscard]] auto WriteBytes(FileHandle file, std::span<const std::byte> bytes,
+                              const std::filesystem::path& path, std::string_view context)
     -> Result<void> {
     while (!bytes.empty()) {
 #if defined(_WIN32)
@@ -101,6 +103,11 @@ constexpr auto kNativeDomain = NativeErrorDomain::Errno;
         }
         bytes = bytes.subspan(static_cast<std::size_t>(written));
     }
+    return Result<void>::Ok();
+}
+
+auto Flush(FileHandle file, const std::filesystem::path& path, std::string_view context)
+    -> Result<void> {
 #if defined(_WIN32)
     if (!FlushFileBuffers(file)) {
         return Result<void>::Err(FileError(ErrorCode::PlatformFailure, context, "flush temp", path,
@@ -137,10 +144,9 @@ constexpr auto kNativeDomain = NativeErrorDomain::Errno;
     return Result<void>::Ok();
 }
 
-} // namespace
-
-auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const std::byte> bytes,
-                           std::string_view context) -> Result<void> {
+template <typename Write>
+auto WriteAtomic(const std::filesystem::path& path, std::string_view context, const Write& write)
+    -> Result<void> {
     if (path.empty()) {
         return Result<void>::Err(ErrorCode::InvalidPath,
                                  std::string(context) + ": path must not be empty",
@@ -194,7 +200,9 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
 
     // Always close the owned handle, even when writing or flushing fails. Replacement only
     // happens after both operations succeed; collisions were never opened and are not ours.
-    auto result = WriteAndFlush(file, bytes, tempPath, context);
+    auto result = write(file, tempPath);
+    if (result.IsOk())
+        result = Flush(file, tempPath, context);
 #if defined(_WIN32)
     const bool closed = CloseHandle(file) != 0;
     const auto closeError = static_cast<int>(GetLastError());
@@ -222,6 +230,31 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
         }
     }
     return result;
+}
+
+} // namespace
+
+auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const std::byte> bytes,
+                           std::string_view context) -> Result<void> {
+    return WriteAtomic(path, context, [&](FileHandle file, const auto& tempPath) {
+        return WriteBytes(file, bytes, tempPath, context);
+    });
+}
+
+auto WriteBinaryStreamAtomic(const std::filesystem::path& path,
+                             const std::function<Result<std::size_t>(std::span<std::byte>)>& read,
+                             std::string_view context) -> Result<void> {
+    return WriteAtomic(path, context, [&](FileHandle file, const auto& tempPath) -> Result<void> {
+        std::array<std::byte, 64 * 1024> buffer;
+        for (;;) {
+            DUCT_TRY_ASSIGN(auto count, read(buffer));
+            DUCT_ASSERT(count <= buffer.size(),
+                        "Atomic stream reader exceeded its borrowed buffer");
+            if (count == 0)
+                return Result<void>::Ok();
+            DUCT_TRY(WriteBytes(file, std::span{buffer}.first(count), tempPath, context));
+        }
+    });
 }
 
 auto WriteTextFileAtomic(const std::filesystem::path& path, std::string_view text,

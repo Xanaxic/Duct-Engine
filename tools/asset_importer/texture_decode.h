@@ -14,6 +14,8 @@ namespace duct::asset_importer {
 
 [[nodiscard]] auto DecodeHdrFile(const std::filesystem::path& path)
     -> Result<render_assets::EquirectangularRadiance>;
+[[nodiscard]] auto DecodeHdrMemory(std::span<const std::byte> bytes, std::string_view label)
+    -> Result<render_assets::EquirectangularRadiance>;
 
 struct DecodedTexture {
     std::uint32_t width = 0;

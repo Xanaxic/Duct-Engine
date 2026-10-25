@@ -1,12 +1,11 @@
 #include "cube_prefilter.h"
+#include "hdr_radiance_storage.h"
 
 #include "engine/core/error/result_macros.h"
-#include "engine/core/math/packing.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <cstring>
 
 namespace duct::render_assets {
 namespace {
@@ -57,12 +56,6 @@ auto Sample(const CubeRadiance& cube, math::float3 direction) -> math::float4 {
     return top + (bottom - top) * ty;
 }
 
-void Store(std::byte* destination, math::float4 color) {
-    const std::array<std::uint16_t, 4> bits{
-        math::FloatToHalfBits(color.x), math::FloatToHalfBits(color.y),
-        math::FloatToHalfBits(color.z), math::FloatToHalfBits(1)};
-    std::memcpy(destination, bits.data(), sizeof(bits));
-}
 auto Cancelled() -> Result<void> {
     return Result<void>::Err(ErrorCode::OperationCancelled, "GGX cube prefilter cancelled",
                              ErrorSubsystem::Rendering);
@@ -169,7 +162,8 @@ auto PrefilterCubeFace(const CubeRadiance& source, std::uint32_t face, std::span
                     DUCT_TRY_ASSIGN(color, FilterCubeDirection(source, normal, roughness,
                                                                sampleCount, cancelled, sampling));
                 }
-                Store(pixels.data() + offset + (static_cast<std::size_t>(y) * size + x) * 8, color);
+                DUCT_TRY(StoreHdrRadiance(
+                    pixels.data() + offset + (static_cast<std::size_t>(y) * size + x) * 8, color));
             }
         }
         offset += static_cast<std::size_t>(size) * size * 8;

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -109,36 +110,49 @@ void Transform(std::array<std::uint32_t, 8>& state, const std::byte* block) {
 
 } // namespace
 
-auto Sha256(std::span<const std::byte> bytes) -> Sha256Digest {
-    std::array<std::uint32_t, 8> state{0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
-                                       0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
-
-    const std::size_t fullBlockCount = bytes.size() / 64;
-    for (std::size_t i = 0; i < fullBlockCount; ++i) {
-        Transform(state, bytes.data() + i * 64);
+void Sha256Hasher::Update(std::span<const std::byte> bytes) {
+    byteCount_ += bytes.size();
+    if (tailSize_ != 0) {
+        const auto count = std::min(bytes.size(), tail_.size() - tailSize_);
+        if (count != 0)
+            std::memcpy(tail_.data() + tailSize_, bytes.data(), count);
+        tailSize_ += count;
+        bytes = bytes.subspan(count);
+        if (tailSize_ == tail_.size()) {
+            Transform(state_, tail_.data());
+            tailSize_ = 0;
+        }
     }
+    while (bytes.size() >= tail_.size()) {
+        Transform(state_, bytes.data());
+        bytes = bytes.subspan(tail_.size());
+    }
+    if (!bytes.empty()) {
+        std::memcpy(tail_.data(), bytes.data(), bytes.size());
+        tailSize_ = bytes.size();
+    }
+}
 
+auto Sha256Hasher::Digest() const -> Sha256Digest {
+    auto state = state_;
     std::array<std::byte, 128> tail{};
-    const std::size_t remaining = bytes.size() % 64;
-    if (remaining > 0) {
-        std::memcpy(tail.data(), bytes.data() + fullBlockCount * 64, remaining);
-    }
-    tail[remaining] = static_cast<std::byte>(0x80U);
-
-    const std::size_t lengthFieldOffset = remaining < 56 ? 56 : 120;
-    const std::uint64_t bitLength = static_cast<std::uint64_t>(bytes.size()) * 8ULL;
-    StoreBe64(tail.data() + lengthFieldOffset, bitLength);
-
+    std::memcpy(tail.data(), tail_.data(), tailSize_);
+    tail[tailSize_] = static_cast<std::byte>(0x80U);
+    const std::size_t lengthFieldOffset = tailSize_ < 56 ? 56 : 120;
+    StoreBe64(tail.data() + lengthFieldOffset, byteCount_ * 8ULL);
     Transform(state, tail.data());
-    if (lengthFieldOffset == 120) {
+    if (lengthFieldOffset == 120)
         Transform(state, tail.data() + 64);
-    }
-
     Sha256Digest digest;
-    for (std::size_t i = 0; i < state.size(); ++i) {
+    for (std::size_t i = 0; i < state.size(); ++i)
         StoreBe32(digest.bytes.data() + i * 4, state[i]);
-    }
     return digest;
+}
+
+auto Sha256(std::span<const std::byte> bytes) -> Sha256Digest {
+    Sha256Hasher hasher;
+    hasher.Update(bytes);
+    return hasher.Digest();
 }
 
 auto FormatSha256Hex(const Sha256Digest& digest) -> std::string {

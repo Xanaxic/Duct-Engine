@@ -8,7 +8,7 @@
 #include "tools/asset_importer/texture_decode.h"
 
 #include "engine/core/error/result_macros.h"
-#include "engine/core/io/path_codec.h"
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -31,7 +31,8 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
     return lhs * rhs;
 }
 
-[[nodiscard]] auto CheckedRgbaByteCount(int width, int height) -> Result<std::size_t> {
+[[nodiscard]] auto CheckedRgbaByteCount(std::int64_t width, std::int64_t height,
+                                        std::size_t componentBytes = 1) -> Result<std::size_t> {
     if (width <= 0 || height <= 0) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData,
                                         "Decoded image has invalid dimensions",
@@ -44,7 +45,7 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
         return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image dimensions overflow",
                                         duct::ErrorSubsystem::Tooling);
     }
-    const auto byteCount = CheckedMul(*pixelCount, 4);
+    const auto byteCount = CheckedMul(*pixelCount, 4 * componentBytes);
     if (!byteCount.has_value()) {
         return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image byte size overflow",
                                         duct::ErrorSubsystem::Tooling);
@@ -58,35 +59,9 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
     return Result<std::size_t>::Ok(*byteCount);
 }
 
-[[nodiscard]] auto CheckedRgbaByteCount(std::uint32_t width, std::uint32_t height)
-    -> Result<std::size_t> {
-    if (width == 0 || height == 0) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "Decoded image has invalid dimensions",
-                                        duct::ErrorSubsystem::Tooling);
-    }
-
-    const auto pixelCount =
-        CheckedMul(static_cast<std::size_t>(width), static_cast<std::size_t>(height));
-    if (!pixelCount.has_value()) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image dimensions overflow",
-                                        duct::ErrorSubsystem::Tooling);
-    }
-    const auto byteCount = CheckedMul(*pixelCount, 4);
-    if (!byteCount.has_value()) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData, "Decoded image byte size overflow",
-                                        duct::ErrorSubsystem::Tooling);
-    }
-    if (*byteCount > kMaxDecodedTextureBytes) {
-        return Result<std::size_t>::Err(ErrorCode::InvalidData,
-                                        "Decoded image exceeds maximum supported size",
-                                        duct::ErrorSubsystem::Tooling);
-    }
-
-    return Result<std::size_t>::Ok(*byteCount);
-}
-
-[[nodiscard]] auto ReadFileBytes(const std::filesystem::path& path)
+[[nodiscard]] auto
+ReadFileBytes(const std::filesystem::path& path,
+              std::size_t maxBytes = static_cast<std::size_t>(std::numeric_limits<int>::max()))
     -> Result<std::vector<std::byte>> {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
@@ -101,8 +76,7 @@ static constexpr std::size_t kMaxDecodedTextureBytes = 256ULL * 1024ULL * 1024UL
                                                    "Texture file is empty: " + path.string(),
                                                    duct::ErrorSubsystem::Tooling);
     }
-    if (static_cast<std::uint64_t>(size) >
-        static_cast<std::uint64_t>(std::numeric_limits<int>::max())) {
+    if (static_cast<std::uint64_t>(size) > static_cast<std::uint64_t>(maxBytes)) {
         return Result<std::vector<std::byte>>::Err(
             ErrorCode::InvalidData, "Texture file exceeds stb input size limit: " + path.string(),
             duct::ErrorSubsystem::Tooling);
@@ -218,27 +192,78 @@ auto DecodeBgra8ToRgba8(std::uint32_t width, std::uint32_t height,
 
 auto DecodeHdrFile(const std::filesystem::path& path)
     -> Result<render_assets::EquirectangularRadiance> {
-    DUCT_TRY_ASSIGN(auto filename, io::PathToUtf8(path));
-    if (path.extension() != ".hdr" || !stbi_is_hdr(filename.c_str()))
+    if (path.extension() != ".hdr")
         return Result<render_assets::EquirectangularRadiance>::Err(
             ErrorCode::InvalidData, "Environment input must be a Radiance .hdr file",
             ErrorSubsystem::Tooling);
+    DUCT_TRY_ASSIGN(auto bytes, ReadFileBytes(path, std::numeric_limits<std::size_t>::max()));
+    return DecodeHdrMemory(bytes, path.string());
+}
+
+auto DecodeHdrMemory(std::span<const std::byte> bytes, std::string_view label)
+    -> Result<render_assets::EquirectangularRadiance> {
+    // Callbacks keep the captured source size_t-sized, as the file API was, instead of
+    // introducing the memory API's int-sized encoded-file limit.
+    struct Input {
+        std::span<const std::byte> bytes;
+        std::size_t position = 0;
+    } input{bytes};
+    const stbi_io_callbacks callbacks{
+        .read =
+            [](void* user, char* destination, int count) {
+                auto& input = *static_cast<Input*>(user);
+                const auto size =
+                    std::min(static_cast<std::size_t>(count), input.bytes.size() - input.position);
+                if (size != 0)
+                    std::memcpy(destination, input.bytes.data() + input.position, size);
+                input.position += size;
+                return static_cast<int>(size);
+            },
+        .skip =
+            [](void* user, int count) {
+                auto& input = *static_cast<Input*>(user);
+                if (count >= 0)
+                    input.position += std::min(static_cast<std::size_t>(count),
+                                               input.bytes.size() - input.position);
+                else
+                    input.position -=
+                        std::min(static_cast<std::size_t>(-std::int64_t{count}), input.position);
+            },
+        .eof =
+            [](void* user) {
+                const auto& input = *static_cast<Input*>(user);
+                return static_cast<int>(input.position == input.bytes.size());
+            }};
+    if (!stbi_is_hdr_from_callbacks(&callbacks, &input))
+        return Result<render_assets::EquirectangularRadiance>::Err(
+            ErrorCode::InvalidData, "Environment input must be Radiance HDR: " + std::string(label),
+            ErrorSubsystem::Tooling);
+    input.position = 0;
     int width = 0, height = 0, channels = 0;
+    if (!stbi_info_from_callbacks(&callbacks, &input, &width, &height, &channels))
+        return Result<render_assets::EquirectangularRadiance>::Err(
+            ErrorCode::InvalidData, "HDR header decode failed: " + std::string(label),
+            ErrorSubsystem::Tooling);
+    auto preflight = CheckedRgbaByteCount(width, height, sizeof(float));
+    if (preflight.IsErr())
+        return Result<render_assets::EquirectangularRadiance>::Err(
+            std::move(preflight).TakeError());
+    input.position = 0;
     std::unique_ptr<float, void (*)(void*)> data(
-        stbi_loadf(filename.c_str(), &width, &height, &channels, 4), stbi_image_free);
-    if (!data)
+        stbi_loadf_from_callbacks(&callbacks, &input, &width, &height, &channels, 4),
+        stbi_image_free);
+    if (!data) {
+        const auto* reason = stbi_failure_reason();
         return Result<render_assets::EquirectangularRadiance>::Err(
-            ErrorCode::InvalidData, "HDR decode failed: " + std::string(stbi_failure_reason()),
+            ErrorCode::InvalidData,
+            "HDR decode failed: " + std::string(reason ? reason : "unknown error"),
             ErrorSubsystem::Tooling);
-    if (width <= 0 || height <= 0 ||
-        static_cast<std::uint64_t>(width) * height > kMaxDecodedTextureBytes / sizeof(math::float4))
-        return Result<render_assets::EquirectangularRadiance>::Err(
-            ErrorCode::InvalidData, "HDR exceeds the decoded image byte budget",
-            ErrorSubsystem::Tooling);
+    }
+    DUCT_TRY_ASSIGN(auto byteCount, CheckedRgbaByteCount(width, height, sizeof(float)));
     render_assets::EquirectangularRadiance image{.width = static_cast<std::uint32_t>(width),
                                                  .height = static_cast<std::uint32_t>(height),
                                                  .pixels = {}};
-    image.pixels.resize(static_cast<std::size_t>(width) * height);
+    image.pixels.resize(byteCount / sizeof(math::float4));
     for (std::size_t pixel = 0; pixel < image.pixels.size(); ++pixel) {
         const auto* rgba = data.get() + pixel * 4;
         image.pixels[pixel] = {rgba[0], rgba[1], rgba[2], rgba[3]};

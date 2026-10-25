@@ -15,9 +15,11 @@
 #include "engine/core/log/log.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <string>
@@ -108,7 +110,7 @@ auto ContainedPath(const std::filesystem::path& root, const std::filesystem::pat
     return Result<std::filesystem::path>::Ok(std::move(path));
 }
 
-auto ReadOptional(const std::filesystem::path& path, std::size_t limit = kMaxFileBytes)
+auto ReadOptional(const std::filesystem::path& path, std::size_t limit)
     -> Result<std::optional<std::vector<std::byte>>> {
     std::error_code ec;
     const auto status = std::filesystem::symlink_status(path, ec);
@@ -143,6 +145,93 @@ auto ReadOptional(const std::filesystem::path& path, std::size_t limit = kMaxFil
 
 auto Digest(const std::optional<std::vector<std::byte>>& bytes) -> std::string {
     return bytes ? core::FormatSha256Hex(core::Sha256(*bytes)) : std::string{};
+}
+
+struct FileState {
+    std::uint64_t size = 0;
+    // Empty is absent; an empty file has the ordinary SHA-256 digest.
+    std::string hash;
+};
+
+auto ReadFileState(const std::filesystem::path& path, std::uint64_t limit) -> Result<FileState> {
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (status.type() == std::filesystem::file_type::not_found &&
+        (!ec || ec == std::errc::no_such_file_or_directory))
+        return Result<FileState>::Ok({});
+    if (ec || !std::filesystem::is_regular_file(status))
+        return Result<FileState>::Err(ErrorCode::InvalidData,
+                                      "Asset transaction requires a regular file: " + path.string(),
+                                      ErrorSubsystem::Tooling);
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    const auto size = file.tellg();
+    if (!file || size < 0 || static_cast<std::uint64_t>(size) > limit)
+        return Result<FileState>::Err(
+            ErrorCode::InvalidData,
+            "Asset transaction file cannot be read within its byte limit: " + path.string(),
+            ErrorSubsystem::Tooling);
+    FileState state{.size = static_cast<std::uint64_t>(size), .hash = {}};
+    file.seekg(0);
+    core::Sha256Hasher hasher;
+    std::array<std::byte, 64 * 1024> buffer;
+    auto remaining = state.size;
+    while (remaining != 0) {
+        const auto count =
+            static_cast<std::size_t>(std::min<std::uint64_t>(remaining, buffer.size()));
+        file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(count));
+        if (!file)
+            return Result<FileState>::Err(ErrorCode::InvalidState,
+                                          "Asset transaction file changed or could not be read: " +
+                                              path.string(),
+                                          ErrorSubsystem::Tooling);
+        hasher.Update(std::span{buffer}.first(count));
+        remaining -= count;
+    }
+    if (file.peek() != std::char_traits<char>::eof() || file.bad())
+        return Result<FileState>::Err(ErrorCode::InvalidState,
+                                      "Asset transaction file changed or could not be read: " +
+                                          path.string(),
+                                      ErrorSubsystem::Tooling);
+    state.hash = core::FormatSha256Hex(hasher.Digest());
+    return Result<FileState>::Ok(std::move(state));
+}
+
+// Verify the source during the copy, before the atomic writer replaces the target.
+// Recovery must not publish a backup changed after the whole-set validation.
+auto CopyVerifiedFile(const std::filesystem::path& source, const std::filesystem::path& destination,
+                      const FileState& expected) -> Result<void> {
+    std::ifstream file(source, std::ios::binary);
+    if (!file)
+        return Result<void>::Err(ErrorCode::PlatformFailure,
+                                 "Cannot open asset transaction copy source: " + source.string(),
+                                 ErrorSubsystem::Tooling);
+    core::Sha256Hasher hasher;
+    auto remaining = expected.size;
+    return io::WriteBinaryStreamAtomic(
+        destination,
+        [&](std::span<std::byte> buffer) -> Result<std::size_t> {
+            if (remaining == 0) {
+                if (file.peek() != std::char_traits<char>::eof() || file.bad() ||
+                    core::FormatSha256Hex(hasher.Digest()) != expected.hash)
+                    return Result<std::size_t>::Err(ErrorCode::InvalidState,
+                                                    "Asset transaction copy source changed: " +
+                                                        source.string(),
+                                                    ErrorSubsystem::Tooling);
+                return Result<std::size_t>::Ok(0);
+            }
+            const auto count =
+                static_cast<std::size_t>(std::min<std::uint64_t>(remaining, buffer.size()));
+            file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(count));
+            if (!file)
+                return Result<std::size_t>::Err(ErrorCode::PlatformFailure,
+                                                "Cannot read asset transaction copy source: " +
+                                                    source.string(),
+                                                ErrorSubsystem::Tooling);
+            hasher.Update(buffer.first(count));
+            remaining -= count;
+            return Result<std::size_t>::Ok(count);
+        },
+        "Asset transaction copy");
 }
 
 // Filesystem identity lets recovery distinguish the moved directory from an
@@ -376,6 +465,7 @@ struct WriteSession::Impl {
     int lock = -1;
 #endif
     bool committed = false;
+    std::uint64_t maxFileBytes = kMaxFileBytes;
 
     ~Impl() {
         if (!staging.empty()) {
@@ -409,7 +499,7 @@ struct WriteSession::Impl {
                                   reinterpret_cast<const char*>(bytes->data() + bytes->size()));
             if (!journal.is_object() ||
                 (journal.at("schemaVersion") != 1 && journal.at("schemaVersion") != 2 &&
-                 journal.at("schemaVersion") != 3) ||
+                 journal.at("schemaVersion") != 3 && journal.at("schemaVersion") != 4) ||
                 !journal.at("operation").is_string() || !journal.at("committed").is_boolean() ||
                 !journal.at("files").is_array() || journal.at("files").size() > kMaxUpdateCount ||
                 !journal.at("directories").is_array() ||
@@ -430,7 +520,9 @@ struct WriteSession::Impl {
                 ContainedPath(root, std::filesystem::path(".duct/transactions") / operation));
             struct RecoveryFile {
                 std::filesystem::path target;
-                std::optional<std::vector<std::byte>> before;
+                std::filesystem::path backup;
+                FileState before;
+                bool restore = false;
             };
             std::vector<RecoveryFile> recovery;
             std::vector<std::filesystem::path> directories;
@@ -546,14 +638,25 @@ struct WriteSession::Impl {
                 DUCT_TRY_ASSIGN(auto beforePath,
                                 ContainedPath(archive, std::filesystem::path("before") /
                                                            std::to_string(index)));
-                DUCT_TRY_ASSIGN(auto before, ReadOptional(beforePath));
-                if (Digest(before) != entry.at("beforeHash").get<std::string>()) {
+                const bool sized = journal.at("schemaVersion") == 4;
+                if (sized && (!entry.at("beforeSize").is_number_unsigned() ||
+                              !entry.at("afterSize").is_number_unsigned()))
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Asset transaction journal file sizes are invalid",
+                                             ErrorSubsystem::Tooling);
+                const auto beforeSize =
+                    sized ? entry.at("beforeSize").get<std::uint64_t>() : kMaxFileBytes;
+                const auto afterSize =
+                    sized ? entry.at("afterSize").get<std::uint64_t>() : kMaxFileBytes;
+                DUCT_TRY_ASSIGN(auto before, ReadFileState(beforePath, beforeSize));
+                if (before.hash != entry.at("beforeHash").get<std::string>() ||
+                    (sized && before.size != beforeSize)) {
                     return Result<void>::Err(Error(ErrorCode::InvalidState,
                                                    "Asset recovery backup is missing or corrupted",
                                                    ErrorSubsystem::Tooling));
                 }
-                DUCT_TRY_ASSIGN(auto live, ReadOptional(target));
-                const auto liveHash = Digest(live);
+                DUCT_TRY_ASSIGN(auto live, ReadFileState(target, std::max(beforeSize, afterSize)));
+                const auto& liveHash = live.hash;
                 if (liveHash != entry.at("beforeHash").get<std::string>() &&
                     liveHash != entry.at("afterHash").get<std::string>()) {
                     return Result<void>::Err(Error(
@@ -561,7 +664,10 @@ struct WriteSession::Impl {
                         "Asset recovery conflicts with an external file change: " + target.string(),
                         ErrorSubsystem::Tooling));
                 }
-                recovery.push_back({std::move(recoveryTarget), std::move(before)});
+                const bool restore =
+                    liveHash != before.hash || entry.contains("previousPathSpelling");
+                recovery.push_back(
+                    {std::move(recoveryTarget), std::move(beforePath), std::move(before), restore});
             }
             for (const auto& directory : journal.at("directories")) {
                 DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(directory.get<std::string>()));
@@ -607,7 +713,12 @@ struct WriteSession::Impl {
                                                           root / relocation->destination));
             } else {
                 for (auto it = recovery.rbegin(); it != recovery.rend(); ++it) {
-                    DUCT_TRY(ApplyFile(it->target, it->before));
+                    if (!it->restore)
+                        continue;
+                    if (it->before.hash.empty())
+                        DUCT_TRY(ApplyFile(it->target, std::nullopt));
+                    else
+                        DUCT_TRY(CopyVerifiedFile(it->backup, it->target, it->before));
                 }
                 if (relocation && directoryMoved && caseOnlyRelocation && relocationIntermediate) {
                     DUCT_TRY(io::RenameDirectoryNoReplace(root / relocation->destination,
@@ -664,13 +775,14 @@ auto WriteSession::StagingRoot() const noexcept -> const std::filesystem::path& 
 auto WriteSession::CaptureBeforeHash(const std::filesystem::path& relativePath) const
     -> Result<std::string> {
     DUCT_TRY_ASSIGN(auto target, ValidateTarget(impl_->root, relativePath));
-    DUCT_TRY_ASSIGN(auto bytes, ReadOptional(target));
-    return Result<std::string>::Ok(Digest(bytes));
+    DUCT_TRY_ASSIGN(auto state, ReadFileState(target, impl_->maxFileBytes));
+    return Result<std::string>::Ok(std::move(state.hash));
 }
 
-auto WriteSession::Begin(const std::filesystem::path& projectRoot)
+auto WriteSession::Begin(const std::filesystem::path& projectRoot, std::uint64_t maxFileBytes)
     -> Result<std::unique_ptr<WriteSession>> {
     auto impl = std::make_unique<Impl>();
+    impl->maxFileBytes = maxFileBytes;
     std::error_code ec;
     impl->root = std::filesystem::canonical(projectRoot, ec);
     if (ec)
@@ -764,7 +876,7 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
                   "Asset commit requires a nonempty, bounded, unpublished write set",
                   ErrorSubsystem::Tooling));
     }
-    Json journal{{"schemaVersion", 3},           {"operation", impl_->staging.filename().string()},
+    Json journal{{"schemaVersion", 4},           {"operation", impl_->staging.filename().string()},
                  {"committed", false},           {"files", Json::array()},
                  {"directories", Json::array()}, {"newDirectories", Json::array()}};
     std::optional<std::filesystem::path> relocationIntermediate;
@@ -823,7 +935,9 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
     std::set<std::filesystem::path, ProjectPathLess> unique;
     std::set<std::filesystem::path, ProjectPathLess> directories;
     std::vector<std::filesystem::path> targets;
-    std::size_t totalBytes = 0;
+    std::uint64_t totalBytes = 0;
+    const auto maximum = std::numeric_limits<std::uint64_t>::max();
+    const auto totalLimit = impl_->maxFileBytes > maximum / 4 ? maximum : 4 * impl_->maxFileBytes;
     for (const auto& relative : newDirectories) {
         for (const auto& component : relative) {
             DUCT_TRY_ASSIGN(auto name, io::PathToUtf8(component));
@@ -870,44 +984,43 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
         if (!unique.insert(target).second)
             return Result<CommitOutcome>::Err(Error(
                 ErrorCode::InvalidData, "Duplicate asset write target", ErrorSubsystem::Tooling));
-        if (update.bytes && update.bytes->size() > kMaxFileBytes)
+        if (update.bytes && update.bytes->size() > impl_->maxFileBytes)
             return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
                                                     "Asset update exceeds file byte limit",
                                                     ErrorSubsystem::Tooling));
-        const auto remaining = 4ULL * kMaxFileBytes - totalBytes;
+        const auto remaining = totalLimit - totalBytes;
         const auto afterSize = update.bytes ? update.bytes->size() : 0;
         if (afterSize > remaining)
             return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
                                                     "Asset preparation byte budget exceeded",
                                                     ErrorSubsystem::Tooling));
-        DUCT_TRY_ASSIGN(auto before,
-                        ReadOptional(preparationPath(target),
-                                     std::min<std::size_t>(kMaxFileBytes, remaining - afterSize)));
-        if (Digest(before) != update.expectedBeforeHash)
+        DUCT_TRY_ASSIGN(auto before, ReadFileState(preparationPath(target),
+                                                   std::min<std::uint64_t>(impl_->maxFileBytes,
+                                                                           remaining - afterSize)));
+        if (before.hash != update.expectedBeforeHash)
             return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidState,
                                                     "Asset write precondition conflicts",
                                                     ErrorSubsystem::Tooling));
         if (update.previousPathSpelling) {
             DUCT_TRY_ASSIGN(auto previous,
                             ValidateTarget(impl_->root, *update.previousPathSpelling));
-            if (!before || !update.bytes || previous.parent_path() != target.parent_path() ||
+            if (before.hash.empty() || !update.bytes ||
+                previous.parent_path() != target.parent_path() ||
                 ProjectPathLess{}(previous, target) || ProjectPathLess{}(target, previous))
                 return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
                                                         "Invalid case-only file update",
                                                         ErrorSubsystem::Tooling));
         }
-        totalBytes += (before ? before->size() : 0) + (update.bytes ? update.bytes->size() : 0);
-        if (totalBytes > 4ULL * kMaxFileBytes)
-            return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
-                                                    "Asset update set exceeds byte limit",
-                                                    ErrorSubsystem::Tooling));
-        if (before)
-            DUCT_TRY(io::WriteBinaryFileAtomic(impl_->staging / "before" / std::to_string(index),
-                                               *before));
+        totalBytes += before.size + afterSize;
+        if (!before.hash.empty())
+            DUCT_TRY(CopyVerifiedFile(preparationPath(target),
+                                      impl_->staging / "before" / std::to_string(index), before));
         DUCT_TRY_ASSIGN(auto relative, io::PathToGenericUtf8(update.relativePath));
         journal["files"].push_back({{"path", relative},
-                                    {"beforeHash", Digest(before)},
-                                    {"afterHash", Digest(update.bytes)}});
+                                    {"beforeHash", before.hash},
+                                    {"afterHash", Digest(update.bytes)},
+                                    {"beforeSize", before.size},
+                                    {"afterSize", afterSize}});
         if (update.previousPathSpelling) {
             DUCT_TRY_ASSIGN(auto previous, io::PathToGenericUtf8(*update.previousPathSpelling));
             journal["files"].back()["previousPathSpelling"] = previous;
@@ -940,8 +1053,9 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
                                           "Asset operation cancelled before publication",
                                           ErrorSubsystem::Tooling);
     for (std::size_t index = 0; index < targets.size(); ++index) {
-        DUCT_TRY_ASSIGN(auto current, ReadOptional(preparationPath(targets[index])));
-        if (Digest(current) != journal["files"][index]["beforeHash"].get<std::string>())
+        DUCT_TRY_ASSIGN(auto current,
+                        ReadFileState(preparationPath(targets[index]), impl_->maxFileBytes));
+        if (current.hash != journal["files"][index]["beforeHash"].get<std::string>())
             return Result<CommitOutcome>::Err(
                 Error(ErrorCode::InvalidState,
                       "Asset destination changed during preparation: " + targets[index].string(),
@@ -998,8 +1112,8 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
             observe(CommitStage::DirectoryRelocated, 0);
     }
     for (std::size_t index = 0; index < updates.size(); ++index) {
-        DUCT_TRY_ASSIGN(auto current, ReadOptional(targets[index]));
-        if (Digest(current) != updates[index].expectedBeforeHash)
+        DUCT_TRY_ASSIGN(auto current, ReadFileState(targets[index], impl_->maxFileBytes));
+        if (current.hash != updates[index].expectedBeforeHash)
             return Result<CommitOutcome>::Err(Error(
                 ErrorCode::InvalidState, "Asset changed during publication; recovery required",
                 ErrorSubsystem::Tooling));

@@ -1,4 +1,6 @@
+#include "engine/core/hash/sha256.h"
 #include "engine/core/io/vfs.h"
+#include "engine/core/math/packing.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
@@ -7,8 +9,10 @@
 #include "tests/shared/importer_project.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
+#include "tools/asset_database/project_asset_write_session.h"
 #include "tools/asset_importer/environment_import.h"
 #include "tools/asset_importer/mesh_import.h"
+#include "tools/asset_importer/texture_decode.h"
 #include "tools/texture_codec/texture_codec.h"
 
 #include <gtest/gtest.h>
@@ -28,6 +32,7 @@
 #include <fstream>
 
 #include <span>
+#include <stdexcept>
 
 #include <string>
 
@@ -37,6 +42,13 @@
 #ifdef _WIN32
 
 #include <process.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #else
 
 #include <sys/wait.h>
@@ -187,6 +199,21 @@ auto ReadImporterExeEnv() -> std::string {
 #endif
 }
 
+void WriteConstantHdr(const std::filesystem::path& path, std::array<unsigned char, 4> rgbe) {
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n";
+    for (unsigned pixel = 0; pixel < 4; ++pixel)
+        file.write(reinterpret_cast<const char*>(rgbe.data()), rgbe.size());
+    ASSERT_TRUE(file.good());
+}
+
+constexpr duct::render_assets::EnvironmentConvolutionParameters kSmallEnvironment{
+    .envSize = 4,
+    .irradianceSize = 1,
+    .irradianceSamples = 16,
+    .prefilterSize = 4,
+    .prefilterSamples = 16};
+
 class AssetImporterCli : public ::testing::Test {
   protected:
     void SetUp() override {
@@ -303,6 +330,160 @@ TEST_F(AssetImporterCli, HdrImportConvolvesAndPublishesCompleteRepeatBytes) {
     EXPECT_EQ(ReadBinaryFile(output), first);
     EXPECT_TRUE(std::filesystem::is_regular_file(metadata));
 }
+
+TEST_F(AssetImporterCli, HdrHeaderOverDecodedBudgetIsRejectedBeforePixelDecode) {
+    const std::string header = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4096 +X 8192\n";
+    auto result =
+        duct::asset_importer::DecodeHdrMemory(std::as_bytes(std::span{header}), "oversized.hdr");
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+    // No pixel payload exists. A load-first implementation reports decode failure instead.
+    EXPECT_NE(result.GetError().Message().find("maximum supported size"), std::string_view::npos);
+}
+
+TEST_F(AssetImporterCli, HdrDecodeAndIdentityUseCapturedBytesAfterSourceReplacement) {
+    auto directory = duct::tests::TempDir::Create("hdr_snapshot");
+    ASSERT_TRUE(directory.IsOk());
+    const auto input = directory.Unwrap().Subpath("input.hdr");
+    WriteConstantHdr(input, {32, 64, 128, 131});
+    duct::io::VFS vfs;
+    ASSERT_TRUE(
+        vfs.Mount({.virtualRoot = "/environment", .physicalRoot = directory.Unwrap().Path()})
+            .IsOk());
+    auto captured = vfs.ReadBinary("/environment/input.hdr");
+    ASSERT_TRUE(captured.IsOk());
+    const auto identity = duct::core::Sha256(captured.Unwrap());
+    {
+        std::ofstream file(input, std::ios::binary | std::ios::trunc);
+        file << "replaced after capture";
+    }
+    auto decoded = duct::asset_importer::DecodeHdrMemory(captured.Unwrap(), "input.hdr");
+    ASSERT_TRUE(decoded.IsOk()) << duct::FormatError(decoded.GetError());
+    EXPECT_EQ(decoded.Unwrap().width, 2U);
+    EXPECT_EQ(decoded.Unwrap().height, 2U);
+    ASSERT_EQ(decoded.Unwrap().pixels.size(), 4U);
+    EXPECT_FLOAT_EQ(decoded.Unwrap().pixels[0].x, 1);
+    EXPECT_FLOAT_EQ(decoded.Unwrap().pixels[0].y, 2);
+    EXPECT_FLOAT_EQ(decoded.Unwrap().pixels[0].z, 4);
+    EXPECT_EQ(duct::core::Sha256(captured.Unwrap()), identity);
+    EXPECT_NE(duct::core::Sha256(ReadBinaryFile(input)), identity);
+}
+
+TEST_F(AssetImporterCli, BrightRgbeImportStoresFiniteHalfAndBc6hAcrossAllFacesAndMips) {
+    auto directory = duct::tests::TempDir::Create("hdr_bright");
+    ASSERT_TRUE(directory.IsOk());
+    const auto input = directory.Unwrap().Subpath("input.hdr");
+    const auto output = directory.Unwrap().Subpath("output.ductenv");
+    WriteConstantHdr(input, {137, 137, 137, 145});
+    auto imported = duct::asset_importer::ImportEnvironment(input, output, kSmallEnvironment);
+    ASSERT_TRUE(imported.IsOk()) << duct::FormatError(imported.GetError());
+    EXPECT_EQ(imported.Unwrap().bytes, std::filesystem::file_size(output));
+    auto loaded = duct::resource::Traits<duct::resource::EnvironmentResource>::LoadFromBytes(
+        ReadBinaryFile(output));
+    ASSERT_TRUE(loaded.IsOk()) << duct::FormatError(loaded.GetError());
+    const auto& environment = loaded.Unwrap();
+    for (const auto blob : {environment.GetEnvCubemapData(), environment.GetPrefilterData()})
+        for (unsigned face = 0; face < 6; ++face)
+            for (unsigned mip = 0; mip < 3; ++mip) {
+                auto decoded = duct::texture_codec::DecodeImage(
+                    {4U >> mip, 4U >> mip, duct::resource::TextureFormat::BC6H_UFloat,
+                     blob.subspan((face * 3 + mip) * 16, 16)});
+                ASSERT_TRUE(decoded.IsOk()) << duct::FormatError(decoded.GetError());
+                for (const auto& rgba : decoded.Unwrap())
+                    for (unsigned channel = 0; channel < 3; ++channel)
+                        EXPECT_FLOAT_EQ(rgba[channel], 65504.F);
+            }
+    const auto irradiance = environment.GetIrradianceData();
+    for (std::size_t offset = 0; offset < irradiance.size(); offset += 8) {
+        std::array<std::uint16_t, 4> half;
+        std::memcpy(half.data(), irradiance.data() + offset, 8);
+        for (unsigned channel = 0; channel < 3; ++channel)
+            EXPECT_FLOAT_EQ(duct::math::HalfBitsToFloat(half[channel]), 65504.F);
+    }
+}
+
+TEST_F(AssetImporterCli, EnvironmentRetryRecoversPairBeforeReadingSourceAttribution) {
+    using namespace duct;
+    auto directory = tests::TempDir::Create("environment_pair_recovery");
+    ASSERT_TRUE(directory.IsOk());
+    const auto input = directory.Unwrap().Subpath("input.hdr");
+    const auto output = directory.Unwrap().Subpath("output.ductenv");
+    auto metadata = output;
+    metadata += ".meta.json";
+    WriteConstantHdr(input, {32, 64, 128, 131});
+    ASSERT_TRUE(asset_importer::ImportEnvironment(input, output, kSmallEnvironment).IsOk());
+    const auto originalOutput = ReadBinaryFile(output);
+    const auto metadataBytes = ReadBinaryFile(metadata);
+    std::string attributed(reinterpret_cast<const char*>(metadataBytes.data()),
+                           metadataBytes.size());
+    attributed.insert(attributed.rfind('}'), ", \"source_url\": \"https://example.com/source\"");
+    {
+        std::ofstream file(metadata);
+        file << attributed;
+    }
+    auto acquired = asset_database::WriteSession::Begin(directory.Unwrap().Path());
+    ASSERT_TRUE(acquired.IsOk());
+    auto writer = std::move(acquired).Unwrap();
+    auto beforeOutput = writer->CaptureBeforeHash(output.filename());
+    auto beforeMetadata = writer->CaptureBeforeHash(metadata.filename());
+    ASSERT_TRUE(beforeOutput.IsOk());
+    ASSERT_TRUE(beforeMetadata.IsOk());
+    const std::array updates{
+        asset_database::FileUpdate{
+            output.filename(), std::vector{std::byte{1}}, {}, beforeOutput.Unwrap()},
+        asset_database::FileUpdate{
+            metadata.filename(), std::vector{std::byte{'!'}}, {}, beforeMetadata.Unwrap()}};
+    const std::atomic_bool cancelled = false;
+    EXPECT_THROW((void)writer->Commit(
+                     updates, cancelled, {}, {},
+                     [](asset_database::CommitStage stage, std::size_t index) {
+                         if (stage == asset_database::CommitStage::FilePublished && index == 1)
+                             throw std::runtime_error("interrupted before the pair commit marker");
+                     }),
+                 std::runtime_error);
+    writer.reset();
+    auto retried = asset_importer::ImportEnvironment(input, output, kSmallEnvironment);
+    ASSERT_TRUE(retried.IsOk()) << FormatError(retried.GetError());
+    EXPECT_EQ(ReadBinaryFile(output), originalOutput);
+    const auto recovered = ReadBinaryFile(metadata);
+    const std::string recoveredText(reinterpret_cast<const char*>(recovered.data()),
+                                    recovered.size());
+    EXPECT_NE(recoveredText.find("https://example.com/source"), std::string::npos);
+    EXPECT_FALSE(
+        std::filesystem::exists(directory.Unwrap().Subpath(".duct/asset-transaction.json")));
+}
+
+#ifdef _WIN32
+TEST_F(AssetImporterCli, SecondFileReplaceFailureRestoresPairAndNextImportSucceeds) {
+    using namespace duct;
+    auto directory = tests::TempDir::Create("environment_pair_failure");
+    ASSERT_TRUE(directory.IsOk());
+    const auto input = directory.Unwrap().Subpath("input.hdr");
+    const auto output = directory.Unwrap().Subpath("output.ductenv");
+    auto metadata = output;
+    metadata += ".meta.json";
+    WriteConstantHdr(input, {32, 64, 128, 131});
+    ASSERT_TRUE(asset_importer::ImportEnvironment(input, output, kSmallEnvironment).IsOk());
+    const auto originalOutput = ReadBinaryFile(output);
+    const auto originalMetadata = ReadBinaryFile(metadata);
+    WriteConstantHdr(input, {32, 64, 128, 132});
+    // Allow reads but deny atomic replacement of the second file.
+    const auto held = CreateFileW(metadata.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(held, INVALID_HANDLE_VALUE);
+    auto failed = asset_importer::ImportEnvironment(input, output, kSmallEnvironment);
+    EXPECT_TRUE(CloseHandle(held));
+    ASSERT_TRUE(failed.IsErr());
+    EXPECT_EQ(ReadBinaryFile(output), originalOutput);
+    EXPECT_EQ(ReadBinaryFile(metadata), originalMetadata);
+    EXPECT_FALSE(
+        std::filesystem::exists(directory.Unwrap().Subpath(".duct/asset-transaction.json")));
+    auto retried = asset_importer::ImportEnvironment(input, output, kSmallEnvironment);
+    ASSERT_TRUE(retried.IsOk()) << FormatError(retried.GetError());
+    EXPECT_NE(ReadBinaryFile(output), originalOutput);
+    EXPECT_NE(ReadBinaryFile(metadata), originalMetadata);
+}
+#endif
 
 // Test: execute the CLI, then verify .ductmesh output.
 TEST_F(AssetImporterCli, CliImportThenWriteLoadRoundtrip) {

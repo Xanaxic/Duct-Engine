@@ -90,7 +90,7 @@ users must either honor that alignment or reject unsupported storage at their ow
 | `duct::memory` | `Allocator`, `DefaultAllocator`, `LinearAllocator`, `PoolAllocator`, `ScratchAllocator`, `ScratchScope`, `StlAllocatorAdapter<T>`, `DomainVector<T>`, `DomainUnorderedMap<K, V>`. |
 | `duct::core` identity | `Guid`, `AssetId`, `ProjectId`, typed GUID helpers, entity handle values. |
 | `duct::core` error | `Result<T>`, `ErrorCode`, assert/verify utilities. |
-| `duct::core` hash | `StableTypeHash`, `StringId`, `StringInterner`, SHA-256, CRC helpers. |
+| `duct::core` hash | `StableTypeHash`, `StringId`, `StringInterner`, `Sha256` / `Sha256Hasher`, CRC helpers. |
 | `duct::core` reflection | `TypeRegistry`, type/property metadata. |
 | `duct::time` | `FrameDelta`, `GameClock`, `FixedStepAccumulator`. |
 | `duct::vfs` | Mount and read helpers for runtime/tool file access. |
@@ -98,6 +98,15 @@ users must either honor that alignment or reject unsupported storage at their ow
 | `duct::log` | Category/level/sink basics, `Config`, `Health`, bounded recent history, emergency flush. |
 | `duct::profiler` | Tracy init/shutdown/frame wrappers plus bounded in-process CPU scope recording. |
 | `duct::config` | Engine config, `.ductproj` Project manifests, and path resolvers. |
+
+`Sha256Hasher::Update` accepts successive byte spans; `Digest() const` reads the current digest
+without consuming the state. `Sha256(span)` uses the same algorithm for one-shot callers.
+
+`io::WriteBinaryStreamAtomic` lends its reader a bounded byte buffer until the reader returns zero
+at EOF. A reader error, including final source-integrity verification, closes and removes the temp
+without replacing the previous target. It shares exclusive temp creation, data flush, close and
+replacement with `WriteBinaryFileAtomic`; callers retain their source owner. Directory-entry
+power-loss durability is outside this atomic-replacement contract.
 
 `DUCT_PROFILE_SCOPE(name, owner)` borrows a string literal and records begin/end, depth,
 Scene/Editor owner and direct-child time. Tracy builds also emit the original named zone.

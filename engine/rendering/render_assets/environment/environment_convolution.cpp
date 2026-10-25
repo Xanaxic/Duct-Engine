@@ -1,13 +1,12 @@
 #include "environment_convolution.h"
 #include "cube_prefilter.h"
 #include "engine/core/error/result_macros.h"
-#include "engine/core/math/packing.h"
 #include "engine/jobs/job_system.h"
+#include "hdr_radiance_storage.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <cstring>
 
 namespace duct::render_assets {
 namespace {
@@ -30,14 +29,6 @@ auto SampleEquirectangular(const EquirectangularRadiance& source, math::float3 d
     const float tx = static_cast<float>(x - ix), ty = static_cast<float>(y - iy);
     return (tap(ix, iy) * (1 - tx) + tap(ix + 1, iy) * tx) * (1 - ty) +
            (tap(ix, iy + 1) * (1 - tx) + tap(ix + 1, iy + 1) * tx) * ty;
-}
-
-void Store(std::byte* destination, math::float4 color) {
-    const std::array<std::uint16_t, 4> half{math::FloatToHalfBits(std::min(color.x, 65504.F)),
-                                            math::FloatToHalfBits(std::min(color.y, 65504.F)),
-                                            math::FloatToHalfBits(std::min(color.z, 65504.F)),
-                                            math::FloatToHalfBits(1)};
-    std::memcpy(destination, half.data(), sizeof(half));
 }
 
 auto Downsample(const std::vector<math::float4>& source, std::uint32_t size)
@@ -128,7 +119,8 @@ auto ConvolveEnvironment(const EquirectangularRadiance& source,
             if (size == p.prefilterSize)
                 base.faces[face] = pixels;
             for (std::size_t i = 0; i < pixels.size(); ++i)
-                Store(output.envCubemapPixels.data() + offset + i * 8, pixels[i]);
+                DUCT_TRY(
+                    StoreHdrRadiance(output.envCubemapPixels.data() + offset + i * 8, pixels[i]));
             offset += pixels.size() * 8;
             if (size > 1)
                 pixels = Downsample(pixels, size);
@@ -167,11 +159,11 @@ auto ConvolveEnvironment(const EquirectangularRadiance& source,
                                            normal * std::sqrt(1 - v);
                     sum += SampleEquirectangular(source, direction);
                 }
-                Store(output.irradiancePixels.data() +
-                          (static_cast<std::size_t>(face) * size * size +
-                           static_cast<std::size_t>(y) * size + x) *
-                              8,
-                      sum * (math::kPi / p.irradianceSamples));
+                DUCT_TRY(StoreHdrRadiance(output.irradiancePixels.data() +
+                                              (static_cast<std::size_t>(face) * size * size +
+                                               static_cast<std::size_t>(y) * size + x) *
+                                                  8,
+                                          sum * (math::kPi / p.irradianceSamples)));
             }
         }
         return Result<void>::Ok();

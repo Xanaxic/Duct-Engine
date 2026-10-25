@@ -33,6 +33,9 @@ struct EnvironmentMetadata {
 [[nodiscard]] auto ReadEnvironmentSourceAttribution(const std::filesystem::path& path,
                                                     std::string_view inputSha256)
     -> Result<EnvironmentSourceAttribution>;
+[[nodiscard]] auto SerializeEnvironmentMetadata(const EnvironmentMetadata& metadata,
+                                                const EnvironmentSourceAttribution& attribution)
+    -> std::string;
 [[nodiscard]] auto WriteEnvironmentMetadata(const std::filesystem::path& path,
                                             const EnvironmentMetadata& metadata,
                                             const EnvironmentSourceAttribution& attribution)

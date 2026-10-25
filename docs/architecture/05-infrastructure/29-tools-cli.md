@@ -136,14 +136,21 @@ This tool remains an offline importer. It serializes `MeshResource`, `MaterialRe
 duct_asset_importer --import-environment build/verification/HDR/source/kiara_1_dawn_4k.hdr --output resources/engine/kiara_1_dawn.ductenv
 ```
 
-This standalone mode requires no project. Existing stb reads Radiance `.hdr` into owned linear HDR
-pixels. `render_assets::ConvolveEnvironment` runs CPU shared jobs for environment cube/mips,
+This standalone mode requires no project. The importer captures Radiance `.hdr` once; its source
+digest and stb decode consume those same bytes. HDR dimensions and overflow-safe float RGBA byte
+count are checked against the 256 MiB decoded budget before pixel allocation, then checked again
+after decoding. `render_assets::ConvolveEnvironment` runs CPU shared jobs for environment cube/mips,
 cosine-weighted irradiance (including pi), and GGX prefilter. It reuses the probe face filter without
 probe identities. The CLI fixes env=1024/11 mips, irradiance=32/128 samples, prefilter=256/9 mips/64
-samples. `duct_texture_codec` encodes env/prefilter as BC6H UF16; irradiance stays FP16. Only a
-complete validated result is serialized as DENV2 and atomically replaces the output; its meta
-records source/output hashes, parameters, formats and encoder profile. Source attribution is
-preserved from existing metadata only for the same HDR input digest. `duct_asset_manifest_io` owns
+samples. Full-range finite radiance participates in convolution; all three outputs saturate RGB
+to the signed finite FP16 range only at storage. Non-finite intermediate RGB fails the operation.
+`duct_texture_codec` encodes env/prefilter as BC6H UF16; irradiance stays FP16. A complete validated
+DENV2 and its metadata publish in one `WriteSession` rooted at the output directory. The CLI
+explicitly admits large files instead of imposing the project writer's default 512 MiB limit.
+Recovery finishes before metadata is read; a failed second replacement restores the previous pair,
+and an interrupted commit is recovered by the next import. Metadata records source/output hashes,
+parameters, formats and encoder profile. Source attribution is preserved from existing metadata
+only for the same HDR input digest. `duct_asset_manifest_io` owns
 sidecar JSON IO; `duct_render_assets/environment/` is the importer's only permitted rendering
 include subtree because the module is pure CPU data preparation using core/resource/jobs. No Python environment
 generator, intermediate export manifest, additional executable or editor UI is involved. Engine

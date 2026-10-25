@@ -107,13 +107,18 @@ Writer 失败码统一从 `Result<T>::Err` / `Error(code, message, subsystem)` �
 
 `PrepareAsset` 只准备内存中的身份与索引变更；`WriteSession` 持有跨进程独占锁，
 一次发布源文件、sidecar、不可覆盖的产物、manifest 和最后的索引。assets.json schemaVersion 为 `3`；
-journal schemaVersion 为 `3`，记录提交集合、前后摘要、显式新建目录、relocation
+journal schemaVersion 为 `4`，记录提交集合、前后摘要及字节数、显式新建目录、relocation
 `{source, destination, identity}` 以及可选 `intermediate` / `previousPathSpelling`。
-这两套版本号是独立的持久化契约。恢复兼容 journal schema 1（当前实现也读取 schema 2）。
+这两套版本号是独立的持久化契约。恢复仍读取 journal schema 1–3，沿用其 512 MiB 单文件边界。
 未提交事务恢复前验证整个恢复集合，外部文件冲突保留日志并报错；
 已提交事务仅回收日志与操作目录。暂存目录保留刷盘后的 `before` 备份；发布直接使用
 内存中的更新字节，不再写无人读取的 `after` 副本。journal 保留 `afterHash`，用于恢复时
-确认目标仍属于该事务的前后状态。备份、journal 和最终目标均使用原子写及替换前数据刷新。
+确认目标仍属于该事务的前后状态。默认单文件 512 MiB、前后字节合计 2 GiB；
+`WriteSession::Begin(root, maxFileBytes)` 可显式扩大生产者的单文件预算，合计预算为其四倍
+（不超过 uint64 可表达范围）。schema 4 恢复按记录的前后字节数读取，不受下一 writer 的
+准入预算限制。摘要、备份和恢复使用有界流式缓冲；恢复复制在原子替换前再次确认备份摘要，
+已经处于 before 状态的普通文件不再重写，case-only 文件仍恢复原拼写。
+备份、journal 和最终目标均使用原子写及替换前数据刷新。
 当前自动测试证明进程中断恢复，不代表已验证断电持久性。
 
 Trash 归档位于 `.duct/trash/<SourceAssetId>/`，`record.json` schema 1 保存原始项目相对路径、

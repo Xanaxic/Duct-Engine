@@ -62,6 +62,76 @@ class ProjectAssetWriteSessionTest : public testing::Test {
     std::optional<tests::TempDir> directory;
 };
 
+TEST_F(ProjectAssetWriteSessionTest, ExplicitFileBudgetControlsAdmissionWithoutChangingRecovery) {
+    const auto target = directory->Subpath("environment.ductenv");
+    const std::string previous(2048, 'p');
+    ASSERT_TRUE(io::WriteTextFileAtomic(target, previous).IsOk());
+    auto admitted = WriteSession::Begin(directory->Path(), 4096);
+    ASSERT_TRUE(admitted.IsOk()) << FormatError(admitted.GetError());
+    auto writer = std::move(admitted).Unwrap();
+    auto before = writer->CaptureBeforeHash("environment.ductenv");
+    ASSERT_TRUE(before.IsOk());
+    const std::array updates{
+        FileUpdate{"environment.ductenv", Bytes(std::string(4096, 'n')), {}, before.Unwrap()}};
+    const std::atomic_bool cancelled = false;
+    EXPECT_THROW((void)writer->Commit(updates, cancelled, {}, {},
+                                      [](CommitStage stage, std::size_t) {
+                                          if (stage == CommitStage::FilePublished)
+                                              throw std::runtime_error(
+                                                  "interrupted after publication");
+                                      }),
+                 std::runtime_error);
+    writer.reset();
+    auto recovered = WriteSession::Begin(directory->Path(), 1024);
+    ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+    EXPECT_EQ(ReadText(target), previous);
+    EXPECT_TRUE(recovered.Unwrap()->CaptureBeforeHash("environment.ductenv").IsErr());
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath(".duct/asset-transaction.json")));
+}
+
+TEST_F(ProjectAssetWriteSessionTest, ExplicitFileBudgetRejectsOversizedPublicationBeforeWriting) {
+    auto admitted = WriteSession::Begin(directory->Path(), 1024);
+    ASSERT_TRUE(admitted.IsOk());
+    const std::array updates{FileUpdate{"environment.ductenv", Bytes(std::string(1025, 'n'))}};
+    const std::atomic_bool cancelled = false;
+    auto committed = admitted.Unwrap()->Commit(updates, cancelled);
+    ASSERT_TRUE(committed.IsErr());
+    EXPECT_EQ(committed.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("environment.ductenv")));
+}
+
+TEST_F(ProjectAssetWriteSessionTest,
+       DefaultWriterRecoversPublishedFileBeyondIts512MiBAdmissionLimit) {
+    auto admitted = WriteSession::Begin(directory->Path());
+    ASSERT_TRUE(admitted.IsOk());
+    auto writer = std::move(admitted).Unwrap();
+    const auto staging = writer->StagingRoot();
+    const auto target = directory->Subpath("environment.ductenv");
+    {
+        // Extend on disk; the test and recovery need no 512 MiB resident pixel/file buffer.
+        std::ofstream file(target, std::ios::binary);
+        file.seekp(static_cast<std::streamoff>(kMaxFileBytes));
+        file.put('\0');
+        ASSERT_TRUE(file.good());
+    }
+    ASSERT_EQ(std::filesystem::file_size(target), std::uint64_t{kMaxFileBytes} + 1);
+    ASSERT_TRUE(io::WriteTextFileAtomic(staging / "before/0", "previous").IsOk());
+    const auto beforeHash = core::FormatSha256Hex(core::Sha256(Bytes("previous")));
+    // Independent reference: SHA-256 of exactly 536870913 zero bytes.
+    constexpr auto afterHash = "7c40fe5ce847740d0f0d0cdde3949d6585804cdec3ae61a15b923165699c8137";
+    const auto journal =
+        std::string(R"({"schemaVersion":4,"operation":")") + staging.filename().string() +
+        R"(","committed":false,"directories":[],"newDirectories":[],"files":[{"path":"environment.ductenv","beforeSize":8,"afterSize":536870913,"beforeHash":")" +
+        beforeHash + R"(","afterHash":")" + afterHash + R"("}]})";
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath(".duct/asset-transaction.json"), journal)
+                    .IsOk());
+    writer.reset();
+    auto recovered = WriteSession::Begin(directory->Path());
+    ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+    EXPECT_EQ(ReadText(target), "previous");
+    EXPECT_FALSE(std::filesystem::exists(staging));
+}
+
 TEST_F(ProjectAssetWriteSessionTest, PublishesMetadataAndArtifactsAsOneWriteSet) {
     auto acquired = WriteSession::Begin(directory->Path());
     ASSERT_TRUE(acquired.IsOk()) << acquired.GetError().Message();
