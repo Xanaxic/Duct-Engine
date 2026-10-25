@@ -27,10 +27,10 @@ class GpuFrameTimer final {
   private:
     GpuFrameTimer(rhi::Device& device, rhi::TimestampQueryPoolHandle pool,
                   std::uint32_t framesInFlight);
-    // Forward views combine geometry, skybox, tonemap and optional overlays, followed by product
-    // composition. 64 keeps room for multiple views and supplemental targets;
-    // graphs exceeding the bound explicitly report truncation rather than overrunning the pool.
-    static constexpr std::uint32_t kPassLimit = 64;
+    // Detailed profiling covers the Bake's 72-face frames in the same fixed query ring.
+    // Ordinary frames retain the original query budget; excess always reports truncation.
+    static constexpr std::uint32_t kPassCapacity = 1024;
+    static constexpr std::uint32_t kDefaultPassLimit = 64;
     struct Slot {
         std::uint64_t serial = 0;
         std::vector<frame_graph::PassTimingMetadata> passes;

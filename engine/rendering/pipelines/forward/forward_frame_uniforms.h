@@ -35,17 +35,23 @@ struct alignas(16) IrradianceVolumeUniforms {
 };
 static_assert(sizeof(IrradianceVolumeUniforms) == 64);
 
+[[nodiscard]] inline auto BuildIrradianceVolumeUniforms(const resource::IrradianceGrid& grid,
+                                                        float maxDistance)
+    -> IrradianceVolumeUniforms {
+    const auto layout =
+        resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(grid.ProbeCount()));
+    const auto& b = grid.bounds;
+    const auto geometry = resource::MakeIrradianceGeometryLayout(grid);
+    return {{b.min.x, b.min.y, b.min.z, maxDistance},
+            {b.max.x, b.max.y, b.max.z, grid.SurfaceBias()},
+            {grid.counts[0], grid.counts[1], grid.counts[2], layout.columns},
+            {geometry.columns, geometry.rows, 0, 0}};
+}
+
 [[nodiscard]] inline auto
 BuildIrradianceVolumeUniforms(const resource::IrradianceVolumeResourceDesc& desc)
     -> IrradianceVolumeUniforms {
-    const auto layout =
-        resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(desc.grid.ProbeCount()));
-    const auto& b = desc.grid.bounds;
-    const auto geometry = resource::MakeIrradianceGeometryLayout(desc.grid);
-    return {{b.min.x, b.min.y, b.min.z, desc.maxDistance},
-            {b.max.x, b.max.y, b.max.z, desc.grid.SurfaceBias()},
-            {desc.grid.counts[0], desc.grid.counts[1], desc.grid.counts[2], layout.columns},
-            {geometry.columns, geometry.rows, 0, 0}};
+    return BuildIrradianceVolumeUniforms(desc.grid, desc.maxDistance);
 }
 
 struct alignas(16) ShadowUniforms {

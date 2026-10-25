@@ -2,6 +2,7 @@
 
 #include "editor_lighting_bake_inputs.h"
 #include "editor_project_assets.h"
+#include "engine/application/frame_timing.h"
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/render_runtime/hdr_cube_capture.h"
 
@@ -63,12 +64,6 @@ struct LightingVolumeState {
     std::string activity;
 };
 
-struct LightingBakeTiming {
-    double captureSeconds = 0;
-    double filterSeconds = 0;
-    double encodeSeconds = 0;
-    double commitSeconds = 0;
-};
 enum class LightingBakeStage { Reflections, IrradiancePreview, IrradianceFinal };
 using IrradiancePreview = std::shared_ptr<const scene_renderer::RenderIrradianceVolume>;
 
@@ -83,7 +78,6 @@ struct LightingBakeStatus {
     bool published = false;
     bool saving = false;
     std::string diagnostic;
-    LightingBakeTiming timing;
     std::unordered_map<core::SceneEntityId, scene::ReflectionProbeInvalidReason,
                        core::SceneEntityIdHash>
         invalidProbes;
@@ -104,6 +98,11 @@ class LightingBake final {
     // Associating results requires documentResources; it outlives command execution/undo/redo.
     [[nodiscard]] auto Observe(LightingBakeRequest request, bool gestureActive,
                                ProjectAssets& assets) -> Result<void>;
+    // Completed main frames only; independent of author-change/task progression in Observe.
+    [[nodiscard]] auto RecordFrameTiming(const std::optional<app::FrameTiming>& frame)
+        -> Result<void>;
+    // Active request-to-publication interval, independent of intermediate capture/preview phases.
+    [[nodiscard]] auto BakeStartedNs() const noexcept -> std::optional<std::uint64_t>;
     [[nodiscard]] auto InitializeEncoding(const shader::Library& shaders) -> Result<void>;
     [[nodiscard]] auto AppendEncoding(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken rollback) -> Result<void>;

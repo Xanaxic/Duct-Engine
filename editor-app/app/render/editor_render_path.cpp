@@ -2,6 +2,7 @@
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_lighting_bake.h"
 #include "editor_asset_thumbnails.h"
+#include "editor_lighting_bake_trace.h"
 #include "editor_thumbnail_preview.h"
 #include "engine/core/error/assert.h"
 #include "engine/core/profiler/profiler.h"
@@ -27,6 +28,7 @@
 #include "engine/core/log/log.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
+#include "engine/platform/timer.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
@@ -317,6 +319,7 @@ struct EditorRenderPath::Impl {
     std::optional<app::FrameResourceContext> activeFrameResource;
     std::optional<render::FrameSnapshot> activeSnapshot;
     std::vector<render_runtime::CubeCaptureView> lightingCaptureViews;
+    LightingBakeTrace lightingTrace;
     LightingPreview lightingPreview;
     IrradiancePreview irradiancePreview;
     render::FrameContext frameContext;
@@ -923,6 +926,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
 
     auto path = std::make_unique<EditorRenderPath>();
     path->impl_ = std::make_unique<Impl>();
+    DUCT_TRY_ASSIGN(path->impl_->lightingTrace, LightingBakeTrace::FromEnvironment());
 
     auto lifecycleResult = render::FrameLifecycle::Create(render::FrameLifecycleDesc{
         .framesInFlight = setupDesc.framesInFlight,
@@ -1002,6 +1006,15 @@ auto EditorRenderPath::Name() const noexcept -> std::string_view {
 
 auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     DUCT_PROFILE_SCOPE("Editor tick", duct::profiler::Owner::Editor);
+    if (impl_->lightingTrace.Enabled() && engine.applicationControl)
+        DUCT_TRY(impl_->lightingTrace.Observe(engine.applicationControl->GetFrameTiming(),
+                                              engine.applicationControl->GetGpuFrameTiming(),
+                                              engine.applicationControl->GetCpuScopeTiming()));
+    if (impl_->workbench)
+        if (auto* lighting = impl_->workbench->Domain().Lighting())
+            DUCT_TRY(lighting->RecordFrameTiming(engine.applicationControl
+                                                     ? engine.applicationControl->GetFrameTiming()
+                                                     : std::nullopt));
     impl_->uiFrameErrorBannerDrawnThisFrame = false;
     if (engine.sceneWorld == nullptr) {
         return Result<void>::Err(ErrorCode::InvalidData, "EditorRenderPath Tick: scene missing",
@@ -1251,6 +1264,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
 
     impl_->workbench->Domain().AdvanceLighting();
     auto* lighting = impl_->workbench->Domain().Lighting();
+    bool captureBatchWait = false;
     impl_->lightingCaptureViews.clear();
     impl_->lightingPreview.reset();
     impl_->irradiancePreview.reset();
@@ -1258,10 +1272,29 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         DUCT_TRY_ASSIGN(impl_->lightingPreview, lighting->PreviewForFrame());
         impl_->irradiancePreview = lighting->IrradianceForFrame();
         if (auto* capture = lighting->Capture()) {
-            DUCT_TRY_ASSIGN(impl_->lightingCaptureViews, capture->NextViews());
+            DUCT_TRY_ASSIGN(impl_->lightingCaptureViews, capture->NextViews(&captureBatchWait));
             for (auto& view : impl_->lightingCaptureViews)
                 view.request.frameKind = render::FrameKind::SceneWithUiComposite;
         }
+    }
+    if (impl_->lightingTrace.Enabled()) {
+        std::optional<LightingBakeTraceFrame> sample;
+        if (lighting)
+            if (const auto* capture = lighting->Capture()) {
+                const auto& status = lighting->Status();
+                sample = LightingBakeTraceFrame{
+                    .stage = static_cast<std::uint32_t>(status.stage),
+                    .round = status.round,
+                    .size = capture->FaceSize(),
+                    .faces = static_cast<std::uint32_t>(impl_->lightingCaptureViews.size()),
+                    .completedProbes = status.completedProbes,
+                    .totalProbes = status.totalProbes,
+                    .waitingForBatch = captureBatchWait};
+            }
+        if (impl_->lightingTrace.PrepareFrame(lighting ? lighting->BakeStartedNs() : std::nullopt,
+                                              sample, platform::ReadMonotonicTimeNs()) &&
+            engine.applicationControl)
+            engine.applicationControl->SetCpuScopeRecordingEnabled(true);
     }
     auto sceneBegin = impl_->BeginSceneFrameAfterLayout(engine);
     if (sceneBegin.IsErr()) {
@@ -2142,6 +2175,7 @@ auto EditorRenderPath::SubmitPhysicalizedFrame(app::FrameResourceContext frameRe
             bake->NotifyUntrackableSubmission();
         return submitted;
     }
+    impl_->lightingTrace.SubmitFrame(frameResource.frameSerial);
     if (auto* bake = impl_->workbench->Domain().Lighting())
         DUCT_TRY(bake->FinishFrame({.frameSlot = frameResource.frameSlot,
                                     .framesInFlight = frameResource.framesInFlight,

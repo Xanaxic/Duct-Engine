@@ -24,6 +24,12 @@ struct CubeCaptureSchedule {
     // Streaming consumers take ownership as soon as all six faces retire. They must finish
     // their jobs before Shutdown. Without a consumer, TakeCubes retains its existing contract.
     std::function<Result<void>(std::size_t, render_assets::CubeRadiance)> completedCube;
+    // GPU consumer records each face's copy/processing in this graph. It owns scratch images
+    // through capture retirement. Mutually exclusive with completedCube / TakeCubes.
+    std::function<Result<void>(frame_graph::Graph&, rhi::FrameResourceContext,
+                               rhi::GpuRetirementToken, std::size_t, std::uint32_t,
+                               frame_graph::ResourceHandle)>
+        gpuFace;
     // Owner-thread backpressure while a previous streaming batch is being convolved.
     std::function<bool()> readyForBatch;
 };
@@ -47,7 +53,9 @@ class HdrCubeCapture final {
                                      const render::OutputId& outputPrefix, float nearPlane = 0.05F,
                                      float farPlane = 1000.0F, CubeCaptureSchedule schedule = {})
         -> Result<std::unique_ptr<HdrCubeCapture>>;
-    [[nodiscard]] auto NextViews() const -> Result<std::vector<CubeCaptureView>>;
+    [[nodiscard]] auto NextViews(bool* waitingForBatch = nullptr) const
+        -> Result<std::vector<CubeCaptureView>>;
+    [[nodiscard]] auto FaceSize() const noexcept -> std::uint32_t { return size_; }
     // The frame owner supplies its pre-batch rollback proof before any readback allocation.
     [[nodiscard]] auto AppendReadback(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken unsubmittedRetirementToken)

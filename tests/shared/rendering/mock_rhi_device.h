@@ -1867,6 +1867,15 @@ class MockDevice final : public duct::rhi::Device {
         }
     }
 
+    [[nodiscard]] auto CreateComputePipeline(const duct::rhi::ComputePipelineDesc&)
+        -> duct::Result<duct::rhi::PipelineHandle> override {
+        // This mock tracks pipeline lifetime, not shader execution. Use its common handle pool.
+        return CreatePipelineLayout({});
+    }
+    void DestroyComputePipeline(duct::rhi::PipelineHandle handle) noexcept override {
+        DestroyPipelineLayout(handle);
+    }
+
     [[nodiscard]] auto CreateAccelerationStructure(const duct::rhi::AccelerationStructureDesc& desc)
         -> duct::Result<duct::rhi::AccelerationStructureHandle> override {
         auto validation = duct::rhi::Validate(desc);

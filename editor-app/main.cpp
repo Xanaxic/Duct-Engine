@@ -279,6 +279,9 @@ int main(int argc, char** argv) {
         ReportExitError(initialized.GetError(), logPath);
         return 1;
     }
+#if defined(DUCT_RELEASE)
+    duct::log::SetLevel(duct::log::Level::Info);
+#endif
     duct::Result<void> result = duct::editor::RunBootstrap(launchArgs);
     if (result.IsErr()) {
         ReportExitError(result.GetError(), logPath);

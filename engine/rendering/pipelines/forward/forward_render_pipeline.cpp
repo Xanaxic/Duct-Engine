@@ -479,14 +479,15 @@ auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial) -> Res
     for (const auto& settings : frameSettings_->views) {
         DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
         const auto& preview = published.get().scene.reflectionPreview;
-        if ((!preview || preview->empty()) && !settings.irradianceVolume)
+        const bool uploadIrradiance = settings.irradianceVolume && !settings.irradianceVolume->gpu;
+        if ((!preview || preview->empty()) && !uploadIrradiance)
             continue;
         if (!transaction) {
             DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
             transaction.emplace(std::move(opened));
         }
         auto queued = [&]() -> Result<void> {
-            if (settings.irradianceVolume) {
+            if (uploadIrradiance) {
                 const auto handle = settings.irradianceVolume->resource;
                 DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(handle));
                 DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
@@ -585,21 +586,42 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.irradianceGeometry = {};
         view.irradianceData = {};
         if (shaded && volume) {
-            DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(volume->resource));
-            DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
-                                               volume->resource, source.get(), &upload));
-            const auto& record = resident.get();
-            view.irradianceEnergy = {.texture = record.irradiance.texture,
-                                     .sampler = record.irradiance.sampler};
-            view.irradianceGeometry = {.texture = record.geometry.texture,
-                                       .sampler = record.geometry.sampler};
-            view.irradianceData = {.texture = record.probeData.texture,
-                                   .sampler = record.probeData.sampler};
-            view.irradianceUniforms = BuildIrradianceVolumeUniforms(source.get().GetDesc());
-            if (showPreviews && !settings.captureIrradiance &&
-                settings.irradianceProbePreview == source.get().GetDesc().volumeId)
-                view.irradianceProbePreviewCount =
-                    static_cast<std::uint32_t>(source.get().GetDesc().grid.ProbeCount());
+            if (volume->gpu) {
+                if (!volume->resource.IsNull() ||
+                    std::ranges::any_of(volume->gpu->images, [](const auto& image) {
+                        return !image.texture.IsValid() || !image.sampler.IsValid();
+                    }))
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Irradiance view must select one complete resource or GPU source",
+                        ErrorSubsystem::Rendering);
+                const auto& source = *volume->gpu;
+                view.irradianceEnergy = source.images[0];
+                view.irradianceGeometry = source.images[1];
+                view.irradianceData = source.images[2];
+                view.irradianceUniforms =
+                    BuildIrradianceVolumeUniforms(source.grid, source.maxDistance);
+                if (showPreviews && !settings.captureIrradiance &&
+                    settings.irradianceProbePreview == source.volumeId)
+                    view.irradianceProbePreviewCount =
+                        static_cast<std::uint32_t>(source.grid.ProbeCount());
+            } else {
+                DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(volume->resource));
+                DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
+                                                   volume->resource, source.get(), &upload));
+                const auto& record = resident.get();
+                view.irradianceEnergy = {.texture = record.irradiance.texture,
+                                         .sampler = record.irradiance.sampler};
+                view.irradianceGeometry = {.texture = record.geometry.texture,
+                                           .sampler = record.geometry.sampler};
+                view.irradianceData = {.texture = record.probeData.texture,
+                                       .sampler = record.probeData.sampler};
+                view.irradianceUniforms = BuildIrradianceVolumeUniforms(source.get().GetDesc());
+                if (showPreviews && !settings.captureIrradiance &&
+                    settings.irradianceProbePreview == source.get().GetDesc().volumeId)
+                    view.irradianceProbePreviewCount =
+                        static_cast<std::uint32_t>(source.get().GetDesc().grid.ProbeCount());
+            }
         } else if (shaded) {
             DUCT_TRY_ASSIGN(auto energy, residency_->GetIrradianceFallbackTexture(false, &upload));
             DUCT_TRY_ASSIGN(auto distance, residency_->GetIrradianceFallbackTexture(true, &upload));

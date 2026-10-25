@@ -73,10 +73,11 @@ namespace {
 
 Instance::Instance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
                    std::unique_ptr<render::PipelineInstance> instance,
-                   std::unique_ptr<PipelineControls> controls,
-                   render::PipelineId pipelineId) noexcept
+                   std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId,
+                   shader::Library shaders, rhi::Backend backend) noexcept
     : sceneSource_(std::move(sceneSource)), instance_(std::move(instance)),
-      controls_(std::move(controls)), pipelineId_(std::move(pipelineId)) {}
+      controls_(std::move(controls)), pipelineId_(std::move(pipelineId)),
+      shaders_(std::move(shaders)), backend_(backend) {}
 
 auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
     if (desc.pipelineRegistry == nullptr) {
@@ -140,11 +141,20 @@ auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
     auto pipelineCreation = std::move(creation).Unwrap();
     return Result<std::unique_ptr<Instance>>::Ok(std::unique_ptr<Instance>(
         new Instance(std::move(sceneSource), std::move(pipelineCreation.instance),
-                     std::move(pipelineCreation.controls), std::move(desc.pipelineId))));
+                     std::move(pipelineCreation.controls), std::move(desc.pipelineId),
+                     desc.shaderLibrary, desc.context.rhiDevice->GetBackend())));
 }
 
 Instance::~Instance() {
     Shutdown();
+}
+
+auto Instance::FindShaderPackage(const shader::VariantKey& key, shader::Stage stage) const
+    -> Result<shader::Package> {
+    if (!controls_)
+        return Result<shader::Package>::Err(
+            ErrorCode::NotInitialized, "Render runtime is shut down", ErrorSubsystem::Rendering);
+    return shaders_.FindVariantStage(key, stage, backend_);
 }
 
 auto Instance::PipelineId() const noexcept -> render::PipelineId {

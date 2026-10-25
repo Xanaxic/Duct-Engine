@@ -542,7 +542,9 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                             .TakeError(); // Invalid author volume contributes no GI.
                         return;
                     }
-                    if (!handle.IsNull())
+                    if (request.irradiancePreview && request.irradiancePreview->gpu)
+                        frame.scene.irradianceVolume = *request.irradiancePreview;
+                    else if (!handle.IsNull())
                         frame.scene.irradianceVolume = RenderIrradianceVolume{handle};
                 });
             DUCT_TRY(std::move(resolvedVolume));

@@ -44,7 +44,9 @@ RF-08 shader closure: `CreateDesc` does not expose raw shader directory strings 
 renderer public contract. Application/editor may resolve a configured shader package root, but before
 entering render runtime they must load it into `shader::Library` or an equivalent shader
 package service. The create desc takes the shader library as a required non-null create-only borrow;
-missing package/layout data remains an explicit creation error.
+Instance retains an immutable value copy and selected backend for FindShaderPackage. Lazy bake
+services therefore do not add a new library-borrow lifetime requirement to existing callers.
+Missing package/layout data remains an explicit error.
 
 ## 依赖
 
@@ -61,6 +63,9 @@ missing package/layout data remains an explicit creation error.
 | 文件 | 职责 |
 |---|---|
 | `render_runtime_instance.h/.cpp` | Product scene runtime composition. Owns `RenderSceneSource`, creates the selected pipeline with a readonly source borrow and `desc.capabilities`, drives Begin/Extract/Build/End, and owns the per-frame input state machine. |
+| `lighting_bake_gpu_processor.h/.cpp` | Bounded GPU capture pool, existing GI/reflection math, packed tile output and small probe-statistics readback. |
+| `irradiance_bake_gpu_volume.h/.cpp` | Owned complete-round GPU atlases/mirror, round cloning and complete-tier streaming export. |
+| `reflection_bake_gpu_images.h/.cpp` | Complete filtered reflection tiers, FP16 preview export and borrowed encoder inputs. |
 | `render_view_request.h` | Named this-frame view input: output id, camera variant, Lit/Wireframe shading variant, extent, clear, environment fallback, `ObjectMaskRequest` and `hiddenSceneEntityIds`. Grid configuration remains owned by its overlay pass. |
 | `render_pipeline_device_services.h` | GPU/device services passed to pipeline create. No World/Window. |
 | `render_runtime_pipeline_registry.h/.cpp` | Runtime-level provider registry and neutral control/diagnostic contract. Create request fields are grouped: pipeline create options (output mode, preserve-depth, environment policy), device services, capability report, pipeline id, and a readonly `RenderSceneSource` borrow. Camera source stays on `CreateOptions` and is not sent to the selected pipeline. |
@@ -243,11 +248,14 @@ abort call FinishFrame with the actual GPU token or nullopt. An aborted, unsubmi
 its buffer with the retained proof after the RHI batch is aborted, without requesting device-wide
 completion or waiting for unrelated frames. Submitted copies always use their actual submission
 token. Poll maps only retired buffers through GPU Runtime readback tickets.
-The default reflection schedule remains one face per frame and retains complete cubes for
-TakeCubes for the whole-set reflection prefilter. NextViews is the sole capture request API and
-supports a fixed per-frame view budget (reflection defaults to one). A streaming completedCube consumer
-takes each cube immediately after all six readbacks retire; the capture releases that cube and
-readyForBatch applies owner-thread backpressure while shared jobs convolve the previous batch.
+NextViews is the sole capture request API and supports a fixed per-frame view budget (reflection
+defaults to one). The explicit CPU TakeCubes and streaming completedCube entry points retain their
+contracts. The default product Bake instead supplies gpuFace: each source is copied into an owned,
+three-slot batch pool before its graph expires. Each slot owns capture scratch and a fixed statistics
+buffer and is reusable only after its own submission retires. Processing follows the last face in
+the same graph; partial faces do not wait for CPU polling. readyForBatch admits work whenever a
+slot is available, independently of CPU statistics consumption. Complete relocation iterations,
+bounce rounds and stage transitions drain all results and handle errors before adopting output.
 Cancel stops new views but retains submitted work; Shutdown drains those frame slots before
 DetachWorld and before the frozen world, runtime or device is destroyed. Untrackable submission
 must be reported separately and follows the RHI terminal-safety independent-idle teardown contract.
@@ -255,11 +263,27 @@ must be reported separately and follows the RHI terminal-safety independent-idle
 GI captures specialize the same HDR request with `captureIrradiance` and an immutable
 `irradianceVolume` from the previous complete round. Forward owns the capture pipeline state, unified shaders and atlas
 residency; the service does not bypass that owner. Color alpha carries signed radial meters,
-with sky/clear +65504. No RHI depth readback is involved. The schedule/consumer owns neither the
-world nor GPU lifetime. Distance-only relocation uses the same streaming service at 16² and
+with sky/clear +65504. No RHI depth readback is involved. The schedule/consumer borrows the frozen world and GPU runtime/device; its scratch resources
+remain owned by the processing service. Distance-only relocation uses the same streaming service at 16² and
 72 faces/frame; the bake owner recaptures at moved positions and owns both iterations. Callers
-retain the frozen world and previous-round resources through
-submission/retirement, drain convolution jobs, then call Shutdown.
+retain the frozen world and previous-round resources through submission/retirement, then call
+Shutdown. LightingBakeGpuProcessor performs the existing light, distance, sky, relocation-statistics
+and reflection math through the packaged lighting_bake compute shader. Each batch copies its
+contiguous 32-byte-per-probe statistics once; later irradiance bounces return only error/progress
+information. The CPU applies the existing relocation rule and FP16 position quantization. A Bake
+reuses operation/resolution-specific scratch and coefficient tables and shares one shader/pipeline
+program across its processors. Final program destruction occurs outside an active native frame;
+submitted resources retire with their own actual submission tokens. Failures remain explicit;
+no automatic CPU processing fallback is used.
+
+IrradianceBakeGpuVolume owns a complete-round atlas set and a padded GPU mirror buffer. A new round
+clones the mirror on GPU, avoiding a copy-source transition of images concurrently sampled by
+Forward. RenderIrradianceVolume selects either a real resource handle or immutable GPU bindings;
+both use the same uniforms, linear sampler and sampling shader. Whole preview/final tiers export
+through the existing readback queue's capacity, remove padding and use ordinary resource adoption.
+Partial CPU descriptors are never registered. ReflectionBakeGpuImages similarly owns complete
+filtered face/mip images and streams whole FP16 preview tiers. GPU owners retain submitted users
+and release their resources through FinishFrame, Poll and Shutdown.
 
 ViewRequest's nullable immutable `reflectionPreview` is a product-owned complete set. Null uses
 ordinary authored references. Scene extraction still validates explicit authored references;
@@ -281,7 +305,9 @@ license convention used by `extern/imguizmo/LICENSE` and the engine fonts.
 Upstream: https://github.com/knarkowicz/GPURealTimeBC6H/tree/0416fd30fd85e29d3ae673dee2cb9d0d09a36f61.
 
 Start receives immutable final FP16 descriptions outside a renderer frame, uploads through GPU
-Runtime's batch and retains the source owners. AppendCommands adds compute passes and one block
+Runtime's batch and retains the source owners. StartGpu instead borrows validated RGBA16F 2D
+face/mip images through retirement, without CPU pixels or an upload; default Bake uses this entry.
+The encoder never retires borrowed images. AppendCommands adds compute passes and one block
 buffer readback to the ordinary FrameGraph. Each face/mip dispatch is a graph pass, so FrameGraph
 owns output UAV ordering and the subsequent copy transition; callers emit no manual barriers.
 The shader writes uint4 blocks to StorageBuffer, reads CombinedImageSampler and clamps sampling

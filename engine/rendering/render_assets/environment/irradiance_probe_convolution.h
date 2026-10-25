@@ -10,6 +10,15 @@
 #include <atomic>
 
 namespace duct::render_assets {
+struct IrradianceProbeStatistics {
+    float backfaceFraction = 0, nearestFront = 0, nearestBack = 0;
+    math::float3 frontDirection{}, backDirection{};
+};
+// Same movement rule for CPU reference capture and GPU-reduced distance statistics.
+[[nodiscard]] auto RelocateIrradianceProbe(const IrradianceProbeStatistics& statistics,
+                                           math::float3 spacing, math::float3 offset) noexcept
+    -> math::float3;
+
 // Signed-distance-only cube. The caller recaptures at the returned offset before the next step.
 [[nodiscard]] auto RelocateIrradianceProbe(const CubeRadiance& cube, math::float3 spacing,
                                            math::float3 offset, const std::atomic_bool& cancelled)

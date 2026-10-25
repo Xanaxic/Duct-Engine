@@ -568,6 +568,8 @@ class Runtime {
     [[nodiscard]] auto ConsumeUpload(UploadTicket ticket) -> Result<void>;
     [[nodiscard]] auto FailUpload(UploadTicket ticket) -> Result<void>;
 
+    // Immutable queue budget, used by streaming exporters to bound each outstanding transfer.
+    [[nodiscard]] auto ReadbackQueueCapacityBytes() const noexcept -> std::uint64_t;
     [[nodiscard]] auto EnqueueReadback(const ReadbackDesc& desc) -> Result<ReadbackTicket>;
     [[nodiscard]] auto EnqueueReadback(std::uint64_t size, const char* debugName)
         -> Result<ReadbackTicket>;

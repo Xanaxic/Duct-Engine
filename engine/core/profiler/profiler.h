@@ -28,7 +28,8 @@ void FrameMark();
 /// When DUCT_ENABLE_PROFILING is not defined, always returns false.
 [[nodiscard]] bool IsEnabled() noexcept;
 
-inline constexpr std::size_t kScopesPerThread = 256;
+// A 72-face Bake frame completes at least four main-thread scopes per face, plus jobs and UI.
+inline constexpr std::size_t kScopesPerThread = 1024;
 
 struct ScopeRecord {
     std::uint64_t beginNs = 0, endNs = 0, directChildNs = 0;
@@ -51,6 +52,10 @@ class Scope;
 class Recorder;
 namespace detail {
 inline std::atomic<Recorder*> recording{nullptr};
+}
+
+[[nodiscard]] inline auto IsRecording() noexcept -> bool {
+    return detail::recording.load(std::memory_order_acquire) != nullptr;
 }
 
 // Registration happens on the actual thread, before it executes instrumented work.

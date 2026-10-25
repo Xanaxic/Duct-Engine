@@ -16,6 +16,13 @@ struct Package;
 }
 
 namespace duct::render_runtime {
+// Metadata has no CPU pixels. Face-major complete mip chains are real initialized RGBA16F 2D
+// images retained by the caller until encoder retirement; StartGpu validates their actual shape.
+struct GpuReflectionProbe {
+    resource::ReflectionProbeData metadata;
+    std::span<const rhi::TextureHandle> images;
+};
+
 // Owner-thread final-publication encoder. Start runs outside a frame; AppendCommands joins the
 // ordinary frame graph. FinishFrame is mandatory for both submitted and aborted frames. Poll
 // never waits; Shutdown is outside a frame and precedes destruction of the GPU runtime.
@@ -29,6 +36,7 @@ class ReflectionCubeEncoder final {
         -> Result<std::unique_ptr<ReflectionCubeEncoder>>;
     [[nodiscard]] auto Start(std::span<const resource::ReflectionProbeData> sources)
         -> Result<void>;
+    [[nodiscard]] auto StartGpu(std::span<const GpuReflectionProbe> sources) -> Result<void>;
     [[nodiscard]] auto AppendCommands(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken rollback) -> Result<void>;
     [[nodiscard]] auto FinishFrame(std::optional<rhi::GpuRetirementToken> submitted)
@@ -46,11 +54,14 @@ class ReflectionCubeEncoder final {
     [[nodiscard]] auto Shutdown() -> Result<void>;
 
   private:
+    [[nodiscard]] auto StartSources(std::span<const resource::ReflectionProbeData> sources,
+                                    std::span<const rhi::TextureHandle> images) -> Result<void>;
     [[nodiscard]] auto Retire(rhi::GpuRetirementToken token) -> Result<void>;
     struct Image {
         rhi::TextureHandle texture{};
         rhi::BindGroupHandle group{};
         std::uint32_t extent = 0, blockOffset = 0;
+        bool owned = true;
     };
     gpu_runtime::Runtime& gpu_;
     rhi::ShaderHandle shader_{};
@@ -61,7 +72,7 @@ class ReflectionCubeEncoder final {
     std::vector<resource::ReflectionProbeData> sources_, results_;
     rhi::BufferHandle blocks_{}, readback_{};
     gpu_runtime::ReadbackTicket ticket_{};
-    std::optional<rhi::GpuRetirementToken> submitted_;
+    std::optional<rhi::GpuRetirementToken> submitted_, lastUse_;
     rhi::GpuRetirementToken rollback_{};
     rhi::FrameResourceContext frame_{};
     std::uint64_t byteCount_ = 0;

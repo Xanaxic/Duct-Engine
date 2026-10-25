@@ -333,3 +333,14 @@ push|render_overlay.box_outline|default|vertex|BoxOutlinePushConstants|vertex+fr
 package|render_overlay.box_outline|default|1|0|fragment|main|spirv|overlays/box_outline.frag.spv|glslang-committed-spirv-v1|7567fb20af69288bbb238ac20c48d9414d0528a91d9eb6deec65d9bcd693bf40
 package|render_overlay.box_outline|default|1|0|fragment|main|dxil|overlays/box_outline.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|44e1d6eef76393e27510428149035e528b52358c263b1cbbf18d5baba860b3fc
 push|render_overlay.box_outline|default|fragment|BoxOutlinePushConstants|vertex+fragment|0|128
+
+package|render_runtime.lighting_bake|default|1|0|compute|main|spirv|render_runtime/lighting_bake.comp.spv|dxc.1.9.2602.24.d355aa836|555e870bdac23363b6d10e27144b3a9b45c2c9a51aa70319e7f64ae48f84c463
+package|render_runtime.lighting_bake|default|1|0|compute|main|dxil|render_runtime/lighting_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|182467d1302899f345190aaa3f2f2f77ae085027b7d4b70d4b330fb46fd23a4c
+resource|render_runtime.lighting_bake|default|compute|Frame|work|0|storage_buffer|compute
+resource|render_runtime.lighting_bake|default|compute|Frame|face0|1|combined_image_sampler|compute
+resource|render_runtime.lighting_bake|default|compute|Frame|face1|2|combined_image_sampler|compute
+resource|render_runtime.lighting_bake|default|compute|Frame|face2|3|combined_image_sampler|compute
+resource|render_runtime.lighting_bake|default|compute|Frame|face3|4|combined_image_sampler|compute
+resource|render_runtime.lighting_bake|default|compute|Frame|face4|5|combined_image_sampler|compute
+resource|render_runtime.lighting_bake|default|compute|Frame|face5|6|combined_image_sampler|compute
+push|render_runtime.lighting_bake|default|compute|parameters|compute|0|64

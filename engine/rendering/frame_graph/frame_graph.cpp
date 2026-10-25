@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/core/profiler/profiler.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <optional>
@@ -1187,6 +1188,7 @@ auto Graph::Execute(rhi::Device& device, rhi::CommandList& commandList,
     for (const auto passIndex : plan.execution.passes) {
         const auto& pass = plan.passes[passIndex];
         const auto& declaration = declarations[pass.declarationIndex];
+        DUCT_PROFILE_SCOPE("Record frame graph pass", declaration.owner);
         ExecuteContext ctx{device, commandList, plan, pass, physicalization};
         const bool timed =
             timestamps != nullptr && timestamps->passes->size() < timestamps->passLimit;

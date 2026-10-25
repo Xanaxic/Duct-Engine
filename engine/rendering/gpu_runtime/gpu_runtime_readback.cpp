@@ -3,6 +3,11 @@
 
 namespace duct::gpu_runtime {
 
+auto Runtime::ReadbackQueueCapacityBytes() const noexcept -> std::uint64_t {
+    assert(state_);
+    return state_->readbackQueueCapacityBytes;
+}
+
 auto Runtime::EnqueueReadback(const ReadbackDesc& desc) -> Result<ReadbackTicket> {
     auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::EnqueueReadback");
     if (stateValidation.IsErr()) {

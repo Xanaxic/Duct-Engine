@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <limits>
 #include <utility>
 
@@ -51,6 +52,44 @@ auto ReflectionCubeEncoder::Create(gpu_runtime::Runtime& gpu, const shader::Pack
 
 auto ReflectionCubeEncoder::Start(std::span<const resource::ReflectionProbeData> sources)
     -> Result<void> {
+    return StartSources(sources, {});
+}
+auto ReflectionCubeEncoder::StartGpu(std::span<const GpuReflectionProbe> sources) -> Result<void> {
+    std::vector<resource::ReflectionProbeData> metadata;
+    std::vector<rhi::TextureHandle> images;
+    for (const auto& source : sources) {
+        if (!source.metadata || source.metadata->probeId.IsNull() ||
+            !std::has_single_bit(source.metadata->size) ||
+            source.metadata->mipLevels !=
+                static_cast<std::uint32_t>(std::bit_width(source.metadata->size)) ||
+            source.images.size() != 6ULL * source.metadata->mipLevels)
+            return Result<void>::Err(
+                ErrorCode::InvalidData,
+                "GPU reflection metadata requires an identity and complete face/mip chains",
+                ErrorSubsystem::Rendering);
+        const auto& desc = *source.metadata;
+        DUCT_TRY(resource::ValidateReflectionProbeVolume(desc.capturePosition, desc.boxMin,
+                                                         desc.boxMax, desc.blendDistance));
+        for (std::size_t i = 0; i < source.images.size(); ++i) {
+            DUCT_TRY_ASSIGN(auto info, gpu_.GetDevice().GetTextureInfo(source.images[i]));
+            const auto extent = std::max(1U, desc.size >> (i % desc.mipLevels));
+            if (info.width != extent || info.height != extent || info.mipLevels != 1 ||
+                info.arrayLayers != 1 || info.dimension != rhi::TextureDimension::Texture2D ||
+                info.format != rhi::Format::R16G16B16A16_SFloat ||
+                !rhi::HasAnyFlag(info.usage, rhi::TextureUsage::Sampled))
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "GPU reflection image does not match its face/mip metadata",
+                    ErrorSubsystem::Rendering);
+        }
+        metadata.push_back(source.metadata);
+        images.insert(images.end(), source.images.begin(), source.images.end());
+    }
+    return StartSources(metadata, images);
+}
+auto ReflectionCubeEncoder::StartSources(std::span<const resource::ReflectionProbeData> sources,
+                                         std::span<const rhi::TextureHandle> gpuImages)
+    -> Result<void> {
     if (!IsRetired() || planned_ || ticket_.IsValid() || !results_.empty())
         return Result<void>::Err(ErrorCode::InvalidState, "Reflection encoding is still active",
                                  ErrorSubsystem::Rendering);
@@ -59,7 +98,8 @@ auto ReflectionCubeEncoder::Start(std::span<const resource::ReflectionProbeData>
                                  ErrorSubsystem::Rendering);
     byteCount_ = 0;
     for (const auto& source : sources) {
-        DUCT_TRY(resource::ValidateReflectionProbe(*source));
+        if (gpuImages.empty())
+            DUCT_TRY(resource::ValidateReflectionProbe(*source));
         if (source->format != resource::TextureFormat::R16G16B16A16_SFloat)
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Reflection encoder requires FP16 input",
@@ -85,7 +125,12 @@ auto ReflectionCubeEncoder::Start(std::span<const resource::ReflectionProbeData>
                                                   .usage = rhi::BufferUsage::TransferDst,
                                                   .memoryUsage = rhi::MemoryUsage::GpuToCpu,
                                                   .debugName = "reflection_bc6h_readback"}));
-    DUCT_TRY_ASSIGN(auto upload, gpu_.BeginUploadBatch("reflection_encoding_input"));
+    std::optional<gpu_runtime::UploadBatch> upload;
+    if (gpuImages.empty()) {
+        DUCT_TRY_ASSIGN(auto opened, gpu_.BeginUploadBatch("reflection_encoding_input"));
+        upload.emplace(std::move(opened));
+    }
+    std::size_t gpuIndex = 0;
     std::uint32_t blockOffset = 0;
     for (const auto& source : sources_) {
         std::size_t offset = 0;
@@ -98,20 +143,25 @@ auto ReflectionCubeEncoder::Start(std::span<const resource::ReflectionProbeData>
                 image.blockOffset = blockOffset;
                 const auto blocks = (extent + 3) / 4;
                 blockOffset += blocks * blocks;
-                DUCT_TRY_ASSIGN(image.texture,
-                                gpu_.CreateTexture({.width = extent,
-                                                    .height = extent,
-                                                    .format = rhi::Format::R16G16B16A16_SFloat,
-                                                    .usage = rhi::TextureUsage::Sampled |
-                                                             rhi::TextureUsage::TransferDst,
-                                                    .debugName = "reflection_encoding_fp16"}));
-                DUCT_TRY(gpu_.QueueUpload(upload,
-                                          {.dst = image.texture,
-                                           .width = extent,
-                                           .height = extent,
-                                           .format = rhi::Format::R16G16B16A16_SFloat,
-                                           .data = std::span(source->pixels).subspan(offset, bytes),
-                                           .debugName = "reflection_encoding_fp16"}));
+                if (!gpuImages.empty()) {
+                    image.texture = gpuImages[gpuIndex++];
+                    image.owned = false;
+                } else {
+                    DUCT_TRY_ASSIGN(image.texture,
+                                    gpu_.CreateTexture({.width = extent,
+                                                        .height = extent,
+                                                        .format = rhi::Format::R16G16B16A16_SFloat,
+                                                        .usage = rhi::TextureUsage::Sampled |
+                                                                 rhi::TextureUsage::TransferDst,
+                                                        .debugName = "reflection_encoding_fp16"}));
+                    DUCT_TRY(gpu_.QueueUpload(
+                        *upload, {.dst = image.texture,
+                                  .width = extent,
+                                  .height = extent,
+                                  .format = rhi::Format::R16G16B16A16_SFloat,
+                                  .data = std::span(source->pixels).subspan(offset, bytes),
+                                  .debugName = "reflection_encoding_fp16"}));
+                }
                 offset += bytes;
                 DUCT_TRY_ASSIGN(
                     image.group,
@@ -131,9 +181,12 @@ auto ReflectionCubeEncoder::Start(std::span<const resource::ReflectionProbeData>
                 DUCT_TRY(gpu_.UpdateBindGroup(writes));
             }
     }
-    DUCT_TRY_ASSIGN(auto completed, gpu_.SubmitUploadBatch(upload));
-    (void)completed;
-    return gpu_.ConsumeUploadBatch(upload);
+    if (upload) {
+        DUCT_TRY_ASSIGN(auto completed, gpu_.SubmitUploadBatch(*upload));
+        (void)completed;
+        return gpu_.ConsumeUploadBatch(*upload);
+    }
+    return Result<void>::Ok();
 }
 
 auto ReflectionCubeEncoder::AppendCommands(frame_graph::Graph& graph,
@@ -173,7 +226,8 @@ auto ReflectionCubeEncoder::AppendCommands(frame_graph::Graph& graph,
             "Reflection encoding FP16", image.texture,
             {.width = image.extent,
              .height = image.extent,
-             .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst,
+             .usage = image.owned ? rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst
+                                  : rhi::TextureUsage::Sampled,
              .format = rhi::Format::R16G16B16A16_SFloat,
              .initialState = rhi::ResourceState::ShaderRead,
              .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
@@ -223,7 +277,7 @@ auto ReflectionCubeEncoder::FinishFrame(std::optional<rhi::GpuRetirementToken> s
     if (!planned_)
         return Result<void>::Ok();
     if (submitted) {
-        submitted_ = submitted;
+        submitted_ = lastUse_ = submitted;
         DUCT_TRY(gpu_.SubmitReadback(ticket_, *submitted));
         planned_ = false;
         if (!recorded_)
@@ -312,7 +366,7 @@ auto ReflectionCubeEncoder::Retire(rhi::GpuRetirementToken token) -> Result<void
             DUCT_TRY(gpu_.RetireBindGroup(image.group, token));
             image.group.Reset();
         }
-        if (image.texture.IsValid()) {
+        if (image.owned && image.texture.IsValid()) {
             DUCT_TRY(gpu_.RetireTexture(image.texture, token));
             image.texture.Reset();
         }
@@ -338,9 +392,15 @@ auto ReflectionCubeEncoder::Shutdown() -> Result<void> {
         DUCT_TRY(Poll());
         if (planned_)
             DUCT_TRY(FinishFrame(std::nullopt));
-        DUCT_TRY_ASSIGN(auto token,
-                        device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
-                                                             "reflection_encoder_shutdown"));
+        auto proof = lastUse_;
+        if (!proof && rollback_.IsValid())
+            proof = rollback_;
+        if (!proof) {
+            DUCT_TRY_ASSIGN(
+                proof, device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                            "reflection_encoder_unused_shutdown"));
+        }
+        const auto token = *proof;
         DUCT_TRY(Retire(token));
         if (sampler_.IsValid()) {
             DUCT_TRY(gpu_.ReleaseSampler(sampler_, token));

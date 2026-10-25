@@ -253,14 +253,14 @@ TEST_F(CpuScopeRecording, ParentExclusiveTimeIncludesChildrenSealedInEarlierFram
     EXPECT_EQ(records[0].SelfNs(), 50);
 }
 
-TEST_F(CpuScopeRecording, LimitTruncatesThe257thCompletionAndResetsForNextFrame) {
+TEST_F(CpuScopeRecording, LimitTruncatesTheFirstExcessCompletionAndResetsForNextFrame) {
     using namespace duct::profiler;
-    for (int i = 0; i < 257; ++i) {
+    for (std::size_t i = 0; i <= kScopesPerThread; ++i) {
         DUCT_PROFILE_SCOPE("bounded", Owner::Scene);
     }
     (void)recorder->BeginFrame(true);
     const auto first = (*recorder->Latest())[0];
-    EXPECT_EQ(first.scopes.size(), 256);
+    EXPECT_EQ(first.scopes.size(), kScopesPerThread);
     EXPECT_EQ(first.dropped, 1);
     {
         DUCT_PROFILE_SCOPE("next frame", Owner::Scene);

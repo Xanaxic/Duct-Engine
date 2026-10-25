@@ -2338,7 +2338,7 @@ TEST(GpuFrameTimer, RetiredSlotKeepsOwnerStartAndOriginalCalibrationAcrossRollov
     ASSERT_TRUE(created.IsOk());
     auto timer = std::move(created).Unwrap();
     ASSERT_NE(timer, nullptr);
-    EXPECT_EQ(device.timestampPoolQueryCount, 2U * duct::rhi::TimestampSegmentLength(64));
+    EXPECT_EQ(device.timestampPoolQueryCount, 2U * duct::rhi::TimestampSegmentLength(1024));
     duct::tests::rendering::MockCommandList commands;
     const duct::rhi::FrameResourceContext first{0, 2, 41};
     auto capture = timer->BeginFrame(first, commands);
@@ -2387,6 +2387,42 @@ TEST(GpuFrameTimer, UnsupportedCalibrationKeepsRelativeTimingAndNotReadyDoesNotF
     EXPECT_FALSE(timer->Latest().gpuStartCpuNs);
     EXPECT_DOUBLE_EQ(timer->Latest().frameGpuNs, 40.0);
     EXPECT_DOUBLE_EQ(timer->Latest().unattributedGpuNs, 40.0);
+}
+
+TEST(GpuFrameTimer, CaptureFrameBeyond512PassesKeepsTheTailInTheSameRetiredSlot) {
+    MockDevice device;
+    device.EnableTimestamps();
+    auto created = duct::app::GpuFrameTimer::Create(device, 2);
+    ASSERT_TRUE(created.IsOk());
+    auto timer = std::move(created).Unwrap();
+    duct::tests::rendering::MockCommandList commands;
+    auto recorder =
+        duct::profiler::Recorder::Create([]() noexcept -> std::uint64_t { return 1; }, 1);
+    ASSERT_TRUE(recorder.IsOk());
+    recorder.Unwrap()->SetEnabled(true);
+    (void)recorder.Unwrap()->BeginFrame(false);
+    auto capture = timer->BeginFrame({1, 2, 71}, commands);
+    ASSERT_TRUE(capture.IsOk());
+    ASSERT_GE(capture.Unwrap().passLimit, 600U);
+    for (std::uint32_t pass = 0; pass < 600; ++pass)
+        capture.Unwrap().passes->push_back({"pass_" + std::to_string(pass)});
+    ASSERT_TRUE(timer->EndFrame({1, 2, 71}, commands).IsOk());
+    device.timestampTicks.resize(1202);
+    for (std::uint32_t tick = 0; tick < device.timestampTicks.size(); ++tick)
+        device.timestampTicks[tick] = tick;
+    recorder.Unwrap()->SetEnabled(false);
+    (void)recorder.Unwrap()->BeginFrame(false);
+    auto ordinary = timer->BeginFrame({1, 2, 73}, commands);
+    ASSERT_TRUE(ordinary.IsOk());
+    EXPECT_EQ(ordinary.Unwrap().passLimit, 64U);
+    const auto& result = timer->Latest();
+    EXPECT_EQ(result.frameSerial, 71U);
+    EXPECT_FALSE(result.truncated);
+    ASSERT_EQ(result.passes.size(), 600U);
+    EXPECT_EQ(result.passes.back().name, "pass_599");
+    EXPECT_DOUBLE_EQ(result.passes.back().startNs, 1199);
+    EXPECT_DOUBLE_EQ(result.passes.back().gpuNs, 1);
+    EXPECT_DOUBLE_EQ(result.frameGpuNs, 1201);
 }
 
 TEST(GpuFrameTimer, CalibrationAndReadbackDeviceLossKeepTheirFailureAndFrameCleanup) {

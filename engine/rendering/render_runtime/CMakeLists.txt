@@ -5,6 +5,12 @@ add_library(duct_render_runtime STATIC
     render_runtime_pipeline_registry.cpp
     render_runtime_pipeline_registry.h
     render_view_request.h
+    reflection_bake_gpu_images.cpp
+    reflection_bake_gpu_images.h
+    irradiance_bake_gpu_volume.cpp
+    irradiance_bake_gpu_volume.h
+    lighting_bake_gpu_processor.cpp
+    lighting_bake_gpu_processor.h
     hdr_cube_capture.cpp
     hdr_cube_capture.h
     reflection_cube_encoder.h
@@ -39,6 +45,12 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_runtime_pipeline_registry.cpp
     render_runtime_pipeline_registry.h
     render_view_request.h
+    reflection_bake_gpu_images.cpp
+    reflection_bake_gpu_images.h
+    irradiance_bake_gpu_volume.cpp
+    irradiance_bake_gpu_volume.h
+    lighting_bake_gpu_processor.cpp
+    lighting_bake_gpu_processor.h
     hdr_cube_capture.cpp
     hdr_cube_capture.h
     reflection_cube_encoder.h

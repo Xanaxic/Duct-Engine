@@ -2,6 +2,7 @@
 
 定稿日期：2026-10-24（日本时间）。实现合同以 [R3b spec](batch-r3b-irradiance-probes-spec.md) 为准。
 **当前状态：视觉验收已关闭（可达空间）。** 用户反馈“正常巡视无明显问题，穿墙异常按 §9 不修”。
+性能收口（2026-10-25）：GPU烘焙已实现，完整帧计时已修正，C1/C2经测量决定不做。无详细采样的正常Release Vulkan完整Bake为 **107.690 s / P99 50.515 ms / 最大168.824 ms**；120 s通过，50 ms未通过。用户明确接受本次1800×1275窗口和P99欠账，当前双后端产品回归各31项通过，同源码计时/采样、数值与原物理证据有效；本次提交收口、不推送，不追求85 s。D3D12全场景Release耗时未测，不套用Vulkan结果。下阶段优化范围未授权，不继续重烘或实施C1/C2。详细证据与检查范围见[验证报告§11](../../build/verification/r3-indirect-lighting/r3b/gpu-bake/implementation/verification.md#11-完整帧计时与测量驱动优化)及[GPU计划§14](gpu-lighting-bake-plan.md#14-完整帧计时与测量驱动的后续优化)。
 当前视觉验收工程为 `build/verification/r3-indirect-lighting/r3b/fit-padding/GISkyPlaced`；原 GISkyVulkan 的场景、作者数据及烘焙结果不修改，仅在其 ACCEPTANCE.md 更新入口和验收结论。
 
 统一网格已否决并撤回：恢复格心漫反射网格、独立扩展天空可见度网格与 DIRV v3；Fit to Scene 改为每侧外扩当前作者 Probe Spacing，仍为一次 Undo。权重、偏移、阈值不变。统一网格的否决依据为 [unified-grid 验收](../../build/verification/r3-indirect-lighting/r3b/unified-grid/verification.md)与 [F1 可见性取证](../../build/verification/r3-indirect-lighting/r3b/lattice-check/f1-visibility/verification.md)。GISkyUnified 的 DIRV v4 证据副本保留，恢复后显示 Not baked 符合预期。
@@ -159,7 +160,7 @@ T1/gap-closure/save-system 的本轮文字差异只同步真实发布名称与�
 
 | 顺序 | 批次 | 必须完成的范围 |
 |---|---|---|
-| 1 | GPU 卷积提速 | 替换当前 CPU 卷积瓶颈，保持光照与发布合同；本次收尾不实施 |
+| 1 | GPU 卷积提速 | [正式精度与处理速度门已通过（方案 §13）](gpu-lighting-bake-plan.md#13-正式精度修正与处理速度门已通过)：双后端各 31 项计算正确性与 41 项相关产品用例有通过证据；当前 shader 含搬运的 GI 处理约快 4.8–18.5 倍、反射约快 27.6–32.6 倍。默认 GPU 链路已接；用户已叫停耗时过长的四份全场景测速，不自动续跑。同步视口读回的 Vulkan 时间不作为正常 Editor 性能结论；正常Release Vulkan已完成无详细采样验收，120 s通过、P99未通过且用户接受暂留；D3D12整场Release未测，不重跑七机位截图，原1 m工程不变 |
 | 2 | 片 5 Release 性能 | 按原 §3 性能门槛测量；另查清 Vulkan 烘焙比 D3D12 慢约 7 倍的原因 |
 | 3 | 影响盒与投影盒分离 / 镜面遮挡 | 解决中庭单盒影响与淡出范围的折中，另行定义与验收反射模型 |
 | 4 | 本文 §10 清理 | 先核对拟删路径和保留证据，取得用户批准后执行；本次没有删除授权 |
@@ -526,3 +527,12 @@ Asset Browser 类型与图标：**通过**。原图 `closeout/screenshots/a13-us
 - 原始分组及实际提交核对保存在 `build/verification/r3-indirect-lighting/r3b/finalization/`；本轮只提交，不推送、不清理。
 
 摩擦/缺口：Git 提交曾被 17:55 遗留空索引锁阻挡；确认没有 Git 进程且可独占打开后仅清除失效锁，记录见 `finalization/index-lock-recovery.log`。未执行 §10 清理。性能与反射模型工作保持后续队列。
+
+
+### GPU烘焙与计时收口（2026-10-25）
+
+本次将GPU处理/吞吐和完整帧计时/Profiler覆盖合为一个可构建提交：`feat(rendering): run lighting bake processing on the GPU`。两者共同修改LightingBake的阶段、结束和发布入口；不为拆分构造已撤回的旧计时版本。完整路径清单和验证对应见[原报告§11](../../build/verification/r3-indirect-lighting/r3b/gpu-bake/implementation/verification.md#11-完整帧计时与测量驱动优化)及同目录`closeout-commit-paths.json`，build内容全部排除，不推送。
+
+结论分别保留：GPU烘焙已实现；计时修正完成；C1/C2经测量决定不做。正常Release Vulkan为107.690 s，120 s通过；P99 50.515 ms未通过，用户明确接受暂留。D3D12正常Release Sponza耗时未测。下一优化批不在本次提交授权内。
+
+当前验证：Debug/Release构建通过，Vulkan与D3D12产品回归各31/31；正式帧计时、缓冲采样和延迟编号的定向证据与未变的数值/物理证据复用。测试编辑理由及全仓检查结果见原报告，不把旧候选绿灯冒充新增回归。

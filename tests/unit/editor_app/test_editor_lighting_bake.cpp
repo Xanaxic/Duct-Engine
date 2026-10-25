@@ -3,7 +3,9 @@
 #include "editor-app/app/product/composition/editor_command_menus.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/product/editor_lighting_bake_timing.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
+#include "editor-app/app/render/editor_lighting_bake_trace.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
@@ -55,6 +57,303 @@ namespace {
 static_assert(!std::is_move_constructible_v<DomainSession>);
 static_assert(!std::is_move_assignable_v<DomainSession>);
 
+TEST(LightingBakeTiming, StageChangesDoNotSplitACompleteMainFrameOrCountItTwice) {
+    LightingBakeTiming timing;
+    timing.RecordFrame(app::FrameTiming{.frameSerial = 1, .startNs = 0, .intervalNs = 10'000'000});
+    timing.Begin(20'000'000);
+    timing.Stage("Irradiance preview", 20'000'000);
+    timing.Stage("Irradiance preview", 25'000'000);
+    timing.Stage("Irradiance final", 40'000'000);
+    timing.Finish(70'000'000);
+    EXPECT_TRUE(timing.TakeReports().empty()) << "The last main frame is not complete yet";
+    const app::FrameTiming frame{.frameSerial = 2, .startNs = 10'000'000, .intervalNs = 60'000'000};
+    timing.RecordFrame(frame);
+    timing.RecordFrame(frame);
+    const auto reports = timing.TakeReports();
+    ASSERT_EQ(reports.size(), 3U);
+    EXPECT_EQ(reports.back().stage, "Total");
+    for (const auto& report : reports) {
+        SCOPED_TRACE(report.stage);
+        ASSERT_TRUE(report.frames.has_value());
+        EXPECT_EQ(report.frames->count, 1U);
+        EXPECT_DOUBLE_EQ(report.frames->meanMs, 60);
+        EXPECT_DOUBLE_EQ(report.frames->p99Ms, 60);
+        EXPECT_DOUBLE_EQ(report.frames->maxMs, 60);
+    }
+    EXPECT_EQ(reports.back().endNs - reports.back().startNs, 50'000'000U);
+    timing.RecordFrame(frame);
+    EXPECT_TRUE(timing.TakeReports().empty());
+}
+
+TEST(LightingBakeTiming, IncludesWholeIntersectingFirstAndLastFramesWithoutExtendingBakeDuration) {
+    LightingBakeTiming timing;
+    timing.RecordFrame(app::FrameTiming{.frameSerial = 1, .startNs = 0, .intervalNs = 10'000'000});
+    timing.Begin(15'000'000);
+    timing.RecordFrame(
+        app::FrameTiming{.frameSerial = 2, .startNs = 10'000'000, .intervalNs = 60'000'000});
+    timing.Finish(85'000'000);
+    EXPECT_FALSE(timing.Active()) << "Publication does not wait for the last frame sample";
+    EXPECT_TRUE(timing.TakeReports().empty());
+    timing.RecordFrame(
+        app::FrameTiming{.frameSerial = 3, .startNs = 70'000'000, .intervalNs = 40'000'000});
+    const auto reports = timing.TakeReports();
+    ASSERT_EQ(reports.size(), 1U);
+    ASSERT_TRUE(reports[0].frames.has_value());
+    EXPECT_EQ(reports[0].frames->count, 2U);
+    EXPECT_DOUBLE_EQ(reports[0].frames->meanMs, 50);
+    EXPECT_DOUBLE_EQ(reports[0].frames->p99Ms, 60);
+    EXPECT_EQ(reports[0].endNs - reports[0].startNs, 70'000'000U);
+    timing.RecordFrame(
+        app::FrameTiming{.frameSerial = 4, .startNs = 110'000'000, .intervalNs = 500'000'000});
+    EXPECT_TRUE(timing.TakeReports().empty()) << "A frame after publication is not part of Bake";
+}
+
+TEST(LightingBakeTiming, CancelledOrFailedRunDoesNotContributeSamplesToTheNextBake) {
+    LightingBakeTiming timing;
+    timing.RecordFrame(app::FrameTiming{.frameSerial = 1, .startNs = 0, .intervalNs = 10'000'000});
+    timing.Begin(15'000'000);
+    timing.Stage("Irradiance preview", 15'000'000);
+    timing.RecordFrame(
+        app::FrameTiming{.frameSerial = 2, .startNs = 10'000'000, .intervalNs = 200'000'000});
+    // Both product Cancel and Fail discard their active timing run through Stop.
+    timing.Cancel();
+    EXPECT_FALSE(timing.Active());
+    timing.Begin(215'000'000);
+    timing.Finish(225'000'000);
+    timing.RecordFrame(
+        app::FrameTiming{.frameSerial = 3, .startNs = 210'000'000, .intervalNs = 20'000'000});
+    const auto reports = timing.TakeReports();
+    ASSERT_EQ(reports.size(), 1U);
+    ASSERT_TRUE(reports[0].frames.has_value());
+    EXPECT_EQ(reports[0].frames->count, 1U);
+    EXPECT_DOUBLE_EQ(reports[0].frames->p99Ms, 20);
+}
+
+TEST(LightingBakeTiming, FinishingAndNewBakeCanShareAFrameWithoutSharingTheirIntervals) {
+    LightingBakeTiming timing;
+    timing.RecordFrame(app::FrameTiming{.frameSerial = 1, .startNs = 0, .intervalNs = 10'000'000});
+    timing.Begin(15'000'000);
+    timing.Finish(25'000'000);
+    timing.Begin(30'000'000);
+    timing.Finish(45'000'000);
+    timing.RecordFrame(
+        app::FrameTiming{.frameSerial = 2, .startNs = 10'000'000, .intervalNs = 50'000'000});
+    const auto reports = timing.TakeReports();
+    ASSERT_EQ(reports.size(), 2U);
+    EXPECT_EQ(reports[0].endNs - reports[0].startNs, 10'000'000U);
+    EXPECT_EQ(reports[1].endNs - reports[1].startNs, 15'000'000U);
+    for (const auto& report : reports) {
+        ASSERT_TRUE(report.frames.has_value());
+        EXPECT_EQ(report.frames->count, 1U);
+        EXPECT_DOUBLE_EQ(report.frames->p99Ms, 50);
+    }
+}
+
+TEST(LightingBakeTiming, MissingOfficialFramesReportUnavailableWithoutBlockingCompletion) {
+    LightingBakeTiming timing;
+    timing.Begin(10);
+    timing.Stage("Reflections", 10);
+    timing.Finish(20);
+    const auto reports = timing.TakeReports();
+    ASSERT_EQ(reports.size(), 2U);
+    EXPECT_FALSE(timing.Active());
+    EXPECT_FALSE(reports[0].frames.has_value());
+    EXPECT_FALSE(reports[1].frames.has_value());
+    EXPECT_EQ(reports[1].endNs, 20U);
+
+    timing.RecordFrame(app::FrameTiming{.frameSerial = 1, .startNs = 20, .intervalNs = 10});
+    timing.Begin(35);
+    timing.Finish(45);
+    timing.RecordFrame(std::nullopt);
+    const auto missingTail = timing.TakeReports();
+    ASSERT_EQ(missingTail.size(), 1U);
+    EXPECT_FALSE(missingTail[0].frames.has_value());
+}
+
+TEST(LightingBakeTiming, MissingFirstFrameDoesNotProducePartialFrameAcceptanceStatistics) {
+    LightingBakeTiming timing;
+    timing.RecordFrame(app::FrameTiming{.frameSerial = 1, .startNs = 0, .intervalNs = 10});
+    timing.Begin(15);
+    timing.Finish(35);
+    timing.RecordFrame(app::FrameTiming{.frameSerial = 3, .startNs = 25, .intervalNs = 15});
+    const auto reports = timing.TakeReports();
+    ASSERT_EQ(reports.size(), 1U);
+    EXPECT_FALSE(reports[0].frames.has_value());
+}
+
+TEST(LightingBakeTrace, SamplesBoundedExcerptsIncludingBatchWaitsWithoutChangingCaptureBudget) {
+    LightingBakeTrace trace(true);
+    LightingBakeTraceFrame frame{
+        .stage = 1, .round = 1, .size = 32, .faces = 36, .totalProbes = 1836};
+    const auto previous = log::SnapshotRecentEntries().nextSequence;
+    for (const auto completed : {0U, 612U, 1224U}) {
+        frame.completedProbes = completed;
+        std::uint32_t requested = 0;
+        for (std::uint32_t index = 0; index < 40; ++index) {
+            frame.waitingForBatch = index % 2 == 0;
+            frame.faces = frame.waitingForBatch ? 0 : 36;
+            const auto recordScopes = trace.PrepareFrame(1, frame, 10);
+            if (index == 3)
+                EXPECT_TRUE(recordScopes) << "Arm the recorder before the first selected frame";
+            requested += recordScopes ? 1U : 0U;
+            trace.SubmitFrame(50000 + completed * 40 + index);
+        }
+        EXPECT_EQ(requested, 9U) << completed;
+    }
+    EXPECT_EQ(log::SnapshotRecentEntries().nextSequence, previous)
+        << "Detailed logging must not run inside Bake";
+    EXPECT_FALSE(trace.PrepareFrame(std::nullopt, std::nullopt, 100));
+    ASSERT_TRUE(
+        trace
+            .Observe(
+                app::FrameTiming{.frameSerial = 200000, .startNs = 100, .intervalNs = 10},
+                app::GpuFrameTiming{.status = app::GpuTimingStatus::Ready, .frameSerial = 200000},
+                std::nullopt)
+            .IsOk());
+    const auto entries = log::SnapshotRecentEntries();
+    EXPECT_EQ(std::ranges::count_if(entries.entries,
+                                    [&](const auto& entry) {
+                                        return entry.sequence >= previous &&
+                                               entry.entry.message.starts_with("submit frame=");
+                                    }),
+              24);
+    frame.completedProbes = 0;
+    for (std::uint32_t index = 0; index < 3; ++index)
+        EXPECT_FALSE(trace.PrepareFrame(2, frame, 120));
+    EXPECT_TRUE(trace.PrepareFrame(2, frame, 120)) << "A new Bake arms a fresh sampling window";
+    LightingBakeTrace disabled;
+    for (std::uint32_t index = 0; index < 20; ++index)
+        EXPECT_FALSE(disabled.PrepareFrame(1, frame, 10));
+}
+
+TEST(LightingBakeTrace, DelayedGpuUsesItsOwnSerialAndExportsOnlyAfterThePublicationFrame) {
+    LightingBakeTrace trace(true);
+    const auto previous = log::SnapshotRecentEntries().nextSequence;
+    for (std::uint32_t index = 0; index < 5; ++index)
+        (void)trace.PrepareFrame(1, LightingBakeTraceFrame{.size = 64, .faces = 12}, 10);
+    trace.SubmitFrame(91317);
+    const app::GpuFrameTiming gpu{.status = app::GpuTimingStatus::Ready,
+                                  .frameSerial = 91317,
+                                  .frameGpuNs = 30'000'000,
+                                  .truncated = true};
+    ASSERT_TRUE(trace.Observe(app::FrameTiming{.frameSerial = 91318}, gpu, std::nullopt).IsOk());
+    ASSERT_TRUE(trace
+                    .Observe(app::FrameTiming{.frameSerial = 91317,
+                                              .startNs = 10'000'000,
+                                              .intervalNs = 60'000'000},
+                             gpu, std::nullopt)
+                    .IsOk());
+    EXPECT_EQ(log::SnapshotRecentEntries().nextSequence, previous);
+    (void)trace.PrepareFrame(std::nullopt, std::nullopt, 80'000'000);
+    ASSERT_TRUE(trace
+                    .Observe(app::FrameTiming{.frameSerial = 91318,
+                                              .startNs = 70'000'000,
+                                              .intervalNs = 5'000'000},
+                             gpu, std::nullopt)
+                    .IsOk());
+    EXPECT_EQ(log::SnapshotRecentEntries().nextSequence, previous)
+        << "The frame overlapping publication has not completed";
+    ASSERT_TRUE(trace
+                    .Observe(app::FrameTiming{.frameSerial = 91319,
+                                              .startNs = 75'000'000,
+                                              .intervalNs = 10'000'000},
+                             gpu, std::nullopt)
+                    .IsOk());
+    ASSERT_TRUE(trace.Observe(app::FrameTiming{.frameSerial = 91319}, gpu, std::nullopt).IsOk());
+    std::uint32_t cpuRows = 0, gpuRows = 0, missingScopes = 0;
+    for (const auto& item : log::SnapshotRecentEntries().entries) {
+        if (item.sequence < previous)
+            continue;
+        const auto& text = item.entry.message;
+        EXPECT_EQ(text.find("cpu frame=91318"), std::string::npos);
+        if (text.starts_with("cpu frame=91317")) {
+            ++cpuRows;
+            EXPECT_NE(text.find("interval_ns=60000000"), std::string::npos);
+        }
+        if (text.starts_with("gpu frame=91317")) {
+            ++gpuRows;
+            EXPECT_NE(text.find("truncated=1"), std::string::npos);
+        }
+        if (text.starts_with("cpu_scopes frame=91317 available=0"))
+            ++missingScopes;
+    }
+    EXPECT_EQ(cpuRows, 1U);
+    EXPECT_EQ(gpuRows, 1U);
+    EXPECT_EQ(missingScopes, 1U);
+}
+
+TEST(LightingBakeTrace, BufferedScopesAndGpuPassesOwnTheirDataAndMatchRecordingOrder) {
+    LightingBakeTrace trace(true);
+    for (std::uint32_t i = 0; i < 5; ++i)
+        (void)trace.PrepareFrame(1, LightingBakeTraceFrame{.size = 64, .faces = 12}, 10);
+    trace.SubmitFrame(81317);
+    std::array scopes{
+        duct::profiler::ScopeRecord{.beginNs = 10, .endNs = 30, .name = "Record frame graph pass"},
+        duct::profiler::ScopeRecord{.beginNs = 30, .endNs = 60, .name = "Record frame graph pass"}};
+    const std::array threads{duct::profiler::ThreadScopes{.thread = 0, .scopes = scopes}};
+    app::GpuFrameTiming gpu{
+        .status = app::GpuTimingStatus::Ready,
+        .frameSerial = 81317,
+        .frameGpuNs = 300,
+        .passes = {{.name = "lighting_bake/1/0/0", .gpuNs = 100},
+                   {.name = "scene_color/irradiance_capture.1.0", .gpuNs = 200}}};
+    ASSERT_TRUE(
+        trace
+            .Observe(app::FrameTiming{.frameSerial = 81317, .startNs = 10, .intervalNs = 60}, gpu,
+                     app::CpuScopeFrameTiming{81317, threads})
+            .IsOk());
+    scopes[0].endNs = 999;
+    gpu.passes[0].name = "changed input";
+    gpu.passes[0].gpuNs = 999;
+    const auto previous = log::SnapshotRecentEntries().nextSequence;
+    (void)trace.PrepareFrame(std::nullopt, std::nullopt, 80);
+    ASSERT_TRUE(
+        trace
+            .Observe(app::FrameTiming{.frameSerial = 81318, .startNs = 70, .intervalNs = 20}, gpu,
+                     std::nullopt)
+            .IsOk());
+    std::uint32_t groups = 0;
+    for (const auto& item : log::SnapshotRecentEntries().entries) {
+        if (item.sequence < previous || !item.entry.message.starts_with("pass_group frame=81317"))
+            continue;
+        ++groups;
+        const auto& text = item.entry.message;
+        EXPECT_NE(text.find("cpu_available=1"), std::string::npos);
+        if (text.find("bake_irradiance") != std::string::npos) {
+            EXPECT_NE(text.find("gpu_ns=100.000"), std::string::npos);
+            EXPECT_NE(text.find("cpu_ns=20"), std::string::npos);
+        } else {
+            EXPECT_NE(text.find("capture/scene_color"), std::string::npos);
+            EXPECT_NE(text.find("gpu_ns=200.000"), std::string::npos);
+            EXPECT_NE(text.find("cpu_ns=30"), std::string::npos);
+        }
+    }
+    EXPECT_EQ(groups, 2U);
+}
+
+TEST(LightingBakeTrace, ConsecutiveBakesKeepTheirIdentityAndBoundRetainedDiagnostics) {
+    LightingBakeTrace trace(true);
+    for (std::uint64_t run = 1; run <= 513; ++run) {
+        for (int frame = 0; frame < 5; ++frame)
+            (void)trace.PrepareFrame(run, LightingBakeTraceFrame{.size = 64, .faces = 12}, 1000);
+        trace.SubmitFrame(run);
+    }
+    const auto previous = log::SnapshotRecentEntries().nextSequence;
+    (void)trace.PrepareFrame(std::nullopt, std::nullopt, 2000);
+    ASSERT_TRUE(trace
+                    .Observe(app::FrameTiming{.frameSerial = 514, .startNs = 2000, .intervalNs = 1},
+                             app::GpuFrameTiming{}, std::nullopt)
+                    .IsOk());
+    const auto entries = log::SnapshotRecentEntries();
+    EXPECT_TRUE(std::ranges::any_of(entries.entries, [&](const auto& item) {
+        return item.sequence >= previous &&
+               item.entry.message == "export frames=512 discarded_frames=1 after_bake=1";
+    }));
+    EXPECT_TRUE(std::ranges::any_of(entries.entries, [&](const auto& item) {
+        return item.sequence >= previous &&
+               item.entry.message.starts_with("submit frame=513 bake_start_ns=513");
+    }));
+}
 auto CubePixels(float value) -> std::vector<std::byte> {
     const std::array<std::uint16_t, 4> pixel{math::FloatToHalfBits(value), 0, 0,
                                              math::FloatToHalfBits(1)};

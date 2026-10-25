@@ -13,6 +13,7 @@
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_types.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
+#include "engine/rendering/shader_system/shader_library.h"
 
 #include <cstdint>
 #include <functional>
@@ -69,6 +70,8 @@ class Instance final {
     Instance(const Instance&) = delete;
     auto operator=(const Instance&) -> Instance& = delete;
 
+    [[nodiscard]] auto FindShaderPackage(const shader::VariantKey& key, shader::Stage stage) const
+        -> Result<shader::Package>;
     [[nodiscard]] auto PipelineId() const noexcept -> render::PipelineId;
     [[nodiscard]] auto AttachWorld(const scene_renderer::RenderSceneWorldDesc& desc)
         -> Result<render::WorldId>;
@@ -120,7 +123,8 @@ class Instance final {
   private:
     Instance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
              std::unique_ptr<render::PipelineInstance> instance,
-             std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId) noexcept;
+             std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId,
+             shader::Library shaders, rhi::Backend backend) noexcept;
 
     void ClearInputSlot() noexcept;
 
@@ -128,6 +132,8 @@ class Instance final {
     std::unique_ptr<render::PipelineInstance> instance_;
     std::unique_ptr<PipelineControls> controls_;
     render::PipelineId pipelineId_;
+    shader::Library shaders_;
+    rhi::Backend backend_;
     render::FrameLifecycle* lifecycle_ = nullptr;
     FrameInputState inputState_ = FrameInputState::NoActiveInputs;
     std::optional<render::FrameSerial> transactionSerial_;

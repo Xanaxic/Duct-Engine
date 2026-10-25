@@ -39,7 +39,7 @@ auto HdrCubeCapture::Create(gpu_runtime::Runtime& gpu, Instance& renderer,
                             CubeCaptureSchedule schedule)
     -> Result<std::unique_ptr<HdrCubeCapture>> {
     if (positions.empty() || !std::has_single_bit(size) || outputPrefix.value.empty() ||
-        schedule.viewsPerFrame == 0)
+        schedule.viewsPerFrame == 0 || (schedule.gpuFace && schedule.completedCube))
         return Result<std::unique_ptr<HdrCubeCapture>>::Err(
             ErrorCode::InvalidData,
             "HDR capture requires positions, a power-of-two size and an output identity",
@@ -52,20 +52,28 @@ auto HdrCubeCapture::Create(gpu_runtime::Runtime& gpu, Instance& renderer,
     result->positions_.assign(positions.begin(), positions.end());
     result->schedule_ = std::move(schedule);
     result->completedFaces_.resize(positions.size());
-    result->cubes_.resize(positions.size());
+    if (!result->schedule_.gpuFace)
+        result->cubes_.resize(positions.size());
     for (auto& cube : result->cubes_)
         cube.size = size;
     DUCT_TRY_ASSIGN(result->world_, renderer.AttachWorld(frozenWorld));
     return Result<std::unique_ptr<HdrCubeCapture>>::Ok(std::move(result));
 }
 
-auto HdrCubeCapture::NextViews() const -> Result<std::vector<CubeCaptureView>> {
+auto HdrCubeCapture::NextViews(bool* waitingForBatch) const
+    -> Result<std::vector<CubeCaptureView>> {
     std::vector<CubeCaptureView> views;
-    // A streaming batch never outruns its pending readbacks. Ordinary single-face reflection
-    // capture keeps the existing pipelined behavior.
-    if (cancelled_ || !planned_.empty() || (schedule_.completedCube && !pending_.empty()) ||
-        (schedule_.readyForBatch && !schedule_.readyForBatch()))
+    if (waitingForBatch)
+        *waitingForBatch = false;
+    // CPU streaming batches wait for their readbacks. GPU consumers gate scratch reuse via
+    // readyForBatch; partial cubes can pipeline faces without waiting for CPU retirement.
+    if (cancelled_ || !planned_.empty() || (schedule_.completedCube && !pending_.empty()))
         return Result<std::vector<CubeCaptureView>>::Ok(std::move(views));
+    if (schedule_.readyForBatch && !schedule_.readyForBatch()) {
+        if (waitingForBatch)
+            *waitingForBatch = next_ < positions_.size() * 6;
+        return Result<std::vector<CubeCaptureView>>::Ok(std::move(views));
+    }
     const auto end = std::min(next_ + schedule_.viewsPerFrame, positions_.size() * 6);
     for (auto index = next_; index < end; ++index) {
         DUCT_TRY_ASSIGN(auto view, MakeView(index));
@@ -144,6 +152,20 @@ auto HdrCubeCapture::AppendViewReadback(frame_graph::Graph& graph, rhi::FrameRes
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "HDR capture requires this frame's pre-tonemap RGBA16F SceneColor",
                                  ErrorSubsystem::Rendering);
+    if (schedule_.gpuFace) {
+        auto record = std::make_shared<Readback>();
+        record->frame = frame;
+        record->unsubmittedRetirementToken = unsubmittedRetirementToken;
+        record->cube = index / 6;
+        record->face = index % 6;
+        planned_.push_back(record);
+        pending_.push_back(record);
+        DUCT_TRY(schedule_.gpuFace(graph, frame, unsubmittedRetirementToken, record->cube,
+                                   static_cast<std::uint32_t>(record->face),
+                                   color->texture.resource));
+        record->recorded = true;
+        return Result<void>::Ok();
+    }
     const auto alignment = std::max<std::uint64_t>(
         1, gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
     const auto pitch =
@@ -200,7 +222,8 @@ auto HdrCubeCapture::FinishFrame(std::optional<rhi::GpuRetirementToken> submitte
         const auto record = *it;
         auto finish = [&]() -> Result<void> {
             if (submitted) {
-                DUCT_TRY(gpu_.SubmitReadback(record->ticket, *submitted));
+                if (record->ticket.IsValid())
+                    DUCT_TRY(gpu_.SubmitReadback(record->ticket, *submitted));
                 record->submitted = submitted;
                 if (!record->recorded) {
                     cancelled_ = true;
@@ -214,7 +237,8 @@ auto HdrCubeCapture::FinishFrame(std::optional<rhi::GpuRetirementToken> submitte
                     DUCT_TRY(gpu_.AbortReadback(record->ticket));
                     record->ticket = {};
                 }
-                DUCT_TRY(gpu_.RetireBuffer(record->buffer, record->unsubmittedRetirementToken));
+                if (record->buffer.IsValid())
+                    DUCT_TRY(gpu_.RetireBuffer(record->buffer, record->unsubmittedRetirementToken));
                 record->buffer.Reset();
                 std::erase(pending_, record);
             }
@@ -244,6 +268,12 @@ auto HdrCubeCapture::Poll() -> Result<void> {
         if (!record.submitted ||
             !gpu_.GetDevice().IsGpuProgressRetired(record.submitted->progress)) {
             ++it;
+            continue;
+        }
+        if (schedule_.gpuFace) {
+            if (!cancelled_)
+                ++completed_;
+            it = pending_.erase(it);
             continue;
         }
         DUCT_TRY_ASSIGN(auto state, gpu_.GetReadbackState(record.ticket));
@@ -315,7 +345,7 @@ auto HdrCubeCapture::IsRetired() const noexcept -> bool {
     return pending_.empty();
 }
 auto HdrCubeCapture::TakeCubes() -> std::optional<std::vector<render_assets::CubeRadiance>> {
-    if (!IsComplete() || cubes_.empty() || schedule_.completedCube)
+    if (!IsComplete() || cubes_.empty() || schedule_.completedCube || schedule_.gpuFace)
         return std::nullopt;
     return std::move(cubes_);
 }
@@ -341,7 +371,8 @@ auto HdrCubeCapture::Shutdown() -> Result<void> {
                                 rhi::GpuQueueClass::Graphics, "reflection_capture_untrackable"));
             for (auto& record : pending_)
                 if (record->untrackable) {
-                    DUCT_TRY(gpu_.SubmitReadback(record->ticket, token));
+                    if (record->ticket.IsValid())
+                        DUCT_TRY(gpu_.SubmitReadback(record->ticket, token));
                     record->submitted = token;
                     record->untrackable = false;
                 }

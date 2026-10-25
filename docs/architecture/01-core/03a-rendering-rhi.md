@@ -902,7 +902,7 @@ struct ShaderReflection {
   `64_BIT | WITH_AVAILABILITY`，不带 `WAIT`；D3D12 在 fence progress 证明完成后读取 mapped
   内存。错误保持 `Err`，不把 native 故障当成“未就绪”。
 - `Application::Impl` 跨帧持有一个 `GpuFrameTimer`，默认开启。池按 frame slot 分段，每段
-  `2 + 2 * passLimit` 个查询，当前 passLimit 为 64，为 Forward 多视图及产品组合留余量；超过
+  `2 + 2 * passLimit` 个查询，池容量1,024；普通帧最多记录64个pass，CPU详细采样开启时记录至1,024个，覆盖Bake多面捕获；超过
   上限显式报告 `truncated`，不越界。复用 slot 时，在既有 fence 等待之后先读上一轮，再 reset
   并写 frameBegin；frameEnd/resolve 在 `CommandList::End` 前录制。结果携带 RHI frameSerial，
   延迟 framesInFlight 帧读回。Application 的只读快照显式区分 Unavailable/Waiting/Ready。

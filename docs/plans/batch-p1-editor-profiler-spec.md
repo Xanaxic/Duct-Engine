@@ -453,7 +453,7 @@ GPU 完整注册名按标准 Tooltip 宽度换行，不省略、不另加显示�
 - 记录：`DUCT_PROFILE_SCOPE(name, owner)` 一个宏同时写入引擎自有的 scope 记录，并在 Tracy 开启时照常发 zone。
   不另设第二套宏；现有调用点迁到新签名。scope 名为字符串字面量，记录只存指针，不拷贝、不 hash。
 - 每线程记录 begin/end 单调时钟 ns、深度、名字、Owner，按帧序号归档；engine 只提供「最新完成帧的 scope 列表」
-  查询，历史仍归编辑器 Profiler 页。每线程每帧上限 256 条已结束 scope，超出计 truncated，显示按 §5.4。
+  查询，历史仍归编辑器 Profiler 页。每线程每帧上限 1,024 条已结束 scope（GI短采样覆盖72面捕获；原256条不足），超出计 truncated，显示按 §5.4。关闭记录时仍不采时钟或发布scope。
 - 线程：主线程 + 现有 job worker；Thread 名取 `Main` / `Worker N`，由线程创建处登记，不按 OS 线程名猜。
 - 跨帧未结束的 scope（worker 上跨帧任务）按结束时所在帧归档；设计说明须按源码回答 worker 任务与帧的关系。
 - 埋点覆盖 §12 列出的帧阶段（Input / Scene update / Visibility / Render prepare / Editor UI / Record commands）

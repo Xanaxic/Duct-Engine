@@ -3,6 +3,7 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/core/profiler/profiler.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -55,7 +56,7 @@ auto GpuFrameTimer::Create(rhi::Device& device, std::uint32_t framesInFlight)
     DUCT_ASSERT(framesInFlight > 0, "GPU timer requires the device frame ring");
     DUCT_TRY_ASSIGN(auto pool,
                     device.CreateTimestampQueryPool(
-                        {.count = framesInFlight * rhi::TimestampSegmentLength(kPassLimit),
+                        {.count = framesInFlight * rhi::TimestampSegmentLength(kPassCapacity),
                          .debugName = "Product frame timestamps"}));
     auto timer = std::unique_ptr<GpuFrameTimer>(new GpuFrameTimer(device, pool, framesInFlight));
     DUCT_TRY_ASSIGN(timer->capture_, OpenTimingCapture());
@@ -68,7 +69,7 @@ auto GpuFrameTimer::Create(rhi::Device& device, std::uint32_t framesInFlight)
 GpuFrameTimer::GpuFrameTimer(rhi::Device& device, rhi::TimestampQueryPoolHandle pool,
                              std::uint32_t framesInFlight)
     : device_(device), pool_(pool), slots_(framesInFlight),
-      ticks_(rhi::TimestampSegmentLength(kPassLimit)) {
+      ticks_(rhi::TimestampSegmentLength(kPassCapacity)) {
     latest_.status = GpuTimingStatus::Waiting;
 }
 
@@ -116,7 +117,7 @@ auto GpuFrameTimer::InitializeTracy() -> Result<void> {
     const auto clock = sample.Unwrap();
     tracyContext_ = tracy::GetGpuCtxCounter().fetch_add(1);
     DUCT_ASSERT(tracyContext_ != 255, "Tracy GPU context ID capacity exhausted");
-    DUCT_ASSERT(slots_.size() * rhi::TimestampSegmentLength(kPassLimit) <= 65536,
+    DUCT_ASSERT(slots_.size() * rhi::TimestampSegmentLength(kPassCapacity) <= 65536,
                 "Tracy query IDs must fit the existing timestamp pool");
     tracyInitialCpuNs_ = clock.cpuNs;
     ___tracy_emit_gpu_new_context_serial(
@@ -136,8 +137,9 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
     -> Result<frame_graph::PassTimestamps> {
     DUCT_ASSERT(frame.frameSlot < slots_.size(), "GPU timer uses the device frame slot");
     auto& slot = slots_[frame.frameSlot];
-    const auto first = rhi::TimestampSegmentFirst(frame.frameSlot, kPassLimit);
-    const auto length = rhi::TimestampSegmentLength(kPassLimit);
+    const auto first = rhi::TimestampSegmentFirst(frame.frameSlot, kPassCapacity);
+    const auto passLimit = profiler::IsRecording() ? kPassCapacity : kDefaultPassLimit;
+    const auto length = rhi::TimestampSegmentLength(passLimit);
     const auto& limits = device_.GetFeatureProfile().limits;
     // BeginPresentationBatch has already retired this slot through the backend's existing fence.
     if (slot.recorded) {
@@ -222,7 +224,7 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
     return Result<frame_graph::PassTimestamps>::Ok({
         .pool = pool_,
         .first = first,
-        .passLimit = kPassLimit,
+        .passLimit = passLimit,
         .passes = &slot.passes,
         .truncated = &slot.truncated,
     });
@@ -231,7 +233,7 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
 auto GpuFrameTimer::EndFrame(rhi::FrameResourceContext frame, rhi::CommandList& commandList)
     -> Result<void> {
     auto& slot = slots_[frame.frameSlot];
-    const auto first = rhi::TimestampSegmentFirst(frame.frameSlot, kPassLimit);
+    const auto first = rhi::TimestampSegmentFirst(frame.frameSlot, kPassCapacity);
     const auto count = 2 + 2 * static_cast<std::uint32_t>(slot.passes.size());
 #ifdef DUCT_ENABLE_PROFILING
     if (tracyEnabled_) {

@@ -77,15 +77,26 @@ auto RelocateIrradianceProbe(const CubeRadiance& cube, math::float3 spacing, mat
                 }
             }
         }
+    return Result<math::float3>::Ok(RelocateIrradianceProbe(
+        IrradianceProbeStatistics{.backfaceFraction = static_cast<float>(backAngle / totalAngle),
+                                  .nearestFront = nearestFront,
+                                  .nearestBack = nearestBack,
+                                  .frontDirection = frontDirection,
+                                  .backDirection = backDirection},
+        spacing, offset));
+}
+
+auto RelocateIrradianceProbe(const IrradianceProbeStatistics& statistics, math::float3 spacing,
+                             math::float3 offset) noexcept -> math::float3 {
     const float minFront = .25F * std::min({spacing.x, spacing.y, spacing.z});
-    if (static_cast<float>(backAngle / totalAngle) > .25F)
-        offset += backDirection * (nearestBack + .5F * minFront);
-    else if (nearestFront < minFront)
-        offset -= frontDirection * (minFront - nearestFront);
+    if (statistics.backfaceFraction > .25F)
+        offset += statistics.backDirection * (statistics.nearestBack + .5F * minFront);
+    else if (statistics.nearestFront < minFront)
+        offset -= statistics.frontDirection * (minFront - statistics.nearestFront);
     offset.x = std::clamp(offset.x, -.45F * spacing.x, .45F * spacing.x);
     offset.y = std::clamp(offset.y, -.45F * spacing.y, .45F * spacing.y);
     offset.z = std::clamp(offset.z, -.45F * spacing.z, .45F * spacing.z);
-    return Result<math::float3>::Ok(offset);
+    return offset;
 }
 
 auto IrradianceDistanceMoments(float signedDistance, float maxDistance) noexcept -> math::float2 {
