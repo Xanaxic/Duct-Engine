@@ -3154,8 +3154,8 @@ class ForwardIrradianceCapture : public ForwardReflectionCapture {
     }
     auto CaptureGi(duct::resource::IrradianceVolumeResourceDesc data, float3 position,
                    bool irradiance,
-                   std::shared_ptr<duct::render_runtime::IrradianceBakeGpuVolume> gpuAtlas = {})
-        -> duct::Result<duct::render_assets::CubeRadiance> {
+                   std::shared_ptr<duct::render_runtime::IrradianceBakeGpuVolume> gpuAtlas = {},
+                   bool preview = false) -> duct::Result<duct::render_assets::CubeRadiance> {
         DUCT_TRY_ASSIGN(auto handle,
                         scene.resources.RegisterLoaded(
                             "/capture/gi/" + std::to_string(sequence),
@@ -3189,11 +3189,28 @@ class ForwardIrradianceCapture : public ForwardReflectionCapture {
         const std::vector<duct::render_runtime::ViewRequest> main{
             {.outputId = {"forward_transparency.viewport"},
              .camera = duct::render_runtime::ViewExternalCamera{camera},
-             .extent = {kCaptureWidth, kCaptureHeight}}};
-        DUCT_TRY_ASSIGN(auto image, RenderAndReadViewport(*setup.context.platform, Device(),
-                                                          setup.context.primaryPresentationTarget,
-                                                          *scene.runtime, *scene.lifecycle, camera,
-                                                          {}, main, capture.get()));
+             .extent = {kCaptureWidth, kCaptureHeight},
+             .irradianceVolume = volume,
+             .irradianceProbePreview =
+                 preview ? gpuAtlas->View().volumeId : duct::core::SceneEntityId{}}};
+        DUCT_TRY_ASSIGN(
+            auto image,
+            RenderAndReadViewport(
+                *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera, {}, main, capture.get(), {}, nullptr, {},
+                [&](duct::frame_graph::Graph& graph) {
+                    if (preview) {
+                        bool vertexRead = false;
+                        for (const auto& pass : graph.GetBuilder().GetDeclarations())
+                            if (pass.name.starts_with("irradiance_probe_previews/"))
+                                for (const auto& use : pass.uses)
+                                    vertexRead |= use.stage ==
+                                                  duct::frame_graph::FrameAccessStage::VertexShader;
+                        EXPECT_TRUE(vertexRead)
+                            << "GPU sphere preview must declare its vertex atlas reads";
+                    }
+                    return duct::Result<void>::Ok();
+                }));
         (void)image;
         DUCT_TRY(capture->Poll());
         EXPECT_TRUE(capture->IsComplete());
@@ -3416,6 +3433,15 @@ TEST_F(ForwardIrradianceCapture, GpuRoundAtlasMatchesPublishedAtlasWithDirection
     SetWallMaterial(MaterialAlphaMode::Opaque, true, 1, {1, 1, 1});
     auto data = tests::MakeUniformIrradianceVolume(
         {0x9150, ++sequence}, resource::MakeIrradianceGrid({{-4, -4, -4}, {4, 4, 4}}, 8).Unwrap());
+    auto author = scene.scene.CreateEntityWithId(data.volumeId);
+    ASSERT_TRUE(author.IsOk());
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::IrradianceVolume>(author.Unwrap(),
+                                                           scene::IrradianceVolume{.spacing = 8})
+                    .IsOk());
+    scene::Transform volumeTransform;
+    volumeTransform.scale = {8, 8, 8};
+    ASSERT_TRUE(scene.scene.SetTransform(author.Unwrap(), volumeTransform).IsOk());
     // A direction-varying E tile, including its border. Axis normals land between texels;
     // nearest sampling therefore cannot accidentally match the published linear sampler.
     for (std::size_t texel = 0; texel < data.irradiance.size() / 8; ++texel) {
@@ -3442,6 +3468,43 @@ TEST_F(ForwardIrradianceCapture, GpuRoundAtlasMatchesPublishedAtlasWithDirection
                                         std::abs(a.z - b.z), std::abs(a.w - b.w)});
         }
     EXPECT_EQ(maxDifference, 0);
+    // Clone initialization writes every atlas on the GPU. Consume the result in a later graph,
+    // without exporting/reuploading it. Alternate capture-only and capture + vertex-preview use.
+    for (std::uint32_t round = 0; round < 3; ++round) {
+        auto cloned = render_runtime::IrradianceBakeGpuVolume::Clone(atlas);
+        ASSERT_TRUE(cloned.IsOk());
+        auto next = std::move(cloned).Unwrap();
+        rhi::FrameResourceContext producerFrame;
+        const auto producerCamera = MakeExternalCameraView().Unwrap();
+        const std::vector<render_runtime::ViewRequest> producerViews{
+            {.outputId = {"forward_transparency.viewport"},
+             .camera = render_runtime::ViewExternalCamera{producerCamera},
+             .extent = {kCaptureWidth, kCaptureHeight}}};
+        auto prepared = RenderAndReadViewport(
+            *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, producerCamera, {}, producerViews, nullptr, {},
+            nullptr, {}, [&](frame_graph::Graph& graph) -> Result<void> {
+                DUCT_TRY_ASSIGN(producerFrame, Device().GetFrameResourceContext());
+                return next->AppendPrepare(graph);
+            });
+        ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+        ASSERT_TRUE(next->FinishFrame(producerFrame,
+                                      rhi::GpuRetirementToken{
+                                          .queue = rhi::GpuQueueClass::Graphics,
+                                          .progress = Device().GetLastSubmittedGpuProgress(),
+                                          .frameSerial = producerFrame.frameSerial})
+                        .IsOk());
+        ++sequence;
+        auto feedback = CaptureGi(data, {.17F, -.23F, .31F}, true, next, round % 2 == 0);
+        ASSERT_TRUE(feedback.IsOk()) << FormatError(feedback.GetError());
+        for (std::size_t face = 0; face < 6; ++face)
+            for (std::size_t pixel = 0; pixel < cpu.Unwrap().faces[face].size(); ++pixel) {
+                const auto a = cpu.Unwrap().faces[face][pixel];
+                const auto b = feedback.Unwrap().faces[face][pixel];
+                EXPECT_EQ(a, b);
+            }
+        ASSERT_TRUE(next->Shutdown().IsOk());
+    }
     ASSERT_TRUE(atlas->Shutdown().IsOk());
 }
 

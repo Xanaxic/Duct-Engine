@@ -146,6 +146,10 @@ struct TextureDesc {
     std::uint64_t extentSerial = 0;
     std::uint64_t lastProducedFrameSerial = 0;
     std::uint64_t lastProducedExtentSerial = 0;
+    // Imported ShaderRead layout alone does not identify the producer's visibility scope.
+    rhi::ShaderStageMask initialShaderReadStages = rhi::ShaderStageMask::Fragment;
+    // None preserves the existing output policy; explicit exports name their next readers.
+    rhi::ShaderStageMask finalShaderReadStages = rhi::ShaderStageMask::None;
 };
 
 struct BufferDesc {
@@ -158,6 +162,8 @@ struct BufferDesc {
     FrameResourceLifetime lifetime = FrameResourceLifetime::Transient;
     std::uint64_t frameSerial = 0;
     std::uint32_t frameSlot = kInvalidFrameSlot;
+    // Explicit owner state after this graph; Undefined leaves the last access unchanged.
+    rhi::ResourceState finalState = rhi::ResourceState::Undefined;
 };
 
 struct AccelerationStructureResourceDesc {
@@ -278,6 +284,8 @@ struct ResourceRecord {
     std::uint32_t lastReaderPassIndex = kInvalidPassIndex;
     rhi::ResourceState initialState = rhi::ResourceState::Undefined;
     rhi::ResourceState finalState = rhi::ResourceState::Undefined;
+    rhi::ShaderStageMask initialShaderReadStages = rhi::ShaderStageMask::Fragment;
+    rhi::ShaderStageMask finalShaderReadStages = rhi::ShaderStageMask::None;
     ResourceLifetimeInterval lifetimeInterval{};
     ResourceHandle scratchFor = kInvalidResourceHandle;
     bool historyInitialized = false;
@@ -293,7 +301,7 @@ struct Barrier {
     // Stages that read this resource while it stayed in ShaderRead, up to this barrier.
     // Fragment when the source state is not a shader read.
     rhi::ShaderStageMask srcShaderReadStages = rhi::ShaderStageMask::Fragment;
-    FrameAccessStage dstStage = FrameAccessStage::Unknown;
+    rhi::ShaderStageMask dstShaderReadStages = rhi::ShaderStageMask::Fragment;
     FrameQueueIntent srcQueue = FrameQueueIntent::Unknown;
     FrameQueueIntent dstQueue = FrameQueueIntent::Unknown;
     std::string reason;

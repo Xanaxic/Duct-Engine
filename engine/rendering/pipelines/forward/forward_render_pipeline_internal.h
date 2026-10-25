@@ -140,6 +140,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::BindGroupHandle frameBindGroup{};
         FrameUniforms frameUniforms{};
         rhi::CombinedImageSamplerBinding irradianceEnergy{}, irradianceGeometry{}, irradianceData{};
+        std::shared_ptr<const scene_renderer::GpuIrradianceVolume> gpuIrradiance;
         IrradianceVolumeUniforms irradianceUniforms{};
         bool shadowsEnabled = false;
         PreparedEnvironment environment;

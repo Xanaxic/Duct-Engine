@@ -229,6 +229,13 @@ auto Runtime::GetReadbackState(ReadbackTicket ticket) const -> Result<TicketStat
 }
 
 auto Runtime::ReadReadback(ReadbackTicket ticket, std::span<std::byte> bytes) -> Result<void> {
+    bool consumed = false;
+    return ReadReadbackImpl(ticket, bytes, consumed);
+}
+
+auto Runtime::ReadReadbackImpl(ReadbackTicket ticket, std::span<std::byte> bytes, bool& wasConsumed)
+    -> Result<void> {
+    wasConsumed = false;
     DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::ReadReadback"));
     rhi::BufferHandle buffer{};
     rhi::GpuRetirementToken token{};
@@ -249,6 +256,7 @@ auto Runtime::ReadReadback(ReadbackTicket ticket, std::span<std::byte> bytes) ->
     DUCT_TRY_ASSIGN(auto lease, BeginReadbackAccess(ticket));
     auto read = state_->device->ReadCompletedBuffer(buffer, offset, bytes, token);
     auto consumed = EndReadbackAccess(lease);
+    wasConsumed = consumed.IsOk();
     if (read.IsErr()) {
         auto error = std::move(read).TakeError();
         if (consumed.IsErr())
@@ -256,6 +264,40 @@ auto Runtime::ReadReadback(ReadbackTicket ticket, std::span<std::byte> bytes) ->
         return Result<void>::Err(std::move(error));
     }
     return consumed;
+}
+
+auto Runtime::FinishReadback(ReadbackTicket& ticket, std::span<std::byte> bytes) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto state, GetReadbackState(ticket));
+    if (state != TicketState::Ready)
+        DUCT_TRY(MarkReadbackReady(ticket));
+    bool consumed = false;
+    auto result = Result<void>::Ok();
+    if (bytes.empty()) {
+        result = ConsumeReadback(ticket);
+        consumed = result.IsOk();
+    } else {
+        result = ReadReadbackImpl(ticket, bytes, consumed);
+    }
+    if (consumed)
+        ticket = {};
+    return result;
+}
+
+auto Runtime::FinishReadback(ReadbackTicket& ticket, rhi::BufferHandle& buffer,
+                             rhi::GpuRetirementToken submitted, std::span<std::byte> bytes)
+    -> Result<void> {
+    auto completed = ticket.IsValid() ? FinishReadback(ticket, bytes) : Result<void>::Ok();
+    if (!ticket.IsValid() && buffer.IsValid()) {
+        auto retired = RetireBuffer(buffer, submitted);
+        if (retired.IsOk())
+            buffer.Reset();
+        else if (completed.IsErr())
+            return Result<void>::Err(
+                std::move(completed).TakeError().WithRelated(std::move(retired).TakeError()));
+        else
+            return retired;
+    }
+    return completed;
 }
 
 } // namespace duct::gpu_runtime

@@ -19,6 +19,8 @@ struct GpuIrradianceVolume {
     resource::IrradianceGrid grid{};
     float maxDistance = 0;
     std::array<rhi::CombinedImageSamplerBinding, 3> images;
+    // Visibility established by the producer, not inferred from the ShaderRead layout.
+    rhi::ShaderStageMask shaderReadStages = rhi::ShaderStageMask::Fragment;
 };
 struct RenderIrradianceVolume {
     resource::Handle<resource::IrradianceVolumeResource> resource{};

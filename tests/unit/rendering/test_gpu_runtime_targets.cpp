@@ -2137,3 +2137,85 @@ TEST(GpuRuntimeContracts, CompressedTextureLedgerCountsBlocksAcrossFacesAndTailM
                     .IsOk());
     EXPECT_EQ(runtime.CaptureLedgerSnapshot().committedRhiMirrorBytes, 0U);
 }
+
+namespace {
+TEST(GpuRuntimeContracts, FinishReadbackRetainsUnconsumedFailuresAndClosesNativeFailure) {
+    MockDevice device;
+    auto created = Runtime::Create({.device = &device, .readbackQueueCapacityBytes = 16});
+    ASSERT_TRUE(created.IsOk());
+    auto gpu = std::move(created).Unwrap();
+    auto allocated = gpu.CreateBuffer({.size = 16,
+                                       .usage = duct::rhi::BufferUsage::TransferDst,
+                                       .memoryUsage = duct::rhi::MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(allocated.IsOk());
+    auto buffer = allocated.Unwrap();
+    const auto originalBuffer = buffer;
+    auto queued = gpu.EnqueueReadback({.size = 16, .buffer = buffer});
+    ASSERT_TRUE(queued.IsOk());
+    auto ticket = queued.Unwrap();
+    const auto originalTicket = ticket;
+    const GpuRetirementToken token{
+        .queue = GpuQueueClass::Graphics, .progress = GpuProgressValue{5}, .frameSerial = 1};
+    ASSERT_TRUE(gpu.SubmitReadback(ticket, token).IsOk());
+    std::array<std::byte, 16> bytes{};
+    EXPECT_TRUE(gpu.FinishReadback(ticket, buffer, token, bytes).IsErr());
+    EXPECT_EQ(ticket, originalTicket);
+    EXPECT_EQ(buffer, originalBuffer);
+    EXPECT_EQ(device.GetReadBufferCount(), 0U);
+    device.MarkCompletedGpuProgressForTest(token.progress);
+    EXPECT_TRUE(gpu.FinishReadback(ticket, buffer, token, std::span{bytes}.first(8)).IsErr());
+    EXPECT_EQ(ticket, originalTicket);
+    EXPECT_EQ(buffer, originalBuffer);
+    device.SetFailNextReadBuffer(true);
+    auto failed = gpu.FinishReadback(ticket, buffer, token, bytes);
+    ASSERT_TRUE(failed.IsErr());
+    EXPECT_EQ(failed.GetError().Code(), duct::ErrorCode::BackendFailure);
+    EXPECT_EQ(failed.GetError().Message(), "mock: read buffer failure");
+    EXPECT_FALSE(device.IsDeviceLost());
+    EXPECT_FALSE(ticket.IsValid());
+    EXPECT_FALSE(buffer.IsValid());
+    gpu.CollectRetired();
+    EXPECT_TRUE(device.GetBufferDestroyed(originalBuffer.index));
+    EXPECT_TRUE(gpu.CaptureLeakReport().readbackTickets.empty());
+    // Reusing the queue after a failed native read must not retain its consumed generation.
+    auto retry = gpu.EnqueueReadback(16, "retry after native read failure");
+    ASSERT_TRUE(retry.IsOk());
+    ASSERT_TRUE(gpu.AbortReadback(retry.Unwrap()).IsOk());
+}
+
+TEST(GpuRuntimeContracts, FinishReadbackCanKeepReusableStorageOrDiscardOneShotStorage) {
+    MockDevice device;
+    auto created = Runtime::Create({.device = &device});
+    ASSERT_TRUE(created.IsOk());
+    auto gpu = std::move(created).Unwrap();
+    auto allocated = gpu.CreateBuffer({.size = 4,
+                                       .usage = duct::rhi::BufferUsage::TransferDst,
+                                       .memoryUsage = duct::rhi::MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(allocated.IsOk());
+    auto buffer = allocated.Unwrap();
+    const std::array expected{std::byte{1}, std::byte{3}, std::byte{5}, std::byte{7}};
+    ASSERT_TRUE(device.WriteBuffer(buffer, 0, expected).IsOk());
+    const GpuRetirementToken token{
+        .queue = GpuQueueClass::Graphics, .progress = GpuProgressValue{1}, .frameSerial = 1};
+    device.MarkCompletedGpuProgressForTest(token.progress);
+    auto queued = gpu.EnqueueReadback({.size = 4, .buffer = buffer});
+    ASSERT_TRUE(queued.IsOk());
+    auto ticket = queued.Unwrap();
+    ASSERT_TRUE(gpu.SubmitReadback(ticket, token).IsOk());
+    std::array<std::byte, 4> bytes{};
+    ASSERT_TRUE(gpu.FinishReadback(ticket, bytes).IsOk());
+    EXPECT_EQ(bytes, expected);
+    EXPECT_FALSE(ticket.IsValid());
+    EXPECT_FALSE(device.GetBufferDestroyed(buffer.index));
+    queued = gpu.EnqueueReadback({.size = 4, .buffer = buffer});
+    ASSERT_TRUE(queued.IsOk());
+    ticket = queued.Unwrap();
+    ASSERT_TRUE(gpu.SubmitReadback(ticket, token).IsOk());
+    ASSERT_TRUE(gpu.FinishReadback(ticket, buffer, token).IsOk());
+    EXPECT_EQ(device.GetReadBufferCount(), 1U);
+    EXPECT_FALSE(buffer.IsValid());
+    EXPECT_FALSE(ticket.IsValid());
+    gpu.CollectRetired();
+    EXPECT_TRUE(gpu.CaptureLeakReport().readbackTickets.empty());
+}
+} // namespace

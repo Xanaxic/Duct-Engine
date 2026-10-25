@@ -408,7 +408,9 @@ auto LightingBakeGpuProcessor::Impl::ImportImage(fg::Graph& graph, std::size_t i
          .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
          .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
          .outputKind = fg::FrameOutputKind::Offscreen,
-         .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+         .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+         .initialShaderReadStages = ShaderStageMask::Compute,
+         .finalShaderReadStages = ShaderStageMask::Compute});
     return image.imported;
 }
 auto LightingBakeGpuProcessor::Impl::FindImage(TextureHandle texture, std::uint32_t width,
@@ -467,7 +469,6 @@ auto LightingBakeGpuProcessor::AppendFace(fg::Graph& graph, FrameResourceContext
     const auto index = slot * 6 + face;
     auto& batch = p.batches_[*p.recording_];
     batch.touched = true;
-    batch.frame = frame;
     const auto destination = p.ImportImage(graph, index);
     auto& b = graph.GetBuilder();
     DUCT_TRY(b.BeginPass(
@@ -506,7 +507,6 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
     DUCT_TRY_ASSIGN(const auto slot, p.CaptureSlot(request.cube));
     auto& batch = p.batches_[*p.recording_];
     batch.touched = true;
-    batch.frame = frame;
     batch.rollback = rollback;
     const bool first = std::ranges::none_of(
         batch.requests, [&](const auto& value) { return value.cube == request.cube; });
@@ -633,14 +633,6 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
                 DUCT_TRY(b.Write(tile.storage, ResourceState::CopyDst,
                                  fg::FrameAccessStage::Transfer, fg::FrameQueueIntent::Graphics));
             p.images_[imageIndex].plannedState = ResourceState::ShaderRead;
-            DUCT_TRY(b.BeginPass(prefix + "tile_ready/" + std::to_string(i), fg::PassType::Compute,
-                                 [](fg::ExecuteContext&) { return Result<void>::Ok(); },
-                                 {.hasSideEffects = true}));
-            DUCT_TRY(b.Read(target, ResourceState::ShaderRead, fg::FrameAccessStage::ComputeShader,
-                            fg::FrameQueueIntent::Graphics));
-            if (tile.mirror.IsValid())
-                DUCT_TRY(b.Read(tile.storage, ResourceState::CopySrc,
-                                fg::FrameAccessStage::Transfer, fg::FrameQueueIntent::Graphics));
         }
     }
     if (reflection) {
@@ -675,12 +667,6 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
         for (auto target : targets)
             DUCT_TRY(b.Write(target, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
                              fg::FrameQueueIntent::Graphics));
-        DUCT_TRY(b.BeginPass(prefix + "reflection_ready", fg::PassType::Compute,
-                             [](fg::ExecuteContext&) { return Result<void>::Ok(); },
-                             {.hasSideEffects = true}));
-        for (auto target : targets)
-            DUCT_TRY(b.Read(target, ResourceState::ShaderRead, fg::FrameAccessStage::ComputeShader,
-                            fg::FrameQueueIntent::Graphics));
     }
     if (first)
         batch.requests.push_back(request);
@@ -733,17 +719,19 @@ auto LightingBakeGpuProcessor::Impl::Collect(Batch& batch) -> Result<void> {
         (batch.submitted && !gpu_.GetDevice().IsGpuProgressRetired(batch.submitted->progress)))
         return Result<void>::Ok();
     if (batch.ticket.IsValid()) {
-        DUCT_TRY_ASSIGN(auto state, gpu_.GetReadbackState(batch.ticket));
-        if (state != gpu_runtime::TicketState::Ready)
-            DUCT_TRY(gpu_.MarkReadbackReady(batch.ticket));
         std::vector<Word> words(batch.requests.size() * 2);
-        if (cancelled_)
-            DUCT_TRY(gpu_.ConsumeReadback(batch.ticket));
-        else
-            DUCT_TRY(gpu_.ReadReadback(batch.ticket, std::as_writable_bytes(std::span{words})));
-        batch.ticket = {};
+        auto read = gpu_.FinishReadback(batch.ticket,
+                                        cancelled_ ? std::span<std::byte>{}
+                                                   : std::as_writable_bytes(std::span{words}));
+        if (batch.ticket.IsValid())
+            return read;
+        auto requests = std::move(batch.requests);
+        batch.requests.clear();
+        batch.occupied = batch.copied = false;
+        batch.submitted.reset();
+        DUCT_TRY(std::move(read));
         if (!cancelled_) {
-            for (std::size_t i = 0; i < batch.requests.size(); ++i) {
+            for (std::size_t i = 0; i < requests.size(); ++i) {
                 const auto flags = words[i * 2 + 1];
                 if (flags.z != 0)
                     return Result<void>::Err(ErrorCode::InvalidData,
@@ -757,7 +745,7 @@ auto LightingBakeGpuProcessor::Impl::Collect(Batch& batch) -> Result<void> {
                     const auto v = std::bit_cast<math::float4>(table_[index]);
                     return math::float3{v.x, v.y, v.z};
                 };
-                completed_.push_back({.probe = batch.requests[i].probe,
+                completed_.push_back({.probe = requests[i].probe,
                                       .visibility = {.backfaceFraction = statistics.x,
                                                      .nearestFront = statistics.y,
                                                      .nearestBack = statistics.z,
@@ -765,9 +753,6 @@ auto LightingBakeGpuProcessor::Impl::Collect(Batch& batch) -> Result<void> {
                                                      .backDirection = direction(flags.y)}});
             }
         }
-        batch.requests.clear();
-        batch.occupied = batch.copied = false;
-        batch.submitted.reset();
     } else if (cancelled_ && !batch.touched) {
         batch.requests.clear();
         batch.occupied = false;
@@ -808,6 +793,7 @@ auto LightingBakeGpuProcessor::FinishFrame(std::optional<GpuRetirementToken> sub
             continue;
         if (submitted) {
             batch.submitted = submitted;
+            batch.frame = p.plannedFrame_;
             if (batch.ticket.IsValid()) {
                 DUCT_TRY(p.gpu_.SubmitReadback(batch.ticket, *submitted));
                 p.recording_.reset();

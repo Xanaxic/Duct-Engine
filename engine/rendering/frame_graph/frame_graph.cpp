@@ -213,7 +213,7 @@ namespace {
             .before = physicalBefore,
             .after = barrier.dstState,
             .shaderReadSrcStages = barrier.srcShaderReadStages,
-            .shaderReadDstStages = ShaderReadStagesFor(barrier.dstStage),
+            .shaderReadDstStages = barrier.dstShaderReadStages,
             .debugName = barrier.reason.c_str(),
         });
     }
@@ -244,7 +244,7 @@ namespace {
             .before = physicalBefore,
             .after = barrier.dstState,
             .shaderReadSrcStages = barrier.srcShaderReadStages,
-            .shaderReadDstStages = ShaderReadStagesFor(barrier.dstStage),
+            .shaderReadDstStages = barrier.dstShaderReadStages,
             .debugName = barrier.reason.c_str(),
         });
     }

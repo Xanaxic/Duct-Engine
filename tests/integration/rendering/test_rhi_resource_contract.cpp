@@ -1266,7 +1266,7 @@ TEST_F(RhiResourceContract, ComputeStorageWritesCopyAndReadBackThroughFrameGraph
                             plan.Unwrap().get().barriers.end(), [](const auto& barrier) {
                                 return barrier.srcState == ResourceState::ShaderRead &&
                                        barrier.dstState == ResourceState::ShaderRead &&
-                                       barrier.dstStage == fg::FrameAccessStage::ComputeShader;
+                                       barrier.dstShaderReadStages == ShaderStageMask::Compute;
                             }));
     auto executed = graph.Execute(*device_, *commands, {});
     ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();

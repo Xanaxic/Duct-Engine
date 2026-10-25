@@ -130,6 +130,11 @@ namespace {
                                      std::to_string(handle) + " is missing ownership",
                                  duct::ErrorSubsystem::Rendering);
     }
+    if (desc.initialState == rhi::ResourceState::ShaderRead &&
+        desc.initialShaderReadStages == rhi::ShaderStageMask::None)
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "FrameGraph::Compile: imported shader read needs producer stages",
+                                 duct::ErrorSubsystem::Rendering);
     if (!IsTextureInitialState(desc.initialState) &&
         !(desc.initialState == rhi::ResourceState::Undefined &&
           desc.discardContentsBeforeFirstWrite && kind == ResourceKind::ImportedTexture)) {
@@ -727,10 +732,8 @@ void AnalyzeBarriers(CompilePlan& plan) {
     for (const auto& resource : plan.resources) {
         currentState[resource.handle] = resource.initialState;
         currentQueue[resource.handle] = FrameQueueIntent::Unknown;
-        // A resource that starts in ShaderRead has no recorded reader. Fragment matches the
-        // stage used before shader-read masks were tracked.
         shaderReads[resource.handle] = resource.initialState == rhi::ResourceState::ShaderRead
-                                           ? rhi::ShaderStageMask::Fragment
+                                           ? resource.initialShaderReadStages
                                            : rhi::ShaderStageMask::None;
     }
 
@@ -740,16 +743,12 @@ void AnalyzeBarriers(CompilePlan& plan) {
         const auto srcState = currentState[resource];
         const auto srcQueue = currentQueue[resource];
         const bool queueTransfer = srcQueue != FrameQueueIntent::Unknown && srcQueue != queue;
-        // Graphics read/read remains coalesced. A new compute/graphics reader scope needs a
-        // dependency even when the texture stays in ShaderRead layout.
-        const bool computeReadScope =
-            stage == FrameAccessStage::ComputeShader ||
-            rhi::HasAnyFlag(shaderReads[resource], rhi::ShaderStageMask::Compute);
-        const bool newComputeReadScope =
-            state == rhi::ResourceState::ShaderRead && computeReadScope &&
+        // A new reader needs visibility even when the image layout stays ShaderRead.
+        const bool newReadScope =
+            state == rhi::ResourceState::ShaderRead &&
             !rhi::HasAllFlags(shaderReads[resource], ShaderReadStagesFor(stage));
-        if (srcState != state || queueTransfer || newComputeReadScope ||
-            state == rhi::ResourceState::ShaderWrite) {
+        if (srcState != state || queueTransfer || newReadScope ||
+            state == rhi::ResourceState::ShaderWrite || state == rhi::ResourceState::CopyDst) {
             const auto srcShaderReads = srcState == rhi::ResourceState::ShaderRead
                                             ? shaderReads[resource]
                                             : rhi::ShaderStageMask::Fragment;
@@ -759,7 +758,7 @@ void AnalyzeBarriers(CompilePlan& plan) {
                 .srcState = srcState,
                 .dstState = state,
                 .srcShaderReadStages = srcShaderReads,
-                .dstStage = stage,
+                .dstShaderReadStages = ShaderReadStagesFor(stage),
                 .srcQueue = srcQueue,
                 .dstQueue = queue,
                 .reason = reason,
@@ -803,7 +802,11 @@ void AnalyzeBarriers(CompilePlan& plan) {
             continue;
         }
         const auto current = currentState[resource.handle];
-        if (current != resource.finalState) {
+        const bool exportedReadScope = resource.finalState == rhi::ResourceState::ShaderRead &&
+                                       resource.finalShaderReadStages != rhi::ShaderStageMask::None;
+        if (current != resource.finalState ||
+            (exportedReadScope &&
+             !rhi::HasAllFlags(shaderReads[resource.handle], resource.finalShaderReadStages))) {
             const auto srcShaderReads = current == rhi::ResourceState::ShaderRead
                                             ? shaderReads[resource.handle]
                                             : rhi::ShaderStageMask::Fragment;
@@ -813,6 +816,8 @@ void AnalyzeBarriers(CompilePlan& plan) {
                 .srcState = current,
                 .dstState = resource.finalState,
                 .srcShaderReadStages = srcShaderReads,
+                .dstShaderReadStages = exportedReadScope ? resource.finalShaderReadStages
+                                                         : rhi::ShaderStageMask::Fragment,
                 .srcQueue = currentQueue[resource.handle],
                 .dstQueue = currentQueue[resource.handle],
                 .reason = "resource final state policy",
@@ -1156,6 +1161,10 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             .lastProducedFrameSerial = resource.desc.lastProducedFrameSerial,
             .lastProducedExtentSerial = resource.desc.lastProducedExtentSerial,
             .initialState = initialState,
+            .finalState = IsBufferKind(resource.kind) ? resource.bufferDesc.finalState
+                                                      : rhi::ResourceState::Undefined,
+            .initialShaderReadStages = resource.desc.initialShaderReadStages,
+            .finalShaderReadStages = resource.desc.finalShaderReadStages,
             .historyInitialized = resource.historyDesc.initialized,
             .historyLastProducedFrameSerial = resource.historyDesc.lastProducedFrameSerial,
             .historyLastProducedExtentSerial = resource.historyDesc.lastProducedExtentSerial,

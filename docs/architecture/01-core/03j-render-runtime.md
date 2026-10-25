@@ -281,9 +281,19 @@ clones the mirror on GPU, avoiding a copy-source transition of images concurrent
 Forward. RenderIrradianceVolume selects either a real resource handle or immutable GPU bindings;
 both use the same uniforms, linear sampler and sampling shader. Whole preview/final tiers export
 through the existing readback queue's capacity, remove padding and use ordinary resource adoption.
+GPU bindings carry the producer-established ShaderRead stage mask. Each atlas import declares that
+initial mask and an explicit Fragment export mask; Forward declares its actual Fragment reads and,
+for sphere previews, the energy/probe-data Vertex reads. FrameGraph expands read visibility even
+when the layout remains ShaderRead, and exports to the declared next-reader stages. Consecutive
+CopyDst writes retain a memory dependency even without a layout change. The mirror buffer
+explicitly exports CopySrc as its next owner state. Empty Compute passes are not publication barriers.
 Partial CPU descriptors are never registered. ReflectionBakeGpuImages similarly owns complete
 filtered face/mip images and streams whole FP16 preview tiers. GPU owners retain submitted users
 and release their resources through FinishFrame, Poll and Shutdown.
+Capture, processor, atlas exports and encoder complete retired tickets through GPU Runtime's
+FinishReadback protocol. Native read failure consumes and clears the ticket before propagation;
+one-shot buffers retire first, reusable statistics buffers remain owned by their batch. Domain
+validation runs only after this terminal bookkeeping, so failed data cannot strand a consumed ticket.
 
 ViewRequest's nullable immutable `reflectionPreview` is a product-owned complete set. Null uses
 ordinary authored references. Scene extraction still validates explicit authored references;

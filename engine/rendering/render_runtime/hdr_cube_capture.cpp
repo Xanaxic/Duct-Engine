@@ -276,15 +276,11 @@ auto HdrCubeCapture::Poll() -> Result<void> {
             it = pending_.erase(it);
             continue;
         }
-        DUCT_TRY_ASSIGN(auto state, gpu_.GetReadbackState(record.ticket));
-        if (state != gpu_runtime::TicketState::Ready)
-            DUCT_TRY(gpu_.MarkReadbackReady(record.ticket));
-        auto read = Result<void>::Ok();
-        if (cancelled_) {
-            read = gpu_.ConsumeReadback(record.ticket);
-        } else {
-            std::vector<std::byte> bytes(static_cast<std::size_t>(record.rowPitch) * size_);
-            read = gpu_.ReadReadback(record.ticket, bytes);
+        std::vector<std::byte> bytes;
+        if (!cancelled_)
+            bytes.resize(static_cast<std::size_t>(record.rowPitch) * size_);
+        auto read = gpu_.FinishReadback(record.ticket, record.buffer, *record.submitted, bytes);
+        if (!cancelled_) {
             if (read.IsOk()) {
                 auto& pixels = cubes_[record.cube].faces[record.face];
                 pixels.resize(static_cast<std::size_t>(size_) * size_);
@@ -305,20 +301,11 @@ auto HdrCubeCapture::Poll() -> Result<void> {
                 ++completedFaces_[record.cube];
             }
         }
-        auto retired = gpu_.RetireBuffer(record.buffer, *record.submitted);
-        const bool retirementSucceeded = retired.IsOk();
         if (read.IsErr()) {
-            auto error = std::move(read).TakeError();
-            if (retired.IsErr())
-                error = std::move(error).WithRelated(std::move(retired).TakeError());
-            if (retirementSucceeded) {
-                record.buffer.Reset();
+            if (!record.buffer.IsValid())
                 it = pending_.erase(it);
-            }
-            return Result<void>::Err(std::move(error));
+            return read;
         }
-        DUCT_TRY(std::move(retired));
-        record.buffer.Reset();
         const auto cube = record.cube;
         it = pending_.erase(it);
         if (!cancelled_ && schedule_.completedCube && completedFaces_[cube] == 6) {

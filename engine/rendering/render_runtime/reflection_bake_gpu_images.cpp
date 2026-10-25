@@ -315,14 +315,18 @@ auto ReflectionBakeGpuImages::Poll() -> Result<void> {
             ++it;
             continue;
         }
-        DUCT_TRY_ASSIGN(auto state, p.gpu.GetReadbackState(record->ticket));
-        if (state != gpu_runtime::TicketState::Ready)
-            DUCT_TRY(p.gpu.MarkReadbackReady(record->ticket));
-        if (p.cancelled)
-            DUCT_TRY(p.gpu.ConsumeReadback(record->ticket));
-        else {
-            std::vector<std::byte> bytes(static_cast<std::uint64_t>(record->pitch) * record->rows);
-            DUCT_TRY(p.gpu.ReadReadback(record->ticket, bytes));
+        if (record->scratch.IsValid()) {
+            DUCT_TRY(p.gpu.RetireTexture(record->scratch, *record->submitted));
+            record->scratch.Reset();
+        }
+        std::vector<std::byte> bytes;
+        if (!p.cancelled)
+            bytes.resize(static_cast<std::uint64_t>(record->pitch) * record->rows);
+        auto read = p.gpu.FinishReadback(record->ticket, record->buffer, *record->submitted, bytes);
+        if (!record->buffer.IsValid())
+            it = p.pending.erase(it);
+        DUCT_TRY(std::move(read));
+        if (!p.cancelled) {
             const auto& image = p.images[record->image];
             auto& output = p.exporting[image.probe].pixels;
             for (std::uint32_t y = 0; y < record->rows; ++y)
@@ -331,14 +335,6 @@ auto ReflectionBakeGpuImages::Poll() -> Result<void> {
                             bytes.data() + static_cast<std::uint64_t>(y) * record->pitch,
                             image.extent * 8);
         }
-        record->ticket = {};
-        DUCT_TRY(p.gpu.RetireBuffer(record->buffer, *record->submitted));
-        record->buffer.Reset();
-        if (record->scratch.IsValid()) {
-            DUCT_TRY(p.gpu.RetireTexture(record->scratch, *record->submitted));
-            record->scratch.Reset();
-        }
-        it = p.pending.erase(it);
     }
     if (p.requested && !p.cancelled && p.next == p.images.size() && p.pending.empty()) {
         for (auto& desc : p.exporting) {

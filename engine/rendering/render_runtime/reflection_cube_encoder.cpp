@@ -306,17 +306,21 @@ auto ReflectionCubeEncoder::Poll() -> Result<void> {
                                  ErrorSubsystem::Rendering);
     if (submitted_ && gpu_.GetDevice().IsGpuProgressRetired(submitted_->progress)) {
         if (ticket_.IsValid()) {
-            DUCT_TRY_ASSIGN(auto state, gpu_.GetReadbackState(ticket_));
-            if (state != gpu_runtime::TicketState::Ready)
-                DUCT_TRY(gpu_.MarkReadbackReady(ticket_));
             std::vector<std::byte> bytes;
-            if (cancelled_)
-                DUCT_TRY(gpu_.ConsumeReadback(ticket_));
-            else {
+            if (!cancelled_)
                 bytes.resize(byteCount_);
-                DUCT_TRY(gpu_.ReadReadback(ticket_, bytes));
+            auto read = gpu_.FinishReadback(ticket_, readback_, *submitted_, bytes);
+            if (read.IsErr()) {
+                auto error = std::move(read).TakeError();
+                if (!ticket_.IsValid()) {
+                    auto retired = Retire(*submitted_);
+                    if (retired.IsOk())
+                        submitted_.reset();
+                    else
+                        error = std::move(error).WithRelated(std::move(retired).TakeError());
+                }
+                return Result<void>::Err(std::move(error));
             }
-            ticket_ = {};
             if (!cancelled_) {
                 std::size_t offset = 0;
                 for (const auto& source : sources_) {

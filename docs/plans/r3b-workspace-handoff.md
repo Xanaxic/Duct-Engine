@@ -543,8 +543,8 @@ Asset Browser 类型与图标：**通过**。原图 `closeout/screenshots/a13-us
 
 | 顺序 | 范围 | 当前结果 |
 |---|---|---|
-| 1 | N01 外置vcpkg | triplet改为自包含的钉定默认值；Windows与Linux冷配置各8项通过，外置根且fixture无extern的真实vcpkg依赖规划通过；DirectXTex Debug优化及CRT不变 |
-| 2 | N02/N03、T01 | 待修：真实GPU→绘制读取同步、读回失败终态、三槽在途与取消/复用验证 |
+| 1 | N01 外置vcpkg | `0afd74b3`；triplet改为自包含的钉定默认值；Windows与Linux冷配置各8项通过，外置根且fixture无extern的真实vcpkg依赖规划通过；DirectXTex Debug优化及CRT不变 |
+| 2 | N02/N03、T01、M01 | GPU来源显式导出/导入读取范围；Forward声明Fragment/Vertex读取；同layout复制写入仍同步，mirror显式导出CopySrc；统一读回消费/清票/退休。三槽背压、独立内容、复用、取消、partial abort/retry与关闭帧证明均有真实owner回归。FrameGraph79、GpuRuntime45、RenderRuntime68通过；Vulkan同步验证与D3D12产品各31项、资源合同各4项通过 |
 | 3 | N04/N05/N06 | 待修：GI作者身份、删除/替换、非物理编辑与自动工作新鲜度 |
 | 4 | N07/N08 | 待修：已提交未采用后的重试身份、无关坏recipe的故障隔离 |
 | 5 | N09/N10 | 待修：最终编码分块读回、Clone复制来源按真实退休释放 |

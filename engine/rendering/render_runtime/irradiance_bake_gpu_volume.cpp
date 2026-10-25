@@ -187,7 +187,8 @@ auto IrradianceBakeGpuVolume::Impl::ImportStorage(fg::Graph& graph) -> fg::Resou
              .usage = kBufferUsage,
              .initialState = bufferUsed ? ResourceState::CopySrc : ResourceState::Common,
              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
-             .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+             .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+             .finalState = ResourceState::CopySrc});
     active = true;
     return importedStorage;
 }
@@ -211,7 +212,8 @@ auto IrradianceBakeGpuVolume::Impl::ImportImage(fg::Graph& graph, std::uint32_t 
              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
              .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
              .outputKind = fg::FrameOutputKind::Offscreen,
-             .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+             .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+             .finalShaderReadStages = view.shaderReadStages});
     active = true;
     return image.imported;
 }
@@ -259,12 +261,6 @@ auto IrradianceBakeGpuVolume::AppendPrepare(fg::Graph& graph) -> Result<void> {
                         fg::FrameQueueIntent::Graphics));
         DUCT_TRY(b.Write(image, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
                          fg::FrameQueueIntent::Graphics));
-        DUCT_TRY(b.BeginPass(
-            "irradiance_round_ready/" + std::to_string(p.storage.index) + "/" + std::to_string(i),
-            fg::PassType::Compute, [](fg::ExecuteContext&) { return Result<void>::Ok(); },
-            {.hasSideEffects = true}));
-        DUCT_TRY(b.Read(image, ResourceState::ShaderRead, fg::FrameAccessStage::ComputeShader,
-                        fg::FrameQueueIntent::Graphics));
     }
     return Result<void>::Ok();
 }
@@ -397,16 +393,16 @@ auto IrradianceBakeGpuVolume::Poll() -> Result<void> {
                                  ErrorSubsystem::Rendering);
     if (p.exportSubmission &&
         p.gpu.GetDevice().IsGpuProgressRetired(p.exportSubmission->progress)) {
-        DUCT_TRY_ASSIGN(auto state, p.gpu.GetReadbackState(p.ticket));
-        if (state != gpu_runtime::TicketState::Ready)
-            DUCT_TRY(p.gpu.MarkReadbackReady(p.ticket));
-        if (p.cancelled)
-            DUCT_TRY(p.gpu.ConsumeReadback(p.ticket));
-        else {
-            if (p.exportBytes.empty())
-                p.exportBytes.resize(p.byteCount);
-            DUCT_TRY(p.gpu.ReadReadback(
-                p.ticket, std::span{p.exportBytes}.subspan(p.exportOffset, p.exportChunkSize)));
+        if (!p.cancelled && p.exportBytes.empty())
+            p.exportBytes.resize(p.byteCount);
+        auto read = p.gpu.FinishReadback(
+            p.ticket, p.readback, *p.exportSubmission,
+            p.cancelled ? std::span<std::byte>{}
+                        : std::span{p.exportBytes}.subspan(p.exportOffset, p.exportChunkSize));
+        if (!p.readback.IsValid())
+            p.exportSubmission.reset();
+        DUCT_TRY(std::move(read));
+        if (!p.cancelled) {
             p.exportOffset += p.exportChunkSize;
             if (p.exportOffset == p.byteCount) {
                 auto desc = std::make_shared<resource::IrradianceVolumeResourceDesc>(p.metadata);
@@ -427,10 +423,6 @@ auto IrradianceBakeGpuVolume::Poll() -> Result<void> {
                 p.exportBytes = std::vector<std::byte>{};
             }
         }
-        p.ticket = {};
-        DUCT_TRY(p.gpu.RetireBuffer(p.readback, *p.exportSubmission));
-        p.readback.Reset();
-        p.exportSubmission.reset();
     }
     return Result<void>::Ok();
 }

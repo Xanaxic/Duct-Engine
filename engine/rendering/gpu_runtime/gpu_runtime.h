@@ -584,6 +584,14 @@ class Runtime {
     // Reads and consumes a Ready ticket's bound buffer without a submission or GPU wait.
     [[nodiscard]] auto ReadReadback(ReadbackTicket ticket, std::span<std::byte> bytes)
         -> Result<void>;
+    // Complete a retired submission. Empty output discards the data. Clears the ticket only
+    // after consumption, including native read failure; pre-consumption errors retain it.
+    [[nodiscard]] auto FinishReadback(ReadbackTicket& ticket, std::span<std::byte> bytes = {})
+        -> Result<void>;
+    // One-shot readback storage also retires before the read error is propagated.
+    [[nodiscard]] auto FinishReadback(ReadbackTicket& ticket, rhi::BufferHandle& buffer,
+                                      rhi::GpuRetirementToken submitted,
+                                      std::span<std::byte> bytes = {}) -> Result<void>;
     [[nodiscard]] auto ValidateTextureUploadLayout(const TextureUploadLayoutDesc& desc) const
         -> Result<TextureUploadLayoutInfo>;
 
@@ -612,6 +620,8 @@ class Runtime {
     };
 
     explicit Runtime(const CreateDesc& desc);
+    [[nodiscard]] auto ReadReadbackImpl(ReadbackTicket ticket, std::span<std::byte> bytes,
+                                        bool& consumed) -> Result<void>;
     [[nodiscard]] auto StageBatchUpload(const UploadDesc& desc) -> Result<UploadTicket>;
     [[nodiscard]] auto MarkBatchUploadsResident(std::span<const UploadTicket> tickets)
         -> Result<void>;

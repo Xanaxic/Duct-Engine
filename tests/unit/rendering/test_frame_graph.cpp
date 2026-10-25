@@ -1460,7 +1460,7 @@ TEST(FrameGraph, ShaderReadExitKeepsTheStageThatEnteredTheRead) {
     }
     ASSERT_NE(entered, nullptr);
     ASSERT_NE(left, nullptr);
-    EXPECT_EQ(entered->dstStage, duct::frame_graph::FrameAccessStage::VertexShader);
+    EXPECT_EQ(entered->dstShaderReadStages, duct::rhi::ShaderStageMask::Vertex);
     EXPECT_EQ(left->srcShaderReadStages, duct::rhi::ShaderStageMask::Vertex);
 
     MockDevice device;
@@ -1524,9 +1524,16 @@ TEST(FrameGraph, ShaderReadExitUnionsStagesUsedWhileTheStateStays) {
     const auto planResult = graph.GetCompilePlan();
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
+    const duct::frame_graph::Barrier* fragmentRead = nullptr;
     for (const auto& barrier : plan.barriers) {
-        EXPECT_NE(barrier.beforePassIndex, 2U);
+        if (barrier.resource == texture && barrier.beforePassIndex == 2U)
+            fragmentRead = &barrier;
     }
+    ASSERT_NE(fragmentRead, nullptr);
+    EXPECT_EQ(fragmentRead->srcState, duct::rhi::ResourceState::ShaderRead);
+    EXPECT_EQ(fragmentRead->dstState, duct::rhi::ResourceState::ShaderRead);
+    EXPECT_EQ(fragmentRead->srcShaderReadStages, duct::rhi::ShaderStageMask::Vertex);
+    EXPECT_EQ(fragmentRead->dstShaderReadStages, duct::rhi::ShaderStageMask::Fragment);
     const duct::frame_graph::Barrier* left = nullptr;
     for (const auto& barrier : plan.barriers) {
         if (barrier.resource == texture &&
@@ -1552,6 +1559,79 @@ TEST(FrameGraph, ShaderReadExitUnionsStagesUsedWhileTheStateStays) {
     ASSERT_NE(leftEvent, nullptr);
     EXPECT_EQ(leftEvent->shaderReadSrcStages,
               duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment);
+}
+
+TEST(FrameGraph, ImportedShaderReadCarriesTheProducerScopeIntoTheNextGraph) {
+    namespace fg = duct::frame_graph;
+    using duct::rhi::ResourceState;
+    using duct::rhi::ShaderStageMask;
+    for (const auto reader :
+         {fg::FrameAccessStage::FragmentShader, fg::FrameAccessStage::VertexShader}) {
+        fg::Graph graph;
+        auto desc = MakeImportedTextureDesc();
+        desc.initialState = ResourceState::ShaderRead;
+        desc.initialShaderReadStages = ShaderStageMask::Compute;
+        auto& builder = graph.GetBuilder();
+        const auto texture = builder.ImportTexture("Previous round", {52, 1}, desc);
+        ASSERT_TRUE(
+            builder
+                .BeginPass("sample", fg::PassType::Graphics, OkCallback(), {.hasSideEffects = true})
+                .IsOk());
+        ASSERT_TRUE(
+            builder.Read(texture, ResourceState::ShaderRead, reader, fg::FrameQueueIntent::Graphics)
+                .IsOk());
+        ASSERT_TRUE(graph.Compile().IsOk());
+        MockDevice device;
+        MockCommandList commands;
+        ASSERT_TRUE(graph.Execute(device, commands, {}).IsOk());
+        ASSERT_EQ(commands.events.size(), 1U);
+        EXPECT_EQ(commands.events[0].before, ResourceState::ShaderRead);
+        EXPECT_EQ(commands.events[0].after, ResourceState::ShaderRead);
+        EXPECT_EQ(commands.events[0].shaderReadSrcStages, ShaderStageMask::Compute);
+        EXPECT_EQ(commands.events[0].shaderReadDstStages, fg::ShaderReadStagesFor(reader));
+    }
+}
+
+TEST(FrameGraph, ExportedShaderReadIncludesTheNextReadersEvenIfTheLayoutAlreadyMatches) {
+    namespace fg = duct::frame_graph;
+    using duct::rhi::ResourceState;
+    using duct::rhi::ShaderStageMask;
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    auto desc = MakeImportedTextureDesc();
+    desc.finalShaderReadStages = ShaderStageMask::Vertex | ShaderStageMask::Fragment;
+    const auto texture = builder.ImportTexture("Produced atlas", {53, 1}, desc);
+    ASSERT_TRUE(builder.BeginPass("write", fg::PassType::Graphics, OkCallback()).IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(texture, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    ASSERT_TRUE(builder
+                    .BeginPass("compute_read", fg::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(texture, ResourceState::ShaderRead, fg::FrameAccessStage::ComputeShader,
+                          fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    MockDevice device;
+    MockCommandList commands;
+    ASSERT_TRUE(graph.Execute(device, commands, {}).IsOk());
+    ASSERT_GE(commands.events.size(), 3U);
+    const auto& exported = commands.events.back();
+    EXPECT_EQ(exported.before, ResourceState::ShaderRead);
+    EXPECT_EQ(exported.after, ResourceState::ShaderRead);
+    EXPECT_EQ(exported.shaderReadSrcStages, ShaderStageMask::Compute);
+    EXPECT_EQ(exported.shaderReadDstStages, ShaderStageMask::Vertex | ShaderStageMask::Fragment);
+}
+
+TEST(FrameGraph, ImportedShaderReadRejectsAnEmptyProducerScope) {
+    duct::frame_graph::Graph graph;
+    auto desc = MakeImportedTextureDesc();
+    desc.initialState = duct::rhi::ResourceState::ShaderRead;
+    desc.initialShaderReadStages = duct::rhi::ShaderStageMask::None;
+    graph.GetBuilder().ImportTexture("Missing visibility", {54, 1}, desc);
+    EXPECT_TRUE(graph.Compile().IsErr());
 }
 
 TEST(FrameGraph, ExecuteAppliesImportedBufferBarriersThroughBatchedResourceTransitions) {
@@ -2694,4 +2774,79 @@ TEST(FrameGraph, DisplayNameMetadataOwnsRegistrationAndRestoresViewContextAfterF
     EXPECT_EQ(metadata[1].displayName, "Nested · Tonemap");
     EXPECT_EQ(metadata[2].displayName, "unnamed");
     EXPECT_EQ(metadata[3].displayName, "Scene color");
+}
+
+TEST(FrameGraph, ImportedBufferExportsToItsOwnerStateWithoutAReadyPass) {
+    using namespace duct;
+    frame_graph::Graph graph;
+    auto desc = MakeBufferDesc();
+    desc.initialState = rhi::ResourceState::CopySrc;
+    desc.finalState = rhi::ResourceState::CopySrc;
+    desc.usage = rhi::BufferUsage::TransferSrc | rhi::BufferUsage::TransferDst;
+    desc.importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner;
+    desc.lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent;
+    const auto buffer = graph.GetBuilder().ImportBuffer("atlas mirror", {1, 1}, desc);
+    ASSERT_TRUE(graph.GetBuilder()
+                    .BeginPass("write mirror", frame_graph::PassType::Copy, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(graph.GetBuilder()
+                    .Write(buffer, rhi::ResourceState::CopyDst,
+                           frame_graph::FrameAccessStage::Transfer,
+                           frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto plan = graph.GetCompilePlan();
+    ASSERT_TRUE(plan.IsOk());
+    ASSERT_EQ(plan.Unwrap().get().passes.size(), 1U);
+    const auto& barriers = plan.Unwrap().get().barriers;
+    ASSERT_EQ(barriers.size(), 2U);
+    EXPECT_EQ(barriers.back().srcState, rhi::ResourceState::CopyDst);
+    EXPECT_EQ(barriers.back().dstState, rhi::ResourceState::CopySrc);
+    EXPECT_EQ(barriers.back().beforePassIndex, frame_graph::kInvalidPassIndex);
+}
+
+TEST(FrameGraph, ConsecutiveCopyWritesNeedAMemoryDependencyWithoutALayoutChange) {
+    using namespace duct;
+    for (bool buffer : {false, true}) {
+        frame_graph::Graph graph;
+        auto& b = graph.GetBuilder();
+        frame_graph::ResourceHandle target;
+        if (buffer) {
+            auto desc = MakeBufferDesc();
+            desc.initialState = rhi::ResourceState::Common;
+            desc.importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner;
+            desc.lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent;
+            target = b.ImportBuffer("mirror", {1, 1}, desc);
+        } else {
+            auto desc = MakeTextureDesc();
+            desc.initialState = rhi::ResourceState::ShaderRead;
+            desc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
+            desc.importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner;
+            desc.lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent;
+            desc.outputKind = frame_graph::FrameOutputKind::Offscreen;
+            desc.outputPolicy = frame_graph::FrameOutputPolicy::SameFrame;
+            target = b.ImportTexture("atlas", {1, 1}, desc);
+        }
+        for (std::uint32_t copy = 0; copy < 2; ++copy) {
+            ASSERT_TRUE(b.BeginPass(std::to_string(copy), frame_graph::PassType::Copy, OkCallback(),
+                                    {.hasSideEffects = true})
+                            .IsOk());
+            ASSERT_TRUE(b.Write(target, rhi::ResourceState::CopyDst,
+                                frame_graph::FrameAccessStage::Transfer,
+                                frame_graph::FrameQueueIntent::Graphics)
+                            .IsOk());
+        }
+        ASSERT_TRUE(graph.Compile().IsOk());
+        const auto plan = graph.GetCompilePlan();
+        ASSERT_TRUE(plan.IsOk());
+        EXPECT_TRUE(std::ranges::any_of(plan.Unwrap().get().barriers,
+                                        [](const auto& barrier) {
+                                            return barrier.beforePassIndex == 1 &&
+                                                   barrier.srcState ==
+                                                       rhi::ResourceState::CopyDst &&
+                                                   barrier.dstState == rhi::ResourceState::CopyDst;
+                                        }))
+            << "resource kind=" << (buffer ? "buffer" : "texture");
+    }
 }

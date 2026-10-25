@@ -585,6 +585,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.irradianceEnergy = {};
         view.irradianceGeometry = {};
         view.irradianceData = {};
+        view.gpuIrradiance.reset();
         if (shaded && volume) {
             if (volume->gpu) {
                 if (!volume->resource.IsNull() ||
@@ -596,6 +597,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                         "Irradiance view must select one complete resource or GPU source",
                         ErrorSubsystem::Rendering);
                 const auto& source = *volume->gpu;
+                view.gpuIrradiance = volume->gpu;
                 view.irradianceEnergy = source.images[0];
                 view.irradianceGeometry = source.images[1];
                 view.irradianceData = source.images[2];
@@ -820,6 +822,36 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     }
 
     auto& builder = context.frameGraph.GetBuilder();
+    std::array<frame_graph::ResourceHandle, 3> irradianceAtlases;
+    irradianceAtlases.fill(frame_graph::kInvalidResourceHandle);
+    if (view.gpuIrradiance) {
+        for (std::size_t i = 0; i < irradianceAtlases.size(); ++i) {
+            const auto texture = view.gpuIrradiance->images[i].texture;
+            DUCT_TRY_ASSIGN(auto info, device_.rhiDevice->GetTextureInfo(texture));
+            irradianceAtlases[i] = builder.ImportTexture(
+                "Forward irradiance atlas", texture,
+                {.width = info.width,
+                 .height = info.height,
+                 .usage = info.usage,
+                 .format = info.format,
+                 .initialState = rhi::ResourceState::ShaderRead,
+                 .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+                 .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+                 .outputKind = frame_graph::FrameOutputKind::Offscreen,
+                 .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
+                 .initialShaderReadStages = view.gpuIrradiance->shaderReadStages});
+        }
+    }
+    const auto readIrradiance = [&](frame_graph::FrameAccessStage stage) -> Result<void> {
+        for (std::size_t i = 0; i < irradianceAtlases.size(); ++i) {
+            if (irradianceAtlases[i] == frame_graph::kInvalidResourceHandle ||
+                (stage == frame_graph::FrameAccessStage::VertexShader && i == 1))
+                continue;
+            DUCT_TRY(builder.Read(irradianceAtlases[i], rhi::ResourceState::ShaderRead, stage,
+                                  frame_graph::FrameQueueIntent::Graphics));
+        }
+        return Result<void>::Ok();
+    };
     const auto frameResource = *context.frameResource;
     const render::GraphBindingIdentity graphIdentity{
         .frameSerial = frameSettings_.has_value() ? frameSettings_->serial : render::FrameSerial{},
@@ -1007,6 +1039,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     if (scenePassResult.IsErr()) {
         return scenePassResult;
     }
+    DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
     if (view.shadowsEnabled) {
         for (auto resource : view.shadowMaps) {
             DUCT_TRY(builder.Read(resource, rhi::ResourceState::ShaderRead,
@@ -1026,8 +1059,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         return sceneDepthAttachment;
     }
 
-    const auto appendProbePreviews = [&](std::string_view name, std::string_view label,
-                                         auto record) -> Result<void> {
+    const auto appendProbePreviews = [&](std::string_view name, std::string_view label, auto record,
+                                         bool irradiance = false) -> Result<void> {
         DUCT_TRY(builder.BeginPass(
             std::string(name) + "/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
             [record, sceneColorResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat,
@@ -1067,6 +1100,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 return EndRendering(ctx.commandList, std::move(draw));
             },
             {.displayName = std::string(label)}));
+        if (irradiance)
+            DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::VertexShader));
         DUCT_TRY(
             builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
         DUCT_TRY(
@@ -1081,12 +1116,13 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                              view.reflectionProbePreviews);
                                      }));
     if (view.irradianceProbePreviewCount != 0)
-        DUCT_TRY(appendProbePreviews("irradiance_probe_previews", "Irradiance probe previews",
-                                     [this, &view](rhi::CommandList& commands) {
-                                         return irradianceProbePreviews_->Record(
-                                             commands, view.frameBindGroup,
-                                             view.irradianceProbePreviewCount);
-                                     }));
+        DUCT_TRY(appendProbePreviews(
+            "irradiance_probe_previews", "Irradiance probe previews",
+            [this, &view](rhi::CommandList& commands) {
+                return irradianceProbePreviews_->Record(commands, view.frameBindGroup,
+                                                        view.irradianceProbePreviewCount);
+            },
+            true));
 
     if (hasTransparentPass) {
         auto transparentPassResult = builder.BeginPass(
@@ -1174,6 +1210,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         if (transparentPassResult.IsErr()) {
             return transparentPassResult;
         }
+        DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
         if (view.shadowsEnabled) {
             for (auto resource : view.shadowMaps) {
                 DUCT_TRY(builder.Read(resource, rhi::ResourceState::ShaderRead,

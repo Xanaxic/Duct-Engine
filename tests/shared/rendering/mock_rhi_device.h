@@ -178,6 +178,37 @@ class MockCommandList final : public duct::rhi::CommandList {
         }
         return validation;
     }
+    auto CopyTextureToBuffer(duct::rhi::TextureHandle, duct::rhi::BufferHandle, std::uint32_t)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto CopyBufferRegion(duct::rhi::BufferHandle src, std::uint64_t srcOffset,
+                          duct::rhi::BufferHandle dst, std::uint64_t dstOffset, std::uint64_t size)
+        -> duct::Result<void> override {
+        recordedBufferCopies.push_back({src, srcOffset, dst, dstOffset, size});
+        return duct::Result<void>::Ok();
+    }
+    auto SetComputePipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto SetComputeBindGroup(std::uint32_t, duct::rhi::PipelineHandle, duct::rhi::BindGroupHandle)
+        -> duct::Result<void> override {
+        return duct::Result<void>::Ok();
+    }
+    auto Dispatch(std::uint32_t x, std::uint32_t y, std::uint32_t z)
+        -> duct::Result<void> override {
+        recordedDispatches.push_back({x, y, z});
+        return duct::Result<void>::Ok();
+    }
+    struct RecordedBufferCopy {
+        duct::rhi::BufferHandle src;
+        std::uint64_t srcOffset;
+        duct::rhi::BufferHandle dst;
+        std::uint64_t dstOffset;
+        std::uint64_t size;
+    };
+    std::vector<RecordedBufferCopy> recordedBufferCopies;
+    std::vector<std::array<std::uint32_t, 3>> recordedDispatches;
     auto SetPipeline(duct::rhi::PipelineHandle) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
@@ -1445,7 +1476,7 @@ class MockDevice final : public duct::rhi::Device {
         ++readCount_;
         if (failNextReadBuffer_) {
             failNextReadBuffer_ = false;
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
+            return duct::Result<void>::Err(duct::ErrorCode::BackendFailure,
                                            "mock: read buffer failure",
                                            duct::ErrorSubsystem::Rendering);
         }
@@ -1480,6 +1511,17 @@ class MockDevice final : public duct::rhi::Device {
         }
         std::memcpy(dst.data(), storage.data() + static_cast<std::size_t>(offset), dst.size());
         return duct::Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto ReadCompletedBuffer(duct::rhi::BufferHandle handle, std::uint64_t offset,
+                                           std::span<std::byte> dst,
+                                           const duct::rhi::GpuRetirementToken& token)
+        -> duct::Result<void> override {
+        if (!token.IsValid() || !IsGpuProgressRetired(token.progress))
+            return duct::Result<void>::Err(duct::ErrorCode::InvalidState,
+                                           "mock: readback submission is not retired",
+                                           duct::ErrorSubsystem::Rendering);
+        return ReadBuffer(handle, offset, dst);
     }
 
     [[nodiscard]] auto CopyTextureToBuffer(duct::rhi::TextureHandle src,
