@@ -1,4 +1,8 @@
-include("${CMAKE_CURRENT_LIST_DIR}/../../extern/vcpkg/triplets/x64-linux.cmake")
+# Pinned vcpkg defaults, self-contained so external VCPKG_ROOT layouts work too.
+set(VCPKG_TARGET_ARCHITECTURE x64)
+set(VCPKG_CRT_LINKAGE dynamic)
+set(VCPKG_LIBRARY_LINKAGE static)
+set(VCPKG_CMAKE_SYSTEM_NAME Linux)
 
 if(PORT STREQUAL "directxtex")
     # Keep Debug configuration and symbols; optimize only the CPU texture codec dependency.

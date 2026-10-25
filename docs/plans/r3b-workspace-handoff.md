@@ -536,3 +536,20 @@ Asset Browser 类型与图标：**通过**。原图 `closeout/screenshots/a13-us
 结论分别保留：GPU烘焙已实现；计时修正完成；C1/C2经测量决定不做。正常Release Vulkan为107.690 s，120 s通过；P99 50.515 ms未通过，用户明确接受暂留。D3D12正常Release Sponza耗时未测。下一优化批不在本次提交授权内。
 
 当前验证：Debug/Release构建通过，Vulkan与D3D12产品回归各31/31；正式帧计时、缓冲采样和延迟编号的定向证据与未变的数值/物理证据复用。测试编辑理由及全仓检查结果见原报告，不把旧候选绿灯冒充新增回归。
+
+## 12. 双报告审查整改
+
+执行依据：[3847bb5到0d4e7e6双报告合并审查](https://chatgpt.com/space/page_270ba069c93c8191b3e2324fdc1c3a09)。用户已授权按报告修复，一批验证完成即提交，不推送；不再逐批请示。原验收工程和已接受的P99欠账保持原裁定，正确性问题不由该裁定豁免。
+
+| 顺序 | 范围 | 当前结果 |
+|---|---|---|
+| 1 | N01 外置vcpkg | triplet改为自包含的钉定默认值；Windows与Linux冷配置各8项通过，外置根且fixture无extern的真实vcpkg依赖规划通过；DirectXTex Debug优化及CRT不变 |
+| 2 | N02/N03、T01 | 待修：真实GPU→绘制读取同步、读回失败终态、三槽在途与取消/复用验证 |
+| 3 | N04/N05/N06 | 待修：GI作者身份、删除/替换、非物理编辑与自动工作新鲜度 |
+| 4 | N07/N08 | 待修：已提交未采用后的重试身份、无关坏recipe的故障隔离 |
+| 5 | N09/N10 | 待修：最终编码分块读回、Clone复制来源按真实退休释放 |
+| 6 | N11/N12/N13、M08 | 待修：HDR有限性与解码预算/快照/成组发布、取景bounds和Fit作者可见性 |
+| 7 | CPU参考退役、T02/T03、M01–M06/M09 | 待修：按报告真实消费者边界退役，保留独立预期；维护项随所属修复收敛，不引入总Manager |
+| 8 | A01–A03、M10 | 待修：公共拷贝/Compute合同与后端一致性、DXGI基础映射收敛 |
+
+证据续写现有 `gpu-bake/implementation/verification.md` §12；各批原始日志放 `build/verification/r3-indirect-lighting/r3b/review-fixes/`，不提交。
