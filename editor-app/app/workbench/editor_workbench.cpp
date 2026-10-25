@@ -1532,12 +1532,10 @@ auto Workbench::BuildVolumeBoundsOverlayConfigs() const
         return Result<std::vector<render_overlays::BoxOutlineViewConfig>>::Err(
             ErrorCode::NotInitialized, "Editor volume bounds require an active UI theme",
             ErrorSubsystem::Editor);
-    DUCT_TRY_ASSIGN(auto color,
+    DUCT_TRY_ASSIGN(const auto outlineColor,
                     ui_theme::TryColor(*impl_->theme, ui_theme::ColorRole::SelectionOutline));
-    const float gray = math::Luminance709({color.x, color.y, color.z});
-    const math::float4 occludedColor{(color.x + gray) * .5F, (color.y + gray) * .5F,
-                                     (color.z + gray) * .5F, color.w * .1F};
-    color.w *= .4F;
+    DUCT_TRY_ASSIGN(const auto blendColor,
+                    ui_theme::TryColor(*impl_->theme, ui_theme::ColorRole::TextSecondary));
     DUCT_TRY_ASSIGN(const auto layoutScale,
                     ui_runtime::ResolveLayoutScale(impl_->settings->Settings().uiScale));
     const auto& viewport = impl_->domainSession.Viewport();
@@ -1550,11 +1548,17 @@ auto Workbench::BuildVolumeBoundsOverlayConfigs() const
             continue;
         const auto& pane = viewport.Pane(slot);
         const float dpi = pane ? pane->geometry.dpiScale : 1.0F;
-        for (const auto& bounds : impl_->domainSession.VolumeBounds(slot))
+        for (const auto& box : impl_->domainSession.VolumeBounds(slot)) {
+            auto color = box.isBlend ? blendColor : outlineColor;
+            const float gray = math::Luminance709({color.x, color.y, color.z});
+            const math::float4 occludedColor{(color.x + gray) * .5F, (color.y + gray) * .5F,
+                                             (color.z + gray) * .5F, color.w * .1F};
+            color.w *= .4F;
             config.boxes.push_back({.visibleColor = color,
                                     .occludedColor = occludedColor,
-                                    .bounds = bounds,
+                                    .bounds = box.bounds,
                                     .lineWidthPixels = layoutScale.Value() * dpi});
+        }
     }
     return Result<std::vector<render_overlays::BoxOutlineViewConfig>>::Ok(std::move(configs));
 }

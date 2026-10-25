@@ -962,8 +962,9 @@ Reflection Probes 仍可执行并反映 slot 0，球照常渲染但不可拾取�
 
 反射探针在视口只画固定世界半径 0.25 m 的解析球，不使用 SVG 图标；`EditorReflectionProbe`
 资源继续用于 Hierarchy / Inspector。Reflection Probes 独立于 Icons，默认开启；关闭后不画球、
-不可在视口点选，Hierarchy 仍能选择。只有选中时画外盒 Accent、有效内缩盒 TextSecondary；
-均为 1 logical px，不受两个 Show 开关影响。悬停不画范围框，框不可拾取。
+不可在视口点选，Hierarchy 仍能选择。只有选中时画外盒 SelectionOutline（橙色）、有效内缩盒
+TextSecondary（灰白色）；均为 1 logical px 连续线，独立受 Show → Volume Bounds 控制，
+不受 Icons / Reflection Probes 开关影响。悬停不画范围框，框不可拾取。
 参照方向光的状态优先级，球悬停时增加 1 logical px TextPrimary 轮廓，选中为 Accent 轮廓；
 只给最上方可拾取标记 hover 反馈，遵守原 Chrome / Gizmo / 导航输入所有权。
 轮廓是编辑器辅助线，不改变球内部的反射颜色；按真实球体切线圆投影，不能拿包围矩形代替。

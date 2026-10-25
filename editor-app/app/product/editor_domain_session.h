@@ -70,6 +70,11 @@ class ViewportController;
 
 enum class PlayMode : std::uint8_t { Edit, Play, Simulate };
 
+struct VolumeBoundsBox {
+    math::AABB bounds;
+    bool isBlend = false;
+};
+
 // Product-domain owner for the live Editor session. The application still owns
 // the SceneWorld lifetime; this session owns the active scene binding and every
 // editor service that projects or mutates that world. It never draws UI.
@@ -145,7 +150,7 @@ class DomainSession final {
     [[nodiscard]] auto ReflectionProbePreviews(std::size_t slot)
         -> Result<std::vector<core::SceneEntityId>>;
     // Selected, visible GI/reflection boxes in the active semantic frame.
-    [[nodiscard]] auto VolumeBounds(std::size_t slot) const -> std::vector<math::AABB>;
+    [[nodiscard]] auto VolumeBounds(std::size_t slot) const -> std::vector<VolumeBoundsBox>;
 
     [[nodiscard]] auto Reflection() noexcept -> editor_framework::ReflectionContext*;
     [[nodiscard]] auto Reflection() const noexcept -> const editor_framework::ReflectionContext*;

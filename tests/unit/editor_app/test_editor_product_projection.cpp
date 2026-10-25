@@ -1976,6 +1976,30 @@ TEST_F(EditorWorkbenchProductPathTest, SelectedVolumeBoundsReachTheRenderOutputW
     EXPECT_TRUE(preparedVolumeBounds[0].boxes.empty());
 }
 
+TEST_F(EditorWorkbenchProductPathTest, ReflectionVolumeBoundsUseDistinctOuterAndBlendColors) {
+    const auto entity = engine.sceneWorld->CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::ReflectionProbe>(entity).IsOk());
+    ASSERT_TRUE(engine.sceneWorld->SetTransform(entity, {.scale = {4, 6, 8}}).IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    selectionToInstall = {*engine.sceneWorld->GetSceneId(entity)};
+    RunFrame(true);
+    ASSERT_EQ(preparedVolumeBounds.size(), 1U);
+    const auto& boxes = preparedVolumeBounds[0].boxes;
+    ASSERT_EQ(boxes.size(), 2U);
+    auto outer = ui_theme::TryColor(fixture.theme, ui_theme::ColorRole::SelectionOutline).Unwrap();
+    auto blend = ui_theme::TryColor(fixture.theme, ui_theme::ColorRole::TextSecondary).Unwrap();
+    outer.w *= .4F;
+    blend.w *= .4F;
+    EXPECT_EQ(boxes[0].visibleColor, outer);
+    EXPECT_EQ(boxes[1].visibleColor, blend);
+    EXPECT_FLOAT_EQ(boxes[1].occludedColor.x, blend.x);
+    EXPECT_FLOAT_EQ(boxes[1].occludedColor.y, blend.y);
+    EXPECT_FLOAT_EQ(boxes[1].occludedColor.z, blend.z);
+    EXPECT_FLOAT_EQ(boxes[1].occludedColor.w, .1F);
+    EXPECT_FLOAT_EQ(boxes[0].lineWidthPixels, 1.0F);
+    EXPECT_FLOAT_EQ(boxes[1].lineWidthPixels, 1.0F);
+}
+
 TEST_F(EditorWorkbenchProductPathTest, HierarchyTextEditingSuppressesSceneClipboardActions) {
     const auto entity = BeginHierarchyRename();
     SettleInput();
@@ -3372,10 +3396,10 @@ TEST_F(EditorCommandMenusTest, ReflectionProbeBoxLeavesTheUiCanvasWhileCameraRot
         ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
         const auto bounds = domain.VolumeBounds(0);
         ASSERT_EQ(bounds.size(), 1U);
-        EXPECT_EQ(bounds.front().min.x, 0);
-        EXPECT_FLOAT_EQ(bounds.front().min.y, -.2F);
-        EXPECT_EQ(bounds.front().min.z, -1);
-        EXPECT_EQ(bounds.front().max, (math::float3{2, 1.8F, 1}));
+        EXPECT_EQ(bounds.front().bounds.min.x, 0);
+        EXPECT_FLOAT_EQ(bounds.front().bounds.min.y, -.2F);
+        EXPECT_EQ(bounds.front().bounds.min.z, -1);
+        EXPECT_EQ(bounds.front().bounds.max, (math::float3{2, 1.8F, 1}));
         ASSERT_TRUE(domain.EndFrame().IsOk());
         HoverProductTarget("editor.scene_viewport.layout");
         const auto* native = ImGui::GetCurrentContext()->HoveredWindow;
@@ -4122,10 +4146,10 @@ TEST_F(EditorCommandMenusTest, IrradianceBoxRequiresSelectionAndViewportVisibili
         const auto bounds = domain.VolumeBounds(0);
         ASSERT_EQ(bounds.size(), phase == 1 ? 1U : 0U);
         if (!bounds.empty()) {
-            EXPECT_EQ(bounds.front().min.x, 0);
-            EXPECT_FLOAT_EQ(bounds.front().min.y, -.2F);
-            EXPECT_EQ(bounds.front().min.z, -1);
-            EXPECT_EQ(bounds.front().max, (math::float3{2, 1.8F, 1}));
+            EXPECT_EQ(bounds.front().bounds.min.x, 0);
+            EXPECT_FLOAT_EQ(bounds.front().bounds.min.y, -.2F);
+            EXPECT_EQ(bounds.front().bounds.min.z, -1);
+            EXPECT_EQ(bounds.front().bounds.max, (math::float3{2, 1.8F, 1}));
         }
         ASSERT_TRUE(domain.EndFrame().IsOk());
         HoverProductTarget("editor.scene_viewport.layout");
@@ -4216,10 +4240,10 @@ TEST_F(EditorCommandMenusTest, VolumeBoundsRespectSelectionAndEachViewsShowFlags
     ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
     const auto bounds = domain.VolumeBounds(0);
     ASSERT_EQ(bounds.size(), 3U);
-    EXPECT_EQ(bounds[1].min, (math::float3{-1, -1, -1}));
-    EXPECT_EQ(bounds[1].max, (math::float3{3, 5, 7}));
-    EXPECT_EQ(bounds[2].min, (math::float3{-.5F, -.5F, -.5F}));
-    EXPECT_EQ(bounds[2].max, (math::float3{2.5F, 4.5F, 6.5F}));
+    EXPECT_EQ(bounds[1].bounds.min, (math::float3{-1, -1, -1}));
+    EXPECT_EQ(bounds[1].bounds.max, (math::float3{3, 5, 7}));
+    EXPECT_EQ(bounds[2].bounds.min, (math::float3{-.5F, -.5F, -.5F}));
+    EXPECT_EQ(bounds[2].bounds.max, (math::float3{2.5F, 4.5F, 6.5F}));
     domain.Viewport().SetIrradianceVolumesVisible(0, false);
     EXPECT_EQ(domain.VolumeBounds(0).size(), 2U);
     domain.Viewport().SetReflectionProbesVisible(0, false);

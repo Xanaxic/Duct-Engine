@@ -1148,8 +1148,8 @@ auto DomainSession::ReflectionProbePreviews(std::size_t slot)
     return Result<std::vector<core::SceneEntityId>>::Ok(std::move(result));
 }
 
-auto DomainSession::VolumeBounds(std::size_t slot) const -> std::vector<math::AABB> {
-    std::vector<math::AABB> bounds;
+auto DomainSession::VolumeBounds(std::size_t slot) const -> std::vector<VolumeBoundsBox> {
+    std::vector<VolumeBoundsBox> bounds;
     const auto& viewport = impl_->viewportController;
     if (impl_->playMode != PlayMode::Edit || viewport.PrimaryOnly() ||
         !viewport.VolumeBoundsVisible(slot))
@@ -1169,7 +1169,7 @@ auto DomainSession::VolumeBounds(std::size_t slot) const -> std::vector<math::AA
             if (volume) {
                 const auto grid = scene::ComputeIrradianceGrid(*volume, *transform);
                 if (grid.IsOk())
-                    bounds.push_back(grid.Unwrap().bounds);
+                    bounds.push_back({.bounds = grid.Unwrap().bounds});
             }
         }
         const auto* probe = world.TryGetComponent<scene::ReflectionProbe>(*entity);
@@ -1178,12 +1178,12 @@ auto DomainSession::VolumeBounds(std::size_t slot) const -> std::vector<math::AA
         const auto volume = scene::ComputeReflectionProbeVolume(*probe, *transform);
         if (volume.invalid != scene::ReflectionProbeInvalidReason::None)
             continue;
-        bounds.push_back(volume.bounds);
+        bounds.push_back({.bounds = volume.bounds});
         const math::float3 inset{probe->blendDistance, probe->blendDistance, probe->blendDistance};
         const auto lo = volume.bounds.min + inset;
         const auto hi = volume.bounds.max - inset;
         if (probe->blendDistance > 0 && lo.x < hi.x && lo.y < hi.y && lo.z < hi.z)
-            bounds.push_back({lo, hi});
+            bounds.push_back({.bounds = {lo, hi}, .isBlend = true});
     }
     return bounds;
 }

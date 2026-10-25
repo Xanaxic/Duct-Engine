@@ -188,7 +188,8 @@
   未选中或仅 hover 不画范围框。Show → Volume Bounds 默认开、按视口独立，关闭只隐藏范围框，
   更换选择不自动开启；原 Mesh Bounds 仍默认关。
   范围框由渲染 overlay 读取场景深度、不写深度；与 GI 体积框共用 1 logical px 连续线，
-  可见段 SelectionOutline RGB / 40% 原 alpha，遮挡段降低 50% 饱和度 / 10% 原 alpha，不加虚线或填面。
+  外框使用 SelectionOutline，内框使用 TextSecondary（灰白色）；两者可见段保留 40% 原 alpha，
+  遮挡段降低 50% 饱和度 / 10% 原 alpha，不加虚线或填面。
   选中球增加 1 logical px Accent 轮廓；轮廓和盒线都不可拾取。
   齐次近平面裁剪后才投影，屏幕映射沿用场景 Y-down 约定，不再次翻转 Y；Gizmo 最后绘制且输入优先。
   F 使用世界盒；尺寸仅通过 R、Inspector Scale 或父级缩放编辑。R 手柄沿世界盒轴调整对应 Scale
