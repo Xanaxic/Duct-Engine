@@ -4,15 +4,23 @@
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
+#include "tools/asset_database/asset_database.h"
 #include "tools/asset_database/project_asset_trash.h"
 #include <algorithm>
 #include <cctype>
+#include <set>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
 namespace duct::editor {
 namespace {
+auto LightingBakeFolder(const std::filesystem::path& scene) -> std::filesystem::path {
+    auto name = scene.stem();
+    name += "_Lighting";
+    return scene.parent_path() / name;
+}
+
 auto ReadCatalogSource(const asset_database::Catalog& catalog,
                        const asset_database::CatalogRecord& record, std::size_t maxBytes)
     -> Result<std::vector<std::byte>> {
@@ -129,36 +137,99 @@ auto ProjectAssets::FindLightingBakeScene(core::AssetId scene) const
     return source != records.end() ? &*source : nullptr;
 }
 
-auto ProjectAssets::ReadLightingBakeTargets(core::AssetId sourceScene) const
+auto ProjectAssets::ReadLightingBakeTargets(core::AssetId sourceScene,
+                                            std::span<const core::AssetId> associated) const
     -> Result<std::vector<asset_database::LightingBakeTarget>> {
     std::vector<asset_database::LightingBakeTarget> result;
-    if (!snapshot_)
+    if (!snapshot_ || sourceScene.IsNull())
         return Result<std::vector<asset_database::LightingBakeTarget>>::Ok(std::move(result));
     const auto& catalog = snapshot_->catalog;
-    for (const auto& record : catalog.assets) {
-        if (record.presence != asset_database::AssetSourcePresence::Present)
-            continue;
-        DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(record.sourcePath));
-        if (path.extension() != ".ductbake")
-            continue;
-        DUCT_TRY_ASSIGN(auto bytes, ReadBinaryFile(catalog.projectRoot / path,
-                                                   asset_database::kMaxLightingBakeRecipeBytes));
-        DUCT_TRY_ASSIGN(auto recipe, asset_database::InspectLightingBakeRecipe(bytes));
-        if (recipe.sourceScene == sourceScene) {
-            if (!record.assetId || record.identity != asset_database::AssetIdentityState::Valid)
-                return Result<std::vector<asset_database::LightingBakeTarget>>::Err(
-                    ErrorCode::InvalidData, "Bake recipe has no valid catalog identity",
-                    ErrorSubsystem::Editor);
-            result.push_back({path, *record.assetId, sourceScene, recipe.entity, recipe.kind,
-                              std::move(recipe.inputRevision)});
+    std::unordered_map<std::string_view, const BakedLightingAsset*> known;
+    std::set<std::filesystem::path> candidates;
+    for (const auto& bake : snapshot_->bakedLighting) {
+        known.emplace(bake.sourcePath, &bake);
+        const bool linked = bake.sourceScene.IsNull() &&
+                            std::ranges::find(associated, bake.assetId) != associated.end();
+        if (bake.sourceScene == sourceScene || linked) {
+            DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(bake.sourcePath));
+            candidates.insert(std::move(path));
         }
+    }
+    // A committed write can outlive catalog adoption. Discover that Scene's directory on disk
+    // rather than treating absence from the last-good catalog as absence of a persistent identity.
+    if (const auto* scene = FindLightingBakeScene(sourceScene)) {
+        DUCT_TRY_ASSIGN(auto path, io::PathFromUtf8(scene->sourcePath));
+        const auto folder = catalog.projectRoot / LightingBakeFolder(path);
+        std::error_code ec;
+        const auto canonical = std::filesystem::weakly_canonical(folder, ec);
+        if (ec || !io::IsPathStrictlyContained(catalog.contentRoot, canonical))
+            return Result<std::vector<asset_database::LightingBakeTarget>>::Err(
+                ErrorCode::InvalidPath, "Bake directory is outside project Content",
+                ErrorSubsystem::Editor);
+        std::filesystem::directory_iterator entries(folder, ec), end;
+        if (ec == std::errc::no_such_file_or_directory)
+            ec.clear();
+        for (; !ec && entries != end; entries.increment(ec)) {
+            if (entries->path().extension() != ".ductbake")
+                continue;
+            const auto relative = entries->path().lexically_relative(catalog.projectRoot);
+            DUCT_TRY_ASSIGN(auto key, io::PathToGenericUtf8(relative));
+            const auto owner = known.find(key);
+            if (owner != known.end() && !owner->second->sourceScene.IsNull() &&
+                owner->second->sourceScene != sourceScene)
+                continue;
+            candidates.insert(relative);
+        }
+        if (ec)
+            return Result<std::vector<asset_database::LightingBakeTarget>>::Err(
+                ErrorCode::PermissionDenied, "Cannot inspect bake directory: " + ec.message(),
+                ErrorSubsystem::Editor);
+    }
+    std::unordered_map<std::string_view, const asset_database::CatalogRecord*> records;
+    for (const auto& record : catalog.assets)
+        if (record.subassetKey.empty())
+            records.emplace(record.sourcePath, &record);
+    for (const auto& path : candidates) {
+        DUCT_TRY_ASSIGN(auto key, io::PathToGenericUtf8(path));
+        const auto record = records.find(key);
+        if (record != records.end() &&
+            record->second->presence == asset_database::AssetSourcePresence::Trashed)
+            continue;
+        std::error_code ec;
+        const auto absolute = std::filesystem::weakly_canonical(catalog.projectRoot / path, ec);
+        if (ec || !io::IsPathStrictlyContained(catalog.contentRoot, absolute))
+            return Result<std::vector<asset_database::LightingBakeTarget>>::Err(
+                ErrorCode::InvalidPath, "Bake recipe is outside project Content",
+                ErrorSubsystem::Editor);
+        DUCT_TRY_ASSIGN(auto bytes,
+                        ReadBinaryFile(absolute, asset_database::kMaxLightingBakeRecipeBytes));
+        DUCT_TRY_ASSIGN(auto recipe, asset_database::InspectLightingBakeRecipe(bytes));
+        if (recipe.sourceScene != sourceScene) {
+            const auto owner = known.find(key);
+            if (owner != known.end() && owner->second->sourceScene == sourceScene)
+                return Result<std::vector<asset_database::LightingBakeTarget>>::Err(
+                    ErrorCode::InvalidData, "Bake recipe ownership changed before preparation",
+                    ErrorSubsystem::Editor);
+            continue;
+        }
+        DUCT_TRY_ASSIGN(auto metadata, asset_database::LoadSourceMeta(absolute));
+        if (metadata.assetId.IsNull() || !metadata.subassets.empty() ||
+            (record != records.end() &&
+             (record->second->identity != asset_database::AssetIdentityState::Valid ||
+              record->second->assetId != metadata.assetId)))
+            return Result<std::vector<asset_database::LightingBakeTarget>>::Err(
+                ErrorCode::InvalidData, "Bake recipe has no matching persistent identity",
+                ErrorSubsystem::Editor);
+        result.push_back({path, metadata.assetId, sourceScene, recipe.entity, recipe.kind,
+                          std::move(recipe.inputRevision)});
     }
     return Result<std::vector<asset_database::LightingBakeTarget>>::Ok(std::move(result));
 }
 
 auto ProjectAssets::PrepareLightingBakeTargets(core::AssetId sourceScene,
                                                std::span<const core::SceneEntityId> probes,
-                                               resource::AssetKindId kind)
+                                               resource::AssetKindId kind,
+                                               std::span<const core::AssetId> associated)
     -> Result<std::vector<asset_database::LightingBakeTarget>> {
     DUCT_TRY(ValidateWriteAdmission());
     const auto& catalog = Snapshot()->catalog;
@@ -170,14 +241,12 @@ auto ProjectAssets::PrepareLightingBakeTargets(core::AssetId sourceScene,
     std::unordered_map<core::SceneEntityId, asset_database::LightingBakeTarget,
                        core::SceneEntityIdHash>
         recipes;
-    DUCT_TRY_ASSIGN(auto existingTargets, ReadLightingBakeTargets(sourceScene));
+    DUCT_TRY_ASSIGN(auto existingTargets, ReadLightingBakeTargets(sourceScene, associated));
     for (auto& target : existingTargets)
         if (target.kind == kind)
             recipes.try_emplace(target.entity, std::move(target));
     DUCT_TRY_ASSIGN(auto scenePath, io::PathFromUtf8(source->sourcePath));
-    auto folderName = scenePath.stem();
-    folderName += "_Lighting";
-    const auto folder = catalog.projectRoot / scenePath.parent_path() / folderName;
+    const auto folder = catalog.projectRoot / LightingBakeFolder(scenePath);
     std::vector<asset_database::LightingBakeTarget> result;
     for (const auto probe : probes) {
         const auto existing = recipes.find(probe);

@@ -545,8 +545,8 @@ Asset Browser 类型与图标：**通过**。原图 `closeout/screenshots/a13-us
 |---|---|---|
 | 1 | N01 外置vcpkg | `0afd74b3`；triplet改为自包含的钉定默认值；Windows与Linux冷配置各8项通过，外置根且fixture无extern的真实vcpkg依赖规划通过；DirectXTex Debug优化及CRT不变 |
 | 2 | N02/N03、T01、M01 | `daf30f96`；GPU来源显式导出/导入读取范围；Forward声明Fragment/Vertex读取；同layout复制写入仍同步，mirror显式导出CopySrc；统一读回消费/清票/退休。三槽背压、独立内容、复用、取消、partial abort/retry与关闭帧证明均有真实owner回归。FrameGraph79、GpuRuntime45、RenderRuntime68通过；Vulkan同步验证与D3D12产品各31项、资源合同各4项通过 |
-| 3 | N04/N05/N06、M02 | 输入解析完整返回无GI；作者删除/替换不继承旧结果，CPU/GPU两view按volumeId联结；非物理编辑只重核物理输入，不停止自动工作或改写捕获provenance。真实删除/替换、Rename、方向光变换、Undo/Redo回归通过；RenderRuntime69、Editor21、Vulkan同步验证/D3D12产品各33项通过 |
-| 4 | N07/N08 | 待修：已提交未采用后的重试身份、无关坏recipe的故障隔离 |
+| 3 | N04/N05/N06、M02 | `b25770b6`；输入解析完整返回无GI；作者删除/替换不继承旧结果，CPU/GPU两view按volumeId联结；非物理编辑只重核物理输入，不停止自动工作或改写捕获provenance。真实删除/替换、Rename、方向光变换、Undo/Redo回归通过；RenderRuntime69、Editor21、Vulkan同步验证/D3D12产品各33项通过 |
+| 4 | N07/N08 | 按Scene已知归属、作者关联与Scene目录发现目标，严格重核recipe/sidecar；已提交未采用或提交后取消再Prepare保留同一身份，无关坏recipe只保留行诊断。publication12项与提交后取消1项、Editor12项、Vulkan产品2项/D3D12产品3项通过；不放宽引用扫描或并发校验 |
 | 5 | N09/N10 | 待修：最终编码分块读回、Clone复制来源按真实退休释放 |
 | 6 | N11/N12/N13、M08 | 待修：HDR有限性与解码预算/快照/成组发布、取景bounds和Fit作者可见性 |
 | 7 | CPU参考退役、T02/T03、M01–M06/M09 | 待修：按报告真实消费者边界退役，保留独立预期；维护项随所属修复收敛，不引入总Manager |

@@ -1462,8 +1462,19 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
     DUCT_TRY_ASSIGN(auto resolvedInputs, impl_->ReadInputs(next));
     const auto& inputs = resolvedInputs.physical;
     bool linkedReflections = false;
+    std::vector<core::AssetId> associated;
     next.world->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
-        [&](auto, const auto& probe) { linkedReflections |= !probe.reflection.IsNull(); });
+        [&](auto, const auto& probe) {
+            if (!probe.reflection.IsNull()) {
+                linkedReflections = true;
+                associated.push_back(probe.reflection.assetId);
+            }
+        });
+    next.world->GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
+        [&](auto, const auto& volume) {
+            if (!volume.irradiance.IsNull())
+                associated.push_back(volume.irradiance.assetId);
+        });
     const bool externalAdoption = linkedReflections && !impl_->hadLinkedReflections &&
                                   !impl_->request && !project.FindLightingBakeScene(sourceScene);
     impl_->hadLinkedReflections = linkedReflections;
@@ -1482,7 +1493,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->completedIrradiance = impl_->inputs.irradiance;
         impl_->completedReflections = impl_->inputs.reflections;
         if (project.FindLightingBakeScene(sourceScene)) {
-            DUCT_TRY_ASSIGN(auto recipes, project.ReadLightingBakeTargets(sourceScene));
+            DUCT_TRY_ASSIGN(auto recipes, project.ReadLightingBakeTargets(sourceScene, associated));
             for (const auto& target : recipes) {
                 const auto entity = next.world->FindBySceneId(target.entity);
                 if (!entity)
@@ -1641,7 +1652,10 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             }
         std::vector<asset_database::LightingBakeTarget> allTargets;
         if (!probes.empty()) {
-            DUCT_TRY_ASSIGN(allTargets, project.PrepareLightingBakeTargets(sourceScene, probes));
+            DUCT_TRY_ASSIGN(
+                allTargets,
+                project.PrepareLightingBakeTargets(
+                    sourceScene, probes, resource::asset_kind_ids::kReflectionProbe, associated));
         }
         if (impl_->bakeIrradiance && impl_->current->irradiance &&
             impl_->current->finalIrradiance) {
@@ -1652,9 +1666,10 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                        : nullptr;
             if (volume && (impl_->saveIntent || !volume->irradiance.IsNull())) {
                 const std::array ids{id};
-                DUCT_TRY_ASSIGN(auto giTargets,
-                                project.PrepareLightingBakeTargets(
-                                    sourceScene, ids, resource::asset_kind_ids::kIrradianceVolume));
+                DUCT_TRY_ASSIGN(
+                    auto giTargets,
+                    project.PrepareLightingBakeTargets(
+                        sourceScene, ids, resource::asset_kind_ids::kIrradianceVolume, associated));
                 allTargets.insert(allTargets.end(), giTargets.begin(), giTargets.end());
             }
         }

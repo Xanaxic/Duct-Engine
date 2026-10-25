@@ -5478,6 +5478,121 @@ TEST_F(ForwardReflectionBake, NonPhysicalDeferredEditKeepsCaptureProvenanceAndAs
     }
 }
 
+TEST_F(ForwardReflectionBake, BakeRetryAfterCommittedAdoptionFailureReusesItsOwnTargets) {
+    using namespace duct;
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    for (int frame = 0; frame < 80 && !projectAssets.IsScanning(); ++frame) {
+        ASSERT_TRUE(bake->Poll().IsOk());
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+        if (!projectAssets.IsScanning()) {
+            auto rendered = Draw();
+            ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+        }
+    }
+    ASSERT_TRUE(projectAssets.IsScanning());
+    const auto folder = projectDirectory->Subpath("Content/Room_Lighting");
+    std::vector<std::pair<core::SceneEntityId, core::AssetId>> committed;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (committed.size() != probeEntities.size() &&
+           std::chrono::steady_clock::now() < deadline) {
+        committed.clear();
+        std::error_code ec;
+        for (std::filesystem::directory_iterator files(folder, ec), end; !ec && files != end;
+             files.increment(ec)) {
+            if (files->path().extension() != ".ductbake")
+                continue;
+            auto bytes = editor::ReadBinaryFile(files->path());
+            auto metadata = asset_database::LoadSourceMeta(files->path());
+            if (bytes.IsOk() && metadata.IsOk()) {
+                auto recipe = asset_database::InspectLightingBakeRecipe(bytes.Unwrap());
+                ASSERT_TRUE(recipe.IsOk());
+                committed.emplace_back(recipe.Unwrap().entity, metadata.Unwrap().assetId);
+            }
+        }
+        if (committed.size() != probeEntities.size())
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(committed.size(), probeEntities.size());
+    const auto faulted = committed.front().second;
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(faulted, "/wrong-bake-type",
+                                   resource::Traits<resource::MeshResource>::GetTypeHash())
+                    .IsOk());
+    bool failed = false;
+    while (projectAssets.IsScanning() && std::chrono::steady_clock::now() < deadline) {
+        auto polled = projectAssets.Poll();
+        failed |= polled.IsErr();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_FALSE(projectAssets.IsScanning());
+    ASSERT_TRUE(failed);
+    EXPECT_EQ(projectAssets.OperationReceipt().commitState, editor::AssetCommitState::Committed);
+    EXPECT_EQ(projectAssets.OperationReceipt().catalogState, editor::AssetCatalogState::Failed);
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Failed);
+    ASSERT_TRUE(scene.assets.Unregister(faulted).IsOk());
+    bake->Bake(); // No Refresh, reopen or caller-supplied old target.
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    ASSERT_NO_FATAL_FAILURE(PublishFinal());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    for (const auto& [entityId, assetId] : committed) {
+        const auto entity = scene.scene.FindBySceneId(entityId);
+        ASSERT_TRUE(entity);
+        EXPECT_EQ(scene.world.TryGetComponent<scene::ReflectionProbe>(*entity)->reflection.assetId,
+                  assetId);
+        EXPECT_EQ(bake->ProbeText(entityId), "Baked");
+    }
+}
+
+TEST_F(ForwardReflectionBake, ForeignBrokenRecipeDoesNotBlockOpeningOrPublishingTheCurrentScene) {
+    using namespace duct;
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    const auto path = projectDirectory->Subpath("Content/Other.ductscene");
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(path, savedScene).IsOk());
+    ASSERT_TRUE(projectAssets.RegisterAuthoredSource(path).IsOk());
+    ASSERT_NO_FATAL_FAILURE(SettleAssets());
+    const auto otherScene = asset_database::LoadSourceMeta(path).Unwrap().assetId;
+    const auto otherProbe = core::GenerateSceneEntityIdV4();
+    auto otherTargets =
+        projectAssets.PrepareLightingBakeTargets(otherScene, std::array{otherProbe});
+    ASSERT_TRUE(otherTargets.IsOk());
+    resource::ReflectionProbeResourceDesc black{.probeId = otherProbe,
+                                                .size = 1,
+                                                .mipLevels = 1,
+                                                .pixels = std::vector<std::byte>(48),
+                                                .sourceScene = otherScene,
+                                                .sourceSceneRevision = "registered-other-scene"};
+    auto published = projectAssets.PublishLightingBake(
+        otherTargets.Unwrap(),
+        {std::make_shared<const resource::ReflectionProbeResourceDesc>(std::move(black))}, 1);
+    ASSERT_TRUE(published.IsOk());
+    ASSERT_NO_FATAL_FAILURE(SettleAssets());
+    const auto recipe = projectDirectory->Path() / otherTargets.Unwrap().front().sourcePath;
+    ASSERT_TRUE(io::WriteTextFileAtomic(recipe, "{").IsOk());
+    ASSERT_TRUE(projectAssets.Refresh().IsOk());
+    ASSERT_NO_FATAL_FAILURE(SettleAssets());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    ASSERT_NO_FATAL_FAILURE(PublishFinal());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    for (const auto entity : probeEntities)
+        EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(entity)), "Baked");
+    const auto row = std::ranges::find(projectAssets.Snapshot()->bakedLighting,
+                                       otherTargets.Unwrap().front().assetId,
+                                       &editor::BakedLightingAsset::assetId);
+    ASSERT_NE(row, projectAssets.Snapshot()->bakedLighting.end());
+    EXPECT_FALSE(row->diagnostic.empty());
+}
+
 TEST_F(ForwardReflectionBake, CancelledDeferredAssociationDoesNotAttachResultsAfterGestureEnds) {
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
     ASSERT_NO_FATAL_FAILURE(PublishUnassociatedResult());

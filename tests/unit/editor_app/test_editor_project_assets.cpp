@@ -710,6 +710,201 @@ TEST_F(ReflectionPublicationTest, AdoptionFailureDoesNotPretendAnExistingRegistr
     EXPECT_EQ(retry.Unwrap()->catalogState, AssetCatalogState::Published);
 }
 
+TEST_F(ReflectionPublicationTest, PreparingAfterCommittedAdoptionFailureKeepsTheTargetIdentity) {
+    const auto invalidRecord = project.projectRoot / ".duct/trash" /
+                               core::FormatGuid(core::GenerateAssetIdV4()) / "record.json";
+    for (const bool catalogFailure : {true, false}) {
+        SCOPED_TRACE(catalogFailure ? "catalog query" : "runtime adoption");
+        probeId = core::GenerateSceneEntityIdV4();
+        const std::array authors{probeId};
+        auto prepared = assets.PrepareLightingBakeTargets(sourceScene, authors);
+        ASSERT_TRUE(prepared.IsOk());
+        ASSERT_EQ(prepared.Unwrap().size(), 1U);
+        const auto target = prepared.Unwrap().front();
+        const auto before = assets.Snapshot();
+        if (catalogFailure) {
+            ASSERT_TRUE(io::WriteTextFileAtomic(invalidRecord, "invalid trash record").IsOk());
+        } else {
+            ASSERT_TRUE(registry
+                            .RegisterAsset(target.assetId, "/wrong-type",
+                                           resource::Traits<resource::MeshResource>::GetTypeHash())
+                            .IsOk());
+        }
+        auto failed =
+            assets.PublishLightingBake(prepared.Unwrap(), {Data(sourceScene).Unwrap()}, 4);
+        ASSERT_TRUE(failed.IsOk());
+        ASSERT_NO_FATAL_FAILURE(Complete(true));
+        EXPECT_EQ(failed.Unwrap()->commitState, AssetCommitState::Committed);
+        EXPECT_EQ(failed.Unwrap()->catalogState, AssetCatalogState::Failed);
+        EXPECT_EQ(assets.Snapshot(), before);
+        const auto recipe = ReadBinaryFile(project.projectRoot / target.sourcePath).Unwrap();
+        const auto artifact = project.projectRoot / failed.Unwrap()->artifacts.front().path;
+        const auto payload = ReadBinaryFile(artifact).Unwrap();
+        if (catalogFailure) {
+            ASSERT_TRUE(std::filesystem::remove(invalidRecord));
+        } else {
+            ASSERT_TRUE(registry.Unregister(target.assetId).IsOk());
+        }
+        // The UI prepares again. It does not retain or supply the failed operation's target.
+        auto retryTargets = assets.PrepareLightingBakeTargets(sourceScene, authors);
+        ASSERT_TRUE(retryTargets.IsOk());
+        ASSERT_EQ(retryTargets.Unwrap().size(), 1U);
+        ASSERT_EQ(retryTargets.Unwrap().front().assetId, target.assetId);
+        EXPECT_EQ(retryTargets.Unwrap().front().sourcePath, target.sourcePath);
+        EXPECT_EQ(ReadBinaryFile(project.projectRoot / target.sourcePath).Unwrap(), recipe);
+        EXPECT_EQ(ReadBinaryFile(artifact).Unwrap(), payload);
+        auto retry =
+            assets.PublishLightingBake(retryTargets.Unwrap(), {Data(sourceScene).Unwrap()}, 4);
+        ASSERT_TRUE(retry.IsOk());
+        ASSERT_NO_FATAL_FAILURE(Complete());
+        EXPECT_EQ(retry.Unwrap()->catalogState, AssetCatalogState::Published);
+        EXPECT_EQ(asset_database::LoadSourceMeta(project.projectRoot / target.sourcePath)
+                      .Unwrap()
+                      .assetId,
+                  target.assetId);
+    }
+}
+
+TEST_F(ReflectionPublicationTest, ForeignDamagedRecipesDoNotBlockTheCurrentScene) {
+    const auto otherScenePath = project.contentRoot / "Other.ductscene";
+    ASSERT_TRUE(
+        io::WriteBinaryFileAtomic(otherScenePath, ReadBinaryFile(scenePath).Unwrap()).IsOk());
+    ASSERT_TRUE(assets.RegisterAuthoredSource(otherScenePath).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto otherScene = asset_database::LoadSourceMeta(otherScenePath).Unwrap().assetId;
+    const std::array authors{probeId};
+    auto otherTargets = assets.PrepareLightingBakeTargets(otherScene, authors).Unwrap();
+    auto otherPublication =
+        assets.PublishLightingBake(otherTargets, {Data(otherScene).Unwrap()}, 4);
+    ASSERT_TRUE(otherPublication.IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto otherPath = project.projectRoot / otherTargets.front().sourcePath;
+    const auto goodRecipe = ReadBinaryFile(otherPath).Unwrap();
+    const std::string goodText(reinterpret_cast<const char*>(goodRecipe.data()), goodRecipe.size());
+    std::string badDependencies = goodText;
+    const auto dependencies = badDependencies.find("\"sourceAssets\": []");
+    ASSERT_NE(dependencies, std::string::npos);
+    badDependencies.replace(dependencies, std::string_view{"\"sourceAssets\": []"}.size(),
+                            "\"sourceAssets\": [{}]");
+    const std::array damage{std::string{"{"}, badDependencies,
+                            std::string(asset_database::kMaxLightingBakeRecipeBytes + 1, ' '),
+                            std::string{}};
+    for (std::size_t index = 0; index < damage.size(); ++index) {
+        SCOPED_TRACE(index);
+        if (index == 3) {
+            ASSERT_TRUE(std::filesystem::remove(otherPath));
+            ASSERT_TRUE(std::filesystem::create_directory(otherPath)); // Reading the file fails.
+        } else {
+            ASSERT_TRUE(io::WriteTextFileAtomic(otherPath, damage[index]).IsOk());
+        }
+        auto prepared = assets.PrepareLightingBakeTargets(sourceScene, authors);
+        ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+        auto published =
+            assets.PublishLightingBake(prepared.Unwrap(), {Data(sourceScene).Unwrap()}, 4);
+        ASSERT_TRUE(published.IsOk());
+        ASSERT_NO_FATAL_FAILURE(Complete());
+        const auto foreign =
+            std::ranges::find(assets.Snapshot()->bakedLighting, otherTargets.front().assetId,
+                              &BakedLightingAsset::assetId);
+        ASSERT_NE(foreign, assets.Snapshot()->bakedLighting.end());
+        EXPECT_FALSE(foreign->diagnostic.empty());
+        EXPECT_TRUE(assets.ReadLightingBakeTargets(sourceScene).IsOk());
+        // The selected Scene's own damaged recipe remains a hard failure.
+        const auto ownPath = project.projectRoot / prepared.Unwrap().front().sourcePath;
+        const auto ownRecipe = ReadBinaryFile(ownPath).Unwrap();
+        ASSERT_TRUE(io::WriteTextFileAtomic(ownPath, "{").IsOk());
+        EXPECT_TRUE(assets.ReadLightingBakeTargets(sourceScene).IsErr());
+        EXPECT_TRUE(assets.PrepareLightingBakeTargets(sourceScene, authors).IsErr());
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(ownPath, ownRecipe).IsOk());
+        if (index == 3)
+            ASSERT_TRUE(std::filesystem::remove(otherPath));
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(otherPath, goodRecipe).IsOk());
+        ASSERT_TRUE(assets.Refresh().IsOk());
+        ASSERT_NO_FATAL_FAILURE(Complete());
+    }
+}
+
+TEST_F(ReflectionPublicationTest, PreparingAfterCancellationAtCommitKeepsTheTargetIdentity) {
+    const std::array authors{probeId};
+    auto prepared = assets.PrepareLightingBakeTargets(sourceScene, authors).Unwrap();
+    const auto target = prepared.front();
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 1}).IsOk());
+    std::promise<void> committed;
+    auto ready = committed.get_future();
+    std::binary_semaphore release{0};
+    auto receipt =
+        assets.PublishLightingBake(prepared, {Data(sourceScene).Unwrap()}, 4,
+                                   [&](asset_database::CommitStage stage, std::size_t) {
+                                       if (stage == asset_database::CommitStage::CommitMarked) {
+                                           committed.set_value();
+                                           release.acquire();
+                                       }
+                                   });
+    ASSERT_TRUE(receipt.IsOk());
+    const bool reachedCommit = ready.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+    if (reachedCommit)
+        assets.CancelOperation(receipt.Unwrap()->operationId);
+    release.release();
+    if (!reachedCommit) {
+        assets.Close();
+        FAIL() << "Publication did not reach its commit marker";
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    bool cancelled = false;
+    while (assets.IsScanning() && std::chrono::steady_clock::now() < deadline) {
+        auto polled = assets.Poll();
+        if (polled.IsErr()) {
+            EXPECT_EQ(polled.GetError().Code(), ErrorCode::OperationCancelled);
+            cancelled = true;
+        }
+        std::this_thread::yield();
+    }
+    if (assets.IsScanning()) {
+        assets.Close();
+        FAIL() << "Cancelled publication did not retire";
+    }
+    EXPECT_TRUE(cancelled);
+    EXPECT_EQ(receipt.Unwrap()->commitState, AssetCommitState::Committed);
+    EXPECT_EQ(receipt.Unwrap()->catalogState, AssetCatalogState::Failed);
+    auto retryTargets = assets.PrepareLightingBakeTargets(sourceScene, authors);
+    ASSERT_TRUE(retryTargets.IsOk());
+    ASSERT_EQ(retryTargets.Unwrap().size(), 1U);
+    EXPECT_EQ(retryTargets.Unwrap().front().assetId, target.assetId);
+    EXPECT_EQ(retryTargets.Unwrap().front().sourcePath, target.sourcePath);
+}
+
+TEST_F(ReflectionPublicationTest,
+       AssociatedMovedRecipeIsValidatedAfterItsOwnershipBecomesUnreadable) {
+    const std::array authors{probeId};
+    auto targets = assets.PrepareLightingBakeTargets(sourceScene, authors).Unwrap();
+    auto receipt = assets.PublishLightingBake(targets, {Data(sourceScene).Unwrap()}, 4);
+    ASSERT_TRUE(receipt.IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto from = project.projectRoot / targets.front().sourcePath;
+    const auto to = project.contentRoot / "Shared/Result.ductbake";
+    ASSERT_TRUE(std::filesystem::create_directory(to.parent_path()));
+    std::filesystem::rename(from, to);
+    std::filesystem::rename(asset_database::SourceMetaPathFor(from),
+                            asset_database::SourceMetaPathFor(to));
+    ASSERT_TRUE(assets.Refresh().IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    auto moved = assets.PrepareLightingBakeTargets(sourceScene, authors);
+    ASSERT_TRUE(moved.IsOk());
+    EXPECT_EQ(moved.Unwrap().front().assetId, targets.front().assetId);
+    EXPECT_EQ(moved.Unwrap().front().sourcePath, to.lexically_relative(project.projectRoot));
+    ASSERT_TRUE(io::WriteTextFileAtomic(to, "{").IsOk());
+    ASSERT_TRUE(assets.Refresh().IsOk());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const std::array associated{targets.front().assetId};
+    EXPECT_TRUE(assets.ReadLightingBakeTargets(sourceScene, associated).IsErr());
+    EXPECT_TRUE(assets
+                    .PrepareLightingBakeTargets(sourceScene, authors,
+                                                resource::asset_kind_ids::kReflectionProbe,
+                                                associated)
+                    .IsErr());
+}
+
 TEST_F(ReflectionPublicationTest,
        SaveAsRebindsWritableTargetsWithoutChangingTheOriginalScenePackage) {
     auto reflection = editor_framework::ReflectionContext::Create().Unwrap();

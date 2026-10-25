@@ -543,6 +543,13 @@ background WriteSession for recipes, sidecars, cubes and index. The operation's 
 must prove committed artifacts and their runtime adoption revision before one `Bake Lighting`
 association edit; existing registration alone is not completion. Catalog failure becomes Failed,
 retains the complete preview and files already committed, and requires an explicit retry.
+Target discovery uses adopted recipe ownership, current authored associations and the current
+Scene's lighting directory, not a strict parse of every recipe in the project. It reconciles
+committed recipes and sidecar identities on disk even when catalog adoption failed, so an explicit
+Bake retry keeps the same AssetId and path without a separate Refresh. Selected recipes still
+require valid schema, ownership and sidecar identity; WriteSession rechecks concurrent changes.
+An unrelated damaged recipe retains its catalog-row diagnostic without blocking this Scene.
+Reference scanning remains fail-closed when a damaged recipe's references cannot be established.
 Association waits for any newly started Inspector gesture, retaining the receipt and Saving state;
 freshness is checked again after the gesture. An update requiring no reference edit can complete
 without waiting for an unrelated gesture. Cancellation or changed inputs cannot attach old results.
