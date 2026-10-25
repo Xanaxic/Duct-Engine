@@ -29,6 +29,7 @@ struct Pass {
 struct GpuFrame {
     double startMs = 0, durationMs = 0, unattributedMs = 0;
     bool calibrated = false, truncated = false;
+    std::uint32_t passLimit = 0;
     std::vector<Pass> passes{};
 };
 struct CpuScope {
@@ -45,6 +46,7 @@ struct Frame {
     std::optional<GpuFrame> gpu{};
     std::vector<CpuScope> scopes{};
     bool cpuTruncated = false;
+    std::uint32_t cpuScopeLimit = 0;
     bool cpuReady = false;
     // Absolute bounds, derived once when the model copies scope records (including cross-frame
     // scopes).
@@ -86,6 +88,7 @@ struct Stats {
     Row unattributed;
     std::array<Row, 2> owners;
     bool truncated = false;
+    std::uint32_t minPassLimit = 0, maxPassLimit = 0;
     std::size_t ownerFrameCount = 0;
 };
 struct Overlay {
@@ -163,6 +166,7 @@ struct Model {
     std::array<std::vector<EventId>, 3> frameInstances;
     std::vector<CpuTrack> cpuTracks;
     bool cpuTruncated = false;
+    std::uint32_t cpuScopeLimit = 0;
     std::map<std::string, std::string> passDisplayNames;
 };
 struct Geometry {

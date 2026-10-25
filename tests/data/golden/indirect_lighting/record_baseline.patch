@@ -1,0 +1,43 @@
+--- a/tests/integration/rendering/test_forward_transparency.cpp
++++ b/tests/integration/rendering/test_forward_transparency.cpp
+@@ -0,0 +1 @@
++#include <fstream>
+@@ -3969,9 +3970,3 @@
+-TEST_F(ForwardLocalReflections, GlobalOnlyMatchesRetainedBaselineShaderPackages) {
+-    const auto baseline = duct::tests::rendering::detail::ReadEnvironmentVariable(
+-        "DUCT_INDIRECT_BASELINE_SHADER_ROOT");
+-    ASSERT_TRUE(baseline.IsOk());
+-    if (!baseline.Unwrap())
+-        GTEST_SKIP()
+-            << "Set DUCT_INDIRECT_BASELINE_SHADER_ROOT to the pre-change shader package root";
+-    ASSERT_TRUE(PrepareLocal(.5F, *baseline.Unwrap()).IsOk());
+-    auto before = Capture(duct::render::IndirectLightingView::Normal);
++TEST_F(ForwardLocalReflections, RecordGlobalOnlyBaseline) {
++    ASSERT_TRUE(PrepareLocal().IsOk());
++    auto image = Capture(duct::render::IndirectLightingView::Normal);
+@@ -3979 +3974 @@
+-    ASSERT_TRUE(before.IsOk());
++    ASSERT_TRUE(image.IsOk());
+@@ -3981,6 +3976,16 @@
+-    EXPECT_EQ(before.Unwrap().pixels, repeat.Unwrap().pixels);
+-    ASSERT_TRUE(scene_->Shutdown().IsOk());
+-    ASSERT_TRUE(PrepareLocal().IsOk());
+-    auto after = Capture(duct::render::IndirectLightingView::Normal);
+-    ASSERT_TRUE(after.IsOk()) << after.GetError().Message();
+-    EXPECT_EQ(before.Unwrap().pixels, after.Unwrap().pixels);
++    EXPECT_EQ(image.Unwrap().pixels, repeat.Unwrap().pixels);
++    ASSERT_EQ(image.Unwrap().width, 128U);
++    ASSERT_EQ(image.Unwrap().height, 128U);
++    const auto output = std::filesystem::path(
++        "D:/Projects/Duct-Engine/build/verification/r3-indirect-lighting/r3b/review-fixes/cpu-retirement") /
++#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
++        "baseline-d3d12.rgba8";
++#else
++        "baseline-vulkan.rgba8";
++#endif
++    std::ofstream file(output, std::ios::binary);
++    ASSERT_TRUE(file.is_open());
++    const auto& bytes = image.Unwrap().pixels;
++    file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
++    file.close();
++    ASSERT_FALSE(file.fail());

@@ -3,7 +3,6 @@
 #include "editor_lighting_bake_inputs.h"
 #include "editor_project_assets.h"
 #include "engine/application/frame_timing.h"
-#include "engine/jobs/job_system.h"
 #include "engine/rendering/render_runtime/hdr_cube_capture.h"
 
 #include <functional>
@@ -84,12 +83,11 @@ struct LightingBakeStatus {
 };
 
 // Product-layer owner of reflection capture, refinement and whole-preview publication.
-// Close before the document, renderer, assets, jobs and GPU runtime.
+// Close before the document, renderer, assets and GPU runtime.
 class LightingBake final {
   public:
     LightingBake(resource::Registry& resources, const resource::AssetRegistry& assets,
-                 jobs::JobSystem& jobs, gpu_runtime::Runtime& gpu,
-                 render_runtime::Instance& renderer,
+                 gpu_runtime::Runtime& gpu, render_runtime::Instance& renderer,
                  DocumentController* documentResources = nullptr);
     ~LightingBake();
     LightingBake(const LightingBake&) = delete;
@@ -103,7 +101,7 @@ class LightingBake final {
         -> Result<void>;
     // Active request-to-publication interval, independent of intermediate capture/preview phases.
     [[nodiscard]] auto BakeStartedNs() const noexcept -> std::optional<std::uint64_t>;
-    [[nodiscard]] auto InitializeEncoding(const shader::Library& shaders) -> Result<void>;
+    [[nodiscard]] auto InitializeShaders(const shader::Library& shaders) -> Result<void>;
     [[nodiscard]] auto AppendEncoding(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken rollback) -> Result<void>;
     void Bake() noexcept;

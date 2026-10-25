@@ -1,7 +1,6 @@
 #pragma once
 
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
-#include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 
 #include <functional>
@@ -21,22 +20,20 @@ struct CubeCaptureSchedule {
     std::uint32_t viewsPerFrame = 1;
     bool captureIrradiance = false;
     std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume;
-    // Streaming consumers take ownership as soon as all six faces retire. They must finish
-    // their jobs before Shutdown. Without a consumer, TakeCubes retains its existing contract.
-    std::function<Result<void>(std::size_t, render_assets::CubeRadiance)> completedCube;
-    // GPU consumer records each face's copy/processing in this graph. It owns scratch images
-    // through capture retirement. Mutually exclusive with completedCube / TakeCubes.
+    // Consumer records each face's copy/processing in this graph and owns scratch images
+    // through capture retirement. Create requires a consumer.
     std::function<Result<void>(frame_graph::Graph&, rhi::FrameResourceContext,
                                rhi::GpuRetirementToken, std::size_t, std::uint32_t,
                                frame_graph::ResourceHandle)>
         gpuFace;
-    // Owner-thread backpressure while a previous streaming batch is being convolved.
+    // Consumer-defined owner-thread backpressure for scratch slot reuse.
     std::function<bool()> readyForBatch;
 };
 
 // Owner-thread service. The caller owns the frozen world through Shutdown, includes NextViews in
-// its ordinary runtime frame, appends readback after BuildFrameGraph, and calls FinishFrame on
-// every submitted/aborted frame. CPU filtering never touches this service or the RHI.
+// its ordinary runtime frame, appends consumer commands after BuildFrameGraph, and calls
+// FinishFrame on every submitted/aborted frame. The frozen world remains attached until all
+// submissions retire.
 #if defined(_MSC_VER)
 #pragma warning(push)
 #pragma warning(disable : 4324) // owner embeds an aligned projection matrix
@@ -56,8 +53,8 @@ class HdrCubeCapture final {
     [[nodiscard]] auto NextViews(bool* waitingForBatch = nullptr) const
         -> Result<std::vector<CubeCaptureView>>;
     [[nodiscard]] auto FaceSize() const noexcept -> std::uint32_t { return size_; }
-    // The frame owner supplies its pre-batch rollback proof before any readback allocation.
-    [[nodiscard]] auto AppendReadback(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
+    // The frame owner supplies its pre-batch rollback proof before recording consumer commands.
+    [[nodiscard]] auto AppendCommands(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken unsubmittedRetirementToken)
         -> Result<void>;
     [[nodiscard]] auto FinishFrame(std::optional<rhi::GpuRetirementToken> submitted)
@@ -70,26 +67,22 @@ class HdrCubeCapture final {
         return static_cast<std::uint32_t>(completed_ / 6);
     }
     [[nodiscard]] auto IsRetired() const noexcept -> bool;
-    // Reflection prefiltering prepares the complete probe set together before dispatching faces.
-    [[nodiscard]] auto TakeCubes() -> std::optional<std::vector<render_assets::CubeRadiance>>;
     // Outside an active renderer frame, before destroying the renderer/GPU runtime. Waits only
     // submitted capture frame slots; ordinary Cancel/Poll never waits.
     [[nodiscard]] auto Shutdown() -> Result<void>;
 
   private:
-    struct Readback;
+    struct PendingFace;
     gpu_runtime::Runtime& gpu_;
     Instance& renderer_;
     render::WorldId world_{};
     render::OutputId prefix_;
     std::vector<math::float3> positions_;
-    std::vector<render_assets::CubeRadiance> cubes_;
-    std::vector<std::shared_ptr<Readback>> pending_;
-    std::vector<std::shared_ptr<Readback>> planned_;
-    std::vector<std::uint8_t> completedFaces_;
+    std::vector<std::shared_ptr<PendingFace>> pending_;
+    std::vector<std::shared_ptr<PendingFace>> planned_;
     CubeCaptureSchedule schedule_;
     [[nodiscard]] auto MakeView(std::size_t index) const -> Result<CubeCaptureView>;
-    [[nodiscard]] auto AppendViewReadback(frame_graph::Graph& graph,
+    [[nodiscard]] auto AppendViewCommands(frame_graph::Graph& graph,
                                           rhi::FrameResourceContext frame,
                                           rhi::GpuRetirementToken rollback,
                                           const CubeCaptureView& view, std::size_t index)

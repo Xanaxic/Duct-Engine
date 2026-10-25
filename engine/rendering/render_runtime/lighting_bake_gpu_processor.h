@@ -3,7 +3,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
-#include "engine/rendering/render_assets/environment/irradiance_probe_convolution.h"
+#include "engine/rendering/render_assets/environment/irradiance_probe_relocation.h"
 
 #include <array>
 #include <memory>

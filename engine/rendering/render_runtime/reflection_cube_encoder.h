@@ -23,7 +23,7 @@ struct GpuReflectionProbe {
     std::span<const rhi::TextureHandle> images;
 };
 
-// Owner-thread final-publication encoder. Start runs outside a frame; AppendCommands joins the
+// Owner-thread final-publication encoder. StartGpu runs outside a frame; AppendCommands joins the
 // ordinary frame graph. FinishFrame is mandatory for both submitted and aborted frames. Poll
 // never waits; Shutdown is outside a frame and precedes destruction of the GPU runtime.
 // Output scratch and tickets fit the shared readback budget. Full occupancy defers recording;
@@ -36,8 +36,6 @@ class ReflectionCubeEncoder final {
     auto operator=(const ReflectionCubeEncoder&) -> ReflectionCubeEncoder& = delete;
     [[nodiscard]] static auto Create(gpu_runtime::Runtime& gpu, const shader::Package& package)
         -> Result<std::unique_ptr<ReflectionCubeEncoder>>;
-    [[nodiscard]] auto Start(std::span<const resource::ReflectionProbeData> sources)
-        -> Result<void>;
     [[nodiscard]] auto StartGpu(std::span<const GpuReflectionProbe> sources) -> Result<void>;
     [[nodiscard]] auto AppendCommands(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken rollback) -> Result<void>;
@@ -64,7 +62,6 @@ class ReflectionCubeEncoder final {
         rhi::BindGroupHandle group{};
         std::uint32_t extent = 0;
         std::size_t probe = 0, byteOffset = 0;
-        bool owned = true;
     };
     struct BlockRange {
         std::size_t image = 0;

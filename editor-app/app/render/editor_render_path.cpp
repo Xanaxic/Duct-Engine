@@ -1406,7 +1406,7 @@ auto EditorRenderPath::BuildFrameGraph(app::RenderPathFrameContext& context) -> 
                                          "Lighting capture requires a bound frame resource and "
                                          "pre-batch rollback token",
                                          ErrorSubsystem::Editor);
-            auto appended = capture->AppendReadback(context.frameGraph, *sceneFrameResource,
+            auto appended = capture->AppendCommands(context.frameGraph, *sceneFrameResource,
                                                     *context.unsubmittedRetirementToken);
             if (appended.IsErr()) {
                 auto error = std::move(appended).TakeError();

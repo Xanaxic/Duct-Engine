@@ -139,8 +139,12 @@ is extent/count; Dmax equals 1.5 times that cell diagonal. The loader validates
 header lengths, grid and atlas sizes before copying payload, then finite FP16 values, binary
 validity, energy alpha and geometry channels in [0,1]. v1/v2 and other unsupported versions require
 regeneration, without migration. Immutable
-`IrradianceVolumeData` follows the existing shared baked-data ownership model; registration
-and the default LoadQueue loader are present. GPU residency uploads all three textures in one
+`IrradianceVolumeData` shares one immutable `IrradianceVolumeContent`: its description owns the
+atlases, and `contentIdentity` caches SHA-256 of the canonical DIRV bytes. The validated loader and
+GPU export create this version once. Resource registration, Editor snapshots and publication workers
+share it through `GetData()`; input comparison neither copies atlas vectors nor serializes them again.
+The writer and identity use the same metadata encoding; identity streams the three payload spans
+without a payload-sized temporary. Registration and the default LoadQueue loader are present. GPU residency uploads all three textures in one
 transaction; GI publication uses the same lighting package and adoption path as reflection data.
 
 当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv`、`.ductreflection`、`.ductirradiance` 是已实现的 dev/runtime resource formats；

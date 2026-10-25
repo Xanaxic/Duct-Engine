@@ -319,8 +319,11 @@ spans, valid until the next loop boundary. Application owns the core recorder an
 native monotonic clock; job workers are drained before recorder destruction. A boundary seals
 finished scopes under the same short lock as scope completion. Cross-frame scopes belong to their
 ending frame, with original begin time and thread-local depth retained. Each thread has two
-preallocated 256-record buffers; overflow counts dropped completions without corrupting direct-child
-exclusive accounting. Missing/disabled capture returns nullopt; buffer allocation failure logs the
+preallocated 1024-record buffers; overflow counts dropped completions without corrupting direct-child
+exclusive accounting. CpuScopeFrameTiming carries the captured per-thread scope limit; completed
+GpuFrameTiming carries its original slot pass limit (ordinary 64, detailed recording 1024).
+Profiler truncation tooltips consume these captured limits, including mixed-limit ranges.
+Missing/disabled capture returns nullopt; buffer allocation failure logs the
 original error and leaves CPU scope capture unavailable while ordinary rendering continues.
 `SetCpuScopeRecordingEnabled` takes effect at the next boundary. The editor requests it for the
 Profiler page or Stats Overlay; history and frozen snapshots remain in the editor model.

@@ -71,10 +71,6 @@ auto ReflectionCubeEncoder::Create(gpu_runtime::Runtime& gpu, const shader::Pack
     return Result<std::unique_ptr<ReflectionCubeEncoder>>::Ok(std::move(result));
 }
 
-auto ReflectionCubeEncoder::Start(std::span<const resource::ReflectionProbeData> sources)
-    -> Result<void> {
-    return StartSources(sources, {});
-}
 auto ReflectionCubeEncoder::StartGpu(std::span<const GpuReflectionProbe> sources) -> Result<void> {
     std::vector<resource::ReflectionProbeData> metadata;
     std::vector<rhi::TextureHandle> images;
@@ -119,8 +115,6 @@ auto ReflectionCubeEncoder::StartSources(std::span<const resource::ReflectionPro
                                  ErrorSubsystem::Rendering);
     std::uint64_t totalBytes = 0;
     for (const auto& source : sources) {
-        if (gpuImages.empty())
-            DUCT_TRY(resource::ValidateReflectionProbe(*source));
         if (source->format != resource::TextureFormat::R16G16B16A16_SFloat)
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Reflection encoder requires FP16 input",
@@ -154,11 +148,6 @@ auto ReflectionCubeEncoder::StartSources(std::span<const resource::ReflectionPro
                                                          rhi::BufferUsage::TransferSrc,
                                                 .memoryUsage = rhi::MemoryUsage::GpuOnly,
                                                 .debugName = "reflection_bc6h_blocks"}));
-    std::optional<gpu_runtime::UploadBatch> upload;
-    if (gpuImages.empty()) {
-        DUCT_TRY_ASSIGN(auto opened, gpu_.BeginUploadBatch("reflection_encoding_input"));
-        upload.emplace(std::move(opened));
-    }
     std::size_t gpuIndex = 0;
     for (const auto& source : sources_) {
         auto& output = assembling_.emplace_back();
@@ -174,36 +163,15 @@ auto ReflectionCubeEncoder::StartSources(std::span<const resource::ReflectionPro
         output.sourceSceneRevision = source->sourceSceneRevision;
         output.sourceAssets = source->sourceAssets;
         output.format = resource::TextureFormat::BC6H_UFloat;
-        std::size_t offset = 0;
         for (std::uint32_t face = 0; face < 6; ++face)
             for (std::uint32_t mip = 0; mip < source->mipLevels; ++mip) {
                 const auto extent = std::max(1U, source->size >> mip);
-                const auto bytes = static_cast<std::size_t>(extent) * extent * 8;
                 auto& image = images_.emplace_back();
                 image.extent = extent;
                 image.probe = assembling_.size() - 1;
                 image.byteOffset = output.pixels.size();
                 output.pixels.resize(output.pixels.size() + BlockCount(extent) * kBlockBytes);
-                if (!gpuImages.empty()) {
-                    image.texture = gpuImages[gpuIndex++];
-                    image.owned = false;
-                } else {
-                    DUCT_TRY_ASSIGN(image.texture,
-                                    gpu_.CreateTexture({.width = extent,
-                                                        .height = extent,
-                                                        .format = rhi::Format::R16G16B16A16_SFloat,
-                                                        .usage = rhi::TextureUsage::Sampled |
-                                                                 rhi::TextureUsage::TransferDst,
-                                                        .debugName = "reflection_encoding_fp16"}));
-                    DUCT_TRY(gpu_.QueueUpload(
-                        *upload, {.dst = image.texture,
-                                  .width = extent,
-                                  .height = extent,
-                                  .format = rhi::Format::R16G16B16A16_SFloat,
-                                  .data = std::span(source->pixels).subspan(offset, bytes),
-                                  .debugName = "reflection_encoding_fp16"}));
-                }
-                offset += bytes;
+                image.texture = gpuImages[gpuIndex++];
                 DUCT_TRY_ASSIGN(
                     image.group,
                     gpu_.AllocateBindGroup({.layout = groupLayout_,
@@ -222,11 +190,6 @@ auto ReflectionCubeEncoder::StartSources(std::span<const resource::ReflectionPro
                                         .image = {.texture = image.texture, .sampler = sampler_}}};
                 DUCT_TRY(gpu_.UpdateBindGroup(writes));
             }
-    }
-    if (upload) {
-        DUCT_TRY_ASSIGN(auto completed, gpu_.SubmitUploadBatch(*upload));
-        (void)completed;
-        return gpu_.ConsumeUploadBatch(*upload);
     }
     return Result<void>::Ok();
 }
@@ -292,8 +255,7 @@ auto ReflectionCubeEncoder::AppendCommands(frame_graph::Graph& graph,
             "Reflection encoding FP16", image.texture,
             {.width = image.extent,
              .height = image.extent,
-             .usage = image.owned ? rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst
-                                  : rhi::TextureUsage::Sampled,
+             .usage = rhi::TextureUsage::Sampled,
              .format = rhi::Format::R16G16B16A16_SFloat,
              .initialState = rhi::ResourceState::ShaderRead,
              .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
@@ -456,10 +418,6 @@ auto ReflectionCubeEncoder::Retire(rhi::GpuRetirementToken token) -> Result<void
         if (image.group.IsValid()) {
             DUCT_TRY(gpu_.RetireBindGroup(image.group, token));
             image.group.Reset();
-        }
-        if (image.owned && image.texture.IsValid()) {
-            DUCT_TRY(gpu_.RetireTexture(image.texture, token));
-            image.texture.Reset();
         }
     }
     images_.clear();

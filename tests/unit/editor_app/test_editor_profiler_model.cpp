@@ -287,9 +287,12 @@ TEST(EditorProfilerModel, TruncatedGpuIsNotACompleteOwnerLoadSample) {
     Add(model, 1);
     auto gpu = Gpu(2);
     gpu.truncated = true;
+    gpu.passLimit = 1024;
     model.Observe(Cpu(2), gpu, "Edit");
     const auto view = View(model);
     EXPECT_TRUE(view.stats.truncated);
+    EXPECT_EQ(view.stats.minPassLimit, 1024U);
+    EXPECT_EQ(view.stats.maxPassLimit, 1024U);
     EXPECT_EQ(view.stats.ownerFrameCount, 0U);
     EXPECT_EQ(view.rows.size(), 2U);
 }
@@ -648,4 +651,21 @@ TEST(EditorProfilerModel, GpuViewDefersCpuStatisticsUntilTabOrScopeSelectionNeed
     const auto& selected =
         model.Project({.selectedScope = editor::profiler::ScopeIdentity{"Stage", 0}}, "Vulkan");
     EXPECT_EQ(selected.cpuRows.size(), 1U);
+}
+
+TEST(EditorProfilerModel, TruncationKeepsTheCapturedLimitsAcrossOrdinaryAndDetailedFrames) {
+    ProfilerModel model;
+    Add(model, 1);
+    const std::array<profiler::ThreadScopes, 1> threads{{{0, {}, 1}}};
+    auto ordinary = Gpu(2), detailed = Gpu(3);
+    ordinary.truncated = detailed.truncated = true;
+    ordinary.passLimit = 64;
+    detailed.passLimit = 1024;
+    model.Observe(Cpu(2), ordinary, "Edit", app::CpuScopeFrameTiming{2, threads});
+    model.Observe(Cpu(3), detailed, "Edit", app::CpuScopeFrameTiming{3, threads});
+    const auto view = View(model);
+    EXPECT_EQ(view.stats.minPassLimit, 64U);
+    EXPECT_EQ(view.stats.maxPassLimit, 1024U);
+    EXPECT_TRUE(view.cpuTruncated);
+    EXPECT_EQ(view.cpuScopeLimit, profiler::kScopesPerThread);
 }

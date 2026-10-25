@@ -167,25 +167,15 @@ The result is a complete FP16 `EnvironmentResourceDesc`, returned only after eve
 cancellation or any job failure returns no publishable environment. HDR file decoding and BC6H
 encoding remain tooling responsibilities, not engine dependencies.
 
-## Single-probe irradiance convolution
+## Probe relocation from GPU statistics
 
-`environment/irradiance_probe_convolution.*` consumes one finite `CubeRadiance`; its alpha is
-signed radial distance in meters rather than opacity. The CPU kernel integrates RGB with exact
-cube-texel solid angles and cosine weights into a 6×6 octahedral irradiance interior: uniform
-radiance L produces E = pi*L. Backface classification uses the solid-angle fraction of negative
-alpha; strictly more than 25% is invalid. The 8×8 RGBA16F tile stores that validity in alpha,
-including valid black irradiance.
+`environment/irradiance_probe_relocation.*` defines `IrradianceProbeStatistics` and the CPU
+movement rule for GPU-reduced distance statistics. Strictly more than 25% backfacing moves toward
+the nearest back hit; otherwise a front hit closer than one quarter of the smallest cell spacing
+moves the probe away. Each offset component is clamped to ±0.45 of its own cell spacing.
+The bake owner recaptures at the moved offset and quantizes positions to FP16.
 
-For the first round, absolute distance is clamped to Dmax and normalized before computing its
-first and second moments. Solid-angle-weighted bilinear splats produce a 14×14 directional
-interior; squaring happens before angular filtering. The 16×16 RG16F distance tile and the
-irradiance tile copy folded octahedral borders, including corners. Later rounds skip distance
-work and let their caller retain the first-round atlas. The octahedral pack/unpack body lives
-in `engine/core/math/octahedral.inc`, used by `packing.h` and includable by GLSL/HLSL with explicit
-type/intrinsic macros.
-
-The kernel owns no job system or RHI state. Its caller schedules one probe in shared jobs and
-can discard the captured cube after the fixed-size tile result completes. Cancellation, invalid
-input, an uncovered distance direction or FP16 overflow returns an error, never a fabricated
-direction, partial tile or global-environment fallback. GI capture/round orchestration is not yet
-connected to this kernel.
+GI light/distance/sky integration and capture scanning belong to `LightingBakeGpuProcessor`, not
+a second CPU oracle in render-assets. Cube direction conventions and the real HDR environment
+importer's CPU GGX filtering remain here; `FilterCubeDirection` is private to `cube_prefilter.cpp`.
+The shared octahedral pack/unpack body remains in `engine/core/math/octahedral.inc`.

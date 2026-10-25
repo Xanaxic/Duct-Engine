@@ -273,8 +273,8 @@ Frames / Timeline 标题采用标准 PanelHeader 的 `PanelTitle`（12），Deta
   当前范围没有完整样本时用既有 `—`，不伪造零。
   CPU 页签末尾不设 `Unattributed`。
 - 默认按 `Avg` 降序。点击表头切换排序（同列再点切换升降序），排序列表头 TextPrimary 加 ▾/▴，其余 TextDisabled。
-- GPU truncated 时 `Unattributed` 行名称后显示 TagWarning `truncated`，悬停 tooltip 标题 `Pass limit reached (64)`。
-- CPU 当前范围内任一线程截断时，表头右侧范围摘要后紧跟 TagWarning `truncated`，tooltip 标题 `Scope limit reached (256)`。
+- GPU truncated 时 `Unattributed` 行名称后显示 TagWarning `truncated`，悬停 tooltip 标题 `Pass limit reached (<捕获时的 pass 上限>)`，普通帧为 64、详细 recording 为 1024；多帧范围显示实际最小到最大上限。
+- CPU 当前范围内任一线程截断时，表头右侧范围摘要后紧跟 TagWarning `truncated`，tooltip 标题 `Scope limit reached (<捕获时的每线程 scope 上限>)`，当前为 1024。
 
 ### 5.5 右侧栏：Details
 

@@ -975,10 +975,10 @@ auto DomainSession::EnsureLighting(app::EngineContext& engine, render_runtime::I
                                            .drawSkybox = fallback->drawSkybox}}
                                      : std::nullopt;
     if (!impl_->lighting) {
-        impl_->lighting = std::make_unique<LightingBake>(*impl_->resources, *impl_->assets,
-                                                         *engine.jobSystem, *engine.gpuRuntime,
-                                                         renderer, &impl_->documentController);
-        DUCT_TRY(impl_->lighting->InitializeEncoding(shaders));
+        impl_->lighting =
+            std::make_unique<LightingBake>(*impl_->resources, *impl_->assets, *engine.gpuRuntime,
+                                           renderer, &impl_->documentController);
+        DUCT_TRY(impl_->lighting->InitializeShaders(shaders));
         AdvanceLighting();
     }
     return Result<void>::Ok();

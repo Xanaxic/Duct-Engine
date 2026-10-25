@@ -238,24 +238,22 @@ requests 90-degree Capture outputs through the same Forward provider, and append
 FrameGraph copy of this frame's RGBA16F SceneColor before tonemap. Local reflections and overlays
 are excluded by `captureReflectionRadiance`; viewport background visibility is not baked UI.
 Cube face/row orientation is shared with `render_assets::CubeRadiance`.
-Clear/sky-only faces with no visible meshes are valid capture input; readback still rejects
+Clear/sky-only faces with no visible meshes are valid capture input; admission still rejects
 failed outputs and any skipped source resources. The ordinary OutputContent completeness
 classification is unchanged.
 
-After graph construction call AppendReadback with the frame owner's completed pre-batch rollback
-token; the service retains that proof before allocating the readback buffer. After every submit/
-abort call FinishFrame with the actual GPU token or nullopt. An aborted, unsubmitted copy retires
-its buffer with the retained proof after the RHI batch is aborted, without requesting device-wide
-completion or waiting for unrelated frames. Submitted copies always use their actual submission
-token. Poll maps only retired buffers through GPU Runtime readback tickets.
+Create requires a `gpuFace` consumer. After graph construction, AppendCommands passes each
+this-graph SceneColor to that consumer with the frame owner's completed pre-batch rollback token.
+After every submit/abort, FinishFrame receives the actual GPU token or nullopt. Unsubmitted faces
+are removed after the RHI batch abort; submitted faces retain their frozen world until retirement.
+Poll advances completion only from retired submissions; capture owns no readback tickets or CPU pixels.
 NextViews is the sole capture request API and supports a fixed per-frame view budget (reflection
-defaults to one). The explicit CPU TakeCubes and streaming completedCube entry points retain their
-contracts. The default product Bake instead supplies gpuFace: each source is copied into an owned,
-three-slot batch pool before its graph expires. Each slot owns capture scratch and a fixed statistics
-buffer and is reusable only after its own submission retires. Processing follows the last face in
-the same graph; partial faces do not wait for CPU polling. readyForBatch admits work whenever a
-slot is available, independently of CPU statistics consumption. Complete relocation iterations,
-bounce rounds and stage transitions drain all results and handle errors before adopting output.
+defaults to one). The product consumer copies each source into an owned three-slot batch pool
+before its graph expires. Each slot owns capture scratch and a fixed statistics buffer and is
+reusable only after its own submission retires. Processing follows the last face in the same graph;
+partial faces do not wait for CPU polling. readyForBatch admits work whenever a slot is available,
+independently of CPU statistics consumption. Complete relocation iterations, bounce rounds and
+stage transitions drain all results and handle errors before adopting output.
 Cancel stops new views but retains submitted work; Shutdown drains those frame slots before
 DetachWorld and before the frozen world, runtime or device is destroyed. Untrackable submission
 must be reported separately and follows the RHI terminal-safety independent-idle teardown contract.
@@ -274,7 +272,11 @@ information. The CPU applies the existing relocation rule and FP16 position quan
 reuses operation/resolution-specific scratch and coefficient tables and shares one shader/pipeline
 program across its processors. Final program destruction occurs outside an active native frame;
 submitted resources retire with their own actual submission tokens. Failures remain explicit;
-no automatic CPU processing fallback is used.
+no automatic CPU processing fallback is used. LightingBake explicitly initializes and owns its
+processing and encoding packages from the product shader library; Instance does not retain a copy
+of that library or expose a generic shader lookup service. The processor's named kernel operations,
+tile counts and result offsets share `shaders/common/lighting_bake_constants.inc` with HLSL. Its
+64-byte parameter POD has size, alignment and every member offset checked at compile time.
 
 IrradianceBakeGpuVolume owns a complete-round atlas set and a padded GPU mirror buffer. A new round
 clones the mirror on GPU, avoiding a copy-source transition of images concurrently sampled by
@@ -295,7 +297,7 @@ explicitly exports CopySrc as its next owner state. Empty Compute passes are not
 Partial CPU descriptors are never registered. ReflectionBakeGpuImages similarly owns complete
 filtered face/mip images and streams whole FP16 preview tiers. GPU owners retain submitted users
 and release their resources through FinishFrame, Poll and Shutdown.
-Capture, processor, atlas exports and encoder complete retired tickets through GPU Runtime's
+Processor, atlas exports and encoder complete retired tickets through GPU Runtime's
 FinishReadback protocol. Native read failure consumes and clears the ticket before propagation;
 one-shot buffers retire first, reusable statistics buffers remain owned by their batch. Domain
 validation runs only after this terminal bookkeeping, so failed data cannot strand a consumed ticket.
@@ -319,9 +321,8 @@ in `shaders/render_runtime/gpu_real_time_bc6h.LICENSE`, following the colocated 
 license convention used by `extern/imguizmo/LICENSE` and the engine fonts.
 Upstream: https://github.com/knarkowicz/GPURealTimeBC6H/tree/0416fd30fd85e29d3ae673dee2cb9d0d09a36f61.
 
-Start receives immutable final FP16 descriptions outside a renderer frame, uploads through GPU
-Runtime's batch and retains the source owners. StartGpu instead borrows validated RGBA16F 2D
-face/mip images through retirement, without CPU pixels or an upload; default Bake uses this entry.
+StartGpu borrows validated RGBA16F 2D face/mip images and immutable metadata through retirement,
+without CPU pixels or an input upload.
 The encoder never retires borrowed images. AppendCommands records bounded block ranges into
 scratch storage no larger than the shared readback capacity, using the queue's currently free
 bytes for each ticket. Full occupancy defers recording. A range may split one face/mip; completed

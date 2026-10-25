@@ -173,6 +173,7 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
             completed.status = GpuTimingStatus::Ready;
             completed.frameSerial = slot.serial;
             completed.truncated = slot.truncated;
+            completed.passLimit = slot.passLimit;
             const auto frameTicks =
                 rhi::TimestampDeltaTicks(ticks_[0], ticks_[count - 1], limits.timestampValidBits);
             completed.frameGpuNs = static_cast<double>(frameTicks) * limits.timestampPeriodNs;
@@ -216,6 +217,7 @@ auto GpuFrameTimer::BeginFrame(rhi::FrameResourceContext frame, rhi::CommandList
     }
     slot.clock = calibration.IsOk() ? std::optional{calibration.Unwrap()} : std::nullopt;
     slot.serial = frame.frameSerial;
+    slot.passLimit = passLimit;
     slot.passes.clear();
     slot.truncated = false;
     slot.recorded = false;

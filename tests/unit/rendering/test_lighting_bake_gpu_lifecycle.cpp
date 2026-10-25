@@ -350,12 +350,11 @@ TEST_F(LightingGpuCompletion, ReflectionImagesAndEncoderCloseNativeReadFailures)
     auto encoding = render_runtime::ReflectionCubeEncoder::Create(*gpu, package.Unwrap());
     ASSERT_TRUE(encoding.IsOk());
     auto encoder = std::move(encoding).Unwrap();
-    auto desc = std::make_shared<resource::ReflectionProbeResourceDesc>(ReflectionMetadata());
-    desc->size = 4;
-    desc->mipLevels = 3;
-    desc->pixels.resize(6 * (16 + 4 + 1) * 8);
-    const std::array<resource::ReflectionProbeData, 1> sources{desc};
-    ASSERT_TRUE(encoder->Start(sources).IsOk());
+    auto encodingImages = render_runtime::ReflectionBakeGpuImages::Create(*gpu, metadata, 4, 1);
+    ASSERT_TRUE(encodingImages.IsOk());
+    auto sourceImages = std::move(encodingImages).Unwrap();
+    const auto sources = sourceImages->Sources(0);
+    ASSERT_TRUE(encoder->StartGpu(sources).IsOk());
     frame.frameSerial = 2;
     frame.frameSlot = 1;
     frame_graph::Graph encodingGraph;
@@ -370,10 +369,11 @@ TEST_F(LightingGpuCompletion, ReflectionImagesAndEncoderCloseNativeReadFailures)
     encoder->Cancel();
     ASSERT_TRUE(encoder->Poll().IsOk());
     EXPECT_TRUE(encoder->IsRetired());
-    ASSERT_TRUE(encoder->Start(sources).IsOk());
+    ASSERT_TRUE(encoder->StartGpu(sources).IsOk());
     encoder->Cancel();
     ASSERT_TRUE(encoder->Poll().IsOk());
     ASSERT_TRUE(encoder->Shutdown().IsOk());
+    ASSERT_TRUE(sourceImages->Shutdown().IsOk());
 }
 
 TEST_F(LightingGpuCompletion, PartialCubeAbortRetainsSubmittedFrameForShutdownWait) {

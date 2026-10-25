@@ -26,6 +26,7 @@ struct GpuFrameTiming {
     std::vector<GpuPassTiming> passes;
     double unattributedGpuNs = 0.0;
     bool truncated = false;
+    std::uint32_t passLimit = 0;
     std::optional<std::uint64_t> gpuStartCpuNs;
 };
 

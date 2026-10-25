@@ -478,24 +478,34 @@ auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial) -> Res
     std::optional<render_residency::UploadTransaction> transaction;
     for (const auto& settings : frameSettings_->views) {
         DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
-        const auto& preview = published.get().scene.reflectionPreview;
-        const bool uploadIrradiance = settings.irradianceVolume && !settings.irradianceVolume->gpu;
-        if ((!preview || preview->empty()) && !uploadIrradiance)
+        const auto& scene = published.get().scene;
+        const auto* irradiance =
+            settings.captureReflectionRadiance && settings.irradianceVolume
+                ? settings.irradianceVolume.get()
+                : (scene.irradianceVolume ? &*scene.irradianceVolume : nullptr);
+        const auto* cpu =
+            irradiance && settings.irradianceVolume && *irradiance == *settings.irradianceVolume
+                ? std::get_if<resource::Handle<resource::IrradianceVolumeResource>>(irradiance)
+                : nullptr;
+        const bool uploadReflections = scene.reflectionPreview && !scene.reflectionProbes.empty();
+        if (!uploadReflections && !cpu)
             continue;
         if (!transaction) {
             DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
             transaction.emplace(std::move(opened));
         }
         auto queued = [&]() -> Result<void> {
-            if (uploadIrradiance) {
-                const auto handle = settings.irradianceVolume->resource;
+            if (cpu) {
+                const auto handle = *cpu;
                 DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(handle));
                 DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
                                                    handle, source.get(), &*transaction));
                 (void)resident;
             }
-            if (preview)
-                for (const auto& probe : *preview) {
+            if (uploadReflections)
+                for (const auto& probe : scene.reflectionProbes) {
+                    if (probe.status != scene_renderer::ReflectionProbeStatus::Ready)
+                        continue;
                     DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(probe.resource));
                     DUCT_TRY_ASSIGN(auto resident,
                                     residency_->GetOrUploadReflectionProbe(
@@ -587,17 +597,18 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.irradianceData = {};
         view.gpuIrradiance.reset();
         if (shaded && volume) {
-            if (volume->gpu) {
-                if (!volume->resource.IsNull() ||
-                    std::ranges::any_of(volume->gpu->images, [](const auto& image) {
+            if (const auto* gpu =
+                    std::get_if<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(
+                        volume)) {
+                if (!*gpu || std::ranges::any_of((*gpu)->images, [](const auto& image) {
                         return !image.texture.IsValid() || !image.sampler.IsValid();
                     }))
                     return Result<void>::Err(
                         ErrorCode::InvalidData,
                         "Irradiance view must select one complete resource or GPU source",
                         ErrorSubsystem::Rendering);
-                const auto& source = *volume->gpu;
-                view.gpuIrradiance = volume->gpu;
+                const auto& source = **gpu;
+                view.gpuIrradiance = *gpu;
                 view.irradianceEnergy = source.images[0];
                 view.irradianceGeometry = source.images[1];
                 view.irradianceData = source.images[2];
@@ -608,9 +619,11 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                     view.irradianceProbePreviewCount =
                         static_cast<std::uint32_t>(source.grid.ProbeCount());
             } else {
-                DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(volume->resource));
+                const auto handle =
+                    std::get<resource::Handle<resource::IrradianceVolumeResource>>(*volume);
+                DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(handle));
                 DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
-                                                   volume->resource, source.get(), &upload));
+                                                   handle, source.get(), &upload));
                 const auto& record = resident.get();
                 view.irradianceEnergy = {.texture = record.irradiance.texture,
                                          .sampler = record.irradiance.sampler};

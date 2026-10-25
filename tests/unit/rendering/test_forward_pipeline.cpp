@@ -32,8 +32,10 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
@@ -105,7 +107,8 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
 
 [[nodiscard]] auto CaptureForwardTestFrame(
     duct::scene_renderer::RenderSceneSource& source,
-    std::shared_ptr<const std::vector<duct::scene_renderer::RenderReflectionProbe>> preview = {})
+    std::shared_ptr<const std::vector<duct::scene_renderer::RenderReflectionProbe>> preview = {},
+    std::shared_ptr<const duct::scene_renderer::RenderIrradianceVolume> irradiance = {})
     -> duct::Result<void> {
     return source.Capture({duct::scene_renderer::RenderSceneCaptureRequest{
         .serial = kForwardTestSerial,
@@ -115,6 +118,7 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
         .extent = duct::render::Extent2D{.width = 1280, .height = 720},
         .camera = duct::scene_renderer::EcsCameraRequest{},
         .reflectionPreview = std::move(preview),
+        .irradiancePreview = std::move(irradiance),
     }});
 }
 
@@ -683,11 +687,16 @@ class ForwardProductTest : public ::testing::Test {
 
 TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingResidentSnapshot) {
     using namespace duct;
+    auto limits = device.GetFeatureProfile().limits;
+    limits.maxFragmentSamplers = limits.maxFragmentSampledImages = 24;
+    device.SetDeviceLimits(limits);
     ASSERT_NO_FATAL_FAILURE(Prepare());
     ASSERT_NO_FATAL_FAILURE(End());
-    const auto makePreview = [&](const char* path, std::uint64_t identity) {
-        resource::ReflectionProbeResourceDesc desc{
-            .probeId = {0x7a21, identity}, .size = 1, .mipLevels = 1};
+    const auto author = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::ReflectionProbe>(author).IsOk());
+    const auto authorId = *scene.GetSceneId(author);
+    const auto makePreview = [&](const char* path) {
+        resource::ReflectionProbeResourceDesc desc{.probeId = authorId, .size = 1, .mipLevels = 1};
         desc.pixels.resize(6 * 8);
         auto handle = resources.RegisterLoaded(path, resource::ReflectionProbeResource{desc});
         EXPECT_TRUE(handle.IsOk());
@@ -699,15 +708,15 @@ TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingR
                                 .resource = handle.Unwrap()});
         return preview;
     };
-    const auto retained = makePreview("/upload/complete", 1);
+    const auto retained = makePreview("/upload/complete");
     ASSERT_TRUE(CaptureForwardTestFrame(*source, retained).IsOk());
-    ASSERT_TRUE(ExtractPublishedFrame(*pipeline).IsOk());
+    const auto initial = ExtractPublishedFrame(*pipeline);
+    ASSERT_TRUE(initial.IsOk()) << FormatError(initial.GetError());
     gpu->CollectRetired();
     const auto baseline = gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount;
     for (int failure = 0; failure < 3; ++failure) {
         SCOPED_TRACE(failure);
-        const auto replacement =
-            makePreview(("/upload/stage" + std::to_string(failure)).c_str(), 2 + failure);
+        const auto replacement = makePreview(("/upload/stage" + std::to_string(failure)).c_str());
         ASSERT_TRUE(CaptureForwardTestFrame(*source, replacement).IsOk());
         device.SetFailNextCreateTexture(failure == 0);
         device.SetFailNextCreateBuffer(failure == 1);
@@ -734,10 +743,12 @@ TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot
     using namespace duct;
     ASSERT_NO_FATAL_FAILURE(Prepare());
     ASSERT_NO_FATAL_FAILURE(End());
+    const auto author = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(author).IsOk());
+    const auto authorId = *scene.GetSceneId(author);
     const auto makeVolume = [&](int identity) {
         auto data = tests::MakeUniformIrradianceVolume(
-            {0x9152, static_cast<std::uint64_t>(identity)},
-            resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap());
+            authorId, resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap());
         const auto handle =
             resources.RegisterLoaded("/gi-upload/" + std::to_string(identity),
                                      resource::IrradianceVolumeResource{std::move(data)});
@@ -749,14 +760,14 @@ TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot
     const auto extract = [&](const auto& volume) {
         return ExtractPublishedFrame(*pipeline, {}, render::IndirectLightingView::Normal, volume);
     };
-    ASSERT_TRUE(CaptureForwardTestFrame(*source).IsOk());
+    ASSERT_TRUE(CaptureForwardTestFrame(*source, {}, retained).IsOk());
     ASSERT_TRUE(extract(retained).IsOk());
     gpu->CollectRetired();
     const auto baseline = gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount;
     for (int failure = 0; failure < 3; ++failure) {
         SCOPED_TRACE(failure);
         const auto replacement = makeVolume(failure + 2);
-        ASSERT_TRUE(CaptureForwardTestFrame(*source).IsOk());
+        ASSERT_TRUE(CaptureForwardTestFrame(*source, {}, replacement).IsOk());
         device.SetFailNextCreateTexture(failure == 0);
         device.SetFailNextCreateBuffer(failure == 1);
         device.SetFailNextCopyBatch(failure == 2);
@@ -771,7 +782,7 @@ TEST_F(ForwardProductTest, IrradianceAtlasUploadFailuresRollbackTheWholeSnapshot
         device.SetFailNextCopyBatch(false);
         gpu->CollectRetired();
         EXPECT_EQ(gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount, baseline);
-        ASSERT_TRUE(CaptureForwardTestFrame(*source).IsOk());
+        ASSERT_TRUE(CaptureForwardTestFrame(*source, {}, retained).IsOk());
         ASSERT_TRUE(extract(retained).IsOk());
     }
 }

@@ -1,6 +1,8 @@
 #include "engine/core/math/math.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <gtest/gtest.h>
 
 TEST(Packing, CoversBehavior) {
@@ -57,3 +59,48 @@ TEST(Packing, CoversBehavior) {
         EXPECT_TRUE(dot > 0.99F); // high precision round-trip
     }
 }
+
+namespace {
+using namespace duct;
+TEST(Packing, SharedOctahedralDefinitionRoundTripsAxesSeamsAndOffAxisDirections) {
+    for (auto p : {math::float3{1, 0, 0},
+                   {-1, 0, 0},
+                   {0, 1, 0},
+                   {0, -1, 0},
+                   {0, 0, 1},
+                   {0, 0, -1},
+                   {1, -2, 3},
+                   {-3, 4, -5},
+                   {0, -1, -2}}) {
+        const auto result = math::UnpackNormalOctahedral(math::PackNormalOctahedral(p));
+        const auto expected = math::Normalize(p);
+        EXPECT_NEAR(result.x, expected.x, 1e-6F);
+        EXPECT_NEAR(result.y, expected.y, 1e-6F);
+        EXPECT_NEAR(result.z, expected.z, 1e-6F);
+    }
+}
+TEST(Packing, Fp16SignedDistanceAndStoredMomentsStayBelowOnePercentRelativeError) {
+    float worstMean = 0, worstSquare = 0;
+    for (unsigned h = math::FloatToHalfBits(.5F); h < math::FloatToHalfBits(30); ++h) {
+        const float lo = math::HalfBitsToFloat(static_cast<std::uint16_t>(h));
+        const float hi = math::HalfBitsToFloat(static_cast<std::uint16_t>(h + 1));
+        const float mid = (lo + hi) * .5F;
+        for (float s : {lo, std::nextafter(mid, lo), std::nextafter(mid, hi), hi})
+            for (float sign : {-1.0F, 1.0F}) {
+                const float quantized = math::HalfBitsToFloat(math::FloatToHalfBits(sign * s));
+                const float distance = std::min(std::abs(quantized) / 30, 1.0F);
+                const math::float2 value{distance, distance * distance};
+                const float first = math::HalfBitsToFloat(math::FloatToHalfBits(value.x));
+                const float second = math::HalfBitsToFloat(math::FloatToHalfBits(value.y));
+                const float reference = s / 30;
+                worstMean = std::max(worstMean, std::abs(first - reference) / reference);
+                worstSquare = std::max(worstSquare, std::abs(second - reference * reference) /
+                                                        (reference * reference));
+            }
+    }
+    std::printf("[GI_FP16] maxRelativeMean=%.9f maxRelativeSecondMoment=%.9f\n", worstMean,
+                worstSquare);
+    EXPECT_LT(worstMean, .01F);
+    EXPECT_LT(worstSquare, .01F);
+}
+} // namespace

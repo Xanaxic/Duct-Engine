@@ -3,6 +3,14 @@
 日期：2026-10-25（日本时间）。基点：`89198b6f`，`main`，调研开始时工作区干净。
 状态：**GPU烘焙已实现，完整帧计时修正完成，C1/C2经测量决定不做。无详细采样的正常Release Vulkan完整Bake为107.690 s / P99 50.515 ms / 最大168.824 ms：120 s通过，50 ms未通过，用户明确接受本次窗口条件及P99欠账，当前双后端产品回归各31项通过，同源码计时/采样和未变的数值/物理证据复用，本次提交收口、不推送。不追求85 s；D3D12整场Release未测。**
 
+## 当前退役决定（2026-10-26）
+
+用户在GPU迁移后的双报告整改中决定退役仅供测试参考的CPU路径，取代下文原实施期的
+“保留CPU参考/捕获输出/编码输入”条款：GI保留Statistics版重定位，捕获只接受gpuFace，
+最终编码只接受真实GPU图像。数值测试通过生产processor验证独立常量、闭式关系与不变量；
+真实HDR CLI卷积、GGX过滤及其jobs继续保留。§11以后已执行的CPU/GPU对照属于历史实验，
+保留原数据和当时结论，不再作为可运行入口。
+
 ## 1. 结论：搬完整处理链，不只搬一个卷积函数
 
 推荐把 **GI 光照整理、距离/天空信息整理、探针位置统计，以及反射模糊处理**交给 GPU。
@@ -95,7 +103,7 @@ GPU 拍摄 → GPU 整理 → GPU 上保存本轮结果 → 下一轮直接使�
 
 ### 4.1 捕获结果留在 GPU
 
-- 在 `HdrCubeCapture` 增加明确的 GPU 结果模式；原 CPU `completedCube / TakeCubes` 入口继续可用，合同不变。
+- `HdrCubeCapture`只保留GPU结果模式；原CPU `completedCube / TakeCubes`入口按当前退役决定移除。
 - 当前 SceneColor 仅属于本次帧图，不能把它的引用留到后面帧。每面在本帧内复制到拥有明确所有者的持久临时纹理。
 - 第一版用六张普通 2D 纹理保存一颗 probe 的六面，复用现有接口；不新增纹理数组、额外视图或条带图像尺寸限制。
 - 六面齐备后，GPU 处理服务取得带所有权/退休信息的结果；暂存数量有界，禁止保留整个场景的所有原始 cube。
@@ -113,14 +121,14 @@ GPU 拍摄 → GPU 整理 → GPU 上保存本轮结果 → 下一轮直接使�
 - **输出与错误**：保留当前未使用 slot 的初始化、E alpha=1、有限值/FP16 溢出及距离格零权重报错。GPU 汇总错误标志交回 owner 后结束失败，不以黑图、截断或 NaN 继续发布。导出剥离设备行对齐空隙，不把这些空隙写入原有文件布局。
 
 方向、立体角、固定采样序列和距离映射可按分辨率预计算一次，不在每颗 probe、每个输出点重新计算。
-CPU 数学实现保留为已有数学合同/测试参考，不保留一条默认 Bake 的隐式 CPU 兜底。
+原实施期保留CPU参考的决定已被当前退役决定取代；生产Bake没有CPU兜底。
 
 ### 4.3 反射模糊与压缩接起来
 
 - 原始六面图在 GPU；按请求中的 `sampleStages` 生成原有各档完整粗糙度结果，默认仍为 **16 / 64 / 256**。
 - 最清晰层保留原图；其它层保持现有 GGX 分布、采样序列、立方体跨面采样和粗糙度对应关系。
 - 不直接换成硬件 Cube 采样就认定与 CPU 相同：先核对当前 `Project / Tap / Sample` 的跨面规则以及捕获行翻转。必要时在 shader 中复现该规则。
-- 给现有 `ReflectionCubeEncoder` 增加 GPU 输入入口，直接读取过滤后的 GPU 结果；保留已有 CPU 输入入口及其使用条件。
+- 给现有 `ReflectionCubeEncoder` 增加 GPU 输入入口，直接读取过滤后的 GPU 结果；仅保留真实GPU输入入口；原CPU参考输入按当前决定退役。
 - GPU 输入校验真实图像的尺寸、格式、层级与完整性；不能伪造 CPU pixels 来通过旧 `ValidateReflectionProbe`。最终得到实际 BC6H 字节后仍使用原持久资源校验。
 - 最终发布仍使用现有 BC6H 核和 DRFL 写盘；不改编码质量，不重写压缩器，也不把一次自动生成 mip 当成完整反射过滤。
 
@@ -141,7 +149,7 @@ CPU 数学实现保留为已有数学合同/测试参考，不保留一条默认
 - 不能把结果尚未算完、尚未导出或尚未被目录采用记成 Baked。场景保存、Undo、只改反射只重烘反射、GI→反射顺序保持不变。
 
 这里是有真实默认 Bake 消费者的渲染输入补齐，不是新建第二个资产系统或新的全局 Manager。
-正式接口形状在实施第一片核对，但来源互斥、CPU 入口保留、GPU 所有权和整轮交换是本方案固定合同。
+正式接口形状在实施第一片核对，但来源互斥、GPU 所有权和整轮交换是本方案固定合同。
 
 ## 6. 所有权、失败与内存
 
@@ -172,7 +180,7 @@ CPU 数学实现保留为已有数学合同/测试参考，不保留一条默认
 |---|---|---|
 | 1：同输入证明 | 用现有 CPU 数学输入做两后端 GPU 对照：光照、距离、天空、重定位/有效性、反射 GGX。计时拆分 CPU 计算、GPU 计算、必要拷贝/等待；复用已有 timestamp/计时能力，不新建监控框架 | 不改样本数/阈值，结果达到现有对应精度和状态断言；代表性批次按下述统一边界计入必要搬运后比 CPU 路线更短，否则停下复核路线 |
 | 2：GI 产品路径 | GPU 六面输出、GPU 结果来源、整轮双缓冲、预览两轮/正式三轮、完整档导出/发布；外圈几何与档间复用照旧 | 真实 Bake 不再每面读回彩色图或每轮上传 CPU 光照；相关全部物理门槛、发布/取消/退休通过 |
-| 3：反射产品路径 | GPU GGX，各完整预览档，直接接现有 GPU BC6H，最后读取压缩结果；保留既有 CPU 编码入口给原使用者 | 反射-only 不重算 GI，GI→反射一致；质量、保存重载、旧资产加载及失败路径通过；没有过滤结果的 CPU→GPU 中转 |
+| 3：反射产品路径 | GPU GGX，各完整预览档，直接接现有 GPU BC6H，最后读取压缩结果；原CPU参考编码入口按当前决定退役 | 反射-only 不重算 GI，GI→反射一致；质量、保存重载、旧资产加载及失败路径通过；没有过滤结果的 CPU→GPU 中转 |
 | 4：整体验证 | 独立临时副本、相同场景/分辨率/采样/验证设置，两后端串行测试与 Sponza Bake、保存重载、图像核对；本批只报告实际提速 | 原门槛全过；处理与端到端耗时、读回/上传字节和峰值有前后对照；完整 Bake 实测缩短。若仅内核快、总时间没有稳定改善，报告剩余瓶颈，不宣布提速完成。正式 Release 合格判定仍留给片 5 |
 
 四片由同一实现管理者串行贯通核心状态与共享写区，不按文件拆给多个所有者。
@@ -211,13 +219,13 @@ CPU 数学实现保留为已有数学合同/测试参考，不保留一条默认
 
 | 已存在路径 | 本批预计职责 |
 |---|---|
-| `engine/rendering/render_runtime/hdr_cube_capture.h/.cpp` | GPU 六面输出与原 CPU 输出共存；帧内复制、输出完整性、取消/退休 |
-| `engine/rendering/render_runtime/reflection_cube_encoder.h/.cpp` | GPU 过滤结果入口；复用编码/读回/失败收尾，保留原 CPU 入口 |
+| `engine/rendering/render_runtime/hdr_cube_capture.h/.cpp` | 仅GPU六面输出；帧内复制、输出完整性、取消/退休 |
+| `engine/rendering/render_runtime/reflection_cube_encoder.h/.cpp` | GPU过滤结果入口；复用编码/读回/失败收尾，退役原CPU参考入口 |
 | `engine/rendering/render_runtime/render_view_request.h`、`render_runtime_instance.cpp` | 向下传递明确的本次 GPU 光照来源及有效生命周期 |
 | `engine/rendering/pipelines/forward/forward_render_pipeline.cpp`及其绑定实现 | 统一的结果绑定；已有资源路径继续工作，不复制采样公式 |
 | `editor-app/app/product/editor_lighting_bake.h/.cpp` | 用 GPU 服务替换 CPU 重计算；旧产品阶段/质量/发布/过时合同不变 |
 | `editor-app/app/render/editor_render_path.cpp` | 在原帧图入口追加捕获复制、计算与导出，所有成功/失败帧 FinishFrame |
-| `engine/rendering/render_assets/environment/irradiance_probe_convolution.*`、`cube_prefilter.*` | 保留数学参考与仍使用它们的消费者，不再承担默认 Bake 重计算 |
+| `engine/rendering/render_assets/environment/irradiance_probe_relocation.*`、`cube_prefilter.*` | 保留Statistics重定位与HDR CLI真实过滤；GI CPU oracle退役 |
 | `engine/rendering/render_residency/render_residency_manager.*` | 原完整持久资源采用路径保留；不得伪造 CPU 资源绕过其校验 |
 | `shaders/shader_packages.ductshader`、runtime CMake、现有 rendering tests | 正式计算 package、构建接线、真实两后端测试，更新源与二进制 |
 

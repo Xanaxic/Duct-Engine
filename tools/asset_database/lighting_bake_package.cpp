@@ -241,15 +241,17 @@ auto PublishLightingBake(
         const bool gi = target.kind == resource::asset_kind_ids::kIrradianceVolume;
         const auto found = std::ranges::find_if(
             probes, [&](const auto& data) { return data && data->probeId == target.entity; });
-        if ((gi && (!irradiance || irradiance->volumeId != target.entity)) ||
+        if ((gi && (!irradiance || irradiance->description.volumeId != target.entity)) ||
             (!gi &&
              (target.kind != resource::asset_kind_ids::kReflectionProbe || found == probes.end())))
             return Result<LightingBakePublication>::Err(
                 ErrorCode::InvalidData, "Bake result does not belong to its source target",
                 ErrorSubsystem::Tooling);
-        const auto sourceScene = gi ? irradiance->sourceScene : (*found)->sourceScene;
-        const auto& revision = gi ? irradiance->sourceSceneRevision : (*found)->sourceSceneRevision;
-        const auto& dependencies = gi ? irradiance->sourceAssets : (*found)->sourceAssets;
+        const auto sourceScene = gi ? irradiance->description.sourceScene : (*found)->sourceScene;
+        const auto& revision =
+            gi ? irradiance->description.sourceSceneRevision : (*found)->sourceSceneRevision;
+        const auto& dependencies =
+            gi ? irradiance->description.sourceAssets : (*found)->sourceAssets;
         if (sourceScene != target.sourceScene || revision.empty())
             return Result<LightingBakePublication>::Err(
                 ErrorCode::InvalidData, "Bake result does not belong to its source target",
@@ -292,7 +294,7 @@ auto PublishLightingBake(
         auto recipe = Recipe(target);
         recipe["sourceRevision"] = revision;
         if (gi)
-            recipe["gridCounts"] = irradiance->grid.counts;
+            recipe["gridCounts"] = irradiance->description.grid.counts;
         else {
             recipe["cubeSize"] = (*found)->size;
             recipe["samples"] = sampleCount;

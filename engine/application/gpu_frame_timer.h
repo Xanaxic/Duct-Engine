@@ -33,6 +33,7 @@ class GpuFrameTimer final {
     static constexpr std::uint32_t kDefaultPassLimit = 64;
     struct Slot {
         std::uint64_t serial = 0;
+        std::uint32_t passLimit = 0;
         std::vector<frame_graph::PassTimingMetadata> passes;
         std::optional<rhi::TimestampClock> clock;
         bool truncated = false;

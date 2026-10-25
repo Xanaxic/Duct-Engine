@@ -99,6 +99,7 @@ auto PrepareCubePrefilter(const CubeRadiance& source) -> Result<CubeMipChain> {
     return Result<CubeMipChain>::Ok(std::move(output));
 }
 
+namespace {
 auto FilterCubeDirection(const CubeRadiance& source, math::float3 normal, float roughness,
                          std::uint32_t sampleCount, const std::atomic_bool& cancelled,
                          const RadianceSampling& sampling) -> Result<math::float4> {
@@ -137,6 +138,8 @@ auto FilterCubeDirection(const CubeRadiance& source, math::float3 normal, float 
     DUCT_ASSERT(weight > 0, "GGX normal sample must contribute");
     return Result<math::float4>::Ok(color / weight);
 }
+
+} // namespace
 
 auto PrefilterCubeFace(const CubeRadiance& source, std::uint32_t face, std::span<std::byte> pixels,
                        std::uint32_t sampleCount, const std::atomic_bool& cancelled,

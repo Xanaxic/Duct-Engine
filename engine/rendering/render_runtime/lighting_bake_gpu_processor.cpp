@@ -7,6 +7,10 @@
 #include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/shader_system/shader_types.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
+#include "shaders/common/lighting_bake_constants.inc"
+
+#include <cstddef>
+#include <type_traits>
 
 #include <algorithm>
 #include <bit>
@@ -22,6 +26,46 @@ struct Word {
     std::uint32_t x{}, y{}, z{}, w{};
 };
 static_assert(sizeof(Word) == 16);
+enum class Kernel : std::uint32_t {
+    Irradiance = DUCT_BAKE_KERNEL_IRRADIANCE,
+    Distance = DUCT_BAKE_KERNEL_DISTANCE,
+    Sky = DUCT_BAKE_KERNEL_SKY,
+    Statistics = DUCT_BAKE_KERNEL_STATISTICS,
+    Reflection = DUCT_BAKE_KERNEL_REFLECTION,
+    PackIrradiance = DUCT_BAKE_KERNEL_PACK_IRRADIANCE,
+    PackReflection = DUCT_BAKE_KERNEL_PACK_REFLECTION,
+    PackProbe = DUCT_BAKE_KERNEL_PACK_PROBE,
+    ValidateRadiance = DUCT_BAKE_KERNEL_VALIDATE_RADIANCE
+};
+struct KernelParameters {
+    std::uint32_t size;
+    Kernel operation;
+    std::uint32_t outputOffset, count, directions, jobs, coefficients, sampleCount;
+    float maxDistance;
+    std::uint32_t flipRows, statisticsOffset, validationComponents;
+    math::float3 probeOffset;
+    std::uint32_t padding = 0;
+};
+static_assert(std::is_standard_layout_v<KernelParameters>);
+static_assert(sizeof(KernelParameters) == 64 && alignof(KernelParameters) == 4);
+static_assert(offsetof(KernelParameters, size) == 0);
+static_assert(offsetof(KernelParameters, operation) == 4);
+static_assert(offsetof(KernelParameters, outputOffset) == 8);
+static_assert(offsetof(KernelParameters, count) == 12);
+static_assert(offsetof(KernelParameters, directions) == 16);
+static_assert(offsetof(KernelParameters, jobs) == 20);
+static_assert(offsetof(KernelParameters, coefficients) == 24);
+static_assert(offsetof(KernelParameters, sampleCount) == 28);
+static_assert(offsetof(KernelParameters, maxDistance) == 32);
+static_assert(offsetof(KernelParameters, flipRows) == 36);
+static_assert(offsetof(KernelParameters, statisticsOffset) == 40);
+static_assert(offsetof(KernelParameters, validationComponents) == 44);
+static_assert(offsetof(KernelParameters, probeOffset) == 48);
+static_assert(offsetof(KernelParameters, padding) == 60);
+static_assert(DUCT_BAKE_ENERGY_TILE == resource::kIrradianceTileSize);
+static_assert(DUCT_BAKE_DISTANCE_TILE == resource::kIrradianceDistanceTileSize);
+static_assert(DUCT_BAKE_SKY_LEVELS == resource::kIrradianceSkyRoughnessLevels);
+
 auto Bits(math::float4 v) -> Word {
     return std::bit_cast<Word>(v);
 }
@@ -106,7 +150,7 @@ struct LightingBakeGpuProcessor::Impl {
 
     void PrepareCoefficients() {
         // Each direction is computed once; distance integration uses the original sparse splats.
-        std::array<std::vector<Word>, 196> bins;
+        std::array<std::vector<Word>, DUCT_BAKE_DISTANCE_COUNT> bins;
         for (std::uint32_t face = 0; face < 6; ++face)
             for (std::uint32_t y = 0; y < size_; ++y)
                 for (std::uint32_t x = 0; x < size_; ++x) {
@@ -124,41 +168,45 @@ struct LightingBakeGpuProcessor::Impl {
                         operation_ == LightingBakeGpuOperation::Reflection)
                         continue;
                     const auto uv = math::PackNormalOctahedral(direction);
-                    const float px = uv.x * 14 + .5F, py = uv.y * 14 + .5F;
+                    const float px = uv.x * DUCT_BAKE_DISTANCE_INNER + .5F,
+                                py = uv.y * DUCT_BAKE_DISTANCE_INNER + .5F;
                     const auto ix = std::uint32_t(px), iy = std::uint32_t(py);
                     for (std::uint32_t dy = 0; dy < 2; ++dy)
                         for (std::uint32_t dx = 0; dx < 2; ++dx) {
-                            const auto dest =
-                                resource::IrradianceBorderSource(ix + dx, iy + dy, 14);
+                            const auto dest = resource::IrradianceBorderSource(
+                                ix + dx, iy + dy, DUCT_BAKE_DISTANCE_INNER);
                             const float w = float(angle * (dx ? px - ix : 1 - (px - ix)) *
                                                   (dy ? py - iy : 1 - (py - iy)));
-                            bins[(dest[1] - 1) * 14 + dest[0] - 1].push_back(
+                            bins[(dest[1] - 1) * DUCT_BAKE_DISTANCE_INNER + dest[0] - 1].push_back(
                                 {index, std::bit_cast<std::uint32_t>(w), 0, 0});
                         }
                 }
         if (operation_ == LightingBakeGpuOperation::Irradiance ||
             operation_ == LightingBakeGpuOperation::SkyVisibility) {
             energyJobs_ = static_cast<std::uint32_t>(table_.size());
-            for (std::uint32_t y = 0; y < 6; ++y)
-                for (std::uint32_t x = 0; x < 6; ++x) {
-                    const auto n = math::UnpackNormalOctahedral({(x + .5F) / 6, (y + .5F) / 6});
+            for (std::uint32_t y = 0; y < DUCT_BAKE_ENERGY_INNER; ++y)
+                for (std::uint32_t x = 0; x < DUCT_BAKE_ENERGY_INNER; ++x) {
+                    const auto n = math::UnpackNormalOctahedral(
+                        {(x + .5F) / DUCT_BAKE_ENERGY_INNER, (y + .5F) / DUCT_BAKE_ENERGY_INNER});
                     table_.push_back(Bits({n.x, n.y, n.z, 0}));
                 }
             distanceJobs_ = static_cast<std::uint32_t>(table_.size());
-            table_.resize(table_.size() + 196);
+            table_.resize(table_.size() + DUCT_BAKE_DISTANCE_COUNT);
             coefficients_ = static_cast<std::uint32_t>(table_.size());
-            for (std::uint32_t i = 0; i < 196; ++i) {
+            for (std::uint32_t i = 0; i < DUCT_BAKE_DISTANCE_COUNT; ++i) {
                 const auto begin = static_cast<std::uint32_t>(table_.size()) - coefficients_;
                 table_.insert(table_.end(), bins[i].begin(), bins[i].end());
                 table_[distanceJobs_ + i] = {
                     begin, static_cast<std::uint32_t>(table_.size()) - coefficients_, 0, 0};
             }
             skyJobs_ = static_cast<std::uint32_t>(table_.size());
-            for (std::uint32_t y = 0; y < 6; ++y)
-                for (std::uint32_t x = 0; x < 6; ++x) {
-                    const auto n = math::UnpackNormalOctahedral({(x + .5F) / 6, (y + .5F) / 6});
-                    for (std::uint32_t level = 0; level < 4; ++level)
-                        table_.push_back(Bits({n.x, n.y, n.z, float(level) / 3}));
+            for (std::uint32_t y = 0; y < DUCT_BAKE_ENERGY_INNER; ++y)
+                for (std::uint32_t x = 0; x < DUCT_BAKE_ENERGY_INNER; ++x) {
+                    const auto n = math::UnpackNormalOctahedral(
+                        {(x + .5F) / DUCT_BAKE_ENERGY_INNER, (y + .5F) / DUCT_BAKE_ENERGY_INNER});
+                    for (std::uint32_t level = 0; level < DUCT_BAKE_SKY_LEVELS; ++level)
+                        table_.push_back(
+                            Bits({n.x, n.y, n.z, float(level) / (DUCT_BAKE_SKY_LEVELS - 1)}));
                 }
         }
         if (operation_ == LightingBakeGpuOperation::Reflection) {
@@ -183,30 +231,42 @@ struct LightingBakeGpuProcessor::Impl {
             operation_ == LightingBakeGpuOperation::SkyVisibility) {
             packJobs_ = static_cast<std::uint32_t>(table_.size());
             resultPitch_ = static_cast<std::uint32_t>(
-                Align(64, gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyRowPitchAlignment));
+                Align(resource::kIrradianceTileSize * 8,
+                      gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyRowPitchAlignment));
             energyPackCount_ = resultPitch_ / 2;
-            std::vector<std::uint32_t> refs(resultPitch_ * 32 / 2,
-                                            3); // Deterministic unused row padding.
-            for (std::uint32_t y = 0; y < 8; ++y)
-                for (std::uint32_t x = 0; x < 8; ++x) {
-                    const auto from = resource::IrradianceBorderSource(x, y, 6);
-                    const auto i = (from[1] - 1) * 6 + from[0] - 1;
+            std::vector<std::uint32_t> refs(
+                resultPitch_ *
+                    (resource::kIrradianceTileSize + resource::kIrradianceGeometryTileHeight) / 2,
+                3); // Deterministic unused row padding.
+            for (std::uint32_t y = 0; y < DUCT_BAKE_ENERGY_TILE; ++y)
+                for (std::uint32_t x = 0; x < DUCT_BAKE_ENERGY_TILE; ++x) {
+                    const auto from =
+                        resource::IrradianceBorderSource(x, y, DUCT_BAKE_ENERGY_INNER);
+                    const auto i = (from[1] - 1) * DUCT_BAKE_ENERGY_INNER + from[0] - 1;
                     for (std::uint32_t c = 0; c < 4; ++c)
                         refs[y * resultPitch_ / 2 + x * 4 + c] = i * 4 + c;
                 }
-            for (std::uint32_t y = 0; y < 16; ++y)
-                for (std::uint32_t x = 0; x < 16; ++x) {
-                    const auto from = resource::IrradianceBorderSource(x, y, 14);
-                    const auto i = 36 + (from[1] - 1) * 14 + from[0] - 1;
-                    refs[(8 + y) * resultPitch_ / 2 + x * 2] = i * 4;
-                    refs[(8 + y) * resultPitch_ / 2 + x * 2 + 1] = i * 4 + 1;
+            for (std::uint32_t y = 0; y < DUCT_BAKE_DISTANCE_TILE; ++y)
+                for (std::uint32_t x = 0; x < DUCT_BAKE_DISTANCE_TILE; ++x) {
+                    const auto from =
+                        resource::IrradianceBorderSource(x, y, DUCT_BAKE_DISTANCE_INNER);
+                    const auto i = DUCT_BAKE_DISTANCE_OFFSET +
+                                   (from[1] - 1) * DUCT_BAKE_DISTANCE_INNER + from[0] - 1;
+                    refs[(DUCT_BAKE_ENERGY_TILE + y) * resultPitch_ / 2 + x * 2] = i * 4;
+                    refs[(DUCT_BAKE_ENERGY_TILE + y) * resultPitch_ / 2 + x * 2 + 1] = i * 4 + 1;
                 }
-            for (std::uint32_t y = 0; y < 8; ++y)
-                for (std::uint32_t x = 0; x < 8; ++x) {
-                    const auto from = resource::IrradianceBorderSource(x, y, 6);
-                    const auto i = 232 + ((from[1] - 1) * 6 + from[0] - 1) * 4;
-                    for (std::uint32_t level = 0; level < 4; ++level)
-                        refs[(24 + y) * resultPitch_ / 2 + (level / 2) * 16 + x * 2 + level % 2] =
+            for (std::uint32_t y = 0; y < DUCT_BAKE_ENERGY_TILE; ++y)
+                for (std::uint32_t x = 0; x < DUCT_BAKE_ENERGY_TILE; ++x) {
+                    const auto from =
+                        resource::IrradianceBorderSource(x, y, DUCT_BAKE_ENERGY_INNER);
+                    const auto i = DUCT_BAKE_SKY_OFFSET +
+                                   ((from[1] - 1) * DUCT_BAKE_ENERGY_INNER + from[0] - 1) *
+                                       DUCT_BAKE_SKY_LEVELS;
+                    for (std::uint32_t level = 0; level < DUCT_BAKE_SKY_LEVELS; ++level)
+                        refs[(resource::kIrradianceTileSize +
+                              resource::kIrradianceDistanceTileSize + y) *
+                                 resultPitch_ / 2 +
+                             (level / 2) * DUCT_BAKE_DISTANCE_TILE + x * 2 + level % 2] =
                             (i + level) * 4;
                 }
             for (std::size_t i = 0; i < refs.size(); i += 8)
@@ -247,7 +307,7 @@ struct LightingBakeGpuProcessor::Impl {
         }
         outputOffset_ = static_cast<std::uint32_t>(table_.size());
         packedOffset_ = static_cast<std::uint32_t>(
-            Align((outputOffset_ + 378 + reflectionCount_) * 16ULL,
+            Align((outputOffset_ + DUCT_BAKE_RESULT_WORDS + reflectionCount_) * 16ULL,
                   gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyOffsetAlignment) /
             16);
         reflectionPackedOffset_ = static_cast<std::uint32_t>(
@@ -265,7 +325,8 @@ struct LightingBakeGpuProcessor::Impl {
             16);
         statisticsOffset_ = outputOffset_ + probeStride_ * batchCount_ *
                                                 static_cast<std::uint32_t>(batches_.size());
-        table_.resize(statisticsOffset_ + 2 * batchCount_ * batches_.size());
+        table_.resize(statisticsOffset_ +
+                      DUCT_BAKE_STATISTICS_WORDS * batchCount_ * batches_.size());
     }
 
     auto Initialize(const shader::Package& package) -> Result<void>;
@@ -322,7 +383,8 @@ auto LightingBakeGpuProcessor::Impl::Initialize(const shader::Package& package) 
                                          : BindingType::CombinedImageSampler,
                           .stages = ShaderStageMask::Compute};
         DUCT_TRY_ASSIGN(program_->groups, device.CreateBindGroupLayout({.bindings = entries}));
-        const PushConstantRange push{.stages = ShaderStageMask::Compute, .size = 64};
+        const PushConstantRange push{.stages = ShaderStageMask::Compute,
+                                     .size = sizeof(KernelParameters)};
         DUCT_TRY_ASSIGN(program_->layout, device.CreatePipelineLayout(
                                               {.bindGroupLayouts = std::span{&program_->groups, 1},
                                                .pushConstantRanges = std::span{&push, 1}}));
@@ -516,64 +578,81 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
     std::array<fg::ResourceHandle, 6> faces{};
     for (std::uint32_t f = 0; f < 6; ++f)
         faces[f] = p.ImportImage(graph, slot * 6 + f);
-    std::array counts{36U, 196U, 144U, 1U, p.reflectionCount_, p.packCount_, p.reflectionPackCount_,
-                      1U};
-    const std::array jobs{p.energyJobs_, p.distanceJobs_,       p.skyJobs_, 0U, p.reflectionJobs_,
-                          p.packJobs_,   p.reflectionPackJobs_, 0U};
-    const std::array outputs{raw,
-                             raw + 36,
-                             raw + 232,
-                             p.statisticsOffset_ + slot * 2,
-                             raw + 378,
-                             p.packedOffset_ + slot * p.probeStride_,
-                             p.reflectionPackedOffset_ + slot * p.probeStride_,
-                             p.probeDataOffset_ + slot * p.probeStride_};
     const bool reflection = request.operation == LightingBakeGpuOperation::Reflection;
     const bool relocation = request.operation == LightingBakeGpuOperation::Relocation;
     const auto packBegin =
         request.operation == LightingBakeGpuOperation::SkyVisibility ? p.energyPackCount_ : 0U;
-    counts[5] = request.includeGeometry ? p.packCount_ - packBegin : p.energyPackCount_;
+    const auto packed = p.packedOffset_ + slot * p.probeStride_;
+    const auto reflectionPacked = p.reflectionPackedOffset_ + slot * p.probeStride_;
+    const auto probeData = p.probeDataOffset_ + slot * p.probeStride_;
+    const auto statistics = p.statisticsOffset_ + slot * DUCT_BAKE_STATISTICS_WORDS;
+    struct Dispatch {
+        Kernel kernel;
+        std::uint32_t count, jobs, output;
+        bool perThread = false;
+    };
+    const std::array dispatches{
+        Dispatch{Kernel::Statistics, 1, 0, statistics},
+        Dispatch{Kernel::Irradiance, DUCT_BAKE_ENERGY_COUNT, p.energyJobs_, raw},
+        Dispatch{Kernel::Distance, DUCT_BAKE_DISTANCE_COUNT, p.distanceJobs_,
+                 raw + DUCT_BAKE_DISTANCE_OFFSET},
+        Dispatch{Kernel::Sky, DUCT_BAKE_SKY_COUNT, p.skyJobs_, raw + DUCT_BAKE_SKY_OFFSET, true},
+        Dispatch{Kernel::Reflection, p.reflectionCount_, p.reflectionJobs_,
+                 raw + DUCT_BAKE_RESULT_WORDS, true},
+        Dispatch{Kernel::PackIrradiance,
+                 request.includeGeometry ? p.packCount_ - packBegin : p.energyPackCount_,
+                 p.packJobs_ + packBegin, packed + packBegin, true},
+        Dispatch{Kernel::PackReflection, p.reflectionPackCount_, p.reflectionPackJobs_,
+                 reflectionPacked, true},
+        Dispatch{Kernel::PackProbe, 1, 0, probeData}};
     auto& b = graph.GetBuilder();
-    for (auto op : {3U, 0U, 1U, 2U, 4U, 5U, 6U, 7U}) {
-        if (op == 3 && !first)
+    for (const auto& dispatch : dispatches) {
+        const auto kernel = dispatch.kernel;
+        if (kernel == Kernel::Statistics && !first)
             continue;
-        if (op != 3 && (relocation || (reflection ? op != 4 && op != 6 : op == 4 || op == 6)))
+        if (kernel != Kernel::Statistics &&
+            (relocation ||
+             (reflection ? kernel != Kernel::Reflection && kernel != Kernel::PackReflection
+                         : kernel == Kernel::Reflection || kernel == Kernel::PackReflection)))
             continue;
-        if (op == 0 && request.operation == LightingBakeGpuOperation::SkyVisibility)
+        if (kernel == Kernel::Irradiance &&
+            request.operation == LightingBakeGpuOperation::SkyVisibility)
             continue;
-        if ((op == 1 || op == 2 || op == 7) && !request.includeGeometry)
+        if ((kernel == Kernel::Distance || kernel == Kernel::Sky || kernel == Kernel::PackProbe) &&
+            !request.includeGeometry)
             continue;
-        const std::array<std::uint32_t, 16> parameters{
-            p.size_,
-            op == 3 && request.operation == LightingBakeGpuOperation::Irradiance &&
-                    !request.includeGeometry
-                ? 8U
-                : op,
-            outputs[op] + (op == 5 ? packBegin : 0U),
-            counts[op],
-            (op == 5 || op == 6) ? raw : 0U,
-            jobs[op] + (op == 5 ? packBegin : 0U),
-            p.coefficients_,
-            request.samples,
-            std::bit_cast<std::uint32_t>(request.maxDistance),
-            1,
-            p.statisticsOffset_ + slot * 2 + 1,
-            relocation ? 1U : (reflection ? 2U : 0U),
-            std::bit_cast<std::uint32_t>(request.offset.x),
-            std::bit_cast<std::uint32_t>(request.offset.y),
-            std::bit_cast<std::uint32_t>(request.offset.z),
-            0};
+        const KernelParameters parameters{
+            .size = p.size_,
+            .operation = kernel == Kernel::Statistics &&
+                                 request.operation == LightingBakeGpuOperation::Irradiance &&
+                                 !request.includeGeometry
+                             ? Kernel::ValidateRadiance
+                             : kernel,
+            .outputOffset = dispatch.output,
+            .count = dispatch.count,
+            .directions =
+                kernel == Kernel::PackIrradiance || kernel == Kernel::PackReflection ? raw : 0U,
+            .jobs = dispatch.jobs,
+            .coefficients = p.coefficients_,
+            .sampleCount = request.samples,
+            .maxDistance = request.maxDistance,
+            .flipRows = 1,
+            .statisticsOffset = statistics + 1,
+            .validationComponents = relocation ? 1U : (reflection ? 2U : 0U),
+            .probeOffset = request.offset};
         DUCT_TRY(b.BeginPass(
-            prefix + std::to_string(request.probe) + "/" + std::to_string(op),
+            prefix + std::to_string(request.probe) + "/" +
+                std::to_string(static_cast<std::uint32_t>(kernel)),
             fg::PassType::Compute,
-            [&p, parameters, slot, count = counts[op],
-             independent =
-                 op == 2 || op == 4 || op == 5 || op == 6](fg::ExecuteContext& c) -> Result<void> {
+            [&p, parameters, slot, dispatch](fg::ExecuteContext& c) -> Result<void> {
                 DUCT_TRY(c.commandList.SetComputePipeline(p.program_->pipeline));
                 DUCT_TRY(c.commandList.SetComputeBindGroup(0, p.program_->layout, p.groups_[slot]));
                 DUCT_TRY(c.commandList.PushConstants(p.program_->layout, ShaderStageMask::Compute,
-                                                     0, std::as_bytes(std::span{parameters})));
-                const auto groups = independent ? (count + 63) / 64 : count;
+                                                     0, std::as_bytes(std::span{&parameters, 1})));
+                const auto groups =
+                    dispatch.perThread
+                        ? (dispatch.count + DUCT_BAKE_GROUP_SIZE - 1) / DUCT_BAKE_GROUP_SIZE
+                        : dispatch.count;
                 return c.commandList.Dispatch(std::min(groups, 65535U), (groups + 65534) / 65535,
                                               1);
             },
@@ -602,7 +681,7 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
                                     ? p.ImportImage(graph, imageIndex)
                                     : tile.image;
             const auto offset =
-                (i == 2 ? outputs[7] : outputs[5]) * 16ULL + (i == 1 ? p.resultPitch_ * 8ULL : 0);
+                (i == 2 ? probeData : packed) * 16ULL + (i == 1 ? p.resultPitch_ * 8ULL : 0);
             DUCT_TRY(b.BeginPass(
                 prefix + "write_tile/" + std::to_string(i), fg::PassType::Copy,
                 [&p, tile, i, offset](fg::ExecuteContext& c) -> Result<void> {
@@ -650,18 +729,18 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
         }
         const std::vector<TextureHandle> textures(request.reflection.begin(),
                                                   request.reflection.end());
-        DUCT_TRY(b.BeginPass(
-            prefix + "write_reflection", fg::PassType::Copy,
-            [&p, textures, offset = outputs[6] * 16ULL](fg::ExecuteContext& c) -> Result<void> {
-                for (std::size_t i = 0; i < textures.size(); ++i) {
-                    const auto& image = p.reflectionImages_[i];
-                    DUCT_TRY(c.commandList.CopyBufferToTexture(
-                        p.work_, offset + image.offset, image.pitch, textures[i],
-                        {.width = image.extent, .height = image.extent}));
-                }
-                return Result<void>::Ok();
-            },
-            {.hasSideEffects = true}));
+        DUCT_TRY(b.BeginPass(prefix + "write_reflection", fg::PassType::Copy,
+                             [&p, textures, offset = reflectionPacked * 16ULL](
+                                 fg::ExecuteContext& c) -> Result<void> {
+                                 for (std::size_t i = 0; i < textures.size(); ++i) {
+                                     const auto& image = p.reflectionImages_[i];
+                                     DUCT_TRY(c.commandList.CopyBufferToTexture(
+                                         p.work_, offset + image.offset, image.pitch, textures[i],
+                                         {.width = image.extent, .height = image.extent}));
+                                 }
+                                 return Result<void>::Ok();
+                             },
+                             {.hasSideEffects = true}));
         DUCT_TRY(b.Read(storage, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
                         fg::FrameQueueIntent::Graphics));
         for (auto target : targets)

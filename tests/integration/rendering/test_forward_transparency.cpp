@@ -43,6 +43,7 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
+#include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/render_runtime/hdr_cube_capture.h"
@@ -94,6 +95,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -726,7 +728,7 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     }
 
     if (capture) {
-        auto appended = capture->AppendReadback(graph, active.frame, rollbackToken.Unwrap());
+        auto appended = capture->AppendCommands(graph, active.frame, rollbackToken.Unwrap());
         if (appended.IsErr())
             return abortFrame(appended.GetError().Code(),
                               std::string(appended.GetError().Message()));
@@ -2894,6 +2896,112 @@ class ForwardLocalReflections : public ForwardIndirectLighting {
     }
 };
 
+// Test observation boundary: capture records GPU copies; only a retired complete capture is
+// downloaded here. No production capture/readback or CPU filtering mode is involved.
+class CapturedHdrFaces {
+  public:
+    CapturedHdrFaces(duct::gpu_runtime::Runtime& gpu, std::uint32_t size)
+        : gpu_(gpu), size_(size) {}
+    ~CapturedHdrFaces() {
+        auto token = gpu_.GetDevice().IssueCompletedRetirementToken(
+            duct::rhi::GpuQueueClass::Graphics, "captured HDR test images");
+        EXPECT_TRUE(token.IsOk());
+        if (token.IsOk())
+            for (auto image : images_)
+                if (image.IsValid())
+                    EXPECT_TRUE(gpu_.RetireTexture(image, token.Unwrap()).IsOk());
+        gpu_.CollectRetired();
+    }
+    auto Append(duct::frame_graph::Graph& graph, std::uint32_t face,
+                duct::frame_graph::ResourceHandle source) -> duct::Result<void> {
+        using namespace duct;
+        namespace fg = frame_graph;
+        if (!images_[face].IsValid()) {
+            DUCT_TRY_ASSIGN(images_[face],
+                            gpu_.CreateTexture({.width = size_,
+                                                .height = size_,
+                                                .format = rhi::Format::R16G16B16A16_SFloat,
+                                                .usage = rhi::TextureUsage::TransferSrc |
+                                                         rhi::TextureUsage::TransferDst |
+                                                         rhi::TextureUsage::Sampled,
+                                                .debugName = "test_captured_hdr_face"}));
+        }
+        auto& b = graph.GetBuilder();
+        const auto destination =
+            b.ImportTexture("Observed HDR face", images_[face],
+                            {.width = size_,
+                             .height = size_,
+                             .usage = rhi::TextureUsage::TransferSrc |
+                                      rhi::TextureUsage::TransferDst | rhi::TextureUsage::Sampled,
+                             .format = rhi::Format::R16G16B16A16_SFloat,
+                             .initialState = gpu_.GetDevice().GetBackend() == rhi::Backend::D3D12
+                                                 ? rhi::ResourceState::Common
+                                                 : rhi::ResourceState::Undefined,
+                             .discardContentsBeforeFirstWrite = true,
+                             .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                             .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                             .outputKind = fg::FrameOutputKind::Offscreen,
+                             .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+        DUCT_TRY(b.BeginPass(
+            "Observe HDR face/" + std::to_string(face), fg::PassType::Copy,
+            [source, destination, size = size_](fg::ExecuteContext& c) -> Result<void> {
+                DUCT_TRY_ASSIGN(auto src, c.ResolveTexture(source, fg::FrameAccessIntent::Read));
+                DUCT_TRY_ASSIGN(auto dst,
+                                c.ResolveTexture(destination, fg::FrameAccessIntent::Write));
+                return c.commandList.CopyTextureRegion(
+                    {.kind = rhi::RenderingAttachmentTargetKind::Texture, .texture = src}, dst,
+                    {.width = size, .height = size});
+            },
+            {.hasSideEffects = true}));
+        DUCT_TRY(b.Read(source, rhi::ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                        fg::FrameQueueIntent::Graphics));
+        return b.Write(destination, rhi::ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                       fg::FrameQueueIntent::Graphics);
+    }
+    auto Read() -> duct::Result<duct::render_assets::CubeRadiance> {
+        using namespace duct;
+        auto& device = gpu_.GetDevice();
+        const auto alignment = std::max<std::uint64_t>(
+            1, device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
+        const auto pitch = (size_ * 8 + alignment - 1) / alignment * alignment;
+        DUCT_TRY_ASSIGN(auto buffer,
+                        device.CreateBuffer({.size = pitch * size_,
+                                             .usage = rhi::BufferUsage::TransferDst,
+                                             .memoryUsage = rhi::MemoryUsage::GpuToCpu}));
+        struct BufferOwner {
+            rhi::Device& device;
+            rhi::BufferHandle buffer;
+            ~BufferOwner() { device.DestroyBuffer(buffer); }
+        } owner{device, buffer};
+        render_assets::CubeRadiance result{.size = size_};
+        std::vector<std::byte> bytes(pitch * size_);
+        for (std::size_t face = 0; face < images_.size(); ++face) {
+            DUCT_TRY(device.CopyTextureToBuffer(
+                images_[face], buffer,
+                {.bufferRowLength = static_cast<std::uint32_t>(pitch / 8),
+                 .width = size_,
+                 .height = size_}));
+            DUCT_TRY(device.ReadBuffer(buffer, 0, bytes));
+            auto& pixels = result.faces[face];
+            pixels.resize(size_ * size_);
+            for (std::uint32_t y = 0; y < size_; ++y)
+                for (std::uint32_t x = 0; x < size_; ++x) {
+                    std::array<std::uint16_t, 4> half;
+                    std::memcpy(half.data(), bytes.data() + y * pitch + x * 8, 8);
+                    pixels[(size_ - 1 - y) * size_ + x] = {
+                        math::HalfBitsToFloat(half[0]), math::HalfBitsToFloat(half[1]),
+                        math::HalfBitsToFloat(half[2]), math::HalfBitsToFloat(half[3])};
+                }
+        }
+        return Result<render_assets::CubeRadiance>::Ok(std::move(result));
+    }
+
+  private:
+    duct::gpu_runtime::Runtime& gpu_;
+    std::uint32_t size_;
+    std::array<duct::rhi::TextureHandle, 6> images_{};
+};
+
 class ForwardReflectionCapture : public ::testing::Test {
   protected:
     void SetUp() override {
@@ -3018,12 +3126,19 @@ class ForwardReflectionCapture : public ::testing::Test {
         ASSERT_TRUE(probe.IsOk());
         probe.Unwrap().get().reflection.assetId = {0x7b83, 99};
         const std::array<float3, 1> positions{float3{0, 0, 0}};
-        auto started =
-            duct::render_runtime::HdrCubeCapture::Create(*setup.context.gpuRuntime, *scene.runtime,
-                                                         {.world = &frozenWorld,
-                                                          .sceneWorld = &frozenScene,
-                                                          .computeWorldTransforms = &transforms},
-                                                         positions, 4, {"hdr_capture"}, .05F, 20);
+        CapturedHdrFaces observed(*setup.context.gpuRuntime, 4);
+        auto started = duct::render_runtime::HdrCubeCapture::Create(
+            *setup.context.gpuRuntime, *scene.runtime,
+            {.world = &frozenWorld,
+             .sceneWorld = &frozenScene,
+             .computeWorldTransforms = &transforms},
+            positions, 4, {"hdr_capture"}, .05F, 20,
+            {.gpuFace = [&](duct::frame_graph::Graph& graph, duct::rhi::FrameResourceContext,
+                            duct::rhi::GpuRetirementToken, std::size_t cube, std::uint32_t face,
+                            duct::frame_graph::ResourceHandle image) {
+                EXPECT_EQ(cube, 0U);
+                return observed.Append(graph, face, image);
+            }});
         ASSERT_TRUE(started.IsOk()) << started.GetError().Message();
         auto capture = std::move(started).Unwrap();
         // Scene/UI frames can advance the renderer without submitting a Device() frame. Capture
@@ -3035,7 +3150,7 @@ class ForwardReflectionCapture : public ::testing::Test {
              .camera = duct::render_runtime::ViewExternalCamera{camera},
              .extent = {kCaptureWidth, kCaptureHeight}}};
         for (std::uint32_t face = 0; face < (cancelAfterSubmission ? 1U : 6U); ++face) {
-            EXPECT_FALSE(capture->TakeCubes().has_value());
+            EXPECT_FALSE(capture->IsComplete());
             auto image = RenderAndReadViewport(
                 *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
                 *scene.runtime, *scene.lifecycle, camera, {}, mainView, capture.get(), [&] {
@@ -3043,7 +3158,7 @@ class ForwardReflectionCapture : public ::testing::Test {
                     if (cancelAfterSubmission) {
                         capture->Cancel();
                         EXPECT_FALSE(capture->IsRetired());
-                        EXPECT_FALSE(capture->TakeCubes().has_value());
+                        EXPECT_FALSE(capture->IsComplete());
                     }
                 });
             ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
@@ -3054,22 +3169,21 @@ class ForwardReflectionCapture : public ::testing::Test {
         if (cancelAfterSubmission) {
             EXPECT_TRUE(capture->IsRetired());
             EXPECT_FALSE(capture->IsComplete());
-            EXPECT_FALSE(capture->TakeCubes().has_value());
+            EXPECT_FALSE(capture->IsComplete());
         } else {
             ASSERT_TRUE(capture->IsComplete());
-            auto cubes = capture->TakeCubes();
-            ASSERT_TRUE(cubes.has_value());
-            ASSERT_EQ(cubes->size(), 1U);
+            auto cube = observed.Read();
+            ASSERT_TRUE(cube.IsOk()) << duct::FormatError(cube.GetError());
             for (std::size_t face = 0; face < 6; ++face) {
                 SCOPED_TRACE(face);
-                ASSERT_EQ((*cubes)[0].faces[face].size(), 16U);
-                const auto center = (*cubes)[0].faces[face][10];
+                ASSERT_EQ(cube.Unwrap().faces[face].size(), 16U);
+                const auto center = cube.Unwrap().faces[face][10];
                 EXPECT_NEAR(center.x, colors[face].x, .02F);
                 EXPECT_NEAR(center.y, colors[face].y, .02F);
                 EXPECT_NEAR(center.z, colors[face].z, .02F);
                 // The upper-right marker fixes both handedness and row direction, not only face
                 // order.
-                const auto marker = (*cubes)[0].faces[face][3];
+                const auto marker = cube.Unwrap().faces[face][3];
                 EXPECT_NEAR(marker.x, 5, .02F);
                 EXPECT_NEAR(marker.y, 5, .02F);
                 EXPECT_NEAR(marker.z, 5, .02F);
@@ -3088,10 +3202,19 @@ class ForwardReflectionCapture : public ::testing::Test {
     static constexpr std::array<float3, 6> colors{float3{2, 0, 0}, {0, 3, 0}, {0, 0, 4},
                                                   {2, 3, 0},       {0, 3, 4}, {2, 0, 4}};
 };
+TEST_F(ForwardReflectionCapture, EmptyGpuConsumerIsRejectedBeforeAttachingTheWorld) {
+    duct::scene::ComputeWorldTransforms transforms(scene.world);
+    const auto created = duct::render_runtime::HdrCubeCapture::Create(
+        *setup.context.gpuRuntime, *scene.runtime,
+        {.world = &scene.world, .sceneWorld = &scene.scene, .computeWorldTransforms = &transforms},
+        std::array{float3{}}, 4, {"missing_consumer"});
+    ASSERT_TRUE(created.IsErr());
+    EXPECT_EQ(created.GetError().Code(), ErrorCode::InvalidData);
+}
 TEST_F(ForwardReflectionCapture, SixForwardViewsReadLinearHdrKnownFaces) {
     Capture(false);
 }
-TEST_F(ForwardReflectionCapture, CancellationKeepsSubmittedReadbackUntilRetirement) {
+TEST_F(ForwardReflectionCapture, CancellationKeepsSubmittedFacesUntilRetirement) {
     Capture(true);
 }
 
@@ -3163,12 +3286,12 @@ class ForwardIrradianceCapture : public ForwardReflectionCapture {
                             duct::resource::IrradianceVolumeResource{std::move(data)}));
         auto volume = std::make_shared<duct::scene_renderer::RenderIrradianceVolume>();
         if (gpuAtlas)
-            volume->gpu = std::shared_ptr<const duct::scene_renderer::GpuIrradianceVolume>(
+            *volume = std::shared_ptr<const duct::scene_renderer::GpuIrradianceVolume>(
                 gpuAtlas, &gpuAtlas->View());
         else
-            volume->resource = handle;
+            *volume = handle;
         duct::scene::ComputeWorldTransforms transforms(scene.world);
-        duct::render_assets::CubeRadiance result;
+        CapturedHdrFaces observed(*setup.context.gpuRuntime, 32);
         DUCT_TRY_ASSIGN(
             auto capture,
             duct::render_runtime::HdrCubeCapture::Create(
@@ -3180,9 +3303,11 @@ class ForwardIrradianceCapture : public ForwardReflectionCapture {
                 {.viewsPerFrame = 36,
                  .captureIrradiance = irradiance,
                  .irradianceVolume = volume,
-                 .completedCube = [&](std::size_t, duct::render_assets::CubeRadiance cube) {
-                     result = std::move(cube);
-                     return duct::Result<void>::Ok();
+                 .gpuFace = [&](duct::frame_graph::Graph& graph, duct::rhi::FrameResourceContext,
+                                duct::rhi::GpuRetirementToken, std::size_t cube, std::uint32_t face,
+                                duct::frame_graph::ResourceHandle image) {
+                     EXPECT_EQ(cube, 0U);
+                     return observed.Append(graph, face, image);
                  }}));
         const auto camera = MakeExternalCameraView().Unwrap();
         DUCT_TRY_ASSIGN(auto views, capture->NextViews());
@@ -3217,7 +3342,7 @@ class ForwardIrradianceCapture : public ForwardReflectionCapture {
         EXPECT_TRUE(capture->IsComplete());
         DUCT_TRY(capture->Shutdown());
         DUCT_TRY(scene.resources.Unload(handle));
-        return duct::Result<duct::render_assets::CubeRadiance>::Ok(std::move(result));
+        return observed.Read();
     }
     void SetWallMaterial(MaterialAlphaMode mode, bool doubleSided, float opacity = 1,
                          float3 albedo = {}) {
@@ -3349,7 +3474,7 @@ TEST_F(ForwardIrradianceCapture, BoundaryFacesSelectVolumeByTheFinalNormal) {
         "/capture/boundary_main", resource::IrradianceVolumeResource(std::move(data)));
     ASSERT_TRUE(handle.IsOk()) << FormatError(handle.GetError());
     auto volume = std::make_shared<scene_renderer::RenderIrradianceVolume>();
-    volume->resource = handle.Unwrap();
+    *volume = handle.Unwrap();
     for (const bool inward : {true, false}) {
         SCOPED_TRACE(inward ? "inward front face" : "outward flipped back face");
         const float3 position = inward ? float3{} : float3{3, 0, 0};
@@ -3585,9 +3710,9 @@ class ForwardReflectionBake : public ForwardReflectionCapture {
                          .quality = {.cubeSize = 4, .sampleStages = {1, 4}}};
 
         bake = std::make_unique<duct::editor::LightingBake>(scene.resources, scene.assets,
-                                                            scene.Jobs(), *setup.context.gpuRuntime,
+                                                            *setup.context.gpuRuntime,
                                                             *scene.runtime, &documentResources);
-        ASSERT_TRUE(bake->InitializeEncoding(*scene.shaderLibrary).IsOk());
+        ASSERT_TRUE(bake->InitializeShaders(*scene.shaderLibrary).IsOk());
         camera = MakeExternalCameraView().Unwrap();
     }
     void SettleAssets() {
@@ -4076,15 +4201,18 @@ class ForwardIrradianceIsolation : public ForwardReflectionBake {
                                         ErrorSubsystem::Rendering);
         const auto gi = bake->IrradianceForFrame();
         DUCT_ASSERT(gi, "The combined bake publishes GI before its reflection result");
-        DUCT_TRY_ASSIGN(auto resource, scene.resources.Get(gi->resource));
+        DUCT_TRY_ASSIGN(auto resource,
+                        scene.resources.Get(
+                            std::get<resource::Handle<resource::IrradianceVolumeResource>>(*gi)));
         auto black = resource.get().GetDesc();
         for (std::size_t i = 0; i < black.irradiance.size(); i += 8)
             std::fill_n(black.irradiance.begin() + i, 6, std::byte{0});
         auto specular = std::make_shared<scene_renderer::RenderIrradianceVolume>();
         DUCT_TRY_ASSIGN(
-            specular->resource,
+            auto blackHandle,
             scene.resources.RegisterLoaded("/isolation/black/" + std::to_string(++metricSequence),
                                            resource::IrradianceVolumeResource{std::move(black)}));
+        *specular = blackHandle;
         Metrics result;
         double area = 0, cornerArea = 0, middleArea = 0;
         const auto luminance = [](float4 p) { return .2126 * p.x + .7152 * p.y + .0722 * p.z; };
@@ -4279,7 +4407,9 @@ TEST_F(ForwardIrradianceUniformSky, FullBakePreservesUniformSkyThroughAtlasSurfa
     core::SceneEntityId volumeId;
     for (std::size_t stage = 0; stage < results.size(); ++stage) {
         ASSERT_TRUE(results[stage]) << "Missing complete irradiance stage " << stage;
-        auto loaded = scene.resources.Get(results[stage]->resource);
+        auto loaded = scene.resources.Get(
+            std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
+                *results[stage]));
         ASSERT_TRUE(loaded.IsOk());
         const auto& data = loaded.Unwrap().get().GetDesc();
         volumeId = data.volumeId;
@@ -4476,7 +4606,9 @@ TEST_F(ForwardIrradianceIsolation, SkyBoundaryKeepsExteriorReflectionAndBlocksTh
     }
     ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Complete);
     ASSERT_TRUE(bake->IrradianceForFrame());
-    auto loaded = scene.resources.Get(bake->IrradianceForFrame()->resource);
+    auto loaded = scene.resources.Get(
+        std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
+            *bake->IrradianceForFrame()));
     ASSERT_TRUE(loaded.IsOk());
     auto data = loaded.Unwrap().get().GetDesc();
     EXPECT_EQ(data.grid.counts, (std::array<std::uint32_t, 3>{2, 2, 2}));
@@ -4503,7 +4635,7 @@ TEST_F(ForwardIrradianceIsolation, SkyBoundaryKeepsExteriorReflectionAndBlocksTh
         EXPECT_TRUE(handle.IsOk());
         auto result = std::make_shared<scene_renderer::RenderIrradianceVolume>();
         if (handle.IsOk())
-            result->resource = handle.Unwrap();
+            *result = handle.Unwrap();
         return result;
     };
     const auto full = registerData("/sky_boundary/full", std::move(data));
@@ -4639,9 +4771,14 @@ TEST_F(ForwardReflectionBake, IrradiancePublishesOnlyWholeTiersAndFinalRestartsF
                     } else {
                         EXPECT_EQ(width, status.stage == Stage::IrradiancePreview ? 32U : 64U);
                         ASSERT_TRUE(request.irradianceVolume);
-                        ASSERT_TRUE(request.irradianceVolume->gpu);
-                        EXPECT_TRUE(request.irradianceVolume->resource.IsNull());
-                        const auto previous = ReadGpuIrradiance(*request.irradianceVolume->gpu);
+                        ASSERT_TRUE(
+                            std::holds_alternative<
+                                std::shared_ptr<const duct::scene_renderer::GpuIrradianceVolume>>(
+                                *request.irradianceVolume));
+                        const auto previous = ReadGpuIrradiance(
+                            *std::get<
+                                std::shared_ptr<const duct::scene_renderer::GpuIrradianceVolume>>(
+                                *request.irradianceVolume));
                         ASSERT_TRUE(previous.IsOk()) << duct::FormatError(previous.GetError());
                         const auto& bytes = previous.Unwrap();
                         float largest = 0;
@@ -4687,7 +4824,8 @@ TEST_F(ForwardReflectionBake, IrradiancePublishesOnlyWholeTiersAndFinalRestartsF
     EXPECT_EQ(publishedTiers, 2U);
     EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Complete);
     ASSERT_TRUE(accepted);
-    const auto data = scene.resources.Get(accepted->resource);
+    const auto data = scene.resources.Get(
+        std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(*accepted));
     ASSERT_TRUE(data.IsOk());
     EXPECT_TRUE(duct::resource::ValidateIrradianceVolume(data.Unwrap().get().GetDesc()).IsOk());
     const auto& description = data.Unwrap().get().GetDesc();
@@ -4729,10 +4867,15 @@ TEST_F(ForwardReflectionBake,
                 const auto& view = views.Unwrap().front().request;
                 EXPECT_FALSE(view.captureIrradiance);
                 ASSERT_TRUE(view.irradianceVolume);
-                const auto expected = scene.resources.Get(bake->IrradianceForFrame()->resource);
-                ASSERT_TRUE(view.irradianceVolume->gpu);
-                EXPECT_TRUE(view.irradianceVolume->resource.IsNull());
-                const auto actual = ReadGpuIrradiance(*view.irradianceVolume->gpu);
+                const auto expected = scene.resources.Get(
+                    std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
+                        *bake->IrradianceForFrame()));
+                ASSERT_TRUE(std::holds_alternative<
+                            std::shared_ptr<const duct::scene_renderer::GpuIrradianceVolume>>(
+                    *view.irradianceVolume));
+                const auto actual = ReadGpuIrradiance(
+                    *std::get<std::shared_ptr<const duct::scene_renderer::GpuIrradianceVolume>>(
+                        *view.irradianceVolume));
                 ASSERT_TRUE(expected.IsOk());
                 ASSERT_TRUE(actual.IsOk()) << duct::FormatError(actual.GetError());
                 EXPECT_EQ(actual.Unwrap(), expected.Unwrap().get().GetDesc().irradiance);
@@ -4886,11 +5029,14 @@ TEST_F(ForwardReflectionBake, StageQueueKeepsAdoptedGiForReflectionOnlyAndRebake
         EXPECT_TRUE(sawReflection);
     };
     ASSERT_NO_FATAL_FAILURE(finish(true));
-    const auto originalGi = scene.resources.Get(bake->IrradianceForFrame()->resource)
-                                .Unwrap()
-                                .get()
-                                .GetDesc()
-                                .irradiance;
+    const auto originalGi =
+        scene.resources
+            .Get(std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
+                *bake->IrradianceForFrame()))
+            .Unwrap()
+            .get()
+            .GetDesc()
+            .irradiance;
     const auto before = *scene.world.TryGetComponent<duct::scene::Transform>(probeEntities[0]);
     auto after = before;
     after.position.x += .1F;
@@ -4903,7 +5049,9 @@ TEST_F(ForwardReflectionBake, StageQueueKeepsAdoptedGiForReflectionOnlyAndRebake
     EXPECT_FALSE(bake->HasWork());
     EXPECT_EQ(bake->StatusText(), "Out of date");
     ASSERT_TRUE(bake->IrradianceForFrame());
-    EXPECT_EQ(scene.resources.Get(bake->IrradianceForFrame()->resource)
+    EXPECT_EQ(scene.resources
+                  .Get(std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
+                      *bake->IrradianceForFrame()))
                   .Unwrap()
                   .get()
                   .GetDesc()
@@ -4912,7 +5060,9 @@ TEST_F(ForwardReflectionBake, StageQueueKeepsAdoptedGiForReflectionOnlyAndRebake
     Request();
     EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::Reflections);
     ASSERT_NO_FATAL_FAILURE(finish(false));
-    EXPECT_EQ(scene.resources.Get(bake->IrradianceForFrame()->resource)
+    EXPECT_EQ(scene.resources
+                  .Get(std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
+                      *bake->IrradianceForFrame()))
                   .Unwrap()
                   .get()
                   .GetDesc()
@@ -5001,10 +5151,10 @@ TEST_F(ForwardReflectionBake, DeletedGiAuthorIsNotReusedByReflectionAndUndoResto
     const std::vector<resource::ReflectionProbeData> withoutGi(baseline.begin(), baseline.end());
     ASSERT_FALSE(withoutGi.empty());
     ASSERT_TRUE(bake->Shutdown().IsOk());
-    bake = std::make_unique<editor::LightingBake>(scene.resources, scene.assets, scene.Jobs(),
+    bake = std::make_unique<editor::LightingBake>(scene.resources, scene.assets,
                                                   *setup.context.gpuRuntime, *scene.runtime,
                                                   &documentResources);
-    ASSERT_TRUE(bake->InitializeEncoding(*scene.shaderLibrary).IsOk());
+    ASSERT_TRUE(bake->InitializeShaders(*scene.shaderLibrary).IsOk());
     const auto author = scene.scene.CreateEntity().Unwrap();
     const auto id = *scene.scene.GetSceneId(author);
     auto& component = scene.world.AddComponent<scene::IrradianceVolume>(author).Unwrap().get();
@@ -5294,7 +5444,7 @@ TEST_F(ForwardReflectionBake, AllNonfiniteProbesAreInvalidWithoutWorkOrStatusSeg
     EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Invalid value");
 }
 
-TEST_F(ForwardReflectionBake, SourceEditDiscardsOldCpuRefinementAndKeepsLastCompletePreview) {
+TEST_F(ForwardReflectionBake, SourceEditDiscardsEarlierGpuRefinementAndKeepsLastCompletePreview) {
     ASSERT_NO_FATAL_FAILURE(Request());
     ASSERT_NO_FATAL_FAILURE(Low());
     EditSource();
@@ -5864,8 +6014,9 @@ TEST_F(ForwardReflectionBake, WholeLowAndFinalStagesReachTheRealForwardConsumer)
     }
     ASSERT_NO_FATAL_FAILURE(Request());
     // A second document owner shares the Registry, not request-local version paths.
-    duct::editor::LightingBake sibling(scene.resources, scene.assets, scene.Jobs(),
-                                       *setup.context.gpuRuntime, *scene.runtime);
+    duct::editor::LightingBake sibling(scene.resources, scene.assets, *setup.context.gpuRuntime,
+                                       *scene.runtime);
+    ASSERT_TRUE(sibling.InitializeShaders(*scene.shaderLibrary).IsOk());
     auto parallel = sibling.Request({.world = &scene.scene,
                                      .document = document.get(),
                                      .documentGeneration = [&] { return generation; },
@@ -6641,24 +6792,27 @@ TEST_F(ForwardLocalReflections, NotBakedDoesNotChangeAnyPixel) {
     EXPECT_TRUE(scene_->runtime->GetFrameDiagnostics().reflectionProbes.empty());
 }
 
-TEST_F(ForwardLocalReflections, GlobalOnlyMatchesRetainedBaselineShaderPackages) {
-    const auto baseline = duct::tests::rendering::detail::ReadEnvironmentVariable(
-        "DUCT_INDIRECT_BASELINE_SHADER_ROOT");
-    ASSERT_TRUE(baseline.IsOk());
-    if (!baseline.Unwrap())
-        GTEST_SKIP()
-            << "Set DUCT_INDIRECT_BASELINE_SHADER_ROOT to the pre-change shader package root";
-    ASSERT_TRUE(PrepareLocal(.5F, *baseline.Unwrap()).IsOk());
-    auto before = Capture(duct::render::IndirectLightingView::Normal);
-    auto repeat = Capture(duct::render::IndirectLightingView::Normal);
-    ASSERT_TRUE(before.IsOk());
-    ASSERT_TRUE(repeat.IsOk());
-    EXPECT_EQ(before.Unwrap().pixels, repeat.Unwrap().pixels);
-    ASSERT_TRUE(scene_->Shutdown().IsOk());
+TEST_F(ForwardLocalReflections, GlobalOnlyMatchesVersionedRendererBaseline) {
+    const auto path = std::filesystem::path(DUCT_INDIRECT_BASELINE_DIR) /
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+                      "global-only-36121686.d3d12.rgba8";
+#else
+                      "global-only-36121686.vulkan.rgba8";
+#endif
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    ASSERT_TRUE(file.is_open()) << path;
+    ASSERT_EQ(file.tellg(), static_cast<std::streamoff>(kCaptureWidth * kCaptureHeight * 4));
+    std::vector<std::byte> expected(kCaptureWidth * kCaptureHeight * 4);
+    file.seekg(0);
+    file.read(reinterpret_cast<char*>(expected.data()), expected.size());
+    ASSERT_FALSE(file.fail()) << path;
     ASSERT_TRUE(PrepareLocal().IsOk());
-    auto after = Capture(duct::render::IndirectLightingView::Normal);
-    ASSERT_TRUE(after.IsOk()) << after.GetError().Message();
-    EXPECT_EQ(before.Unwrap().pixels, after.Unwrap().pixels);
+    auto image = Capture(duct::render::IndirectLightingView::Normal);
+    auto repeat = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    ASSERT_TRUE(repeat.IsOk()) << repeat.GetError().Message();
+    EXPECT_EQ(image.Unwrap().pixels, repeat.Unwrap().pixels);
+    EXPECT_EQ(image.Unwrap().pixels, expected);
 }
 
 TEST(ForwardMaterialNormals, Bc5ReconstructsZBeforeNormalScale) {

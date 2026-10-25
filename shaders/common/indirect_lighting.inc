@@ -4,10 +4,6 @@ struct IndirectLightingSample {
     DUCT_INDIRECT_FLOAT3 irradiance;
     DUCT_INDIRECT_FLOAT3 specularRadiance;
     float coverage;
-    uint source;
-#ifdef DUCT_LOCAL_REFLECTIONS
-    uint specularSource;
-#endif
 };
 
 #ifdef DUCT_LOCAL_REFLECTIONS
@@ -24,16 +20,10 @@ IndirectLightingSample QueryIndirectLighting(
 #ifdef DUCT_LOCAL_REFLECTIONS
     available = available && DUCT_PROBE_GLOBAL_AVAILABLE;
 #endif
-    const uint kIndirectSourceNone = 0u;
-    const uint kIndirectSourceGlobalEnvironment = 1u;
     IndirectLightingSample result;
     result.irradiance = DUCT_INDIRECT_FLOAT3(0.0, 0.0, 0.0);
     result.specularRadiance = DUCT_INDIRECT_FLOAT3(0.0, 0.0, 0.0);
     result.coverage = available ? 1.0 : 0.0;
-    result.source = available ? kIndirectSourceGlobalEnvironment : kIndirectSourceNone;
-#ifdef DUCT_LOCAL_REFLECTIONS
-    result.specularSource = result.source;
-#endif
     float skyVisibility = 1.0;
     if (IsInsideIrradianceVolume(worldPosition, normal)) {
         IrradianceVolumeSample volume = SampleIrradianceVolume(worldPosition, normal, viewDirection,
@@ -67,7 +57,6 @@ IndirectLightingSample QueryIndirectLighting(
                 ReflectionParallaxDirection(worldPosition, reflection, slot),
                 roughness * DUCT_PROBE_MAX(slot).w);
         }
-        result.specularSource = weights.globalWeight > 0.0 && available ? 3u : 2u;
     }
 #endif
     return result;

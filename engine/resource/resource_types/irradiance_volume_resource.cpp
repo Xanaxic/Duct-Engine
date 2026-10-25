@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/hash/sha256.h"
 #include "engine/core/math/packing.h"
 #include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
@@ -19,6 +20,43 @@ auto ValidBounds(const math::AABB& bounds) -> bool {
     return math::IsFinite(bounds.min) && math::IsFinite(bounds.max) &&
            bounds.max.x > bounds.min.x && bounds.max.y > bounds.min.y &&
            bounds.max.z > bounds.min.z;
+}
+auto WriteMetadata(const IrradianceVolumeResourceDesc& d) -> std::vector<std::byte> {
+    using namespace detail;
+    std::vector<std::byte> bytes;
+    WriteU32LE(bytes, kMagic);
+    WriteU32LE(bytes, kIrradianceVolumeFormatVersion);
+    WriteU64LE(bytes, d.volumeId.hi);
+    WriteU64LE(bytes, d.volumeId.lo);
+    WriteFloat3LE(bytes, d.grid.bounds.min);
+    WriteFloat3LE(bytes, d.grid.bounds.max);
+    for (auto n : d.grid.counts)
+        WriteU32LE(bytes, n);
+    WriteFloatLE(bytes, d.maxDistance);
+    WriteU64LE(bytes, d.sourceScene.hi);
+    WriteU64LE(bytes, d.sourceScene.lo);
+    WriteU32LE(bytes, static_cast<std::uint32_t>(d.sourceSceneRevision.size()));
+    WriteU32LE(bytes, static_cast<std::uint32_t>(d.sourceAssets.size()));
+    WriteU32LE(bytes, static_cast<std::uint32_t>(d.irradiance.size()));
+    WriteU32LE(bytes, static_cast<std::uint32_t>(d.geometry.size()));
+    WriteU32LE(bytes, static_cast<std::uint32_t>(d.probeData.size()));
+    const auto revision =
+        std::as_bytes(std::span{d.sourceSceneRevision.data(), d.sourceSceneRevision.size()});
+    bytes.insert(bytes.end(), revision.begin(), revision.end());
+    for (auto id : d.sourceAssets) {
+        WriteU64LE(bytes, id.hi);
+        WriteU64LE(bytes, id.lo);
+    }
+    return bytes;
+}
+auto ContentIdentity(const IrradianceVolumeResourceDesc& d) -> std::string {
+    const auto metadata = WriteMetadata(d);
+    core::Sha256Hasher hash;
+    hash.Update(metadata);
+    hash.Update(d.irradiance);
+    hash.Update(d.geometry);
+    hash.Update(d.probeData);
+    return core::FormatSha256Hex(hash.Digest());
 }
 } // namespace
 
@@ -141,9 +179,11 @@ auto IrradianceBorderSource(std::uint32_t x, std::uint32_t y, std::uint32_t inne
     return {x, y};
 }
 
+IrradianceVolumeContent::IrradianceVolumeContent(IrradianceVolumeResourceDesc desc)
+    : description(std::move(desc)), contentIdentity(ContentIdentity(description)) {}
+
 IrradianceVolumeResource::IrradianceVolumeResource(IrradianceVolumeResourceDesc desc)
-    : IrradianceVolumeResource(
-          std::make_shared<const IrradianceVolumeResourceDesc>(std::move(desc))) {}
+    : IrradianceVolumeResource(std::make_shared<const IrradianceVolumeContent>(std::move(desc))) {}
 IrradianceVolumeResource::IrradianceVolumeResource(IrradianceVolumeData data)
     : Resource(Traits<IrradianceVolumeResource>::GetTypeHash()), data_(std::move(data)) {
     DUCT_ASSERT(data_, "Irradiance volume requires immutable data");
@@ -211,30 +251,8 @@ auto WriteIrradianceVolumeToBytes(const IrradianceVolumeResource& volume)
         return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidData,
                                                    "Irradiance provenance exceeds format limits",
                                                    ErrorSubsystem::Resource);
-    std::vector<std::byte> bytes;
-    WriteU32LE(bytes, kMagic);
-    WriteU32LE(bytes, kIrradianceVolumeFormatVersion);
-    WriteU64LE(bytes, d.volumeId.hi);
-    WriteU64LE(bytes, d.volumeId.lo);
-    WriteFloat3LE(bytes, d.grid.bounds.min);
-    WriteFloat3LE(bytes, d.grid.bounds.max);
-    for (auto n : d.grid.counts)
-        WriteU32LE(bytes, n);
-    WriteFloatLE(bytes, d.maxDistance);
-    WriteU64LE(bytes, d.sourceScene.hi);
-    WriteU64LE(bytes, d.sourceScene.lo);
-    WriteU32LE(bytes, static_cast<std::uint32_t>(d.sourceSceneRevision.size()));
-    WriteU32LE(bytes, static_cast<std::uint32_t>(d.sourceAssets.size()));
-    WriteU32LE(bytes, static_cast<std::uint32_t>(d.irradiance.size()));
-    WriteU32LE(bytes, static_cast<std::uint32_t>(d.geometry.size()));
-    WriteU32LE(bytes, static_cast<std::uint32_t>(d.probeData.size()));
-    const auto revision =
-        std::as_bytes(std::span{d.sourceSceneRevision.data(), d.sourceSceneRevision.size()});
-    bytes.insert(bytes.end(), revision.begin(), revision.end());
-    for (auto id : d.sourceAssets) {
-        WriteU64LE(bytes, id.hi);
-        WriteU64LE(bytes, id.lo);
-    }
+    auto bytes = WriteMetadata(d);
+    bytes.reserve(bytes.size() + d.irradiance.size() + d.geometry.size() + d.probeData.size());
     bytes.insert(bytes.end(), d.irradiance.begin(), d.irradiance.end());
     bytes.insert(bytes.end(), d.geometry.begin(), d.geometry.end());
     bytes.insert(bytes.end(), d.probeData.begin(), d.probeData.end());

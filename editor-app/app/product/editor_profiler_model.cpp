@@ -38,6 +38,11 @@ auto Summarize(std::span<const profiler::Frame* const> frames,
         gpuTotal += frame->gpu->durationMs;
         missing.push_back(frame->gpu->unattributedMs);
         stats.truncated |= frame->gpu->truncated;
+        if (frame->gpu->truncated && frame->gpu->passLimit) {
+            const auto limit = frame->gpu->passLimit;
+            stats.minPassLimit = stats.minPassLimit ? std::min(stats.minPassLimit, limit) : limit;
+            stats.maxPassLimit = std::max(stats.maxPassLimit, limit);
+        }
         std::array<double, 2> ownerTimes{};
         for (std::size_t index = 0; index < frame->gpu->passes.size(); ++index) {
             const auto& pass = frame->gpu->passes[index];
@@ -144,6 +149,7 @@ void ProfilerModel::Observe(std::optional<app::FrameTiming> cpu, const app::GpuF
         const auto frame = std::ranges::find(live_, scopes->frameSerial, &profiler::Frame::serial);
         if (frame != live_.end()) {
             frame->cpuReady = true;
+            frame->cpuScopeLimit = scopes->scopeLimit;
             liveVersion_ = ++version_;
             for (const auto& thread : scopes->threads) {
                 frame->cpuTruncated |= thread.dropped != 0;
@@ -183,7 +189,8 @@ void ProfilerModel::Observe(std::optional<app::FrameTiming> cpu, const app::GpuF
         .durationMs = gpu.frameGpuNs / kNsPerMs,
         .unattributedMs = gpu.unattributedGpuNs / kNsPerMs,
         .calibrated = gpu.gpuStartCpuNs.has_value(),
-        .truncated = gpu.truncated};
+        .truncated = gpu.truncated,
+        .passLimit = gpu.passLimit};
     for (const auto& pass : gpu.passes)
         resolved.passes.push_back({pass.name, pass.owner, pass.startNs / kNsPerMs,
                                    pass.gpuNs / kNsPerMs, pass.displayName});
@@ -280,6 +287,7 @@ auto ProfilerModel::Project(const profiler::State& state, std::string_view backe
         model.cpuOwnerMax = {};
         model.cpuOwnerFrameCount = 0;
         model.cpuTruncated = false;
+        model.cpuScopeLimit = 0;
         for (auto& instances : model.frameInstances)
             instances.clear();
         std::vector<const profiler::Frame*> range;
@@ -314,6 +322,8 @@ auto ProfilerModel::Project(const profiler::State& state, std::string_view backe
         std::map<std::pair<std::string, std::uint32_t>, CpuSamples> cpuGroups;
         for (const auto* frame : range) {
             model.cpuTruncated |= frame->cpuTruncated;
+            if (frame->cpuTruncated)
+                model.cpuScopeLimit = std::max(model.cpuScopeLimit, frame->cpuScopeLimit);
             model.frameInstances[0].push_back({frame->serial, profiler::EventKind::CpuFrame, 0});
             if (frame->workMs)
                 for (std::size_t i = 0; i < frame->waits.size(); ++i)

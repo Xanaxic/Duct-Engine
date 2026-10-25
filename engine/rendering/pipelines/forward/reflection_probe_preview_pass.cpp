@@ -92,28 +92,22 @@ auto ReflectionProbePreviewPass::Prepare(std::span<const core::SceneEntityId> re
     std::vector<ReflectionProbePreviewDraw> draws;
     if (requested.empty())
         return Result<std::vector<ReflectionProbePreviewDraw>>::Ok(std::move(draws));
-    using Probe = scene_renderer::RenderReflectionProbe;
-    std::unordered_map<core::SceneEntityId, const Probe*, core::SceneEntityIdHash> authors,
-        previews;
+    std::unordered_map<core::SceneEntityId, const scene_renderer::RenderReflectionProbe*,
+                       core::SceneEntityIdHash>
+        resolved;
     for (const auto& probe : scene.scene.reflectionProbes)
-        authors.emplace(probe.sceneEntity, &probe);
-    if (scene.scene.reflectionPreview)
-        for (const auto& probe : *scene.scene.reflectionPreview)
-            previews.emplace(probe.sceneEntity, &probe);
+        resolved.emplace(probe.sceneEntity, &probe);
     for (auto id : requested) {
-        const auto found = authors.find(id);
-        if (found == authors.end())
+        const auto found = resolved.find(id);
+        if (found == resolved.end())
             continue;
-        const auto* author = found->second;
-        const auto offered = previews.find(id);
-        const auto* probe = offered != previews.end() ? offered->second : author;
+        const auto* probe = found->second;
         const auto bounds = render::ReflectionProbePreviewBounds(
-            author->capturePosition, scene.view.camera.viewProjectionMatrix,
+            probe->capturePosition, scene.view.camera.viewProjectionMatrix,
             scene.view.camera.cameraPosition);
         if (!bounds)
             continue;
-        const bool sample = author->status != scene_renderer::ReflectionProbeStatus::Invalid &&
-                            probe->status == scene_renderer::ReflectionProbeStatus::Ready &&
+        const bool sample = probe->status == scene_renderer::ReflectionProbeStatus::Ready &&
                             !probe->resource.IsNull();
         rhi::CombinedImageSamplerBinding image;
         if (sample) {
@@ -128,7 +122,7 @@ auto ReflectionProbePreviewPass::Prepare(std::span<const core::SceneEntityId> re
                                 render_residency::EnvironmentPolicy::AllowNoEnvironment, &upload));
             image = {inert.get().envCubemap.texture, inert.get().envCubemap.sampler};
         }
-        const auto& c = author->capturePosition;
+        const auto& c = probe->capturePosition;
         draws.push_back({.centerRadius = {c.x, c.y, c.z, render::kReflectionProbePreviewRadius},
                          .bounds = *bounds,
                          .options = {sample ? 1.0F : 0.0F, 0, 0, 0},

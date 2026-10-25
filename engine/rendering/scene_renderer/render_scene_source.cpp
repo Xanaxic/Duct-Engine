@@ -509,16 +509,19 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
             std::optional<core::SceneEntityId> previewAuthor;
             if (request.irradiancePreview) {
                 const auto& preview = *request.irradiancePreview;
-                if (preview.resource.IsNull() == !preview.gpu)
-                    return Result<void>::Err(
-                        ErrorCode::InvalidData,
-                        "Irradiance preview requires one complete resource or GPU source",
-                        ErrorSubsystem::Rendering);
-                if (preview.gpu)
-                    previewAuthor = preview.gpu->volumeId;
-                else {
-                    DUCT_TRY_ASSIGN(auto resource,
-                                    impl_->services.resourceRegistry->Get(preview.resource));
+                if (const auto* gpu =
+                        std::get_if<std::shared_ptr<const GpuIrradianceVolume>>(&preview)) {
+                    if (!*gpu)
+                        return Result<void>::Err(ErrorCode::InvalidData,
+                                                 "Irradiance preview requires a GPU source",
+                                                 ErrorSubsystem::Rendering);
+                    previewAuthor = (*gpu)->volumeId;
+                } else {
+                    DUCT_TRY_ASSIGN(
+                        auto resource,
+                        impl_->services.resourceRegistry->Get(
+                            std::get<resource::Handle<resource::IrradianceVolumeResource>>(
+                                preview)));
                     previewAuthor = resource.get().GetDesc().volumeId;
                 }
             }
@@ -532,9 +535,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                     resource::Handle<resource::IrradianceVolumeResource> handle;
                     const bool usePreview =
                         previewAuthor && *previewAuthor == *world.sceneWorld->GetSceneId(entity);
-                    if (usePreview)
-                        handle = request.irradiancePreview->resource;
-                    else if (!component.irradiance.IsNull()) {
+                    if (!usePreview && !component.irradiance.IsNull()) {
                         auto resolved = FindLoadedResourceRef(component.irradiance,
                                                               *impl_->services.assetRegistry,
                                                               *impl_->services.resourceRegistry);
@@ -560,7 +561,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                             .TakeError(); // Invalid author volume contributes no GI.
                         return;
                     }
-                    if (usePreview && request.irradiancePreview->gpu)
+                    if (usePreview)
                         frame.scene.irradianceVolume = *request.irradiancePreview;
                     else if (!handle.IsNull())
                         frame.scene.irradianceVolume = RenderIrradianceVolume{handle};

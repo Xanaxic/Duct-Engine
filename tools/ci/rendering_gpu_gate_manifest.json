@@ -40,6 +40,7 @@
     "duct_test_scene_renderer_integration",
     "duct_test_scene_renderer_e2e",
     "duct_test_application_startup_handoff_gpu",
+    "duct_test_editor_render_path_startup_failure_gpu",
     "duct_test_imgui_backend_gpu",
     "duct_test_gpu_mesh_upload_integration",
     "duct_test_textured_quad",

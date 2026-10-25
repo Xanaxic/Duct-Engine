@@ -8,6 +8,7 @@ namespace duct::app {
 struct CpuScopeFrameTiming {
     std::uint64_t frameSerial = 0;
     std::span<const profiler::ThreadScopes> threads;
+    std::uint32_t scopeLimit = profiler::kScopesPerThread;
 };
 
 } // namespace duct::app

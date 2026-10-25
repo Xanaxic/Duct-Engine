@@ -2355,6 +2355,7 @@ TEST(GpuFrameTimer, RetiredSlotKeepsOwnerStartAndOriginalCalibrationAcrossRollov
     EXPECT_EQ(frame.frameSerial, 41U);
     EXPECT_EQ(frame.status, duct::app::GpuTimingStatus::Ready);
     EXPECT_TRUE(frame.truncated);
+    EXPECT_EQ(frame.passLimit, 64U);
     EXPECT_EQ(frame.gpuStartCpuNs, 1025U);
     EXPECT_DOUBLE_EQ(frame.frameGpuNs, 65.0);
     EXPECT_DOUBLE_EQ(frame.unattributedGpuNs, 55.0);
@@ -2417,6 +2418,7 @@ TEST(GpuFrameTimer, CaptureFrameBeyond512PassesKeepsTheTailInTheSameRetiredSlot)
     EXPECT_EQ(ordinary.Unwrap().passLimit, 64U);
     const auto& result = timer->Latest();
     EXPECT_EQ(result.frameSerial, 71U);
+    EXPECT_EQ(result.passLimit, 1024U);
     EXPECT_FALSE(result.truncated);
     ASSERT_EQ(result.passes.size(), 600U);
     EXPECT_EQ(result.passes.back().name, "pass_599");

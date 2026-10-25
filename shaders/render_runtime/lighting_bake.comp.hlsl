@@ -1,4 +1,6 @@
-// Same integration and cube-edge convention as cube_prefilter / irradiance_probe_convolution.
+#include "../common/lighting_bake_constants.inc"
+
+// Integration and cube-edge conventions shared with the production environment filters.
 struct Parameters {
     uint size;
     uint operation;
@@ -188,11 +190,11 @@ float4 Filter(float3 n, float roughness, bool sky) {
     return DivideNormalized4(color, weight);
 }
 
-groupshared float2 errors[64];
-groupshared uint faults[64];
-groupshared float4 sums[64];
-groupshared float2 nearest[64];
-groupshared uint2 nearestIndex[64];
+groupshared float2 errors[DUCT_BAKE_GROUP_SIZE];
+groupshared uint faults[DUCT_BAKE_GROUP_SIZE];
+groupshared float4 sums[DUCT_BAKE_GROUP_SIZE];
+groupshared float2 nearest[DUCT_BAKE_GROUP_SIZE];
+groupshared uint2 nearestIndex[DUCT_BAKE_GROUP_SIZE];
 // Match packing.h's truncation, including subnormals (f32tof16 uses a different rounding rule).
 uint HalfBits(float value) {
     uint bits = asuint(value), sign = (bits >> 16) & 0x8000;
@@ -208,14 +210,14 @@ uint HalfBits(float value) {
         return sign | 0x7c00 | (mantissa != 0 ? 0x0200 : 0);
     return sign | (uint(exponent) << 10) | ((mantissa >> 13) & 0x3ff);
 }
-[numthreads(64, 1, 1)] void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
+[numthreads(DUCT_BAKE_GROUP_SIZE, 1, 1)] void main(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     uint job = group.x + 65535 * group.y;
-    if (parameters.operation == 2 || parameters.operation == 4 || parameters.operation == 5 ||
-        parameters.operation == 6)
-        job = job * 64 + lane;
+    if (parameters.operation == DUCT_BAKE_KERNEL_SKY || parameters.operation == DUCT_BAKE_KERNEL_REFLECTION || parameters.operation == DUCT_BAKE_KERNEL_PACK_IRRADIANCE ||
+        parameters.operation == DUCT_BAKE_KERNEL_PACK_REFLECTION)
+        job = job * DUCT_BAKE_GROUP_SIZE + lane;
     if (job >= parameters.count)
         return;
-    if (parameters.operation == 7) {
+    if (parameters.operation == DUCT_BAKE_KERNEL_PACK_PROBE) {
         if (lane == 0) {
             bool valid = work[parameters.statisticsOffset].z == 0 &&
                          asfloat(work[parameters.statisticsOffset - 1].x) <= .25;
@@ -225,16 +227,16 @@ uint HalfBits(float value) {
         }
         return;
     }
-    if (parameters.operation == 6) {
+    if (parameters.operation == DUCT_BAKE_KERNEL_PACK_REFLECTION) {
         uint4 desc = work[parameters.jobs + job];
-        float4 a = asfloat(work[parameters.directions + 378 + desc.x]);
-        float4 b = desc.y == 0xffffffff ? 0 : asfloat(work[parameters.directions + 378 + desc.y]);
+        float4 a = asfloat(work[parameters.directions + DUCT_BAKE_RESULT_WORDS + desc.x]);
+        float4 b = desc.y == 0xffffffff ? 0 : asfloat(work[parameters.directions + DUCT_BAKE_RESULT_WORDS + desc.y]);
         work[parameters.outputOffset + desc.z] =
             uint4(HalfBits(a.x) | (HalfBits(a.y) << 16), HalfBits(a.z) | (HalfBits(1) << 16),
                   HalfBits(b.x) | (HalfBits(b.y) << 16), HalfBits(b.z) | (HalfBits(1) << 16));
         return;
     }
-    if (parameters.operation == 5) {
+    if (parameters.operation == DUCT_BAKE_KERNEL_PACK_IRRADIANCE) {
         uint4 refs = work[parameters.jobs + job], packed;
         for (uint c = 0; c < 4; ++c) {
             uint a = refs[c] & 0xffff, b = refs[c] >> 16;
@@ -245,16 +247,16 @@ uint HalfBits(float value) {
         work[parameters.outputOffset + job] = packed;
         return;
     }
-    if (parameters.operation == 2 || parameters.operation == 4) {
+    if (parameters.operation == DUCT_BAKE_KERNEL_SKY || parameters.operation == DUCT_BAKE_KERNEL_REFLECTION) {
         float4 target = asfloat(work[parameters.jobs + job]);
         float4 filtered;
-        if (parameters.operation == 4 && target.w == 0) {
+        if (parameters.operation == DUCT_BAKE_KERNEL_REFLECTION && target.w == 0) {
             uint facePixels = (4 * parameters.size * parameters.size - 1) / 3;
             filtered =
                 LoadIndex(job / facePixels * parameters.size * parameters.size + job % facePixels);
             filtered.w = 1;
         } else
-            filtered = Filter(target.xyz, target.w, parameters.operation == 2);
+            filtered = Filter(target.xyz, target.w, parameters.operation == DUCT_BAKE_KERNEL_SKY);
         if (!all(isfinite(filtered.xyz)) || any(abs(filtered.xyz) > 65504))
             InterlockedOr(work[parameters.statisticsOffset].z, 2);
         work[parameters.outputOffset + job] = asuint(filtered);
@@ -266,35 +268,35 @@ uint HalfBits(float value) {
     float2 closest = 3.402823466e+38;
     uint2 closestIndex = 0xffffffff;
     uint begin = 0, end = 6 * parameters.size * parameters.size;
-    if (parameters.operation == 1) {
+    if (parameters.operation == DUCT_BAKE_KERNEL_DISTANCE) {
         uint4 range = work[parameters.jobs + job];
         begin = range.x;
         end = range.y;
     }
-    float3 normal = parameters.operation == 0 ? asfloat(work[parameters.jobs + job]).xyz : 0;
-    for (uint i = begin + lane; i < end; i += 64) {
+    float3 normal = parameters.operation == DUCT_BAKE_KERNEL_IRRADIANCE ? asfloat(work[parameters.jobs + job]).xyz : 0;
+    for (uint i = begin + lane; i < end; i += DUCT_BAKE_GROUP_SIZE) {
         uint index = i;
         float w;
-        if (parameters.operation == 1) {
+        if (parameters.operation == DUCT_BAKE_KERNEL_DISTANCE) {
             uint4 entry = work[parameters.coefficients + i];
             index = entry.x;
             w = asfloat(entry.y);
         } else
             w = asfloat(work[parameters.directions + i]).w;
         float4 value = LoadIndex(index);
-        if (parameters.operation == 3 || parameters.operation == 8) {
+        if (parameters.operation == DUCT_BAKE_KERNEL_STATISTICS || parameters.operation == DUCT_BAKE_KERNEL_VALIDATE_RADIANCE) {
             bool finiteInput = parameters.validationComponents == 1   ? isfinite(value.w)
                                : parameters.validationComponents == 2 ? all(isfinite(value.xyz))
                                                                       : all(isfinite(value));
             if (!finiteInput)
                 fault |= 1;
         }
-        if (parameters.operation == 8)
+        if (parameters.operation == DUCT_BAKE_KERNEL_VALIDATE_RADIANCE)
             continue;
-        if (parameters.operation == 0) {
+        if (parameters.operation == DUCT_BAKE_KERNEL_IRRADIANCE) {
             float3 dir = asfloat(work[parameters.directions + i]).xyz;
             sum.xyz += value.xyz * (w * max(0.0, dot(normal, dir)));
-        } else if (parameters.operation == 1) {
+        } else if (parameters.operation == DUCT_BAKE_KERNEL_DISTANCE) {
             float d = min(abs(value.w) / parameters.maxDistance, 1.0);
             sum += float4(w * d, w * d * d, w, 0);
         } else {
@@ -316,10 +318,10 @@ uint HalfBits(float value) {
     nearest[lane] = closest;
     nearestIndex[lane] = closestIndex;
     GroupMemoryBarrierWithGroupSync();
-    for (uint step = 32; step > 0; step >>= 1) {
+    for (uint step = DUCT_BAKE_GROUP_SIZE / 2; step > 0; step >>= 1) {
         if (lane < step) {
             faults[lane] |= faults[lane + step];
-            if (parameters.operation == 3) {
+            if (parameters.operation == DUCT_BAKE_KERNEL_STATISTICS) {
                 precise float2 left = sums[lane].xy;
                 precise float2 e = errors[lane];
                 precise float2 y = sums[lane + step].xy - e;
@@ -347,21 +349,21 @@ uint HalfBits(float value) {
     }
     if (lane == 0) {
         float4 result = sums[0];
-        if (parameters.operation == 3)
+        if (parameters.operation == DUCT_BAKE_KERNEL_STATISTICS)
             result.xy -= errors[0];
-        if (parameters.operation == 0) {
+        if (parameters.operation == DUCT_BAKE_KERNEL_IRRADIANCE) {
             if (!all(isfinite(result.xyz)) || any(abs(result.xyz) > 65504))
                 InterlockedOr(work[parameters.statisticsOffset].z, 2);
             result.w = 1;
         }
-        if (parameters.operation == 1) {
+        if (parameters.operation == DUCT_BAKE_KERNEL_DISTANCE) {
             if (result.z == 0)
                 InterlockedOr(work[parameters.statisticsOffset].z, 4);
             result = float4(DivideNormalized(result.x, result.z),
                             DivideNormalized(result.y, result.z), 0, result.z);
         }
-        if (parameters.operation == 3 || parameters.operation == 8) {
-            result = parameters.operation == 8
+        if (parameters.operation == DUCT_BAKE_KERNEL_STATISTICS || parameters.operation == DUCT_BAKE_KERNEL_VALIDATE_RADIANCE) {
+            result = parameters.operation == DUCT_BAKE_KERNEL_VALIDATE_RADIANCE
                          ? 0
                          : float4(DivideNormalized(result.y, result.x), nearest[0], 0);
             work[parameters.outputOffset + job + 1] = uint4(nearestIndex[0], faults[0], 0);

@@ -2369,8 +2369,14 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     bool budgetSupported = false;
     std::array<std::vector<double>, 3> bakeFrameWallMs;
     if (bakeLighting) {
-        bake = std::make_unique<duct::editor::LightingBake>(registry, assetRegistry, jobSystem,
-                                                            gpuRuntime, *runtime);
+        bake = std::make_unique<duct::editor::LightingBake>(registry, assetRegistry, gpuRuntime,
+                                                            *runtime);
+        auto initialized = bake->InitializeShaders(shaderService);
+        if (initialized.IsErr()) {
+            shutdownRuntime();
+            (void)jobSystem.Shutdown();
+            return initialized;
+        }
     }
     bool recordedFirstPreview = false;
     std::optional<std::chrono::steady_clock::time_point> finalCompletedAt;
@@ -2718,7 +2724,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
 
         if (bake && bake->Capture()) {
             auto readback =
-                bake->Capture()->AppendReadback(graph, active.frame, rollbackToken.Unwrap());
+                bake->Capture()->AppendCommands(graph, active.frame, rollbackToken.Unwrap());
             if (readback.IsErr()) {
                 abortRhiAndRuntimeFrame();
                 shutdownRuntime();

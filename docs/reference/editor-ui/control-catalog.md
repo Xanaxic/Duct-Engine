@@ -937,7 +937,7 @@ CPU 头无箭头、无命中；GPU 头行折叠，pass 行名按完整注册身�
 
 CPU Hotspots 只有 Flat，按 scope 名与登记线程合并，默认 Excl avg 降序；无 Flat/Tree 控件或调用路径状态。
 CPU 使用同一表格绘制、22 高行区与 Inspector Scrollbar；Scene / Editor 小计只填 Excl avg。
-CPU 截断在范围摘要后显示 TagWarning truncated，Tooltip 标题为 Scope limit reached (256)。
+CPU 截断在范围摘要后显示 TagWarning truncated，Tooltip 标题为 Scope limit reached (<该捕获的每线程上限>)，当前为 1024；GPU 截断提示同样使用捕获时的 pass 上限（普通帧 64、详细 recording 1024），多帧范围含不同上限时显示最小到最大值。
 CPU 轨道按整个缓冲的最大嵌套深度保留泳道，线程头保持无命中；事件复用 2 px 绘制、6 px 命中及已有搜索、定位、实例导航。
 
 ## Viewport Entity Marker

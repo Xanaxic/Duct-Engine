@@ -293,7 +293,7 @@ auto ProjectAssets::PublishLightingBake(
         }
     }
     if (irradiance)
-        for (const auto id : irradiance->sourceAssets) {
+        for (const auto id : irradiance->description.sourceAssets) {
             if (!seen.insert(id).second)
                 continue;
             DUCT_TRY_ASSIGN(auto path, registry_->GetPath(id));

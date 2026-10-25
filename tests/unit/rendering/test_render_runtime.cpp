@@ -3125,7 +3125,7 @@ TEST_F(SceneSourceLeaseTest, IrradiancePreviewJoinsItsAuthorInBothViewsAndBothSt
     ASSERT_TRUE(registered.IsOk());
     const auto handleA = registered.Unwrap();
     auto cpu = std::make_shared<scene_renderer::RenderIrradianceVolume>();
-    cpu->resource = handleA;
+    *cpu = handleA;
     auto runtime = gpu_runtime::Runtime::Create({.device = &harness.device});
     ASSERT_TRUE(runtime.IsOk());
     auto gpu = std::move(runtime).Unwrap();
@@ -3133,7 +3133,7 @@ TEST_F(SceneSourceLeaseTest, IrradiancePreviewJoinsItsAuthorInBothViewsAndBothSt
     ASSERT_TRUE(created.IsOk());
     auto owner = std::move(created).Unwrap();
     auto native = std::make_shared<scene_renderer::RenderIrradianceVolume>();
-    native->gpu = std::shared_ptr<const scene_renderer::GpuIrradianceVolume>(owner, &owner->View());
+    *native = std::shared_ptr<const scene_renderer::GpuIrradianceVolume>(owner, &owner->View());
     const auto capture = [&](const auto& offered,
                              resource::Handle<resource::IrradianceVolumeResource> expected,
                              bool expectGpu) {
@@ -3150,10 +3150,19 @@ TEST_F(SceneSourceLeaseTest, IrradiancePreviewJoinsItsAuthorInBothViewsAndBothSt
                 EXPECT_FALSE(resolved.has_value());
             } else {
                 ASSERT_TRUE(resolved.has_value());
-                EXPECT_EQ(resolved->resource, expected);
-                EXPECT_EQ(bool(resolved->gpu), expectGpu);
+                EXPECT_EQ(
+                    std::holds_alternative<
+                        std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(*resolved),
+                    expectGpu);
                 if (expectGpu)
-                    EXPECT_EQ(resolved->gpu->volumeId, idA);
+                    EXPECT_EQ(std::get<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(
+                                  *resolved)
+                                  ->volumeId,
+                              idA);
+                else
+                    EXPECT_EQ(
+                        std::get<resource::Handle<resource::IrradianceVolumeResource>>(*resolved),
+                        expected);
             }
         }
     };

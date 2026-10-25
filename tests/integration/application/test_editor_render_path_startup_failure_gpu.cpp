@@ -395,22 +395,53 @@ void FocusEditorViewport(duct::app::Application& app,
     ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, focus).IsOk());
 }
 
-void SendCreateEntityKey(EditorRenderPathStartupFailureObservation& observation,
-                         duct::platform::EventType type) {
+void CreateEmptyEntityFromInput(duct::app::Application& app,
+                                EditorRenderPathStartupFailureObservation& observation) {
     duct::app::EngineContext context{
         .window = static_cast<duct::platform::Window*>(ImGui::GetMainViewport()->PlatformHandle),
         .primaryWindowId = observation.windowId,
         .sceneWorld = observation.sceneWorld};
     duct::platform::Event key;
     key.windowId = observation.windowId;
-    key.type = type;
     key.data.key.key = static_cast<int>(duct::platform::KeyCode::N);
-    if (type == duct::platform::EventType::KeyDown) {
-        key.data.key.modifiers =
-            duct::platform::KeyModifier::Ctrl | duct::platform::KeyModifier::Shift;
-        key.data.key.mods = SDL_KMOD_CTRL | SDL_KMOD_SHIFT;
+    for (const auto type : {duct::platform::EventType::KeyDown, duct::platform::EventType::KeyUp}) {
+        key.type = type;
+        key.data.key.modifiers = {};
+        key.data.key.mods = 0;
+        if (type == duct::platform::EventType::KeyDown) {
+            key.data.key.modifiers =
+                duct::platform::KeyModifier::Ctrl | duct::platform::KeyModifier::Shift;
+            key.data.key.mods = SDL_KMOD_CTRL | SDL_KMOD_SHIFT;
+        }
+        ASSERT_TRUE(observation.renderPath->HandleEvent(context, key).IsOk());
+        ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
     }
-    ASSERT_TRUE(observation.renderPath->HandleEvent(context, key).IsOk());
+}
+
+void EnableAutoBakeFromProductMenu(duct::app::Application& app) {
+    // Activate the rendered items, not the coordinator. These stable identities are the same
+    // DGUI hit targets used by pointer input; each frame still executes the real menu/router.
+    const auto activate = [](ImGuiWindow& window, const char* target) {
+        const auto scope = ImHashStr(target, 0, window.ID);
+        ImGui::ActivateItemByID(ImHashStr("##dgui.hit_target", 0, scope));
+    };
+    auto* root = ImGui::FindWindowByName("Duct Editor###duct.editor.product.surface");
+    ASSERT_NE(root, nullptr);
+    activate(*root, "editor.product.main_menu.Scene.popup.trigger");
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_EQ(GImGui->OpenPopupStack.Size, 1);
+    auto* sceneMenu = GImGui->OpenPopupStack.back().Window;
+    ASSERT_NE(sceneMenu, nullptr);
+    activate(*sceneMenu, "editor.product.main_menu.Scene.popup.item.Lighting");
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_EQ(GImGui->OpenPopupStack.Size, 2);
+    auto* lightingMenu = GImGui->OpenPopupStack.back().Window;
+    ASSERT_NE(lightingMenu, nullptr);
+    activate(*lightingMenu, "editor.product.main_menu.Scene.popup.group.Lighting.item."
+                            "duct.command.scene.lighting.auto");
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_EQ(GImGui->OpenPopupStack.Size, 0)
+        << "Auto Bake must execute through the rendered menu before changing its input";
 }
 
 void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance = false) {
@@ -447,9 +478,13 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance =
             EXPECT_TRUE(aborted.IsOk()) << duct::FormatError(aborted.GetError());
         }
     } reservation{*observation.gpuRuntime, blocked.Unwrap()};
-    // A real author command starts Auto Bake; no direct LightingBake access or failure
-    // notification.
-    ASSERT_NO_FATAL_FAILURE(SendCreateEntityKey(observation, duct::platform::EventType::KeyDown));
+    // Auto Bake is off by default, and an empty entity is not a physical lighting input.
+    // Exercise author input, then enable Auto Bake through the real product menu and change
+    // an actual lighting input. Neither the coordinator nor Fail is accessed by this test.
+    ASSERT_NO_FATAL_FAILURE(CreateEmptyEntityFromInput(app, observation));
+    ASSERT_NO_FATAL_FAILURE(EnableAutoBakeFromProductMenu(app));
+    ASSERT_TRUE(
+        observation.sceneWorld->SetTransform(entity.Unwrap(), {.position = {0.25F, 0, 0}}).IsOk());
     bool recovered = false;
     for (int frame = 0; frame < 30 && !recovered; ++frame) {
         auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
@@ -457,13 +492,9 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance =
         if (const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap()))
             recovered =
                 skipped->reason == duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure;
-        if (frame == 0) {
-            ASSERT_NO_FATAL_FAILURE(
-                SendCreateEntityKey(observation, duct::platform::EventType::KeyUp));
-        }
     }
     EXPECT_GT(observation.world->GetEntityCount(), before);
-    ASSERT_TRUE(recovered) << "The author command must reach the actual capture/readback boundary";
+    ASSERT_TRUE(recovered) << "The Bake command must reach the actual capture/readback boundary";
     const auto logs = duct::log::SnapshotRecentEntries();
     EXPECT_TRUE(std::ranges::any_of(logs.entries, [](const auto& entry) {
         return entry.entry.message.find("readback queue full") != std::string::npos;
@@ -607,19 +638,16 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     std::vector<std::byte> notBaked;
     ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, notBaked));
     const auto before = observation.world->GetEntityCount();
-    ASSERT_NO_FATAL_FAILURE(SendCreateEntityKey(observation, duct::platform::EventType::KeyDown));
+    ASSERT_NO_FATAL_FAILURE(CreateEmptyEntityFromInput(app, observation));
+    ASSERT_NO_FATAL_FAILURE(EnableAutoBakeFromProductMenu(app));
+    ASSERT_TRUE(observation.sceneWorld->SetTransform(entity.Unwrap(), {.position = {0, 2, -10.25F}})
+                    .IsOk());
     std::vector<duct::rhi::TextureHandle> completeTextures;
     const auto previewDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    bool keyDown = true;
     while (completeTextures.empty() && std::chrono::steady_clock::now() < previewDeadline) {
         auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
         ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
         ASSERT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
-        if (keyDown) {
-            ASSERT_NO_FATAL_FAILURE(
-                SendCreateEntityKey(observation, duct::platform::EventType::KeyUp));
-            keyDown = false;
-        }
         completeTextures = ReflectionPreviewTextures(device);
     }
     ASSERT_GT(observation.world->GetEntityCount(), before);

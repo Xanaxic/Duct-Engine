@@ -86,7 +86,13 @@ struct IrradianceVolumeResourceDesc {
     std::string sourceSceneRevision;
     std::vector<core::AssetId> sourceAssets;
 };
-using IrradianceVolumeData = std::shared_ptr<const IrradianceVolumeResourceDesc>;
+// One immutable content version. Copies of Data share pixels and their canonical DIRV identity.
+struct IrradianceVolumeContent {
+    explicit IrradianceVolumeContent(IrradianceVolumeResourceDesc desc);
+    const IrradianceVolumeResourceDesc description;
+    const std::string contentIdentity;
+};
+using IrradianceVolumeData = std::shared_ptr<const IrradianceVolumeContent>;
 
 class IrradianceVolumeResource : public Resource {
   public:
@@ -95,8 +101,9 @@ class IrradianceVolumeResource : public Resource {
     IrradianceVolumeResource(IrradianceVolumeResource&&) noexcept = default;
     auto operator=(IrradianceVolumeResource&&) -> IrradianceVolumeResource& = delete;
     [[nodiscard]] auto GetDesc() const noexcept -> const IrradianceVolumeResourceDesc& {
-        return *data_;
+        return data_->description;
     }
+    [[nodiscard]] auto GetData() const noexcept -> const IrradianceVolumeData& { return data_; }
 
   private:
     IrradianceVolumeData data_;

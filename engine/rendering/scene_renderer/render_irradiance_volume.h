@@ -6,6 +6,7 @@
 
 #include <array>
 #include <memory>
+#include <variant>
 
 namespace duct::resource {
 class IrradianceVolumeResource;
@@ -22,8 +23,6 @@ struct GpuIrradianceVolume {
     // Visibility established by the producer, not inferred from the ShaderRead layout.
     rhi::ShaderStageMask shaderReadStages = rhi::ShaderStageMask::Fragment;
 };
-struct RenderIrradianceVolume {
-    resource::Handle<resource::IrradianceVolumeResource> resource{};
-    std::shared_ptr<const GpuIrradianceVolume> gpu;
-};
+using RenderIrradianceVolume = std::variant<resource::Handle<resource::IrradianceVolumeResource>,
+                                            std::shared_ptr<const GpuIrradianceVolume>>;
 } // namespace duct::scene_renderer

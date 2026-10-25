@@ -503,7 +503,7 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
         probeId, resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap());
     gi.sourceScene = sourceScene;
     gi.sourceSceneRevision = "captured-inputs";
-    const auto data = std::make_shared<const resource::IrradianceVolumeResourceDesc>(std::move(gi));
+    const auto data = std::make_shared<const resource::IrradianceVolumeContent>(std::move(gi));
     const std::array ids{probeId};
     auto reflection = assets.PrepareLightingBakeTargets(sourceScene, ids);
     auto volume = assets.PrepareLightingBakeTargets(sourceScene, ids,
@@ -574,9 +574,9 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
     const auto decoded =
         resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes.Unwrap());
     ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
-    EXPECT_EQ(decoded.Unwrap().GetDesc().irradiance, data->irradiance);
-    EXPECT_EQ(decoded.Unwrap().GetDesc().geometry, data->geometry);
-    EXPECT_EQ(decoded.Unwrap().GetDesc().probeData, data->probeData);
+    EXPECT_EQ(decoded.Unwrap().GetDesc().irradiance, data->description.irradiance);
+    EXPECT_EQ(decoded.Unwrap().GetDesc().geometry, data->description.geometry);
+    EXPECT_EQ(decoded.Unwrap().GetDesc().probeData, data->description.probeData);
     // Both recipes participate in source reference checks, rather than being ignored as leaves.
     core::TypeRegistry types;
     ecs::World world;

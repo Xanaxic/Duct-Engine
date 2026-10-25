@@ -1,3 +1,4 @@
+#include "engine/core/hash/sha256.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/packing.h"
@@ -255,3 +256,40 @@ TEST(IrradianceVolumeResource, DefaultLoadQueueLoadsTheRegisteredDirvAsset) {
     ASSERT_TRUE(resources.Unload(ready.Unwrap()).IsOk());
 }
 } // namespace
+
+namespace {
+TEST(IrradianceAtlas, OctahedralBordersAreFoldedCopiesIncludingCorners) {
+    constexpr std::uint32_t n = 6;
+    EXPECT_EQ(resource::IrradianceBorderSource(0, 0, n), (std::array<std::uint32_t, 2>{6, 6}));
+    EXPECT_EQ(resource::IrradianceBorderSource(7, 0, n), (std::array<std::uint32_t, 2>{1, 6}));
+    EXPECT_EQ(resource::IrradianceBorderSource(0, 3, n), (std::array<std::uint32_t, 2>{1, 4}));
+    EXPECT_EQ(resource::IrradianceBorderSource(2, 0, n), (std::array<std::uint32_t, 2>{5, 1}));
+}
+} // namespace
+
+TEST(IrradianceVolumeResource,
+     SharedImmutableVersionKeepsCanonicalContentIdentityWithoutCopyingAtlases) {
+    auto original = Description();
+    const auto* energy = original.irradiance.data();
+    const auto* geometry = original.geometry.data();
+    const auto* probes = original.probeData.data();
+    resource::IrradianceVolumeResource volume(std::move(original));
+    const auto data = volume.GetData();
+    resource::IrradianceVolumeResource preview(data);
+    EXPECT_EQ(preview.GetData(), data);
+    EXPECT_EQ(preview.GetDesc().irradiance.data(), energy);
+    EXPECT_EQ(preview.GetDesc().geometry.data(), geometry);
+    EXPECT_EQ(preview.GetDesc().probeData.data(), probes);
+    auto bytes = resource::WriteIrradianceVolumeToBytes(volume);
+    ASSERT_TRUE(bytes.IsOk());
+    EXPECT_EQ(data->contentIdentity, core::FormatSha256Hex(core::Sha256(bytes.Unwrap())));
+    auto loaded =
+        resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes.Unwrap());
+    ASSERT_TRUE(loaded.IsOk());
+    EXPECT_EQ(loaded.Unwrap().GetData()->contentIdentity, data->contentIdentity);
+    auto changed = volume.GetDesc();
+    changed.irradiance[0] ^= std::byte{1};
+    resource::IrradianceVolumeResource replacement(std::move(changed));
+    EXPECT_EQ(replacement.GetDesc().volumeId, volume.GetDesc().volumeId);
+    EXPECT_NE(replacement.GetData()->contentIdentity, data->contentIdentity);
+}

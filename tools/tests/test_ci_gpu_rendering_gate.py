@@ -113,6 +113,7 @@ def test_checked_in_manifest_requires_startup_multi_target_and_failure_evidence_
     target_names = {target.name for target in manifest.required_targets}
     assert {
         "duct_test_application_startup_handoff_gpu",
+        "duct_test_editor_render_path_startup_failure_gpu",
         "duct_test_d3d12_hidden_multi_target_presentation",
         "duct_test_vulkan_hidden_multi_target_presentation",
         "duct_test_vulkan_resource_contract",

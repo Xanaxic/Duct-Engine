@@ -574,7 +574,10 @@ auto DrawHotspots(Painter& p) -> Result<void> {
         float x = tag.min.x;
         DUCT_TRY(p.WarningTag(x, tag.min.y, "truncated"));
         if (p.Hover(tag))
-            p.Tip("cpu.truncated", "Scope limit reached (256)", "", tag);
+            p.Tip("cpu.truncated",
+                  m.cpuScopeLimit ? std::format("Scope limit reached ({})", m.cpuScopeLimit)
+                                  : "Scope limit reached",
+                  "", tag);
     }
     if (!cpu && m.gpuStatus != GpuStatus::Ready) {
         const auto text = m.gpuStatus == GpuStatus::Waiting ? "Waiting for GPU results"
@@ -808,9 +811,16 @@ auto DrawHotspots(Painter& p) -> Result<void> {
         if (!cpu && index == 0 && m.stats.truncated) {
             float x = xs[0] + nameWidth - p.S(58);
             DUCT_TRY(p.WarningTag(x, y + p.S(2), "truncated"));
-            if (p.Hover(Box(x - p.S(66), y, p.S(66), rowH)))
-                p.Tip("truncated", "Pass limit reached (64)", "",
-                      Box(x - p.S(66), y, p.S(66), rowH));
+            if (p.Hover(Box(x - p.S(66), y, p.S(66), rowH))) {
+                const auto limits =
+                    m.stats.minPassLimit == m.stats.maxPassLimit
+                        ? std::to_string(m.stats.minPassLimit)
+                        : std::format("{}–{}", m.stats.minPassLimit, m.stats.maxPassLimit);
+                p.Tip("truncated",
+                      m.stats.maxPassLimit ? std::format("Pass limit reached ({})", limits)
+                                           : "Pass limit reached",
+                      "", Box(x - p.S(66), y, p.S(66), rowH));
+            }
         }
         for (std::size_t i = 2; i < 6; ++i)
             DUCT_TRY(p.Text(cellRect(i, y), totalText(row, i), p.body, C::TextSecondary, true));

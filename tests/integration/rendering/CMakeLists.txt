@@ -494,6 +494,7 @@ foreach(target duct_test_forward_transparency duct_test_d3d12_forward_pipeline)
         target_link_libraries(${target} PRIVATE duct_editor_app)
         target_compile_definitions(${target} PRIVATE
             DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"
+            DUCT_INDIRECT_BASELINE_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden/indirect_lighting"
         )
     endif()
 endforeach()

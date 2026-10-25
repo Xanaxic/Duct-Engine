@@ -433,7 +433,8 @@ auto IrradianceBakeGpuVolume::Poll() -> Result<void> {
                                     v.width * v.bytesPerPixel);
                 }
                 DUCT_TRY(resource::ValidateIrradianceVolume(*desc));
-                p.exported = std::move(desc);
+                p.exported =
+                    std::make_shared<const resource::IrradianceVolumeContent>(std::move(*desc));
                 p.exportBytes = std::vector<std::byte>{};
             }
         }

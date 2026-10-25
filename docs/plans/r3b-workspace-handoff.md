@@ -548,8 +548,20 @@ Asset Browser 类型与图标：**通过**。原图 `closeout/screenshots/a13-us
 | 3 | N04/N05/N06、M02 | `b25770b6`；输入解析完整返回无GI；作者删除/替换不继承旧结果，CPU/GPU两view按volumeId联结；非物理编辑只重核物理输入，不停止自动工作或改写捕获provenance。真实删除/替换、Rename、方向光变换、Undo/Redo回归通过；RenderRuntime69、Editor21、Vulkan同步验证/D3D12产品各33项通过 |
 | 4 | N07/N08 | `7ddc4723`；按Scene已知归属、作者关联与Scene目录发现目标，严格重核recipe/sidecar；已提交未采用或提交后取消再Prepare保留同一身份，无关坏recipe只保留行诊断。publication12项与提交后取消1项、Editor12项、Vulkan产品2项/D3D12产品3项通过；不放宽引用扫描或并发校验 |
 | 5 | N09/N10 | `be09e2e3`；最终编码按共享队列剩余预算切块，scratch与ticket有界、满额背压，整套校验/退休后交付；只编码最终targets。Clone复制源与geometry借用分开，按真实初始化退休释放前代。Runtime71项、两后端资源各2项及产品各35项通过；包2.0/24B ABI及shader验证同步 |
-| 6 | N11/N12/N13、M08 | 完成：三段HDR统一有限FP16存储策略，捕获源共用hash/decode、解码前预算；DENV2/meta在共享事务成组发布并先恢复再读归因。按2026-10-26用户决定保留大文件，journal4记录字节数、有界流式hash/备份/恢复，默认项目预算不变。GI真实bounds取景、Fit过滤作者Visible；HDR10、CLI19、事务30（含512MiB+1恢复）、目录64、ProjectImport75、取景25、产品8、SHA-256 3项及原子IO5项通过 |
-| 7 | CPU参考退役、T02/T03、M01–M06/M09 | 待修：按报告真实消费者边界退役，保留独立预期；维护项随所属修复收敛，不引入总Manager |
+| 6 | N11/N12/N13、M08 | `0ec6f80d`；三段HDR统一有限FP16存储策略，捕获源共用hash/decode、解码前预算；DENV2/meta在共享事务成组发布并先恢复再读归因。按2026-10-26用户决定保留大文件，journal4记录字节数、有界流式hash/备份/恢复，默认项目预算不变。GI真实bounds取景、Fit过滤作者Visible；HDR10、CLI19、事务30（含512MiB+1恢复）、目录64、ProjectImport75、取景25、产品8、SHA-256 3项及原子IO5项通过 |
+| 7 | CPU参考退役、T02/T03、M01–M06/M09 | GPU-only capture/encoder及独立物理预期接线完成；SceneSource统一照明/预览选择、GI来源互斥、共享不可变内容与canonical identity，显式shader包初始化及64B共享ABI，publication阶段和实际Profiler限额收敛。两后端数值各37项、产品各41项、历史renderer完整RGBA精确对照各1项通过；required Editor目标15项通过，其中六项真实焦点/读回/上传恢复由用户协助窗口焦点完成。Runtime71、Forward62、资源14、相关Editor29、拾取/marker/frame28、Profiler31、实际GPU计时7项通过；M03拾取边界按下方用户裁定执行 |
 | 8 | A01–A03、M10 | 待修：公共拷贝/Compute合同与后端一致性、DXGI基础映射收敛 |
 
 证据续写现有 `gpu-bake/implementation/verification.md` §12；各批原始日志放 `build/verification/r3-indirect-lighting/r3b/review-fixes/`，不提交。
+
+### M03 拾取边界裁定（2026-10-26）
+
+用户明确将审查中的“拾取消费同一帧记录”改为“共享实体身份与几何规则，保持绘制和命中一致”。
+本批统一照明与预览的资源选择，并以互斥类型表示 GI 的 CPU/GPU 来源；拾取保持现有流程，
+不增加上一帧缓存、不重排 UI/Extract。相关既有回归检查相机转动、非中心投影、正交视图及命中；
+若发现实际错位，只报告可复现输入与最小修复范围，不自行扩大架构。
+
+第七批摩擦/缺口：旧 renderer baseline 已生成并保存可重现记录，但清理本任务的
+`build/baseline-36121686` 及
+`build/verification/r3-indirect-lighting/r3b/review-fixes/cpu-retirement/baseline-source.tar`
+被执行策略拒绝，未绕过；待用户允许清理或手动删除。原工程人工视觉与已接受性能欠账不变。
