@@ -561,7 +561,12 @@ Asset Browser 类型与图标：**通过**。原图 `closeout/screenshots/a13-us
 不增加上一帧缓存、不重排 UI/Extract。相关既有回归检查相机转动、非中心投影、正交视图及命中；
 若发现实际错位，只报告可复现输入与最小修复范围，不自行扩大架构。
 
-第七批摩擦/缺口：旧 renderer baseline 已生成并保存可重现记录，但清理本任务的
-`build/baseline-36121686` 及
-`build/verification/r3-indirect-lighting/r3b/review-fixes/cpu-retirement/baseline-source.tar`
-被执行策略拒绝，未绕过；待用户允许清理或手动删除。原工程人工视觉与已接受性能欠账不变。
+### 临时基线清理完成（2026-10-26）
+
+用户已手动删除以下两项，本轮复核确认两个路径均不存在：
+
+- 临时源码及构建目录：`build/baseline-36121686`。
+- 源码归档：`build/verification/r3-indirect-lighting/r3b/review-fixes/cpu-retirement/baseline-source.tar`。
+
+已提交的两后端基线图像、重现 patch/README 及运行验证记录均保留，临时基线清理不再是未决项。
+原工程人工视觉与已接受性能欠账不变。
