@@ -7,6 +7,8 @@ namespace duct::render_runtime {
 
 // One complete-round destination. The padded buffer mirrors GPU-written tiles, so round cloning
 // and complete-tier export never transition images that Forward is concurrently sampling.
+// Clone owns independent images; Poll drops its copy source after initialization retires. The
+// geometry supplied to Create remains borrowed through the destination's last use and shutdown.
 class IrradianceBakeGpuVolume final {
   public:
     ~IrradianceBakeGpuVolume();

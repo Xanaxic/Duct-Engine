@@ -8,10 +8,30 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstddef>
+#include <cstring>
 #include <limits>
 #include <utility>
 
 namespace duct::render_runtime {
+namespace {
+constexpr std::uint32_t kBlockBytes = 16;
+constexpr std::uint32_t kBlockWidth = 4;
+constexpr std::uint32_t kGroupWidth = 8;
+constexpr std::uint32_t kThreadsPerGroup = kGroupWidth * kGroupWidth;
+struct EncodeParameters {
+    std::uint32_t width, height, firstBlock, blockCount, outputOffset, groupsWide;
+};
+static_assert(sizeof(EncodeParameters) == 24);
+static_assert(offsetof(EncodeParameters, firstBlock) == 8);
+static_assert(offsetof(EncodeParameters, outputOffset) == 16);
+static_assert(offsetof(EncodeParameters, groupsWide) == 20);
+auto BlockCount(std::uint32_t extent) -> std::uint64_t {
+    const auto blocks = (static_cast<std::uint64_t>(extent) + kBlockWidth - 1) / kBlockWidth;
+    return blocks * blocks;
+}
+} // namespace
+
 ReflectionCubeEncoder::ReflectionCubeEncoder(gpu_runtime::Runtime& gpu) : gpu_(gpu) {}
 ReflectionCubeEncoder::~ReflectionCubeEncoder() {
     auto closed = Shutdown();
@@ -38,7 +58,8 @@ auto ReflectionCubeEncoder::Create(gpu_runtime::Runtime& gpu, const shader::Pack
                                   .type = rhi::BindingType::CombinedImageSampler,
                                   .stages = rhi::ShaderStageMask::Compute}};
     DUCT_TRY_ASSIGN(result->groupLayout_, device.CreateBindGroupLayout({.bindings = entries}));
-    const rhi::PushConstantRange push{.stages = rhi::ShaderStageMask::Compute, .size = 16};
+    const rhi::PushConstantRange push{.stages = rhi::ShaderStageMask::Compute,
+                                      .size = sizeof(EncodeParameters)};
     DUCT_TRY_ASSIGN(result->layout_, device.CreatePipelineLayout(
                                          {.bindGroupLayouts = std::span{&result->groupLayout_, 1},
                                           .pushConstantRanges = std::span{&push, 1}}));
@@ -96,7 +117,7 @@ auto ReflectionCubeEncoder::StartSources(std::span<const resource::ReflectionPro
     if (sources.empty())
         return Result<void>::Err(ErrorCode::InvalidData, "Reflection encoding requires input",
                                  ErrorSubsystem::Rendering);
-    byteCount_ = 0;
+    std::uint64_t totalBytes = 0;
     for (const auto& source : sources) {
         if (gpuImages.empty())
             DUCT_TRY(resource::ValidateReflectionProbe(*source));
@@ -107,32 +128,52 @@ auto ReflectionCubeEncoder::StartSources(std::span<const resource::ReflectionPro
         for (std::uint32_t face = 0; face < 6; ++face)
             for (std::uint32_t mip = 0; mip < source->mipLevels; ++mip) {
                 const auto extent = std::max(1U, source->size >> mip);
-                const auto blocks = (static_cast<std::uint64_t>(extent) + 3) / 4;
-                byteCount_ += blocks * blocks * 16;
+                const auto blocks = BlockCount(extent);
+                if (blocks > std::numeric_limits<std::uint32_t>::max())
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Reflection image block offset exceeds uint32",
+                                             ErrorSubsystem::Rendering);
+                totalBytes += blocks * kBlockBytes;
             }
     }
-    if (byteCount_ / 16 > std::numeric_limits<std::uint32_t>::max())
-        return Result<void>::Err(ErrorCode::InvalidData, "Reflection block offset exceeds uint32",
+    blockCapacityBytes_ = std::min(
+        {totalBytes, gpu_.ReadbackQueueCapacityBytes() / kBlockBytes * kBlockBytes,
+         static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) * kBlockBytes});
+    if (blockCapacityBytes_ == 0)
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Reflection encoding requires at least one 16-byte BC6H block",
                                  ErrorSubsystem::Rendering);
     cancelled_ = false;
+    blocksUsed_ = false;
+    nextImage_ = 0;
+    nextBlock_ = 0;
+    assembling_.clear();
     sources_.assign(sources.begin(), sources.end());
-    DUCT_TRY_ASSIGN(blocks_, gpu_.CreateBuffer({.size = byteCount_,
+    DUCT_TRY_ASSIGN(blocks_, gpu_.CreateBuffer({.size = blockCapacityBytes_,
                                                 .usage = rhi::BufferUsage::Storage |
                                                          rhi::BufferUsage::TransferSrc,
                                                 .memoryUsage = rhi::MemoryUsage::GpuOnly,
                                                 .debugName = "reflection_bc6h_blocks"}));
-    DUCT_TRY_ASSIGN(readback_, gpu_.CreateBuffer({.size = byteCount_,
-                                                  .usage = rhi::BufferUsage::TransferDst,
-                                                  .memoryUsage = rhi::MemoryUsage::GpuToCpu,
-                                                  .debugName = "reflection_bc6h_readback"}));
     std::optional<gpu_runtime::UploadBatch> upload;
     if (gpuImages.empty()) {
         DUCT_TRY_ASSIGN(auto opened, gpu_.BeginUploadBatch("reflection_encoding_input"));
         upload.emplace(std::move(opened));
     }
     std::size_t gpuIndex = 0;
-    std::uint32_t blockOffset = 0;
     for (const auto& source : sources_) {
+        auto& output = assembling_.emplace_back();
+        output.probeId = source->probeId;
+        output.capturePosition = source->capturePosition;
+        output.boxMin = source->boxMin;
+        output.boxMax = source->boxMax;
+        output.priority = source->priority;
+        output.blendDistance = source->blendDistance;
+        output.size = source->size;
+        output.mipLevels = source->mipLevels;
+        output.sourceScene = source->sourceScene;
+        output.sourceSceneRevision = source->sourceSceneRevision;
+        output.sourceAssets = source->sourceAssets;
+        output.format = resource::TextureFormat::BC6H_UFloat;
         std::size_t offset = 0;
         for (std::uint32_t face = 0; face < 6; ++face)
             for (std::uint32_t mip = 0; mip < source->mipLevels; ++mip) {
@@ -140,9 +181,9 @@ auto ReflectionCubeEncoder::StartSources(std::span<const resource::ReflectionPro
                 const auto bytes = static_cast<std::size_t>(extent) * extent * 8;
                 auto& image = images_.emplace_back();
                 image.extent = extent;
-                image.blockOffset = blockOffset;
-                const auto blocks = (extent + 3) / 4;
-                blockOffset += blocks * blocks;
+                image.probe = assembling_.size() - 1;
+                image.byteOffset = output.pixels.size();
+                output.pixels.resize(output.pixels.size() + BlockCount(extent) * kBlockBytes);
                 if (!gpuImages.empty()) {
                     image.texture = gpuImages[gpuIndex++];
                     image.owned = false;
@@ -169,11 +210,12 @@ auto ReflectionCubeEncoder::StartSources(std::span<const resource::ReflectionPro
                                             .kind = gpu_runtime::DescriptorKind::StorageBuffer,
                                             .debugName = "reflection_encoder_image"}));
                 const std::array writes{
-                    rhi::BindGroupWrite{
-                        .bindGroup = image.group,
-                        .binding = 0,
-                        .type = rhi::BindingType::StorageBuffer,
-                        .buffer = {.buffer = blocks_, .range = byteCount_, .stride = 16}},
+                    rhi::BindGroupWrite{.bindGroup = image.group,
+                                        .binding = 0,
+                                        .type = rhi::BindingType::StorageBuffer,
+                                        .buffer = {.buffer = blocks_,
+                                                   .range = blockCapacityBytes_,
+                                                   .stride = kBlockBytes}},
                     rhi::BindGroupWrite{.bindGroup = image.group,
                                         .binding = 1,
                                         .type = rhi::BindingType::CombinedImageSampler,
@@ -198,30 +240,54 @@ auto ReflectionCubeEncoder::AppendCommands(frame_graph::Graph& graph,
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Reflection encoding requires rollback proof",
                                  ErrorSubsystem::Rendering);
+    const auto budget = gpu_.ReadbackQueueCapacityBytes();
+    const auto used = gpu_.CaptureLedgerSnapshot().readbackQueueInFlightBytes;
+    if (used >= budget)
+        return Result<void>::Ok();
+    const auto availableBlocks = std::min(blockCapacityBytes_, budget - used) / kBlockBytes;
+    if (availableBlocks == 0)
+        return Result<void>::Ok();
+    ranges_.clear();
+    std::uint32_t outputOffset = 0;
+    for (auto image = nextImage_; image < images_.size() && outputOffset < availableBlocks;
+         ++image) {
+        const auto first = image == nextImage_ ? nextBlock_ : 0;
+        const auto count = static_cast<std::uint32_t>(
+            std::min(BlockCount(images_[image].extent) - first, availableBlocks - outputOffset));
+        ranges_.push_back({image, first, count, outputOffset});
+        outputOffset += count;
+    }
+    chunkBytes_ = static_cast<std::uint64_t>(outputOffset) * kBlockBytes;
     planned_ = true;
     recorded_ = false;
     rollback_ = rollback;
     frame_ = frame;
-    DUCT_TRY_ASSIGN(ticket_, gpu_.EnqueueReadback({.size = byteCount_,
+    DUCT_TRY_ASSIGN(readback_, gpu_.CreateBuffer({.size = chunkBytes_,
+                                                  .usage = rhi::BufferUsage::TransferDst,
+                                                  .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                                                  .debugName = "reflection_bc6h_readback"}));
+    DUCT_TRY_ASSIGN(ticket_, gpu_.EnqueueReadback({.size = chunkBytes_,
                                                    .debugName = "reflection_bc6h_readback",
                                                    .buffer = readback_}));
     auto& builder = graph.GetBuilder();
     const auto blocks = builder.ImportBuffer(
         "Reflection BC6H blocks", blocks_,
-        {.sizeBytes = byteCount_,
+        {.sizeBytes = blockCapacityBytes_,
          .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::TransferSrc,
-         .initialState = rhi::ResourceState::Common,
+         .initialState = blocksUsed_ ? rhi::ResourceState::CopySrc : rhi::ResourceState::Common,
          .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
-         .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
+         .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+         .finalState = rhi::ResourceState::CopySrc});
     const auto readback = builder.ImportBuffer(
         "Reflection BC6H readback", readback_,
-        {.sizeBytes = byteCount_,
+        {.sizeBytes = chunkBytes_,
          .usage = rhi::BufferUsage::TransferDst,
          .memoryUsage = rhi::MemoryUsage::GpuToCpu,
          .initialState = rhi::ResourceState::CopyDst,
          .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
          .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
-    for (const auto& image : images_) {
+    for (const auto& range : ranges_) {
+        const auto& image = images_[range.image];
         const auto input = builder.ImportTexture(
             "Reflection encoding FP16", image.texture,
             {.width = image.extent,
@@ -236,17 +302,25 @@ auto ReflectionCubeEncoder::AppendCommands(frame_graph::Graph& graph,
              .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame});
         // Each dispatch is a graph pass: the graph owns the shared output's UAV ordering.
         DUCT_TRY(builder.BeginPass(
-            "reflection_cube_encode/" + std::to_string(image.blockOffset),
+            "reflection_cube_encode/" + std::to_string(range.image) + "/" +
+                std::to_string(range.firstBlock),
             frame_graph::PassType::Compute,
-            [this, image](frame_graph::ExecuteContext& context) -> Result<void> {
+            [this, image, range](frame_graph::ExecuteContext& context) -> Result<void> {
                 DUCT_TRY(context.commandList.SetComputePipeline(pipeline_));
                 DUCT_TRY(context.commandList.SetComputeBindGroup(0, layout_, image.group));
-                const auto blocks = (image.extent + 3) / 4;
-                const std::array parameters{image.extent, image.extent, blocks, image.blockOffset};
-                DUCT_TRY(context.commandList.PushConstants(layout_, rhi::ShaderStageMask::Compute,
-                                                           0,
-                                                           std::as_bytes(std::span{parameters})));
-                return context.commandList.Dispatch((blocks + 7) / 8, (blocks + 7) / 8, 1);
+                const auto groups = range.blockCount / kThreadsPerGroup +
+                                    (range.blockCount % kThreadsPerGroup != 0);
+                const auto blocksWide = (image.extent + kBlockWidth - 1) / kBlockWidth;
+                const auto groupsWide =
+                    std::min((blocksWide + kGroupWidth - 1) / kGroupWidth, groups);
+                const EncodeParameters parameters{image.extent,       image.extent,
+                                                  range.firstBlock,   range.blockCount,
+                                                  range.outputOffset, groupsWide};
+                DUCT_TRY(
+                    context.commandList.PushConstants(layout_, rhi::ShaderStageMask::Compute, 0,
+                                                      std::as_bytes(std::span{&parameters, 1})));
+                return context.commandList.Dispatch(groupsWide,
+                                                    (groups + groupsWide - 1) / groupsWide, 1);
             },
             {.hasSideEffects = true}));
         DUCT_TRY(builder.Write(blocks, rhi::ResourceState::ShaderWrite,
@@ -259,7 +333,7 @@ auto ReflectionCubeEncoder::AppendCommands(frame_graph::Graph& graph,
     DUCT_TRY(builder.BeginPass("reflection_bc6h_readback", frame_graph::PassType::Copy,
                                [this](frame_graph::ExecuteContext& context) -> Result<void> {
                                    DUCT_TRY(context.commandList.CopyBufferRegion(
-                                       blocks_, 0, readback_, 0, byteCount_));
+                                       blocks_, 0, readback_, 0, chunkBytes_));
                                    recorded_ = true;
                                    return Result<void>::Ok();
                                },
@@ -284,12 +358,14 @@ auto ReflectionCubeEncoder::FinishFrame(std::optional<rhi::GpuRetirementToken> s
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Submitted reflection encode was not recorded",
                                      ErrorSubsystem::Rendering);
+        blocksUsed_ = true;
     } else {
         if (ticket_.IsValid()) {
             DUCT_TRY(gpu_.AbortReadback(ticket_));
             ticket_ = {};
         }
         DUCT_TRY(Retire(rollback_));
+        assembling_.clear();
         planned_ = false;
     }
     return Result<void>::Ok();
@@ -298,6 +374,7 @@ auto ReflectionCubeEncoder::FinishFrame(std::optional<rhi::GpuRetirementToken> s
 auto ReflectionCubeEncoder::Poll() -> Result<void> {
     if (cancelled_) {
         results_.clear();
+        assembling_.clear();
         if (IsRetired())
             sources_.clear();
     }
@@ -305,53 +382,63 @@ auto ReflectionCubeEncoder::Poll() -> Result<void> {
         return Result<void>::Err(ErrorCode::DeviceLost, "Reflection encoder device lost",
                                  ErrorSubsystem::Rendering);
     if (submitted_ && gpu_.GetDevice().IsGpuProgressRetired(submitted_->progress)) {
+        auto completion = Result<void>::Ok();
         if (ticket_.IsValid()) {
             std::vector<std::byte> bytes;
             if (!cancelled_)
-                bytes.resize(byteCount_);
-            auto read = gpu_.FinishReadback(ticket_, readback_, *submitted_, bytes);
-            if (read.IsErr()) {
-                auto error = std::move(read).TakeError();
-                if (!ticket_.IsValid()) {
-                    auto retired = Retire(*submitted_);
-                    if (retired.IsOk())
-                        submitted_.reset();
-                    else
-                        error = std::move(error).WithRelated(std::move(retired).TakeError());
+                bytes.resize(chunkBytes_);
+            completion = gpu_.FinishReadback(ticket_, readback_, *submitted_, bytes);
+            if (completion.IsOk() && !cancelled_) {
+                for (const auto& range : ranges_) {
+                    const auto& image = images_[range.image];
+                    auto& output = assembling_[image.probe].pixels;
+                    std::memcpy(output.data() + image.byteOffset +
+                                    static_cast<std::size_t>(range.firstBlock) * kBlockBytes,
+                                bytes.data() +
+                                    static_cast<std::size_t>(range.outputOffset) * kBlockBytes,
+                                static_cast<std::size_t>(range.blockCount) * kBlockBytes);
                 }
-                return Result<void>::Err(std::move(error));
-            }
-            if (!cancelled_) {
-                std::size_t offset = 0;
-                for (const auto& source : sources_) {
-                    auto desc = std::make_shared<resource::ReflectionProbeResourceDesc>();
-                    // Copy provenance and volume, not the full FP16 pixel payload.
-                    desc->probeId = source->probeId;
-                    desc->capturePosition = source->capturePosition;
-                    desc->boxMin = source->boxMin;
-                    desc->boxMax = source->boxMax;
-                    desc->priority = source->priority;
-                    desc->blendDistance = source->blendDistance;
-                    desc->size = source->size;
-                    desc->mipLevels = source->mipLevels;
-                    desc->sourceScene = source->sourceScene;
-                    desc->sourceSceneRevision = source->sourceSceneRevision;
-                    desc->sourceAssets = source->sourceAssets;
-                    desc->format = resource::TextureFormat::BC6H_UFloat;
-                    std::size_t size = 0;
-                    for (std::uint32_t mip = 0; mip < desc->mipLevels; ++mip) {
-                        const auto blocks = (std::max(1U, desc->size >> mip) + 3) / 4;
-                        size += static_cast<std::size_t>(blocks) * blocks * 16 * 6;
-                    }
-                    desc->pixels.assign(bytes.begin() + offset, bytes.begin() + offset + size);
-                    offset += size;
-                    results_.push_back(std::move(desc));
+                const auto& last = ranges_.back();
+                nextImage_ = last.image;
+                nextBlock_ = last.firstBlock + last.blockCount;
+                if (nextBlock_ == BlockCount(images_[nextImage_].extent)) {
+                    ++nextImage_;
+                    nextBlock_ = 0;
                 }
             }
         }
+        if (completion.IsErr() && ticket_.IsValid())
+            return completion; // No consumption: keep the submitted ownership for cleanup/retry.
         const auto token = *submitted_;
-        DUCT_TRY(Retire(token));
+        const bool complete = nextImage_ == images_.size();
+        if (completion.IsOk() && !cancelled_ && complete)
+            for (const auto& desc : assembling_) {
+                completion = resource::ValidateReflectionProbe(desc);
+                if (completion.IsErr())
+                    break;
+            }
+        if (cancelled_ || completion.IsErr() || complete) {
+            if (completion.IsErr())
+                cancelled_ = true;
+            auto retired = Retire(token);
+            if (retired.IsErr()) {
+                cancelled_ = true;
+                if (completion.IsErr())
+                    return Result<void>::Err(std::move(completion)
+                                                 .TakeError()
+                                                 .WithRelated(std::move(retired).TakeError()));
+                return retired;
+            }
+            if (!cancelled_)
+                for (auto& desc : assembling_)
+                    results_.push_back(
+                        std::make_shared<const resource::ReflectionProbeResourceDesc>(
+                            std::move(desc)));
+            assembling_.clear();
+        }
+        ranges_.clear();
         submitted_.reset();
+        return completion;
     } else if (cancelled_ && !planned_ && !submitted_ && !IsRetired()) {
         DUCT_TRY_ASSIGN(auto token, gpu_.GetDevice().IssueCompletedRetirementToken(
                                         rhi::GpuQueueClass::Graphics, "reflection_encode_cancel"));
@@ -382,6 +469,7 @@ auto ReflectionCubeEncoder::Retire(rhi::GpuRetirementToken token) -> Result<void
             buffer->Reset();
         }
     sources_.clear();
+    ranges_.clear();
     return Result<void>::Ok();
 }
 

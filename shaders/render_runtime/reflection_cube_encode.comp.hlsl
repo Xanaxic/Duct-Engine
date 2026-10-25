@@ -17,7 +17,14 @@
 static const float HALF_MAX = 65504.0f;
 static const uint PATTERN_NUM = 32;
 
-struct Parameters { uint width; uint height; uint blocksWide; uint outputOffset; };
+struct Parameters {
+    uint width;
+    uint height;
+    uint firstBlock;
+    uint blockCount;
+    uint outputOffset;
+    uint groupsWide;
+};
 #ifdef __spirv__
 [[vk::push_constant]]
 #endif
@@ -709,12 +716,15 @@ void EncodeP2Pattern(inout uint4 block, inout float blockMSLE, int pattern, floa
 }
 
 [numthreads(8, 8, 1)]
-void main(uint3 dispatchThreadID : SV_DispatchThreadID)
+void main(uint3 groupID : SV_GroupID, uint groupIndex : SV_GroupIndex)
 {
-    uint2 blockCoord = dispatchThreadID.xy;
+    uint outputIndex = (groupID.y * parameters.groupsWide + groupID.x) * 64 + groupIndex;
     uint2 extent = uint2(parameters.width, parameters.height);
-    if (all(blockCoord < (extent + 3) / 4))
+    if (outputIndex < parameters.blockCount)
     {
+        uint sourceIndex = parameters.firstBlock + outputIndex;
+        uint blocksWide = (parameters.width + 3) / 4;
+        uint2 blockCoord = uint2(sourceIndex % blocksWide, sourceIndex / blocksWide);
         float3 texels[16];
         for (uint y = 0; y < 4; ++y)
             for (uint x = 0; x < 4; ++x) {
@@ -746,6 +756,6 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 		EncodeP2Pattern(block, blockMSLE, bestPattern, texels);
 #endif
 
-		OutputBlocks[parameters.outputOffset + blockCoord.y * parameters.blocksWide + blockCoord.x] = block;
+		OutputBlocks[parameters.outputOffset + outputIndex] = block;
 	}
 }

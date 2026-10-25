@@ -1390,8 +1390,15 @@ auto LightingBake::Publish(ProjectAssets& assets,
                         ErrorCode::InvalidState,
                         "Complete GPU reflection tier is unavailable for publication",
                         ErrorSubsystem::Editor);
-                const auto sources = impl_->reflectionWork->images->Sources(
+                auto sources = impl_->reflectionWork->images->Sources(
                     static_cast<std::uint32_t>(impl_->request->quality.sampleStages.size() - 1));
+                std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> selected;
+                for (const auto& target : targets)
+                    if (target.kind == resource::asset_kind_ids::kReflectionProbe)
+                        selected.insert(target.entity);
+                std::erase_if(sources, [&](const auto& source) {
+                    return !selected.contains(source.metadata->probeId);
+                });
                 DUCT_TRY(impl_->encoder->StartGpu(sources));
                 impl_->encodingStarted = true;
             }

@@ -5,9 +5,12 @@
 #include "engine/rendering/render_assets/environment/irradiance_probe_convolution.h"
 #include "engine/rendering/render_runtime/irradiance_bake_gpu_volume.h"
 #include "engine/rendering/render_runtime/lighting_bake_gpu_processor.h"
+#include "engine/rendering/render_runtime/reflection_bake_gpu_images.h"
+#include "engine/rendering/render_runtime/reflection_cube_encoder.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/rendering/rhi_resource_test_context.h"
+#include "tools/texture_codec/texture_codec.h"
 
 #include <algorithm>
 #include <array>
@@ -1376,6 +1379,186 @@ INSTANTIATE_TEST_SUITE_P(Owner, LightingBakeProduct, ::testing::Values(0, 1, 2))
 } // namespace
 
 namespace {
+TEST_F(LightingBakeGpu, FinalReflectionEncodingStreamsCompleteResultsWithinAContendedBudget) {
+    constexpr std::uint64_t budget = 64;
+    auto created = gpu_runtime::Runtime::Create({.device = device_.get(),
+                                                 .debugName = "reflection_encoding_budget",
+                                                 .readbackQueueCapacityBytes = budget});
+    ASSERT_TRUE(created.IsOk());
+    auto gpu = std::move(created).Unwrap();
+    std::array<resource::ReflectionProbeResourceDesc, 2> metadata;
+    for (std::size_t probe = 0; probe < metadata.size(); ++probe) {
+        auto& value = metadata[probe];
+        value.probeId = {0x7193, probe + 1};
+        value.boxMin = {-1, -1, -1};
+        value.boxMax = {1, 1, 1};
+        value.blendDistance = .25F;
+        value.sourceScene = {0x7194, 1};
+        value.sourceSceneRevision = "known-constant-blocks";
+    }
+    auto allocated = render_runtime::ReflectionBakeGpuImages::Create(gpu, metadata, 8, 1);
+    ASSERT_TRUE(allocated.IsOk());
+    auto images = std::move(allocated).Unwrap();
+    const auto sources = images->Sources(0);
+    const auto color = [](std::size_t probe, std::size_t face, std::size_t mip, std::uint32_t x,
+                          std::uint32_t y) -> std::array<float, 4> {
+        // BC6H UF16's zero/max endpoint codes decode exactly to 0/65504. Binary block
+        // signatures test addressing without inventing a tolerance for lossy RGB compression.
+        // https://learn.microsoft.com/en-us/windows/win32/direct3d11/bc6h-format
+        const auto signature = 1 + probe * 64 + face * 8 + mip * 4 + x / 4 + 2 * (y / 4);
+        const auto pixel = (y % 4) * 4 + x % 4;
+        const bool bit = pixel == 0   ? ((probe + face + mip) & 1) != 0
+                         : pixel == 1 ? ((probe + face + mip) & 1) == 0
+                                      : ((signature >> ((pixel - 2) % 8)) & 1) != 0;
+        const auto value = bit ? 65504.0F : 0.0F;
+        return {value, value, value, 1};
+    };
+    for (std::size_t probe = 0; probe < sources.size(); ++probe)
+        for (std::size_t index = 0; index < sources[probe].images.size(); ++index) {
+            const auto mip = index % sources[probe].metadata->mipLevels;
+            const auto face = index / sources[probe].metadata->mipLevels;
+            const auto extent = sources[probe].metadata->size >> mip;
+            std::vector<std::byte> pixels(static_cast<std::size_t>(extent) * extent * 8);
+            for (std::uint32_t y = 0; y < extent; ++y)
+                for (std::uint32_t x = 0; x < extent; ++x) {
+                    const auto rgba = color(probe, face, mip, x, y);
+                    for (std::size_t channel = 0; channel < 4; ++channel) {
+                        const auto half = math::FloatToHalfBits(rgba[channel]);
+                        std::memcpy(pixels.data() + (y * extent + x) * 8 + channel * 2, &half, 2);
+                    }
+                }
+            auto uploaded = gpu.UploadTexture2D({.dst = sources[probe].images[index],
+                                                 .width = extent,
+                                                 .height = extent,
+                                                 .format = Format::R16G16B16A16_SFloat,
+                                                 .data = pixels});
+            ASSERT_TRUE(uploaded.IsOk());
+            ASSERT_TRUE(gpu.ConsumeUpload(uploaded.Unwrap()).IsOk());
+        }
+    auto library = shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk());
+    auto package = library.Unwrap().FindVariantStage(
+        {.shader = {"render_runtime.reflection_cube_encode"}, .entryPoint = {"main"}},
+        shader::Stage::Compute, kResourceBackend);
+    ASSERT_TRUE(package.IsOk());
+    auto encoding = render_runtime::ReflectionCubeEncoder::Create(gpu, package.Unwrap());
+    ASSERT_TRUE(encoding.IsOk());
+    auto encoder = std::move(encoding).Unwrap();
+    std::vector<resource::ReflectionProbeData> results;
+    for (const bool cancelAfterTwo : {true, false}) {
+        ASSERT_TRUE(encoder->StartGpu(sources).IsOk());
+        auto occupied = gpu.EnqueueReadback(budget, "full readback occupancy");
+        ASSERT_TRUE(occupied.IsOk());
+        auto proof = device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics,
+                                                            "encoder_budget_blocked");
+        ASSERT_TRUE(proof.IsOk());
+        frame_graph::Graph deferred;
+        const auto deferredStatus = encoder->AppendCommands(deferred, {}, proof.Unwrap());
+        EXPECT_TRUE(deferredStatus.IsOk());
+        EXPECT_TRUE(deferred.GetBuilder().GetResourceDeclarations().empty());
+        ASSERT_TRUE(gpu.AbortReadback(occupied.Unwrap()).IsOk());
+        if (deferredStatus.IsErr()) {
+            EXPECT_TRUE(encoder->FinishFrame(std::nullopt).IsOk());
+            EXPECT_TRUE(encoder->Shutdown().IsOk());
+            EXPECT_TRUE(images->Shutdown().IsOk());
+            gpu.CollectRetired();
+            FAIL() << FormatError(deferredStatus.GetError());
+        }
+        auto competing = gpu.EnqueueReadback(32, "other readback occupancy");
+        ASSERT_TRUE(competing.IsOk());
+        auto competingTicket = competing.Unwrap();
+        int submissions = 0;
+        for (; submissions < 64 && !encoder->IsRetired(); ++submissions) {
+            EXPECT_TRUE(encoder->TakeResults().empty()); // No partial probe set escapes.
+            auto rollback = device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics,
+                                                                   "encoder_budget_rollback");
+            ASSERT_TRUE(rollback.IsOk());
+            auto* commands = BeginCommands();
+            ASSERT_NE(commands, nullptr);
+            auto frame = device_->GetFrameResourceContext();
+            ASSERT_TRUE(frame.IsOk());
+            frame_graph::Graph graph;
+            auto recorded = encoder->AppendCommands(graph, frame.Unwrap(), rollback.Unwrap());
+            for (const auto& resource : graph.GetBuilder().GetResourceDeclarations())
+                if (resource.buffer.IsValid())
+                    EXPECT_LE(resource.bufferDesc.sizeBytes, budget);
+            if (recorded.IsOk())
+                recorded = graph.Compile();
+            if (recorded.IsOk())
+                recorded = graph.Execute(*device_, *commands, {});
+            if (recorded.IsErr()) {
+                EXPECT_TRUE(commands->End().IsOk());
+                EXPECT_TRUE(device_->AbortPresentationBatch(std::move(*batch_)).IsOk());
+                batch_.reset();
+                EXPECT_TRUE(encoder->FinishFrame(std::nullopt).IsOk());
+                if (competingTicket.IsValid())
+                    EXPECT_TRUE(gpu.AbortReadback(competingTicket).IsOk());
+                EXPECT_TRUE(encoder->Shutdown().IsOk());
+                EXPECT_TRUE(images->Shutdown().IsOk());
+                gpu.CollectRetired();
+                FAIL() << FormatError(recorded.GetError());
+            }
+            ASSERT_TRUE(SubmitAndWait(*commands));
+            auto submitted = device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics,
+                                                                    "encoder_budget_submitted");
+            ASSERT_TRUE(submitted.IsOk());
+            ASSERT_TRUE(encoder->FinishFrame(submitted.Unwrap()).IsOk());
+            images->MarkUsed(frame.Unwrap(), submitted.Unwrap());
+            EXPECT_LE(gpu.CaptureLedgerSnapshot().readbackQueueInFlightBytes, budget);
+            ASSERT_TRUE(encoder->Poll().IsOk());
+            if (submissions == 1) {
+                ASSERT_TRUE(gpu.AbortReadback(competingTicket).IsOk());
+                competingTicket = {};
+                if (cancelAfterTwo) {
+                    encoder->Cancel();
+                    ASSERT_TRUE(encoder->Poll().IsOk());
+                    EXPECT_TRUE(encoder->IsRetired());
+                    EXPECT_TRUE(encoder->TakeResults().empty());
+                    break;
+                }
+            }
+        }
+        ASSERT_FALSE(competingTicket.IsValid());
+        ASSERT_TRUE(encoder->IsRetired());
+        if (!cancelAfterTwo) {
+            EXPECT_GT(submissions, 2);
+            results = encoder->TakeResults();
+        }
+        gpu.CollectRetired();
+        EXPECT_EQ(gpu.CaptureLedgerSnapshot().readbackQueueInFlightBytes, 0U);
+    }
+    ASSERT_EQ(results.size(), sources.size());
+    for (std::size_t probe = 0; probe < results.size(); ++probe) {
+        const auto& desc = *results[probe];
+        EXPECT_EQ(desc.probeId, metadata[probe].probeId);
+        EXPECT_EQ(desc.sourceSceneRevision, metadata[probe].sourceSceneRevision);
+        ASSERT_TRUE(resource::ValidateReflectionProbe(desc).IsOk());
+        EXPECT_EQ(desc.format, resource::TextureFormat::BC6H_UFloat);
+        std::size_t offset = 0;
+        for (std::size_t face = 0; face < 6; ++face)
+            for (std::size_t mip = 0; mip < desc.mipLevels; ++mip) {
+                const auto extent = desc.size >> mip;
+                const auto blocks = (extent + 3) / 4;
+                const auto size = static_cast<std::size_t>(blocks) * blocks * 16;
+                auto decoded = texture_codec::DecodeImage(
+                    {extent, extent, desc.format, std::span(desc.pixels).subspan(offset, size)});
+                ASSERT_TRUE(decoded.IsOk());
+                ASSERT_EQ(decoded.Unwrap().size(), static_cast<std::size_t>(extent) * extent);
+                for (std::uint32_t y = 0; y < extent; ++y)
+                    for (std::uint32_t x = 0; x < extent; ++x)
+                        for (std::size_t channel = 0; channel < 3; ++channel)
+                            EXPECT_FLOAT_EQ(decoded.Unwrap()[y * extent + x][channel],
+                                            color(probe, face, mip, x, y)[channel]);
+                offset += size;
+            }
+        EXPECT_EQ(offset, desc.pixels.size());
+    }
+    ASSERT_TRUE(encoder->Shutdown().IsOk());
+    ASSERT_TRUE(images->Shutdown().IsOk());
+    gpu.CollectRetired();
+    EXPECT_FALSE(gpu.CaptureLeakReport().HasLeaks());
+}
+
 TEST_F(LightingBakeGpu, RoundCloneAndCompleteTierExportStreamWithinTheReadbackBudget) {
     constexpr std::uint64_t budget = 4096;
     auto created = gpu_runtime::Runtime::Create({.device = device_.get(),

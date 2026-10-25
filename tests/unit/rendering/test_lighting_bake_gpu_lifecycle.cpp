@@ -408,4 +408,87 @@ TEST_F(LightingGpuCompletion, PartialCubeAbortRetainsSubmittedFrameForShutdownWa
     device.MarkCompletedGpuProgressForTest(Token(1).progress);
     ASSERT_TRUE(processor->Shutdown().IsOk());
 }
+
+TEST_F(LightingGpuCompletion, CloneSourcesSurviveAbortAndSubmitButRetireAfterTheCopyCompletes) {
+    using namespace duct;
+    auto created = render_runtime::IrradianceBakeGpuVolume::Create(*gpu, Seed());
+    ASSERT_TRUE(created.IsOk());
+    auto current = std::move(created).Unwrap();
+    gpu->CollectRetired();
+    const auto liveResources = gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount;
+    for (std::uint64_t round = 1; round <= 3; ++round) {
+        SCOPED_TRACE(round);
+        std::weak_ptr previous = current;
+        auto cloned = render_runtime::IrradianceBakeGpuVolume::Clone(current);
+        ASSERT_TRUE(cloned.IsOk());
+        auto next = std::move(cloned).Unwrap();
+        current.reset();
+        EXPECT_FALSE(previous.expired());
+        frame.frameSerial = round;
+        frame.frameSlot = static_cast<std::uint32_t>(round - 1);
+        {
+            frame_graph::Graph aborted;
+            ASSERT_TRUE(next->AppendPrepare(aborted).IsOk());
+            ASSERT_TRUE(next->FinishFrame(frame, std::nullopt).IsOk());
+        }
+        ASSERT_TRUE(next->Poll().IsOk());
+        EXPECT_FALSE(previous.expired()); // The retry still needs the source.
+        frame_graph::Graph graph;
+        ASSERT_TRUE(next->AppendPrepare(graph).IsOk());
+        ASSERT_TRUE(Record(graph).IsOk());
+        const auto submitted = Token(round);
+        ASSERT_TRUE(next->FinishFrame(frame, submitted).IsOk());
+        if (round == 3)
+            next->Cancel(); // Submitted cancellation must not release the source too soon.
+        ASSERT_TRUE(next->Poll().IsOk());
+        EXPECT_FALSE(previous.expired());
+        device.MarkCompletedGpuProgressForTest(submitted.progress);
+        ASSERT_TRUE(next->Poll().IsOk());
+        EXPECT_TRUE(previous.expired());
+        gpu->CollectRetired();
+        EXPECT_EQ(gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount, liveResources);
+        current = std::move(next);
+    }
+    ASSERT_TRUE(current->Shutdown().IsOk());
+}
+
+TEST_F(LightingGpuCompletion, RetainedCompletePreviewDropsCopyHistoryButKeepsBorrowedGeometry) {
+    using namespace duct;
+    auto initialized = render_runtime::IrradianceBakeGpuVolume::Create(*gpu, Seed());
+    ASSERT_TRUE(initialized.IsOk());
+    auto seed = std::move(initialized).Unwrap();
+    std::weak_ptr seedLifetime = seed;
+    const auto geometry = seed->View().images[1].texture;
+    auto cloned = render_runtime::IrradianceBakeGpuVolume::Clone(seed);
+    ASSERT_TRUE(cloned.IsOk());
+    auto preview = std::move(cloned).Unwrap();
+    frame_graph::Graph first;
+    ASSERT_TRUE(preview->AppendPrepare(first).IsOk());
+    ASSERT_TRUE(Record(first).IsOk());
+    ASSERT_TRUE(preview->FinishFrame(frame, Token(1)).IsOk());
+    seed.reset();
+    auto borrowed = render_runtime::IrradianceBakeGpuVolume::Create(*gpu, Seed(), preview);
+    ASSERT_TRUE(borrowed.IsOk());
+    auto work = std::move(borrowed).Unwrap();
+    EXPECT_NE(work->View().images[1].texture, geometry); // This borrows the preview, not its seed.
+    EXPECT_EQ(work->View().images[1].texture, preview->View().images[1].texture);
+    frame.frameSerial = 2;
+    frame.frameSlot = 1;
+    frame_graph::Graph second;
+    ASSERT_TRUE(work->AppendPrepare(second).IsOk());
+    ASSERT_TRUE(Record(second).IsOk());
+    ASSERT_TRUE(work->FinishFrame(frame, Token(2)).IsOk());
+    std::weak_ptr previewLifetime = preview;
+    device.MarkCompletedGpuProgressForTest(Token(2).progress);
+    ASSERT_TRUE(work->Poll().IsOk());
+    EXPECT_TRUE(seedLifetime.expired()); // Recursively release the completed copy ancestors.
+    preview.reset();
+    EXPECT_FALSE(previewLifetime.expired()); // Its geometry image is still borrowed.
+    frame.frameSerial = 3;
+    frame.frameSlot = 2;
+    work->MarkUsed(frame, Token(3));
+    device.MarkCompletedGpuProgressForTest(Token(3).progress);
+    ASSERT_TRUE(work->Shutdown().IsOk());
+    EXPECT_TRUE(previewLifetime.expired());
+}
 } // namespace

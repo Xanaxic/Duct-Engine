@@ -278,7 +278,12 @@ no automatic CPU processing fallback is used.
 
 IrradianceBakeGpuVolume owns a complete-round atlas set and a padded GPU mirror buffer. A new round
 clones the mirror on GPU, avoiding a copy-source transition of images concurrently sampled by
-Forward. RenderIrradianceVolume selects either a real resource handle or immutable GPU bindings;
+Forward. An independent Clone retains its copy source only until the actual initialization
+submission retires; Poll also releases completed ancestors held by a retained complete preview.
+Create's supplied geometry owner has a different lifetime: its geometry image remains borrowed
+and receives subsequent last-use tokens until the destination shuts down. Aborted initialization
+keeps the source for re-recording; submitted cancellation retains it through copy completion.
+RenderIrradianceVolume selects either a real resource handle or immutable GPU bindings;
 both use the same uniforms, linear sampler and sampling shader. Whole preview/final tiers export
 through the existing readback queue's capacity, remove padding and use ordinary resource adoption.
 GPU bindings carry the producer-established ShaderRead stage mask. Each atlas import declares that
@@ -317,11 +322,17 @@ Upstream: https://github.com/knarkowicz/GPURealTimeBC6H/tree/0416fd30fd85e29d3ae
 Start receives immutable final FP16 descriptions outside a renderer frame, uploads through GPU
 Runtime's batch and retains the source owners. StartGpu instead borrows validated RGBA16F 2D
 face/mip images through retirement, without CPU pixels or an upload; default Bake uses this entry.
-The encoder never retires borrowed images. AppendCommands adds compute passes and one block
-buffer readback to the ordinary FrameGraph. Each face/mip dispatch is a graph pass, so FrameGraph
-owns output UAV ordering and the subsequent copy transition; callers emit no manual barriers.
+The encoder never retires borrowed images. AppendCommands records bounded block ranges into
+scratch storage no larger than the shared readback capacity, using the queue's currently free
+bytes for each ticket. Full occupancy defers recording. A range may split one face/mip; completed
+chunks assemble privately until the entire selected probe set is validated and GPU resources
+retire. No partial set is exposed to publication. Each range dispatch is a graph pass, so
+FrameGraph owns output UAV ordering and the subsequent copy transition; callers emit no manual
+barriers. The product encodes only the probes selected by its final publication targets.
 The shader writes uint4 blocks to StorageBuffer, reads CombinedImageSampler and clamps sampling
-coordinates for 2x2/1x1 tail mips. There are no storage images or integer texture additions.
+coordinates for 2x2/1x1 tail mips. Package 2.0 uses a 24-byte push layout for the image extent,
+source block range, destination block offset and dispatch row width; host size/offset assertions
+match the HLSL layout. There are no storage images or integer texture additions.
 
 FinishFrame accepts the actual submission token or abort proof. Poll reads only completed GPU
 Runtime tickets and produces immutable BC6H descriptions; progressive/current preview resources

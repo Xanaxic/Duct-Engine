@@ -36,7 +36,8 @@ struct IrradianceBakeGpuVolume::Impl {
     SamplerHandle sampler{};
     std::uint64_t byteCount = 0;
     fg::ResourceHandle importedStorage = fg::kInvalidResourceHandle;
-    std::shared_ptr<IrradianceBakeGpuVolume> source;
+    std::shared_ptr<IrradianceBakeGpuVolume> geometrySource;
+    std::shared_ptr<IrradianceBakeGpuVolume> copySource;
     bool geometryOnly = false, initialized = false, prepared = false, active = false,
          bufferUsed = false;
     bool exportRequested = false, exportPlanned = false, cancelled = false, untrackable = false;
@@ -50,9 +51,19 @@ struct IrradianceBakeGpuVolume::Impl {
     bool exportRecorded = false;
 
     auto Allocate(const resource::IrradianceVolumeResourceDesc& desc, bool seed) -> Result<void>;
+    void ReleaseCompletedCopySource();
     auto ImportStorage(fg::Graph& graph) -> fg::ResourceHandle;
     auto ImportImage(fg::Graph& graph, std::uint32_t i) -> fg::ResourceHandle;
 };
+void IrradianceBakeGpuVolume::Impl::ReleaseCompletedCopySource() {
+    if (!initializedSubmission ||
+        !gpu.GetDevice().IsGpuProgressRetired(initializedSubmission->progress))
+        return;
+    if (copySource)
+        copySource->impl_->ReleaseCompletedCopySource();
+    copySource.reset();
+    initializedSubmission.reset();
+}
 IrradianceBakeGpuVolume::IrradianceBakeGpuVolume(gpu_runtime::Runtime& gpu)
     : impl_(std::make_unique<Impl>(gpu)) {}
 IrradianceBakeGpuVolume::~IrradianceBakeGpuVolume() {
@@ -66,11 +77,12 @@ auto IrradianceBakeGpuVolume::Create(gpu_runtime::Runtime& gpu,
     -> Result<std::shared_ptr<IrradianceBakeGpuVolume>> {
     DUCT_TRY(resource::ValidateIrradianceVolume(seed));
     auto result = std::shared_ptr<IrradianceBakeGpuVolume>(new IrradianceBakeGpuVolume(gpu));
-    result->impl_->source = std::move(geometry);
+    result->impl_->geometrySource = geometry;
+    result->impl_->copySource = std::move(geometry);
     result->impl_->geometryOnly = true;
     DUCT_TRY(result->impl_->Allocate(seed, true));
-    if (result->impl_->source)
-        result->impl_->view.images[1] = result->impl_->source->View().images[1];
+    if (result->impl_->geometrySource)
+        result->impl_->view.images[1] = result->impl_->geometrySource->View().images[1];
     return Result<std::shared_ptr<IrradianceBakeGpuVolume>>::Ok(std::move(result));
 }
 auto IrradianceBakeGpuVolume::Clone(std::shared_ptr<IrradianceBakeGpuVolume> source)
@@ -78,7 +90,7 @@ auto IrradianceBakeGpuVolume::Clone(std::shared_ptr<IrradianceBakeGpuVolume> sou
     auto result =
         std::shared_ptr<IrradianceBakeGpuVolume>(new IrradianceBakeGpuVolume(source->impl_->gpu));
     DUCT_TRY(result->impl_->Allocate(source->impl_->metadata, false));
-    result->impl_->source = std::move(source);
+    result->impl_->copySource = std::move(source);
     return Result<std::shared_ptr<IrradianceBakeGpuVolume>>::Ok(std::move(result));
 }
 auto IrradianceBakeGpuVolume::Impl::Allocate(const resource::IrradianceVolumeResourceDesc& desc,
@@ -172,7 +184,7 @@ auto IrradianceBakeGpuVolume::Impl::Allocate(const resource::IrradianceVolumeRes
             DUCT_TRY(gpu.ConsumeUpload(uploaded));
             offset += count;
         }
-        initialized = !source;
+        initialized = !copySource;
     }
     return Result<void>::Ok();
 }
@@ -219,20 +231,21 @@ auto IrradianceBakeGpuVolume::Impl::ImportImage(fg::Graph& graph, std::uint32_t 
 }
 auto IrradianceBakeGpuVolume::AppendPrepare(fg::Graph& graph) -> Result<void> {
     auto& p = *impl_;
+    p.ReleaseCompletedCopySource();
     if (p.initialized || p.prepared)
         return Result<void>::Ok();
     p.prepared = true;
     auto& b = graph.GetBuilder();
     const auto target = p.ImportStorage(graph);
-    if (p.source) {
-        DUCT_TRY(p.source->AppendPrepare(graph));
-        const auto source = p.source->impl_->ImportStorage(graph);
+    if (p.copySource) {
+        DUCT_TRY(p.copySource->AppendPrepare(graph));
+        const auto source = p.copySource->impl_->ImportStorage(graph);
         DUCT_TRY(b.BeginPass(
             "irradiance_round_clone/" + std::to_string(p.storage.index), fg::PassType::Copy,
             [&p](fg::ExecuteContext& c) {
                 const auto& image = p.images[1];
                 return c.commandList.CopyBufferRegion(
-                    p.source->impl_->storage, p.geometryOnly ? image.offset : 0, p.storage,
+                    p.copySource->impl_->storage, p.geometryOnly ? image.offset : 0, p.storage,
                     p.geometryOnly ? image.offset : 0,
                     p.geometryOnly ? static_cast<std::uint64_t>(image.pitch) * image.height
                                    : p.byteCount);
@@ -345,8 +358,8 @@ void IrradianceBakeGpuVolume::MarkUsed(FrameResourceContext frame,
                                        GpuRetirementToken submitted) noexcept {
     impl_->lastFrame = frame;
     impl_->lastUse = submitted;
-    if (impl_->geometryOnly && impl_->source)
-        impl_->source->MarkUsed(frame, submitted);
+    if (impl_->geometrySource)
+        impl_->geometrySource->MarkUsed(frame, submitted);
 }
 auto IrradianceBakeGpuVolume::FinishFrame(FrameResourceContext frame,
                                           std::optional<GpuRetirementToken> submitted)
@@ -361,8 +374,8 @@ auto IrradianceBakeGpuVolume::FinishFrame(FrameResourceContext frame,
         p.initialized = true;
         p.initializedSubmission = submitted;
     }
-    if (p.source && p.prepared)
-        DUCT_TRY(p.source->FinishFrame(frame, submitted));
+    if (p.copySource && p.prepared)
+        DUCT_TRY(p.copySource->FinishFrame(frame, submitted));
     if (p.exportPlanned) {
         if (submitted) {
             DUCT_TRY(p.gpu.SubmitReadback(p.ticket, *submitted));
@@ -391,6 +404,7 @@ auto IrradianceBakeGpuVolume::Poll() -> Result<void> {
     if (p.gpu.GetDevice().IsDeviceLost())
         return Result<void>::Err(ErrorCode::DeviceLost, "Irradiance GPU volume device lost",
                                  ErrorSubsystem::Rendering);
+    p.ReleaseCompletedCopySource();
     if (p.exportSubmission &&
         p.gpu.GetDevice().IsGpuProgressRetired(p.exportSubmission->progress)) {
         if (!p.cancelled && p.exportBytes.empty())
@@ -472,7 +486,8 @@ auto IrradianceBakeGpuVolume::Shutdown() -> Result<void> {
         DUCT_TRY(p.gpu.ReleaseSampler(p.sampler, token));
         p.sampler.Reset();
     }
-    p.source.reset();
+    p.copySource.reset();
+    p.geometrySource.reset();
     return Result<void>::Ok();
 }
 } // namespace duct::render_runtime

@@ -26,6 +26,8 @@ struct GpuReflectionProbe {
 // Owner-thread final-publication encoder. Start runs outside a frame; AppendCommands joins the
 // ordinary frame graph. FinishFrame is mandatory for both submitted and aborted frames. Poll
 // never waits; Shutdown is outside a frame and precedes destruction of the GPU runtime.
+// Output scratch and tickets fit the shared readback budget. Full occupancy defers recording;
+// completed chunks stay private until the entire probe set validates and retires successfully.
 class ReflectionCubeEncoder final {
   public:
     explicit ReflectionCubeEncoder(gpu_runtime::Runtime& gpu);
@@ -60,8 +62,13 @@ class ReflectionCubeEncoder final {
     struct Image {
         rhi::TextureHandle texture{};
         rhi::BindGroupHandle group{};
-        std::uint32_t extent = 0, blockOffset = 0;
+        std::uint32_t extent = 0;
+        std::size_t probe = 0, byteOffset = 0;
         bool owned = true;
+    };
+    struct BlockRange {
+        std::size_t image = 0;
+        std::uint32_t firstBlock = 0, blockCount = 0, outputOffset = 0;
     };
     gpu_runtime::Runtime& gpu_;
     rhi::ShaderHandle shader_{};
@@ -70,12 +77,17 @@ class ReflectionCubeEncoder final {
     rhi::SamplerHandle sampler_{};
     std::vector<Image> images_;
     std::vector<resource::ReflectionProbeData> sources_, results_;
+    std::vector<resource::ReflectionProbeResourceDesc> assembling_;
+    std::vector<BlockRange> ranges_;
     rhi::BufferHandle blocks_{}, readback_{};
     gpu_runtime::ReadbackTicket ticket_{};
     std::optional<rhi::GpuRetirementToken> submitted_, lastUse_;
     rhi::GpuRetirementToken rollback_{};
     rhi::FrameResourceContext frame_{};
-    std::uint64_t byteCount_ = 0;
-    bool planned_ = false, recorded_ = false, cancelled_ = false, untrackable_ = false;
+    std::uint64_t blockCapacityBytes_ = 0, chunkBytes_ = 0;
+    std::size_t nextImage_ = 0;
+    std::uint32_t nextBlock_ = 0;
+    bool blocksUsed_ = false, planned_ = false, recorded_ = false, cancelled_ = false,
+         untrackable_ = false;
 };
 } // namespace duct::render_runtime
