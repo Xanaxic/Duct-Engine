@@ -345,7 +345,7 @@ duct_add_gtest(duct_test_geometry_golden
 )
 
 duct_add_gtest(duct_test_render_runtime
-    SOURCES test_render_runtime.cpp
+    SOURCES test_render_runtime.cpp test_lighting_bake_gpu_lifecycle.cpp
     LIBS
         duct_core
         duct_rhi

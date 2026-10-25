@@ -122,7 +122,7 @@ struct LightingBake::Impl {
     };
     std::optional<LightingBakeRequest> request;
     std::optional<Pending> pending;
-    std::uint64_t generation = 0, sequence = 0, serial = 0;
+    std::uint64_t generation = 0, verifiedEditSequence = 0, serial = 0;
     std::string revision;
     core::AssetId sourceScene{};
     std::vector<std::pair<core::AssetId, std::string>> dependencies;
@@ -190,50 +190,95 @@ struct LightingBake::Impl {
         return LogTimingReports();
     }
 
+    static auto IrradianceIdentity(const resource::IrradianceVolumeData& data)
+        -> Result<std::string> {
+        if (!data)
+            return Result<std::string>::Ok({});
+        DUCT_TRY_ASSIGN(auto bytes, resource::WriteIrradianceVolumeToBytes(
+                                        resource::IrradianceVolumeResource{data}));
+        return Result<std::string>::Ok(core::FormatSha256Hex(core::Sha256(bytes)));
+    }
     auto AdoptIrradiance(resource::IrradianceVolumeData data) -> Result<void> {
         if (adoptedIrradiance == data)
             return Result<void>::Ok();
-        irradianceIdentity.clear();
-        if (data) {
-            DUCT_TRY_ASSIGN(auto bytes, resource::WriteIrradianceVolumeToBytes(
-                                            resource::IrradianceVolumeResource{data}));
-            irradianceIdentity = core::FormatSha256Hex(core::Sha256(bytes));
-        }
+        DUCT_TRY_ASSIGN(auto identity, IrradianceIdentity(data));
+        irradianceIdentity = std::move(identity);
         adoptedIrradiance = std::move(data);
         return Result<void>::Ok();
     }
-    auto ReadInputs(const LightingBakeRequest& next) -> Result<LightingBakeInputs> {
-        auto result = Result<void>::Ok();
+    struct InputSnapshot {
+        LightingBakeInputs physical;
+        resource::IrradianceVolumeData irradiance;
+        resource::Handle<resource::IrradianceVolumeResource> authored;
+        std::string irradianceIdentity;
+    };
+    auto ReadInputs(const LightingBakeRequest& next) const -> Result<InputSnapshot> {
+        InputSnapshot input;
+        std::uint32_t count = 0;
+        core::SceneEntityId author;
+        const resource::Ref<resource::IrradianceVolumeResource>* reference = nullptr;
         next.world->GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
-            [&](auto, const auto& volume) {
-                if (volume.irradiance.IsNull())
-                    return;
-                auto loaded =
-                    scene_renderer::FindLoadedResourceRef(volume.irradiance, assets, resources);
-                if (loaded.IsErr() || loaded.Unwrap() == authoredIrradiance)
-                    return;
-                authoredIrradiance = loaded.Unwrap();
-                const auto resource = resources.Get(authoredIrradiance);
-                if (resource.IsOk())
-                    result = AdoptIrradiance(
-                        std::make_shared<const resource::IrradianceVolumeResourceDesc>(
-                            resource.Unwrap().get().GetDesc()));
+            [&](auto entity, const auto& volume) {
+                ++count;
+                author = *next.world->GetSceneId(entity);
+                reference = &volume.irradiance;
             });
-        DUCT_TRY(std::move(result));
-        return Result<LightingBakeInputs>::Ok(CaptureLightingBakeInputs(
-            *next.world, assets, resources, irradianceIdentity, next.environmentFallback));
+        if (count == 1) {
+            // An empty reference can still have this author's complete, unsaved in-memory bake.
+            if (adoptedIrradiance && adoptedIrradiance->volumeId == author)
+                input.irradiance = adoptedIrradiance;
+            if (!reference->IsNull()) {
+                auto loaded = scene_renderer::FindLoadedResourceRef(*reference, assets, resources);
+                if (loaded.IsErr()) {
+                    // Unavailable derived output is not a prerequisite for author edits or rebake.
+                    input.irradiance.reset();
+                } else {
+                    input.authored = loaded.Unwrap();
+                    if (input.authored != authoredIrradiance || !input.irradiance) {
+                        DUCT_TRY_ASSIGN(auto value, resources.Get(input.authored));
+                        const auto& desc = value.get().GetDesc();
+                        input.irradiance =
+                            desc.volumeId == author
+                                ? std::make_shared<const resource::IrradianceVolumeResourceDesc>(
+                                      desc)
+                                : resource::IrradianceVolumeData{};
+                    }
+                }
+            }
+        }
+        if (input.irradiance == adoptedIrradiance) {
+            input.irradianceIdentity = irradianceIdentity;
+        } else {
+            DUCT_TRY_ASSIGN(input.irradianceIdentity, IrradianceIdentity(input.irradiance));
+        }
+        input.physical = CaptureLightingBakeInputs(
+            *next.world, assets, resources, input.irradianceIdentity, next.environmentFallback);
+        return Result<InputSnapshot>::Ok(std::move(input));
     }
-    auto Current() const -> bool {
+    void AdoptInputs(InputSnapshot input) {
+        inputs = std::move(input.physical);
+        adoptedIrradiance = std::move(input.irradiance);
+        authoredIrradiance = input.authored;
+        irradianceIdentity = std::move(input.irradianceIdentity);
+    }
+    auto Current() -> bool {
         if (!request || request->documentGeneration() != generation)
             return false;
         if (request->document->Source().sourceAssetId.value_or(core::AssetId{}) != sourceScene)
-            return false;
-        if (request->document->CommandStack().SourceEditSequence() != sequence)
             return false;
         for (const auto& [id, path] : dependencies) {
             auto now = assets.GetPath(id);
             if (now.IsErr() || now.Unwrap() != path)
                 return false;
+        }
+        const auto edited = request->document->CommandStack().SourceEditSequence();
+        if (edited != verifiedEditSequence) {
+            auto currentInputs = ReadInputs(*request);
+            if (currentInputs.IsErr() ||
+                currentInputs.Unwrap().physical.irradiance != requestInputs.irradiance ||
+                currentInputs.Unwrap().physical.reflections != requestInputs.reflections)
+                return false;
+            verifiedEditSequence = edited;
         }
         return true;
     }
@@ -703,7 +748,7 @@ struct LightingBake::Impl {
         const auto previousRevision = revision;
         request = std::move(next);
         generation = request->documentGeneration();
-        sequence = request->document->CommandStack().SourceEditSequence();
+        verifiedEditSequence = request->document->CommandStack().SourceEditSequence();
         sourceScene = request->document->Source().sourceAssetId.value_or(core::AssetId{});
         DUCT_TRY_ASSIGN(revision, request->document->SourceRevision());
         publishedAssociated = false;
@@ -733,7 +778,8 @@ struct LightingBake::Impl {
             DUCT_TRY_ASSIGN(auto path, assets.GetPath(id));
             dependencies.emplace_back(id, path);
         }
-        DUCT_TRY_ASSIGN(inputs, ReadInputs(*request));
+        DUCT_TRY_ASSIGN(auto resolvedInputs, ReadInputs(*request));
+        AdoptInputs(std::move(resolvedInputs));
         requestInputs = inputs;
         bakeIrradiance =
             clone->Irradiance() && (!adoptedIrradiance || completedIrradiance != inputs.irradiance);
@@ -958,8 +1004,9 @@ class LightingBake::ReferencesCommand final : public editor_framework::ICommand 
             // Clear and its Undo change result association, not author inputs. Adopt the new
             // result identity here so Observe cannot mistake it for an automatic bake request.
             if (clearPreview_->impl_->observed) {
-                DUCT_TRY_ASSIGN(clearPreview_->impl_->inputs,
+                DUCT_TRY_ASSIGN(auto inputs,
                                 clearPreview_->impl_->ReadInputs(*clearPreview_->impl_->observed));
+                clearPreview_->impl_->AdoptInputs(std::move(inputs));
             }
         }
         return Result<void>::Ok();
@@ -1106,7 +1153,20 @@ auto LightingBake::PreviewForFrame() -> Result<LightingPreview> {
 }
 auto LightingBake::IrradianceForFrame() -> IrradiancePreview {
     const auto snapshot = impl_->uploading ? impl_->uploading : impl_->current;
-    return snapshot && (snapshot->irradiance || snapshot->gpuVolume)
+    if (!snapshot || (!snapshot->irradiance && !snapshot->gpuVolume))
+        return {};
+    const auto* context = impl_->request    ? &*impl_->request
+                          : impl_->observed ? &*impl_->observed
+                                            : nullptr;
+    const auto generation = impl_->request ? impl_->generation : impl_->observedGeneration;
+    const auto source = impl_->request ? impl_->sourceScene : impl_->observedSourceScene;
+    if (!context || context->documentGeneration() != generation ||
+        context->document->Source().sourceAssetId.value_or(core::AssetId{}) != source)
+        return {};
+    const auto id =
+        snapshot->gpuVolume ? snapshot->gpuVolume->View().volumeId : snapshot->irradiance->volumeId;
+    const auto author = context->world->FindBySceneId(id);
+    return author && context->world->GetWorld().HasComponent<scene::IrradianceVolume>(*author)
                ? IrradiancePreview{snapshot, &snapshot->volume}
                : IrradiancePreview{};
 }
@@ -1399,7 +1459,8 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->assetInputsChanged = false;
     }
     const bool assetInputsChanged = std::exchange(impl_->assetInputsChanged, false);
-    DUCT_TRY_ASSIGN(auto inputs, impl_->ReadInputs(next));
+    DUCT_TRY_ASSIGN(auto resolvedInputs, impl_->ReadInputs(next));
+    const auto& inputs = resolvedInputs.physical;
     bool linkedReflections = false;
     next.world->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
         [&](auto, const auto& probe) { linkedReflections |= !probe.reflection.IsNull(); });
@@ -1414,7 +1475,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
     impl_->observed = next;
     impl_->observedGeneration = generation;
     impl_->observedSourceScene = sourceScene;
-    impl_->inputs = std::move(inputs);
+    impl_->AdoptInputs(std::move(resolvedInputs));
     if (opening) {
         // Linked external resources keep their original in-session contract. Project recipes
         // additionally remember the exact physical stage inputs across close/reopen.

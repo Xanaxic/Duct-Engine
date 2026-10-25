@@ -134,6 +134,10 @@ CPU `RenderSceneFrame`（scene + view + visibility）；Forward 按 snapshot ser
 `scene::CameraView` / `RenderViewData`。ECS 模式才运行 `CameraSystem`，并用本帧 extent 写入
 `scene::Viewport` 供游戏相机求 aspect。
 
+Irradiance offered preview 在抽取时按稳定 `volumeId` 联结当前唯一作者，CPU/GPU 来源使用同一规则。
+不匹配时只解析当前作者自己的显式引用，否则无 GI；同一作者的完整 stale 结果仍可显示。
+Forward 着色与预览球都消费该帧解析结果，不从另一作者的快照补数据。
+
 Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneColor texture
 (`R16G16B16A16_SFloat`) -> `tonemap` graphics pass。tonemap 输出目标由
 `Instance::Create` 的 `ViewportOutput` 参数决定：默认 `Swapchain`

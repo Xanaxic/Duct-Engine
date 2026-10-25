@@ -2,6 +2,7 @@
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/scene/scene_serializer.h"
+#include "engine/ui/editor_documents/delete_entity_command.h"
 #include "engine/ui/editor_documents/rename_entity_command.h"
 #include "engine/ui/editor_documents/set_transform_command.h"
 // Integration test: Forward transparency product path.
@@ -4984,6 +4985,175 @@ TEST_F(ForwardReflectionBake, StageFreshnessSurvivesReopenWithoutChangingSceneOr
     EXPECT_TRUE(views.Unwrap().front().request.irradianceVolume);
 }
 
+TEST_F(ForwardReflectionBake, DeletedGiAuthorIsNotReusedByReflectionAndUndoRestoresIt) {
+    using namespace duct;
+    const AssetId white{0x7ba5, 1};
+    RegisterMaterial(scene.resources, scene.assets, white, "/capture/gi_delete_white", {1, 1, 1, 1},
+                     MaterialAlphaMode::Opaque, true);
+    auto* walls = scene.world.TryGetComponent<scene::MeshRenderer>(room);
+    ASSERT_NE(walls, nullptr);
+    for (auto& material : walls->materials)
+        material.assetId = white;
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    Request();
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto baseline = bake->CompleteResources();
+    const std::vector<resource::ReflectionProbeData> withoutGi(baseline.begin(), baseline.end());
+    ASSERT_FALSE(withoutGi.empty());
+    ASSERT_TRUE(bake->Shutdown().IsOk());
+    bake = std::make_unique<editor::LightingBake>(scene.resources, scene.assets, scene.Jobs(),
+                                                  *setup.context.gpuRuntime, *scene.runtime,
+                                                  &documentResources);
+    ASSERT_TRUE(bake->InitializeEncoding(*scene.shaderLibrary).IsOk());
+    const auto author = scene.scene.CreateEntity().Unwrap();
+    const auto id = *scene.scene.GetSceneId(author);
+    auto& component = scene.world.AddComponent<scene::IrradianceVolume>(author).Unwrap().get();
+    component.spacing = 8;
+    ASSERT_TRUE(scene.scene.SetTransform(author, {.scale = {8, 8, 8}}).IsOk());
+    const AssetId asset{0x7ba5, 2};
+    auto data = tests::MakeUniformIrradianceVolume(
+        id, resource::MakeIrradianceGrid({{-4, -4, -4}, {4, 4, 4}}, 8).Unwrap(),
+        {math::kPi, math::kPi, math::kPi});
+    ASSERT_TRUE(scene.resources
+                    .RegisterLoaded("/capture/gi_delete.ductirradiance",
+                                    resource::IrradianceVolumeResource{std::move(data)})
+                    .IsOk());
+    ASSERT_TRUE(
+        scene.assets
+            .RegisterAsset(asset, "/capture/gi_delete.ductirradiance",
+                           resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
+            .IsOk());
+    component.irradiance.assetId = asset;
+    const auto startCapture = [&] {
+        Request();
+        AdvanceUntil([&] {
+            return bake->Capture() && bake->Status().phase == editor::LightingBakePhase::Capturing;
+        });
+    };
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(startCapture());
+    ASSERT_EQ(bake->Status().stage, editor::LightingBakeStage::Reflections);
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto captured = bake->CompleteResources();
+    const std::vector<resource::ReflectionProbeData> before(captured.begin(), captured.end());
+    ASSERT_FALSE(before.empty());
+    const auto energy = [](const auto& desc) {
+        float maximum = 0;
+        for (std::size_t texel = 0; texel < desc.pixels.size(); texel += 8)
+            for (std::size_t channel = 0; channel < 3; ++channel) {
+                std::uint16_t bits;
+                std::memcpy(&bits, desc.pixels.data() + texel + channel * 2, 2);
+                maximum = (std::max)(maximum, math::HalfBitsToFloat(bits));
+            }
+        return maximum;
+    };
+    EXPECT_GT(energy(*before.front()),
+              energy(*withoutGi.front()) +
+                  .1F); // Positive control: this GI really lights the walls.
+    auto deletion = editor_documents::DeleteEntityCommand::Create(scene.scene, id);
+    ASSERT_TRUE(deletion.IsOk());
+    ASSERT_TRUE(commands.Execute(std::move(deletion).Unwrap(), document->CommandContext()).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_FALSE(bake->IrradianceForFrame());
+    ASSERT_NO_FATAL_FAILURE(startCapture());
+    ASSERT_EQ(bake->Status().stage, editor::LightingBakeStage::Reflections);
+    auto views = bake->Capture()->NextViews();
+    ASSERT_TRUE(views.IsOk());
+    ASSERT_FALSE(views.Unwrap().empty());
+    ASSERT_FALSE(views.Unwrap().front().request.irradianceVolume);
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto deleted = bake->CompleteResources();
+    ASSERT_EQ(deleted.size(), withoutGi.size());
+    for (std::size_t probe = 0; probe < deleted.size(); ++probe)
+        EXPECT_EQ(deleted[probe]->pixels, withoutGi[probe]->pixels);
+    ASSERT_TRUE(commands.Undo(document->CommandContext()).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(startCapture());
+    views = bake->Capture()->NextViews();
+    ASSERT_TRUE(views.IsOk());
+    ASSERT_FALSE(views.Unwrap().empty());
+    ASSERT_TRUE(views.Unwrap().front().request.irradianceVolume);
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    ASSERT_EQ(bake->CompleteResources().size(), before.size());
+    for (std::size_t probe = 0; probe < before.size(); ++probe)
+        EXPECT_EQ(bake->CompleteResources()[probe]->pixels, before[probe]->pixels);
+    ASSERT_TRUE(commands.Redo(document->CommandContext()).IsOk());
+    const auto replacement = scene.scene.CreateEntity().Unwrap();
+    ASSERT_NE(*scene.scene.GetSceneId(replacement), id);
+    ASSERT_TRUE(scene.world.AddComponent<scene::IrradianceVolume>(replacement).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_FALSE(bake->IrradianceForFrame());
+    ASSERT_NO_FATAL_FAILURE(startCapture());
+    EXPECT_EQ(bake->Status().stage, editor::LightingBakeStage::IrradiancePreview);
+    bake->Cancel();
+}
+
+TEST_F(ForwardReflectionBake, NonPhysicalCommandsDoNotStopAutoWorkOrStaleCompletePreview) {
+    using namespace duct;
+    const auto light = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::DirectionalLight>(light).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    bake->SetAutoBake(true);
+    EditSource(); // A physical command starts automatic work, without a manual save intent.
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_TRUE(bake->HasWork());
+    ASSERT_TRUE(Draw().IsOk());
+    const auto started = bake->BakeStartedNs();
+    ASSERT_TRUE(started.has_value());
+    ASSERT_TRUE(commands
+                    .Execute(std::make_unique<editor_documents::RenameEntityCommand>(
+                                 *scene.scene.GetSceneId(room), scene.scene.GetName(room),
+                                 "Renamed while baking"),
+                             document->CommandContext())
+                    .IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_TRUE(bake->HasWork());
+    EXPECT_EQ(bake->BakeStartedNs(), started);
+    const auto original = *scene.world.TryGetComponent<scene::Transform>(light);
+    auto translated = original;
+    translated.position = {4, -2, 7};
+    translated.scale = {2, 3, 4};
+    ASSERT_TRUE(commands
+                    .Execute(std::make_unique<editor_documents::SetTransformCommand>(
+                                 *scene.scene.GetSceneId(light), original, translated),
+                             document->CommandContext())
+                    .IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_TRUE(bake->HasWork());
+    EXPECT_EQ(bake->BakeStartedNs(), started);
+    ASSERT_TRUE(commands.Undo(document->CommandContext()).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_TRUE(bake->HasWork());
+    ASSERT_TRUE(commands.Redo(document->CommandContext()).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_TRUE(bake->HasWork());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    ASSERT_EQ(bake->Status().preview, editor::LightingPreviewValidity::Current);
+    const auto complete = bake->PreviewForFrame().Unwrap();
+    ASSERT_TRUE(complete);
+    ASSERT_TRUE(commands
+                    .Execute(std::make_unique<editor_documents::RenameEntityCommand>(
+                                 *scene.scene.GetSceneId(room), scene.scene.GetName(room),
+                                 "Renamed complete preview"),
+                             document->CommandContext())
+                    .IsOk());
+    for (int command = 0; command < 3; ++command) {
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+        EXPECT_FALSE(bake->HasWork());
+        EXPECT_EQ(bake->Status().preview, editor::LightingPreviewValidity::Current);
+        EXPECT_EQ(bake->PreviewForFrame().Unwrap(), complete);
+        if (command == 0)
+            ASSERT_TRUE(commands.Undo(document->CommandContext()).IsOk());
+        else if (command == 1)
+            ASSERT_TRUE(commands.Redo(document->CommandContext()).IsOk());
+    }
+    EditSource();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_TRUE(bake->HasWork()); // A real physical change still queues automatic work.
+    bake->SetAutoBake(false);
+    bake->Cancel();
+}
+
 TEST_F(ForwardReflectionBake, StatusUsesExactInvalidFailureQueuedAndCancelledText) {
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     const auto firstId = *scene.scene.GetSceneId(probeEntities[0]);
@@ -5273,9 +5443,10 @@ TEST_F(ForwardReflectionBake, AutoPublicationAfterSaveAsWaitsForInspectorGesture
     }
 }
 
-TEST_F(ForwardReflectionBake, SourceEditDuringDeferredAssociationPublishesOnlyTheLatestResult) {
+TEST_F(ForwardReflectionBake, NonPhysicalDeferredEditKeepsCaptureProvenanceAndAssociatesOnce) {
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
     ASSERT_NO_FATAL_FAILURE(PublishUnassociatedResult());
+    const auto capturedRevision = document->SourceRevision().Unwrap();
     const duct::editor_framework::CommandMergeKey gesture{42};
     ASSERT_TRUE(commands.BeginMergeGesture(gesture).IsOk());
     ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
@@ -5291,10 +5462,9 @@ TEST_F(ForwardReflectionBake, SourceEditDuringDeferredAssociationPublishesOnlyTh
             scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.IsNull());
     ASSERT_TRUE(commands.CommitMergeGesture(gesture).IsOk());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    ASSERT_NO_FATAL_FAILURE(Complete());
-    const auto capturedRevision = document->SourceRevision().Unwrap();
-    ASSERT_NO_FATAL_FAILURE(PublishFinal());
-    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_NE(document->SourceRevision().Unwrap(), capturedRevision);
+    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Complete);
+    EXPECT_FALSE(bake->HasWork());
     EXPECT_EQ(commands.GetUndoCursor(), 2U); // Source edit and one result association.
     for (auto entity : probeEntities) {
         EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(entity)), "Baked");

@@ -496,12 +496,19 @@ has a stable address and is not movable.
 CommandStack's source-input sequence excludes derived-result association; the complete edit sequence
 and Scene dirty/save meaning remain unchanged. SourceRevision records the captured provenance.
 Relevant source identities/asset locators are checked before accepting CPU/GPU/final results.
+A changed source-input sequence triggers a canonical physical-input check, not cancellation by
+itself. Names and directional-light translation/scale keep active automatic work and complete
+unsaved previews current. The captured SourceRevision remains the original provenance; accepting
+an unrelated edit does not stamp an existing result with a newer Scene revision.
 
 Physical freshness is separate from complete Scene provenance and concurrent-edit admission.
 GI inputs include visible geometry, materials/textures, world transforms, directional lights,
 active/fallback environment and volume authoring, excluding reflection probes and output refs.
 Reflection inputs additionally include probe authoring and the content identity of adopted final
-GI. Records are ordered by persistent entity identity and include asset identity plus its published
+GI. Input resolution returns a complete result, including no GI, before adoption changes owner
+state. Reuse requires the current volume author's stable identity; deletion/replacement revokes
+it. An empty authored reference can retain a complete in-memory result for that same author.
+Records are ordered by persistent entity identity and include asset identity plus its published
 locator. `.ductbake` recipes store each stage's `inputRevision`; SourceRevision and Scene/Undo
 formats keep their existing meaning. Recipes predating stage provenance keep rendering their
 results but are out of date until re-baked. External linked resources retain in-session adoption.

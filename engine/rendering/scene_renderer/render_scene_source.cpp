@@ -506,6 +506,22 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                     frame.scene.reflectionProbes, viewData.cameraPosition);
         }
         if (!request.captureReflectionRadiance) {
+            std::optional<core::SceneEntityId> previewAuthor;
+            if (request.irradiancePreview) {
+                const auto& preview = *request.irradiancePreview;
+                if (preview.resource.IsNull() == !preview.gpu)
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "Irradiance preview requires one complete resource or GPU source",
+                        ErrorSubsystem::Rendering);
+                if (preview.gpu)
+                    previewAuthor = preview.gpu->volumeId;
+                else {
+                    DUCT_TRY_ASSIGN(auto resource,
+                                    impl_->services.resourceRegistry->Get(preview.resource));
+                    previewAuthor = resource.get().GetDesc().volumeId;
+                }
+            }
             std::uint32_t volumes = 0;
             auto resolvedVolume = Result<void>::Ok();
             world.world->ForEachEntityWith<const scene::IrradianceVolume>(
@@ -514,7 +530,9 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                     if (resolvedVolume.IsErr())
                         return;
                     resource::Handle<resource::IrradianceVolumeResource> handle;
-                    if (request.irradiancePreview)
+                    const bool usePreview =
+                        previewAuthor && *previewAuthor == *world.sceneWorld->GetSceneId(entity);
+                    if (usePreview)
                         handle = request.irradiancePreview->resource;
                     else if (!component.irradiance.IsNull()) {
                         auto resolved = FindLoadedResourceRef(component.irradiance,
@@ -542,7 +560,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                             .TakeError(); // Invalid author volume contributes no GI.
                         return;
                     }
-                    if (request.irradiancePreview && request.irradiancePreview->gpu)
+                    if (usePreview && request.irradiancePreview->gpu)
                         frame.scene.irradianceVolume = *request.irradiancePreview;
                     else if (!handle.IsNull())
                         frame.scene.irradianceVolume = RenderIrradianceVolume{handle};
