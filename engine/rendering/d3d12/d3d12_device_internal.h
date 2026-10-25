@@ -38,6 +38,7 @@ struct Device::Impl {
         CommandList(Impl& owner, ID3D12GraphicsCommandList7& commandList,
                     std::uint64_t frameSerial) noexcept
             : owner_(owner), commandList_(commandList), frameSerial_(frameSerial) {}
+        ~CommandList() override;
 
         auto Begin() -> Result<void> override;
         auto End() -> Result<void> override;
@@ -160,6 +161,7 @@ struct Device::Impl {
         std::vector<PipelineHandle> usedPipelineLayouts_;
         std::vector<PipelineHandle> usedGraphicsPipelines_;
         std::vector<PipelineHandle> usedComputePipelines_;
+        std::vector<BufferHandle> copyScratch_;
     };
 
     ~Impl();
@@ -187,6 +189,8 @@ struct Device::Impl {
     [[nodiscard]] auto SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
                                                  const char* operation) -> Result<void>;
     [[nodiscard]] auto RefreshCompletedGpuProgress() noexcept -> GpuProgressValue;
+    [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle>;
+    void DestroyBuffer(BufferHandle handle) noexcept;
     void ReleaseBufferResources(BufferRecord& record) noexcept;
     void ReleaseTextureResources(TextureRecord& record) noexcept;
     void FinalizeBackingBlockRelease(BackingBlockHandle handle,

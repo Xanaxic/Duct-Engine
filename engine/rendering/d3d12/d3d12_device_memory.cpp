@@ -164,7 +164,7 @@ void Device::Impl::ReleaseRetiredResources() noexcept {
             device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 
         D3D12_DEPTH_STENCIL_VIEW_DESC dsv{};
-        dsv.Format = ToD3D12CopyFormat(record.info.format);
+        dsv.Format = ToDxgiFormat(record.info.format);
         dsv.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
         dsv.Flags = D3D12_DSV_FLAG_NONE;
         dsv.Texture2D.MipSlice = 0;
@@ -185,9 +185,12 @@ auto Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
                                          "D3D12 CreateBuffer requires an initialized device",
                                          duct::ErrorSubsystem::Rendering);
     }
-    if (impl_->deviceLostTracker_.IsDeviceLost()) {
-        return Result<BufferHandle>::Err(ErrorCode::DeviceLost,
-                                         impl_->DeviceLostMessage("CreateBuffer"),
+    return impl_->CreateBuffer(desc);
+}
+
+auto Device::Impl::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
+    if (deviceLostTracker_.IsDeviceLost()) {
+        return Result<BufferHandle>::Err(ErrorCode::DeviceLost, DeviceLostMessage("CreateBuffer"),
                                          duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
@@ -202,18 +205,18 @@ auto Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     }
 
     const D3D12_RESOURCE_STATES nativeInitialState = InitialBufferState(desc);
-    auto resource = impl_->gpuAllocator_.CreateCommittedResource(
+    auto resource = gpuAllocator_.CreateCommittedResource(
         createInfo.Unwrap(), resourceDesc.Unwrap(), nativeInitialState, nullptr);
     if (resource.IsErr()) {
         return Result<BufferHandle>::Err(std::move(resource).TakeError());
     }
     GpuResourceAllocation allocation = std::move(resource).Unwrap();
 
-    const BufferHandle handle = impl_->registries_.buffers.Allocate(desc.debugName);
-    auto recordResult = impl_->registries_.buffers.Lookup(handle, "CreateBuffer");
+    const BufferHandle handle = registries_.buffers.Allocate(desc.debugName);
+    auto recordResult = registries_.buffers.Lookup(handle, "CreateBuffer");
     if (recordResult.IsErr()) {
-        impl_->gpuAllocator_.Release(allocation);
-        impl_->registries_.buffers.Destroy(handle);
+        gpuAllocator_.Release(allocation);
+        registries_.buffers.Destroy(handle);
         return Result<BufferHandle>::Err(std::move(recordResult).TakeError());
     }
     BufferRecord& record = recordResult.Unwrap().get();
@@ -237,22 +240,25 @@ void Device::DestroyBuffer(BufferHandle handle) noexcept {
                        "DestroyBuffer rejected while a D3D12 frame is active");
         return;
     }
-    auto recordResult = impl_->registries_.buffers.Lookup(handle, "DestroyBuffer");
+    impl_->DestroyBuffer(handle);
+}
+
+void Device::Impl::DestroyBuffer(BufferHandle handle) noexcept {
+    auto recordResult = registries_.buffers.Lookup(handle, "DestroyBuffer");
     if (recordResult.IsErr()) {
         return;
     }
     BufferRecord& record = recordResult.Unwrap().get();
     if (record.lastUseProgress.IsValid()) {
-        auto retire =
-            impl_->registries_.buffers.Retire(handle, record.lastUseProgress, "DestroyBuffer");
+        auto retire = registries_.buffers.Retire(handle, record.lastUseProgress, "DestroyBuffer");
         if (retire.IsErr()) {
             DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retire.GetError());
         }
-        impl_->ReleaseRetired();
+        ReleaseRetired();
         return;
     }
-    impl_->ReleaseBufferResources(record);
-    impl_->registries_.buffers.Destroy(handle);
+    ReleaseBufferResources(record);
+    registries_.buffers.Destroy(handle);
 }
 
 auto Device::GetPlacedBufferRequirements(const BufferDesc& desc, GpuMemoryDomain domain) const

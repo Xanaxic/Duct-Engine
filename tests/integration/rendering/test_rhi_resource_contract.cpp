@@ -4,6 +4,7 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_copy.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/rendering/rhi_resource_test_context.h"
@@ -14,6 +15,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -1079,6 +1082,261 @@ TEST_F(RhiResourceContract, RejectedDescriptorBatchDoesNotPublishEarlierWrites) 
     device_->FreeBindGroup(group.Unwrap());
     device_->DestroyPipelineLayout(pipeline.Unwrap());
     device_->DestroyBindGroupLayout(layout.Unwrap());
+}
+#endif
+
+TEST_F(RhiResourceContract, BufferRegionCopiesKeepDisjointSelfCopiesAndRejectInvalidRanges) {
+    const BufferInfo info{.size = 64,
+                          .usage = BufferUsage::TransferSrc | BufferUsage::TransferDst,
+                          .memoryUsage = MemoryUsage::GpuOnly};
+    std::array<std::byte, 64> initial;
+    for (std::size_t i = 0; i < initial.size(); ++i)
+        initial[i] = std::byte(i);
+    const auto upload = Buffer({.size = initial.size(),
+                                .usage = BufferUsage::TransferSrc,
+                                .memoryUsage = MemoryUsage::CpuToGpu});
+    const auto readback = Buffer({.size = initial.size(),
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(device_->WriteBuffer(upload, 0, initial).IsOk());
+    for (const auto entry : {ResourceState::CopySrc, ResourceState::CopyDst}) {
+        const auto buffer =
+            Buffer({.size = info.size, .usage = info.usage, .memoryUsage = info.memoryUsage});
+        ASSERT_TRUE(device_->CopyBuffer(upload, buffer, 0, 0, initial.size()).IsOk());
+        auto* commands = BeginCommands();
+        ASSERT_NE(commands, nullptr);
+        auto frame = device_->GetFrameResourceContext();
+        ASSERT_TRUE(frame.IsOk());
+        ResourceBarrierDesc barrier{.kind = ResourceBarrierKind::Buffer,
+                                    .buffer = buffer,
+                                    .before = ResourceState::Common,
+                                    .after = entry};
+        ASSERT_TRUE(commands->TransitionResources(std::span{&barrier, 1}).IsOk());
+        struct Range {
+            std::uint64_t source, destination, size;
+        };
+        for (const auto invalid : {Range{0, 32, 0}, Range{0, 8, 16}, Range{1, 32, 16},
+                                   Range{0, 32, 15}, Range{60, 0, 8}, Range{0, 60, 8}}) {
+            ExpectInvalid(ValidateBufferRegionCopy(buffer, info, invalid.source, buffer, info,
+                                                   invalid.destination, invalid.size));
+            ExpectInvalid(commands->CopyBufferRegion(buffer, invalid.source, buffer,
+                                                     invalid.destination, invalid.size));
+        }
+        ASSERT_TRUE(ValidateBufferRegionCopy(buffer, info, 0, buffer, info, 32, 16).IsOk());
+        auto copied = commands->CopyBufferRegion(buffer, 0, buffer, 32, 16);
+        ASSERT_TRUE(copied.IsOk()) << copied.GetError().Message();
+        // The second read consumes the first write, not the initial contents at offset 32.
+        ASSERT_TRUE(commands->CopyBufferRegion(buffer, 32, buffer, 16, 16).IsOk());
+        barrier.before = entry;
+        barrier.after = ResourceState::CopySrc;
+        ASSERT_TRUE(commands->TransitionResources(std::span{&barrier, 1}).IsOk());
+        const BufferInfo readbackInfo{.size = initial.size(),
+                                      .usage = BufferUsage::TransferDst,
+                                      .memoryUsage = MemoryUsage::GpuToCpu};
+        ASSERT_TRUE(
+            ValidateBufferRegionCopy(buffer, info, 0, readback, readbackInfo, 0, 64).IsOk());
+        ASSERT_TRUE(commands->CopyBufferRegion(buffer, 0, readback, 0, 64).IsOk());
+        auto target = device_->GetPresentationTargetInfo(target_);
+        ASSERT_TRUE(target.IsOk());
+        RenderingInfo rendering;
+        rendering.colorAttachment.target = {.kind =
+                                                RenderingAttachmentTargetKind::PresentationTarget,
+                                            .presentationTarget = target_};
+        rendering.colorAttachment.format = target.Unwrap().colorFormat;
+        rendering.colorAttachment.finalState = ResourceState::Present;
+        rendering.renderWidth = target.Unwrap().width;
+        rendering.renderHeight = target.Unwrap().height;
+        ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+        ASSERT_TRUE(commands->EndRendering().IsOk());
+        ASSERT_TRUE(commands->End().IsOk());
+#if defined(DUCT_RESOURCE_TEST_D3D12)
+        const auto pending = device_->CaptureResourceLeakReport();
+        EXPECT_EQ(std::ranges::count_if(pending.committedResources,
+                                        [](const auto& resource) {
+                                            return resource.debugName ==
+                                                   "buffer_region_copy_scratch";
+                                        }),
+                  2);
+#endif
+        auto submitted = device_->SubmitAndPresent(std::move(*batch_), *commands);
+        batch_.reset();
+        ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+        ASSERT_TRUE(std::holds_alternative<SubmittedPresentationBatch>(submitted.Unwrap()));
+        ASSERT_TRUE(device_->WaitForFrameCompletion(frame.Unwrap()).IsOk());
+        auto completed =
+            device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics, "self_copy_readback");
+        ASSERT_TRUE(completed.IsOk());
+        std::array<std::byte, 64> actual;
+        ASSERT_TRUE(device_->ReadCompletedBuffer(readback, 0, actual, completed.Unwrap()).IsOk());
+        auto expected = initial;
+        std::copy_n(initial.begin(), 16, expected.begin() + 32);
+        std::copy_n(initial.begin(), 16, expected.begin() + 16);
+        EXPECT_EQ(actual, expected);
+        const auto resources = device_->CaptureResourceLeakReport();
+        EXPECT_FALSE(std::ranges::any_of(resources.committedResources, [](const auto& resource) {
+            return resource.debugName == "buffer_region_copy_scratch";
+        }));
+    }
+    const auto buffer = Buffer({.size = info.size, .usage = info.usage});
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    const ResourceBarrierDesc barrier{.kind = ResourceBarrierKind::Buffer,
+                                      .buffer = buffer,
+                                      .before = ResourceState::Common,
+                                      .after = ResourceState::CopyDst};
+    ASSERT_TRUE(commands->TransitionResources(std::span{&barrier, 1}).IsOk());
+    ASSERT_TRUE(commands->CopyBufferRegion(buffer, 0, buffer, 32, 16).IsOk());
+#if defined(DUCT_RESOURCE_TEST_D3D12)
+    const auto pending = device_->CaptureResourceLeakReport();
+    EXPECT_TRUE(std::ranges::any_of(pending.committedResources, [](const auto& resource) {
+        return resource.debugName == "buffer_region_copy_scratch";
+    }));
+#endif
+    ASSERT_TRUE(device_->AbortPresentationBatch(std::move(*batch_)).IsOk());
+    batch_.reset();
+    const auto resources = device_->CaptureResourceLeakReport();
+    EXPECT_FALSE(std::ranges::any_of(resources.committedResources, [](const auto& resource) {
+        return resource.debugName == "buffer_region_copy_scratch";
+    }));
+}
+
+TEST_F(RhiResourceContract, EmptyComputeLayoutDispatchesBeforeAndAfterAnotherRootSignature) {
+    const auto filename =
+        kBackend == Backend::D3D12 ? "empty_compute.comp.dxil" : "empty_compute.comp.spv";
+    std::ifstream input(std::filesystem::path(DUCT_RHI_SHADER_DIR) / filename,
+                        std::ios::binary | std::ios::ate);
+    ASSERT_TRUE(input.is_open());
+    const auto size = input.tellg();
+    ASSERT_GT(size, 0);
+    std::vector<std::byte> bytecode(static_cast<std::size_t>(size));
+    input.seekg(0);
+    ASSERT_TRUE(input.read(reinterpret_cast<char*>(bytecode.data()), size));
+    auto shader = device_->CreateShaderModule({.format = kBackend == Backend::D3D12
+                                                             ? ShaderBytecodeFormat::Dxil
+                                                             : ShaderBytecodeFormat::Spirv,
+                                               .stage = ShaderStage::Compute,
+                                               .bytecode = bytecode,
+                                               .entryPoint = "main"});
+    ASSERT_TRUE(shader.IsOk()) << shader.GetError().Message();
+    shaders_.push_back(shader.Unwrap());
+    for (bool hasParameters : {false, true}) {
+        const PushConstantRange push{.stages = ShaderStageMask::Compute, .size = 16};
+        auto layout = device_->CreatePipelineLayout(
+            {.pushConstantRanges =
+                 hasParameters ? std::span{&push, 1} : std::span<const PushConstantRange>{}});
+        ASSERT_TRUE(layout.IsOk());
+        layouts_.push_back(layout.Unwrap());
+        auto pipeline = device_->CreateComputePipeline(
+            {.computeShader = shader.Unwrap(), .pipelineLayout = layout.Unwrap()});
+        ASSERT_TRUE(pipeline.IsOk()) << pipeline.GetError().Message();
+        computePipelines_.push_back(pipeline.Unwrap());
+    }
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    ASSERT_TRUE(commands->SetComputePipeline(computePipelines_[0]).IsOk());
+    ASSERT_TRUE(commands->Dispatch(1, 1, 1).IsOk()); // No bind group or push call.
+    ASSERT_TRUE(commands->SetComputePipeline(computePipelines_[1]).IsOk());
+    const std::array<std::uint32_t, 4> values{};
+    ASSERT_TRUE(commands
+                    ->PushConstants(layouts_[1], ShaderStageMask::Compute, 0,
+                                    std::as_bytes(std::span{values}))
+                    .IsOk());
+    ASSERT_TRUE(commands->Dispatch(1, 1, 1).IsOk());
+    ASSERT_TRUE(commands->SetComputePipeline(computePipelines_[0]).IsOk());
+    ASSERT_TRUE(commands->Dispatch(1, 1, 1).IsOk()); // Must replace the other root signature.
+    auto target = device_->GetPresentationTargetInfo(target_);
+    ASSERT_TRUE(target.IsOk());
+    RenderingInfo rendering;
+    rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::PresentationTarget,
+                                        .presentationTarget = target_};
+    rendering.colorAttachment.format = target.Unwrap().colorFormat;
+    rendering.colorAttachment.finalState = ResourceState::Present;
+    rendering.renderWidth = target.Unwrap().width;
+    rendering.renderHeight = target.Unwrap().height;
+    ASSERT_TRUE(commands->BeginRendering(rendering).IsOk());
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    ASSERT_TRUE(commands->End().IsOk());
+    auto submitted = device_->SubmitAndPresent(std::move(*batch_), *commands);
+    batch_.reset();
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+    ASSERT_TRUE(std::holds_alternative<SubmittedPresentationBatch>(submitted.Unwrap()));
+}
+
+#if !defined(DUCT_RESOURCE_TEST_D3D12)
+TEST_F(RhiResourceContract, BcUploadRejectsUnalignedImageHeightBeforeNativeRecording) {
+    auto texture =
+        device_->CreateTexture({.width = 8,
+                                .height = 8,
+                                .format = Format::BC7_UNorm,
+                                .usage = TextureUsage::TransferDst | TextureUsage::TransferSrc});
+    ASSERT_TRUE(texture.IsOk());
+    textures_.push_back(texture.Unwrap());
+    std::array<std::byte, 64> expected;
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        expected[i] = std::byte(i);
+    const auto upload = Buffer(
+        {.size = 128, .usage = BufferUsage::TransferSrc, .memoryUsage = MemoryUsage::CpuToGpu});
+    const auto readback = Buffer({.size = expected.size(),
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(device_->WriteBuffer(upload, 0, expected).IsOk());
+    for (const std::uint32_t imageHeight : {0, 8, 9, 12}) {
+        SCOPED_TRACE(imageHeight);
+        BufferTextureCopyRegion region{.bufferImageHeight = imageHeight, .width = 8, .height = 8};
+        auto uploaded = device_->CopyBufferToTexture(upload, texture.Unwrap(), region);
+        if (imageHeight == 9) {
+            ExpectInvalid(uploaded);
+            continue;
+        }
+        ASSERT_TRUE(uploaded.IsOk()) << uploaded.GetError().Message();
+        ASSERT_TRUE(
+            device_->CopyTextureToBuffer(texture.Unwrap(), readback, {.width = 8, .height = 8})
+                .IsOk());
+        std::array<std::byte, 64> actual;
+        ASSERT_TRUE(device_->ReadBuffer(readback, 0, actual).IsOk());
+        EXPECT_EQ(actual, expected);
+    }
+}
+#else
+TEST_F(RhiResourceContract, BcTailUploadPreservesLogicalImageHeight) {
+    auto texture =
+        device_->CreateTexture({.width = 8,
+                                .height = 8,
+                                .mipLevels = 4,
+                                .format = Format::BC7_UNorm,
+                                .usage = TextureUsage::TransferDst | TextureUsage::TransferSrc});
+    ASSERT_TRUE(texture.IsOk());
+    textures_.push_back(texture.Unwrap());
+    const auto pitch = std::max<std::uint64_t>(
+        16, device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
+    const auto upload = Buffer(
+        {.size = pitch, .usage = BufferUsage::TransferSrc, .memoryUsage = MemoryUsage::CpuToGpu});
+    const auto readback = Buffer(
+        {.size = pitch, .usage = BufferUsage::TransferDst, .memoryUsage = MemoryUsage::GpuToCpu});
+    std::array<std::byte, 16> expected;
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        expected[i] = std::byte(i);
+    ASSERT_TRUE(device_->WriteBuffer(upload, 0, expected).IsOk());
+    for (const std::uint32_t imageHeight : {0, 1, 4}) {
+        SCOPED_TRACE(imageHeight);
+        BufferTextureCopyRegion region{.bufferRowLength =
+                                           static_cast<std::uint32_t>(pitch / 16) * 4,
+                                       .bufferImageHeight = imageHeight,
+                                       .subresource = {.mipLevel = 3},
+                                       .width = 1,
+                                       .height = 1};
+        auto uploaded = device_->CopyBufferToTexture(upload, texture.Unwrap(), region);
+        if (imageHeight == 4) {
+            ExpectInvalid(uploaded); // Existing D3D12 2D copies do not accept image-height padding.
+            continue;
+        }
+        ASSERT_TRUE(uploaded.IsOk()) << uploaded.GetError().Message();
+        region.bufferImageHeight = 0;
+        ASSERT_TRUE(device_->CopyTextureToBuffer(texture.Unwrap(), readback, region).IsOk());
+        std::vector<std::byte> actual(pitch);
+        ASSERT_TRUE(device_->ReadBuffer(readback, 0, actual).IsOk());
+        EXPECT_TRUE(std::equal(expected.begin(), expected.end(), actual.begin()));
+    }
 }
 #endif
 

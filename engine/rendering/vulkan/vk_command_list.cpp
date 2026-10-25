@@ -1086,9 +1086,33 @@ auto CommandList::CopyBufferRegion(BufferHandle src, std::uint64_t srcOffset, Bu
     DUCT_TRY(ValidateBufferRegionCopy(src, source, srcOffset, dst, destination, dstOffset, size));
     DUCT_TRY_ASSIGN(auto sourceBuffer, device_.GetBuffer(src));
     DUCT_TRY_ASSIGN(auto destinationBuffer, device_.GetBuffer(dst));
+    VkBufferMemoryBarrier2 selfCopy{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
+    VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    if (src == dst) {
+        // One logical CopySrc/CopyDst state cannot describe both accesses to the same buffer.
+        // Make this compound operation consume and publish both scopes without changing that state.
+        selfCopy.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        selfCopy.srcAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        selfCopy.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        selfCopy.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        selfCopy.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        selfCopy.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        selfCopy.buffer = sourceBuffer.get().GetVkBuffer();
+        selfCopy.size = VK_WHOLE_SIZE;
+        dependency.bufferMemoryBarrierCount = 1;
+        dependency.pBufferMemoryBarriers = &selfCopy;
+        vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+    }
     const VkBufferCopy region{srcOffset, dstOffset, size};
     vkCmdCopyBuffer(commandBuffer_, sourceBuffer.get().GetVkBuffer(),
                     destinationBuffer.get().GetVkBuffer(), 1, &region);
+    if (src == dst) {
+        selfCopy.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        selfCopy.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        selfCopy.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        selfCopy.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        vkCmdPipelineBarrier2(commandBuffer_, &dependency);
+    }
     return Result<void>::Ok();
 }
 

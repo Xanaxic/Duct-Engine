@@ -234,6 +234,13 @@ namespace {
 
 using namespace device_detail;
 
+Device::Impl::CommandList::~CommandList() {
+    // Submit has already assigned each used buffer its real progress. Aborted command lists
+    // have no last use and release immediately; submitted scratch uses the normal registry retire.
+    for (auto buffer : copyScratch_)
+        owner_.DestroyBuffer(buffer);
+}
+
 auto Device::Impl::CommandList::RequireRecording(const char* operation) const -> Result<void> {
     if (state_ == State::Recording || state_ == State::InRendering) {
         return Result<void>::Ok();
@@ -1161,6 +1168,9 @@ auto Device::Impl::CommandList::SetComputePipeline(PipelineHandle pipeline) -> R
     }
     DUCT_TRY_ASSIGN(auto record,
                     owner_.registries_.computePipelines.Lookup(pipeline, "SetComputePipeline"));
+    DUCT_TRY_ASSIGN(auto layout, owner_.registries_.pipelineLayouts.Lookup(
+                                     record.get().pipelineLayout, "SetComputePipeline layout"));
+    commandList_.SetComputeRootSignature(layout.get().rootSignature.Native());
     commandList_.SetPipelineState(record.get().pipeline.Get());
     computeLayout_ = record.get().pipelineLayout;
     hasBoundGraphicsPipeline_ = false;
@@ -1201,6 +1211,51 @@ auto Device::Impl::CommandList::CopyBufferRegion(BufferHandle src, std::uint64_t
                     owner_.registries_.buffers.Lookup(dst, "CopyBufferRegion dst"));
     DUCT_TRY(ValidateBufferRegionCopy(src, source.get().info, srcOffset, dst,
                                       destination.get().info, dstOffset, size));
+    if (src == dst) {
+        const auto originalState = source.get().nativeState;
+        if ((originalState & D3D12_RESOURCE_STATE_COPY_SOURCE) == 0 &&
+            originalState != D3D12_RESOURCE_STATE_COPY_DEST) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "CopyBufferRegion: self-copy requires CopySrc or CopyDst state",
+                ErrorSubsystem::Rendering);
+        }
+        // Allocating a registry entry can relocate its records; keep only the live native object
+        // across allocation. The external buffer's state is restored before returning.
+        auto* buffer = source.get().resource.Get();
+        DUCT_TRY_ASSIGN(
+            auto scratch,
+            owner_.CreateBuffer({.size = size,
+                                 .usage = BufferUsage::TransferSrc | BufferUsage::TransferDst,
+                                 .memoryUsage = MemoryUsage::GpuOnly,
+                                 .debugName = "buffer_region_copy_scratch"}));
+        copyScratch_.push_back(scratch);
+        auto& scratchRecord =
+            owner_.registries_.buffers.Lookup(scratch, "CopyBufferRegion scratch").Unwrap().get();
+        auto* staging = scratchRecord.resource.Get();
+        std::vector<D3D12_RESOURCE_BARRIER> barriers;
+        AddTransitionBarrier(barriers, buffer, originalState, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        AddTransitionBarrier(barriers, staging, scratchRecord.nativeState,
+                             D3D12_RESOURCE_STATE_COPY_DEST);
+        commandList_.ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
+        commandList_.CopyBufferRegion(staging, 0, buffer, srcOffset, size);
+        barriers.clear();
+        AddTransitionBarrier(barriers, staging, D3D12_RESOURCE_STATE_COPY_DEST,
+                             D3D12_RESOURCE_STATE_COPY_SOURCE);
+        AddTransitionBarrier(barriers, buffer, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                             D3D12_RESOURCE_STATE_COPY_DEST);
+        commandList_.ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
+        commandList_.CopyBufferRegion(buffer, dstOffset, staging, 0, size);
+        barriers.clear();
+        AddTransitionBarrier(barriers, buffer, D3D12_RESOURCE_STATE_COPY_DEST, originalState);
+        if (!barriers.empty())
+            commandList_.ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
+        scratchRecord.currentState = ResourceState::CopySrc;
+        scratchRecord.nativeState = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        TrackBufferUse(src);
+        TrackBufferUse(scratch);
+        return Result<void>::Ok();
+    }
     if ((source.get().nativeState & D3D12_RESOURCE_STATE_COPY_SOURCE) == 0 ||
         destination.get().nativeState != D3D12_RESOURCE_STATE_COPY_DEST) {
         return Result<void>::Err(ErrorCode::InvalidState,

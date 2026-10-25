@@ -1,4 +1,5 @@
 #include "d3d12_gpu_allocator.h"
+#include "d3d12_format.h"
 
 #include "d3d12_device_lost.h"
 #include "engine/core/error/assert.h"
@@ -56,46 +57,6 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
     return message;
 }
 
-[[nodiscard]] auto ToD3D12Format(Format format) noexcept -> DXGI_FORMAT {
-    switch (format) {
-    case Format::B8G8R8A8_UNorm:
-        return DXGI_FORMAT_B8G8R8A8_UNORM;
-    case Format::R8G8B8A8_UNorm:
-        return DXGI_FORMAT_R8G8B8A8_UNORM;
-    case Format::B8G8R8A8_SRGB:
-        return DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
-    case Format::R8G8B8A8_SRGB:
-        return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-    case Format::R16G16B16A16_SFloat:
-        return DXGI_FORMAT_R16G16B16A16_FLOAT;
-    case Format::R16G16_SFloat:
-        return DXGI_FORMAT_R16G16_FLOAT;
-    case Format::D32_SFloat:
-        return DXGI_FORMAT_D32_FLOAT;
-    case Format::D16_UNorm:
-        return DXGI_FORMAT_D16_UNORM;
-    case Format::BC1_UNorm:
-        return DXGI_FORMAT_BC1_UNORM;
-    case Format::BC1_SRGB:
-        return DXGI_FORMAT_BC1_UNORM_SRGB;
-    case Format::BC3_UNorm:
-        return DXGI_FORMAT_BC3_UNORM;
-    case Format::BC3_SRGB:
-        return DXGI_FORMAT_BC3_UNORM_SRGB;
-    case Format::BC5_UNorm:
-        return DXGI_FORMAT_BC5_UNORM;
-    case Format::BC7_UNorm:
-        return DXGI_FORMAT_BC7_UNORM;
-    case Format::BC7_SRGB:
-        return DXGI_FORMAT_BC7_UNORM_SRGB;
-    case Format::BC6H_UFloat:
-        return DXGI_FORMAT_BC6H_UF16;
-    case Format::Undefined:
-        break;
-    }
-    return DXGI_FORMAT_UNKNOWN;
-}
-
 [[nodiscard]] auto ToD3D12TextureResourceFormat(Format format, TextureUsage usage) noexcept
     -> DXGI_FORMAT {
     if (HasAnyFlag(usage, TextureUsage::Sampled)) {
@@ -106,7 +67,7 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
             return DXGI_FORMAT_R16_TYPELESS;
         }
     }
-    return ToD3D12Format(format);
+    return ToDxgiFormat(format);
 }
 
 [[nodiscard]] auto MipExtent(std::uint32_t baseExtent, std::uint32_t mipLevel) noexcept
@@ -210,7 +171,7 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
         return Result<void>::Err(ErrorCode::InvalidData, "D3D12 texture mipLevels exceeds UINT16",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (ToD3D12Format(desc.format) == DXGI_FORMAT_UNKNOWN) {
+    if (ToDxgiFormat(desc.format) == DXGI_FORMAT_UNKNOWN) {
         return Result<void>::Err(ErrorCode::InvalidData, "D3D12 texture format is unsupported",
                                  duct::ErrorSubsystem::Rendering);
     }
@@ -341,7 +302,7 @@ auto MakeOptimizedClearValue(const TextureDesc& desc) -> Result<std::optional<D3
     }
 
     D3D12_CLEAR_VALUE clearValue{};
-    clearValue.Format = ToD3D12Format(desc.format);
+    clearValue.Format = ToDxgiFormat(desc.format);
     if (IsDepthFormat(desc.format)) {
         clearValue.DepthStencil.Depth = desc.optimizedClearValue->depth;
         clearValue.DepthStencil.Stencil = 0;

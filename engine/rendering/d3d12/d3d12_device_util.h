@@ -76,9 +76,11 @@ namespace duct::rhi::d3d12::device_detail {
                                           duct::ErrorSubsystem::Rendering);
     }
     const auto block = FormatBlockLayout(texture.format);
+    // D3D12 checks logical image height above; its native footprint rounds tail mips to blocks
+    // rather than accepting a caller-provided image stride as Vulkan does.
     if (!block.IsRegionAligned(region.offsetX, region.offsetY, region.width, region.height,
                                mipWidth, mipHeight) ||
-        (region.bufferRowLength != 0 && region.bufferRowLength % block.blockWidth != 0)) {
+        !block.IsBufferLayoutAligned(region.bufferRowLength, 0, region.bufferOffset)) {
         return Result<std::uint32_t>::Err(
             ErrorCode::InvalidData, std::string(operation) + ": copy region is not block aligned",
             duct::ErrorSubsystem::Rendering);

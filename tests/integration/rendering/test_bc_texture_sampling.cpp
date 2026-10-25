@@ -78,7 +78,7 @@ class BcTextureSampling : public duct::tests::rendering::RhiResourceContract,
         if (!cube)
             ASSERT_NO_FATAL_FAILURE(CopyThroughFrameCommands(format));
         RecordProperty("cpu_encoding_repeat_bytes_identical", "true");
-        const auto directory = std::filesystem::path(DUCT_BC_SHADER_DIR);
+        const auto directory = std::filesystem::path(DUCT_RHI_SHADER_DIR);
         for (auto stage : {ShaderStage::Vertex, ShaderStage::Fragment}) {
             std::string name = stage == ShaderStage::Vertex ? "bc_sample.vert"
                                : cube                       ? "bc_sample_cube.frag"
@@ -239,6 +239,11 @@ class BcTextureSampling : public duct::tests::rendering::RhiResourceContract,
             ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
         }
         // Exercise frame-command buffer upload at the one-block 1x1 tail too.
+        // The upload overwrites the tail written above; command-list callers own this dependency.
+        const ResourceBarrierDesc overwrite{.texture = destination,
+                                            .before = ResourceState::CopyDst,
+                                            .after = ResourceState::CopyDst};
+        ASSERT_TRUE(commands->TransitionResources(std::span{&overwrite, 1}).IsOk());
         auto uploaded = commands->CopyBufferToTexture(
             staging, 0, pitch, copied.Unwrap(),
             {.destinationSubresource = {.mipLevel = 3}, .width = 1, .height = 1});

@@ -19,6 +19,15 @@ struct TextureBlockLayout {
         return (std::uint64_t(height) + blockHeight - 1) / blockHeight;
     }
 
+    // Zero row/image extents select tightly packed storage. Explicit pitches count whole blocks.
+    [[nodiscard]] constexpr auto IsBufferLayoutAligned(std::uint32_t rowLength,
+                                                       std::uint32_t imageHeight,
+                                                       std::uint64_t offset) const noexcept
+        -> bool {
+        return bytesPerBlock != 0 && rowLength % blockWidth == 0 &&
+               imageHeight % blockHeight == 0 && offset % bytesPerBlock == 0;
+    }
+
     // Call after the region's bounds check. Partial blocks are legal only at a mip edge.
     [[nodiscard]] constexpr auto IsRegionAligned(std::uint32_t x, std::uint32_t y,
                                                  std::uint32_t width, std::uint32_t height,

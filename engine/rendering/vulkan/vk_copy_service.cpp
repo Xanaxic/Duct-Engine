@@ -367,8 +367,8 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
         const auto block = FormatBlockLayout(dstInfo.format);
         if (!block.IsRegionAligned(region.offsetX, region.offsetY, region.width, region.height,
                                    mipWidth, mipHeight) ||
-            (region.bufferRowLength != 0 && region.bufferRowLength % block.blockWidth != 0) ||
-            region.bufferOffset % block.bytesPerBlock != 0) {
+            !block.IsBufferLayoutAligned(region.bufferRowLength, region.bufferImageHeight,
+                                         region.bufferOffset)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "ExecuteBlockingCopyBatch: copy region is not block aligned",
                                      duct::ErrorSubsystem::Rendering);

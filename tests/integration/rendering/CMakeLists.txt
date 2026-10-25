@@ -502,6 +502,6 @@ endforeach()
 foreach(target duct_test_vulkan_resource_contract duct_test_d3d12_resource_contract)
     if(TARGET ${target})
         target_compile_definitions(${target} PRIVATE
-            DUCT_BC_SHADER_DIR="${PROJECT_SOURCE_DIR}/tests/data/rhi")
+            DUCT_RHI_SHADER_DIR="${PROJECT_SOURCE_DIR}/tests/data/rhi")
     endif()
 endforeach()

@@ -528,7 +528,9 @@ class CommandList {
         return Result<void>::Err(ErrorCode::InvalidState, "Compute dispatch unsupported",
                                  ErrorSubsystem::Rendering);
     }
-    // Records only. FrameGraph owns CopySrc/CopyDst transitions and resource lifetimes.
+    // Records only. Distinct buffers require CopySrc/CopyDst. Disjoint self-copies accept either
+    // state and preserve it; FrameGraph declares that compound write as Write/CopyDst. The backend
+    // owns its internal read/write scopes and scratch until real submission retirement.
     virtual auto CopyBufferRegion(BufferHandle, std::uint64_t, BufferHandle, std::uint64_t,
                                   std::uint64_t) -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidState, "Buffer region copy unsupported",

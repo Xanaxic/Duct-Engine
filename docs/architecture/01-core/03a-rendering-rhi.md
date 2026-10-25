@@ -156,6 +156,16 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
   Vulkan 另检查真实 storage offset/range 限制；D3D12 映射 structured UAV。
 - `CommandList::CopyBufferRegion(src, srcOffset, dst, dstOffset, size)` 只录制、不提交或等待。
   两端要求 TransferSrc / TransferDst，范围合法且 4 字节对齐，同 buffer 的区域不能重叠。
+  不同 buffer 保持 CopySrc / CopyDst；同 buffer 可处于 CopySrc 或 CopyDst，调用后状态不变，
+  FrameGraph 将该复合写操作声明为 Write / CopyDst。D3D12 在 command-list owner 内通过暂存 buffer
+  完成两次原生拷贝，沿原有 registry 的真实提交 progress 退休，未提交 abort 直接释放；
+  Vulkan 为同 buffer 操作建立完整的 transfer 读写范围，支持连续 self-copy 消费前次写入。
+- `SetComputePipeline` 在管线绑定处建立对应 root signature；空参数布局可直接 Dispatch，
+  不依赖可选的 BindGroup / PushConstants 调用。切换到不同布局必须替换旧 root signature。
+- BC copy 的区域、显式 row length 和 buffer offset 按共享 TextureBlockLayout 检查完整块对齐。
+  Vulkan 的显式 image height 也须为块高倍数；零 row/image extent 表示紧密布局。
+  D3D12 的 image height 保持逻辑尺寸合同：只能为零或等于 region height，1×1 tail 的值1仍合法；
+  原生 footprint 由后端向完整块取整，不接收 caller-provided image stride。
 - FrameGraph 声明 ComputeShader / ShaderWrite、Transfer / CopySrc / CopyDst，生成 buffer 屏障；
   连续 ShaderWrite 使用保留 UAV 内存依赖，同布局的 ShaderRead 跨 compute / graphics 新增 reader scope 时也生成屏障，既有 graphics read/read 合并规则不变。
   compute pass 的 queue intent 仍填 Graphics，不能声明尚无执行 owner 的独立 compute queue。
@@ -288,7 +298,7 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       D3D12 每个 binding 连续分配描述符；每个元素均参与资源使用追踪和 fence 退休。
       binding 保持 HLSL 寄存器起点语义：数组占 `[binding, binding + count)`，区间不得溢出。
       公共入口仍要求起点唯一，并拒绝同寄存器命名空间、实际 D3D12 可见性冲突的重叠区间；
-      首尾相邻合法。UniformBuffer 占 b，CombinedImageSampler 同时占 t/s；当前没有 u 类型。
+      首尾相邻合法。UniformBuffer 占 b，CombinedImageSampler 同时占 t/s，StorageBuffer 占 u。
       精确 Vertex/Fragment 分别映射 VERTEX/PIXEL，其余阶段组合（含 Compute）映射 ALL，
       不能仅按 RHI stage mask 的按位交集判断冲突。两后端使用相同准入规则。
     - `UpdateBindGroup` 在两个后端均先准备整批 native writes，再发布 descriptor 及资源引用；
@@ -835,7 +845,8 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 - `DrawIndexed`
 - `PushConstants`
 
-公共 RHI 当前没有 indirect draw、mesh shader、compute dispatch 和 compute pipeline；它们属于未开始的渲染扩展，不在本合同内。
+公共 RHI 当前没有 indirect draw 和 mesh shader；它们属于未开始的渲染扩展，不在本合同内。
+compute dispatch / pipeline 已由上方“当前 compute 合同”定义。
 
 ---
 

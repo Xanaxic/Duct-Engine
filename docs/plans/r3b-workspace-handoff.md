@@ -549,8 +549,8 @@ Asset Browser 类型与图标：**通过**。原图 `closeout/screenshots/a13-us
 | 4 | N07/N08 | `7ddc4723`；按Scene已知归属、作者关联与Scene目录发现目标，严格重核recipe/sidecar；已提交未采用或提交后取消再Prepare保留同一身份，无关坏recipe只保留行诊断。publication12项与提交后取消1项、Editor12项、Vulkan产品2项/D3D12产品3项通过；不放宽引用扫描或并发校验 |
 | 5 | N09/N10 | `be09e2e3`；最终编码按共享队列剩余预算切块，scratch与ticket有界、满额背压，整套校验/退休后交付；只编码最终targets。Clone复制源与geometry借用分开，按真实初始化退休释放前代。Runtime71项、两后端资源各2项及产品各35项通过；包2.0/24B ABI及shader验证同步 |
 | 6 | N11/N12/N13、M08 | `0ec6f80d`；三段HDR统一有限FP16存储策略，捕获源共用hash/decode、解码前预算；DENV2/meta在共享事务成组发布并先恢复再读归因。按2026-10-26用户决定保留大文件，journal4记录字节数、有界流式hash/备份/恢复，默认项目预算不变。GI真实bounds取景、Fit过滤作者Visible；HDR10、CLI19、事务30（含512MiB+1恢复）、目录64、ProjectImport75、取景25、产品8、SHA-256 3项及原子IO5项通过 |
-| 7 | CPU参考退役、T02/T03、M01–M06/M09 | GPU-only capture/encoder及独立物理预期接线完成；SceneSource统一照明/预览选择、GI来源互斥、共享不可变内容与canonical identity，显式shader包初始化及64B共享ABI，publication阶段和实际Profiler限额收敛。两后端数值各37项、产品各41项、历史renderer完整RGBA精确对照各1项通过；required Editor目标15项通过，其中六项真实焦点/读回/上传恢复由用户协助窗口焦点完成。Runtime71、Forward62、资源14、相关Editor29、拾取/marker/frame28、Profiler31、实际GPU计时7项通过；M03拾取边界按下方用户裁定执行 |
-| 8 | A01–A03、M10 | 待修：公共拷贝/Compute合同与后端一致性、DXGI基础映射收敛 |
+| 7 | CPU参考退役、T02/T03、M01–M06/M09 | `6cfd8dc4`；GPU-only capture/encoder及独立物理预期接线完成；SceneSource统一照明/预览选择、GI来源互斥、共享不可变内容与canonical identity，显式shader包初始化及64B共享ABI，publication阶段和实际Profiler限额收敛。两后端数值各37项、产品各41项、历史renderer完整RGBA精确对照各1项通过；required Editor目标15项通过，其中六项真实焦点/读回/上传恢复由用户协助窗口焦点完成。Runtime71、Forward62、资源14、相关Editor29、拾取/marker/frame28、Profiler31、实际GPU计时7项通过；M03拾取边界按下方用户裁定执行 |
+| 8 | A01–A03、M10 | 保留非重叠self-copy；D3D12内部scratch沿既有registry提交/退休，Vulkan补齐复合读写可见性。两后端原生范围/零大小/重叠/链式内容/abort与退休验证通过；Vulkan BC imageHeight 0/8/9/12预检和原生验证通过；空布局直接Dispatch及root signature切换通过。DXGI基础16项映射收敛为低依赖私有头并逐项核对等价；Native Vulkan同步验证8项、D3D12 Required+GBV 8项通过，GPU Runtime45、allocator15、resource-state11项通过，canonical Editor重建通过 |
 
 证据续写现有 `gpu-bake/implementation/verification.md` §12；各批原始日志放 `build/verification/r3-indirect-lighting/r3b/review-fixes/`，不提交。
 

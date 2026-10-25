@@ -24,6 +24,7 @@ add_library(duct_rhi_d3d12 STATIC
     d3d12_factory.cpp
     d3d12_frame_executor.h
     d3d12_frame_executor.cpp
+    d3d12_format.h
     d3d12_frame_fence.h
     d3d12_frame_fence.cpp
     d3d12_gpu_allocator.h
@@ -117,6 +118,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     d3d12_factory.cpp
     d3d12_frame_executor.h
     d3d12_frame_executor.cpp
+    d3d12_format.h
     d3d12_frame_fence.h
     d3d12_frame_fence.cpp
     d3d12_gpu_allocator.h
