@@ -48,6 +48,18 @@ auto ImGuiContextOwner::Create() -> Result<void> {
     return Result<void>::Ok();
 }
 
+void ImGuiContextOwner::BeginFrame(bool pointerHoverAllowed) {
+    ImGui::SetCurrentContext(context_);
+    auto& io = ImGui::GetIO();
+    const auto previousNoMouse = io.ConfigFlags & ImGuiConfigFlags_NoMouse;
+    if (!pointerHoverAllowed)
+        io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+    // A missing physical viewport must not fall back to ImGui's last hovered viewport.
+    // NoMouse suppresses new hover while leaving an active drag and its release intact.
+    ImGui::NewFrame();
+    io.ConfigFlags = (io.ConfigFlags & ~ImGuiConfigFlags_NoMouse) | previousNoMouse;
+}
+
 void ImGuiContextOwner::Destroy() noexcept {
     if (context_ == nullptr) {
         return;

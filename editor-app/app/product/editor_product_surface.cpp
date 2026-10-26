@@ -419,7 +419,8 @@ void AddHitRegion(platform::WindowHitTestProvider& provider, platform::WindowHit
         DUCT_TRY_ASSIGN(auto hit, canvas.HitTarget({.id = {.value = chip.popupId + ".trigger"},
                                                     .rect = chip.rect,
                                                     .disabled = !interactionEnabled}));
-        chip.hovered = interactionEnabled && input.pointerPositionValid &&
+        chip.hovered = interactionEnabled && input.pointerHoverAllowed &&
+                       input.pointerPositionValid &&
                        dgui::ContainsPoint(chip.rect, input.pointerPosition);
         const auto index = result.menus.size();
         if (chip.open) {

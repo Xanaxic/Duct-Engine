@@ -34,7 +34,8 @@ namespace {
 
 [[nodiscard]] auto ComputeActivationAllowed(const PaneDesc& desc, const dgui::Rect& imageRect,
                                             const ChromeRects& chromeRects) noexcept -> bool {
-    if (!desc.interactionEnabled || !dgui::ContainsPoint(imageRect, desc.input.pointerPosition)) {
+    if (!desc.interactionEnabled || !desc.input.pointerHoverAllowed ||
+        !dgui::ContainsPoint(imageRect, desc.input.pointerPosition)) {
         return false;
     }
     return !ChromeContainsPointer(chromeRects, desc.input.pointerPosition);
@@ -300,9 +301,11 @@ namespace {
         .visible = true,
         // Read-only Workbench focus projection; pointer activation uses its own hit geometry.
         .paneFocused = desc.focused,
-        .paneHovered = dgui::ContainsPoint(desc.contentRect, desc.input.pointerPosition),
+        .paneHovered = desc.input.pointerHoverAllowed &&
+                       dgui::ContainsPoint(desc.contentRect, desc.input.pointerPosition),
         .imageFocused = desc.focused,
-        .imageHovered = dgui::ContainsPoint(desc.contentRect, desc.input.pointerPosition),
+        .imageHovered = desc.input.pointerHoverAllowed &&
+                        dgui::ContainsPoint(desc.contentRect, desc.input.pointerPosition),
     };
     PaneResult result{.geometry = geometry, .viewCount = VisibleCellCount(desc.model.layoutMode)};
     for (std::size_t slot = 0; slot < result.viewCount; ++slot) {
@@ -311,7 +314,8 @@ namespace {
         cell.chromeRects = chromeRects;
         cell.paneRect = layout.cells[slot];
         cell.imageRect = layout.cells[slot];
-        cell.imageHovered = dgui::ContainsPoint(cell.imageRect, desc.input.pointerPosition);
+        cell.imageHovered = desc.input.pointerHoverAllowed &&
+                            dgui::ContainsPoint(cell.imageRect, desc.input.pointerPosition);
         cell.paneHovered = cell.imageHovered;
         cell.imageFocused =
             desc.focused && desc.model.cells[slot].stableId == desc.model.activeCellId;
@@ -365,7 +369,8 @@ auto DrawPane(dgui::Canvas& canvas, const PaneDesc& inputDesc) -> Result<PaneRes
     auto result = CalculatePaneGeometry(desc, layout, surfaceGeometry.chromeRects, splitterRects);
     result.intents = std::move(splitterIntents);
     const bool splitterExcluded =
-        desc.splitterGesture || result.geometry.ContainsSplitter(desc.input.pointerPosition);
+        desc.splitterGesture || (desc.input.pointerHoverAllowed &&
+                                 result.geometry.ContainsSplitter(desc.input.pointerPosition));
     result.chromePointerClaimed = splitterExcluded;
     if (desc.contentRect.Width() <= 0.0F || desc.contentRect.Height() <= 0.0F)
         return Result<PaneResult>::Ok(result);
@@ -418,7 +423,8 @@ auto DrawPane(dgui::Canvas& canvas, const PaneDesc& inputDesc) -> Result<PaneRes
     result.intents.insert(result.intents.end(), drawn.intents.begin(), drawn.intents.end());
     result.chromePointerClaimed =
         splitterExcluded ||
-        ChromeContainsPointer(result.cells[0].chromeRects, desc.input.pointerPosition);
+        (desc.input.pointerHoverAllowed &&
+         ChromeContainsPointer(result.cells[0].chromeRects, desc.input.pointerPosition));
     DUCT_TRY(DrawSplitterFeedback(canvas, desc, splitterRects, splitterAxes));
     for (std::size_t slot = 0; slot < result.viewCount; ++slot) {
         const auto& geometry = result.cells[slot];

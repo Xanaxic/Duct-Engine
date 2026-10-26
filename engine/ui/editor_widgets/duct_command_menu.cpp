@@ -353,8 +353,8 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
         if (entry.separator || entry.item == nullptr) {
             continue;
         }
-        if (!entry.item->disabled && interactionEnabled && input.pointerPositionValid &&
-            Contains(entry.row, input.pointerPosition)) {
+        if (!entry.item->disabled && interactionEnabled && input.pointerHoverAllowed &&
+            input.pointerPositionValid && Contains(entry.row, input.pointerPosition)) {
             hotRow = scanIndex;
         }
         ++scanIndex;
@@ -448,8 +448,8 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                     icon.max, textColor));
         }
 
-        if (item.disabled && interactionEnabled && input.pointerPositionValid &&
-            Contains(row, input.pointerPosition)) {
+        if (item.disabled && interactionEnabled && input.pointerHoverAllowed &&
+            input.pointerPositionValid && Contains(row, input.pointerPosition)) {
             const TooltipMetrics tooltipMetrics;
             TooltipDesc tooltip{.title = item.label,
                                 .shortcut = item.shortcut,

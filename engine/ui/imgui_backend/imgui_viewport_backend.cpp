@@ -100,7 +100,7 @@ auto ImGuiViewportBackend::CancelPointerInput(std::optional<platform::WindowId> 
 
 auto ImGuiViewportBackend::UpdatePointerState(ImGuiPlatformInput& input,
                                               platform::Window& primaryWindow, bool samplePosition)
-    -> Result<void> {
+    -> Result<bool> {
     return owner_->UpdatePointerState(input, primaryWindow, samplePosition);
 }
 
@@ -112,7 +112,7 @@ auto detail::ImGuiViewportPointerStateAccess::HasPointerInput(const ImGuiViewpor
 auto detail::ImGuiViewportPointerStateAccess::ApplySampledPointerState(
     ImGuiViewportBackend& backend, ImGuiPlatformInput& input, platform::Window& primaryWindow,
     std::optional<platform::DesktopLogicalPosition> position,
-    std::optional<platform::WindowId> hoveredWindow) -> Result<void> {
+    std::optional<platform::WindowId> hoveredWindow) -> Result<bool> {
     return backend.owner_->ApplySampledPointerState(input, primaryWindow, position, hoveredWindow);
 }
 

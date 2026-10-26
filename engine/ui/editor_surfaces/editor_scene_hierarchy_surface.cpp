@@ -451,6 +451,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
                                   0.0F, maxScroll);
     }
     const bool revealScrollbar = context.desc.interactionEnabled &&
+                                 context.desc.input.pointerHoverAllowed &&
                                  Contains(fullWidthViewport, context.desc.input.pointerPosition);
     const bool hasScrollbar = maxScroll > 0.0F && (scrollOffset > 0.01F || revealScrollbar);
     const float reserve = hasScrollbar ? Scaled(context, kScrollbarReserve) : 0.0F;

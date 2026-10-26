@@ -52,11 +52,11 @@ class ImGuiViewportOwner final : public detail::ImGuiViewportCallbackOwner {
         -> Result<void>;
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
                                           platform::Window& primaryWindow,
-                                          bool samplePosition = true) -> Result<void>;
+                                          bool samplePosition = true) -> Result<bool>;
     [[nodiscard]] auto
     ApplySampledPointerState(ImGuiPlatformInput& input, platform::Window& primaryWindow,
                              std::optional<platform::DesktopLogicalPosition> position,
-                             std::optional<platform::WindowId> hoveredWindow) -> Result<void>;
+                             std::optional<platform::WindowId> hoveredWindow) -> Result<bool>;
     [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
     [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
 

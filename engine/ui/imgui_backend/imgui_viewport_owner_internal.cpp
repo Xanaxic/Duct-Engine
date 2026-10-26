@@ -1742,9 +1742,10 @@ auto ImGuiViewportOwner::ProcessPointerEvent(const platform::Event& event) -> Re
 
 auto ImGuiViewportOwner::UpdatePointerState(ImGuiPlatformInput& input,
                                             platform::Window& primaryWindow, bool samplePosition)
-    -> Result<void> {
+    -> Result<bool> {
     if (!IsRequired()) {
-        return input.UpdateMouseCursor(primaryWindow);
+        DUCT_TRY(input.UpdateMouseCursor(primaryWindow));
+        return Result<bool>::Ok(true);
     }
 
     std::optional<platform::DesktopLogicalPosition> position;
@@ -1759,7 +1760,7 @@ auto ImGuiViewportOwner::UpdatePointerState(ImGuiPlatformInput& input,
 auto ImGuiViewportOwner::ApplySampledPointerState(
     ImGuiPlatformInput& input, platform::Window& primaryWindow,
     std::optional<platform::DesktopLogicalPosition> position,
-    std::optional<platform::WindowId> hoveredWindow) -> Result<void> {
+    std::optional<platform::WindowId> hoveredWindow) -> Result<bool> {
     if (position)
         ImGui::GetIO().AddMousePosEvent(position->x, position->y);
     platform::Window* cursorWindow = &primaryWindow;
@@ -1774,7 +1775,8 @@ auto ImGuiViewportOwner::ApplySampledPointerState(
     // Capture routes events to their source window even after the pointer has left it.
     // Ordered coordinates may wait, but the physical hover must still replace that source ID.
     ImGui::GetIO().AddMouseViewportEvent(hoveredViewportId);
-    return input.UpdateMouseCursor(*cursorWindow);
+    DUCT_TRY(input.UpdateMouseCursor(*cursorWindow));
+    return Result<bool>::Ok(hoveredViewportId != 0);
 }
 
 auto ImGuiViewportOwner::UpdateImeState(platform::Window& primaryWindow) -> Result<void> {

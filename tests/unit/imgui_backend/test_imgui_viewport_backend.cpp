@@ -129,7 +129,101 @@ void PrepareMouseSnapshotFrame(ImGuiIO& io) {
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
 }
 
+struct PointerTargetState {
+    bool hovered = false;
+    bool active = false;
+    bool pressed = false;
+};
+
+auto DrawPointerTarget(ImVec2 origin) -> PointerTargetState {
+    ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
+    ImGui::SetNextWindowPos(origin);
+    ImGui::SetNextWindowSize({300.0F, 200.0F});
+    ImGui::Begin("pointer hover target", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoSavedSettings);
+    ImGui::SetCursorScreenPos({origin.x + 80.0F, origin.y + 80.0F});
+    const bool pressed = ImGui::InvisibleButton("target", {80.0F, 60.0F});
+    const PointerTargetState result{
+        .hovered = ImGui::IsItemHovered(), .active = ImGui::IsItemActive(), .pressed = pressed};
+    ImGui::End();
+    return result;
+}
+
 } // namespace
+
+TEST(ImGuiViewportBackend, PhysicalHoverResumesAfterFocusLossWithoutFocusGain) {
+    RequiredHarness harness;
+    ASSERT_TRUE(harness.Initialize(PointerRoutingPolicy::CrossWindowDrag).IsOk());
+    auto required = harness.InitializeViewports();
+    if (required.IsErr() && required.GetError().Code() == duct::ErrorCode::InvalidData &&
+        required.GetError().Message() ==
+            "Required ImGui multi-viewport capability set is incomplete for this window system")
+        GTEST_SKIP() << required.GetError().Message();
+    ASSERT_TRUE(required.IsOk()) << required.GetError().Message();
+    auto& io = ImGui::GetIO();
+    PrepareMouseSnapshotFrame(io);
+    const auto origin = ImGui::GetMainViewport()->Pos;
+    io.AddFocusEvent(false);
+    for (const bool overWindow : {true, true, false, true}) {
+        const auto hoveredWindow = overWindow ? std::optional{harness.window->Id()} : std::nullopt;
+        auto admission = ImGuiViewportPointerStateAccess::ApplySampledPointerState(
+            harness.viewports, harness.input, *harness.window,
+            duct::platform::DesktopLogicalPosition{origin.x + 100.0F, origin.y + 100.0F},
+            hoveredWindow);
+        ASSERT_TRUE(admission.IsOk());
+        harness.context.BeginFrame(admission.Unwrap());
+        const auto target = DrawPointerTarget(origin);
+        if (ImGui::GetFrameCount() > 1)
+            EXPECT_EQ(target.hovered, overWindow);
+        EXPECT_EQ(io.AppFocusLost, ImGui::GetFrameCount() == 1);
+        EXPECT_EQ(io.ConfigFlags & ImGuiConfigFlags_NoMouse, 0);
+        ImGui::EndFrame();
+        ASSERT_TRUE(harness.viewports.UpdateAfterRender().IsOk());
+    }
+}
+
+TEST(ImGuiViewportBackend, OcclusionKeepsActivePointerMotionAndRelease) {
+    RequiredHarness harness;
+    ASSERT_TRUE(harness.Initialize(PointerRoutingPolicy::CrossWindowDrag).IsOk());
+    auto required = harness.InitializeViewports();
+    if (required.IsErr() && required.GetError().Code() == duct::ErrorCode::InvalidData &&
+        required.GetError().Message() ==
+            "Required ImGui multi-viewport capability set is incomplete for this window system")
+        GTEST_SKIP() << required.GetError().Message();
+    ASSERT_TRUE(required.IsOk()) << required.GetError().Message();
+    auto& io = ImGui::GetIO();
+    PrepareMouseSnapshotFrame(io);
+    const auto origin = ImGui::GetMainViewport()->Pos;
+    const auto draw = [&](bool overWindow, float offset) {
+        const auto hoveredWindow = overWindow ? std::optional{harness.window->Id()} : std::nullopt;
+        auto admission = ImGuiViewportPointerStateAccess::ApplySampledPointerState(
+            harness.viewports, harness.input, *harness.window,
+            duct::platform::DesktopLogicalPosition{origin.x + offset, origin.y + 100.0F},
+            hoveredWindow);
+        EXPECT_TRUE(admission.IsOk());
+        harness.context.BeginFrame(admission.Unwrap());
+        const auto target = DrawPointerTarget(origin);
+        ImGui::EndFrame();
+        EXPECT_TRUE(harness.viewports.UpdateAfterRender().IsOk());
+        return target;
+    };
+    draw(true, 100.0F);
+    ASSERT_TRUE(draw(true, 100.0F).hovered);
+    io.AddMouseButtonEvent(0, true);
+    ASSERT_TRUE(draw(true, 100.0F).active);
+    const auto outside = draw(false, 110.0F);
+    EXPECT_FALSE(outside.hovered);
+    EXPECT_TRUE(outside.active);
+    EXPECT_FLOAT_EQ(io.MousePos.x, origin.x + 110.0F);
+    EXPECT_FLOAT_EQ(io.MouseDelta.x, 10.0F);
+    io.AddMouseButtonEvent(0, false);
+    const auto released = draw(false, 110.0F);
+    EXPECT_FALSE(released.active);
+    EXPECT_FALSE(released.pressed);
+    EXPECT_TRUE(ImGui::IsMouseReleased(0));
+    EXPECT_FLOAT_EQ(io.MousePos.x, origin.x + 110.0F);
+}
 
 TEST(ImGuiViewportBackend, DisabledInstallsNoViewportCallbacksOrFlags) {
     ImGuiContextOwner context;
@@ -1771,6 +1865,28 @@ TEST_F(ImGuiBackendInputTest, QueuedReleaseOutsideDoesNotReportItsCaptureSourceA
     EXPECT_FLOAT_EQ(ImGui::GetIO().MousePos.x, 120.0F);
     EXPECT_FLOAT_EQ(ImGui::GetIO().MousePos.y, 130.0F);
     Finish();
+}
+
+TEST_F(ImGuiBackendInputTest, OccludedPointerDoesNotHoverNativeItems) {
+    ASSERT_TRUE(window->Hide().IsOk());
+    const auto origin = ImGui::GetMainViewport()->Pos;
+    for (int frame = 0; frame < 3; ++frame) {
+        duct::platform::Event move;
+        move.type = duct::platform::EventType::MouseMove;
+        move.windowId = window->Id();
+        move.data.mouseMove.position = {.desktop = {origin.x + 100.0F, origin.y + 100.0F},
+                                        .hasDesktop = true};
+        ASSERT_TRUE(backend.ProcessEvent(move).IsOk());
+        Begin();
+        EXPECT_EQ(ImGui::GetIO().MouseHoveredViewport, 0U);
+        const auto target = DrawPointerTarget(origin);
+        if (frame > 0) {
+            EXPECT_FALSE(target.hovered);
+        }
+        EXPECT_FLOAT_EQ(ImGui::GetIO().MousePos.x, origin.x + 100.0F);
+        EXPECT_FLOAT_EQ(ImGui::GetIO().MousePos.y, origin.y + 100.0F);
+        Finish();
+    }
 }
 
 TEST_F(ImGuiBackendInputTest, OrdinaryClicksHaveNoUnconditionalIdleFrames) {

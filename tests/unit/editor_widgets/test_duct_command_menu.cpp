@@ -395,6 +395,39 @@ TEST(DuctCommandMenu, DisabledCommandDoesNotActivate) {
     EXPECT_FALSE(released.Unwrap().activatedId.has_value());
 }
 
+TEST(DuctCommandMenu, SuppressedPointerHoverDoesNotOpenChildPopup) {
+    duct::dgui::test::ImGuiContextGuard guard(320.0F, 240.0F);
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    static constexpr std::array children{
+        duct::editor_widgets::CommandMenuItem{.id = "hierarchy", .label = "Hierarchy"},
+    };
+    const std::array items{
+        duct::editor_widgets::CommandMenuItem{.kind =
+                                                  duct::editor_widgets::CommandMenuItemKind::Group,
+                                              .id = "panels",
+                                              .label = "Panels",
+                                              .children = children},
+    };
+    const duct::editor_widgets::CommandMenuDesc desc{
+        .popupId = "test.command_menu.suppressed_hover",
+        .origin = {20.0F, 30.0F},
+        .items = items,
+        .openRequested = true,
+    };
+    ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+    const auto* popup = FindOpenPopup();
+    ASSERT_NE(popup, nullptr);
+    const ImVec2 point{popup->WorkRect.Min.x + 20.0F, popup->WorkRect.Min.y + 12.0F};
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
+    for (int frame = 0; frame < 3; ++frame) {
+        duct::dgui::test::QueueMousePosition(point.x, point.y);
+        ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+        EXPECT_EQ(CollectOpenPopups().size(), 1U);
+    }
+}
+
 TEST(DuctCommandMenu, ChildPopupIsAtLeastAsWideAsParent) {
     duct::dgui::test::ImGuiContextGuard guard(640.0F, 400.0F);
     duct::tests::ui_draw::Context fixture;

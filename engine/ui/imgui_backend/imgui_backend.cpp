@@ -344,7 +344,7 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds,
     ImGui::SetCurrentContext(impl_->context_.Get());
     impl_->renderer_.CollectDeferredBuffersAtSafePoint();
 
-    auto prepareInput = [&]() -> Result<void> {
+    auto prepareInput = [&]() -> Result<bool> {
         const auto inputBatch = impl_->input_.TakeInputBatch();
         DUCT_TRY_ASSIGN(const bool primaryFocused, window.IsFocused());
         for (std::size_t i = 0; i < inputBatch.size(); ++i) {
@@ -377,9 +377,8 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds,
         }
         DUCT_TRY(impl_->input_.NewFrame(window, deltaSeconds));
         // Cursor maintenance runs every frame; only live coordinates wait for ordered input.
-        DUCT_TRY(impl_->viewports_.UpdatePointerState(
-            impl_->input_, window, inputBatch.empty() && !impl_->input_.HasPendingEvents()));
-        return Result<void>::Ok();
+        return impl_->viewports_.UpdatePointerState(
+            impl_->input_, window, inputBatch.empty() && !impl_->input_.HasPendingEvents());
     };
     auto prepared = prepareInput();
     if (prepared.IsErr()) {
@@ -390,7 +389,7 @@ auto ImGuiBackend::BeginFrame(platform::Window& window, float deltaSeconds,
             error = std::move(error).WithRelated(std::move(cancelled).TakeError());
         return Result<ui_runtime::HostFrameToken>::Err(std::move(error));
     }
-    ImGui::NewFrame();
+    impl_->context_.BeginFrame(prepared.Unwrap());
     impl_->input_.CollectProcessedEvents();
     impl_->frameStarted_ = true;
     if (impl_->nextFrameSerial_ == 0) {

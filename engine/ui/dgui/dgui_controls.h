@@ -130,6 +130,8 @@ struct InputState {
     bool middlePointerDown = false, middlePointerPressed = false;
     bool secondaryPointerDown = false, secondaryPointerPressed = false;
     bool pointerPositionValid = false;
+    // New hover admission is independent of coordinates retained for a captured gesture.
+    bool pointerHoverAllowed = true;
     bool applicationFocused = true;
     // Pointer geometry is in the current UI's logical coordinate space (desktop logical for
     // multi-window hosts), and is usable only while pointerPositionValid. Scroll delta is a

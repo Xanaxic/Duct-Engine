@@ -62,6 +62,11 @@ Window/RHI 操作、fault policy 和 retirement state 均不进入 callback 文�
 队列尚有输入时只跳过实时坐标发布；物理悬停窗口与光标样式仍逐帧维护。捕获事件的来源窗口不等于
 鼠标当前下方窗口，不能据此前者决定 Workspace 拖出或跨窗落点。`ProcessPointerEvent` 在原始事件到达时
 维护按钮来源和原生捕获，不受业务批次等待限制；按下/释放处理不能与排队坐标一起延后。
+Required 模式以物理悬停窗口决定本帧 hover 准入；鼠标被外部窗口遮挡时，native frame 不得
+回退命中上次悬停的 viewport。此准入不依赖键盘焦点，也不清除真实坐标、active item 或释放事件。
+DGUI 的 `InputState::pointerHoverAllowed` 结合当前 native host 归属，将同一帧的准入传给几何
+计算的菜单、Chrome、Profiler 与视口反馈；`pointerPositionValid` 仍只表示坐标有效，不能拿它
+代替悬停归属或取消已有拖拽。
 `CancelInput` 统一清除来源队列、native 键盘/鼠标、active item、拖窗状态与原生捕获。
 prepare / end 失败、abort、discard 和交互式缩放冻结入口执行完整取消，恢复后不重放旧 Down。
 关闭、最小化或失焦按真实 WindowId 取消其来源及捕获，不清除其他窗口正在处理的输入。

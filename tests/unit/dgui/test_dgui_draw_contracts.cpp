@@ -2556,6 +2556,31 @@ TEST(DguiDrawContracts, TypedInputQueriesExposeKeysModifiersAndTextInputOwnershi
     EndTestWindow();
 }
 
+TEST(DguiDrawContracts, PointerHoverAdmissionDoesNotInvalidateCapturedCoordinates) {
+    ImGuiContextGuard native;
+    duct::tests::ui_draw::Context support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    BeginTestWindow();
+    auto begun = duct::dgui::test::BeginFrame(runtime, support.ui);
+    ASSERT_TRUE(begun.IsOk());
+    auto frame = std::move(begun).Unwrap();
+    auto& io = ImGui::GetIO();
+    io.BackendFlags |= ImGuiBackendFlags_HasMouseHoveredViewport;
+    io.MousePos = {143.0F, 87.0F};
+    for (const bool overHost : {false, true}) {
+        io.MouseHoveredViewport = overHost ? ImGui::GetCurrentWindow()->Viewport->ID : 0U;
+        auto input = duct::dgui::QueryInputState(frame.Context());
+        ASSERT_TRUE(input.IsOk());
+        EXPECT_EQ(input.Unwrap().pointerHoverAllowed, overHost);
+        EXPECT_TRUE(input.Unwrap().pointerPositionValid);
+        EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.x, 143.0F);
+        EXPECT_FLOAT_EQ(input.Unwrap().pointerPosition.y, 87.0F);
+    }
+    ASSERT_TRUE(frame.End().IsOk());
+    EndTestWindow();
+}
+
 TEST(DguiDrawContracts, MenuScopesRequireActiveWindowAndUseRaii) {
     auto missing = duct::dgui::MenuBarScope::Begin(duct::dgui::Frame{}.Context());
     ASSERT_TRUE(missing.IsErr());

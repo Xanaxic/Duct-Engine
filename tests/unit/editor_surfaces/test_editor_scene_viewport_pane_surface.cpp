@@ -92,6 +92,26 @@ TEST(EditorSceneViewportPaneSurface, PaneHoverFollowsTheScreenSpacePointer) {
     EXPECT_FALSE(outside.Unwrap().geometry.paneHovered);
 }
 
+TEST(EditorSceneViewportPaneSurface, OccludedPointerDoesNotHoverPaneOrCells) {
+    duct::dgui::test::ImGuiContextGuard native{900, 700};
+    duct::dgui::test::ImGuiWindowScope window{"viewport geometry", 900, 700};
+    auto desc = ValidDesc();
+    desc.model.layoutMode = scene_viewport::LayoutMode::Four;
+    desc.textures.fill(desc.textures[0]);
+    desc.input.pointerPosition = {100.0F, 100.0F};
+    desc.input.pointerHoverAllowed = false;
+
+    auto geometry = scene_viewport::BuildPaneGeometry(desc);
+    ASSERT_TRUE(geometry.IsOk()) << geometry.GetError().Message();
+    EXPECT_FALSE(geometry.Unwrap().geometry.paneHovered);
+    EXPECT_FALSE(geometry.Unwrap().geometry.imageHovered);
+    ASSERT_EQ(geometry.Unwrap().viewCount, 4U);
+    for (const auto& cell : geometry.Unwrap().cells) {
+        EXPECT_FALSE(cell.paneHovered);
+        EXPECT_FALSE(cell.imageHovered);
+    }
+}
+
 TEST(EditorSceneViewportPaneSurface, VisualHarnessAcceptsTexturelessPreviewContract) {
     auto desc = ValidDesc();
     desc.mode = ::duct::editor::scene_viewport::PaneMode::VisualHarness;

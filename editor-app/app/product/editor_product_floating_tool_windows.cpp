@@ -139,6 +139,7 @@ ComposeFloatingToolWindowContent(FloatingToolWindowFrame& frame, workspace::Floa
                                  workspace::NodeId root, platform::WindowId platformWindow)
     -> Result<void> {
     const std::array floatingRoots{root};
+    DUCT_TRY_ASSIGN(const auto input, dgui::QueryInputState(frame.frame.Context()));
     DUCT_TRY_ASSIGN(
         auto floatingWorkspace,
         workspace::ComposeFrame({
@@ -147,7 +148,7 @@ ComposeFloatingToolWindowContent(FloatingToolWindowFrame& frame, workspace::Floa
             .geometry = frame.geometry,
             .roots = floatingRoots,
             .frame = frame.frame,
-            .input = frame.input,
+            .input = input,
             .feedback = frame.workspaceSession.Feedback(),
             .host = workspace::HostId::Floating(window),
             .pointerHost = frame.pointerHost,

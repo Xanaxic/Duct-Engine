@@ -65,11 +65,12 @@ class ImGuiViewportBackend {
     [[nodiscard]] auto ProcessPointerEvent(const platform::Event& event) -> Result<void>;
     [[nodiscard]] auto CancelPointerInput(std::optional<platform::WindowId> window = std::nullopt)
         -> Result<void>;
-    // Apply the cursor every frame before ImGui::NewFrame. Suppress live position/hover sampling
-    // while queued coordinates are being delivered so later pointer motion cannot overtake them.
+    // Maintain the cursor and physical hover every frame before ImGui::NewFrame. Only live
+    // position sampling waits for queued coordinates so later motion cannot overtake them.
+    // Returns whether the physical pointer admits hover, independently of retained coordinates.
     [[nodiscard]] auto UpdatePointerState(ImGuiPlatformInput& input,
                                           platform::Window& primaryWindow,
-                                          bool samplePosition = true) -> Result<void>;
+                                          bool samplePosition = true) -> Result<bool>;
     [[nodiscard]] auto UpdateImeState(platform::Window& primaryWindow) -> Result<void>;
     [[nodiscard]] auto UpdateAfterRender() -> Result<void>;
 

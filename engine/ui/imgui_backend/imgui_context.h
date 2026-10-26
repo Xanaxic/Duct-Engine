@@ -36,6 +36,10 @@ class ImGuiContextOwner {
     // Destroy the context.  Idempotent.
     void Destroy() noexcept;
 
+    // Begin the native frame without granting hover to an occluded host. Coordinates and
+    // active pointer gestures remain available; the caller's configuration is preserved.
+    void BeginFrame(bool pointerHoverAllowed);
+
     [[nodiscard]] auto Get() const noexcept -> ImGuiContext* { return context_; }
     [[nodiscard]] bool IsCreated() const noexcept { return context_ != nullptr; }
 

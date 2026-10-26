@@ -125,7 +125,8 @@ struct Painter {
     auto S(float amount) const -> float { return amount * desc.scale.Value(); }
     auto Color(C role) const -> dgui::Color { return colors[static_cast<std::size_t>(role)]; }
     auto Hover(Rect rect) const -> bool {
-        return desc.interactionEnabled && desc.input.pointerPositionValid &&
+        return desc.interactionEnabled && desc.input.pointerHoverAllowed &&
+               desc.input.pointerPositionValid &&
                dgui::ContainsPoint(rect, desc.input.pointerPosition);
     }
     auto Text(Rect rect, std::string_view text, ui_theme::FontBinding font, C color,

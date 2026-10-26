@@ -207,6 +207,7 @@ struct ResolvedPaneTab {
         .max = {.x = groupRect.x + groupRect.width, .y = groupRect.y + tabHeight},
     };
     const bool pointerOverDestinationTabStrip =
+        context.input.pointerHoverAllowed &&
         dgui::ContainsPoint(stripRect, context.input.pointerPosition);
     const bool insertDestination =
         destinationPaneGroup.has_value() && *destinationPaneGroup == nodeId;

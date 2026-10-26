@@ -1498,6 +1498,9 @@ auto KeyPressed(const Context& context, Key key, bool repeat) -> Result<KeyPress
 auto QueryInputState(const Context& context) -> Result<InputState> {
     DUCT_TRY(ValidateContext(context, true));
     const ImGuiIO& io = ImGui::GetIO();
+    const bool pointerOverHost =
+        (io.BackendFlags & ImGuiBackendFlags_HasMouseHoveredViewport) == 0 ||
+        io.MouseHoveredViewport == ImGui::GetCurrentWindow()->Viewport->ID;
     return Result<InputState>::Ok(InputState{
         .textInputActive = io.WantTextInput,
         .shiftDown = io.KeyShift,
@@ -1510,6 +1513,8 @@ auto QueryInputState(const Context& context) -> Result<InputState> {
         .secondaryPointerDown = ImGui::IsMouseDown(ImGuiMouseButton_Right),
         .secondaryPointerPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Right),
         .pointerPositionValid = ImGui::IsMousePosValid(),
+        .pointerHoverAllowed =
+            pointerOverHost && (GImGui->ConfigFlagsCurrFrame & ImGuiConfigFlags_NoMouse) == 0,
         .applicationFocused = !io.AppFocusLost,
         .pointerPosition = {.x = io.MousePos.x, .y = io.MousePos.y},
         .pointerDelta = {.x = io.MouseDelta.x, .y = io.MouseDelta.y},

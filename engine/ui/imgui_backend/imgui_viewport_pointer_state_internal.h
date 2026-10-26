@@ -27,7 +27,7 @@ struct ImGuiViewportPointerStateAccess final {
     ApplySampledPointerState(ImGuiViewportBackend& backend, ImGuiPlatformInput& input,
                              platform::Window& primaryWindow,
                              std::optional<platform::DesktopLogicalPosition> position,
-                             std::optional<platform::WindowId> hoveredWindow) -> Result<void>;
+                             std::optional<platform::WindowId> hoveredWindow) -> Result<bool>;
 };
 
 } // namespace detail
