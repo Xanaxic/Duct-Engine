@@ -35,6 +35,47 @@ TEST(AtomicFile, ReplacesExistingContentsAndLeavesNoTempFile) {
     EXPECT_TRUE(ReadText(target).empty());
 }
 
+TEST(AtomicFile, LongTargetsAndTempSuffixesPreserveAtomicReplacement) {
+    auto temp = duct::tests::TempDir::Create("atomic_long_path").Unwrap();
+    const auto directory = temp.Subpath(std::string(40, 'd'));
+    std::filesystem::create_directories(directory);
+    // One target fits Win32 MAX_PATH but its sibling temp does not; the other matches the
+    // 265-character lighting recipe that failed during real Editor publication.
+    for (const std::size_t length : {255U, 265U}) {
+        SCOPED_TRACE(length);
+        const std::string suffix = ".ductbake";
+        ASSERT_LT(directory.native().size() + suffix.size() + 1, length);
+        const auto target =
+            directory /
+            (std::string(length - directory.native().size() - suffix.size() - 1, 'r') + suffix);
+        ASSERT_EQ(target.native().size(), length);
+        std::ofstream(target, std::ios::binary) << "previous";
+        ASSERT_EQ(ReadText(target), "previous") << "the target must be independently writable";
+
+        const auto replaced = duct::io::WriteTextFileAtomic(target, "complete");
+        EXPECT_TRUE(replaced.IsOk()) << duct::FormatError(replaced.GetError());
+        if (replaced.IsErr())
+            continue;
+        EXPECT_EQ(ReadText(target), "complete");
+        bool wrote = false;
+        const auto failed = duct::io::WriteBinaryStreamAtomic(
+            target, [&](std::span<std::byte> buffer) -> duct::Result<std::size_t> {
+                if (wrote)
+                    return duct::Result<std::size_t>::Err(
+                        duct::ErrorCode::InvalidState, "source failed", duct::ErrorSubsystem::IO);
+                wrote = true;
+                buffer.front() = std::byte{'x'};
+                return duct::Result<std::size_t>::Ok(1);
+            });
+        ASSERT_TRUE(failed.IsErr());
+        EXPECT_EQ(failed.GetError().Code(), duct::ErrorCode::InvalidState);
+        EXPECT_EQ(ReadText(target), "complete");
+    }
+    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory),
+                            std::filesystem::directory_iterator()),
+              2);
+}
+
 TEST(AtomicFile, FailedReplacementPreservesTargetAndCleansTempFile) {
     auto temp = duct::tests::TempDir::Create("atomic_file_failure").Unwrap();
     const auto target = temp.Subpath("directory");

@@ -34,6 +34,7 @@ struct UnknownComponentReport {
 struct LoadReport {
     std::uint32_t entityCount = 0;
     std::vector<UnknownComponentReport> unknownComponents{};
+    std::uint32_t migratedIrradianceVolumes = 0;
 
     [[nodiscard]] auto HasUnknownComponents() const noexcept -> bool {
         return !unknownComponents.empty();
@@ -61,7 +62,14 @@ class Serializer {
     [[nodiscard]] auto Load(World& sceneWorld, std::span<const std::byte> data) const
         -> duct::Result<LoadReport>;
 
+    // Editor/import boundary only. Upgrades the two historical IrradianceVolume schema-1
+    // layouts in memory; Save writes schema 2. Runtime Load keeps exact-schema semantics.
+    [[nodiscard]] auto LoadForEditing(World& sceneWorld, std::span<const std::byte> data) const
+        -> duct::Result<LoadReport>;
+
   private:
+    [[nodiscard]] auto LoadImpl(World& sceneWorld, std::span<const std::byte> data,
+                                bool migrateIrradianceVolumes) const -> duct::Result<LoadReport>;
     duct::core::TypeRegistry* registry_ = nullptr;
 };
 

@@ -125,11 +125,20 @@ auto MakeIrradianceGrid(const math::AABB& bounds, float spacing) -> Result<Irrad
             ErrorCode::InvalidData,
             "Irradiance volume needs a finite positive box and spacing in [0.25, 8] m",
             ErrorSubsystem::Resource);
+    return MakeIrradianceGrid(bounds, math::float3{spacing, spacing, spacing});
+}
+auto MakeIrradianceGrid(const math::AABB& bounds, math::float3 spacing) -> Result<IrradianceGrid> {
+    const std::array steps{spacing.x, spacing.y, spacing.z};
+    if (!ValidBounds(bounds) ||
+        std::ranges::any_of(steps, [](float value) { return !std::isfinite(value) || value <= 0; }))
+        return Result<IrradianceGrid>::Err(ErrorCode::InvalidData,
+                                           "Irradiance axis spacing must be finite and positive",
+                                           ErrorSubsystem::Resource);
     IrradianceGrid grid{.bounds = bounds};
     const double extent[]{double(bounds.max.x) - bounds.min.x, double(bounds.max.y) - bounds.min.y,
                           double(bounds.max.z) - bounds.min.z};
     for (std::size_t axis = 0; axis < 3; ++axis) {
-        const double count = std::max(1.0, std::ceil(extent[axis] / spacing));
+        const double count = std::max(1.0, std::ceil(extent[axis] / steps[axis]));
         if (count > kIrradianceProbeLimit)
             return Result<IrradianceGrid>::Err(ErrorCode::InvalidData,
                                                "Irradiance probe count exceeds 32,768",

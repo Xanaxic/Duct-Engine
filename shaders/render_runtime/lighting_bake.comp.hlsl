@@ -15,7 +15,7 @@ struct Parameters {
     uint statisticsOffset;
     uint validationComponents;
     float3 probeOffset;
-    uint padding;
+    uint probeFlags;
 };
 #ifdef __spirv__
 [[vk::push_constant]]
@@ -220,7 +220,7 @@ uint HalfBits(float value) {
     if (parameters.operation == DUCT_BAKE_KERNEL_PACK_PROBE) {
         if (lane == 0) {
             bool valid = work[parameters.statisticsOffset].z == 0 &&
-                         asfloat(work[parameters.statisticsOffset - 1].x) <= .25;
+                         (parameters.probeFlags & DUCT_BAKE_PROBE_INSIDE_SOLID) == 0;
             work[parameters.outputOffset] = uint4(
                 HalfBits(parameters.probeOffset.x) | (HalfBits(parameters.probeOffset.y) << 16),
                 HalfBits(parameters.probeOffset.z) | (HalfBits(valid ? 1 : 0) << 16), 0, 0);
@@ -267,6 +267,10 @@ uint HalfBits(float value) {
     uint fault = 0;
     float2 closest = 3.402823466e+38;
     uint2 closestIndex = 0xffffffff;
+    // Statistics only sum xy. Reuse their free zw lanes for the farthest front hit,
+    // keeping the shared-memory footprint unchanged for all other kernel operations.
+    if (parameters.operation == DUCT_BAKE_KERNEL_STATISTICS && (parameters.probeFlags & DUCT_BAKE_PROBE_COLLECT_FARTHEST) != 0)
+        sum.w = asfloat(0xffffffff);
     uint begin = 0, end = 6 * parameters.size * parameters.size;
     if (parameters.operation == DUCT_BAKE_KERNEL_DISTANCE) {
         uint4 range = work[parameters.jobs + job];
@@ -310,13 +314,20 @@ uint HalfBits(float value) {
                 closest[side] = d;
                 closestIndex[side] = index;
             }
+            if ((parameters.probeFlags & DUCT_BAKE_PROBE_COLLECT_FARTHEST) != 0 && side == 0 &&
+                (d > sum.z || (d == sum.z && index < asuint(sum.w)))) {
+                sum.z = d;
+                sum.w = asfloat(index);
+            }
         }
     }
     errors[lane] = error;
     faults[lane] = fault;
     sums[lane] = sum;
-    nearest[lane] = closest;
-    nearestIndex[lane] = closestIndex;
+    if (parameters.operation == DUCT_BAKE_KERNEL_STATISTICS) {
+        nearest[lane] = closest;
+        nearestIndex[lane] = closestIndex;
+    }
     GroupMemoryBarrierWithGroupSync();
     for (uint step = DUCT_BAKE_GROUP_SIZE / 2; step > 0; step >>= 1) {
         if (lane < step) {
@@ -333,15 +344,24 @@ uint HalfBits(float value) {
                 e = (next - left) - y;
                 sums[lane].xy = next;
                 errors[lane] = e;
+                if ((parameters.probeFlags & DUCT_BAKE_PROBE_COLLECT_FARTHEST) != 0) {
+                    const float distance = sums[lane + step].z;
+                    const uint index = asuint(sums[lane + step].w);
+                    if (distance > sums[lane].z ||
+                        (distance == sums[lane].z && index < asuint(sums[lane].w)))
+                        sums[lane].zw = float2(distance, asfloat(index));
+                }
             } else
                 sums[lane] += sums[lane + step];
-            for (uint side = 0; side < 2; ++side) {
-                float d = nearest[lane + step][side];
-                uint index = nearestIndex[lane + step][side];
-                if (d < nearest[lane][side] ||
-                    (d == nearest[lane][side] && index < nearestIndex[lane][side])) {
-                    nearest[lane][side] = d;
-                    nearestIndex[lane][side] = index;
+            if (parameters.operation == DUCT_BAKE_KERNEL_STATISTICS) {
+                [unroll] for (uint side = 0; side < 2; ++side) {
+                    float d = nearest[lane + step][side];
+                    uint index = nearestIndex[lane + step][side];
+                    if (d < nearest[lane][side] ||
+                        (d == nearest[lane][side] && index < nearestIndex[lane][side])) {
+                        nearest[lane][side] = d;
+                        nearestIndex[lane][side] = index;
+                    }
                 }
             }
         }
@@ -365,8 +385,12 @@ uint HalfBits(float value) {
         if (parameters.operation == DUCT_BAKE_KERNEL_STATISTICS || parameters.operation == DUCT_BAKE_KERNEL_VALIDATE_RADIANCE) {
             result = parameters.operation == DUCT_BAKE_KERNEL_VALIDATE_RADIANCE
                          ? 0
-                         : float4(DivideNormalized(result.y, result.x), nearest[0], 0);
-            work[parameters.outputOffset + job + 1] = uint4(nearestIndex[0], faults[0], 0);
+                         : float4(DivideNormalized(result.y, result.x), nearest[0], sums[0].z);
+            work[parameters.outputOffset + job + 1] =
+                parameters.operation == DUCT_BAKE_KERNEL_VALIDATE_RADIANCE
+                    ? uint4(0xffffffff, 0xffffffff, faults[0], 0xffffffff)
+                    : uint4(nearestIndex[0], faults[0],
+                            (parameters.probeFlags & DUCT_BAKE_PROBE_COLLECT_FARTHEST) != 0 ? asuint(sums[0].w) : 0xffffffff);
         }
         work[parameters.outputOffset + job] = asuint(result);
     }

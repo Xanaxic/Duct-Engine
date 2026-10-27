@@ -8,6 +8,7 @@ if(WIN32)
     target_sources(duct_editor PRIVATE
         ${PROJECT_SOURCE_DIR}/resources/windows/editor.rc
         ${PROJECT_SOURCE_DIR}/resources/windows/editor.manifest
+        ${PROJECT_SOURCE_DIR}/resources/windows/file_io.manifest
     )
 endif()
 

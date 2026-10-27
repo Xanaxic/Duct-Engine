@@ -2,6 +2,7 @@
 
 #include "editor_resource_lease.h"
 #include "engine/core/error/result.h"
+#include "engine/rendering/render_assets/environment/irradiance_probe_geometry.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
@@ -55,9 +56,16 @@ class FrozenLightingScene final {
         core::SceneEntityId entity;
         resource::IrradianceGrid grid;
     };
-    [[nodiscard]] auto Irradiance() const noexcept -> const std::optional<IrradianceVolume>& {
+    [[nodiscard]] auto IrradianceVolumes() const noexcept -> std::span<const IrradianceVolume> {
         return irradiance_;
     }
+    struct ProbeLocation {
+        const IrradianceVolume& volume;
+        std::uint32_t index;
+    };
+    [[nodiscard]] auto LocateProbe(std::uint32_t index) const noexcept -> ProbeLocation;
+    [[nodiscard]] auto SkyProbeCount() const noexcept -> std::uint32_t;
+    [[nodiscard]] auto IsInsideSolid(math::float3 position) const noexcept -> bool;
     struct InvalidProbe {
         core::SceneEntityId entity;
         scene::ReflectionProbeInvalidReason reason;
@@ -77,7 +85,8 @@ class FrozenLightingScene final {
     std::vector<resource::ReflectionProbeResourceDesc> probes_;
     std::vector<core::AssetId> sourceAssets_;
     std::vector<InvalidProbe> invalidProbes_;
-    std::optional<IrradianceVolume> irradiance_;
+    std::vector<IrradianceVolume> irradiance_;
+    std::vector<render_assets::IrradianceSolid> solids_;
 };
 
 } // namespace duct::editor

@@ -1048,9 +1048,10 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
   `Editable` 不显示；另两种按文字宽度用 TextSecondary 显示，不画边框和箭头，不提供菜单或切换动作。
 - Reflection Probe 保持 Reflection（只读状态）、Capture Offset、Priority、Blend Distance；大小通过 Transform Scale 编辑。
 
-Irradiance Volume 段固定为 Irradiance、Probe Spacing、Probes、Invalid Probes、Bounds、旋转警告；
+Irradiance Volume 段固定为 Irradiance、Probe Spacing、Spacing Scale、Probes、Invalid Probes、Bounds、旋转警告；
 领域组件段与 Reflection Probe 一样位于 Transform 前。
 Irradiance 复用 Reflection 的只读状态行；Probe Spacing 复用米制 NumberField。
+Spacing Scale 复用无单位 XYZ 数值行，默认 (1,1,1)，表示各轴请求间距相对 Probe Spacing 的倍率；不新增控件。
 Probes 的总数为 TextPrimary、网格维度为 TextMuted，超限时整行 Error；Invalid Probes 的比例为
 TextMuted，无结果的 `—` 也为 TextMuted。值与辅文间距 8 logical px，数字带千位分隔符。
 Bounds 复用标准 dialog button 的 Secondary / Normal、Body 字体，按钮 `Fit to Scene` 放在值列，

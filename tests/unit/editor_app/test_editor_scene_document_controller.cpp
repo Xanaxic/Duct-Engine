@@ -1,7 +1,9 @@
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
 
+#include "editor-app/app/product/editor_asset_references.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
+#include "editor-app/app/workbench/document/editor_scene_binding.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
 
@@ -23,7 +25,9 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/environment.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -1399,4 +1403,114 @@ TEST(EditorDocumentController, SharedResourceSurvivesSceneReplacement) {
     ASSERT_TRUE(AddMeshRenderer(otherScene, otherWorld, ids.meshId, {}));
     controller.AcquireSceneResources(otherScene);
     EXPECT_TRUE(box.resources.IsValid(meshHandle));
+}
+
+TEST(EditorSceneDocumentController, Schema1IrradianceUpgradesOnlyInMemoryUntilSaveAs) {
+    struct Case {
+        const char* file;
+        int volumes;
+    };
+    for (const auto& c : {Case{"scalar-schema1.ductscene", 1}, Case{"axis-schema1.ductscene", 2}}) {
+        SCOPED_TRACE(c.file);
+        const auto fixture = std::filesystem::path(DUCT_IRRADIANCE_SCENE_FIXTURE_DIR) / c.file;
+        auto original = duct::editor::ReadBinaryFile(fixture);
+        ASSERT_TRUE(original.IsOk()) << duct::FormatError(original.GetError());
+        duct::core::TypeRegistry runtimeTypes;
+        duct::scene::Serializer runtimeSerializer(runtimeTypes);
+        duct::ecs::World runtimeWorld;
+        duct::scene::World runtimeScene(runtimeWorld);
+        auto runtime = runtimeSerializer.Load(runtimeScene, original.Unwrap());
+        ASSERT_TRUE(runtime.IsOk()) << duct::FormatError(runtime.GetError());
+        EXPECT_EQ(runtime.Unwrap().migratedIrradianceVolumes, 0);
+        EXPECT_TRUE(runtime.Unwrap().HasUnknownComponents());
+        EXPECT_FALSE(runtimeWorld.HasEntitiesWith<const duct::scene::IrradianceVolume>());
+        auto references = duct::editor::InspectSceneAssetReferences(original.Unwrap());
+        ASSERT_TRUE(references.IsOk()) << duct::FormatError(references.GetError());
+        auto temp = duct::tests::TempDir::Create("irradiance_scene_migration").Unwrap();
+        const auto project = temp.Subpath("Project");
+        const auto content = project / "Content";
+        const auto source = content / "Scenes/Source.ductscene";
+        const auto target = content / "Scenes/Saved.ductscene";
+        ASSERT_TRUE(duct::editor::WriteBinaryFileAtomic(source, original.Unwrap()).IsOk());
+        ControllerHarness harness;
+        harness.SetProject(project, content);
+        harness.projectSession.project->defaultScene = "Scenes/Source.ductscene";
+        duct::io::VFS startupVfs;
+        ASSERT_TRUE(startupVfs.Mount({"/project", content}).IsOk());
+        duct::ecs::World startupWorld;
+        duct::scene::World startupScene(startupWorld);
+        duct::app::EngineContext engine;
+        engine.project = &*harness.projectSession.project;
+        engine.vfs = &startupVfs;
+        engine.sceneWorld = &startupScene;
+        duct::editor::SceneBinding binding;
+        auto startup = duct::editor::OpenProjectDefaultScene(engine, harness.serializer, binding);
+        ASSERT_TRUE(startup.IsOk()) << duct::FormatError(startup.GetError());
+        EXPECT_EQ(startup.Unwrap().migratedIrradianceVolumes, c.volumes);
+        EXPECT_FALSE(startup.Unwrap().HasUnknownComponents());
+        (void)harness.RegisterUnsaved(false);
+        auto controller = harness.Controller();
+        auto opened = controller.OpenScene(source);
+        ASSERT_TRUE(opened.IsOk()) << duct::FormatError(opened.GetError());
+        EXPECT_FALSE(opened.Unwrap().report.HasUnknownComponents());
+        EXPECT_EQ(opened.Unwrap().report.migratedIrradianceVolumes, c.volumes);
+        EXPECT_TRUE(harness.documents.GetActiveDocument()->IsDirty());
+        int count = 0;
+        harness.world.ForEachEntityWith<const duct::scene::IrradianceVolume>(
+            [&](auto, const auto& volume) {
+                ++count;
+                EXPECT_FALSE(volume.irradiance.IsNull());
+                EXPECT_NE(std::find(references.Unwrap().begin(), references.Unwrap().end(),
+                                    volume.irradiance.assetId),
+                          references.Unwrap().end());
+                EXPECT_TRUE(volume.irradiance.GetCachedHandle().IsNull());
+                EXPECT_FLOAT_EQ(volume.spacingScale.x, 1);
+                if (c.volumes == 1) {
+                    EXPECT_FLOAT_EQ(volume.spacing, 2.007999897003174F);
+                    EXPECT_EQ(
+                        volume.irradiance.assetId,
+                        duct::core::ParseAssetId("e3d15dd3-e875-4226-bd79-241c7967964d").Unwrap());
+                    EXPECT_FLOAT_EQ(volume.spacingScale.y, 1);
+                    EXPECT_FLOAT_EQ(volume.spacingScale.z, 1);
+                } else if (volume.spacing == .5F) {
+                    EXPECT_FLOAT_EQ(volume.spacingScale.y, 1);
+                    EXPECT_FLOAT_EQ(volume.spacingScale.z, .5F);
+                    EXPECT_EQ(
+                        volume.irradiance.assetId,
+                        (duct::core::AssetId{9874216497438869670ULL, 13269365098359156688ULL}));
+                } else {
+                    EXPECT_FLOAT_EQ(volume.spacing, 2);
+                    EXPECT_FLOAT_EQ(volume.spacingScale.y, 1);
+                    EXPECT_FLOAT_EQ(volume.spacingScale.z, 1);
+                }
+            });
+        EXPECT_EQ(count, c.volumes);
+        auto saved = controller.SaveActiveSceneAs(target);
+        ASSERT_TRUE(saved.IsOk()) << duct::FormatError(saved.GetError());
+        EXPECT_EQ(saved.Unwrap(), duct::editor::SaveSceneDocumentStatus::Saved);
+        EXPECT_EQ(duct::editor::ReadBinaryFile(source).Unwrap(), original.Unwrap());
+        EXPECT_EQ(duct::editor::ReadBinaryFile(fixture).Unwrap(), original.Unwrap());
+        auto expected = harness.serializer.Save(harness.sceneWorld).Unwrap();
+        auto savedBytes = duct::editor::ReadBinaryFile(target).Unwrap();
+        EXPECT_EQ(savedBytes, expected);
+        duct::ecs::World reloadedWorld;
+        duct::scene::World reloaded(reloadedWorld);
+        auto loaded = harness.serializer.Load(reloaded, savedBytes);
+        ASSERT_TRUE(loaded.IsOk()) << duct::FormatError(loaded.GetError());
+        EXPECT_FALSE(loaded.Unwrap().HasUnknownComponents());
+        harness.world
+            .ForEachEntityWith<const duct::scene::SceneId, const duct::scene::IrradianceVolume>(
+                [&](auto, const auto& id, const auto& before) {
+                    auto entity = reloaded.FindBySceneId(id.value);
+                    ASSERT_TRUE(entity);
+                    const auto* after =
+                        reloadedWorld.TryGetComponent<duct::scene::IrradianceVolume>(*entity);
+                    ASSERT_NE(after, nullptr);
+                    EXPECT_EQ(after->irradiance.assetId, before.irradiance.assetId);
+                    EXPECT_FLOAT_EQ(after->spacing, before.spacing);
+                    EXPECT_FLOAT_EQ(after->spacingScale.x, before.spacingScale.x);
+                    EXPECT_FLOAT_EQ(after->spacingScale.y, before.spacingScale.y);
+                    EXPECT_FLOAT_EQ(after->spacingScale.z, before.spacingScale.z);
+                });
+    }
 }

@@ -70,6 +70,13 @@ struct ComponentPersistenceEntry {
 [[nodiscard]] auto RegisterPersistenceDefaults(duct::core::TypeRegistry& registry)
     -> duct::Result<void>;
 
+// Explicit editor migration of the scalar-only and pre-versioned axis-spacing writers.
+// Both used schema 1; their complete, checksummed object layouts are validated separately.
+[[nodiscard]] auto
+ReadIrradianceVolumeSchema1(duct::ecs::World& world, duct::ecs::EntityHandle entity,
+                            duct::core::TypeRegistry& registry, std::span<const std::byte> payload)
+    -> duct::Result<void>;
+
 /// Looks up a classification entry by stable type hash. Returns std::nullopt
 /// for types that are not classified (neither Persistable nor Forbidden).
 [[nodiscard]] auto FindComponentPersistence(std::uint64_t typeHash)

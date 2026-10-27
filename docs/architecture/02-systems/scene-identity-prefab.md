@@ -51,6 +51,12 @@ Implemented (v0 — scene entity identity foundation):
 - Current schema is the only runtime scene serializer contract. The repository
   has no historical record-order scene asset set, so runtime code should not add
   compatibility branches for obsolete layouts.
+- Editor startup, Open and saved-reference inspection explicitly use `LoadForEditing`.
+  It migrates only `IrradianceVolume` schema 1: the released scalar layout gains axis ratios
+  `(1,1,1)`, while the pre-versioned axis-spacing layout retains its stored ratios. The load
+  report counts migrated records; Editor marks the document dirty and logs the upgrade.
+  Migration is in memory until Save/Save As writes schema 2. Other schema mismatches stay
+  opaque; runtime `Load`, the v6 envelope and DIRV v3 are unchanged.
 
 Not yet implemented (still `planned`):
 

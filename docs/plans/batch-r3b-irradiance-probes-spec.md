@@ -20,7 +20,7 @@
 - GI 捕获模式（只用于 GI 捕获，不影响反射捕获和主视口）：
   - cull none。GI 捕获变体的颜色目标仍是现有 RGBA16F，回读路径不变。
   - alpha 写入带符号径向距离（米）：s = ±length(worldPos − probePos)。
-    - 正面为正，背面为负；双面材质恒为正。
+    - 正面为正，背面为负，与材质双面着色属性无关（2026-10-27 可见性修订）。
     - 天空/背景写 +65504（FP16 最大值）。CPU 端 |s| ≥ Dmax 时按 Dmax 处理，正负号照常判正背面。
   - OPAQUE/MASK 不开混合，直接写 alpha。
   - BLEND 材质在 GI 变体中颜色混合不变；alpha 混合因子设为 src=Zero、dst=One，保留下面不透明表面的距离，与“距离只来自 OPAQUE/MASK”一致。
@@ -42,27 +42,27 @@
 ### 1.2 数据（Q04/Q05/Q06）
 - 新组件 `IrradianceVolume`，纯数据。
   - 体积范围沿用 Reflection Probe 的 Transform 约定（位置＋缩放＝盒体）。旋转不参与计算，体积始终轴对齐。
-  - 作者字段只有 `spacing`（米）：默认 2.0，范围 [0.25, 8.0]。
-- 每轴 N = max(1, ceil(extent / spacing))，实际间距 s = extent / N，探针 i 的位置 = min + (i + 0.5) × s。探针不落在盒体表面。总数上限 32768，超出时禁止烘焙并给出原因。
+  - 作者字段 `spacing`（米）默认 2.0，范围 [0.25, 8.0]；`spacingScale` 默认 (1,1,1)，各轴请求间距为两者乘积。旧场景缺倍率时沿用默认。
+- 每轴 N = max(1, ceil(extent / (spacing × spacingScale)))，实际间距 s = extent / N，探针 i 的位置 = min + (i + 0.5) × s。探针不落在盒体表面。总数上限 32768，超出时禁止烘焙并给出原因。
 - 采样时，网格坐标钳制在 [0, N-1] 范围内；某轴 N = 1 时，该轴只有一个探针，权重恒为 1。按研究文档的 Sponza AABB，2 m 为 15 × 7 × 10 = 1,050。
-- 每个场景只允许 1 个启用的体积。多于 1 个时 BakeAvailability 不可用，提示中列出体积名称。
+- 同场景最多 32 个体积，按实际单元体积、稳定 SceneEntityId 排序；真实 p 选择最细的已就绪来源。局部有效黑/无支持不回退全局。每轮读取完整上一轮集合，每体积沿用独立 DIRV v3；集合事务发布。
 - 线性索引 x + Nx*(y + Ny*z)。八面体映射复用 engine/core/math/packing.h，baker 与 shader 共用同一定义。
 - atlas：
   - E：内区 6²＋1 px 边框＝8² tile，RGBA16F，存线性 E，约定与 environment_convolution 相同：均匀 L 时 E = πL，已写入单元测试。
   - 几何 atlas：覆盖原网格及外侧一圈的 RG16F atlas，每样本 16×24 tile。上方 16×16 存 d/Dmax 和 (d/Dmax)²；下方并排两个 8×8 存 §1.8 的四档方向性天空可见度。Dmax = 1.5 × √(sx² + sy² + sz²)，sx/sy/sz 为格子实际轴间距；写入 metadata（米制）。
   - probe data：RGBA16F，每个几何样本 1 个 texel，排布与几何 atlas 的 tile 索引相同（columns × rows）；原探针映射到扩展网格的内部 slot。xyz 存 offset（米），w 存有效位。
   - E atlas 的 alpha 固定写 1，有效位只存 probe data 一份。
-- 采样偏移：normalBias = viewBias = 0.1 × 最小轴 spacing，固定常量，不暴露给作者。
+- 查询位置保留真实 p（normal/view bias 均为 0）；Sky 邻域先排除几何切平面背侧样本。生产距离核不变。
 - 新资产类型 Baked Irradiance，持久格式标识 DIRV v3。读取 v1/v2 时明确报错，不写迁移代码；编辑器在结果无法加载时显示 Not baked，不能崩溃或卡住。持久化、AssetId、归属 Scene 以及 Asset Browser 分组（参照 99eb89e1）全部照 Baked Reflection 现有家族；扩展名、kind 命名照同一家族规则。
 - runtime-app：Baked Reflection 怎么在 runtime 被消费，GI 就怎么被消费。若 runtime 本来不消费反射，GI 也不接，并在交付中写明。
 
 ### 1.3 有效性（Q07/Q10）
 - 每档开始前做只算距离的预捕获：cube 16²，每帧最多 12 个探针，不算 E。
-- 每个探针统计背面比例、最近背面命中的方向与距离、最近正面命中的方向与距离。minFront = 0.25 × 最小轴间距：
-  - 背面比例 > 25%：offset += 最近背面方向 × (最近背面距离 + 0.5 × minFront)。
-  - 否则，若最近正面距离 < minFront：offset −= 最近正面方向 × (minFront − 最近正面距离)。
-- 每轴 offset 钳制在 ±0.45 × 该轴间距。共迭代 2 次，第 2 次在第 1 次移动后的位置重新预捕获。之后的 E 与距离捕获都使用移动后的位置。预览档和最终档各自独立重定位，不共享结果。
-- 分类仍由第 1 轮正式捕获的背面比例决定：s < 0 的立体角加权占比 > 25% 判为无效。无效 probe 在采样中权重为 0。
+- 每个探针统计背面比例、最近背面、最近正面和最远正面的方向与距离。minFront = 0.25 × 最小轴间距：
+  - 独立冻结闭合 OPAQUE 几何分类为实体内部：offset += 最近背面方向 × (最近背面距离 + 0.5 × minFront)。
+  - 否则，若最近正面距离 < minFront 且最远正面方向远离该近面：沿最远正面方向提出候选，步长不超过所缺间距与该方向首次命中距离一半中的较小者。
+- 候选最终 FP16 位移必须满足 `length(offset / spacing) < 0.45`；不安全则保留原位置，不因无法移动而判无效。共迭代 2 次，第 2 次在第 1 次移动后的位置重新预捕获。之后的 E 与距离捕获都使用移动后的位置。预览档和最终档各自独立重定位，不共享结果。
+- 有效性由最终 FP16 捕获位置的闭合定向几何包含关系决定；开放薄片背面和材质双面属性不判内部。GPU 保留真实朝向统计，按显式包含标志与数值故障写有效位。无效 probe 在采样中权重为 0。
 - 参与集：radiance 用捕获时渲染器实际绘制的全部内容（OPAQUE/MASK/BLEND/emissive）；距离只来自 OPAQUE/MASK 写入颜色 alpha 的带符号径向距离，BLEND 保留已有 alpha。
 - 体积内 8 个邻居全部无效或权重为 0 时，输出保守黑色（D04），不回退到天空。
 
@@ -70,7 +70,7 @@
 
 片 3b 续 2 裁定（2026-10-23，覆盖原第 1 步停止条件及完整 Indirect Only 隔离门槛；不能改）：
 
-1. 第 1 步已确认漫反射根因。执行第 2 步：IsInsideIrradianceVolume 的判定点改为 p + n × SurfaceBias，捕获与主视口共用同一函数，并新增边界面内向 / 外向用例（双后端）。fixture 恢复为体积正好等于内部盒体。n 为最终着色法线，含双面材质的背面翻转；SurfaceBias 与采样所用常量相同，不另加容差参数。
+1. 2026-10-27 用户批准替换旧边界语义：体积所属按真实接收点 p 判定，不随法线或采样偏移改变；边界内外及正背面共用该规则。原 2026-10-23 的法线偏移所属规则被替换，其余质量门槛不变。
 2. F1 门槛改为：Indirect Only 中漫反射分量的平均与最大亮度差都 < 1%（双后端）。镜面分量照常报告数值，不作为门槛。原因见 §9 已知限制。该阶段不修改 reflection_probes.inc 和 R3a 合同；2026-10-23 后续修复按 §1.8 修改全局天空镜面遮挡。墙角比值门槛 ≤ 1.1 保留。
 3. D3D12 sampler 堆：查清诊断进程中 1,024 个 sampler 耗尽的增长规律——按视图、绘制、材质还是帧数线性增长，并给出每帧实际分配数。
    - 若随视图数或绘制次数增长（同一 sampler 状态被重复分配），就是缺陷：在 D3D12 的 sampler 分配处按状态去重修复，加回归测试；不调大堆容量。
@@ -83,11 +83,11 @@
 停止条件：第 2 步后漫反射门槛仍不达标；或 sampler 问题需要改动 RHI 公共接口才能修复。既有 Sponza 有效比例、Scene 持久格式 / Undo 停止条件保持不变。
 
 - shaders/common/indirect_lighting.inc：
-  - 按 p + n × SurfaceBias 判定着色点在已烘焙体积盒内时，对 8 邻居依次应用下列 DDGI 权重并归一化；toProbe 用未加偏移的着色点算，距离与矩用加偏移后的点算。
+  - 按真实 p 判体积所属。一次计算 q = p + geometricNormal × normalBiasMeters + towardCamera × viewBiasMeters；q 用于邻域、三线性坐标和距离查询。当前参数为 0 m / 0 m，渲染域单一配置，不新增作者字段。toProbe 仍用 p 算，包裹权重用几何法线；法线贴图仅改变 E 的方向查询及材质着色。
   - 包裹权重：w = ((dot(normalize(probePos − p), n) + 1) × 0.5)² + 0.2。
   - Chebyshev：若 d > mean，则 v = max(mean2 − mean², 0)，c = v / (v + (d − mean)²)，c = c³，w *= max(c, 0.05)；否则不乘。
   - w = max(w, 1e-6)；若 w < 0.2，则 w *= w² / 0.04。之后乘上三线性权重。无效探针跳过；8 个都无效时输出黑色（D04）。
-  - 盒外仍用全局 irradiance。边界硬切换，本批不淡出，把这一点写进 spec 的已知限制。
+  - 体积集合外仍用全局 irradiance。按真实 p 归属，不跨墙淡混；局部边界放在实体内或光照相容处。盒比较有四FP32舍入单位的数值余量，不移动采样点。
 - 材质 AO 只乘一次。全局 irradiance 路径上已有的 AO 不能在 probe 路径里再乘一次。
 - 反射探针 specular 路径不变。
 - 调试视图 indirect-only 必须显示 probe 结果，不新增调试模式（D13）。
@@ -182,7 +182,7 @@ Warning 样式补充批准：用户已批准给现有 Warning 行补上图标支
   5. `Lighting: Reflections 5/8`
 - 空闲时依反射的聚合规则显示最差状态：`Lighting: Out of date` / `Lighting: Not saved` / `Lighting: Not baked`；全部 Baked 时隐藏。
 - `Auto Bake` 复用现有菜单项，不移动、不改名。默认关闭。
-- BakeAvailability：至少一个 ReflectionProbe，或恰好一个启用的 IrradianceVolume。多体积禁用原因：`Only one irradiance volume is supported: <name>, <name>`。
+- BakeAvailability：至少一个 ReflectionProbe 或 IrradianceVolume；最多 32 个体积，其余保存和数量准入不变。
 - Clear Baked 同时清除两类结果。
 
 不得自行改变上述文案、顺序、默认值、颜色、菜单位置、半径与颜色规则；不增加作者字段、Show 项或设置，不改变反射探针 UI。
@@ -295,7 +295,7 @@ Warning 样式补充批准：用户已批准给现有 Warning 行补上图标支
 6. Auto Bake 开启后改 Probe Spacing：自动排队，只烘过时阶段。
 7. 关闭一个视口 Show → Irradiance Volumes：该视口盒体与球消失，另一视口不变。
 8. Clear Baked：两类结果引用消失，Irradiance 为 Not baked、Invalid Probes 为 `—`，室内恢复全局 irradiance。
-9. 添加第二个体积：Bake 不可用，原因列出两个名称；删除其中一个后恢复可用。
+9. 添加局部精细体积：与全局体积共同 Bake、保存重载，按真实 p 稳定选择，局部黑/无支持不回退。
 10. 烘焙、保存并重新打开：结果保留并直接生效。
 
 额外证据：
@@ -334,7 +334,7 @@ GPU BC6H slice 6 `d9532c4e` 均已包含（两次 ancestor 检查 exit 0）。
 
 ## 9. 已知限制
 
-从几何内部、楼板/墙体夹层、地下或单面模型背面观察时，间接光与直接光阴影均为未定义结果；视觉验收只覆盖可达空间。GISkyPlaced 正常巡视无明显问题，穿墙观察到的异常按本条不修，截图与用户反馈见 [placement-check/visual-feedback.md](../../build/verification/r3-indirect-lighting/r3b/fit-padding/placement-check/visual-feedback.md)。
+实体几何内部的旧视觉验收限制保留；真实空气夹层不再排除，现按 [可见性校正方案](irradiance-visibility-correction-plan.md) 检查封闭应黑、可见开口应亮。当前修订仍未通过该质量验收。历史巡视记录见 [placement-check/visual-feedback.md](../../build/verification/r3-indirect-lighting/r3b/fit-padding/placement-check/visual-feedback.md)。
 
 Fit to Scene 外扩后，靠近薄墙或棱边的外层探针可能向室内漏光。upper (722,242) 实测 Tight 作者 Bounds 外探针贡献加权 E 亮度的 **48.06%**，正常巡视未见明显问题；该值是单点贡献，不是漏光率。依据为 [Fit 外扩与七机位证据](../../build/verification/r3-indirect-lighting/r3b/fit-padding/verification.md)及 [Placed 单点数据](../../build/verification/r3-indirect-lighting/r3b/fit-padding/placement-check/upper-energy.json)。统一网格的 [F1 邻居与能量取证](../../build/verification/r3-indirect-lighting/r3b/lattice-check/f1-visibility/verification.md)表明距离方差受天空距离影响，正常可见的墙外邻居也可能无法由既有 Chebyshev 权重排除；统一网格已撤回，不继续尝试其他权重。
 

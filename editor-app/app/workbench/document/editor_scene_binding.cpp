@@ -65,7 +65,7 @@ auto OpenProjectDefaultScene(app::EngineContext& engine, const scene::Serializer
             return Result<scene::LoadReport>::Err(std::move(bytes).TakeError());
         }
 
-        auto load = serializer.Load(*engine.sceneWorld, bytes.Unwrap());
+        auto load = serializer.LoadForEditing(*engine.sceneWorld, bytes.Unwrap());
         if (load.IsErr()) {
             return Result<scene::LoadReport>::Err(std::move(load).TakeError());
         }

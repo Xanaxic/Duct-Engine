@@ -8,6 +8,7 @@
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
+#include "engine/rendering/render_assets/environment/irradiance_volume_layout.h"
 #include "engine/rendering/render_residency/render_residency_state.h"
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -263,10 +264,15 @@ struct ReflectionProbeRecord {
     std::size_t residentByteSize = 0;
 };
 
+struct IrradianceVolumeInput {
+    resource::Handle<resource::IrradianceVolumeResource> handle;
+    std::reference_wrapper<const resource::IrradianceVolumeResource> volume;
+};
 struct IrradianceVolumeRecord {
     State state = State::Missing;
     std::uint64_t lastUseFrame = 0;
-    resource::Handle<resource::IrradianceVolumeResource> resourceHandle{};
+    std::vector<resource::Handle<resource::IrradianceVolumeResource>> resourceHandles;
+    render_assets::IrradianceSetLayout layout;
     EnvironmentTexture irradiance{}, geometry{}, probeData{};
     std::size_t residentByteSize = 0;
 };
@@ -371,6 +377,9 @@ class Manager {
     GetOrUploadIrradianceVolume(resource::Handle<resource::IrradianceVolumeResource> handle,
                                 const resource::IrradianceVolumeResource& volume,
                                 UploadTransaction* transaction = nullptr)
+        -> Result<std::reference_wrapper<const IrradianceVolumeRecord>>;
+    [[nodiscard]] auto GetOrUploadIrradianceVolumes(std::span<const IrradianceVolumeInput> volumes,
+                                                    UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const IrradianceVolumeRecord>>;
     [[nodiscard]] auto GetIrradianceFallbackTexture(bool distance,
                                                     UploadTransaction* transaction = nullptr)
@@ -498,8 +507,20 @@ class Manager {
     std::unordered_map<resource::Handle<resource::ReflectionProbeResource>, ReflectionProbeRecord,
                        resource::Handle<resource::ReflectionProbeResource>::Hash>
         reflectionProbes_;
-    std::unordered_map<resource::Handle<resource::IrradianceVolumeResource>, IrradianceVolumeRecord,
-                       resource::Handle<resource::IrradianceVolumeResource>::Hash>
+    struct IrradianceKey {
+        std::vector<resource::Handle<resource::IrradianceVolumeResource>> sources;
+        bool operator==(const IrradianceKey&) const = default;
+        struct Hash {
+            auto operator()(const IrradianceKey& key) const noexcept -> std::size_t {
+                std::size_t result = 0;
+                for (const auto handle : key.sources)
+                    result ^= resource::Handle<resource::IrradianceVolumeResource>::Hash{}(handle) +
+                              0x9e3779b9U + (result << 6) + (result >> 2);
+                return result;
+            }
+        };
+    };
+    std::unordered_map<IrradianceKey, IrradianceVolumeRecord, IrradianceKey::Hash>
         irradianceVolumes_;
     bool inertEnvironmentCreated_ = false;
     EnvironmentRecord inertEnvironment_{};

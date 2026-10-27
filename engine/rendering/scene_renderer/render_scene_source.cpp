@@ -506,70 +506,52 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                     frame.scene.reflectionProbes, viewData.cameraPosition);
         }
         if (!request.captureReflectionRadiance) {
-            std::optional<core::SceneEntityId> previewAuthor;
             if (request.irradiancePreview) {
-                const auto& preview = *request.irradiancePreview;
-                if (const auto* gpu =
-                        std::get_if<std::shared_ptr<const GpuIrradianceVolume>>(&preview)) {
-                    if (!*gpu)
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Irradiance preview requires a GPU source",
-                                                 ErrorSubsystem::Rendering);
-                    previewAuthor = (*gpu)->volumeId;
-                } else {
-                    DUCT_TRY_ASSIGN(
-                        auto resource,
-                        impl_->services.resourceRegistry->Get(
-                            std::get<resource::Handle<resource::IrradianceVolumeResource>>(
-                                preview)));
-                    previewAuthor = resource.get().GetDesc().volumeId;
-                }
-            }
-            std::uint32_t volumes = 0;
-            auto resolvedVolume = Result<void>::Ok();
-            world.world->ForEachEntityWith<const scene::IrradianceVolume>(
-                [&](ecs::EntityHandle entity, const scene::IrradianceVolume& component) {
-                    ++volumes;
-                    if (resolvedVolume.IsErr())
-                        return;
-                    resource::Handle<resource::IrradianceVolumeResource> handle;
-                    const bool usePreview =
-                        previewAuthor && *previewAuthor == *world.sceneWorld->GetSceneId(entity);
-                    if (!usePreview && !component.irradiance.IsNull()) {
-                        auto resolved = FindLoadedResourceRef(component.irradiance,
-                                                              *impl_->services.assetRegistry,
-                                                              *impl_->services.resourceRegistry);
-                        if (resolved.IsErr()) {
-                            if (IsOptionalResourceMissing(resolved.GetError().Code())) {
-                                // Loading owns the diagnostic; rejected derived data is Not baked.
-                                (void)std::move(resolved).TakeError();
-                                return;
-                            }
-                            resolvedVolume =
-                                duct::PropagateError(std::move(resolved).TakeError(),
-                                                     "Irradiance volume asset resolve failed");
+                // The bake owner offers one complete set, never individual in-progress members.
+                frame.scene.irradianceVolume = *request.irradiancePreview;
+            } else {
+                auto set = std::make_shared<IrradianceVolumeSet>();
+                auto resolvedVolume = Result<void>::Ok();
+                world.world->ForEachEntityWith<const scene::IrradianceVolume>(
+                    [&](ecs::EntityHandle entity, const scene::IrradianceVolume& component) {
+                        if (resolvedVolume.IsErr())
+                            return;
+                        const auto* transform =
+                            world.world->TryGetComponent<scene::LocalToWorld>(entity);
+                        auto grid = scene::ComputeIrradianceGrid(
+                            component, transform ? *transform : scene::LocalToWorld{});
+                        if (grid.IsErr()) {
+                            (void)std::move(grid).TakeError();
                             return;
                         }
-                        handle = resolved.Unwrap();
-                    }
-                    const auto* transform =
-                        world.world->TryGetComponent<scene::LocalToWorld>(entity);
-                    auto grid = scene::ComputeIrradianceGrid(
-                        component, transform ? *transform : scene::LocalToWorld{});
-                    if (grid.IsErr()) {
-                        (void)std::move(grid)
-                            .TakeError(); // Invalid author volume contributes no GI.
-                        return;
-                    }
-                    if (usePreview)
-                        frame.scene.irradianceVolume = *request.irradiancePreview;
-                    else if (!handle.IsNull())
-                        frame.scene.irradianceVolume = RenderIrradianceVolume{handle};
+                        IrradianceVolumeSet::Region region{
+                            *world.sceneWorld->GetSceneId(entity), grid.Unwrap(), {}};
+                        if (!component.irradiance.IsNull()) {
+                            auto handle = FindLoadedResourceRef(component.irradiance,
+                                                                *impl_->services.assetRegistry,
+                                                                *impl_->services.resourceRegistry);
+                            if (handle.IsErr()) {
+                                if (!IsOptionalResourceMissing(handle.GetError().Code()))
+                                    resolvedVolume =
+                                        PropagateError(std::move(handle).TakeError(),
+                                                       "Irradiance volume asset resolve failed");
+                            } else
+                                region.source = handle.Unwrap();
+                        }
+                        set->regions.push_back(std::move(region));
+                    });
+                DUCT_TRY(std::move(resolvedVolume));
+                std::ranges::sort(set->regions, [](const auto& a, const auto& b) {
+                    return render_assets::IrradianceRegionPrecedes(a.grid, a.volumeId, b.grid,
+                                                                   b.volumeId);
                 });
-            DUCT_TRY(std::move(resolvedVolume));
-            if (volumes != 1)
-                frame.scene.irradianceVolume.reset(); // The author contract permits one volume.
+                if (std::ranges::any_of(
+                        set->regions, [](const auto& region) { return region.source.has_value(); }))
+                    frame.scene.irradianceVolume =
+                        std::shared_ptr<const IrradianceVolumeSet>{std::move(set)};
+            }
         }
+
         frame.view.camera = viewData;
         frame.view.worldId = request.worldId;
         frame.view.outputId = request.outputId;

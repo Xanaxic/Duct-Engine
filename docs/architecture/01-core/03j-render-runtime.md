@@ -259,7 +259,8 @@ DetachWorld and before the frozen world, runtime or device is destroyed. Untrack
 must be reported separately and follows the RHI terminal-safety independent-idle teardown contract.
 
 GI captures specialize the same HDR request with `captureIrradiance` and an immutable
-`irradianceVolume` from the previous complete round. Forward owns the capture pipeline state, unified shaders and atlas
+`irradianceVolume` set from the previous complete round. Every member reads that same complete
+set; only after all members finish does the owner replace the round. Forward owns the capture pipeline state, unified shaders and atlas
 residency; the service does not bypass that owner. Color alpha carries signed radial meters,
 with sky/clear +65504. No RHI depth readback is involved. The schedule/consumer borrows the frozen world and GPU runtime/device; its scratch resources
 remain owned by the processing service. Distance-only relocation uses the same streaming service at 16² and
@@ -268,7 +269,10 @@ retain the frozen world and previous-round resources through submission/retireme
 Shutdown. LightingBakeGpuProcessor performs the existing light, distance, sky, relocation-statistics
 and reflection math through the packaged lighting_bake compute shader. Each batch copies its
 contiguous 32-byte-per-probe statistics once; later irradiance bounces return only error/progress
-information. The CPU applies the existing relocation rule and FP16 position quantization. A Bake
+information. Relocation's free float/uint lanes carry farthest-front distance/index without changing
+this readback size; formal captures do not compute those unused fields. Fault bits retain their
+original lane. CPU relocation accepts an FP16-safe ellipsoidal
+candidate or retains the original position. A Bake
 reuses operation/resolution-specific scratch and coefficient tables and shares one shader/pipeline
 program across its processors. Final program destruction occurs outside an active native frame;
 submitted resources retire with their own actual submission tokens. Failures remain explicit;
@@ -285,8 +289,16 @@ submission retires; Poll also releases completed ancestors held by a retained co
 Create's supplied geometry owner has a different lifetime: its geometry image remains borrowed
 and receives subsequent last-use tokens until the destination shuts down. Aborted initialization
 keeps the source for re-recording; submitted cancellation retains it through copy completion.
-RenderIrradianceVolume selects either a real resource handle or immutable GPU bindings;
-both use the same uniforms, linear sampler and sampling shader. Whole preview/final tiers export
+RenderIrradianceVolume accepts a scalar resource, a set of per-volume resources, or immutable packed
+GPU bindings. Scalar resources use the same set path. At most 32 volumes share the existing three
+texture bindings; active uniform records are uploaded without the unused array tail. Residency
+packs v3 payloads and retires a set when any contributing generational handle is unloaded.
+Selection uses true receiver p with a four-FP32-roundoff containment guard, sorted by actual cell
+volume and stable SceneEntityId, not radiance
+or iteration order. The guard only stabilizes boundary comparison; it does not move p/q or change
+probe interpolation coordinates. An unbaked region has no lighting source; a ready black/unsupported region
+owns its result and never falls back to a coarser region. No cross-volume energy blend is applied.
+These sources use the same uniforms, linear sampler and sampling shader. Whole preview/final tiers export
 through the existing readback queue's capacity, remove padding and use ordinary resource adoption.
 GPU bindings carry the producer-established ShaderRead stage mask. Each atlas import declares that
 initial mask and an explicit Fragment export mask; Forward declares its actual Fragment reads and,
@@ -294,7 +306,10 @@ for sphere previews, the energy/probe-data Vertex reads. FrameGraph expands read
 when the layout remains ShaderRead, and exports to the declared next-reader stages. Consecutive
 CopyDst writes retain a memory dependency even without a layout change. The mirror buffer
 explicitly exports CopySrc as its next owner state. Empty Compute passes are not publication barriers.
-Partial CPU descriptors are never registered. ReflectionBakeGpuImages similarly owns complete
+Exports split a complete set back into per-volume DIRV v3 resources; publication and scene
+association use the existing single transaction for the entire set. Partial CPU descriptors are
+never registered. Capture near clipping is at most 0.05 m and at most one tenth of the set's
+smallest actual cell axis, so fine local cells are not clipped by a coarse fixed near plane. ReflectionBakeGpuImages similarly owns complete
 filtered face/mip images and streams whole FP16 preview tiers. GPU owners retain submitted users
 and release their resources through FinishFrame, Poll and Shutdown.
 Processor, atlas exports and encoder complete retired tickets through GPU Runtime's

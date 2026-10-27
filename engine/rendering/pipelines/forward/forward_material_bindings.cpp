@@ -465,7 +465,7 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
 
 auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
                                  const FrameUniforms& uniforms,
-                                 const IrradianceVolumeUniforms& irradianceUniforms,
+                                 const IrradianceSetUniforms& irradianceUniforms,
                                  rhi::CombinedImageSamplerBinding irradiance,
                                  rhi::CombinedImageSamplerBinding geometry,
                                  rhi::CombinedImageSamplerBinding probeData)
@@ -551,7 +551,9 @@ auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResou
     DUCT_TRY_ASSIGN(
         auto uploadedVolume,
         gpuRuntime_->UploadBuffer({.dst = binding.irradianceUbo,
-                                   .data = std::as_bytes(std::span{&irradianceUniforms, 1}),
+                                   .data = std::as_bytes(std::span{&irradianceUniforms, 1})
+                                               .first(16 + irradianceUniforms.countPreview[0] *
+                                                               sizeof(IrradianceRegionUniforms)),
                                    .debugName = "irradiance_volume_uniforms"}));
     DUCT_TRY(gpuRuntime_->ConsumeUpload(uploadedVolume));
     return Result<rhi::BindGroupHandle>::Ok(binding.bindGroup);

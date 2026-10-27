@@ -170,10 +170,24 @@ encoding remain tooling responsibilities, not engine dependencies.
 ## Probe relocation from GPU statistics
 
 `environment/irradiance_probe_relocation.*` defines `IrradianceProbeStatistics` and the CPU
-movement rule for GPU-reduced distance statistics. Strictly more than 25% backfacing moves toward
-the nearest back hit; otherwise a front hit closer than one quarter of the smallest cell spacing
-moves the probe away. Each offset component is clamped to ±0.45 of its own cell spacing.
-The bake owner recaptures at the moved offset and quantizes positions to FP16.
+movement rule for GPU-reduced distance statistics, including the farthest front hit. The bake owner
+supplies geometric containment independently: a solid-interior point proposes escape toward the
+nearest back hit. Air near a front hit proposes travel along the farthest free ray only when it
+points away from that near surface. Travel stops before half the measured first-hit distance.
+Accept the candidate only when its FP16-stored offset satisfies `length(offset / spacing) < 0.45`;
+rejection retains the previous position and does not itself invalidate the probe.
+
+`irradiance_probe_geometry.*` classifies the frozen OPAQUE triangles. Exact-position welding joins
+shading seams, not real gaps. Components with balanced directed edges form closed oriented chains;
+touching closed shells may share an edge. Positive winding means solid; inward cavity shells
+subtract, and an inward room shell alone does not fill the room. Open sheets and MASK/BLEND
+surfaces do not establish solid containment. Material double-sided shading is irrelevant. The bake
+owner classifies the actual FP16-relocated capture position and supplies that validity to the GPU
+metadata writer; a back-hit percentage alone cannot invalidate air.
+
+`irradiance_volume_layout.*` packs complete volume sets into three row-partitioned atlases, retaining
+each volume's v3 tile layout. The same deterministic ordering (actual cell volume, then stable
+SceneEntityId) is used by author extraction, bake capture and runtime residency.
 
 GI light/distance/sky integration and capture scanning belong to `LightingBakeGpuProcessor`, not
 a second CPU oracle in render-assets. Cube direction conventions and the real HDR environment

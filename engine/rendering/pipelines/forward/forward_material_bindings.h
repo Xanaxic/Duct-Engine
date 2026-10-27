@@ -79,7 +79,7 @@ class MaterialBindings final {
     }
     [[nodiscard]] auto
     BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
-              const FrameUniforms& uniforms, const IrradianceVolumeUniforms& irradianceUniforms,
+              const FrameUniforms& uniforms, const IrradianceSetUniforms& irradianceUniforms,
               rhi::CombinedImageSamplerBinding irradiance,
               rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData)
         -> Result<rhi::BindGroupHandle>;

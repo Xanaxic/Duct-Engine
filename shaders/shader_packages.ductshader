@@ -9,8 +9,8 @@ vertex|ui.imgui|default|vertex|COLOR0|2|float4|16|32
 package|ui.imgui|default|1|1|fragment|main|spirv|imgui/imgui.frag.spv|glslang-committed-spirv-v1|c8322fbdb1eadaf45326aa2c52d83a8a669311c900486d3e1252a9aea8a2a9bb
 package|ui.imgui|default|1|1|fragment|main|dxil|imgui/imgui.ps.dxil|dxc-1.8.0.4806|17f19bdcb2693f8018c58b2629df2344b3a93f7b7353d5dc99fb8823b97ad796
 resource|ui.imgui|default|fragment|UiTexture|Texture|0|combined_image_sampler|fragment
-package|scene_renderer.forward|standard_pbr|1|8|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-committed-spirv-v1|5a4f9ef53913a9523264c5317bf2d92e471ec1322d6a6e91d67fdac9b6795ab4
-package|scene_renderer.forward|standard_pbr|1|8|vertex|main|dxil|scene_renderer/scene.vs.dxil|dxc-1.8.0.4806|aa6dfa56151d757bb3078502db0c666f8d450e516485b5e73b907331f302d6d3
+package|scene_renderer.forward|standard_pbr|1|10|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-committed-spirv-v1|5a4f9ef53913a9523264c5317bf2d92e471ec1322d6a6e91d67fdac9b6795ab4
+package|scene_renderer.forward|standard_pbr|1|10|vertex|main|dxil|scene_renderer/scene.vs.dxil|dxc-1.8.0.4806|aa6dfa56151d757bb3078502db0c666f8d450e516485b5e73b907331f302d6d3
 resource|scene_renderer.forward|standard_pbr|vertex|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 push|scene_renderer.forward|standard_pbr|vertex|ModelPushConstant|vertex|0|64
 vertex|scene_renderer.forward|standard_pbr|vertex|POSITION|0|float3|0|72
@@ -19,8 +19,8 @@ vertex|scene_renderer.forward|standard_pbr|vertex|TEXCOORD0|2|float2|24|72
 vertex|scene_renderer.forward|standard_pbr|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|standard_pbr|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|standard_pbr|vertex|COLOR0|5|float4|56|72
-package|scene_renderer.forward|standard_pbr|1|8|fragment|main|spirv|scene_renderer/scene.frag.spv|glslang-15.2.0|88bd47c17f261775577e37c1bbf06e3f9328e83ec8fb2d102ba96393a2b82551
-package|scene_renderer.forward|standard_pbr|1|8|fragment|main|dxil|scene_renderer/scene.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|c83212315af08f521b6c5aae2b1778a84a05837626e74abad245215e1f9a81fa
+package|scene_renderer.forward|standard_pbr|1|10|fragment|main|spirv|scene_renderer/scene.frag.spv|glslang-15.2.0|2d1956cefc5d9f24fdfdece8b459a0e3f9dc9236a04d7d2d58d6060886033aaa
+package|scene_renderer.forward|standard_pbr|1|10|fragment|main|dxil|scene_renderer/scene.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|b292a591ee1eec2a740ded1a2c35be98ddca0e593b291150c20eb4a93542010b
 resource|scene_renderer.forward|standard_pbr|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|standard_pbr|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|standard_pbr|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -86,8 +86,8 @@ resource|render_overlay.editor_selection_outline|default|fragment|EditorOverlay|
 resource|render_overlay.editor_selection_outline|default|fragment|EditorOverlay|uSelectionDepth|1|combined_image_sampler|fragment
 resource|render_overlay.editor_selection_outline|default|fragment|EditorOverlay|uSelectionClass|2|combined_image_sampler|fragment
 push|render_overlay.editor_selection_outline|default|fragment|SelectionOutlinePushConstants|fragment|0|48
-package|scene_renderer.forward|shadowed|1|8|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-15.2.0|5a4f9ef53913a9523264c5317bf2d92e471ec1322d6a6e91d67fdac9b6795ab4
-package|scene_renderer.forward|shadowed|1|8|vertex|main|dxil|scene_renderer/scene_shadowed.vs.dxil|dxc-1.9.2602.24-5191-d355aa83|d324628d007569ec50ca52a022da4c07b63bfdcf02972fec55030a770995a1fe
+package|scene_renderer.forward|shadowed|1|10|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-15.2.0|5a4f9ef53913a9523264c5317bf2d92e471ec1322d6a6e91d67fdac9b6795ab4
+package|scene_renderer.forward|shadowed|1|10|vertex|main|dxil|scene_renderer/scene_shadowed.vs.dxil|dxc-1.9.2602.24-5191-d355aa83|d324628d007569ec50ca52a022da4c07b63bfdcf02972fec55030a770995a1fe
 resource|scene_renderer.forward|shadowed|vertex|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 push|scene_renderer.forward|shadowed|vertex|ModelPushConstant|vertex|0|64
 vertex|scene_renderer.forward|shadowed|vertex|POSITION|0|float3|0|72
@@ -96,8 +96,8 @@ vertex|scene_renderer.forward|shadowed|vertex|TEXCOORD0|2|float2|24|72
 vertex|scene_renderer.forward|shadowed|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|shadowed|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|shadowed|vertex|COLOR0|5|float4|56|72
-package|scene_renderer.forward|shadowed|1|8|fragment|main|spirv|scene_renderer/scene_shadowed.frag.spv|glslang-15.2.0|f073004bc58118472c317c53f65f8ca213f3174c4d9b6e3da2ecb7f9baa068d6
-package|scene_renderer.forward|shadowed|1|8|fragment|main|dxil|scene_renderer/scene_shadowed.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|4501d5100f0e8ab63b5aec6cd768ec94d32a2d890424b7a80cd87befb571e354
+package|scene_renderer.forward|shadowed|1|10|fragment|main|spirv|scene_renderer/scene_shadowed.frag.spv|glslang-15.2.0|b141ea70c6e40c25fe023e8d80664d757b42209a331b8f2e4d22e5dd28854976
+package|scene_renderer.forward|shadowed|1|10|fragment|main|dxil|scene_renderer/scene_shadowed.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|0f23d0781e94dbb73c45233bf4c805aadd26035669fb232b242e0d1414cec2cd
 resource|scene_renderer.forward|shadowed|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|shadowed|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|shadowed|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -127,8 +127,8 @@ package|scene_renderer.shadow_depth|default|1|0|fragment|main|spirv|scene_render
 package|scene_renderer.shadow_depth|default|1|0|fragment|main|dxil|scene_renderer/shadow_depth_mask.ps.dxil|dxc-1.8.0.4806-75a029d95|15d48bf34987fd51fe59a670e518fd274271e43f53cb7f947c35bc8a6f16bf10
 resource|scene_renderer.shadow_depth|default|fragment|Material|MaterialUniforms|0|uniform|fragment
 resource|scene_renderer.shadow_depth|default|fragment|Material|albedoTexture|1|combined_image_sampler|fragment
-package|scene_renderer.forward|indirect_debug|1|8|fragment|main|spirv|scene_renderer/scene_indirect_debug.frag.spv|glslang-15.2.0|63a3b32abfecf3f5ba4ad82d471381413371e24b1a23287457fc495a236a2f67
-package|scene_renderer.forward|indirect_debug|1|8|fragment|main|dxil|scene_renderer/scene_indirect_debug.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|c89f04ab6a989aac655fe5e4f9fc5bc1b6ad7b4ae3463b1d7636d5c621c9c990
+package|scene_renderer.forward|indirect_debug|1|10|fragment|main|spirv|scene_renderer/scene_indirect_debug.frag.spv|glslang-15.2.0|2d129adde1a81be2e696f6dc5aee4b8ee56e8cdcee54ca468ad97e6f17536fdc
+package|scene_renderer.forward|indirect_debug|1|10|fragment|main|dxil|scene_renderer/scene_indirect_debug.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|b94c18b5fc36983414de82cc2ae1df675dbcb64a6b9d42ff0ccbcb60540530c3
 resource|scene_renderer.forward|indirect_debug|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|indirect_debug|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|indirect_debug|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -145,8 +145,8 @@ resource|scene_renderer.forward|indirect_debug|fragment|Environment|environmentC
 resource|scene_renderer.forward|indirect_debug|fragment|Environment|irradianceCubemap|2|combined_image_sampler|fragment
 resource|scene_renderer.forward|indirect_debug|fragment|Environment|prefilterCubemap|3|combined_image_sampler|fragment
 resource|scene_renderer.forward|indirect_debug|fragment|Environment|brdfLutTexture|4|combined_image_sampler|fragment
-package|scene_renderer.forward|shadowed_indirect_debug|1|8|fragment|main|spirv|scene_renderer/scene_shadowed_indirect_debug.frag.spv|glslang-15.2.0|e6562f70671b6fbeaf9dd42c4a259b322749a5ad170fceaf034382bf2f44d1a1
-package|scene_renderer.forward|shadowed_indirect_debug|1|8|fragment|main|dxil|scene_renderer/scene_shadowed_indirect_debug.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|6cc7bef22ae2a952150b7fec1f6a743d4b1d6e0062ba120aa2cecf05f7971a04
+package|scene_renderer.forward|shadowed_indirect_debug|1|10|fragment|main|spirv|scene_renderer/scene_shadowed_indirect_debug.frag.spv|glslang-15.2.0|e2b1cd05b56ebc5bfd165b58c3ba66cb65e5a5be354246c418879565c9708765
+package|scene_renderer.forward|shadowed_indirect_debug|1|10|fragment|main|dxil|scene_renderer/scene_shadowed_indirect_debug.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|3c758541a0f11de2a9b20e557d205178a8cef3e6917dced28f0a44c3d59a701d
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -165,8 +165,8 @@ resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Environment|pre
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Environment|brdfLutTexture|4|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Shadow|ShadowUniforms|0|uniform|fragment
 resource|scene_renderer.forward|shadowed_indirect_debug|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
-package|scene_renderer.forward|local_reflections|1|8|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-committed-spirv-v1|5a4f9ef53913a9523264c5317bf2d92e471ec1322d6a6e91d67fdac9b6795ab4
-package|scene_renderer.forward|local_reflections|1|8|vertex|main|dxil|scene_renderer/scene.vs.dxil|dxc-1.8.0.4806|aa6dfa56151d757bb3078502db0c666f8d450e516485b5e73b907331f302d6d3
+package|scene_renderer.forward|local_reflections|1|10|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-committed-spirv-v1|5a4f9ef53913a9523264c5317bf2d92e471ec1322d6a6e91d67fdac9b6795ab4
+package|scene_renderer.forward|local_reflections|1|10|vertex|main|dxil|scene_renderer/scene.vs.dxil|dxc-1.8.0.4806|aa6dfa56151d757bb3078502db0c666f8d450e516485b5e73b907331f302d6d3
 resource|scene_renderer.forward|local_reflections|vertex|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 push|scene_renderer.forward|local_reflections|vertex|ModelPushConstant|vertex|0|64
 vertex|scene_renderer.forward|local_reflections|vertex|POSITION|0|float3|0|72
@@ -175,8 +175,8 @@ vertex|scene_renderer.forward|local_reflections|vertex|TEXCOORD0|2|float2|24|72
 vertex|scene_renderer.forward|local_reflections|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|local_reflections|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|local_reflections|vertex|COLOR0|5|float4|56|72
-package|scene_renderer.forward|local_reflections|1|8|fragment|main|spirv|scene_renderer/scene_local_reflections.frag.spv|glslang-15.2.0|5eb8bcfa2497244a3472e4d241d9ecfa42104e564578688ba7bb3e0a0ea89c59
-package|scene_renderer.forward|local_reflections|1|8|fragment|main|dxil|scene_renderer/scene_local_reflections.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|2018f9ffb7fd15299bb97c53dc9e5be31e3585c5db48d49eb8f90605250d7d5d
+package|scene_renderer.forward|local_reflections|1|10|fragment|main|spirv|scene_renderer/scene_local_reflections.frag.spv|glslang-15.2.0|11078634ad9f443822e382f51f651210499437f4b2cfcc7cee76e332d4a78b76
+package|scene_renderer.forward|local_reflections|1|10|fragment|main|dxil|scene_renderer/scene_local_reflections.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|d802d16c6932ff2dc1af06ca416ef86af4cc771eabab1ac484f7cda31c463011
 resource|scene_renderer.forward|local_reflections|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|local_reflections|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|local_reflections|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -201,8 +201,8 @@ resource|scene_renderer.forward|local_reflections|fragment|Environment|reflectio
 resource|scene_renderer.forward|local_reflections|fragment|Environment|reflectionProbe5|10|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
-package|scene_renderer.forward|shadowed_local_reflections|1|8|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-15.2.0|5a4f9ef53913a9523264c5317bf2d92e471ec1322d6a6e91d67fdac9b6795ab4
-package|scene_renderer.forward|shadowed_local_reflections|1|8|vertex|main|dxil|scene_renderer/scene_shadowed.vs.dxil|dxc-1.9.2602.24-5191-d355aa83|d324628d007569ec50ca52a022da4c07b63bfdcf02972fec55030a770995a1fe
+package|scene_renderer.forward|shadowed_local_reflections|1|10|vertex|main|spirv|scene_renderer/scene.vert.spv|glslang-15.2.0|5a4f9ef53913a9523264c5317bf2d92e471ec1322d6a6e91d67fdac9b6795ab4
+package|scene_renderer.forward|shadowed_local_reflections|1|10|vertex|main|dxil|scene_renderer/scene_shadowed.vs.dxil|dxc-1.9.2602.24-5191-d355aa83|d324628d007569ec50ca52a022da4c07b63bfdcf02972fec55030a770995a1fe
 resource|scene_renderer.forward|shadowed_local_reflections|vertex|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 push|scene_renderer.forward|shadowed_local_reflections|vertex|ModelPushConstant|vertex|0|64
 vertex|scene_renderer.forward|shadowed_local_reflections|vertex|POSITION|0|float3|0|72
@@ -211,8 +211,8 @@ vertex|scene_renderer.forward|shadowed_local_reflections|vertex|TEXCOORD0|2|floa
 vertex|scene_renderer.forward|shadowed_local_reflections|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|shadowed_local_reflections|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|shadowed_local_reflections|vertex|COLOR0|5|float4|56|72
-package|scene_renderer.forward|shadowed_local_reflections|1|8|fragment|main|spirv|scene_renderer/scene_shadowed_local_reflections.frag.spv|glslang-15.2.0|8a0133c2dc91141a2fbe2e46c671cb8a5992fb07d06a76e1479337c182746dee
-package|scene_renderer.forward|shadowed_local_reflections|1|8|fragment|main|dxil|scene_renderer/scene_shadowed_local_reflections.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|3434b1f02271dfc775ead664d62f032876bbf3f7abf03a5b5a00d8dbb25fcdaa
+package|scene_renderer.forward|shadowed_local_reflections|1|10|fragment|main|spirv|scene_renderer/scene_shadowed_local_reflections.frag.spv|glslang-15.2.0|6535d68caad9131571ec1be11d9f21c65a03763ec575ac3555718902cea83b8b
+package|scene_renderer.forward|shadowed_local_reflections|1|10|fragment|main|dxil|scene_renderer/scene_shadowed_local_reflections.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|36f31391c295c18fe12997fe928eb26374360bd23656484e614833239e1d98ac
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -239,8 +239,8 @@ resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|reflectionProbe5|10|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
-package|scene_renderer.forward|local_reflections_indirect_debug|1|8|fragment|main|spirv|scene_renderer/scene_local_reflections_indirect_debug.frag.spv|glslang-15.2.0|f9df58af3adc84909fdf57847e476dc1e2452a3cc7f8a75b8cd6d2e1ff41c5b8
-package|scene_renderer.forward|local_reflections_indirect_debug|1|8|fragment|main|dxil|scene_renderer/scene_local_reflections_indirect_debug.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|d2fe653f41daffc5a0e13e0aae4270b354cae2d80e4710516084b5eda112f30d
+package|scene_renderer.forward|local_reflections_indirect_debug|1|10|fragment|main|spirv|scene_renderer/scene_local_reflections_indirect_debug.frag.spv|glslang-15.2.0|4f2122e157eb046e60f65998917d66300519c05798f278052eb6aec93665248e
+package|scene_renderer.forward|local_reflections_indirect_debug|1|10|fragment|main|dxil|scene_renderer/scene_local_reflections_indirect_debug.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|c0d083ec72649414fa271b50eb5ac453e4ce1431a6485c3cdded1e0227646a71
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -265,8 +265,8 @@ resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Enviro
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Environment|reflectionProbe5|10|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_indirect_debug|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
-package|scene_renderer.forward|shadowed_local_reflections_indirect_debug|1|8|fragment|main|spirv|scene_renderer/scene_shadowed_local_reflections_indirect_debug.frag.spv|glslang-15.2.0|f0d86b2194647672cbfd09795d520d6cca9436421d6d64a8292c0fd5396bb4e5
-package|scene_renderer.forward|shadowed_local_reflections_indirect_debug|1|8|fragment|main|dxil|scene_renderer/scene_shadowed_local_reflections_indirect_debug.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|73f84393f9f78a9d97f455dfd5366a2bbc56d74da6da65d6c8fe86f64895e41d
+package|scene_renderer.forward|shadowed_local_reflections_indirect_debug|1|10|fragment|main|spirv|scene_renderer/scene_shadowed_local_reflections_indirect_debug.frag.spv|glslang-15.2.0|99ea2d89a60ddb437d8e46ae4abb2687cb90545c68eada86245ca0d19a6f442a
+package|scene_renderer.forward|shadowed_local_reflections_indirect_debug|1|10|fragment|main|dxil|scene_renderer/scene_shadowed_local_reflections_indirect_debug.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|e29789a68708ec88d422f90192440ae698c8c6c10b47c3fac85d0641d420fd63
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -317,13 +317,13 @@ resource|render_runtime.reflection_cube_encode|default|compute|Frame|OutputBlock
 resource|render_runtime.reflection_cube_encode|default|compute|Frame|SrcTexture|1|combined_image_sampler|compute
 push|render_runtime.reflection_cube_encode|default|compute|parameters|compute|0|24
 
-package|scene_renderer.irradiance_probe_preview|default|1|0|vertex|main|spirv|scene_renderer/irradiance_probe_preview.vert.spv|glslang-15.2.0|6599aabc939e75ff5f2482bff564cd06b43f6613bf93054eb20e86053bca8038
-package|scene_renderer.irradiance_probe_preview|default|1|0|vertex|main|dxil|scene_renderer/irradiance_probe_preview.vs.dxil|dxc-1.9.2602.24-5191-d355aa83|c5506e240a8572bbc96d6ed64ee222c8aee8d0f193b9c30439f92c9406e4433b
+package|scene_renderer.irradiance_probe_preview|default|1|1|vertex|main|spirv|scene_renderer/irradiance_probe_preview.vert.spv|glslang-15.2.0|59b22f63cdfc2ccb2f509c21ec475bec127b6c07e5b2afe53bb33b2f7f5081ea
+package|scene_renderer.irradiance_probe_preview|default|1|1|vertex|main|dxil|scene_renderer/irradiance_probe_preview.vs.dxil|dxc-1.9.2602.24-5191-d355aa83|171910ca8b441cce3744c17b11a3afd9325274c656f9665fff07e9546e13cccb
 resource|scene_renderer.irradiance_probe_preview|default|vertex|Frame|SceneFrameUniforms|0|uniform|vertex
 resource|scene_renderer.irradiance_probe_preview|default|vertex|Frame|IrradianceVolumeUniforms|1|uniform|vertex
 resource|scene_renderer.irradiance_probe_preview|default|vertex|Frame|irradianceProbeData|4|combined_image_sampler|vertex
-package|scene_renderer.irradiance_probe_preview|default|1|0|fragment|main|spirv|scene_renderer/irradiance_probe_preview.frag.spv|glslang-15.2.0|f5d9d6dbdcbd2a9b1afefdcf0a045b90194caa3255da94012608a9ece1852e97
-package|scene_renderer.irradiance_probe_preview|default|1|0|fragment|main|dxil|scene_renderer/irradiance_probe_preview.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|95c28583905bb0ab872906fc293b43eecdfa5b7ee56174d4622397d9d094f151
+package|scene_renderer.irradiance_probe_preview|default|1|1|fragment|main|spirv|scene_renderer/irradiance_probe_preview.frag.spv|glslang-15.2.0|d6e3988d7b5b34e7bd7a548a77605a174e1ec516cd91300adf7aab40efa49cc7
+package|scene_renderer.irradiance_probe_preview|default|1|1|fragment|main|dxil|scene_renderer/irradiance_probe_preview.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|ae23e8a2d7a946eb0abd61cf903fc49dbad7b10df6c2afc73beef593f17f4142
 resource|scene_renderer.irradiance_probe_preview|default|fragment|Frame|SceneFrameUniforms|0|uniform|fragment
 resource|scene_renderer.irradiance_probe_preview|default|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.irradiance_probe_preview|default|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -334,8 +334,8 @@ package|render_overlay.box_outline|default|1|0|fragment|main|spirv|overlays/box_
 package|render_overlay.box_outline|default|1|0|fragment|main|dxil|overlays/box_outline.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|44e1d6eef76393e27510428149035e528b52358c263b1cbbf18d5baba860b3fc
 push|render_overlay.box_outline|default|fragment|BoxOutlinePushConstants|vertex+fragment|0|128
 
-package|render_runtime.lighting_bake|default|1|1|compute|main|spirv|render_runtime/lighting_bake.comp.spv|dxc.1.9.2602.24.d355aa836|555e870bdac23363b6d10e27144b3a9b45c2c9a51aa70319e7f64ae48f84c463
-package|render_runtime.lighting_bake|default|1|1|compute|main|dxil|render_runtime/lighting_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|182467d1302899f345190aaa3f2f2f77ae085027b7d4b70d4b330fb46fd23a4c
+package|render_runtime.lighting_bake|default|1|3|compute|main|spirv|render_runtime/lighting_bake.comp.spv|dxc.1.9.2602.24.d355aa836|5b1f6df5444c7c241530ea9bd5b4cae2c2765e48e2ede01b3e4b66cc1acc57d1
+package|render_runtime.lighting_bake|default|1|3|compute|main|dxil|render_runtime/lighting_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|8f3387b127d635f14402f236aed0a952a021423f58f0f2357d571e5db319bbd1
 resource|render_runtime.lighting_bake|default|compute|Frame|work|0|storage_buffer|compute
 resource|render_runtime.lighting_bake|default|compute|Frame|face0|1|combined_image_sampler|compute
 resource|render_runtime.lighting_bake|default|compute|Frame|face1|2|combined_image_sampler|compute

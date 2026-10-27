@@ -244,7 +244,7 @@
   自动选中并按 Frame Selected 取景；名称沿用 `.001` 去重，默认 Scale=(10,4,10) m，Probe Spacing=2 m。
   创建与 Fit 都使用现有场景命令/Undo，不新增持久格式。
 - Transform 决定世界轴对齐盒；世界位置和各列长度分别确定中心与边长，父级和负缩放生效。
-  旋转不改变盒的轴向。Probe Spacing 范围为 0.25–8 m，数量采用格子中心规则，上限 32,768。
+  旋转不改变盒的轴向。Probe Spacing 范围为 0.25–8 m，每轴请求间距为 Probe Spacing × Spacing Scale，数量采用格子中心规则，每体积上限 32,768。
 - Inspector 段顺序与 Reflection Probe 一致：`Irradiance Volume` 在前，`Transform` 在后。
   bake-owned 资产引用不显示为作者字段。只消费现有行/NumberField/Button/只读文字 recipe，
   标签和值之间使用贯穿内容区的连续分割线。体积段顺序为：
@@ -252,16 +252,18 @@
      `Not saved`、`Baked`；活动追加 ` · Queued`、` · Baking 640/1,050`、` · Saving`、
      ` · Cancelled` 或 ` · Failed`。这里不显示 Preview、Final 或 Bounce。
   2. `Probe Spacing`：现有米制 NumberField，默认 2，范围 0.25–8。
-  3. `Probes`：主文字为 `1,050`，Muted 辅文为 `  15 × 7 × 10`；不显示等式。
+  3. `Spacing Scale`：无单位 XYZ 行，默认 (1,1,1)，每轴必须为有限正数。
+     用它沿薄夹层的窄轴加密，避免全局或无关轴同时加密；旧场景缺字段时默认 (1,1,1)。
+  4. `Probes`：主文字为 `1,050`，Muted 辅文为 `  15 × 7 × 10`；不显示等式。
      超限时标签和值都为 Error 色，值为 `40,000 · Limit 32,768`。
-  4. `Invalid Probes`：始终显示。已有结果时为 `79` 加 Muted `  7.5%`；比例使用该烘焙结果的
+  5. `Invalid Probes`：始终显示。已有结果时为 `79` 加 Muted `  7.5%`；比例使用该烘焙结果的
      探针总数，不使用已编辑的新网格。无效数为零显示 `0`，无结果显示 Muted `—`。
-  5. `Bounds`：值列左对齐、自身宽度的 Secondary 按钮 `Fit to Scene`，将位置/缩放设为当前
+  6. `Bounds`：值列左对齐、自身宽度的 Secondary 按钮 `Fit to Scene`，将位置/缩放设为当前
      可渲染物的世界 AABB 每侧外扩一个当前 Probe Spacing，进入一次 Undo；不撑满行，不占用标签列。
      后续改变 Spacing 不自动重新外扩；没有可渲染物时保持现有行为。
      手动框选时，朝外的表面与 Bounds 之间至少留一个 Probe Spacing，否则这些表面会从室内探针插值；
      贴合密闭室内的体积可以不留。
-  6. 有旋转时在段末显示无标签 Warning 行：`EditorWarning` 图标加
+  7. 有旋转时在段末显示无标签 Warning 行：`EditorWarning` 图标加
      `Rotation ignored. The volume is always axis-aligned.`。复用并扩展现有 Warning 文字行。
 - Hierarchy、Inspector 身份标题、视口实体图标、Asset Browser 的 Baked Irradiance 结果使用
   `EditorIrradianceVolume`，源文件为 `icon-editor-irradiance-volume-48-filled.svg`。
@@ -284,7 +286,7 @@
   空闲显示聚合后的最差状态 `Lighting: Not baked` / `Lighting: Out of date` / `Lighting: Not saved`，
   全部 Baked 后隐藏。所有数量带千位分隔符。
 - Auto Bake 默认关闭；开启后在手势结束时排队，不因选择、相机或 Clear Baked 重烘。
-  多体积禁用原因固定为 `Only one irradiance volume is supported: <name>, <name>`。
+  全局与局部体积一起烘焙，最多 32 个；保存、关联、过期标记与 Clear Baked 作用于完整集合。
   Clear Baked 以一次撤销操作清除两类结果引用与内存预览，不删除资产；状态回到 `Not baked`，
   Invalid Probes 为 `—`。保存并重新打开场景会重新采用已关联结果。
 - 烘焙资产按 recipe 的真实 kind、来源 Scene 与实体身份显示为 **Baked Irradiance**，使用实体名称，
@@ -297,3 +299,13 @@ Grid、Icons、Reflection Probes、Irradiance Volumes、Bounds 均为每视口�
 Grid 默认开，控制解析网格；Bounds 默认关，仅为选中且未隐藏的 MeshRenderer 各画一个世界轴对齐包围盒，
 不合并子级、不改变探针外框/内框。Bounds 用 TextPrimary、与探针框相同的线宽，Canvas 最上层无深度遮挡。
 Play 输出无网格和 Bounds；Profiler 中 Grid/Reflection Probes 控制 slot 0，Icons/Bounds 禁用并提示 `Not available in Profiler`。
+
+### 全局覆盖与局部细节
+
+保留覆盖全场景的原全局体积，在薄墙/空气夹层附近增加较小的精细体积。
+重叠处按实际单元体积从小到大选，平局按稳定 SceneEntityId；对象命名、选择和遍历顺序不改变结果。
+局部 Bounds 应把接收表面包含在内，并将切换边界放到墙内或光照相容的区域，不能恰好贴着重建表面；
+不在明暗两侧之间淡入混光。`Fit to Scene` 仍为全景包围操作，局部范围由 Transform 手动配置。
+局部 `Not baked` 时仍可使用已就绪的全局来源；局部结果就绪后，即使有效值为黑或邻域无支持也不回退全局。
+`Invalid Probes` 报告几何内部探针数量；它不代表每个接收点都有足够支持。
+每个体积继续保存独立 v3 资源，不要求旧单体积工程迁移文件格式。

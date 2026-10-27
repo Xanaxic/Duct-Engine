@@ -516,14 +516,17 @@ TEST(FrozenLightingScene, IrradianceGridIsFrozenWithoutAuthorBakedFeedback) {
     ASSERT_TRUE(author.SetTransform(entity, {.position = {3, 2, 1}, .scale = {4, 2, 6}}).IsOk());
     auto frozen = FrozenLightingScene::Freeze(author, assets, resources);
     ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
-    ASSERT_TRUE(frozen.Unwrap()->Irradiance());
-    EXPECT_EQ(frozen.Unwrap()->Irradiance()->entity, *author.GetSceneId(entity));
-    EXPECT_EQ(frozen.Unwrap()->Irradiance()->grid.counts, (std::array<std::uint32_t, 3>{2, 1, 3}));
+    ASSERT_EQ(frozen.Unwrap()->IrradianceVolumes().size(), 1);
+    EXPECT_EQ(frozen.Unwrap()->IrradianceVolumes()[0].entity, *author.GetSceneId(entity));
+    EXPECT_EQ(frozen.Unwrap()->IrradianceVolumes()[0].grid.counts,
+              (std::array<std::uint32_t, 3>{2, 1, 3}));
     EXPECT_FALSE(
         frozen.Unwrap()->Scene().GetWorld().HasEntitiesWith<const scene::IrradianceVolume>());
     EXPECT_EQ(volume.irradiance.assetId, (core::AssetId{0x4512, 1}));
     ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(author.CreateEntity().Unwrap()).IsOk());
-    EXPECT_TRUE(FrozenLightingScene::Freeze(author, assets, resources).IsErr());
+    auto collection = FrozenLightingScene::Freeze(author, assets, resources);
+    ASSERT_TRUE(collection.IsOk()) << FormatError(collection.GetError());
+    EXPECT_EQ(collection.Unwrap()->IrradianceVolumes().size(), 2);
 }
 
 TEST(LightingBakeInputs, PhysicalInputsSeparateReflectionEditsAndAdoptedIrradiance) {
@@ -580,6 +583,16 @@ TEST(LightingBakeInputs, PhysicalInputsSeparateReflectionEditsAndAdoptedIrradian
                     .RegisterAsset({31, 1}, "/published/mesh",
                                    resource::Traits<resource::MeshResource>::GetTypeHash())
                     .IsOk());
+    expectBothChanged(before);
+    before = inputs();
+    const auto local = author.CreateEntity().Unwrap();
+    auto& detail = world.AddComponent<scene::IrradianceVolume>(local).Unwrap().get();
+    expectBothChanged(before);
+    before = inputs();
+    detail.spacingScale.y = .2F;
+    expectBothChanged(before);
+    before = inputs();
+    ASSERT_TRUE(author.SetTransform(local, {.position = {.1F, 0, 0}}).IsOk());
     expectBothChanged(before);
     mesh.visible = false;
     const auto hidden = inputs();
@@ -1245,6 +1258,44 @@ TEST_F(LightingClear, RegisteredCommandReportsNoResultsAndActiveBakeReasons) {
     domain.Lighting()->Cancel();
     EXPECT_EQ(ClearAvailability().reason, "No baked lighting in this scene");
 }
+TEST_F(LightingClear, ReopenedLinkedVolumesStayBakedWithoutAnotherBake) {
+    ASSERT_TRUE(resources.vfs.Mount({.virtualRoot = "/lighting", .physicalRoot = directory->Path()})
+                    .IsOk());
+    std::array<core::SceneEntityId, 2> ids;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        const auto entity = scene.CreateEntity().Unwrap();
+        ids[i] = *scene.GetSceneId(entity);
+        const float x = 3.0F * static_cast<float>(i);
+        ASSERT_TRUE(scene.SetTransform(entity, {.position = {x, 0, 0}, .scale = {2, 2, 2}}).IsOk());
+        auto data = tests::MakeUniformIrradianceVolume(
+            ids[i], resource::MakeIrradianceGrid({{x - 1, -1, -1}, {x + 1, 1, 1}}, 2).Unwrap());
+        const auto path = "/lighting/reopen/" + std::to_string(i);
+        const core::AssetId asset{0x4512, i + 201};
+        const auto bytes = resource::WriteIrradianceVolumeToBytes(
+            resource::IrradianceVolumeResource{std::move(data)});
+        ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(directory->Subpath("reopen/" + std::to_string(i)),
+                                              bytes.Unwrap())
+                        .IsOk());
+        ASSERT_TRUE(
+            resources.assets
+                .RegisterAsset(asset, path,
+                               resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
+                .IsOk());
+        world.AddComponent<scene::IrradianceVolume>(entity).Unwrap().get().irradiance.assetId =
+            asset;
+    }
+    // Use the actual save/load and active-document replacement, not a copied Ref or preview.
+    ASSERT_NO_FATAL_FAILURE(OpenProjectScene());
+    domain.DocumentController().AcquireSceneResources(scene);
+    for (unsigned frame = 0; frame < 3; ++frame) {
+        SCOPED_TRACE(frame);
+        domain.AdvanceLighting();
+        for (const auto id : ids)
+            EXPECT_EQ(domain.Lighting()->VolumeState(id).validity, LightingProbeValidity::Baked);
+    }
+}
+
 TEST_F(LightingClear, IrradianceInspectorCountsInvalidProbeDataAndClearRestoresNotBaked) {
     const auto entity = scene.CreateEntity().Unwrap();
     const auto id = *scene.GetSceneId(entity);
@@ -1281,7 +1332,15 @@ TEST_F(LightingClear, IrradianceInspectorCountsInvalidProbeDataAndClearRestoresN
     EXPECT_EQ(bake.VolumeText(id), "Not baked");
 }
 
-TEST_F(LightingClear, IrradianceOnlyAdmissionNamesConflictsAndClearsBothKindsInOneUndo) {
+TEST_F(LightingClear, SavedGlobalAndLocalVolumesAreAdmittedAsOneBake) {
+    const auto a = scene.CreateEntity().Unwrap(), b = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(a).IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(b).IsOk());
+    ASSERT_NO_FATAL_FAILURE(OpenProjectScene());
+    EXPECT_TRUE(domain.BakeAvailability().executable) << domain.BakeAvailability().reason;
+}
+
+TEST_F(LightingClear, IrradianceVolumesAdmitTogetherAndClearBothKindsInOneUndo) {
     const auto volumeEntity = scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.SetName(volumeEntity, "Hall volume").IsOk());
     ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(volumeEntity).IsOk());
@@ -1293,16 +1352,14 @@ TEST_F(LightingClear, IrradianceOnlyAdmissionNamesConflictsAndClearsBothKindsInO
     ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(second).IsOk());
     const auto conflict = domain.BakeAvailability();
     EXPECT_FALSE(conflict.executable);
-    EXPECT_NE(conflict.reason.find("Hall volume"), std::string::npos);
-    EXPECT_NE(conflict.reason.find("Side volume"), std::string::npos);
+    EXPECT_EQ(conflict.reason, "Save the scene first");
     const std::array descriptions{
         CommandMenuDescription{"Bake", "duct.command.scene.lighting.bake"}};
     auto menu = BuildCommandMenu(descriptions, domain.Commands(), domain.Bindings(), {});
     ASSERT_TRUE(menu.IsOk());
     auto movedMenu = std::move(menu).Unwrap();
     ASSERT_EQ(movedMenu.items.size(), 1U);
-    EXPECT_NE(movedMenu.items[0].disabledReason.find("Hall volume"), std::string::npos);
-    EXPECT_NE(movedMenu.items[0].disabledReason.find("Side volume"), std::string::npos);
+    EXPECT_EQ(movedMenu.items[0].disabledReason, "Save the scene first");
     ASSERT_TRUE(world.RemoveComponent<scene::IrradianceVolume>(second).IsOk());
     ASSERT_TRUE(scene.SetTransform(volumeEntity, {.scale = {100, 100, 100}}).IsOk());
     domain.AdvanceLighting();

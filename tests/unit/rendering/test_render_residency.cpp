@@ -10,6 +10,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <algorithm>
@@ -783,6 +784,61 @@ TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterA
     EXPECT_EQ(record.prefilterCubemap.mipReadiness.size(), environment.GetPrefilterMipLevels());
     EXPECT_EQ(record.maxPrefilterLod, environment.GetMaxPrefilterLod());
     EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 1U);
+}
+
+TEST(RenderResidencyManager, IrradianceCollectionRollsBackReusesAndReleasesAsOneOwner) {
+    using namespace duct;
+    ResidencyHarness harness;
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    const auto grid = resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 1).Unwrap();
+    const auto a =
+        resources
+            .RegisterLoaded("/gi/global",
+                            resource::IrradianceVolumeResource{
+                                tests::MakeUniformIrradianceVolume({11, 1}, grid, {4, 4, 4})})
+            .Unwrap();
+    const auto b = resources
+                       .RegisterLoaded("/gi/local",
+                                       resource::IrradianceVolumeResource{
+                                           tests::MakeUniformIrradianceVolume({11, 2}, grid)})
+                       .Unwrap();
+    const std::array inputs{
+        render_residency::IrradianceVolumeInput{a, resources.Get(a).Unwrap().get()},
+        render_residency::IrradianceVolumeInput{b, resources.Get(b).Unwrap().get()}};
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        auto opened = harness.manager->BeginUploadTransaction();
+        ASSERT_TRUE(opened.IsOk());
+        auto transaction = std::move(opened).Unwrap();
+        auto queued = harness.manager->GetOrUploadIrradianceVolumes(inputs, &transaction);
+        ASSERT_TRUE(queued.IsOk());
+        const auto texture = queued.Unwrap().get().irradiance.texture;
+        ASSERT_EQ(queued.Unwrap().get().layout.regions.size(), 2);
+        EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 0);
+        ASSERT_TRUE(harness.manager->AbortUploadTransaction(transaction).IsOk());
+        EXPECT_TRUE(harness.device.GetTextureDestroyed(texture.index));
+        EXPECT_EQ(harness.manager->Metrics().current.residentBytes, 0);
+    }
+    auto published = harness.manager->GetOrUploadIrradianceVolumes(inputs);
+    ASSERT_TRUE(published.IsOk());
+    const auto texture = published.Unwrap().get().irradiance.texture;
+    const auto bytes = harness.manager->Metrics().current.residentBytes;
+    const auto creates = harness.device.GetTextureCreateCount();
+    ASSERT_GT(bytes, 0);
+    for (int frame = 0; frame < 4; ++frame) {
+        auto reused = harness.manager->GetOrUploadIrradianceVolumes(inputs);
+        ASSERT_TRUE(reused.IsOk());
+        EXPECT_EQ(reused.Unwrap().get().irradiance.texture, texture);
+        EXPECT_EQ(harness.device.GetTextureCreateCount(), creates);
+        EXPECT_EQ(harness.manager->Metrics().current.residentBytes, bytes);
+    }
+    ASSERT_TRUE(resources.Unload(b).IsOk());
+    EXPECT_EQ(harness.manager->ReleaseUnloadedResources(resources), 1);
+    EXPECT_TRUE(resources.IsValid(a));
+    EXPECT_TRUE(harness.device.GetTextureDestroyed(texture.index));
+    EXPECT_EQ(harness.manager->Metrics().current.residentBytes, 0);
+    harness.manager->Shutdown();
+    EXPECT_EQ(harness.manager->Metrics().current.residentBytes, 0);
 }
 
 TEST(RenderResidencyEviction, WarningEvictsOldestUnusedTextureFirst) {

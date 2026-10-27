@@ -494,6 +494,9 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
     const auto entity = namedScene.CreateEntity().Unwrap();
     probeId = *namedScene.GetSceneId(entity);
     ASSERT_TRUE(namedScene.SetName(entity, "Hall volume").IsOk());
+    const auto detailEntity = namedScene.CreateEntity().Unwrap();
+    const auto detailId = *namedScene.GetSceneId(detailEntity);
+    ASSERT_TRUE(namedScene.SetName(detailEntity, "Detail volume").IsOk());
     ASSERT_TRUE(
         io::WriteBinaryFileAtomic(scenePath, nameSerializer.Save(namedScene).Unwrap()).IsOk());
     ASSERT_TRUE(assets.Refresh().IsOk());
@@ -504,30 +507,39 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
     gi.sourceScene = sourceScene;
     gi.sourceSceneRevision = "captured-inputs";
     const auto data = std::make_shared<const resource::IrradianceVolumeContent>(std::move(gi));
+    auto fine = tests::MakeUniformIrradianceVolume(
+        detailId,
+        resource::MakeIrradianceGrid({{-.5F, -.5F, -.5F}, {.5F, .5F, .5F}}, .5F).Unwrap());
+    fine.sourceScene = sourceScene;
+    fine.sourceSceneRevision = "captured-inputs";
+    const auto detail = std::make_shared<const resource::IrradianceVolumeContent>(std::move(fine));
     const std::array ids{probeId};
+    const std::array volumeIds{probeId, detailId};
     auto reflection = assets.PrepareLightingBakeTargets(sourceScene, ids);
-    auto volume = assets.PrepareLightingBakeTargets(sourceScene, ids,
+    auto volume = assets.PrepareLightingBakeTargets(sourceScene, volumeIds,
                                                     resource::asset_kind_ids::kIrradianceVolume);
     ASSERT_TRUE(reflection.IsOk());
     ASSERT_TRUE(volume.IsOk());
     EXPECT_NE(reflection.Unwrap()[0].assetId, volume.Unwrap()[0].assetId);
     reflection.Unwrap()[0].inputRevision = "reflection-stage-inputs";
-    volume.Unwrap()[0].inputRevision = "irradiance-stage-inputs";
-    const std::vector targets{reflection.Unwrap()[0], volume.Unwrap()[0]};
+    for (auto& target : volume.Unwrap())
+        target.inputRevision = "irradiance-stage-inputs";
+    const std::vector targets{reflection.Unwrap()[0], volume.Unwrap()[0], volume.Unwrap()[1]};
     // Cancellation is checked by the same transaction before any recipe/sidecar/blob commit.
     const std::atomic_bool cancelled{true};
     const auto stopped = asset_database::PublishLightingBake(
         project.projectRoot, project.contentRoot, targets, std::array{Data(sourceScene).Unwrap()},
-        4, {}, cancelled, {}, data);
+        4, {}, cancelled, {}, std::array{data, detail});
     EXPECT_TRUE(stopped.IsErr());
     for (const auto& target : targets)
         EXPECT_FALSE(std::filesystem::exists(project.projectRoot / target.sourcePath));
-    auto receipt = assets.PublishLightingBake(targets, {Data(sourceScene).Unwrap()}, 4, {}, data);
+    auto receipt =
+        assets.PublishLightingBake(targets, {Data(sourceScene).Unwrap()}, 4, {}, {data, detail});
     ASSERT_TRUE(receipt.IsOk()) << FormatError(receipt.GetError());
     EXPECT_FALSE(receipt.Unwrap()->terminal);
     Complete();
     EXPECT_EQ(receipt.Unwrap()->catalogState, AssetCatalogState::Published);
-    ASSERT_EQ(receipt.Unwrap()->artifacts.size(), 2U);
+    ASSERT_EQ(receipt.Unwrap()->artifacts.size(), 3U);
     const auto browser = AssetBrowserCatalog::FromCatalog(assets.Snapshot()->catalog, project.id,
                                                           assets.Snapshot()->sessionEpoch,
                                                           assets.Snapshot()->bakedLighting);
@@ -541,7 +553,8 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
         EXPECT_EQ(row->type, irradiance ? "Baked Irradiance" : "Baked Reflection");
         EXPECT_EQ(row->icon, irradiance ? ui_theme::EditorIconRole::EditorIrradianceVolume
                                         : ui_theme::EditorIconRole::EditorReflectionProbe);
-        EXPECT_TRUE(row->label.starts_with("Hall volume"));
+        EXPECT_TRUE(
+            row->label.starts_with(target.entity == detailId ? "Detail volume" : "Hall volume"));
     }
     for (const auto& target : targets) {
         EXPECT_TRUE(registry.IsRegistered(target.assetId));
@@ -553,31 +566,36 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
         EXPECT_EQ(record->artifact->kind, target.kind);
         EXPECT_EQ(record->inputState, asset_database::AssetInputState::Current);
     }
-    auto repeated = assets.PrepareLightingBakeTargets(sourceScene, ids,
+    auto repeated = assets.PrepareLightingBakeTargets(sourceScene, volumeIds,
                                                       resource::asset_kind_ids::kIrradianceVolume);
     ASSERT_TRUE(repeated.IsOk()) << FormatError(repeated.GetError());
     EXPECT_EQ(repeated.Unwrap()[0].assetId, volume.Unwrap()[0].assetId);
     EXPECT_EQ(repeated.Unwrap()[0].inputRevision, "irradiance-stage-inputs");
     const auto recipes = assets.ReadLightingBakeTargets(sourceScene);
     ASSERT_TRUE(recipes.IsOk());
-    ASSERT_EQ(recipes.Unwrap().size(), 2U);
+    ASSERT_EQ(recipes.Unwrap().size(), 3U);
     const auto reflectionRecipe =
         std::ranges::find(recipes.Unwrap(), resource::asset_kind_ids::kReflectionProbe,
                           &asset_database::LightingBakeTarget::kind);
     ASSERT_NE(reflectionRecipe, recipes.Unwrap().end());
     EXPECT_EQ(reflectionRecipe->inputRevision, "reflection-stage-inputs");
-    const auto giArtifact = std::ranges::find(
-        receipt.Unwrap()->artifacts, volume.Unwrap()[0].assetId, &resource::ManifestEntry::assetId);
-    ASSERT_NE(giArtifact, receipt.Unwrap()->artifacts.end());
-    const auto bytes = vfs.ReadBinary(registry.GetPath(giArtifact->assetId).Unwrap());
-    ASSERT_TRUE(bytes.IsOk());
-    const auto decoded =
-        resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes.Unwrap());
-    ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
-    EXPECT_EQ(decoded.Unwrap().GetDesc().irradiance, data->description.irradiance);
-    EXPECT_EQ(decoded.Unwrap().GetDesc().geometry, data->description.geometry);
-    EXPECT_EQ(decoded.Unwrap().GetDesc().probeData, data->description.probeData);
-    // Both recipes participate in source reference checks, rather than being ignored as leaves.
+    for (const auto& expected : {data, detail}) {
+        const auto target = std::ranges::find(volume.Unwrap(), expected->description.volumeId,
+                                              &asset_database::LightingBakeTarget::entity);
+        ASSERT_NE(target, volume.Unwrap().end());
+        const auto giArtifact = std::ranges::find(receipt.Unwrap()->artifacts, target->assetId,
+                                                  &resource::ManifestEntry::assetId);
+        ASSERT_NE(giArtifact, receipt.Unwrap()->artifacts.end());
+        const auto bytes = vfs.ReadBinary(registry.GetPath(giArtifact->assetId).Unwrap());
+        ASSERT_TRUE(bytes.IsOk());
+        const auto decoded =
+            resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes.Unwrap());
+        ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
+        EXPECT_EQ(decoded.Unwrap().GetDesc().irradiance, expected->description.irradiance);
+        EXPECT_EQ(decoded.Unwrap().GetDesc().geometry, expected->description.geometry);
+        EXPECT_EQ(decoded.Unwrap().GetDesc().probeData, expected->description.probeData);
+    }
+    // All recipes participate in source reference checks, rather than being ignored as leaves.
     core::TypeRegistry types;
     ecs::World world;
     scene::World empty(world);
@@ -588,6 +606,35 @@ TEST_F(ReflectionPublicationTest, IrradianceAndReflectionShareAtomicWriteAndCata
     Complete();
     ASSERT_TRUE(assets.RenameFolder("Unrelated", "Renamed").IsOk());
     Complete();
+}
+
+TEST_F(ReflectionPublicationTest, LongRecipePublicationReloadsWithoutChangingItsAssetIdentity) {
+    const auto folder = project.contentRoot / "Room_Lighting";
+    const std::string extension = ".ductbake";
+    ASSERT_LT(folder.native().size() + extension.size() + 1, 265U);
+    const auto recipe =
+        folder /
+        (std::string(265 - folder.native().size() - extension.size() - 1, 'r') + extension);
+    const auto target = asset_database::PrepareLightingBakeTarget(
+        project.projectRoot, project.contentRoot, recipe, sourceScene, probeId);
+    ASSERT_TRUE(target.IsOk()) << FormatError(target.GetError());
+    const auto receipt =
+        assets.PublishLightingBake({target.Unwrap()}, {Data(sourceScene).Unwrap()}, 4);
+    ASSERT_TRUE(receipt.IsOk()) << FormatError(receipt.GetError());
+    Complete();
+    EXPECT_EQ(receipt.Unwrap()->catalogState, AssetCatalogState::Published);
+    EXPECT_TRUE(registry.IsRegistered(target.Unwrap().assetId));
+
+    assets.Close();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    const auto recipes = assets.ReadLightingBakeTargets(sourceScene);
+    ASSERT_TRUE(recipes.IsOk()) << FormatError(recipes.GetError());
+    ASSERT_EQ(recipes.Unwrap().size(), 1U);
+    EXPECT_EQ(recipes.Unwrap().front().sourcePath, target.Unwrap().sourcePath);
+    EXPECT_EQ(recipes.Unwrap().front().assetId, target.Unwrap().assetId);
+    EXPECT_EQ(recipes.Unwrap().front().entity, probeId);
+    EXPECT_TRUE(registry.IsRegistered(target.Unwrap().assetId));
 }
 
 TEST_F(ReflectionPublicationTest, FirstPublicationCancellationDoesNotCreateAnOrphanRecipe) {

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/rendering/render_core/render_indirect_lighting.h"
 
 #include <algorithm>
 #include <cstring>
@@ -22,7 +23,7 @@ auto Align(std::uint64_t value, std::uint64_t alignment) -> std::uint64_t {
 struct IrradianceBakeGpuVolume::Impl {
     explicit Impl(gpu_runtime::Runtime& gpu) : gpu(gpu) {}
     gpu_runtime::Runtime& gpu;
-    resource::IrradianceVolumeResourceDesc metadata;
+    std::vector<resource::IrradianceVolumeResourceDesc> metadata;
     scene_renderer::GpuIrradianceVolume view;
     struct Image {
         TextureHandle texture{};
@@ -45,12 +46,13 @@ struct IrradianceBakeGpuVolume::Impl {
     FrameResourceContext lastFrame{}, exportFrame{};
     std::optional<GpuRetirementToken> lastUse, exportSubmission, initializedSubmission;
     GpuRetirementToken rollback{};
-    resource::IrradianceVolumeData exported;
+    std::vector<resource::IrradianceVolumeData> exported;
     std::vector<std::byte> exportBytes;
     std::uint64_t exportOffset = 0, exportChunkSize = 0;
     bool exportRecorded = false;
 
-    auto Allocate(const resource::IrradianceVolumeResourceDesc& desc, bool seed) -> Result<void>;
+    auto Allocate(std::span<const resource::IrradianceVolumeResourceDesc> descriptions, bool seed)
+        -> Result<void>;
     void ReleaseCompletedCopySource();
     auto ImportStorage(fg::Graph& graph) -> fg::ResourceHandle;
     auto ImportImage(fg::Graph& graph, std::uint32_t i) -> fg::ResourceHandle;
@@ -75,12 +77,23 @@ auto IrradianceBakeGpuVolume::Create(gpu_runtime::Runtime& gpu,
                                      const resource::IrradianceVolumeResourceDesc& seed,
                                      std::shared_ptr<IrradianceBakeGpuVolume> geometry)
     -> Result<std::shared_ptr<IrradianceBakeGpuVolume>> {
-    DUCT_TRY(resource::ValidateIrradianceVolume(seed));
+    return Create(gpu, std::span{&seed, 1}, std::move(geometry));
+}
+auto IrradianceBakeGpuVolume::Create(gpu_runtime::Runtime& gpu,
+                                     std::span<const resource::IrradianceVolumeResourceDesc> seeds,
+                                     std::shared_ptr<IrradianceBakeGpuVolume> geometry)
+    -> Result<std::shared_ptr<IrradianceBakeGpuVolume>> {
+    if (seeds.empty() || seeds.size() > render::kIrradianceVolumeSlots)
+        return Result<std::shared_ptr<IrradianceBakeGpuVolume>>::Err(
+            ErrorCode::InvalidData, "Irradiance set exceeds the supported volume count",
+            ErrorSubsystem::Rendering);
+    for (const auto& seed : seeds)
+        DUCT_TRY(resource::ValidateIrradianceVolume(seed));
     auto result = std::shared_ptr<IrradianceBakeGpuVolume>(new IrradianceBakeGpuVolume(gpu));
     result->impl_->geometrySource = geometry;
     result->impl_->copySource = std::move(geometry);
     result->impl_->geometryOnly = true;
-    DUCT_TRY(result->impl_->Allocate(seed, true));
+    DUCT_TRY(result->impl_->Allocate(seeds, true));
     if (result->impl_->geometrySource)
         result->impl_->view.images[1] = result->impl_->geometrySource->View().images[1];
     return Result<std::shared_ptr<IrradianceBakeGpuVolume>>::Ok(std::move(result));
@@ -93,26 +106,24 @@ auto IrradianceBakeGpuVolume::Clone(std::shared_ptr<IrradianceBakeGpuVolume> sou
     result->impl_->copySource = std::move(source);
     return Result<std::shared_ptr<IrradianceBakeGpuVolume>>::Ok(std::move(result));
 }
-auto IrradianceBakeGpuVolume::Impl::Allocate(const resource::IrradianceVolumeResourceDesc& desc,
-                                             bool seed) -> Result<void> {
-    metadata.volumeId = desc.volumeId;
-    metadata.grid = desc.grid;
-    metadata.maxDistance = desc.maxDistance;
-    metadata.sourceScene = desc.sourceScene;
-    metadata.sourceSceneRevision = desc.sourceSceneRevision;
-    metadata.sourceAssets = desc.sourceAssets;
-    view.volumeId = desc.volumeId;
-    view.grid = desc.grid;
-    view.maxDistance = desc.maxDistance;
-    const auto energy =
-        resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(desc.grid.ProbeCount()));
-    const auto geometry = resource::MakeIrradianceGeometryLayout(desc.grid);
+auto IrradianceBakeGpuVolume::Impl::Allocate(
+    std::span<const resource::IrradianceVolumeResourceDesc> descriptions, bool seed)
+    -> Result<void> {
+    for (const auto& desc : descriptions)
+        metadata.push_back({.volumeId = desc.volumeId,
+                            .grid = desc.grid,
+                            .maxDistance = desc.maxDistance,
+                            .sourceScene = desc.sourceScene,
+                            .sourceSceneRevision = desc.sourceSceneRevision,
+                            .sourceAssets = desc.sourceAssets});
+    view.layout = render_assets::MakeIrradianceSetLayout(descriptions);
+    std::array<std::uint32_t, 3> widths{}, heights{};
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        widths[i] = view.layout.dimensions[i][0];
+        heights[i] = view.layout.dimensions[i][1];
+    }
     const auto& limits = gpu.GetDevice().GetFeatureProfile().limits;
     const auto uploadCapacity = gpu.CaptureLedgerSnapshot().stagingRingCapacityBytes;
-    const std::array widths{energy.columns * 8, geometry.columns * 16, geometry.columns};
-    const std::array heights{energy.rows * 8, geometry.rows * 24, geometry.rows};
-    const std::array<std::span<const std::byte>, 3> data{desc.irradiance, desc.geometry,
-                                                         desc.probeData};
     DUCT_TRY_ASSIGN(sampler, gpu.AcquireSampler({.minFilter = FilterMode::Linear,
                                                  .magFilter = FilterMode::Linear,
                                                  .mipFilter = FilterMode::Linear,
@@ -136,35 +147,51 @@ auto IrradianceBakeGpuVolume::Impl::Allocate(const resource::IrradianceVolumeRes
                                                           .usage = kImageUsage,
                                                           .debugName = "irradiance_bake_atlas"}));
         view.images[i] = {.texture = image.texture, .sampler = sampler};
-        if (seed) {
-            const auto rowsPerUpload = static_cast<std::uint32_t>(uploadCapacity / image.pitch);
-            if (rowsPerUpload == 0)
-                return Result<void>::Err(ErrorCode::OutOfMemory,
-                                         "Irradiance seed row exceeds upload capacity",
-                                         ErrorSubsystem::Rendering);
-            const auto rowBytes = image.width * image.bytesPerPixel;
-            for (std::uint32_t row = 0; row < image.height;) {
-                const auto rows = std::min(rowsPerUpload, image.height - row);
-                DUCT_TRY_ASSIGN(
-                    auto uploaded,
-                    gpu.UploadTexture2D({.dst = image.texture,
-                                         .offsetY = row,
-                                         .width = image.width,
-                                         .height = rows,
-                                         .format = image.format,
-                                         .data = data[i].subspan(std::size_t(row) * rowBytes,
-                                                                 std::size_t(rows) * rowBytes),
-                                         .debugName = "irradiance_bake_seed"}));
-                DUCT_TRY(gpu.ConsumeUpload(uploaded));
-                row += rows;
+    }
+    if (seed) {
+        initial.resize(byteCount);
+        for (std::size_t region = 0; region < descriptions.size(); ++region) {
+            const auto& desc = descriptions[region];
+            const auto energy = resource::MakeIrradianceAtlasLayout(
+                static_cast<std::uint32_t>(desc.grid.ProbeCount()));
+            const auto geometry = resource::MakeIrradianceGeometryLayout(desc.grid);
+            const std::array w{energy.columns * 8, geometry.columns * 16, geometry.columns};
+            const std::array h{energy.rows * 8, geometry.rows * 24, geometry.rows};
+            const std::array<std::span<const std::byte>, 3> data{desc.irradiance, desc.geometry,
+                                                                 desc.probeData};
+            for (std::uint32_t i = 0; i < 3; ++i) {
+                const auto& image = images[i];
+                const auto base = view.layout.regions[region].rowOffsets[i];
+                const auto rowBytes = w[i] * image.bytesPerPixel;
+                // A member row is narrower than the packed atlas; staging still applies the
+                // backend's row-pitch alignment (256 bytes on D3D12).
+                const auto uploadPitch = Align(rowBytes, limits.bufferCopyRowPitchAlignment);
+                const auto rowsPerUpload = static_cast<std::uint32_t>(uploadCapacity / uploadPitch);
+                if (rowsPerUpload == 0)
+                    return Result<void>::Err(ErrorCode::OutOfMemory,
+                                             "Irradiance seed row exceeds upload capacity",
+                                             ErrorSubsystem::Rendering);
+                for (std::uint32_t row = 0; row < h[i];) {
+                    const auto rows = std::min(rowsPerUpload, h[i] - row);
+                    DUCT_TRY_ASSIGN(
+                        auto uploaded,
+                        gpu.UploadTexture2D({.dst = image.texture,
+                                             .offsetY = base + row,
+                                             .width = w[i],
+                                             .height = rows,
+                                             .format = image.format,
+                                             .data = data[i].subspan(std::size_t(row) * rowBytes,
+                                                                     std::size_t(rows) * rowBytes),
+                                             .debugName = "irradiance_bake_seed"}));
+                    DUCT_TRY(gpu.ConsumeUpload(uploaded));
+                    row += rows;
+                }
+                for (std::uint32_t y = 0; y < h[i]; ++y)
+                    std::memcpy(initial.data() + image.offset +
+                                    static_cast<std::uint64_t>(base + y) * image.pitch,
+                                data[i].data() + static_cast<std::uint64_t>(y) * rowBytes,
+                                rowBytes);
             }
-            initial.resize(byteCount);
-            for (std::uint32_t y = 0; y < image.height; ++y)
-                std::memcpy(initial.data() + image.offset +
-                                static_cast<std::uint64_t>(y) * image.pitch,
-                            data[i].data() +
-                                static_cast<std::uint64_t>(y) * image.width * image.bytesPerPixel,
-                            image.width * image.bytesPerPixel);
         }
     }
     DUCT_TRY_ASSIGN(storage, gpu.CreateBuffer({.size = byteCount,
@@ -280,10 +307,19 @@ auto IrradianceBakeGpuVolume::AppendPrepare(fg::Graph& graph) -> Result<void> {
 auto IrradianceBakeGpuVolume::Tiles(fg::Graph& graph, std::uint32_t skyIndex)
     -> std::array<LightingBakeGpuTile, 3> {
     auto& p = *impl_;
+    std::size_t regionIndex = 0;
+    while (regionIndex < p.view.layout.regions.size() &&
+           skyIndex >= p.view.layout.regions[regionIndex].grid.SkyProbeCount()) {
+        skyIndex -= p.view.layout.regions[regionIndex].grid.SkyProbeCount();
+        ++regionIndex;
+    }
+    DUCT_ASSERT(regionIndex < p.view.layout.regions.size(),
+                "Probe must belong to the complete set");
+    const auto& region = p.view.layout.regions[regionIndex];
     const auto energy =
-        resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(p.view.grid.ProbeCount()));
-    const auto geometry = resource::MakeIrradianceGeometryLayout(p.view.grid);
-    const auto index = p.view.grid.IrradianceIndex(skyIndex).value_or(0);
+        resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(region.grid.ProbeCount()));
+    const auto geometry = resource::MakeIrradianceGeometryLayout(region.grid);
+    const auto index = region.grid.IrradianceIndex(skyIndex).value_or(0);
     const std::array columns{energy.columns, geometry.columns, geometry.columns};
     const std::array indices{index, skyIndex, skyIndex};
     const std::array widths{8U, 16U, 1U}, heights{8U, 24U, 1U};
@@ -291,7 +327,7 @@ auto IrradianceBakeGpuVolume::Tiles(fg::Graph& graph, std::uint32_t skyIndex)
     for (std::uint32_t i = 0; i < 3; ++i) {
         const auto& v = p.images[i];
         const auto x = indices[i] % columns[i] * widths[i],
-                   y = indices[i] / columns[i] * heights[i];
+                   y = region.rowOffsets[i] + indices[i] / columns[i] * heights[i];
         result[i] = {.texture = v.texture,
                      .width = v.width,
                      .height = v.height,
@@ -312,7 +348,7 @@ void IrradianceBakeGpuVolume::RequestExport() noexcept {
 auto IrradianceBakeGpuVolume::AppendExport(fg::Graph& graph, FrameResourceContext frame,
                                            GpuRetirementToken rollback) -> Result<void> {
     auto& p = *impl_;
-    if (!p.exportRequested || p.ticket.IsValid() || p.exported || p.cancelled)
+    if (!p.exportRequested || p.ticket.IsValid() || !p.exported.empty() || p.cancelled)
         return Result<void>::Ok();
     p.exportChunkSize =
         std::min(p.byteCount - p.exportOffset, p.gpu.ReadbackQueueCapacityBytes() / 4 * 4);
@@ -419,30 +455,48 @@ auto IrradianceBakeGpuVolume::Poll() -> Result<void> {
         if (!p.cancelled) {
             p.exportOffset += p.exportChunkSize;
             if (p.exportOffset == p.byteCount) {
-                auto desc = std::make_shared<resource::IrradianceVolumeResourceDesc>(p.metadata);
-                const std::array outputs{&desc->irradiance, &desc->geometry, &desc->probeData};
-                for (std::uint32_t i = 0; i < 3; ++i) {
-                    const auto& v = p.images[i];
-                    auto& output = *outputs[i];
-                    output.resize(static_cast<std::uint64_t>(v.width) * v.height * v.bytesPerPixel);
-                    for (std::uint32_t y = 0; y < v.height; ++y)
-                        std::memcpy(output.data() +
-                                        static_cast<std::uint64_t>(y) * v.width * v.bytesPerPixel,
-                                    p.exportBytes.data() + v.offset +
-                                        static_cast<std::uint64_t>(y) * v.pitch,
-                                    v.width * v.bytesPerPixel);
+                for (std::size_t region = 0; region < p.metadata.size(); ++region) {
+                    auto desc = p.metadata[region];
+                    const auto energy = resource::MakeIrradianceAtlasLayout(
+                        static_cast<std::uint32_t>(desc.grid.ProbeCount()));
+                    const auto geometry = resource::MakeIrradianceGeometryLayout(desc.grid);
+                    const std::array widths{energy.columns * 8, geometry.columns * 16,
+                                            geometry.columns};
+                    const std::array heights{energy.rows * 8, geometry.rows * 24, geometry.rows};
+                    const std::array outputs{&desc.irradiance, &desc.geometry, &desc.probeData};
+                    for (std::uint32_t i = 0; i < 3; ++i) {
+                        const auto& v = p.images[i];
+                        auto& output = *outputs[i];
+                        const auto rowBytes = widths[i] * v.bytesPerPixel;
+                        output.resize(std::uint64_t(rowBytes) * heights[i]);
+                        for (std::uint32_t y = 0; y < heights[i]; ++y)
+                            std::memcpy(
+                                output.data() + std::uint64_t(y) * rowBytes,
+                                p.exportBytes.data() + v.offset +
+                                    std::uint64_t(p.view.layout.regions[region].rowOffsets[i] + y) *
+                                        v.pitch,
+                                rowBytes);
+                    }
+                    DUCT_TRY(resource::ValidateIrradianceVolume(desc));
+                    p.exported.push_back(
+                        std::make_shared<const resource::IrradianceVolumeContent>(std::move(desc)));
                 }
-                DUCT_TRY(resource::ValidateIrradianceVolume(*desc));
-                p.exported =
-                    std::make_shared<const resource::IrradianceVolumeContent>(std::move(*desc));
                 p.exportBytes = std::vector<std::byte>{};
             }
         }
     }
     return Result<void>::Ok();
 }
-auto IrradianceBakeGpuVolume::TakeExport() -> resource::IrradianceVolumeData {
+auto IrradianceBakeGpuVolume::TakeExports() -> std::vector<resource::IrradianceVolumeData> {
     return std::exchange(impl_->exported, {});
+}
+auto IrradianceBakeGpuVolume::TakeExport() -> resource::IrradianceVolumeData {
+    DUCT_ASSERT(impl_->exported.size() <= 1, "Use the complete set export for multiple volumes");
+    if (impl_->exported.empty())
+        return {};
+    auto data = impl_->exported.front();
+    impl_->exported.clear();
+    return data;
 }
 void IrradianceBakeGpuVolume::Cancel() noexcept {
     impl_->cancelled = true;

@@ -4060,7 +4060,7 @@ TEST_F(EditorCommandMenusTest, IrradianceInspectorFitsRenderableBoundsAsOneUndoS
     const auto section = std::ranges::find(before.Unwrap().Model().sections, "Irradiance Volume",
                                            &inspector::SectionModel::title);
     ASSERT_NE(section, before.Unwrap().Model().sections.end());
-    ASSERT_EQ(section->rows.size(), 5U);
+    ASSERT_EQ(section->rows.size(), 6U);
     EXPECT_EQ(before.Unwrap().Model().sections.front().title, "Irradiance Volume");
     EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[0]).label, "Irradiance");
     EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[0]).value, "Not baked");
@@ -4070,10 +4070,15 @@ TEST_F(EditorCommandMenusTest, IrradianceInspectorFitsRenderableBoundsAsOneUndoS
     EXPECT_EQ(spacing->minimum, .25F);
     EXPECT_EQ(spacing->maximum, 8.0F);
     EXPECT_EQ(spacing->unit, editor_widgets::NumberUnit::Metres);
-    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[2]).label, "Probes");
-    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[3]).label, "Invalid Probes");
-    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[3]).value, "—");
-    const auto& fit = std::get<inspector::ActionRowModel>(section->rows[4]);
+    const auto* axisScale = std::get_if<inspector::Float3RowModel>(&section->rows[2]);
+    ASSERT_NE(axisScale, nullptr);
+    EXPECT_EQ(axisScale->label, "Spacing Scale");
+    EXPECT_EQ(axisScale->value, (math::float3{1, 1, 1}));
+    EXPECT_EQ(axisScale->unit, editor_widgets::NumberUnit::None);
+    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[3]).label, "Probes");
+    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[4]).label, "Invalid Probes");
+    EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows[4]).value, "—");
+    const auto& fit = std::get<inspector::ActionRowModel>(section->rows[5]);
     EXPECT_EQ(fit.label, "Bounds");
     const auto originalTransform = *world.TryGetComponent<scene::Transform>(entity);
     const auto undo = domain.EditContext().commandStack.GetUndoCursor();
@@ -4098,7 +4103,7 @@ TEST_F(EditorCommandMenusTest, IrradianceInspectorFitsRenderableBoundsAsOneUndoS
     ASSERT_TRUE(after.IsOk());
     const auto fitted = std::ranges::find(after.Unwrap().Model().sections, "Irradiance Volume",
                                           &inspector::SectionModel::title);
-    EXPECT_EQ(std::get<inspector::TextRowModel>(fitted->rows[2]).value, "1,836");
+    EXPECT_EQ(std::get<inspector::TextRowModel>(fitted->rows[3]).value, "1,836");
     world.TryGetComponent<scene::IrradianceVolume>(entity)->spacing = 3;
     EXPECT_EQ(world.TryGetComponent<scene::Transform>(entity)->scale, (math::float3{34, 18, 24}));
     ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
@@ -4116,11 +4121,11 @@ TEST_F(EditorCommandMenusTest, IrradianceInspectorFitsRenderableBoundsAsOneUndoS
     ASSERT_TRUE(rejected.IsOk());
     const auto invalid = std::ranges::find(rejected.Unwrap().Model().sections, "Irradiance Volume",
                                            &inspector::SectionModel::title);
-    ASSERT_EQ(invalid->rows.size(), 6U);
-    const auto& count = std::get<inspector::TextRowModel>(invalid->rows[2]);
+    ASSERT_EQ(invalid->rows.size(), 7U);
+    const auto& count = std::get<inspector::TextRowModel>(invalid->rows[3]);
     EXPECT_TRUE(count.error);
     EXPECT_EQ(count.value, "16,777,216 · Limit 32,768");
-    EXPECT_EQ(std::get<inspector::TextRowModel>(invalid->rows[5]).value,
+    EXPECT_EQ(std::get<inspector::TextRowModel>(invalid->rows[6]).value,
               "Rotation ignored. The volume is always axis-aligned.");
 }
 
@@ -4218,7 +4223,7 @@ TEST_F(EditorCommandMenusTest, IrradianceRotationWarningKeepsPropertyIdentityAcr
         const auto section =
             std::ranges::find(sections, "Irradiance Volume", &inspector::SectionModel::title);
         ASSERT_NE(section, sections.end());
-        ASSERT_EQ(section->rows.size(), 6U);
+        ASSERT_EQ(section->rows.size(), 7U);
         EXPECT_EQ(std::get<inspector::TextRowModel>(section->rows.back()).value,
                   "Rotation ignored. The volume is always axis-aligned.");
     }

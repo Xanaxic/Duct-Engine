@@ -18,6 +18,7 @@ struct Output {
 static const float2 corners[6] = {float2(0,0), float2(1,0), float2(1,1),
                                 float2(1,1), float2(0,1), float2(0,0)};
 Output main(uint vertex : SV_VertexID, uint index : SV_InstanceID) {
+    irradianceRegion = irradianceCountPreview.y;
     uint3 counts = irradianceCountsColumns.xyz;
     float3 spacing = (irradianceBoxMaxBias.xyz - irradianceBoxMinDmax.xyz) / float3(counts);
     uint3 cell = uint3(index % counts.x, (index / counts.x) % counts.y, index / (counts.x * counts.y));

@@ -109,6 +109,27 @@ template <typename T> auto MakeEntry() -> ComponentPersistenceEntry {
 
 } // namespace
 
+auto ReadIrradianceVolumeSchema1(duct::ecs::World& world, duct::ecs::EntityHandle entity,
+                                 duct::core::TypeRegistry& registry,
+                                 std::span<const std::byte> payload) -> duct::Result<void> {
+    // The released scalar writer had spacing + AssetId. The version-2 property keeps its
+    // initialized (1,1,1) default when BinaryReader reads that schema-1 object.
+    auto scalar = ReadPayloadImpl<IrradianceVolume>(world, entity, registry, payload);
+    if (scalar.IsOk())
+        return scalar;
+
+    // The axis-spacing candidate also wrote schema 1, but with all three fields. Its exact
+    // descriptor is confined to this explicit migration; the current registry is unchanged.
+    DUCT_TRY_ASSIGN(auto current, registry.GetComponentType(IrradianceVolume::StaticTypeHash()));
+    auto descriptor = current.get();
+    descriptor.schemaVersion = 1;
+    for (auto& property : descriptor.properties)
+        property.version = 1;
+    duct::core::TypeRegistry axisTypes;
+    DUCT_TRY(axisTypes.RegisterComponent(std::move(descriptor)));
+    return ReadPayloadImpl<IrradianceVolume>(world, entity, axisTypes, payload);
+}
+
 auto RegisterComponentPersistence(ComponentPersistenceEntry entry,
                                   duct::core::TypeRegistry& registry) -> duct::Result<void> {
     if (entry.typeHash == 0) {

@@ -188,6 +188,7 @@ struct GpuWindowTestContextDesc {
     duct::platform::WindowSurfaceIntent surfaceIntent =
         duct::platform::WindowSurfaceIntent::VulkanSurface;
     duct::platform::VsyncMode vsync = duct::platform::VsyncMode::Mailbox;
+    bool enableGpuBasedValidation = true;
     duct::gpu_runtime::MemoryPressureLevel deterministicPressureLevel =
         duct::gpu_runtime::MemoryPressureLevel::Normal;
 };
@@ -313,6 +314,7 @@ struct GpuAdapterSelectionResult {
 
     duct::rhi::Config rhiConfig;
     rhiConfig.validationPolicy = desc.validationPolicy;
+    rhiConfig.enableGpuBasedValidation = desc.enableGpuBasedValidation;
     rhiConfig.maxFramesInFlight = desc.maxFramesInFlight;
     rhiConfig.preferredBackend = desc.preferredBackend;
 

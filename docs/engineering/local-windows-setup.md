@@ -7,6 +7,11 @@ them.
 ## Prerequisites
 
 - Windows with PowerShell.
+- For project files beyond the Win32 `MAX_PATH` limit, Windows long paths must be enabled
+  (`HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled = 1`). Editor, runtime and
+  GoogleTest executables embed `resources/windows/file_io.manifest` to opt in; neither the product
+  nor the build changes this machine setting. This covers ordinary reads, atomic sibling-temp
+  writes and transaction recovery without changing persisted asset paths.
 - Visual Studio Build Tools or Visual Studio with the MSVC C++ workload.
 - CMake available on `PATH`.
 - Git available on `PATH`.

@@ -3004,6 +3004,7 @@ class CapturedHdrFaces {
 
 class ForwardReflectionCapture : public ::testing::Test {
   protected:
+    virtual auto GpuBasedValidation() const noexcept -> bool { return true; }
     void SetUp() override {
         setup = duct::tests::rendering::CreateGpuWindowTestContext(
             {.windowTitle = "HDR reflection capture",
@@ -3011,7 +3012,8 @@ class ForwardReflectionCapture : public ::testing::Test {
              .height = 128,
              .validationPolicy = duct::rhi::ValidationPolicy::Required,
              .preferredBackend = kBackend,
-             .surfaceIntent = kSurfaceIntent});
+             .surfaceIntent = kSurfaceIntent,
+             .enableGpuBasedValidation = GpuBasedValidation()});
         ASSERT_EQ(setup.status, duct::tests::rendering::GpuWindowSetupStatus::Ready)
             << setup.message;
         auto& device = *setup.context.device;
@@ -3317,8 +3319,8 @@ class ForwardIrradianceCapture : public ForwardReflectionCapture {
              .camera = duct::render_runtime::ViewExternalCamera{camera},
              .extent = {kCaptureWidth, kCaptureHeight},
              .irradianceVolume = volume,
-             .irradianceProbePreview =
-                 preview ? gpuAtlas->View().volumeId : duct::core::SceneEntityId{}}};
+             .irradianceProbePreview = preview ? gpuAtlas->View().layout.regions[0].volumeId
+                                               : duct::core::SceneEntityId{}}};
         DUCT_TRY_ASSIGN(
             auto image,
             RenderAndReadViewport(
@@ -3457,7 +3459,7 @@ TEST_F(ForwardIrradianceCapture, WrappedWeightsRetainTheProbeBehindTheReceiverNo
     EXPECT_NEAR(pixel.z, .25F, .003F);
 }
 
-TEST_F(ForwardIrradianceCapture, BoundaryFacesSelectVolumeByTheFinalNormal) {
+TEST_F(ForwardIrradianceCapture, BoundaryFacesSelectVolumeByTheReceiverPosition) {
     using namespace duct;
     ASSERT_NO_FATAL_FAILURE(SetGlobalIrradiance());
     SetWallMaterial(MaterialAlphaMode::Opaque, true, 1, {1, 1, 1});
@@ -3478,7 +3480,8 @@ TEST_F(ForwardIrradianceCapture, BoundaryFacesSelectVolumeByTheFinalNormal) {
     for (const bool inward : {true, false}) {
         SCOPED_TRACE(inward ? "inward front face" : "outward flipped back face");
         const float3 position = inward ? float3{} : float3{3, 0, 0};
-        const float expected = inward ? .25F : .25F + .96F;
+        // Both rays hit the same x=2 boundary, owned by [-2,2] regardless of facing.
+        const float expected = .25F;
         const auto captured = CaptureGi(position, 0, 2);
         ASSERT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
         EXPECT_NEAR(captured.Unwrap().faces[inward ? 0 : 1][16 * 32 + 16].x, expected, .015F);
@@ -3517,7 +3520,8 @@ TEST_F(ForwardIrradianceCapture, SignedDistancesMaskBlendAndBackgroundUseColorAl
     SetWallMaterial(MaterialAlphaMode::Opaque, true);
     auto doubleSided = CaptureGi({3, 0, 0});
     ASSERT_TRUE(doubleSided.IsOk()) << duct::FormatError(doubleSided.GetError());
-    EXPECT_NEAR(doubleSided.Unwrap().faces[1][16 * 32 + 16].w, 1, .01F);
+    // The inward room's x=2 face is hit from its back at x=3, distance one metre.
+    EXPECT_NEAR(doubleSided.Unwrap().faces[1][16 * 32 + 16].w, -1, .01F);
     SetWallMaterial(MaterialAlphaMode::Blend, true, .5F);
     auto blended = CaptureGi();
     ASSERT_TRUE(blended.IsOk()) << duct::FormatError(blended.GetError());
@@ -3833,24 +3837,26 @@ class ForwardReflectionBake : public ForwardReflectionCapture {
             *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
             *scene.runtime, *scene.lifecycle, camera, {}, Views(), nullptr, {}, bake.get(), before);
     }
-    auto ReadGpuIrradiance(const duct::scene_renderer::GpuIrradianceVolume& volume)
-        -> duct::Result<std::vector<std::byte>> {
+    auto ReadGpuIrradiance(const duct::scene_renderer::GpuIrradianceVolume& volume,
+                           std::size_t imageIndex = 0) -> duct::Result<std::vector<std::byte>> {
         auto& device = Device();
-        DUCT_TRY_ASSIGN(auto info, device.GetTextureInfo(volume.images[0].texture));
+        DUCT_TRY_ASSIGN(auto info, device.GetTextureInfo(volume.images[imageIndex].texture));
+        const auto bpp = imageIndex == 1 ? 4U : 8U;
         const auto alignment =
             (std::max<std::uint64_t>)(1, device.GetFeatureProfile()
                                              .limits.bufferCopyRowPitchAlignment);
-        const auto pitch = device.GetBackend() == duct::rhi::Backend::Vulkan
-                               ? info.width * 8
-                               : static_cast<std::uint32_t>((info.width * 8ULL + alignment - 1) /
-                                                            alignment * alignment);
+        const auto pitch =
+            device.GetBackend() == duct::rhi::Backend::Vulkan
+                ? info.width * bpp
+                : static_cast<std::uint32_t>((std::uint64_t(info.width) * bpp + alignment - 1) /
+                                             alignment * alignment);
         DUCT_TRY_ASSIGN(auto buffer, device.CreateBuffer(
                                          {.size = static_cast<std::uint64_t>(pitch) * info.height,
                                           .usage = duct::rhi::BufferUsage::TransferDst,
                                           .memoryUsage = duct::rhi::MemoryUsage::GpuToCpu}));
         auto copied = device.CopyTextureToBuffer(
-            volume.images[0].texture, buffer,
-            {.bufferRowLength = pitch / 8, .width = info.width, .height = info.height});
+            volume.images[imageIndex].texture, buffer,
+            {.bufferRowLength = pitch / bpp, .width = info.width, .height = info.height});
         if (copied.IsErr()) {
             device.DestroyBuffer(buffer);
             return duct::Result<std::vector<std::byte>>::Err(std::move(copied).TakeError());
@@ -3860,10 +3866,10 @@ class ForwardReflectionBake : public ForwardReflectionCapture {
         device.DestroyBuffer(buffer);
         if (read.IsErr())
             return duct::Result<std::vector<std::byte>>::Err(std::move(read).TakeError());
-        std::vector<std::byte> bytes(static_cast<std::uint64_t>(info.width) * info.height * 8);
+        std::vector<std::byte> bytes(static_cast<std::uint64_t>(info.width) * info.height * bpp);
         for (std::uint32_t y = 0; y < info.height; ++y)
-            std::memcpy(bytes.data() + static_cast<std::uint64_t>(y) * info.width * 8,
-                        padded.data() + static_cast<std::uint64_t>(y) * pitch, info.width * 8);
+            std::memcpy(bytes.data() + static_cast<std::uint64_t>(y) * info.width * bpp,
+                        padded.data() + static_cast<std::uint64_t>(y) * pitch, info.width * bpp);
         return duct::Result<std::vector<std::byte>>::Ok(std::move(bytes));
     }
     auto Views() const -> std::vector<duct::render_runtime::ViewRequest> {
@@ -4076,6 +4082,8 @@ class ForwardIrradianceIsolation : public ForwardReflectionBake {
         }
         ForwardReflectionBake::TearDown();
     }
+
+  public:
     static void AddFace(std::vector<StaticMeshVertex>& vertices,
                         std::vector<std::uint32_t>& indices, float3 center, float3 right, float3 up,
                         float3 normal) {
@@ -4102,8 +4110,11 @@ class ForwardIrradianceIsolation : public ForwardReflectionBake {
                     {u.x * half.x, u.y * half.y, u.z * half.z}, n);
         }
     }
+
+  protected:
     auto Wall(std::size_t face, duct::editor::IrradiancePreview gi, float3 position = {0, 1.5F, 0},
-              duct::core::SceneEntityId preview = {}) -> duct::Result<std::vector<float4>> {
+              duct::core::SceneEntityId preview = {}, float width = 6, float orthographicHeight = 0)
+        -> duct::Result<std::vector<float4>> {
         using namespace duct;
         camera.cameraPosition = position;
         DUCT_TRY_ASSIGN(
@@ -4111,8 +4122,10 @@ class ForwardIrradianceIsolation : public ForwardReflectionBake {
             float4x4::TryLookAt(camera.cameraPosition,
                                 camera.cameraPosition + render_assets::kCubeForward[face],
                                 render_assets::kCubeUp[face]));
-        const float height = face == 2 || face == 3 ? 6.0F : 3.0F;
-        camera.projectionMatrix = float4x4::Ortho(-3, 3, -height * .5F, height * .5F, .05F, 20);
+        const float height =
+            orthographicHeight > 0 ? orthographicHeight : (face == 2 || face == 3 ? width : 3.0F);
+        camera.projectionMatrix =
+            float4x4::Ortho(-width * .5F, width * .5F, -height * .5F, height * .5F, .05F, 20);
         camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
         DUCT_TRY_ASSIGN(auto reflection, bake->PreviewForFrame());
         render_runtime::ViewRequest view{.outputId = {"forward_transparency.viewport"},
@@ -4491,6 +4504,15 @@ TEST_F(ForwardIrradianceUniformSky, FullBakePreservesUniformSkyThroughAtlasSurfa
 
 class ForwardIrradianceThinWall : public ForwardIrradianceIsolation {
   protected:
+    void MeasurePartition(bool requireDark, float requiredSpacing = 1);
+    void SetProbeGrid(float spacing, float3 position, float3 extent) {
+        scene.world.ForEachEntityWith<duct::scene::IrradianceVolume>([&](auto entity,
+                                                                         auto& volume) {
+            volume.spacing = spacing;
+            EXPECT_TRUE(
+                scene.scene.SetTransform(entity, {.position = position, .scale = extent}).IsOk());
+        });
+    }
     void SetUp() override {
         ForwardIrradianceIsolation::SetUp();
         if (::testing::Test::HasFatalFailure())
@@ -4538,8 +4560,523 @@ class ForwardIrradianceThinWall : public ForwardIrradianceIsolation {
     }
 };
 
-TEST_F(ForwardIrradianceThinWall,
-       ReportsCorrespondingPartitionSamplesWithoutAnAcceptanceThreshold) {
+class ForwardIrradianceVisibilityBake : public ForwardIrradianceIsolation,
+                                        public ::testing::WithParamInterface<int> {
+  protected:
+    std::vector<std::pair<float3, float3>> solids;
+    bool open = false;
+    float phase = 0;
+    float spacing = 1;
+    void SetUp() override {
+        ForwardIrradianceIsolation::SetUp();
+        if (::testing::Test::HasFatalFailure())
+            return;
+        open = GetParam() % 2 != 0;
+        const bool floorBand = GetParam() >= 6;
+        spacing = floorBand ? .25F : (GetParam() >= 4 ? .5F : 1);
+        phase = GetParam() >= 2 ? .5F * spacing : 0;
+        std::vector<duct::ecs::EntityHandle> remove;
+        scene.world.ForEachEntityWith<const duct::scene::MeshRenderer>(
+            [&](auto entity, const auto&) { remove.push_back(entity); });
+        scene.world.ForEachEntityWith<const duct::scene::ReflectionProbe>(
+            [&](auto entity, const auto&) { remove.push_back(entity); });
+        for (auto entity : remove)
+            ASSERT_TRUE(scene.scene.DestroyEntity(entity).IsOk());
+        probeEntities.clear();
+        scene.world.ForEachEntityWith<duct::scene::DirectionalLight>(
+            [](auto, auto& light) { light.intensity = 0; });
+        scene.world.TryGetComponent<duct::scene::EnvironmentComponent>(environmentEntity)
+            ->environment.assetId = environments[0];
+        scene.world.ForEachEntityWith<duct::scene::IrradianceVolume>([&](auto entity,
+                                                                         auto& volume) {
+            volume.spacing = spacing;
+            // Crop only the .5m control volume, not geometry: the receiver neighbors match
+            // the full [-2,2]^3 lattice while this remains a 32-probe experiment.
+            constexpr float kFloor = -.1F, kCaptureNear = .05F, kGeometryEpsilon = .0001F;
+            // Existing single-volume capability: one Y cell just beyond capture's near plane,
+            // with the true receiver inside the bounds. No new placement/authoring feature.
+            const float3 extent = floorBand
+                                      ? float3{2, 2 * (kCaptureNear + 2 * kGeometryEpsilon), 2}
+                                  : GetParam() >= 4 ? float3{2, 1, 2}
+                                                    : float3{4, 4, 4};
+            const float3 position =
+                floorBand         ? float3{phase, kFloor + kCaptureNear + kGeometryEpsilon, phase}
+                : GetParam() >= 4 ? float3{phase, -phase, phase}
+                                  : float3{phase, phase, phase};
+            EXPECT_TRUE(
+                scene.scene.SetTransform(entity, {.position = position, .scale = extent}).IsOk());
+        });
+        solids = {{{-1.1F, -.2F, -1.1F}, {-1, .2F, 1.1F}},
+                  {{1, -.2F, -1.1F}, {1.1F, .2F, 1.1F}},
+                  {{-1.1F, -.2F, -1.1F}, {1.1F, .2F, -1}},
+                  {{-1.1F, -.2F, 1}, {1.1F, .2F, 1.1F}},
+                  {{-1, -.2F, -1}, {1, -.1F, 1}}};
+        if (open) {
+            for (const auto& slab : {std::pair{float3{-1, .1F, -1}, float3{-.5F, .2F, 1}},
+                                     {{.5F, .1F, -1}, {1, .2F, 1}},
+                                     {{-.5F, .1F, -1}, {.5F, .2F, -.5F}},
+                                     {{-.5F, .1F, .5F}, {.5F, .2F, 1}}})
+                solids.push_back(slab);
+        } else
+            solids.push_back({{-1, .1F, -1}, {1, .2F, 1}});
+        std::vector<StaticMeshVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        for (const auto& [lo, hi] : solids)
+            AddSlab(vertices, indices, lo, hi);
+        const auto count = static_cast<std::uint32_t>(indices.size());
+        RegisterMesh(scene.resources, scene.assets, {0x9184, 1}, "/cavity/walls",
+                     MeshResource{std::move(vertices), std::move(indices),
+                                  std::vector<MeshResource::SubMesh>{{0, count, 0}}});
+        AddRenderable(scene.scene, scene.world, {0x9184, 1}, {0x9161, 1}, 0);
+        vertices.clear();
+        indices.clear();
+        AddFace(vertices, indices, {0, .8F, 0}, {.5F, 0, 0}, {0, 0, .5F}, {0, -1, 0});
+        RegisterMesh(scene.resources, scene.assets, {0x9184, 2}, "/cavity/panel",
+                     MeshResource{std::move(vertices), std::move(indices),
+                                  std::vector<MeshResource::SubMesh>{{0, 6, 0}}});
+        AddRenderable(scene.scene, scene.world, {0x9184, 2}, {0x9161, 2}, 0);
+    }
+    // Independent segment/slab intersection, not the distance-moment query.
+    bool Visible(float3 a, float3 b) const {
+        const auto d = b - a;
+        const std::array<double, 3> origin{a.x, a.y, a.z}, direction{d.x, d.y, d.z};
+        for (const auto& [lo, hi] : solids) {
+            const std::array<double, 3> lower{lo.x, lo.y, lo.z}, upper{hi.x, hi.y, hi.z};
+            double begin = 0, end = 1;
+            for (int axis = 0; axis < 3; ++axis) {
+                if (std::abs(direction[axis]) < 1e-12) {
+                    if (origin[axis] < lower[axis] || origin[axis] > upper[axis])
+                        end = -1;
+                } else {
+                    const double t0 = (lower[axis] - origin[axis]) / direction[axis];
+                    const double t1 = (upper[axis] - origin[axis]) / direction[axis];
+                    begin = (std::max)(begin, (std::min)(t0, t1));
+                    end = (std::min)(end, (std::max)(t0, t1));
+                }
+            }
+            if (end >= begin && begin < 1 - 1e-6)
+                return false;
+        }
+        return true;
+    }
+    double DirectReference(double x, int size) const {
+        double sum = 0;
+        const double h = .9;
+        for (int j = 0; j < size; ++j)
+            for (int i = 0; i < size; ++i) {
+                const double px = (i + .5) / size - .5, pz = (j + .5) / size - .5;
+                bool visible = open;
+                for (double y : {.1, .2}) {
+                    const double t = (y + .1) / h;
+                    visible &= std::abs(x + (px - x) * t) < .5 && std::abs(pz * t) < .5;
+                }
+                const double r2 = (px - x) * (px - x) + pz * pz + h * h;
+                if (visible)
+                    sum += 16 * h * h / (r2 * r2 * size * size);
+            }
+        return sum;
+    }
+    auto Floor(duct::editor::IrradiancePreview gi, float x) -> duct::Result<double> {
+        // 0.1 mm pixel footprint at the requested world point, viewed from inside the air.
+        DUCT_TRY_ASSIGN(auto image, Wall(3, std::move(gi), {x, 0, 0}, {}, .0128F));
+        const auto p = image[64 * kWallPixels + 64];
+        return duct::Result<double>::Ok((.2126 * p.x + .7152 * p.y + .0722 * p.z) *
+                                        duct::math::kPi / (.96 * .75));
+    }
+};
+
+TEST_P(ForwardIrradianceVisibilityBake, ClosedAndOpenCavityKeepTheirIndependentEnergyTargets) {
+    using namespace duct;
+    const std::array<float, 3> positions{0, .4F, .8F};
+    const std::array<double, 3> reference{14.051684943059453, 11.46047883523175, 0};
+    for (std::size_t i = 0; i < positions.size(); ++i) {
+        const double fine = DirectReference(positions[i], 400);
+        EXPECT_NEAR(fine, open ? reference[i] : 0, 1e-5);
+        EXPECT_LT(std::abs(fine - DirectReference(positions[i], 200)) / reference[0], .001);
+    }
+    Request();
+    bool measuredDirect = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+    while (bake->Status().phase != editor::LightingBakePhase::Complete &&
+           std::chrono::steady_clock::now() < deadline) {
+        ASSERT_TRUE(bake->Poll().IsOk()) << bake->Status().diagnostic;
+        if (!measuredDirect &&
+            bake->Status().stage == editor::LightingBakeStage::IrradiancePreview &&
+            bake->Status().round == 2 && bake->Capture()) {
+            const auto views = bake->Capture()->NextViews();
+            ASSERT_TRUE(views.IsOk());
+            if (!views.Unwrap().empty()) {
+                const auto gi = views.Unwrap().front().request.irradianceVolume;
+                ASSERT_TRUE(gi);
+                for (std::size_t i = 0; i < positions.size(); ++i) {
+                    const auto e = Floor(gi, positions[i]);
+                    ASSERT_TRUE(e.IsOk()) << FormatError(e.GetError());
+                    std::printf(
+                        "[GI_CAVITY] open=%d spacing=%g phase=%g P=%zu firstRoundE=%.9g ref=%.9g\n",
+                        int(open), spacing, phase, i, e.Unwrap(), reference[i]);
+                    if (open && i < 2)
+                        EXPECT_NEAR(e.Unwrap(), reference[i], .1 * reference[i]);
+                    else
+                        EXPECT_LE(e.Unwrap(), .01 * reference[i < 2 ? i : 0]);
+                }
+                measuredDirect = true;
+            }
+        }
+        const auto image = Draw();
+        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+    }
+    ASSERT_TRUE(measuredDirect);
+    ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Complete);
+    ASSERT_TRUE(bake->IrradianceForFrame());
+    const auto loaded =
+        scene.resources.Get(std::get<resource::Handle<resource::IrradianceVolumeResource>>(
+            *bake->IrradianceForFrame()));
+    ASSERT_TRUE(loaded.IsOk());
+    const auto& data = loaded.Unwrap().get().GetDesc();
+    const auto read = [&](std::uint32_t index, int channel) {
+        const auto at = data.grid.SkyIndex(index) * 8 + channel * 2;
+        return math::HalfBitsToFloat(
+            static_cast<std::uint16_t>(std::to_integer<unsigned>(data.probeData[at]) |
+                                       (std::to_integer<unsigned>(data.probeData[at + 1]) << 8)));
+    };
+    for (std::size_t sample = 0; sample < positions.size(); ++sample) {
+        const float3 p{positions[sample], -.1F, 0}, q = p + float3{0, .02F, 0};
+        std::array<int, 3> base{};
+        const auto step = data.grid.Spacing();
+        const std::array<float, 3> query{q.x, q.y, q.z},
+            lower{data.grid.bounds.min.x, data.grid.bounds.min.y, data.grid.bounds.min.z},
+            delta{step.x, step.y, step.z};
+        std::array<float, 3> fraction{};
+        for (int axis = 0; axis < 3; ++axis) {
+            base[axis] =
+                std::clamp(int(std::floor((query[axis] - lower[axis]) / delta[axis] - .5F)), 0,
+                           (std::max)(int(data.grid.counts[axis]) - 2, 0));
+            fraction[axis] = std::clamp((query[axis] - lower[axis]) / delta[axis] - .5F, 0.0F,
+                                        float(data.grid.counts[axis] - 1)) -
+                             base[axis];
+        }
+        unsigned support = 0;
+        for (int z = 0; z < 2; ++z)
+            for (int y = 0; y < 2; ++y)
+                for (int x = 0; x < 2; ++x) {
+                    if (base[0] + x >= int(data.grid.counts[0]) ||
+                        base[1] + y >= int(data.grid.counts[1]) ||
+                        base[2] + z >= int(data.grid.counts[2]))
+                        continue;
+                    const auto i = data.grid.Index(base[0] + x, base[1] + y, base[2] + z);
+                    const auto pos =
+                        data.grid.Position(i) + float3{read(i, 0), read(i, 1), read(i, 2)};
+                    const bool valid = read(i, 3) != 0;
+                    const bool visible = Visible(p + float3{0, .0001F, 0}, pos);
+                    const float trilinear = (x ? fraction[0] : 1 - fraction[0]) *
+                                            (y ? fraction[1] : 1 - fraction[1]) *
+                                            (z ? fraction[2] : 1 - fraction[2]);
+                    support += valid && visible && trilinear > 0;
+                    if (sample == 0)
+                        std::printf("[GI_CAVITY_NEIGHBOR] open=%d spacing=%g phase=%g i=%u "
+                                    "p=(%g,%g,%g) valid=%d visible=%d trilinear=%g\n",
+                                    int(open), spacing, phase, i, pos.x, pos.y, pos.z, int(valid),
+                                    int(visible), trilinear);
+                }
+        const auto e = Floor(bake->IrradianceForFrame(), positions[sample]);
+        ASSERT_TRUE(e.IsOk());
+        // Test-only exact visibility control: retain captured E, mask only geometrically
+        // blocked neighbors. This is not a production classification or rendering path.
+        auto exact = data;
+        for (std::uint32_t i = 0; i < data.grid.ProbeCount(); ++i) {
+            const auto pos = data.grid.Position(i) + float3{read(i, 0), read(i, 1), read(i, 2)};
+            if (!Visible(p + float3{0, .0001F, 0}, pos)) {
+                const auto at = data.grid.SkyIndex(i) * 8 + 6;
+                exact.probeData[at] = exact.probeData[at + 1] = std::byte{0};
+            }
+        }
+        const auto handle =
+            scene.resources.RegisterLoaded("/cavity/exact/" + std::to_string(sample),
+                                           resource::IrradianceVolumeResource(std::move(exact)));
+        ASSERT_TRUE(handle.IsOk());
+        auto control = std::make_shared<scene_renderer::RenderIrradianceVolume>(handle.Unwrap());
+        const auto exactE = Floor(control, positions[sample]);
+        ASSERT_TRUE(exactE.IsOk());
+        std::printf("[GI_CAVITY_FINAL] open=%d spacing=%g phase=%g P=%zu support=%u E=%.9g "
+                    "exactVisibilityE=%.9g\n",
+                    int(open), spacing, phase, sample, support, e.Unwrap(), exactE.Unwrap());
+        if (!open)
+            EXPECT_LE(e.Unwrap(), .01 * reference[sample < 2 ? sample : 0]);
+    }
+}
+INSTANTIATE_TEST_SUITE_P(GridSupport, ForwardIrradianceVisibilityBake,
+                         ::testing::Values(0, 1, 2, 3, 4, 5, 6, 7));
+
+// Fixed held-out receivers: none are the earlier P0/P1/P2 calibration points.
+// One global grid and one anisotropic local grid are baked together, at a half-cell X/Z phase.
+class ForwardIrradianceVolumeSetBake : public ForwardIrradianceVisibilityBake {
+  protected:
+    auto GpuBasedValidation() const noexcept -> bool override { return false; }
+    void SetUp() override {
+        ForwardIrradianceVisibilityBake::SetUp();
+        if (::testing::Test::HasFatalFailure())
+            return;
+        scene.world.ForEachEntityWith<duct::scene::IrradianceVolume>([&](auto e, auto& v) {
+            v.spacing = 1;
+            v.spacingScale = {1, 1, 1};
+            EXPECT_TRUE(scene.scene.SetTransform(e, {.scale = {4, 4, 4}}).IsOk());
+        });
+        const auto local = scene.scene.CreateEntity().Unwrap();
+        ASSERT_TRUE(scene.scene.SetName(local, "Cavity detail").IsOk());
+        // Boundaries lie inside the opaque slabs, not on reconstructed receiver surfaces.
+        // Otherwise a sub-ULP raster position outside the local box selects coarse global GI
+        // and feeds that wrong illumination into subsequent transport rounds.
+        ASSERT_TRUE(scene.scene.SetTransform(local, {.scale = {2.1F, .22F, 2.1F}}).IsOk());
+        duct::scene::IrradianceVolume detail;
+        detail.spacing = .25F;
+        detail.spacingScale = {.5F, .2F, .5F};
+        ASSERT_TRUE(scene.world.AddComponent<duct::scene::IrradianceVolume>(local, detail).IsOk());
+        std::vector<StaticMeshVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        AddFace(vertices, indices, {1.6F, .4F, .6F}, {.025F, 0, 0}, {0, 0, -.025F}, {0, 1, 0});
+        RegisterMesh(scene.resources, scene.assets, {0x91a1, 1}, "/set/global_receiver",
+                     MeshResource{std::move(vertices), std::move(indices),
+                                  std::vector<MeshResource::SubMesh>{{0, 6, 0}}});
+        AddRenderable(scene.scene, scene.world, {0x91a1, 1}, {0x9161, 1}, 0);
+    }
+    void SaveEvidence(const duct::scene_renderer::GpuIrradianceVolume& gpu, const char* stage) {
+        using namespace duct;
+        if (!std::filesystem::is_directory("build/verification/irradiance-visibility"))
+            return;
+        std::array<std::vector<std::byte>, 3> images;
+        for (std::size_t i = 0; i < images.size(); ++i) {
+            auto read = ReadGpuIrradiance(gpu, i);
+            ASSERT_TRUE(read.IsOk());
+            images[i] = std::move(read).Unwrap();
+        }
+        std::size_t regionIndex = 0;
+        for (const auto& region : gpu.layout.regions) {
+            resource::IrradianceVolumeResourceDesc desc{.volumeId = region.volumeId,
+                                                        .grid = region.grid,
+                                                        .maxDistance = region.maxDistance};
+            const auto dimensions = region.Dimensions();
+            const std::array outputs{&desc.irradiance, &desc.geometry, &desc.probeData};
+            for (std::size_t i = 0; i < images.size(); ++i) {
+                const auto bpp = i == 1 ? 4U : 8U;
+                const auto rowBytes = dimensions[i][0] * bpp;
+                outputs[i]->resize(std::size_t(rowBytes) * dimensions[i][1]);
+                for (std::uint32_t y = 0; y < dimensions[i][1]; ++y)
+                    std::memcpy(outputs[i]->data() + std::size_t(y) * rowBytes,
+                                images[i].data() + std::size_t(region.rowOffsets[i] + y) *
+                                                       gpu.layout.dimensions[i][0] * bpp,
+                                rowBytes);
+            }
+            auto bytes = resource::WriteIrradianceVolumeToBytes(
+                resource::IrradianceVolumeResource{std::move(desc)});
+            ASSERT_TRUE(bytes.IsOk());
+            const auto name =
+                std::string("build/verification/irradiance-visibility/set-") +
+                (Device().GetBackend() == rhi::Backend::Vulkan ? "vulkan-" : "d3d12-") +
+                (open ? "open-" : "closed-") + stage + "-" + std::to_string(regionIndex++) +
+                ".ductirradiance";
+            ASSERT_TRUE(io::WriteBinaryFileAtomic(name, bytes.Unwrap()).IsOk());
+        }
+    }
+    struct Receiver {
+        float3 p, normal;
+        std::size_t face;
+    };
+    static constexpr std::array<Receiver, 6> receivers{{{{.13F, -.1F, .07F}, {0, 1, 0}, 3},
+                                                        {{.37F, -.1F, .13F}, {0, 1, 0}, 3},
+                                                        {{.83F, -.1F, -.19F}, {0, 1, 0}, 3},
+                                                        {{.71F, .1F, .29F}, {0, -1, 0}, 2},
+                                                        {{-1, .023F, .37F}, {1, 0, 0}, 1},
+                                                        {{1.6F, .4F, .6F}, {0, 1, 0}, 3}}};
+    double Reference(const Receiver& receiver, int size) const {
+        double result = 0;
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x) {
+                const double px = (x + .5) / size - .5, pz = (y + .5) / size - .5;
+                const double dx = px - receiver.p.x, dy = .8 - receiver.p.y, dz = pz - receiver.p.z;
+                const double cosine =
+                    dx * receiver.normal.x + dy * receiver.normal.y + dz * receiver.normal.z;
+                if (cosine <= 0)
+                    continue;
+                bool visible = true;
+                // Exact line intersections with both window planes; these fixed receivers
+                // and the panel lie between the side walls, or entirely above their tops.
+                for (const double plane : {.1, .2}) {
+                    const double t = (plane - receiver.p.y) / dy;
+                    if (t > 0 && t < 1)
+                        visible &= std::abs(receiver.p.x + dx * t) < .5 &&
+                                   std::abs(receiver.p.z + dz * t) < .5;
+                }
+                const double r2 = dx * dx + dy * dy + dz * dz;
+                if (visible)
+                    result += 16 * cosine * dy / (r2 * r2 * size * size);
+            }
+        return result;
+    }
+    auto Sample(const Receiver& receiver, duct::editor::IrradiancePreview gi)
+        -> duct::Result<double> {
+        DUCT_TRY_ASSIGN(auto image, Wall(receiver.face, std::move(gi),
+                                         receiver.p + receiver.normal * .1F, {}, .0128F, .0128F));
+        const auto p = image[64 * kWallPixels + 64];
+        return duct::Result<double>::Ok((.2126 * p.x + .7152 * p.y + .0722 * p.z) *
+                                        duct::math::kPi / (.75 * .96));
+    }
+};
+TEST_P(ForwardIrradianceVolumeSetBake, GlobalCoverageAndHeldOutCavityReceiversSurviveTogether) {
+    using namespace duct;
+    std::array<double, receivers.size()> references;
+    for (std::size_t i = 0; i < receivers.size(); ++i) {
+        references[i] = Reference(receivers[i], 400);
+        EXPECT_LT(std::abs(references[i] - Reference(receivers[i], 200)), .001);
+    }
+    ASSERT_GT(references[0], 0);
+    ASSERT_GT(references[1], 0);
+    ASSERT_GT(references.back(), 0);
+    EXPECT_EQ(references[2], 0);
+    EXPECT_EQ(references[3], 0);
+    EXPECT_EQ(references[4], 0);
+    Request();
+    bool direct = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(12);
+    while (bake->Status().phase != editor::LightingBakePhase::Complete &&
+           std::chrono::steady_clock::now() < deadline) {
+        ASSERT_TRUE(bake->Poll().IsOk()) << bake->Status().diagnostic;
+        if (!direct && bake->Status().stage == editor::LightingBakeStage::IrradiancePreview &&
+            bake->Status().round == 2 && bake->Capture()) {
+            const auto views = bake->Capture()->NextViews();
+            ASSERT_TRUE(views.IsOk());
+            if (!views.Unwrap().empty()) {
+                const auto gi = views.Unwrap().front().request.irradianceVolume;
+                ASSERT_TRUE(gi);
+                const auto& gpu =
+                    *std::get<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(*gi);
+                ASSERT_EQ(gpu.layout.regions.size(), 2);
+                SaveEvidence(gpu, "direct");
+                for (const auto& region : gpu.layout.regions) {
+                    const auto d = region.grid.Spacing();
+                    std::printf("[GI_SET_GRID] id=%s count=%llu spacing=(%g,%g,%g) "
+                                "bounds=(%g,%g,%g)-(%g,%g,%g)\n",
+                                core::FormatGuid(region.volumeId).c_str(),
+                                static_cast<unsigned long long>(region.grid.ProbeCount()), d.x, d.y,
+                                d.z, region.grid.bounds.min.x, region.grid.bounds.min.y,
+                                region.grid.bounds.min.z, region.grid.bounds.max.x,
+                                region.grid.bounds.max.y, region.grid.bounds.max.z);
+                }
+                for (std::size_t i = 0; i < receivers.size(); ++i) {
+                    const auto e = Sample(receivers[i], gi);
+                    ASSERT_TRUE(e.IsOk()) << FormatError(e.GetError());
+                    std::printf("[GI_SET_DIRECT] open=%d P=%zu E=%.9g ref=%.9g\n", int(open), i,
+                                e.Unwrap(), references[i]);
+                    if (i == receivers.size() - 1)
+                        EXPECT_GT(e.Unwrap(), .001);
+                    else if (open && i < 2)
+                        EXPECT_NEAR(e.Unwrap(), references[i], .1 * references[i]);
+                    else
+                        EXPECT_LE(e.Unwrap(), .01 * references[0]);
+                }
+                direct = true;
+            }
+        }
+        const auto frame = Draw();
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    }
+    ASSERT_TRUE(direct);
+    ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Complete);
+    const auto gi = bake->IrradianceForFrame();
+    ASSERT_TRUE(gi);
+    const auto* set =
+        std::get_if<std::shared_ptr<const scene_renderer::IrradianceVolumeSet>>(gi.get());
+    ASSERT_NE(set, nullptr);
+    ASSERT_EQ((*set)->regions.size(), 2);
+    for (std::size_t i = 0; i < receivers.size(); ++i) {
+        const auto e = Sample(receivers[i], gi);
+        ASSERT_TRUE(e.IsOk());
+        std::printf("[GI_SET_FINAL] open=%d P=%zu E=%.9g\n", int(open), i, e.Unwrap());
+        if (i == receivers.size() - 1 || (open && i < 2))
+            EXPECT_GT(e.Unwrap(), .001);
+        else if (!open)
+            EXPECT_LE(e.Unwrap(), .01 * references[0]);
+    }
+}
+INSTANTIATE_TEST_SUITE_P(ClosedAndOpen, ForwardIrradianceVolumeSetBake, ::testing::Values(8, 9));
+
+class ForwardIrradianceVisibility : public ForwardIrradianceCapture {
+  protected:
+    void SetGeometry(bool slab) {
+        std::vector<StaticMeshVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        if (slab)
+            ForwardIrradianceIsolation::AddSlab(vertices, indices, {-.05F, -1, -1}, {.05F, 1, 1});
+        else
+            ForwardIrradianceIsolation::AddFace(vertices, indices, {}, {1, 0, 0}, {0, 0, -1},
+                                                {0, 1, 0});
+        const auto count = static_cast<std::uint32_t>(indices.size());
+        const AssetId mesh{0x9183, 1};
+        RegisterMesh(scene.resources, scene.assets, mesh, "/visibility/geometry",
+                     MeshResource{std::move(vertices), std::move(indices),
+                                  std::vector<MeshResource::SubMesh>{{0, count, 0}}});
+        scene.world.TryGetComponent<duct::scene::MeshRenderer>(room)->meshRef.assetId = mesh;
+    }
+};
+
+TEST_F(ForwardIrradianceVisibility, ClosedDoubleSidedSlabRetainsSignedGeometricDistance) {
+    SetGeometry(true);
+    for (const bool doubleSided : {false, true}) {
+        SetWallMaterial(MaterialAlphaMode::Opaque, doubleSided);
+        const auto captured = CaptureGi();
+        ASSERT_TRUE(captured.IsOk()) << duct::FormatError(captured.GetError());
+        for (std::uint32_t face = 0; face < 6; ++face) {
+            const auto direction = duct::render_assets::CubeDirection(face, 2 * (16.5F / 32) - 1,
+                                                                      2 * (16.5F / 32) - 1);
+            // Independent ray/axis-plane exit of the closed box, from a known interior point.
+            const double exit =
+                (std::min)({.05 / std::abs(double(direction.x)), 1 / std::abs(double(direction.y)),
+                            1 / std::abs(double(direction.z))});
+            const auto measured = captured.Unwrap().faces[face][16 * 32 + 16].w;
+            std::printf("[GI_VISIBILITY_CAPTURE] shape=slab doubleSided=%d face=%u "
+                        "expected=%.9g measured=%.9g\n",
+                        int(doubleSided), face, -exit, measured);
+            EXPECT_NEAR(measured, -exit, .01);
+        }
+    }
+}
+
+TEST_F(ForwardIrradianceVisibility, OpenSheetBackHitDoesNotEstablishSolidInterior) {
+    SetGeometry(false);
+    SetWallMaterial(MaterialAlphaMode::Opaque, false);
+    const auto captured = CaptureGi({0, -.1F, 0});
+    ASSERT_TRUE(captured.IsOk()) << duct::FormatError(captured.GetError());
+    double total = 0, back = 0, discreteBack = 0;
+    const auto area = [](double u, double v) {
+        return std::atan2(u * v, std::sqrt(1 + u * u + v * v));
+    };
+    for (std::size_t faceIndex = 0; faceIndex < 6; ++faceIndex) {
+        const auto& face = captured.Unwrap().faces[faceIndex];
+        for (std::uint32_t y = 0; y < 32; ++y)
+            for (std::uint32_t x = 0; x < 32; ++x) {
+                const double u0 = 2.0 * x / 32 - 1, u1 = 2.0 * (x + 1) / 32 - 1;
+                const double v0 = 2.0 * y / 32 - 1, v1 = 2.0 * (y + 1) / 32 - 1;
+                const double angle = area(u0, v0) - area(u0, v1) - area(u1, v0) + area(u1, v1);
+                total += angle;
+                if (face[y * 32 + x].w < 0)
+                    back += angle;
+                const auto direction = duct::render_assets::CubeDirection(
+                    static_cast<std::uint32_t>(faceIndex), 2 * (x + .5F) / 32 - 1,
+                    2 * (y + .5F) / 32 - 1);
+                if (direction.y > 0 && std::abs(.1 * direction.x / direction.y) < 1 &&
+                    std::abs(.1 * direction.z / direction.y) < 1)
+                    discreteBack += angle;
+            }
+    }
+    // The point below one open sheet is in air. Its analytic solid angle is not containment.
+    const double expected = std::atan2(1.0, .1 * std::sqrt(2.01)) / duct::math::kPi;
+    EXPECT_NEAR(back / total, discreteBack / total, 1e-5);
+    EXPECT_GT(back / total, .25);
+    std::printf("[GI_VISIBILITY_CAPTURE] shape=open_sheet fraction=%.9g analytic=%.9g "
+                "geometryInside=0 currentClassificationInside=%d\n",
+                back / total, expected, int(back / total > .25));
+}
+
+void ForwardIrradianceThinWall::MeasurePartition(bool requireDark, float requiredSpacing) {
     Request();
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
     while (bake->Status().phase != duct::editor::LightingBakePhase::Complete &&
@@ -4551,6 +5088,19 @@ TEST_F(ForwardIrradianceThinWall,
     ASSERT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Complete);
     const auto gi = bake->IrradianceForFrame();
     ASSERT_TRUE(gi);
+    if (requireDark) {
+        const auto volume = scene.resources.Get(
+            std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(*gi));
+        ASSERT_TRUE(volume.IsOk());
+        const auto spacing = volume.Unwrap().get().GetDesc().grid.Spacing();
+        EXPECT_FLOAT_EQ(spacing.x, requiredSpacing);
+        EXPECT_FLOAT_EQ(spacing.y, requiredSpacing);
+        EXPECT_FLOAT_EQ(spacing.z, requiredSpacing);
+        const auto& grid = volume.Unwrap().get().GetDesc().grid;
+        std::printf("[GI_THIN_WALL_GRID] spacing=(%g,%g,%g) min=(%g,%g,%g) max=(%g,%g,%g)\n",
+                    spacing.x, spacing.y, spacing.z, grid.bounds.min.x, grid.bounds.min.y,
+                    grid.bounds.min.z, grid.bounds.max.x, grid.bounds.max.y, grid.bounds.max.z);
+    }
     const auto bright = Wall(0, gi, {-3.05F, 1.5F, 0});
     const auto dark = Wall(1, gi, {3.05F, 1.5F, 0});
     ASSERT_TRUE(bright.IsOk());
@@ -4571,12 +5121,110 @@ TEST_F(ForwardIrradianceThinWall,
             const double unlit = sample(dark.Unwrap(), kWallPixels - 1 - x);
             EXPECT_GT(lit, 0);
             EXPECT_TRUE(std::isfinite(unlit));
+            if (requireDark)
+                EXPECT_LE(unlit, .01 * lit);
             const float sampleY = 3 * (1 - (row + .5F) / kWallPixels);
             const float sampleZ =
                 duct::render_assets::kCubeRight[0].z * 6 * ((x + .5F) / kWallPixels - .5F);
             std::printf("[GI_THIN_WALL] y=%.8g z=%.8g brightE=%.9g darkE=%.9g ratio=%.9g\n",
                         sampleY, sampleZ, lit, unlit, unlit / lit);
         }
+}
+
+TEST_F(ForwardIrradianceThinWall,
+       ReportsCorrespondingPartitionSamplesWithoutAnAcceptanceThreshold) {
+    ASSERT_NO_FATAL_FAILURE(MeasurePartition(false));
+}
+
+TEST_F(ForwardIrradianceThinWall, OneMetreGridKeepsTheSealedRoomBelowOnePercent) {
+    // Exact integer extents make actual spacing one metre, not 12.1/ceil(12.1).
+    SetProbeGrid(1, {0, 1.5F, 0}, {12, 3, 6});
+    ASSERT_NO_FATAL_FAILURE(MeasurePartition(true));
+}
+
+TEST_F(ForwardIrradianceThinWall, HalfCellPhaseKeepsTheSealedRoomBelowOnePercent) {
+    SetProbeGrid(1, {.5F, 2, .5F}, {12, 3, 6});
+    ASSERT_NO_FATAL_FAILURE(MeasurePartition(true));
+}
+
+TEST_F(ForwardIrradianceThinWall, HalfMetreLocalGridKeepsTheSealedRoomBelowOnePercent) {
+    // Keep walls/light/camera fixed. Crop only the diagnostic volume: identical receiver
+    // neighbors to the full .5m lattice, without 1728 diffuse probes and 1184 outer samples.
+    SetProbeGrid(.5F, {0, 1.5F, 0}, {2, 3, 4});
+    ASSERT_NO_FATAL_FAILURE(MeasurePartition(true, .5F));
+}
+
+TEST_F(ForwardIrradianceIsolation, AuthoredLocalBlackAndUnsupportedSamplesDoNotFallBackToGlobal) {
+    using namespace duct;
+    // Exercise the ordinary author-ref -> extraction -> residency -> Forward path, no preview
+    // override.
+    scene.world.ForEachEntityWith<scene::DirectionalLight>(
+        [](auto, auto& sun) { sun.intensity = 0; });
+    scene.world.TryGetComponent<scene::EnvironmentComponent>(environmentEntity)
+        ->environment.assetId = environments[0];
+    const auto global = [&] {
+        ecs::EntityHandle result;
+        scene.world.ForEachEntityWith<scene::IrradianceVolume>(
+            [&](auto e, const auto&) { result = e; });
+        return result;
+    }();
+    const auto local = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        scene.scene.SetTransform(local, {.position = {0, .5F, 0}, .scale = {1, 1, 1}}).IsOk());
+    ASSERT_TRUE(scene.world.AddComponent<scene::IrradianceVolume>(local).IsOk());
+    const auto setData = [&](auto entity, AssetId asset, float energy, bool supported) {
+        scene::ComputeWorldTransforms(scene.world).OnUpdate();
+        auto& volume = *scene.world.TryGetComponent<scene::IrradianceVolume>(entity);
+        volume.spacing = entity == local ? .25F : 2;
+        auto grid = scene::ComputeIrradianceGrid(
+            volume, *scene.world.TryGetComponent<scene::LocalToWorld>(entity));
+        ASSERT_TRUE(grid.IsOk());
+        auto data = tests::MakeUniformIrradianceVolume(*scene.scene.GetSceneId(entity),
+                                                       grid.Unwrap(), {energy, energy, energy});
+        if (!supported)
+            for (std::size_t i = 6; i < data.probeData.size(); i += 8) {
+                data.probeData[i] = std::byte{0};
+                data.probeData[i + 1] = std::byte{0};
+            }
+        const auto path = "/set/" + core::FormatGuid(asset);
+        ASSERT_TRUE(
+            scene.assets
+                .RegisterAsset(asset, path,
+                               resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
+                .IsOk());
+        ASSERT_TRUE(scene.resources
+                        .RegisterLoaded(path, resource::IrradianceVolumeResource{std::move(data)})
+                        .IsOk());
+        volume.irradiance.assetId = asset;
+    };
+    ASSERT_NO_FATAL_FAILURE(setData(global, {0x91a0, 1}, 4, true));
+    ASSERT_NO_FATAL_FAILURE(setData(local, {0x91a0, 2}, 0, true));
+    const auto sample = [&](float x) -> Result<double> {
+        DUCT_TRY_ASSIGN(auto image, Wall(3, {}, {x, .1F, 0}, {}, .0128F));
+        const auto p = image[64 * kWallPixels + 64];
+        return Result<double>::Ok((.2126 * p.x + .7152 * p.y + .0722 * p.z) * math::kPi /
+                                  (.75 * .96));
+    };
+    auto inside = sample(.13F), outside = sample(.8F);
+    ASSERT_TRUE(inside.IsOk());
+    ASSERT_TRUE(outside.IsOk());
+    EXPECT_NEAR(inside.Unwrap(), 0, .001);
+    EXPECT_NEAR(outside.Unwrap(), 4, .01);
+    ASSERT_NO_FATAL_FAILURE(setData(local, {0x91a0, 3}, 8, false));
+    inside = sample(.13F);
+    ASSERT_TRUE(inside.IsOk());
+    EXPECT_NEAR(inside.Unwrap(), 0, .001);
+    // Not baked is a distinct author state; it contributes no local result yet.
+    scene.world.TryGetComponent<scene::IrradianceVolume>(local)->irradiance = {};
+    inside = sample(.13F);
+    ASSERT_TRUE(inside.IsOk());
+    EXPECT_NEAR(inside.Unwrap(), 4, .01);
+    ASSERT_NO_FATAL_FAILURE(setData(local, {0x91a0, 4}, 4, true));
+    for (float x : {.499F, .501F}) {
+        const auto boundary = sample(x);
+        ASSERT_TRUE(boundary.IsOk());
+        EXPECT_NEAR(boundary.Unwrap(), 4, .01);
+    }
 }
 
 TEST_F(ForwardIrradianceIsolation, SkyBoundaryKeepsExteriorReflectionAndBlocksTheSealedInterior) {
@@ -4595,22 +5243,55 @@ TEST_F(ForwardIrradianceIsolation, SkyBoundaryKeepsExteriorReflectionAndBlocksTh
     });
     scene.world.TryGetComponent<scene::EnvironmentComponent>(environmentEntity)
         ->environment.assetId = environments[1];
-    Request();
-    ASSERT_FALSE(::testing::Test::HasFatalFailure());
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(3);
-    while (bake->Status().phase != editor::LightingBakePhase::Complete &&
-           std::chrono::steady_clock::now() < deadline) {
-        ASSERT_TRUE(bake->Poll().IsOk());
-        auto image = Draw();
-        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+    resource::IrradianceVolumeResourceDesc data;
+    // Explicit diagnostic input reuses an actual complete capture when iterating the query.
+    // Normal regression runs still execute the real bake below with exactly the same gates.
+    std::string frozenPath;
+#if defined(_WIN32)
+    char* path = nullptr;
+    std::size_t length = 0;
+    ASSERT_EQ(_dupenv_s(&path, &length, "DUCT_GI_FROZEN_SKY"), 0);
+    if (path)
+        frozenPath = path;
+    std::free(path);
+#else
+    if (const auto* path = std::getenv("DUCT_GI_FROZEN_SKY"))
+        frozenPath = path;
+#endif
+    if (!frozenPath.empty()) {
+        std::ifstream file(frozenPath, std::ios::binary | std::ios::ate);
+        ASSERT_TRUE(file.is_open());
+        const auto size = file.tellg();
+        ASSERT_GT(size, 0);
+        std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+        file.seekg(0);
+        file.read(reinterpret_cast<char*>(bytes.data()), bytes.size());
+        ASSERT_FALSE(file.fail());
+        auto loaded = resource::Traits<resource::IrradianceVolumeResource>::LoadFromBytes(bytes);
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        data = loaded.Unwrap().GetDesc();
+        // Fixture instances have fresh SceneEntityIds; retain captured pixels, associate only
+        // their existing v3 payload with this instance's equivalent authored volume.
+        scene.world.ForEachEntityWith<const scene::IrradianceVolume>(
+            [&](auto entity, const auto&) { data.volumeId = *scene.scene.GetSceneId(entity); });
+    } else {
+        Request();
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(3);
+        while (bake->Status().phase != editor::LightingBakePhase::Complete &&
+               std::chrono::steady_clock::now() < deadline) {
+            ASSERT_TRUE(bake->Poll().IsOk());
+            auto image = Draw();
+            ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+        }
+        ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Complete);
+        ASSERT_TRUE(bake->IrradianceForFrame());
+        auto loaded = scene.resources.Get(
+            std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
+                *bake->IrradianceForFrame()));
+        ASSERT_TRUE(loaded.IsOk());
+        data = loaded.Unwrap().get().GetDesc();
     }
-    ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Complete);
-    ASSERT_TRUE(bake->IrradianceForFrame());
-    auto loaded = scene.resources.Get(
-        std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
-            *bake->IrradianceForFrame()));
-    ASSERT_TRUE(loaded.IsOk());
-    auto data = loaded.Unwrap().get().GetDesc();
     EXPECT_EQ(data.grid.counts, (std::array<std::uint32_t, 3>{2, 2, 2}));
     EXPECT_EQ(data.grid.ProbeCount(), 8U);
     for (std::size_t i = 0; i < data.irradiance.size(); i += 8)
@@ -4665,6 +5346,14 @@ TEST_F(ForwardIrradianceIsolation, SkyBoundaryKeepsExteriorReflectionAndBlocksTh
     const auto exteriorRatio = mean(exterior.Unwrap()) / mean(exteriorReference.Unwrap());
     const auto interiorRatio = mean(interior.Unwrap()) / mean(interiorReference.Unwrap());
     const auto missingRatio = mean(exteriorMissing.Unwrap()) / mean(exteriorReference.Unwrap());
+    const auto luminance = [](float4 p) { return .2126 * p.x + .7152 * p.y + .0722 * p.z; };
+    constexpr auto center = 64 * kWallPixels + 64;
+    ASSERT_GT(luminance(exteriorReference.Unwrap()[center]), 0);
+    ASSERT_GT(luminance(interiorReference.Unwrap()[center]), 0);
+    std::printf(
+        "[SKY_BOUNDARY_PIXEL] x=64 y=64 exterior=%.9g interior=%.9g\n",
+        luminance(exterior.Unwrap()[center]) / luminance(exteriorReference.Unwrap()[center]),
+        luminance(interior.Unwrap()[center]) / luminance(interiorReference.Unwrap()[center]));
     EXPECT_GT(exteriorRatio, .95);
     EXPECT_LT(interiorRatio, .01);
     EXPECT_LT(missingRatio, .05);
@@ -4847,9 +5536,16 @@ TEST_F(ForwardReflectionBake, IrradiancePublishesOnlyWholeTiersAndFinalRestartsF
 
 TEST_F(ForwardReflectionBake,
        FinalGiPrecedesReflectionAndBothPublishAssociateClearAndUndoTogether) {
-    const auto volumeEntity = scene.scene.CreateEntity().Unwrap();
-    const auto volumeId = *scene.scene.GetSceneId(volumeEntity);
-    ASSERT_TRUE(scene.world.AddComponent<duct::scene::IrradianceVolume>(volumeEntity).IsOk());
+    using namespace duct;
+    const std::array volumeEntities{scene.scene.CreateEntity().Unwrap(),
+                                    scene.scene.CreateEntity().Unwrap()};
+    const std::array volumeIds{*scene.scene.GetSceneId(volumeEntities[0]),
+                               *scene.scene.GetSceneId(volumeEntities[1])};
+    ASSERT_TRUE(scene.world.AddComponent<scene::IrradianceVolume>(volumeEntities[0]).IsOk());
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::IrradianceVolume>(volumeEntities[1],
+                                                           scene::IrradianceVolume{.spacing = .5F})
+                    .IsOk());
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     bake->Bake();
@@ -4867,18 +5563,37 @@ TEST_F(ForwardReflectionBake,
                 const auto& view = views.Unwrap().front().request;
                 EXPECT_FALSE(view.captureIrradiance);
                 ASSERT_TRUE(view.irradianceVolume);
-                const auto expected = scene.resources.Get(
-                    std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
-                        *bake->IrradianceForFrame()));
-                ASSERT_TRUE(std::holds_alternative<
-                            std::shared_ptr<const duct::scene_renderer::GpuIrradianceVolume>>(
-                    *view.irradianceVolume));
-                const auto actual = ReadGpuIrradiance(
-                    *std::get<std::shared_ptr<const duct::scene_renderer::GpuIrradianceVolume>>(
-                        *view.irradianceVolume));
-                ASSERT_TRUE(expected.IsOk());
-                ASSERT_TRUE(actual.IsOk()) << duct::FormatError(actual.GetError());
-                EXPECT_EQ(actual.Unwrap(), expected.Unwrap().get().GetDesc().irradiance);
+                const auto& expected =
+                    *std::get<std::shared_ptr<const scene_renderer::IrradianceVolumeSet>>(
+                        *bake->IrradianceForFrame());
+                const auto& gpu =
+                    *std::get<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(
+                        *view.irradianceVolume);
+                ASSERT_EQ(expected.regions.size(), 2);
+                ASSERT_EQ(gpu.layout.regions.size(), 2);
+                const auto actual = ReadGpuIrradiance(gpu);
+                ASSERT_TRUE(actual.IsOk()) << FormatError(actual.GetError());
+                for (const auto& region : expected.regions) {
+                    ASSERT_TRUE(region.source);
+                    const auto loaded = scene.resources.Get(
+                        std::get<resource::Handle<resource::IrradianceVolumeResource>>(
+                            *region.source));
+                    ASSERT_TRUE(loaded.IsOk());
+                    const auto& desc = loaded.Unwrap().get().GetDesc();
+                    const auto part =
+                        std::ranges::find(gpu.layout.regions, region.volumeId,
+                                          &render_assets::IrradianceAtlasRegion::volumeId);
+                    ASSERT_NE(part, gpu.layout.regions.end());
+                    const auto dimensions = part->Dimensions()[0];
+                    std::vector<std::byte> bytes(std::size_t(dimensions[0]) * dimensions[1] * 8);
+                    for (std::uint32_t row = 0; row < dimensions[1]; ++row)
+                        std::memcpy(bytes.data() + std::size_t(row) * dimensions[0] * 8,
+                                    actual.Unwrap().data() +
+                                        std::size_t(part->rowOffsets[0] + row) *
+                                            gpu.layout.dimensions[0][0] * 8,
+                                    std::size_t(dimensions[0]) * 8);
+                    EXPECT_EQ(bytes, desc.irradiance);
+                }
                 reflectionUsedFinalGi = true;
             }
         }
@@ -4889,20 +5604,26 @@ TEST_F(ForwardReflectionBake,
     ASSERT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Complete);
     ASSERT_NO_FATAL_FAILURE(PublishFinal());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    auto* volume = scene.world.TryGetComponent<duct::scene::IrradianceVolume>(volumeEntity);
-    ASSERT_FALSE(volume->irradiance.IsNull());
-    const auto giAsset = volume->irradiance.assetId;
-    EXPECT_TRUE(scene.resources.IsValid(volume->irradiance.GetCachedHandle()));
+    std::array<core::AssetId, 2> giAssets;
+    std::array<std::vector<std::byte>, 2> expected;
+    for (std::size_t i = 0; i < volumeEntities.size(); ++i) {
+        const auto* volume =
+            scene.world.TryGetComponent<scene::IrradianceVolume>(volumeEntities[i]);
+        ASSERT_FALSE(volume->irradiance.IsNull());
+        giAssets[i] = volume->irradiance.assetId;
+        EXPECT_TRUE(scene.resources.IsValid(volume->irradiance.GetCachedHandle()));
+        expected[i] = scene.resources.Get(volume->irradiance.GetCachedHandle())
+                          .Unwrap()
+                          .get()
+                          .GetDesc()
+                          .irradiance;
+    }
+    EXPECT_NE(giAssets[0], giAssets[1]);
     EXPECT_TRUE(bake->Status().published);
     EXPECT_EQ(commands.GetUndoCursor(), 1U);
     for (auto entity : probeEntities)
         EXPECT_FALSE(
-            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.IsNull());
-    const auto expected = scene.resources.Get(volume->irradiance.GetCachedHandle())
-                              .Unwrap()
-                              .get()
-                              .GetDesc()
-                              .irradiance;
+            scene.world.TryGetComponent<scene::ReflectionProbe>(entity)->reflection.IsNull());
     const auto sourceSequence = commands.SourceEditSequence();
     ASSERT_TRUE(document->Save().IsOk());
     duct::ecs::World reopenedWorld;
@@ -4910,29 +5631,42 @@ TEST_F(ForwardReflectionBake,
     const auto saved = duct::editor::ReadBinaryFile(source.absolutePath);
     ASSERT_TRUE(saved.IsOk());
     ASSERT_TRUE(serializer.Load(reopened, saved.Unwrap()).IsOk());
-    const auto reopenedVolume = reopened.FindBySceneId(volumeId);
-    ASSERT_TRUE(reopenedVolume);
-    EXPECT_EQ(reopenedWorld.TryGetComponent<duct::scene::IrradianceVolume>(*reopenedVolume)
-                  ->irradiance.assetId,
-              giAsset);
+    for (std::size_t i = 0; i < volumeIds.size(); ++i) {
+        const auto reopenedVolume = reopened.FindBySceneId(volumeIds[i]);
+        ASSERT_TRUE(reopenedVolume);
+        EXPECT_EQ(reopenedWorld.TryGetComponent<scene::IrradianceVolume>(*reopenedVolume)
+                      ->irradiance.assetId,
+                  giAssets[i]);
+    }
     ASSERT_TRUE(bake->Clear().IsOk());
-    EXPECT_TRUE(volume->irradiance.IsNull());
+    for (auto entity : volumeEntities)
+        EXPECT_TRUE(
+            scene.world.TryGetComponent<scene::IrradianceVolume>(entity)->irradiance.IsNull());
     EXPECT_FALSE(bake->IrradianceForFrame());
     for (auto entity : probeEntities)
         EXPECT_TRUE(
-            scene.world.TryGetComponent<duct::scene::ReflectionProbe>(entity)->reflection.IsNull());
+            scene.world.TryGetComponent<scene::ReflectionProbe>(entity)->reflection.IsNull());
     ASSERT_TRUE(commands.Undo(document->CommandContext()).IsOk());
-    EXPECT_EQ(volume->irradiance.assetId, giAsset);
-    ASSERT_TRUE(scene.resources.IsValid(volume->irradiance.GetCachedHandle()));
-    EXPECT_EQ(scene.resources.Get(volume->irradiance.GetCachedHandle())
-                  .Unwrap()
-                  .get()
-                  .GetDesc()
-                  .irradiance,
-              expected);
+    for (std::size_t i = 0; i < volumeEntities.size(); ++i) {
+        const auto* volume =
+            scene.world.TryGetComponent<scene::IrradianceVolume>(volumeEntities[i]);
+        EXPECT_EQ(volume->irradiance.assetId, giAssets[i]);
+        ASSERT_TRUE(scene.resources.IsValid(volume->irradiance.GetCachedHandle()));
+        EXPECT_EQ(scene.resources.Get(volume->irradiance.GetCachedHandle())
+                      .Unwrap()
+                      .get()
+                      .GetDesc()
+                      .irradiance,
+                  expected[i]);
+    }
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_FALSE(bake->HasWork());
     EXPECT_EQ(commands.SourceEditSequence(), sourceSequence);
+    scene.world.TryGetComponent<scene::IrradianceVolume>(volumeEntities[1])->spacingScale.y = .5F;
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    for (auto id : volumeIds)
+        EXPECT_EQ(bake->VolumeState(id).validity, editor::LightingProbeValidity::OutOfDate);
+    EXPECT_FALSE(bake->HasWork());
 }
 
 TEST_F(ForwardReflectionBake, ClearWithAutoBakeKeepsMovingViewsEqualToNoVolume) {
@@ -6123,6 +6857,29 @@ TEST_F(ForwardLocalReflections, IrradianceSpheresUseRelocatedPositionsNormalEner
     const auto entity = scene_->scene.CreateEntity().Unwrap();
     const auto id = *scene_->scene.GetSceneId(entity);
     auto& volume = scene_->world.AddComponent<scene::IrradianceVolume>(entity).Unwrap().get();
+    // This finer, off-screen source sorts before the selected scalar-spacing source.
+    // All existing expected sphere pixels now also exercise a nonzero packed atlas offset.
+    const auto neighbor = scene_->scene.CreateEntity().Unwrap();
+    const auto neighborId = *scene_->scene.GetSceneId(neighbor);
+    auto other = tests::MakeUniformIrradianceVolume(
+        neighborId, resource::MakeIrradianceGrid({{-3, -1, 1}, {-1, 1, 3}}, 1).Unwrap(), {0, 2, 0});
+    ASSERT_TRUE(scene_->resources
+                    .RegisterLoaded("/preview/neighbor",
+                                    resource::IrradianceVolumeResource{std::move(other)})
+                    .IsOk());
+    const AssetId neighborAsset{0x9401, 3};
+    ASSERT_TRUE(
+        scene_->assets
+            .RegisterAsset(neighborAsset, "/preview/neighbor",
+                           resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
+            .IsOk());
+    ASSERT_TRUE(scene_->world
+                    .AddComponent<scene::IrradianceVolume>(
+                        neighbor, scene::IrradianceVolume{.spacing = 1,
+                                                          .irradiance = {.assetId = neighborAsset}})
+                    .IsOk());
+    ASSERT_TRUE(
+        scene_->scene.SetTransform(neighbor, {.position = {-2, 0, 2}, .scale = {2, 2, 2}}).IsOk());
     auto camera = MakeExternalCameraView().Unwrap();
     for (const bool valid : {true, false}) {
         auto data = tests::MakeUniformIrradianceVolume(

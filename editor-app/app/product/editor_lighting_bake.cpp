@@ -32,6 +32,7 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <map>
 #include <type_traits>
 #include <unordered_set>
 #include <utility>
@@ -51,7 +52,7 @@ struct LightingBake::Impl {
         std::optional<rhi::GpuRetirementToken> lastUse;
         rhi::FrameResourceContext lastFrame{};
         std::uint32_t samples = 0;
-        resource::IrradianceVolumeData irradiance;
+        std::vector<resource::IrradianceVolumeData> irradiance;
         std::optional<scene_renderer::RenderIrradianceVolume> volume;
         std::shared_ptr<render_runtime::IrradianceBakeGpuVolume> gpuVolume;
         bool finalIrradiance = false;
@@ -116,7 +117,7 @@ struct LightingBake::Impl {
     IrradianceStep irradianceStep = IrradianceStep::ProbeRelocation;
     std::uint32_t relocationIteration = 0;
     std::shared_ptr<Snapshot> previousRound;
-    resource::IrradianceVolumeData finalIrradiance;
+    std::vector<resource::IrradianceVolumeData> finalIrradiance;
     std::size_t snapshotSequence = 0;
     LightingBakeStatus status;
     struct Pending {
@@ -144,8 +145,8 @@ struct LightingBake::Impl {
     bool automaticPublicationHandled = false;
     LightingBakeInputs inputs, requestInputs;
     std::string completedIrradiance, completedReflections, irradianceIdentity;
-    resource::IrradianceVolumeData adoptedIrradiance;
-    resource::Handle<resource::IrradianceVolumeResource> authoredIrradiance;
+    std::vector<resource::IrradianceVolumeData> adoptedIrradiance;
+    std::vector<resource::Handle<resource::IrradianceVolumeResource>> authoredIrradiance;
     bool bakeIrradiance = false, bakeReflections = false;
     bool hadLinkedReflections = false;
     enum class Association : std::uint8_t { None, Required };
@@ -169,7 +170,7 @@ struct LightingBake::Impl {
     core::AssetId observedSourceScene{};
     std::vector<asset_database::LightingBakeTarget> targets;
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> publishedProbes;
-    std::optional<core::SceneEntityId> publishedVolume;
+    std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> publishedVolumes;
     std::string feedback;
     LightingBakeTiming timing;
     auto LogTimingReports() -> Result<void> {
@@ -204,50 +205,66 @@ struct LightingBake::Impl {
         return LogTimingReports();
     }
 
-    void AdoptIrradiance(resource::IrradianceVolumeData data) {
+    static auto IrradianceIdentity(std::span<const resource::IrradianceVolumeData> data)
+        -> std::string {
+        std::map<std::pair<std::uint64_t, std::uint64_t>, std::string_view> identities;
+        for (const auto& item : data) {
+            const auto id = item->description.volumeId;
+            identities.emplace(std::pair{id.hi, id.lo}, item->contentIdentity);
+        }
+        std::string result;
+        for (const auto& [id, identity] : identities) {
+            result += core::FormatGuid(core::SceneEntityId{id.first, id.second});
+            result += ":";
+            result += identity;
+            result += ";";
+        }
+        return result;
+    }
+    void AdoptIrradiance(std::vector<resource::IrradianceVolumeData> data) {
         adoptedIrradiance = std::move(data);
-        irradianceIdentity = adoptedIrradiance ? adoptedIrradiance->contentIdentity : std::string{};
+        irradianceIdentity = IrradianceIdentity(adoptedIrradiance);
     }
     struct InputSnapshot {
         LightingBakeInputs physical;
-        resource::IrradianceVolumeData irradiance;
-        resource::Handle<resource::IrradianceVolumeResource> authored;
+        std::vector<resource::IrradianceVolumeData> irradiance;
+        std::vector<resource::Handle<resource::IrradianceVolumeResource>> authored;
         std::string irradianceIdentity;
     };
     auto ReadInputs(const LightingBakeRequest& next) const -> Result<InputSnapshot> {
         InputSnapshot input;
-        std::uint32_t count = 0;
-        core::SceneEntityId author;
-        const resource::Ref<resource::IrradianceVolumeResource>* reference = nullptr;
+        auto inputStatus = Result<void>::Ok();
         next.world->GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
             [&](auto entity, const auto& volume) {
-                ++count;
-                author = *next.world->GetSceneId(entity);
-                reference = &volume.irradiance;
-            });
-        if (count == 1) {
-            // An empty reference can still have this author's complete, unsaved in-memory bake.
-            if (adoptedIrradiance && adoptedIrradiance->description.volumeId == author)
-                input.irradiance = adoptedIrradiance;
-            if (!reference->IsNull()) {
-                auto loaded = scene_renderer::FindLoadedResourceRef(*reference, assets, resources);
-                if (loaded.IsErr()) {
-                    // Unavailable derived output is not a prerequisite for author edits or rebake.
-                    input.irradiance.reset();
-                } else {
-                    input.authored = loaded.Unwrap();
-                    if (input.authored != authoredIrradiance || !input.irradiance) {
-                        DUCT_TRY_ASSIGN(auto value, resources.Get(input.authored));
-                        const auto& desc = value.get().GetDesc();
-                        input.irradiance = desc.volumeId == author
-                                               ? value.get().GetData()
-                                               : resource::IrradianceVolumeData{};
+                if (inputStatus.IsErr())
+                    return;
+                const auto id = *next.world->GetSceneId(entity);
+                resource::IrradianceVolumeData data;
+                for (const auto& old : adoptedIrradiance)
+                    if (old->description.volumeId == id)
+                        data = old;
+                if (!volume.irradiance.IsNull()) {
+                    auto loaded =
+                        scene_renderer::FindLoadedResourceRef(volume.irradiance, assets, resources);
+                    if (loaded.IsErr())
+                        data.reset();
+                    else {
+                        input.authored.push_back(loaded.Unwrap());
+                        auto resource = resources.Get(loaded.Unwrap());
+                        if (resource.IsErr()) {
+                            inputStatus = Result<void>::Err(std::move(resource).TakeError());
+                            return;
+                        }
+                        const auto& desc = resource.Unwrap().get().GetDesc();
+                        data = desc.volumeId == id ? resource.Unwrap().get().GetData()
+                                                   : resource::IrradianceVolumeData{};
                     }
                 }
-            }
-        }
-        input.irradianceIdentity =
-            input.irradiance ? input.irradiance->contentIdentity : std::string{};
+                if (data)
+                    input.irradiance.push_back(std::move(data));
+            });
+        DUCT_TRY(std::move(inputStatus));
+        input.irradianceIdentity = IrradianceIdentity(input.irradiance);
         input.physical = CaptureLightingBakeInputs(
             *next.world, assets, resources, input.irradianceIdentity, next.environmentFallback);
         return Result<InputSnapshot>::Ok(std::move(input));
@@ -315,7 +332,7 @@ struct LightingBake::Impl {
     void AcceptPublication() {
         for (const auto& target : targets) {
             if (target.kind == resource::asset_kind_ids::kIrradianceVolume)
-                publishedVolume = target.entity;
+                publishedVolumes.insert(target.entity);
             else
                 publishedProbes.insert(target.entity);
         }
@@ -324,7 +341,9 @@ struct LightingBake::Impl {
             std::ranges::all_of(
                 current->probes,
                 [&](const auto& probe) { return publishedProbes.contains(probe.sceneEntity); }) &&
-            (!current->irradiance || publishedVolume == current->irradiance->description.volumeId);
+            std::ranges::all_of(current->irradiance, [&](const auto& data) {
+                return publishedVolumes.contains(data->description.volumeId);
+            });
         status.saving = false;
         publication.reset();
     }
@@ -361,7 +380,7 @@ struct LightingBake::Impl {
         if (current)
             retired.push_back(std::move(current));
         request.reset();
-        adoptedIrradiance.reset();
+        adoptedIrradiance.clear();
         irradianceIdentity.clear();
         authoredIrradiance = {};
         saveIntent = false;
@@ -374,7 +393,8 @@ struct LightingBake::Impl {
         status.diagnostic.clear();
     }
     auto RegisterSnapshot(std::vector<resource::ReflectionProbeData> descriptions,
-                          resource::IrradianceVolumeData irradiance, std::uint32_t samples,
+                          std::vector<resource::IrradianceVolumeData> irradiance,
+                          std::uint32_t samples,
                           std::shared_ptr<render_runtime::IrradianceBakeGpuVolume> gpuVolume = {})
         -> Result<std::shared_ptr<Snapshot>> {
         auto snapshot = std::make_shared<Snapshot>(resources);
@@ -384,16 +404,27 @@ struct LightingBake::Impl {
         const auto path = "/lighting_preview/" + std::to_string(serial) + "/" +
                           std::to_string(++snapshotSequence);
         snapshot->gpuVolume = std::move(gpuVolume);
-        if (snapshot->gpuVolume && !snapshot->irradiance)
+        if (snapshot->gpuVolume && snapshot->irradiance.empty())
             snapshot->volume = std::shared_ptr<const scene_renderer::GpuIrradianceVolume>(
                 snapshot->gpuVolume, &snapshot->gpuVolume->View());
-        if (snapshot->irradiance) {
-            DUCT_TRY_ASSIGN(auto handle,
-                            resources.RegisterLoaded<resource::IrradianceVolumeResource>(
-                                path + "/irradiance",
-                                resource::IrradianceVolumeResource{snapshot->irradiance}));
-            snapshot->volume = handle;
-            snapshot->resources.Hold({}, handle);
+        if (!snapshot->irradiance.empty()) {
+            auto set = std::make_shared<scene_renderer::IrradianceVolumeSet>();
+            for (std::size_t i = 0; i < snapshot->irradiance.size(); ++i) {
+                const auto& data = snapshot->irradiance[i];
+                DUCT_TRY_ASSIGN(auto handle,
+                                resources.RegisterLoaded<resource::IrradianceVolumeResource>(
+                                    path + "/irradiance/" + std::to_string(i),
+                                    resource::IrradianceVolumeResource{data}));
+                snapshot->resources.Hold({}, handle);
+                set->regions.push_back({data->description.volumeId, data->description.grid,
+                                        scene_renderer::RenderIrradianceVolume{handle}});
+            }
+            // Both forms enter the same renderer/residency set path; retain single-source API use.
+            snapshot->volume =
+                set->regions.size() == 1
+                    ? *set->regions[0].source
+                    : scene_renderer::RenderIrradianceVolume{
+                          std::shared_ptr<const scene_renderer::IrradianceVolumeSet>{set}};
         }
         for (std::size_t i = 0; i < snapshot->descriptions.size(); ++i) {
             const auto& data = snapshot->descriptions[i];
@@ -473,27 +504,33 @@ struct LightingBake::Impl {
         status.phase = LightingBakePhase::Capturing;
         return Result<void>::Ok();
     }
-    auto IrradianceMetadata() const -> resource::IrradianceVolumeResourceDesc {
-        const auto& volume = *frozen->Irradiance();
-        resource::IrradianceVolumeResourceDesc data;
-        data.volumeId = volume.entity;
-        data.grid = volume.grid;
-        data.maxDistance = data.grid.MaxDistance();
-        data.sourceScene = sourceScene;
-        data.sourceSceneRevision = revision;
-        data.sourceAssets.assign(frozen->SourceAssets().begin(), frozen->SourceAssets().end());
-        const auto layout =
-            resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(data.grid.ProbeCount()));
-        data.irradiance.resize(layout.SlotCount() * 8 * 8 * 8);
-        const auto geometry = resource::MakeIrradianceGeometryLayout(data.grid);
-        data.geometry.resize(geometry.SlotCount() * resource::kIrradianceGeometryTileWidth *
-                             resource::kIrradianceGeometryTileHeight * 4);
-        data.probeData.resize(geometry.SlotCount() * 8);
-        for (std::size_t i = 7; i < data.irradiance.size(); i += 8)
-            data.irradiance[i] = std::byte{0x3c};
-        for (std::uint32_t i = 0; i < data.grid.SkyProbeCount(); ++i)
-            WriteProbeData(data, i, probeValid.empty() || probeValid[i] != 0);
-        return data;
+    auto IrradianceMetadata() const -> std::vector<resource::IrradianceVolumeResourceDesc> {
+        std::vector<resource::IrradianceVolumeResourceDesc> result;
+        std::uint32_t start = 0;
+        for (const auto& volume : frozen->IrradianceVolumes()) {
+            resource::IrradianceVolumeResourceDesc data;
+            data.volumeId = volume.entity;
+            data.grid = volume.grid;
+            data.maxDistance = data.grid.MaxDistance();
+            data.sourceScene = sourceScene;
+            data.sourceSceneRevision = revision;
+            data.sourceAssets.assign(frozen->SourceAssets().begin(), frozen->SourceAssets().end());
+            const auto layout = resource::MakeIrradianceAtlasLayout(
+                static_cast<std::uint32_t>(data.grid.ProbeCount()));
+            data.irradiance.resize(layout.SlotCount() * 8 * 8 * 8);
+            const auto geometry = resource::MakeIrradianceGeometryLayout(data.grid);
+            data.geometry.resize(geometry.SlotCount() * resource::kIrradianceGeometryTileWidth *
+                                 resource::kIrradianceGeometryTileHeight * 4);
+            data.probeData.resize(geometry.SlotCount() * 8);
+            for (std::size_t i = 7; i < data.irradiance.size(); i += 8)
+                data.irradiance[i] = std::byte{0x3c};
+            for (std::uint32_t i = 0; i < data.grid.SkyProbeCount(); ++i)
+                WriteProbeData(data, i, start + i,
+                               probeValid.empty() || probeValid[start + i] != 0);
+            result.push_back(std::move(data));
+            start += volume.grid.SkyProbeCount();
+        }
+        return result;
     }
     static void WriteTile(std::span<std::byte> atlas, std::span<const std::uint16_t> tile,
                           std::uint32_t width, std::uint32_t height, std::uint32_t channels,
@@ -510,8 +547,8 @@ struct LightingBake::Impl {
                 }
     }
     void WriteProbeData(resource::IrradianceVolumeResourceDesc& data, std::uint32_t index,
-                        bool valid) const {
-        const auto offset = probeOffsets[index];
+                        std::uint32_t globalIndex, bool valid) const {
+        const auto offset = probeOffsets[globalIndex];
         const auto geometry = resource::MakeIrradianceGeometryLayout(data.grid);
         const std::array pixel{math::FloatToHalfBits(offset.x), math::FloatToHalfBits(offset.y),
                                math::FloatToHalfBits(offset.z),
@@ -519,7 +556,6 @@ struct LightingBake::Impl {
         WriteTile(data.probeData, pixel, 1, 1, 4, index, geometry.columns);
     }
     auto StartIrradianceCapture() -> Result<void> {
-        const auto& grid = frozen->Irradiance()->grid;
         const auto step = irradianceStep;
         const bool relocating =
             step == IrradianceStep::ProbeRelocation || step == IrradianceStep::SkyRelocation;
@@ -546,17 +582,22 @@ struct LightingBake::Impl {
         }
         std::vector<math::float3> positions;
         std::vector<std::uint32_t> indices;
-        for (std::uint32_t i = 0; i < grid.SkyProbeCount(); ++i) {
-            if (grid.IrradianceIndex(i).has_value() == boundary)
+        for (std::uint32_t i = 0; i < frozen->SkyProbeCount(); ++i) {
+            const auto location = frozen->LocateProbe(i);
+            const auto& grid = location.volume.grid;
+            if (grid.IrradianceIndex(location.index).has_value() == boundary)
                 continue;
             indices.push_back(i);
-            positions.push_back(grid.SkyPosition(i) + probeOffsets[i]);
+            const auto position = grid.SkyPosition(location.index) + probeOffsets[i];
+            positions.push_back(position);
+            if (!relocating && (step == IrradianceStep::SkyCapture || status.round == 1))
+                probeValid[i] = !frozen->IsInsideSolid(position);
         }
         render_runtime::CubeCaptureSchedule schedule;
         schedule.viewsPerFrame = faces;
         schedule.captureIrradiance = true;
         schedule.gpuFace = [this, work, indices = std::move(indices), step, relocating,
-                            geometry = status.round == 1, maxDistance = grid.MaxDistance()](
+                            geometry = status.round == 1](
                                frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                rhi::GpuRetirementToken rollback, std::size_t cube,
                                std::uint32_t face,
@@ -575,9 +616,10 @@ struct LightingBake::Impl {
                                         : render_runtime::LightingBakeGpuOperation::Irradiance),
                 .cube = cube,
                 .probe = index,
-                .maxDistance = maxDistance,
+                .maxDistance = frozen->LocateProbe(index).volume.grid.MaxDistance(),
                 .offset = probeOffsets[index],
-                .includeGeometry = geometry};
+                .includeGeometry = geometry,
+                .insideSolid = probeValid[index] == 0};
             if (work->volume)
                 task.irradiance = work->volume->Tiles(graph, index);
             return work->processor->AppendProcess(graph, frame, rollback, task);
@@ -585,6 +627,11 @@ struct LightingBake::Impl {
         schedule.readyForBatch = [work] { return work->processor->ReadyForBatch(); };
         if (step == IrradianceStep::Transport)
             schedule.irradianceVolume = IrradiancePreview{previousRound, &*previousRound->volume};
+        float nearPlane = .05F;
+        for (const auto& volume : frozen->IrradianceVolumes()) {
+            const auto spacing = volume.grid.Spacing();
+            nearPlane = std::min(nearPlane, .1F * std::min({spacing.x, spacing.y, spacing.z}));
+        }
         DUCT_TRY_ASSIGN(capture,
                         render_runtime::HdrCubeCapture::Create(
                             gpu, renderer, frozen->RenderWorld(), positions, size,
@@ -593,7 +640,7 @@ struct LightingBake::Impl {
                                              "." + std::to_string(static_cast<unsigned>(step)) +
                                              "." + std::to_string(status.round) + "." +
                                              std::to_string(relocationIteration)},
-                            .05F, 1000, std::move(schedule)));
+                            nearPlane, 1000, std::move(schedule)));
         irradianceWork = std::move(work);
         status.completedProbes = 0;
         status.totalProbes = static_cast<std::uint32_t>(positions.size());
@@ -601,18 +648,20 @@ struct LightingBake::Impl {
         return Result<void>::Ok();
     }
     auto StartIrradianceTier() -> Result<void> {
-        const auto& grid = frozen->Irradiance()->grid;
         if (status.stage == LightingBakeStage::IrradianceFinal) {
             // Frozen geometry and the 64x64 boundary capture are shared across tiers. Only
             // irradiance transport restarts; its relocation and zero-E initial value remain
             // independent.
-            for (std::uint32_t i = 0; i < grid.ProbeCount(); ++i) {
-                probeOffsets[grid.SkyIndex(i)] = {};
-                probeValid[grid.SkyIndex(i)] = 1;
+            for (std::uint32_t i = 0; i < frozen->SkyProbeCount(); ++i) {
+                const auto location = frozen->LocateProbe(i);
+                if (location.volume.grid.IrradianceIndex(location.index)) {
+                    probeOffsets[i] = {};
+                    probeValid[i] = 1;
+                }
             }
         } else {
-            probeOffsets.assign(grid.SkyProbeCount(), {});
-            probeValid.assign(grid.SkyProbeCount(), 1);
+            probeOffsets.assign(frozen->SkyProbeCount(), {});
+            probeValid.assign(frozen->SkyProbeCount(), 1);
             if (previousRound)
                 retired.push_back(std::move(previousRound));
         }
@@ -637,20 +686,22 @@ struct LightingBake::Impl {
             return Result<void>::Ok();
         auto& work = *irradianceWork;
         const bool relocating = relocationIteration != 0;
-        const auto& grid = frozen->Irradiance()->grid;
         if (work.processor) {
             DUCT_TRY_ASSIGN(auto results, work.processor->Poll());
             if (!cancelled)
                 for (const auto& result : results) {
+                    const auto location = frozen->LocateProbe(result.probe);
+                    const auto& grid = location.volume.grid;
                     if (relocating) {
                         const auto offset = render_assets::RelocateIrradianceProbe(
-                            result.visibility, grid.Spacing(), probeOffsets[result.probe]);
+                            result.visibility, grid.Spacing(), probeOffsets[result.probe],
+                            frozen->IsInsideSolid(grid.SkyPosition(location.index) +
+                                                  probeOffsets[result.probe]));
                         probeOffsets[result.probe] = {
                             math::HalfBitsToFloat(math::FloatToHalfBits(offset.x)),
                             math::HalfBitsToFloat(math::FloatToHalfBits(offset.y)),
                             math::HalfBitsToFloat(math::FloatToHalfBits(offset.z))};
-                    } else if (irradianceStep == IrradianceStep::SkyCapture || status.round == 1)
-                        probeValid[result.probe] = result.visibility.backfaceFraction <= .25F;
+                    }
                     ++status.completedProbes;
                 }
         }
@@ -662,7 +713,7 @@ struct LightingBake::Impl {
             return Result<void>::Ok();
         }
         if (work.exporting) {
-            if (auto data = work.volume->TakeExport()) {
+            if (auto data = work.volume->TakeExports(); !data.empty()) {
                 DUCT_TRY_ASSIGN(
                     uploading,
                     RegisterSnapshot(current ? current->descriptions
@@ -749,7 +800,7 @@ struct LightingBake::Impl {
         status.invalidProbes.clear();
         for (const auto& invalid : clone->InvalidProbes())
             status.invalidProbes.emplace(invalid.entity, invalid.reason);
-        if (clone->Probes().empty() && !clone->Irradiance()) {
+        if (clone->Probes().empty() && clone->IrradianceVolumes().empty()) {
             if (current)
                 retired.push_back(std::move(current));
             status.phase = LightingBakePhase::Idle;
@@ -766,8 +817,15 @@ struct LightingBake::Impl {
         DUCT_TRY_ASSIGN(auto resolvedInputs, ReadInputs(*request));
         AdoptInputs(std::move(resolvedInputs));
         requestInputs = inputs;
-        bakeIrradiance =
-            clone->Irradiance() && (!adoptedIrradiance || completedIrradiance != inputs.irradiance);
+        const bool haveIrradiance =
+            adoptedIrradiance.size() == clone->IrradianceVolumes().size() &&
+            std::ranges::all_of(clone->IrradianceVolumes(), [&](const auto& volume) {
+                return std::ranges::any_of(adoptedIrradiance, [&](const auto& data) {
+                    return data->description.volumeId == volume.entity;
+                });
+            });
+        bakeIrradiance = !clone->IrradianceVolumes().empty() &&
+                         (!haveIrradiance || completedIrradiance != inputs.irradiance);
         const bool haveReflections = std::ranges::all_of(clone->Probes(), [&](const auto& probe) {
             if (current && current->probeIds.contains(probe.probeId))
                 return true;
@@ -781,11 +839,11 @@ struct LightingBake::Impl {
             (!haveReflections || completedReflections != inputs.reflections || bakeIrradiance);
         // A manual request on an entirely fresh scene explicitly re-bakes every available stage.
         if (!bakeIrradiance && !bakeReflections) {
-            bakeIrradiance = clone->Irradiance().has_value();
+            bakeIrradiance = !clone->IrradianceVolumes().empty();
             bakeReflections = !clone->Probes().empty();
         }
         frozen = std::move(clone);
-        finalIrradiance.reset();
+        finalIrradiance.clear();
         if (previousRound)
             retired.push_back(std::move(previousRound));
         reflectionWork.reset();
@@ -795,7 +853,7 @@ struct LightingBake::Impl {
         status.activeSamples = request->quality.sampleStages.front();
         status.targetSamples = request->quality.sampleStages.back();
         status.diagnostic.clear();
-        if (!bakeIrradiance && adoptedIrradiance) {
+        if (!bakeIrradiance && !adoptedIrradiance.empty()) {
             finalIrradiance = adoptedIrradiance;
             DUCT_TRY_ASSIGN(previousRound, RegisterSnapshot({}, finalIrradiance, 0));
             previousRound->finalIrradiance = true;
@@ -887,7 +945,7 @@ struct LightingBake::Impl {
                     DUCT_TRY_ASSIGN(uploading,
                                     RegisterSnapshot(std::move(descriptions), finalIrradiance,
                                                      request->quality.sampleStages[stage]));
-                    uploading->finalIrradiance = finalIrradiance != nullptr;
+                    uploading->finalIrradiance = !finalIrradiance.empty();
                     status.phase = LightingBakePhase::Uploading;
                     reflectionWork->exporting = false;
                 }
@@ -901,7 +959,7 @@ struct LightingBake::Impl {
 
             if (previousRound)
                 retired.push_back(std::move(previousRound));
-            finalIrradiance.reset();
+            finalIrradiance.clear();
             if (pending) {
                 auto next = std::move(*pending);
                 pending.reset();
@@ -1145,7 +1203,7 @@ auto LightingBake::PreviewForFrame() -> Result<LightingPreview> {
 }
 auto LightingBake::IrradianceForFrame() -> IrradiancePreview {
     const auto snapshot = impl_->uploading ? impl_->uploading : impl_->current;
-    if (!snapshot || (!snapshot->irradiance && !snapshot->gpuVolume))
+    if (!snapshot || (snapshot->irradiance.empty() && !snapshot->gpuVolume))
         return {};
     const auto* context = impl_->request    ? &*impl_->request
                           : impl_->observed ? &*impl_->observed
@@ -1155,12 +1213,24 @@ auto LightingBake::IrradianceForFrame() -> IrradiancePreview {
     if (!context || context->documentGeneration() != generation ||
         context->document->Source().sourceAssetId.value_or(core::AssetId{}) != source)
         return {};
-    const auto id = snapshot->gpuVolume ? snapshot->gpuVolume->View().volumeId
-                                        : snapshot->irradiance->description.volumeId;
-    const auto author = context->world->FindBySceneId(id);
-    return author && context->world->GetWorld().HasComponent<scene::IrradianceVolume>(*author)
-               ? IrradiancePreview{snapshot, &*snapshot->volume}
-               : IrradiancePreview{};
+    std::vector<core::SceneEntityId> ids;
+    if (snapshot->gpuVolume)
+        for (const auto& region : snapshot->gpuVolume->View().layout.regions)
+            ids.push_back(region.volumeId);
+    else
+        for (const auto& data : snapshot->irradiance)
+            ids.push_back(data->description.volumeId);
+    std::size_t authors = 0;
+    context->world->GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
+        [&](auto, const auto&) { ++authors; });
+    if (authors != ids.size())
+        return {};
+    for (const auto id : ids) {
+        const auto entity = context->world->FindBySceneId(id);
+        if (!entity || !context->world->GetWorld().HasComponent<scene::IrradianceVolume>(*entity))
+            return {};
+    }
+    return IrradiancePreview{snapshot, &*snapshot->volume};
 }
 
 auto LightingBake::FinishFrame(rhi::FrameResourceContext frame,
@@ -1330,7 +1400,7 @@ auto LightingBake::Shutdown() -> Result<void> {
     }
     impl_->retired.clear();
     impl_->previousRound.reset();
-    impl_->finalIrradiance.reset();
+    impl_->finalIrradiance.clear();
     impl_->current.reset();
     impl_->uploading.reset();
     impl_->frozen.reset();
@@ -1356,12 +1426,12 @@ auto LightingBake::Publish(ProjectAssets& assets,
     });
     auto gi = publishIrradiance && impl_->current && impl_->current->finalIrradiance
                   ? impl_->current->irradiance
-                  : resource::IrradianceVolumeData{};
+                  : std::vector<resource::IrradianceVolumeData>{};
     const bool encode = std::ranges::any_of(targets, [](const auto& target) {
         return target.kind == resource::asset_kind_ids::kReflectionProbe;
     });
     if (!fresh || impl_->status.phase != LightingBakePhase::Complete ||
-        (publishIrradiance && !gi) || (encode && data.empty()))
+        (publishIrradiance && gi.empty()) || (encode && data.empty()))
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Only a current final complete snapshot may be published",
                                  ErrorSubsystem::Editor);
@@ -1444,7 +1514,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->needsRequest = false;
         impl_->targets.clear();
         impl_->publishedProbes.clear();
-        impl_->publishedVolume.reset();
+        impl_->publishedVolumes.clear();
         impl_->inputs = {};
         impl_->hadLinkedReflections = false;
         impl_->completedIrradiance.clear();
@@ -1496,8 +1566,9 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                 if (target.kind == resource::asset_kind_ids::kIrradianceVolume) {
                     const auto* volume =
                         next.world->GetWorld().TryGetComponent<scene::IrradianceVolume>(*entity);
-                    if (volume && volume->irradiance.assetId == target.assetId)
-                        impl_->completedIrradiance = target.inputRevision;
+                    if (volume && volume->irradiance.assetId == target.assetId &&
+                        target.inputRevision != impl_->inputs.irradiance)
+                        impl_->completedIrradiance.clear();
                 } else {
                     const auto* probe =
                         next.world->GetWorld().TryGetComponent<scene::ReflectionProbe>(*entity);
@@ -1513,7 +1584,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->completedReflections.clear();
     }
     if (giChanged) {
-        impl_->publishedVolume.reset();
+        impl_->publishedVolumes.clear();
     }
     if (reflectionsChanged) {
         impl_->publishedProbes.clear();
@@ -1652,15 +1723,23 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                 project.PrepareLightingBakeTargets(
                     sourceScene, probes, resource::asset_kind_ids::kReflectionProbe, associated));
         }
-        if (impl_->bakeIrradiance && impl_->current->irradiance &&
+        if (impl_->bakeIrradiance && !impl_->current->irradiance.empty() &&
             impl_->current->finalIrradiance) {
-            const auto id = impl_->current->irradiance->description.volumeId;
-            const auto entity = next.world->FindBySceneId(id);
-            const auto* volume =
-                entity ? next.world->GetWorld().TryGetComponent<scene::IrradianceVolume>(*entity)
-                       : nullptr;
-            if (volume && (impl_->saveIntent || !volume->irradiance.IsNull())) {
-                const std::array ids{id};
+            std::vector<core::SceneEntityId> ids;
+            bool linked = false;
+            for (const auto& data : impl_->current->irradiance) {
+                const auto id = data->description.volumeId;
+                const auto entity = next.world->FindBySceneId(id);
+                const auto* volume =
+                    entity
+                        ? next.world->GetWorld().TryGetComponent<scene::IrradianceVolume>(*entity)
+                        : nullptr;
+                if (volume) {
+                    ids.push_back(id);
+                    linked |= !volume->irradiance.IsNull();
+                }
+            }
+            if (impl_->saveIntent || linked) {
                 DUCT_TRY_ASSIGN(
                     auto giTargets,
                     project.PrepareLightingBakeTargets(
@@ -1869,10 +1948,12 @@ auto LightingBake::ProbeText(core::SceneEntityId id) const -> std::string {
 }
 
 auto LightingBake::VolumeState(core::SceneEntityId id) const -> LightingVolumeState {
-    const bool preview = impl_->current && impl_->current->irradiance &&
-                         impl_->current->irradiance->description.volumeId == id;
-    const resource::IrradianceVolumeResourceDesc* data =
-        preview ? &impl_->current->irradiance->description : nullptr;
+    const resource::IrradianceVolumeResourceDesc* data = nullptr;
+    if (impl_->current)
+        for (const auto& volume : impl_->current->irradiance)
+            if (volume->description.volumeId == id)
+                data = &volume->description;
+    const bool preview = data != nullptr;
     bool linked = false;
     if (impl_->observed) {
         const auto entity = impl_->observed->world->FindBySceneId(id);

@@ -271,7 +271,7 @@ auto ProjectAssets::PublishLightingBake(
     std::vector<asset_database::LightingBakeTarget> targets,
     std::vector<resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
     const std::function<void(asset_database::CommitStage, std::size_t)>& observe,
-    resource::IrradianceVolumeData irradiance)
+    std::vector<resource::IrradianceVolumeData> irradiance)
     -> Result<std::shared_ptr<const AssetOperationReceipt>> {
     DUCT_TRY(ValidateWriteAdmission());
     if (!registry_)
@@ -292,13 +292,18 @@ auto ProjectAssets::PublishLightingBake(
             sources.push_back({id, std::string(path)});
         }
     }
-    if (irradiance)
-        for (const auto id : irradiance->description.sourceAssets) {
+    for (const auto& volume : irradiance) {
+        if (!volume)
+            return Result<std::shared_ptr<const AssetOperationReceipt>>::Err(
+                ErrorCode::InvalidData, "Bake publication requires complete immutable data",
+                ErrorSubsystem::Editor);
+        for (const auto id : volume->description.sourceAssets) {
             if (!seen.insert(id).second)
                 continue;
             DUCT_TRY_ASSIGN(auto path, registry_->GetPath(id));
             sources.push_back({id, std::string(path)});
         }
+    }
     const auto root = project_->projectRoot, content = project_->contentRoot;
     auto completion = std::make_shared<AssetOperationReceipt>();
     DUCT_TRY(SubmitWrite(

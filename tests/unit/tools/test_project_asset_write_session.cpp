@@ -62,6 +62,47 @@ class ProjectAssetWriteSessionTest : public testing::Test {
     std::optional<tests::TempDir> directory;
 };
 
+TEST_F(ProjectAssetWriteSessionTest, LongLightingPathsRecoverAndCanBePublishedAgain) {
+    const auto folder = std::filesystem::path("Content/Scenes/GICollectionCheck_Lighting");
+    const auto parent = directory->Path() / folder;
+    ASSERT_TRUE(std::filesystem::create_directories(parent));
+    const std::string extension = ".ductbake";
+    ASSERT_LT(parent.native().size() + extension.size() + 1, 265U);
+    const auto relative =
+        folder /
+        (std::string(265 - parent.native().size() - extension.size() - 1, 'r') + extension);
+    const auto sidecar = std::filesystem::path(relative.string() + ".ductmeta");
+    const auto target = directory->Path() / relative;
+    std::ofstream(target, std::ios::binary) << "previous recipe";
+    ASSERT_EQ(ReadText(target), "previous recipe");
+    auto acquired = WriteSession::Begin(directory->Path());
+    ASSERT_TRUE(acquired.IsOk()) << FormatError(acquired.GetError());
+    auto writer = std::move(acquired).Unwrap();
+    auto before = writer->CaptureBeforeHash(relative);
+    ASSERT_TRUE(before.IsOk()) << FormatError(before.GetError());
+    const std::array updates{FileUpdate{relative, Bytes("published recipe"), {}, before.Unwrap()},
+                             FileUpdate{sidecar, Bytes("published metadata")}};
+    const std::atomic_bool cancelled = false;
+    EXPECT_THROW((void)writer->Commit(updates, cancelled, {}, {},
+                                      [](CommitStage stage, std::size_t index) {
+                                          if (stage == CommitStage::FilePublished && index == 1)
+                                              throw std::runtime_error("publication interrupted");
+                                      }),
+                 std::runtime_error);
+    EXPECT_EQ(ReadText(target), "published recipe");
+    writer.reset();
+
+    auto recovered = WriteSession::Begin(directory->Path());
+    ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+    EXPECT_EQ(ReadText(target), "previous recipe");
+    EXPECT_FALSE(std::filesystem::exists(directory->Path() / sidecar));
+    const auto published = recovered.Unwrap()->Commit(updates, cancelled);
+    ASSERT_TRUE(published.IsOk()) << FormatError(published.GetError());
+    EXPECT_EQ(ReadText(target), "published recipe");
+    EXPECT_EQ(ReadText(directory->Path() / sidecar), "published metadata");
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath(".duct/asset-transaction.json")));
+}
+
 TEST_F(ProjectAssetWriteSessionTest, ExplicitFileBudgetControlsAdmissionWithoutChangingRecovery) {
     const auto target = directory->Subpath("environment.ductenv");
     const std::string previous(2048, 'p');

@@ -125,7 +125,7 @@ class ProjectAssets final {
         std::vector<asset_database::LightingBakeTarget> targets,
         std::vector<resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
         const std::function<void(asset_database::CommitStage, std::size_t)>& observe = {},
-        resource::IrradianceVolumeData irradiance = {})
+        std::vector<resource::IrradianceVolumeData> irradiance = {})
         -> Result<std::shared_ptr<const AssetOperationReceipt>>;
     void CancelOperation(std::uint64_t operationId) noexcept;
     /// Adopt the initial catalog before the first scene extraction can resolve assets.

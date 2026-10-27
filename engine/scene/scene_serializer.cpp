@@ -7,6 +7,7 @@
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
@@ -650,6 +651,16 @@ auto Serializer::Save(const World& sceneWorld) const -> duct::Result<std::vector
 
 auto Serializer::Load(World& sceneWorld, std::span<const std::byte> data) const
     -> duct::Result<LoadReport> {
+    return LoadImpl(sceneWorld, data, false);
+}
+
+auto Serializer::LoadForEditing(World& sceneWorld, std::span<const std::byte> data) const
+    -> duct::Result<LoadReport> {
+    return LoadImpl(sceneWorld, data, true);
+}
+
+auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
+                          bool migrateIrradianceVolumes) const -> duct::Result<LoadReport> {
     DUCT_TRY(RegisterPersistenceDefaults(*registry_));
 
     auto& world = sceneWorld.GetWorld();
@@ -820,8 +831,9 @@ auto Serializer::Load(World& sceneWorld, std::span<const std::byte> data) const
         createdEntities.push_back(entityRes.Unwrap());
     }
 
-    // Decode only the current component schema;
-    // everything else passes through into the store.
+    // Runtime decoding remains exact-schema. Editing additionally admits the explicit
+    // IrradianceVolume schema-1 migration; all other mismatches remain opaque.
+    std::uint32_t migratedIrradianceVolumes = 0;
     std::vector<std::vector<UnknownComponentRecord>> pendingUnknowns(entityCount);
     for (const auto& record : parsedRecords) {
         auto entity = createdEntities[static_cast<std::size_t>(record.entityIndex)];
@@ -832,6 +844,12 @@ auto Serializer::Load(World& sceneWorld, std::span<const std::byte> data) const
             if (readRes.IsErr()) {
                 return failAfterMutation(readRes.GetError());
             }
+        } else if (migrateIrradianceVolumes && record.schemaVersion == 1 &&
+                   record.typeHash == IrradianceVolume::StaticTypeHash()) {
+            auto migrated = ReadIrradianceVolumeSchema1(world, entity, *registry_, record.payload);
+            if (migrated.IsErr())
+                return failAfterMutation(migrated.GetError());
+            ++migratedIrradianceVolumes;
         } else {
             auto& list = pendingUnknowns[static_cast<std::size_t>(record.entityIndex)];
             list.push_back(UnknownComponentRecord{
@@ -877,6 +895,7 @@ auto Serializer::Load(World& sceneWorld, std::span<const std::byte> data) const
     // out of pendingUnknowns; entities are collected in identity-table order.
     LoadReport report;
     report.entityCount = entityCount;
+    report.migratedIrradianceVolumes = migratedIrradianceVolumes;
     std::unordered_map<UnknownReportKey, std::uint32_t, UnknownReportKeyHash> unknownKeyToReport;
     for (std::uint32_t i = 0; i < entityCount; ++i) {
         for (const auto& record : pendingUnknowns[static_cast<std::size_t>(i)]) {

@@ -130,6 +130,10 @@ constexpr log::Category kLogCategory{"EditorDomainSession"};
 // Load diagnostics must never be dropped: every entry that receives a
 // LoadReport surfaces it at least once.
 void LogSceneLoadReport(const scene::LoadReport& report) {
+    if (report.migratedIrradianceVolumes != 0)
+        DUCT_LOG_INFO(kLogCategory,
+                      "Migrated %u irradiance volume record(s) in memory; save to persist",
+                      report.migratedIrradianceVolumes);
     if (!report.HasUnknownComponents()) {
         return;
     }
@@ -318,7 +322,8 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
                     SceneDocument::Create(
                         std::move(sceneSource), *engine.sceneWorld, *next->sceneSerializer,
                         next->editContext.commandStack, std::move(projectContentRoot),
-                        transientHandle, requiresInitialSave,
+                        transientHandle,
+                        requiresInitialSave || startupReport.migratedIrradianceVolumes != 0,
                         engine.project ? std::optional{engine.project->projectRoot} : std::nullopt,
                         &next->projectAssets));
     DUCT_TRY_ASSIGN(auto documentId, next->documentRegistry.Register(std::move(document)));
@@ -1026,12 +1031,8 @@ auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailab
                 else
                     volumeValidation = resource::ValidateIrradianceGrid(grid.Unwrap());
             });
-    if (volumes.size() > 1) {
-        std::string reason = "Only one irradiance volume is supported: ";
-        for (std::size_t i = 0; i < volumes.size(); ++i)
-            reason += (i ? ", " : "") + volumes[i];
-        return {.executable = false, .reason = std::move(reason)};
-    }
+    if (volumes.size() > render::kIrradianceVolumeSlots)
+        return {.executable = false, .reason = "Too many irradiance volumes (maximum 32)"};
     if (volumeValidation.IsErr())
         return {.executable = false, .reason = std::string(volumeValidation.GetError().Message())};
     if (volumes.empty() &&

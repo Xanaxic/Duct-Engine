@@ -199,12 +199,12 @@ void main() {
     vec3 ambient = albedo * ambientStrength;
     // Interpolated/normal-mapped normals can face past the view at grazing angles.
     // Keep IBL active there; switching to flat ambient introduces a black seam.
-    bool volumeDiffuse = IsInsideIrradianceVolume(vWorldPosition, normal);
+    bool volumeDiffuse = IsInsideIrradianceVolume(vWorldPosition);
     if (frame.environmentFlags.x != 0u || volumeDiffuse) {
         vec3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
         vec3 kD = (vec3(1.0) - f) * (1.0 - metallic);
         IndirectLightingSample indirect = QueryIndirectLighting(
-            vWorldPosition, normal, reflect(-viewDir, normal), viewDir, roughness,
+            vWorldPosition, geometricNormal, normal, reflect(-viewDir, normal), viewDir, roughness,
             environmentData.params.x, frame.environmentFlags.x != 0u,
             frame.environmentFlags.z != 0u);
         vec2 brdf = texture(brdfLutTexture, vec2(nDotV, roughness)).rg;
@@ -222,7 +222,7 @@ void main() {
     vec3 color = ComposeIndirectLighting(ambient, occlusion, direct, emissive,
                                         frame.environmentFlags.y);
     if (frame.environmentFlags.z != 0u && material.alphaParams.y < 1.5) {
-        float sign = gl_FrontFacing || material.alphaParams.z > 0.5 ? 1.0 : -1.0;
+        float sign = gl_FrontFacing ? 1.0 : -1.0;
         alpha = sign * length(vWorldPosition - frame.cameraPosition.xyz);
     }
     outColor = vec4(max(color, vec3(0.0)), alpha);

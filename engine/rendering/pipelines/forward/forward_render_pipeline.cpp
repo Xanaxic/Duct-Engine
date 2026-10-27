@@ -30,6 +30,42 @@
 namespace duct::render_pipeline_forward {
 
 namespace {
+auto CpuIrradianceVolumes(const scene_renderer::RenderIrradianceVolume* source,
+                          const resource::Registry& resources)
+    -> Result<std::vector<render_residency::IrradianceVolumeInput>> {
+    std::vector<render_residency::IrradianceVolumeInput> result;
+    const auto append = [&](const scene_renderer::RenderIrradianceVolume& input) -> Result<void> {
+        const auto* handle =
+            std::get_if<resource::Handle<resource::IrradianceVolumeResource>>(&input);
+        if (!handle)
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "An authored irradiance set must contain resource versions",
+                                     ErrorSubsystem::Rendering);
+        DUCT_TRY_ASSIGN(auto resource, resources.Get(*handle));
+        result.push_back({*handle, resource.get()});
+        return Result<void>::Ok();
+    };
+    if (source) {
+        if (const auto* set =
+                std::get_if<std::shared_ptr<const scene_renderer::IrradianceVolumeSet>>(source)) {
+            if (!*set || (*set)->regions.size() > render::kIrradianceVolumeSlots)
+                return Result<decltype(result)>::Err(
+                    ErrorCode::InvalidData, "Irradiance set exceeds the supported volume count",
+                    ErrorSubsystem::Rendering);
+            for (const auto& region : (*set)->regions)
+                if (region.source)
+                    DUCT_TRY(append(*region.source));
+        } else if (std::holds_alternative<resource::Handle<resource::IrradianceVolumeResource>>(
+                       *source))
+            DUCT_TRY(append(*source));
+    }
+    std::ranges::sort(result, [](const auto& a, const auto& b) {
+        const auto& x = a.volume.get().GetDesc();
+        const auto& y = b.volume.get().GetDesc();
+        return render_assets::IrradianceRegionPrecedes(x.grid, x.volumeId, y.grid, y.volumeId);
+    });
+    return Result<decltype(result)>::Ok(std::move(result));
+}
 
 constexpr std::uint32_t kRequiredPushConstantBytes = 64;
 constexpr std::uint32_t kRequiredBindGroups = 3;
@@ -483,23 +519,18 @@ auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial) -> Res
             settings.captureReflectionRadiance && settings.irradianceVolume
                 ? settings.irradianceVolume.get()
                 : (scene.irradianceVolume ? &*scene.irradianceVolume : nullptr);
-        const auto* cpu =
-            irradiance && settings.irradianceVolume && *irradiance == *settings.irradianceVolume
-                ? std::get_if<resource::Handle<resource::IrradianceVolumeResource>>(irradiance)
-                : nullptr;
+        DUCT_TRY_ASSIGN(auto cpu, CpuIrradianceVolumes(irradiance, *device_.resourceRegistry));
         const bool uploadReflections = scene.reflectionPreview && !scene.reflectionProbes.empty();
-        if (!uploadReflections && !cpu)
+        if (!uploadReflections && cpu.empty())
             continue;
         if (!transaction) {
             DUCT_TRY_ASSIGN(auto opened, residency_->BeginUploadTransaction());
             transaction.emplace(std::move(opened));
         }
         auto queued = [&]() -> Result<void> {
-            if (cpu) {
-                const auto handle = *cpu;
-                DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(handle));
-                DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
-                                                   handle, source.get(), &*transaction));
+            if (!cpu.empty()) {
+                DUCT_TRY_ASSIGN(auto resident,
+                                residency_->GetOrUploadIrradianceVolumes(cpu, &*transaction));
                 (void)resident;
             }
             if (uploadReflections)
@@ -600,7 +631,9 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             if (const auto* gpu =
                     std::get_if<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(
                         volume)) {
-                if (!*gpu || std::ranges::any_of((*gpu)->images, [](const auto& image) {
+                if (!*gpu || (*gpu)->layout.regions.empty() ||
+                    (*gpu)->layout.regions.size() > render::kIrradianceVolumeSlots ||
+                    std::ranges::any_of((*gpu)->images, [](const auto& image) {
                         return !image.texture.IsValid() || !image.sampler.IsValid();
                     }))
                     return Result<void>::Err(
@@ -612,18 +645,13 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 view.irradianceEnergy = source.images[0];
                 view.irradianceGeometry = source.images[1];
                 view.irradianceData = source.images[2];
-                view.irradianceUniforms =
-                    BuildIrradianceVolumeUniforms(source.grid, source.maxDistance);
-                if (showPreviews && !settings.captureIrradiance &&
-                    settings.irradianceProbePreview == source.volumeId)
-                    view.irradianceProbePreviewCount =
-                        static_cast<std::uint32_t>(source.grid.ProbeCount());
+                view.irradianceUniforms = BuildIrradianceSetUniforms(source);
+
             } else {
-                const auto handle =
-                    std::get<resource::Handle<resource::IrradianceVolumeResource>>(*volume);
-                DUCT_TRY_ASSIGN(auto source, device_.resourceRegistry->Get(handle));
-                DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadIrradianceVolume(
-                                                   handle, source.get(), &upload));
+                DUCT_TRY_ASSIGN(auto sources,
+                                CpuIrradianceVolumes(volume, *device_.resourceRegistry));
+                DUCT_TRY_ASSIGN(auto resident,
+                                residency_->GetOrUploadIrradianceVolumes(sources, &upload));
                 const auto& record = resident.get();
                 view.irradianceEnergy = {.texture = record.irradiance.texture,
                                          .sampler = record.irradiance.sampler};
@@ -631,12 +659,31 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                            .sampler = record.geometry.sampler};
                 view.irradianceData = {.texture = record.probeData.texture,
                                        .sampler = record.probeData.sampler};
-                view.irradianceUniforms = BuildIrradianceVolumeUniforms(source.get().GetDesc());
-                if (showPreviews && !settings.captureIrradiance &&
-                    settings.irradianceProbePreview == source.get().GetDesc().volumeId)
-                    view.irradianceProbePreviewCount =
-                        static_cast<std::uint32_t>(source.get().GetDesc().grid.ProbeCount());
+                scene_renderer::GpuIrradianceVolume atlas;
+                atlas.layout = record.layout;
+                view.irradianceUniforms = BuildIrradianceSetUniforms(atlas);
             }
+            if (showPreviews && !settings.captureIrradiance) {
+                // The source identity is outside the shader ABI; compare CPU metadata once.
+                std::vector<core::SceneEntityId> ids;
+                if (view.gpuIrradiance)
+                    for (const auto& region : view.gpuIrradiance->layout.regions)
+                        ids.push_back(region.volumeId);
+                else {
+                    DUCT_TRY_ASSIGN(auto sources,
+                                    CpuIrradianceVolumes(volume, *device_.resourceRegistry));
+                    for (const auto& input : sources)
+                        ids.push_back(input.volume.get().GetDesc().volumeId);
+                }
+                for (std::size_t i = 0; i < ids.size(); ++i)
+                    if (ids[i] == settings.irradianceProbePreview) {
+                        view.irradianceUniforms.countPreview[1] = static_cast<std::uint32_t>(i);
+                        const auto& counts =
+                            view.irradianceUniforms.regions[i].volume.countsColumns;
+                        view.irradianceProbePreviewCount = counts[0] * counts[1] * counts[2];
+                    }
+            }
+
         } else if (shaded) {
             DUCT_TRY_ASSIGN(auto energy, residency_->GetIrradianceFallbackTexture(false, &upload));
             DUCT_TRY_ASSIGN(auto distance, residency_->GetIrradianceFallbackTexture(true, &upload));

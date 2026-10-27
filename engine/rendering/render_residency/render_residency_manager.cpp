@@ -1585,42 +1585,74 @@ auto Manager::GetOrUploadIrradianceVolume(
     resource::Handle<resource::IrradianceVolumeResource> handle,
     const resource::IrradianceVolumeResource& volume, UploadTransaction* transaction)
     -> Result<std::reference_wrapper<const IrradianceVolumeRecord>> {
+    const std::array inputs{IrradianceVolumeInput{handle, volume}};
+    return GetOrUploadIrradianceVolumes(inputs, transaction);
+}
+auto Manager::GetOrUploadIrradianceVolumes(std::span<const IrradianceVolumeInput> volumes,
+                                           UploadTransaction* transaction)
+    -> Result<std::reference_wrapper<const IrradianceVolumeRecord>> {
     using Return = Result<std::reference_wrapper<const IrradianceVolumeRecord>>;
     if (!DeviceAvailable())
         return Return::Err(ErrorCode::DeviceLost, "Irradiance residency device unavailable",
                            ErrorSubsystem::Rendering);
     DUCT_TRY(ValidateUploadTransaction(transaction));
-    if (auto it = irradianceVolumes_.find(handle); it != irradianceVolumes_.end()) {
+    if (volumes.empty())
+        return Return::Err(ErrorCode::InvalidData, "Irradiance residency requires a volume",
+                           ErrorSubsystem::Rendering);
+    IrradianceKey key;
+    for (const auto& input : volumes)
+        key.sources.push_back(input.handle);
+    if (auto it = irradianceVolumes_.find(key); it != irradianceVolumes_.end()) {
         it->second.lastUseFrame = frameIndex_;
         return Return::Ok(std::cref(it->second));
     }
-    const auto& desc = volume.GetDesc();
-    DUCT_TRY(resource::ValidateIrradianceVolume(desc));
-    const auto layout =
-        resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(desc.grid.ProbeCount()));
+    std::vector<resource::IrradianceVolumeResourceDesc> descriptions;
+    for (const auto& input : volumes) {
+        const auto& desc = input.volume.get().GetDesc();
+        DUCT_TRY(resource::ValidateIrradianceVolume(desc));
+        descriptions.push_back(
+            {.volumeId = desc.volumeId, .grid = desc.grid, .maxDistance = desc.maxDistance});
+    }
     IrradianceVolumeRecord record;
-    record.resourceHandle = handle;
+    record.resourceHandles = key.sources;
+    record.layout = render_assets::MakeIrradianceSetLayout(descriptions);
     record.lastUseFrame = frameIndex_;
     record.state = transaction ? State::Uploading : State::Resident;
-    record.residentByteSize = desc.irradiance.size() + desc.geometry.size() + desc.probeData.size();
-    const auto geometry = resource::MakeIrradianceGeometryLayout(desc.grid);
+    std::array<std::vector<std::byte>, 3> pixels;
+    for (std::uint32_t i = 0; i < 3; ++i)
+        pixels[i].resize(std::size_t(record.layout.dimensions[i][0]) *
+                         record.layout.dimensions[i][1] * (i == 1 ? 4 : 8));
+    for (std::size_t region = 0; region < volumes.size(); ++region) {
+        const auto& desc = volumes[region].volume.get().GetDesc();
+        const auto& part = record.layout.regions[region];
+        const auto dimensions = part.Dimensions();
+        const std::array<std::span<const std::byte>, 3> data{desc.irradiance, desc.geometry,
+                                                             desc.probeData};
+        for (std::uint32_t i = 0; i < 3; ++i) {
+            const auto bpp = i == 1 ? 4U : 8U;
+            const auto rowBytes = dimensions[i][0] * bpp;
+            for (std::uint32_t y = 0; y < dimensions[i][1]; ++y)
+                std::memcpy(pixels[i].data() + std::size_t(part.rowOffsets[i] + y) *
+                                                   record.layout.dimensions[i][0] * bpp,
+                            data[i].data() + std::size_t(y) * rowBytes, rowBytes);
+        }
+    }
+    for (const auto& data : pixels)
+        record.residentByteSize += data.size();
     struct Image {
         EnvironmentTexture* output;
-        std::uint32_t width;
-        std::uint32_t height;
+        std::uint32_t width, height;
         rhi::Format format;
         std::span<const std::byte> data;
         const char* name;
     };
     const std::array images{
-        Image{&record.irradiance, layout.columns * resource::kIrradianceTileSize,
-              layout.rows * resource::kIrradianceTileSize, rhi::Format::R16G16B16A16_SFloat,
-              desc.irradiance, "irradiance_energy_atlas"},
-        Image{&record.geometry, geometry.columns * resource::kIrradianceGeometryTileWidth,
-              geometry.rows * resource::kIrradianceGeometryTileHeight, rhi::Format::R16G16_SFloat,
-              desc.geometry, "irradiance_geometry_atlas"},
-        Image{&record.probeData, geometry.columns, geometry.rows, rhi::Format::R16G16B16A16_SFloat,
-              desc.probeData, "irradiance_probe_data"}};
+        Image{&record.irradiance, record.layout.dimensions[0][0], record.layout.dimensions[0][1],
+              rhi::Format::R16G16B16A16_SFloat, pixels[0], "irradiance_energy_atlas"},
+        Image{&record.geometry, record.layout.dimensions[1][0], record.layout.dimensions[1][1],
+              rhi::Format::R16G16_SFloat, pixels[1], "irradiance_geometry_atlas"},
+        Image{&record.probeData, record.layout.dimensions[2][0], record.layout.dimensions[2][1],
+              rhi::Format::R16G16B16A16_SFloat, pixels[2], "irradiance_probe_data"}};
     auto prepare = [&]() -> Result<void> {
         for (const auto& input : images) {
             auto& atlas = *input.output;
@@ -1654,9 +1686,9 @@ auto Manager::GetOrUploadIrradianceVolume(
         DestroyIrradianceVolumeRecord(record);
         return Return::Err(std::move(prepare).TakeError());
     }
-    auto it = irradianceVolumes_.emplace(handle, std::move(record)).first;
+    auto it = irradianceVolumes_.emplace(key, std::move(record)).first;
     if (transaction)
-        RegisterTransactionEntryActions(*transaction, irradianceVolumes_, handle,
+        RegisterTransactionEntryActions(*transaction, irradianceVolumes_, key,
                                         &Manager::DestroyIrradianceVolumeRecord);
     RecomputeMetrics();
     return Return::Ok(std::cref(it->second));
@@ -2064,7 +2096,8 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
     eraseMatching(
         irradianceVolumes_,
         [&](const IrradianceVolumeRecord& record) {
-            return !resources.IsValid(record.resourceHandle);
+            return std::ranges::any_of(record.resourceHandles,
+                                       [&](auto handle) { return !resources.IsValid(handle); });
         },
         &Manager::DestroyIrradianceVolumeRecord);
     if (released > 0) {

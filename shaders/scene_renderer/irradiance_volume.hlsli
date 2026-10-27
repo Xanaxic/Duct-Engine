@@ -1,9 +1,34 @@
-cbuffer IrradianceVolumeUniforms : register(b1, space0) {
+#include "../common/irradiance_volume_constants.inc"
+struct IrradianceRegionUniforms {
     float4 irradianceBoxMinDmax;
     float4 irradianceBoxMaxBias;
     uint4 irradianceCountsColumns;
     uint4 irradianceGeometryColumnsRows;
+    float4 energyMapping;
+    float4 geometryMapping;
+    uint4 offsets;
 };
+cbuffer IrradianceVolumeUniforms : register(b1, space0) {
+    uint4 irradianceCountPreview;
+    IrradianceRegionUniforms irradianceRegions[DUCT_IRRADIANCE_VOLUME_SLOTS];
+};
+static uint irradianceRegion = 0;
+bool SelectIrradianceRegion(float3 p) {
+    for (uint i = 0; i < irradianceCountPreview.x; ++i) {
+        const float roundoff = asfloat(irradianceRegions[i].offsets.y);
+        if (all(p >= irradianceRegions[i].irradianceBoxMinDmax.xyz - roundoff) &&
+            all(p <= irradianceRegions[i].irradianceBoxMaxBias.xyz + roundoff)) {
+            irradianceRegion = i;
+            return true;
+        }
+    }
+    return false;
+}
+#define irradianceBoxMinDmax irradianceRegions[irradianceRegion].irradianceBoxMinDmax
+#define irradianceBoxMaxBias irradianceRegions[irradianceRegion].irradianceBoxMaxBias
+#define irradianceCountsColumns irradianceRegions[irradianceRegion].irradianceCountsColumns
+#define irradianceGeometryColumnsRows irradianceRegions[irradianceRegion].irradianceGeometryColumnsRows
+#define DUCT_GI_SELECT(p) SelectIrradianceRegion(p)
 Texture2D irradianceEnergyAtlas : register(t2, space0);
 SamplerState irradianceEnergyAtlasSampler : register(s2, space0);
 Texture2D irradianceGeometryAtlas : register(t3, space0);
@@ -19,7 +44,8 @@ SamplerState irradianceProbeDataSampler : register(s4, space0);
 #define DUCT_GI_MAX irradianceBoxMaxBias
 #define DUCT_GI_COUNTS irradianceCountsColumns
 #define DUCT_GI_GEOMETRY irradianceGeometryColumnsRows
-#define DUCT_GI_E(uv) irradianceEnergyAtlas.SampleLevel(irradianceEnergyAtlasSampler, uv, 0)
-#define DUCT_GI_G(uv) irradianceGeometryAtlas.SampleLevel(irradianceGeometryAtlasSampler, uv, 0).rg
-#define DUCT_GI_P(x, y) irradianceProbeData.Load(int3(x, y, 0))
+#define DUCT_GI_VIEW_BIAS asfloat(irradianceGeometryColumnsRows.z)
+#define DUCT_GI_E(uv) irradianceEnergyAtlas.SampleLevel(irradianceEnergyAtlasSampler, (uv) * irradianceRegions[irradianceRegion].energyMapping.xy + irradianceRegions[irradianceRegion].energyMapping.zw, 0)
+#define DUCT_GI_G(uv) irradianceGeometryAtlas.SampleLevel(irradianceGeometryAtlasSampler, (uv) * irradianceRegions[irradianceRegion].geometryMapping.xy + irradianceRegions[irradianceRegion].geometryMapping.zw, 0).rg
+#define DUCT_GI_P(pixelX, pixelY) irradianceProbeData.Load(int3(pixelX, (pixelY) + irradianceRegions[irradianceRegion].offsets.x, 0))
 #include "../common/irradiance_volume.inc"

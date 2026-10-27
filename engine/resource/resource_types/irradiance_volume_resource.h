@@ -56,6 +56,9 @@ struct IrradianceGrid {
 // Each axis must be representable within the maximum supported probe count.
 [[nodiscard]] auto MakeIrradianceGrid(const math::AABB& bounds, float spacing)
     -> Result<IrradianceGrid>;
+// Explicit axis spacing supports local anisotropic sampling; total probe limits still apply.
+[[nodiscard]] auto MakeIrradianceGrid(const math::AABB& bounds, math::float3 spacing)
+    -> Result<IrradianceGrid>;
 [[nodiscard]] auto ValidateIrradianceGrid(const IrradianceGrid& grid) -> Result<void>;
 
 struct IrradianceAtlasLayout {

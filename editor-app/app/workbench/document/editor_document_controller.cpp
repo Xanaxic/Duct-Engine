@@ -43,6 +43,10 @@ constexpr log::Category kLogCategory{"EditorDocumentController"};
 // Load diagnostics must never be dropped: every entry that receives an
 // OpenSceneDocumentResult surfaces its report here at least once.
 void LogSceneLoadReport(const scene::LoadReport& report) {
+    if (report.migratedIrradianceVolumes != 0)
+        DUCT_LOG_INFO(kLogCategory,
+                      "Migrated %u irradiance volume record(s) in memory; save to persist",
+                      report.migratedIrradianceVolumes);
     if (!report.HasUnknownComponents()) {
         return;
     }

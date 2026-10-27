@@ -6,6 +6,7 @@
 #include "engine/rendering/render_runtime/lighting_bake_gpu_processor.h"
 #include "engine/rendering/render_runtime/reflection_bake_gpu_images.h"
 #include "engine/rendering/render_runtime/reflection_cube_encoder.h"
+#include "engine/rendering/rhi/rhi_timestamp.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/rendering/rhi_resource_test_context.h"
@@ -15,8 +16,11 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -53,6 +57,13 @@ auto Input(std::uint32_t size, int pattern) -> render_assets::CubeRadiance {
                     rgb = {10, 10, 10};
                 } else if (pattern == 6 || pattern == 7) {
                     distance = pattern == 7 && face == 0 ? 12.0F : 4.0F;
+                    rgb = {};
+                } else if (pattern == 20) {
+                    const auto d = render_assets::CubeDirection(face, 2 * (x + .5F) / size - 1,
+                                                                2 * (y + .5F) / size - 1);
+                    const float t = d.x > 0 ? .25F / d.x : 65504;
+                    distance =
+                        d.x > 0 && std::abs(t * d.y) < .5F && std::abs(t * d.z) < .5F ? t : 65504;
                     rgb = {};
                 } else if (pattern >= 10) {
                     const auto group = (pattern - 10) / 3, delta = (pattern - 10) % 3;
@@ -93,6 +104,11 @@ class LightingBakeGpu : public RhiResourceContract {
             EXPECT_TRUE(reflection_->Shutdown().IsOk());
             reflection_.reset();
         }
+        if (timings_.IsValid()) {
+            if (!device_->IsDeviceLost())
+                device_->WaitIdle();
+            device_->DestroyTimestampQueryPool(timings_);
+        }
         if (gpu_) {
             auto token = device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics,
                                                                 "lighting numeric fixture close");
@@ -112,19 +128,31 @@ class LightingBakeGpu : public RhiResourceContract {
     }
     auto Run(const render_assets::CubeRadiance& cube,
              LightingBakeGpuOperation operation = LightingBakeGpuOperation::Irradiance,
-             std::uint32_t samples = 256, bool abort = false, bool includeGeometry = true)
+             std::uint32_t samples = 256, bool abort = false, bool includeGeometry = true,
+             std::uint32_t capacity = 1, std::uint32_t repetitions = 1,
+             float3 offset = {.125F, -.25F, .375F},
+             const char* packageRoot = DUCT_SHADER_PACKAGE_ROOT, bool insideSolid = false)
         -> Result<std::vector<render_runtime::LightingBakeGpuStatistics>> {
         size_ = cube.size;
         DUCT_TRY_ASSIGN(auto runtime, gpu_runtime::Runtime::Create({.device = device_.get()}));
         gpu_.emplace(std::move(runtime));
-        DUCT_TRY_ASSIGN(auto library,
-                        shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT));
+        DUCT_TRY_ASSIGN(auto library, shader::Library::LoadFromPackageRoot(packageRoot));
         DUCT_TRY_ASSIGN(auto package,
                         library.FindVariantStage(
                             {.shader = {"render_runtime.lighting_bake"}, .entryPoint = {"main"}},
                             shader::Stage::Compute, kResourceBackend));
+        const auto preparation = std::chrono::steady_clock::now();
         DUCT_TRY_ASSIGN(processor_, render_runtime::LightingBakeGpuProcessor::Create(
-                                        *gpu_, package, size_, 1, operation));
+                                        *gpu_, package, size_, capacity, operation));
+        const double prepareMs = std::chrono::duration<double, std::milli>(
+                                     std::chrono::steady_clock::now() - preparation)
+                                     .count();
+        if (repetitions > 1) {
+            DUCT_TRY_ASSIGN(timings_, device_->CreateTimestampQueryPool(
+                                          {.count = 2, .debugName = "Lighting work package"}));
+            std::printf("[GI_COST_PREPARE] size=%u probes=%u operation=%d ms=%.9g\n", size_,
+                        capacity, int(operation), prepareMs);
+        }
         for (std::uint32_t face = 0; face < 6; ++face) {
             DUCT_TRY_ASSIGN(
                 auto texture,
@@ -158,9 +186,10 @@ class LightingBakeGpu : public RhiResourceContract {
         render_runtime::LightingBakeGpuRequest request{.operation = operation,
                                                        .probe = 19,
                                                        .maxDistance = 8,
-                                                       .offset = {.125F, -.25F, .375F},
+                                                       .offset = offset,
                                                        .samples = samples,
-                                                       .includeGeometry = includeGeometry};
+                                                       .includeGeometry = includeGeometry,
+                                                       .insideSolid = insideSolid};
         if (operation == LightingBakeGpuOperation::Reflection) {
             resource::ReflectionProbeResourceDesc metadata;
             metadata.probeId = {0x9181, 1};
@@ -172,7 +201,7 @@ class LightingBakeGpu : public RhiResourceContract {
             request.reflection = reflection_->Targets(0, 0);
         } else if (operation != LightingBakeGpuOperation::Relocation) {
             for (std::uint32_t i = 0; i < 3; ++i) {
-                const auto width = i == 2 ? 1U : (i == 0 ? 8U : 16U),
+                const auto width = capacity * (i == 2 ? 1U : (i == 0 ? 8U : 16U)),
                            height = i == 2 ? 1U : (i == 0 ? 8U : 24U);
                 const auto format = i == 1 ? Format::R16G16_SFloat : Format::R16G16B16A16_SFloat;
                 DUCT_TRY_ASSIGN(atlases_[i],
@@ -195,57 +224,113 @@ class LightingBakeGpu : public RhiResourceContract {
         DUCT_TRY_ASSIGN(auto rollback,
                         device_->IssueCompletedRetirementToken(
                             GpuQueueClass::Graphics, "lighting numeric fixture rollback"));
-        auto* commands = BeginCommands();
-        if (!commands)
-            return Result<std::vector<render_runtime::LightingBakeGpuStatistics>>::Err(
-                ErrorCode::BackendFailure, "Test could not begin commands",
-                ErrorSubsystem::Rendering);
-        DUCT_TRY_ASSIGN(auto frame, device_->GetFrameResourceContext());
-        frame_graph::Graph graph;
-        auto recorded = [&]() -> Result<void> {
-            for (std::uint32_t face = 0; face < 6; ++face) {
-                const auto image = graph.GetBuilder().ImportTexture(
-                    "captured_radiance", textures_[face],
-                    {.width = size_,
-                     .height = size_,
-                     .usage = TextureUsage::Sampled | TextureUsage::TransferDst |
-                              TextureUsage::TransferSrc,
-                     .format = Format::R16G16B16A16_SFloat,
-                     .initialState = ResourceState::ShaderRead,
-                     .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
-                     .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
-                     .outputKind = frame_graph::FrameOutputKind::Offscreen,
-                     .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame});
-                DUCT_TRY(processor_->AppendFace(graph, frame, 0, face, image));
-            }
-            DUCT_TRY(processor_->AppendProcess(graph, frame, rollback, request));
-            DUCT_TRY(processor_->AppendReadback(graph));
-            EXPECT_TRUE(processor_->Poll().Unwrap().empty());
-            EXPECT_FALSE(processor_->ReadyForBatch());
-            if (abort)
+        std::vector<render_runtime::LightingBakeGpuStatistics> completed;
+        for (std::uint32_t repetition = 0; repetition < repetitions; ++repetition) {
+            if (repetition > 0)
+                DUCT_TRY(processor_->Restart());
+            const auto ready = std::chrono::steady_clock::now();
+            auto* commands = BeginCommands();
+            if (!commands)
+                return Result<std::vector<render_runtime::LightingBakeGpuStatistics>>::Err(
+                    ErrorCode::BackendFailure, "Test could not begin commands",
+                    ErrorSubsystem::Rendering);
+            DUCT_TRY_ASSIGN(auto frame, device_->GetFrameResourceContext());
+            frame_graph::Graph graph;
+            double recordMs = 0;
+            auto recorded = [&]() -> Result<void> {
+                std::array<frame_graph::ResourceHandle, 6> sources{};
+                for (std::uint32_t face = 0; face < 6; ++face) {
+                    sources[face] = graph.GetBuilder().ImportTexture(
+                        "captured_radiance", textures_[face],
+                        {.width = size_,
+                         .height = size_,
+                         .usage = TextureUsage::Sampled | TextureUsage::TransferDst |
+                                  TextureUsage::TransferSrc,
+                         .format = Format::R16G16B16A16_SFloat,
+                         .initialState =
+                             repetition == 0 ? ResourceState::ShaderRead : ResourceState::CopySrc,
+                         .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+                         .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+                         .outputKind = frame_graph::FrameOutputKind::Offscreen,
+                         .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame});
+                }
+                for (std::uint32_t slot = 0; slot < capacity; ++slot) {
+                    for (std::uint32_t face = 0; face < 6; ++face)
+                        DUCT_TRY(processor_->AppendFace(graph, frame, slot, face, sources[face]));
+                    request.cube = slot;
+                    request.probe = 19 + slot;
+                    for (std::uint32_t i = 0; i < 3; ++i)
+                        request.irradiance[i].x = slot * (i == 2 ? 1U : (i == 0 ? 8U : 16U));
+                    DUCT_TRY(processor_->AppendProcess(graph, frame, rollback, request));
+                }
+                DUCT_TRY(processor_->AppendReadback(graph));
+                EXPECT_TRUE(processor_->Poll().Unwrap().empty());
+                EXPECT_FALSE(processor_->ReadyForBatch());
+                if (abort)
+                    return Result<void>::Ok();
+                DUCT_TRY(graph.Compile());
+                if (timings_.IsValid()) {
+                    DUCT_TRY(commands->ResetTimestamps(timings_, 0, 2));
+                    DUCT_TRY(commands->WriteTimestamp(timings_, 0));
+                }
+                DUCT_TRY(graph.Execute(*device_, *commands, {}));
+                recordMs = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - ready)
+                               .count();
+                if (timings_.IsValid()) {
+                    DUCT_TRY(commands->WriteTimestamp(timings_, 1));
+                    DUCT_TRY(commands->ResolveTimestamps(timings_, 0, 2));
+                }
                 return Result<void>::Ok();
-            DUCT_TRY(graph.Compile());
-            return graph.Execute(*device_, *commands, {});
-        }();
-        if (abort || recorded.IsErr()) {
-            DUCT_TRY(commands->End());
-            DUCT_TRY(device_->AbortPresentationBatch(std::move(*batch_)));
-            batch_.reset();
-            DUCT_TRY(processor_->FinishFrame(std::nullopt));
-            processor_->Cancel();
-            DUCT_TRY(std::move(recorded));
-            return processor_->Poll();
+            }();
+            if (abort || recorded.IsErr()) {
+                DUCT_TRY(commands->End());
+                DUCT_TRY(device_->AbortPresentationBatch(std::move(*batch_)));
+                batch_.reset();
+                DUCT_TRY(processor_->FinishFrame(std::nullopt));
+                processor_->Cancel();
+                DUCT_TRY(std::move(recorded));
+                return processor_->Poll();
+            }
+            if (!SubmitAndWait(*commands))
+                return Result<std::vector<render_runtime::LightingBakeGpuStatistics>>::Err(
+                    ErrorCode::BackendFailure, "Test submission failed", ErrorSubsystem::Rendering);
+            DUCT_TRY_ASSIGN(auto submitted,
+                            device_->IssueCompletedRetirementToken(
+                                GpuQueueClass::Graphics, "lighting numeric fixture submitted"));
+            DUCT_TRY(processor_->FinishFrame(submitted));
+            if (reflection_)
+                reflection_->MarkUsed(frame, submitted);
+            DUCT_TRY_ASSIGN(completed, processor_->Poll());
+            if (timings_.IsValid()) {
+                const double wallMs = std::chrono::duration<double, std::milli>(
+                                          std::chrono::steady_clock::now() - ready)
+                                          .count();
+                std::array<std::uint64_t, 2> ticks{};
+                DUCT_TRY_ASSIGN(const bool available,
+                                device_->ReadTimestamps(timings_, 0, 2, ticks));
+                EXPECT_TRUE(available);
+                const auto& limits = device_->GetFeatureProfile().limits;
+                const auto resources = device_->CaptureResourceLeakReport();
+                std::uint64_t committedBytes = 0, backingBytes = 0;
+                for (const auto& resource : resources.committedResources)
+                    committedBytes += resource.bytes;
+                for (const auto& resource : resources.backingResources)
+                    backingBytes += resource.bytes;
+                std::printf("[GI_COST] size=%u probes=%u geometry=%d operation=%d repetition=%u "
+                            "gpuMs=%.9g readyToCompleteMs=%.9g cpuRecordMs=%.9g readbackBytes=%u "
+                            "rhiCommittedBytes=%llu rhiBackingBytes=%llu\n",
+                            size_, capacity, int(includeGeometry), int(operation), repetition,
+                            TimestampDeltaNs(ticks[0], ticks[1], limits.timestampValidBits,
+                                             limits.timestampPeriodNs) /
+                                1e6,
+                            wallMs, recordMs, capacity * 32,
+                            static_cast<unsigned long long>(committedBytes),
+                            static_cast<unsigned long long>(backingBytes));
+            }
         }
-        if (!SubmitAndWait(*commands))
-            return Result<std::vector<render_runtime::LightingBakeGpuStatistics>>::Err(
-                ErrorCode::BackendFailure, "Test submission failed", ErrorSubsystem::Rendering);
-        DUCT_TRY_ASSIGN(auto submitted,
-                        device_->IssueCompletedRetirementToken(
-                            GpuQueueClass::Graphics, "lighting numeric fixture submitted"));
-        DUCT_TRY(processor_->FinishFrame(submitted));
-        if (reflection_)
-            reflection_->MarkUsed(frame, submitted);
-        return processor_->Poll();
+        return Result<std::vector<render_runtime::LightingBakeGpuStatistics>>::Ok(
+            std::move(completed));
     }
     auto ReadHalf(TextureHandle texture, std::uint32_t width, std::uint32_t height,
                   std::uint32_t channels) -> std::vector<std::uint16_t> {
@@ -269,6 +354,110 @@ class LightingBakeGpu : public RhiResourceContract {
             std::memcpy(result.data() + y * width * channels, bytes.data() + y * pitch,
                         width * channels * 2);
         return result;
+    }
+    void QueryVisibility(std::array<float4, 4>& result) {
+        const auto path = std::string(DUCT_RHI_SHADER_DIR) + "/irradiance_visibility.comp" +
+                          (kResourceBackend == Backend::Vulkan ? ".spv" : ".dxil");
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        ASSERT_TRUE(file.is_open()) << path;
+        std::vector<std::byte> bytes(static_cast<std::size_t>(file.tellg()));
+        file.seekg(0);
+        file.read(reinterpret_cast<char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
+        ASSERT_TRUE(file.good());
+        auto shader = device_->CreateShaderModule({.format = kResourceBackend == Backend::Vulkan
+                                                                 ? ShaderBytecodeFormat::Spirv
+                                                                 : ShaderBytecodeFormat::Dxil,
+                                                   .stage = ShaderStage::Compute,
+                                                   .bytecode = bytes});
+        ASSERT_TRUE(shader.IsOk()) << FormatError(shader.GetError());
+        shaders_.push_back(shader.Unwrap());
+        const BindGroupLayoutEntry entry{
+            .binding = 0, .type = BindingType::StorageBuffer, .stages = ShaderStageMask::Compute};
+        auto groupLayout = device_->CreateBindGroupLayout({.bindings = std::span{&entry, 1}});
+        ASSERT_TRUE(groupLayout.IsOk());
+        bindGroupLayouts_.push_back(groupLayout.Unwrap());
+        auto layout = device_->CreatePipelineLayout(
+            {.bindGroupLayouts = std::span{&bindGroupLayouts_.back(), 1}});
+        ASSERT_TRUE(layout.IsOk());
+        layouts_.push_back(layout.Unwrap());
+        auto pipeline = device_->CreateComputePipeline(
+            {.computeShader = shader.Unwrap(), .pipelineLayout = layout.Unwrap()});
+        ASSERT_TRUE(pipeline.IsOk()) << FormatError(pipeline.GetError());
+        computePipelines_.push_back(pipeline.Unwrap());
+        auto group = device_->AllocateBindGroup(groupLayout.Unwrap());
+        ASSERT_TRUE(group.IsOk());
+        bindGroups_.push_back(group.Unwrap());
+        constexpr auto size = sizeof(result);
+        const auto buffer =
+            Buffer({.size = size, .usage = BufferUsage::Storage | BufferUsage::TransferSrc});
+        const auto readback = Buffer({.size = size,
+                                      .usage = BufferUsage::TransferDst,
+                                      .memoryUsage = MemoryUsage::GpuToCpu});
+        const BindGroupWrite write{.bindGroup = group.Unwrap(),
+                                   .binding = 0,
+                                   .type = BindingType::StorageBuffer,
+                                   .buffer = {.buffer = buffer, .range = size, .stride = 16}};
+        ASSERT_TRUE(device_->UpdateBindGroup(std::span{&write, 1}).IsOk());
+        auto* commands = BeginCommands();
+        ASSERT_NE(commands, nullptr);
+        frame_graph::Graph graph;
+        auto& builder = graph.GetBuilder();
+        const auto storage = builder.ImportBuffer(
+            "visibility query", buffer,
+            {.sizeBytes = size,
+             .usage = BufferUsage::Storage | BufferUsage::TransferSrc,
+             .initialState = ResourceState::Common,
+             .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+             .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
+        const auto destination = builder.ImportBuffer(
+            "visibility query readback", readback,
+            {.sizeBytes = size,
+             .usage = BufferUsage::TransferDst,
+             .memoryUsage = MemoryUsage::GpuToCpu,
+             .initialState = ResourceState::CopyDst,
+             .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+             .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
+        ASSERT_TRUE(
+            builder
+                .BeginPass("visibility query", frame_graph::PassType::Compute,
+                           [&](frame_graph::ExecuteContext& context) -> Result<void> {
+                               DUCT_TRY(context.commandList.SetComputePipeline(pipeline.Unwrap()));
+                               DUCT_TRY(context.commandList.SetComputeBindGroup(0, layout.Unwrap(),
+                                                                                group.Unwrap()));
+                               return context.commandList.Dispatch(
+                                   static_cast<std::uint32_t>(result.size()), 1, 1);
+                           },
+                           {.hasSideEffects = true})
+                .IsOk());
+        ASSERT_TRUE(builder
+                        .Write(storage, ResourceState::ShaderWrite,
+                               frame_graph::FrameAccessStage::ComputeShader,
+                               frame_graph::FrameQueueIntent::Graphics)
+                        .IsOk());
+        ASSERT_TRUE(builder
+                        .BeginPass("visibility query readback", frame_graph::PassType::Copy,
+                                   [&](frame_graph::ExecuteContext& context) -> Result<void> {
+                                       return context.commandList.CopyBufferRegion(
+                                           buffer, 0, readback, 0, size);
+                                   },
+                                   {.hasSideEffects = true})
+                        .IsOk());
+        ASSERT_TRUE(builder
+                        .Read(storage, ResourceState::CopySrc,
+                              frame_graph::FrameAccessStage::Transfer,
+                              frame_graph::FrameQueueIntent::Graphics)
+                        .IsOk());
+        ASSERT_TRUE(builder
+                        .Write(destination, ResourceState::CopyDst,
+                               frame_graph::FrameAccessStage::Transfer,
+                               frame_graph::FrameQueueIntent::Graphics)
+                        .IsOk());
+        ASSERT_TRUE(graph.Compile().IsOk());
+        ASSERT_TRUE(graph.Execute(*device_, *commands, {}).IsOk());
+        ASSERT_TRUE(SubmitAndWait(*commands));
+        ASSERT_TRUE(
+            device_->ReadBuffer(readback, 0, std::as_writable_bytes(std::span{result})).IsOk());
     }
     void ExpectBorder(const std::vector<std::uint16_t>& pixels, std::uint32_t width,
                       std::uint32_t inner, std::uint32_t channels, std::uint32_t originX = 0,
@@ -310,6 +499,7 @@ class LightingBakeGpu : public RhiResourceContract {
     }
 
     std::uint32_t size_ = 0;
+    TimestampQueryPoolHandle timings_{};
     std::optional<gpu_runtime::Runtime> gpu_;
     std::unique_ptr<render_runtime::LightingBakeGpuProcessor> processor_;
     std::unique_ptr<render_runtime::ReflectionBakeGpuImages> reflection_;
@@ -318,10 +508,69 @@ class LightingBakeGpu : public RhiResourceContract {
 
 class LightingBakeInputs : public LightingBakeGpu,
                            public ::testing::WithParamInterface<std::pair<std::uint32_t, int>> {};
+
+class LightingBakeCost : public LightingBakeGpu, public ::testing::WithParamInterface<int> {};
+
+TEST_P(LightingBakeCost, ReusesTheProcessorForWarmWorkPackages) {
+    const int configuration = GetParam();
+    const bool relocation = configuration == 0 || configuration == 5;
+    const auto operation =
+        relocation ? LightingBakeGpuOperation::Relocation : LightingBakeGpuOperation::Irradiance;
+    const std::uint32_t size = relocation ? 16U : (configuration % 2 == 1 ? 32U : 64U);
+    const std::uint32_t capacity = configuration == 5 ? 12U : (size == 64 ? 2U : 6U);
+#if defined(_MSC_VER) && defined(_WIN32)
+    char* root = nullptr;
+    std::size_t length = 0;
+    ASSERT_EQ(_dupenv_s(&root, &length, "DUCT_LIGHTING_COST_PACKAGE_ROOT"), 0);
+    const std::unique_ptr<char, decltype(&std::free)> storage(root, &std::free);
+#else
+    const auto* root = std::getenv("DUCT_LIGHTING_COST_PACKAGE_ROOT");
+#endif
+    const auto result =
+        Run(Input(size, 0), operation, 256, false, relocation || configuration < 3, capacity, 4,
+            {.125F, -.25F, .375F}, root ? root : DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    EXPECT_EQ(result.Unwrap().size(), capacity);
+}
+
+INSTANTIATE_TEST_SUITE_P(VisibilityWorkPackages, LightingBakeCost,
+                         ::testing::Values(0, 1, 2, 3, 4, 5));
+
+TEST_F(LightingBakeGpu, QueryWithZeroViewBiasDoesNotChangeWithCameraDirection) {
+    std::array<float4, 4> result{};
+    ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
+    std::printf("[GI_VISIBILITY_QUERY] plusView=%.9g minusView=%.9g\n", result[0].x, result[0].y);
+    EXPECT_NEAR(result[0].x, result[0].y, 1e-6F);
+}
+
+TEST_F(LightingBakeGpu, QueryUsesTheBiasedPositionForInterpolation) {
+    std::array<float4, 4> result{};
+    ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
+    // Two axial probes: E=(0,1), wrap=(.2,1.2), q.y=.01 gives upper fraction .51.
+    constexpr double expected = 1.2 * .51 / (.2 * .49 + 1.2 * .51);
+    std::printf("[GI_VISIBILITY_QUERY] interpolation=%.9g expected=%.9g\n", result[1].x, expected);
+    EXPECT_NEAR(result[1].x, expected, 1e-6);
+}
+
+TEST_F(LightingBakeGpu, QueryOwnershipDoesNotMoveAnOutsideReceiverIntoTheVolume) {
+    std::array<float4, 4> result{};
+    ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
+    EXPECT_FLOAT_EQ(result[2].x, 0);
+}
+TEST_F(LightingBakeGpu, ShadingNormalDoesNotChangeGeometricInterpolation) {
+    std::array<float4, 4> result;
+    ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
+    EXPECT_NEAR(result[3].x, result[3].y, 1e-6F);
+    EXPECT_NEAR(result[3].x, 1.2F * .51F / (.2F * .49F + 1.2F * .51F), 1e-6F);
+}
 TEST_P(LightingBakeInputs, IrradianceDistanceSkyAndRelocationObeyIndependentInvariants) {
     const auto [size, pattern] = GetParam();
     const auto cube = Input(size, pattern);
-    const auto completed = Run(cube);
+    // Containment is an independent processor input, not inferred from this synthetic ray pattern.
+    const bool insideSolid =
+        pattern == 1 || pattern == 3 || (pattern >= 10 && pattern < 16 && (pattern - 10) % 3 == 1);
+    const auto completed = Run(cube, LightingBakeGpuOperation::Irradiance, 256, false, true, 1, 1,
+                               {.125F, -.25F, .375F}, DUCT_SHADER_PACKAGE_ROOT, insideSolid);
     ASSERT_TRUE(completed.IsOk()) << FormatError(completed.GetError());
     ASSERT_EQ(completed.Unwrap().size(), 1U);
     const auto& visibility = completed.Unwrap()[0].visibility;
@@ -453,18 +702,93 @@ TEST_F(LightingBakeGpu, ExactQuarterRemainsValid) {
     EXPECT_FLOAT_EQ(completed.Unwrap()[0].visibility.backfaceFraction, .25F);
     EXPECT_LE(completed.Unwrap()[0].visibility.backfaceFraction, .25F);
 }
+TEST_F(LightingBakeGpu, FarthestFrontIndexRetainsItsNonzeroFaceAndPixel) {
+    auto cube = Input(32, 6);
+    cube.faces[4][3 * 32 + 7].w = 12;
+    const auto completed = Run(cube, LightingBakeGpuOperation::Relocation);
+    ASSERT_TRUE(completed.IsOk()) << FormatError(completed.GetError());
+    ASSERT_EQ(completed.Unwrap().size(), 1U);
+    const auto& s = completed.Unwrap()[0].visibility;
+    EXPECT_FLOAT_EQ(s.farthestFront, 12);
+    // +Z ray: horizontal -0.53125, vertical +0.78125 in the top-down capture.
+    const auto expected = math::Normalize(float3{-.53125F, .78125F, 1});
+    EXPECT_NEAR(s.farthestFrontDirection.x, expected.x, 1e-6F);
+    EXPECT_NEAR(s.farthestFrontDirection.y, expected.y, 1e-6F);
+    EXPECT_NEAR(s.farthestFrontDirection.z, expected.z, 1e-6F);
+}
+TEST_F(LightingBakeGpu, RelocationFarthestTieKeepsTheFirstMeasuredRay) {
+    const auto result = Run(Input(32, 6), LightingBakeGpuOperation::Relocation);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    ASSERT_EQ(result.Unwrap().size(), 1U);
+    const auto& s = result.Unwrap()[0].visibility;
+    EXPECT_FLOAT_EQ(s.farthestFront, 4);
+    const auto expected = math::Normalize(float3{1, 31.0F / 32, 31.0F / 32});
+    EXPECT_NEAR(s.farthestFrontDirection.x, expected.x, 1e-6F);
+    EXPECT_NEAR(s.farthestFrontDirection.y, expected.y, 1e-6F);
+    EXPECT_NEAR(s.farthestFrontDirection.z, expected.z, 1e-6F);
+}
+TEST_F(LightingBakeGpu, AirBehindAnOpenSheetKeepsValidMetadataDespiteItsBackHits) {
+    auto cube = Input(32, 5);
+    for (std::uint32_t face = 0; face < 6; ++face)
+        for (std::uint32_t y = 0; y < 32; ++y)
+            for (std::uint32_t x = 0; x < 32; ++x) {
+                const auto d = render_assets::CubeDirection(face, 2 * (x + .5F) / 32 - 1,
+                                                            2 * (y + .5F) / 32 - 1);
+                const auto t = d.y > 0 ? .1F / d.y : 65504.F;
+                cube.faces[face][y * 32 + x].w =
+                    d.y > 0 && std::abs(t * d.x) < 1 && std::abs(t * d.z) < 1 ? -t : 65504.F;
+            }
+    // A finite sheet cannot contain the point (0,-.1,0): exact geometry says air.
+    const auto completed = Run(cube);
+    ASSERT_TRUE(completed.IsOk());
+    EXPECT_GT(completed.Unwrap()[0].visibility.backfaceFraction, .25F);
+    const auto metadata = ReadHalf(atlases_[2], 1, 1, 4);
+    ASSERT_EQ(metadata.size(), 4U);
+    EXPECT_EQ(metadata[3], math::FloatToHalfBits(1));
+}
+
 TEST_F(LightingBakeGpu, ClosedSolidCubeInteriorIsEntirelyBackfacingAndInvalid) {
     auto cube = Input(32, 5);
     for (auto& face : cube.faces)
         for (auto& pixel : face)
             pixel.w = -1;
-    const auto completed = Run(cube);
+    const auto completed = Run(cube, LightingBakeGpuOperation::Irradiance, 256, false, true, 1, 1,
+                               {.125F, -.25F, .375F}, DUCT_SHADER_PACKAGE_ROOT, true);
     ASSERT_TRUE(completed.IsOk());
     ASSERT_EQ(completed.Unwrap().size(), 1U);
     EXPECT_FLOAT_EQ(completed.Unwrap()[0].visibility.backfaceFraction, 1);
     const auto metadata = ReadHalf(atlases_[2], 1, 1, 4);
     ASSERT_EQ(metadata.size(), 4U);
     EXPECT_EQ(metadata[3], 0);
+}
+TEST_F(LightingBakeGpu, RejectedRelocationRetainsTheValidAirProbeInFinalMetadata) {
+    // Radius .9 air cavity centred at original, clipped by a wall .01 m to its left.
+    const float3 original{.4375F, 0, 0};
+    const auto moved = render_assets::RelocateIrradianceProbe({.nearestFront = .01F,
+                                                               .farthestFront = .9F,
+                                                               .frontDirection = {-1, 0, 0},
+                                                               .farthestFrontDirection = {1, 0, 0}},
+                                                              {1, 1, 1}, original, false);
+    EXPECT_FLOAT_EQ(moved.x, original.x);
+    EXPECT_LT(math::Length(moved), .45F);
+    // Independent ray/sphere-cap distances at that same retained air point.
+    auto cube = Input(32, 6);
+    for (std::uint32_t face = 0; face < 6; ++face)
+        for (std::uint32_t y = 0; y < 32; ++y)
+            for (std::uint32_t x = 0; x < 32; ++x) {
+                const auto d = render_assets::CubeDirection(face, 2 * (x + .5F) / 32 - 1,
+                                                            2 * (y + .5F) / 32 - 1);
+                const float distance = d.x < 0 ? (std::min)(.9F, -.01F / d.x) : .9F;
+                cube.faces[face][y * 32 + x].w =
+                    math::HalfBitsToFloat(math::FloatToHalfBits(distance));
+            }
+    const auto completed =
+        Run(cube, LightingBakeGpuOperation::Irradiance, 256, false, true, 1, 1, moved);
+    ASSERT_TRUE(completed.IsOk()) << FormatError(completed.GetError());
+    const auto metadata = ReadHalf(atlases_[2], 1, 1, 4);
+    ASSERT_EQ(metadata.size(), 4U);
+    EXPECT_FLOAT_EQ(math::HalfBitsToFloat(metadata[0]), original.x);
+    EXPECT_FLOAT_EQ(math::HalfBitsToFloat(metadata[3]), 1);
 }
 TEST_F(LightingBakeGpu, LaterRoundsDoNotComputeGeometry) {
     const auto completed =
@@ -478,6 +802,21 @@ TEST_F(LightingBakeGpu, LaterRoundsDoNotComputeGeometry) {
     ASSERT_EQ(energy.size(), 256U);
     EXPECT_NEAR(math::HalfBitsToFloat(energy[0]), 2 * math::kPi, .01F);
 }
+class LightingBakeDistance : public LightingBakeGpu,
+                             public ::testing::WithParamInterface<std::uint32_t> {};
+TEST_P(LightingBakeDistance, FiniteNearSheetExportsMomentsForIndependentKernelComparison) {
+    const auto result = Run(Input(GetParam(), 20));
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto moments = ReadHalf(atlases_[1], 16, 24, 2);
+    ASSERT_EQ(moments.size(), 768U);
+    for (std::uint32_t y = 0; y < 14; ++y)
+        for (std::uint32_t x = 0; x < 14; ++x) {
+            const auto at = ((y + 1) * 16 + x + 1) * 2;
+            std::printf("[GI_DISTANCE_FIELD] size=%u x=%u y=%u mu=%.9g m2=%.9g\n", GetParam(), x, y,
+                        math::HalfBitsToFloat(moments[at]), math::HalfBitsToFloat(moments[at + 1]));
+        }
+}
+INSTANTIATE_TEST_SUITE_P(CaptureResolution, LightingBakeDistance, ::testing::Values(32U, 64U));
 class LightingBakeFailures : public LightingBakeGpu, public ::testing::WithParamInterface<int> {};
 TEST_P(LightingBakeFailures, InvalidDataIsReportedWithoutAValidResult) {
     const auto kind = GetParam();
@@ -780,7 +1119,7 @@ TEST_F(LightingBakeGpu, RoundCloneAndCompleteTierExportStreamWithinTheReadbackBu
     ASSERT_TRUE(grid.IsOk());
     const auto seed = tests::MakeUniformIrradianceVolume({0x7192, 1}, grid.Unwrap(), {2, 4, 8});
     auto initialized = render_runtime::IrradianceBakeGpuVolume::Create(gpu, seed);
-    ASSERT_TRUE(initialized.IsOk());
+    ASSERT_TRUE(initialized.IsOk()) << FormatError(initialized.GetError());
     auto original = std::move(initialized).Unwrap();
     auto copied = render_runtime::IrradianceBakeGpuVolume::Clone(original);
     ASSERT_TRUE(copied.IsOk());

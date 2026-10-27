@@ -214,8 +214,8 @@ auto PublishLightingBake(
     std::span<const resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
     std::span<const LightingBakeSourceAsset> sourceAssets, const std::atomic_bool& cancelled,
     const std::function<void(asset_database::CommitStage, std::size_t)>& observe,
-    resource::IrradianceVolumeData irradiance) -> Result<LightingBakePublication> {
-    if (targets.empty() || targets.size() != probes.size() + (irradiance ? 1 : 0) ||
+    std::span<const resource::IrradianceVolumeData> irradiance) -> Result<LightingBakePublication> {
+    if (targets.empty() || targets.size() != probes.size() + irradiance.size() ||
         (!probes.empty() && sampleCount == 0))
         return Result<LightingBakePublication>::Err(
             ErrorCode::InvalidData,
@@ -239,27 +239,31 @@ auto PublishLightingBake(
                 ErrorCode::InvalidData, "Bake target identities must be non-null and distinct",
                 ErrorSubsystem::Tooling);
         const bool gi = target.kind == resource::asset_kind_ids::kIrradianceVolume;
+        const auto giFound = std::ranges::find_if(irradiance, [&](const auto& data) {
+            return data && data->description.volumeId == target.entity;
+        });
+        const auto volume =
+            giFound == irradiance.end() ? resource::IrradianceVolumeData{} : *giFound;
         const auto found = std::ranges::find_if(
             probes, [&](const auto& data) { return data && data->probeId == target.entity; });
-        if ((gi && (!irradiance || irradiance->description.volumeId != target.entity)) ||
+        if ((gi && (!volume || volume->description.volumeId != target.entity)) ||
             (!gi &&
              (target.kind != resource::asset_kind_ids::kReflectionProbe || found == probes.end())))
             return Result<LightingBakePublication>::Err(
                 ErrorCode::InvalidData, "Bake result does not belong to its source target",
                 ErrorSubsystem::Tooling);
-        const auto sourceScene = gi ? irradiance->description.sourceScene : (*found)->sourceScene;
+        const auto sourceScene = gi ? volume->description.sourceScene : (*found)->sourceScene;
         const auto& revision =
-            gi ? irradiance->description.sourceSceneRevision : (*found)->sourceSceneRevision;
-        const auto& dependencies =
-            gi ? irradiance->description.sourceAssets : (*found)->sourceAssets;
+            gi ? volume->description.sourceSceneRevision : (*found)->sourceSceneRevision;
+        const auto& dependencies = gi ? volume->description.sourceAssets : (*found)->sourceAssets;
         if (sourceScene != target.sourceScene || revision.empty())
             return Result<LightingBakePublication>::Err(
                 ErrorCode::InvalidData, "Bake result does not belong to its source target",
                 ErrorSubsystem::Tooling);
-        DUCT_TRY_ASSIGN(auto payload, gi ? resource::WriteIrradianceVolumeToBytes(
-                                               resource::IrradianceVolumeResource{irradiance})
-                                         : resource::WriteReflectionProbeToBytes(
-                                               resource::ReflectionProbeResource{*found}));
+        DUCT_TRY_ASSIGN(
+            auto payload,
+            gi ? resource::WriteIrradianceVolumeToBytes(resource::IrradianceVolumeResource{volume})
+               : resource::WriteReflectionProbeToBytes(resource::ReflectionProbeResource{*found}));
         const auto profile = gi ? kIrradianceBakeProfile : kReflectionBakeProfile;
         const auto format = gi ? "DIRV:" + std::to_string(resource::kIrradianceVolumeFormatVersion)
                                : std::string("DRFL:2");
@@ -294,7 +298,7 @@ auto PublishLightingBake(
         auto recipe = Recipe(target);
         recipe["sourceRevision"] = revision;
         if (gi)
-            recipe["gridCounts"] = irradiance->description.grid.counts;
+            recipe["gridCounts"] = volume->description.grid.counts;
         else {
             recipe["cubeSize"] = (*found)->size;
             recipe["samples"] = sampleCount;

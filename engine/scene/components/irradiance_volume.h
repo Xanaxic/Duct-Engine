@@ -9,6 +9,8 @@ namespace duct::scene {
 struct IrradianceVolume {
     float spacing = resource::kIrradianceSpacingDefault;
     resource::Ref<resource::IrradianceVolumeResource> irradiance;
+    // Dimensionless axis ratios; one preserves existing scalar-spacing projects.
+    math::float3 spacingScale{1, 1, 1};
     DUCT_REFLECT()
 };
 

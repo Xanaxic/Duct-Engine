@@ -17,9 +17,12 @@
 #undef DUCT_OCT_ABS
 #undef DUCT_OCT_EPSILON
 
-bool IsInsideIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal) {
-    DUCT_GI_FLOAT3 biased = p + normal * DUCT_GI_MAX.w;
-    return DUCT_GI_COUNTS.x > 0u && DUCT_GI_INSIDE(biased);
+bool IsInsideIrradianceVolume(DUCT_GI_FLOAT3 p) {
+#ifdef DUCT_GI_SELECT
+    return DUCT_GI_SELECT(p);
+#else
+    return DUCT_GI_COUNTS.x > 0u && DUCT_GI_INSIDE(p);
+#endif
 }
 
 struct IrradianceVolumeSample {
@@ -53,10 +56,9 @@ float SampleProbeSkyVisibility(int index, DUCT_GI_FLOAT2 uv, float roughness) {
     return high.x + (high.y - high.x) * (level - 2.0);
 }
 
-float IrradianceProbeWeight(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,
-                            DUCT_GI_FLOAT3 viewDirection, DUCT_GI_FLOAT3 probe, int index) {
-    DUCT_GI_FLOAT3 biased = p + (normal + viewDirection) * DUCT_GI_MAX.w;
-    DUCT_GI_FLOAT3 delta = biased - probe;
+float IrradianceProbeWeight(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 q, DUCT_GI_FLOAT3 normal,
+                            DUCT_GI_FLOAT3 probe, int index) {
+    DUCT_GI_FLOAT3 delta = q - probe;
     float distance = length(delta);
     DUCT_GI_FLOAT3 direction = distance > 0 ? delta / distance : normal;
     DUCT_GI_FLOAT2 dimensions = DUCT_GI_FLOAT2(DUCT_GI_GEOMETRY.xy) * DUCT_GI_FLOAT2(16, 24);
@@ -80,11 +82,11 @@ float IrradianceProbeWeight(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,
     return weight;
 }
 
-float SampleSkyVisibility(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,
-                           DUCT_GI_FLOAT3 viewDirection, DUCT_GI_FLOAT3 reflection,
+float SampleSkyVisibility(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 q, DUCT_GI_FLOAT3 normal,
+                           DUCT_GI_FLOAT3 reflection,
                            float roughness, DUCT_GI_FLOAT3 spacing) {
     DUCT_GI_INT3 counts = DUCT_GI_INT3(DUCT_GI_COUNTS.xyz) + DUCT_GI_INT3(2, 2, 2);
-    DUCT_GI_FLOAT3 coordinate = clamp((p - DUCT_GI_MIN.xyz) / spacing + 0.5,
+    DUCT_GI_FLOAT3 coordinate = clamp((q - DUCT_GI_MIN.xyz) / spacing + 0.5,
         DUCT_GI_FLOAT3(0, 0, 0), DUCT_GI_FLOAT3(counts - DUCT_GI_INT3(1, 1, 1)));
     DUCT_GI_INT3 base = min(DUCT_GI_INT3(floor(coordinate)), counts - DUCT_GI_INT3(2, 2, 2));
     DUCT_GI_FLOAT3 fraction = coordinate - DUCT_GI_FLOAT3(base);
@@ -99,7 +101,10 @@ float SampleSkyVisibility(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,
         DUCT_GI_FLOAT4 data = SkyProbeData(index);
         if (data.w == 0) continue;
         DUCT_GI_FLOAT3 probe = DUCT_GI_MIN.xyz + (DUCT_GI_FLOAT3(cell) - 0.5) * spacing + data.xyz;
-        float weight = IrradianceProbeWeight(p, normal, viewDirection, probe, index);
+        // Sky visibility describes this side of the receiver, not the other side of its
+        // opaque surface. Preserve that half-space before normalizing sky-grid samples.
+        if (dot(normal, probe - p) < 0.0) continue;
+        float weight = IrradianceProbeWeight(p, q, normal, probe, index);
         weight *= (x == 0 ? 1.0 - fraction.x : fraction.x) *
                   (y == 0 ? 1.0 - fraction.y : fraction.y) *
                   (z == 0 ? 1.0 - fraction.z : fraction.z);
@@ -109,13 +114,15 @@ float SampleSkyVisibility(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,
     return sum > 0 ? clamp(visibility / sum, 0.0, 1.0) : 0.0;
 }
 
-IrradianceVolumeSample SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 normal,
+IrradianceVolumeSample SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 geometricNormal,
+                                              DUCT_GI_FLOAT3 normal,
                                               DUCT_GI_FLOAT3 viewDirection,
                                               DUCT_GI_FLOAT3 reflection, float roughness,
                                               bool sampleSkyVisibility) {
     DUCT_GI_INT3 counts = DUCT_GI_INT3(DUCT_GI_COUNTS.xyz);
+    DUCT_GI_FLOAT3 q = p + geometricNormal * DUCT_GI_MAX.w + viewDirection * DUCT_GI_VIEW_BIAS;
     DUCT_GI_FLOAT3 spacing = (DUCT_GI_MAX.xyz - DUCT_GI_MIN.xyz) / DUCT_GI_FLOAT3(counts);
-    DUCT_GI_FLOAT3 coordinate = clamp((p - DUCT_GI_MIN.xyz) / spacing - 0.5,
+    DUCT_GI_FLOAT3 coordinate = clamp((q - DUCT_GI_MIN.xyz) / spacing - 0.5,
         DUCT_GI_FLOAT3(0, 0, 0), DUCT_GI_FLOAT3(counts - DUCT_GI_INT3(1, 1, 1)));
     DUCT_GI_INT3 base = min(DUCT_GI_INT3(floor(coordinate)),
         max(counts - DUCT_GI_INT3(2, 2, 2), DUCT_GI_INT3(0, 0, 0)));
@@ -138,7 +145,7 @@ IrradianceVolumeSample SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 n
         DUCT_GI_FLOAT2 dimensions = DUCT_GI_FLOAT2(columns, rows);
         DUCT_GI_FLOAT2 eUv = (tile * 8.0 + 1.0 + normalUv * 6.0) / (dimensions * 8.0);
         DUCT_GI_FLOAT3 probe = DUCT_GI_MIN.xyz + (DUCT_GI_FLOAT3(cell) + 0.5) * spacing + data.xyz;
-        float weight = IrradianceProbeWeight(p, normal, viewDirection, probe, skyIndex);
+        float weight = IrradianceProbeWeight(p, q, geometricNormal, probe, skyIndex);
         weight *= (x == 0 ? 1.0 - fraction.x : fraction.x) *
                   (y == 0 ? 1.0 - fraction.y : fraction.y) *
                   (z == 0 ? 1.0 - fraction.z : fraction.z);
@@ -148,6 +155,6 @@ IrradianceVolumeSample SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 n
     IrradianceVolumeSample result;
     result.irradiance = sum > 0 ? energy / sum : DUCT_GI_FLOAT3(0, 0, 0);
     result.skyVisibility = sampleSkyVisibility
-        ? SampleSkyVisibility(p, normal, viewDirection, reflection, roughness, spacing) : 0.0;
+        ? SampleSkyVisibility(p, q, geometricNormal, reflection, roughness, spacing) : 0.0;
     return result;
 }

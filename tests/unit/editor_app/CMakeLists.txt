@@ -131,6 +131,9 @@ duct_add_gtest(duct_test_editor_scene_document_controller
         duct_core
     LABELS "unit;editor_app"
 )
+target_compile_definitions(duct_test_editor_scene_document_controller PRIVATE
+    DUCT_IRRADIANCE_SCENE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/data/scene_compat/irradiance"
+)
 
 duct_add_gtest(duct_test_editor_scene_document_source
     SOURCES test_editor_scene_document_source.cpp

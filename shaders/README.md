@@ -38,7 +38,8 @@ not as a public contract of ad hoc shader file paths.
 - `imgui/imgui.ps.dxil` declares `dxc-1.8.0.4806`; the analytic grid and box outline stages declare
   `dxc-1.9.2602.24-5191-d355aa83`, from the shared vcpkg DXC toolchain. Other committed DXIL
   artifacts retain their recorded producing compiler. The shared indirect-lighting scene fragments
-  and tonemap fragment use `dxc-1.8.0.4806`. Each row records its compiler; manifest hashes and
+  use the shared vcpkg DXC toolchain; the tonemap fragment retains `dxc-1.8.0.4806`. Each row records
+  its compiler; manifest hashes and
   DXBC container structure are validated.
 
 ## Clip-space ABI

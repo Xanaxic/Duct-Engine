@@ -217,12 +217,12 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     float3 ambient = albedo * ambientStrength;
     // Interpolated/normal-mapped normals can face past the view at grazing angles.
     // Keep IBL active there; switching to flat ambient introduces a black seam.
-    const bool volumeDiffuse = IsInsideIrradianceVolume(input.worldPosition, normal);
+    const bool volumeDiffuse = IsInsideIrradianceVolume(input.worldPosition);
     if (environmentFlags.x != 0u || volumeDiffuse) {
         const float3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
         const float3 kD = (1.0.xxx - f) * (1.0 - metallic);
         const IndirectLightingSample indirect = QueryIndirectLighting(
-            input.worldPosition, normal, reflect(-viewDir, normal), viewDir, roughness,
+            input.worldPosition, geometricNormal, normal, reflect(-viewDir, normal), viewDir, roughness,
             environmentParams.x, environmentFlags.x != 0u, environmentFlags.z != 0u);
         const float2 brdf = brdfLutTexture.Sample(brdfLutSampler, float2(nDotV, roughness)).rg;
         const float3 specular = indirect.specularRadiance * (f * brdf.x + brdf.y);
@@ -239,7 +239,7 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const float3 color = ComposeIndirectLighting(ambient, occlusion, direct, emissive,
                                                  environmentFlags.y);
     if (environmentFlags.z != 0u && alphaParams.y < 1.5) {
-        const float sign = isFrontFace || alphaParams.z > 0.5 ? 1.0 : -1.0;
+        const float sign = isFrontFace ? 1.0 : -1.0;
         return float4(max(color, 0.0.xxx), sign * length(input.worldPosition - cameraPosition.xyz));
     }
     return float4(max(color, 0.0.xxx), alpha);

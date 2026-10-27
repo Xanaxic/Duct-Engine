@@ -44,7 +44,7 @@ struct KernelParameters {
     float maxDistance;
     std::uint32_t flipRows, statisticsOffset, validationComponents;
     math::float3 probeOffset;
-    std::uint32_t padding = 0;
+    std::uint32_t probeFlags = 0;
 };
 static_assert(std::is_standard_layout_v<KernelParameters>);
 static_assert(sizeof(KernelParameters) == 64 && alignof(KernelParameters) == 4);
@@ -61,7 +61,7 @@ static_assert(offsetof(KernelParameters, flipRows) == 36);
 static_assert(offsetof(KernelParameters, statisticsOffset) == 40);
 static_assert(offsetof(KernelParameters, validationComponents) == 44);
 static_assert(offsetof(KernelParameters, probeOffset) == 48);
-static_assert(offsetof(KernelParameters, padding) == 60);
+static_assert(offsetof(KernelParameters, probeFlags) == 60);
 static_assert(DUCT_BAKE_ENERGY_TILE == resource::kIrradianceTileSize);
 static_assert(DUCT_BAKE_DISTANCE_TILE == resource::kIrradianceDistanceTileSize);
 static_assert(DUCT_BAKE_SKY_LEVELS == resource::kIrradianceSkyRoughnessLevels);
@@ -639,7 +639,9 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
             .flipRows = 1,
             .statisticsOffset = statistics + 1,
             .validationComponents = relocation ? 1U : (reflection ? 2U : 0U),
-            .probeOffset = request.offset};
+            .probeOffset = request.offset,
+            .probeFlags = (relocation ? DUCT_BAKE_PROBE_COLLECT_FARTHEST : 0U) |
+                          (request.insideSolid ? DUCT_BAKE_PROBE_INSIDE_SOLID : 0U)};
         DUCT_TRY(b.BeginPass(
             prefix + std::to_string(request.probe) + "/" +
                 std::to_string(static_cast<std::uint32_t>(kernel)),
@@ -824,12 +826,15 @@ auto LightingBakeGpuProcessor::Impl::Collect(Batch& batch) -> Result<void> {
                     const auto v = std::bit_cast<math::float4>(table_[index]);
                     return math::float3{v.x, v.y, v.z};
                 };
-                completed_.push_back({.probe = requests[i].probe,
-                                      .visibility = {.backfaceFraction = statistics.x,
-                                                     .nearestFront = statistics.y,
-                                                     .nearestBack = statistics.z,
-                                                     .frontDirection = direction(flags.x),
-                                                     .backDirection = direction(flags.y)}});
+                completed_.push_back(
+                    {.probe = requests[i].probe,
+                     .visibility = {.backfaceFraction = statistics.x,
+                                    .nearestFront = statistics.y,
+                                    .nearestBack = statistics.z,
+                                    .farthestFront = statistics.w,
+                                    .frontDirection = direction(flags.x),
+                                    .backDirection = direction(flags.y),
+                                    .farthestFrontDirection = direction(flags.w)}});
             }
         }
     } else if (cancelled_ && !batch.touched) {

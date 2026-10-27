@@ -50,5 +50,6 @@ struct LightingBakePublication {
     std::span<const resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
     std::span<const LightingBakeSourceAsset> sourceAssets, const std::atomic_bool& cancelled,
     const std::function<void(CommitStage, std::size_t)>& observe = {},
-    resource::IrradianceVolumeData irradiance = {}) -> Result<LightingBakePublication>;
+    std::span<const resource::IrradianceVolumeData> irradiance = {})
+    -> Result<LightingBakePublication>;
 } // namespace duct::asset_database

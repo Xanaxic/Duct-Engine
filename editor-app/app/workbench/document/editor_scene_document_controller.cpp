@@ -221,20 +221,21 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
 
     ecs::World loadedWorld;
     scene::World loadedSceneWorld{loadedWorld};
-    DUCT_TRY_ASSIGN(auto loadReport, desc_.serializer->Load(loadedSceneWorld, bytes.Unwrap()));
+    DUCT_TRY_ASSIGN(auto loadReport,
+                    desc_.serializer->LoadForEditing(loadedSceneWorld, bytes.Unwrap()));
 
     auto source = ClassifySceneDocumentPath(*selectedPath, ProjectContentRoot());
     if (source.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(std::move(source).TakeError());
     }
     auto sourceValue = std::move(source).Unwrap();
-    auto document =
-        SceneDocument::Create(sourceValue, *desc_.sceneWorld, *desc_.serializer,
-                              *desc_.commandStack, ProjectContentRoot(), 0, false,
-                              desc_.projectSession->HasProject()
-                                  ? std::optional{desc_.projectSession->project->projectRoot}
-                                  : std::nullopt,
-                              desc_.projectAssets);
+    auto document = SceneDocument::Create(
+        sourceValue, *desc_.sceneWorld, *desc_.serializer, *desc_.commandStack,
+        ProjectContentRoot(), 0, loadReport.migratedIrradianceVolumes != 0,
+        desc_.projectSession->HasProject()
+            ? std::optional{desc_.projectSession->project->projectRoot}
+            : std::nullopt,
+        desc_.projectAssets);
     if (document.IsErr()) {
         return Result<OpenSceneDocumentResult>::Err(std::move(document).TakeError());
     }
@@ -271,7 +272,7 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
     DUCT_TRY(desc_.sceneEdit->RequestSelection(SelectionRequest{
         .source = SelectionSource::DocumentLifecycle,
     }));
-    UpdateBindingFromSource(sourceValue, true, false);
+    UpdateBindingFromSource(sourceValue, true, loadReport.migratedIrradianceVolumes != 0);
     return Result<OpenSceneDocumentResult>::Ok(OpenSceneDocumentResult{
         .status = OpenSceneDocumentStatus::Opened,
         .source = std::move(sourceValue),

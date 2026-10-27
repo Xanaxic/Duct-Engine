@@ -137,7 +137,7 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     scene::Serializer serializer(registry);
     ecs::World world;
     scene::World sceneWorld(world);
-    DUCT_TRY_ASSIGN(auto loaded, serializer.Load(sceneWorld, bytes));
+    DUCT_TRY_ASSIGN(auto loaded, serializer.LoadForEditing(sceneWorld, bytes));
     if (loaded.HasUnknownComponents())
         return Result<std::vector<core::AssetId>>::Err(
             Error(ErrorCode::InvalidState,

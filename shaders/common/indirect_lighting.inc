@@ -12,6 +12,7 @@ struct IndirectLightingSample {
 
 IndirectLightingSample QueryIndirectLighting(
                                             DUCT_INDIRECT_FLOAT3 worldPosition,
+                                            DUCT_INDIRECT_FLOAT3 geometricNormal,
                                             DUCT_INDIRECT_FLOAT3 normal,
                                             DUCT_INDIRECT_FLOAT3 reflection,
                                             DUCT_INDIRECT_FLOAT3 viewDirection,
@@ -25,8 +26,8 @@ IndirectLightingSample QueryIndirectLighting(
     result.specularRadiance = DUCT_INDIRECT_FLOAT3(0.0, 0.0, 0.0);
     result.coverage = available ? 1.0 : 0.0;
     float skyVisibility = 1.0;
-    if (IsInsideIrradianceVolume(worldPosition, normal)) {
-        IrradianceVolumeSample volume = SampleIrradianceVolume(worldPosition, normal, viewDirection,
+    if (IsInsideIrradianceVolume(worldPosition)) {
+        IrradianceVolumeSample volume = SampleIrradianceVolume(worldPosition, geometricNormal, normal, viewDirection,
                                                                reflection, roughness, !captureIrradiance);
         result.irradiance = volume.irradiance;
         skyVisibility = volume.skyVisibility;

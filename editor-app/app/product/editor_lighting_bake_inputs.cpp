@@ -3,6 +3,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/sha256.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
@@ -170,6 +171,7 @@ auto CaptureLightingBakeInputs(
                 gi.Text("irradiance");
                 gi.Transform(transform);
                 gi.Float(volume->spacing);
+                gi.Vector(volume->spacingScale);
             }
             if (const auto* probe = world.TryGetComponent<scene::ReflectionProbe>(entity)) {
                 reflection.Text("reflection");
@@ -185,6 +187,11 @@ auto CaptureLightingBakeInputs(
                 reflectionRecords.emplace(key, std::move(reflection));
         });
     InputBytes gi;
+    // Algorithm identity invalidates existing bakes without changing the DIRV storage format.
+    gi.Text("irradiance-visibility");
+    gi.Number(2);
+    gi.Float(render::kIrradianceQueryBias.normalMeters);
+    gi.Float(render::kIrradianceQueryBias.viewMeters);
     const auto append = [](InputBytes& output, const auto& records) {
         for (const auto& [id, record] : records) {
             output.Number(id.first);
@@ -257,38 +264,36 @@ auto FrozenLightingScene::Freeze(
         DUCT_TRY(result->world_->RemoveComponent<scene::ReflectionProbe>(entity));
 
     std::vector<ecs::EntityHandle> volumes;
-    result->world_->ForEachEntityWith<const scene::IrradianceVolume>([&](auto entity,
-                                                                         const auto& volume) {
-        if (status.IsErr())
-            return;
-        if (result->irradiance_) {
-            status =
-                Result<void>::Err(ErrorCode::InvalidData,
-                                  "Only one irradiance volume may participate in lighting capture",
-                                  ErrorSubsystem::Editor);
-            return;
-        }
-        const auto* transform = result->world_->TryGetComponent<scene::LocalToWorld>(entity);
-        DUCT_ASSERT(transform, "Scene clone provides world transforms");
-        auto grid = scene::ComputeIrradianceGrid(volume, *transform);
-        if (grid.IsErr()) {
-            status = Result<void>::Err(std::move(grid).TakeError());
-            return;
-        }
-        status = resource::ValidateIrradianceGrid(grid.Unwrap());
-        if (status.IsOk()) {
-            result->irradiance_ =
-                IrradianceVolume{*result->scene_->GetSceneId(entity), grid.Unwrap()};
-            volumes.push_back(entity);
-        }
-    });
+    result->world_->ForEachEntityWith<const scene::IrradianceVolume>(
+        [&](auto entity, const auto& volume) {
+            if (status.IsErr())
+                return;
+            const auto* transform = result->world_->TryGetComponent<scene::LocalToWorld>(entity);
+            DUCT_ASSERT(transform, "Scene clone provides world transforms");
+            auto grid = scene::ComputeIrradianceGrid(volume, *transform);
+            if (grid.IsErr()) {
+                status = Result<void>::Err(std::move(grid).TakeError());
+                return;
+            }
+            status = resource::ValidateIrradianceGrid(grid.Unwrap());
+            if (status.IsOk()) {
+                result->irradiance_.push_back({*result->scene_->GetSceneId(entity), grid.Unwrap()});
+                volumes.push_back(entity);
+            }
+        });
     DUCT_TRY(std::move(status));
+    if (result->irradiance_.size() > render::kIrradianceVolumeSlots)
+        return Result<std::unique_ptr<FrozenLightingScene>>::Err(
+            ErrorCode::InvalidData, "Too many irradiance volumes", ErrorSubsystem::Editor);
+    std::ranges::sort(result->irradiance_, [](const auto& a, const auto& b) {
+        return render_assets::IrradianceRegionPrecedes(a.grid, a.entity, b.grid, b.entity);
+    });
     // A new request never starts from previously authored GI. The capture request supplies only
     // its own previous complete round; final-tier round one receives an independent zero atlas.
     for (auto entity : volumes)
         DUCT_TRY(result->world_->RemoveComponent<scene::IrradianceVolume>(entity));
 
-    if (result->probes_.empty() && !result->irradiance_)
+    if (result->probes_.empty() && result->irradiance_.empty())
         return Result<std::unique_ptr<FrozenLightingScene>>::Ok(std::move(result));
     FrozenResources held{.assets = assets,
                          .resources = resources,
@@ -304,6 +309,50 @@ auto FrozenLightingScene::Freeze(
                     return;
                 status = held.Material(material);
             }
+        });
+    DUCT_TRY(std::move(status));
+    // Prepare containment once from the exact frozen opaque geometry. This does not bake
+    // lighting or read GPU faces; a probe query is bounded by each component's AABB first.
+    result->world_->ForEachEntityWith<const scene::MeshRenderer, const scene::LocalToWorld>(
+        [&](auto, const auto& renderer, const auto& transform) {
+            if (status.IsErr() || !renderer.visible || renderer.meshRef.IsNull())
+                return;
+            auto prepare = [&]() -> Result<void> {
+                DUCT_TRY_ASSIGN(auto mesh, resources.Get(renderer.meshRef.GetCachedHandle()));
+                std::vector<math::float3> positions;
+                for (const auto& vertex : mesh.get().GetVertices()) {
+                    const auto p =
+                        transform.matrix *
+                        math::float4{vertex.position.x, vertex.position.y, vertex.position.z, 1};
+                    positions.push_back({p.x, p.y, p.z});
+                }
+                std::vector<std::uint32_t> indices;
+                for (const auto& submesh : mesh.get().GetSubMeshes()) {
+                    if (submesh.materialSlot < renderer.materials.size() &&
+                        !renderer.materials[submesh.materialSlot].IsNull()) {
+                        DUCT_TRY_ASSIGN(
+                            auto material,
+                            resources.Get(
+                                renderer.materials[submesh.materialSlot].GetCachedHandle()));
+                        if (material.get().GetAlphaMode() != resource::MaterialAlphaMode::Opaque)
+                            continue;
+                    }
+                    const auto part =
+                        mesh.get().GetIndices().subspan(submesh.indexOffset, submesh.indexCount);
+                    indices.insert(indices.end(), part.begin(), part.end());
+                }
+                const auto& m = transform.matrix.m;
+                const math::float3 x{m[0][0], m[0][1], m[0][2]}, y{m[1][0], m[1][1], m[1][2]},
+                    z{m[2][0], m[2][1], m[2][2]};
+                if (math::Dot(math::Cross(x, y), z) < 0)
+                    for (std::size_t i = 0; i < indices.size(); i += 3)
+                        std::swap(indices[i + 1], indices[i + 2]);
+                auto solid = render_assets::MakeIrradianceSolid(positions, indices);
+                if (!solid.triangles.empty())
+                    result->solids_.push_back(std::move(solid));
+                return Result<void>::Ok();
+            };
+            status = prepare();
         });
     DUCT_TRY(std::move(status));
     std::uint32_t activeEnvironments = 0;
@@ -326,6 +375,27 @@ auto FrozenLightingScene::Freeze(
     std::ranges::sort(result->sourceAssets_,
                       [](auto a, auto b) { return a.hi != b.hi ? a.hi < b.hi : a.lo < b.lo; });
     return Result<std::unique_ptr<FrozenLightingScene>>::Ok(std::move(result));
+}
+
+auto FrozenLightingScene::LocateProbe(std::uint32_t index) const noexcept -> ProbeLocation {
+    for (const auto& volume : irradiance_) {
+        if (index < volume.grid.SkyProbeCount())
+            return {volume, index};
+        index -= volume.grid.SkyProbeCount();
+    }
+    DUCT_ASSERT(false, "Probe index must belong to the frozen volume set");
+    return {irradiance_.front(), 0};
+}
+auto FrozenLightingScene::SkyProbeCount() const noexcept -> std::uint32_t {
+    std::uint32_t count = 0;
+    for (const auto& volume : irradiance_)
+        count += volume.grid.SkyProbeCount();
+    return count;
+}
+
+auto FrozenLightingScene::IsInsideSolid(math::float3 position) const noexcept -> bool {
+    return std::ranges::any_of(solids_,
+                               [&](const auto& solid) { return solid.Contains(position); });
 }
 
 auto FrozenLightingScene::RenderWorld() noexcept -> scene_renderer::RenderSceneWorldDesc {

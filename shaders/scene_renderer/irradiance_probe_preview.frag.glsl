@@ -15,6 +15,7 @@ layout(location = 2) flat in uint vIndex;
 layout(location = 3) flat in float vValid;
 layout(location = 0) out vec4 outColor;
 void main() {
+    irradianceRegion = int(irradianceSet.countPreview.y);
     vec4 nearH = frame.inverseViewProjection * vec4(vNdc, 0, 1);
     vec4 farH = frame.inverseViewProjection * vec4(vNdc, 1, 1);
     vec3 origin = nearH.xyz / nearH.w;
@@ -36,7 +37,7 @@ void main() {
     uint rows = (count + columns - 1) / columns;
     vec2 tile = vec2(vIndex % columns, vIndex / columns);
     vec2 uv = (tile * 8.0 + 1.0 + IrradianceOctEncode(normal) * 6.0) / (vec2(columns, rows) * 8.0);
-    vec3 radiance = vValid == 0 ? vec3(1, 0, 0) : textureLod(irradianceEnergyAtlas, uv, 0).rgb / 3.14159265359;
+    vec3 radiance = vValid == 0 ? vec3(1, 0, 0) : DUCT_GI_E(uv).rgb / 3.14159265359;
     outColor = vec4(radiance, 1);
     gl_FragDepth = depth;
 }

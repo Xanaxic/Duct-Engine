@@ -16,6 +16,7 @@ layout(location = 3) flat out float vValid;
 const vec2 corners[6] = vec2[](vec2(0,0), vec2(1,0), vec2(1,1),
                               vec2(1,1), vec2(0,1), vec2(0,0));
 void main() {
+    irradianceRegion = int(irradianceSet.countPreview.y);
     uint index = gl_InstanceIndex;
     uvec3 counts = irradianceVolume.countsColumns.xyz;
     vec3 spacing = (irradianceVolume.boxMaxBias.xyz - irradianceVolume.boxMinDmax.xyz) / vec3(counts);

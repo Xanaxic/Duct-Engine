@@ -45,6 +45,11 @@ function(duct_add_gtest target_name)
     add_executable(${target_name}
         ${DUCT_TEST_SOURCES}
     )
+    if(WIN32)
+        target_sources(${target_name} PRIVATE
+            ${PROJECT_SOURCE_DIR}/resources/windows/file_io.manifest
+        )
+    endif()
 
     target_link_libraries(${target_name} PRIVATE
         ${DUCT_TEST_LIBS}

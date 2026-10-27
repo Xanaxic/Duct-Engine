@@ -18,6 +18,10 @@ class IrradianceBakeGpuVolume final {
                                      const resource::IrradianceVolumeResourceDesc& seed,
                                      std::shared_ptr<IrradianceBakeGpuVolume> geometry = {})
         -> Result<std::shared_ptr<IrradianceBakeGpuVolume>>;
+    [[nodiscard]] static auto Create(gpu_runtime::Runtime& gpu,
+                                     std::span<const resource::IrradianceVolumeResourceDesc> seeds,
+                                     std::shared_ptr<IrradianceBakeGpuVolume> geometry = {})
+        -> Result<std::shared_ptr<IrradianceBakeGpuVolume>>;
     [[nodiscard]] static auto Clone(std::shared_ptr<IrradianceBakeGpuVolume> source)
         -> Result<std::shared_ptr<IrradianceBakeGpuVolume>>;
     [[nodiscard]] auto View() const noexcept -> const scene_renderer::GpuIrradianceVolume&;
@@ -32,6 +36,7 @@ class IrradianceBakeGpuVolume final {
         -> Result<void>;
     void MarkUsed(rhi::FrameResourceContext frame, rhi::GpuRetirementToken submitted) noexcept;
     [[nodiscard]] auto Poll() -> Result<void>;
+    [[nodiscard]] auto TakeExports() -> std::vector<resource::IrradianceVolumeData>;
     [[nodiscard]] auto TakeExport() -> resource::IrradianceVolumeData;
     void Cancel() noexcept;
     void NotifyUntrackableSubmission() noexcept;

@@ -5,6 +5,7 @@ add_executable(duct_runtime
 if(WIN32)
     target_sources(duct_runtime PRIVATE
         ${PROJECT_SOURCE_DIR}/resources/windows/runtime.rc
+        ${PROJECT_SOURCE_DIR}/resources/windows/file_io.manifest
     )
 endif()
 

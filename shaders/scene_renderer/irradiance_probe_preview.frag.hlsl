@@ -16,6 +16,7 @@ struct Input {
 };
 struct Output { float4 color : SV_Target0; float depth : SV_Depth; };
 Output main(Input input) {
+    irradianceRegion = irradianceCountPreview.y;
     float4 nearH = mul(inverseViewProjection, float4(input.ndc, 0, 1));
     float4 farH = mul(inverseViewProjection, float4(input.ndc, 1, 1));
     float3 origin = nearH.xyz / nearH.w;
@@ -38,7 +39,7 @@ Output main(Input input) {
     float2 tile = float2(input.index % columns, input.index / columns);
     float2 uv = (tile * 8.0 + 1.0 + IrradianceOctEncode(normal) * 6.0) / (float2(columns, rows) * 8.0);
     Output output;
-    output.color = float4(input.valid == 0 ? float3(1, 0, 0) : irradianceEnergyAtlas.SampleLevel(irradianceEnergyAtlasSampler, uv, 0).rgb / 3.14159265359, 1);
+    output.color = float4(input.valid == 0 ? float3(1, 0, 0) : DUCT_GI_E(uv).rgb / 3.14159265359, 1);
     output.depth = depth;
     return output;
 }

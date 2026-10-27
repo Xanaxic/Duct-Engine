@@ -5,6 +5,10 @@ add_library(duct_render_assets STATIC
     material/standard_pbr_material.h
     environment/environment_convolution.h
     environment/environment_convolution.cpp
+    environment/irradiance_volume_layout.h
+    environment/irradiance_volume_layout.cpp
+    environment/irradiance_probe_geometry.h
+    environment/irradiance_probe_geometry.cpp
     environment/irradiance_probe_relocation.h
     environment/irradiance_probe_relocation.cpp
     environment/cube_radiance.h
@@ -35,6 +39,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     material/standard_pbr_material.h
     environment/environment_convolution.h
     environment/environment_convolution.cpp
+    environment/irradiance_volume_layout.h
+    environment/irradiance_volume_layout.cpp
+    environment/irradiance_probe_geometry.h
+    environment/irradiance_probe_geometry.cpp
     environment/irradiance_probe_relocation.h
     environment/irradiance_probe_relocation.cpp
     environment/cube_radiance.h
