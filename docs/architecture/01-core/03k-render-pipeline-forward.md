@@ -282,6 +282,12 @@ before Extract, submitted EndFrame before BuildGraph, repeated Extract/Build aft
 call after Shutdown all return `Err`. `EndFrame(submitted=false)` is the abort closure and returns the
 instance to Ready for the next frame.
 
+`ViewportTexture` outputs use their own prepared extent, format and persistent texture; they do
+not require an acquired primary presentation image. A batch may acquire only a floating window
+while the primary is temporarily unavailable, and its scene views still build normally. Direct
+`Swapchain` output requires the explicitly acquired primary image and validates its exact extent
+and format; an auxiliary image must never substitute for it.
+
 StaticPBR 顶点读取 UV0/UV1 和线性 COLOR_0；五个材质槽分别选择 UV 集再应用 SRT，
 224 字节 Material UBO 的每槽首个 UV row.w 保存 UV1 选择（0/1），布局大小不变。
 颜色乘入 baseColor，包括 alpha；缺失颜色默认为白色。

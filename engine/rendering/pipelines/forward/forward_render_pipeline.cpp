@@ -807,31 +807,21 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         }
         primaryTarget = &acquired;
     }
-    if (primaryTarget == nullptr) {
-        return Result<void>::Err(
-            ErrorCode::InvalidState,
-            "Forward frame graph build requires the explicitly acquired primary target",
-            duct::ErrorSubsystem::Rendering);
-    }
-
-    const auto targetWidth = view.targets.OffscreenWidth();
-    const auto targetHeight = view.targets.OffscreenHeight();
-    auto targetDesc = view.targets.UpdateRenderTargets(
-        targetWidth, targetHeight, primaryTarget->info.width, primaryTarget->info.height,
-        primaryTarget->info.colorFormat);
-    if (targetDesc.IsErr()) {
-        return duct::PropagateError(std::move(targetDesc).TakeError(),
-                                    "Forward acquired presentation target update failed");
-    }
-    auto targetResources = view.targets.EnsurePersistentTargets();
-    if (targetResources.IsErr()) {
-        return duct::PropagateError(std::move(targetResources).TakeError(),
-                                    "Forward acquired presentation target resources failed");
-    }
-    auto postPrepare = postChain_.Prepare(view.targets.DisplayOutputFormat());
-    if (postPrepare.IsErr()) {
-        return duct::PropagateError(std::move(postPrepare).TakeError(),
-                                    "Forward post chain prepare failed");
+    // Viewport textures were prepared from their own extent and format. They remain renderable
+    // when only a floating window acquires an image; only direct presentation needs the primary.
+    if (targetConfig_.output == ViewportOutput::Swapchain) {
+        if (primaryTarget == nullptr) {
+            return Result<void>::Err(
+                ErrorCode::InvalidState,
+                "Forward frame graph build requires the explicitly acquired primary target",
+                duct::ErrorSubsystem::Rendering);
+        }
+        DUCT_TRY(view.targets.UpdateRenderTargets(
+            view.targets.OffscreenWidth(), view.targets.OffscreenHeight(),
+            primaryTarget->info.width, primaryTarget->info.height,
+            primaryTarget->info.colorFormat));
+        DUCT_TRY(view.targets.EnsurePersistentTargets());
+        DUCT_TRY(postChain_.Prepare(view.targets.DisplayOutputFormat()));
     }
 
     auto& builder = context.frameGraph.GetBuilder();

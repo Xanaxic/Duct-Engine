@@ -47,6 +47,7 @@
 #include <cstdio>
 #include <gtest/gtest.h>
 
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -684,6 +685,88 @@ class ForwardProductTest : public ::testing::Test {
     duct::render::FrameToken token;
     duct::render::FrameContext frameContext;
 };
+
+TEST_F(ForwardProductTest, UnavailablePrimaryOnlyBlocksDirectPresentationNotViewportTextures) {
+    using namespace duct;
+    for (const auto output : {render_pipeline_forward::ViewportOutput::Swapchain,
+                              render_pipeline_forward::ViewportOutput::ViewportTexture}) {
+        SCOPED_TRACE(static_cast<int>(output));
+        pipeline->Shutdown();
+        auto created = render_pipeline_forward::PipelineInstance::Create({
+            .device = MakeForwardDeviceServices(device, *gpu, assets, resources),
+            .shaderLibrary = *library,
+            .options = {.output = output,
+                        .environmentPolicy =
+                            render_pipeline_forward::EnvironmentPolicy::AllowNoEnvironment},
+            .sceneSource = source.get(),
+        });
+        ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+        pipeline = std::move(created).Unwrap();
+        ASSERT_NO_FATAL_FAILURE(Prepare());
+
+        // A resize can make the primary unavailable after scene preparation while a floating
+        // window still acquires an image. Its different extent is not the scene output extent.
+        const auto follower =
+            device.AddSupplementalPresentationTargetForTest(platform::WindowId{2, 1}, 320, 240);
+        device.SetPrimaryPresentationTarget(0, 0, rhi::Format::B8G8R8A8_UNorm);
+        const std::array requests{
+            rhi::PresentationTargetRequest{.target = device.PrimaryPresentationTarget()},
+            rhi::PresentationTargetRequest{.target = follower}};
+        auto begun = device.BeginPresentationBatch(requests);
+        ASSERT_TRUE(begun.IsOk()) << FormatError(begun.GetError());
+        auto outcome = std::move(begun).Unwrap();
+        auto* active = std::get_if<rhi::PresentationBatchActive>(&outcome);
+        ASSERT_NE(active, nullptr);
+        ASSERT_EQ(active->acquired.size(), 1U);
+        EXPECT_EQ(active->acquired.front().target, follower);
+        ASSERT_EQ(active->unavailable.size(), 1U);
+        pipeline->SetFrameResourceContext(active->frame);
+        frame_graph::Graph graph;
+        const auto built = pipeline->BuildGraph({
+            .snapshot = snapshot,
+            .frameGraph = graph,
+            .frameContext = frameContext,
+            .acquiredPresentationTargets = active->acquired,
+            .unavailablePresentationTargets = active->unavailable,
+        });
+        if (output == render_pipeline_forward::ViewportOutput::Swapchain) {
+            EXPECT_TRUE(built.IsErr()) << "Direct presentation still requires its acquired image";
+            if (built.IsErr())
+                EXPECT_EQ(built.GetError().Code(), ErrorCode::InvalidState);
+        } else {
+            EXPECT_TRUE(built.IsOk()) << FormatError(built.GetError());
+            if (built.IsOk()) {
+                const auto display = pipeline->GetPublishedDisplayColor({"test.swapchain"});
+                ASSERT_TRUE(display.has_value());
+                EXPECT_EQ(display->texture.extent.width, 1280U);
+                EXPECT_EQ(display->texture.extent.height, 720U);
+                EXPECT_EQ(display->colorDomain, render::ColorDomain::DisplayAcesUnorm);
+                EXPECT_TRUE(graph.Compile().IsOk());
+            }
+        }
+        ASSERT_TRUE(device.AbortPresentationBatch(std::move(active->batch)).IsOk());
+        ASSERT_NO_FATAL_FAILURE(End());
+
+        // The same pipeline must also continue once the primary can present again.
+        device.SetPrimaryPresentationTarget(1280, 720, rhi::Format::B8G8R8A8_UNorm);
+        ASSERT_NO_FATAL_FAILURE(Prepare());
+        auto recovered =
+            tests::rendering::BeginPresentationFrame(device, device.PrimaryPresentationTarget());
+        ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+        auto frame = std::move(recovered).Unwrap();
+        pipeline->SetFrameResourceContext(frame.frame);
+        frame_graph::Graph recoveredGraph;
+        const auto rebuilt = pipeline->BuildGraph({.snapshot = snapshot,
+                                                   .frameGraph = recoveredGraph,
+                                                   .frameContext = frameContext,
+                                                   .acquiredPresentationTargets = frame.acquired});
+        EXPECT_TRUE(rebuilt.IsOk()) << FormatError(rebuilt.GetError());
+        if (rebuilt.IsOk())
+            EXPECT_TRUE(recoveredGraph.Compile().IsOk());
+        ASSERT_TRUE(device.AbortPresentationBatch(std::move(frame.batch)).IsOk());
+        ASSERT_NO_FATAL_FAILURE(End());
+    }
+}
 
 TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingResidentSnapshot) {
     using namespace duct;
