@@ -1498,9 +1498,10 @@ auto KeyPressed(const Context& context, Key key, bool repeat) -> Result<KeyPress
 auto QueryInputState(const Context& context) -> Result<InputState> {
     DUCT_TRY(ValidateContext(context, true));
     const ImGuiIO& io = ImGui::GetIO();
+    // Querying before product windows must not mark ImGui's implicit window as written.
     const bool pointerOverHost =
         (io.BackendFlags & ImGuiBackendFlags_HasMouseHoveredViewport) == 0 ||
-        io.MouseHoveredViewport == ImGui::GetCurrentWindow()->Viewport->ID;
+        io.MouseHoveredViewport == detail::ActiveNativeWindow()->Viewport->ID;
     return Result<InputState>::Ok(InputState{
         .textInputActive = io.WantTextInput,
         .shiftDown = io.KeyShift,

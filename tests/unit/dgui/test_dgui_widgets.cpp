@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <array>
 #include <string>
@@ -437,4 +438,31 @@ TEST(DguiVirtualList, MovedFromListReturnsErr) {
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_NE(result.GetError().Message().find("moved-from"), std::string_view::npos);
+}
+
+TEST(DguiWidgets, InputQueryBeforeProductWindowsDoesNotDrawTheImplicitWindow) {
+    ImGuiContextGuard native;
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_HasMouseHoveredViewport;
+    for (const bool overHost : {true, false}) {
+        io.AddMouseViewportEvent(overHost ? ImGui::GetMainViewport()->ID : 0);
+        ImGui::NewFrame();
+        auto created = BeginFrame(runtime, fixture);
+        ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+        auto frame = std::move(created).Unwrap();
+        const auto* implicit = ImGui::GetCurrentWindowRead();
+        ASSERT_TRUE(implicit->IsFallbackWindow);
+        const auto input = duct::dgui::QueryInputState(frame.Context());
+        ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+        EXPECT_EQ(input.Unwrap().pointerHoverAllowed, overHost);
+        EXPECT_FALSE(implicit->WriteAccessed);
+        ASSERT_TRUE(frame.End().IsOk());
+        ImGui::Render();
+        EXPECT_FALSE(implicit->Active);
+        EXPECT_EQ(ImGui::GetDrawData()->TotalVtxCount, 0);
+    }
 }
