@@ -861,6 +861,14 @@ auto Workbench::BeginFrame(app::EngineContext& engine, const WorkbenchFrameDesc&
     if (impl_->domainSession.PlaySessionError() && impl_->viewportInputRouter.IsGameCaptured())
         impl_->EndGameInput(engine);
 
+    // Commit completed dialogs before the domain observes its document and UI captures selection.
+    // Open can replace both the world and the SceneDocument borrowed by lighting for this frame.
+    auto pendingNativeDialog =
+        impl_->domainSession.DocumentController().AdvancePendingNativeDialog(engine);
+    if (pendingNativeDialog.IsErr()) {
+        DUCT_LOG_WARN(kLogCategory, "Pending native dialog failed: %s",
+                      std::string(pendingNativeDialog.GetError().Message()).c_str());
+    }
     auto domainFrame = impl_->domainSession.BeginFrame(engine);
     if (domainFrame.IsErr()) {
         DUCT_TRY(abortFrame());
@@ -949,13 +957,6 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
                                  duct::ErrorSubsystem::Editor);
     }
     auto& servicesValue = *impl_->frameServices;
-
-    auto pendingNativeDialog =
-        impl_->domainSession.DocumentController().AdvancePendingNativeDialog(engine);
-    if (pendingNativeDialog.IsErr()) {
-        DUCT_LOG_WARN(kLogCategory, "Pending native dialog failed: %s",
-                      std::string(pendingNativeDialog.GetError().Message()).c_str());
-    }
 
     if (impl_->closeAfterAssetOperation &&
         !impl_->domainSession.ProjectAssets().HasPendingNativeDialog() &&

@@ -213,6 +213,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。Workspace Viewport 点选由
   editor-app `ViewportPicker` 拥有：pane overlay 先 tick Gizmo，pane 返回 chrome / preview
   事实后才 `RequestSelection`。`SelectTool` 仍只负责激活。
+- Workbench 在 Domain BeginFrame 和 UI 快照之前消费已完成的原生场景对话框。打开操作替换
+  SceneDocument/World、清空选择后，Lighting 观察和 Hierarchy/Inspector 投影才借用新文档；
+  不允许同一帧拿旧选择或旧文档指针查询已经替换的场景。取消和失败不替换活动文档。
 - 反射探针的预览显示请求由 DomainSession / Workbench 写入 `ViewRequest.reflectionProbePreviews`，
   仅携带稳定 SceneEntityId，不取得 GPU cube 或访问 residency 内部状态。Forward 解析本帧完整
   reflectionPreview / 提取列表并通过 residency 上传，绘制镜面/金属占位解析球与正确深度，不进入 object mask。
