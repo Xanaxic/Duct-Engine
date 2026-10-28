@@ -200,12 +200,16 @@
   Forward 的独立 `Reflection probe previews` GPU pass 在 GPU Hotspots 单独成行。
   Release editor 在 Profiler 页测 8 个已烘焙、可见且未遮挡的球，Icons 固定关；该 pass GPU 时间
   ≤0.5 ms，并报告 Reflection Probes 开/关帧时间，不新增测量设施。
-- DomainSession 持有 LightingBake。Auto Bake 默认关闭、会话内保存；作者编辑/Undo/Redo/相关热重载标过期，
-  手势结束才冻结并排队。选择、相机、切页不触发；开场景不自动烘焙。关闭 Auto Bake 后只标过期。
-  无探针或全部无效不发任务，无效原因按实体记录，其余探针继续；坏资产按原错误合同报告。
+- DomainSession 持有 LightingBake。Auto Preview 默认关闭、会话内保存；作者编辑/Undo/Redo/相关热重载标过期，
+  手势结束才冻结并排队。选择、相机、切页不触发；开场景不自动烘焙。关闭 Auto Preview 后只标过期。
+  没有体积且没有有效反射探针时不发任务；无效反射探针原因按实体记录，其余探针继续。
+  GI 的核心有效性在重定位后判定，全部无效也保留外圈采集及完整固定值导出；坏资产按原错误合同报告。
 - 方向光的烘焙输入为世界空间方向、颜色、强度、捕获使用的 Ambient Strength 与阴影参数。平移、缩放及绕光轴旋转不使 GI/反射过时；改变方向使两者过时。仅输入修订的方向分量采用 `1e-5` 精度，实际渲染方向不量化；此精度内的细微变化不要求过时。输入计算方式调整后，既有含方向光 recipe 显示旧结果并标过时，不迁移持久数据。
-- 最终最新档自动发布已关联探针，引用不变、Scene 不自动保存；未关联探针自动烘焙仅内存预览。
-  Bake 设置保存意图：空闲时始终发起 fresh 全部重烘，不复用内存最终档；正在烘焙则保留当前工作并设置保存意图（不受 Auto Bake 开关限制）。
+- Preview 先完成 GI Preview，再使用它采集反射；结果只进视口，不发布，不要求保存或项目身份。
+  Auto Preview 在手势结束后执行相同的预览流程，永不进入 Final 或自动发布，已关联资产也不例外。
+  Bake 设置保存意图：同一文档 generation、Current() 成立且 GI 输入相同的完整 Preview 可直接续接 Final，
+  否则从 Preview 开始。Preview 进行中点 Bake 保留当前 GI 工作，升级为 Preview→Final→反射；
+  若已在采集 Preview 反射，只取消该反射工作并续接完整 GI Preview。反射在 Final 后重新采集。
   新目标物理路径为 `<SceneDir>/<SceneStem>_Lighting/Reflection Probe <SceneAssetId>_<ProbeId>.ductbake`，
   内部身份不随实体改名变化；Asset Browser 不展示该文件名，而是在 Scene 父卡下以探针名显示
   **Baked Reflection**，当前 Scene 的未保存改名及 Undo 同步显示。未打开的 Scene 使用保存的实体名录。
@@ -214,25 +218,30 @@
   发布期间新开始的 Inspector 编辑会推迟关联，保持 `Saving`；手势结束重新核对输入，过期结果不关联。
   无新增关联不加撤销步；关联及其 Undo/Redo 不是烘焙输入。Undo 保留文件，最新预览显示 Not saved。
   Cancel/关闭场景/切项目清保存意图；Bake 后的作者编辑保留意图，跟随最新请求。
-- Scene→Lighting 顺序：Bake、Cancel Bake、Auto Bake（开启时显示橙色实心点）、Clear Baked。无快捷键/右键入口。
-  Bake 按优先级检查探针、已保存的项目 Scene 身份、Play 状态。无探针为 `No reflection probes in this scene`，
+- Scene→Lighting 顺序：Bake、Preview、Cancel Bake、Auto Preview（开启时显示橙色实心点）、Clear Baked。无快捷键/右键入口。
+  Preview 先检查 Play/Simulate 和进行中的烘焙；Bake 保留探针、已保存的项目 Scene 身份、Play 状态的检查顺序。无探针为 `No reflection probes in this scene`，
   未保存为 `Save the scene first`；外部场景或缺少身份为 `Save the scene in this project first`。
   身份尚未被目录采用为 `Waiting for scene registration`；采用失败为 `Scene registration failed`（根因写 Output Log），
   空闲目录中没有对应有效 Scene 为 `Scene is not registered in this project`；Play 为 `Stop Play first`。
   已接受的持久烘焙请求等待身份采用后才捕获，采用失败直接结束；未关联探针的自动内存预览仍可运行。
-  满足上述身份条件时，烘焙进行中仍可用。Cancel Bake 没任务时为 `No bake running`；Auto Bake 有活动 Scene 文档时可用。
+  满足上述身份条件时，烘焙进行中 Bake 仍可用。Preview 进行中禁用原因为 `Cancel the bake first`，
+  Play/Simulate 中为 `Stop Play first`，其余无探针原因沿用 Bake。Cancel Bake 没任务时为 `No bake running`；Auto Preview 有活动 Scene 文档时可用。
 - Clear Baked 以一次可撤销场景编辑 `Clear Baked Lighting` 清空当前场景所有 ReflectionProbe 的 reflection 与 IrradianceVolume 的 irradiance 引用，
   同时撤掉内存预览，状态为 `Not baked`；不删除或重写任何 `.ductbake` 资产文件，不自动保存场景。
   Undo 恢复引用并重新使用原已发布结果，Redo 再次清空；清除及其 Undo/Redo 与 Bake 关联一样不算烘焙输入，
-  Auto Bake 开启也不因此排队。Play/Simulate 中禁用原因为 `Stop Play first`，烘焙进行中为 `Cancel the bake first`，
-  无任何探针带已发布结果时为 `No baked lighting in this scene`。
+  Auto Preview 开启也不因此排队。Play/Simulate 中禁用原因为 `Stop Play first`，烘焙进行中为 `Cancel the bake first`，
+  无已发布引用或内存完整结果时为 `No baked lighting in this scene`。仅有内存预览时直接清除，不增加空撤销步。
   执行后消息槽显示 `Baked lighting cleared` 并写入 Output Log；Lighting 段按现有规则显示 `Not baked`。
 - 每探针状态：无效时仅 `Box size must be positive` / `Capture point outside box` / `Invalid value`；
-  其余按最新发布、最新未存预览、过期结果、无结果依次显示 `Baked` / `Not saved` / `Out of date` / `Not baked`。
+  其余按最新发布、未发布 Final、当前 Preview、过期结果、无结果依次显示
+  `Baked` / `Not saved` / `Preview` / `Out of date` / `Not baked`。Preview 包括使用 Preview GI 采集的反射。
   活动以 ` · ` 追加：`Queued`、`Baking N/M`、`Saving`、`Cancelled`、`Failed`；空闲/完成不追加。
-  Cancelled 只表示用户 Cancel；失败/取消保留最后完整结果，不自动重试，不写黑图/半成品。
+  Cancelled 只表示用户 Cancel；失败保留最后完整结果，不自动重试，不写黑图/半成品。
+  Cancel Final 恢复仍为当前输入的完整 Preview 并保留续接状态；Preview 未完成则不建立续接点。
+  续接状态归 LightingBake 所有，包含冻结场景、offset/有效性和 GPU 快照；输入变化、文档/项目切换、
+  Clear Baked 或关闭程序释放它。
 - 状态栏在 status.tool 后加 `Lighting: <文案>`：活动用 Secondary，否则按
-  Not baked > Out of date > Not saved > Baked 取最差的有效探针并用 Muted；无探针或空闲全 Baked 隐藏。
+  Not baked > Out of date > Preview > Not saved > Baked 取最差的有效探针并用 Muted；无探针或空闲全 Baked 隐藏。
   消息槽复用 Asset Browser 生命周期：失败 `Lighting bake failed: <根因消息>` 并记 warning 上下文；
   手动保存完成 `Lighting baked` 并记 info（探针数/样本/cube尺寸/耗时）；用户取消 `Lighting bake cancelled`。
   自动完成/取消/过期安静。视口不加烘焙信息。
@@ -249,8 +258,8 @@
   bake-owned 资产引用不显示为作者字段。只消费现有行/NumberField/Button/只读文字 recipe，
   标签和值之间使用贯穿内容区的连续分割线。体积段顺序为：
   1. `Irradiance`：与 `Reflection` 同位置、同样式的只读状态。状态为 `Not baked`、`Out of date`、
-     `Not saved`、`Baked`；活动追加 ` · Queued`、` · Baking 640/1,050`、` · Saving`、
-     ` · Cancelled` 或 ` · Failed`。这里不显示 Preview、Final 或 Bounce。
+     `Preview`、`Not saved`、`Baked`；活动追加 ` · Queued`、` · Baking 640/1,050`、` · Saving`、
+     ` · Cancelled` 或 ` · Failed`。这里不显示阶段或 Bounce；`Preview` 只作为结果质量状态。
   2. `Probe Spacing`：现有米制 NumberField，默认 2，范围 0.25–8。
   3. `Spacing Scale`：无单位 XYZ 行，默认 (1,1,1)，每轴必须为有限正数。
      用它沿薄夹层的窄轴加密，避免全局或无关轴同时加密；旧场景缺字段时默认 (1,1,1)。
@@ -277,15 +286,17 @@
   有效球按球面法线采样自身 E 并除以 π，无效球纯红，二者半径均为
   `clamp(0.05 × 最小轴间距, 0.05 m, 0.2 m)`。球不受光、不参与光照计算，
   写入 tonemap 前线性 HDR scene color，随场景曝光/tonemap，深度测试并写深度。
-- Scene → Lighting 保留 Bake、Cancel Bake、Auto Bake、Clear Baked 的菜单位置和名称。
-  先放置探针，再完成 Preview 的两次反弹与最终结果的三次反弹，最后烘焙反射，只处理过时阶段。
+- Scene → Lighting 顺序为 Bake、Preview、Cancel Bake、Auto Preview、Clear Baked。
+  Preview 完成重定位和两轮 32²；Final 复用该完整 GPU 结果、offset/有效性和外圈 Sky，只做一轮 64²。
+  Final 不重新放置/分类；三次反弹分别来自 64²、32²、32²，完整 Final 后才采集正式反射。
+  传输只计有效核心探针，放置和外圈采集不变；完整集合图集超限在任何采集前报错。
   状态栏依次使用 `Lighting: Placing probes 300/1,050`、
     `Lighting: Placing sky samples 300/786`、`Lighting: Sky visibility 300/786`（额外外侧几何样本）、
   `Lighting: Irradiance preview · Bounce 1/2 · 640/1,050`、
-  `Lighting: Irradiance · Bounce 2/3 · 640/1,050`、`Lighting: Reflections 5/8`。
-  空闲显示聚合后的最差状态 `Lighting: Not baked` / `Lighting: Out of date` / `Lighting: Not saved`，
+  `Lighting: Irradiance 640/1,050`、`Lighting: Reflections 5/8`。
+  空闲显示聚合后的最差状态 `Lighting: Not baked` / `Lighting: Out of date` / `Lighting: Preview` / `Lighting: Not saved`，
   全部 Baked 后隐藏。所有数量带千位分隔符。
-- Auto Bake 默认关闭；开启后在手势结束时排队，不因选择、相机或 Clear Baked 重烘。
+- Auto Preview 默认关闭；开启后在手势结束时排队，不因选择、相机或 Clear Baked 重烘。
   全局与局部体积一起烘焙，最多 32 个；保存、关联、过期标记与 Clear Baked 作用于完整集合。
   Clear Baked 以一次撤销操作清除两类结果引用与内存预览，不删除资产；状态回到 `Not baked`，
   Invalid Probes 为 `—`。保存并重新打开场景会重新采用已关联结果。

@@ -1,8 +1,23 @@
 #include "irradiance_volume_layout.h"
 
 #include <algorithm>
+#include <string>
 
 namespace duct::render_assets {
+auto ValidateIrradianceSetLayout(const IrradianceSetLayout& layout, std::uint32_t maxDimension)
+    -> Result<void> {
+    constexpr std::array names{"energy", "geometry", "metadata"};
+    for (std::size_t i = 0; i < layout.dimensions.size(); ++i) {
+        const auto [width, height] = layout.dimensions[i];
+        if (width > maxDimension || height > maxDimension)
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Irradiance " + std::string(names[i]) + " atlas " +
+                                         std::to_string(width) + "x" + std::to_string(height) +
+                                         " exceeds limit " + std::to_string(maxDimension),
+                                     ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
 auto IrradianceRegionPrecedes(const resource::IrradianceGrid& a, core::SceneEntityId aId,
                               const resource::IrradianceGrid& b, core::SceneEntityId bId) noexcept
     -> bool {

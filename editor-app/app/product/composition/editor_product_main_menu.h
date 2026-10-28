@@ -37,7 +37,7 @@ struct ProductMenuModel {
     bool volumeBounds = true;
     bool reflectionProbes = true;
     bool irradianceVolumes = true;
-    bool autoBake = true;
+    bool autoPreview = false;
     std::optional<WorkspaceMenuModel> workspace{};
     editor_framework::CommandAvailability importAsset{
         .executable = false, .reason = "Open a Content folder in the Asset Browser"};

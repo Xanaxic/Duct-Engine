@@ -36,6 +36,7 @@ inline constexpr std::uint32_t kApiVersion = 12;
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
 // upload/readback alignment policy in higher layers.
 struct DeviceLimits {
+    std::uint32_t maxTexture2DDimension = 0;
     std::uint64_t nonCoherentAtomSize = 1;
     std::uint64_t dynamicUniformBufferOffsetAlignment = 1;
     std::uint64_t dynamicStorageBufferOffsetAlignment = 1;

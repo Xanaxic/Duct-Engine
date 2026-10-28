@@ -143,6 +143,7 @@ class DomainSession final {
     [[nodiscard]] auto Lighting() noexcept -> LightingBake*;
     [[nodiscard]] auto Lighting() const noexcept -> const LightingBake*;
     [[nodiscard]] auto BakeAvailability() const -> editor_framework::CommandAvailability;
+    [[nodiscard]] auto PreviewAvailability() const -> editor_framework::CommandAvailability;
     [[nodiscard]] auto ClearBakedAvailability() const -> editor_framework::CommandAvailability;
     [[nodiscard]] auto ClearBakedLighting() -> Result<void>;
     [[nodiscard]] auto FitIrradianceVolume(core::SceneEntityId id) -> Result<void>;
@@ -185,6 +186,8 @@ class DomainSession final {
     [[nodiscard]] auto SceneWorld() const noexcept -> const scene::World*;
 
   private:
+    [[nodiscard]] auto LightingAvailability(bool preview) const
+        -> editor_framework::CommandAvailability;
     void BeginPlaySpectator(std::size_t slot);
     void EndPlaySpectator() noexcept;
     [[nodiscard]] auto ViewportConstructionPoint(const ViewportPickRequest& request,

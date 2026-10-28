@@ -230,8 +230,9 @@ constexpr Description kViewMenuEntries[]{
 };
 constexpr Description kLightingItems[]{
     {"Bake", "duct.command.scene.lighting.bake"},
+    {"Preview", "duct.command.scene.lighting.preview"},
     {"Cancel Bake", "duct.command.scene.lighting.cancel"},
-    {"Auto Bake", "duct.command.scene.lighting.auto"},
+    {"Auto Preview", "duct.command.scene.lighting.auto"},
     {"Clear Baked", "duct.command.scene.lighting.clear"},
 };
 constexpr Description kSceneItems[]{

@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/io/vfs.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/render_assets/environment/irradiance_volume_layout.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/resource/resource_registry.h"
@@ -784,6 +785,55 @@ TEST(RenderResidencyManager, EnvironmentResidencyOwnsCubemapIrradiancePrefilterA
     EXPECT_EQ(record.prefilterCubemap.mipReadiness.size(), environment.GetPrefilterMipLevels());
     EXPECT_EQ(record.maxPrefilterLod, environment.GetMaxPrefilterLod());
     EXPECT_EQ(harness.manager->Metrics().current.environmentCount, 1U);
+}
+
+TEST(RenderResidencyManager, RejectsMergedAtlasBeyondDeviceBeforeTextureCreation) {
+    using namespace duct;
+    ResidencyHarness harness;
+    auto limits = harness.device.GetFeatureProfile().limits;
+    limits.maxTexture2DDimension = 128;
+    harness.device.SetDeviceLimits(limits);
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    const auto grid =
+        resource::MakeIrradianceGrid({{-.5F, -.5F, -.5F}, {.5F, .5F, .5F}}, 2).Unwrap();
+    const auto a = resources
+                       .RegisterLoaded("/gi/a",
+                                       resource::IrradianceVolumeResource{
+                                           tests::MakeUniformIrradianceVolume({11, 1}, grid)})
+                       .Unwrap();
+    const auto b = resources
+                       .RegisterLoaded("/gi/b",
+                                       resource::IrradianceVolumeResource{
+                                           tests::MakeUniformIrradianceVolume({11, 2}, grid)})
+                       .Unwrap();
+    const std::array inputs{
+        render_residency::IrradianceVolumeInput{a, resources.Get(a).Unwrap().get()},
+        render_residency::IrradianceVolumeInput{b, resources.Get(b).Unwrap().get()}};
+    const auto before = harness.device.GetTextureCreateCount();
+    const auto result = harness.manager->GetOrUploadIrradianceVolumes(inputs);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("geometry atlas 112x192 exceeds limit 128"),
+              std::string::npos);
+    EXPECT_EQ(harness.device.GetTextureCreateCount(), before);
+}
+
+TEST(IrradianceSetLayout, LimitIsInclusiveForEveryAtlasAndBothAxes) {
+    using namespace duct::render_assets;
+    constexpr std::array names{"energy", "geometry", "metadata"};
+    for (std::size_t image = 0; image < names.size(); ++image) {
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+            IrradianceSetLayout layout;
+            layout.dimensions[image] = {16384, 16384};
+            EXPECT_TRUE(ValidateIrradianceSetLayout(layout, 16384).IsOk());
+            layout.dimensions[image][axis] = 16385;
+            const auto result = ValidateIrradianceSetLayout(layout, 16384);
+            ASSERT_TRUE(result.IsErr());
+            EXPECT_NE(result.GetError().Message().find(names[image]), std::string::npos);
+            EXPECT_NE(result.GetError().Message().find("limit 16384"), std::string::npos);
+        }
+    }
 }
 
 TEST(RenderResidencyManager, IrradianceCollectionRollsBackReusesAndReleasesAsOneOwner) {

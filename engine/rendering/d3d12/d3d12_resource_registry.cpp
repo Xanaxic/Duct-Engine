@@ -156,6 +156,7 @@ auto MakeFeatureProfile(const BackendCapabilitySnapshot& capabilities) noexcept 
         .supportsWireframeFill = true,
         .limits =
             DeviceLimits{
+                .maxTexture2DDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION,
                 .nonCoherentAtomSize = 1,
                 .dynamicUniformBufferOffsetAlignment =
                     D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT,

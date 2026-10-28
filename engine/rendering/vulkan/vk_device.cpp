@@ -315,6 +315,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         .supportsMemoryBudget = supportsMemoryBudget,
         .limits =
             DeviceLimits{
+                .maxTexture2DDimension = physicalInfo.properties.limits.maxImageDimension2D,
                 .nonCoherentAtomSize = physicalInfo.properties.limits.nonCoherentAtomSize,
                 .dynamicUniformBufferOffsetAlignment =
                     physicalInfo.properties.limits.minUniformBufferOffsetAlignment,

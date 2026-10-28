@@ -43,11 +43,12 @@ struct LightingBakeRequest {
     std::function<std::uint64_t()> documentGeneration;
     LightingBakeQuality quality{};
     std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback;
+    bool previewOnly = false;
 };
 
 using LightingPreview = std::shared_ptr<const std::vector<scene_renderer::RenderReflectionProbe>>;
 
-enum class LightingProbeValidity { NotBaked, OutOfDate, NotSaved, Baked };
+enum class LightingProbeValidity { NotBaked, OutOfDate, Preview, NotSaved, Baked };
 struct LightingProbeState {
     LightingProbeValidity validity = LightingProbeValidity::NotBaked;
     scene::ReflectionProbeInvalidReason invalid = scene::ReflectionProbeInvalidReason::None;
@@ -105,12 +106,13 @@ class LightingBake final {
     [[nodiscard]] auto AppendEncoding(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken rollback) -> Result<void>;
     void Bake() noexcept;
+    void Preview() noexcept;
     // One scene edit; published packages remain intact. This owner and documentResources
     // outlive execution/undo/redo of the reference commands retained by the document.
     [[nodiscard]] auto Clear() -> Result<void>;
     void NotifyAssetsChanged(std::span<const core::AssetId> assets);
-    void SetAutoBake(bool enabled) noexcept;
-    [[nodiscard]] auto AutoBake() const noexcept -> bool;
+    void SetAutoPreview(bool enabled) noexcept;
+    [[nodiscard]] auto AutoPreview() const noexcept -> bool;
     [[nodiscard]] auto HasWork() const noexcept -> bool;
     [[nodiscard]] auto ProbeState(core::SceneEntityId id) const -> LightingProbeState;
     [[nodiscard]] auto ProbeText(core::SceneEntityId id) const -> std::string;

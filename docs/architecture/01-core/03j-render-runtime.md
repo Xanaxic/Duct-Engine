@@ -282,6 +282,14 @@ of that library or expose a generic shader lookup service. The processor's named
 tile counts and result offsets share `shaders/common/lighting_bake_constants.inc` with HLSL. Its
 64-byte parameter POD has size, alignment and every member offset checked at compile time.
 
+The product owner runs Preview at 32² for two transport rounds, then Final at 64² for one round
+seeded by the complete Preview GPU result. Final reuses relocation, validity and outer Sky.
+Invalid core probes are absent from transport capture lists; seeded fixed tiles and offset/validity
+metadata survive round cloning and complete export. All-invalid transport still prepares and exports
+a whole round without an empty cube capture. Capture budgets, three in-flight batches and 32-byte
+statistics remain unchanged. The owner rejects merged atlases above min(device limit, 16384)
+before capture; immutable residency checks its current device limit before first upload.
+
 IrradianceBakeGpuVolume owns a complete-round atlas set and a padded GPU mirror buffer. A new round
 clones the mirror on GPU, avoiding a copy-source transition of images concurrently sampled by
 Forward. An independent Clone retains its copy source only until the actual initialization

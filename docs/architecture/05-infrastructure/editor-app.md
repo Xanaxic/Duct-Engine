@@ -487,11 +487,11 @@ DomainSession owns LightingBake and advances it after ProjectAssets adoption and
 EditorRenderPath initializes it with the live GPU runtime, renderer and viewport environment.
 Its composite setup requires CaptureOutput alongside viewport, offscreen and UI output capabilities.
 Capture requests join the editor's SceneWithUiComposite frame rather than a separate Scene frame.
-Opening a document only establishes state; Auto Bake is session-only and defaults off. Physical
-edits retain old results and show `Lighting: Out of date`; enabling Auto Bake queues affected stages
+Opening a document only establishes state; Auto Preview is session-only and defaults off. Physical
+edits retain old results and show `Lighting: Out of date`; enabling Auto Preview queues memory-only preview work
 after editing gestures finish. The existing command/menu placement is unchanged. Selection,
 navigation, names and page changes do not invalidate physical lighting. Play uses published
-author data and does not cancel capture. Cancel Bake and Auto Bake are session controls, not author edits; they remain usable in Play/Simulate. Bake and Clear keep their own ordered availability rules.
+author data and does not cancel capture. Cancel Bake and Auto Preview are session controls, not author edits; they remain usable in Play/Simulate. Bake and Clear keep their own ordered availability rules.
 Document generation changes at successful document replacement, not when requesting an Open dialog.
 Cancellation or load failure preserves the current document generation. Lighting also checks the actual
 document and source Scene identity before borrowing it; closing clears those borrows. DomainSession
@@ -507,22 +507,22 @@ an unrelated edit does not stamp an existing result with a newer Scene revision.
 Physical freshness is separate from complete Scene provenance and concurrent-edit admission.
 GI inputs include visible geometry, materials/textures, world transforms, directional lights,
 active/fallback environment and volume authoring, excluding reflection probes and output refs.
-Reflection inputs additionally include probe authoring and the content identity of adopted final
-GI. Input resolution returns a complete result, including no GI, before adoption changes owner
+Reflection inputs additionally include probe authoring and the content identity of adopted
+complete GI (Preview or Final). Input resolution returns a complete result, including no GI, before adoption changes owner
 state. Reuse requires the current volume author's stable identity; deletion/replacement revokes
 it. An empty authored reference can retain a complete in-memory result for that same author.
 Records are ordered by persistent entity identity and include asset identity plus its published
 locator. `.ductbake` recipes store each stage's `inputRevision`; SourceRevision and Scene/Undo
 formats keep their existing meaning. Recipes predating stage provenance keep rendering their
 results but are out of date until re-baked. External linked resources retain in-session adoption.
-A Bake request selects missing/outdated stages, GI before reflection; when all are fresh it
-re-bakes both. Source-asset reload events still invalidate their dependent stages even if a
+Bake resumes a complete GI Preview only for the same document generation and current physical
+inputs; otherwise it starts Preview, followed by Final and freshly captured reflection. Source-asset reload events still invalidate their dependent stages even if a
 published locator is reused. Only a complete accepted final tier establishes GI freshness.
 
 FrozenLightingScene clones author data on its owner thread, leases immutable mesh/material/texture/
 environment handles and removes all local-reflection and authored irradiance-volume components.
-The latter supplies its validated grid. A requested GI stage starts from zero independently in
-each tier. A reflection-only request retains the adopted final GI as its capture override.
+The latter supplies validated grids. Preview starts with zero E; Final reads the complete second
+Preview round. Reflection capture reads the completed GI quality selected by the request.
 Capture reuses GPU residency. Reflection filtering runs each probe × face as one shared JobSystem
 job; the entire stage finishes before exposure.
 The frame driver appends capture views/readbacks, checks CanSubmitPreview, and calls FinishFrame
@@ -539,9 +539,9 @@ frame. Editor uses that fact to fail the bake and abort the unsubmitted frame; d
 errors retain the terminal policy. Ordinary scene failures are not relabelled as bake failures. Bake cleanup participates in the
 same aggregate as UI/scene/lifecycle cleanup; one cleanup failure does not skip the others.
 
-Latest final snapshots automatically publish already associated probes through WriteSession and
-ProjectAssets without rewriting Scene. Unassociated automatic results remain memory-only. Bake
-records save intent and prepares the selected stages' `.ductbake` identities in memory. ProjectAssets submits one
+Preview and Auto Preview never publish, including already associated results. Preview is usable
+without saving or registering a Scene; Play/Simulate and active work disable it with the existing
+availability reasons. Bake alone records save intent and prepares the selected stages' `.ductbake` identities in memory. ProjectAssets submits one
 background WriteSession for recipes, sidecars, cubes and index. The operation's terminal receipt
 must prove committed artifacts and their runtime adoption revision before one `Bake Lighting`
 association edit; existing registration alone is not completion. Catalog failure becomes Failed,
@@ -572,7 +572,8 @@ The association command refreshes published reflection leases through DocumentCo
 and Revert, so newly linked, reopened and redone references resolve on the real renderer path.
 Association Undo/Redo does not invalidate capture; Undo keeps the files. Cancel/close/project switch
 clear save intent. Source edits preserve it for the newest request. Failures retain complete previews
-and wait for a new edit or explicit retry; no-probe/all-invalid scenes issue no capture request.
+and wait for a new edit or explicit retry; scenes without any valid author probes/volumes issue no capture request. Invalid GI cores still
+participate in placement and outer Sky, but not transport.
 
 The approved UI is documented in `docs/reference/editor-ui/scene-tool-panels.md`. Reflection is a
 normal reflected/persisted field, excluded by the Inspector projector as a bake-owned reference;
@@ -581,21 +582,26 @@ in `build/verification/r3-indirect-lighting/editor-reflection-probes/verificatio
 
 Irradiance work shares this same LightingBake owner, Snapshot/ResourceLease, Forward whole-upload
 transaction and ProjectAssets/WriteSession publication/adoption receipt. A volume runs preview
-32²/2 rounds followed by final 64²/3 rounds; both tiers start with independent zero E.
-Each tier first runs two distance-only relocation captures (16², 12 probes/frame), resetting
-offsets independently. Each probe escapes its nearest back hit when the backface fraction exceeds
-25%, otherwise moves away from a front hit closer than a quarter of the shortest spacing.
-Per-axis movement stays within 45% of cell spacing. Formal capture uses the stored FP16 offsets;
-its first round classifies validity in probe data. Each transport round
-reads only its previous complete atlas. Distance moments are generated only in each tier's first
-round. The capture budget is fixed at 36 faces/frame for preview and 12 for final; backpressure
-holds the next batch until completed cubes have become tiles on shared jobs. Cubes are discarded
-immediately after their jobs, not accumulated for the entire grid.
+32²/2 rounds followed by one final 64² round, seeded with the complete Preview GPU atlas.
+Preview alone performs two 16² core relocation captures and two outer relocation captures
+(72 faces/frame), classifies the actual quantized positions and captures outer Sky once at 64².
+Final reuses offsets, validity and outer Sky; it performs no relocation or solid classification.
+Transport skips invalid core probes; their tiles stay at canonical zero RGB/geometry, E alpha=1,
+metadata retains the offset and valid=0. Runtime queries reject validity before reading their
+lighting. The first round of each tier generates geometry; Preview's second round reuses it.
+The capture budget remains 36 faces/frame for Preview and 12 for Final, with three in-flight
+batches, 32-byte per-probe statistics and no per-probe waits. Only complete rounds replace input.
+LightingBake retains a complete Preview's frozen scene, offsets/validity and GPU snapshot as the
+resumable checkpoint. Cancel Final restores it while current. Physical input changes, document or
+project replacement, Clear and shutdown release it. Bake during Preview upgrades the active request;
+during Preview reflections it retires those captures before resuming Final.
+Before any capture, merged energy/geometry/metadata dimensions must fit
+min(device.maxTexture2DDimension, 16384). Errors identify the atlas, dimensions and limit.
+Published-set residency validates against the active device's limit before texture allocation.
 
 Only completed tiers become offered snapshots. The final GI tier is accepted before reflection
-capture starts; reflection captures use that final diffuse. Disk timing remains the reflection
-policy above: automatic unassociated results remain in the common complete snapshot; associated
-results or explicit Bake save the final set through one write/adoption and one association edit.
+capture starts for Bake; Preview reflections instead consume completed Preview GI. Only explicit
+Bake saves a complete Final set through one write/adoption and one association edit.
 There is no separate GI preview publisher. GI-only scenes can bake and publish without reflection
 cubes. Clear Baked clears both kinds in the same undo edit, preserves files and does not change
 the source-input sequence. DocumentController leases both baked resource kinds on apply/revert
@@ -603,9 +609,11 @@ and document loading. The same document lease loads authored EnvironmentComponen
 before scene extraction and releases them on scene replacement. Scene reference inspection includes
 both baked component reference fields.
 
-Bake availability accepts reflection probes or a single valid volume, rejects oversized grids,
-and names all conflicting volumes. CommandAvailability owns its reason text; menu trees retain
+Bake/Preview availability accepts reflection probes or a validated set of at most 32 volumes,
+rejecting invalid or oversized individual grids. CommandAvailability owns its reason text; menu trees retain
 those dynamic reasons through projection and tree moves. The single Lighting status reports GI
-Preview/Final round and completed/total probes, then Reflections progress. Volume creation,
+Preview bounce progress, Final `Irradiance N/M` without placement/bounce text, then Reflections.
+Result status ranks Not baked > Out of date > Preview > Not saved > Baked; Not saved means
+unpublished Final, while Preview also covers preview-quality reflections. Volume creation,
 custom Inspector rows and Show remain separate integration steps. Author views consume the complete
 offered GI snapshot; Play consumes published references through the same RenderSceneSource as reflections.

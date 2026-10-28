@@ -955,6 +955,7 @@ TEST_F(LightingClear, TypedValidityAndInvalidReasonsDriveAggregationAndInspector
               "Not saved · Cancelled");
     EXPECT_EQ(FormatLightingProbeState({LightingProbeValidity::OutOfDate}), "Out of date");
     EXPECT_EQ(FormatLightingProbeState({LightingProbeValidity::Baked}), "Baked");
+    EXPECT_EQ(FormatLightingProbeState({LightingProbeValidity::Preview}), "Preview");
 }
 
 TEST_F(LightingClear, ClearsAllReferencesInOneUndoStepAndRestoresOriginalRenderResources) {
@@ -989,7 +990,7 @@ TEST_F(LightingClear, ClearsAllReferencesInOneUndoStepAndRestoresOriginalRenderR
     const auto unbaked = AddProbe();
     domain.AdvanceLighting();
     auto& bake = *domain.Lighting();
-    ASSERT_FALSE(bake.AutoBake());
+    ASSERT_FALSE(bake.AutoPreview());
     ASSERT_TRUE(ClearAvailability().executable);
     auto& stack = domain.EditContext().commandStack;
     const auto sequence = stack.SourceEditSequence();
@@ -1052,13 +1053,13 @@ TEST_F(LightingClear, ClearsAllReferencesInOneUndoStepAndRestoresOriginalRenderR
     check(false);
 }
 
-TEST_F(LightingClear, PendingOpenDoesNotChangeGenerationAndReplacementDoesNotAutoBake) {
+TEST_F(LightingClear, PendingOpenDoesNotChangeGenerationAndReplacementDoesNotAutoPreview) {
     auto& bake = *domain.Lighting();
-    bake.SetAutoBake(false);
+    bake.SetAutoPreview(false);
     ASSERT_TRUE(domain.SceneEdit().CreateReflectionProbe().IsOk());
     domain.AdvanceLighting();
     ASSERT_GT(domain.EditContext().commandStack.SourceEditSequence(), 0U);
-    bake.SetAutoBake(true);
+    bake.SetAutoPreview(true);
     const auto generation = domain.SceneEdit().DocumentGeneration();
     auto* originalDocument = domain.Documents().GetActiveDocument();
     ASSERT_TRUE(Execute("duct.command.file.open_scene").IsOk());
@@ -1143,15 +1144,16 @@ TEST_F(LightingClear, RegisteredSessionCommandsRemainUsableDuringPlayAndSimulate
         EXPECT_TRUE(Availability("duct.command.scene.lighting.cancel").executable);
         EXPECT_TRUE(Availability("duct.command.scene.lighting.auto").executable);
         EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason, "Stop Play first");
+        EXPECT_EQ(Availability("duct.command.scene.lighting.preview").reason, "Stop Play first");
         engine.playWorld = app::PlayWorldView{.sceneWorld = std::cref(playScene)};
         ASSERT_TRUE(domain.SynchronizePlaySession(engine).IsOk());
         ASSERT_EQ(domain.CurrentPlayMode(), mode);
         const auto sequence = document->CommandStack().EditSequence();
         EXPECT_EQ(ClearAvailability().reason, "Stop Play first");
         ASSERT_TRUE(Execute("duct.command.scene.lighting.auto").IsOk());
-        EXPECT_TRUE(bake.AutoBake());
+        EXPECT_TRUE(bake.AutoPreview());
         ASSERT_TRUE(Execute("duct.command.scene.lighting.auto").IsOk());
-        EXPECT_FALSE(bake.AutoBake());
+        EXPECT_FALSE(bake.AutoPreview());
         EXPECT_TRUE(Availability("duct.command.scene.lighting.cancel").executable);
         ASSERT_TRUE(Execute("duct.command.scene.lighting.cancel").IsOk());
         ASSERT_TRUE(bake.Poll().IsOk());
@@ -1178,13 +1180,76 @@ TEST_F(LightingClear, ExternalSceneCannotStartPersistentBake) {
     EXPECT_FALSE(domain.Lighting()->HasWork());
 }
 
+TEST_F(LightingClear, PreviewNeedsNoSavedIdentityAndCannotOverlapWork) {
+    EXPECT_EQ(Availability("duct.command.scene.lighting.preview").reason,
+              "No reflection probes in this scene");
+    AddProbe();
+    domain.AdvanceLighting();
+    EXPECT_TRUE(Availability("duct.command.scene.lighting.preview").executable);
+    ASSERT_TRUE(Execute("duct.command.scene.lighting.preview").IsOk());
+    EXPECT_EQ(Availability("duct.command.scene.lighting.preview").reason, "Cancel the bake first");
+    domain.AdvanceLighting();
+    EXPECT_NE(domain.Lighting()->Capture(), nullptr);
+    domain.Lighting()->Cancel();
+}
+
+TEST_F(LightingClear, MergedAtlasLimitFailsBeforeAnyCapture) {
+    auto limits = device.GetFeatureProfile().limits;
+    limits.maxTexture2DDimension = 128;
+    device.SetDeviceLimits(limits);
+    // Each one-core grid has 27 geometry samples: 7 columns x 4 rows, i.e. 112x96.
+    // Both fit separately; stacking the two creates a 112x192 geometry atlas.
+    for (int i = 0; i < 2; ++i) {
+        const auto entity = scene.CreateEntity().Unwrap();
+        ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(entity).IsOk());
+    }
+    domain.AdvanceLighting();
+    auto* document = dynamic_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
+    ASSERT_NE(document, nullptr);
+    auto result = domain.Lighting()->Request(
+        {.world = &scene,
+         .document = document,
+         .documentGeneration = [&] { return domain.SceneEdit().DocumentGeneration(); },
+         .previewOnly = true});
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(result.GetError().Message().find("geometry atlas 112x192 exceeds limit 128"),
+              std::string::npos);
+    EXPECT_EQ(domain.Lighting()->Capture(), nullptr);
+}
+
+TEST_F(LightingClear, ProductAtlasLimitAppliesEvenOnALargerDevice) {
+    auto limits = device.GetFeatureProfile().limits;
+    limits.maxTexture2DDimension = 32768;
+    device.SetDeviceLimits(limits);
+    for (int i = 0; i < 2; ++i) {
+        const auto entity = scene.CreateEntity().Unwrap();
+        ASSERT_TRUE(scene.SetTransform(entity, {.scale = {32768, 1, 1}}).IsOk());
+        ASSERT_TRUE(world
+                        .AddComponent<scene::IrradianceVolume>(
+                            entity, scene::IrradianceVolume{.spacing = 1})
+                        .IsOk());
+    }
+    domain.AdvanceLighting();
+    auto* document = dynamic_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
+    auto result = domain.Lighting()->Request(
+        {.world = &scene, .document = document, .documentGeneration = [&] {
+             return domain.SceneEdit().DocumentGeneration();
+         }});
+    ASSERT_TRUE(result.IsErr());
+    // 294930 geometry samples/member; 666x443 tiles/member, 16x24 pixels/tile.
+    EXPECT_NE(result.GetError().Message().find("geometry atlas 10656x21264 exceeds limit 16384"),
+              std::string::npos);
+    EXPECT_EQ(domain.Lighting()->Capture(), nullptr);
+}
+
 TEST_F(LightingClear, ProjectSceneWithoutIdentityStillAllowsAutomaticMemoryPreview) {
     const auto id = *scene.GetSceneId(AddProbe());
     ASSERT_NO_FATAL_FAILURE(OpenProjectScene(false));
     EXPECT_FALSE(Availability("duct.command.scene.lighting.bake").executable);
     EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason,
               "Save the scene in this project first");
-    domain.Lighting()->SetAutoBake(true);
+    domain.Lighting()->SetAutoPreview(true);
     auto transform = *world.TryGetComponent<scene::Transform>(*scene.FindBySceneId(id));
     transform.position.x += .1F;
     ASSERT_TRUE(scene.SetTransform(*scene.FindBySceneId(id), transform).IsOk());

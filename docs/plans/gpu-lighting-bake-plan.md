@@ -377,3 +377,8 @@ B补齐：仍用 `DUCT_BAKE_PROFILE=1` 和原采样窗口。GPU详细记录容�
 GPU产品接线与计时修正共同修改`LightingBake`的阶段/结束状态及Editor入口，本次合为一个可构建提交，避免为拆分重造已撤回的旧计时中间版本。提交包含GPU处理与吞吐、正确完整帧计时、Profiler覆盖和缓冲采样；不包含C1/C2改造，不含`build/`证据、副本或脚本。
 
 收口验证已补齐：Debug/Release构建通过；当前双后端产品回归各31/31，无失败或跳过。完整帧/采样单元证据及未变数值、物理、shader、archmap结果按原适用范围复用；本次只新增必要的当前产物回归，不追加D3D12全场景测速。
+
+
+### 2026-10-28：Preview 续接 Final 的产品决定
+
+本决定取代本计划原先的“正式档重新定位并清零、64² 三轮”：Preview 保持核心/外圈重定位、外圈 Sky 与 32² 两轮；Final 直接复用完整 Preview 的 GPU 结果、offset/有效性和外圈，只做一轮 64²（含几何）。传输跳过无效核心，三批在途、32 B 统计、面数预算及整轮交换不变。新增 Preview；Auto Bake 改为默认关闭、永不发布的 Auto Preview。只有显式 Bake 才运行 Final 并发布。当前合同以 editor-app、render-runtime 与控件文档为准；本段不将未执行的 Release 手动验收记为通过。

@@ -452,6 +452,23 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
             },
             false)));
     DUCT_TRY(registerCommand(
+        {.stableName = "duct.command.scene.lighting.preview", .displayName = "Preview"},
+        std::make_unique<LambdaCommandHandler>(
+            *this,
+            [this](const editor_framework::CommandInvokeContext&) {
+                return Result<CommandAvailability>::Ok(
+                    desc_.lighting
+                        ? desc_.lighting->PreviewAvailability()
+                        : CommandAvailability{.executable = false,
+                                              .reason = "No reflection probes in this scene"});
+            },
+            [this](editor_framework::CommandInvokeContext&) {
+                if (desc_.lighting && desc_.lighting->Lighting())
+                    desc_.lighting->Lighting()->Preview();
+                return Result<void>::Ok();
+            },
+            false)));
+    DUCT_TRY(registerCommand(
         {.stableName = "duct.command.scene.lighting.cancel", .displayName = "Cancel Bake"},
         std::make_unique<LambdaCommandHandler>(
             *this,
@@ -468,7 +485,7 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
             },
             false)));
     DUCT_TRY(registerCommand(
-        {.stableName = "duct.command.scene.lighting.auto", .displayName = "Auto Bake"},
+        {.stableName = "duct.command.scene.lighting.auto", .displayName = "Auto Preview"},
         std::make_unique<LambdaCommandHandler>(
             *this,
             [this](const editor_framework::CommandInvokeContext&) {
@@ -481,7 +498,7 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
             [this](editor_framework::CommandInvokeContext&) {
                 if (desc_.lighting && desc_.lighting->Lighting()) {
                     auto& bake = *desc_.lighting->Lighting();
-                    bake.SetAutoBake(!bake.AutoBake());
+                    bake.SetAutoPreview(!bake.AutoPreview());
                 }
                 return Result<void>::Ok();
             },

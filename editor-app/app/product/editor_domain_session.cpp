@@ -1016,6 +1016,17 @@ auto DomainSession::Lighting() const noexcept -> const LightingBake* {
     return impl_ ? impl_->lighting.get() : nullptr;
 }
 auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailability {
+    return LightingAvailability(false);
+}
+auto DomainSession::PreviewAvailability() const -> editor_framework::CommandAvailability {
+    return LightingAvailability(true);
+}
+auto DomainSession::LightingAvailability(bool preview) const
+    -> editor_framework::CommandAvailability {
+    if (preview && (impl_->playMode != PlayMode::Edit || impl_->pendingPlayMode))
+        return {.executable = false, .reason = "Stop Play first"};
+    if (preview && impl_->lighting && impl_->lighting->HasWork())
+        return {.executable = false, .reason = "Cancel the bake first"};
     scene::ComputeWorldTransforms(impl_->sceneWorld->GetWorld()).OnUpdate();
     std::vector<std::string> volumes;
     auto volumeValidation = Result<void>::Ok();
@@ -1038,6 +1049,8 @@ auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailab
     if (volumes.empty() &&
         !impl_->sceneWorld->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>())
         return {.executable = false, .reason = "No reflection probes in this scene"};
+    if (preview)
+        return {.executable = true};
     const auto* document =
         dynamic_cast<const SceneDocument*>(impl_->documentRegistry.GetActiveDocument());
     if (!document || !document->SourcePath())
@@ -1066,9 +1079,21 @@ auto DomainSession::ClearBakedAvailability() const -> editor_framework::CommandA
         return {.executable = false, .reason = "Cancel the bake first"};
     bool hasBaked = false;
     impl_->sceneWorld->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
-        [&](auto, const auto& probe) { hasBaked |= !probe.reflection.IsNull(); });
+        [&](auto entity, const auto& probe) {
+            hasBaked |=
+                !probe.reflection.IsNull() ||
+                (impl_->lighting &&
+                 impl_->lighting->ProbeState(*impl_->sceneWorld->GetSceneId(entity)).validity !=
+                     LightingProbeValidity::NotBaked);
+        });
     impl_->sceneWorld->GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
-        [&](auto, const auto& volume) { hasBaked |= !volume.irradiance.IsNull(); });
+        [&](auto entity, const auto& volume) {
+            hasBaked |=
+                !volume.irradiance.IsNull() ||
+                (impl_->lighting &&
+                 impl_->lighting->VolumeState(*impl_->sceneWorld->GetSceneId(entity)).probeCount !=
+                     0);
+        });
     return {.executable = hasBaked, .reason = hasBaked ? "" : "No baked lighting in this scene"};
 }
 auto DomainSession::ClearBakedLighting() -> Result<void> {

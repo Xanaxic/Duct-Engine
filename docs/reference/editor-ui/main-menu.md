@@ -271,13 +271,14 @@ surface 插槽接入 ProductSurface。重置行提交 ResetWorkspaceIntent，打
 
 File 的导入行提交 ImportAssetIntent，由 ProductSurface 进入 AssetBrowserSession::QueuePaneAction。
 
-### Scene → Lighting（反射烘焙）
+### Scene → Lighting（GI 与反射烘焙）
 
 | 项 | 状态 | 命令 |
 |---|---|---|
-| Bake | ✓ | duct.command.scene.lighting.bake |
+| Bake | ✓ 完整 Final 后发布，可续接同输入 GI Preview | duct.command.scene.lighting.bake |
+| Preview | ✓ GI Preview 后采集反射，仅视口、不发布 | duct.command.scene.lighting.preview |
 | Cancel Bake | ✓ | duct.command.scene.lighting.cancel |
-| Auto Bake | ✓ 可切换行、默认开启，开启时显示橙色实心点 | duct.command.scene.lighting.auto |
+| Auto Preview | ✓ 可切换行、默认关闭，开启时显示橙色实心点；编辑后仅预览 | duct.command.scene.lighting.auto |
 | Clear Baked | ✓ 清空本场景全部探针引用，可撤销，不删除资产 | duct.command.scene.lighting.clear |
 
 可用条件、逐字禁用原因和关联/撤销规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。

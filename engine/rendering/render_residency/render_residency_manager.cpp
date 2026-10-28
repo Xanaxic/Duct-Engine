@@ -1616,6 +1616,8 @@ auto Manager::GetOrUploadIrradianceVolumes(std::span<const IrradianceVolumeInput
     IrradianceVolumeRecord record;
     record.resourceHandles = key.sources;
     record.layout = render_assets::MakeIrradianceSetLayout(descriptions);
+    DUCT_TRY(render_assets::ValidateIrradianceSetLayout(
+        record.layout, device_->GetFeatureProfile().limits.maxTexture2DDimension));
     record.lastUseFrame = frameIndex_;
     record.state = transaction ? State::Uploading : State::Resident;
     std::array<std::vector<std::byte>, 3> pixels;

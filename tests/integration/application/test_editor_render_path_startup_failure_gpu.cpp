@@ -418,7 +418,7 @@ void CreateEmptyEntityFromInput(duct::app::Application& app,
     }
 }
 
-void EnableAutoBakeFromProductMenu(duct::app::Application& app) {
+void EnableAutoPreviewFromProductMenu(duct::app::Application& app) {
     // Activate the rendered items, not the coordinator. These stable identities are the same
     // DGUI hit targets used by pointer input; each frame still executes the real menu/router.
     const auto activate = [](ImGuiWindow& window, const char* target) {
@@ -441,7 +441,7 @@ void EnableAutoBakeFromProductMenu(duct::app::Application& app) {
                             "duct.command.scene.lighting.auto");
     ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
     ASSERT_EQ(GImGui->OpenPopupStack.Size, 0)
-        << "Auto Bake must execute through the rendered menu before changing its input";
+        << "Auto Preview must execute through the rendered menu before changing its input";
 }
 
 void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance = false) {
@@ -478,11 +478,11 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance =
             EXPECT_TRUE(aborted.IsOk()) << duct::FormatError(aborted.GetError());
         }
     } reservation{*observation.gpuRuntime, blocked.Unwrap()};
-    // Auto Bake is off by default, and an empty entity is not a physical lighting input.
-    // Exercise author input, then enable Auto Bake through the real product menu and change
+    // Auto Preview is off by default, and an empty entity is not a physical lighting input.
+    // Exercise author input, then enable Auto Preview through the real product menu and change
     // an actual lighting input. Neither the coordinator nor Fail is accessed by this test.
     ASSERT_NO_FATAL_FAILURE(CreateEmptyEntityFromInput(app, observation));
-    ASSERT_NO_FATAL_FAILURE(EnableAutoBakeFromProductMenu(app));
+    ASSERT_NO_FATAL_FAILURE(EnableAutoPreviewFromProductMenu(app));
     ASSERT_TRUE(
         observation.sceneWorld->SetTransform(entity.Unwrap(), {.position = {0.25F, 0, 0}}).IsOk());
     bool recovered = false;
@@ -639,7 +639,7 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, notBaked));
     const auto before = observation.world->GetEntityCount();
     ASSERT_NO_FATAL_FAILURE(CreateEmptyEntityFromInput(app, observation));
-    ASSERT_NO_FATAL_FAILURE(EnableAutoBakeFromProductMenu(app));
+    ASSERT_NO_FATAL_FAILURE(EnableAutoPreviewFromProductMenu(app));
     ASSERT_TRUE(observation.sceneWorld->SetTransform(entity.Unwrap(), {.position = {0, 2, -10.25F}})
                     .IsOk());
     std::vector<duct::rhi::TextureHandle> completeTextures;

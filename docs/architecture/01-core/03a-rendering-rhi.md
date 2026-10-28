@@ -241,6 +241,9 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
   在显式 `AllowPresentQueueDrain` safe point 使用共享 present-queue drain。
 
 #### 1.3 资源创建 API (Resource Creation)
+- `DeviceLimits::maxTexture2DDimension` 公开当前逻辑设备的二维纹理尺寸上限：Vulkan 使用
+  physical-device `maxImageDimension2D`，D3D12 使用必需的 16384。需要在资源创建前计算布局的
+  产品/驻留消费者通过 `Device::GetFeatureProfile()` 读取它，不从其他 adapter 推断当前设备能力。
 - Buffer 的未知 usage/memory enum、Sampler 的未知 enum 和非有限参数由 RHI `Validate` 拒绝；后端保留实际
   feature、alignment、range 和 allocator 限制。Vulkan sampler 使用已启用的
   `samplerAnisotropy`，并在 native 创建前检查设备的 anisotropy/LOD bias 上限。

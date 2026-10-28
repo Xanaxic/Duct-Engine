@@ -24,6 +24,8 @@ struct IrradianceSetLayout {
     std::vector<IrradianceAtlasRegion> regions;
     std::array<std::array<std::uint32_t, 2>, 3> dimensions{};
 };
+[[nodiscard]] auto ValidateIrradianceSetLayout(const IrradianceSetLayout& layout,
+                                               std::uint32_t maxDimension) -> Result<void>;
 [[nodiscard]] auto
 MakeIrradianceSetLayout(std::span<const resource::IrradianceVolumeResourceDesc> descriptions)
     -> IrradianceSetLayout;

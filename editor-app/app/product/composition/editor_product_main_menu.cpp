@@ -121,7 +121,7 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
             if (item.id == "duct.command.view.show.irradiance_volumes")
                 item.checked = model.irradianceVolumes;
             if (item.id == "duct.command.scene.lighting.auto")
-                item.checked = model.autoBake;
+                item.checked = model.autoPreview;
         }
     }
     tree.childLevels.emplace_back();

@@ -1435,7 +1435,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             menuModel.importAsset = {.executable = true};
     }
     menuModel.statsOverlay = impl_->state.statsOverlay;
-    menuModel.autoBake = !desc.domain->Lighting() || desc.domain->Lighting()->AutoBake();
+    menuModel.autoPreview = desc.domain->Lighting() && desc.domain->Lighting()->AutoPreview();
     menuModel.reflectionProbes = desc.domain->Viewport().ReflectionProbesVisible(
         desc.domain->Viewport().DisplayActiveSlot());
     menuModel.irradianceVolumes = desc.domain->Viewport().IrradianceVolumesVisible(

@@ -455,6 +455,7 @@ class MockDevice final : public duct::rhi::Device {
         return duct::Result<bool>::Ok(true);
     }
     MockDevice() {
+        featureProfile_.limits.maxTexture2DDimension = 16384;
         buffers_.emplace_back();
         textures_.emplace_back();
         accelerationStructures_.emplace_back();
