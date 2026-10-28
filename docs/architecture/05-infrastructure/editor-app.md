@@ -515,8 +515,11 @@ Records are ordered by persistent entity identity and include asset identity plu
 locator. `.ductbake` recipes store each stage's `inputRevision`; SourceRevision and Scene/Undo
 formats keep their existing meaning. Recipes predating stage provenance keep rendering their
 results but are out of date until re-baked. External linked resources retain in-session adoption.
-Bake resumes a complete GI Preview only for the same document generation and current physical
-inputs; otherwise it starts Preview, followed by Final and freshly captured reflection. Source-asset reload events still invalidate their dependent stages even if a
+Stage selection follows separate GI and reflection freshness. Reflection-probe edits retain the GI
+checkpoint: Preview recaptures only reflections with current Preview GI; Bake recaptures only
+reflections with fresh complete Final GI (in memory or published). Otherwise Bake resumes a complete GI Preview for the
+same document generation and GI inputs, or starts Preview followed by Final. A manual Bake with
+all published stages fresh deliberately performs a complete rebake. Source-asset reload events still invalidate their dependent stages even if a
 published locator is reused. Only a complete accepted final tier establishes GI freshness.
 
 FrozenLightingScene clones author data on its owner thread, leases immutable mesh/material/texture/
@@ -592,9 +595,10 @@ lighting. The first round of each tier generates geometry; Preview's second roun
 The capture budget remains 36 faces/frame for Preview and 12 for Final, with three in-flight
 batches, 32-byte per-probe statistics and no per-probe waits. Only complete rounds replace input.
 LightingBake retains a complete Preview's frozen scene, offsets/validity and GPU snapshot as the
-resumable checkpoint. Cancel Final restores it while current. Physical input changes, document or
+resumable checkpoint. Cancel Final restores it while current. GI input changes, document or
 project replacement, Clear and shutdown release it. Bake during Preview upgrades the active request;
-during Preview reflections it retires those captures before resuming Final.
+during Preview reflections it retires those captures before selecting the remaining stages.
+Every request freezes current reflection-probe authoring even when GI data is reused.
 Before any capture, merged energy/geometry/metadata dimensions must fit
 min(device.maxTexture2DDimension, 16384). Errors identify the atlas, dimensions and limit.
 Published-set residency validates against the active device's limit before texture allocation.

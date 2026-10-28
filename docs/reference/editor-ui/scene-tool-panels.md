@@ -207,8 +207,9 @@
 - 方向光的烘焙输入为世界空间方向、颜色、强度、捕获使用的 Ambient Strength 与阴影参数。平移、缩放及绕光轴旋转不使 GI/反射过时；改变方向使两者过时。仅输入修订的方向分量采用 `1e-5` 精度，实际渲染方向不量化；此精度内的细微变化不要求过时。输入计算方式调整后，既有含方向光 recipe 显示旧结果并标过时，不迁移持久数据。
 - Preview 先完成 GI Preview，再使用它采集反射；结果只进视口，不发布，不要求保存或项目身份。
   Auto Preview 在手势结束后执行相同的预览流程，永不进入 Final 或自动发布，已关联资产也不例外。
-  Bake 设置保存意图：同一文档 generation、Current() 成立且 GI 输入相同的完整 Preview 可直接续接 Final，
-  否则从 Preview 开始。Preview 进行中点 Bake 保留当前 GI 工作，升级为 Preview→Final→反射；
+  按过时阶段处理：只改反射探针不使 GI 过时。Preview 的 GI 仍新鲜时只重捕反射；Bake 在完整 Final GI（内存或已发布）新鲜、仅反射过时时复用该 Final GI，只重捕反射。
+  Bake 设置保存意图：需要计算 GI 时，同一文档 generation、GI 输入仍相同的完整 Preview 可直接续接 Final，
+  否则从 Preview 开始；全部已发布阶段都新鲜时，手动 Bake 强制完整重烘。Preview 进行中点 Bake 保留当前 GI 工作，升级为 Preview→Final→反射；
   若已在采集 Preview 反射，只取消该反射工作并续接完整 GI Preview。反射在 Final 后重新采集。
   新目标物理路径为 `<SceneDir>/<SceneStem>_Lighting/Reflection Probe <SceneAssetId>_<ProbeId>.ductbake`，
   内部身份不随实体改名变化；Asset Browser 不展示该文件名，而是在 Scene 父卡下以探针名显示
@@ -238,7 +239,7 @@
   活动以 ` · ` 追加：`Queued`、`Baking N/M`、`Saving`、`Cancelled`、`Failed`；空闲/完成不追加。
   Cancelled 只表示用户 Cancel；失败保留最后完整结果，不自动重试，不写黑图/半成品。
   Cancel Final 恢复仍为当前输入的完整 Preview 并保留续接状态；Preview 未完成则不建立续接点。
-  续接状态归 LightingBake 所有，包含冻结场景、offset/有效性和 GPU 快照；输入变化、文档/项目切换、
+  续接状态归 LightingBake 所有，包含冻结场景、offset/有效性和 GPU 快照；GI 输入变化、文档/项目切换、
   Clear Baked 或关闭程序释放它。
 - 状态栏在 status.tool 后加 `Lighting: <文案>`：活动用 Secondary，否则按
   Not baked > Out of date > Preview > Not saved > Baked 取最差的有效探针并用 Muted；无探针或空闲全 Baked 隐藏。

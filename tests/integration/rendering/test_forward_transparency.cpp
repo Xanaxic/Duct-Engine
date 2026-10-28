@@ -5667,6 +5667,105 @@ TEST_F(ForwardIrradiancePreview, MixedValidityCapturesOnlyTheAirCoreInEveryRound
     EXPECT_EQ(Description().probeData, preview.probeData);
 }
 
+TEST_F(ForwardIrradiancePreview, ReflectionEditReusesPreviewGiAndUpdatesCapturePosition) {
+    using namespace duct;
+    const auto probe = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
+    probeEntities.push_back(probe);
+    const auto id = *scene.scene.GetSceneId(probe);
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(Request());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto irradiance = Description().irradiance;
+    const auto before = *scene.world.TryGetComponent<scene::Transform>(probe);
+    auto after = before;
+    after.position.x = .125F;
+    ASSERT_TRUE(
+        commands
+            .Execute(std::make_unique<editor_documents::SetTransformCommand>(id, before, after),
+                     document->CommandContext())
+            .IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->VolumeState(volumeId).validity, editor::LightingProbeValidity::Preview);
+    bake->Preview();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->Status().stage, editor::LightingBakeStage::Reflections);
+    EXPECT_TRUE(bake->StatusText().starts_with("Reflections "));
+    std::uint32_t faces = 0;
+    for (int frame = 0; frame < 80 && bake->Status().phase != editor::LightingBakePhase::Complete;
+         ++frame) {
+        ASSERT_TRUE(bake->Poll().IsOk());
+        if (auto* capture = bake->Capture()) {
+            ASSERT_EQ(bake->Status().stage, editor::LightingBakeStage::Reflections);
+            const auto views = capture->NextViews();
+            ASSERT_TRUE(views.IsOk());
+            for (const auto& view : views.Unwrap()) {
+                EXPECT_FALSE(view.request.captureIrradiance);
+                ASSERT_TRUE(view.request.irradianceVolume);
+                const auto captureCamera =
+                    std::get<render_runtime::ViewExternalCamera>(view.request.camera);
+                EXPECT_FLOAT_EQ(captureCamera.view.cameraPosition.x, after.position.x);
+                ++faces;
+            }
+        }
+        const auto frameResult = Draw();
+        ASSERT_TRUE(frameResult.IsOk()) << FormatError(frameResult.GetError());
+    }
+    ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Complete);
+    EXPECT_EQ(faces, 6U);
+    EXPECT_EQ(Description().irradiance, irradiance);
+    EXPECT_EQ(bake->ProbeState(id).validity, editor::LightingProbeValidity::Preview);
+}
+
+TEST_F(ForwardIrradiancePreview, PublishedGiIsReusedOnlyWhileReflectionsAreStale) {
+    using namespace duct;
+    const auto probe = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
+    probeEntities.push_back(probe);
+    const auto id = *scene.scene.GetSceneId(probe);
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    editorRequest.previewOnly = false;
+    ASSERT_NO_FATAL_FAILURE(PublishUnassociatedResult());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    const auto irradiance = Description().irradiance;
+    const auto linked =
+        scene.world.TryGetComponent<scene::IrradianceVolume>(volumeEntity)->irradiance;
+    ASSERT_FALSE(linked.IsNull());
+    const auto before = *scene.world.TryGetComponent<scene::Transform>(probe);
+    auto after = before;
+    after.position.x = .125F;
+    ASSERT_TRUE(
+        commands
+            .Execute(std::make_unique<editor_documents::SetTransformCommand>(id, before, after),
+                     document->CommandContext())
+            .IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->VolumeState(volumeId).validity, editor::LightingProbeValidity::Baked);
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->Status().stage, editor::LightingBakeStage::Reflections);
+    for (int frame = 0; frame < 80 && bake->Status().phase != editor::LightingBakePhase::Complete;
+         ++frame) {
+        ASSERT_TRUE(bake->Poll().IsOk());
+        EXPECT_EQ(bake->Status().stage, editor::LightingBakeStage::Reflections);
+        const auto frameResult = Draw();
+        ASSERT_TRUE(frameResult.IsOk()) << FormatError(frameResult.GetError());
+    }
+    ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Complete);
+    EXPECT_EQ(Description().irradiance, irradiance);
+    ASSERT_NO_FATAL_FAILURE(PublishFinal());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(
+        scene.world.TryGetComponent<scene::IrradianceVolume>(volumeEntity)->irradiance.assetId,
+        linked.assetId);
+    // With no stale stage left, a manual Bake is deliberately a fresh complete bake.
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->Status().stage, editor::LightingBakeStage::IrradiancePreview);
+    EXPECT_TRUE(bake->StatusText().starts_with("Placing probes "));
+    bake->Cancel();
+}
+
 TEST_F(ForwardIrradiancePreview, InvalidCoreSkipsEveryTransportAndKeepsCanonicalExport) {
     // Independent geometry: the +X wall is the closed box x=[3,3.3]. This grid and
     // every allowed relocation remain inside it, so its sole core probe is invalid.
@@ -6055,7 +6154,7 @@ TEST_F(ForwardReflectionBake, ClearWithAutoPreviewKeepsMovingViewsEqualToNoVolum
     }
 }
 
-TEST_F(ForwardReflectionBake, ExplicitBakeAndAutomaticPreviewStartGiWhenNoCurrentCheckpoint) {
+TEST_F(ForwardReflectionBake, ReflectionEditsReuseGiAndGeometryEditsRestartCapture) {
     const auto volumeEntity = scene.scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.world.AddComponent<duct::scene::IrradianceVolume>(volumeEntity).IsOk());
     ASSERT_TRUE(scene.scene.SetTransform(volumeEntity, {.scale = {1, 1, 1}}).IsOk());
@@ -6116,8 +6215,8 @@ TEST_F(ForwardReflectionBake, ExplicitBakeAndAutomaticPreviewStartGiWhenNoCurren
                   .irradiance,
               originalGi);
     Request();
-    EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::IrradiancePreview);
-    ASSERT_NO_FATAL_FAILURE(finish(true));
+    EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::Reflections);
+    ASSERT_NO_FATAL_FAILURE(finish(false));
     EXPECT_EQ(scene.resources
                   .Get(std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
                       *bake->IrradianceForFrame()))
@@ -6139,8 +6238,8 @@ TEST_F(ForwardReflectionBake, ExplicitBakeAndAutomaticPreviewStartGiWhenNoCurren
                              document->CommandContext())
                     .IsOk());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::IrradiancePreview);
-    ASSERT_NO_FATAL_FAILURE(finish(true));
+    EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::Reflections);
+    ASSERT_NO_FATAL_FAILURE(finish(false));
     ASSERT_NO_FATAL_FAILURE(EditSource());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::IrradiancePreview);
@@ -6186,13 +6285,11 @@ TEST_F(ForwardReflectionBake, StageFreshnessSurvivesReopenWithoutChangingSceneOr
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(bake->StatusText(), "Out of date");
     Request();
-    EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::IrradiancePreview);
+    EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::Reflections);
     const auto views = bake->Capture()->NextViews();
     ASSERT_TRUE(views.IsOk());
     ASSERT_FALSE(views.Unwrap().empty());
-    EXPECT_FALSE(views.Unwrap()
-                     .front()
-                     .request.irradianceVolume); // No live Preview checkpoint after reopen.
+    EXPECT_TRUE(views.Unwrap().front().request.irradianceVolume);
 }
 
 TEST_F(ForwardReflectionBake, DeletedGiAuthorIsNotReusedByReflectionAndUndoRestoresIt) {
