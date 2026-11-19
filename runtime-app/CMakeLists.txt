@@ -1,5 +1,6 @@
 add_executable(duct_runtime
     main.cpp
+    runtime_project_scene.cpp
 )
 
 if(WIN32)
@@ -11,6 +12,9 @@ endif()
 
 target_link_libraries(duct_runtime PRIVATE
     duct_application
+    duct_asset_manifest_io
+    duct_camera
+    duct_scene
 )
 
 duct_set_target_warnings(duct_runtime)

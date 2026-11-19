@@ -1,6 +1,7 @@
 #include "engine/core/config/engine_config.h"
 
 #include "engine/core/config/config_parse.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 
@@ -76,6 +77,31 @@ auto ParseRenderingValidationPolicy(std::string_view value) -> Result<RenderingV
     return Result<RenderingValidationPolicy>::Err(
         ErrorCode::FileCorrupted, "Unsupported rendering validation policy: " + normalized,
         duct::ErrorSubsystem::Core);
+}
+
+auto ReadRuntimeSetting(RuntimeProjectConfig& config, std::string_view key, std::string_view value,
+                        std::size_t line) -> Result<void> {
+    const auto context =
+        parse::MakeParseError(line, std::string("runtime.") + std::string(key), value);
+    if (key == "startup_camera") {
+        DUCT_TRY_ASSIGN(auto text, parse::ParseQuotedString(value), context);
+        DUCT_TRY_ASSIGN(auto id, core::ParseGuid(text), context);
+        config.startupCamera = core::SceneEntityId{id};
+    } else if (key == "asset_manifest") {
+        DUCT_TRY_ASSIGN(config.assetManifest, parse::ParseQuotedString(value), context);
+    } else if (key == "fov_y_degrees" || key == "near_plane" || key == "far_plane") {
+        DUCT_TRY_ASSIGN(const auto number, parse::ParseFloat(value), context);
+        if (key == "fov_y_degrees")
+            config.fovYDegrees = number;
+        else if (key == "near_plane")
+            config.nearPlane = number;
+        else
+            config.farPlane = number;
+    } else {
+        DUCT_LOG_DEBUG(kLogCat, "Unknown runtime config key: %.*s", static_cast<int>(key.size()),
+                       key.data());
+    }
+    return Result<void>::Ok();
 }
 
 } // anonymous namespace
@@ -295,6 +321,8 @@ auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineCon
             } else {
                 DUCT_LOG_DEBUG(kLogCat, "Unknown resources config key: %s", key.c_str());
             }
+        } else if (currentSection == "runtime") {
+            DUCT_TRY(ReadRuntimeSetting(config.runtime, key, value, lineNumber));
         } else {
             DUCT_LOG_DEBUG(kLogCat, "Unknown config section: [%s]", currentSection.c_str());
         }

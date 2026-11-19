@@ -98,6 +98,22 @@ TEST(EngineConfig, UnknownKeysIgnored) {
     std::filesystem::remove(path);
 }
 
+TEST(EngineConfig, RejectsInvalidRuntimeStartupCameraIdentity) {
+    const auto path = MakeTempPath("duct_engine_config_runtime_camera_id.toml");
+    WriteFile(path, "[runtime]\nstartup_camera = \"Interior Camera\"\n");
+    const auto result = LoadEngineConfig(path);
+    std::filesystem::remove(path);
+    EXPECT_TRUE(result.IsErr());
+}
+
+TEST(EngineConfig, RejectsNonFiniteRuntimeProjection) {
+    const auto path = MakeTempPath("duct_engine_config_runtime_camera_projection.toml");
+    WriteFile(path, "[runtime]\nfov_y_degrees = nan\n");
+    const auto result = LoadEngineConfig(path);
+    std::filesystem::remove(path);
+    EXPECT_TRUE(result.IsErr());
+}
+
 // Test 5: Clear color parsing
 TEST(EngineConfig, ClearColorParsing) {
     const auto path = MakeTempPath("duct_engine_config_color.toml");

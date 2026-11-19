@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/vec4.h"
 #include "engine/core/time/fixed_step_accumulator.h"
 
@@ -72,6 +73,14 @@ struct ResourceConfig {
     std::string engineResourceDir;
 };
 
+struct RuntimeProjectConfig {
+    core::SceneEntityId startupCamera;
+    std::string assetManifest; // relative to the project content root
+    float fovYDegrees = 0;
+    float nearPlane = 0;
+    float farPlane = 0;
+};
+
 /// Engine startup configuration.
 /// Owns Window, Rendering, Simulation, and Resource config.
 /// Defaults target the production scene render path.
@@ -80,6 +89,7 @@ struct EngineConfig {
     RenderingConfig rendering{};
     SimulationConfig simulation{};
     ResourceConfig resources{};
+    RuntimeProjectConfig runtime{};
 };
 
 /// Load EngineConfig from the TOML-compatible config file.

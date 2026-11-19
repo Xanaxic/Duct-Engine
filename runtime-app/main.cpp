@@ -1,3 +1,5 @@
+#include "runtime_project_scene.h"
+
 #include "engine/application/application.h"
 #include "engine/core/core.h"
 #include "engine/core/io/path_codec.h"
@@ -105,10 +107,12 @@ int main(int argc, char** argv) {
     desc.simulateMainWorld = true;
     desc.projectPath = std::move(launchArgs.projectPath);
     desc.engineResourceRoot = std::move(launchArgs.engineResourceRoot);
+    if (desc.projectPath)
+        desc.prepareMainScene = runtime::PrepareProjectScene;
     auto appResult = app::Application::Create(desc);
     if (appResult.IsErr()) {
-        std::printf("FATAL: Failed to create application: %s\n",
-                    appResult.GetError().Message().data());
+        std::fprintf(stderr, "FATAL: Failed to create application: %s\n",
+                     FormatError(appResult.GetError()).c_str());
         return 1;
     }
 

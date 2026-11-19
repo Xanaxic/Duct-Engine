@@ -243,6 +243,7 @@ view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素�
 当前状态见 [R5 局部光照规格](batch-r5-local-lighting-spec.html)：Editor 标记与交互已验收；
 Release 双后端预算 B [已测量](../../build/verification/local-lighting/06/README.md)，回归门已裁定；
 4K 分簇回归上限 2.35 ms，优化目标 2.00 ms，本批不实施优化。
+独立开发 Runtime 的同工程验收独立于 benchmark，见 [产品对照](../../build/verification/local-lighting/06/runtime/README.md)。
 
 ### R6 — 后处理（RF-13 子集）
 

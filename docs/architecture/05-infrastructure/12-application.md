@@ -44,6 +44,25 @@ World、变换、相机、VelocityIntegrator、绑定该世界的 SimulationDoma
 Scene::CloneTo 保留实体身份、层级、组件与 unknown 记录，并复制存在的 Viewport 输入单例。
 渲染缓存单例由新世界系统产生，SimulationStep 由选定 SimulationDomain 发布。
 
+`duct_runtime --project` 在 VFS 挂载和主世界初始化后、内置 render path 创建前，
+用 `ApplicationDesc::prepareMainScene` 同步装配项目会话。缺失或损坏的 `default_scene` 是启动错误；
+Runtime 用严格 Scene loader，不走编辑器迁移或待保存空场景。无 `--project` 的既有调用不启用装配。
+项目 `engine.toml` 的 `[runtime]` 配置如下：
+
+```toml
+[runtime]
+startup_camera = "b8ac5363-5c64-45b4-8783-f5c4a6cf4df4"
+fov_y_degrees = 60
+near_plane = 0.1
+far_plane = 1000
+asset_manifest = "Runtime/LightRoom.ductmanifest"
+```
+
+`startup_camera` 是默认场景中已存盘 Transform 实体的 `SceneEntityId`，用其世界姿态；
+Runtime 建立内存透视相机，`CameraComponent` 仍不可存盘，宽高比按实际输出。
+manifest 及其条目路径相对 `content_root`，指向已准备的 payload；Runtime 注册 AssetId，
+不扫描、导入或重新 Bake。配置或显式 payload 无效时在进入首帧前失败。
+
 EngineContext.applicationControl 的 RequestPlaySession(Start/Stop) 只排队。game_loop 在处理事件/
 resize 与 quit 后、当轮模拟和渲染抽取前应用一次请求；渲染回调中的请求在下一轮生效。
 重复开始、无会话停止或已有待应用请求返回 InvalidState。边界失败保持原有效会话状态，

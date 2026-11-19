@@ -23,6 +23,10 @@ namespace duct::rhi {
 class Device;
 }
 
+namespace duct::config {
+struct EngineConfig;
+}
+
 namespace duct::app {
 
 struct EngineContext;
@@ -87,6 +91,10 @@ struct ApplicationDesc {
     /// path needs engine-owned built-in assets mounted at /engine. Built-in
     /// modes declare their requirements internally.
     RenderPathFactory renderPathFactory;
+
+    // Optional product composition step after project mounts and main-world creation, before the
+    // built-in render path consumes the world. The context and config are borrowed for this call.
+    std::function<Result<void>(EngineContext&, const config::EngineConfig&)> prepareMainScene;
 };
 
 namespace game_loop {

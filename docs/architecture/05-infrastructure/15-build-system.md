@@ -689,9 +689,9 @@ same way as the other module targets.
 ### Executable Targets
 
 ```cmake
-# Runtime executable (pure player, no editor modules)
-add_executable(duct_runtime main.cpp)
-target_link_libraries(duct_runtime PRIVATE duct_application)
+# Standalone Runtime executable (no editor modules)
+add_executable(duct_runtime main.cpp runtime_project_scene.cpp)
+target_link_libraries(duct_runtime PRIVATE duct_application duct_asset_manifest_io duct_camera duct_scene)
 
 # Editor executable (links the editor application layer; engine libs arrive transitively)
 add_executable(duct_editor main.cpp)
@@ -699,9 +699,9 @@ target_link_libraries(duct_editor PRIVATE duct_editor_app)
 ```
 
 **Difference between runtime and editor:**
-- `duct_runtime` links `duct_application`. `duct_application` exposes
-  only public API dependencies while keeping platform/RHI/backend implementation dependencies
-  private. It is the stripped-down player shipped to end users.
+- `duct_runtime` links `duct_application` for the player and the dev manifest reader for explicit
+  project launches. It does not link Editor, the asset database, or the importer. The dev manifest
+  route is not a shipping pack implementation.
 - `duct_editor` links only `duct_editor_app` (L12). `editor-app/CMakeLists.txt`
   intentionally keeps `duct_core`, `duct_platform`, and `duct_rhi` out of the executable link line;
   they are reachable transitively and the absence enforces the layer boundary. Editor-specific

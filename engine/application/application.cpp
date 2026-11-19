@@ -695,6 +695,11 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             .jobSystem = &runtimeState->jobSystem,
         };
 
+        if (desc.prepareMainScene) {
+            DUCT_TRY(desc.prepareMainScene(context, config),
+                     "Preparing the application main scene");
+        }
+
         if (desc.startupTransaction != nullptr) {
             auto appSegmentComplete =
                 desc.startupTransaction->ValidateGateSegmentCompleted(CreateStartupGates());

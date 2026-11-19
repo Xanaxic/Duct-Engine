@@ -38,6 +38,9 @@ hot reload 和 tool/runtime 边界。
   接线属 planned；已知缺口见内存专题 MEM-07 与 industrialization-gap IG-026。
 - `LoadAndMountManifest()` 位于 `duct_asset_manifest_io`，是 editor/tool/dev 便利函数，不是
   shipping runtime 依赖。
+- 独立开发入口 `duct_runtime --project` 显式读 `[runtime].asset_manifest`，借 dev manifest JSON
+  reader 解析已有文件，使用 `MountAssetManifest()` 注册定位。manifest 和 payload 均位于
+  `/project`，不依赖编辑器目录、数据库或导入器；正式 pack 尚不由此入口提供。
 
 ## Planned Resolution Flow
 
