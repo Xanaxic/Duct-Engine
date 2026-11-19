@@ -1542,31 +1542,32 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
         if (table.groupIndex != groupIndex) {
             continue;
         }
-        const BindGroupRecord::DescriptorSlot* slot = nullptr;
-        for (const auto& candidate : group.descriptors) {
-            if (candidate.binding == table.binding && candidate.arrayElement == 0) {
-                slot = &candidate;
-                break;
-            }
-        }
+        const auto* slot = FindDescriptorSlot(group.descriptors, table.binding, 0);
         if (slot == nullptr) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
                 "SetBindGroup: bind group descriptor slot is missing for root table",
                 duct::ErrorSubsystem::Rendering);
         }
-        auto slotValidation = ValidateDescriptorTableSlot(table.kind, slot->type);
-        if (slotValidation.IsErr()) {
-            return slotValidation;
-        }
-        // An array occupies one root table backed by a contiguous heap range. Check and retain
-        // every element, including resources not selected by this particular draw's cascade.
-        const bool bufferTable = table.kind == RootDescriptorTableKind::Cbv ||
-                                 table.kind == RootDescriptorTableKind::Uav ||
-                                 slot->type == BindingType::ReadOnlyStorageBuffer;
+        // A root table owns a contiguous heap range, whether it covers an array or distinct
+        // Frame SRVs. Track every resource independently: a Frame table mixes buffers and images.
         for (std::uint32_t element = 0; element < table.descriptorCount; ++element) {
-            const auto* entry = FindDescriptorSlot(group.descriptors, table.binding, element);
-            if (entry == nullptr || (bufferTable && !entry->bufferHandle.IsValid()) ||
+            const auto* entry =
+                element == 0
+                    ? slot
+                    : FindDescriptorSlot(group.descriptors,
+                                         table.binding + (table.consecutiveBindings ? element : 0),
+                                         table.consecutiveBindings ? 0 : element);
+            if (entry == nullptr) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "SetBindGroup: root table descriptor is missing",
+                                         ErrorSubsystem::Rendering);
+            }
+            DUCT_TRY(ValidateDescriptorTableSlot(table.kind, entry->type));
+            const bool bufferTable = table.kind == RootDescriptorTableKind::Cbv ||
+                                     table.kind == RootDescriptorTableKind::Uav ||
+                                     entry->type == BindingType::ReadOnlyStorageBuffer;
+            if ((bufferTable && !entry->bufferHandle.IsValid()) ||
                 (table.kind == RootDescriptorTableKind::Srv && !bufferTable &&
                  !entry->textureHandle.IsValid()) ||
                 (table.kind == RootDescriptorTableKind::Sampler &&

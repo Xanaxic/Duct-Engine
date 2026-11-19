@@ -39,6 +39,8 @@ struct RootDescriptorTable {
     std::uint32_t registerSpace = 0;
     std::uint32_t shaderRegister = 0;
     std::uint32_t descriptorCount = 1;
+    // Ordinary tables expose one binding (possibly an array); Frame SRVs span scalar bindings.
+    bool consecutiveBindings = false;
     ShaderStageMask stages = ShaderStageMask::None;
 };
 
@@ -67,6 +69,11 @@ struct RootSignatureDesc {
     const char* debugName = nullptr;
     bool enableDebugLabels = true;
 };
+
+inline constexpr std::uint32_t kFirstFramePixelSrvBinding = 2;
+
+[[nodiscard]] auto FramePixelSrvCount(std::span<const BindGroupLayoutEntry> bindings) noexcept
+    -> std::uint32_t;
 
 [[nodiscard]] auto BuildRootSignaturePlan(const RootSignatureDesc& desc)
     -> Result<RootSignaturePlan>;

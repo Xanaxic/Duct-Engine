@@ -352,7 +352,7 @@ R7若选RTXGI路线，还必须另列双后端RT前置；不能在本规格虚�
 |---|---|---|
 | **R3a** | 现有global IBL接共享indirect语义；局部反射体积、真实raster capture、CPU渐进预滤波、整快照发布、静态binding的逐像素选择/盒形校正；出图与编辑器共享调试视图。Forward消费，不新开provider，不改变diffuse来源 | §6可执行切片；UI/资源准入阻塞见§7.2。无Embree、无R4前置；global基准保持，镜面空间变化可见；不把仍漏天空的diffuse说成GI完成 |
 | **R3b** | 轴对齐照明probe volume，octahedral E/方向距离矩、2D atlas、离线光传输baker及渐进预览；动态receiver接diffuse查询；复用R3a任务/发布责任 | T1后；求交依赖须另批（D06仅批准评估），不能以无bounce六面capture冒充多反弹。墙两侧/门洞/有效黑色/失效重排队与取消通过 |
-| **R3c** | 唯一lightmap UV/atlas/实例绑定、AHD候选误差对照与方向编码；共用baker；静态lightmap优先，其余probe；沿用渐进全快照 | T1后；UV展开依赖另批（xatlas仍为候选）；保留UV0/UV1，真实mesh格式/重导入合同定稿；padding、法线响应、静动分工、增量失效验证 |
+| **R3c** | 唯一lightmap UV/atlas/实例绑定、AHD候选误差对照与方向编码；共用baker；静态lightmap优先，其余probe；沿用渐进全快照 | T1后；xatlas f700c779 只纳入导入/cook设计，正式依赖另批；保留UV0/UV1，真实mesh格式/重导入合同定稿；padding、法线响应、静动分工、增量失效验证 |
 
 D13已批准的R3a范围：两个入口均提供**关闭indirect、indirect-only、AO-only**；producer诊断随真实
 producer加入，显示实际来源/覆盖/权重，不出现尚未实现的producer。按view生效，不保存进Scene照明数据；
@@ -787,7 +787,7 @@ D3D12 0.003068/0.015728/0.018003 ms；后者被其他pass波动抵消，scene_co
 | D06 baker依赖 | **已裁定，仅评估Embree**；没有批准引入、安装或新增依赖 | 许可/平台/体积核查见§7.3；Embree引入B03阻塞R3b，不阻塞R3a |
 | D07 AO | **已裁定**：R3不新增SSAO/GTAO；R4后GTAO另批 | 不以AO替代GI，现有材质AO仍消费 |
 | D08 资产/Git | **已裁定**：元数据/小fixture进Git，大可重建产物用另批准工件存储；无服务则本地bake | Sponza原图/产物始终不进Git；不擅自部署服务；内置压缩 kiara 与 meta 按 T1 T-D06 例外以普通 Git 替换，HDR 与局部 bake 仍仅本地 |
-| D09 lightmap | **已裁定**：沿AHD方向做fixture误差对照；xatlas仅为待引入候选 | 方向编码对照通过才定数值格式；UV依赖B04，非R3a前置 |
+| D09 lightmap | **已裁定**：沿AHD方向做fixture误差对照；xatlas f700c779 已通过 B04 取证，先纳入导入/cook设计 | 方向编码对照通过才定数值格式；UV依赖B04，非R3a前置 |
 | D10 能量/capture | **已裁定**：明确HDRI sun与analytic sun归属，做重复计光负测；真实Forward capture冻结已发布输入并排除自身局部反射/UI | T1 §3.6：解析光与 HDRI 最亮点夹角 65.151°、与曙光窗口加权方向夹角 48.906°；方向上无重复，解析光与 HDRI 方向不一致属艺术组合。不改 HDR、不分离太阳；T1 片 3 重 cook 只改变编码，不改变源 HDR 或卷积 |
 | D11 预算 | **已裁定**：新增总上限1/1.5/3ms（1080p/1440p/4K）；第3–5片最坏重叠保守计0.06/0.20/0.15ms，见§6.10 | 不含AO/DDGI更新；后续producer仍须累计计入；最坏探针重叠测量不冒称全屏填充上界，超标先调查 |
 | D12 预览/发布 | **已裁定，按用户修改**：后台低采样→逐步细化、完整快照、改动失效自动排队 | §6.3明确取消/过期/发布/资源退出；UI另审，不保留旧的“先只做显式bake”建议 |
@@ -803,7 +803,7 @@ D3D12 0.003068/0.015728/0.018003 ms；后者被其他pass波动抵消，scene_co
 | **B01 UI** | **诊断菜单已裁定**：沿ViewportText；SHADING（Lit / Wireframe）、LIGHTING（Direct Lighting / Indirect Lighting / Ambient Occlusion）。标题不可交互；按钮状态保持现状。反射体积创建/范围、渐进进度/失效/取消/错误及结果关联已于2026-10-20定稿，见§6.3与Scene反射探针编辑；正式实现/门禁进行中 | 第6片局部反射/bake UI实现；已实现的诊断菜单保持不变 |
 | **B02 静态资源profile** | **已裁定**：K=8个每view候选槽；超限按优先级→离相机距离→稳定SceneEntityId确定性选前K个，诊断实际候选数和上限；作者编辑只警告、不拒绝，其他view不受影响 | 第3–4片执行此合同，设备profile仍按下表准入；验收状态见§6.7 |
 | **B03 Embree引入** | 用户另批准版本、features/tasking、动态/静态部署及可接受体积；评估结果见§7.3 | R3b/共用CPU baker的库接入；不挡R3a的raster/CPU预滤波 |
-| **B04 UV依赖** | R3c前核对并批准xatlas或替代；定UV映射/真实mesh格式/重导入合同 | R3c；不挡R3a/R3b |
+| **B04 UV依赖** | 取证已验收；xatlas 固定 f700c779，仅纳入导入/cook 设计，不添加正式依赖 | 真实网格/绑定持久格式、padding、AHD 编码均待裁定；不挡已批准的 D3D12 准入片 |
 
 D10 已按 [T1 调研 §3.6](batch-t1-texture-compression-spec.md#36-d10hdri-太阳能量与解析太阳归属) 与用户裁定收口：
 **方向上无重复，解析光与 HDRI 方向不一致属艺术组合**；不改 HDR、不分离太阳。候选区域积分不代表物理太阳的独立能量占比。其余质量profile数值由fixture测量，
@@ -853,6 +853,18 @@ LIGHTING组下Direct Lighting（IndirectOff）、Indirect Lighting（IndirectOnl
 Show保留CommandMenu的Icons复选动作，使用与ViewportText共源的视口区域样式。
 来源诊断项在相应生产者实现后才加入。控件目录记录上述规则。
 
+#### R3c · 导入/cook 设计
+
+保留作者 UV0/UV1；显式选择且通过校验时，可将作者 UV1 用于独立的 lightmap UV，否则只在导入/cook 侧使用 xatlas f700c779 展开。Runtime 不运行展开器。同 mesh 可复用展开结果，但图集分配归实例；重导入产生不同活动产物时旧分配失效。这里不决定网格或绑定的持久格式，也不引入正式依赖。
+
+#### R3c · D3D12 Frame 像素 SRV 准入
+
+B04 真机证明原完整组合为 64 DWORD；逐项追加图集 SRV/采样器为 66 DWORD，创建失败。D3D12 后端内部将 Frame 的连续像素 SRV 合表：现有 t2–t5（GI 三项与灯表），含图集的验收布局扩到 t6，保留每项逻辑绑定、采样器和 shader register，完整验收布局为 62 DWORD。Vulkan、公共 RHI、正式图集着色及导入产物格式不改。
+
+使用现有 D3D12 GPU 测试路径，以 CSM、局部反射、R3b GI、R5 分簇的完整组合，读回同 mesh 两实例和独立表版本的 t2–t6；覆盖未提交取消、已提交帧的描述符保留及完成后回收。不做整场 Bake，不决定 padding、持久格式或 AHD。
+
+技术验证已完成：`D3D12FramePixelSrv.FullForwardLayoutIsolatesInstancesAndRetiresTableVersions` 创建了 62 DWORD 根签名和 PSO，两帧逐像素读回匹配，取消立即回收，提交后的描述符到帧完成才回收。图集 t6 仍只有验收夹具使用。
+
 ### 7.3 D06：Embree评估，未引入
 
 | 核对项 | 结果 / 依据 |
@@ -882,7 +894,7 @@ Show保留CommandMenu的Icons复选动作，使用与ViewportText共源的视口
 - [S5：Intel XeGTAO README / 实现][S5]：实测硬件/分辨率、pass、薄片/屏幕限制、compute与TAA可选关系；仓库已注明停止维护，不把它当受维护SDK承诺。
 - [S6：Unity Directional Lightmapping][S6]：额外方向纹理、法线响应与存储/解码代价；不是Duct的AHD编码定义。
 - [S7：Activision，Precomputed Lighting in CoD IW][S7]：原课程/讲稿入口，AHD与静态/动态预计算设计参考；PDF在本次抓取超时，未引用其中无法核对的性能/容量数字。
-- [S8：xatlas 作者仓库][S8]：UV parameterization/atlas候选；没有本机展开时间或已批准依赖身份。
+- [S8：xatlas 作者仓库][S8]：UV parameterization/atlas 设计选型来源；固定版本及依赖边界见 §7.2。
 - [S9：RTXGI Integration Guide][S9]：RT/compute前置、应用拥有AS/shader table、irradiance查询职责；[生产扩展论文][S12]补充动态体积的工程问题。
 - [S10：PBRT 4，Path Tracing][S10]：采样、光传输与方差；不为本规格示例吞吐背书。
 - [S11：Khronos Data Format，BC6H/BC7][S11]：块尺寸与字节数，供容量公式使用。

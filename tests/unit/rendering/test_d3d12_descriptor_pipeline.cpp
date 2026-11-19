@@ -605,6 +605,34 @@ TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
     EXPECT_EQ(sampler->registerSpace, 0u);
 }
 
+TEST(D3D12RootSignature, CoalescesOnlyTheFramePixelSrvRun) {
+    constexpr auto pixel = ShaderStageMask::Fragment;
+    constexpr auto both = ShaderStageMask::Vertex | pixel;
+    using Type = BindingType;
+    std::array entries{
+        BindGroupLayoutEntry{.binding = 3, .type = Type::CombinedImageSampler, .stages = pixel},
+        BindGroupLayoutEntry{.binding = 0, .type = Type::UniformBuffer, .stages = both},
+        BindGroupLayoutEntry{.binding = 6, .type = Type::CombinedImageSampler, .stages = pixel},
+        BindGroupLayoutEntry{.binding = 4, .type = Type::CombinedImageSampler, .stages = pixel},
+        BindGroupLayoutEntry{.binding = 5, .type = Type::ReadOnlyStorageBuffer, .stages = pixel},
+        BindGroupLayoutEntry{.binding = 1, .type = Type::UniformBuffer, .stages = pixel},
+        BindGroupLayoutEntry{.binding = 2, .type = Type::CombinedImageSampler, .stages = pixel},
+    };
+    const BindGroupLayoutDesc frame{.bindings = entries};
+    auto plan = BuildRootSignaturePlan({.bindGroupLayouts = std::span{&frame, 1}});
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+    EXPECT_EQ(plan.Unwrap().rootDwordCost, 7U);
+    const auto* srv = FindTable(plan.Unwrap(), RootDescriptorTableKind::Srv, 2);
+    ASSERT_NE(srv, nullptr);
+    EXPECT_EQ(srv->descriptorCount, 5U);
+    EXPECT_NE(FindTable(plan.Unwrap(), RootDescriptorTableKind::Sampler, 6), nullptr);
+
+    entries[3].stages = both;
+    auto separate = BuildRootSignaturePlan({.bindGroupLayouts = std::span{&frame, 1}});
+    ASSERT_TRUE(separate.IsOk()) << separate.GetError().Message();
+    EXPECT_EQ(separate.Unwrap().rootDwordCost, 11U);
+}
+
 TEST(D3D12RootSignature, PlansEmptyRootSignature) {
     RootSignatureDesc desc;
     desc.debugName = "d3d12 empty root signature";

@@ -5,7 +5,7 @@
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 
 #if defined(DUCT_RESOURCE_TEST_D3D12)
-#include "engine/rendering/d3d12/d3d12_device_internal.h"
+#include "tests/shared/rendering/d3d12_device_test_access.h"
 #ifdef CreateWindow
 #undef CreateWindow
 #endif
@@ -16,25 +16,7 @@
 #include <gtest/gtest.h>
 
 // The seam reaches the existing backend failure boundary without adding a product fault API.
-#if defined(DUCT_RESOURCE_TEST_D3D12)
-namespace duct::rhi::d3d12 {
-struct DeviceTestAccess {
-    static void LoseTracking(Device& device) {
-        device.impl_->deviceLostTracker_.RecordTrackingFailure(
-            "Controlled tracking failure", [&device] { return device.impl_->WaitForGpu(); });
-    }
-    static auto RemoveNativeDevice(Device& device) -> HRESULT {
-        Microsoft::WRL::ComPtr<ID3D12Device5> native;
-        const HRESULT query = device.impl_->device_.As(&native);
-        if (FAILED(query)) {
-            return query;
-        }
-        native->RemoveDevice();
-        return device.impl_->device_->GetDeviceRemovedReason();
-    }
-};
-} // namespace duct::rhi::d3d12
-#else
+#if !defined(DUCT_RESOURCE_TEST_D3D12)
 namespace duct::rhi::vulkan {
 struct DeviceTestAccess {
     static void LoseTracking(Device& device) {

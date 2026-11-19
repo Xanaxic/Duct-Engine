@@ -6,6 +6,7 @@
 #include "engine/core/error/result_macros.h"
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <utility>
 
@@ -93,7 +94,9 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     -> const RootDescriptorTable* {
     const auto it = std::find_if(plan.tables.begin(), plan.tables.end(), [&](const auto& table) {
         return table.kind == kind && table.registerSpace == space &&
-               table.shaderRegister == shaderRegister;
+               shaderRegister >= table.shaderRegister &&
+               shaderRegister - table.shaderRegister <
+                   (table.consecutiveBindings ? table.descriptorCount : 1U);
     });
     return it == plan.tables.end() ? nullptr : &(*it);
 }
@@ -274,6 +277,27 @@ void AppendRootConstant(RootSignaturePlan& plan, std::uint32_t registerSpace,
 
 } // namespace
 
+auto FramePixelSrvCount(std::span<const BindGroupLayoutEntry> bindings) noexcept -> std::uint32_t {
+    using Type = BindingType;
+    constexpr auto pixel = ShaderStageMask::Fragment;
+    constexpr std::array types{Type::UniformBuffer,        Type::UniformBuffer,
+                               Type::CombinedImageSampler, Type::CombinedImageSampler,
+                               Type::CombinedImageSampler, Type::ReadOnlyStorageBuffer,
+                               Type::CombinedImageSampler};
+    // The clustered scene Frame layout has t2–t5; a scalar atlas at t6 extends the same run.
+    if (bindings.size() != types.size() - 1 && bindings.size() != types.size()) {
+        return 0;
+    }
+    for (const auto& entry : bindings) {
+        if (entry.binding >= bindings.size() || entry.count != 1 ||
+            entry.type != types[entry.binding] ||
+            entry.stages != (entry.binding == 0 ? ShaderStageMask::Vertex | pixel : pixel)) {
+            return 0;
+        }
+    }
+    return static_cast<std::uint32_t>(bindings.size()) - kFirstFramePixelSrvBinding;
+}
+
 auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignaturePlan> {
     for (const BindGroupLayoutDesc& layout : desc.bindGroupLayouts) {
         DUCT_TRY(Validate(layout));
@@ -298,7 +322,20 @@ auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignatu
     plan.maxPushConstantBytes = 0;
 
     for (std::uint32_t groupIndex = 0; groupIndex < desc.bindGroupLayouts.size(); ++groupIndex) {
-        for (const BindGroupLayoutEntry& entry : desc.bindGroupLayouts[groupIndex].bindings) {
+        const auto bindings = desc.bindGroupLayouts[groupIndex].bindings;
+        const auto frameSrvs = groupIndex == 0 ? FramePixelSrvCount(bindings) : 0U;
+        for (const BindGroupLayoutEntry& entry : bindings) {
+            if (frameSrvs != 0 && entry.binding >= kFirstFramePixelSrvBinding) {
+                if (entry.binding == kFirstFramePixelSrvBinding) {
+                    AppendTable(plan, RootDescriptorTableKind::Srv, groupIndex, entry);
+                    plan.tables.back().descriptorCount = frameSrvs;
+                    plan.tables.back().consecutiveBindings = true;
+                }
+                if (entry.type == BindingType::CombinedImageSampler) {
+                    AppendTable(plan, RootDescriptorTableKind::Sampler, groupIndex, entry);
+                }
+                continue;
+            }
             switch (entry.type) {
             case BindingType::StorageBuffer:
                 AppendTable(plan, RootDescriptorTableKind::Uav, groupIndex, entry);
@@ -386,7 +423,7 @@ auto ValidateRootSignatureCompatibility(const RootSignaturePlan& plan,
             }
             continue;
         }
-        if (table->descriptorCount != resource.count) {
+        if ((table->consecutiveBindings ? 1U : table->descriptorCount) != resource.count) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "D3D12 root signature descriptor count mismatch",
                                      duct::ErrorSubsystem::Rendering);

@@ -45,6 +45,11 @@ standards:
 | bindless backend integration | `duct_gpu_runtime` 已有 slot allocator/data model；ShaderSystem 已定义命名 layout role/numbering validator；Vulkan/D3D12 已有 bindless-required feature/tier gate。实际 shader-visible bindless descriptor table allocation/update/binding 还未接入 product draw path。 |
 | shader layout | 当前运行时 Vulkan 路径加载已提交 `.spv`，bind group layout 由调用方显式传入；D3D12 public shader/pipeline path 会用 DXIL reflection 验证 backend-private root signature / PSO construction。ShaderSystem 已提供 `GlobalFrame`/`SamplerHeap`/`EditorOverlay` conventionally-bound role 与 `Bindless*` table role 的编号契约；reflection 尚未成为所有 public runtime layout 的唯一 owner。 |
 
+D3D12 的 Forward Frame 布局把连续像素 SRV（`t2–t5, space0`，含图集的验收布局扩至
+`t6`）映射到一张根描述符表。各逻辑绑定与 sampler register 保持不变。绑定组把各 SRV
+直接写入同一连续堆区间，提交后仍按现有帧完成值退休；取消未提交帧不会给这些描述符留下
+未完成的 GPU 使用记录。
+
 ---
 
 ## 计划合约

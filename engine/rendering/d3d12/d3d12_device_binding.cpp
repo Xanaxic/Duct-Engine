@@ -536,22 +536,43 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
         return Result<BindGroupHandle>::Err(std::move(error));
     };
 
+    const auto appendSlots = [&](const BindGroupLayoutEntry& binding,
+                                 std::span<const DescriptorAllocation> views) {
+        for (std::uint32_t element = 0; element < binding.count; ++element) {
+            BindGroupRecord::DescriptorSlot slot;
+            slot.binding = binding.binding;
+            slot.arrayElement = element;
+            slot.type = binding.type;
+            slot.view = views[element];
+            slot.hasView = true;
+            record.descriptors.push_back(slot);
+        }
+    };
+    const auto frameSrvs = FramePixelSrvCount(layoutData.bindings);
+    if (frameSrvs != 0) {
+        auto views = impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::View, frameSrvs);
+        if (views.IsErr()) {
+            return failAllocation(std::move(views).TakeError().WithContext(
+                "AllocateBindGroup Frame pixel SRV range"));
+        }
+        for (const auto& binding : layoutData.bindings) {
+            if (binding.binding >= kFirstFramePixelSrvBinding) {
+                appendSlots(binding, std::span{views.Unwrap()}.subspan(
+                                         binding.binding - kFirstFramePixelSrvBinding, 1));
+            }
+        }
+    }
     for (const BindGroupLayoutEntry& binding : layoutData.bindings) {
+        if (frameSrvs != 0 && binding.binding >= kFirstFramePixelSrvBinding) {
+            continue;
+        }
         auto views =
             impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::View, binding.count);
         if (views.IsErr()) {
             return failAllocation(std::move(views).TakeError().WithContext(
                 "AllocateBindGroup view binding=" + std::to_string(binding.binding)));
         }
-        for (std::uint32_t element = 0; element < binding.count; ++element) {
-            BindGroupRecord::DescriptorSlot slot;
-            slot.binding = binding.binding;
-            slot.arrayElement = element;
-            slot.type = binding.type;
-            slot.view = views.Unwrap()[element];
-            slot.hasView = true;
-            record.descriptors.push_back(slot);
-        }
+        appendSlots(binding, views.Unwrap());
     }
 
     return Result<BindGroupHandle>::Ok(handle);

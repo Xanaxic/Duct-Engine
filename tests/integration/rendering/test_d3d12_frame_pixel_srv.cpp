@@ -1,0 +1,488 @@
+#include "engine/rendering/shader_system/shader_library.h"
+#include "tests/shared/rendering/d3d12_device_test_access.h"
+
+#ifdef CreateWindow
+#undef CreateWindow
+#endif
+
+#include "tests/shared/rendering/rhi_resource_test_context.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <span>
+#include <sstream>
+#include <utility>
+
+namespace {
+
+using namespace duct;
+using namespace duct::rhi;
+using d3d12::DeviceTestAccess;
+constexpr std::uint32_t kExtent = 8;
+constexpr auto kFormat = Format::R8G8B8A8_UNorm;
+constexpr std::array<float, 16> kIdentity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
+struct QueueGate {
+    Microsoft::WRL::ComPtr<ID3D12Fence> fence;
+    ~QueueGate() {
+        if (fence) {
+            EXPECT_TRUE(SUCCEEDED(fence->Signal(1)));
+        }
+    }
+};
+
+class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
+  protected:
+    struct Version {
+        BindGroupHandle group;
+        std::array<TextureHandle, 4> images;
+        BufferHandle lights;
+        std::array<std::uint32_t, 6> values;
+    };
+
+    [[nodiscard]] auto CreatePipeline() -> Result<void> {
+        DUCT_TRY_ASSIGN(auto library,
+                        shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT));
+        const shader::Id forward{"scene_renderer.forward"};
+        DUCT_TRY_ASSIGN(auto vertex,
+                        library.FindVariantStage({forward, "shadowed", {"main"}},
+                                                 shader::Stage::Vertex, Backend::D3D12));
+        DUCT_TRY_ASSIGN(
+            auto fragment,
+            library.FindVariantStage({forward, "shadowed_local_reflections_clustered", {"main"}},
+                                     shader::Stage::Fragment, Backend::D3D12));
+        DUCT_TRY_ASSIGN(auto vertexShader,
+                        device_->CreateShaderModule({.format = ShaderBytecodeFormat::Dxil,
+                                                     .stage = ShaderStage::Vertex,
+                                                     .bytecode = vertex.bytecode.bytes}));
+        shaders_.push_back(vertexShader);
+        std::ifstream file(std::filesystem::path(DUCT_SHADER_DIR) / "tests/frame_pixel_srv.ps.dxil",
+                           std::ios::binary | std::ios::ate);
+        const auto size = file.tellg();
+        if (size <= 0) {
+            return Result<void>::Err(ErrorCode::FileNotFound, "Frame SRV fixture DXIL unavailable",
+                                     ErrorSubsystem::Rendering);
+        }
+        std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char*>(bytes.data()), size)) {
+            return Result<void>::Err(ErrorCode::InvalidData, "Frame SRV fixture DXIL truncated",
+                                     ErrorSubsystem::Rendering);
+        }
+        DUCT_TRY_ASSIGN(auto pixelShader,
+                        device_->CreateShaderModule({.format = ShaderBytecodeFormat::Dxil,
+                                                     .stage = ShaderStage::Fragment,
+                                                     .bytecode = bytes}));
+        shaders_.push_back(pixelShader);
+
+        auto reflection = fragment.reflection;
+        reflection.pushConstants = vertex.reflection.pushConstants;
+        const auto frameImage =
+            std::ranges::find_if(reflection.resources, [](const auto& resource) {
+                return resource.group.value == "Frame" && resource.slot == 2;
+            });
+        if (frameImage == reflection.resources.end()) {
+            return Result<void>::Err(ErrorCode::InvalidData, "Fixture lacks Frame texture SRV",
+                                     ErrorSubsystem::Rendering);
+        }
+        auto atlas = *frameImage;
+        atlas.slot = 6;
+        reflection.resources.push_back(atlas);
+        const auto descriptor = shader::BuildPipelineLayoutDescriptor(reflection);
+        constexpr std::array<std::string_view, 4> order{"Frame", "Material", "Environment",
+                                                        "Shadow"};
+        for (std::size_t index = 0; index < order.size(); ++index) {
+            const auto group = std::ranges::find_if(descriptor.groups, [&](const auto& candidate) {
+                return candidate.group.value == order[index];
+            });
+            if (group == descriptor.groups.end()) {
+                return Result<void>::Err(ErrorCode::InvalidData, "Fixture lacks a Forward group",
+                                         ErrorSubsystem::Rendering);
+            }
+            for (const auto& resource : group->resources) {
+                bindings_[index].push_back({.binding = resource.slot,
+                                            .type = resource.type,
+                                            .stages = resource.stages,
+                                            .count = resource.count});
+            }
+            DUCT_TRY_ASSIGN(groupLayouts_[index],
+                            device_->CreateBindGroupLayout({.bindings = bindings_[index]}));
+            bindGroupLayouts_.push_back(groupLayouts_[index]);
+        }
+        const PushConstantRange push{.stages = ShaderStageMask::Vertex, .size = sizeof(kIdentity)};
+        DUCT_TRY_ASSIGN(layout_, device_->CreatePipelineLayout({.bindGroupLayouts = groupLayouts_,
+                                                                .pushConstantRanges = {&push, 1}}));
+        layouts_.push_back(layout_);
+
+        const std::array attributes{
+            VertexAttributeDesc{.location = 0, .format = VertexFormat::Float32x3, .offset = 0},
+            VertexAttributeDesc{.location = 1, .format = VertexFormat::Float32x3, .offset = 12},
+            VertexAttributeDesc{.location = 2, .format = VertexFormat::Float32x2, .offset = 24},
+            VertexAttributeDesc{.location = 3, .format = VertexFormat::Float32x4, .offset = 32},
+            VertexAttributeDesc{.location = 4, .format = VertexFormat::Float32x2, .offset = 48},
+            VertexAttributeDesc{.location = 5, .format = VertexFormat::Float32x4, .offset = 56},
+        };
+        const VertexBufferLayoutDesc vertexLayout{.stride = 72, .attributes = attributes};
+        DUCT_TRY_ASSIGN(pipeline_,
+                        device_->CreateGraphicsPipeline({.vertexShader = vertexShader,
+                                                         .fragmentShader = pixelShader,
+                                                         .pipelineLayout = layout_,
+                                                         .colorAttachmentFormat = kFormat,
+                                                         .vertexBuffers = {&vertexLayout, 1},
+                                                         .cullMode = CullMode::None}));
+        pipelines_.push_back(pipeline_);
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto Texture(const TextureDesc& desc) -> Result<TextureHandle> {
+        DUCT_TRY_ASSIGN(auto texture, device_->CreateTexture(desc));
+        textures_.push_back(texture);
+        return Result<TextureHandle>::Ok(texture);
+    }
+
+    [[nodiscard]] auto Sampled(std::span<const std::uint32_t> reds) -> Result<TextureHandle> {
+        DUCT_TRY_ASSIGN(auto texture,
+                        Texture({.width = 1,
+                                 .height = 1,
+                                 .arrayLayers = static_cast<std::uint32_t>(reds.size()),
+                                 .format = kFormat,
+                                 .usage = TextureUsage::Sampled | TextureUsage::TransferDst}));
+        for (std::size_t layer = 0; layer < reds.size(); ++layer) {
+            const std::array bytes{std::byte(reds[layer]), std::byte{0}, std::byte{0},
+                                   std::byte{255}};
+            DUCT_TRY(device_->WriteBuffer(upload_, 0, bytes));
+            DUCT_TRY(
+                device_->CopyBufferToTexture(upload_, texture,
+                                             {.bufferRowLength = pitch_ / 4,
+                                              .subresource = {0, static_cast<std::uint32_t>(layer)},
+                                              .width = 1,
+                                              .height = 1}));
+        }
+        return Result<TextureHandle>::Ok(texture);
+    }
+
+    auto Group(std::size_t index) -> Result<BindGroupHandle> {
+        DUCT_TRY_ASSIGN(auto group, device_->AllocateBindGroup(groupLayouts_[index]));
+        bindGroups_.push_back(group);
+        return Result<BindGroupHandle>::Ok(group);
+    }
+
+    [[nodiscard]] auto PrepareResources() -> Result<void> {
+        pitch_ = static_cast<std::uint32_t>(
+            device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
+        upload_ = Buffer({.size = pitch_,
+                          .usage = BufferUsage::TransferSrc,
+                          .memoryUsage = MemoryUsage::CpuToGpu});
+        const auto uniform = Buffer(
+            {.size = 256, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
+        const std::array<float, 64> zero{};
+        DUCT_TRY(device_->WriteBuffer(uniform, 0, std::as_bytes(std::span{zero})));
+        frameUniform_ = Buffer(
+            {.size = 256, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
+        auto frame = zero;
+        std::ranges::copy(kIdentity, frame.begin());
+        DUCT_TRY(device_->WriteBuffer(frameUniform_, 0, std::as_bytes(std::span{frame})));
+        std::array<std::array<float, 18>, 3> vertices{};
+        vertices[0][0] = vertices[0][1] = -1;
+        vertices[1][0] = 3;
+        vertices[1][1] = -1;
+        vertices[2][0] = -1;
+        vertices[2][1] = 3;
+        for (auto& vertex : vertices) {
+            vertex[5] = vertex[8] = vertex[11] = 1.0F;
+        }
+        mesh_ = Buffer({.size = sizeof(vertices),
+                        .usage = BufferUsage::Vertex,
+                        .memoryUsage = MemoryUsage::CpuToGpu});
+        DUCT_TRY(device_->WriteBuffer(mesh_, 0, std::as_bytes(std::span{vertices})));
+        DUCT_TRY_ASSIGN(sampler_, device_->CreateSampler({}));
+        samplers_.push_back(sampler_);
+        DUCT_TRY_ASSIGN(
+            auto shadowSampler,
+            device_->CreateSampler({.compareOp = CompareOp::LessOrEqual, .enableCompare = true}));
+        samplers_.push_back(shadowSampler);
+        DUCT_TRY_ASSIGN(auto sampled, Sampled(std::array{0U}));
+        DUCT_TRY_ASSIGN(auto cube, Texture({.width = 1,
+                                            .height = 1,
+                                            .arrayLayers = 6,
+                                            .format = kFormat,
+                                            .dimension = TextureDimension::TextureCube,
+                                            .usage = TextureUsage::Sampled}));
+        DUCT_TRY_ASSIGN(
+            shadowDepth_,
+            Texture({.format = Format::D32_SFloat,
+                     .usage = TextureUsage::Sampled | TextureUsage::DepthStencilAttachment,
+                     .optimizedClearValue = TextureOptimizedClearValue{.depth = 1.0F}}));
+        for (std::size_t i = 1; i < groupLayouts_.size(); ++i) {
+            DUCT_TRY_ASSIGN(fixedGroups_[i - 1], Group(i));
+            std::vector<BindGroupWrite> writes;
+            for (const auto& binding : bindings_[i]) {
+                for (std::uint32_t n = 0; n < binding.count; ++n) {
+                    auto& write = writes.emplace_back();
+                    write.bindGroup = fixedGroups_[i - 1];
+                    write.binding = binding.binding;
+                    write.arrayElement = n;
+                    write.type = binding.type;
+                    if (binding.type == BindingType::UniformBuffer) {
+                        write.buffer = {.buffer = uniform, .range = 256};
+                    } else if (i == 3) {
+                        write.image = {.texture = shadowDepth_, .sampler = shadowSampler};
+                    } else {
+                        const bool isCube = i == 2 && binding.binding != 4;
+                        write.image = {.texture = isCube ? cube : sampled, .sampler = sampler_};
+                    }
+                }
+            }
+            DUCT_TRY(device_->UpdateBindGroup(writes));
+        }
+        DUCT_TRY_ASSIGN(targetImage_,
+                        Texture({.width = kExtent,
+                                 .height = kExtent,
+                                 .format = kFormat,
+                                 .usage = TextureUsage::ColorAttachment | TextureUsage::TransferSrc,
+                                 .optimizedClearValue = TextureOptimizedClearValue{}}));
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto MakeVersion(std::array<std::uint32_t, 6> values) -> Result<Version> {
+        Version v{.values = values};
+        for (std::size_t i = 0; i < 3; ++i) {
+            DUCT_TRY_ASSIGN(v.images[i], Sampled(std::span{values}.subspan(i, 1)));
+        }
+        DUCT_TRY_ASSIGN(v.images[3], Sampled(std::span{values}.last(2)));
+        v.lights = Buffer({.size = 4, .usage = BufferUsage::Storage | BufferUsage::TransferDst});
+        DUCT_TRY(device_->WriteBuffer(upload_, 0, std::as_bytes(std::span{values}.subspan(3, 1))));
+        DUCT_TRY(device_->CopyBuffer(upload_, v.lights, 0, 0, 4));
+        return Result<Version>::Ok(v);
+    }
+
+    [[nodiscard]] auto BindVersion(Version& v) -> Result<void> {
+        DUCT_TRY_ASSIGN(v.group, Group(0));
+        std::array<BindGroupWrite, 7> writes;
+        for (std::uint32_t binding = 0; binding < writes.size(); ++binding) {
+            auto& write = writes[binding];
+            write.bindGroup = v.group;
+            write.binding = binding;
+            if (binding < 2) {
+                write.type = BindingType::UniformBuffer;
+                write.buffer = {.buffer = frameUniform_, .range = 256};
+            } else if (binding == 5) {
+                write.type = BindingType::ReadOnlyStorageBuffer;
+                write.buffer = {.buffer = v.lights, .range = 4, .stride = 4};
+            } else {
+                write.type = BindingType::CombinedImageSampler;
+                write.image = {.texture = v.images[binding == 6 ? 3U : binding - 2],
+                               .sampler = sampler_};
+            }
+        }
+        return device_->UpdateBindGroup(writes);
+    }
+
+    [[nodiscard]] auto Record(CommandList& cmd, const Version& left, const Version& right,
+                              BufferHandle readback = {}) -> Result<void> {
+        const RenderingInfo shadow{
+            .hasColor = false,
+            .hasDepth = true,
+            .depthAttachment = {.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                           .texture = shadowDepth_},
+                                .format = Format::D32_SFloat,
+                                .storeOp = StoreOp::Store,
+                                .finalState = ResourceState::DepthWrite},
+            .renderWidth = 1,
+            .renderHeight = 1,
+        };
+        DUCT_TRY(cmd.BeginRendering(shadow));
+        DUCT_TRY(cmd.EndRendering());
+        const ResourceBarrierDesc toSample{.texture = shadow.depthAttachment.target,
+                                           .before = ResourceState::DepthWrite,
+                                           .after = ResourceState::ShaderRead};
+        DUCT_TRY(cmd.TransitionResources({&toSample, 1}));
+
+        RenderingInfo rendering;
+        rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                            .texture = targetImage_};
+        rendering.colorAttachment.format = kFormat;
+        rendering.colorAttachment.finalState = ResourceState::CopySrc;
+        rendering.renderWidth = rendering.renderHeight = kExtent;
+        DUCT_TRY(cmd.BeginRendering(rendering));
+        DUCT_TRY(cmd.SetPipeline(pipeline_));
+        DUCT_TRY(cmd.SetVertexBuffer(mesh_));
+        for (std::uint32_t slot = 1; slot < groupLayouts_.size(); ++slot) {
+            DUCT_TRY(cmd.SetBindGroup(slot, layout_, fixedGroups_[slot - 1]));
+        }
+        for (std::uint32_t i = 0; i < 2; ++i) {
+            const auto x = i * (kExtent / 2);
+            DUCT_TRY(cmd.SetViewport(
+                {.x = static_cast<float>(x), .width = kExtent / 2, .height = kExtent}));
+            DUCT_TRY(cmd.SetScissor(
+                {.x = static_cast<std::int32_t>(x), .width = kExtent / 2, .height = kExtent}));
+            DUCT_TRY(cmd.SetBindGroup(0, layout_, i == 0 ? left.group : right.group));
+            DUCT_TRY(cmd.PushConstants(layout_, ShaderStageMask::Vertex, 0,
+                                       std::as_bytes(std::span{kIdentity})));
+            DUCT_TRY(cmd.Draw(3));
+        }
+        DUCT_TRY(cmd.EndRendering());
+        if (!readback.IsValid()) {
+            return Result<void>::Ok();
+        }
+        DUCT_TRY(cmd.CopyTextureToBuffer(targetImage_, readback, pitch_));
+        DUCT_TRY_ASSIGN(auto info, device_->GetPresentationTargetInfo(target_));
+        RenderingInfo present;
+        present.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::PresentationTarget,
+                                          .presentationTarget = target_};
+        present.colorAttachment.format = info.colorFormat;
+        present.colorAttachment.finalState = ResourceState::Present;
+        present.renderWidth = info.width;
+        present.renderHeight = info.height;
+        DUCT_TRY(cmd.BeginRendering(present));
+        DUCT_TRY(cmd.EndRendering());
+        return cmd.End();
+    }
+
+    void ReadPixels(BufferHandle readback, const Version& l, const Version& r,
+                    const std::filesystem::path& evidencePath) {
+        std::vector<std::byte> bytes(pitch_ * kExtent);
+        const auto read = device_->ReadBuffer(readback, 0, bytes);
+        ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
+        std::ostringstream csv;
+        csv << "x,y,r,g,b,a\n";
+        for (std::size_t y = 0; y < kExtent; ++y) {
+            for (std::size_t x = 0; x < kExtent; ++x) {
+                const auto& v = x < kExtent / 2 ? l : r;
+                const auto offset = y * pitch_ + x * 4;
+                const std::array expected =
+                    y < kExtent / 2 ? std::array{v.values[0], v.values[1], v.values[2], v.values[3]}
+                                    : std::array{v.values[x < kExtent / 2 ? 4 : 5], 0U, 0U, 255U};
+                csv << x << ',' << y;
+                for (std::size_t c = 0; c < expected.size(); ++c) {
+                    const auto actual = std::to_integer<unsigned>(bytes[offset + c]);
+                    EXPECT_EQ(actual, expected[c]) << "pixel " << x << "," << y << " channel " << c;
+                    csv << ',' << actual;
+                }
+                csv << '\n';
+            }
+        }
+        const auto evidence =
+            tests::rendering::WriteCurrentGpuGateEvidenceText(evidencePath, csv.str());
+        EXPECT_TRUE(evidence.IsOk()) << evidence.GetError().Message();
+        const auto rgba = [&](std::size_t x, std::size_t y) {
+            const auto i = y * pitch_ + x * 4;
+            return std::to_string(std::to_integer<unsigned>(bytes[i])) + "," +
+                   std::to_string(std::to_integer<unsigned>(bytes[i + 1])) + "," +
+                   std::to_string(std::to_integer<unsigned>(bytes[i + 2])) + "," +
+                   std::to_string(std::to_integer<unsigned>(bytes[i + 3]));
+        };
+        std::cout << "GPU readback: left t2..t5=" << rgba(1, 1) << " left t6=" << rgba(1, 6)
+                  << " right t2..t5=" << rgba(6, 1) << " right t6=" << rgba(6, 6) << "\n";
+    }
+
+    void Free(Version& version) {
+        device_->FreeBindGroup(version.group);
+        std::erase(bindGroups_, version.group);
+        version.group.Reset();
+    }
+
+    [[nodiscard]] auto FreeViews() const -> std::uint32_t {
+        return device_->CaptureDescriptorHeapDiagnostics().viewDescriptors.freeCount;
+    }
+
+    std::array<std::vector<BindGroupLayoutEntry>, 4> bindings_;
+    std::array<BindGroupLayoutHandle, 4> groupLayouts_;
+    std::array<BindGroupHandle, 3> fixedGroups_;
+    PipelineHandle layout_, pipeline_;
+    BufferHandle frameUniform_, mesh_, upload_;
+    SamplerHandle sampler_;
+    TextureHandle shadowDepth_, targetImage_;
+    std::uint32_t pitch_ = 0;
+};
+
+TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVersions) {
+    auto pipeline = CreatePipeline();
+    ASSERT_TRUE(pipeline.IsOk()) << pipeline.GetError().Message();
+    auto& native = static_cast<d3d12::Device&>(*device_);
+    const auto cost = DeviceTestAccess::RootDwordCost(native, layout_);
+    ASSERT_TRUE(cost.IsOk()) << cost.GetError().Message();
+    ASSERT_EQ(cost.Unwrap(), 62U);
+    std::cout << "Native root signature / graphics PSO accepted: " << cost.Unwrap() << " DWORD\n";
+    auto prepared = PrepareResources();
+    ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
+    auto a = MakeVersion({11, 23, 35, 47, 59, 71});
+    auto b = MakeVersion({19, 31, 43, 55, 67, 79});
+    auto c = MakeVersion({83, 97, 109, 121, 133, 145});
+    ASSERT_TRUE(a.IsOk()) << a.GetError().Message();
+    ASSERT_TRUE(b.IsOk()) << b.GetError().Message();
+    ASSERT_TRUE(c.IsOk()) << c.GetError().Message();
+    for (auto* v : {&a.Unwrap(), &b.Unwrap(), &c.Unwrap()}) {
+        const auto bound = BindVersion(*v);
+        ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
+    }
+
+    auto* cmd = BeginCommands();
+    ASSERT_NE(cmd, nullptr);
+    const auto recorded = Record(*cmd, c.Unwrap(), a.Unwrap());
+    ASSERT_TRUE(recorded.IsOk()) << recorded.GetError().Message();
+    const auto beforeCancel = FreeViews();
+    auto aborted = device_->AbortPresentationBatch(std::move(*batch_));
+    batch_.reset();
+    ASSERT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
+    Free(c.Unwrap());
+    EXPECT_EQ(FreeViews(), beforeCancel + 7U);
+    std::cout << "Cancel: free view descriptors " << beforeCancel << " -> " << FreeViews() << "\n";
+
+    const auto readback = Buffer({.size = pitch_ * kExtent,
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    cmd = BeginCommands();
+    ASSERT_NE(cmd, nullptr);
+    auto frame = device_->GetFrameResourceContext();
+    ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
+    const auto rendered = Record(*cmd, a.Unwrap(), b.Unwrap(), readback);
+    ASSERT_TRUE(rendered.IsOk()) << rendered.GetError().Message();
+
+    // Only the test holds the native queue: prove retirement before and after completion, not
+    // merely that the GPU happened to complete quickly on this machine.
+    QueueGate gate;
+    ASSERT_TRUE(SUCCEEDED(DeviceTestAccess::NativeDevice(native).CreateFence(
+        0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence))));
+    ASSERT_TRUE(SUCCEEDED(DeviceTestAccess::GraphicsQueue(native).Wait(gate.fence.Get(), 1)));
+    auto result = device_->SubmitAndPresent(std::move(*batch_), *cmd);
+    batch_.reset();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto* submission = std::get_if<SubmittedPresentationBatch>(&result.Unwrap());
+    ASSERT_NE(submission, nullptr);
+    EXPECT_FALSE(device_->IsGpuProgressRetired(submission->Progress()));
+    const auto pending = FreeViews();
+    Free(a.Unwrap());
+    EXPECT_EQ(FreeViews(), pending);
+    const auto replacement = BindVersion(c.Unwrap());
+    ASSERT_TRUE(replacement.IsOk()) << replacement.GetError().Message();
+    EXPECT_EQ(FreeViews(), pending - 7U);
+    ASSERT_TRUE(SUCCEEDED(gate.fence->Signal(1)));
+    gate.fence.Reset();
+    const auto done = device_->WaitForFrameCompletion(frame.Unwrap());
+    ASSERT_TRUE(done.IsOk()) << done.GetError().Message();
+    EXPECT_EQ(FreeViews(), pending);
+    std::cout << "Submit progress=" << submission->Progress().value << ": free views " << pending
+              << " -> " << pending - 7U << " -> " << FreeViews() << "\n";
+    ReadPixels(readback, a.Unwrap(), b.Unwrap(), "frame-ab.csv");
+
+    cmd = BeginCommands();
+    ASSERT_NE(cmd, nullptr);
+    frame = device_->GetFrameResourceContext();
+    ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
+    const auto switched = Record(*cmd, b.Unwrap(), c.Unwrap(), readback);
+    ASSERT_TRUE(switched.IsOk()) << switched.GetError().Message();
+    result = device_->SubmitAndPresent(std::move(*batch_), *cmd);
+    batch_.reset();
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    ASSERT_NE(std::get_if<SubmittedPresentationBatch>(&result.Unwrap()), nullptr);
+    const auto switchedDone = device_->WaitForFrameCompletion(frame.Unwrap());
+    ASSERT_TRUE(switchedDone.IsOk()) << switchedDone.GetError().Message();
+    ReadPixels(readback, b.Unwrap(), c.Unwrap(), "frame-bc.csv");
+}
+
+} // namespace
