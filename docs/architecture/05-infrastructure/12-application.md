@@ -298,6 +298,11 @@ The explicit setup overload uses the same validated scene boundary for one swapc
 fixed-extent viewport textures sharing the active scene camera. The default product factory
 keeps one swapchain view and requires an active environment. The GPU benchmark retains normal
 presentation through a small window; its night fixture explicitly allows no environment.
+If acquisition resizes the swapchain after scene extraction, the direct swapchain path discards
+that frame before building the graph. The existing transaction returns the acquired image and
+the next frame extracts at the new extent. Fixed viewport textures do not follow the host extent.
+The transaction logs the old and new extents at Debug only after returning the image and
+completing cleanup with a healthy device. Cleanup failure and device loss remain errors.
 `product_render_runtime::RenderOneFrame()` is the current product RHI frame facade. It creates one
 move-only `RenderFrameTransaction`, which begins the declared lifecycle profile, runs render-path
 `Tick()` / runtime extraction, obtains the completed rollback token required by transient

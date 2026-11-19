@@ -597,6 +597,10 @@ struct RenderFrameTransaction::Impl {
                                         render::FrameAbortReason::ValidationFailed);
             }
 
+            if (frameContext.swapchainResizeTransition) {
+                return CompleteSwapchainResizeTransition(*frameContext.swapchainResizeTransition);
+            }
+
             if (auto recovered = path.TakeRecoverableFrameFailure(); recovered.has_value()) {
                 return CompleteRecoverableUnsubmitted(
                     std::move(*recovered)
@@ -1019,6 +1023,34 @@ struct RenderFrameTransaction::Impl {
         const std::string formatted = FormatError(cleanup.diagnostic);
         DUCT_LOG_ERROR(kLogCategory, "Recoverable unsubmitted render frame aborted: %s",
                        formatted.c_str());
+        return Result<FrameOutcome>::Ok(FrameNotPresented{
+            .reason = FrameNotPresentedReason::RecoverableRenderPathFailure,
+        });
+    }
+
+    [[nodiscard]] auto CompleteSwapchainResizeTransition(const SwapchainResizeTransition& resize)
+        -> Result<FrameOutcome> {
+        const std::string message = "Scene swapchain resized after extraction: " +
+                                    std::to_string(resize.snapshotExtent.width) + "x" +
+                                    std::to_string(resize.snapshotExtent.height) + " -> " +
+                                    std::to_string(resize.acquiredExtent.width) + "x" +
+                                    std::to_string(resize.acquiredExtent.height);
+        const bool alreadyLost = device.IsDeviceLost();
+        auto cleanup = CleanupUnsubmitted(
+            Error(ErrorCode::SwapchainOutOfDate, message, ErrorSubsystem::Application),
+            alreadyLost ? render::FrameAbortReason::DeviceLost
+                        : render::FrameAbortReason::ResizeRequired,
+            {});
+        if (alreadyLost || device.IsDeviceLost()) {
+            return Result<FrameOutcome>::Err(
+                Error(ErrorCode::DeviceLost, "Device lost while discarding the resize transition",
+                      ErrorSubsystem::Rendering)
+                    .WithRelated(std::move(cleanup.diagnostic)));
+        }
+        if (cleanup.cleanupFailed) {
+            return Result<FrameOutcome>::Err(std::move(cleanup.diagnostic));
+        }
+        DUCT_LOG_DEBUG(kLogCategory, "%s", message.c_str());
         return Result<FrameOutcome>::Ok(FrameNotPresented{
             .reason = FrameNotPresentedReason::RecoverableRenderPathFailure,
         });

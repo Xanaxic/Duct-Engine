@@ -705,6 +705,13 @@ class MockDevice final : public duct::rhi::Device {
                 std::move(*forcedInactiveOutcome_));
         }
 
+        if (primaryExtentOnNextAcquire_) {
+            auto& info = presentationTargets_[0].info;
+            info.width = (*primaryExtentOnNextAcquire_)[0];
+            info.height = (*primaryExtentOnNextAcquire_)[1];
+            primaryExtentOnNextAcquire_.reset();
+        }
+
         std::vector<duct::rhi::AcquiredPresentationTarget> acquired;
         std::vector<duct::rhi::UnavailablePresentationTarget> unavailable;
         acquired.reserve(requests.size());
@@ -763,6 +770,9 @@ class MockDevice final : public duct::rhi::Device {
         frameInProgress_ = false;
         activeBatchSerial_ = 0;
         activeAcquiredTargets_.clear();
+        if (presentationAbortHook_) {
+            return presentationAbortHook_();
+        }
         return duct::Result<void>::Ok();
     }
     void WaitIdle() noexcept override {
@@ -2270,6 +2280,12 @@ class MockDevice final : public duct::rhi::Device {
     void SetFailNextBeginPresentationBatch(bool value) noexcept {
         failNextBeginPresentationBatch_ = value;
     }
+    void ResizePrimaryOnNextAcquireForTest(std::uint32_t width, std::uint32_t height) noexcept {
+        primaryExtentOnNextAcquire_ = std::array{width, height};
+    }
+    void SetPresentationAbortHookForTest(std::function<duct::Result<void>()> hook) {
+        presentationAbortHook_ = std::move(hook);
+    }
     void SetFailNextCreatePresentationTarget(bool value) noexcept {
         failNextCreatePresentationTarget_ = value;
     }
@@ -2507,6 +2523,8 @@ class MockDevice final : public duct::rhi::Device {
     MockSubmitAndPresentBehavior submitAndPresentBehavior_ =
         MockSubmitAndPresentBehavior::Presented;
     std::optional<duct::rhi::PresentationBatchInactive> forcedInactiveOutcome_;
+    std::optional<std::array<std::uint32_t, 2>> primaryExtentOnNextAcquire_;
+    std::function<duct::Result<void>()> presentationAbortHook_;
 
     std::size_t failAllocateBackingBlockOnCall_ = 0;
     std::size_t failCreatePlacedBufferOnCall_ = 0;

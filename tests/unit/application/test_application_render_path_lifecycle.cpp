@@ -34,6 +34,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -140,6 +141,23 @@ class LogSessionGuard {
     LogSessionGuard(const LogSessionGuard&) = delete;
     auto operator=(const LogSessionGuard&) -> LogSessionGuard& = delete;
 };
+
+[[nodiscard]] auto CaptureApplicationLogs() -> const CapturingLogSink* {
+    auto init = duct::log::Init({.enableConsoleSink = false, .enableFileSink = false});
+    if (init.IsErr()) {
+        ADD_FAILURE() << init.GetError().Message();
+        return nullptr;
+    }
+    duct::log::SetLevel(duct::log::Level::Verbose);
+    auto sink = std::make_unique<CapturingLogSink>();
+    const auto* capture = sink.get();
+    auto added = duct::log::AddSink(std::move(sink));
+    if (added.IsErr()) {
+        ADD_FAILURE() << added.GetError().Message();
+        return nullptr;
+    }
+    return capture;
+}
 
 struct TestRenderPathFailureConfig {
     bool failUiDiscard = false;
@@ -1939,7 +1957,7 @@ struct SceneAdapterHarness {
     SceneAdapterHarness()
         : resources(vfs), sceneWorld(world), transforms(world), cameraSystem(world) {}
 
-    [[nodiscard]] auto Create() -> bool {
+    [[nodiscard]] auto Create(OutputKind outputKind = OutputKind::Swapchain) -> bool {
         device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
         if (!jobs.Initialize(duct::jobs::JobSystemDesc{}).IsOk()) {
             ADD_FAILURE() << "JobSystem initialize failed";
@@ -2025,7 +2043,18 @@ struct SceneAdapterHarness {
             .gpuRuntime = &*gpuRuntime,
             .jobSystem = &jobs,
         };
-        auto created = duct::app::SceneRenderPathAdapter::Create(context, DUCT_SHADER_PACKAGE_ROOT);
+        auto created = duct::app::BuildSceneRenderSetupDesc(context).AndThen([&](auto setup) {
+            if (outputKind == OutputKind::ViewportTexture) {
+                auto& output = setup.outputSet.outputs.front();
+                output.kind = OutputKind::ViewportTexture;
+                output.extent = {640, 360};
+                output.extentPolicy = ViewportExtentPolicy::Fixed;
+                setup.capabilityRequest.required.push_back(
+                    duct::render::Capability::ViewportTextureOutput);
+            }
+            return duct::app::SceneRenderPathAdapter::Create(context, DUCT_SHADER_PACKAGE_ROOT,
+                                                             std::move(setup));
+        });
         if (created.IsErr()) {
             ADD_FAILURE() << created.GetError().Message();
             return false;
@@ -2071,6 +2100,149 @@ struct SceneAdapterHarness {
 };
 
 } // namespace
+
+TEST(ApplicationRenderPathLifecycle,
+     SceneAdapterResizeDuringAcquireAbortsOldSceneThenPresentsNewExtent) {
+    const LogSessionGuard logSession;
+    const auto* logs = CaptureApplicationLogs();
+    ASSERT_NE(logs, nullptr);
+    SceneAdapterHarness harness;
+    ASSERT_TRUE(harness.Create());
+    auto created = RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(harness.adapter));
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto runtime = std::move(created).Unwrap();
+
+    harness.device.ResizePrimaryOnNextAcquireForTest(1011, 683);
+    auto transition = duct::app::product_render_runtime::detail::RunFrame(harness.device, runtime,
+                                                                          harness.context);
+    EXPECT_EQ(harness.device.GetAbortPresentationBatchCount(), 1U);
+    EXPECT_EQ(harness.device.GetSubmitAndPresentCount(), 0U);
+    EXPECT_EQ(harness.device.GetCreatePlacedTextureCount(), 0U);
+    EXPECT_EQ(harness.device.GetWaitIdleCount(), 0U);
+    constexpr std::string_view resize =
+        "Scene swapchain resized after extraction: 1280x720 -> 1011x683";
+    const auto matching = [resize](const auto& entry) {
+        return entry.category == "RenderFrameTransaction" &&
+               entry.message.find(resize) != std::string::npos;
+    };
+    const auto diagnostic = std::ranges::find_if(logs->entries, matching);
+    EXPECT_EQ(std::ranges::count_if(logs->entries, matching), 1);
+    if (diagnostic != logs->entries.end()) {
+        EXPECT_EQ(diagnostic->level, duct::log::Level::Debug);
+    }
+    EXPECT_TRUE(transition.IsOk()) << transition.GetError().Message();
+    if (transition.IsOk()) {
+        const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&transition.Unwrap());
+        EXPECT_NE(skipped, nullptr);
+        if (skipped) {
+            EXPECT_EQ(skipped->reason,
+                      duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure);
+        }
+    }
+
+    harness.device.SetFrameConfig(2, 1);
+    auto next = duct::app::product_render_runtime::detail::RunFrame(harness.device, runtime,
+                                                                    harness.context);
+    EXPECT_TRUE(next.IsOk()) << next.GetError().Message();
+    if (next.IsOk()) {
+        const auto* presented = std::get_if<duct::app::FramePresented>(&next.Unwrap());
+        EXPECT_NE(presented, nullptr);
+        if (presented) {
+            EXPECT_EQ(presented->presentedExtent.width, 1011U);
+            EXPECT_EQ(presented->presentedExtent.height, 683U);
+        }
+    }
+    EXPECT_EQ(harness.device.GetAbortPresentationBatchCount(), 1U);
+    EXPECT_EQ(harness.device.GetSubmitAndPresentCount(), 1U);
+    const auto& textures = harness.device.GetPlacedTextureDescs();
+    EXPECT_TRUE(std::ranges::any_of(textures, [](const auto& placed) {
+        return placed.texture.width == 1011 && placed.texture.height == 683;
+    }));
+    EXPECT_EQ(harness.device.GetWaitIdleCount(), 0U);
+    runtime.Path().Shutdown(
+        {harness.context, duct::app::RenderPathShutdownDisposition::NormalExit});
+    harness.Shutdown();
+}
+
+TEST(ApplicationRenderPathLifecycle, SceneResizeTransitionDoesNotHideAbortFailureOrDeviceLoss) {
+    const LogSessionGuard logSession;
+    const auto* logs = CaptureApplicationLogs();
+    ASSERT_NE(logs, nullptr);
+    for (const bool losesDevice : {false, true}) {
+        SCOPED_TRACE(losesDevice);
+        SceneAdapterHarness harness;
+        ASSERT_TRUE(harness.Create());
+        auto created =
+            RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(harness.adapter));
+        ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+        auto runtime = std::move(created).Unwrap();
+        harness.device.ResizePrimaryOnNextAcquireForTest(1011, 683);
+        harness.device.SetPresentationAbortHookForTest([&]() -> Result<void> {
+            if (losesDevice) {
+                harness.device.NotifyDeviceLost();
+                return Result<void>::Ok();
+            }
+            return Result<void>::Err(ErrorCode::BackendFailure, "test image return failed",
+                                     duct::ErrorSubsystem::Rendering);
+        });
+
+        auto result = duct::app::product_render_runtime::detail::RunFrame(harness.device, runtime,
+                                                                          harness.context);
+        EXPECT_TRUE(result.IsErr());
+        if (result.IsErr()) {
+            const auto& error = result.GetError();
+            EXPECT_EQ(error.Code(),
+                      losesDevice ? ErrorCode::DeviceLost : ErrorCode::SwapchainOutOfDate);
+            const auto details = duct::FormatError(error);
+            EXPECT_NE(details.find("1280x720 -> 1011x683"), std::string::npos);
+            if (!losesDevice) {
+                EXPECT_NE(details.find("test image return failed"), std::string::npos);
+            }
+        }
+        EXPECT_FALSE(std::ranges::any_of(logs->entries, [](const auto& entry) {
+            return entry.level == duct::log::Level::Debug &&
+                   entry.message.find("Scene swapchain resized after extraction") !=
+                       std::string::npos;
+        }));
+        EXPECT_EQ(harness.device.GetAbortPresentationBatchCount(), 1U);
+        EXPECT_EQ(harness.device.GetSubmitAndPresentCount(), 0U);
+        runtime.Path().Shutdown(
+            {harness.context, duct::app::RenderPathShutdownDisposition::RuntimeFailure});
+        harness.Shutdown();
+    }
+}
+
+TEST(ApplicationRenderPathLifecycle, SceneAdapterFixedViewportIgnoresHostResizeDuringAcquire) {
+    SceneAdapterHarness harness;
+    ASSERT_TRUE(harness.Create(OutputKind::ViewportTexture));
+    auto created = RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(harness.adapter));
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto runtime = std::move(created).Unwrap();
+    harness.device.ResizePrimaryOnNextAcquireForTest(1011, 683);
+    auto frame = duct::app::product_render_runtime::detail::RunFrame(harness.device, runtime,
+                                                                     harness.context);
+    EXPECT_TRUE(frame.IsOk()) << frame.GetError().Message();
+    if (frame.IsOk()) {
+        const auto* presented = std::get_if<duct::app::FramePresented>(&frame.Unwrap());
+        EXPECT_NE(presented, nullptr);
+        if (presented) {
+            EXPECT_EQ(presented->presentedExtent.width, 1011U);
+            EXPECT_EQ(presented->presentedExtent.height, 683U);
+        }
+    }
+    EXPECT_EQ(harness.device.GetAbortPresentationBatchCount(), 0U);
+    EXPECT_EQ(harness.device.GetSubmitAndPresentCount(), 1U);
+    const auto& textures = harness.device.GetPlacedTextureDescs();
+    EXPECT_TRUE(std::ranges::any_of(textures, [](const auto& placed) {
+        return placed.texture.width == 640 && placed.texture.height == 360;
+    }));
+    EXPECT_FALSE(std::ranges::any_of(textures, [](const auto& placed) {
+        return placed.texture.width == 1011 || placed.texture.height == 683;
+    }));
+    runtime.Path().Shutdown(
+        {harness.context, duct::app::RenderPathShutdownDisposition::NormalExit});
+    harness.Shutdown();
+}
 
 TEST(ApplicationRenderPathLifecycle, SceneRenderPathAdapterDirectFrameBuildsGraphAndAborts) {
     SceneAdapterHarness harness;
@@ -2495,6 +2667,28 @@ TEST(ApplicationRenderPathLifecycle, RecoverableGraphFailureDoesNotHideCleanupFa
     EXPECT_EQ(failed.GetError().Message(), "test recoverable graph failure");
     EXPECT_FALSE(failed.GetError().RelatedErrors().empty());
     EXPECT_EQ(device.GetSubmitAndPresentCount(), 0U);
+}
+
+TEST(ApplicationRenderPathLifecycle, UnmarkedRecoverableSwapchainErrorKeepsErrorLogAndOutcome) {
+    const LogSessionGuard logSession;
+    const auto* logs = CaptureApplicationLogs();
+    ASSERT_NE(logs, nullptr);
+    MockDevice device;
+    auto runtime =
+        MakeTestRenderRuntime({.recoverableGraphFailure = ErrorCode::SwapchainOutOfDate});
+    auto context = MakeProductContext(device);
+    auto result =
+        duct::app::product_render_runtime::detail::RunFrame(device, runtime.contract, context);
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&result.Unwrap());
+    ASSERT_NE(skipped, nullptr);
+    EXPECT_EQ(skipped->reason, duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure);
+    const auto entry = std::ranges::find_if(logs->entries, [](const auto& item) {
+        return item.category == "RenderFrameTransaction" &&
+               item.message.find("test recoverable graph failure") != std::string::npos;
+    });
+    ASSERT_NE(entry, logs->entries.end());
+    EXPECT_EQ(entry->level, duct::log::Level::Error);
 }
 
 TEST(ApplicationRenderPathLifecycle, GraphDeviceLossCannotBeReportedAsRecoverable) {

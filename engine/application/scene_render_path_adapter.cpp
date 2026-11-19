@@ -277,6 +277,25 @@ auto SceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
 }
 
 auto SceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {
+    if (!impl_->activeSnapshot.has_value()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Scene product BuildFrameGraph requires an active snapshot",
+                                 duct::ErrorSubsystem::Application);
+    }
+    const auto& output = impl_->activeSnapshot->outputSet.outputs.front();
+    const auto* acquired =
+        context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
+    if (output.kind == render::OutputKind::Swapchain && acquired != nullptr &&
+        (output.extent.width != acquired->info.width ||
+         output.extent.height != acquired->info.height)) {
+        // Acquisition can apply a resize after projection, culling and light clusters were
+        // prepared. Return the acquired image through the frame transaction and start afresh.
+        context.swapchainResizeTransition = SwapchainResizeTransition{
+            .snapshotExtent = output.extent,
+            .acquiredExtent = {.width = acquired->info.width, .height = acquired->info.height},
+        };
+        return Result<void>::Ok();
+    }
     std::optional<rhi::FrameResourceContext> frameResource;
     if (context.renderFrameResource.has_value()) {
         frameResource = rhi::FrameResourceContext{
@@ -292,20 +311,13 @@ auto SceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) ->
         .unavailablePresentationTargets = context.unavailablePresentationTargets,
         .failedPresentationTargets = context.failedPresentationTargets,
     };
-    if (!impl_->activeSnapshot.has_value()) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Scene product BuildFrameGraph requires an active snapshot",
-                                 duct::ErrorSubsystem::Application);
-    }
     DUCT_TRY(impl_->renderRuntime->BuildFrameGraph(*impl_->activeSnapshot, impl_->frameContext,
                                                    sceneContext));
-    if (impl_->setupDesc.outputSet.outputs.front().kind == render::OutputKind::Swapchain) {
+    if (output.kind == render::OutputKind::Swapchain) {
         return Result<void>::Ok();
     }
     // A viewport scene still uses the present-capable Application frame ring. Its small host
     // window has an independent presentation attachment; it never sets the scene view extent.
-    const auto* acquired =
-        context.FindAcquiredPresentationTarget(context.engine.primaryPresentationTarget);
     if (acquired == nullptr || !context.renderFrameResource.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Scene viewport frame requires an acquired host target",

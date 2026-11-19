@@ -4,6 +4,7 @@
 #include "engine/core/error/result.h"
 #include "engine/platform/event.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_core/render_output_surface.h"
 #include "engine/rendering/render_core/render_runtime_contract.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
@@ -29,6 +30,11 @@ struct FrameResourceContext {
     std::uint64_t frameSerial = 0;
 };
 
+struct SwapchainResizeTransition {
+    render::Extent2D snapshotExtent;
+    render::Extent2D acquiredExtent;
+};
+
 struct RenderPathFrameContext {
     EngineContext& engine;
     frame_graph::Graph& frameGraph;
@@ -40,6 +46,8 @@ struct RenderPathFrameContext {
     std::span<const rhi::FailedPresentationTargetAcquire> failedPresentationTargets{};
     // Issued before the RHI batch. Only for resources whose GPU use was never submitted.
     std::optional<rhi::GpuRetirementToken> unsubmittedRetirementToken;
+    // Set instead of adding graph passes when acquisition replaced the snapshotted swapchain.
+    std::optional<SwapchainResizeTransition> swapchainResizeTransition{};
 
     [[nodiscard]] auto
     FindAcquiredPresentationTarget(rhi::PresentationTargetHandle target) const noexcept
