@@ -294,7 +294,8 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
             const auto tint = isSelected         ? style_.accent
                               : &icon == hovered ? style_.text
                                                  : style_.textSecondary;
-            if (isSelected && icon.light) {
+            if (isSelected && icon.light &&
+                icon.light->icon == ui_theme::EditorIconRole::EditorLight) {
                 const auto direction = math::TryNormalize(icon.light->emissionDirection);
                 if (direction.IsOk()) {
                     const auto clip =
@@ -326,7 +327,7 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
             }
             const dgui::Vec2 center{(icon.rect.min.x + icon.rect.max.x) * 0.5F,
                                     (icon.rect.min.y + icon.rect.max.y) * 0.5F};
-            if (icon.light)
+            if (icon.light && icon.light->enabled)
                 DUCT_TRY(
                     canvas.AddCircleFilled(center, 6 * scale_.Value(),
                                            math::IsFinite(icon.light->color)
@@ -334,7 +335,7 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                                                : style_.text));
             const auto role = icon.kind == ViewportEntityMarkerKind::IrradianceVolume
                                   ? ui_theme::EditorIconRole::EditorIrradianceVolume
-                                  : ui_theme::EditorIconRole::EditorLight;
+                                  : icon.light->icon;
             DUCT_TRY(canvas.AddIcon(role, icon.rect.min, icon.rect.max, tint));
         }
         return Result<std::optional<ViewportEntityMarker>>::Ok(hovered ? std::optional{*hovered}
@@ -670,7 +671,7 @@ auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,
                 auto contextInput = desc.input;
                 contextInput.pointerPosition = *desc.viewportContextMenuAt;
                 DUCT_TRY_ASSIGN(
-                    result.viewportPastePosition,
+                    result.viewportContextSelection,
                     desc.domain->ApplyViewportContextSelection({.imageRect = cell.imageRect,
                                                                 .dpiScale = cell.dpiScale,
                                                                 .iconScale = desc.uiScale.Value(),

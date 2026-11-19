@@ -50,7 +50,7 @@ PACKAGE_STAGES = {
 }
 PACKAGE_FORMATS = {"spirv", "dxil"}
 PACKAGE_FIELDS = 11
-RESOURCE_TYPES = {"uniform", "combined_image_sampler", "storage_buffer"}
+RESOURCE_TYPES = {"uniform", "combined_image_sampler", "storage_buffer", "read_only_storage_buffer"}
 STAGE_MASKS = {"vertex", "fragment", "compute"}
 SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
@@ -197,7 +197,9 @@ def DisassembleDxil(artifact: Path, dxc: str, issues: list[str]) -> str | None:
 
 def ValidateCompute(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val: str,
                     spirv_dis: str, issues: list[str]) -> None:
-    for extension in (".spv", ".dxil"):
+    # A companion GLSL source owns SPIR-V when the shader has separate backend entrypoints.
+    extensions = (".dxil",) if source.with_suffix(".glsl").is_file() else (".spv", ".dxil")
+    for extension in extensions:
         committed = source.with_suffix(extension)
         compiled = (build_dir / source.relative_to(root)).with_suffix(extension)
         if not committed.is_file():
@@ -377,7 +379,7 @@ def AppendDisassemblyDiff(issues: list[str], source: Path, committed_spv: Path,
     issues.append(
         "\n".join([
             f"committed SPIR-V is out of date for {source}",
-            "regenerate the committed .spv from the GLSL source with the project shader toolchain",
+            "regenerate the committed .spv from the source with the project shader toolchain",
             *shown,
         ]))
 
@@ -591,7 +593,11 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
                                                          artifact_path.read_bytes()):
                         issues.append(f"{manifest}:{line_number}: {problem}")
             if bytecode_format == "spirv":
-                glsl_sources[(package_id, variant, stage)] = artifact_path.with_suffix(".hlsl" if stage == "compute" else ".glsl")
+                glsl_source = artifact_path.with_suffix(".glsl")
+                glsl_sources[(package_id, variant, stage)] = (
+                    artifact_path.with_suffix(".hlsl")
+                    if stage == "compute" and not glsl_source.is_file() else glsl_source
+                )
             packages.add((package_id, variant, stage))
             continue
         if row == "resource":
@@ -612,6 +618,10 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
             if resource_type not in RESOURCE_TYPES:
                 issues.append(
                     f"{manifest}:{line_number}: unsupported resource type: {resource_type}")
+            if (resource_type == "read_only_storage_buffer" and
+                    (stage, stages) != ("fragment", "fragment")):
+                issues.append(
+                    f"{manifest}:{line_number}: read_only_storage_buffer requires fragment visibility")
             for stage_mask in stages.split("+"):
                 if stage_mask not in STAGE_MASKS:
                     issues.append(
@@ -696,7 +706,8 @@ def main() -> int:
         print(f"No GLSL shader sources found under {shader_root}", file=sys.stderr)
         return 2
 
-    print(f"Validating {len(sources)} graphics source(s) and {len(list(shader_root.rglob('*.comp.hlsl')))} compute source(s)")
+    compute_sources = sorted(shader_root.rglob("*.comp.hlsl"))
+    print(f"Validating {len(sources)} GLSL source(s) and {len(compute_sources)} HLSL compute source(s)")
     print(f"glslangValidator: {glslang}")
     print(f"spirv-val: {spirv_val}")
     print(f"spirv-dis: {spirv_dis}")
@@ -709,7 +720,7 @@ def main() -> int:
     issues: list[str] = []
     for source in sources:
         ValidateShader(source, root, build_dir, glslang, spirv_val, spirv_dis, issues)
-    for source in sorted(shader_root.rglob("*.comp.hlsl")):
+    for source in compute_sources:
         ValidateCompute(source, root, build_dir, dxc, spirv_val, spirv_dis, issues)
     ValidateShaderPackageManifest(shader_root, issues)
 

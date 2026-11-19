@@ -1,4 +1,5 @@
 #include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
+#include "editor-app/app/product/projection/editor_light_identity.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 
 #include "engine/core/error/error_code.h"
@@ -310,12 +311,27 @@ auto ProjectViewportEntityMarkers(
                          .depth = clip.z / clip.w,
                          .selectable = !locked || !locked->contains(*id)});
     };
-    world.GetWorld().ForEachEntityWith<const scene::DirectionalLight, const scene::LocalToWorld>(
-        [&](ecs::EntityHandle entity, const scene::DirectionalLight& light,
-            const scene::LocalToWorld& transform) {
-            append(entity, TransformPoint(transform.matrix, {}), ViewportEntityMarkerKind::Light,
-                   ViewportMarkerLight{transform.rotation.RotateVector({0, 0, 1}), light.color});
-        });
+    if (iconsVisible) {
+        const auto appendLight = [&]<typename Light>(ui_theme::EditorIconRole role) {
+            world.GetWorld().ForEachEntityWith<const Light, const scene::LocalToWorld>(
+                [&](ecs::EntityHandle entity, const Light& light,
+                    const scene::LocalToWorld& transform) {
+                    if (LightIdentityIcon(world.GetWorld(), entity) != role)
+                        return;
+                    bool enabled = true;
+                    if constexpr (!std::is_same_v<Light, scene::DirectionalLight>)
+                        enabled = light.enabled;
+                    append(entity, TransformPoint(transform.matrix, {}),
+                           ViewportEntityMarkerKind::Light,
+                           ViewportMarkerLight{transform.rotation.RotateVector({0, 0, 1}),
+                                               light.color, role, enabled});
+                });
+        };
+        using Role = ui_theme::EditorIconRole;
+        appendLight.template operator()<scene::DirectionalLight>(Role::EditorLight);
+        appendLight.template operator()<scene::PointLight>(Role::EditorPointLight);
+        appendLight.template operator()<scene::SpotLight>(Role::EditorSpotLight);
+    }
     world.GetWorld().ForEachEntityWith<const scene::ReflectionProbe, const scene::LocalToWorld>(
         [&](ecs::EntityHandle entity, const scene::ReflectionProbe& probe,
             const scene::LocalToWorld& transform) {
@@ -455,7 +471,8 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
                 {.hit = ViewportPickHit{.entityId = icon->entityId,
                                         .worldPosition = icon->worldPosition,
                                         .worldDistance =
-                                            math::Length(icon->worldPosition - ray.origin)}});
+                                            math::Length(icon->worldPosition - ray.origin),
+                                        .kind = ViewportPickKind::Marker}});
         }
     }
 
@@ -542,11 +559,22 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
 
                 if (!best.has_value() ||
                     IsCloserWinner(worldDistance, *sceneId, bestDistance, best->entityId)) {
+                    const auto a = TransformPoint(localToWorld.matrix, triangle.v0);
+                    const auto b = TransformPoint(localToWorld.matrix, triangle.v1);
+                    const auto c = TransformPoint(localToWorld.matrix, triangle.v2);
+                    auto normal = math::Cross(b - a, c - a);
+                    const float length = math::Length(normal);
+                    std::optional<math::float3> unitNormal;
+                    if (std::isfinite(length) && length > 0.0F) {
+                        normal /= length;
+                        unitNormal = math::Dot(normal, ray.direction) > 0.0F ? -normal : normal;
+                    }
                     bestDistance = worldDistance;
                     best = ViewportPickHit{
                         .entityId = *sceneId,
                         .worldPosition = worldHit,
                         .worldDistance = worldDistance,
+                        .worldNormal = unitNormal,
                     };
                 }
             }

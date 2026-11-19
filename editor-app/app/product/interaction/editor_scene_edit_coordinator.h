@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ui/editor_documents/create_entity_command.h"
+
 #include "editor-app/app/product/interaction/editor_scene_interaction_session.h"
 #include "editor-app/app/product/interaction/editor_selection_controller.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
@@ -123,6 +125,9 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto FitIrradianceVolume(core::SceneEntityId id, const math::AABB& bounds)
         -> Result<void>;
     [[nodiscard]] auto CreateDirectionalLight(math::float3 position = {}) -> Result<void>;
+    [[nodiscard]] auto CreateLocalLight(editor_documents::LocalLightKind kind,
+                                        math::float3 position = {}, math::float3 axis = {0, -1, 0})
+        -> Result<void>;
     [[nodiscard]] auto CopyAvailability() const -> editor_framework::CommandAvailability;
     [[nodiscard]] auto SelectedSceneEditAvailability() const
         -> editor_framework::CommandAvailability;

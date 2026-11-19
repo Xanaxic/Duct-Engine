@@ -245,6 +245,22 @@ struct LevelDrawResult {
            point.y < rect.max.y;
 }
 
+auto CascadeWidth(std::span<const CommandMenuItem> items, const CommandMenuStyle& style,
+                  const CommandMenuMetrics& metrics, float chrome, float levelWidth)
+    -> Result<float> {
+    float widestChild = 0.0F;
+    for (const auto& item : items) {
+        if (item.kind != CommandMenuItemKind::Group || item.disabled || item.children.empty())
+            continue;
+        DUCT_TRY_ASSIGN(auto child, MeasureLevel(item.children, style, metrics));
+        const auto childWidth = std::max(levelWidth, std::ceil(child.contentWidth + chrome));
+        DUCT_TRY_ASSIGN(auto cascade,
+                        CascadeWidth(item.children, style, metrics, chrome, childWidth));
+        widestChild = std::max(widestChild, cascade);
+    }
+    return Result<float>::Ok(levelWidth + widestChild);
+}
+
 auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                    const CommandMenuStyle& style, const CommandMenuMetrics& metrics,
                    std::string_view popupId, dgui::Vec2 origin,
@@ -266,6 +282,14 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
     const float outerHeight = std::ceil(layout.contentHeight + chrome);
 
     if (placeOrigin) {
+        if (parentOuterWidth == 0.0F) {
+            // Leave room for right-opening levels. Native window clamping each child
+            // independently would overlap its parent and make rows in that chain unreachable.
+            DUCT_TRY_ASSIGN(auto cascadeWidth,
+                            CascadeWidth(items, style, metrics, chrome, outerWidth));
+            if (cascadeWidth <= hostBounds.Width())
+                origin.x = std::clamp(origin.x, hostBounds.min.x, hostBounds.max.x - cascadeWidth);
+        }
         DUCT_TRY(dgui::SetNextWindowPosition(context, origin));
     }
     DUCT_TRY(dgui::SetNextWindowSize(context, {.x = outerWidth, .y = outerHeight}));

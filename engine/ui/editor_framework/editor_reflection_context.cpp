@@ -1,6 +1,7 @@
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
 #include "engine/camera/camera_component.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
@@ -62,6 +63,8 @@ auto ReflectionContext::RegisterBuiltinComponents() -> Result<void> {
         result.IsErr()) {
         return result;
     }
+    DUCT_TRY(RegisterInspectorAccessors<scene::PointLight>(inspectorRegistry_, editorRegistry_));
+    DUCT_TRY(RegisterInspectorAccessors<scene::SpotLight>(inspectorRegistry_, editorRegistry_));
     if (auto result = RegisterInspectorAccessors<scene::EnvironmentComponent>(inspectorRegistry_,
                                                                               editorRegistry_);
         result.IsErr()) {

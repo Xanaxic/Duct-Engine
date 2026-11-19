@@ -34,7 +34,8 @@ if(DUCT_ENABLE_GPU_TESTS)
 
     add_executable(duct_bench_gpu_frame_timing bench_gpu_frame_timing.cpp)
     target_link_libraries(duct_bench_gpu_frame_timing PRIVATE
-        duct_application duct_scene duct_camera duct_resource duct_asset_importer_core duct_asset_database)
+        duct_application duct_scene duct_camera duct_resource duct_asset_importer_core duct_asset_database
+        duct_scene_renderer duct_render_pipeline_forward)
     target_compile_definitions(duct_bench_gpu_frame_timing PRIVATE
         DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"
         DUCT_GLTF_SAMPLE_ASSETS_DIR="${CMAKE_BINARY_DIR}/test_data/gltf_samples"
@@ -50,5 +51,25 @@ if(DUCT_ENABLE_GPU_TESTS)
             --out "${CMAKE_BINARY_DIR}/verification/gpu_frame_timing_${backend}.csv")
         set_tests_properties(duct_bench_gpu_frame_timing_${backend} PROPERTIES
             LABELS "benchmark;gpu;window;${backend}" SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+        foreach(extent IN ITEMS "1920x1080" "2560x1440" "3840x2160")
+            string(REPLACE "x" ";" dimensions "${extent}")
+            list(GET dimensions 0 width)
+            list(GET dimensions 1 height)
+            set(case duct_bench_gpu_frame_timing_local_lights_${backend}_${extent})
+            duct_add_runtime_test(duct_bench_gpu_frame_timing ${case}
+                --sample Sponza --backend ${backend} --width ${width} --height ${height}
+                --local-light-sweep on --cpu-work on --cpu-scopes on
+                --out "${PROJECT_SOURCE_DIR}/build/verification/local-lighting/06/bench/${backend}/${extent}.csv")
+            set_tests_properties(${case} PROPERTIES
+                LABELS "benchmark;gpu;window;local-lighting;${backend}"
+                SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+        endforeach()
+        set(case duct_bench_gpu_frame_timing_local_lights_${backend}_four_views)
+        duct_add_runtime_test(duct_bench_gpu_frame_timing ${case}
+            --sample Sponza --backend ${backend} --width 3840 --height 2160 --views 4
+            --local-light-sweep on --cpu-work on --cpu-scopes on
+            --out "${PROJECT_SOURCE_DIR}/build/verification/local-lighting/06/bench/${backend}/four-views.csv")
+        set_tests_properties(${case} PROPERTIES
+            LABELS "benchmark;gpu;window;local-lighting;${backend}" SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
     endforeach()
 endif()

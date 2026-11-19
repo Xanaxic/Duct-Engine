@@ -1,5 +1,6 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/product/projection/editor_light_identity.h"
 
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
@@ -12,6 +13,7 @@
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_documents/create_entity_command.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
 #include <algorithm>
@@ -184,13 +186,13 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     }
     projection.identityType_ = "Scene Entity";
     projection.identityIcon_ =
-        input.sceneWorld->GetWorld().HasComponent<scene::DirectionalLight>(*selected)
-            ? ui_theme::EditorIconRole::EditorLight
-        : input.sceneWorld->GetWorld().HasComponent<scene::ReflectionProbe>(*selected)
-            ? ui_theme::EditorIconRole::EditorReflectionProbe
-        : input.sceneWorld->GetWorld().HasComponent<scene::IrradianceVolume>(*selected)
-            ? ui_theme::EditorIconRole::EditorIrradianceVolume
-            : ui_theme::EditorIconRole::EditorObject;
+        LightIdentityIcon(input.sceneWorld->GetWorld(), *selected)
+            .value_or(
+                input.sceneWorld->GetWorld().HasComponent<scene::ReflectionProbe>(*selected)
+                    ? ui_theme::EditorIconRole::EditorReflectionProbe
+                : input.sceneWorld->GetWorld().HasComponent<scene::IrradianceVolume>(*selected)
+                    ? ui_theme::EditorIconRole::EditorIrradianceVolume
+                    : ui_theme::EditorIconRole::EditorObject);
     projection.identityStatus_ =
         input.readOnly
             ? "Read only"
@@ -224,6 +226,11 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             .title = HumanizeIdentifier(componentType->typeName),
             .expanded = !input.uiState->collapsedComponents.contains(componentType->typeHash),
         };
+        const bool point = componentType->typeHash == scene::PointLight::StaticTypeHash();
+        const bool spot = componentType->typeHash == scene::SpotLight::StaticTypeHash();
+        const bool localLight = point || spot;
+        const auto* spotLight =
+            spot ? static_cast<const scene::SpotLight*>(instance.Unwrap().instance) : nullptr;
         if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash()) {
             const auto* probe =
                 static_cast<const scene::ReflectionProbe*>(instance.Unwrap().instance);
@@ -298,6 +305,34 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.precision = 2;
                 stored.hint = "0–4 texels";
             }
+            if (localLight && property.name == "intensity") {
+                constexpr float dragBudget = editor_documents::kDefaultLocalLightCandela * 0.01F;
+                stored.minimum = 0.0F;
+                stored.step = dragBudget >= 1.0F ? 1.0F : dragBudget >= 0.1F ? 0.1F : 0.01F;
+                stored.precision = stored.step == 0.01F ? 2 : 1;
+                stored.hint = "cd";
+            } else if (localLight && property.name == "range") {
+                stored.minimum = scene::kLocalLightMinimumRange;
+                stored.unit = editor_widgets::NumberUnit::Metres;
+                stored.precision = 3;
+            } else if (spotLight &&
+                       (property.name == "innerHalfAngle" || property.name == "outerHalfAngle")) {
+                const float lo = scene::kSpotMinimumOuterHalfAngle;
+                const float hi = scene::kSpotMaximumHalfAngle;
+                const auto inDomain = [hi](float value, float minimum) {
+                    return std::isfinite(value) && value >= minimum && value <= hi;
+                };
+                const bool inner = property.name == "innerHalfAngle";
+                stored.unit = editor_widgets::NumberUnit::Radians;
+                stored.precision = 1;
+                stored.minimum = inner ? 0.0F
+                                       : (inDomain(spotLight->innerHalfAngle, 0.0F)
+                                              ? std::max(lo, spotLight->innerHalfAngle)
+                                              : lo);
+                stored.maximum = inner && inDomain(spotLight->outerHalfAngle, lo)
+                                     ? spotLight->outerHalfAngle
+                                     : hi;
+            }
             if (directionalLight && (shadowBias || shadowNormal || property.name == "intensity" ||
                                      property.name == "ambientStrength"))
                 stored.minimum = 0.0F;
@@ -369,8 +404,9 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             case core::PropertyType::Float3: {
                 DUCT_TRY_ASSIGN(const math::float3 value,
                                 ReadProperty<math::float3>(property, instance.Unwrap().instance));
-                stored.kind = directionalLight && property.name == "color" ? StoredRowKind::Color
-                                                                           : StoredRowKind::Float3;
+                stored.kind = (directionalLight || localLight) && property.name == "color"
+                                  ? StoredRowKind::Color
+                                  : StoredRowKind::Float3;
                 stored.value = value;
                 stored.access = writable ? inspector::PropertyAccess::Editable
                                          : inspector::PropertyAccess::ReadOnly;
@@ -416,6 +452,28 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 break;
             }
             section.properties.push_back(std::move(stored));
+        }
+        if (localLight) {
+            const auto enabled = std::ranges::find(
+                section.properties, "enabled",
+                [](const PropertyStorage& property) { return property.address.propertyName; });
+            if (enabled != section.properties.end())
+                std::rotate(section.properties.begin(), enabled, enabled + 1);
+            const UiKey warningKey{nextKey++}; // Keep the following field identities stable.
+            const auto issue =
+                spotLight ? scene::ValidateLocalLightFields(*spotLight)
+                          : scene::ValidateLocalLightFields(
+                                *static_cast<const scene::PointLight*>(instance.Unwrap().instance));
+            if (issue != scene::LocalLightFieldIssue::None) {
+                section.properties.push_back(
+                    {.key = warningKey,
+                     .address = {.entity = selectedId},
+                     .kind = StoredRowKind::Text,
+                     .textValue = "Light not rendered. Check Intensity, Range and angles.",
+                     .warning = true,
+                     .fullWidth = true,
+                     .advance = 40.0F});
+            }
         }
         if (componentType->typeHash == scene::DirectionalLight::StaticTypeHash()) {
             const auto castsShadow = std::ranges::find(

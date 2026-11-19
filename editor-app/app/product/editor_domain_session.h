@@ -75,6 +75,21 @@ struct VolumeBoundsBox {
     bool isBlend = false;
 };
 
+struct ViewportLightPlacement {
+    std::size_t slot = 0;
+    std::uint64_t slotGeneration = 0;
+    std::uint64_t documentGeneration = 0;
+    core::SceneEntityId targetId{};
+    std::optional<ecs::EntityHandle> target{};
+    math::float3 position{};
+    std::optional<math::float3> surfaceNormal{};
+};
+
+struct ViewportContextSelection {
+    std::optional<math::float3> pastePosition;
+    std::optional<ViewportLightPlacement> lightPlacement;
+};
+
 // Product-domain owner for the live Editor session. The application still owns
 // the SceneWorld lifetime; this session owns the active scene binding and every
 // editor service that projects or mutates that world. It never draws UI.
@@ -125,9 +140,15 @@ class DomainSession final {
     [[nodiscard]] auto ViewportNavigationCaptured() const noexcept -> bool;
     [[nodiscard]] auto ApplyViewportPointerSelection(const ViewportPointerSelectionRequest& request)
         -> Result<void>;
-    // Selects the right-click target and returns its world point for the context menu.
+    // Selects the right-click target and freezes independent Paste and light placement data.
     [[nodiscard]] auto ApplyViewportContextSelection(const ViewportPointerSelectionRequest& request)
-        -> Result<std::optional<math::float3>>;
+        -> Result<ViewportContextSelection>;
+    [[nodiscard]] auto
+    LocalLightPlacementAvailability(const std::optional<ViewportLightPlacement>& placement) const
+        -> editor_framework::CommandAvailability;
+    [[nodiscard]] auto PlaceLocalLight(editor_documents::LocalLightKind kind,
+                                       const std::optional<ViewportLightPlacement>& placement)
+        -> Result<void>;
 
     [[nodiscard]] auto PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)
         -> Result<void>;

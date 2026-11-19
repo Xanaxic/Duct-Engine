@@ -121,6 +121,7 @@ set(DUCT_EDITOR_APP_SOURCES
     product/projection/editor_hierarchy_projector.cpp
     product/projection/editor_inspector_projector.h
     product/projection/editor_inspector_projector.cpp
+    product/projection/editor_light_identity.h
     product/projection/editor_scene_controls_projector.h
     product/projection/editor_scene_controls_projector.cpp
     product/projection/editor_asset_browser_projector.h

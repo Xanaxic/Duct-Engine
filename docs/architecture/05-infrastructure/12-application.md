@@ -275,10 +275,10 @@ RF-00/RF-02 target boundary：`"clear"`、`"triangle"` 和 `"textured_quad"` are
 backend smoke paths only, not production `Application` built-ins. Product scene rendering now enters
 through `SceneRenderPathAdapter`, which constructs and validates a `SetupDesc`, owns a
 `FrameLifecycle`, and uses `app::IRenderPath` only as the application adapter.
-The explicit `Create(context, shaderDir, SetupDesc)` overload uses this same validated scene
-boundary for one swapchain view or a fixed-extent viewport texture. The default product factory
-delegates to it; the GPU benchmark uses the fixed texture while retaining normal product
-presentation through a small window.
+The explicit setup overload uses the same validated scene boundary for one swapchain view or
+fixed-extent viewport textures sharing the active scene camera. The default product factory
+keeps one swapchain view and requires an active environment. The GPU benchmark retains normal
+presentation through a small window; its night fixture explicitly allows no environment.
 `product_render_runtime::RenderOneFrame()` is the current product RHI frame facade. It creates one
 move-only `RenderFrameTransaction`, which begins the declared lifecycle profile, runs render-path
 `Tick()` / runtime extraction, obtains the completed rollback token required by transient

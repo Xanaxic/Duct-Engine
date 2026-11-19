@@ -408,6 +408,26 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                 DUCT_TRY(desc_.sceneEdit->CreateDirectionalLight({}));
                 return CanFrameScene(true).executable ? FrameScene(true) : Result<void>::Ok();
             })));
+    for (const auto kind :
+         {editor_documents::LocalLightKind::Point, editor_documents::LocalLightKind::Spot}) {
+        const bool spot = kind == editor_documents::LocalLightKind::Spot;
+        DUCT_TRY(registerCommand(
+            {.stableName =
+                 spot ? "duct.command.create.light.spot" : "duct.command.create.light.point",
+             .displayName = spot ? "Spot" : "Point"},
+            std::make_unique<LambdaCommandHandler>(
+                *this,
+                [this](const editor_framework::CommandInvokeContext&) {
+                    const bool executable = desc_.sceneEdit->CanCreateEmpty();
+                    return Result<CommandAvailability>::Ok(
+                        {.executable = executable,
+                         .reason = executable ? "" : "Scene action is unavailable"});
+                },
+                [this, kind](editor_framework::CommandInvokeContext&) -> Result<void> {
+                    DUCT_TRY(desc_.sceneEdit->CreateLocalLight(kind));
+                    return CanFrameScene(true).executable ? FrameScene(true) : Result<void>::Ok();
+                })));
+    }
     DUCT_TRY(registerCommand({.stableName = "duct.command.create.environment.reflection_probe",
                               .displayName = "Reflection Probe"},
                              std::make_unique<LambdaCommandHandler>(

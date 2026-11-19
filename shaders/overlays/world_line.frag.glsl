@@ -1,6 +1,6 @@
 #version 450
 
-layout(push_constant) uniform BoxOutlinePushConstants {
+layout(push_constant) uniform WorldLinePushConstants {
     mat4 viewProjection;
     vec4 boundsMin;
     vec4 boundsMax;

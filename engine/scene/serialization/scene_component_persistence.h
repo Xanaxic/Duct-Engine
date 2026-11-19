@@ -61,8 +61,7 @@ struct ComponentPersistenceEntry {
     -> duct::Result<void>;
 
 /// Registers reflection metadata (idempotent) plus classification entries for
-/// the four built-in persistable scene components: Transform, MeshRenderer,
-/// DirectionalLight, EnvironmentComponent. Called by Serializer::Save /
+/// the built-in persistable scene components. Called by Serializer::Save /
 /// Load so a bare TypeRegistry always gets the default set. Classification is
 /// keyed by typeHash (process-global type identity), not by TypeRegistry
 /// instance: the same type cannot be Forbidden in one registry and

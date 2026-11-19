@@ -70,6 +70,7 @@ docs/plans/evidence/render-stack-repair/gpu-first-run/images/
 
 # Plan browse pages. Markdown in docs/plans/ is the contract.
 docs/plans/*.html
+!docs/plans/batch-r5-local-lighting-spec.html
 
 # Agent private diaries. Not a project fact source.
 .workbuddy/

@@ -6,9 +6,14 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 
 #include <algorithm>
+#include <cmath>
+#include <tuple>
+#include <type_traits>
+#include <utility>
 
 namespace duct::scene_renderer {
 
@@ -24,14 +29,32 @@ constexpr duct::log::Category kLogCategory{"RenderLightingSystem"};
     return duct::math::Max(value, duct::math::float3{0.0F, 0.0F, 0.0F});
 }
 
+[[nodiscard]] auto FieldIssueText(scene::LocalLightFieldIssue issue) noexcept -> const char* {
+    switch (issue) {
+    case scene::LocalLightFieldIssue::None:
+        return nullptr;
+    case scene::LocalLightFieldIssue::Color:
+        return "invalid color";
+    case scene::LocalLightFieldIssue::Intensity:
+        return "invalid intensity";
+    case scene::LocalLightFieldIssue::Range:
+        return "invalid range";
+    case scene::LocalLightFieldIssue::Angles:
+        return "invalid half angles";
+    }
+    return nullptr;
+}
+
 } // namespace
 
 RenderLightingSystem::RenderLightingSystem(duct::ecs::World& world) : duct::ecs::System(world) {}
 
 auto RenderLightingSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
-    // Reads directional lights and writes the renderer-facing lighting resource.
     return duct::ecs::SystemAccess{}
         .Reads<duct::scene::DirectionalLight>()
+        .Reads<scene::PointLight>()
+        .Reads<scene::SpotLight>()
+        .Reads<scene::SceneId>()
         .Reads<duct::scene::LocalToWorld>()
         .WritesResource<RenderLightingData>();
 }
@@ -50,6 +73,76 @@ void RenderLightingSystem::ClearLoggedIssue() noexcept {
     lastLoggedDirectionalLightCount_ = 0;
 }
 
+void RenderLightingSystem::CollectLocalLights(RenderLightingData& data) {
+    std::vector<RenderLocalLight> lights;
+    decltype(lastLocalLightIssues_) issues;
+    const auto collect = [&]<typename Light>(const Light& light, const scene::SceneId& identity,
+                                             const scene::LocalToWorld& world) {
+        if (identity.value.IsNull())
+            return;
+        constexpr bool isSpot = std::is_same_v<Light, scene::SpotLight>;
+        constexpr auto kind = isSpot ? LocalLightKind::Spot : LocalLightKind::Point;
+        constexpr auto slot = static_cast<std::size_t>(kind);
+        RenderLocalLight record{.id = identity.value,
+                                .position = world.matrix.GetTranslation(),
+                                .color = light.color,
+                                .intensity = light.intensity,
+                                .range = light.range,
+                                .kind = kind,
+                                .enabled = light.enabled};
+        const char* issue = FieldIssueText(scene::ValidateLocalLightFields(light));
+        if (!issue && !math::IsFinite(record.position))
+            issue = "invalid world position";
+        if constexpr (isSpot) {
+            if (!issue) {
+                const auto& q = world.rotation;
+                const auto lengthSquared = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+                if (!math::IsFinite(lengthSquared) ||
+                    lengthSquared <= math::kEpsilon * math::kEpsilon) {
+                    issue = "invalid world rotation";
+                } else {
+                    auto axis = math::TryNormalize(q.RotateVector({0, 0, 1}));
+                    if (axis.IsErr()) {
+                        issue = "invalid world direction";
+                    } else {
+                        record.axis = axis.Unwrap();
+                        record.cosInner = std::cos(light.innerHalfAngle);
+                        record.cosOuter = std::cos(light.outerHalfAngle);
+                    }
+                }
+            }
+        }
+        if (!issue) {
+            lights.push_back(record);
+            return;
+        }
+        issues[record.id][slot] = issue;
+        const auto previous = lastLocalLightIssues_.find(record.id);
+        if (previous == lastLocalLightIssues_.end() || previous->second[slot] != issue) {
+            duct::log::Write(duct::log::Level::Warn, kLogCategory, "%s %s not rendered: %s",
+                             isSpot ? "SpotLight" : "PointLight",
+                             core::FormatGuid(record.id).c_str(), issue);
+        }
+    };
+    world_.ForEachEntityWith<const scene::PointLight, const scene::SceneId,
+                             const scene::LocalToWorld>(
+        [&](auto, const auto& light, const auto& id, const auto& transform) {
+            collect(light, id, transform);
+        });
+    world_
+        .ForEachEntityWith<const scene::SpotLight, const scene::SceneId, const scene::LocalToWorld>(
+            [&](auto, const auto& light, const auto& id, const auto& transform) {
+                collect(light, id, transform);
+            });
+    lastLocalLightIssues_ = std::move(issues);
+    if (!lights.empty()) {
+        std::ranges::sort(lights, [](const auto& a, const auto& b) {
+            return std::tie(a.id.hi, a.id.lo, a.kind) < std::tie(b.id.hi, b.id.lo, b.kind);
+        });
+        data.localLights = std::make_shared<const std::vector<RenderLocalLight>>(std::move(lights));
+    }
+}
+
 void RenderLightingSystem::OnUpdate() {
     const duct::scene::DirectionalLight* selectedLight = nullptr;
     const duct::scene::LocalToWorld* selectedTransform = nullptr;
@@ -65,6 +158,7 @@ void RenderLightingSystem::OnUpdate() {
         });
 
     RenderLightingData data;
+    CollectLocalLights(data);
     data.directionalLightCount = lightCount;
 
     if (lightCount == 0) {

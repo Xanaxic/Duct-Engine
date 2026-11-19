@@ -9,6 +9,9 @@
 
 namespace duct::editor_documents {
 
+enum class LocalLightKind { Point, Spot };
+inline constexpr float kDefaultLocalLightCandela = 2.0F;
+
 /// Creates one scene entity through SceneWorld using an identity allocated when
 /// the command is constructed. Apply and redo consume the same persistent id;
 /// runtime EntityHandle values never enter command history. Create Empty and
@@ -45,6 +48,22 @@ class CreateDirectionalLightCommand final : public editor_framework::ICommand {
   private:
     core::SceneEntityId entityId_{};
     scene::Transform transform_{};
+};
+
+class CreateLocalLightCommand final : public editor_framework::ICommand {
+  public:
+    CreateLocalLightCommand(LocalLightKind kind, scene::Transform transform);
+
+    [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Label() const -> std::string_view override;
+
+  private:
+    core::SceneEntityId entityId_;
+    LocalLightKind kind_;
+    scene::Transform transform_;
+    std::string initialName_;
 };
 
 // Creates a root probe at the origin with a 10m world-axis box.

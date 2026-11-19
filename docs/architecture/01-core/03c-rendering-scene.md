@@ -63,7 +63,7 @@ fallback texture use 与 material residency pressure 由 Forward pipeline frame 
 Scene-owned 数据；产品路径不再把可见性写回 World 组件。`RenderSceneSource::Capture`
 拥有 view-local `ViewCullingResult` 并写入 `RenderSceneFrame`。
 
-- 帧级数据使用 set=0 `FrameUniforms` UBO（C++ owner 在 Forward；shader UBO 布局仍为 192-byte view-projection、inverse view-projection、camera position、单个 directional light、ambient 参数和 environment flags）；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive/occlusion combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
+- 帧级数据使用 set=0 `FrameUniforms` UBO（C++ owner 在 Forward；前 192 B 的矩阵、相机、方向光、ambient 和环境标志偏移不变；局部灯变体另读 64 B 分簇参数与 binding 5 的只读灯表）；材质级数据使用 set=1 material UBO + albedo/normal/metallic-roughness/emissive/occlusion combined image samplers；environment 数据使用 set=2 environment params UBO + environment/irradiance/prefilter cubemap + BRDF LUT；每次 draw 通过 push constant 提供 model matrix。
 - 当前 shader 支持 opaque direct-light PBR v1 + environment lighting v0：`baseColorFactor`、albedo、normal map、metallic-roughness（ORM: roughness=G, metallic=B）、emissive、单个 `DirectionalLight` 的 Cook-Torrance GGX 直接光，以及 active environment 时的 irradiance diffuse、prefiltered specular 和 BRDF LUT split-sum 项。CPU baker 写入的 irradiance cubemap 存储真实半球积分 `E = ∫ L cosθ dω`；fragment shader 在 diffuse IBL 项中应用 Lambert `albedo / π`，保持 direct 与 IBL 漫反射能量约定一致。
 - 缺失的 material 不是 fallback 情况：null material、非空 material 引用解析失败、类型错误或损坏引用
   都作为 hard resource error 返回。  只有 StandardPBR schema 中声明为可选的 null texture slot 可以使用
@@ -89,6 +89,10 @@ Scene-owned 数据；产品路径不再把可见性写回 World 组件。`Render
 - `RenderLightingSystem` 读取 ECS `DirectionalLight` 和派生的 `LocalToWorld.rotation`，旋转 local −Z 得到 toward-light 方向，写入 renderer-owned singleton `RenderLightingData`；不读取矩阵中的 scale/shear。多 directional light、非有限输入、缺失世界变换和退化旋转必须显式标记无效，不隐式选第一个。
   `shadowDepthBias` / `shadowNormalOffset` 与 color/intensity/ambient 一起遵守已有输入策略：非有限值标记 InvalidLightData 并停用该光；负的有限值只在 renderer 输出中钳到 0 并标记 InvalidLightData，不改写 authored component。RenderLightingSystem 建立有限非负偏移保证，Forward 不重复校验。
   `shadowDistance` 默认100 m，非有限值同样标记无效；非正有限距离只关闭阴影，保留直接光，修正后自动恢复。
+  同一次提取还按 (SceneEntityId, kind) 发布不可变 Point/Spot 记录，可由同一世界的多个视图共享。
+  位置取 LocalToWorld 的平移，Spot 光轴取世界旋转施于 local +Z；范围和锥角不受缩放。方向光缺失或
+  失效不影响局部灯收集。无效灯仅从提取结果剔除。正式 Bake 冻结场景不含两种局部灯组件，
+  反射辐射捕获也不消费局部灯记录。
 - `RenderEnvironmentSystem` 只读 ECS `EnvironmentComponent`，写入 renderer-owned singleton `RenderEnvironmentData`；没有 active environment 只是一种 extracted 状态，是否允许由 Forward/runtime 的显式 environment policy 决定。产品默认 `RequireActiveEnvironment` 会返回错误；editor/test 可显式选择 `AllowNoEnvironment`，此时才允许绑定 inert descriptor 维持 set=2 ABI，并通过 `render_pipeline_forward::PipelineFrameDiagnostics.allowedNoEnvironmentUseCount` 记录 policy 使用。多 active environment 或 active 空 `resource::Ref` 必须显式诊断并让渲染路径返回错误，而不是隐式选第一个或绑定默认环境。
 - `CullingSystem` 当前提供 CPU AABB 视锥剔除 v0：调用方传入本帧 `RenderViewData` 与 owning CPU bounds，
   `JobSystem::ParallelFor` 并行测试 AABB，返回 owning `ViewCullingResult`（缺失条目按可见处理）。没有

@@ -1,4 +1,4 @@
-cbuffer BoxOutlinePushConstants : register(b0, space0) {
+cbuffer WorldLinePushConstants : register(b0, space0) {
     float4x4 viewProjection;
     float4 boundsMin;
     float4 boundsMax;

@@ -13,7 +13,6 @@
 namespace duct::editor {
 
 inline constexpr std::string_view kReleaseGameInputAction = "duct.action.play.release_input";
-inline constexpr std::string_view kStopPlaySessionAction = "duct.action.play.stop";
 inline constexpr std::string_view kStartPlaySessionAction = "duct.action.play.start";
 inline constexpr std::string_view kStartSimulateSessionAction = "duct.action.play.simulate";
 

@@ -15,7 +15,8 @@ namespace duct::rhi::vulkan {
     -> VkPipelineStageFlags2;
 [[nodiscard]] auto AccessMaskForLayout2(VkImageLayout layout) noexcept -> VkAccessFlags2;
 
-[[nodiscard]] auto BufferBarrierScope(ResourceState state) noexcept
+[[nodiscard]] auto BufferBarrierScope(ResourceState state,
+                                      ShaderStageMask shaderReadStages) noexcept
     -> std::pair<VkPipelineStageFlags2, VkAccessFlags2>;
 
 } // namespace duct::rhi::vulkan

@@ -7,6 +7,7 @@
 #include "engine/core/log/log.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
+#include "engine/rendering/pipelines/forward/forward_light_clusters.h"
 #include "engine/rendering/pipelines/forward/forward_material_support.h"
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
@@ -339,6 +340,8 @@ void MaterialBindings::Destroy() noexcept {
         device_->DestroyBindGroupLayout(wireframeFrameLayout_);
     wireframeFrameLayout_.Reset();
     if (!deviceLost) {
+        if (clusteredFrameLayout_.IsValid())
+            device_->DestroyBindGroupLayout(clusteredFrameLayout_);
         if (frameBindGroupLayout_.IsValid()) {
             device_->DestroyBindGroupLayout(frameBindGroupLayout_);
             frameBindGroupLayout_.Reset();
@@ -463,13 +466,23 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
     return Result<rhi::BindGroupHandle>::Ok(binding.bindGroup);
 }
 
+auto MaterialBindings::EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout)
+    -> Result<rhi::BindGroupLayoutHandle> {
+    if (!clusteredFrameLayout_.IsValid()) {
+        DUCT_TRY_ASSIGN(auto group, FindLayoutGroup(layout, "Frame"));
+        DUCT_TRY_ASSIGN(clusteredFrameLayout_,
+                        CreateBindGroupLayout(*device_, *group, "clustered_scene_frame_layout"));
+    }
+    return Result<rhi::BindGroupLayoutHandle>::Ok(clusteredFrameLayout_);
+}
+
 auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
                                  const FrameUniforms& uniforms,
                                  const IrradianceSetUniforms& irradianceUniforms,
                                  rhi::CombinedImageSamplerBinding irradiance,
                                  rhi::CombinedImageSamplerBinding geometry,
-                                 rhi::CombinedImageSamplerBinding probeData)
-    -> Result<rhi::BindGroupHandle> {
+                                 rhi::CombinedImageSamplerBinding probeData,
+                                 LightClusterSlot* clusters) -> Result<rhi::BindGroupHandle> {
     DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
     auto& slots = frameBindings_[output.value];
     if (slots.size() < frame.framesInFlight)
@@ -548,6 +561,24 @@ auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResou
                             .type = rhi::BindingType::CombinedImageSampler,
                             .image = probeData}};
     DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
+    if (clusters != nullptr) {
+        if (!clusters->sceneBindings.IsValid()) {
+            DUCT_TRY_ASSIGN(
+                clusters->sceneBindings,
+                gpuRuntime_->AllocateBindGroup({.layout = clusteredFrameLayout_,
+                                                .kind = gpu_runtime::DescriptorKind::SampledTexture,
+                                                .debugName = "clustered_scene_frame_binding"}));
+        }
+        std::array<rhi::BindGroupWrite, 6> clusteredWrites;
+        std::ranges::copy(writes, clusteredWrites.begin());
+        clusteredWrites.back() = {
+            .binding = 5,
+            .type = rhi::BindingType::ReadOnlyStorageBuffer,
+            .buffer = {.buffer = clusters->storage, .range = clusters->storageBytes, .stride = 4}};
+        for (auto& write : clusteredWrites)
+            write.bindGroup = clusters->sceneBindings;
+        DUCT_TRY(gpuRuntime_->UpdateBindGroup(clusteredWrites));
+    }
     DUCT_TRY_ASSIGN(
         auto uploadedVolume,
         gpuRuntime_->UploadBuffer({.dst = binding.irradianceUbo,

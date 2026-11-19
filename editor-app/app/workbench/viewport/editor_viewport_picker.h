@@ -8,6 +8,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
+#include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <cstdint>
 #include <optional>
@@ -59,16 +60,22 @@ struct ViewportPickRequest {
 #pragma warning(pop)
 #endif
 
+enum class ViewportPickKind { Mesh, Marker };
+
 struct ViewportPickHit {
     core::SceneEntityId entityId{};
     math::float3 worldPosition{};
     float worldDistance = 0.0F;
+    ViewportPickKind kind = ViewportPickKind::Mesh;
+    std::optional<math::float3> worldNormal;
 };
 
 enum class ViewportEntityMarkerKind { Light, ReflectionProbe, IrradianceVolume };
 struct ViewportMarkerLight {
     math::float3 emissionDirection{};
     math::float3 color{};
+    ui_theme::EditorIconRole icon = ui_theme::EditorIconRole::EditorLight;
+    bool enabled = true;
 };
 struct ViewportEntityMarker {
     core::SceneEntityId entityId{};

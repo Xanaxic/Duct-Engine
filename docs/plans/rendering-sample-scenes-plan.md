@@ -240,6 +240,10 @@ view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素�
 不做 depth prepass 前置；方向光仍走全局路径。
 验收：Sponza 放数百盏点光的真实画面；簇分配 CPU 参考实现对拍；灯数增加时着色开销按簇内灯数增长。
 
+当前状态见 [R5 局部光照规格](batch-r5-local-lighting-spec.html)：Editor 标记与交互已验收；
+Release 双后端预算 B [已测量](../../build/verification/local-lighting/06/README.md)，回归门已裁定；
+4K 分簇回归上限 2.35 ms，优化目标 2.00 ms，本批不实施优化。
+
 ### R6 — 后处理（RF-13 子集）
 
 曝光控制、抗锯齿、bloom；具体范围在 R2–R5 后按画面缺陷确定。

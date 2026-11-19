@@ -1,6 +1,7 @@
 #include "rhi_frame_retirement_waiter.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/profiler/profiler.h"
 #include "engine/rendering/rhi/rhi_device.h"
 
 #include <string>
@@ -54,6 +55,7 @@ auto RhiFrameRetirementWaiter::WaitForFrameRetirement(render::FrameSerial serial
             continue;
         }
 
+        DUCT_PROFILE_SCOPE("Wait for render frame retirement", profiler::Owner::Scene);
         auto waitResult = device_->WaitForFrameCompletion(rhi::FrameResourceContext{
             .frameSlot = it->context.frameSlot,
             .framesInFlight = it->context.framesInFlight,

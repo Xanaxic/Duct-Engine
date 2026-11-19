@@ -108,7 +108,7 @@ auto AccessMaskForLayout2(VkImageLayout layout) noexcept -> VkAccessFlags2 {
     }
 }
 
-auto BufferBarrierScope(ResourceState state) noexcept
+auto BufferBarrierScope(ResourceState state, ShaderStageMask shaderReadStages) noexcept
     -> std::pair<VkPipelineStageFlags2, VkAccessFlags2> {
     switch (state) {
     case ResourceState::Undefined:
@@ -118,12 +118,13 @@ auto BufferBarrierScope(ResourceState state) noexcept
     case ResourceState::CopyDst:
         return {VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT};
     case ResourceState::ShaderWrite:
-        return {VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT};
+        return {VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
     case ResourceState::ShaderRead:
+        return {PipelineStageForLayout2(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, shaderReadStages),
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT};
     case ResourceState::UniformBuffer:
-        return {VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_UNIFORM_READ_BIT};
+        return {VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_UNIFORM_READ_BIT};
     case ResourceState::VertexBuffer:
         return {VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT, VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT};
     case ResourceState::IndexBuffer:

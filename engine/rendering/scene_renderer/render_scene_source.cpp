@@ -483,6 +483,8 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.serial = request.serial;
         frame.scene.candidates = std::move(candidates);
         frame.scene.lighting = lightingResult.Unwrap().get();
+        if (request.captureReflectionRadiance)
+            frame.scene.lighting.localLights.reset();
         frame.scene.environment = std::move(environment).Unwrap();
         frame.scene.extraction = extractionMetrics;
         if (!request.captureReflectionRadiance &&

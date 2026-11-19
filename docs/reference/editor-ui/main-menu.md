@@ -91,7 +91,8 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | Mesh ▸ Box | | ✓ | `duct.command.create.mesh.box`；原点放置并选中新对象 |
 | Mesh ▸ Sphere / Cylinder / Plane / Capsule | | ○ | |
 | Light ▸ Directional | | ✓ | `duct.command.create.light.directional`；创建并选中，Inspector 中开启 Casts Shadow；支持撤销/重做 |
-| Light ▸ Point / Spot | | ○ | |
+| Light ▸ Point | | ✓ | `duct.command.create.light.point`; 创建白色 2 cd、Range 5 m 的根实体并选中；有可用视图时取景。 |
+| Light ▸ Spot | | ✓ | `duct.command.create.light.spot`; 同上，默认朝世界 −Y，内外半角 20° / 30°。 |
 | Camera | | ○ | |
 | — | | | |
 | Environment ▸ Sky / Reflection Probe | | ✓ | |
@@ -228,7 +229,7 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | 位置 | 项 |
 |---|---|
 | 视口 · 无选中 | Create ▸ · — · Paste · Select All · Unhide All · — · Frame All |
-| 视口 · 有选中 | Cut · Copy · Paste · Duplicate · Rename · — · Transform ▸ · Align ▸ · Parent ▸ · Pivot ▸ · — · Hide · Isolate · Frame Selected · — · Delete |
+| 视口 · 有选中 | Create ▸ · — · Cut · Copy · Paste · Duplicate · Rename · — · Transform ▸ · Align ▸ · Parent ▸ · Pivot ▸ · — · Hide · Isolate · Frame Selected · — · Delete |
 | Hierarchy · 行 | Create ▸（只含 Empty Child，显示 Empty，作子级）· — · Cut · Copy · Paste · Duplicate · Rename · — · Parent ▸ · — · Hide · Lock · Frame Selected · — · Delete |
 | Hierarchy · 空白 | Create ▸ · Paste · Select All |
 | Asset Browser | 保持现有菜单；另加预留 Reimport · Show in Explorer |
@@ -236,16 +237,24 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | 入口 | 落点 | 父级 |
 |---|---|---|
 | Ctrl+V / Edit 菜单 / Hierarchy 菜单 Paste | 复制或剪切时的世界位置；视口焦点、悬停和鼠标位置不改变落点 | 顶层 |
-| 视口右键菜单 Paste | 打开菜单时的拾取表面点，否则 y=0 构造平面交点；无交点则原位 | 顶层 |
+| 视口右键菜单 Paste | 打开菜单时的原始拾取点（包括标记中心），未命中则用本槽构造平面交点；无点则原位 | 顶层 |
+| 视口右键 Create ▸ Light ▸ Point / Spot | 网格面沿迎向射线的面法线分别偏移 0.75 m / 0.10 m；构造平面交点不偏移；无资格时禁用 | 顶层 |
 | Cut → Ctrl+V | 剪切时的世界位置；名称与 Tag 空闲则保留，新 ID；撤销 Cut 恢复原 ID 与原父级 | 顶层 |
 
 视口两种右键菜单只有一项 Paste，以 surface slot 发出带可选落点的产品 intent，
-不经 CommandRegistry 参数通道。打开菜单时冻结落点：优先使用拾取表面命中点，
-没有命中则取射线与 y=0 构造平面的交点；仍无交点时按复制时世界位置粘贴。
+不经 CommandRegistry 参数通道。打开菜单时冻结原始拾取点；没有命中则取射线与本槽构造平面的交点；
+仍无交点时按复制时世界位置粘贴。局部灯的法线偏移和放置资格不影响 Paste。
 菜单存续期间不重新拾取，也不因缺少落点禁用；空剪贴板提示 `Clipboard is empty`。
 全部根放到顶层，有落点时以复制时世界原点平均值（与 Pivot Median 相同）为整体轴心
 平移到落点，保持旋转、缩放和根间相对位置。共用 Paste 工厂与命名 / Tag 规则，
 一次撤销，选中全部新根。Ctrl+V、Edit、Hierarchy 的 Paste 均为原位顶层粘贴。
+
+顶栏、Hierarchy 空白和两个视口菜单共用同一完整 Create 描述，Light 固定为 Directional、Point、Spot。
+只有视口的 Point / Spot 通过各自的放置 slot 消费打开菜单时的快照：Spot 网格命中朝向迎向射线的法线，
+构造平面命中朝世界 −Y，Point 使用单位旋转。创建后选中新灯，不移动相机。
+命中标记、无有限落点或快照失效时，仅这两行因放置原因禁用，提示 `No placement point`。
+目标删除或布局移除快照所用的槽后，本菜单的放置资格不会因 Undo 或槽号复用而恢复。
+其他 Create 项保留原命令与放置行为。
 
 视口右键未选中的对象先 Replace，右键已选中的对象或空白保留选择，再按当前选择决定
 Selected / Empty 菜单。Hierarchy 右键未选中行 Replace；已选中行成为 primary，选择集不变；
@@ -263,7 +272,7 @@ BindingRegistry 的 InputChord 经 FormatChord 格式化为快捷键文字。Com
 描述表、静态原因文案和构建结果所拥有的快捷键字符串；构建结果必须活过当次绘制。
 
 预留项不注册命令，显示禁用状态和未开放原因；只有实际可用的命令返回 activatedId，
-由 ProductSurface 在帧提交时调用 ExecuteByName。顶栏、视口和 Hierarchy 右键共用
+注册命令由 ProductSurface 在帧提交时调用 ExecuteByName，surface slot 则提交相应 typed intent。顶栏、视口和 Hierarchy 右键共用
 DrawProductCommandMenu 的构建、绘制与 typed intent 分发路径；右键标题借用当帧调用方持有的字符串。Window 的 Panels/Utilities 保留动态 Pane
 生成与显示/隐藏意图。Window 的 Panels、Utilities、Reset Workspace Layout 通过描述表的
 surface 插槽接入 ProductSurface。重置行提交 ResetWorkspaceIntent，打开现有确认窗口，确认后才重置；

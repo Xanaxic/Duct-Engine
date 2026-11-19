@@ -145,7 +145,8 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
                   ErrorSubsystem::Editor));
     const std::array supported{
         scene::Transform::StaticTypeHash(),        scene::MeshRenderer::StaticTypeHash(),
-        scene::DirectionalLight::StaticTypeHash(), scene::EnvironmentComponent::StaticTypeHash(),
+        scene::DirectionalLight::StaticTypeHash(), scene::PointLight::StaticTypeHash(),
+        scene::SpotLight::StaticTypeHash(),        scene::EnvironmentComponent::StaticTypeHash(),
         scene::ReflectionProbe::StaticTypeHash(),  scene::IrradianceVolume::StaticTypeHash()};
     bool complete = true;
     registry.ForEachComponent([&](const auto& type) {
@@ -160,6 +161,8 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     DUCT_TRY(CollectComponentReferences<scene::Transform>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::MeshRenderer>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::DirectionalLight>(world, registry, ids));
+    DUCT_TRY(CollectComponentReferences<scene::PointLight>(world, registry, ids));
+    DUCT_TRY(CollectComponentReferences<scene::SpotLight>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::EnvironmentComponent>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::ReflectionProbe>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::IrradianceVolume>(world, registry, ids));

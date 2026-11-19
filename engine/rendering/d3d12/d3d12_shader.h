@@ -18,6 +18,7 @@ enum class ShaderResourceKind : std::uint8_t {
     TextureSrv,
     StorageBuffer,
     Sampler,
+    ReadOnlyStorageBuffer,
 };
 
 struct ShaderResourceBinding {

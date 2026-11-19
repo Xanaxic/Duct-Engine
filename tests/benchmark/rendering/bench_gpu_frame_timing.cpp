@@ -12,7 +12,9 @@
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/timer.h"
+#include "engine/rendering/pipelines/forward/forward_light_clusters.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
@@ -21,6 +23,7 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -109,6 +112,8 @@ struct Options {
     std::filesystem::path reflectionAssets;
     bool cpuWork = false;
     bool cpuScopes = false;
+    bool localLightSweep = false;
+    std::uint32_t views = 1;
     std::uint32_t width = 1920;
     std::uint32_t height = 1080;
     std::uint32_t warmupFrames = 120;
@@ -167,6 +172,12 @@ auto ParseOptions(int argc, char** argv) -> Result<Options> {
                                             ErrorSubsystem::Rendering);
             }
             result.cpuScopes = value == "on";
+        } else if (key == "--local-light-sweep") {
+            if (value != "on" && value != "off")
+                return Result<Options>::Err(ErrorCode::InvalidData,
+                                            "--local-light-sweep requires on or off",
+                                            ErrorSubsystem::Rendering);
+            result.localLightSweep = value == "on";
         } else if (key == "--shader-root") {
             result.shaderRoot = argv[index + 1];
         } else if (key == "--out") {
@@ -189,6 +200,8 @@ auto ParseOptions(int argc, char** argv) -> Result<Options> {
                 result.warmupFrames = number;
             else if (key == "--frames")
                 result.frames = number;
+            else if (key == "--views")
+                result.views = number;
             else
                 return Result<Options>::Err(ErrorCode::InvalidData, "Unknown benchmark option",
                                             ErrorSubsystem::Rendering);
@@ -198,6 +211,17 @@ auto ParseOptions(int argc, char** argv) -> Result<Options> {
         return Result<Options>::Err(ErrorCode::InvalidData, "Benchmark frame count is too large",
                                     ErrorSubsystem::Rendering);
     }
+    if ((result.views != 1 && result.views != 4) ||
+        (result.views == 4 && (!result.localLightSweep || result.width % 2 || result.height % 2)))
+        return Result<Options>::Err(ErrorCode::InvalidData,
+                                    "Four benchmark views require an even extent and a light sweep",
+                                    ErrorSubsystem::Rendering);
+    if (result.localLightSweep && (result.sample != "Sponza" || result.shadows ||
+                                   result.pairedReflections || result.localReflections))
+        return Result<Options>::Err(
+            ErrorCode::InvalidData,
+            "The frozen local-light sweep requires Sponza, shadows off and no local reflections",
+            ErrorSubsystem::Rendering);
     return Result<Options>::Ok(std::move(result));
 }
 
@@ -308,11 +332,12 @@ struct SceneServices {
     ecs::EntityHandle camera;
     std::array<ecs::EntityHandle, 2> reflectionEntities;
     std::array<scene::ReflectionProbe, 2> reflectionSettings;
+    std::vector<ecs::EntityHandle> localLightEntities;
 };
 
 auto PopulateScene(app::EngineContext& context, const Content& content,
-                   const std::filesystem::path& directory, SceneServices& services, bool shadows)
-    -> Result<void> {
+                   const std::filesystem::path& directory, SceneServices& services,
+                   const Options& options) -> Result<void> {
     DUCT_TRY(context.vfs->Mount({.virtualRoot = "/benchmark", .physicalRoot = directory}));
     DUCT_TRY_ASSIGN(auto mounted,
                     resource::MountAssetManifest(content.manifest, *context.assetRegistry,
@@ -349,21 +374,29 @@ auto PopulateScene(app::EngineContext& context, const Content& content,
     scene::Transform lightPose;
     lightPose.rotation = math::TryFromToRotation({0, 0, -1}, {0, 1, 0}).Unwrap();
     DUCT_TRY(context.sceneWorld->SetTransform(light, lightPose));
-    lighting.get().castsShadow = shadows;
-    DUCT_TRY_ASSIGN(auto environmentPath,
-                    context.assetRegistry->GetPath(scene_renderer::kDefaultEnvironmentAssetId));
-    DUCT_TRY_ASSIGN(auto environmentResource,
-                    context.resourceRegistry->Load<resource::EnvironmentResource>(environmentPath));
-    (void)environmentResource;
-    DUCT_TRY_ASSIGN(auto environment, context.sceneWorld->CreateEntity());
-    DUCT_TRY_ASSIGN(auto environmentComponent,
-                    context.world->AddComponent<scene::EnvironmentComponent>(environment));
-    environmentComponent.get().environment.assetId = scene_renderer::kDefaultEnvironmentAssetId;
-    environmentComponent.get().isActive = true;
+    lighting.get().castsShadow = options.shadows;
+    if (options.localLightSweep) {
+        lighting.get().intensity = 0;
+        lighting.get().ambientStrength = 0.12F;
+    } else {
+        DUCT_TRY_ASSIGN(auto environmentPath,
+                        context.assetRegistry->GetPath(scene_renderer::kDefaultEnvironmentAssetId));
+        DUCT_TRY_ASSIGN(
+            auto environmentResource,
+            context.resourceRegistry->Load<resource::EnvironmentResource>(environmentPath));
+        (void)environmentResource;
+        DUCT_TRY_ASSIGN(auto environment, context.sceneWorld->CreateEntity());
+        DUCT_TRY_ASSIGN(auto environmentComponent,
+                        context.world->AddComponent<scene::EnvironmentComponent>(environment));
+        environmentComponent.get().environment.assetId = scene_renderer::kDefaultEnvironmentAssetId;
+        environmentComponent.get().isActive = true;
+    }
     DUCT_TRY_ASSIGN(auto cameraEntity, context.sceneWorld->CreateEntity());
     DUCT_TRY_ASSIGN(auto cameraComponent,
                     context.world->AddComponent<camera::CameraComponent>(cameraEntity));
     cameraComponent.get().active = true;
+    if (options.localLightSweep)
+        cameraComponent.get().fovY = 60.0F * math::kPi / 180.0F;
     services = {.world = context.world,
                 .sceneWorld = context.sceneWorld,
                 .transforms = context.computeWorldTransforms,
@@ -442,14 +475,78 @@ auto SetReflectionBoxes(SceneServices& services, bool enabled) -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto SetOrbitCamera(SceneServices& services, const Content& content, std::uint32_t frame)
-    -> Result<void> {
+// Matches the indoor, axial camera of the Sponza calibration. The array occupies a fixed
+// A 12 x 8 m patch above the visible floor; 16 lights use a coarser 4 x 4 grid.
+constexpr math::float3 kSponzaEye{9.0F, -4.4F, 3.7F};
+constexpr math::float3 kSponzaAim{-9.0F, -4.4F, 3.7F};
+constexpr math::float3 kLightArrayCenter{-4.5F, -4.45F, 0.7F};
+constexpr float kLightArrayLength = 12.0F;
+constexpr float kLightArrayWidth = 8.0F;
+
+struct LightState {
+    std::uint32_t count = 0;
+    bool overlap = false;
+};
+
+auto SetLightArray(SceneServices& services, LightState state) -> Result<void> {
+    const auto side = state.count == 16 ? 4U : 16U;
+    const float spacingX = kLightArrayLength / static_cast<float>(side);
+    const float spacingZ = kLightArrayWidth / static_cast<float>(side);
+    const float range = spacingX * 1.5F;
+    constexpr math::Quat kDown{0.70710678F, 0, 0, 0.70710678F};
+    for (std::size_t index = 0; index < services.localLightEntities.size(); ++index) {
+        const auto entity = services.localLightEntities[index];
+        const auto i = static_cast<std::uint32_t>(index);
+        auto position = kLightArrayCenter;
+        if (!state.overlap) {
+            const float middle = 0.5F * static_cast<float>(side - 1);
+            position.x += (static_cast<float>(i % side) - middle) * spacingX;
+            position.z += (static_cast<float>(i / side) - middle) * spacingZ;
+        }
+        if (i % 2 == 0) {
+            auto& point = *services.world->TryGetComponent<scene::PointLight>(entity);
+            point.range = range;
+            point.enabled = i < state.count;
+        } else {
+            auto& spot = *services.world->TryGetComponent<scene::SpotLight>(entity);
+            spot.range = range;
+            spot.enabled = i < state.count;
+        }
+        if (i < state.count)
+            DUCT_TRY(services.sceneWorld->SetTransform(entity,
+                                                       {.position = position, .rotation = kDown}));
+    }
+    return Result<void>::Ok();
+}
+
+auto AddLightArray(SceneServices& services) -> Result<void> {
+    services.localLightEntities.reserve(256);
+    for (std::uint32_t i = 0; i < 256; ++i) {
+        DUCT_TRY_ASSIGN(auto entity, services.sceneWorld->CreateEntityWithId({0x172dad91, i + 1}));
+        if (i % 2 == 0) {
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto light,
+                            services.world->AddComponent<scene::PointLight>(
+                                entity, scene::PointLight{.intensity = 2, .enabled = false}));
+        } else {
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto light,
+                            services.world->AddComponent<scene::SpotLight>(
+                                entity, scene::SpotLight{.intensity = 2, .enabled = false}));
+        }
+        services.localLightEntities.push_back(entity);
+    }
+    return Result<void>::Ok();
+}
+
+auto SetBenchmarkCamera(SceneServices& services, const Content& content, bool fixed,
+                        std::uint32_t frame) -> Result<void> {
     // A 600-frame measured run covers exactly one orbit, independent of wall-clock pacing.
     constexpr float kOrbitStep = 2.0F * math::kPi / 600.0F;
     const float angle = static_cast<float>(frame) * kOrbitStep;
-    const auto position = content.center + math::float3{content.radius * std::sin(angle), 0.0F,
-                                                        content.radius * std::cos(angle)};
-    DUCT_TRY_ASSIGN(auto view, math::float4x4::TryLookAt(position, content.center, {0, 1, 0}));
+    const auto position = fixed ? kSponzaEye
+                                : content.center + math::float3{content.radius * std::sin(angle), 0,
+                                                                content.radius * std::cos(angle)};
+    const auto aim = fixed ? kSponzaAim : content.center;
+    DUCT_TRY_ASSIGN(auto view, math::float4x4::TryLookAt(position, aim, {0, 1, 0}));
     DUCT_TRY_ASSIGN(auto inverse, view.TryInverse());
     DUCT_TRY_ASSIGN(auto pose, inverse.TryDecompose());
     DUCT_TRY(services.sceneWorld->SetTransform(services.camera,
@@ -465,8 +562,44 @@ struct Row {
     app::GpuFrameTiming gpu;
 };
 
+struct LightTableStats {
+    std::uint32_t lights = 0;
+    std::uint32_t wordsPerCluster = 0;
+    std::uint64_t bytesPerView = 0;
+};
+
+auto SummarizeLightTable(SceneServices& services, const Options& options, std::uint32_t expected)
+    -> Result<LightTableStats> {
+    // This observation runs before warmup, using the same extractor and table builder as rendering.
+    scene_renderer::RenderLightingSystem lightingSystem(*services.world);
+    lightingSystem.OnUpdate();
+    DUCT_TRY_ASSIGN(auto lighting,
+                    services.world->GetSingleton<scene_renderer::RenderLightingData>());
+    DUCT_TRY_ASSIGN(auto camera, services.world->GetSingleton<scene::CameraView>());
+    const auto& view = camera.get();
+    const auto divisor = options.views == 4 ? 2U : 1U;
+    const auto& lights = lighting.get().localLights;
+    DUCT_TRY_ASSIGN(auto table,
+                    render_pipeline_forward::BuildLightClusterInput(
+                        lights ? std::span<const scene_renderer::RenderLocalLight>(*lights)
+                               : std::span<const scene_renderer::RenderLocalLight>{},
+                        {view.hasActiveCamera, view.viewMatrix, view.projectionMatrix,
+                         view.viewProjectionMatrix, view.cameraPosition},
+                        {options.width / divisor, options.height / divisor}));
+    const auto count = table.uniforms.grid[3];
+    if (!view.hasActiveCamera || count != expected) {
+        return Result<LightTableStats>::Err(
+            ErrorCode::InvalidState,
+            "Local light fixture: expected " + std::to_string(expected) +
+                " visible lights per view, got " + std::to_string(count),
+            ErrorSubsystem::Rendering);
+    }
+    return Result<LightTableStats>::Ok({count, table.uniforms.grid[2], table.byteSize});
+}
+
 auto WriteResults(const Options& options, const std::vector<Row>& rows,
-                  std::uint64_t cpuWorkBeginNs, std::uint64_t cpuWorkEndNs) -> Result<void> {
+                  std::uint64_t cpuWorkBeginNs, std::uint64_t cpuWorkEndNs, LightState lightState,
+                  LightTableStats table) -> Result<void> {
     std::error_code error;
     if (!options.output.parent_path().empty()) {
         std::filesystem::create_directories(options.output.parent_path(), error);
@@ -516,8 +649,10 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows,
         << "Reflection layout: "
         << (options.overlappingReflections ? "overlap: two local + global" : "split") << '\n'
         << "Reflection assets: " << options.reflectionAssets.string() << '\n'
-        << "Scene: " << options.sample
-        << " + DirectionalLight + kiara_1_dawn; fixed 600-frame orbit.\n"
+        << "Scene: " << options.sample << " views=" << options.views
+        << (options.localLightSweep
+                ? " night fixture; fixed camera.\n"
+                : " + DirectionalLight + kiara_1_dawn; fixed 600-frame orbit.\n")
         << "Requested present mode=Immediate; actual present mode=Immediate.\n"
         << "GPU timestamps measure the command-list frame range, excluding Present and CPU waits.\n"
         << "Each pass includes its preceding barriers. Unattributed includes ExecuteFinalBarriers\n"
@@ -526,8 +661,16 @@ auto WriteResults(const Options& options, const std::vector<Row>& rows,
         << "has no editor UI, so it has no editor_swapchain column.\n"
         << "P50/P99: nearest-rank, sorted sample at ceil(p * n), one-based.\n"
         << "1% low: mean GPU frame ms of the slowest ceil(n / 100) frames, at least one;\n"
-        << "FPS = 1000 / that mean GPU frame ms.\n"
-        << "column,avgMs,P50Ms,P99Ms,maxMs\n";
+        << "FPS = 1000 / that mean GPU frame ms.\n";
+    if (options.localLightSweep)
+        summary << "Local lights=" << lightState.count
+                << " layout=" << (lightState.overlap ? "overlap" : "spread")
+                << " camera=(9,-4.4,3.7)->(-9,-4.4,3.7), verticalFov=60 degrees"
+                   " intensity=2cd ambient=0.12\n"
+                << "Table per view: N=" << table.lights << " W=" << table.wordsPerCluster
+                << " bytes=" << table.bytesPerView
+                << " allViewsBytes=" << options.views * table.bytesPerView << '\n';
+    summary << "column,avgMs,P50Ms,P99Ms,maxMs\n";
     for (std::size_t index = 0; index < columns.size(); ++index) {
         const auto statistics = tests::rendering::SummarizeFrameTimings(columns[index]);
         const auto name = index == 0   ? "cpuFrameMs"
@@ -590,8 +733,9 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
     desc.simulateMainWorld = false;
     desc.renderPathFactory =
         [&](app::RenderPathCreateContext context) -> Result<app::RenderPathRuntimeContract> {
-        DUCT_TRY(
-            PopulateScene(context.engine, content, temporary.Path(), services, options.shadows));
+        DUCT_TRY(PopulateScene(context.engine, content, temporary.Path(), services, options));
+        if (options.localLightSweep)
+            DUCT_TRY(AddLightArray(services));
         if (options.localReflections || options.pairedReflections)
             DUCT_TRY(AddReflectionBoxes(context.engine, content, services, options));
         auto targetInfo = context.engine.rhiDevice->GetPresentationTargetInfo(
@@ -613,20 +757,28 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
         }
         DUCT_TRY_ASSIGN(auto setup, app::BuildSceneRenderSetupDesc(context.engine));
         setup.capabilityRequest.required.push_back(render::Capability::ViewportTextureOutput);
-        setup.outputSet.outputs.front() =
-            render::OutputDesc{.outputId = render::OutputId{"benchmark.viewport"},
-                               .surfaceId = render::SurfaceId{"benchmark.view"},
-                               .kind = render::OutputKind::ViewportTexture,
-                               .format = rhi::Format::B8G8R8A8_UNorm,
-                               .extent = {.width = options.width, .height = options.height},
-                               .extentPolicy = render::ViewportExtentPolicy::Fixed};
+        setup.outputSet.outputs.clear();
+        const auto divisor = options.views == 4 ? 2U : 1U;
+        for (std::uint32_t index = 0; index < options.views; ++index) {
+            const auto suffix = index == 0 ? std::string{} : "." + std::to_string(index);
+            setup.outputSet.outputs.push_back(render::OutputDesc{
+                .outputId = render::OutputId{"benchmark.viewport" + suffix},
+                .surfaceId = render::SurfaceId{"benchmark.view" + suffix},
+                .kind = render::OutputKind::ViewportTexture,
+                .format = rhi::Format::B8G8R8A8_UNorm,
+                .extent = {.width = options.width / divisor, .height = options.height / divisor},
+                .extentPolicy = render::ViewportExtentPolicy::Fixed});
+        }
         services.world->SetSingleton<scene::Viewport>(scene::Viewport{
             static_cast<float>(options.width) / static_cast<float>(options.height)});
-        return app::SceneRenderPathAdapter::Create(context.engine,
-                                                   options.shaderRoot.empty()
-                                                       ? std::string(context.shaderDirectory)
-                                                       : options.shaderRoot.string(),
-                                                   std::move(setup))
+        return app::SceneRenderPathAdapter::Create(
+                   context.engine,
+                   options.shaderRoot.empty() ? std::string(context.shaderDirectory)
+                                              : options.shaderRoot.string(),
+                   std::move(setup),
+                   options.localLightSweep
+                       ? render_runtime::EnvironmentPolicy::AllowNoEnvironment
+                       : render_runtime::EnvironmentPolicy::RequireActiveEnvironment)
             .AndThen([](auto path) {
                 return app::RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(path));
             });
@@ -644,9 +796,16 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
     }
     std::uint64_t renderedFrames = 0;
     const std::array<bool, 4> pairedStates{false, true, true, false};
-    const auto phaseCount = options.pairedReflections ? pairedStates.size() : 1;
+    constexpr std::array lightStates{LightState{},    LightState{16}, LightState{},
+                                     LightState{256}, LightState{},   LightState{256, true},
+                                     LightState{}};
+    const auto phaseCount = options.localLightSweep     ? lightStates.size()
+                            : options.pairedReflections ? pairedStates.size()
+                                                        : 1;
     for (std::size_t stage = 0; stage < phaseCount; ++stage) {
         auto phase = options;
+        const auto lightState = options.localLightSweep ? lightStates[stage] : LightState{};
+        LightTableStats table;
         if (options.pairedReflections) {
             phase.localReflections = pairedStates[stage];
             phase.pairedReflections = false;
@@ -656,6 +815,16 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
                 "-" + std::to_string(stage + 1) + (phase.localReflections ? "-two-boxes" : "-none");
             phase.output += extension.native();
             DUCT_TRY(SetReflectionBoxes(services, phase.localReflections));
+        } else if (options.localLightSweep) {
+            const auto extension = phase.output.extension();
+            phase.output.replace_extension();
+            phase.output += "-" + std::to_string(stage + 1) + "-n" +
+                            std::to_string(lightState.count) +
+                            (lightState.overlap ? "-overlap" : "");
+            phase.output += extension.native();
+            DUCT_TRY(SetLightArray(services, lightState));
+            DUCT_TRY(SetBenchmarkCamera(services, content, true, 0));
+            DUCT_TRY_ASSIGN(table, SummarizeLightTable(services, phase, lightState.count));
         }
         scopeTotals.clear();
         const auto serialBase = renderedFrames;
@@ -691,7 +860,8 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
                 DUCT_TRY_ASSIGN(cpuWorkBeginNs, ReadThreadCpuNs());
             }
             const auto orbitFrame = frame < phase.warmupFrames ? frame : frame - phase.warmupFrames;
-            DUCT_TRY(SetOrbitCamera(services, content, orbitFrame));
+            if (!phase.localLightSweep)
+                DUCT_TRY(SetBenchmarkCamera(services, content, false, orbitFrame));
             DUCT_TRY_ASSIGN(auto outcome, app::product_render_runtime::RenderOneFrame(application));
             if (!std::holds_alternative<app::FramePresented>(outcome)) {
                 return Result<void>::Err(ErrorCode::InvalidState,
@@ -728,7 +898,7 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
                                      "Not all measured GPU frames completed",
                                      ErrorSubsystem::Rendering);
         }
-        DUCT_TRY(WriteResults(phase, rows, cpuWorkBeginNs, cpuWorkEndNs));
+        DUCT_TRY(WriteResults(phase, rows, cpuWorkBeginNs, cpuWorkEndNs, lightState, table));
         if (phase.cpuScopes) {
             if (scopeTotals.empty()) {
                 return Result<void>::Err(ErrorCode::InvalidState,

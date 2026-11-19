@@ -82,9 +82,15 @@ tracked as a pending gate decision.
 
 ## Compute
 
-New compute shaders have one `.comp.hlsl` source and adjacent `.comp.spv` / `.comp.dxil` artifacts.
+Compute packages have a `.comp.hlsl` source and adjacent `.comp.spv` / `.comp.dxil` artifacts.
+When the backend entrypoints differ, a matching `.comp.glsl` owns SPIR-V and the HLSL source
+owns DXIL. The local-light cluster compute shader uses this route and shares its mask algorithm
+between the two entrypoints.
 Both rows use stage `compute` in the existing package v2 manifest. A `storage_buffer` resource row
 represents a read/write structured buffer; no storage-image or new texture-format contract is added.
+For fragment reads, declare `read_only_storage_buffer|fragment` in the resource row, using a GLSL
+`readonly buffer` or an HLSL `StructuredBuffer<T>` at a `t` register. This is one descriptor table
+on D3D12, without a sampler, and a storage descriptor with fragment read visibility on Vulkan.
 Graphics shaders retain their existing GLSL + HLSL sources.
 
 DXC comes from the manifest's fixed vcpkg baseline: `directx-dxc` 2026-05-27,
@@ -95,13 +101,15 @@ commit `d355aa836`. The port supports Windows and Linux x64; Linux installs the 
 compile shaders at runtime. Missing DXC fails the validation target (and configure when validation
 tools are required).
 
-Both outputs use `-T cs_6_0 -E main -HV 2021 -O3 -WX`; SPIR-V additionally uses
+Both DXC outputs use `-T cs_6_0 -E main -HV 2021 -O3 -WX`; DXC SPIR-V additionally uses
 `-spirv -fspv-target-env=vulkan1.3`. For example, with the port's DXC executable:
 
 ```text
 dxc -T cs_6_0 -E main -HV 2021 -O3 -WX storage_buffer.comp.hlsl -Fo storage_buffer.comp.dxil
 dxc -T cs_6_0 -E main -HV 2021 -O3 -WX -spirv -fspv-target-env=vulkan1.3 storage_buffer.comp.hlsl -Fo storage_buffer.comp.spv
 ```
+
+For a GLSL compute entrypoint use `glslangValidator -V -S comp <name>.comp.glsl -o <name>.comp.spv`.
 
 Use `register(uN, spaceS)` for structured storage, explicit `vk::binding(N,S)` for Vulkan, and
 `vk::combinedImageSampler` on a texture/sampler pair sharing one RHI combined binding. Guard

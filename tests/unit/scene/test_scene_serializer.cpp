@@ -21,6 +21,7 @@
 #include "engine/serialization/reflection_registry.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <initializer_list>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -72,6 +74,41 @@ DUCT_VERSION(2)
 DUCT_PROPERTY(castsShadow, "Casts Shadow")
 DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
 DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
+DUCT_REFLECT_END()
+
+// Reflection sorts the version-1 wire fields by member offset, not macro order.
+struct AuthoredPointLightRecord {
+    math::float3 color{0.25F, std::bit_cast<float>(0x7fc00053U), 2.0F};
+    float intensity = -1.0F;
+    float range = 6.0F;
+    bool enabled = false;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(AuthoredPointLightRecord, "duct::scene::PointLight")
+DUCT_PROPERTY(enabled, "Enabled")
+DUCT_PROPERTY(color, "Color")
+DUCT_PROPERTY(intensity, "Intensity")
+DUCT_PROPERTY(range, "Range")
+DUCT_REFLECT_END()
+
+struct AuthoredSpotLightRecord {
+    math::float3 color{0.2F, 0.6F, 1.0F};
+    float intensity = 2.0F;
+    float range = std::numeric_limits<float>::infinity();
+    float innerHalfAngle = 0.6F;
+    float outerHalfAngle = 0.4F;
+    bool enabled = true;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(AuthoredSpotLightRecord, "duct::scene::SpotLight")
+DUCT_PROPERTY(enabled, "Enabled")
+DUCT_PROPERTY(color, "Color")
+DUCT_PROPERTY(intensity, "Intensity")
+DUCT_PROPERTY(range, "Range")
+DUCT_PROPERTY(innerHalfAngle, "Inner Half Angle")
+DUCT_PROPERTY(outerHalfAngle, "Outer Half Angle")
 DUCT_REFLECT_END()
 
 namespace {
@@ -871,6 +908,80 @@ TEST(SceneSerializer, UnknownComponentLoadsAndSavesBackVerbatim) {
     EXPECT_EQ(unknown->entity, id.value());
     EXPECT_EQ(unknown->schemaVersion, 3u);
     EXPECT_EQ(unknown->payload, unknownPayload);
+}
+
+TEST(SceneSerializer, ReadsLocalLightRecordsByIdentityEvenWhenValuesAreInvalid) {
+    core::TypeRegistry payloadTypes;
+    serial::ReflectionRegistry reflection(payloadTypes);
+    ASSERT_TRUE(AuthoredPointLightRecord::RegisterReflection(reflection).IsOk());
+    ASSERT_TRUE(AuthoredSpotLightRecord::RegisterReflection(reflection).IsOk());
+    const auto encode = [&]<typename T>(const T& value) -> Result<std::vector<std::byte>> {
+        serial::BinaryWriter writer(payloadTypes);
+        writer.BeginDocument();
+        auto written = writer.WriteObject(&value, T::StaticTypeHash());
+        if (written.IsErr())
+            return Result<std::vector<std::byte>>::Err(std::move(written).TakeError());
+        return writer.EndDocument();
+    };
+    auto pointPayload = encode(AuthoredPointLightRecord{});
+    ASSERT_TRUE(pointPayload.IsOk()) << FormatError(pointPayload.GetError());
+    auto spotPayload = encode(AuthoredSpotLightRecord{});
+    ASSERT_TRUE(spotPayload.IsOk()) << FormatError(spotPayload.GetError());
+
+    core::TypeRegistry sceneTypes;
+    scene::Serializer serializer(sceneTypes);
+    ecs::World backing;
+    scene::World authored(backing);
+    const auto a = authored.CreateEntity().Unwrap();
+    const auto b = authored.CreateEntity().Unwrap();
+    const auto aId = authored.GetSceneId(a).value();
+    const auto bId = authored.GetSceneId(b).value();
+    ASSERT_NE(aId, bId);
+    ASSERT_TRUE(authored.SetName(a, "Fixture light").IsOk());
+    ASSERT_TRUE(authored.SetName(b, "Fixture light").IsOk());
+    auto seed = serializer.Save(authored);
+    ASSERT_TRUE(seed.IsOk()) << FormatError(seed.GetError());
+    auto data = AppendRecord(std::move(seed).Unwrap(), aId,
+                             AuthoredPointLightRecord::StaticTypeHash(), 1, pointPayload.Unwrap());
+    data = AppendRecord(std::move(data), bId, AuthoredSpotLightRecord::StaticTypeHash(), 1,
+                        spotPayload.Unwrap());
+
+    ecs::World reopenedWorld;
+    scene::World reopened(reopenedWorld);
+    auto loaded = serializer.Load(reopened, data);
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    EXPECT_TRUE(loaded.Unwrap().unknownComponents.empty());
+    ASSERT_TRUE(reopened.FindBySceneId(aId).has_value());
+    ASSERT_TRUE(reopened.FindBySceneId(bId).has_value());
+    EXPECT_EQ(reopened.GetName(*reopened.FindBySceneId(aId)), "Fixture light");
+    EXPECT_EQ(reopened.GetName(*reopened.FindBySceneId(bId)), "Fixture light");
+    const auto* point =
+        reopenedWorld.TryGetComponent<scene::PointLight>(reopened.FindBySceneId(aId).value());
+    const auto* spot =
+        reopenedWorld.TryGetComponent<scene::SpotLight>(reopened.FindBySceneId(bId).value());
+    ASSERT_NE(point, nullptr);
+    ASSERT_NE(spot, nullptr);
+    EXPECT_FALSE(point->enabled);
+    EXPECT_FLOAT_EQ(point->intensity, -1.0F);
+    EXPECT_EQ(std::bit_cast<std::uint32_t>(point->color.y), 0x7fc00053U);
+    EXPECT_FLOAT_EQ(point->range, 6.0F);
+    EXPECT_EQ(spot->range, std::numeric_limits<float>::infinity());
+    EXPECT_FLOAT_EQ(spot->innerHalfAngle, 0.6F);
+    EXPECT_FLOAT_EQ(spot->outerHalfAngle, 0.4F);
+    auto saved = serializer.Save(reopened);
+    ASSERT_TRUE(saved.IsOk()) << FormatError(saved.GetError());
+    const auto records = ParseRecords(saved.Unwrap());
+    const auto find = [&](core::SceneEntityId id, std::uint64_t hash) {
+        return std::ranges::find_if(records, [&](const auto& record) {
+            return record.entity == id && record.typeHash == hash;
+        });
+    };
+    const auto pointRecord = find(aId, AuthoredPointLightRecord::StaticTypeHash());
+    const auto spotRecord = find(bId, AuthoredSpotLightRecord::StaticTypeHash());
+    ASSERT_NE(pointRecord, records.end());
+    ASSERT_NE(spotRecord, records.end());
+    EXPECT_EQ(pointRecord->payload, pointPayload.Unwrap());
+    EXPECT_EQ(spotRecord->payload, spotPayload.Unwrap());
 }
 
 TEST(SceneSerializer, DirectionalLightSchema2LoadsAsOpaqueRecord) {

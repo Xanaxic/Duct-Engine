@@ -15,6 +15,7 @@ enum class BindingType : std::uint8_t {
     UniformBuffer,
     CombinedImageSampler,
     StorageBuffer,
+    ReadOnlyStorageBuffer,
 };
 
 enum class ShaderStageMask : std::uint32_t {
@@ -55,7 +56,7 @@ struct BufferBinding {
     BufferHandle buffer;
     std::uint64_t offset = 0;
     std::uint64_t range = 0;
-    // StorageBuffer is a read/write structured buffer; stride is its element size in bytes.
+    // Structured buffer bindings use the element size in bytes.
     std::uint32_t stride = 0;
 };
 
@@ -97,6 +98,7 @@ struct BindGroupWrite {
     case BindingType::UniformBuffer:
     case BindingType::CombinedImageSampler:
     case BindingType::StorageBuffer:
+    case BindingType::ReadOnlyStorageBuffer:
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -106,6 +108,12 @@ struct BindGroupWrite {
     if (desc.type == BindingType::StorageBuffer && desc.stages != ShaderStageMask::Compute) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "StorageBuffer: only the Compute stage is supported",
+                                 ErrorSubsystem::Rendering);
+    }
+    if (desc.type == BindingType::ReadOnlyStorageBuffer &&
+        desc.stages != ShaderStageMask::Fragment) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ReadOnlyStorageBuffer: only the Fragment stage is supported",
                                  ErrorSubsystem::Rendering);
     }
     if (desc.count == 0) {
@@ -146,8 +154,12 @@ struct BindGroupWrite {
                                          "BindGroupLayoutDesc: duplicate binding",
                                          duct::ErrorSubsystem::Rendering);
             }
-            // UniformBuffer uses b, CombinedImageSampler uses t/s, StorageBuffer uses u.
-            const bool sameNamespace = first.type == second.type;
+            // Structured SRVs share the t namespace with the texture half of a sampler binding.
+            const bool sameNamespace = first.type == second.type ||
+                                       (first.type == BindingType::CombinedImageSampler &&
+                                        second.type == BindingType::ReadOnlyStorageBuffer) ||
+                                       (first.type == BindingType::ReadOnlyStorageBuffer &&
+                                        second.type == BindingType::CombinedImageSampler);
             // D3D12 maps an exact Vertex/Fragment mask to VERTEX/PIXEL; all other masks map
             // to ALL. Disjoint RHI masks (e.g. Vertex|Fragment and Compute) can still conflict.
             const bool separateVisibility = (first.stages == ShaderStageMask::Vertex &&

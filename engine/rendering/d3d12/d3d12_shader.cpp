@@ -179,6 +179,8 @@ class DxcLibrary {
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::ConstantBuffer);
     case D3D_SIT_UAV_RWSTRUCTURED:
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::StorageBuffer);
+    case D3D_SIT_STRUCTURED:
+        return Result<ShaderResourceKind>::Ok(ShaderResourceKind::ReadOnlyStorageBuffer);
     case D3D_SIT_TEXTURE:
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::TextureSrv);
     case D3D_SIT_SAMPLER:

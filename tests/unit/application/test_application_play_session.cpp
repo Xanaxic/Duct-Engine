@@ -12,6 +12,7 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/scene_id.h"
@@ -163,6 +164,49 @@ TEST_F(ApplicationPlaySessionTest, ClonePreservesAuthoredSceneByPersistentIdenti
               dirtyBefore.entities);
     EXPECT_EQ(main.world.GetSingleton<scene::TransformDirtyQueue>().Unwrap().get().queued,
               dirtyBefore.queued);
+}
+
+TEST_F(ApplicationPlaySessionTest, KeepsBothLocalLightComponentsInAnIsolatedPlayWorld) {
+    auto& edit = state.mainWorld;
+    const auto entity = edit.sceneWorld.CreateEntity().Unwrap();
+    const auto id = edit.sceneWorld.GetSceneId(entity).value();
+    const scene::PointLight point{
+        .color = {1, 0.4F, 0.1F}, .intensity = 3, .range = 9, .enabled = false};
+    const scene::SpotLight spot{.color = {0.3F, 1, 2},
+                                .intensity = 6,
+                                .range = 8,
+                                .innerHalfAngle = 0.2F,
+                                .outerHalfAngle = 0.8F};
+    ASSERT_TRUE(edit.world.AddComponent<scene::PointLight>(entity, point).IsOk());
+    ASSERT_TRUE(edit.world.AddComponent<scene::SpotLight>(entity, spot).IsOk());
+    ASSERT_TRUE(state.RequestPlaySession(app::PlaySessionAction::Start).IsOk());
+    auto entered = state.ApplyPlaySessionRequest(nullptr);
+    ASSERT_TRUE(entered.IsOk()) << entered.GetError().Message();
+    ASSERT_NE(state.playSession, nullptr);
+    auto& play = state.playSession->runtime;
+    auto clone = play.sceneWorld.FindBySceneId(id);
+    ASSERT_TRUE(clone.has_value());
+    auto* playPoint = play.world.TryGetComponent<scene::PointLight>(*clone);
+    auto* playSpot = play.world.TryGetComponent<scene::SpotLight>(*clone);
+    ASSERT_NE(playPoint, nullptr);
+    ASSERT_NE(playSpot, nullptr);
+    EXPECT_EQ(playPoint->color, point.color);
+    EXPECT_FLOAT_EQ(playPoint->intensity, point.intensity);
+    EXPECT_FLOAT_EQ(playPoint->range, point.range);
+    EXPECT_FALSE(playPoint->enabled);
+    EXPECT_EQ(playSpot->color, spot.color);
+    EXPECT_FLOAT_EQ(playSpot->intensity, spot.intensity);
+    EXPECT_FLOAT_EQ(playSpot->range, spot.range);
+    EXPECT_FLOAT_EQ(playSpot->innerHalfAngle, spot.innerHalfAngle);
+    EXPECT_FLOAT_EQ(playSpot->outerHalfAngle, spot.outerHalfAngle);
+    EXPECT_TRUE(playSpot->enabled);
+    playPoint->enabled = true;
+    playSpot->outerHalfAngle = 1.0F;
+    ASSERT_TRUE(state.RequestPlaySession(app::PlaySessionAction::Stop).IsOk());
+    ASSERT_TRUE(state.ApplyPlaySessionRequest(nullptr).IsOk());
+    EXPECT_FALSE(edit.world.TryGetComponent<scene::PointLight>(entity)->enabled);
+    EXPECT_FLOAT_EQ(edit.world.TryGetComponent<scene::SpotLight>(entity)->outerHalfAngle,
+                    spot.outerHalfAngle);
 }
 
 TEST_F(ApplicationPlaySessionTest, StopDiscardsChangesWithoutTouchingTheEditWorld) {

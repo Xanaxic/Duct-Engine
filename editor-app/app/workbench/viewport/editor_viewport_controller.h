@@ -76,9 +76,9 @@ class ViewportController {
     [[nodiscard]] auto SetRenderMode(std::size_t slot, ViewportRenderMode mode) -> Result<void>;
     [[nodiscard]] auto Activate(std::size_t slot) -> Result<void>;
     void FreezeActiveSlot(bool frozen) noexcept { activeSlotFrozen_ = frozen; }
-    void SetPrimaryOnly(bool enabled) noexcept {
-        primaryOnly_ = enabled;
-        CancelSplitter();
+    void SetPrimaryOnly(bool enabled) noexcept;
+    [[nodiscard]] auto SlotGeneration(std::size_t slot) const noexcept -> std::uint64_t {
+        return slotGenerations_[slot];
     }
     [[nodiscard]] auto PrimaryOnly() const noexcept -> bool { return primaryOnly_; }
     [[nodiscard]] auto SetIndirectLightingView(std::size_t slot, bool playWorld,
@@ -141,6 +141,7 @@ class ViewportController {
     [[nodiscard]] auto PreviewDiagnostic() const noexcept -> const ViewportPreviewDiagnostic&;
 
   private:
+    void InvalidateRemovedSlots(std::size_t previousCount) noexcept;
     struct ViewState {
         std::optional<ViewportSize> lastValidCameraSize;
         std::optional<ViewportSize> currentFrameRenderSize;
@@ -162,6 +163,7 @@ class ViewportController {
     bool primaryOnly_ = false;
     std::optional<scene_viewport::SplitterGesture> splitterGesture_{};
     std::array<ViewState, kViewportSlotCount> views_{};
+    std::array<std::uint64_t, kViewportSlotCount> slotGenerations_{};
     ViewportPreviewDiagnostic previewDiagnostic_{};
 };
 

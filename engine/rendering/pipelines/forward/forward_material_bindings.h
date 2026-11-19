@@ -38,6 +38,8 @@ class Device;
 
 namespace duct::render_pipeline_forward {
 
+struct LightClusterSlot;
+
 struct MaterialTextureFallbacks {
     std::reference_wrapper<const render_residency::TextureRecord> albedo;
     std::reference_wrapper<const render_residency::TextureRecord> normal;
@@ -77,12 +79,15 @@ class MaterialBindings final {
     [[nodiscard]] auto MaterialLayout() const noexcept -> rhi::BindGroupLayoutHandle {
         return materialBindGroupLayout_;
     }
-    [[nodiscard]] auto
-    BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
-              const FrameUniforms& uniforms, const IrradianceSetUniforms& irradianceUniforms,
-              rhi::CombinedImageSamplerBinding irradiance,
-              rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData)
-        -> Result<rhi::BindGroupHandle>;
+    [[nodiscard]] auto BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
+                                 const FrameUniforms& uniforms,
+                                 const IrradianceSetUniforms& irradianceUniforms,
+                                 rhi::CombinedImageSamplerBinding irradiance,
+                                 rhi::CombinedImageSamplerBinding geometry,
+                                 rhi::CombinedImageSamplerBinding probeData,
+                                 LightClusterSlot* clusters) -> Result<rhi::BindGroupHandle>;
+    [[nodiscard]] auto EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout)
+        -> Result<rhi::BindGroupLayoutHandle>;
     [[nodiscard]] auto EnsureShadowLayout(const shader::PipelineLayoutDescriptor& layout)
         -> Result<void>;
     [[nodiscard]] auto ShadowLayout() const noexcept -> rhi::BindGroupLayoutHandle {
@@ -103,6 +108,7 @@ class MaterialBindings final {
     rhi::Device* device_ = nullptr;
     gpu_runtime::Runtime* gpuRuntime_ = nullptr;
     rhi::BindGroupLayoutHandle frameBindGroupLayout_{};
+    rhi::BindGroupLayoutHandle clusteredFrameLayout_{};
     rhi::BindGroupLayoutHandle wireframeFrameLayout_{};
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     rhi::SamplerHandle atlasSampler_{};

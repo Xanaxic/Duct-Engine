@@ -1,4 +1,5 @@
 #include "editor-app/app/product/projection/editor_hierarchy_projector.h"
+#include "editor-app/app/product/projection/editor_light_identity.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -152,14 +153,17 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
                                    input.uiState->nameEdit->entity == record.id
                                ? &*input.uiState->nameEdit
                                : nullptr;
+        const auto light = LightIdentityIcon(input.sceneWorld->GetWorld(), record.handle);
         projection.rowStorage_.push_back({
             .key = UiKey{nextKey++},
             .address = {.kind = HierarchyAddressKind::Entity, .entity = record.id},
             .label = std::move(label),
             .depth = depth,
             .kind =
-                input.sceneWorld->GetWorld().HasComponent<scene::DirectionalLight>(record.handle)
-                    ? hierarchy::RowKind::Light
+                light == ui_theme::EditorIconRole::EditorSpotLight ? hierarchy::RowKind::SpotLight
+                : light == ui_theme::EditorIconRole::EditorPointLight
+                    ? hierarchy::RowKind::PointLight
+                : light ? hierarchy::RowKind::Light
                 : input.sceneWorld->GetWorld().HasComponent<scene::ReflectionProbe>(record.handle)
                     ? hierarchy::RowKind::ReflectionProbe
                 : input.sceneWorld->GetWorld().HasComponent<scene::IrradianceVolume>(record.handle)

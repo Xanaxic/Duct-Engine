@@ -150,6 +150,7 @@ Owner 是 `editor_widgets::CommandMenu`。`CommandMenuDesc::title` 借用当次�
 - 所有分组行和命令行统一使用 `PanelTitle` regular 字体，基准字号 `12` logical px，行高 `24` logical px；不得把 `Ui` 19px 字体或 heading 字体用于命令菜单；
 - popup shell 使用 `SurfaceChrome` 底板、`SurfacePopupBorder` 边、`4` logical px 内边距、`1` logical px 边框和 `2` logical px 圆角；不使用卡片阴影、胶囊轮廓、大圆角或原生滚动条；外框一次算死，禁止 `autoResize` 把溢出变成滚动条；
 - 行内水平 padding 为 `8` logical px；分组行使用右侧紧凑 `EditorChevronRight`，不加粗、不放大，不绘制独立标题底板；子菜单贴父层窗口外沿右侧并对齐该行，不得重叠父层文字或 chevron；
+- 右侧余量不足但整个菜单链能放进宿主时，根弹层向左收进宿主，保留子菜单右开与父行对齐；不改变触发命令的场景拾取点。
 - 普通文字使用 `TextPrimary`，disabled 使用 `TextDisabled`；
 - 行选中高亮画在 4px shell 内边距之内，上下再各缩 `1` logical px，圆角 `2`；hover 与 group open 使用 `SurfaceRaisedHover`，只有 pressed 使用 `SurfaceActive`；高亮以行矩形 vs 指针为准，不得贴弹层边框，也不得铺进滚动条槽；
 - 菜单已选状态统一为居中的 `6` logical px `Accent` 实心圆点，随 UI Scale 缩放，不使用对勾；整行文字和背景不得变成橙色。只有本层存在勾选投影的命令时才留左侧同宽状态槽；无勾选投影的菜单不得留空槽。普通 Checkbox 不变（维护者于 2026-10-20 批准）；
@@ -167,6 +168,9 @@ Owner 是 `editor_widgets::CommandMenu`。`CommandMenuDesc::title` 借用当次�
 - 勾选状态只投影当前 finalized 产品状态，不作为 native toggle 真值；
 - disabled 行不提交 intent，仍使用稳定的菜单行几何；disabled 行不画 hover 高亮，但指针停留时显示 Tooltip（见下节），标题为该行标签、快捷键同行、说明为不可用原因。原因来自命令自身的可用性回答；尚未实现的预留项原因固定为 `Not available yet`；
 - 预留项与暂不可用项外观相同，都是 disabled 行；不隐藏、不弹错误。
+- 两种视口右键菜单都以完整 `Create` 和一条分隔线开头。只有 `Point` / `Spot` 会因视口放置资格禁用，
+  原因显示 `No placement point`；无可编辑场景时复用 `Scene action is unavailable`，
+  Play / Simulate 沿用公共禁用反馈。禁用灯放置不改变 Paste 的原始拾取点。
 - 当前页面没有正式 Workspace owner 时，`Window` popup 的 `Panels`、`Utilities` 与
   `Reset Workspace Layout` 三个 surface 插槽均 disabled，悬停说明为 `No workspace is open`；
   不得继续投影 Scene pane，也不得提交 pane 或 layout intent。
@@ -949,7 +953,16 @@ Chrome / Gizmo / 导航 / Create 的输入所有权。图标与选中方向辅�
 选中方向辅助线为单条箭头，侧视基准 72 logical px、2 px 线宽、12 px 实心箭头，沿真实世界方向自然透视缩短，不参与拾取。中心圆盘显示灯色。变换 Gizmo 绘制在标记上方并保留输入优先权。
 名称 tooltip 复用 Tooltip 的排版与定位，单行、内容宽度、无最小宽度，限制在本 viewport；
 视口名称提示使用 SurfaceSelected 的 153/255 alpha 半透明灰底、无边框，不使用工具栏的不透明黑底。
-Hierarchy 与 Inspector 的方向光身份使用同一个 `EditorLight`，根据组件识别，不依赖对象名字。
+Hierarchy、Inspector 身份和 Scene viewport 都按灯组件选用同一套单色图形：Directional 保持
+`EditorLight` 八射线太阳形；Point 使用圆灯泡与短底座；Spot 使用尖端与椭圆锥口的侧视光锥。
+后两者采用已批准的路线 A，各用独立 48 px SVG，沿现有 1x / 2x atlas 管线；Spot 图形本身不随灯旋转。
+同一实体有多种灯组件时，只显示一个灯图标，按 Spot → Point → Directional 取第一个存在的组件，
+不依赖对象名字或启用状态。视口沿用 36 logical px 图形；Point / Spot 关闭 Enabled 时只省略
+半径 6 logical px 的中心色盘，轮廓与 normal / hover / selected 着色不变。原 72 px 箭头仅用于 Directional。
+Point / Spot 与 Directional 共用场景拾取：普通点击替换选择，Shift 扩选，Ctrl 切换。隐藏或
+本槽关闭 Icons 时不画、不拾取；锁定时显示但不可在视口点选。按住拖标记不移动灯；用现有
+W/E 变换柄移灯、转灯，范围线不参与命中。关闭 Icons 不写 Enabled，不改变场景光照。
+Play / Simulate 不显示标记或范围线，也不接收场景编辑；Stop 后恢复原槽 Icons 状态。
 
 本视图 `Show` 使用既有 `ToolbarItem::ContextIconDropdown` 与 `CommandMenu`，只有已接通的
 `Icons` 与 `Reflection Probes` 两个独立 checked 行；CommandMenuRegion::Viewport 使用与 ViewportText 共源的半透明外壳，
@@ -1040,6 +1053,17 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
   文字输入、Select、资产引用组仍占满值列，不缩成单格。
 - Directional Light 顺序：Color、Intensity、Ambient Strength、Casts Shadow、Shadow Depth Bias、
   Shadow Normal Offset、Shadow Distance；后三项仍只在 Casts Shadow 开启时显示。
+- Point Light / Spot Light 是 Transform 前的可折叠段，编辑主选实体。Point 行序：Enabled、Color、
+  Intensity、Range；Spot 依序追加 Inner Half Angle、Outer Half Angle。默认勾选 Enabled、Color 为白色线性 RGB；
+  关闭 Enabled 不禁用其他字段。Color 复用上述无 Alpha 的 HDR ColorPicker 和同一 Apply / Cancel 预览事务。
+- Point / Spot 的 Intensity 默认显示 `2.00`，数值无后缀，只在悬停数值字段时提示 `cd`；
+  速率 0.01 cd/px，Ctrl 吸附 0.1 cd，下限 0 cd。Range 默认 `5.000 m`，下限 0.010 m，
+  速率 0.01 m/px，Ctrl 吸附 0.1 m。Spot 两个半角以弧度存储，以度编辑，默认 `20.0°` / `30.0°`，
+  速率 0.2°/px，Ctrl 吸附 5°。正常时内角范围 [0°, 外角]、外角范围 [max(0.1°, 内角), 90°]；
+  若对侧非有限或超出自身绝对域（内 [0°, 90°]、外 [0.1°, 90°]），只按本字段绝对域修复，不改对侧。
+- 局部灯数值非法时，段末分割线之后显示无标签全宽 Warning：`Light not rendered. Check Intensity, Range and angles.`。
+  行推进 40 logical px；EditorWarning 16 logical px、Warning tint，距段左 12、行顶 4，图文间距 6，Body 自动换行。
+  字段保留可修复；整灯恢复合法后警告消失，Undo 回到非法值时重现。仅关闭 Enabled 不警告。
 - 只读状态用无输入框的纯文字：正常状态 TextPrimary，无效原因 Warning。
 - 分组标题高 26 logical px，保留凸起底板、外侧渐变阴影和内缘渐变高光；内容仅折叠箭头和标题，
   不画橙色竖条。底板左右内缩 3 px、上下内缩 1.5 px，阴影向外扩 3 px，内缘高光宽 1 px，

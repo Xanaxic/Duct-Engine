@@ -355,17 +355,12 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
          .chord = {.key = platform::KeyCode::F1,
                    .modifiers = editor_framework::ModifierFlag::Shift}}));
     for (const auto& binding :
-         std::array{editor_framework::ActionDesc{.stableName = kStopPlaySessionAction,
-                                                 .displayName = "Stop Play session"},
-                    editor_framework::ActionDesc{.stableName = kStartPlaySessionAction,
+         std::array{editor_framework::ActionDesc{.stableName = kStartPlaySessionAction,
                                                  .displayName = "Play in Active Viewport"},
                     editor_framework::ActionDesc{.stableName = kStartSimulateSessionAction,
                                                  .displayName = "Simulate"}}) {
         DUCT_TRY_ASSIGN([[maybe_unused]] auto action, next->actionRegistry.Register(binding));
     }
-    DUCT_TRY(next->bindingRegistry->Bind({.actionName = kStopPlaySessionAction,
-                                          .context = editor_framework::InputContext::Workspace,
-                                          .chord = {.key = platform::KeyCode::Escape}}));
     DUCT_TRY(
         next->bindingRegistry->Bind({.actionName = kStartSimulateSessionAction,
                                      .context = editor_framework::InputContext::Global,
@@ -896,15 +891,15 @@ auto DomainSession::ViewportConstructionPoint(const ViewportPickRequest& request
 }
 
 auto DomainSession::ApplyViewportContextSelection(const ViewportPointerSelectionRequest& request)
-    -> Result<std::optional<math::float3>> {
+    -> Result<ViewportContextSelection> {
     if (!impl_ || !impl_->frameActive || impl_->sceneWorld == nullptr || impl_->assets == nullptr ||
         impl_->resources == nullptr) {
-        return Result<std::optional<math::float3>>::Err(
+        return Result<ViewportContextSelection>::Err(
             ErrorCode::InvalidState, "Viewport context picking requires an active scene frame",
             ErrorSubsystem::Editor);
     }
     if (!impl_->commandRouter.CanExecute().executable) {
-        return Result<std::optional<math::float3>>::Ok(std::nullopt);
+        return Result<ViewportContextSelection>::Ok({});
     }
     DUCT_TRY_ASSIGN(auto pickRequest, BuildViewportPickRequest(request));
     DUCT_TRY_ASSIGN(auto picked, impl_->viewportPicker.Pick(pickRequest, *impl_->sceneWorld,
@@ -912,9 +907,17 @@ auto DomainSession::ApplyViewportContextSelection(const ViewportPointerSelection
     if (picked.unresolvedMesh) {
         DUCT_LOG_ERROR_OBJECT(kLogCategory, *picked.unresolvedMesh);
     }
+    ViewportLightPlacement placement{.slot = request.slot,
+                                     .slotGeneration =
+                                         impl_->viewportController.SlotGeneration(request.slot),
+                                     .documentGeneration = impl_->sceneEdit->DocumentGeneration()};
     if (!picked.hit) {
         DUCT_TRY_ASSIGN(auto position, ViewportConstructionPoint(pickRequest, request.slot));
-        return Result<std::optional<math::float3>>::Ok(position);
+        if (!position)
+            return Result<ViewportContextSelection>::Ok({});
+        placement.position = *position;
+        return Result<ViewportContextSelection>::Ok(
+            {.pastePosition = position, .lightPlacement = placement});
     }
     const auto selected = impl_->sceneWorld->FindBySceneId(picked.hit->entityId);
     if (!selected || !impl_->editContext.selection.Contains(*selected)) {
@@ -922,7 +925,51 @@ auto DomainSession::ApplyViewportContextSelection(const ViewportPointerSelection
                                                      .mode = SelectionMode::Replace,
                                                      .targets = {picked.hit->entityId}}));
     }
-    return Result<std::optional<math::float3>>::Ok(picked.hit->worldPosition);
+    const auto& hit = *picked.hit;
+    ViewportContextSelection result{.pastePosition = hit.worldPosition};
+    if (hit.kind == ViewportPickKind::Mesh && hit.worldNormal && selected) {
+        placement.targetId = hit.entityId;
+        placement.target = selected;
+        placement.position = hit.worldPosition;
+        placement.surfaceNormal = hit.worldNormal;
+        result.lightPlacement = placement;
+    }
+    return Result<ViewportContextSelection>::Ok(result);
+}
+
+auto DomainSession::LocalLightPlacementAvailability(
+    const std::optional<ViewportLightPlacement>& placement) const
+    -> editor_framework::CommandAvailability {
+    if (impl_->sceneEdit->HasActiveInteraction())
+        return {.reason = "Finish the current interaction first"};
+    const auto editing = impl_->commandRouter.CanExecute();
+    if (!editing.executable)
+        return editing;
+    if (!impl_->sceneEdit->CanCreateEmpty())
+        return {.reason = "Scene action is unavailable"};
+    // The original handle's ECS generation also distinguishes delete + Undo with the same ID.
+    if (!placement || placement->documentGeneration != impl_->sceneEdit->DocumentGeneration() ||
+        placement->slot >= impl_->viewportController.ViewCount() ||
+        placement->slotGeneration != impl_->viewportController.SlotGeneration(placement->slot) ||
+        (placement->target &&
+         impl_->sceneWorld->FindBySceneId(placement->targetId) != placement->target))
+        return {.reason = "No placement point"};
+    return {.executable = true};
+}
+
+auto DomainSession::PlaceLocalLight(editor_documents::LocalLightKind kind,
+                                    const std::optional<ViewportLightPlacement>& placement)
+    -> Result<void> {
+    if (!LocalLightPlacementAvailability(placement).executable)
+        return Result<void>::Ok();
+    auto position = placement->position;
+    auto axis = math::float3{0, -1, 0};
+    if (placement->surfaceNormal) {
+        axis = *placement->surfaceNormal;
+        const float offset = kind == editor_documents::LocalLightKind::Point ? 0.75F : 0.10F;
+        position += axis * offset;
+    }
+    return impl_->sceneEdit->CreateLocalLight(kind, position, axis);
 }
 
 auto DomainSession::PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)

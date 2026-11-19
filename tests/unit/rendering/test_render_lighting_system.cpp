@@ -7,6 +7,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -64,6 +65,56 @@ TEST(RenderLightingSystem, ParentRotationDrivesLightWhileScaleAndTranslationDoNo
     transforms.OnUpdate();
     lighting.OnUpdate();
     EXPECT_NEAR(GetLightingData(world).directionTowardLight.y, 1, 1e-5F);
+}
+
+TEST(RenderLightingSystem, LocalRecordsAreIndependentOfSunAndUsePersistentIdentity) {
+    ecs::World world;
+    scene::World authored(world);
+    const auto parent = authored.CreateEntity().Unwrap();
+    const auto lamp = authored.CreateEntity().Unwrap();
+    const auto id = authored.GetSceneId(lamp).value();
+    ASSERT_TRUE(authored.SetParent(lamp, parent).IsOk());
+    ASSERT_TRUE(
+        authored
+            .SetTransform(parent, {.position = {1, 2, 3},
+                                   .rotation = math::Quat::FromAxisAngle({0, 1, 0}, math::kPi / 2),
+                                   .scale = {-2, 3, 0}})
+            .IsOk());
+    ASSERT_TRUE(
+        world.AddComponent<scene::PointLight>(lamp, scene::PointLight{.intensity = 2}).IsOk());
+    ASSERT_TRUE(world
+                    .AddComponent<scene::SpotLight>(lamp, scene::SpotLight{.intensity = 3,
+                                                                           .innerHalfAngle = 0.2F,
+                                                                           .outerHalfAngle = 0.6F})
+                    .IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    scene_renderer::RenderLightingSystem system(world);
+    system.OnUpdate();
+    const auto before = GetLightingData(world);
+    ASSERT_NE(before.localLights, nullptr);
+    ASSERT_EQ(before.localLights->size(), 2U);
+    EXPECT_EQ(before.status, scene_renderer::RenderLightingStatus::NoLight);
+    EXPECT_EQ((*before.localLights)[0].id, id);
+    EXPECT_EQ((*before.localLights)[0].kind, scene_renderer::LocalLightKind::Point);
+    EXPECT_EQ((*before.localLights)[0].position, (math::float3{1, 2, 3}));
+    const auto& spot = (*before.localLights)[1];
+    EXPECT_EQ(spot.id, id);
+    EXPECT_EQ(spot.kind, scene_renderer::LocalLightKind::Spot);
+    EXPECT_NEAR(spot.axis.x, 1, 1e-5F);
+    EXPECT_NEAR(spot.axis.z, 0, 1e-5F);
+    EXPECT_NEAR(spot.cosInner, std::cos(0.2F), 1e-6F);
+    EXPECT_NEAR(spot.cosOuter, std::cos(0.6F), 1e-6F);
+
+    ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(parent).IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(lamp).IsOk());
+    world.TryGetComponent<scene::PointLight>(lamp)->range = -2.0F;
+    system.OnUpdate();
+    const auto after = GetLightingData(world);
+    EXPECT_EQ(after.status, scene_renderer::RenderLightingStatus::MultipleDirectionalLights);
+    ASSERT_NE(after.localLights, nullptr);
+    ASSERT_EQ(after.localLights->size(), 1U);
+    EXPECT_EQ(after.localLights->front().kind, scene_renderer::LocalLightKind::Spot);
+    EXPECT_EQ(before.localLights->size(), 2U);
 }
 
 TEST(RenderLightingSystem, OneValidLightNormalizesData) {

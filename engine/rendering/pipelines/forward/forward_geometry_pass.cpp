@@ -246,7 +246,7 @@ auto GeometryPass::Create(
     rhi::BindGroupLayoutHandle wireframeFrameLayout, rhi::BindGroupLayoutHandle materialLayout,
     rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat, rhi::Format depthFormat,
     std::span<const shader::PushConstantRange> pushConstants, const shader::Library& shaderLibrary,
-    bool localReflections) -> Result<std::unique_ptr<GeometryPass>> {
+    bool localReflections, bool clustered) -> Result<std::unique_ptr<GeometryPass>> {
     // Keep the creation-time lookup results; diagnostics are required only when selected.
     const auto find = [&](const char* id, const char* variant,
                           shader::Stage stage) -> Result<shader::Package> {
@@ -262,20 +262,25 @@ auto GeometryPass::Create(
                                : "shadowed_indirect_debug",
               shader::Stage::Fragment)}));
     pass->device_ = &device;
+    pass->clustered_ = clustered;
     pass->baseLayouts_ = {frameLayout, materialLayout, environmentLayout};
     DUCT_TRY_ASSIGN(pass->shadowedVertexPackage_,
                     find("scene_renderer.forward", "shadowed", shader::Stage::Vertex));
     DUCT_TRY_ASSIGN(pass->shadowedFragmentPackage_,
                     find("scene_renderer.forward",
-                         localReflections ? "shadowed_local_reflections" : "shadowed",
+                         clustered ? (localReflections ? "shadowed_local_reflections_clustered"
+                                                       : "shadowed_clustered")
+                                   : (localReflections ? "shadowed_local_reflections" : "shadowed"),
                          shader::Stage::Fragment));
     DUCT_TRY_ASSIGN(pass->shadowDepthVertexPackage_,
                     find("scene_renderer.shadow_depth", "default", shader::Stage::Vertex));
     DUCT_TRY_ASSIGN(pass->shadowDepthMaskPackage_,
                     find("scene_renderer.shadow_depth", "default", shader::Stage::Fragment));
 
-    auto failError = [&device, &pass](Error error) -> Result<std::unique_ptr<GeometryPass>> {
-        device.WaitIdle();
+    auto failError = [&device, &pass,
+                      clustered](Error error) -> Result<std::unique_ptr<GeometryPass>> {
+        if (!clustered)
+            device.WaitIdle();
         pass.reset();
         return Result<std::unique_ptr<GeometryPass>>::Err(std::move(error));
     };
@@ -365,7 +370,7 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     rhi::GraphicsPipelineDesc desc;
     desc.vertexShader = shadowed ? shadowedVertexShader_ : vertexShader_;
     desc.fragmentShader = shadowed ? shadowedFragmentShader_ : fragmentShader_;
-    if (indirectDebug) {
+    if (indirectDebug && !clustered_) {
         const std::size_t shaderIndex = shadowed ? 1U : 0U;
         auto& shader = indirectFragmentShaders_[shaderIndex];
         if (!shader.IsValid()) {

@@ -61,9 +61,24 @@ KHR_materials_transmission 不支持，导入通过 sidecar warning 明确报告
 
 BC5 normals use the actual resident texture format carried in the existing Material UBO:
 `metallicRoughnessPadding.w` is 1 for BC5 and 0 otherwise; the UBO stays 224 bytes.
-All eight GLSL/HLSL fragment variants reconstruct positive Z from sampled XY first, then apply
+All GLSL/HLSL Forward fragment variants reconstruct positive Z from sampled XY first, then apply
 normalScale to XY and normalize. RGBA8 normals retain their XYZ path, including fallback textures.
-No new binding or bind group is introduced.
+Normal decoding does not require a separate binding or bind group.
+
+## Local direct lights
+
+Forward filters each world's immutable Point and Spot records against the current view's frustum.
+With no contributors, the view uses the existing pipeline, without local-light bindings or dispatch.
+Lit views with contributors use a separate Frame layout with one fragment structured SRV at binding
+5. Wireframe, capture and indirect-only views don't request the clustered layout.
+
+Each output and acquired frame slot owns its upload staging and GPU table. The FrameGraph orders
+the light-prefix copy, compute mask gather and both opaque and transparent reads. The table begins
+with 16 words per light and ends with one bit per light per cluster (32×32 pixels, 24 depth slices).
+Perspective slices are logarithmic; orthographic slices are linear and support signed view depth.
+The fragment paths reuse Forward's direct-light BRDF, with local-light range and cone attenuation.
+Directional shadows attenuate only the directional contribution. Capture excludes local direct
+lights rather than baking them into indirect light.
 
 ## Indirect lighting query and views
 
@@ -77,8 +92,9 @@ and calls ComposeIndirectLighting once; AO multiplies the combined indirect cont
 Direct and emissive remain separate.
 
 `FrameUniforms.environmentFlags.x` remains IBL availability; `.y` carries the per-view
-`render::IndirectLightingView` (0 Normal, 1 IndirectOff, 2 IndirectOnly, 3 AOOnly). The ABI remains
-192 B. Normal applies `ambient * AO + direct + emissive`; Off/Only isolate indirect/direct while
+`render::IndirectLightingView` (0 Normal, 1 IndirectOff, 2 IndirectOnly, 3 AOOnly). The first
+192 B keep their offsets; clustered shaders read a 64 B suffix for tile, extent and depth parameters.
+Normal applies `ambient * AO + direct + emissive`; Off/Only isolate indirect/direct while
 retaining emissive and the independently rendered sky. AOOnly writes the material AO factor,
 then bypasses exposure and ACES in the per-view PostChain display pass: AO=1 is white.
 IndirectOff and IndirectOnly retain the normal display transform. Tonemap parameters contain
@@ -186,7 +202,7 @@ existing semantics. No by-source diagnostic menu is added.
 - GeometryPass 在创建期持有所需四份 shader package 的值，创建期 ShaderLibrary 可立即销毁；
   开启阴影时才创建相应 RHI shader/layout/PSO，不保留创建参数的借用指针。
   关闭时仍使用原 `standard_pbr` shader/layout。
-  原 FrameUniforms ABI 保持 192 B。ShadowUniforms 为 336 B：4×matrix（0）、splits（256）、
+  FrameUniforms 的原 192 B 字段偏移不变。ShadowUniforms 为 336 B：4×matrix（0）、splits（256）、
   texelWorld（272）、depthRange（288）、view-forward/near（304）、depth/normal/blend/distance-fade（320）。
   有效 far>0 时在 90%～100% far 线性淡出（100 m 时 90–100 m）；far≤0 时用实际覆盖
   `[near, far]` 的末尾 10%，宽度 `0.1*(far-near)`，起点 `far-width`。例如 [-100,-1]
@@ -235,7 +251,7 @@ existing semantics. No by-source diagnostic menu is added.
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. Sub-owners keep only their own resource state. |
 | `forward_material_support.h/.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-/double-sided. Called before GPU cache lookup on the prepare path. |
 | `forward_material_bindings.h/.cpp` | Unique owner of shared frame and material bind-group layouts, the 192-byte frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
-| `forward_frame_uniforms.h/.cpp` | `FrameUniforms` GPU ABI (192 bytes, same offsets as the scene shader UBO) and `BuildFrameUniforms`. |
+| `forward_frame_uniforms.h/.cpp` | `FrameUniforms` GPU ABI (192-byte base with a 64-byte clustered suffix) and `BuildFrameUniforms`. |
 | `forward_geometry_pass.h/.cpp` | Indexed geometry: draw lists, shared DrawIndexed recording, Lit opaque/alpha-test/transparent PSOs and optional Wireframe PSO/layout, and prepared geometry records consumed by the object mask. Does not own camera, world, output, or tonemap. |
 | `indexed_object_mask_pass.h/.cpp` | Geometry-owned ObjectMask: draws selected Opaque StaticMesh into this-graph D32 selection depth and UNORM class. Empty request or no supported objects declare no GPU work. Overlay composite consumes the typed bindings. |
 | `forward_environment.h/.cpp` | Shared scene-environment admission and layout; Lit-only IBL/BRDF/inert GPU preparation returns per-view facts to ViewState. |
@@ -369,8 +385,8 @@ AnalyticGridPass owns grid configuration, including
 the XZ/XY/ZY axis plane and offset, keyed by OutputId. SetConfigs validates and replaces the whole
 table, removing omitted views; Build selects it with OverlayFrameContext.expectedIdentity.outputId
 and rejects missing configuration. Grid types and configuration remain in render_overlays, outside the
-view request and generic rendering contracts. BoxOutlinePass likewise receives per-output world AABBs
-from the editor; it draws display-referred wire boxes after tonemap using read-only SceneDepth
+view request and generic rendering contracts. WorldLinePass receives per-output segments and wire
+boxes from the editor; it draws display-referred lines after tonemap using read-only SceneDepth
 (LessOrEqual for visible edges, Greater for faint occluded edges; neither writes depth).
 Both layers use the same geometry and pixel width. Omitted outputs draw nothing. The editor owns
 selection, hidden-entity and per-view Show filtering; the render pass does not borrow ECS or UI state.

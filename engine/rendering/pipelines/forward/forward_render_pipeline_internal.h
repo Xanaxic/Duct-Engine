@@ -4,6 +4,7 @@
 #include "engine/rendering/pipelines/forward/forward_environment.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
 #include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
+#include "engine/rendering/pipelines/forward/forward_light_clusters.h"
 #include "engine/rendering/pipelines/forward/forward_material_bindings.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_frame_state.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
@@ -127,7 +128,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
     [[nodiscard]] auto UploadLightingPreviews(render::FrameSerial serial) -> Result<void>;
-    [[nodiscard]] auto EnsureLocalGeometry() -> Result<void>;
+    [[nodiscard]] auto EnsureGeometry(bool localReflections, bool clustered)
+        -> Result<GeometryPass*>;
     struct ViewState {
         FrameTargets targets;
         GeometryDraws draws;
@@ -139,6 +141,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::BindGroupHandle shadowBindGroup{};
         rhi::BindGroupHandle frameBindGroup{};
         FrameUniforms frameUniforms{};
+        LightClusterInput lightInput;
+        std::vector<LightClusterSlot> lightSlots;
+        LightClusterSlot* activeLights = nullptr;
         rhi::CombinedImageSamplerBinding irradianceEnergy{}, irradianceGeometry{}, irradianceData{};
         std::shared_ptr<const scene_renderer::GpuIrradianceVolume> gpuIrradiance;
         IrradianceSetUniforms irradianceUniforms{};
@@ -168,7 +173,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<Environment> environment_;
     std::unique_ptr<GeometryPass> geometry_;
     std::unique_ptr<GeometryPass> localGeometry_;
-    // Application may destroy the creation-time Library before the first probe-enabled frame.
+    std::array<std::unique_ptr<GeometryPass>, 2> clusteredGeometry_;
+    LightClusterProgram lightClusters_;
+    // Lit variants are loaded lazily after the creation-time Library may have gone away.
     std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;
     std::unique_ptr<ReflectionProbePreviewPass> reflectionProbePreviews_;

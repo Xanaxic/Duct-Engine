@@ -11,7 +11,7 @@ float3 BoxEdgeAxis(uint edge) {
     return edge < 4 ? float3(1, 0, 0) : edge < 8 ? float3(0, 1, 0) : float3(0, 0, 1);
 }
 
-bool ClipBoxLine(inout float4 a, inout float4 b, float da, float db) {
+bool ClipWorldLine(inout float4 a, inout float4 b, float da, float db) {
     if (da < 0 && db < 0)
         return false;
     if (da < 0)
@@ -21,8 +21,8 @@ bool ClipBoxLine(inout float4 a, inout float4 b, float da, float db) {
     return true;
 }
 
-float4 BoxLinePosition(float4 a, float4 b, uint vertex, float2 viewport, float width) {
-    if (!ClipBoxLine(a, b, a.z, b.z) || !ClipBoxLine(a, b, a.w - a.z, b.w - b.z) ||
+float4 WorldLinePosition(float4 a, float4 b, uint vertex, float2 viewport, float width) {
+    if (!ClipWorldLine(a, b, a.z, b.z) || !ClipWorldLine(a, b, a.w - a.z, b.w - b.z) ||
         a.w <= 0 || b.w <= 0)
         return float4(0, 0, -1, 1);
     float2 delta = (b.xy / b.w - a.xy / a.w) * viewport;

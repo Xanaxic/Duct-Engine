@@ -219,6 +219,11 @@ namespace {
         }
         break;
     case RootDescriptorTableKind::Srv:
+        if (slotType == BindingType::ReadOnlyStorageBuffer ||
+            slotType == BindingType::CombinedImageSampler) {
+            return Result<void>::Ok();
+        }
+        break;
     case RootDescriptorTableKind::Sampler:
         if (slotType == BindingType::CombinedImageSampler) {
             return Result<void>::Ok();
@@ -1556,13 +1561,14 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
         }
         // An array occupies one root table backed by a contiguous heap range. Check and retain
         // every element, including resources not selected by this particular draw's cascade.
+        const bool bufferTable = table.kind == RootDescriptorTableKind::Cbv ||
+                                 table.kind == RootDescriptorTableKind::Uav ||
+                                 slot->type == BindingType::ReadOnlyStorageBuffer;
         for (std::uint32_t element = 0; element < table.descriptorCount; ++element) {
             const auto* entry = FindDescriptorSlot(group.descriptors, table.binding, element);
-            if (entry == nullptr ||
-                ((table.kind == RootDescriptorTableKind::Cbv ||
-                  table.kind == RootDescriptorTableKind::Uav) &&
-                 !entry->bufferHandle.IsValid()) ||
-                (table.kind == RootDescriptorTableKind::Srv && !entry->textureHandle.IsValid()) ||
+            if (entry == nullptr || (bufferTable && !entry->bufferHandle.IsValid()) ||
+                (table.kind == RootDescriptorTableKind::Srv && !bufferTable &&
+                 !entry->textureHandle.IsValid()) ||
                 (table.kind == RootDescriptorTableKind::Sampler &&
                  !entry->samplerHandle.IsValid())) {
                 return Result<void>::Err(
@@ -1570,10 +1576,9 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
                     "SetBindGroup: descriptor array element has not been written",
                     ErrorSubsystem::Rendering);
             }
-            if (table.kind == RootDescriptorTableKind::Cbv ||
-                table.kind == RootDescriptorTableKind::Uav)
+            if (bufferTable)
                 TrackBufferUse(entry->bufferHandle);
-            if (table.kind == RootDescriptorTableKind::Srv)
+            else if (table.kind == RootDescriptorTableKind::Srv)
                 TrackTextureUse(entry->textureHandle);
         }
         const bool samplerTable = table.kind == RootDescriptorTableKind::Sampler;

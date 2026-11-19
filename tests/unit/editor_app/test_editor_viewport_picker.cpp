@@ -792,8 +792,8 @@ TEST_F(EditorViewportPointerSelectionTest, ClickInSecondCellUsesItsCameraWithout
     auto context = session_.ApplyViewportContextSelection(
         {.imageRect = right, .input = {.pointerPosition = {1120, 120}}, .slot = 1});
     ASSERT_TRUE(context.IsOk()) << context.GetError().Message();
-    ASSERT_TRUE(context.Unwrap());
-    EXPECT_NEAR(context.Unwrap()->z, 0, 1e-5F);
+    ASSERT_TRUE(context.Unwrap().pastePosition);
+    EXPECT_NEAR(context.Unwrap().pastePosition->z, 0, 1e-5F);
 }
 
 TEST_F(EditorViewportFrameTest, LightIconUsesSelectionModifiersContextAndShowStateAtHighDpi) {
@@ -822,8 +822,8 @@ TEST_F(EditorViewportFrameTest, LightIconUsesSelectionModifiersContextAndShowSta
     click.input.ctrlDown = false;
     auto context = session_.ApplyViewportContextSelection(click);
     ASSERT_TRUE(context.IsOk());
-    ASSERT_TRUE(context.Unwrap());
-    EXPECT_NEAR(context.Unwrap()->x, 0.5F, 1e-5F);
+    ASSERT_TRUE(context.Unwrap().pastePosition);
+    EXPECT_NEAR(context.Unwrap().pastePosition->x, 0.5F, 1e-5F);
     EXPECT_EQ(session_.EditContext().selection.primary, second);
     ASSERT_TRUE(ExecuteFrame("duct.command.view.show.icons").IsOk());
     ASSERT_FALSE(session_.Viewport().IconsVisible(0));
@@ -1476,11 +1476,170 @@ TEST_F(EditorViewportPointerSelectionTest, ContextPointUsesPickedBoxSurface) {
     const auto result = session_.ApplyViewportContextSelection(
         {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    ASSERT_TRUE(result.Unwrap());
+    ASSERT_TRUE(result.Unwrap().pastePosition);
     // Center ray from (0,0,4) points along -Z; the unit cube front face is z=0.5.
-    EXPECT_NEAR(result.Unwrap()->x, 0, 1e-5F);
-    EXPECT_NEAR(result.Unwrap()->y, 0, 1e-5F);
-    EXPECT_NEAR(result.Unwrap()->z, 0.5F, 1e-5F);
+    EXPECT_NEAR(result.Unwrap().pastePosition->x, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap().pastePosition->y, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap().pastePosition->z, 0.5F, 1e-5F);
+    ASSERT_TRUE(result.Unwrap().lightPlacement);
+    ASSERT_TRUE(result.Unwrap().lightPlacement->surfaceNormal);
+    EXPECT_EQ(*result.Unwrap().lightPlacement->surfaceNormal, (math::float3{0, 0, 1}));
+}
+
+TEST_F(EditorViewportPointerSelectionTest, LocalLightMarkerSelectsAndFreezesPasteButNotPlacement) {
+    const auto back = SpawnCube();
+    const auto lamp = sceneWorld_.CreateEntity().Unwrap();
+    const math::float3 anchor{0.1F, 0.15F, 0.75F};
+    ASSERT_TRUE(sceneWorld_.SetTransform(lamp, {.position = anchor}).IsOk());
+    ASSERT_TRUE(world_.AddComponent<scene::PointLight>(lamp).IsOk());
+    ASSERT_TRUE(
+        world_.AddComponent<scene::SpotLight>(lamp, scene::SpotLight{.enabled = false}).IsOk());
+    scene::ComputeWorldTransforms(world_).OnUpdate();
+    const auto camera = session_.Viewport().BuildCameraView(0, {640, 480}).Unwrap();
+    const auto visuals =
+        ProjectViewportEntityMarkers(sceneWorld_, camera.viewProjectionMatrix, imageRect_, 1,
+                                     nullptr, nullptr, {}, true, camera.cameraPosition);
+    ASSERT_EQ(visuals.size(), 1U);
+    ASSERT_TRUE(visuals.front().light);
+    EXPECT_EQ(visuals.front().light->icon, ui_theme::EditorIconRole::EditorSpotLight);
+    EXPECT_FALSE(visuals.front().light->enabled);
+    const auto atLamp = PointerForWorld(imageRect_, 1, anchor);
+    const ViewportPointerSelectionRequest press{
+        .imageRect = imageRect_,
+        .input = {.primaryPointerPressed = true, .pointerPosition = atLamp},
+        .pointerOwned = true,
+        .scenePreviewAvailable = true,
+    };
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(press).IsOk());
+    EXPECT_EQ(session_.EditContext().selection.primary, lamp);
+    EXPECT_FALSE(session_.EditContext().commandStack.CanUndo());
+    const auto context = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = atLamp}});
+    ASSERT_TRUE(context.IsOk());
+    EXPECT_EQ(session_.EditContext().selection.primary, lamp);
+    EXPECT_EQ(context.Unwrap().pastePosition, anchor);
+    EXPECT_FALSE(context.Unwrap().lightPlacement);
+    EXPECT_EQ(session_.LocalLightPlacementAvailability(context.Unwrap().lightPlacement).reason,
+              "No placement point");
+
+    auto onGizmo = press;
+    onGizmo.gizmoClaim.pointerHovered = true;
+    onGizmo.input.ctrlDown = true;
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(onGizmo).IsOk());
+    EXPECT_EQ(session_.EditContext().selection.primary, lamp);
+    ASSERT_TRUE(session_.SceneEdit().SetEntityLocked(*sceneWorld_.GetSceneId(lamp), true).IsOk());
+    ASSERT_TRUE(session_.ApplyViewportPointerSelection(press).IsOk());
+    EXPECT_EQ(session_.EditContext().selection.primary, back);
+}
+
+TEST_F(EditorViewportPointerSelectionTest, MeshPlacementNormalFacesRayFromBothSides) {
+    SpawnCube({.scale = {-1, 2, 1}});
+    auto camera = session_.Viewport().ActiveCamera();
+    // Start inside the box: the hit is a back face, but the normal must face the ray origin.
+    camera.position = {0, 0, 0};
+    ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
+    auto context = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
+    ASSERT_TRUE(context.IsOk());
+    ASSERT_TRUE(context.Unwrap().lightPlacement);
+    ASSERT_TRUE(context.Unwrap().lightPlacement->surfaceNormal);
+    EXPECT_EQ(*context.Unwrap().lightPlacement->surfaceNormal, (math::float3{0, 0, 1}));
+    EXPECT_NEAR(context.Unwrap().lightPlacement->position.z, -0.5F, 1e-5F);
+}
+
+TEST_F(EditorViewportPointerSelectionTest, SpotPlacementPreservesRollOnCeilingFloorAndSlope) {
+    struct Surface {
+        math::float3 normal;
+        math::float3 up;
+        float meshPitch;
+    };
+    const float s = std::sqrt(0.5F);
+    const std::array surfaces{Surface{{0, -1, 0}, {0, 0, 1}, 0}, Surface{{0, 1, 0}, {0, 0, 1}, 0},
+                              Surface{{0, s, s}, {0, s, -s}, -math::kPi / 4}};
+    const auto expectVector = [](math::float3 actual, math::float3 expected) {
+        EXPECT_NEAR(actual.x, expected.x, 1e-5F);
+        EXPECT_NEAR(actual.y, expected.y, 1e-5F);
+        EXPECT_NEAR(actual.z, expected.z, 1e-5F);
+    };
+    math::float3 center{};
+    for (const auto& surface : surfaces) {
+        SCOPED_TRACE(surface.normal.y);
+        SpawnCube({.position = center,
+                   .rotation = math::Quat::FromAxisAngle({1, 0, 0}, surface.meshPitch)});
+        auto camera = session_.Viewport().ActiveCamera();
+        camera.position = center + surface.normal * 4;
+        camera.yawRadians = 0;
+        camera.pitchRadians = -std::asin(surface.normal.y);
+        ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
+        const auto point = center + surface.normal * 0.5F + math::float3{0.15F, 0, 0};
+        const auto hit = session_.ApplyViewportContextSelection(
+            {.imageRect = imageRect_,
+             .input = {.pointerPosition = PointerForWorld(imageRect_, 1.0F, point)}});
+        ASSERT_TRUE(hit.IsOk());
+        const auto& placement = hit.Unwrap().lightPlacement;
+        ASSERT_TRUE(placement);
+        ASSERT_TRUE(
+            session_.PlaceLocalLight(editor_documents::LocalLightKind::Spot, placement).IsOk());
+        ASSERT_TRUE(session_.EditContext().selection.primary);
+        const auto entity = *session_.EditContext().selection.primary;
+        ASSERT_TRUE(world_.HasComponent<scene::SpotLight>(entity));
+        const auto* pose = world_.TryGetComponent<scene::Transform>(entity);
+        ASSERT_NE(pose, nullptr);
+        expectVector(pose->position, point + 0.10F * surface.normal);
+        expectVector(pose->rotation.RotateVector({0, 0, 1}), surface.normal);
+        expectVector(pose->rotation.RotateVector({0, 1, 0}), surface.up);
+        center.x += 6.0F;
+    }
+}
+
+TEST_F(EditorViewportPointerSelectionTest, RemovingAndReusingSlotDoesNotRequalifyPlacement) {
+    auto& viewport = session_.Viewport();
+    ASSERT_TRUE(viewport.SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
+    auto camera = viewport.Camera(1);
+    camera.projection = ViewportProjection::Perspective;
+    camera.position = {0, 2, 4};
+    camera.yawRadians = 0;
+    camera.pitchRadians = -math::kPi / 4.0F;
+    ASSERT_TRUE(viewport.SetCamera(1, camera).IsOk());
+    auto context = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}, .slot = 1});
+    ASSERT_TRUE(context.IsOk());
+    const auto& snapshot = context.Unwrap();
+    ASSERT_TRUE(snapshot.lightPlacement);
+    ASSERT_TRUE(snapshot.pastePosition);
+    ASSERT_TRUE(session_.LocalLightPlacementAvailability(snapshot.lightPlacement).executable);
+    ASSERT_TRUE(viewport.Activate(0).IsOk());
+    EXPECT_TRUE(session_.LocalLightPlacementAvailability(snapshot.lightPlacement).executable);
+    ASSERT_TRUE(viewport.SetLayout(scene_viewport::LayoutMode::Single).IsOk());
+    EXPECT_EQ(session_.LocalLightPlacementAvailability(snapshot.lightPlacement).reason,
+              "No placement point");
+    ASSERT_TRUE(viewport.SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
+    EXPECT_EQ(session_.LocalLightPlacementAvailability(snapshot.lightPlacement).reason,
+              "No placement point");
+    ASSERT_TRUE(
+        session_.PlaceLocalLight(editor_documents::LocalLightKind::Point, snapshot.lightPlacement)
+            .IsOk());
+    EXPECT_EQ(sceneWorld_.EntityCount(), 0U);
+    EXPECT_NEAR(snapshot.pastePosition->z, 2.0F, 1e-4F);
+}
+
+TEST_F(EditorViewportPointerSelectionTest, DocumentChangeRevokesExistingPlacement) {
+    SpawnCube();
+    auto context = session_.ApplyViewportContextSelection(
+        {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
+    ASSERT_TRUE(context.IsOk());
+    const auto& placement = context.Unwrap().lightPlacement;
+    ASSERT_TRUE(placement);
+    ASSERT_TRUE(session_.LocalLightPlacementAvailability(placement).executable);
+    auto* document = session_.Documents().GetActiveDocument();
+    ASSERT_NE(document, nullptr);
+    session_.SceneEdit().SetActiveDocument(nullptr);
+    EXPECT_EQ(session_.LocalLightPlacementAvailability(placement).reason,
+              "Scene action is unavailable");
+    session_.SceneEdit().SetActiveDocument(document);
+    EXPECT_EQ(session_.LocalLightPlacementAvailability(placement).reason, "No placement point");
+    ASSERT_TRUE(session_.PlaceLocalLight(editor_documents::LocalLightKind::Spot, placement).IsOk());
+    EXPECT_EQ(sceneWorld_.EntityCount(), 1U);
 }
 
 TEST_F(EditorViewportPointerSelectionTest, ContextClickDoesNotSelectHiddenBox) {
@@ -1493,7 +1652,7 @@ TEST_F(EditorViewportPointerSelectionTest, ContextClickDoesNotSelectHiddenBox) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(session_.EditContext().selection.selected.empty());
-    EXPECT_FALSE(result.Unwrap());
+    EXPECT_FALSE(result.Unwrap().pastePosition);
 }
 
 TEST_F(EditorViewportPointerSelectionTest, ContextClickDoesNotSelectLockedBox) {
@@ -1505,7 +1664,7 @@ TEST_F(EditorViewportPointerSelectionTest, ContextClickDoesNotSelectLockedBox) {
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_TRUE(session_.EditContext().selection.selected.empty());
-    EXPECT_FALSE(result.Unwrap());
+    EXPECT_FALSE(result.Unwrap().pastePosition);
 }
 
 TEST_F(EditorViewportPointerSelectionTest, ContextClickPassesHiddenBoxAndReturnsVisibleBoxSurface) {
@@ -1518,10 +1677,10 @@ TEST_F(EditorViewportPointerSelectionTest, ContextClickPassesHiddenBoxAndReturns
 
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     EXPECT_EQ(session_.EditContext().selection.selected, (std::vector<ecs::EntityHandle>{far}));
-    ASSERT_TRUE(result.Unwrap());
-    EXPECT_NEAR(result.Unwrap()->x, 0, 1e-5F);
-    EXPECT_NEAR(result.Unwrap()->y, 0, 1e-5F);
-    EXPECT_NEAR(result.Unwrap()->z, -1.5F, 1e-5F);
+    ASSERT_TRUE(result.Unwrap().pastePosition);
+    EXPECT_NEAR(result.Unwrap().pastePosition->x, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap().pastePosition->y, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap().pastePosition->z, -1.5F, 1e-5F);
 }
 
 TEST_F(EditorViewportPointerSelectionTest, ContextPointFallsBackToConstructionPlaneOrIsAbsent) {
@@ -1532,17 +1691,17 @@ TEST_F(EditorViewportPointerSelectionTest, ContextPointFallsBackToConstructionPl
     const auto result = session_.ApplyViewportContextSelection(
         {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    ASSERT_TRUE(result.Unwrap());
+    ASSERT_TRUE(result.Unwrap().pastePosition);
     // Center ray descends at 45 degrees: y falls by 2 while z falls from 4 to 2.
-    EXPECT_NEAR(result.Unwrap()->x, 0, 1e-5F);
-    EXPECT_NEAR(result.Unwrap()->y, 0, 1e-5F);
-    EXPECT_NEAR(result.Unwrap()->z, 2, 1e-5F);
+    EXPECT_NEAR(result.Unwrap().pastePosition->x, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap().pastePosition->y, 0, 1e-5F);
+    EXPECT_NEAR(result.Unwrap().pastePosition->z, 2, 1e-5F);
     camera.pitchRadians = 0;
     ASSERT_TRUE(session_.Viewport().SetCamera(0, camera).IsOk());
     const auto parallel = session_.ApplyViewportContextSelection(
         {.imageRect = imageRect_, .input = {.pointerPosition = {320, 240}}});
     ASSERT_TRUE(parallel.IsOk()) << parallel.GetError().Message();
-    EXPECT_FALSE(parallel.Unwrap());
+    EXPECT_FALSE(parallel.Unwrap().pastePosition);
 }
 
 TEST_F(EditorViewportPointerSelectionTest, ClickSelectsMeshThroughSelectionController) {

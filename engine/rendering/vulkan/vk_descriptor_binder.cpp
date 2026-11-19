@@ -17,6 +17,7 @@ namespace {
 [[nodiscard]] auto ToVkWriteDescriptorType(BindingType type) -> Result<VkDescriptorType> {
     switch (type) {
     case BindingType::StorageBuffer:
+    case BindingType::ReadOnlyStorageBuffer:
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     case BindingType::UniformBuffer:
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
@@ -331,7 +332,8 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
         vkWrite.descriptorType = descriptorTypeResult.Unwrap();
 
         switch (bindingEntry->type) {
-        case BindingType::StorageBuffer: {
+        case BindingType::StorageBuffer:
+        case BindingType::ReadOnlyStorageBuffer: {
             DUCT_TRY_ASSIGN(auto buffer, callbacks_.getBuffer(write.buffer.buffer));
             DUCT_TRY_ASSIGN(auto info, callbacks_.getBufferInfo(write.buffer.buffer));
             DUCT_TRY(ValidateStorageBinding(write.buffer, info));

@@ -45,18 +45,22 @@ standards:
 | 范围 | 当前事实 | 计划合约 |
 |------|---------|----------|
 | Runtime entity | 使用 `ecs::EntityHandle` 访问当前 `ecs::World` 中的实体。 | 仍只作为 runtime handle，不可作为持久身份。 |
-| Serializer | v6 格式（`kSceneFormatVersion == 6`）写入 `SceneEntityId` table + 自描述 component record 流；父子关系以 `SceneEntityId` 重建；可持久化组件为 Transform、MeshRenderer、DirectionalLight、EnvironmentComponent、ReflectionProbe、IrradianceVolume（显式分类表登记，有实例才有记录，无占位行）。当前 build 不认识的组件无损直通：保留 opaque payload，加载成功并逐条进入 `LoadReport`，保存时原样写回。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支（无 v5 reader）。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
+| Serializer | v6 格式（`kSceneFormatVersion == 6`）写入 `SceneEntityId` table + 自描述 component record 流；父子关系以 `SceneEntityId` 重建；可持久化组件为 Transform、MeshRenderer、DirectionalLight、PointLight、SpotLight、EnvironmentComponent、ReflectionProbe、IrradianceVolume（显式分类表登记，有实例才有记录，无占位行）。当前 build 不认识的组件无损直通：保留 opaque payload，加载成功并逐条进入 `LoadReport`，保存时原样写回。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支（无 v5 reader）。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
 | Scene entity identity | 已实现 `SceneEntityId` + `SceneId` 纯数据 Component；`scene::World` 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Prefab instance ID、override path、cross-scene reference、save-delta identity 仍 planned。 |
 | Resource references | `resource::Ref<T>` 可落盘部分仅为 `AssetId`；`cachedHandle` 反序列化后必须重新 resolve。 | 长期可考虑纯 `AssetRef<T>` 与 runtime resolved ref 分离。 |
 | Name/Tag | Name/Tag 是 lookup/editor metadata。 | 不得用作 persistent scene identity 或 prefab override path。 |
 | Prefab | 尚无 prefab asset、instance、variant、nested prefab 或 override path 格式。 | 以 `scene-identity-prefab.md` 为准。 |
 
-Scene v6 的序列化能力保证 Transform/MeshRenderer/DirectionalLight/EnvironmentComponent、
-ReflectionProbe/IrradianceVolume 数据与 `SceneEntityId`
+Scene v6 的序列化能力保证 Transform、MeshRenderer、三类灯光、EnvironmentComponent、
+ReflectionProbe 和 IrradianceVolume 数据与 `SceneEntityId`
 稳定保存/加载，且未知组件按"显式记录、显式呈现、原样保真"直通（`LoadReport` + `scene::World`
 unknown store；Inspector 仅以 identity status 字符串标示）。它不保证 record order、runtime
 `EntityHandle`、Name、Tag 或 hierarchy path 在编辑器会话、
 存档、Prefab override、跨场景引用中稳定。
+
+PointLight / SpotLight 的位置和朝向来自 Transform，组件只存开关、线性 RGB、坎德拉和米制范围；
+Spot 另存两个弧度半角。重开原样保留可解码的无效字段；渲染有效性不作为文件读写门槛。
+对象快照与 Play 克隆保留组件字段和既有的实体身份规则。
 
 **持久化分类与未知组件直通**：`Serializer` 的可持久化集合由
 `duct_scene` 内 `scene_component_persistence` 的显式分类表登记（Persistable / Forbidden），

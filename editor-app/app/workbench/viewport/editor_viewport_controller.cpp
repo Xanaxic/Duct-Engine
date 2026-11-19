@@ -126,7 +126,9 @@ auto ViewportController::OutputId(std::size_t slot) -> render::OutputId {
 
 auto ViewportController::RestoreState(const ViewportWorkspaceState& state) -> Result<void> {
     DUCT_TRY(ValidateViewportWorkspaceState(state));
+    const auto previousCount = ViewCount();
     state_ = state;
+    InvalidateRemovedSlots(previousCount);
     for (auto& camera : state_.cameras)
         camera.focusDistance = std::max(camera.focusDistance, kMinimumViewportFocusDistance);
     persistedState_ = state_;
@@ -145,7 +147,9 @@ auto ViewportController::SetLayout(scene_viewport::LayoutMode mode) -> Result<vo
                                  "Viewport layout cannot remove the session's active view",
                                  ErrorSubsystem::Editor);
     }
+    const auto previousCount = ViewCount();
     state_.layoutMode = mode;
+    InvalidateRemovedSlots(previousCount);
     CancelSplitter();
     if (state_.activeSlot >= ViewCount())
         state_.activeSlot = 0;
@@ -155,6 +159,18 @@ auto ViewportController::SetLayout(scene_viewport::LayoutMode mode) -> Result<vo
         views_[slot].hovered = false;
     }
     return Result<void>::Ok();
+}
+
+void ViewportController::SetPrimaryOnly(bool enabled) noexcept {
+    const auto previousCount = ViewCount();
+    primaryOnly_ = enabled;
+    InvalidateRemovedSlots(previousCount);
+    CancelSplitter();
+}
+
+void ViewportController::InvalidateRemovedSlots(std::size_t previousCount) noexcept {
+    for (std::size_t slot = ViewCount(); slot < previousCount; ++slot)
+        ++slotGenerations_[slot];
 }
 
 auto ViewportController::SplitRatios() const noexcept -> scene_viewport::SplitRatios {

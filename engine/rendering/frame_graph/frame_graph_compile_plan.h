@@ -48,6 +48,7 @@ constexpr std::uint32_t kInvalidResourceIndex = 0xFFFFFFFF;
 enum class FrameAccessIntent : std::uint8_t {
     Read,
     Write,
+    ReadWrite,
 };
 
 enum class FrameAccessStage : std::uint8_t {
@@ -197,6 +198,7 @@ enum class UseKind : std::uint8_t {
     AccelerationStructureBuild,
     AccelerationStructureUpdate,
     AccelerationStructureRead,
+    ReadWrite,
 };
 
 struct HistoryResourceDesc {

@@ -18,6 +18,23 @@ namespace duct::rhi::d3d12 {
 
 using namespace device_detail;
 
+namespace {
+
+auto ValidateNativeStorageBinding(const BufferBinding& binding, const BufferInfo& info)
+    -> Result<void> {
+    DUCT_TRY(ValidateStorageBinding(binding, info));
+    constexpr auto kMaxElements = std::uint64_t{1}
+                                  << D3D12_REQ_BUFFER_RESOURCE_TEXEL_COUNT_2_TO_EXP;
+    if ((binding.offset + binding.range) / binding.stride > kMaxElements) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Structured buffer range exceeds the D3D12 element limit",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
 void Device::Impl::ReleaseRetiredDescriptors() noexcept {
     const GpuProgressValue completed = RefreshCompletedGpuProgress();
     if (!completed.IsValid()) {
@@ -603,6 +620,12 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         D3D12_UNORDERED_ACCESS_VIEW_DESC view;
         BufferHandle buffer;
     };
+    struct StructuredSrvWrite {
+        BindGroupRecord::DescriptorSlot* slot;
+        ID3D12Resource* resource;
+        D3D12_SHADER_RESOURCE_VIEW_DESC view;
+        BufferHandle buffer;
+    };
     struct ImageWrite {
         BindGroupRecord::DescriptorSlot* slot;
         BindGroupRecord* group;
@@ -612,7 +635,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         TextureHandle texture;
         SamplerHandle samplerHandle;
     };
-    std::vector<std::variant<UniformWrite, StorageWrite, ImageWrite>> prepared;
+    std::vector<std::variant<UniformWrite, StorageWrite, StructuredSrvWrite, ImageWrite>> prepared;
     prepared.reserve(writes.size());
 
     // No native descriptor or resource reference changes until every write is valid.
@@ -680,10 +703,26 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         }
 
         switch (binding->type) {
+        case BindingType::ReadOnlyStorageBuffer: {
+            DUCT_TRY_ASSIGN(auto buffer,
+                            impl_->registries_.buffers.Lookup(
+                                write.buffer.buffer, "UpdateBindGroup ReadOnlyStorageBuffer"));
+            DUCT_TRY(ValidateNativeStorageBinding(write.buffer, buffer.get().info));
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+            srv.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+            srv.Format = DXGI_FORMAT_UNKNOWN;
+            srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            srv.Buffer.FirstElement = write.buffer.offset / write.buffer.stride;
+            srv.Buffer.NumElements = static_cast<UINT>(write.buffer.range / write.buffer.stride);
+            srv.Buffer.StructureByteStride = write.buffer.stride;
+            prepared.emplace_back(StructuredSrvWrite{descriptor, buffer.get().resource.Get(), srv,
+                                                     write.buffer.buffer});
+            break;
+        }
         case BindingType::StorageBuffer: {
             DUCT_TRY_ASSIGN(auto buffer, impl_->registries_.buffers.Lookup(
                                              write.buffer.buffer, "UpdateBindGroup StorageBuffer"));
-            DUCT_TRY(ValidateStorageBinding(write.buffer, buffer.get().info));
+            DUCT_TRY(ValidateNativeStorageBinding(write.buffer, buffer.get().info));
             D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
             uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
             uav.Format = DXGI_FORMAT_UNKNOWN;
@@ -884,6 +923,12 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                 } else if constexpr (std::is_same_v<Write, StorageWrite>) {
                     impl_->device_->CreateUnorderedAccessView(native.resource, nullptr,
                                                               &native.view, slot.view.cpu);
+                    slot.bufferHandle = native.buffer;
+                    slot.textureHandle.Reset();
+                    slot.samplerHandle.Reset();
+                } else if constexpr (std::is_same_v<Write, StructuredSrvWrite>) {
+                    impl_->device_->CreateShaderResourceView(native.resource, &native.view,
+                                                             slot.view.cpu);
                     slot.bufferHandle = native.buffer;
                     slot.textureHandle.Reset();
                     slot.samplerHandle.Reset();

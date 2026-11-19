@@ -34,6 +34,7 @@
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
+#include "engine/core/math/intersections.h"
 #include "engine/core/memory/checked_math.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
@@ -2264,7 +2265,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     duct::render::Extent2D extent = {kRealModelCaptureWidth, kRealModelCaptureHeight},
     duct::render::IndirectLightingView indirectLightingView =
         duct::render::IndirectLightingView::Normal,
-    bool bakeLighting = false) -> duct::Result<void> {
+    bool bakeLighting = false, bool allowNoEnvironment = false) -> duct::Result<void> {
     (void)window;
     duct::scene::World sceneWorld(world);
     duct::core::TypeRegistry bakeTypes;
@@ -2303,6 +2304,8 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     duct::render_runtime::CreateOptions options;
     options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
     options.preserveSceneDepth = true;
+    if (allowNoEnvironment)
+        options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
 
     world.SetSingleton<duct::scene::Viewport>(duct::scene::Viewport{
         static_cast<float>(extent.width) / static_cast<float>(extent.height)});
@@ -3127,6 +3130,42 @@ struct RealModelCamera {
     std::optional<float> distance;
 };
 
+struct LocalLightCalibration {
+    const char* label;
+    float candela;
+    float pointOffset;
+};
+
+struct CalibrationSurface {
+    duct::math::float3 position;
+    duct::math::float3 inwardNormal;
+};
+
+[[nodiscard, maybe_unused]] auto FindCalibrationSurface(const duct::resource::MeshResource& mesh,
+                                                        duct::math::float3 center,
+                                                        duct::math::Ray ray)
+    -> std::optional<CalibrationSurface> {
+    const auto vertices = mesh.GetVertices();
+    const auto indices = mesh.GetIndices();
+    std::optional<CalibrationSurface> nearest;
+    float distance = (std::numeric_limits<float>::max)();
+    for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const duct::math::Triangle triangle{vertices[indices[i]].position - center,
+                                            vertices[indices[i + 1]].position - center,
+                                            vertices[indices[i + 2]].position - center};
+        float t, u, v;
+        if (!duct::math::IntersectRayTriangle(ray, triangle, t, u, v) || t >= distance)
+            continue;
+        auto normal = duct::math::Normalize(
+            duct::math::Cross(triangle.v1 - triangle.v0, triangle.v2 - triangle.v0));
+        if (duct::math::Dot(normal, ray.direction) > 0.0F)
+            normal = -normal;
+        nearest = CalibrationSurface{ray.origin + t * ray.direction, normal};
+        distance = t;
+    }
+    return nearest;
+}
+
 struct RealModelImageSettings {
     duct::render::Extent2D extent{kRealModelCaptureWidth, kRealModelCaptureHeight};
     std::optional<RealModelCamera> camera;
@@ -3136,6 +3175,7 @@ struct RealModelImageSettings {
     bool editorClipPlanes = false;
     bool bakeReflections = false;
     bool bakeIrradiance = false;
+    std::optional<LocalLightCalibration> calibration;
     duct::render::IndirectLightingView indirectLightingView =
         duct::render::IndirectLightingView::Normal;
 };
@@ -3371,6 +3411,9 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
                     static_cast<double>(cameraDistance));
 
         duct::ecs::World world;
+        const bool night = settings.calibration.has_value();
+        std::optional<CalibrationSurface> pointSurface, spotSurface;
+        std::optional<CalibrationSurface> pointTwoMeters, spotReceiver;
 
         auto renderableEntity = world.CreateEntity();
         {
@@ -3435,14 +3478,14 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
             light.castsShadow = settings.shadows;
             light.shadowDepthBias = settings.shadowDepthBias;
             light.shadowNormalOffset = settings.shadowNormalOffset;
-            light.intensity = 4.0F;
+            light.intensity = night ? 0.0F : 4.0F;
             light.ambientStrength = 0.12F;
             EXPECT_TRUE(
                 world.AddComponent<duct::scene::DirectionalLight>(lightEntity, light).IsOk());
         }
 
         auto environmentEntity = world.CreateEntity();
-        {
+        if (!night) {
             duct::scene::EnvironmentComponent environment;
             environment.environment.assetId = duct::scene_renderer::kDefaultEnvironmentAssetId;
             environment.isActive = true;
@@ -3450,6 +3493,73 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
                 world
                     .AddComponent<duct::scene::EnvironmentComponent>(environmentEntity, environment)
                     .IsOk());
+        }
+
+        if (night) {
+            using namespace duct::math;
+            const auto wallRay = Normalize(float3{-1, -0.04F, 0.54F});
+            // Start in the aisle, beyond the back of the trim immediately in front of this camera.
+            pointSurface = FindCalibrationSurface(loadedMesh, boundsCenter,
+                                                  {cameraPosition + 0.2F * wallRay, wallRay});
+            spotSurface =
+                FindCalibrationSurface(loadedMesh, boundsCenter, {{4.2F, -3.7F, 3.25F}, {0, 1, 0}});
+            ASSERT_TRUE(pointSurface.has_value());
+            ASSERT_TRUE(spotSurface.has_value());
+            const auto makeLight = [&](const CalibrationSurface& surface, float offset) {
+                auto entity = world.CreateEntity();
+                EXPECT_TRUE(
+                    world
+                        .AddComponent<duct::scene::SceneId>(
+                            entity, duct::scene::SceneId{duct::core::GenerateSceneEntityIdV4()})
+                        .IsOk());
+                duct::scene::Transform pose;
+                pose.position = surface.position + offset * surface.inwardNormal;
+                pose.rotation = TryFromToRotation({0, 0, 1}, surface.inwardNormal).Unwrap();
+                EXPECT_TRUE(world.AddComponent<duct::scene::Transform>(entity, pose).IsOk());
+                EXPECT_TRUE(world
+                                .AddComponent<duct::scene::TransformDirty>(
+                                    entity, duct::scene::TransformDirty{true})
+                                .IsOk());
+                EXPECT_TRUE(world.AddComponent<duct::scene::LocalToWorld>(entity).IsOk());
+                duct::tests::scene::QueueTransformDirty(world, entity);
+                return entity;
+            };
+            const auto& params = *settings.calibration;
+            const auto alongWall = Normalize(Cross(pointSurface->inwardNormal, float3{0, 1, 0}));
+            const auto twoMeterTarget =
+                pointSurface->position -
+                std::sqrt(4.0F - params.pointOffset * params.pointOffset) * alongWall;
+            pointTwoMeters = FindCalibrationSurface(
+                loadedMesh, boundsCenter,
+                {twoMeterTarget + 0.15F * pointSurface->inwardNormal, -pointSurface->inwardNormal});
+            ASSERT_TRUE(pointTwoMeters.has_value());
+            EXPECT_NEAR(
+                Length(pointTwoMeters->position -
+                       (pointSurface->position + params.pointOffset * pointSurface->inwardNormal)),
+                2.0F, 0.025F);
+            const auto point = makeLight(*pointSurface, params.pointOffset);
+            const auto spot = makeLight(*spotSurface, 0.1F);
+            spotReceiver =
+                FindCalibrationSurface(loadedMesh, boundsCenter,
+                                       {spotSurface->position + 0.1F * spotSurface->inwardNormal,
+                                        spotSurface->inwardNormal});
+            ASSERT_TRUE(spotReceiver.has_value());
+            ASSERT_TRUE(world
+                            .AddComponent<duct::scene::PointLight>(
+                                point, duct::scene::PointLight{.color = {1, 1, 1},
+                                                               .intensity = params.candela,
+                                                               .range = 5.0F,
+                                                               .enabled = params.candela != 0.0F})
+                            .IsOk());
+            ASSERT_TRUE(world
+                            .AddComponent<duct::scene::SpotLight>(
+                                spot, duct::scene::SpotLight{.color = {1, 1, 1},
+                                                             .intensity = params.candela,
+                                                             .range = 5.0F,
+                                                             .innerHalfAngle = kPi / 9,
+                                                             .outerHalfAngle = kPi / 6,
+                                                             .enabled = params.candela != 0.0F})
+                            .IsOk());
         }
 
         if (settings.bakeReflections || settings.bakeIrradiance) {
@@ -3522,8 +3632,11 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
             world.GetSingleton<duct::scene_renderer::RenderEnvironmentData>();
         ASSERT_TRUE(environmentDataResult.IsOk()) << environmentDataResult.GetError().Message();
         const auto& environmentData = environmentDataResult.Unwrap().get();
-        auto environmentStatusResult = ValidateRealModelEnvironmentData(environmentData);
-        ASSERT_TRUE(environmentStatusResult.IsOk()) << environmentStatusResult.GetError().Message();
+        if (!night) {
+            auto environmentStatusResult = ValidateRealModelEnvironmentData(environmentData);
+            ASSERT_TRUE(environmentStatusResult.IsOk())
+                << environmentStatusResult.GetError().Message();
+        }
 
         ASSERT_NE(failureEvidence, nullptr);
         auto captureStarted = failureEvidence->MarkCaptureStarted();
@@ -3532,7 +3645,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
             platform, window, device, primaryTarget, gpuRuntime, vfs, assetRegistry, registry,
             world, cwt, camSys, 1, (std::max)(cameraDistance, auxiliaryViewDistance),
             forwardCapture, settings.extent, settings.indirectLightingView,
-            settings.bakeReflections || settings.bakeIrradiance);
+            settings.bakeReflections || settings.bakeIrradiance, night);
         ASSERT_TRUE(forwardRuntimeResult.IsOk()) << forwardRuntimeResult.GetError().Message();
         PrintUploadSubmissionDiagnostics(gpuRuntime);
         const auto uploadDiagnostics = gpuRuntime.CaptureUploadSubmissionDiagnostics();
@@ -3560,7 +3673,24 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
                      << ",\"far\":" << cameraFar
                      << ",\"shadows\":" << (settings.shadows ? "true" : "false")
                      << ",\"depthBiasTexels\":" << settings.shadowDepthBias
-                     << ",\"normalOffsetTexels\":" << settings.shadowNormalOffset << "}\n";
+                     << ",\"normalOffsetTexels\":" << settings.shadowNormalOffset;
+        if (night) {
+            const auto writeVec = [&](std::string_view name, duct::math::float3 v) {
+                cameraRecord << ",\"" << name << "\":[" << v.x << ',' << v.y << ',' << v.z << ']';
+            };
+            cameraRecord << ",\"case\":\"" << settings.calibration->label << '"'
+                         << ",\"candela\":" << settings.calibration->candela
+                         << ",\"pointOffsetMeters\":" << settings.calibration->pointOffset
+                         << ",\"spotOffsetMeters\":0.1,\"rangeMeters\":5,\"exposure\":1"
+                         << ",\"ambientStrength\":0.12,\"environment\":false";
+            writeVec("pointSurface", pointSurface->position);
+            writeVec("pointNormal", pointSurface->inwardNormal);
+            writeVec("pointTwoMeters", pointTwoMeters->position);
+            writeVec("spotSurface", spotSurface->position);
+            writeVec("spotAxis", spotSurface->inwardNormal);
+            writeVec("spotReceiver", spotReceiver->position);
+        }
+        cameraRecord << "}\n";
         forwardCapture.cameraRecord = cameraRecord.str();
     };
     render();
@@ -4387,10 +4517,8 @@ auto RunRealModelGpuTest(const duct::tests::rendering::GltfSample& sample, Rende
             std::string(adapterEvidence.GetError().Message()));
     }
 #endif
-#if defined(DUCT_D3D12_REAL_MODEL_E2E)
-    if (gpuDesc.validationPolicy != duct::rhi::ValidationPolicy::Disabled)
-        validationDiagnostics.Arm(device, duct::rhi::Backend::D3D12);
-#endif
+    if (gpuDesc.validationPolicy == duct::rhi::ValidationPolicy::Required)
+        validationDiagnostics.Arm(device, device.GetBackend());
 
     render(platform, window, device, gpuSetup.context.primaryPresentationTarget, gpuRuntime, sample,
            failureEvidence.has_value() ? &*failureEvidence : nullptr);
@@ -4477,8 +4605,8 @@ auto ComparisonOutputRoot() -> std::filesystem::path {
 }
 
 auto WriteComparisonPng(const duct::tests::rendering::GltfSample& sample,
-                        duct::rhi::Backend backend, const RealModelCaptureImage& image)
-    -> duct::Result<void> {
+                        duct::rhi::Backend backend, const RealModelCaptureImage& image,
+                        std::string_view label = {}) -> duct::Result<void> {
     std::vector<std::byte> png;
     const auto append = [](void* context, void* data, int size) {
         auto& bytes = *static_cast<std::vector<std::byte>*>(context);
@@ -4493,13 +4621,13 @@ auto WriteComparisonPng(const duct::tests::rendering::GltfSample& sample,
     }
     const auto directory =
         ComparisonOutputRoot() / (backend == duct::rhi::Backend::D3D12 ? "d3d12" : "vulkan");
+    const auto stem = label.empty() ? sample.name : sample.name + "-" + std::string(label);
     auto written =
-        duct::tests::rendering::detail::WriteEvidenceBytes(directory, sample.name + ".png", png);
+        duct::tests::rendering::detail::WriteEvidenceBytes(directory, stem + ".png", png);
     if (written.IsErr()) {
         return written;
     }
-    return duct::io::WriteTextFileAtomic(directory / (sample.name + ".camera.json"),
-                                         image.cameraRecord);
+    return duct::io::WriteTextFileAtomic(directory / (stem + ".camera.json"), image.cameraRecord);
 }
 
 } // namespace
@@ -4507,6 +4635,40 @@ auto WriteComparisonPng(const duct::tests::rendering::GltfSample& sample,
 class RealModelComparison : public ::testing::TestWithParam<duct::tests::rendering::GltfSample> {};
 
 class RealModelLighting : public ::testing::TestWithParam<bool> {};
+
+class SponzaLightCalibration : public ::testing::TestWithParam<LocalLightCalibration> {};
+
+TEST_P(SponzaLightCalibration, CapturesFixedInteriorCamera) {
+    const auto samples = duct::tests::rendering::GltfSamples();
+    const auto sample =
+        std::ranges::find(samples, "Sponza", &duct::tests::rendering::GltfSample::name);
+    ASSERT_NE(sample, samples.end());
+    const auto outcome = RunRealModelGpuTest(
+        *sample,
+        [params = GetParam()](auto& platform, auto& window, auto& device, auto primaryTarget,
+                              auto& gpuRuntime, const auto& model, auto* evidence) {
+            RealModelImageSettings settings;
+            settings.extent = {1920, 1080};
+            settings.camera = RealModelCamera{
+                .forward = {-1, 0, 0}, .target = {-9, -4.4F, 3.7F}, .distance = 18.0F};
+            settings.calibration = params;
+            auto rendered = RenderImportedModelImage(platform, window, device, primaryTarget,
+                                                     gpuRuntime, model, evidence, settings);
+            ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
+            auto written =
+                WriteComparisonPng(model, device.GetBackend(), rendered.Unwrap(), params.label);
+            ASSERT_TRUE(written.IsOk()) << duct::FormatError(written.GetError());
+        });
+    ASSERT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
+}
+
+INSTANTIATE_TEST_SUITE_P(Sponza, SponzaLightCalibration,
+                         ::testing::Values(LocalLightCalibration{"Off", 0.0F, 0.75F},
+                                           LocalLightCalibration{"A", 1.0F, 0.50F},
+                                           LocalLightCalibration{"B", 2.0F, 0.75F},
+                                           LocalLightCalibration{"C", 4.0F, 1.00F}),
+                         [](const auto& info) { return info.param.label; });
 
 TEST_P(RealModelLighting, GrazingArchKeepsEnvironmentLighting) {
     const auto samples = duct::tests::rendering::GltfSamples();

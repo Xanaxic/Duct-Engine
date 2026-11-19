@@ -23,6 +23,7 @@ inline constexpr std::string_view kCopyAction = "duct.action.edit.copy";
 inline constexpr std::string_view kCutAction = "duct.action.edit.cut";
 inline constexpr std::string_view kPasteAction = "duct.action.edit.paste";
 inline constexpr std::string_view kDuplicateAction = "duct.action.edit.duplicate";
+inline constexpr std::string_view kCancelInteractionAction = "duct.action.interaction.cancel";
 
 /// The mouse button that starts viewport navigation, matching the
 /// "duct.action.viewport.navigate" binding and the RMB-gated fly-camera chords. The viewport input

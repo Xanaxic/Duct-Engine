@@ -5,7 +5,17 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
     float4 lightDirectionIntensity;
     float4 lightColorAmbient;
     uint4 environmentFlags;
+#ifdef DUCT_CLUSTERED_LIGHTS
+    uint4 lightGrid;
+    uint4 lightExtent;
+    float4 lightDepth;
+    float4 lightViewDepth;
+#endif
 };
+
+#ifdef DUCT_CLUSTERED_LIGHTS
+StructuredBuffer<uint> lightTable : register(t5, space0);
+#endif
 
 #include "material_uniforms.hlsli"
 
@@ -145,6 +155,30 @@ float3 SampleReflectionProbe(int slot, float3 ray, float lod) {
 #endif
 
 
+float3 EvaluateDirectLight(float3 normal, float3 viewDir, float3 lightDir, float nDotV,
+                         float3 albedo, float3 f0, float metallic, float roughness,
+                         float3 lightColor, float irradiance) {
+    float nDotL = max(dot(normal, lightDir), 0.0);
+    float3 halfVectorRaw = viewDir + lightDir;
+    float halfLengthSq = dot(halfVectorRaw, halfVectorRaw);
+    if (nDotL <= 0.0 || nDotV <= 0.0 || halfLengthSq <= kVectorEpsilon) {
+        return 0.0.xxx;
+    }
+    float3 halfVector = halfVectorRaw * rsqrt(halfLengthSq);
+    float hDotV = max(dot(halfVector, viewDir), 0.0);
+    float d = DistributionGGX(normal, halfVector, roughness);
+    float g = GeometrySmith(normal, viewDir, lightDir, roughness);
+    float3 f = FresnelSchlick(hDotV, f0);
+    float3 specular = (d * g * f) / max(4.0 * nDotV * nDotL, kEpsilon);
+    float3 diffuse = (1.0.xxx - f) * (1.0 - metallic) * albedo / kPi;
+    return (diffuse + specular) * lightColor * irradiance * nDotL;
+}
+
+#ifdef DUCT_CLUSTERED_LIGHTS
+#define DUCT_FRAME(name) name
+#include "local_light_shading.inc"
+#endif
+
 float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const float4 albedoSample = albedoTexture.Sample(albedoSampler, TransformUv(input, 0));
     const float3 albedo = albedoSample.rgb * baseColorFactor.rgb * input.color.rgb;
@@ -187,31 +221,12 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const float lightIntensity = max(lightDirectionIntensity.w, 0.0);
     const float ambientStrength = max(lightColorAmbient.w, 0.0);
 
-    const float nDotL = max(dot(normal, lightDir), 0.0);
     const float nDotV = max(dot(normal, viewDir), 0.0);
     const float3 f0 = lerp(0.04.xxx, albedo, metallic);
     float3 direct = 0.0.xxx;
-
-    if (viewLengthSq > kVectorEpsilon && lightLengthSq > kVectorEpsilon && lightIntensity > 0.0 &&
-        nDotL > 0.0 && nDotV > 0.0) {
-        const float3 halfVectorRaw = viewDir + lightDir;
-        const float halfLengthSq = dot(halfVectorRaw, halfVectorRaw);
-        if (halfLengthSq > kVectorEpsilon) {
-            const float3 halfVector = halfVectorRaw * rsqrt(halfLengthSq);
-            const float hDotV = max(dot(halfVector, viewDir), 0.0);
-
-            const float d = DistributionGGX(normal, halfVector, roughness);
-            const float g = GeometrySmith(normal, viewDir, lightDir, roughness);
-            const float3 f = FresnelSchlick(hDotV, f0);
-
-            const float3 numerator = d * g * f;
-            const float denominator = max(4.0 * nDotV * nDotL, kEpsilon);
-            const float3 specular = numerator / denominator;
-
-            const float3 kS = f;
-            const float3 kD = (1.0.xxx - kS) * (1.0 - metallic);
-            direct = (kD * albedo / kPi + specular) * lightColor * lightIntensity * nDotL;
-        }
+    if (viewLengthSq > kVectorEpsilon && lightLengthSq > kVectorEpsilon && lightIntensity > 0.0) {
+        direct = EvaluateDirectLight(normal, viewDir, lightDir, nDotV, albedo, f0, metallic,
+                                     roughness, lightColor, lightIntensity);
     }
 
     float3 ambient = albedo * ambientStrength;
@@ -235,6 +250,12 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, TransformUv(input, 4)).r, metallicRoughnessPadding.z);
     #ifdef DUCT_CSM
     direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir);
+#endif
+#ifdef DUCT_CLUSTERED_LIGHTS
+    if (viewLengthSq > kVectorEpsilon && nDotV > 0.0) {
+        direct += SumLocalLights(input.position.xy, input.worldPosition, normal, viewDir,
+                                 nDotV, albedo, f0, metallic, roughness);
+    }
 #endif
     const float3 color = ComposeIndirectLighting(ambient, occlusion, direct, emissive,
                                                  environmentFlags.y);

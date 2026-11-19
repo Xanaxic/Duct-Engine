@@ -13,6 +13,7 @@
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/shader_system/shader_library.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -146,13 +147,18 @@ auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& s
 }
 
 auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& shaderDir,
-                                    render::SetupDesc setupDesc)
+                                    render::SetupDesc setupDesc,
+                                    render_runtime::EnvironmentPolicy environmentPolicy)
     -> Result<std::unique_ptr<SceneRenderPathAdapter>> {
-    if (setupDesc.outputSet.outputs.size() != 1 ||
-        (setupDesc.outputSet.outputs.front().kind != render::OutputKind::Swapchain &&
-         setupDesc.outputSet.outputs.front().kind != render::OutputKind::ViewportTexture)) {
+    const auto& outputs = setupDesc.outputSet.outputs;
+    const bool window =
+        outputs.size() == 1 && outputs.front().kind == render::OutputKind::Swapchain;
+    const bool textures = !outputs.empty() && std::ranges::all_of(outputs, [](const auto& output) {
+        return output.kind == render::OutputKind::ViewportTexture;
+    });
+    if (!window && !textures) {
         return Result<std::unique_ptr<SceneRenderPathAdapter>>::Err(
-            ErrorCode::InvalidData, "Scene adapter requires one swapchain or viewport output",
+            ErrorCode::InvalidData, "Scene adapter requires one swapchain or viewport textures",
             ErrorSubsystem::Application);
     }
     auto setupValidation = render::ValidateSetupDesc(setupDesc, AvailableSceneCapabilities());
@@ -185,7 +191,8 @@ auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& s
             render_runtime::CreateOptions{
                 .output = setupDesc.outputSet.outputs.front().kind == render::OutputKind::Swapchain
                               ? render_runtime::ViewportOutput::Swapchain
-                              : render_runtime::ViewportOutput::ViewportTexture},
+                              : render_runtime::ViewportOutput::ViewportTexture,
+                .environmentPolicy = environmentPolicy},
         .pipelineId = setupDesc.pipelineId,
         .pipelineRegistry = &pipelineRegistry,
         .capabilities = setupReport.capabilities,
@@ -252,17 +259,21 @@ auto SceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
                                  "Scene product Tick requires an active render frame snapshot",
                                  duct::ErrorSubsystem::Application);
     }
-    return impl_->renderRuntime->Extract(
-        *impl_->activeSnapshot, impl_->frameContext,
-        {render_runtime::ViewRequest{
-            .outputId = impl_->activeSnapshot->outputSet.outputs.front().outputId,
+    std::vector<render_runtime::ViewRequest> views;
+    views.reserve(impl_->activeSnapshot->outputSet.outputs.size());
+    for (const auto& output : impl_->activeSnapshot->outputSet.outputs) {
+        views.push_back({
+            .outputId = output.outputId,
             .frameKind = render::FrameKind::Scene,
             .camera = render_runtime::ViewEcsCamera{},
-            .extent = impl_->activeSnapshot->outputSet.outputs.front().extent,
+            .extent = output.extent,
             .clearColor = rhi::ClearColor{},
             .environmentFallback = std::nullopt,
             .objectMask = {},
-        }});
+        });
+    }
+    return impl_->renderRuntime->Extract(*impl_->activeSnapshot, impl_->frameContext,
+                                         std::move(views));
 }
 
 auto SceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {

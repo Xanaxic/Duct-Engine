@@ -31,6 +31,10 @@ struct alignas(16) FrameUniforms {
     duct::math::float4 lightDirectionIntensity{};
     duct::math::float4 lightColorAmbient{};
     std::uint32_t environmentFlags[4]{};
+    std::array<std::uint32_t, 4> lightGrid{};   // nx, ny, mask words per cell, light count
+    std::array<std::uint32_t, 4> lightExtent{}; // output pixel width, height and viewport origin
+    math::float4 lightDepth{};                  // near, far, perspective flag, log(far / near)
+    math::float4 lightViewDepth{};              // negative view-matrix Z row
 };
 
 struct alignas(16) IrradianceVolumeUniforms {
@@ -137,7 +141,7 @@ static_assert(offsetof(ShadowUniforms, offsetsBlend) == 320);
 #pragma warning(pop)
 #endif
 
-static_assert(sizeof(FrameUniforms) == 192);
+static_assert(sizeof(FrameUniforms) == 256);
 static_assert(alignof(FrameUniforms) == 16);
 static_assert(offsetof(FrameUniforms, viewProjection) == 0);
 static_assert(offsetof(FrameUniforms, inverseViewProjection) == 64);
@@ -145,6 +149,8 @@ static_assert(offsetof(FrameUniforms, cameraPosition) == 128);
 static_assert(offsetof(FrameUniforms, lightDirectionIntensity) == 144);
 static_assert(offsetof(FrameUniforms, lightColorAmbient) == 160);
 static_assert(offsetof(FrameUniforms, environmentFlags) == 176);
+static_assert(offsetof(FrameUniforms, lightGrid) == 192);
+static_assert(offsetof(FrameUniforms, lightViewDepth) == 240);
 
 [[nodiscard]] auto BuildFrameUniforms(
     const scene_renderer::RenderViewData& view, const scene_renderer::RenderLightingData& lighting,

@@ -151,6 +151,8 @@ button release 由 app-private 纯状态机 `ViewportInputRouter` 单独拥有�
 - `duct.action.interaction.cancel` 与文件夹动作由 Workbench 直接分发，其余 Trigger 沿已有 command
   route。Escape 先归最内层原生占用者；没有占用时按 RMB navigation、Workspace gesture、
   Scene interaction、Create tool、idle 顺序取消。dirty modal 使用自己的控件结果。
+  Play / Simulate 无模态时，Workbench 在原生投递前把同一个 Cancel 动作解释为 Stop；
+  编辑态不注册一个会遮住 Cancel 的 Workspace Stop 快捷键。
   Idle Escape 仍被消费，不进入 Application 的默认退出。Primary 与 supplemental window 使用相同
   action/context 规则；Global 表示 Editor application scope，不表示 primary window。
 - Router 只输出期望指针模式；唯一副作用点是幂等的 `SyncPointerMode()`，在获准批次投递时、

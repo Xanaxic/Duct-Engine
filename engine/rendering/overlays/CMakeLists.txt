@@ -1,8 +1,8 @@
 add_library(duct_render_overlays STATIC
     analytic_grid_overlay.h
     analytic_grid_overlay.cpp
-    box_outline_overlay.h
-    box_outline_overlay.cpp
+    world_line_overlay.h
+    world_line_overlay.cpp
     editor_selection_outline.h
     editor_selection_outline.cpp
 )
@@ -39,8 +39,8 @@ duct_target_precompiled_headers(duct_render_overlays)
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     analytic_grid_overlay.h
     analytic_grid_overlay.cpp
-    box_outline_overlay.h
-    box_outline_overlay.cpp
+    world_line_overlay.h
+    world_line_overlay.cpp
     editor_selection_outline.h
     editor_selection_outline.cpp
 )

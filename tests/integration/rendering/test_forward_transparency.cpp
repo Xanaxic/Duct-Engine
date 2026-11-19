@@ -38,8 +38,8 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
-#include "engine/rendering/overlays/box_outline_overlay.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
+#include "engine/rendering/overlays/world_line_overlay.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
@@ -90,6 +90,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -572,15 +573,25 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
         }
         if (bake && bake->CanSubmitPreview(offered))
             bake->Fail(duct::Error{code, message, duct::ErrorSubsystem::Rendering});
+        duct::Error error{code, std::move(message), duct::ErrorSubsystem::Rendering};
+        const auto record = [&](duct::Result<void> cleanup) {
+            if (cleanup.IsErr()) {
+                error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+                return false;
+            }
+            return true;
+        };
         if (runtimeFrameBegun) {
-            (void)runtime.EndFrame(frame.serial, false);
+            record(runtime.EndFrame(frame.serial, false));
             runtimeFrameBegun = false;
         }
-        (void)frame.lifecycle->Abort(frame.token, duct::render::FrameAbortReason::ValidationFailed);
-        (void)frame.lifecycle->RetireFrame(frame.serial);
-        (void)frame.lifecycle->MarkGpuFenceRetired(frame.serial);
-        return duct::Result<ViewportReadback>::Err(code, std::move(message),
-                                                   duct::ErrorSubsystem::Rendering);
+        const bool prepared =
+            frame.lifecycle->State() == duct::render::FrameLifecycleState::SubmissionPrepared;
+        if ((prepared || record(frame.lifecycle->Abort(
+                             frame.token, duct::render::FrameAbortReason::ValidationFailed))) &&
+            record(frame.lifecycle->RetireFrame(frame.serial)))
+            record(frame.lifecycle->CancelUnsubmittedFrame(frame.serial));
+        return duct::Result<ViewportReadback>::Err(std::move(error));
     };
 
     auto runtimeBegin = runtime.BeginFrame(frame.snapshot, frame.token);
@@ -2249,6 +2260,324 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
     }
     std::unique_ptr<duct::tests::rendering::ForwardGpuScene> scene_;
 };
+
+class ForwardClusteredLights : public ForwardIndirectLighting {
+  protected:
+    struct LinearFrame {
+        std::vector<std::byte> image;
+        std::vector<std::uint32_t> table;
+        std::uint32_t rowPitch = 0;
+    };
+
+    static constexpr duct::render::Extent2D kExtent{129, 97};
+    static constexpr float3 kPointPosition{0, 0, 1};
+    static constexpr float kRange = 2.0F;
+
+    auto CaptureLinear(std::size_t lightCount) -> duct::Result<LinearFrame> {
+        using namespace duct;
+        auto& context = setup_->context;
+        auto& device = *context.device;
+        auto& runtime = *scene_->runtime;
+        const render::OutputId output{"forward_transparency.viewport"};
+        const auto alignment = device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
+        const auto pitch =
+            static_cast<std::uint32_t>((kExtent.width * 8 + alignment - 1) / alignment * alignment);
+        const auto imageBytes = std::uint64_t{pitch} * kExtent.height;
+        const auto words = (lightCount + 31) / 32;
+        const auto tableWords = lightCount * 16 + 5 * 4 * 24 * words;
+        const auto tableBytes = tableWords * sizeof(std::uint32_t);
+        DUCT_TRY_ASSIGN(auto staging,
+                        device.CreateBuffer({.size = imageBytes + tableBytes,
+                                             .usage = rhi::BufferUsage::TransferDst,
+                                             .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                                             .debugName = "cluster_test_readback"}));
+        auto captured = [&]() -> Result<LinearFrame> {
+            DUCT_TRY_ASSIGN(auto camera, MakeExternalCameraView());
+            DUCT_TRY_ASSIGN(
+                [[maybe_unused]] auto display,
+                RenderAndReadViewport(
+                    *context.platform, device, context.primaryPresentationTarget, runtime,
+                    *scene_->lifecycle, camera, {},
+                    {{.outputId = output,
+                      .camera = render_runtime::ViewExternalCamera{camera},
+                      .extent = kExtent}},
+                    nullptr, {}, nullptr, {}, [&](frame_graph::Graph& graph) -> Result<void> {
+                        auto& builder = graph.GetBuilder();
+                        const auto& resources = builder.GetResourceDeclarations();
+                        const auto table =
+                            std::ranges::find(resources, "local_light_table/" + output.value,
+                                              &frame_graph::Builder::ResourceDeclaration::name);
+                        if ((table == resources.end()) != (lightCount == 0))
+                            return Result<void>::Err(ErrorCode::InvalidData,
+                                                     "Unexpected clustered table presence",
+                                                     ErrorSubsystem::Rendering);
+                        const auto cluster = table == resources.end()
+                                                 ? frame_graph::kInvalidResourceHandle
+                                                 : table->handle;
+                        const auto color = runtime.GetPublishedSceneColor(output)->texture.resource;
+                        const auto dest = builder.ImportBuffer(
+                            "cluster test readback", staging,
+                            {.sizeBytes = imageBytes + tableBytes,
+                             .usage = rhi::BufferUsage::TransferDst,
+                             .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                             .initialState = rhi::ResourceState::CopyDst,
+                             .importedOwnership =
+                                 frame_graph::ImportedResourceOwnership::ExternalOwner,
+                             .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
+                        DUCT_TRY(builder.BeginPass(
+                            "cluster_test_readback", frame_graph::PassType::Copy,
+                            [&, color, cluster,
+                             dest](frame_graph::ExecuteContext& execute) -> Result<void> {
+                                DUCT_TRY_ASSIGN(auto texture,
+                                                execute.ResolveTexture(
+                                                    color, frame_graph::FrameAccessIntent::Read));
+                                DUCT_TRY_ASSIGN(auto buffer,
+                                                execute.ResolveBuffer(
+                                                    dest, frame_graph::FrameAccessIntent::Write));
+                                DUCT_TRY(execute.commandList.CopyTextureToBuffer(texture, buffer,
+                                                                                 pitch));
+                                if (cluster != frame_graph::kInvalidResourceHandle) {
+                                    DUCT_TRY_ASSIGN(
+                                        auto source,
+                                        execute.ResolveBuffer(
+                                            cluster, frame_graph::FrameAccessIntent::Read));
+                                    DUCT_TRY(execute.commandList.CopyBufferRegion(
+                                        source, 0, buffer, imageBytes, tableBytes));
+                                }
+                                return Result<void>::Ok();
+                            },
+                            {.hasSideEffects = true}));
+                        for (auto source : {color, cluster}) {
+                            if (source != frame_graph::kInvalidResourceHandle)
+                                DUCT_TRY(builder.Read(source, rhi::ResourceState::CopySrc,
+                                                      frame_graph::FrameAccessStage::Transfer,
+                                                      frame_graph::FrameQueueIntent::Graphics));
+                        }
+                        return builder.Write(dest, rhi::ResourceState::CopyDst,
+                                             frame_graph::FrameAccessStage::Transfer,
+                                             frame_graph::FrameQueueIntent::Graphics);
+                    }));
+            LinearFrame result{.image = std::vector<std::byte>(imageBytes),
+                               .table = std::vector<std::uint32_t>(tableWords),
+                               .rowPitch = pitch};
+            DUCT_TRY(device.ReadBuffer(staging, 0, result.image));
+            if (tableWords)
+                DUCT_TRY(device.ReadBuffer(staging, imageBytes,
+                                           std::as_writable_bytes(std::span{result.table})));
+            return Result<LinearFrame>::Ok(std::move(result));
+        }();
+        device.DestroyBuffer(staging);
+        return captured;
+    }
+
+    static auto Sample(const LinearFrame& frame, std::uint32_t x, std::uint32_t y,
+                       std::uint32_t channel) -> float {
+        std::uint16_t half;
+        const auto offset = std::size_t(y) * frame.rowPitch + 8 * x + 2 * channel;
+        std::memcpy(&half, frame.image.data() + offset, sizeof(half));
+        return duct::math::HalfBitsToFloat(half);
+    }
+
+    // Independent double-precision oracle for the known white, dielectric roughness-1 quad.
+    static auto Expected(float3 pixel, float3 light, float cd,
+                         std::optional<std::array<float, 2>> cone) -> double {
+        const auto ray = light - pixel;
+        const double d =
+            std::sqrt(double(ray.x) * ray.x + double(ray.y) * ray.y + double(ray.z) * ray.z);
+        if (d == 0 || d >= kRange)
+            return 0;
+        const double nl = ray.z / d;
+        double a = 1;
+        if (cone) {
+            const double inner = (*cone)[0], outer = (*cone)[1];
+            a = inner <= outer ? double(nl >= outer)
+                               : std::pow(std::clamp((nl - outer) / (inner - outer), 0.0, 1.0), 2);
+        }
+        const auto eye = float3{0, 0, 5} - pixel;
+        const double magnitude =
+            std::sqrt(double(eye.x) * eye.x + double(eye.y) * eye.y + double(eye.z) * eye.z);
+        const double nv = eye.z / magnitude;
+        const double lv = (double(eye.x) * ray.x + double(eye.y) * ray.y + double(eye.z) * ray.z) /
+                          (magnitude * d);
+        const double hv = std::sqrt((1 + lv) * 0.5);
+        const double fresnel = 0.04 + 0.96 * std::pow(1 - hv, 5);
+        const double pi = std::acos(-1.0);
+        const double brdf = ((1 - fresnel) + fresnel / ((1 + nv) * (1 + nl))) / pi;
+        return cd * nl * brdf * a * std::pow(1 - std::pow(d / kRange, 4), 2) /
+               (std::max)(d * d, 0.0001);
+    }
+};
+
+TEST_F(ForwardClusteredLights, WordBoundariesAndSpotCosinesAgreeWithLinearReference) {
+    ASSERT_TRUE(Prepare(255).IsOk());
+    auto& world = scene_->world;
+    std::vector<duct::ecs::EntityHandle> points;
+    for (unsigned i = 0; i < 257; ++i) {
+        auto entity = scene_->scene.CreateEntity();
+        ASSERT_TRUE(entity.IsOk());
+        points.push_back(entity.Unwrap());
+        ASSERT_TRUE(
+            scene_->scene.SetTransform(entity.Unwrap(), {.position = kPointPosition}).IsOk());
+        ASSERT_TRUE(world
+                        .AddComponent<duct::scene::PointLight>(
+                            entity.Unwrap(), duct::scene::PointLight{.color = {1, 0, 0},
+                                                                     .intensity = 0.02F,
+                                                                     .range = kRange,
+                                                                     .enabled = false})
+                        .IsOk());
+    }
+    auto off = CaptureLinear(0);
+    ASSERT_TRUE(off.IsOk()) << duct::FormatError(off.GetError());
+    for (const auto count : {1U, 31U, 32U, 33U, 255U, 256U, 257U, 0U, 1U}) {
+        SCOPED_TRACE(count);
+        for (std::size_t i = 0; i < points.size(); ++i)
+            world.TryGetComponent<duct::scene::PointLight>(points[i])->enabled = i < count;
+        auto actual = CaptureLinear(count);
+        ASSERT_TRUE(actual.IsOk()) << duct::FormatError(actual.GetError());
+        for (const auto x : {3U, 32U, 64U, 96U, 125U}) {
+            const float px = (2.0F * (static_cast<float>(x) + 0.5F) / kExtent.width) - 1.0F;
+            const double delta = std::abs(px) < 0.75F
+                                     ? count * Expected({px, 0, 0}, kPointPosition, 0.02F, {})
+                                     : 0.0;
+            const auto expected = Sample(off.Unwrap(), x, 48, 0) + delta;
+            EXPECT_NEAR(Sample(actual.Unwrap(), x, 48, 0), expected, 0.002 + 0.002 * expected);
+            EXPECT_FLOAT_EQ(Sample(actual.Unwrap(), x, 48, 1), Sample(off.Unwrap(), x, 48, 1));
+            if (count && delta > 0) {
+                const auto words = (count + 31) / 32;
+                const auto cell = (5 * 4 + 48 / 32) * 5 + x / 32;
+                unsigned hits = 0;
+                for (unsigned word = 0; word < words; ++word)
+                    hits += std::popcount(actual.Unwrap().table[count * 16 + cell * words + word]);
+                EXPECT_EQ(hits, count);
+            }
+        }
+    }
+    world.TryGetComponent<duct::scene::PointLight>(points.front())->enabled = false;
+    auto spot = scene_->scene.CreateEntity();
+    ASSERT_TRUE(spot.IsOk());
+    const auto rad = duct::math::kPi / 180.0F;
+    auto added = world.AddComponent<duct::scene::SpotLight>(
+        spot.Unwrap(), duct::scene::SpotLight{.color = {0, 1, 0}, .intensity = 2, .range = kRange});
+    ASSERT_TRUE(added.IsOk());
+    const auto litX = 88U;
+    const float spotX = (2.0F * (static_cast<float>(litX) + 0.5F) / kExtent.width) - 1.0F;
+    ASSERT_TRUE(scene_->scene
+                    .SetTransform(
+                        spot.Unwrap(),
+                        {.position = {spotX, 0, 1},
+                         .rotation = duct::math::TryFromToRotation({0, 0, 1}, {0, 0, -1}).Unwrap()})
+                    .IsOk());
+    for (const auto angles : {std::array{0.1F, 0.100001F}, std::array{6.0F, 22.0F}}) {
+        added.Unwrap().get().innerHalfAngle = angles[0] * rad;
+        added.Unwrap().get().outerHalfAngle = angles[1] * rad;
+        const std::array cosines{std::cos(angles[0] * rad), std::cos(angles[1] * rad)};
+        EXPECT_EQ(cosines[0] == cosines[1], angles[0] == 0.1F);
+        auto actual = CaptureLinear(1);
+        ASSERT_TRUE(actual.IsOk()) << duct::FormatError(actual.GetError());
+        EXPECT_EQ(actual.Unwrap().table[7], std::bit_cast<std::uint32_t>(cosines[1]));
+        EXPECT_EQ(actual.Unwrap().table[12], std::bit_cast<std::uint32_t>(cosines[0]));
+        for (const auto x : {litX, litX + 1, litX - 12, litX - 24}) {
+            const float px = (2.0F * (static_cast<float>(x) + 0.5F) / kExtent.width) - 1.0F;
+            const auto delta = Expected({px, 0, 0}, {spotX, 0, 1}, 2.0F, cosines);
+            const auto expected = Sample(off.Unwrap(), x, 48, 1) + delta;
+            EXPECT_NEAR(Sample(actual.Unwrap(), x, 48, 1), expected, 0.002 + 0.002 * expected);
+            if (delta > 0) {
+                const auto cell = (5 * 4 + 48 / 32) * 5 + x / 32;
+                EXPECT_EQ(actual.Unwrap().table[16 + cell] & 1U, 1U);
+            }
+        }
+    }
+}
+
+TEST_F(ForwardClusteredLights, FourOutputsSelectIndependentTablesAndRetireRemovedView) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255).IsOk());
+    auto light = scene_->scene.CreateEntity();
+    ASSERT_TRUE(light.IsOk());
+    ASSERT_TRUE(scene_->scene.SetTransform(light.Unwrap(), {.position = kPointPosition}).IsOk());
+    ASSERT_TRUE(
+        scene_->world
+            .AddComponent<scene::PointLight>(
+                light.Unwrap(), scene::PointLight{.color = {1, 0, 0}, .intensity = 2, .range = 2})
+            .IsOk());
+    const auto ortho = MakeExternalCameraView().Unwrap();
+    auto perspective = ortho;
+    perspective.projectionMatrix = float4x4::TryPerspective(.4F, 1.0F, .1F, 20).Unwrap();
+    perspective.viewProjectionMatrix = perspective.projectionMatrix * perspective.viewMatrix;
+    auto distant = ortho;
+    distant.cameraPosition.x = 40;
+    distant.viewMatrix =
+        float4x4::TryLookAt(distant.cameraPosition, {40, 0, 0}, {0, 1, 0}).Unwrap();
+    distant.viewProjectionMatrix = distant.projectionMatrix * distant.viewMatrix;
+    std::vector<render_runtime::ViewRequest> requests{
+        {.outputId = {"forward_transparency.viewport"},
+         .camera = render_runtime::ViewExternalCamera{ortho},
+         .extent = kExtent},
+        {.outputId = {"second"},
+         .camera = render_runtime::ViewExternalCamera{perspective},
+         .extent = {79, 81}},
+        {.outputId = {"outside"},
+         .camera = render_runtime::ViewExternalCamera{distant},
+         .extent = {97, 65},
+         .clearColor = {0, 0, 0, 1}},
+        {.outputId = {"indirect"},
+         .camera = render_runtime::ViewExternalCamera{ortho},
+         .indirectLightingView = render::IndirectLightingView::IndirectOnly,
+         .extent = kExtent}};
+    auto& context = setup_->context;
+    auto& device = *context.device;
+    auto& runtime = *scene_->runtime;
+    const auto render = [&](bool expectSecond, bool abort = false) {
+        return RenderAndReadViewport(
+            *context.platform, device, context.primaryPresentationTarget, runtime,
+            *scene_->lifecycle, ortho, {}, requests, nullptr, {}, nullptr, {},
+            [&](frame_graph::Graph& graph) -> Result<void> {
+                const auto& resources = graph.GetBuilder().GetResourceDeclarations();
+                std::vector<rhi::BufferHandle> tables;
+                for (const auto& entry : resources) {
+                    if (entry.name.starts_with("local_light_table/"))
+                        tables.push_back(entry.buffer);
+                }
+                EXPECT_EQ(tables.size(), expectSecond ? 2U : 1U);
+                if (tables.size() == 2)
+                    EXPECT_NE(tables[0], tables[1]);
+                if (abort)
+                    return Result<void>::Err(ErrorCode::OperationCancelled,
+                                             "Cancel before submission", ErrorSubsystem::Rendering);
+                return Result<void>::Ok();
+            });
+    };
+    auto first = render(true);
+    ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+    auto second = ReadViewportColor(device, runtime, {"second"});
+    auto indirect = ReadViewportColor(device, runtime, {"indirect"});
+    auto outside = ReadViewportColor(device, runtime, {"outside"});
+    ASSERT_TRUE(second.IsOk());
+    ASSERT_TRUE(indirect.IsOk());
+    ASSERT_TRUE(outside.IsOk());
+    EXPECT_GT(ReadPixel(first.Unwrap(), 64, 48).r, ReadPixel(indirect.Unwrap(), 64, 48).r + 12);
+    EXPECT_GT(ReadPixel(second.Unwrap(), 39, 40).r, ReadPixel(indirect.Unwrap(), 64, 48).r + 12);
+    EXPECT_EQ(ReadPixel(outside.Unwrap(), 48, 32).r, 0);
+    requests.erase(requests.begin() + 1);
+    auto next = render(false);
+    ASSERT_TRUE(next.IsOk()) << FormatError(next.GetError());
+    EXPECT_EQ(first.Unwrap().pixels, next.Unwrap().pixels);
+    EXPECT_FALSE(runtime.GetPersistentOutput({"second"}).has_value());
+    requests.front().extent = {3840, 2160};
+    auto cancelled = render(false, true);
+    ASSERT_TRUE(cancelled.IsErr());
+    EXPECT_EQ(cancelled.GetError().Code(), ErrorCode::OperationCancelled);
+    EXPECT_FALSE(runtime.GetPublishedSceneColor(requests.front().outputId).has_value());
+    auto resized = render(false);
+    ASSERT_TRUE(resized.IsOk()) << FormatError(resized.GetError());
+    EXPECT_EQ(resized.Unwrap().width, 3840U);
+    EXPECT_EQ(resized.Unwrap().height, 2160U);
+    EXPECT_NEAR(ReadPixel(resized.Unwrap(), 1920, 1080).r, ReadPixel(first.Unwrap(), 64, 48).r, 1);
+    requests.front().extent = kExtent;
+    auto recovered = render(false);
+    ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+    EXPECT_EQ(first.Unwrap().pixels, recovered.Unwrap().pixels);
+}
 
 TEST_F(ForwardIndirectLighting, BlackEnvironmentHasCoverageInsteadOfConstantAmbientFallback) {
     ASSERT_TRUE(Prepare(255, false, {}, 0).IsOk());
@@ -7399,7 +7728,7 @@ TEST_F(ForwardLocalReflections, IrradianceSpheresUseRelocatedPositionsNormalEner
 TEST_F(ForwardLocalReflections, BoxOutlinesDistinguishVisibleAndOccludedEdgesWithRotatedCameras) {
     ASSERT_TRUE(PrepareLocal(.5F, DUCT_SHADER_DIR, 1, false, true, true).IsOk());
     auto& device = *setup_->context.device;
-    auto pass = duct::render_overlays::BoxOutlinePass::Create(device, *scene_->shaderLibrary);
+    auto pass = duct::render_overlays::WorldLinePass::Create(device, *scene_->shaderLibrary);
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
     ASSERT_TRUE(
         scene_->runtime
@@ -7441,7 +7770,7 @@ TEST_F(ForwardLocalReflections, BoxOutlinesDistinguishVisibleAndOccludedEdgesWit
         ASSERT_TRUE(pass.Unwrap()->SetConfigs({}).IsOk());
         auto baseline = capture("baseline");
         ASSERT_TRUE(baseline.IsOk()) << baseline.GetError().Message();
-        std::array configs{duct::render_overlays::BoxOutlineViewConfig{
+        std::array configs{duct::render_overlays::WorldLineViewConfig{
             {"forward_transparency.viewport"},
             {{.visibleColor = {1, 0, 1, .4F},
               .occludedColor = {.6F, .2F, .6F, .1F},
@@ -7515,6 +7844,31 @@ TEST_F(ForwardLocalReflections, BoxOutlinesDistinguishVisibleAndOccludedEdgesWit
         }
         EXPECT_GT(visiblePixels, 5U);
         EXPECT_GT(occludedPixels, 5U);
+        configs.front().boxes.clear();
+        configs.front().segments = {{.visibleColor = {1, 0, 1, .4F},
+                                     .occludedColor = {.6F, .2F, .6F, .1F},
+                                     .start = {-.75F, .93F, -.55F},
+                                     .end = {-.4F, .30F, -.55F}}};
+        ASSERT_TRUE(pass.Unwrap()->SetConfigs(configs).IsOk());
+        auto line = capture("world-segment");
+        ASSERT_TRUE(line.IsOk());
+        std::size_t bright = 0, faint = 0;
+        for (std::size_t pixel = 0; pixel < line.Unwrap().pixels.size(); pixel += 4) {
+            const int red = std::to_integer<int>(line.Unwrap().pixels[pixel]) -
+                            std::to_integer<int>(baseline.Unwrap().pixels[pixel]);
+            if (red <= 0)
+                continue;
+            const bool covered = std::to_integer<int>(baseline.Unwrap().pixels[pixel + 2]) > 20;
+            if (covered) {
+                EXPECT_LT(red, 60);
+                ++faint;
+            } else {
+                EXPECT_GT(red, 60);
+                ++bright;
+            }
+        }
+        EXPECT_GT(bright, 5U);
+        EXPECT_GT(faint, 5U);
         ASSERT_TRUE(pass.Unwrap()->SetConfigs({}).IsOk());
         auto cleared = capture("cleared");
         ASSERT_TRUE(cleared.IsOk());
@@ -7947,6 +8301,47 @@ TEST_F(ForwardLocalReflections, ShadowedProfileAndItsDiagnosticVariantKeepLocalS
         ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
         ExpectRgb(image.Unwrap(), 64, 64, {1, 0, 0});
     }
+}
+
+TEST_F(ForwardLocalReflections, ClusteredShadowedProfileKeepsProbeAndLightsTransparentReceiver) {
+    ASSERT_TRUE(PrepareLocal().IsOk());
+    ASSERT_TRUE(AddProbe("red.ductreflection", 1).IsOk());
+    auto& scene = *scene_;
+    const AssetId meshId{0x9130, 0}, materialId{0x9131, 0};
+    RegisterMesh(scene.resources, scene.assets, meshId, "/reflection/transparent.mesh",
+                 MakeQuadMesh(.25F, .70F, -.5F, .5F));
+    RegisterMaterial(scene.resources, scene.assets, materialId, "/reflection/transparent.material",
+                     {1, 1, 1, .5F}, MaterialAlphaMode::Blend);
+    AddRenderable(scene.scene, scene.world, meshId, materialId, .15F);
+    auto sun = scene.scene.CreateEntity();
+    ASSERT_TRUE(sun.IsOk());
+    auto directional = scene.world.AddComponent<duct::scene::DirectionalLight>(sun.Unwrap());
+    ASSERT_TRUE(directional.IsOk());
+    directional.Unwrap().get().castsShadow = true;
+    directional.Unwrap().get().intensity = 0;
+    auto local = scene.scene.CreateEntity();
+    ASSERT_TRUE(local.IsOk());
+    ASSERT_TRUE(scene.scene.SetTransform(local.Unwrap(), {.position = {0, 0, 1}}).IsOk());
+    auto point = scene.world.AddComponent<duct::scene::PointLight>(local.Unwrap());
+    ASSERT_TRUE(point.IsOk());
+    point.Unwrap().get().color = {0, 1, 0};
+    point.Unwrap().get().range = 5.0F;
+    point.Unwrap().get().intensity = 0.0F;
+    auto off = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(off.IsOk()) << duct::FormatError(off.GetError());
+    point.Unwrap().get().intensity = 2.0F;
+    auto on = Capture(duct::render::IndirectLightingView::Normal);
+    ASSERT_TRUE(on.IsOk()) << duct::FormatError(on.GetError());
+    const auto offPixel = ReadPixel(off.Unwrap(), 64, 64);
+    const auto onPixel = ReadPixel(on.Unwrap(), 64, 64);
+    EXPECT_GT(offPixel.r, 100);
+    EXPECT_EQ(onPixel.r, offPixel.r);
+    EXPECT_GT(onPixel.g, offPixel.g + 8);
+    EXPECT_EQ(onPixel.b, offPixel.b);
+    EXPECT_GT(ReadPixel(on.Unwrap(), 93, 64).g, ReadPixel(off.Unwrap(), 93, 64).g + 8);
+    auto indirect = Capture(duct::render::IndirectLightingView::IndirectOnly);
+    ASSERT_TRUE(indirect.IsOk()) << duct::FormatError(indirect.GetError());
+    EXPECT_EQ(indirect.Unwrap().pixels, off.Unwrap().pixels);
 }
 
 TEST_F(ForwardLocalReflections, RepeatedFramesReuseResidencyAndClearingReferenceAllowsUnload) {

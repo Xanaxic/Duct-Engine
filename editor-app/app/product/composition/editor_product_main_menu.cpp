@@ -105,7 +105,9 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
         return entry.slot == CommandMenuSlot::Panels || entry.slot == CommandMenuSlot::Utilities ||
                entry.slot == CommandMenuSlot::ResetWorkspace;
     });
-    DUCT_TRY_ASSIGN(auto tree, BuildCommandMenu(entries, commands, bindings, invokeContext));
+    const bool viewport = &menu == &kViewportEmptyMenu || &menu == &kViewportSelectedMenu;
+    DUCT_TRY_ASSIGN(auto tree,
+                    BuildCommandMenu(entries, commands, bindings, invokeContext, viewport));
     for (auto& level : tree.childLevels) {
         for (auto& item : level) {
             if (item.id == "duct.command.view.show.grid")
@@ -132,57 +134,81 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
         AppendPaneCommands(model.workspace->panels, interactionEnabled, panelItems);
         AppendPaneCommands(model.workspace->utilities, interactionEnabled, utilityItems);
     }
-    for (const auto& entry : entries) {
-        if (entry.slot == CommandMenuSlot::None) {
-            continue;
+    const auto resolveSlots =
+        [&](auto&& self, std::span<const CommandMenuDescription> descriptions,
+            std::vector<editor_widgets::CommandMenuItem>& items) -> Result<void> {
+        for (std::size_t i = 0; i < descriptions.size(); ++i) {
+            const auto& entry = descriptions[i];
+            auto& item = items[i];
+            if (!entry.children.empty()) {
+                const auto level =
+                    std::ranges::find_if(tree.childLevels, [&](const auto& children) {
+                        return children.data() == item.children.data();
+                    });
+                if (level == tree.childLevels.end())
+                    return Result<void>::Err(ErrorCode::InvalidData, "Missing menu child level",
+                                             ErrorSubsystem::Editor);
+                DUCT_TRY(self(self, entry.children, *level));
+            }
+            const auto slot = entry.Slot(viewport);
+            if (slot == CommandMenuSlot::None)
+                continue;
+            const editor_framework::CommandAvailability* availability = nullptr;
+            switch (slot) {
+            case CommandMenuSlot::ImportAsset:
+                availability = &model.importAsset;
+                break;
+            case CommandMenuSlot::RenameEntity:
+                availability = &model.renameEntity;
+                break;
+            case CommandMenuSlot::Paste:
+                availability = &model.paste;
+                break;
+            case CommandMenuSlot::PlacePointLight:
+            case CommandMenuSlot::PlaceSpotLight:
+                if (!model.placeLocalLight)
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Missing menu slot availability",
+                                             ErrorSubsystem::Editor);
+                availability = &*model.placeLocalLight;
+                break;
+            case CommandMenuSlot::Profiler:
+            case CommandMenuSlot::StatsOverlay:
+                item.disabled = !interactionEnabled;
+                item.disabledReason = {};
+                if (slot == CommandMenuSlot::StatsOverlay)
+                    item.checked = model.statsOverlay;
+                break;
+            case CommandMenuSlot::Panels:
+            case CommandMenuSlot::Utilities:
+            case CommandMenuSlot::ResetWorkspace:
+                if (!model.workspace) {
+                    item.disabled = true;
+                    item.disabledReason = "No workspace is open";
+                    break;
+                }
+                if (slot == CommandMenuSlot::Panels)
+                    item.children = panelItems;
+                if (slot == CommandMenuSlot::Utilities)
+                    item.children = utilityItems;
+                item.disabled = !interactionEnabled ||
+                                (item.kind == editor_widgets::CommandMenuItemKind::Group &&
+                                 item.children.empty());
+                break;
+            default:
+                return Result<void>::Err(ErrorCode::InvalidData, "Unknown command menu slot",
+                                         ErrorSubsystem::Editor);
+            }
+            if (availability != nullptr) {
+                item.disabled = !interactionEnabled || !availability->executable;
+                tree.text.push_back(interactionEnabled ? availability->reason
+                                                       : "Finish the current interaction first");
+                item.disabledReason = tree.text.back();
+            }
         }
-        auto item = std::ranges::find(tree.items, CommandMenuSlotId(entry.slot),
-                                      &editor_widgets::CommandMenuItem::id);
-        if (entry.slot == CommandMenuSlot::Profiler ||
-            entry.slot == CommandMenuSlot::StatsOverlay) {
-            item->disabled = !interactionEnabled;
-            item->disabledReason = {};
-            if (entry.slot == CommandMenuSlot::StatsOverlay)
-                item->checked = model.statsOverlay;
-            continue;
-        }
-        if (entry.slot == CommandMenuSlot::ImportAsset ||
-            entry.slot == CommandMenuSlot::RenameEntity || entry.slot == CommandMenuSlot::Paste) {
-            const auto& availability =
-                entry.slot == CommandMenuSlot::ImportAsset    ? model.importAsset
-                : entry.slot == CommandMenuSlot::RenameEntity ? model.renameEntity
-                                                              : model.paste;
-            item->disabled = !interactionEnabled || !availability.executable;
-            tree.text.push_back(interactionEnabled ? availability.reason
-                                                   : "Finish the current interaction first");
-            item->disabledReason = tree.text.back();
-            continue;
-        }
-        if (!model.workspace.has_value()) {
-            item->disabled = true;
-            item->disabledReason = "No workspace is open";
-            continue;
-        }
-        switch (entry.slot) {
-        case CommandMenuSlot::Panels:
-            item->children = panelItems;
-            break;
-        case CommandMenuSlot::Utilities:
-            item->children = utilityItems;
-            break;
-        case CommandMenuSlot::ResetWorkspace:
-        case CommandMenuSlot::ImportAsset:
-        case CommandMenuSlot::RenameEntity:
-        case CommandMenuSlot::Paste:
-        case CommandMenuSlot::Profiler:
-        case CommandMenuSlot::StatsOverlay:
-        case CommandMenuSlot::None:
-            break;
-        }
-        item->disabled =
-            !interactionEnabled ||
-            (item->kind == editor_widgets::CommandMenuItemKind::Group && item->children.empty());
-    }
+        return Result<void>::Ok();
+    };
+    DUCT_TRY(resolveSlots(resolveSlots, entries, tree.items));
 
     return Result<CommandMenuTree>::Ok(std::move(tree));
 }
@@ -234,6 +260,14 @@ auto DrawProductCommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
     }
     if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::Paste)) {
         result.intents.emplace_back(PasteIntent{model.pastePosition});
+        return Result<ProductCommandMenuResult>::Ok(std::move(result));
+    }
+    if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::PlacePointLight) ||
+        *menu.activatedId == CommandMenuSlotId(CommandMenuSlot::PlaceSpotLight)) {
+        result.intents.emplace_back(PlaceLocalLightIntent{
+            *menu.activatedId == CommandMenuSlotId(CommandMenuSlot::PlacePointLight)
+                ? editor_documents::LocalLightKind::Point
+                : editor_documents::LocalLightKind::Spot});
         return Result<ProductCommandMenuResult>::Ok(std::move(result));
     }
     if (model.workspace.has_value()) {

@@ -228,6 +228,18 @@ auto FrozenLightingScene::Freeze(
     -> Result<std::unique_ptr<FrozenLightingScene>> {
     auto result = std::make_unique<FrozenLightingScene>(resources);
     DUCT_TRY(author.CloneTo(*result->scene_));
+    // Keep the cloned entities, their hierarchy and other capture inputs; only local direct
+    // lighting is excluded from both bake stages.
+    const auto removeLights = [&]<typename Light>() -> Result<void> {
+        std::vector<ecs::EntityHandle> lights;
+        result->world_->ForEachEntityWith<const Light>(
+            [&](ecs::EntityHandle entity, const Light&) { lights.push_back(entity); });
+        for (auto entity : lights)
+            DUCT_TRY(result->world_->RemoveComponent<Light>(entity));
+        return Result<void>::Ok();
+    };
+    DUCT_TRY(removeLights.template operator()<scene::PointLight>());
+    DUCT_TRY(removeLights.template operator()<scene::SpotLight>());
     result->transforms_->OnUpdate();
     auto status = Result<void>::Ok();
     std::vector<ecs::EntityHandle> probes;

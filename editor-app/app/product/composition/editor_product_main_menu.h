@@ -7,6 +7,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_documents/create_entity_command.h"
 
 #include <optional>
 #include <string>
@@ -45,6 +46,7 @@ struct ProductMenuModel {
                                                        .reason = "Select one object"};
     editor_framework::CommandAvailability paste{.executable = false};
     std::optional<math::float3> pastePosition{};
+    std::optional<editor_framework::CommandAvailability> placeLocalLight{};
 };
 
 struct ShowWorkspacePaneIntent {
@@ -65,10 +67,14 @@ struct RenameEntityIntent {};
 struct PasteIntent {
     std::optional<math::float3> worldPosition;
 };
+struct PlaceLocalLightIntent {
+    editor_documents::LocalLightKind kind;
+};
 
 using ProductMenuIntent =
     std::variant<ShowWorkspacePaneIntent, HideWorkspacePaneIntent, ExecuteMenuCommandIntent,
-                 ResetWorkspaceIntent, ImportAssetIntent, RenameEntityIntent, PasteIntent>;
+                 ResetWorkspaceIntent, ImportAssetIntent, RenameEntityIntent, PasteIntent,
+                 PlaceLocalLightIntent>;
 
 struct ProductCommandMenuDesc {
     const CommandMenuDescription* menu = nullptr;

@@ -67,7 +67,7 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
     REG("duct.action.folder.create", "New Folder", K::Trigger);
     REG("duct.action.folder.open", "Open Folder", K::Trigger);
     REG("duct.action.folder.parent", "Parent Folder", K::Trigger);
-    REG("duct.action.interaction.cancel", "Cancel Interaction", K::Trigger);
+    REG(kCancelInteractionAction, "Cancel Interaction", K::Trigger);
 
     REG("duct.action.object.reset_position", "Reset Position", K::Trigger);
     REG("duct.action.object.reset_rotation", "Reset Rotation", K::Trigger);
@@ -117,9 +117,9 @@ auto RegisterBuiltinActionsAndBindings(ActionRegistry& actions, BindingRegistry&
         {"duct.action.undo", CTX::Global, KC::Z, F::Ctrl},
         {"duct.action.redo", CTX::Global, KC::Y, F::Ctrl},
         {kDeleteAction, CTX::Workspace, KC::Delete, F::None},
-        {"duct.action.interaction.cancel", CTX::Global, KC::Escape, F::None},
-        {"duct.action.interaction.cancel", CTX::Viewport, KC::Escape, F::None},
-        {"duct.action.interaction.cancel", CTX::Modal, KC::Escape, F::None},
+        {kCancelInteractionAction, CTX::Global, KC::Escape, F::None},
+        {kCancelInteractionAction, CTX::Viewport, KC::Escape, F::None},
+        {kCancelInteractionAction, CTX::Modal, KC::Escape, F::None},
         {"duct.action.edit.select_all", CTX::Workspace, KC::A, F::Ctrl},
         {"duct.action.edit.deselect_all", CTX::Workspace, KC::A, F::Alt},
         {"duct.action.edit.invert_selection", CTX::Workspace, KC::I, F::Ctrl},

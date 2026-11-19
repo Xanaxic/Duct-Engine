@@ -58,7 +58,7 @@ struct SceneProductUnitsResult {
     // Deck owner drawn this frame; nullopt when the deck was closed or not materialized.
     std::optional<SceneTool> contextDeckTool{std::nullopt};
     std::optional<dgui::Vec2> viewportContextMenuAt{};
-    std::optional<math::float3> viewportPastePosition{};
+    ViewportContextSelection viewportContextSelection;
 };
 
 [[nodiscard]] auto ComposeSceneViewport(const SceneProductUnitsDesc& desc, dgui::Rect rect,

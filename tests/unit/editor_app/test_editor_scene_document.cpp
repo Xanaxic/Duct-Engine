@@ -1,12 +1,15 @@
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "engine/ui/editor_documents/create_entity_command.h"
+#include "engine/ui/editor_documents/delete_entity_command.h"
+#include "engine/ui/editor_documents/instantiate_subtree_command.h"
 #include "engine/ui/editor_documents/reparent_entity_command.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
 
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
@@ -17,6 +20,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -75,6 +79,90 @@ TEST(EditorSceneDocument, SaveAsInsideProjectContentUpdatesSourceIdAndSavePoint)
     EXPECT_EQ(doc.Unwrap()->Id().projectRelativeSourcePath, "Scenes/Saved.ductscene");
     EXPECT_FALSE(doc.Unwrap()->IsDirty());
     EXPECT_TRUE(std::filesystem::exists(target));
+}
+
+TEST(EditorSceneDocument, ReopensLocalLightsFromDiskAndRestoresThemOnUndo) {
+    using namespace duct;
+    auto temp = tests::TempDir::Create("scene_document_local_lights").Unwrap();
+    const auto path = temp.Subpath("Local lights.ductscene");
+    SceneDocumentHarness author;
+    const auto original = author.sceneWorld.CreateEntity().Unwrap();
+    const auto id = author.sceneWorld.GetSceneId(original).value();
+    const scene::SpotLight spot{.color = {0.3F, 0.5F, 2},
+                                .intensity = 4,
+                                .range = 7,
+                                .innerHalfAngle = 0.1F,
+                                .outerHalfAngle = 0.7F,
+                                .enabled = false};
+    ASSERT_TRUE(author.world.AddComponent<scene::PointLight>(original).IsOk());
+    ASSERT_TRUE(author.world.AddComponent<scene::SpotLight>(original, spot).IsOk());
+    auto created = editor::SceneDocument::Create(
+        editor::SceneDocumentSource::Unsaved("Local lights.ductscene"), author.sceneWorld,
+        author.serializer, author.commandStack, std::nullopt, 1, true);
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto saved = created.Unwrap()->SaveAs(path);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    ASSERT_EQ(saved.Unwrap().status, editor::SaveSceneDocumentStatus::Saved);
+    created.Unwrap().reset();
+
+    SceneDocumentHarness reopened;
+    auto file = editor::ReadBinaryFile(path, editor::kMaxSceneFileBytes);
+    ASSERT_TRUE(file.IsOk()) << file.GetError().Message();
+    auto opened = reopened.serializer.Load(reopened.sceneWorld, file.Unwrap());
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    ASSERT_FALSE(opened.Unwrap().HasUnknownComponents());
+    const auto checkLights = [&](core::SceneEntityId lightId) {
+        const auto entity = reopened.sceneWorld.FindBySceneId(lightId);
+        ASSERT_TRUE(entity.has_value());
+        const auto* point = reopened.world.TryGetComponent<scene::PointLight>(*entity);
+        const auto* restored = reopened.world.TryGetComponent<scene::SpotLight>(*entity);
+        ASSERT_NE(point, nullptr);
+        ASSERT_NE(restored, nullptr);
+        EXPECT_TRUE(point->enabled);
+        EXPECT_EQ(point->color, (math::float3{1, 1, 1}));
+        EXPECT_EQ(point->intensity, 0);
+        EXPECT_EQ(point->range, 5);
+        EXPECT_EQ(restored->enabled, spot.enabled);
+        EXPECT_EQ(restored->color, spot.color);
+        EXPECT_EQ(restored->intensity, spot.intensity);
+        EXPECT_EQ(restored->range, spot.range);
+        EXPECT_EQ(restored->innerHalfAngle, spot.innerHalfAngle);
+        EXPECT_EQ(restored->outerHalfAngle, spot.outerHalfAngle);
+    };
+    checkLights(id);
+    ASSERT_TRUE(reopened.sceneWorld.InitializeSnapshotCodecs().IsOk());
+    auto document = editor::SceneDocument::Create(
+        editor::SceneDocumentSource::Unsaved("Reopened.ductscene"), reopened.sceneWorld,
+        reopened.serializer, reopened.commandStack, std::nullopt, 2, false);
+    ASSERT_TRUE(document.IsOk()) << document.GetError().Message();
+    auto deleted = editor_documents::DeleteEntityCommand::Create(reopened.sceneWorld, id);
+    ASSERT_TRUE(deleted.IsOk()) << deleted.GetError().Message();
+    auto& context = document.Unwrap()->CommandContext();
+    ASSERT_TRUE(reopened.commandStack.Execute(std::move(deleted).Unwrap(), context).IsOk());
+    EXPECT_FALSE(reopened.sceneWorld.FindBySceneId(id).has_value());
+    ASSERT_TRUE(reopened.commandStack.Undo(context).IsOk());
+    checkLights(id);
+    ASSERT_TRUE(reopened.commandStack.Redo(context).IsOk());
+    EXPECT_FALSE(reopened.sceneWorld.FindBySceneId(id).has_value());
+    ASSERT_TRUE(reopened.commandStack.Undo(context).IsOk());
+
+    auto clipboard = editor_documents::CaptureSceneClipboard(reopened.sceneWorld, std::array{id});
+    ASSERT_TRUE(clipboard.IsOk()) << clipboard.GetError().Message();
+    auto paste = editor_documents::CreatePasteEntitiesCommand(reopened.sceneWorld,
+                                                              clipboard.Unwrap(), std::nullopt);
+    ASSERT_TRUE(paste.IsOk()) << paste.GetError().Message();
+    ASSERT_EQ(paste.Unwrap().selection.size(), 1U);
+    const auto pastedId = paste.Unwrap().selection.front();
+    EXPECT_NE(pastedId, id);
+    ASSERT_TRUE(reopened.commandStack.Execute(std::move(paste.Unwrap().command), context).IsOk());
+    auto reparent =
+        editor_documents::ReparentEntityCommand::Create(reopened.sceneWorld, pastedId, id);
+    ASSERT_TRUE(reparent.IsOk()) << reparent.GetError().Message();
+    ASSERT_TRUE(reopened.commandStack.Execute(std::move(reparent).Unwrap(), context).IsOk());
+    const auto pastedEntity = reopened.sceneWorld.FindBySceneId(pastedId);
+    ASSERT_TRUE(pastedEntity.has_value());
+    EXPECT_EQ(reopened.sceneWorld.GetParent(*pastedEntity), reopened.sceneWorld.FindBySceneId(id));
+    checkLights(pastedId);
 }
 
 TEST(EditorSceneDocument, SaveAsOutsideProjectContentUpdatesExternalSourceId) {

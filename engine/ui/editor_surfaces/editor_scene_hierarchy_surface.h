@@ -31,6 +31,8 @@ enum class RowKind : std::uint8_t {
     Geometry,
     Prefab,
     Light,
+    PointLight,
+    SpotLight,
     ReflectionProbe,
     IrradianceVolume,
     Layer,

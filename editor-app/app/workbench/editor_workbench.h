@@ -6,8 +6,8 @@
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
-#include "engine/rendering/overlays/box_outline_overlay.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
+#include "engine/rendering/overlays/world_line_overlay.h"
 #include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_services.h"
@@ -174,8 +174,8 @@ class Workbench {
         -> Result<std::vector<render_overlays::AnalyticGridViewConfig>>;
     [[nodiscard]] auto BuildSelectionOutlineConfig() const
         -> Result<render_overlays::EditorSelectionOutlineConfig>;
-    [[nodiscard]] auto BuildVolumeBoundsOverlayConfigs() const
-        -> Result<std::vector<render_overlays::BoxOutlineViewConfig>>;
+    [[nodiscard]] auto BuildWorldLineOverlayConfigs() const
+        -> Result<std::vector<render_overlays::WorldLineViewConfig>>;
     [[nodiscard]] auto SnapshotSelectedSceneEntities() const
         -> Result<std::vector<core::SceneEntityId>>;
     [[nodiscard]] auto SnapshotHiddenSceneEntities() const

@@ -40,6 +40,8 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
+#include "engine/scene/components/light.h"
+#include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
@@ -51,6 +53,7 @@
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
 #include "engine/ui/imgui_backend/imgui_input_event.h"
+#include <cmath>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -1200,14 +1203,15 @@ auto Workbench::HandleEvent(app::EngineContext& engine, const platform::Event& e
                        (impl_->productSurface && impl_->productSurface->HasModal());
     if (impl_->domainSession.CurrentPlayMode() != PlayMode::Edit && !modal &&
         event.type == ET::KeyDown && !event.data.key.repeat) {
-        constexpr std::array contexts{editor_framework::InputContext::Workspace};
+        constexpr std::array contexts{editor_framework::InputContext::Global};
         DUCT_TRY_ASSIGN(const auto resolution,
                         impl_->domainSession.InputSystem()->ResolveTriggerEvent(
                             {.event = event, .activeContexts = contexts}));
         if (resolution.pressedAction) {
             DUCT_TRY_ASSIGN(const auto action,
                             impl_->domainSession.Actions().Get(*resolution.pressedAction));
-            if (action.stableName == kStopPlaySessionAction) {
+            // The same Cancel chord stops a running session here, without shadowing Edit.
+            if (action.stableName == editor_framework::kCancelInteractionAction) {
                 if (!impl_->domainSession.HasPendingPlayRequest())
                     DUCT_TRY(RequestPlayMode(engine, PlayMode::Edit));
                 return R::Ok({ER::Consumed, false});
@@ -1527,11 +1531,86 @@ auto Workbench::BuildAnalyticGridOverlayConfigs() const
     return Result<std::vector<render_overlays::AnalyticGridViewConfig>>::Ok(std::move(configs));
 }
 
-auto Workbench::BuildVolumeBoundsOverlayConfigs() const
-    -> Result<std::vector<render_overlays::BoxOutlineViewConfig>> {
+namespace {
+
+struct WorldLineColors {
+    math::float4 visible;
+    math::float4 occluded;
+};
+
+auto OutlineColors(math::float4 color) -> WorldLineColors {
+    const float gray = math::Luminance709({color.x, color.y, color.z});
+    const math::float4 occluded{(color.x + gray) * .5F, (color.y + gray) * .5F,
+                                (color.z + gray) * .5F, color.w * .1F};
+    color.w *= .4F;
+    return {color, occluded};
+}
+
+void AppendLightRanges(render_overlays::WorldLineViewConfig& config, const ecs::World& world,
+                       ecs::EntityHandle entity, float width, const WorldLineColors& outline,
+                       const WorldLineColors& innerOutline) {
+    const auto* transform = world.TryGetComponent<scene::LocalToWorld>(entity);
+    if (!transform)
+        return;
+    const math::float3 center{transform->matrix.m[3][0], transform->matrix.m[3][1],
+                              transform->matrix.m[3][2]};
+    const auto line = [&](math::float3 a, math::float3 b, const WorldLineColors& colors) {
+        config.segments.push_back({colors.visible, colors.occluded, a, b, width});
+    };
+    const auto ring = [&](math::float3 origin, math::float3 u, math::float3 v, float r,
+                          const WorldLineColors& colors) {
+        constexpr int kSegments = 64;
+        const auto first = origin + u * r;
+        auto previous = first;
+        for (int i = 1; i < kSegments; ++i) {
+            const float angle = (2.0F * math::kPi / kSegments) * static_cast<float>(i);
+            const auto next = origin + (u * std::cos(angle) + v * std::sin(angle)) * r;
+            line(previous, next, colors);
+            previous = next;
+        }
+        line(previous, first, colors);
+    };
+    constexpr math::float3 kX{1, 0, 0}, kY{0, 1, 0}, kZ{0, 0, 1};
+    const auto validRange = [](float range) {
+        return std::isfinite(range) && range >= scene::kLocalLightMinimumRange;
+    };
+    if (const auto* point = world.TryGetComponent<scene::PointLight>(entity);
+        point && validRange(point->range)) {
+        ring(center, kX, kY, point->range, outline);
+        ring(center, kY, kZ, point->range, outline);
+        ring(center, kZ, kX, point->range, outline);
+    }
+    const auto* spot = world.TryGetComponent<scene::SpotLight>(entity);
+    if (!spot || !validRange(spot->range) || !std::isfinite(spot->innerHalfAngle) ||
+        !std::isfinite(spot->outerHalfAngle) || spot->innerHalfAngle < 0 ||
+        spot->innerHalfAngle > spot->outerHalfAngle ||
+        spot->outerHalfAngle < scene::kSpotMinimumOuterHalfAngle ||
+        spot->outerHalfAngle > scene::kSpotMaximumHalfAngle)
+        return;
+    const auto u = transform->rotation.RotateVector(kX);
+    const auto v = transform->rotation.RotateVector(kY);
+    const auto axis = transform->rotation.RotateVector(kZ);
+    const float r = spot->range * std::sin(spot->outerHalfAngle);
+    const auto plane = [&](float angle) {
+        return center + axis * (spot->range * std::max(0.0F, std::cos(angle)));
+    };
+    const auto outer = plane(spot->outerHalfAngle);
+    line(center, center + axis * spot->range, outline);
+    for (const auto direction : {u, -u, v, -v})
+        line(center, outer + direction * r, outline);
+    ring(outer, u, v, r, outline);
+    if (spot->innerHalfAngle > 0 && spot->innerHalfAngle < spot->outerHalfAngle)
+        ring(plane(spot->innerHalfAngle), u, v, spot->range * std::sin(spot->innerHalfAngle),
+             innerOutline);
+}
+
+} // namespace
+
+auto Workbench::BuildWorldLineOverlayConfigs() const
+    -> Result<std::vector<render_overlays::WorldLineViewConfig>> {
     if (!impl_ || !impl_->initialized || impl_->theme == nullptr)
-        return Result<std::vector<render_overlays::BoxOutlineViewConfig>>::Err(
-            ErrorCode::NotInitialized, "Editor volume bounds require an active UI theme",
+        return Result<std::vector<render_overlays::WorldLineViewConfig>>::Err(
+            ErrorCode::NotInitialized, "Editor world lines require an active UI theme",
             ErrorSubsystem::Editor);
     DUCT_TRY_ASSIGN(const auto outlineColor,
                     ui_theme::TryColor(*impl_->theme, ui_theme::ColorRole::SelectionOutline));
@@ -1541,7 +1620,17 @@ auto Workbench::BuildVolumeBoundsOverlayConfigs() const
                     ui_runtime::ResolveLayoutScale(impl_->settings->Settings().uiScale));
     const auto& viewport = impl_->domainSession.Viewport();
     const auto playOutput = PlayActiveOutputId();
-    std::vector<render_overlays::BoxOutlineViewConfig> configs;
+    const auto& sceneEdit = impl_->domainSession.SceneEdit();
+    const auto* world = impl_->domainSession.SceneWorld();
+    const auto primary = sceneEdit.PrimarySceneEntity();
+    const auto light = world && primary && !sceneEdit.HiddenSceneIds().contains(*primary) &&
+                               impl_->domainSession.CurrentPlayMode() == PlayMode::Edit &&
+                               !viewport.PrimaryOnly()
+                           ? world->FindBySceneId(*primary)
+                           : std::nullopt;
+    const auto outside = OutlineColors(outlineColor);
+    const auto inside = OutlineColors(blendColor);
+    std::vector<render_overlays::WorldLineViewConfig> configs;
     for (std::size_t slot = 0; slot < viewport.ViewCount(); ++slot) {
         auto& config = configs.emplace_back();
         config.outputId = ViewportController::OutputId(slot);
@@ -1549,19 +1638,18 @@ auto Workbench::BuildVolumeBoundsOverlayConfigs() const
             continue;
         const auto& pane = viewport.Pane(slot);
         const float dpi = pane ? pane->geometry.dpiScale : 1.0F;
+        const float width = layoutScale.Value() * dpi;
         for (const auto& box : impl_->domainSession.VolumeBounds(slot)) {
-            auto color = box.isBlend ? blendColor : outlineColor;
-            const float gray = math::Luminance709({color.x, color.y, color.z});
-            const math::float4 occludedColor{(color.x + gray) * .5F, (color.y + gray) * .5F,
-                                             (color.z + gray) * .5F, color.w * .1F};
-            color.w *= .4F;
-            config.boxes.push_back({.visibleColor = color,
-                                    .occludedColor = occludedColor,
+            const auto& colors = box.isBlend ? inside : outside;
+            config.boxes.push_back({.visibleColor = colors.visible,
+                                    .occludedColor = colors.occluded,
                                     .bounds = box.bounds,
-                                    .lineWidthPixels = layoutScale.Value() * dpi});
+                                    .lineWidthPixels = width});
         }
+        if (light && viewport.IconsVisible(slot))
+            AppendLightRanges(config, world->GetWorld(), *light, width, outside, inside);
     }
-    return Result<std::vector<render_overlays::BoxOutlineViewConfig>>::Ok(std::move(configs));
+    return Result<std::vector<render_overlays::WorldLineViewConfig>>::Ok(std::move(configs));
 }
 
 auto Workbench::BuildSelectionOutlineConfig() const

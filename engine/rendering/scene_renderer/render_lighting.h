@@ -1,8 +1,11 @@
 #pragma once
 
+#include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/vec3.h"
 
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 namespace duct::scene_renderer {
 
@@ -11,6 +14,21 @@ enum class RenderLightingStatus : std::uint8_t {
     Valid,
     InvalidLightData,
     MultipleDirectionalLights,
+};
+
+enum class LocalLightKind : std::uint8_t { Point, Spot };
+
+struct RenderLocalLight {
+    core::SceneEntityId id;
+    math::float3 position{};
+    math::float3 axis{};
+    math::float3 color{};
+    float intensity = 0;
+    float range = 0;
+    float cosInner = 0;
+    float cosOuter = 0;
+    LocalLightKind kind = LocalLightKind::Point;
+    bool enabled = false;
 };
 
 struct RenderLightingData {
@@ -25,6 +43,8 @@ struct RenderLightingData {
     float shadowDepthBias = 1.0F;
     float shadowNormalOffset = 1.0F;
     float shadowDistance = 100.0F;
+    // Shared by the immutable frames extracted from this world in the current capture.
+    std::shared_ptr<const std::vector<RenderLocalLight>> localLights;
 };
 
 } // namespace duct::scene_renderer

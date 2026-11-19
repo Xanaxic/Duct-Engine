@@ -483,8 +483,8 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         if (barrier.kind == ResourceBarrierKind::Buffer) {
             DUCT_TRY_ASSIGN(auto buffer, device_.GetBuffer(barrier.buffer));
             VkBufferMemoryBarrier2 native{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
-            const auto source = BufferBarrierScope(barrier.before);
-            const auto destination = BufferBarrierScope(barrier.after);
+            const auto source = BufferBarrierScope(barrier.before, barrier.shaderReadSrcStages);
+            const auto destination = BufferBarrierScope(barrier.after, barrier.shaderReadDstStages);
             native.srcStageMask = source.first;
             native.srcAccessMask = source.second;
             native.dstStageMask = destination.first;

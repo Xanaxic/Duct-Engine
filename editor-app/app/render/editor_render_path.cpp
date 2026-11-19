@@ -32,8 +32,8 @@
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
-#include "engine/rendering/overlays/box_outline_overlay.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
+#include "engine/rendering/overlays/world_line_overlay.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -327,7 +327,7 @@ struct EditorRenderPath::Impl {
     bool renderFramePreparationActive = false;
     std::optional<ViewportSize> fallbackViewportSize;
     std::shared_ptr<render_overlays::AnalyticGridPass> gridOverlay;
-    std::shared_ptr<render_overlays::BoxOutlinePass> volumeBounds;
+    std::shared_ptr<render_overlays::WorldLinePass> worldLines;
     std::shared_ptr<render_overlays::EditorSelectionOutlinePass> selectionOutline;
 
     std::chrono::steady_clock::time_point lastTime{};
@@ -861,15 +861,15 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath selection outline");
     }
     auto selectionOutlinePass = selectionOutline.Unwrap();
-    auto volumeBounds = render_overlays::BoxOutlinePass::Create(*context.rhiDevice, shaderService);
-    if (volumeBounds.IsErr()) {
+    auto worldLines = render_overlays::WorldLinePass::Create(*context.rhiDevice, shaderService);
+    if (worldLines.IsErr()) {
         selectionOutlinePass->Shutdown();
         gridOverlayPass->Shutdown();
         scene->Shutdown();
-        return duct::PropagateError(std::move(volumeBounds).TakeError(),
+        return duct::PropagateError(std::move(worldLines).TakeError(),
                                     "EditorRenderPath volume bounds");
     }
-    auto volumeBoundsPass = volumeBounds.Unwrap();
+    auto worldLinesPass = worldLines.Unwrap();
     auto overlayInstall = scene->ConfigureOverlayPasses(render::OverlaySetDesc{
         .passes =
             {
@@ -891,17 +891,17 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                     .pass = selectionOutlinePass,
                 },
                 render::OverlayPassDesc{
-                    .id = "duct.editor.overlay.volume_bounds",
+                    .id = "duct.editor.overlay.world_lines",
                     .phases = {render::OverlayPhase::ViewportColorAfterTonemap},
                     .readsSceneDepth = true,
                     .writesSceneColor = false,
                     .writesViewportColor = true,
-                    .pass = volumeBoundsPass,
+                    .pass = worldLinesPass,
                 },
             },
     });
     if (overlayInstall.IsErr()) {
-        volumeBoundsPass->Shutdown();
+        worldLinesPass->Shutdown();
         selectionOutlinePass->Shutdown();
         gridOverlayPass->Shutdown();
         scene->Shutdown();
@@ -914,7 +914,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
         createdViewport.has_value() ? createdViewport->format : rhi::Format::Undefined;
     if (createdViewportFormat != rhi::Format::Undefined &&
         createdViewportFormat != setupDesc.outputSet.outputs.front().format) {
-        volumeBoundsPass->Shutdown();
+        worldLinesPass->Shutdown();
         selectionOutlinePass->Shutdown();
         gridOverlayPass->Shutdown();
         scene->Shutdown();
@@ -944,7 +944,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     path->impl_->thumbnailShaders = std::move(shaderService);
     path->impl_->scene = std::move(scene);
     path->impl_->gridOverlay = std::move(gridOverlayPass);
-    path->impl_->volumeBounds = std::move(volumeBoundsPass);
+    path->impl_->worldLines = std::move(worldLinesPass);
     path->impl_->selectionOutline = std::move(selectionOutlinePass);
     path->impl_->uiHost = std::make_unique<ProductUiHost>();
     path->impl_->workbench = std::make_unique<Workbench>();
@@ -1114,10 +1114,9 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                                             "EditorRenderPath analytic grid apply");
             }
         }
-        if (impl_->volumeBounds) {
-            DUCT_TRY_ASSIGN(const auto configs,
-                            impl_->workbench->BuildVolumeBoundsOverlayConfigs());
-            DUCT_TRY(impl_->volumeBounds->SetConfigs(configs));
+        if (impl_->worldLines) {
+            DUCT_TRY_ASSIGN(const auto configs, impl_->workbench->BuildWorldLineOverlayConfigs());
+            DUCT_TRY(impl_->worldLines->SetConfigs(configs));
         }
         if (impl_->selectionOutline) {
             auto selectionConfig = impl_->workbench->BuildSelectionOutlineConfig();
@@ -1718,9 +1717,9 @@ void EditorRenderPath::Shutdown(app::RenderPathShutdownContext context) {
         impl_->gridOverlay->Shutdown();
         impl_->gridOverlay.reset();
     }
-    if (impl_->volumeBounds) {
-        impl_->volumeBounds->Shutdown();
-        impl_->volumeBounds.reset();
+    if (impl_->worldLines) {
+        impl_->worldLines->Shutdown();
+        impl_->worldLines.reset();
     }
     if (impl_->selectionOutline) {
         impl_->selectionOutline->Shutdown();

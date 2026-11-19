@@ -154,6 +154,10 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
   `RWStructuredBuffer<T>`；`BufferBinding::stride` 是元素字节数，必须为 4 的倍数且不超过 2048。
   offset/range 必须覆盖完整元素；资源必须是 `GpuOnly` 且有 `BufferUsage::Storage`。
   Vulkan 另检查真实 storage offset/range 限制；D3D12 映射 structured UAV。
+- `BindingType::ReadOnlyStorageBuffer` 只支持 fragment 阶段的只读 structured buffer，沿用上述
+  元素、范围与内存约束。D3D12 映射 `StructuredBuffer<T>` SRV，不分配 sampler；Vulkan 使用
+  storage descriptor，shader 声明只读，屏障的目的阶段为 fragment、访问为 storage read。
+  D3D12 按 DXIL 反射区分 structured SRV、纹理 SRV 与 structured UAV。
 - `CommandList::CopyBufferRegion(src, srcOffset, dst, dstOffset, size)` 只录制、不提交或等待。
   两端要求 TransferSrc / TransferDst，范围合法且 4 字节对齐，同 buffer 的区域不能重叠。
   不同 buffer 保持 CopySrc / CopyDst；同 buffer 可处于 CopySrc 或 CopyDst，调用后状态不变，
@@ -169,6 +173,9 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 - FrameGraph 声明 ComputeShader / ShaderWrite、Transfer / CopySrc / CopyDst，生成 buffer 屏障；
   连续 ShaderWrite 使用保留 UAV 内存依赖，同布局的 ShaderRead 跨 compute / graphics 新增 reader scope 时也生成屏障，既有 graphics read/read 合并规则不变。
   compute pass 的 queue intent 仍填 Graphics，不能声明尚无执行 owner 的独立 compute queue。
+  `Builder::ReadWriteStorage` 声明同一 compute pass 读取既有内容并写回同一 Storage buffer；
+  两种访问合为一条依赖。逐帧上传可将帧槽的 CpuToGpu staging 导入为 CopySrc，由 Copy pass
+  录制 `CopyBufferRegion`，再经 compute UAV 写入与 fragment SRV 读取；不经过同步上传 API。
   上层不手工补屏障。Vulkan buffer scope 保守覆盖 shader 读写，D3D12 使用现有状态转换/UAV 屏障。
 - 新 compute 只有一份 HLSL，DXC 生成两种 backend artifact；工具来源、参数和验证见
   [shader 合同](../../../shaders/README.md#compute)。运行时不编译 shader。
@@ -301,7 +308,8 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
       D3D12 每个 binding 连续分配描述符；每个元素均参与资源使用追踪和 fence 退休。
       binding 保持 HLSL 寄存器起点语义：数组占 `[binding, binding + count)`，区间不得溢出。
       公共入口仍要求起点唯一，并拒绝同寄存器命名空间、实际 D3D12 可见性冲突的重叠区间；
-      首尾相邻合法。UniformBuffer 占 b，CombinedImageSampler 同时占 t/s，StorageBuffer 占 u。
+      首尾相邻合法。UniformBuffer 占 b，CombinedImageSampler 同时占 t/s，StorageBuffer 占 u；
+      ReadOnlyStorageBuffer 占 t，与 CombinedImageSampler 的纹理寄存器区间不能重叠。
       精确 Vertex/Fragment 分别映射 VERTEX/PIXEL，其余阶段组合（含 Compute）映射 ALL，
       不能仅按 RHI stage mask 的按位交集判断冲突。两后端使用相同准入规则。
     - `UpdateBindGroup` 在两个后端均先准备整批 native writes，再发布 descriptor 及资源引用；
@@ -941,7 +949,8 @@ struct ShaderReflection {
   的实际模式报告为 FIFO。基准读取实际值，非 Immediate 显式失败。
 - `duct_bench_gpu_frame_timing` 使用 `Application::Create → RenderOneFrame →
   RenderFrameTransaction → Graph::Execute` 与默认 scene adapter 的 setup 边界。固定
-  ViewportTexture extent 独立于 320×240 host window；该路径没有编辑器 UI，CSV 不包含
+  ViewportTexture extent 独立于 320×240 host window；局部灯基准可在同一帧为四个输出建表并测量，
+  而不是将单视图时间乘四。该路径没有编辑器 UI，CSV 不包含
   `editor_swapchain` 是正常结果。CSV/summary 的 P50/P99 为 nearest-rank，1% low 为最慢
   `ceil(n/100)` 个 GPU 帧的平均毫秒数与 `1000 / 平均毫秒数` FPS。完整口径见
   [样例场景计划 §5](../../plans/rendering-sample-scenes-plan.md#5-性能预算)。

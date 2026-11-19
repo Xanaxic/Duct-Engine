@@ -728,6 +728,29 @@ auto Builder::Write(ResourceHandle resource, rhi::ResourceState state, FrameAcce
     return Result<void>::Ok();
 }
 
+auto Builder::ReadWriteStorage(ResourceHandle resource) -> Result<void> {
+    constexpr auto state = rhi::ResourceState::ShaderWrite;
+    constexpr auto stage = FrameAccessStage::ComputeShader;
+    constexpr auto queue = FrameQueueIntent::Graphics;
+    DUCT_TRY(ValidateAccess(resource, state, "ReadWriteStorage", stage, queue));
+    auto& pass = declarations_.back();
+    const auto& declared = *FindResourceDeclaration(resource);
+    if (pass.type != PassType::Compute || !IsBufferBarrierResource(declared.kind) ||
+        !rhi::HasAnyFlag(declared.bufferDesc.usage, rhi::BufferUsage::Storage)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "ReadWriteStorage requires a compute pass and a Storage buffer",
+                                 ErrorSubsystem::Rendering);
+    }
+    pass.uses.push_back({.resource = resource,
+                         .state = state,
+                         .kind = UseKind::ReadWrite,
+                         .intent = FrameAccessIntent::ReadWrite,
+                         .stage = stage,
+                         .queue = queue});
+    Touch();
+    return Result<void>::Ok();
+}
+
 auto Builder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
                                          ResourceHandle scratch) -> Result<void> {
     auto validation = ValidateAccess(
@@ -1078,6 +1101,9 @@ auto Builder::ValidateNoPassConflict(const PassDeclaration& pass, ResourceHandle
             break;
         case UseKind::Write:
             existingKind = "Write";
+            break;
+        case UseKind::ReadWrite:
+            existingKind = "ReadWriteStorage";
             break;
         case UseKind::ColorAttachment:
             existingKind = "ColorAttachment";

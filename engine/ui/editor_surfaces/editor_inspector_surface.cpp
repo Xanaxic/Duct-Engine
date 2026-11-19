@@ -1100,13 +1100,14 @@ template <typename Row>
         return Result<void>::Ok();
     }
     if (const auto* text = std::get_if<TextRowModel>(&row)) {
-        if (text->label.empty() || text->value.empty() || !std::isfinite(text->advance) ||
-            text->advance <= 0.0F ||
+        if ((!text->fullWidth && text->label.empty()) || text->value.empty() ||
+            !std::isfinite(text->advance) || text->advance <= 0.0F ||
             (text->access != PropertyAccess::PresentationOnly && !text->key.IsValid()) ||
             text->access == PropertyAccess::Editable) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "Editor Inspector text rows require a label, value, and positive advance",
+                "Editor Inspector text rows require a value, positive advance, and a label "
+                "unless full width",
                 ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();

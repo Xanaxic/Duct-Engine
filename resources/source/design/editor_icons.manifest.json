@@ -838,6 +838,38 @@
       ]
     },
     {
+      "role": "EditorPointLight",
+      "displayName": "Editor Point Light",
+      "class": "icon",
+      "source": "icons/48/icon-editor-point-light-48-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
+      "role": "EditorSpotLight",
+      "displayName": "Editor Spot Light",
+      "class": "icon",
+      "source": "icons/48/icon-editor-spot-light-48-filled.svg",
+      "variants": [
+        {
+          "atlas": "duct_editor_icons",
+          "scale": 1
+        },
+        {
+          "atlas": "duct_editor_icons_2x",
+          "scale": 2
+        }
+      ]
+    },
+    {
       "role": "EditorReflectionProbe",
       "displayName": "Editor Reflection Probe",
       "class": "icon",

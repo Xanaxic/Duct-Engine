@@ -1,5 +1,7 @@
 #include "light.h"
 
+#include "engine/core/math/epsilon.h"
+
 DUCT_REFLECT_BEGIN_STABLE(duct::scene::DirectionalLight, "duct::scene::DirectionalLight")
 DUCT_PROPERTY(color, "Color")
 DUCT_PROPERTY(intensity, "Intensity")
@@ -10,3 +12,53 @@ DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
 DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_PROPERTY(shadowDistance, "Shadow Distance")
 DUCT_REFLECT_END()
+
+DUCT_REFLECT_BEGIN_STABLE(duct::scene::PointLight, "duct::scene::PointLight")
+DUCT_PROPERTY(enabled, "Enabled")
+DUCT_PROPERTY(color, "Color")
+DUCT_PROPERTY(intensity, "Intensity")
+DUCT_PROPERTY(range, "Range")
+DUCT_REFLECT_END()
+
+DUCT_REFLECT_BEGIN_STABLE(duct::scene::SpotLight, "duct::scene::SpotLight")
+DUCT_PROPERTY(enabled, "Enabled")
+DUCT_PROPERTY(color, "Color")
+DUCT_PROPERTY(intensity, "Intensity")
+DUCT_PROPERTY(range, "Range")
+DUCT_PROPERTY(innerHalfAngle, "Inner Half Angle")
+DUCT_PROPERTY(outerHalfAngle, "Outer Half Angle")
+DUCT_REFLECT_END()
+
+namespace duct::scene {
+namespace {
+
+auto ValidateLocalPhotometry(math::float3 color, float intensity, float range) noexcept
+    -> LocalLightFieldIssue {
+    if (!math::IsFinite(color) || color.x < 0 || color.y < 0 || color.z < 0)
+        return LocalLightFieldIssue::Color;
+    if (!math::IsFinite(intensity) || intensity < 0)
+        return LocalLightFieldIssue::Intensity;
+    if (!math::IsFinite(range) || range < kLocalLightMinimumRange)
+        return LocalLightFieldIssue::Range;
+    return LocalLightFieldIssue::None;
+}
+
+} // namespace
+
+auto ValidateLocalLightFields(const PointLight& light) noexcept -> LocalLightFieldIssue {
+    return ValidateLocalPhotometry(light.color, light.intensity, light.range);
+}
+
+auto ValidateLocalLightFields(const SpotLight& light) noexcept -> LocalLightFieldIssue {
+    const auto issue = ValidateLocalPhotometry(light.color, light.intensity, light.range);
+    if (issue != LocalLightFieldIssue::None)
+        return issue;
+    if (!math::IsFinite(light.innerHalfAngle) || !math::IsFinite(light.outerHalfAngle) ||
+        light.innerHalfAngle < 0 || light.innerHalfAngle > light.outerHalfAngle ||
+        light.outerHalfAngle < kSpotMinimumOuterHalfAngle ||
+        light.outerHalfAngle > kSpotMaximumHalfAngle)
+        return LocalLightFieldIssue::Angles;
+    return LocalLightFieldIssue::None;
+}
+
+} // namespace duct::scene

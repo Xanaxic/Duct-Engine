@@ -57,14 +57,15 @@ namespace {
 }
 
 [[nodiscard]] auto IsWriteUse(UseKind kind) noexcept -> bool {
-    return kind == UseKind::Write || kind == UseKind::ColorAttachment ||
-           kind == UseKind::DepthAttachment || kind == UseKind::AccelerationStructureBuild ||
+    return kind == UseKind::Write || kind == UseKind::ReadWrite ||
+           kind == UseKind::ColorAttachment || kind == UseKind::DepthAttachment ||
+           kind == UseKind::AccelerationStructureBuild ||
            kind == UseKind::AccelerationStructureUpdate;
 }
 
 [[nodiscard]] auto IsReadUse(UseKind kind) noexcept -> bool {
-    return kind == UseKind::Read || kind == UseKind::DepthReadAttachment ||
-           kind == UseKind::AccelerationStructureRead;
+    return kind == UseKind::Read || kind == UseKind::ReadWrite ||
+           kind == UseKind::DepthReadAttachment || kind == UseKind::AccelerationStructureRead;
 }
 
 [[nodiscard]] auto IsTextureInitialState(rhi::ResourceState state) noexcept -> bool {
@@ -447,6 +448,8 @@ void NoteScratchReader(CompilePlan& plan, const ResourceUse& use, std::uint32_t 
         return "Read";
     case UseKind::Write:
         return "Write";
+    case UseKind::ReadWrite:
+        return "ReadWriteStorage";
     case UseKind::ColorAttachment:
         return "ColorAttachment";
     case UseKind::DepthAttachment:
@@ -475,6 +478,10 @@ void NoteUse(CompilePlan& plan, const ResourceUse& use, std::uint32_t passIndex)
     case UseKind::DepthAttachment:
     case UseKind::AccelerationStructureBuild:
     case UseKind::AccelerationStructureUpdate:
+        NoteWriter(plan, use, passIndex);
+        break;
+    case UseKind::ReadWrite:
+        NoteReader(plan, use, passIndex);
         NoteWriter(plan, use, passIndex);
         break;
     }

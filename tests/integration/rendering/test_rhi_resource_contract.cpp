@@ -3,6 +3,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_copy.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -1339,6 +1340,370 @@ TEST_F(RhiResourceContract, BcTailUploadPreservesLogicalImageHeight) {
     }
 }
 #endif
+
+#if defined(DUCT_RESOURCE_TEST_D3D12)
+TEST_F(RhiResourceContract, ForwardShadowedReflectionsRootSignatureAdmitsOneStructuredSrv) {
+    namespace shader = duct::shader;
+    auto library = shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+    const shader::VariantKey forward{.shader = {"scene_renderer.forward"},
+                                     .variant = "shadowed_local_reflections",
+                                     .entryPoint = {"main"}};
+    const shader::VariantKey fixture{
+        .shader = {"rhi.structured_buffer_chain"}, .variant = "default", .entryPoint = {"main"}};
+    auto vertex = library.Unwrap().FindVariantStage(forward, shader::Stage::Vertex, kBackend);
+    ASSERT_TRUE(vertex.IsOk()) << vertex.GetError().Message();
+    auto fragment = library.Unwrap().FindVariantStage(forward, shader::Stage::Fragment, kBackend);
+    ASSERT_TRUE(fragment.IsOk()) << fragment.GetError().Message();
+    auto srv = library.Unwrap().FindVariantStage(fixture, shader::Stage::Fragment, kBackend);
+    ASSERT_TRUE(srv.IsOk()) << srv.GetError().Message();
+    ASSERT_EQ(srv.Unwrap().reflection.resources.size(), 1U);
+
+    auto reflection = fragment.Unwrap().reflection;
+    for (const auto& resource : vertex.Unwrap().reflection.resources) {
+        const auto existing =
+            std::ranges::find_if(reflection.resources, [&](const auto& candidate) {
+                return candidate.group == resource.group && candidate.slot == resource.slot;
+            });
+        if (existing == reflection.resources.end()) {
+            reflection.resources.push_back(resource);
+        } else {
+            ASSERT_EQ(existing->type, resource.type);
+            ASSERT_EQ(existing->count, resource.count);
+            existing->stages = existing->stages | resource.stages;
+        }
+    }
+    reflection.pushConstants = vertex.Unwrap().reflection.pushConstants;
+    ASSERT_EQ(reflection.pushConstants.size(), 1U);
+    EXPECT_EQ(reflection.pushConstants[0].size, 64U);
+
+    auto added = srv.Unwrap().reflection.resources[0];
+    added.slot = 5;
+    reflection.resources.push_back(added);
+    auto descriptor = shader::BuildPipelineLayoutDescriptor(reflection);
+    ASSERT_EQ(descriptor.groups.size(), 4U);
+    // Use the same group order as GeometryPass::EnsureShadows.
+    constexpr std::array<std::string_view, 4> groupOrder{"Frame", "Material", "Environment",
+                                                         "Shadow"};
+    std::array<BindGroupLayoutHandle, groupOrder.size()> ordered{};
+    std::uint32_t tables = 0;
+    for (std::size_t index = 0; index < groupOrder.size(); ++index) {
+        const auto group = std::ranges::find_if(descriptor.groups, [&](const auto& candidate) {
+            return candidate.group.value == groupOrder[index];
+        });
+        ASSERT_NE(group, descriptor.groups.end()) << groupOrder[index];
+        std::vector<BindGroupLayoutEntry> bindings;
+        for (const auto& resource : group->resources) {
+            tables += resource.type == BindingType::CombinedImageSampler ? 2U : 1U;
+            bindings.push_back({.binding = resource.slot,
+                                .type = resource.type,
+                                .stages = resource.stages,
+                                .count = resource.count});
+        }
+        auto layout = device_->CreateBindGroupLayout({.bindings = bindings});
+        ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+        ordered[index] = layout.Unwrap();
+        bindGroupLayouts_.push_back(layout.Unwrap());
+    }
+    const auto& model = descriptor.pushConstants.front();
+    EXPECT_EQ(tables + model.size / 4, 64U);
+    const PushConstantRange push{
+        .stages = model.stages, .offset = model.offset, .size = model.size};
+    auto root = device_->CreatePipelineLayout({.bindGroupLayouts = ordered,
+                                               .pushConstantRanges = std::span{&push, 1},
+                                               .debugName = "shadowed_reflections_structured_srv"});
+    ASSERT_TRUE(root.IsOk()) << root.GetError().Message();
+    layouts_.push_back(root.Unwrap());
+}
+#endif
+
+TEST_F(RhiResourceContract, FrameGraphCopiesStagingAndComputeStorageFeedsFragment) {
+    namespace fg = duct::frame_graph;
+    namespace shader = duct::shader;
+    constexpr std::array<std::uint32_t, 4> prefix{9, 31, 77, 255};
+    constexpr std::array<std::uint32_t, 4> result{85, 35, 11, 255};
+    constexpr auto stride = sizeof(prefix);
+    constexpr std::uint64_t viewSize = 2 * stride;
+    constexpr auto storageUsage = BufferUsage::Storage | BufferUsage::TransferDst;
+    constexpr auto colorUsage =
+        TextureUsage::ColorAttachment | TextureUsage::TransferSrc | TextureUsage::Sampled;
+    constexpr auto format = Format::R8G8B8A8_UNorm;
+    constexpr std::uint32_t extent = 8;
+    const auto& limits = device_->GetFeatureProfile().limits;
+    const auto viewOffset =
+        std::max<std::uint64_t>(stride, limits.dynamicStorageBufferOffsetAlignment);
+    const auto pitch = std::max<std::uint64_t>(extent * 4, limits.bufferCopyRowPitchAlignment);
+
+    auto library = shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+    const auto find = [&](const char* package, shader::Stage stage) {
+        return library.Unwrap().FindVariantStage(
+            {.shader = {package}, .variant = "default", .entryPoint = {"main"}}, stage, kBackend);
+    };
+    auto vertex = find("postprocess.tonemap", shader::Stage::Vertex);
+    ASSERT_TRUE(vertex.IsOk()) << vertex.GetError().Message();
+    auto fragment = find("rhi.structured_buffer_chain", shader::Stage::Fragment);
+    ASSERT_TRUE(fragment.IsOk()) << fragment.GetError().Message();
+    auto compute = find("rhi.structured_buffer_chain", shader::Stage::Compute);
+    ASSERT_TRUE(compute.IsOk()) << compute.GetError().Message();
+    const auto load = [&](const shader::Package& package) -> duct::Result<ShaderHandle> {
+        DUCT_TRY_ASSIGN(auto stage, shader::ToRhiShaderStage(package.stage));
+        DUCT_TRY_ASSIGN(auto module,
+                        device_->CreateShaderModule({.format = package.bytecode.format,
+                                                     .stage = stage,
+                                                     .bytecode = package.bytecode.bytes,
+                                                     .entryPoint = "main"}));
+        shaders_.push_back(module);
+        return duct::Result<ShaderHandle>::Ok(module);
+    };
+    auto vs = load(vertex.Unwrap());
+    ASSERT_TRUE(vs.IsOk()) << vs.GetError().Message();
+    auto ps = load(fragment.Unwrap());
+    ASSERT_TRUE(ps.IsOk()) << ps.GetError().Message();
+    auto cs = load(compute.Unwrap());
+    ASSERT_TRUE(cs.IsOk()) << cs.GetError().Message();
+
+    auto gpu = duct::gpu_runtime::Runtime::Create({.device = device_.get()});
+    ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
+    auto allocated =
+        gpu.Unwrap().CreateBuffer({.size = viewOffset + viewSize, .usage = storageUsage});
+    ASSERT_TRUE(allocated.IsOk()) << allocated.GetError().Message();
+    const auto storage = allocated.Unwrap();
+    // The fixture's failure cleanup takes over if the test exits before GPU retirement.
+    buffers_.push_back(storage);
+    struct BoundBuffer {
+        BindGroupHandle group;
+        PipelineHandle layout;
+    };
+    const auto bind = [&](const shader::ResourceBinding& reflected) -> duct::Result<BoundBuffer> {
+        const BindGroupLayoutEntry entry{
+            .binding = reflected.slot, .type = reflected.type, .stages = reflected.stages};
+        DUCT_TRY_ASSIGN(auto groupLayout,
+                        device_->CreateBindGroupLayout({.bindings = std::span{&entry, 1}}));
+        bindGroupLayouts_.push_back(groupLayout);
+        DUCT_TRY_ASSIGN(auto layout, device_->CreatePipelineLayout(
+                                         {.bindGroupLayouts = std::span{&groupLayout, 1}}));
+        layouts_.push_back(layout);
+        DUCT_TRY_ASSIGN(auto group, device_->AllocateBindGroup(groupLayout));
+        bindGroups_.push_back(group);
+        const BindGroupWrite write{
+            .bindGroup = group,
+            .binding = entry.binding,
+            .type = entry.type,
+            .buffer = {
+                .buffer = storage, .offset = viewOffset, .range = viewSize, .stride = stride}};
+        DUCT_TRY(device_->UpdateBindGroup(std::span{&write, 1}));
+        return duct::Result<BoundBuffer>::Ok({group, layout});
+    };
+    ASSERT_EQ(fragment.Unwrap().reflection.resources.size(), 1U);
+    ASSERT_EQ(compute.Unwrap().reflection.resources.size(), 1U);
+    const auto& reflectedSrv = fragment.Unwrap().reflection.resources[0];
+    auto pixelBuffer = bind(reflectedSrv);
+    ASSERT_TRUE(pixelBuffer.IsOk()) << pixelBuffer.GetError().Message();
+    auto computeBuffer = bind(compute.Unwrap().reflection.resources[0]);
+    ASSERT_TRUE(computeBuffer.IsOk()) << computeBuffer.GetError().Message();
+
+    const BindGroupLayoutEntry wrongStage{
+        .binding = 0, .type = reflectedSrv.type, .stages = ShaderStageMask::Compute};
+    ExpectInvalid(device_->CreateBindGroupLayout({.bindings = std::span{&wrongStage, 1}}));
+    const std::array overlap{BindGroupLayoutEntry{.binding = 0,
+                                                  .type = BindingType::CombinedImageSampler,
+                                                  .stages = ShaderStageMask::Fragment,
+                                                  .count = 2},
+                             BindGroupLayoutEntry{.binding = 1,
+                                                  .type = reflectedSrv.type,
+                                                  .stages = ShaderStageMask::Fragment}};
+    ExpectInvalid(device_->CreateBindGroupLayout({.bindings = overlap}));
+
+    auto graphics = device_->CreateGraphicsPipeline({.vertexShader = vs.Unwrap(),
+                                                     .fragmentShader = ps.Unwrap(),
+                                                     .pipelineLayout = pixelBuffer.Unwrap().layout,
+                                                     .colorAttachmentFormat = format});
+    ASSERT_TRUE(graphics.IsOk()) << graphics.GetError().Message();
+    pipelines_.push_back(graphics.Unwrap());
+    auto kernel = device_->CreateComputePipeline(
+        {.computeShader = cs.Unwrap(), .pipelineLayout = computeBuffer.Unwrap().layout});
+    ASSERT_TRUE(kernel.IsOk()) << kernel.GetError().Message();
+    computePipelines_.push_back(kernel.Unwrap());
+    auto color = device_->CreateTexture(
+        {.width = extent,
+         .height = extent,
+         .format = format,
+         .usage = colorUsage,
+         .optimizedClearValue = TextureOptimizedClearValue{.color = {0, 0, 0, 1}}});
+    ASSERT_TRUE(color.IsOk()) << color.GetError().Message();
+    textures_.push_back(color.Unwrap());
+    const auto readback = Buffer({.size = pitch * extent,
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    auto frame = device_->GetFrameResourceContext();
+    ASSERT_TRUE(frame.IsOk()) << frame.GetError().Message();
+    const auto frameResource = frame.Unwrap();
+    std::vector<BufferHandle> staging(frameResource.framesInFlight);
+    ASSERT_LT(frameResource.frameSlot, staging.size());
+    auto& upload = staging[frameResource.frameSlot];
+    constexpr std::uint64_t stagingOffset = stride;
+    upload = Buffer({.size = stagingOffset + stride,
+                     .usage = BufferUsage::TransferSrc,
+                     .memoryUsage = MemoryUsage::CpuToGpu});
+    ASSERT_TRUE(upload.IsValid());
+    const auto written =
+        device_->WriteBuffer(upload, stagingOffset, std::as_bytes(std::span{prefix}));
+    ASSERT_TRUE(written.IsOk()) << written.GetError().Message();
+
+    RenderingInfo rendering;
+    rendering.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                        .texture = color.Unwrap()};
+    rendering.colorAttachment.format = format;
+    rendering.colorAttachment.clearColor = {0, 0, 0, 1};
+    rendering.colorAttachment.finalState = ResourceState::ColorAttachment;
+    rendering.renderWidth = rendering.renderHeight = extent;
+    auto initialized = commands->BeginRendering(rendering);
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    rendering.transitionPolicy = RenderingTransitionPolicy::External;
+
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto source =
+        builder.ImportBuffer("staging", upload,
+                             {.sizeBytes = stagingOffset + stride,
+                              .usage = BufferUsage::TransferSrc,
+                              .memoryUsage = MemoryUsage::CpuToGpu,
+                              .initialState = ResourceState::CopySrc,
+                              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                              .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+    const auto table =
+        builder.ImportBuffer("table", storage,
+                             {.sizeBytes = viewOffset + viewSize,
+                              .usage = storageUsage,
+                              .initialState = ResourceState::Common,
+                              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                              .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+    const auto target =
+        builder.ImportTexture("color", color.Unwrap(),
+                              {.width = extent,
+                               .height = extent,
+                               .usage = colorUsage,
+                               .format = format,
+                               .initialState = ResourceState::ColorAttachment,
+                               .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                               .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                               .outputKind = fg::FrameOutputKind::Offscreen,
+                               .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+    const auto destination =
+        builder.ImportBuffer("readback", readback,
+                             {.sizeBytes = pitch * extent,
+                              .usage = BufferUsage::TransferDst,
+                              .memoryUsage = MemoryUsage::GpuToCpu,
+                              .initialState = ResourceState::CopyDst,
+                              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                              .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+
+    const auto setupGraph = [&]() -> duct::Result<void> {
+        DUCT_TRY(builder.BeginPass("upload_prefix", fg::PassType::Copy,
+                                   [&](fg::ExecuteContext& context) {
+                                       return context.commandList.CopyBufferRegion(
+                                           upload, stagingOffset, storage, viewOffset, stride);
+                                   }));
+        DUCT_TRY(builder.Read(source, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                              fg::FrameQueueIntent::Graphics));
+        DUCT_TRY(builder.Write(table, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                               fg::FrameQueueIntent::Graphics));
+        DUCT_TRY(builder.BeginPass("write_second_record", fg::PassType::Compute,
+                                   [&](fg::ExecuteContext& context) -> duct::Result<void> {
+                                       auto& cmd = context.commandList;
+                                       DUCT_TRY(cmd.SetComputePipeline(kernel.Unwrap()));
+                                       DUCT_TRY(
+                                           cmd.SetComputeBindGroup(0, computeBuffer.Unwrap().layout,
+                                                                   computeBuffer.Unwrap().group));
+                                       return cmd.Dispatch(1, 1, 1);
+                                   }));
+        DUCT_TRY(builder.ReadWriteStorage(table));
+        DUCT_TRY(
+            builder.BeginPass("draw_structured_records", fg::PassType::Graphics,
+                              [&](fg::ExecuteContext& context) -> duct::Result<void> {
+                                  auto& cmd = context.commandList;
+                                  DUCT_TRY(cmd.BeginRendering(rendering));
+                                  DUCT_TRY(cmd.SetPipeline(graphics.Unwrap()));
+                                  DUCT_TRY(cmd.SetViewport({.width = extent, .height = extent}));
+                                  DUCT_TRY(cmd.SetScissor({.width = extent, .height = extent}));
+                                  DUCT_TRY(cmd.SetBindGroup(0, pixelBuffer.Unwrap().layout,
+                                                            pixelBuffer.Unwrap().group));
+                                  DUCT_TRY(cmd.Draw(3));
+                                  return cmd.EndRendering();
+                              }));
+        DUCT_TRY(builder.Read(table, ResourceState::ShaderRead,
+                              fg::FrameAccessStage::FragmentShader,
+                              fg::FrameQueueIntent::Graphics));
+        DUCT_TRY(builder.SetColorAttachment(target, LoadOp::Clear, StoreOp::Store));
+        DUCT_TRY(builder.BeginPass("read_pixels", fg::PassType::Copy,
+                                   [&](fg::ExecuteContext& context) {
+                                       return context.commandList.CopyTextureToBuffer(
+                                           color.Unwrap(), readback,
+                                           static_cast<std::uint32_t>(pitch));
+                                   },
+                                   {.hasSideEffects = true}));
+        DUCT_TRY(builder.Read(target, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                              fg::FrameQueueIntent::Graphics));
+        return builder.Write(destination, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                             fg::FrameQueueIntent::Graphics);
+    };
+    auto setup = setupGraph();
+    ASSERT_TRUE(setup.IsOk()) << setup.GetError().Message();
+    auto compiled = graph.Compile();
+    ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
+    auto plan = graph.GetCompilePlan();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+    EXPECT_TRUE(std::ranges::any_of(plan.Unwrap().get().barriers, [table](const auto& barrier) {
+        return barrier.resource == table && barrier.srcState == ResourceState::ShaderWrite &&
+               barrier.dstState == ResourceState::ShaderRead &&
+               barrier.dstShaderReadStages == ShaderStageMask::Fragment;
+    }));
+    auto executed = graph.Execute(*device_, *commands, {});
+    ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
+
+    auto info = device_->GetPresentationTargetInfo(target_);
+    ASSERT_TRUE(info.IsOk()) << info.GetError().Message();
+    RenderingInfo present;
+    present.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::PresentationTarget,
+                                      .presentationTarget = target_};
+    present.colorAttachment.format = info.Unwrap().colorFormat;
+    present.colorAttachment.finalState = ResourceState::Present;
+    present.renderWidth = info.Unwrap().width;
+    present.renderHeight = info.Unwrap().height;
+    ASSERT_TRUE(commands->BeginRendering(present).IsOk());
+    ASSERT_TRUE(commands->EndRendering().IsOk());
+    ASSERT_TRUE(commands->End().IsOk());
+    auto submitted = device_->SubmitAndPresent(std::move(*batch_), *commands);
+    batch_.reset();
+    ASSERT_TRUE(submitted.IsOk()) << submitted.GetError().Message();
+    const auto* tracked = std::get_if<SubmittedPresentationBatch>(&submitted.Unwrap());
+    ASSERT_NE(tracked, nullptr);
+    auto retired = gpu.Unwrap().RetireBuffer(
+        storage, {.progress = tracked->Progress(), .frameSerial = frameResource.frameSerial});
+    ASSERT_TRUE(retired.IsOk()) << retired.GetError().Message();
+    auto completed = device_->WaitForFrameCompletion(frameResource);
+    ASSERT_TRUE(completed.IsOk()) << completed.GetError().Message();
+    gpu.Unwrap().CollectRetired();
+    ASSERT_TRUE(device_->GetBufferInfo(storage).IsErr());
+    std::erase(buffers_, storage);
+
+    std::vector<std::byte> pixels(pitch * extent);
+    auto read = device_->ReadBuffer(readback, 0, pixels);
+    ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
+    for (std::uint32_t x = 0; x < extent; ++x) {
+        const auto& expected = x < extent / 2 ? prefix : result;
+        for (std::size_t c = 0; c < expected.size(); ++c) {
+            EXPECT_EQ(std::to_integer<std::uint32_t>(pixels[(extent / 2) * pitch + x * 4 + c]),
+                      expected[c])
+                << "pixel x=" << x << ", channel=" << c;
+        }
+    }
+}
 
 TEST_F(RhiResourceContract, ComputeStorageWritesCopyAndReadBackThroughFrameGraph) {
     namespace fg = duct::frame_graph;

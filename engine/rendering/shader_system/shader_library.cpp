@@ -87,6 +87,9 @@ namespace {
     if (text == "storage_buffer") {
         return Result<rhi::BindingType>::Ok(rhi::BindingType::StorageBuffer);
     }
+    if (text == "read_only_storage_buffer") {
+        return Result<rhi::BindingType>::Ok(rhi::BindingType::ReadOnlyStorageBuffer);
+    }
     if (text == "uniform") {
         return Result<rhi::BindingType>::Ok(rhi::BindingType::UniformBuffer);
     }

@@ -15,6 +15,7 @@ namespace duct::rhi::vulkan {
 [[nodiscard]] auto ToVkDescriptorType(BindingType type) noexcept -> VkDescriptorType {
     switch (type) {
     case BindingType::StorageBuffer:
+    case BindingType::ReadOnlyStorageBuffer:
         return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     case BindingType::UniformBuffer:
         return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;

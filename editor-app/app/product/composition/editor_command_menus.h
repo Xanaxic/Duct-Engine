@@ -21,7 +21,9 @@ enum class CommandMenuSlot {
     StatsOverlay,
     ImportAsset,
     RenameEntity,
-    Paste
+    Paste,
+    PlacePointLight,
+    PlaceSpotLight
 };
 
 // Row id of a surface-owned slot; independent of the display label.
@@ -33,6 +35,10 @@ enum class CommandMenuSlot {
         return "edit.rename_entity";
     case CommandMenuSlot::Paste:
         return "edit.paste";
+    case CommandMenuSlot::PlacePointLight:
+        return "create.light.place_point";
+    case CommandMenuSlot::PlaceSpotLight:
+        return "create.light.place_spot";
     case CommandMenuSlot::Panels:
         return "window.panels";
     case CommandMenuSlot::Utilities:
@@ -55,6 +61,11 @@ struct CommandMenuDescription {
     bool reserved = false;
     std::span<const CommandMenuDescription> children{};
     CommandMenuSlot slot = CommandMenuSlot::None;
+    CommandMenuSlot viewportSlot = CommandMenuSlot::None;
+
+    [[nodiscard]] constexpr auto Slot(bool viewport) const noexcept -> CommandMenuSlot {
+        return viewport && viewportSlot != CommandMenuSlot::None ? viewportSlot : slot;
+    }
 };
 
 extern const std::span<const CommandMenuDescription> kMainCommandMenus;
@@ -80,7 +91,7 @@ struct CommandMenuTree {
 [[nodiscard]] auto BuildCommandMenu(std::span<const CommandMenuDescription> descriptions,
                                     const editor_framework::CommandRegistry& commands,
                                     const editor_framework::BindingRegistry& bindings,
-                                    const editor_framework::CommandInvokeContext& context)
-    -> Result<CommandMenuTree>;
+                                    const editor_framework::CommandInvokeContext& context,
+                                    bool viewport = false) -> Result<CommandMenuTree>;
 
 } // namespace duct::editor

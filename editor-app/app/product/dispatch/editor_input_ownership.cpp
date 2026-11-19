@@ -13,12 +13,12 @@ auto IsSceneSelectionAction(std::string_view action) noexcept -> bool {
 }
 
 auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler {
-    if (action == kReleaseGameInputAction || action == kStopPlaySessionAction ||
-        action == kStartPlaySessionAction || action == kStartSimulateSessionAction)
+    if (action == kReleaseGameInputAction || action == kStartPlaySessionAction ||
+        action == kStartSimulateSessionAction)
         return ActionHandler::PlayInput;
     if (action == editor_framework::kImportAssetAction)
         return ActionHandler::AssetBrowser;
-    if (action == "duct.action.interaction.cancel")
+    if (action == editor_framework::kCancelInteractionAction)
         return ActionHandler::Cancel;
     if (action == "duct.action.folder.create" || action == editor_framework::kRenameAction ||
         action == "duct.action.folder.open" || action == "duct.action.folder.parent")

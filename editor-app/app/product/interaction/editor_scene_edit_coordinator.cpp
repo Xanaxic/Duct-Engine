@@ -726,6 +726,29 @@ auto SceneEditCoordinator::CreateDirectionalLight(math::float3 position) -> Resu
     return Instantiate({.command = std::move(command), .selection = {id}});
 }
 
+auto SceneEditCoordinator::CreateLocalLight(editor_documents::LocalLightKind kind,
+                                            math::float3 position, math::float3 axis)
+    -> Result<void> {
+    if (!CanEditScene())
+        return Result<void>::Ok();
+    scene::Transform transform{.position = position};
+    if (kind == editor_documents::LocalLightKind::Spot) {
+        // The placement normal is already unit length. Near vertical, use world +Z for roll.
+        auto right = math::Cross(math::float3{0, 1, 0}, axis);
+        if (math::LengthSquared(right) <= math::kEpsilon * math::kEpsilon)
+            right = math::Cross(math::float3{0, 0, 1}, axis);
+        right /= math::Length(right);
+        const auto up = math::Cross(axis, right);
+        transform.rotation =
+            math::Quat::FromMat3(
+                {{{right.x, right.y, right.z}, {up.x, up.y, up.z}, {axis.x, axis.y, axis.z}}})
+                .Normalized();
+    }
+    auto command = std::make_unique<editor_documents::CreateLocalLightCommand>(kind, transform);
+    const auto id = command->EntityId();
+    return Instantiate({.command = std::move(command), .selection = {id}});
+}
+
 auto SceneEditCoordinator::CreateReflectionProbe() -> Result<void> {
     if (!CanEditScene())
         return Result<void>::Ok();

@@ -24,38 +24,48 @@ namespace duct::render_overlays {
 #pragma warning(push)
 #pragma warning(disable : 4324) // math::float4 gives outline data 16-byte alignment.
 #endif
-struct BoxOutline {
+struct WorldLineBox {
     math::float4 visibleColor;
     math::float4 occludedColor;
     math::AABB bounds;
+    float lineWidthPixels = 1.0F;
+};
+
+struct WorldLineSegment {
+    math::float4 visibleColor;
+    math::float4 occludedColor;
+    math::float3 start;
+    math::float3 end;
     float lineWidthPixels = 1.0F;
 };
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
 
-struct BoxOutlineViewConfig {
+struct WorldLineViewConfig {
     render::OutputId outputId;
-    std::vector<BoxOutline> boxes;
+    std::vector<WorldLineBox> boxes;
+    std::vector<WorldLineSegment> segments;
 };
 
-// Display-referred wire boxes with distinct visible/occluded colors and read-only scene depth.
+// Display-referred world lines with distinct visible/occluded colors and read-only scene depth.
+// A box contributes twelve segments using the same shader and depth passes.
 // SetConfigs replaces the entire per-output set; omitted outputs draw nothing.
-class BoxOutlinePass final : public render::OverlayPass {
+class WorldLinePass final : public render::OverlayPass {
   public:
     [[nodiscard]] static auto Create(rhi::Device& device, const shader::Library& shaders)
-        -> Result<std::shared_ptr<BoxOutlinePass>>;
-    ~BoxOutlinePass() override;
-    BoxOutlinePass(const BoxOutlinePass&) = delete;
-    auto operator=(const BoxOutlinePass&) -> BoxOutlinePass& = delete;
+        -> Result<std::shared_ptr<WorldLinePass>>;
+    ~WorldLinePass() override;
+    WorldLinePass(const WorldLinePass&) = delete;
+    auto operator=(const WorldLinePass&) -> WorldLinePass& = delete;
 
-    [[nodiscard]] auto SetConfigs(std::span<const BoxOutlineViewConfig> configs) -> Result<void>;
+    [[nodiscard]] auto SetConfigs(std::span<const WorldLineViewConfig> configs) -> Result<void>;
     [[nodiscard]] auto Build(render::OverlayFrameContext& context, render::OverlayPhase phase)
         -> Result<void> override;
     void Shutdown() noexcept;
 
   private:
-    BoxOutlinePass() = default;
+    WorldLinePass() = default;
     [[nodiscard]] auto Initialize(rhi::Device& device, const shader::Library& shaders)
         -> Result<void>;
     [[nodiscard]] auto EnsurePipeline(rhi::Format color, rhi::Format depth) -> Result<void>;
@@ -69,7 +79,7 @@ class BoxOutlinePass final : public render::OverlayPass {
     rhi::PipelineHandle occludedPipeline_{};
     rhi::Format colorFormat_ = rhi::Format::Undefined;
     rhi::Format depthFormat_ = rhi::Format::Undefined;
-    std::unordered_map<std::string, std::vector<BoxOutline>> configs_;
+    std::unordered_map<std::string, WorldLineViewConfig> configs_;
 };
 
 } // namespace duct::render_overlays

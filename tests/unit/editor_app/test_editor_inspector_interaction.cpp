@@ -6,10 +6,14 @@
 
 #include "editor-app/app/product/editor_asset_references.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/io/atomic_file.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/scene_renderer/render_lighting.h"
+#include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
@@ -30,6 +34,7 @@
 #include "engine/ui/ui_runtime/ui_draw_context.h"
 #include "engine/ui/ui_runtime/ui_scale_environment.h"
 #include "engine/ui/ui_theme/ui_theme.h"
+#include "tests/shared/temp_dir.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include <gtest/gtest.h>
@@ -893,6 +898,29 @@ TEST_F(InspectorInteractionFixture, CancellingColorPreviewRestoresOriginalWithou
     EXPECT_FALSE(coordinator_.HasActiveInteraction());
 }
 
+TEST_F(InspectorInteractionFixture, LocalLightColorCancelRestoresHdrPreviewWithoutUndo) {
+    ASSERT_TRUE(world_->AddComponent<scene::SpotLight>(entity_).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto key = FindInspectorKey(projection_->Model(), "Color");
+    ASSERT_TRUE(key.IsValid());
+    const auto* light = world_->TryGetComponent<scene::SpotLight>(entity_);
+    ASSERT_NE(light, nullptr);
+    const inspector::OwnerObservation owner{
+        .paneDrawn = true, .observedKey = key, .ownsEditFocus = true};
+    const math::float3 preview{2, 0.5F, 4};
+    const std::array edits{
+        inspector::Intent{inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Begin}},
+        inspector::Intent{
+            inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Update, preview}}};
+    ASSERT_TRUE(Dispatch(edits, owner).IsOk());
+    EXPECT_EQ(light->color, preview);
+    const std::array cancel{inspector::Intent{
+        inspector::EditPropertyIntent{key, inspector::PropertyEditPhase::Cancel}}};
+    ASSERT_TRUE(Dispatch(cancel, owner).IsOk());
+    EXPECT_EQ(light->color, (math::float3{1, 1, 1}));
+    EXPECT_FALSE(editContext_.commandStack.CanUndo());
+}
+
 TEST_F(InspectorInteractionFixture, RotationWritesQuaternionAndUndoesThroughThePropertyOwner) {
     const auto key = FindInspectorKey(projection_->Model(), "Rotation");
     ASSERT_TRUE(key.IsValid());
@@ -1689,6 +1717,130 @@ TEST_F(InspectorInteractionFixture, FiniteVectorAxisCanChangeWithoutReplacingDam
 }
 
 enum class NonfiniteProperty { Position, Rotation, Color };
+
+class SpotAngleRepairTest : public InspectorInteractionFixture,
+                            public ::testing::WithParamInterface<bool> {};
+
+TEST_P(SpotAngleRepairTest, DiskValuesStayInvalidUntilBothFieldsAreRepairedAndUndoRestoresWarning) {
+    const auto radians = [](float degrees) { return math::DegreesToRadians(degrees); };
+    const float invalidOuter =
+        GetParam() ? std::numeric_limits<float>::quiet_NaN() : radians(-1.0F);
+    ecs::World source;
+    scene::World author(source);
+    auto written = author.CreateEntityWithId(id_);
+    ASSERT_TRUE(written.IsOk());
+    ASSERT_TRUE(source
+                    .AddComponent<scene::SpotLight>(
+                        written.Unwrap(), scene::SpotLight{.intensity = 2.0F,
+                                                           .innerHalfAngle = radians(100.0F),
+                                                           .outerHalfAngle = invalidOuter})
+                    .IsOk());
+    auto bytes = serializer_->Save(author);
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    auto temp = tests::TempDir::Create("spot-angle-repair");
+    ASSERT_TRUE(temp.IsOk());
+    const auto path = temp.Unwrap().Path() / "BadSpot.ductscene";
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(path, bytes.Unwrap()).IsOk());
+    auto read = ReadBinaryFile(path, kMaxSceneFileBytes);
+    ASSERT_TRUE(read.IsOk());
+    ASSERT_TRUE(sceneWorld_->DestroyEntity(entity_).IsOk());
+    auto loaded = serializer_->LoadForEditing(*sceneWorld_, read.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    entity_ = sceneWorld_->FindBySceneId(id_).value();
+    ASSERT_TRUE(coordinator_.RequestSelection({.targets = {id_}}).IsOk());
+    const auto* light = world_->TryGetComponent<scene::SpotLight>(entity_);
+    ASSERT_NE(light, nullptr);
+    EXPECT_FLOAT_EQ(light->innerHalfAngle, radians(100.0F));
+    const auto checkBadOuter = [&] {
+        if (GetParam())
+            EXPECT_TRUE(std::isnan(light->outerHalfAngle));
+        else
+            EXPECT_FLOAT_EQ(light->outerHalfAngle, invalidOuter);
+    };
+    checkBadOuter();
+    scene_renderer::RenderLightingSystem lighting(*world_);
+    const auto check = [&](bool valid) {
+        ASSERT_TRUE(Reproject().IsOk());
+        const auto sections = projection_->Model().sections;
+        const auto spot =
+            std::ranges::find(sections, "Spot Light", &inspector::SectionModel::title);
+        ASSERT_NE(spot, sections.end());
+        EXPECT_EQ(spot->rows.size(), valid ? 6U : 7U);
+        if (!valid) {
+            const auto* warning = std::get_if<inspector::TextRowModel>(&spot->rows.back());
+            ASSERT_NE(warning, nullptr);
+            EXPECT_TRUE(warning->warning);
+            EXPECT_TRUE(warning->fullWidth);
+            EXPECT_EQ(warning->value, "Light not rendered. Check Intensity, Range and angles.");
+        }
+        lighting.OnUpdate();
+        const auto data = world_->GetSingleton<scene_renderer::RenderLightingData>();
+        ASSERT_TRUE(data.IsOk());
+        const auto& lights = data.Unwrap().get().localLights;
+        EXPECT_EQ(lights ? lights->size() : 0U, valid ? 1U : 0U);
+    };
+    check(false);
+
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorDrawSupport support;
+    ASSERT_TRUE(support.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const auto edit = [&](std::string_view label, std::string_view value) {
+        const auto draw = [&]() -> Result<void> {
+            coordinator_.BeginFrame();
+            DUCT_TRY(Reproject());
+            const auto sections = projection_->Model().sections;
+            const auto spot =
+                std::ranges::find(sections, "Spot Light", &inspector::SectionModel::title);
+            std::vector<inspector::RowModel> rows;
+            for (const auto& row : spot->rows) {
+                if (std::visit([&](const auto& field) { return field.label == label; }, row) ||
+                    (std::holds_alternative<inspector::TextRowModel>(row) &&
+                     std::get<inspector::TextRowModel>(row).warning))
+                    rows.push_back(row);
+            }
+            const std::array group{inspector::SectionModel{
+                .key = spot->key, .title = spot->title, .bodySurfaceHeight = 80, .rows = rows}};
+            const inspector::Model model{.identity = projection_->Model().identity,
+                                         .sections = group};
+            support.inputGeneration = coordinator_.InspectorInputGeneration();
+            DUCT_TRY_ASSIGN(auto result, DrawInspectorModel(runtime, support, model));
+            DUCT_TRY(Dispatch(result.intents, result.owner));
+            return coordinator_.EndFrame();
+        };
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueMousePosition(155, 134);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueuePrimaryMouseButton(true);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueuePrimaryMouseButton(false);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueText(value);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueKey(ImGuiKey_Enter, true);
+        ASSERT_TRUE(draw().IsOk());
+        dgui::test::QueueKey(ImGuiKey_Enter, false);
+        ASSERT_TRUE(draw().IsOk());
+    };
+    edit("Inner Half Angle", "20");
+    EXPECT_FLOAT_EQ(light->innerHalfAngle, radians(20.0F));
+    checkBadOuter();
+    check(false);
+    edit("Outer Half Angle", "30");
+    EXPECT_FLOAT_EQ(light->outerHalfAngle, radians(30.0F));
+    check(true);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 2U);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_FLOAT_EQ(light->innerHalfAngle, radians(20.0F));
+    checkBadOuter();
+    check(false);
+}
+
+INSTANTIATE_TEST_SUITE_P(InvalidPairs, SpotAngleRepairTest, ::testing::Bool(),
+                         [](const auto& info) {
+                             return info.param ? "NaNOuter" : "OutOfDomainOnBothSides";
+                         });
+
 class InspectorNonfiniteTest : public InspectorInteractionFixture,
                                public ::testing::WithParamInterface<NonfiniteProperty> {};
 

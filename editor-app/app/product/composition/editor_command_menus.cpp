@@ -80,8 +80,12 @@ constexpr Description kMeshes[]{
 };
 constexpr Description kLights[]{
     {"Directional", "duct.command.create.light.directional"},
-    {"Point", "duct.command.create.light.point", true},
-    {"Spot", "duct.command.create.light.spot", true},
+    {.label = "Point",
+     .stableName = "duct.command.create.light.point",
+     .viewportSlot = CommandMenuSlot::PlacePointLight},
+    {.label = "Spot",
+     .stableName = "duct.command.create.light.spot",
+     .viewportSlot = CommandMenuSlot::PlaceSpotLight},
 };
 constexpr Description kEnvironment[]{
     {"Sky", "duct.command.create.environment.sky", true},
@@ -305,9 +309,9 @@ constexpr Description kViewportEmpty[]{
     kCreateGroup, kSeparator, kViewportPaste, kSelectAll, kUnhideAll, kSeparator, kFrameAll,
 };
 constexpr Description kViewportSelected[]{
-    kCut,        kCopy,        kViewportPaste, kDuplicate, kRename, kSeparator, kTransformGroup,
-    kAlignGroup, kParentGroup, kPivotGroup,    kSeparator, kHide,   kIsolate,   kFrameSelected,
-    kSeparator,  kDelete,
+    kCreateGroup, kSeparator,      kCut,        kCopy,        kViewportPaste, kDuplicate, kRename,
+    kSeparator,   kTransformGroup, kAlignGroup, kParentGroup, kPivotGroup,    kSeparator, kHide,
+    kIsolate,     kFrameSelected,  kSeparator,  kDelete,
 };
 constexpr Description kHierarchyRow[]{
     kCreateChildGroup, kSeparator, kCut,  kCopy, kPaste,         kDuplicate, kRename, kSeparator,
@@ -344,39 +348,39 @@ auto AppendMenuEntries(std::span<const Description> source,
                        std::vector<editor_widgets::CommandMenuItem>& destination,
                        CommandMenuTree& tree, const editor_framework::CommandRegistry& commands,
                        const editor_framework::BindingRegistry& bindings,
-                       const editor_framework::CommandInvokeContext& context) -> Result<void> {
+                       const editor_framework::CommandInvokeContext& context, bool viewport)
+    -> Result<void> {
     destination.reserve(source.size());
     for (const auto& entry : source) {
+        const auto slot = entry.Slot(viewport);
         editor_widgets::CommandMenuItem item{
             .id = entry.stableName.empty() ? entry.label : entry.stableName,
             .label = entry.label,
         };
-        if (entry.slot != CommandMenuSlot::None) {
-            item.id = CommandMenuSlotId(entry.slot);
+        if (slot != CommandMenuSlot::None) {
+            item.id = CommandMenuSlotId(slot);
+            if (item.id.empty())
+                return Result<void>::Err(ErrorCode::InvalidData, "Unknown command menu slot",
+                                         ErrorSubsystem::Editor);
         }
         if (entry.label.empty()) {
             item.kind = editor_widgets::CommandMenuItemKind::Separator;
-        } else if (entry.slot != CommandMenuSlot::None) {
-            item.kind = entry.slot == CommandMenuSlot::ResetWorkspace ||
-                                entry.slot == CommandMenuSlot::ImportAsset ||
-                                entry.slot == CommandMenuSlot::RenameEntity ||
-                                entry.slot == CommandMenuSlot::Paste ||
-                                entry.slot == CommandMenuSlot::Profiler ||
-                                entry.slot == CommandMenuSlot::StatsOverlay
-                            ? editor_widgets::CommandMenuItemKind::Command
-                            : editor_widgets::CommandMenuItemKind::Group;
+        } else if (slot != CommandMenuSlot::None) {
+            item.kind = slot == CommandMenuSlot::Panels || slot == CommandMenuSlot::Utilities
+                            ? editor_widgets::CommandMenuItemKind::Group
+                            : editor_widgets::CommandMenuItemKind::Command;
         } else if (entry.stableName.empty()) {
             item.kind = editor_widgets::CommandMenuItemKind::Group;
             item.disabled = entry.children.empty();
         }
-        if (entry.slot != CommandMenuSlot::None) {
+        if (slot != CommandMenuSlot::None) {
             // The product surface fills availability and children for its slots.
             item.disabled = true;
-            if (entry.slot == CommandMenuSlot::ImportAsset) {
+            if (slot == CommandMenuSlot::ImportAsset) {
                 item.disabledReason = "Open a Content folder in the Asset Browser";
                 DUCT_TRY(
                     SetMenuShortcut(item, tree, bindings, editor_framework::kImportAssetAction));
-            } else if (entry.slot == CommandMenuSlot::RenameEntity) {
+            } else if (slot == CommandMenuSlot::RenameEntity) {
                 item.disabledReason = "Select one object";
                 DUCT_TRY(SetMenuShortcut(item, tree, bindings, editor_framework::kRenameAction));
             }
@@ -401,8 +405,8 @@ auto AppendMenuEntries(std::span<const Description> source,
         if (!entry.children.empty()) {
             tree.childLevels.emplace_back();
             auto& children = tree.childLevels.back();
-            DUCT_TRY(
-                AppendMenuEntries(entry.children, children, tree, commands, bindings, context));
+            DUCT_TRY(AppendMenuEntries(entry.children, children, tree, commands, bindings, context,
+                                       viewport));
             item.children = children;
         }
         destination.push_back(item);
@@ -422,10 +426,11 @@ const Description& kHierarchyEmptyMenu = kHierarchyEmptyDescription;
 auto BuildCommandMenu(std::span<const CommandMenuDescription> descriptions,
                       const editor_framework::CommandRegistry& commands,
                       const editor_framework::BindingRegistry& bindings,
-                      const editor_framework::CommandInvokeContext& context)
+                      const editor_framework::CommandInvokeContext& context, bool viewport)
     -> Result<CommandMenuTree> {
     CommandMenuTree tree;
-    DUCT_TRY(AppendMenuEntries(descriptions, tree.items, tree, commands, bindings, context));
+    DUCT_TRY(
+        AppendMenuEntries(descriptions, tree.items, tree, commands, bindings, context, viewport));
     return Result<CommandMenuTree>::Ok(std::move(tree));
 }
 

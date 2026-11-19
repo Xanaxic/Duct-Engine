@@ -104,6 +104,46 @@ auto CreateDirectionalLightCommand::Label() const -> std::string_view {
     return "Create Directional Light";
 }
 
+CreateLocalLightCommand::CreateLocalLightCommand(LocalLightKind kind, scene::Transform transform)
+    : entityId_(core::GenerateSceneEntityIdV4()), kind_(kind), transform_(transform) {}
+
+auto CreateLocalLightCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "CreateLocalLightCommand"));
+    const bool spot = kind_ == LocalLightKind::Spot;
+    if (initialName_.empty()) {
+        std::unordered_set<std::string> names;
+        world->GetWorld().ForEachEntityWith<const scene::Name>(
+            [&](auto, const auto& name) { names.insert(name.value); });
+        initialName_ = detail::ClaimUniqueSceneName(spot ? "Spot Light" : "Point Light", names);
+    }
+    DUCT_TRY_ASSIGN(auto entity, world->CreateEntityWithId(entityId_));
+    const auto initialize = [&]() -> Result<void> {
+        DUCT_TRY(world->SetName(entity, initialName_));
+        DUCT_TRY(world->SetTransform(entity, transform_));
+        if (spot) {
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto light,
+                            world->GetWorld().AddComponent<scene::SpotLight>(
+                                entity, scene::SpotLight{.intensity = kDefaultLocalLightCandela}));
+        } else {
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto light,
+                            world->GetWorld().AddComponent<scene::PointLight>(
+                                entity, scene::PointLight{.intensity = kDefaultLocalLightCandela}));
+        }
+        return Result<void>::Ok();
+    };
+    if (auto result = initialize(); result.IsErr())
+        return detail::RollbackCreatedEntity(*world, entity, std::move(result).TakeError());
+    return Result<void>::Ok();
+}
+
+auto CreateLocalLightCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
+    return detail::RevertCreatedEntity(ctx, entityId_, "CreateLocalLightCommand");
+}
+
+auto CreateLocalLightCommand::Label() const -> std::string_view {
+    return kind_ == LocalLightKind::Spot ? "Create Spot Light" : "Create Point Light";
+}
+
 CreateReflectionProbeCommand::CreateReflectionProbeCommand()
     : entityId_(core::GenerateSceneEntityIdV4()) {
     transform_.scale = {10, 10, 10};

@@ -51,6 +51,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     switch (kind) {
     case ShaderResourceKind::StorageBuffer:
         return Result<BindingType>::Ok(BindingType::StorageBuffer);
+    case ShaderResourceKind::ReadOnlyStorageBuffer:
+        return Result<BindingType>::Ok(BindingType::ReadOnlyStorageBuffer);
     case ShaderResourceKind::ConstantBuffer:
         return Result<BindingType>::Ok(BindingType::UniformBuffer);
     case ShaderResourceKind::TextureSrv:
@@ -66,6 +68,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     switch (kind) {
     case ShaderResourceKind::StorageBuffer:
         return "storage-buffer";
+    case ShaderResourceKind::ReadOnlyStorageBuffer:
+        return "read-only-storage-buffer";
     case ShaderResourceKind::ConstantBuffer:
         return "constant-buffer";
     case ShaderResourceKind::TextureSrv:
@@ -111,6 +115,7 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     case ShaderResourceKind::ConstantBuffer:
         return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Cbv);
     case ShaderResourceKind::TextureSrv:
+    case ShaderResourceKind::ReadOnlyStorageBuffer:
         return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Srv);
     case ShaderResourceKind::Sampler:
         return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Sampler);
@@ -297,6 +302,9 @@ auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignatu
             switch (entry.type) {
             case BindingType::StorageBuffer:
                 AppendTable(plan, RootDescriptorTableKind::Uav, groupIndex, entry);
+                break;
+            case BindingType::ReadOnlyStorageBuffer:
+                AppendTable(plan, RootDescriptorTableKind::Srv, groupIndex, entry);
                 break;
             case BindingType::UniformBuffer:
                 AppendTable(plan, RootDescriptorTableKind::Cbv, groupIndex, entry);

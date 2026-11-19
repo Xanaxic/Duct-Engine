@@ -140,6 +140,7 @@ struct ProductUiState {
     ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
     SceneControlsUiState sceneControls{};
     std::optional<math::float3> viewportPastePosition{};
+    std::optional<ViewportLightPlacement> viewportLightPlacement{};
     HierarchyUiState hierarchy{};
     InspectorUiState inspector{};
     AssetBrowserProductState assetBrowser{};
@@ -1805,8 +1806,12 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             .renameEntity = menuModel.renameEntity,
             .paste = desc.domain->SceneEdit().PasteAvailability(),
             .pastePosition = next.sceneUnits->viewportContextMenuAt
-                                 ? next.sceneUnits->viewportPastePosition
+                                 ? next.sceneUnits->viewportContextSelection.pastePosition
                                  : impl_->state.viewportPastePosition,
+            .placeLocalLight = desc.domain->LocalLightPlacementAvailability(
+                next.sceneUnits->viewportContextMenuAt
+                    ? next.sceneUnits->viewportContextSelection.lightPlacement
+                    : impl_->state.viewportLightPlacement),
         };
         DUCT_TRY(DrawSceneContextMenus(desc, canvas, contextMenuModel, impl_->state, next,
                                        layoutScale, productInteractionEnabled));
@@ -1950,7 +1955,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             impl_->profilerModel.TogglePause();
     }
     if (pending.sceneUnits && pending.sceneUnits->viewportContextMenuAt) {
-        next.viewportPastePosition = pending.sceneUnits->viewportPastePosition;
+        next.viewportPastePosition = pending.sceneUnits->viewportContextSelection.pastePosition;
+        next.viewportLightPlacement = pending.sceneUnits->viewportContextSelection.lightPlacement;
     }
     if (next.hierarchy.nameEdit) {
         next.hierarchy.nameEdit->focusRequested = false;
@@ -2184,6 +2190,8 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
             }
             DUCT_TRY(paste->worldPosition ? desc.domain->SceneEdit().Paste(*paste->worldPosition)
                                           : desc.domain->SceneEdit().Paste());
+        } else if (const auto* light = std::get_if<PlaceLocalLightIntent>(&intent)) {
+            DUCT_TRY(desc.domain->PlaceLocalLight(light->kind, next.viewportLightPlacement));
         }
     }
 

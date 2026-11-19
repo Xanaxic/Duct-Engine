@@ -452,6 +452,25 @@ void PipelineInstance::DestroyOwners() noexcept {
     reflectionProbePreviews_.reset();
     irradianceProbePreviews_.reset();
     sky_.reset();
+    if (device_.rhiDevice && !device_.rhiDevice->IsDeviceLost()) {
+        for (auto& [id, view] : views_) {
+            if (view->lightSlots.empty())
+                continue;
+            auto token = device_.rhiDevice->IssueCompletedRetirementToken(
+                rhi::GpuQueueClass::Graphics, "local_light_shutdown");
+            if (token.IsErr())
+                Fatal("ForwardRenderPipeline", token.GetError().Message());
+            for (auto& slot : view->lightSlots) {
+                auto retired =
+                    LightClusterProgram::Retire(*device_.gpuRuntime, slot, token.Unwrap());
+                if (retired.IsErr())
+                    Fatal("ForwardRenderPipeline", retired.GetError().Message());
+            }
+        }
+        lightClusters_.Destroy(*device_.rhiDevice);
+    }
+    for (auto& geometry : clusteredGeometry_)
+        geometry.reset();
     geometry_.reset();
     localGeometry_.reset();
     localShaderLibrary_.reset();
@@ -481,33 +500,45 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
     return begin;
 }
 
-auto PipelineInstance::EnsureLocalGeometry() -> Result<void> {
-    if (localGeometry_)
-        return Result<void>::Ok();
+auto PipelineInstance::EnsureGeometry(bool localReflections, bool clustered)
+    -> Result<GeometryPass*> {
+    auto& geometry = clustered ? clusteredGeometry_[localReflections]
+                               : (localReflections ? localGeometry_ : geometry_);
+    if (geometry)
+        return Result<GeometryPass*>::Ok(geometry.get());
     const auto backend = device_.rhiDevice->GetBackend();
     DUCT_TRY_ASSIGN(auto vertex,
                     localShaderLibrary_->FindVariantStage({.shader = {"scene_renderer.forward"},
                                                            .variant = "standard_pbr",
                                                            .entryPoint = {"main"}},
                                                           shader::Stage::Vertex, backend));
-    DUCT_TRY_ASSIGN(auto fragment,
-                    localShaderLibrary_->FindVariantStage({.shader = {"scene_renderer.forward"},
-                                                           .variant = "local_reflections",
-                                                           .entryPoint = {"main"}},
-                                                          shader::Stage::Fragment, backend));
+    const char* variant = clustered
+                              ? (localReflections ? "local_reflections_clustered" : "clustered")
+                              : "local_reflections";
+    DUCT_TRY_ASSIGN(
+        auto fragment,
+        localShaderLibrary_->FindVariantStage(
+            {.shader = {"scene_renderer.forward"}, .variant = variant, .entryPoint = {"main"}},
+            shader::Stage::Fragment, backend));
     auto reflection = vertex.reflection;
     MergeShaderReflection(reflection, fragment.reflection);
     const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
-    DUCT_TRY(environment_->EnsureLocalLayout(layout));
-    DUCT_TRY_ASSIGN(
-        localGeometry_,
-        GeometryPass::Create(*device_.rhiDevice, vertex, fragment, materialBindings_->FrameLayout(),
-                             materialBindings_->WireframeFrameLayout(),
-                             materialBindings_->MaterialLayout(), environment_->LocalLayout(),
-                             targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat,
-                             layout.pushConstants, *localShaderLibrary_, true));
-    localShaderLibrary_.reset();
-    return Result<void>::Ok();
+    auto frameLayout = materialBindings_->FrameLayout();
+    if (clustered) {
+        DUCT_TRY_ASSIGN(frameLayout, materialBindings_->EnsureClusteredFrameLayout(layout));
+        DUCT_TRY(lightClusters_.Ensure(*device_.rhiDevice, *localShaderLibrary_));
+    }
+    if (localReflections)
+        DUCT_TRY(environment_->EnsureLocalLayout(layout));
+    DUCT_TRY_ASSIGN(geometry,
+                    GeometryPass::Create(
+                        *device_.rhiDevice, vertex, fragment, frameLayout,
+                        materialBindings_->WireframeFrameLayout(),
+                        materialBindings_->MaterialLayout(),
+                        localReflections ? environment_->LocalLayout() : environment_->Layout(),
+                        targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat,
+                        layout.pushConstants, *localShaderLibrary_, localReflections, clustered));
+    return Result<GeometryPass*>::Ok(geometry.get());
 }
 
 auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial) -> Result<void> {
@@ -613,8 +644,6 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         const auto& probes = frame.view.reflectionProbes;
         const bool localReflections =
             probes.count > 0 && std::holds_alternative<ViewLitShading>(settings.shading);
-        if (localReflections)
-            DUCT_TRY(EnsureLocalGeometry());
         view.irradianceProbePreviewCount = 0;
         view.irradianceUniforms = {};
         view.frameBindGroup.Reset();
@@ -691,7 +720,20 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             view.irradianceGeometry = {.texture = distance.get().texture};
             view.irradianceData = view.irradianceEnergy;
         }
-        view.geometry = localReflections ? localGeometry_.get() : geometry_.get();
+        view.lightInput = {};
+        view.activeLights = nullptr;
+        if (shaded &&
+            (settings.indirectLightingView == render::IndirectLightingView::Normal ||
+             settings.indirectLightingView == render::IndirectLightingView::IndirectOff) &&
+            !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+            frame.scene.lighting.localLights) {
+            DUCT_TRY_ASSIGN(view.lightInput,
+                            BuildLightClusterInput(*frame.scene.lighting.localLights, view.camera,
+                                                   frame.view.extent));
+        }
+        const bool clustered = !view.lightInput.prefix.empty();
+        DUCT_TRY_ASSIGN(view.geometry, EnsureGeometry(localReflections, clustered),
+                        "Forward geometry for " + settings.outputId.value);
         if (probes.count > 0) {
             frameDiagnostics_.reflectionProbes.push_back(
                 {settings.outputId, probes.candidateCount, probes.count,
@@ -789,6 +831,14 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                                           view.environment.useImageBasedLighting,
                                                           settings.indirectLightingView));
         uniforms.environmentFlags[2] = settings.captureIrradiance ? 1U : 0U;
+        if (clustered) {
+            uniforms.lightGrid = view.lightInput.uniforms.grid;
+            uniforms.lightExtent = view.lightInput.uniforms.extent;
+            uniforms.lightDepth = view.lightInput.uniforms.depth;
+            const auto& viewMatrix = view.camera.viewMatrix;
+            uniforms.lightViewDepth = {-viewMatrix.m[0][2], -viewMatrix.m[1][2],
+                                       -viewMatrix.m[2][2], -viewMatrix.m[3][2]};
+        }
         view.frameUniforms = uniforms;
         frameDiagnostics_.extraction = frame.scene.extraction;
         frameDiagnostics_.preparedGeometryCount += view.draws.geometry.size();
@@ -872,6 +922,26 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     }
 
     auto& builder = context.frameGraph.GetBuilder();
+    const auto frameResource = *context.frameResource;
+    auto lightTable = frame_graph::kInvalidResourceHandle;
+    if (!view.lightInput.prefix.empty()) {
+        if (view.lightSlots.size() < frameResource.framesInFlight)
+            view.lightSlots.resize(frameResource.framesInFlight);
+        view.activeLights = &view.lightSlots[frameResource.frameSlot];
+        const auto token = view.lastSubmission.value_or(
+            rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()});
+        DUCT_TRY_ASSIGN(lightTable,
+                        lightClusters_.Append(builder, *device_.gpuRuntime, view.lightInput,
+                                              frameResource, *view.activeLights, token,
+                                              view.settings.outputId.value));
+    }
+    const auto readLightTable = [&]() -> Result<void> {
+        if (lightTable == frame_graph::kInvalidResourceHandle)
+            return Result<void>::Ok();
+        return builder.Read(lightTable, rhi::ResourceState::ShaderRead,
+                            frame_graph::FrameAccessStage::FragmentShader,
+                            frame_graph::FrameQueueIntent::Graphics);
+    };
     std::array<frame_graph::ResourceHandle, 3> irradianceAtlases;
     irradianceAtlases.fill(frame_graph::kInvalidResourceHandle);
     if (view.gpuIrradiance) {
@@ -902,7 +972,6 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         }
         return Result<void>::Ok();
     };
-    const auto frameResource = *context.frameResource;
     const render::GraphBindingIdentity graphIdentity{
         .frameSerial = frameSettings_.has_value() ? frameSettings_->serial : render::FrameSerial{},
         .outputId = view.settings.outputId,
@@ -1078,8 +1147,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             }
 
             auto geometryDraw = view.geometry->RecordOpaqueAndAlphaTest(
-                ctx.commandList, view.draws, view.frameBindGroup, preparedEnvironment.bindGroup,
-                view.shadowBindGroup);
+                ctx.commandList, view.draws,
+                view.activeLights ? view.activeLights->sceneBindings : view.frameBindGroup,
+                preparedEnvironment.bindGroup, view.shadowBindGroup);
             if (geometryDraw.IsErr()) {
                 return EndRendering(ctx.commandList, geometryDraw);
             }
@@ -1090,6 +1160,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         return scenePassResult;
     }
     DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
+    DUCT_TRY(readLightTable());
     if (view.shadowsEnabled) {
         for (auto resource : view.shadowMaps) {
             DUCT_TRY(builder.Read(resource, rhi::ResourceState::ShaderRead,
@@ -1249,8 +1320,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 }
 
                 auto transparentDraw = view.geometry->RecordTransparent(
-                    ctx.commandList, view.draws, view.frameBindGroup, preparedEnvironment.bindGroup,
-                    view.shadowBindGroup);
+                    ctx.commandList, view.draws,
+                    view.activeLights ? view.activeLights->sceneBindings : view.frameBindGroup,
+                    preparedEnvironment.bindGroup, view.shadowBindGroup);
                 if (transparentDraw.IsErr()) {
                     return EndRendering(ctx.commandList, transparentDraw);
                 }
@@ -1261,6 +1333,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             return transparentPassResult;
         }
         DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
+        DUCT_TRY(readLightTable());
         if (view.shadowsEnabled) {
             for (auto resource : view.shadowMaps) {
                 DUCT_TRY(builder.Read(resource, rhi::ResourceState::ShaderRead,
@@ -1491,6 +1564,15 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
     activeFrameSerial_.reset();
     for (auto& [id, view] : views_) {
         view->targets.EndFrame(context.submitted);
+        if (!context.submitted && view->activeLights && view->activeLights->allocatedFrame != 0 &&
+            !device_.rhiDevice->IsDeviceLost()) {
+            // This slot was allocated for an unsubmitted frame; it has no commands on the GPU.
+            const rhi::GpuRetirementToken token{
+                .progress = device_.rhiDevice->GetLastSubmittedGpuProgress()};
+            if (token.IsValid())
+                DUCT_TRY(
+                    LightClusterProgram::Retire(*device_.gpuRuntime, *view->activeLights, token));
+        }
     }
     auto retire = RetireUnusedViews();
     ClearFramePublication();
@@ -1645,11 +1727,18 @@ auto PipelineInstance::RetireUnusedViews() -> Result<void> {
         const bool active =
             std::any_of(frameSettings_->views.begin(), frameSettings_->views.end(),
                         [&](const auto& settings) { return settings.outputId.value == it->first; });
-        if (active && !view.targets.HasReplacedTextures()) {
+        const bool retireLights =
+            !view.lightSlots.empty() && (!active || view.lightInput.prefix.empty());
+        if (active && !view.targets.HasReplacedTextures() && !retireLights) {
             ++it;
             continue;
         }
         auto token = view.lastSubmission;
+        if (!token && retireLights) {
+            const auto progress = device_.rhiDevice->GetLastSubmittedGpuProgress();
+            if (progress.IsValid())
+                token = rhi::GpuRetirementToken{.progress = progress};
+        }
         if (!token) {
             DUCT_TRY_ASSIGN(auto completed,
                             device_.rhiDevice->IssueCompletedRetirementToken(
@@ -1657,6 +1746,12 @@ auto PipelineInstance::RetireUnusedViews() -> Result<void> {
             token = completed;
         }
         DUCT_TRY(view.targets.RetireReplacedTextures(*token));
+        if (retireLights) {
+            for (auto& slot : view.lightSlots)
+                DUCT_TRY(LightClusterProgram::Retire(*device_.gpuRuntime, slot, *token));
+            view.lightSlots.clear();
+            view.activeLights = nullptr;
+        }
         if (!active) {
             DUCT_TRY(view.targets.RetireResources(*token));
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
@@ -1762,7 +1857,7 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                         materialBindings_->BindFrame(
                             view->settings.outputId, frameResource, view->frameUniforms,
                             view->irradianceUniforms, view->irradianceEnergy,
-                            view->irradianceGeometry, view->irradianceData));
+                            view->irradianceGeometry, view->irradianceData, view->activeLights));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));
@@ -1978,6 +2073,8 @@ auto PipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameRe
     }
     for (auto* view : activeViews_) {
         view->lastSubmission = token;
+        if (view->activeLights)
+            view->activeLights->allocatedFrame = 0;
     }
     if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
         return Result<void>::Ok();

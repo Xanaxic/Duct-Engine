@@ -680,6 +680,54 @@ TEST_F(DirectionalLightBakeInputs, DirectionalLightAxisRotationPreservesBothStag
     }
 }
 
+TEST(FrozenLightingScene, LocalLightsAreNeitherBakeInputsNorCapturedComponents) {
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    resource::AssetRegistry assets;
+    ecs::World world;
+    scene::World author(world);
+    ASSERT_TRUE(author.InitializeSnapshotCodecs().IsOk());
+    auto sun = author.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(sun).IsOk());
+    const auto sunId = author.GetSceneId(sun).value();
+    const auto captureInputs = [&] {
+        return CaptureLightingBakeInputs(author, assets, resources, "published GI");
+    };
+    const auto original = captureInputs();
+    const auto lamp = author.CreateEntity().Unwrap();
+    const auto lampId = author.GetSceneId(lamp).value();
+    ASSERT_TRUE(
+        world.AddComponent<scene::PointLight>(lamp, scene::PointLight{.intensity = 2.0F}).IsOk());
+    // A local component does not mask a separate baked component on the same entity.
+    ASSERT_TRUE(
+        world.AddComponent<scene::SpotLight>(sun, scene::SpotLight{.intensity = 4.0F}).IsOk());
+    const auto added = captureInputs();
+    EXPECT_EQ(added.irradiance, original.irradiance);
+    EXPECT_EQ(added.reflections, original.reflections);
+    ASSERT_TRUE(author.SetTransform(lamp, {.position = {1, 2, 3}}).IsOk());
+    world.TryGetComponent<scene::SpotLight>(sun)->color = {0.2F, 1, 0.4F};
+    const auto edited = captureInputs();
+    EXPECT_EQ(edited.irradiance, original.irradiance);
+    EXPECT_EQ(edited.reflections, original.reflections);
+
+    auto frozen = FrozenLightingScene::Freeze(author, assets, resources);
+    ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
+    const auto& copy = frozen.Unwrap()->Scene();
+    const auto frozenSun = copy.FindBySceneId(sunId);
+    const auto frozenLamp = copy.FindBySceneId(lampId);
+    ASSERT_TRUE(frozenSun.has_value());
+    ASSERT_TRUE(frozenLamp.has_value());
+    EXPECT_NE(copy.GetWorld().TryGetComponent<scene::DirectionalLight>(*frozenSun), nullptr);
+    EXPECT_EQ(copy.GetWorld().TryGetComponent<scene::SpotLight>(*frozenSun), nullptr);
+    EXPECT_EQ(copy.GetWorld().TryGetComponent<scene::PointLight>(*frozenLamp), nullptr);
+    EXPECT_NE(world.TryGetComponent<scene::SpotLight>(sun), nullptr);
+    EXPECT_NE(world.TryGetComponent<scene::PointLight>(lamp), nullptr);
+    world.TryGetComponent<scene::DirectionalLight>(sun)->intensity = 3.0F;
+    const auto changed = captureInputs();
+    EXPECT_NE(changed.irradiance, original.irradiance);
+    EXPECT_NE(changed.reflections, original.reflections);
+}
+
 TEST(FrozenLightingScene, CloneFailureReturnsNoSnapshotAndHoldsNoResources) {
     io::VFS vfs;
     resource::Registry resources(vfs);
