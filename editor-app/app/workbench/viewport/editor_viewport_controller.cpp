@@ -309,6 +309,7 @@ auto ViewportController::BuildScenePreviewCreateOptions() noexcept
     options.output = render_runtime::ViewportOutput::ViewportTexture;
     options.environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment;
     options.preserveSceneDepth = true;
+    options.viewportColorFormat = rhi::Format::R16G16B16A16_SFloat;
     return options;
 }
 

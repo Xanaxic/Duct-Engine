@@ -19,6 +19,7 @@
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_binding.h"
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
+#include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/core/identity/asset_id.h"
@@ -169,6 +170,7 @@ struct ViewportReadback {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::vector<std::byte> pixels;
+    duct::rhi::Format format = duct::rhi::Format::R8G8B8A8_UNorm;
 };
 
 struct ForwardTransparencyRuntimeFrame {
@@ -442,15 +444,17 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
                                                    "ViewportColor output is invalid",
                                                    duct::ErrorSubsystem::Rendering);
     }
-    if (output->format != duct::rhi::Format::R8G8B8A8_UNorm) {
+    const auto fp16 = output->format == duct::rhi::Format::R16G16B16A16_SFloat;
+    if (!fp16 && output->format != duct::rhi::Format::R8G8B8A8_UNorm) {
         return duct::Result<ViewportReadback>::Err(ErrorCode::InvalidData,
-                                                   "ViewportColor format is not RGBA8",
+                                                   "Unexpected ViewportColor readback format",
                                                    duct::ErrorSubsystem::Rendering);
     }
+    const auto bytesPerPixel = fp16 ? 2 * kBytesPerPixel : kBytesPerPixel;
     const auto viewport = output->texture;
     const auto width = output->extent.width;
     const auto height = output->extent.height;
-    const auto rowBytes = static_cast<std::uint64_t>(width) * kBytesPerPixel;
+    const auto rowBytes = static_cast<std::uint64_t>(width) * bytesPerPixel;
     const auto alignment =
         std::max<std::uint64_t>(1, device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
     const auto rowPitch = (rowBytes + alignment - 1) / alignment * alignment;
@@ -477,7 +481,7 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     region.width = width;
     region.height = height;
     region.depth = 1;
-    region.bufferRowLength = static_cast<std::uint32_t>(rowPitch / kBytesPerPixel);
+    region.bufferRowLength = static_cast<std::uint32_t>(rowPitch / bytesPerPixel);
     auto copy = device.CopyTextureToBuffer(viewport, readbackBuffer, region);
     if (copy.IsErr()) {
         return fail(copy.GetError().Code(), "CopyTextureToBuffer(ViewportColor): " +
@@ -487,6 +491,7 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     ViewportReadback image;
     image.width = width;
     image.height = height;
+    image.format = output->format;
     image.pixels.assign(static_cast<std::size_t>(readbackDesc.size), std::byte{0});
     auto read = device.ReadBuffer(readbackBuffer, 0, std::span<std::byte>(image.pixels));
     if (read.IsErr()) {
@@ -2098,7 +2103,8 @@ class ForwardMeshAttributes : public ::testing::Test {
 
     auto Capture(MeshResource mesh, std::vector<MaterialResource> materials,
                  std::optional<duct::resource::TextureResource> texture = std::nullopt,
-                 bool normalLighting = false) -> duct::Result<ViewportReadback> {
+                 bool normalLighting = false, bool editorViewport = false)
+        -> duct::Result<ViewportReadback> {
         auto& context = setup_->context;
         duct::tests::rendering::ForwardGpuScene scene;
         const AssetId meshId{0x7101, 0};
@@ -2145,6 +2151,8 @@ class ForwardMeshAttributes : public ::testing::Test {
         duct::render_runtime::CreateOptions options;
         options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
         options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        if (editorViewport)
+            options = duct::editor::ViewportController::BuildScenePreviewCreateOptions();
         DUCT_TRY(scene.Start(context, DUCT_SHADER_DIR, options, kRenderOwner));
         DUCT_TRY_ASSIGN(auto camera, MakeExternalCameraView());
         DUCT_TRY_ASSIGN(auto image,
@@ -2801,6 +2809,39 @@ TEST_F(ForwardMeshAttributes, LinearVertexColorMultipliesBaseColorAndAlpha) {
     EXPECT_NEAR(actual.r, AcesByte(0.8F * 0.25F * 0.5F), 2);
     EXPECT_NEAR(actual.g, AcesByte(0.6F * 0.5F * 0.5F), 2);
     EXPECT_NEAR(actual.b, AcesByte(0.4F * 0.75F * 0.5F), 2);
+}
+
+TEST_F(ForwardMeshAttributes, EditorViewportRetainsDarkGradientBeforeWindowComposition) {
+    auto base = MakeQuadMesh(-0.8F, 0.8F, -0.8F, 0.8F);
+    std::vector<StaticMeshVertex> vertices(base.GetVertices().begin(), base.GetVertices().end());
+    for (auto& vertex : vertices) {
+        const auto value = vertex.position.x < 0 ? .005F : .04F;
+        vertex.color = {value, value, value, 1};
+    }
+    MeshResource mesh(std::move(vertices), {0, 1, 2, 0, 2, 3},
+                      std::vector<MeshResource::SubMesh>{{0, 6, 0}});
+    std::vector<MaterialResource> materials;
+    materials.emplace_back(float4{1, 1, 1, 1}, 0.0F, 1.0F, 1.0F, float3{});
+    auto image = Capture(std::move(mesh), std::move(materials), std::nullopt, false, true);
+    ASSERT_TRUE(image.IsOk()) << duct::FormatError(image.GetError());
+    const auto& pixels = image.Unwrap();
+    const bool highPrecision = pixels.format == duct::rhi::Format::R16G16B16A16_SFloat;
+    std::set<float> values;
+    for (std::size_t x = 16; x < 112; ++x) {
+        const auto index = 64 * pixels.width + x;
+        float linear;
+        if (highPrecision) {
+            std::uint16_t bits;
+            std::memcpy(&bits, pixels.pixels.data() + index * 8, sizeof(bits));
+            linear = duct::math::HalfBitsToFloat(bits);
+        } else {
+            linear = std::to_integer<std::uint8_t>(pixels.pixels[index * 4]) / 255.0F;
+        }
+        values.insert(linear);
+    }
+    EXPECT_GE(values.size(), 90U) << "The dark linear ramp must not collapse into 8-bit steps";
+    EXPECT_TRUE(highPrecision);
+    EXPECT_NEAR(*values.begin(), AcesByte(.005F + .035F * (.8F - .7421875F) / 1.6F) / 255, .0001F);
 }
 
 TEST_F(ForwardMeshAttributes, TransparentSubmeshesInOneMeshBlendFarThenNear) {

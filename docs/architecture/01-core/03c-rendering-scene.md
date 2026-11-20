@@ -146,9 +146,11 @@ Scene preview 当前的输出链路为 `scene_color` graphics pass -> HDR SceneC
 (`R16G16B16A16_SFloat`) -> `tonemap` graphics pass。tonemap 输出目标由
 `Instance::Create` 的 `ViewportOutput` 参数决定：默认 `Swapchain`
 模式直出 swapchain（runtime "scene" 模式，行为不变）；`ViewportTexture` 模式则把 tonemap
-写到 path 自有的 LDR `ViewportColor` texture（`R8G8B8A8_UNorm`，`ColorAttachment | Sampled`，
-`finalState = ShaderRead`，作为 imported persistent 跨 render/UI frame 持有），供 editor render
-path 在唯一的 swapchain pass 内采样合成 ImGui。每帧 `ViewRequest.extent` 必须与该帧
+写到 path 自有的线性显示范围 `ViewportColor`（`ColorAttachment | Sampled`，
+`finalState = ShaderRead`，作为 imported persistent 跨 render/UI frame 持有）。
+Scene Editor 指定 `R16G16B16A16_SFloat`，在唯一的 swapchain pass 内采样并合成 ImGui，
+避免暗部提前量化；最终窗口附件仍负责显示编码和量化。无指定格式的 ViewportTexture 调用继续使用
+`R8G8B8A8_UNorm`。每帧 `ViewRequest.extent` 必须与该帧
 snapshot output extent 一致；Editor 在 layout 之后把本帧 Viewport 尺寸放进 snapshot 再 Extract。
 零尺寸被显式拒绝。swapchain pass 不受影响（仍用 swapchain 自身 extent）。`scene_color` pass 同时
 绑定一个 `D32_SFloat` SceneDepth texture，启用 depth test + depth write（`CompareOp::Less`，

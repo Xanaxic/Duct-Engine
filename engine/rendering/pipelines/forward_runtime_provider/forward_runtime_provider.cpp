@@ -34,6 +34,7 @@ namespace {
             options.environmentPolicy == render_runtime::EnvironmentPolicy::AllowNoEnvironment
                 ? render_pipeline_forward::EnvironmentPolicy::AllowNoEnvironment
                 : render_pipeline_forward::EnvironmentPolicy::RequireActiveEnvironment,
+        .viewportColorFormat = options.viewportColorFormat,
     };
 }
 

@@ -354,7 +354,7 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         .output = desc.options.output,
         .sceneColorFormat = kSceneColorFormat,
         .sceneDepthFormat = sceneDepthFormat,
-        .viewportColorFormat = kViewportColorFormat,
+        .viewportColorFormat = desc.options.viewportColorFormat,
     };
     auto postChainConfig = instance->postChain_.Configure(postprocess::PostChainConfig{
         .gpuRuntime = desc.device.gpuRuntime,
@@ -426,9 +426,10 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         return failError(std::move(targetInfoResult).TakeError());
     }
     const auto targetInfo = targetInfoResult.Unwrap();
-    auto postPrepare = instance->postChain_.Prepare(
-        desc.options.output == ViewportOutput::ViewportTexture ? kViewportColorFormat
-                                                               : targetInfo.colorFormat);
+    auto postPrepare =
+        instance->postChain_.Prepare(desc.options.output == ViewportOutput::ViewportTexture
+                                         ? instance->targetConfig_.viewportColorFormat
+                                         : targetInfo.colorFormat);
     if (postPrepare.IsErr()) {
         return failError(std::move(postPrepare).TakeError());
     }

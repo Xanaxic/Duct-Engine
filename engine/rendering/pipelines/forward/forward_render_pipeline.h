@@ -52,6 +52,7 @@ struct PipelineCreateOptions {
     ViewportOutput output = ViewportOutput::Swapchain;
     bool preserveSceneDepth = false;
     EnvironmentPolicy environmentPolicy = EnvironmentPolicy::RequireActiveEnvironment;
+    rhi::Format viewportColorFormat = rhi::Format::R8G8B8A8_UNorm;
 };
 
 struct ViewLitShading {};

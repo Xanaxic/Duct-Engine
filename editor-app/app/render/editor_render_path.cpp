@@ -202,6 +202,8 @@ constexpr auto kMemorySampleInterval = std::chrono::seconds(1);
     }
 
     render::OutputSetDesc outputSet;
+    const auto viewportColorFormat =
+        ViewportController::BuildScenePreviewCreateOptions().viewportColorFormat;
     for (const auto& view : views) {
         const auto persistentOutput =
             scene != nullptr ? scene->GetPersistentOutput(view.outputId) : std::nullopt;
@@ -210,8 +212,9 @@ constexpr auto kMemorySampleInterval = std::chrono::seconds(1);
             .surfaceId = render::SurfaceId{"editor.scene.viewport"},
             .kind = view.captureReflectionRadiance ? render::OutputKind::Capture
                                                    : render::OutputKind::ViewportTexture,
-            .format = persistentOutput.has_value() ? persistentOutput->format
-                                                   : rhi::Format::R8G8B8A8_UNorm,
+            .format = persistentOutput.has_value()     ? persistentOutput->format
+                      : view.captureReflectionRadiance ? rhi::Format::R8G8B8A8_UNorm
+                                                       : viewportColorFormat,
             .extent = view.extent,
             .extentPolicy = view.captureReflectionRadiance
                                 ? render::ViewportExtentPolicy::Fixed
