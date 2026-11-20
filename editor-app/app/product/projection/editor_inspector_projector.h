@@ -73,6 +73,12 @@ class InspectorProjection final {
     auto operator=(InspectorProjection&& other) noexcept -> InspectorProjection&;
 
     [[nodiscard]] auto Model() const noexcept -> const inspector::Model&;
+    [[nodiscard]] auto QuickProperties() const noexcept
+        -> std::span<const inspector::QuickProperty>;
+    [[nodiscard]] auto QuickPropertiesIcon() const noexcept
+        -> std::optional<ui_theme::EditorIconRole> {
+        return quickPropertiesIcon_;
+    }
     [[nodiscard]] auto ResolveProperty(UiKey key) const -> Result<InspectorPropertyAddress>;
     [[nodiscard]] auto ResolveSection(UiKey key) const -> Result<InspectorSectionAddress>;
     [[nodiscard]] auto ResolveAction(UiKey key) const -> Result<core::SceneEntityId>;
@@ -98,6 +104,9 @@ class InspectorProjection final {
 
     struct PropertyStorage {
         UiKey key{};
+        UiKey quickKey{};
+        std::string_view quickLabel{};
+        std::string_view quickSuffix{};
         InspectorPropertyAddress address{};
         std::string label{};
         std::string typeLabel{};
@@ -106,6 +115,7 @@ class InspectorProjection final {
         inspector::PropertyValue value{};
         bool editing = false;
         std::string textValue{};
+        std::string quickReadout{};
         std::string secondaryText{};
         float step = 0.01F;
         std::optional<float> minimum{};
@@ -128,6 +138,7 @@ class InspectorProjection final {
         InspectorSectionAddress address{};
         std::string title{};
         bool expanded = true;
+        bool quick = false;
         std::vector<PropertyStorage> properties{};
         std::vector<inspector::RowModel> rowViews{};
     };
@@ -143,6 +154,9 @@ class InspectorProjection final {
     float scrollOffset_ = 0.0F;
     std::vector<SectionStorage> sections_{};
     std::vector<inspector::SectionModel> sectionViews_{};
+    std::vector<inspector::QuickProperty> quickProperties_{};
+    std::optional<ui_theme::EditorIconRole> quickPropertiesIcon_{};
+    std::optional<UiKey> editingProperty_{};
     inspector::Model model_{};
 };
 

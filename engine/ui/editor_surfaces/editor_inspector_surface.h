@@ -282,6 +282,29 @@ struct DrawResult {
     OwnerObservation owner{};
 };
 
+struct QuickProperty {
+    std::string_view name{};
+    std::string_view shortLabel{};
+    std::string_view displaySuffix{};
+    std::variant<BoolRowModel, IntegerRowModel, FloatRowModel, ColorRowModel, TextRowModel> row;
+};
+
+struct QuickPropertiesDesc {
+    dgui::Rect rect{};
+    std::string_view entityName{};
+    std::optional<ui_theme::EditorIconRole> entityIcon{};
+    std::span<const QuickProperty> properties{};
+    ui_theme::FontBinding font{};
+    Style style{};
+    dgui::Canvas* tooltipCanvas = nullptr;
+    editor_widgets::ColorPickerState* colorPicker = nullptr;
+    std::uint64_t inputGeneration = 0;
+    bool interactionEnabled = true;
+};
+
+[[nodiscard]] auto DrawQuickProperties(dgui::Canvas& canvas, const dgui::Context& dguiContext,
+                                       const QuickPropertiesDesc& desc) -> Result<DrawResult>;
+
 [[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
 [[nodiscard]] auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)
     -> Result<DrawResult>;

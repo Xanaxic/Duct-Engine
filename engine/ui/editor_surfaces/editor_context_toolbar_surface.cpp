@@ -44,6 +44,9 @@ struct Availability {
     bool lock = false;
 };
 
+constexpr float kDividerAdvance = 8;
+constexpr float kToggleWidth = 27;
+
 template <std::size_t N>
 [[nodiscard]] auto SelectOptions(const std::array<SceneSnapStepOption, N>& steps)
     -> std::array<editor_widgets::SelectOptionDesc, N> {
@@ -94,14 +97,13 @@ constexpr std::array<Availability, 7> kAvailability{
         text);
 }
 
-[[nodiscard]] auto DrawDivider(dgui::Canvas& canvas, float x, const Rect& toolbar,
-                               const ContextToolbarStyle& style, float scale) -> Result<void> {
-    return editor_widgets::DrawCompactDivider(
-        canvas, {.orientation = editor_widgets::CompactDividerOrientation::Vertical,
-                 .position = x,
-                 .start = toolbar.y + 5.0F * scale,
-                 .end = toolbar.y + toolbar.height - 5.0F * scale,
-                 .baseColor = style.dividerBase});
+[[nodiscard]] auto ContextDivider(float x, const Rect& toolbar, const ContextToolbarStyle& style,
+                                  float scale) -> editor_widgets::CompactDividerDesc {
+    return {.orientation = editor_widgets::CompactDividerOrientation::Vertical,
+            .position = x,
+            .start = toolbar.y + 5.0F * scale,
+            .end = toolbar.y + toolbar.height - 5.0F * scale,
+            .baseColor = style.dividerBase};
 }
 
 [[nodiscard]] auto ValidateCommon(const dgui::Rect& rect, const ContextToolbarFonts& fonts,
@@ -253,11 +255,12 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         if (!dividerPending) {
             return Result<void>::Ok();
         }
-        auto divider = DrawDivider(canvas, x, toolbar, desc.style, desc.uiScale.Value());
+        auto divider = editor_widgets::DrawCompactDivider(
+            canvas, ContextDivider(x, toolbar, desc.style, desc.uiScale.Value()));
         if (divider.IsErr()) {
             return divider;
         }
-        x += scaled(8.0F);
+        x += scaled(kDividerAdvance);
         dividerPending = false;
         return Result<void>::Ok();
     };
@@ -359,7 +362,7 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
                               SceneContextOption option,
                               editor_widgets::ToolbarItemIconTone iconTone =
                                   editor_widgets::ToolbarItemIconTone::Default) -> Result<void> {
-        const Rect rect{x, y + scaled(2.0F), scaled(27.0F), scaled(25.0F)};
+        const Rect rect{x, y + scaled(2.0F), scaled(kToggleWidth), scaled(25.0F)};
         const bool enabled = model.optionEnabled[OptionIndex(option)];
         std::optional<editor_widgets::ToolbarIconDetail> iconDetail;
         const dgui::Color snapDetailTint =
@@ -509,20 +512,29 @@ auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiCont
         if (lock.IsErr()) {
             return Result<ContextToolbarResult>::Err(std::move(lock).TakeError());
         }
+        x += scaled(kToggleWidth + 2.0F);
     }
 
     const std::string status =
         std::string("OBJECT · ") +
         (model.coordinateSpace == CoordinateSpace::Local ? "LOCAL" : "WORLD");
-    auto statusSize = canvas.MeasureText(desc.fonts.body, status);
+    auto statusSize = canvas.MeasureText(desc.fonts.annotation, status);
     if (statusSize.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(statusSize).TakeError());
     }
-    auto statusText =
-        canvas.AddText(desc.fonts.annotation,
-                       {.x = toolbar.x + toolbar.width - statusSize.Unwrap().x - scaled(10.0F),
-                        .y = toolbar.y + (toolbar.height - statusSize.Unwrap().y) * 0.5F},
-                       desc.style.textMuted, status);
+    const float statusX = toolbar.x + toolbar.width - statusSize.Unwrap().x - scaled(10.0F);
+    const float quickX = x + scaled(kDividerAdvance);
+    const float quickEnd = statusX - scaled(kDividerAdvance);
+    if (quickX < quickEnd) {
+        result.quickPropertiesDivider =
+            ContextDivider(x, toolbar, desc.style, desc.uiScale.Value());
+        result.quickPropertiesRect =
+            ToDguiRect({quickX, toolbar.y, quickEnd - quickX, toolbar.height});
+    }
+    auto statusText = canvas.AddText(
+        desc.fonts.annotation,
+        {.x = statusX, .y = toolbar.y + (toolbar.height - statusSize.Unwrap().y) * 0.5F},
+        desc.style.textMuted, status);
     if (statusText.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(statusText).TakeError());
     }
@@ -573,8 +585,9 @@ auto DrawPageContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiConte
     if (pageLabel.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(pageLabel).TakeError());
     }
-    auto divider =
-        DrawDivider(canvas, toolbar.x + scaled(142.0F), toolbar, desc.style, desc.uiScale.Value());
+    auto divider = editor_widgets::DrawCompactDivider(
+        canvas,
+        ContextDivider(toolbar.x + scaled(142.0F), toolbar, desc.style, desc.uiScale.Value()));
     if (divider.IsErr()) {
         return Result<ContextToolbarResult>::Err(std::move(divider).TakeError());
     }

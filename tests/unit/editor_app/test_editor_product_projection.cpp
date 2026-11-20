@@ -42,6 +42,7 @@
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
@@ -293,7 +294,7 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
         EditorProductPathTest::TearDown();
     }
 
-    void RunFrame(bool commit, std::string_view observeTarget = {}) {
+    void RunFrame(bool commit, std::string_view observeTarget = {}, bool requireTarget = true) {
         const auto batch = nativeInput.TakeInputBatch();
         for (std::size_t i = 0; i < batch.size(); ++i) {
             auto source = batch[i];
@@ -355,8 +356,10 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
         preparedVolumeBounds = std::move(volumeBounds).Unwrap();
         if (!observeTarget.empty()) {
             const auto target = dguiFrame.Unwrap().ObservedSemanticTarget();
-            ASSERT_TRUE(target.IsOk()) << observeTarget << ": " << target.GetError().Message();
-            observedTarget = target.Unwrap().logicalRect;
+            if (requireTarget)
+                EXPECT_TRUE(target.IsOk()) << observeTarget << ": " << target.GetError().Message();
+            if (target.IsOk())
+                observedTarget = target.Unwrap().logicalRect;
         }
         ASSERT_TRUE(dguiFrame.Unwrap().End().IsOk());
         dgui::test::EndNativeFrame();
@@ -2124,6 +2127,177 @@ TEST_F(EditorWorkbenchProductPathTest, LocalLightRangesUsePrimaryAndDoNotDependO
     world.TryGetComponent<scene::SpotLight>(spot)->range = 0;
     RunFrame(true);
     EXPECT_TRUE(preparedVolumeBounds.front().segments.empty());
+}
+
+TEST_F(EditorWorkbenchProductPathTest, QuickLightEnabledCommitsOneUndo) {
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::RectangleLight>(entity).IsOk());
+    auto* light = world.TryGetComponent<scene::RectangleLight>(entity);
+    ASSERT_TRUE(light->enabled);
+    selectionToInstall = {*sceneWorld.GetSceneId(entity)};
+    RunFrame(true);
+    RunFrame(true, "editor.scene.quick.enabled");
+    ASSERT_TRUE(observedTarget);
+    const auto rect = *observedTarget;
+    Click({rect.min.x + rect.Width() * 0.5F, rect.min.y + rect.Height() * 0.5F});
+    SettleInput();
+    EXPECT_FALSE(light->enabled);
+    HistoryShortcut(platform::KeyCode::Z);
+    EXPECT_TRUE(light->enabled);
+    EXPECT_FALSE(canUndo);
+}
+
+TEST_F(EditorWorkbenchProductPathTest, QuickLightDragRollsBackWhenTheBarBecomesTooNarrow) {
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::RectangleLight>(entity).IsOk());
+    ASSERT_TRUE(sceneWorld.SetName(entity, "Large rectangular emitter").IsOk());
+    ASSERT_TRUE(workbench.Domain().SceneEdit().RequestTool(ToolId::Move).IsOk());
+    const auto* light = world.TryGetComponent<scene::RectangleLight>(entity);
+    const float initial = light->width;
+    selectionToInstall = {*sceneWorld.GetSceneId(entity)};
+    constexpr std::string_view field = "editor.scene.quick.width";
+    RunFrame(true);
+    RunFrame(true, field);
+    ASSERT_TRUE(observedTarget);
+    const auto rect = *observedTarget;
+    const auto x = rect.min.x + rect.Width() * 0.5F;
+    const auto y = rect.min.y + rect.Height() * 0.5F;
+    const auto pointer = [&](platform::EventType type, float at) {
+        platform::Event event;
+        event.type = type;
+        const platform::PointerEventPositionData pos{
+            .local = {at, y}, .desktop = {at, y}, .hasLocal = true, .hasDesktop = true};
+        if (type == platform::EventType::MouseMove) {
+            event.data.mouseMove.position = pos;
+        } else {
+            event.data.mouseButton.button = static_cast<std::uint8_t>(platform::MouseButton::Left);
+            event.data.mouseButton.position = pos;
+        }
+        Queue(event);
+        RunFrame(true);
+        RunFrame(true);
+    };
+    pointer(platform::EventType::MouseMove, x);
+    pointer(platform::EventType::MouseButtonDown, x);
+    pointer(platform::EventType::MouseMove, x + 24);
+    ASSERT_GT(light->width, initial);
+    auto placement = window->GetPlacement().Unwrap();
+    placement.width = 800;
+    ASSERT_TRUE(window->SetPlacement(placement).IsOk());
+    RunFrame(true, field, false);
+    EXPECT_FALSE(observedTarget);
+    pointer(platform::EventType::MouseButtonUp, x + 24);
+    EXPECT_FLOAT_EQ(light->width, initial);
+    EXPECT_FALSE(canUndo);
+}
+
+TEST_F(EditorWorkbenchProductPathTest, QuickLightHidesForAmbiguousSelections) {
+    const auto point = sceneWorld.CreateEntity().Unwrap();
+    const auto empty = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::PointLight>(point).IsOk());
+    constexpr std::string_view field = "editor.scene.quick.range";
+    selectionToInstall = {*sceneWorld.GetSceneId(empty), *sceneWorld.GetSceneId(point)};
+    RunFrame(true);
+    RunFrame(true, field, false);
+    EXPECT_FALSE(observedTarget);
+    selectionToInstall = {*sceneWorld.GetSceneId(point)};
+    RunFrame(true);
+    RunFrame(true, field);
+    ASSERT_TRUE(observedTarget);
+    ASSERT_TRUE(world.AddComponent<scene::SpotLight>(point).IsOk());
+    RunFrame(true, field, false);
+    EXPECT_FALSE(observedTarget);
+}
+
+TEST_F(EditorWorkbenchProductPathTest, QuickLightFollowsTheLastToolRatherThanReservingFullWidth) {
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::RectangleLight>(entity).IsOk());
+    selectionToInstall = {*sceneWorld.GetSceneId(entity)};
+    RunFrame(true);
+    RunFrame(true, "editor.context.scene.lock");
+    ASSERT_TRUE(observedTarget);
+    const float selectEnd = observedTarget->max.x;
+    RunFrame(true, "editor.scene.quick.enabled");
+    ASSERT_TRUE(observedTarget);
+    const float selectEnabled = observedTarget->min.x;
+
+    ASSERT_TRUE(workbench.Domain().SceneEdit().RequestTool(ToolId::Move).IsOk());
+    RunFrame(true, "editor.context.scene.lock");
+    ASSERT_TRUE(observedTarget);
+    const float moveEnd = observedTarget->max.x;
+    RunFrame(true, "editor.scene.quick.enabled");
+    ASSERT_TRUE(observedTarget);
+    EXPECT_GT(moveEnd, selectEnd);
+    EXPECT_FLOAT_EQ(observedTarget->min.x - moveEnd, selectEnabled - selectEnd);
+}
+
+TEST_F(EditorWorkbenchProductPathTest, QuickMeshVisibilityDoesNotHideTheSelection) {
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::MeshRenderer>(entity).IsOk());
+    const auto id = *sceneWorld.GetSceneId(entity);
+    auto* mesh = world.TryGetComponent<scene::MeshRenderer>(entity);
+    ASSERT_TRUE(mesh->visible);
+    selectionToInstall = {id};
+    RunFrame(true);
+    RunFrame(true, "editor.scene.quick.visible");
+    ASSERT_TRUE(observedTarget);
+    const auto r = *observedTarget;
+    Click({r.min.x + r.Width() * 0.5F, r.min.y + r.Height() * 0.5F});
+    SettleInput();
+    EXPECT_FALSE(mesh->visible);
+    RunFrame(true, "editor.scene.quick.visible");
+    EXPECT_TRUE(observedTarget);
+    EXPECT_FALSE(workbench.Domain().SceneEdit().HiddenSceneIds().contains(id));
+    HistoryShortcut(platform::KeyCode::Z);
+    EXPECT_TRUE(mesh->visible);
+    EXPECT_FALSE(canUndo);
+}
+
+TEST_F(EditorWorkbenchProductPathTest, QuickProbePriorityUsesIntegerEditing) {
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::ReflectionProbe>(entity).IsOk());
+    const auto* probe = world.TryGetComponent<scene::ReflectionProbe>(entity);
+    const auto initialPriority = probe->priority;
+    selectionToInstall = {*sceneWorld.GetSceneId(entity)};
+    RunFrame(true);
+    RunFrame(true, "editor.scene.quick.priority");
+    ASSERT_TRUE(observedTarget);
+    const auto r = *observedTarget;
+    Click({r.min.x + r.Width() * 0.5F, r.min.y + r.Height() * 0.5F});
+    SettleInput();
+    Text("12");
+    Key(platform::KeyCode::Return, true);
+    Key(platform::KeyCode::Return, false);
+    SettleInput();
+    EXPECT_EQ(probe->priority, 12);
+    HistoryShortcut(platform::KeyCode::Z);
+    EXPECT_EQ(probe->priority, initialPriority);
+    EXPECT_FALSE(canUndo);
+}
+
+TEST_F(EditorWorkbenchProductPathTest, QuickVolumeSpacingEditsDoNotBakeAndUndoOnce) {
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(entity).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTransform(entity, {.scale = {20, 12, 8}}).IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    const auto* volume = world.TryGetComponent<scene::IrradianceVolume>(entity);
+    const float initialSpacing = volume->spacing;
+    selectionToInstall = {*sceneWorld.GetSceneId(entity)};
+    RunFrame(true);
+    RunFrame(true, "editor.scene.quick.spacing");
+    ASSERT_TRUE(observedTarget);
+    const auto rect = *observedTarget;
+    Click({rect.min.x + rect.Width() * 0.5F, rect.min.y + rect.Height() * 0.5F});
+    SettleInput();
+    Text("1.25");
+    Key(platform::KeyCode::Return, true);
+    Key(platform::KeyCode::Return, false);
+    SettleInput();
+    EXPECT_FLOAT_EQ(volume->spacing, 1.25F);
+    EXPECT_TRUE(volume->irradiance.IsNull());
+    HistoryShortcut(platform::KeyCode::Z);
+    EXPECT_FLOAT_EQ(volume->spacing, initialSpacing);
+    EXPECT_FALSE(canUndo);
 }
 
 TEST_F(EditorWorkbenchProductPathTest, EscapeCancelsNativeLightGizmoWithoutACommand) {

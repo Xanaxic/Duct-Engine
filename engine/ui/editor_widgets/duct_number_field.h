@@ -6,7 +6,7 @@
 namespace duct::editor_widgets {
 
 // Source units. Both angular variants are displayed and edited in degrees.
-enum class NumberUnit : std::uint8_t { None, Metres, Degrees, Radians };
+enum class NumberUnit : std::uint8_t { None, Metres, Degrees, Radians, CandelaPerSquareMetre };
 
 struct NumberFieldDesc {
     dgui::Id id{};
@@ -23,6 +23,8 @@ struct NumberFieldDesc {
     bool integer = false;
     bool disabled = false;
     std::uint64_t inputGeneration = 0;
+    // A presentation suffix when the source unit has no inline suffix of its own.
+    std::string_view displaySuffix{};
 };
 
 [[nodiscard]] auto NumberField(const dgui::Context& context, dgui::Canvas& canvas,

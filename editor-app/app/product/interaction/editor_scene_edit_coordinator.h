@@ -149,7 +149,8 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto DispatchInspector(std::span<const inspector::Intent> intents,
                                          const inspector::OwnerObservation& observation,
                                          const InspectorProjection& projection,
-                                         const editor_framework::ReflectionContext& reflection)
+                                         const editor_framework::ReflectionContext& reflection,
+                                         const inspector::OwnerObservation& quickObservation = {})
         -> Result<void>;
     [[nodiscard]] auto CancelActive(InteractionCancelReason reason) -> Result<void>;
 

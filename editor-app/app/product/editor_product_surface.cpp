@@ -143,6 +143,7 @@ struct ProductUiState {
     std::optional<ViewportLightPlacement> viewportLightPlacement{};
     HierarchyUiState hierarchy{};
     InspectorUiState inspector{};
+    editor_widgets::ColorPickerState quickPropertyColor{};
     AssetBrowserProductState assetBrowser{};
     OutputLogUiState outputLog{};
     std::optional<ConsoleVisualReview> consoleVisualReview{};
@@ -162,6 +163,8 @@ struct PendingWorkspaceGeometry {
 struct PendingProductFrame {
     std::optional<profiler::DrawResult> profiler;
     std::uint64_t sceneDocumentGeneration = 0;
+    std::uint64_t sceneSelectionGeneration = 0;
+    std::uint64_t propertyInputGeneration = 0;
     std::optional<SceneProjection> scene{};
     std::optional<HierarchyProjection> hierarchy{};
     std::optional<InspectorProjection> inspector{};
@@ -171,6 +174,7 @@ struct PendingProductFrame {
     WorkspacePage mainMenuPage = WorkspacePage::Scene;
     std::vector<GlobalToolbarIntent> globalIntents{};
     std::vector<ContextToolbarIntent> contextIntents{};
+    inspector::DrawResult quickProperties{};
     std::optional<SceneProductUnitsResult> sceneUnits{};
     ScenePaneIntentCollector paneIntents{};
     std::vector<workspace::Intent> workspaceIntents{};
@@ -1050,6 +1054,8 @@ struct ProductSurface::Impl {
         -> Result<std::pair<PendingProductFrame, SceneControlsProjection>> {
         PendingProductFrame next;
         next.sceneDocumentGeneration = desc.domain->SceneEdit().DocumentGeneration();
+        next.sceneSelectionGeneration = desc.domain->SceneEdit().SelectionGeneration();
+        next.propertyInputGeneration = desc.domain->SceneEdit().InspectorInputGeneration();
         ReconcileHierarchyRename(state.hierarchy, *desc.engine->sceneWorld,
                                  next.sceneDocumentGeneration);
         std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
@@ -1515,7 +1521,14 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
 
     if (impl_->state.activePage != WorkspacePage::Scene && desc.assetThumbnails)
         DUCT_TRY(desc.assetThumbnails->ObserveVisible({}));
+    if (impl_->state.activePage != WorkspacePage::Scene &&
+        !impl_->state.quickPropertyColor.popupId.empty()) {
+        DUCT_TRY(
+            dgui::ClosePopup(desc.dguiFrame->Context(), impl_->state.quickPropertyColor.popupId));
+        impl_->state.quickPropertyColor.popupId.clear();
+    }
     if (impl_->state.activePage == WorkspacePage::Scene) {
+        const auto productUnitsStyle = BuildSceneProductUnitsStyle(palette);
         const auto contextToolbarRect = ToDguiRect(layout.contextToolbar);
         if (dgui::IsFiniteNonEmptyRect(contextToolbarRect)) {
             DUCT_TRY_ASSIGN(auto tooltipCanvas,
@@ -1532,6 +1545,25 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                          .uiScale = layoutScale,
                                          .interactionEnabled = productInteractionEnabled}));
             next.contextIntents = std::move(context.intents);
+            const auto quick = impl_->state.sceneVisualReview.has_value()
+                                   ? std::span<const inspector::QuickProperty>{}
+                                   : next.inspector->QuickProperties();
+            DUCT_TRY_ASSIGN(
+                next.quickProperties,
+                inspector::DrawQuickProperties(canvas, desc.dguiFrame->Context(),
+                                               {.rect = context.quickPropertiesRect,
+                                                .entityName = next.inspector->Model().identity.name,
+                                                .entityIcon = next.inspector->QuickPropertiesIcon(),
+                                                .properties = quick,
+                                                .font = desc.style->typography.body,
+                                                .style = productUnitsStyle.inspector,
+                                                .tooltipCanvas = &tooltipCanvas,
+                                                .colorPicker = &impl_->state.quickPropertyColor,
+                                                .inputGeneration = next.propertyInputGeneration,
+                                                .interactionEnabled = productInteractionEnabled}));
+            if (next.quickProperties.owner.paneDrawn)
+                DUCT_TRY(
+                    editor_widgets::DrawCompactDivider(canvas, context.quickPropertiesDivider));
         }
         const auto& accepted = impl_->workspaceSession->AcceptedState();
         if (!accepted.layout.floatingRoots.empty() && desc.managedWindows == nullptr) {
@@ -1561,7 +1593,6 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
             impl_->floatingToolWindows.ResolvePointerHost(input.pointerViewport);
         WorkspaceIntentAccumulator workspaceIntents;
 
-        const auto productUnitsStyle = BuildSceneProductUnitsStyle(palette);
         std::vector<asset_browser::AssetModel> thumbnailModels;
         if (desc.assetThumbnails) {
             DUCT_TRY(desc.assetThumbnails->Prepare(desc.domain->ProjectAssets().Snapshot()));
@@ -2043,19 +2074,30 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                     kHierarchyCapabilities));
             }
         }
+        auto& sceneEdit = desc.domain->SceneEdit();
+        sceneEdit.SetActiveDocument(desc.domain->Documents().GetActiveDocument());
+        const bool quickCurrent =
+            sceneEditing && next.activePage == WorkspacePage::Scene &&
+            sceneEdit.DocumentGeneration() == pending.sceneDocumentGeneration &&
+            sceneEdit.SelectionGeneration() == pending.sceneSelectionGeneration &&
+            sceneEdit.InspectorInputGeneration() == pending.propertyInputGeneration;
         if (!pending.paneIntents.inspector.empty() ||
-            (sceneEditing && pending.paneIntents.inspectorOwner.paneDrawn)) {
-            desc.domain->SceneEdit().SetActiveDocument(
-                desc.domain->Documents().GetActiveDocument());
+            (sceneEditing && pending.paneIntents.inspectorOwner.paneDrawn) ||
+            (quickCurrent && pending.quickProperties.owner.paneDrawn)) {
             DUCT_TRY(RouteInspectorIntents(
                 {.visualReview =
                      next.sceneVisualReview.has_value() ? &*next.sceneVisualReview : nullptr,
                  .dispatcher = &impl_->inspectorDispatcher,
                  .state = &next.inspector,
                  .projection = pending.inspector.has_value() ? &*pending.inspector : nullptr,
-                 .sceneEdit = sceneEditing ? &desc.domain->SceneEdit() : nullptr,
+                 .sceneEdit = sceneEditing ? &sceneEdit : nullptr,
                  .intents = pending.paneIntents.inspector,
                  .owner = sceneEditing ? &pending.paneIntents.inspectorOwner : nullptr,
+                 .quickIntents =
+                     quickCurrent
+                         ? std::span<const inspector::Intent>{pending.quickProperties.intents}
+                         : std::span<const inspector::Intent>{},
+                 .quickOwner = quickCurrent ? &pending.quickProperties.owner : nullptr,
                  .reflection = desc.domain->Reflection(),
                  .domain = sceneEditing ? desc.domain : nullptr}));
         }

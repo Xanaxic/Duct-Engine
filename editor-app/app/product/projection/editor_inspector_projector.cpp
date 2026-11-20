@@ -10,6 +10,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
@@ -24,6 +25,7 @@
 #include <cstddef>
 #include <cstring>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace duct::editor {
@@ -129,6 +131,52 @@ template <typename T>
     return value;
 }
 
+struct QuickField {
+    std::string_view name;
+    std::string_view label{};
+    std::string_view suffix{};
+};
+
+struct QuickGroup {
+    std::uint64_t component;
+    std::optional<ui_theme::EditorIconRole> icon;
+    std::span<const QuickField> fields;
+    bool light = false;
+};
+
+[[nodiscard]] auto FindQuickGroup(std::uint64_t component) -> const QuickGroup* {
+    using Role = ui_theme::EditorIconRole;
+    static constexpr QuickField directional[]{{"color"}, {"intensity", "Int"}};
+    static constexpr QuickField point[]{
+        {"enabled"}, {"color"}, {"intensity", "Int", " cd"}, {"range", "Rng"}};
+    static constexpr QuickField spot[]{
+        {"enabled"}, {"color"}, {"intensity", "Int", " cd"}, {"outerHalfAngle", "Outer"}};
+    static constexpr QuickField rectangle[]{
+        {"enabled"}, {"color"}, {"luminance", "Lum", " cd/m²"}, {"width", "W"}, {"height", "H"}};
+    static constexpr QuickField mesh[]{{"visible", "Render"}};
+    static constexpr QuickField reflection[]{{"priority", "Pri"}, {"blendDistance", "Blend"}};
+    static constexpr QuickField irradiance[]{{"spacing", "Spacing"}};
+    static const auto rectangleIcon = []() -> std::optional<Role> {
+        const auto& roles = ui_theme::kEditorIconRoles;
+        const auto role =
+            std::ranges::find(roles, "EditorAreaLight", &ui_theme::EditorIconRoleInfo::stableName);
+        if (role == roles.end())
+            return std::nullopt;
+        return role->role;
+    }();
+    static const QuickGroup groups[]{
+        {scene::DirectionalLight::StaticTypeHash(), Role::EditorLight, directional, true},
+        {scene::PointLight::StaticTypeHash(), Role::EditorPointLight, point, true},
+        {scene::SpotLight::StaticTypeHash(), Role::EditorSpotLight, spot, true},
+        {scene::RectangleLight::StaticTypeHash(), rectangleIcon, rectangle, true},
+        {scene::MeshRenderer::StaticTypeHash(), Role::EditorMesh, mesh},
+        {scene::ReflectionProbe::StaticTypeHash(), Role::EditorReflectionProbe, reflection},
+        {scene::IrradianceVolume::StaticTypeHash(), Role::EditorIrradianceVolume, irradiance},
+    };
+    const auto found = std::ranges::find(groups, component, &QuickGroup::component);
+    return found == std::end(groups) ? nullptr : found;
+}
+
 } // namespace
 
 auto ValidateInspectorUiState(const InspectorUiState& state) -> Result<void> {
@@ -157,6 +205,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     }
 
     InspectorProjection projection;
+    projection.editingProperty_ = input.editingProperty;
     projection.scrollOffset_ = input.uiState->scrollOffset;
     if (!input.frame.primarySelection.has_value()) {
         projection.emptyMessage_ = "Select an object to inspect";
@@ -228,7 +277,11 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
         };
         const bool point = componentType->typeHash == scene::PointLight::StaticTypeHash();
         const bool spot = componentType->typeHash == scene::SpotLight::StaticTypeHash();
-        const bool localLight = point || spot;
+        const bool rectangle = componentType->typeHash == scene::RectangleLight::StaticTypeHash();
+        const bool localLight = point || spot || rectangle;
+        const auto* rectangleLight =
+            rectangle ? static_cast<const scene::RectangleLight*>(instance.Unwrap().instance)
+                      : nullptr;
         const auto* spotLight =
             spot ? static_cast<const scene::SpotLight*>(instance.Unwrap().instance) : nullptr;
         if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash()) {
@@ -305,7 +358,13 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.precision = 2;
                 stored.hint = "0–4 texels";
             }
-            if (localLight && property.name == "intensity") {
+            if (rectangle && property.name == "luminance") {
+                stored.minimum = 0.0F;
+                stored.step = 0.10F;
+                stored.precision = 2;
+                stored.unit = editor_widgets::NumberUnit::CandelaPerSquareMetre;
+                stored.hint = "cd/m²";
+            } else if (localLight && property.name == "intensity") {
                 constexpr float dragBudget = editor_documents::kDefaultLocalLightCandela * 0.01F;
                 stored.minimum = 0.0F;
                 stored.step = dragBudget >= 1.0F ? 1.0F : dragBudget >= 0.1F ? 0.1F : 0.01F;
@@ -313,6 +372,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.hint = "cd";
             } else if (localLight && property.name == "range") {
                 stored.minimum = scene::kLocalLightMinimumRange;
+                stored.unit = editor_widgets::NumberUnit::Metres;
+                stored.precision = 3;
+            } else if (rectangle && (property.name == "width" || property.name == "height")) {
+                stored.minimum = scene::kRectangleLightMinimumDimension;
                 stored.unit = editor_widgets::NumberUnit::Metres;
                 stored.precision = 3;
             } else if (spotLight &&
@@ -461,15 +524,20 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 std::rotate(section.properties.begin(), enabled, enabled + 1);
             const UiKey warningKey{nextKey++}; // Keep the following field identities stable.
             const auto issue =
-                spotLight ? scene::ValidateLocalLightFields(*spotLight)
-                          : scene::ValidateLocalLightFields(
-                                *static_cast<const scene::PointLight*>(instance.Unwrap().instance));
+                rectangleLight ? scene::ValidateLocalLightFields(*rectangleLight)
+                : spotLight
+                    ? scene::ValidateLocalLightFields(*spotLight)
+                    : scene::ValidateLocalLightFields(
+                          *static_cast<const scene::PointLight*>(instance.Unwrap().instance));
             if (issue != scene::LocalLightFieldIssue::None) {
                 section.properties.push_back(
                     {.key = warningKey,
                      .address = {.entity = selectedId},
                      .kind = StoredRowKind::Text,
-                     .textValue = "Light not rendered. Check Intensity, Range and angles.",
+                     .textValue = rectangle
+                                      ? "Light not rendered. Check Color, Luminance, Width, Height "
+                                        "and Range."
+                                      : "Light not rendered. Check Intensity, Range and angles.",
                      .warning = true,
                      .fullWidth = true,
                      .advance = 40.0F});
@@ -500,11 +568,14 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                   : Result<resource::IrradianceGrid>::Err(ErrorCode::InvalidState,
                                                                           "Missing world transform",
                                                                           ErrorSubsystem::Editor);
-            std::string count, dimensions, reason;
+            std::string count, dimensions, reason, estimate;
             if (grid.IsOk()) {
-                const auto& counts = grid.Unwrap().counts;
-                count = FormatLightingCount(grid.Unwrap().ProbeCount());
-                if (grid.Unwrap().ProbeCount() > resource::kIrradianceProbeLimit) {
+                const auto& layout = grid.Unwrap();
+                const auto& counts = layout.counts;
+                const auto total = layout.ProbeCount();
+                count = FormatLightingCount(total);
+                estimate = count + " probes";
+                if (total > resource::kIrradianceProbeLimit) {
                     count += " · Limit " + FormatLightingCount(resource::kIrradianceProbeLimit);
                     reason = "Increase Probe Spacing or reduce the volume size";
                 } else {
@@ -514,6 +585,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 }
             } else {
                 count = "—";
+                estimate = "— probes";
                 reason = grid.GetError().Message();
             }
             section.properties.push_back({.key = UiKey{nextKey++},
@@ -521,6 +593,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                           .label = "Probes",
                                           .kind = StoredRowKind::Text,
                                           .textValue = std::move(count),
+                                          .quickReadout = std::move(estimate),
                                           .secondaryText = std::move(dimensions),
                                           .error = !reason.empty(),
                                           .diagnostic = reason});
@@ -582,6 +655,37 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
         }
     }
 
+    if (!input.readOnly && input.frame.selectedEntities.size() == 1) {
+        SectionStorage* selectedSection = nullptr;
+        const QuickGroup* selectedGroup = nullptr;
+        bool ambiguous = false;
+        for (auto& section : projection.sections_) {
+            const auto* group = FindQuickGroup(section.address.componentTypeHash);
+            if (group == nullptr)
+                continue;
+            if (selectedGroup == nullptr || (group->light && !selectedGroup->light)) {
+                selectedGroup = group;
+                selectedSection = &section;
+                ambiguous = false;
+            } else if (group->light == selectedGroup->light) {
+                ambiguous = true;
+            }
+        }
+        if (selectedGroup != nullptr && !ambiguous) {
+            projection.quickPropertiesIcon_ = selectedGroup->icon;
+            for (auto& property : selectedSection->properties) {
+                const auto field = std::ranges::find(
+                    selectedGroup->fields, property.address.propertyName, &QuickField::name);
+                if (property.access == inspector::PropertyAccess::Editable &&
+                    field != selectedGroup->fields.end()) {
+                    property.quickKey = UiKey{nextKey++};
+                    property.quickLabel = field->label;
+                    property.quickSuffix = field->suffix;
+                    selectedSection->quick = true;
+                }
+            }
+        }
+    }
     projection.RebuildViews();
     DUCT_TRY(inspector::ValidateModel(projection.model_));
     return Result<InspectorProjection>::Ok(std::move(projection));
@@ -591,7 +695,8 @@ InspectorProjection::InspectorProjection(InspectorProjection&& other) noexcept
     : identityName_(std::move(other.identityName_)), identityType_(std::move(other.identityType_)),
       identityStatus_(std::move(other.identityStatus_)), identityIcon_(other.identityIcon_),
       emptyMessage_(std::move(other.emptyMessage_)), scrollOffset_(other.scrollOffset_),
-      sections_(std::move(other.sections_)) {
+      sections_(std::move(other.sections_)), quickPropertiesIcon_(other.quickPropertiesIcon_),
+      editingProperty_(other.editingProperty_) {
     RebuildViews();
 }
 
@@ -606,12 +711,15 @@ auto InspectorProjection::operator=(InspectorProjection&& other) noexcept -> Ins
     emptyMessage_ = std::move(other.emptyMessage_);
     scrollOffset_ = other.scrollOffset_;
     sections_ = std::move(other.sections_);
+    quickPropertiesIcon_ = other.quickPropertiesIcon_;
+    editingProperty_ = other.editingProperty_;
     RebuildViews();
     return *this;
 }
 
 void InspectorProjection::RebuildViews() {
     sectionViews_.clear();
+    quickProperties_.clear();
     sectionViews_.reserve(sections_.size());
     for (SectionStorage& section : sections_) {
         section.rowViews.clear();
@@ -722,6 +830,36 @@ void InspectorProjection::RebuildViews() {
                 });
                 break;
             }
+            if (property.quickKey.IsValid()) {
+                std::visit(
+                    [&](auto row) {
+                        using Row = decltype(row);
+                        if constexpr (std::is_same_v<Row, inspector::BoolRowModel> ||
+                                      std::is_same_v<Row, inspector::IntegerRowModel> ||
+                                      std::is_same_v<Row, inspector::FloatRowModel> ||
+                                      std::is_same_v<Row, inspector::ColorRowModel>) {
+                            row.key = property.quickKey;
+                            if constexpr (!std::is_same_v<Row, inspector::BoolRowModel>) {
+                                row.editing = editingProperty_ == row.key;
+                            }
+                            quickProperties_.push_back({.name = property.address.propertyName,
+                                                        .shortLabel = property.quickLabel,
+                                                        .displaySuffix = property.quickSuffix,
+                                                        .row = row});
+                        }
+                    },
+                    section.rowViews.back());
+            }
+            if (section.quick && !property.quickReadout.empty()) {
+                auto readout = std::get<inspector::TextRowModel>(section.rowViews.back());
+                readout.key = {};
+                readout.value = property.quickReadout;
+                readout.secondaryText = {};
+                if (!readout.error) {
+                    readout.diagnostic = "Estimate from current spacing and bounds";
+                }
+                quickProperties_.push_back({.row = readout});
+            }
         }
         float bodySurfaceHeight = 0;
         for (const auto& property : section.properties)
@@ -750,11 +888,18 @@ auto InspectorProjection::Model() const noexcept -> const inspector::Model& {
     return model_;
 }
 
+auto InspectorProjection::QuickProperties() const noexcept
+    -> std::span<const inspector::QuickProperty> {
+    return quickProperties_;
+}
+
 auto InspectorProjection::ResolveProperty(UiKey key) const -> Result<InspectorPropertyAddress> {
     for (const SectionStorage& section : sections_) {
-        const auto found =
-            std::find_if(section.properties.begin(), section.properties.end(),
-                         [key](const PropertyStorage& property) { return property.key == key; });
+        const auto found = std::find_if(section.properties.begin(), section.properties.end(),
+                                        [key](const PropertyStorage& property) {
+                                            return property.key == key ||
+                                                   (key.IsValid() && property.quickKey == key);
+                                        });
         if (found != section.properties.end()) {
             return Result<InspectorPropertyAddress>::Ok(found->address);
         }

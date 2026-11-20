@@ -58,6 +58,7 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
                       .secondColor = text}));
     const bool length = desc.unit == NumberUnit::Metres;
     const bool angle = desc.unit == NumberUnit::Degrees || desc.unit == NumberUnit::Radians;
+    const bool luminance = desc.unit == NumberUnit::CandelaPerSquareMetre;
     const double displayScale = desc.unit == NumberUnit::Radians ? 180.0 / math::kPi : 1;
     const auto suffix = length ? "m" : (angle ? "°" : "");
     DUCT_TRY_ASSIGN(
@@ -71,7 +72,7 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
                           ? static_cast<double>(static_cast<float>(desc.value * displayScale))
                           : desc.value,
              .step = desc.integer ? 0.1 : (length ? 0.01 : (angle ? 0.2 : desc.step)),
-             .snapStep = desc.integer ? 1 : (angle ? 5 : 0.1),
+             .snapStep = desc.integer || luminance ? 1 : (angle ? 5 : 0.1),
              .minimum =
                  desc.minimum
                      ? *desc.minimum * displayScale
@@ -101,9 +102,12 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
             auto clip,
             canvas.BeginClipScope({.min = textRect.min, .max = textRect.max, .intersect = true}));
         DUCT_TRY(canvas.AddText(font, {x, y}, text, value));
-        if (*suffix != '\0' && std::isfinite(result.value)) {
+        const std::string_view label = !desc.displaySuffix.empty() ? desc.displaySuffix
+                                       : length                    ? " m"
+                                       : angle                     ? "°"
+                                                                   : "";
+        if (!label.empty() && std::isfinite(result.value)) {
             DUCT_TRY_ASSIGN(auto measured, canvas.MeasureText(font, value));
-            const auto label = length ? " m" : "°";
             DUCT_TRY(canvas.AddText(font, {x + measured.x, y}, muted, label));
         }
         DUCT_TRY(clip.End());

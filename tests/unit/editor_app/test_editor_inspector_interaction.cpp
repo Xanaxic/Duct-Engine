@@ -14,11 +14,14 @@
 #include "engine/ecs/world.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
+#include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_command.h"
@@ -43,12 +46,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -1025,6 +1030,173 @@ TEST_F(InspectorInteractionFixture, DegreeInputCommitsBeforeOpeningColorAndOwner
     EXPECT_EQ(world_->TryGetComponent<scene::DirectionalLight>(entity_)->color,
               (math::float3{1, 1, 1}));
     EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 1U);
+}
+
+TEST_F(InspectorInteractionFixture, QuickLightFieldsKeepTheirInspectorUnitsAndBounds) {
+    const auto check = [&]<typename Light>(const Light& light,
+                                           std::initializer_list<std::string_view> expected) {
+        ASSERT_TRUE(world_->AddComponent<Light>(entity_, light).IsOk());
+        ASSERT_TRUE(Reproject().IsOk());
+        const auto quick = projection_->QuickProperties();
+        std::vector<std::string_view> fields;
+        for (const auto& property : quick)
+            fields.push_back(property.name);
+        EXPECT_EQ(fields, std::vector<std::string_view>(expected));
+        if constexpr (std::is_same_v<Light, scene::SpotLight>) {
+            const auto angle =
+                std::ranges::find(quick, "outerHalfAngle", &inspector::QuickProperty::name);
+            ASSERT_NE(angle, quick.end());
+            const auto& field = std::get<inspector::FloatRowModel>(angle->row);
+            EXPECT_EQ(field.unit, editor_widgets::NumberUnit::Radians);
+            ASSERT_TRUE(field.minimum);
+            EXPECT_FLOAT_EQ(*field.minimum, light.innerHalfAngle);
+        } else if constexpr (std::is_same_v<Light, scene::RectangleLight>) {
+            const auto luminance =
+                std::ranges::find(quick, "luminance", &inspector::QuickProperty::name);
+            ASSERT_NE(luminance, quick.end());
+            EXPECT_EQ(std::get<inspector::FloatRowModel>(luminance->row).unit,
+                      editor_widgets::NumberUnit::CandelaPerSquareMetre);
+        }
+        ASSERT_TRUE(world_->RemoveComponent<Light>(entity_).IsOk());
+    };
+    check(scene::DirectionalLight{}, {"color", "intensity"});
+    check(scene::PointLight{}, {"enabled", "color", "intensity", "range"});
+    check(scene::SpotLight{.innerHalfAngle = 0.45F},
+          {"enabled", "color", "intensity", "outerHalfAngle"});
+    check(scene::RectangleLight{}, {"enabled", "color", "luminance", "width", "height"});
+}
+
+TEST_F(InspectorInteractionFixture, QuickGroupDoesNotGuessAndPreservesTheSingleLightGroup) {
+    ASSERT_TRUE(world_->AddComponent<scene::MeshRenderer>(entity_).IsOk());
+    ASSERT_TRUE(world_->AddComponent<scene::ReflectionProbe>(entity_).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_TRUE(projection_->QuickProperties().empty());
+
+    ASSERT_TRUE(world_->AddComponent<scene::PointLight>(entity_).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(projection_->QuickPropertiesIcon(), ui_theme::EditorIconRole::EditorPointLight);
+    EXPECT_EQ(projection_->QuickProperties().size(), 4U);
+}
+
+TEST_F(InspectorInteractionFixture, QuickProbeBlendRetainsTheInspectorBoundsAndUnit) {
+    ASSERT_TRUE(world_->AddComponent<scene::ReflectionProbe>(entity_).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto fields = projection_->QuickProperties();
+    ASSERT_EQ(fields.size(), 2U);
+    EXPECT_EQ(fields[0].shortLabel, "Pri");
+    EXPECT_TRUE(std::holds_alternative<inspector::IntegerRowModel>(fields[0].row));
+    EXPECT_EQ(fields[1].shortLabel, "Blend");
+    const auto* blend = std::get_if<inspector::FloatRowModel>(&fields[1].row);
+    ASSERT_NE(blend, nullptr);
+    EXPECT_EQ(blend->unit, editor_widgets::NumberUnit::Metres);
+    ASSERT_TRUE(blend->minimum);
+    EXPECT_FLOAT_EQ(*blend->minimum, 0.0F);
+}
+
+TEST_F(InspectorInteractionFixture, QuickVolumeReadoutTracksPreviewAndInspectorLimit) {
+    ASSERT_TRUE(world_->AddComponent<scene::IrradianceVolume>(entity_).IsOk());
+    ASSERT_TRUE(sceneWorld_->SetTransform(entity_, {.scale = {20, 12, 8}}).IsOk());
+    scene::ComputeWorldTransforms(*world_).OnUpdate();
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto fields = projection_->QuickProperties();
+    ASSERT_EQ(fields.size(), 2U);
+    const auto* spacing = std::get_if<inspector::FloatRowModel>(&fields.front().row);
+    ASSERT_NE(spacing, nullptr);
+    const auto key = spacing->key;
+    EXPECT_EQ(spacing->unit, editor_widgets::NumberUnit::Metres);
+    const auto checkEstimate = [&](std::string_view text, bool error) {
+        auto quick = projection_->QuickProperties();
+        ASSERT_EQ(quick.size(), 2U);
+        const auto* readout = std::get_if<inspector::TextRowModel>(&quick.back().row);
+        ASSERT_NE(readout, nullptr);
+        EXPECT_EQ(readout->value, text);
+        EXPECT_EQ(readout->error, error);
+        EXPECT_FALSE(readout->key.IsValid());
+        const auto& model = projection_->Model();
+        const auto section =
+            std::ranges::find(model.sections, "Irradiance Volume", &inspector::SectionModel::title);
+        ASSERT_NE(section, model.sections.end());
+        for (const auto& row : section->rows) {
+            const auto* probes = std::get_if<inspector::TextRowModel>(&row);
+            if (probes && probes->label == "Probes") {
+                EXPECT_EQ(probes->error, error);
+                if (error)
+                    EXPECT_EQ(probes->diagnostic, readout->diagnostic);
+                return;
+            }
+        }
+        ADD_FAILURE() << "The Inspector Probes row is missing";
+    };
+    checkEstimate("240 probes", false);
+    using inspector::EditPropertyIntent;
+    using inspector::Intent;
+    using inspector::PropertyEditPhase;
+    const std::array preview{Intent{EditPropertyIntent{key, PropertyEditPhase::Begin}},
+                             Intent{EditPropertyIntent{key, PropertyEditPhase::Update, 0.25F}}};
+    ASSERT_TRUE(Dispatch(preview, Owner(key)).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    checkEstimate("122,880 probes", true);
+
+    ASSERT_TRUE(coordinator_.CancelActive(InteractionCancelReason::Escape).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    checkEstimate("240 probes", false);
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 0U);
+}
+
+TEST_F(InspectorInteractionFixture, QuickAndPaneFinishOldPropertyBeforeBeginningTheOther) {
+    ASSERT_TRUE(world_->AddComponent<scene::RectangleLight>(entity_).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    using inspector::EditPropertyIntent;
+    using inspector::Intent;
+    using inspector::PropertyEditPhase;
+    const auto quick = projection_->QuickProperties();
+    const auto width = std::ranges::find(quick, "width", &inspector::QuickProperty::name);
+    ASSERT_NE(width, quick.end());
+    const auto upper = std::get<inspector::FloatRowModel>(width->row).key;
+    const auto lower = FindInspectorKey(projection_->Model(), "Width");
+    ASSERT_NE(upper, lower);
+    EXPECT_EQ(projection_->ResolveProperty(upper).Unwrap(),
+              projection_->ResolveProperty(lower).Unwrap());
+    const auto* light = world_->TryGetComponent<scene::RectangleLight>(entity_);
+    const float initial = light->width;
+
+    InspectorIntentDispatcher dispatcher;
+    for (const bool startInQuick : {false, true}) {
+        const auto oldKey = startInQuick ? upper : lower;
+        const auto newKey = startInQuick ? lower : upper;
+        const std::array begin{Intent{EditPropertyIntent{oldKey, PropertyEditPhase::Begin}}};
+        ASSERT_TRUE(Dispatch(begin, Owner(oldKey)).IsOk());
+        const auto before = light->width;
+        const std::array finish{
+            Intent{EditPropertyIntent{oldKey, PropertyEditPhase::Update, before + 1.0F}},
+            Intent{EditPropertyIntent{oldKey, PropertyEditPhase::Commit}}};
+        const std::array replace{Intent{EditPropertyIntent{newKey, PropertyEditPhase::Begin}}};
+        const auto active = inspector::OwnerObservation{
+            .paneDrawn = true, .observedKey = newKey, .ownsEditFocus = true};
+        coordinator_.BeginFrame();
+        auto routed =
+            RouteInspectorIntents({.dispatcher = &dispatcher,
+                                   .state = &uiState_,
+                                   .projection = projection_.get(),
+                                   .sceneEdit = &coordinator_,
+                                   .intents = startInQuick ? std::span<const Intent>{replace}
+                                                           : std::span<const Intent>{finish},
+                                   .owner = startInQuick ? &active : nullptr,
+                                   .quickIntents = startInQuick ? std::span<const Intent>{finish}
+                                                                : std::span<const Intent>{replace},
+                                   .quickOwner = startInQuick ? nullptr : &active,
+                                   .reflection = reflection_.get()});
+        ASSERT_TRUE(routed.IsOk()) << routed.GetError().Message();
+        ASSERT_TRUE(coordinator_.EndFrame().IsOk());
+        ASSERT_NE(coordinator_.ActiveInspectorKey(), nullptr);
+        EXPECT_EQ(*coordinator_.ActiveInspectorKey(), newKey);
+        EXPECT_FLOAT_EQ(light->width, before + 1);
+        ASSERT_TRUE(coordinator_.CancelActive(InteractionCancelReason::Escape).IsOk());
+    }
+    EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), 2U);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_FLOAT_EQ(light->width, initial);
 }
 
 TEST_F(InspectorInteractionFixture, RotationDragRetainsOtherEulerAxesUntilEditEnds) {

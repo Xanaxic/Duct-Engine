@@ -8,6 +8,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 
+#include <algorithm>
 #include <variant>
 #include <vector>
 
@@ -26,7 +27,7 @@ auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>
     std::vector<inspector::Intent> uiIntents;
     std::vector<inspector::Intent> propertyIntents;
     uiIntents.reserve(desc.intents.size());
-    propertyIntents.reserve(desc.intents.size());
+    propertyIntents.reserve(desc.intents.size() + desc.quickIntents.size());
     for (const inspector::Intent& intent : desc.intents) {
         if (const auto* action = std::get_if<inspector::InvokeActionIntent>(&intent)) {
             if (!desc.domain)
@@ -54,8 +55,22 @@ auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>
 
     inspector::OwnerObservation owner =
         desc.owner != nullptr ? *desc.owner : inspector::OwnerObservation{};
+    const inspector::OwnerObservation quickOwner =
+        desc.quickOwner != nullptr ? *desc.quickOwner : inspector::OwnerObservation{};
+    const auto* activeKey = desc.sceneEdit->ActiveInspectorKey();
+    // The toolbar draws before the pane. Commit/cancel on the old surface before a
+    // replacement Begin, regardless of the order in which the two surfaces were drawn.
+    const bool quickFirst =
+        activeKey != nullptr &&
+        (quickOwner.observedKey == *activeKey ||
+         std::ranges::any_of(desc.quickIntents, [activeKey](const inspector::Intent& intent) {
+             const auto* edit = std::get_if<inspector::EditPropertyIntent>(&intent);
+             return edit != nullptr && edit->key == *activeKey;
+         }));
+    const auto insertion = quickFirst ? propertyIntents.begin() : propertyIntents.end();
+    propertyIntents.insert(insertion, desc.quickIntents.begin(), desc.quickIntents.end());
     return desc.sceneEdit->DispatchInspector(propertyIntents, owner, *desc.projection,
-                                             *desc.reflection);
+                                             *desc.reflection, quickOwner);
 }
 
 } // namespace duct::editor

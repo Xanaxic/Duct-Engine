@@ -26,6 +26,8 @@ struct InspectorIntentRouteDesc {
     SceneEditCoordinator* sceneEdit = nullptr;
     std::span<const inspector::Intent> intents{};
     const inspector::OwnerObservation* owner = nullptr;
+    std::span<const inspector::Intent> quickIntents{};
+    const inspector::OwnerObservation* quickOwner = nullptr;
     const editor_framework::ReflectionContext* reflection = nullptr;
     DomainSession* domain = nullptr;
 };

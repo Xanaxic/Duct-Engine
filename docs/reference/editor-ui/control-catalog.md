@@ -106,6 +106,31 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
 - 轴心语义不变：Median 为选中根世界原点平均，Active 为 primary 原点，Individual 旋转/缩放绕各自原点，平移一致。控件只提交既有 typed intent，不直接改写 model；
 - Vertex Snap、Surface Snap、Lock Selection 在无 backend 期间保持 disabled。
 
+#### Scene Context Bar · 组件快调
+
+- Edit 模式下，单选时在工具组与右侧 Object/Space 状态之间最多显示一组快调。单一灯组件优先；
+  无灯时只在 Mesh Renderer、Reflection Probe 和 Irradiance Volume 中恰有一个适用组件时显示。无选、多选、复合灯、
+  无灯但候选不唯一、Play/Simulate 不显示；四视口共用一组。紧接当前工具组实际末端，
+  复用 Scene Context Bar 的同一分隔线、间距及配色，行高不变。用 16 logical px 的组件已登记 SVG 代替类型文字；
+  实体名按内容占宽，最多 100 logical px，省略时悬停可读全名。不新增图标，也不拿可见性图标代替发光开关。
+  Rectangle 的灯型图标依赖独立发布的 `EditorAreaLight`；未登记时只显示实体名和字段，不借用其他灯型图标。
+- Directional：Color、Intensity。Point：Enabled、Color、Intensity、Range。
+  Spot：Enabled、Color、Intensity、Outer Half Angle。Rectangle：Enabled、Color、
+  Luminance、Width、Height。栏内数字短标签使用 Int、Lum、Rng、Outer、W、H；
+  单位放进数字框：Spot/Point 强度为 cd，Rectangle 亮度为 cd/m²。
+  每个控件悬停显示完整字段名；数值复用 NumberField 的范围、拖动和文字编辑。
+- Mesh Renderer：`EditorMesh`、`Render` Checkbox 对应 Inspector 的 `Visible`，
+  只改网格的渲染可见性，不改 Hierarchy 的临时隐藏，关闭后仍可从上栏打开。
+- Reflection Probe：`EditorReflectionProbe`、`Pri` 对应整数 `Priority`、`Blend` 对应米制
+  `Blend Distance`；捕获点和烘焙状态留在 Inspector。Transform、Camera、Environment 不上栏。
+- Irradiance Volume：`EditorIrradianceVolume`、`Spacing` 对应米制 `Probe Spacing`，并排显示
+  同源只读的预计探针数（例如 `240 probes`）。按当前体积、Spacing Scale 和间距实时更新；超限或
+  网格无效复用 Inspector 的 Error 语义色，悬停说明原因。数字不是已烘焙数量。Spacing Scale、
+  Fit to Scene、无效探针及 Bake 状态只在 Inspector；上栏不触发 Bake。
+- 空间不够时整组及其分隔线隐藏，属性仍可在 Inspector 编辑。不挤压原工具和状态，不设可编辑下拉。
+  两处使用同一属性与撤销栈；只有发起编辑的控件持有输入。缩窄导致快调消失、切换选择或文档时
+  取消旧预览，不把预览转交给另一处。颜色继续使用已有 HDR ColorPicker 的 Apply/Cancel。
+
 ## 标准 Checkbox
 
 ### 语义
@@ -998,6 +1023,12 @@ Profiler 照常渲染但不显示名称/盒框、不可拾取，Reflection Probe
 完整产品规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。
 
 ## ColorPicker / NumberField
+
+Rectangle Light 使用主选实体的可折叠段，行序 Enabled、Color、Luminance、
+Width、Height、Range。Color 复用无 Alpha HDR 色盘，Luminance 小数两位，单位 cd/m²，
+拖动 0.10/px、Ctrl 吸附 1；宽、高、范围使用米制三位小数、0.01 m/px、Ctrl 吸附 0.1 m，
+各自下限 0.010 m。沿用 R5 预览、单步提交、Esc 恢复和编辑焦点。非法值保留并在段末显示
+`Light not rendered. Check Color, Luminance, Width, Height and Range.`。
 
 本轮用户批准的方向光定稿以 Color 色块作为入口；公共 recipe 位于 `editor_widgets`，DGUI 只提供绘图、环形命中、弹层和数字输入。
 

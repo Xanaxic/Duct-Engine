@@ -1019,7 +1019,8 @@ auto SceneEditCoordinator::ActiveInspectorKey() const noexcept -> const UiKey* {
 auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> intents,
                                              const inspector::OwnerObservation& observation,
                                              const InspectorProjection& projection,
-                                             const editor_framework::ReflectionContext& reflection)
+                                             const editor_framework::ReflectionContext& reflection,
+                                             const inspector::OwnerObservation& quickObservation)
     -> Result<void> {
     if (interaction_->Kind() == InteractionKind::GizmoTransform) {
         return Result<void>::Ok();
@@ -1072,9 +1073,6 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
                 ErrorCode::InvalidState,
                 "EditorSceneEditCoordinator Inspector begin requires an active document",
                 ErrorSubsystem::Editor);
-        }
-        if (interaction_->Kind() == InteractionKind::InspectorProperty) {
-            DUCT_TRY(CancelActive(InteractionCancelReason::ToolChanging));
         }
         InteractionIdentity identity{
             .documentGeneration = documentGeneration_,
@@ -1136,6 +1134,13 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
                 break;
             }
             const InspectorPropertyAddress address = std::move(resolved).Unwrap();
+            // A replacement control has already started receiving input. Roll back a lost
+            // previous owner without invalidating the new control's native input generation.
+            if (interaction_->Kind() == InteractionKind::InspectorProperty) {
+                dispatched = interaction_->CancelInspector();
+                if (dispatched.IsErr())
+                    break;
+            }
             if (commitIndex < intents.size() && updateIndex < intents.size()) {
                 const auto* update = AsPropertyEdit(intents[updateIndex]);
                 auto command = makeCommand(address, update->value);
@@ -1260,9 +1265,11 @@ auto SceneEditCoordinator::DispatchInspector(std::span<const inspector::Intent> 
         return Result<void>::Ok();
     }
     const auto* key = interaction_->InspectorKey();
-    if (observation.paneDrawn && key != nullptr && observation.observedKey == *key) {
+    const auto& owner =
+        key != nullptr && quickObservation.observedKey == *key ? quickObservation : observation;
+    if (owner.paneDrawn && key != nullptr && owner.observedKey == *key) {
         interaction_->ObserveOwner();
-        if (!observation.pointerInsideControl && !observation.ownsEditFocus) {
+        if (!owner.pointerInsideControl && !owner.ownsEditFocus) {
             return CancelActive(InteractionCancelReason::PointerLeftControl);
         }
     }

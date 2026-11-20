@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/editor_surfaces/editor_scene_tool.h"
 #include "engine/ui/editor_surfaces/editor_workspace_page.h"
+#include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
@@ -153,6 +154,8 @@ using ContextToolbarIntent =
 
 struct ContextToolbarResult {
     std::vector<ContextToolbarIntent> intents;
+    dgui::Rect quickPropertiesRect{};
+    editor_widgets::CompactDividerDesc quickPropertiesDivider{};
 };
 
 [[nodiscard]] auto DrawSceneContextToolbar(dgui::Canvas& canvas, const dgui::Context& dguiContext,
