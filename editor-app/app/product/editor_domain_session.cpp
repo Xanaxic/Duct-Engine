@@ -65,6 +65,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <limits>
@@ -81,6 +82,40 @@ namespace duct::editor {
 namespace {
 
 constexpr log::Category kLogCategory{"EditorDomainSession"};
+
+#ifdef DUCT_DEBUG
+// Local bake scenes can supply their in-session authoring state without a scene schema change.
+// This is only a startup input; baking and rendering read the normal MeshRenderer component.
+[[nodiscard]] auto ApplyStartupLightmapReceivers(scene::World& world) -> Result<void> {
+#ifdef _MSC_VER
+    char* buffer = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&buffer, &size, "DUCT_EDITOR_STATIC_RECEIVERS") != 0)
+        return Result<void>::Err(ErrorCode::InvalidData, "Cannot read static receiver list",
+                                 ErrorSubsystem::Editor);
+    const std::unique_ptr<char, decltype(&std::free)> storage(buffer, &std::free);
+    const auto* input = storage.get();
+#else
+    const auto* input = std::getenv("DUCT_EDITOR_STATIC_RECEIVERS");
+#endif
+    std::string_view ids = input ? input : "";
+    while (!ids.empty()) {
+        const auto comma = ids.find(',');
+        DUCT_TRY_ASSIGN(auto guid, core::ParseGuid(ids.substr(0, comma)));
+        const auto entity = world.FindBySceneId(core::SceneEntityId{guid});
+        auto* mesh =
+            entity ? world.GetWorld().TryGetComponent<scene::MeshRenderer>(*entity) : nullptr;
+        if (!mesh)
+            return Result<void>::Err(ErrorCode::InvalidData, "Static receiver is not a scene mesh",
+                                     ErrorSubsystem::Editor);
+        mesh->mobility = scene::MeshMobility::Static;
+        if (comma == std::string_view::npos)
+            break;
+        ids.remove_prefix(comma + 1);
+    }
+    return Result<void>::Ok();
+}
+#endif
 
 [[nodiscard]] auto BeginStartupGate(app::StartupGateWriter* writer,
                                     const app::StartupGateSpec& gate) -> Result<void> {
@@ -260,6 +295,9 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
     DUCT_TRY(BeginStartupGate(startupGates, OpenStartupSceneGate()));
     DUCT_TRY_ASSIGN(auto startupReport,
                     OpenStartupScene(engine, *next->sceneSerializer, next->binding));
+#ifdef DUCT_DEBUG
+    DUCT_TRY(ApplyStartupLightmapReceivers(*next->sceneWorld));
+#endif
     LogSceneLoadReport(startupReport);
     if (startupGates != nullptr && engine.project != nullptr && next->binding.requiresInitialSave) {
         const Error diagnostic(ErrorCode::FileNotFound,

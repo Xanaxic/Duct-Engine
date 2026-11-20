@@ -930,7 +930,8 @@ Scene → RenderRuntime → Forward。预填图只用于诊断。修改一盏灯
 间接光变化；动态物体保持探针路径。交付可启动的 Editor、场景与最短操作；本片不保存烘焙资产，
 不做全场 Sponza、不加正式依赖、不做方向编码，不修改两份图标文件、不提交、不推送。
 
-Bake 用 R3b Final GI 的辐照度和距离矩
+本地启动器 `build/verification/r3c-editor-room/Open Bake Room.cmd` 仅为 Debug Editor 按
+SceneEntityId 提供会话内 Static 声明；不改变场景格式。Bake 用 R3b Final GI 的辐照度和距离矩
 采样静态接收面的作者 UV1，不引入逐纹素独立光传输。Vulkan / D3D12 各烘焙两次，均生成
 一张 128×128 RGBA16F 图集和一个静态实例绑定。后墙对照区域两次直射均为零，间接光随
 方向光强度 4→16 增加；固定探针结果、撤下图集后，动态方块的对照区域逐像素不变而静态
