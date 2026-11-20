@@ -265,6 +265,7 @@ auto SceneSnapshotOperations::RegisterCopyableSnapshotCodecs(
     DUCT_TRY(codecs.RegisterCopyable<DirectionalLight>());
     DUCT_TRY(codecs.RegisterCopyable<PointLight>());
     DUCT_TRY(codecs.RegisterCopyable<SpotLight>());
+    DUCT_TRY(codecs.RegisterCopyable<RectangleLight>());
     DUCT_TRY(codecs.RegisterCopyable<Name>());
     DUCT_TRY(codecs.RegisterCopyable<Tag>());
     DUCT_TRY(codecs.RegisterCopyable<Velocity>());
@@ -353,6 +354,7 @@ auto SceneSnapshotOperations::DefaultAccountedComponentTypes()
         duct::ecs::ComponentTypeIdOf<DirectionalLight>(),
         duct::ecs::ComponentTypeIdOf<PointLight>(),
         duct::ecs::ComponentTypeIdOf<SpotLight>(),
+        duct::ecs::ComponentTypeIdOf<RectangleLight>(),
         duct::ecs::ComponentTypeIdOf<Name>(),
         duct::ecs::ComponentTypeIdOf<Tag>(),
         duct::ecs::ComponentTypeIdOf<Velocity>(),

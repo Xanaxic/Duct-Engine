@@ -3,6 +3,13 @@ float3 ReadLightVector(uint word) {
                   asfloat(lightTable[word + 2u]));
 }
 
+#ifdef DUCT_FRAME
+#if defined(float3)
+#define DUCT_RECT_GLSL
+#endif
+#endif
+#include "rect_light.inc"
+
 float3 SumLocalLights(float2 pixel, float3 worldPosition, float3 normal, float3 viewDir,
                       float nDotV, float3 albedo, float3 f0, float metallic, float roughness) {
     const uint4 grid = DUCT_FRAME(lightGrid);
@@ -23,7 +30,11 @@ float3 SumLocalLights(float2 pixel, float3 worldPosition, float3 normal, float3 
         while (bits != 0u) {
             const uint light = (word * 32u + uint(firstbitlow(bits))) * 16u;
             bits &= bits - 1u;
-            const float3 v = worldPosition - ReadLightVector(light);
+            if (lightTable[light + 13u] == 2u) {
+            sum += RectLighting(light,worldPosition,normal,viewDir,nDotV,albedo,f0,metallic,roughness);
+            continue;
+        }
+        const float3 v = worldPosition - ReadLightVector(light);
             const float distanceSq = dot(v, v);
             const float range = asfloat(lightTable[light + 3u]);
             if (distanceSq <= 0.0 || distanceSq >= range * range) {

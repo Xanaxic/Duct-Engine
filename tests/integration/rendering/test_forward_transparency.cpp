@@ -2275,6 +2275,7 @@ class ForwardClusteredLights : public ForwardIndirectLighting {
         std::vector<std::byte> image;
         std::vector<std::uint32_t> table;
         std::uint32_t rowPitch = 0;
+        ViewportReadback display;
     };
 
     static constexpr duct::render::Extent2D kExtent{129, 97};
@@ -2367,7 +2368,8 @@ class ForwardClusteredLights : public ForwardIndirectLighting {
                     }));
             LinearFrame result{.image = std::vector<std::byte>(imageBytes),
                                .table = std::vector<std::uint32_t>(tableWords),
-                               .rowPitch = pitch};
+                               .rowPitch = pitch,
+                               .display = std::move(display)};
             DUCT_TRY(device.ReadBuffer(staging, 0, result.image));
             if (tableWords)
                 DUCT_TRY(device.ReadBuffer(staging, imageBytes,
@@ -2415,6 +2417,45 @@ class ForwardClusteredLights : public ForwardIndirectLighting {
                (std::max)(d * d, 0.0001);
     }
 };
+
+TEST_F(ForwardClusteredLights, AuthoredRectangleKeepsTheNearestEdgeAndUsesOneSidedEmission) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255).IsOk());
+    const auto entity = scene_->scene.CreateEntity().Unwrap();
+    auto& rectangle =
+        scene_->world
+            .AddComponent<scene::RectangleLight>(entity, scene::RectangleLight{.luminance = 2.0F,
+                                                                               .width = 1.8F,
+                                                                               .height = .6F,
+                                                                               .range = 1.0F,
+                                                                               .enabled = false})
+            .Unwrap()
+            .get();
+    ASSERT_TRUE(
+        scene_->scene
+            .SetTransform(entity, {.position = {1.2F, 0, .55F}, .rotation = math::Quat{1, 0, 0, 0}})
+            .IsOk());
+    auto off = CaptureLinear(0);
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    rectangle.enabled = true;
+    auto on = CaptureLinear(1);
+    ASSERT_TRUE(on.IsOk()) << FormatError(on.GetError());
+    EXPECT_EQ(on.Unwrap().table[13], 2U);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(on.Unwrap().table[12]), 1.8F);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(on.Unwrap().table[14]), .6F);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(on.Unwrap().table[15]), 1.0F);
+    EXPECT_GT(Sample(on.Unwrap(), 64, 48, 0), Sample(off.Unwrap(), 64, 48, 0));
+    rectangle.range = .6F;
+    auto outside = CaptureLinear(1);
+    ASSERT_TRUE(outside.IsOk()) << FormatError(outside.GetError());
+    EXPECT_FLOAT_EQ(Sample(outside.Unwrap(), 64, 48, 0), Sample(off.Unwrap(), 64, 48, 0));
+    rectangle.range = 1.0F;
+    ASSERT_TRUE(scene_->scene.SetTransform(entity, {.position = {1.2F, 0, .55F}}).IsOk());
+    auto back = CaptureLinear(1);
+    ASSERT_TRUE(back.IsOk()) << FormatError(back.GetError());
+    for (const auto x : {44U, 64U, 96U})
+        EXPECT_FLOAT_EQ(Sample(back.Unwrap(), x, 48, 0), Sample(off.Unwrap(), x, 48, 0));
+}
 
 TEST_F(ForwardClusteredLights, WordBoundariesAndSpotCosinesAgreeWithLinearReference) {
     ASSERT_TRUE(Prepare(255).IsOk());
@@ -3140,7 +3181,7 @@ TEST(ForwardShadow, OpaqueAndMaskedCastersDarkenReceiverWhileBlendAndDiscardedMa
     }
 }
 
-class ForwardLocalReflections : public ForwardIndirectLighting {
+class ForwardLocalReflections : public ForwardClusteredLights {
   protected:
     auto Capture(duct::render::IndirectLightingView mode) -> duct::Result<ViewportReadback> {
         DUCT_TRY_ASSIGN(auto image, ForwardIndirectLighting::Capture(mode));
@@ -8383,6 +8424,91 @@ TEST_F(ForwardLocalReflections, ClusteredShadowedProfileKeepsProbeAndLightsTrans
     auto indirect = Capture(duct::render::IndirectLightingView::IndirectOnly);
     ASSERT_TRUE(indirect.IsOk()) << duct::FormatError(indirect.GetError());
     EXPECT_EQ(indirect.Unwrap().pixels, off.Unwrap().pixels);
+}
+
+TEST_F(ForwardLocalReflections, AuthoredRectangleContributesWithShadowsReflectionsAndIrradiance) {
+    using namespace duct;
+    ASSERT_TRUE(PrepareLocal(.4F, DUCT_SHADER_DIR, .5F).IsOk());
+    ASSERT_TRUE(AddProbe("red.ductreflection", 1).IsOk());
+    auto& scene = *scene_;
+    const core::SceneEntityId volumeId{0xa301, 1};
+    const auto volumeEntity = scene.scene.CreateEntityWithId(volumeId).Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(volumeEntity, {.scale = {2, 2, 2}}).IsOk());
+    auto& volume = scene.world.AddComponent<scene::IrradianceVolume>(volumeEntity).Unwrap().get();
+    auto volumeData = tests::MakeUniformIrradianceVolume(
+        volumeId, resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap(),
+        {.1F, .2F, .3F});
+    const AssetId volumeAsset{0xa302, 1};
+    ASSERT_TRUE(scene.resources
+                    .RegisterLoaded("/rectangle/irradiance",
+                                    resource::IrradianceVolumeResource(std::move(volumeData)))
+                    .IsOk());
+    ASSERT_TRUE(
+        scene.assets
+            .RegisterAsset(volumeAsset, "/rectangle/irradiance",
+                           resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
+            .IsOk());
+    volume.irradiance = {.assetId = volumeAsset};
+    const math::Quat towardReceiver{1, 0, 0, 0};
+    auto sun = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(sun, {.rotation = towardReceiver}).IsOk());
+    auto& directional = scene.world.AddComponent<scene::DirectionalLight>(sun).Unwrap().get();
+    directional.castsShadow = true;
+    directional.intensity = .25F;
+    auto local = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(local, {.position = {0, 0, 1}, .rotation = towardReceiver})
+                    .IsOk());
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::PointLight>(
+                        local, scene::PointLight{.color = {0, 1, 0}, .intensity = .1F})
+                    .IsOk());
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::SpotLight>(
+                        local, scene::SpotLight{.color = {0, 0, 1}, .intensity = .1F})
+                    .IsOk());
+    auto panel = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        scene.scene.SetTransform(panel, {.position = {0, 0, .55F}, .rotation = towardReceiver})
+            .IsOk());
+    auto& rectangle = scene.world
+                          .AddComponent<scene::RectangleLight>(
+                              panel,
+                              scene::RectangleLight{
+                                  .luminance = 2, .width = 1.8F, .height = .6F, .enabled = false})
+                          .Unwrap()
+                          .get();
+    auto off = CaptureLinear(2);
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    ASSERT_FALSE(scene.runtime->GetFrameDiagnostics().reflectionProbes.empty());
+    rectangle.enabled = true;
+    auto on = CaptureLinear(3);
+    ASSERT_TRUE(on.IsOk()) << FormatError(on.GetError());
+    auto evidence = tests::rendering::detail::CurrentGpuGateEvidenceRoot();
+    ASSERT_TRUE(evidence.IsOk()) << FormatError(evidence.GetError());
+    for (unsigned channel = 0; channel < 3; ++channel) {
+        const auto before = Sample(off.Unwrap(), 64, 48, channel);
+        const auto after = Sample(on.Unwrap(), 64, 48, channel);
+        EXPECT_GT(after, before);
+        std::printf("Full Forward center HDR channel %u: %.7g -> %.7g\n", channel, before, after);
+    }
+    if (evidence.Unwrap()) {
+        for (const auto* frame : {&off.Unwrap(), &on.Unwrap()}) {
+            std::vector<std::byte> packed;
+            for (std::uint32_t y = 0; y < kExtent.height; ++y) {
+                const auto start = frame->image.begin() + std::size_t(y) * frame->rowPitch;
+                packed.insert(packed.end(), start, start + kExtent.width * 8);
+            }
+            auto written = tests::rendering::detail::WriteEvidenceBytes(
+                *evidence.Unwrap(),
+                frame == &off.Unwrap() ? "product-full-off.rgba16f" : "product-full-on.rgba16f",
+                packed);
+            ASSERT_TRUE(written.IsOk()) << FormatError(written.GetError());
+        }
+    }
+    rectangle.enabled = false;
+    auto restored = CaptureLinear(2);
+    ASSERT_TRUE(restored.IsOk()) << FormatError(restored.GetError());
+    EXPECT_EQ(restored.Unwrap().display.pixels, off.Unwrap().display.pixels);
 }
 
 TEST_F(ForwardLocalReflections, RepeatedFramesReuseResidencyAndClearingReferenceAllowsUnload) {

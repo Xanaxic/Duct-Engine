@@ -166,7 +166,7 @@ TEST_F(ApplicationPlaySessionTest, ClonePreservesAuthoredSceneByPersistentIdenti
               dirtyBefore.queued);
 }
 
-TEST_F(ApplicationPlaySessionTest, KeepsBothLocalLightComponentsInAnIsolatedPlayWorld) {
+TEST_F(ApplicationPlaySessionTest, KeepsLocalLightComponentsInAnIsolatedPlayWorld) {
     auto& edit = state.mainWorld;
     const auto entity = edit.sceneWorld.CreateEntity().Unwrap();
     const auto id = edit.sceneWorld.GetSceneId(entity).value();
@@ -179,6 +179,9 @@ TEST_F(ApplicationPlaySessionTest, KeepsBothLocalLightComponentsInAnIsolatedPlay
                                 .outerHalfAngle = 0.8F};
     ASSERT_TRUE(edit.world.AddComponent<scene::PointLight>(entity, point).IsOk());
     ASSERT_TRUE(edit.world.AddComponent<scene::SpotLight>(entity, spot).IsOk());
+    const scene::RectangleLight rectangle{
+        .luminance = 7.5F, .width = 1.25F, .height = .75F, .range = 3.0F};
+    ASSERT_TRUE(edit.world.AddComponent<scene::RectangleLight>(entity, rectangle).IsOk());
     ASSERT_TRUE(state.RequestPlaySession(app::PlaySessionAction::Start).IsOk());
     auto entered = state.ApplyPlaySessionRequest(nullptr);
     ASSERT_TRUE(entered.IsOk()) << entered.GetError().Message();
@@ -190,6 +193,13 @@ TEST_F(ApplicationPlaySessionTest, KeepsBothLocalLightComponentsInAnIsolatedPlay
     auto* playSpot = play.world.TryGetComponent<scene::SpotLight>(*clone);
     ASSERT_NE(playPoint, nullptr);
     ASSERT_NE(playSpot, nullptr);
+    auto* playRectangle = play.world.TryGetComponent<scene::RectangleLight>(*clone);
+    ASSERT_NE(playRectangle, nullptr);
+    EXPECT_FLOAT_EQ(playRectangle->luminance, rectangle.luminance);
+    EXPECT_FLOAT_EQ(playRectangle->width, rectangle.width);
+    EXPECT_FLOAT_EQ(playRectangle->height, rectangle.height);
+    EXPECT_TRUE(playRectangle->enabled);
+    playRectangle->enabled = false;
     EXPECT_EQ(playPoint->color, point.color);
     EXPECT_FLOAT_EQ(playPoint->intensity, point.intensity);
     EXPECT_FLOAT_EQ(playPoint->range, point.range);
@@ -205,6 +215,7 @@ TEST_F(ApplicationPlaySessionTest, KeepsBothLocalLightComponentsInAnIsolatedPlay
     ASSERT_TRUE(state.RequestPlaySession(app::PlaySessionAction::Stop).IsOk());
     ASSERT_TRUE(state.ApplyPlaySessionRequest(nullptr).IsOk());
     EXPECT_FALSE(edit.world.TryGetComponent<scene::PointLight>(entity)->enabled);
+    EXPECT_TRUE(edit.world.TryGetComponent<scene::RectangleLight>(entity)->enabled);
     EXPECT_FLOAT_EQ(edit.world.TryGetComponent<scene::SpotLight>(entity)->outerHalfAngle,
                     spot.outerHalfAngle);
 }

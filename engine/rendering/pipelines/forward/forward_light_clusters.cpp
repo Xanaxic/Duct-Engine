@@ -40,13 +40,26 @@ auto BuildLightClusterInput(std::span<const scene_renderer::RenderLocalLight> li
     for (const auto& light : lights) {
         if (!light.enabled || light.intensity == 0 || light.color == math::float3{})
             continue;
+        const bool rectangle = light.kind == scene_renderer::LocalLightKind::Rectangle;
+        const float radius = rectangle
+                                 ? light.range + std::hypot(light.width * .5F, light.height * .5F)
+                                 : light.range;
         const auto epsilon =
             10.0F * math::kEpsilon * std::max({1.0F, light.range, math::Length(light.position)});
         if (std::ranges::any_of(frustum.planes, [&](const auto& plane) {
-                return SignedDistance(plane, light.position) < -light.range - epsilon;
+                return SignedDistance(plane, light.position) < -radius - epsilon;
             }))
             continue;
         const auto b = [](float value) { return std::bit_cast<std::uint32_t>(value); };
+        if (rectangle) {
+            const auto& q = light.rotation;
+            result.prefix.push_back({b(light.position.x), b(light.position.y), b(light.position.z),
+                                     b(radius), b(q.x), b(q.y), b(q.z), b(q.w), b(light.color.x),
+                                     b(light.color.y), b(light.color.z), b(light.intensity),
+                                     b(light.width), static_cast<std::uint32_t>(light.kind),
+                                     b(light.height), b(light.range)});
+            continue;
+        }
         result.prefix.push_back({b(light.position.x), b(light.position.y), b(light.position.z),
                                  b(light.range), b(light.axis.x), b(light.axis.y), b(light.axis.z),
                                  b(light.cosOuter), b(light.color.x), b(light.color.y),

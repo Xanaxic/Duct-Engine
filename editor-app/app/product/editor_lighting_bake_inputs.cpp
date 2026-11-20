@@ -240,6 +240,7 @@ auto FrozenLightingScene::Freeze(
     };
     DUCT_TRY(removeLights.template operator()<scene::PointLight>());
     DUCT_TRY(removeLights.template operator()<scene::SpotLight>());
+    DUCT_TRY(removeLights.template operator()<scene::RectangleLight>());
     result->transforms_->OnUpdate();
     auto status = Result<void>::Ok();
     std::vector<ecs::EntityHandle> probes;

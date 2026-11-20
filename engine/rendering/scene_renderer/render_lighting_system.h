@@ -31,7 +31,7 @@ class RenderLightingSystem final : public duct::ecs::System {
     void CollectLocalLights(RenderLightingData& data);
 
     // At most one current diagnostic per (SceneEntityId, kind); cleared on recovery or removal.
-    std::unordered_map<core::SceneEntityId, std::array<const char*, 2>, core::SceneEntityIdHash>
+    std::unordered_map<core::SceneEntityId, std::array<const char*, 3>, core::SceneEntityIdHash>
         lastLocalLightIssues_;
     LoggedIssue lastLoggedIssue_ = LoggedIssue::None;
     std::uint32_t lastLoggedDirectionalLightCount_ = 0;

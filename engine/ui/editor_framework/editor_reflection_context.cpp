@@ -65,6 +65,8 @@ auto ReflectionContext::RegisterBuiltinComponents() -> Result<void> {
     }
     DUCT_TRY(RegisterInspectorAccessors<scene::PointLight>(inspectorRegistry_, editorRegistry_));
     DUCT_TRY(RegisterInspectorAccessors<scene::SpotLight>(inspectorRegistry_, editorRegistry_));
+    DUCT_TRY(
+        RegisterInspectorAccessors<scene::RectangleLight>(inspectorRegistry_, editorRegistry_));
     if (auto result = RegisterInspectorAccessors<scene::EnvironmentComponent>(inspectorRegistry_,
                                                                               editorRegistry_);
         result.IsErr()) {

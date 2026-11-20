@@ -295,8 +295,8 @@ resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragme
 resource|scene_renderer.forward|shadowed_local_reflections_indirect_debug|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 
 # Local-light variants reuse the existing vertex packages.
-package|scene_renderer.forward|clustered|1|10|fragment|main|spirv|scene_renderer/scene_clustered.frag.spv|glslang-15.2.0|c1dfeb8d25ae3e92570517a625a8f9c0d8c6a9417120f0f6050381d4719bcf6a
-package|scene_renderer.forward|clustered|1|10|fragment|main|dxil|scene_renderer/scene_clustered.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|b5fedcb4aa3cdd86fdccc9f9e6463edd2af1586908b0258fee4c591f17b5b549
+package|scene_renderer.forward|clustered|1|10|fragment|main|spirv|scene_renderer/scene_clustered.frag.spv|glslang-15.2.0|3f74826ca24ba448316f1d1953e06c49a3b15b17833651ce59f755b29e752a68
+package|scene_renderer.forward|clustered|1|10|fragment|main|dxil|scene_renderer/scene_clustered.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|d9c1318bce6a7ddf0b8878211372266f0ff966952ef1784fe045beb3c2fb14fe
 resource|scene_renderer.forward|clustered|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|clustered|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|clustered|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -314,8 +314,8 @@ resource|scene_renderer.forward|clustered|fragment|Environment|irradianceCubemap
 resource|scene_renderer.forward|clustered|fragment|Environment|prefilterCubemap|3|combined_image_sampler|fragment
 resource|scene_renderer.forward|clustered|fragment|Environment|brdfLutTexture|4|combined_image_sampler|fragment
 resource|scene_renderer.forward|clustered|fragment|Frame|LightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|shadowed_clustered|1|10|fragment|main|spirv|scene_renderer/scene_shadowed_clustered.frag.spv|glslang-15.2.0|8c65ede20331cb9e77db472844cdc2b0917c6f51234af1e01039e1c0b15a752c
-package|scene_renderer.forward|shadowed_clustered|1|10|fragment|main|dxil|scene_renderer/scene_shadowed_clustered.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|085e5c0de377be5ff2916d3c5d497b64a5b8b19e1b6a64025eee4ca679edb9b3
+package|scene_renderer.forward|shadowed_clustered|1|10|fragment|main|spirv|scene_renderer/scene_shadowed_clustered.frag.spv|glslang-15.2.0|2ec50881814d4898ab9a3bafb76041c17088339283d2a2ce95df7ddbed30ed31
+package|scene_renderer.forward|shadowed_clustered|1|10|fragment|main|dxil|scene_renderer/scene_shadowed_clustered.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|e6329a890c2c072acdad63fea6116ff91e199ad5a6accbb00d8d5d3d093485ee
 resource|scene_renderer.forward|shadowed_clustered|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|shadowed_clustered|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|shadowed_clustered|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -335,8 +335,8 @@ resource|scene_renderer.forward|shadowed_clustered|fragment|Environment|brdfLutT
 resource|scene_renderer.forward|shadowed_clustered|fragment|Shadow|ShadowUniforms|0|uniform|fragment
 resource|scene_renderer.forward|shadowed_clustered|fragment|Shadow|uShadowMaps|1|combined_image_sampler|fragment|4
 resource|scene_renderer.forward|shadowed_clustered|fragment|Frame|LightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|local_reflections_clustered|1|10|fragment|main|spirv|scene_renderer/scene_local_reflections_clustered.frag.spv|glslang-15.2.0|ed6a6b6b5ca57023fadde51a2ef28a0e8a9ed47251669521ba402be20147ba77
-package|scene_renderer.forward|local_reflections_clustered|1|10|fragment|main|dxil|scene_renderer/scene_local_reflections_clustered.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|2f2f6774821c710d021fa092d1c63afcfb62d694b72e6e49908390ad64058cd8
+package|scene_renderer.forward|local_reflections_clustered|1|10|fragment|main|spirv|scene_renderer/scene_local_reflections_clustered.frag.spv|glslang-15.2.0|7a98f89053a0ec53bd9316b63da3c9378092272f0fd739ad17fb6f18ac5a882f
+package|scene_renderer.forward|local_reflections_clustered|1|10|fragment|main|dxil|scene_renderer/scene_local_reflections_clustered.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|c52238656b81ba1633a543d0897fd982fdb0c8f6ea8d93892e1371b53c135964
 resource|scene_renderer.forward|local_reflections_clustered|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|local_reflections_clustered|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|local_reflections_clustered|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -362,8 +362,8 @@ resource|scene_renderer.forward|local_reflections_clustered|fragment|Environment
 resource|scene_renderer.forward|local_reflections_clustered|fragment|Environment|reflectionProbe6|11|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_clustered|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 resource|scene_renderer.forward|local_reflections_clustered|fragment|Frame|LightTable|5|read_only_storage_buffer|fragment
-package|scene_renderer.forward|shadowed_local_reflections_clustered|1|10|fragment|main|spirv|scene_renderer/scene_shadowed_local_reflections_clustered.frag.spv|glslang-15.2.0|f030fb53d01782d9b28f871f8b885ea5f70f2aae97921fa104d6529a41442f13
-package|scene_renderer.forward|shadowed_local_reflections_clustered|1|10|fragment|main|dxil|scene_renderer/scene_shadowed_local_reflections_clustered.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|088af5d60d32b7b8b7ff7f7449a69006c96ba7d2769ae4c788970d6f505a0eba
+package|scene_renderer.forward|shadowed_local_reflections_clustered|1|10|fragment|main|spirv|scene_renderer/scene_shadowed_local_reflections_clustered.frag.spv|glslang-15.2.0|fb67032b263f54585140af767adde1aeae948e8661ce2f658f07c5b0b2a61217
+package|scene_renderer.forward|shadowed_local_reflections_clustered|1|10|fragment|main|dxil|scene_renderer/scene_shadowed_local_reflections_clustered.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|936726c3c65322cf2f9f0b70d8dc09310c7f15eb917a7d79d8b8fccd760e7535
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Frame|irradianceEnergyAtlas|2|combined_image_sampler|fragment
@@ -393,8 +393,8 @@ resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|En
 resource|scene_renderer.forward|shadowed_local_reflections_clustered|fragment|Frame|LightTable|5|read_only_storage_buffer|fragment
 
 # Per-view light table gather.
-package|scene_renderer.light_clusters|default|1|0|compute|main|spirv|scene_renderer/forward_light_clusters.comp.spv|glslang-15.2.0|f073f6c6e8a82aad505e1837cf953aa42073cea1febcc5fb19637e16c54181a6
-package|scene_renderer.light_clusters|default|1|0|compute|main|dxil|scene_renderer/forward_light_clusters.comp.dxil|dxc-1.9.2602.24-5191-d355aa83|eaf49a5a7fad1d7291c4b033683b391382413e11c859678c23a9f409a2720e29
+package|scene_renderer.light_clusters|default|1|0|compute|main|spirv|scene_renderer/forward_light_clusters.comp.spv|glslang-15.2.0|270357e80bc2c2c226f9929e398711727c64ea76e735bc3e101379f5c48c9c93
+package|scene_renderer.light_clusters|default|1|0|compute|main|dxil|scene_renderer/forward_light_clusters.comp.dxil|dxc-1.9.2602.24-5191-d355aa83|2a453f9dd81f7d00463933416ea65975ec0c978595052e092e6230db848d8a84
 resource|scene_renderer.light_clusters|default|compute|Frame|LightTable|0|storage_buffer|compute
 resource|scene_renderer.light_clusters|default|compute|Frame|ClusterView|1|uniform|compute
 push|scene_renderer.light_clusters|default|compute|DispatchOrigin|compute|0|16

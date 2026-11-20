@@ -96,6 +96,17 @@ TEST(EditorSceneDocument, ReopensLocalLightsFromDiskAndRestoresThemOnUndo) {
                                 .enabled = false};
     ASSERT_TRUE(author.world.AddComponent<scene::PointLight>(original).IsOk());
     ASSERT_TRUE(author.world.AddComponent<scene::SpotLight>(original, spot).IsOk());
+    const scene::RectangleLight rectangle{.color = {1.2F, 0.4F, 0.8F},
+                                          .luminance = 28.0F,
+                                          .width = 1.85F,
+                                          .height = 0.27F,
+                                          .range = 4.0F,
+                                          .enabled = false};
+    const math::Quat tilted = math::Quat::FromEuler(.5F, .2F, -.1F);
+    ASSERT_TRUE(
+        author.sceneWorld.SetTransform(original, {.position = {1, 2, 3}, .rotation = tilted})
+            .IsOk());
+    ASSERT_TRUE(author.world.AddComponent<scene::RectangleLight>(original, rectangle).IsOk());
     auto created = editor::SceneDocument::Create(
         editor::SceneDocumentSource::Unsaved("Local lights.ductscene"), author.sceneWorld,
         author.serializer, author.commandStack, std::nullopt, 1, true);
@@ -128,6 +139,18 @@ TEST(EditorSceneDocument, ReopensLocalLightsFromDiskAndRestoresThemOnUndo) {
         EXPECT_EQ(restored->range, spot.range);
         EXPECT_EQ(restored->innerHalfAngle, spot.innerHalfAngle);
         EXPECT_EQ(restored->outerHalfAngle, spot.outerHalfAngle);
+        const auto* panel = reopened.world.TryGetComponent<scene::RectangleLight>(*entity);
+        ASSERT_NE(panel, nullptr);
+        EXPECT_EQ(panel->color, rectangle.color);
+        EXPECT_EQ(panel->luminance, rectangle.luminance);
+        EXPECT_EQ(panel->width, rectangle.width);
+        EXPECT_EQ(panel->height, rectangle.height);
+        EXPECT_EQ(panel->range, rectangle.range);
+        EXPECT_FALSE(panel->enabled);
+        const auto* pose = reopened.world.TryGetComponent<scene::Transform>(*entity);
+        ASSERT_NE(pose, nullptr);
+        EXPECT_EQ(pose->position, (math::float3{1, 2, 3}));
+        EXPECT_NEAR(std::abs(math::Dot(pose->rotation, tilted)), 1.0F, 1e-6F);
     };
     checkLights(id);
     ASSERT_TRUE(reopened.sceneWorld.InitializeSnapshotCodecs().IsOk());
@@ -155,6 +178,7 @@ TEST(EditorSceneDocument, ReopensLocalLightsFromDiskAndRestoresThemOnUndo) {
     const auto pastedId = paste.Unwrap().selection.front();
     EXPECT_NE(pastedId, id);
     ASSERT_TRUE(reopened.commandStack.Execute(std::move(paste.Unwrap().command), context).IsOk());
+    checkLights(pastedId);
     auto reparent =
         editor_documents::ReparentEntityCommand::Create(reopened.sceneWorld, pastedId, id);
     ASSERT_TRUE(reparent.IsOk()) << reparent.GetError().Message();
@@ -162,7 +186,6 @@ TEST(EditorSceneDocument, ReopensLocalLightsFromDiskAndRestoresThemOnUndo) {
     const auto pastedEntity = reopened.sceneWorld.FindBySceneId(pastedId);
     ASSERT_TRUE(pastedEntity.has_value());
     EXPECT_EQ(reopened.sceneWorld.GetParent(*pastedEntity), reopened.sceneWorld.FindBySceneId(id));
-    checkLights(pastedId);
 }
 
 TEST(EditorSceneDocument, SaveAsOutsideProjectContentUpdatesExternalSourceId) {

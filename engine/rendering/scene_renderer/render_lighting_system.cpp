@@ -41,6 +41,8 @@ constexpr duct::log::Category kLogCategory{"RenderLightingSystem"};
         return "invalid range";
     case scene::LocalLightFieldIssue::Angles:
         return "invalid half angles";
+    case scene::LocalLightFieldIssue::Dimensions:
+        return "invalid rectangle dimensions";
     }
     return nullptr;
 }
@@ -81,25 +83,36 @@ void RenderLightingSystem::CollectLocalLights(RenderLightingData& data) {
         if (identity.value.IsNull())
             return;
         constexpr bool isSpot = std::is_same_v<Light, scene::SpotLight>;
-        constexpr auto kind = isSpot ? LocalLightKind::Spot : LocalLightKind::Point;
+        constexpr bool isRectangle = std::is_same_v<Light, scene::RectangleLight>;
+        constexpr auto kind = isRectangle ? LocalLightKind::Rectangle
+                              : isSpot    ? LocalLightKind::Spot
+                                          : LocalLightKind::Point;
         constexpr auto slot = static_cast<std::size_t>(kind);
         RenderLocalLight record{.id = identity.value,
                                 .position = world.matrix.GetTranslation(),
                                 .color = light.color,
-                                .intensity = light.intensity,
                                 .range = light.range,
                                 .kind = kind,
                                 .enabled = light.enabled};
+        if constexpr (isRectangle) {
+            record.intensity = light.luminance;
+            record.width = light.width;
+            record.height = light.height;
+        } else {
+            record.intensity = light.intensity;
+        }
         const char* issue = FieldIssueText(scene::ValidateLocalLightFields(light));
         if (!issue && !math::IsFinite(record.position))
             issue = "invalid world position";
-        if constexpr (isSpot) {
+        if constexpr (isSpot || isRectangle) {
             if (!issue) {
                 const auto& q = world.rotation;
                 const auto lengthSquared = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
                 if (!math::IsFinite(lengthSquared) ||
                     lengthSquared <= math::kEpsilon * math::kEpsilon) {
                     issue = "invalid world rotation";
+                } else if constexpr (isRectangle) {
+                    record.rotation = q.Normalized();
                 } else {
                     auto axis = math::TryNormalize(q.RotateVector({0, 0, 1}));
                     if (axis.IsErr()) {
@@ -120,7 +133,9 @@ void RenderLightingSystem::CollectLocalLights(RenderLightingData& data) {
         const auto previous = lastLocalLightIssues_.find(record.id);
         if (previous == lastLocalLightIssues_.end() || previous->second[slot] != issue) {
             duct::log::Write(duct::log::Level::Warn, kLogCategory, "%s %s not rendered: %s",
-                             isSpot ? "SpotLight" : "PointLight",
+                             isRectangle ? "RectangleLight"
+                             : isSpot    ? "SpotLight"
+                                         : "PointLight",
                              core::FormatGuid(record.id).c_str(), issue);
         }
     };
@@ -134,6 +149,11 @@ void RenderLightingSystem::CollectLocalLights(RenderLightingData& data) {
             [&](auto, const auto& light, const auto& id, const auto& transform) {
                 collect(light, id, transform);
             });
+    world_.ForEachEntityWith<const scene::RectangleLight, const scene::SceneId,
+                             const scene::LocalToWorld>(
+        [&](auto, const auto& light, const auto& id, const auto& transform) {
+            collect(light, id, transform);
+        });
     lastLocalLightIssues_ = std::move(issues);
     if (!lights.empty()) {
         std::ranges::sort(lights, [](const auto& a, const auto& b) {

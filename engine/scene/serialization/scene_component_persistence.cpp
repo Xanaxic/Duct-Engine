@@ -193,6 +193,7 @@ auto RegisterPersistenceDefaults(duct::core::TypeRegistry& registry) -> duct::Re
     DUCT_TRY(DirectionalLight::RegisterReflection(refReg));
     DUCT_TRY(PointLight::RegisterReflection(refReg));
     DUCT_TRY(SpotLight::RegisterReflection(refReg));
+    DUCT_TRY(RectangleLight::RegisterReflection(refReg));
     DUCT_TRY(EnvironmentComponent::RegisterReflection(refReg));
     DUCT_TRY(ReflectionProbe::RegisterReflection(refReg));
     DUCT_TRY(IrradianceVolume::RegisterReflection(refReg));
@@ -202,6 +203,7 @@ auto RegisterPersistenceDefaults(duct::core::TypeRegistry& registry) -> duct::Re
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<DirectionalLight>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<PointLight>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<SpotLight>(), registry));
+    DUCT_TRY(RegisterComponentPersistence(MakeEntry<RectangleLight>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<EnvironmentComponent>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<ReflectionProbe>(), registry));
     DUCT_TRY(RegisterComponentPersistence(MakeEntry<IrradianceVolume>(), registry));

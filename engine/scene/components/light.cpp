@@ -29,6 +29,15 @@ DUCT_PROPERTY(innerHalfAngle, "Inner Half Angle")
 DUCT_PROPERTY(outerHalfAngle, "Outer Half Angle")
 DUCT_REFLECT_END()
 
+DUCT_REFLECT_BEGIN_STABLE(duct::scene::RectangleLight, "duct::scene::RectangleLight")
+DUCT_PROPERTY(enabled, "Enabled")
+DUCT_PROPERTY(color, "Color")
+DUCT_PROPERTY(luminance, "Luminance")
+DUCT_PROPERTY(width, "Width")
+DUCT_PROPERTY(height, "Height")
+DUCT_PROPERTY(range, "Range")
+DUCT_REFLECT_END()
+
 namespace duct::scene {
 namespace {
 
@@ -58,6 +67,17 @@ auto ValidateLocalLightFields(const SpotLight& light) noexcept -> LocalLightFiel
         light.outerHalfAngle < kSpotMinimumOuterHalfAngle ||
         light.outerHalfAngle > kSpotMaximumHalfAngle)
         return LocalLightFieldIssue::Angles;
+    return LocalLightFieldIssue::None;
+}
+
+auto ValidateLocalLightFields(const RectangleLight& light) noexcept -> LocalLightFieldIssue {
+    const auto issue = ValidateLocalPhotometry(light.color, light.luminance, light.range);
+    if (issue != LocalLightFieldIssue::None)
+        return issue;
+    if (!math::IsFinite(light.width) || !math::IsFinite(light.height) ||
+        light.width < kRectangleLightMinimumDimension ||
+        light.height < kRectangleLightMinimumDimension)
+        return LocalLightFieldIssue::Dimensions;
     return LocalLightFieldIssue::None;
 }
 

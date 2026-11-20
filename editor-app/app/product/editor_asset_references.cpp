@@ -143,11 +143,15 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
             Error(ErrorCode::InvalidState,
                   "Scene contains unknown components; asset references cannot be proven complete",
                   ErrorSubsystem::Editor));
-    const std::array supported{
-        scene::Transform::StaticTypeHash(),        scene::MeshRenderer::StaticTypeHash(),
-        scene::DirectionalLight::StaticTypeHash(), scene::PointLight::StaticTypeHash(),
-        scene::SpotLight::StaticTypeHash(),        scene::EnvironmentComponent::StaticTypeHash(),
-        scene::ReflectionProbe::StaticTypeHash(),  scene::IrradianceVolume::StaticTypeHash()};
+    const std::array supported{scene::Transform::StaticTypeHash(),
+                               scene::MeshRenderer::StaticTypeHash(),
+                               scene::DirectionalLight::StaticTypeHash(),
+                               scene::PointLight::StaticTypeHash(),
+                               scene::SpotLight::StaticTypeHash(),
+                               scene::RectangleLight::StaticTypeHash(),
+                               scene::EnvironmentComponent::StaticTypeHash(),
+                               scene::ReflectionProbe::StaticTypeHash(),
+                               scene::IrradianceVolume::StaticTypeHash()};
     bool complete = true;
     registry.ForEachComponent([&](const auto& type) {
         if (std::ranges::find(supported, type.typeHash) == supported.end())
@@ -163,6 +167,7 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     DUCT_TRY(CollectComponentReferences<scene::DirectionalLight>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::PointLight>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::SpotLight>(world, registry, ids));
+    DUCT_TRY(CollectComponentReferences<scene::RectangleLight>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::EnvironmentComponent>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::ReflectionProbe>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::IrradianceVolume>(world, registry, ids));

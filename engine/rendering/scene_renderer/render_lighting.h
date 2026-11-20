@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/identity/scene_entity_id.h"
+#include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 
 #include <cstdint>
@@ -16,7 +17,7 @@ enum class RenderLightingStatus : std::uint8_t {
     MultipleDirectionalLights,
 };
 
-enum class LocalLightKind : std::uint8_t { Point, Spot };
+enum class LocalLightKind : std::uint8_t { Point, Spot, Rectangle };
 
 struct RenderLocalLight {
     core::SceneEntityId id;
@@ -29,6 +30,9 @@ struct RenderLocalLight {
     float cosOuter = 0;
     LocalLightKind kind = LocalLightKind::Point;
     bool enabled = false;
+    math::Quat rotation{};
+    float width = 0;
+    float height = 0;
 };
 
 struct RenderLightingData {

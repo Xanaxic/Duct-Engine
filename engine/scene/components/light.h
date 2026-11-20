@@ -39,16 +39,37 @@ struct SpotLight {
     DUCT_REFLECT()
 };
 
+struct RectangleLight {
+    math::float3 color{1.0F, 1.0F, 1.0F};
+    float luminance = 10.0F; // cd/m²
+    float width = 0.6F;      // m, local X
+    float height = 0.3F;     // m, local Y
+    float range = 5.0F;      // m, from the closest point on the emitter
+    bool enabled = true;
+
+    DUCT_REFLECT()
+};
+
 inline constexpr float kLocalLightMinimumRange = 0.01F;
+inline constexpr float kRectangleLightMinimumDimension = 0.01F;
 inline constexpr float kSpotMinimumOuterHalfAngle = 0.1F * (math::kPi / 180.0F);
 inline constexpr float kSpotMaximumHalfAngle = 0.5F * math::kPi;
 
-enum class LocalLightFieldIssue : std::uint8_t { None, Color, Intensity, Range, Angles };
+enum class LocalLightFieldIssue : std::uint8_t {
+    None,
+    Color,
+    Intensity,
+    Range,
+    Angles,
+    Dimensions
+};
 
 // Persistence deliberately preserves fields outside this authoring domain.
 [[nodiscard]] auto ValidateLocalLightFields(const PointLight& light) noexcept
     -> LocalLightFieldIssue;
 [[nodiscard]] auto ValidateLocalLightFields(const SpotLight& light) noexcept
+    -> LocalLightFieldIssue;
+[[nodiscard]] auto ValidateLocalLightFields(const RectangleLight& light) noexcept
     -> LocalLightFieldIssue;
 
 } // namespace duct::scene
