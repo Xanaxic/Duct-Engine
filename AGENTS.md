@@ -40,6 +40,7 @@
 | 新增或迁移代码、测试、工具 | [维护规则 §5](docs/engineering/code-maintenance.md#5-内容归属与增量整理)；按实际职责确定位置，文档和证据另按 docs/README 分类 |
 | 错误、资源或生命周期 | [错误策略](docs/architecture/01-core/error-policy.md)、相关资源合同、维护规则 §4 |
 | UI | OVR-004/007/008、[UI 合同](docs/engineering/ui-language-contract.md)、[控件目录](docs/reference/editor-ui/control-catalog.md)；其余 OVR 按实际改动匹配 |
+| 新增 Scene 可编辑组件，或给现有组件新增作者操作 | 在设计时按[组件快调接入判定](docs/reference/editor-ui/control-catalog.md#组件快调接入判定)判断该操作是否应该进上栏；在方案或交付中写明结论和理由 |
 | 相机、投影、拾取、视口辅助绘制 | [数学约定 §1](docs/engineering/math-conventions.md#1-坐标系约定)：逻辑 NDC、屏幕映射与后端转换边界；按 §1.5 检查非中心位置和相机转动，不能仅凭共用相机判定空间一致 |
 | 命名与机械迁移 | [命名规则](docs/engineering/naming-contract.md)；普通开发直接判断，批量改名按明确范围同步家族与调用方 |
 | 验证与交付 | [维护规则](docs/engineering/code-maintenance.md) §2、§3 |
