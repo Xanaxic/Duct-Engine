@@ -315,6 +315,7 @@ void MaterialBindings::Destroy() noexcept {
     for (auto& [id, slots] : frameBindings_) {
         for (auto& binding : slots) {
             RetireOrFatal(gpuRuntime_, binding.bindGroup, "scene_frame_binding_destroy");
+            RetireOrFatal(gpuRuntime_, binding.lightmapBindGroup, "scene_lightmap_binding_destroy");
             RetireOrFatal(gpuRuntime_, binding.wireframeBindGroup,
                           "wireframe_frame_binding_destroy");
             RetireOrFatal(gpuRuntime_, binding.frameUbo, "scene_frame_uniforms_destroy");
@@ -322,6 +323,7 @@ void MaterialBindings::Destroy() noexcept {
         }
     }
     frameBindings_.clear();
+    RetireOrFatal(gpuRuntime_, emptyLocalLightTable_, "empty_local_light_table_destroy");
     for (auto& [id, slots] : shadowBindings_) {
         for (auto& binding : slots) {
             RetireOrFatal(gpuRuntime_, binding.bindGroup, "shadow_binding_destroy");
@@ -342,6 +344,8 @@ void MaterialBindings::Destroy() noexcept {
     if (!deviceLost) {
         if (clusteredFrameLayout_.IsValid())
             device_->DestroyBindGroupLayout(clusteredFrameLayout_);
+        if (lightmappedFrameLayout_.IsValid())
+            device_->DestroyBindGroupLayout(lightmappedFrameLayout_);
         if (frameBindGroupLayout_.IsValid()) {
             device_->DestroyBindGroupLayout(frameBindGroupLayout_);
             frameBindGroupLayout_.Reset();
@@ -381,7 +385,8 @@ auto MaterialBindings::RetireView(const render::OutputId& outputId, rhi::GpuReti
         return Result<void>::Ok();
     for (auto& binding : found->second) {
         if (!device_->IsDeviceLost()) {
-            for (auto* group : {&binding.bindGroup, &binding.wireframeBindGroup}) {
+            for (auto* group :
+                 {&binding.bindGroup, &binding.wireframeBindGroup, &binding.lightmapBindGroup}) {
                 if (group->IsValid()) {
                     DUCT_TRY(gpuRuntime_->RetireBindGroup(*group, token));
                     group->Reset();
@@ -466,23 +471,24 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
     return Result<rhi::BindGroupHandle>::Ok(binding.bindGroup);
 }
 
-auto MaterialBindings::EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout)
+auto MaterialBindings::EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout,
+                                                  bool lightmapped)
     -> Result<rhi::BindGroupLayoutHandle> {
-    if (!clusteredFrameLayout_.IsValid()) {
+    auto& handle = lightmapped ? lightmappedFrameLayout_ : clusteredFrameLayout_;
+    if (!handle.IsValid()) {
         DUCT_TRY_ASSIGN(auto group, FindLayoutGroup(layout, "Frame"));
-        DUCT_TRY_ASSIGN(clusteredFrameLayout_,
-                        CreateBindGroupLayout(*device_, *group, "clustered_scene_frame_layout"));
+        DUCT_TRY_ASSIGN(handle, CreateBindGroupLayout(*device_, *group, "clustered_frame_layout"));
     }
-    return Result<rhi::BindGroupLayoutHandle>::Ok(clusteredFrameLayout_);
+    return Result<rhi::BindGroupLayoutHandle>::Ok(handle);
 }
 
-auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
-                                 const FrameUniforms& uniforms,
-                                 const IrradianceSetUniforms& irradianceUniforms,
-                                 rhi::CombinedImageSamplerBinding irradiance,
-                                 rhi::CombinedImageSamplerBinding geometry,
-                                 rhi::CombinedImageSamplerBinding probeData,
-                                 LightClusterSlot* clusters) -> Result<rhi::BindGroupHandle> {
+auto MaterialBindings::BindFrame(
+    const render::OutputId& output, rhi::FrameResourceContext frame, const FrameUniforms& uniforms,
+    const IrradianceSetUniforms& irradianceUniforms, rhi::CombinedImageSamplerBinding irradiance,
+    rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData,
+    LightClusterSlot* clusters, rhi::CombinedImageSamplerBinding lightmap,
+    rhi::BindGroupHandle& lightmapGroup) -> Result<rhi::BindGroupHandle> {
+    lightmapGroup.Reset();
     DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
     auto& slots = frameBindings_[output.value];
     if (slots.size() < frame.framesInFlight)
@@ -561,7 +567,40 @@ auto MaterialBindings::BindFrame(const render::OutputId& output, rhi::FrameResou
                             .type = rhi::BindingType::CombinedImageSampler,
                             .image = probeData}};
     DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
-    if (clusters != nullptr) {
+    if (lightmap.texture.IsValid()) {
+        if (!binding.lightmapBindGroup.IsValid()) {
+            DUCT_TRY_ASSIGN(
+                binding.lightmapBindGroup,
+                gpuRuntime_->AllocateBindGroup({.layout = lightmappedFrameLayout_,
+                                                .kind = gpu_runtime::DescriptorKind::SampledTexture,
+                                                .debugName = "lightmapped_frame_binding"}));
+        }
+        if (clusters == nullptr && !emptyLocalLightTable_.IsValid()) {
+            // The lightmapped layout still requires t5, but a zero light count guards all reads.
+            DUCT_TRY_ASSIGN(emptyLocalLightTable_,
+                            gpuRuntime_->CreateBuffer({.size = 4,
+                                                       .usage = rhi::BufferUsage::Storage,
+                                                       .memoryUsage = rhi::MemoryUsage::GpuOnly,
+                                                       .debugName = "empty_local_light_table"}));
+        }
+        std::array<rhi::BindGroupWrite, 7> lightmapWrites;
+        std::ranges::copy(writes, lightmapWrites.begin());
+        lightmapWrites[5] = {
+            .binding = 5,
+            .type = rhi::BindingType::ReadOnlyStorageBuffer,
+            .buffer = {.buffer = clusters ? clusters->storage : emptyLocalLightTable_,
+                       .range = clusters ? clusters->storageBytes : 4,
+                       .stride = 4}};
+        lightmapWrites[6] = {
+            .binding = 6,
+            .type = rhi::BindingType::CombinedImageSampler,
+            .image = {.texture = lightmap.texture,
+                      .sampler = lightmap.sampler.IsValid() ? lightmap.sampler : atlasSampler_}};
+        for (auto& write : lightmapWrites)
+            write.bindGroup = binding.lightmapBindGroup;
+        DUCT_TRY(gpuRuntime_->UpdateBindGroup(lightmapWrites));
+        lightmapGroup = binding.lightmapBindGroup;
+    } else if (clusters != nullptr) {
         if (!clusters->sceneBindings.IsValid()) {
             DUCT_TRY_ASSIGN(
                 clusters->sceneBindings,

@@ -18,6 +18,9 @@ namespace duct::resource {
 class Registry;
 class AssetRegistry;
 } // namespace duct::resource
+namespace duct::scene {
+struct LightmapSet;
+} // namespace duct::scene
 namespace duct::scene_renderer {
 
 class SceneRenderer {
@@ -28,7 +31,8 @@ class SceneRenderer {
     auto OnUpdate(const RenderViewData& view, const ViewCullingResult& culling,
                   const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>*
                       hiddenSceneEntityIds = nullptr,
-                  bool collectShadowCasters = false) -> duct::Result<void>;
+                  bool collectShadowCasters = false, const scene::LightmapSet* lightmaps = nullptr)
+        -> duct::Result<void>;
 
     [[nodiscard]] auto GetRenderItemBatch() const -> const RenderItemBatch&;
     [[nodiscard]] auto TakeRenderItemBatch() -> RenderItemBatch;

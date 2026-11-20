@@ -23,6 +23,7 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
 
     struct RegistrationPlan {
         duct::core::AssetId assetId{};
+        duct::core::ArtifactId artifactId{};
         std::string vfsPath{};
         std::uint64_t typeHash = 0;
         bool shouldRegister = false;
@@ -54,8 +55,8 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
             std::uint64_t existingHash = std::move(existingHashResult).Unwrap();
 
             if (existingPath == vfsPath && existingHash == typeHash) {
-                plans.push_back(
-                    RegistrationPlan{entry.assetId, std::move(vfsPath), typeHash, false});
+                plans.push_back(RegistrationPlan{entry.assetId, entry.artifactId,
+                                                 std::move(vfsPath), typeHash, false});
                 continue;
             }
             return Result<std::size_t>::Err(
@@ -74,7 +75,8 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
             return Result<std::size_t>::Err(std::move(existingPathOwnerResult).TakeError());
         }
 
-        plans.push_back(RegistrationPlan{entry.assetId, std::move(vfsPath), typeHash, true});
+        plans.push_back(
+            RegistrationPlan{entry.assetId, entry.artifactId, std::move(vfsPath), typeHash, true});
     }
 
     std::size_t registeredCount = 0;
@@ -82,8 +84,8 @@ auto RegisterManifestAssets(const AssetManifest& manifest, AssetRegistry& regist
         if (!plan.shouldRegister) {
             continue;
         }
-        auto registerResult =
-            registry.RegisterAsset(plan.assetId, std::move(plan.vfsPath), plan.typeHash);
+        auto registerResult = registry.RegisterAsset(plan.assetId, std::move(plan.vfsPath),
+                                                     plan.typeHash, plan.artifactId);
         if (registerResult.IsErr()) {
             return Result<std::size_t>::Err(std::move(registerResult).TakeError());
         }
@@ -123,6 +125,7 @@ auto MountAssetManifests(std::span<const AssetManifest> manifests, AssetRegistry
 
     struct PlannedEntry {
         duct::core::AssetId assetId{};
+        duct::core::ArtifactId artifactId{};
         std::string vfsPath{};
         std::uint64_t typeHash = 0;
         AssetKindId kind{};
@@ -143,8 +146,13 @@ auto MountAssetManifests(std::span<const AssetManifest> manifests, AssetRegistry
         std::uint64_t typeHash = std::move(typeHashResult).Unwrap();
         auto vfsPath = detail::JoinVfsPath(desc.virtualRoot, entry.path);
 
-        PlannedEntry plan{entry.assetId, std::move(vfsPath), typeHash,
-                          entry.kind,    entry.slot,         ManifestMountAction::AlreadyPresent};
+        PlannedEntry plan{entry.assetId,
+                          entry.artifactId,
+                          std::move(vfsPath),
+                          typeHash,
+                          entry.kind,
+                          entry.slot,
+                          ManifestMountAction::AlreadyPresent};
 
         if (registry.IsRegistered(entry.assetId)) {
             auto existingPathResult = registry.GetPath(entry.assetId);
@@ -158,8 +166,10 @@ auto MountAssetManifests(std::span<const AssetManifest> manifests, AssetRegistry
 
             std::string_view existingPath = std::move(existingPathResult).Unwrap();
             std::uint64_t existingHash = std::move(existingHashResult).Unwrap();
+            const auto existingArtifact = registry.GetRegisteredArtifact(entry.assetId).Unwrap();
 
-            if (existingPath == plan.vfsPath && existingHash == plan.typeHash) {
+            if (existingPath == plan.vfsPath && existingHash == plan.typeHash &&
+                (existingArtifact == plan.artifactId || !desc.rebindChangedPaths)) {
                 if (!desc.allowIdempotent) {
                     return Result<ManifestMountResult>::Err(
                         ErrorCode::AlreadyExists,
@@ -219,8 +229,8 @@ auto MountAssetManifests(std::span<const AssetManifest> manifests, AssetRegistry
 
         if (plan.action == ManifestMountAction::Registered ||
             plan.action == ManifestMountAction::Rebound) {
-            auto registerResult =
-                registry.RegisterAsset(plan.assetId, std::move(plan.vfsPath), plan.typeHash);
+            auto registerResult = registry.RegisterAsset(plan.assetId, std::move(plan.vfsPath),
+                                                         plan.typeHash, plan.artifactId);
             if (registerResult.IsErr()) {
                 return Result<ManifestMountResult>::Err(std::move(registerResult).TakeError());
             }

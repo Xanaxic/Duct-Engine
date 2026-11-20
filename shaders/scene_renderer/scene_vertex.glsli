@@ -1,0 +1,86 @@
+
+layout(set = 0, binding = 0) uniform SceneFrameUniforms {
+    mat4 viewProjection;
+    mat4 inverseViewProjection;
+    vec4 cameraPosition;
+    vec4 lightDirectionIntensity;
+    vec4 lightColorAmbient;
+    uvec4 environmentFlags;
+} frame;
+
+layout(push_constant) uniform ModelPushConstant {
+#ifdef DUCT_LIGHTMAP
+    vec4 affineX;
+    vec4 affineY;
+    vec4 affineZ;
+    vec4 lightmapUvScaleBias;
+#else
+    mat4 model;
+#endif
+} pc;
+
+layout(location = 0) in vec3 inPosition;
+layout(location = 1) in vec3 inNormal;
+layout(location = 2) in vec2 inTexCoord0;
+layout(location = 3) in vec4 inTangent;
+layout(location = 4) in vec2 inTexCoord1;
+layout(location = 5) in vec4 inColor;
+
+layout(location = 0) out vec3 vWorldPosition;
+layout(location = 1) out vec3 vWorldNormal;
+layout(location = 2) out vec2 vUV;
+layout(location = 3) out vec3 vWorldTangent;
+layout(location = 4) out vec3 vWorldBitangent;
+layout(location = 5) out vec2 vUV1;
+layout(location = 6) out vec4 vColor;
+#ifdef DUCT_LIGHTMAP
+layout(location = 7) out vec2 vLightmapUv;
+layout(location = 8) flat out float vLightmapValid;
+#endif
+
+const float kTangentEpsilon = 0.000001;
+
+vec3 BuildStableTangent(vec3 normal, vec3 tangent) {
+    vec3 projected = tangent - normal * dot(normal, tangent);
+    float projectedLengthSq = dot(projected, projected);
+    if (projectedLengthSq > kTangentEpsilon) {
+        return projected * inversesqrt(projectedLengthSq);
+    }
+
+    vec3 fallbackAxis = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+    return normalize(cross(fallbackAxis, normal));
+}
+
+void main() {
+#ifdef DUCT_LIGHTMAP
+    mat3 modelMatrix = transpose(mat3(pc.affineX.xyz, pc.affineY.xyz, pc.affineZ.xyz));
+    mat3 normalMatrix = transpose(inverse(modelMatrix));
+#else
+    mat3 normalMatrix = transpose(inverse(mat3(pc.model)));
+    mat3 modelMatrix = mat3(pc.model);
+#endif
+
+    vec3 worldNormal = normalize(normalMatrix * inNormal);
+    vec3 worldTangent = BuildStableTangent(worldNormal, modelMatrix * inTangent.xyz);
+    vec3 worldBitangent = normalize(cross(worldNormal, worldTangent) * inTangent.w);
+
+#ifdef DUCT_LIGHTMAP
+    vec4 localPosition = vec4(inPosition, 1.0);
+    vec4 worldPosition = vec4(dot(pc.affineX, localPosition), dot(pc.affineY, localPosition),
+                              dot(pc.affineZ, localPosition), 1.0);
+    vLightmapUv = inTexCoord1 * pc.lightmapUvScaleBias.xy + pc.lightmapUvScaleBias.zw;
+    vLightmapValid = pc.lightmapUvScaleBias.x > 0.0 ? 1.0 : 0.0;
+#else
+    vec4 worldPosition = pc.model * vec4(inPosition, 1.0);
+#endif
+
+    vWorldPosition = worldPosition.xyz;
+    vWorldNormal = worldNormal;
+    vUV = inTexCoord0;
+    vWorldTangent = worldTangent;
+    vWorldBitangent = worldBitangent;
+    vUV1 = inTexCoord1;
+    vColor = inColor;
+
+    gl_Position = frame.viewProjection * worldPosition;
+}

@@ -47,6 +47,11 @@ layout(location = 3) in vec3 vWorldTangent;
 layout(location = 4) in vec3 vWorldBitangent;
 layout(location = 5) in vec2 vUV1;
 layout(location = 6) in vec4 vColor;
+#ifdef DUCT_LIGHTMAP
+layout(location = 7) in vec2 vLightmapUv;
+layout(location = 8) flat in float vLightmapValid;
+layout(set = 0, binding = 6) uniform sampler2D lightmapAtlas;
+#endif
 
 layout(location = 0) out vec4 outColor;
 
@@ -224,7 +229,12 @@ void main() {
     // Interpolated/normal-mapped normals can face past the view at grazing angles.
     // Keep IBL active there; switching to flat ambient introduces a black seam.
     bool volumeDiffuse = IsInsideIrradianceVolume(vWorldPosition);
+#ifdef DUCT_LIGHTMAP
+    bool validLightmap = vLightmapValid > 0.5;
+    if (frame.environmentFlags.x != 0u || volumeDiffuse || validLightmap) {
+#else
     if (frame.environmentFlags.x != 0u || volumeDiffuse) {
+#endif
         vec3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
         vec3 kD = (vec3(1.0) - f) * (1.0 - metallic);
         IndirectLightingSample indirect = QueryIndirectLighting(
@@ -236,6 +246,10 @@ void main() {
         ambient = indirect.coverage > 0.0
                     ? kD * indirect.irradiance * albedo / kPi
                     : albedo * ambientStrength;
+#ifdef DUCT_LIGHTMAP
+        if (validLightmap)
+            ambient = kD * textureLod(lightmapAtlas, vLightmapUv, 0.0).rgb * albedo / kPi;
+#endif
         ambient += specular;
     }
 
@@ -244,7 +258,11 @@ void main() {
     direct *= SampleShadowCSM(vWorldPosition, geometricNormal, lightDir);
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
+#ifdef DUCT_LIGHTMAP
+    if (viewLengthSq > kVectorEpsilon && nDotV > 0.0 && frame.lightGrid.w != 0u) {
+#else
     if (viewLengthSq > kVectorEpsilon && nDotV > 0.0) {
+#endif
         direct += SumLocalLights(gl_FragCoord.xy, vWorldPosition, normal, viewDir,
                                  nDotV, albedo, f0, metallic, roughness);
     }

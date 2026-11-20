@@ -77,6 +77,15 @@ struct WireframePushConstants {
     math::float4 color;
 };
 
+// Keep the 16 DWORD model root range. Affine rows carry the model and a separate
+// typed draw parameter carries the resolved lightmap rectangle (zero scale = no binding).
+struct LightmappedPushConstants {
+    std::array<math::float4, 3> affineRows;
+    math::float4 lightmapUvScaleBias;
+};
+static_assert(sizeof(LightmappedPushConstants) == 64);
+static_assert(offsetof(LightmappedPushConstants, lightmapUvScaleBias) == 48);
+
 static_assert(sizeof(WireframePushConstants) == 80);
 static_assert(offsetof(WireframePushConstants, color) == 64);
 
@@ -155,7 +164,8 @@ auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHand
                                 std::span<const DrawCommand> draws, const ViewShading& shading,
                                 rhi::BindGroupHandle frameBindGroup,
                                 rhi::BindGroupHandle environmentBindGroup,
-                                rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
+                                rhi::BindGroupHandle shadowBindGroup, bool lightmapped)
+    -> Result<void> {
     return std::visit(
         [&](const auto& mode) -> Result<void> {
             using Shading = std::decay_t<decltype(mode)>;
@@ -186,9 +196,21 @@ auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHand
                 DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
                 if constexpr (std::is_same_v<Shading, ViewLitShading>) {
                     DUCT_TRY(commandList.SetBindGroup(1, pipelineLayout, draw.materialBindGroup));
-                    DUCT_TRY(commandList.PushConstants(pipelineLayout, rhi::ShaderStageMask::Vertex,
-                                                       0,
-                                                       std::as_bytes(std::span{&draw.model, 1})));
+                    if (lightmapped) {
+                        const auto& m = draw.model.m;
+                        const LightmappedPushConstants push{
+                            {{{m[0][0], m[1][0], m[2][0], m[3][0]},
+                              {m[0][1], m[1][1], m[2][1], m[3][1]},
+                              {m[0][2], m[1][2], m[2][2], m[3][2]}}},
+                            draw.lightmapUvScaleBias};
+                        DUCT_TRY(commandList.PushConstants(pipelineLayout,
+                                                           rhi::ShaderStageMask::Vertex, 0,
+                                                           std::as_bytes(std::span{&push, 1})));
+                    } else {
+                        DUCT_TRY(
+                            commandList.PushConstants(pipelineLayout, rhi::ShaderStageMask::Vertex,
+                                                      0, std::as_bytes(std::span{&draw.model, 1})));
+                    }
                 } else {
                     const WireframePushConstants push{draw.model, mode.color};
                     DUCT_TRY(commandList.PushConstants(pipelineLayout,
@@ -246,7 +268,8 @@ auto GeometryPass::Create(
     rhi::BindGroupLayoutHandle wireframeFrameLayout, rhi::BindGroupLayoutHandle materialLayout,
     rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat, rhi::Format depthFormat,
     std::span<const shader::PushConstantRange> pushConstants, const shader::Library& shaderLibrary,
-    bool localReflections, bool clustered) -> Result<std::unique_ptr<GeometryPass>> {
+    bool localReflections, bool clustered, bool lightmapped)
+    -> Result<std::unique_ptr<GeometryPass>> {
     // Keep the creation-time lookup results; diagnostics are required only when selected.
     const auto find = [&](const char* id, const char* variant,
                           shader::Stage stage) -> Result<shader::Package> {
@@ -262,15 +285,20 @@ auto GeometryPass::Create(
                                : "shadowed_indirect_debug",
               shader::Stage::Fragment)}));
     pass->device_ = &device;
-    pass->clustered_ = clustered;
+    pass->clustered_ = clustered || lightmapped;
+    pass->lightmapped_ = lightmapped;
     pass->baseLayouts_ = {frameLayout, materialLayout, environmentLayout};
     DUCT_TRY_ASSIGN(pass->shadowedVertexPackage_,
-                    find("scene_renderer.forward", "shadowed", shader::Stage::Vertex));
+                    find("scene_renderer.forward",
+                         lightmapped ? "shadowed_lightmapped" : "shadowed", shader::Stage::Vertex));
     DUCT_TRY_ASSIGN(pass->shadowedFragmentPackage_,
                     find("scene_renderer.forward",
-                         clustered ? (localReflections ? "shadowed_local_reflections_clustered"
-                                                       : "shadowed_clustered")
-                                   : (localReflections ? "shadowed_local_reflections" : "shadowed"),
+                         lightmapped ? (localReflections ? "shadowed_local_reflections_lightmapped"
+                                                         : "shadowed_lightmapped")
+                         : clustered
+                             ? (localReflections ? "shadowed_local_reflections_clustered"
+                                                 : "shadowed_clustered")
+                             : (localReflections ? "shadowed_local_reflections" : "shadowed"),
                          shader::Stage::Fragment));
     DUCT_TRY_ASSIGN(pass->shadowDepthVertexPackage_,
                     find("scene_renderer.shadow_depth", "default", shader::Stage::Vertex));
@@ -412,9 +440,11 @@ auto GeometryPass::EnsureShadows(rhi::BindGroupLayoutHandle shadowLayout) -> Res
     const rhi::PushConstantRange model{
         .stages = rhi::ShaderStageMask::Vertex, .offset = 0, .size = 64};
     DUCT_TRY_ASSIGN(shadowedLayout_,
-                    device_->CreatePipelineLayout({.bindGroupLayouts = layouts,
-                                                   .pushConstantRanges = std::span{&model, 1},
-                                                   .debugName = "scene_shadowed_layout"}));
+                    device_->CreatePipelineLayout(
+                        {.bindGroupLayouts = layouts,
+                         .pushConstantRanges = std::span{&model, 1},
+                         .debugName = lightmapped_ ? "lightmapped_scene_shadowed_layout"
+                                                   : "scene_shadowed_layout"}));
     const rhi::PushConstantRange depth{
         .stages = rhi::ShaderStageMask::Vertex, .offset = 0, .size = 128};
     DUCT_TRY_ASSIGN(shadowDepthLayout_, device_->CreatePipelineLayout(
@@ -674,6 +704,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .indexCount = item.indexCount,
             .vertexOffset = 0,
             .model = item.worldFromLocal,
+            .lightmapUvScaleBias = item.lightmapUvScaleBias.value_or(math::float4{}),
             .materialBindGroup = material->bindGroup,
             .pipeline = pipeline,
             .reflectionProbeMask =
@@ -760,10 +791,10 @@ auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                             rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
     DUCT_TRY(DrawCommands(
         commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_, draws.opaque,
-        ViewLitShading{}, frameBindGroup, environmentBindGroup, shadowBindGroup));
+        ViewLitShading{}, frameBindGroup, environmentBindGroup, shadowBindGroup, lightmapped_));
     return DrawCommands(commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
                         draws.alphaTest, ViewLitShading{}, frameBindGroup, environmentBindGroup,
-                        shadowBindGroup);
+                        shadowBindGroup, lightmapped_);
 }
 
 auto GeometryPass::RecordWireframe(rhi::CommandList& commandList, const GeometryDraws& draws,
@@ -788,7 +819,7 @@ auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const Geomet
                                      rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
     return DrawCommands(commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
                         draws.transparent, ViewLitShading{}, frameBindGroup, environmentBindGroup,
-                        shadowBindGroup);
+                        shadowBindGroup, lightmapped_);
 }
 
 } // namespace duct::render_pipeline_forward

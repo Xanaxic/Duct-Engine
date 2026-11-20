@@ -14,7 +14,14 @@ cbuffer ModelPushConstant : register(b0, space4) {
 #else
 cbuffer ModelPushConstant : register(b0, space3) {
 #endif
+#ifdef DUCT_LIGHTMAP
+    float4 affineX;
+    float4 affineY;
+    float4 affineZ;
+    float4 lightmapUvScaleBias;
+#else
     float4x4 model;
+#endif
 };
 
 struct VertexInput {
@@ -35,6 +42,10 @@ struct VertexOutput {
     float3 worldBitangent : TEXCOORD4;
     float2 uv1 : TEXCOORD5;
     float4 color : COLOR0;
+#ifdef DUCT_LIGHTMAP
+    float2 lightmapUv : TEXCOORD6;
+    nointerpolation float lightmapValid : TEXCOORD7;
+#endif
 };
 
 static const float kTangentEpsilon = 0.000001;
@@ -79,13 +90,23 @@ float3 BuildStableTangent(float3 normal, float3 tangent) {
 }
 
 VertexOutput main(VertexInput input) {
+#ifdef DUCT_LIGHTMAP
+    const float3x3 modelMatrix = float3x3(affineX.xyz, affineY.xyz, affineZ.xyz);
+#else
     const float3x3 modelMatrix = (float3x3)model;
+#endif
     const float3x3 normalMatrix = InverseTranspose3x3(modelMatrix);
 
     const float3 worldNormal = normalize(mul(normalMatrix, input.normal));
     const float3 worldTangent = BuildStableTangent(worldNormal, mul(modelMatrix, input.tangent.xyz));
     const float3 worldBitangent = normalize(cross(worldNormal, worldTangent) * input.tangent.w);
+#ifdef DUCT_LIGHTMAP
+    const float4 localPosition = float4(input.position, 1.0);
+    const float4 worldPosition = float4(dot(affineX, localPosition), dot(affineY, localPosition),
+                                       dot(affineZ, localPosition), 1.0);
+#else
     const float4 worldPosition = mul(model, float4(input.position, 1.0));
+#endif
 
     VertexOutput output;
     output.position = DuctLogicalClipToD3D12NativeClip(mul(viewProjection, worldPosition));
@@ -96,5 +117,9 @@ VertexOutput main(VertexInput input) {
     output.worldBitangent = worldBitangent;
     output.uv1 = input.texCoord1;
     output.color = input.color;
+#ifdef DUCT_LIGHTMAP
+    output.lightmapUv = input.texCoord1 * lightmapUvScaleBias.xy + lightmapUvScaleBias.zw;
+    output.lightmapValid = lightmapUvScaleBias.x > 0.0 ? 1.0 : 0.0;
+#endif
     return output;
 }

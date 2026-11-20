@@ -5,10 +5,12 @@
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_lightmaps.h"
 #include "engine/scene/scene_subtree_snapshot.h"
 
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -69,6 +71,13 @@ class World {
 
     [[nodiscard]] auto GetWorld() noexcept -> duct::ecs::World&;
     [[nodiscard]] auto GetWorld() const noexcept -> const duct::ecs::World&;
+
+    // The publisher keeps the atlas resource live while the set is installed.
+    [[nodiscard]] auto SetLightmaps(std::shared_ptr<const LightmapSet> lightmaps)
+        -> duct::Result<void>;
+    [[nodiscard]] auto GetLightmaps() const noexcept -> const LightmapSet* {
+        return lightmaps_.get();
+    }
 
     // Creates an entity with a fresh persistent identity. Adds the standard
     // Transform/LocalToWorld/TransformDirty/SceneId components; on any failure
@@ -139,6 +148,7 @@ class World {
         -> duct::Result<void>;
 
     duct::ecs::World* world_ = nullptr;
+    std::shared_ptr<const LightmapSet> lightmaps_;
     std::unordered_map<std::string, duct::ecs::EntityHandle, std::hash<std::string>,
                        std::equal_to<std::string>>
         tagIndex_;

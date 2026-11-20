@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/core/identity/asset_id.h"
 
 #include <cstddef>
@@ -16,14 +17,16 @@ class AssetRegistry {
   public:
     AssetRegistry() = default;
 
-    auto RegisterAsset(duct::core::AssetId assetId, std::string vfsPath, std::uint64_t typeHash)
-        -> duct::Result<void>;
+    auto RegisterAsset(duct::core::AssetId assetId, std::string vfsPath, std::uint64_t typeHash,
+                       duct::core::ArtifactId artifactId = {}) -> duct::Result<void>;
     [[nodiscard]] auto IsRegistered(duct::core::AssetId assetId) const noexcept -> bool;
     [[nodiscard]] auto GetPath(duct::core::AssetId assetId) const -> duct::Result<std::string_view>;
     [[nodiscard]] auto GetAssetIdForPath(std::string_view vfsPath) const
         -> duct::Result<duct::core::AssetId>;
     [[nodiscard]] auto GetRegisteredTypeHash(duct::core::AssetId assetId) const
         -> duct::Result<std::uint64_t>;
+    [[nodiscard]] auto GetRegisteredArtifact(duct::core::AssetId assetId) const
+        -> duct::Result<duct::core::ArtifactId>;
     auto Unregister(duct::core::AssetId assetId) -> duct::Result<void>;
     [[nodiscard]] auto GetEntryCount() const noexcept -> std::size_t;
 
@@ -67,6 +70,7 @@ class AssetRegistry {
     struct Entry {
         std::string vfsPath;
         std::uint64_t typeHash = 0;
+        duct::core::ArtifactId artifactId;
     };
     std::unordered_map<duct::core::AssetId, Entry, duct::core::AssetIdHash> entries_;
     std::unordered_map<std::string, duct::core::AssetId, TransparentStringHash,

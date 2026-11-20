@@ -128,7 +128,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
     [[nodiscard]] auto UploadLightingPreviews(render::FrameSerial serial) -> Result<void>;
-    [[nodiscard]] auto EnsureGeometry(bool localReflections, bool clustered)
+    [[nodiscard]] auto EnsureGeometry(bool localReflections, bool clustered, bool lightmapped)
         -> Result<GeometryPass*>;
     struct ViewState {
         FrameTargets targets;
@@ -140,11 +140,13 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         std::array<frame_graph::ResourceHandle, kShadowCascadeCount> shadowMaps{};
         rhi::BindGroupHandle shadowBindGroup{};
         rhi::BindGroupHandle frameBindGroup{};
+        rhi::BindGroupHandle lightmapBindGroup{};
         FrameUniforms frameUniforms{};
         LightClusterInput lightInput;
         std::vector<LightClusterSlot> lightSlots;
         LightClusterSlot* activeLights = nullptr;
         rhi::CombinedImageSamplerBinding irradianceEnergy{}, irradianceGeometry{}, irradianceData{};
+        rhi::CombinedImageSamplerBinding lightmap{};
         std::shared_ptr<const scene_renderer::GpuIrradianceVolume> gpuIrradiance;
         IrradianceSetUniforms irradianceUniforms{};
         bool shadowsEnabled = false;
@@ -174,6 +176,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<GeometryPass> geometry_;
     std::unique_ptr<GeometryPass> localGeometry_;
     std::array<std::unique_ptr<GeometryPass>, 2> clusteredGeometry_;
+    std::array<std::unique_ptr<GeometryPass>, 2> lightmappedGeometry_;
     LightClusterProgram lightClusters_;
     // Lit variants are loaded lazily after the creation-time Library may have gone away.
     std::unique_ptr<shader::Library> localShaderLibrary_;

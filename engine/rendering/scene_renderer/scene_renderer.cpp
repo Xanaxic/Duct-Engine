@@ -14,6 +14,7 @@
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_lightmaps.h"
 #include "engine/scene/scene_visibility.h"
 
 #include <optional>
@@ -46,7 +47,7 @@ SceneRenderer::SceneRenderer(duct::ecs::World& world, duct::resource::Registry& 
 auto SceneRenderer::OnUpdate(
     const RenderViewData& view, const ViewCullingResult& culling,
     const std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash>* hiddenSceneEntityIds,
-    bool collectShadowCasters) -> duct::Result<void> {
+    bool collectShadowCasters, const scene::LightmapSet* lightmaps) -> duct::Result<void> {
     DUCT_PROFILE_SCOPE("Extract render items", duct::profiler::Owner::Scene);
     renderItemBatch_.Clear();
     renderItemBatch_.SetFrameSerial(++extractionFrameSerial_);
@@ -141,8 +142,8 @@ auto SceneRenderer::OnUpdate(
             return;
         }
 
-        auto meshResolve = FindLoadedResourceRef<duct::resource::MeshResource>(
-            meshRenderer.meshRef, *assetRegistry_, *resourceRegistry_);
+        auto meshResolve = FindLoadedSceneMesh(meshRenderer.meshRef, *assetRegistry_,
+                                               *resourceRegistry_, lightmaps != nullptr);
         if (meshResolve.IsErr()) {
             if (IsOptionalResourceMissing(meshResolve.GetError().Code())) {
                 DUCT_LOG_WARN(kLogCategory, "Mesh resolve failed, skipping: %s",
@@ -159,7 +160,8 @@ auto SceneRenderer::OnUpdate(
             extractError = duct::Result<void>::Err(std::move(meshResolve).TakeError());
             return;
         }
-        auto meshHandle = std::move(meshResolve).Unwrap();
+        const auto loadedMesh = meshResolve.Unwrap();
+        const auto meshHandle = loadedMesh.handle;
 
         auto meshGetResult = resourceRegistry_->Get<duct::resource::MeshResource>(meshHandle);
         if (meshGetResult.IsErr()) {
@@ -271,6 +273,16 @@ auto SceneRenderer::OnUpdate(
             item.materialAssetId = meshRenderer.materials[subMesh.materialSlot].assetId;
             item.resolvedMesh = meshHandle;
             item.resolvedMaterial = resolved->handle;
+            if (lightmaps && !lightmaps->atlas.IsNull() &&
+                meshRenderer.mobility == scene::MeshMobility::Static &&
+                !loadedMesh.artifact.IsNull()) {
+                const auto surface = lightmaps->surfaces.find(sourceSceneEntity);
+                if (surface != lightmaps->surfaces.end() &&
+                    surface->second.mesh == item.meshAssetId &&
+                    surface->second.artifact == loadedMesh.artifact) {
+                    item.lightmapUvScaleBias = surface->second.uvScaleBias;
+                }
+            }
             item.worldFromLocal = modelMatrix;
             item.previousWorldFromLocal = modelMatrix;
             item.submeshIndex = submeshIndex;

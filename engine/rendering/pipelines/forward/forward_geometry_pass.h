@@ -66,6 +66,7 @@ struct DrawCommand {
     std::uint32_t indexCount = 0;
     std::int32_t vertexOffset = 0;
     math::float4x4 model = math::float4x4::Identity();
+    math::float4 lightmapUvScaleBias{};
     rhi::BindGroupHandle materialBindGroup{};
     rhi::PipelineHandle pipeline{};
     std::uint32_t reflectionProbeMask = 0;
@@ -92,16 +93,14 @@ void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBo
 
 class GeometryPass final {
   public:
-    static auto Create(rhi::Device& device, const shader::Package& vertexPackage,
-                       const shader::Package& fragmentPackage,
-                       rhi::BindGroupLayoutHandle frameLayout,
-                       rhi::BindGroupLayoutHandle wireframeFrameLayout,
-                       rhi::BindGroupLayoutHandle materialLayout,
-                       rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
-                       rhi::Format depthFormat,
-                       std::span<const shader::PushConstantRange> pushConstants,
-                       const shader::Library& shaderLibrary, bool localReflections = false,
-                       bool clustered = false) -> Result<std::unique_ptr<GeometryPass>>;
+    static auto Create(
+        rhi::Device& device, const shader::Package& vertexPackage,
+        const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
+        rhi::BindGroupLayoutHandle wireframeFrameLayout, rhi::BindGroupLayoutHandle materialLayout,
+        rhi::BindGroupLayoutHandle environmentLayout, rhi::Format colorFormat,
+        rhi::Format depthFormat, std::span<const shader::PushConstantRange> pushConstants,
+        const shader::Library& shaderLibrary, bool localReflections = false, bool clustered = false,
+        bool lightmapped = false) -> Result<std::unique_ptr<GeometryPass>>;
 
     ~GeometryPass();
 
@@ -163,10 +162,12 @@ class GeometryPass final {
     DrawCommands(rhi::CommandList& commandList, rhi::PipelineHandle pipelineLayout,
                  std::span<const DrawCommand> draws, const ViewShading& shading,
                  rhi::BindGroupHandle frameBindGroup, rhi::BindGroupHandle environmentBindGroup,
-                 rhi::BindGroupHandle shadowBindGroup = {}) -> Result<void>;
+                 rhi::BindGroupHandle shadowBindGroup = {}, bool lightmapped = false)
+        -> Result<void>;
 
     rhi::Device* device_ = nullptr;
     bool clustered_ = false;
+    bool lightmapped_ = false;
     shader::Package shadowedVertexPackage_;
     shader::Package shadowedFragmentPackage_;
     shader::Package shadowDepthVertexPackage_;

@@ -12,11 +12,14 @@ class MaterialResource;
 
 namespace duct::scene {
 
+enum class MeshMobility { Movable, Static };
+
 struct MeshRenderer {
     duct::resource::Ref<duct::resource::MeshResource> meshRef;
     // Index is SubMesh::materialSlot.
     std::vector<duct::resource::Ref<duct::resource::MaterialResource>> materials;
     bool visible = true;
+    MeshMobility mobility = MeshMobility::Movable;
     DUCT_REFLECT()
 };
 

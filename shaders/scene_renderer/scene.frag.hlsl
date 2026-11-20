@@ -94,6 +94,10 @@ struct PixelInput {
     float3 worldBitangent : TEXCOORD4;
     float2 uv1 : TEXCOORD5;
     float4 color : COLOR0;
+#ifdef DUCT_LIGHTMAP
+    float2 lightmapUv : TEXCOORD6;
+    nointerpolation float lightmapValid : TEXCOORD7;
+#endif
 };
 
 float2 TransformUv(PixelInput input, uint slot) {
@@ -144,6 +148,10 @@ float3 SampleReflectionProbe(int slot, float3 ray, float lod) {
 #endif
 
 #include "irradiance_volume.hlsli"
+#ifdef DUCT_LIGHTMAP
+Texture2D lightmapAtlas : register(t6, space0);
+SamplerState lightmapSampler : register(s6, space0);
+#endif
 
 #define DUCT_INDIRECT_FLOAT3 float3
 #define DUCT_INDIRECT_IRRADIANCE(n) irradianceCubemap.Sample(irradianceSampler, n).rgb
@@ -233,7 +241,12 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     // Interpolated/normal-mapped normals can face past the view at grazing angles.
     // Keep IBL active there; switching to flat ambient introduces a black seam.
     const bool volumeDiffuse = IsInsideIrradianceVolume(input.worldPosition);
+#ifdef DUCT_LIGHTMAP
+    const bool validLightmap = input.lightmapValid > 0.5;
+    if (environmentFlags.x != 0u || volumeDiffuse || validLightmap) {
+#else
     if (environmentFlags.x != 0u || volumeDiffuse) {
+#endif
         const float3 f = FresnelSchlickRoughness(nDotV, f0, roughness);
         const float3 kD = (1.0.xxx - f) * (1.0 - metallic);
         const IndirectLightingSample indirect = QueryIndirectLighting(
@@ -244,6 +257,11 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
         ambient = indirect.coverage > 0.0
                     ? kD * indirect.irradiance * albedo / kPi
                     : albedo * ambientStrength;
+#ifdef DUCT_LIGHTMAP
+        if (validLightmap)
+            ambient = kD * lightmapAtlas.SampleLevel(lightmapSampler, input.lightmapUv, 0.0).rgb *
+                      albedo / kPi;
+#endif
         ambient += specular;
     }
 
@@ -252,7 +270,11 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir);
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
+#ifdef DUCT_LIGHTMAP
+    if (viewLengthSq > kVectorEpsilon && nDotV > 0.0 && lightGrid.w != 0u) {
+#else
     if (viewLengthSq > kVectorEpsilon && nDotV > 0.0) {
+#endif
         direct += SumLocalLights(input.position.xy, input.worldPosition, normal, viewDir,
                                  nDotV, albedo, f0, metallic, roughness);
     }

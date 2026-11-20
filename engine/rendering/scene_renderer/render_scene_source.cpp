@@ -184,8 +184,9 @@ struct RenderSceneSource::Impl::WorldState {
                     candidates.push_back(std::move(candidate));
                     return;
                 }
-                auto meshResolve = FindLoadedResourceRef<resource::MeshResource>(
-                    meshRenderer.meshRef, *services.assetRegistry, *services.resourceRegistry);
+                auto meshResolve = FindLoadedSceneMesh(
+                    meshRenderer.meshRef, *services.assetRegistry, *services.resourceRegistry,
+                    sceneWorld->GetLightmaps() != nullptr);
                 if (meshResolve.IsErr()) {
                     if (IsOptionalResourceMissing(meshResolve.GetError().Code())) {
                         candidates.push_back(std::move(candidate));
@@ -194,8 +195,8 @@ struct RenderSceneSource::Impl::WorldState {
                     gatherError = Result<void>::Err(std::move(meshResolve).TakeError());
                     return;
                 }
-                auto meshGet =
-                    services.resourceRegistry->Get<resource::MeshResource>(meshResolve.Unwrap());
+                auto meshGet = services.resourceRegistry->Get<resource::MeshResource>(
+                    meshResolve.Unwrap().handle);
                 if (meshGet.IsErr()) {
                     if (IsOptionalResourceMissing(meshGet.GetError().Code())) {
                         candidates.push_back(std::move(candidate));
@@ -462,10 +463,12 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         }
 
         world.sceneRenderer->RecycleRenderItemBatch(std::move(storage.items));
+        const auto* lightmaps = world.sceneWorld->GetLightmaps();
         auto extract =
             world.sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds,
                                           lightingResult.Unwrap().get().hasDirectionalLight &&
-                                              lightingResult.Unwrap().get().castsShadow);
+                                              lightingResult.Unwrap().get().castsShadow,
+                                          lightmaps);
         const auto extractionMetrics = world.sceneRenderer->GetFrameMetrics();
         storage.items = world.sceneRenderer->TakeRenderItemBatch();
         if (extract.IsErr()) {
@@ -486,6 +489,11 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         if (request.captureReflectionRadiance)
             frame.scene.lighting.localLights.reset();
         frame.scene.environment = std::move(environment).Unwrap();
+        if (lightmaps && std::ranges::any_of(storage.items.GetItems(), [](const auto& item) {
+                return item.lightmapUvScaleBias.has_value();
+            })) {
+            frame.scene.lightmapAtlas = lightmaps->atlas;
+        }
         frame.scene.extraction = extractionMetrics;
         if (!request.captureReflectionRadiance &&
             (request.reflectionPreview ||

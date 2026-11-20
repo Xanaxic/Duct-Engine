@@ -472,6 +472,8 @@ void PipelineInstance::DestroyOwners() noexcept {
     }
     for (auto& geometry : clusteredGeometry_)
         geometry.reset();
+    for (auto& geometry : lightmappedGeometry_)
+        geometry.reset();
     geometry_.reset();
     localGeometry_.reset();
     localShaderLibrary_.reset();
@@ -501,21 +503,23 @@ auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> R
     return begin;
 }
 
-auto PipelineInstance::EnsureGeometry(bool localReflections, bool clustered)
+auto PipelineInstance::EnsureGeometry(bool localReflections, bool clustered, bool lightmapped)
     -> Result<GeometryPass*> {
-    auto& geometry = clustered ? clusteredGeometry_[localReflections]
-                               : (localReflections ? localGeometry_ : geometry_);
+    auto& geometry = lightmapped ? lightmappedGeometry_[localReflections]
+                     : clustered ? clusteredGeometry_[localReflections]
+                                 : (localReflections ? localGeometry_ : geometry_);
     if (geometry)
         return Result<GeometryPass*>::Ok(geometry.get());
     const auto backend = device_.rhiDevice->GetBackend();
-    DUCT_TRY_ASSIGN(auto vertex,
-                    localShaderLibrary_->FindVariantStage({.shader = {"scene_renderer.forward"},
-                                                           .variant = "standard_pbr",
-                                                           .entryPoint = {"main"}},
-                                                          shader::Stage::Vertex, backend));
-    const char* variant = clustered
-                              ? (localReflections ? "local_reflections_clustered" : "clustered")
-                              : "local_reflections";
+    DUCT_TRY_ASSIGN(auto vertex, localShaderLibrary_->FindVariantStage(
+                                     {.shader = {"scene_renderer.forward"},
+                                      .variant = lightmapped ? "lightmapped" : "standard_pbr",
+                                      .entryPoint = {"main"}},
+                                     shader::Stage::Vertex, backend));
+    const char* variant =
+        lightmapped ? (localReflections ? "local_reflections_lightmapped" : "lightmapped")
+        : clustered ? (localReflections ? "local_reflections_clustered" : "clustered")
+                    : "local_reflections";
     DUCT_TRY_ASSIGN(
         auto fragment,
         localShaderLibrary_->FindVariantStage(
@@ -525,20 +529,23 @@ auto PipelineInstance::EnsureGeometry(bool localReflections, bool clustered)
     MergeShaderReflection(reflection, fragment.reflection);
     const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
     auto frameLayout = materialBindings_->FrameLayout();
+    if (clustered || lightmapped) {
+        DUCT_TRY_ASSIGN(frameLayout,
+                        materialBindings_->EnsureClusteredFrameLayout(layout, lightmapped));
+    }
     if (clustered) {
-        DUCT_TRY_ASSIGN(frameLayout, materialBindings_->EnsureClusteredFrameLayout(layout));
         DUCT_TRY(lightClusters_.Ensure(*device_.rhiDevice, *localShaderLibrary_));
     }
     if (localReflections)
         DUCT_TRY(environment_->EnsureLocalLayout(layout));
-    DUCT_TRY_ASSIGN(geometry,
-                    GeometryPass::Create(
-                        *device_.rhiDevice, vertex, fragment, frameLayout,
-                        materialBindings_->WireframeFrameLayout(),
-                        materialBindings_->MaterialLayout(),
-                        localReflections ? environment_->LocalLayout() : environment_->Layout(),
-                        targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat,
-                        layout.pushConstants, *localShaderLibrary_, localReflections, clustered));
+    DUCT_TRY_ASSIGN(
+        geometry,
+        GeometryPass::Create(
+            *device_.rhiDevice, vertex, fragment, frameLayout,
+            materialBindings_->WireframeFrameLayout(), materialBindings_->MaterialLayout(),
+            localReflections ? environment_->LocalLayout() : environment_->Layout(),
+            targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat, layout.pushConstants,
+            *localShaderLibrary_, localReflections, clustered, lightmapped));
     return Result<GeometryPass*>::Ok(geometry.get());
 }
 
@@ -723,6 +730,22 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         view.lightInput = {};
         view.activeLights = nullptr;
+        view.lightmap = {};
+        view.lightmapBindGroup.Reset();
+        if (shaded && !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+            !frame.scene.lightmapAtlas.IsNull()) {
+            DUCT_TRY_ASSIGN(auto atlas, device_.resourceRegistry->Get<resource::TextureResource>(
+                                            frame.scene.lightmapAtlas));
+            if (atlas.get().GetFormat() != resource::TextureFormat::R16G16B16A16_SFloat) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "Lightmap atlas requires linear RGBA16F irradiance",
+                                         ErrorSubsystem::Rendering);
+            }
+            DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadTexture(
+                                               frame.scene.lightmapAtlas, atlas.get(),
+                                               {resource::MaterialColorSpace::Linear}, &upload));
+            view.lightmap = {.texture = resident.get().texture};
+        }
         if (shaded &&
             (settings.indirectLightingView == render::IndirectLightingView::Normal ||
              settings.indirectLightingView == render::IndirectLightingView::IndirectOff) &&
@@ -733,8 +756,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                                    frame.view.extent));
         }
         const bool clustered = !view.lightInput.prefix.empty();
-        DUCT_TRY_ASSIGN(view.geometry, EnsureGeometry(localReflections, clustered),
-                        "Forward geometry for " + settings.outputId.value);
+        DUCT_TRY_ASSIGN(
+            view.geometry,
+            EnsureGeometry(localReflections, clustered, view.lightmap.texture.IsValid()),
+            "Forward geometry for " + settings.outputId.value);
         if (probes.count > 0) {
             frameDiagnostics_.reflectionProbes.push_back(
                 {settings.outputId, probes.candidateCount, probes.count,
@@ -1149,7 +1174,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
 
             auto geometryDraw = view.geometry->RecordOpaqueAndAlphaTest(
                 ctx.commandList, view.draws,
-                view.activeLights ? view.activeLights->sceneBindings : view.frameBindGroup,
+                view.lightmapBindGroup.IsValid() ? view.lightmapBindGroup
+                : view.activeLights              ? view.activeLights->sceneBindings
+                                                 : view.frameBindGroup,
                 preparedEnvironment.bindGroup, view.shadowBindGroup);
             if (geometryDraw.IsErr()) {
                 return EndRendering(ctx.commandList, geometryDraw);
@@ -1322,7 +1349,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
 
                 auto transparentDraw = view.geometry->RecordTransparent(
                     ctx.commandList, view.draws,
-                    view.activeLights ? view.activeLights->sceneBindings : view.frameBindGroup,
+                    view.lightmapBindGroup.IsValid() ? view.lightmapBindGroup
+                    : view.activeLights              ? view.activeLights->sceneBindings
+                                                     : view.frameBindGroup,
                     preparedEnvironment.bindGroup, view.shadowBindGroup);
                 if (transparentDraw.IsErr()) {
                     return EndRendering(ctx.commandList, transparentDraw);
@@ -1858,7 +1887,8 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                         materialBindings_->BindFrame(
                             view->settings.outputId, frameResource, view->frameUniforms,
                             view->irradianceUniforms, view->irradianceEnergy,
-                            view->irradianceGeometry, view->irradianceData, view->activeLights));
+                            view->irradianceGeometry, view->irradianceData, view->activeLights,
+                            view->lightmap, view->lightmapBindGroup));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

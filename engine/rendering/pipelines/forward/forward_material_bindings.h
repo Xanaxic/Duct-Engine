@@ -79,14 +79,15 @@ class MaterialBindings final {
     [[nodiscard]] auto MaterialLayout() const noexcept -> rhi::BindGroupLayoutHandle {
         return materialBindGroupLayout_;
     }
-    [[nodiscard]] auto BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
-                                 const FrameUniforms& uniforms,
-                                 const IrradianceSetUniforms& irradianceUniforms,
-                                 rhi::CombinedImageSamplerBinding irradiance,
-                                 rhi::CombinedImageSamplerBinding geometry,
-                                 rhi::CombinedImageSamplerBinding probeData,
-                                 LightClusterSlot* clusters) -> Result<rhi::BindGroupHandle>;
-    [[nodiscard]] auto EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout)
+    [[nodiscard]] auto
+    BindFrame(const render::OutputId& output, rhi::FrameResourceContext frame,
+              const FrameUniforms& uniforms, const IrradianceSetUniforms& irradianceUniforms,
+              rhi::CombinedImageSamplerBinding irradiance,
+              rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData,
+              LightClusterSlot* clusters, rhi::CombinedImageSamplerBinding lightmap,
+              rhi::BindGroupHandle& lightmapGroup) -> Result<rhi::BindGroupHandle>;
+    [[nodiscard]] auto EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout,
+                                                  bool lightmapped = false)
         -> Result<rhi::BindGroupLayoutHandle>;
     [[nodiscard]] auto EnsureShadowLayout(const shader::PipelineLayoutDescriptor& layout)
         -> Result<void>;
@@ -109,6 +110,8 @@ class MaterialBindings final {
     gpu_runtime::Runtime* gpuRuntime_ = nullptr;
     rhi::BindGroupLayoutHandle frameBindGroupLayout_{};
     rhi::BindGroupLayoutHandle clusteredFrameLayout_{};
+    rhi::BindGroupLayoutHandle lightmappedFrameLayout_{};
+    rhi::BufferHandle emptyLocalLightTable_{};
     rhi::BindGroupLayoutHandle wireframeFrameLayout_{};
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     rhi::SamplerHandle atlasSampler_{};
@@ -118,7 +121,7 @@ class MaterialBindings final {
     };
     struct SceneFrameBinding {
         rhi::BufferHandle frameUbo{}, irradianceUbo{};
-        rhi::BindGroupHandle bindGroup{}, wireframeBindGroup{};
+        rhi::BindGroupHandle bindGroup{}, wireframeBindGroup{}, lightmapBindGroup{};
     };
     std::unordered_map<std::string, std::vector<SceneFrameBinding>> frameBindings_;
     rhi::BindGroupLayoutHandle shadowLayout_{};

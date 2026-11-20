@@ -27,6 +27,7 @@ namespace duct::resource {
 class EnvironmentResource;
 class MaterialResource;
 class MeshResource;
+class TextureResource;
 } // namespace duct::resource
 
 namespace duct::scene_renderer {
@@ -64,6 +65,7 @@ struct RenderSceneData {
     RenderLightingData lighting{};
     std::vector<RenderReflectionProbe> reflectionProbes;
     std::optional<RenderIrradianceVolume> irradianceVolume;
+    resource::Handle<resource::TextureResource> lightmapAtlas;
     RenderSceneEnvironmentState environment{};
     std::shared_ptr<const std::vector<RenderReflectionProbe>> reflectionPreview;
     RenderMetrics extraction{};

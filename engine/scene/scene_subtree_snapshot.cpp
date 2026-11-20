@@ -57,6 +57,7 @@ class SceneSnapshotOperations final {
         duct::core::AssetId meshAssetId{};
         std::vector<duct::core::AssetId> materialAssetIds;
         bool visible = true;
+        MeshMobility mobility = MeshMobility::Movable;
     };
 
     struct EnvironmentSnapshot {
@@ -280,6 +281,7 @@ auto SceneSnapshotOperations::RegisterMeshRendererSnapshotCodec(
             MeshRendererSnapshot snapshot;
             snapshot.meshAssetId = value.meshRef.assetId;
             snapshot.visible = value.visible;
+            snapshot.mobility = value.mobility;
             snapshot.materialAssetIds.reserve(value.materials.size());
             for (const auto& material : value.materials) {
                 snapshot.materialAssetIds.push_back(material.assetId);
@@ -299,6 +301,7 @@ auto SceneSnapshotOperations::RegisterMeshRendererSnapshotCodec(
                 value.materials.push_back(material);
             }
             value.visible = snapshot.visible;
+            value.mobility = snapshot.mobility;
 
             if (auto* existing = world.TryGetComponent<MeshRenderer>(entity); existing != nullptr) {
                 *existing = value;

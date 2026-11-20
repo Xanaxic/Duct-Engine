@@ -9,6 +9,7 @@
 #include "engine/resource/resource_types/mesh_resource.h"
 
 #include <cstdint>
+#include <optional>
 
 namespace duct::scene_renderer {
 
@@ -61,6 +62,7 @@ struct RenderItem {
     duct::core::AssetId materialAssetId{};
     duct::resource::Handle<duct::resource::MeshResource> resolvedMesh{};
     duct::resource::Handle<duct::resource::MaterialResource> resolvedMaterial{};
+    std::optional<duct::math::float4> lightmapUvScaleBias;
 
     duct::math::float4x4 worldFromLocal = duct::math::float4x4::Identity();
     duct::math::float4x4 previousWorldFromLocal = duct::math::float4x4::Identity();

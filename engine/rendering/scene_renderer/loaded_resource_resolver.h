@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_handle.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/resource/resource_registry.h"
@@ -71,6 +72,34 @@ template <typename T>
 // CullingSystem and SceneRenderer stay in sync on the classification rules.
 [[nodiscard]] inline auto IsOptionalResourceMissing(duct::ErrorCode code) noexcept -> bool {
     return code == duct::ErrorCode::ResourceNotFound || code == duct::ErrorCode::ResourceNotLoaded;
+}
+
+struct LoadedSceneMesh {
+    resource::Handle<resource::MeshResource> handle;
+    core::ArtifactId artifact; // Null if the renderer is borrowing the original path cache.
+};
+
+[[nodiscard]] inline auto FindLoadedSceneMesh(const resource::Ref<resource::MeshResource>& ref,
+                                              const resource::AssetRegistry& assets,
+                                              resource::Registry& resources,
+                                              bool useManifestGeneration)
+    -> Result<LoadedSceneMesh> {
+    if (useManifestGeneration) {
+        auto artifact = assets.GetRegisteredArtifact(ref.assetId);
+        if (artifact.IsOk() && !artifact.Unwrap().IsNull()) {
+            auto current = resources.FindLoaded<resource::MeshResource>(
+                resource::MeshArtifactKey(artifact.Unwrap()));
+            if (current.IsOk()) {
+                ref.CacheHandle(current.Unwrap());
+                return Result<LoadedSceneMesh>::Ok({current.Unwrap(), artifact.Unwrap()});
+            }
+            if (!IsOptionalResourceMissing(current.GetError().Code()))
+                return Result<LoadedSceneMesh>::Err(std::move(current).TakeError());
+        }
+    }
+    // A path-cache handle can still be drawn, but it does not prove the current mesh generation.
+    DUCT_TRY_ASSIGN(auto mesh, FindLoadedResourceRef(ref, assets, resources));
+    return Result<LoadedSceneMesh>::Ok({mesh, {}});
 }
 
 } // namespace duct::scene_renderer

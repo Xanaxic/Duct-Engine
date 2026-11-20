@@ -7,7 +7,8 @@
 namespace duct::resource {
 
 auto AssetRegistry::RegisterAsset(duct::core::AssetId assetId, std::string vfsPath,
-                                  std::uint64_t typeHash) -> duct::Result<void> {
+                                  std::uint64_t typeHash, duct::core::ArtifactId artifactId)
+    -> duct::Result<void> {
     if (assetId.IsNull()) {
         return duct::Result<void>::Err(duct::ErrorCode::InvalidData, "AssetId must not be null",
                                        duct::ErrorSubsystem::Asset);
@@ -30,7 +31,8 @@ auto AssetRegistry::RegisterAsset(duct::core::AssetId assetId, std::string vfsPa
                                        duct::ErrorSubsystem::Asset);
     }
 
-    auto [entryIt, inserted] = entries_.emplace(assetId, Entry{std::move(vfsPath), typeHash});
+    auto [entryIt, inserted] =
+        entries_.emplace(assetId, Entry{std::move(vfsPath), typeHash, artifactId});
     if (!inserted) {
         return duct::Result<void>::Err(duct::ErrorCode::AlreadyExists,
                                        "Asset is already registered", duct::ErrorSubsystem::Asset);
@@ -87,6 +89,16 @@ auto AssetRegistry::GetRegisteredTypeHash(duct::core::AssetId assetId) const
                                                 duct::ErrorSubsystem::Asset);
     }
     return duct::Result<std::uint64_t>::Ok(it->second.typeHash);
+}
+
+auto AssetRegistry::GetRegisteredArtifact(duct::core::AssetId assetId) const
+    -> duct::Result<duct::core::ArtifactId> {
+    auto it = entries_.find(assetId);
+    if (it == entries_.end()) {
+        return Result<duct::core::ArtifactId>::Err(
+            ErrorCode::AssetNotFound, "Asset not found in registry", ErrorSubsystem::Asset);
+    }
+    return Result<duct::core::ArtifactId>::Ok(it->second.artifactId);
 }
 
 auto AssetRegistry::Unregister(duct::core::AssetId assetId) -> duct::Result<void> {

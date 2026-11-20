@@ -1,5 +1,7 @@
 #include "scene_world.h"
 
+#include <cmath>
+
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/name_tag.h"
@@ -70,6 +72,27 @@ auto World::GetWorld() noexcept -> duct::ecs::World& {
 
 auto World::GetWorld() const noexcept -> const duct::ecs::World& {
     return *world_;
+}
+
+auto World::SetLightmaps(std::shared_ptr<const LightmapSet> lightmaps) -> duct::Result<void> {
+    if (lightmaps) {
+        if (lightmaps->atlas.IsNull()) {
+            return Result<void>::Err(ErrorCode::InvalidData, "Lightmap set has no atlas",
+                                     ErrorSubsystem::ECS);
+        }
+        for (const auto& [id, surface] : lightmaps->surfaces) {
+            const auto r = surface.uvScaleBias;
+            if (id.IsNull() || surface.mesh.IsNull() || surface.artifact.IsNull() ||
+                !std::isfinite(r.x) || !std::isfinite(r.y) || !std::isfinite(r.z) ||
+                !std::isfinite(r.w) || r.x <= 0 || r.y <= 0 || r.z < 0 || r.w < 0 ||
+                r.x + r.z > 1 || r.y + r.w > 1) {
+                return Result<void>::Err(ErrorCode::InvalidData, "Invalid lightmap surface",
+                                         ErrorSubsystem::ECS);
+            }
+        }
+    }
+    lightmaps_ = std::move(lightmaps);
+    return Result<void>::Ok();
 }
 
 auto World::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {

@@ -56,7 +56,9 @@
 #include "engine/rendering/scene_renderer/builtin_assets.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/shader_system/shader_library.h"
+#include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
+#include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/environment_resource.h"
@@ -2282,7 +2284,10 @@ class ForwardClusteredLights : public ForwardIndirectLighting {
     static constexpr float3 kPointPosition{0, 0, 1};
     static constexpr float kRange = 2.0F;
 
-    auto CaptureLinear(std::size_t lightCount) -> duct::Result<LinearFrame> {
+    auto CaptureLinear(
+        std::size_t lightCount,
+        std::shared_ptr<const duct::scene_renderer::RenderIrradianceVolume> irradiance = {})
+        -> duct::Result<LinearFrame> {
         using namespace duct;
         auto& context = setup_->context;
         auto& device = *context.device;
@@ -2309,7 +2314,8 @@ class ForwardClusteredLights : public ForwardIndirectLighting {
                     *scene_->lifecycle, camera, {},
                     {{.outputId = output,
                       .camera = render_runtime::ViewExternalCamera{camera},
-                      .extent = kExtent}},
+                      .extent = kExtent,
+                      .irradianceVolume = std::move(irradiance)}},
                     nullptr, {}, nullptr, {}, [&](frame_graph::Graph& graph) -> Result<void> {
                         auto& builder = graph.GetBuilder();
                         const auto& resources = builder.GetResourceDeclarations();
@@ -3200,8 +3206,8 @@ class ForwardLocalReflections : public ForwardClusteredLights {
     std::uint32_t captures_ = 0;
     auto PrepareLocal(float roughness = .5F, const std::filesystem::path& shaders = DUCT_SHADER_DIR,
                       float metallic = 1, bool diffuseGreen = false,
-                      bool allowNoEnvironment = false, bool preserveSceneDepth = false)
-        -> duct::Result<void> {
+                      bool allowNoEnvironment = false, bool preserveSceneDepth = false,
+                      bool addReceiver = true) -> duct::Result<void> {
         scene_ = std::make_unique<duct::tests::rendering::ForwardGpuScene>();
         auto& scene = *scene_;
         const AssetId meshId{0x9101, 0}, materialId{0x9102, 0}, environmentId{0x9103, 0};
@@ -3228,7 +3234,8 @@ class ForwardLocalReflections : public ForwardClusteredLights {
         DUCT_TRY(
             scene.assets.RegisterAsset(materialId, "/reflection/white.material",
                                        duct::resource::Traits<MaterialResource>::GetTypeHash()));
-        AddRenderable(scene.scene, scene.world, meshId, materialId, 0);
+        if (addReceiver)
+            AddRenderable(scene.scene, scene.world, meshId, materialId, 0);
         duct::resource::EnvironmentResourceDesc env;
         env.envCubemapSize = env.irradianceSize = env.prefilterSize = 1;
         env.envCubemapMipLevels = env.prefilterMipLevels = 1;
@@ -3306,6 +3313,226 @@ class ForwardLocalReflections : public ForwardClusteredLights {
         EXPECT_NEAR(pixel.b, AcesByte(expected.z), 2) << x << "," << y;
     }
 };
+
+class ForwardLightmaps : public ForwardLocalReflections {
+  protected:
+    using Gi = duct::scene_renderer::RenderIrradianceVolume;
+    using MeshHandle = duct::resource::Handle<MeshResource>;
+    using AtlasHandle = duct::resource::Handle<duct::resource::TextureResource>;
+    std::optional<duct::tests::TempDir> temp_;
+    std::array<AtlasHandle, 3> atlases_{};
+    std::array<duct::ecs::EntityHandle, 2> receivers_{};
+    std::array<std::shared_ptr<const Gi>, 3> probes_;
+    duct::scene::LightmapSet input_;
+    duct::core::ArtifactId bound_{};
+    duct::core::ArtifactId reimport_{};
+    duct::core::AssetId mesh_{};
+    MeshHandle old_{};
+    MeshHandle updated_{};
+
+    auto Activate(bool reimport) -> duct::Result<void> {
+        using namespace duct;
+        const auto fixture =
+            std::filesystem::path(DUCT_REFLECTION_FIXTURE_DIR).parent_path() / "lightmaps";
+        std::error_code ec;
+        if (!std::filesystem::copy_file(
+                fixture / (reimport ? "receiver-reimport.ductmesh" : "receiver-bound.ductmesh"),
+                temp_->Path() / "receiver.ductmesh",
+                std::filesystem::copy_options::overwrite_existing, ec)) {
+            return Result<void>::Err(ErrorCode::PlatformFailure, ec.message(), ErrorSubsystem::IO);
+        }
+        resource::AssetManifest manifest;
+        manifest.rootMeshAssetId = mesh_;
+        manifest.assets.push_back({mesh_, reimport ? reimport_ : bound_,
+                                   "duct.resource.MeshResource", "receiver.ductmesh",
+                                   resource::asset_kind_ids::kMesh, 0});
+        DUCT_TRY_ASSIGN(auto mounted, resource::MountAssetManifest(manifest, scene_->assets,
+                                                                   {.virtualRoot = "/receivers",
+                                                                    .rebindChangedPaths = true}));
+        EXPECT_EQ(mounted.reboundCount, reimport ? 1U : 0U);
+        return Result<void>::Ok();
+    }
+
+    auto Prefill(unsigned i, float3 a, float3 b) -> duct::Result<AtlasHandle> {
+        using namespace duct;
+        std::array<std::uint16_t, 8 * 4 * 4> rgba{};
+        for (unsigned pixel = 0; pixel < 32; ++pixel) {
+            const auto c = pixel % 8 < 4 ? a : b;
+            unsigned channel = 0;
+            for (float v : {c.x, c.y, c.z, 1.0F})
+                rgba[4 * pixel + channel++] = math::FloatToHalfBits(v);
+        }
+        const auto data = std::as_bytes(std::span(rgba));
+        return scene_->resources.RegisterLoaded(
+            "/lightmaps/atlas" + std::to_string(i),
+            resource::TextureResource(8, 4, resource::TextureFormat::R16G16B16A16_SFloat,
+                                      std::vector<std::byte>(data.begin(), data.end()), 1));
+    }
+
+    auto PrepareReceivers() -> duct::Result<void> {
+        using namespace duct;
+        DUCT_TRY(PrepareLocal(1.0F, DUCT_SHADER_DIR, 0, false, false, false, false));
+        DUCT_TRY_ASSIGN(auto temp, tests::TempDir::Create("forward_lightmap"));
+        temp_.emplace(std::move(temp));
+        auto& sc = *scene_;
+        DUCT_TRY(sc.vfs.Mount({.virtualRoot = "/receivers", .physicalRoot = temp_->Path()}));
+        DUCT_TRY_ASSIGN(mesh_, core::ParseAssetId("d4946167-c377-488d-9ef3-291fb47e092d"));
+        DUCT_TRY_ASSIGN(bound_, core::ParseArtifactId("8c5d5ab9-0d61-8010-9b01-387d17c2e7f6"));
+        DUCT_TRY_ASSIGN(reimport_, core::ParseArtifactId("6e602518-1954-825a-8fc0-0927a90be1db"));
+        DUCT_TRY(Activate(false));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto classic,
+                        sc.resources.Load<MeshResource>("/receivers/receiver.ductmesh"));
+        DUCT_TRY_ASSIGN(old_, resource::LoadMeshArtifact(mesh_, sc.assets, sc.resources));
+        for (unsigned i = 0; i < 2; ++i) {
+            const core::SceneEntityId id{0x7e00, i + 1U};
+            DUCT_TRY_ASSIGN(receivers_[i], sc.scene.CreateEntityWithId(id));
+            DUCT_TRY(sc.scene.SetTransform(receivers_[i], {.position = {i ? .2F : -.9F, -.4F, 0},
+                                                           .scale = {.35F, .35F, .35F}}));
+            DUCT_TRY_ASSIGN(auto mesh, sc.world.AddComponent<scene::MeshRenderer>(receivers_[i]));
+            EXPECT_EQ(mesh.get().mobility, scene::MeshMobility::Movable);
+            mesh.get().meshRef.assetId = mesh_;
+            mesh.get().materials = {{.assetId = {0x9102, 0}}};
+            input_.surfaces.emplace(
+                id, scene::LightmapSurface{.mesh = mesh_,
+                                           .artifact = bound_,
+                                           .uvScaleBias = {.5F, 1, .5F * float(i), 0}});
+        }
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto reflection,
+                        AddProbe("red.ductreflection", 1, {-2, -2, -2}, {2, 2, 2}));
+        constexpr std::array<float3, 3> energy{{{0, 0, 0}, {.375F, .5F, 1}, {1.25F, .375F, .25F}}};
+        for (unsigned i = 0; i < energy.size(); ++i) {
+            DUCT_TRY_ASSIGN(auto grid, resource::MakeIrradianceGrid({{-2, -2, -2}, {2, 2, 2}}, 2));
+            auto volume = tests::MakeUniformIrradianceVolume({0x7f00, i + 1U}, grid, energy[i]);
+            DUCT_TRY_ASSIGN(
+                auto handle,
+                sc.resources.RegisterLoaded("/lightmaps/gi" + std::to_string(i),
+                                            resource::IrradianceVolumeResource(std::move(volume))));
+            probes_[i] = std::make_shared<Gi>(handle);
+        }
+        DUCT_TRY_ASSIGN(auto sun, sc.scene.CreateEntity());
+        DUCT_TRY_ASSIGN(auto directional, sc.world.AddComponent<scene::DirectionalLight>(sun));
+        directional.get().castsShadow = true;
+        directional.get().intensity = .5F;
+        directional.get().ambientStrength = 0;
+        DUCT_TRY(sc.scene.SetTransform(sun, {.rotation = math::Quat{1, 0, 0, 0}}));
+        DUCT_TRY_ASSIGN(auto point, sc.scene.CreateEntity());
+        DUCT_TRY(sc.scene.SetTransform(point, {.position = {-.6F, 0, 1}}));
+        DUCT_TRY_ASSIGN(auto pl, sc.world.AddComponent<scene::PointLight>(point));
+        pl.get().intensity = .5F;
+        pl.get().color = {0, 1, 0};
+        DUCT_TRY_ASSIGN(auto spot, sc.scene.CreateEntity());
+        DUCT_TRY(sc.scene.SetTransform(
+            spot, {.position = {.5F, 0, 1}, .rotation = math::Quat{1, 0, 0, 0}}));
+        DUCT_TRY_ASSIGN(auto sl, sc.world.AddComponent<scene::SpotLight>(spot));
+        sl.get().intensity = .5F;
+        sl.get().color = {0, 0, 1};
+        DUCT_TRY_ASSIGN(atlases_[0], Prefill(0, {1, .25F, .125F}, {.125F, .75F, .375F}));
+        DUCT_TRY_ASSIGN(atlases_[1], Prefill(1, {.25F, 1.5F, .5F}, {.125F, .75F, .375F}));
+        DUCT_TRY_ASSIGN(atlases_[2], Prefill(2, {}, {}));
+        return Result<void>::Ok();
+    }
+
+    auto Receiver(unsigned i) -> duct::scene::MeshRenderer& {
+        return *scene_->world.TryGetComponent<duct::scene::MeshRenderer>(receivers_[i]);
+    }
+
+    auto Draw(std::string_view name, unsigned probe, std::optional<unsigned> atlas,
+              bool omitRight = false) -> duct::Result<LinearFrame> {
+        using namespace duct;
+        std::shared_ptr<const scene::LightmapSet> snapshot;
+        if (atlas) {
+            auto set = std::make_shared<scene::LightmapSet>(input_);
+            set->atlas = atlases_[*atlas];
+            if (omitRight)
+                set->surfaces.erase(core::SceneEntityId{0x7e00, 2});
+            snapshot = std::move(set);
+        }
+        DUCT_TRY(scene_->scene.SetLightmaps(std::move(snapshot)));
+        DUCT_TRY_ASSIGN(auto frame, CaptureLinear(2, probes_[probe]));
+        EXPECT_FALSE(scene_->runtime->GetFrameDiagnostics().reflectionProbes.empty());
+        EXPECT_EQ(frame.table[13] + frame.table[29], 1U);
+        EXPECT_TRUE(
+            std::ranges::any_of(std::span(frame.table).subspan(32), [](auto v) { return v != 0; }));
+        DUCT_TRY_ASSIGN(auto output, tests::rendering::detail::CurrentGpuGateEvidenceRoot());
+        if (output) {
+            std::vector<std::byte> hdr;
+            for (std::uint32_t y = 0; y < kExtent.height; ++y) {
+                const auto start = frame.image.begin() + std::size_t(y) * frame.rowPitch;
+                hdr.insert(hdr.end(), start, start + kExtent.width * 8);
+            }
+            DUCT_TRY(tests::rendering::detail::WriteEvidenceBytes(
+                *output, std::string(name) + ".rgba16f", hdr));
+            DUCT_TRY(tests::rendering::detail::WriteEvidenceBytes(
+                *output, std::string(name) + ".rgba8", frame.display.pixels));
+        }
+        return Result<LinearFrame>::Ok(std::move(frame));
+    }
+};
+
+TEST_F(ForwardLightmaps, SceneBindingsReplaceProbeAndRejectStaleMesh) {
+    using namespace duct;
+    log::SetCategoryLevel("D3D12", log::Level::Debug);
+    auto setup = PrepareReceivers();
+    ASSERT_TRUE(setup.IsOk()) << FormatError(setup.GetError());
+    auto black = Draw("probe-zero", 0, {});
+    ASSERT_TRUE(black.IsOk()) << FormatError(black.GetError());
+    constexpr float3 probe{.375F, .5F, 1}, probeChange{1.25F, .375F, .25F};
+    constexpr float3 a{1, .25F, .125F}, b{.125F, .75F, .375F};
+    const auto check = [&](std::string_view name, unsigned gi, std::optional<unsigned> atlas,
+                           float3 left, float3 right, bool omitRight = false) {
+        auto frame = Draw(name, gi, atlas, omitRight);
+        ASSERT_TRUE(frame.IsOk()) << name << ": " << FormatError(frame.GetError());
+        float error = 0;
+        for (unsigned i = 0; i < 2; ++i) {
+            const auto e = i ? right : left;
+            const std::array channels{e.x, e.y, e.z};
+            for (unsigned y = 43; y < 55; ++y) {
+                for (unsigned x = i ? 94 : 21; x < (i ? 109U : 36U); ++x) {
+                    for (unsigned c = 0; c < 3; ++c) {
+                        const auto delta =
+                            Sample(frame.Unwrap(), x, y, c) - Sample(black.Unwrap(), x, y, c);
+                        error = (std::max)(error, std::abs(delta - .96F * channels[c] / math::kPi));
+                    }
+                }
+            }
+        }
+        EXPECT_LE(error, .003F) << name;
+        std::printf("Lightmap %.*s max HDR error %.7f\n", int(name.size()), name.data(),
+                    double(error));
+    };
+    ASSERT_NO_FATAL_FAILURE(check("probe-base", 1, {}, probe, probe));
+    ASSERT_NO_FATAL_FAILURE(check("probe-change", 2, {}, probeChange, probeChange));
+    ASSERT_NO_FATAL_FAILURE(check("default-movable", 1, 0, probe, probe));
+    Receiver(0).mobility = Receiver(1).mobility = scene::MeshMobility::Static;
+    ASSERT_NO_FATAL_FAILURE(check("valid", 1, 0, a, b));
+    EXPECT_EQ(Receiver(0).meshRef.GetCachedHandle(), old_);
+    EXPECT_EQ(Receiver(1).meshRef.GetCachedHandle(), old_);
+    ASSERT_NO_FATAL_FAILURE(check("atlas-change", 1, 1, {.25F, 1.5F, .5F}, b));
+    ASSERT_NO_FATAL_FAILURE(check("valid-probe-change", 2, 0, a, b));
+    ASSERT_NO_FATAL_FAILURE(check("valid-black-atlas", 1, 2, {}, {}));
+    ASSERT_NO_FATAL_FAILURE(check("unbound-with-valid", 1, 0, a, probe, true));
+    Receiver(0).mobility = scene::MeshMobility::Movable;
+    ASSERT_NO_FATAL_FAILURE(check("dynamic-unbound", 1, 0, probe, probe, true));
+    Receiver(0).mobility = scene::MeshMobility::Static;
+    auto reimport = Activate(true);
+    ASSERT_TRUE(reimport.IsOk()) << FormatError(reimport.GetError());
+    ASSERT_NO_FATAL_FAILURE(check("stale-retains-atlas", 1, 0, probe, probe));
+    EXPECT_EQ(Receiver(0).meshRef.GetCachedHandle(), old_);
+    input_.surfaces.at(core::SceneEntityId{0x7e00, 2}).artifact = reimport_;
+    ASSERT_NO_FATAL_FAILURE(check("new-binding-before-mesh", 1, 0, probe, probe));
+    auto current = resource::LoadMeshArtifact(mesh_, scene_->assets, scene_->resources);
+    ASSERT_TRUE(current.IsOk()) << FormatError(current.GetError());
+    updated_ = current.Unwrap();
+    EXPECT_NE(updated_, old_);
+    EXPECT_TRUE(scene_->resources.IsValid(old_));
+    EXPECT_TRUE(scene_->resources.IsValid(atlases_[0]));
+    ASSERT_NO_FATAL_FAILURE(check("stale-left-rebound-right", 1, 0, probe, b));
+    EXPECT_EQ(Receiver(0).meshRef.GetCachedHandle(), updated_);
+    EXPECT_EQ(Receiver(1).meshRef.GetCachedHandle(), updated_);
+    input_.surfaces.at(core::SceneEntityId{0x7e00, 2}).artifact = bound_;
+    ASSERT_NO_FATAL_FAILURE(check("new-mesh-old-bindings", 2, 0, probeChange, probeChange));
+    ASSERT_NO_FATAL_FAILURE(check("no-atlas-after", 1, {}, probe, probe));
+}
 
 // Test observation boundary: capture records GPU copies; only a retired complete capture is
 // downloaded here. No production capture/readback or CPU filtering mode is involved.
