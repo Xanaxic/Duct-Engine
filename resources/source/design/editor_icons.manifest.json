@@ -2176,6 +2176,46 @@
         { "atlas": "duct_editor_icons", "scale": 1 },
         { "atlas": "duct_editor_icons_2x", "scale": 2 }
       ]
+    },
+    {
+      "role": "EditorPointLightFill",
+      "displayName": "Point Light Fill",
+      "class": "icon",
+      "source": "icons/48/icon-editor-point-light-fill-48-filled.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "EditorSpotLightFill",
+      "displayName": "Spot Light Fill",
+      "class": "icon",
+      "source": "icons/48/icon-editor-spot-light-fill-48-filled.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "EditorAreaLight",
+      "displayName": "Editor Area Light",
+      "class": "icon",
+      "source": "icons/48/icon-editor-area-light-48-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "EditorAreaLightFill",
+      "displayName": "Area Light Fill",
+      "class": "icon",
+      "source": "icons/48/icon-editor-area-light-fill-48-filled.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
     }
   ]
 }

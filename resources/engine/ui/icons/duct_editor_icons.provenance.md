@@ -4,8 +4,8 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `4`
-- Semantic roles: `136`
-- Packed variants: `272`
+- Semantic roles: `140`
+- Packed variants: `280`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x264` | `7951483777a2a84869087bb6a1331237b8a06909ff9d3cb759e5010b87707b67` |
-| `duct_editor_icons_2x` | `1024x528` | `c84842602899f221d42470ec1ff0dcb909961f574d03f8dc06000ecd4a26a080` |
+| `duct_editor_icons` | `512x292` | `1a86a7255fdeafbece7218db5743eb622544786516fd5a9128b10de2cf7badaa` |
+| `duct_editor_icons_2x` | `1024x584` | `b62785bcbd1aaa5392e65f5e44006c9a60685081e236186c275882fed34bdd14` |
 
 ## Role Mapping
 
@@ -160,6 +160,10 @@
 | `ViewportLayoutThree` | `1x` | `duct_editor_icons` | 3 Views | `icon` | `resources/source/design/icons/20/icon-viewport-layout-three-20-regular.svg` | `17cc3774b5f85c1ce44673cb832d7ea41e333056324267b9b1e078bb3cd8aae4` | `132,244,20,20` |
 | `ViewportLayoutFour` | `1x` | `duct_editor_icons` | 4 Views | `icon` | `resources/source/design/icons/20/icon-viewport-layout-four-20-regular.svg` | `9a66f0415d6099119ac08901c598cbed366a74e29f9abbf77ccb15ebe5b593cb` | `154,244,20,20` |
 | `ViewportLayout` | `1x` | `duct_editor_icons` | Viewport Layout | `icon` | `resources/source/design/icons/20/icon-viewport-layout-20-regular.svg` | `c9b65fbfab15ce0390955b39724e4c85e88f44c51814decfe4d29cdaa956128d` | `176,244,20,20` |
+| `EditorPointLightFill` | `1x` | `duct_editor_icons` | Point Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-point-light-fill-48-filled.svg` | `0b19fbcfc39e762c75b1f4feda56419920597055f308a7b85c8a1f3857bc99af` | `198,244,48,48` |
+| `EditorSpotLightFill` | `1x` | `duct_editor_icons` | Spot Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-spot-light-fill-48-filled.svg` | `6f6a9fe7423d1db402694d39752ca527000ff9ce04b88258b441a1b7653395d7` | `248,244,48,48` |
+| `EditorAreaLight` | `1x` | `duct_editor_icons` | Editor Area Light | `icon` | `resources/source/design/icons/48/icon-editor-area-light-48-regular.svg` | `5310ec6406b82d9fa4f1a374a9cd6437fcff790813a5d5e42a2125675aa5f614` | `298,244,48,48` |
+| `EditorAreaLightFill` | `1x` | `duct_editor_icons` | Area Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-area-light-fill-48-filled.svg` | `fe2d42a49f0a6651494fd98138190ce02c05a64940601f21fcaf51544dcbeb9e` | `348,244,48,48` |
 | `ChromeMinimize` | `2x` | `duct_editor_icons_2x` | Chrome Minimize | `icon` | `resources/source/design/icons/20/icon-window-minimize-20-regular.svg` | `be1bed5ea460e5554b91a823724e3cf94fe09c6dfbd8ab85ea5073b0cd5ea72a` | `0,0,40,40` |
 | `ChromeMaximize` | `2x` | `duct_editor_icons_2x` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `44,0,40,40` |
 | `ChromeUnmaximize` | `2x` | `duct_editor_icons_2x` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `959b9c3f7c90cd76f07edb375905c6db80844264971dbe30cb0074147ab2cc51` | `88,0,40,40` |
@@ -293,3 +297,7 @@
 | `ViewportLayoutThree` | `2x` | `duct_editor_icons_2x` | 3 Views | `icon` | `resources/source/design/icons/20/icon-viewport-layout-three-20-regular.svg` | `17cc3774b5f85c1ce44673cb832d7ea41e333056324267b9b1e078bb3cd8aae4` | `264,488,40,40` |
 | `ViewportLayoutFour` | `2x` | `duct_editor_icons_2x` | 4 Views | `icon` | `resources/source/design/icons/20/icon-viewport-layout-four-20-regular.svg` | `9a66f0415d6099119ac08901c598cbed366a74e29f9abbf77ccb15ebe5b593cb` | `308,488,40,40` |
 | `ViewportLayout` | `2x` | `duct_editor_icons_2x` | Viewport Layout | `icon` | `resources/source/design/icons/20/icon-viewport-layout-20-regular.svg` | `c9b65fbfab15ce0390955b39724e4c85e88f44c51814decfe4d29cdaa956128d` | `352,488,40,40` |
+| `EditorPointLightFill` | `2x` | `duct_editor_icons_2x` | Point Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-point-light-fill-48-filled.svg` | `0b19fbcfc39e762c75b1f4feda56419920597055f308a7b85c8a1f3857bc99af` | `396,488,96,96` |
+| `EditorSpotLightFill` | `2x` | `duct_editor_icons_2x` | Spot Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-spot-light-fill-48-filled.svg` | `6f6a9fe7423d1db402694d39752ca527000ff9ce04b88258b441a1b7653395d7` | `496,488,96,96` |
+| `EditorAreaLight` | `2x` | `duct_editor_icons_2x` | Editor Area Light | `icon` | `resources/source/design/icons/48/icon-editor-area-light-48-regular.svg` | `5310ec6406b82d9fa4f1a374a9cd6437fcff790813a5d5e42a2125675aa5f614` | `596,488,96,96` |
+| `EditorAreaLightFill` | `2x` | `duct_editor_icons_2x` | Area Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-area-light-fill-48-filled.svg` | `fe2d42a49f0a6651494fd98138190ce02c05a64940601f21fcaf51544dcbeb9e` | `696,488,96,96` |
