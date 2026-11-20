@@ -44,8 +44,8 @@ class FrozenLightingScene final {
     [[nodiscard]] static auto
     Freeze(const scene::World& author, const resource::AssetRegistry& assets,
            resource::Registry& resources,
-           std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback = {})
-        -> Result<std::unique_ptr<FrozenLightingScene>>;
+           std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback = {},
+           bool forLightmaps = false) -> Result<std::unique_ptr<FrozenLightingScene>>;
     [[nodiscard]] auto RenderWorld() noexcept -> scene_renderer::RenderSceneWorldDesc;
     [[nodiscard]] auto Scene() const noexcept -> const scene::World&;
     [[nodiscard]] auto Probes() const noexcept

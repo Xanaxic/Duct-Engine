@@ -44,6 +44,7 @@ struct LightingBakeRequest {
     LightingBakeQuality quality{};
     std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback;
     bool previewOnly = false;
+    bool bakeLightmapsInMemory = false;
 };
 
 using LightingPreview = std::shared_ptr<const std::vector<scene_renderer::RenderReflectionProbe>>;

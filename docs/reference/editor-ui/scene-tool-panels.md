@@ -219,6 +219,9 @@
   发布期间新开始的 Inspector 编辑会推迟关联，保持 `Saving`；手势结束重新核对输入，过期结果不关联。
   无新增关联不加撤销步；关联及其 Undo/Redo 不是烘焙输入。Undo 保留文件，最新预览显示 Not saved。
   Cancel/关闭场景/切项目清保存意图；Bake 后的作者编辑保留意图，跟随最新请求。
+- R3c 内存小场景：存在显式 Static 接收体时，同一个 Bake 以 Final GI 为输入生成 UV1 辐照度图；
+  完成后只替代静态接收体的 probe 漫反射，Movable 继续使用探针。图集不写文件、不加场景关联，
+  相关灯光、几何或资产输入变化时撤下旧图，重新 Bake 后更新。
 - Scene→Lighting 顺序：Bake、Preview、Cancel Bake、Auto Preview（开启时显示橙色实心点）、Clear Baked。无快捷键/右键入口。
   Preview 先检查 Play/Simulate 和进行中的烘焙；Bake 保留探针、已保存的项目 Scene 身份、Play 状态的检查顺序。无探针为 `No reflection probes in this scene`，
   未保存为 `Save the scene first`；外部场景或缺少身份为 `Save the scene in this project first`。

@@ -1,5 +1,6 @@
 #include "editor_lighting_bake.h"
 #include "editor_lighting_bake_timing.h"
+#include "editor_lightmap_bake.h"
 #include "engine/core/hash/sha256.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
@@ -150,7 +151,16 @@ struct LightingBake::Impl {
     std::size_t stage = 0;
     bool cancelled = false;
     bool untrackable = false;
-    bool autoPreview = false, saveIntent = false, needsRequest = false;
+    bool autoPreview = false, saveIntent = false, lightmapIntent = false, needsRequest = false;
+    std::optional<BakedLightmaps> pendingLightmaps, bakedLightmaps;
+
+    auto ClearLightmaps() -> Result<void> {
+        if (bakedLightmaps && observed && observed->documentGeneration() == observedGeneration &&
+            observed->world->GetLightmaps() == bakedLightmaps->lightmaps.get())
+            DUCT_TRY(observed->world->SetLightmaps(nullptr));
+        bakedLightmaps.reset();
+        return Result<void>::Ok();
+    }
     LightingBakeInputs inputs, requestInputs;
     std::string completedIrradiance, completedReflections, irradianceIdentity;
     std::vector<resource::IrradianceVolumeData> adoptedIrradiance;
@@ -380,6 +390,7 @@ struct LightingBake::Impl {
         }
         if (uploading)
             retired.push_back(std::move(uploading));
+        pendingLightmaps.reset();
         status.phase = phase;
         status.saving = false;
     }
@@ -390,10 +401,12 @@ struct LightingBake::Impl {
         if (current)
             retired.push_back(std::move(current));
         request.reset();
+        DUCT_TRY(ClearLightmaps());
         adoptedIrradiance.clear();
         irradianceIdentity.clear();
         authoredIrradiance = {};
         saveIntent = false;
+        lightmapIntent = false;
         needsRequest = false;
         publication.reset();
         targets.clear();
@@ -741,6 +754,12 @@ struct LightingBake::Impl {
         }
         if (work.exporting) {
             if (auto data = work.volume->TakeExports(); !data.empty()) {
+                if (request->bakeLightmapsInMemory &&
+                    status.stage == LightingBakeStage::IrradianceFinal) {
+                    DUCT_TRY(TimingStage("Surface lightmaps"));
+                    DUCT_TRY_ASSIGN(pendingLightmaps, BakeLightmaps(frozen->Scene(), data, assets,
+                                                                    resources, serial));
+                }
                 DUCT_TRY_ASSIGN(
                     uploading,
                     RegisterSnapshot(current ? current->descriptions
@@ -843,8 +862,13 @@ struct LightingBake::Impl {
         serial = nextResourceScope.fetch_add(1, std::memory_order_relaxed) + 1;
         const auto scope = std::to_string(serial);
         DUCT_TRY_ASSIGN(auto clone, FrozenLightingScene::Freeze(*request->world, assets, resources,
-                                                                request->environmentFallback));
+                                                                request->environmentFallback,
+                                                                request->bakeLightmapsInMemory));
         DUCT_TRY(ValidateAtlases(*clone));
+        if (request->bakeLightmapsInMemory && clone->IrradianceVolumes().empty())
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "In-memory lightmap baking needs an Irradiance Volume",
+                                     ErrorSubsystem::Editor);
         status.invalidProbes.clear();
         for (const auto& invalid : clone->InvalidProbes())
             status.invalidProbes.emplace(invalid.entity, invalid.reason);
@@ -895,7 +919,8 @@ struct LightingBake::Impl {
                                       .TryGetComponent<scene::ReflectionProbe>(*entity)
                                       ->reflection.IsNull();
             });
-        const bool reuseFinal = !request->previewOnly && finalGiFresh && !reflectionsFresh;
+        const bool reuseFinal = !request->previewOnly && !request->bakeLightmapsInMemory &&
+                                finalGiFresh && !reflectionsFresh;
         const bool refreshAll = !request->previewOnly && publishedGiFresh && reflectionsFresh &&
                                 (!current || current->finalIrradiance);
         const bool previewReflectionsFresh =
@@ -1211,6 +1236,7 @@ auto LightingBake::Request(LightingBakeRequest request) -> Result<void> {
 }
 void LightingBake::Cancel() noexcept {
     impl_->saveIntent = false;
+    impl_->lightmapIntent = false;
     impl_->needsRequest = false;
     impl_->targets.clear();
     if (impl_->observed)
@@ -1240,6 +1266,7 @@ void LightingBake::Invalidate(bool queued) noexcept {
 }
 void LightingBake::Fail(const Error& error) {
     impl_->pending.reset();
+    impl_->lightmapIntent = false;
     impl_->Stop(LightingBakePhase::Failed);
     impl_->status.diagnostic = std::string(error.Message());
     if (!impl_->failureReported) {
@@ -1468,6 +1495,7 @@ void LightingBake::NotifyUntrackableSubmission() noexcept {
     impl_->Stop(LightingBakePhase::Idle);
 }
 auto LightingBake::Shutdown() -> Result<void> {
+    DUCT_TRY(impl_->ClearLightmaps());
     impl_->pending.reset();
     impl_->Stop(LightingBakePhase::Idle);
     // An exiting caller cannot supply the last completed main frame.
@@ -1617,6 +1645,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         DUCT_TRY(Shutdown());
         impl_->status = {};
         impl_->saveIntent = false;
+        impl_->lightmapIntent = false;
         impl_->needsRequest = false;
         impl_->targets.clear();
         impl_->publishedProbes.clear();
@@ -1690,6 +1719,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->completedReflections.clear();
     }
     if (giChanged) {
+        DUCT_TRY(impl_->ClearLightmaps());
         impl_->completedPreview.reset();
         impl_->publishedVolumes.clear();
     }
@@ -1699,8 +1729,8 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
     if (externalAdoption)
         impl_->completedReflections = impl_->inputs.reflections;
     if (giChanged || reflectionsChanged || interrupted) {
-        impl_->needsRequest =
-            ((giChanged || reflectionsChanged) && impl_->autoPreview) || impl_->saveIntent;
+        impl_->needsRequest = ((giChanged || reflectionsChanged) && impl_->autoPreview) ||
+                              impl_->saveIntent || impl_->lightmapIntent;
         Invalidate(false);
     }
     if (next.world->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>() ||
@@ -1746,11 +1776,23 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             }
         } else {
             impl_->needsRequest = false;
-            next.previewOnly = !impl_->saveIntent;
+            next.previewOnly = !impl_->saveIntent && !impl_->lightmapIntent;
+            next.bakeLightmapsInMemory = impl_->lightmapIntent;
             DUCT_TRY(Request(next));
         }
     }
     DUCT_TRY(Poll());
+    if (impl_->status.phase == LightingBakePhase::Complete && impl_->pendingLightmaps &&
+        impl_->Current()) {
+        DUCT_TRY(next.world->SetLightmaps(impl_->pendingLightmaps->lightmaps));
+        impl_->bakedLightmaps = std::move(impl_->pendingLightmaps);
+        impl_->pendingLightmaps.reset();
+        impl_->lightmapIntent = false;
+        impl_->feedback = "Lightmaps baked in memory";
+        DUCT_LOG_INFO(log::Category{"LightingBake"}, "Lightmaps baked in memory: %zu receivers",
+                      impl_->bakedLightmaps->lightmaps->surfaces.size());
+        DUCT_TRY(impl_->CompleteTiming());
+    }
     if (impl_->status.phase == LightingBakePhase::Complete && impl_->request &&
         impl_->request->previewOnly)
         DUCT_TRY(impl_->CompleteTiming());
@@ -1863,6 +1905,18 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
 }
 void LightingBake::Bake() noexcept {
     const bool working = HasWork();
+    if (impl_->observed && HasStaticLightmapReceivers(*impl_->observed->world)) {
+        if (impl_->lightmapIntent)
+            return;
+        impl_->lightmapIntent = true;
+        impl_->saveIntent = false;
+        impl_->failureReported = false;
+        if (!working)
+            impl_->BeginTiming();
+        impl_->needsRequest = true;
+        impl_->status.phase = LightingBakePhase::Queued;
+        return;
+    }
     impl_->saveIntent = true;
     impl_->failureReported = false;
     if (working && impl_->request && impl_->request->previewOnly) {
@@ -1967,7 +2021,7 @@ void LightingBake::NotifyAssetsChanged(std::span<const core::AssetId> changed) {
 }
 void LightingBake::SetAutoPreview(bool enabled) noexcept {
     impl_->autoPreview = enabled;
-    if (!enabled && !impl_->saveIntent)
+    if (!enabled && !impl_->saveIntent && !impl_->lightmapIntent)
         impl_->needsRequest = false;
 }
 
@@ -1975,7 +2029,8 @@ auto LightingBake::AutoPreview() const noexcept -> bool {
     return impl_->autoPreview;
 }
 auto LightingBake::HasWork() const noexcept -> bool {
-    return impl_->pending.has_value() || (impl_->needsRequest && impl_->saveIntent) ||
+    return impl_->pending.has_value() ||
+           (impl_->needsRequest && (impl_->saveIntent || impl_->lightmapIntent)) ||
            impl_->status.phase == LightingBakePhase::Queued ||
            impl_->status.phase == LightingBakePhase::Capturing ||
            impl_->status.phase == LightingBakePhase::Filtering ||

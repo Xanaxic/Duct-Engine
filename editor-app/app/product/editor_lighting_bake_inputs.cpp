@@ -4,6 +4,7 @@
 #include "engine/core/hash/sha256.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/render_core/render_indirect_lighting.h"
+#include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
@@ -22,6 +23,7 @@
 #include <bit>
 #include <cmath>
 #include <map>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -41,16 +43,26 @@ struct FrozenResources {
     Handles<resource::EnvironmentResource> environments{};
 
     template <typename T>
-    auto Hold(const resource::Ref<T>& ref, Handles<T>& handles) -> Result<void> {
+    auto Hold(const resource::Ref<T>& ref, Handles<T>& handles, bool manifestMesh = false)
+        -> Result<void> {
         if (ref.IsNull())
             return Result<void>::Ok();
         if (auto found = handles.find(ref.assetId); found != handles.end()) {
             ref.CacheHandle(found->second);
             return Result<void>::Ok();
         }
-        DUCT_TRY_ASSIGN(auto handle,
-                        resource::LoadResourceNow<T>(resources, assets,
-                                                     resource::LoadRequest::For<T>(ref.assetId)));
+        const auto load = [&] {
+            if constexpr (std::is_same_v<T, resource::MeshResource>) {
+                if (manifestMesh) {
+                    const auto artifact = assets.GetRegisteredArtifact(ref.assetId);
+                    if (artifact.IsOk() && !artifact.Unwrap().IsNull())
+                        return resource::LoadMeshArtifact(ref.assetId, assets, resources);
+                }
+            }
+            return resource::LoadResourceNow<T>(resources, assets,
+                                                resource::LoadRequest::For<T>(ref.assetId));
+        };
+        DUCT_TRY_ASSIGN(auto handle, load());
         lease.Hold(ref.assetId, handle);
         handles.emplace(ref.assetId, handle);
         dependencies.push_back(ref.assetId);
@@ -224,8 +236,8 @@ FrozenLightingScene::~FrozenLightingScene() = default;
 auto FrozenLightingScene::Freeze(
     const scene::World& author, const resource::AssetRegistry& assets,
     resource::Registry& resources,
-    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback)
-    -> Result<std::unique_ptr<FrozenLightingScene>> {
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback,
+    bool forLightmaps) -> Result<std::unique_ptr<FrozenLightingScene>> {
     auto result = std::make_unique<FrozenLightingScene>(resources);
     DUCT_TRY(author.CloneTo(*result->scene_));
     // Keep the cloned entities, their hierarchy and other capture inputs; only local direct
@@ -316,7 +328,7 @@ auto FrozenLightingScene::Freeze(
         [&](ecs::EntityHandle, scene::MeshRenderer& renderer) {
             if (status.IsErr() || !renderer.visible)
                 return;
-            status = held.Hold(renderer.meshRef, held.meshes);
+            status = held.Hold(renderer.meshRef, held.meshes, forLightmaps);
             for (auto& material : renderer.materials) {
                 if (status.IsErr())
                     return;

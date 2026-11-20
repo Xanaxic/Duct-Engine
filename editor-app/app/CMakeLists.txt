@@ -78,6 +78,8 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_lighting_bake_inputs.cpp
     product/editor_lighting_bake.h
     product/editor_lighting_bake.cpp
+    product/editor_lightmap_bake.h
+    product/editor_lightmap_bake.cpp
     product/editor_lighting_bake_timing.cpp
     product/editor_lighting_assets.cpp
     product/editor_asset_placement.cpp
