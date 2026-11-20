@@ -991,12 +991,16 @@ Chrome / Gizmo / 导航 / Create 的输入所有权。图标与选中方向辅�
 名称 tooltip 复用 Tooltip 的排版与定位，单行、内容宽度、无最小宽度，限制在本 viewport；
 视口名称提示使用 SurfaceSelected 的 153/255 alpha 半透明灰底、无边框，不使用工具栏的不透明黑底。
 Hierarchy、Inspector 身份和 Scene viewport 都按灯组件选用同一套单色图形：Directional 保持
-`EditorLight` 八射线太阳形；Point 使用圆灯泡与短底座；Spot 使用尖端与椭圆锥口的侧视光锥。
-后两者采用已批准的路线 A，各用独立 48 px SVG，沿现有 1x / 2x atlas 管线；Spot 图形本身不随灯旋转。
-同一实体有多种灯组件时，只显示一个灯图标，按 Spot → Point → Directional 取第一个存在的组件，
-不依赖对象名字或启用状态。视口沿用 36 logical px 图形；Point / Spot 关闭 Enabled 时只省略
-半径 6 logical px 的中心色盘，轮廓与 normal / hover / selected 着色不变。原 72 px 箭头仅用于 Directional。
-Point / Spot 与 Directional 共用场景拾取：普通点击替换选择，Shift 扩选，Ctrl 切换。隐藏或
+`EditorLight` 八射线太阳形；Point 使用灯泡；Spot 使用斜向筒灯。
+外框使用独立 48 px SVG，沿现有 1x / 2x atlas 管线；Spot 图形本身不随灯旋转。
+同一实体有多种灯组件时，只显示一个灯图标，按 Rectangle → Spot → Point → Directional 取第一个存在的组件，
+不依赖对象名字或启用状态。视口沿用 36 logical px 图形。Point / Spot 由独立 SVG 蒙版按灯腔或灯口填入灯色，与外框留缝。
+两层共用绘制矩形；hover 和 selected 只改变外框 tint，关闭 Enabled 时只省略填色。原圆形色盘和
+72 px 箭头仅用于 Directional。Rectangle 使用已登记的 `EditorAreaLight` / `EditorAreaLightFill`，
+36 logical px 绘制、40 px 命中，禁用只省略填色。图集与登记是独立发布依赖。
+主选 Rectangle 的发光面另画四边轮廓，使用宽高与世界旋转、不继承缩放；关灯仍可见，宽高非法不画。
+轮廓随本视口 Icons 隐藏，只在可编辑场景显示，不参与拾取，变换柄置顶；不画范围线、箭头或拖边柄。
+所有灯标共用场景拾取：普通点击替换选择，Shift 扩选，Ctrl 切换。隐藏或
 本槽关闭 Icons 时不画、不拾取；锁定时显示但不可在视口点选。按住拖标记不移动灯；用现有
 W/E 变换柄移灯、转灯，范围线不参与命中。关闭 Icons 不写 Enabled，不改变场景光照。
 Play / Simulate 不显示标记或范围线，也不接收场景编辑；Stop 后恢复原槽 Icons 状态。

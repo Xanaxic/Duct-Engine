@@ -325,17 +325,37 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                     }
                 }
             }
-            const dgui::Vec2 center{(icon.rect.min.x + icon.rect.max.x) * 0.5F,
-                                    (icon.rect.min.y + icon.rect.max.y) * 0.5F};
-            if (icon.light && icon.light->enabled)
-                DUCT_TRY(
-                    canvas.AddCircleFilled(center, 6 * scale_.Value(),
-                                           math::IsFinite(icon.light->color)
-                                               ? editor_widgets::ColorPreview(icon.light->color)
-                                               : style_.text));
+            using Role = ui_theme::EditorIconRole;
             const auto role = icon.kind == ViewportEntityMarkerKind::IrradianceVolume
-                                  ? ui_theme::EditorIconRole::EditorIrradianceVolume
+                                  ? Role::EditorIrradianceVolume
                                   : icon.light->icon;
+            if (icon.light && icon.light->enabled) {
+                const auto lightTint = math::IsFinite(icon.light->color)
+                                           ? editor_widgets::ColorPreview(icon.light->color)
+                                           : style_.text;
+                std::optional<Role> fill;
+                switch (role) {
+                case Role::EditorPointLight:
+                    fill = Role::EditorPointLightFill;
+                    break;
+                case Role::EditorSpotLight:
+                    fill = Role::EditorSpotLightFill;
+                    break;
+                case Role::EditorAreaLight:
+                    fill = Role::EditorAreaLightFill;
+                    break;
+                case Role::EditorLight: {
+                    const dgui::Vec2 center{(icon.rect.min.x + icon.rect.max.x) * 0.5F,
+                                            (icon.rect.min.y + icon.rect.max.y) * 0.5F};
+                    DUCT_TRY(canvas.AddCircleFilled(center, 6 * scale_.Value(), lightTint));
+                    break;
+                }
+                default:
+                    break;
+                }
+                if (fill)
+                    DUCT_TRY(canvas.AddIcon(*fill, icon.rect.min, icon.rect.max, lightTint));
+            }
             DUCT_TRY(canvas.AddIcon(role, icon.rect.min, icon.rect.max, tint));
         }
         return Result<std::optional<ViewportEntityMarker>>::Ok(hovered ? std::optional{*hovered}

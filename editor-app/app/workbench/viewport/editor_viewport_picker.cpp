@@ -331,6 +331,7 @@ auto ProjectViewportEntityMarkers(
         appendLight.template operator()<scene::DirectionalLight>(Role::EditorLight);
         appendLight.template operator()<scene::PointLight>(Role::EditorPointLight);
         appendLight.template operator()<scene::SpotLight>(Role::EditorSpotLight);
+        appendLight.template operator()<scene::RectangleLight>(Role::EditorAreaLight);
     }
     world.GetWorld().ForEachEntityWith<const scene::ReflectionProbe, const scene::LocalToWorld>(
         [&](ecs::EntityHandle entity, const scene::ReflectionProbe& probe,

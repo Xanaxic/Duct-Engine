@@ -9,7 +9,7 @@
 
 namespace duct::editor_documents {
 
-enum class LocalLightKind { Point, Spot };
+enum class LocalLightKind { Point, Spot, Rectangle };
 inline constexpr float kDefaultLocalLightCandela = 2.0F;
 
 /// Creates one scene entity through SceneWorld using an identity allocated when

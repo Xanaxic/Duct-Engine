@@ -35,6 +35,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 #include "engine/core/math/color.h"
+#include "engine/core/math/epsilon.h"
 #include "engine/platform/event.h"
 #include "engine/platform/input.h"
 #include "engine/platform/window.h"
@@ -53,6 +54,8 @@
 #include "engine/ui/ui_runtime/ui_runtime.h"
 
 #include "engine/ui/imgui_backend/imgui_input_event.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -1546,9 +1549,9 @@ auto OutlineColors(math::float4 color) -> WorldLineColors {
     return {color, occluded};
 }
 
-void AppendLightRanges(render_overlays::WorldLineViewConfig& config, const ecs::World& world,
-                       ecs::EntityHandle entity, float width, const WorldLineColors& outline,
-                       const WorldLineColors& innerOutline) {
+void AppendLocalLightGuides(render_overlays::WorldLineViewConfig& config, const ecs::World& world,
+                            ecs::EntityHandle entity, float width, const WorldLineColors& outline,
+                            const WorldLineColors& innerOutline) {
     const auto* transform = world.TryGetComponent<scene::LocalToWorld>(entity);
     if (!transform)
         return;
@@ -1571,6 +1574,26 @@ void AppendLightRanges(render_overlays::WorldLineViewConfig& config, const ecs::
         line(previous, first, colors);
     };
     constexpr math::float3 kX{1, 0, 0}, kY{0, 1, 0}, kZ{0, 0, 1};
+    if (const auto* rectangle = world.TryGetComponent<scene::RectangleLight>(entity);
+        rectangle && std::isfinite(rectangle->width) && std::isfinite(rectangle->height) &&
+        rectangle->width >= scene::kRectangleLightMinimumDimension &&
+        rectangle->height >= scene::kRectangleLightMinimumDimension) {
+        const float rotationLengthSquared = math::Dot(transform->rotation, transform->rotation);
+        if (std::isfinite(rotationLengthSquared) &&
+            rotationLengthSquared > math::kEpsilon * math::kEpsilon) {
+            // Light dimensions are physical metres, independent of Transform scale.
+            const auto rotation = transform->rotation.Normalized();
+            const auto u = rotation.RotateVector(kX) * (rectangle->width * .5F);
+            const auto v = rotation.RotateVector(kY) * (rectangle->height * .5F);
+            const std::array corners{center - u - v, center + u - v, center + u + v,
+                                     center - u + v};
+            if (std::ranges::all_of(corners,
+                                    [](math::float3 point) { return math::IsFinite(point); })) {
+                for (std::size_t i = 0; i < corners.size(); ++i)
+                    line(corners[i], corners[(i + 1) % corners.size()], outline);
+            }
+        }
+    }
     const auto validRange = [](float range) {
         return std::isfinite(range) && range >= scene::kLocalLightMinimumRange;
     };
@@ -1647,7 +1670,7 @@ auto Workbench::BuildWorldLineOverlayConfigs() const
                                     .lineWidthPixels = width});
         }
         if (light && viewport.IconsVisible(slot))
-            AppendLightRanges(config, world->GetWorld(), *light, width, outside, inside);
+            AppendLocalLightGuides(config, world->GetWorld(), *light, width, outside, inside);
     }
     return Result<std::vector<render_overlays::WorldLineViewConfig>>::Ok(std::move(configs));
 }

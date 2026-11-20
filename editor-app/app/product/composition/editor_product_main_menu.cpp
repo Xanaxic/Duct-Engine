@@ -166,6 +166,7 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
                 break;
             case CommandMenuSlot::PlacePointLight:
             case CommandMenuSlot::PlaceSpotLight:
+            case CommandMenuSlot::PlaceRectangleLight:
                 if (!model.placeLocalLight)
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "Missing menu slot availability",
@@ -262,13 +263,15 @@ auto DrawProductCommandMenu(const dgui::Context& context, dgui::Canvas& canvas,
         result.intents.emplace_back(PasteIntent{model.pastePosition});
         return Result<ProductCommandMenuResult>::Ok(std::move(result));
     }
-    if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::PlacePointLight) ||
-        *menu.activatedId == CommandMenuSlotId(CommandMenuSlot::PlaceSpotLight)) {
-        result.intents.emplace_back(PlaceLocalLightIntent{
-            *menu.activatedId == CommandMenuSlotId(CommandMenuSlot::PlacePointLight)
-                ? editor_documents::LocalLightKind::Point
-                : editor_documents::LocalLightKind::Spot});
-        return Result<ProductCommandMenuResult>::Ok(std::move(result));
+    using LightKind = editor_documents::LocalLightKind;
+    for (const auto& [slot, kind] :
+         {std::pair{CommandMenuSlot::PlacePointLight, LightKind::Point},
+          std::pair{CommandMenuSlot::PlaceSpotLight, LightKind::Spot},
+          std::pair{CommandMenuSlot::PlaceRectangleLight, LightKind::Rectangle}}) {
+        if (*menu.activatedId == CommandMenuSlotId(slot)) {
+            result.intents.emplace_back(PlaceLocalLightIntent{kind});
+            return Result<ProductCommandMenuResult>::Ok(std::move(result));
+        }
     }
     if (model.workspace.has_value()) {
         if (*menu.activatedId == CommandMenuSlotId(CommandMenuSlot::ResetWorkspace)) {

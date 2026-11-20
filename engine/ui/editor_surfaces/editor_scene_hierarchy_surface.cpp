@@ -102,6 +102,8 @@ constexpr std::array<std::string_view, 3> kTabIds{
         return ui_theme::EditorIconRole::EditorPointLight;
     case RowKind::SpotLight:
         return ui_theme::EditorIconRole::EditorSpotLight;
+    case RowKind::RectangleLight:
+        return ui_theme::EditorIconRole::EditorAreaLight;
     case RowKind::ReflectionProbe:
         return ui_theme::EditorIconRole::EditorReflectionProbe;
     case RowKind::IrradianceVolume:

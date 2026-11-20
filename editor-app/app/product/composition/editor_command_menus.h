@@ -23,7 +23,8 @@ enum class CommandMenuSlot {
     RenameEntity,
     Paste,
     PlacePointLight,
-    PlaceSpotLight
+    PlaceSpotLight,
+    PlaceRectangleLight
 };
 
 // Row id of a surface-owned slot; independent of the display label.
@@ -39,6 +40,8 @@ enum class CommandMenuSlot {
         return "create.light.place_point";
     case CommandMenuSlot::PlaceSpotLight:
         return "create.light.place_spot";
+    case CommandMenuSlot::PlaceRectangleLight:
+        return "create.light.place_rectangle";
     case CommandMenuSlot::Panels:
         return "window.panels";
     case CommandMenuSlot::Utilities:

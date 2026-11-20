@@ -128,7 +128,7 @@
 - 左键图标进入既有 Picker，优先于几何；Gizmo、Chrome、导航及 Create 保持原优先级。
   Shift Extend、Ctrl Toggle（同时按下时 Shift 优先）；空白点击沿用选择规则。
   图标拖拽不移动实体；使用现有变换柄。右键复用既有 context-click 识别与对象菜单，不抢 RMB 导航。
-- 选中时显示单条沿真实光向的箭头：侧视基准 72 logical px，2 px 线宽、实心箭头，按世界投影自然缩短；箭头不参与拾取。标记圆心显示灯色，HDR 色块按最大通道归一化显示，不修改 authored RGB。变换 Gizmo 后绘制，保持操作柄优先。hover tooltip 只显示对象名，Gizmo 拥有 hover 时不显示图标 tooltip。
+- 方向光选中时显示单条沿真实光向的箭头：侧视基准 72 logical px，2 px 线宽、实心箭头，按世界投影自然缩短；箭头不参与拾取。方向光标记圆心显示灯色，Point / Spot 按灯腔或灯口填色，见 [Viewport Entity Marker](control-catalog.md#viewport-entity-marker)。HDR 色样按最大通道归一化显示，不修改 authored RGB。变换 Gizmo 后绘制，保持操作柄优先。hover tooltip 只显示对象名，Gizmo 拥有 hover 时不显示图标 tooltip。
   F 对无网格对象使用锚点的有限包围范围，不采用无限方向光范围。
 - 本视图 `Show → Icons` 控制图标、方向箭头和局部灯范围线，默认 on；只保存在每 viewport slot 的会话状态，布局切换保留，
   不写场景/工作区，不影响变换 Gizmo。View → Show → Icons 对当前活动视图执行同一开关。

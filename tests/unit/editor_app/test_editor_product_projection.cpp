@@ -758,13 +758,16 @@ TEST_F(EditorPlayInputHarness, LocalLightDisplayRoundTripsNeverChangeRenderContr
     auto& authorScene = worlds.mainWorld.sceneWorld;
     const auto point = authorScene.CreateEntity().Unwrap();
     const auto spot = authorScene.CreateEntity().Unwrap();
+    const auto rectangle = authorScene.CreateEntity().Unwrap();
     const auto pointId = *authorScene.GetSceneId(point);
     const auto spotId = *authorScene.GetSceneId(spot);
+    const auto rectangleId = *authorScene.GetSceneId(rectangle);
     ASSERT_TRUE(
         authorWorld.AddComponent<scene::PointLight>(point, scene::PointLight{.intensity = 2})
             .IsOk());
     ASSERT_TRUE(
         authorWorld.AddComponent<scene::SpotLight>(spot, scene::SpotLight{.intensity = 3}).IsOk());
+    ASSERT_TRUE(authorWorld.AddComponent<scene::RectangleLight>(rectangle).IsOk());
     ASSERT_TRUE(authorScene.SetTransform(point, {.position = {-1, 1, 0}}).IsOk());
     ASSERT_TRUE(authorScene.SetTransform(spot, {.position = {1, 1, 0}}).IsOk());
     selectionToInstall = {pointId};
@@ -797,19 +800,24 @@ TEST_F(EditorPlayInputHarness, LocalLightDisplayRoundTripsNeverChangeRenderContr
         ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
         const auto& lights = frame.Unwrap().get().scene.lighting.localLights;
         ASSERT_TRUE(lights);
-        ASSERT_EQ(lights->size(), 2U);
+        ASSERT_EQ(lights->size(), 3U);
         const auto pointLight =
             std::ranges::find(*lights, pointId, &scene_renderer::RenderLocalLight::id);
         const auto spotLight =
             std::ranges::find(*lights, spotId, &scene_renderer::RenderLocalLight::id);
+        const auto rectangleLight =
+            std::ranges::find(*lights, rectangleId, &scene_renderer::RenderLocalLight::id);
         ASSERT_NE(pointLight, lights->end());
         ASSERT_NE(spotLight, lights->end());
+        ASSERT_NE(rectangleLight, lights->end());
         EXPECT_TRUE(pointLight->enabled);
         EXPECT_TRUE(spotLight->enabled);
         EXPECT_FLOAT_EQ(pointLight->intensity, 2);
         EXPECT_FLOAT_EQ(spotLight->intensity, 3);
         EXPECT_EQ(pointLight->position, (math::float3{-1, 1, 0}));
         EXPECT_EQ(spotLight->position, (math::float3{1, 1, 0}));
+        EXPECT_TRUE(rectangleLight->enabled);
+        EXPECT_FLOAT_EQ(rectangleLight->intensity, 10);
     };
     capture(false);
     auto& viewport = workbench.Domain().Viewport();
@@ -2300,11 +2308,64 @@ TEST_F(EditorWorkbenchProductPathTest, QuickVolumeSpacingEditsDoNotBakeAndUndoOn
     EXPECT_FALSE(canUndo);
 }
 
-TEST_F(EditorWorkbenchProductPathTest, EscapeCancelsNativeLightGizmoWithoutACommand) {
+TEST_F(EditorWorkbenchProductPathTest, SelectedRectangleShowsItsUnscaledEmitterOutline) {
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    auto added = world.AddComponent<scene::RectangleLight>(
+        entity, scene::RectangleLight{.width = 2, .height = 1, .enabled = false});
+    ASSERT_TRUE(added.IsOk());
+    const auto rotation = math::Quat::FromEuler(0, math::kPi / 2, 0);
+    ASSERT_TRUE(
+        sceneWorld
+            .SetTransform(entity, {.position = {1, 2, 3}, .rotation = rotation, .scale = {3, 4, 5}})
+            .IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    RunFrame(true);
+    ASSERT_EQ(preparedVolumeBounds.size(), 1U);
+    EXPECT_TRUE(preparedVolumeBounds.front().segments.empty());
+
+    selectionToInstall = {*sceneWorld.GetSceneId(entity)};
+    const auto checkOutline = [&](float halfWidth, float halfHeight) {
+        RunFrame(true);
+        const auto& edges = preparedVolumeBounds.front().segments;
+        ASSERT_EQ(edges.size(), 4U);
+        const std::array corners{
+            math::float3{1, 2 - halfHeight, 3 + halfWidth},
+            math::float3{1, 2 - halfHeight, 3 - halfWidth},
+            math::float3{1, 2 + halfHeight, 3 - halfWidth},
+            math::float3{1, 2 + halfHeight, 3 + halfWidth},
+        };
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            EXPECT_NEAR(math::Distance(edges[i].start, corners[i]), 0, 1e-5F);
+            EXPECT_EQ(edges[i].end, edges[(i + 1) % edges.size()].start);
+        }
+    };
+    checkOutline(1, .5F);
+    auto* light = world.TryGetComponent<scene::RectangleLight>(entity);
+    ASSERT_NE(light, nullptr);
+    std::swap(light->width, light->height);
+    checkOutline(.5F, 1);
+    workbench.Domain().Viewport().SetIconsVisible(0, false);
+    RunFrame(true);
+    EXPECT_TRUE(preparedVolumeBounds.front().segments.empty());
+    workbench.Domain().Viewport().SetIconsVisible(0, true);
+    light->width = 0;
+    RunFrame(true);
+    EXPECT_TRUE(preparedVolumeBounds.front().segments.empty());
+}
+
+class LocalLightGizmoTest : public EditorWorkbenchProductPathTest,
+                            public ::testing::WithParamInterface<editor_documents::LocalLightKind> {
+};
+
+TEST_P(LocalLightGizmoTest, DragCancelsOnEscapeAndCommitsOnRelease) {
     viewportTextureAvailable = true;
     const auto entity = sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(sceneWorld.SetTransform(entity, {}).IsOk());
-    ASSERT_TRUE(world.AddComponent<scene::PointLight>(entity).IsOk());
+    if (GetParam() == editor_documents::LocalLightKind::Rectangle) {
+        ASSERT_TRUE(world.AddComponent<scene::RectangleLight>(entity).IsOk());
+    } else {
+        ASSERT_TRUE(world.AddComponent<scene::PointLight>(entity).IsOk());
+    }
     const auto id = *sceneWorld.GetSceneId(entity);
     scene::ComputeWorldTransforms(world).OnUpdate();
     auto camera = workbench.Domain().Viewport().ActiveCamera();
@@ -2362,7 +2423,18 @@ TEST_F(EditorWorkbenchProductPathTest, EscapeCancelsNativeLightGizmoWithoutAComm
     sendPointer(platform::EventType::MouseButtonUp, grip + 49);
     EXPECT_EQ(pose->position, (math::float3{}));
     EXPECT_FALSE(canUndo);
+    sendPointer(platform::EventType::MouseMove, grip);
+    sendPointer(platform::EventType::MouseButtonDown, grip);
+    sendPointer(platform::EventType::MouseMove, grip + 49);
+    sendPointer(platform::EventType::MouseButtonUp, grip + 49);
+    ASSERT_GT(std::abs(pose->position.x), .01F);
+    EXPECT_TRUE(canUndo);
+    EXPECT_FALSE(workbench.Domain().SceneEdit().HasActiveInteraction());
 }
+
+INSTANTIATE_TEST_SUITE_P(LocalLights, LocalLightGizmoTest,
+                         ::testing::Values(editor_documents::LocalLightKind::Point,
+                                           editor_documents::LocalLightKind::Rectangle));
 
 TEST_F(EditorWorkbenchProductPathTest, HierarchyTextEditingSuppressesSceneClipboardActions) {
     const auto entity = BeginHierarchyRename();
@@ -3746,6 +3818,66 @@ TEST_F(EditorCommandMenusTest, LightIconAndDirectionArrowTrackTheRenderedWorldAn
     }
 }
 
+TEST_F(EditorCommandMenusTest, LocalLightViewportSelectionOnlyChangesOutlineTint) {
+    using Role = ui_theme::EditorIconRole;
+    viewportTextureAvailable = true;
+    auto camera = domain.Viewport().Camera(0);
+    camera.position = {0, 1, 8};
+    camera.yawRadians = camera.pitchRadians = 0;
+    ASSERT_TRUE(domain.Viewport().SetCamera(0, camera).IsOk());
+    const auto point = sceneWorld.CreateEntity().Unwrap();
+    const auto spot = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        world.AddComponent<scene::PointLight>(point, scene::PointLight{.color = {2, 0, 0}}).IsOk());
+    ASSERT_TRUE(
+        world.AddComponent<scene::SpotLight>(spot, scene::SpotLight{.color = {0, 0, 2}}).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTransform(point, {.position = {-1, 1, 0}}).IsOk());
+    ASSERT_TRUE(sceneWorld.SetTransform(spot, {.position = {1, 1, 0}}).IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+
+    const auto findViewportQuad = [&](const ImDrawList& draws, Role role) -> std::optional<int> {
+        const auto uv = fixture.icons.Icon(role).Unwrap().uv;
+        const auto& vertices = draws.VtxBuffer;
+        for (int index = 0; index + 3 < vertices.Size; ++index) {
+            const auto& first = vertices[index];
+            const auto& opposite = vertices[index + 2];
+            if (first.uv.x == uv.u0 && first.uv.y == uv.v0 && opposite.uv.x == uv.u1 &&
+                opposite.uv.y == uv.v1 && opposite.pos.x - first.pos.x == 36 &&
+                opposite.pos.y - first.pos.y == 36)
+                return index;
+        }
+        return std::nullopt;
+    };
+    const auto checkFrame = [&](ui_theme::ColorRole outlineColor) {
+        HoverProductTarget("editor.scene_viewport.layout");
+        const auto* native = ImGui::GetCurrentContext()->HoveredWindow;
+        ASSERT_NE(native, nullptr);
+        const auto& draws = *native->DrawList;
+        const auto expectedOutline =
+            dgui::PackColor(ui_theme::TryColor(fixture.theme, outlineColor).Unwrap());
+        for (const auto& [outlineRole, fillRole, expectedFill] :
+             {std::tuple{Role::EditorPointLight, Role::EditorPointLightFill,
+                         IM_COL32(255, 0, 0, 255)},
+              std::tuple{Role::EditorSpotLight, Role::EditorSpotLightFill,
+                         IM_COL32(0, 0, 255, 255)}}) {
+            SCOPED_TRACE(static_cast<unsigned>(outlineRole));
+            const auto fill = findViewportQuad(draws, fillRole);
+            const auto outline = findViewportQuad(draws, outlineRole);
+            ASSERT_TRUE(fill);
+            ASSERT_TRUE(outline);
+            EXPECT_LT(*fill, *outline);
+            EXPECT_EQ(draws.VtxBuffer[*fill].col, expectedFill);
+            EXPECT_EQ(draws.VtxBuffer[*outline].col, expectedOutline);
+            EXPECT_FLOAT_EQ(draws.VtxBuffer[*fill].pos.x, draws.VtxBuffer[*outline].pos.x);
+            EXPECT_FLOAT_EQ(draws.VtxBuffer[*fill].pos.y, draws.VtxBuffer[*outline].pos.y);
+        }
+    };
+    RunProductFrame();
+    checkFrame(ui_theme::ColorRole::TextSecondary);
+    SelectContextEntities(std::array{point, spot});
+    checkFrame(ui_theme::ColorRole::Accent);
+}
+
 TEST_F(EditorCommandMenusTest, ReflectionProbeBoxLeavesTheUiCanvasWhileCameraRotates) {
     viewportTextureAvailable = true;
     const auto entity = sceneWorld.CreateEntity().Unwrap();
@@ -4859,6 +4991,60 @@ TEST_F(EditorCommandMenusTest, HierarchyEmptyCreatesSpotAtOriginWithDefaultRoll)
     EXPECT_NEAR(std::abs(math::Dot(transform.rotation, math::Quat{q, 0, 0, q})), 1.0F, 1e-6F);
 }
 
+class RectangleOriginMenuTest : public EditorCommandMenusTest,
+                                public ::testing::WithParamInterface<bool> {};
+
+TEST_P(RectangleOriginMenuTest, CreatesRootAndUndoRedoKeepsTheIdentity) {
+    RunProductFrame();
+    if (GetParam()) {
+        HoverProductTarget("editor.scene.hierarchy.empty");
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+        RunProductFrame();
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+        RunProductFrame();
+        HoverProductTarget("editor.product.hierarchy.empty_context_menu.item.Create");
+        HoverProductTarget("editor.product.hierarchy.empty_context_menu.group.Create.item.Light");
+        ClickProductTarget("editor.product.hierarchy.empty_context_menu.group.Create.group."
+                           "Light.item.duct.command.create.light.rectangle");
+    } else {
+        ClickProductTarget("editor.product.main_menu.Create.popup.trigger");
+        HoverProductTarget("editor.product.main_menu.Create.popup.item.Light");
+        ClickProductTarget("editor.product.main_menu.Create.popup.group.Light.item."
+                           "duct.command.create.light.rectangle");
+    }
+    const auto selected = domain.EditContext().selection.primary;
+    ASSERT_TRUE(selected.has_value());
+    const auto id = *sceneWorld.GetSceneId(*selected);
+    const auto check = [&](auto entity) {
+        EXPECT_FALSE(sceneWorld.GetParent(entity));
+        EXPECT_EQ(sceneWorld.GetName(entity), "Rectangle Light");
+        const auto* light = world.TryGetComponent<scene::RectangleLight>(entity);
+        ASSERT_NE(light, nullptr);
+        EXPECT_EQ(light->color, (math::float3{1, 1, 1}));
+        EXPECT_FLOAT_EQ(light->luminance, 10.0F);
+        EXPECT_FLOAT_EQ(light->width, 0.6F);
+        EXPECT_FLOAT_EQ(light->height, 0.3F);
+        EXPECT_FLOAT_EQ(light->range, 5.0F);
+        EXPECT_TRUE(light->enabled);
+        const auto* transform = world.TryGetComponent<scene::Transform>(entity);
+        ASSERT_NE(transform, nullptr);
+        EXPECT_EQ(transform->position, (math::float3{}));
+        EXPECT_NEAR(transform->rotation.RotateVector({0, 0, 1}).y, -1.0F, 1e-6F);
+    };
+    check(*selected);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.undo", services).IsOk());
+    EXPECT_FALSE(sceneWorld.FindBySceneId(id));
+    ASSERT_TRUE(domain.CommandRouter().ExecuteByName("duct.command.edit.redo", services).IsOk());
+    const auto redone = sceneWorld.FindBySceneId(id);
+    ASSERT_TRUE(redone.has_value());
+    check(*redone);
+    ASSERT_TRUE(domain.EndFrame().IsOk());
+}
+
+INSTANTIATE_TEST_SUITE_P(Entrance, RectangleOriginMenuTest, ::testing::Bool());
+
 TEST_F(EditorCommandMenusTest, LightMenuUsesTheSameVisibleCreateTreeAtFourEntrances) {
     RunProductFrame();
     ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
@@ -4902,10 +5088,12 @@ TEST_F(EditorCommandMenusTest, LightMenuUsesTheSameVisibleCreateTreeAtFourEntran
         auto children = tree.Unwrap().items.front().children;
         auto light = std::ranges::find(children, "Light", &editor_widgets::CommandMenuItem::label);
         ASSERT_NE(light, children.end());
-        ASSERT_EQ(light->children.size(), 3U);
+        ASSERT_EQ(light->children.size(), 4U);
         EXPECT_FALSE(light->children[0].disabled);
         EXPECT_EQ(light->children[1].id, CommandMenuSlotId(CommandMenuSlot::PlacePointLight));
         EXPECT_EQ(light->children[2].id, CommandMenuSlotId(CommandMenuSlot::PlaceSpotLight));
+        EXPECT_EQ(light->children[3].id, CommandMenuSlotId(CommandMenuSlot::PlaceRectangleLight));
+        EXPECT_EQ(light->children[3].label, "Rectangle");
         for (const auto& item : light->children.subspan(1)) {
             EXPECT_TRUE(item.disabled);
             EXPECT_EQ(item.disabledReason, "No placement point");
@@ -4924,11 +5112,15 @@ TEST_F(EditorCommandMenusTest, LightMenuUsesTheSameVisibleCreateTreeAtFourEntran
     ASSERT_TRUE(domain.EndFrame().IsOk());
 }
 
-class ViewportLocalLightMenuTest : public EditorCommandMenusTest,
-                                   public ::testing::WithParamInterface<std::tuple<bool, bool>> {};
+using PlacementLight = editor_documents::LocalLightKind;
+class ViewportLocalLightMenuTest
+    : public EditorCommandMenusTest,
+      public ::testing::WithParamInterface<std::tuple<bool, PlacementLight>> {};
 
 TEST_P(ViewportLocalLightMenuTest, CreatesFromTheFrozenPointWithoutMovingTheCamera) {
-    const auto [mesh, spot] = GetParam();
+    const auto [mesh, kind] = GetParam();
+    const bool point = kind == PlacementLight::Point;
+    const bool spot = kind == PlacementLight::Spot;
     viewportTextureAvailable = true;
     auto camera = domain.Viewport().ActiveCamera();
     camera.position = mesh ? math::float3{0, 0, 4} : math::float3{0, 5, 10};
@@ -4945,30 +5137,38 @@ TEST_P(ViewportLocalLightMenuTest, CreatesFromTheFrozenPointWithoutMovingTheCame
     ASSERT_TRUE(domain.Viewport().SetCamera(0, camera).IsOk());
     HoverProductTarget("editor.product.viewport.context_menu.item.Create");
     HoverProductTarget("editor.product.viewport.context_menu.group.Create.item.Light");
-    ClickProductTarget(spot ? "editor.product.viewport.context_menu.group.Create.group.Light.item."
-                              "create.light.place_spot"
-                            : "editor.product.viewport.context_menu.group.Create.group.Light.item."
-                              "create.light.place_point");
+    const auto slot = point  ? CommandMenuSlot::PlacePointLight
+                      : spot ? CommandMenuSlot::PlaceSpotLight
+                             : CommandMenuSlot::PlaceRectangleLight;
+    ClickProductTarget(
+        std::string("editor.product.viewport.context_menu.group.Create.group.Light.item.") +
+        std::string(CommandMenuSlotId(slot)));
     const auto primary = domain.EditContext().selection.primary;
     ASSERT_TRUE(primary.has_value());
-    EXPECT_EQ(sceneWorld.GetName(*primary), spot ? "Spot Light" : "Point Light");
+    EXPECT_EQ(sceneWorld.GetName(*primary), point  ? "Point Light"
+                                            : spot ? "Spot Light"
+                                                   : "Rectangle Light");
     EXPECT_EQ(world.HasComponent<scene::SpotLight>(*primary), spot);
-    EXPECT_EQ(world.HasComponent<scene::PointLight>(*primary), !spot);
+    EXPECT_EQ(world.HasComponent<scene::PointLight>(*primary), point);
+    EXPECT_EQ(world.HasComponent<scene::RectangleLight>(*primary), !point && !spot);
     const auto& pose = *world.TryGetComponent<scene::Transform>(*primary);
     EXPECT_NEAR(pose.position.x, 0, 1e-4F);
     EXPECT_NEAR(pose.position.y, 0, 1e-4F);
-    EXPECT_NEAR(pose.position.z, mesh ? (spot ? 0.60F : 1.25F) : 5.0F, 1e-4F);
+    EXPECT_NEAR(pose.position.z, mesh ? (point ? 1.25F : 0.60F) : 5.0F, 1e-4F);
     const auto axis = pose.rotation.RotateVector({0, 0, 1});
-    EXPECT_NEAR(axis.y, spot && !mesh ? -1.0F : 0.0F, 1e-5F);
-    EXPECT_NEAR(axis.z, spot && !mesh ? 0.0F : 1.0F, 1e-5F);
+    EXPECT_NEAR(axis.y, !point && !mesh ? -1.0F : 0.0F, 1e-5F);
+    EXPECT_NEAR(axis.z, !point && !mesh ? 0.0F : 1.0F, 1e-5F);
     const auto up = pose.rotation.RotateVector({0, 1, 0});
-    EXPECT_NEAR(up.y, spot && !mesh ? 0.0F : 1.0F, 1e-5F);
-    EXPECT_NEAR(up.z, spot && !mesh ? 1.0F : 0.0F, 1e-5F);
+    EXPECT_NEAR(up.y, !point && !mesh ? 0.0F : 1.0F, 1e-5F);
+    EXPECT_NEAR(up.z, !point && !mesh ? 1.0F : 0.0F, 1e-5F);
     EXPECT_EQ(domain.Viewport().ActiveCamera().position, camera.position);
 }
 
 INSTANTIATE_TEST_SUITE_P(EntranceAndKind, ViewportLocalLightMenuTest,
-                         ::testing::Combine(::testing::Bool(), ::testing::Bool()));
+                         ::testing::Combine(::testing::Bool(),
+                                            ::testing::Values(PlacementLight::Point,
+                                                              PlacementLight::Spot,
+                                                              PlacementLight::Rectangle)));
 
 TEST_F(EditorCommandMenusTest, DeletedAndUndoneViewportTargetNeverRequalifiesButPasteKeepsPoint) {
     viewportTextureAvailable = true;
@@ -4999,6 +5199,8 @@ TEST_F(EditorCommandMenusTest, DeletedAndUndoneViewportTargetNeverRequalifiesBut
     HoverProductTarget("editor.product.viewport.context_menu.group.Create.item.Light");
     ClickProductTarget("editor.product.viewport.context_menu.group.Create.group.Light.item.create."
                        "light.place_point");
+    ClickProductTarget("editor.product.viewport.context_menu.group.Create.group.Light.item.create."
+                       "light.place_rectangle");
     EXPECT_EQ(sceneWorld.EntityCount(), 2U);
     EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), undo);
     ASSERT_TRUE(IsProductPopupOpen("editor.product.viewport.context_menu"));
@@ -5009,6 +5211,45 @@ TEST_F(EditorCommandMenusTest, DeletedAndUndoneViewportTargetNeverRequalifiesBut
     EXPECT_NEAR(transform.position.x, 0.0F, 1e-4F);
     EXPECT_NEAR(transform.position.y, 0.0F, 1e-4F);
     EXPECT_NEAR(transform.position.z, 0.5F, 1e-4F);
+}
+
+TEST_F(EditorCommandMenusTest, RectangleSnapshotDoesNotRequalifyWhenViewportSlotReturns) {
+    viewportTextureAvailable = true;
+    auto& viewport = domain.Viewport();
+    ASSERT_TRUE(viewport.SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
+    auto camera = viewport.Camera(1);
+    camera.projection = ViewportProjection::Perspective;
+    camera.position = {0, 0, 4};
+    camera.yawRadians = camera.pitchRadians = 0;
+    ASSERT_TRUE(viewport.SetCamera(1, camera).IsOk());
+    const auto box = SpawnContextBox({}, "Right viewport target");
+    RunProductFrame();
+    ASSERT_TRUE(viewport.Pane(1).has_value());
+    const auto rect = viewport.Pane(1)->geometry.imageRect;
+    const dgui::Vec2 center{(rect.min.x + rect.max.x) * .5F, (rect.min.y + rect.max.y) * .5F};
+    ASSERT_TRUE(domain.BeginFrame(engine).IsOk());
+    auto picked = domain.ApplyViewportContextSelection(
+        {.imageRect = rect, .input = {.pointerPosition = center}, .slot = 1});
+    ASSERT_TRUE(picked.IsOk()) << picked.GetError().Message();
+    ASSERT_TRUE(picked.Unwrap().lightPlacement.has_value());
+    ASSERT_EQ(picked.Unwrap().lightPlacement->target, box);
+    ASSERT_TRUE(domain.LocalLightPlacementAvailability(picked.Unwrap().lightPlacement).executable);
+    ASSERT_TRUE(viewport.SetLayout(scene_viewport::LayoutMode::Single).IsOk());
+    EXPECT_EQ(domain.LocalLightPlacementAvailability(picked.Unwrap().lightPlacement).reason,
+              "No placement point");
+    ASSERT_TRUE(viewport.SetLayout(scene_viewport::LayoutMode::TwoColumns).IsOk());
+    EXPECT_EQ(domain.LocalLightPlacementAvailability(picked.Unwrap().lightPlacement).reason,
+              "No placement point");
+    const auto undo = domain.EditContext().commandStack.GetUndoCursor();
+    ASSERT_TRUE(domain
+                    .PlaceLocalLight(editor_documents::LocalLightKind::Rectangle,
+                                     picked.Unwrap().lightPlacement)
+                    .IsOk());
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), undo);
+    EXPECT_EQ(sceneWorld.EntityCount(), 1U);
+    ASSERT_TRUE(picked.Unwrap().pastePosition.has_value());
+    EXPECT_NEAR(picked.Unwrap().pastePosition->z, .5F, 1e-4F);
+    ASSERT_TRUE(domain.EndFrame().IsOk());
 }
 
 TEST_F(EditorCommandMenusTest, MarkerCenterDisablesPlacementButRemainsThePastePoint) {

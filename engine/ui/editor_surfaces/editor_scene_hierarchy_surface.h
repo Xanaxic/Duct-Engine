@@ -33,6 +33,7 @@ enum class RowKind : std::uint8_t {
     Light,
     PointLight,
     SpotLight,
+    RectangleLight,
     ReflectionProbe,
     IrradianceVolume,
     Layer,

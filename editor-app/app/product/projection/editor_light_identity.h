@@ -11,6 +11,8 @@ namespace duct::editor {
 [[nodiscard]] inline auto LightIdentityIcon(const ecs::World& world, ecs::EntityHandle entity)
     -> std::optional<ui_theme::EditorIconRole> {
     using Role = ui_theme::EditorIconRole;
+    if (world.HasComponent<scene::RectangleLight>(entity))
+        return Role::EditorAreaLight;
     if (world.HasComponent<scene::SpotLight>(entity))
         return Role::EditorSpotLight;
     if (world.HasComponent<scene::PointLight>(entity))

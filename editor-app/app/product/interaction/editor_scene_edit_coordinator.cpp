@@ -732,7 +732,7 @@ auto SceneEditCoordinator::CreateLocalLight(editor_documents::LocalLightKind kin
     if (!CanEditScene())
         return Result<void>::Ok();
     scene::Transform transform{.position = position};
-    if (kind == editor_documents::LocalLightKind::Spot) {
+    if (kind != editor_documents::LocalLightKind::Point) {
         // The placement normal is already unit length. Near vertical, use world +Z for roll.
         auto right = math::Cross(math::float3{0, 1, 0}, axis);
         if (math::LengthSquared(right) <= math::kEpsilon * math::kEpsilon)

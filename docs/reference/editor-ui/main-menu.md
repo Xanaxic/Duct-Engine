@@ -93,6 +93,7 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | Light ▸ Directional | | ✓ | `duct.command.create.light.directional`；创建并选中，Inspector 中开启 Casts Shadow；支持撤销/重做 |
 | Light ▸ Point | | ✓ | `duct.command.create.light.point`; 创建白色 2 cd、Range 5 m 的根实体并选中；有可用视图时取景。 |
 | Light ▸ Spot | | ✓ | `duct.command.create.light.spot`; 同上，默认朝世界 −Y，内外半角 20° / 30°。 |
+| Light ▸ Rectangle | | 已接通 | `duct.command.create.light.rectangle`；顶栏和 Hierarchy 空白创建朝 −Y 的原点根实体，选中后按现有 Frame Scene 条件取景。 |
 | Camera | | ○ | |
 | — | | | |
 | Environment ▸ Sky / Reflection Probe | | ✓ | |
@@ -239,6 +240,7 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | Ctrl+V / Edit 菜单 / Hierarchy 菜单 Paste | 复制或剪切时的世界位置；视口焦点、悬停和鼠标位置不改变落点 | 顶层 |
 | 视口右键菜单 Paste | 打开菜单时的原始拾取点（包括标记中心），未命中则用本槽构造平面交点；无点则原位 | 顶层 |
 | 视口右键 Create ▸ Light ▸ Point / Spot | 网格面沿迎向射线的面法线分别偏移 0.75 m / 0.10 m；构造平面交点不偏移；无资格时禁用 | 顶层 |
+| 视口右键 Create ▸ Light ▸ Rectangle | 同一放置 slot 服务空白和选中菜单；网格面 0.10 m 沿 N 偏移并朝 N，构造面交点无偏移并朝 −Y；不改变相机 | 顶层 |
 | Cut → Ctrl+V | 剪切时的世界位置；名称与 Tag 空闲则保留，新 ID；撤销 Cut 恢复原 ID 与原父级 | 顶层 |
 
 视口两种右键菜单只有一项 Paste，以 surface slot 发出带可选落点的产品 intent，
@@ -249,10 +251,11 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 平移到落点，保持旋转、缩放和根间相对位置。共用 Paste 工厂与命名 / Tag 规则，
 一次撤销，选中全部新根。Ctrl+V、Edit、Hierarchy 的 Paste 均为原位顶层粘贴。
 
-顶栏、Hierarchy 空白和两个视口菜单共用同一完整 Create 描述，Light 固定为 Directional、Point、Spot。
-只有视口的 Point / Spot 通过各自的放置 slot 消费打开菜单时的快照：Spot 网格命中朝向迎向射线的法线，
-构造平面命中朝世界 −Y，Point 使用单位旋转。创建后选中新灯，不移动相机。
-命中标记、无有限落点或快照失效时，仅这两行因放置原因禁用，提示 `No placement point`。
+顶栏、Hierarchy 空白和两个视口菜单共用同一完整 Create 描述，Light 顺序为
+Directional、Point、Spot、Rectangle；保留 Hierarchy 行的子对象菜单。
+视口的 Point / Spot / Rectangle 通过各自的放置 slot 消费打开菜单时的快照：Spot 与 Rectangle
+网格命中朝向迎向射线的法线，构造平面命中朝世界 −Y，Point 使用单位旋转。创建后选中新灯，不移动相机。
+命中标记、无有限落点或快照失效时，这三行因放置原因禁用，提示 `No placement point`。
 目标删除或布局移除快照所用的槽后，本菜单的放置资格不会因 Undo 或槽号复用而恢复。
 其他 Create 项保留原命令与放置行为。
 

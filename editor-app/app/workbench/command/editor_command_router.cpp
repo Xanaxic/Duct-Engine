@@ -408,13 +408,19 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                 DUCT_TRY(desc_.sceneEdit->CreateDirectionalLight({}));
                 return CanFrameScene(true).executable ? FrameScene(true) : Result<void>::Ok();
             })));
-    for (const auto kind :
-         {editor_documents::LocalLightKind::Point, editor_documents::LocalLightKind::Spot}) {
-        const bool spot = kind == editor_documents::LocalLightKind::Spot;
+    using LightKind = editor_documents::LocalLightKind;
+    const struct {
+        LightKind kind;
+        const char* name;
+        const char* label;
+    } localLights[] = {
+        {LightKind::Point, "duct.command.create.light.point", "Point"},
+        {LightKind::Spot, "duct.command.create.light.spot", "Spot"},
+        {LightKind::Rectangle, "duct.command.create.light.rectangle", "Rectangle"},
+    };
+    for (const auto& [kind, name, label] : localLights) {
         DUCT_TRY(registerCommand(
-            {.stableName =
-                 spot ? "duct.command.create.light.spot" : "duct.command.create.light.point",
-             .displayName = spot ? "Spot" : "Point"},
+            {.stableName = name, .displayName = label},
             std::make_unique<LambdaCommandHandler>(
                 *this,
                 [this](const editor_framework::CommandInvokeContext&) {

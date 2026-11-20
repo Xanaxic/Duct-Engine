@@ -160,7 +160,9 @@ auto HierarchyProjection::Project(const HierarchyProjectorInput& input)
             .label = std::move(label),
             .depth = depth,
             .kind =
-                light == ui_theme::EditorIconRole::EditorSpotLight ? hierarchy::RowKind::SpotLight
+                light == ui_theme::EditorIconRole::EditorAreaLight
+                    ? hierarchy::RowKind::RectangleLight
+                : light == ui_theme::EditorIconRole::EditorSpotLight ? hierarchy::RowKind::SpotLight
                 : light == ui_theme::EditorIconRole::EditorPointLight
                     ? hierarchy::RowKind::PointLight
                 : light ? hierarchy::RowKind::Light

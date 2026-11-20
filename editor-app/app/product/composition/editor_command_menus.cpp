@@ -86,6 +86,9 @@ constexpr Description kLights[]{
     {.label = "Spot",
      .stableName = "duct.command.create.light.spot",
      .viewportSlot = CommandMenuSlot::PlaceSpotLight},
+    {.label = "Rectangle",
+     .stableName = "duct.command.create.light.rectangle",
+     .viewportSlot = CommandMenuSlot::PlaceRectangleLight},
 };
 constexpr Description kEnvironment[]{
     {"Sky", "duct.command.create.environment.sky", true},

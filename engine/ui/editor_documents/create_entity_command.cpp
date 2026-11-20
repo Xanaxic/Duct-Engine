@@ -114,13 +114,19 @@ auto CreateLocalLightCommand::Apply(editor_framework::ICommandContext& ctx) -> R
         std::unordered_set<std::string> names;
         world->GetWorld().ForEachEntityWith<const scene::Name>(
             [&](auto, const auto& name) { names.insert(name.value); });
-        initialName_ = detail::ClaimUniqueSceneName(spot ? "Spot Light" : "Point Light", names);
+        const auto* name = kind_ == LocalLightKind::Rectangle ? "Rectangle Light"
+                           : spot                             ? "Spot Light"
+                                                              : "Point Light";
+        initialName_ = detail::ClaimUniqueSceneName(name, names);
     }
     DUCT_TRY_ASSIGN(auto entity, world->CreateEntityWithId(entityId_));
     const auto initialize = [&]() -> Result<void> {
         DUCT_TRY(world->SetName(entity, initialName_));
         DUCT_TRY(world->SetTransform(entity, transform_));
-        if (spot) {
+        if (kind_ == LocalLightKind::Rectangle) {
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto light,
+                            world->GetWorld().AddComponent<scene::RectangleLight>(entity));
+        } else if (spot) {
             DUCT_TRY_ASSIGN([[maybe_unused]] auto light,
                             world->GetWorld().AddComponent<scene::SpotLight>(
                                 entity, scene::SpotLight{.intensity = kDefaultLocalLightCandela}));
@@ -141,6 +147,8 @@ auto CreateLocalLightCommand::Revert(editor_framework::ICommandContext& ctx) -> 
 }
 
 auto CreateLocalLightCommand::Label() const -> std::string_view {
+    if (kind_ == LocalLightKind::Rectangle)
+        return "Create Rectangle Light";
     return kind_ == LocalLightKind::Spot ? "Create Spot Light" : "Create Point Light";
 }
 
