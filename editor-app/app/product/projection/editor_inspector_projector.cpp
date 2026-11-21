@@ -259,6 +259,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
               });
 
     std::uint64_t nextKey = 1000;
+    std::optional<PropertyStorage> mobility;
     for (const core::ComponentTypeDesc* componentType : componentTypes) {
         auto instance = input.reflection->Inspector().GetInstance(
             input.sceneWorld->GetWorld(), *selected, componentType->typeHash);
@@ -514,7 +515,22 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.access = inspector::PropertyAccess::ReadOnly;
                 break;
             }
-            section.properties.push_back(std::move(stored));
+            if (componentType->typeHash == scene::MeshRenderer::StaticTypeHash() &&
+                property.name == "mobility") {
+                stored.enumPresentation = inspector::EnumPresentation::Segments;
+                for (auto& option : stored.enumOptions) {
+                    option.hint =
+                        option.rawValue == core::MakeEnumRawValue(scene::MeshMobility::Static)
+                            ? "Uses lightmaps; can still move in editor."
+                            : "Does not use surface lightmaps.";
+                }
+                std::ranges::stable_partition(stored.enumOptions, [](const auto& option) {
+                    return option.rawValue == core::MakeEnumRawValue(scene::MeshMobility::Static);
+                });
+                mobility.emplace(std::move(stored));
+            } else {
+                section.properties.push_back(std::move(stored));
+            }
         }
         if (localLight) {
             const auto enabled = std::ranges::find(
@@ -655,6 +671,17 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
         }
     }
 
+    if (mobility) {
+        const auto transform = std::ranges::find_if(projection.sections_, [](const auto& section) {
+            return section.address.componentTypeHash == scene::Transform::StaticTypeHash();
+        });
+        if (transform == projection.sections_.end())
+            return Result<InspectorProjection>::Err(ErrorCode::ComponentRequired,
+                                                    "Mesh Inspector requires a Transform section",
+                                                    ErrorSubsystem::Editor);
+        transform->properties.push_back(std::move(*mobility));
+    }
+
     if (!input.readOnly && input.frame.selectedEntities.size() == 1) {
         SectionStorage* selectedSection = nullptr;
         const QuickGroup* selectedGroup = nullptr;
@@ -729,7 +756,7 @@ void InspectorProjection::RebuildViews() {
             property.enumOptionViews.reserve(property.enumOptions.size());
             for (const EnumOptionStorage& option : property.enumOptions) {
                 property.enumOptionViews.push_back(
-                    {.label = option.label, .rawValue = option.rawValue});
+                    {.label = option.label, .rawValue = option.rawValue, .hint = option.hint});
             }
             switch (property.kind) {
             case StoredRowKind::Bool:
@@ -798,6 +825,7 @@ void InspectorProjection::RebuildViews() {
                     .options = property.enumOptionViews,
                     .rawValue = std::get<std::uint64_t>(property.value),
                     .access = property.access,
+                    .presentation = property.enumPresentation,
                 });
                 break;
             case StoredRowKind::Action:

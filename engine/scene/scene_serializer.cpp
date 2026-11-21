@@ -8,6 +8,7 @@
 #include "engine/ecs/world.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/irradiance_volume.h"
+#include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
@@ -831,15 +832,18 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
         createdEntities.push_back(entityRes.Unwrap());
     }
 
-    // Runtime decoding remains exact-schema. Editing additionally admits the explicit
-    // IrradianceVolume schema-1 migration; all other mismatches remain opaque.
+    // Both readers admit older MeshRenderer schemas that omit defaulted fields.
+    // Editing additionally admits the IrradianceVolume schema-1 migration.
     std::uint32_t migratedIrradianceVolumes = 0;
     std::vector<std::vector<UnknownComponentRecord>> pendingUnknowns(entityCount);
     for (const auto& record : parsedRecords) {
         auto entity = createdEntities[static_cast<std::size_t>(record.entityIndex)];
         auto entry = FindComponentPersistence(record.typeHash);
+        const bool meshRenderer = record.typeHash == MeshRenderer::StaticTypeHash();
         if (entry.has_value() && (*entry)->persistence == ComponentPersistence::Persistable &&
-            record.schemaVersion == (*entry)->schemaVersion) {
+            (record.schemaVersion == (*entry)->schemaVersion ||
+             (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&
+              (*entry)->schemaVersion == 3))) {
             auto readRes = (*entry)->readPayload(world, entity, *registry_, record.payload);
             if (readRes.IsErr()) {
                 return failAfterMutation(readRes.GetError());

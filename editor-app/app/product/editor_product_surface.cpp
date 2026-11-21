@@ -52,6 +52,7 @@
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_framework/edit_context.h"
+#include "engine/ui/editor_framework/editor_binding_registry.h"
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
 #include "engine/ui/editor_framework/editor_chrome_controller.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
@@ -1443,6 +1444,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     }
     menuModel.statsOverlay = impl_->state.statsOverlay;
     menuModel.autoPreview = desc.domain->Lighting() && desc.domain->Lighting()->AutoPreview();
+    menuModel.lightmapsNeedRebake =
+        desc.domain->Lighting() && desc.domain->Lighting()->LightmapsNeedRebake();
     menuModel.reflectionProbes = desc.domain->Viewport().ReflectionProbesVisible(
         desc.domain->Viewport().DisplayActiveSlot());
     menuModel.irradianceVolumes = desc.domain->Viewport().IrradianceVolumesVisible(
@@ -1477,6 +1480,16 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     const auto globalToolbarRect = ToDguiRect(layout.globalToolbar);
     if (dgui::IsFiniteNonEmptyRect(globalToolbarRect)) {
         const auto playMode = desc.domain->CurrentPlayMode();
+        constexpr std::array<std::string_view, 5> actions{
+            "duct.action.save", "duct.action.undo", "duct.action.redo", kStartPlaySessionAction,
+            kStartSimulateSessionAction};
+        std::array<std::string, actions.size()> shortcuts;
+        for (std::size_t i = 0; i < actions.size(); ++i) {
+            DUCT_TRY_ASSIGN(const auto chord, desc.domain->Bindings().FindChord(actions[i]));
+            if (chord) {
+                DUCT_TRY_ASSIGN(shortcuts[i], editor_framework::FormatChord(*chord));
+            }
+        }
         DUCT_TRY_ASSIGN(
             auto global,
             DrawGlobalToolbar(
@@ -1500,6 +1513,11 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                       .redoAvailable = desc.domain->EditContext().commandStack.CanRedo()},
                  .fonts = {.label = desc.style->typography.panelTitle,
                            .body = desc.style->typography.body},
+                 .shortcuts = {.save = shortcuts[0],
+                               .undo = shortcuts[1],
+                               .redo = shortcuts[2],
+                               .play = shortcuts[3],
+                               .simulate = shortcuts[4]},
                  .style = {.background = palette.panel,
                            .raised = palette.raised,
                            .raisedHover = palette.raisedHover,

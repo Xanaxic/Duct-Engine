@@ -700,12 +700,6 @@ auto BinaryReader::ReadPropertyValue(const duct::core::PropertyInfo& prop, void*
         return ApplyDecodedProperty(prop, buffer, ids);
     }
     case duct::core::PropertyType::Enum: {
-        if (prop.access.kind != duct::core::PropertyAccessKind::OffsetTrivialCopy) {
-            return duct::Result<void>::Err(
-                duct::ErrorCode::InvalidData,
-                "PropertyType::Enum requires OffsetTrivialCopy underlying storage",
-                duct::ErrorSubsystem::Serialization);
-        }
         switch (prop.size) {
         case 1: {
             auto res = ReadByte(cursor);

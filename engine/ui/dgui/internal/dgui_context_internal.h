@@ -8,6 +8,7 @@ namespace duct::dgui {
 
 class Frame;
 struct InputObservation;
+struct Id;
 
 namespace detail {
 
@@ -17,6 +18,8 @@ struct ContextAccess final {
     static void RecordScopeCleanupFailure(const Context& context, Result<void> failure) noexcept;
     static void RecordScopeCleanupFailure(Frame& frame, Result<void> failure) noexcept;
     static void RecordInputObservation(const Context& context, InputObservation observation);
+    [[nodiscard]] static auto Dwell(const Context& context, Id id, bool hovered, bool focused,
+                                    double seconds) -> Result<bool>;
 };
 
 [[nodiscard]] auto BuildContext(Runtime& runtime, ui_runtime::HostFrameToken hostToken,

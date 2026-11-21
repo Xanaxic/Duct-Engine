@@ -126,4 +126,44 @@ TEST(EditorGlobalToolbarContract, SessionTogglesFollowWorkspaceTabsAtBothScales)
     }
 }
 
+TEST(EditorGlobalToolbarContract, IconOnlyFileButtonShowsTooltipOnlyAfterDwell) {
+    dgui::test::ImGuiContextGuard native{1500, 300};
+    tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    dgui::Rect target;
+    const auto draw = [&]() -> Result<void> {
+        dgui::test::ImGuiWindowScope window{"toolbar tooltip", 1500, 300,
+                                            ImGuiWindowFlags_NoTitleBar};
+        DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(runtime, fixture.ui));
+        DUCT_TRY(frame.ObserveSemanticTarget("editor.global_toolbar.file.save"));
+        DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
+        DUCT_TRY_ASSIGN(auto font, frame.Context().ResolveFont(ui_theme::FontRole::Body));
+        auto drawn = DrawGlobalToolbar(frame, canvas,
+                                       {.rect = {{0, 0}, {1500, 36}},
+                                        .model = {.saveDocumentAvailable = false},
+                                        .fonts = {.label = font, .body = font},
+                                        .shortcuts = {.save = "Ctrl+S"},
+                                        .uiScale = duct::test::MakeLayoutScale()});
+        auto observed = frame.ObservedSemanticTarget();
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto ended, frame.End());
+        DUCT_TRY_ASSIGN(const auto value, std::move(drawn));
+        EXPECT_TRUE(value.intents.empty());
+        DUCT_TRY_ASSIGN(const auto recorded, std::move(observed));
+        target = recorded.logicalRect;
+        return Result<void>::Ok();
+    };
+    const auto first = draw();
+    ASSERT_TRUE(first.IsOk()) << first.GetError().Message();
+    dgui::test::SetFrameDelta(0.1F);
+    dgui::test::QueueMousePosition((target.min.x + target.max.x) / 2,
+                                   (target.min.y + target.max.y) / 2);
+    for (int i = 0; i < 5; ++i) {
+        ASSERT_TRUE(draw().IsOk());
+        EXPECT_EQ(dgui::test::ForegroundDrawListVertexCount(), 0U);
+    }
+    ASSERT_TRUE(draw().IsOk());
+    EXPECT_GT(dgui::test::ForegroundDrawListVertexCount(), 0U);
+}
+
 } // namespace duct::editor::test

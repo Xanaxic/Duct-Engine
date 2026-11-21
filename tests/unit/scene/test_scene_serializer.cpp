@@ -15,6 +15,7 @@
 #include "engine/scene/components/velocity.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/serialization/asset_reflection_bridge.h"
 #include "engine/scene/serialization/scene_component_persistence.h"
 #include "engine/serialization/binary_writer.h"
 #include "engine/serialization/reflection_macros.h"
@@ -42,6 +43,8 @@
 #endif
 
 using namespace duct;
+
+DUCT_ASSET_REF_ARRAY_REFLECT(duct::resource::MaterialResource)
 
 struct UnclassifiedDummyComponent {
     std::int32_t value = 0;
@@ -109,6 +112,32 @@ DUCT_PROPERTY(intensity, "Intensity")
 DUCT_PROPERTY(range, "Range")
 DUCT_PROPERTY(innerHalfAngle, "Inner Half Angle")
 DUCT_PROPERTY(outerHalfAngle, "Outer Half Angle")
+DUCT_REFLECT_END()
+
+struct MeshRendererSchema1 {
+    core::AssetId meshRef{100, 200};
+    bool visible = false;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(MeshRendererSchema1, "duct::scene::MeshRenderer")
+DUCT_PROPERTY(meshRef, "Mesh")
+DUCT_PROPERTY(visible, "Visible")
+DUCT_REFLECT_END()
+
+struct MeshRendererSchema2 {
+    core::AssetId meshRef{100, 200};
+    std::vector<resource::Ref<resource::MaterialResource>> materials{
+        resource::Ref<resource::MaterialResource>{core::AssetId{300, 400}}};
+    bool visible = false;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(MeshRendererSchema2, "duct::scene::MeshRenderer")
+DUCT_PROPERTY(meshRef, "Mesh")
+DUCT_PROPERTY(visible, "Visible")
+DUCT_VERSION(2)
+DUCT_PROPERTY(materials, "Materials")
 DUCT_REFLECT_END()
 
 namespace {
@@ -502,6 +531,7 @@ TEST(SceneSerializer, SaveLoadMeshRendererRoundtrip) {
     mr.materials = {duct::resource::Ref<duct::resource::MaterialResource>{}};
     mr.materials.back().assetId = core::AssetId{300, 400};
     mr.visible = false;
+    mr.mobility = scene::MeshMobility::Static;
 
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
@@ -519,9 +549,59 @@ TEST(SceneSerializer, SaveLoadMeshRendererRoundtrip) {
             ASSERT_EQ(loaded.materials.size(), 1U);
             ASSERT_TRUE((loaded.materials[0].assetId == core::AssetId{300, 400}));
             ASSERT_TRUE(loaded.visible == false);
+            EXPECT_EQ(loaded.mobility, scene::MeshMobility::Static);
             ASSERT_TRUE(loaded.meshRef.GetCachedHandle().IsNull());
         });
     ASSERT_EQ(found, 1u);
+}
+
+TEST(SceneSerializer, LoadsEarlierMeshRendererSchemasWithDefaultMobility) {
+    core::TypeRegistry sceneTypes;
+    scene::Serializer serializer(sceneTypes);
+    ecs::World sourceWorld;
+    scene::World source(sourceWorld);
+    const auto entity = source.CreateEntity().Unwrap();
+    const auto id = source.GetSceneId(entity).value();
+    const auto seed = serializer.Save(source);
+    ASSERT_TRUE(seed.IsOk()) << FormatError(seed.GetError());
+    const auto check = [&]<typename T>(const T& value, std::uint32_t version) {
+        SCOPED_TRACE(version);
+        core::TypeRegistry payloadTypes;
+        serial::ReflectionRegistry reflection(payloadTypes);
+        ASSERT_TRUE(T::RegisterReflection(reflection).IsOk());
+        serial::BinaryWriter writer(payloadTypes);
+        writer.BeginDocument();
+        const auto written = writer.WriteObject(&value, T::StaticTypeHash());
+        ASSERT_TRUE(written.IsOk()) << FormatError(written.GetError());
+        auto payload = writer.EndDocument();
+        ASSERT_TRUE(payload.IsOk()) << FormatError(payload.GetError());
+        const auto data = AppendRecord(seed.Unwrap(), id, T::StaticTypeHash(), version,
+                                       std::move(payload).Unwrap());
+        for (const bool editing : {false, true}) {
+            SCOPED_TRACE(editing);
+            ecs::World world;
+            scene::World loaded(world);
+            const auto result =
+                editing ? serializer.LoadForEditing(loaded, data) : serializer.Load(loaded, data);
+            ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+            EXPECT_TRUE(result.Unwrap().unknownComponents.empty());
+            const auto found = loaded.FindBySceneId(id);
+            ASSERT_TRUE(found.has_value());
+            const auto* mesh = world.TryGetComponent<scene::MeshRenderer>(*found);
+            ASSERT_NE(mesh, nullptr);
+            EXPECT_EQ(mesh->meshRef.assetId, value.meshRef);
+            EXPECT_FALSE(mesh->visible);
+            EXPECT_EQ(mesh->mobility, scene::MeshMobility::Movable);
+            if constexpr (requires { value.materials; }) {
+                ASSERT_EQ(mesh->materials.size(), 1U);
+                EXPECT_EQ(mesh->materials[0].assetId, value.materials[0].assetId);
+            } else {
+                EXPECT_TRUE(mesh->materials.empty());
+            }
+        }
+    };
+    check(MeshRendererSchema1{}, 1);
+    check(MeshRendererSchema2{}, 2);
 }
 
 TEST(SceneSerializer, SaveLoadMixedMeshRendererPresence) {

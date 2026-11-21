@@ -3,12 +3,14 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/editor_widgets/duct_action.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
+#include "engine/ui/editor_widgets/duct_tooltip.h"
 
 #include <algorithm>
 #include <array>
@@ -25,6 +27,24 @@ namespace duct::editor::asset_browser {
 
 namespace {
 
+[[nodiscard]] auto DrawButtonTooltip(DrawContext& context, dgui::Id id, const Rect& rect,
+                                     const dgui::InteractionResult& hit, std::string_view label,
+                                     std::string_view reason = {}) -> Result<void> {
+    if (!context.desc.interactionEnabled)
+        return Result<void>::Ok();
+    const auto anchor = ToDguiRect(rect);
+    DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(context.dguiContext, anchor));
+    DUCT_TRY_ASSIGN(const bool ready,
+                    editor_widgets::TooltipReady(context.dguiContext, id, hovered, hit.focused));
+    if (!ready)
+        return Result<void>::Ok();
+    const auto origin = context.canvas.WindowPosition();
+    const auto size = context.canvas.WindowSize();
+    return editor_widgets::DrawStandardTooltip(
+        context.dguiContext, context.canvas, {.title = label, .hint = reason}, anchor,
+        {origin, {origin.x + size.x, origin.y + size.y}}, context.scale);
+}
+
 [[nodiscard]] auto ValidateUtilityAction(editor_widgets::ActionSemantics semantics,
                                          const char* owner) -> Result<void> {
     if (semantics.role != editor_widgets::ActionRole::Utility ||
@@ -39,36 +59,37 @@ namespace {
 [[nodiscard]] auto DrawCommandButton(DrawContext& context, std::string_view id, const Rect& rect,
                                      ui_theme::EditorIconRole role, std::string_view label,
                                      bool persistentSurface,
-                                     editor_widgets::ActionSemantics semantics, bool enabled = true,
-                                     editor_widgets::ButtonPresentation presentation =
-                                         editor_widgets::ButtonPresentation::IconAndText)
-    -> Result<bool> {
+                                     editor_widgets::ActionSemantics semantics, bool enabled,
+                                     std::string_view disabledReason = {}) -> Result<bool> {
     DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser command"));
-    DUCT_TRY_ASSIGN(auto drawn, editor_widgets::Button(
-                                    context.dguiContext, context.canvas,
-                                    {
-                                        .id = {.value = id},
-                                        .rect = ToDguiRect(rect),
-                                        .kind = editor_widgets::ButtonKind::AssetToolbar,
-                                        .semantics = semantics,
-                                        .presentation = presentation,
-                                        .iconTone = role == ui_theme::EditorIconRole::EditorAssetAdd
-                                                        ? editor_widgets::ButtonIconTone::Accent
-                                                        : editor_widgets::ButtonIconTone::Inherit,
-                                        .label = label,
-                                        .iconRole = role,
-                                        .fontRole = ui_theme::FontRole::Body,
-                                        .disabled = !enabled || !context.desc.interactionEnabled,
-                                        .persistentSurface = persistentSurface,
-                                        .scale = context.scale,
-                                    }));
+    DUCT_TRY_ASSIGN(
+        auto drawn,
+        editor_widgets::Button(context.dguiContext, context.canvas,
+                               {
+                                   .id = {.value = id},
+                                   .rect = ToDguiRect(rect),
+                                   .kind = editor_widgets::ButtonKind::AssetToolbar,
+                                   .semantics = semantics,
+                                   .presentation = editor_widgets::ButtonPresentation::IconAndText,
+                                   .iconTone = role == ui_theme::EditorIconRole::EditorAssetAdd
+                                                   ? editor_widgets::ButtonIconTone::Accent
+                                                   : editor_widgets::ButtonIconTone::Inherit,
+                                   .label = label,
+                                   .iconRole = role,
+                                   .fontRole = ui_theme::FontRole::Body,
+                                   .disabled = !enabled || !context.desc.interactionEnabled,
+                                   .persistentSurface = persistentSurface,
+                                   .scale = context.scale,
+                               }));
+    if (!enabled && !disabledReason.empty())
+        DUCT_TRY(DrawButtonTooltip(context, {id}, rect, drawn.interaction, label, disabledReason));
     return Result<bool>::Ok(drawn.clicked);
 }
 
 [[nodiscard]] auto DrawNavigationButton(DrawContext& context, std::string_view id, const Rect& rect,
-                                        ui_theme::EditorIconRole role,
-                                        editor_widgets::ActionSemantics semantics, bool enabled)
-    -> Result<bool> {
+                                        ui_theme::EditorIconRole role, std::string_view name,
+                                        editor_widgets::ActionSemantics semantics, bool enabled,
+                                        std::string_view reason = {}) -> Result<bool> {
     DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser navigation"));
     DUCT_TRY_ASSIGN(auto drawn,
                     editor_widgets::Button(
@@ -84,11 +105,13 @@ namespace {
                             .disabled = !enabled || !context.desc.interactionEnabled,
                             .scale = context.scale,
                         }));
+    DUCT_TRY(DrawButtonTooltip(context, {id}, rect, drawn.interaction, name,
+                               enabled ? std::string_view{} : reason));
     return Result<bool>::Ok(drawn.clicked);
 }
 
 [[nodiscard]] auto DrawIconToggle(DrawContext& context, std::string_view id, const Rect& rect,
-                                  ui_theme::EditorIconRole role, bool active,
+                                  ui_theme::EditorIconRole role, std::string_view name, bool active,
                                   editor_widgets::ActionSemantics semantics, bool enabled = true)
     -> Result<bool> {
     DUCT_TRY(ValidateUtilityAction(semantics, "Asset Browser toggle"));
@@ -107,6 +130,7 @@ namespace {
                                    .disabled = !enabled || !context.desc.interactionEnabled,
                                    .scale = context.scale,
                                }));
+    DUCT_TRY(DrawButtonTooltip(context, {id}, rect, drawn.interaction, name));
     return Result<bool>::Ok(drawn.clicked);
 }
 
@@ -135,6 +159,8 @@ namespace {
             context.result.intents.emplace_back(SetThumbnailSizeIntent{.thumbnailSize = next});
         }
     }
+    DUCT_TRY(DrawButtonTooltip(context, {"editor.asset_browser.thumbnail_size"}, rect, interaction,
+                               "Thumbnail Size"));
     return Result<void>::Ok();
 }
 
@@ -185,14 +211,15 @@ namespace {
     if (controls.compact) {
         DUCT_TRY_ASSIGN(auto clicked,
                         DrawIconToggle(context, "editor.asset_browser.add", addTrigger,
-                                       ui_theme::EditorIconRole::EditorAssetAdd, addOpen,
+                                       ui_theme::EditorIconRole::EditorAssetAdd, "Add", addOpen,
                                        kUtilityAction, addEnabled));
         addClicked = clicked;
     } else {
         DUCT_TRY_ASSIGN(auto clicked,
                         DrawCommandButton(context, "editor.asset_browser.add", addTrigger,
                                           ui_theme::EditorIconRole::EditorAssetAdd, "Add", true,
-                                          kUtilityAction, addEnabled));
+                                          kUtilityAction, addEnabled,
+                                          contentCommands ? "" : "Open a Content folder."));
         addClicked = clicked;
     }
     DUCT_TRY(DrawAddMenu(context, addTrigger, addClicked && !addOpen));
@@ -202,15 +229,17 @@ namespace {
         DUCT_TRY_ASSIGN(auto clicked,
                         DrawNavigationButton(context, "editor.asset_browser.import",
                                              {x, y, Scaled(context, 28.0F), buttonHeight},
-                                             ui_theme::EditorIconRole::EditorAssetImport,
-                                             kUtilityAction, importEnabled));
+                                             ui_theme::EditorIconRole::EditorAssetImport, "Import",
+                                             kUtilityAction, importEnabled,
+                                             contentCommands ? "" : "Open a Content folder."));
         importClicked = clicked;
     } else {
         DUCT_TRY_ASSIGN(auto clicked,
                         DrawCommandButton(context, "editor.asset_browser.import",
                                           {x, y, Scaled(context, 68.0F), buttonHeight},
                                           ui_theme::EditorIconRole::EditorAssetImport, "Import",
-                                          true, kUtilityAction, importEnabled));
+                                          true, kUtilityAction, importEnabled,
+                                          contentCommands ? "" : "Open a Content folder."));
         importClicked = clicked;
     }
     if (importClicked) {
@@ -229,8 +258,9 @@ namespace {
     DUCT_TRY_ASSIGN(auto back,
                     DrawNavigationButton(context, "editor.asset_browser.back",
                                          {x, y, Scaled(context, 24.0F), buttonHeight},
-                                         ui_theme::EditorIconRole::EditorHistoryBack,
-                                         kUtilityAction, context.desc.model.canNavigateBack));
+                                         ui_theme::EditorIconRole::EditorHistoryBack, "Back",
+                                         kUtilityAction, context.desc.model.canNavigateBack,
+                                         "No previous folder."));
     if (back) {
         context.result.intents.emplace_back(NavigateBackIntent{});
     }
@@ -238,8 +268,9 @@ namespace {
     DUCT_TRY_ASSIGN(auto forward,
                     DrawNavigationButton(context, "editor.asset_browser.forward",
                                          {x, y, Scaled(context, 24.0F), buttonHeight},
-                                         ui_theme::EditorIconRole::EditorHistoryForward,
-                                         kUtilityAction, context.desc.model.canNavigateForward));
+                                         ui_theme::EditorIconRole::EditorHistoryForward, "Forward",
+                                         kUtilityAction, context.desc.model.canNavigateForward,
+                                         "No next folder."));
     if (forward) {
         context.result.intents.emplace_back(NavigateForwardIntent{});
     }
@@ -250,7 +281,8 @@ namespace {
     DUCT_TRY_ASSIGN(auto up, DrawNavigationButton(context, "editor.asset_browser.up",
                                                   {x, y, Scaled(context, 24.0F), buttonHeight},
                                                   ui_theme::EditorIconRole::EditorFolderUp,
-                                                  kUtilityAction, canNavigateUp));
+                                                  "Up One Folder", kUtilityAction, canNavigateUp,
+                                                  "Already at the root folder."));
     if (up) {
         context.result.intents.emplace_back(NavigateFolderIntent{
             .stableId = std::string(context.desc.model.folders[parent].stableId)});
@@ -320,7 +352,8 @@ namespace {
     DUCT_TRY_ASSIGN(auto refresh,
                     DrawNavigationButton(context, "editor.asset_browser.refresh", refreshRect,
                                          ui_theme::EditorIconRole::ProjectManagerScanFolder,
-                                         kUtilityAction, context.desc.capabilities.refresh));
+                                         "Refresh Assets", kUtilityAction,
+                                         context.desc.capabilities.refresh));
     if (refresh) {
         context.result.intents.emplace_back(RequestActionIntent{.action = Action::Refresh});
     }
@@ -329,8 +362,8 @@ namespace {
     const bool filterActive = context.desc.model.filter != Filter::All;
     DUCT_TRY_ASSIGN(auto filter,
                     DrawIconToggle(context, "editor.asset_browser.filter", ToRect(controls.filter),
-                                   ui_theme::EditorIconRole::EditorAssetFilter, filterActive,
-                                   kUtilityAction));
+                                   ui_theme::EditorIconRole::EditorAssetFilter, "Filter Assets",
+                                   filterActive, kUtilityAction));
     struct FilterChoice {
         editor_widgets::SelectOptionDesc option;
         Filter filter;
@@ -391,14 +424,14 @@ namespace {
     }
     DUCT_TRY_ASSIGN(auto grid,
                     DrawIconToggle(context, "editor.asset_browser.grid", ToRect(controls.grid),
-                                   ui_theme::EditorIconRole::EditorAssetTile,
+                                   ui_theme::EditorIconRole::EditorAssetTile, "Grid View",
                                    context.desc.model.viewMode == ViewMode::Grid, kUtilityAction));
     if (grid && context.desc.model.viewMode != ViewMode::Grid) {
         context.result.intents.emplace_back(SetViewModeIntent{.viewMode = ViewMode::Grid});
     }
     DUCT_TRY_ASSIGN(auto list,
                     DrawIconToggle(context, "editor.asset_browser.list", ToRect(controls.list),
-                                   ui_theme::EditorIconRole::EditorAssetList,
+                                   ui_theme::EditorIconRole::EditorAssetList, "List View",
                                    context.desc.model.viewMode == ViewMode::List, kUtilityAction));
     if (list && context.desc.model.viewMode != ViewMode::List) {
         context.result.intents.emplace_back(SetViewModeIntent{.viewMode = ViewMode::List});

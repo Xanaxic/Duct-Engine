@@ -1066,6 +1066,43 @@ TEST_F(InspectorInteractionFixture, QuickLightFieldsKeepTheirInspectorUnitsAndBo
     check(scene::RectangleLight{}, {"enabled", "color", "luminance", "width", "height"});
 }
 
+TEST_F(InspectorInteractionFixture, MobilitySelectionIsAnUndoableSceneEdit) {
+    ASSERT_TRUE(world_->AddComponent<scene::MeshRenderer>(entity_).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto& model = projection_->Model();
+    const auto transform =
+        std::ranges::find(model.sections, "Transform", &inspector::SectionModel::title);
+    ASSERT_NE(transform, model.sections.end());
+    const auto* mobility = std::get_if<inspector::EnumRowModel>(&transform->rows.back());
+    ASSERT_NE(mobility, nullptr);
+    EXPECT_EQ(mobility->label, "Mobility");
+    EXPECT_EQ(mobility->presentation, inspector::EnumPresentation::Segments);
+    ASSERT_EQ(mobility->options.size(), 2U);
+    EXPECT_EQ(mobility->options.front().label, "Static");
+    EXPECT_EQ(mobility->options.back().label, "Movable");
+    const auto meshSection =
+        std::ranges::find(model.sections, "Mesh Renderer", &inspector::SectionModel::title);
+    ASSERT_NE(meshSection, model.sections.end());
+    EXPECT_FALSE(std::ranges::any_of(meshSection->rows, [](const auto& row) {
+        return std::holds_alternative<inspector::EnumRowModel>(row);
+    }));
+    const auto key = mobility->key;
+    const std::array<inspector::Intent, 3> intents{
+        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Begin},
+        inspector::EditPropertyIntent{.key = key,
+                                      .phase = inspector::PropertyEditPhase::Update,
+                                      .value = core::MakeEnumRawValue(scene::MeshMobility::Static)},
+        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Commit},
+    };
+    const auto edited = Dispatch(intents, Owner(key));
+    ASSERT_TRUE(edited.IsOk()) << FormatError(edited.GetError());
+    EXPECT_TRUE(editContext_.commandStack.IsDirty());
+    const auto& mesh = world_->GetComponent<scene::MeshRenderer>(entity_).Unwrap().get();
+    EXPECT_EQ(mesh.mobility, scene::MeshMobility::Static);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(mesh.mobility, scene::MeshMobility::Movable);
+}
+
 TEST_F(InspectorInteractionFixture, QuickGroupDoesNotGuessAndPreservesTheSingleLightGroup) {
     ASSERT_TRUE(world_->AddComponent<scene::MeshRenderer>(entity_).IsOk());
     ASSERT_TRUE(world_->AddComponent<scene::ReflectionProbe>(entity_).IsOk());

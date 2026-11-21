@@ -5,8 +5,8 @@
 当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
 Filter 入口、动作角色/操作后果与既有视觉族的映射、Scrollbar 既有区域视觉族，以及 Project Manager
 operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属，Dock Target 的交互几何与状态归属，
-Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox，以及 Tooltip。其余控件类别仍未裁定，禁止从这些
-条目推导其他控件的视觉、区域映射或交互契约。
+Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、Inspector 的 Mobility 文字分段选择，以及 Tooltip。
+其余控件类别仍未裁定，禁止从这些条目推导其他控件的视觉、区域映射或交互契约。
 
 现有代码事实见[控件语义盘点报告](control-inventory.md)。
 
@@ -203,7 +203,7 @@ Owner 是 `editor_widgets::CommandMenu`。`CommandMenuDesc::title` 借用当次�
 - hover 或点击分组行打开相邻子菜单，子菜单沿用同一视觉合同；
 - 点击普通命令或状态行只提交一次 typed intent，并关闭当前菜单链；draw 阶段不得直接修改产品 owner；
 - 勾选状态只投影当前 finalized 产品状态，不作为 native toggle 真值；
-- disabled 行不提交 intent，仍使用稳定的菜单行几何；disabled 行不画 hover 高亮，但指针停留时显示 Tooltip（见下节），标题为该行标签、快捷键同行、说明为不可用原因。原因来自命令自身的可用性回答；尚未实现的预留项原因固定为 `Not available yet`；
+- disabled 行不提交 intent、不画 hover 高亮，仍使用稳定的菜单行几何。原因未在界面上显示时，按 Tooltip 规则补充原因；不重复菜单已显示的快捷键。原因来自命令自身的可用性回答；尚未实现的预留项原因固定为 `Not available yet`；
 - 预留项与暂不可用项外观相同，都是 disabled 行；不隐藏、不弹错误。
 - 两种视口右键菜单都以完整 `Create` 和一条分隔线开头。只有 `Point` / `Spot` 会因视口放置资格禁用，
   原因显示 `No placement point`；无可编辑场景时复用 `Scene action is unavailable`，
@@ -216,7 +216,20 @@ Owner 是 `editor_widgets::CommandMenu`。`CommandMenuDesc::title` 借用当次�
 
 ### 语义
 
-Tooltip 是指针停留在一个命中项上时出现的只读说明：标题、可选快捷键、可选一行说明。它不可命中，不拥有产品状态，不提交 intent。Owner 是 `editor_widgets::Tooltip`（[duct_tooltip.h](../../../engine/ui/editor_widgets/duct_tooltip.h)）；ToolRail 与 CommandMenu 是当前消费者，共用 TooltipStyle / TooltipMetrics 和绘制，CommandMenu 的尺寸与翻边由 PositionTooltip 计算。
+Tooltip 是附在控件上的只读补充说明：标题、可选快捷键、可选说明。它不接收点击、不抢焦点、不提交 intent。
+工具栏、菜单、属性面板和视口按同一顺序决定是否显示：
+
+1. **做对操作必须知道的事直接显示。** 删除、覆盖的后果在确认前说清楚；阻塞操作的状态和修复入口放在发生处；必要格式、单位随输入显示。不能只靠 Tooltip 告知数据丢失或不可撤销的后果。
+2. **界面没说、但值得补充的信息才使用 Tooltip。** 无文字图标给名称及已绑定的快捷键；被截断的标题在截断时给全称；禁用且原因未直接显示时给原因和可实行的解锁条件；不明显的可逆行为或跨系统影响给一句说明。
+3. **其余不显示。** 不重复完整的可见标签或快捷键，不给 Position、Rotation、Scale 写同义释义；Scale 是倍率，不加单位。
+
+### 触发合同
+
+- 指针在同一目标停稳 450 ms 显示；移开、按下鼠标、滚动、窗口失焦或 Esc 时收起。不设预热或自动超时。
+- 拖拽和视口相机捕获期间不显示，释放后重新计时。正在输入的字段不显示自身 Tooltip。
+- 已支持键盘导航的目标由键盘聚焦时也用 450 ms，锚定控件，开始输入或执行命令时收起。Tooltip 不消费 Esc，不覆盖所属控件、菜单或编辑会话已有的 Esc 行为。
+- 统一时序和绘制归 `editor_widgets::Tooltip`（[duct_tooltip.h](../../../engine/ui/editor_widgets/duct_tooltip.h)）；各区域只提供真实命中、焦点和本控件的说明，保留各自已经登记的视觉和位置。
+- 主工具栏、场景工具栏、工具轨和资产浏览器工具栏的纯图标遵守名称提示规则；同一入口在宽布局已显示文字时不重复。Tooltip 在内容上方绘制，不推挤布局。
 
 ### 视觉合同
 
@@ -659,7 +672,7 @@ Enter 或失焦提交，Esc 取消；失败保留草稿并重新聚焦，完整�
   枚举为 Single、TwoColumns、TwoRows、Three、Four；
   TwoColumns 左右并排，TwoRows 上下排列，Three 左侧整块、右侧上下两块，Four 为 2 × 2。
   Three 的大视图默认 Perspective。布局依次显示稳定槽位 0 至 N−1，不重排相机身份。
-- 布局 trigger 和 popup 候选项均不显示 tooltip。
+- 布局 trigger 和图标候选项没有可见文字，按 Tooltip 规则显示名称；有文字的相邻视口菜单不重复名字。
 - 每个 cell 左上角使用同一家族的当前文字加 chevron 内容，选项为
   Perspective / Top / Front / Left / Right；允许多个槽位选择相同投影。Right 从 +X 看向 -X，
   Left 从 -X 看向 +X；两者网格均为 ZY，平移方向按视角镜像。四视图默认为
@@ -1098,6 +1111,13 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
   列间在 label 列末端使用现有 CompactDivider 四带凹槽线，跟随列宽变化。
 - 单值 float/int 和颜色色条的宽度等于向量单格宽度，左侧与 X 格对齐；Checkbox 从 X 格起点放置。
   文字输入、Select、资产引用组仍占满值列，不缩成单格。
+- 网格实体在 Transform 段末用 `Mobility` 文字分段选择：`Static` 在左、`Movable` 在右，两档在同一行内常显，点击直切，
+  不打开浮层。两个等宽段共用一个 InsetSurface；选中段为 SurfaceSelected、Accent 细描边和正文主色，
+  未选中段用次要文字，悬停与按压分别使用 SurfaceRaisedHover 和 SurfaceActive。只读仍显示当前档，不提交编辑。
+  默认与属性值列对齐；窄到标题和选项不能同时显示时，优先保留两档。提示挂在各档，标签不重复提示：
+  `Static` 参与 Lightmap 烘焙，但仍可在编辑器里移动；`Movable` 不使用表面 Lightmap。
+  这行写回 Mesh Renderer 的原属性，一次切换只产生一条 Undo，不进入组件快调栏，不锁定 Transform。
+  原已挂载的 Lightmap 失效时，状态放在烘焙入口常显，不放在 Transform 或 Tooltip；不改变烘焙行为。
 - Directional Light 顺序：Color、Intensity、Ambient Strength、Casts Shadow、Shadow Depth Bias、
   Shadow Normal Offset、Shadow Distance；后三项仍只在 Casts Shadow 开启时显示。
 - Point Light / Spot Light 是 Transform 前的可折叠段，编辑主选实体。Point 行序：Enabled、Color、

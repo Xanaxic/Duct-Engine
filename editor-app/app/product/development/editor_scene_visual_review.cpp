@@ -29,13 +29,15 @@ constexpr std::size_t kMaximumFilterLength = 1024;
         inspector::EnumOptionModel{.label = "Masked", .rawValue = 1},
         inspector::EnumOptionModel{.label = "Translucent", .rawValue = 2},
     };
-    static constexpr std::array<std::string_view, 3> kMobilityOptions{"Static", "Stationary",
-                                                                      "Movable"};
+    static constexpr std::array kMobilityOptions{
+        inspector::EnumOptionModel{.label = "Static", .rawValue = 1},
+        inspector::EnumOptionModel{.label = "Movable", .rawValue = 0},
+    };
     static constexpr std::array kTags{
         inspector::TagModel{.label = "Architecture", .width = 82.0F},
         inspector::TagModel{.label = "Review", .width = 52.0F},
     };
-    static constexpr std::array<inspector::RowModel, 3> kTransformRows{
+    static constexpr std::array<inspector::RowModel, 4> kTransformRows{
         inspector::Float3RowModel{.key = UiKey{1000},
                                   .label = "Position",
                                   .value = {4.5F, 0.0F, -2.25F},
@@ -48,6 +50,12 @@ constexpr std::size_t kMaximumFilterLength = 1024;
                                   .label = "Scale",
                                   .value = {1.0F, 1.0F, 1.0F},
                                   .access = inspector::PropertyAccess::ReadOnly},
+        inspector::EnumRowModel{.key = UiKey{1003},
+                                .label = "Mobility",
+                                .options = kMobilityOptions,
+                                .rawValue = 1,
+                                .access = inspector::PropertyAccess::ReadOnly,
+                                .presentation = inspector::EnumPresentation::Segments},
     };
     static constexpr std::array<inspector::RowModel, 5> kRenderingRows{
         inspector::BoolRowModel{.key = UiKey{1010},
@@ -71,15 +79,13 @@ constexpr std::size_t kMaximumFilterLength = 1024;
                                  .value = "M_PaintedSteel_Worn",
                                  .thumbnail = inspector::ThumbnailKind::Material},
     };
-    static constexpr std::array<inspector::RowModel, 2> kMetadataRows{
-        inspector::SegmentedRowModel{
-            .label = "Mobility", .options = kMobilityOptions, .selectedIndex = 0},
+    static constexpr std::array<inspector::RowModel, 1> kMetadataRows{
         inspector::TagsRowModel{.label = "Tags", .tags = kTags},
     };
     return {
         inspector::SectionModel{.key = UiKey{1100},
                                 .title = "TRANSFORM",
-                                .bodySurfaceHeight = 81.0F,
+                                .bodySurfaceHeight = 105.0F,
                                 .rows = kTransformRows},
         inspector::SectionModel{.key = UiKey{1101},
                                 .title = "RENDERING",
@@ -87,7 +93,7 @@ constexpr std::size_t kMaximumFilterLength = 1024;
                                 .rows = kRenderingRows},
         inspector::SectionModel{.key = UiKey{1102},
                                 .title = "METADATA",
-                                .bodySurfaceHeight = 58.0F,
+                                .bodySurfaceHeight = 52.0F,
                                 .rows = kMetadataRows},
     };
 }

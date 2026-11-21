@@ -153,6 +153,7 @@ struct LightingBake::Impl {
     bool untrackable = false;
     bool autoPreview = false, saveIntent = false, lightmapIntent = false, needsRequest = false;
     std::optional<BakedLightmaps> pendingLightmaps, bakedLightmaps;
+    bool lightmapRebakeNeeded = false;
 
     auto ClearLightmaps() -> Result<void> {
         if (bakedLightmaps && observed && observed->documentGeneration() == observedGeneration &&
@@ -402,6 +403,7 @@ struct LightingBake::Impl {
             retired.push_back(std::move(current));
         request.reset();
         DUCT_TRY(ClearLightmaps());
+        lightmapRebakeNeeded = false;
         adoptedIrradiance.clear();
         irradianceIdentity.clear();
         authoredIrradiance = {};
@@ -1496,6 +1498,7 @@ void LightingBake::NotifyUntrackableSubmission() noexcept {
 }
 auto LightingBake::Shutdown() -> Result<void> {
     DUCT_TRY(impl_->ClearLightmaps());
+    impl_->lightmapRebakeNeeded = false;
     impl_->pending.reset();
     impl_->Stop(LightingBakePhase::Idle);
     // An exiting caller cannot supply the last completed main frame.
@@ -1719,7 +1722,9 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->completedReflections.clear();
     }
     if (giChanged) {
+        const bool wasAttached = impl_->bakedLightmaps.has_value();
         DUCT_TRY(impl_->ClearLightmaps());
+        impl_->lightmapRebakeNeeded |= wasAttached;
         impl_->completedPreview.reset();
         impl_->publishedVolumes.clear();
     }
@@ -1786,6 +1791,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->Current()) {
         DUCT_TRY(next.world->SetLightmaps(impl_->pendingLightmaps->lightmaps));
         impl_->bakedLightmaps = std::move(impl_->pendingLightmaps);
+        impl_->lightmapRebakeNeeded = false;
         impl_->pendingLightmaps.reset();
         impl_->lightmapIntent = false;
         impl_->feedback = "Lightmaps baked in memory";
@@ -2199,6 +2205,9 @@ auto LightingBake::ActivityText() const -> std::string {
         return HasWork() && impl_->bakeReflections ? "Queued" : "";
     return Activity(impl_->status);
 }
+auto LightingBake::LightmapsNeedRebake() const noexcept -> bool {
+    return impl_->lightmapRebakeNeeded;
+}
 auto LightingBake::StatusText() const -> std::string {
     const auto phase = impl_->status.phase;
     const bool baking = phase == LightingBakePhase::Capturing ||
@@ -2227,6 +2236,8 @@ auto LightingBake::StatusText() const -> std::string {
     }
     if (!impl_->observed)
         return {};
+    if (impl_->lightmapRebakeNeeded)
+        return "Lightmaps out of date. Bake again.";
     std::size_t validCount = 0;
     auto worst = LightingProbeValidity::Baked;
     impl_->observed->world->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(

@@ -82,12 +82,6 @@ struct PropertyStorageRange {
                                          "enum property size must be 1, 2, 4, or 8 bytes",
                                          duct::ErrorSubsystem::Core);
             }
-            if (property.access.kind != PropertyAccessKind::OffsetTrivialCopy) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "enum property requires OffsetTrivialCopy underlying storage",
-                    duct::ErrorSubsystem::Core);
-            }
         } else if (property.enumHash != 0) {
             return Result<void>::Err(ErrorCode::InvalidData, "non-enum property enumHash must be 0",
                                      duct::ErrorSubsystem::Core);

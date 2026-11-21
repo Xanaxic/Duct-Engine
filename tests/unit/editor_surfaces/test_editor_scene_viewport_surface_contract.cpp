@@ -234,6 +234,42 @@ TEST(EditorSceneViewportContract, LayoutChromeOccupiesPointerAndCanvasCenterDoes
                  .y = layout.viewport.min.y + layout.viewport.Height() * 0.5F}));
 }
 
+TEST(EditorSceneViewportContract, IconOnlyLayoutControlDrawsItsNameAfterDwell) {
+    duct::dgui::test::ImGuiContextGuard native{1200, 800};
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    duct::dgui::Rect target;
+    const auto draw = [&]() -> duct::Result<void> {
+        duct::dgui::test::ImGuiWindowScope window{"viewport tooltip", 1200, 800};
+        DUCT_TRY_ASSIGN(auto frame, duct::dgui::test::BeginFrame(runtime, fixture.ui));
+        DUCT_TRY(frame.ObserveSemanticTarget("editor.scene_viewport.layout"));
+        DUCT_TRY_ASSIGN(auto canvas, duct::dgui::Canvas::Create(frame));
+        DUCT_TRY_ASSIGN(auto body, frame.Context().ResolveFont(duct::ui_theme::FontRole::Body));
+        DUCT_TRY_ASSIGN(auto drawn,
+                        scene_viewport::Draw(canvas, {.layout = ValidLayout(),
+                                                      .model = ValidModel(),
+                                                      .fonts = {.body = body},
+                                                      .uiScale = duct::test::MakeLayoutScale(),
+                                                      .context = frame.Context()}));
+        EXPECT_TRUE(drawn.intents.empty());
+        DUCT_TRY_ASSIGN(const auto observed, frame.ObservedSemanticTarget());
+        target = observed.logicalRect;
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto ended, frame.End());
+        return duct::Result<void>::Ok();
+    };
+    ASSERT_TRUE(draw().IsOk());
+    duct::dgui::test::SetFrameDelta(0.1F);
+    duct::dgui::test::QueueMousePosition((target.min.x + target.max.x) / 2,
+                                         (target.min.y + target.max.y) / 2);
+    for (int i = 0; i < 5; ++i) {
+        ASSERT_TRUE(draw().IsOk());
+        EXPECT_EQ(duct::dgui::test::ForegroundDrawListVertexCount(), 0U);
+    }
+    ASSERT_TRUE(draw().IsOk());
+    EXPECT_GT(duct::dgui::test::ForegroundDrawListVertexCount(), 0U);
+}
+
 TEST(EditorSceneViewportContract, HiddenSplitControlDoesNotClaimItsFormerHitArea) {
     duct::dgui::test::ImGuiContextGuard native{1200, 800};
     duct::dgui::test::ImGuiWindowScope window{"viewport chrome", 1200, 800};

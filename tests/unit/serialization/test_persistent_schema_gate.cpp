@@ -294,7 +294,9 @@ TEST(PersistentSchemaGate, MeshRendererResourceRefsValidateAsAssetIdOnly) {
     auto typeResult = typeRegistry.GetComponentType(duct::scene::MeshRenderer::StaticTypeHash());
     ASSERT_TRUE(typeResult.IsOk());
     const auto& desc = typeResult.Unwrap().get();
-    ASSERT_TRUE(duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent).IsOk());
+    ASSERT_TRUE(
+        duct::serial::ValidateSchema(desc, duct::serial::SchemaKind::Persistent, typeRegistry)
+            .IsOk());
 
     const auto meshRef = std::find_if(
         desc.properties.begin(), desc.properties.end(),
@@ -305,20 +307,24 @@ TEST(PersistentSchemaGate, MeshRendererResourceRefsValidateAsAssetIdOnly) {
     EXPECT_TRUE(meshRef->access.kind == duct::core::PropertyAccessKind::Callback);
 }
 
-TEST(PersistentSchemaGate, MeshRendererSchemaVersionIsTwo) {
+TEST(PersistentSchemaGate, MeshRendererSchemaAddsMobilityAfterMaterials) {
     duct::core::TypeRegistry typeRegistry;
     duct::serial::ReflectionRegistry reflection(typeRegistry);
     ASSERT_TRUE(duct::scene::MeshRenderer::RegisterReflection(reflection).IsOk());
     auto typeResult = typeRegistry.GetComponentType(duct::scene::MeshRenderer::StaticTypeHash());
     ASSERT_TRUE(typeResult.IsOk());
     const auto& desc = typeResult.Unwrap().get();
-    EXPECT_EQ(desc.schemaVersion, 2U);
+    EXPECT_EQ(desc.schemaVersion, 3U);
     const auto materials = std::find_if(
         desc.properties.begin(), desc.properties.end(),
         [](const duct::core::PropertyInfo& property) { return property.name == "materials"; });
     ASSERT_NE(materials, desc.properties.end());
     EXPECT_EQ(materials->type, duct::core::PropertyType::Array);
     EXPECT_EQ(materials->elementType, duct::core::PropertyType::AssetId);
+    EXPECT_EQ(materials->version, 2U);
+    ASSERT_EQ(desc.properties.back().name, "mobility");
+    EXPECT_EQ(desc.properties.back().version, 3U);
+    EXPECT_EQ(desc.properties.back().type, duct::core::PropertyType::Enum);
 }
 
 TEST(PersistentSchemaGate, StoredTypeNameMismatchStillRejected) {

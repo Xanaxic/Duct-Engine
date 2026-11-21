@@ -85,6 +85,8 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
             std::move(canvasResult).TakeError());
     }
     auto canvas = std::move(canvasResult).Unwrap();
+    DUCT_TRY_ASSIGN(auto tooltipCanvas,
+                    duct::dgui::Canvas::Create(frame, duct::dgui::CanvasLayer::Foreground));
     auto input = duct::dgui::QueryInputState(frame.Context());
     if (input.IsErr()) {
         return duct::Result<duct::editor::inspector::DrawResult>::Err(std::move(input).TakeError());
@@ -95,6 +97,7 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
                                                  .fonts = fixture.fonts,
                                                  .style = MakeStyle(),
                                                  .input = inputOverride.value_or(input.Unwrap()),
+                                                 .tooltipCanvas = &tooltipCanvas,
                                                  .colorPicker = &fixture.colorPicker});
     fixture.observedRect.reset();
     if (!fixture.observedTarget.empty()) {
@@ -115,6 +118,74 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
 } // namespace
 
 namespace duct::editor::test {
+
+TEST(EditorInspectorInteraction, SegmentsCommitOneEditOnlyWhenTheChoiceChanges) {
+    dgui::test::ImGuiContextGuard guard(360, 280);
+    InspectorFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    constexpr std::array options{inspector::EnumOptionModel{.label = "Static",
+                                                            .rawValue = 1,
+                                                            .hint = "Bakes into lightmaps."},
+                                 inspector::EnumOptionModel{.label = "Movable", .rawValue = 0}};
+    constexpr UiKey key{25};
+    std::array rows{inspector::RowModel{
+        inspector::EnumRowModel{.key = key,
+                                .label = "Mobility",
+                                .options = options,
+                                .presentation = inspector::EnumPresentation::Segments}}};
+    const std::array sections{inspector::SectionModel{
+        .key = UiKey{10}, .title = "Transform", .bodySurfaceHeight = 24, .rows = rows}};
+    const inspector::Model model{
+        .identity = {.name = "Mesh", .typeLabel = "Scene Entity", .status = "Editable"},
+        .sections = sections};
+
+    fixture.observedTarget = "editor.inspector.segment.25.0";
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    ASSERT_TRUE(fixture.observedRect.has_value());
+    const auto rect = *fixture.observedRect;
+    const float rowCenter = (rect.min.y + rect.max.y) * 0.5F;
+    dgui::test::SetFrameDelta(0.1F);
+    dgui::test::QueueMousePosition(38.0F, rowCenter);
+    for (int frame = 0; frame < 6; ++frame)
+        ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    EXPECT_EQ(dgui::test::ForegroundDrawListVertexCount(), 0U);
+    dgui::test::QueueMousePosition((rect.min.x + rect.max.x) * 0.5F, rowCenter);
+    for (int frame = 0; frame < 5; ++frame) {
+        ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+        EXPECT_EQ(dgui::test::ForegroundDrawListVertexCount(), 0U);
+    }
+    ASSERT_TRUE(DrawInspector(runtime, fixture, model).IsOk());
+    EXPECT_GT(dgui::test::ForegroundDrawListVertexCount(), 0U);
+    for (const bool choiceChanges : {true, false}) {
+        dgui::test::QueuePrimaryMouseButton(true);
+        auto pressed = DrawInspector(runtime, fixture, model);
+        ASSERT_TRUE(pressed.IsOk()) << pressed.GetError().Message();
+        EXPECT_TRUE(pressed.Unwrap().intents.empty());
+        EXPECT_EQ(dgui::test::ForegroundDrawListVertexCount(), 0U);
+        dgui::test::QueuePrimaryMouseButton(false);
+        auto released = DrawInspector(runtime, fixture, model);
+        ASSERT_TRUE(released.IsOk()) << released.GetError().Message();
+        const auto& intents = released.Unwrap().intents;
+        if (!choiceChanges) {
+            EXPECT_TRUE(intents.empty());
+            break;
+        }
+        constexpr std::array phases{inspector::PropertyEditPhase::Begin,
+                                    inspector::PropertyEditPhase::Update,
+                                    inspector::PropertyEditPhase::Commit};
+        ASSERT_EQ(intents.size(), phases.size());
+        for (std::size_t i = 0; i < phases.size(); ++i) {
+            const auto* edit = std::get_if<inspector::EditPropertyIntent>(&intents[i]);
+            ASSERT_NE(edit, nullptr);
+            EXPECT_EQ(edit->key, key);
+            EXPECT_EQ(edit->phase, phases[i]);
+        }
+        EXPECT_EQ(std::get<inspector::EditPropertyIntent>(intents[1]).value,
+                  inspector::PropertyValue{std::uint64_t{1}});
+        std::get<inspector::EnumRowModel>(rows[0]).rawValue = 1;
+    }
+}
 
 TEST(EditorInspectorContract, RecessedDividerFollowsTheDynamicLabelColumn) {
     dgui::test::ImGuiContextGuard guard(460, 480);

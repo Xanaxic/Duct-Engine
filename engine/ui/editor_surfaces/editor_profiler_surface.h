@@ -141,8 +141,6 @@ struct State {
     double gestureValue = 0;
     std::uint64_t gestureFrame = 0;
     bool focused = false, focusSearch = false;
-    std::string tooltipKey;
-    float tooltipSeconds = 0;
     [[nodiscard]] auto HasSelection() const noexcept -> bool {
         return selection || timelineSerial || event || !selectedPass.empty() || selectedScope;
     }

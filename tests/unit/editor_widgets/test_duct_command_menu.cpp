@@ -2,6 +2,7 @@
 #include "tests/unit/dgui/dgui_test_frame.h"
 
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/editor_widgets/duct_command_menu.h"
 #include "engine/ui/editor_widgets/duct_tooltip.h"
@@ -13,13 +14,15 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace {
 
 [[nodiscard]] auto DrawMenu(duct::dgui::Runtime& runtime, duct::tests::ui_draw::Context& fixture,
-                            const duct::editor_widgets::CommandMenuDesc& desc)
+                            const duct::editor_widgets::CommandMenuDesc& desc,
+                            duct::dgui::Rect* observed = nullptr)
     -> duct::Result<duct::editor_widgets::CommandMenuResult> {
     duct::dgui::test::ImGuiWindowScope window{"command menu host", 320.0F, 240.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -28,6 +31,8 @@ namespace {
             std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
+    if (observed)
+        DUCT_TRY(frame.ObserveSemanticTarget(std::string(desc.popupId) + ".item.locked"));
     auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
         return duct::Result<duct::editor_widgets::CommandMenuResult>::Err(
@@ -35,6 +40,10 @@ namespace {
     }
     auto canvas = std::move(canvasResult).Unwrap();
     auto result = duct::editor_widgets::CommandMenu(frame.Context(), canvas, desc);
+    if (observed) {
+        DUCT_TRY_ASSIGN(const auto target, frame.ObservedSemanticTarget());
+        *observed = target.logicalRect;
+    }
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -173,6 +182,79 @@ TEST(DuctTooltip, FlipsLeftWhenTheHostRightEdgeCannotFitIt) {
     EXPECT_FLOAT_EQ(positioned.Unwrap().min.y, 30.0F);
     EXPECT_FLOAT_EQ(positioned.Unwrap().Width(), 174.0F);
     ASSERT_TRUE(frame.Unwrap().End().IsOk());
+}
+
+TEST(DuctTooltip, DwellRestartsAfterMovementScrollingAndDraggingWithoutTakingEscape) {
+    namespace dgui = duct::dgui;
+    dgui::test::ImGuiContextGuard guard(320, 240);
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    dgui::test::SetFrameDelta(0.1F);
+    const auto tick = [&](bool hovered = true) -> duct::Result<bool> {
+        dgui::test::ImGuiWindowScope host{"tooltip input host", 320, 240};
+        DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(runtime, fixture.ui));
+        DUCT_TRY_ASSIGN(const auto ready,
+                        duct::editor_widgets::TooltipReady(frame.Context(), {"target"}, hovered));
+        if (ImGui::IsKeyDown(ImGuiKey_Escape))
+            EXPECT_TRUE(ImGui::IsKeyPressed(ImGuiKey_Escape, false));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto ended, frame.End());
+        return duct::Result<bool>::Ok(ready);
+    };
+    dgui::test::QueueMousePosition(44, 82);
+    EXPECT_FALSE(tick().Unwrap());
+    EXPECT_FALSE(tick().Unwrap());
+    dgui::test::QueueMousePosition(54, 82);
+    for (int i = 0; i < 5; ++i)
+        EXPECT_FALSE(tick().Unwrap());
+    EXPECT_TRUE(tick().Unwrap());
+    dgui::test::QueueKey(ImGuiKey_Escape, true);
+    EXPECT_FALSE(tick().Unwrap());
+    dgui::test::QueueKey(ImGuiKey_Escape, false);
+    for (int i = 0; i < 6; ++i)
+        EXPECT_FALSE(tick().Unwrap());
+    EXPECT_FALSE(tick(false).Unwrap());
+    for (int i = 0; i < 5; ++i)
+        EXPECT_FALSE(tick().Unwrap());
+    EXPECT_TRUE(tick().Unwrap());
+    dgui::test::QueueMouseWheel(1.0F);
+    EXPECT_FALSE(tick().Unwrap());
+    dgui::test::QueuePrimaryMouseButton(true);
+    for (int i = 0; i < 6; ++i)
+        EXPECT_FALSE(tick().Unwrap());
+    dgui::test::QueuePrimaryMouseButton(false);
+    for (int i = 0; i < 5; ++i)
+        EXPECT_FALSE(tick().Unwrap());
+    EXPECT_TRUE(tick().Unwrap());
+}
+
+TEST(DuctTooltip, KeyboardFocusKeepsTheTooltipAnchoredWithoutPointerHover) {
+    namespace dgui = duct::dgui;
+    dgui::test::ImGuiContextGuard guard(320, 240);
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    duct::tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    dgui::test::SetFrameDelta(0.1F);
+    const auto tick = [&](bool acquireKeyboardFocus = false) -> duct::Result<bool> {
+        dgui::test::ImGuiWindowScope host{"tooltip keyboard host", 320, 240};
+        ImGui::Button("Name");
+        if (acquireKeyboardFocus) {
+            ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+            ImGui::GetCurrentContext()->NavHighlightItemUnderNav = true;
+        }
+        DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(runtime, fixture.ui));
+        DUCT_TRY_ASSIGN(const auto ready,
+                        duct::editor_widgets::TooltipReady(frame.Context(), {"second"}, false,
+                                                           ImGui::IsItemFocused()));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto ended, frame.End());
+        return duct::Result<bool>::Ok(ready);
+    };
+    EXPECT_FALSE(tick().Unwrap());
+    EXPECT_FALSE(tick(true).Unwrap());
+    for (int i = 0; i < 4; ++i)
+        EXPECT_FALSE(tick().Unwrap());
+    EXPECT_TRUE(tick().Unwrap());
 }
 
 TEST(DuctCommandMenu, RejectsInvalidStaticContractsBeforeDrawing) {
@@ -364,7 +446,10 @@ TEST(DuctCommandMenu, DisabledCommandDoesNotActivate) {
     duct::dgui::Runtime runtime;
     constexpr std::array items{
         duct::editor_widgets::CommandMenuItem{.id = "save", .label = "Save"},
-        duct::editor_widgets::CommandMenuItem{.id = "locked", .label = "Locked", .disabled = true},
+        duct::editor_widgets::CommandMenuItem{.id = "locked",
+                                              .label = "Locked",
+                                              .disabledReason = "Select a mesh first",
+                                              .disabled = true},
     };
     const duct::editor_widgets::CommandMenuDesc desc{
         .popupId = "test.command_menu.disabled",
@@ -373,17 +458,23 @@ TEST(DuctCommandMenu, DisabledCommandDoesNotActivate) {
         .openRequested = true,
     };
 
-    auto opened = DrawMenu(runtime, fixture, desc);
+    duct::dgui::Rect row;
+    auto opened = DrawMenu(runtime, fixture, desc, &row);
     ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
     ASSERT_TRUE(opened.Unwrap().visible);
-    const ImGuiWindow* popup = FindOpenPopup();
-    ASSERT_NE(popup, nullptr);
-    const float x = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
-    const float y = popup->WorkRect.Min.y + 24.0F + 12.0F;
+    const float x = (row.min.x + row.max.x) * 0.5F;
+    const float y = (row.min.y + row.max.y) * 0.5F;
 
     duct::dgui::test::QueueMousePosition(x, y);
+    duct::dgui::test::SetFrameDelta(0.1F);
     auto hovered = DrawMenu(runtime, fixture, desc);
     ASSERT_TRUE(hovered.IsOk()) << hovered.GetError().Message();
+    ASSERT_NE(FindOpenPopup(), nullptr);
+    const auto beforeTip = FindOpenPopup()->DrawList->VtxBuffer.Size;
+    for (int i = 0; i < 8; ++i)
+        ASSERT_TRUE(DrawMenu(runtime, fixture, desc).IsOk());
+    ASSERT_NE(FindOpenPopup(), nullptr);
+    EXPECT_GT(FindOpenPopup()->DrawList->VtxBuffer.Size, beforeTip);
     duct::dgui::test::QueueMousePosition(x, y);
     duct::dgui::test::QueuePrimaryMouseButton(true);
     auto pressed = DrawMenu(runtime, fixture, desc);

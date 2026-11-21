@@ -321,6 +321,11 @@ struct DrawListQuadSnapshot {
     return static_cast<std::size_t>(window->DrawList->VtxBuffer.Size);
 }
 
+[[nodiscard]] inline auto ForegroundDrawListVertexCount() -> std::size_t {
+    return static_cast<std::size_t>(
+        ImGui::GetForegroundDrawList(ImGui::GetMainViewport())->VtxBuffer.Size);
+}
+
 [[nodiscard]] inline auto WindowDrawListQuadAt(const char* windowName, std::size_t baseIndex)
     -> std::optional<DrawListQuadSnapshot> {
     const auto vertexCount = WindowDrawListVertexCount(windowName);
@@ -359,6 +364,10 @@ struct DrawListQuadSnapshot {
 
 inline void QueueMousePosition(float x, float y) {
     ImGui::GetIO().AddMousePosEvent(x, y);
+}
+
+inline void SetFrameDelta(float seconds) {
+    ImGui::GetIO().DeltaTime = seconds;
 }
 
 inline void QueuePrimaryMouseButton(bool down) {

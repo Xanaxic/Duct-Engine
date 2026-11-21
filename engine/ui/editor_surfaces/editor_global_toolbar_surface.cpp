@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_frame.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_layout.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
@@ -140,8 +141,19 @@ constexpr float kCommandButtonRounding = 1.5F;
     return Result<void>::Ok();
 }
 
-[[nodiscard]] auto DrawSessionTooltip(dgui::Frame& frame, const GlobalToolbarDesc& desc,
-                                      const Rect& anchor, std::string_view text) -> Result<void> {
+[[nodiscard]] auto DrawToolbarTooltip(dgui::Frame& frame, const GlobalToolbarDesc& desc,
+                                      const Rect& anchor, dgui::Id id,
+                                      const dgui::InteractionResult& target, std::string_view text,
+                                      std::string_view shortcut = {}, std::string_view hint = {})
+    -> Result<void> {
+    if (!desc.interactionEnabled)
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(const bool hovered,
+                    dgui::QueryPointerHover(frame.Context(), ToDguiRect(anchor)));
+    DUCT_TRY_ASSIGN(const bool ready,
+                    editor_widgets::TooltipReady(frame.Context(), id, hovered, target.focused));
+    if (!ready)
+        return Result<void>::Ok();
     DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame, dgui::CanvasLayer::Foreground));
     DUCT_TRY_ASSIGN(auto surface, frame.Context().ResolveColor(ui_theme::ColorRole::SurfacePopup));
     DUCT_TRY_ASSIGN(auto border, frame.Context().ResolveColor(ui_theme::ColorRole::BorderStrong));
@@ -152,7 +164,7 @@ constexpr float kCommandButtonRounding = 1.5F;
                                              .title = desc.style.text,
                                              .shortcut = desc.style.accent,
                                              .hint = desc.style.secondary};
-    editor_widgets::TooltipDesc tooltip{.title = text};
+    editor_widgets::TooltipDesc tooltip{.title = text, .shortcut = shortcut, .hint = hint};
     const auto position = canvas.WindowPosition();
     const auto size = canvas.WindowSize();
     const dgui::Rect bounds{position, {position.x + size.x, position.y + size.y}};
@@ -197,6 +209,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
     constexpr std::array<std::string_view, 3> kFileButtonIds{"editor.global_toolbar.file.new",
                                                              "editor.global_toolbar.file.open",
                                                              "editor.global_toolbar.file.save"};
+    constexpr std::array<std::string_view, 3> kFileLabels{"New Scene", "Open Scene", "Save Scene"};
     for (std::size_t index = 0; index < fileRoles.size(); ++index) {
         const bool available =
             model.sceneEditAvailable && (index != 2U || model.saveDocumentAvailable);
@@ -215,6 +228,10 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
         if (item.Unwrap().clicked) {
             result.intents.emplace_back(GlobalCommandIntent{fileCommands[index]});
         }
+        DUCT_TRY(DrawToolbarTooltip(
+            frame, desc, button, {kFileButtonIds[index]}, item.Unwrap().interaction,
+            kFileLabels[index], index == 2 ? desc.shortcuts.save : std::string_view{},
+            index == 2 && !model.saveDocumentAvailable ? "No unsaved changes." : ""));
         leftX += buttonSize + buttonGap;
     }
 
@@ -229,6 +246,7 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
     constexpr std::array historyCommands{GlobalCommand::Undo, GlobalCommand::Redo};
     constexpr std::array<std::string_view, 2> kHistoryButtonIds{
         "editor.global_toolbar.history.undo", "editor.global_toolbar.history.redo"};
+    constexpr std::array<std::string_view, 2> kHistoryLabels{"Undo", "Redo"};
     for (std::size_t index = 0; index < historyRoles.size(); ++index) {
         const bool available =
             model.sceneEditAvailable && (index == 0U ? model.undoAvailable : model.redoAvailable);
@@ -247,6 +265,12 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
         if (item.Unwrap().clicked) {
             result.intents.emplace_back(GlobalCommandIntent{historyCommands[index]});
         }
+        DUCT_TRY(DrawToolbarTooltip(frame, desc, button, {kHistoryButtonIds[index]},
+                                    item.Unwrap().interaction, kHistoryLabels[index],
+                                    index == 0 ? desc.shortcuts.undo : desc.shortcuts.redo,
+                                    !available && model.sceneEditAvailable
+                                        ? (index == 0 ? "Nothing to undo." : "Nothing to redo.")
+                                        : ""));
         leftX += buttonSize + buttonGap;
     }
     leftX = (leftX - buttonGap) + groupGap;
@@ -362,10 +386,10 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
     constexpr std::array buttons{
         SessionButton{global_toolbar::PlayMode::Play, GlobalCommand::Play,
                       ui_theme::EditorIconRole::EditorPlay, "editor.global_toolbar.session.play",
-                      "Play (Alt+G)"},
+                      "Play"},
         SessionButton{global_toolbar::PlayMode::Simulate, GlobalCommand::Simulate,
                       ui_theme::EditorIconRole::EditorSimulate,
-                      "editor.global_toolbar.session.simulate", "Simulate (Alt+S)"}};
+                      "editor.global_toolbar.session.simulate", "Simulate"}};
     for (const auto& button : buttons) {
         const bool running = model.runningMode == button.mode;
         const bool available = running ? model.stopSessionAvailable
@@ -389,9 +413,12 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
         if (item.clicked)
             result.intents.emplace_back(
                 GlobalCommandIntent{running ? GlobalCommand::Stop : button.command});
-        if (item.interaction.hovered)
-            DUCT_TRY(
-                DrawSessionTooltip(frame, desc, rect, running ? "Stop (Esc)" : button.tooltip));
+        const auto startShortcut = button.mode == global_toolbar::PlayMode::Play
+                                       ? desc.shortcuts.play
+                                       : desc.shortcuts.simulate;
+        DUCT_TRY(DrawToolbarTooltip(frame, desc, rect, {button.id}, item.interaction,
+                                    running ? "Stop" : button.tooltip,
+                                    running ? std::string_view{"Esc"} : startShortcut));
         groupX += buttonSize + scaled(4.0F);
     }
 
@@ -412,6 +439,8 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
     if (settingsInteraction.Unwrap().pressed) {
         DUCT_TRY(dgui::OpenPopup(context, "editor-global-toolbar-scale-popup"));
     }
+    DUCT_TRY(DrawToolbarTooltip(frame, desc, settingsButton, {"editor.global_toolbar.settings"},
+                                settingsInteraction.Unwrap(), "UI Scale"));
     auto settingsIcon = DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorSettings,
                                       {settingsButton.x + scaled(4.0F),
                                        settingsButton.y + scaled(4.0F) + settingsPressedOffset,

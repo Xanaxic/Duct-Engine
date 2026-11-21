@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -212,8 +213,12 @@ template <typename Owner, typename Field, Field Owner::* Member>
     }
 
     const auto* typedObject = static_cast<const Owner*>(object);
-    auto* typedOut = static_cast<Field*>(outValue);
-    *typedOut = typedObject->*Member;
+    if constexpr (std::is_enum_v<Field>) {
+        // Reflection passes the underlying bytes (not necessarily an enum object).
+        std::memcpy(outValue, &(typedObject->*Member), sizeof(Field));
+    } else {
+        *static_cast<Field*>(outValue) = typedObject->*Member;
+    }
     return Result<void>::Ok();
 }
 
@@ -225,8 +230,11 @@ template <typename Owner, typename Field, Field Owner::* Member>
     }
 
     auto* typedObject = static_cast<Owner*>(object);
-    const auto* typedValue = static_cast<const Field*>(value);
-    typedObject->*Member = *typedValue;
+    if constexpr (std::is_enum_v<Field>) {
+        std::memcpy(&(typedObject->*Member), value, sizeof(Field));
+    } else {
+        typedObject->*Member = *static_cast<const Field*>(value);
+    }
     return Result<void>::Ok();
 }
 

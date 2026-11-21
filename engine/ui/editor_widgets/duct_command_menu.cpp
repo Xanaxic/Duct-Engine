@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/editor_widgets/duct_tooltip.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 
@@ -472,24 +473,26 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                     icon.max, textColor));
         }
 
-        if (item.disabled && interactionEnabled && input.pointerHoverAllowed &&
-            input.pointerPositionValid && Contains(row, input.pointerPosition)) {
-            const TooltipMetrics tooltipMetrics;
-            TooltipDesc tooltip{.title = item.label,
-                                .shortcut = item.shortcut,
-                                .hint = item.disabledReason,
-                                .elideText = true};
-            const dgui::Rect anchor{
-                .min = {canvas.WindowPosition().x, row.min.y},
-                .max = {canvas.WindowPosition().x + canvas.WindowSize().x, row.max.y}};
-            DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
-            DUCT_TRY_ASSIGN(tooltip.rect, PositionTooltip(canvas, tooltip, anchor, hostBounds,
-                                                          style.tooltip, tooltipMetrics, scale));
-            DUCT_TRY_ASSIGN(
-                auto clip, canvas.BeginClipScope(
-                               {.min = hostBounds.min, .max = hostBounds.max, .intersect = false}));
-            DUCT_TRY(Tooltip(canvas, tooltip, style.tooltip, tooltipMetrics, scale));
-            DUCT_TRY(clip.End());
+        if (item.disabled && !item.disabledReason.empty() && interactionEnabled) {
+            DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(context, row));
+            DUCT_TRY_ASSIGN(const bool ready,
+                            TooltipReady(context, {itemId}, hovered, interaction.focused));
+            if (ready) {
+                const TooltipMetrics tooltipMetrics;
+                TooltipDesc tooltip{.title = item.label, .hint = item.disabledReason};
+                const dgui::Rect anchor{
+                    .min = {canvas.WindowPosition().x, row.min.y},
+                    .max = {canvas.WindowPosition().x + canvas.WindowSize().x, row.max.y}};
+                DUCT_TRY_ASSIGN(auto scale, context.LayoutScale());
+                DUCT_TRY_ASSIGN(tooltip.rect,
+                                PositionTooltip(canvas, tooltip, anchor, hostBounds, style.tooltip,
+                                                tooltipMetrics, scale));
+                DUCT_TRY_ASSIGN(auto clip, canvas.BeginClipScope({.min = hostBounds.min,
+                                                                  .max = hostBounds.max,
+                                                                  .intersect = false}));
+                DUCT_TRY(Tooltip(canvas, tooltip, style.tooltip, tooltipMetrics, scale));
+                DUCT_TRY(clip.End());
+            }
         }
 
         if (item.kind == CommandMenuItemKind::Command && interaction.pressed && !rowDisabled) {

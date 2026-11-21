@@ -436,39 +436,76 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
 }
 
 [[nodiscard]] auto DrawSegmentedRow(DrawContext& context, const Rect& section, float y,
-                                    const SegmentedRowModel& row) -> Result<void> {
-    auto label = DrawPropertyLabel(context, section, y, row.label);
-    if (label.IsErr()) {
-        return label;
+                                    const EnumRowModel& row) -> Result<void> {
+    const auto& font = context.desc.fonts.body;
+    const auto& style = context.desc.style;
+    const float padding = Scaled(context, 12.0F);
+    const float inset = Scaled(context, 2.0F);
+    float maxLabelWidth = 0.0F;
+    for (const auto& option : row.options) {
+        DUCT_TRY_ASSIGN(const auto labelSize, Measure(context, font, option.label));
+        maxLabelWidth = std::max(maxLabelWidth, labelSize.x);
     }
-    const float contentX = section.x + (LabelWidth(context) + Scaled(context, 12.0));
-    const float contentWidth = section.width - (LabelWidth(context) + Scaled(context, 24.0));
-    const float segmentWidth = contentWidth / static_cast<float>(row.options.size());
+    // Recover horizontal space from the caption before giving up the direct-choice controls.
+    DUCT_TRY_ASSIGN(const auto titleSize, Measure(context, font, row.label));
+    const float minGroupWidth =
+        (maxLabelWidth + 4.0F * inset) * static_cast<float>(row.options.size());
+    const float right = section.x + section.width - padding;
+    const float alignedLeft =
+        std::min(section.x + LabelWidth(context) + padding, right - minGroupWidth);
+    const bool showLabel = alignedLeft >= section.x + padding + titleSize.x + inset;
+    if (showLabel)
+        DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    const float left = showLabel ? alignedLeft : section.x + inset;
+    const Rect group{.x = left,
+                     .y = y + Scaled(context, 1.0F),
+                     .width = std::max(right - left, 0.0F),
+                     .height = Scaled(context, 22.0F)};
+    if (group.width <= 2.0F * inset)
+        return Result<void>::Ok();
+    const float segmentWidth =
+        (group.width - 2.0F * inset) / static_cast<float>(row.options.size());
+    DUCT_TRY(editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
+                                              ToInsetSurfaceDesc(context, group, 3.0F)));
+    const bool editable = context.desc.interactionEnabled && row.access == PropertyAccess::Editable;
+    using Color = ui_theme::ColorRole;
+    DUCT_TRY_ASSIGN(const auto selectedFill,
+                    context.dguiContext.ResolveColor(Color::SurfaceSelected));
+    DUCT_TRY_ASSIGN(const auto hoveredFill,
+                    context.dguiContext.ResolveColor(Color::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(const auto activeFill, context.dguiContext.ResolveColor(Color::SurfaceActive));
     for (std::size_t index = 0; index < row.options.size(); ++index) {
-        const Rect segment{.x = contentX + static_cast<float>(index) * segmentWidth,
-                           .y = y + Scaled(context, 2.0F),
+        const auto& option = row.options[index];
+        const Rect segment{.x = left + inset + static_cast<float>(index) * segmentWidth,
+                           .y = group.y + inset,
                            .width = segmentWidth,
-                           .height = Scaled(context, 21.0F)};
-        auto surface = editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
-                                                        ToInsetSurfaceDesc(context, segment, 2.0F));
-        if (surface.IsErr()) {
-            return surface;
+                           .height = group.height - 2.0F * inset};
+        const bool selected = option.rawValue == row.rawValue;
+        const std::string id = PropertyId("editor.inspector.segment.", row.key, index);
+        DUCT_TRY_ASSIGN(const auto hit, context.canvas.HitTarget({.id = {.value = id},
+                                                                  .rect = ToDguiRect(segment),
+                                                                  .disabled = !editable}));
+        if (selected || hit.hovered || hit.active) {
+            const auto fill = hit.active ? activeFill : hit.hovered ? hoveredFill : selectedFill;
+            DUCT_TRY(Fill(context, segment, fill, inset));
         }
-        if (index == row.selectedIndex) {
-            auto selected = Fill(context, segment, context.desc.style.accent);
-            if (selected.IsErr()) {
-                return selected;
-            }
-            auto border = Stroke(context, segment, context.desc.style.accentHigh);
-            if (border.IsErr()) {
-                return border;
-            }
-        }
-        auto text = TextCentered(context, context.desc.fonts.body, segment, row.options[index],
-                                 index == row.selectedIndex ? context.desc.style.text
-                                                            : context.desc.style.textSecondary);
-        if (text.IsErr()) {
-            return text;
+        if (selected)
+            DUCT_TRY(Stroke(context, segment, style.accent, 2.0F));
+        DUCT_TRY_ASSIGN(auto clip,
+                        context.canvas.BeginClipScope(
+                            {.min = Min(segment), .max = Max(segment), .intersect = true}));
+        DUCT_TRY(TextCentered(context, font, segment, option.label,
+                              selected || hit.hovered ? style.text : style.textSecondary));
+        DUCT_TRY(clip.End());
+        if (editable && hit.pressed && !selected)
+            AppendDiscretePropertyEdit(context, row.key, option.rawValue);
+        if (context.desc.interactionEnabled && !option.hint.empty()) {
+            DUCT_TRY_ASSIGN(
+                const bool ready,
+                editor_widgets::TooltipReady(context.dguiContext, {id}, hit.hovered, hit.focused));
+            if (ready)
+                context.tooltip = {
+                    .rect = ToDguiRect(segment), .title = option.label, .hint = option.hint};
         }
     }
     return Result<void>::Ok();
@@ -536,12 +573,16 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
     if (!row.fullWidth)
         DUCT_TRY(DrawPropertyLabel(context, section, y, row.label,
                                    row.error ? color : context.desc.style.textSecondary));
-    if (!row.diagnostic.empty() &&
-        Contains({section.x, y, section.width, Scaled(context, row.advance)},
-                 context.desc.input.pointerPosition))
-        context.tooltip = {
-            .rect = ToDguiRect({section.x, y, section.width, Scaled(context, row.advance)}),
-            .title = row.diagnostic};
+    if (context.desc.interactionEnabled && !row.diagnostic.empty()) {
+        const auto rect = ToDguiRect({section.x, y, section.width, Scaled(context, row.advance)});
+        DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(context.dguiContext, rect));
+        DUCT_TRY_ASSIGN(const bool ready,
+                        editor_widgets::TooltipReady(
+                            context.dguiContext,
+                            {PropertyId("editor.inspector.diagnostic.", row.key)}, hovered));
+        if (ready)
+            context.tooltip = {.rect = rect, .title = row.diagnostic};
+    }
     if (row.fullWidth) {
         const float iconAdvance = row.warning ? Scaled(context, 22) : 0;
         if (row.warning)
@@ -667,8 +708,14 @@ template <typename Row>
     std::string_view hint;
     if constexpr (!integer)
         hint = row.hint;
-    if (edit.interaction.hovered && (showFullLabel || !hint.empty()))
-        context.tooltip = {.rect = desc.rect, .title = row.label, .hint = hint};
+    if (context.desc.interactionEnabled && !edit.interaction.active && !edit.textEditing &&
+        (showFullLabel || !hint.empty())) {
+        DUCT_TRY_ASSIGN(const bool ready, editor_widgets::TooltipReady(context.dguiContext, {id},
+                                                                       edit.interaction.hovered,
+                                                                       edit.interaction.focused));
+        if (ready)
+            context.tooltip = {.rect = desc.rect, .title = row.label, .hint = hint};
+    }
     return Result<void>::Ok();
 }
 
@@ -952,8 +999,7 @@ template <typename Row>
     if (std::holds_alternative<AssetRowModel>(row)) {
         return 82.0F;
     }
-    if (std::holds_alternative<SegmentedRowModel>(row) ||
-        std::holds_alternative<BoolRowModel>(row) || std::holds_alternative<IntegerRowModel>(row) ||
+    if (std::holds_alternative<BoolRowModel>(row) || std::holds_alternative<IntegerRowModel>(row) ||
         std::holds_alternative<FloatRowModel>(row) || std::holds_alternative<Float3RowModel>(row) ||
         std::holds_alternative<ColorRowModel>(row) ||
         std::holds_alternative<RotationRowModel>(row) ||
@@ -975,9 +1021,6 @@ template <typename Row>
     if (const auto* asset = std::get_if<AssetRowModel>(&row)) {
         return DrawAssetRow(context, section, y, *asset);
     }
-    if (const auto* segmented = std::get_if<SegmentedRowModel>(&row)) {
-        return DrawSegmentedRow(context, section, y, *segmented);
-    }
     if (const auto* boolean = std::get_if<BoolRowModel>(&row)) {
         return DrawBoolRow(context, section, y, *boolean);
     }
@@ -996,6 +1039,8 @@ template <typename Row>
         return DrawFloat3Row(context, section, y, *vector);
     }
     if (const auto* enumeration = std::get_if<EnumRowModel>(&row)) {
+        if (enumeration->presentation == EnumPresentation::Segments)
+            return DrawSegmentedRow(context, section, y, *enumeration);
         return DrawEnumRow(context, section, y, *enumeration);
     }
     if (const auto* color = std::get_if<ColorRowModel>(&row)) {
@@ -1115,18 +1160,6 @@ template <typename Row>
                 ErrorCode::InvalidData,
                 "Editor Inspector asset rows require valid labels, thumbnails, and at most three "
                 "utility glyphs",
-                ErrorSubsystem::Editor);
-        }
-        return Result<void>::Ok();
-    }
-    if (const auto* segmented = std::get_if<SegmentedRowModel>(&row)) {
-        if (segmented->label.empty() || segmented->options.empty() ||
-            segmented->selectedIndex >= segmented->options.size() ||
-            std::ranges::any_of(segmented->options,
-                                [](std::string_view value) { return value.empty(); })) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "Editor Inspector segmented rows require options and a valid selected index",
                 ErrorSubsystem::Editor);
         }
         return Result<void>::Ok();
@@ -1591,9 +1624,11 @@ auto DrawQuickProperties(dgui::Canvas& canvas, const dgui::Context& dguiContext,
     }
     const Rect name{x, bar.y, nameWidth, bar.height};
     DUCT_TRY(TextVerticalCenter(context, quick.font, name, fitted.text, quick.style.text, 0));
-    if (fitted.elided) {
+    if (fitted.elided && quick.interactionEnabled) {
         DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(dguiContext, ToDguiRect(name)));
-        if (hovered)
+        DUCT_TRY_ASSIGN(const bool ready, editor_widgets::TooltipReady(
+                                              dguiContext, {"editor.quick.entity"}, hovered));
+        if (ready)
             context.tooltip = {
                 .rect = ToDguiRect(name), .title = quick.entityName, .wrapTitle = true};
     }
@@ -1604,6 +1639,7 @@ auto DrawQuickProperties(dgui::Canvas& canvas, const dgui::Context& dguiContext,
     for (std::size_t i = 0; i < quick.properties.size(); ++i) {
         const auto& property = quick.properties[i];
         const auto& layout = fields[i];
+        const std::string id = std::string(kIdPrefix) + std::string(property.name);
         x += gap;
         if (const auto* readout = std::get_if<TextRowModel>(&property.row)) {
             const auto rect = fieldAt(layout.controlWidth, bar.height);
@@ -1612,16 +1648,20 @@ auto DrawQuickProperties(dgui::Canvas& canvas, const dgui::Context& dguiContext,
             DUCT_TRY_ASSIGN(auto text, canvas.ElideText(quick.font, readout->value, rect.width,
                                                         dgui::TextElideMode::End));
             DUCT_TRY(TextVerticalCenter(context, quick.font, rect, text.text, color, 0));
-            DUCT_TRY_ASSIGN(const bool hovered,
-                            dgui::QueryPointerHover(dguiContext, ToDguiRect(rect)));
-            if (hovered) {
-                context.tooltip = {
-                    .rect = ToDguiRect(rect), .title = readout->value, .hint = readout->diagnostic};
+            if (quick.interactionEnabled && (text.elided || !readout->diagnostic.empty())) {
+                DUCT_TRY_ASSIGN(const bool hovered,
+                                dgui::QueryPointerHover(dguiContext, ToDguiRect(rect)));
+                DUCT_TRY_ASSIGN(const bool ready,
+                                editor_widgets::TooltipReady(dguiContext, {id}, hovered));
+                if (ready) {
+                    context.tooltip = {.rect = ToDguiRect(rect),
+                                       .title = readout->value,
+                                       .hint = readout->diagnostic};
+                }
             }
             x += layout.controlWidth;
             continue;
         }
-        const std::string id = std::string(kIdPrefix) + std::string(property.name);
         if (layout.labelWidth > 0.0F) {
             DUCT_TRY(TextVerticalCenter(context, quick.font, fieldAt(layout.labelWidth, bar.height),
                                         property.shortLabel, quick.style.textSecondary, 0));
@@ -1631,20 +1671,32 @@ auto DrawQuickProperties(dgui::Canvas& canvas, const dgui::Context& dguiContext,
         if (const auto* boolean = std::get_if<BoolRowModel>(&property.row)) {
             const auto checkbox = fieldAt(layout.controlWidth, boolWidth);
             DUCT_TRY(DrawBoolProperty(context, checkbox, checkbox, *boolean, id));
-            DUCT_TRY_ASSIGN(const bool hovered,
-                            dgui::QueryPointerHover(dguiContext, ToDguiRect(checkbox)));
-            if (hovered)
-                context.tooltip = {.rect = ToDguiRect(checkbox), .title = boolean->label};
+            if (quick.interactionEnabled && property.shortLabel != boolean->label) {
+                DUCT_TRY_ASSIGN(const bool hovered,
+                                dgui::QueryPointerHover(dguiContext, ToDguiRect(checkbox)));
+                DUCT_TRY_ASSIGN(const bool ready,
+                                editor_widgets::TooltipReady(dguiContext, {id}, hovered));
+                if (ready)
+                    context.tooltip = {.rect = ToDguiRect(checkbox), .title = boolean->label};
+            }
         } else if (const auto* color = std::get_if<ColorRowModel>(&property.row)) {
             DUCT_TRY(DrawColorProperty(context, field, *color, id));
-            DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(dguiContext, field));
-            if (hovered && !context.result.owner.ownsEditFocus)
-                context.tooltip = {.rect = field, .title = color->label};
+            if (quick.interactionEnabled && !context.result.owner.ownsEditFocus &&
+                property.shortLabel != color->label) {
+                DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(dguiContext, field));
+                DUCT_TRY_ASSIGN(const bool ready,
+                                editor_widgets::TooltipReady(dguiContext, {id}, hovered));
+                if (ready)
+                    context.tooltip = {.rect = field, .title = color->label};
+            }
         } else if (const auto* integer = std::get_if<IntegerRowModel>(&property.row)) {
-            DUCT_TRY(DrawScalarProperty(context, field, *integer, id, true));
+            DUCT_TRY(DrawScalarProperty(context, field, *integer, id,
+                                        property.shortLabel != integer->label));
         } else {
-            DUCT_TRY(DrawScalarProperty(context, field, std::get<FloatRowModel>(property.row), id,
-                                        true, property.displaySuffix));
+            const auto& scalar = std::get<FloatRowModel>(property.row);
+            DUCT_TRY(DrawScalarProperty(context, field, scalar, id,
+                                        property.shortLabel != scalar.label,
+                                        property.displaySuffix));
         }
         x += layout.controlWidth;
     }

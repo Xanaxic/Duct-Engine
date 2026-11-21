@@ -239,7 +239,7 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                                     ? domain_->Tools().ViewportGizmoClaim()
                                     : ViewportGizmoClaim{};
         if (hoveredMarker && !gizmoClaim.hovered && !gizmoClaim.active)
-            DUCT_TRY(DrawMarkerTooltip(viewportCanvas, frame, *hoveredMarker));
+            DUCT_TRY(DrawMarkerTooltip(viewportCanvas, context, frame, *hoveredMarker));
         if (!viewport.PrimaryOnly() && viewport.BoundsVisible(frame.slot))
             DUCT_TRY(DrawSelectedBounds(viewportCanvas, frame));
         return Result<scene_viewport::OverlayResult>::Ok(scene_viewport::OverlayResult{
@@ -485,7 +485,8 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
                                      frame.imageRect.min, frame.imageRect.max);
     }
 
-    auto DrawMarkerTooltip(dgui::Canvas& canvas, const scene_viewport::OverlayFrame& frame,
+    auto DrawMarkerTooltip(dgui::Canvas& canvas, const dgui::Context& context,
+                           const scene_viewport::OverlayFrame& frame,
                            const ViewportEntityMarker& hovered) -> Result<void> {
         if (hovered.kind == ViewportEntityMarkerKind::ReflectionProbe) {
             const auto selected = domain_->SceneEdit().SelectedSceneIds();
@@ -496,6 +497,11 @@ class SceneViewportOverlay final : public scene_viewport::IOverlay {
         const auto entity = world->FindBySceneId(hovered.entityId);
         const std::string name = entity ? world->GetName(*entity) : std::string{};
         if (!name.empty()) {
+            const std::string id = "editor.viewport.marker." + std::to_string(frame.slot) + "." +
+                                   core::FormatGuid(hovered.entityId);
+            DUCT_TRY_ASSIGN(const bool ready, editor_widgets::TooltipReady(context, {id}, true));
+            if (!ready)
+                return Result<void>::Ok();
             const editor_widgets::TooltipMetrics metrics{
                 .minimumWidth = 0, .maximumWidth = 280, .height = 26};
             DUCT_TRY_ASSIGN(const auto rect, editor_widgets::PositionTooltip(

@@ -342,13 +342,13 @@ auto Canvas::Create(Frame& frame, CanvasLayer layer) -> Result<Canvas> {
     return Result<Canvas>::Ok(std::move(canvas));
 }
 
-auto Canvas::CreateForActiveWindow() const -> Result<Canvas> {
+auto Canvas::CreateForActiveWindow(std::optional<CanvasLayer> layer) const -> Result<Canvas> {
     if (frame_ == nullptr) {
         return Result<Canvas>::Err(ErrorCode::InvalidData,
                                    "Canvas::CreateForActiveWindow requires a host frame",
                                    duct::ErrorSubsystem::Editor);
     }
-    return Create(*frame_, layer_);
+    return Create(*frame_, layer.value_or(layer_));
 }
 
 auto Canvas::ValidateActive(std::string_view operation) const -> Result<void> {

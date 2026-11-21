@@ -52,6 +52,8 @@ class ProfilerInteractionTest : public ::testing::Test {
                                                 ImGuiWindowFlags_NoScrollWithMouse};
         DUCT_TRY_ASSIGN(auto frame, dgui::test::BeginFrame(runtime_, fixture_.ui));
         DUCT_TRY_ASSIGN(auto canvas, dgui::Canvas::Create(frame));
+        DUCT_TRY_ASSIGN(auto tooltipCanvas,
+                        dgui::Canvas::Create(frame, dgui::CanvasLayer::Foreground));
         DUCT_TRY_ASSIGN(textColor_,
                         frame.Context().ResolveColor(ui_theme::ColorRole::SurfaceChrome));
         DUCT_TRY_ASSIGN(accentColor_, frame.Context().ResolveColor(ui_theme::ColorRole::Accent));
@@ -67,13 +69,22 @@ class ProfilerInteractionTest : public ::testing::Test {
                                       .state = std::move(state),
                                       .input = input,
                                       .scale = duct::test::MakeLayoutScale(),
-                                      .keyboardFocused = true});
+                                      .keyboardFocused = true,
+                                      .tooltipCanvas = &tooltipCanvas});
         DUCT_TRY_ASSIGN(auto ended, frame.End());
         (void)ended;
         return result;
     }
     auto State() const -> profiler::State {
         return {.timelineSerial = sample_.serial, .axisStartMs = 100, .axisSpanMs = 8.6};
+    }
+    auto DrawHover(profiler::State state, dgui::InputState input) -> Result<profiler::DrawResult> {
+        dgui::test::SetFrameDelta(0.1F);
+        for (int i = 0; i < 5; ++i) {
+            DUCT_TRY_ASSIGN([[maybe_unused]] auto frame, Draw(state, input));
+            EXPECT_EQ(dgui::test::ForegroundDrawListVertexCount(), 0U);
+        }
+        return Draw(std::move(state), input);
     }
 };
 } // namespace
@@ -119,9 +130,9 @@ TEST_F(ProfilerInteractionTest, TinyGpuPassAcceptsHoverClickAndFocusedZoom) {
     const dgui::Vec2 point{center + 2.5F, timeline.min.y + 28 + 20 + 19 + 18 + 9};
     const dgui::InputState input{.pointerPositionValid = true, .pointerPosition = point};
     dgui::test::QueueMousePosition(point.x, point.y);
-    auto hovered = Draw(state, input);
+    auto hovered = DrawHover(state, input);
     ASSERT_TRUE(hovered.IsOk());
-    EXPECT_EQ(hovered.Unwrap().state.tooltipKey, "profiler.event.1731000.3.0");
+    EXPECT_GT(dgui::test::ForegroundDrawListVertexCount(), 0U);
     dgui::test::QueuePrimaryMouseButton(true);
     auto pressed = Draw(hovered.Unwrap().state, input);
     ASSERT_TRUE(pressed.IsOk());
@@ -184,11 +195,10 @@ TEST_F(ProfilerInteractionTest, TimelineClipsEventBeforeMinimumDrawAndHitExpansi
         // A left-clipped event ends at 2ms; it must not steal a hover at 5ms.
         const dgui::Vec2 point{left + (right - left) * .5F, y};
         dgui::test::QueueMousePosition(point.x, point.y);
-        auto hovered = Draw(state, {.pointerPositionValid = true, .pointerPosition = point});
+        auto hovered = DrawHover(state, {.pointerPositionValid = true, .pointerPosition = point});
         ASSERT_TRUE(hovered.IsOk());
         const bool containsMiddle = test.visible && test.min <= 5 && test.max >= 5;
-        EXPECT_EQ(hovered.Unwrap().state.tooltipKey == "profiler.event.1731000.3.0",
-                  containsMiddle);
+        EXPECT_EQ(dgui::test::ForegroundDrawListVertexCount() > 0, containsMiddle);
     }
 }
 
@@ -341,9 +351,9 @@ TEST_F(ProfilerInteractionTest, CpuWorkerTinyScopeUsesTheSharedHitAndZoomPath) {
     const dgui::Vec2 point{center + 2.5F, timeline.min.y + 28 + 20 + 37 + 9};
     const dgui::InputState input{.pointerPositionValid = true, .pointerPosition = point};
     dgui::test::QueueMousePosition(point.x, point.y);
-    auto hovered = Draw(state, input);
+    auto hovered = DrawHover(state, input);
     ASSERT_TRUE(hovered.IsOk());
-    EXPECT_EQ(hovered.Unwrap().state.tooltipKey, "profiler.event.1731000.4.1");
+    EXPECT_GT(dgui::test::ForegroundDrawListVertexCount(), 0U);
     dgui::test::QueuePrimaryMouseButton(true);
     ASSERT_TRUE(Draw(hovered.Unwrap().state, input).IsOk());
     dgui::test::QueuePrimaryMouseButton(false);

@@ -4237,12 +4237,16 @@ TEST_F(EditorCommandMenusTest, LightingOrderAndAutoPreviewCheckUseExistingComman
     EXPECT_EQ(lighting->children[3].label, "Auto Preview");
     EXPECT_EQ(lighting->children[4].label, "Clear Baked");
     for (const bool checked : {false, true}) {
-        auto tree = BuildProductMenuCommands(*scene, {.autoPreview = checked}, domain.Commands(),
-                                             domain.Bindings(), {.services = &services}, true);
+        auto tree = BuildProductMenuCommands(
+            *scene, {.autoPreview = checked, .lightmapsNeedRebake = checked}, domain.Commands(),
+            domain.Bindings(), {.services = &services}, true);
         ASSERT_TRUE(tree.IsOk());
         const auto* group = Find(tree.Unwrap(), "Lighting");
         ASSERT_NE(group, nullptr);
         ASSERT_EQ(group->children.size(), 5U);
+        const auto& bake = group->children[0];
+        EXPECT_EQ(bake.id, "duct.command.scene.lighting.bake");
+        EXPECT_EQ(bake.label, checked ? "Bake (lightmaps out of date)" : "Bake");
         const auto& preview = group->children[1];
         EXPECT_EQ(preview.id, "duct.command.scene.lighting.preview");
         EXPECT_TRUE(preview.shortcut.empty());

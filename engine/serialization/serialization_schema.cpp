@@ -195,12 +195,6 @@ struct PropertyCodecTraits {
         return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
                                  "enum storage width must be 1, 2, 4, or 8 bytes");
     }
-    if (property.access.kind != duct::core::PropertyAccessKind::OffsetTrivialCopy) {
-        return MakePropertyError(
-            duct::ErrorCode::InvalidData, desc.typeName, property.name,
-            "PropertyType::Enum requires OffsetTrivialCopy underlying storage");
-    }
-
     if (registry == nullptr) {
         return MakePropertyError(duct::ErrorCode::InvalidData, desc.typeName, property.name,
                                  "enum schema validation requires TypeRegistry");

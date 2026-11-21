@@ -102,8 +102,8 @@ class CanvasClipScope final {
 /// list differs. A nested child window is a different native window, so a parent canvas cannot
 /// draw while that child is current; after the child closes, the same parent canvas may draw
 /// again in the window that created it. Drawing into any other native window requires
-/// `CreateForActiveWindow()` (same frame and layer, rebound window) or a new `Canvas::Create()`
-/// inside that window.
+/// `CreateForActiveWindow()` (same frame, rebound window, same layer unless specified) or a new
+/// `Canvas::Create()` inside that window.
 ///
 /// The adapter deliberately exposes Duct-owned geometry, colors, font
 /// bindings, texture handles and interaction results only. Native draw-list,
@@ -123,7 +123,8 @@ class Canvas final {
     [[nodiscard]] static auto Create(Frame& frame, CanvasLayer layer = CanvasLayer::Window)
         -> Result<Canvas>;
     /// Binds drawing to the current native window while keeping this canvas frame and layer.
-    [[nodiscard]] auto CreateForActiveWindow() const -> Result<Canvas>;
+    [[nodiscard]] auto CreateForActiveWindow(std::optional<CanvasLayer> layer = std::nullopt) const
+        -> Result<Canvas>;
 
     [[nodiscard]] auto HostFrameSerial() const noexcept -> std::uint64_t {
         return hostFrameSerial_;

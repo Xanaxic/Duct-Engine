@@ -33,6 +33,7 @@ struct ToolRailAuxiliaryDesc {
     ui_theme::EditorIconRole inactiveIconRole = ui_theme::EditorIconRole::DuctLogo;
     ui_theme::EditorIconRole activeIconRole = ui_theme::EditorIconRole::DuctLogo;
     bool active = false;
+    std::string_view tooltip{};
 };
 
 struct ToolRailMetrics {

@@ -151,7 +151,7 @@ Project Manager palette 映射见
 | 调用 | Project Manager | [CheckboxRow](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) | DuctCheckbox + label/required | token | 整行点击切换 | Save Template 调用；Surface 保留命中 |
 | 定义 | Project Manager | [Toggle](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L704) | pill track + thumb | token | 点击切换 | Settings 调用 |
 | 调用 | Inspector | [bool row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp) | DuctCheckbox | token | 切换 bool property | Surface 保留 property row intent |
-| 调用 | Inspector | [segmented row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L485) | 连续矩形 segment；选中 accent | token | 单击选择 index | property editor |
+| 调用 | Inspector | [Mobility 分段行](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L438) | 同一 InsetSurface 内两档常显；选中段有填色与 Accent 细描边 | token | 切档时提交原始枚举值；不弹菜单 | 位于 Transform 段末，写回 Mesh Renderer 属性 |
 | 调用 | Context Deck | [switch](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L464) / [toggle row](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L493) / [segment](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L607) | switch、checkbox-like row、segment 三种画法 | token + 内联透明度 | 发出 deck option/choice intent | 产品 dispatcher 当前拒绝大部分控制 intent |
 | 调用 | Asset Browser / Output | [view toggles](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) / [severity toggles](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L422) | icon toggle 与带计数文本 toggle | token + 内联透明度 | 选择 grid/list；过滤 severity | surface 局部画法 |
 
@@ -267,9 +267,9 @@ Project Manager palette 映射见
 
 | 类型 | 层级 | 位置 | 视觉描述 | 颜色 | 交互行为 | 备注 |
 |---|---|---|---|---|---|---|
-| 定义 | editor_widgets | [DuctToolRail tooltip](../../../engine/ui/editor_widgets/duct_tool_rail.cpp#L325) | foreground canvas 上固定宽高 surface、border、label、shortcut、hint | token + 调用方透明度 | rail item hover 时显示 | 不是 ImGui native tooltip |
+| 定义 | editor_widgets | [Tooltip](../../../engine/ui/editor_widgets/duct_tooltip.cpp) | 共用 surface、border、标题、快捷键、说明；各区域保留已登记尺寸 | token + 调用方透明度 | 共用 450 ms 停留；不消费输入 | 工具栏、菜单、Inspector、视口与 Profiler |
 | 调用 | Scene Toolbox | [tool tooltip data](../../../engine/ui/editor_surfaces/editor_toolbox_surface.cpp) / [style mapping](../../../engine/ui/editor_surfaces/editor_toolbox_surface.cpp)（原 `editor_toolbox_pane_surface.cpp` 已更名） | Q/W/E/R/T/Insert/Shift+C shortcut + hint | token + 内联透明度 | hover 对应 tool item | 7 项 |
-| 缺席事实 | dgui | [controls public API](../../../engine/ui/dgui/dgui_controls.h#L1) | 没有公开 tooltip scope/widget | — | — | 生产 tooltip 目前集中在 DuctToolRail |
+| 输入 | dgui | [QueryDwell](../../../engine/ui/dgui/dgui_input.cpp) | 不绘制 | — | 原生命中、键盘导航、输入打断；只观测，不占用按键 | Tooltip 家族持有时序规则 |
 
 ### 2.20 Splitter / resize handle / drag-drop target
 
@@ -286,14 +286,14 @@ Project Manager palette 映射见
 
 | 语义 | 画法 A | 画法 B | 画法 C | 画法 D |
 |---|---|---|---|---|
-| Select | 普通选择：DuctSelect，供 PM / Asset Sort / Console / Output / Inspector / Context Toolbar / Deck 消费 | Debug Configuration：catalog 登记的局部强调特例 | 临时 Settings 与 Asset Filter：catalog 登记的非普通 select 入口 | — |
+| Select | 普通选择：DuctSelect，供 PM / Asset Sort / Console / Output / Inspector / Context Toolbar / Deck 消费 | Debug Configuration：catalog 登记的局部强调特例 | 临时 Settings 与 Asset Filter：catalog 登记的非普通 select 入口 | Inspector Mobility：catalog 登记的两档直切 |
 | Popup menu | DGUI MenuItem / SelectOption | Global toolbar canvas row | Asset Browser canvas overlay | Workspace tab context MenuItem |
 | Modal | Dgui modal + DuctStructuredModal | — | — | — |
 | Window actions | DuctWindowChrome | DuctToolWindowChrome | Editor ProductChrome 内联 | — |
 | Toolbar | DuctToolbar（Asset / Console / Output 等） | DuctToolRail（Scene 工具 rail） | Global/Context toolbar 内联 | PM 自有 toolbar composition |
 | Tab | DuctWorkspaceTabStrip | native dock tab | Global toolbar workspace tab | Hierarchy / Work Tray / PM navigation 内容 tab |
 | Input | DGUI TextInput | DuctSearchField（Hierarchy / Asset / PM / Work Tray） | Console 命令行 / PM 表单 field | Inspector canvas property field |
-| Toggle | DGUI BoolEdit | `DuctCheckbox`（Inspector / PM） | PM toggle / Inspector segmented | Deck 局部 switch/toggle |
+| Toggle | DGUI BoolEdit | `DuctCheckbox`（Inspector / PM） | PM toggle | Deck 局部 switch/toggle |
 | Scrollbar | DGUI native child | `DuctScrollbar`（WorkTray / Inspector） | `DuctScrollbarKind::Hierarchy` | `DuctScrollbarKind::AssetBrowser` |
 | Status | PM status bar | Editor status bar | Output severity count | — |
 | Action button | DGUI Button（底层 presentation 原语） | DuctButton 共享 role/effect 入口 | PM catalog 视觉族 presenter + 共享语义 | Asset / Console / Output / Workspace Empty catalog 视觉族 presenter + 共享语义 |
@@ -304,7 +304,7 @@ Project Manager palette 映射见
 | Breadcrumb | Asset Browser breadcrumb | Asset source tree navigation | PM top navigation（同时归类为 tab） | — |
 | Feedback | Duct recovery banner | PM feedback modal | — | — |
 | Empty/unavailable/loading | Duct dock empty state | Editor unavailable surface | PM empty states | Editor startup gate presentation |
-| Tooltip | DuctToolRail custom foreground tooltip | — | — | — |
+| Tooltip | `editor_widgets::Tooltip` | 固定 ToolRail / 内容宽度菜单等既有变体 | — | — |
 | Resize/drag | native dock splitter | workspace tab drag | OS auxiliary window resize | — |
 
 ## 4. 生产调用层级与状态矩阵

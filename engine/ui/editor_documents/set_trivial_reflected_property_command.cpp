@@ -52,8 +52,7 @@ struct MutableInstance {
         }
         break;
     case PT::Enum:
-        if (IsSupportedEnumSize(property.size) &&
-            property.access.kind == core::PropertyAccessKind::OffsetTrivialCopy) {
+        if (IsSupportedEnumSize(property.size)) {
             return Result<void>::Ok();
         }
         break;

@@ -58,12 +58,6 @@ struct AssetRowModel {
     std::span<const std::string_view> utilityGlyphs{};
 };
 
-struct SegmentedRowModel {
-    std::string_view label{};
-    std::span<const std::string_view> options{};
-    std::size_t selectedIndex = 0;
-};
-
 struct BoolRowModel {
     UiKey key{};
     std::string_view label{};
@@ -146,7 +140,10 @@ struct RotationRowModel {
 struct EnumOptionModel {
     std::string_view label{};
     std::uint64_t rawValue = 0;
+    std::string_view hint{};
 };
+
+enum class EnumPresentation : std::uint8_t { Select, Segments };
 
 struct EnumRowModel {
     UiKey key{};
@@ -154,6 +151,7 @@ struct EnumRowModel {
     std::span<const EnumOptionModel> options{};
     std::uint64_t rawValue = 0;
     PropertyAccess access = PropertyAccess::Editable;
+    EnumPresentation presentation = EnumPresentation::Select;
 };
 
 struct UnsupportedRowModel {
@@ -173,9 +171,9 @@ struct TagsRowModel {
 };
 
 using RowModel =
-    std::variant<AxisRowModel, AssetRowModel, SegmentedRowModel, BoolRowModel, TextRowModel,
-                 ActionRowModel, IntegerRowModel, FloatRowModel, Float3RowModel, ColorRowModel,
-                 RotationRowModel, EnumRowModel, UnsupportedRowModel, TagsRowModel>;
+    std::variant<AxisRowModel, AssetRowModel, BoolRowModel, TextRowModel, ActionRowModel,
+                 IntegerRowModel, FloatRowModel, Float3RowModel, ColorRowModel, RotationRowModel,
+                 EnumRowModel, UnsupportedRowModel, TagsRowModel>;
 
 struct SectionModel {
     UiKey key{};

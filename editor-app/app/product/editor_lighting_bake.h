@@ -121,6 +121,7 @@ class LightingBake final {
     [[nodiscard]] auto VolumeText(core::SceneEntityId id) const -> std::string;
     [[nodiscard]] auto ActivityText() const -> std::string;
     [[nodiscard]] auto StatusText() const -> std::string;
+    [[nodiscard]] auto LightmapsNeedRebake() const noexcept -> bool;
     [[nodiscard]] auto TakeFeedback() -> std::string;
     [[nodiscard]] auto Request(LightingBakeRequest request) -> Result<void>;
     void Cancel() noexcept;

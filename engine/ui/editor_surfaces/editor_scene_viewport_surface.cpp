@@ -9,6 +9,7 @@
 #include "engine/ui/editor_widgets/duct_command_menu.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
+#include "engine/ui/editor_widgets/duct_tooltip.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 
 #include <algorithm>
@@ -409,6 +410,7 @@ struct DrawContext {
         modes.begin(), std::find(modes.begin(), modes.end(), context.desc.model.layoutMode)));
     {
         constexpr std::string_view kPopupId = "editor.scene_viewport.layout.popup";
+        constexpr dgui::Id kButtonId{"editor.scene_viewport.layout"};
         DUCT_TRY_ASSIGN(const bool open, dgui::IsPopupOpen(context.desc.context, kPopupId));
         const bool disabled = !context.desc.interactionEnabled ||
                               !context.desc.model.layoutControlEnabled ||
@@ -416,7 +418,7 @@ struct DrawContext {
         DUCT_TRY_ASSIGN(auto trigger,
                         editor_widgets::ToolbarItem(
                             context.desc.context, context.canvas,
-                            {.id = {"editor.scene_viewport.layout"},
+                            {.id = kButtonId,
                              .rect = {.min = Min(layoutButton), .max = Max(layoutButton)},
                              .kind = editor_widgets::ToolbarItemKind::ContextIconDropdown,
                              .iconRole = ui_theme::EditorIconRole::ViewportLayout,
@@ -424,6 +426,17 @@ struct DrawContext {
                              .selected = open,
                              .disabled = disabled,
                              .scale = context.desc.uiScale}));
+        if (!open && !disabled && !trigger.clicked) {
+            DUCT_TRY_ASSIGN(const bool ready,
+                            editor_widgets::TooltipReady(context.desc.context, kButtonId,
+                                                         trigger.interaction.hovered,
+                                                         trigger.interaction.focused));
+            if (ready)
+                DUCT_TRY(editor_widgets::DrawStandardTooltip(
+                    context.desc.context, context.canvas, {.title = "Viewport Layout"},
+                    {Min(layoutButton), Max(layoutButton)}, context.desc.layout.viewport,
+                    context.desc.uiScale));
+        }
         DUCT_TRY_ASSIGN(auto selected,
                         editor_widgets::SelectPopup(
                             context.desc.context, context.canvas,

@@ -100,6 +100,7 @@ class InspectorProjection final {
     struct EnumOptionStorage {
         std::string label{};
         std::uint64_t rawValue = 0;
+        std::string_view hint{};
     };
 
     struct PropertyStorage {
@@ -131,6 +132,7 @@ class InspectorProjection final {
         std::string diagnostic;
         std::vector<EnumOptionStorage> enumOptions{};
         std::vector<inspector::EnumOptionModel> enumOptionViews{};
+        inspector::EnumPresentation enumPresentation = inspector::EnumPresentation::Select;
     };
 
     struct SectionStorage {

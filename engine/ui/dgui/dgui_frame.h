@@ -175,6 +175,15 @@ class Runtime final {
     std::optional<Error> deferredScopeCleanupError_{};
     std::vector<InputObservation> inputObservations_;
     std::unordered_map<std::uint32_t, NumberEditSession> numberEdits_;
+    struct DwellState {
+        std::uint32_t id = 0;
+        int frame = 0;
+        Vec2 startPointer{};
+        double since = 0;
+        bool keyboard = false;
+        bool dismissed = false;
+        bool ready = false;
+    } dwell_;
 
     friend class Frame;
     friend class Context;

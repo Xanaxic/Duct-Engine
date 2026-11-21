@@ -62,12 +62,15 @@ PointLight / SpotLight 的位置和朝向来自 Transform，组件只存开关�
 Spot 另存两个弧度半角。重开原样保留可解码的无效字段；渲染有效性不作为文件读写门槛。
 对象快照与 Play 克隆保留组件字段和既有的实体身份规则。
 
+MeshRenderer 组件 schema 3 持久化 `mobility`，Inspector 在 Transform 段末用 `Static / Movable` 分段编辑。
+运行时和编辑器都读取 schema 1/2 并保留默认 `Movable`；保存写 schema 3，场景外层仍是 v6。
+
 **持久化分类与未知组件直通**：`Serializer` 的可持久化集合由
 `duct_scene` 内 `scene_component_persistence` 的显式分类表登记（Persistable / Forbidden），
 不再靠"serializer 没有 include 某个组件头"隐含决定。Save 对 TypeRegistry 中每个已反射组件
 要求分类（未分类即 Err），对 Forbidden 类型（如 `CameraComponent`）扫实体并拒绝落盘。
-Load 遇到当前 build 不认识的 typeHash、或 schemaVersion 不等于该组件当前版本且该实体没有同
-typeHash 第二条记录的已知类型时，payload 按原样进入 ECS World 单例
+Load 遇到当前 build 不认识的 typeHash，或不在组件明确支持范围内的 schemaVersion 时，
+payload 按原样进入 ECS World 单例
 `UnknownComponentStore`（随 World move 一起换场景）。同一 `(SceneEntityId, typeHash)`
 在文件中最多一次（schemaVersion 不参与唯一性）；当前 typed 实例与同 typeHash 的 unknown
 并存时 Save `Err`。`LoadReport` 仍按 `(typeHash, schemaVersion)` 聚合，Save 原样写回。

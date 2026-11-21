@@ -1,4 +1,5 @@
 #include "engine/ui/editor_widgets/duct_select.h"
+#include "engine/ui/editor_widgets/duct_tooltip.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -252,6 +253,9 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
     }
     DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
     const float scale = layoutScale.Value();
+    const auto hostOrigin = hostCanvas.WindowPosition();
+    const auto hostSize = hostCanvas.WindowSize();
+    const dgui::Rect hostBounds{hostOrigin, {hostOrigin.x + hostSize.x, hostOrigin.y + hostSize.y}};
     const float shellPad = viewport ? viewportStyle.shellPad : 4.0F * scale;
     const float rowPad = viewport ? viewportStyle.textInset : 8.0F * scale;
     const float rowHeight = viewport ? viewportStyle.rowHeight : 24.0F * scale;
@@ -336,6 +340,8 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                         rounding, scale));
             }
             float y = origin.y + shellPad;
+            std::optional<dgui::Rect> tooltipRow;
+            std::string_view tooltipTitle;
             for (std::size_t index = 0; index < desc.options.size(); ++index) {
                 const auto& option = desc.options[index];
                 if (!option.sectionLabel.empty()) {
@@ -383,6 +389,14 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                     DUCT_TRY(canvas.AddTextClipped(
                         font, {textX, row.min.y + (rowHeight - font.sizePx) * 0.5F},
                         disabled ? disabledText : text, option.label, row.min, row.max));
+                } else if (!disabled) {
+                    DUCT_TRY_ASSIGN(const bool ready,
+                                    TooltipReady(context, {optionId}, interaction.hovered,
+                                                 interaction.focused));
+                    if (ready) {
+                        tooltipRow = row;
+                        tooltipTitle = option.label;
+                    }
                 }
                 if (interaction.pressed && !disabled) {
                     result.committedOption = option.id;
@@ -392,6 +406,10 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                 y += rowHeight;
             }
             DUCT_TRY(shellClip.End());
+            if (tooltipRow && result.visible) {
+                DUCT_TRY(DrawStandardTooltip(context, canvas, {.title = tooltipTitle}, *tooltipRow,
+                                             hostBounds, layoutScale));
+            }
         }
         DUCT_TRY(popup.End());
     }

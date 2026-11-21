@@ -1597,12 +1597,11 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& context, DrawDesc desc) -> 
         (!desc.input.primaryPointerDown && !desc.input.middlePointerDown &&
          !desc.input.secondaryPointerDown))
         state.gesture = Gesture::None;
-    if (p.tipKey != state.tooltipKey) {
-        state.tooltipKey = p.tipKey;
-        state.tooltipSeconds = 0;
-    } else
-        state.tooltipSeconds += desc.deltaSeconds;
-    if (!p.tipKey.empty() && state.tooltipSeconds >= .4F && state.gesture == Gesture::None) {
+    bool tooltipReady = false;
+    if (!p.tipKey.empty() && state.gesture == Gesture::None) {
+        DUCT_TRY_ASSIGN(tooltipReady, editor_widgets::TooltipReady(context, {p.tipKey}, true));
+    }
+    if (tooltipReady) {
         editor_widgets::TooltipStyle style{.bodyFont = p.body,
                                            .annotationFont = p.annotation,
                                            .surface = p.Color(C::SurfacePopup),

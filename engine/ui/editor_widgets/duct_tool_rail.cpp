@@ -319,6 +319,7 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas, dgui::Canvas& 
         }
     }
 
+    std::optional<std::size_t> tooltipIndex;
     for (std::size_t index = 0; index < desc.items.size(); ++index) {
         const ToolRailItemDesc& item = desc.items[index];
         const dgui::Rect& button = layout.itemRects[index];
@@ -338,6 +339,13 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas, dgui::Canvas& 
         }
         if (interaction.Unwrap().pressed) {
             result.activatedIndex = index;
+        }
+        if (desc.interactionEnabled && item.tooltip) {
+            DUCT_TRY_ASSIGN(const bool ready,
+                            TooltipReady(context, item.id, interaction.Unwrap().hovered,
+                                         interaction.Unwrap().focused));
+            if (ready)
+                tooltipIndex = index;
         }
         const bool selected = desc.selectedIndex == index;
         const auto state = dgui::ResolveButtonInteractionState(
@@ -397,11 +405,11 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas, dgui::Canvas& 
         DUCT_TRY(mainClip->End());
     }
 
-    if (result.hoveredIndex.has_value() && desc.items[*result.hoveredIndex].tooltip.has_value()) {
+    if (tooltipIndex) {
         const TooltipMetrics tooltipMetrics;
-        const ToolRailItemDesc& item = desc.items[*result.hoveredIndex];
+        const ToolRailItemDesc& item = desc.items[*tooltipIndex];
         const ToolRailTooltipDesc& tooltipContent = *item.tooltip;
-        const dgui::Rect& button = layout.itemRects[*result.hoveredIndex];
+        const dgui::Rect& button = layout.itemRects[*tooltipIndex];
         const dgui::Rect tooltip{
             .min = {.x = desc.rect.max.x + Scale(tooltipMetrics.offset, desc), .y = button.min.y},
             .max = {.x = desc.rect.max.x +
@@ -430,6 +438,18 @@ auto ToolRail(const dgui::Context& context, dgui::Canvas& canvas, dgui::Canvas& 
             .id = auxiliary.id, .rect = button, .disabled = !desc.interactionEnabled});
         if (interaction.IsErr()) {
             return Result<ToolRailResult>::Err(std::move(interaction).TakeError());
+        }
+        if (desc.interactionEnabled && !auxiliary.tooltip.empty()) {
+            DUCT_TRY_ASSIGN(const bool ready,
+                            TooltipReady(context, auxiliary.id, interaction.Unwrap().hovered,
+                                         interaction.Unwrap().focused));
+            if (ready) {
+                const auto origin = canvas.WindowPosition();
+                const auto size = canvas.WindowSize();
+                DUCT_TRY(DrawStandardTooltip(
+                    context, foregroundCanvas, {.title = auxiliary.tooltip}, button,
+                    {origin, {origin.x + size.x, origin.y + size.y}}, desc.scale));
+            }
         }
         const auto state = dgui::ResolveButtonInteractionState(interaction.Unwrap(),
                                                                !desc.interactionEnabled, false);

@@ -50,6 +50,10 @@ struct GlobalToolbarFonts {
     ui_theme::FontBinding body{};
 };
 
+struct GlobalToolbarShortcuts {
+    std::string_view save, undo, redo, play, simulate;
+};
+
 struct GlobalToolbarStyle {
     dgui::Color background = 0;
     dgui::Color raised = 0;
@@ -72,6 +76,7 @@ struct GlobalToolbarDesc {
     GlobalToolbarShellAnchors shellAnchors{};
     GlobalToolbarModel model{};
     GlobalToolbarFonts fonts{};
+    GlobalToolbarShortcuts shortcuts{};
     GlobalToolbarStyle style{};
     ui_runtime::LayoutScale uiScale;
     bool interactionEnabled = true;

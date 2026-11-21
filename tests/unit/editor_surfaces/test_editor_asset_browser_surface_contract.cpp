@@ -476,9 +476,17 @@ TEST(EditorAssetBrowserSurfaceInteraction, RefreshEmitsOneActionAndHonorsAvailab
         duct::test::MakeLayoutScale());
     ASSERT_TRUE(toolbar.IsOk()) << toolbar.GetError().Message();
     const float refreshX = toolbar.Unwrap().search.min.x - 20.0F;
+    dgui::test::SetFrameDelta(0.1F);
     dgui::test::QueueMousePosition(refreshX, 25.0F);
+    for (int i = 0; i < 5; ++i) {
+        ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, capabilities).IsOk());
+        EXPECT_EQ(dgui::test::ForegroundDrawListVertexCount(), 0U);
+    }
+    ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, capabilities).IsOk());
+    EXPECT_GT(dgui::test::ForegroundDrawListVertexCount(), 0U);
     dgui::test::QueuePrimaryMouseButton(true);
     ASSERT_TRUE(DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, capabilities).IsOk());
+    EXPECT_EQ(dgui::test::ForegroundDrawListVertexCount(), 0U);
     dgui::test::QueuePrimaryMouseButton(false);
     auto released = DrawAssetBrowser(runtime, fixture, rect, 1.0F, {}, capabilities);
     ASSERT_TRUE(released.IsOk()) << released.GetError().Message();

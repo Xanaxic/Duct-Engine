@@ -201,6 +201,7 @@ void Runtime::Reset() noexcept {
     deferredScopeCleanupError_.reset();
     inputObservations_.clear();
     numberEdits_.clear();
+    dwell_ = {};
 }
 
 auto Runtime::CompleteFrame(std::uint64_t serial) -> Result<void> {
@@ -311,6 +312,7 @@ void Runtime::ClearScopeCleanupFailure() noexcept {
 auto Runtime::AbortFrame(std::uint64_t serial) -> Result<void> {
     inputObservations_.clear();
     numberEdits_.clear();
+    dwell_ = {};
     return CompleteFrame(serial);
 }
 

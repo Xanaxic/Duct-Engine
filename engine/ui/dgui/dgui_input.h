@@ -28,6 +28,10 @@ struct InputObservation {
 // Clipped pointer hover after native window/popup arbitration, without creating a hit item.
 [[nodiscard]] auto QueryPointerHover(const Context& context, Rect rect) -> Result<bool>;
 
+// Continuous pointer or keyboard dwell on an already submitted target. Does not claim input.
+[[nodiscard]] auto QueryDwell(const Context& context, Id id, bool hovered, bool focused,
+                              double seconds) -> Result<bool>;
+
 // Uses the actual last native item, including an input just deactivated by Enter/Escape.
 // A claimed key is unavailable to other controls and to the product action router.
 [[nodiscard]] auto ConsumeItemKey(const Context& context, Key key, bool repeat = false)

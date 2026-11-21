@@ -35,9 +35,16 @@ struct TooltipDesc {
     std::string_view title;
     std::string_view shortcut{};
     std::string_view hint{};
-    bool elideText = false;
+    bool elideText = true;
     bool wrapTitle = false;
 };
+
+[[nodiscard]] auto TooltipReady(const dgui::Context& context, dgui::Id id, bool hovered,
+                                bool focused = false) -> Result<bool>;
+
+[[nodiscard]] auto DrawStandardTooltip(const dgui::Context& context, dgui::Canvas& canvas,
+                                       TooltipDesc desc, dgui::Rect anchor, dgui::Rect hostBounds,
+                                       ui_runtime::LayoutScale scale) -> Result<void>;
 
 [[nodiscard]] auto PositionTooltip(dgui::Canvas& canvas, const TooltipDesc& desc, dgui::Rect anchor,
                                    dgui::Rect hostBounds, const TooltipStyle& style,
