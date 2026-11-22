@@ -29,6 +29,7 @@
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/scene_lightmaps.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_framework/edit_context.h"
@@ -479,6 +480,10 @@ TEST(EditorSceneDocumentController, OpenSceneReplaceDirtyPolicyCommitsSelectedSc
     const auto handle = harness.RegisterUnsaved();
     ASSERT_TRUE(handle.IsValid());
     ASSERT_TRUE(SaveFixtureSceneFile(harness.serializer, target, 2).IsOk());
+    ASSERT_TRUE(harness.sceneWorld
+                    .SetLightmaps(std::make_shared<duct::scene::LightmapSet>(
+                        duct::scene::LightmapSet{.atlas = {1, 1}}))
+                    .IsOk());
     auto controller = harness.Controller();
 
     auto opened = controller.OpenScene(target, duct::editor::OpenSceneDirtyPolicy::ReplaceDirty);
@@ -486,6 +491,7 @@ TEST(EditorSceneDocumentController, OpenSceneReplaceDirtyPolicyCommitsSelectedSc
     ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
     EXPECT_EQ(opened.Unwrap().status, duct::editor::OpenSceneDocumentStatus::Opened);
     EXPECT_EQ(harness.world.GetEntityCount(), 2U);
+    EXPECT_EQ(harness.sceneWorld.GetLightmaps(), nullptr);
     auto* active = harness.documents.GetActiveDocument();
     ASSERT_NE(active, nullptr);
     EXPECT_EQ(active->Id().projectRelativeSourcePath, "Scenes/Opened.ductscene");

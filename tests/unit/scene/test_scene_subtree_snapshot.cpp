@@ -12,6 +12,7 @@
 #include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/viewport.h"
+#include "engine/scene/scene_lightmaps.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "engine/serialization/reflection_registry.h"
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -947,6 +949,32 @@ TEST(SceneSubtreeSnapshot, FailedNewIdentityRestoreRollsBackCreatedEntitiesAndHi
     EXPECT_EQ(QueueSnapshot(world), before);
 }
 
+TEST(SceneSubtreeSnapshot, CloneReplacesTheSceneLightmapSetIncludingAnAbsentSet) {
+    using namespace duct;
+    ecs::World sourceWorld, destinationWorld, emptySourceWorld, emptyDestinationWorld;
+    scene::World source(sourceWorld), destination(destinationWorld), emptySource(emptySourceWorld),
+        emptyDestination(emptyDestinationWorld);
+    Initialize(source);
+    Initialize(emptySource);
+    const auto receiver = source.CreateEntity().Unwrap();
+    const auto id = *source.GetSceneId(receiver);
+    auto baked = std::make_shared<scene::LightmapSet>();
+    baked->atlas = {1, 1};
+    baked->surfaces.emplace(id, scene::LightmapSurface{.mesh = {1, 2},
+                                                       .artifact = {3, 4},
+                                                       .uvScaleBias = {.5F, .5F, 0, 0}});
+    const auto stale = std::make_shared<scene::LightmapSet>(scene::LightmapSet{.atlas = {2, 1}});
+    ASSERT_TRUE(source.SetLightmaps(baked).IsOk());
+    ASSERT_TRUE(destination.SetLightmaps(stale).IsOk());
+    ASSERT_TRUE(emptyDestination.SetLightmaps(stale).IsOk());
+
+    ASSERT_TRUE(source.CloneTo(destination).IsOk());
+    EXPECT_TRUE(destination.FindBySceneId(id));
+    EXPECT_EQ(destination.GetLightmaps(), baked.get());
+    ASSERT_TRUE(emptySource.CloneTo(emptyDestination).IsOk());
+    EXPECT_EQ(emptyDestination.GetLightmaps(), nullptr);
+}
+
 TEST(SceneSubtreeSnapshot, WholeWorldCodecFailureRollsBackAllRootsAndLeavesSourceIntact) {
     duct::ecs::World sourceWorld;
     duct::scene::World source(sourceWorld);
@@ -954,6 +982,12 @@ TEST(SceneSubtreeSnapshot, WholeWorldCodecFailureRollsBackAllRootsAndLeavesSourc
     duct::ecs::World destinationWorld;
     duct::scene::World destination(destinationWorld);
     Initialize(destination);
+    const auto sourceLightmaps =
+        std::make_shared<duct::scene::LightmapSet>(duct::scene::LightmapSet{.atlas = {1, 1}});
+    const auto destinationLightmaps =
+        std::make_shared<duct::scene::LightmapSet>(duct::scene::LightmapSet{.atlas = {2, 1}});
+    ASSERT_TRUE(source.SetLightmaps(sourceLightmaps).IsOk());
+    ASSERT_TRUE(destination.SetLightmaps(destinationLightmaps).IsOk());
     int restored = 0;
     ASSERT_TRUE(
         (source.RegisterSnapshotCodec<FailingRestoreComponent, FailingRestoreComponent>(
@@ -988,6 +1022,8 @@ TEST(SceneSubtreeSnapshot, WholeWorldCodecFailureRollsBackAllRootsAndLeavesSourc
     ASSERT_TRUE(cloned.IsErr());
     EXPECT_EQ(cloned.GetError().Code(), duct::ErrorCode::InvalidData);
     EXPECT_EQ(restored, 2);
+    EXPECT_EQ(source.GetLightmaps(), sourceLightmaps.get());
+    EXPECT_EQ(destination.GetLightmaps(), destinationLightmaps.get());
     EXPECT_EQ(destination.EntityCount(), 0U);
     EXPECT_TRUE(QueueSnapshot(destinationWorld).first.empty());
     EXPECT_TRUE(QueueSnapshot(destinationWorld).second.empty());

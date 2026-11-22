@@ -132,6 +132,10 @@ retirement. HdrCubeCapture performs six real Forward HDR views/readbacks; render
 PrepareCubePrefilter + parallel face filtering. The generic filter has no probe identity;
 editor-app LightingBake attaches the real probe/source metadata and owns frozen
 inputs, whole-stage previews, cancellation and publication through ProjectAssets/WriteSession.
+The published lightmap set owns the atlas and its receiver mesh artifacts.
+An active Play world keeps its cloned set alive when the author world replaces or detaches it;
+the resources are released when the last owner drops that set.
+
 The independent recipe is `.ductbake`; its Asset Browser type is **Baked Reflection**, grouped
 under its source Scene and labeled with the probe name. The component remains **Reflection Probe**.
 Display grouping does not change resource identity or DRFL storage. `.ductenv` remains the global

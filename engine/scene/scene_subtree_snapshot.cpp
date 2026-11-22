@@ -1127,7 +1127,9 @@ auto SceneSnapshotOperations::CloneTo(const World& scene, World& destination)
     }
     // The validated source forest has unique IDs/tags and no external parents. The empty
     // destination admits the entire forest; one transaction owns all roots and their rollback.
-    return RestoreBatch(destination, snapshots, ids, nullptr);
+    DUCT_TRY(RestoreBatch(destination, snapshots, ids, nullptr));
+    destination.lightmaps_ = scene.lightmaps_;
+    return duct::Result<void>::Ok();
 }
 
 auto SceneSnapshotOperations::CollectRestoreIds(const World& scene, const SubtreeSnapshot& snapshot,

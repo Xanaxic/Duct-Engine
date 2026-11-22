@@ -240,6 +240,8 @@ auto FrozenLightingScene::Freeze(
     bool forLightmaps) -> Result<std::unique_ptr<FrozenLightingScene>> {
     auto result = std::make_unique<FrozenLightingScene>(resources);
     DUCT_TRY(author.CloneTo(*result->scene_));
+    // Keep capture mesh resolution on the frozen inputs even when the author has an atlas.
+    DUCT_TRY(result->scene_->SetLightmaps(nullptr));
     // Keep the cloned entities, their hierarchy and other capture inputs; only local direct
     // lighting is excluded from both bake stages.
     const auto removeLights = [&]<typename Light>() -> Result<void> {

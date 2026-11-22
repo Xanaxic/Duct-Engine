@@ -152,12 +152,12 @@ struct LightingBake::Impl {
     bool cancelled = false;
     bool untrackable = false;
     bool autoPreview = false, saveIntent = false, lightmapIntent = false, needsRequest = false;
-    std::optional<BakedLightmaps> pendingLightmaps, bakedLightmaps;
+    std::shared_ptr<const scene::LightmapSet> pendingLightmaps, bakedLightmaps;
     bool lightmapRebakeNeeded = false;
 
     auto ClearLightmaps() -> Result<void> {
         if (bakedLightmaps && observed && observed->documentGeneration() == observedGeneration &&
-            observed->world->GetLightmaps() == bakedLightmaps->lightmaps.get())
+            observed->world->GetLightmaps() == bakedLightmaps.get())
             DUCT_TRY(observed->world->SetLightmaps(nullptr));
         bakedLightmaps.reset();
         return Result<void>::Ok();
@@ -1722,7 +1722,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->completedReflections.clear();
     }
     if (giChanged) {
-        const bool wasAttached = impl_->bakedLightmaps.has_value();
+        const bool wasAttached = impl_->bakedLightmaps != nullptr;
         DUCT_TRY(impl_->ClearLightmaps());
         impl_->lightmapRebakeNeeded |= wasAttached;
         impl_->completedPreview.reset();
@@ -1789,14 +1789,13 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
     DUCT_TRY(Poll());
     if (impl_->status.phase == LightingBakePhase::Complete && impl_->pendingLightmaps &&
         impl_->Current()) {
-        DUCT_TRY(next.world->SetLightmaps(impl_->pendingLightmaps->lightmaps));
+        DUCT_TRY(next.world->SetLightmaps(impl_->pendingLightmaps));
         impl_->bakedLightmaps = std::move(impl_->pendingLightmaps);
         impl_->lightmapRebakeNeeded = false;
-        impl_->pendingLightmaps.reset();
         impl_->lightmapIntent = false;
         impl_->feedback = "Lightmaps baked in memory";
         DUCT_LOG_INFO(log::Category{"LightingBake"}, "Lightmaps baked in memory: %zu receivers",
-                      impl_->bakedLightmaps->lightmaps->surfaces.size());
+                      impl_->bakedLightmaps->surfaces.size());
         DUCT_TRY(impl_->CompleteTiming());
     }
     if (impl_->status.phase == LightingBakePhase::Complete && impl_->request &&

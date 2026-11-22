@@ -4,6 +4,8 @@
 #include "engine/core/error/result.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
 
+#include <memory>
+
 namespace duct::scene {
 class World;
 struct LightmapSet;
@@ -11,16 +13,11 @@ struct LightmapSet;
 
 namespace duct::editor {
 
-struct BakedLightmaps {
-    ResourceLease resources;
-    std::shared_ptr<const scene::LightmapSet> lightmaps;
-};
-
 [[nodiscard]] auto HasStaticLightmapReceivers(const scene::World& world) -> bool;
 [[nodiscard]] auto BakeLightmaps(const scene::World& frozen,
                                  std::span<const resource::IrradianceVolumeData> transport,
                                  const resource::AssetRegistry& assets,
                                  resource::Registry& resources, std::uint64_t scope)
-    -> Result<BakedLightmaps>;
+    -> Result<std::shared_ptr<const scene::LightmapSet>>;
 
 } // namespace duct::editor

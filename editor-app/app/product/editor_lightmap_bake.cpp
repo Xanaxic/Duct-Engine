@@ -255,7 +255,8 @@ auto HasStaticLightmapReceivers(const scene::World& world) -> bool {
 auto BakeLightmaps(const scene::World& frozen,
                    std::span<const resource::IrradianceVolumeData> transport,
                    const resource::AssetRegistry& assets, resource::Registry& resources,
-                   std::uint64_t scope) -> Result<BakedLightmaps> {
+                   std::uint64_t scope) -> Result<std::shared_ptr<const scene::LightmapSet>> {
+    using PublishedSet = std::shared_ptr<const scene::LightmapSet>;
     std::vector<Transport> volumes;
     for (const auto& volume : transport)
         volumes.emplace_back(volume->description);
@@ -267,16 +268,16 @@ auto BakeLightmaps(const scene::World& frozen,
                     {*frozen.GetSceneId(entity), renderer.meshRef, transform.matrix});
         });
     if (receivers.empty() || receivers.size() > kMaxReceivers || volumes.empty()) {
-        return Result<BakedLightmaps>::Err(
-            ErrorCode::InvalidData, "In-memory bake needs baked GI and 1–64 static receivers",
-            ErrorSubsystem::Editor);
+        return Result<PublishedSet>::Err(ErrorCode::InvalidData,
+                                         "In-memory bake needs baked GI and 1–64 static receivers",
+                                         ErrorSubsystem::Editor);
     }
     const auto axis = std::bit_ceil(
         static_cast<std::uint32_t>(std::ceil(std::sqrt(static_cast<float>(receivers.size())))));
     const auto size = axis * kTileSize;
     const auto stride = static_cast<std::size_t>(size) * 8;
     std::vector<std::byte> pixels(stride * size);
-    auto set = std::make_shared<scene::LightmapSet>();
+    scene::LightmapSet set;
     ResourceLease lease(resources);
     for (std::uint32_t i = 0; i < receivers.size(); ++i) {
         const auto& receiver = receivers[i];
@@ -285,9 +286,9 @@ auto BakeLightmaps(const scene::World& frozen,
         const auto key = resource::MeshArtifactKey(artifact);
         auto frozenMesh = resources.FindLoaded<resource::MeshResource>(key);
         if (frozenMesh.IsErr() || frozenMesh.Unwrap() != receiver.mesh.GetCachedHandle())
-            return Result<BakedLightmaps>::Err(
-                ErrorCode::InvalidData, "Static receiver changed mesh generation during bake",
-                ErrorSubsystem::Editor);
+            return Result<PublishedSet>::Err(ErrorCode::InvalidData,
+                                             "Static receiver changed mesh generation during bake",
+                                             ErrorSubsystem::Editor);
         DUCT_TRY_ASSIGN(auto handle, resources.Load<resource::MeshResource>(key));
         lease.Hold(meshId, handle);
         DUCT_TRY_ASSIGN(auto mesh, resources.Get(handle));
@@ -304,19 +305,27 @@ auto BakeLightmaps(const scene::World& frozen,
             }
         }
         const float scale = 1.0F / static_cast<float>(axis);
-        set->surfaces.emplace(receiver.id,
-                              scene::LightmapSurface{meshId,
-                                                     artifact,
-                                                     {scale, scale, static_cast<float>(tx) * scale,
-                                                      static_cast<float>(ty) * scale}});
+        set.surfaces.emplace(receiver.id,
+                             scene::LightmapSurface{meshId,
+                                                    artifact,
+                                                    {scale, scale, static_cast<float>(tx) * scale,
+                                                     static_cast<float>(ty) * scale}});
     }
-    DUCT_TRY_ASSIGN(set->atlas, resources.RegisterLoaded(
-                                    "/@lighting-bake/lightmaps/" + std::to_string(scope),
-                                    resource::TextureResource{
-                                        size, size, resource::TextureFormat::R16G16B16A16_SFloat,
-                                        std::move(pixels)}));
-    lease.Hold({}, set->atlas);
-    return Result<BakedLightmaps>::Ok({std::move(lease), std::move(set)});
+    DUCT_TRY_ASSIGN(set.atlas, resources.RegisterLoaded(
+                                   "/@lighting-bake/lightmaps/" + std::to_string(scope),
+                                   resource::TextureResource{
+                                       size, size, resource::TextureFormat::R16G16B16A16_SFloat,
+                                       std::move(pixels)}));
+    lease.Hold({}, set.atlas);
+    struct PublishedLightmaps {
+        ResourceLease resources;
+        scene::LightmapSet set;
+    };
+    auto owner =
+        std::make_shared<PublishedLightmaps>(PublishedLightmaps{std::move(lease), std::move(set)});
+    const auto* published = &owner->set;
+    // Author and Play share both the immutable set and its exact resource lease.
+    return Result<PublishedSet>::Ok({std::move(owner), published});
 }
 
 } // namespace duct::editor
