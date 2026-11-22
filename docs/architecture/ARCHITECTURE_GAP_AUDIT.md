@@ -25,7 +25,7 @@ scene identity, GPU memory/sync, frame resources, testing gates, and current-vs-
 | Application ownership | `Application` owns services; `EngineContext` is non-owning | No phase guard, service lifetime matrix, borrowed-pointer rules | `engine/application/internal/application_internal.h`, `engine/application/engine_context.h`, `engine/application/application.cpp` |
 | Resource pipeline | AssetId, manifest v2, importer-side asset DB, mount/load chain exist | No project asset DB, import graph, cook/pack, hot reload, migration policy | `engine/resource/*`, `tools/asset_database/*`, `tools/asset_importer/*`, `tools/asset_manifest_io/*` |
 | ECS | `World`, `System::OnUpdate`, ECB v0, pure data components exist; `duct_jobs` exists separately and is Application-owned | No scheduler DAG, sync stages, ECS job integration, or thread ownership guards | `engine/ecs/world.h`, `engine/ecs/system.h`, `engine/ecs/ecb.cpp`, `engine/jobs/job_system.h` |
-| Scene persistence | Scene serializer v6, `SceneEntityId`, `SceneId`, SceneWorld remap, and unknown-component passthrough now exist | Prefab override/save-delta/cross-scene upper formats still need explicit schemas | `engine/scene/scene_serializer.cpp`, `docs/architecture/02-systems/25-save-system.md`, `docs/architecture/02-systems/scene-identity-prefab.md` |
+| Scene persistence | Scene serializer v7 (reads v6/v7), `SceneEntityId`, `SceneId`, SceneWorld remap, and unknown-component passthrough now exist | Prefab override/save-delta/cross-scene upper formats still need explicit schemas | `engine/scene/scene_serializer.cpp`, `docs/architecture/02-systems/25-save-system.md`, `docs/architecture/02-systems/scene-identity-prefab.md` |
 | Rendering | Vulkan 1.3, swapchain, dynamic rendering, Sync2, descriptors v0, depth v0 exist | No GPU allocator/VMA contract, FrameGraph compiler/barriers/aliasing, pipeline cache, shader reflection, frame resource lifetime | `engine/rendering/**`, `docs/architecture/01-core/03a-rendering-rhi.md`, `docs/architecture/01-core/03b-gpu-runtime.md` |
 | Testing | Many unit/integration/GPU labels exist | Testing doc count is stale; no golden image/perf baseline gate | `tests/**/CMakeLists.txt`, `.github/workflows/ci.yml`, `docs/architecture/05-infrastructure/28-testing.md` |
 
@@ -123,7 +123,7 @@ mutation during system execution without an explicit sync point.
 ### 5. Scene Entity Identity And Prefab Boundary
 
 Problem:
-This gap has been closed for base scene persistence: `Serializer` v6 stores `SceneEntityId`
+This gap has been closed for base scene persistence: `Serializer` stores `SceneEntityId`
 tables, self-describing component records, and parent links by persistent ID, not record
 order/runtime handles. The remaining work is the upper prefab/save-delta/cross-scene format
 boundary; it must build on the existing persistent ID contract rather than adding runtime

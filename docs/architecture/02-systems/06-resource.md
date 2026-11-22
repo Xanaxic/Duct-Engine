@@ -147,7 +147,31 @@ The writer and identity use the same metadata encoding; identity streams the thr
 without a payload-sized temporary. Registration and the default LoadQueue loader are present. GPU residency uploads all three textures in one
 transaction; GI publication uses the same lighting package and adoption path as reflection data.
 
-当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv`、`.ductreflection`、`.ductirradiance` 是已实现的 dev/runtime resource formats；
+`.ductlightmap`（`surface_lightmap`，`duct.resource.LightmapResource`）使用 DLM0 v1，
+在 `DefaultAssetKinds` 与 `LoadQueue` 注册。固定小端头为 48 B：
+
+| 偏移 | 字段 |
+| --- | --- |
+| 0 / 4 | DLM0 魔数 `0x304D4C44` / 版本 `1`（各 u32） |
+| 8 | 源场景 AssetId（16 B） |
+| 24 / 28 | 逻辑半页 width / height（各 u32） |
+| 32 / 36 / 40 / 44 | surface 数 / inputRevision 字节数 / 依赖数 / 像素字节数（各 u32） |
+
+负载依次为 inputRevision、依赖 AssetId 数组（16 B/项）、surface 数组（64 B/项：
+SceneEntityId、mesh AssetId、mesh ArtifactId 和四个 float32 UV scale/bias），最后是
+`width × 2*height` 线性 RGBA16F 像素，恰好 `16 * width * height` 字节。读写均要求尺寸
+1–4096、surface 数 1–64、每项三个身份非空且实体唯一、UV 矩形有限并落在 [0,1]；
+读取拒绝截断或多余字节。
+
+发布包将 scene 级 recipe `<SceneStem>_Lighting/Surface Lightmap <SceneAssetId>.ductbake`、
+sidecar、`.duct/artifacts/<ArtifactId>/lightmap.ductlightmap` 和 `.duct/assets.json` 放入
+同一个写事务，可与探针产物同批发布。挂载以 `/@lightmap-atlas/<ArtifactId>` 复用 Atlas，
+仅接受当前仍为 Static 且 mesh/ArtifactId 一致的接收者，并保活其精确 mesh artifact。
+最后一个挂载对象（包括 World 克隆共享的对象）释放引用；须在 Registry owner 线程释放，
+并且早于 Registry 销毁。读场景和挂载是分开的；编辑器重开、持久化烘焙与
+runtime-app 的自动接入尚未启用。
+
+当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv`、`.ductreflection`、`.ductirradiance`、`.ductlightmap` 是已实现的资源格式；
 `.ductmesh` 当前 runtime 格式是 DMSH v3 / mesh schema 3，承载 `MeshSchemaVersion::Current` 的 versioned
 `MeshAsset` / `MeshResource` 合同：显式 vertex stream layout、attribute layout、UInt32
 triangle-list index layout、submesh metadata、LOD group、bounds、optional cluster/meshlet metadata，

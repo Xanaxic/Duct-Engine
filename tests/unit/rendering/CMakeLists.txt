@@ -462,7 +462,7 @@ duct_add_gtest(duct_test_postprocess
 )
 
 duct_add_gtest(duct_test_scene_renderer_unit
-    SOURCES test_scene_renderer.cpp
+    SOURCES test_scene_renderer.cpp test_scene_lightmap_mount.cpp
     LIBS
         duct_core
         duct_resource

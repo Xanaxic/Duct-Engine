@@ -28,6 +28,8 @@ add_library(duct_scene_renderer STATIC
     render_reflection_probes.cpp
     scene_renderer.h
     scene_renderer.cpp
+    scene_lightmap_mount.h
+    scene_lightmap_mount.cpp
 )
 
 target_include_directories(duct_scene_renderer PUBLIC
@@ -81,4 +83,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_reflection_probes.cpp
     scene_renderer.h
     scene_renderer.cpp
+    scene_lightmap_mount.h
+    scene_lightmap_mount.cpp
 )

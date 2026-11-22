@@ -33,6 +33,8 @@ add_library(duct_resource STATIC
     resource_types/reflection_probe_resource.cpp
     resource_types/irradiance_volume_resource.h
     resource_types/irradiance_volume_resource.cpp
+    resource_types/lightmap_resource.h
+    resource_types/lightmap_resource.cpp
     resource_types/mesh_resource.h
     resource_types/mesh_resource.cpp
     resource_types/raw_data.h
@@ -101,6 +103,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     resource_types/reflection_probe_resource.cpp
     resource_types/irradiance_volume_resource.h
     resource_types/irradiance_volume_resource.cpp
+    resource_types/lightmap_resource.h
+    resource_types/lightmap_resource.cpp
     resource_types/mesh_resource.h
     resource_types/mesh_resource.cpp
     resource_types/raw_data.h

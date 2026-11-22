@@ -40,6 +40,7 @@ static_assert(std::endian::native == std::endian::little,
               "Duct scene format requires a little-endian host");
 
 constexpr std::uint32_t kSceneMagic = 0x304E4353; // "SCN0" little-endian
+constexpr std::uint32_t kSceneVersionWithoutLightmap = 6;
 
 // The metadata envelope carries only Hierarchy / Name / Tag; component
 // presence lives in the record stream.
@@ -178,6 +179,7 @@ struct EntityTable {
     std::vector<core::SceneEntityId> ids;
     std::vector<EntityMetadata> metadata;
     std::unordered_map<core::SceneEntityId, std::uint32_t, core::SceneEntityIdHash> indices;
+    core::AssetId bakedLightmapAssetId;
 };
 
 auto ReadEntityTable(std::span<const std::byte> data, std::size_t& offset) -> Result<EntityTable> {
@@ -201,7 +203,7 @@ auto ReadEntityTable(std::span<const std::byte> data, std::size_t& offset) -> Re
         return Result<EntityTable>::Err(std::move(versionRes).TakeError());
     }
     auto version = versionRes.Unwrap();
-    if (version != kSceneFormatVersion) {
+    if (version != kSceneFormatVersion && version != kSceneVersionWithoutLightmap) {
         return Result<EntityTable>::Err(duct::ErrorCode::SchemaVersionMismatch,
                                         "Scene data does not match the current schema version",
                                         duct::ErrorSubsystem::Serialization);
@@ -212,6 +214,11 @@ auto ReadEntityTable(std::span<const std::byte> data, std::size_t& offset) -> Re
         return Result<EntityTable>::Err(std::move(entityCountRes).TakeError());
     }
     const auto entityCount = entityCountRes.Unwrap();
+    core::AssetId bakedLightmapAssetId{};
+    if (version == kSceneFormatVersion) {
+        DUCT_TRY_ASSIGN(bakedLightmapAssetId.hi, ReadU64(data, offset));
+        DUCT_TRY_ASSIGN(bakedLightmapAssetId.lo, ReadU64(data, offset));
+    }
 
     // Validate the full table range before reserving storage so malformed
     // counts fail with Result errors instead of allocator failures.
@@ -314,8 +321,8 @@ auto ReadEntityTable(std::span<const std::byte> data, std::size_t& offset) -> Re
     }
     offset += metadataSize;
 
-    return Result<EntityTable>::Ok(
-        {std::move(sceneIds), std::move(entityMetadata), std::move(idToRecord)});
+    return Result<EntityTable>::Ok({std::move(sceneIds), std::move(entityMetadata),
+                                    std::move(idToRecord), bakedLightmapAssetId});
 }
 
 struct ParsedComponentRecord {
@@ -616,6 +623,9 @@ auto Serializer::Save(const World& sceneWorld) const -> duct::Result<std::vector
     AppendU32(data, kSceneMagic);
     AppendU32(data, kSceneFormatVersion);
     AppendU32(data, entityCount);
+    const auto bakedLightmap = sceneWorld.GetBakedLightmapAssetId();
+    AppendU64(data, bakedLightmap.hi);
+    AppendU64(data, bakedLightmap.lo);
 
     // SceneEntityId table: entityCount * 16 bytes, in record order. This is the
     // persistent identity of each entity; record order is layout only, never id.
@@ -937,6 +947,7 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
         return failAfterMutation(rebuildRes.GetError());
     }
 
+    sceneWorld.SetBakedLightmapAssetId(table.bakedLightmapAssetId);
     return duct::Result<LoadReport>::Ok(std::move(report));
 }
 

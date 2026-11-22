@@ -956,6 +956,10 @@ TEST(SceneSubtreeSnapshot, CloneReplacesTheSceneLightmapSetIncludingAnAbsentSet)
         emptyDestination(emptyDestinationWorld);
     Initialize(source);
     Initialize(emptySource);
+    const core::AssetId bakedAsset{3, 4};
+    source.SetBakedLightmapAssetId(bakedAsset);
+    destination.SetBakedLightmapAssetId({1, 2});
+    emptyDestination.SetBakedLightmapAssetId({1, 2});
     const auto receiver = source.CreateEntity().Unwrap();
     const auto id = *source.GetSceneId(receiver);
     auto baked = std::make_shared<scene::LightmapSet>();
@@ -971,8 +975,10 @@ TEST(SceneSubtreeSnapshot, CloneReplacesTheSceneLightmapSetIncludingAnAbsentSet)
     ASSERT_TRUE(source.CloneTo(destination).IsOk());
     EXPECT_TRUE(destination.FindBySceneId(id));
     EXPECT_EQ(destination.GetLightmaps(), baked.get());
+    EXPECT_EQ(destination.GetBakedLightmapAssetId(), bakedAsset);
     ASSERT_TRUE(emptySource.CloneTo(emptyDestination).IsOk());
     EXPECT_EQ(emptyDestination.GetLightmaps(), nullptr);
+    EXPECT_TRUE(emptyDestination.GetBakedLightmapAssetId().IsNull());
 }
 
 TEST(SceneSubtreeSnapshot, WholeWorldCodecFailureRollsBackAllRootsAndLeavesSourceIntact) {

@@ -27,7 +27,7 @@ standards:
 
 - `04-ecs.md` — 所有数据以 Component 形式存储，通过 System 驱动
 - `02-core-foundation.md` — Math、Job System
-- `14-serialization.md` — Scene v6 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform、可选渲染组件与场景元数据；Scene 不拥有全局序列化格式演进策略
+- `14-serialization.md` — Scene v7 使用 TypeRegistry/BinaryWriter/BinaryReader 序列化 Transform、可选渲染组件与场景元数据；Scene 不拥有全局序列化格式演进策略
 - `06-resource.md` — MeshRenderer 组件持有 Mesh/Material 的 `resource::Ref<T>`；Scene 不负责资源加载、GPU 上传或资源序列化
 - `identity-handles.md` — 区分 runtime `EntityHandle`、`ResourceHandle<T>` 与可落盘 persistent ID
 - `scene-identity-prefab.md` — 已落地的 `SceneEntityId` foundation，以及 planned Prefab、override 和 save-delta 身份边界
@@ -45,13 +45,13 @@ standards:
 | 范围 | 当前事实 | 计划合约 |
 |------|---------|----------|
 | Runtime entity | 使用 `ecs::EntityHandle` 访问当前 `ecs::World` 中的实体。 | 仍只作为 runtime handle，不可作为持久身份。 |
-| Serializer | v6 格式（`kSceneFormatVersion == 6`）写入 `SceneEntityId` table + 自描述 component record 流；父子关系以 `SceneEntityId` 重建；可持久化组件为 Transform、MeshRenderer、DirectionalLight、PointLight、SpotLight、EnvironmentComponent、ReflectionProbe、IrradianceVolume（显式分类表登记，有实例才有记录，无占位行）。当前 build 不认识的组件无损直通：保留 opaque payload，加载成功并逐条进入 `LoadReport`，保存时原样写回。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支（无 v5 reader）。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
+| Serializer | v7 写入场景级 baked Lightmap AssetId、`SceneEntityId` table + 自描述 component record 流；父子关系以 `SceneEntityId` 重建；可持久化组件为 Transform、MeshRenderer、DirectionalLight、PointLight、SpotLight、EnvironmentComponent、ReflectionProbe、IrradianceVolume（显式分类表登记，有实例才有记录，无占位行）。当前 build 不认识的组件无损直通：保留 opaque payload，加载成功并逐条进入 `LoadReport`，保存时原样写回。仓库没有历史 record-order scene 资产集，runtime 不维护旧布局兼容分支（无 v5 reader）。 | 后续 prefab/save-delta/cross-scene 引用继续基于 persistent id，不回退到 record index。 |
 | Scene entity identity | 已实现 `SceneEntityId` + `SceneId` 纯数据 Component；`scene::World` 维护 `SceneEntityId <-> EntityHandle` runtime remap。 | Prefab instance ID、override path、cross-scene reference、save-delta identity 仍 planned。 |
 | Resource references | `resource::Ref<T>` 可落盘部分仅为 `AssetId`；`cachedHandle` 反序列化后必须重新 resolve。 | 长期可考虑纯 `AssetRef<T>` 与 runtime resolved ref 分离。 |
 | Name/Tag | Name/Tag 是 lookup/editor metadata。 | 不得用作 persistent scene identity 或 prefab override path。 |
 | Prefab | 尚无 prefab asset、instance、variant、nested prefab 或 override path 格式。 | 以 `scene-identity-prefab.md` 为准。 |
 
-Scene v6 的序列化能力保证 Transform、MeshRenderer、三类灯光、EnvironmentComponent、
+Scene v7 的序列化能力保证 Transform、MeshRenderer、三类灯光、EnvironmentComponent、
 ReflectionProbe 和 IrradianceVolume 数据与 `SceneEntityId`
 稳定保存/加载，且未知组件按"显式记录、显式呈现、原样保真"直通（`LoadReport` + `scene::World`
 unknown store；Inspector 仅以 identity status 字符串标示）。它不保证 record order、runtime
@@ -63,7 +63,13 @@ Spot 另存两个弧度半角。重开原样保留可解码的无效字段；渲
 对象快照与 Play 克隆保留组件字段和既有的实体身份规则。
 
 MeshRenderer 组件 schema 3 持久化 `mobility`，Inspector 在 Transform 段末用 `Static / Movable` 分段编辑。
-运行时和编辑器都读取 schema 1/2 并保留默认 `Movable`；保存写 schema 3，场景外层仍是 v6。
+运行时和编辑器都读取 schema 1/2 并保留默认 `Movable`；保存写 schema 3，场景外层写 v7。
+
+**场景级 Lightmap 引用**：`.ductscene` v7 的小端固定头为
+`SCN0:u32 | version:u32 | entityCount:u32 | bakedLightmapAssetId:(hi:u64, lo:u64)`（28 B）。
+其后依次为身份表、元数据包络、组件记录，与 v6 相同。`Load` 和 `LoadForEditing` 也接受
+12 B 固定头的 v6，将该引用置空。引用保存 `AssetId`，不是组件、Atlas 字节或运行时句柄。
+读场景只恢复引用，不加载资源，也不挂载 Lightmap。
 
 **持久化分类与未知组件直通**：`Serializer` 的可持久化集合由
 `duct_scene` 内 `scene_component_persistence` 的显式分类表登记（Persistable / Forbidden），
@@ -85,7 +91,7 @@ Scene-owned 默认 codec。Camera codec 由 `duct_camera` 的
 codec registry 使用现有 `ComponentTypeIdOf<T>()` 身份域，并提供只读 diagnostic name 查询；不同
 diagnostic name 的同类型冲突会显式失败；同名但不同实现无法通过当前诊断身份区分，这是当前限制。
 
-`CaptureSubtree` 是 const 读取；它与 `RestoreSubtree` 是会话内 undo 原语，不是 Scene v6 文件格式：Capture
+`CaptureSubtree` 是 const 读取；它与 `RestoreSubtree` 是会话内 undo 原语，不是 Scene v7 文件格式：Capture
 fail-closed 校验完整 hierarchy，保存已登记组件、unknown payload、persistent ID、Name/Tag、
 parent 与 sibling order；Restore 先做无 mutation preflight，再提交并在意外失败时恢复
 entity count、SceneId/Tag index、unknown store、hierarchy 与 dirty queue。ResourceRef 只保留
@@ -96,7 +102,8 @@ SceneViewport singleton 不进入实体快照。
 codec 注册信息，保留 SceneEntityId、兄弟顺序、组件和 unknown payload。
 所有根共用一次恢复事务：源世界完整校验一次，目标索引/层级/dirty queue 只保存一次，
 整批恢复后完整校验一次；失败回滚全部根。公开单子树入口仍保留自己的校验与回滚合同。
-运行时资源 handle 不复制，资源仍按 AssetId 解析。任一实体缺持久 ID、组件缺 codec 或恢复失败
+组件里的资源 handle 不复制，资源仍按 AssetId 解析。整场克隆成功后复制 baked Lightmap AssetId，
+并共享已挂载的运行时 `LightmapSet`；源为空时清除对应的目标状态。任一实体缺持久 ID、组件缺 codec 或恢复失败
 均返回 Err；源世界不变，失败目标不残留已恢复实体，调用 owner 不发布失败会话。顶层根没有独立
 有序列表；Scene 不增加该状态。运行所需单例由 Application owner 装配，不属于实体快照。
 
@@ -194,7 +201,7 @@ Component MeshRenderer:
 
 // Null mesh ref 会被 Scene Renderer 跳过。材质列表为空、槽内 null、或槽位超出 materials 是硬错误。
 // Serializer 只保存 resource::Ref 的 AssetId；cached ResourceHandle 是 runtime cache，反序列化后必须重新 resolve。
-// Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
+// Serializer v7 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
 
 ### DirectionalLight
@@ -212,7 +219,7 @@ Component DirectionalLight:
 // 纯数据 Component。方向唯一来自 Transform：local +Z 为光线传播方向。
 // Scene Renderer 读取 LocalToWorld.rotation，旋转 -Z 得到 toward-light 方向；缩放和平移不参与。
 // 光照校验、归一化和 renderer singleton 输出由 Scene Renderer 负责。
-// Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
+// Serializer v7 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
 
 ### Environment
@@ -224,7 +231,7 @@ Component EnvironmentComponent:
 
 // 纯数据 Component。Scene 只保存当前 active environment 的资源引用输入；
 // 多 active environment、空 resource::Ref 和 GPU 绑定错误由 Scene Renderer 显式诊断。
-// Serializer v6 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
+// Serializer v7 对存在该组件的实体写一条自描述 record；无组件的实体不写占位行。
 ```
 
 ### Irradiance Volume
@@ -236,7 +243,7 @@ does not orient the box. Each axis includes both ends with `max(2, ceil(extent/s
 Actual spacing fills the box, and Dmax is 1.5 times the actual three-axis cell diagonal.
 Resource validation limits the total to 32768, while grid construction can retain an over-limit
 total for display. Editor creation/Bake/Inspector and GPU consumption are not yet connected.
-Scene v6 persists spacing and the baked AssetId; snapshot restore and Play cloning clear its
+Scene v7 persists spacing and the baked AssetId; snapshot restore and Play cloning clear its
 runtime cached handle, as for ReflectionProbe. Scene owns no bake jobs or resource loading.
 
 ### Hierarchy
@@ -253,7 +260,7 @@ Component Children:
 保持 append 语义；`SetParentAt(child, parent, siblingIndex)` 在移除 child 后的目标列表中
 按指定序位插入，并在任何结构修改前完成实体、循环、dirty queue、双向层级一致性与索引范围
 校验。Editor undo/redo 通过该 owner 原语恢复会话内顺序，不得直接改写 `Parent` / `Children`。
-Serializer v6 只按持久 parent ID 重建层级，不承诺 sibling order 跨 save/load 稳定。
+Serializer v7 只按持久 parent ID 重建层级，不承诺 sibling order 跨 save/load 稳定。
 
 **脏标记**：当 `LocalTransform` 被修改时，设置 `TransformDirty.value = true`。
 `TransformDirty` 是稳定运行时状态组件，不通过 add/remove 表示每帧 dirty 状态。

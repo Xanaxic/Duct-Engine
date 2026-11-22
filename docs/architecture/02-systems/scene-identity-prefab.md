@@ -41,22 +41,20 @@ Implemented (v0 — scene entity identity foundation):
   returns stable entity IDs, parent IDs and names without a World, component decoding or resource
   loads. It shares the metadata reader with Load; it does not validate the component record stream.
   ProjectAssets uses this directory for saved Scene / Baked Reflection presentation.
-- `Serializer` writes current scene format **v6**: a `SceneEntityId` table
-  owns persistent entity identity, parent links are stored by `SceneEntityId`
+- `Serializer` writes **v7**, including a scene-level baked Lightmap AssetId. A `SceneEntityId`
+  table owns persistent entity identity; parent links are stored by `SceneEntityId`
   rather than record index, and persistable scene-rendering components
   (`Transform`, `MeshRenderer`, `DirectionalLight`, `EnvironmentComponent`)
   are self-describing records. Unknown / schema-mismatch records pass through
   opaquely. The id table is validated (no null, no duplicate) before the world
-  is touched. There is no v5 reader.
-- Current schema is the only runtime scene serializer contract. The repository
-  has no historical record-order scene asset set, so runtime code should not add
-  compatibility branches for obsolete layouts.
+  is touched. Both readers accept v6 with an empty Lightmap AssetId. There is no v5 reader
+  for the earlier record-order layout.
 - Editor startup, Open and saved-reference inspection explicitly use `LoadForEditing`.
   It migrates only `IrradianceVolume` schema 1: the released scalar layout gains axis ratios
   `(1,1,1)`, while the pre-versioned axis-spacing layout retains its stored ratios. The load
   report counts migrated records; Editor marks the document dirty and logs the upgrade.
   Migration is in memory until Save/Save As writes schema 2. Other schema mismatches stay
-  opaque; runtime `Load`, the v6 envelope and DIRV v3 are unchanged.
+  opaque; runtime `Load` does not migrate the component. DIRV v3 is unchanged.
 
 Not yet implemented (still `planned`):
 
@@ -130,7 +128,7 @@ Rules:
 ## Versioning
 
 Scene identity and prefab formats must remain versioned independently from the
-scene serializer's current v6 file layout. Future migration paths must handle:
+scene serializer's current file layout. Future migration paths must handle:
 
 - any future imported historical scene data by generating persistent IDs in an
   explicit editor/import migration step, not by treating record order as stable.

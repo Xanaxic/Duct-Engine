@@ -1,11 +1,14 @@
 #pragma once
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "project_asset_write_session.h"
 
 #include <cstddef>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace duct::asset_database {
@@ -44,12 +47,18 @@ struct LightingBakePublication {
     const std::filesystem::path& recipe, core::AssetId sourceScene, core::SceneEntityId probeId,
     resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe)
     -> Result<LightingBakeTarget>;
+[[nodiscard]] auto PrepareSurfaceLightmapBakeTarget(const std::filesystem::path& projectRoot,
+                                                    const std::filesystem::path& contentRoot,
+                                                    const std::filesystem::path& scenePath,
+                                                    core::AssetId sourceScene)
+    -> Result<LightingBakeTarget>;
 [[nodiscard]] auto PublishLightingBake(
     const std::filesystem::path& projectRoot, const std::filesystem::path& contentRoot,
     std::span<const LightingBakeTarget> targets,
     std::span<const resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
     std::span<const LightingBakeSourceAsset> sourceAssets, const std::atomic_bool& cancelled,
     const std::function<void(CommitStage, std::size_t)>& observe = {},
-    std::span<const resource::IrradianceVolumeData> irradiance = {})
-    -> Result<LightingBakePublication>;
+    std::span<const resource::IrradianceVolumeData> irradiance = {},
+    const std::optional<resource::LightmapResourceDesc>& lightmap = std::nullopt,
+    std::string_view lightmapSourceRevision = {}) -> Result<LightingBakePublication>;
 } // namespace duct::asset_database

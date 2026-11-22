@@ -5,7 +5,7 @@ duct_add_gtest(duct_test_asset_manifest_json
 )
 
 duct_add_gtest(duct_test_asset_database
-    SOURCES test_asset_database.cpp test_project_asset_catalog.cpp test_project_asset_write_session.cpp
+    SOURCES test_asset_database.cpp test_project_asset_catalog.cpp test_project_asset_write_session.cpp test_lighting_bake_package.cpp
     LIBS duct_asset_database
     LABELS "unit;tools;persistence;asset-identity"
 )

@@ -342,7 +342,7 @@ void AppendSceneEntityIdLe(std::vector<std::byte>& data, duct::core::SceneEntity
     AppendU64Le(data, id.lo);
 }
 
-// Appends one unknown component record to a v6 scene file, preserving every
+// Appends one unknown component record to a v7 scene file, preserving every
 // existing byte and computing the payload CRC.
 void AppendUnknownRecord(std::vector<std::byte>& data, duct::core::SceneEntityId entity,
                          std::uint64_t typeHash, std::uint32_t schemaVersion,
@@ -350,7 +350,8 @@ void AppendUnknownRecord(std::vector<std::byte>& data, duct::core::SceneEntityId
     const auto entityCount =
         static_cast<std::uint32_t>(data[8]) | (static_cast<std::uint32_t>(data[9]) << 8) |
         (static_cast<std::uint32_t>(data[10]) << 16) | (static_cast<std::uint32_t>(data[11]) << 24);
-    std::size_t offset = 12 + static_cast<std::size_t>(entityCount) * 16;
+    constexpr std::size_t kSceneHeaderBytes = 28;
+    std::size_t offset = kSceneHeaderBytes + static_cast<std::size_t>(entityCount) * 16;
     const auto metadataSize = static_cast<std::uint32_t>(data[offset]) |
                               (static_cast<std::uint32_t>(data[offset + 1]) << 8) |
                               (static_cast<std::uint32_t>(data[offset + 2]) << 16) |
@@ -377,7 +378,7 @@ void AppendUnknownRecord(std::vector<std::byte>& data, duct::core::SceneEntityId
     data = std::move(result);
 }
 
-// One-entity v6 scene with an appended unknown record; returns the entity id.
+// One-entity v7 scene with an appended unknown record; returns the entity id.
 auto MakeUnknownRecordSceneBytes(duct::scene::Serializer& serializer,
                                  duct::core::SceneEntityId& outEntityId) -> std::vector<std::byte> {
     duct::ecs::World world;

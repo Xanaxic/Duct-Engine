@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/asset_id.h"
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/scene/components/scene_unknown_component_store.h"
@@ -78,6 +79,9 @@ class World {
     [[nodiscard]] auto GetLightmaps() const noexcept -> const LightmapSet* {
         return lightmaps_.get();
     }
+    // Persistent asset reference, separate from the mounted runtime snapshot.
+    [[nodiscard]] auto GetBakedLightmapAssetId() const noexcept -> core::AssetId;
+    void SetBakedLightmapAssetId(core::AssetId id) noexcept;
 
     // Creates an entity with a fresh persistent identity. Adds the standard
     // Transform/LocalToWorld/TransformDirty/SceneId components; on any failure
@@ -149,6 +153,7 @@ class World {
 
     duct::ecs::World* world_ = nullptr;
     std::shared_ptr<const LightmapSet> lightmaps_;
+    core::AssetId bakedLightmapAssetId_{};
     std::unordered_map<std::string, duct::ecs::EntityHandle, std::hash<std::string>,
                        std::equal_to<std::string>>
         tagIndex_;

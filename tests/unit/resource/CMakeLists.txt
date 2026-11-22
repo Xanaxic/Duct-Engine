@@ -82,7 +82,7 @@ duct_add_gtest(duct_test_texture_resource_format
 )
 
 duct_add_gtest(duct_test_environment_resource
-    SOURCES test_environment_resource.cpp test_reflection_probe_resource.cpp test_irradiance_volume_resource.cpp
+    SOURCES test_environment_resource.cpp test_reflection_probe_resource.cpp test_irradiance_volume_resource.cpp test_lightmap_resource.cpp
     LIBS duct_resource
     LABELS "unit;resource"
 )

@@ -30,6 +30,8 @@ auto Recipe(const LightingBakeTarget& target) -> Json {
     if (target.kind == resource::asset_kind_ids::kIrradianceVolume) {
         recipe["kind"] = target.kind.value;
         recipe["volumeId"] = core::FormatGuid(target.entity);
+    } else if (target.kind == resource::asset_kind_ids::kSurfaceLightmap) {
+        recipe["kind"] = target.kind.value;
     } else
         recipe["probeId"] = core::FormatGuid(target.entity);
     if (!target.inputRevision.empty())
@@ -106,21 +108,27 @@ auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
             kind, resource::DefaultAssetKinds().Parse(json["kind"].get_ref<const std::string&>()));
     }
     if (kind != resource::asset_kind_ids::kReflectionProbe &&
-        kind != resource::asset_kind_ids::kIrradianceVolume)
+        kind != resource::asset_kind_ids::kIrradianceVolume &&
+        kind != resource::asset_kind_ids::kSurfaceLightmap)
         return R::Err(ErrorCode::InvalidData, "Unsupported lighting bake kind",
                       ErrorSubsystem::Tooling);
-    const auto key = kind == resource::asset_kind_ids::kReflectionProbe ? "probeId" : "volumeId";
-    if (!json.contains(key) || !json[key].is_string())
-        return R::Err(ErrorCode::InvalidData, "Lighting bake owner identity is missing",
-                      ErrorSubsystem::Tooling);
+    const bool surface = kind == resource::asset_kind_ids::kSurfaceLightmap;
     DUCT_TRY_ASSIGN(auto sourceScene,
                     core::ParseAssetId(json["sourceScene"].get_ref<const std::string&>()));
-    DUCT_TRY_ASSIGN(auto owner, core::ParseGuid(json[key].get_ref<const std::string&>()));
-    if (sourceScene.IsNull() || owner.IsNull())
+    core::SceneEntityId owner{};
+    if (!surface) {
+        const auto key =
+            kind == resource::asset_kind_ids::kReflectionProbe ? "probeId" : "volumeId";
+        if (!json.contains(key) || !json[key].is_string())
+            return R::Err(ErrorCode::InvalidData, "Lighting bake owner identity is missing",
+                          ErrorSubsystem::Tooling);
+        DUCT_TRY_ASSIGN(auto id, core::ParseGuid(json[key].get_ref<const std::string&>()));
+        owner = core::SceneEntityId{id};
+    }
+    if (sourceScene.IsNull() || (!surface && owner.IsNull()))
         return R::Err(ErrorCode::InvalidData, "Lighting bake identities must be non-null",
                       ErrorSubsystem::Tooling);
-    LightingBakeRecipeReferences result{
-        .sourceScene = sourceScene, .entity = core::SceneEntityId{owner}, .kind = kind};
+    LightingBakeRecipeReferences result{.sourceScene = sourceScene, .entity = owner, .kind = kind};
     if (json.contains("inputRevision")) {
         if (!json["inputRevision"].is_string() ||
             json["inputRevision"].get_ref<const std::string&>().empty())
@@ -131,15 +139,18 @@ auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
     // A target recipe has only identities; a published recipe has the complete provenance set.
     const bool published = json.contains("sourceRevision") || json.contains("cubeSize") ||
                            json.contains("samples") || json.contains("sourceAssets") ||
-                           json.contains("gridCounts");
+                           json.contains("gridCounts") ||
+                           (surface && (json.contains("dependencies") || json.contains("width") ||
+                                        json.contains("height") || json.contains("surfaceCount")));
     if (published) {
+        const auto dependencies = surface ? "dependencies" : "sourceAssets";
         if (!json.contains("sourceRevision") || !json["sourceRevision"].is_string() ||
             json["sourceRevision"].get_ref<const std::string&>().empty() ||
             (kind == resource::asset_kind_ids::kReflectionProbe &&
              (!json.contains("cubeSize") || !json["cubeSize"].is_number_unsigned() ||
               json["cubeSize"] == 0 || !json.contains("samples") ||
               !json["samples"].is_number_unsigned() || json["samples"] == 0)) ||
-            !json.contains("sourceAssets") || !json["sourceAssets"].is_array())
+            !json.contains(dependencies) || !json[dependencies].is_array())
             return R::Err(ErrorCode::InvalidData, "Reflection bake recipe provenance is invalid",
                           ErrorSubsystem::Tooling);
         if (kind == resource::asset_kind_ids::kIrradianceVolume &&
@@ -150,7 +161,16 @@ auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
              })))
             return R::Err(ErrorCode::InvalidData, "Irradiance recipe grid counts are invalid",
                           ErrorSubsystem::Tooling);
-        for (const auto& dependency : json["sourceAssets"]) {
+        const auto positiveAtMost = [&](const char* key, std::uint32_t limit) {
+            const auto item = json.find(key);
+            return item != json.end() && item->is_number_unsigned() && *item > 0 && *item <= limit;
+        };
+        if (surface && (!positiveAtMost("width", resource::kMaxLightmapDimension) ||
+                        !positiveAtMost("height", resource::kMaxLightmapDimension) ||
+                        !positiveAtMost("surfaceCount", resource::kMaxLightmapSurfaces)))
+            return R::Err(ErrorCode::InvalidData, "Surface lightmap recipe layout is invalid",
+                          ErrorSubsystem::Tooling);
+        for (const auto& dependency : json[dependencies]) {
             if (!dependency.is_object() || !dependency.contains("assetId") ||
                 !dependency["assetId"].is_string() || !dependency.contains("publishedPath") ||
                 !dependency["publishedPath"].is_string() ||
@@ -175,9 +195,10 @@ auto PrepareLightingBakeTarget(const std::filesystem::path& projectRoot,
                                const std::filesystem::path& recipe, core::AssetId sourceScene,
                                core::SceneEntityId probeId, resource::AssetKindId kind)
     -> Result<LightingBakeTarget> {
-    if (sourceScene.IsNull() || probeId.IsNull())
+    const bool surface = kind == resource::asset_kind_ids::kSurfaceLightmap;
+    if (sourceScene.IsNull() || (probeId.IsNull() != surface))
         return Result<LightingBakeTarget>::Err(
-            ErrorCode::InvalidData, "Bake target requires source Scene and probe identities",
+            ErrorCode::InvalidData, "Bake target requires a Scene and the owner for its kind",
             ErrorSubsystem::Tooling);
     DUCT_TRY_ASSIGN(auto absolute, RecipePath(projectRoot, contentRoot, recipe));
     LightingBakeTarget target{.sourcePath = absolute.lexically_relative(projectRoot),
@@ -208,18 +229,36 @@ auto PrepareLightingBakeTarget(const std::filesystem::path& projectRoot,
     return Result<LightingBakeTarget>::Ok(std::move(target));
 }
 
+auto PrepareSurfaceLightmapBakeTarget(const std::filesystem::path& projectRoot,
+                                      const std::filesystem::path& contentRoot,
+                                      const std::filesystem::path& scenePath,
+                                      core::AssetId sourceScene) -> Result<LightingBakeTarget> {
+    auto folder = scenePath.stem();
+    folder += "_Lighting";
+    const auto filename = "Surface Lightmap " + core::FormatGuid(sourceScene) + ".ductbake";
+    const auto scene = scenePath.is_absolute() ? scenePath : projectRoot / scenePath;
+    return PrepareLightingBakeTarget(projectRoot, contentRoot,
+                                     scene.parent_path() / folder / filename, sourceScene, {},
+                                     resource::asset_kind_ids::kSurfaceLightmap);
+}
+
 auto PublishLightingBake(
     const std::filesystem::path& root, const std::filesystem::path& content,
     std::span<const LightingBakeTarget> targets,
     std::span<const resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
     std::span<const LightingBakeSourceAsset> sourceAssets, const std::atomic_bool& cancelled,
     const std::function<void(asset_database::CommitStage, std::size_t)>& observe,
-    std::span<const resource::IrradianceVolumeData> irradiance) -> Result<LightingBakePublication> {
-    if (targets.empty() || targets.size() != probes.size() + irradiance.size() ||
+    std::span<const resource::IrradianceVolumeData> irradiance,
+    const std::optional<resource::LightmapResourceDesc>& lightmap,
+    std::string_view lightmapSourceRevision) -> Result<LightingBakePublication> {
+    const auto surfaceTargets = std::ranges::count(
+        targets, resource::asset_kind_ids::kSurfaceLightmap, &LightingBakeTarget::kind);
+    if (targets.empty() || surfaceTargets != static_cast<int>(lightmap.has_value()) ||
+        targets.size() != probes.size() + irradiance.size() + lightmap.has_value() ||
         (!probes.empty() && sampleCount == 0))
         return Result<LightingBakePublication>::Err(
             ErrorCode::InvalidData,
-            "Publishing requires targets for every probe in a complete stage",
+            "Publishing requires targets for every result in a complete stage",
             ErrorSubsystem::Tooling);
     DUCT_TRY_ASSIGN(auto writer, asset_database::WriteSession::Begin(root));
     DUCT_TRY_ASSIGN(auto database, asset_database::LoadOrCreateDatabase(root));
@@ -230,11 +269,14 @@ auto PublishLightingBake(
         sources.emplace(source.assetId, source.publishedPath);
     std::vector<resource::ManifestEntry> artifacts;
     for (const auto& target : targets) {
-        if (target.assetId.IsNull() || target.entity.IsNull() || target.sourceScene.IsNull() ||
+        const bool surface = target.kind == resource::asset_kind_ids::kSurfaceLightmap;
+        if (target.assetId.IsNull() || target.entity.IsNull() != surface ||
+            target.sourceScene.IsNull() ||
             !identities.insert(core::FormatGuid(target.assetId)).second ||
-            !probeIdentities
-                 .insert(std::string(target.kind.value) + core::FormatGuid(target.entity))
-                 .second)
+            (!surface &&
+             !probeIdentities
+                  .insert(std::string(target.kind.value) + core::FormatGuid(target.entity))
+                  .second))
             return Result<LightingBakePublication>::Err(
                 ErrorCode::InvalidData, "Bake target identities must be non-null and distinct",
                 ErrorSubsystem::Tooling);
@@ -247,30 +289,38 @@ auto PublishLightingBake(
         const auto found = std::ranges::find_if(
             probes, [&](const auto& data) { return data && data->probeId == target.entity; });
         if ((gi && (!volume || volume->description.volumeId != target.entity)) ||
-            (!gi &&
+            (!surface && !gi &&
              (target.kind != resource::asset_kind_ids::kReflectionProbe || found == probes.end())))
             return Result<LightingBakePublication>::Err(
                 ErrorCode::InvalidData, "Bake result does not belong to its source target",
                 ErrorSubsystem::Tooling);
-        const auto sourceScene = gi ? volume->description.sourceScene : (*found)->sourceScene;
-        const auto& revision =
-            gi ? volume->description.sourceSceneRevision : (*found)->sourceSceneRevision;
-        const auto& dependencies = gi ? volume->description.sourceAssets : (*found)->sourceAssets;
+        const auto sourceScene = surface ? lightmap->sourceScene
+                                 : gi    ? volume->description.sourceScene
+                                         : (*found)->sourceScene;
+        const std::string_view revision = surface ? lightmapSourceRevision
+                                          : gi    ? volume->description.sourceSceneRevision
+                                                  : (*found)->sourceSceneRevision;
+        const auto& dependencies = surface ? lightmap->dependencies
+                                   : gi    ? volume->description.sourceAssets
+                                           : (*found)->sourceAssets;
         if (sourceScene != target.sourceScene || revision.empty())
             return Result<LightingBakePublication>::Err(
                 ErrorCode::InvalidData, "Bake result does not belong to its source target",
                 ErrorSubsystem::Tooling);
         DUCT_TRY_ASSIGN(
             auto payload,
-            gi ? resource::WriteIrradianceVolumeToBytes(resource::IrradianceVolumeResource{volume})
-               : resource::WriteReflectionProbeToBytes(resource::ReflectionProbeResource{*found}));
-        const auto profile = gi ? kIrradianceBakeProfile : kReflectionBakeProfile;
-        const auto format = gi ? "DIRV:" + std::to_string(resource::kIrradianceVolumeFormatVersion)
-                               : std::string("DRFL:2");
-        auto type =
-            gi ? resource::DefaultAssetKinds().Find(resource::asset_kind_ids::kIrradianceVolume)
-               : resource::DefaultAssetKinds().Find(resource::asset_kind_ids::kReflectionProbe);
-        DUCT_TRY_ASSIGN(auto descriptor, std::move(type));
+            surface ? resource::WriteLightmapToBytes(*lightmap)
+            : gi
+                ? resource::WriteIrradianceVolumeToBytes(resource::IrradianceVolumeResource{volume})
+                : resource::WriteReflectionProbeToBytes(resource::ReflectionProbeResource{*found}));
+        const auto profile = surface ? std::string_view{"duct.surface_lightmap_bake"}
+                             : gi    ? kIrradianceBakeProfile
+                                     : kReflectionBakeProfile;
+        const auto format = surface ? "DLM0:" + std::to_string(resource::kLightmapFormatVersion)
+                            : gi
+                                ? "DIRV:" + std::to_string(resource::kIrradianceVolumeFormatVersion)
+                                : std::string("DRFL:2");
+        DUCT_TRY_ASSIGN(auto descriptor, resource::DefaultAssetKinds().Find(target.kind));
         const std::string typeName = descriptor.get().typeName;
         DUCT_TRY_ASSIGN(auto source, RecipePath(root, content, root / target.sourcePath));
         DUCT_TRY_ASSIGN(auto pathKey, io::PathToGenericUtf8(source));
@@ -297,20 +347,31 @@ auto PublishLightingBake(
         }
         auto recipe = Recipe(target);
         recipe["sourceRevision"] = revision;
-        if (gi)
+        if (surface) {
+            if (!target.inputRevision.empty() && target.inputRevision != lightmap->inputRevision)
+                return Result<LightingBakePublication>::Err(
+                    ErrorCode::InvalidData, "Surface lightmap input revision disagrees with target",
+                    ErrorSubsystem::Tooling);
+            if (!lightmap->inputRevision.empty())
+                recipe["inputRevision"] = lightmap->inputRevision;
+            recipe["width"] = lightmap->width;
+            recipe["height"] = lightmap->height;
+            recipe["surfaceCount"] = lightmap->surfaces.size();
+        } else if (gi)
             recipe["gridCounts"] = volume->description.grid.counts;
         else {
             recipe["cubeSize"] = (*found)->size;
             recipe["samples"] = sampleCount;
         }
-        recipe["sourceAssets"] = Json::array();
+        const auto dependencyKey = surface ? "dependencies" : "sourceAssets";
+        recipe[dependencyKey] = Json::array();
         for (auto id : dependencies) {
             const auto path = sources.find(id);
             if (path == sources.end() || path->second.empty())
                 return Result<LightingBakePublication>::Err(ErrorCode::AssetNotFound,
                                                             "Bake source dependency was not frozen",
                                                             ErrorSubsystem::Tooling);
-            recipe["sourceAssets"].push_back(
+            recipe[dependencyKey].push_back(
                 {{"assetId", core::FormatGuid(id)}, {"publishedPath", path->second}});
         }
         DUCT_TRY_ASSIGN(auto recipeBytes, Bytes(recipe));
@@ -321,7 +382,9 @@ auto PublishLightingBake(
                                                       .platform = "portable",
                                                       .format = format});
         const auto output = std::filesystem::path(".duct/artifacts") / core::FormatGuid(artifact) /
-                            (gi ? "irradiance.ductirradiance" : "reflection.ductreflection");
+                            (surface ? "lightmap.ductlightmap"
+                             : gi    ? "irradiance.ductirradiance"
+                                     : "reflection.ductreflection");
         DUCT_TRY(database.PrepareDerivedAsset(source, target.kind, typeName, output, metadata)
                      .Map([](auto) {}));
         DUCT_TRY(database

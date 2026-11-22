@@ -1,8 +1,7 @@
 #include "scene_world.h"
 
-#include <cmath>
-
 #include "engine/ecs/world.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/scene_id.h"
@@ -81,11 +80,8 @@ auto World::SetLightmaps(std::shared_ptr<const LightmapSet> lightmaps) -> duct::
                                      ErrorSubsystem::ECS);
         }
         for (const auto& [id, surface] : lightmaps->surfaces) {
-            const auto r = surface.uvScaleBias;
             if (id.IsNull() || surface.mesh.IsNull() || surface.artifact.IsNull() ||
-                !std::isfinite(r.x) || !std::isfinite(r.y) || !std::isfinite(r.z) ||
-                !std::isfinite(r.w) || r.x <= 0 || r.y <= 0 || r.z < 0 || r.w < 0 ||
-                r.x + r.z > 1 || r.y + r.w > 1) {
+                !resource::IsValidLightmapUvScaleBias(surface.uvScaleBias)) {
                 return Result<void>::Err(ErrorCode::InvalidData, "Invalid lightmap surface",
                                          ErrorSubsystem::ECS);
             }
@@ -93,6 +89,14 @@ auto World::SetLightmaps(std::shared_ptr<const LightmapSet> lightmaps) -> duct::
     }
     lightmaps_ = std::move(lightmaps);
     return Result<void>::Ok();
+}
+
+auto World::GetBakedLightmapAssetId() const noexcept -> core::AssetId {
+    return bakedLightmapAssetId_;
+}
+
+void World::SetBakedLightmapAssetId(core::AssetId id) noexcept {
+    bakedLightmapAssetId_ = id;
 }
 
 auto World::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {
