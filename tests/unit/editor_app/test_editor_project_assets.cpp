@@ -1590,14 +1590,12 @@ TEST_F(EditorProjectAssetsTest, ContentReimportRefreshesSceneAndPlacementResourc
                          {"bufferView":1,"componentType":5125,"count":6,"type":"SCALAR"}],
             "materials":[{"name":"Surface"}]})")
             .IsOk());
-    std::array<std::byte, 72> bytes{};
-    const float one = 1.0F;
-    std::memcpy(bytes.data() + 12, &one, 4);
-    std::memcpy(bytes.data() + 28, &one, 4);
-    std::memcpy(bytes.data() + 36, &one, 4);
-    std::memcpy(bytes.data() + 40, &one, 4);
-    const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
-    std::memcpy(bytes.data() + 48, indices.data(), indices.size() * sizeof(std::uint32_t));
+    constexpr std::array<float, 12> positions{0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0};
+    // A quad with consistent winding, sharing the diagonal between vertices 1 and 2.
+    constexpr std::array<std::uint32_t, 6> indices{0, 1, 2, 1, 3, 2};
+    std::array<std::byte, sizeof(positions) + sizeof(indices)> bytes{};
+    std::memcpy(bytes.data(), positions.data(), sizeof(positions));
+    std::memcpy(bytes.data() + sizeof(positions), indices.data(), sizeof(indices));
     ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "mesh.bin", bytes).IsOk());
 
     ASSERT_TRUE(domain.ProjectAssets().Reimport(id).IsOk());
@@ -1614,7 +1612,21 @@ TEST_F(EditorProjectAssetsTest, ContentReimportRefreshesSceneAndPlacementResourc
     EXPECT_NE(newMeshHandle, oldMeshHandle);
     auto newMeshResource = engine.resourceRegistry->Get(newMeshHandle);
     ASSERT_TRUE(newMeshResource.IsOk());
-    EXPECT_EQ(newMeshResource.Unwrap().get().GetVertexCount(), 4U);
+    // Verify the new indexed geometry, independently of vertex splitting for UV seams.
+    const auto& mesh = newMeshResource.Unwrap().get();
+    const auto vertices = mesh.GetVertices();
+    const auto reimportedIndices = mesh.GetIndices();
+    ASSERT_EQ(reimportedIndices.size(), indices.size());
+    for (std::size_t corner = 0; corner < indices.size(); ++corner) {
+        SCOPED_TRACE(corner);
+        const auto index = reimportedIndices[corner];
+        ASSERT_LT(index, vertices.size());
+        const auto& position = vertices[index].position;
+        const auto source = indices[corner] * 3;
+        EXPECT_FLOAT_EQ(position.x, positions[source]);
+        EXPECT_FLOAT_EQ(position.y, positions[source + 1]);
+        EXPECT_FLOAT_EQ(position.z, positions[source + 2]);
+    }
     auto newMaterial = duct::scene_renderer::FindLoadedResourceRef(
         refreshed->materials.front(), *engine.assetRegistry, *engine.resourceRegistry);
     ASSERT_TRUE(newMaterial.IsOk()) << newMaterial.GetError().Message();
