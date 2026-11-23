@@ -5,11 +5,11 @@
 #include "engine/application/engine_context.h"
 #include "engine/camera/camera_component.h"
 #include "engine/core/config/project_config.h"
-#include "engine/core/hash/crc32.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
+#include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_world.h"
 #include "tests/shared/temp_dir.h"
@@ -76,57 +76,23 @@ auto MakeOneEntitySceneBytes() -> std::vector<std::byte> {
     return bytes.Unwrap();
 }
 
-void AppendU32Le(std::vector<std::byte>& data, std::uint32_t value) {
-    data.push_back(static_cast<std::byte>(value & 0xFFU));
-    data.push_back(static_cast<std::byte>((value >> 8U) & 0xFFU));
-    data.push_back(static_cast<std::byte>((value >> 16U) & 0xFFU));
-    data.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
-}
-
-void AppendU64Le(std::vector<std::byte>& data, std::uint64_t value) {
-    for (int shift = 0; shift < 64; shift += 8) {
-        data.push_back(static_cast<std::byte>((value >> shift) & 0xFFULL));
-    }
-}
-
-void AppendSceneEntityIdLe(std::vector<std::byte>& data, duct::core::SceneEntityId id) {
-    AppendU64Le(data, id.hi);
-    AppendU64Le(data, id.lo);
-}
-
-// One-entity v6 scene with an appended unknown component record.
 auto MakeOneEntitySceneBytesWithUnknownRecord() -> std::vector<std::byte> {
     duct::core::TypeRegistry typeRegistry;
     duct::ecs::World world;
     duct::scene::World sceneWorld(world);
     duct::scene::Serializer serializer(typeRegistry);
-    auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
     const auto entityId = sceneWorld.GetSceneId(entity).value();
+    auto& store = world.GetSingleton<duct::scene::UnknownComponentStore>().Unwrap().get();
+    store.byEntity[entityId].push_back({
+        .typeHash = 0xDEADBEEFU,
+        .schemaVersion = 3U,
+        .payload = {std::byte{0x42}, std::byte{0x43}},
+    });
 
-    auto saved = serializer.Save(sceneWorld);
+    const auto saved = serializer.Save(sceneWorld);
     EXPECT_TRUE(saved.IsOk()) << saved.GetError().Message();
-    auto data = saved.Unwrap();
-
-    const std::size_t recordCountPos = 12 + 16 + 4 + 1; // header + id + size + flags byte
-    std::vector<std::byte> result;
-    result.insert(result.end(), data.begin(),
-                  data.begin() + static_cast<std::ptrdiff_t>(recordCountPos));
-    const auto recordCount = static_cast<std::uint32_t>(data[recordCountPos]) |
-                             (static_cast<std::uint32_t>(data[recordCountPos + 1]) << 8) |
-                             (static_cast<std::uint32_t>(data[recordCountPos + 2]) << 16) |
-                             (static_cast<std::uint32_t>(data[recordCountPos + 3]) << 24);
-    AppendU32Le(result, recordCount + 1U);
-    result.insert(result.end(), data.begin() + static_cast<std::ptrdiff_t>(recordCountPos + 4),
-                  data.end());
-
-    const std::vector<std::byte> payload{std::byte{0x42}, std::byte{0x43}};
-    AppendSceneEntityIdLe(result, entityId);
-    AppendU64Le(result, 0xDEADBEEFU);
-    AppendU32Le(result, 3U);
-    AppendU32Le(result, static_cast<std::uint32_t>(payload.size()));
-    AppendU32Le(result, duct::core::Crc32(std::span<const std::byte>{payload}));
-    result.insert(result.end(), payload.begin(), payload.end());
-    return result;
+    return saved.Unwrap();
 }
 
 auto CountDirectionalLights(duct::ecs::World& world) -> std::size_t {
