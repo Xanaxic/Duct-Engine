@@ -15,6 +15,7 @@
 #include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/projection/editor_hierarchy_projector.h"
+#include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/product/projection/editor_scene_controls_projector.h"
 #include "editor-app/app/product/projection/editor_scene_projector.h"
 #include "editor-app/app/workbench/command/editor_command_router.h"
@@ -40,6 +41,7 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -4884,6 +4886,78 @@ TEST_F(EditorCommandMenusTest, ReflectionProbeIsReachableThroughCreateEnvironmen
         EXPECT_FLOAT_EQ(drawn->Width(), 15);
         EXPECT_FLOAT_EQ(drawn->Height(), 15);
     }
+}
+
+TEST_F(EditorCommandMenusTest, SceneEntityIdentityMatchesHierarchyDrawingAndInspector) {
+    using Kind = hierarchy::RowKind;
+    using Role = ui_theme::EditorIconRole;
+    const auto created = sceneWorld.CreateEntity();
+    ASSERT_TRUE(created.IsOk());
+    const auto entity = created.Unwrap();
+    SelectContextEntities(std::array{entity});
+    const auto id = *sceneWorld.GetSceneId(entity);
+    RunProductFrame();
+    const auto target = HierarchyTarget(entity);
+    HoverProductTarget(target);
+
+    const auto verify = [&]<typename... Components>(Kind kind, Role role) {
+        SCOPED_TRACE(static_cast<int>(kind));
+        ASSERT_TRUE((world.AddComponent<Components>(entity).IsOk() && ...));
+        const auto snapshot = CaptureProductFrameSnapshot(domain).Unwrap();
+        const HierarchyUiState hierarchyState;
+        const auto rows = HierarchyProjection::Project(
+            {.sceneWorld = &sceneWorld, .frame = snapshot.View(), .uiState = &hierarchyState});
+        ASSERT_TRUE(rows.IsOk()) << FormatError(rows.GetError());
+        const auto& projected = rows.Unwrap();
+        const auto row = std::ranges::find_if(projected.Model().rows, [&](const auto& candidate) {
+            return projected.Resolve(candidate.key).Unwrap().entity == id;
+        });
+        ASSERT_NE(row, projected.Model().rows.end());
+        EXPECT_EQ(row->kind, kind);
+
+        const InspectorUiState inspectorState;
+        const auto inspector = InspectorProjection::Project({.sceneWorld = &sceneWorld,
+                                                             .reflection = domain.Reflection(),
+                                                             .frame = snapshot.View(),
+                                                             .uiState = &inspectorState});
+        ASSERT_TRUE(inspector.IsOk()) << FormatError(inspector.GetError());
+        EXPECT_EQ(inspector.Unwrap().Model().identity.icon, role);
+
+        RunProductFrame(target);
+        ASSERT_TRUE(observedTarget.has_value());
+        const auto* window = ImGui::GetCurrentContext()->HoveredWindow;
+        ASSERT_NE(window, nullptr);
+        const auto icon = fixture.icons.Icon(role);
+        ASSERT_TRUE(icon.IsOk()) << FormatError(icon.GetError());
+        const auto [u0, v0, u1, v1] = icon.Unwrap().uv;
+        const auto drawn =
+            dgui::test::FindWindowIconRect(window->Name, {u0, v0, u1, v1}, *observedTarget);
+        ASSERT_TRUE(drawn.has_value());
+        EXPECT_EQ(drawn->Width(), 15.0F);
+        EXPECT_EQ(drawn->Height(), 15.0F);
+        ASSERT_TRUE((world.RemoveComponent<Components>(entity).IsOk() && ...));
+    };
+    using scene::DirectionalLight, scene::EnvironmentComponent, scene::IrradianceVolume,
+        scene::MeshRenderer, scene::PointLight, scene::RectangleLight, scene::ReflectionProbe,
+        scene::SpotLight;
+    verify(Kind::Object, Role::EditorObject);
+    verify.operator()<MeshRenderer>(Kind::Geometry, Role::EditorGeometry);
+    verify.operator()<camera::CameraComponent>(Kind::Camera, Role::EditorCamera);
+    verify.operator()<EnvironmentComponent>(Kind::Environment, Role::EditorEnvironment);
+    verify.operator()<DirectionalLight>(Kind::Light, Role::EditorLight);
+    verify.operator()<PointLight>(Kind::PointLight, Role::EditorPointLight);
+    verify.operator()<SpotLight>(Kind::SpotLight, Role::EditorSpotLight);
+    verify.operator()<RectangleLight>(Kind::RectangleLight, Role::EditorAreaLight);
+    verify.operator()<ReflectionProbe>(Kind::ReflectionProbe, Role::EditorReflectionProbe);
+    verify.operator()<IrradianceVolume>(Kind::IrradianceVolume, Role::EditorIrradianceVolume);
+    verify.operator()<DirectionalLight, MeshRenderer>(Kind::Light, Role::EditorLight);
+    verify.operator()<camera::CameraComponent, MeshRenderer>(Kind::Camera, Role::EditorCamera);
+    verify.operator()<EnvironmentComponent, MeshRenderer>(Kind::Environment,
+                                                          Role::EditorEnvironment);
+    verify.operator()<ReflectionProbe, MeshRenderer>(Kind::ReflectionProbe,
+                                                     Role::EditorReflectionProbe);
+    verify.operator()<RectangleLight, SpotLight, PointLight, DirectionalLight>(
+        Kind::RectangleLight, Role::EditorAreaLight);
 }
 
 TEST_F(EditorCommandMenusTest, CreateMeshBoxMenuSelectsOriginBoxAndUndoesOnce) {

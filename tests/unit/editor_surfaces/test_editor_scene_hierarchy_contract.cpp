@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -123,6 +124,27 @@ struct HierarchyFixture : duct::tests::ui_draw::Context {
 } // namespace
 
 namespace duct::editor::test {
+
+TEST(EditorSceneHierarchyContract, EveryRowKindHasItsOwnIconAtBothRasterScales) {
+    HierarchyFixture fixture;
+    const auto initialized = fixture.Initialize();
+    ASSERT_TRUE(initialized.IsOk()) << initialized.GetError().Message();
+    std::unordered_set<ui_theme::EditorIconRole> roles;
+    const auto last = static_cast<std::size_t>(hierarchy::RowKind::SelectionSet);
+    for (std::size_t i = 0; i <= last; ++i) {
+        SCOPED_TRACE(i);
+        const auto role = hierarchy::IconForKind(static_cast<hierarchy::RowKind>(i));
+        EXPECT_TRUE(roles.insert(role).second);
+        const auto normal = fixture.icons.Icon(role, 1.0F);
+        const auto dense = fixture.icons.Icon(role, 2.0F);
+        ASSERT_TRUE(normal.IsOk()) << normal.GetError().Message();
+        ASSERT_TRUE(dense.IsOk()) << dense.GetError().Message();
+        EXPECT_NE(normal.Unwrap().texture, dense.Unwrap().texture);
+        EXPECT_EQ(dense.Unwrap().pixelWidth, 2U * normal.Unwrap().pixelWidth);
+        EXPECT_EQ(dense.Unwrap().pixelHeight, 2U * normal.Unwrap().pixelHeight);
+    }
+    EXPECT_EQ(roles.size(), 15U);
+}
 
 TEST(EditorSceneHierarchyContract, CollapsedParentHidesItsDescendants) {
     const hierarchy::Model model{.rows = kSceneRows};

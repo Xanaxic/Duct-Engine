@@ -4,8 +4,8 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `4`
-- Semantic roles: `140`
-- Packed variants: `280`
+- Semantic roles: `141`
+- Packed variants: `282`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x292` | `1a86a7255fdeafbece7218db5743eb622544786516fd5a9128b10de2cf7badaa` |
-| `duct_editor_icons_2x` | `1024x584` | `b62785bcbd1aaa5392e65f5e44006c9a60685081e236186c275882fed34bdd14` |
+| `duct_editor_icons` | `512x292` | `31407874542baca60da3fc22b9a65664f3ee5db1da1485590ae5b299c14c5064` |
+| `duct_editor_icons_2x` | `1024x584` | `c259b3dc3db07d3ff459b37aaf643467c074d2388670d63db735527fa6d70ce0` |
 
 ## Role Mapping
 
@@ -164,6 +164,7 @@
 | `EditorSpotLightFill` | `1x` | `duct_editor_icons` | Spot Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-spot-light-fill-48-filled.svg` | `6f6a9fe7423d1db402694d39752ca527000ff9ce04b88258b441a1b7653395d7` | `248,244,48,48` |
 | `EditorAreaLight` | `1x` | `duct_editor_icons` | Editor Area Light | `icon` | `resources/source/design/icons/48/icon-editor-area-light-48-regular.svg` | `5310ec6406b82d9fa4f1a374a9cd6437fcff790813a5d5e42a2125675aa5f614` | `298,244,48,48` |
 | `EditorAreaLightFill` | `1x` | `duct_editor_icons` | Area Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-area-light-fill-48-filled.svg` | `fe2d42a49f0a6651494fd98138190ce02c05a64940601f21fcaf51544dcbeb9e` | `348,244,48,48` |
+| `EditorEnvironment` | `1x` | `duct_editor_icons` | Editor Environment | `icon` | `resources/source/design/icons/20/icon-editor-environment-20-regular.svg` | `ec6307cf94a2df9943e0b0a38bd2e8ea75b1ddeaa1e124814be1ac8276e694fd` | `398,244,20,20` |
 | `ChromeMinimize` | `2x` | `duct_editor_icons_2x` | Chrome Minimize | `icon` | `resources/source/design/icons/20/icon-window-minimize-20-regular.svg` | `be1bed5ea460e5554b91a823724e3cf94fe09c6dfbd8ab85ea5073b0cd5ea72a` | `0,0,40,40` |
 | `ChromeMaximize` | `2x` | `duct_editor_icons_2x` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `44,0,40,40` |
 | `ChromeUnmaximize` | `2x` | `duct_editor_icons_2x` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `959b9c3f7c90cd76f07edb375905c6db80844264971dbe30cb0074147ab2cc51` | `88,0,40,40` |
@@ -301,3 +302,4 @@
 | `EditorSpotLightFill` | `2x` | `duct_editor_icons_2x` | Spot Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-spot-light-fill-48-filled.svg` | `6f6a9fe7423d1db402694d39752ca527000ff9ce04b88258b441a1b7653395d7` | `496,488,96,96` |
 | `EditorAreaLight` | `2x` | `duct_editor_icons_2x` | Editor Area Light | `icon` | `resources/source/design/icons/48/icon-editor-area-light-48-regular.svg` | `5310ec6406b82d9fa4f1a374a9cd6437fcff790813a5d5e42a2125675aa5f614` | `596,488,96,96` |
 | `EditorAreaLightFill` | `2x` | `duct_editor_icons_2x` | Area Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-area-light-fill-48-filled.svg` | `fe2d42a49f0a6651494fd98138190ce02c05a64940601f21fcaf51544dcbeb9e` | `696,488,96,96` |
+| `EditorEnvironment` | `2x` | `duct_editor_icons_2x` | Editor Environment | `icon` | `resources/source/design/icons/20/icon-editor-environment-20-regular.svg` | `ec6307cf94a2df9943e0b0a38bd2e8ea75b1ddeaa1e124814be1ac8276e694fd` | `796,488,40,40` |

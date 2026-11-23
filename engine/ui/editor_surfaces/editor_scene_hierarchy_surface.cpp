@@ -10,7 +10,6 @@
 #include "engine/ui/editor_widgets/duct_scrollbar.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_tab.h"
-#include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
 #include <algorithm>
@@ -24,6 +23,42 @@
 #include <vector>
 
 namespace duct::editor::hierarchy {
+
+auto IconForKind(RowKind kind) noexcept -> ui_theme::EditorIconRole {
+    switch (kind) {
+    case RowKind::SceneRoot:
+        return ui_theme::EditorIconRole::EditorSceneRoot;
+    case RowKind::Collection:
+        return ui_theme::EditorIconRole::EditorCollection;
+    case RowKind::Object:
+        return ui_theme::EditorIconRole::EditorObject;
+    case RowKind::Geometry:
+        return ui_theme::EditorIconRole::EditorGeometry;
+    case RowKind::Prefab:
+        return ui_theme::EditorIconRole::EditorPrefab;
+    case RowKind::Light:
+        return ui_theme::EditorIconRole::EditorLight;
+    case RowKind::PointLight:
+        return ui_theme::EditorIconRole::EditorPointLight;
+    case RowKind::SpotLight:
+        return ui_theme::EditorIconRole::EditorSpotLight;
+    case RowKind::RectangleLight:
+        return ui_theme::EditorIconRole::EditorAreaLight;
+    case RowKind::ReflectionProbe:
+        return ui_theme::EditorIconRole::EditorReflectionProbe;
+    case RowKind::IrradianceVolume:
+        return ui_theme::EditorIconRole::EditorIrradianceVolume;
+    case RowKind::Camera:
+        return ui_theme::EditorIconRole::EditorCamera;
+    case RowKind::Environment:
+        return ui_theme::EditorIconRole::EditorEnvironment;
+    case RowKind::Layer:
+        return ui_theme::EditorIconRole::EditorLayer;
+    case RowKind::SelectionSet:
+        return ui_theme::EditorIconRole::EditorSelectionSet;
+    }
+    return ui_theme::EditorIconRole::EditorObject;
+}
 
 namespace {
 
@@ -82,38 +117,6 @@ constexpr std::array<std::string_view, 3> kTabIds{
         return kind == RowKind::SelectionSet;
     }
     return false;
-}
-
-[[nodiscard]] constexpr auto IconForKind(RowKind kind) noexcept -> ui_theme::EditorIconRole {
-    switch (kind) {
-    case RowKind::SceneRoot:
-        return ui_theme::EditorIconRole::EditorSceneRoot;
-    case RowKind::Collection:
-        return ui_theme::EditorIconRole::EditorCollection;
-    case RowKind::Object:
-        return ui_theme::EditorIconRole::EditorObject;
-    case RowKind::Geometry:
-        return ui_theme::EditorIconRole::EditorGeometry;
-    case RowKind::Prefab:
-        return ui_theme::EditorIconRole::EditorPrefab;
-    case RowKind::Light:
-        return ui_theme::EditorIconRole::EditorLight;
-    case RowKind::PointLight:
-        return ui_theme::EditorIconRole::EditorPointLight;
-    case RowKind::SpotLight:
-        return ui_theme::EditorIconRole::EditorSpotLight;
-    case RowKind::RectangleLight:
-        return ui_theme::EditorIconRole::EditorAreaLight;
-    case RowKind::ReflectionProbe:
-        return ui_theme::EditorIconRole::EditorReflectionProbe;
-    case RowKind::IrradianceVolume:
-        return ui_theme::EditorIconRole::EditorIrradianceVolume;
-    case RowKind::Layer:
-        return ui_theme::EditorIconRole::EditorLayer;
-    case RowKind::SelectionSet:
-        return ui_theme::EditorIconRole::EditorSelectionSet;
-    }
-    return ui_theme::EditorIconRole::EditorObject;
 }
 
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {

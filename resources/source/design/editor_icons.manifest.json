@@ -2216,6 +2216,16 @@
         { "atlas": "duct_editor_icons", "scale": 1 },
         { "atlas": "duct_editor_icons_2x", "scale": 2 }
       ]
+    },
+    {
+      "role": "EditorEnvironment",
+      "displayName": "Editor Environment",
+      "class": "icon",
+      "source": "icons/20/icon-editor-environment-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
     }
   ]
 }

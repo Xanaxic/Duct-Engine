@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_ui_key.h"
+#include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
 #include "engine/ui/ui_theme/ui_theme_tokens.h"
 
 #include <array>
@@ -36,6 +37,8 @@ enum class RowKind : std::uint8_t {
     RectangleLight,
     ReflectionProbe,
     IrradianceVolume,
+    Camera,
+    Environment,
     Layer,
     SelectionSet,
 };
@@ -154,6 +157,7 @@ struct DrawResult {
     std::vector<Intent> intents;
 };
 
+[[nodiscard]] auto IconForKind(RowKind kind) noexcept -> ui_theme::EditorIconRole;
 [[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
 [[nodiscard]] auto ProjectRows(const Model& model) -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)

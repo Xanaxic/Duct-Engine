@@ -127,7 +127,7 @@ auto SceneVisualReview::Create() -> Result<SceneVisualReview> {
         {.key = UiKey{104},
          .label = "Sky and Fog",
          .depth = 3,
-         .kind = hierarchy::RowKind::Object,
+         .kind = hierarchy::RowKind::Environment,
          .locked = true},
         {.key = UiKey{105},
          .label = "Architecture",
@@ -164,7 +164,7 @@ auto SceneVisualReview::Create() -> Result<SceneVisualReview> {
         {.key = UiKey{111},
          .label = "Cinematic Camera",
          .depth = 3,
-         .kind = hierarchy::RowKind::Object},
+         .kind = hierarchy::RowKind::Camera},
         {.key = UiKey{112},
          .label = "Player Start",
          .depth = 2,
@@ -208,10 +208,12 @@ auto SceneVisualReview::InspectorModel() const noexcept -> inspector::Model {
         std::find_if(rows_.begin(), rows_.end(), [](const auto& row) { return row.selected; });
     const std::string_view selectedName =
         selected != rows_.end() ? selected->label : std::string_view{"Review Object"};
+    const auto kind = selected != rows_.end() ? selected->kind : hierarchy::RowKind::Object;
     return {.identity = {.name = selectedName,
-                         .typeLabel = "Static Mesh Actor",
+                         .typeLabel = kind == hierarchy::RowKind::Geometry ? "Static Mesh Actor"
+                                                                           : "Scene Entity",
                          .status = "Review",
-                         .icon = ui_theme::EditorIconRole::EditorGeometry},
+                         .icon = hierarchy::IconForKind(kind)},
             .sections = inspectorSections_,
             .scrollOffset = inspectorScrollOffset_};
 }

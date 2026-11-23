@@ -1,5 +1,5 @@
 #include "editor-app/app/workbench/viewport/editor_viewport_picker.h"
-#include "editor-app/app/product/projection/editor_light_identity.h"
+#include "editor-app/app/product/projection/editor_entity_identity.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
 
 #include "engine/core/error/error_code.h"
@@ -312,11 +312,12 @@ auto ProjectViewportEntityMarkers(
                          .selectable = !locked || !locked->contains(*id)});
     };
     if (iconsVisible) {
-        const auto appendLight = [&]<typename Light>(ui_theme::EditorIconRole role) {
+        const auto appendLight = [&]<typename Light>(hierarchy::RowKind kind) {
+            const auto role = hierarchy::IconForKind(kind);
             world.GetWorld().ForEachEntityWith<const Light, const scene::LocalToWorld>(
                 [&](ecs::EntityHandle entity, const Light& light,
                     const scene::LocalToWorld& transform) {
-                    if (LightIdentityIcon(world.GetWorld(), entity) != role)
+                    if (EntityIdentityKind(world.GetWorld(), entity) != kind)
                         return;
                     bool enabled = true;
                     if constexpr (!std::is_same_v<Light, scene::DirectionalLight>)
@@ -327,11 +328,11 @@ auto ProjectViewportEntityMarkers(
                                                light.color, role, enabled});
                 });
         };
-        using Role = ui_theme::EditorIconRole;
-        appendLight.template operator()<scene::DirectionalLight>(Role::EditorLight);
-        appendLight.template operator()<scene::PointLight>(Role::EditorPointLight);
-        appendLight.template operator()<scene::SpotLight>(Role::EditorSpotLight);
-        appendLight.template operator()<scene::RectangleLight>(Role::EditorAreaLight);
+        using Kind = hierarchy::RowKind;
+        appendLight.template operator()<scene::DirectionalLight>(Kind::Light);
+        appendLight.template operator()<scene::PointLight>(Kind::PointLight);
+        appendLight.template operator()<scene::SpotLight>(Kind::SpotLight);
+        appendLight.template operator()<scene::RectangleLight>(Kind::RectangleLight);
     }
     world.GetWorld().ForEachEntityWith<const scene::ReflectionProbe, const scene::LocalToWorld>(
         [&](ecs::EntityHandle entity, const scene::ReflectionProbe& probe,

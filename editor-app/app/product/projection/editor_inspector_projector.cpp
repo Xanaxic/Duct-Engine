@@ -1,6 +1,6 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/product/editor_lighting_bake.h"
-#include "editor-app/app/product/projection/editor_light_identity.h"
+#include "editor-app/app/product/projection/editor_entity_identity.h"
 
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
@@ -236,13 +236,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
     }
     projection.identityType_ = "Scene Entity";
     projection.identityIcon_ =
-        LightIdentityIcon(input.sceneWorld->GetWorld(), *selected)
-            .value_or(
-                input.sceneWorld->GetWorld().HasComponent<scene::ReflectionProbe>(*selected)
-                    ? ui_theme::EditorIconRole::EditorReflectionProbe
-                : input.sceneWorld->GetWorld().HasComponent<scene::IrradianceVolume>(*selected)
-                    ? ui_theme::EditorIconRole::EditorIrradianceVolume
-                    : ui_theme::EditorIconRole::EditorObject);
+        hierarchy::IconForKind(EntityIdentityKind(input.sceneWorld->GetWorld(), *selected));
     projection.identityStatus_ =
         input.readOnly
             ? "Read only"
