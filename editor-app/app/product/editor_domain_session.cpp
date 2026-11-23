@@ -1,5 +1,6 @@
 #include "editor_domain_session.h"
 #include "editor_lighting_bake.h"
+#include "editor_lightmap_bake.h"
 #include "editor_project_assets.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/rendering/scene_renderer/render_reflection_probes.h"
@@ -463,6 +464,8 @@ void DomainSession::Shutdown() noexcept {
         }
     }
     impl_->lighting.reset();
+    if (impl_->sceneWorld)
+        (void)impl_->sceneWorld->SetLightmaps(nullptr);
     impl_->projectAssets.Close();
     impl_->editContext.sceneWorld = nullptr;
     impl_->frameActive = false;
@@ -1027,9 +1030,12 @@ auto DomainSession::EnsureLighting(app::EngineContext& engine, render_runtime::I
                                            .drawSkybox = fallback->drawSkybox}}
                                      : std::nullopt;
     if (!impl_->lighting) {
+        if (!engine.jobSystem)
+            return Result<void>::Err(ErrorCode::NotInitialized, "Lighting bake requires jobs",
+                                     ErrorSubsystem::Editor);
         impl_->lighting =
             std::make_unique<LightingBake>(*impl_->resources, *impl_->assets, *engine.gpuRuntime,
-                                           renderer, &impl_->documentController);
+                                           renderer, *engine.jobSystem, &impl_->documentController);
         DUCT_TRY(impl_->lighting->InitializeShaders(shaders));
         AdvanceLighting();
     }
@@ -1065,38 +1071,34 @@ auto DomainSession::Lighting() const noexcept -> const LightingBake* {
 auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailability {
     return LightingAvailability(false);
 }
+auto DomainSession::BakeLightmapsAvailability() const -> editor_framework::CommandAvailability {
+    return LightingAvailability(false, true);
+}
 auto DomainSession::PreviewAvailability() const -> editor_framework::CommandAvailability {
     return LightingAvailability(true);
 }
-auto DomainSession::LightingAvailability(bool preview) const
+auto DomainSession::LightingAvailability(bool preview, bool lightmapsOnly) const
     -> editor_framework::CommandAvailability {
-    if (preview && (impl_->playMode != PlayMode::Edit || impl_->pendingPlayMode))
+    if (impl_->playMode != PlayMode::Edit || impl_->pendingPlayMode)
         return {.executable = false, .reason = "Stop Play first"};
-    if (preview && impl_->lighting && impl_->lighting->HasWork())
+    if (impl_->lighting && impl_->lighting->HasWork())
         return {.executable = false, .reason = "Cancel the bake first"};
-    scene::ComputeWorldTransforms(impl_->sceneWorld->GetWorld()).OnUpdate();
-    std::vector<std::string> volumes;
-    auto volumeValidation = Result<void>::Ok();
-    impl_->sceneWorld->GetWorld()
-        .ForEachEntityWith<const scene::IrradianceVolume, const scene::LocalToWorld>(
-            [&](auto entity, const auto& volume, const auto& transform) {
-                volumes.push_back(impl_->sceneWorld->GetName(entity));
-                if (volumeValidation.IsErr())
-                    return;
-                auto grid = scene::ComputeIrradianceGrid(volume, transform);
-                if (grid.IsErr())
-                    volumeValidation = Result<void>::Err(std::move(grid).TakeError());
-                else
-                    volumeValidation = resource::ValidateIrradianceGrid(grid.Unwrap());
-            });
-    if (volumes.size() > render::kIrradianceVolumeSlots)
-        return {.executable = false, .reason = "Too many irradiance volumes (maximum 32)"};
-    if (volumeValidation.IsErr())
-        return {.executable = false, .reason = std::string(volumeValidation.GetError().Message())};
-    if (volumes.empty() &&
-        !impl_->sceneWorld->GetWorld().HasEntitiesWith<const scene::ReflectionProbe>())
-        return {.executable = false, .reason = "No reflection probes in this scene"};
+    if (lightmapsOnly) {
+        const bool receivers = HasStaticLightmapReceivers(*impl_->sceneWorld);
+        return {.executable = receivers,
+                .reason = receivers ? "" : "No static lightmap receivers in this scene"};
+    }
+    const auto& world = impl_->sceneWorld->GetWorld();
+    const bool probes = world.HasEntitiesWith<const scene::IrradianceVolume>() ||
+                        world.HasEntitiesWith<const scene::ReflectionProbe>();
+    const bool lightmaps = !preview && HasStaticLightmapReceivers(*impl_->sceneWorld);
+    if (!probes && !lightmaps)
+        return {.executable = false,
+                .reason = preview ? "No reflection probes in this scene"
+                                  : "No probes or static lightmap receivers in this scene"};
     if (preview)
+        return {.executable = true};
+    if (lightmaps)
         return {.executable = true};
     const auto* document =
         dynamic_cast<const SceneDocument*>(impl_->documentRegistry.GetActiveDocument());
@@ -1114,8 +1116,6 @@ auto DomainSession::LightingAvailability(bool preview) const
                 .reason = receipt.catalogError ? "Scene registration failed"
                                                : "Scene is not registered in this project"};
     }
-    if (impl_->playMode != PlayMode::Edit || impl_->pendingPlayMode)
-        return {.executable = false, .reason = "Stop Play first"};
     return {.executable = true};
 }
 
@@ -1124,23 +1124,13 @@ auto DomainSession::ClearBakedAvailability() const -> editor_framework::CommandA
         return {.executable = false, .reason = "Stop Play first"};
     if (impl_->lighting && impl_->lighting->HasWork())
         return {.executable = false, .reason = "Cancel the bake first"};
-    bool hasBaked = false;
+    bool hasBaked = !impl_->sceneWorld->GetBakedLightmapAssetId().IsNull() ||
+                    impl_->sceneWorld->GetLightmaps() != nullptr ||
+                    (impl_->lighting && impl_->lighting->HasPreview());
     impl_->sceneWorld->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
-        [&](auto entity, const auto& probe) {
-            hasBaked |=
-                !probe.reflection.IsNull() ||
-                (impl_->lighting &&
-                 impl_->lighting->ProbeState(*impl_->sceneWorld->GetSceneId(entity)).validity !=
-                     LightingProbeValidity::NotBaked);
-        });
+        [&](auto, const auto& probe) { hasBaked |= !probe.reflection.IsNull(); });
     impl_->sceneWorld->GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
-        [&](auto entity, const auto& volume) {
-            hasBaked |=
-                !volume.irradiance.IsNull() ||
-                (impl_->lighting &&
-                 impl_->lighting->VolumeState(*impl_->sceneWorld->GetSceneId(entity)).probeCount !=
-                     0);
-        });
+        [&](auto, const auto& volume) { hasBaked |= !volume.irradiance.IsNull(); });
     return {.executable = hasBaked, .reason = hasBaked ? "" : "No baked lighting in this scene"};
 }
 auto DomainSession::ClearBakedLighting() -> Result<void> {

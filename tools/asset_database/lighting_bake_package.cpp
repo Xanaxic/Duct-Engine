@@ -313,7 +313,7 @@ auto PublishLightingBake(
             : gi
                 ? resource::WriteIrradianceVolumeToBytes(resource::IrradianceVolumeResource{volume})
                 : resource::WriteReflectionProbeToBytes(resource::ReflectionProbeResource{*found}));
-        const auto profile = surface ? std::string_view{"duct.surface_lightmap_bake"}
+        const auto profile = surface ? kSurfaceLightmapBakeProfile
                              : gi    ? kIrradianceBakeProfile
                                      : kReflectionBakeProfile;
         const auto format = surface ? "DLM0:" + std::to_string(resource::kLightmapFormatVersion)

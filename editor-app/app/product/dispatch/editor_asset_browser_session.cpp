@@ -730,11 +730,13 @@ auto AssetBrowserSession::Poll(AssetBrowserProductState& state, ProjectAssets& a
         feedbackOperationId_ = completed.operationId;
         feedbackSessionEpoch_ = completed.sessionEpoch;
         feedback_ = assets.Diagnostic();
+        for (const auto& warning : completed.warnings)
+            DUCT_LOG_WARN(log::Category{"AssetBrowser"}, "%s", warning.c_str());
         if (completed.commitState != AssetCommitState::Committed ||
             completed.catalogState == AssetCatalogState::Failed ||
             (assets.Snapshot() && !assets.Snapshot()->catalog.indexDiagnostic.empty())) {
             DUCT_LOG_WARN(log::Category{"AssetBrowser"}, "%s", feedback_.c_str());
-        } else if (!feedback_.empty()) {
+        } else if (completed.warnings.empty() && !feedback_.empty()) {
             DUCT_LOG_INFO(log::Category{"AssetBrowser"}, "%s", feedback_.c_str());
         }
     }

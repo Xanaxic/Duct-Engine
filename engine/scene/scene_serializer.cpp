@@ -6,8 +6,10 @@
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/hierarchy.h"
 #include "engine/scene/components/irradiance_volume.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/scene_id.h"
@@ -842,16 +844,23 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
         createdEntities.push_back(entityRes.Unwrap());
     }
 
-    // Both readers admit older MeshRenderer schemas that omit defaulted fields.
+    // Both readers admit known component schemas that omit defaulted fields.
     // Editing additionally admits the IrradianceVolume schema-1 migration.
     std::uint32_t migratedIrradianceVolumes = 0;
     std::vector<std::vector<UnknownComponentRecord>> pendingUnknowns(entityCount);
     for (const auto& record : parsedRecords) {
         auto entity = createdEntities[static_cast<std::size_t>(record.entityIndex)];
         auto entry = FindComponentPersistence(record.typeHash);
+        const bool localLight = record.typeHash == PointLight::StaticTypeHash() ||
+                                record.typeHash == SpotLight::StaticTypeHash() ||
+                                record.typeHash == RectangleLight::StaticTypeHash();
         const bool meshRenderer = record.typeHash == MeshRenderer::StaticTypeHash();
+        const bool environment = record.typeHash == EnvironmentComponent::StaticTypeHash();
         if (entry.has_value() && (*entry)->persistence == ComponentPersistence::Persistable &&
             (record.schemaVersion == (*entry)->schemaVersion ||
+             (localLight && record.schemaVersion == 1 && (*entry)->schemaVersion == 2) ||
+             (environment && (record.schemaVersion == 1 || record.schemaVersion == 2) &&
+              (*entry)->schemaVersion == 3) ||
              (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&
               (*entry)->schemaVersion == 3))) {
             auto readRes = (*entry)->readPayload(world, entity, *registry_, record.payload);

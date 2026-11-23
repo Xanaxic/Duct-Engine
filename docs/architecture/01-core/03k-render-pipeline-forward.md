@@ -65,6 +65,81 @@ All GLSL/HLSL Forward fragment variants reconstruct positive Z from sampled XY f
 normalScale to XY and normalize. RGBA8 normals retain their XYZ path, including fallback textures.
 Normal decoding does not require a separate binding or bind group.
 
+## Depth and view-normal prepass
+
+Editor scene views (including Play and auxiliary views) and the runtime scene adapter explicitly
+request the prepass. Wireframe, both probe captures, material preview and thumbnails leave it
+disabled. AOOnly can use the prepass and displays the effective occlusion of the shaded material.
+
+Forward declares one per-view transient SceneDepth and, only when requested, SceneViewNormal
+(`R8G8B8A8_UNorm`, color attachment + sampled). The prepass clears depth to 1 and normals to
+zero, stores both, and uses Less with depth writes. It traverses the same opaque and masked draw
+lists, VS modules and model pushes as scene_color. Masked fragments use the same base-color UV,
+implicit LOD, vertex alpha and cutoff; equality with the cutoff survives. SceneViewNormal RGB
+encodes the interpolated inverse-transpose vertex normal as 2×12-bit octahedral coordinates in
+Duct view space (−Z forward, +Y up); A is 255 for geometry and zero for clear. Flip the normal on
+back faces once, after the mirrored winding rule; normal maps do not affect this attachment.
+
+Scene color loads read-only SceneDepth with Equal for opaque/masked geometry. Near the far plane
+it rejects fragments at uncovered pixels using the alpha channel of the integer-pixel read from
+Frame binding 8. Disabled lit views bind an existing 1×1 fallback at binding 8 and clear the coverage
+flag. Transparency still uses Less with read-only depth. Sky,
+probe previews, overlays and exposure retain their existing order. Equal permits multiple
+fragments at the exact same stored depth; no artificial depth bias is used to choose a winner.
+
+`PublishedSceneViewNormal()` is scoped to that view and graph build, like the depth binding.
+Descriptors for physical normal textures are assigned after physicalization per acquired frame
+slot. The prepass uses the same Frame UBO through a b0-only binding, never through a group that
+binds its own output. FrameGraph and the existing transient owner govern transitions, resize
+and abort. D3D12 discards texture and buffer state edits when a recorded command list is not
+submitted. Read normals only with unfiltered integer texel coordinates.
+
+### Ambient occlusion inputs and shading
+
+Environment component schema 3 adds Ambient Occlusion (enabled by default), Radius (0.45 m)
+and Intensity (1.0). Both older component schemas use these defaults without changing exposure
+or baked-lighting inputs. Invalid enabled values are rejected for lit main views that request the
+prepass; probe captures do not consume them.
+
+Frame binding 7 is the screen-space AO texture. When Frame flags W bit 1 is set, opaque and
+masked materials read it at integer pixel coordinates and combine it with material occlusion by
+`min`. Jimenez multi-bounce occlusion affects indirect diffuse; Lagarde specular occlusion affects
+indirect specular. Neither affects direct lighting or emissive. AOOnly displays the combined scalar
+without exposure or tone mapping. Blended materials and views with bit 1 clear retain the previous
+material-only AO behavior.
+
+When a lit scene view requests the prepass and authored AO is enabled with intensity above zero,
+Forward runs three compute passes on the graphics queue between the prepass and scene color:
+
+| Pass | Reads | Transient writes |
+| --- | --- | --- |
+| GTAO depth prefilter | SceneDepth | WorkingDepth, five R32F mips; extent padded to a multiple of 16 and extended by edge replication |
+| GTAO horizons | WorkingDepth, SceneViewNormal | WorkingAOTerm and WorkingEdges, full-resolution R8_UNorm |
+| GTAO denoise | WorkingAOTerm, WorkingEdges, SceneViewNormal, WorkingDepth mip 0 | SceneGTAO, full-resolution R8_UNorm |
+
+The 64-byte push block stores logical and padded extents, near/far planes, radius and intensity,
+signed inverse XY projection coefficients with their offsets, and the perspective flag. Positive
+depth is reconstructed from Standard-Z using the logical projection. Integration keeps Duct
+view-space normals and positions (−Z forward, +Y up); only the screen sampling step negates Y.
+The horizon pass uses three slices, three steps on each side, and thin-occluder falloff. A
+two-channel interleaved gradient noise with per-pixel PCG phase jitter drives slice rotation and
+step placement. It uses full pixel coordinates and a fixed-point phase, with no tiled pattern
+or temporal state. Slice angles are uniform in the plane perpendicular to the view direction.
+Horizon lookups skip off-screen samples; the four depth lookups for edge packing
+still clamp to the viewport. One edge-aware denoise pass applies the output power and intensity.
+Uncovered texels are white, including alpha-tested holes without other geometry behind them.
+
+FrameGraph owns all four textures and their barriers, including depth attachment → compute SRV →
+read-only depth attachment and color writes to view normals becoming visible to both consumers.
+Physicalization updates the three compute bind groups in the acquired view/frame slot; scene color
+reads SceneGTAO at Frame binding 7. The original transparent, exposure, overlay and tonemap order
+is unchanged. Disabled views, wireframe, previews and probe captures allocate no AO textures and
+record no AO compute. Lit views without GTAO bind the shared 1×1 PBR white texture and clear bit 1.
+
+The full Forward variant uses 27 fragment sampled images and 27 samplers; the shared D3D12 root
+tables keep it at 25 DWORD. Local reflection admission checks the descriptor counts of the selected
+fragment layout, including arrays and shadow bindings.
+
 ## Local direct lights
 
 Forward filters each world's immutable Point and Spot records against the current view's frustum.
@@ -79,6 +154,36 @@ Perspective slices are logarithmic; orthographic slices are linear and support s
 The fragment paths reuse Forward's direct-light BRDF, with local-light range and cone attenuation.
 Directional shadows attenuate only the directional contribution. Capture excludes local direct
 lights rather than baking them into indirect light.
+
+Point, Spot and Rectangle lights persist a default-off `baked` property. Both scene
+readers accept their schema-1 records as schema-2 lights with the default value.
+The clustered light record uses word 13 bit 31 for this property; the lower
+31 bits remain the light kind. The flag does not change light culling.
+
+## Directional surface lightmaps
+
+Lightmapped Forward profiles still bind one linear RGBA16F texture at Frame
+binding 6. The upper half stores irradiance RGB and validity A; the lower half
+stores a directional vector whose length (clamped to one) is its strength.
+Surface UV transforms address a logical half-page. A valid front-face texel
+replaces indirect diffuse and suppresses realtime direct contributions from
+local lights marked baked. Invalid or unmatched texels and backfaces use the
+regular lighting path. A zero direction vector, or equal geometric and shading
+normals, gives unit directional gain.
+
+The editor bakes visible static opaque receivers even without probes. When a
+request also contains probes, their capture/filter work completes before
+surface tracing begins. The ray bake uses the frozen CPU BVH, linear material
+means, lights and sky. Receivers use up to 1024² texels in a 2048² logical
+half-page. The bake skips zero-area UV triangles but rejects out-of-range
+UVs and opaque receivers without any bakeable coverage. It streams each
+receiver's rows into one reused work buffer, checked against the device's
+storage binding range. Trace submissions use up to 64×64 texel tiles;
+GPU timestamps govern pair counts and group full-pair tiles within a
+3.8 ms estimated budget. Trace is followed by à-trous steps 1/2/4,
+direction encoding and two-page packing. The atlas is published atomically
+after all receiver readbacks, only if the independent surface input identity
+still matches. An input edit unbinds the old atlas before view extraction.
 
 ## Indirect lighting query and views
 
@@ -98,7 +203,23 @@ Normal applies `ambient * AO + direct + emissive`; Off/Only isolate indirect/dir
 retaining emissive and the independently rendered sky. AOOnly writes the material AO factor,
 then bypasses exposure and ACES in the per-view PostChain display pass: AO=1 is white.
 IndirectOff and IndirectOnly retain the normal display transform. Tonemap parameters contain
-float exposure and uint applyDisplayTransform (8 bytes); Normal defaults to the existing transform.
+float exposure and uint applyDisplayTransform (8 bytes) for Manual. The active scene Environment
+supplies exp2(Compensation EV − Manual EV); without an active Environment the multiplier is 1.
+
+Auto meters the linear HDR scene after transparent draws and before any scene-color editor
+overlay. Clear, Histogram, and Reduce run on the graphics queue; Auto Tonemap reads the same-frame
+result after the overlay using a fragment read-only structured buffer. Its 4-byte push constant
+only selects the display transform. The 256 weighted log-luminance buckets use fractional
+percentile boundaries and preserve actual min/max luminance in each bucket. Reduce adapts base EV
+using raw wall-clock frame delta (clamped to 0.1 s); compensation is applied after adaptation.
+
+Each output owns one persistent 4,108-byte buffer; descriptor inputs are per acquired frame slot.
+The graph returns the buffer to ShaderRead, and only submission commits history and consumes
+reset. A document, attached world or camera identity change, entering Auto, or an explicit cut
+resets adaptation; ordinary movement, resize and output format changes do not. Probe visualization
+freezes committed exposure, or displays at 1× if history needs initialization or reset. AOOnly,
+probe capture and asset thumbnails do not meter or advance that history. Exposure edits do not
+invalidate baked lighting.
 All eight forward profiles share the fixed Frame atlas bindings below; no local-reflection
 selection is performed without Ready reflection candidates. `standard_pbr` and
 `shadowed` compile the Normal expression without diagnostic branches. The fragment variants
@@ -132,10 +253,24 @@ retirement. HdrCubeCapture performs six real Forward HDR views/readbacks; render
 PrepareCubePrefilter + parallel face filtering. The generic filter has no probe identity;
 editor-app LightingBake attaches the real probe/source metadata and owns frozen
 inputs, whole-stage previews, cancellation and publication through ProjectAssets/WriteSession.
-The published lightmap set owns the atlas and its receiver mesh artifacts.
+`Scene → Lighting → Bake` schedules stale Irradiance, Reflection and Surface Lightmap stages
+independently; a new GI result invalidates reflection capture. A registered Scene publishes
+the probe stages that ran, then bakes and immediately attaches the surface atlas in memory.
+It publishes the atlas as `.ductlightmap` and associates its scene-level AssetId in one undoable
+edit after catalog adoption. Save persists that reference; baking does not rewrite the scene.
+Unregistered scenes keep an in-memory atlas only. A fresh
+probe result is preserved when only a local light changed. `Bake Lightmaps Only` bypasses
+both probe stages; `Rebuild All` starts all present stages from scratch. In-flight commands
+cannot replace the active request.
+The editor holds immutable mesh, material, texture and sky inputs while a job packs the
+lightmap scene. The published lightmap set owns the atlas and its receiver mesh artifacts.
 An active Play world keeps its cloned set alive when the author world replaces or detaches it;
-the resources are released when the last owner drops that set.
-
+the resources are released when the last owner drops that set. A mesh artifact replacement
+invalidates the author bake. GPU progress counts retired nonempty tile/sample batches and the
+five postprocessing steps per receiver. Opening a scene mounts its published atlas without GPU
+baking when the recipe revision and receiver mesh artifacts match. A stale or unavailable atlas
+leaves the scene unbound. The standalone runtime mounts the same format from its configured
+dev manifest without running the baker.
 The independent recipe is `.ductbake`; its Asset Browser type is **Baked Reflection**, grouped
 under its source Scene and labeled with the probe name. The component remains **Reflection Probe**.
 Display grouping does not change resource identity or DRFL storage. `.ductenv` remains the global
@@ -159,9 +294,10 @@ profile; the Application creation Library need not outlive Create. Once local ge
 its packages, the snapshot is released; Shutdown also releases unused creation input.
 Lit views with Ready probes lazily use the `local_reflections` shader/layout profile (plus
 shadowed/indirect_debug combinations). The original Environment group gains eight individually
-named cube bindings 5–12; binding 0 extends the existing UBO to 400 bytes. Frame remains 192 bytes,
-model push remains 64 bytes, and no bind group is added. With GI atlases and probe data, the shadowed
-local profile requires 24 fragment samplers/images. Root-signature admission retains the RHI's 64-DWORD limit. Actual Vulkan limits and D3D12 binding tier populate the
+named cube bindings 5–12; binding 0 extends the existing UBO to 400 bytes. Frame is 256 bytes,
+including the 64-byte clustered suffix; model push remains 64 bytes, and no bind group is added.
+The shadowed local profile requires 26 fragment samplers/images, or 27 with a Lightmap.
+Root-signature admission retains the RHI's 64-DWORD limit. Actual Vulkan limits and D3D12 binding tier populate the
 RHI limits; profile admission runs only when local reflections are enabled. No-probe/NotBaked Lit
 views use the global-lighting variants. Wireframe uses a Frame[0]-only layout and bind group and
 does not prepare environment or atlas textures.
@@ -254,7 +390,7 @@ existing semantics. No by-source diagnostic menu is added.
 | `forward_render_pipeline_internal.h/.cpp` | Runtime-only assembly service, concrete `render_pipeline_forward::PipelineInstance`, Begin/Prepare/Build/End composition, transient pool ownership, `PostChain` ownership, and validation of device support/resources. `BuildGraph` is the only Forward composition entry. |
 | `forward_pipeline_frame_state.h/.cpp` | Explicit Forward frame state machine: Ready -> FrameBegun -> Extracted -> GraphBuilt -> Ready/ShutDown. Sub-owners keep only their own resource state. |
 | `forward_material_support.h/.cpp` | Forward StandardPBR support policy: schema plus supported model, alpha mode, and single-/double-sided. Called before GPU cache lookup on the prepare path. |
-| `forward_material_bindings.h/.cpp` | Unique owner of shared frame and material bind-group layouts, the 192-byte frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
+| `forward_material_bindings.h/.cpp` | Unique owner of shared frame and material bind-group layouts, the frame UBO, and StandardPBR texture/material resolve used by geometry prepare. Geometry and sky borrow layouts/values only. |
 | `forward_frame_uniforms.h/.cpp` | `FrameUniforms` GPU ABI (192-byte base with a 64-byte clustered suffix) and `BuildFrameUniforms`. |
 | `forward_geometry_pass.h/.cpp` | Indexed geometry: draw lists, shared DrawIndexed recording, Lit opaque/alpha-test/transparent PSOs and optional Wireframe PSO/layout, and prepared geometry records consumed by the object mask. Does not own camera, world, output, or tonemap. |
 | `indexed_object_mask_pass.h/.cpp` | Geometry-owned ObjectMask: draws selected Opaque StaticMesh into this-graph D32 selection depth and UNORM class. Empty request or no supported objects declare no GPU work. Overlay composite consumes the typed bindings. |
@@ -414,8 +550,9 @@ CPU work, stale checks, preview replacement and final asset transactions belong 
 
 ### Irradiance volume consumption and capture
 
-All eight standard/shadowed/local-reflection/indirect-debug packages use the same GI source.
-Frame binding 0 remains the 192-byte Frame UBO; binding 1 is IrradianceVolumeUniforms (48 bytes),
+All standard/shadowed/local-reflection/indirect-debug scene variants use the same GI source.
+Frame binding 0 is the 256-byte Frame UBO; binding 1 holds the region count and the 112-byte records
+of `IrradianceSetUniforms` (3,648 bytes total),
 bindings 2/3 are the RGBA16F energy and RG16F geometric atlases, and binding 4 is RGBA16F probe data
 (relocation xyz in meters, validity w). Energy alpha remains 1. Zero grid counts disable
 sampling. With no volume, RenderResidency supplies 1×1 inert atlases through its existing explicit
@@ -427,23 +564,29 @@ an active camera, retain the complete forward Frame ABI.
 RenderSceneSource resolves the authored volume reference using the same loaded-resource policy
 as other optional loaded resources. Registered results that failed loading, including DIRV v1/v2,
 contribute no GI and appear as Not baked; the resource-loading owner retains the diagnostic.
-Unregistered or wrong-type references remain errors. A valid single author volume prefers the
-editor's complete offered snapshot before resolving its published reference. Out-of-date data
-continues to display until replaced, following the reflection bake owner. Invalid author grids
-or multiple volumes contribute no GI. Published atlas bounds/grid belong to that baked snapshot.
-Editor Scene views and Play worlds pass through this shared source. SceneRenderPathAdapter also
-uses it; the runtime executable still does not open an author Scene at launch, so this batch does
-not add a separate startup Scene loader for either reflection or GI assets.
+Unregistered or wrong-type references remain errors. The editor bake owner offers one complete
+snapshot only while its author identities match the current scene. A stale snapshot for the same
+authors can remain visible until replaced. Without an offered snapshot, the source joins loaded
+published references with the authored regions. Invalid author grids are skipped. Published
+atlas bounds and grid belong to the baked snapshot. Editor Scene views, Play worlds, and the
+standalone runtime consume GI through this same source.
 
-Volume membership tests `p + finalNormal * SurfaceBias`, with the same normal bias constant used
-by sampling. The final TBN normal includes the double-sided backface flip. Capture and main
-viewport share this test; no boundary epsilon or author-volume expansion is applied.
+Volume membership uses the unbiased receiver position `p` with a floating-point boundary tolerance.
+After selecting a volume, the query position is `q = p + Ng * min(0.02 * h, 0.02 m)`, where `Ng`
+is the geometric normal and `h` is the shortest cell spacing. View bias is zero.
 
-The grid is cell-centered, including axes with a single probe. Sampling clamps unrelocated grid
-coordinates, then uses each neighbor's relocated position for wrapped normal weighting and biased
-distance visibility. Chebyshev is cubed with a 0.05 floor; weights are clamped to 1e-6, crushed
-below 0.2, then multiplied by trilinear weights. Probe data uses an exact texel fetch, not filtered
-validity. Invalid neighbors are skipped; no surviving weight gives black, without a sky fallback.
+The grid is cell-centered, including axes with a single probe. Each query clamps its grid
+coordinates, fetches validity exactly, and rejects invalid probes or relocated probes behind the
+geometric normal at `p`. The surviving probes use squared wrapped cosine and cubed distance
+visibility from `q`, crushed below 0.2 without a visibility floor. Both diffuse and sky visibility
+divide by the larger of the accumulated visibility weight and 0.2 times the accumulated geometric
+weight, after applying trilinear factors. Only absent geometric support triggers one unbiased
+retry at `p`. Zero visibility returns zero rather than falling back to global lighting.
+
+Each placement group captures twice; the first capture proposes a quantized offset, the second
+classifies that final position without moving it. Probes inside closed solid geometry or with a
+solid-angle-weighted backface fraction of at least 9/16 are invalid. The bake skips invalid core
+probes for transport and preserves their invalid metadata in the exported atlas.
 
 The sky grid extends the authored cell-centered grid by one sample on every side. Its interior
 samples share irradiance relocation and validity; boundary samples do not contribute to E or the
@@ -458,8 +601,8 @@ atlas layouts; exact probe-data fetches use the geometry layout.
 This geometric factor attenuates only global prefiltered sky radiance, including its residual
 weight at local-reflection boundaries. Local cubes are not occluded a second time. No volume and
 outside-volume queries retain the global environment contract. Separate prefiltering of radiance
-and visibility is a low-frequency approximation, not per-pixel ray visibility. Three textures and
-the 24-image / 63-DWORD local-shadowed profile are unchanged.
+and visibility is a low-frequency approximation, not per-pixel ray visibility. GI still uses three
+atlas textures.
 
 GI capture uses the standard/shadowed shaders with cull-none pipeline states. Frame flags.z alone
 controls indirect-specular suppression and signed radial alpha; neither depends on the debug

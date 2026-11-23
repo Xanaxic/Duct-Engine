@@ -3,6 +3,7 @@
 #include "engine/rendering/d3d12/d3d12_pipeline.h"
 #include "engine/rendering/d3d12/d3d12_root_signature.h"
 #include "engine/rendering/d3d12/d3d12_shader.h"
+#include "engine/rendering/shader_system/shader_library.h"
 
 #include <gtest/gtest.h>
 
@@ -645,6 +646,117 @@ TEST(D3D12RootSignature, GroupsMixedComputeViewsAndKeepsSamplerSeparate) {
     auto plan = BuildRootSignaturePlan({.bindGroupLayouts = std::span{&layout, 1}});
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
     EXPECT_EQ(plan.Unwrap().rootDwordCost, 2U);
+}
+
+TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
+    namespace shader = duct::shader;
+    const auto library = shader::Library::LoadFromPackageRoot(DUCT_TEST_SHADER_PACKAGES);
+    ASSERT_TRUE(library.IsOk()) << library.GetError().Message();
+    constexpr std::array<std::string_view, 4> names{"Frame", "Material", "Environment", "Shadow"};
+    const auto baseline = library.Unwrap().FindVariantStage(
+        {.shader = {"scene_renderer.forward"}, .variant = "standard_pbr", .entryPoint = {"main"}},
+        shader::Stage::Vertex, duct::rhi::Backend::D3D12);
+    ASSERT_TRUE(baseline.IsOk()) << baseline.GetError().Message();
+    const auto& vertexPush = baseline.Unwrap().reflection.pushConstants.front();
+    const std::array pushes{
+        PushConstantRange{
+            .stages = vertexPush.stages, .offset = vertexPush.offset, .size = vertexPush.size},
+        PushConstantRange{.stages = ShaderStageMask::Fragment, .offset = 64, .size = 48},
+    };
+    std::size_t checked = 0;
+    bool foundWorst = false;
+    for (const auto& pkg : library.Unwrap().Packages()) {
+        if (pkg.id.value != "scene_renderer.forward" || pkg.stage != shader::Stage::Fragment ||
+            pkg.bytecode.format != ShaderBytecodeFormat::Dxil)
+            continue;
+        SCOPED_TRACE(pkg.variant);
+        ++checked;
+        std::array<std::vector<BindGroupLayoutEntry>, names.size()> entries;
+        for (const auto& res : pkg.reflection.resources) {
+            const auto it = std::ranges::find(names, res.group.value);
+            ASSERT_NE(it, names.end());
+            entries[it - names.begin()].push_back(
+                {.binding = res.slot, .type = res.type, .stages = res.stages, .count = res.count});
+        }
+        std::vector<BindGroupLayoutDesc> groups;
+        for (const auto& group : entries) {
+            if (!group.empty())
+                groups.push_back({.bindings = group});
+        }
+        const auto plan = BuildRootSignaturePlan(
+            {.bindGroupLayouts = groups, .pushConstantRanges = std::span{pushes}.first(1)});
+        ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+        EXPECT_LE(plan.Unwrap().rootDwordCost, 48U);
+        EXPECT_EQ(std::ranges::count_if(entries[0],
+                                        [](const auto& entry) {
+                                            return entry.binding == 7 &&
+                                                   entry.type ==
+                                                       BindingType::CombinedImageSampler &&
+                                                   entry.stages == ShaderStageMask::Fragment;
+                                        }),
+                  1);
+        if (pkg.variant != "shadowed_local_reflections_lightmapped")
+            continue;
+        foundWorst = true;
+        EXPECT_EQ(plan.Unwrap().rootDwordCost, 25U);
+        std::array<std::size_t, 4> costs{};
+        for (const auto& table : plan.Unwrap().tables)
+            ++costs[table.groupIndex];
+        EXPECT_EQ(costs, (std::array<std::size_t, 4>{3, 2, 2, 2}));
+        ASSERT_EQ(std::ranges::count_if(entries[0],
+                                        [](const auto& entry) {
+                                            return entry.binding == 8 &&
+                                                   entry.type == BindingType::CombinedImageSampler;
+                                        }),
+                  1);
+        std::uint32_t combined = 0;
+        for (const auto& group : entries)
+            for (const auto& entry : group)
+                if (entry.type == BindingType::CombinedImageSampler &&
+                    HasAnyFlag(entry.stages, ShaderStageMask::Fragment))
+                    combined += entry.count;
+        EXPECT_EQ(combined, 27U);
+        entries[3].push_back({.binding = 5,
+                              .type = BindingType::CombinedImageSampler,
+                              .stages = ShaderStageMask::Fragment});
+        for (std::size_t i = 0; i < groups.size(); ++i)
+            groups[i].bindings = entries[i];
+        const auto expanded = BuildRootSignaturePlan(
+            {.bindGroupLayouts = groups, .pushConstantRanges = std::span{pushes}.first(1)});
+        ASSERT_TRUE(expanded.IsOk()) << expanded.GetError().Message();
+        EXPECT_EQ(expanded.Unwrap().rootDwordCost, 25U);
+        const auto frameUbo = std::ranges::find(entries[0], 0U, &BindGroupLayoutEntry::binding);
+        ASSERT_NE(frameUbo, entries[0].end());
+        groups[0].bindings = std::span{&*frameUbo, 1};
+        for (const auto& [variant, shadowed] : {std::pair{"opaque", false},
+                                                {"masked", false},
+                                                {"shadowed_opaque", true},
+                                                {"shadowed_masked", true}}) {
+            const auto fragment = library.Unwrap().FindVariantStage(
+                {.shader = {"scene_renderer.depth_normal"},
+                 .variant = variant,
+                 .entryPoint = {"main"}},
+                shader::Stage::Fragment, duct::rhi::Backend::D3D12);
+            ASSERT_TRUE(fragment.IsOk()) << variant << ": " << fragment.GetError().Message();
+            const auto& ranges = fragment.Unwrap().reflection.pushConstants;
+            ASSERT_EQ(ranges.size(), 1U) << variant;
+            const std::array actualPushes{pushes.front(),
+                                          PushConstantRange{.stages = ranges[0].stages,
+                                                            .offset = ranges[0].offset,
+                                                            .size = ranges[0].size}};
+            const auto prepass = BuildRootSignaturePlan(
+                {.bindGroupLayouts = std::span{groups}.first(shadowed ? 4 : 3),
+                 .pushConstantRanges = actualPushes});
+            ASSERT_TRUE(prepass.IsOk()) << prepass.GetError().Message();
+            EXPECT_EQ(actualPushes[1].offset, 64U) << variant;
+            EXPECT_EQ(actualPushes[1].size, 48U) << variant;
+            EXPECT_LE(prepass.Unwrap().rootDwordCost, 37U) << variant;
+            if (shadowed)
+                EXPECT_EQ(prepass.Unwrap().rootDwordCost, 35U) << variant;
+        }
+    }
+    EXPECT_GT(checked, 1U);
+    EXPECT_TRUE(foundWorst);
 }
 
 TEST(D3D12RootSignature, PlansEmptyRootSignature) {

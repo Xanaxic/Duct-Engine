@@ -3,6 +3,8 @@
 #include "engine/rendering/render_assets/environment/irradiance_probe_relocation.h"
 #include <gtest/gtest.h>
 
+#include <limits>
+
 using namespace duct;
 
 TEST(IrradianceProbeRelocation, BackfacingProbeEscapesTowardTheNearestBackHit) {
@@ -10,6 +12,29 @@ TEST(IrradianceProbeRelocation, BackfacingProbeEscapesTowardTheNearestBackHit) {
         {.backfaceFraction = 1, .nearestBack = .1F, .backDirection = {1, 0, 0}}, {2, 4, 6}, {},
         true);
     EXPECT_NEAR(moved.x, .35F, 1e-6F);
+    EXPECT_FLOAT_EQ(moved.y, 0);
+    EXPECT_FLOAT_EQ(moved.z, 0);
+}
+
+TEST(IrradianceProbeRelocation, BackfaceThresholdEscapesButHalfSphereStaysInAir) {
+    render_assets::IrradianceProbeStatistics statistics{
+        .backfaceFraction = .5F, .nearestBack = .1F, .backDirection = {1, 0, 0}};
+    EXPECT_FLOAT_EQ(render_assets::RelocateIrradianceProbe(statistics, {2, 4, 6}, {}, false).x, 0);
+    statistics.backfaceFraction = .5625F;
+    EXPECT_NEAR(render_assets::RelocateIrradianceProbe(statistics, {2, 4, 6}, {}, false).x, .35F,
+                1e-6F);
+}
+
+TEST(IrradianceProbeRelocation, MissingBackHitDoesNotMoveTheProbe) {
+    const auto moved =
+        render_assets::RelocateIrradianceProbe({.backfaceFraction = .5625F,
+                                                .nearestFront = .01F,
+                                                .nearestBack = std::numeric_limits<float>::max(),
+                                                .farthestFront = .2F,
+                                                .frontDirection = {-1, 0, 0},
+                                                .farthestFrontDirection = {1, 0, 0}},
+                                               {1, 1, 1}, {.2F, 0, 0}, false);
+    EXPECT_FLOAT_EQ(moved.x, .2F);
     EXPECT_FLOAT_EQ(moved.y, 0);
     EXPECT_FLOAT_EQ(moved.z, 0);
 }

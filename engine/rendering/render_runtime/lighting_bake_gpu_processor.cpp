@@ -641,7 +641,7 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
             .validationComponents = relocation ? 1U : (reflection ? 2U : 0U),
             .probeOffset = request.offset,
             .probeFlags = (relocation ? DUCT_BAKE_PROBE_COLLECT_FARTHEST : 0U) |
-                          (request.insideSolid ? DUCT_BAKE_PROBE_INSIDE_SOLID : 0U)};
+                          (request.invalidProbe ? DUCT_BAKE_PROBE_INVALID : 0U)};
         DUCT_TRY(b.BeginPass(
             prefix + std::to_string(request.probe) + "/" +
                 std::to_string(static_cast<std::uint32_t>(kernel)),

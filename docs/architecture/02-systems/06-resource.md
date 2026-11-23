@@ -168,8 +168,8 @@ sidecar、`.duct/artifacts/<ArtifactId>/lightmap.ductlightmap` 和 `.duct/assets
 同一个写事务，可与探针产物同批发布。挂载以 `/@lightmap-atlas/<ArtifactId>` 复用 Atlas，
 仅接受当前仍为 Static 且 mesh/ArtifactId 一致的接收者，并保活其精确 mesh artifact。
 最后一个挂载对象（包括 World 克隆共享的对象）释放引用；须在 Registry owner 线程释放，
-并且早于 Registry 销毁。读场景和挂载是分开的；编辑器重开、持久化烘焙与
-runtime-app 的自动接入尚未启用。
+并且早于 Registry 销毁。编辑器文档持有已加载的 DLM0，核对 recipe 修订后才能沿用挂载；
+独立 Runtime 通过 dev manifest 解析相同资源并由场景持有加载引用。
 
 当前 `.ductmesh`、`.ductmat`、`.ducttex`、`.ductenv`、`.ductreflection`、`.ductirradiance`、`.ductlightmap` 是已实现的资源格式；
 `.ductmesh` 当前 runtime 格式是 DMSH v3 / mesh schema 3，承载 `MeshSchemaVersion::Current` 的 versioned

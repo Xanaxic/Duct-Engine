@@ -460,40 +460,33 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
                                      return CanFrameScene(true).executable ? FrameScene(true)
                                                                            : Result<void>::Ok();
                                  })));
-    DUCT_TRY(registerCommand(
-        {.stableName = "duct.command.scene.lighting.bake", .displayName = "Bake"},
-        std::make_unique<LambdaCommandHandler>(
-            *this,
-            [this](const editor_framework::CommandInvokeContext&) {
-                return Result<CommandAvailability>::Ok(
-                    desc_.lighting
-                        ? desc_.lighting->BakeAvailability()
-                        : CommandAvailability{.executable = false,
-                                              .reason = "No reflection probes in this scene"});
-            },
-            [this](editor_framework::CommandInvokeContext&) {
-                if (desc_.lighting && desc_.lighting->Lighting())
-                    desc_.lighting->Lighting()->Bake();
-                return Result<void>::Ok();
-            },
-            false)));
-    DUCT_TRY(registerCommand(
-        {.stableName = "duct.command.scene.lighting.preview", .displayName = "Preview"},
-        std::make_unique<LambdaCommandHandler>(
-            *this,
-            [this](const editor_framework::CommandInvokeContext&) {
-                return Result<CommandAvailability>::Ok(
-                    desc_.lighting
-                        ? desc_.lighting->PreviewAvailability()
-                        : CommandAvailability{.executable = false,
-                                              .reason = "No reflection probes in this scene"});
-            },
-            [this](editor_framework::CommandInvokeContext&) {
-                if (desc_.lighting && desc_.lighting->Lighting())
-                    desc_.lighting->Lighting()->Preview();
-                return Result<void>::Ok();
-            },
-            false)));
+    const auto registerLighting = [&](std::string_view name, std::string_view label,
+                                      auto availability, auto action) {
+        return registerCommand(
+            {.stableName = name, .displayName = label},
+            std::make_unique<LambdaCommandHandler>(
+                *this,
+                [this, availability](const editor_framework::CommandInvokeContext&) {
+                    return Result<CommandAvailability>::Ok(
+                        desc_.lighting ? (desc_.lighting->*availability)()
+                                       : CommandAvailability{.reason = "No active scene"});
+                },
+                [this, action](editor_framework::CommandInvokeContext&) {
+                    if (desc_.lighting && desc_.lighting->Lighting())
+                        (desc_.lighting->Lighting()->*action)();
+                    return Result<void>::Ok();
+                },
+                false));
+    };
+    DUCT_TRY(registerLighting("duct.command.scene.lighting.bake", "Bake",
+                              &DomainSession::BakeAvailability, &LightingBake::Bake));
+    DUCT_TRY(registerLighting("duct.command.scene.lighting.bake_lightmaps", "Bake Lightmaps Only",
+                              &DomainSession::BakeLightmapsAvailability,
+                              &LightingBake::BakeLightmapsOnly));
+    DUCT_TRY(registerLighting("duct.command.scene.lighting.rebuild_all", "Rebuild All",
+                              &DomainSession::BakeAvailability, &LightingBake::RebuildAll));
+    DUCT_TRY(registerLighting("duct.command.scene.lighting.preview", "Preview",
+                              &DomainSession::PreviewAvailability, &LightingBake::Preview));
     DUCT_TRY(registerCommand(
         {.stableName = "duct.command.scene.lighting.cancel", .displayName = "Cancel Bake"},
         std::make_unique<LambdaCommandHandler>(

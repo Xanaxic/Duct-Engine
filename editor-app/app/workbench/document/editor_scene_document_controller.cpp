@@ -266,6 +266,7 @@ auto SceneDocumentController::OpenScene(const std::optional<std::filesystem::pat
 
     // The SceneWorld wrapper survives the ECS replacement; its in-memory lightmap does not.
     DUCT_TRY(desc_.sceneWorld->SetLightmaps(nullptr));
+    desc_.sceneWorld->SetBakedLightmapAssetId(loadedSceneWorld.GetBakedLightmapAssetId());
     // Publish the new borrowed document and its generation at the replacement commit, not when
     // the asynchronous Open dialog starts. Cancelled/failed loads keep the prior generation.
     desc_.sceneEdit->SetActiveDocument(desc_.documents->GetActiveDocument());

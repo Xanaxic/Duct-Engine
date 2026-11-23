@@ -1,0 +1,17 @@
+#include "material_uniforms.glsli"
+
+layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
+
+vec2 MaterialUv(vec2 uv0, vec2 uv1, int slot) {
+    vec3 uv = vec3(material.textureUvRows[slot * 2].w > 0.5 ? uv1 : uv0, 1.0);
+    return vec2(dot(material.textureUvRows[slot * 2].xyz, uv),
+                dot(material.textureUvRows[slot * 2 + 1].xyz, uv));
+}
+
+float MaterialBaseAlpha(float textureAlpha, float vertexAlpha) {
+    return textureAlpha * material.baseColorFactor.a * vertexAlpha;
+}
+
+bool MaterialAlphaRejected(float alpha) {
+    return abs(material.alphaParams.y - 1.0) < 0.5 && alpha < material.alphaParams.x;
+}

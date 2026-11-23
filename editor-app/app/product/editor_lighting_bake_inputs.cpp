@@ -43,26 +43,16 @@ struct FrozenResources {
     Handles<resource::EnvironmentResource> environments{};
 
     template <typename T>
-    auto Hold(const resource::Ref<T>& ref, Handles<T>& handles, bool manifestMesh = false)
-        -> Result<void> {
+    auto Hold(const resource::Ref<T>& ref, Handles<T>& handles) -> Result<void> {
         if (ref.IsNull())
             return Result<void>::Ok();
         if (auto found = handles.find(ref.assetId); found != handles.end()) {
             ref.CacheHandle(found->second);
             return Result<void>::Ok();
         }
-        const auto load = [&] {
-            if constexpr (std::is_same_v<T, resource::MeshResource>) {
-                if (manifestMesh) {
-                    const auto artifact = assets.GetRegisteredArtifact(ref.assetId);
-                    if (artifact.IsOk() && !artifact.Unwrap().IsNull())
-                        return resource::LoadMeshArtifact(ref.assetId, assets, resources);
-                }
-            }
-            return resource::LoadResourceNow<T>(resources, assets,
-                                                resource::LoadRequest::For<T>(ref.assetId));
-        };
-        DUCT_TRY_ASSIGN(auto handle, load());
+        DUCT_TRY_ASSIGN(auto handle,
+                        resource::LoadResourceNow<T>(resources, assets,
+                                                     resource::LoadRequest::For<T>(ref.assetId)));
         lease.Hold(ref.assetId, handle);
         handles.emplace(ref.assetId, handle);
         dependencies.push_back(ref.assetId);
@@ -106,6 +96,17 @@ struct InputBytes {
         const auto path = assets.GetPath(id);
         Text(path.IsOk() ? path.Unwrap() : std::string_view{});
     }
+    void Artifact(core::AssetId id, const resource::AssetRegistry& assets) {
+        Asset(id, assets);
+        const auto artifact = assets.GetRegisteredArtifact(id);
+        if (artifact.IsOk()) {
+            Number(artifact.Unwrap().hi);
+            Number(artifact.Unwrap().lo);
+        } else {
+            Number(0);
+            Number(0);
+        }
+    }
     void Transform(const scene::LocalToWorld& transform) {
         for (const auto& row : transform.matrix.m)
             for (float value : row)
@@ -127,19 +128,30 @@ auto CaptureLightingBakeInputs(
     auto& world = author.GetWorld();
     scene::ComputeWorldTransforms(world).OnUpdate();
     // Entity order in an ECS is not persistent identity. Sort physical records by SceneEntityId.
-    std::map<std::pair<std::uint64_t, std::uint64_t>, InputBytes> giRecords, reflectionRecords;
+    std::map<std::pair<std::uint64_t, std::uint64_t>, InputBytes> giRecords, reflectionRecords,
+        lightmapRecords;
     bool activeEnvironment = false;
     world.ForEachEntityWith<const scene::SceneId, const scene::LocalToWorld>(
         [&](auto entity, const auto& identity, const auto& transform) {
-            InputBytes gi, reflection;
+            InputBytes gi, reflection, lightmap;
             if (const auto* mesh = world.TryGetComponent<scene::MeshRenderer>(entity);
                 mesh && mesh->visible) {
                 gi.Text("mesh");
                 gi.Transform(transform);
                 gi.Asset(mesh->meshRef.assetId, assets);
                 gi.Number(mesh->materials.size());
+                const bool receiver =
+                    mesh->mobility == scene::MeshMobility::Static && !mesh->meshRef.IsNull();
+                if (receiver) {
+                    lightmap.Text("static mesh");
+                    lightmap.Transform(transform);
+                    lightmap.Artifact(mesh->meshRef.assetId, assets);
+                    lightmap.Number(mesh->materials.size());
+                }
                 for (const auto& ref : mesh->materials) {
                     gi.Asset(ref.assetId, assets);
+                    if (receiver)
+                        lightmap.Artifact(ref.assetId, assets);
                     const auto path = assets.GetPath(ref.assetId);
                     if (path.IsErr())
                         continue;
@@ -148,9 +160,22 @@ auto CaptureLightingBakeInputs(
                     if (handle.IsErr())
                         continue;
                     const auto material = resources.Get(handle.Unwrap());
-                    if (material.IsOk())
-                        for (const auto& texture : material.Unwrap().get().TextureRefs())
+                    if (material.IsOk()) {
+                        const auto& m = material.Unwrap().get();
+                        if (receiver) {
+                            const auto base = m.GetBaseColorFactor();
+                            lightmap.Vector({base.x, base.y, base.z});
+                            lightmap.Vector(m.GetEmissiveFactor());
+                            lightmap.Float(m.GetMetallicFactor());
+                            lightmap.Number(static_cast<std::uint32_t>(m.GetAlphaMode()));
+                            lightmap.Number(m.IsDoubleSided());
+                        }
+                        for (const auto& texture : m.TextureRefs()) {
                             gi.Asset(texture.binding->texture.assetId, assets);
+                            if (receiver)
+                                lightmap.Artifact(texture.binding->texture.assetId, assets);
+                        }
+                    }
                 }
             }
             if (const auto* light = world.TryGetComponent<scene::DirectionalLight>(entity)) {
@@ -172,12 +197,42 @@ auto CaptureLightingBakeInputs(
                 gi.Float(light->shadowNormalOffset);
                 gi.Float(light->shadowDistance);
                 gi.Number(light->castsShadow);
+                lightmap.Text("directional");
+                lightmap.Vector(direction);
+                lightmap.Vector(light->color);
+                lightmap.Float(light->intensity);
             }
+            const auto local = [&]<typename Light>(const Light* lamp, std::string_view kind) {
+                if (!lamp)
+                    return;
+                lightmap.Text(kind);
+                lightmap.Transform(transform);
+                lightmap.Number(lamp->enabled);
+                lightmap.Number(lamp->baked);
+                lightmap.Vector(lamp->color);
+                lightmap.Float(lamp->range);
+                if constexpr (std::is_same_v<Light, scene::RectangleLight>) {
+                    lightmap.Float(lamp->luminance);
+                    lightmap.Float(lamp->width);
+                    lightmap.Float(lamp->height);
+                } else {
+                    lightmap.Float(lamp->intensity);
+                    if constexpr (std::is_same_v<Light, scene::SpotLight>) {
+                        lightmap.Float(lamp->innerHalfAngle);
+                        lightmap.Float(lamp->outerHalfAngle);
+                    }
+                }
+            };
+            local(world.TryGetComponent<scene::PointLight>(entity), "point");
+            local(world.TryGetComponent<scene::SpotLight>(entity), "spot");
+            local(world.TryGetComponent<scene::RectangleLight>(entity), "rectangle");
             if (const auto* sky = world.TryGetComponent<scene::EnvironmentComponent>(entity);
                 sky && sky->isActive) {
                 activeEnvironment = true;
                 gi.Text("environment");
                 gi.Asset(sky->environment.assetId, assets);
+                lightmap.Text("environment");
+                lightmap.Artifact(sky->environment.assetId, assets);
             }
             if (const auto* volume = world.TryGetComponent<scene::IrradianceVolume>(entity)) {
                 gi.Text("irradiance");
@@ -197,13 +252,16 @@ auto CaptureLightingBakeInputs(
                 giRecords.emplace(key, std::move(gi));
             if (!reflection.bytes.empty())
                 reflectionRecords.emplace(key, std::move(reflection));
+            if (!lightmap.bytes.empty())
+                lightmapRecords.emplace(key, std::move(lightmap));
         });
     InputBytes gi;
     // Algorithm identity invalidates existing bakes without changing the DIRV storage format.
     gi.Text("irradiance-visibility");
-    gi.Number(2);
-    gi.Float(render::kIrradianceQueryBias.normalMeters);
-    gi.Float(render::kIrradianceQueryBias.viewMeters);
+    gi.Number(3);
+    gi.Float(render::kIrradianceNormalBiasScale);
+    gi.Float(render::kIrradianceNormalBiasMaxMeters);
+    gi.Float(render::kIrradianceViewBiasMeters);
     const auto append = [](InputBytes& output, const auto& records) {
         for (const auto& [id, record] : records) {
             output.Number(id.first);
@@ -224,6 +282,12 @@ auto CaptureLightingBakeInputs(
     reflections.Text(irradianceIdentity);
     append(reflections, reflectionRecords);
     result.reflections = reflections.Revision();
+    InputBytes lightmaps;
+    lightmaps.Text("surface lightmaps");
+    append(lightmaps, lightmapRecords);
+    if (!activeEnvironment && environmentFallback)
+        lightmaps.Artifact(environmentFallback->environmentAssetId, assets);
+    result.lightmaps = lightmaps.Revision();
     return result;
 }
 
@@ -236,8 +300,8 @@ FrozenLightingScene::~FrozenLightingScene() = default;
 auto FrozenLightingScene::Freeze(
     const scene::World& author, const resource::AssetRegistry& assets,
     resource::Registry& resources,
-    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback,
-    bool forLightmaps) -> Result<std::unique_ptr<FrozenLightingScene>> {
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback)
+    -> Result<std::unique_ptr<FrozenLightingScene>> {
     auto result = std::make_unique<FrozenLightingScene>(resources);
     DUCT_TRY(author.CloneTo(*result->scene_));
     // Keep capture mesh resolution on the frozen inputs even when the author has an atlas.
@@ -330,7 +394,7 @@ auto FrozenLightingScene::Freeze(
         [&](ecs::EntityHandle, scene::MeshRenderer& renderer) {
             if (status.IsErr() || !renderer.visible)
                 return;
-            status = held.Hold(renderer.meshRef, held.meshes, forLightmaps);
+            status = held.Hold(renderer.meshRef, held.meshes);
             for (auto& material : renderer.materials) {
                 if (status.IsErr())
                     return;

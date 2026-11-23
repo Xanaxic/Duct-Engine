@@ -41,6 +41,9 @@ hot reload 和 tool/runtime 边界。
 - 独立开发入口 `duct_runtime --project` 显式读 `[runtime].asset_manifest`，借 dev manifest JSON
   reader 解析已有文件，使用 `MountAssetManifest()` 注册定位。manifest 和 payload 均位于
   `/project`，不依赖编辑器目录、数据库或导入器；正式 pack 尚不由此入口提供。
+- 若 v7 场景引用 Surface Lightmap，dev manifest 需登记它和接收者网格的实际 ArtifactId。
+  启动持有 DLM0 并挂载 Atlas；缺失或损坏的 Lightmap 记 Warn，场景仍可运行。
+  其他 manifest payload 的启动校验不变。
 
 ## Planned Resolution Flow
 

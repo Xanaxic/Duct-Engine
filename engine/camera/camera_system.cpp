@@ -210,6 +210,7 @@ void CameraSystem::OnUpdate() {
     viewData.projectionMatrix = projectionMatrix;
     viewData.viewProjectionMatrix = projectionMatrix * viewMatrix;
     viewData.cameraPosition = position;
+    viewData.cameraEntity = *active;
 
     world_.SetSingleton<duct::scene::CameraView>(std::move(viewData));
 }

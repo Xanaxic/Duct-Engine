@@ -1,0 +1,55 @@
+#pragma once
+
+#include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
+
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace duct::shader {
+struct Package;
+}
+
+namespace duct::render_runtime {
+
+struct LightmapBakeTile {
+    std::uint32_t x, y, size;
+};
+
+struct LightmapBakeGpuProgress {
+    std::uint32_t percent, skippedTraceTiles, totalTraceTiles, submittedFrames;
+};
+
+// Each half-page texel has four uint4 records in row order. Create copies CPU input;
+// all later frame calls are owner-thread only. FinishFrame must also see aborted frames.
+class LightmapBakeGpuProcessor final {
+  public:
+    ~LightmapBakeGpuProcessor();
+    [[nodiscard]] static auto Create(gpu_runtime::Runtime& gpu, const shader::Package& package,
+                                     std::span<const std::byte> scene,
+                                     std::span<const std::byte> texels, std::uint32_t width,
+                                     std::uint32_t height, std::span<const LightmapBakeTile> tiles,
+                                     std::uint32_t totalPairs = 64)
+        -> Result<std::unique_ptr<LightmapBakeGpuProcessor>>;
+    [[nodiscard]] auto Append(frame_graph::Graph& graph, rhi::FrameResourceContext frame)
+        -> Result<void>;
+    [[nodiscard]] auto FinishFrame(std::optional<rhi::GpuRetirementToken> submitted)
+        -> Result<void>;
+    [[nodiscard]] auto Poll() -> Result<void>;
+    [[nodiscard]] auto IsComplete() const noexcept -> bool;
+    [[nodiscard]] auto CompletedTiles() const noexcept -> std::uint32_t;
+    [[nodiscard]] auto Progress() const noexcept -> LightmapBakeGpuProgress;
+    [[nodiscard]] auto TakePixels() -> std::vector<std::byte>;
+    void Cancel() noexcept;
+    void NotifyUntrackableSubmission() noexcept;
+    [[nodiscard]] auto Shutdown() -> Result<void>;
+
+  private:
+    struct Impl;
+    explicit LightmapBakeGpuProcessor(gpu_runtime::Runtime& gpu);
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace duct::render_runtime

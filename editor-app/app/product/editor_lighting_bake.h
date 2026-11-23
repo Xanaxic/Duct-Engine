@@ -15,6 +15,10 @@ namespace duct::shader {
 class Library;
 }
 
+namespace duct::jobs {
+class JobSystem;
+}
+
 namespace duct::editor {
 class SceneDocument;
 class DocumentController;
@@ -34,7 +38,10 @@ enum class LightingPreviewValidity { NotBaked, Current, Stale };
 struct LightingBakeQuality {
     std::uint32_t cubeSize = 128;
     std::vector<std::uint32_t> sampleStages{16, 64, 256};
+    std::uint32_t lightmapPairs = 64;
 };
+
+enum class LightingBakeMode { Bake, LightmapsOnly, RebuildAll, Preview };
 
 struct LightingBakeRequest {
     scene::World* world = nullptr;
@@ -43,8 +50,7 @@ struct LightingBakeRequest {
     std::function<std::uint64_t()> documentGeneration;
     LightingBakeQuality quality{};
     std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback;
-    bool previewOnly = false;
-    bool bakeLightmapsInMemory = false;
+    LightingBakeMode mode = LightingBakeMode::Bake;
 };
 
 using LightingPreview = std::shared_ptr<const std::vector<scene_renderer::RenderReflectionProbe>>;
@@ -65,7 +71,7 @@ struct LightingVolumeState {
     std::string activity;
 };
 
-enum class LightingBakeStage { Reflections, IrradiancePreview, IrradianceFinal };
+enum class LightingBakeStage { Reflections, IrradiancePreview, IrradianceFinal, Lightmaps };
 using IrradiancePreview = std::shared_ptr<const scene_renderer::RenderIrradianceVolume>;
 
 struct LightingBakeStatus {
@@ -90,7 +96,7 @@ class LightingBake final {
   public:
     LightingBake(resource::Registry& resources, const resource::AssetRegistry& assets,
                  gpu_runtime::Runtime& gpu, render_runtime::Instance& renderer,
-                 DocumentController* documentResources = nullptr);
+                 jobs::JobSystem& jobs, DocumentController* documentResources = nullptr);
     ~LightingBake();
     LightingBake(const LightingBake&) = delete;
     auto operator=(const LightingBake&) -> LightingBake& = delete;
@@ -107,6 +113,8 @@ class LightingBake final {
     [[nodiscard]] auto AppendEncoding(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken rollback) -> Result<void>;
     void Bake() noexcept;
+    void BakeLightmapsOnly() noexcept;
+    void RebuildAll() noexcept;
     void Preview() noexcept;
     // One scene edit; published packages remain intact. This owner and documentResources
     // outlive execution/undo/redo of the reference commands retained by the document.
@@ -115,6 +123,7 @@ class LightingBake final {
     void SetAutoPreview(bool enabled) noexcept;
     [[nodiscard]] auto AutoPreview() const noexcept -> bool;
     [[nodiscard]] auto HasWork() const noexcept -> bool;
+    [[nodiscard]] auto HasPreview() const noexcept -> bool;
     [[nodiscard]] auto ProbeState(core::SceneEntityId id) const -> LightingProbeState;
     [[nodiscard]] auto ProbeText(core::SceneEntityId id) const -> std::string;
     [[nodiscard]] auto VolumeState(core::SceneEntityId id) const -> LightingVolumeState;

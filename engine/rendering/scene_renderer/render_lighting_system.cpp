@@ -10,6 +10,7 @@
 #include "engine/scene/components/transform.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <tuple>
 #include <type_traits>
@@ -48,6 +49,41 @@ constexpr duct::log::Category kLogCategory{"RenderLightingSystem"};
 }
 
 } // namespace
+
+auto PackLocalLight(const RenderLocalLight& light, math::float3 position) noexcept
+    -> std::array<std::uint32_t, 16> {
+    const auto bits = [](float value) { return std::bit_cast<std::uint32_t>(value); };
+    const auto kind =
+        (static_cast<std::uint32_t>(light.kind) & 0x7fffffffU) | (light.baked ? 0x80000000U : 0U);
+    if (light.kind == LocalLightKind::Rectangle) {
+        const auto& q = light.rotation;
+        const auto radius = light.range + std::hypot(light.width * .5F, light.height * .5F);
+        return {bits(position.x),    bits(position.y),
+                bits(position.z),    bits(radius),
+                bits(q.x),           bits(q.y),
+                bits(q.z),           bits(q.w),
+                bits(light.color.x), bits(light.color.y),
+                bits(light.color.z), bits(light.intensity),
+                bits(light.width),   kind,
+                bits(light.height),  bits(light.range)};
+    }
+    return {bits(position.x),
+            bits(position.y),
+            bits(position.z),
+            bits(light.range),
+            bits(light.axis.x),
+            bits(light.axis.y),
+            bits(light.axis.z),
+            bits(light.cosOuter),
+            bits(light.color.x),
+            bits(light.color.y),
+            bits(light.color.z),
+            bits(light.intensity),
+            bits(light.cosInner),
+            kind,
+            0,
+            0};
+}
 
 RenderLightingSystem::RenderLightingSystem(duct::ecs::World& world) : duct::ecs::System(world) {}
 
@@ -93,7 +129,8 @@ void RenderLightingSystem::CollectLocalLights(RenderLightingData& data) {
                                 .color = light.color,
                                 .range = light.range,
                                 .kind = kind,
-                                .enabled = light.enabled};
+                                .enabled = light.enabled,
+                                .baked = light.baked};
         if constexpr (isRectangle) {
             record.intensity = light.luminance;
             record.width = light.width;

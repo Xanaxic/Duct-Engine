@@ -95,7 +95,7 @@ auto detail::RunFrame(rhi::Device& device, RenderPathRuntimeContract& renderPath
     return completion;
 }
 
-auto RenderOneFrame(Application& app) -> Result<FrameOutcome> {
+auto RenderOneFrame(Application& app, float deltaSeconds) -> Result<FrameOutcome> {
     auto& impl = *app.impl_;
     if (!impl.rhiDevice_) {
         return Result<FrameOutcome>::Ok(FrameNoDevice{});
@@ -106,6 +106,7 @@ auto RenderOneFrame(Application& app) -> Result<FrameOutcome> {
                                          ErrorSubsystem::Application);
     }
     auto context = impl.BuildEngineContext();
+    context.renderDeltaSeconds = deltaSeconds;
     auto outcome = detail::RunFrame(
         *impl.rhiDevice_, *impl.renderPathRuntime_, context, impl.gpuFrameTimer_.get(),
         impl.currentFrameTiming_ ? &*impl.currentFrameTiming_ : nullptr);

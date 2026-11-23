@@ -39,7 +39,7 @@ struct LightingBakeGpuRequest {
     std::uint32_t samples = 256;
     bool includeGeometry = true;
     // Exact frozen closed-geometry classification at the final quantized capture position.
-    bool insideSolid = false;
+    bool invalidProbe = false;
     std::array<LightingBakeGpuTile, 3> irradiance;
     std::span<const rhi::TextureHandle> reflection;
 };

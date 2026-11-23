@@ -506,7 +506,8 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
                                             io::PathToGenericUtf8(identitySource.filename()));
                             const auto& inputs = *meta.Unwrap().imported;
                             if (inputs.importerProfile == kReflectionBakeProfile ||
-                                inputs.importerProfile == kIrradianceBakeProfile) {
+                                inputs.importerProfile == kIrradianceBakeProfile ||
+                                inputs.importerProfile == kSurfaceLightmapBakeProfile) {
                                 const auto root = inputs.inputFingerprints.find(sourceName);
                                 if (root != inputs.inputFingerprints.end()) {
                                     DUCT_TRY_ASSIGN(auto digest,

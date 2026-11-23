@@ -18,9 +18,10 @@ layout(set = 0, binding = 0) uniform SceneFrameUniforms {
 layout(set = 0, binding = 5) readonly buffer LightTable { uint lightTable[]; };
 #endif
 
-#include "material_uniforms.glsli"
+#include "scene_material_coverage.glsli"
 
-layout(set = 1, binding = 1) uniform sampler2D albedoTexture;
+layout(set = 0, binding = 7) uniform sampler2D gtaoTexture;
+layout(set = 0, binding = 8) uniform sampler2D sceneViewNormal;
 layout(set = 1, binding = 2) uniform sampler2D normalTexture;
 layout(set = 1, binding = 3) uniform sampler2D metallicRoughnessTexture;
 layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;
@@ -59,7 +60,6 @@ const float kPi = 3.14159265359;
 const float kEpsilon = 0.0001;
 const float kVectorEpsilon = 0.000001;
 const float kMinRoughness = 0.045;
-const float kAlphaModeMask = 1.0;
 
 float DistributionGGX(vec3 normal, vec3 halfVector, float roughness) {
     float a = roughness * roughness;
@@ -76,9 +76,7 @@ float GeometrySchlickGGX(float nDotV, float roughness) {
     return nDotV / max(nDotV * (1.0 - k) + k, kEpsilon);
 }
 
-float GeometrySmith(vec3 normal, vec3 viewDir, vec3 lightDir, float roughness) {
-    float nDotV = max(dot(normal, viewDir), 0.0);
-    float nDotL = max(dot(normal, lightDir), 0.0);
+float GeometrySmith(float nDotV, float nDotL, float roughness) {
     float ggxV = GeometrySchlickGGX(nDotV, roughness);
     float ggxL = GeometrySchlickGGX(nDotL, roughness);
     return ggxV * ggxL;
@@ -94,9 +92,7 @@ vec3 FresnelSchlickRoughness(float cosTheta, vec3 f0, float roughness) {
 }
 
 vec2 TransformUv(int slot) {
-    vec3 uv = vec3(material.textureUvRows[slot * 2].w > 0.5 ? vUV1 : vUV, 1.0);
-    return vec2(dot(material.textureUvRows[slot * 2].xyz, uv),
-                dot(material.textureUvRows[slot * 2 + 1].xyz, uv));
+    return MaterialUv(vUV, vUV1, slot);
 }
 
 
@@ -150,13 +146,13 @@ vec3 EvaluateDirectLight(vec3 normal, vec3 viewDir, vec3 lightDir, float nDotV,
     float nDotL = max(dot(normal, lightDir), 0.0);
     vec3 halfVectorRaw = viewDir + lightDir;
     float halfLengthSq = dot(halfVectorRaw, halfVectorRaw);
-    if (nDotL <= 0.0 || nDotV <= 0.0 || halfLengthSq <= kVectorEpsilon) {
+    if (nDotL <= 0.0 || halfLengthSq <= kVectorEpsilon) {
         return vec3(0.0);
     }
     vec3 halfVector = halfVectorRaw * inversesqrt(halfLengthSq);
     float hDotV = max(dot(halfVector, viewDir), 0.0);
     float d = DistributionGGX(normal, halfVector, roughness);
-    float g = GeometrySmith(normal, viewDir, lightDir, roughness);
+    float g = GeometrySmith(nDotV, nDotL, roughness);
     vec3 f = FresnelSchlick(hDotV, f0);
     vec3 specular = (d * g * f) / max(4.0 * nDotV * nDotL, kEpsilon);
     vec3 diffuse = (vec3(1.0) - f) * (1.0 - metallic) * albedo / kPi;
@@ -179,10 +175,14 @@ vec3 EvaluateDirectLight(vec3 normal, vec3 viewDir, vec3 lightDir, float nDotV,
 void main() {
     vec4 albedoSample = texture(albedoTexture, TransformUv(0));
     vec3 albedo = albedoSample.rgb * material.baseColorFactor.rgb * vColor.rgb;
-    float alpha = albedoSample.a * material.baseColorFactor.a * vColor.a;
-    if (abs(material.alphaParams.y - kAlphaModeMask) < 0.5 &&
-        alpha < material.alphaParams.x) {
+    float alpha = MaterialBaseAlpha(albedoSample.a, vColor.a);
+    if (MaterialAlphaRejected(alpha)) {
         discard;
+    }
+    if ((frame.environmentFlags.w & 1u) != 0u && material.alphaParams.y < 1.5 &&
+        gl_FragCoord.z >= 65534.0 / 65535.0) {
+        if (texelFetch(sceneViewNormal, ivec2(gl_FragCoord.xy), 0).a < 0.5)
+            discard;
     }
 
     vec3 normalSample = texture(normalTexture, TransformUv(1)).xyz * 2.0 - 1.0;
@@ -217,7 +217,7 @@ void main() {
     float lightIntensity = max(frame.lightDirectionIntensity.w, 0.0);
     float ambientStrength = max(frame.lightColorAmbient.w, 0.0);
 
-    float nDotV = max(dot(normal, viewDir), 0.0);
+    float nDotV = max(abs(dot(normal, viewDir)), 1e-4);
     vec3 f0 = mix(vec3(0.04), albedo, metallic);
     vec3 direct = vec3(0.0);
     if (viewLengthSq > kVectorEpsilon && lightLengthSq > kVectorEpsilon && lightIntensity > 0.0) {
@@ -225,13 +225,24 @@ void main() {
                                      roughness, lightColor, lightIntensity);
     }
 
-    vec3 ambient = albedo * ambientStrength;
+    vec3 indirectDiffuse = albedo * ambientStrength;
+    vec3 indirectSpecular = vec3(0.0);
     // Interpolated/normal-mapped normals can face past the view at grazing angles.
     // Keep IBL active there; switching to flat ambient introduces a black seam.
     bool volumeDiffuse = IsInsideIrradianceVolume(vWorldPosition);
 #ifdef DUCT_LIGHTMAP
+    bool hasBakedSurface = false;
     bool validLightmap = vLightmapValid > 0.5;
-    if (frame.environmentFlags.x != 0u || volumeDiffuse || validLightmap) {
+    vec2 uvL0 = vec2(vLightmapUv.x, vLightmapUv.y * 0.5);
+    vec4 L0 = vec4(0.0);
+    if (validLightmap && gl_FrontFacing) {
+        // Preserve clamp-to-edge inside each page, not across the L0/L1 seam.
+        float inset = 0.5 / float(textureSize(lightmapAtlas, 0).y);
+        uvL0.y = clamp(uvL0.y, inset, 0.5 - inset);
+        L0 = textureLod(lightmapAtlas, uvL0, 0.0);
+        hasBakedSurface = L0.a > 0.5;
+    }
+    if (frame.environmentFlags.x != 0u || volumeDiffuse || hasBakedSurface) {
 #else
     if (frame.environmentFlags.x != 0u || volumeDiffuse) {
 #endif
@@ -242,32 +253,53 @@ void main() {
             environmentData.params.x, frame.environmentFlags.x != 0u,
             frame.environmentFlags.z != 0u);
         vec2 brdf = texture(brdfLutTexture, vec2(nDotV, roughness)).rg;
-        vec3 specular = indirect.specularRadiance * (f * brdf.x + brdf.y);
-        ambient = indirect.coverage > 0.0
+        indirectSpecular = indirect.specularRadiance * (f * brdf.x + brdf.y);
+        indirectDiffuse = indirect.coverage > 0.0
                     ? kD * indirect.irradiance * albedo / kPi
                     : albedo * ambientStrength;
 #ifdef DUCT_LIGHTMAP
-        if (validLightmap)
-            ambient = kD * textureLod(lightmapAtlas, vLightmapUv, 0.0).rgb * albedo / kPi;
+        if (hasBakedSurface) {
+            vec2 uvL1 = uvL0 + vec2(0.0, 0.5);
+            vec3 v = textureLod(lightmapAtlas, uvL1, 0.0).rgb;
+            float s = min(length(v), 1.0);
+            float gain = 1.0;
+            if (s > 0.0) {
+                vec3 D = normalize(v);
+                float c0 = max(dot(geometricNormal, D), 0.0);
+                float c1 = max(dot(normal, D), 0.0);
+                gain = clamp(1.0 + s * (c1 - c0) / max(c0, 0.25), 0.0, 4.0);
+            }
+            indirectDiffuse = kD * L0.rgb * gain * albedo / kPi;
+        }
 #endif
-        ambient += specular;
     }
 
-    float occlusion = mix(1.0, texture(occlusionTexture, TransformUv(4)).r, material.metallicRoughnessPadding.z);
+    float materialAO = mix(1.0, texture(occlusionTexture, TransformUv(4)).r, material.metallicRoughnessPadding.z);
+    float aoOnly = materialAO;
+    float indirectOcclusion = materialAO;
+    vec3 ambient = indirectDiffuse + indirectSpecular;
+    if ((frame.environmentFlags.w & 2u) != 0u && material.alphaParams.y < 1.5) {
+        float gtao = texelFetch(gtaoTexture, ivec2(gl_FragCoord.xy), 0).r;
+        aoOnly = min(materialAO, gtao);
+        ambient = ApplyScreenSpaceOcclusion(indirectDiffuse, indirectSpecular, albedo, aoOnly,
+                                            nDotV, roughness);
+        indirectOcclusion = 1.0;
+    }
     #ifdef DUCT_CSM
     direct *= SampleShadowCSM(vWorldPosition, geometricNormal, lightDir);
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
-#ifdef DUCT_LIGHTMAP
-    if (viewLengthSq > kVectorEpsilon && nDotV > 0.0 && frame.lightGrid.w != 0u) {
-#else
-    if (viewLengthSq > kVectorEpsilon && nDotV > 0.0) {
-#endif
+    if (viewLengthSq > kVectorEpsilon && frame.lightGrid.w != 0u) {
         direct += SumLocalLights(gl_FragCoord.xy, vWorldPosition, normal, viewDir,
-                                 nDotV, albedo, f0, metallic, roughness);
+                                 nDotV, albedo, f0, metallic, roughness,
+#ifdef DUCT_LIGHTMAP
+                                 hasBakedSurface);
+#else
+                                 false);
+#endif
     }
 #endif
-    vec3 color = ComposeIndirectLighting(ambient, occlusion, direct, emissive,
+    vec3 color = ComposeIndirectLighting(ambient, indirectOcclusion, aoOnly, direct, emissive,
                                         frame.environmentFlags.y);
     if (frame.environmentFlags.z != 0u && material.alphaParams.y < 1.5) {
         float sign = gl_FrontFacing ? 1.0 : -1.0;

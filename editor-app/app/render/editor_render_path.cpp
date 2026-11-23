@@ -1323,7 +1323,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     for (const auto& view : impl_->lightingCaptureViews)
         requestedViews.push_back(view.request);
     auto sceneResult = impl_->scene->Extract(*impl_->activeSnapshot, impl_->frameContext,
-                                             std::move(requestedViews));
+                                             std::move(requestedViews), engine.renderDeltaSeconds);
     if (sceneResult.IsErr()) {
         auto error = std::move(sceneResult).TakeError();
         if (impl_->scene->GetFrameDiagnostics().lightingPreviewUploadFailed &&

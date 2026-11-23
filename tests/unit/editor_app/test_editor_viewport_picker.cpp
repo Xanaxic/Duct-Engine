@@ -1115,7 +1115,8 @@ TEST_F(EditorViewportFrameTest, IrradianceFitUsesAuthorVisibilityAndUndoRestores
 }
 
 TEST_F(EditorViewportFrameTest, LightingMenuUsesProbeThenSavedSceneAvailabilityAndNoWorkReason) {
-    EXPECT_EQ(session_.BakeAvailability().reason, "No reflection probes in this scene");
+    EXPECT_EQ(session_.BakeAvailability().reason,
+              "No probes or static lightmap receivers in this scene");
     const auto entity = SpawnPoint({});
     ASSERT_TRUE(world_.AddComponent<scene::ReflectionProbe>(entity).IsOk());
     EXPECT_EQ(session_.BakeAvailability().reason, "Save the scene first");

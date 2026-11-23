@@ -114,6 +114,36 @@ DUCT_PROPERTY(innerHalfAngle, "Inner Half Angle")
 DUCT_PROPERTY(outerHalfAngle, "Outer Half Angle")
 DUCT_REFLECT_END()
 
+struct AuthoredRectangleLightRecord {
+    math::float3 color{0.15F, 0.5F, 0.8F};
+    float luminance = 8.0F;
+    float width = 0.75F;
+    float height = 0.25F;
+    float range = 4.0F;
+    bool enabled = false;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(AuthoredRectangleLightRecord, "duct::scene::RectangleLight")
+DUCT_PROPERTY(enabled, "Enabled")
+DUCT_PROPERTY(color, "Color")
+DUCT_PROPERTY(luminance, "Luminance")
+DUCT_PROPERTY(width, "Width")
+DUCT_PROPERTY(height, "Height")
+DUCT_PROPERTY(range, "Range")
+DUCT_REFLECT_END()
+
+struct EnvironmentSchema1 {
+    core::AssetId environment{91, 92};
+    bool isActive = false;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(EnvironmentSchema1, "duct::scene::EnvironmentComponent")
+DUCT_PROPERTY(environment, "Environment")
+DUCT_PROPERTY(isActive, "Active")
+DUCT_REFLECT_END()
+
 struct MeshRendererSchema1 {
     core::AssetId meshRef{100, 200};
     bool visible = false;
@@ -746,24 +776,168 @@ TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
     environment.environment.assetId = core::AssetId{0xA0A0U, 0xB0B0U};
     environment.environment.CacheHandle({55, 6});
     environment.isActive = false;
+    environment.exposureMode = scene::ExposureMode::Auto;
+    environment.manualEV = 2.5F;
+    environment.compensationEV = -1.25F;
+    environment.minEV = -12.0F;
+    environment.maxEV = 12.0F;
+    environment.lowPercent = 15.0F;
+    environment.highPercent = 85.0F;
+    environment.speedUp = 4.0F;
+    environment.speedDown = 2.0F;
+    environment.aoEnabled = false;
+    environment.aoRadius = 0.80F;
+    environment.aoIntensity = 0.35F;
 
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
     auto data = saveResult.Unwrap();
+    const auto records = ParseRecords(data);
+    const auto record = std::ranges::find(records, scene::EnvironmentComponent::StaticTypeHash(),
+                                          &SceneRecordView::typeHash);
+    ASSERT_NE(record, records.end());
+    EXPECT_EQ(record->schemaVersion, 3U);
 
     ecs::World world2;
     scene::World sceneWorld2(world2);
     ASSERT_TRUE(serializer.Load(sceneWorld2, data).IsOk());
 
-    std::size_t found = 0;
-    world2.ForEachEntityWith<const scene::EnvironmentComponent>(
-        [&](ecs::EntityHandle, const scene::EnvironmentComponent& loaded) {
-            ++found;
-            ASSERT_TRUE((loaded.environment.assetId == core::AssetId{0xA0A0U, 0xB0B0U}));
-            ASSERT_TRUE(loaded.environment.GetCachedHandle().IsNull());
-            ASSERT_TRUE(!loaded.isActive);
-        });
-    ASSERT_EQ(found, 1u);
+    ecs::World playWorld;
+    scene::World play(playWorld);
+    ASSERT_TRUE(sceneWorld.InitializeSnapshotCodecs().IsOk());
+    const auto cloned = sceneWorld.CloneTo(play);
+    ASSERT_TRUE(cloned.IsOk()) << FormatError(cloned.GetError());
+    const auto id = sceneWorld.GetSceneId(e).value();
+    for (auto* copy : {&sceneWorld2, &play}) {
+        const auto entity = copy->FindBySceneId(id);
+        ASSERT_TRUE(entity.has_value());
+        const auto* loaded = copy->GetWorld().TryGetComponent<scene::EnvironmentComponent>(*entity);
+        ASSERT_NE(loaded, nullptr);
+        EXPECT_EQ(loaded->environment.assetId, environment.environment.assetId);
+        EXPECT_TRUE(loaded->environment.GetCachedHandle().IsNull());
+        EXPECT_FALSE(loaded->isActive);
+        EXPECT_EQ(loaded->Exposure(), environment.Exposure());
+        EXPECT_EQ(loaded->aoEnabled, environment.aoEnabled);
+        EXPECT_FLOAT_EQ(loaded->aoRadius, environment.aoRadius);
+        EXPECT_FLOAT_EQ(loaded->aoIntensity, environment.aoIntensity);
+    }
+}
+
+TEST(SceneSerializer, EnvironmentSchema1LoadsTypedWithNeutralExposureInBothReaders) {
+    core::TypeRegistry payloadTypes;
+    serial::ReflectionRegistry reflection(payloadTypes);
+    ASSERT_TRUE(EnvironmentSchema1::RegisterReflection(reflection).IsOk());
+    const EnvironmentSchema1 authored;
+    serial::BinaryWriter writer(payloadTypes);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&authored, EnvironmentSchema1::StaticTypeHash()).IsOk());
+    auto payload = writer.EndDocument();
+    ASSERT_TRUE(payload.IsOk());
+    core::TypeRegistry sceneTypes;
+    scene::Serializer serializer(sceneTypes);
+    ecs::World sourceWorld;
+    scene::World source(sourceWorld);
+    const auto sourceEntity = source.CreateEntity().Unwrap();
+    const auto id = source.GetSceneId(sourceEntity).value();
+    auto seed = serializer.Save(source);
+    ASSERT_TRUE(seed.IsOk()) << FormatError(seed.GetError());
+    const auto data =
+        AppendRecord(std::move(seed).Unwrap(), id, EnvironmentSchema1::StaticTypeHash(), 1,
+                     std::move(payload).Unwrap());
+    for (const bool editing : {false, true}) {
+        SCOPED_TRACE(editing);
+        ecs::World world;
+        scene::World reopened(world);
+        auto loaded =
+            editing ? serializer.LoadForEditing(reopened, data) : serializer.Load(reopened, data);
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        EXPECT_TRUE(loaded.Unwrap().unknownComponents.empty());
+        const auto entity = reopened.FindBySceneId(id);
+        ASSERT_TRUE(entity.has_value());
+        const auto* sky = world.TryGetComponent<scene::EnvironmentComponent>(*entity);
+        ASSERT_NE(sky, nullptr);
+        EXPECT_EQ(sky->environment.assetId, authored.environment);
+        EXPECT_EQ(sky->isActive, authored.isActive);
+        EXPECT_EQ(sky->Exposure(),
+                  (scene::ExposureSettings{scene::ExposureMode::Manual, 0.0F, 0.0F, -16.0F, 24.0F,
+                                           5.0F, 90.0F, 3.0F, 1.0F}));
+        EXPECT_EQ(scene::ComputeExposureMultiplier(sky->manualEV, sky->compensationEV), 1.0F);
+        EXPECT_TRUE(sky->aoEnabled);
+        EXPECT_FLOAT_EQ(sky->aoRadius, 0.45F);
+        EXPECT_FLOAT_EQ(sky->aoIntensity, 1.0F);
+    }
+}
+
+TEST(SceneSerializer, EnvironmentSchema2RetainsExposureAndDefaultsAmbientOcclusion) {
+    core::TypeRegistry sceneTypes;
+    serial::ReflectionRegistry reflection(sceneTypes);
+    ASSERT_TRUE(scene::EnvironmentComponent::RegisterReflection(reflection).IsOk());
+    const auto hash = scene::EnvironmentComponent::StaticTypeHash();
+    const auto current = sceneTypes.GetComponentType(hash);
+    ASSERT_TRUE(current.IsOk());
+    auto schema = current.Unwrap().get();
+    schema.schemaVersion = 2;
+    // Freeze the v2 wire order independently of the current reflection order.
+    schema.properties.clear();
+    const auto& currentFields = current.Unwrap().get().properties;
+    for (const auto* name :
+         {"environment", "isActive", "exposureMode", "manualEV", "compensationEV", "minEV", "maxEV",
+          "lowPercent", "highPercent", "speedUp", "speedDown"}) {
+        const auto field = std::ranges::find(currentFields, name, &core::PropertyInfo::name);
+        ASSERT_NE(field, currentFields.end()) << name;
+        schema.properties.push_back(*field);
+    }
+    core::TypeRegistry payloadTypes;
+    const auto exposureMode = sceneTypes.GetEnumType("duct::scene::ExposureMode");
+    ASSERT_TRUE(exposureMode.IsOk());
+    ASSERT_TRUE(payloadTypes.RegisterEnum(exposureMode.Unwrap().get()).IsOk());
+    ASSERT_TRUE(payloadTypes.RegisterComponent(std::move(schema)).IsOk());
+    const scene::EnvironmentComponent authored{.environment = {.assetId = {36, 7}},
+                                               .isActive = false,
+                                               .exposureMode = scene::ExposureMode::Auto,
+                                               .manualEV = 2.5F,
+                                               .compensationEV = -1.25F,
+                                               .minEV = -12.0F,
+                                               .maxEV = 16.0F,
+                                               .lowPercent = 10.0F,
+                                               .highPercent = 80.0F,
+                                               .speedUp = 4.0F,
+                                               .speedDown = 2.0F};
+    serial::BinaryWriter writer(payloadTypes);
+    writer.BeginDocument();
+    const auto written = writer.WriteObject(&authored, hash);
+    ASSERT_TRUE(written.IsOk()) << FormatError(written.GetError());
+    auto payload = writer.EndDocument();
+    ASSERT_TRUE(payload.IsOk());
+
+    scene::Serializer serializer(sceneTypes);
+    ecs::World sourceWorld;
+    scene::World source(sourceWorld);
+    const auto sourceEntity = source.CreateEntity().Unwrap();
+    const auto id = source.GetSceneId(sourceEntity).value();
+    auto seed = serializer.Save(source);
+    ASSERT_TRUE(seed.IsOk());
+    const auto data =
+        AppendRecord(std::move(seed).Unwrap(), id, hash, 2, std::move(payload).Unwrap());
+    for (const bool editing : {false, true}) {
+        SCOPED_TRACE(editing);
+        ecs::World world;
+        scene::World reopened(world);
+        const auto loaded =
+            editing ? serializer.LoadForEditing(reopened, data) : serializer.Load(reopened, data);
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        EXPECT_TRUE(loaded.Unwrap().unknownComponents.empty());
+        const auto entity = reopened.FindBySceneId(id);
+        ASSERT_TRUE(entity.has_value());
+        const auto* sky = world.TryGetComponent<scene::EnvironmentComponent>(*entity);
+        ASSERT_NE(sky, nullptr);
+        EXPECT_EQ(sky->environment.assetId, authored.environment.assetId);
+        EXPECT_EQ(sky->isActive, authored.isActive);
+        EXPECT_EQ(sky->Exposure(), authored.Exposure());
+        EXPECT_TRUE(sky->aoEnabled);
+        EXPECT_FLOAT_EQ(sky->aoRadius, 0.45F);
+        EXPECT_FLOAT_EQ(sky->aoIntensity, 1.0F);
+    }
 }
 
 TEST(SceneSerializer, BadMagicReturnsError) {
@@ -1032,6 +1206,7 @@ TEST(SceneSerializer, ReadsLocalLightRecordsByIdentityEvenWhenValuesAreInvalid) 
     serial::ReflectionRegistry reflection(payloadTypes);
     ASSERT_TRUE(AuthoredPointLightRecord::RegisterReflection(reflection).IsOk());
     ASSERT_TRUE(AuthoredSpotLightRecord::RegisterReflection(reflection).IsOk());
+    ASSERT_TRUE(AuthoredRectangleLightRecord::RegisterReflection(reflection).IsOk());
     const auto encode = [&]<typename T>(const T& value) -> Result<std::vector<std::byte>> {
         serial::BinaryWriter writer(payloadTypes);
         writer.BeginDocument();
@@ -1044,6 +1219,8 @@ TEST(SceneSerializer, ReadsLocalLightRecordsByIdentityEvenWhenValuesAreInvalid) 
     ASSERT_TRUE(pointPayload.IsOk()) << FormatError(pointPayload.GetError());
     auto spotPayload = encode(AuthoredSpotLightRecord{});
     ASSERT_TRUE(spotPayload.IsOk()) << FormatError(spotPayload.GetError());
+    auto rectanglePayload = encode(AuthoredRectangleLightRecord{});
+    ASSERT_TRUE(rectanglePayload.IsOk()) << FormatError(rectanglePayload.GetError());
 
     core::TypeRegistry sceneTypes;
     scene::Serializer serializer(sceneTypes);
@@ -1051,8 +1228,10 @@ TEST(SceneSerializer, ReadsLocalLightRecordsByIdentityEvenWhenValuesAreInvalid) 
     scene::World authored(backing);
     const auto a = authored.CreateEntity().Unwrap();
     const auto b = authored.CreateEntity().Unwrap();
+    const auto c = authored.CreateEntity().Unwrap();
     const auto aId = authored.GetSceneId(a).value();
     const auto bId = authored.GetSceneId(b).value();
+    const auto cId = authored.GetSceneId(c).value();
     ASSERT_NE(aId, bId);
     ASSERT_TRUE(authored.SetName(a, "Fixture light").IsOk());
     ASSERT_TRUE(authored.SetName(b, "Fixture light").IsOk());
@@ -1062,43 +1241,93 @@ TEST(SceneSerializer, ReadsLocalLightRecordsByIdentityEvenWhenValuesAreInvalid) 
                              AuthoredPointLightRecord::StaticTypeHash(), 1, pointPayload.Unwrap());
     data = AppendRecord(std::move(data), bId, AuthoredSpotLightRecord::StaticTypeHash(), 1,
                         spotPayload.Unwrap());
+    data = AppendRecord(std::move(data), cId, AuthoredRectangleLightRecord::StaticTypeHash(), 1,
+                        rectanglePayload.Unwrap());
 
+    for (const bool editing : {false, true}) {
+        SCOPED_TRACE(editing);
+        ecs::World reopenedWorld;
+        scene::World reopened(reopenedWorld);
+        auto loaded =
+            editing ? serializer.LoadForEditing(reopened, data) : serializer.Load(reopened, data);
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        EXPECT_TRUE(loaded.Unwrap().unknownComponents.empty());
+        ASSERT_TRUE(reopened.FindBySceneId(aId).has_value());
+        ASSERT_TRUE(reopened.FindBySceneId(bId).has_value());
+        ASSERT_TRUE(reopened.FindBySceneId(cId).has_value());
+        EXPECT_EQ(reopened.GetName(*reopened.FindBySceneId(aId)), "Fixture light");
+        EXPECT_EQ(reopened.GetName(*reopened.FindBySceneId(bId)), "Fixture light");
+        const auto* point =
+            reopenedWorld.TryGetComponent<scene::PointLight>(reopened.FindBySceneId(aId).value());
+        const auto* spot =
+            reopenedWorld.TryGetComponent<scene::SpotLight>(reopened.FindBySceneId(bId).value());
+        const auto* rectangle = reopenedWorld.TryGetComponent<scene::RectangleLight>(
+            reopened.FindBySceneId(cId).value());
+        ASSERT_NE(point, nullptr);
+        ASSERT_NE(spot, nullptr);
+        ASSERT_NE(rectangle, nullptr);
+        EXPECT_FALSE(point->enabled);
+        EXPECT_FLOAT_EQ(point->color.x, .25F);
+        EXPECT_FLOAT_EQ(point->intensity, -1.0F);
+        EXPECT_EQ(std::bit_cast<std::uint32_t>(point->color.y), 0x7fc00053U);
+        EXPECT_FLOAT_EQ(point->color.z, 2.F);
+        EXPECT_FLOAT_EQ(point->range, 6.0F);
+        EXPECT_TRUE(spot->enabled);
+        EXPECT_EQ(spot->color, (math::float3{.2F, .6F, 1.F}));
+        EXPECT_FLOAT_EQ(spot->intensity, 2.F);
+        EXPECT_EQ(spot->range, std::numeric_limits<float>::infinity());
+        EXPECT_FLOAT_EQ(spot->innerHalfAngle, 0.6F);
+        EXPECT_FLOAT_EQ(spot->outerHalfAngle, 0.4F);
+        EXPECT_EQ(rectangle->color, (math::float3{.15F, .5F, .8F}));
+        EXPECT_FLOAT_EQ(rectangle->luminance, 8.0F);
+        EXPECT_FLOAT_EQ(rectangle->width, .75F);
+        EXPECT_FLOAT_EQ(rectangle->height, .25F);
+        EXPECT_FLOAT_EQ(rectangle->range, 4.0F);
+        EXPECT_FALSE(rectangle->enabled);
+        EXPECT_FALSE(point->baked);
+        EXPECT_FALSE(spot->baked);
+        EXPECT_FALSE(rectangle->baked);
+    }
+}
+
+TEST(SceneSerializer, LocalLightSchema2RoundTripsBaked) {
+    core::TypeRegistry registry;
+    scene::Serializer serializer(registry);
+    ecs::World originalWorld;
+    scene::World original(originalWorld);
+    const auto entity = original.CreateEntity().Unwrap();
+    const auto id = original.GetSceneId(entity).value();
+    ASSERT_TRUE(
+        originalWorld.AddComponent<scene::PointLight>(entity, scene::PointLight{.baked = true})
+            .IsOk());
+    ASSERT_TRUE(
+        originalWorld.AddComponent<scene::SpotLight>(entity, scene::SpotLight{.baked = true})
+            .IsOk());
+    ASSERT_TRUE(
+        originalWorld
+            .AddComponent<scene::RectangleLight>(entity, scene::RectangleLight{.baked = true})
+            .IsOk());
+    auto bytes = serializer.Save(original);
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
     ecs::World reopenedWorld;
     scene::World reopened(reopenedWorld);
-    auto loaded = serializer.Load(reopened, data);
-    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
-    EXPECT_TRUE(loaded.Unwrap().unknownComponents.empty());
-    ASSERT_TRUE(reopened.FindBySceneId(aId).has_value());
-    ASSERT_TRUE(reopened.FindBySceneId(bId).has_value());
-    EXPECT_EQ(reopened.GetName(*reopened.FindBySceneId(aId)), "Fixture light");
-    EXPECT_EQ(reopened.GetName(*reopened.FindBySceneId(bId)), "Fixture light");
-    const auto* point =
-        reopenedWorld.TryGetComponent<scene::PointLight>(reopened.FindBySceneId(aId).value());
-    const auto* spot =
-        reopenedWorld.TryGetComponent<scene::SpotLight>(reopened.FindBySceneId(bId).value());
-    ASSERT_NE(point, nullptr);
-    ASSERT_NE(spot, nullptr);
-    EXPECT_FALSE(point->enabled);
-    EXPECT_FLOAT_EQ(point->intensity, -1.0F);
-    EXPECT_EQ(std::bit_cast<std::uint32_t>(point->color.y), 0x7fc00053U);
-    EXPECT_FLOAT_EQ(point->range, 6.0F);
-    EXPECT_EQ(spot->range, std::numeric_limits<float>::infinity());
-    EXPECT_FLOAT_EQ(spot->innerHalfAngle, 0.6F);
-    EXPECT_FLOAT_EQ(spot->outerHalfAngle, 0.4F);
-    auto saved = serializer.Save(reopened);
-    ASSERT_TRUE(saved.IsOk()) << FormatError(saved.GetError());
-    const auto records = ParseRecords(saved.Unwrap());
-    const auto find = [&](core::SceneEntityId id, std::uint64_t hash) {
-        return std::ranges::find_if(records, [&](const auto& record) {
-            return record.entity == id && record.typeHash == hash;
-        });
+    auto load = serializer.Load(reopened, bytes.Unwrap());
+    ASSERT_TRUE(load.IsOk()) << FormatError(load.GetError());
+    const auto loaded = reopened.FindBySceneId(id);
+    ASSERT_TRUE(loaded.has_value());
+    const auto check = [&]<typename T>() {
+        const auto* light = reopenedWorld.TryGetComponent<T>(*loaded);
+        ASSERT_NE(light, nullptr);
+        EXPECT_TRUE(light->baked);
+        const auto records = ParseRecords(bytes.Unwrap());
+        const auto record =
+            std::ranges::find(records, T::StaticTypeHash(), &SceneRecordView::typeHash);
+        ASSERT_NE(record, records.end());
+        EXPECT_EQ(record->schemaVersion, 2U);
     };
-    const auto pointRecord = find(aId, AuthoredPointLightRecord::StaticTypeHash());
-    const auto spotRecord = find(bId, AuthoredSpotLightRecord::StaticTypeHash());
-    ASSERT_NE(pointRecord, records.end());
-    ASSERT_NE(spotRecord, records.end());
-    EXPECT_EQ(pointRecord->payload, pointPayload.Unwrap());
-    EXPECT_EQ(spotRecord->payload, spotPayload.Unwrap());
+    check.operator()<scene::PointLight>();
+    check.operator()<scene::SpotLight>();
+    check.operator()<scene::RectangleLight>();
 }
 
 TEST(SceneSerializer, DirectionalLightSchema2LoadsAsOpaqueRecord) {

@@ -734,7 +734,13 @@ auto Workbench::PrepareScenePreviewViews(const app::EngineContext& engine,
              .shading = shading,
              .indirectLightingView =
                  viewport.IndirectLightingView(slot, static_cast<bool>(engine.playWorld)),
-             .extent = {.width = size.width, .height = size.height}});
+             .extent = {.width = size.width, .height = size.height},
+             .enableDepthNormalPrepass =
+                 std::holds_alternative<render_runtime::ViewLitShading>(shading)});
+        auto& exposureKey = views.back().exposureContext.key;
+        exposureKey.documentGeneration = impl_->domainSession.SceneEdit().DocumentGeneration();
+        exposureKey.camera = activePlayView && !gameCamera ? render::ExposureCameraKind::Spectator
+                                                           : render::ExposureCameraKind::Editor;
         if (!engine.playWorld) {
             views.back().irradianceProbePreview =
                 impl_->domainSession.IrradianceVolumePreview(slot);

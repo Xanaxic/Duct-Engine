@@ -19,6 +19,9 @@
 
 namespace duct::render_pipeline_forward {
 
+inline constexpr std::uint32_t kHasPrepassCoverage = 1U << 0;
+inline constexpr std::uint32_t kHasScreenSpaceAO = 1U << 1;
+
 #if defined(_MSC_VER)
 #pragma warning(push)
 #pragma warning(disable : 4324) // structure was padded due to alignment specifier
@@ -51,11 +54,15 @@ static_assert(sizeof(IrradianceVolumeUniforms) == 64);
         resource::MakeIrradianceAtlasLayout(static_cast<std::uint32_t>(grid.ProbeCount()));
     const auto& b = grid.bounds;
     const auto geometry = resource::MakeIrradianceGeometryLayout(grid);
+    const auto spacing = grid.Spacing();
+    const float h = std::min({spacing.x, spacing.y, spacing.z});
+    const float normalBias =
+        std::min(render::kIrradianceNormalBiasScale * h, render::kIrradianceNormalBiasMaxMeters);
     return {{b.min.x, b.min.y, b.min.z, maxDistance},
-            {b.max.x, b.max.y, b.max.z, render::kIrradianceQueryBias.normalMeters},
+            {b.max.x, b.max.y, b.max.z, normalBias},
             {grid.counts[0], grid.counts[1], grid.counts[2], layout.columns},
             {geometry.columns, geometry.rows,
-             std::bit_cast<std::uint32_t>(render::kIrradianceQueryBias.viewMeters), 0}};
+             std::bit_cast<std::uint32_t>(render::kIrradianceViewBiasMeters), 0}};
 }
 
 [[nodiscard]] inline auto

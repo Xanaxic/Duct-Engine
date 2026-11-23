@@ -8,7 +8,8 @@ uint4 Counts() { return (queryCase == 1 || queryCase == 3) ? uint4(1, 2, 1, 1) :
 float4 Energy(float2 uv) {
     uint4 counts = Counts();
     int index = int(uv.y * counts.x * counts.y * counts.z);
-    return float4(((queryCase == 1 || queryCase == 3) ? index : index % 2).xxx, 1);
+    float value = queryCase == 0 ? ((index / 2) % 2 == 0 ? 10.0 : 1.0) : float(index);
+    return float4(value.xxx, 1);
 }
 #define DUCT_GI_FLOAT2 float2
 #define DUCT_GI_FLOAT3 float3
@@ -33,14 +34,16 @@ void main(uint3 id : SV_DispatchThreadID) {
         float3 a = SampleIrradianceVolume(p, normal, normal, float3(1, 0, 0), normal, 1, false).irradiance;
         float3 b = SampleIrradianceVolume(p, normal, normal, float3(-1, 0, 0), normal, 1, false).irradiance;
         output[id.x] = float4(a.x, b.x, 0, 0);
-    } else if ((queryCase == 1 || queryCase == 3)) {
-        output[id.x] = float4(SampleIrradianceVolume(float3(0, -.01, 0), normal, normal,
+    } else if (queryCase == 1) {
+        normal = float3(.8, .6, 0);
+        output[id.x] = float4(SampleIrradianceVolume(float3(-.5, 0, 0), normal, normal,
                                  float3(0, 0, 0), normal, 1, false).irradiance, 0);
     } else if (queryCase == 2) {
         output[id.x] = float4(IsInsideIrradianceVolume(float3(0, -1.01, 0)) ? 1 : 0,
                               0, 0, 0);
     } else {
-        float3 p = float3(0, -.01, 0);
+        float3 p = float3(-.5, 0, 0);
+        normal = float3(.8, .6, 0);
         float a = SampleIrradianceVolume(p, normal, normalize(float3(1, 1, 0)),
             float3(0, 0, 0), normal, 1, false).irradiance.x;
         float b = SampleIrradianceVolume(p, normal, normalize(float3(-1, -1, 0)),

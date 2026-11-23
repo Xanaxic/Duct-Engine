@@ -45,6 +45,9 @@ class RuntimeControls {
     GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
         -> std::optional<render::DepthGraphBinding> = 0;
     [[nodiscard]] virtual auto
+    GetPublishedSceneViewNormal(const render::OutputId& outputId) const noexcept
+        -> std::optional<render::GraphTextureBinding> = 0;
+    [[nodiscard]] virtual auto
     GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics = 0;

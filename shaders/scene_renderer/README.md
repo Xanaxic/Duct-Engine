@@ -26,6 +26,23 @@ Poly Haven's CC0 Kiara 1 Dawn HDRI. Resource provenance and regeneration command
 | 3 | Fragment (shadowed variants) | `ShadowUniforms` (336 bytes) | `sampler2DShadow uShadowMaps[4]` | - | - | - | - | Four cascades, texel/depth-range offsets, blend and distance fade |
 | - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | - | Per-draw transform |
 
+## Depth and view-normal variants
+
+The prepass uses the exact same invariant GLSL / precise HLSL Forward VS as scene color, including
+the lightmapped model push. Its fragment shader reads the view rotation from three float4 rows in
+the 48 B fragment push at offset 64. Native D3D12 push register spaces are 4 (unshadowed) and 5
+(shadowed); Vulkan uses one fragment block at offset 64. The Mask variant uses the same
+`scene_material_coverage` functions and base-color texture as scene shading. Opaque does not
+sample material textures.
+
+`scene_view_normal.inc` packs two 12-bit octahedral coordinates in RGB; A is 255 for coverage.
+The normal is Duct RH view space (−Z forward, +Y up), from the interpolated vertex normal with a
+single back-face flip. The cleared zero texel has no normal. Read with HLSL `Load` / GLSL
+`texelFetch`, never filtered sampling. Frame set 0, binding 8 (`t8/s8, space0`) is the
+`sceneViewNormal` combined resource; binding 7 remains reserved. DXIL retains only t8 because
+`Load` does not use the declared sampler. Binding 8 is consulted for coverage only for
+opaque/masked fragments at depths ≥ 65534/65535 when `environmentFlags.w` bit 0 is set.
+
 ## Vertex Attributes
 
 | Location | Format | Offset | Field |
@@ -83,8 +100,27 @@ These commands must be run from this directory (`shaders/scene_renderer/`). The 
 - Vulkan GLSL 4.50 (`#version 450`), matching Vulkan 1.3.
 - The vertex shader uses set=0 frame data and push constants for transform; normals use the inverse-transpose model basis, tangents use the model linear basis, are re-orthogonalized, and fall back to a stable tangent when degenerate, so non-uniform scale is supported for the B24 path.
 - Directional lighting is disabled by setting `lightDirectionIntensity.w` to zero; there is no separate shader-side `hasLight` flag in B24.
-- Metallic-roughness textures follow glTF ORM convention: roughness in G, metallic in B. Occlusion in R multiplies indirect diffuse/specular only.
+- Metallic-roughness textures follow glTF ORM convention: roughness in G, metallic in B. Material occlusion is read from R. With Frame flags W bit 1 clear, material AO multiplies the original sum of indirect diffuse and specular. With bit 1 set, opaque and masked geometry read Frame binding 7 by integer pixel, use `min(materialAO, gtao)`, and apply Jimenez and Lagarde separately to indirect diffuse and specular. Transparency, direct lighting and emissive are unchanged. AOOnly returns the applicable scalar.
 - Emissive contributes self-illumination only. Alpha MASK/BLEND and double-sided materials are supported; transparency sorts submesh bounds centers. Directional CSM is optional and defaults off; bloom/glow and point/spot lights are deferred. The [Forward contract](../../docs/architecture/01-core/03k-render-pipeline-forward.md) owns shadow coverage, uniforms and caster rules.
 - Environment lighting is enabled only when `environmentFlags.x != 0`; callers must still bind set=2 with an inert entry when no active environment exists so descriptor ABI stays complete without pretending an environment loaded.
 - IBL remains enabled at grazing angles with clamped `N dot V = 0`; switching the entire environment contribution off at that boundary creates a dark seam on interpolated normals.
 - The irradiance cubemap stores the hemispherical integral `E = integral(L cos(theta) domega)`. The fragment shader applies the Lambert `albedo / pi` term so direct and IBL diffuse use the same energy convention.
+
+## XeGTAO
+
+After the depth/normal prepass, `gtao_prefilter.comp.hlsl` builds five R32F depth mips in one
+dispatch. `gtao_main.comp.hlsl` reconstructs Duct view-space positions and integrates three
+two-sided slices in an orthonormal basis perpendicular to the view direction. Slice rotation
+and step jitter use separate, fixed-point interleaved gradient phases with per-pixel PCG
+jitter, without a repeated noise tile or temporal history. Horizon samples outside the viewport
+are skipped; four-neighbor edge packing still
+clamps its depth lookups at the viewport boundary. The pass packs the result and four edges into two
+full-resolution R8_UNorm images. `gtao_denoise.comp.hlsl` writes the final R8_UNorm SceneGTAO
+using one cross-edge-weighted pass, depth/coverage gates, and the authored intensity.
+
+All three use `cs_6_0` and the same 64-byte push layout. Generate DXIL with
+`dxc -T cs_6_0 -E main -HV 2021 -O3 -WX` and SPIR-V with the same options plus
+`-spirv -fspv-target-env=vulkan1.3`; update their manifest entries together.
+Frame binding 7 points to SceneGTAO for enabled lit scene views and the shared white texture
+otherwise. See the [Forward contract](../../docs/architecture/01-core/03k-render-pipeline-forward.md#ambient-occlusion-inputs-and-shading)
+for pass order and ownership.

@@ -8,6 +8,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/component_inspector_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -320,6 +321,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                           .textValue = FormatLightingProbeState(
                                               {volumeState.validity}, volumeState.activity)});
         }
+        const auto* environment =
+            componentType->typeHash == scene::EnvironmentComponent::StaticTypeHash()
+                ? static_cast<const scene::EnvironmentComponent*>(instance.Unwrap().instance)
+                : nullptr;
         for (const core::PropertyInfo& property : componentType->properties) {
             if (!property.IsVisible()) {
                 continue;
@@ -340,6 +345,20 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 !static_cast<const scene::DirectionalLight*>(instance.Unwrap().instance)
                      ->castsShadow)
                 continue;
+            if (environment) {
+                const bool manualOnly = property.name == "manualEV";
+                const bool autoOnly = property.name == "minEV" || property.name == "maxEV" ||
+                                      property.name == "lowPercent" ||
+                                      property.name == "highPercent" ||
+                                      property.name == "speedUp" || property.name == "speedDown";
+                const bool aoOnly = property.name == "aoRadius" || property.name == "aoIntensity";
+                if ((aoOnly && !environment->aoEnabled) ||
+                    (manualOnly && environment->exposureMode != scene::ExposureMode::Manual) ||
+                    (autoOnly && environment->exposureMode != scene::ExposureMode::Auto)) {
+                    ++nextKey; // Keep visible property identities stable across mode changes.
+                    continue;
+                }
+            }
             PropertyStorage stored{
                 .key = UiKey{nextKey++},
                 .address = {.entity = selectedId,
@@ -354,6 +373,57 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 .typeLabel = std::string(PropertyTypeLabel(property.type)),
                 .editing = input.editingProperty == UiKey{nextKey - 1},
             };
+            if (environment && property.name == "aoEnabled") {
+                stored.label = "Ambient Occlusion";
+            } else if (environment &&
+                       (property.name == "aoRadius" || property.name == "aoIntensity")) {
+                const bool radius = property.name == "aoRadius";
+                stored.label = radius ? "Radius" : "Intensity";
+                stored.minimum = radius ? scene::kAORadiusMin : 0.0F;
+                stored.maximum = radius ? scene::kAORadiusMax : 1.0F;
+                stored.step = 0.05F;
+                stored.precision = 2;
+                if (radius) {
+                    stored.unit = editor_widgets::NumberUnit::Metres;
+                    stored.hint = "m";
+                }
+            } else if (environment && property.type == core::PropertyType::Float32) {
+                const auto inDomain = [](float value, float minimum, float maximum) {
+                    return std::isfinite(value) && value >= minimum && value <= maximum;
+                };
+                const auto name = property.name;
+                constexpr float evLimit = scene::kExposureEVLimit;
+                stored.step = 0.1F;
+                stored.precision = 2;
+                if (name == "lowPercent" || name == "highPercent") {
+                    constexpr float gap = 0.01F;
+                    const bool low = name == "lowPercent";
+                    stored.minimum = !low && inDomain(environment->lowPercent, 0.0F, 100.0F)
+                                         ? std::min(100.0F, environment->lowPercent + gap)
+                                         : 0.0F;
+                    stored.maximum = low && inDomain(environment->highPercent, 0.0F, 100.0F)
+                                         ? std::max(0.0F, environment->highPercent - gap)
+                                         : 100.0F;
+                    stored.step = 0.5F;
+                    stored.hint = "%";
+                } else if (name == "speedUp" || name == "speedDown") {
+                    stored.minimum = scene::kExposureSpeedMin;
+                    stored.maximum = scene::kExposureSpeedMax;
+                    stored.hint = "1/s";
+                } else {
+                    const float limit =
+                        name == "compensationEV" ? scene::kExposureCompensationLimit : evLimit;
+                    stored.minimum = name == "maxEV" && inDomain(environment->minEV, -limit, limit)
+                                         ? environment->minEV
+                                         : -limit;
+                    stored.maximum = name == "minEV" && inDomain(environment->maxEV, -limit, limit)
+                                         ? environment->maxEV
+                                         : limit;
+                    stored.hint = "EV";
+                    if (name == "compensationEV")
+                        stored.label = "Compensation";
+                }
+            }
             if (shadowBias || shadowNormal) {
                 stored.step = 0.05F;
                 stored.precision = 2;
@@ -515,6 +585,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.access = inspector::PropertyAccess::ReadOnly;
                 break;
             }
+            if (environment && property.name == "exposureMode")
+                stored.enumPresentation = inspector::EnumPresentation::Segments;
             if (componentType->typeHash == scene::MeshRenderer::StaticTypeHash() &&
                 property.name == "mobility") {
                 stored.enumPresentation = inspector::EnumPresentation::Segments;
@@ -530,6 +602,32 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 mobility.emplace(std::move(stored));
             } else {
                 section.properties.push_back(std::move(stored));
+            }
+        }
+        if (environment) {
+            const UiKey warningKey{nextKey++};
+            const UiKey aoWarningKey{nextKey++};
+            const auto issue = scene::ValidateExposureFields(environment->Exposure());
+            if (issue != scene::ExposureFieldIssue::None) {
+                section.properties.push_back({.key = warningKey,
+                                              .address = {.entity = selectedId},
+                                              .kind = StoredRowKind::Text,
+                                              .textValue = scene::ExposureIssueMessage(issue),
+                                              .warning = true,
+                                              .fullWidth = true,
+                                              .advance = 40.0F});
+            }
+            const auto aoIssue =
+                scene::ValidateAmbientOcclusionFields(environment->AmbientOcclusion());
+            if (aoIssue != scene::AmbientOcclusionFieldIssue::None) {
+                section.properties.push_back(
+                    {.key = aoWarningKey,
+                     .address = {.entity = selectedId},
+                     .kind = StoredRowKind::Text,
+                     .textValue = scene::AmbientOcclusionIssueMessage(aoIssue),
+                     .warning = true,
+                     .fullWidth = true,
+                     .advance = 40.0F});
             }
         }
         if (localLight) {

@@ -8,11 +8,14 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/io/vfs.h"
+#include "engine/core/log/log.h"
 #include "engine/core/math/constants.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
@@ -27,8 +30,11 @@
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
+#include <functional>
+#include <memory>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 namespace duct::runtime {
 namespace {
@@ -53,7 +59,8 @@ auto MountProjectManifest(app::EngineContext& engine, const std::string& path) -
                     "Parsing runtime dev manifest " + virtualPath);
     for (const auto& entry : manifest.assets) {
         const std::string payload = "/project/" + entry.path;
-        if (!engine.vfs->Exists(payload)) {
+        if (entry.kind != resource::asset_kind_ids::kSurfaceLightmap &&
+            !engine.vfs->Exists(payload)) {
             return Result<void>::Err(ErrorCode::FileNotFound,
                                      "Runtime dev manifest payload is unavailable: " + payload +
                                          " (asset " + core::FormatGuid(entry.assetId) + ")",
@@ -66,9 +73,18 @@ auto MountProjectManifest(app::EngineContext& engine, const std::string& path) -
     return Result<void>::Ok();
 }
 
+// Runtime startup owns ordinary scene references alongside the ECS. The mounted LightmapSet
+// separately owns Atlas and exact-generation mesh references and can be shared by cloned worlds.
+struct SceneResources {
+    ~SceneResources() {
+        for (auto& release : releases)
+            release();
+    }
+    std::vector<std::function<void()>> releases;
+};
+
 auto LoadSceneResources(app::EngineContext& engine) -> Result<void> {
-    // The standalone world stays mounted until Application destroys this registry. Load on the
-    // startup thread once, before SceneRenderer's find-loaded extraction path.
+    auto lease = std::make_unique<SceneResources>();
     const auto load = [&]<typename T>(const resource::Ref<T>& ref) -> Result<resource::Handle<T>> {
         if (ref.IsNull())
             return Result<resource::Handle<T>>::Ok({});
@@ -77,6 +93,10 @@ auto LoadSceneResources(app::EngineContext& engine) -> Result<void> {
                                                      *engine.assetRegistry,
                                                      resource::LoadRequest::For<T>(ref.assetId)),
                         "Loading runtime scene asset " + core::FormatGuid(ref.assetId));
+        lease->releases.emplace_back([registry = engine.resourceRegistry, handle] {
+            if (auto released = registry->Unload(handle); released.IsErr())
+                DUCT_LOG_ERROR_OBJECT(log::Category{"RuntimeProjectScene"}, released.GetError());
+        });
         return Result<resource::Handle<T>>::Ok(handle);
     };
     const auto loadMesh = [&](const scene::MeshRenderer& mesh) -> Result<void> {
@@ -115,7 +135,26 @@ auto LoadSceneResources(app::EngineContext& engine) -> Result<void> {
     loadRefs(&scene::EnvironmentComponent::environment);
     loadRefs(&scene::IrradianceVolume::irradiance);
     loadRefs(&scene::ReflectionProbe::reflection);
-    return status;
+    DUCT_TRY(std::move(status));
+    if (const auto id = engine.sceneWorld->GetBakedLightmapAssetId(); !id.IsNull()) {
+        const auto mount = [&]() -> Result<void> {
+            DUCT_TRY_ASSIGN(auto artifact, engine.assetRegistry->GetRegisteredArtifact(id));
+            DUCT_TRY_ASSIGN(auto handle, load(resource::Ref<resource::LightmapResource>{id}));
+            DUCT_TRY_ASSIGN(auto lightmap, engine.resourceRegistry->Get(handle));
+            DUCT_TRY(
+                scene_renderer::MountSceneLightmap(lightmap.get(), artifact, *engine.assetRegistry,
+                                                   *engine.resourceRegistry, *engine.sceneWorld)
+                    .Map([](auto) {}));
+            return Result<void>::Ok();
+        };
+        if (auto mounted = mount(); mounted.IsErr()) {
+            DUCT_LOG_WARN(log::Category{"RuntimeProjectScene"},
+                          "Surface lightmap %s was not mounted: %s", core::FormatGuid(id).c_str(),
+                          FormatError(mounted.GetError()).c_str());
+        }
+    }
+    engine.world->SetSingleton<std::unique_ptr<SceneResources>>(std::move(lease));
+    return Result<void>::Ok();
 }
 
 } // namespace
@@ -135,6 +174,7 @@ auto PrepareProjectScene(app::EngineContext& engine, const config::EngineConfig&
     core::TypeRegistry types;
     DUCT_TRY_ASSIGN([[maybe_unused]] auto load,
                     scene::Serializer(types).Load(*engine.sceneWorld, sceneBytes), sceneContext);
+    DUCT_TRY(engine.sceneWorld->SetLightmaps(nullptr));
 
     if (settings.startupCamera.IsNull()) {
         return Result<void>::Err(ErrorCode::InvalidData,

@@ -44,6 +44,7 @@ namespace duct::asset_database {
 inline constexpr std::string_view kIrradianceBakeProfile = "duct.irradiance_raster_octahedral:1";
 inline constexpr std::string_view kReflectionBakeProfile =
     "duct.reflection-bake.v2.gpu-bc6h-quality";
+inline constexpr std::string_view kSurfaceLightmapBakeProfile = "duct.surface_lightmap_bake";
 
 inline constexpr std::uint32_t kAssetDatabaseSchemaVersion = 3;
 inline constexpr std::uint32_t kSourceMetaVersion = 3;

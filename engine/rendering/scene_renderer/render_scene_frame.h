@@ -73,6 +73,7 @@ struct RenderSceneData {
 
 struct RenderSceneView {
     RenderViewData camera{};
+    render::ExposureHistoryContext exposureContext{};
     ViewReflectionProbes reflectionProbes{};
     render::WorldId worldId{};
     render::OutputId outputId{};

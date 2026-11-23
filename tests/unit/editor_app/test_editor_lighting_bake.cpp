@@ -1,4 +1,5 @@
 #include "editor-app/app/product/editor_lighting_bake_inputs.h"
+#include "editor-app/app/product/editor_lightmap_scene.h"
 
 #include "editor-app/app/product/composition/editor_command_menus.h"
 #include "editor-app/app/product/editor_domain_session.h"
@@ -10,6 +11,7 @@
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/core/io/atomic_file.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
@@ -17,6 +19,7 @@
 #include "engine/ecs/world.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
+#include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/scene_renderer/render_reflection_probes.h"
 #include "engine/rendering/shader_system/shader_library.h"
@@ -41,14 +44,18 @@
 #include "tests/shared/rendering/mock_rhi_device.h"
 #include "tests/shared/temp_dir.h"
 #include "tests/unit/editor_app/editor_box_resource_test_support.h"
+#include "tools/asset_importer/mesh_import.h"
+#include "tools/texture_codec/texture_codec.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <ranges>
 #include <type_traits>
 
 namespace duct::editor {
@@ -56,6 +63,331 @@ namespace {
 
 static_assert(!std::is_move_constructible_v<DomainSession>);
 static_assert(!std::is_move_assignable_v<DomainSession>);
+
+class LightmapScenePacking : public ::testing::Test {
+  protected:
+    io::VFS vfs;
+    resource::Registry resources{vfs};
+    resource::AssetRegistry assets;
+    ecs::World world;
+    scene::World scene{world};
+    std::optional<tests::TempDir> directory;
+    static constexpr core::AssetId kMesh{0x6610, 1};
+    static constexpr core::ArtifactId kArtifact{0x6610, 2};
+
+    auto Install(resource::MeshResource mesh) -> Result<void> {
+        DUCT_TRY(scene.InitializeSnapshotCodecs());
+        DUCT_TRY_ASSIGN(auto dir, tests::TempDir::Create("packed_lightmap_scene"));
+        directory.emplace(std::move(dir));
+        DUCT_TRY(vfs.Mount({.virtualRoot = "/bake", .physicalRoot = directory->Path()}));
+        DUCT_TRY_ASSIGN(const auto bytes, resource::WriteMeshToBytes(mesh));
+        DUCT_TRY(io::WriteBinaryFileAtomic(directory->Subpath("receiver.ductmesh"), bytes));
+        return assets.RegisterAsset(kMesh, "/bake/receiver.ductmesh",
+                                    resource::Traits<resource::MeshResource>::GetTypeHash(),
+                                    kArtifact);
+    }
+
+    auto Receiver(std::uint64_t id, math::float3 position, float scale = 1.F) -> Result<void> {
+        DUCT_TRY_ASSIGN(const auto entity, scene.CreateEntityWithId({0x6610, id}));
+        DUCT_TRY(
+            scene.SetTransform(entity, {.position = position, .scale = {scale, scale, scale}}));
+        scene::MeshRenderer renderer;
+        renderer.meshRef.assetId = kMesh;
+        renderer.mobility = scene::MeshMobility::Static;
+        auto added = world.AddComponent<scene::MeshRenderer>(entity, std::move(renderer));
+        if (added.IsErr())
+            return Result<void>::Err(std::move(added).TakeError());
+        return Result<void>::Ok();
+    }
+};
+
+TEST_F(LightmapScenePacking, ImportedSharedEdgeMaterialPrimitivesReceiveDisjointBakeUvs) {
+    auto source = tests::TempDir::Create("lightmap_gltf");
+    ASSERT_TRUE(source.IsOk()) << FormatError(source.GetError());
+    const std::array<float, 12> positions{0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0};
+    const std::array<std::uint16_t, 6> indices{0, 1, 2, 2, 1, 3};
+    {
+        std::ofstream bin(source.Unwrap().Subpath("surface.bin"), std::ios::binary);
+        bin.write(reinterpret_cast<const char*>(positions.data()), sizeof(positions));
+        bin.write(reinterpret_cast<const char*>(indices.data()), sizeof(indices));
+        ASSERT_TRUE(bin.good());
+        std::ofstream gltf(source.Unwrap().Subpath("surface.gltf"));
+        gltf << R"({
+            "asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+            "meshes":[{"primitives":[
+              {"attributes":{"POSITION":0},"indices":1,"material":0},
+              {"attributes":{"POSITION":0},"indices":2,"material":1}]}],
+            "materials":[{"name":"Plaster"},{"name":"Tile"}],
+            "buffers":[{"uri":"surface.bin","byteLength":60}],
+            "bufferViews":[{"buffer":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":6},
+                           {"buffer":0,"byteOffset":54,"byteLength":6}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3"},
+                         {"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"},
+                         {"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+        ASSERT_TRUE(gltf.good());
+    }
+    auto imported = asset_importer::ImportMesh(source.Unwrap().Subpath("surface.gltf"));
+    ASSERT_TRUE(imported.IsOk()) << FormatError(imported.GetError());
+    auto& mesh = imported.Unwrap().mesh;
+    ASSERT_EQ(mesh.GetSubMeshes().size(), 2U);
+    std::array<std::array<math::float2, 3>, 2> uv{};
+    for (std::uint32_t slot = 0; slot < uv.size(); ++slot) {
+        const auto& submesh = mesh.GetSubMeshes()[slot];
+        EXPECT_EQ(submesh.materialSlot, slot);
+        ASSERT_EQ(submesh.indexCount, 3U);
+        for (std::size_t i = 0; i < 3; ++i) {
+            uv[slot][i] = mesh.GetVertices()[mesh.GetIndices()[submesh.indexOffset + i]].texCoord1;
+            EXPECT_GE(uv[slot][i].x, 0.F);
+            EXPECT_GE(uv[slot][i].y, 0.F);
+            EXPECT_LE(uv[slot][i].x, 1.F);
+            EXPECT_LE(uv[slot][i].y, 1.F);
+        }
+        const auto a = uv[slot][1] - uv[slot][0], b = uv[slot][2] - uv[slot][0];
+        EXPECT_GT(std::abs(a.x * b.y - a.y * b.x), 0.F);
+    }
+    // Disjoint triangle interiors have a separating axis normal to an edge of either triangle.
+    float separation = 0.F;
+    for (const auto& triangle : uv) {
+        for (std::size_t i = 0; i < triangle.size(); ++i) {
+            const auto edge = triangle[(i + 1) % 3] - triangle[i];
+            const auto project = [&](math::float2 p) { return edge.y * p.x - edge.x * p.y; };
+            const auto a = std::ranges::minmax(uv[0] | std::views::transform(project));
+            const auto b = std::ranges::minmax(uv[1] | std::views::transform(project));
+            separation = std::max({separation, a.min - b.max, b.min - a.max});
+        }
+    }
+    EXPECT_GT(separation, 0.F);
+    const auto installed = Install(std::move(mesh));
+    ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
+    ASSERT_TRUE(Receiver(1, {}).IsOk());
+    const auto packed = PrepareLightmapBakeScene(scene, assets, resources);
+    ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
+    EXPECT_EQ(packed.Unwrap().header.geometry[3], 2U);
+    EXPECT_GT(std::ranges::count_if(packed.Unwrap().texels,
+                                    [](const auto& item) { return item.sample[1] != 0; }),
+              0);
+}
+
+TEST_F(LightmapScenePacking, MissingUvNamesTheReceiver) {
+    std::vector<resource::StaticMeshVertex> vertices{
+        {.position = {0, 0, 0}, .normal = {0, 0, 1}},
+        {.position = {1, 0, 0}, .normal = {0, 0, 1}},
+        {.position = {0, 1, 0}, .normal = {0, 0, 1}},
+    };
+    ASSERT_TRUE(Install(resource::MeshResource{std::move(vertices), {0, 1, 2}}).IsOk());
+    ASSERT_TRUE(Receiver(1, {}).IsOk());
+    const core::SceneEntityId id{0x6610, 1};
+    auto result = PrepareLightmapBakeScene(scene, assets, resources);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_NE(result.GetError().Message().find(core::FormatGuid(id)), std::string::npos);
+    ASSERT_TRUE(scene.SetName(*scene.FindBySceneId(id), "Sponza").IsOk());
+    result = PrepareLightmapBakeScene(scene, assets, resources);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Message(),
+              "Lightmap receiver 'Sponza' has no bakeable UV1 triangles");
+}
+
+TEST_F(LightmapScenePacking, ThinClosedWallStaysWeldedInPackedBvh) {
+    std::vector<resource::StaticMeshVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    const auto scale = [](math::float3 v) { return math::float3{v.x * 2, v.y, v.z * .0005F}; };
+    for (std::uint32_t face = 0; face < 6; ++face) {
+        const auto n = render_assets::kCubeForward[face];
+        const auto u = render_assets::kCubeRight[face], v = render_assets::kCubeUp[face];
+        const auto base = static_cast<std::uint32_t>(vertices.size());
+        const auto ox = static_cast<float>(face % 3) / 3.F + .02F;
+        const auto oy = static_cast<float>(face / 3) / 2.F + .02F;
+        const std::array corners{n - u - v, n + u - v, n + u + v, n - u + v};
+        const std::array coords{math::float2{ox, oy}, math::float2{ox + .27F, oy},
+                                math::float2{ox + .27F, oy + .43F}, math::float2{ox, oy + .43F}};
+        for (std::size_t i = 0; i < corners.size(); ++i)
+            vertices.push_back({.position = scale(corners[i]),
+                                .normal = n,
+                                .texCoord0 = coords[i],
+                                .tangent = {u.x, u.y, u.z, 1},
+                                .texCoord1 = coords[i]});
+        indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    }
+    const auto install = Install(resource::MeshResource{std::move(vertices), std::move(indices)});
+    ASSERT_TRUE(install.IsOk()) << FormatError(install.GetError());
+    ASSERT_TRUE(Receiver(1, {10000, -5000, 20000}).IsOk());
+    const auto result = PrepareLightmapBakeScene(scene, assets, resources);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& packed = result.Unwrap();
+    EXPECT_EQ(packed.worldOrigin, (math::double3{10000, -5000, 20000}));
+    const auto [nodeOffset, nodeCount, triangleOffset, triangleCount] = packed.header.geometry;
+    EXPECT_EQ(triangleCount, 12U);
+    ASSERT_GT(nodeCount, 1U);
+    const auto& low = packed.scene[nodeOffset];
+    const auto& high = packed.scene[nodeOffset + 1];
+    EXPECT_LT(std::bit_cast<float>(low[2]), -.0005F);
+    EXPECT_GT(std::bit_cast<float>(high[2]), .0005F);
+    std::uint32_t total = 0;
+    const auto visit = [&](auto&& self, std::uint32_t node, std::uint32_t depth) -> void {
+        ASSERT_LT(node, nodeCount);
+        ASSERT_LE(depth, 48U);
+        const auto a = packed.scene[nodeOffset + 2 * node][3];
+        const auto b = packed.scene[nodeOffset + 2 * node + 1][3];
+        if ((b & 0x80000000U) != 0) {
+            const auto count = b & 0x7fffffffU;
+            EXPECT_LE(count, 8U);
+            EXPECT_GT(count, 0U);
+            EXPECT_LE(a + count, triangleCount);
+            total += count;
+        } else {
+            ASSERT_GT(a, node);
+            ASSERT_GT(b, node);
+            self(self, a, depth + 1);
+            self(self, b, depth + 1);
+        }
+    };
+    visit(visit, 0, 0);
+    EXPECT_EQ(total, triangleCount);
+    for (std::uint32_t t = 0; t < triangleCount; ++t)
+        for (std::uint32_t i = 0; i < 3; ++i) {
+            const auto& point = packed.scene[triangleOffset + 7 * t + i];
+            EXPECT_FLOAT_EQ(std::abs(std::bit_cast<float>(point[0])), 2.F);
+            EXPECT_FLOAT_EQ(std::abs(std::bit_cast<float>(point[1])), 1.F);
+            EXPECT_FLOAT_EQ(std::abs(std::bit_cast<float>(point[2])), .0005F);
+        }
+}
+
+TEST_F(LightmapScenePacking, ShelfKeepsStableTilesAndRasterizesPositiveAreaOutsideCenter) {
+    std::vector<resource::StaticMeshVertex> vertices;
+    for (const auto uv : {math::float2{0, 0}, math::float2{.02F, 0}, math::float2{0, .02F}})
+        vertices.push_back({.position = {uv.x, uv.y, 0},
+                            .normal = {0, 0, 1},
+                            .texCoord0 = uv,
+                            .tangent = {1, 0, 0, 1},
+                            .texCoord1 = uv});
+    const auto install = Install(resource::MeshResource{std::move(vertices), {0, 1, 2}});
+    ASSERT_TRUE(install.IsOk()) << FormatError(install.GetError());
+    ASSERT_TRUE(Receiver(3, {1, 0, 0}).IsOk());
+    ASSERT_TRUE(Receiver(1, {0, 0, 0}).IsOk());
+    ASSERT_TRUE(Receiver(2, {0, 1, 0}, 5).IsOk());
+    const auto result = PrepareLightmapBakeScene(scene, assets, resources);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& packed = result.Unwrap();
+    ASSERT_EQ(packed.receivers.size(), 3U);
+    EXPECT_EQ(packed.width, 128U);
+    EXPECT_EQ(packed.height, 256U);
+    const auto& small = packed.receivers[0];
+    EXPECT_EQ(small.size, 32U);
+    EXPECT_EQ(small.x, 0U);
+    EXPECT_EQ(small.y, 128U);
+    EXPECT_FLOAT_EQ(small.surface.uvScaleBias.x, 27.F / 128);
+    EXPECT_FLOAT_EQ(small.surface.uvScaleBias.w, 130.5F / 256);
+    EXPECT_EQ(packed.receivers[1].size, 128U);
+    EXPECT_EQ(packed.receivers[1].y, 0U);
+    EXPECT_EQ(packed.receivers[2].x, 32U);
+    EXPECT_EQ(packed.receivers[2].y, 128U);
+    const auto index = (small.y + 2) * packed.width + small.x + 3;
+    const auto& work = packed.texels[index];
+    EXPECT_EQ(work.sample[1], 1U);
+    EXPECT_EQ(work.geometric[3], 0U);
+    EXPECT_NEAR(std::bit_cast<float>(work.sample[2]), .9506173F, 1e-6F);
+    EXPECT_NEAR(std::bit_cast<float>(work.sample[3]), .02469136F, 1e-6F);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(work.sample[0]), 1.F / 27);
+    EXPECT_EQ(packed.texels[index + 1].sample[1], 0U);
+}
+
+TEST_F(LightmapScenePacking, PackedInputsUseLinearMaterialAndSkyWithUnculledLights) {
+    using resource::TextureFormat;
+    const std::vector<resource::StaticMeshVertex> vertices{
+        {.position = {0, 0, 0}, .normal = {0, 0, 1}, .tangent = {1, 0, 0, 1}},
+        {.position = {1, 0, 0}, .normal = {0, 0, 1}, .tangent = {1, 0, 0, 1}, .texCoord1 = {1, 0}},
+        {.position = {0, 1, 0}, .normal = {0, 0, 1}, .tangent = {1, 0, 0, 1}, .texCoord1 = {0, 1}}};
+    ASSERT_TRUE(Install(resource::MeshResource{vertices, {0, 1, 2}}).IsOk());
+    ASSERT_TRUE(Receiver(1, {}).IsOk());
+    const core::AssetId baseId{0x6611, 1}, emissionId{0x6611, 2}, materialId{0x6611, 3},
+        skyId{0x6611, 4};
+    const auto registerAsset = [&]<typename T>(core::AssetId id, const char* path, T value) {
+        EXPECT_TRUE(assets.RegisterAsset(id, path, resource::Traits<T>::GetTypeHash()).IsOk());
+        return resources.RegisterLoaded<T>(path, std::move(value));
+    };
+    std::vector<std::byte> rgba(4 * 4 * 4, std::byte{128});
+    const std::vector<std::byte> black(4 * 4 * 4);
+    auto bc = texture_codec::EncodeImage({4, 4, TextureFormat::R8G8B8A8_SRGB, black},
+                                         TextureFormat::BC7_SRGB);
+    auto small = texture_codec::EncodeImage(
+        {2, 2, TextureFormat::R8G8B8A8_SRGB, std::span{rgba}.first(16)}, TextureFormat::BC7_SRGB);
+    ASSERT_TRUE(bc.IsOk()) << FormatError(bc.GetError());
+    ASSERT_TRUE(small.IsOk()) << FormatError(small.GetError());
+    auto chain = std::move(bc).Unwrap();
+    chain.insert(chain.end(), small.Unwrap().begin(), small.Unwrap().end());
+    ASSERT_TRUE(
+        registerAsset(baseId, "/bake/base",
+                      resource::TextureResource{4, 4, TextureFormat::BC7_SRGB, std::move(chain), 2})
+            .IsOk());
+    ASSERT_TRUE(
+        registerAsset(emissionId, "/bake/le",
+                      resource::TextureResource{
+                          1, 1, TextureFormat::R8G8B8A8_SRGB, {rgba.begin(), rgba.begin() + 4}})
+            .IsOk());
+    resource::MaterialTextureSlots slots;
+    slots.baseColorMap.texture.assetId = baseId;
+    slots.emissiveMap.texture.assetId = emissionId;
+    ASSERT_TRUE(
+        registerAsset(materialId, "/bake/material",
+                      resource::MaterialResource({1, .5F, 1, 1}, .25F, .5F, 1, {2, 0, 0}, slots,
+                                                 resource::MaterialAlphaMode::Opaque, .5F, true))
+            .IsOk());
+    const auto receiver = scene.FindBySceneId({0x6610, 1}).value();
+    world.TryGetComponent<scene::MeshRenderer>(receiver)->materials = {{.assetId = materialId}};
+
+    std::vector<std::uint16_t> faces(6 * 4);
+    for (std::size_t face = 0; face < 6; ++face) {
+        faces[face * 4] = math::FloatToHalfBits(static_cast<float>(face + 1));
+        faces[face * 4 + 3] = math::FloatToHalfBits(1);
+    }
+    const auto data = std::as_bytes(std::span{faces});
+    std::vector<std::byte> skyMips;
+    for (std::size_t face = 0; face < 6; ++face) {
+        skyMips.resize(skyMips.size() + 64 * 64 * 8);
+        const auto pixel = data.subspan(face * 8, 8);
+        for (int texel = 0; texel < 32 * 32; ++texel)
+            skyMips.insert(skyMips.end(), pixel.begin(), pixel.end());
+        skyMips.resize(skyMips.size() + 16 * 16 * 8);
+    }
+    auto env = resource::CreateEnvironmentResource({.envCubemapSize = 64,
+                                                    .envCubemapMipLevels = 3,
+                                                    .irradianceSize = 1,
+                                                    .prefilterSize = 1,
+                                                    .prefilterMipLevels = 1,
+                                                    .envCubemapPixels = std::move(skyMips),
+                                                    .irradiancePixels = {data.begin(), data.end()},
+                                                    .prefilterPixels = {data.begin(), data.end()}});
+    ASSERT_TRUE(env.IsOk()) << FormatError(env.GetError());
+    ASSERT_TRUE(registerAsset(skyId, "/bake/sky", std::move(env).Unwrap()).IsOk());
+    const auto lamp = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.SetTransform(lamp, {.position = {100, 10, 3}}).IsOk());
+    ASSERT_TRUE(
+        world.AddComponent<scene::RectangleLight>(lamp, scene::RectangleLight{.baked = true})
+            .IsOk());
+
+    const auto result = PrepareLightmapBakeScene(scene, assets, resources, skyId);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& packed = result.Unwrap();
+    const auto [material, materialCount, directional, directionalCount] = packed.header.materials;
+    EXPECT_EQ(materialCount, 1U);
+    EXPECT_EQ(directionalCount, 1U);
+    EXPECT_EQ(packed.scene[directional + 1][3], 0U);
+    EXPECT_NEAR(std::bit_cast<float>(packed.scene[material][0]), .21586F * .96F * .75F, .012F);
+    EXPECT_NEAR(std::bit_cast<float>(packed.scene[material][1]), .21586F * .96F * .75F * .5F,
+                .006F);
+    EXPECT_EQ(packed.scene[material][3], 1U);
+    EXPECT_NEAR(std::bit_cast<float>(packed.scene[material + 1][0]), .21586F * 2, 1e-5F);
+
+    const auto [local, localCount, sky, skyTexels] = packed.header.lightsAndSky;
+    EXPECT_EQ(localCount, 1U);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(packed.scene[local][0]), 99.5F);
+    EXPECT_EQ(packed.scene[local + 3][1], 0x80000002U);
+    EXPECT_EQ(skyTexels, 6144U);
+    EXPECT_EQ((packed.scene.size() - sky) * sizeof(BakeUint4), 49152U);
+    for (std::uint32_t face = 0; face < 6; ++face)
+        EXPECT_EQ(packed.scene[sky + face * 512][0],
+                  math::FloatToHalfBits(static_cast<float>(face + 1)));
+}
 
 TEST(LightingBakeTiming, StageChangesDoNotSplitACompleteMainFrameOrCountItTwice) {
     LightingBakeTiming timing;
@@ -602,6 +934,64 @@ TEST(LightingBakeInputs, PhysicalInputsSeparateReflectionEditsAndAdoptedIrradian
     EXPECT_EQ(hidden.reflections, inputs().reflections);
     // Hidden, unavailable geometry is not a capture input and must not prevent a bake.
     EXPECT_TRUE(FrozenLightingScene::Freeze(author, assets, resources).IsOk());
+}
+
+TEST(LightingBakeInputs, LocalLightEditsAffectOnlyTheSurfaceBakeIdentity) {
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    resource::AssetRegistry assets;
+    ecs::World world;
+    scene::World author(world);
+    const auto lamp = author.CreateEntity().Unwrap();
+    auto& light = world.AddComponent<scene::RectangleLight>(lamp).Unwrap().get();
+    const auto capture = [&] { return CaptureLightingBakeInputs(author, assets, resources, {}); };
+    const auto before = capture();
+    light.baked = true;
+    const auto baked = capture();
+    EXPECT_EQ(before.irradiance, baked.irradiance);
+    EXPECT_EQ(before.reflections, baked.reflections);
+    EXPECT_NE(before.lightmaps, baked.lightmaps);
+    light.luminance *= 2;
+    const auto bright = capture();
+    EXPECT_EQ(baked.irradiance, bright.irradiance);
+    EXPECT_EQ(baked.reflections, bright.reflections);
+    EXPECT_NE(baked.lightmaps, bright.lightmaps);
+}
+
+TEST(LightingBakeInputs, ExposureChangesPreserveEveryPhysicalBakeIdentity) {
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    resource::AssetRegistry assets;
+    ecs::World world;
+    scene::World author(world);
+    const auto sky = author.CreateEntity().Unwrap();
+    auto added = world.AddComponent<scene::EnvironmentComponent>(sky);
+    ASSERT_TRUE(added.IsOk());
+    auto& environment = added.Unwrap().get();
+    environment.environment.assetId = {22, 1};
+    const auto capture = [&] { return CaptureLightingBakeInputs(author, assets, resources, {}); };
+    const auto before = capture();
+    environment.manualEV = 2.0F;
+    environment.compensationEV = 4.0F;
+    environment.exposureMode = scene::ExposureMode::Auto;
+    const auto adjusted = capture();
+    EXPECT_EQ(before.irradiance, adjusted.irradiance);
+    EXPECT_EQ(before.reflections, adjusted.reflections);
+    EXPECT_EQ(before.lightmaps, adjusted.lightmaps);
+
+    environment.aoEnabled = false;
+    environment.aoRadius = 0.65F;
+    environment.aoIntensity = 0.35F;
+    const auto ambientOcclusion = capture();
+    EXPECT_EQ(before.irradiance, ambientOcclusion.irradiance);
+    EXPECT_EQ(before.reflections, ambientOcclusion.reflections);
+    EXPECT_EQ(before.lightmaps, ambientOcclusion.lightmaps);
+
+    environment.environment.assetId = {22, 2};
+    const auto changedSky = capture();
+    EXPECT_NE(before.irradiance, changedSky.irradiance);
+    EXPECT_NE(before.reflections, changedSky.reflections);
+    EXPECT_NE(before.lightmaps, changedSky.lightmaps);
 }
 
 class DirectionalLightBakeInputs : public testing::Test {
@@ -1241,6 +1631,17 @@ TEST_F(LightingClear, PreviewNeedsNoSavedIdentityAndCannotOverlapWork) {
     domain.Lighting()->Cancel();
 }
 
+TEST_F(LightingClear, StaticReceiverAdmitsMemoryBakeWithoutProbeOrProject) {
+    const auto entity = scene.CreateEntity().Unwrap();
+    auto& mesh = world.AddComponent<scene::MeshRenderer>(entity).Unwrap().get();
+    mesh.meshRef.assetId = {0x42, 1};
+    mesh.mobility = scene::MeshMobility::Static;
+    EXPECT_TRUE(Availability("duct.command.scene.lighting.bake").executable);
+    EXPECT_FALSE(Availability("duct.command.scene.lighting.preview").executable);
+    mesh.visible = false;
+    EXPECT_FALSE(Availability("duct.command.scene.lighting.bake").executable);
+}
+
 TEST_F(LightingClear, MergedAtlasLimitFailsBeforeAnyCapture) {
     auto limits = device.GetFeatureProfile().limits;
     limits.maxTexture2DDimension = 128;
@@ -1258,7 +1659,7 @@ TEST_F(LightingClear, MergedAtlasLimitFailsBeforeAnyCapture) {
         {.world = &scene,
          .document = document,
          .documentGeneration = [&] { return domain.SceneEdit().DocumentGeneration(); },
-         .previewOnly = true});
+         .mode = duct::editor::LightingBakeMode::Preview});
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(result.GetError().Message().find("geometry atlas 112x192 exceeds limit 128"),
@@ -1324,7 +1725,8 @@ TEST_F(LightingClear, SavedSceneWaitsForRegistrationBeforeStartingPersistentBake
     EXPECT_EQ(domain.Lighting()->Capture(), nullptr);
     ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
     ASSERT_TRUE(domain.ProjectAssets().Poll().IsOk());
-    EXPECT_TRUE(Availability("duct.command.scene.lighting.bake").executable);
+    EXPECT_FALSE(Availability("duct.command.scene.lighting.bake").executable);
+    EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason, "Cancel the bake first");
     domain.AdvanceLighting();
     EXPECT_EQ(domain.Lighting()->Status().phase, LightingBakePhase::Capturing);
     domain.Lighting()->Cancel();
@@ -1349,8 +1751,9 @@ TEST_F(LightingClear, RegistrationFailureEndsPendingBakeBeforeCaptureWithItsRoot
     ASSERT_TRUE(receipt.catalogError.has_value());
     const auto root = std::string(receipt.catalogError->Message());
     EXPECT_FALSE(Availability("duct.command.scene.lighting.bake").executable);
-    EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason, "Scene registration failed");
+    EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason, "Cancel the bake first");
     domain.AdvanceLighting();
+    EXPECT_EQ(Availability("duct.command.scene.lighting.bake").reason, "Scene registration failed");
     EXPECT_EQ(domain.Lighting()->Status().phase, LightingBakePhase::Failed);
     EXPECT_EQ(domain.Lighting()->Status().diagnostic, root);
     EXPECT_EQ(domain.Lighting()->Capture(), nullptr);
@@ -1371,7 +1774,36 @@ TEST_F(LightingClear, RegisteredCommandReportsNoResultsAndActiveBakeReasons) {
     domain.Lighting()->Cancel();
     EXPECT_EQ(ClearAvailability().reason, "No baked lighting in this scene");
 }
-TEST_F(LightingClear, ReopenedLinkedVolumesStayBakedWithoutAnotherBake) {
+TEST_F(LightingClear, ActivePreviewRejectsEveryManualBakeEntry) {
+    AddProbe();
+    domain.AdvanceLighting();
+    ASSERT_TRUE(Execute("duct.command.scene.lighting.preview").IsOk());
+    domain.AdvanceLighting();
+    auto& lighting = *domain.Lighting();
+    auto* const capture = lighting.Capture();
+    ASSERT_NE(capture, nullptr);
+    for (const auto name :
+         {"duct.command.scene.lighting.bake", "duct.command.scene.lighting.bake_lightmaps",
+          "duct.command.scene.lighting.rebuild_all", "duct.command.scene.lighting.preview",
+          "duct.command.scene.lighting.clear"}) {
+        EXPECT_EQ(Availability(name).reason, "Cancel the bake first") << name;
+        EXPECT_FALSE(Availability(name).executable) << name;
+        ASSERT_TRUE(Execute(name).IsOk());
+    }
+    EXPECT_TRUE(Availability("duct.command.scene.lighting.cancel").executable);
+    EXPECT_TRUE(Availability("duct.command.scene.lighting.auto").executable);
+    lighting.Bake();
+    lighting.BakeLightmapsOnly();
+    lighting.RebuildAll();
+    lighting.Preview();
+    EXPECT_TRUE(lighting.Clear().IsErr());
+    domain.AdvanceLighting();
+    EXPECT_EQ(lighting.Capture(), capture);
+    EXPECT_EQ(lighting.Status().phase, LightingBakePhase::Capturing);
+    lighting.Cancel();
+}
+
+TEST_F(LightingClear, ReopenedLinkedVolumesWithoutBakeRecipesAreNotFresh) {
     ASSERT_TRUE(resources.vfs.Mount({.virtualRoot = "/lighting", .physicalRoot = directory->Path()})
                     .IsOk());
     std::array<core::SceneEntityId, 2> ids;
@@ -1405,7 +1837,9 @@ TEST_F(LightingClear, ReopenedLinkedVolumesStayBakedWithoutAnotherBake) {
         SCOPED_TRACE(frame);
         domain.AdvanceLighting();
         for (const auto id : ids)
-            EXPECT_EQ(domain.Lighting()->VolumeState(id).validity, LightingProbeValidity::Baked);
+            EXPECT_EQ(domain.Lighting()->VolumeState(id).validity,
+                      LightingProbeValidity::OutOfDate);
+        EXPECT_FALSE(domain.Lighting()->HasWork());
     }
 }
 
@@ -1477,7 +1911,12 @@ TEST_F(LightingClear, IrradianceVolumesAdmitTogetherAndClearBothKindsInOneUndo) 
     ASSERT_TRUE(scene.SetTransform(volumeEntity, {.scale = {100, 100, 100}}).IsOk());
     domain.AdvanceLighting();
     EXPECT_FALSE(domain.BakeAvailability().executable);
-    EXPECT_NE(domain.BakeAvailability().reason.find("32,768"), std::string::npos);
+    EXPECT_EQ(domain.BakeAvailability().reason, "Save the scene first");
+    ASSERT_TRUE(Availability("duct.command.scene.lighting.preview").executable);
+    ASSERT_TRUE(Execute("duct.command.scene.lighting.preview").IsOk());
+    domain.AdvanceLighting();
+    EXPECT_EQ(domain.Lighting()->Status().phase, LightingBakePhase::Failed);
+    EXPECT_NE(domain.Lighting()->Status().diagnostic.find("32,768"), std::string::npos);
     ASSERT_TRUE(scene.SetTransform(volumeEntity, {}).IsOk());
     // Association/Clear are derived edits even when a single entity carries both components.
     const core::AssetId gi{0x4512, 2}, reflection{0x4512, 3};

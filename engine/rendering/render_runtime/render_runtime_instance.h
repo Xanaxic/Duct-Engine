@@ -77,7 +77,8 @@ class Instance final {
                                   const render::FrameToken& frameToken) -> Result<void>;
     [[nodiscard]] auto Extract(const render::FrameSnapshot& snapshot,
                                render::FrameContext& frameContext,
-                               std::vector<ViewRequest> requests) -> Result<void>;
+                               std::vector<ViewRequest> requests, float deltaSeconds = 0.0F)
+        -> Result<void>;
     [[nodiscard]] auto BuildFrameGraph(const render::FrameSnapshot& snapshot,
                                        render::FrameContext& frameContext,
                                        FrameGraphContext context) -> Result<void>;
@@ -93,6 +94,8 @@ class Instance final {
         -> std::optional<render::ColorGraphBinding>;
     [[nodiscard]] auto GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
         -> std::optional<render::DepthGraphBinding>;
+    [[nodiscard]] auto GetPublishedSceneViewNormal(const render::OutputId& outputId) const noexcept
+        -> std::optional<render::GraphTextureBinding>;
     [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding>;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics;

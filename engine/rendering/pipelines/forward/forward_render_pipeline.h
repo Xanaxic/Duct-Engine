@@ -73,6 +73,7 @@ struct PipelineViewSettings {
     std::string displayNamePrefix;
     bool captureReflectionRadiance = false;
     bool captureIrradiance = false;
+    bool enableDepthNormalPrepass = false;
     std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume{};
     std::vector<core::SceneEntityId> reflectionProbePreviews{};
     core::SceneEntityId irradianceProbePreview{};
@@ -81,6 +82,7 @@ struct PipelineViewSettings {
 struct PipelineFrameSettings {
     render::FrameSerial serial{};
     std::vector<PipelineViewSettings> views{};
+    float deltaSeconds = 0.0F;
 };
 
 class Pipeline final : public render::IPipeline {

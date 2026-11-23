@@ -4,6 +4,7 @@
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -30,10 +31,15 @@ struct RenderLocalLight {
     float cosOuter = 0;
     LocalLightKind kind = LocalLightKind::Point;
     bool enabled = false;
+    bool baked = false;
     math::Quat rotation{};
     float width = 0;
     float height = 0;
 };
+
+// The same 16-word emitter record is consumed by clustered shading and lightmap baking.
+[[nodiscard]] auto PackLocalLight(const RenderLocalLight& light, math::float3 position) noexcept
+    -> std::array<std::uint32_t, 16>;
 
 struct RenderLightingData {
     bool hasDirectionalLight = false;

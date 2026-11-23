@@ -69,6 +69,7 @@ struct DrawCommand {
     math::float4 lightmapUvScaleBias{};
     rhi::BindGroupHandle materialBindGroup{};
     rhi::PipelineHandle pipeline{};
+    rhi::PipelineHandle depthNormalPipeline{};
     std::uint32_t reflectionProbeMask = 0;
     rhi::BindGroupHandle environmentBindGroup{};
 };
@@ -113,6 +114,9 @@ class GeometryPass final {
         return pipelineLayout_;
     }
     [[nodiscard]] auto EnsureShadows(rhi::BindGroupLayoutHandle shadowLayout) -> Result<void>;
+    [[nodiscard]] auto HasShadowPipelines() const noexcept -> bool {
+        return shadowDepthLayout_.IsValid();
+    }
     [[nodiscard]] auto ShadowReflection() const noexcept -> const shader::Reflection& {
         return shadowedFragmentPackage_.reflection;
     }
@@ -127,8 +131,12 @@ class GeometryPass final {
             std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false,
             render::IndirectLightingView indirectView = render::IndirectLightingView::Normal,
             const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr,
-            bool captureIrradiance = false) -> Result<void>;
+            bool captureIrradiance = false, bool depthPrepassed = false) -> Result<void>;
 
+    [[nodiscard]] auto RecordDepthNormal(rhi::CommandList& commandList, const GeometryDraws& draws,
+                                         rhi::BindGroupHandle frameBindGroup,
+                                         const math::float4x4& viewFromWorld, bool shadowed)
+        -> Result<void>;
     [[nodiscard]] auto RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                                 const GeometryDraws& draws,
                                                 rhi::BindGroupHandle frameBindGroup,
@@ -148,7 +156,10 @@ class GeometryPass final {
     void Destroy() noexcept;
     [[nodiscard]] auto GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
                                            const math::float4x4& model, bool shadowed,
-                                           bool indirectDebug, bool captureIrradiance)
+                                           bool indirectDebug, bool captureIrradiance,
+                                           bool depthPrepassed) -> Result<rhi::PipelineHandle>;
+    [[nodiscard]] auto GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
+                                                      const math::float4x4& model, bool shadowed)
         -> Result<rhi::PipelineHandle>;
     [[nodiscard]] auto GetOrCreateShadowPipeline(bool masked, bool doubleSided,
                                                  const math::float4x4& model)
@@ -165,6 +176,15 @@ class GeometryPass final {
                  rhi::BindGroupHandle shadowBindGroup = {}, bool lightmapped = false)
         -> Result<void>;
 
+    struct DepthNormalPrograms {
+        rhi::PipelineHandle layout{};
+        std::array<rhi::ShaderHandle, 2> fragments{};
+        std::array<rhi::PipelineHandle, 8> pipelines{};
+    };
+    std::array<DepthNormalPrograms, 2> depthNormalPrograms_{};
+    const shader::Library* shaderLibrary_ = nullptr;
+    rhi::BindGroupLayoutHandle geometryFrameLayout_{};
+    rhi::BindGroupLayoutHandle shadowBindGroupLayout_{};
     rhi::Device* device_ = nullptr;
     bool clustered_ = false;
     bool lightmapped_ = false;
@@ -179,12 +199,12 @@ class GeometryPass final {
     rhi::ShaderHandle shadowDepthMaskShader_{};
     rhi::PipelineHandle shadowedLayout_{};
     rhi::PipelineHandle shadowDepthLayout_{};
-    std::array<rhi::PipelineHandle, 32> shadowedPipelines_{};
+    std::array<rhi::PipelineHandle, 64> shadowedPipelines_{};
     std::array<rhi::PipelineHandle, 8> shadowDepthPipelines_{};
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};
-    std::array<rhi::PipelineHandle, 32> pipelines_{};
+    std::array<rhi::PipelineHandle, 64> pipelines_{};
     std::array<Result<shader::Package>, 2> indirectFragmentPackages_;
     std::array<rhi::ShaderHandle, 2> indirectFragmentShaders_{};
     rhi::Format colorFormat_ = rhi::Format::Undefined;

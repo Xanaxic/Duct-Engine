@@ -33,6 +33,12 @@
 namespace duct::app {
 
 struct ApplicationRuntimeState {
+    ~ApplicationRuntimeState() {
+        if (worlds.playSession)
+            (void)worlds.playSession->runtime.sceneWorld.SetLightmaps(nullptr);
+        (void)worlds.mainWorld.sceneWorld.SetLightmaps(nullptr);
+    }
+
     jobs::JobSystem jobSystem; // Destroyed last, after services that may submit jobs.
 
     io::VFS vfs;

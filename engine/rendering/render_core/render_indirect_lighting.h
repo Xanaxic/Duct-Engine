@@ -9,11 +9,9 @@ namespace duct::render {
 inline constexpr std::uint32_t kReflectionProbeSlots = 8;
 inline constexpr std::uint32_t kIrradianceVolumeSlots = DUCT_IRRADIANCE_VOLUME_SLOTS;
 
-struct IrradianceQueryBias {
-    float normalMeters = 0;
-    float viewMeters = 0;
-};
-inline constexpr IrradianceQueryBias kIrradianceQueryBias{};
+inline constexpr float kIrradianceNormalBiasScale = 0.02F;
+inline constexpr float kIrradianceNormalBiasMaxMeters = 0.02F;
+inline constexpr float kIrradianceViewBiasMeters = 0.0F;
 
 // Query shader ABI. Diffuse and specular producers are reported independently.
 enum class IndirectLightingSource : std::uint32_t {

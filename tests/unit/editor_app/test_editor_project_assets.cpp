@@ -3064,6 +3064,50 @@ TEST_F(EditorProjectAssetsTest, ImportCompletionPublishesFeedbackAndLogsExactlyO
     EXPECT_EQ(entries, 1U);
 }
 
+TEST_F(EditorProjectAssetsTest, ImportWarningsReachOutputLogWithoutFillingTheStatusBar) {
+    WriteMeshSource();
+    auto source = project.contentRoot / "mesh.gltf";
+    ASSERT_TRUE(io::WriteTextFileAtomic(source, R"({
+        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0},
+                                  {"attributes":{"POSITION":0},"indices":1,"material":1}]}],
+        "buffers":[{"uri":"mesh.bin","byteLength":48}],
+        "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                     {"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}],
+        "images":[{"uri":"normal.tga"}],"textures":[{"source":0}],
+        "materials":[{"name":"First","normalTexture":{"index":0}},
+                     {"name":"Second","normalTexture":{"index":0}}]})")
+                    .IsOk());
+    std::array<std::byte, 18 + 4 * 4 * 3> image{};
+    image[2] = std::byte{2}; // Uncompressed BGR, (128, 128, 0) has negative tangent-space Z.
+    image[12] = image[14] = std::byte{4};
+    image[16] = std::byte{24};
+    for (std::size_t i = 18; i < image.size(); i += 3)
+        image[i + 1] = image[i + 2] = std::byte{128};
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "normal.tga", image).IsOk());
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    AssetBrowserSession session;
+    AssetBrowserProductState state;
+    const auto sequence = log::SnapshotRecentEntries().nextSequence - 1;
+    ASSERT_TRUE(assets.ImportSource(source, {}).IsOk());
+    Complete();
+    for (int frame = 0; frame < 2; ++frame)
+        ASSERT_TRUE(session.Poll(state, assets).IsOk());
+    EXPECT_EQ(session.Feedback(), "Asset import published (2 warnings).");
+    std::vector<std::string> details;
+    for (const auto& entry : log::ReadRecentDelta(sequence).entries) {
+        if (entry.entry.category == "AssetBrowser") {
+            EXPECT_EQ(entry.entry.level, log::Level::Warn);
+            details.push_back(entry.entry.message);
+        }
+    }
+    ASSERT_EQ(details.size(), 2U);
+    EXPECT_TRUE(details[0].starts_with("Material slot 0 normal: negative Z texels=16"));
+    EXPECT_TRUE(details[1].starts_with("Material slot 1 normal: negative Z texels=16"));
+}
+
 TEST_F(EditorProjectAssetsTest, FailedOperationLogsOneWarningWhenItsReceiptIsReceived) {
     ASSERT_TRUE(assets.Open(project, jobs).IsOk());
     Complete();

@@ -6,6 +6,7 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
@@ -70,6 +71,11 @@ void ResourceLease::Hold(core::AssetId assetId,
 
 void ResourceLease::Hold(core::AssetId assetId,
                          resource::Handle<resource::IrradianceVolumeResource> handle) noexcept {
+    Hold(Entry{assetId, handle});
+}
+
+void ResourceLease::Hold(core::AssetId assetId,
+                         resource::Handle<resource::LightmapResource> handle) noexcept {
     Hold(Entry{assetId, handle});
 }
 

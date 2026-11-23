@@ -11,6 +11,8 @@ add_library(duct_render_runtime STATIC
     irradiance_bake_gpu_volume.h
     lighting_bake_gpu_processor.cpp
     lighting_bake_gpu_processor.h
+    lightmap_bake_gpu_processor.cpp
+    lightmap_bake_gpu_processor.h
     hdr_cube_capture.cpp
     hdr_cube_capture.h
     reflection_cube_encoder.h
@@ -51,6 +53,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     irradiance_bake_gpu_volume.h
     lighting_bake_gpu_processor.cpp
     lighting_bake_gpu_processor.h
+    lightmap_bake_gpu_processor.cpp
+    lightmap_bake_gpu_processor.h
     hdr_cube_capture.cpp
     hdr_cube_capture.h
     reflection_cube_encoder.h

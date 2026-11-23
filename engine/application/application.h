@@ -102,7 +102,7 @@ auto Run(Application& app) -> Result<void>;
 } // namespace game_loop
 
 namespace product_render_runtime {
-auto RenderOneFrame(Application& app) -> Result<FrameOutcome>;
+auto RenderOneFrame(Application& app, float deltaSeconds) -> Result<FrameOutcome>;
 } // namespace product_render_runtime
 
 /// Top-level engine lifecycle manager.
@@ -138,7 +138,8 @@ class Application {
     std::unique_ptr<Impl> impl_;
 
     friend auto game_loop::Run(Application& app) -> Result<void>;
-    friend auto product_render_runtime::RenderOneFrame(Application& app) -> Result<FrameOutcome>;
+    friend auto product_render_runtime::RenderOneFrame(Application& app, float deltaSeconds)
+        -> Result<FrameOutcome>;
 };
 
 } // namespace duct::app

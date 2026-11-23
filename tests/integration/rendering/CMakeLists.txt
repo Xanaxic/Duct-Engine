@@ -491,7 +491,8 @@ endforeach()
 foreach(target duct_test_forward_transparency duct_test_d3d12_forward_pipeline)
     if(TARGET ${target})
         target_compile_options(${target} PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
-        target_link_libraries(${target} PRIVATE duct_editor_app)
+        target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/runtime-app/runtime_project_scene.cpp)
+        target_link_libraries(${target} PRIVATE duct_editor_app duct_asset_manifest_io)
         target_compile_definitions(${target} PRIVATE
             DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"
             DUCT_INDIRECT_BASELINE_DIR="${PROJECT_SOURCE_DIR}/tests/data/golden/indirect_lighting"

@@ -29,6 +29,8 @@ namespace duct::render_pipeline_forward {
 enum class ViewportOutput : std::uint8_t;
 
 inline constexpr rhi::Format kSceneColorFormat = rhi::Format::R16G16B16A16_SFloat;
+inline constexpr rhi::Format kSceneViewNormalFormat = rhi::Format::R8G8B8A8_UNorm;
+inline constexpr rhi::ClearColor kSceneViewNormalClear{0, 0, 0, 0};
 inline constexpr rhi::Format kViewportColorFormat = rhi::Format::R8G8B8A8_UNorm;
 
 struct FrameTargetsConfig {
@@ -62,7 +64,8 @@ class FrameTargets final {
 
     [[nodiscard]] auto EnsurePersistentTargets() -> Result<void>;
     [[nodiscard]] auto DeclareSceneTargets(frame_graph::Builder& builder,
-                                           render::GraphBindingIdentity identity) -> Result<void>;
+                                           render::GraphBindingIdentity identity,
+                                           bool depthNormalPrepass = false) -> Result<void>;
     [[nodiscard]] auto
     ImportDisplayOutput(frame_graph::Builder& builder, render::GraphBindingIdentity identity,
                         rhi::FrameResourceContext frameResource,
@@ -97,6 +100,8 @@ class FrameTargets final {
         -> std::optional<render::ColorGraphBinding>;
     [[nodiscard]] auto PublishedSceneDepth() const noexcept
         -> std::optional<render::DepthGraphBinding>;
+    [[nodiscard]] auto PublishedSceneViewNormal() const noexcept
+        -> std::optional<render::GraphTextureBinding>;
     [[nodiscard]] auto PublishedDisplayColor() const noexcept
         -> std::optional<render::ColorGraphBinding>;
 
@@ -114,6 +119,7 @@ class FrameTargets final {
 
     std::optional<render::ColorGraphBinding> publishedSceneColor_;
     std::optional<render::DepthGraphBinding> publishedSceneDepth_;
+    std::optional<render::GraphTextureBinding> publishedSceneViewNormal_;
     std::optional<render::ColorGraphBinding> publishedDisplayColor_;
 
     std::uint32_t offscreenWidth_ = 0;

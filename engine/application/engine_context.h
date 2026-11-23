@@ -117,6 +117,7 @@ struct EngineContext {
     // Opt-in bounded memory observation owned by Application. Sampling owners submit value copies
     // on the thread they already own; render paths must not cache this pointer or any sample.
     memory_sampling::Sampler* memorySampler = nullptr;
+    float renderDeltaSeconds = 0.0F; // Raw wall-clock interval, independent of simulation scaling.
 };
 
 auto ValidateRenderDeviceContext(const EngineContext& context) -> Result<void>;

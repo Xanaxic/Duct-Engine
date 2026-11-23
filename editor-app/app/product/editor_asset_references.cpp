@@ -171,6 +171,8 @@ auto InspectSceneAssetReferences(std::span<const std::byte> bytes)
     DUCT_TRY(CollectComponentReferences<scene::EnvironmentComponent>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::ReflectionProbe>(world, registry, ids));
     DUCT_TRY(CollectComponentReferences<scene::IrradianceVolume>(world, registry, ids));
+    if (const auto lightmap = sceneWorld.GetBakedLightmapAssetId(); !lightmap.IsNull())
+        ids.push_back(lightmap);
     return Result<std::vector<core::AssetId>>::Ok(std::move(ids));
 }
 

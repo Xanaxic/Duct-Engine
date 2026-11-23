@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/postprocess/exposure_pass.h"
 #include "engine/rendering/postprocess/postprocess_types.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/render_core/render_graph_semantics.h"
@@ -9,6 +10,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,6 +31,7 @@ struct PostChainConfig {
     gpu_runtime::Runtime* gpuRuntime = nullptr;
     ShaderBytecodeView tonemapVertexShader{};
     ShaderBytecodeView tonemapFragmentShader{};
+    const shader::Library* shaders = nullptr;
 };
 
 class PostChain final {
@@ -43,10 +46,18 @@ class PostChain final {
     [[nodiscard]] auto Prepare(rhi::Format outputFormat) -> Result<void>;
     [[nodiscard]] auto BindSceneColor(const render::OutputId& outputId,
                                       rhi::TextureHandle physicalizedSceneColor) -> Result<void>;
-    [[nodiscard]] auto Build(frame_graph::Graph& frameGraph,
-                             const render::ColorGraphBinding& sceneColor,
-                             const render::ColorGraphBinding& displayColor,
-                             bool applyDisplayTransform = true) -> Result<Image>;
+    [[nodiscard]] auto
+    Build(frame_graph::Graph& frameGraph, const render::ColorGraphBinding& sceneColor,
+          const render::ColorGraphBinding& displayColor, bool applyDisplayTransform = true,
+          float exposure = 1.0F, std::uint32_t frameSlot = 0,
+          frame_graph::ResourceHandle exposureBuffer = frame_graph::kInvalidResourceHandle)
+        -> Result<Image>;
+    [[nodiscard]] auto
+    AppendExposure(frame_graph::Graph& graph, const render::ColorGraphBinding& sceneColor,
+                   rhi::FrameResourceContext frame, render::ExposureHistoryContext context,
+                   bool frozen, ExposureReduction reduction) -> Result<frame_graph::ResourceHandle>;
+    void ObserveManual(const render::OutputId& outputId);
+    void EndFrame(bool submitted, rhi::GpuRetirementToken token) noexcept;
     [[nodiscard]] auto RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
         -> Result<void>;
     void DestroyResourcesOrFatal() noexcept;
@@ -55,13 +66,39 @@ class PostChain final {
     [[nodiscard]] auto OutputFormat() const noexcept -> rhi::Format;
 
   private:
-    [[nodiscard]] auto GetOrCreateViewInput(const render::OutputId& outputId)
-        -> Result<TonemapPassResources*>;
+    struct ViewInputs {
+        std::vector<std::array<std::shared_ptr<TonemapPassResources>, 2>> slots;
+        TonemapPassResources* active = nullptr;
+    };
+    struct ExposureHistory {
+        rhi::BufferHandle buffer{};
+        rhi::BindGroupHandle storage{};
+        std::vector<ExposureHistogramInput> slots;
+        rhi::GpuRetirementToken lastSubmission{};
+        std::optional<render::ExposureHistoryKey> lastMeasured;
+        std::optional<render::ExposureHistoryKey> pendingMeasurement;
+        ExposureHistogramInput* activeHistogram = nullptr;
+        bool pendingManual = false;
+        bool pendingRead = false;
+        bool resetPending = true;
+    };
+    [[nodiscard]] auto GetOrCreateViewInput(const render::OutputId& outputId, std::uint32_t slot,
+                                            bool autoExposure)
+        -> Result<std::shared_ptr<TonemapPassResources>>;
     [[nodiscard]] auto RecreateTonemapResources(rhi::Format outputFormat) -> Result<void>;
+    [[nodiscard]] auto EnsureAutoTonemap() -> Result<void>;
+    [[nodiscard]] auto RetireTonemapInputs(ViewInputs& inputs, rhi::GpuRetirementToken token)
+        -> Result<void>;
+    [[nodiscard]] auto RetireExposure(ExposureHistory& history, rhi::GpuRetirementToken token)
+        -> Result<void>;
 
     gpu_runtime::Runtime* gpuRuntime_ = nullptr;
+    const shader::Library* shaders_ = nullptr;
     TonemapPassResources tonemapResources_{};
-    std::unordered_map<std::string, std::shared_ptr<TonemapPassResources>> viewInputs_;
+    TonemapPassResources autoTonemapResources_{};
+    ExposurePasses exposurePasses_;
+    std::unordered_map<std::string, ViewInputs> viewInputs_;
+    std::unordered_map<std::string, ExposureHistory> exposures_;
     std::vector<std::byte> tonemapVertexShaderBytecode_{};
     std::vector<std::byte> tonemapFragmentShaderBytecode_{};
     rhi::ShaderBytecodeFormat tonemapVertexShaderFormat_ = rhi::ShaderBytecodeFormat::Undefined;

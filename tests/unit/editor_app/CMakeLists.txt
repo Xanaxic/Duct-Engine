@@ -352,6 +352,7 @@ duct_add_gtest(duct_test_editor_utility_pane_integration
             test_editor_texture_thumbnail.cpp test_editor_asset_thumbnails.cpp
     LIBS
         duct_editor_app
+        duct_asset_importer_core
         duct_core
     LABELS "unit;editor_app"
 )

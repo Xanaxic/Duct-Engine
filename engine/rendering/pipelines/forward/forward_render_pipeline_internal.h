@@ -4,6 +4,7 @@
 #include "engine/rendering/pipelines/forward/forward_environment.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
 #include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
+#include "engine/rendering/pipelines/forward/forward_gtao_pass.h"
 #include "engine/rendering/pipelines/forward/forward_light_clusters.h"
 #include "engine/rendering/pipelines/forward/forward_material_bindings.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_frame_state.h"
@@ -97,6 +98,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> std::optional<render::ColorGraphBinding> override;
     [[nodiscard]] auto GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
         -> std::optional<render::DepthGraphBinding> override;
+    [[nodiscard]] auto GetPublishedSceneViewNormal(const render::OutputId& outputId) const noexcept
+        -> std::optional<render::GraphTextureBinding> override;
     [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> override;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics override;
@@ -140,6 +143,11 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         std::array<frame_graph::ResourceHandle, kShadowCascadeCount> shadowMaps{};
         rhi::BindGroupHandle shadowBindGroup{};
         rhi::BindGroupHandle frameBindGroup{};
+        rhi::BindGroupHandle geometryFrameBindGroup{};
+        rhi::TextureHandle sceneViewNormalFallback{};
+        rhi::TextureHandle gtaoFallback{};
+        GtaoFrame gtaoFrame;
+        std::vector<GtaoBindGroups> gtaoSlots;
         rhi::BindGroupHandle lightmapBindGroup{};
         FrameUniforms frameUniforms{};
         LightClusterInput lightInput;
@@ -158,7 +166,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         std::optional<rhi::GpuRetirementToken> lastSubmission;
         std::optional<render::OutputContent> content;
     };
-    [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context, ViewState& view)
+    [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context, ViewState& view,
+                                          const scene_renderer::RenderSceneFrame& frame)
         -> Result<void>;
     [[nodiscard]] auto PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
                                                 rhi::FrameResourceContext frameResource)
@@ -178,6 +187,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::array<std::unique_ptr<GeometryPass>, 2> clusteredGeometry_;
     std::array<std::unique_ptr<GeometryPass>, 2> lightmappedGeometry_;
     LightClusterProgram lightClusters_;
+    GtaoPass gtao_;
     // Lit variants are loaded lazily after the creation-time Library may have gone away.
     std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;

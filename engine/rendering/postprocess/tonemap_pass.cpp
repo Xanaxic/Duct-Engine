@@ -4,6 +4,7 @@
 #include "engine/core/log/log.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/postprocess/exposure_pass.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
@@ -199,6 +200,7 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
 
     TonemapPassResources resources;
     resources.outputFormat = desc.outputFormat;
+    resources.autoExposure = desc.autoExposure;
 
     auto vertexShader = device.CreateShaderModule(vertexShaderDesc.Unwrap());
     if (vertexShader.IsErr()) {
@@ -243,13 +245,16 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
     }
     resources.fragmentShader = fragmentShader.Unwrap();
 
-    std::array<rhi::BindGroupLayoutEntry, 1> bindings{{
+    const std::array<rhi::BindGroupLayoutEntry, 2> bindings{{
         {.binding = 0,
          .type = rhi::BindingType::CombinedImageSampler,
          .stages = rhi::ShaderStageMask::Fragment},
+        {.binding = 1,
+         .type = rhi::BindingType::ReadOnlyStorageBuffer,
+         .stages = rhi::ShaderStageMask::Fragment},
     }};
     rhi::BindGroupLayoutDesc bindGroupLayoutDesc;
-    bindGroupLayoutDesc.bindings = bindings;
+    bindGroupLayoutDesc.bindings = std::span{bindings}.first(desc.autoExposure ? 2 : 1);
     bindGroupLayoutDesc.debugName = "tonemap_bind_group_layout";
     auto bindGroupLayout = device.CreateBindGroupLayout(bindGroupLayoutDesc);
     if (bindGroupLayout.IsErr()) {
@@ -285,7 +290,7 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
     rhi::PushConstantRange exposureRange;
     exposureRange.stages = rhi::ShaderStageMask::Fragment;
     exposureRange.offset = 0;
-    exposureRange.size = sizeof(float) + sizeof(std::uint32_t);
+    exposureRange.size = sizeof(std::uint32_t) + (desc.autoExposure ? 0 : sizeof(float));
     std::array<rhi::PushConstantRange, 1> pushConstants{exposureRange};
 
     rhi::PipelineLayoutDesc pipelineLayoutDesc;
@@ -315,7 +320,8 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
 }
 
 auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, TonemapPassResources& resources,
-                          rhi::TextureHandle sceneColor) -> Result<void> {
+                          rhi::TextureHandle sceneColor, rhi::BufferHandle exposure)
+    -> Result<void> {
     if (!sceneColor.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BindTonemapPassInput: sceneColor texture is invalid",
@@ -326,11 +332,15 @@ auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, TonemapPassResources& r
                                  "BindTonemapPassInput: tonemap resources are invalid",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (resources.boundSceneColor == sceneColor) {
+    if (resources.autoExposure != exposure.IsValid()) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Tonemap exposure binding mismatch",
+                                 ErrorSubsystem::Rendering);
+    }
+    if (resources.boundSceneColor == sceneColor && resources.boundExposure == exposure) {
         return Result<void>::Ok();
     }
 
-    std::array<rhi::BindGroupWrite, 1> writes{{
+    const std::array<rhi::BindGroupWrite, 2> writes{{
         rhi::BindGroupWrite{
             .bindGroup = resources.bindGroup,
             .binding = 0,
@@ -341,12 +351,18 @@ auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, TonemapPassResources& r
                     .sampler = resources.sceneColorSampler,
                 },
         },
+        {.bindGroup = resources.bindGroup,
+         .binding = 1,
+         .type = rhi::BindingType::ReadOnlyStorageBuffer,
+         .buffer = {.buffer = exposure, .range = kExposureBufferBytes, .stride = 4}},
     }};
-    auto updateResult = runtime.UpdateBindGroup(writes);
+    auto updateResult =
+        runtime.UpdateBindGroup(std::span{writes}.first(exposure.IsValid() ? 2 : 1));
     if (updateResult.IsErr()) {
         return updateResult;
     }
     resources.boundSceneColor = sceneColor;
+    resources.boundExposure = exposure;
     return Result<void>::Ok();
 }
 
@@ -540,11 +556,15 @@ auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
             if (scissorResult.IsErr()) {
                 return failInPass(scissorResult);
             }
+            const std::uint32_t displayTransform = desc.applyDisplayTransform ? 1U : 0U;
             const struct {
                 float exposure;
                 std::uint32_t applyDisplayTransform;
-            } params{desc.exposure, desc.applyDisplayTransform ? 1U : 0U};
-            auto exposureBytes = std::as_bytes(std::span{&params, 1});
+            } params{desc.exposure, displayTransform};
+            const std::span<const std::byte> exposureBytes =
+                resources.autoExposure
+                    ? std::span<const std::byte>{std::as_bytes(std::span{&displayTransform, 1})}
+                    : std::as_bytes(std::span{&params, 1});
             auto pushResult = ctx.commandList.PushConstants(
                 resources.pipelineLayout, rhi::ShaderStageMask::Fragment, 0, exposureBytes);
             if (pushResult.IsErr()) {
@@ -571,6 +591,11 @@ auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
                                    frame_graph::FrameQueueIntent::Graphics);
     if (readResult.IsErr()) {
         return Result<Image>::Err(std::move(readResult).TakeError());
+    }
+    if (resources.autoExposure) {
+        DUCT_TRY(builder.Read(desc.exposureBuffer, rhi::ResourceState::ShaderRead,
+                              frame_graph::FrameAccessStage::FragmentShader,
+                              frame_graph::FrameQueueIntent::Graphics));
     }
     auto attachmentResult =
         builder.SetColorAttachment(ldrResource, rhi::LoadOp::DontCare, rhi::StoreOp::Store);

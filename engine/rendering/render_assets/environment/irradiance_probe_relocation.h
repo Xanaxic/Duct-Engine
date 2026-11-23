@@ -3,6 +3,8 @@
 #include "engine/core/math/vec3.h"
 
 namespace duct::render_assets {
+inline constexpr float kIrradianceBackfaceThreshold = 0.5625F;
+
 struct IrradianceProbeStatistics {
     // Farthest-front fields are produced for relocation; formal captures only need classification.
     float backfaceFraction = 0, nearestFront = 0, nearestBack = 0, farthestFront = 0;

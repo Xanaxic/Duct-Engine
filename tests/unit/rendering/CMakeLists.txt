@@ -129,6 +129,7 @@ else()
         LIBS
             duct_core
             duct_rhi_d3d12
+            duct_shader_system
             d3d12.lib
             dxgi.lib
             dxguid.lib
@@ -136,6 +137,7 @@ else()
     )
     target_compile_definitions(duct_test_d3d12_descriptor_pipeline PRIVATE
         DUCT_D3D12_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/d3d12"
+        DUCT_TEST_SHADER_PACKAGES="${PROJECT_SOURCE_DIR}/shaders"
     )
 
     duct_add_gtest(duct_test_d3d12_device_lost_debug
@@ -438,6 +440,7 @@ duct_add_gtest(duct_test_render_lighting_system
         duct_ecs
         duct_scene
         duct_scene_renderer
+        duct_render_pipeline_forward
     LABELS unit
 )
 
@@ -448,6 +451,7 @@ duct_add_gtest(duct_test_render_environment_system
         duct_ecs
         duct_scene
         duct_scene_renderer
+        duct_render_pipeline_forward
     LABELS unit
 )
 

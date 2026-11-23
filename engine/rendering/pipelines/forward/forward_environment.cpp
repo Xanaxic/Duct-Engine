@@ -275,15 +275,28 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
 
 auto Environment::EnsureLocalLayout(const shader::PipelineLayoutDescriptor& sceneLayout)
     -> Result<void> {
+    // The Environment layout is shared; the complete fragment footprint varies by PSO.
+    std::uint64_t combinedCount = 0;
+    for (const auto& group : sceneLayout.groups) {
+        for (const auto& binding : group.resources) {
+            if (binding.type == rhi::BindingType::CombinedImageSampler &&
+                rhi::HasAnyFlag(binding.stages, rhi::ShaderStageMask::Fragment))
+                combinedCount += binding.count;
+        }
+    }
+    const auto& limits = device_->GetFeatureProfile().limits;
+    if (combinedCount > limits.maxFragmentSamplers ||
+        combinedCount > limits.maxFragmentSampledImages)
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Local reflection profile requires " +
+                                     std::to_string(combinedCount) +
+                                     " fragment sampled images and samplers; device limits are " +
+                                     std::to_string(limits.maxFragmentSampledImages) +
+                                     " images and " + std::to_string(limits.maxFragmentSamplers) +
+                                     " samplers; global-only remains supported",
+                                 ErrorSubsystem::Rendering);
     if (localLayout_.IsValid())
         return Result<void>::Ok();
-    const auto& limits = device_->GetFeatureProfile().limits;
-    if (limits.maxFragmentSamplers < 24 || limits.maxFragmentSampledImages < 24) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Local reflection profile requires 24 fragment samplers and "
-                                 "sampled images; global-only remains supported",
-                                 ErrorSubsystem::Rendering);
-    }
     DUCT_TRY_ASSIGN(auto group, FindLayoutGroup(sceneLayout, "Environment"));
     DUCT_TRY_ASSIGN(localLayout_,
                     CreateBindGroupLayout(*device_, *group, "local_reflection_environment_layout"));

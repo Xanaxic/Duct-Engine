@@ -283,17 +283,22 @@ surface 插槽接入 ProductSurface。重置行提交 ResetWorkspaceIntent，打
 
 File 的导入行提交 ImportAssetIntent，由 ProductSurface 进入 AssetBrowserSession::QueuePaneAction。
 
-### Scene → Lighting（GI 与反射烘焙）
+### Scene → Lighting
 
-| 项 | 状态 | 命令 |
+| 项 | 行为 | 命令 |
 |---|---|---|
-| Bake | ✓ 完整 Final 后发布，可续接同输入 GI Preview | duct.command.scene.lighting.bake |
-| Preview | ✓ GI Preview 后采集反射，仅视口、不发布 | duct.command.scene.lighting.preview |
-| Cancel Bake | ✓ | duct.command.scene.lighting.cancel |
-| Auto Preview | ✓ 可切换行、默认关闭，开启时显示橙色实心点；编辑后仅预览 | duct.command.scene.lighting.auto |
-| Clear Baked | ✓ 清空本场景全部探针引用，可撤销，不删除资产 | duct.command.scene.lighting.clear |
+| Bake | 只烘过期阶段；全最新时状态栏显示 Up to date. | duct.command.scene.lighting.bake |
+| Bake Lightmaps Only | 仅重烘表面 Lightmap；已登记场景发布资产，临时场景仅保留内存结果 | duct.command.scene.lighting.bake_lightmaps |
+| Rebuild All | 从头重烘场景存在的全部阶段 | duct.command.scene.lighting.rebuild_all |
+| — | 分隔线 | |
+| Preview | 预览 GI／反射，仅视口、不发布 | duct.command.scene.lighting.preview |
+| Auto Preview | 可切换，默认关闭；探针输入变化时请求预览 | duct.command.scene.lighting.auto |
+| — | 分隔线 | |
+| Cancel Bake | 有在途工作时可用 | duct.command.scene.lighting.cancel |
+| Clear Baked | 清空场景引用和内存结果，不删除资产 | duct.command.scene.lighting.clear |
 
-可用条件、逐字禁用原因和关联/撤销规则见 [Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。
+工作在途时仅 Cancel Bake 与 Auto Preview 可用。可用性及关联/撤销规则见
+[Scene 反射探针编辑](scene-tool-panels.md#scene-反射探针编辑)。
 
 ### Show 开关的作用范围
 

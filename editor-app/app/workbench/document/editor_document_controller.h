@@ -6,10 +6,12 @@
 
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
+#include "engine/core/identity/artifact_id.h"
 #include "engine/platform/native_dialog.h"
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -33,6 +35,7 @@ class Registry;
 } // namespace duct::resource
 
 namespace duct::scene {
+struct LightmapSet;
 class Serializer;
 class World;
 } // namespace duct::scene
@@ -105,7 +108,7 @@ class DocumentController {
     [[nodiscard]] auto SyncBindingFromActiveDocument(scene::World* sceneWorldOverride = nullptr)
         -> Result<void>;
 
-    // Load mesh, material, material-texture and published reflection references used by `world`.
+    // Load the document's scene resources and mount its referenced surface lightmap.
     // A single missing asset is logged and skipped. Replaces the previous scene lease only
     // after the new references are held. The caller passes the scene world; registries must
     // already be bound.
@@ -160,6 +163,8 @@ class DocumentController {
     std::optional<PendingNativeDialogState> pendingNativeDialog_;
     std::optional<CloseRequestSource> closeDeferredByNativeDialog_;
     ResourceLease sceneResources_;
+    std::weak_ptr<const scene::LightmapSet> mountedLightmaps_;
+    core::ArtifactId mountedLightmapArtifact_{};
 };
 
 } // namespace duct::editor

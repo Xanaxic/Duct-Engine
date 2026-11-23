@@ -208,9 +208,9 @@
 - Preview 先完成 GI Preview，再使用它采集反射；结果只进视口，不发布，不要求保存或项目身份。
   Auto Preview 在手势结束后执行相同的预览流程，永不进入 Final 或自动发布，已关联资产也不例外。
   按过时阶段处理：只改反射探针不使 GI 过时。Preview 的 GI 仍新鲜时只重捕反射；Bake 在完整 Final GI（内存或已发布）新鲜、仅反射过时时复用该 Final GI，只重捕反射。
-  Bake 设置保存意图：需要计算 GI 时，同一文档 generation、GI 输入仍相同的完整 Preview 可直接续接 Final，
-  否则从 Preview 开始；全部已发布阶段都新鲜时，手动 Bake 强制完整重烘。Preview 进行中点 Bake 保留当前 GI 工作，升级为 Preview→Final→反射；
-  若已在采集 Preview 反射，只取消该反射工作并续接完整 GI Preview。反射在 Final 后重新采集。
+  Bake 仅运行过期阶段；GI 变化时反射随后更新。只有表面 Lightmap 过期时保留探针结果，直接烘表面；
+  全部最新时不启动工作，状态栏显示 `Lighting: Up to date.`。同输入的完整 GI Preview 可直接续 Final。
+  Bake Lightmaps Only 仅烘表面；Rebuild All 忽略阶段缓存，从头烘焙所有存在的阶段。
   新目标物理路径为 `<SceneDir>/<SceneStem>_Lighting/Reflection Probe <SceneAssetId>_<ProbeId>.ductbake`，
   内部身份不随实体改名变化；Asset Browser 不展示该文件名，而是在 Scene 父卡下以探针名显示
   **Baked Reflection**，当前 Scene 的未保存改名及 Undo 同步显示。未打开的 Scene 使用保存的实体名录。
@@ -218,19 +218,15 @@
   一次事务发布全部有效探针，等 ProjectAssets 采用/AssetId 可解析、且手势结束后，以一步 `Bake Lighting` 关联。
   发布期间新开始的 Inspector 编辑会推迟关联，保持 `Saving`；手势结束重新核对输入，过期结果不关联。
   无新增关联不加撤销步；关联及其 Undo/Redo 不是烘焙输入。Undo 保留文件，最新预览显示 Not saved。
-  Cancel/关闭场景/切项目清保存意图；Bake 后的作者编辑保留意图，跟随最新请求。
-- R3c 内存小场景：存在显式 Static 接收体时，同一个 Bake 以 Final GI 为输入生成 UV1 辐照度图；
-  完成后只替代静态接收体的 probe 漫反射，Movable 继续使用探针。图集不写文件、不加场景关联，
-  相关灯光、几何或资产输入变化时撤下旧图，重新 Bake 后更新。
-- Scene→Lighting 顺序：Bake、Preview、Cancel Bake、Auto Preview（开启时显示橙色实心点）、Clear Baked。无快捷键/右键入口。
-  Preview 先检查 Play/Simulate 和进行中的烘焙；Bake 保留探针、已保存的项目 Scene 身份、Play 状态的检查顺序。无探针为 `No reflection probes in this scene`，
-  未保存为 `Save the scene first`；外部场景或缺少身份为 `Save the scene in this project first`。
-  身份尚未被目录采用为 `Waiting for scene registration`；采用失败为 `Scene registration failed`（根因写 Output Log），
-  空闲目录中没有对应有效 Scene 为 `Scene is not registered in this project`；Play 为 `Stop Play first`。
-  已接受的持久烘焙请求等待身份采用后才捕获，采用失败直接结束；未关联探针的自动内存预览仍可运行。
-  满足上述身份条件时，烘焙进行中 Bake 仍可用。Preview 进行中禁用原因为 `Cancel the bake first`，
-  Play/Simulate 中为 `Stop Play first`，其余无探针原因沿用 Bake。Cancel Bake 没任务时为 `No bake running`；Auto Preview 有活动 Scene 文档时可用。
-- Clear Baked 以一次可撤销场景编辑 `Clear Baked Lighting` 清空当前场景所有 ReflectionProbe 的 reflection 与 IrradianceVolume 的 irradiance 引用，
+  已登记项目场景先发布本次执行的探针阶段，再串行烘表面。Lightmap 先显示，再独立落盘并以
+  `Bake Lighting` 关联；保存场景才写入引用。重开时新鲜结果直接显示；旧图或网格换代时不挂载，
+  菜单显示 `Bake (lightmaps out of date)`。
+  未登记场景若有可见 Static 接收者，Bake 可走内存路径；仅烘探针的正式 Bake 须有已登记的项目场景。
+- 菜单顺序见 [Scene → Lighting](main-menu.md#scene--lighting)，无快捷键或上栏 Bake 按钮。
+  在途时仅 Cancel Bake 和 Auto Preview 可用；其他命令返回 `Cancel the bake first`，不会覆盖在途工作。
+  预览无需保存，须有探针；Bake Lightmaps Only 须有可见 Static 非空网格。
+  Play/Simulate 时不可发起烘焙；Cancel Bake 空闲时为 `No bake running`。
+- Clear Baked 以一次可撤销场景编辑 `Clear Baked Lighting` 清空当前场景的反射探针、辐照度体积和表面 Lightmap 引用，
   同时撤掉内存预览，状态为 `Not baked`；不删除或重写任何 `.ductbake` 资产文件，不自动保存场景。
   Undo 恢复引用并重新使用原已发布结果，Redo 再次清空；清除及其 Undo/Redo 与 Bake 关联一样不算烘焙输入，
   Auto Preview 开启也不因此排队。Play/Simulate 中禁用原因为 `Stop Play first`，烘焙进行中为 `Cancel the bake first`，
@@ -246,6 +242,7 @@
   Clear Baked 或关闭程序释放它。
 - 状态栏在 status.tool 后加 `Lighting: <文案>`：活动用 Secondary，否则按
   Not baked > Out of date > Preview > Not saved > Baked 取最差的有效探针并用 Muted；无探针或空闲全 Baked 隐藏。
+  表面烘焙准备显示 `Lighting: Preparing lightmaps…`，GPU 执行显示 `Lighting: Lightmaps <N>%`。
   消息槽复用 Asset Browser 生命周期：失败 `Lighting bake failed: <根因消息>` 并记 warning 上下文；
   手动保存完成 `Lighting baked` 并记 info（探针数/样本/cube尺寸/耗时）；用户取消 `Lighting bake cancelled`。
   自动完成/取消/过期安静。视口不加烘焙信息。
@@ -290,7 +287,7 @@
   有效球按球面法线采样自身 E 并除以 π，无效球纯红，二者半径均为
   `clamp(0.05 × 最小轴间距, 0.05 m, 0.2 m)`。球不受光、不参与光照计算，
   写入 tonemap 前线性 HDR scene color，随场景曝光/tonemap，深度测试并写深度。
-- Scene → Lighting 顺序为 Bake、Preview、Cancel Bake、Auto Preview、Clear Baked。
+- 烘焙与预览入口见 [Scene → Lighting](main-menu.md#scene--lighting)。
   Preview 完成重定位和两轮 32²；Final 复用该完整 GPU 结果、offset/有效性和外圈 Sky，只做一轮 64²。
   Final 不重新放置/分类；三次反弹分别来自 64²、32²、32²，完整 Final 后才采集正式反射。
   传输只计有效核心探针，放置和外圈采集不变；完整集合图集超限在任何采集前报错。

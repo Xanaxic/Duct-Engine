@@ -432,6 +432,15 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
         auto built = BuildSceneTargetGraph(targets, graph);
         ASSERT_TRUE(built.IsOk()) << "frame slot " << frameSlot << ": "
                                   << built.GetError().Message();
+        auto frame = MakeFrameResource();
+        frame.frameSlot = frameSlot;
+        const auto display =
+            targets.ImportDisplayOutput(graph.GetBuilder(), MakeIdentity(), frame, nullptr);
+        ASSERT_TRUE(display.IsOk()) << display.GetError().Message();
+        ASSERT_TRUE(targets.PublishedSceneColor().has_value());
+        const auto recorded = postChain.Build(graph, *targets.PublishedSceneColor(),
+                                              display.Unwrap(), true, 1.0F, frameSlot);
+        ASSERT_TRUE(recorded.IsOk()) << recorded.GetError().Message();
         auto compiled = graph.Compile();
         ASSERT_TRUE(compiled.IsOk())
             << "frame slot " << frameSlot << ": " << compiled.GetError().Message();
@@ -467,6 +476,7 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
                                                rollbackToken.Unwrap());
         ASSERT_TRUE(aborted.IsOk())
             << "frame slot " << frameSlot << ": " << aborted.GetError().Message();
+        postChain.EndFrame(false, {});
         targets.EndFrame(false);
         EXPECT_FALSE(targets.HasCommittedContent());
     }

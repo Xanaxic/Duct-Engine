@@ -7,13 +7,17 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/io/vfs.h"
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
 #include "engine/platform/native_dialog.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
+#include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
@@ -63,6 +67,50 @@ void LogSceneLoadReport(const scene::LoadReport& report) {
 void LogSceneResourceFailure(Error error) {
     DUCT_LOG_ERROR_OBJECT(kLogCategory,
                           std::move(error).WithContext("Scene resource was not loaded"));
+}
+
+auto CoversLightmapReceivers(const scene::World& world, const scene::LightmapSet& set,
+                             const resource::AssetRegistry& assets, resource::Registry& resources)
+    -> bool {
+    bool complete = true;
+    world.GetWorld().ForEachEntityWith<const scene::MeshRenderer>([&](auto entity,
+                                                                      const auto& renderer) {
+        if (!complete || !renderer.visible || renderer.mobility != scene::MeshMobility::Static ||
+            renderer.meshRef.IsNull())
+            return;
+        const auto id = world.GetSceneId(entity);
+        if (!id) {
+            complete = false;
+            return;
+        }
+        if (set.surfaces.contains(*id))
+            return;
+        const auto mesh = scene_renderer::FindLoadedResourceRef(renderer.meshRef, assets, resources)
+                              .AndThen([&](auto handle) { return resources.Get(handle); });
+        if (mesh.IsErr()) {
+            complete = false;
+            return;
+        }
+        // The baker omits receivers with no opaque indexed submesh.
+        for (const auto& part : mesh.Unwrap().get().GetSubMeshes()) {
+            if (part.indexCount == 0)
+                continue;
+            if (part.materialSlot >= renderer.materials.size() ||
+                renderer.materials[part.materialSlot].IsNull()) {
+                complete = false;
+                return;
+            }
+            const auto material = scene_renderer::FindLoadedResourceRef(
+                                      renderer.materials[part.materialSlot], assets, resources)
+                                      .AndThen([&](auto handle) { return resources.Get(handle); });
+            if (material.IsErr() ||
+                material.Unwrap().get().GetAlphaMode() == resource::MaterialAlphaMode::Opaque) {
+                complete = false;
+                return;
+            }
+        }
+    });
+    return complete;
 }
 
 void CollectSceneResources(scene::World& world, resource::Registry& resources,
@@ -261,6 +309,41 @@ void DocumentController::AcquireSceneResources(scene::World& world) {
                 "AcquireSceneResources requires bound resource registries");
     ResourceLease next(*desc_.resources);
     CollectSceneResources(world, *desc_.resources, *desc_.assets, next);
+    if (const auto id = world.GetBakedLightmapAssetId(); !id.IsNull()) {
+        const auto mount = [&]() -> Result<void> {
+            DUCT_TRY_ASSIGN(auto artifact, desc_.assets->GetRegisteredArtifact(id));
+            DUCT_TRY_ASSIGN(auto path, desc_.assets->GetPath(id));
+            if (!desc_.resources->GetVFS().Exists(path))
+                return Result<void>::Err(ErrorCode::ResourceNotFound,
+                                         "Surface lightmap payload is unavailable",
+                                         ErrorSubsystem::Editor);
+            DUCT_TRY_ASSIGN(auto handle,
+                            resource::LoadResourceNow<resource::LightmapResource>(
+                                *desc_.resources, *desc_.assets,
+                                resource::LoadRequest::For<resource::LightmapResource>(id)));
+            next.Hold(id, handle);
+            if (const auto previous = mountedLightmaps_.lock();
+                previous && previous.get() == world.GetLightmaps() &&
+                artifact == mountedLightmapArtifact_)
+                return Result<void>::Ok();
+            DUCT_TRY_ASSIGN(auto lightmap, desc_.resources->Get(handle));
+            DUCT_TRY_ASSIGN(auto mounted,
+                            scene_renderer::MountSceneLightmap(
+                                lightmap.get(), artifact, *desc_.assets, *desc_.resources, world));
+            if (mounted &&
+                (mounted->surfaces.size() != lightmap.get().GetDesc().surfaces.size() ||
+                 !CoversLightmapReceivers(world, *mounted, *desc_.assets, *desc_.resources)))
+                return world.SetLightmaps(nullptr);
+            mountedLightmaps_ = mounted;
+            mountedLightmapArtifact_ = artifact;
+            return Result<void>::Ok();
+        };
+        if (auto mounted = mount(); mounted.IsErr()) {
+            (void)world.SetLightmaps(nullptr);
+            DUCT_LOG_WARN(kLogCategory, "Surface lightmap %s was not mounted: %s",
+                          core::FormatGuid(id).c_str(), FormatError(mounted.GetError()).c_str());
+        }
+    }
     sceneResources_ = std::move(next);
 }
 

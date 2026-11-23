@@ -26,6 +26,8 @@ layout(location = 3) in vec4 inTangent;
 layout(location = 4) in vec2 inTexCoord1;
 layout(location = 5) in vec4 inColor;
 
+invariant gl_Position;
+
 layout(location = 0) out vec3 vWorldPosition;
 layout(location = 1) out vec3 vWorldNormal;
 layout(location = 2) out vec2 vUV;

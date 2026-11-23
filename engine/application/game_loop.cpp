@@ -233,6 +233,7 @@ auto Run(Application& app) -> Result<void> {
 
         // A placement or DPI change can occur before the corresponding event is delivered. During
         // startup, reconcile the primary target against the live framebuffer before every render.
+        float rawFrameDelta = 0.0F;
         if (startupPending) {
             auto framebuffer = impl->window_.GetFramebufferSize();
             if (framebuffer.IsErr()) {
@@ -255,7 +256,7 @@ auto Run(Application& app) -> Result<void> {
                 }
             }
         } else {
-            const float rawFrameDelta = impl->timer_.Tick();
+            rawFrameDelta = impl->timer_.Tick();
             const time::FrameDelta frameDelta = gameClock.Advance(rawFrameDelta);
             const std::uint32_t simSteps = resizeCoordinator.IsInteractiveResize()
                                                ? 0
@@ -276,7 +277,7 @@ auto Run(Application& app) -> Result<void> {
             }
         }
 
-        auto renderResult = product_render_runtime::RenderOneFrame(app);
+        auto renderResult = product_render_runtime::RenderOneFrame(app, rawFrameDelta);
         if (renderResult.IsErr()) {
             return duct::PropagateError(std::move(renderResult).TakeError(),
                                         "Product render frame failed");

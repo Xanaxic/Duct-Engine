@@ -77,6 +77,7 @@ struct RenderSceneCaptureRequest {
     render::FrameKind frameKind = render::FrameKind::Scene;
     render::Extent2D extent{};
     RenderSceneCameraInput camera{};
+    render::ExposureHistoryContext exposureContext{};
     std::optional<RenderSceneEnvironmentFallback> environmentFallback{};
     std::span<const core::SceneEntityId> hiddenSceneEntityIds{};
     bool captureReflectionRadiance = false;

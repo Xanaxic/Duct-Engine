@@ -771,7 +771,7 @@ TEST_F(ForwardProductTest, UnavailablePrimaryOnlyBlocksDirectPresentationNotView
 TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingResidentSnapshot) {
     using namespace duct;
     auto limits = device.GetFeatureProfile().limits;
-    limits.maxFragmentSamplers = limits.maxFragmentSampledImages = 24;
+    limits.maxFragmentSamplers = limits.maxFragmentSampledImages = 26;
     device.SetDeviceLimits(limits);
     ASSERT_NO_FATAL_FAILURE(Prepare());
     ASSERT_NO_FATAL_FAILURE(End());
@@ -1815,7 +1815,7 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
             },
     });
 
-    for (std::uint32_t slot = 1; slot < 5; ++slot)
+    for (const std::uint32_t slot : {1U, 2U, 3U, 4U, 7U, 8U})
         sceneLayout.groups[0].resources.push_back(
             {.group = frameGroup,
              .name = "irradiance_" + std::to_string(slot),
@@ -1835,7 +1835,8 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
     duct::rhi::BindGroupHandle lightmapGroup;
     auto bound = bindings->BindFrame({"test.swapchain"}, {.frameSlot = 0, .framesInFlight = 2}, {},
                                      {}, {.texture = atlas.Unwrap()}, {.texture = atlas.Unwrap()},
-                                     {.texture = atlas.Unwrap()}, nullptr, {}, lightmapGroup);
+                                     {.texture = atlas.Unwrap()}, nullptr, {}, lightmapGroup,
+                                     atlas.Unwrap(), nullptr, atlas.Unwrap());
     ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
     const auto frameBindGroup = bound.Unwrap();
     const auto frameLayout = bindings->FrameLayout();

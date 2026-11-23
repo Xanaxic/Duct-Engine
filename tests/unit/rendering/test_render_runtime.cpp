@@ -3616,11 +3616,12 @@ TEST(RenderRuntimeInstance, MultiViewSharesResidencyUploadsAndSeparatesCullingAn
         for (std::size_t index = 0; index < commands.recordedBindGroups.size(); ++index) {
             const auto group = commands.recordedBindGroups[index];
             const auto& writes = harness.device.GetBindGroupWrites(group);
-            if (commands.recordedBindGroupSlots[index] == 0 && writes.size() == 5 &&
+            if (commands.recordedBindGroupSlots[index] == 0 && writes.size() == 7 &&
                 writes[0].type == duct::rhi::BindingType::UniformBuffer &&
                 writes[1].type == duct::rhi::BindingType::UniformBuffer &&
                 writes[2].type == duct::rhi::BindingType::CombinedImageSampler &&
                 writes[3].type == duct::rhi::BindingType::CombinedImageSampler &&
+                writes[5].binding == 7 && writes[6].binding == 8 &&
                 std::find(frameGroups.begin(), frameGroups.end(), group) == frameGroups.end()) {
                 frameGroups.push_back(group);
             }

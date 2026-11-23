@@ -134,6 +134,10 @@ class PipelineControls {
     [[nodiscard]] virtual auto
     GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
         -> std::optional<render::DepthGraphBinding> = 0;
+    [[nodiscard]] virtual auto GetPublishedSceneViewNormal(const render::OutputId&) const noexcept
+        -> std::optional<render::GraphTextureBinding> {
+        return std::nullopt;
+    }
     [[nodiscard]] virtual auto
     GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;

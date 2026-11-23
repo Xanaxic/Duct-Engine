@@ -2373,7 +2373,7 @@ RenderRealModelFrames(duct::platform::Platform& platform, duct::rhi::Device& dev
     std::array<std::vector<double>, 3> bakeFrameWallMs;
     if (bakeLighting) {
         bake = std::make_unique<duct::editor::LightingBake>(registry, assetRegistry, gpuRuntime,
-                                                            *runtime);
+                                                            *runtime, jobSystem);
         auto initialized = bake->InitializeShaders(shaderService);
         if (initialized.IsErr()) {
             shutdownRuntime();

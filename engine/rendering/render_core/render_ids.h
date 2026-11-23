@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/core/identity/entity_handle.h"
 
 #include <compare>
 #include <cstdint>
@@ -41,6 +42,22 @@ struct FrameSlot {
 struct WorldId {
     std::uint64_t value = 0;
     auto operator<=>(const WorldId&) const = default;
+};
+
+enum class ExposureCameraKind : std::uint8_t { External, Ecs, Editor, Spectator };
+
+struct ExposureHistoryKey {
+    WorldId world{};
+    std::uint64_t documentGeneration = 0;
+    // Actual generational ECS handle; meaningful only within the attached render world.
+    ecs::EntityHandle ecsCamera{};
+    ExposureCameraKind camera = ExposureCameraKind::External;
+    auto operator==(const ExposureHistoryKey&) const -> bool = default;
+};
+
+struct ExposureHistoryContext {
+    ExposureHistoryKey key{};
+    bool cameraCut = false;
 };
 
 struct FrameResourceIdentity {

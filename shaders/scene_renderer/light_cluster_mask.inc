@@ -59,7 +59,8 @@ bool IntersectsCell(uint light) {
         }
     }
     const float cosOuter = asfloat(lightTable[address + 7u]);
-    if (lightTable[address + 13u] != 1u || cosOuter <= 0.017452407) {
+    const uint kind = lightTable[address + 13u] & 0x7fffffffu;
+    if (kind != 1u || cosOuter <= 0.017452407) {
         return true;
     }
     const float3 axis = mul(clusterView.view, float4(

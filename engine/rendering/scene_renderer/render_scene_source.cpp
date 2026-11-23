@@ -48,6 +48,7 @@ namespace {
     viewData.projectionMatrix = view.projectionMatrix;
     viewData.viewProjectionMatrix = view.viewProjectionMatrix;
     viewData.cameraPosition = view.cameraPosition;
+    viewData.cameraEntity = view.cameraEntity;
     return viewData;
 }
 
@@ -489,6 +490,13 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         if (request.captureReflectionRadiance)
             frame.scene.lighting.localLights.reset();
         frame.scene.environment = std::move(environment).Unwrap();
+        const auto exposureIssue = frame.scene.environment.scene.exposureIssue;
+        if (!request.captureReflectionRadiance &&
+            exposureIssue != scene::ExposureFieldIssue::None) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     scene::ExposureIssueMessage(exposureIssue),
+                                     ErrorSubsystem::Rendering);
+        }
         if (lightmaps && std::ranges::any_of(storage.items.GetItems(), [](const auto& item) {
                 return item.lightmapUvScaleBias.has_value();
             })) {
@@ -563,6 +571,13 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         }
 
         frame.view.camera = viewData;
+        frame.view.exposureContext = request.exposureContext;
+        auto& exposureKey = frame.view.exposureContext.key;
+        exposureKey.world = request.worldId;
+        if (std::holds_alternative<EcsCameraRequest>(request.camera)) {
+            exposureKey.camera = render::ExposureCameraKind::Ecs;
+            exposureKey.ecsCamera = viewData.cameraEntity;
+        }
         frame.view.worldId = request.worldId;
         frame.view.outputId = request.outputId;
         frame.view.extent = request.extent;

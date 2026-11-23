@@ -60,11 +60,6 @@ class SceneSnapshotOperations final {
         MeshMobility mobility = MeshMobility::Movable;
     };
 
-    struct EnvironmentSnapshot {
-        duct::core::AssetId environmentAssetId{};
-        bool isActive = true;
-    };
-
     struct WorldValidationContext {
         IdIndex observedIds{};
     };
@@ -317,27 +312,21 @@ auto SceneSnapshotOperations::RegisterMeshRendererSnapshotCodec(
 
 auto SceneSnapshotOperations::RegisterEnvironmentSnapshotCodec(
     duct::ecs::ComponentSnapshotRegistry& codecs) -> duct::Result<void> {
-    return codecs.Register<EnvironmentComponent, EnvironmentSnapshot>(
+    return codecs.Register<EnvironmentComponent, EnvironmentComponent>(
         "duct::scene::EnvironmentComponent",
-        [](const EnvironmentComponent& value) -> duct::Result<EnvironmentSnapshot> {
-            return duct::Result<EnvironmentSnapshot>::Ok(EnvironmentSnapshot{
-                .environmentAssetId = value.environment.assetId,
-                .isActive = value.isActive,
-            });
+        [](const EnvironmentComponent& value) -> duct::Result<EnvironmentComponent> {
+            auto snapshot = value;
+            snapshot.environment.InvalidateCache();
+            return duct::Result<EnvironmentComponent>::Ok(snapshot);
         },
         [](duct::ecs::World& world, Entity entity,
-           const EnvironmentSnapshot& snapshot) -> duct::Result<void> {
-            EnvironmentComponent value{};
-            value.environment.assetId = snapshot.environmentAssetId;
-            value.environment.InvalidateCache();
-            value.isActive = snapshot.isActive;
-
+           const EnvironmentComponent& snapshot) -> duct::Result<void> {
             if (auto* existing = world.TryGetComponent<EnvironmentComponent>(entity);
                 existing != nullptr) {
-                *existing = value;
+                *existing = snapshot;
                 return duct::Result<void>::Ok();
             }
-            auto added = world.AddComponent<EnvironmentComponent>(entity, value);
+            auto added = world.AddComponent<EnvironmentComponent>(entity, snapshot);
             if (added.IsErr()) {
                 return duct::Result<void>::Err(std::move(added).TakeError());
             }

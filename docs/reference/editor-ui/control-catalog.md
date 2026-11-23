@@ -143,6 +143,16 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
    不复制领域计算或另造控件。验收沿正式 Scene 入口核对上栏与 Inspector 同步、一条 Undo，
    以及预览中切选或缩窄导致整组消失时能恢复原值。
 
+Environment 的曝光留在 Inspector：Exposure Mode 复用文字分段选择，Manual 显示
+Manual EV，Auto 显示 EV 范围、亮度分位与适应速度；两档共用 Compensation，
+切换不清空隐藏值。Auto 用当前视口的场景亮度测光，网格等视口叠加不参与测光；
+开启探针可视化时暂停适应，关闭后恢复。
+
+Environment 的 **Ambient Occlusion** 留在 Inspector，以标准 Checkbox 控制。开启后显示
+`Radius`（`0.05–1.00 m`，米制 NumberField）和 `Intensity`（`0.00–1.00`）；两者均以
+`0.05` 步进、显示两位小数。关闭只隐藏字段，不丢失作者值；非法值在组件内用只读文本提示。
+这组参数用于场景配置，不进入快调栏。
+
 ## 标准 Checkbox
 
 ### 语义
@@ -550,7 +560,7 @@ Settings 齿轮图标作为临时入口：
 - 用户在 R0 实测后否决原设计：内容区不绘制信息浮层。操作反馈与诊断使用产品状态栏左侧
   “选择 / 工具”之后的只读消息位置，反馈优先，过长尾部省略；右侧文档、工作区、就绪状态
   位置不变。沿用现有字体与颜色，反馈生命周期由 AssetBrowserSession 持有，状态栏不保存或
-  清除消息。每次操作在完成边界写一条 Output Log，成功 info、错误 warning，不在绘制时写。
+  清除消息。无诊断的成功操作在完成边界写一条 Info，失败写 Warn；导入有告警时，状态栏只显示数量，明细逐条以 AssetBrowser/Warn 写入 Output Log。不在绘制时写日志。
   选中资产的项目相对路径显示在内容标题行右侧，过长中间省略；没有选中时不显示。
   Baked Reflection 例外：这里显示逻辑归属 `Scene / Probe`，不是磁盘路径。
 - 空目录与搜索/过滤无结果使用不同文字；首次扫描失败保留可重试入口。

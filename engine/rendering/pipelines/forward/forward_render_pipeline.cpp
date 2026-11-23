@@ -18,6 +18,7 @@
 #include "engine/rendering/scene_renderer/render_item.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/rendering/shader_system/shader_types.h"
+#include "engine/scene/components/environment.h"
 
 #include <algorithm>
 #include <cmath>
@@ -372,6 +373,7 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
                 .entryPoint = tonemapFragPackage.Unwrap().entryPoint.value.c_str(),
                 .debugName = "tonemap_frag",
             },
+        .shaders = instance->localShaderLibrary_.get(),
     });
     if (postChainConfig.IsErr()) {
         return failError(std::move(postChainConfig).TakeError());
@@ -454,6 +456,18 @@ void PipelineInstance::DestroyOwners() noexcept {
     irradianceProbePreviews_.reset();
     sky_.reset();
     if (device_.rhiDevice && !device_.rhiDevice->IsDeviceLost()) {
+        if (gtao_.IsPrepared()) {
+            auto retired =
+                device_.rhiDevice
+                    ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "gtao_shutdown")
+                    .AndThen([&](auto token) -> Result<void> {
+                        for (auto& [id, view] : views_)
+                            DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view->gtaoSlots, token));
+                        return gtao_.Destroy(*device_.gpuRuntime, token);
+                    });
+            if (retired.IsErr())
+                Fatal("ForwardRenderPipeline", retired.GetError().Message());
+        }
         for (auto& [id, view] : views_) {
             if (view->lightSlots.empty())
                 continue;
@@ -626,6 +640,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     DUCT_TRY(RetireUnusedViews());
     DUCT_TRY(UploadLightingPreviews(serial));
     DUCT_TRY_ASSIGN(auto upload, residency_->BeginUploadTransaction());
+    rhi::TextureHandle whiteTexture;
     for (auto& settings : frameSettings_->views) {
         DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
         const auto& frame = published.get();
@@ -636,6 +651,16 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         auto& view = *owner;
         view.settings = settings;
+        view.settings.enableDepthNormalPrepass &=
+            !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+            std::holds_alternative<ViewLitShading>(settings.shading);
+        const auto aoIssue = frame.scene.environment.scene.ambientOcclusionIssue;
+        if (view.settings.enableDepthNormalPrepass &&
+            aoIssue != scene::AmbientOcclusionFieldIssue::None) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     scene::AmbientOcclusionIssueMessage(aoIssue),
+                                     ErrorSubsystem::Rendering);
+        }
         view.camera = frame.view.camera;
         view.environment = {};
         const bool showPreviews =
@@ -660,10 +685,23 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 ? settings.irradianceVolume.get()
                 : (frame.scene.irradianceVolume ? &*frame.scene.irradianceVolume : nullptr);
         const bool shaded = std::holds_alternative<ViewLitShading>(settings.shading);
+        if (shaded && !whiteTexture.IsValid()) {
+            DUCT_TRY_ASSIGN(const auto white, GetStandardPBRWhiteTexture(*residency_, &upload));
+            whiteTexture = white.get().texture;
+        }
+        view.gtaoFallback = shaded ? whiteTexture : rhi::TextureHandle{};
         view.irradianceEnergy = {};
         view.irradianceGeometry = {};
         view.irradianceData = {};
         view.gpuIrradiance.reset();
+        view.sceneViewNormalFallback.Reset();
+        rhi::TextureHandle inertEnergy;
+        if (shaded && (!volume || !view.settings.enableDepthNormalPrepass)) {
+            DUCT_TRY_ASSIGN(auto energy, residency_->GetIrradianceFallbackTexture(false, &upload));
+            inertEnergy = energy.get().texture;
+            if (!view.settings.enableDepthNormalPrepass)
+                view.sceneViewNormalFallback = inertEnergy;
+        }
         if (shaded && volume) {
             if (const auto* gpu =
                     std::get_if<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(
@@ -722,9 +760,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             }
 
         } else if (shaded) {
-            DUCT_TRY_ASSIGN(auto energy, residency_->GetIrradianceFallbackTexture(false, &upload));
             DUCT_TRY_ASSIGN(auto distance, residency_->GetIrradianceFallbackTexture(true, &upload));
-            view.irradianceEnergy = {.texture = energy.get().texture};
+            view.irradianceEnergy = {.texture = inertEnergy};
             view.irradianceGeometry = {.texture = distance.get().texture};
             view.irradianceData = view.irradianceEnergy;
         }
@@ -789,9 +826,13 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         if (view.shadowsEnabled) {
             const auto& lighting = frame.scene.lighting;
-            if (!materialBindings_->ShadowLayout().IsValid()) {
-                DUCT_TRY(materialBindings_->EnsureShadowLayout(
-                    shader::BuildPipelineLayoutDescriptor(view.geometry->ShadowReflection())));
+            if (!view.geometry->HasShadowPipelines()) {
+                const auto layout =
+                    shader::BuildPipelineLayoutDescriptor(view.geometry->ShadowReflection());
+                if (localReflections)
+                    DUCT_TRY(environment_->EnsureLocalLayout(layout));
+                if (!materialBindings_->ShadowLayout().IsValid())
+                    DUCT_TRY(materialBindings_->EnsureShadowLayout(layout));
             }
             DUCT_TRY(view.geometry->EnsureShadows(materialBindings_->ShadowLayout()));
             float splits[kShadowCascadeCount]{};
@@ -830,8 +871,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
             view.shadowsEnabled ? frame.visibility.items.GetShadowCasterItems()
                                 : std::span<const scene_renderer::RenderItem>{},
-            view.shadowsEnabled, settings.indirectLightingView, &probes,
-            settings.captureIrradiance);
+            view.shadowsEnabled, settings.indirectLightingView, &probes, settings.captureIrradiance,
+            view.settings.enableDepthNormalPrepass);
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -857,6 +898,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                                           view.environment.useImageBasedLighting,
                                                           settings.indirectLightingView));
         uniforms.environmentFlags[2] = settings.captureIrradiance ? 1U : 0U;
+        uniforms.environmentFlags[3] =
+            view.settings.enableDepthNormalPrepass ? kHasPrepassCoverage : 0U;
         if (clustered) {
             uniforms.lightGrid = view.lightInput.uniforms.grid;
             uniforms.lightExtent = view.lightInput.uniforms.extent;
@@ -909,7 +952,8 @@ auto PipelineInstance::Extract(const render::ExtractContext& context) -> Result<
     return frameState_.CompleteExtract();
 }
 
-auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState& view)
+auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState& view,
+                                          const scene_renderer::RenderSceneFrame& frame)
     -> Result<void> {
     if (!context.frameResource.has_value()) {
         return Result<void>::Err(
@@ -1002,7 +1046,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         .frameSerial = frameSettings_.has_value() ? frameSettings_->serial : render::FrameSerial{},
         .outputId = view.settings.outputId,
     };
-    auto declarationResult = view.targets.DeclareSceneTargets(builder, graphIdentity);
+    auto declarationResult = view.targets.DeclareSceneTargets(
+        builder, graphIdentity, view.settings.enableDepthNormalPrepass);
     if (declarationResult.IsErr()) {
         return declarationResult;
     }
@@ -1081,10 +1126,81 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         }
     }
 
+    const auto sceneViewNormal = view.targets.PublishedSceneViewNormal();
+    if (sceneViewNormal) {
+        const auto normal = sceneViewNormal->resource;
+        DUCT_TRY(builder.BeginPass(
+            "scene_depth_normal/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
+            [&view, normal, sceneDepthResource, sceneDepthFormat, renderWidth,
+             renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
+                DUCT_TRY_ASSIGN(auto color,
+                                ctx.ResolveTexture(normal, frame_graph::FrameAccessIntent::Write));
+                DUCT_TRY_ASSIGN(
+                    auto depth,
+                    ctx.ResolveTexture(sceneDepthResource, frame_graph::FrameAccessIntent::Write));
+                rhi::RenderingInfo info;
+                info.renderWidth = renderWidth;
+                info.renderHeight = renderHeight;
+                info.transitionPolicy = rhi::RenderingTransitionPolicy::External;
+                info.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+                info.colorAttachment.target.texture = color;
+                info.colorAttachment.format = kSceneViewNormalFormat;
+                info.colorAttachment.clearColor = kSceneViewNormalClear;
+                info.colorAttachment.finalState = rhi::ResourceState::ColorAttachment;
+                info.hasDepth = true;
+                info.depthAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+                info.depthAttachment.target.texture = depth;
+                info.depthAttachment.format = sceneDepthFormat;
+                info.depthAttachment.loadOp = rhi::LoadOp::Clear;
+                info.depthAttachment.storeOp = rhi::StoreOp::Store;
+                info.depthAttachment.clearDepth = 1.0F;
+                info.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
+                DUCT_TRY(ctx.commandList.BeginRendering(info));
+                auto draw = [&]() -> Result<void> {
+                    DUCT_TRY(ctx.commandList.SetViewport({0, 0, static_cast<float>(renderWidth),
+                                                          static_cast<float>(renderHeight), 0, 1}));
+                    DUCT_TRY(ctx.commandList.SetScissor({0, 0, renderWidth, renderHeight}));
+                    return view.geometry->RecordDepthNormal(
+                        ctx.commandList, view.draws, view.geometryFrameBindGroup,
+                        view.camera.viewMatrix, view.shadowsEnabled);
+                }();
+                return EndRendering(ctx.commandList, std::move(draw));
+            },
+            {.displayName = "Scene depth and view normals"}));
+        DUCT_TRY(builder.SetColorAttachment(normal, rhi::LoadOp::Clear, rhi::StoreOp::Store));
+        DUCT_TRY(builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Clear,
+                                            rhi::StoreOp::Store));
+    }
+    const auto& ao = frame.scene.environment.scene.ambientOcclusion;
+    if (sceneViewNormal && ao.enabled && ao.intensity > 0.0F && renderWidth && renderHeight) {
+        DUCT_TRY_ASSIGN(const auto parameters, BuildGtaoParameters(view.camera.projectionMatrix,
+                                                                   {renderWidth, renderHeight}, ao,
+                                                                   view.settings.outputId.value));
+        DUCT_TRY(gtao_.Ensure(*device_.gpuRuntime, *localShaderLibrary_));
+        DUCT_TRY(gtao_.Append(builder, parameters, sceneDepthResource, sceneViewNormal->resource,
+                              view.settings.outputId.value, view.gtaoFrame));
+        view.frameUniforms.environmentFlags[3] |= kHasScreenSpaceAO;
+    } else if (!view.gtaoSlots.empty()) {
+        auto token = view.lastSubmission;
+        if (!token) {
+            DUCT_TRY_ASSIGN(token, device_.rhiDevice->IssueCompletedRetirementToken(
+                                       rhi::GpuQueueClass::Graphics, "gtao_disable"));
+        }
+        DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view.gtaoSlots, *token));
+        view.gtaoSlots.clear();
+    }
+    const auto readGtao = [&]() -> Result<void> {
+        if (!view.gtaoFrame.IsActive())
+            return Result<void>::Ok();
+        return builder.Read(view.gtaoFrame.output, rhi::ResourceState::ShaderRead,
+                            frame_graph::FrameAccessStage::FragmentShader,
+                            frame_graph::FrameQueueIntent::Graphics);
+    };
+    const bool depthPrepassed = sceneViewNormal.has_value();
     auto scenePassResult = builder.BeginPass(
         "scene_color/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
-        [this, &view, hasFollowingScenePass, sceneDepthMustStore, sceneColorResource,
-         sceneDepthResource, sceneColorFormat, sceneDepthFormat, renderWidth,
+        [this, &view, hasFollowingScenePass, sceneDepthMustStore, depthPrepassed,
+         sceneColorResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat, renderWidth,
          renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto sceneColor =
                 ctx.ResolveTexture(sceneColorResource, frame_graph::FrameAccessIntent::Write);
@@ -1092,8 +1208,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 return duct::PropagateError(std::move(sceneColor).TakeError(),
                                             "Forward SceneColor resolve failed");
             }
-            auto sceneDepth =
-                ctx.ResolveTexture(sceneDepthResource, frame_graph::FrameAccessIntent::Write);
+            auto sceneDepth = ctx.ResolveTexture(
+                sceneDepthResource, depthPrepassed ? frame_graph::FrameAccessIntent::Read
+                                                   : frame_graph::FrameAccessIntent::Write);
             if (sceneDepth.IsErr()) {
                 return duct::PropagateError(std::move(sceneDepth).TakeError(),
                                             "Forward SceneDepth resolve failed");
@@ -1121,10 +1238,14 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             renderingInfo.depthAttachment.target.texture = sceneDepth.Unwrap();
             renderingInfo.depthAttachment.format = sceneDepthFormat;
             renderingInfo.depthAttachment.clearDepth = 1.0F;
-            renderingInfo.depthAttachment.loadOp = rhi::LoadOp::Clear;
+            renderingInfo.depthAttachment.loadOp =
+                depthPrepassed ? rhi::LoadOp::Load : rhi::LoadOp::Clear;
             renderingInfo.depthAttachment.storeOp =
-                sceneDepthMustStore ? rhi::StoreOp::Store : rhi::StoreOp::DontCare;
-            renderingInfo.depthAttachment.finalState = rhi::ResourceState::DepthWrite;
+                depthPrepassed
+                    ? rhi::StoreOp::None
+                    : (sceneDepthMustStore ? rhi::StoreOp::Store : rhi::StoreOp::DontCare);
+            renderingInfo.depthAttachment.finalState =
+                depthPrepassed ? rhi::ResourceState::DepthRead : rhi::ResourceState::DepthWrite;
             renderingInfo.transitionPolicy = rhi::RenderingTransitionPolicy::External;
 
             auto renderBegin = ctx.commandList.BeginRendering(renderingInfo);
@@ -1201,11 +1322,17 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     if (sceneColorAttachment.IsErr()) {
         return sceneColorAttachment;
     }
-    auto sceneDepthAttachment = builder.SetDepthAttachment(
-        sceneDepthResource, rhi::LoadOp::Clear,
-        sceneDepthMustStore ? rhi::StoreOp::Store : rhi::StoreOp::DontCare);
-    if (sceneDepthAttachment.IsErr()) {
-        return sceneDepthAttachment;
+    DUCT_TRY(readGtao());
+    if (sceneViewNormal) {
+        DUCT_TRY(builder.Read(sceneViewNormal->resource, rhi::ResourceState::ShaderRead,
+                              frame_graph::FrameAccessStage::FragmentShader,
+                              frame_graph::FrameQueueIntent::Graphics));
+        DUCT_TRY(builder.SetDepthReadAttachment(sceneDepthResource, rhi::LoadOp::Load,
+                                                rhi::StoreOp::None));
+    } else {
+        DUCT_TRY(builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Clear,
+                                            sceneDepthMustStore ? rhi::StoreOp::Store
+                                                                : rhi::StoreOp::DontCare));
     }
 
     const auto appendProbePreviews = [&](std::string_view name, std::string_view label, auto record,
@@ -1381,6 +1508,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         if (transparentDepthAttachment.IsErr()) {
             return transparentDepthAttachment;
         }
+        DUCT_TRY(readGtao());
     }
 
     std::optional<render::ObjectMaskBindings> producedObjectMask;
@@ -1414,6 +1542,37 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         maskDiagnostics.selectedOpaqueStaticMeshCount;
     if (!producedObjectMask->valid) {
         producedObjectMask.reset();
+    }
+
+    const bool displayTransform =
+        view.settings.indirectLightingView != render::IndirectLightingView::AOOnly;
+    float exposure = 1.0F;
+    auto exposureBuffer = frame_graph::kInvalidResourceHandle;
+    if (displayTransform && !view.settings.captureIrradiance &&
+        !view.settings.captureReflectionRadiance) {
+        const auto& authored = frame.scene.environment.scene.exposure;
+        if (authored.exposureMode == scene::ExposureMode::Manual) {
+            postChain_.ObserveManual(view.settings.outputId);
+            exposure = scene::ComputeExposureMultiplier(authored.manualEV, authored.compensationEV);
+        } else if (view.camera.hasActiveCamera) {
+            const bool frozen = !view.settings.reflectionProbePreviews.empty() ||
+                                !view.settings.irradianceProbePreview.IsNull();
+            const auto basisPoints = [](float percent) {
+                return static_cast<std::uint32_t>(
+                    std::lround(static_cast<double>(percent) * 100.0));
+            };
+            DUCT_TRY_ASSIGN(exposureBuffer, postChain_.AppendExposure(
+                                                context.frameGraph, *publishedSceneColor,
+                                                frameResource, frame.view.exposureContext, frozen,
+                                                {.minEV = authored.minEV,
+                                                 .maxEV = authored.maxEV,
+                                                 .compensationEV = authored.compensationEV,
+                                                 .dt = frameSettings_->deltaSeconds,
+                                                 .speedUp = authored.speedUp,
+                                                 .speedDown = authored.speedDown,
+                                                 .lowBP = basisPoints(authored.lowPercent),
+                                                 .highBP = basisPoints(authored.highPercent)}));
+        }
     }
 
     std::optional<render::OverlayFrameContext> overlayContext;
@@ -1469,9 +1628,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         return Result<void>::Err(std::move(displayColorResult).TakeError());
     }
     const auto displayColor = displayColorResult.Unwrap();
-    auto tonemapResult = postChain_.Build(context.frameGraph, *publishedSceneColor, displayColor,
-                                          view.settings.indirectLightingView !=
-                                              render::IndirectLightingView::AOOnly);
+    auto tonemapResult =
+        postChain_.Build(context.frameGraph, *publishedSceneColor, displayColor, displayTransform,
+                         exposure, frameResource.frameSlot, exposureBuffer);
     if (tonemapResult.IsErr()) {
         view.targets.ClearPublishedGraphBindings();
         return Result<void>::Err(std::move(tonemapResult).TakeError());
@@ -1539,13 +1698,13 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
             build = std::move(retained);
             break;
         }
-        build = AssembleFrameGraph(graphContext, *view);
-        if (build.IsErr()) {
-            break;
-        }
         DUCT_TRY_ASSIGN(auto published,
                         sceneSource_->ReadFrame(context.snapshot.serial, view->settings.outputId));
         const auto& frame = published.get();
+        build = AssembleFrameGraph(graphContext, *view, frame);
+        if (build.IsErr()) {
+            break;
+        }
         const auto& extraction = frame.scene.extraction;
         render::OutputContent content;
         content.skippedObjectCount = extraction.skippedNullMeshCount +
@@ -1592,6 +1751,11 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
         return endFrame;
     }
     activeFrameSerial_.reset();
+    postChain_.EndFrame(
+        context.submitted,
+        context.submitted
+            ? rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()}
+            : rhi::GpuRetirementToken{});
     for (auto& [id, view] : views_) {
         view->targets.EndFrame(context.submitted);
         if (!context.submitted && view->activeLights && view->activeLights->allocatedFrame != 0 &&
@@ -1717,6 +1881,12 @@ auto PipelineInstance::GetPublishedSceneDepth(const render::OutputId& outputId) 
     return it != views_.end() ? it->second->targets.PublishedSceneDepth() : std::nullopt;
 }
 
+auto PipelineInstance::GetPublishedSceneViewNormal(const render::OutputId& outputId) const noexcept
+    -> std::optional<render::GraphTextureBinding> {
+    const auto it = views_.find(outputId.value);
+    return it != views_.end() ? it->second->targets.PublishedSceneViewNormal() : std::nullopt;
+}
+
 auto PipelineInstance::GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
     -> std::optional<render::ColorGraphBinding> {
     const auto it = views_.find(outputId.value);
@@ -1784,6 +1954,7 @@ auto PipelineInstance::RetireUnusedViews() -> Result<void> {
         }
         if (!active) {
             DUCT_TRY(view.targets.RetireResources(*token));
+            DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view.gtaoSlots, *token));
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(environment_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(reflectionProbePreviews_->RetireView(view.settings.outputId, *token));
@@ -1800,6 +1971,7 @@ auto PipelineInstance::RetireUnusedViews() -> Result<void> {
 void PipelineInstance::ClearFramePublication() noexcept {
     for (auto& [id, view] : views_) {
         view->targets.ClearPublishedGraphBindings();
+        view->gtaoFrame = {};
         view->draws.opaque.clear();
         view->draws.alphaTest.clear();
         view->draws.transparent.clear();
@@ -1883,12 +2055,33 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 duct::ErrorSubsystem::Rendering);
         }
         DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
+        const auto normal = view->targets.PublishedSceneViewNormal();
+        auto sceneViewNormal = view->sceneViewNormalFallback;
+        if (normal) {
+            const auto found = physicalization.textureHandles.find(normal->resource);
+            if (found == physicalization.textureHandles.end() || !found->second.IsValid()) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Physicalization omitted SceneViewNormal",
+                                         ErrorSubsystem::Rendering);
+            }
+            sceneViewNormal = found->second;
+        }
+        auto gtaoTexture = view->gtaoFallback;
+        if (view->gtaoFrame.IsActive()) {
+            if (view->gtaoSlots.size() < frameResource.framesInFlight)
+                view->gtaoSlots.resize(frameResource.framesInFlight);
+            DUCT_TRY_ASSIGN(gtaoTexture,
+                            gtao_.BindFrame(*device_.gpuRuntime, physicalization, view->gtaoFrame,
+                                            view->gtaoSlots[frameResource.frameSlot]));
+        }
+        view->geometryFrameBindGroup.Reset();
         DUCT_TRY_ASSIGN(view->frameBindGroup,
                         materialBindings_->BindFrame(
                             view->settings.outputId, frameResource, view->frameUniforms,
                             view->irradianceUniforms, view->irradianceEnergy,
                             view->irradianceGeometry, view->irradianceData, view->activeLights,
-                            view->lightmap, view->lightmapBindGroup));
+                            view->lightmap, view->lightmapBindGroup, sceneViewNormal,
+                            normal ? &view->geometryFrameBindGroup : nullptr, gtaoTexture));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

@@ -6,6 +6,7 @@
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/resource_file_extensions.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/scene/scene_world.h"
 
@@ -58,6 +59,12 @@ void ResolveBakedLightingNames(core::AssetId sourceScene, std::span<const scene:
     for (auto& bake : bakes) {
         if (bake.sourceScene != sourceScene)
             continue;
+        if (bake.kind == resource::asset_kind_ids::kSurfaceLightmap) {
+            bake.name = "Surface Lightmap";
+            bake.hierarchyPath.clear();
+            bake.diagnostic.clear();
+            continue;
+        }
         bake.name = bake.kind == resource::asset_kind_ids::kIrradianceVolume ? "Missing Volume"
                                                                              : "Missing Probe";
         bake.hierarchyPath.clear();
@@ -490,6 +497,8 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
             } else if (kind == resource::asset_kind_ids::kReflectionProbe) {
                 row.type = "Baked Reflection";
                 row.icon = ui_theme::EditorIconRole::EditorReflectionProbe;
+            } else if (kind == resource::asset_kind_ids::kSurfaceLightmap) {
+                row.type = "Surface Lightmap";
             } else {
                 row.type = "Baked Lighting";
             }

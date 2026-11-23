@@ -162,17 +162,21 @@ auto ProjectAssets::ImportSource(const std::filesystem::path& source,
             (project_->contentRoot / contentFolder / sourcePath.filename())
                 .lexically_relative(project_->projectRoot);
     }
-    return SubmitWrite(
-        [request, jobs = jobs_](const std::atomic_bool& cancelled) -> Result<WriteResult> {
-            DUCT_TRY_ASSIGN(auto imported,
-                            asset_importer::ImportProjectAsset(request, cancelled, jobs));
-            std::string feedback = "Asset import published.";
-            for (const auto& warning : imported.warnings)
-                feedback += " " + warning;
-            if (!imported.cleanupDiagnostic.empty())
-                feedback += " " + imported.cleanupDiagnostic;
-            return Result<WriteResult>::Ok({std::move(feedback)});
-        });
+    return SubmitWrite([request,
+                        jobs = jobs_](const std::atomic_bool& cancelled) -> Result<WriteResult> {
+        DUCT_TRY_ASSIGN(auto imported,
+                        asset_importer::ImportProjectAsset(request, cancelled, jobs));
+        auto warnings = std::move(imported.warnings);
+        if (!imported.cleanupDiagnostic.empty())
+            warnings.push_back(std::move(imported.cleanupDiagnostic));
+        const auto warningCount = warnings.size();
+        auto feedback = warningCount == 0
+                            ? std::string{"Asset import published."}
+                            : "Asset import published (" + std::to_string(warningCount) +
+                                  (warningCount == 1 ? " warning)." : " warnings).");
+        return Result<WriteResult>::Ok(
+            {.feedback = std::move(feedback), .artifacts = {}, .warnings = std::move(warnings)});
+    });
 }
 
 auto ProjectAssets::CreateFolder(const std::filesystem::path& contentRelativePath) -> Result<void> {
@@ -511,6 +515,7 @@ auto ProjectAssets::SubmitWrite(std::function<Result<WriteResult>(const std::ato
                         auto output = std::move(written).Unwrap();
                         operation->feedback = std::move(output.feedback);
                         operation->receipt.artifacts = std::move(output.artifacts);
+                        operation->receipt.warnings = std::move(output.warnings);
                         return QuerySnapshot(query, operation->cancelled);
                     }();
                     std::scoped_lock lock(operation->mutex);

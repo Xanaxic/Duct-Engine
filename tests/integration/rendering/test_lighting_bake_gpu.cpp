@@ -131,7 +131,7 @@ class LightingBakeGpu : public RhiResourceContract {
              std::uint32_t samples = 256, bool abort = false, bool includeGeometry = true,
              std::uint32_t capacity = 1, std::uint32_t repetitions = 1,
              float3 offset = {.125F, -.25F, .375F},
-             const char* packageRoot = DUCT_SHADER_PACKAGE_ROOT, bool insideSolid = false)
+             const char* packageRoot = DUCT_SHADER_PACKAGE_ROOT, bool invalidProbe = false)
         -> Result<std::vector<render_runtime::LightingBakeGpuStatistics>> {
         size_ = cube.size;
         DUCT_TRY_ASSIGN(auto runtime, gpu_runtime::Runtime::Create({.device = device_.get()}));
@@ -189,7 +189,7 @@ class LightingBakeGpu : public RhiResourceContract {
                                                        .offset = offset,
                                                        .samples = samples,
                                                        .includeGeometry = includeGeometry,
-                                                       .insideSolid = insideSolid};
+                                                       .invalidProbe = invalidProbe};
         if (operation == LightingBakeGpuOperation::Reflection) {
             resource::ReflectionProbeResourceDesc metadata;
             metadata.probeId = {0x9181, 1};
@@ -541,15 +541,25 @@ TEST_F(LightingBakeGpu, QueryWithZeroViewBiasDoesNotChangeWithCameraDirection) {
     ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
     std::printf("[GI_VISIBILITY_QUERY] plusView=%.9g minusView=%.9g\n", result[0].x, result[0].y);
     EXPECT_NEAR(result[0].x, result[0].y, 1e-6F);
+    // The bright lower plane is behind Ng; only the upper plane with E=1 contributes.
+    EXPECT_NEAR(result[0].x, 1.0F, 1e-6F);
 }
+
+constexpr double kBiasedInterpolation = [] {
+    // Both probes are in front of Ng: dot(Ng, v) = .1 or .7, |v| = sqrt(.5).
+    // q.y = .6 * .02, so the upper trilinear fraction is .512.
+    constexpr double kInvDistance = 1.4142135623730951;
+    const double lower = .5 + .5 * .1 * kInvDistance;
+    const double upper = .5 + .5 * .7 * kInvDistance;
+    return .512 * upper * upper / (.488 * lower * lower + .512 * upper * upper);
+}();
 
 TEST_F(LightingBakeGpu, QueryUsesTheBiasedPositionForInterpolation) {
     std::array<float4, 4> result{};
     ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
-    // Two axial probes: E=(0,1), wrap=(.2,1.2), q.y=.01 gives upper fraction .51.
-    constexpr double expected = 1.2 * .51 / (.2 * .49 + 1.2 * .51);
-    std::printf("[GI_VISIBILITY_QUERY] interpolation=%.9g expected=%.9g\n", result[1].x, expected);
-    EXPECT_NEAR(result[1].x, expected, 1e-6);
+    std::printf("[GI_VISIBILITY_QUERY] interpolation=%.9g expected=%.9g\n", result[1].x,
+                kBiasedInterpolation);
+    EXPECT_NEAR(result[1].x, kBiasedInterpolation, 1e-6);
 }
 
 TEST_F(LightingBakeGpu, QueryOwnershipDoesNotMoveAnOutsideReceiverIntoTheVolume) {
@@ -561,16 +571,16 @@ TEST_F(LightingBakeGpu, ShadingNormalDoesNotChangeGeometricInterpolation) {
     std::array<float4, 4> result;
     ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
     EXPECT_NEAR(result[3].x, result[3].y, 1e-6F);
-    EXPECT_NEAR(result[3].x, 1.2F * .51F / (.2F * .49F + 1.2F * .51F), 1e-6F);
+    EXPECT_NEAR(result[3].x, kBiasedInterpolation, 1e-6);
 }
 TEST_P(LightingBakeInputs, IrradianceDistanceSkyAndRelocationObeyIndependentInvariants) {
     const auto [size, pattern] = GetParam();
     const auto cube = Input(size, pattern);
-    // Containment is an independent processor input, not inferred from this synthetic ray pattern.
-    const bool insideSolid =
+    // Classification is an independent processor input, not inferred from this ray pattern.
+    const bool invalidProbe =
         pattern == 1 || pattern == 3 || (pattern >= 10 && pattern < 16 && (pattern - 10) % 3 == 1);
     const auto completed = Run(cube, LightingBakeGpuOperation::Irradiance, 256, false, true, 1, 1,
-                               {.125F, -.25F, .375F}, DUCT_SHADER_PACKAGE_ROOT, insideSolid);
+                               {.125F, -.25F, .375F}, DUCT_SHADER_PACKAGE_ROOT, invalidProbe);
     ASSERT_TRUE(completed.IsOk()) << FormatError(completed.GetError());
     ASSERT_EQ(completed.Unwrap().size(), 1U);
     const auto& visibility = completed.Unwrap()[0].visibility;
@@ -584,8 +594,7 @@ TEST_P(LightingBakeInputs, IrradianceDistanceSkyAndRelocationObeyIndependentInva
     EXPECT_EQ(metadata[0], math::FloatToHalfBits(.125F));
     EXPECT_EQ(metadata[1], math::FloatToHalfBits(-.25F));
     EXPECT_EQ(metadata[2], math::FloatToHalfBits(.375F));
-    EXPECT_EQ(metadata[3],
-              math::FloatToHalfBits(visibility.backfaceFraction <= .25F ? 1.0F : 0.0F));
+    EXPECT_EQ(metadata[3], math::FloatToHalfBits(invalidProbe ? 0.0F : 1.0F));
     for (std::size_t texel = 0; texel < 64; ++texel) {
         EXPECT_FLOAT_EQ(math::HalfBitsToFloat(energy[texel * 4 + 3]), 1);
         for (std::size_t c = 0; c < 3; ++c) {
@@ -742,6 +751,7 @@ TEST_F(LightingBakeGpu, AirBehindAnOpenSheetKeepsValidMetadataDespiteItsBackHits
     const auto completed = Run(cube);
     ASSERT_TRUE(completed.IsOk());
     EXPECT_GT(completed.Unwrap()[0].visibility.backfaceFraction, .25F);
+    EXPECT_LE(completed.Unwrap()[0].visibility.backfaceFraction, .5F);
     const auto metadata = ReadHalf(atlases_[2], 1, 1, 4);
     ASSERT_EQ(metadata.size(), 4U);
     EXPECT_EQ(metadata[3], math::FloatToHalfBits(1));

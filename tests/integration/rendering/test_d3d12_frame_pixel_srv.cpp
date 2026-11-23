@@ -49,11 +49,11 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                         shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT));
         const shader::Id forward{"scene_renderer.forward"};
         DUCT_TRY_ASSIGN(auto vertex,
-                        library.FindVariantStage({forward, "shadowed", {"main"}},
+                        library.FindVariantStage({forward, "shadowed_lightmapped", {"main"}},
                                                  shader::Stage::Vertex, Backend::D3D12));
         DUCT_TRY_ASSIGN(
             auto fragment,
-            library.FindVariantStage({forward, "shadowed_local_reflections_clustered", {"main"}},
+            library.FindVariantStage({forward, "shadowed_local_reflections_lightmapped", {"main"}},
                                      shader::Stage::Fragment, Backend::D3D12));
         DUCT_TRY_ASSIGN(auto vertexShader,
                         device_->CreateShaderModule({.format = ShaderBytecodeFormat::Dxil,
@@ -81,17 +81,6 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
 
         auto reflection = fragment.reflection;
         reflection.pushConstants = vertex.reflection.pushConstants;
-        const auto frameImage =
-            std::ranges::find_if(reflection.resources, [](const auto& resource) {
-                return resource.group.value == "Frame" && resource.slot == 2;
-            });
-        if (frameImage == reflection.resources.end()) {
-            return Result<void>::Err(ErrorCode::InvalidData, "Fixture lacks Frame texture SRV",
-                                     ErrorSubsystem::Rendering);
-        }
-        auto atlas = *frameImage;
-        atlas.slot = 6;
-        reflection.resources.push_back(atlas);
         const auto descriptor = shader::BuildPipelineLayoutDescriptor(reflection);
         constexpr std::array<std::string_view, 4> order{"Frame", "Material", "Environment",
                                                         "Shadow"};
@@ -135,6 +124,53 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                                                          .vertexBuffers = {&vertexLayout, 1},
                                                          .cullMode = CullMode::None}));
         pipelines_.push_back(pipeline_);
+
+        const auto loadFragment = [&](const shader::Package& package) -> Result<ShaderHandle> {
+            DUCT_TRY_ASSIGN(auto shader,
+                            device_->CreateShaderModule({.format = ShaderBytecodeFormat::Dxil,
+                                                         .stage = ShaderStage::Fragment,
+                                                         .bytecode = package.bytecode.bytes}));
+            shaders_.push_back(shader);
+            return Result<ShaderHandle>::Ok(shader);
+        };
+        DUCT_TRY_ASSIGN(auto forwardPixel, loadFragment(fragment));
+        GraphicsPipelineDesc geometry{
+            .vertexShader = vertexShader,
+            .fragmentShader = forwardPixel,
+            .pipelineLayout = layout_,
+            .colorAttachmentFormat = Format::R16G16B16A16_SFloat,
+            .vertexBuffers = {&vertexLayout, 1},
+            .depthStencil = {.depthTestEnable = true,
+                             .depthCompareOp = CompareOp::Equal,
+                             .depthAttachmentFormat = Format::D32_SFloat}};
+        DUCT_TRY_ASSIGN(auto main, device_->CreateGraphicsPipeline(geometry));
+        pipelines_.push_back(main);
+        DUCT_TRY_ASSIGN(
+            auto prepass,
+            library.FindVariantStage({{"scene_renderer.depth_normal"}, "shadowed_masked", {"main"}},
+                                     shader::Stage::Fragment, Backend::D3D12));
+        DUCT_TRY_ASSIGN(geometry.fragmentShader, loadFragment(prepass));
+        const auto& frame = bindings_[0];
+        const auto ubo = std::ranges::find(frame, 0U, &BindGroupLayoutEntry::binding);
+        DUCT_TRY_ASSIGN(auto frameOnly,
+                        device_->CreateBindGroupLayout({.bindings = std::span{&*ubo, 1}}));
+        bindGroupLayouts_.push_back(frameOnly);
+        auto depthLayouts = groupLayouts_;
+        depthLayouts[0] = frameOnly;
+        const auto range = prepass.reflection.pushConstants.front();
+        const std::array depthPush{
+            push,
+            PushConstantRange{.stages = range.stages, .offset = range.offset, .size = range.size}};
+        DUCT_TRY_ASSIGN(prepassLayout_,
+                        device_->CreatePipelineLayout(
+                            {.bindGroupLayouts = depthLayouts, .pushConstantRanges = depthPush}));
+        layouts_.push_back(prepassLayout_);
+        geometry.pipelineLayout = prepassLayout_;
+        geometry.colorAttachmentFormat = kFormat;
+        geometry.depthStencil.depthCompareOp = CompareOp::Less;
+        geometry.depthStencil.depthWriteEnable = true;
+        DUCT_TRY_ASSIGN(auto depthNormal, device_->CreateGraphicsPipeline(geometry));
+        pipelines_.push_back(depthNormal);
         return Result<void>::Ok();
     }
 
@@ -262,9 +298,11 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
 
     [[nodiscard]] auto BindVersion(Version& v) -> Result<void> {
         DUCT_TRY_ASSIGN(v.group, Group(0));
-        std::array<BindGroupWrite, 7> writes;
-        for (std::uint32_t binding = 0; binding < writes.size(); ++binding) {
-            auto& write = writes[binding];
+        constexpr std::array slots{0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U};
+        std::array<BindGroupWrite, slots.size()> writes;
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            auto& write = writes[i];
+            const auto binding = slots[i];
             write.bindGroup = v.group;
             write.binding = binding;
             if (binding < 2) {
@@ -275,7 +313,8 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                 write.buffer = {.buffer = v.lights, .range = 4, .stride = 4};
             } else {
                 write.type = BindingType::CombinedImageSampler;
-                write.image = {.texture = v.images[binding == 6 ? 3U : binding - 2],
+                write.image = {.texture =
+                                   v.images[binding >= 7 ? 0U : (binding == 6 ? 3U : binding - 2)],
                                .sampler = sampler_};
             }
         }
@@ -394,6 +433,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
     std::array<BindGroupLayoutHandle, 4> groupLayouts_;
     std::array<BindGroupHandle, 3> fixedGroups_;
     PipelineHandle layout_, pipeline_;
+    PipelineHandle prepassLayout_{};
     BufferHandle frameUniform_, mesh_, upload_;
     SamplerHandle sampler_;
     TextureHandle shadowDepth_, targetImage_;
@@ -406,7 +446,11 @@ TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVers
     auto& native = static_cast<d3d12::Device&>(*device_);
     const auto cost = DeviceTestAccess::RootDwordCost(native, layout_);
     ASSERT_TRUE(cost.IsOk()) << cost.GetError().Message();
-    ASSERT_EQ(cost.Unwrap(), 62U);
+    ASSERT_EQ(cost.Unwrap(), 25U);
+    const auto depthNormalCost = DeviceTestAccess::RootDwordCost(native, prepassLayout_);
+    ASSERT_TRUE(depthNormalCost.IsOk()) << depthNormalCost.GetError().Message();
+    EXPECT_EQ(depthNormalCost.Unwrap(), 35U);
+    std::cout << "Native depth-normal PSO accepted: " << depthNormalCost.Unwrap() << " DWORD\n";
     std::cout << "Native root signature / graphics PSO accepted: " << cost.Unwrap() << " DWORD\n";
     auto prepared = PrepareResources();
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
@@ -421,6 +465,17 @@ TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVers
         ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
     }
 
+    auto alternate = device_->CreateSampler({.addressU = AddressMode::ClampToEdge});
+    ASSERT_TRUE(alternate.IsOk()) << alternate.GetError().Message();
+    samplers_.push_back(alternate.Unwrap());
+    const BindGroupWrite partial{
+        .bindGroup = b.Unwrap().group,
+        .binding = 2,
+        .type = BindingType::CombinedImageSampler,
+        .image = {.texture = b.Unwrap().images[0], .sampler = alternate.Unwrap()}};
+    const auto rebound = device_->UpdateBindGroup(std::span{&partial, 1});
+    ASSERT_TRUE(rebound.IsOk()) << rebound.GetError().Message();
+
     auto* cmd = BeginCommands();
     ASSERT_NE(cmd, nullptr);
     const auto recorded = Record(*cmd, c.Unwrap(), a.Unwrap());
@@ -430,7 +485,8 @@ TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVers
     batch_.reset();
     ASSERT_TRUE(aborted.IsOk()) << aborted.GetError().Message();
     Free(c.Unwrap());
-    EXPECT_EQ(FreeViews(), beforeCancel + 7U);
+    constexpr auto kFrameViewDescriptors = 9U;
+    EXPECT_EQ(FreeViews(), beforeCancel + kFrameViewDescriptors);
     std::cout << "Cancel: free view descriptors " << beforeCancel << " -> " << FreeViews() << "\n";
 
     const auto readback = Buffer({.size = pitch_ * kExtent,
@@ -460,14 +516,14 @@ TEST_F(D3D12FramePixelSrv, FullForwardLayoutIsolatesInstancesAndRetiresTableVers
     EXPECT_EQ(FreeViews(), pending);
     const auto replacement = BindVersion(c.Unwrap());
     ASSERT_TRUE(replacement.IsOk()) << replacement.GetError().Message();
-    EXPECT_EQ(FreeViews(), pending - 7U);
+    EXPECT_EQ(FreeViews(), pending - kFrameViewDescriptors);
     ASSERT_TRUE(SUCCEEDED(gate.fence->Signal(1)));
     gate.fence.Reset();
     const auto done = device_->WaitForFrameCompletion(frame.Unwrap());
     ASSERT_TRUE(done.IsOk()) << done.GetError().Message();
     EXPECT_EQ(FreeViews(), pending);
     std::cout << "Submit progress=" << submission->Progress().value << ": free views " << pending
-              << " -> " << pending - 7U << " -> " << FreeViews() << "\n";
+              << " -> " << pending - kFrameViewDescriptors << " -> " << FreeViews() << "\n";
     ReadPixels(readback, a.Unwrap(), b.Unwrap(), "frame-ab.csv");
 
     cmd = BeginCommands();

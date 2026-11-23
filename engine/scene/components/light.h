@@ -24,6 +24,7 @@ struct PointLight {
     float intensity = 0.0F; // cd
     float range = 5.0F;     // m
     bool enabled = true;
+    bool baked = false;
 
     DUCT_REFLECT()
 };
@@ -35,6 +36,7 @@ struct SpotLight {
     float innerHalfAngle = 20.0F * (math::kPi / 180.0F); // rad
     float outerHalfAngle = 30.0F * (math::kPi / 180.0F); // rad
     bool enabled = true;
+    bool baked = false;
 
     DUCT_REFLECT()
 };
@@ -46,6 +48,7 @@ struct RectangleLight {
     float height = 0.3F;     // m, local Y
     float range = 5.0F;      // m, from the closest point on the emitter
     bool enabled = true;
+    bool baked = false;
 
     DUCT_REFLECT()
 };

@@ -3,9 +3,121 @@
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/scene/serialization/asset_reflection_bridge.h"
 
+#include <cmath>
+
+namespace duct::scene {
+
+auto EnvironmentComponent::Exposure() const noexcept -> ExposureSettings {
+    return {.exposureMode = exposureMode,
+            .manualEV = manualEV,
+            .compensationEV = compensationEV,
+            .minEV = minEV,
+            .maxEV = maxEV,
+            .lowPercent = lowPercent,
+            .highPercent = highPercent,
+            .speedUp = speedUp,
+            .speedDown = speedDown};
+}
+
+auto ValidateExposureFields(const ExposureSettings& settings) noexcept -> ExposureFieldIssue {
+    const auto inRange = [](float value, float lower, float upper) {
+        return std::isfinite(value) && value >= lower && value <= upper;
+    };
+    if (settings.exposureMode != ExposureMode::Manual &&
+        settings.exposureMode != ExposureMode::Auto)
+        return ExposureFieldIssue::Mode;
+    if (!inRange(settings.manualEV, -kExposureEVLimit, kExposureEVLimit))
+        return ExposureFieldIssue::ManualEV;
+    if (!inRange(settings.compensationEV, -kExposureCompensationLimit, kExposureCompensationLimit))
+        return ExposureFieldIssue::Compensation;
+    if (!inRange(settings.minEV, -kExposureEVLimit, kExposureEVLimit) ||
+        !inRange(settings.maxEV, settings.minEV, kExposureEVLimit))
+        return ExposureFieldIssue::EVRange;
+    if (!inRange(settings.lowPercent, 0.0F, 100.0F) ||
+        !inRange(settings.highPercent, 0.0F, 100.0F) || settings.lowPercent >= settings.highPercent)
+        return ExposureFieldIssue::Percentiles;
+    if (!inRange(settings.speedUp, kExposureSpeedMin, kExposureSpeedMax) ||
+        !inRange(settings.speedDown, kExposureSpeedMin, kExposureSpeedMax))
+        return ExposureFieldIssue::Speed;
+    return ExposureFieldIssue::None;
+}
+
+auto ExposureIssueMessage(ExposureFieldIssue issue) noexcept -> const char* {
+    switch (issue) {
+    case ExposureFieldIssue::None:
+        return "";
+    case ExposureFieldIssue::Mode:
+        return "Choose Manual or Auto exposure.";
+    case ExposureFieldIssue::ManualEV:
+        return "Set Manual EV between -24 and 24.";
+    case ExposureFieldIssue::Compensation:
+        return "Set Compensation between -8 and 8 EV.";
+    case ExposureFieldIssue::EVRange:
+        return "Set Min EV and Max EV from -24 to 24, with Min EV at or below Max EV.";
+    case ExposureFieldIssue::Percentiles:
+        return "Set Low Percent below High Percent, within 0–100%.";
+    case ExposureFieldIssue::Speed:
+        return "Set Speed Up and Speed Down between 0.1 and 16.";
+    }
+    return "Invalid exposure settings.";
+}
+
+auto ComputeExposureMultiplier(float baseEV, float compensationEV) noexcept -> float {
+    return std::exp2(compensationEV - baseEV);
+}
+
+auto EnvironmentComponent::AmbientOcclusion() const noexcept -> AmbientOcclusionSettings {
+    return {.enabled = aoEnabled, .radius = aoRadius, .intensity = aoIntensity};
+}
+
+auto ValidateAmbientOcclusionFields(const AmbientOcclusionSettings& settings) noexcept
+    -> AmbientOcclusionFieldIssue {
+    if (!settings.enabled)
+        return AmbientOcclusionFieldIssue::None;
+    if (!std::isfinite(settings.radius) || settings.radius < kAORadiusMin ||
+        settings.radius > kAORadiusMax)
+        return AmbientOcclusionFieldIssue::Radius;
+    if (!std::isfinite(settings.intensity) || settings.intensity < 0.0F ||
+        settings.intensity > 1.0F)
+        return AmbientOcclusionFieldIssue::Intensity;
+    return AmbientOcclusionFieldIssue::None;
+}
+
+auto AmbientOcclusionIssueMessage(AmbientOcclusionFieldIssue issue) noexcept -> const char* {
+    switch (issue) {
+    case AmbientOcclusionFieldIssue::None:
+        return "";
+    case AmbientOcclusionFieldIssue::Radius:
+        return "Set Ambient Occlusion Radius between 0.05 and 1.00 m.";
+    case AmbientOcclusionFieldIssue::Intensity:
+        return "Set Ambient Occlusion Intensity between 0.00 and 1.00.";
+    }
+    return "Invalid Ambient Occlusion settings.";
+}
+
+} // namespace duct::scene
+
 DUCT_ASSET_REF_REFLECT(duct::resource::EnvironmentResource)
 
 DUCT_REFLECT_BEGIN_STABLE(duct::scene::EnvironmentComponent, "duct::scene::EnvironmentComponent")
+DUCT_REGISTER_ENUM_BEGIN(duct::scene::ExposureMode, "duct::scene::ExposureMode")
+DUCT_ENUM_VALUE(duct::scene::ExposureMode, Manual)
+DUCT_ENUM_VALUE(duct::scene::ExposureMode, Auto)
+DUCT_REGISTER_ENUM_END(registry);
 DUCT_PROPERTY(environment, "Environment")
 DUCT_PROPERTY(isActive, "Active")
+DUCT_VERSION(2)
+DUCT_ENUM_PROPERTY(exposureMode, "Exposure Mode", "duct::scene::ExposureMode")
+DUCT_PROPERTY(manualEV, "Manual EV")
+DUCT_PROPERTY(compensationEV, "Compensation")
+DUCT_PROPERTY(minEV, "Min EV")
+DUCT_PROPERTY(maxEV, "Max EV")
+DUCT_PROPERTY(lowPercent, "Low Percent")
+DUCT_PROPERTY(highPercent, "High Percent")
+DUCT_PROPERTY(speedUp, "Speed Up")
+DUCT_PROPERTY(speedDown, "Speed Down")
+DUCT_VERSION(3)
+DUCT_PROPERTY(aoEnabled, "Ambient Occlusion")
+DUCT_PROPERTY(aoRadius, "Radius")
+DUCT_PROPERTY(aoIntensity, "Intensity")
 DUCT_REFLECT_END()

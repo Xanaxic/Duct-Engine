@@ -3,14 +3,18 @@
 #include "engine/core/math/packing.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace duct::render_assets {
 auto RelocateIrradianceProbe(const IrradianceProbeStatistics& statistics, math::float3 spacing,
                              math::float3 offset, bool insideSolid) noexcept -> math::float3 {
     const float minFront = .25F * std::min({spacing.x, spacing.y, spacing.z});
     auto candidate = offset;
-    if (insideSolid) {
-        candidate += statistics.backDirection * (statistics.nearestBack + .5F * minFront);
+    const bool suspect = insideSolid || statistics.backfaceFraction >= kIrradianceBackfaceThreshold;
+    if (suspect) {
+        if (statistics.nearestBack > 0.0F &&
+            statistics.nearestBack < std::numeric_limits<float>::max())
+            candidate += statistics.backDirection * (statistics.nearestBack + .5F * minFront);
     } else if (statistics.nearestFront < minFront &&
                math::Dot(statistics.farthestFrontDirection, statistics.frontDirection) <= 0) {
         // Travel along a measured free ray, stopping before its first hit.

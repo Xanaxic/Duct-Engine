@@ -28,6 +28,7 @@ struct TonemapPassCreateDesc {
     ShaderBytecodeView vertexShader{};
     ShaderBytecodeView fragmentShader{};
     rhi::Format outputFormat = rhi::Format::Undefined;
+    bool autoExposure = false;
 };
 
 struct TonemapPassResources {
@@ -40,6 +41,8 @@ struct TonemapPassResources {
     rhi::PipelineHandle pipelineLayout{};
     rhi::PipelineHandle pipeline{};
     rhi::Format outputFormat = rhi::Format::Undefined;
+    bool autoExposure = false;
+    rhi::BufferHandle boundExposure{};
 };
 
 struct TonemapPassDesc {
@@ -48,6 +51,7 @@ struct TonemapPassDesc {
     float exposure = 1.0f;
     bool applyDisplayTransform = true;
     std::string passName = "tonemap";
+    frame_graph::ResourceHandle exposureBuffer = frame_graph::kInvalidResourceHandle;
 };
 
 [[nodiscard]] auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime,
@@ -56,7 +60,8 @@ struct TonemapPassDesc {
 
 [[nodiscard]] auto BindTonemapPassInput(gpu_runtime::Runtime& runtime,
                                         TonemapPassResources& resources,
-                                        rhi::TextureHandle sceneColor) -> Result<void>;
+                                        rhi::TextureHandle sceneColor,
+                                        rhi::BufferHandle exposure = {}) -> Result<void>;
 
 [[nodiscard]] auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime,
                                                TonemapPassResources& resources,

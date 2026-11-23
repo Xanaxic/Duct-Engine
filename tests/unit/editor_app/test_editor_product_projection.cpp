@@ -4230,12 +4230,12 @@ TEST_F(EditorCommandMenusTest, LightingOrderAndAutoPreviewCheckUseExistingComman
     const auto lighting =
         std::ranges::find(scene->children, "Lighting", &CommandMenuDescription::label);
     ASSERT_NE(lighting, scene->children.end());
-    ASSERT_EQ(lighting->children.size(), 5U);
-    EXPECT_EQ(lighting->children[0].label, "Bake");
-    EXPECT_EQ(lighting->children[1].label, "Preview");
-    EXPECT_EQ(lighting->children[2].label, "Cancel Bake");
-    EXPECT_EQ(lighting->children[3].label, "Auto Preview");
-    EXPECT_EQ(lighting->children[4].label, "Clear Baked");
+    const std::array labels{
+        "Bake", "Bake Lightmaps Only", "Rebuild All", "", "Preview", "Auto Preview",
+        "",     "Cancel Bake",         "Clear Baked"};
+    ASSERT_EQ(lighting->children.size(), labels.size());
+    for (std::size_t i = 0; i < labels.size(); ++i)
+        EXPECT_EQ(lighting->children[i].label, labels[i]) << i;
     for (const bool checked : {false, true}) {
         auto tree = BuildProductMenuCommands(
             *scene, {.autoPreview = checked, .lightmapsNeedRebake = checked}, domain.Commands(),
@@ -4243,19 +4243,22 @@ TEST_F(EditorCommandMenusTest, LightingOrderAndAutoPreviewCheckUseExistingComman
         ASSERT_TRUE(tree.IsOk());
         const auto* group = Find(tree.Unwrap(), "Lighting");
         ASSERT_NE(group, nullptr);
-        ASSERT_EQ(group->children.size(), 5U);
+        ASSERT_EQ(group->children.size(), labels.size());
         const auto& bake = group->children[0];
         EXPECT_EQ(bake.id, "duct.command.scene.lighting.bake");
         EXPECT_EQ(bake.label, checked ? "Bake (lightmaps out of date)" : "Bake");
-        const auto& preview = group->children[1];
+        EXPECT_EQ(group->children[1].id, "duct.command.scene.lighting.bake_lightmaps");
+        EXPECT_EQ(group->children[2].id, "duct.command.scene.lighting.rebuild_all");
+        EXPECT_EQ(group->children[7].id, "duct.command.scene.lighting.cancel");
+        const auto& preview = group->children[4];
         EXPECT_EQ(preview.id, "duct.command.scene.lighting.preview");
         EXPECT_TRUE(preview.shortcut.empty());
-        const auto& automatic = group->children[3];
+        const auto& automatic = group->children[5];
         EXPECT_EQ(automatic.id, "duct.command.scene.lighting.auto");
         EXPECT_EQ(automatic.checked, std::optional{checked});
         EXPECT_FALSE(automatic.disabled);
         EXPECT_TRUE(automatic.shortcut.empty());
-        const auto& clear = group->children[4];
+        const auto& clear = group->children[8];
         EXPECT_EQ(clear.id, "duct.command.scene.lighting.clear");
         EXPECT_TRUE(clear.disabled);
         EXPECT_EQ(clear.disabledReason, "No baked lighting in this scene");

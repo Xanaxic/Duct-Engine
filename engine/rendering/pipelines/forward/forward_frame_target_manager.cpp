@@ -189,7 +189,8 @@ auto FrameTargets::EnsurePersistentTargets() -> Result<void> {
 }
 
 auto FrameTargets::DeclareSceneTargets(frame_graph::Builder& builder,
-                                       render::GraphBindingIdentity identity) -> Result<void> {
+                                       render::GraphBindingIdentity identity,
+                                       bool depthNormalPrepass) -> Result<void> {
     ClearPublishedGraphBindings();
     hasPendingViewportColorState_ = false;
     hasPendingContent_ = false;
@@ -231,6 +232,23 @@ auto FrameTargets::DeclareSceneTargets(frame_graph::Builder& builder,
         ClearPublishedGraphBindings();
         return duct::PropagateError(std::move(sceneDepth).TakeError(),
                                     "Forward SceneDepth declaration failed");
+    }
+
+    if (depthNormalPrepass) {
+        DUCT_TRY_ASSIGN(
+            auto normal,
+            builder.CreateTexture({
+                .width = offscreenWidth_,
+                .height = offscreenHeight_,
+                .usage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled,
+                .format = kSceneViewNormalFormat,
+                .optimizedClearValue =
+                    rhi::TextureOptimizedClearValue{.color = kSceneViewNormalClear},
+                .debugName = "SceneViewNormal",
+            }),
+            "Forward SceneViewNormal declaration failed");
+        publishedSceneViewNormal_ = MakeTextureBinding(builder, identity, normal, offscreenWidth_,
+                                                       offscreenHeight_, kSceneViewNormalFormat);
     }
 
     publishedSceneColor_ = render::ColorGraphBinding{
@@ -347,6 +365,7 @@ void FrameTargets::EndFrame(bool submitted) noexcept {
 void FrameTargets::ClearPublishedGraphBindings() noexcept {
     publishedSceneColor_.reset();
     publishedSceneDepth_.reset();
+    publishedSceneViewNormal_.reset();
     publishedDisplayColor_.reset();
 }
 
@@ -457,6 +476,11 @@ auto FrameTargets::PublishedSceneColor() const noexcept
 auto FrameTargets::PublishedSceneDepth() const noexcept
     -> std::optional<render::DepthGraphBinding> {
     return publishedSceneDepth_;
+}
+
+auto FrameTargets::PublishedSceneViewNormal() const noexcept
+    -> std::optional<render::GraphTextureBinding> {
+    return publishedSceneViewNormal_;
 }
 
 auto FrameTargets::PublishedDisplayColor() const noexcept

@@ -87,6 +87,7 @@ struct AssetOperationReceipt {
     bool terminal = false;
     std::uint64_t catalogRevision = 0;
     std::vector<resource::ManifestEntry> artifacts;
+    std::vector<std::string> warnings{};
     std::string writeDiagnostic{};
     std::string catalogDiagnostic{};
     std::optional<Error> writeError{};
@@ -125,7 +126,9 @@ class ProjectAssets final {
         std::vector<asset_database::LightingBakeTarget> targets,
         std::vector<resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
         const std::function<void(asset_database::CommitStage, std::size_t)>& observe = {},
-        std::vector<resource::IrradianceVolumeData> irradiance = {})
+        std::vector<resource::IrradianceVolumeData> irradiance = {},
+        std::optional<resource::LightmapResourceDesc> lightmap = std::nullopt,
+        std::string lightmapSourceRevision = {})
         -> Result<std::shared_ptr<const AssetOperationReceipt>>;
     void CancelOperation(std::uint64_t operationId) noexcept;
     /// Adopt the initial catalog before the first scene extraction can resolve assets.
@@ -199,6 +202,7 @@ class ProjectAssets final {
     struct WriteResult {
         std::string feedback;
         std::vector<resource::ManifestEntry> artifacts;
+        std::vector<std::string> warnings{};
     };
     [[nodiscard]] auto ResolveSource(core::AssetId selectedId, bool allowTrashed = false) const
         -> Result<asset_database::CatalogRecord>;

@@ -220,7 +220,7 @@ uint HalfBits(float value) {
     if (parameters.operation == DUCT_BAKE_KERNEL_PACK_PROBE) {
         if (lane == 0) {
             bool valid = work[parameters.statisticsOffset].z == 0 &&
-                         (parameters.probeFlags & DUCT_BAKE_PROBE_INSIDE_SOLID) == 0;
+                         (parameters.probeFlags & DUCT_BAKE_PROBE_INVALID) == 0;
             work[parameters.outputOffset] = uint4(
                 HalfBits(parameters.probeOffset.x) | (HalfBits(parameters.probeOffset.y) << 16),
                 HalfBits(parameters.probeOffset.z) | (HalfBits(valid ? 1 : 0) << 16), 0, 0);

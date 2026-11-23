@@ -34,7 +34,8 @@ class ForwardGpuScene {
 
     [[nodiscard]] auto Start(GpuWindowTestContext& gpu, const std::filesystem::path& shaderRoot,
                              const render_runtime::CreateOptions& options,
-                             render::OwnerThreadToken owner) -> Result<void> {
+                             render::OwnerThreadToken owner,
+                             camera::CameraSystem* cameraSystem = nullptr) -> Result<void> {
         DUCT_TRY(jobs_.Initialize(jobs::JobSystemDesc{}));
         DUCT_TRY_ASSIGN(auto shaders, shader::Library::LoadFromPackageRoot(shaderRoot));
         shaderLibrary.emplace(std::move(shaders));
@@ -61,7 +62,7 @@ class ForwardGpuScene {
                                     .world = &world,
                                     .sceneWorld = &scene,
                                     .computeWorldTransforms = &transforms_,
-                                    .cameraSystem = nullptr,
+                                    .cameraSystem = cameraSystem,
                                     .jobSystem = &jobs_,
                                 },
                             .shaderLibrary = *shaderLibrary,

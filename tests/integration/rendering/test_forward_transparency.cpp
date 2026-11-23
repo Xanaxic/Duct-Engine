@@ -1,5 +1,10 @@
 #include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/render/editor_thumbnail_preview.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "editor-app/app/workbench/document/editor_scene_document_controller.h"
+#include "engine/camera/camera_component.h"
+#include "engine/camera/camera_system.h"
+#include "engine/core/config/engine_config.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/ui/editor_documents/delete_entity_command.h"
@@ -20,6 +25,7 @@
 #include "editor-app/app/workbench/document/editor_scene_binding.h"
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_controller.h"
+#include "engine/core/config/project_config.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result.h"
 #include "engine/core/identity/asset_id.h"
@@ -41,8 +47,12 @@
 #include "engine/rendering/overlays/analytic_grid_overlay.h"
 #include "engine/rendering/overlays/editor_selection_outline.h"
 #include "engine/rendering/overlays/world_line_overlay.h"
+#include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward/scene_view_normal.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
+#include "engine/rendering/postprocess/exposure_pass.h"
+#include "engine/rendering/postprocess/post_chain.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/render_core/render_frame_lifecycle.h"
@@ -54,7 +64,9 @@
 #include "engine/rendering/rhi/rhi_config.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
+#include "engine/rendering/scene_renderer/scene_renderer.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
@@ -62,6 +74,7 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
@@ -71,11 +84,13 @@
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/transform.h"
+#include "engine/scene/components/viewport.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
+#include "runtime-app/runtime_project_scene.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/normal_transform_gltf.h"
 #include "tests/shared/reflection_probe_fixture.h"
@@ -84,8 +99,13 @@
 #include "tests/shared/rendering/gpu_test_helpers.h"
 #include "tests/shared/rendering/presentation_clear_frame.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
+#if defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
+#define DUCT_RESOURCE_TEST_D3D12
+#endif
+#include "tests/shared/rendering/rhi_resource_test_context.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_importer/mesh_import.h"
+#include "tools/asset_manifest_io/asset_manifest_json.h"
 #include "tools/texture_codec/texture_codec.h"
 #include <cstdlib>
 
@@ -100,6 +120,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -519,8 +540,8 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     duct::render_runtime::HdrCubeCapture* capture = nullptr,
     const std::function<void()>& afterCaptureSubmit = {},
     duct::editor::LightingBake* bake = nullptr, const std::function<void()>& beforeSubmission = {},
-    const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& appendReadback = {})
-    -> duct::Result<ViewportReadback> {
+    const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& appendReadback = {},
+    float deltaSeconds = 0.0F) -> duct::Result<ViewportReadback> {
     (void)platform.PollEvents();
 
     const bool validateTransparency = views.empty();
@@ -608,7 +629,8 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
                                  std::string(runtimeBegin.GetError().Message()));
     }
     runtimeFrameBegun = true;
-    auto extract = runtime.Extract(frame.snapshot, frame.frameContext, std::move(views));
+    auto extract =
+        runtime.Extract(frame.snapshot, frame.frameContext, std::move(views), deltaSeconds);
     if (extract.IsErr()) {
         return abortCpuFrame(extract.GetError().Code(),
                              "RenderRuntimeInstance::Extract: " +
@@ -1151,6 +1173,17 @@ void RunForwardDepthCapture(bool composition) {
     ASSERT_EQ(viewport.width, kCaptureWidth);
     ASSERT_EQ(viewport.height, kCaptureHeight);
     ASSERT_EQ(viewport.pixels.size(), kCaptureWidth * kCaptureHeight * kBytesPerPixel);
+    auto prepassed = RenderAndReadViewport(
+        platform, device, setup.context.primaryPresentationTarget, *testScene.runtime,
+        *testScene.lifecycle, cameraView.Unwrap(), {},
+        {{.outputId = {"forward_transparency.viewport"},
+          .camera = duct::render_runtime::ViewExternalCamera{cameraView.Unwrap()},
+          .extent = {kCaptureWidth, kCaptureHeight},
+          .objectMask = selection,
+          .enableDepthNormalPrepass = true}});
+    ASSERT_TRUE(prepassed.IsOk()) << FormatError(prepassed.GetError());
+    EXPECT_EQ(prepassed.Unwrap().pixels, viewport.pixels)
+        << "Equal prepass must preserve sorted transparency, grid and outline";
 
     const Rgba8 transparentOnly = ReadPixel(viewport, 32, 64);
     const Rgba8 depthBlocked = ReadPixel(viewport, 96, 64);
@@ -1742,14 +1775,24 @@ void RunLitAndWireframeCapture() {
     std::vector<duct::render_runtime::ViewRequest> views{
         {.outputId = {"forward_transparency.viewport"},
          .camera = duct::render_runtime::ViewExternalCamera{camera.Unwrap()},
-         .extent = {kCaptureWidth, kCaptureHeight}},
+         .extent = {kCaptureWidth, kCaptureHeight},
+         .enableDepthNormalPrepass = true},
         {.outputId = {"forward_transparency.wireframe"},
          .camera = duct::render_runtime::ViewExternalCamera{camera.Unwrap()},
          .shading = duct::render_runtime::ViewWireframeShading{{0, 1, 0, 1}},
          .extent = {kCaptureWidth, kCaptureHeight}}};
-    auto lit = RenderAndReadViewport(*setup.context.platform, device,
-                                     setup.context.primaryPresentationTarget, *scene.runtime,
-                                     *scene.lifecycle, camera.Unwrap(), {}, views);
+    auto lit = RenderAndReadViewport(
+        *setup.context.platform, device, setup.context.primaryPresentationTarget, *scene.runtime,
+        *scene.lifecycle, camera.Unwrap(), {}, views, nullptr, {}, nullptr, {},
+        [&](duct::frame_graph::Graph& graph) -> duct::Result<void> {
+            EXPECT_TRUE(scene.runtime->GetPublishedSceneViewNormal(views[0].outputId).has_value());
+            EXPECT_FALSE(scene.runtime->GetPublishedSceneViewNormal(views[1].outputId).has_value());
+            EXPECT_TRUE(
+                std::ranges::none_of(graph.GetBuilder().GetDeclarations(), [&](const auto& pass) {
+                    return pass.name == "scene_depth_normal/" + views[1].outputId.value;
+                }));
+            return duct::Result<void>::Ok();
+        });
     ASSERT_TRUE(lit.IsOk()) << lit.GetError().Message();
     auto wireframe = ReadViewportColor(device, *scene.runtime, views[1].outputId);
     ASSERT_TRUE(wireframe.IsOk()) << wireframe.GetError().Message();
@@ -2173,10 +2216,366 @@ class ForwardMeshAttributes : public ::testing::Test {
     std::optional<duct::tests::rendering::GpuWindowSetupResult> setup_;
 };
 
+namespace ao_contract {
+using namespace duct;
+using namespace duct::rhi;
+
+struct Sample {
+    math::float4 albedo{1, 1, 1, 1};
+    float roughness = 0.5F;
+    float emissive = 0.0F;
+    float ambient = 1.0F;
+    bool specular = false;
+    bool direct = false;
+    bool screenAO = true;
+    bool transparent = false;
+    render::IndirectLightingView mode = render::IndirectLightingView::Normal;
+};
+
+struct Readback {
+    std::vector<float> scalar;
+    std::array<float, 3> grey;
+};
+
+class ForwardScreenOcclusion : public tests::rendering::RhiResourceContract {
+  protected:
+    void SetUp() override {
+        auto setup = tests::rendering::CreateGpuWindowTestContext(
+            {.windowTitle = "Forward screen occlusion",
+             .width = 64,
+             .height = 64,
+             .validationPolicy = ValidationPolicy::Required,
+             .preferredBackend = kBackend,
+             .surfaceIntent = kSurfaceIntent});
+        ASSERT_EQ(setup.status, tests::rendering::GpuWindowSetupStatus::Ready) << setup.message;
+        auto& context = setup.context;
+        ASSERT_TRUE(context.adapter.has_value());
+        EXPECT_NE(context.adapter->type, AdapterType::Software);
+        std::cout << "Forward AO adapter: " << context.adapter->name << '\n';
+        context.gpuRuntime.reset();
+        platform_ = std::move(context.platform);
+        window_ = std::move(context.window);
+        device_ = std::move(context.device);
+        target_ = context.primaryPresentationTarget;
+        diagnostics_.Arm(*device_, kBackend);
+        if constexpr (kBackend == Backend::D3D12) {
+            EXPECT_TRUE(device_->GetValidationDiagnostics()->CaptureReport().HasFacility(
+                ValidationFacility::D3D12GpuBasedValidation));
+        }
+    }
+
+    auto Render(std::span<const Sample> samples, std::size_t greyIndex) -> Result<Readback> {
+        DUCT_TRY_ASSIGN(auto library, shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR));
+        const auto load = [&](const char* variant, shader::Stage stage) {
+            return library.FindVariantStage({{"scene_renderer.forward"}, variant, {"main"}}, stage,
+                                            kBackend);
+        };
+        DUCT_TRY_ASSIGN(const auto vs, load("standard_pbr", shader::Stage::Vertex));
+        DUCT_TRY_ASSIGN(const auto fs, load("indirect_debug", shader::Stage::Fragment));
+        const auto module = [&](const shader::Package& pkg,
+                                ShaderStage stage) -> Result<ShaderHandle> {
+            DUCT_TRY_ASSIGN(auto handle,
+                            device_->CreateShaderModule({.format = pkg.bytecode.format,
+                                                         .stage = stage,
+                                                         .bytecode = pkg.bytecode.bytes}));
+            shaders_.push_back(handle);
+            return Result<ShaderHandle>::Ok(handle);
+        };
+        DUCT_TRY_ASSIGN(const auto vertex, module(vs, ShaderStage::Vertex));
+        DUCT_TRY_ASSIGN(const auto fragment, module(fs, ShaderStage::Fragment));
+        auto reflection = fs.reflection;
+        reflection.pushConstants = vs.reflection.pushConstants;
+        const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
+        constexpr std::array<std::string_view, 3> groups{"Frame", "Material", "Environment"};
+        std::array<const shader::PipelineLayoutGroup*, groups.size()> schemas{};
+        for (std::size_t i = 0; i < groups.size(); ++i) {
+            const auto found = std::ranges::find_if(
+                layout.groups, [&](const auto& group) { return group.group.value == groups[i]; });
+            if (found == layout.groups.end())
+                return Result<Readback>::Err(ErrorCode::InvalidData,
+                                             "Missing Forward test bind group",
+                                             ErrorSubsystem::Rendering);
+            schemas[i] = &*found;
+            std::vector<BindGroupLayoutEntry> entries;
+            for (const auto& r : found->resources)
+                entries.push_back(
+                    {.binding = r.slot, .type = r.type, .stages = r.stages, .count = r.count});
+            DUCT_TRY_ASSIGN(auto group, device_->CreateBindGroupLayout({.bindings = entries}));
+            bindGroupLayouts_.push_back(group);
+        }
+        const PushConstantRange push{.stages = ShaderStageMask::Vertex, .size = 64};
+        DUCT_TRY_ASSIGN(const auto bindings,
+                        device_->CreatePipelineLayout({.bindGroupLayouts = bindGroupLayouts_,
+                                                       .pushConstantRanges = {&push, 1}}));
+        layouts_.push_back(bindings);
+        constexpr std::array attributes{
+            VertexAttributeDesc{.location = 0, .format = VertexFormat::Float32x3, .offset = 0},
+            VertexAttributeDesc{.location = 1, .format = VertexFormat::Float32x3, .offset = 12},
+            VertexAttributeDesc{.location = 2, .format = VertexFormat::Float32x2, .offset = 24},
+            VertexAttributeDesc{.location = 3, .format = VertexFormat::Float32x4, .offset = 32},
+            VertexAttributeDesc{.location = 4, .format = VertexFormat::Float32x2, .offset = 48},
+            VertexAttributeDesc{.location = 5, .format = VertexFormat::Float32x4, .offset = 56}};
+        const VertexBufferLayoutDesc vertexLayout{.stride = 72, .attributes = attributes};
+        const auto createPipeline = [&](Format format) -> Result<PipelineHandle> {
+            DUCT_TRY_ASSIGN(auto pipeline,
+                            device_->CreateGraphicsPipeline({.vertexShader = vertex,
+                                                             .fragmentShader = fragment,
+                                                             .pipelineLayout = bindings,
+                                                             .colorAttachmentFormat = format,
+                                                             .vertexBuffers = {&vertexLayout, 1},
+                                                             .cullMode = CullMode::None}));
+            pipelines_.push_back(pipeline);
+            return Result<PipelineHandle>::Ok(pipeline);
+        };
+        constexpr auto scalarFormat = Format::R32_SFloat;
+        constexpr auto rgbFormat = Format::R16G16B16A16_SFloat;
+        DUCT_TRY_ASSIGN(const auto scalarPipeline, createPipeline(scalarFormat));
+        DUCT_TRY_ASSIGN(const auto rgbPipeline, createPipeline(rgbFormat));
+
+        const auto width = static_cast<std::uint32_t>(samples.size());
+        const auto alignment = device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
+        const auto pitch =
+            static_cast<std::uint32_t>((width * 4 + alignment - 1) / alignment * alignment);
+        const auto staging = Buffer({.size = pitch,
+                                     .usage = BufferUsage::TransferSrc,
+                                     .memoryUsage = MemoryUsage::CpuToGpu});
+        const auto texture = [&](const TextureDesc& desc) -> Result<TextureHandle> {
+            DUCT_TRY_ASSIGN(auto handle, device_->CreateTexture(desc));
+            textures_.push_back(handle);
+            return Result<TextureHandle>::Ok(handle);
+        };
+        const auto sampled = [&](std::uint32_t rgba, std::uint32_t columns = 1,
+                                 bool cube = false) -> Result<TextureHandle> {
+            DUCT_TRY_ASSIGN(auto handle,
+                            texture({.width = columns,
+                                     .height = 1,
+                                     .arrayLayers = cube ? 6U : 1U,
+                                     .format = Format::R8G8B8A8_UNorm,
+                                     .dimension = cube ? TextureDimension::TextureCube
+                                                       : TextureDimension::Texture2D,
+                                     .usage = TextureUsage::Sampled | TextureUsage::TransferDst}));
+            const std::vector pixels(columns, rgba);
+            DUCT_TRY(device_->WriteBuffer(staging, 0, std::as_bytes(std::span{pixels})));
+            for (std::uint32_t face = 0; face < (cube ? 6U : 1U); ++face)
+                DUCT_TRY(device_->CopyBufferToTexture(staging, handle,
+                                                      {.bufferRowLength = pitch / 4,
+                                                       .subresource = {0, face},
+                                                       .width = columns,
+                                                       .height = 1}));
+            return Result<TextureHandle>::Ok(handle);
+        };
+        DUCT_TRY_ASSIGN(const auto white, sampled(0xffffffffU));
+        DUCT_TRY_ASSIGN(const auto ao, sampled(0xff000099U));
+        DUCT_TRY_ASSIGN(const auto gtao, sampled(0xff000066U, width));
+        DUCT_TRY_ASSIGN(const auto blackCube, sampled(0xff000000U, 1, true));
+        DUCT_TRY_ASSIGN(const auto whiteCube, sampled(0xffffffffU, 1, true));
+        DUCT_TRY_ASSIGN(const auto lut, sampled(0xff00ff00U)); // Specular BRDF is f*0+1.
+        DUCT_TRY_ASSIGN(const auto sampler,
+                        device_->CreateSampler({.addressU = AddressMode::ClampToEdge,
+                                                .addressV = AddressMode::ClampToEdge}));
+        samplers_.push_back(sampler);
+        const auto uniform = [&](const auto& value) -> Result<BufferHandle> {
+            const auto buffer = Buffer(
+                {.size = 256, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
+            DUCT_TRY(device_->WriteBuffer(buffer, 0, std::as_bytes(std::span{&value, 1})));
+            return Result<BufferHandle>::Ok(buffer);
+        };
+        DUCT_TRY_ASSIGN(const auto zero, uniform(std::array<float, 64>{}));
+        const auto group = [&](std::size_t index, BufferHandle ubo,
+                               auto images) -> Result<BindGroupHandle> {
+            DUCT_TRY_ASSIGN(auto handle, device_->AllocateBindGroup(bindGroupLayouts_[index]));
+            bindGroups_.push_back(handle);
+            std::vector<BindGroupWrite> writes;
+            for (const auto& r : schemas[index]->resources) {
+                auto& w = writes.emplace_back();
+                w.bindGroup = handle;
+                w.binding = r.slot;
+                w.type = r.type;
+                if (r.type == BindingType::UniformBuffer)
+                    w.buffer = {.buffer = r.slot == 0 ? ubo : zero, .range = 256};
+                else
+                    w.image = {.texture = images(r.slot), .sampler = sampler};
+            }
+            DUCT_TRY(device_->UpdateBindGroup(writes));
+            return Result<BindGroupHandle>::Ok(handle);
+        };
+        DUCT_TRY_ASSIGN(const auto environment, group(2, zero, [&](std::uint32_t slot) {
+                            return slot == 3 ? whiteCube : (slot == 4 ? lut : blackCube);
+                        }));
+
+        std::vector<std::array<BindGroupHandle, 2>> draws;
+        for (const auto& s : samples) {
+            render_pipeline_forward::FrameUniforms frame;
+            frame.cameraPosition = {std::sqrt(15.0F), 0, 1, 0}; // At clip centre NdotV = .25.
+            frame.lightDirectionIntensity = {0, 0, 1, s.direct ? 1.0F : 0.0F};
+            frame.lightColorAmbient = {1, 1, 1, s.specular || s.direct ? 0.0F : s.ambient};
+            frame.environmentFlags[0] = s.specular ? 1U : 0U;
+            frame.environmentFlags[1] = static_cast<std::uint32_t>(s.mode);
+            frame.environmentFlags[3] =
+                s.screenAO ? render_pipeline_forward::kHasScreenSpaceAO : 0U;
+            std::array<math::float4, 14> material{};
+            material[0] = s.albedo;
+            material[1] = {s.emissive, s.emissive, s.emissive, 0.0F};
+            material[2] = {0.0F, s.roughness, 1.0F, 0.0F};
+            material[3].y = s.transparent ? 2.0F : 0.0F;
+            DUCT_TRY_ASSIGN(const auto frameUbo, uniform(frame));
+            DUCT_TRY_ASSIGN(const auto materialUbo, uniform(material));
+            DUCT_TRY_ASSIGN(const auto f, group(0, frameUbo, [&](std::uint32_t slot) {
+                                return slot == 7 ? gtao : white;
+                            }));
+            DUCT_TRY_ASSIGN(const auto m, group(1, materialUbo, [&](std::uint32_t slot) {
+                                return slot == 5 ? ao : white;
+                            }));
+            draws.push_back({f, m});
+        }
+        std::array<std::array<float, 18>, 3> verts{};
+        verts[0][0] = verts[0][1] = -1.0F;
+        verts[1][0] = -1.0F;
+        verts[1][1] = 3.0F;
+        verts[2][0] = 3.0F;
+        verts[2][1] = -1.0F;
+        for (auto& v : verts) {
+            v[5] = v[8] = v[11] = 1.0F;
+            std::fill(v.begin() + 14, v.end(), 1.0F);
+        }
+        const auto mesh = Buffer({.size = sizeof(verts),
+                                  .usage = BufferUsage::Vertex,
+                                  .memoryUsage = MemoryUsage::CpuToGpu});
+        DUCT_TRY(device_->WriteBuffer(mesh, 0, std::as_bytes(std::span{verts})));
+        const auto readback = [&](std::uint32_t rowPitch) {
+            return Buffer({.size = rowPitch,
+                           .usage = BufferUsage::TransferDst,
+                           .memoryUsage = MemoryUsage::GpuToCpu});
+        };
+        const auto target = [&](Format format, std::uint32_t columns) {
+            return texture({.width = columns,
+                            .height = 1,
+                            .format = format,
+                            .usage = TextureUsage::ColorAttachment | TextureUsage::TransferSrc,
+                            .optimizedClearValue = TextureOptimizedClearValue{}});
+        };
+        const auto rgbPitch =
+            static_cast<std::uint32_t>((8 + alignment - 1) / alignment * alignment);
+        const auto scalarReadback = readback(pitch);
+        const auto rgbReadback = readback(rgbPitch);
+        DUCT_TRY_ASSIGN(const auto color, target(scalarFormat, width));
+        DUCT_TRY_ASSIGN(const auto rgb, target(rgbFormat, 1));
+        auto* cmd = BeginCommands();
+        if (!cmd)
+            return Result<Readback>::Err(ErrorCode::InvalidState,
+                                         "AO fixture could not begin commands",
+                                         ErrorSubsystem::Rendering);
+        const auto model = math::float4x4::Identity();
+        const auto record =
+            [&](TextureHandle textureHandle, Format format, PipelineHandle pipeline,
+                std::span<const std::array<BindGroupHandle, 2>> drawGroups) -> Result<void> {
+            DUCT_TRY(cmd->BeginRendering(
+                {.colorAttachment = {.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                                .texture = textureHandle},
+                                     .format = format,
+                                     .finalState = ResourceState::CopySrc},
+                 .renderWidth = static_cast<std::uint32_t>(drawGroups.size()),
+                 .renderHeight = 1}));
+            DUCT_TRY(cmd->SetPipeline(pipeline));
+            DUCT_TRY(cmd->SetVertexBuffer(mesh));
+            DUCT_TRY(cmd->SetBindGroup(2, bindings, environment));
+            DUCT_TRY(cmd->PushConstants(bindings, ShaderStageMask::Vertex, 0,
+                                        std::as_bytes(std::span{&model, 1})));
+            for (std::uint32_t x = 0; x < drawGroups.size(); ++x) {
+                DUCT_TRY(cmd->SetViewport({.x = static_cast<float>(x), .width = 1, .height = 1}));
+                DUCT_TRY(
+                    cmd->SetScissor({.x = static_cast<std::int32_t>(x), .width = 1, .height = 1}));
+                DUCT_TRY(cmd->SetBindGroup(0, bindings, drawGroups[x][0]));
+                DUCT_TRY(cmd->SetBindGroup(1, bindings, drawGroups[x][1]));
+                DUCT_TRY(cmd->Draw(3));
+            }
+            return cmd->EndRendering();
+        };
+        DUCT_TRY(record(color, scalarFormat, scalarPipeline, draws));
+        DUCT_TRY(cmd->CopyTextureToBuffer(color, scalarReadback, pitch));
+        DUCT_TRY(record(rgb, rgbFormat, rgbPipeline, std::span{draws}.subspan(greyIndex, 1)));
+        DUCT_TRY(cmd->CopyTextureToBuffer(rgb, rgbReadback, rgbPitch));
+        DUCT_TRY_ASSIGN(const auto surface, device_->GetPresentationTargetInfo(target_));
+        DUCT_TRY(cmd->BeginRendering(
+            {.colorAttachment = {.target = {.kind =
+                                                RenderingAttachmentTargetKind::PresentationTarget,
+                                            .presentationTarget = target_},
+                                 .format = surface.colorFormat,
+                                 .finalState = ResourceState::Present},
+             .renderWidth = surface.width,
+             .renderHeight = surface.height}));
+        DUCT_TRY(cmd->EndRendering());
+        DUCT_TRY(cmd->End());
+        auto submitted = device_->SubmitAndPresent(std::move(*batch_), *cmd);
+        batch_.reset();
+        DUCT_TRY(tests::rendering::ConsumeSubmitAndPresentOutcome(std::move(submitted)));
+        device_->WaitIdle();
+        Readback result{.scalar = std::vector<float>(width)};
+        DUCT_TRY(device_->ReadBuffer(scalarReadback, 0,
+                                     std::as_writable_bytes(std::span{result.scalar})));
+        std::array<std::uint16_t, 4> half;
+        DUCT_TRY(device_->ReadBuffer(rgbReadback, 0, std::as_writable_bytes(std::span{half})));
+        for (std::size_t channel = 0; channel < result.grey.size(); ++channel)
+            result.grey[channel] = math::HalfBitsToFloat(half[channel]);
+        return Result<Readback>::Ok(std::move(result));
+    }
+};
+
+TEST_F(ForwardScreenOcclusion, RealFragmentShaderReadbackSeparatesIndirectAndDirectTerms) {
+    constexpr auto aoOnly = render::IndirectLightingView::AOOnly;
+    // This diffuse input leaves room below the tolerance even with FP16 store truncation.
+    constexpr float neutralAmbient = 0.75F;
+    constexpr float neutralDiffuse = neutralAmbient * 0.5F;
+    constexpr std::array samples{
+        Sample{.mode = aoOnly},
+        Sample{.screenAO = false, .mode = aoOnly},
+        Sample{.transparent = true, .mode = aoOnly},
+        Sample{.albedo = {1, 0, 0, 1}},
+        Sample{.albedo = {0.5F, 0.5F, 0.5F, 1}, .ambient = neutralAmbient},
+        Sample{.roughness = 0.2F, .specular = true},
+        Sample{.roughness = 0.8F, .specular = true},
+        Sample{.roughness = 0.8F, .specular = true, .screenAO = false},
+        Sample{.direct = true},
+        Sample{.direct = true, .screenAO = false},
+        Sample{.emissive = 0.25F, .mode = render::IndirectLightingView::IndirectOff},
+        Sample{.emissive = 0.25F,
+               .screenAO = false,
+               .mode = render::IndirectLightingView::IndirectOff},
+    };
+    const auto result = Render(samples, 4);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& v = result.Unwrap().scalar;
+    constexpr float tolerance = 2e-4F;
+    EXPECT_NEAR(v[0], 0.4F, tolerance); // min(0.6, 0.4), not their product.
+    EXPECT_NEAR(v[1], 0.6F, tolerance);
+    EXPECT_EQ(v[2], v[1]);
+    EXPECT_NEAR(v[3], 0.822968F, tolerance);
+    EXPECT_NEAR(v[4] / neutralDiffuse, 0.590243F, tolerance);
+    for (std::size_t channel = 0; channel < 3; ++channel)
+        EXPECT_NEAR(result.Unwrap().grey[channel] / neutralDiffuse, 0.590243F, tolerance)
+            << channel;
+    EXPECT_NEAR(v[5], 0.270908F, tolerance);
+    EXPECT_NEAR(v[6], 0.399822F, tolerance);
+    EXPECT_NEAR(v[7], 0.6F, tolerance);
+    EXPECT_GT(v[8], 0.01F);
+    EXPECT_EQ(v[8], v[9]);
+    EXPECT_FLOAT_EQ(v[10], 0.25F);
+    EXPECT_EQ(v[10], v[11]);
+    std::cout << "Forward AO FP32: min=" << v[0] << " red=" << v[3]
+              << " grey=" << v[4] / neutralDiffuse << " smooth=" << v[5] << " rough=" << v[6]
+              << " direct=" << v[8] << " emissive=" << v[10] << '\n';
+    const auto& rgb = result.Unwrap().grey;
+    std::cout << "Forward AO neutral RGB (RGBA16F): " << rgb[0] / neutralDiffuse << ' '
+              << rgb[1] / neutralDiffuse << ' ' << rgb[2] / neutralDiffuse << '\n';
+}
+} // namespace ao_contract
+
 class ForwardIndirectLighting : public ForwardMeshAttributes {
   protected:
     auto Prepare(std::uint8_t ao, bool direct = false, float3 emissive = {},
-                 std::optional<std::uint16_t> irradiance = std::nullopt) -> duct::Result<void> {
+                 std::optional<std::uint16_t> irradiance = std::nullopt,
+                 bool preserveSceneDepth = false, float3 albedo = {1, 1, 1}, float roughness = 1,
+                 bool unitSpecular = false) -> duct::Result<void> {
         scene_ = std::make_unique<duct::tests::rendering::ForwardGpuScene>();
         auto& scene = *scene_;
         const AssetId meshId{0x8101, 0}, materialId{0x8102, 0}, aoId{0x8103, 0};
@@ -2194,10 +2593,11 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
             duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash()));
         duct::resource::MaterialTextureSlots slots;
         slots.occlusionMap.texture.assetId = aoId;
-        DUCT_TRY_ASSIGN([[maybe_unused]] auto materialHandle,
-                        scene.resources.RegisterLoaded<MaterialResource>(
-                            "/indirect/white.material",
-                            MaterialResource({1, 1, 1, 1}, 0, 1, 1, emissive, slots)));
+        DUCT_TRY_ASSIGN(
+            [[maybe_unused]] auto materialHandle,
+            scene.resources.RegisterLoaded<MaterialResource>(
+                "/indirect/white.material", MaterialResource({albedo.x, albedo.y, albedo.z, 1}, 0,
+                                                             roughness, 1, emissive, slots)));
         DUCT_TRY(
             scene.assets.RegisterAsset(materialId, "/indirect/white.material",
                                        duct::resource::Traits<MaterialResource>::GetTypeHash()));
@@ -2216,6 +2616,11 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
             desc.envCubemapMipLevels = desc.prefilterMipLevels = 1;
             desc.envCubemapPixels.resize(48);
             desc.prefilterPixels.resize(48);
+            if (unitSpecular) {
+                for (std::size_t highByte = 1; highByte < desc.prefilterPixels.size();
+                     highByte += 2)
+                    desc.prefilterPixels[highByte] = std::byte{0x3c}; // FP16 1.0
+            }
             for (int face = 0; face != 6; ++face) {
                 for (int component = 0; component != 4; ++component) {
                     const std::uint16_t value = component == 3 ? 0x3c00 : *irradiance;
@@ -2225,7 +2630,7 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
             }
             DUCT_TRY_ASSIGN(auto environment,
                             duct::resource::CreateEnvironmentResource(std::move(desc)));
-            const AssetId environmentId{0x8104, 0};
+            const AssetId environmentId = duct::scene_renderer::kDefaultEnvironmentAssetId;
             DUCT_TRY_ASSIGN([[maybe_unused]] auto environmentHandle,
                             scene.resources.RegisterLoaded<duct::resource::EnvironmentResource>(
                                 "/indirect/environment.ductenv", std::move(environment)));
@@ -2237,7 +2642,9 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
                                 "/indirect/brdf.texture",
                                 duct::resource::TextureResource(
                                     1, 1, duct::resource::TextureFormat::R16G16_SFloat,
-                                    std::vector<std::byte>(4), 1)));
+                                    {std::byte{0}, std::byte{0}, std::byte{0},
+                                     unitSpecular ? std::byte{0x3c} : std::byte{0}},
+                                    1)));
             DUCT_TRY(scene.assets.RegisterAsset(
                 duct::scene_renderer::kBrdfLutAssetId, "/indirect/brdf.texture",
                 duct::resource::Traits<duct::resource::TextureResource>::GetTypeHash()));
@@ -2249,6 +2656,7 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
         duct::render_runtime::CreateOptions options;
         options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
         options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        options.preserveSceneDepth = preserveSceneDepth;
         return scene.Start(setup_->context, DUCT_SHADER_DIR, options, kRenderOwner);
     }
 
@@ -2260,7 +2668,8 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
                                      {{.outputId = {"forward_transparency.viewport"},
                                        .camera = duct::render_runtime::ViewExternalCamera{camera},
                                        .indirectLightingView = mode,
-                                       .extent = {kCaptureWidth, kCaptureHeight}}});
+                                       .extent = {kCaptureWidth, kCaptureHeight},
+                                       .enableDepthNormalPrepass = true}});
     }
     void TearDown() override {
         if (scene_) {
@@ -2270,6 +2679,1732 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
     }
     std::unique_ptr<duct::tests::rendering::ForwardGpuScene> scene_;
 };
+
+class ForwardDepthNormal : public ForwardIndirectLighting {
+  protected:
+    struct Pixel {
+        std::uint32_t depth;
+        std::uint32_t normal;
+        float green;
+        float blue;
+        auto operator==(const Pixel&) const -> bool = default;
+        auto Color() const -> std::array<float, 3> {
+            return {std::bit_cast<float>(depth), green, blue};
+        }
+    };
+
+    struct Capture {
+        ViewportReadback viewport;
+        std::vector<Pixel> pixels;
+    };
+
+    auto SetupReadback() -> duct::Result<void> {
+        using namespace duct;
+        auto& device = *setup_->context.device;
+        DUCT_TRY_ASSIGN(auto kernel, scene_->shaderLibrary->FindVariantStage(
+                                         {.shader = {"test.scene_depth_normal_read"},
+                                          .variant = "default",
+                                          .entryPoint = {"main"}},
+                                         shader::Stage::Compute, device.GetBackend()));
+        DUCT_TRY_ASSIGN(readShader_,
+                        device.CreateShaderModule({.format = kernel.bytecode.format,
+                                                   .stage = rhi::ShaderStage::Compute,
+                                                   .bytecode = kernel.bytecode.bytes}));
+        const auto layout = shader::BuildPipelineLayoutDescriptor(kernel.reflection);
+        std::vector<rhi::BindGroupLayoutEntry> entries;
+        for (const auto& res : layout.groups.front().resources)
+            entries.push_back({.binding = res.slot, .type = res.type, .stages = res.stages});
+        DUCT_TRY_ASSIGN(readBindings_, device.CreateBindGroupLayout({.bindings = entries}));
+        const auto push = kernel.reflection.pushConstants.front();
+        const rhi::PushConstantRange range{
+            .stages = push.stages, .offset = push.offset, .size = push.size};
+        DUCT_TRY_ASSIGN(readLayout_, device.CreatePipelineLayout(
+                                         {.bindGroupLayouts = std::span{&readBindings_, 1},
+                                          .pushConstantRanges = std::span{&range, 1}}));
+        DUCT_TRY_ASSIGN(readPipeline_,
+                        device.CreateComputePipeline(
+                            {.computeShader = readShader_, .pipelineLayout = readLayout_}));
+        DUCT_TRY_ASSIGN(sampler_,
+                        device.CreateSampler({.addressU = rhi::AddressMode::ClampToEdge,
+                                              .addressV = rhi::AddressMode::ClampToEdge}));
+        return Result<void>::Ok();
+    }
+
+    void TearDown() override {
+        ForwardIndirectLighting::TearDown();
+        if (!setup_ || !setup_->context.device)
+            return;
+        auto& device = *setup_->context.device;
+        if (readPipeline_.IsValid())
+            device.DestroyComputePipeline(readPipeline_);
+        if (readLayout_.IsValid())
+            device.DestroyPipelineLayout(readLayout_);
+        if (readBindings_.IsValid())
+            device.DestroyBindGroupLayout(readBindings_);
+        if (readShader_.IsValid())
+            device.DestroyShaderModule(readShader_);
+        if (sampler_.IsValid())
+            device.DestroySampler(sampler_);
+    }
+
+    auto Read(std::vector<duct::render_runtime::ViewRequest> views, bool abort = false,
+              std::string_view texture = {}, std::uint32_t mip = 0,
+              std::optional<std::size_t> activeGtaoViews = std::nullopt) -> duct::Result<Capture> {
+        using namespace duct;
+        namespace fg = frame_graph;
+        auto& context = setup_->context;
+        auto& device = *context.device;
+        auto& runtime = *scene_->runtime;
+        const auto output = views.front().outputId;
+        auto [width, height] = views.front().extent;
+        if (texture == "WorkingDepth") {
+            width = ((width + 15U) / 16U * 16U) >> mip;
+            height = ((height + 15U) / 16U * 16U) >> mip;
+        }
+        const auto bytes = static_cast<std::uint64_t>(width) * height * sizeof(Pixel);
+        const auto camera = std::get<render_runtime::ViewExternalCamera>(views.front().camera).view;
+        auto describe = views;
+        DUCT_TRY_ASSIGN(auto staging,
+                        device.CreateBuffer({.size = bytes,
+                                             .usage = rhi::BufferUsage::TransferDst,
+                                             .memoryUsage = rhi::MemoryUsage::GpuToCpu}));
+        rhi::BindGroupHandle bindGroup;
+        auto result = [&]() -> Result<Capture> {
+            DUCT_TRY_ASSIGN(bindGroup, device.AllocateBindGroup(readBindings_));
+            auto append = [&](fg::Graph& graph) -> Result<void> {
+                auto& builder = graph.GetBuilder();
+                auto passes = 0;
+                for (const auto& view : describe) {
+                    const bool expected =
+                        view.enableDepthNormalPrepass &&
+                        std::holds_alternative<render_runtime::ViewLitShading>(view.shading) &&
+                        !view.captureIrradiance && !view.captureReflectionRadiance;
+                    const bool present =
+                        runtime.GetPublishedSceneViewNormal(view.outputId).has_value();
+                    const auto name = "scene_depth_normal/" + view.outputId.value;
+                    const bool scheduled =
+                        std::ranges::any_of(builder.GetDeclarations(),
+                                            [&](const auto& pass) { return pass.name == name; });
+                    EXPECT_EQ(present, expected) << view.outputId.value;
+                    EXPECT_EQ(scheduled, expected) << name;
+                    passes += expected ? 1 : 0;
+                }
+                EXPECT_EQ(std::ranges::count_if(builder.GetResourceDeclarations(),
+                                                [](const auto& resource) {
+                                                    return resource.name == "SceneViewNormal";
+                                                }),
+                          passes);
+                if (activeGtaoViews) {
+                    const auto gtaoPasses =
+                        std::ranges::count_if(builder.GetDeclarations(), [](const auto& pass) {
+                            return pass.name.starts_with("gtao_");
+                        });
+                    const auto aoTextures = std::ranges::count_if(
+                        builder.GetResourceDeclarations(), [](const auto& entry) {
+                            return entry.name == "WorkingDepth" || entry.name == "WorkingAOTerm" ||
+                                   entry.name == "WorkingEdges" || entry.name == "SceneGTAO";
+                        });
+                    EXPECT_EQ(gtaoPasses, 3U * *activeGtaoViews);
+                    EXPECT_EQ(aoTextures, 4U * *activeGtaoViews);
+                }
+                const auto depth = runtime.GetPublishedSceneDepth(output);
+                if (!depth)
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Missing SceneDepth readback source",
+                                             ErrorSubsystem::Rendering);
+                auto input = depth->texture.resource;
+                auto normal = runtime.GetPublishedSceneViewNormal(output);
+                if (!texture.empty()) {
+                    if (texture == "WorkingDepth")
+                        normal.reset(); // The padded/mip extent differs from SceneViewNormal.
+                    const auto passName =
+                        std::string(texture == "SceneGTAO"       ? "gtao_denoise/"
+                                    : texture == "WorkingDepth"  ? "gtao_prefilter/"
+                                    : texture == "WorkingAOTerm" ? "gtao_main/"
+                                                                 : "scene_color/") +
+                        output.value;
+                    const auto& declarations = builder.GetDeclarations();
+                    const auto producer = std::ranges::find(declarations, passName,
+                                                            &fg::Builder::PassDeclaration::name);
+                    if (producer == declarations.end())
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Missing readback producer",
+                                                 ErrorSubsystem::Rendering);
+                    const auto& resources = builder.GetResourceDeclarations();
+                    const auto resource = std::ranges::find_if(resources, [&](const auto& entry) {
+                        return entry.name == texture &&
+                               std::ranges::any_of(producer->uses, [&](const auto& use) {
+                                   return use.resource == entry.handle;
+                               });
+                    });
+                    if (resource == resources.end())
+                        return Result<void>::Err(ErrorCode::InvalidState,
+                                                 "Missing readback texture",
+                                                 ErrorSubsystem::Rendering);
+                    input = resource->handle;
+                    EXPECT_EQ(resource->desc.width >> mip, width);
+                    EXPECT_EQ(resource->desc.height >> mip, height);
+                    EXPECT_EQ(resource->desc.mipLevels, texture == "WorkingDepth" ? 5U : 1U);
+                }
+                if (normal) {
+                    EXPECT_EQ(normal->format, rhi::Format::R8G8B8A8_UNorm);
+                    EXPECT_EQ(normal->extent.width, width);
+                    EXPECT_EQ(normal->extent.height, height);
+                }
+
+                constexpr auto usage = rhi::BufferUsage::Storage | rhi::BufferUsage::TransferSrc;
+                DUCT_TRY_ASSIGN(auto unpacked,
+                                builder.CreateBuffer({.sizeBytes = bytes,
+                                                      .usage = usage,
+                                                      .memoryUsage = rhi::MemoryUsage::GpuOnly,
+                                                      .debugName = "View geometry texels"}));
+                const auto destination = builder.ImportBuffer(
+                    "View geometry readback", staging,
+                    {.sizeBytes = bytes,
+                     .usage = rhi::BufferUsage::TransferDst,
+                     .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                     .initialState = rhi::ResourceState::CopyDst,
+                     .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                     .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+                DUCT_TRY(builder.BeginPass(
+                    "Read view geometry texels", fg::PassType::Compute,
+                    [&, input, normal, unpacked](fg::ExecuteContext& ctx) -> Result<void> {
+                        DUCT_TRY_ASSIGN(auto d,
+                                        ctx.ResolveTexture(input, fg::FrameAccessIntent::Read));
+                        auto n = d;
+                        if (normal) {
+                            DUCT_TRY_ASSIGN(n, ctx.ResolveTexture(normal->resource,
+                                                                  fg::FrameAccessIntent::Read));
+                        }
+                        DUCT_TRY_ASSIGN(auto out,
+                                        ctx.ResolveBuffer(unpacked, fg::FrameAccessIntent::Write));
+                        const std::array writes{
+                            rhi::BindGroupWrite{.bindGroup = bindGroup,
+                                                .binding = 0,
+                                                .type = rhi::BindingType::CombinedImageSampler,
+                                                .image = {.texture = d, .sampler = sampler_}},
+                            rhi::BindGroupWrite{.bindGroup = bindGroup,
+                                                .binding = 1,
+                                                .type = rhi::BindingType::CombinedImageSampler,
+                                                .image = {.texture = n, .sampler = sampler_}},
+                            rhi::BindGroupWrite{.bindGroup = bindGroup,
+                                                .binding = 2,
+                                                .type = rhi::BindingType::StorageBuffer,
+                                                .buffer = {.buffer = out,
+                                                           .range = bytes,
+                                                           .stride = sizeof(Pixel)}}};
+                        DUCT_TRY(device.UpdateBindGroup(writes));
+                        DUCT_TRY(ctx.commandList.SetComputePipeline(readPipeline_));
+                        DUCT_TRY(ctx.commandList.SetComputeBindGroup(0, readLayout_, bindGroup));
+                        const std::array push{width, height, normal ? 1U : 0U, mip};
+                        DUCT_TRY(ctx.commandList.PushConstants(readLayout_,
+                                                               rhi::ShaderStageMask::Compute, 0,
+                                                               std::as_bytes(std::span{push})));
+                        return ctx.commandList.Dispatch((width + 7U) / 8U, (height + 7U) / 8U, 1);
+                    }));
+                DUCT_TRY(builder.Read(input, rhi::ResourceState::ShaderRead,
+                                      fg::FrameAccessStage::ComputeShader,
+                                      fg::FrameQueueIntent::Graphics));
+                if (normal)
+                    DUCT_TRY(builder.Read(normal->resource, rhi::ResourceState::ShaderRead,
+                                          fg::FrameAccessStage::ComputeShader,
+                                          fg::FrameQueueIntent::Graphics));
+                DUCT_TRY(builder.Write(unpacked, rhi::ResourceState::ShaderWrite,
+                                       fg::FrameAccessStage::ComputeShader,
+                                       fg::FrameQueueIntent::Graphics));
+                DUCT_TRY(builder.BeginPass(
+                    "Copy view geometry", fg::PassType::Copy,
+                    [unpacked, destination, bytes, abort](fg::ExecuteContext& ctx) -> Result<void> {
+                        DUCT_TRY_ASSIGN(auto from,
+                                        ctx.ResolveBuffer(unpacked, fg::FrameAccessIntent::Read));
+                        DUCT_TRY_ASSIGN(
+                            auto to, ctx.ResolveBuffer(destination, fg::FrameAccessIntent::Write));
+                        if (abort)
+                            return Result<void>::Err(ErrorCode::OperationCancelled,
+                                                     "Discard recorded depth-normal frame",
+                                                     ErrorSubsystem::Rendering);
+                        return ctx.commandList.CopyBufferRegion(from, 0, to, 0, bytes);
+                    },
+                    {.hasSideEffects = true}));
+                DUCT_TRY(builder.Read(unpacked, rhi::ResourceState::CopySrc,
+                                      fg::FrameAccessStage::Transfer,
+                                      fg::FrameQueueIntent::Graphics));
+                return builder.Write(destination, rhi::ResourceState::CopyDst,
+                                     fg::FrameAccessStage::Transfer,
+                                     fg::FrameQueueIntent::Graphics);
+            };
+            DUCT_TRY_ASSIGN(auto viewport,
+                            RenderAndReadViewport(*context.platform, device,
+                                                  context.primaryPresentationTarget, runtime,
+                                                  *scene_->lifecycle, camera, {}, std::move(views),
+                                                  nullptr, {}, nullptr, {}, append));
+            Capture capture{.viewport = std::move(viewport),
+                            .pixels = std::vector<Pixel>(width * height)};
+            DUCT_TRY(
+                device.ReadBuffer(staging, 0, std::as_writable_bytes(std::span{capture.pixels})));
+            return Result<Capture>::Ok(std::move(capture));
+        }();
+        if (bindGroup.IsValid())
+            device.FreeBindGroup(bindGroup);
+        device.DestroyBuffer(staging);
+        return result;
+    }
+
+  private:
+    duct::rhi::ShaderHandle readShader_;
+    duct::rhi::BindGroupLayoutHandle readBindings_;
+    duct::rhi::PipelineHandle readLayout_, readPipeline_;
+    duct::rhi::SamplerHandle sampler_;
+};
+
+TEST_F(ForwardDepthNormal, CoverageDepthAndViewNormalMatchUnderBothProjections) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(127, true, {}, 0, true).IsOk());
+    scene_->world.ForEachEntityWith<scene::EnvironmentComponent>(
+        [](auto, auto& environment) { environment.aoEnabled = false; });
+    const auto initialized = SetupReadback();
+    ASSERT_TRUE(initialized.IsOk()) << FormatError(initialized.GetError());
+    auto camera = MakeExternalCameraView().Unwrap();
+    render_runtime::ViewRequest view{.outputId = {"prepass.main"},
+                                     .camera = render_runtime::ViewExternalCamera{camera},
+                                     .indirectLightingView = render::IndirectLightingView::AOOnly,
+                                     .extent = {128, 128}};
+    for (bool perspective : {false, true}) {
+        SCOPED_TRACE(perspective ? "rotated perspective" : "orthographic");
+        if (perspective) {
+            camera.cameraPosition = {.4F, .6F, 4};
+            camera.viewMatrix =
+                float4x4::TryLookAt(camera.cameraPosition, {0, 0, 0}, {0, 1, 0}).Unwrap();
+            camera.projectionMatrix = float4x4::TryPerspective(.8F, 1, .1F, 20).Unwrap();
+            camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+            view.camera = render_runtime::ViewExternalCamera{camera};
+            view.extent = {112, 96};
+        }
+        view.enableDepthNormalPrepass = false;
+        const auto reference = Read({view});
+        ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+        view.enableDepthNormalPrepass = true;
+        auto unlit = view;
+        unlit.outputId = {"prepass.preview"};
+        unlit.extent = {64, 48};
+        unlit.enableDepthNormalPrepass = false;
+        if (perspective) {
+            const auto abandoned = Read({view, unlit}, true);
+            ASSERT_TRUE(abandoned.IsErr());
+            EXPECT_EQ(abandoned.GetError().Code(), ErrorCode::OperationCancelled);
+        }
+        const auto rendered = Read({view, unlit});
+        ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
+        EXPECT_EQ(reference.Unwrap().viewport.pixels, rendered.Unwrap().viewport.pixels);
+
+        const auto expected = camera.viewMatrix * float4{0, 0, 1, 0};
+        const float3 expectedNormal{expected.x, expected.y, expected.z};
+        std::size_t covered = 0, coverageErrors = 0, depthErrors = 0;
+        float worstNormal = 0, worstUnit = 0;
+        for (std::size_t i = 0; i < rendered.Unwrap().pixels.size(); ++i) {
+            const auto got = rendered.Unwrap().pixels[i];
+            const auto baseline = reference.Unwrap().pixels[i];
+            const auto alpha = got.normal >> 24;
+            const bool expectedCoverage = std::bit_cast<float>(baseline.depth) < 1.0F;
+            coverageErrors += alpha != (expectedCoverage ? 255U : 0U);
+            depthErrors += baseline.depth != got.depth;
+            if (!expectedCoverage)
+                continue;
+            ++covered;
+            const auto n = render_pipeline_forward::DecodeSceneViewNormal(
+                {static_cast<std::uint8_t>(got.normal), static_cast<std::uint8_t>(got.normal >> 8),
+                 static_cast<std::uint8_t>(got.normal >> 16), static_cast<std::uint8_t>(alpha)});
+            ASSERT_TRUE(n.has_value()) << "pixel " << i;
+            worstNormal = (std::max)(worstNormal, math::Length(*n - expectedNormal));
+            worstUnit = (std::max)(worstUnit, std::abs(math::Length(*n) - 1.0F));
+        }
+        std::printf(
+            "[DEPTH_NORMAL] %s coverage=%zu mismatches=%zu depth=%zu max_l2=%.8g unit=%.8g\n",
+            perspective ? "perspective" : "orthographic", covered, coverageErrors, depthErrors,
+            worstNormal, worstUnit);
+        EXPECT_GT(covered, 100U);
+        EXPECT_EQ(coverageErrors, 0U);
+        EXPECT_EQ(depthErrors, 0U);
+        EXPECT_LE(worstNormal, .002F);
+        EXPECT_LE(worstUnit, 1e-5F);
+    }
+}
+
+TEST_F(ForwardDepthNormal, MaskedAndFarPlaneCoverageRejectHolesAndIgnoreNormalMaps) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(127, true, {}, 0, true).IsOk());
+    scene_->world.ForEachEntityWith<scene::EnvironmentComponent>(
+        [](auto, auto& environment) { environment.aoEnabled = false; });
+    const auto initialized = SetupReadback();
+    ASSERT_TRUE(initialized.IsOk()) << FormatError(initialized.GetError());
+    auto& world = scene_->world;
+    auto& scene = scene_->scene;
+    world.ForEachEntityWith<scene::MeshRenderer>(
+        [](auto, auto& renderer) { renderer.visible = false; });
+
+    const AssetId opaqueMesh{0xa210, 1}, maskedMesh{0xa210, 2};
+    const float3 localNormal{.22F, -.3F, 1};
+    RegisterMesh(scene_->resources, scene_->assets, opaqueMesh, "/prepass/solid.mesh",
+                 MakeQuadMesh(-.18F, .18F, -.13F, .13F, localNormal));
+    std::vector<StaticMeshVertex> vertices{
+        {{-.3F, -.2F, 0}, localNormal, {}, {1, 0, 0, 1}, {0, 0}, {1, 1, 1, .5F}},
+        {{.3F, -.2F, 0}, localNormal, {}, {1, 0, 0, 1}, {1, 0}, {1, 1, 1, .5F}},
+        {{.3F, .2F, 0}, localNormal, {}, {1, 0, 0, 1}, {1, 1}, {1, 1, 1, .5F}},
+        {{-.3F, .2F, 0}, localNormal, {}, {1, 0, 0, 1}, {0, 1}, {1, 1, 1, .5F}},
+    };
+    RegisterMesh(scene_->resources, scene_->assets, maskedMesh, "/prepass/masked.mesh",
+                 MeshResource(std::move(vertices), {0, 1, 2, 0, 2, 3},
+                              std::vector<MeshResource::SubMesh>{{0, 6, 0}}));
+    const AssetId cutout{0xa210, 3}, bump{0xa210, 4};
+    const auto texture = [&](AssetId id, const char* path, std::uint32_t width,
+                             resource::TextureFormat format, std::vector<std::byte> bytes) {
+        const auto loaded = scene_->resources.RegisterLoaded(
+            path, resource::TextureResource(width, 1, format, std::move(bytes), 1));
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        const auto registered = scene_->assets.RegisterAsset(
+            id, path, resource::Traits<resource::TextureResource>::GetTypeHash());
+        ASSERT_TRUE(registered.IsOk()) << FormatError(registered.GetError());
+    };
+    using B = std::byte;
+    texture(cutout, "/prepass/cutout.texture", 2, resource::TextureFormat::R8G8B8A8_SRGB,
+            {B{255}, B{255}, B{255}, B{255}, B{255}, B{255}, B{255}, B{0}});
+    texture(bump, "/prepass/bump.texture", 1, resource::TextureFormat::R8G8B8A8_UNorm,
+            {B{240}, B{128}, B{180}, B{255}});
+
+    resource::MaterialTextureSlots slots;
+    slots.baseColorMap.texture.assetId = cutout;
+    slots.baseColorMap.sampling.texCoord = 1;
+    slots.baseColorMap.sampling.transform = {.offset = {.25F, 0}, .scale = {.5F, 1}};
+    slots.baseColorMap.sampling.sampler.minFilter = resource::TextureMinFilter::Nearest;
+    slots.baseColorMap.sampling.sampler.magFilter = resource::TextureFilter::Nearest;
+    const AssetId solid{0xa210, 5}, mask{0xa210, 6}, bumped{0xa210, 7};
+    const auto material = [&](AssetId id, const char* path, auto mode,
+                              resource::MaterialTextureSlots tex) {
+        const auto loaded = scene_->resources.RegisterLoaded(
+            path, MaterialResource({.6F, .3F, .15F, 1}, 0, .5F, 1, {}, tex, mode, .5F, true));
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        const auto registered = scene_->assets.RegisterAsset(
+            id, path, resource::Traits<MaterialResource>::GetTypeHash());
+        ASSERT_TRUE(registered.IsOk()) << FormatError(registered.GetError());
+    };
+    material(solid, "/prepass/solid.mat", MaterialAlphaMode::Opaque, {});
+    material(mask, "/prepass/mask.mat", MaterialAlphaMode::Mask, slots);
+    resource::MaterialTextureSlots bumpedSlots;
+    bumpedSlots.normalMap.texture.assetId = bump;
+    material(bumped, "/prepass/bump.mat", MaterialAlphaMode::Opaque, bumpedSlots);
+
+    const auto place = [&](AssetId mesh, AssetId mat, scene::Transform pose) {
+        const auto entity = scene.CreateEntity().Unwrap();
+        EXPECT_TRUE(scene.SetTransform(entity, pose).IsOk());
+        auto& renderer = world.AddComponent<scene::MeshRenderer>(entity).Unwrap().get();
+        renderer.meshRef.assetId = mesh;
+        renderer.materials = {{mat}};
+        return entity;
+    };
+    const scene::Transform mirror{.position = {.44F, .45F, 0}, .scale = {-1.3F, .7F, 1.2F}};
+    const scene::Transform back{.position = {.44F, -.4F, 0},
+                                .rotation =
+                                    math::TryFromToRotation({0, 0, 1}, {0, 0, -1}).Unwrap()};
+    const auto mirrorEntity = place(opaqueMesh, solid, mirror);
+    place(opaqueMesh, solid, back);
+    // With ortho near=1, far=17 and eye.z=5, z=-12 maps to the exact clear depth.
+    place(opaqueMesh, solid, {.position = {-.45F, -.63F, -12}});
+    place(opaqueMesh, solid, {.position = {-.45F, .63F, 4.125F}});
+    place(maskedMesh, mask, {.position = {-.45F, .12F, -11.9999F}});
+
+    auto camera = MakeExternalCameraView().Unwrap();
+    camera.projectionMatrix = float4x4::Ortho(-1, 1, -1, 1, 1, 17);
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    render_runtime::ViewRequest view{.outputId = {"prepass.mask"},
+                                     .camera = render_runtime::ViewExternalCamera{camera},
+                                     .extent = {128, 128}};
+    const auto reference = Read({view});
+    ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+    view.enableDepthNormalPrepass = true;
+    const auto prepass = Read({view});
+    ASSERT_TRUE(prepass.IsOk()) << FormatError(prepass.GetError());
+    EXPECT_EQ(prepass.Unwrap().viewport.pixels, reference.Unwrap().viewport.pixels);
+    std::size_t coverageErrors = 0, depthErrors = 0, farCovered = 0;
+    for (std::size_t i = 0; i < prepass.Unwrap().pixels.size(); ++i) {
+        const auto baseline = reference.Unwrap().pixels[i];
+        const auto got = prepass.Unwrap().pixels[i];
+        const auto z = std::bit_cast<float>(baseline.depth);
+        coverageErrors += (got.normal >> 24) != (z < 1.0F ? 255U : 0U);
+        depthErrors += got.depth != baseline.depth;
+        farCovered += (got.normal >> 24) == 255U && z >= (65534.0F / 65535.0F);
+    }
+    EXPECT_EQ(coverageErrors, 0U);
+    EXPECT_EQ(depthErrors, 0U);
+    EXPECT_GT(farCovered, 100U) << "alpha == cutoff must cover near the far plane";
+    const auto pixel = [&](float x, float y) {
+        const auto px = static_cast<std::size_t>((1 + x) * 64);
+        const auto py = static_cast<std::size_t>((1 - y) * 64);
+        return prepass.Unwrap().pixels[py * 128 + px].normal;
+    };
+    EXPECT_EQ(pixel(-.45F, -.63F), 0U) << "exact far-depth fragment is not covered";
+    EXPECT_EQ(pixel(-.45F, .63F), 0U) << "near-clipped geometry is not covered";
+    EXPECT_EQ(pixel(-.28F, .12F), 0U) << "transformed UV1 cutout hole";
+    EXPECT_EQ(pixel(-.63F, .12F) >> 24, 255U) << "cutoff equality survives on the opaque texel";
+
+    float maxError = 0.0F;
+    for (auto [pose, sign] : {std::pair{mirror, 1.0F}, {back, -1.0F}}) {
+        const auto model = float4x4::TRS(pose.position, pose.rotation, pose.scale);
+        const auto worldN =
+            model.TryInverse().Unwrap().Transposed() *
+            float4{localNormal.x * sign, localNormal.y * sign, localNormal.z * sign, 0};
+        const auto out = camera.viewMatrix * float4{worldN.x, worldN.y, worldN.z, 0};
+        const auto expected = math::Normalize(float3{out.x, out.y, out.z});
+        const auto packed = pixel(pose.position.x, pose.position.y);
+        const auto decoded = render_pipeline_forward::DecodeSceneViewNormal(
+            {static_cast<std::uint8_t>(packed), static_cast<std::uint8_t>(packed >> 8),
+             static_cast<std::uint8_t>(packed >> 16), static_cast<std::uint8_t>(packed >> 24)});
+        ASSERT_TRUE(decoded.has_value());
+        maxError = (std::max)(maxError, math::Length(*decoded - expected));
+    }
+    EXPECT_LE(maxError, .002F);
+    world.TryGetComponent<scene::MeshRenderer>(mirrorEntity)->materials[0] = {.assetId = bumped};
+    const auto normalMapped = Read({view});
+    ASSERT_TRUE(normalMapped.IsOk()) << FormatError(normalMapped.GetError());
+    EXPECT_EQ(prepass.Unwrap().pixels, normalMapped.Unwrap().pixels);
+    EXPECT_NE(prepass.Unwrap().viewport.pixels, normalMapped.Unwrap().viewport.pixels);
+    std::printf("[DEPTH_NORMAL_FAR] covered=%zu coverage_mismatches=%zu depth_mismatches=%zu "
+                "mirrored_and_back_l2=%.8g normal_map_invariant=%d\n",
+                farCovered, coverageErrors, depthErrors, maxError,
+                prepass.Unwrap().pixels == normalMapped.Unwrap().pixels);
+    world.ForEachEntityWith<scene::EnvironmentComponent>(
+        [](auto, auto& environment) { environment.aoEnabled = true; });
+    const auto ao = Read({view}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(ao.IsOk()) << FormatError(ao.GetError());
+    std::size_t background = 0, wrongBackground = 0;
+    for (const auto& value : ao.Unwrap().pixels) {
+        if ((value.normal >> 24) != 0U)
+            continue;
+        ++background;
+        wrongBackground += std::bit_cast<float>(value.depth) != 1.0F;
+    }
+    const auto hole = ao.Unwrap().pixels[56 * 128 + 46];
+    EXPECT_EQ(hole.normal, 0U) << "UV-transformed Cutout hole";
+    EXPECT_EQ(std::bit_cast<float>(hole.depth), 1.0F);
+    EXPECT_GT(background, 100U);
+    EXPECT_EQ(wrongBackground, 0U);
+    std::printf("[GTAO cutout] background=%zu wrong_clear=%zu\n", background, wrongBackground);
+}
+
+class ForwardGtao : public ForwardDepthNormal {
+  protected:
+    auto Camera(bool perspective, duct::render::Extent2D extent, float3 eye = {0, 0, 3},
+                float3 target = {0, 0, 0}, float3 up = {0, 1, 0}) -> duct::scene::CameraView {
+        duct::scene::CameraView camera;
+        camera.hasActiveCamera = true;
+        camera.cameraPosition = eye;
+        camera.viewMatrix = float4x4::TryLookAt(eye, target, up).Unwrap();
+        camera.projectionMatrix =
+            perspective ? float4x4::TryPerspective(0.785398163F,
+                                                   static_cast<float>(extent.width) /
+                                                       static_cast<float>(extent.height),
+                                                   0.1F, 100.0F)
+                              .Unwrap()
+                        : float4x4::Ortho(-1.2F, 1.2F, -1.2F, 1.2F, 0.1F, 100.0F);
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        return camera;
+    }
+
+    auto View(duct::scene::CameraView camera, duct::render::Extent2D extent)
+        -> duct::render_runtime::ViewRequest {
+        namespace rt = duct::render_runtime;
+        return {.outputId = {"gtao.fixture"},
+                .camera = rt::ViewExternalCamera{camera},
+                .indirectLightingView = duct::render::IndirectLightingView::AOOnly,
+                .extent = extent,
+                .enableDepthNormalPrepass = true};
+    }
+
+    auto Surface(AssetId mesh, const char* path, MeshResource data,
+                 duct::scene::Transform pose = {}) -> duct::ecs::EntityHandle {
+        using namespace duct;
+        RegisterMesh(scene_->resources, scene_->assets, mesh, path, std::move(data));
+        const auto entity = scene_->scene.CreateEntity().Unwrap();
+        EXPECT_TRUE(scene_->scene.SetTransform(entity, pose).IsOk());
+        auto& renderer = scene_->world.AddComponent<scene::MeshRenderer>(entity).Unwrap().get();
+        renderer.meshRef.assetId = mesh;
+        renderer.materials = {{AssetId{0x8102, 0}}};
+        return entity;
+    }
+
+    void HideSeedMesh() {
+        scene_->world.ForEachEntityWith<duct::scene::MeshRenderer>(
+            [](auto, auto& renderer) { renderer.visible = false; });
+    }
+
+    auto Environment() -> duct::scene::EnvironmentComponent& {
+        duct::scene::EnvironmentComponent* environment = nullptr;
+        scene_->world.ForEachEntityWith<duct::scene::EnvironmentComponent>(
+            [&](auto, auto& candidate) { environment = &candidate; });
+        return *environment;
+    }
+
+    static auto Byte(Pixel pixel) -> unsigned {
+        return static_cast<unsigned>(std::lround(std::bit_cast<float>(pixel.depth) * 255.0F));
+    }
+
+    static auto LinearDepth(float depth, const float4x4& projection) -> double {
+        const auto& m = projection.m;
+        const auto d = static_cast<double>(depth);
+        return -(m[3][2] - d * m[3][3]) / (d * m[2][3] - m[2][2]);
+    }
+};
+
+TEST_F(ForwardGtao, FiveDepthMipsAndTiltedPlanesMatchTheirContracts) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, false, {}, 0, true).IsOk());
+    const auto initialized = SetupReadback();
+    ASSERT_TRUE(initialized.IsOk()) << FormatError(initialized.GetError());
+    HideSeedMesh();
+    Surface({0xa22b, 1}, "/gtao/plane.mesh", MakeQuadMesh(-4.0F, 4.0F, -4.0F, 4.0F));
+    constexpr render::Extent2D extent{191, 135};
+    constexpr std::uint32_t wp = 192, hp = 144;
+    for (bool perspective : {false, true}) {
+        SCOPED_TRACE(perspective);
+        for (int sign : {-1, 1}) {
+            const float yaw = static_cast<float>(sign) * 0.20943951F;
+            const float pitch = static_cast<float>(sign) * 0.13962634F;
+            auto camera = Camera(perspective, extent, {0, 0, 3},
+                                 {std::sin(yaw), std::sin(pitch), 3.0F - std::cos(yaw)});
+            if (perspective) {
+                camera.projectionMatrix.m[2][0] = 0.08F;
+                camera.projectionMatrix.m[2][1] = -0.06F;
+            } else {
+                camera.projectionMatrix.m[3][0] = 0.08F;
+                camera.projectionMatrix.m[3][1] = -0.06F;
+            }
+            camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+            const auto view = View(camera, extent);
+            const auto ao = Read({view}, false, "SceneGTAO", 0, 1);
+            ASSERT_TRUE(ao.IsOk()) << FormatError(ao.GetError());
+            std::array<std::vector<unsigned>, 5> regions;
+            for (std::uint32_t y = 0; y < extent.height; ++y) {
+                for (std::uint32_t x = 0; x < extent.width; ++x) {
+                    const auto p = ao.Unwrap().pixels[y * extent.width + x];
+                    if ((p.normal >> 24U) == 0U)
+                        continue;
+                    const auto band =
+                        x < 12 ? 1
+                               : (x + 12 >= extent.width
+                                      ? 2
+                                      : (y < 12 ? 3 : (y + 12 >= extent.height ? 4 : 0)));
+                    regions[band].push_back(Byte(p));
+                }
+            }
+            for (std::size_t region = 0; region < regions.size(); ++region) {
+                auto& values = regions[region];
+                ASSERT_GT(values.size(), 100U);
+                std::ranges::sort(values);
+                double sum = 0;
+                for (auto value : values)
+                    sum += value;
+                const double mean = sum / (255.0 * static_cast<double>(values.size()));
+                const auto p01 = values[values.size() / 100];
+                const double good = static_cast<double>(std::ranges::count_if(
+                                        values, [](auto value) { return value >= 243U; })) /
+                                    static_cast<double>(values.size());
+                std::printf(
+                    "[GTAO plane] persp=%d sign=%d ROI=%zu mean=%.7f p01=%u/255 good=%.7f\n",
+                    perspective, sign, region, mean, p01, good);
+                EXPECT_GE(mean, 0.98);
+                EXPECT_GE(good, 0.99);
+            }
+            if (sign < 0)
+                continue;
+            const auto hardware = Read({view});
+            ASSERT_TRUE(hardware.IsOk()) << FormatError(hardware.GetError());
+            std::vector<double> reference(wp * hp);
+            for (std::uint32_t y = 0; y < hp; ++y)
+                for (std::uint32_t x = 0; x < wp; ++x) {
+                    const auto d = hardware.Unwrap()
+                                       .pixels[(std::min)(y, extent.height - 1) * extent.width +
+                                               (std::min)(x, extent.width - 1)]
+                                       .depth;
+                    reference[y * wp + x] =
+                        LinearDepth(std::bit_cast<float>(d), camera.projectionMatrix);
+                }
+            for (std::uint32_t mip = 0; mip < 5; ++mip) {
+                const auto mipImage = Read({view}, false, "WorkingDepth", mip, 1);
+                ASSERT_TRUE(mipImage.IsOk()) << FormatError(mipImage.GetError());
+                const auto& actual = mipImage.Unwrap().pixels;
+                ASSERT_EQ(actual.size(), reference.size());
+                double maxError = 0, maxRatio = 0;
+                for (std::size_t i = 0; i < reference.size(); ++i) {
+                    const auto error =
+                        std::abs(std::bit_cast<float>(actual[i].depth) - reference[i]);
+                    maxError = (std::max)(maxError, error);
+                    maxRatio = (std::max)(maxRatio, error / (std::max)(1e-5, 2e-6 * reference[i]));
+                }
+                std::printf("[GTAO MIP] persp=%d mip=%u max_error_m=%.9g tolerance_ratio=%.7g\n",
+                            perspective, mip, maxError, maxRatio);
+                EXPECT_LE(maxRatio, 1.0) << "mip " << mip;
+                if (mip == 4)
+                    break;
+                const auto parentWidth = wp >> mip;
+                const auto nextWidth = parentWidth / 2;
+                std::vector<double> next(reference.size() / 4);
+                for (std::size_t i = 0; i < next.size(); ++i) {
+                    const auto top = (i / nextWidth) * 2 * parentWidth + (i % nextWidth) * 2;
+                    const std::array values{reference[top], reference[top + 1],
+                                            reference[top + parentWidth],
+                                            reference[top + parentWidth + 1]};
+                    const double max = *std::ranges::max_element(values);
+                    double sum = 0, weight = 0;
+                    for (const auto z : values) {
+                        const auto wi =
+                            std::clamp((0.3375 - (max - z)) / (0.615 * 0.3375), 0.0, 1.0);
+                        sum += z * wi;
+                        weight += wi;
+                    }
+                    next[i] = sum / weight;
+                }
+                reference = std::move(next);
+            }
+        }
+    }
+}
+
+TEST_F(ForwardGtao, PerpendicularCornersKeepFourWayContactOcclusionAndRecoverAtRadius) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(242, true, {0.05F, 0.03F, 0.01F}, 0x4248, true).IsOk());
+    const auto initialized = SetupReadback();
+    ASSERT_TRUE(initialized.IsOk()) << FormatError(initialized.GetError());
+    HideSeedMesh();
+    Surface({0xa22b, 2}, "/gtao/receiver.mesh", MakeQuadMesh(0, 3, -3, 3));
+    Surface({0xa22b, 3}, "/gtao/wall.mesh", MakeQuadMesh(-0.9F, 0, -3, 3),
+            {.rotation = math::TryFromToRotation({0, 0, 1}, {1, 0, 0}).Unwrap()});
+    constexpr render::Extent2D extent{256, 256};
+    const float3 eye{1.2F, 0, 3};
+    const float3 right = math::Normalize(float3{3, 0, -1.2F});
+    const std::array<float3, 4> ups{float3{0, 1, 0}, right, float3{0, -1, 0}, -right};
+    std::array<double, 4> corners{};
+    for (std::size_t roll = 0; roll < ups.size(); ++roll) {
+        SCOPED_TRACE(roll);
+        const auto camera = Camera(false, extent, eye, {}, ups[roll]);
+        const auto view = View(camera, extent);
+        const auto result = Read({view}, false, "SceneGTAO", 0, 1);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        const auto worldFromView = camera.viewMatrix.TryInverse().Unwrap();
+        const auto ray = worldFromView * float4{0, 0, -1, 0};
+        struct Bin {
+            double sum{};
+            std::size_t count{};
+        };
+        std::array<Bin, 11> bins{};
+        Bin contact;
+        for (std::uint32_t y = 0; y < extent.height; ++y) {
+            for (std::uint32_t x = 0; x < extent.width; ++x) {
+                const auto p = result.Unwrap().pixels[y * extent.width + x];
+                if ((p.normal >> 24U) == 0U)
+                    continue;
+                const float dx = (static_cast<float>(x) + 0.5F) / 128.0F - 1.0F;
+                const float dy = (static_cast<float>(y) + 0.5F) / 128.0F - 1.0F;
+                const auto from = worldFromView * float4{dx * 1.2F, -dy * 1.2F, 0, 1};
+                const auto point = from + ray * (-from.z / ray.z);
+                if (std::abs(point.y) > 0.7F || point.x < 0.05F || point.x >= 0.60F)
+                    continue;
+                const auto ao = static_cast<double>(Byte(p)) / 255.0;
+                auto& bin = bins[static_cast<std::size_t>((point.x - 0.05F) / 0.05F)];
+                bin.sum += ao;
+                ++bin.count;
+                if (point.x <= 0.12F) {
+                    contact.sum += ao;
+                    ++contact.count;
+                }
+            }
+        }
+        ASSERT_GT(contact.count, 50U);
+        corners[roll] = contact.sum / static_cast<double>(contact.count);
+        EXPECT_LE(corners[roll], 0.85);
+        std::printf("[GTAO corner] roll=%zu near=%.6f bins:", roll * 90, corners[roll]);
+        double previous = 0;
+        for (std::size_t i = 0; i < bins.size(); ++i) {
+            ASSERT_GT(bins[i].count, 30U);
+            const auto mean = bins[i].sum / static_cast<double>(bins[i].count);
+            std::printf(" %.6f", mean);
+            EXPECT_GE(mean + 2.0 / 255.0, previous) << i;
+            if (i >= 9)
+                EXPECT_GE(mean, 0.98) << i;
+            previous = mean;
+        }
+        std::printf("\n");
+        if (roll == 0) {
+            const auto& data = result.Unwrap();
+            unsigned maxDifference = 0;
+            for (std::uint32_t y = 0; y < extent.height; ++y)
+                for (std::uint32_t x = 0; x < extent.width; ++x) {
+                    const auto p = data.pixels[y * extent.width + x];
+                    if ((p.normal >> 24U) == 0U)
+                        continue;
+                    const auto pixel = ReadPixel(data.viewport, x, y);
+                    EXPECT_EQ(pixel.r, pixel.g);
+                    EXPECT_EQ(pixel.g, pixel.b);
+                    const unsigned expected = (std::min)(242U, Byte(p));
+                    maxDifference =
+                        (std::max)(maxDifference,
+                                   static_cast<unsigned>(std::abs(static_cast<int>(pixel.r) -
+                                                                  static_cast<int>(expected))));
+                }
+            EXPECT_LE(maxDifference, 1U);
+            const auto baseline = data.viewport.pixels;
+            for (const auto ev : {-8.0F, 8.0F}) {
+                Environment().compensationEV = ev;
+                const auto compensated = Read({view}, false, "SceneGTAO", 0, 1);
+                ASSERT_TRUE(compensated.IsOk()) << FormatError(compensated.GetError());
+                EXPECT_EQ(compensated.Unwrap().viewport.pixels, baseline);
+            }
+            Environment().aoEnabled = false;
+            const auto disabled = Read({view}, false, {}, 0, 0);
+            ASSERT_TRUE(disabled.IsOk()) << FormatError(disabled.GetError());
+            EXPECT_NE(disabled.Unwrap().viewport.pixels, baseline);
+            Environment().aoEnabled = true;
+            Environment().compensationEV = 0;
+        }
+    }
+    const auto [dark, bright] = std::ranges::minmax_element(corners);
+    std::printf("[GTAO corner] max_four_way_delta=%.7f\n", *bright - *dark);
+    EXPECT_LE(*bright - *dark, 0.04);
+}
+
+TEST_F(ForwardGtao, ContactShadowNoiseDoesNotRepeatOrCollapseIntoStripes) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, false, {}, 0, true).IsOk());
+    const auto initialized = SetupReadback();
+    ASSERT_TRUE(initialized.IsOk()) << FormatError(initialized.GetError());
+    HideSeedMesh();
+    Surface({0xa22b, 2}, "/gtao/receiver.mesh", MakeQuadMesh(0, 3, -3, 3));
+    Surface({0xa22b, 3}, "/gtao/wall.mesh", MakeQuadMesh(-0.9F, 0, -3, 3),
+            {.rotation = math::TryFromToRotation({0, 0, 1}, {1, 0, 0}).Unwrap()});
+    // The middle of the vertical corner is invariant along Y. Keep the ROI away
+    // from the corner's geometry edge and large enough for nine 64x64 screen tiles.
+    constexpr render::Extent2D extent{1024, 1024};
+    auto camera = Camera(false, extent, {1.2F, 0, 3}, {0.144F, 0, 0});
+    camera.projectionMatrix = float4x4::Ortho(-0.42F, 0.42F, -0.42F, 0.42F, 0.1F, 100.0F);
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    const auto view = View(camera, extent);
+    const auto evidence = tests::rendering::detail::CurrentGpuGateEvidenceRoot();
+    ASSERT_TRUE(evidence.IsOk()) << FormatError(evidence.GetError());
+    constexpr int side = 192, origin = 384, lag = 64;
+    for (const auto* texture : {"WorkingAOTerm", "SceneGTAO"}) {
+        SCOPED_TRACE(texture);
+        const auto image = Read({view}, false, texture, 0, 1);
+        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+        const auto at = [&](int x, int y) -> Pixel {
+            return image.Unwrap().pixels[static_cast<std::size_t>(origin + y) * extent.width +
+                                         static_cast<std::size_t>(origin + x)];
+        };
+        std::vector<std::uint8_t> bytes(side * side);
+        std::vector<double> high(side * side);
+        double sum = 0, squares = 0, residualSquares = 0;
+        for (int y = 0; y < side; ++y) {
+            for (int x = 0; x < side; ++x) {
+                const auto i = y * side + x;
+                const auto pixel = at(x, y);
+                ASSERT_EQ(pixel.normal >> 24, 255U);
+                bytes[i] = static_cast<std::uint8_t>(Byte(pixel));
+                const double v = bytes[i] / 255.0;
+                sum += v;
+                squares += v * v;
+                int weighted = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        weighted += (2 - std::abs(dx)) * (2 - std::abs(dy)) *
+                                    static_cast<int>(Byte(at(x + dx, y + dy)));
+                high[i] = v - weighted / (16.0 * 255.0);
+                residualSquares += high[i] * high[i];
+            }
+        }
+        if (evidence.Unwrap()) {
+            const auto saved = tests::rendering::detail::WriteEvidenceBytes(
+                *evidence.Unwrap(), std::string(texture) + ".r8", std::as_bytes(std::span{bytes}));
+            ASSERT_TRUE(saved.IsOk()) << FormatError(saved.GetError());
+        }
+        const double mean = sum / (side * side);
+        const double sigma = std::sqrt((std::max)(0.0, squares / (side * side) - mean * mean));
+        EXPECT_LT(mean, 0.99); // A white or uncovered ROI cannot prove spatial uniformity.
+
+        std::array<double, 4> horizontal{}, vertical{};
+        for (int y = 0; y + 1 < side; ++y) {
+            for (int x = 0; x + 1 < side; ++x) {
+                if (x % 32 == 31 || y % 32 == 31)
+                    continue; // Compare derivatives only within each 32x32 noise quadrant.
+                const auto quadrant = (x / 32 % 2) + 2 * (y / 32 % 2);
+                const auto i = y * side + x;
+                horizontal[quadrant] += std::abs(high[i + 1] - high[i]);
+                vertical[quadrant] += std::abs(high[i + side] - high[i]);
+            }
+        }
+        const auto correlation = [&](int dx, int dy) {
+            double a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+            const double count = (side - dx) * (side - dy);
+            for (int y = 0; y < side - dy; ++y)
+                for (int x = 0; x < side - dx; ++x) {
+                    const auto u = high[y * side + x];
+                    const auto v = high[(y + dy) * side + x + dx];
+                    a += u;
+                    b += v;
+                    aa += u * u;
+                    bb += v * v;
+                    ab += u * v;
+                }
+            return (ab - a * b / count) / std::sqrt((aa - a * a / count) * (bb - b * b / count));
+        };
+        const double corrX = correlation(lag, 0), corrY = correlation(0, lag);
+        std::printf("[GTAO uniformity] %s mean=%.6f sigma=%.6f high_rms=%.6f "
+                    "lag64_xy=%+.6f,%+.6f vdiff/hdiff=%.6f,%.6f,%.6f,%.6f\n",
+                    texture, mean, sigma, std::sqrt(residualSquares / (side * side)), corrX, corrY,
+                    vertical[0] / horizontal[0], vertical[1] / horizontal[1],
+                    vertical[2] / horizontal[2], vertical[3] / horizontal[3]);
+        for (std::size_t q = 0; q < horizontal.size(); ++q) {
+            EXPECT_GT(horizontal[q], 0.0) << q;
+            EXPECT_GE(vertical[q], 0.45 * horizontal[q]) << q;
+            EXPECT_LE(vertical[q], 2.2 * horizontal[q]) << q;
+        }
+        EXPECT_LT(std::abs(corrX), 0.15);
+        EXPECT_LT(std::abs(corrY), 0.15);
+    }
+}
+
+TEST_F(ForwardGtao, ThinSilhouetteDoesNotDarkenTheSeparatedWallOrBackground) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, false, {}, 0, true).IsOk());
+    const auto initialized = SetupReadback();
+    ASSERT_TRUE(initialized.IsOk()) << FormatError(initialized.GetError());
+    HideSeedMesh();
+    Surface({0xa22b, 4}, "/gtao/background.mesh", MakeQuadMesh(-0.9F, 0.9F, -0.9F, 0.9F));
+    const auto front = Surface({0xa22b, 5}, "/gtao/thin-front.mesh",
+                               MakeQuadMesh(-0.04F, 0.04F, -0.55F, 0.55F), {.position = {0, 0, 1}});
+    const auto back =
+        Surface({0xa22b, 6}, "/gtao/thin-back.mesh", MakeQuadMesh(-0.04F, 0.04F, -0.55F, 0.55F),
+                {.position = {0, 0, 0.999F}});
+    constexpr render::Extent2D extent{191, 165};
+    auto view = View(Camera(false, extent), extent);
+    const auto withSlab = Read({view}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(withSlab.IsOk()) << FormatError(withSlab.GetError());
+    auto withDepth = Read({view});
+    ASSERT_TRUE(withDepth.IsOk()) << FormatError(withDepth.GetError());
+    scene_->world.TryGetComponent<scene::MeshRenderer>(front)->visible = false;
+    scene_->world.TryGetComponent<scene::MeshRenderer>(back)->visible = false;
+    const auto withoutSlab = Read({view}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(withoutSlab.IsOk()) << FormatError(withoutSlab.GetError());
+    unsigned maxDarkening = 0;
+    std::size_t slab = 0, wall = 0, background = 0, wrongClear = 0;
+    for (std::size_t i = 0; i < withSlab.Unwrap().pixels.size(); ++i) {
+        const auto pixel = withSlab.Unwrap().pixels[i];
+        if ((pixel.normal >> 24U) == 0U) {
+            ++background;
+            wrongClear += Byte(pixel) != 255U;
+        } else if (std::bit_cast<float>(withDepth.Unwrap().pixels[i].depth) > 0.024F) {
+            ++wall;
+            const auto clean = Byte(withoutSlab.Unwrap().pixels[i]);
+            maxDarkening = (std::max)(maxDarkening, clean - (std::min)(clean, Byte(pixel)));
+        } else {
+            ++slab;
+        }
+    }
+    std::printf(
+        "[GTAO thin] max_darkening=%u/255 wall=%zu slab=%zu background=%zu wrong_clear=%zu\n",
+        maxDarkening, wall, slab, background, wrongClear);
+    EXPECT_GT(slab, 100U);
+    EXPECT_GT(wall, 1000U);
+    EXPECT_GT(background, 100U);
+    EXPECT_EQ(wrongClear, 0U);
+    EXPECT_LE(maxDarkening, 2U);
+}
+
+TEST_F(ForwardGtao, LinearSceneColorAppliesOcclusionToIndirectLightOnly) {
+    using namespace duct;
+    constexpr std::array albedo{0.8F, 0.2F, 0.05F};
+    constexpr std::array emissive{0.05F, 0.03F, 0.01F};
+    constexpr float roughness = 0.6F;
+    ASSERT_TRUE(Prepare(242, true, {emissive[0], emissive[1], emissive[2]}, 0x3c00, true,
+                        {albedo[0], albedo[1], albedo[2]}, roughness, true)
+                    .IsOk());
+    const auto initialized = SetupReadback();
+    ASSERT_TRUE(initialized.IsOk()) << FormatError(initialized.GetError());
+    HideSeedMesh();
+    Surface({0xa22b, 2}, "/gtao/receiver.mesh", MakeQuadMesh(0, 3, -3, 3));
+    Surface({0xa22b, 3}, "/gtao/wall.mesh", MakeQuadMesh(-0.9F, 0, -3, 3),
+            {.rotation = math::TryFromToRotation({0, 0, 1}, {1, 0, 0}).Unwrap()});
+    constexpr render::Extent2D extent{256, 256};
+    const float3 eye{1.2F, 0, 3};
+    const auto camera = Camera(false, extent, eye);
+    auto view = View(camera, extent);
+    const auto ao = Read({view}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(ao.IsOk()) << FormatError(ao.GetError());
+    view.indirectLightingView = render::IndirectLightingView::IndirectOnly;
+    const auto indirect = Read({view}, false, "SceneColor", 0, 1);
+    ASSERT_TRUE(indirect.IsOk()) << FormatError(indirect.GetError());
+    view.indirectLightingView = render::IndirectLightingView::IndirectOff;
+    const auto direct = Read({view}, false, "SceneColor", 0, 1);
+    ASSERT_TRUE(direct.IsOk()) << FormatError(direct.GetError());
+    Environment().aoEnabled = false;
+    const auto directOff = Read({view}, false, "SceneColor", 0, 0);
+    ASSERT_TRUE(directOff.IsOk()) << FormatError(directOff.GetError());
+    view.indirectLightingView = render::IndirectLightingView::IndirectOnly;
+    const auto indirectOff = Read({view}, false, "SceneColor", 0, 0);
+    ASSERT_TRUE(indirectOff.IsOk()) << FormatError(indirectOff.GetError());
+
+    const auto worldFromView = camera.viewMatrix.TryInverse().Unwrap();
+    const auto ray = worldFromView * float4{0, 0, -1, 0};
+    constexpr double materialAo = 242.0 / 255.0;
+    std::size_t contacts = 0;
+    double maxIndirectError = 0, maxBaselineError = 0, maxDirectError = 0;
+    float maxDirectAboveEmissive = 0;
+    for (std::uint32_t y = 0; y < extent.height; ++y) {
+        for (std::uint32_t x = 0; x < extent.width; ++x) {
+            const auto i = y * extent.width + x;
+            const auto sample = ao.Unwrap().pixels[i];
+            if ((sample.normal >> 24) == 0U || Byte(sample) > 216U)
+                continue;
+            const float dx = (static_cast<float>(x) + 0.5F) / 128.0F - 1.0F;
+            const float dy = (static_cast<float>(y) + 0.5F) / 128.0F - 1.0F;
+            const auto from = worldFromView * float4{dx * 1.2F, -dy * 1.2F, 0, 1};
+            const auto p = from + ray * (-from.z / ray.z);
+            if (p.x < 0.05F || p.x > 0.12F || std::abs(p.y) > 0.7F)
+                continue; // Only the +Z receiver, not the wall.
+            ++contacts;
+            const double v = Byte(sample) / 255.0;
+            const double ndv = math::Normalize(eye - float3{p.x, p.y, p.z}).z;
+            const double f = 0.04 + (1.0 - roughness - 0.04) * std::pow(1.0 - ndv, 5.0);
+            // Unit prefilter radiance and LUT (0, 1) make the specular term exactly 1.
+            const double specAo = std::clamp(
+                std::pow(ndv + v, std::exp2(-16.0 * roughness * roughness - 1)) - 1.0 + v, 0.0,
+                1.0);
+            const auto color = indirect.Unwrap().pixels[i].Color();
+            const auto noAo = indirectOff.Unwrap().pixels[i].Color();
+            const auto directColor = direct.Unwrap().pixels[i].Color();
+            const auto directOffColor = directOff.Unwrap().pixels[i].Color();
+            for (std::size_t c = 0; c < albedo.size(); ++c) {
+                const double rho = albedo[c];
+                const double diffuse = (1.0 - f) * rho / 3.14159265358979323846;
+                const double bounce = std::clamp(
+                    (std::max)(v, v * (0.6903 + 2.7552 * rho +
+                                       v * (0.6417 - 4.7951 * rho + v * (2.0404 * rho - 0.3324)))),
+                    0.0, 1.0);
+                maxIndirectError =
+                    (std::max)(maxIndirectError,
+                               std::abs(color[c] - (diffuse * bounce + specAo + emissive[c])));
+                maxBaselineError =
+                    (std::max)(maxBaselineError,
+                               std::abs(noAo[c] - ((diffuse + 1.0) * materialAo + emissive[c])));
+                maxDirectError =
+                    (std::max)(maxDirectError,
+                               std::abs(static_cast<double>(directColor[c]) - directOffColor[c]));
+                maxDirectAboveEmissive =
+                    (std::max)(maxDirectAboveEmissive, directColor[c] - emissive[c]);
+            }
+        }
+    }
+    EXPECT_GT(contacts, 100U);
+    EXPECT_GT(maxDirectAboveEmissive, 0.05F);
+    EXPECT_LE(maxIndirectError, 0.001);
+    EXPECT_LE(maxBaselineError, 0.001);
+    EXPECT_EQ(maxDirectError, 0.0);
+    std::printf("[GTAO HDR] samples=%zu indirect_error=%.9g baseline_error=%.9g "
+                "direct_emissive_delta=%.9g\n",
+                contacts, maxIndirectError, maxBaselineError, maxDirectError);
+}
+
+TEST_F(ForwardGtao, FrameSlotsSurviveResizesAbortsAndViewModeChanges) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, false, {}, 0, true).IsOk());
+    const auto initialized = SetupReadback();
+    ASSERT_TRUE(initialized.IsOk()) << FormatError(initialized.GetError());
+    HideSeedMesh();
+    auto view = View(Camera(false, {1920, 1080}), {1920, 1080});
+    for (const auto extent : {render::Extent2D{1920, 1080}, {1919, 1079}, {1, 1}}) {
+        view.extent = extent;
+        const auto full = Read({view}, false, "SceneGTAO", 0, 1);
+        ASSERT_TRUE(full.IsOk()) << FormatError(full.GetError());
+        const auto mismatches =
+            std::ranges::count_if(full.Unwrap().pixels, [](Pixel p) { return Byte(p) != 255U; });
+        std::printf("[GTAO extent] %ux%u background mismatches=%lld\n", extent.width, extent.height,
+                    static_cast<long long>(mismatches));
+        EXPECT_EQ(mismatches, 0);
+    }
+    view.extent = {113, 97};
+    auto second = view;
+    second.outputId = {"gtao.second"};
+    second.extent = {67, 55};
+    second.enableDepthNormalPrepass = false;
+    const auto baseline = Read({view, second}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
+    const auto aborted = Read({view, second}, true, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(aborted.IsErr());
+    EXPECT_EQ(aborted.GetError().Code(), ErrorCode::OperationCancelled);
+    const auto recovered = Read({view, second}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+    EXPECT_EQ(recovered.Unwrap().pixels, baseline.Unwrap().pixels);
+    Environment().aoIntensity = 0;
+    const auto zero = Read({view}, false, {}, 0, 0);
+    ASSERT_TRUE(zero.IsOk()) << FormatError(zero.GetError());
+    Environment().aoIntensity = 1;
+    for (int mode = 0; mode < 4; ++mode) {
+        auto isolated = view;
+        if (mode == 0)
+            isolated.shading = render_runtime::ViewWireframeShading{};
+        if (mode == 1)
+            isolated.captureIrradiance = true;
+        if (mode == 2)
+            isolated.captureReflectionRadiance = true;
+        if (mode == 3)
+            isolated.enableDepthNormalPrepass = false; // Material preview / thumbnail request.
+        const auto skipped = Read({isolated}, false, {}, 0, 0);
+        ASSERT_TRUE(skipped.IsOk()) << FormatError(skipped.GetError());
+    }
+    auto invalid = Camera(false, view.extent);
+    invalid.projectionMatrix.m[0][1] = 0.1F;
+    invalid.viewProjectionMatrix = invalid.projectionMatrix * invalid.viewMatrix;
+    view.camera = render_runtime::ViewExternalCamera{invalid};
+    const auto bad = Read({view});
+    ASSERT_TRUE(bad.IsErr());
+    EXPECT_EQ(bad.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(bad.GetError().Message().find(view.outputId.value), std::string_view::npos);
+    std::printf("[GTAO isolation] excluded modes: 0 compute passes, 0 AO textures per view\n");
+}
+
+class ForwardAutoExposure : public ForwardIndirectLighting {
+  protected:
+    struct MeteredFrame {
+        std::vector<std::array<std::uint32_t, 1027>> words;
+        ViewportReadback display;
+        std::size_t reductions = 0;
+        auto EV(std::size_t view = 0) const -> float {
+            return std::bit_cast<float>(words[view][1024]);
+        }
+        auto Exposure(std::size_t view = 0) const -> float {
+            return std::bit_cast<float>(words[view][1025]);
+        }
+    };
+
+    void SetUp() override {
+        ForwardIndirectLighting::SetUp();
+        if (HasFatalFailure() || IsSkipped())
+            return;
+        ASSERT_TRUE(Prepare(255, false, {}, 0).IsOk());
+        scene_->world.ForEachEntityWith<duct::scene::EnvironmentComponent>(
+            [&](duct::ecs::EntityHandle, auto& value) { exposure_ = &value; });
+        ASSERT_NE(exposure_, nullptr);
+        exposure_->exposureMode = duct::scene::ExposureMode::Auto;
+        scene_->world.ForEachEntityWith<duct::scene::MeshRenderer>(
+            [](duct::ecs::EntityHandle, auto& mesh) { mesh.visible = false; });
+    }
+
+    auto SetGray(float value, duct::scene::EnvironmentComponent& environment)
+        -> duct::Result<void> {
+        using namespace duct;
+        resource::EnvironmentResourceDesc desc;
+        desc.envCubemapSize = desc.irradianceSize = desc.prefilterSize = 1;
+        desc.envCubemapMipLevels = desc.prefilterMipLevels = 1;
+        const auto gray = math::FloatToHalfBits(value);
+        for (int face = 0; face < 6; ++face) {
+            for (const std::uint16_t word : {gray, gray, gray, std::uint16_t{0x3c00}}) {
+                desc.envCubemapPixels.push_back(static_cast<std::byte>(word));
+                desc.envCubemapPixels.push_back(static_cast<std::byte>(word >> 8));
+            }
+        }
+        desc.prefilterPixels.resize(48);
+        desc.irradiancePixels.resize(48);
+        DUCT_TRY_ASSIGN(auto cpu, resource::CreateEnvironmentResource(std::move(desc)));
+        const AssetId id{0xe005, ++environmentCount_};
+        const auto path = "/auto_exposure/gray_" + std::to_string(environmentCount_);
+        DUCT_TRY(scene_->assets.RegisterAsset(
+            id, path, resource::Traits<resource::EnvironmentResource>::GetTypeHash()));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto registered,
+                        scene_->resources.RegisterLoaded(path, std::move(cpu)));
+        environment.environment = {.assetId = id};
+        return Result<void>::Ok();
+    }
+
+    auto View(duct::render::Extent2D extent = {128, 128}) -> duct::render_runtime::ViewRequest {
+        return {.outputId = {"exposure.main"},
+                .camera =
+                    duct::render_runtime::ViewExternalCamera{MakeExternalCameraView().Unwrap()},
+                .extent = extent,
+                .enableDepthNormalPrepass = true};
+    }
+
+    auto Meter(std::vector<duct::render_runtime::ViewRequest> views, float dt = 0.0F,
+               bool abort = false,
+               const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& raw = {},
+               std::string_view firstMeteredOutput = {}) -> duct::Result<MeteredFrame> {
+        using namespace duct;
+        auto& context = setup_->context;
+        auto& device = *context.device;
+        auto& runtime = *scene_->runtime;
+        std::vector<render::OutputId> outputs;
+        for (const auto& view : views)
+            outputs.push_back(view.outputId);
+        if (!firstMeteredOutput.empty())
+            outputs.front().value = firstMeteredOutput;
+        const auto totalBytes = postprocess::kExposureBufferBytes * outputs.size();
+        DUCT_TRY_ASSIGN(auto staging,
+                        device.CreateBuffer({.size = totalBytes,
+                                             .usage = rhi::BufferUsage::TransferDst,
+                                             .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                                             .debugName = "auto_exposure_readback"}));
+        MeteredFrame result;
+        result.words.resize(outputs.size());
+        std::vector<bool> copied(outputs.size());
+        const auto read = [&](frame_graph::Graph& graph) -> Result<void> {
+            auto& builder = graph.GetBuilder();
+            if (raw)
+                DUCT_TRY(raw(graph));
+            for (const auto& pass : builder.GetDeclarations())
+                result.reductions += pass.name.starts_with("exposure_reduce/");
+            if (abort)
+                return Result<void>::Err(ErrorCode::OperationCancelled, "Discard exposure frame",
+                                         ErrorSubsystem::Rendering);
+            const auto destination = builder.ImportBuffer(
+                "exposure readback", staging,
+                {.sizeBytes = totalBytes,
+                 .usage = rhi::BufferUsage::TransferDst,
+                 .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                 .initialState = rhi::ResourceState::CopyDst,
+                 .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+                 .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
+            for (std::size_t i = 0; i < outputs.size(); ++i) {
+                const auto& declarations = builder.GetResourceDeclarations();
+                const auto record =
+                    std::ranges::find(declarations, "exposure/" + outputs[i].value,
+                                      &frame_graph::Builder::ResourceDeclaration::name);
+                if (record == declarations.end())
+                    continue;
+                copied[i] = true;
+                const auto source = record->handle;
+                DUCT_TRY(builder.BeginPass(
+                    "read exposure/" + outputs[i].value, frame_graph::PassType::Copy,
+                    [source, destination, i](frame_graph::ExecuteContext& execute) -> Result<void> {
+                        DUCT_TRY_ASSIGN(
+                            auto buffer,
+                            execute.ResolveBuffer(source, frame_graph::FrameAccessIntent::Read));
+                        DUCT_TRY_ASSIGN(auto readback,
+                                        execute.ResolveBuffer(
+                                            destination, frame_graph::FrameAccessIntent::Write));
+                        return execute.commandList.CopyBufferRegion(
+                            buffer, 0, readback, i * postprocess::kExposureBufferBytes,
+                            postprocess::kExposureBufferBytes);
+                    },
+                    {.hasSideEffects = true}));
+                DUCT_TRY(builder.Read(source, rhi::ResourceState::CopySrc,
+                                      frame_graph::FrameAccessStage::Transfer,
+                                      frame_graph::FrameQueueIntent::Graphics));
+                DUCT_TRY(builder.Write(destination, rhi::ResourceState::CopyDst,
+                                       frame_graph::FrameAccessStage::Transfer,
+                                       frame_graph::FrameQueueIntent::Graphics));
+            }
+            return Result<void>::Ok();
+        };
+        auto frame =
+            RenderAndReadViewport(*context.platform, device, context.primaryPresentationTarget,
+                                  runtime, *scene_->lifecycle, MakeExternalCameraView().Unwrap(),
+                                  {}, std::move(views), nullptr, {}, nullptr, {}, read, dt);
+        auto captured = [&]() -> Result<MeteredFrame> {
+            DUCT_TRY_ASSIGN(result.display, std::move(frame));
+            for (std::size_t i = 0; i < outputs.size(); ++i) {
+                if (copied[i])
+                    DUCT_TRY(device.ReadBuffer(staging, i * postprocess::kExposureBufferBytes,
+                                               std::as_writable_bytes(std::span{result.words[i]})));
+            }
+            return Result<MeteredFrame>::Ok(std::move(result));
+        }();
+        device.DestroyBuffer(staging);
+        return captured;
+    }
+
+    auto Raw(std::span<const std::uint16_t> pixels, duct::render::Extent2D extent,
+             std::span<const std::uint32_t> seed = {}, std::uint32_t low = 500,
+             std::uint32_t high = 9000) -> duct::Result<MeteredFrame> {
+        using namespace duct;
+        auto& gpu = *setup_->context.gpuRuntime;
+        auto& device = gpu.GetDevice();
+        postprocess::ExposurePasses passes;
+        rhi::TextureHandle source{};
+        rhi::BufferHandle buffer{};
+        rhi::BindGroupHandle storage{}, histogram{};
+        constexpr auto usage = postprocess::kExposureBufferUsage | rhi::BufferUsage::TransferDst;
+        constexpr auto textureUsage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
+        auto result = [&]() -> Result<MeteredFrame> {
+            DUCT_TRY_ASSIGN(auto shaders,
+                            shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT));
+            DUCT_TRY(passes.Prepare(gpu, shaders));
+            DUCT_TRY_ASSIGN(buffer, gpu.CreateBuffer({.size = postprocess::kExposureBufferBytes,
+                                                      .usage = usage}));
+            DUCT_TRY_ASSIGN(storage, passes.Allocate(gpu, false));
+            DUCT_TRY(passes.Bind(gpu, storage, buffer));
+            if (seed.empty()) {
+                DUCT_TRY_ASSIGN(source,
+                                gpu.CreateTexture({.width = extent.width,
+                                                   .height = extent.height,
+                                                   .format = rhi::Format::R16G16B16A16_SFloat,
+                                                   .usage = textureUsage}));
+                DUCT_TRY_ASSIGN(auto uploaded,
+                                gpu.UploadTexture2D({.dst = source,
+                                                     .width = extent.width,
+                                                     .height = extent.height,
+                                                     .format = rhi::Format::R16G16B16A16_SFloat,
+                                                     .data = std::as_bytes(pixels)}));
+                DUCT_TRY(gpu.ConsumeUpload(uploaded));
+                DUCT_TRY_ASSIGN(histogram, passes.Allocate(gpu, true));
+                DUCT_TRY(passes.Bind(gpu, histogram, buffer, source));
+            } else {
+                DUCT_TRY_ASSIGN(auto uploaded,
+                                gpu.UploadBuffer({.dst = buffer, .data = std::as_bytes(seed)}));
+                DUCT_TRY(gpu.ConsumeUpload(uploaded));
+            }
+            exposure_->exposureMode = scene::ExposureMode::Manual;
+            return Meter({View()}, 0.0F, false, [&](frame_graph::Graph& rawGraph) -> Result<void> {
+                auto& builder = rawGraph.GetBuilder();
+                const auto history = builder.ImportBuffer(
+                    "exposure/exposure.main", buffer,
+                    {.sizeBytes = postprocess::kExposureBufferBytes,
+                     .usage = usage,
+                     .initialState = rhi::ResourceState::Common,
+                     .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+                     .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
+                const postprocess::ExposureReduction params{-16, 24, 0, 0, 3, 1, low, high};
+                if (!seed.empty())
+                    return passes.AppendReduce(builder, "raw", history, storage, params);
+                const auto image = builder.ImportTexture(
+                    "meter input", source,
+                    {.width = extent.width,
+                     .height = extent.height,
+                     .usage = textureUsage,
+                     .format = rhi::Format::R16G16B16A16_SFloat,
+                     .initialState = rhi::ResourceState::ShaderRead,
+                     .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+                     .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+                     .outputKind = frame_graph::FrameOutputKind::Offscreen,
+                     .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame});
+                return passes.Append(builder, "raw", image, history, extent, storage, histogram,
+                                     false, true, params);
+            });
+        }();
+        DUCT_TRY_ASSIGN(auto token, device.IssueCompletedRetirementToken(
+                                        rhi::GpuQueueClass::Graphics, "exposure raw fixture"));
+        for (auto group : {histogram, storage})
+            if (group.IsValid())
+                DUCT_TRY(gpu.RetireBindGroup(group, token));
+        if (source.IsValid())
+            DUCT_TRY(gpu.RetireTexture(source, token));
+        if (buffer.IsValid())
+            DUCT_TRY(gpu.RetireBuffer(buffer, token));
+        DUCT_TRY(passes.Destroy(gpu, token));
+        gpu.CollectRetired();
+        return result;
+    }
+
+    duct::scene::EnvironmentComponent* exposure_ = nullptr;
+    std::uint64_t environmentCount_ = 0;
+};
+
+TEST_F(ForwardAutoExposure, ConstantGrayUsesActualHalfFloatAndSameFrameTonemap) {
+    using namespace duct;
+    for (float gray : {0.125F, 0.73F, 8.0F}) {
+        SCOPED_TRACE(gray);
+        ASSERT_TRUE(SetGray(gray, *exposure_).IsOk());
+        auto view = View();
+        view.exposureContext.cameraCut = true;
+        auto frame = Meter({view});
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        const float stored = math::HalfBitsToFloat(math::FloatToHalfBits(gray));
+        const float measured = frame.Unwrap().Exposure();
+        EXPECT_NEAR(stored * measured, .18F, 2e-6F);
+        EXPECT_EQ(frame.Unwrap().words[0][1026], 1U);
+        EXPECT_NEAR(ReadPixel(frame.Unwrap().display, 32, 32).r, .266899F * 255, 1);
+        std::cout << "constant gray " << stored << ", multiplier " << measured << ", error "
+                  << std::abs(stored * measured - .18F) << '\n';
+    }
+}
+
+TEST_F(ForwardAutoExposure, HalfLivesClampDeltaAndPreserveAnAbortedCut) {
+    using namespace duct;
+    constexpr float dark = .125F, bright = 2.0F;
+    const float base = std::log2(dark / .18F);
+    auto view = View();
+    ASSERT_TRUE(SetGray(dark, *exposure_).IsOk());
+    auto initial = Meter({view});
+    ASSERT_TRUE(initial.IsOk()) << FormatError(initial.GetError());
+    EXPECT_NEAR(initial.Unwrap().EV(), base, 1e-5F);
+    ASSERT_TRUE(SetGray(bright, *exposure_).IsOk());
+    for (int i = 1; i <= 10; ++i) {
+        // Ordinary movement is not a cut: only the view matrix changes.
+        std::get<render_runtime::ViewExternalCamera>(view.camera).view.cameraPosition.x += .01F;
+        auto frame = Meter({view}, .1F);
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        if (i == 10) {
+            EXPECT_NEAR(frame.Unwrap().EV() - base, 3.5F, 1e-4F);
+            std::cout << "bright adaptation " << frame.Unwrap().EV() - base << " EV\n";
+        }
+    }
+    view.exposureContext.cameraCut = true;
+    const auto discarded = Meter({view}, 0.0F, true);
+    ASSERT_TRUE(discarded.IsErr());
+    EXPECT_EQ(discarded.GetError().Code(), ErrorCode::OperationCancelled);
+    view.exposureContext.cameraCut = false;
+    auto cut = Meter({view});
+    ASSERT_TRUE(cut.IsOk()) << FormatError(cut.GetError());
+    EXPECT_NEAR(cut.Unwrap().EV() - base, 4.0F, 1e-5F);
+    ASSERT_TRUE(SetGray(dark, *exposure_).IsOk());
+    for (int i = 1; i <= 10; ++i) {
+        auto frame = Meter({view}, .1F);
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        if (i == 10) {
+            EXPECT_NEAR(frame.Unwrap().EV() - base, 2.0F, 1e-4F);
+            std::cout << "dark adaptation " << frame.Unwrap().EV() - base << " EV\n";
+        }
+    }
+    const auto afterReset = [&](float dt) -> Result<MeteredFrame> {
+        view.exposureContext.cameraCut = true;
+        DUCT_TRY(SetGray(dark, *exposure_));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto reset, Meter({view}));
+        view.exposureContext.cameraCut = false;
+        DUCT_TRY(SetGray(bright, *exposure_));
+        return Meter({view}, dt);
+    };
+    const auto slow = afterReset(3.0F);
+    const auto normal = afterReset(.1F);
+    ASSERT_TRUE(slow.IsOk()) << FormatError(slow.GetError());
+    ASSERT_TRUE(normal.IsOk()) << FormatError(normal.GetError());
+    EXPECT_EQ(slow.Unwrap().words[0][1024], normal.Unwrap().words[0][1024]);
+}
+
+TEST_F(ForwardAutoExposure, WeightedHighlightsAndFractionalBucketClipping) {
+    using namespace duct;
+    constexpr render::Extent2D size{20, 20};
+    const auto background = math::FloatToHalfBits(.5F);
+    const auto hot = math::FloatToHalfBits(8192.0F);
+    constexpr std::uint16_t alpha = 0x3c00;
+    std::vector<std::uint16_t> pixels(size.width * size.height * 4);
+    for (const int start : {-1, 0, 9}) {
+        for (std::uint32_t x = 0; x < size.width; ++x) {
+            for (std::uint32_t y = 0; y < size.height; ++y) {
+                const auto pixel = std::size_t{y * size.width + x} * 4;
+                const bool highlight =
+                    start == 0 ? y == 0 : start == 9 && x >= 8 && x < 12 && y >= 8 && y < 13;
+                const auto gray = highlight ? hot : background;
+                std::ranges::copy(std::array{gray, gray, gray, alpha}, pixels.begin() + pixel);
+            }
+        }
+        auto frame = Raw(pixels, size);
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        const float multiplier = frame.Unwrap().Exposure();
+        EXPECT_NEAR(multiplier, .36F, 2e-6F);
+        std::cout << "highlight placement " << start << ", multiplier " << multiplier << '\n';
+    }
+    std::array<std::uint32_t, 1027> seed{};
+    for (const auto row :
+         std::array{std::array{92U, 20U, 0x3e000000U}, std::array{106U, 60U, 0x3f000000U},
+                    std::array{120U, 20U, 0x40000000U}}) {
+        seed[row[0]] = row[1];
+        seed[512 + row[0]] = seed[768 + row[0]] = row[2];
+    }
+    auto clipped = Raw({}, {}, seed, 1000, 8500);
+    ASSERT_TRUE(clipped.IsOk()) << FormatError(clipped.GetError());
+    const float mean = clipped.Unwrap().EV() + std::log2(.18F);
+    constexpr float expected = (-3.0F * 10 - 1.0F * 60 + 1.0F * 5) / 75;
+    EXPECT_NEAR(mean, expected, 1e-5F);
+    std::cout << "partial buckets log2 mean " << mean << ", error " << std::abs(mean - expected)
+              << '\n';
+}
+
+TEST_F(ForwardAutoExposure, NaNAndInfinityAreNeverMetered) {
+    using namespace duct;
+    constexpr std::uint16_t nan = 0x7e00, inf = 0x7c00, negativeInf = 0xfc00;
+    const std::array<std::uint16_t, 16> rgbs{nan,    0x4000, 0x4000, 0,      0x4000,      inf,
+                                             0x4000, 0,      0x4000, 0x4000, negativeInf, 0,
+                                             0,      0,      0,      inf};
+    auto frame = Raw(rgbs, {4, 1});
+    ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    EXPECT_EQ(frame.Unwrap().words[0][1026], 0U);
+    EXPECT_EQ(frame.Unwrap().EV(), 0.0F);
+    EXPECT_EQ(frame.Unwrap().Exposure(), 1.0F);
+}
+
+TEST_F(ForwardAutoExposure, BlackPreservesHistoryAndFourKHasExactIntegerBuckets) {
+    using namespace duct;
+    ASSERT_TRUE(SetGray(0.0F, *exposure_).IsOk());
+    const auto view = View();
+    auto black = Meter({view});
+    ASSERT_TRUE(black.IsOk()) << FormatError(black.GetError());
+    EXPECT_EQ(black.Unwrap().Exposure(), 1.0F);
+    EXPECT_EQ(black.Unwrap().words[0][1026], 0U);
+    ASSERT_TRUE(SetGray(.75F, *exposure_).IsOk());
+    const auto fourK = View({3840, 2160});
+    std::uint32_t expectedWeight = 0;
+    for (int y = 0; y < 2160; ++y) {
+        const double py = (2 * y + 1) / 2160.0 - 1;
+        for (int x = 0; x < 3840; ++x) {
+            const double px = (2 * x + 1) / 3840.0 - 1;
+            const double t = (std::max)(0.0, 1.0 - (px * px + py * py));
+            expectedWeight += 4U + static_cast<std::uint32_t>(std::lround(4 * t * t * (3 - 2 * t)));
+        }
+    }
+    constexpr std::uint32_t bucket = 110, moment = 52;
+    std::uint32_t ev = 0;
+    for (int i = 0; i < 2; ++i) {
+        auto hdr = Meter({fourK});
+        ASSERT_TRUE(hdr.IsOk()) << FormatError(hdr.GetError());
+        const auto& words = hdr.Unwrap().words[0];
+        EXPECT_EQ(words[bucket], expectedWeight);
+        EXPECT_EQ(words[256 + bucket], expectedWeight * moment);
+        EXPECT_EQ(words[1026], 1U);
+        EXPECT_NEAR(hdr.Unwrap().Exposure() * .75F, .18F, 2e-6F);
+        ev = words[1024];
+        std::cout << "4K H=" << words[bucket] << ", M=" << words[256 + bucket] << '\n';
+    }
+    ASSERT_TRUE(SetGray(0.0F, *exposure_).IsOk());
+    auto retained = Meter({view});
+    ASSERT_TRUE(retained.IsOk()) << FormatError(retained.GetError());
+    EXPECT_EQ(retained.Unwrap().words[0][1024], ev);
+    EXPECT_EQ(retained.Unwrap().words[0][1026], 1U);
+}
+
+TEST_F(ForwardAutoExposure, ViewsAndPlayWorldAreIndependentAndProbePreviewFreezesExposure) {
+    using namespace duct;
+    ASSERT_TRUE(SetGray(.125F, *exposure_).IsOk());
+    ecs::World playWorld;
+    scene::World playScene(playWorld);
+    scene::ComputeWorldTransforms playTransforms(playWorld);
+    camera::CameraSystem cameraSystem(playWorld);
+    ASSERT_TRUE(scene_->scene.InitializeSnapshotCodecs().IsOk());
+    ASSERT_TRUE(scene_->scene.CloneTo(playScene).IsOk());
+    scene::EnvironmentComponent* playEnvironment = nullptr;
+    playWorld.ForEachEntityWith<scene::EnvironmentComponent>(
+        [&](ecs::EntityHandle, auto& value) { playEnvironment = &value; });
+    ASSERT_NE(playEnvironment, nullptr);
+    ASSERT_TRUE(SetGray(8.0F, *playEnvironment).IsOk());
+    const auto firstCamera = playScene.CreateEntity().Unwrap();
+    const auto secondCamera = playScene.CreateEntity().Unwrap();
+    ASSERT_TRUE(playWorld
+                    .AddComponent<camera::CameraComponent>(firstCamera,
+                                                           camera::CameraComponent{.priority = 1})
+                    .IsOk());
+    auto other = playWorld.AddComponent<camera::CameraComponent>(secondCamera);
+    ASSERT_TRUE(other.IsOk());
+    auto attached = scene_->runtime->AttachWorld({.world = &playWorld,
+                                                  .sceneWorld = &playScene,
+                                                  .computeWorldTransforms = &playTransforms,
+                                                  .cameraSystem = &cameraSystem});
+    ASSERT_TRUE(attached.IsOk()) << FormatError(attached.GetError());
+    const auto world = render_runtime::ViewAttachedWorld{attached.Unwrap()};
+    auto main = View();
+    auto play = main;
+    play.outputId = {"exposure.play"};
+    play.world = world;
+    const auto id = playScene.GetSceneId(playScene.CreateEntity().Unwrap()).value();
+    auto preview = main;
+    preview.irradianceProbePreview = id;
+    auto noHistory = Meter({preview});
+    EXPECT_TRUE(noHistory.IsOk()) << FormatError(noHistory.GetError());
+    if (noHistory.IsOk()) {
+        EXPECT_EQ(noHistory.Unwrap().words[0][1025], 0U); // No buffer imported.
+        EXPECT_EQ(noHistory.Unwrap().reductions, 0U);
+        EXPECT_NEAR(ReadPixel(noHistory.Unwrap().display, 32, 32).r, AcesByte(.125F), 1);
+    }
+    auto both = Meter({main, play});
+    auto reversed = Meter({play, main});
+    EXPECT_TRUE(both.IsOk()) << FormatError(both.GetError());
+    EXPECT_TRUE(reversed.IsOk()) << FormatError(reversed.GetError());
+    if (both.IsOk() && reversed.IsOk()) {
+        EXPECT_NEAR(both.Unwrap().Exposure(0), 1.44F, 2e-6F);
+        EXPECT_NEAR(both.Unwrap().Exposure(1), .0225F, 2e-6F);
+        EXPECT_EQ(both.Unwrap().words[0][1025], reversed.Unwrap().words[1][1025]);
+        EXPECT_EQ(both.Unwrap().words[1][1025], reversed.Unwrap().words[0][1025]);
+        EXPECT_NEAR(ReadPixel(reversed.Unwrap().display, 32, 32).r, .266899F * 255, 1);
+        std::cout << "view multipliers " << both.Unwrap().Exposure(0) << " and "
+                  << both.Unwrap().Exposure(1) << '\n';
+    }
+
+    auto check = [&](auto view, float expected, std::size_t reductions, float dt = 0.0F) {
+        auto frame = Meter({view}, dt);
+        EXPECT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        if (frame.IsOk()) {
+            EXPECT_NEAR(frame.Unwrap().Exposure(), expected, 2e-6F);
+            EXPECT_EQ(frame.Unwrap().reductions, reductions);
+        }
+    };
+    const auto buffers = [&] {
+        auto& gpu = *setup_->context.gpuRuntime;
+        gpu.CollectRetired();
+        return std::ranges::count(gpu.CaptureLeakReport().poolAllocations, "exposure_history",
+                                  &gpu_runtime::LiveRecord::debugName);
+    };
+    EXPECT_EQ(buffers(), 2);
+    check(main, 1.44F, 1U); // Close the second output; the surviving history is unchanged.
+    EXPECT_EQ(buffers(), 1);
+    main.irradianceProbePreview = id;
+    EXPECT_TRUE(SetGray(.5F, *exposure_).IsOk());
+    check(main, 1.44F, 0U, .1F); // History is read but no metering passes are recorded.
+    main.world = world;
+    auto pendingReset = Meter({main});
+    EXPECT_TRUE(pendingReset.IsOk()) << FormatError(pendingReset.GetError());
+    if (pendingReset.IsOk()) {
+        EXPECT_EQ(pendingReset.Unwrap().reductions, 0U);
+        EXPECT_EQ(pendingReset.Unwrap().words[0][1026], 0U); // No buffer imported.
+        EXPECT_NEAR(ReadPixel(pendingReset.Unwrap().display, 32, 32).r, AcesByte(8.0F), 1);
+    }
+    main.irradianceProbePreview = {};
+    check(main, .0225F, 1U); // Pending reset is consumed only when this view meters.
+    main.camera = render_runtime::ViewEcsCamera{};
+    check(main, .0225F, 1U);
+    EXPECT_TRUE(SetGray(.25F, *playEnvironment).IsOk());
+    check(main, .0225F, 1U); // Same ECS camera with dt == 0 retains exposure.
+    other.Unwrap().get().priority = 2;
+    check(main, .72F, 1U); // The active ECS entity changed, not the camera pose.
+    main.world = render_runtime::ViewMainWorld{};
+    main.camera = View().camera;
+    check(main, .36F, 1U);
+    main.indirectLightingView = render::IndirectLightingView::AOOnly;
+    exposure_->compensationEV = -8.0F;
+    auto aoLow = Meter({main});
+    exposure_->compensationEV = 8.0F;
+    auto aoHigh = Meter({main});
+    EXPECT_TRUE(aoLow.IsOk()) << FormatError(aoLow.GetError());
+    EXPECT_TRUE(aoHigh.IsOk()) << FormatError(aoHigh.GetError());
+    if (aoLow.IsOk() && aoHigh.IsOk()) {
+        EXPECT_EQ(aoLow.Unwrap().reductions, 0U);
+        EXPECT_EQ(aoHigh.Unwrap().reductions, 0U);
+        EXPECT_EQ(aoLow.Unwrap().display.pixels, aoHigh.Unwrap().display.pixels);
+    }
+    EXPECT_TRUE(scene_->runtime->DetachWorld(attached.Unwrap()).IsOk());
+}
+
+TEST_F(ForwardAutoExposure, RecreatingTonemapFormatPreservesCommittedExposure) {
+    using namespace duct;
+    auto& gpu = *setup_->context.gpuRuntime;
+    auto& device = gpu.GetDevice();
+    const auto& shaders = *scene_->shaderLibrary;
+    const auto findShader = [&](shader::Stage stage) {
+        return shaders.FindVariantStage(
+            {.shader = {"postprocess.tonemap"}, .variant = "default", .entryPoint = {"main"}},
+            stage, device.GetBackend());
+    };
+    auto vertex = findShader(shader::Stage::Vertex);
+    auto fragment = findShader(shader::Stage::Fragment);
+    ASSERT_TRUE(vertex.IsOk());
+    ASSERT_TRUE(fragment.IsOk());
+    postprocess::PostChain chain;
+    ASSERT_TRUE(
+        chain
+            .Configure({.gpuRuntime = &gpu,
+                        .tonemapVertexShader = {.format = vertex.Unwrap().bytecode.format,
+                                                .bytecode = vertex.Unwrap().bytecode.bytes},
+                        .tonemapFragmentShader = {.format = fragment.Unwrap().bytecode.format,
+                                                  .bytecode = fragment.Unwrap().bytecode.bytes},
+                        .shaders = &shaders})
+            .IsOk());
+    exposure_->exposureMode = scene::ExposureMode::Manual;
+    rhi::TextureHandle source{};
+    std::array<rhi::TextureHandle, 2> outputs{};
+    constexpr auto hdrFormat = rhi::Format::R16G16B16A16_SFloat;
+    constexpr auto sourceUsage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
+    constexpr auto outputUsage = rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled |
+                                 rhi::TextureUsage::TransferDst;
+    const auto result = [&]() -> Result<void> {
+        DUCT_TRY_ASSIGN(source,
+                        gpu.CreateTexture(
+                            {.width = 1, .height = 1, .format = hdrFormat, .usage = sourceUsage}));
+        constexpr std::array formats{rhi::Format::R8G8B8A8_UNorm, rhi::Format::B8G8R8A8_UNorm};
+        for (std::size_t i = 0; i < formats.size(); ++i) {
+            const auto format = formats[i];
+            DUCT_TRY_ASSIGN(outputs[i],
+                            gpu.CreateTexture(
+                                {.width = 1, .height = 1, .format = format, .usage = outputUsage}));
+            const std::array<std::byte, 4> initialDisplay{};
+            DUCT_TRY_ASSIGN(auto outputUpload, gpu.UploadTexture2D({.dst = outputs[i],
+                                                                    .width = 1,
+                                                                    .height = 1,
+                                                                    .format = format,
+                                                                    .data = initialDisplay}));
+            DUCT_TRY(gpu.ConsumeUpload(outputUpload));
+            const auto gray = math::FloatToHalfBits(i == 0 ? .125F : 8.0F);
+            const std::array pixels{gray, gray, gray, std::uint16_t{0x3c00}};
+            DUCT_TRY_ASSIGN(auto ticket,
+                            gpu.UploadTexture2D({.dst = source,
+                                                 .width = 1,
+                                                 .height = 1,
+                                                 .format = hdrFormat,
+                                                 .data = std::as_bytes(std::span{pixels})}));
+            DUCT_TRY(gpu.ConsumeUpload(ticket));
+            DUCT_TRY(chain.Prepare(format));
+            const auto output = View().outputId;
+            const render::OutputId key{"exposure.format"};
+            auto frame = Meter(
+                {View()}, 0.0F, false,
+                [&](frame_graph::Graph& graph) -> Result<void> {
+                    using namespace frame_graph;
+                    auto& builder = graph.GetBuilder();
+                    auto identity =
+                        scene_->runtime->GetPublishedSceneColor(output)->texture.identity;
+                    identity.outputId = key;
+                    const auto input = builder.ImportTexture(
+                        "format test HDR", source,
+                        {.width = 1,
+                         .height = 1,
+                         .usage = sourceUsage,
+                         .format = hdrFormat,
+                         .initialState = rhi::ResourceState::ShaderRead,
+                         .importedOwnership = ImportedResourceOwnership::ExternalOwner,
+                         .lifetime = FrameResourceLifetime::ImportedPersistent,
+                         .outputKind = FrameOutputKind::Offscreen,
+                         .outputPolicy = FrameOutputPolicy::SameFrame});
+                    const auto display = builder.ImportTexture(
+                        "format test display", outputs[i],
+                        {.width = 1,
+                         .height = 1,
+                         .usage = outputUsage,
+                         .format = format,
+                         .initialState = rhi::ResourceState::ShaderRead,
+                         .importedOwnership = ImportedResourceOwnership::ExternalOwner,
+                         .lifetime = FrameResourceLifetime::ImportedPersistent,
+                         .outputKind = FrameOutputKind::Offscreen,
+                         .outputPolicy = FrameOutputPolicy::SameFrame});
+                    const render::ColorGraphBinding hdr{.texture = {.identity = identity,
+                                                                    .scope = builder.GetScope(),
+                                                                    .resource = input,
+                                                                    .extent = {1, 1},
+                                                                    .format = hdrFormat}};
+                    const render::ColorGraphBinding ldr{.texture = {.identity = identity,
+                                                                    .scope = builder.GetScope(),
+                                                                    .resource = display,
+                                                                    .extent = {1, 1},
+                                                                    .format = format},
+                                                        .colorDomain =
+                                                            render::ColorDomain::DisplayAcesUnorm};
+                    DUCT_TRY_ASSIGN(auto buffer, chain.AppendExposure(graph, hdr, {}, {}, false,
+                                                                      {-16.0F, 24.0F, 0.0F, 0.0F,
+                                                                       3.0F, 1.0F, 500, 9000}));
+                    DUCT_TRY_ASSIGN([[maybe_unused]] auto image,
+                                    chain.Build(graph, hdr, ldr, true, 1.0F, 0, buffer));
+                    return chain.BindSceneColor(key, source);
+                },
+                key.value);
+            chain.EndFrame(frame.IsOk(), {.progress = device.GetLastSubmittedGpuProgress()});
+            DUCT_TRY_ASSIGN(auto measured, std::move(frame));
+            EXPECT_NEAR(measured.Exposure(), 1.44F, 2e-6F)
+                << "dt=0 must keep the previous exposure after the display PSO changes format";
+            std::cout << "display format " << i << ", multiplier " << measured.Exposure() << '\n';
+        }
+        return Result<void>::Ok();
+    }();
+    chain.DestroyResourcesOrFatal();
+    auto completed = device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                          "format exposure regression");
+    ASSERT_TRUE(completed.IsOk());
+    if (source.IsValid())
+        EXPECT_TRUE(gpu.RetireTexture(source, completed.Unwrap()).IsOk());
+    for (auto output : outputs)
+        if (output.IsValid())
+            EXPECT_TRUE(gpu.RetireTexture(output, completed.Unwrap()).IsOk());
+    gpu.CollectRetired();
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+}
 
 class ForwardClusteredLights : public ForwardIndirectLighting {
   protected:
@@ -2423,6 +4558,63 @@ class ForwardClusteredLights : public ForwardIndirectLighting {
                (std::max)(d * d, 0.0001);
     }
 };
+
+TEST_F(ForwardClusteredLights, GrazingNormalMapKeepsDirectionalAndPointLight) {
+    using namespace duct;
+    using resource::TextureResource;
+    scene_ = std::make_unique<duct::tests::rendering::ForwardGpuScene>();
+    auto& scene = *scene_;
+    const AssetId meshId{0x8105, 0}, materialId{0x8106, 0}, normalId{0x8107, 0};
+    RegisterMesh(scene.resources, scene.assets, meshId, "/grazing/quad",
+                 MakeQuadMesh(-.75F, .75F, -.75F, .75F));
+    // At the center, Ng = +Z and V = +Z; this texture tilts N past the view toward +X.
+    auto normal = scene.resources.RegisterLoaded<TextureResource>(
+        "/grazing/normal",
+        TextureResource(1, 1, resource::TextureFormat::R8G8B8A8_UNorm,
+                        {std::byte{250}, std::byte{128}, std::byte{108}, std::byte{255}}));
+    ASSERT_TRUE(normal.IsOk()) << FormatError(normal.GetError());
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(normalId, "/grazing/normal",
+                                   resource::Traits<TextureResource>::GetTypeHash())
+                    .IsOk());
+    resource::MaterialTextureSlots slots;
+    slots.normalMap.texture.assetId = normalId;
+    auto material = scene.resources.RegisterLoaded<MaterialResource>(
+        "/grazing/material", MaterialResource({1, 1, 1, 1}, 0, 1, 1, {}, slots));
+    ASSERT_TRUE(material.IsOk()) << FormatError(material.GetError());
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(materialId, "/grazing/material",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    AddRenderable(scene.scene, scene.world, meshId, materialId, 0);
+    const auto sun = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene
+                    .SetTransform(
+                        sun, {.rotation = math::TryFromToRotation({0, 0, -1}, {1, 0, 0}).Unwrap()})
+                    .IsOk());
+    ASSERT_TRUE(
+        scene.world
+            .AddComponent<scene::DirectionalLight>(
+                sun,
+                scene::DirectionalLight{.color = {1, 0, 0}, .intensity = 2, .ambientStrength = 0})
+            .IsOk());
+    const auto point = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(point, {.position = {1, 0, .25F}}).IsOk());
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::PointLight>(
+                        point, scene::PointLight{.color = {0, 1, 0}, .intensity = 2, .range = 2})
+                    .IsOk());
+    render_runtime::CreateOptions options;
+    options.output = render_runtime::ViewportOutput::ViewportTexture;
+    options.environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+    auto started = scene.Start(setup_->context, DUCT_SHADER_DIR, options, kRenderOwner);
+    ASSERT_TRUE(started.IsOk()) << FormatError(started.GetError());
+    auto capture = CaptureLinear(1);
+    ASSERT_TRUE(capture.IsOk()) << FormatError(capture.GetError());
+    EXPECT_GT(Sample(capture.Unwrap(), 64, 48, 0), .1F); // Directional only.
+    EXPECT_GT(Sample(capture.Unwrap(), 64, 48, 1), .1F); // Clustered point only.
+    EXPECT_FLOAT_EQ(Sample(capture.Unwrap(), 64, 48, 2), 0.F);
+}
 
 TEST_F(ForwardClusteredLights, AuthoredRectangleKeepsTheNearestEdgeAndUsesOneSidedEmission) {
     using namespace duct;
@@ -2680,6 +4872,130 @@ TEST_F(ForwardIndirectLighting, AoOnlyShowsLinearMaterialFactorWithoutLightingOr
     EXPECT_NEAR(pixel.r, 64, 1);
     EXPECT_EQ(pixel.r, pixel.g);
     EXPECT_EQ(pixel.r, pixel.b);
+}
+
+TEST_F(ForwardIndirectLighting, InvalidAmbientOcclusionRejectsMainViewsButNotProbeCapture) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(153, false, {}, 0).IsOk());
+    scene_->world.ForEachEntityWith<scene::EnvironmentComponent>(
+        [](ecs::EntityHandle, scene::EnvironmentComponent& environment) {
+            environment.aoRadius = 0.0F;
+        });
+    const auto rejected = Capture(render::IndirectLightingView::Normal);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(rejected.GetError().Message().find("Ambient Occlusion Radius"),
+              std::string_view::npos);
+
+    auto& ctx = setup_->context;
+    const auto camera = MakeExternalCameraView().Unwrap();
+    for (const bool reflection : {false, true}) {
+        SCOPED_TRACE(reflection);
+        const auto captured =
+            RenderAndReadViewport(*ctx.platform, *ctx.device, ctx.primaryPresentationTarget,
+                                  *scene_->runtime, *scene_->lifecycle, camera, {},
+                                  {{.outputId = {"forward.ao.capture"},
+                                    .camera = render_runtime::ViewExternalCamera{camera},
+                                    .extent = {kCaptureWidth, kCaptureHeight},
+                                    .captureReflectionRadiance = reflection,
+                                    .captureIrradiance = !reflection,
+                                    .enableDepthNormalPrepass = true}});
+        EXPECT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
+    }
+}
+
+TEST_F(ForwardIndirectLighting, SceneExposureAppliesEVAndCompensationBeforeTonemap) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, false, {.125F, .125F, .125F}, 0).IsOk());
+    scene::EnvironmentComponent* exposure = nullptr;
+    scene_->world.ForEachEntityWith<scene::EnvironmentComponent>(
+        [&](ecs::EntityHandle, scene::EnvironmentComponent& value) { exposure = &value; });
+    ASSERT_NE(exposure, nullptr);
+    for (const auto& setting : std::array{std::array{0.F, 0.F, 1.F}, std::array{2.F, 0.F, .25F},
+                                          std::array{-2.F, 0.F, 4.F}, std::array{2.F, 1.F, .5F}}) {
+        SCOPED_TRACE(setting[0]);
+        SCOPED_TRACE(setting[1]);
+        exposure->manualEV = setting[0];
+        exposure->compensationEV = setting[1];
+        auto image = Capture(render::IndirectLightingView::Normal);
+        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+        EXPECT_NEAR(ReadPixel(image.Unwrap(), 64, 64).r, AcesByte(.125F * setting[2]), 1);
+    }
+    exposure->exposureMode = scene::ExposureMode::Auto;
+    exposure->minEV = 3.0F;
+    exposure->compensationEV = 1.0F;
+    auto autoImage = Capture(render::IndirectLightingView::Normal);
+    ASSERT_TRUE(autoImage.IsOk()) << FormatError(autoImage.GetError());
+    EXPECT_NEAR(ReadPixel(autoImage.Unwrap(), 64, 64).r, AcesByte(.125F * .25F), 1);
+
+    exposure->maxEV = 2.0F;
+    const auto invalid = Capture(render::IndirectLightingView::Normal);
+    ASSERT_TRUE(invalid.IsErr());
+    EXPECT_EQ(invalid.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(invalid.GetError().Message().find("Min EV"), std::string_view::npos);
+}
+
+TEST_F(ForwardIndirectLighting, SceneExposureDoesNotAffectAoOnlyOrMaterialThumbnail) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(64, true, {.25F, .25F, .25F}, 0).IsOk());
+    scene::EnvironmentComponent* exposure = nullptr;
+    scene_->world.ForEachEntityWith<scene::EnvironmentComponent>(
+        [&](ecs::EntityHandle, scene::EnvironmentComponent& value) { exposure = &value; });
+    ASSERT_NE(exposure, nullptr);
+    editor::ThumbnailPreview thumbnail;
+    ASSERT_TRUE(thumbnail.Initialize(*scene_->runtime).IsOk());
+    const AssetId mesh{0x8101, 0}, material{0x8102, 0};
+    editor::PreparedThumbnail content{.mesh = mesh, .materials = {material}};
+    content.resources.push_back(
+        {mesh, "/indirect/quad.mesh", MakeQuadMesh(-.75F, .75F, -.75F, .75F)});
+    content.resources.push_back({material, "/indirect/white.material",
+                                 MaterialResource({1, 1, 1, 1}, 0, 1, 1, {.25F, .25F, .25F}, {})});
+    auto adopted = thumbnail.Adopt(std::move(content), scene_->resources);
+    EXPECT_TRUE(adopted.IsOk()) << FormatError(adopted.GetError());
+    const auto preview = thumbnail.Request(render::FrameKind::Scene, {});
+    auto& context = setup_->context;
+    const auto camera = MakeExternalCameraView().Unwrap();
+    const auto readPreview = [&] {
+        return RenderAndReadViewport(
+            *context.platform, *context.device, context.primaryPresentationTarget, *scene_->runtime,
+            *scene_->lifecycle, camera, {},
+            {preview,
+             {.outputId = {"forward_transparency.viewport"},
+              .camera = render_runtime::ViewExternalCamera{camera},
+              .extent = {kCaptureWidth, kCaptureHeight},
+              .enableDepthNormalPrepass = true}},
+            nullptr, {}, nullptr, {}, [&](frame_graph::Graph& graph) -> Result<void> {
+                EXPECT_FALSE(preview.enableDepthNormalPrepass);
+                EXPECT_FALSE(
+                    scene_->runtime->GetPublishedSceneViewNormal(preview.outputId).has_value());
+                EXPECT_TRUE(std::ranges::none_of(
+                    graph.GetBuilder().GetDeclarations(), [&](const auto& pass) {
+                        return pass.name == "scene_depth_normal/" + preview.outputId.value ||
+                               (pass.name.starts_with("gtao_") &&
+                                pass.name.ends_with("/" + preview.outputId.value));
+                    }));
+                return Result<void>::Ok();
+            });
+    };
+    exposure->compensationEV = -8.0F;
+    auto lowAo = Capture(render::IndirectLightingView::AOOnly);
+    auto lowPreview = readPreview();
+    exposure->compensationEV = 0.0F;
+    auto neutralAo = Capture(render::IndirectLightingView::AOOnly);
+    exposure->compensationEV = 8.0F;
+    auto highAo = Capture(render::IndirectLightingView::AOOnly);
+    auto highPreview = readPreview();
+    EXPECT_TRUE(thumbnail.Shutdown(*scene_->runtime).IsOk());
+    ASSERT_TRUE(lowAo.IsOk()) << FormatError(lowAo.GetError());
+    ASSERT_TRUE(neutralAo.IsOk()) << FormatError(neutralAo.GetError());
+    ASSERT_TRUE(highAo.IsOk()) << FormatError(highAo.GetError());
+    EXPECT_EQ(lowAo.Unwrap().pixels, neutralAo.Unwrap().pixels);
+    ASSERT_TRUE(lowPreview.IsOk()) << FormatError(lowPreview.GetError());
+    ASSERT_TRUE(highPreview.IsOk()) << FormatError(highPreview.GetError());
+    EXPECT_EQ(lowAo.Unwrap().pixels, highAo.Unwrap().pixels);
+    EXPECT_NEAR(ReadPixel(lowAo.Unwrap(), 64, 64).r, 64, 1);
+    EXPECT_EQ(lowPreview.Unwrap().pixels, highPreview.Unwrap().pixels);
+    EXPECT_GT(ReadPixel(lowPreview.Unwrap(), 64, 64).r, 16);
 }
 
 TEST_F(ForwardIndirectLighting, UnoccludedAoOnlyIsWhite) {
@@ -3322,6 +5638,7 @@ class ForwardLightmaps : public ForwardLocalReflections {
     std::optional<duct::tests::TempDir> temp_;
     std::array<AtlasHandle, 3> atlases_{};
     std::array<duct::ecs::EntityHandle, 2> receivers_{};
+    duct::ecs::EntityHandle point_{};
     std::array<std::shared_ptr<const Gi>, 3> probes_;
     duct::scene::LightmapSet input_;
     duct::core::ArtifactId bound_{};
@@ -3353,19 +5670,23 @@ class ForwardLightmaps : public ForwardLocalReflections {
         return Result<void>::Ok();
     }
 
-    auto Prefill(unsigned i, float3 a, float3 b) -> duct::Result<AtlasHandle> {
+    auto Prefill(unsigned i, float3 a, float3 b, float3 direction = {}, float valid = 1)
+        -> duct::Result<AtlasHandle> {
         using namespace duct;
-        std::array<std::uint16_t, 8 * 4 * 4> rgba{};
+        std::array<std::uint16_t, 8 * 8 * 4> rgba{};
         for (unsigned pixel = 0; pixel < 32; ++pixel) {
             const auto c = pixel % 8 < 4 ? a : b;
             unsigned channel = 0;
-            for (float v : {c.x, c.y, c.z, 1.0F})
+            for (float v : {c.x, c.y, c.z, valid})
                 rgba[4 * pixel + channel++] = math::FloatToHalfBits(v);
+            rgba[4 * (pixel + 32)] = math::FloatToHalfBits(direction.x);
+            rgba[4 * (pixel + 32) + 1] = math::FloatToHalfBits(direction.y);
+            rgba[4 * (pixel + 32) + 2] = math::FloatToHalfBits(direction.z);
         }
         const auto data = std::as_bytes(std::span(rgba));
         return scene_->resources.RegisterLoaded(
             "/lightmaps/atlas" + std::to_string(i),
-            resource::TextureResource(8, 4, resource::TextureFormat::R16G16B16A16_SFloat,
+            resource::TextureResource(8, 8, resource::TextureFormat::R16G16B16A16_SFloat,
                                       std::vector<std::byte>(data.begin(), data.end()), 1));
     }
 
@@ -3415,9 +5736,9 @@ class ForwardLightmaps : public ForwardLocalReflections {
         directional.get().intensity = .5F;
         directional.get().ambientStrength = 0;
         DUCT_TRY(sc.scene.SetTransform(sun, {.rotation = math::Quat{1, 0, 0, 0}}));
-        DUCT_TRY_ASSIGN(auto point, sc.scene.CreateEntity());
-        DUCT_TRY(sc.scene.SetTransform(point, {.position = {-.6F, 0, 1}}));
-        DUCT_TRY_ASSIGN(auto pl, sc.world.AddComponent<scene::PointLight>(point));
+        DUCT_TRY_ASSIGN(point_, sc.scene.CreateEntity());
+        DUCT_TRY(sc.scene.SetTransform(point_, {.position = {-.6F, 0, 1}}));
+        DUCT_TRY_ASSIGN(auto pl, sc.world.AddComponent<scene::PointLight>(point_));
         pl.get().intensity = .5F;
         pl.get().color = {0, 1, 0};
         DUCT_TRY_ASSIGN(auto spot, sc.scene.CreateEntity());
@@ -3450,7 +5771,7 @@ class ForwardLightmaps : public ForwardLocalReflections {
         DUCT_TRY(scene_->scene.SetLightmaps(std::move(snapshot)));
         DUCT_TRY_ASSIGN(auto frame, CaptureLinear(2, probes_[probe]));
         EXPECT_FALSE(scene_->runtime->GetFrameDiagnostics().reflectionProbes.empty());
-        EXPECT_EQ(frame.table[13] + frame.table[29], 1U);
+        EXPECT_EQ((frame.table[13] & 0x7fffffffU) + (frame.table[29] & 0x7fffffffU), 1U);
         EXPECT_TRUE(
             std::ranges::any_of(std::span(frame.table).subspan(32), [](auto v) { return v != 0; }));
         DUCT_TRY_ASSIGN(auto output, tests::rendering::detail::CurrentGpuGateEvidenceRoot());
@@ -3468,6 +5789,82 @@ class ForwardLightmaps : public ForwardLocalReflections {
         return Result<LinearFrame>::Ok(std::move(frame));
     }
 };
+
+TEST_F(ForwardLightmaps, DirectionalPageModulatesForPerturbedNormalOnly) {
+    using namespace duct;
+    auto setup = PrepareReceivers();
+    ASSERT_TRUE(setup.IsOk()) << FormatError(setup.GetError());
+    Receiver(0).mobility = Receiver(1).mobility = scene::MeshMobility::Static;
+    const auto directed = Prefill(3, {1, .25F, .125F}, {.125F, .75F, .375F}, {0, 0, .5F});
+    ASSERT_TRUE(directed.IsOk()) << FormatError(directed.GetError());
+    atlases_[1] = directed.Unwrap();
+    const auto neutral = Draw("neutral-normal-neutral-page", 1, 0);
+    const auto neutralDirected = Draw("neutral-normal-directional-page", 1, 1);
+    ASSERT_TRUE(neutral.IsOk()) << FormatError(neutral.GetError());
+    ASSERT_TRUE(neutralDirected.IsOk()) << FormatError(neutralDirected.GetError());
+    EXPECT_NEAR(Sample(neutralDirected.Unwrap(), 28, 49, 0), Sample(neutral.Unwrap(), 28, 49, 0),
+                .002F);
+
+    // Tangent-space N = (0.6, 0, 0.8), geometric n = +Z and L1 = 0.5 * +Z give gain 0.9.
+    const AssetId normalId{0x9160, 11}, materialId{0x9160, 12};
+    const std::array rgba{math::FloatToHalfBits(.8F), math::FloatToHalfBits(.5F),
+                          math::FloatToHalfBits(.9F), math::FloatToHalfBits(1)};
+    const auto bytes = std::as_bytes(std::span{rgba});
+    using Texture = resource::TextureResource;
+    auto normal = scene_->resources.RegisterLoaded(
+        "/lightmaps/tilted_normal", Texture{1, 1, resource::TextureFormat::R16G16B16A16_SFloat,
+                                            std::vector<std::byte>{bytes.begin(), bytes.end()}});
+    ASSERT_TRUE(normal.IsOk()) << FormatError(normal.GetError());
+    ASSERT_TRUE(scene_->assets
+                    .RegisterAsset(normalId, "/lightmaps/tilted_normal",
+                                   resource::Traits<Texture>::GetTypeHash())
+                    .IsOk());
+    resource::MaterialTextureSlots slots;
+    slots.normalMap.texture.assetId = normalId;
+    auto material = scene_->resources.RegisterLoaded(
+        "/lightmaps/test_material", MaterialResource({1, 1, 1, 1}, 0, 1, 1, {}, slots));
+    ASSERT_TRUE(material.IsOk()) << FormatError(material.GetError());
+    ASSERT_TRUE(scene_->assets
+                    .RegisterAsset(materialId, "/lightmaps/test_material",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    Receiver(0).materials = {{.assetId = materialId}};
+    const auto tilted = Draw("tilted-normal-neutral-page", 1, 0);
+    const auto tiltedDirected = Draw("tilted-normal-directional-page", 1, 1);
+    ASSERT_TRUE(tilted.IsOk()) << FormatError(tilted.GetError());
+    ASSERT_TRUE(tiltedDirected.IsOk()) << FormatError(tiltedDirected.GetError());
+    EXPECT_NEAR(Sample(tiltedDirected.Unwrap(), 28, 49, 0) - Sample(tilted.Unwrap(), 28, 49, 0),
+                -.1F * .96F / math::kPi, .002F);
+}
+
+TEST_F(ForwardLightmaps, BakedLocalLightSkipsOnlyValidLightmappedSurfaces) {
+    using namespace duct;
+    auto setup = PrepareReceivers();
+    ASSERT_TRUE(setup.IsOk()) << FormatError(setup.GetError());
+    Receiver(0).mobility = Receiver(1).mobility = scene::MeshMobility::Static;
+    auto& light = *scene_->world.TryGetComponent<scene::PointLight>(point_);
+    const auto realtime = Draw("light-realtime-static", 1, 0);
+    ASSERT_TRUE(realtime.IsOk()) << FormatError(realtime.GetError());
+    light.baked = true;
+    const auto baked = Draw("light-baked-static", 1, 0);
+    ASSERT_TRUE(baked.IsOk()) << FormatError(baked.GetError());
+    EXPECT_GT(Sample(realtime.Unwrap(), 28, 49, 1) - Sample(baked.Unwrap(), 28, 49, 1), .03F);
+    const auto invalid = Prefill(4, {1, .25F, .125F}, {.125F, .75F, .375F}, {}, 0);
+    ASSERT_TRUE(invalid.IsOk()) << FormatError(invalid.GetError());
+    atlases_[1] = invalid.Unwrap();
+    const auto missed = Draw("light-baked-invalid-texel", 1, 1);
+    ASSERT_TRUE(missed.IsOk()) << FormatError(missed.GetError());
+    Receiver(0).mobility = scene::MeshMobility::Movable;
+    const auto movableBaked = Draw("light-baked-movable", 1, 0);
+    ASSERT_TRUE(movableBaked.IsOk()) << FormatError(movableBaked.GetError());
+    light.baked = false;
+    const auto movableRealtime = Draw("light-realtime-movable", 1, 0);
+    ASSERT_TRUE(movableRealtime.IsOk()) << FormatError(movableRealtime.GetError());
+    EXPECT_NEAR(Sample(movableBaked.Unwrap(), 28, 49, 1),
+                Sample(movableRealtime.Unwrap(), 28, 49, 1), .002F);
+    EXPECT_NEAR(Sample(missed.Unwrap(), 28, 49, 1), Sample(movableBaked.Unwrap(), 28, 49, 1),
+                .002F);
+}
 
 TEST_F(ForwardLightmaps, SceneBindingsReplaceProbeAndRejectStaleMesh) {
     using namespace duct;
@@ -4064,7 +6461,27 @@ class ForwardIrradianceCapture : public ForwardReflectionCapture {
     std::uint64_t sequence = 0;
 };
 
-TEST_F(ForwardIrradianceCapture, WrappedWeightsRetainTheProbeBehindTheReceiverNormal) {
+TEST_F(ForwardIrradianceCapture, SceneExposureDoesNotAffectProbeRgbOrAlpha) {
+    using namespace duct;
+    SetGlobalIrradiance();
+    scene::EnvironmentComponent* exposure = nullptr;
+    scene.world.ForEachEntityWith<scene::EnvironmentComponent>(
+        [&](ecs::EntityHandle, scene::EnvironmentComponent& value) { exposure = &value; });
+    ASSERT_NE(exposure, nullptr);
+    for (bool irradiance : {true, false}) {
+        SCOPED_TRACE(irradiance);
+        exposure->compensationEV = -8.0F;
+        auto low = CaptureGi({}, 0, 4, irradiance);
+        ASSERT_TRUE(low.IsOk()) << FormatError(low.GetError());
+        exposure->compensationEV = 8.0F;
+        auto high = CaptureGi({}, 0, 4, irradiance);
+        ASSERT_TRUE(high.IsOk()) << FormatError(high.GetError());
+        EXPECT_EQ(low.Unwrap().faces, high.Unwrap().faces);
+        EXPECT_GT(low.Unwrap().faces[0][0].x, 0.0F);
+    }
+}
+
+TEST_F(ForwardIrradianceCapture, ReceiverHalfSpaceRejectsTheProbeBehindTheNormal) {
     using namespace duct;
     const auto light = scene.scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.world
@@ -4090,10 +6507,9 @@ TEST_F(ForwardIrradianceCapture, WrappedWeightsRetainTheProbeBehindTheReceiverNo
     const auto captured = CaptureGi(std::move(data), {}, true);
     ASSERT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
     const auto pixel = captured.Unwrap().faces[0][16 * 32 + 16];
-    // Receiver x=2, probes x=+/-3: trilinear weights (1/6,5/6), wrapped weights (1.2,.2).
-    // The finite center-texel footprint perturbs these by less than the stated tolerance.
-    EXPECT_NEAR(pixel.x, .25F + .96F * 6 / 11, .008F);
-    EXPECT_NEAR(pixel.y, .25F + .96F * 5 / 11, .008F);
+    // At x=2 with inward Ng, only the red probe at x=-3 contributes; green is emissive only.
+    EXPECT_NEAR(pixel.x, .25F + .96F, .008F);
+    EXPECT_NEAR(pixel.y, .25F, .008F);
     EXPECT_NEAR(pixel.z, .25F, .003F);
 }
 
@@ -4351,9 +6767,9 @@ class ForwardReflectionBake : public ForwardReflectionCapture {
                          .documentGeneration = [this] { return generation; },
                          .quality = {.cubeSize = 4, .sampleStages = {1, 4}}};
 
-        bake = std::make_unique<duct::editor::LightingBake>(scene.resources, scene.assets,
-                                                            *setup.context.gpuRuntime,
-                                                            *scene.runtime, &documentResources);
+        bake = std::make_unique<duct::editor::LightingBake>(
+            scene.resources, scene.assets, *setup.context.gpuRuntime, *scene.runtime, scene.Jobs(),
+            &documentResources);
         ASSERT_TRUE(bake->InitializeShaders(*scene.shaderLibrary).IsOk());
         camera = MakeExternalCameraView().Unwrap();
     }
@@ -5313,6 +7729,23 @@ class ForwardIrradianceVisibilityBake : public ForwardIrradianceIsolation,
             }
         return sum;
     }
+    double ProbeDirectReference(float3 probe) const {
+        const double h = .8 - probe.y;
+        if (h <= 0)
+            return 0;
+        constexpr int kSteps = 128;
+        double irradiance = 0;
+        for (int z = 0; z < kSteps; ++z)
+            for (int x = 0; x < kSteps; ++x) {
+                const float3 emitter{(x + .5F) / kSteps - .5F, .8F, (z + .5F) / kSteps - .5F};
+                if (!Visible(probe, emitter))
+                    continue;
+                const double dx = emitter.x - probe.x, dz = emitter.z - probe.z;
+                const double r2 = dx * dx + dz * dz + h * h;
+                irradiance += 16 * h * h / (r2 * r2 * kSteps * kSteps);
+            }
+        return irradiance;
+    }
     auto Floor(duct::editor::IrradiancePreview gi, float x) -> duct::Result<double> {
         // 0.1 mm pixel footprint at the requested world point, viewed from inside the air.
         DUCT_TRY_ASSIGN(auto image, Wall(3, std::move(gi), {x, 0, 0}, {}, .0128F));
@@ -5332,8 +7765,11 @@ TEST_P(ForwardIrradianceVisibilityBake, ClosedAndOpenCavityKeepTheirIndependentE
         EXPECT_LT(std::abs(fine - DirectReference(positions[i], 200)) / reference[0], .001);
     }
     Request();
+    const bool coarseOpen = open && GetParam() < 6;
+    std::array<double, positions.size()> directEnergy{};
     bool measuredDirect = false;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+    // The fine floor band takes more than five minutes with Vulkan validation in Debug.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(8);
     while (bake->Status().phase != editor::LightingBakePhase::Complete &&
            std::chrono::steady_clock::now() < deadline) {
         ASSERT_TRUE(bake->Poll().IsOk()) << bake->Status().diagnostic;
@@ -5348,13 +7784,16 @@ TEST_P(ForwardIrradianceVisibilityBake, ClosedAndOpenCavityKeepTheirIndependentE
                 for (std::size_t i = 0; i < positions.size(); ++i) {
                     const auto e = Floor(gi, positions[i]);
                     ASSERT_TRUE(e.IsOk()) << FormatError(e.GetError());
+                    directEnergy[i] = e.Unwrap();
                     std::printf(
                         "[GI_CAVITY] open=%d spacing=%g phase=%g P=%zu firstRoundE=%.9g ref=%.9g\n",
                         int(open), spacing, phase, i, e.Unwrap(), reference[i]);
-                    if (open && i < 2)
-                        EXPECT_NEAR(e.Unwrap(), reference[i], .1 * reference[i]);
-                    else
-                        EXPECT_LE(e.Unwrap(), .01 * reference[i < 2 ? i : 0]);
+                    if (!coarseOpen) {
+                        if (open && i < 2)
+                            EXPECT_NEAR(e.Unwrap(), reference[i], .1 * reference[i]);
+                        else
+                            EXPECT_LE(e.Unwrap(), .01 * reference[i < 2 ? i : 0]);
+                    }
                 }
                 measuredDirect = true;
             }
@@ -5377,9 +7816,10 @@ TEST_P(ForwardIrradianceVisibilityBake, ClosedAndOpenCavityKeepTheirIndependentE
                                        (std::to_integer<unsigned>(data.probeData[at + 1]) << 8)));
     };
     for (std::size_t sample = 0; sample < positions.size(); ++sample) {
-        const float3 p{positions[sample], -.1F, 0}, q = p + float3{0, .02F, 0};
-        std::array<int, 3> base{};
         const auto step = data.grid.Spacing();
+        const auto bias = (std::min)(.02F * (std::min)({step.x, step.y, step.z}), .02F);
+        const float3 p{positions[sample], -.1F, 0}, q = p + float3{0, bias, 0};
+        std::array<int, 3> base{};
         const std::array<float, 3> query{q.x, q.y, q.z},
             lower{data.grid.bounds.min.x, data.grid.bounds.min.y, data.grid.bounds.min.z},
             delta{step.x, step.y, step.z};
@@ -5393,6 +7833,7 @@ TEST_P(ForwardIrradianceVisibilityBake, ClosedAndOpenCavityKeepTheirIndependentE
                              base[axis];
         }
         unsigned support = 0;
+        double geometryWeight = 0, visibleWeight = 0, probeEnergy = 0;
         for (int z = 0; z < 2; ++z)
             for (int y = 0; y < 2; ++y)
                 for (int x = 0; x < 2; ++x) {
@@ -5409,12 +7850,39 @@ TEST_P(ForwardIrradianceVisibilityBake, ClosedAndOpenCavityKeepTheirIndependentE
                                             (y ? fraction[1] : 1 - fraction[1]) *
                                             (z ? fraction[2] : 1 - fraction[2]);
                     support += valid && visible && trilinear > 0;
+                    if (coarseOpen && valid && trilinear > 0 && pos.y >= p.y) {
+                        const auto d = pos - p;
+                        const float distance = math::Length(d);
+                        const float cosine =
+                            distance > 0 ? std::clamp(d.y / distance, 0.F, 1.F) : 1;
+                        const double angular = .5 + .5 * cosine;
+                        const double weight = trilinear * angular * angular;
+                        geometryWeight += weight;
+                        if (visible) {
+                            visibleWeight += weight;
+                            probeEnergy += weight * ProbeDirectReference(pos);
+                        }
+                    }
                     if (sample == 0)
                         std::printf("[GI_CAVITY_NEIGHBOR] open=%d spacing=%g phase=%g i=%u "
                                     "p=(%g,%g,%g) valid=%d visible=%d trilinear=%g\n",
                                     int(open), spacing, phase, i, pos.x, pos.y, pos.z, int(valid),
                                     int(visible), trilinear);
                 }
+        if (coarseOpen) {
+            // The same probe can see the panel from the aperture and be visible from a
+            // shadowed floor point. Check the discrete field against independent slab rays
+            // and emitter quadrature, not against radiance at an unsampled floor point.
+            const double divisor = (std::max)(visibleWeight, .2 * geometryWeight);
+            const double discrete = divisor > 0 ? probeEnergy / divisor : 0;
+            std::printf("[GI_CAVITY_REFERENCE] spacing=%g phase=%g P=%zu direct=%.9g "
+                        "discrete=%.9g floor=%.9g\n",
+                        spacing, phase, sample, directEnergy[sample], discrete, reference[sample]);
+            if (discrete > 0)
+                EXPECT_NEAR(directEnergy[sample], discrete, .1 * discrete);
+            else
+                EXPECT_LE(directEnergy[sample], .01 * reference[sample < 2 ? sample : 0]);
+        }
         const auto e = Floor(bake->IrradianceForFrame(), positions[sample]);
         ASSERT_TRUE(e.IsOk());
         // Test-only exact visibility control: retain captured E, mask only geometrically
@@ -6048,6 +8516,1028 @@ TEST_F(ForwardReflectionBake, UnsupportedIrradianceResultIsNotBakedWithoutBreaki
     EXPECT_FALSE(bake->HasWork());
 }
 
+class ForwardRayLightmaps : public ForwardReflectionBake {
+  protected:
+    using float2 = duct::math::float2;
+    void SetUp() override {
+        ForwardReflectionBake::SetUp();
+        if (::testing::Test::HasFatalFailure())
+            return;
+        ASSERT_TRUE(scene.scene.DestroyEntity(room).IsOk());
+        for (const auto entity : probeEntities)
+            ASSERT_TRUE(scene.scene.DestroyEntity(entity).IsOk());
+        probeEntities.clear();
+        auto directory = duct::tests::TempDir::Create("ray_lightmaps");
+        ASSERT_TRUE(directory.IsOk());
+        fixtures.emplace(std::move(directory).Unwrap());
+        ASSERT_TRUE(
+            scene.vfs.Mount({.virtualRoot = "/ray", .physicalRoot = fixtures->Path()}).IsOk());
+        RegisterMaterial(scene.resources, scene.assets, white, "/ray/white", {1, 1, 1, 1},
+                         MaterialAlphaMode::Opaque);
+        RegisterMaterial(scene.resources, scene.assets, black, "/ray/black", {0, 0, 0, 1},
+                         MaterialAlphaMode::Opaque);
+        camera.cameraPosition = {0, 0, 2};
+        camera.viewMatrix = float4x4::TryLookAt({0, 0, 2}, {0, 0, 0}, {0, 1, 0}).Unwrap();
+        camera.projectionMatrix = float4x4::Ortho(-1, 1, -1, 1, .05F, 10);
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        editorRequest.quality.lightmapPairs = 8;
+    }
+    std::optional<duct::tests::TempDir> fixtures;
+    const AssetId white{0x73c1, 1}, black{0x73c1, 2};
+
+    auto AddMesh(std::uint64_t index, MeshResource mesh, AssetId material, float3 position = {},
+                 bool isStatic = true) -> duct::Result<duct::ecs::EntityHandle> {
+        using namespace duct;
+        const AssetId asset{0x73c2, index};
+        const core::ArtifactId artifact{0x73c3, index};
+        const auto name = std::to_string(index) + ".ductmesh";
+        DUCT_TRY_ASSIGN(const auto bytes, resource::WriteMeshToBytes(mesh));
+        DUCT_TRY(io::WriteBinaryFileAtomic(fixtures->Subpath(name), bytes));
+        DUCT_TRY(scene.assets.RegisterAsset(
+            asset, "/ray/" + name, resource::Traits<MeshResource>::GetTypeHash(), artifact));
+        DUCT_TRY_ASSIGN(const auto entity, scene.scene.CreateEntityWithId({0x73c4, index}));
+        DUCT_TRY(scene.scene.SetTransform(entity, {.position = position}));
+        scene::MeshRenderer renderer;
+        renderer.meshRef = {.assetId = asset};
+        renderer.materials = {{.assetId = material}};
+        renderer.mobility = isStatic ? scene::MeshMobility::Static : scene::MeshMobility::Movable;
+        DUCT_TRY_ASSIGN([[maybe_unused]] const auto added,
+                        scene.world.AddComponent<scene::MeshRenderer>(entity, std::move(renderer)));
+        documentResources.AcquireSceneResources(scene.scene);
+        return Result<ecs::EntityHandle>::Ok(entity);
+    }
+    auto Quad(float half) -> MeshResource {
+        auto quad = MakeQuadMesh(-half, half, -half, half);
+        std::vector<StaticMeshVertex> vertices(quad.GetVertices().begin(),
+                                               quad.GetVertices().end());
+        for (auto& vertex : vertices)
+            vertex.texCoord1 = vertex.texCoord0;
+        return MeshResource{std::move(vertices), {0, 1, 2, 0, 2, 3}};
+    }
+    auto Box(float3 lo, float3 hi) -> MeshResource {
+        std::vector<StaticMeshVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        ForwardIrradianceIsolation::AddSlab(vertices, indices, lo, hi);
+        for (std::uint32_t i = 0; i < vertices.size(); ++i) {
+            const auto face = i / 4;
+            const float x = (face % 3) / 3.F + .025F;
+            const float y = (face / 3) / 2.F + .025F;
+            constexpr std::array<float2, 4> corners{{{0, 0}, {.28F, 0}, {.28F, .45F}, {0, .45F}}};
+            vertices[i].texCoord1 = corners[i % 4] + float2{x, y};
+        }
+        return MeshResource{std::move(vertices), std::move(indices)};
+    }
+    auto Sky(float level) -> duct::Result<void> {
+        using namespace duct;
+        constexpr AssetId asset{0x73c5, 1};
+        resource::EnvironmentResourceDesc desc{.envCubemapSize = 1,
+                                               .envCubemapMipLevels = 1,
+                                               .irradianceSize = 1,
+                                               .prefilterSize = 1,
+                                               .prefilterMipLevels = 1};
+        for (int face = 0; face < 6; ++face) {
+            const std::array pixel{math::FloatToHalfBits(level), math::FloatToHalfBits(level),
+                                   math::FloatToHalfBits(level), math::FloatToHalfBits(1)};
+            const auto bytes = std::as_bytes(std::span{pixel});
+            desc.envCubemapPixels.insert(desc.envCubemapPixels.end(), bytes.begin(), bytes.end());
+        }
+        desc.irradiancePixels.resize(48);
+        desc.prefilterPixels.resize(48);
+        DUCT_TRY_ASSIGN(auto cube, resource::CreateEnvironmentResource(std::move(desc)));
+        DUCT_TRY(scene.assets.RegisterAsset(
+            asset, "/ray/sky", resource::Traits<resource::EnvironmentResource>::GetTypeHash()));
+        DUCT_TRY_ASSIGN([[maybe_unused]] const auto handle,
+                        scene.resources.RegisterLoaded("/ray/sky", std::move(cube)));
+        DUCT_TRY_ASSIGN(const auto sky, scene.scene.CreateEntity());
+        DUCT_TRY_ASSIGN([[maybe_unused]] const auto env,
+                        scene.world.AddComponent<scene::EnvironmentComponent>(
+                            sky, scene::EnvironmentComponent{.environment = {.assetId = asset}}));
+        return Result<void>::Ok();
+    }
+    auto Bake() -> duct::Result<void> {
+        using namespace duct;
+        DUCT_TRY(bake->Observe(editorRequest, false, projectAssets));
+        bake->Bake();
+        for (const auto start = std::chrono::steady_clock::now();
+             std::chrono::steady_clock::now() - start < std::chrono::minutes(3);) {
+            DUCT_TRY(bake->Observe(editorRequest, false, projectAssets));
+            if (bake->Status().phase == editor::LightingBakePhase::Failed)
+                break;
+            if (bake->Status().phase == editor::LightingBakePhase::Complete &&
+                scene.scene.GetLightmaps()) {
+                std::printf("[LIGHTMAP_BAKE] seconds=%.3f\n",
+                            std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+                                .count());
+                return Result<void>::Ok();
+            }
+            DUCT_TRY_ASSIGN([[maybe_unused]] const auto viewport, Draw());
+        }
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Lightmap did not publish: " + bake->Status().diagnostic,
+                                 ErrorSubsystem::Editor);
+    }
+    auto SampleLightmap(std::uint64_t id, float2 uv = {.5F, .5F}, bool l1 = false) -> float4 {
+        const auto* set = scene.scene.GetLightmaps();
+        const auto& surface = set->surfaces.at({0x73c4, id});
+        const auto tex = scene.resources.Get(set->atlas);
+        const auto& t = tex.Unwrap().get();
+        const auto r = surface.uvScaleBias;
+        const auto x = static_cast<std::uint32_t>((uv.x * r.x + r.z) * t.GetWidth());
+        const auto y = static_cast<std::uint32_t>((uv.y * r.y + r.w) * (t.GetHeight() / 2) +
+                                                  (l1 ? t.GetHeight() / 2 : 0));
+        std::array<std::uint16_t, 4> half;
+        std::memcpy(half.data(), t.GetData().data() + (y * t.GetWidth() + x) * 8, sizeof(half));
+        return {duct::math::HalfBitsToFloat(half[0]), duct::math::HalfBitsToFloat(half[1]),
+                duct::math::HalfBitsToFloat(half[2]), duct::math::HalfBitsToFloat(half[3])};
+    }
+};
+
+TEST_F(ForwardRayLightmaps, DocumentMeshArtifactBindsAtBakeAndBlocksRealtimeLightThroughWall) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(0).IsOk());
+    auto receiver = AddMesh(1, Quad(.16F), white, {-.45F, 0, 0});
+    ASSERT_TRUE(receiver.IsOk());
+    ASSERT_TRUE(AddMesh(2, Quad(.16F), white, {.45F, 0, 0}).IsOk());
+    ASSERT_TRUE(AddMesh(3, Box({-.34F, -.6F, .2495F}, {-.12F, .6F, .2505F}), black).IsOk());
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {0, 0, .5F}}).IsOk());
+    ASSERT_TRUE(
+        scene.world
+            .AddComponent<scene::PointLight>(
+                lamp,
+                scene::PointLight{.color = {1, 0, 0}, .intensity = 1, .range = 2, .baked = true})
+            .IsOk());
+    const auto& ref = scene.world.TryGetComponent<scene::MeshRenderer>(receiver.Unwrap())->meshRef;
+    const auto resolve = [&] {
+        return scene_renderer::FindLoadedSceneMesh(ref, scene.assets, scene.resources, true);
+    };
+    ASSERT_TRUE(resolve().IsOk());
+    EXPECT_TRUE(resolve().Unwrap().artifact.IsNull());
+    const auto before = Draw();
+    ASSERT_TRUE(before.IsOk()) << FormatError(before.GetError());
+    const auto beforeDark = ReadPixel(before.Unwrap(), 35, 64).r;
+    ASSERT_GT(beforeDark, 20);
+
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    bake->BakeLightmapsOnly();
+    bool progressed = false;
+    auto percent = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (bake->HasWork() && std::chrono::steady_clock::now() < deadline) {
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk())
+            << bake->Status().diagnostic;
+        const auto text = bake->StatusText();
+        if (text.starts_with("Lightmaps ") && text.ends_with('%')) {
+            const auto current = std::stoi(text.substr(10));
+            EXPECT_GE(current, percent);
+            percent = current;
+            progressed |= current > 0;
+        }
+        ASSERT_TRUE(Draw().IsOk());
+    }
+    ASSERT_FALSE(bake->HasWork());
+    EXPECT_TRUE(progressed);
+    const auto* lightmaps = scene.scene.GetLightmaps();
+    ASSERT_NE(lightmaps, nullptr);
+    ASSERT_TRUE(resolve().IsOk());
+    EXPECT_EQ(resolve().Unwrap().artifact,
+              scene.assets.GetRegisteredArtifact(ref.assetId).Unwrap());
+
+    scene_renderer::SceneRenderer renderer(scene.world, scene.resources, scene.assets);
+    ASSERT_TRUE(renderer.OnUpdate({.hasActiveCamera = true}, {}, nullptr, false, lightmaps).IsOk());
+    const auto extracted = renderer.GetRenderItemBatch().GetItems();
+    const auto item = std::ranges::find(extracted, *scene.scene.GetSceneId(receiver.Unwrap()),
+                                        &scene_renderer::RenderItem::sourceSceneEntity);
+    ASSERT_NE(item, extracted.end());
+    ASSERT_TRUE(item->lightmapUvScaleBias);
+    EXPECT_GT(item->lightmapUvScaleBias->x, 0.0F);
+
+    const auto after = Draw();
+    ASSERT_TRUE(after.IsOk()) << FormatError(after.GetError());
+    const auto dark = ReadPixel(after.Unwrap(), 35, 64);
+    const auto lit = ReadPixel(after.Unwrap(), 93, 64);
+    std::printf(
+        "[LIGHTMAP_DOCUMENT] uv_scale=%.6f realtime_dark=%u baked_dark=(%u,%u,%u) lit_r=%u\n",
+        item->lightmapUvScaleBias->x, unsigned(beforeDark), unsigned(dark.r), unsigned(dark.g),
+        unsigned(dark.b), unsigned(lit.r));
+    EXPECT_EQ(dark.r, 0);
+    EXPECT_EQ(dark.g, 0);
+    EXPECT_EQ(dark.b, 0);
+    EXPECT_GT(lit.r, 20);
+
+    const auto oldAtlas = lightmaps->atlas;
+    const auto meshHandle = resolve().Unwrap().handle;
+    bake->BakeLightmapsOnly();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_TRUE(bake->HasWork());
+    ASSERT_EQ(scene.scene.GetLightmaps(), lightmaps);
+
+    std::size_t refsWithPlay = 0;
+    {
+        ecs::World playWorld;
+        scene::World playScene(playWorld);
+        scene::ComputeWorldTransforms playTransforms(playWorld);
+        const auto cloned = scene.scene.CloneTo(playScene);
+        ASSERT_TRUE(cloned.IsOk()) << FormatError(cloned.GetError());
+        ASSERT_EQ(playScene.GetLightmaps(), lightmaps);
+
+        const auto attached =
+            scene.runtime->AttachWorld({.world = &playWorld,
+                                        .sceneWorld = &playScene,
+                                        .computeWorldTransforms = &playTransforms});
+        ASSERT_TRUE(attached.IsOk()) << FormatError(attached.GetError());
+        const auto play = [&]() -> Result<ViewportReadback> {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            while (bake->HasWork() && std::chrono::steady_clock::now() < deadline) {
+                DUCT_TRY_ASSIGN([[maybe_unused]] const auto viewport, Draw());
+                DUCT_TRY(bake->Observe(editorRequest, false, projectAssets));
+            }
+            return RenderAndReadViewport(
+                *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera, {},
+                {{.outputId = {"lightmap.play"},
+                  .world = render_runtime::ViewAttachedWorld{attached.Unwrap()},
+                  .camera = render_runtime::ViewExternalCamera{camera},
+                  .extent = {kCaptureWidth, kCaptureHeight}}});
+        }();
+        ASSERT_TRUE(scene.runtime->DetachWorld(attached.Unwrap()).IsOk());
+        ASSERT_FALSE(bake->HasWork()) << bake->Status().diagnostic;
+        ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+        const auto newAtlas = scene.scene.GetLightmaps()->atlas;
+        ASSERT_NE(newAtlas, oldAtlas);
+        EXPECT_TRUE(scene.resources.IsValid(newAtlas));
+        ASSERT_EQ(playScene.GetLightmaps()->atlas, oldAtlas);
+        EXPECT_TRUE(scene.resources.IsValid(oldAtlas));
+        EXPECT_TRUE(scene.resources.IsValid(meshHandle));
+        EXPECT_TRUE(play.IsOk()) << FormatError(play.GetError());
+        if (play.IsOk()) {
+            const auto playDark = ReadPixel(play.Unwrap(), 35, 64);
+            const auto playLit = ReadPixel(play.Unwrap(), 93, 64);
+            std::printf("[LIGHTMAP_PLAY] dark=(%u,%u,%u) lit_r=%u\n", unsigned(playDark.r),
+                        unsigned(playDark.g), unsigned(playDark.b), unsigned(playLit.r));
+            EXPECT_EQ(playDark.r, dark.r);
+            EXPECT_EQ(playDark.g, dark.g);
+            EXPECT_EQ(playDark.b, dark.b);
+            EXPECT_NEAR(playLit.r, lit.r, 1);
+        }
+        refsWithPlay = scene.resources.GetHeldRefCountTotal();
+    }
+    // Count after detaching so the only change is destruction of Play's baked snapshot.
+    const auto refsAfterPlay = scene.resources.GetHeldRefCountTotal();
+    EXPECT_EQ(refsWithPlay, refsAfterPlay + 4); // The old atlas and three unique receiver meshes.
+    EXPECT_FALSE(scene.resources.IsValid(oldAtlas));
+    EXPECT_TRUE(scene.resources.IsValid(scene.scene.GetLightmaps()->atlas));
+    EXPECT_TRUE(scene.resources.IsValid(meshHandle));
+    std::printf("[LIGHTMAP_PLAY_STOP] refs_before=%zu refs_after=%zu old_atlas_loaded=%d\n",
+                refsWithPlay, refsAfterPlay, int(scene.resources.IsValid(oldAtlas)));
+
+    ASSERT_TRUE(bake->Clear().IsOk());
+    ASSERT_TRUE(resolve().IsOk());
+    EXPECT_TRUE(resolve().Unwrap().artifact.IsNull());
+}
+
+TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandaloneStartup) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(0).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.16F), white, {-.45F, 0, 0}).IsOk());
+    ASSERT_TRUE(AddMesh(2, Quad(.16F), white, {.45F, 0, 0}).IsOk());
+    ASSERT_TRUE(AddMesh(3, Box({-.34F, -.6F, .2495F}, {-.12F, .6F, .2505F}), black).IsOk());
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {0, 0, .5F}}).IsOk());
+    ASSERT_TRUE(
+        scene.world
+            .AddComponent<scene::PointLight>(
+                lamp,
+                scene::PointLight{.color = {1, 0, 0}, .intensity = 1, .range = 2, .baked = true})
+            .IsOk());
+    const auto lampId = *scene.scene.GetSceneId(lamp);
+    const auto startupCamera = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(startupCamera, {.position = {0, 0, 2}}).IsOk());
+    const auto cameraId = *scene.scene.GetSceneId(startupCamera);
+    const auto bakeCamera = camera;
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    camera = bakeCamera;
+    editorRequest.quality.lightmapPairs = 8;
+    const auto sourceId = *document->Source().sourceAssetId;
+    const auto initialSave = document->Save();
+    ASSERT_TRUE(initialSave.IsOk()) << FormatError(initialSave.GetError());
+    ASSERT_NO_FATAL_FAILURE(SettleAssets());
+    ASSERT_FALSE(document->IsDirty());
+    const auto initialScene = editor::ReadBinaryFile(document->Source().absolutePath);
+    ASSERT_TRUE(initialScene.IsOk());
+    const auto before = Draw();
+    ASSERT_TRUE(before.IsOk()) << FormatError(before.GetError());
+    ASSERT_GT(ReadPixel(before.Unwrap(), 35, 64).r, 20);
+
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    const auto began = std::chrono::steady_clock::now();
+    bake->BakeLightmapsOnly();
+    bool shownBeforePublication = false;
+    while (bake->HasWork() && std::chrono::steady_clock::now() - began < std::chrono::seconds(40)) {
+        ASSERT_TRUE(projectAssets.Poll().IsOk()) << projectAssets.Diagnostic();
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+        ASSERT_NE(bake->Status().phase, editor::LightingBakePhase::Failed)
+            << bake->Status().diagnostic;
+        shownBeforePublication |=
+            scene.scene.GetLightmaps() && scene.scene.GetBakedLightmapAssetId().IsNull();
+        ASSERT_TRUE(Draw().IsOk()) << bake->Status().diagnostic;
+    }
+    ASSERT_FALSE(bake->HasWork()) << bake->Status().diagnostic;
+    ASSERT_TRUE(shownBeforePublication);
+    const auto id = scene.scene.GetBakedLightmapAssetId();
+    ASSERT_FALSE(id.IsNull()) << bake->Status().diagnostic;
+    ASSERT_TRUE(document->IsDirty());
+    const auto recipes = projectAssets.ReadLightingBakeTargets(sourceId, std::array{id});
+    ASSERT_TRUE(recipes.IsOk()) << FormatError(recipes.GetError());
+    const auto recipe =
+        std::ranges::find(recipes.Unwrap(), id, &asset_database::LightingBakeTarget::assetId);
+    ASSERT_NE(recipe, recipes.Unwrap().end());
+    EXPECT_EQ(recipe->kind, resource::asset_kind_ids::kSurfaceLightmap);
+    EXPECT_FALSE(recipe->inputRevision.empty());
+    const auto outputPath = scene.assets.GetPath(id);
+    ASSERT_TRUE(outputPath.IsOk());
+    const auto output = scene.vfs.Resolve(outputPath.Unwrap());
+    ASSERT_TRUE(output.IsOk()) << FormatError(output.GetError());
+    ASSERT_TRUE(std::filesystem::exists(output.Unwrap()));
+    const auto outputArtifact = scene.assets.GetRegisteredArtifact(id).Unwrap();
+    const auto unchangedScene = editor::ReadBinaryFile(document->Source().absolutePath);
+    ASSERT_TRUE(unchangedScene.IsOk());
+    EXPECT_EQ(unchangedScene.Unwrap(), initialScene.Unwrap());
+    const auto save = document->Save();
+    ASSERT_TRUE(save.IsOk()) << FormatError(save.GetError());
+    ASSERT_NO_FATAL_FAILURE(SettleAssets());
+
+    const auto catalog = projectAssets.Snapshot();
+    const config::Project project{.id = catalog->projectId,
+                                  .projectRoot = catalog->catalog.projectRoot,
+                                  .contentRoot = catalog->catalog.contentRoot,
+                                  .defaultScene = "Room.ductscene"};
+    resourceProject.project = project;
+    const auto scenePath = project.contentRoot / project.defaultScene;
+    const auto saved = editor::ReadBinaryFile(scenePath);
+    ASSERT_TRUE(saved.IsOk());
+    ASSERT_GE(saved.Unwrap().size(), 28U);
+    EXPECT_EQ(saved.Unwrap()[4], std::byte{7});
+
+    ASSERT_TRUE(bake->Shutdown().IsOk());
+    const auto registered = resourceDocuments.Register(std::move(document));
+    ASSERT_TRUE(registered.IsOk()) << FormatError(registered.GetError());
+    resourceDocuments.SetActiveDocument(registered.Unwrap());
+    resourceEdits.SetActiveDocument(resourceDocuments.GetActiveDocument());
+    editor::SceneDocumentController controller({
+        .documents = &resourceDocuments,
+        .sceneWorld = &scene.scene,
+        .serializer = &serializer,
+        .commandStack = &commands,
+        .sceneEdit = &resourceEdits,
+        .binding = &resourceBinding,
+        .projectSession = &resourceProject,
+        .projectAssets = &projectAssets,
+    });
+    const auto reopen = [&] {
+        const auto opened =
+            controller.OpenScene(scenePath, editor::OpenSceneDirtyPolicy::ReplaceDirty);
+        ASSERT_TRUE(opened.IsOk()) << FormatError(opened.GetError());
+        editorRequest.document =
+            static_cast<editor::SceneDocument*>(resourceDocuments.GetActiveDocument());
+        ++generation;
+        documentResources.AcquireSceneResources(scene.scene);
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk())
+            << bake->Status().diagnostic;
+    };
+    ASSERT_NO_FATAL_FAILURE(reopen());
+    ASSERT_EQ(scene.scene.GetBakedLightmapAssetId(), id);
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_FALSE(editorRequest.document->IsDirty());
+    const auto assertBaked = [&](const Result<ViewportReadback>& rendered, const char* phase) {
+        ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
+        const auto dark = ReadPixel(rendered.Unwrap(), 35, 64);
+        const auto lit = ReadPixel(rendered.Unwrap(), 93, 64);
+        std::printf("[DLM0_GPU] phase=%s dark=(%u,%u,%u) lit=(%u,%u,%u)\n", phase, unsigned(dark.r),
+                    unsigned(dark.g), unsigned(dark.b), unsigned(lit.r), unsigned(lit.g),
+                    unsigned(lit.b));
+        EXPECT_EQ(dark.r, 0);
+        EXPECT_EQ(dark.g, 0);
+        EXPECT_EQ(dark.b, 0);
+        EXPECT_GT(lit.r, 20);
+    };
+    ASSERT_NO_FATAL_FAILURE(assertBaked(Draw(), "reopen"));
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_FALSE(bake->BakeStartedNs());
+    EXPECT_EQ(bake->StatusText(), "Up to date.");
+    EXPECT_FALSE(projectAssets.IsScanning());
+    std::printf("[DLM0_GPU] reopen_lightmap_submissions=0 status=%s\n", bake->StatusText().c_str());
+
+    ASSERT_TRUE(bake->Clear().IsOk());
+    EXPECT_TRUE(scene.scene.GetBakedLightmapAssetId().IsNull());
+    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    const auto cleared = Draw();
+    ASSERT_TRUE(cleared.IsOk()) << FormatError(cleared.GetError());
+    const auto clearedDark = ReadPixel(cleared.Unwrap(), 35, 64);
+    std::printf("[DLM0_GPU] phase=clear dark=(%u,%u,%u)\n", unsigned(clearedDark.r),
+                unsigned(clearedDark.g), unsigned(clearedDark.b));
+    EXPECT_GT(clearedDark.r, 20);
+    ASSERT_TRUE(commands.Undo(editorRequest.document->CommandContext()).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(scene.scene.GetBakedLightmapAssetId(), id);
+    ASSERT_NO_FATAL_FAILURE(assertBaked(Draw(), "undo"));
+
+    const auto editedLamp = scene.scene.FindBySceneId(lampId);
+    ASSERT_TRUE(editedLamp);
+    scene.world.TryGetComponent<scene::PointLight>(*editedLamp)->intensity *= 2;
+    const auto staleScene = serializer.Save(scene.scene);
+    ASSERT_TRUE(staleScene.IsOk());
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, staleScene.Unwrap()).IsOk());
+    ASSERT_NO_FATAL_FAILURE(reopen());
+    EXPECT_EQ(scene.scene.GetBakedLightmapAssetId(), id);
+    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_TRUE(bake->LightmapsNeedRebake());
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, saved.Unwrap()).IsOk());
+
+    // Stage the exact published bytes and mesh identities in a runtime dev manifest, with a
+    // separate VFS/AssetRegistry/Registry. Neither scene preloads mesh artifacts in the fixture.
+    resource::AssetManifest manifest;
+    const auto add = [&]<typename T>(core::AssetId asset, core::ArtifactId artifact,
+                                     std::string path, resource::AssetKindId kind) {
+        manifest.assets.push_back({asset, artifact, std::string(resource::Traits<T>::GetTypeName()),
+                                   std::move(path), kind,
+                                   static_cast<std::uint32_t>(manifest.assets.size())});
+    };
+    for (const auto index : {1U, 2U, 3U}) {
+        const auto name = std::to_string(index) + ".ductmesh";
+        ASSERT_TRUE(
+            std::filesystem::copy_file(fixtures->Subpath(name), project.contentRoot / name));
+        add.operator()<MeshResource>({0x73c2, index}, {0x73c3, index}, name,
+                                     resource::asset_kind_ids::kMesh);
+    }
+    for (const auto [asset, name] :
+         {std::pair{white, "white.ductmat"}, std::pair{black, "black.ductmat"}}) {
+        const auto handle =
+            scene.resources.FindLoaded<MaterialResource>(scene.assets.GetPath(asset).Unwrap())
+                .Unwrap();
+        const auto bytes =
+            resource::WriteMaterialToBytes(scene.resources.Get(handle).Unwrap().get());
+        ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / name, bytes.Unwrap()).IsOk());
+        add.operator()<MaterialResource>(asset, {asset.hi + 10, asset.lo}, name,
+                                         resource::asset_kind_ids::kMaterial);
+    }
+    const auto sky = scene.resources.FindLoaded<resource::EnvironmentResource>("/ray/sky").Unwrap();
+    const auto skyBytes =
+        resource::WriteEnvironmentToBytes(scene.resources.Get(sky).Unwrap().get());
+    ASSERT_TRUE(skyBytes.IsOk()) << FormatError(skyBytes.GetError());
+    ASSERT_TRUE(
+        io::WriteBinaryFileAtomic(project.contentRoot / "sky.ductenv", skyBytes.Unwrap()).IsOk());
+    add.operator()<resource::EnvironmentResource>({0x73c5, 1}, {0x73cf, 1}, "sky.ductenv",
+                                                  resource::asset_kind_ids::kEnvironmentMap);
+    const auto runtimePayload = project.contentRoot / "lightmap.ductlightmap";
+    ASSERT_TRUE(std::filesystem::copy_file(output.Unwrap(), runtimePayload));
+    add.operator()<resource::LightmapResource>(id, outputArtifact, "lightmap.ductlightmap",
+                                               resource::asset_kind_ids::kSurfaceLightmap);
+    const auto manifestBytes = asset_manifest_io::WriteManifestToJson(manifest);
+    ASSERT_TRUE(manifestBytes.IsOk()) << FormatError(manifestBytes.GetError());
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "runtime.ductmanifest",
+                                          manifestBytes.Unwrap())
+                    .IsOk());
+    const auto standalone = [&](bool missing) {
+        tests::rendering::ForwardGpuScene runtime;
+        ASSERT_TRUE(runtime.vfs.Mount({"/project", project.contentRoot}).IsOk());
+        ASSERT_TRUE(runtime.vfs.Mount({"/engine", DUCT_ENGINE_RESOURCE_DIR}).IsOk());
+        ASSERT_TRUE(runtime.assets
+                        .RegisterAsset(scene_renderer::kBrdfLutAssetId,
+                                       scene_renderer::kBrdfLutVfsPath,
+                                       resource::Traits<resource::TextureResource>::GetTypeHash())
+                        .IsOk());
+        scene::ComputeWorldTransforms transforms(runtime.world);
+        camera::CameraSystem cameras(runtime.world);
+        runtime.world.SetSingleton<scene::Viewport>(1.F);
+        app::EngineContext engine{.vfs = &runtime.vfs,
+                                  .assetRegistry = &runtime.assets,
+                                  .resourceRegistry = &runtime.resources,
+                                  .project = &project,
+                                  .world = &runtime.world,
+                                  .sceneWorld = &runtime.scene,
+                                  .computeWorldTransforms = &transforms,
+                                  .cameraSystem = &cameras};
+        config::EngineConfig config;
+        config.runtime = {.startupCamera = cameraId,
+                          .assetManifest = "runtime.ductmanifest",
+                          .fovYDegrees = 53.1301F,
+                          .nearPlane = .05F,
+                          .farPlane = 10};
+        const auto prepared = duct::runtime::PrepareProjectScene(engine, config);
+        ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+        EXPECT_EQ(runtime.scene.GetBakedLightmapAssetId(), id);
+        if (missing) {
+            EXPECT_EQ(runtime.scene.GetLightmaps(), nullptr);
+        } else {
+            ASSERT_NE(runtime.scene.GetLightmaps(), nullptr);
+            render_runtime::CreateOptions options;
+            options.output = render_runtime::ViewportOutput::ViewportTexture;
+            options.environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+            ASSERT_TRUE(
+                runtime.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner, &cameras)
+                    .IsOk());
+            ASSERT_NO_FATAL_FAILURE(
+                assertBaked(RenderAndReadViewport(*setup.context.platform, Device(),
+                                                  setup.context.primaryPresentationTarget,
+                                                  *runtime.runtime, *runtime.lifecycle, camera, {},
+                                                  {{.outputId = {"runtime.lightmap"},
+                                                    .camera = render_runtime::ViewEcsCamera{},
+                                                    .extent = {kCaptureWidth, kCaptureHeight}}}),
+                            "runtime"));
+            ASSERT_TRUE(runtime.Shutdown().IsOk());
+        }
+        ASSERT_TRUE(runtime.scene.SetLightmaps(nullptr).IsOk());
+        runtime.world = ecs::World{};
+        EXPECT_EQ(runtime.resources.GetHeldRefCountTotal(), 0U);
+        EXPECT_EQ(runtime.resources.GetLoadedCount(), 0U);
+    };
+
+    ASSERT_TRUE(std::filesystem::remove(output.Unwrap()));
+    const auto warningCursor = log::SnapshotRecentEntries().nextSequence;
+    ASSERT_NO_FATAL_FAILURE(reopen());
+    EXPECT_EQ(scene.scene.GetBakedLightmapAssetId(), id);
+    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_TRUE(bake->LightmapsNeedRebake());
+    ASSERT_TRUE(bake->Shutdown().IsOk());
+    ASSERT_TRUE(scene.Shutdown().IsOk());
+    ASSERT_NO_FATAL_FAILURE(standalone(false));
+    Device().WaitIdle();
+    setup.context.gpuRuntime->CollectRetired();
+    const auto ledger = setup.context.gpuRuntime->CaptureLedgerSnapshot();
+    std::printf("[DLM0_GPU] exit_allocations=%u retiring=%u descriptors=%u/%u readbacks=%u\n",
+                ledger.runtimeAllocationLiveCount, ledger.runtimeAllocationRetiringCount,
+                ledger.descriptorLiveCount, ledger.descriptorRetiredCount,
+                ledger.readbackTicketCount);
+    EXPECT_EQ(ledger.runtimeAllocationLiveCount, 0U);
+    EXPECT_EQ(ledger.runtimeAllocationRetiringCount, 0U);
+    EXPECT_EQ(ledger.descriptorLiveCount, 0U);
+    EXPECT_EQ(ledger.descriptorRetiredCount, 0U);
+    EXPECT_EQ(ledger.readbackTicketCount, 0U);
+    ASSERT_TRUE(std::filesystem::remove(runtimePayload));
+    ASSERT_NO_FATAL_FAILURE(standalone(true));
+    const auto warnings = log::ReadRecentDelta(warningCursor - 1);
+    for (const auto category : {"EditorDocumentController", "RuntimeProjectScene"}) {
+        EXPECT_TRUE(std::ranges::any_of(warnings.entries, [&](const auto& event) {
+            return event.entry.level == log::Level::Warn && event.entry.category == category &&
+                   event.entry.message.find("Surface lightmap") != std::string::npos;
+        })) << category;
+    }
+}
+
+TEST_F(ForwardRayLightmaps, StandaloneConstantSkyPublishesAndRendersShelfReceivers) {
+    using namespace duct;
+    editorRequest.quality.lightmapPairs = editor::LightingBakeQuality{}.lightmapPairs;
+    ASSERT_TRUE(Sky(.5F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.29F), white, {-.5F, 0, 0}).IsOk());
+    ASSERT_TRUE(AddMesh(2, Quad(.22F), white, {.5F, 0, 0}).IsOk());
+    ASSERT_TRUE(AddMesh(3, Quad(.17F), white, {0, .62F, 0}).IsOk());
+    ASSERT_FALSE(scene.world.HasEntitiesWith<const scene::IrradianceVolume>());
+    const auto before = Draw();
+    ASSERT_TRUE(before.IsOk()) << FormatError(before.GetError());
+    auto run = Bake();
+    ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+    const auto& set = *scene.scene.GetLightmaps();
+    EXPECT_EQ(set.surfaces.size(), 3U);
+    EXPECT_EQ(scene.resources.Get(set.atlas).Unwrap().get().GetWidth(), 64U);
+    for (std::uint64_t id : {1U, 2U, 3U}) {
+        // Each 32-wide tile resides in a 64-wide atlas. In particular the last
+        // receiver is followed by an empty tile, not by another valid row.
+        const auto energy = SampleLightmap(id, {.67F, .8F});
+        const auto direction = SampleLightmap(id, {.67F, .8F}, true);
+        const float error = std::abs(energy.x - .5F * math::kPi);
+        std::printf("[LIGHTMAP_SKY] recv=%llu L0=%.8f absError=%.8f L1=(%.8f,%.8f,%.8f)\n",
+                    static_cast<unsigned long long>(id), energy.x, error, direction.x, direction.y,
+                    direction.z);
+        EXPECT_NEAR(energy.x, .5F * math::kPi, .001F);
+        EXPECT_NEAR(energy.y, energy.x, .001F);
+        EXPECT_NEAR(energy.z, energy.x, .001F);
+        EXPECT_FLOAT_EQ(energy.w, 1.F);
+        EXPECT_FLOAT_EQ(direction.x, 0.F);
+        EXPECT_FLOAT_EQ(direction.y, 0.F);
+        EXPECT_FLOAT_EQ(direction.z, 0.F);
+    }
+    const auto after = Draw();
+    ASSERT_TRUE(after.IsOk()) << FormatError(after.GetError());
+    for (auto x : {32U, 96U})
+        EXPECT_GT(ReadPixel(after.Unwrap(), x, 64).r, ReadPixel(before.Unwrap(), x, 64).r + 30);
+}
+
+TEST_F(ForwardRayLightmaps, LastTraceTileOf1024ReceiverRetainsConstantSky) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(.5F).IsOk());
+    auto quad = Quad(.2F);
+    std::vector<StaticMeshVertex> vertices(quad.GetVertices().begin(), quad.GetVertices().end());
+    for (auto& v : vertices)
+        v.texCoord1 = float2{.98F, .98F} + v.texCoord0 * .01F;
+    ASSERT_TRUE(AddMesh(1, MeshResource{std::move(vertices), {0, 1, 2, 0, 2, 3}}, white).IsOk());
+    // Cancel the CPU job before its first poll can create or submit any GPU work.
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    auto preparing = editorRequest;
+    preparing.mode = editor::LightingBakeMode::LightmapsOnly;
+    ASSERT_TRUE(bake->Request(std::move(preparing)).IsOk());
+    EXPECT_EQ(bake->StatusText(), "Preparing lightmaps\xE2\x80\xA6");
+    EXPECT_TRUE(bake->HasWork());
+    bake->Cancel();
+    ASSERT_TRUE(bake->Shutdown().IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    const auto run = Bake();
+    ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
+    const auto& atlas = scene.resources.Get(scene.scene.GetLightmaps()->atlas).Unwrap().get();
+    EXPECT_EQ(atlas.GetWidth(), 1024U);
+    EXPECT_EQ(atlas.GetHeight(), 2048U);
+    const auto energy = SampleLightmap(1, {.985F, .985F});
+    EXPECT_NEAR(energy.x, .5F * math::kPi, .001F);
+    EXPECT_FLOAT_EQ(energy.w, 1.F);
+    const auto direction = SampleLightmap(1, {.985F, .985F}, true);
+    EXPECT_FLOAT_EQ(direction.x, 0.F);
+    EXPECT_FLOAT_EQ(direction.y, 0.F);
+    EXPECT_FLOAT_EQ(direction.z, 0.F);
+}
+
+TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
+    using namespace duct;
+    std::filesystem::path projectPath;
+#if defined(_MSC_VER) && defined(_WIN32)
+    char* path = nullptr;
+    std::size_t length = 0;
+    ASSERT_EQ(_dupenv_s(&path, &length, "DUCT_LIGHTMAP_TEST_PROJECT"), 0);
+    const std::unique_ptr<char, decltype(&std::free)> storage(path, &std::free);
+    if (path)
+        projectPath = path;
+#else
+    if (const auto* path = std::getenv("DUCT_LIGHTMAP_TEST_PROJECT"))
+        projectPath = path;
+#endif
+    if (projectPath.empty())
+        GTEST_SKIP() << "Set DUCT_LIGHTMAP_TEST_PROJECT to an imported .ductproj";
+
+    const auto project = config::LoadProject(projectPath);
+    ASSERT_TRUE(project.IsOk()) << FormatError(project.GetError());
+    const auto opened =
+        projectAssets.Open(project.Unwrap(), scene.Jobs(), &scene.assets, &scene.vfs);
+    ASSERT_TRUE(opened.IsOk()) << FormatError(opened.GetError());
+    const auto adopted = projectAssets.CompleteInitialQuery();
+    ASSERT_TRUE(adopted.IsOk()) << FormatError(adopted.GetError());
+    ASSERT_TRUE(
+        scene.vfs.Mount({.virtualRoot = "/engine", .physicalRoot = DUCT_ENGINE_RESOURCE_DIR})
+            .IsOk());
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(scene_renderer::kDefaultEnvironmentAssetId,
+                                   scene_renderer::kDefaultEnvironmentVfsPath,
+                                   resource::Traits<resource::EnvironmentResource>::GetTypeHash())
+                    .IsOk());
+    const auto bytes =
+        editor::ReadBinaryFile(project.Unwrap().contentRoot / project.Unwrap().defaultScene);
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    const auto loaded = serializer.LoadForEditing(scene.scene, bytes.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+
+    // Time the surface bake separately; leave the source scene and its probe assets untouched.
+    const auto remove = [&]<typename T>() {
+        std::vector<ecs::EntityHandle> entities;
+        scene.world.ForEachEntityWith<const T>(
+            [&](auto entity, const auto&) { entities.push_back(entity); });
+        for (const auto entity : entities)
+            ASSERT_TRUE(scene.world.RemoveComponent<T>(entity).IsOk());
+    };
+    ASSERT_NO_FATAL_FAILURE(remove.operator()<scene::IrradianceVolume>());
+    ASSERT_NO_FATAL_FAILURE(remove.operator()<scene::ReflectionProbe>());
+    scene.world.ForEachEntityWith<scene::MeshRenderer>(
+        [](auto, auto& mesh) { mesh.mobility = scene::MeshMobility::Static; });
+    documentResources.AcquireSceneResources(scene.scene);
+    editorRequest.quality.lightmapPairs = editor::LightingBakeQuality{}.lightmapPairs;
+
+    const auto run = Bake();
+    ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
+    const auto& set = *scene.scene.GetLightmaps();
+    const auto& atlas = scene.resources.Get(set.atlas).Unwrap().get();
+    const auto data = atlas.GetData();
+    const auto upperBytes = data.size() / 2;
+    std::size_t valid = 0;
+    for (std::size_t alpha = 6; alpha < upperBytes; alpha += 8) {
+        std::uint16_t value;
+        std::memcpy(&value, data.data() + alpha, sizeof(value));
+        valid += math::HalfBitsToFloat(value) > 0.F;
+    }
+    std::printf("[LIGHTMAP_PROJECT] %u x %u, receivers=%zu, valid texels=%zu\n", atlas.GetWidth(),
+                atlas.GetHeight(), set.surfaces.size(), valid);
+    EXPECT_GT(valid, 0U);
+}
+
+TEST_F(ForwardRayLightmaps, ReflectionAndSurfaceBakeShareSerialGpuWork) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(.25F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.2F), white).IsOk());
+    const auto probe = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(probe, {.position = {0, 0, .6F}}).IsOk());
+    ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    bake->Bake();
+    bool captured = false, traced = false;
+    for (int frame = 0; frame < 180 && !scene.scene.GetLightmaps(); ++frame) {
+        const auto advance = bake->Observe(editorRequest, false, projectAssets);
+        ASSERT_TRUE(advance.IsOk()) << FormatError(advance.GetError());
+        if (bake->Capture()) {
+            EXPECT_FALSE(traced);
+            captured = true;
+        }
+        if (bake->Status().stage == editor::LightingBakeStage::Lightmaps) {
+            EXPECT_TRUE(captured);
+            EXPECT_EQ(bake->Capture(), nullptr);
+            traced = true;
+        }
+        const auto draw = Draw();
+        ASSERT_TRUE(draw.IsOk()) << FormatError(draw.GetError());
+    }
+    EXPECT_TRUE(traced);
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr) << bake->Status().diagnostic;
+    EXPECT_EQ(bake->ProbeState(*scene.scene.GetSceneId(probe)).validity,
+              editor::LightingProbeValidity::NotSaved);
+    EXPECT_NEAR(SampleLightmap(1).x, .25F * math::kPi, .001F);
+}
+
+TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOnRequest) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(.25F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.2F), white).IsOk());
+    const auto volume = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::IrradianceVolume>(volume).IsOk());
+    const auto probe = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    auto& light = scene.world.AddComponent<scene::PointLight>(lamp).Unwrap().get();
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    auto& world = scene.world;
+    const auto run = [&](bool expectProbes, bool expectLightmap = true) {
+        bool gi = false, reflection = false, lightmap = false;
+        // This exercises stage reuse, including the extra full bake after changing probe spacing.
+        const auto end = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+        while (bake->HasWork() && std::chrono::steady_clock::now() < end) {
+            ASSERT_TRUE(projectAssets.Poll().IsOk());
+            ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+            const auto stage = bake->Status().stage;
+            if (bake->Capture()) {
+                EXPECT_FALSE(lightmap);
+                reflection |= stage == editor::LightingBakeStage::Reflections;
+                gi |= stage != editor::LightingBakeStage::Reflections;
+            }
+            if (stage == editor::LightingBakeStage::Lightmaps) {
+                EXPECT_EQ(bake->Capture(), nullptr);
+                if (expectProbes) {
+                    EXPECT_FALSE(world.TryGetComponent<scene::IrradianceVolume>(volume)
+                                     ->irradiance.IsNull());
+                    EXPECT_FALSE(
+                        world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.IsNull());
+                }
+                lightmap = true;
+            }
+            ASSERT_TRUE(Draw().IsOk()) << bake->Status().diagnostic;
+        }
+        ASSERT_FALSE(bake->HasWork()) << bake->StatusText() << ": " << bake->Status().diagnostic;
+        EXPECT_EQ(gi, expectProbes);
+        EXPECT_EQ(reflection, expectProbes);
+        EXPECT_EQ(lightmap, expectLightmap);
+        ASSERT_NE(scene.scene.GetLightmaps(), nullptr) << bake->Status().diagnostic;
+    };
+    bake->Bake();
+    ASSERT_NO_FATAL_FAILURE(run(true));
+    const auto irradiance =
+        world.TryGetComponent<scene::IrradianceVolume>(volume)->irradiance.assetId;
+    const auto reflection =
+        world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.assetId;
+    const auto* atlas = scene.scene.GetLightmaps();
+    const auto probeSnapshot = bake->IrradianceForFrame();
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(bake->Capture(), nullptr);
+    EXPECT_EQ(bake->StatusText(), "Up to date.");
+    EXPECT_EQ(scene.scene.GetLightmaps(), atlas);
+
+    light.intensity = 3;
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->StatusText(), "Lightmaps out of date. Bake again.");
+    bake->Bake();
+    ASSERT_NO_FATAL_FAILURE(run(false));
+    EXPECT_EQ(bake->IrradianceForFrame(), probeSnapshot);
+
+    auto& bounds = *world.TryGetComponent<scene::IrradianceVolume>(volume);
+    bounds.spacing *= .5F;
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->VolumeState(*scene.scene.GetSceneId(volume)).validity,
+              editor::LightingProbeValidity::OutOfDate);
+    bake->BakeLightmapsOnly();
+    ASSERT_NO_FATAL_FAILURE(run(false));
+    EXPECT_EQ(bounds.irradiance.assetId, irradiance);
+    EXPECT_EQ(world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.assetId, reflection);
+
+    // Refreshing only the stale probes must not rebake the freshly attached surface atlas.
+    const auto* currentAtlas = scene.scene.GetLightmaps();
+    bake->Bake();
+    ASSERT_NO_FATAL_FAILURE(run(true, false));
+    EXPECT_EQ(scene.scene.GetLightmaps(), currentAtlas);
+    bake->RebuildAll();
+    ASSERT_NO_FATAL_FAILURE(run(true));
+}
+
+TEST_F(ForwardRayLightmaps, ClosedMillimetreWallAndPerpendicularWallBlockBakedEmitters) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(0).IsOk());
+    constexpr AssetId normals{0x73c6, 1}, bumped{0x73c6, 2};
+    const std::array texels{math::FloatToHalfBits(.5F),  math::FloatToHalfBits(.5F),
+                            math::FloatToHalfBits(1),    math::FloatToHalfBits(1),
+                            math::FloatToHalfBits(.01F), math::FloatToHalfBits(.5F),
+                            math::FloatToHalfBits(.6F),  math::FloatToHalfBits(1)};
+    const auto bytes = std::as_bytes(std::span{texels});
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(normals, "/ray/normal",
+                                   resource::Traits<resource::TextureResource>::GetTypeHash())
+                    .IsOk());
+    ASSERT_TRUE(
+        scene.resources
+            .RegisterLoaded("/ray/normal",
+                            resource::TextureResource{2,
+                                                      1,
+                                                      resource::TextureFormat::R16G16B16A16_SFloat,
+                                                      {bytes.begin(), bytes.end()}})
+            .IsOk());
+    resource::MaterialTextureSlots slots;
+    slots.normalMap.texture.assetId = normals;
+    ASSERT_TRUE(
+        scene.assets
+            .RegisterAsset(bumped, "/ray/bumped", resource::Traits<MaterialResource>::GetTypeHash())
+            .IsOk());
+    ASSERT_TRUE(
+        scene.resources
+            .RegisterLoaded("/ray/bumped", MaterialResource{{1, 1, 1, 1}, 0, 1, 1, {}, slots})
+            .IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.1F), bumped, {-.4F, 0, .45F}).IsOk());
+    ASSERT_TRUE(AddMesh(2, Quad(.1F), white, {-.4F, 0, -.35F}).IsOk());
+    ASSERT_TRUE(AddMesh(3, Quad(.1F), white, {.55F, 0, .45F}).IsOk());
+    ASSERT_TRUE(AddMesh(4, Box({-.95F, -.7F, -.0005F}, {.95F, .7F, .0005F}), black).IsOk());
+    ASSERT_TRUE(AddMesh(5, Box({.2495F, -.7F, .01F}, {.2505F, .7F, .99F}), black).IsOk());
+    const auto point = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(point, {.position = {-.34F, 0, .85F}}).IsOk());
+    ASSERT_TRUE(
+        scene.world
+            .AddComponent<scene::PointLight>(
+                point,
+                scene::PointLight{.color = {1, 0, 0}, .intensity = .2F, .range = 2, .baked = true})
+            .IsOk());
+    const auto rectangle = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene
+                    .SetTransform(rectangle, {.position = {-.43F, 0, .85F},
+                                              .rotation = math::Quat{1, 0, 0, 0}})
+                    .IsOk());
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::RectangleLight>(rectangle,
+                                                         scene::RectangleLight{.color = {0, 1, 0},
+                                                                               .luminance = 6,
+                                                                               .width = .1F,
+                                                                               .height = .1F,
+                                                                               .range = 2,
+                                                                               .baked = true})
+                    .IsOk());
+    const auto run = Bake();
+    ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
+    const auto lit = SampleLightmap(1);
+    const auto thin = SampleLightmap(2);
+    const auto perpendicular = SampleLightmap(3);
+    const auto directional = SampleLightmap(1, {.5F, .5F}, true);
+    std::printf("[LIGHTMAP_WALL] lit=(%.8f,%.8f), thin=(%.8f,%.8f), corner=(%.8f,%.8f), L1z=%.8f\n",
+                lit.x, lit.y, thin.x, thin.y, perpendicular.x, perpendicular.y, directional.z);
+    EXPECT_GT(lit.x, .5F);
+    EXPECT_GT(lit.y, .05F);
+    EXPECT_GT(directional.z, .1F);
+    for (const auto blocked : {thin, perpendicular}) {
+        EXPECT_FLOAT_EQ(blocked.x, 0);
+        EXPECT_FLOAT_EQ(blocked.y, 0);
+        EXPECT_FLOAT_EQ(blocked.w, 1);
+    }
+    const auto rendered = Draw();
+    ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
+    const auto flat = ReadPixel(rendered.Unwrap(), 35, 64);
+    const auto tilted = ReadPixel(rendered.Unwrap(), 41, 64);
+    std::printf("[LIGHTMAP_NORMALS] flatR=%u tiltedR=%u\n", unsigned(flat.r), unsigned(tilted.r));
+    EXPECT_GT(flat.r, tilted.r + 20);
+}
+
+TEST_F(ForwardRayLightmaps, AdjacentUvChartsDoNotMixRedAndGreen) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(0).IsOk());
+    auto quad = Quad(.23F);
+    std::vector<StaticMeshVertex> vertices;
+    for (int side = 0; side < 2; ++side)
+        for (auto v : quad.GetVertices()) {
+            v.position.x += side == 0 ? -.48F : .48F;
+            v.texCoord1.x = v.texCoord1.x * .39F + (side == 0 ? .05F : .56F);
+            vertices.push_back(v);
+        }
+    ASSERT_TRUE(
+        AddMesh(1, MeshResource{std::move(vertices), {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7}}, white)
+            .IsOk());
+    for (int side = 0; side < 2; ++side) {
+        const auto lamp = scene.scene.CreateEntity().Unwrap();
+        ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {side == 0 ? -.48F : .48F, 0, .3F}})
+                        .IsOk());
+        ASSERT_TRUE(
+            scene.world
+                .AddComponent<scene::PointLight>(
+                    lamp, scene::PointLight{.color = side == 0 ? float3{1, 0, 0} : float3{0, 1, 0},
+                                            .intensity = .6F,
+                                            .range = .65F,
+                                            .baked = true})
+                .IsOk());
+    }
+    const auto run = Bake();
+    ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
+    const auto left = SampleLightmap(1, {.436F, .5F});
+    const auto right = SampleLightmap(1, {.564F, .5F});
+    EXPECT_GT(left.x, 0.3F);
+    EXPECT_FLOAT_EQ(left.y, 0);
+    EXPECT_GT(right.y, 0.3F);
+    EXPECT_FLOAT_EQ(right.x, 0);
+    const auto after = Draw();
+    ASSERT_TRUE(after.IsOk()) << FormatError(after.GetError());
+    const auto l = ReadPixel(after.Unwrap(), 47, 64), r = ReadPixel(after.Unwrap(), 80, 64);
+    std::printf("[LIGHTMAP_CHARTS] atlas crossed=(%.8f,%.8f), rendered crossed=(%u,%u)\n", left.y,
+                right.x, unsigned(l.g), unsigned(r.r));
+    EXPECT_GT(l.r, 20);
+    EXPECT_GT(r.g, 20);
+    EXPECT_EQ(l.g, 0);
+    EXPECT_EQ(r.r, 0);
+}
+
+TEST_F(ForwardRayLightmaps, LampEditUnbindsImmediatelyAndCancelDrainsSubmittedWork) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(0).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.2F), white, {-.35F, 0, 0}).IsOk());
+    ASSERT_TRUE(AddMesh(2, Quad(.2F), white, {.35F, 0, 0}, false).IsOk());
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {0, 0, .6F}}).IsOk());
+    auto& light =
+        scene.world
+            .AddComponent<scene::PointLight>(
+                lamp,
+                scene::PointLight{.color = {1, 0, 0}, .intensity = .4F, .range = 2, .baked = true})
+            .Unwrap()
+            .get();
+    const auto run = Bake();
+    ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
+    const auto frame = Draw();
+    ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    const auto staticColor = ReadPixel(frame.Unwrap(), 42, 64);
+    const auto dynamicColor = ReadPixel(frame.Unwrap(), 86, 64);
+    EXPECT_GT(staticColor.r, 15);
+    EXPECT_GT(dynamicColor.r, 15);
+    EXPECT_NEAR(staticColor.r, dynamicColor.r, 8);
+
+    light.baked = false;
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    const auto realtime = Draw();
+    ASSERT_TRUE(realtime.IsOk()) << FormatError(realtime.GetError());
+    EXPECT_NEAR(ReadPixel(realtime.Unwrap(), 42, 64).r, ReadPixel(realtime.Unwrap(), 86, 64).r, 4);
+    const auto fresh = Bake();
+    ASSERT_TRUE(fresh.IsOk()) << FormatError(fresh.GetError());
+    light.intensity *= 2;
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    ASSERT_TRUE(Draw().IsOk());
+    auto& gpu = *setup.context.gpuRuntime;
+    gpu.CollectRetired();
+    const auto ledger = gpu.CaptureLedgerSnapshot();
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (bake->Status().phase != editor::LightingBakePhase::Filtering && bake->HasWork() &&
+           std::chrono::steady_clock::now() < deadline) {
+        ASSERT_TRUE(Draw().IsOk());
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    }
+    ASSERT_EQ(bake->Status().stage, editor::LightingBakeStage::Lightmaps);
+    ASSERT_EQ(bake->Status().phase, editor::LightingBakePhase::Filtering);
+    ASSERT_TRUE(Draw().IsOk()); // One submitted trace batch, no published receiver.
+    bake->Cancel();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Cancelled);
+    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_FALSE(bake->HasWork());
+    ASSERT_TRUE(bake->Shutdown().IsOk());
+    gpu.CollectRetired();
+    const auto after = gpu.CaptureLedgerSnapshot();
+    EXPECT_LE(after.committedRhiResourceMirrorCount, ledger.committedRhiResourceMirrorCount);
+    EXPECT_LE(after.descriptorLiveCount, ledger.descriptorLiveCount);
+    EXPECT_EQ(after.readbackQueueInFlightBytes, 0U);
+}
+
 class ForwardIrradiancePreview : public ForwardIrradianceIsolation {
   protected:
     void SetUp() override {
@@ -6065,7 +9555,7 @@ class ForwardIrradiancePreview : public ForwardIrradianceIsolation {
             });
         scene.world.TryGetComponent<duct::scene::EnvironmentComponent>(environmentEntity)
             ->environment = {.assetId = environments[0]};
-        editorRequest.previewOnly = true;
+        editorRequest.mode = duct::editor::LightingBakeMode::Preview;
     }
     auto Description() -> duct::resource::IrradianceVolumeResourceDesc {
         const auto preview = bake->IrradianceForFrame();
@@ -6109,7 +9599,7 @@ TEST_F(ForwardIrradiancePreview, SameInputResumesOnceAndCancelFinalRetainsPrevie
     EXPECT_EQ(bake->VolumeState(volumeId).validity, duct::editor::LightingProbeValidity::Preview);
     const auto preview = bake->IrradianceForFrame();
     const auto metadata = Description().probeData;
-    editorRequest.previewOnly = false;
+    editorRequest.mode = duct::editor::LightingBakeMode::Bake;
     ASSERT_NO_FATAL_FAILURE(Request());
     ASSERT_TRUE(bake->Poll().IsOk());
     ASSERT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::IrradianceFinal);
@@ -6132,7 +9622,7 @@ TEST_F(ForwardIrradiancePreview, SameInputResumesOnceAndCancelFinalRetainsPrevie
     bake->Cancel();
 }
 
-TEST_F(ForwardIrradiancePreview, BakeDuringPreviewReflectionsResumesCompletedGiBeforeRecapture) {
+TEST_F(ForwardIrradiancePreview, BakeDuringPreviewReflectionsDoesNotReplaceTheActiveRequest) {
     const auto reflection = scene.scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.world.AddComponent<duct::scene::ReflectionProbe>(reflection).IsOk());
     probeEntities.push_back(reflection);
@@ -6161,7 +9651,7 @@ TEST_F(ForwardIrradiancePreview, BakeDuringPreviewReflectionsResumesCompletedGiB
                 } else {
                     EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::Reflections);
                     ASSERT_TRUE(view.request.irradianceVolume);
-                    EXPECT_NE(bake->IrradianceForFrame(), preview);
+                    EXPECT_EQ(bake->IrradianceForFrame(), preview);
                     ++reflectionFaces;
                 }
             }
@@ -6170,10 +9660,10 @@ TEST_F(ForwardIrradiancePreview, BakeDuringPreviewReflectionsResumesCompletedGiB
         ASSERT_TRUE(image.IsOk()) << duct::FormatError(image.GetError());
     }
     EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Complete);
-    EXPECT_EQ(finalFaces, 6U);
+    EXPECT_EQ(finalFaces, 0U);
     EXPECT_EQ(reflectionFaces, 6U);
     EXPECT_EQ(bake->ProbeState(*scene.scene.GetSceneId(reflection)).validity,
-              duct::editor::LightingProbeValidity::NotSaved);
+              duct::editor::LightingProbeValidity::Preview);
 }
 
 TEST_F(ForwardIrradiancePreview, AutoPreviewWithLinkedGiSettlesWithoutFinalOrPublication) {
@@ -6247,7 +9737,7 @@ TEST_F(ForwardIrradiancePreview, ChangedInputAndCancelledPreviewRequireFreshPlac
                                  volumeId, before, after),
                              document->CommandContext())
                     .IsOk());
-    editorRequest.previewOnly = false;
+    editorRequest.mode = duct::editor::LightingBakeMode::Bake;
     ASSERT_NO_FATAL_FAILURE(Request());
     ASSERT_TRUE(bake->Poll().IsOk());
     EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::IrradiancePreview);
@@ -6299,7 +9789,7 @@ TEST_F(ForwardIrradiancePreview, MixedValidityCapturesOnlyTheAirCoreInEveryRound
     ASSERT_EQ(preview.grid.ProbeCount(), 2U);
     EXPECT_EQ(preview.probeData[preview.grid.SkyIndex(0) * 8 + 7], std::byte{0x3c});
     EXPECT_EQ(preview.probeData[preview.grid.SkyIndex(1) * 8 + 7], std::byte{0});
-    editorRequest.previewOnly = false;
+    editorRequest.mode = duct::editor::LightingBakeMode::Bake;
     ASSERT_NO_FATAL_FAILURE(Request());
     ASSERT_NO_FATAL_FAILURE(FinishFinal(6));
     EXPECT_EQ(Description().probeData, preview.probeData);
@@ -6355,14 +9845,14 @@ TEST_F(ForwardIrradiancePreview, ReflectionEditReusesPreviewGiAndUpdatesCaptureP
     EXPECT_EQ(bake->ProbeState(id).validity, editor::LightingProbeValidity::Preview);
 }
 
-TEST_F(ForwardIrradiancePreview, PublishedGiIsReusedOnlyWhileReflectionsAreStale) {
+TEST_F(ForwardIrradiancePreview, PublishedGiIsReusedAndFullyFreshBakeDoesNotStartWork) {
     using namespace duct;
     const auto probe = scene.scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
     probeEntities.push_back(probe);
     const auto id = *scene.scene.GetSceneId(probe);
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
-    editorRequest.previewOnly = false;
+    editorRequest.mode = duct::editor::LightingBakeMode::Bake;
     ASSERT_NO_FATAL_FAILURE(PublishUnassociatedResult());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     const auto irradiance = Description().irradiance;
@@ -6396,12 +9886,40 @@ TEST_F(ForwardIrradiancePreview, PublishedGiIsReusedOnlyWhileReflectionsAreStale
     EXPECT_EQ(
         scene.world.TryGetComponent<scene::IrradianceVolume>(volumeEntity)->irradiance.assetId,
         linked.assetId);
-    // With no stale stage left, a manual Bake is deliberately a fresh complete bake.
     bake->Bake();
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    EXPECT_EQ(bake->Status().stage, editor::LightingBakeStage::IrradiancePreview);
-    EXPECT_TRUE(bake->StatusText().starts_with("Placing probes "));
-    bake->Cancel();
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(bake->Capture(), nullptr);
+    EXPECT_EQ(bake->StatusText(), "Up to date.");
+}
+
+TEST_F(ForwardIrradiancePreview, OpenCavityCoreIsInvalidAfterRecapture) {
+    // Five cube faces cover 5/6 of the sphere at the center. The missing face makes
+    // containment false, and the .15 m exit exceeds the grid's .05625 m offset bound.
+    std::vector<StaticMeshVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    AddSlab(vertices, indices, {-.15F, 1.35F, -.15F}, {.15F, 1.65F, .15F});
+    indices.resize(5 * 6);
+    const AssetId cavity{0x9162, 3};
+    RegisterMesh(scene.resources, scene.assets, cavity, "/isolation/open_cavity",
+                 MeshResource{std::move(vertices), std::move(indices),
+                              std::vector<MeshResource::SubMesh>{{0, 5 * 6, 0}}});
+    AddRenderable(scene.scene, scene.world, cavity, {0x9161, 1}, 0);
+    ASSERT_TRUE(
+        scene.scene
+            .SetTransform(volumeEntity, {.position = {0, 1.5F, 0}, .scale = {.125F, .125F, .125F}})
+            .IsOk());
+    scene.world.TryGetComponent<duct::scene::IrradianceVolume>(volumeEntity)->spacing = .25F;
+    ASSERT_NO_FATAL_FAILURE(Request());
+    ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto preview = Description();
+    const auto validity = preview.grid.SkyIndex(0) * 8 + 6;
+    EXPECT_EQ(preview.probeData[validity], std::byte{0});
+    EXPECT_EQ(preview.probeData[validity + 1], std::byte{0});
+    editorRequest.mode = duct::editor::LightingBakeMode::Bake;
+    ASSERT_NO_FATAL_FAILURE(Request());
+    ASSERT_NO_FATAL_FAILURE(FinishFinal(0));
+    EXPECT_EQ(Description().probeData, preview.probeData);
 }
 
 TEST_F(ForwardIrradiancePreview, InvalidCoreSkipsEveryTransportAndKeepsCanonicalExport) {
@@ -6451,7 +9969,7 @@ TEST_F(ForwardIrradiancePreview, InvalidCoreSkipsEveryTransportAndKeepsCanonical
         for (std::size_t x = 0; x < 16; ++x)
             for (std::size_t c = 0; c < 4; ++c)
                 EXPECT_EQ(preview.geometry[((24 + y) * 112 + 96 + x) * 4 + c], std::byte{0});
-    editorRequest.previewOnly = false;
+    editorRequest.mode = duct::editor::LightingBakeMode::Bake;
     ASSERT_NO_FATAL_FAILURE(Request());
     ASSERT_NO_FATAL_FAILURE(FinishFinal(0));
     const auto final = Description();
@@ -6863,10 +10381,14 @@ TEST_F(ForwardReflectionBake, ReflectionEditsReuseGiAndGeometryEditsRestartCaptu
                   .GetDesc()
                   .irradiance,
               originalGi);
-    // A complete matching checkpoint continues at Final, without placement or Preview recapture.
+    // Both final stages already match. An unchanged incremental request must not start capture.
+    const auto freshGi = bake->IrradianceForFrame();
     Request();
-    EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::IrradianceFinal);
-    ASSERT_NO_FATAL_FAILURE(finish(true));
+    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Idle);
+    EXPECT_EQ(bake->StatusText(), "Up to date.");
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(bake->Capture(), nullptr);
+    EXPECT_EQ(bake->IrradianceForFrame(), freshGi);
     bake->SetAutoPreview(true);
     auto next = after;
     next.position.z += .1F;
@@ -6912,6 +10434,11 @@ TEST_F(ForwardReflectionBake, StageFreshnessSurvivesReopenWithoutChangingSceneOr
     EXPECT_TRUE(bake->StatusText().empty());
     EXPECT_FALSE(bake->HasWork());
     EXPECT_EQ(commands.SourceEditSequence(), sourceSequence);
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->StatusText(), "Up to date.");
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(bake->Capture(), nullptr);
     const auto before = *scene.world.TryGetComponent<duct::scene::Transform>(probeEntities[0]);
     auto after = before;
     after.position.x += .1F;
@@ -6948,7 +10475,7 @@ TEST_F(ForwardReflectionBake, DeletedGiAuthorIsNotReusedByReflectionAndUndoResto
     ASSERT_TRUE(bake->Shutdown().IsOk());
     bake = std::make_unique<editor::LightingBake>(scene.resources, scene.assets,
                                                   *setup.context.gpuRuntime, *scene.runtime,
-                                                  &documentResources);
+                                                  scene.Jobs(), &documentResources);
     ASSERT_TRUE(bake->InitializeShaders(*scene.shaderLibrary).IsOk());
     const auto author = scene.scene.CreateEntity().Unwrap();
     const auto id = *scene.scene.GetSceneId(author);
@@ -7167,8 +10694,11 @@ TEST_F(ForwardReflectionBake, StatusUsesExactInvalidFailureQueuedAndCancelledTex
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(bake->ActivityText(), "Failed");
     EXPECT_TRUE(bake->TakeFeedback().empty());
-    ASSERT_TRUE(bake->Request(editorRequest).IsOk());
-    ASSERT_TRUE(bake->Request(editorRequest).IsOk());
+    bake->Bake();
+    bake->Bake(); // The public command ignores reentry while queued.
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
+    ASSERT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Queued);
+    EXPECT_EQ(bake->Capture(), nullptr);
     EXPECT_EQ(bake->ProbeText(firstId), "Not baked · Queued");
     EXPECT_EQ(bake->StatusText(), "Not baked");
     EXPECT_EQ(bake->ActivityText(), "Queued");
@@ -7300,18 +10830,16 @@ TEST_F(ForwardReflectionBake, ReplacedDocumentIsCheckedBeforeBorrowedSourceAcces
     ExpectRetained(duct::editor::LightingPreviewValidity::Stale);
 }
 
-TEST_F(ForwardReflectionBake, QueuedRequestCannotRestartADestroyedDocument) {
+TEST_F(ForwardReflectionBake, ActiveRequestRejectsReplacementBeforeDocumentDestruction) {
     ASSERT_NO_FATAL_FAILURE(Request());
     ASSERT_NO_FATAL_FAILURE(Low());
-    Request();
-    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Queued);
+    ASSERT_TRUE(bake->Request(editorRequest).IsErr());
     ++generation;
     document.reset();
     ASSERT_TRUE(bake->Poll().IsOk());
-    ASSERT_NO_FATAL_FAILURE(AdvanceUntil(
-        [&] { return bake->Status().diagnostic == "Queued document changed; request discarded"; }));
+    ASSERT_NO_FATAL_FAILURE(AdvanceUntil([&] { return !bake->HasWork(); }));
     ExpectRetained(duct::editor::LightingPreviewValidity::Stale);
-    EXPECT_EQ(bake->Status().diagnostic, "Queued document changed; request discarded");
+    EXPECT_EQ(bake->Capture(), nullptr);
 }
 
 TEST_F(ForwardReflectionBake, CancellationKeepsLastCompletePreview) {
@@ -7342,13 +10870,17 @@ TEST_F(ForwardReflectionBake, SourceEditAfterGpuUploadCannotPublishOldSnapshot) 
 }
 
 TEST_F(ForwardReflectionBake, EditingACompleteBakeMarksStaleWithoutUserCancellation) {
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     ASSERT_NO_FATAL_FAILURE(Request());
     ASSERT_NO_FATAL_FAILURE(Low());
     ASSERT_NO_FATAL_FAILURE(Complete());
+    const auto lastComplete = bake->PreviewForFrame().Unwrap();
     EditSource();
-    ASSERT_TRUE(bake->Poll().IsOk());
-    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Idle);
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Complete);
     EXPECT_EQ(bake->Status().preview, duct::editor::LightingPreviewValidity::Stale);
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(bake->PreviewForFrame().Unwrap(), lastComplete);
 }
 
 TEST_F(ForwardReflectionBake, PublicationAssociationWaitsForInspectorGestureAndRemainsOneUndo) {
@@ -7711,6 +11243,8 @@ TEST_F(ForwardReflectionBake, ManualBakePublishesAndAssociatesOneUndoWithoutReca
     bake->Cancel();
     EXPECT_EQ(bake->TakeFeedback(), "Lighting bake cancelled");
     EXPECT_EQ(duct::editor::ReadBinaryFile(source.absolutePath).Unwrap(), savedScene);
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_FALSE(bake->HasWork()); // Clear is enabled once the cancelled work has retired.
     // Clear removes the retained in-memory preview as well as every published link.
     // Undo must render the original packages, not silently reuse that preview.
     ASSERT_FALSE(bake->AutoPreview());
@@ -7761,8 +11295,9 @@ TEST_F(ForwardReflectionBake, ManualBakePublishesAndAssociatesOneUndoWithoutReca
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Out of date");
     EXPECT_EQ(bake->StatusText(), "Out of date");
-    ASSERT_TRUE(bake->Request(editorRequest).IsOk());
-    ASSERT_TRUE(bake->Request(editorRequest).IsOk());
+    bake->Bake();
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
     EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Out of date · Queued");
     EXPECT_EQ(bake->StatusText(), "Out of date");
     EXPECT_EQ(bake->ActivityText(), "Queued");
@@ -7773,9 +11308,9 @@ TEST_F(ForwardReflectionBake, CancellingFinalEncodingDoesNotPublishOrLoseTheFp16
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     ASSERT_NO_FATAL_FAILURE(Request());
     ASSERT_NO_FATAL_FAILURE(Complete());
-    bake->Bake();
+    bake->RebuildAll();
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    ASSERT_NO_FATAL_FAILURE(Complete()); // An entirely fresh manual Bake re-captures first.
+    ASSERT_NO_FATAL_FAILURE(Complete());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     ASSERT_TRUE(bake->Status().saving);
     ASSERT_FALSE(projectAssets.IsScanning());
@@ -7805,9 +11340,9 @@ TEST_F(ForwardReflectionBake, SourceEditDuringFinalEncodingCannotCommitStaleByte
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     ASSERT_NO_FATAL_FAILURE(Request());
     ASSERT_NO_FATAL_FAILURE(Complete());
-    bake->Bake();
+    bake->RebuildAll();
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    ASSERT_NO_FATAL_FAILURE(Complete()); // An entirely fresh manual Bake re-captures first.
+    ASSERT_NO_FATAL_FAILURE(Complete());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     ASSERT_TRUE(bake->Status().saving);
     auto submitted = Draw();
@@ -7840,7 +11375,7 @@ TEST_F(ForwardReflectionBake, WholeLowAndFinalStagesReachTheRealForwardConsumer)
     ASSERT_NO_FATAL_FAILURE(Request());
     // A second document owner shares the Registry, not request-local version paths.
     duct::editor::LightingBake sibling(scene.resources, scene.assets, *setup.context.gpuRuntime,
-                                       *scene.runtime);
+                                       *scene.runtime, scene.Jobs());
     ASSERT_TRUE(sibling.InitializeShaders(*scene.shaderLibrary).IsOk());
     auto parallel = sibling.Request({.world = &scene.scene,
                                      .document = document.get(),
@@ -7910,17 +11445,19 @@ TEST_F(ForwardReflectionBake, WholeLowAndFinalStagesReachTheRealForwardConsumer)
                   document->SourceRevision().Unwrap());
     }
     EXPECT_EQ(duct::editor::ReadBinaryFile(source.absolutePath).Unwrap(), savedScene);
-    // Publishing output does not invalidate its own input; rebaking identical input
-    // changes phase, not the validity or saved state of the retained final snapshot.
+    // Publishing output does not invalidate its own input; an incremental request for
+    // identical input preserves the published snapshot and schedules no work.
     ASSERT_TRUE(bake->Request({.world = &scene.scene,
                                .document = document.get(),
                                .documentGeneration = [&] { return generation; },
                                .quality = {.cubeSize = 4, .sampleStages = {1, 4}}})
                     .IsOk());
-    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Capturing);
+    EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Idle);
+    EXPECT_EQ(bake->StatusText(), "Up to date.");
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(bake->Capture(), nullptr);
     EXPECT_EQ(bake->Status().preview, duct::editor::LightingPreviewValidity::Current);
     EXPECT_TRUE(bake->Status().published);
-    bake->Cancel();
 }
 
 TEST_F(ForwardLocalReflections, OneDrawCrossesTwoBoxesAndOutsideReturnsGlobalWithEdgeTransition) {

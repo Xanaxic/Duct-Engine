@@ -253,7 +253,7 @@ auto SceneRenderPathAdapter::Name() const noexcept -> std::string_view {
     return "scene";
 }
 
-auto SceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
+auto SceneRenderPathAdapter::Tick(EngineContext& engine) -> Result<void> {
     if (!impl_->activeSnapshot.has_value()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Scene product Tick requires an active render frame snapshot",
@@ -270,10 +270,11 @@ auto SceneRenderPathAdapter::Tick(EngineContext&) -> Result<void> {
             .clearColor = rhi::ClearColor{},
             .environmentFallback = std::nullopt,
             .objectMask = {},
+            .enableDepthNormalPrepass = true,
         });
     }
     return impl_->renderRuntime->Extract(*impl_->activeSnapshot, impl_->frameContext,
-                                         std::move(views));
+                                         std::move(views), engine.renderDeltaSeconds);
 }
 
 auto SceneRenderPathAdapter::BuildFrameGraph(RenderPathFrameContext& context) -> Result<void> {

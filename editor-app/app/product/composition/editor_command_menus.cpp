@@ -237,9 +237,13 @@ constexpr Description kViewMenuEntries[]{
 };
 constexpr Description kLightingItems[]{
     {"Bake", "duct.command.scene.lighting.bake"},
+    {"Bake Lightmaps Only", "duct.command.scene.lighting.bake_lightmaps"},
+    {"Rebuild All", "duct.command.scene.lighting.rebuild_all"},
+    kSeparator,
     {"Preview", "duct.command.scene.lighting.preview"},
-    {"Cancel Bake", "duct.command.scene.lighting.cancel"},
     {"Auto Preview", "duct.command.scene.lighting.auto"},
+    kSeparator,
+    {"Cancel Bake", "duct.command.scene.lighting.cancel"},
     {"Clear Baked", "duct.command.scene.lighting.clear"},
 };
 constexpr Description kSceneItems[]{

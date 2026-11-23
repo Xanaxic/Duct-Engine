@@ -1,12 +1,9 @@
 #pragma once
 
 #include "engine/resource/resource_ref.h"
+#include "engine/scene/components/environment.h"
 
 #include <cstdint>
-
-namespace duct::resource {
-class EnvironmentResource;
-} // namespace duct::resource
 
 namespace duct::scene_renderer {
 
@@ -22,6 +19,11 @@ struct RenderEnvironmentData {
     RenderEnvironmentStatus status = RenderEnvironmentStatus::NoEnvironment;
     std::uint32_t activeEnvironmentCount = 0;
     duct::resource::Ref<duct::resource::EnvironmentResource> environment{};
+    scene::ExposureSettings exposure{};
+    scene::ExposureFieldIssue exposureIssue = scene::ExposureFieldIssue::None;
+    scene::AmbientOcclusionSettings ambientOcclusion{};
+    scene::AmbientOcclusionFieldIssue ambientOcclusionIssue =
+        scene::AmbientOcclusionFieldIssue::None;
 };
 
 } // namespace duct::scene_renderer

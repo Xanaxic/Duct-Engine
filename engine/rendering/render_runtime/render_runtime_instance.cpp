@@ -47,6 +47,7 @@ namespace {
     capture.worldId = attached ? attached->id : mainWorld;
     capture.outputId = request.outputId;
     capture.frameKind = request.frameKind;
+    capture.exposureContext = request.exposureContext;
     capture.captureReflectionRadiance = request.captureReflectionRadiance;
     capture.reflectionProbePreviews = request.reflectionProbePreviews;
     capture.reflectionPreview = request.reflectionPreview;
@@ -251,7 +252,7 @@ auto Instance::BeginFrame(const render::FrameSnapshot& snapshot,
 }
 
 auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameContext& frameContext,
-                       std::vector<ViewRequest> requests) -> Result<void> {
+                       std::vector<ViewRequest> requests, float deltaSeconds) -> Result<void> {
     DUCT_PROFILE_SCOPE("Render prepare", duct::profiler::Owner::Scene);
     if (inputState_ != FrameInputState::AwaitingInputs) {
         if (inputState_ == FrameInputState::NoActiveInputs) {
@@ -285,7 +286,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
     }
     std::unordered_set<std::string> outputIds;
     std::vector<scene_renderer::RenderSceneCaptureRequest> captures;
-    PipelineFrameSettings frameSettings{.serial = snapshot.serial};
+    PipelineFrameSettings frameSettings{.serial = snapshot.serial, .deltaSeconds = deltaSeconds};
     for (auto& request : requests) {
         if (request.frameKind != activeFrameKind_ ||
             !outputIds.insert(request.outputId.value).second) {
@@ -333,6 +334,7 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .displayNamePrefix = request.displayNamePrefix,
             .captureReflectionRadiance = request.captureReflectionRadiance,
             .captureIrradiance = request.captureIrradiance,
+            .enableDepthNormalPrepass = request.enableDepthNormalPrepass,
             .irradianceVolume = request.irradianceVolume,
             .reflectionProbePreviews = std::move(request.reflectionProbePreviews),
             .irradianceProbePreview = request.irradianceProbePreview,
@@ -472,6 +474,11 @@ auto Instance::GetPublishedSceneColor(const render::OutputId& outputId) const no
 auto Instance::GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
     -> std::optional<render::DepthGraphBinding> {
     return controls_ ? controls_->GetPublishedSceneDepth(outputId) : std::nullopt;
+}
+
+auto Instance::GetPublishedSceneViewNormal(const render::OutputId& outputId) const noexcept
+    -> std::optional<render::GraphTextureBinding> {
+    return controls_ ? controls_->GetPublishedSceneViewNormal(outputId) : std::nullopt;
 }
 
 auto Instance::GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept

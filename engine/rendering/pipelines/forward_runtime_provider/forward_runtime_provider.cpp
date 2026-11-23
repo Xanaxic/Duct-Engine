@@ -85,6 +85,11 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
         return controls_->GetPublishedSceneDepth(outputId);
     }
 
+    [[nodiscard]] auto GetPublishedSceneViewNormal(const render::OutputId& outputId) const noexcept
+        -> std::optional<render::GraphTextureBinding> override {
+        return controls_->GetPublishedSceneViewNormal(outputId);
+    }
+
     [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> override {
         return controls_->GetPublishedDisplayColor(outputId);
@@ -102,7 +107,8 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
 
     [[nodiscard]] auto SetFrameSettings(render_runtime::PipelineFrameSettings settings)
         -> Result<void> override {
-        render_pipeline_forward::PipelineFrameSettings forward{.serial = settings.serial};
+        render_pipeline_forward::PipelineFrameSettings forward{
+            .serial = settings.serial, .deltaSeconds = settings.deltaSeconds};
         for (auto& view : settings.views) {
             render_pipeline_forward::ViewShading shading;
             if (const auto* wireframe =
@@ -119,6 +125,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
                 .displayNamePrefix = view.displayNamePrefix,
                 .captureReflectionRadiance = view.captureReflectionRadiance,
                 .captureIrradiance = view.captureIrradiance,
+                .enableDepthNormalPrepass = view.enableDepthNormalPrepass,
                 .irradianceVolume = view.irradianceVolume,
                 .reflectionProbePreviews = std::move(view.reflectionProbePreviews),
                 .irradianceProbePreview = view.irradianceProbePreview,

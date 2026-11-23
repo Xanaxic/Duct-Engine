@@ -72,12 +72,14 @@ struct ViewRequest {
     std::string displayNamePrefix{};
     bool captureReflectionRadiance = false;
     bool captureIrradiance = false;
+    bool enableDepthNormalPrepass = false;
     std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume{};
     std::vector<core::SceneEntityId> reflectionProbePreviews{};
     core::SceneEntityId irradianceProbePreview{};
     // Whole immutable preview; null keeps authored asset references. Its owner retains CPU
     // versions.
     std::shared_ptr<const std::vector<scene_renderer::RenderReflectionProbe>> reflectionPreview{};
+    render::ExposureHistoryContext exposureContext{};
 };
 
 } // namespace duct::render_runtime

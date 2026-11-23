@@ -96,14 +96,23 @@ auto ResolveTexture(resource::AssetRegistry& assets, resource::Registry& resourc
 
 } // namespace
 
+auto GetStandardPBRWhiteTexture(render_residency::Manager& residency,
+                                render_residency::UploadTransaction* upload)
+    -> Result<std::reference_wrapper<const render_residency::TextureRecord>> {
+    constexpr auto slot = resource::MaterialTextureSlot::BaseColor;
+    DUCT_TRY_ASSIGN(const auto white,
+                    render_assets::material::MakeStandardPBRFallbackTexture(slot));
+    return residency.CreateExplicitTextureEntry(
+        white, "forward_standard_pbr_fallback_base_color",
+        {.colorSpace =
+             render_assets::material::ExpectedStandardPBRTextureColorSpace(slot).Unwrap()},
+        upload);
+}
+
 auto CreateStandardPBRFallbackTextures(render_residency::Manager& residency,
                                        render_residency::UploadTransaction* upload)
     -> Result<MaterialTextureFallbacks> {
-    auto fallbackAlbedoResource = render_assets::material::MakeStandardPBRFallbackTexture(
-        resource::MaterialTextureSlot::BaseColor);
-    if (fallbackAlbedoResource.IsErr()) {
-        return Result<MaterialTextureFallbacks>::Err(std::move(fallbackAlbedoResource).TakeError());
-    }
+    DUCT_TRY_ASSIGN(const auto albedo, GetStandardPBRWhiteTexture(residency, upload));
     auto fallbackNormalResource = render_assets::material::MakeStandardPBRFallbackTexture(
         resource::MaterialTextureSlot::Normal);
     if (fallbackNormalResource.IsErr()) {
@@ -121,17 +130,6 @@ auto CreateStandardPBRFallbackTextures(render_residency::Manager& residency,
             std::move(fallbackEmissiveResource).TakeError());
     }
 
-    auto fallbackAlbedoResult = residency.CreateExplicitTextureEntry(
-        fallbackAlbedoResource.Unwrap(), "forward_standard_pbr_fallback_base_color",
-        render_residency::TexturePolicy{
-            .colorSpace = render_assets::material::ExpectedStandardPBRTextureColorSpace(
-                              resource::MaterialTextureSlot::BaseColor)
-                              .Unwrap()},
-        upload);
-    if (fallbackAlbedoResult.IsErr()) {
-        return duct::PropagateError(std::move(fallbackAlbedoResult).TakeError(),
-                                    "Forward albedo fallback texture failed");
-    }
     auto fallbackNormalResult = residency.CreateExplicitTextureEntry(
         fallbackNormalResource.Unwrap(), "forward_standard_pbr_fallback_normal",
         render_residency::TexturePolicy{
@@ -167,7 +165,7 @@ auto CreateStandardPBRFallbackTextures(render_residency::Manager& residency,
     }
 
     return Result<MaterialTextureFallbacks>::Ok(MaterialTextureFallbacks{
-        .albedo = fallbackAlbedoResult.Unwrap().get(),
+        .albedo = albedo,
         .normal = fallbackNormalResult.Unwrap().get(),
         .metallicRoughness = fallbackMrResult.Unwrap().get(),
         .emissive = fallbackEmissiveResult.Unwrap().get(),
@@ -300,6 +298,12 @@ auto MaterialBindings::Create(rhi::Device& device, gpu_runtime::Runtime& gpuRunt
     if (acquired.IsErr())
         return failError(std::move(acquired).TakeError());
     bindings->atlasSampler_ = acquired.Unwrap();
+    sampler.minFilter = sampler.magFilter = rhi::FilterMode::Nearest;
+    sampler.debugName = "scene_view_normal_sampler";
+    auto nearest = gpuRuntime.AcquireSampler(sampler);
+    if (nearest.IsErr())
+        return failError(std::move(nearest).TakeError());
+    bindings->viewNormalSampler_ = nearest.Unwrap();
     return Result<std::unique_ptr<MaterialBindings>>::Ok(std::move(bindings));
 }
 
@@ -333,6 +337,8 @@ void MaterialBindings::Destroy() noexcept {
     shadowBindings_.clear();
     RetireOrFatal(gpuRuntime_, atlasSampler_, "irradiance_fallback_sampler_destroy");
     atlasSampler_.Reset();
+    RetireOrFatal(gpuRuntime_, viewNormalSampler_, "scene_view_normal_sampler_destroy");
+    viewNormalSampler_.Reset();
     RetireOrFatal(gpuRuntime_, shadowSampler_, "shadow_sampler_destroy");
     shadowSampler_.Reset();
     if (!deviceLost)
@@ -487,7 +493,9 @@ auto MaterialBindings::BindFrame(
     const IrradianceSetUniforms& irradianceUniforms, rhi::CombinedImageSamplerBinding irradiance,
     rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData,
     LightClusterSlot* clusters, rhi::CombinedImageSamplerBinding lightmap,
-    rhi::BindGroupHandle& lightmapGroup) -> Result<rhi::BindGroupHandle> {
+    rhi::BindGroupHandle& lightmapGroup, rhi::TextureHandle sceneViewNormal,
+    rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao)
+    -> Result<rhi::BindGroupHandle> {
     lightmapGroup.Reset();
     DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
     auto& slots = frameBindings_[output.value];
@@ -508,8 +516,8 @@ auto MaterialBindings::BindFrame(
                                                .data = std::as_bytes(std::span{&uniforms, 1}),
                                                .debugName = "scene_frame_uniforms"}));
     DUCT_TRY(gpuRuntime_->ConsumeUpload(uploadedFrame));
-    // Wireframe reads only Frame[0]; its layout must not require unwritten atlas descriptors.
-    if (!irradiance.texture.IsValid()) {
+    // Wireframe and the prepass read only Frame[0]. The prepass must not bind its output as SRV.
+    if (!irradiance.texture.IsValid() || geometryFrameGroup != nullptr) {
         if (!binding.wireframeBindGroup.IsValid()) {
             DUCT_TRY_ASSIGN(
                 binding.wireframeBindGroup,
@@ -523,7 +531,10 @@ auto MaterialBindings::BindFrame(
             .type = rhi::BindingType::UniformBuffer,
             .buffer = {.buffer = binding.frameUbo, .range = frameRange}};
         DUCT_TRY(gpuRuntime_->UpdateBindGroup(std::span{&write, 1}));
-        return Result<rhi::BindGroupHandle>::Ok(binding.wireframeBindGroup);
+        if (geometryFrameGroup != nullptr)
+            *geometryFrameGroup = binding.wireframeBindGroup;
+        if (!irradiance.texture.IsValid())
+            return Result<rhi::BindGroupHandle>::Ok(binding.wireframeBindGroup);
     }
     if (!binding.irradianceUbo.IsValid()) {
         DUCT_TRY_ASSIGN(binding.irradianceUbo,
@@ -565,7 +576,15 @@ auto MaterialBindings::BindFrame(
         rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
                             .binding = 4,
                             .type = rhi::BindingType::CombinedImageSampler,
-                            .image = probeData}};
+                            .image = probeData},
+        rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
+                            .binding = 7,
+                            .type = rhi::BindingType::CombinedImageSampler,
+                            .image = {.texture = gtao, .sampler = viewNormalSampler_}},
+        rhi::BindGroupWrite{.bindGroup = binding.bindGroup,
+                            .binding = 8,
+                            .type = rhi::BindingType::CombinedImageSampler,
+                            .image = {.texture = sceneViewNormal, .sampler = viewNormalSampler_}}};
     DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
     if (lightmap.texture.IsValid()) {
         if (!binding.lightmapBindGroup.IsValid()) {
@@ -583,15 +602,15 @@ auto MaterialBindings::BindFrame(
                                                        .memoryUsage = rhi::MemoryUsage::GpuOnly,
                                                        .debugName = "empty_local_light_table"}));
         }
-        std::array<rhi::BindGroupWrite, 7> lightmapWrites;
+        std::array<rhi::BindGroupWrite, writes.size() + 2> lightmapWrites;
         std::ranges::copy(writes, lightmapWrites.begin());
-        lightmapWrites[5] = {
+        lightmapWrites[writes.size()] = {
             .binding = 5,
             .type = rhi::BindingType::ReadOnlyStorageBuffer,
             .buffer = {.buffer = clusters ? clusters->storage : emptyLocalLightTable_,
                        .range = clusters ? clusters->storageBytes : 4,
                        .stride = 4}};
-        lightmapWrites[6] = {
+        lightmapWrites.back() = {
             .binding = 6,
             .type = rhi::BindingType::CombinedImageSampler,
             .image = {.texture = lightmap.texture,
@@ -608,7 +627,7 @@ auto MaterialBindings::BindFrame(
                                                 .kind = gpu_runtime::DescriptorKind::SampledTexture,
                                                 .debugName = "clustered_scene_frame_binding"}));
         }
-        std::array<rhi::BindGroupWrite, 6> clusteredWrites;
+        std::array<rhi::BindGroupWrite, writes.size() + 1> clusteredWrites;
         std::ranges::copy(writes, clusteredWrites.begin());
         clusteredWrites.back() = {
             .binding = 5,

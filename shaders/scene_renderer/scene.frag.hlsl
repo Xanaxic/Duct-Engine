@@ -17,10 +17,12 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
 StructuredBuffer<uint> lightTable : register(t5, space0);
 #endif
 
-#include "material_uniforms.hlsli"
+#include "scene_material_coverage.hlsli"
 
-Texture2D albedoTexture : register(t1, space1);
-SamplerState albedoSampler : register(s1, space1);
+Texture2D gtaoTexture : register(t7, space0);
+SamplerState gtaoSampler : register(s7, space0);
+Texture2D<float4> sceneViewNormal : register(t8, space0);
+SamplerState sceneViewNormalSampler : register(s8, space0);
 Texture2D normalTexture : register(t2, space1);
 SamplerState normalSampler : register(s2, space1);
 Texture2D metallicRoughnessTexture : register(t3, space1);
@@ -52,7 +54,6 @@ static const float kPi = 3.14159265359;
 static const float kEpsilon = 0.0001;
 static const float kVectorEpsilon = 0.000001;
 static const float kMinRoughness = 0.045;
-static const float kAlphaModeMask = 1.0;
 
 float DistributionGGX(float3 normal, float3 halfVector, float roughness) {
     const float a = roughness * roughness;
@@ -69,9 +70,7 @@ float GeometrySchlickGGX(float nDotV, float roughness) {
     return nDotV / max(nDotV * (1.0 - k) + k, kEpsilon);
 }
 
-float GeometrySmith(float3 normal, float3 viewDir, float3 lightDir, float roughness) {
-    const float nDotV = max(dot(normal, viewDir), 0.0);
-    const float nDotL = max(dot(normal, lightDir), 0.0);
+float GeometrySmith(float nDotV, float nDotL, float roughness) {
     const float ggxV = GeometrySchlickGGX(nDotV, roughness);
     const float ggxL = GeometrySchlickGGX(nDotL, roughness);
     return ggxV * ggxL;
@@ -85,25 +84,10 @@ float3 FresnelSchlickRoughness(float cosTheta, float3 f0, float roughness) {
     return f0 + (max((1.0 - roughness).xxx, f0) - f0) * pow(saturate(1.0 - cosTheta), 5.0);
 }
 
-struct PixelInput {
-    float4 position : SV_Position;
-    float3 worldPosition : TEXCOORD0;
-    float3 worldNormal : TEXCOORD1;
-    float2 uv : TEXCOORD2;
-    float3 worldTangent : TEXCOORD3;
-    float3 worldBitangent : TEXCOORD4;
-    float2 uv1 : TEXCOORD5;
-    float4 color : COLOR0;
-#ifdef DUCT_LIGHTMAP
-    float2 lightmapUv : TEXCOORD6;
-    nointerpolation float lightmapValid : TEXCOORD7;
-#endif
-};
+#include "scene_vertex_output.hlsli"
 
-float2 TransformUv(PixelInput input, uint slot) {
-    float3 uv = float3(textureUvRows[slot * 2].w > 0.5 ? input.uv1 : input.uv, 1.0);
-    return float2(dot(textureUvRows[slot * 2].xyz, uv),
-                  dot(textureUvRows[slot * 2 + 1].xyz, uv));
+float2 TransformUv(VertexOutput input, uint slot) {
+    return MaterialUv(input.uv, input.uv1, slot);
 }
 
 
@@ -169,13 +153,13 @@ float3 EvaluateDirectLight(float3 normal, float3 viewDir, float3 lightDir, float
     float nDotL = max(dot(normal, lightDir), 0.0);
     float3 halfVectorRaw = viewDir + lightDir;
     float halfLengthSq = dot(halfVectorRaw, halfVectorRaw);
-    if (nDotL <= 0.0 || nDotV <= 0.0 || halfLengthSq <= kVectorEpsilon) {
+    if (nDotL <= 0.0 || halfLengthSq <= kVectorEpsilon) {
         return 0.0.xxx;
     }
     float3 halfVector = halfVectorRaw * rsqrt(halfLengthSq);
     float hDotV = max(dot(halfVector, viewDir), 0.0);
     float d = DistributionGGX(normal, halfVector, roughness);
-    float g = GeometrySmith(normal, viewDir, lightDir, roughness);
+    float g = GeometrySmith(nDotV, nDotL, roughness);
     float3 f = FresnelSchlick(hDotV, f0);
     float3 specular = (d * g * f) / max(4.0 * nDotV * nDotL, kEpsilon);
     float3 diffuse = (1.0.xxx - f) * (1.0 - metallic) * albedo / kPi;
@@ -187,12 +171,17 @@ float3 EvaluateDirectLight(float3 normal, float3 viewDir, float3 lightDir, float
 #include "local_light_shading.inc"
 #endif
 
-float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
+float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const float4 albedoSample = albedoTexture.Sample(albedoSampler, TransformUv(input, 0));
     const float3 albedo = albedoSample.rgb * baseColorFactor.rgb * input.color.rgb;
-    const float alpha = albedoSample.a * baseColorFactor.a * input.color.a;
-    if (abs(alphaParams.y - kAlphaModeMask) < 0.5) {
-        clip(alpha - alphaParams.x);
+    const float alpha = MaterialBaseAlpha(albedoSample.a, input.color.a);
+    if (MaterialAlphaRejected(alpha)) {
+        discard;
+    }
+    if ((environmentFlags.w & 1u) != 0u && alphaParams.y < 1.5 &&
+        input.position.z >= 65534.0 / 65535.0) {
+        if (sceneViewNormal.Load(int3(int2(input.position.xy), 0)).a < 0.5)
+            discard;
     }
 
     float3 normalSample = normalTexture.Sample(normalSampler, TransformUv(input, 1)).xyz * 2.0 - 1.0;
@@ -229,7 +218,7 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     const float lightIntensity = max(lightDirectionIntensity.w, 0.0);
     const float ambientStrength = max(lightColorAmbient.w, 0.0);
 
-    const float nDotV = max(dot(normal, viewDir), 0.0);
+    const float nDotV = max(abs(dot(normal, viewDir)), 1e-4);
     const float3 f0 = lerp(0.04.xxx, albedo, metallic);
     float3 direct = 0.0.xxx;
     if (viewLengthSq > kVectorEpsilon && lightLengthSq > kVectorEpsilon && lightIntensity > 0.0) {
@@ -237,13 +226,26 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
                                      roughness, lightColor, lightIntensity);
     }
 
-    float3 ambient = albedo * ambientStrength;
+    float3 indirectDiffuse = albedo * ambientStrength;
+    float3 indirectSpecular = 0.0;
     // Interpolated/normal-mapped normals can face past the view at grazing angles.
     // Keep IBL active there; switching to flat ambient introduces a black seam.
     const bool volumeDiffuse = IsInsideIrradianceVolume(input.worldPosition);
 #ifdef DUCT_LIGHTMAP
+    bool hasBakedSurface = false;
     const bool validLightmap = input.lightmapValid > 0.5;
-    if (environmentFlags.x != 0u || volumeDiffuse || validLightmap) {
+    float2 uvL0 = float2(input.lightmapUv.x, input.lightmapUv.y * 0.5);
+    float4 L0 = 0.0;
+    if (validLightmap && isFrontFace) {
+        // Preserve clamp-to-edge inside each page, not across the L0/L1 seam.
+        uint width, height;
+        lightmapAtlas.GetDimensions(width, height);
+        const float inset = 0.5 / float(height);
+        uvL0.y = clamp(uvL0.y, inset, 0.5 - inset);
+        L0 = lightmapAtlas.SampleLevel(lightmapSampler, uvL0, 0.0);
+        hasBakedSurface = L0.a > 0.5;
+    }
+    if (environmentFlags.x != 0u || volumeDiffuse || hasBakedSurface) {
 #else
     if (environmentFlags.x != 0u || volumeDiffuse) {
 #endif
@@ -253,33 +255,53 @@ float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
             input.worldPosition, geometricNormal, normal, reflect(-viewDir, normal), viewDir, roughness,
             environmentParams.x, environmentFlags.x != 0u, environmentFlags.z != 0u);
         const float2 brdf = brdfLutTexture.Sample(brdfLutSampler, float2(nDotV, roughness)).rg;
-        const float3 specular = indirect.specularRadiance * (f * brdf.x + brdf.y);
-        ambient = indirect.coverage > 0.0
+        indirectSpecular = indirect.specularRadiance * (f * brdf.x + brdf.y);
+        indirectDiffuse = indirect.coverage > 0.0
                     ? kD * indirect.irradiance * albedo / kPi
                     : albedo * ambientStrength;
 #ifdef DUCT_LIGHTMAP
-        if (validLightmap)
-            ambient = kD * lightmapAtlas.SampleLevel(lightmapSampler, input.lightmapUv, 0.0).rgb *
-                      albedo / kPi;
+        if (hasBakedSurface) {
+            const float2 uvL1 = uvL0 + float2(0.0, 0.5);
+            const float3 v = lightmapAtlas.SampleLevel(lightmapSampler, uvL1, 0.0).rgb;
+            const float s = min(length(v), 1.0);
+            float gain = 1.0;
+            if (s > 0.0) {
+                const float3 D = normalize(v);
+                const float c0 = max(dot(geometricNormal, D), 0.0);
+                const float c1 = max(dot(normal, D), 0.0);
+                gain = clamp(1.0 + s * (c1 - c0) / max(c0, 0.25), 0.0, 4.0);
+            }
+            indirectDiffuse = kD * L0.rgb * gain * albedo / kPi;
+        }
 #endif
-        ambient += specular;
     }
 
-    const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, TransformUv(input, 4)).r, metallicRoughnessPadding.z);
+    const float materialAO = lerp(1.0, occlusionTexture.Sample(occlusionSampler, TransformUv(input, 4)).r, metallicRoughnessPadding.z);
+    float aoOnly = materialAO;
+    float indirectOcclusion = materialAO;
+    float3 ambient = indirectDiffuse + indirectSpecular;
+    if ((environmentFlags.w & 2u) != 0u && alphaParams.y < 1.5) {
+        const float gtao = gtaoTexture.Load(int3(int2(input.position.xy), 0)).r;
+        aoOnly = min(materialAO, gtao);
+        ambient = ApplyScreenSpaceOcclusion(indirectDiffuse, indirectSpecular, albedo, aoOnly,
+                                            nDotV, roughness);
+        indirectOcclusion = 1.0;
+    }
     #ifdef DUCT_CSM
     direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir);
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
-#ifdef DUCT_LIGHTMAP
-    if (viewLengthSq > kVectorEpsilon && nDotV > 0.0 && lightGrid.w != 0u) {
-#else
-    if (viewLengthSq > kVectorEpsilon && nDotV > 0.0) {
-#endif
+    if (viewLengthSq > kVectorEpsilon && lightGrid.w != 0u) {
         direct += SumLocalLights(input.position.xy, input.worldPosition, normal, viewDir,
-                                 nDotV, albedo, f0, metallic, roughness);
+                                 nDotV, albedo, f0, metallic, roughness,
+#ifdef DUCT_LIGHTMAP
+                                 hasBakedSurface);
+#else
+                                 false);
+#endif
     }
 #endif
-    const float3 color = ComposeIndirectLighting(ambient, occlusion, direct, emissive,
+    const float3 color = ComposeIndirectLighting(ambient, indirectOcclusion, aoOnly, direct, emissive,
                                                  environmentFlags.y);
     if (environmentFlags.z != 0u && alphaParams.y < 1.5) {
         const float sign = isFrontFace ? 1.0 : -1.0;

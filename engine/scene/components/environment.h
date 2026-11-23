@@ -3,15 +3,88 @@
 #include "engine/resource/resource_ref.h"
 #include "engine/serialization/reflection_macros.h"
 
+#include <cstdint>
+
 namespace duct::resource {
 class EnvironmentResource;
 } // namespace duct::resource
 
 namespace duct::scene {
 
+enum class ExposureMode : std::uint8_t { Manual = 0, Auto = 1 };
+
+inline constexpr float kExposureEVLimit = 24.0F;
+inline constexpr float kExposureCompensationLimit = 8.0F;
+inline constexpr float kExposureSpeedMin = 0.1F;
+inline constexpr float kExposureSpeedMax = 16.0F;
+
+struct ExposureSettings {
+    ExposureMode exposureMode = ExposureMode::Manual;
+    float manualEV = 0.0F;
+    float compensationEV = 0.0F;
+    float minEV = -16.0F;
+    float maxEV = 24.0F;
+    float lowPercent = 5.0F; // Percent, not a fraction.
+    float highPercent = 90.0F;
+    float speedUp = 3.0F; // Half-lives per second.
+    float speedDown = 1.0F;
+
+    auto operator==(const ExposureSettings&) const -> bool = default;
+};
+
+inline constexpr ExposureSettings kDefaultExposureSettings{};
+
+enum class ExposureFieldIssue : std::uint8_t {
+    None,
+    Mode,
+    ManualEV,
+    Compensation,
+    EVRange,
+    Percentiles,
+    Speed
+};
+
+[[nodiscard]] auto ValidateExposureFields(const ExposureSettings& settings) noexcept
+    -> ExposureFieldIssue;
+[[nodiscard]] auto ExposureIssueMessage(ExposureFieldIssue issue) noexcept -> const char*;
+[[nodiscard]] auto ComputeExposureMultiplier(float baseEV, float compensationEV) noexcept -> float;
+
+inline constexpr float kAORadiusMin = 0.05F;
+inline constexpr float kAORadiusMax = 1.0F;
+
+struct AmbientOcclusionSettings {
+    bool enabled = true;
+    float radius = 0.45F;
+    float intensity = 1.0F;
+};
+
+inline constexpr AmbientOcclusionSettings kDefaultAmbientOcclusionSettings{};
+
+enum class AmbientOcclusionFieldIssue : std::uint8_t { None, Radius, Intensity };
+
+[[nodiscard]] auto ValidateAmbientOcclusionFields(const AmbientOcclusionSettings& settings) noexcept
+    -> AmbientOcclusionFieldIssue;
+[[nodiscard]] auto AmbientOcclusionIssueMessage(AmbientOcclusionFieldIssue issue) noexcept -> const
+    char*;
+
 struct EnvironmentComponent {
     duct::resource::Ref<duct::resource::EnvironmentResource> environment;
     bool isActive = true;
+    ExposureMode exposureMode = kDefaultExposureSettings.exposureMode;
+    float manualEV = kDefaultExposureSettings.manualEV;
+    float compensationEV = kDefaultExposureSettings.compensationEV;
+    float minEV = kDefaultExposureSettings.minEV;
+    float maxEV = kDefaultExposureSettings.maxEV;
+    float lowPercent = kDefaultExposureSettings.lowPercent;
+    float highPercent = kDefaultExposureSettings.highPercent;
+    float speedUp = kDefaultExposureSettings.speedUp;
+    float speedDown = kDefaultExposureSettings.speedDown;
+    bool aoEnabled = kDefaultAmbientOcclusionSettings.enabled;
+    float aoRadius = kDefaultAmbientOcclusionSettings.radius;
+    float aoIntensity = kDefaultAmbientOcclusionSettings.intensity;
+
+    [[nodiscard]] auto Exposure() const noexcept -> ExposureSettings;
+    [[nodiscard]] auto AmbientOcclusion() const noexcept -> AmbientOcclusionSettings;
 
     DUCT_REFLECT()
 };

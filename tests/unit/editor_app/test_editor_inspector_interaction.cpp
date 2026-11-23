@@ -14,6 +14,7 @@
 #include "engine/ecs/world.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -1103,6 +1104,170 @@ TEST_F(InspectorInteractionFixture, MobilitySelectionIsAnUndoableSceneEdit) {
     EXPECT_EQ(mesh.mobility, scene::MeshMobility::Movable);
 }
 
+TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKeepsHiddenValues) {
+    auto added = world_->AddComponent<scene::EnvironmentComponent>(
+        entity_, scene::EnvironmentComponent{.manualEV = 2.0F,
+                                             .minEV = -4.0F,
+                                             .maxEV = 5.0F,
+                                             .lowPercent = 10.0F,
+                                             .highPercent = 80.0F});
+    ASSERT_TRUE(added.IsOk());
+    auto& settings = added.Unwrap().get();
+    const auto section = [&] {
+        const auto sections = projection_->Model().sections;
+        return std::ranges::find(sections, "Environment Component",
+                                 &inspector::SectionModel::title);
+    };
+    ASSERT_TRUE(Reproject().IsOk());
+    auto environment = section();
+    ASSERT_NE(environment, projection_->Model().sections.end());
+    ASSERT_EQ(environment->rows.size(), 8U);
+    const inspector::EnumRowModel* mode = nullptr;
+    for (const auto& row : environment->rows) {
+        if (const auto* choice = std::get_if<inspector::EnumRowModel>(&row))
+            mode = choice;
+    }
+    ASSERT_NE(mode, nullptr);
+    EXPECT_EQ(mode->label, "Exposure Mode");
+    EXPECT_EQ(mode->presentation, inspector::EnumPresentation::Segments);
+    ASSERT_EQ(mode->options.size(), 2U);
+    EXPECT_EQ(mode->options[0].label, "Manual");
+    EXPECT_EQ(mode->options[1].label, "Auto");
+    const auto checkRange = [&](std::string_view name, float minimum, float maximum,
+                                std::string_view hint) {
+        for (const auto& row : section()->rows) {
+            const auto* number = std::get_if<inspector::FloatRowModel>(&row);
+            if (number && number->label == name) {
+                EXPECT_EQ(number->minimum, minimum) << name;
+                EXPECT_EQ(number->maximum, maximum) << name;
+                EXPECT_EQ(number->hint, hint) << name;
+                return;
+            }
+        }
+        ADD_FAILURE() << "Missing exposure field " << name;
+    };
+    checkRange("Manual EV", -24.0F, 24.0F, "EV");
+    checkRange("Compensation", -8.0F, 8.0F, "EV");
+    const auto key = mode->key;
+    const auto select = [&](scene::ExposureMode value) {
+        const std::array<inspector::Intent, 3> intents{
+            inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Begin},
+            inspector::EditPropertyIntent{.key = key,
+                                          .phase = inspector::PropertyEditPhase::Update,
+                                          .value = core::MakeEnumRawValue(value)},
+            inspector::EditPropertyIntent{.key = key,
+                                          .phase = inspector::PropertyEditPhase::Commit},
+        };
+        return Dispatch(intents, Owner(key));
+    };
+    ASSERT_TRUE(select(scene::ExposureMode::Auto).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    ASSERT_EQ(section()->rows.size(), 13U);
+    checkRange("Min EV", -24.0F, 5.0F, "EV");
+    checkRange("Max EV", -4.0F, 24.0F, "EV");
+    checkRange("Low Percent", 0.0F, 79.99F, "%");
+    checkRange("High Percent", 10.01F, 100.0F, "%");
+    checkRange("Speed Up", 0.1F, 16.0F, "1/s");
+    checkRange("Speed Down", 0.1F, 16.0F, "1/s");
+    EXPECT_EQ(settings.manualEV, 2.0F);
+    ASSERT_TRUE(select(scene::ExposureMode::Manual).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(settings.lowPercent, 10.0F);
+    EXPECT_EQ(settings.highPercent, 80.0F);
+    EXPECT_TRUE(projection_->QuickProperties().empty());
+
+    settings.manualEV = 25.0F;
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto* warning = std::get_if<inspector::TextRowModel>(&section()->rows.back());
+    ASSERT_NE(warning, nullptr);
+    EXPECT_TRUE(warning->warning);
+    EXPECT_NE(warning->access, inspector::PropertyAccess::Editable);
+    EXPECT_NE(warning->value.find("Manual EV"), std::string_view::npos);
+}
+
+TEST_F(InspectorInteractionFixture, AmbientOcclusionToggleHidesFieldsWithoutLosingValues) {
+    auto added = world_->AddComponent<scene::EnvironmentComponent>(
+        entity_, scene::EnvironmentComponent{.aoRadius = 0.7F, .aoIntensity = 0.35F});
+    ASSERT_TRUE(added.IsOk());
+    auto& settings = added.Unwrap().get();
+    const auto find = [&]<typename Row>(std::string_view label) -> const Row* {
+        const auto sections = projection_->Model().sections;
+        const auto section =
+            std::ranges::find(sections, "Environment Component", &inspector::SectionModel::title);
+        if (section != sections.end()) {
+            for (const auto& row : section->rows) {
+                if (const auto* value = std::get_if<Row>(&row); value && value->label == label)
+                    return value;
+            }
+        }
+        return nullptr;
+    };
+    const auto radius = [&] {
+        return find.template operator()<inspector::FloatRowModel>("Radius");
+    };
+    const auto intensity = [&] {
+        return find.template operator()<inspector::FloatRowModel>("Intensity");
+    };
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto* enabled = find.template operator()<inspector::BoolRowModel>("Ambient Occlusion");
+    ASSERT_NE(enabled, nullptr);
+    EXPECT_TRUE(enabled->checked);
+    ASSERT_NE(radius(), nullptr);
+    ASSERT_NE(intensity(), nullptr);
+    EXPECT_EQ(radius()->minimum, 0.05F);
+    EXPECT_EQ(radius()->maximum, 1.0F);
+    EXPECT_FLOAT_EQ(radius()->step, 0.05F);
+    EXPECT_EQ(radius()->precision, 2);
+    EXPECT_EQ(radius()->hint, "m");
+    EXPECT_EQ(radius()->unit, editor_widgets::NumberUnit::Metres);
+    EXPECT_EQ(intensity()->minimum, 0.0F);
+    EXPECT_EQ(intensity()->maximum, 1.0F);
+    EXPECT_FLOAT_EQ(intensity()->step, 0.05F);
+    EXPECT_EQ(intensity()->precision, 2);
+    const auto key = enabled->key;
+    const std::array<inspector::Intent, 3> intents{
+        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Begin},
+        inspector::EditPropertyIntent{
+            .key = key, .phase = inspector::PropertyEditPhase::Update, .value = false},
+        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Commit},
+    };
+    ASSERT_TRUE(Dispatch(intents, Owner(key)).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(radius(), nullptr);
+    EXPECT_EQ(intensity(), nullptr);
+    EXPECT_FALSE(settings.aoEnabled);
+    EXPECT_FLOAT_EQ(settings.aoRadius, 0.7F);
+    EXPECT_FLOAT_EQ(settings.aoIntensity, 0.35F);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    ASSERT_NE(radius(), nullptr);
+    ASSERT_NE(intensity(), nullptr);
+    EXPECT_FLOAT_EQ(radius()->value, 0.7F);
+    EXPECT_FLOAT_EQ(intensity()->value, 0.35F);
+    ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(radius(), nullptr);
+    EXPECT_EQ(intensity(), nullptr);
+    EXPECT_TRUE(projection_->QuickProperties().empty());
+}
+
+TEST_F(InspectorInteractionFixture, InvalidAmbientOcclusionProjectsAReadOnlyWarning) {
+    ASSERT_TRUE(world_
+                    ->AddComponent<scene::EnvironmentComponent>(
+                        entity_, scene::EnvironmentComponent{.aoRadius = 0.0F})
+                    .IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto sections = projection_->Model().sections;
+    const auto section =
+        std::ranges::find(sections, "Environment Component", &inspector::SectionModel::title);
+    ASSERT_NE(section, sections.end());
+    const auto* warning = std::get_if<inspector::TextRowModel>(&section->rows.back());
+    ASSERT_NE(warning, nullptr);
+    EXPECT_TRUE(warning->warning);
+    EXPECT_NE(warning->access, inspector::PropertyAccess::Editable);
+    EXPECT_NE(warning->value.find("Ambient Occlusion Radius"), std::string_view::npos);
+}
+
 TEST_F(InspectorInteractionFixture, QuickGroupDoesNotGuessAndPreservesTheSingleLightGroup) {
     ASSERT_TRUE(world_->AddComponent<scene::MeshRenderer>(entity_).IsOk());
     ASSERT_TRUE(world_->AddComponent<scene::ReflectionProbe>(entity_).IsOk());
@@ -1974,7 +2139,11 @@ TEST_P(SpotAngleRepairTest, DiskValuesStayInvalidUntilBothFieldsAreRepairedAndUn
         const auto spot =
             std::ranges::find(sections, "Spot Light", &inspector::SectionModel::title);
         ASSERT_NE(spot, sections.end());
-        EXPECT_EQ(spot->rows.size(), valid ? 6U : 7U);
+        EXPECT_EQ(spot->rows.size(), valid ? 7U : 8U);
+        const auto* baked = std::get_if<inspector::BoolRowModel>(&spot->rows[6]);
+        ASSERT_NE(baked, nullptr);
+        EXPECT_EQ(baked->label, "Baked");
+        EXPECT_FALSE(baked->checked);
         if (!valid) {
             const auto* warning = std::get_if<inspector::TextRowModel>(&spot->rows.back());
             ASSERT_NE(warning, nullptr);

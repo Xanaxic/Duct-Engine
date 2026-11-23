@@ -249,15 +249,26 @@ auto ProjectAssets::PrepareLightingBakeTargets(core::AssetId sourceScene,
     const auto folder = catalog.projectRoot / LightingBakeFolder(scenePath);
     std::vector<asset_database::LightingBakeTarget> result;
     for (const auto probe : probes) {
+        const bool surface = kind == resource::asset_kind_ids::kSurfaceLightmap;
+        if (surface && !probe.IsNull())
+            return Result<std::vector<asset_database::LightingBakeTarget>>::Err(
+                ErrorCode::InvalidData, "Surface lightmap targets belong to the Scene",
+                ErrorSubsystem::Editor);
         const auto existing = recipes.find(probe);
-        const auto filename =
-            std::string(kind == resource::asset_kind_ids::kIrradianceVolume ? "Irradiance Volume "
-                                                                            : "Reflection Probe ") +
-            core::FormatGuid(sourceScene) + "_" + core::FormatGuid(probe) + ".ductbake";
-        DUCT_TRY_ASSIGN(auto filenamePath, io::PathFromUtf8(filename));
         if (existing != recipes.end()) {
             result.push_back(existing->second);
+        } else if (surface) {
+            DUCT_TRY_ASSIGN(auto target,
+                            asset_database::PrepareSurfaceLightmapBakeTarget(
+                                catalog.projectRoot, catalog.contentRoot, scenePath, sourceScene));
+            result.push_back(std::move(target));
         } else {
+            const auto filename = std::string(kind == resource::asset_kind_ids::kIrradianceVolume
+                                                  ? "Irradiance Volume "
+                                                  : "Reflection Probe ") +
+                                  core::FormatGuid(sourceScene) + "_" + core::FormatGuid(probe) +
+                                  ".ductbake";
+            DUCT_TRY_ASSIGN(auto filenamePath, io::PathFromUtf8(filename));
             result.push_back({(folder / filenamePath).lexically_relative(catalog.projectRoot),
                               core::GenerateAssetIdV4(), sourceScene, probe, kind});
         }
@@ -271,7 +282,8 @@ auto ProjectAssets::PublishLightingBake(
     std::vector<asset_database::LightingBakeTarget> targets,
     std::vector<resource::ReflectionProbeData> probes, std::uint32_t sampleCount,
     const std::function<void(asset_database::CommitStage, std::size_t)>& observe,
-    std::vector<resource::IrradianceVolumeData> irradiance)
+    std::vector<resource::IrradianceVolumeData> irradiance,
+    std::optional<resource::LightmapResourceDesc> lightmap, std::string lightmapSourceRevision)
     -> Result<std::shared_ptr<const AssetOperationReceipt>> {
     DUCT_TRY(ValidateWriteAdmission());
     if (!registry_)
@@ -280,39 +292,43 @@ auto ProjectAssets::PublishLightingBake(
             ErrorSubsystem::Editor);
     std::vector<asset_database::LightingBakeSourceAsset> sources;
     std::unordered_set<core::AssetId, core::AssetIdHash> seen;
-    for (const auto& probe : probes) {
-        if (!probe)
-            return Result<std::shared_ptr<const AssetOperationReceipt>>::Err(
-                ErrorCode::InvalidData, "Bake publication requires complete immutable data",
-                ErrorSubsystem::Editor);
-        for (const auto id : probe->sourceAssets) {
+    const auto collectSources = [&](std::span<const core::AssetId> dependencies) -> Result<void> {
+        for (const auto id : dependencies) {
             if (!seen.insert(id).second)
                 continue;
             DUCT_TRY_ASSIGN(auto path, registry_->GetPath(id));
             sources.push_back({id, std::string(path)});
         }
+        return Result<void>::Ok();
+    };
+    for (const auto& probe : probes) {
+        if (!probe)
+            return Result<std::shared_ptr<const AssetOperationReceipt>>::Err(
+                ErrorCode::InvalidData, "Bake publication requires complete immutable data",
+                ErrorSubsystem::Editor);
+        DUCT_TRY(collectSources(probe->sourceAssets));
     }
     for (const auto& volume : irradiance) {
         if (!volume)
             return Result<std::shared_ptr<const AssetOperationReceipt>>::Err(
                 ErrorCode::InvalidData, "Bake publication requires complete immutable data",
                 ErrorSubsystem::Editor);
-        for (const auto id : volume->description.sourceAssets) {
-            if (!seen.insert(id).second)
-                continue;
-            DUCT_TRY_ASSIGN(auto path, registry_->GetPath(id));
-            sources.push_back({id, std::string(path)});
-        }
+        DUCT_TRY(collectSources(volume->description.sourceAssets));
     }
+    if (lightmap)
+        DUCT_TRY(collectSources(lightmap->dependencies));
     const auto root = project_->projectRoot, content = project_->contentRoot;
     auto completion = std::make_shared<AssetOperationReceipt>();
     DUCT_TRY(SubmitWrite(
         [root, content, targets = std::move(targets), probes = std::move(probes),
-         sources = std::move(sources), sampleCount, observe, irradiance = std::move(irradiance)](
+         sources = std::move(sources), sampleCount, observe, irradiance = std::move(irradiance),
+         lightmap = std::move(lightmap),
+         lightmapSourceRevision = std::move(lightmapSourceRevision)](
             const std::atomic_bool& cancelled) -> Result<WriteResult> {
-            DUCT_TRY_ASSIGN(auto publication, asset_database::PublishLightingBake(
-                                                  root, content, targets, probes, sampleCount,
-                                                  sources, cancelled, observe, irradiance));
+            DUCT_TRY_ASSIGN(auto publication,
+                            asset_database::PublishLightingBake(
+                                root, content, targets, probes, sampleCount, sources, cancelled,
+                                observe, irradiance, lightmap, lightmapSourceRevision));
             return Result<WriteResult>::Ok({std::move(publication.commit.cleanupDiagnostic),
                                             std::move(publication.artifacts)});
         },

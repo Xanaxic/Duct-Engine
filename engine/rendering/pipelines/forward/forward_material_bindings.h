@@ -47,6 +47,10 @@ struct MaterialTextureFallbacks {
     std::reference_wrapper<const render_residency::TextureRecord> emissive;
 };
 
+[[nodiscard]] auto GetStandardPBRWhiteTexture(render_residency::Manager& residency,
+                                              render_residency::UploadTransaction* upload)
+    -> Result<std::reference_wrapper<const render_residency::TextureRecord>>;
+
 [[nodiscard]] auto CreateStandardPBRFallbackTextures(render_residency::Manager& residency,
                                                      render_residency::UploadTransaction* upload)
     -> Result<MaterialTextureFallbacks>;
@@ -85,7 +89,9 @@ class MaterialBindings final {
               rhi::CombinedImageSamplerBinding irradiance,
               rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData,
               LightClusterSlot* clusters, rhi::CombinedImageSamplerBinding lightmap,
-              rhi::BindGroupHandle& lightmapGroup) -> Result<rhi::BindGroupHandle>;
+              rhi::BindGroupHandle& lightmapGroup, rhi::TextureHandle sceneViewNormal,
+              rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao)
+        -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout,
                                                   bool lightmapped = false)
         -> Result<rhi::BindGroupLayoutHandle>;
@@ -115,6 +121,7 @@ class MaterialBindings final {
     rhi::BindGroupLayoutHandle wireframeFrameLayout_{};
     rhi::BindGroupLayoutHandle materialBindGroupLayout_{};
     rhi::SamplerHandle atlasSampler_{};
+    rhi::SamplerHandle viewNormalSampler_{};
     struct FrameBinding {
         rhi::BufferHandle ubo{};
         rhi::BindGroupHandle bindGroup{};

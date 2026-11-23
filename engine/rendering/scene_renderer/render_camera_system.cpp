@@ -38,6 +38,7 @@ void RenderCameraSystem::OnUpdate() {
     viewData.projectionMatrix = sceneView.projectionMatrix;
     viewData.viewProjectionMatrix = sceneView.viewProjectionMatrix;
     viewData.cameraPosition = sceneView.cameraPosition;
+    viewData.cameraEntity = sceneView.cameraEntity;
 
     world_.SetSingleton<RenderViewData>(std::move(viewData));
 }

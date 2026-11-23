@@ -64,12 +64,30 @@ IndirectLightingSample QueryIndirectLighting(
 }
 
 // Values match render::IndirectLightingView. AO affects indirect lighting only.
+DUCT_INDIRECT_FLOAT3 ApplyScreenSpaceOcclusion(DUCT_INDIRECT_FLOAT3 diffuse,
+                                             DUCT_INDIRECT_FLOAT3 specular,
+                                             DUCT_INDIRECT_FLOAT3 albedo, float visibility,
+                                             float nDotV, float roughness) {
+    DUCT_INDIRECT_FLOAT3 rho = clamp(albedo, 0.0, 1.0);
+    DUCT_INDIRECT_FLOAT3 a = 2.0404 * rho - 0.3324;
+    DUCT_INDIRECT_FLOAT3 b = -4.7951 * rho + 0.6417;
+    DUCT_INDIRECT_FLOAT3 c = 2.7552 * rho + 0.6903;
+    DUCT_INDIRECT_FLOAT3 v = DUCT_INDIRECT_FLOAT3(visibility, visibility, visibility);
+    DUCT_INDIRECT_FLOAT3 diffuseAO = clamp(max(v, ((visibility * a + b) * visibility + c) *
+                                                   visibility), 0.0, 1.0);
+    float alphaRoughness = roughness * roughness;
+    float specularAO = clamp(pow(nDotV + visibility, exp2(-16.0 * alphaRoughness - 1.0)) -
+                                 1.0 + visibility, 0.0, 1.0);
+    return diffuse * diffuseAO + specular * specularAO;
+}
+
 DUCT_INDIRECT_FLOAT3 ComposeIndirectLighting(DUCT_INDIRECT_FLOAT3 ambient, float occlusion,
+                                           float aoOnly,
                                            DUCT_INDIRECT_FLOAT3 direct,
                                            DUCT_INDIRECT_FLOAT3 emissive, uint view) {
 #ifdef DUCT_INDIRECT_DEBUG
     if (view == 3u) {
-        return DUCT_INDIRECT_FLOAT3(occlusion, occlusion, occlusion);
+        return DUCT_INDIRECT_FLOAT3(aoOnly, aoOnly, aoOnly);
     }
     float indirectOcclusion = view == 1u ? 0.0 : occlusion;
     float directWeight = view == 2u ? 0.0 : 1.0;

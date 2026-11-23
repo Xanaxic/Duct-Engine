@@ -1,5 +1,6 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/pipelines/forward/forward_light_clusters.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/scene/components/light.h"
@@ -7,6 +8,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <bit>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
@@ -115,6 +117,43 @@ TEST(RenderLightingSystem, LocalRecordsAreIndependentOfSunAndUsePersistentIdenti
     ASSERT_EQ(after.localLights->size(), 1U);
     EXPECT_EQ(after.localLights->front().kind, scene_renderer::LocalLightKind::Spot);
     EXPECT_EQ(before.localLights->size(), 2U);
+}
+
+TEST(RenderLightingSystem, ClusterPackingKeepsBakedBitSeparateFromRectangleDimensions) {
+    ecs::World world;
+    scene::World scene(world);
+    const auto entity = scene.CreateEntityWithId({0x517, 1}).Unwrap();
+    ASSERT_TRUE(scene.SetTransform(entity, {.position = {0, 0, -2}}).IsOk());
+    ASSERT_TRUE(world
+                    .AddComponent<scene::PointLight>(
+                        entity, scene::PointLight{.intensity = 3, .baked = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        world.AddComponent<scene::SpotLight>(entity, scene::SpotLight{.intensity = 4}).IsOk());
+    ASSERT_TRUE(world
+                    .AddComponent<scene::RectangleLight>(
+                        entity,
+                        scene::RectangleLight{
+                            .width = .75F, .height = .375F, .range = 5.25F, .baked = true})
+                    .IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    scene_renderer::RenderLightingSystem(world).OnUpdate();
+    const auto lighting = GetLightingData(world);
+    ASSERT_NE(lighting.localLights, nullptr);
+    scene_renderer::RenderViewData view{.hasActiveCamera = true};
+    view.projectionMatrix = math::float4x4::TryPerspective(.8F, 1, .1F, 100).Unwrap();
+    view.viewProjectionMatrix = view.projectionMatrix;
+    auto result =
+        render_pipeline_forward::BuildLightClusterInput(*lighting.localLights, view, {64, 64});
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& records = result.Unwrap().prefix;
+    ASSERT_EQ(records.size(), 3U);
+    EXPECT_EQ(records[0][13], 0x80000000U);
+    EXPECT_EQ(records[1][13], 1U);
+    EXPECT_EQ(records[2][13], 0x80000002U);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(records[2][12]), .75F);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(records[2][14]), .375F);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(records[2][15]), 5.25F);
 }
 
 TEST(RenderLightingSystem, OneValidLightNormalizesData) {
