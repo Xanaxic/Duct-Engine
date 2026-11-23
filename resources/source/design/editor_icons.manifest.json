@@ -2226,6 +2226,36 @@
         { "atlas": "duct_editor_icons", "scale": 1 },
         { "atlas": "duct_editor_icons_2x", "scale": 2 }
       ]
+    },
+    {
+      "role": "EditorPlayerStart",
+      "displayName": "Player Start",
+      "class": "icon",
+      "source": "icons/20/icon-editor-player-start-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "EditorHudAnchor",
+      "displayName": "HUD Anchor",
+      "class": "icon",
+      "source": "icons/20/icon-editor-hud-anchor-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
+    },
+    {
+      "role": "EditorAmbience",
+      "displayName": "Ambience",
+      "class": "icon",
+      "source": "icons/20/icon-editor-ambience-20-regular.svg",
+      "variants": [
+        { "atlas": "duct_editor_icons", "scale": 1 },
+        { "atlas": "duct_editor_icons_2x", "scale": 2 }
+      ]
     }
   ]
 }

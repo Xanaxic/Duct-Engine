@@ -30,6 +30,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <utility>
 
 namespace duct::editor {
 namespace {
@@ -634,6 +635,31 @@ TEST(EditorUtilityPaneIntegration, SceneVisualReviewRoutesInspectorIntentsAwayFr
 
     ASSERT_TRUE(routed.IsOk()) << routed.GetError().Message();
     EXPECT_FALSE(review.InspectorModel().sections.front().expanded);
+}
+
+TEST(EditorUtilityPaneIntegration, SceneVisualReviewSampleIconsMatchInspector) {
+    auto created = SceneVisualReview::Create();
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto review = std::move(created).Unwrap();
+    using Role = ui_theme::EditorIconRole;
+    const std::array samples{
+        std::pair{"Player Start", Role::EditorPlayerStart},
+        std::pair{"HUD Anchor", Role::EditorHudAnchor},
+        std::pair{"Ambience", Role::EditorAmbience},
+    };
+    for (const auto& [name, icon] : samples) {
+        SCOPED_TRACE(name);
+        const auto rows = review.Model().rows;
+        const auto row = std::ranges::find(rows, name, &hierarchy::RowModel::label);
+        ASSERT_NE(row, rows.end());
+        EXPECT_EQ(row->kind, hierarchy::RowKind::Object);
+        EXPECT_EQ(hierarchy::IconForRow(*row), icon);
+        const std::array<hierarchy::Intent, 1> select{hierarchy::SelectRowIntent{.key = row->key}};
+        ASSERT_TRUE(review.Apply(select).IsOk());
+        const auto identity = review.InspectorModel().identity;
+        EXPECT_EQ(identity.name, name);
+        EXPECT_EQ(identity.icon, icon);
+    }
 }
 
 [[nodiscard]] auto MakeHelmetCatalog() -> asset_database::Catalog {

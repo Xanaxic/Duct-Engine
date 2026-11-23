@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -59,6 +60,7 @@ struct RowModel {
     bool editing = false;
     std::string_view editingName{};
     bool editingFocus = false;
+    std::optional<ui_theme::EditorIconRole> identityIcon{};
 };
 
 struct Model {
@@ -158,6 +160,7 @@ struct DrawResult {
 };
 
 [[nodiscard]] auto IconForKind(RowKind kind) noexcept -> ui_theme::EditorIconRole;
+[[nodiscard]] auto IconForRow(const RowModel& row) noexcept -> ui_theme::EditorIconRole;
 [[nodiscard]] auto ValidateModel(const Model& model) -> Result<void>;
 [[nodiscard]] auto ProjectRows(const Model& model) -> Result<std::vector<std::size_t>>;
 [[nodiscard]] auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& desc)

@@ -22,10 +22,16 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、Inspector 
 - SceneRoot、Collection、Prefab 数据身份分别使用 `#A8C9E8`、`#A3CEC4`、`#BDB3E4`。
   隐藏行降低图标 alpha；文字、选中背景和操作入口保持既有控件状态表达。
   锁定行只将锁按钮图标切换为锁定状态，不改变整行背景、文字或数据图标。
+- Hierarchy 行内的方向光、点光源、聚光灯、矩形灯统一用暖金 `#D8BB7D`，不取灯本身的光色；
+  环境用雾青 `#80B9B6`，反射探针与辐照体积共用灰蓝紫 `#9FAAD4`，相机用灰玫瑰 `#C7A4BE`。
+  网格、空节点及未分配类型色的行跟随行前景色。固定类型色不随选中改变，且不应用到 Inspector、
+  视口、面板页签或行内操作图标。
 - Hierarchy 实体行与 Inspector 身份头使用同一图标。多组件按矩形灯、聚光灯、点光源、
   方向光、相机、环境、反射探针、辐照体积、网格的顺序取第一项；没有这些组件时用普通物体图标。
-  实体行保持中性前景色。环境使用双弧地平线 `EditorEnvironment`，与方向光太阳和
-  World 坐标空间按钮的地球区分。
+  环境使用双弧地平线 `EditorEnvironment`，与方向光太阳和 World 坐标空间按钮的地球区分。
+- 场景视觉审查的 Player Start、HUD Anchor、Ambience 样例行分别使用旗标、框角锚点和波形，
+  在 Hierarchy 中分别用柔砖红 `#D98683`、与相机相同的灰玫瑰 `#C7A4BE`、与环境相同的雾青
+  `#80B9B6`。Inspector 身份头复用同一字形，保持中性色。正式场景不按实体名称分配这些图标。
 - Pane tab 和普通工具动作使用既有中性主题 tint。Project 入口沿用当前 Accent 配色。
 - Angle Snap、Vertex Snap、Surface Snap 使用无磁铁的主体形象。角度圆弧与刻度、顶点方块、
   面接触点使用 `#9CCDDD`；主体使用既有主题 tint。两层共用同一图标画布、尺寸与像素吸附，

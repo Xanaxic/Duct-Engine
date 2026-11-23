@@ -168,21 +168,27 @@ auto SceneVisualReview::Create() -> Result<SceneVisualReview> {
         {.key = UiKey{112},
          .label = "Player Start",
          .depth = 2,
-         .kind = hierarchy::RowKind::Object},
+         .identityIcon = ui_theme::EditorIconRole::EditorPlayerStart},
         {.key = UiKey{113},
          .label = "UI",
          .depth = 1,
          .kind = hierarchy::RowKind::Collection,
          .expandable = true,
          .expanded = true},
-        {.key = UiKey{114}, .label = "HUD Anchor", .depth = 2, .kind = hierarchy::RowKind::Object},
+        {.key = UiKey{114},
+         .label = "HUD Anchor",
+         .depth = 2,
+         .identityIcon = ui_theme::EditorIconRole::EditorHudAnchor},
         {.key = UiKey{115},
          .label = "Audio",
          .depth = 1,
          .kind = hierarchy::RowKind::Collection,
          .expandable = true,
          .expanded = true},
-        {.key = UiKey{116}, .label = "Ambience", .depth = 2, .kind = hierarchy::RowKind::Object},
+        {.key = UiKey{116},
+         .label = "Ambience",
+         .depth = 2,
+         .identityIcon = ui_theme::EditorIconRole::EditorAmbience},
     };
     for (const auto& row : review.rows_) {
         if (row.selected) {
@@ -209,11 +215,13 @@ auto SceneVisualReview::InspectorModel() const noexcept -> inspector::Model {
     const std::string_view selectedName =
         selected != rows_.end() ? selected->label : std::string_view{"Review Object"};
     const auto kind = selected != rows_.end() ? selected->kind : hierarchy::RowKind::Object;
+    const auto icon = selected != rows_.end() ? hierarchy::IconForRow(*selected)
+                                              : ui_theme::EditorIconRole::EditorObject;
     return {.identity = {.name = selectedName,
                          .typeLabel = kind == hierarchy::RowKind::Geometry ? "Static Mesh Actor"
                                                                            : "Scene Entity",
                          .status = "Review",
-                         .icon = hierarchy::IconForKind(kind)},
+                         .icon = icon},
             .sections = inspectorSections_,
             .scrollOffset = inspectorScrollOffset_};
 }

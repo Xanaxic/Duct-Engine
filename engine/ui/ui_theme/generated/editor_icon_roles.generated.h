@@ -151,10 +151,13 @@ enum class EditorIconRole {
     EditorAreaLight,
     EditorAreaLightFill,
     EditorEnvironment,
+    EditorPlayerStart,
+    EditorHudAnchor,
+    EditorAmbience,
 };
 
 constexpr std::size_t kEditorIconRoleCount =
-    static_cast<std::size_t>(EditorIconRole::EditorEnvironment) + 1;
+    static_cast<std::size_t>(EditorIconRole::EditorAmbience) + 1;
 
 struct EditorIconRoleInfo {
     EditorIconRole role = EditorIconRole::DuctLogo;
@@ -305,6 +308,9 @@ inline constexpr std::array<EditorIconRoleInfo, kEditorIconRoleCount> kEditorIco
     {EditorIconRole::EditorAreaLight, "EditorAreaLight", "Editor Area Light", "icon"},
     {EditorIconRole::EditorAreaLightFill, "EditorAreaLightFill", "Area Light Fill", "icon"},
     {EditorIconRole::EditorEnvironment, "EditorEnvironment", "Editor Environment", "icon"},
+    {EditorIconRole::EditorPlayerStart, "EditorPlayerStart", "Player Start", "icon"},
+    {EditorIconRole::EditorHudAnchor, "EditorHudAnchor", "HUD Anchor", "icon"},
+    {EditorIconRole::EditorAmbience, "EditorAmbience", "Ambience", "icon"},
 }};
 
 } // namespace duct::ui_theme

@@ -4,8 +4,8 @@
 > Source of truth: `resources/source/design/editor_icons.manifest.json`.
 
 - Atlases: `4`
-- Semantic roles: `141`
-- Packed variants: `282`
+- Semantic roles: `144`
+- Packed variants: `288`
 - Source format: SVG (rasterized by vendored resvg, see `tools/ui_icon_atlas/vendor/resvg/README.md`)
 
 ## Atlas Outputs
@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | `duct_editor_brand_1x` | `256x84` | `eb074dd833156607867a029453e794ad07ca0acf41929c13f31960583932fa32` |
 | `duct_editor_brand_2x` | `512x168` | `a5d3eafb4335fdc0a4adaf2f6e32558f37a88db46e0b0f5589630f20830af543` |
-| `duct_editor_icons` | `512x292` | `31407874542baca60da3fc22b9a65664f3ee5db1da1485590ae5b299c14c5064` |
-| `duct_editor_icons_2x` | `1024x584` | `c259b3dc3db07d3ff459b37aaf643467c074d2388670d63db735527fa6d70ce0` |
+| `duct_editor_icons` | `512x292` | `324ac4cf5b60402ade67c4843e85c40c7adfd9815892ec1bff860baefa61df9d` |
+| `duct_editor_icons_2x` | `1024x584` | `f15dadd9cc976e7b3ec388dffa9ff2cd18c96cf4ccc9ac2ade68b11b86ea7686` |
 
 ## Role Mapping
 
@@ -165,6 +165,9 @@
 | `EditorAreaLight` | `1x` | `duct_editor_icons` | Editor Area Light | `icon` | `resources/source/design/icons/48/icon-editor-area-light-48-regular.svg` | `5310ec6406b82d9fa4f1a374a9cd6437fcff790813a5d5e42a2125675aa5f614` | `298,244,48,48` |
 | `EditorAreaLightFill` | `1x` | `duct_editor_icons` | Area Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-area-light-fill-48-filled.svg` | `fe2d42a49f0a6651494fd98138190ce02c05a64940601f21fcaf51544dcbeb9e` | `348,244,48,48` |
 | `EditorEnvironment` | `1x` | `duct_editor_icons` | Editor Environment | `icon` | `resources/source/design/icons/20/icon-editor-environment-20-regular.svg` | `ec6307cf94a2df9943e0b0a38bd2e8ea75b1ddeaa1e124814be1ac8276e694fd` | `398,244,20,20` |
+| `EditorPlayerStart` | `1x` | `duct_editor_icons` | Player Start | `icon` | `resources/source/design/icons/20/icon-editor-player-start-20-regular.svg` | `a97165a35a2d88461b931da9bd6dadb3acff8ef448032f4c565b253c270e2d50` | `420,244,20,20` |
+| `EditorHudAnchor` | `1x` | `duct_editor_icons` | HUD Anchor | `icon` | `resources/source/design/icons/20/icon-editor-hud-anchor-20-regular.svg` | `6b05feca273adc6e2390ce858ee58fd7d49cfedead193181d8bcd1895998218b` | `442,244,20,20` |
+| `EditorAmbience` | `1x` | `duct_editor_icons` | Ambience | `icon` | `resources/source/design/icons/20/icon-editor-ambience-20-regular.svg` | `6946fa316d29c840379023d7b5cfbbe55b5a18ca1bc9e02b46e1f74848ea397c` | `464,244,20,20` |
 | `ChromeMinimize` | `2x` | `duct_editor_icons_2x` | Chrome Minimize | `icon` | `resources/source/design/icons/20/icon-window-minimize-20-regular.svg` | `be1bed5ea460e5554b91a823724e3cf94fe09c6dfbd8ab85ea5073b0cd5ea72a` | `0,0,40,40` |
 | `ChromeMaximize` | `2x` | `duct_editor_icons_2x` | Chrome Maximize | `icon` | `resources/source/design/icons/20/icon-window-maximize-20-regular.svg` | `a2701697553a6326e8d1bb4016fd8dd9ba8b8bbd9f351f454bdade497544b7ee` | `44,0,40,40` |
 | `ChromeUnmaximize` | `2x` | `duct_editor_icons_2x` | Chrome Unmaximize | `icon` | `resources/source/design/icons/20/icon-window-restore-20-regular.svg` | `959b9c3f7c90cd76f07edb375905c6db80844264971dbe30cb0074147ab2cc51` | `88,0,40,40` |
@@ -303,3 +306,6 @@
 | `EditorAreaLight` | `2x` | `duct_editor_icons_2x` | Editor Area Light | `icon` | `resources/source/design/icons/48/icon-editor-area-light-48-regular.svg` | `5310ec6406b82d9fa4f1a374a9cd6437fcff790813a5d5e42a2125675aa5f614` | `596,488,96,96` |
 | `EditorAreaLightFill` | `2x` | `duct_editor_icons_2x` | Area Light Fill | `icon` | `resources/source/design/icons/48/icon-editor-area-light-fill-48-filled.svg` | `fe2d42a49f0a6651494fd98138190ce02c05a64940601f21fcaf51544dcbeb9e` | `696,488,96,96` |
 | `EditorEnvironment` | `2x` | `duct_editor_icons_2x` | Editor Environment | `icon` | `resources/source/design/icons/20/icon-editor-environment-20-regular.svg` | `ec6307cf94a2df9943e0b0a38bd2e8ea75b1ddeaa1e124814be1ac8276e694fd` | `796,488,40,40` |
+| `EditorPlayerStart` | `2x` | `duct_editor_icons_2x` | Player Start | `icon` | `resources/source/design/icons/20/icon-editor-player-start-20-regular.svg` | `a97165a35a2d88461b931da9bd6dadb3acff8ef448032f4c565b253c270e2d50` | `840,488,40,40` |
+| `EditorHudAnchor` | `2x` | `duct_editor_icons_2x` | HUD Anchor | `icon` | `resources/source/design/icons/20/icon-editor-hud-anchor-20-regular.svg` | `6b05feca273adc6e2390ce858ee58fd7d49cfedead193181d8bcd1895998218b` | `884,488,40,40` |
+| `EditorAmbience` | `2x` | `duct_editor_icons_2x` | Ambience | `icon` | `resources/source/design/icons/20/icon-editor-ambience-20-regular.svg` | `6946fa316d29c840379023d7b5cfbbe55b5a18ca1bc9e02b46e1f74848ea397c` | `928,488,40,40` |

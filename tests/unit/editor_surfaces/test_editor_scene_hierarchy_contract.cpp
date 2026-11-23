@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <unordered_set>
 #include <utility>
@@ -144,6 +145,71 @@ TEST(EditorSceneHierarchyContract, EveryRowKindHasItsOwnIconAtBothRasterScales) 
         EXPECT_EQ(dense.Unwrap().pixelHeight, 2U * normal.Unwrap().pixelHeight);
     }
     EXPECT_EQ(roles.size(), 15U);
+}
+
+TEST(EditorSceneHierarchyContract, IdentityTintGroupsTypesAndPreservesRowStates) {
+    using Kind = hierarchy::RowKind;
+    using Role = ui_theme::EditorIconRole;
+    const auto tint = [](std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        return dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(r, g, b));
+    };
+    const auto gold = tint(216, 187, 125);
+    const auto probe = tint(159, 170, 212);
+    struct Sample {
+        Kind kind;
+        dgui::Color expected;
+        bool selected = false;
+        bool visible = true;
+        std::optional<Role> identityIcon{};
+    };
+    const std::array samples{
+        Sample{Kind::Light, gold},
+        Sample{Kind::PointLight, gold, true},
+        Sample{Kind::SpotLight, gold},
+        Sample{Kind::RectangleLight, dgui::WithAlpha(gold, 160), false, false},
+        Sample{Kind::Environment, tint(128, 185, 182)},
+        Sample{Kind::ReflectionProbe, probe},
+        Sample{Kind::IrradianceVolume, probe},
+        Sample{Kind::Camera, tint(199, 164, 190)},
+        Sample{Kind::Geometry, 0xFFB0B0B0U},
+        Sample{Kind::Object, 0xFFFFFFFFU, true},
+        Sample{Kind::Object, tint(217, 134, 131), false, true, Role::EditorPlayerStart},
+        Sample{Kind::Object, tint(199, 164, 190), true, true, Role::EditorHudAnchor},
+        Sample{Kind::Object, dgui::WithAlpha(tint(128, 185, 182), 160), false, false,
+               Role::EditorAmbience},
+    };
+    std::array<hierarchy::RowModel, samples.size()> rows{};
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        rows[i] = {.key = UiKey{i + 1},
+                   .label = "Entity",
+                   .kind = samples[i].kind,
+                   .selected = samples[i].selected,
+                   .visible = samples[i].visible,
+                   .identityIcon = samples[i].identityIcon};
+    }
+
+    dgui::test::ImGuiContextGuard guard(420.0F, 380.0F);
+    HierarchyFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const hierarchy::Model model{.rows = rows};
+    const auto drawn = DrawHierarchy(runtime, fixture, {{10, 10}, {344, 375}}, 1.0F, &model);
+    ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
+    const auto* window = ImGui::FindWindowByName("hierarchy");
+    ASSERT_NE(window, nullptr);
+    const auto& vertices = window->DrawList->VtxBuffer;
+    for (const auto& sample : samples) {
+        const auto role = sample.identityIcon.value_or(hierarchy::IconForKind(sample.kind));
+        SCOPED_TRACE(static_cast<int>(role));
+        const auto icon = fixture.icons.Icon(role);
+        ASSERT_TRUE(icon.IsOk());
+        const auto uv = icon.Unwrap().uv;
+        const auto vertex = std::ranges::find_if(vertices, [uv](const ImDrawVert& item) {
+            return item.uv.x == uv.u0 && item.uv.y == uv.v0;
+        });
+        ASSERT_NE(vertex, vertices.end());
+        EXPECT_EQ(vertex->col, sample.expected);
+    }
 }
 
 TEST(EditorSceneHierarchyContract, CollapsedParentHidesItsDescendants) {

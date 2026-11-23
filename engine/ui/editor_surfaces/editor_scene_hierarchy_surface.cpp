@@ -60,6 +60,10 @@ auto IconForKind(RowKind kind) noexcept -> ui_theme::EditorIconRole {
     return ui_theme::EditorIconRole::EditorObject;
 }
 
+auto IconForRow(const RowModel& row) noexcept -> ui_theme::EditorIconRole {
+    return row.identityIcon ? *row.identityIcon : IconForKind(row.kind);
+}
+
 namespace {
 
 struct Rect {
@@ -339,17 +343,40 @@ constexpr std::array<std::string_view, 3> kTabIds{
                         Scaled(context, 15.0F)};
     const dgui::Color rowForeground =
         row.selected ? context.desc.style.text : context.desc.style.textSecondary;
+    using Role = ui_theme::EditorIconRole;
+    const auto identity = IconForRow(row);
     dgui::Color iconTint = rowForeground;
     // Type colors belong to data identities, not pane tabs or action buttons.
-    switch (row.kind) {
-    case RowKind::SceneRoot:
+    switch (identity) {
+    case Role::EditorSceneRoot:
         iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(168, 201, 232));
         break;
-    case RowKind::Collection:
+    case Role::EditorCollection:
         iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(163, 206, 196));
         break;
-    case RowKind::Prefab:
+    case Role::EditorPrefab:
         iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(189, 179, 228));
+        break;
+    case Role::EditorLight:
+    case Role::EditorPointLight:
+    case Role::EditorSpotLight:
+    case Role::EditorAreaLight:
+        iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(0xD8, 0xBB, 0x7D));
+        break;
+    case Role::EditorEnvironment:
+    case Role::EditorAmbience:
+        iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(0x80, 0xB9, 0xB6));
+        break;
+    case Role::EditorReflectionProbe:
+    case Role::EditorIrradianceVolume:
+        iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(0x9F, 0xAA, 0xD4));
+        break;
+    case Role::EditorCamera:
+    case Role::EditorHudAnchor:
+        iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(0xC7, 0xA4, 0xBE));
+        break;
+    case Role::EditorPlayerStart:
+        iconTint = dgui::PackColor(ui_theme::MakeLinearColorFromSrgb8(0xD9, 0x86, 0x83));
         break;
     default:
         break;
@@ -357,8 +384,7 @@ constexpr std::array<std::string_view, 3> kTabIds{
     if (hidden) {
         iconTint = dgui::WithAlpha(iconTint, 160);
     }
-    auto icon =
-        context.canvas.AddIcon(IconForKind(row.kind), Min(iconRect), Max(iconRect), iconTint);
+    auto icon = context.canvas.AddIcon(identity, Min(iconRect), Max(iconRect), iconTint);
     if (icon.IsErr()) {
         return icon;
     }
