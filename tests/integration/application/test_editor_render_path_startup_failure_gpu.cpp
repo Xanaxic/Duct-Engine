@@ -802,10 +802,26 @@ TEST(EditorRenderPathStartupFailureGpu,
         .primaryWindowId = observation.windowId,
         .sceneWorld = observation.sceneWorld,
     };
+    struct RestorePointer {
+        float x = 0, y = 0;
+        ~RestorePointer() { EXPECT_TRUE(SDL_WarpMouseGlobal(x, y)) << SDL_GetError(); }
+    } originalPointer;
+    (void)SDL_GetGlobalMouseState(&originalPointer.x, &originalPointer.y);
+    // The product resolves the hovered HWND from the real cursor, independently of event
+    // coordinates. Keep both observations on the target, including when a popup owns it.
+    const auto visibleForPointer = eventContext.window->SetAlwaysOnTop(true);
+    ASSERT_TRUE(visibleForPointer.IsOk()) << duct::FormatError(visibleForPointer.GetError());
+    const auto moveNativePointer = [](duct::dgui::Vec2 point) {
+        const bool moved = SDL_WarpMouseGlobal(point.x, point.y);
+        EXPECT_TRUE(moved) << SDL_GetError();
+        if (moved)
+            SDL_PumpEvents();
+        return moved;
+    };
     const auto click = [&](duct::dgui::Vec2 point, ImGuiViewport* inputViewport) {
         const auto* window = static_cast<duct::platform::Window*>(inputViewport->PlatformHandle);
         EXPECT_NE(window, nullptr);
-        if (window == nullptr)
+        if (window == nullptr || !moveNativePointer(point))
             return false;
         const auto position = inputViewport->Pos;
         duct::platform::Event motion;
@@ -918,6 +934,8 @@ TEST(EditorRenderPathStartupFailureGpu,
             const float divider = (left.max.x + right.min.x) * 0.5F;
             const float y = left.min.y + left.Height() * 0.6F;
             const auto pointer = [&](duct::platform::EventType type, float x) {
+                if (!moveNativePointer({x, y}))
+                    return false;
                 duct::platform::Event event;
                 event.type = type;
                 event.windowId = eventContext.primaryWindowId;
