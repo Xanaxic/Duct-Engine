@@ -3112,7 +3112,7 @@ TEST_F(SceneSourceLeaseTest, SceneEnvironmentBorrowsAndReleasesFallbackOwnership
                      .scene.environment.usedFallback);
 }
 
-TEST_F(SceneSourceLeaseTest, IrradiancePreviewJoinsItsAuthorInBothViewsAndBothStorageKinds) {
+TEST_F(SceneSourceLeaseTest, BothViewsConsumeOfferedIrradianceOrResolvePublishedRegions) {
     using namespace duct;
     const auto authorA = harness.sceneWorld.CreateEntity().Unwrap();
     const auto idA = *harness.sceneWorld.GetSceneId(authorA);
@@ -3134,9 +3134,9 @@ TEST_F(SceneSourceLeaseTest, IrradiancePreviewJoinsItsAuthorInBothViewsAndBothSt
     auto owner = std::move(created).Unwrap();
     auto native = std::make_shared<scene_renderer::RenderIrradianceVolume>();
     *native = std::shared_ptr<const scene_renderer::GpuIrradianceVolume>(owner, &owner->View());
-    const auto capture = [&](const auto& offered,
+    const auto capture = [&](const std::shared_ptr<scene_renderer::RenderIrradianceVolume>& offered,
                              resource::Handle<resource::IrradianceVolumeResource> expected,
-                             bool expectGpu) {
+                             bool expectGpu, core::SceneEntityId publishedAuthor = {}) {
         auto left = Request(std::nullopt), right = left;
         left.outputId = {"left"};
         right.outputId = {"right"};
@@ -3150,19 +3150,36 @@ TEST_F(SceneSourceLeaseTest, IrradiancePreviewJoinsItsAuthorInBothViewsAndBothSt
                 EXPECT_FALSE(resolved.has_value());
             } else {
                 ASSERT_TRUE(resolved.has_value());
-                EXPECT_EQ(
+                ASSERT_EQ(
                     std::holds_alternative<
                         std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(*resolved),
                     expectGpu);
-                if (expectGpu)
-                    EXPECT_EQ(std::get<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(
-                                  *resolved)
-                                  ->volumeId,
-                              idA);
-                else
+                if (expectGpu) {
+                    const auto& gpuVolume =
+                        std::get<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(
+                            *resolved);
+                    ASSERT_EQ(gpuVolume,
+                              std::get<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(
+                                  *native));
+                    ASSERT_EQ(gpuVolume->layout.regions.size(), 1U);
+                    EXPECT_EQ(gpuVolume->layout.regions.front().volumeId, idA);
+                } else if (offered) {
                     EXPECT_EQ(
                         std::get<resource::Handle<resource::IrradianceVolumeResource>>(*resolved),
                         expected);
+                } else {
+                    const auto* set =
+                        std::get_if<std::shared_ptr<const scene_renderer::IrradianceVolumeSet>>(
+                            &*resolved);
+                    ASSERT_NE(set, nullptr);
+                    ASSERT_EQ((*set)->regions.size(), 1U);
+                    const auto& region = (*set)->regions.front();
+                    EXPECT_EQ(region.volumeId, publishedAuthor);
+                    ASSERT_TRUE(region.source.has_value());
+                    EXPECT_EQ(std::get<resource::Handle<resource::IrradianceVolumeResource>>(
+                                  *region.source),
+                              expected);
+                }
             }
         }
     };
@@ -3176,8 +3193,8 @@ TEST_F(SceneSourceLeaseTest, IrradiancePreviewJoinsItsAuthorInBothViewsAndBothSt
     const auto authorB = harness.sceneWorld.CreateEntity().Unwrap();
     ASSERT_TRUE(harness.world.AddComponent<scene::IrradianceVolume>(authorB).IsOk());
     ASSERT_NE(*harness.sceneWorld.GetSceneId(authorB), idA);
-    ASSERT_NO_FATAL_FAILURE(capture(cpu, {}, false));
-    ASSERT_NO_FATAL_FAILURE(capture(native, {}, false));
+    // The bake owner withdraws its preview when an author is replaced.
+    ASSERT_NO_FATAL_FAILURE(capture(nullptr, {}, false));
     auto dataB = dataA;
     dataB.volumeId = *harness.sceneWorld.GetSceneId(authorB);
     auto second = harness.resources.RegisterLoaded(
@@ -3190,8 +3207,8 @@ TEST_F(SceneSourceLeaseTest, IrradiancePreviewJoinsItsAuthorInBothViewsAndBothSt
                            resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
             .IsOk());
     harness.world.TryGetComponent<scene::IrradianceVolume>(authorB)->irradiance.assetId = asset;
-    ASSERT_NO_FATAL_FAILURE(capture(cpu, second.Unwrap(), false));
-    ASSERT_NO_FATAL_FAILURE(capture(native, second.Unwrap(), false));
+    ASSERT_NO_FATAL_FAILURE(
+        capture(nullptr, second.Unwrap(), false, *harness.sceneWorld.GetSceneId(authorB)));
     ASSERT_TRUE(harness.sceneWorld.DestroyEntity(authorB).IsOk());
     const auto restored = harness.sceneWorld.CreateEntityWithId(idA).Unwrap();
     ASSERT_TRUE(harness.world.AddComponent<scene::IrradianceVolume>(restored).IsOk());

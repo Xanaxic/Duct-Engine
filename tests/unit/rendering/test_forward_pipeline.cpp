@@ -1832,9 +1832,10 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
         duct::render_pipeline_forward::MaterialBindings::Create(device, gpuRuntime, sceneLayout);
     ASSERT_TRUE(bindingsResult.IsOk()) << bindingsResult.GetError().Message();
     auto bindings = std::move(bindingsResult).Unwrap();
+    duct::rhi::BindGroupHandle lightmapGroup;
     auto bound = bindings->BindFrame({"test.swapchain"}, {.frameSlot = 0, .framesInFlight = 2}, {},
                                      {}, {.texture = atlas.Unwrap()}, {.texture = atlas.Unwrap()},
-                                     {.texture = atlas.Unwrap()});
+                                     {.texture = atlas.Unwrap()}, nullptr, {}, lightmapGroup);
     ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
     const auto frameBindGroup = bound.Unwrap();
     const auto frameLayout = bindings->FrameLayout();

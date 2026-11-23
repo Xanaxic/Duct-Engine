@@ -9,7 +9,7 @@
 using namespace duct;
 
 TEST(ForwardFrameUniforms, ForwardFrameUniformLayout) {
-    static_assert(sizeof(render_pipeline_forward::FrameUniforms) == 192);
+    static_assert(sizeof(render_pipeline_forward::FrameUniforms) == 256);
     static_assert(alignof(render_pipeline_forward::FrameUniforms) == 16);
     static_assert(offsetof(render_pipeline_forward::FrameUniforms, viewProjection) == 0);
     static_assert(offsetof(render_pipeline_forward::FrameUniforms, inverseViewProjection) == 64);
@@ -17,6 +17,8 @@ TEST(ForwardFrameUniforms, ForwardFrameUniformLayout) {
     static_assert(offsetof(render_pipeline_forward::FrameUniforms, lightDirectionIntensity) == 144);
     static_assert(offsetof(render_pipeline_forward::FrameUniforms, lightColorAmbient) == 160);
     static_assert(offsetof(render_pipeline_forward::FrameUniforms, environmentFlags) == 176);
+    static_assert(offsetof(render_pipeline_forward::FrameUniforms, lightGrid) == 192);
+    static_assert(offsetof(render_pipeline_forward::FrameUniforms, lightViewDepth) == 240);
 }
 
 TEST(ForwardFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {
