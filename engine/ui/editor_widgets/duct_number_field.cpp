@@ -87,7 +87,8 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
              .font = desc.font,
              .integer = desc.integer,
              .disabled = desc.disabled,
-             .inputGeneration = desc.inputGeneration}));
+             .inputGeneration = desc.inputGeneration,
+             .rejectOutOfRangeText = desc.rejectOutOfRangeText}));
     DUCT_TRY(style.End());
     if (!result.textEditing) {
         char buffer[128]{};

@@ -25,6 +25,9 @@ struct PointLight {
     float range = 5.0F;     // m
     bool enabled = true;
     bool baked = false;
+    bool castsShadow = false;
+    float shadowDepthBias = 1.0F;
+    float shadowNormalOffset = 0.5F;
 
     DUCT_REFLECT()
 };
@@ -37,6 +40,9 @@ struct SpotLight {
     float outerHalfAngle = 30.0F * (math::kPi / 180.0F); // rad
     bool enabled = true;
     bool baked = false;
+    bool castsShadow = false;
+    float shadowDepthBias = 1.0F;
+    float shadowNormalOffset = 0.5F;
 
     DUCT_REFLECT()
 };
@@ -49,10 +55,15 @@ struct RectangleLight {
     float range = 5.0F;      // m, from the closest point on the emitter
     bool enabled = true;
     bool baked = false;
+    bool castsShadow = false;
+    float shadowDepthBias = 1.0F;
+    float shadowNormalOffset = 0.5F;
 
     DUCT_REFLECT()
 };
 
+inline constexpr float kLocalLightShadowBiasMin = 0.0F;
+inline constexpr float kLocalLightShadowBiasMax = 4.0F;
 inline constexpr float kLocalLightMinimumRange = 0.01F;
 inline constexpr float kRectangleLightMinimumDimension = 0.01F;
 inline constexpr float kSpotMinimumOuterHalfAngle = 0.1F * (math::kPi / 180.0F);
@@ -66,6 +77,10 @@ enum class LocalLightFieldIssue : std::uint8_t {
     Angles,
     Dimensions
 };
+
+[[nodiscard]] auto IsLocalLightShadowBiasValid(float value) noexcept -> bool;
+[[nodiscard]] auto ValidateLocalLightShadowFields(float depthBias, float normalOffset) noexcept
+    -> bool;
 
 // Persistence deliberately preserves fields outside this authoring domain.
 [[nodiscard]] auto ValidateLocalLightFields(const PointLight& light) noexcept

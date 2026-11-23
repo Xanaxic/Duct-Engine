@@ -858,7 +858,8 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
         const bool environment = record.typeHash == EnvironmentComponent::StaticTypeHash();
         if (entry.has_value() && (*entry)->persistence == ComponentPersistence::Persistable &&
             (record.schemaVersion == (*entry)->schemaVersion ||
-             (localLight && record.schemaVersion == 1 && (*entry)->schemaVersion == 2) ||
+             (localLight && (record.schemaVersion == 1 || record.schemaVersion == 2) &&
+              (*entry)->schemaVersion == 3) ||
              (environment && (record.schemaVersion == 1 || record.schemaVersion == 2) &&
               (*entry)->schemaVersion == 3) ||
              (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&

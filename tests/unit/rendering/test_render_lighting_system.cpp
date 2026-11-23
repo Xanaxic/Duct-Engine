@@ -1,3 +1,4 @@
+#include "engine/core/log/recent_log.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/pipelines/forward/forward_light_clusters.h"
@@ -8,6 +9,7 @@
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -91,6 +93,9 @@ TEST(RenderLightingSystem, LocalRecordsAreIndependentOfSunAndUsePersistentIdenti
                     .IsOk());
     scene::ComputeWorldTransforms(world).OnUpdate();
     scene_renderer::RenderLightingSystem system(world);
+    const auto access = system.DeclareAccess();
+    EXPECT_NE(std::ranges::find(access.reads, ecs::ComponentTypeIdOf<scene::RectangleLight>()),
+              access.reads.end());
     system.OnUpdate();
     const auto before = GetLightingData(world);
     ASSERT_NE(before.localLights, nullptr);
@@ -102,6 +107,8 @@ TEST(RenderLightingSystem, LocalRecordsAreIndependentOfSunAndUsePersistentIdenti
     const auto& spot = (*before.localLights)[1];
     EXPECT_EQ(spot.id, id);
     EXPECT_EQ(spot.kind, scene_renderer::LocalLightKind::Spot);
+    EXPECT_NEAR(spot.rotation.y, std::sqrt(0.5F), 1e-5F);
+    EXPECT_NEAR(spot.rotation.w, std::sqrt(0.5F), 1e-5F);
     EXPECT_NEAR(spot.axis.x, 1, 1e-5F);
     EXPECT_NEAR(spot.axis.z, 0, 1e-5F);
     EXPECT_NEAR(spot.cosInner, std::cos(0.2F), 1e-6F);
@@ -148,12 +155,75 @@ TEST(RenderLightingSystem, ClusterPackingKeepsBakedBitSeparateFromRectangleDimen
     ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
     const auto& records = result.Unwrap().prefix;
     ASSERT_EQ(records.size(), 3U);
+    constexpr std::array<std::uint32_t, 16> pointGolden{
+        0,           0,           0xC0000000U, 0x40A00000U, 0, 0,           0, 0,
+        0x3F800000U, 0x3F800000U, 0x3F800000U, 0x40400000U, 0, 0x80000000U, 0, 0};
+    EXPECT_EQ(records[0], pointGolden);
     EXPECT_EQ(records[0][13], 0x80000000U);
     EXPECT_EQ(records[1][13], 1U);
     EXPECT_EQ(records[2][13], 0x80000002U);
     EXPECT_FLOAT_EQ(std::bit_cast<float>(records[2][12]), .75F);
     EXPECT_FLOAT_EQ(std::bit_cast<float>(records[2][14]), .375F);
     EXPECT_FLOAT_EQ(std::bit_cast<float>(records[2][15]), 5.25F);
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        auto light = (*lighting.localLights)[i];
+        light.castsShadow = true;
+        light.shadowDepthBias = 3.8F;
+        light.shadowNormalOffset = 0.25F;
+        EXPECT_EQ(scene_renderer::PackLocalLight(light, light.position), records[i]);
+    }
+}
+
+TEST(RenderLightingSystem, InvalidLocalShadowBiasKeepsDirectLightingAndWarnsOncePerKind) {
+    ecs::World world;
+    scene::World scene(world);
+    const auto entity = scene.CreateEntityWithId({0x522, 1}).Unwrap();
+    ASSERT_TRUE(world
+                    .AddComponent<scene::PointLight>(
+                        entity, scene::PointLight{.intensity = 6,
+                                                  .castsShadow = true,
+                                                  .shadowDepthBias =
+                                                      std::numeric_limits<float>::quiet_NaN()})
+                    .IsOk());
+    ASSERT_TRUE(
+        world
+            .AddComponent<scene::SpotLight>(
+                entity,
+                scene::SpotLight{.intensity = 7, .castsShadow = true, .shadowNormalOffset = 4.25F})
+            .IsOk());
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    scene_renderer::RenderLightingSystem system(world);
+    const auto before = log::SnapshotRecentEntries().nextSequence;
+    system.OnUpdate();
+    system.OnUpdate();
+    auto data = GetLightingData(world);
+    ASSERT_NE(data.localLights, nullptr);
+    ASSERT_EQ(data.localLights->size(), 2U);
+    EXPECT_FALSE(data.hasLocalShadowLights);
+    EXPECT_FLOAT_EQ((*data.localLights)[0].intensity, 6.0F);
+    EXPECT_FLOAT_EQ((*data.localLights)[1].intensity, 7.0F);
+    for (const auto& light : *data.localLights)
+        EXPECT_FALSE(light.castsShadow);
+    const auto messages = log::ReadRecentDelta(before - 1);
+    EXPECT_EQ(std::ranges::count_if(messages.entries,
+                                    [](const auto& entry) {
+                                        return entry.entry.category == "RenderLightingSystem" &&
+                                               entry.entry.level == log::Level::Warn &&
+                                               entry.entry.message.find("shadows disabled") !=
+                                                   std::string::npos;
+                                    }),
+              2);
+    auto& spot = *world.TryGetComponent<scene::SpotLight>(entity);
+    spot.shadowNormalOffset = 4.0F;
+    auto& rotation = world.TryGetComponent<scene::LocalToWorld>(entity)->rotation;
+    rotation = {0, 0, 0, 2};
+    system.OnUpdate();
+    data = GetLightingData(world);
+    EXPECT_TRUE(data.hasLocalShadowLights);
+    const auto& recovered = data.localLights->back();
+    EXPECT_TRUE(recovered.castsShadow);
+    EXPECT_FLOAT_EQ(recovered.shadowNormalOffset, 4.0F);
+    EXPECT_FLOAT_EQ(recovered.rotation.w, 1.0F);
 }
 
 TEST(RenderLightingSystem, OneValidLightNormalizesData) {

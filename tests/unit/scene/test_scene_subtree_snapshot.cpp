@@ -7,6 +7,7 @@
 #include "engine/scene/components/camera_view.h"
 #include "engine/scene/components/environment.h"
 #include "engine/scene/components/hierarchy.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/scene_id.h"
@@ -1047,3 +1048,47 @@ TEST(SceneSubtreeSnapshot, WholeWorldCodecFailureRollsBackAllRootsAndLeavesSourc
 }
 
 } // namespace
+
+TEST(SceneSubtreeSnapshot, LocalLightShadowFieldsSurviveSubtreeRestoreAndPlayClone) {
+    using namespace duct;
+    ecs::World backing;
+    scene::World authored(backing);
+    Initialize(authored);
+    const auto entity = authored.CreateEntity().Unwrap();
+    const auto id = *authored.GetSceneId(entity);
+    const auto add = [&]<typename Light>() {
+        ASSERT_TRUE(backing
+                        .AddComponent<Light>(entity, Light{.baked = true,
+                                                           .castsShadow = true,
+                                                           .shadowDepthBias = 4.0F,
+                                                           .shadowNormalOffset = 0.0F})
+                        .IsOk());
+    };
+    add.operator()<scene::PointLight>();
+    add.operator()<scene::SpotLight>();
+    add.operator()<scene::RectangleLight>();
+    auto snapshot = authored.CaptureSubtree(entity);
+    ASSERT_TRUE(snapshot.IsOk()) << FormatError(snapshot.GetError());
+    ASSERT_TRUE(authored.DestroyEntity(entity).IsOk());
+    ASSERT_TRUE(authored.RestoreSubtree(snapshot.Unwrap()).IsOk());
+    ecs::World runtime;
+    scene::World play(runtime);
+    Initialize(play);
+    const auto cloned = authored.CloneTo(play);
+    ASSERT_TRUE(cloned.IsOk()) << FormatError(cloned.GetError());
+    for (const auto* scene : {&authored, &play}) {
+        const auto restored = scene->FindBySceneId(id);
+        ASSERT_TRUE(restored);
+        const auto check = [&]<typename Light>() {
+            const auto* light = scene->GetWorld().TryGetComponent<Light>(*restored);
+            ASSERT_NE(light, nullptr);
+            EXPECT_TRUE(light->baked);
+            EXPECT_TRUE(light->castsShadow);
+            EXPECT_FLOAT_EQ(light->shadowDepthBias, 4.0F);
+            EXPECT_FLOAT_EQ(light->shadowNormalOffset, 0.0F);
+        };
+        check.operator()<scene::PointLight>();
+        check.operator()<scene::SpotLight>();
+        check.operator()<scene::RectangleLight>();
+    }
+}

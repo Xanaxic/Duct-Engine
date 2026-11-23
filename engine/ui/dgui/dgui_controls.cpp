@@ -1820,7 +1820,10 @@ auto NumberEdit(const Context& context, const NumberEditDesc& desc) -> Result<Nu
             result.textEditing = g.ActiveId == id;
             result.cancelled = escape;
             result.committed = !result.textEditing && !escape;
-            if (const auto parsed = ParseNumber(state.buffer.data(), desc.suffix)) {
+            const auto parsed = ParseNumber(state.buffer.data(), desc.suffix);
+            if (parsed &&
+                (!desc.rejectOutOfRangeText || ((!desc.minimum || *parsed >= *desc.minimum) &&
+                                                (!desc.maximum || *parsed <= *desc.maximum)))) {
                 result.value = BoundNumber(*parsed, desc);
             } else if (result.committed) {
                 result.committed = false;

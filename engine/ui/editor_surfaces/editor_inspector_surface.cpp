@@ -696,6 +696,7 @@ template <typename Row>
         desc.precision = row.precision;
         desc.unit = row.unit;
         desc.step = row.step;
+        desc.rejectOutOfRangeText = row.rejectOutOfRangeText;
     }
     DUCT_TRY_ASSIGN(auto edit,
                     editor_widgets::NumberField(context.dguiContext, context.canvas, desc));

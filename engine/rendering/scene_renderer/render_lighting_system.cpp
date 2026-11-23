@@ -92,6 +92,7 @@ auto RenderLightingSystem::DeclareAccess() const -> duct::ecs::SystemAccess {
         .Reads<duct::scene::DirectionalLight>()
         .Reads<scene::PointLight>()
         .Reads<scene::SpotLight>()
+        .Reads<scene::RectangleLight>()
         .Reads<scene::SceneId>()
         .Reads<duct::scene::LocalToWorld>()
         .WritesResource<RenderLightingData>();
@@ -156,24 +157,38 @@ void RenderLightingSystem::CollectLocalLights(RenderLightingData& data) {
                         issue = "invalid world direction";
                     } else {
                         record.axis = axis.Unwrap();
+                        record.rotation = q.Normalized();
                         record.cosInner = std::cos(light.innerHalfAngle);
                         record.cosOuter = std::cos(light.outerHalfAngle);
                     }
                 }
             }
         }
+        const char* consequence = "not rendered";
         if (!issue) {
+            record.castsShadow = light.castsShadow;
+            record.shadowDepthBias = light.shadowDepthBias;
+            record.shadowNormalOffset = light.shadowNormalOffset;
+            if (record.castsShadow && !scene::ValidateLocalLightShadowFields(
+                                          record.shadowDepthBias, record.shadowNormalOffset)) {
+                record.castsShadow = false;
+                issue = "shadow bias multipliers must be finite and in [0, 4]";
+                consequence = "shadows disabled";
+            }
+            data.hasLocalShadowLights |= record.enabled && record.castsShadow &&
+                                         record.intensity > 0.0F && record.color != math::float3{};
             lights.push_back(record);
-            return;
         }
+        if (!issue)
+            return;
         issues[record.id][slot] = issue;
         const auto previous = lastLocalLightIssues_.find(record.id);
         if (previous == lastLocalLightIssues_.end() || previous->second[slot] != issue) {
-            duct::log::Write(duct::log::Level::Warn, kLogCategory, "%s %s not rendered: %s",
+            duct::log::Write(duct::log::Level::Warn, kLogCategory, "%s %s %s: %s",
                              isRectangle ? "RectangleLight"
                              : isSpot    ? "SpotLight"
                                          : "PointLight",
-                             core::FormatGuid(record.id).c_str(), issue);
+                             core::FormatGuid(record.id).c_str(), consequence, issue);
         }
     };
     world_.ForEachEntityWith<const scene::PointLight, const scene::SceneId,

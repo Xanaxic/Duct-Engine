@@ -323,7 +323,8 @@ existing semantics. No by-source diagnostic menu is added.
 `DirectionalLight.castsShadow` 显式开启单方向光阴影，默认 false。方向由 Scene Renderer 从 `LocalToWorld.rotation` 旋转 local −Z 得到；
 光源 Transform 的 local +Z 表示光线传播方向，平移和缩放不影响光照。
 `RenderSceneSource` 仍拥有 CPU 提取；光源开启时额外收集未被作者隐藏的 OPAQUE/MASK caster，
-包含相机视锥外对象，独立于原 scene color 可见项。`MaterialResource::IsShadowCaster()` 排除 BLEND。
+包含相机视锥外对象，独立于原 scene color 可见项。有效的局部阴影灯也会请求同一批 CPU caster；
+本阶段局部灯的 GPU 阴影尚未接入，方向光 CSM 的调度条件不变。`MaterialResource::IsShadowCaster()` 排除 BLEND。
 `PipelineInstance::PrepareGpuFrame` 计算四级 CSM；缺相机、无有效单方向光或 Wireframe 时不注册阴影。
 
 - 固定四张 1024×1024 D32_SFloat transient texture：`shadow_map_cascade_0/1/2/3`。

@@ -109,6 +109,7 @@ struct FloatRowModel {
     editor_widgets::NumberUnit unit = editor_widgets::NumberUnit::None;
     bool editing = false;
     PropertyAccess access = PropertyAccess::Editable;
+    bool rejectOutOfRangeText = false;
 };
 
 struct Float3RowModel {

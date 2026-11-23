@@ -2,6 +2,7 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/scene_world.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
 #include "engine/ui/editor_framework/reflected_property_writeback.h"
@@ -357,6 +358,19 @@ auto SetTrivialReflectedPropertyCommand::Create(scene::World& sceneWorld,
     if (oldValue.IsErr()) {
         return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
             std::move(oldValue).TakeError());
+    }
+
+    const bool localLight = componentTypeHash == scene::PointLight::StaticTypeHash() ||
+                            componentTypeHash == scene::SpotLight::StaticTypeHash() ||
+                            componentTypeHash == scene::RectangleLight::StaticTypeHash();
+    if (localLight && property.type == core::PropertyType::Float32 &&
+        (property.name == "shadowDepthBias" || property.name == "shadowNormalOffset")) {
+        float bias;
+        std::memcpy(&bias, newValue, sizeof(bias));
+        if (!scene::IsLocalLightShadowBiasValid(bias))
+            return Result<std::unique_ptr<SetTrivialReflectedPropertyCommand>>::Err(
+                ErrorCode::InvalidData, "Local light shadow bias must be finite and in [0, 4]",
+                ErrorSubsystem::Editor);
     }
 
     return CaptureInputValue(property, newValue).Map([&](auto capturedValue) {

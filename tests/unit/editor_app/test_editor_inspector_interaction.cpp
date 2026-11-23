@@ -478,6 +478,65 @@ TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDepen
     EXPECT_EQ(labels, expected);
 }
 
+TEST_F(InspectorInteractionFixture, LocalShadowControlsAreUndoableAndRejectInvalidBias) {
+    const auto exercise = [&]<typename Light>() {
+        ASSERT_TRUE(world_->AddComponent<Light>(entity_).IsOk());
+        ASSERT_TRUE(Reproject().IsOk());
+        const auto key = [&](std::string_view label) {
+            return FindInspectorKey(projection_->Model(), label);
+        };
+        using Phase = inspector::PropertyEditPhase;
+        const auto change = [&](UiKey target, inspector::PropertyValue value) {
+            const std::array<inspector::Intent, 3> intents{
+                inspector::EditPropertyIntent{target, Phase::Begin},
+                inspector::EditPropertyIntent{target, Phase::Update, value},
+                inspector::EditPropertyIntent{target, Phase::Commit}};
+            return Dispatch(intents, Owner(target));
+        };
+        EXPECT_FALSE(key("Shadow Depth Bias").IsValid());
+        EXPECT_FALSE(key("Shadow Normal Offset").IsValid());
+        const auto toggle = key("Casts Shadow");
+        ASSERT_TRUE(toggle.IsValid());
+        ASSERT_TRUE(change(toggle, true).IsOk());
+        ASSERT_TRUE(Reproject().IsOk());
+        const auto bias = key("Shadow Depth Bias");
+        const auto normal = key("Shadow Normal Offset");
+        ASSERT_TRUE(bias.IsValid());
+        ASSERT_TRUE(normal.IsValid());
+        for (const auto& section : projection_->Model().sections) {
+            for (const auto& row : section.rows) {
+                const auto* field = std::get_if<inspector::FloatRowModel>(&row);
+                if (field && (field->key == bias || field->key == normal)) {
+                    EXPECT_EQ(field->minimum, 0.0F);
+                    EXPECT_EQ(field->maximum, 4.0F);
+                    EXPECT_TRUE(field->rejectOutOfRangeText);
+                }
+            }
+        }
+        const auto startingCursor = editContext_.commandStack.GetUndoCursor();
+        ASSERT_TRUE(change(bias, 3.75F).IsOk());
+        EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), startingCursor + 1);
+        auto* light = world_->TryGetComponent<Light>(entity_);
+        EXPECT_FLOAT_EQ(light->shadowDepthBias, 3.75F);
+        ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+        EXPECT_FLOAT_EQ(light->shadowDepthBias, 1.0F);
+        ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+        EXPECT_FLOAT_EQ(light->shadowDepthBias, 3.75F);
+        EXPECT_TRUE(change(normal, 4.01F).IsErr());
+        EXPECT_TRUE(change(normal, std::numeric_limits<float>::infinity()).IsErr());
+        EXPECT_FLOAT_EQ(light->shadowNormalOffset, 0.5F);
+        EXPECT_EQ(editContext_.commandStack.GetUndoCursor(), startingCursor + 1);
+        ASSERT_TRUE(change(toggle, false).IsOk());
+        ASSERT_TRUE(Reproject().IsOk());
+        EXPECT_FALSE(key("Shadow Depth Bias").IsValid());
+        EXPECT_FALSE(key("Shadow Normal Offset").IsValid());
+        ASSERT_TRUE(world_->RemoveComponent<Light>(entity_).IsOk());
+    };
+    exercise.operator()<scene::PointLight>();
+    exercise.operator()<scene::SpotLight>();
+    exercise.operator()<scene::RectangleLight>();
+}
+
 TEST_F(InspectorInteractionFixture, DiscreteBoolWritesOneUndoableCommand) {
     const bool before =
         world_->GetComponent<camera::CameraComponent>(entity_).Unwrap().get().active;
@@ -2139,7 +2198,7 @@ TEST_P(SpotAngleRepairTest, DiskValuesStayInvalidUntilBothFieldsAreRepairedAndUn
         const auto spot =
             std::ranges::find(sections, "Spot Light", &inspector::SectionModel::title);
         ASSERT_NE(spot, sections.end());
-        EXPECT_EQ(spot->rows.size(), valid ? 7U : 8U);
+        EXPECT_EQ(spot->rows.size(), valid ? 8U : 9U);
         const auto* baked = std::get_if<inspector::BoolRowModel>(&spot->rows[6]);
         ASSERT_NE(baked, nullptr);
         EXPECT_EQ(baked->label, "Baked");

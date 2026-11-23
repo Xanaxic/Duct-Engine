@@ -119,6 +119,7 @@ class InspectorProjection final {
         std::string quickReadout{};
         std::string secondaryText{};
         float step = 0.01F;
+        bool rejectOutOfRangeText = false;
         std::optional<float> minimum{};
         std::optional<float> maximum{};
         int precision = 3;

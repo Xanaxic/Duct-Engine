@@ -271,6 +271,32 @@ TEST_F(NumberFieldTest, TextClampsAtBothHintBoundsAndRoundsInteger) {
     EXPECT_DOUBLE_EQ(values[0], 3);
 }
 
+TEST_F(NumberFieldTest, StrictTextBoundsRejectRatherThanClampAndRestoreTheEdit) {
+    desc.minimum = 0;
+    desc.maximum = 4;
+    desc.rejectOutOfRangeText = true;
+    Draw();
+    Move(50);
+    Press();
+    Release();
+    ASSERT_TRUE(edits[0].textEditing);
+    Type("3");
+    EXPECT_DOUBLE_EQ(values[0], 3);
+    Key(ImGuiKey_LeftCtrl, true);
+    Key(ImGuiKey_A, true);
+    Key(ImGuiKey_A, false);
+    Key(ImGuiKey_LeftCtrl, false);
+    Type("4.1");
+    Key(ImGuiKey_Enter, true);
+    EXPECT_TRUE(edits[0].cancelled);
+    EXPECT_DOUBLE_EQ(values[0], 1);
+    Key(ImGuiKey_Enter, false);
+    Edit("-0.1");
+    EXPECT_DOUBLE_EQ(values[0], 1);
+    Edit("4");
+    EXPECT_DOUBLE_EQ(values[0], 4);
+}
+
 TEST_F(NumberFieldTest, DisabledAndWheelNeverActivateOrChangeTheNumber) {
     desc.disabled = true;
     Draw();

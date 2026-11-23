@@ -20,6 +20,10 @@ DUCT_PROPERTY(intensity, "Intensity")
 DUCT_PROPERTY(range, "Range")
 DUCT_VERSION(2)
 DUCT_PROPERTY(baked, "Baked")
+DUCT_VERSION(3)
+DUCT_PROPERTY(castsShadow, "Casts Shadow")
+DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
+DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_REFLECT_END()
 
 DUCT_REFLECT_BEGIN_STABLE(duct::scene::SpotLight, "duct::scene::SpotLight")
@@ -31,6 +35,10 @@ DUCT_PROPERTY(innerHalfAngle, "Inner Half Angle")
 DUCT_PROPERTY(outerHalfAngle, "Outer Half Angle")
 DUCT_VERSION(2)
 DUCT_PROPERTY(baked, "Baked")
+DUCT_VERSION(3)
+DUCT_PROPERTY(castsShadow, "Casts Shadow")
+DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
+DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_REFLECT_END()
 
 DUCT_REFLECT_BEGIN_STABLE(duct::scene::RectangleLight, "duct::scene::RectangleLight")
@@ -42,6 +50,10 @@ DUCT_PROPERTY(height, "Height")
 DUCT_PROPERTY(range, "Range")
 DUCT_VERSION(2)
 DUCT_PROPERTY(baked, "Baked")
+DUCT_VERSION(3)
+DUCT_PROPERTY(castsShadow, "Casts Shadow")
+DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
+DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_REFLECT_END()
 
 namespace duct::scene {
@@ -59,6 +71,15 @@ auto ValidateLocalPhotometry(math::float3 color, float intensity, float range) n
 }
 
 } // namespace
+
+auto IsLocalLightShadowBiasValid(float value) noexcept -> bool {
+    return math::IsFinite(value) && value >= kLocalLightShadowBiasMin &&
+           value <= kLocalLightShadowBiasMax;
+}
+
+auto ValidateLocalLightShadowFields(float depthBias, float normalOffset) noexcept -> bool {
+    return IsLocalLightShadowBiasValid(depthBias) && IsLocalLightShadowBiasValid(normalOffset);
+}
 
 auto ValidateLocalLightFields(const PointLight& light) noexcept -> LocalLightFieldIssue {
     return ValidateLocalPhotometry(light.color, light.intensity, light.range);

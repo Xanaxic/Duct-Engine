@@ -689,6 +689,81 @@ class ForwardProductTest : public ::testing::Test {
     duct::render::FrameContext frameContext;
 };
 
+TEST_F(ForwardProductTest, LocalShadowLightsRequestOffscreenOpaqueAndMaskCasters) {
+    using namespace duct;
+    world.ForEachEntityWith<scene::MeshRenderer>(
+        [](auto, auto& renderer) { renderer.visible = false; });
+    const auto sun = [&] {
+        ecs::EntityHandle entity;
+        world.ForEachEntityWith<scene::DirectionalLight>([&](auto id, auto&) { entity = id; });
+        return entity;
+    }();
+    ASSERT_TRUE(world.RemoveComponent<scene::DirectionalLight>(sun).IsOk());
+    std::array<ecs::EntityHandle, 3> geometry;
+    const auto type = resource::Traits<resource::MaterialResource>::GetTypeHash();
+    for (std::size_t i = 0; i < geometry.size(); ++i) {
+        const core::AssetId material{0x9201, i + 1};
+        const auto path = "/lease/caster-" + std::to_string(i) + ".material";
+        const auto mode =
+            std::array{resource::MaterialAlphaMode::Opaque, resource::MaterialAlphaMode::Mask,
+                       resource::MaterialAlphaMode::Blend}[i];
+        ASSERT_TRUE(assets.RegisterAsset(material, path, type).IsOk());
+        ASSERT_TRUE(resources
+                        .RegisterLoaded(
+                            path, resource::MaterialResource{{1, 1, 1, 1}, 0, 1, 1, {}, {}, mode})
+                        .IsOk());
+        geometry[i] = scene.CreateEntity().Unwrap();
+        ASSERT_TRUE(scene.SetTransform(geometry[i], {.position = {0, 0, 10}}).IsOk());
+        auto& mesh = world.AddComponent<scene::MeshRenderer>(geometry[i]).Unwrap().get();
+        mesh.meshRef.assetId = scene_renderer::kPreviewMeshAssetId;
+        mesh.materials = {{material}};
+    }
+    auto cameraView = scene::CameraView{};
+    cameraView.hasActiveCamera = true;
+    const scene_renderer::RenderSceneCaptureRequest request{
+        .serial = kForwardTestSerial,
+        .worldId = source->MainWorldId(),
+        .outputId = {"shadow.casters"},
+        .extent = {64, 64},
+        .camera = scene_renderer::ExternalCameraRequest{cameraView}};
+    const auto check = [&](bool wantCasters) {
+        const auto captured = source->Capture({request});
+        ASSERT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
+        const auto frame = source->ReadFrame(request.serial, request.outputId);
+        ASSERT_TRUE(frame.IsOk());
+        const auto& scene = frame.Unwrap().get();
+        EXPECT_FALSE(scene.scene.lighting.castsShadow);
+        EXPECT_EQ(scene.scene.lighting.hasLocalShadowLights, wantCasters);
+        const auto items = scene.visibility.items.GetShadowCasterItems();
+        ASSERT_EQ(items.size(), wantCasters ? 2U : 0U);
+        if (wantCasters) {
+            for (const auto entity : {geometry[0], geometry[1]})
+                EXPECT_NE(std::ranges::find(items, entity,
+                                            &scene_renderer::RenderItem::sourceRuntimeEntity),
+                          items.end());
+            for (const auto& item : items)
+                EXPECT_EQ(item.visibility, scene_renderer::VisibilityClassification::Culled);
+        }
+    };
+    const auto lamp = scene.CreateEntity().Unwrap();
+    const auto exercise = [&]<typename Light>(Light light) {
+        auto added = world.AddComponent<Light>(lamp, light);
+        ASSERT_TRUE(added.IsOk());
+        auto& component = added.Unwrap().get();
+        check(true);
+        component.castsShadow = false;
+        check(false);
+        component.castsShadow = true;
+        component.enabled = false;
+        check(false);
+        ASSERT_TRUE(world.RemoveComponent<Light>(lamp).IsOk());
+    };
+    exercise(scene::PointLight{.intensity = 5, .castsShadow = true});
+    ASSERT_TRUE(world.AddComponent<scene::DirectionalLight>(lamp).IsOk());
+    exercise(scene::SpotLight{.intensity = 5, .castsShadow = true});
+    exercise(scene::RectangleLight{.castsShadow = true});
+}
+
 TEST(ForwardShaderLayout, GeometryVariantsMatchPackagedShaderFamilies) {
     using duct::render_pipeline_forward::SelectForwardShaderVariants;
     constexpr auto base = SelectForwardShaderVariants(false, false, false, false);

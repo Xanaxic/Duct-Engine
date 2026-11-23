@@ -1287,10 +1287,69 @@ TEST(SceneSerializer, ReadsLocalLightRecordsByIdentityEvenWhenValuesAreInvalid) 
         EXPECT_FALSE(point->baked);
         EXPECT_FALSE(spot->baked);
         EXPECT_FALSE(rectangle->baked);
+        const auto defaults = [](const auto& light) {
+            EXPECT_FALSE(light.castsShadow);
+            EXPECT_FLOAT_EQ(light.shadowDepthBias, 1.0F);
+            EXPECT_FLOAT_EQ(light.shadowNormalOffset, 0.5F);
+        };
+        defaults(*point);
+        defaults(*spot);
+        defaults(*rectangle);
     }
 }
 
-TEST(SceneSerializer, LocalLightSchema2RoundTripsBaked) {
+TEST(SceneSerializer, LocalLightSchema2RetainsBakedAndDefaultsShadows) {
+    core::TypeRegistry sceneTypes;
+    scene::Serializer serializer(sceneTypes);
+    ecs::World world;
+    scene::World scene(world);
+    const auto entity = scene.CreateEntity().Unwrap();
+    const auto id = *scene.GetSceneId(entity);
+    auto saved = serializer.Save(scene);
+    ASSERT_TRUE(saved.IsOk());
+    auto data = std::move(saved).Unwrap();
+    const auto add = [&]<typename T>() {
+        const auto hash = T::StaticTypeHash();
+        auto schema = sceneTypes.GetComponentType(hash).Unwrap().get();
+        schema.schemaVersion = 2;
+        std::erase_if(schema.properties, [](const auto& prop) { return prop.version > 2; });
+        core::TypeRegistry payloadTypes;
+        ASSERT_TRUE(payloadTypes.RegisterComponent(std::move(schema)).IsOk());
+        const T value{.baked = true};
+        serial::BinaryWriter writer(payloadTypes);
+        writer.BeginDocument();
+        ASSERT_TRUE(writer.WriteObject(&value, hash).IsOk());
+        const auto payload = writer.EndDocument();
+        ASSERT_TRUE(payload.IsOk());
+        data = AppendRecord(std::move(data), id, hash, 2, payload.Unwrap());
+    };
+    add.operator()<scene::PointLight>();
+    add.operator()<scene::SpotLight>();
+    add.operator()<scene::RectangleLight>();
+    for (const bool editing : {false, true}) {
+        ecs::World loadedWorld;
+        scene::World loadedScene(loadedWorld);
+        const auto loaded = editing ? serializer.LoadForEditing(loadedScene, data)
+                                    : serializer.Load(loadedScene, data);
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        EXPECT_TRUE(loaded.Unwrap().unknownComponents.empty());
+        ASSERT_TRUE(loadedScene.FindBySceneId(id));
+        const auto restored = *loadedScene.FindBySceneId(id);
+        const auto check = [&]<typename T>() {
+            const auto* light = loadedWorld.TryGetComponent<T>(restored);
+            ASSERT_NE(light, nullptr);
+            EXPECT_TRUE(light->baked);
+            EXPECT_FALSE(light->castsShadow);
+            EXPECT_FLOAT_EQ(light->shadowDepthBias, 1.0F);
+            EXPECT_FLOAT_EQ(light->shadowNormalOffset, 0.5F);
+        };
+        check.operator()<scene::PointLight>();
+        check.operator()<scene::SpotLight>();
+        check.operator()<scene::RectangleLight>();
+    }
+}
+
+TEST(SceneSerializer, LocalLightSchema3RoundTripsBakedAndShadowFields) {
     core::TypeRegistry registry;
     scene::Serializer serializer(registry);
     ecs::World originalWorld;
@@ -1298,15 +1357,26 @@ TEST(SceneSerializer, LocalLightSchema2RoundTripsBaked) {
     const auto entity = original.CreateEntity().Unwrap();
     const auto id = original.GetSceneId(entity).value();
     ASSERT_TRUE(
-        originalWorld.AddComponent<scene::PointLight>(entity, scene::PointLight{.baked = true})
-            .IsOk());
-    ASSERT_TRUE(
-        originalWorld.AddComponent<scene::SpotLight>(entity, scene::SpotLight{.baked = true})
+        originalWorld
+            .AddComponent<scene::PointLight>(entity, scene::PointLight{.baked = true,
+                                                                       .castsShadow = true,
+                                                                       .shadowDepthBias = 3.5F,
+                                                                       .shadowNormalOffset = 0.25F})
             .IsOk());
     ASSERT_TRUE(
         originalWorld
-            .AddComponent<scene::RectangleLight>(entity, scene::RectangleLight{.baked = true})
+            .AddComponent<scene::SpotLight>(entity, scene::SpotLight{.baked = true,
+                                                                     .castsShadow = true,
+                                                                     .shadowDepthBias = 3.5F,
+                                                                     .shadowNormalOffset = 0.25F})
             .IsOk());
+    ASSERT_TRUE(originalWorld
+                    .AddComponent<scene::RectangleLight>(
+                        entity, scene::RectangleLight{.baked = true,
+                                                      .castsShadow = true,
+                                                      .shadowDepthBias = 3.5F,
+                                                      .shadowNormalOffset = 4.25F})
+                    .IsOk());
     auto bytes = serializer.Save(original);
     ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
     ecs::World reopenedWorld;
@@ -1315,7 +1385,7 @@ TEST(SceneSerializer, LocalLightSchema2RoundTripsBaked) {
     ASSERT_TRUE(load.IsOk()) << FormatError(load.GetError());
     const auto loaded = reopened.FindBySceneId(id);
     ASSERT_TRUE(loaded.has_value());
-    const auto check = [&]<typename T>() {
+    const auto check = [&]<typename T>(float normalOffset) {
         const auto* light = reopenedWorld.TryGetComponent<T>(*loaded);
         ASSERT_NE(light, nullptr);
         EXPECT_TRUE(light->baked);
@@ -1323,11 +1393,14 @@ TEST(SceneSerializer, LocalLightSchema2RoundTripsBaked) {
         const auto record =
             std::ranges::find(records, T::StaticTypeHash(), &SceneRecordView::typeHash);
         ASSERT_NE(record, records.end());
-        EXPECT_EQ(record->schemaVersion, 2U);
+        EXPECT_EQ(record->schemaVersion, 3U);
+        EXPECT_TRUE(light->castsShadow);
+        EXPECT_FLOAT_EQ(light->shadowDepthBias, 3.5F);
+        EXPECT_FLOAT_EQ(light->shadowNormalOffset, normalOffset);
     };
-    check.operator()<scene::PointLight>();
-    check.operator()<scene::SpotLight>();
-    check.operator()<scene::RectangleLight>();
+    check.operator()<scene::PointLight>(0.25F);
+    check.operator()<scene::SpotLight>(0.25F);
+    check.operator()<scene::RectangleLight>(4.25F);
 }
 
 TEST(SceneSerializer, DirectionalLightSchema2LoadsAsOpaqueRecord) {

@@ -465,11 +465,13 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
 
         world.sceneRenderer->RecycleRenderItemBatch(std::move(storage.items));
         const auto* lightmaps = world.sceneWorld->GetLightmaps();
+        const auto& lighting = lightingResult.Unwrap().get();
+        const bool wantDirectionalCasters = lighting.hasDirectionalLight && lighting.castsShadow;
+        const bool wantLocalCasters =
+            !request.captureReflectionRadiance && lighting.hasLocalShadowLights;
         auto extract =
             world.sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds,
-                                          lightingResult.Unwrap().get().hasDirectionalLight &&
-                                              lightingResult.Unwrap().get().castsShadow,
-                                          lightmaps);
+                                          wantDirectionalCasters || wantLocalCasters, lightmaps);
         const auto extractionMetrics = world.sceneRenderer->GetFrameMetrics();
         storage.items = world.sceneRenderer->TakeRenderItemBatch();
         if (extract.IsErr()) {
@@ -486,9 +488,11 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         RenderSceneFrame frame;
         frame.serial = request.serial;
         frame.scene.candidates = std::move(candidates);
-        frame.scene.lighting = lightingResult.Unwrap().get();
-        if (request.captureReflectionRadiance)
+        frame.scene.lighting = lighting;
+        if (request.captureReflectionRadiance) {
             frame.scene.lighting.localLights.reset();
+            frame.scene.lighting.hasLocalShadowLights = false;
+        }
         frame.scene.environment = std::move(environment).Unwrap();
         const auto exposureIssue = frame.scene.environment.scene.exposureIssue;
         if (!request.captureReflectionRadiance &&

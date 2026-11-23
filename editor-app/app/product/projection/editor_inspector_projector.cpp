@@ -280,6 +280,11 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                       : nullptr;
         const auto* spotLight =
             spot ? static_cast<const scene::SpotLight*>(instance.Unwrap().instance) : nullptr;
+        const auto* pointLight =
+            point ? static_cast<const scene::PointLight*>(instance.Unwrap().instance) : nullptr;
+        const bool localShadowsEnabled = (pointLight && pointLight->castsShadow) ||
+                                         (spotLight && spotLight->castsShadow) ||
+                                         (rectangleLight && rectangleLight->castsShadow);
         if (componentType->typeHash == scene::ReflectionProbe::StaticTypeHash()) {
             const auto* probe =
                 static_cast<const scene::ReflectionProbe*>(instance.Unwrap().instance);
@@ -335,6 +340,12 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             const bool shadowBias = directionalLight && property.name == "shadowDepthBias";
             const bool shadowNormal = directionalLight && property.name == "shadowNormalOffset";
             const bool shadowDistance = directionalLight && property.name == "shadowDistance";
+            const bool localShadowBias = localLight && (property.name == "shadowDepthBias" ||
+                                                        property.name == "shadowNormalOffset");
+            if (localShadowBias && !localShadowsEnabled) {
+                ++nextKey; // Keep other property keys stable when toggling shadows.
+                continue;
+            }
             if ((shadowBias || shadowNormal || shadowDistance) &&
                 !static_cast<const scene::DirectionalLight*>(instance.Unwrap().instance)
                      ->castsShadow)
@@ -417,6 +428,13 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                     if (name == "compensationEV")
                         stored.label = "Compensation";
                 }
+            }
+            if (localShadowBias) {
+                stored.rejectOutOfRangeText = true;
+                stored.minimum = scene::kLocalLightShadowBiasMin;
+                stored.maximum = scene::kLocalLightShadowBiasMax;
+                stored.step = 0.05F;
+                stored.precision = 2;
             }
             if (shadowBias || shadowNormal) {
                 stored.step = 0.05F;
@@ -631,12 +649,9 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             if (enabled != section.properties.end())
                 std::rotate(section.properties.begin(), enabled, enabled + 1);
             const UiKey warningKey{nextKey++}; // Keep the following field identities stable.
-            const auto issue =
-                rectangleLight ? scene::ValidateLocalLightFields(*rectangleLight)
-                : spotLight
-                    ? scene::ValidateLocalLightFields(*spotLight)
-                    : scene::ValidateLocalLightFields(
-                          *static_cast<const scene::PointLight*>(instance.Unwrap().instance));
+            const auto issue = rectangleLight ? scene::ValidateLocalLightFields(*rectangleLight)
+                               : spotLight    ? scene::ValidateLocalLightFields(*spotLight)
+                                              : scene::ValidateLocalLightFields(*pointLight);
             if (issue != scene::LocalLightFieldIssue::None) {
                 section.properties.push_back(
                     {.key = warningKey,
@@ -881,6 +896,7 @@ void InspectorProjection::RebuildViews() {
                     .unit = property.unit,
                     .editing = property.editing,
                     .access = property.access,
+                    .rejectOutOfRangeText = property.rejectOutOfRangeText,
                 });
                 break;
             case StoredRowKind::Float3:
