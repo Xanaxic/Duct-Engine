@@ -491,7 +491,7 @@ shadowDistance 默认 100 m，按 view depth 淡出：有效 far>0 保持 90%～
 覆盖区间末尾 10%；这是跨零不连续的分段规则。每级包围球含前一级
 blend 段，半径按固定 1/16 世界单位向上取整；光源旋转仅由光方向决定、网格原点固定在世界原点，
 球心按 2r/1024 对齐。上游 z 边界来自本帧全部投影者的真实世界 AABB 与接收球，下游来自接收球。
-ShadowUniforms 为 336 B，包含各级 texelWorld/depthRange；法线偏移沿插值几何法线，深度偏移按
+ShadowUniforms 为 352 B，包含各级 texelWorld/depthRange，末尾 16 B 存方向光、局部灯与噪声空间标志。法线偏移沿插值几何法线，深度偏移按
 texelWorld/depthRange 换算，相邻级分别处理；GPU Prepare 前按四级盒剔除，只准备可见并集的资源，
 RecordShadow 只提交与本级正交盒相交的 caster，四级外的驻留项继续老化。
 Scene shading 的 IBL 按环境是否启用执行，掠射角 N·V 夹紧为零也保留环境光，不再出现由该分支
@@ -510,3 +510,9 @@ Vulkan/D3D12 均支持 depth-only、OPAQUE vertex-only、MASK discard 和固定 
 逐元素写入、越界拒绝，D3D12 连续分配并追踪全部元素。数学与整条双后端投影图像回归见
 `test_csm_split_calculation.cpp`、`test_shadow_matrix_texel_snap.cpp`、`test_forward_transparency.cpp`。
 性能和 Sponza 视觉验收与实现分开记录于 `docs/reference/rendering/sponza-gpu-baseline.md`，不由构建成功推断。
+
+### Local light shadow implementation
+
+Forward 的不透明、MASK 与透明队列通过 Shadow set 3 的 binding 5 读取同一世界级 D32 Atlas，
+通过 binding 6 读取各视口独立上传的元数据；局部阴影与 CSM 可独立开启。Point/Spot 使用旋转
+Vogel PCF，Rectangle 使用各向异性 PCSS；局部可见性只乘对应灯的直射贡献。探针采集不消费局部灯 Atlas。

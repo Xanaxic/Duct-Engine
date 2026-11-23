@@ -253,6 +253,14 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
             Texture({.format = Format::D32_SFloat,
                      .usage = TextureUsage::Sampled | TextureUsage::DepthStencilAttachment,
                      .optimizedClearValue = TextureOptimizedClearValue{.depth = 1.0F}}));
+        const auto shadowUniform = Buffer(
+            {.size = 512, .usage = BufferUsage::Uniform, .memoryUsage = MemoryUsage::CpuToGpu});
+        const std::array<std::uint32_t, 128> shadowZeros{};
+        DUCT_TRY(device_->WriteBuffer(shadowUniform, 0, std::as_bytes(std::span{shadowZeros})));
+        const auto emptyShadowMetadata =
+            Buffer({.size = 16, .usage = BufferUsage::Storage | BufferUsage::TransferDst});
+        DUCT_TRY(device_->WriteBuffer(upload_, 0, std::as_bytes(std::span{shadowZeros}).first(16)));
+        DUCT_TRY(device_->CopyBuffer(upload_, emptyShadowMetadata, 0, 0, 16));
         for (std::size_t i = 1; i < groupLayouts_.size(); ++i) {
             DUCT_TRY_ASSIGN(fixedGroups_[i - 1], Group(i));
             std::vector<BindGroupWrite> writes;
@@ -264,9 +272,13 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                     write.arrayElement = n;
                     write.type = binding.type;
                     if (binding.type == BindingType::UniformBuffer) {
-                        write.buffer = {.buffer = uniform, .range = 256};
+                        write.buffer = {.buffer = i == 3 ? shadowUniform : uniform,
+                                        .range = i == 3 ? 512U : 256U};
+                    } else if (i == 3 && binding.type == BindingType::ReadOnlyStorageBuffer) {
+                        write.buffer = {.buffer = emptyShadowMetadata, .range = 16, .stride = 4};
                     } else if (i == 3) {
-                        write.image = {.texture = shadowDepth_, .sampler = shadowSampler};
+                        write.image = {.texture = shadowDepth_,
+                                       .sampler = binding.binding == 1 ? shadowSampler : sampler_};
                     } else {
                         const bool isCube = i == 2 && binding.binding != 4;
                         write.image = {.texture = isCube ? cube : sampled, .sampler = sampler_};

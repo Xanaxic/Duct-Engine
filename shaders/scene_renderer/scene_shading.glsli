@@ -283,7 +283,11 @@ void main() {
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
     if (viewLengthSq > kVectorEpsilon && frame.lightGrid.w != 0u) {
-        direct += SumLocalLights(gl_FragCoord.xy, vWorldPosition, normal, viewDir,
+        direct += SumLocalLights(gl_FragCoord.xy, vWorldPosition, normal,
+#ifdef DUCT_CSM
+                                 geometricNormal,
+#endif
+                                 viewDir,
                                  nDotV, albedo, f0, metallic, roughness,
 #ifdef DUCT_LIGHTMAP
                                  hasBakedSurface);

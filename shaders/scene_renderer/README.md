@@ -11,6 +11,10 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
   vertex shader interpolates signed world-space distance and the fragment shader discards the
   back half-space, including the plane itself. The masked variant also applies the existing
   material alpha test (set 1). CSM, Point and Spot retain their existing depth shaders.
+- `../common/local_shadows.inc` -- Shared PCF/PCSS consumer for clustered Forward.
+  Set 3 is the same for every shadowed variant. Face matrices are read as four column vectors;
+  tap coordinates stay in logical Y-down space, including across cube faces. CSM scales only
+  directional direct light, and local visibility scales only the matching cluster record.
 - `shadow_depth.vert.glsl` / `shadow_depth.vert.hlsl`, `shadow_depth_mask.frag.glsl` / `shadow_depth_mask.frag.hlsl` -- Depth-only opaque and alpha-mask caster shaders.
 - `material_uniforms.glsli` / `material_uniforms.hlsli` -- Shared 224-byte material declaration for scene shading and MASK depth; pass-specific texture declarations remain at each entry.
 - `skybox.vert.glsl` -- Fullscreen triangle vertex shader: reconstructs world-space view directions from `inverseViewProjection`.
@@ -27,7 +31,7 @@ Poly Haven's CC0 Kiara 1 Dawn HDRI. Resource provenance and regeneration command
 | 0 | Vertex, Fragment | `SceneFrameUniforms { mat4 viewProjection; mat4 inverseViewProjection; vec4 cameraPosition; vec4 lightDirectionIntensity; vec4 lightColorAmbient; uvec4 environmentFlags; }` | - | - | - | - | - | Per-frame camera, light, and environment flags |
 | 1 | Fragment | `MaterialUniforms { vec4 baseColorFactor; vec4 emissiveAndNormalScale; vec4 metallicRoughnessPadding; vec4 alphaParams; vec4 textureUvRows[10]; }` | `sampler2D albedoTexture` | `sampler2D normalTexture` | `sampler2D metallicRoughnessTexture` | `sampler2D emissiveTexture` | `sampler2D occlusionTexture` | Per-material PBR data |
 | 2 | Fragment | `EnvironmentUniforms { vec4 params; }` | `samplerCube environmentCubemap` | `samplerCube irradianceCubemap` | `samplerCube prefilterCubemap` | `sampler2D brdfLutTexture` | - | Per-active-environment skybox and IBL data |
-| 3 | Fragment (shadowed variants) | `ShadowUniforms` (336 bytes) | `sampler2DShadow uShadowMaps[4]` | - | - | - | - | Four cascades, texel/depth-range offsets, blend and distance fade |
+| 3 | Fragment (shadowed variants) | `ShadowUniforms` (352 bytes) | `sampler2DShadow uShadowMaps[4]` | - | - | - | - | Four cascades, offsets, blend, distance fade and domain flags; slots 5/6 bind the local D32 atlas and read-only face records |
 | - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | - | Per-draw transform |
 
 ## Depth and view-normal variants

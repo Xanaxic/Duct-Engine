@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/error/result.h"
+#include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
@@ -15,6 +16,10 @@
 #include <memory>
 #include <unordered_map>
 #include <vector>
+
+namespace duct::frame_graph {
+class Builder;
+}
 
 namespace duct::gpu_runtime {
 class Runtime;
@@ -101,8 +106,20 @@ class MaterialBindings final {
     [[nodiscard]] auto UploadShadowUniforms(const render::OutputId& outputId,
                                             rhi::FrameResourceContext frameResource,
                                             const ShadowUniforms& uniforms,
-                                            std::span<const rhi::TextureHandle, 4> textures)
+                                            std::span<const rhi::TextureHandle, 4> textures,
+                                            rhi::TextureHandle atlas, rhi::BufferHandle metadata)
         -> Result<rhi::BindGroupHandle>;
+    struct ShadowFallbacks {
+        frame_graph::ResourceHandle depth = frame_graph::kInvalidResourceHandle;
+        frame_graph::ResourceHandle metadata = frame_graph::kInvalidResourceHandle;
+    };
+    [[nodiscard]] auto AppendShadowFallbacks(frame_graph::Builder& graph)
+        -> Result<ShadowFallbacks>;
+    [[nodiscard]] auto
+    AppendShadowMetadata(frame_graph::Builder& graph, const render::OutputId& outputId,
+                         rhi::FrameResourceContext frame, const LocalShadowMetadata& metadata)
+        -> Result<frame_graph::ResourceHandle>;
+    void ConfirmShadowFallbacks() noexcept { shadowFallbacksReady_ = true; }
     [[nodiscard]] auto RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
         -> Result<void>;
 
@@ -122,6 +139,7 @@ class MaterialBindings final {
     rhi::SamplerHandle viewNormalSampler_{};
     struct FrameBinding {
         rhi::BufferHandle ubo{};
+        rhi::BufferHandle staging{};
         rhi::BindGroupHandle bindGroup{};
     };
     struct SceneFrameBinding {
@@ -132,6 +150,10 @@ class MaterialBindings final {
     std::unordered_map<std::string, std::vector<SceneFrameBinding>> frameBindings_;
     rhi::BindGroupLayoutHandle shadowLayout_{};
     rhi::SamplerHandle shadowSampler_{};
+    rhi::TextureHandle shadowFallbackDepth_{};
+    rhi::BufferHandle shadowFallbackMetadata_{};
+    rhi::BufferHandle shadowFallbackStaging_{};
+    bool shadowFallbacksReady_ = false;
     std::unordered_map<std::string, std::vector<FrameBinding>> shadowBindings_;
 };
 

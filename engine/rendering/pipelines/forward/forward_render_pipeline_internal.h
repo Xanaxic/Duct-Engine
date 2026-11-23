@@ -137,6 +137,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> Result<void>;
     [[nodiscard]] auto EnsureGeometry(bool localReflections, bool clustered, bool lightmapped)
         -> Result<GeometryPass*>;
+    struct LocalShadowWorldFrame;
     struct ViewState {
         FrameTargets targets;
         GeometryDraws draws;
@@ -156,12 +157,16 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         FrameUniforms frameUniforms{};
         LightClusterInput lightInput;
         std::unique_ptr<LocalShadowMetadata> localShadowMetadata;
+        LocalShadowWorldFrame* localShadowWorld = nullptr;
+        frame_graph::ResourceHandle shadowMetadataBuffer = frame_graph::kInvalidResourceHandle;
         std::vector<LightClusterSlot> lightSlots;
         LightClusterSlot* activeLights = nullptr;
         rhi::CombinedImageSamplerBinding irradianceEnergy{}, irradianceGeometry{}, irradianceData{};
         rhi::CombinedImageSamplerBinding lightmap{};
         std::shared_ptr<const scene_renderer::GpuIrradianceVolume> gpuIrradiance;
         IrradianceSetUniforms irradianceUniforms{};
+        bool csmEnabled = false;
+        bool localShadowsEnabled = false;
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
         std::vector<ReflectionProbePreviewDraw> reflectionProbePreviews;
@@ -173,6 +178,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     };
     struct LocalShadowWorldFrame {
         LocalShadowPlan plan;
+        frame_graph::ResourceHandle atlas = frame_graph::kInvalidResourceHandle;
         ViewState* casterView = nullptr;
         rhi::BufferHandle planeBuffer{};
         std::vector<rhi::BindGroupHandle> planes;
@@ -223,6 +229,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::vector<ViewState*> activeViews_;
     std::map<render::WorldId, std::shared_ptr<LocalShadowWorldFrame>> localShadowWorlds_;
     std::map<render::WorldId, LocalShadowHistory> localShadowHistory_;
+    MaterialBindings::ShadowFallbacks shadowFallbacks_;
     postprocess::PostChain postChain_{};
     std::unique_ptr<render_residency::Manager> residency_;
     std::uint64_t residencyFrameIndex_ = 0;

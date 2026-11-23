@@ -695,6 +695,27 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
                                                    entry.stages == ShaderStageMask::Fragment;
                                         }),
                   1);
+        if (pkg.variant.starts_with("shadowed")) {
+            const auto& shadow = entries[3];
+            ASSERT_EQ(shadow.size(), 4U) << pkg.variant;
+            const std::array expected{
+                BindGroupLayoutEntry{0, BindingType::UniformBuffer, ShaderStageMask::Fragment, 1},
+                BindGroupLayoutEntry{1, BindingType::CombinedImageSampler,
+                                     ShaderStageMask::Fragment, 4},
+                BindGroupLayoutEntry{5, BindingType::CombinedImageSampler,
+                                     ShaderStageMask::Fragment, 1},
+                BindGroupLayoutEntry{6, BindingType::ReadOnlyStorageBuffer,
+                                     ShaderStageMask::Fragment, 1},
+            };
+            for (const auto& slot : expected) {
+                const auto found =
+                    std::ranges::find(shadow, slot.binding, &BindGroupLayoutEntry::binding);
+                ASSERT_NE(found, shadow.end()) << pkg.variant << ": binding " << slot.binding;
+                EXPECT_EQ(found->type, slot.type) << pkg.variant;
+                EXPECT_EQ(found->stages, slot.stages) << pkg.variant;
+                EXPECT_EQ(found->count, slot.count) << pkg.variant;
+            }
+        }
         if (pkg.variant != "shadowed_local_reflections_lightmapped")
             continue;
         foundWorst = true;
@@ -715,16 +736,7 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
                 if (entry.type == BindingType::CombinedImageSampler &&
                     HasAnyFlag(entry.stages, ShaderStageMask::Fragment))
                     combined += entry.count;
-        EXPECT_EQ(combined, 27U);
-        entries[3].push_back({.binding = 5,
-                              .type = BindingType::CombinedImageSampler,
-                              .stages = ShaderStageMask::Fragment});
-        for (std::size_t i = 0; i < groups.size(); ++i)
-            groups[i].bindings = entries[i];
-        const auto expanded = BuildRootSignaturePlan(
-            {.bindGroupLayouts = groups, .pushConstantRanges = std::span{pushes}.first(1)});
-        ASSERT_TRUE(expanded.IsOk()) << expanded.GetError().Message();
-        EXPECT_EQ(expanded.Unwrap().rootDwordCost, 25U);
+        EXPECT_EQ(combined, 28U);
         const auto frameUbo = std::ranges::find(entries[0], 0U, &BindGroupLayoutEntry::binding);
         ASSERT_NE(frameUbo, entries[0].end());
         groups[0].bindings = std::span{&*frameUbo, 1};

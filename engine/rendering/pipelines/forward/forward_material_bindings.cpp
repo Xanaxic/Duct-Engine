@@ -5,6 +5,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/identity/guid.h"
 #include "engine/core/log/log.h"
+#include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/pipelines/forward/forward_material_support.h"
@@ -12,6 +13,7 @@
 #include "engine/rendering/render_assets/material/standard_pbr_material.h"
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"
+#include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
@@ -333,9 +335,13 @@ void MaterialBindings::Destroy() noexcept {
         for (auto& binding : slots) {
             RetireOrFatal(gpuRuntime_, binding.bindGroup, "shadow_binding_destroy");
             RetireOrFatal(gpuRuntime_, binding.ubo, "shadow_uniforms_destroy");
+            RetireOrFatal(gpuRuntime_, binding.staging, "shadow_metadata_staging_destroy");
         }
     }
     shadowBindings_.clear();
+    RetireOrFatal(gpuRuntime_, shadowFallbackDepth_, "shadow_fallback_depth_destroy");
+    RetireOrFatal(gpuRuntime_, shadowFallbackMetadata_, "shadow_fallback_metadata_destroy");
+    RetireOrFatal(gpuRuntime_, shadowFallbackStaging_, "shadow_fallback_staging_destroy");
     RetireOrFatal(gpuRuntime_, atlasSampler_, "irradiance_fallback_sampler_destroy");
     atlasSampler_.Reset();
     RetireOrFatal(gpuRuntime_, viewNormalSampler_, "scene_view_normal_sampler_destroy");
@@ -379,9 +385,11 @@ auto MaterialBindings::RetireView(const render::OutputId& outputId, rhi::GpuReti
                     DUCT_TRY(gpuRuntime_->RetireBindGroup(binding.bindGroup, token));
                     binding.bindGroup.Reset();
                 }
-                if (binding.ubo.IsValid()) {
-                    DUCT_TRY(gpuRuntime_->RetireBuffer(binding.ubo, token));
-                    binding.ubo.Reset();
+                for (auto* buffer : {&binding.ubo, &binding.staging}) {
+                    if (buffer->IsValid()) {
+                        DUCT_TRY(gpuRuntime_->RetireBuffer(*buffer, token));
+                        buffer->Reset();
+                    }
                 }
             }
         }
@@ -431,7 +439,8 @@ auto MaterialBindings::EnsureShadowLayout(const shader::PipelineLayoutDescriptor
 auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
                                             rhi::FrameResourceContext frameResource,
                                             const ShadowUniforms& uniforms,
-                                            std::span<const rhi::TextureHandle, 4> textures)
+                                            std::span<const rhi::TextureHandle, 4> textures,
+                                            rhi::TextureHandle atlas, rhi::BufferHandle metadata)
     -> Result<rhi::BindGroupHandle> {
     DUCT_ASSERT(frameResource.frameSlot < frameResource.framesInFlight,
                 "Invalid acquired frame slot");
@@ -456,18 +465,31 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
     }
     // Physicalization follows acquisition of this retired frame slot. Its descriptors may now
     // change.
-    std::array<rhi::BindGroupWrite, 5> writes{};
+    std::array<rhi::BindGroupWrite, 7> writes{};
     writes[0] = {.bindGroup = binding.bindGroup,
                  .binding = 0,
                  .type = rhi::BindingType::UniformBuffer,
                  .buffer = {.buffer = binding.ubo, .offset = 0, .range = range}};
     for (std::uint32_t i = 0; i < 4; ++i) {
-        writes[i + 1] = {.bindGroup = binding.bindGroup,
-                         .binding = 1,
-                         .arrayElement = i,
-                         .type = rhi::BindingType::CombinedImageSampler,
-                         .image = {.texture = textures[i], .sampler = shadowSampler_}};
+        writes[i + 1] = {
+            .bindGroup = binding.bindGroup,
+            .binding = 1,
+            .arrayElement = i,
+            .type = rhi::BindingType::CombinedImageSampler,
+            .image = {.texture = uniforms.flags[0] != 0 ? textures[i] : shadowFallbackDepth_,
+                      .sampler = shadowSampler_}};
     }
+    writes[5] = {.bindGroup = binding.bindGroup,
+                 .binding = 5,
+                 .type = rhi::BindingType::CombinedImageSampler,
+                 .image = {.texture = uniforms.flags[1] != 0 ? atlas : shadowFallbackDepth_,
+                           .sampler = viewNormalSampler_}};
+    writes[6] = {.bindGroup = binding.bindGroup,
+                 .binding = 6,
+                 .type = rhi::BindingType::ReadOnlyStorageBuffer,
+                 .buffer = {.buffer = uniforms.flags[1] != 0 ? metadata : shadowFallbackMetadata_,
+                            .range = uniforms.flags[1] != 0 ? sizeof(LocalShadowMetadata) : 16,
+                            .stride = 4}};
     DUCT_TRY(gpuRuntime_->UpdateBindGroup(writes));
     DUCT_TRY_ASSIGN(auto uploaded,
                     gpuRuntime_->UploadBuffer({.dst = binding.ubo,
@@ -476,6 +498,144 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
                                                .debugName = "shadow_uniforms"}));
     DUCT_TRY(gpuRuntime_->ConsumeUpload(uploaded));
     return Result<rhi::BindGroupHandle>::Ok(binding.bindGroup);
+}
+
+namespace {
+constexpr auto kShadowMetadataUsage = rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDst;
+
+auto AppendShadowMetadataCopy(frame_graph::Builder& graph, std::string name,
+                              rhi::BufferHandle staging, frame_graph::ResourceHandle storage,
+                              std::uint64_t bytes) -> Result<void> {
+    namespace fg = frame_graph;
+    const auto source =
+        graph.ImportBuffer(name.c_str(), staging,
+                           {.sizeBytes = bytes,
+                            .usage = rhi::BufferUsage::TransferSrc,
+                            .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                            .initialState = rhi::ResourceState::CopySrc,
+                            .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                            .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+    DUCT_TRY(graph.BeginPass(
+        std::move(name), fg::PassType::Copy,
+        [staging, storage, bytes](fg::ExecuteContext& ctx) -> Result<void> {
+            DUCT_TRY_ASSIGN(auto destination,
+                            ctx.ResolveBuffer(storage, fg::FrameAccessIntent::Write));
+            return ctx.commandList.CopyBufferRegion(staging, 0, destination, 0, bytes);
+        },
+        {.displayName = "Shadow metadata upload"}));
+    DUCT_TRY(graph.Read(source, rhi::ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                        fg::FrameQueueIntent::Graphics));
+    return graph.Write(storage, rhi::ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                       fg::FrameQueueIntent::Graphics);
+}
+} // namespace
+
+auto MaterialBindings::AppendShadowMetadata(frame_graph::Builder& graph,
+                                            const render::OutputId& outputId,
+                                            rhi::FrameResourceContext frame,
+                                            const LocalShadowMetadata& metadata)
+    -> Result<frame_graph::ResourceHandle> {
+    auto& slots = shadowBindings_[outputId.value];
+    if (slots.size() < frame.framesInFlight)
+        slots.resize(frame.framesInFlight);
+    auto& staging = slots[frame.frameSlot].staging;
+    if (!staging.IsValid()) {
+        DUCT_TRY_ASSIGN(staging,
+                        gpuRuntime_->CreateBuffer({.size = sizeof(metadata),
+                                                   .usage = rhi::BufferUsage::TransferSrc,
+                                                   .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                                   .debugName = "local_shadow_metadata_staging"}));
+    }
+    DUCT_TRY(device_->WriteBuffer(staging, 0, std::as_bytes(std::span{&metadata, 1})));
+    DUCT_TRY_ASSIGN(auto storage, graph.CreateBuffer({.sizeBytes = sizeof(metadata),
+                                                      .usage = kShadowMetadataUsage,
+                                                      .debugName = "local_shadow_metadata"}));
+    DUCT_TRY(AppendShadowMetadataCopy(graph, "local_shadow_metadata_copy/" + outputId.value,
+                                      staging, storage, sizeof(metadata)));
+    return Result<frame_graph::ResourceHandle>::Ok(storage);
+}
+
+auto MaterialBindings::AppendShadowFallbacks(frame_graph::Builder& graph)
+    -> Result<ShadowFallbacks> {
+    namespace fg = frame_graph;
+    constexpr auto depthUsage =
+        rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled;
+    constexpr auto clear = rhi::TextureOptimizedClearValue{.depth = 1.0F};
+    const std::array<std::uint32_t, 4> empty{};
+    if (!shadowFallbackDepth_.IsValid()) {
+        DUCT_TRY_ASSIGN(shadowFallbackDepth_,
+                        gpuRuntime_->CreateTexture({.width = 1,
+                                                    .height = 1,
+                                                    .format = rhi::Format::D32_SFloat,
+                                                    .usage = depthUsage,
+                                                    .optimizedClearValue = clear,
+                                                    .debugName = "shadow_fallback_depth"}));
+    }
+    if (!shadowFallbackMetadata_.IsValid()) {
+        DUCT_TRY_ASSIGN(shadowFallbackMetadata_,
+                        gpuRuntime_->CreateBuffer({.size = sizeof(empty),
+                                                   .usage = kShadowMetadataUsage,
+                                                   .debugName = "shadow_fallback_metadata"}));
+    }
+    if (!shadowFallbackStaging_.IsValid()) {
+        DUCT_TRY_ASSIGN(shadowFallbackStaging_,
+                        gpuRuntime_->CreateBuffer({.size = sizeof(empty),
+                                                   .usage = rhi::BufferUsage::TransferSrc,
+                                                   .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                                   .debugName = "shadow_fallback_staging"}));
+    }
+
+    ShadowFallbacks fallback;
+    fallback.depth =
+        graph.ImportTexture("shadow_fallback_depth", shadowFallbackDepth_,
+                            {.width = 1,
+                             .height = 1,
+                             .usage = depthUsage,
+                             .format = rhi::Format::D32_SFloat,
+                             .optimizedClearValue = clear,
+                             .initialState = shadowFallbacksReady_ ? rhi::ResourceState::ShaderRead
+                                                                   : rhi::ResourceState::Common,
+                             .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                             .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                             .outputKind = fg::FrameOutputKind::Offscreen,
+                             .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+    fallback.metadata =
+        graph.ImportBuffer("shadow_fallback_metadata", shadowFallbackMetadata_,
+                           {.sizeBytes = sizeof(empty),
+                            .usage = kShadowMetadataUsage,
+                            .initialState = rhi::ResourceState::Common,
+                            .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                            .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                            .finalState = rhi::ResourceState::Common});
+    if (!shadowFallbacksReady_) {
+        // A discarded recording has no submitted reader; retry initialization on the next frame.
+        DUCT_TRY(device_->WriteBuffer(shadowFallbackStaging_, 0, std::as_bytes(std::span{empty})));
+        DUCT_TRY(AppendShadowMetadataCopy(graph, "shadow_fallback_metadata_copy",
+                                          shadowFallbackStaging_, fallback.metadata,
+                                          sizeof(empty)));
+        DUCT_TRY(graph.BeginPass(
+            "shadow_fallback_clear", fg::PassType::Graphics,
+            [depth = shadowFallbackDepth_](fg::ExecuteContext& ctx) -> Result<void> {
+                rhi::RenderingInfo info;
+                info.hasColor = false;
+                info.hasDepth = true;
+                info.renderWidth = info.renderHeight = 1;
+                info.transitionPolicy = rhi::RenderingTransitionPolicy::External;
+                auto& attachment = info.depthAttachment;
+                attachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
+                attachment.target.texture = depth;
+                attachment.format = rhi::Format::D32_SFloat;
+                attachment.clearDepth = 1.0F;
+                attachment.loadOp = rhi::LoadOp::Clear;
+                attachment.storeOp = rhi::StoreOp::Store;
+                attachment.finalState = rhi::ResourceState::DepthWrite;
+                DUCT_TRY(ctx.commandList.BeginRendering(info));
+                return ctx.commandList.EndRendering();
+            },
+            {.displayName = "Initialize shadow fallback"}));
+        DUCT_TRY(graph.SetDepthAttachment(fallback.depth, rhi::LoadOp::Clear, rhi::StoreOp::Store));
+    }
+    return Result<ShadowFallbacks>::Ok(fallback);
 }
 
 auto MaterialBindings::EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout,

@@ -285,7 +285,11 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
     if (viewLengthSq > kVectorEpsilon && lightGrid.w != 0u) {
-        direct += SumLocalLights(input.position.xy, input.worldPosition, normal, viewDir,
+        direct += SumLocalLights(input.position.xy, input.worldPosition, normal,
+#ifdef DUCT_CSM
+                                 geometricNormal,
+#endif
+                                 viewDir,
                                  nDotV, albedo, f0, metallic, roughness,
 #ifdef DUCT_LIGHTMAP
                                  hasBakedSurface);

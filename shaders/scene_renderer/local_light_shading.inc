@@ -10,7 +10,11 @@ float3 ReadLightVector(uint word) {
 #endif
 #include "rect_light.inc"
 
-float3 SumLocalLights(float2 pixel, float3 worldPosition, float3 normal, float3 viewDir,
+float3 SumLocalLights(float2 pixel, float3 worldPosition, float3 normal,
+#ifdef DUCT_CSM
+                      float3 geometricNormal,
+#endif
+                      float3 viewDir,
                       float nDotV, float3 albedo, float3 f0, float metallic, float roughness,
                       bool hasBakedSurface) {
     const uint4 grid = DUCT_FRAME(lightGrid);
@@ -29,15 +33,42 @@ float3 SumLocalLights(float2 pixel, float3 worldPosition, float3 normal, float3 
     for (uint word = 0u; word < grid.z; ++word) {
         uint bits = lightTable[firstWord + word];
         while (bits != 0u) {
+#ifdef DUCT_CSM
+            const uint lightIndex = word * 32u + uint(firstbitlow(bits));
+            const uint light = lightIndex * 16u;
+#else
             const uint light = (word * 32u + uint(firstbitlow(bits))) * 16u;
+#endif
             bits &= bits - 1u;
             const uint word13 = lightTable[light + 13u];
             if (hasBakedSurface && (word13 & 0x80000000u) != 0u)
                 continue;
             const uint kind = word13 & 0x7fffffffu;
             if (kind == 2u) {
-                sum += RectLighting(light, worldPosition, normal, viewDir, nDotV, albedo, f0,
-                                    metallic, roughness);
+#ifdef DUCT_CSM
+                float3 area =
+#else
+                sum +=
+#endif
+                    RectLighting(light, worldPosition, normal, viewDir, nDotV, albedo, f0,
+                                 metallic, roughness);
+#ifdef DUCT_CSM
+                if (DUCT_LOCAL_FLAGS.y != 0u && dot(area, area) > 0.0) {
+                    float3 origin = ReadLightVector(light);
+                    float4 q = float4(ReadLightVector(light + 4u), asfloat(lightTable[light + 7u]));
+                    float3 x = RectRotate(q, float3(1, 0, 0));
+                    float3 y = RectRotate(q, float3(0, 1, 0));
+                    float2 halfSize = 0.5 * float2(asfloat(lightTable[light + 12u]),
+                                                   asfloat(lightTable[light + 14u]));
+                    float3 r = worldPosition - origin;
+                    float2 nearest = clamp(float2(dot(r, x), dot(r, y)), -halfSize, halfSize);
+                    float3 toward = x * nearest.x + y * nearest.y - r;
+                    float3 direction = dot(toward, toward) > 0.0 ? normalize(toward) : -cross(x, y);
+                    area *= SampleLocalShadow(lightIndex, worldPosition, geometricNormal, origin,
+                                              direction, pixel - float2(extent.zw), x, y);
+                }
+                sum += area;
+#endif
                 continue;
             }
             const float3 v = worldPosition - ReadLightVector(light);
@@ -61,8 +92,22 @@ float3 SumLocalLights(float2 pixel, float3 worldPosition, float3 normal, float3 
             const float window = max(1.0 - normalizedSq * normalizedSq, 0.0);
             const float irradiance = asfloat(lightTable[light + 11u]) * window * window * angular
                                     / max(distanceSq, 0.0001);
-            sum += EvaluateDirectLight(normal, viewDir, -direction, nDotV, albedo, f0, metallic,
-                                       roughness, ReadLightVector(light + 8u), irradiance);
+#ifdef DUCT_CSM
+            float3 contribution =
+#else
+            sum +=
+#endif
+                EvaluateDirectLight(normal, viewDir, -direction, nDotV, albedo, f0, metallic,
+                                    roughness, ReadLightVector(light + 8u), irradiance);
+#ifdef DUCT_CSM
+            if (DUCT_LOCAL_FLAGS.y != 0u && dot(contribution, contribution) > 0.0) {
+                const float3 zero = float3(0.0, 0.0, 0.0);
+                contribution *= SampleLocalShadow(
+                    lightIndex, worldPosition, geometricNormal, ReadLightVector(light),
+                    -direction, pixel - float2(extent.zw), zero, zero);
+            }
+            sum += contribution;
+#endif
         }
     }
     return sum;

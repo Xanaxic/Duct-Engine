@@ -885,7 +885,8 @@ TEST_F(ForwardProductTest, UnavailablePrimaryOnlyBlocksDirectPresentationNotView
 TEST_F(ForwardProductTest, ActualPreviewUploadFailuresRollbackWithoutDiscardingResidentSnapshot) {
     using namespace duct;
     auto limits = device.GetFeatureProfile().limits;
-    limits.maxFragmentSamplers = limits.maxFragmentSampledImages = 26;
+    // The shadowed local-reflection profile now has the shared atlas sampler in Set 3.
+    limits.maxFragmentSamplers = limits.maxFragmentSampledImages = 27;
     device.SetDeviceLimits(limits);
     ASSERT_NO_FATAL_FAILURE(Prepare());
     ASSERT_NO_FATAL_FAILURE(End());
@@ -1196,8 +1197,9 @@ TEST_F(ForwardProductTest, PassRecordingKeepsDrawingAndEndRenderingErrors) {
     ASSERT_TRUE(graph.Compile().IsOk());
     auto physical = pipeline->PhysicalizeFrameGraph(graph, frame, retirement.Unwrap());
     ASSERT_TRUE(physical.IsOk()) << duct::FormatError(physical.GetError());
-    // Four shadows precede scene color and transparency. Exercise each actual recording boundary.
-    for (const auto pass : {1U, 5U, 6U}) {
+    // The shared fallback clear precedes four CSM passes, then scene color and transparency.
+    for (const auto& [pass, name] :
+         {std::pair{2U, "shadow_depth_0/"}, {6U, "scene_color/"}, {7U, "scene_transparent/"}}) {
         for (int failure = 0; failure < 4; ++failure) {
             duct::tests::rendering::MockCommandList commands;
             commands.failRenderingPass = pass;
@@ -1210,6 +1212,7 @@ TEST_F(ForwardProductTest, PassRecordingKeepsDrawingAndEndRenderingErrors) {
             EXPECT_EQ(commands.beginRenderingCount, pass);
             EXPECT_EQ(commands.endRenderingCount, failure == 0 ? pass - 1 : pass);
             const auto text = duct::FormatError(result.GetError());
+            EXPECT_NE(text.find(name), std::string::npos) << text;
             EXPECT_NE(text.find(failure == 0   ? "mock BeginRendering failed"
                                 : failure == 1 ? "mock SetViewport failed"
                                 : failure == 2 ? "mock DrawIndexed failed"
@@ -2368,6 +2371,26 @@ TEST(ForwardLocalShadowAtlas, ProjectionCoverageAndClusterRecordsFollowTheirOwnO
         EXPECT_NEAR(math::Dot(right, down), 0.F, 2e-6F);
         EXPECT_NEAR(math::Dot(right, depth), 0.F, 2e-6F);
         EXPECT_NEAR(math::Dot(down, depth), 0.F, 2e-6F);
+    }
+}
+
+TEST(ForwardLocalShadowAtlas, HemisphereFaceFourRecoversRotatedLocalCoordinates) {
+    using namespace duct;
+    auto light = ShadowLight(1, LocalLightKind::Rectangle);
+    light.position = {0.4F, -0.2F, 0.5F};
+    light.rotation = math::Quat::FromAxisAngle(math::Normalize(math::float3{1, 2, 3}), 0.7F);
+    const std::array lights{light};
+    const auto plan = shadows::PlanLocalShadows(lights, std::array{ShadowView(128)});
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+    ASSERT_EQ(plan.Unwrap().faces.size(), 5U);
+    const auto& face = plan.Unwrap().faces[4];
+    for (const auto xyz :
+         {math::float3{4, -1, 0.25F}, {-0.5F, 4, 1}, {0.5F, 0.75F, 3}, {1, -4, -0.5F}}) {
+        const auto world = light.position + light.rotation.RotateVector(xyz);
+        const auto clip = face.logicalWorldToClip * math::float4{world.x, world.y, world.z, 1};
+        EXPECT_NEAR(-clip.x * face.projection.z, xyz.x, 1e-6F);
+        EXPECT_NEAR(-clip.y * face.projection.w, xyz.y, 1e-6F);
+        EXPECT_NEAR(clip.w, xyz.z, 1e-6F);
     }
 }
 

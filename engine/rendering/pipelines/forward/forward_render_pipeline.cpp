@@ -867,14 +867,20 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         const bool clustered = !view.lightInput.prefix.empty();
         view.localShadowMetadata.reset();
+        view.localShadowWorld = nullptr;
+        view.localShadowsEnabled = false;
         const auto localWorld = localShadowWorlds_.find(frame.view.worldId);
         LocalShadowWorldFrame* local = nullptr;
         if (!settings.captureIrradiance && !settings.captureReflectionRadiance &&
             view.camera.hasActiveCamera && localWorld != localShadowWorlds_.end() &&
             !localWorld->second->plan.grants.empty()) {
             auto& world = *localWorld->second;
-            view.localShadowMetadata = std::make_unique<LocalShadowMetadata>(
-                BuildLocalShadowMetadata(world.plan, view.lightInput));
+            view.localShadowWorld = &world;
+            if (clustered && shaded) {
+                view.localShadowMetadata = std::make_unique<LocalShadowMetadata>(
+                    BuildLocalShadowMetadata(world.plan, view.lightInput));
+                view.localShadowsEnabled = view.localShadowMetadata->header[0] > 0;
+            }
             if (!world.casterView) {
                 world.casterView = &view;
                 local = &world;
@@ -900,19 +906,20 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         view.lastReflectionCandidateCount = probes.candidateCount;
         view.shadowBindGroup.Reset();
-        view.shadowsEnabled = view.camera.hasActiveCamera &&
-                              frame.scene.lighting.hasDirectionalLight &&
-                              frame.scene.lighting.castsShadow &&
-                              std::holds_alternative<ViewLitShading>(settings.shading);
-        if (view.shadowsEnabled) {
-            DUCT_TRY_ASSIGN(view.shadowsEnabled,
+        view.csmEnabled = view.camera.hasActiveCamera && frame.scene.lighting.hasDirectionalLight &&
+                          frame.scene.lighting.castsShadow &&
+                          std::holds_alternative<ViewLitShading>(settings.shading);
+        if (view.csmEnabled) {
+            DUCT_TRY_ASSIGN(view.csmEnabled,
                             view.shadows.Update(view.camera,
                                                 frame.scene.lighting.directionTowardLight,
                                                 frame.scene.lighting.shadowDistance,
                                                 frame.visibility.items.GetShadowCasterBounds()));
         }
+        view.shadowsEnabled = view.csmEnabled || view.localShadowsEnabled;
+        view.shadowUniforms.flags = {view.csmEnabled ? 1U : 0U, view.localShadowsEnabled ? 1U : 0U,
+                                     0U, 0U};
         if (view.shadowsEnabled) {
-            const auto& lighting = frame.scene.lighting;
             if (!view.geometry->HasShadowPipelines()) {
                 const auto layout =
                     shader::BuildPipelineLayoutDescriptor(view.geometry->ShadowReflection());
@@ -922,6 +929,9 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                     DUCT_TRY(materialBindings_->EnsureShadowLayout(layout));
             }
             DUCT_TRY(view.geometry->EnsureShadows(materialBindings_->ShadowLayout()));
+        }
+        if (view.csmEnabled) {
+            const auto& lighting = frame.scene.lighting;
             float splits[kShadowCascadeCount]{};
             float texels[kShadowCascadeCount]{};
             float ranges[kShadowCascadeCount]{};
@@ -956,13 +966,12 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 }))
                 DUCT_TRY(view.geometry->EnsureClippedShadowDepth());
         }
-        const bool prepareCasters = view.shadowsEnabled || local;
+        const bool prepareCasters = view.csmEnabled || local;
         CullShadowCasters(view.draws,
                           prepareCasters ? frame.visibility.items.GetShadowCasterBounds()
                                          : std::span<const math::AABB>{},
-                          view.shadowsEnabled
-                              ? std::span<const CascadeData>{view.shadows.Cascades()}
-                              : std::span<const CascadeData>{},
+                          view.csmEnabled ? std::span<const CascadeData>{view.shadows.Cascades()}
+                                          : std::span<const CascadeData>{},
                           local ? &local->plan : nullptr);
         if (local) {
             auto& stats = local->plan.stats;
@@ -1184,7 +1193,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
 
     constexpr std::array kShadowMapNames{"shadow_map_cascade_0", "shadow_map_cascade_1",
                                          "shadow_map_cascade_2", "shadow_map_cascade_3"};
-    if (view.shadowsEnabled) {
+    if (view.csmEnabled) {
         for (std::uint32_t cascade = 0; cascade < kShadowCascadeCount; ++cascade) {
             const std::string suffix = std::to_string(cascade);
             DUCT_TRY_ASSIGN(
@@ -1234,6 +1243,33 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             DUCT_TRY(builder.SetDepthAttachment(resource, rhi::LoadOp::Clear, rhi::StoreOp::Store));
         }
     }
+
+    view.shadowMetadataBuffer = frame_graph::kInvalidResourceHandle;
+    if (view.localShadowsEnabled) {
+        DUCT_TRY_ASSIGN(view.shadowMetadataBuffer, materialBindings_->AppendShadowMetadata(
+                                                       builder, view.settings.outputId,
+                                                       frameResource, *view.localShadowMetadata));
+    }
+    const auto readShadows = [&]() -> Result<void> {
+        if (!view.shadowsEnabled)
+            return Result<void>::Ok();
+        const auto read = [&](frame_graph::ResourceHandle resource) {
+            return builder.Read(resource, rhi::ResourceState::ShaderRead,
+                                frame_graph::FrameAccessStage::FragmentShader,
+                                frame_graph::FrameQueueIntent::Graphics);
+        };
+        if (view.csmEnabled) {
+            for (auto resource : view.shadowMaps)
+                DUCT_TRY(read(resource));
+        }
+        if (!view.csmEnabled || !view.localShadowsEnabled)
+            DUCT_TRY(read(shadowFallbacks_.depth));
+        if (view.localShadowsEnabled) {
+            DUCT_TRY(read(view.localShadowWorld->atlas));
+            return read(view.shadowMetadataBuffer);
+        }
+        return read(shadowFallbacks_.metadata);
+    };
 
     const auto sceneViewNormal = view.targets.PublishedSceneViewNormal();
     if (sceneViewNormal) {
@@ -1416,13 +1452,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     }
     DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
     DUCT_TRY(readLightTable());
-    if (view.shadowsEnabled) {
-        for (auto resource : view.shadowMaps) {
-            DUCT_TRY(builder.Read(resource, rhi::ResourceState::ShaderRead,
-                                  frame_graph::FrameAccessStage::FragmentShader,
-                                  frame_graph::FrameQueueIntent::Graphics));
-        }
-    }
+    DUCT_TRY(readShadows());
     auto sceneColorAttachment =
         builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Clear, rhi::StoreOp::Store);
     if (sceneColorAttachment.IsErr()) {
@@ -1594,13 +1624,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         }
         DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
         DUCT_TRY(readLightTable());
-        if (view.shadowsEnabled) {
-            for (auto resource : view.shadowMaps) {
-                DUCT_TRY(builder.Read(resource, rhi::ResourceState::ShaderRead,
-                                      frame_graph::FrameAccessStage::FragmentShader,
-                                      frame_graph::FrameQueueIntent::Graphics));
-            }
-        }
+        DUCT_TRY(readShadows());
         auto transparentColorAttachment =
             builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store);
         if (transparentColorAttachment.IsErr()) {
@@ -1777,7 +1801,7 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
                                               const std::shared_ptr<LocalShadowWorldFrame>& world)
     -> Result<void> {
     auto& builder = graph.GetBuilder();
-    DUCT_TRY_ASSIGN(auto atlas,
+    DUCT_TRY_ASSIGN(world->atlas,
                     builder.CreateTexture(
                         {.width = kLocalShadowAtlasSize,
                          .height = kLocalShadowAtlasSize,
@@ -1786,6 +1810,7 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
                          .format = rhi::Format::D32_SFloat,
                          .optimizedClearValue = rhi::TextureOptimizedClearValue{.depth = 1.0F},
                          .debugName = "local_shadow_atlas"}));
+    const auto atlas = world->atlas;
     DUCT_TRY(builder.BeginPass(
         "local_shadow_atlas/" + std::to_string(id.value), frame_graph::PassType::Graphics,
         [world, atlas](frame_graph::ExecuteContext& ctx) -> Result<void> {
@@ -1858,6 +1883,13 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
     for (const auto& [id, world] : localShadowWorlds_)
         if (world->casterView)
             DUCT_TRY(AppendLocalShadowAtlas(context.frameGraph, id, world));
+    shadowFallbacks_ = {};
+    if (std::ranges::any_of(activeViews_, [](const auto* view) {
+            return view->shadowsEnabled && (!view->csmEnabled || !view->localShadowsEnabled);
+        })) {
+        DUCT_TRY_ASSIGN(shadowFallbacks_,
+                        materialBindings_->AppendShadowFallbacks(context.frameGraph.GetBuilder()));
+    }
     for (auto* view : activeViews_) {
         auto ownerScope = context.frameGraph.GetBuilder().WithDefaultOwner(view->settings.owner);
         auto nameScope =
@@ -2332,19 +2364,38 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                                                   *view->environment.local, view->draws));
         }
         if (view->shadowsEnabled) {
+            const auto& textures = physicalization.textureHandles;
+            const auto& buffers = physicalization.bufferHandles;
+            const auto shadowTexture =
+                [&](frame_graph::ResourceHandle resource) -> Result<rhi::TextureHandle> {
+                const auto found = textures.find(resource);
+                if (found == textures.end())
+                    return Result<rhi::TextureHandle>::Err(
+                        ErrorCode::InvalidState, "Physicalization omitted a shadow texture",
+                        ErrorSubsystem::Rendering);
+                return Result<rhi::TextureHandle>::Ok(found->second);
+            };
             std::array<rhi::TextureHandle, kShadowCascadeCount> maps{};
-            for (std::size_t i = 0; i < kShadowCascadeCount; ++i) {
-                const auto found = physicalization.textureHandles.find(view->shadowMaps[i]);
-                if (found == physicalization.textureHandles.end() || !found->second.IsValid()) {
-                    return Result<void>::Err(ErrorCode::InvalidState,
-                                             "Physicalization omitted a shadow map",
-                                             ErrorSubsystem::Rendering);
+            if (view->csmEnabled) {
+                for (std::size_t i = 0; i < maps.size(); ++i) {
+                    DUCT_TRY_ASSIGN(maps[i], shadowTexture(view->shadowMaps[i]));
                 }
-                maps[i] = found->second;
             }
-            DUCT_TRY_ASSIGN(view->shadowBindGroup, materialBindings_->UploadShadowUniforms(
-                                                       view->settings.outputId, frameResource,
-                                                       view->shadowUniforms, maps));
+            rhi::TextureHandle atlas;
+            rhi::BufferHandle metadata;
+            if (view->localShadowsEnabled) {
+                DUCT_TRY_ASSIGN(atlas, shadowTexture(view->localShadowWorld->atlas));
+                const auto found = buffers.find(view->shadowMetadataBuffer);
+                if (found == buffers.end())
+                    return Result<void>::Err(ErrorCode::InvalidState,
+                                             "Physicalization omitted local shadow metadata",
+                                             ErrorSubsystem::Rendering);
+                metadata = found->second;
+            }
+            DUCT_TRY_ASSIGN(view->shadowBindGroup,
+                            materialBindings_->UploadShadowUniforms(
+                                view->settings.outputId, frameResource, view->shadowUniforms, maps,
+                                atlas, metadata));
         }
     }
     return Result<void>::Ok();
@@ -2541,6 +2592,8 @@ auto PipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameRe
             duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(RetireLocalShadowPlanes(token));
+    if (shadowFallbacks_.depth != frame_graph::kInvalidResourceHandle)
+        materialBindings_->ConfirmShadowFallbacks();
     CommitLocalShadowHistory();
     for (auto* view : activeViews_) {
         view->lastSubmission = token;

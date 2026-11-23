@@ -5,8 +5,41 @@ layout(set = 3, binding = 0) uniform ShadowUniforms {
     vec4 depthRange;
     vec4 viewForwardNear;
     vec4 offsetsBlend;
+    uvec4 flags;
 } shadows;
 layout(set = 3, binding = 1) uniform sampler2DShadow uShadowMaps[4];
+
+layout(set = 3, binding = 5) uniform sampler2D uLocalShadowAtlas;
+layout(set = 3, binding = 6) readonly buffer LocalShadowMetadataBuffer {
+    uint localShadowWords[];
+};
+
+#ifdef DUCT_CLUSTERED_LIGHTS
+#define float2 vec2
+#define float3 vec3
+#define float4 vec4
+#define uint2 uvec2
+#define uint3 uvec3
+#define uint4 uvec4
+#define int3 ivec3
+#define asfloat uintBitsToFloat
+#define DUCT_LOCAL_FLAGS shadows.flags
+#define DUCT_LOCAL_WORD(i) localShadowWords[i]
+#define DUCT_LOCAL_DEPTH(uv) textureLod(uLocalShadowAtlas, uv, 0.0).r
+#define DUCT_LOCAL_POPCOUNT bitCount
+#define DUCT_LOCAL_FRAC fract
+#define DUCT_LOCAL_UINT uvec3
+#define DUCT_LOCAL_FLOAT_BITS floatBitsToUint
+#include "../common/local_shadows.inc"
+#undef float2
+#undef float3
+#undef float4
+#undef uint2
+#undef uint3
+#undef uint4
+#undef int3
+#undef asfloat
+#endif
 
 float CompareCascade(int cascade, vec3 coordinate) {
     if (cascade == 0) return texture(uShadowMaps[0], coordinate);
@@ -24,6 +57,7 @@ float SampleCascade(int cascade, vec3 worldPosition, vec3 geometricNormal, float
     return CompareCascade(cascade, coordinate);
 }
 float SampleShadowCSM(vec3 worldPosition, vec3 geometricNormal, vec3 lightDirection) {
+    if (shadows.flags.x == 0u) return 1.0;
     float depth = dot(worldPosition - frame.cameraPosition.xyz, shadows.viewForwardNear.xyz);
     if (depth < shadows.viewForwardNear.w || depth > shadows.splitDepth.w) return 1.0;
     int cascade = depth <= shadows.splitDepth.x ? 0 : depth <= shadows.splitDepth.y ? 1 : depth <= shadows.splitDepth.z ? 2 : 3;

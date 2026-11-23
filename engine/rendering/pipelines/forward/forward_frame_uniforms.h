@@ -136,13 +136,15 @@ struct alignas(16) ShadowUniforms {
     math::float4 depthRange{};
     math::float4 viewForwardNear{};
     math::float4 offsetsBlend{};
+    std::array<std::uint32_t, 4> flags{};
 };
-static_assert(sizeof(ShadowUniforms) == 336);
+static_assert(sizeof(ShadowUniforms) == 352);
 static_assert(offsetof(ShadowUniforms, splitDepth) == 256);
 static_assert(offsetof(ShadowUniforms, texelWorld) == 272);
 static_assert(offsetof(ShadowUniforms, depthRange) == 288);
 static_assert(offsetof(ShadowUniforms, viewForwardNear) == 304);
 static_assert(offsetof(ShadowUniforms, offsetsBlend) == 320);
+static_assert(offsetof(ShadowUniforms, flags) == 336);
 
 #if defined(_MSC_VER)
 #pragma warning(pop)

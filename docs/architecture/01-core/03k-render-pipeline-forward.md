@@ -324,7 +324,7 @@ existing semantics. No by-source diagnostic menu is added.
 光源 Transform 的 local +Z 表示光线传播方向，平移和缩放不影响光照。
 `RenderSceneSource` 仍拥有 CPU 提取；光源开启时额外收集未被作者隐藏的 OPAQUE/MASK caster，
 包含相机视锥外对象，独立于原 scene color 可见项。有效的局部阴影灯也会请求同一批 CPU caster；
-方向光 CSM 的调度条件不变。局部灯深度由独立的世界级 Atlas Pass 生产；主着色目前不读取它。`MaterialResource::IsShadowCaster()` 排除 BLEND。
+方向光 CSM 的调度条件不变；局部灯阴影可独立开启。`MaterialResource::IsShadowCaster()` 排除 BLEND。
 
 `PipelineInstance::PrepareGpuFrame` 计算四级 CSM；缺相机、无有效单方向光或 Wireframe 时不注册阴影。
 
@@ -348,13 +348,15 @@ existing semantics. No by-source diagnostic menu is added.
 - GeometryPass 在创建期持有所需四份 shader package 的值，创建期 ShaderLibrary 可立即销毁；
   开启阴影时才创建相应 RHI shader/layout/PSO，不保留创建参数的借用指针。
   关闭时仍使用原 `standard_pbr` shader/layout。
-  FrameUniforms 的原 192 B 字段偏移不变。ShadowUniforms 为 336 B：4×matrix（0）、splits（256）、
-  texelWorld（272）、depthRange（288）、view-forward/near（304）、depth/normal/blend/distance-fade（320）。
+  FrameUniforms 的原 192 B 字段偏移不变。ShadowUniforms 为 352 B：4×matrix（0）、splits（256）、
+  texelWorld（272）、depthRange（288）、view-forward/near（304）、depth/normal/blend/distance-fade（320）、
+  CSM/局部阴影/噪声空间标志（336）。
   有效 far>0 时在 90%～100% far 线性淡出（100 m 时 90–100 m）；far≤0 时用实际覆盖
   `[near, far]` 的末尾 10%，宽度 `0.1*(far-near)`，起点 `far-width`。例如 [-100,-1]
   在 -10.9～-1 淡出，far=0 不零除。保留正 far 外观的分段规则跨零不连续；范围外按受光处理。
   Shadow group 位于 set/space 3：UBO 0、
-  comparison sampler array 1/count 4；scene model push 在 D3D12 space 4。
+  comparison sampler array 1/count 4、Atlas 非比较最近点采样 5、14,352 B 只读元数据 6；
+  scene model push 在 D3D12 space 4。统一表后最重 Forward 根签名仍为 25 DWORD。
 - MaterialBindings 按 OutputId × 实际 RHI frameSlot 持有 shadow UBO/bind group，在该 slot 退休并
   physicalize 后更新；四个数组元素均初始化再绑定。移除 view 后随最后提交 token 退休；sampler 经
   GPU Runtime Acquire/Release 生命周期管理。不存在 descriptor frame scope 自动释放假设。
@@ -379,8 +381,15 @@ existing semantics. No by-source diagnostic menu is added.
 
 Atlas 由 FrameGraph 的瞬态槽管理；矩形裁切 UBO 与绑定组由相应提交或中止的
 GPU 退休令牌回收。每个视口依据 cluster 源灯索引独立构建 14,352 B 元数据
-（16 B 头，64×32 B 灯记录，128×96 B 面记录）；本片不新增主着色绑定，
-不更改探针采集。
+（16 B 头，64×32 B 灯记录，128×96 B 面记录）。元数据随 slot 上传；
+FrameGraph 声明传输写到片元读，并为不透明、MASK 与透明队列声明 Atlas 深度写到片元读。
+CSM 或局部阴影独立启用，缺席的部分绑定共享 1×1 全亮深度与空记录。局部可见性只乘
+对应灯的贡献，不乘方向光或环境光。探针采集保持原路径。
+
+Point/Spot 用 16 tap Vogel PCF；Rectangle 先用 16 tap 搜寻遮挡，再按投影导数
+生成各向异性椭圆，用 24 tap PCSS 滤波。各 tap 在目标面上校正接收平面深度，
+跨面遮挡距离转换为中心面上的线性深度后才平均。Tile 内原始 D32 采样使用最近点，
+屏幕噪声使用全分辨率 IGN，不作 64 像素平铺。
 
 ## 依赖
 
