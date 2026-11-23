@@ -17,16 +17,20 @@
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
 #include "engine/core/math/packing.h"
+#include "engine/core/profiler/profiler.h"
 #include "engine/ecs/world.h"
+#include "engine/platform/timer.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/scene_renderer/render_reflection_probes.h"
+#include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_types/environment_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
@@ -37,6 +41,7 @@
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/scene_world.h"
 #include "engine/scene/systems/compute_world_transforms.h"
+#include "engine/ui/editor_documents/set_transform_command.h"
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
 #include "engine/ui/editor_framework/editor_reflection_context.h"
@@ -1489,6 +1494,116 @@ class LightingClear : public testing::Test {
     DomainSession domain;
     std::optional<tests::TempDir> directory;
 };
+
+TEST_F(LightingClear, TrackedFramesReuseInputsAndUndoRemountsWithoutStaleWarnings) {
+    const core::AssetId meshId{0x6712, 1}, lightmapId{0x6712, 2};
+    const core::ArtifactId meshArtifact{0x6712, 3}, atlasArtifact{0x6712, 4};
+    const resource::MeshResource mesh({{{0, 0, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+                                       {{1, 0, 0}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+                                       {{0, 1, 0}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}}},
+                                      {0, 1, 2},
+                                      std::vector<resource::MeshResource::SubMesh>{{0, 3, 0}});
+    const auto meshBytes = resource::WriteMeshToBytes(mesh);
+    ASSERT_TRUE(meshBytes.IsOk()) << FormatError(meshBytes.GetError());
+    ASSERT_TRUE(
+        io::WriteBinaryFileAtomic(directory->Subpath("receiver.ductmesh"), meshBytes.Unwrap())
+            .IsOk());
+    ASSERT_TRUE(
+        resources.vfs.Mount({.virtualRoot = "/author/", .physicalRoot = directory->Path()}).IsOk());
+    const auto meshType = resource::Traits<resource::MeshResource>::GetTypeHash();
+    ASSERT_TRUE(
+        resources.assets.RegisterAsset(meshId, "/author/receiver.ductmesh", meshType, meshArtifact)
+            .IsOk());
+    const auto receiver = scene.CreateEntity().Unwrap();
+    auto& renderer = world.AddComponent<scene::MeshRenderer>(receiver).Unwrap().get();
+    renderer.mobility = scene::MeshMobility::Static;
+    renderer.meshRef.assetId = meshId;
+    const auto lamp = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::PointLight>(lamp).IsOk());
+    const auto inputRevision = scene_renderer::ComputeSceneLightmapInputRevision(
+        scene, resources.assets, resources.resources);
+    const std::string assetPath = "/author/surface.ductlightmap";
+    ASSERT_TRUE(resources.assets
+                    .RegisterAsset(lightmapId, assetPath,
+                                   resource::Traits<resource::LightmapResource>::GetTypeHash(),
+                                   atlasArtifact)
+                    .IsOk());
+    const auto loaded = resources.resources.RegisterLoaded(
+        assetPath,
+        resource::LightmapResource(resource::LightmapResourceDesc{
+            .width = 2,
+            .height = 1,
+            .inputRevision = inputRevision,
+            .surfaces = {{*scene.GetSceneId(receiver), meshId, meshArtifact, {1, 1, 0, 0}}},
+            .pixels = std::vector<std::byte>(32, std::byte{0x3C})}));
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    scene.SetBakedLightmapAssetId(lightmapId);
+    domain.DocumentController().RefreshSceneLightmap(scene, inputRevision);
+    ASSERT_NE(scene.GetLightmaps(), nullptr);
+    domain.AdvanceLighting(/*useTrackedEdits=*/true);
+
+    auto recorder = duct::profiler::Recorder::Create(platform::ReadMonotonicTimeNs, 1).Unwrap();
+    recorder->SetEnabled(true);
+    const auto observeReads = [&](int count = 1) {
+        duct::profiler::RegisterThread(0);
+        (void)recorder->BeginFrame(false);
+        for (int i = 0; i < count; ++i)
+            domain.AdvanceLighting(/*useTrackedEdits=*/true);
+        (void)recorder->BeginFrame(true);
+        duct::profiler::UnregisterThread();
+        const auto scopes = recorder->Latest();
+        EXPECT_TRUE(scopes && !scopes->empty() && scopes->front().dropped == 0);
+        return scopes && !scopes->empty()
+                   ? std::ranges::count_if(scopes->front().scopes,
+                                           [](const auto& scope) {
+                                               return std::string_view(scope.name) ==
+                                                      "Read lighting bake inputs";
+                                           })
+                   : -1;
+    };
+    EXPECT_EQ(observeReads(6), 0);
+    auto* document = static_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
+    auto& stack = document->CommandStack();
+    const scene::Transform moved{.position = {1, 0, 0}};
+    ASSERT_TRUE(stack
+                    .Execute(std::make_unique<editor_documents::SetTransformCommand>(
+                                 *scene.GetSceneId(lamp), scene::Transform{}, moved),
+                             document->CommandContext())
+                    .IsOk());
+    EXPECT_EQ(observeReads(), 1);
+    EXPECT_EQ(scene.GetLightmaps(), nullptr);
+
+    constexpr editor_framework::CommandMergeKey gesture{61};
+    ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
+    for (int i = 2; i <= 6; ++i) {
+        ASSERT_TRUE(scene.SetTransform(lamp, {.position = {static_cast<float>(i), 0, 0}}).IsOk());
+        EXPECT_EQ(observeReads(), 1);
+        EXPECT_EQ(scene.GetLightmaps(), nullptr);
+    }
+    ASSERT_TRUE(scene.SetTransform(lamp, moved).IsOk());
+    ASSERT_TRUE(stack.CommitMergeGesture(gesture).IsOk());
+    EXPECT_EQ(observeReads(), 1);
+    ASSERT_TRUE(stack.Undo(document->CommandContext()).IsOk());
+    EXPECT_EQ(observeReads(), 1);
+    ASSERT_NE(scene.GetLightmaps(), nullptr);
+    EXPECT_EQ(scene.GetLightmaps()->artifactId, atlasArtifact);
+    EXPECT_FALSE(domain.Lighting()->HasWork());
+
+    ASSERT_TRUE(resources.assets.Unregister(meshId).IsOk());
+    ASSERT_TRUE(
+        resources.assets.RegisterAsset(meshId, "/author/receiver.ductmesh", meshType, {0x6712, 5})
+            .IsOk());
+    domain.Lighting()->NotifyAssetsChanged(std::array{meshId});
+    EXPECT_EQ(observeReads(), 1);
+    EXPECT_EQ(scene.GetLightmaps(), nullptr);
+    const auto expectedWarning = "Surface lightmap " + core::FormatGuid(lightmapId);
+    EXPECT_TRUE(std::ranges::none_of(log::SnapshotRecentEntries().entries, [&](const auto& log) {
+        return log.entry.level == log::Level::Warn &&
+               log.entry.message.starts_with(expectedWarning);
+    }));
+    EXPECT_EQ(observeReads(6), 0);
+    EXPECT_TRUE(resources.resources.Unload(loaded.Unwrap()).IsOk());
+}
 
 TEST_F(LightingClear, TypedValidityAndInvalidReasonsDriveAggregationAndInspectorWarning) {
     const auto good = AddProbe(), badBox = AddProbe(), badCapture = AddProbe();

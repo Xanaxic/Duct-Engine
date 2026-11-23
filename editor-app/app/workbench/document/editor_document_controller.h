@@ -113,9 +113,7 @@ class DocumentController {
     // after the new references are held. The caller passes the scene world; registries must
     // already be bound.
     void AcquireSceneResources(scene::World& world);
-    void RefreshSceneLightmap(
-        scene::World& world, std::string_view currentRevision,
-        std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback);
+    void RefreshSceneLightmap(scene::World& world, std::string_view currentRevision);
     void SetLightingEnvironmentFallback(
         std::optional<scene_renderer::RenderSceneEnvironmentFallback> fallback) noexcept;
     [[nodiscard]] auto LightingEnvironmentFallback() const noexcept
@@ -162,6 +160,14 @@ class DocumentController {
 
     void RecordPendingCloseError(std::string message);
     void RecordPendingDocumentActionError(std::string message);
+    void ReportLightmapFailure(scene::World& world, core::AssetId asset, const Error& error);
+
+    struct LightmapFailure {
+        core::AssetId asset;
+        ErrorCode code;
+        std::string message;
+        auto operator==(const LightmapFailure&) const -> bool = default;
+    };
 
     DocumentControllerDesc desc_{};
     std::uint64_t frameSerial_ = 0;
@@ -169,6 +175,7 @@ class DocumentController {
     std::optional<PendingDocumentActionState> pendingDocumentAction_;
     std::optional<PendingNativeDialogState> pendingNativeDialog_;
     std::optional<CloseRequestSource> closeDeferredByNativeDialog_;
+    std::optional<LightmapFailure> lightmapFailure_;
     ResourceLease sceneResources_;
 };
 

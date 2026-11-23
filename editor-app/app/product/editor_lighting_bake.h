@@ -102,8 +102,12 @@ class LightingBake final {
     auto operator=(const LightingBake&) -> LightingBake& = delete;
     // Editor owner calls Observe after author edits/asset adoption, outside a runtime frame.
     // Associating results requires documentResources; it outlives command execution/undo/redo.
+    // Supply the document's edit sequence only when the caller tracks all author writes and
+    // reports live gestures. Direct world authors without that guarantee always read inputs.
     [[nodiscard]] auto Observe(LightingBakeRequest request, bool gestureActive,
-                               ProjectAssets& assets) -> Result<void>;
+                               ProjectAssets& assets,
+                               std::optional<std::uint64_t> authorEditSequence = std::nullopt)
+        -> Result<void>;
     // Completed main frames only; independent of author-change/task progression in Observe.
     [[nodiscard]] auto RecordFrameTiming(const std::optional<app::FrameTiming>& frame)
         -> Result<void>;

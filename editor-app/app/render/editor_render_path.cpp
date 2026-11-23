@@ -1052,10 +1052,13 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     impl_->lastTime = now;
     impl_->haveLastTime = true;
 
-    auto begun =
-        impl_->uiHost->BeginFrame(*engine.window, dt, [&](const imgui_backend::InputEvent& source) {
-            return impl_->workbench->PrepareInputEvent(engine, source);
-        });
+    auto begun = [&] {
+        DUCT_PROFILE_SCOPE("UI begin", duct::profiler::Owner::Editor);
+        return impl_->uiHost->BeginFrame(
+            *engine.window, dt, [&](const imgui_backend::InputEvent& source) {
+                return impl_->workbench->PrepareInputEvent(engine, source);
+            });
+    }();
     if (begun.IsErr()) {
         auto error = std::move(begun).TakeError();
         auto aborted = impl_->workbench->AbortFrame(engine);
@@ -1145,6 +1148,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         drawContext.managedWindows = impl_->uiHost.get();
         drawContext.viewportTextures = impl_->viewportTextures;
         DUCT_TRY(impl_->workbench->Draw(engine, drawContext));
+        DUCT_PROFILE_SCOPE("Prepare preview views", duct::profiler::Owner::Editor);
         DUCT_TRY_ASSIGN(impl_->renderViews,
                         impl_->workbench->PrepareScenePreviewViews(
                             engine, impl_->fallbackViewportSize->width,
@@ -1192,7 +1196,10 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return Result<void>::Ok();
     }
 
-    auto endResult = impl_->uiHost->FinalizeFrame(std::move(uiSession));
+    auto endResult = [&] {
+        DUCT_PROFILE_SCOPE("UI finalize", duct::profiler::Owner::Editor);
+        return impl_->uiHost->FinalizeFrame(std::move(uiSession));
+    }();
     if (endResult.IsErr()) {
         Error failure =
             std::move(endResult).TakeError().WithContext("Editor UI frame finalization failed");
@@ -1264,7 +1271,7 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
         return discardFinalizedError(std::move(hiddenEntities).TakeError());
     }
 
-    impl_->workbench->Domain().AdvanceLighting();
+    impl_->workbench->Domain().AdvanceLighting(/*useTrackedEdits=*/true);
     auto* lighting = impl_->workbench->Domain().Lighting();
     bool captureBatchWait = false;
     impl_->lightingCaptureViews.clear();

@@ -279,44 +279,55 @@ void DocumentController::AcquireSceneResources(scene::World& world) {
         });
         if (loaded.IsOk()) {
             next.Hold(id, loaded.Unwrap());
-            RefreshSceneLightmap(
-                world,
-                scene_renderer::ComputeSceneLightmapInputRevision(
-                    world, *desc_.assets, *desc_.resources, desc_.lightingEnvironmentFallback),
-                desc_.lightingEnvironmentFallback);
+            RefreshSceneLightmap(world, scene_renderer::ComputeSceneLightmapInputRevision(
+                                            world, *desc_.assets, *desc_.resources,
+                                            desc_.lightingEnvironmentFallback));
         } else {
-            (void)world.SetLightmaps(nullptr);
-            DUCT_LOG_WARN(kLogCategory, "Surface lightmap %s was not loaded: %s",
-                          core::FormatGuid(id).c_str(), FormatError(loaded.GetError()).c_str());
+            ReportLightmapFailure(world, id, loaded.GetError());
         }
-    }
+    } else
+        lightmapFailure_.reset();
     sceneResources_ = std::move(next);
 }
 
-void DocumentController::RefreshSceneLightmap(
-    scene::World& world, std::string_view currentRevision,
-    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback) {
+void DocumentController::RefreshSceneLightmap(scene::World& world,
+                                              std::string_view currentRevision) {
     const auto id = world.GetBakedLightmapAssetId();
     if (id.IsNull())
         return;
     const auto mount = [&]() -> Result<void> {
-        DUCT_TRY_ASSIGN(const auto artifact, desc_.assets->GetRegisteredArtifact(id));
-        if (const auto* mounted = world.GetLightmaps();
-            mounted && mounted->artifactId == artifact && mounted->inputRevision == currentRevision)
-            return Result<void>::Ok();
         DUCT_TRY_ASSIGN(const auto handle, scene_renderer::FindLoadedResourceRef(
                                                resource::Ref<resource::LightmapResource>{id},
                                                *desc_.assets, *desc_.resources));
         DUCT_TRY_ASSIGN(const auto lightmap, desc_.resources->Get(handle));
-        return scene_renderer::MountSceneLightmap(lightmap.get(), artifact, *desc_.assets,
-                                                  *desc_.resources, world, environmentFallback)
+        if (lightmap.get().GetDesc().inputRevision != currentRevision)
+            return world.SetLightmaps(nullptr);
+        DUCT_TRY_ASSIGN(const auto artifact, desc_.assets->GetRegisteredArtifact(id));
+        if (const auto* mounted = world.GetLightmaps();
+            mounted && mounted->artifactId == artifact && mounted->inputRevision == currentRevision)
+            return Result<void>::Ok();
+        return scene_renderer::MountSceneLightmapAtRevision(lightmap.get(), artifact, *desc_.assets,
+                                                            *desc_.resources, world,
+                                                            currentRevision)
             .Map([](auto) {});
     };
-    if (auto mounted = mount(); mounted.IsErr()) {
-        (void)world.SetLightmaps(nullptr);
-        DUCT_LOG_WARN(kLogCategory, "Surface lightmap %s was not mounted: %s",
-                      core::FormatGuid(id).c_str(), FormatError(mounted.GetError()).c_str());
-    }
+    if (auto mounted = mount(); mounted.IsErr())
+        ReportLightmapFailure(world, id, mounted.GetError());
+    else
+        lightmapFailure_.reset();
+}
+
+void DocumentController::ReportLightmapFailure(scene::World& world, core::AssetId asset,
+                                               const Error& error) {
+    (void)world.SetLightmaps(nullptr);
+    const LightmapFailure failure{asset, error.Code(), std::string(error.Message())};
+    if (lightmapFailure_ == failure)
+        return;
+    lightmapFailure_ = failure;
+    const auto code = ErrorCodeName(error.Code());
+    DUCT_LOG_WARN(kLogCategory, "Surface lightmap %s was not mounted [%.*s]: %s",
+                  core::FormatGuid(asset).c_str(), static_cast<int>(code.size()), code.data(),
+                  failure.message.c_str());
 }
 
 void DocumentController::SetLightingEnvironmentFallback(

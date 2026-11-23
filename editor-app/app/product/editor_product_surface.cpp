@@ -1051,14 +1051,60 @@ struct ProductSurface::Impl {
         : paneRegistry(&paneRegistryValue), workspaceSession(&workspaceSessionValue),
           paneFrameContext(&paneFrameContextValue), paneKeys(std::move(paneKeysValue)) {}
 
+    auto SyncAssetCatalog(const ProjectAssets& assets) -> Result<void> {
+        assetUnavailableReason = std::string(assets.Diagnostic());
+        if (assets.Snapshot() != assetSnapshot && !state.assetBrowserVisualReview.has_value()) {
+            assetSnapshot = assets.Snapshot();
+            assetCatalog.reset();
+            if (assetSnapshot) {
+                DUCT_TRY_ASSIGN(auto catalog,
+                                AssetBrowserCatalog::FromCatalog(
+                                    assetSnapshot->catalog, assetSnapshot->projectId,
+                                    assetSnapshot->sessionEpoch, assetSnapshot->bakedLighting));
+                assetCatalog.emplace(std::move(catalog));
+                ReconcileAssetBrowserState(*assetCatalog, state.assetBrowser);
+            }
+        }
+        if (!assetCatalog && assets.IsOpen() && !state.assetBrowserVisualReview) {
+            asset_database::Catalog awaitingQuery;
+            awaitingQuery.folders.emplace_back("");
+            DUCT_TRY_ASSIGN(auto catalog, AssetBrowserCatalog::FromCatalog(awaitingQuery));
+            assetCatalog.emplace(std::move(catalog));
+            ReconcileAssetBrowserState(*assetCatalog, state.assetBrowser);
+        }
+        return Result<void>::Ok();
+    }
+
+    [[nodiscard]] auto CanImportAssets(const ProjectAssets& assets) const -> bool {
+        if (!assetCatalog || state.assetBrowserVisualReview || !assets.CanImport() ||
+            assetBrowserSession.NameEdit() || assetBrowserSession.HasModal())
+            return false;
+        const auto& folders = assetCatalog->Folders();
+        const auto folder = std::ranges::find(folders, state.assetBrowser.currentFolderId,
+                                              &ProjectContentFolder::stableId);
+        return folder != folders.end() && folder->contentFolder;
+    }
+
+    [[nodiscard]] auto ProjectAssetBrowser(const DomainSession& domain)
+        -> Result<AssetBrowserProjection> {
+        core::AssetId activeScene;
+        const auto* document = domain.Documents().GetActiveDocument();
+        if (document && document->Type() == editor_framework::DocumentType::Scene)
+            activeScene =
+                static_cast<const SceneDocument*>(document)->Source().sourceAssetId.value_or(
+                    core::AssetId{});
+        return AssetBrowserProjection::Project(*assetCatalog, state.assetBrowser, activeScene,
+                                               domain.SceneWorld());
+    }
+
     [[nodiscard]] auto BuildPendingFrame(const ProductSurfaceDrawDesc& desc)
         -> Result<std::pair<PendingProductFrame, SceneControlsProjection>> {
         PendingProductFrame next;
         next.sceneDocumentGeneration = desc.domain->SceneEdit().DocumentGeneration();
         next.sceneSelectionGeneration = desc.domain->SceneEdit().SelectionGeneration();
         next.propertyInputGeneration = desc.domain->SceneEdit().InspectorInputGeneration();
-        ReconcileHierarchyRename(state.hierarchy, *desc.engine->sceneWorld,
-                                 next.sceneDocumentGeneration);
+        // Import is global and Profiler still has a scene viewport.
+        DUCT_TRY(SyncAssetCatalog(desc.domain->ProjectAssets()));
         std::array<scene_viewport::TextureSlot, kViewportSlotCount> textures{};
         for (std::size_t slot = 0; slot < textures.size(); ++slot) {
             textures[slot] =
@@ -1084,6 +1130,12 @@ struct ProductSurface::Impl {
                                                   .indirectLightingViews = indirectViews,
                                                   .textures = textures}));
         next.scene.emplace(std::move(scene));
+        if (state.activePage != WorkspacePage::Scene)
+            return Result<std::pair<PendingProductFrame, SceneControlsProjection>>::Ok(
+                {std::move(next), SceneControlsProjection{}});
+        DUCT_PROFILE_SCOPE("Project Scene panes", duct::profiler::Owner::Editor);
+        ReconcileHierarchyRename(state.hierarchy, *desc.engine->sceneWorld,
+                                 next.sceneDocumentGeneration);
         DUCT_TRY_ASSIGN(
             auto controls,
             ProjectSceneControls(desc.frame, workspaceSession->AcceptedState().toolStation,
@@ -1132,37 +1184,8 @@ struct ProductSurface::Impl {
                                                                : LightingVolumeState{};
                                  }}));
         next.inspector.emplace(std::move(inspector));
-        const auto& assets = desc.domain->ProjectAssets();
-        assetUnavailableReason = std::string(assets.Diagnostic());
-        if (assets.Snapshot() != assetSnapshot && !state.assetBrowserVisualReview.has_value()) {
-            assetSnapshot = assets.Snapshot();
-            assetCatalog.reset();
-            if (assetSnapshot) {
-                DUCT_TRY_ASSIGN(auto catalog,
-                                AssetBrowserCatalog::FromCatalog(
-                                    assetSnapshot->catalog, assetSnapshot->projectId,
-                                    assetSnapshot->sessionEpoch, assetSnapshot->bakedLighting));
-                assetCatalog.emplace(std::move(catalog));
-                ReconcileAssetBrowserState(*assetCatalog, state.assetBrowser);
-            }
-        }
-        if (!assetCatalog && assets.IsOpen() && !state.assetBrowserVisualReview) {
-            asset_database::Catalog awaitingQuery;
-            awaitingQuery.folders.emplace_back("");
-            DUCT_TRY_ASSIGN(auto catalog, AssetBrowserCatalog::FromCatalog(awaitingQuery));
-            assetCatalog.emplace(std::move(catalog));
-            ReconcileAssetBrowserState(*assetCatalog, state.assetBrowser);
-        }
-        if (assetCatalog.has_value() && !state.assetBrowserVisualReview.has_value()) {
-            core::AssetId activeScene;
-            const auto* document = desc.domain->Documents().GetActiveDocument();
-            if (document && document->Type() == editor_framework::DocumentType::Scene)
-                activeScene =
-                    static_cast<const SceneDocument*>(document)->Source().sourceAssetId.value_or(
-                        core::AssetId{});
-            DUCT_TRY_ASSIGN(auto asset, AssetBrowserProjection::Project(
-                                            *assetCatalog, state.assetBrowser, activeScene,
-                                            desc.domain->SceneWorld()));
+        if (assetCatalog && !state.assetBrowserVisualReview) {
+            DUCT_TRY_ASSIGN(auto asset, ProjectAssetBrowser(*desc.domain));
             const auto* selected =
                 asset_browser::FindAsset(asset.Model(), state.assetBrowser.selectedAssetId);
             if (selected && !selected->diagnostic.empty())
@@ -1434,14 +1457,9 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                               impl_->workspaceSession->AcceptedState(),
                                               desc.domain->SceneEdit().SelectedSceneIds()));
     }
-    if (next.assetBrowser && !HasModal() && productInteractionEnabled) {
-        const auto capabilities = OverlayAssetBrowserSessionCapabilities(
-            next.assetBrowser->Capabilities(), !desc.domain->ProjectAssets().IsScanning(),
-            desc.domain->ProjectAssets().CanImport(),
-            impl_->assetBrowserSession.NameEdit().has_value());
-        if (impl_->assetBrowserSession.CanImport(*next.assetBrowser, capabilities))
-            menuModel.importAsset = {.executable = true};
-    }
+    if (!HasModal() && productInteractionEnabled &&
+        impl_->CanImportAssets(desc.domain->ProjectAssets()))
+        menuModel.importAsset = {.executable = true};
     menuModel.statsOverlay = impl_->state.statsOverlay;
     menuModel.autoPreview = desc.domain->Lighting() && desc.domain->Lighting()->AutoPreview();
     menuModel.lightmapsNeedRebake =
@@ -2370,9 +2388,15 @@ auto ProductSurface::QueuePaneAction(const PaneStableKey& pane, std::string_view
         }
         return Result<void>::Ok();
     }
-    if (pane != impl_->paneKeys.assetBrowser || !impl_->pending || !impl_->pending->assetBrowser ||
-        impl_->assetBrowserSession.NameEdit() || HasModal()) {
+    if (pane != impl_->paneKeys.assetBrowser || !impl_->pending ||
+        impl_->assetBrowserSession.NameEdit() || HasModal())
         return Result<void>::Ok();
+    if (!impl_->pending->assetBrowser) {
+        if (action != editor_framework::kImportAssetAction ||
+            !impl_->CanImportAssets(domain.ProjectAssets()))
+            return Result<void>::Ok();
+        DUCT_TRY_ASSIGN(auto projection, impl_->ProjectAssetBrowser(domain));
+        impl_->pending->assetBrowser.emplace(std::move(projection));
     }
     const auto capabilities = OverlayAssetBrowserSessionCapabilities(
         impl_->pending->assetBrowser->Capabilities(), !domain.ProjectAssets().IsScanning(),

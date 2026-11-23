@@ -517,7 +517,7 @@ auto DomainSession::BeginFrame(const app::EngineContext& engine) -> Result<std::
     impl_->frameActionStates.clear();
     impl_->sceneEdit->SetActiveDocument(impl_->documentRegistry.GetActiveDocument());
     impl_->sceneEdit->BeginFrame();
-    AdvanceLighting();
+    AdvanceLighting(/*useTrackedEdits=*/true);
     return Result<std::uint64_t>::Ok(impl_->frameSerial);
 }
 
@@ -1045,7 +1045,7 @@ auto DomainSession::EnsureLighting(app::EngineContext& engine, render_runtime::I
     }
     return Result<void>::Ok();
 }
-void DomainSession::AdvanceLighting() {
+void DomainSession::AdvanceLighting(bool useTrackedEdits) {
     if (!impl_->lighting)
         return;
     auto* document = dynamic_cast<SceneDocument*>(impl_->documentRegistry.GetActiveDocument());
@@ -1061,7 +1061,8 @@ void DomainSession::AdvanceLighting() {
          .documentGeneration = [this] { return impl_->sceneEdit->DocumentGeneration(); },
          .environmentFallback = impl_->documentController.LightingEnvironmentFallback()},
         impl_->sceneEdit->HasActiveInteraction() || document->CommandStack().IsMergeGestureActive(),
-        impl_->projectAssets);
+        impl_->projectAssets,
+        useTrackedEdits ? std::optional{document->CommandStack().EditSequence()} : std::nullopt);
     if (observed.IsErr())
         impl_->lighting->Fail(observed.GetError());
 }

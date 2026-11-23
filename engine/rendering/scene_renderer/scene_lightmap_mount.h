@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace duct::resource {
 class AssetRegistry;
@@ -35,6 +36,14 @@ MountSceneLightmap(const resource::LightmapResource& lightmap, core::ArtifactId 
                    const resource::AssetRegistry& assets, resource::Registry& resources,
                    scene::World& world,
                    std::optional<RenderSceneEnvironmentFallback> environmentFallback = std::nullopt)
+    -> Result<MountedSceneLightmap>;
+
+// Use the current revision already computed from this world's resident inputs on the owner thread.
+[[nodiscard]] auto MountSceneLightmapAtRevision(const resource::LightmapResource& lightmap,
+                                                core::ArtifactId lightmapArtifactId,
+                                                const resource::AssetRegistry& assets,
+                                                resource::Registry& resources, scene::World& world,
+                                                std::string_view currentRevision)
     -> Result<MountedSceneLightmap>;
 
 } // namespace duct::scene_renderer

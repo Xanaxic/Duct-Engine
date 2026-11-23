@@ -101,21 +101,19 @@ auto InvalidMount(std::string message) -> Error {
 
 auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId artifact,
                const resource::AssetRegistry& assets, resource::Registry& resources,
-               scene::World& world, std::optional<RenderSceneEnvironmentFallback> fallback)
-    -> Result<MountedSceneLightmap> {
+               scene::World& world, std::string_view revision) -> Result<MountedSceneLightmap> {
     using R = Result<MountedSceneLightmap>;
     if (artifact.IsNull())
         return R::Err(InvalidMount("Lightmap atlas requires an ArtifactId"));
     const auto& desc = lightmap.GetDesc();
     DUCT_TRY(resource::ValidateLightmap(desc));
-    auto revision = ComputeSceneLightmapInputRevision(world, assets, resources, fallback);
     if (desc.inputRevision != revision)
         return R::Err(InvalidMount("Surface lightmap is out of date (inputRevision mismatch)"));
 
     auto owner = std::make_shared<MountedResources>(resources);
     auto& set = owner->set;
     set.artifactId = artifact;
-    set.inputRevision = std::move(revision);
+    set.inputRevision = desc.inputRevision;
     for (const auto& surface : desc.surfaces)
         set.surfaces.emplace(surface.entity, scene::LightmapSurface{surface.mesh, surface.artifact,
                                                                     surface.uvScaleBias});
@@ -300,9 +298,20 @@ auto MountSceneLightmap(const resource::LightmapResource& lightmap,
                         resource::Registry& resources, scene::World& world,
                         std::optional<RenderSceneEnvironmentFallback> environmentFallback)
     -> Result<MountedSceneLightmap> {
+    return MountSceneLightmapAtRevision(
+        lightmap, lightmapArtifactId, assets, resources, world,
+        ComputeSceneLightmapInputRevision(world, assets, resources, environmentFallback));
+}
+
+auto MountSceneLightmapAtRevision(const resource::LightmapResource& lightmap,
+                                  core::ArtifactId lightmapArtifactId,
+                                  const resource::AssetRegistry& assets,
+                                  resource::Registry& resources, scene::World& world,
+                                  std::string_view currentRevision)
+    -> Result<MountedSceneLightmap> {
     // Retain the old owner until the replacement holds its resources.
     auto mounted =
-        LoadMount(lightmap, lightmapArtifactId, assets, resources, world, environmentFallback);
+        LoadMount(lightmap, lightmapArtifactId, assets, resources, world, currentRevision);
     if (mounted.IsErr()) {
         DUCT_TRY(world.SetLightmaps(nullptr));
         return Result<MountedSceneLightmap>::Err(std::move(mounted).TakeError());

@@ -160,7 +160,9 @@ class DomainSession final {
                                       const shader::Library& shaders,
                                       std::optional<render_runtime::EnvironmentOverride> fallback)
         -> Result<void>;
-    void AdvanceLighting();
+    // Explicit callers may have edited the World directly. Periodic product frames use the
+    // document's author-write sequence and interaction boundary.
+    void AdvanceLighting(bool useTrackedEdits = false);
     [[nodiscard]] auto Lighting() noexcept -> LightingBake*;
     [[nodiscard]] auto Lighting() const noexcept -> const LightingBake*;
     [[nodiscard]] auto BakeLightmapsAvailability() const -> editor_framework::CommandAvailability;

@@ -35,10 +35,12 @@
 #include "engine/camera/camera_system.h"
 #include "engine/core/config/project_config.h"
 #include "engine/core/math/projection.h"
+#include "engine/core/profiler/profiler.h"
 #include "engine/ecs/world.h"
 #include "engine/jobs/job_system.h"
 #include "engine/platform/input.h"
 #include "engine/platform/platform.h"
+#include "engine/platform/timer.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/scene/components/environment.h"
@@ -894,9 +896,30 @@ TEST_F(EditorPlayInputHarness, ProfilerPassNameClickReachesStatisticsThroughProd
 }
 
 TEST_F(EditorPlayInputHarness, CpuScopesReachFlatStatisticsAndDetailsThroughProductInput) {
+    auto recorder = duct::profiler::Recorder::Create(platform::ReadMonotonicTimeNs, 1).Unwrap();
+    recorder->SetEnabled(true);
+    const auto countSceneProjections = [&] {
+        duct::profiler::RegisterThread(0);
+        (void)recorder->BeginFrame(false);
+        RunFrame(true);
+        (void)recorder->BeginFrame(true);
+        duct::profiler::UnregisterThread();
+        const auto scopes = recorder->Latest();
+        EXPECT_TRUE(scopes && !scopes->empty() && scopes->front().dropped == 0);
+        return scopes && !scopes->empty()
+                   ? std::ranges::count_if(scopes->front().scopes,
+                                           [](const auto& scope) {
+                                               return std::string_view(scope.name) ==
+                                                      "Project Scene panes";
+                                           })
+                   : -1;
+    };
     EXPECT_FALSE(control.scopeRecording);
+    EXPECT_EQ(countSceneProjections(), 1);
     ClickTarget("editor.global_toolbar.workspace.profiler");
     EXPECT_TRUE(control.scopeRecording);
+    EXPECT_EQ(countSceneProjections(), 0);
+    EXPECT_EQ(countSceneProjections(), 0);
     std::array records{
         duct::profiler::ScopeRecord{0, 0, 0, "Render prepare", 0, duct::profiler::Owner::Scene}};
     const std::array threads{duct::profiler::ThreadScopes{2, records, 0}};
@@ -925,6 +948,7 @@ TEST_F(EditorPlayInputHarness, CpuScopesReachFlatStatisticsAndDetailsThroughProd
     EXPECT_FALSE(foundNoSelection);
     ClickTarget("editor.global_toolbar.workspace.scene");
     EXPECT_FALSE(control.scopeRecording);
+    EXPECT_EQ(countSceneProjections(), 1);
 }
 
 TEST_F(EditorPlayInputHarness, ProfilerDataFocusDoesNotDispatchSceneWorkspaceShortcuts) {
