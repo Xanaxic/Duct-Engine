@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -66,7 +67,10 @@ struct OutputLogFixture : duct::tests::ui_draw::Context {
             .success = 0xFF8BD273U};
 }
 
-[[nodiscard]] auto DrawOutputLog(duct::dgui::Runtime& runtime, OutputLogFixture& fixture)
+[[nodiscard]] auto
+DrawOutputLog(duct::dgui::Runtime& runtime, OutputLogFixture& fixture,
+              OutputLogModel model = {.channels = kOutputChannels, .activeChannelId = "all"},
+              std::string_view observe = {}, duct::dgui::Rect* observed = nullptr)
     -> duct::Result<OutputLogResult> {
     duct::dgui::test::ImGuiWindowScope window{"output-log", 900.0F, 400.0F};
     auto frameResult = duct::dgui::test::BeginFrame(runtime, fixture.ui);
@@ -74,6 +78,8 @@ struct OutputLogFixture : duct::tests::ui_draw::Context {
         return duct::Result<OutputLogResult>::Err(std::move(frameResult).TakeError());
     }
     auto frame = std::move(frameResult).Unwrap();
+    if (observed)
+        DUCT_TRY(frame.ObserveSemanticTarget(observe));
     auto canvasResult = duct::dgui::Canvas::Create(frame);
     if (canvasResult.IsErr()) {
         return duct::Result<OutputLogResult>::Err(std::move(canvasResult).TakeError());
@@ -86,10 +92,14 @@ struct OutputLogFixture : duct::tests::ui_draw::Context {
     auto result = ::duct::editor::DrawOutputLog(
         canvas, frame.Context(),
         {.rect = {.min = {.x = 10.0F, .y = 10.0F}, .max = {.x = 880.0F, .y = 370.0F}},
-         .model = {.channels = kOutputChannels, .activeChannelId = "all"},
+         .model = model,
          .fonts = fixture.fonts,
          .style = MakeWorkTrayStyle(),
          .input = input.Unwrap()});
+    if (result.IsOk() && observed) {
+        DUCT_TRY_ASSIGN(auto target, frame.ObservedSemanticTarget());
+        *observed = target.logicalRect;
+    }
     auto ended = frame.End();
     if (result.IsErr()) {
         return result;
@@ -180,7 +190,7 @@ TEST(EditorConsoleContract, RequiresStableUniqueContextsAndTranscriptEntries) {
     EXPECT_TRUE(ValidateConsoleModel(duplicate).IsErr());
 }
 
-TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
+TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndSelectionTargets) {
     constexpr std::array channels{OutputLogChannelModel{"all", "All Channels", true},
                                   OutputLogChannelModel{"compiler", "Compiler"}};
     constexpr std::array entries{OutputLogEntryModel{
@@ -189,15 +199,15 @@ TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
     const OutputLogModel valid{.channels = channels,
                                .entries = entries,
                                .activeChannelId = "all",
-                               .expandedEntryId = "shader"};
+                               .selectedEntryId = "shader"};
     EXPECT_TRUE(ValidateOutputLogModel(valid).IsOk());
 
     auto missingChannel = valid;
     missingChannel.activeChannelId = "renderer";
     EXPECT_TRUE(ValidateOutputLogModel(missingChannel).IsErr());
-    auto missingExpansion = valid;
-    missingExpansion.expandedEntryId = "missing";
-    EXPECT_TRUE(ValidateOutputLogModel(missingExpansion).IsErr());
+    auto missingSelection = valid;
+    missingSelection.selectedEntryId = "missing";
+    EXPECT_TRUE(ValidateOutputLogModel(missingSelection).IsErr());
     constexpr std::array missingEntryChannel{OutputLogEntryModel{
         "shader", "22:41:06", OutputLogSeverity::Error, "renderer", "Renderer",
         "Shader compilation failed", "duct_surface.glsl:128", OutputLogEntryAction::OpenSource}};
@@ -213,26 +223,38 @@ TEST(EditorOutputLogContract, RequiresStableFiltersEntriesAndExpansionTargets) {
     constexpr std::array nonSourceEntries{
         OutputLogEntryModel{"script", "22:41:06", OutputLogSeverity::Warning, "compiler",
                             "Compiler", "Deprecated API used", "script.lua:14"}};
-    auto invalidExpansionTarget = valid;
-    invalidExpansionTarget.entries = nonSourceEntries;
-    invalidExpansionTarget.expandedEntryId = "script";
-    EXPECT_TRUE(ValidateOutputLogModel(invalidExpansionTarget).IsErr());
-    auto invalidOpenedTarget = invalidExpansionTarget;
-    invalidOpenedTarget.expandedEntryId = {};
+    auto plainSelection = valid;
+    plainSelection.entries = nonSourceEntries;
+    plainSelection.selectedEntryId = "script";
+    EXPECT_TRUE(ValidateOutputLogModel(plainSelection).IsOk());
+    auto invalidOpenedTarget = plainSelection;
     invalidOpenedTarget.openedEntryId = "script";
     EXPECT_TRUE(ValidateOutputLogModel(invalidOpenedTarget).IsErr());
-    auto invalidSeverity = valid;
-    invalidSeverity.severity = static_cast<OutputLogSeverity>(255);
-    EXPECT_TRUE(ValidateOutputLogModel(invalidSeverity).IsErr());
+}
+
+TEST(EditorOutputLogContract, ValidatesAFullRecentWindowAndRejectsADuplicateId) {
+    std::array<std::string, 2048> ids;
+    std::array<OutputLogEntryModel, 2048> entries;
+    for (std::size_t index = 0; index < entries.size(); ++index) {
+        ids[index] = std::to_string(index);
+        entries[index] = {ids[index], "22:41:06.010", OutputLogSeverity::Info,
+                          "compiler", "Compiler",     "Compiled"};
+    }
+    const OutputLogModel model{
+        .channels = kOutputChannels, .entries = entries, .activeChannelId = "all"};
+    ASSERT_TRUE(ValidateOutputLogModel(model).IsOk());
+    entries.back().stableId = entries.front().stableId;
+    EXPECT_TRUE(ValidateOutputLogModel(model).IsErr());
 }
 
 TEST(EditorOutputLogPresentation, UsesRuntimeCountsAndKeepsTheRootDiagnosticVisible) {
-    const OutputLogCounts counts{.errors = 12, .warnings = 7, .messages = 31};
+    const OutputLogCounts counts{
+        .errors = 12, .warnings = 7, .messages = 31, .infos = 10, .debug = 2};
     EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Error, counts), "Error 12");
     EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Warning, counts),
               "Warning 7");
-    EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Info, counts), "Info");
-    EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Debug, counts), "Debug");
+    EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Info, counts), "Info 10");
+    EXPECT_EQ(detail::OutputLogSeverityControlLabel(OutputLogSeverity::Debug, counts), "Debug 2");
 
     constexpr std::string_view diagnostic =
         "[Rendering/InvalidState] resource state mismatch @ frame_graph.cpp:42\n"
@@ -243,16 +265,16 @@ TEST(EditorOutputLogPresentation, UsesRuntimeCountsAndKeepsTheRootDiagnosticVisi
 }
 
 TEST(EditorOutputLogPresentation, VisibleRowWindowCoversTheViewportPlusOverscan) {
-    const auto window = detail::ResolveOutputLogVisibleRowWindow(4096, std::nullopt, 27.0F, 51.0F,
-                                                                 27.0F * 100.0F, 27.0F * 10.0F, 1);
+    const auto window =
+        detail::ResolveOutputLogVisibleRowWindow(4096, 27.0F, 27.0F * 100.0F, 27.0F * 10.0F, 1);
     EXPECT_EQ(window.first, 99U);
     EXPECT_EQ(window.last, 111U);
     EXPECT_LT(window.last - window.first, 4096U);
 
-    const auto expanded = detail::ResolveOutputLogVisibleRowWindow(
-        4096, std::optional<std::size_t>{100}, 27.0F, 51.0F, 27.0F * 100.0F, 27.0F * 10.0F, 1);
-    EXPECT_LE(expanded.first, 100U);
-    EXPECT_GT(expanded.last, 100U);
+    const auto withDetails =
+        detail::ResolveOutputLogVisibleRowWindow(4096, 27.0F, 27.0F * 100.0F, 27.0F * 4.0F, 1);
+    EXPECT_EQ(withDetails.first, 99U);
+    EXPECT_EQ(withDetails.last, 105U);
 }
 
 TEST(EditorOutputLogInteraction, ChannelDropdownCommitsTheChosenStableIdentity) {
@@ -294,6 +316,170 @@ TEST(EditorOutputLogInteraction, ChannelDropdownCommitsTheChosenStableIdentity) 
     ASSERT_NE(channel, nullptr);
     EXPECT_EQ(channel->stableId, "compiler");
 }
+
+constexpr std::array kPlainLogEntries{
+    OutputLogEntryModel{"event", "22:41:06.010", OutputLogSeverity::Info, "compiler",
+                        "EditorDocumentControllerLongEnoughToRequireClipping",
+                        "Scene opened.\nLoaded 42 meshes.", "editor-app/scene.cpp:80"}};
+
+TEST(EditorOutputLogInteraction, PlainEntrySelectsAndShowsCopyInDetails) {
+    duct::dgui::test::ImGuiContextGuard guard(900.0F, 400.0F);
+    OutputLogFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    OutputLogModel model{
+        .channels = kOutputChannels, .entries = kPlainLogEntries, .activeChannelId = "all"};
+    duct::dgui::Rect row;
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model, "editor.output_log.row.event", &row).IsOk());
+    duct::dgui::test::QueueMousePosition(row.min.x + 12.0F, row.min.y + 12.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model).IsOk());
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto click = DrawOutputLog(runtime, fixture, model);
+    ASSERT_TRUE(click.IsOk());
+    ASSERT_EQ(click.Unwrap().intents.size(), 1U);
+    const auto* select = std::get_if<SelectOutputLogEntryIntent>(&click.Unwrap().intents.front());
+    ASSERT_NE(select, nullptr);
+    EXPECT_EQ(select->stableId, "event");
+
+    model.selectedEntryId = select->stableId;
+    duct::dgui::Rect copy;
+    ASSERT_TRUE(
+        DrawOutputLog(runtime, fixture, model, "editor.output_log.detail.copy", &copy).IsOk());
+    EXPECT_GT(copy.min.y, row.max.y);
+    duct::dgui::test::QueueMousePosition(copy.min.x + 12.0F, copy.min.y + 12.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model).IsOk());
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto copied = DrawOutputLog(runtime, fixture, model);
+    ASSERT_TRUE(copied.IsOk());
+    ASSERT_EQ(copied.Unwrap().intents.size(), 1U);
+    const auto* intent = std::get_if<CopyOutputLogIntent>(&copied.Unwrap().intents.front());
+    ASSERT_NE(intent, nullptr);
+    EXPECT_EQ(intent->kind, OutputLogCopy::FullEntry);
+    EXPECT_EQ(intent->stableId, "event");
+}
+
+TEST(EditorOutputLogPresentation, LongChannelGlyphsStayInsideTheirColumn) {
+    duct::dgui::test::ImGuiContextGuard guard(900.0F, 400.0F);
+    OutputLogFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    const OutputLogModel model{.channels = kOutputChannels,
+                               .entries = kPlainLogEntries,
+                               .activeChannelId = "all",
+                               .selectedEntryId = "event"};
+    duct::dgui::Rect row;
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model, "editor.output_log.row.event", &row).IsOk());
+    const auto* window = ImGui::FindWindowByName("output-log");
+    ASSERT_NE(window, nullptr);
+    const float left = row.min.x + 105.0F + 78.0F;
+    const float right = left + 156.0F;
+    std::size_t checked = 0;
+    for (const auto& vertex : window->DrawList->VtxBuffer) {
+        if (vertex.col == MakeWorkTrayStyle().textSecondary && vertex.pos.y > row.min.y &&
+            vertex.pos.y < row.max.y) {
+            ++checked;
+            EXPECT_GE(vertex.pos.x, left);
+            EXPECT_LE(vertex.pos.x, right);
+        }
+    }
+    EXPECT_GT(checked, 0U);
+}
+
+TEST(EditorOutputLogInteraction, OpeningDetailsKeepsTheChosenRowVisible) {
+    duct::dgui::test::ImGuiContextGuard guard(900.0F, 400.0F);
+    OutputLogFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    std::array<std::string, 20> ids;
+    std::array<OutputLogEntryModel, 20> entries;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        ids[i] = std::to_string(i);
+        entries[i] = kPlainLogEntries.front();
+        entries[i].stableId = ids[i];
+    }
+    OutputLogModel model{.channels = kOutputChannels,
+                         .entries = entries,
+                         .activeChannelId = "all",
+                         .autoScroll = false};
+    constexpr std::string_view target = "editor.output_log.row.6";
+    duct::dgui::Rect row;
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model, target, &row).IsOk());
+    duct::dgui::test::QueueMousePosition(row.min.x + 12.0F, row.min.y + 12.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model).IsOk());
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto selected = DrawOutputLog(runtime, fixture, model);
+    ASSERT_TRUE(selected.IsOk());
+    ASSERT_EQ(selected.Unwrap().intents.size(), 2U);
+    const auto* selection = std::get_if<SelectOutputLogEntryIntent>(&selected.Unwrap().intents[0]);
+    const auto* scroll = std::get_if<SetOutputLogScrollIntent>(&selected.Unwrap().intents[1]);
+    ASSERT_NE(selection, nullptr);
+    ASSERT_NE(scroll, nullptr);
+    EXPECT_GT(scroll->offset, 0.0F);
+    model.selectedEntryId = selection->stableId;
+    model.scroll = scroll->offset;
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model, target, &row).IsOk());
+    EXPECT_FLOAT_EQ(row.Height(), detail::kOutputLogRowHeight);
+}
+
+struct OutputLogMenuChoice {
+    std::string name;
+    OutputLogIntent expected;
+};
+class OutputLogEntryMenu : public ::testing::TestWithParam<OutputLogMenuChoice> {};
+
+TEST_P(OutputLogEntryMenu, RightClickSelectsThenCommitsTheMenuCommand) {
+    duct::dgui::test::ImGuiContextGuard guard(900.0F, 400.0F);
+    OutputLogFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    duct::dgui::Runtime runtime;
+    OutputLogModel model{
+        .channels = kOutputChannels, .entries = kPlainLogEntries, .activeChannelId = "all"};
+    duct::dgui::Rect row;
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model, "editor.output_log.row.event", &row).IsOk());
+    duct::dgui::test::QueueMousePosition(row.min.x + 16.0F, row.min.y + 12.0F);
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+    auto menu = DrawOutputLog(runtime, fixture, model);
+    ASSERT_TRUE(menu.IsOk()) << menu.GetError().Message();
+    ASSERT_EQ(menu.Unwrap().intents.size(), 1U);
+    const auto* select = std::get_if<SelectOutputLogEntryIntent>(&menu.Unwrap().intents.front());
+    ASSERT_NE(select, nullptr);
+    ASSERT_EQ(select->stableId, "event");
+    model.selectedEntryId = select->stableId;
+
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+    const auto id = "editor.output_log.entry_menu.item." + GetParam().name;
+    duct::dgui::Rect choice;
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model, id, &choice).IsOk());
+    duct::dgui::test::QueueMousePosition(choice.min.x + 12.0F, choice.min.y + 12.0F);
+    duct::dgui::test::QueuePrimaryMouseButton(true);
+    ASSERT_TRUE(DrawOutputLog(runtime, fixture, model).IsOk());
+    duct::dgui::test::QueuePrimaryMouseButton(false);
+    auto selected = DrawOutputLog(runtime, fixture, model);
+    ASSERT_TRUE(selected.IsOk());
+    ASSERT_EQ(selected.Unwrap().intents.size(), 1U);
+    const auto& actual = selected.Unwrap().intents.front();
+    const auto& expected = GetParam().expected;
+    ASSERT_EQ(actual.index(), expected.index());
+    if (const auto* copy = std::get_if<CopyOutputLogIntent>(&expected)) {
+        EXPECT_EQ(std::get<CopyOutputLogIntent>(actual).kind, copy->kind);
+        EXPECT_EQ(std::get<CopyOutputLogIntent>(actual).stableId, copy->stableId);
+    } else if (const auto* filter = std::get_if<SetOutputLogChannelIntent>(&expected)) {
+        EXPECT_EQ(std::get<SetOutputLogChannelIntent>(actual).stableId, filter->stableId);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Commands, OutputLogEntryMenu,
+    ::testing::Values(
+        OutputLogMenuChoice{"copy_message", CopyOutputLogIntent{OutputLogCopy::Message, "event"}},
+        OutputLogMenuChoice{"copy_entry", CopyOutputLogIntent{OutputLogCopy::FullEntry, "event"}},
+        OutputLogMenuChoice{"copy_visible", CopyOutputLogIntent{OutputLogCopy::AllVisible}},
+        OutputLogMenuChoice{"filter_channel", SetOutputLogChannelIntent{"compiler"}},
+        OutputLogMenuChoice{"clear", ClearOutputLogIntent{}}),
+    [](const auto& choice) { return choice.param.name; });
 
 TEST(EditorConsoleInteraction, ContextDropdownOpensWithoutCyclingAndCommitsChosenIdentity) {
     duct::dgui::test::ImGuiContextGuard guard(900.0F, 400.0F);

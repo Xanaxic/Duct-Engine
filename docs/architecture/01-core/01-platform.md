@@ -1101,21 +1101,9 @@ while running:
 
 ### 5. Clipboard
 
-操作系统剪贴板访问，主要用于编辑器和文本输入：
-
-```
-Clipboard:
-  GetText() → string
-  SetText(text: string)
-  HasText() → bool
-
-  SDL3 API:
-    SDL_GetClipboardText()
-    SDL_SetClipboardText()
-    SDL_HasClipboardText()
-```
-
-编辑器复制粘贴、控制台文本操作等场景使用。
+`Platform::SetClipboardText(std::string_view) -> Result<void>` 在 Platform owner 线程将 UTF-8
+文本复制到系统剪贴板。SDL 失败返回带原始消息的 `PlatformFailure`。Editor Output Log 的复制
+命令消费此接口；场景实体剪贴板仍由编辑器管理。
 
 ---
 

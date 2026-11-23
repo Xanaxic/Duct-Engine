@@ -17,15 +17,17 @@ inline constexpr std::string_view kOutputAllChannelsId = "output:/all";
 
 struct OutputLogUiState {
     std::string activeChannelId{std::string(kOutputAllChannelsId)};
-    std::optional<OutputLogSeverity> severity{};
+    OutputLogSeverities severities = kDefaultOutputLogSeverities;
     std::string search{};
-    std::optional<std::uint64_t> expandedEntrySequence{};
+    std::optional<std::uint64_t> selectedEntrySequence{};
     std::optional<std::uint64_t> openedEntrySequence{};
     std::optional<std::uint64_t> pauseAfterSequence{};
     std::uint64_t clearedThroughSequence = 0;
     float scroll = 0.0F;
     bool paused = false;
     bool autoScroll = true;
+    bool collapse = true;
+    float detailScroll = 0.0F;
 };
 
 class OutputLogProjection final {
@@ -48,9 +50,8 @@ class OutputLogProjection final {
     std::vector<OutputLogChannelModel> channels_{};
     std::vector<OutputLogEntryModel> entries_{};
     std::string activeChannelId_{};
-    std::optional<OutputLogSeverity> severity_{};
     std::string search_{};
-    std::string expandedEntryId_{};
+    std::string selectedEntryId_{};
     std::string openedEntryId_{};
     OutputLogCounts counts_{};
     std::uint64_t latestSequence_ = 0;

@@ -3,15 +3,37 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 
+#include <algorithm>
 #include <cmath>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 
 namespace duct::editor {
 
+namespace {
+
+void AppendFullEntry(std::string& text, const OutputLogEntryModel& entry) {
+    text.append(entry.time)
+        .append(" [")
+        .append(OutputLogSeverityLabel(entry.severity))
+        .append("] [")
+        .append(entry.channelLabel)
+        .append("] ")
+        .append(entry.message);
+    if (entry.repeatCount > 1)
+        text.append("\nOccurrences: ").append(std::to_string(entry.repeatCount));
+    if (!entry.detail.empty())
+        text.append("\n").append(entry.detail);
+}
+
+} // namespace
+
 auto DispatchOutputLogIntents(OutputLogUiState& state, const OutputLogProjection& projection,
-                              std::span<const OutputLogIntent> intents) -> Result<void> {
+                              std::span<const OutputLogIntent> intents)
+    -> Result<std::optional<std::string>> {
     OutputLogUiState next = state;
+    std::optional<std::string> clipboard;
     for (const auto& intent : intents) {
         auto applied = std::visit(
             [&](const auto& typed) -> Result<void> {
@@ -24,12 +46,14 @@ auto DispatchOutputLogIntents(OutputLogUiState& state, const OutputLogProjection
                     }
                     next.activeChannelId = typed.stableId;
                 } else if constexpr (std::is_same_v<T, SetOutputLogSeverityIntent>) {
-                    if (typed.severity.has_value() && !IsValidOutputLogSeverity(*typed.severity)) {
+                    if (!IsValidOutputLogSeverity(typed.severity)) {
                         return Result<void>::Err(ErrorCode::InvalidData,
                                                  "Output Log severity is invalid",
                                                  ErrorSubsystem::Editor);
                     }
-                    next.severity = typed.severity;
+                    next.severities[static_cast<std::size_t>(typed.severity)] = typed.enabled;
+                } else if constexpr (std::is_same_v<T, SetOutputLogCollapseIntent>) {
+                    next.collapse = typed.collapse;
                 } else if constexpr (std::is_same_v<T, SetOutputLogSearchIntent>) {
                     next.search = typed.search;
                 } else if constexpr (std::is_same_v<T, SetOutputLogPausedIntent>) {
@@ -40,20 +64,44 @@ auto DispatchOutputLogIntents(OutputLogUiState& state, const OutputLogProjection
                     next.autoScroll = typed.autoScroll;
                 } else if constexpr (std::is_same_v<T, ClearOutputLogIntent>) {
                     next.clearedThroughSequence = projection.LatestSequence();
-                    next.expandedEntrySequence.reset();
+                    next.selectedEntrySequence.reset();
                     next.openedEntrySequence.reset();
                     next.scroll = 0.0F;
-                } else if constexpr (std::is_same_v<T, ToggleOutputLogEntryIntent>) {
-                    DUCT_TRY_ASSIGN(const auto sequence, projection.ResolveEntry(typed.stableId));
-                    DUCT_TRY_ASSIGN(const auto action, projection.EntryAction(sequence));
-                    if (action != OutputLogEntryAction::OpenSource) {
-                        return Result<void>::Err(ErrorCode::InvalidState,
-                                                 "Output Log entry has no expandable source",
-                                                 ErrorSubsystem::Editor);
+                    next.detailScroll = 0.0F;
+                } else if constexpr (std::is_same_v<T, SelectOutputLogEntryIntent>) {
+                    std::optional<std::uint64_t> selected;
+                    if (!typed.stableId.empty()) {
+                        DUCT_TRY_ASSIGN(const auto sequence,
+                                        projection.ResolveEntry(typed.stableId));
+                        selected = sequence;
                     }
-                    next.expandedEntrySequence = next.expandedEntrySequence == sequence
-                                                     ? std::optional<std::uint64_t>{}
-                                                     : std::optional<std::uint64_t>{sequence};
+                    if (next.selectedEntrySequence != selected)
+                        next.detailScroll = 0.0F;
+                    next.selectedEntrySequence = selected;
+                } else if constexpr (std::is_same_v<T, CopyOutputLogIntent>) {
+                    const auto entries = projection.Model().entries;
+                    if (typed.kind == OutputLogCopy::AllVisible) {
+                        if (!entries.empty()) {
+                            auto& text = clipboard.emplace();
+                            for (const auto& entry : entries) {
+                                if (!text.empty())
+                                    text += "\n\n";
+                                AppendFullEntry(text, entry);
+                            }
+                        }
+                    } else {
+                        const auto entry = std::ranges::find(entries, typed.stableId,
+                                                             &OutputLogEntryModel::stableId);
+                        if (entry == entries.end())
+                            return Result<void>::Err(ErrorCode::FileNotFound,
+                                                     "Output Log entry does not exist",
+                                                     ErrorSubsystem::Editor);
+                        auto& text = clipboard.emplace();
+                        if (typed.kind == OutputLogCopy::Message)
+                            text = entry->message;
+                        else
+                            AppendFullEntry(text, *entry);
+                    }
                 } else if constexpr (std::is_same_v<T, RequestOutputLogEntryActionIntent>) {
                     DUCT_TRY_ASSIGN(const auto sequence, projection.ResolveEntry(typed.stableId));
                     DUCT_TRY_ASSIGN(const auto action, projection.EntryAction(sequence));
@@ -69,18 +117,16 @@ auto DispatchOutputLogIntents(OutputLogUiState& state, const OutputLogProjection
                                                  "Output Log scroll offset is invalid",
                                                  ErrorSubsystem::Editor);
                     }
-                    next.scroll = typed.offset;
+                    (typed.detail ? next.detailScroll : next.scroll) = typed.offset;
                 }
                 return Result<void>::Ok();
             },
             intent);
-        if (applied.IsErr()) {
-            return applied;
-        }
+        DUCT_TRY(std::move(applied));
     }
     DUCT_TRY(ValidateOutputLogUiState(next));
     state = std::move(next);
-    return Result<void>::Ok();
+    return Result<std::optional<std::string>>::Ok(std::move(clipboard));
 }
 
 } // namespace duct::editor

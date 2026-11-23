@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace duct::platform {
@@ -81,6 +82,7 @@ class Platform {
     auto operator=(const Platform&) -> Platform& = delete;
 
     auto CreateWindow(const WindowDesc& desc) -> Result<Window>;
+    [[nodiscard]] auto SetClipboardText(std::string_view text) -> Result<void>;
 
     // Poll the OS event queue and convert all pending events.
     // Returns Err if any event converter failure occurs (e.g. a display-scale event whose scale

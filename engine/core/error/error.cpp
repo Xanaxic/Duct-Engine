@@ -3,6 +3,8 @@
 
 #include "../log/log.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
@@ -12,21 +14,30 @@ namespace duct {
 
 namespace {
 
-void AppendLocation(std::ostringstream& stream, const std::source_location& location) {
-    stream << location.file_name() << ':' << location.line() << " (" << location.function_name()
-           << ')';
+void AppendLocation(std::ostringstream& stream, const std::source_location& location,
+                    bool compact) {
+    if (compact) {
+        stream << FormatDiagnosticPath(location.file_name()) << ':' << location.line();
+    } else {
+        stream << location.file_name() << ':' << location.line() << " (" << location.function_name()
+               << ')';
+    }
 }
 
-void AppendError(std::ostringstream& stream, const Error& error, std::size_t indent) {
-    const std::string padding(indent, ' ');
-    stream << padding << '[' << ErrorSubsystemName(error.Subsystem()) << '/'
-           << ErrorCodeName(error.Code()) << "] " << error.Message();
+void AppendNativeCode(std::ostringstream& stream, const Error& error) {
     if (const auto nativeCode = error.NativeCode(); nativeCode.has_value()) {
         stream << " [native=" << NativeErrorDomainName(nativeCode->domain) << ':'
                << nativeCode->value << ']';
     }
+}
+
+void AppendError(std::ostringstream& stream, const Error& error, std::size_t indent, bool compact) {
+    const std::string padding(indent, ' ');
+    stream << padding << '[' << ErrorSubsystemName(error.Subsystem()) << '/'
+           << ErrorCodeName(error.Code()) << "] " << error.Message();
+    AppendNativeCode(stream, error);
     stream << " @ ";
-    AppendLocation(stream, error.Origin());
+    AppendLocation(stream, error.Origin(), compact);
 
     const auto contexts = error.Contexts();
     for (auto context = contexts.rbegin(); context != contexts.rend(); ++context) {
@@ -35,13 +46,48 @@ void AppendError(std::ostringstream& stream, const Error& error, std::size_t ind
             stream << ": " << context->message;
         }
         stream << " @ ";
-        AppendLocation(stream, context->location);
+        AppendLocation(stream, context->location, compact);
     }
 
     for (const Error& related : error.RelatedErrors()) {
         stream << '\n' << padding << "  related:\n";
-        AppendError(stream, related, indent + 4);
+        AppendError(stream, related, indent + 4, compact);
     }
+}
+
+auto IsAbsoluteDiagnosticPath(std::string_view text) -> bool {
+    return text.starts_with('/') || text.starts_with("\\\\") ||
+           (text.size() >= 3 && std::isalpha(static_cast<unsigned char>(text[0])) &&
+            text[1] == ':' && (text[2] == '/' || text[2] == '\\'));
+}
+
+auto SummaryText(std::string_view text) -> std::string {
+    text = text.substr(0, text.find_first_of("\r\n"));
+    text = text.substr(0, text.find(" @ "));
+    std::string result;
+    while (!text.empty()) {
+        const char first = text.front();
+        const bool quoted = first == '"' || first == '\'';
+        const auto candidate = quoted ? text.substr(1) : text;
+        if (IsAbsoluteDiagnosticPath(candidate)) {
+            const auto end =
+                quoted ? candidate.find(first) : candidate.find_first_of(" \t\"'<>|),;]");
+            result += FormatDiagnosticPath(candidate.substr(0, end));
+            text.remove_prefix(quoted ? 1 : 0);
+            text.remove_prefix(std::min(end, text.size()));
+            if (quoted && !text.empty())
+                text.remove_prefix(1);
+        } else {
+            const auto start = text.find_first_of(" \t\"'([=", 1);
+            result.append(text.substr(0, start));
+            text.remove_prefix(std::min(start, text.size()));
+            if (!text.empty() && text.front() != '"' && text.front() != '\'') {
+                result += text.front();
+                text.remove_prefix(1);
+            }
+        }
+    }
+    return result;
 }
 
 [[noreturn]] void FlushAndAbort() {
@@ -56,16 +102,20 @@ void AppendError(std::ostringstream& stream, const Error& error, std::size_t ind
 }
 
 [[noreturn]] void FatalImpl(std::string_view moduleName, std::string_view message,
-                            const std::source_location& location) {
+                            const std::source_location& location, const Error* error = nullptr) {
     std::fprintf(stderr, "Fatal [%.*s]: %.*s\n  at %s:%u (%s)\n",
                  static_cast<int>(moduleName.size()), moduleName.data(),
                  static_cast<int>(message.size()), message.data(), location.file_name(),
                  location.line(), location.function_name());
     std::fflush(stderr);
     const std::string categoryName(moduleName);
-    log::WriteAt(log::Level::Fatal, {categoryName.c_str()}, location.file_name(),
-                 static_cast<int>(location.line()), "%.*s", static_cast<int>(message.size()),
-                 message.data());
+    if (error)
+        log::WriteErrorAt(log::Level::Fatal, {categoryName.c_str()}, location.file_name(),
+                          static_cast<int>(location.line()), *error);
+    else
+        log::WriteAt(log::Level::Fatal, {categoryName.c_str()}, location.file_name(),
+                     static_cast<int>(location.line()), "%.*s", static_cast<int>(message.size()),
+                     message.data());
     FlushAndAbort();
 }
 
@@ -226,7 +276,50 @@ auto NativeErrorDomainName(NativeErrorDomain domain) noexcept -> std::string_vie
 
 auto FormatError(const Error& error) -> std::string {
     std::ostringstream stream;
-    AppendError(stream, error, 0);
+    AppendError(stream, error, 0, false);
+    return stream.str();
+}
+
+auto FormatDiagnosticPath(std::string_view path) -> std::string {
+    std::string normalized{path};
+    std::ranges::replace(normalized, '\\', '/');
+    if (!IsAbsoluteDiagnosticPath(normalized))
+        return normalized;
+    const std::string_view sourceFile{__FILE__};
+    std::string source{sourceFile};
+    std::ranges::replace(source, '\\', '/');
+    constexpr std::string_view suffix = "engine/core/error/error.cpp";
+    if (source.ends_with(suffix)) {
+        const auto root = std::string_view{source}.substr(0, source.size() - suffix.size());
+        if (!root.empty() && normalized.starts_with(root))
+            return normalized.substr(root.size());
+    }
+    // Compiler prefix mapping or a foreign build may use a different absolute source root.
+    for (const std::string_view directory :
+         {"/engine/", "/editor-app/", "/runtime-app/", "/tests/", "/tools/", "/extern/"}) {
+        if (const auto start = normalized.find(directory); start != std::string::npos)
+            return normalized.substr(start + 1);
+    }
+    return normalized.substr(normalized.find_last_of('/') + 1);
+}
+
+auto FormatErrorSummary(const Error& error) -> std::string {
+    std::ostringstream stream;
+    const auto contexts = error.Contexts();
+    const auto outer =
+        std::ranges::find_if(contexts.rbegin(), contexts.rend(),
+                             [](const auto& context) { return !context.message.empty(); });
+    if (outer != contexts.rend() && outer->message != error.Message())
+        stream << SummaryText(outer->message) << ": ";
+    stream << SummaryText(error.Message()) << " [" << ErrorSubsystemName(error.Subsystem()) << '/'
+           << ErrorCodeName(error.Code()) << ']';
+    AppendNativeCode(stream, error);
+    return stream.str();
+}
+
+auto FormatErrorDetail(const Error& error) -> std::string {
+    std::ostringstream stream;
+    AppendError(stream, error, 0, true);
     return stream.str();
 }
 
@@ -238,7 +331,7 @@ auto FormatError(const Error& error) -> std::string {
 [[noreturn]] void Fatal(std::string_view moduleName, const Error& error,
                         std::source_location location) {
     const std::string formatted = FormatError(error);
-    FatalImpl(moduleName, formatted, location);
+    FatalImpl(moduleName, formatted, location, &error);
 }
 
 void AssertFailed(const char* condition, const char* message, const char* file, int line) {

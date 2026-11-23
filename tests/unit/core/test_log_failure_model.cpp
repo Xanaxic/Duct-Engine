@@ -37,12 +37,14 @@ class CapturingSink final : public duct::log::Sink {
   public:
     [[nodiscard]] duct::Result<void> Write(const duct::log::Entry& entry) override {
         message = entry.message;
+        detail = entry.detail;
         return duct::Result<void>::Ok();
     }
 
     [[nodiscard]] duct::Result<void> Flush() override { return duct::Result<void>::Ok(); }
 
     std::string message;
+    std::string detail;
 };
 
 } // namespace
@@ -183,7 +185,7 @@ TEST(LogFailureModel, MultipleSinkFailuresKeepFirstRootLastHealthAndRelatedOrder
     EXPECT_EQ(result.GetError().RelatedErrors()[0].Message(), "write failed");
 }
 
-TEST(LogFailureModel, StructuredErrorLoggingUsesFullFormattedError) {
+TEST(LogFailureModel, StructuredErrorLoggingSeparatesSummaryFromFullDiagnostic) {
     (void)duct::log::Shutdown();
     ASSERT_TRUE(duct::log::Init({.enableConsoleSink = false,
                                  .enableFileSink = false,
@@ -207,9 +209,11 @@ TEST(LogFailureModel, StructuredErrorLoggingUsesFullFormattedError) {
     EXPECT_NE(rawCapture->message.find("during test operation"), std::string::npos);
     EXPECT_NE(rawCapture->message.find("Rendering"), std::string::npos);
     EXPECT_NE(rawCapture->message.find("native=VkResult:-4"), std::string::npos);
-    EXPECT_NE(rawCapture->message.find("related"), std::string::npos);
-    EXPECT_NE(rawCapture->message.find("cleanup failed"), std::string::npos);
-    EXPECT_NE(rawCapture->message.find("test_log_failure_model.cpp"), std::string::npos);
+    EXPECT_EQ(rawCapture->message.find(" @ "), std::string::npos);
+    EXPECT_NE(rawCapture->detail.find("related"), std::string::npos);
+    EXPECT_NE(rawCapture->detail.find("cleanup failed"), std::string::npos);
+    EXPECT_NE(rawCapture->detail.find("tests/unit/core/test_log_failure_model.cpp:"),
+              std::string::npos);
     EXPECT_TRUE(duct::log::Shutdown().IsOk());
 }
 

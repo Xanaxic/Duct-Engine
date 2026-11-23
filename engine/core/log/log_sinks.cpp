@@ -51,6 +51,8 @@ std::string FormatEntry(const Entry& entry) {
     if (entry.file != nullptr && entry.file[0] != '\0') {
         stream << " (" << BaseName(entry.file) << ':' << entry.line << ')';
     }
+    if (!entry.detail.empty())
+        stream << '\n' << entry.detail;
     return stream.str();
 }
 
@@ -64,6 +66,7 @@ OwnedEntry OwnedEntry::From(const Entry& entry) {
         .timestamp = entry.timestamp,
         .file = entry.file != nullptr ? entry.file : "",
         .line = entry.line,
+        .detail = entry.detail,
     };
 }
 
@@ -75,6 +78,7 @@ Entry OwnedEntry::AsEntry() const {
         .timestamp = timestamp,
         .file = file.c_str(),
         .line = line,
+        .detail = detail,
     };
 }
 

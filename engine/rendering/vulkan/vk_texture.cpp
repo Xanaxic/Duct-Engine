@@ -273,9 +273,9 @@ auto Texture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc
         }
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Texture created: %ux%u, format=%u, name=%s",
-                   desc.width, desc.height, static_cast<std::uint32_t>(desc.format),
-                   desc.debugName ? desc.debugName : "(unnamed)");
+    DUCT_LOG_VERBOSE(log::Category{"Vulkan"}, "Texture created: %ux%u, format=%u, name=%s",
+                     desc.width, desc.height, static_cast<std::uint32_t>(desc.format),
+                     desc.debugName ? desc.debugName : "(unnamed)");
 
     Texture texture(device, &allocator, image, std::move(allocation), imageView, vkFormat,
                     desc.width, desc.height, desc.mipLevels, desc.arrayLayers, desc.dimension);

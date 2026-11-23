@@ -102,9 +102,9 @@ auto ShaderModule::Create(VkDevice device, VkShaderStageFlagBits stage,
                            reinterpret_cast<std::uint64_t>(module), debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Shader module created: stage=%u, entry=%s, name=%s",
-                   static_cast<std::uint32_t>(stage), entryPoint,
-                   debugName ? debugName : "(unnamed)");
+    DUCT_LOG_VERBOSE(log::Category{"Vulkan"}, "Shader module created: stage=%u, entry=%s, name=%s",
+                     static_cast<std::uint32_t>(stage), entryPoint,
+                     debugName ? debugName : "(unnamed)");
 
     return Result<ShaderModule>::Ok(ShaderModule(device, module, stage, entryPoint));
 }

@@ -44,6 +44,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
+#include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/ui/dgui/dgui_canvas.h"
@@ -2168,8 +2169,20 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
                                          "Output Log intents lost their product projection",
                                          ErrorSubsystem::Editor);
             }
-            DUCT_TRY(DispatchOutputLogIntents(next.outputLog, *pending.outputLog,
-                                              pending.paneIntents.outputLog));
+            DUCT_TRY_ASSIGN(const auto clipboard,
+                            DispatchOutputLogIntents(next.outputLog, *pending.outputLog,
+                                                     pending.paneIntents.outputLog));
+            if (clipboard) {
+                auto copied = desc.engine->platform
+                                  ? desc.engine->platform->SetClipboardText(*clipboard)
+                                  : Result<void>::Err(ErrorCode::NotInitialized,
+                                                      "Editor platform is unavailable",
+                                                      ErrorSubsystem::Editor);
+                if (copied.IsErr())
+                    log::WriteErrorAt(log::Level::Warn, {"OutputLog"}, __FILE__, __LINE__,
+                                      std::move(copied).TakeError().WithContext(
+                                          "Copying Output Log to the clipboard"));
+            }
         }
         if (!pending.paneIntents.console.empty()) {
             if (!next.consoleVisualReview.has_value()) {

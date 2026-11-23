@@ -24,6 +24,7 @@ struct Entry {
     std::chrono::system_clock::time_point timestamp{};
     const char* file = "";
     int line = 0;
+    std::string detail{};
 };
 
 struct OwnedEntry {
@@ -33,6 +34,7 @@ struct OwnedEntry {
     std::chrono::system_clock::time_point timestamp{};
     std::string file{};
     int line = 0;
+    std::string detail{};
 
     [[nodiscard]] static OwnedEntry From(const Entry& entry);
     [[nodiscard]] Entry AsEntry() const;

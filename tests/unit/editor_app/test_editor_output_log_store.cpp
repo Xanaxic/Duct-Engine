@@ -1,10 +1,12 @@
 #include "editor-app/app/product/diagnostics/editor_output_log_store.h"
+#include "editor-app/app/product/dispatch/editor_output_log_intent_dispatcher.h"
 
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <string>
 
@@ -131,6 +133,7 @@ TEST(EditorOutputLogStore, RepeatedLiveSyncKeepsEntriesWithinRecentLogCapacity) 
     log::SetLevel(log::Level::Verbose);
     const log::Category category{"Editor"};
     OutputLogUiState state;
+    state.collapse = false;
     OutputLogStore store;
     for (int message = 0; message < 10000; ++message) {
         log::Write(log::Level::Info, category, "bounded history");
@@ -143,6 +146,87 @@ TEST(EditorOutputLogStore, RepeatedLiveSyncKeepsEntriesWithinRecentLogCapacity) 
     EXPECT_EQ(store.Projection().Model().entries.size(), 32U);
     EXPECT_EQ(log::SnapshotRecentEntries().entries.size(), 32U);
     EXPECT_TRUE(log::Shutdown().IsOk());
+}
+
+TEST(EditorOutputLogStore, SeverityFiltersAreIndependentAndCountsIncludeHiddenRows) {
+    log::RecentSnapshot source{.entries = {MakeLog(1, log::Level::Error, "Editor", "error"),
+                                           MakeLog(2, log::Level::Warn, "Editor", "warning"),
+                                           MakeLog(3, log::Level::Info, "Editor", "info"),
+                                           MakeLog(4, log::Level::Debug, "Editor", "debug")},
+                               .capacity = 8,
+                               .nextSequence = 5};
+    OutputLogUiState state;
+    OutputLogStore store;
+    ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
+    const auto& projection = store.Projection();
+    ASSERT_EQ(projection.Model().entries.size(), 3U);
+    EXPECT_EQ(projection.Model().severities, (OutputLogSeverities{true, true, true, false}));
+    EXPECT_EQ(projection.Model().entries.back().severity, OutputLogSeverity::Info);
+    const std::array<OutputLogIntent, 3> toggle{
+        SetOutputLogSeverityIntent{OutputLogSeverity::Info, false},
+        SetOutputLogSeverityIntent{OutputLogSeverity::Warning, false},
+        SetOutputLogSeverityIntent{OutputLogSeverity::Debug, true}};
+    ASSERT_TRUE(DispatchOutputLogIntents(state, projection, toggle).IsOk());
+    ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
+    const auto& model = projection.Model();
+    ASSERT_EQ(model.entries.size(), 2U);
+    EXPECT_EQ(model.entries.front().severity, OutputLogSeverity::Error);
+    EXPECT_EQ(model.entries.back().severity, OutputLogSeverity::Debug);
+    EXPECT_EQ(model.counts.errors, 1U);
+    EXPECT_EQ(model.counts.warnings, 1U);
+    EXPECT_EQ(model.counts.infos, 1U);
+    EXPECT_EQ(model.counts.debug, 1U);
+    EXPECT_EQ(model.counts.messages, 4U);
+}
+
+TEST(EditorOutputLogStore, CollapseUsesLatestDiagnosticAndRestoresRawOrderWhenDisabled) {
+    log::RecentSnapshot source{.entries = {MakeLog(1, log::Level::Warn, "Editor", "repeat"),
+                                           MakeLog(2, log::Level::Info, "Editor", "repeat"),
+                                           MakeLog(3, log::Level::Warn, "Render", "repeat"),
+                                           MakeLog(4, log::Level::Warn, "Editor", "repeat")},
+                               .capacity = 8,
+                               .nextSequence = 5};
+    OutputLogUiState state;
+    OutputLogStore store;
+    ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
+    ASSERT_EQ(store.Projection().Model().entries.size(), 3U);
+    const auto& collapsed = store.Projection().Model().entries.back();
+    EXPECT_EQ(collapsed.stableId, "output:/entry/1");
+    EXPECT_EQ(collapsed.repeatCount, 2U);
+    EXPECT_EQ(collapsed.detail, "source.cpp:4");
+    const std::string time{collapsed.time};
+    EXPECT_EQ(store.Projection().Model().counts.messages, 4U);
+
+    state.collapse = false;
+    ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
+    const auto raw = store.Projection().Model().entries;
+    ASSERT_EQ(raw.size(), 4U);
+    EXPECT_EQ(raw.front().stableId, "output:/entry/1");
+    EXPECT_EQ(raw.back().stableId, "output:/entry/4");
+    EXPECT_EQ(raw.back().time, time);
+    EXPECT_EQ(raw.back().repeatCount, 1U);
+}
+
+TEST(EditorOutputLogStore, CopyFormatsTheSelectedEntryAndTheFilteredList) {
+    log::RecentSnapshot source{.entries = {MakeLog(1, log::Level::Info, "Editor", "opened scene"),
+                                           MakeLog(2, log::Level::Debug, "Renderer", "excluded")},
+                               .capacity = 4,
+                               .nextSequence = 3};
+    source.entries.front().entry.detail = "Diagnostic\n  context: Opening scene";
+    OutputLogUiState state;
+    OutputLogStore store;
+    ASSERT_TRUE(store.ApplySnapshot(source, state, true).IsOk());
+    const auto& projection = store.Projection();
+    const auto copy = [&](OutputLogCopy kind) {
+        const std::array<OutputLogIntent, 1> actions{CopyOutputLogIntent{kind, "output:/entry/1"}};
+        return DispatchOutputLogIntents(state, projection, actions).Unwrap().value();
+    };
+    EXPECT_EQ(copy(OutputLogCopy::Message), "opened scene");
+    const auto expected = std::string(projection.Model().entries.front().time) +
+                          " [INFO] [Editor] opened scene\nDiagnostic\n"
+                          "  context: Opening scene\nLogged at source.cpp:1";
+    EXPECT_EQ(copy(OutputLogCopy::FullEntry), expected);
+    EXPECT_EQ(copy(OutputLogCopy::AllVisible), expected);
 }
 
 TEST(EditorOutputLogStore, RejectedDeltaDoesNotAppendAPrefixOrAdvanceTheRevision) {

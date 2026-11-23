@@ -9,6 +9,6 @@ namespace duct::editor {
 [[nodiscard]] auto DispatchOutputLogIntents(OutputLogUiState& state,
                                             const OutputLogProjection& projection,
                                             std::span<const OutputLogIntent> intents)
-    -> Result<void>;
+    -> Result<std::optional<std::string>>;
 
 } // namespace duct::editor

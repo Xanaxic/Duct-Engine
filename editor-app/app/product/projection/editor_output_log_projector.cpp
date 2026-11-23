@@ -38,10 +38,9 @@ constexpr std::string_view kOutputLogEntryPrefix = "output:/entry/";
 
 auto ValidateOutputLogUiState(const OutputLogUiState& state) -> Result<void> {
     if (!IsChannelId(state.activeChannelId) || !std::isfinite(state.scroll) ||
-        state.scroll < 0.0F ||
-        (state.severity.has_value() && !IsValidOutputLogSeverity(*state.severity)) ||
+        state.scroll < 0.0F || !std::isfinite(state.detailScroll) || state.detailScroll < 0.0F ||
         (state.paused != state.pauseAfterSequence.has_value()) ||
-        (state.expandedEntrySequence.has_value() && *state.expandedEntrySequence == 0) ||
+        (state.selectedEntrySequence.has_value() && *state.selectedEntrySequence == 0) ||
         (state.openedEntrySequence.has_value() && *state.openedEntrySequence == 0)) {
         return Result<void>::Err(ErrorCode::InvalidData, "Output Log UI state is inconsistent",
                                  ErrorSubsystem::Editor);

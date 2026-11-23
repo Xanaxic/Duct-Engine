@@ -584,8 +584,12 @@ TEST(ProjectManagerProductSession, OperationFailureWritesFullSourceDiagnosticToL
     ASSERT_EQ(capture->entries.size(), 1U);
     EXPECT_EQ(capture->entries.front().level, duct::log::Level::Error);
     EXPECT_EQ(capture->entries.front().category, "ProjectManager");
-    EXPECT_NE(capture->entries.front().message.find(".cpp:"), std::string::npos);
+    EXPECT_EQ(capture->entries.front().message.find(".cpp:"), std::string::npos);
+    EXPECT_NE(capture->entries.front().detail.find("test_project_manager_product_session.cpp:"),
+              std::string::npos);
     EXPECT_NE(capture->entries.front().message.find("ProjectManagerSurfaceRoute::ApplyLocation"),
+              std::string::npos);
+    EXPECT_NE(capture->entries.front().detail.find("ProjectManagerSurfaceRoute::ApplyLocation"),
               std::string::npos);
 }
 

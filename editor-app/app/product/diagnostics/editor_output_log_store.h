@@ -50,7 +50,8 @@ class OutputLogStore final {
     struct FilterKey {
         std::uint64_t sourceRevision = 0;
         std::string activeChannelId{};
-        std::optional<OutputLogSeverity> severity{};
+        OutputLogSeverities severities = kDefaultOutputLogSeverities;
+        bool collapse = true;
         std::string search{};
         bool paused = false;
         std::uint64_t clearedThroughSequence = 0;
@@ -81,7 +82,7 @@ class OutputLogStore final {
     OutputLogSyncStats stats_{};
     log::RecentRevision sourceRevision_{};
     std::uint64_t lastSequence_ = 0;
-    std::optional<std::uint64_t> boundExpandedSequence_{};
+    std::optional<std::uint64_t> boundSelectedSequence_{};
     std::optional<std::uint64_t> boundOpenedSequence_{};
     bool filterDirty_ = true;
     bool paneOpen_ = false;

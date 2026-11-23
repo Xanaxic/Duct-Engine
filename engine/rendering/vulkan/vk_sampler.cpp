@@ -133,9 +133,9 @@ auto Sampler::Create(VkPhysicalDevice physicalDevice, VkDevice device, const Sam
                            desc.debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Sampler created: anisotropy=%d, compare=%d, name=%s",
-                   anisotropyEnable ? 1 : 0, desc.enableCompare ? 1 : 0,
-                   desc.debugName ? desc.debugName : "(unnamed)");
+    DUCT_LOG_VERBOSE(log::Category{"Vulkan"}, "Sampler created: anisotropy=%d, compare=%d, name=%s",
+                     anisotropyEnable ? 1 : 0, desc.enableCompare ? 1 : 0,
+                     desc.debugName ? desc.debugName : "(unnamed)");
 
     return Result<Sampler>::Ok(Sampler(device, sampler));
 }

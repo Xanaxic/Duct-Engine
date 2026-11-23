@@ -773,6 +773,23 @@ minimum。surface 不得另建局部 clamp 或维护第二份尺寸常量。
 字体和图标的物理像素吸附只消费当前 UI generation 的 `UiScaleEnvironment`；surface 不得再次从
 native UI 全局状态查询 framebuffer scale，也不得建立局部 DPI policy。
 
+## Output Log
+
+- 工具栏沿用 Work Tray 的 Select、Search 和文字按钮。Error、Warning、Info、Debug 分别切换，
+  前三项默认开启，Debug 默认关闭；各按钮显示暂停／清除窗口内的原始条数。选中标记分别用
+  Error、Warning、Info、中性色。窄空间工具栏换行，不让搜索框覆盖按钮。
+- TIME、SEVERITY、CHANNEL、MESSAGE 使用同一组列边界。每列独立裁剪，超宽文本使用尾部省略；
+  只有 CHANNEL 实际被截断时，悬停才显示完整频道名。列表为 Work Tray scrollbar 保留独立 gutter。
+- Collapse 默认开启，在过滤结果内按级别、频道和正文合并，保留最近一次的时间与诊断，重复条数用
+  右侧中性 `×N` 徽章显示。关闭后恢复原始时序。状态栏分别报告显示行数、原始总数和 Error／Warning
+  数量；Collapse 不改变计数。Verbose 不进入此面板。
+- 点击任何行选中并在列表下方打开可滚动详情。再次点击同一行或点 Close 收起；详情保留完整正文、
+  时间、级别、频道、重复次数和错误链。Copy 复制整条；条目有 Open Source 或 Locate Asset
+  动作时在详情工具栏显示对应按钮。详情不占满列表，至少保留一行列表空间。
+- 右键先选中条目，再用标准 CommandMenu 提供 Copy Message、Copy Full Entry、Copy All Visible、
+  Filter to Channel、Clear Log。Copy All Visible 复制整个过滤结果，不限当前滚动窗口；Clear
+  只清当前 Output Log 视图，不删除文件日志。Delete 不向场景删除透传。
+
 ## Scrollbar
 
 Scrollbar 只在内容真实溢出时出现，并占用 surface 已预留的固定 gutter；当前不批准 overlay
@@ -859,7 +876,7 @@ Danger 是操作后果，不是按钮角色或通用视觉变体。不得从按�
 ### 正交状态
 
 disabled、selected、default focus、hover 与 pressed 都是正交状态，不改变动作角色或操作后果。
-Output Log 的 Error/Warning/Info 是内容筛选状态，红/黄/信息色用于状态标记，不表示危险操作。
+Output Log 的 Error／Warning／Info／Debug 是内容筛选状态，其标记颜色不表示危险操作。
 
 ### 既有视觉族
 

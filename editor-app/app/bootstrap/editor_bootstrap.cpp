@@ -72,8 +72,8 @@ constexpr log::Category kLogCategory{"EditorBootstrap"};
                                              Error failure, const app::StartupGateId* startupGateId)
     -> Result<BootstrapPlan> {
     const auto diagnostic = FormatError(failure);
-    DUCT_LOG_WARN(kLogCategory, "Project launch returned to Project Manager: %s",
-                  diagnostic.c_str());
+    log::WriteErrorAt(log::Level::Warn, kLogCategory, __FILE__, __LINE__,
+                      Error{failure}.WithContext("Project launch returned to Project Manager"));
     auto startupError = BuildProjectManagerStartupError(failure, candidate.projectPath);
     if (startupError.IsErr()) {
         return Result<BootstrapPlan>::Err(std::move(startupError).TakeError());
@@ -172,9 +172,9 @@ void LogStartupPresentationDiagnostics(StartupSession& session) {
         if (!diagnostic.has_value()) {
             return;
         }
-        const std::string formatted = FormatError(*diagnostic);
-        DUCT_LOG_WARN(kLogCategory, "Editor startup presentation continued headless: %s",
-                      formatted.c_str());
+        log::WriteErrorAt(
+            log::Level::Warn, kLogCategory, __FILE__, __LINE__,
+            std::move(*diagnostic).WithContext("Editor startup presentation continued headless"));
     }
 }
 

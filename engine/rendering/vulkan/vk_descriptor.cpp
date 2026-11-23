@@ -91,8 +91,8 @@ auto DescriptorLayout::Create(VkDevice device, const BindGroupLayoutDesc& desc)
                            reinterpret_cast<std::uint64_t>(layout), desc.debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Bind group layout created: name=%s, bindings=%zu",
-                   desc.debugName ? desc.debugName : "(unnamed)", vkBindings.size());
+    DUCT_LOG_VERBOSE(log::Category{"Vulkan"}, "Bind group layout created: name=%s, bindings=%zu",
+                     desc.debugName ? desc.debugName : "(unnamed)", vkBindings.size());
 
     return Result<DescriptorLayout>::Ok(DescriptorLayout(device, layout));
 }

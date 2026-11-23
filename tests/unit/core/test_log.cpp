@@ -1,12 +1,70 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/log_sinks.h"
+#include "engine/core/log/recent_log.h"
 
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <string>
 #include <utility>
+
+TEST(Log, WritesStructuredErrorsToRecentEntriesAndFile) {
+    using namespace duct;
+    const std::string path = "duct_structured_error_test.log";
+    ASSERT_TRUE(log::Shutdown().IsOk());
+    ASSERT_TRUE(
+        log::Init({.enableConsoleSink = false, .filePath = path.c_str(), .truncateFile = true})
+            .IsOk());
+    log::SetLevel(log::Level::Debug);
+    const auto error = Error(ErrorCode::InvalidData, "Corrupt data", ErrorSubsystem::Resource)
+                           .WithContext("Loading mesh");
+    const auto line = __LINE__ + 1;
+    log::WriteErrorAt(log::Level::Warn, {"LogTest"}, __FILE__, line, error);
+    const auto snapshot = log::SnapshotRecentEntries();
+    ASSERT_TRUE(log::Shutdown().IsOk());
+    ASSERT_EQ(snapshot.entries.size(), 1U);
+    const auto& entry = snapshot.entries.front().entry;
+    EXPECT_EQ(entry.message, "Loading mesh: Corrupt data [Resource/InvalidData]");
+    EXPECT_EQ(entry.detail, FormatErrorDetail(error));
+    EXPECT_EQ(entry.line, line);
+    EXPECT_EQ(entry.file, __FILE__);
+    std::ifstream stream(path);
+    ASSERT_TRUE(stream.is_open());
+    const std::string text((std::istreambuf_iterator<char>(stream)), {});
+    EXPECT_NE(text.find(entry.message), std::string::npos);
+    EXPECT_NE(text.find(entry.detail), std::string::npos);
+    stream.close();
+    std::filesystem::remove(path);
+}
+
+TEST(Log, ExplicitVerboseDiagnosticsReachTheSinkWithoutConsumingRecentCapacity) {
+    using namespace duct;
+    const std::string path = "duct_verbose_test.log";
+    ASSERT_TRUE(log::Shutdown().IsOk());
+    ASSERT_TRUE(log::Init({.enableConsoleSink = false,
+                           .filePath = path.c_str(),
+                           .truncateFile = true,
+                           .recentEntryCapacity = 2})
+                    .IsOk());
+    log::SetLevel(log::Level::Verbose);
+    DUCT_LOG_WARN((log::Category{"Editor"}), "retained warning");
+    const auto before = log::GetRecentRevision();
+    for (int i = 0; i < 8; ++i)
+        DUCT_LOG_VERBOSE((log::Category{"Vulkan"}), "Buffer created %d", i);
+    EXPECT_EQ(log::GetRecentRevision().value, before.value);
+    const auto snapshot = log::SnapshotRecentEntries();
+    ASSERT_TRUE(log::Shutdown().IsOk());
+    ASSERT_EQ(snapshot.entries.size(), 1U);
+    EXPECT_EQ(snapshot.entries.front().entry.message, "retained warning");
+    EXPECT_EQ(snapshot.evictedEntryCount, 0U);
+    std::ifstream stream(path);
+    ASSERT_TRUE(stream.is_open());
+    const std::string text((std::istreambuf_iterator<char>(stream)), {});
+    EXPECT_NE(text.find("[Verbose] [Vulkan] Buffer created 7"), std::string::npos);
+    stream.close();
+    std::filesystem::remove(path);
+}
 
 TEST(Log, MigratedCases) {
     const std::string testLogPath = "duct_engine_test.log";

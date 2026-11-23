@@ -166,8 +166,9 @@ auto LoadTextureThumbnail(const std::filesystem::path& source, const std::filesy
             // A rebuildable cache write failure does not hide the generated preview.
             auto saved = io::WriteBinaryFileAtomic(cache, bytes);
             if (saved.IsErr()) {
-                DUCT_LOG_WARN(log::Category{"AssetThumbnails"}, "Thumbnail cache write failed: %s",
-                              FormatError(saved.GetError()).c_str());
+                log::WriteErrorAt(
+                    log::Level::Warn, {"AssetThumbnails"}, __FILE__, __LINE__,
+                    std::move(saved).TakeError().WithContext("Thumbnail cache write failed"));
             }
         } else {
             DUCT_LOG_WARN(log::Category{"AssetThumbnails"}, "Thumbnail cache directory failed: %s",

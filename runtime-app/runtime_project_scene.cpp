@@ -162,9 +162,9 @@ auto LoadSceneResources(app::EngineContext& engine) -> Result<void> {
         };
         if (auto mounted = mount(); mounted.IsErr()) {
             DUCT_TRY(engine.sceneWorld->SetLightmaps(nullptr));
-            DUCT_LOG_WARN(log::Category{"RuntimeProjectScene"},
-                          "Surface lightmap %s was not mounted: %s", core::FormatGuid(id).c_str(),
-                          FormatError(mounted.GetError()).c_str());
+            log::WriteErrorAt(log::Level::Warn, {"RuntimeProjectScene"}, __FILE__, __LINE__,
+                              std::move(mounted).TakeError().WithContext(
+                                  "Surface lightmap " + core::FormatGuid(id) + " was not mounted"));
         }
     }
     engine.world->SetSingleton<std::unique_ptr<SceneResources>>(std::move(lease));

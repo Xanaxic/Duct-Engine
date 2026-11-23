@@ -70,6 +70,41 @@ static_assert(!PropagateAcceptsLvalueError<duct::Error>);
 
 } // namespace
 
+TEST(ErrorFormatting, SummaryKeepsOutermostActionAndNativeCodeOnOneLine) {
+    const auto error =
+        duct::Error(duct::ErrorCode::FileNotFound, "Missing \"D:/Projects/My Assets/mesh.bin\"",
+                    duct::ErrorSubsystem::IO,
+                    duct::NativeErrorCode{duct::NativeErrorDomain::Win32, 2})
+            .WithContext("Reading model")
+            .WithContext("Opening D:/Projects/Room.ductscene")
+            .WithRelated(
+                duct::Error(duct::ErrorCode::InvalidState, "related", duct::ErrorSubsystem::Core));
+    const auto summary = duct::FormatErrorSummary(error);
+    EXPECT_EQ(summary,
+              "Opening Room.ductscene: Missing mesh.bin [IO/FileNotFound] [native=Win32:2]");
+    EXPECT_EQ(summary.find("__cdecl"), std::string::npos);
+    EXPECT_EQ(summary.find(" @ "), std::string::npos);
+}
+
+TEST(ErrorFormatting, DetailKeepsRelatedAndContextLocationsRelative) {
+    const auto error =
+        duct::Error(duct::ErrorCode::InvalidData, "Root cause", duct::ErrorSubsystem::Core)
+            .WithContext("Inner operation")
+            .WithContext("Outer operation")
+            .WithRelated(duct::Error(duct::ErrorCode::PermissionDenied, "Cleanup rejected",
+                                     duct::ErrorSubsystem::IO)
+                             .WithContext("Closing file"));
+    const auto detail = duct::FormatErrorDetail(error);
+    EXPECT_NE(detail.find("Root cause @ tests/unit/core/test_result.cpp:"), std::string::npos);
+    EXPECT_NE(detail.find("context: Outer operation @"), std::string::npos);
+    EXPECT_NE(detail.find("context: Inner operation @"), std::string::npos);
+    EXPECT_NE(detail.find("related:\n    [IO/PermissionDenied] Cleanup rejected"),
+              std::string::npos);
+    EXPECT_NE(detail.find("context: Closing file @"), std::string::npos);
+    EXPECT_EQ(detail.find("__cdecl"), std::string::npos);
+    EXPECT_EQ(detail.find(":/"), std::string::npos);
+}
+
 TEST(Result, StoresOkValue) {
     auto okResult = duct::Result<int>::Ok(42);
 

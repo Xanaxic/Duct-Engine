@@ -501,6 +501,22 @@ auto Platform::operator=(Platform&& other) noexcept -> Platform& {
 
 Platform::~Platform() = default;
 
+auto Platform::SetClipboardText(std::string_view text) -> Result<void> {
+    if (!impl_ || !impl_->sdlInitialized_)
+        return Result<void>::Err(ErrorCode::NotInitialized, "Platform not initialized",
+                                 ErrorSubsystem::Platform);
+    if (!impl_->platformLifetime_ ||
+        std::this_thread::get_id() != impl_->platformLifetime_->ownerThread)
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "SetClipboardText must run on the Platform owner thread",
+                                 ErrorSubsystem::Platform);
+    const std::string utf8{text};
+    if (!SDL_SetClipboardText(utf8.c_str()))
+        return Result<void>::Err(ErrorCode::PlatformFailure, SDL_GetError(),
+                                 ErrorSubsystem::Platform);
+    return Result<void>::Ok();
+}
+
 auto Platform::GetDisplays() const -> Result<std::vector<DisplaySnapshot>> {
     if (!impl_ || !impl_->sdlInitialized_) {
         return Result<std::vector<DisplaySnapshot>>::Err(

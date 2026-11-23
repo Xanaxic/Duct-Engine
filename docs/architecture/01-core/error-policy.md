@@ -85,7 +85,10 @@ public:
 3. 回滚、清理、通知等次级失败使用 `WithRelated()`；主操作错误保持为主错误。
 4. Vulkan、HRESULT、Win32 或 errno 数值若可得，写入 `NativeErrorCode`，不要只格式化进字符串。
 5. `ErrorSubsystem` 表达错误最初归属；传播时不覆盖根因 subsystem。
-6. `FormatError()` 是面向日志/诊断的统一格式化入口，不是另一个存储通道。
+6. `FormatErrorSummary()` 用于界面短提示和日志主行：最外层有效上下文、根因消息、
+   `[Subsystem/Code]` 与可用的 native 错误码。保持一行，不拼入绝对路径、调用点或编译器函数签名。
+   `FormatErrorDetail()` 保留完整上下文与 related 错误链，位置使用相对 `file:line`。
+   `FormatError()` 保留完整原格式，供崩溃报告及依赖原格式的诊断使用。
 
 ## 3. `ErrorCode` 分类规则
 
@@ -260,13 +263,17 @@ Debug 断言和 Release 返回错误不得表达同一个公共合同内的可�
 
 Logging 的 sink failure 以完整 `Error` 保存并返回；`Health::firstError/lastError`
 保存完整错误快照，不再拆成 code/message/boolean 三套状态。首个 sink failure 是返回错误的
-root，后续 failure 按发生顺序进入 `related`；结构化错误日志统一通过 `WriteErrorAt` /
-`DUCT_LOG_ERROR_OBJECT` 和 `FormatError` 输出。Fatal 路径同步记录自身诊断再 emergency flush，不依赖异步
-worker 最终成功。
+root，后续 failure 按发生顺序进入 `related`。结构化错误日志通过 `WriteErrorAt` /
+`DUCT_LOG_ERROR_OBJECT` 同时写入 `message` 摘要、`detail` 完整错误链和日志调用点。文本 Sink 输出两者。
+Fatal 路径同步记录诊断再 emergency flush。
 
 Backend terminal/cleanup 边界若因 `void` / `noexcept` 无法把失败返回给调用方，Error 级日志必须
-使用 `DUCT_LOG_ERROR_OBJECT`；可恢复 Warn 级日志必须使用 `FormatError()`。不得只输出
-`Error::Message()`，否则 subsystem、native code、origin、contexts 和 related errors 会丢失。
+使用 `DUCT_LOG_ERROR_OBJECT`；可恢复错误发 Warn 时使用 `WriteErrorAt(Level::Warn, ...)`。
+不要把 `FormatError()` 或编译器签名拼进主行，也不要只记录 `Error::Message()` 而丢掉结构化诊断。
+
+逐对象创建等底层跟踪使用 `Verbose`，仅在显式放开日志级别时交给 Sink，始终不占 Editor 的
+2,048 条内存历史。预期状态变化（例如编辑导致 Lightmap 正常过期）不发 Warn。按帧重复检查的
+故障在业务入口按实际故障身份去重；Output Log 的 Collapse 只合并显示，不代替发射端去重。
 
 ## 9. 验证门槛
 

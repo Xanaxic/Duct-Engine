@@ -280,7 +280,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 #if defined(DUCT_RELEASE)
-    duct::log::SetLevel(duct::log::Level::Info);
+    duct::log::SetLevel(duct::log::Level::Debug);
 #endif
     duct::Result<void> result = duct::editor::RunBootstrap(launchArgs);
     if (result.IsErr()) {

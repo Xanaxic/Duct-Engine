@@ -10,6 +10,7 @@
 #include <iomanip>
 #include <ranges>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 
 namespace duct::editor {
@@ -59,25 +60,31 @@ constexpr std::string_view kEntryPrefix = "output:/entry/";
 }
 
 [[nodiscard]] auto FormatDetail(const log::OwnedEntry& entry) -> std::string {
-    if (entry.file.empty()) {
-        return {};
+    std::string detail = entry.detail;
+    if (!entry.file.empty()) {
+        if (!detail.empty())
+            detail += "\nLogged at ";
+        detail += FormatDiagnosticPath(entry.file) + ':' + std::to_string(entry.line);
     }
-    return entry.file + ':' + std::to_string(entry.line);
+    return detail;
 }
 
-[[nodiscard]] auto SeveritySearchLabel(OutputLogSeverity severity) noexcept -> std::string_view {
-    switch (severity) {
-    case OutputLogSeverity::Error:
-        return "ERROR";
-    case OutputLogSeverity::Warning:
-        return "WARN";
-    case OutputLogSeverity::Info:
-        return "INFO";
-    case OutputLogSeverity::Debug:
-        return "DEBUG";
+struct CollapseKey {
+    OutputLogSeverity severity;
+    std::string_view channel;
+    std::string_view message;
+
+    auto operator==(const CollapseKey&) const -> bool = default;
+};
+
+struct CollapseHash {
+    auto operator()(const CollapseKey& key) const noexcept -> std::size_t {
+        const auto channel = std::hash<std::string_view>{}(key.channel);
+        const auto message = std::hash<std::string_view>{}(key.message);
+        return channel ^ (message + (channel << 6U) + (channel >> 2U)) ^
+               static_cast<std::size_t>(key.severity);
     }
-    return {};
-}
+};
 
 [[nodiscard]] auto ContainsCaseInsensitive(std::string_view value, std::string_view query) -> bool {
     if (query.empty()) {
@@ -114,7 +121,8 @@ auto OutputLogStore::MakeFilterKey(const OutputLogUiState& state) const -> Filte
     return FilterKey{
         .sourceRevision = sourceRevision_.value,
         .activeChannelId = state.activeChannelId,
-        .severity = state.severity,
+        .severities = state.severities,
+        .collapse = state.collapse,
         .search = state.search,
         .paused = state.paused,
         .clearedThroughSequence = state.clearedThroughSequence,
@@ -194,6 +202,8 @@ void OutputLogStore::RecomputeCounts(const OutputLogUiState& state) {
         projection_.counts_.messages += 1;
         projection_.counts_.errors += entry.severity == OutputLogSeverity::Error ? 1U : 0U;
         projection_.counts_.warnings += entry.severity == OutputLogSeverity::Warning ? 1U : 0U;
+        projection_.counts_.infos += entry.severity == OutputLogSeverity::Info ? 1U : 0U;
+        projection_.counts_.debug += entry.severity == OutputLogSeverity::Debug ? 1U : 0U;
     }
 }
 
@@ -205,11 +215,15 @@ auto OutputLogStore::RebuildFilter(const OutputLogUiState& state) -> Result<void
         return Result<void>::Err(ErrorCode::InvalidData, "Output Log active channel is missing",
                                  ErrorSubsystem::Editor);
     }
-    for (const auto& entry : entryStorage_) {
+    std::unordered_map<CollapseKey, std::size_t, CollapseHash> groups;
+    if (state.collapse)
+        groups.reserve(entryStorage_.size());
+    // Count from newest to oldest: keep the latest content and the oldest retained stable ID.
+    for (const auto& entry : entryStorage_ | std::views::reverse) {
         if (!VisibleInPauseClearWindow(entry, state)) {
             continue;
         }
-        if (state.severity.has_value() && entry.severity != *state.severity) {
+        if (!state.severities[static_cast<std::size_t>(entry.severity)]) {
             continue;
         }
         if (!active->allChannels && entry.channelId != active->stableId) {
@@ -217,9 +231,20 @@ auto OutputLogStore::RebuildFilter(const OutputLogUiState& state) -> Result<void
         }
         if (!(ContainsCaseInsensitive(entry.message, state.search) ||
               ContainsCaseInsensitive(entry.channelLabel, state.search) ||
-              ContainsCaseInsensitive(SeveritySearchLabel(entry.severity), state.search) ||
+              ContainsCaseInsensitive(OutputLogSeverityLabel(entry.severity), state.search) ||
               ContainsCaseInsensitive(entry.detail, state.search))) {
             continue;
+        }
+        if (state.collapse) {
+            const auto [group, inserted] =
+                groups.try_emplace(CollapseKey{entry.severity, entry.channelId, entry.message},
+                                   projection_.entries_.size());
+            if (!inserted) {
+                auto& display = projection_.entries_[group->second];
+                display.stableId = entry.stableId;
+                ++display.repeatCount;
+                continue;
+            }
         }
         projection_.entries_.push_back({.stableId = entry.stableId,
                                         .time = entry.time,
@@ -230,6 +255,7 @@ auto OutputLogStore::RebuildFilter(const OutputLogUiState& state) -> Result<void
                                         .detail = entry.detail,
                                         .action = entry.action});
     }
+    std::ranges::reverse(projection_.entries_);
     stats_.rebuiltFilter = true;
     filterDirty_ = false;
     filterKey_ = MakeFilterKey(state);
@@ -237,30 +263,32 @@ auto OutputLogStore::RebuildFilter(const OutputLogUiState& state) -> Result<void
 }
 
 void OutputLogStore::BindLayoutFields(const OutputLogUiState& state) {
-    if (boundExpandedSequence_ != state.expandedEntrySequence) {
-        boundExpandedSequence_ = state.expandedEntrySequence;
-        projection_.expandedEntryId_ = state.expandedEntrySequence.has_value()
-                                           ? EntryId(*state.expandedEntrySequence)
-                                           : std::string{};
-    }
-    if (boundOpenedSequence_ != state.openedEntrySequence) {
-        boundOpenedSequence_ = state.openedEntrySequence;
-        projection_.openedEntryId_ = state.openedEntrySequence.has_value()
-                                         ? EntryId(*state.openedEntrySequence)
-                                         : std::string{};
-    }
+    boundSelectedSequence_ = state.selectedEntrySequence;
+    boundOpenedSequence_ = state.openedEntrySequence;
+    const auto visibleId = [&](std::optional<std::uint64_t> sequence) -> std::string {
+        if (!sequence)
+            return {};
+        auto id = EntryId(*sequence);
+        if (std::ranges::find(projection_.entries_, id, &OutputLogEntryModel::stableId) ==
+            projection_.entries_.end())
+            return {};
+        return id;
+    };
+    projection_.selectedEntryId_ = visibleId(state.selectedEntrySequence);
+    projection_.openedEntryId_ = visibleId(state.openedEntrySequence);
     projection_.latestSequence_ = lastSequence_;
     projection_.scroll_ = state.scroll;
     projection_.paused_ = state.paused;
     projection_.autoScroll_ = state.autoScroll;
     projection_.cleared_ = state.clearedThroughSequence > 0 && projection_.entries_.empty();
-    projection_.model_.expandedEntryId = projection_.expandedEntryId_;
+    projection_.model_.selectedEntryId = projection_.selectedEntryId_;
     projection_.model_.openedEntryId = projection_.openedEntryId_;
     projection_.model_.counts = projection_.counts_;
     projection_.model_.scroll = projection_.scroll_;
     projection_.model_.paused = projection_.paused_;
     projection_.model_.autoScroll = projection_.autoScroll_;
     projection_.model_.cleared = projection_.cleared_;
+    projection_.model_.detailScroll = state.detailScroll;
 }
 
 void OutputLogStore::BindProjection(const OutputLogUiState& state) {
@@ -274,7 +302,6 @@ void OutputLogStore::BindProjection(const OutputLogUiState& state) {
     if (projection_.activeChannelId_ != state.activeChannelId) {
         projection_.activeChannelId_ = state.activeChannelId;
     }
-    projection_.severity_ = state.severity;
     if (projection_.search_ != state.search) {
         projection_.search_ = state.search;
     }
@@ -282,7 +309,8 @@ void OutputLogStore::BindProjection(const OutputLogUiState& state) {
     projection_.model_.channels = projection_.channels_;
     projection_.model_.entries = projection_.entries_;
     projection_.model_.activeChannelId = projection_.activeChannelId_;
-    projection_.model_.severity = projection_.severity_;
+    projection_.model_.severities = state.severities;
+    projection_.model_.collapse = state.collapse;
     projection_.model_.search = projection_.search_;
 }
 
@@ -322,6 +350,7 @@ auto OutputLogStore::ConsumeDelta(const log::RecentDelta& delta, const OutputLog
     if (paneOpen) {
         DUCT_TRY(RebuildFilter(state));
     } else {
+        projection_.entries_.clear();
         filterDirty_ = true;
     }
     return Result<void>::Ok();
@@ -355,21 +384,15 @@ auto OutputLogStore::Sync(const OutputLogUiState& state, bool paneOpen) -> Resul
     stats_ = {};
     DUCT_TRY(ValidateOutputLogUiState(state));
     const auto revision = log::GetRecentRevision();
-    const auto nextKey = FilterKey{
-        .sourceRevision = revision.value,
-        .activeChannelId = state.activeChannelId,
-        .severity = state.severity,
-        .search = state.search,
-        .paused = state.paused,
-        .clearedThroughSequence = state.clearedThroughSequence,
-        .pauseAfterSequence = state.pauseAfterSequence.value_or(lastSequence_),
-    };
+    auto nextKey = MakeFilterKey(state);
+    nextKey.sourceRevision = revision.value;
     const bool sourceUnchanged = revision.value == sourceRevision_.value;
     const bool filterUnchanged = nextKey == filterKey_ && !filterDirty_;
     const bool layoutUnchanged = projection_.scroll_ == state.scroll &&
                                  projection_.paused_ == state.paused &&
                                  projection_.autoScroll_ == state.autoScroll &&
-                                 boundExpandedSequence_ == state.expandedEntrySequence &&
+                                 projection_.model_.detailScroll == state.detailScroll &&
+                                 boundSelectedSequence_ == state.selectedEntrySequence &&
                                  boundOpenedSequence_ == state.openedEntrySequence;
     if (sourceUnchanged && filterUnchanged && paneOpen == paneOpen_ && layoutUnchanged) {
         stats_.reusedIdle = true;
@@ -397,6 +420,7 @@ auto OutputLogStore::Sync(const OutputLogUiState& state, bool paneOpen) -> Resul
         if (paneOpen && (!filterUnchanged || filterDirty_)) {
             DUCT_TRY(RebuildFilter(state));
         } else if (!paneOpen) {
+            projection_.entries_.clear();
             filterDirty_ = true;
         }
     }

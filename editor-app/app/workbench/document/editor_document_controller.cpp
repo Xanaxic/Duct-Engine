@@ -324,10 +324,9 @@ void DocumentController::ReportLightmapFailure(scene::World& world, core::AssetI
     if (lightmapFailure_ == failure)
         return;
     lightmapFailure_ = failure;
-    const auto code = ErrorCodeName(error.Code());
-    DUCT_LOG_WARN(kLogCategory, "Surface lightmap %s was not mounted [%.*s]: %s",
-                  core::FormatGuid(asset).c_str(), static_cast<int>(code.size()), code.data(),
-                  failure.message.c_str());
+    log::WriteErrorAt(log::Level::Warn, kLogCategory, __FILE__, __LINE__,
+                      Error{error}.WithContext("Surface lightmap " + core::FormatGuid(asset) +
+                                               " was not mounted"));
 }
 
 void DocumentController::SetLightingEnvironmentFallback(

@@ -506,10 +506,14 @@ TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPause
     EXPECT_EQ(pausedProjection.Model().entries.size(), 1U);
     EXPECT_EQ(pausedProjection.Model().entries.front().channelLabel, "Editor");
 
+    const std::array<OutputLogIntent, 1> selectEntry{
+        SelectOutputLogEntryIntent{.stableId = "output:/entry/1"}};
+    ASSERT_TRUE(DispatchOutputLogIntents(state, pausedProjection, selectEntry).IsOk());
+    EXPECT_EQ(state.selectedEntrySequence, 1U);
     const auto searchBefore = state.search;
     const std::array<OutputLogIntent, 2> rejectedBatch{
         SetOutputLogSearchIntent{.search = "device"},
-        ToggleOutputLogEntryIntent{.stableId = "output:/entry/1"},
+        SelectOutputLogEntryIntent{.stableId = "output:/entry/2"},
     };
     EXPECT_TRUE(DispatchOutputLogIntents(state, pausedProjection, rejectedBatch).IsErr());
     EXPECT_EQ(state.search, searchBefore);
@@ -517,6 +521,7 @@ TEST(EditorUtilityPaneIntegration, OutputLogProjectsRealEntriesAndPreservesPause
     const std::array<OutputLogIntent, 1> clear{ClearOutputLogIntent{}};
     ASSERT_TRUE(DispatchOutputLogIntents(state, pausedProjection, clear).IsOk());
     EXPECT_EQ(state.clearedThroughSequence, 3U);
+    EXPECT_FALSE(state.selectedEntrySequence.has_value());
 }
 
 TEST(EditorUtilityPaneIntegration, ConsoleVisualReviewOwnsFixtureInteractionsOnly) {

@@ -28,7 +28,7 @@ Level gGlobalLevel =
 #elif defined(DUCT_DEVELOPMENT)
     Level::Info;
 #else
-    Level::Verbose;
+    Level::Debug;
 #endif
 
 std::unordered_map<std::string, Level> gCategoryLevels;
@@ -90,6 +90,8 @@ void ResetRecentEntries(std::size_t capacity) {
 }
 
 void RecordRecentEntry(const Entry& entry) {
+    if (entry.level == Level::Verbose)
+        return;
     if (gRecentEntryCapacity == 0U ||
         gRecentNextSequence == std::numeric_limits<std::uint64_t>::max()) {
         ++gRecentEvictedEntryCount;
@@ -168,23 +170,17 @@ Result<void> FlushSinks(bool emergency) {
     return TakePendingFailure();
 }
 
-void WriteEntry(Level level, const Category& category, const char* file, int line,
-                const char* format, va_list args) {
-    const std::string message = VFormatMessage(format, args);
-
-    std::scoped_lock lock(gLoggerMutex);
-
-    if (!ShouldWrite(level, category)) {
-        return;
-    }
-
+// The caller holds the log lock and has applied the level filters.
+void WriteAcceptedEntry(Level level, const Category& category, const char* file, int line,
+                        std::string message, std::string detail = {}) {
     const Entry entry{
         .level = level,
         .category = category.name,
-        .message = message,
+        .message = std::move(message),
         .timestamp = std::chrono::system_clock::now(),
         .file = file,
         .line = line,
+        .detail = std::move(detail),
     };
     RecordRecentEntry(entry);
 
@@ -205,6 +201,13 @@ void WriteEntry(Level level, const Category& category, const char* file, int lin
         }
     }
     SyncHealthState();
+}
+
+void WriteEntry(Level level, const Category& category, const char* file, int line,
+                const char* format, va_list args) {
+    std::scoped_lock lock(gLoggerMutex);
+    if (ShouldWrite(level, category))
+        WriteAcceptedEntry(level, category, file, line, VFormatMessage(format, args));
 }
 
 } // namespace
@@ -243,14 +246,15 @@ void WriteAt(Level level, const Category& category, const char* file, int line, 
 }
 
 void WriteError(Level level, const Category& category, const Error& error) {
-    const std::string formatted = FormatError(error);
-    Write(level, category, "%s", formatted.c_str());
+    WriteErrorAt(level, category, "", 0, error);
 }
 
 void WriteErrorAt(Level level, const Category& category, const char* file, int line,
                   const Error& error) {
-    const std::string formatted = FormatError(error);
-    WriteAt(level, category, file, line, "%s", formatted.c_str());
+    std::scoped_lock lock(gLoggerMutex);
+    if (ShouldWrite(level, category))
+        WriteAcceptedEntry(level, category, file, line, FormatErrorSummary(error),
+                           FormatErrorDetail(error));
 }
 
 Result<void> Init(const Config& config) {

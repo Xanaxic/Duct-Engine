@@ -71,8 +71,8 @@ auto PipelineLayout::Create(VkDevice device,
                            reinterpret_cast<std::uint64_t>(layout), debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Pipeline layout created: name=%s",
-                   debugName ? debugName : "(unnamed)");
+    DUCT_LOG_VERBOSE(log::Category{"Vulkan"}, "Pipeline layout created: name=%s",
+                     debugName ? debugName : "(unnamed)");
 
     auto resultLayout = PipelineLayout(device, layout);
     resultLayout.pushConstantRanges_.assign(rhiPushConstantRanges.begin(),
@@ -311,8 +311,8 @@ auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline
                            reinterpret_cast<std::uint64_t>(pipeline), info.debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Graphics pipeline created: name=%s",
-                   info.debugName ? info.debugName : "(unnamed)");
+    DUCT_LOG_VERBOSE(log::Category{"Vulkan"}, "Graphics pipeline created: name=%s",
+                     info.debugName ? info.debugName : "(unnamed)");
 
     return Result<GraphicsPipeline>::Ok(
         GraphicsPipeline(info.device, pipeline, info.colorAttachmentFormat,

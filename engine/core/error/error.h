@@ -86,5 +86,8 @@ class Error {
 [[nodiscard]] auto ErrorSubsystemName(ErrorSubsystem subsystem) noexcept -> std::string_view;
 [[nodiscard]] auto NativeErrorDomainName(NativeErrorDomain domain) noexcept -> std::string_view;
 [[nodiscard]] auto FormatError(const Error& error) -> std::string;
+[[nodiscard]] auto FormatErrorSummary(const Error& error) -> std::string;
+[[nodiscard]] auto FormatErrorDetail(const Error& error) -> std::string;
+[[nodiscard]] auto FormatDiagnosticPath(std::string_view path) -> std::string;
 
 } // namespace duct

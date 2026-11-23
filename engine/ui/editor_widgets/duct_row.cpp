@@ -85,7 +85,11 @@ auto Row(const dgui::Context& context, dgui::Canvas& canvas, const RowDesc& desc
                         ResolveColor(context, ui_theme::ColorRole::SurfaceRaised));
         DUCT_TRY_ASSIGN(const auto raisedHover,
                         ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));
-        if (interaction.hovered) {
+        if (desc.selected) {
+            DUCT_TRY_ASSIGN(const auto selected,
+                            ResolveColor(context, ui_theme::ColorRole::SurfaceSelected));
+            DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, selected));
+        } else if (interaction.hovered) {
             DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max,
                                           dgui::WithAlpha(raisedHover, desc.hoverFillAlpha)));
         } else if (desc.alternate && desc.alternateFillAlpha != 0) {

@@ -332,8 +332,9 @@ auto AssetThumbnails::ObserveVisible(std::span<const std::string> browserIds) ->
         }
         if (work.result->IsErr()) {
             impl_->entries.at(work.id).unavailable = true;
-            DUCT_LOG_WARN(kLogCategory, "Thumbnail unavailable: %s",
-                          std::string(work.result->GetError().Message()).c_str());
+            log::WriteErrorAt(
+                log::Level::Warn, kLogCategory, __FILE__, __LINE__,
+                Error{work.result->GetError()}.WithContext("Thumbnail unavailable for " + work.id));
             job = {};
         } else {
             DUCT_LOG_INFO(kLogCategory, "Thumbnail %s: %s",
@@ -412,13 +413,15 @@ auto AssetThumbnails::PreparePreview(resource::Registry& resources, resource::As
                     impl_->slots.SetVisible(keys);
                 } else {
                     entry.unavailable = true;
-                    DUCT_LOG_WARN(kLogCategory, "Thumbnail adoption unavailable: %s: %s",
-                                  work->id.c_str(), FormatError(adopted.GetError()).c_str());
+                    log::WriteErrorAt(log::Level::Warn, kLogCategory, __FILE__, __LINE__,
+                                      Error{adopted.GetError()}.WithContext(
+                                          "Thumbnail adoption unavailable for " + work->id));
                 }
             } else {
                 entry.unavailable = true;
-                DUCT_LOG_WARN(kLogCategory, "Thumbnail preview unavailable: %s: %s",
-                              work->id.c_str(), FormatError(loaded.GetError()).c_str());
+                log::WriteErrorAt(log::Level::Warn, kLogCategory, __FILE__, __LINE__,
+                                  Error{loaded.GetError()}.WithContext(
+                                      "Thumbnail preview unavailable for " + work->id));
             }
         }
     }
@@ -573,9 +576,12 @@ auto AssetThumbnails::BuildFrameGraph(frame_graph::Builder& builder,
         } else if (report && report->completeness == render::OutputCompleteness::Failed) {
             impl_->entries.at(current.id).unavailable = true;
             current.finished = true;
-            DUCT_LOG_WARN(kLogCategory, "Thumbnail preview failed: %s: %s", current.id.c_str(),
-                          report->failure ? FormatError(*report->failure).c_str()
-                                          : "unknown failure");
+            if (report->failure)
+                log::WriteErrorAt(log::Level::Warn, kLogCategory, __FILE__, __LINE__,
+                                  Error{*report->failure}.WithContext(
+                                      "Thumbnail preview failed for " + current.id));
+            else
+                DUCT_LOG_WARN(kLogCategory, "Thumbnail preview failed: %s", current.id.c_str());
         } else if (++current.incompleteFrames >= kIncompletePreviewFrameLimit) {
             impl_->entries.at(current.id).unavailable = true;
             current.finished = true;

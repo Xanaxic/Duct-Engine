@@ -141,9 +141,9 @@ auto Buffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& 
                            desc.debugName);
     }
 
-    DUCT_LOG_DEBUG(log::Category{"Vulkan"}, "Buffer created: size=%llu, mappable=%d, name=%s",
-                   static_cast<unsigned long long>(desc.size), allocation.IsMappable() ? 1 : 0,
-                   desc.debugName ? desc.debugName : "(unnamed)");
+    DUCT_LOG_VERBOSE(log::Category{"Vulkan"}, "Buffer created: size=%llu, mappable=%d, name=%s",
+                     static_cast<unsigned long long>(desc.size), allocation.IsMappable() ? 1 : 0,
+                     desc.debugName ? desc.debugName : "(unnamed)");
 
     return Result<Buffer>::Ok(Buffer(device, &allocator, buffer, std::move(allocation),
                                      static_cast<VkDeviceSize>(desc.size)));
