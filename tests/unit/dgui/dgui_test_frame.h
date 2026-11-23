@@ -243,7 +243,8 @@ inline auto OpenPopupRect() -> std::optional<Rect> {
                 {window->Pos.x + window->Size.x, window->Pos.y + window->Size.y}};
 }
 
-inline auto FindWindowIconRect(const char* windowName, UvRect uv) -> std::optional<Rect> {
+inline auto FindWindowIconRect(const char* windowName, UvRect uv,
+                               std::optional<Rect> bounds = std::nullopt) -> std::optional<Rect> {
     const auto* window = ImGui::FindWindowByName(windowName);
     if (window == nullptr)
         return std::nullopt;
@@ -251,8 +252,12 @@ inline auto FindWindowIconRect(const char* windowName, UvRect uv) -> std::option
     for (int index = 0; index + 3 < vertices.Size; ++index) {
         const auto& first = vertices[index];
         const auto& last = vertices[index + 2];
-        if (first.uv.x == uv.u0 && first.uv.y == uv.v0 && last.uv.x == uv.u1 && last.uv.y == uv.v1)
-            return Rect{{first.pos.x, first.pos.y}, {last.pos.x, last.pos.y}};
+        if (first.uv.x != uv.u0 || first.uv.y != uv.v0 || last.uv.x != uv.u1 || last.uv.y != uv.v1)
+            continue;
+        const Rect icon{{first.pos.x, first.pos.y}, {last.pos.x, last.pos.y}};
+        if (!bounds || (icon.min.x >= bounds->min.x && icon.min.y >= bounds->min.y &&
+                        icon.max.x <= bounds->max.x && icon.max.y <= bounds->max.y))
+            return icon;
     }
     return std::nullopt;
 }

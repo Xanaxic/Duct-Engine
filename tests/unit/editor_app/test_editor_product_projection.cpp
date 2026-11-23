@@ -4868,7 +4868,10 @@ TEST_F(EditorCommandMenusTest, ReflectionProbeIsReachableThroughCreateEnvironmen
             }
         }
         ASSERT_TRUE(found);
-        HoverProductTarget(HierarchyTarget(probe));
+        const auto rowTarget = HierarchyTarget(probe);
+        HoverProductTarget(rowTarget);
+        RunProductFrame(rowTarget);
+        ASSERT_TRUE(observedTarget.has_value()) << rowTarget;
         const auto* native = ImGui::GetCurrentContext()->HoveredWindow;
         ASSERT_NE(native, nullptr);
         const auto icon = fixture.icons
@@ -4876,7 +4879,7 @@ TEST_F(EditorCommandMenusTest, ReflectionProbeIsReachableThroughCreateEnvironmen
                                              : ui_theme::EditorIconRole::EditorReflectionProbe)
                               .Unwrap();
         const auto drawn = dgui::test::FindWindowIconRect(
-            native->Name, {icon.uv.u0, icon.uv.v0, icon.uv.u1, icon.uv.v1});
+            native->Name, {icon.uv.u0, icon.uv.v0, icon.uv.u1, icon.uv.v1}, *observedTarget);
         ASSERT_TRUE(drawn.has_value()) << "Hierarchy must draw the component identity SVG";
         EXPECT_FLOAT_EQ(drawn->Width(), 15);
         EXPECT_FLOAT_EQ(drawn->Height(), 15);

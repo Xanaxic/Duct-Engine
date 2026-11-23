@@ -827,7 +827,19 @@ TEST_F(HierarchyRenameTest, DeletedTargetSilentlyEndsEditing) {
 
 TEST_F(HierarchyRenameTest, DocumentChangeSilentlyEndsEditing) {
     BeginEdit();
+    const auto generation = sceneEdit_.DocumentGeneration();
     ASSERT_TRUE(sceneEdit_.NotifyDocumentChanging().IsOk());
+    EXPECT_EQ(sceneEdit_.DocumentGeneration(), generation);
+    ASSERT_TRUE(Dispatch({}).IsOk());
+    ASSERT_TRUE(state_.nameEdit.has_value()) << "Opening a dialog does not replace the document";
+
+    auto replacement =
+        SceneDocument::Create(SceneDocumentSource::Unsaved("Replacement.ductscene"), world_,
+                              *serializer_, editContext_.commandStack, std::nullopt, 2, false);
+    ASSERT_TRUE(replacement.IsOk()) << FormatError(replacement.GetError());
+    sceneEdit_.SetActiveDocument(replacement.Unwrap().get());
+    document_ = std::move(replacement).Unwrap();
+    EXPECT_EQ(sceneEdit_.DocumentGeneration(), generation + 1);
     ASSERT_TRUE(Dispatch({}).IsOk());
     EXPECT_FALSE(state_.nameEdit.has_value());
     EXPECT_EQ(world_.GetName(entity_), "Original");
@@ -836,13 +848,16 @@ TEST_F(HierarchyRenameTest, DocumentChangeSilentlyEndsEditing) {
 
 TEST_F(HierarchyRenameTest, FailedCommitReportsErrorAndPreservesDraftWithoutStoppingDispatch) {
     BeginEdit();
-    sceneEdit_.SetActiveDocument(nullptr);
+    const auto generation = sceneEdit_.DocumentGeneration();
+    const editor_framework::CommandMergeKey gesture{.gestureId = 1};
+    ASSERT_TRUE(document_->CommandStack().BeginMergeGesture(gesture).IsOk());
     const auto before = log::SnapshotRecentEntries().nextSequence;
     const std::array<hierarchy::Intent, 3> commit{hierarchy::SetRenameDraftIntent{.name = "Lamp"},
                                                   hierarchy::CommitRenameIntent{},
                                                   hierarchy::SetFilterIntent{.filter = "Original"}};
     const auto renamed = Dispatch(commit);
     ASSERT_TRUE(renamed.IsOk());
+    EXPECT_EQ(sceneEdit_.DocumentGeneration(), generation);
     const auto messages = log::ReadRecentDelta(before - 1);
     const auto diagnostic = std::ranges::find_if(messages.entries, [](const auto& entry) {
         return entry.entry.category == "HierarchyRename";
@@ -856,6 +871,7 @@ TEST_F(HierarchyRenameTest, FailedCommitReportsErrorAndPreservesDraftWithoutStop
     EXPECT_TRUE(state_.nameEdit->focusRequested);
     EXPECT_EQ(world_.GetName(entity_), "Original");
     EXPECT_EQ(state_.filter, "Original");
+    ASSERT_TRUE(document_->CommandStack().CommitMergeGesture(gesture).IsOk());
     EXPECT_FALSE(editContext_.commandStack.CanUndo());
 }
 
