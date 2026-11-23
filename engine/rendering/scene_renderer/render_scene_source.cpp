@@ -316,6 +316,10 @@ auto RenderSceneSource::MainWorldId() const noexcept -> render::WorldId {
     return impl_->mainWorldId;
 }
 
+auto RenderSceneSource::HasWorld(render::WorldId id) const noexcept -> bool {
+    return impl_->worlds.contains(id);
+}
+
 auto RenderSceneSource::AttachWorld(const RenderSceneWorldDesc& desc) -> Result<render::WorldId> {
     if (!desc.world || !desc.sceneWorld || !desc.computeWorldTransforms ||
         &desc.sceneWorld->GetWorld() != desc.world) {

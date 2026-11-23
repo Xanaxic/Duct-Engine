@@ -177,13 +177,18 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         std::optional<rhi::GpuRetirementToken> lastSubmission;
         std::optional<render::OutputContent> content;
     };
+    struct LocalShadowPlaneSlot {
+        rhi::BufferHandle buffer{};
+        std::vector<rhi::BindGroupHandle> groups;
+        std::optional<rhi::GpuRetirementToken> lastUse;
+    };
     struct LocalShadowWorldFrame {
         LocalShadowPlan plan;
         std::shared_ptr<render::ReflectionShadowCapture> capture;
         frame_graph::ResourceHandle atlas = frame_graph::kInvalidResourceHandle;
         ViewState* casterView = nullptr;
-        rhi::BufferHandle planeBuffer{};
-        std::vector<rhi::BindGroupHandle> planes;
+        LocalShadowPlaneSlot* planeSlot = nullptr;
+        std::array<rhi::BindGroupHandle, kMaxLocalShadowLights> planes{};
     };
     struct LocalShadowHistory {
         std::vector<LocalShadowGrant> grants;
@@ -194,8 +199,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     [[nodiscard]] auto AppendLocalShadowAtlas(frame_graph::Graph& graph, render::WorldId id,
                                               const std::shared_ptr<LocalShadowWorldFrame>& world)
         -> Result<void>;
-    [[nodiscard]] auto PrepareLocalShadowPlanes() -> Result<void>;
-    [[nodiscard]] auto RetireLocalShadowPlanes(rhi::GpuRetirementToken token) -> Result<void>;
+    [[nodiscard]] auto PrepareLocalShadowPlanes(rhi::FrameResourceContext frame) -> Result<void>;
+    [[nodiscard]] auto RetireLocalShadowPlaneSlot(LocalShadowPlaneSlot& slot) -> Result<void>;
+    [[nodiscard]] auto RetireDetachedShadowPlanes() -> Result<void>;
     void CommitLocalShadowHistory();
 
     [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context, ViewState& view,
@@ -230,6 +236,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unordered_map<std::string, std::shared_ptr<ViewState>> views_;
     std::vector<ViewState*> activeViews_;
     std::map<render::WorldId, std::shared_ptr<LocalShadowWorldFrame>> localShadowWorlds_;
+    rhi::BindGroupLayoutHandle clipPlaneLayout_{};
+    std::map<render::WorldId, std::vector<LocalShadowPlaneSlot>> localShadowPlaneSlots_;
     struct CaptureShadowPlan {
         std::weak_ptr<render::ReflectionShadowCapture> capture;
         std::size_t probeIndex;

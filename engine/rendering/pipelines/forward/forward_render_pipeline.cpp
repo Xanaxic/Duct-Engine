@@ -24,6 +24,7 @@
 #include "engine/scene/components/environment.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <memory>
 #include <span>
@@ -459,16 +460,10 @@ void PipelineInstance::DestroyOwners() noexcept {
     irradianceProbePreviews_.reset();
     sky_.reset();
     if (device_.rhiDevice && !device_.rhiDevice->IsDeviceLost()) {
-        if (std::ranges::any_of(localShadowWorlds_, [](const auto& entry) {
-                return entry.second->planeBuffer.IsValid();
-            })) {
-            auto retired = device_.rhiDevice
-                               ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
-                                                               "local_shadow_shutdown")
-                               .AndThen([&](auto token) { return RetireLocalShadowPlanes(token); });
-            if (retired.IsErr())
-                Fatal("ForwardRenderPipeline", retired.GetError().Message());
-        }
+        for (auto& entry : localShadowPlaneSlots_)
+            for (auto& slot : entry.second)
+                if (auto retired = RetireLocalShadowPlaneSlot(slot); retired.IsErr())
+                    Fatal("ForwardRenderPipeline", retired.GetError());
         if (gtao_.IsPrepared()) {
             auto retired =
                 device_.rhiDevice
@@ -503,6 +498,10 @@ void PipelineInstance::DestroyOwners() noexcept {
         geometry.reset();
     geometry_.reset();
     localGeometry_.reset();
+    if (clipPlaneLayout_.IsValid()) {
+        device_.rhiDevice->DestroyBindGroupLayout(clipPlaneLayout_);
+        clipPlaneLayout_.Reset();
+    }
     localShaderLibrary_.reset();
     environment_.reset();
     materialBindings_.reset();
@@ -513,10 +512,12 @@ void PipelineInstance::DestroyOwners() noexcept {
     views_.clear();
     activeViews_.clear();
     localShadowWorlds_.clear();
+    localShadowPlaneSlots_.clear();
     localShadowHistory_.clear();
 }
 
 auto PipelineInstance::BeginFrame(const render::FrameBeginContext& context) -> Result<void> {
+    DUCT_TRY(RetireDetachedShadowPlanes(), "Retiring detached world shadow planes");
     auto begin = frameState_.BeginFrame();
     if (begin.IsOk()) {
         frameDiagnostics_.lightingPreviewUploadFailed = false;
@@ -1021,8 +1022,18 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             DUCT_TRY(view.geometry->EnsureShadowDepth());
             if (std::ranges::any_of(local->plan.grants, [](const LocalShadowGrant& grant) {
                     return grant.key.kind == scene_renderer::LocalLightKind::Rectangle;
-                }))
-                DUCT_TRY(view.geometry->EnsureClippedShadowDepth());
+                })) {
+                if (!clipPlaneLayout_.IsValid()) {
+                    const rhi::BindGroupLayoutEntry binding{.binding = 0,
+                                                            .type = rhi::BindingType::UniformBuffer,
+                                                            .stages = rhi::ShaderStageMask::Vertex};
+                    DUCT_TRY_ASSIGN(clipPlaneLayout_,
+                                    device_.rhiDevice->CreateBindGroupLayout(
+                                        {.bindings = std::span{&binding, 1},
+                                         .debugName = "local_shadow_clip_plane"}));
+                }
+                DUCT_TRY(view.geometry->EnsureClippedShadowDepth(clipPlaneLayout_));
+            }
         }
         const bool prepareCasters = view.csmEnabled || local;
         CullShadowCasters(view.draws,
@@ -2305,9 +2316,7 @@ void PipelineInstance::ClearFramePublication() noexcept {
     }
     frameSettings_.reset();
     activeViews_.clear();
-    // Shutdown can invalidate inputs before disposing a physicalized, unsubmitted frame.
-    std::erase_if(localShadowWorlds_,
-                  [](const auto& entry) { return !entry.second->planeBuffer.IsValid(); });
+    localShadowWorlds_.clear();
     if (objectMaskPass_) {
         objectMaskPass_->ClearPublishedBindings();
     }
@@ -2361,62 +2370,107 @@ auto PipelineInstance::ClearOverlayPasses() -> Result<void> {
     return ConfigureOverlayPasses({});
 }
 
-auto PipelineInstance::PrepareLocalShadowPlanes() -> Result<void> {
+auto PipelineInstance::PrepareLocalShadowPlanes(rhi::FrameResourceContext frame) -> Result<void> {
     auto& device = *device_.rhiDevice;
     auto& gpu = *device_.gpuRuntime;
     const auto stride = AlignUniformBindingRange(device, sizeof(math::float4));
+    DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired shadow plane frame slot");
+    const auto isRectangle = [](const LocalShadowGrant& grant) {
+        return grant.key.kind == scene_renderer::LocalLightKind::Rectangle;
+    };
     for (auto& [id, world] : localShadowWorlds_) {
         if (!world->casterView)
             continue;
         const auto& grants = world->plan.grants;
-        world->planes.resize(grants.size());
-        const auto isRectangle = [](const auto& grant) {
-            return grant.key.kind == scene_renderer::LocalLightKind::Rectangle;
-        };
-        const auto rectangleCount = std::ranges::count_if(grants, isRectangle);
+        const auto rectangleCount =
+            static_cast<std::size_t>(std::ranges::count_if(grants, isRectangle));
         if (rectangleCount == 0)
             continue;
-        DUCT_TRY_ASSIGN(
-            world->planeBuffer,
-            gpu.CreateBuffer({.size = stride * static_cast<std::uint64_t>(rectangleCount),
-                              .usage = rhi::BufferUsage::Uniform,
-                              .memoryUsage = rhi::MemoryUsage::CpuToGpu,
-                              .debugName = "local_shadow_planes"}));
-        std::uint64_t offset = 0;
+        auto& slots = localShadowPlaneSlots_[id];
+        if (slots.size() < frame.framesInFlight)
+            slots.resize(frame.framesInFlight);
+        auto& slot = slots[frame.frameSlot];
+        if (slot.groups.size() < rectangleCount) {
+            // Each descriptor always addresses the same element in this slot's uniform buffer.
+            // Grow the pair together so a failed allocation leaves the previous slot usable.
+            LocalShadowPlaneSlot replacement;
+            auto grow = [&]() -> Result<void> {
+                const auto capacity = std::bit_ceil(rectangleCount);
+                DUCT_ASSERT(capacity <= kMaxLocalShadowLights, "Shadow plane capacity exceeded");
+                DUCT_TRY_ASSIGN(replacement.buffer,
+                                gpu.CreateBuffer({.size = stride * capacity,
+                                                  .usage = rhi::BufferUsage::Uniform,
+                                                  .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                                  .debugName = "local_shadow_planes"}));
+                replacement.groups.resize(capacity);
+                for (std::size_t i = 0; i < capacity; ++i) {
+                    auto& group = replacement.groups[i];
+                    DUCT_TRY_ASSIGN(group, gpu.AllocateBindGroup(
+                                               {.layout = clipPlaneLayout_,
+                                                .kind = gpu_runtime::DescriptorKind::UniformBuffer,
+                                                .debugName = "local_shadow_clip_plane"}));
+                    const rhi::BindGroupWrite write{.bindGroup = group,
+                                                    .binding = 0,
+                                                    .type = rhi::BindingType::UniformBuffer,
+                                                    .buffer = {.buffer = replacement.buffer,
+                                                               .offset = stride * i,
+                                                               .range = stride}};
+                    DUCT_TRY(gpu.UpdateBindGroup(std::span{&write, 1}));
+                }
+                return RetireLocalShadowPlaneSlot(slot);
+            }();
+            if (grow.IsErr()) {
+                auto error = std::move(grow).TakeError();
+                auto cleanup = RetireLocalShadowPlaneSlot(replacement);
+                if (cleanup.IsErr())
+                    error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+                return Result<void>::Err(std::move(error));
+            }
+            slot = std::move(replacement);
+        }
+        // Frame acquisition has retired this slot. Only the plane values change in steady state.
+        std::size_t plane = 0;
         for (std::size_t i = 0; i < grants.size(); ++i) {
             if (!isRectangle(grants[i]))
                 continue;
-            DUCT_TRY(device.WriteBuffer(world->planeBuffer, offset,
+            DUCT_TRY(device.WriteBuffer(slot.buffer, stride * plane,
                                         std::as_bytes(std::span{&grants[i].emitterPlane, 1})));
-            DUCT_TRY_ASSIGN(
-                world->planes[i],
-                gpu.AllocateBindGroup({.layout = world->casterView->geometry->ClipPlaneLayout(),
-                                       .kind = gpu_runtime::DescriptorKind::UniformBuffer,
-                                       .debugName = "local_shadow_clip_plane"}));
-            const rhi::BindGroupWrite write{
-                .bindGroup = world->planes[i],
-                .binding = 0,
-                .type = rhi::BindingType::UniformBuffer,
-                .buffer = {.buffer = world->planeBuffer, .offset = offset, .range = stride}};
-            DUCT_TRY(gpu.UpdateBindGroup(std::span{&write, 1}));
-            offset += stride;
+            world->planes[i] = slot.groups[plane++];
         }
+        world->planeSlot = &slot;
     }
     return Result<void>::Ok();
 }
 
-auto PipelineInstance::RetireLocalShadowPlanes(rhi::GpuRetirementToken token) -> Result<void> {
+auto PipelineInstance::RetireLocalShadowPlaneSlot(LocalShadowPlaneSlot& slot) -> Result<void> {
+    if (!slot.buffer.IsValid())
+        return Result<void>::Ok();
+    auto token = slot.lastUse;
+    if (!token) {
+        DUCT_TRY_ASSIGN(token, device_.rhiDevice->IssueCompletedRetirementToken(
+                                   rhi::GpuQueueClass::Graphics, "unused_local_shadow_planes"));
+    }
     auto& gpu = *device_.gpuRuntime;
-    for (auto& [id, world] : localShadowWorlds_) {
-        for (auto& group : world->planes)
-            if (group.IsValid()) {
-                DUCT_TRY(gpu.RetireBindGroup(group, token));
-                group.Reset();
-            }
-        if (world->planeBuffer.IsValid()) {
-            DUCT_TRY(gpu.RetireBuffer(world->planeBuffer, token));
-            world->planeBuffer.Reset();
+    for (auto& group : slot.groups) {
+        if (group.IsValid()) {
+            DUCT_TRY(gpu.RetireBindGroup(group, *token));
+            group.Reset();
         }
+    }
+    DUCT_TRY(gpu.RetireBuffer(slot.buffer, *token));
+    slot = {};
+    return Result<void>::Ok();
+}
+
+auto PipelineInstance::RetireDetachedShadowPlanes() -> Result<void> {
+    for (auto it = localShadowPlaneSlots_.begin(); it != localShadowPlaneSlots_.end();) {
+        if (sceneSource_->HasWorld(it->first)) {
+            ++it;
+            continue;
+        }
+        for (auto& slot : it->second)
+            DUCT_TRY(RetireLocalShadowPlaneSlot(slot));
+        it = localShadowPlaneSlots_.erase(it);
     }
     return Result<void>::Ok();
 }
@@ -2424,7 +2478,7 @@ auto PipelineInstance::RetireLocalShadowPlanes(rhi::GpuRetirementToken token) ->
 auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
                                                 rhi::FrameResourceContext frameResource)
     -> Result<void> {
-    DUCT_TRY(PrepareLocalShadowPlanes());
+    DUCT_TRY(PrepareLocalShadowPlanes(frameResource));
     for (auto* view : activeViews_) {
         if (view->preparingLocalShadows)
             continue;
@@ -2696,9 +2750,6 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
         if (transientPool_->HasQueuedResources()) {
             queuedReleaseToken_ = rollbackToken;
         }
-        auto planes = RetireLocalShadowPlanes(rollbackToken);
-        if (planes.IsErr())
-            error = std::move(error).WithRelated(std::move(planes).TakeError());
         if (abort.IsErr()) {
             error = std::move(error).WithRelated(std::move(abort).TakeError().WithContext(
                 "ForwardRenderPipeline physicalized frame deferred rollback failed"));
@@ -2721,7 +2772,9 @@ auto PipelineInstance::SubmitPhysicalizedFrame(rhi::FrameResourceContext frameRe
             "ForwardRenderPipeline SubmitPhysicalizedFrame requires a valid GPU retirement token",
             duct::ErrorSubsystem::Rendering);
     }
-    DUCT_TRY(RetireLocalShadowPlanes(token));
+    for (auto& entry : localShadowWorlds_)
+        if (auto* slot = entry.second->planeSlot)
+            slot->lastUse = token;
     if (shadowFallbacks_.depth != frame_graph::kInvalidResourceHandle)
         materialBindings_->ConfirmShadowFallbacks();
     CommitLocalShadowHistory();
@@ -2756,7 +2809,6 @@ auto PipelineInstance::AbortPhysicalizedFrame(rhi::FrameResourceContext frameRes
             "ForwardRenderPipeline AbortPhysicalizedFrame requires a valid GPU retirement token",
             duct::ErrorSubsystem::Rendering);
     }
-    DUCT_TRY(RetireLocalShadowPlanes(token));
     if (!transientPool_.has_value() || transientPool_->SlotCount() == 0) {
         return Result<void>::Ok();
     }

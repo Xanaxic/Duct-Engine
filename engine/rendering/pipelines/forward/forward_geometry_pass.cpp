@@ -521,7 +521,8 @@ auto GeometryPass::EnsureShadowDepth() -> Result<void> {
     return Result<void>::Ok();
 }
 
-auto GeometryPass::EnsureClippedShadowDepth() -> Result<void> {
+auto GeometryPass::EnsureClippedShadowDepth(rhi::BindGroupLayoutHandle clipPlaneLayout)
+    -> Result<void> {
     if (clippedShadowLayout_.IsValid())
         return Result<void>::Ok();
     const auto load = [&](const char* variant, shader::Stage stage) -> Result<rhi::ShaderHandle> {
@@ -541,15 +542,7 @@ auto GeometryPass::EnsureClippedShadowDepth() -> Result<void> {
             DUCT_TRY_ASSIGN(clippedShadowFragments_[i], load(variants[i], shader::Stage::Fragment));
         }
     }
-    const rhi::BindGroupLayoutEntry binding{.binding = 0,
-                                            .type = rhi::BindingType::UniformBuffer,
-                                            .stages = rhi::ShaderStageMask::Vertex};
-    if (!clipPlaneLayout_.IsValid()) {
-        DUCT_TRY_ASSIGN(clipPlaneLayout_,
-                        device_->CreateBindGroupLayout({.bindings = std::span{&binding, 1},
-                                                        .debugName = "local_shadow_clip_plane"}));
-    }
-    const std::array layouts{clipPlaneLayout_, baseLayouts_[1]};
+    const std::array layouts{clipPlaneLayout, baseLayouts_[1]};
     const rhi::PushConstantRange push{
         .stages = rhi::ShaderStageMask::Vertex, .offset = 0, .size = 128};
     DUCT_TRY_ASSIGN(clippedShadowLayout_,
@@ -604,22 +597,12 @@ void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBo
     }
     draws.localShadowFaceCasters.clear();
     draws.clippedShadowCasters.clear();
-    std::vector<math::Frustum> localFrustums;
-    std::vector<const math::float4*> clipPlanes;
+    std::array<math::Frustum, kMaxLocalShadowFaces> localFrustums;
     if (local) {
         draws.localShadowFaceCasters.resize(local->faces.size());
-        localFrustums.reserve(local->faces.size());
-        clipPlanes.reserve(local->faces.size());
-        for (const auto& grant : local->grants) {
-            const auto* plane = grant.key.kind == scene_renderer::LocalLightKind::Rectangle
-                                    ? &grant.emitterPlane
-                                    : nullptr;
-            for (std::uint32_t i = 0; i < grant.faceCount; ++i) {
-                localFrustums.push_back(math::BuildFrustumFromViewProjection(
-                    local->faces[grant.firstFace + i].logicalWorldToClip));
-                clipPlanes.push_back(plane);
-            }
-        }
+        for (std::size_t i = 0; i < local->faces.size(); ++i)
+            localFrustums[i] =
+                math::BuildFrustumFromViewProjection(local->faces[i].logicalWorldToClip);
     }
     for (std::size_t caster = 0; caster < worldBounds.size(); ++caster) {
         const auto preparedIndex = draws.visibleShadowCasterIndices.size();
@@ -635,13 +618,19 @@ void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBo
             visible = true;
         }
         bool clipped = false;
-        for (std::size_t face = 0; face < localFrustums.size(); ++face) {
-            if (!LocalShadowCasterIntersects(localFrustums[face], worldBounds[caster],
-                                             clipPlanes[face]))
-                continue;
-            draws.localShadowFaceCasters[face].push_back(preparedIndex);
-            clipped |= clipPlanes[face] != nullptr;
-            visible = true;
+        if (local) {
+            for (const auto& grant : local->grants) {
+                if (!LocalShadowLightIntersects(grant, worldBounds[caster]))
+                    continue;
+                for (auto face = grant.firstFace; face < grant.firstFace + grant.faceCount;
+                     ++face) {
+                    if (!LocalShadowCasterIntersects(localFrustums[face], worldBounds[caster]))
+                        continue;
+                    draws.localShadowFaceCasters[face].push_back(preparedIndex);
+                    clipped |= grant.key.kind == scene_renderer::LocalLightKind::Rectangle;
+                    visible = true;
+                }
+            }
         }
         if (visible) {
             draws.visibleShadowCasterIndices.push_back(caster);
@@ -660,20 +649,49 @@ auto GeometryPass::RecordShadowFace(rhi::CommandList& commandList, const Geometr
                                     const math::float4x4& shadowMatrix,
                                     std::span<const std::size_t> casters,
                                     rhi::BindGroupHandle clipPlane) -> Result<void> {
+    if (casters.empty())
+        return Result<void>::Ok();
     std::array<math::float4x4, 2> constants{math::float4x4::Identity(), shadowMatrix};
-    const auto layout = clipPlane.IsValid() ? clippedShadowLayout_ : shadowDepthLayout_;
+    const bool clipped = clipPlane.IsValid();
+    const auto layout = clipped ? clippedShadowLayout_ : shadowDepthLayout_;
+    const auto pipelineFor = [clipped](const DrawCommand& draw) {
+        return clipped ? draw.clippedShadowPipeline : draw.pipeline;
+    };
+    // Every PSO in this face shares one layout. D3D12 still invalidates IA bindings on a PSO
+    // change.
+    const bool resetsInputAssembly = device_->GetBackend() == rhi::Backend::D3D12;
+    auto lastPipeline = pipelineFor(draws.shadowCasters[casters.front()]);
+    DUCT_TRY(commandList.SetPipeline(lastPipeline));
+    if (clipped)
+        DUCT_TRY(commandList.SetBindGroup(0, layout, clipPlane));
+
+    rhi::BindGroupHandle lastMaterial;
+    rhi::BufferHandle lastVertexBuffer, lastIndexBuffer;
     for (const auto index : casters) {
         const auto& draw = draws.shadowCasters[index];
+        if (const auto pipeline = pipelineFor(draw); pipeline != lastPipeline) {
+            DUCT_TRY(commandList.SetPipeline(pipeline));
+            lastPipeline = pipeline;
+            if (resetsInputAssembly) {
+                lastVertexBuffer.Reset();
+                lastIndexBuffer.Reset();
+            }
+        }
+        if (draw.materialBindGroup.IsValid() && draw.materialBindGroup != lastMaterial) {
+            DUCT_TRY(commandList.SetBindGroup(1, layout, draw.materialBindGroup));
+            lastMaterial = draw.materialBindGroup;
+        }
         constants[0] = draw.model;
-        DUCT_TRY(commandList.SetPipeline(clipPlane.IsValid() ? draw.clippedShadowPipeline
-                                                             : draw.pipeline));
-        if (clipPlane.IsValid())
-            DUCT_TRY(commandList.SetBindGroup(0, layout, clipPlane));
-        DUCT_TRY(commandList.SetBindGroup(1, layout, draw.materialBindGroup));
         DUCT_TRY(commandList.PushConstants(layout, rhi::ShaderStageMask::Vertex, 0,
                                            std::as_bytes(std::span{constants})));
-        DUCT_TRY(commandList.SetVertexBuffer(draw.vertexBuffer));
-        DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
+        if (draw.vertexBuffer != lastVertexBuffer) {
+            DUCT_TRY(commandList.SetVertexBuffer(draw.vertexBuffer));
+            lastVertexBuffer = draw.vertexBuffer;
+        }
+        if (draw.indexBuffer != lastIndexBuffer) {
+            DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
+            lastIndexBuffer = draw.indexBuffer;
+        }
         DUCT_TRY(commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex, draw.vertexOffset));
     }
     return Result<void>::Ok();
@@ -754,7 +772,6 @@ void GeometryPass::Destroy() noexcept {
     for (auto pipeline : clippedShadowPipelines_)
         device_->DestroyGraphicsPipeline(pipeline);
     device_->DestroyPipelineLayout(clippedShadowLayout_);
-    device_->DestroyBindGroupLayout(clipPlaneLayout_);
     for (auto fragment : clippedShadowFragments_)
         device_->DestroyShaderModule(fragment);
     for (auto vertex : clippedShadowVertices_)
@@ -890,7 +907,9 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .vertexOffset = 0,
             .model = item.worldFromLocal,
             .lightmapUvScaleBias = item.lightmapUvScaleBias.value_or(math::float4{}),
-            .materialBindGroup = material->bindGroup,
+            .materialBindGroup = caster && material->alphaMode != resource::MaterialAlphaMode::Mask
+                                     ? rhi::BindGroupHandle{}
+                                     : material->bindGroup,
             .pipeline = pipeline,
             .depthNormalPipeline = depthNormalPipeline,
             .clippedShadowPipeline = clippedShadowPipeline,

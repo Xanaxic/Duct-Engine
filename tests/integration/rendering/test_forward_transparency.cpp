@@ -2882,6 +2882,101 @@ class ForwardLocalShadowDepth : public ForwardIndirectLighting {
     std::uint64_t meshSerial_ = 0;
 };
 
+TEST_F(ForwardLocalShadowDepth, MixedLightsReuseRectanglePlaneResourcesAcrossFrameSlots) {
+    using namespace duct;
+    const auto prepared = BeginScene();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    const auto lamp = scene_->scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene_->world
+                    .AddComponent<scene::PointLight>(
+                        lamp, scene::PointLight{.intensity = 1, .range = 4, .castsShadow = true})
+                    .IsOk());
+    ASSERT_TRUE(scene_->world
+                    .AddComponent<scene::SpotLight>(
+                        lamp, scene::SpotLight{.intensity = 1, .range = 4, .castsShadow = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        scene_->world
+            .AddComponent<scene::RectangleLight>(
+                lamp, scene::RectangleLight{.luminance = 1, .range = 4, .castsShadow = true})
+            .IsOk());
+    const auto caster = Quad(1, {0, 0, -1}, .25F).Unwrap();
+    ASSERT_TRUE(Quad(1, {0, 0, 1}, .25F).IsOk());
+    const auto mesh = *scene_->world.TryGetComponent<scene::MeshRenderer>(caster);
+    for (int i = 0; i < 47; ++i) {
+        const auto entity = scene_->scene.CreateEntity().Unwrap();
+        ASSERT_TRUE(scene_->scene.SetTransform(entity, {.position = {0, 0, -1}}).IsOk());
+        ASSERT_TRUE(scene_->world.AddComponent<scene::MeshRenderer>(entity, mesh).IsOk());
+    }
+
+    auto& context = setup_->context;
+    auto& device = *context.device;
+    auto& gpu = *context.gpuRuntime;
+    const auto camera = MakeExternalCameraView().Unwrap();
+    std::uint32_t framesInFlight = 0;
+    const auto draw = [&](render_runtime::ViewWorld world = {}) {
+        const auto frame =
+            RenderAndReadViewport(*context.platform, device, context.primaryPresentationTarget,
+                                  *scene_->runtime, *scene_->lifecycle, camera, {},
+                                  {{.outputId = {"forward_transparency.viewport"},
+                                    .world = world,
+                                    .camera = render_runtime::ViewExternalCamera{camera},
+                                    .extent = {96, 96}}},
+                                  nullptr, {}, nullptr, [&] {
+                                      const auto acquired = device.GetFrameResourceContext();
+                                      ASSERT_TRUE(acquired.IsOk())
+                                          << FormatError(acquired.GetError());
+                                      framesInFlight = acquired.Unwrap().framesInFlight;
+                                  });
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        gpu.CollectRetired();
+    };
+    const auto planeResources = [&] {
+        const auto report = gpu.CaptureLeakReport();
+        const auto collect = [](const auto& records, std::string_view name) {
+            std::set<std::pair<std::uint32_t, std::uint32_t>> identities;
+            for (const auto& record : records)
+                if (record.debugName == name)
+                    identities.emplace(record.handleIndex, record.handleGeneration);
+            return identities;
+        };
+        return std::pair{collect(report.poolAllocations, "local_shadow_planes"),
+                         collect(report.descriptorAllocations, "local_shadow_clip_plane")};
+    };
+    ASSERT_NO_FATAL_FAILURE(draw());
+    ASSERT_GT(framesInFlight, 0U);
+    for (std::uint32_t i = 1; i < framesInFlight; ++i)
+        ASSERT_NO_FATAL_FAILURE(draw());
+    const auto warm = planeResources();
+    EXPECT_EQ(warm.first.size(), framesInFlight);
+    EXPECT_EQ(warm.second.size(), framesInFlight);
+    for (std::uint32_t i = 0; i < 3 * framesInFlight; ++i) {
+        SCOPED_TRACE(i);
+        ASSERT_NO_FATAL_FAILURE(draw());
+        EXPECT_EQ(planeResources(), warm);
+    }
+    ASSERT_TRUE(scene_->scene.InitializeSnapshotCodecs().IsOk());
+    auto frozen =
+        editor::FrozenLightingScene::Freeze(scene_->scene, scene_->assets, scene_->resources);
+    ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+    const auto attached = scene_->runtime->AttachWorld(frozen.Unwrap()->RenderWorld());
+    ASSERT_TRUE(attached.IsOk()) << FormatError(attached.GetError());
+    ASSERT_NO_FATAL_FAILURE(draw(render_runtime::ViewAttachedWorld{attached.Unwrap()}));
+    const auto twoWorlds = planeResources();
+    EXPECT_EQ(twoWorlds.first.size(), warm.first.size() + 1);
+    EXPECT_EQ(twoWorlds.second.size(), warm.second.size() + 1);
+    ASSERT_TRUE(scene_->runtime->DetachWorld(attached.Unwrap()).IsOk());
+    ASSERT_NO_FATAL_FAILURE(draw());
+    EXPECT_EQ(planeResources(), warm);
+
+    const auto stopped = scene_->Shutdown();
+    ASSERT_TRUE(stopped.IsOk()) << FormatError(stopped.GetError());
+    gpu.CollectRetired();
+    const auto retired = planeResources();
+    EXPECT_TRUE(retired.first.empty());
+    EXPECT_TRUE(retired.second.empty());
+}
+
 TEST_F(ForwardLocalShadowDepth, PointAndSpotProduceRawDepthWithOneWorldPass) {
     using namespace duct;
     const auto prepared = BeginScene();

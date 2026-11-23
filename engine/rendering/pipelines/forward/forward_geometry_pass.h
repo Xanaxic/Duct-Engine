@@ -121,10 +121,8 @@ class GeometryPass final {
     }
     [[nodiscard]] auto EnsureShadows(rhi::BindGroupLayoutHandle shadowLayout) -> Result<void>;
     [[nodiscard]] auto EnsureShadowDepth() -> Result<void>;
-    [[nodiscard]] auto EnsureClippedShadowDepth() -> Result<void>;
-    [[nodiscard]] auto ClipPlaneLayout() const noexcept -> rhi::BindGroupLayoutHandle {
-        return clipPlaneLayout_;
-    }
+    [[nodiscard]] auto EnsureClippedShadowDepth(rhi::BindGroupLayoutHandle clipPlaneLayout)
+        -> Result<void>;
     [[nodiscard]] auto HasShadowPipelines() const noexcept -> bool {
         return shadowedLayout_.IsValid();
     }
@@ -214,7 +212,6 @@ class GeometryPass final {
     rhi::ShaderHandle shadowDepthMaskShader_{};
     std::array<rhi::ShaderHandle, 2> clippedShadowVertices_{};
     std::array<rhi::ShaderHandle, 2> clippedShadowFragments_{};
-    rhi::BindGroupLayoutHandle clipPlaneLayout_{};
     rhi::PipelineHandle clippedShadowLayout_{};
     std::array<rhi::PipelineHandle, 8> clippedShadowPipelines_{};
     rhi::PipelineHandle shadowedLayout_{};

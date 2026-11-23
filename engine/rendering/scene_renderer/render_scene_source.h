@@ -98,6 +98,7 @@ class RenderSceneSource {
     auto operator=(const RenderSceneSource&) -> RenderSceneSource& = delete;
 
     [[nodiscard]] auto MainWorldId() const noexcept -> render::WorldId;
+    [[nodiscard]] auto HasWorld(render::WorldId id) const noexcept -> bool;
     [[nodiscard]] auto AttachWorld(const RenderSceneWorldDesc& desc) -> Result<render::WorldId>;
     [[nodiscard]] auto DetachWorld(render::WorldId id) -> Result<void>;
     auto Capture(const std::vector<RenderSceneCaptureRequest>& requests) -> Result<void>;

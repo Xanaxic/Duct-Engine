@@ -255,6 +255,13 @@ auto PlanLocalShadows(std::span<const RenderLocalLight> lights,
             DUCT_TRY_ASSIGN(auto record, MakeFace(light, candidate, face, tiles[face]));
             result.faces.push_back(record);
         }
+        // The far corners of the expanded shadow frusta reach beyond the shading sphere.
+        // Enclose them so the coarse test cannot change a face's conservative caster coverage.
+        const auto projection = result.faces.back().projection;
+        const float reach =
+            projection.y * std::sqrt(1.0F + 2.0F * projection.z * projection.z) * 1.00001F;
+        result.grants.back().casterSphere = {light.position.x, light.position.y, light.position.z,
+                                             reach};
         result.stats.downgraded += tier != candidate.tier;
     }
     result.stats.granted = static_cast<std::uint32_t>(result.grants.size());
@@ -283,20 +290,33 @@ auto BuildLocalShadowMetadata(const LocalShadowPlan& plan, const LightClusterInp
     return result;
 }
 
-auto LocalShadowCasterIntersects(const math::Frustum& frustum, const math::AABB& bounds,
-                                 const math::float4* emitterPlane) noexcept -> bool {
-    const auto support = [&](math::float3 n) {
-        return math::float3{n.x >= 0 ? bounds.max.x : bounds.min.x,
-                            n.y >= 0 ? bounds.max.y : bounds.min.y,
-                            n.z >= 0 ? bounds.max.z : bounds.min.z};
-    };
-    if (emitterPlane) {
-        const math::float3 n{emitterPlane->x, emitterPlane->y, emitterPlane->z};
-        if (math::Dot(support(n), n) + emitterPlane->w <= 0.0F)
+namespace {
+auto BoundsSupport(const math::AABB& bounds, math::float3 n) noexcept -> math::float3 {
+    return {n.x >= 0 ? bounds.max.x : bounds.min.x, n.y >= 0 ? bounds.max.y : bounds.min.y,
+            n.z >= 0 ? bounds.max.z : bounds.min.z};
+}
+} // namespace
+
+auto LocalShadowLightIntersects(const LocalShadowGrant& grant, const math::AABB& bounds) noexcept
+    -> bool {
+    if (grant.key.kind == LocalLightKind::Rectangle) {
+        const auto plane = grant.emitterPlane;
+        const math::float3 n{plane.x, plane.y, plane.z};
+        if (math::Dot(BoundsSupport(bounds, n), n) + plane.w <= 0.0F)
             return false;
     }
+    const auto sphere = grant.casterSphere;
+    const math::float3 center{sphere.x, sphere.y, sphere.z};
+    const math::float3 closest{std::clamp(center.x, bounds.min.x, bounds.max.x),
+                               std::clamp(center.y, bounds.min.y, bounds.max.y),
+                               std::clamp(center.z, bounds.min.z, bounds.max.z)};
+    return math::LengthSquared(center - closest) <= sphere.w * sphere.w;
+}
+
+auto LocalShadowCasterIntersects(const math::Frustum& frustum, const math::AABB& bounds) noexcept
+    -> bool {
     return std::ranges::none_of(frustum.planes, [&](const auto& plane) {
-        return SignedDistance(plane, support(plane.normal)) < 0.0F;
+        return SignedDistance(plane, BoundsSupport(bounds, plane.normal)) < 0.0F;
     });
 }
 } // namespace duct::render_pipeline_forward

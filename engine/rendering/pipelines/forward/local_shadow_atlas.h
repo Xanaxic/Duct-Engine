@@ -83,6 +83,7 @@ struct LocalShadowGrant {
     std::uint32_t tileSize = 0;
     math::float4 settings{};
     math::float4 emitterPlane{};
+    math::float4 casterSphere{};
 };
 
 enum class LocalShadowRejection : std::uint8_t { LightBudget, FaceBudget, AtlasFull };
@@ -118,7 +119,8 @@ struct LocalShadowPlan {
     -> LocalShadowMetadata;
 
 [[nodiscard]] auto LocalShadowCasterIntersects(const math::Frustum& frustum,
-                                               const math::AABB& bounds,
-                                               const math::float4* emitterPlane) noexcept -> bool;
+                                               const math::AABB& bounds) noexcept -> bool;
+[[nodiscard]] auto LocalShadowLightIntersects(const LocalShadowGrant& grant,
+                                              const math::AABB& bounds) noexcept -> bool;
 
 } // namespace duct::render_pipeline_forward
