@@ -247,6 +247,12 @@ this-graph SceneColor to that consumer with the frame owner's completed pre-batc
 After every submit/abort, FinishFrame receives the actual GPU token or nullopt. Unsubmitted faces
 are removed after the RHI batch abort; submitted faces retain their frozen world until retirement.
 Poll advances completion only from retired submissions; capture owns no readback tickets or CPU pixels.
+When a reflection probe has local shadow grants, its six frusta share one plan and one 4096² D32
+atlas. Preparation clears once, then loads the atlas between batches of at most four nonempty
+shadow faces. A measured batch above 4 ms reduces subsequent batches to one face. After preparation,
+the six capture faces read the atlas without writing it. A later probe can reuse it only after the
+preceding cube retires. Cancellation retains the frozen world and atlas through the last submitted
+token. Irradiance capture never enters this path.
 NextViews is the sole capture request API and supports a fixed per-frame view budget (reflection
 defaults to one). The product consumer copies each source into an owned three-slot batch pool
 before its graph expires. Each slot owns capture scratch and a fixed statistics buffer and is

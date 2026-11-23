@@ -17,6 +17,7 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
+#include "engine/rendering/rhi/rhi_timestamp.h"
 #include "engine/rendering/scene_renderer/render_item.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 #include "engine/rendering/shader_system/shader_types.h"
@@ -652,9 +653,58 @@ auto PipelineInstance::PlanFrameLocalShadows(std::span<const PreparedViewLightin
         std::vector<LocalShadowView> views;
     };
     std::map<render::WorldId, WorldViews> worlds;
+    DUCT_ASSERT(localShadowWorlds_.empty(), "Retire previous local shadow resources first");
+    std::erase_if(captureShadowPlans_,
+                  [](const auto& entry) { return entry.second.capture.expired(); });
     for (std::size_t i = 0; i < prepared.size(); ++i) {
         const auto& frame = *prepared[i].frame;
         const auto& settings = frameSettings_->views[i];
+        const bool reflectionOnly =
+            settings.captureReflectionRadiance && !settings.captureIrradiance;
+        if (const auto& capture = settings.reflectionShadows; reflectionOnly && capture) {
+            const auto id = frame.view.worldId;
+            if (localShadowWorlds_.contains(id))
+                continue;
+            auto saved = captureShadowPlans_.find(id);
+            if (saved == captureShadowPlans_.end() || saved->second.capture.lock() != capture ||
+                saved->second.probeIndex != capture->probeIndex ||
+                saved->second.inputRevision != capture->inputRevision) {
+                std::array<LocalShadowView, 6> views;
+                for (std::size_t face = 0; face < views.size(); ++face) {
+                    views[face] = {
+                        .camera = {.hasActiveCamera = true,
+                                   .projectionMatrix = capture->projection,
+                                   .viewProjectionMatrix = capture->viewProjections[face],
+                                   .cameraPosition = capture->position},
+                        .extent = capture->extent};
+                }
+                const auto& lights = frame.scene.lighting.localLights;
+                DUCT_TRY_ASSIGN(
+                    auto plan,
+                    PlanLocalShadows(lights ? std::span{*lights}
+                                            : std::span<const scene_renderer::RenderLocalLight>{},
+                                     views, {}));
+                if (capture->strictBudget && !plan.rejected.empty()) {
+                    frameDiagnostics_.reflectionShadowBudgetExceeded = true;
+                    return Result<void>::Err(
+                        ErrorCode::PoolExhausted,
+                        "Reflection probe " + std::to_string(capture->probeIndex + 1) +
+                            " exceeds the local shadow atlas budget (" +
+                            std::to_string(plan.rejected.size()) + " lights rejected)",
+                        ErrorSubsystem::Rendering);
+                }
+                saved = captureShadowPlans_
+                            .insert_or_assign(id, CaptureShadowPlan{capture, capture->probeIndex,
+                                                                    capture->inputRevision,
+                                                                    std::move(plan)})
+                            .first;
+            }
+            auto shadowFrame = std::make_shared<LocalShadowWorldFrame>();
+            shadowFrame->capture = capture;
+            shadowFrame->plan = saved->second.plan;
+            localShadowWorlds_.emplace(id, std::move(shadowFrame));
+            continue;
+        }
         if (settings.captureIrradiance || settings.captureReflectionRadiance ||
             !frame.scene.lighting.hasLocalShadowLights)
             continue;
@@ -664,7 +714,6 @@ auto PipelineInstance::PlanFrameLocalShadows(std::span<const PreparedViewLightin
         world.views.push_back({frame.view.camera, frame.view.extent});
     }
 
-    DUCT_ASSERT(localShadowWorlds_.empty(), "Retire previous local shadow resources first");
     for (const auto& [id, world] : worlds) {
         const auto history = localShadowHistory_.find(id);
         auto frame = std::make_shared<LocalShadowWorldFrame>();
@@ -684,6 +733,8 @@ void PipelineInstance::CommitLocalShadowHistory() {
     std::erase_if(localShadowHistory_,
                   [&](const auto& entry) { return !localShadowWorlds_.contains(entry.first); });
     for (const auto& [id, world] : localShadowWorlds_) {
+        if (world->capture)
+            continue;
         auto& history = localShadowHistory_[id];
         const auto& rejected = world->plan.rejected;
         const auto byKey = [](const auto& lhs, const auto& rhs) { return lhs.key == rhs.key; };
@@ -732,6 +783,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         auto& settings = frameSettings_->views[viewIndex];
         const auto& prepared = preparedViews[viewIndex];
         const auto& frame = *prepared.frame;
+        const bool reflectionOnly =
+            settings.captureReflectionRadiance && !settings.captureIrradiance;
         auto& owner = views_[settings.outputId.value];
         if (!owner) {
             owner = std::make_shared<ViewState>();
@@ -739,6 +792,11 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         auto& view = *owner;
         view.settings = settings;
+        const auto localWorld = localShadowWorlds_.find(frame.view.worldId);
+        view.preparingLocalShadows = reflectionOnly && localWorld != localShadowWorlds_.end() &&
+                                     localWorld->second->capture &&
+                                     !localWorld->second->capture->prepared &&
+                                     !localWorld->second->plan.grants.empty();
         view.settings.enableDepthNormalPrepass &=
             !settings.captureIrradiance && !settings.captureReflectionRadiance &&
             std::holds_alternative<ViewLitShading>(settings.shading);
@@ -763,8 +821,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                     : std::span<const core::SceneEntityId>{},
                 frame, *device_.resourceRegistry, *residency_, upload));
         const auto& probes = frame.view.reflectionProbes;
-        const bool localReflections =
-            probes.count > 0 && std::holds_alternative<ViewLitShading>(settings.shading);
+        const bool localReflections = !settings.captureReflectionRadiance && probes.count > 0 &&
+                                      std::holds_alternative<ViewLitShading>(settings.shading);
         view.irradianceProbePreviewCount = 0;
         view.irradianceUniforms = {};
         view.frameBindGroup.Reset();
@@ -842,7 +900,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.lightInput = {};
         view.activeLights = nullptr;
         view.lightmap = {};
-        if (shaded && !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+        if (shaded && !settings.captureIrradiance && !view.preparingLocalShadows &&
             !frame.scene.lightmapAtlas.IsNull()) {
             DUCT_TRY_ASSIGN(auto atlas, device_.resourceRegistry->Get<resource::TextureResource>(
                                             frame.scene.lightmapAtlas));
@@ -859,7 +917,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         if (shaded &&
             (settings.indirectLightingView == render::IndirectLightingView::Normal ||
              settings.indirectLightingView == render::IndirectLightingView::IndirectOff) &&
-            !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+            !settings.captureIrradiance && !view.preparingLocalShadows &&
             frame.scene.lighting.localLights) {
             DUCT_TRY_ASSIGN(view.lightInput,
                             BuildLightClusterInput(*frame.scene.lighting.localLights, view.camera,
@@ -869,10 +927,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.localShadowMetadata.reset();
         view.localShadowWorld = nullptr;
         view.localShadowsEnabled = false;
-        const auto localWorld = localShadowWorlds_.find(frame.view.worldId);
         LocalShadowWorldFrame* local = nullptr;
-        if (!settings.captureIrradiance && !settings.captureReflectionRadiance &&
-            view.camera.hasActiveCamera && localWorld != localShadowWorlds_.end() &&
+        if (!settings.captureIrradiance && view.camera.hasActiveCamera &&
+            localWorld != localShadowWorlds_.end() &&
+            static_cast<bool>(localWorld->second->capture) == reflectionOnly &&
             !localWorld->second->plan.grants.empty()) {
             auto& world = *localWorld->second;
             view.localShadowWorld = &world;
@@ -881,7 +939,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                     BuildLocalShadowMetadata(world.plan, view.lightInput));
                 view.localShadowsEnabled = view.localShadowMetadata->header[0] > 0;
             }
-            if (!world.casterView) {
+            if (!world.casterView && (!world.capture || view.preparingLocalShadows)) {
                 world.casterView = &view;
                 local = &world;
             }
@@ -907,7 +965,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.lastReflectionCandidateCount = probes.candidateCount;
         view.shadowBindGroup.Reset();
         view.csmEnabled = view.camera.hasActiveCamera && frame.scene.lighting.hasDirectionalLight &&
-                          frame.scene.lighting.castsShadow &&
+                          frame.scene.lighting.castsShadow && !view.preparingLocalShadows &&
                           std::holds_alternative<ViewLitShading>(settings.shading);
         if (view.csmEnabled) {
             DUCT_TRY_ASSIGN(view.csmEnabled,
@@ -918,7 +976,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         view.shadowsEnabled = view.csmEnabled || view.localShadowsEnabled;
         view.shadowUniforms.flags = {view.csmEnabled ? 1U : 0U, view.localShadowsEnabled ? 1U : 0U,
-                                     0U, 0U};
+                                     reflectionOnly ? 1U : 0U, 0U};
         if (view.shadowsEnabled) {
             if (!view.geometry->HasShadowPipelines()) {
                 const auto layout =
@@ -956,7 +1014,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                                   targetInfo.colorFormat));
         DUCT_TRY(view.targets.EnsurePersistentTargets());
         DUCT_TRY(postChain_.Prepare(view.targets.DisplayOutputFormat()));
-        const auto items = view.camera.hasActiveCamera
+        const auto items = view.camera.hasActiveCamera && !view.preparingLocalShadows
                                ? frame.visibility.items.GetItems()
                                : std::span<const scene_renderer::RenderItem>{};
         if (local) {
@@ -1801,21 +1859,67 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
                                               const std::shared_ptr<LocalShadowWorldFrame>& world)
     -> Result<void> {
     auto& builder = graph.GetBuilder();
-    DUCT_TRY_ASSIGN(world->atlas,
-                    builder.CreateTexture(
-                        {.width = kLocalShadowAtlasSize,
-                         .height = kLocalShadowAtlasSize,
-                         .usage = rhi::TextureUsage::DepthStencilAttachment |
-                                  rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferSrc,
-                         .format = rhi::Format::D32_SFloat,
-                         .optimizedClearValue = rhi::TextureOptimizedClearValue{.depth = 1.0F},
-                         .debugName = "local_shadow_atlas"}));
+    constexpr auto usage = rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled |
+                           rhi::TextureUsage::TransferSrc;
+    constexpr auto clear = rhi::TextureOptimizedClearValue{.depth = 1.0F};
+    frame_graph::TextureDesc desc{.width = kLocalShadowAtlasSize,
+                                  .height = kLocalShadowAtlasSize,
+                                  .usage = usage,
+                                  .format = rhi::Format::D32_SFloat,
+                                  .optimizedClearValue = clear,
+                                  .debugName = "local_shadow_atlas"};
+    const auto& capture = world->capture;
+    auto load = rhi::LoadOp::Clear;
+    std::uint32_t skip = 0, count = world->plan.stats.drawnFaces;
+    if (capture) {
+        if (!capture->atlas.IsValid()) {
+            DUCT_ASSERT(world->casterView, "Prepare the capture atlas before sampling it");
+            DUCT_TRY_ASSIGN(capture->atlas, device_.gpuRuntime->CreateTexture(
+                                                {.width = kLocalShadowAtlasSize,
+                                                 .height = kLocalShadowAtlasSize,
+                                                 .format = rhi::Format::D32_SFloat,
+                                                 .usage = usage,
+                                                 .optimizedClearValue = clear,
+                                                 .debugName = "reflection_local_shadow_atlas"}));
+            const auto& limits = device_.rhiDevice->GetFeatureProfile().limits;
+            if (limits.timestampQueries && limits.timestampValidBits &&
+                limits.timestampPeriodNs > 0) {
+                DUCT_TRY_ASSIGN(capture->timer,
+                                device_.rhiDevice->CreateTimestampQueryPool(
+                                    {.count = 2, .debugName = "reflection_local_shadow_prep"}));
+            }
+        }
+        // A capture export ends in ShaderRead. This also gives consecutive Load/Store batches
+        // an explicit read-to-depth transition, rather than relying on a same-layout barrier.
+        desc.initialState =
+            capture->atlasInitialized ? rhi::ResourceState::ShaderRead : rhi::ResourceState::Common;
+        desc.importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner;
+        desc.lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent;
+        desc.outputKind = frame_graph::FrameOutputKind::Capture;
+        desc.outputPolicy = frame_graph::FrameOutputPolicy::SameFrame;
+        desc.finalShaderReadStages = rhi::ShaderStageMask::Fragment;
+        world->atlas = builder.ImportTexture("reflection_local_shadow_atlas", capture->atlas, desc);
+        if (!world->casterView)
+            return Result<void>::Ok();
+        skip = capture->submittedFaces;
+        DUCT_ASSERT(skip <= count, "Frozen capture caster set changed during preparation");
+        count = std::min(count - skip, capture->batchLimit);
+        load = skip == 0 ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+    } else {
+        DUCT_TRY_ASSIGN(world->atlas, builder.CreateTexture(desc));
+    }
     const auto atlas = world->atlas;
+    const auto timer = capture ? capture->timer : rhi::TimestampQueryPoolHandle{};
     DUCT_TRY(builder.BeginPass(
-        "local_shadow_atlas/" + std::to_string(id.value), frame_graph::PassType::Graphics,
-        [world, atlas](frame_graph::ExecuteContext& ctx) -> Result<void> {
+        (capture ? "reflection_shadow_prep/" : "local_shadow_atlas/") + std::to_string(id.value),
+        frame_graph::PassType::Graphics,
+        [world, atlas, load, skip, count, timer](frame_graph::ExecuteContext& ctx) -> Result<void> {
             DUCT_TRY_ASSIGN(auto texture,
                             ctx.ResolveTexture(atlas, frame_graph::FrameAccessIntent::Write));
+            if (timer.IsValid()) {
+                DUCT_TRY(ctx.commandList.ResetTimestamps(timer, 0, 2));
+                DUCT_TRY(ctx.commandList.WriteTimestamp(timer, 0));
+            }
             rhi::RenderingInfo info;
             info.hasColor = false;
             info.hasDepth = true;
@@ -1825,13 +1929,14 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
             depth.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
             depth.target.texture = texture;
             depth.format = rhi::Format::D32_SFloat;
-            depth.loadOp = rhi::LoadOp::Clear;
+            depth.loadOp = load;
             depth.storeOp = rhi::StoreOp::Store;
             depth.clearDepth = 1.0F;
             depth.finalState = rhi::ResourceState::DepthWrite;
             DUCT_TRY(ctx.commandList.BeginRendering(info));
             const auto& view = *world->casterView;
             auto draw = [&]() -> Result<void> {
+                std::uint32_t nonempty = 0;
                 for (std::size_t j = 0; j < world->plan.grants.size(); ++j) {
                     const auto& grant = world->plan.grants[j];
                     for (std::uint32_t i = grant.firstFace; i < grant.firstFace + grant.faceCount;
@@ -1839,6 +1944,11 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
                         const auto& casters = view.draws.localShadowFaceCasters[i];
                         if (casters.empty())
                             continue;
+                        const auto faceIndex = nonempty++;
+                        if (faceIndex < skip)
+                            continue;
+                        if (faceIndex >= skip + count)
+                            return Result<void>::Ok();
                         const auto& face = world->plan.faces[i];
                         const auto x = face.tile[0];
                         const auto y = face.tile[1];
@@ -1856,12 +1966,21 @@ auto PipelineInstance::AppendLocalShadowAtlas(frame_graph::Graph& graph, render:
                 }
                 return Result<void>::Ok();
             }();
-            return EndRendering(ctx.commandList, std::move(draw));
+            DUCT_TRY(EndRendering(ctx.commandList, std::move(draw)));
+            if (timer.IsValid()) {
+                DUCT_TRY(ctx.commandList.WriteTimestamp(timer, 1));
+                DUCT_TRY(ctx.commandList.ResolveTimestamps(timer, 0, 2));
+            }
+            return Result<void>::Ok();
         },
         {.hasSideEffects = true,
          .owner = profiler::Owner::Scene,
          .displayName = "Local shadow atlas"}));
-    return builder.SetDepthAttachment(atlas, rhi::LoadOp::Clear, rhi::StoreOp::Store);
+    DUCT_TRY(builder.SetDepthAttachment(atlas, load, rhi::StoreOp::Store));
+    if (capture)
+        capture->recording =
+            render::ReflectionShadowCapture::Batch{count, world->plan.stats.drawnFaces};
+    return Result<void>::Ok();
 }
 
 auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> Result<void> {
@@ -1881,7 +2000,7 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
     auto build = Result<void>::Ok();
     frameDiagnostics_.objectMask = {};
     for (const auto& [id, world] : localShadowWorlds_)
-        if (world->casterView)
+        if (world->casterView || (world->capture && !world->plan.grants.empty()))
             DUCT_TRY(AppendLocalShadowAtlas(context.frameGraph, id, world));
     shadowFallbacks_ = {};
     if (std::ranges::any_of(activeViews_, [](const auto* view) {
@@ -1900,6 +2019,8 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
             build = std::move(retained);
             break;
         }
+        if (view->preparingLocalShadows)
+            continue;
         DUCT_TRY_ASSIGN(auto published,
                         sceneSource_->ReadFrame(context.snapshot.serial, view->settings.outputId));
         const auto& frame = published.get();
@@ -2178,6 +2299,7 @@ void PipelineInstance::ClearFramePublication() noexcept {
         view->draws.alphaTest.clear();
         view->draws.transparent.clear();
         view->draws.geometry.clear();
+        view->settings.reflectionShadows.reset();
         view->environment = {};
         view->content.reset();
     }
@@ -2304,6 +2426,8 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
     -> Result<void> {
     DUCT_TRY(PrepareLocalShadowPlanes());
     for (auto* view : activeViews_) {
+        if (view->preparingLocalShadows)
+            continue;
         const auto publishedSceneColor = view->targets.PublishedSceneColor();
         if (!publishedSceneColor.has_value()) {
             return Result<void>::Err(
@@ -2384,7 +2508,13 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
             rhi::TextureHandle atlas;
             rhi::BufferHandle metadata;
             if (view->localShadowsEnabled) {
-                DUCT_TRY_ASSIGN(atlas, shadowTexture(view->localShadowWorld->atlas));
+                const auto& world = *view->localShadowWorld;
+                if (world.capture) {
+                    // The graph declares synchronization; the capture owns this imported image.
+                    atlas = world.capture->atlas;
+                } else {
+                    DUCT_TRY_ASSIGN(atlas, shadowTexture(world.atlas));
+                }
                 const auto found = buffers.find(view->shadowMetadataBuffer);
                 if (found == buffers.end())
                     return Result<void>::Err(ErrorCode::InvalidState,

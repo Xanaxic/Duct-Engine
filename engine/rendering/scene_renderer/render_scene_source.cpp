@@ -467,8 +467,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         const auto* lightmaps = world.sceneWorld->GetLightmaps();
         const auto& lighting = lightingResult.Unwrap().get();
         const bool wantDirectionalCasters = lighting.hasDirectionalLight && lighting.castsShadow;
-        const bool wantLocalCasters =
-            !request.captureReflectionRadiance && lighting.hasLocalShadowLights;
+        const bool wantLocalCasters = !request.captureIrradiance && lighting.hasLocalShadowLights;
         auto extract =
             world.sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds,
                                           wantDirectionalCasters || wantLocalCasters, lightmaps);
@@ -489,7 +488,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.serial = request.serial;
         frame.scene.candidates = std::move(candidates);
         frame.scene.lighting = lighting;
-        if (request.captureReflectionRadiance) {
+        if (request.captureIrradiance) {
             frame.scene.lighting.localLights.reset();
             frame.scene.lighting.hasLocalShadowLights = false;
         }
@@ -501,7 +500,8 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                                      scene::ExposureIssueMessage(exposureIssue),
                                      ErrorSubsystem::Rendering);
         }
-        if (lightmaps && std::ranges::any_of(storage.items.GetItems(), [](const auto& item) {
+        if (!request.captureIrradiance && lightmaps &&
+            std::ranges::any_of(storage.items.GetItems(), [](const auto& item) {
                 return item.lightmapUvScaleBias.has_value();
             })) {
             frame.scene.lightmapAtlas = lightmaps->atlas;

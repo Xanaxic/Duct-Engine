@@ -1,4 +1,5 @@
 #include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/product/editor_lighting_bake_inputs.h"
 #include "editor-app/app/render/editor_thumbnail_preview.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
@@ -9387,6 +9388,73 @@ class ForwardRayLightmaps : public ForwardReflectionBake {
     std::optional<duct::tests::TempDir> fixtures;
     const AssetId white{0x73c1, 1}, black{0x73c1, 2};
 
+    struct ProbeReadback {
+        duct::render_assets::CubeRadiance hdr;
+        unsigned shadowFaces = 0;
+        unsigned clears = 0;
+        unsigned loads = 0;
+    };
+    auto ReadProbe() -> duct::Result<ProbeReadback> {
+        using namespace duct;
+        constexpr std::uint32_t size = 32;
+        ProbeReadback result;
+        auto& gpu = *setup.context.gpuRuntime;
+        CapturedHdrFaces pixels(gpu, size);
+        scene::ComputeWorldTransforms transforms(scene.world);
+        DUCT_TRY_ASSIGN(
+            auto capture,
+            render_runtime::HdrCubeCapture::Create(
+                gpu, *scene.runtime,
+                {.world = &scene.world,
+                 .sceneWorld = &scene.scene,
+                 .computeWorldTransforms = &transforms},
+                std::array{float3{0, 0, 1}}, size, {"reflection-shadow-readback"}, .05F, 20,
+                {.viewsPerFrame = 6,
+                 .gpuFace = [&](auto& graph, auto, auto, auto, auto face,
+                                auto source) { return pixels.Append(graph, face, source); },
+                 .strictLocalShadowBudget = true}));
+        rhi::TextureHandle atlas;
+        for (unsigned frame = 0; frame < 24 && !capture->IsComplete(); ++frame) {
+            DUCT_TRY_ASSIGN(auto offered, capture->NextViews());
+            const auto shadows =
+                offered.empty() ? nullptr : offered.front().request.reflectionShadows;
+            DUCT_TRY_ASSIGN(
+                [[maybe_unused]] auto rendered,
+                RenderAndReadViewport(
+                    *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+                    *scene.runtime, *scene.lifecycle, camera, {}, Views(), capture.get(), {},
+                    nullptr, {}, [&](frame_graph::Graph& graph) -> Result<void> {
+                        if (shadows && shadows->atlas.IsValid()) {
+                            if (atlas.IsValid())
+                                EXPECT_EQ(shadows->atlas, atlas);
+                            atlas = shadows->atlas;
+                        }
+                        for (const auto& pass : graph.GetBuilder().GetDeclarations()) {
+                            if (!pass.name.starts_with("reflection_shadow_prep/"))
+                                continue;
+                            EXPECT_TRUE(shadows && shadows->recording);
+                            if (shadows && shadows->recording) {
+                                result.shadowFaces += shadows->recording->faces;
+                                EXPECT_LE(shadows->recording->faces, 4U);
+                            }
+                            for (const auto& use : pass.uses) {
+                                result.clears += use.loadOp == rhi::LoadOp::Clear ? 1U : 0U;
+                                result.loads += use.loadOp == rhi::LoadOp::Load ? 1U : 0U;
+                            }
+                        }
+                        return Result<void>::Ok();
+                    }));
+            DUCT_TRY(capture->Poll());
+        }
+        if (!capture->IsComplete())
+            return Result<ProbeReadback>::Err(ErrorCode::InvalidState,
+                                              "Reflection did not retire six capture faces",
+                                              ErrorSubsystem::Rendering);
+        DUCT_TRY(capture->Shutdown());
+        DUCT_TRY_ASSIGN(result.hdr, pixels.Read());
+        return Result<ProbeReadback>::Ok(std::move(result));
+    }
+
     auto AddMesh(std::uint64_t index, MeshResource mesh, AssetId material, float3 position = {},
                  bool isStatic = true) -> duct::Result<duct::ecs::EntityHandle> {
         using namespace duct;
@@ -9493,6 +9561,264 @@ class ForwardRayLightmaps : public ForwardReflectionBake {
                 duct::math::HalfBitsToFloat(half[2]), duct::math::HalfBitsToFloat(half[3])};
     }
 };
+
+TEST_F(ForwardRayLightmaps, ProbeCapturesLocalShadowAndLightmapInLinearRadiance) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(0).IsOk());
+    constexpr AssetId polished{0x73c6, 42};
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(polished, "/ray/polished",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    ASSERT_TRUE(
+        scene.resources
+            .RegisterLoaded(
+                "/ray/polished",
+                MaterialResource{
+                    {1, 1, 1, 1}, .5F, .12F, 1, {}, {}, MaterialAlphaMode::Opaque, .5F, true})
+            .IsOk());
+    const auto receiver = AddMesh(1, Quad(.7F), polished);
+    ASSERT_TRUE(receiver.IsOk()) << FormatError(receiver.GetError());
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {.55F, 0, .5F}}).IsOk());
+    auto& light = scene.world
+                      .AddComponent<scene::PointLight>(lamp, scene::PointLight{.intensity = 3,
+                                                                               .range = 2,
+                                                                               .enabled = false,
+                                                                               .castsShadow = true})
+                      .Unwrap()
+                      .get();
+    const auto off = ReadProbe();
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    light.enabled = true;
+    const auto lit = ReadProbe();
+    ASSERT_TRUE(lit.IsOk()) << FormatError(lit.GetError());
+    EXPECT_EQ(off.Unwrap().clears, 0U);
+    EXPECT_EQ(lit.Unwrap().clears, 1U);
+    EXPECT_LE(lit.Unwrap().shadowFaces, 6U);
+    const auto& face = lit.Unwrap().hdr.faces[5];
+    const auto brightest = static_cast<std::size_t>(
+        std::max_element(face.begin(), face.end(),
+                         [](const auto& a, const auto& b) { return a.x < b.x; }) -
+        face.begin());
+    const auto energy = [&](const ProbeReadback& probe) { return probe.hdr.faces[5][brightest].x; };
+    const auto delta = energy(lit.Unwrap()) - energy(off.Unwrap());
+    ASSERT_GT(delta, .1F);
+    // The lamp ray intersects x=.54 at z=.25 while the camera ray is near x=.40.
+    // The shield must hide the lamp without replacing the measured receiver pixel.
+    const auto blocker = AddMesh(2, Quad(.065F), black, {.54F, 0, .25F}, false);
+    ASSERT_TRUE(blocker.IsOk());
+    const auto shadowed = ReadProbe();
+    ASSERT_TRUE(shadowed.IsOk()) << FormatError(shadowed.GetError());
+    const auto shadowDelta = energy(shadowed.Unwrap()) - energy(off.Unwrap());
+    std::printf("[PROBE_SHADOW] x=%zu y=%zu open=%g blocked=%g draw_faces=%u clears=%u loads=%u\n",
+                brightest % 32, brightest / 32, delta, shadowDelta, shadowed.Unwrap().shadowFaces,
+                shadowed.Unwrap().clears, shadowed.Unwrap().loads);
+    EXPECT_LE(shadowDelta, .02F * delta);
+    ASSERT_TRUE(scene.scene.DestroyEntity(blocker.Unwrap()).IsOk());
+
+    light.baked = true;
+    const auto baked = Bake();
+    ASSERT_TRUE(baked.IsOk()) << FormatError(baked.GetError());
+    auto atlas = scene.scene.ShareLightmaps();
+    ASSERT_TRUE(atlas);
+    const auto combined = ReadProbe();
+    ASSERT_TRUE(combined.IsOk()) << FormatError(combined.GetError());
+    light.enabled = false;
+    const auto bakedOnly = ReadProbe();
+    ASSERT_TRUE(bakedOnly.IsOk()) << FormatError(bakedOnly.GetError());
+    ASSERT_GT(energy(bakedOnly.Unwrap()), 0.F);
+    const float bakedError = std::abs(energy(combined.Unwrap()) - energy(bakedOnly.Unwrap())) /
+                             energy(bakedOnly.Unwrap());
+    EXPECT_LE(bakedError, .02F);
+    light.enabled = true;
+    scene.world.ForEachEntityWith<scene::EnvironmentComponent>(
+        [](auto, auto& environment) { environment.compensationEV = 8; });
+    const auto adjusted = ReadProbe();
+    ASSERT_TRUE(adjusted.IsOk()) << FormatError(adjusted.GetError());
+    EXPECT_EQ(adjusted.Unwrap().hdr.faces, combined.Unwrap().hdr.faces);
+    ASSERT_TRUE(scene.scene.SetLightmaps(nullptr).IsOk());
+    const auto restored = ReadProbe();
+    ASSERT_TRUE(restored.IsOk()) << FormatError(restored.GetError());
+    EXPECT_NEAR(energy(restored.Unwrap()), energy(lit.Unwrap()), .02F * delta);
+    std::printf("[PROBE_SHADOW] baked_overlap_relative_error=%g realtime_restored=%g\n", bakedError,
+                energy(restored.Unwrap()));
+
+    const auto image = scene.resources.Get(atlas->atlas);
+    ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+    const auto& bakedImage = image.Unwrap().get();
+    auto invalid = std::make_shared<scene::LightmapSet>(*atlas);
+    auto zeroAlpha =
+        std::vector<std::byte>(bakedImage.GetData().begin(), bakedImage.GetData().end());
+    for (std::size_t offset = 6; offset < zeroAlpha.size() / 2; offset += 8)
+        zeroAlpha[offset] = zeroAlpha[offset + 1] = std::byte{};
+    auto invalidAtlas = scene.resources.RegisterLoaded(
+        "/ray/uncovered-lightmap",
+        resource::TextureResource{bakedImage.GetWidth(), bakedImage.GetHeight(),
+                                  resource::TextureFormat::R16G16B16A16_SFloat,
+                                  std::move(zeroAlpha)});
+    ASSERT_TRUE(invalidAtlas.IsOk()) << FormatError(invalidAtlas.GetError());
+    invalid->atlas = invalidAtlas.Unwrap();
+    const auto shield = AddMesh(3, Quad(.065F), black, {.54F, 0, .25F}, false);
+    ASSERT_TRUE(shield.IsOk()) << FormatError(shield.GetError());
+    auto& mesh = *scene.world.TryGetComponent<scene::MeshRenderer>(receiver.Unwrap());
+    auto& shieldMesh = *scene.world.TryGetComponent<scene::MeshRenderer>(shield.Unwrap());
+    for (const auto mode : {"Uncovered UV1", "Static backface", "Movable"}) {
+        SCOPED_TRACE(mode);
+        const auto backface = std::string_view{mode} == "Static backface";
+        const auto movable = std::string_view{mode} == "Movable";
+        ASSERT_TRUE(
+            scene.scene
+                .SetTransform(receiver.Unwrap(),
+                              {.rotation = backface ? math::Quat{1, 0, 0, 0} : math::Quat{}})
+                .IsOk());
+        mesh.mobility = movable ? scene::MeshMobility::Movable : scene::MeshMobility::Static;
+        ASSERT_TRUE(scene.scene.SetLightmaps(backface || movable ? atlas : invalid).IsOk());
+        shieldMesh.visible = false;
+        const auto open = ReadProbe();
+        ASSERT_TRUE(open.IsOk()) << FormatError(open.GetError());
+        EXPECT_NEAR(energy(open.Unwrap()), energy(lit.Unwrap()), .02F * delta);
+        shieldMesh.visible = true;
+        const auto closed = ReadProbe();
+        ASSERT_TRUE(closed.IsOk()) << FormatError(closed.GetError());
+        EXPECT_LE(energy(closed.Unwrap()) - energy(off.Unwrap()), .02F * delta);
+        std::printf("[PROBE_SHADOW] %s open=%g blocked=%g\n", mode, energy(open.Unwrap()),
+                    energy(closed.Unwrap()));
+    }
+    ASSERT_TRUE(scene.scene.SetLightmaps(nullptr).IsOk());
+    ASSERT_TRUE(scene.resources.Unload(invalidAtlas.Unwrap()).IsOk());
+}
+
+TEST_F(ForwardRayLightmaps, ProbeAtlasBatchesLoadAndRetireAtAllCancellationBoundaries) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(0).IsOk());
+    ASSERT_TRUE(AddMesh(1, Box({-2, -2, -2}, {2, 2, 2}), black, {}, false).IsOk());
+    const auto probe = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::PointLight>(
+                        lamp, scene::PointLight{.intensity = 2, .castsShadow = true})
+                    .IsOk());
+    auto& gpu = *setup.context.gpuRuntime;
+    const auto settle = [&] {
+        for (int slot = 0; slot < 2; ++slot) {
+            const auto frame = Draw();
+            ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        }
+        gpu.CollectRetired();
+    };
+    ASSERT_NO_FATAL_FAILURE(settle());
+    const auto refs = scene.resources.GetHeldRefCountTotal();
+    std::optional<gpu_runtime::LedgerSnapshot> warmed;
+    const auto run = [&](int cancelAt) {
+        SCOPED_TRACE(cancelAt);
+        auto frozen =
+            editor::FrozenLightingScene::Freeze(scene.scene, scene.assets, scene.resources);
+        ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+        unsigned faces = 0, draws = 0, clears = 0, loads = 0;
+        std::shared_ptr<render::ReflectionShadowCapture> group;
+        const std::array probePositions{float3{0, 0, 1}, float3{0, .125F, 1}};
+        auto created = render_runtime::HdrCubeCapture::Create(
+            gpu, *scene.runtime, frozen.Unwrap()->RenderWorld(),
+            std::span{probePositions}.first(cancelAt < 0 ? 2 : 1), 16, {"retire-probe-atlas"}, .05F,
+            20,
+            {.gpuFace =
+                 [&](auto&, auto, auto, auto, auto, auto) {
+                     ++faces;
+                     return Result<void>::Ok();
+                 },
+             .strictLocalShadowBudget = true});
+        ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+        auto capture = std::move(created).Unwrap();
+        rhi::TextureHandle atlas;
+        for (unsigned frame = 0; frame < 24 && !capture->IsComplete(); ++frame) {
+            auto next = capture->NextViews();
+            ASSERT_TRUE(next.IsOk());
+            if (!next.Unwrap().empty())
+                group = next.Unwrap().front().request.reflectionShadows;
+            ASSERT_TRUE(group);
+            if (group->probeIndex == 1)
+                EXPECT_GE(capture->CompletedCubeCount(), 1U);
+            auto rendered = RenderAndReadViewport(
+                *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera, {}, Views(), capture.get(), {}, nullptr,
+                {}, [&](frame_graph::Graph& graph) -> Result<void> {
+                    if (group->atlas.IsValid()) {
+                        if (atlas.IsValid())
+                            EXPECT_EQ(atlas, group->atlas);
+                        atlas = group->atlas;
+                    }
+                    if (group->recording)
+                        draws += group->recording->faces;
+                    for (const auto& pass : graph.GetBuilder().GetDeclarations()) {
+                        if (!pass.name.starts_with("reflection_shadow_prep/"))
+                            continue;
+                        for (const auto& use : pass.uses) {
+                            clears += use.loadOp == rhi::LoadOp::Clear ? 1U : 0U;
+                            loads += use.loadOp == rhi::LoadOp::Load ? 1U : 0U;
+                        }
+                    }
+                    if (cancelAt == 0) {
+                        EXPECT_TRUE(atlas.IsValid());
+                        capture->Cancel();
+                        return Result<void>::Err(ErrorCode::OperationCancelled,
+                                                 "Cancel before atlas submission",
+                                                 ErrorSubsystem::Rendering);
+                    }
+                    return Result<void>::Ok();
+                });
+            if (cancelAt == 0) {
+                ASSERT_TRUE(rendered.IsErr());
+                EXPECT_EQ(rendered.GetError().Code(), ErrorCode::OperationCancelled);
+                EXPECT_EQ(group->submittedFaces, 0U);
+                break;
+            }
+            ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
+            if ((cancelAt == 1 && clears != 0) || (cancelAt == 2 && faces == 3)) {
+                capture->Cancel();
+                break;
+            }
+            ASSERT_TRUE(capture->Poll().IsOk());
+        }
+        if (cancelAt < 0) {
+            EXPECT_TRUE(capture->IsComplete());
+            EXPECT_EQ(faces, 12U);
+            EXPECT_EQ(draws, 12U);
+            EXPECT_EQ(clears, 2U);
+            EXPECT_GE(loads, 2U);
+        } else {
+            EXPECT_FALSE(capture->IsComplete());
+            EXPECT_EQ(faces, cancelAt == 2 ? 3U : 0U);
+        }
+        ASSERT_TRUE(capture->Poll().IsOk());
+        EXPECT_TRUE(capture->IsRetired());
+        ASSERT_TRUE(capture->Shutdown().IsOk());
+        gpu.CollectRetired();
+        ASSERT_TRUE(atlas.IsValid());
+        EXPECT_TRUE(Device().GetTextureInfo(atlas).IsErr());
+        frozen.Unwrap().reset();
+        EXPECT_EQ(scene.resources.GetHeldRefCountTotal(), refs);
+        ASSERT_NO_FATAL_FAILURE(settle());
+        const auto ledger = gpu.CaptureLedgerSnapshot();
+        if (warmed) {
+            EXPECT_EQ(ledger.committedRhiResourceMirrorCount,
+                      warmed->committedRhiResourceMirrorCount);
+            EXPECT_EQ(ledger.committedRhiMirrorBytes, warmed->committedRhiMirrorBytes);
+            EXPECT_EQ(ledger.runtimeAllocationLiveCount, warmed->runtimeAllocationLiveCount);
+            EXPECT_EQ(ledger.runtimeAllocationRetiringCount,
+                      warmed->runtimeAllocationRetiringCount);
+            EXPECT_EQ(ledger.descriptorLiveCount, warmed->descriptorLiveCount);
+            EXPECT_EQ(ledger.descriptorRetiredCount, warmed->descriptorRetiredCount);
+        } else {
+            warmed = ledger;
+        }
+        std::printf("[PROBE_ATLAS] cancel=%d faces=%u draws=%u clear=%u load=%u\n", cancelAt, faces,
+                    draws, clears, loads);
+    };
+    for (const auto cancellation : {-1, 0, 1, 2})
+        ASSERT_NO_FATAL_FAILURE(run(cancellation));
+}
 
 TEST_F(ForwardRayLightmaps, DocumentMeshArtifactBindsAtBakeAndBlocksRealtimeLightThroughWall) {
     using namespace duct;
@@ -10038,10 +10364,12 @@ TEST_F(ForwardRayLightmaps, ReflectionsWaitForThePublishedAtlasAndStayFreshAcros
     ASSERT_TRUE(AddMesh(1, Quad(.3F), white).IsOk());
     const auto lamp = scene.scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {0, 0, .5F}}).IsOk());
-    ASSERT_TRUE(scene.world
-                    .AddComponent<scene::PointLight>(
-                        lamp, scene::PointLight{.intensity = 1, .range = 2, .baked = true})
-                    .IsOk());
+    ASSERT_TRUE(
+        scene.world
+            .AddComponent<scene::PointLight>(
+                lamp,
+                scene::PointLight{.intensity = 1, .range = 2, .baked = true, .castsShadow = true})
+            .IsOk());
     const auto probe = scene.scene.CreateEntity().Unwrap();
     const auto probeId = *scene.scene.GetSceneId(probe);
     ASSERT_TRUE(scene.scene.SetTransform(probe, {.position = {0, 0, 1}}).IsOk());
@@ -10050,11 +10378,15 @@ TEST_F(ForwardRayLightmaps, ReflectionsWaitForThePublishedAtlasAndStayFreshAcros
     editorRequest.quality.lightmapPairs = 8;
     editorRequest.quality.sampleStages = {4};
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    // Match Bake from an already running editor viewport.
+    const auto initialFrame = Draw();
+    ASSERT_TRUE(initialFrame.IsOk()) << FormatError(initialFrame.GetError());
     const auto drive = [&](bool expectCapture) {
         bool sawCapture = false;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(45);
-        while (bake->HasWork() && std::chrono::steady_clock::now() < deadline) {
-            ASSERT_TRUE(projectAssets.Poll().IsOk()) << projectAssets.Diagnostic();
+        // Cold GPU-validation PSO creation is not bake progress. Bound submitted frames, and let
+        // the asset worker settle separately so it cannot exhaust the frame budget.
+        for (int frame = 0; frame < 80 && bake->HasWork(); ++frame) {
+            ASSERT_NO_FATAL_FAILURE(SettleAssets());
             ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
             ASSERT_NE(bake->Status().phase, editor::LightingBakePhase::Failed)
                 << bake->Status().diagnostic;
@@ -10067,10 +10399,10 @@ TEST_F(ForwardRayLightmaps, ReflectionsWaitForThePublishedAtlasAndStayFreshAcros
                 EXPECT_FALSE(scene.scene.GetBakedLightmapAssetId().IsNull());
                 sawCapture = true;
             }
-            const auto frame = Draw();
-            ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+            const auto rendered = Draw();
+            ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
         }
-        EXPECT_FALSE(bake->HasWork()) << bake->Status().diagnostic;
+        EXPECT_FALSE(bake->HasWork()) << bake->StatusText() << ": " << bake->Status().diagnostic;
         EXPECT_EQ(sawCapture, expectCapture);
     };
     bake->Bake();
@@ -10153,9 +10485,37 @@ TEST_F(ForwardRayLightmaps, ReflectionsWaitForThePublishedAtlasAndStayFreshAcros
     bake->RebuildAll();
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     scene.world.ForEachEntityWith<scene::PointLight>(
-        [](auto, auto& light) { light.castsShadow = true; });
+        [](auto, auto& light) { light.shadowDepthBias = 2; });
     ASSERT_NO_FATAL_FAILURE(drive(false));
     ASSERT_NO_FATAL_FAILURE(assertPreviousPublication());
+
+    // 22 Point lights request 132 faces, above the hard 128-face budget at any tile size.
+    std::vector<ecs::EntityHandle> excess;
+    for (unsigned i = 0; i < 22; ++i) {
+        const auto extra = scene.scene.CreateEntity().Unwrap();
+        ASSERT_TRUE(scene.world
+                        .AddComponent<scene::PointLight>(
+                            extra, scene::PointLight{.intensity = 1, .castsShadow = true})
+                        .IsOk());
+        excess.push_back(extra);
+    }
+    auto shadowBudgetRequest = editorRequest;
+    shadowBudgetRequest.mode = editor::LightingBakeMode::RebuildAll;
+    auto& receiver =
+        *scene.world.TryGetComponent<scene::MeshRenderer>(*scene.scene.FindBySceneId({0x73c4, 1}));
+    receiver.mobility = scene::MeshMobility::Movable; // Isolate the failing reflection stage.
+    ASSERT_TRUE(bake->Request(shadowBudgetRequest).IsOk());
+    const auto overBudget = Draw();
+    ASSERT_TRUE(overBudget.IsErr());
+    EXPECT_EQ(overBudget.GetError().Code(), ErrorCode::PoolExhausted);
+    EXPECT_NE(overBudget.GetError().Message().find("local shadow atlas budget"), std::string::npos);
+    EXPECT_TRUE(scene.runtime->GetFrameDiagnostics().reflectionShadowBudgetExceeded);
+    bake->Fail(overBudget.GetError());
+    ASSERT_TRUE(bake->Poll().IsOk());
+    ASSERT_NO_FATAL_FAILURE(assertPreviousPublication());
+    receiver.mobility = scene::MeshMobility::Static;
+    for (const auto extra : excess)
+        ASSERT_TRUE(scene.scene.DestroyEntity(extra).IsOk());
 
     // A static receiver with no UV1 fails during CPU preparation, before any reflection face.
     ASSERT_TRUE(AddMesh(2, MakeQuadMesh(-.1F, .1F, -.1F, .1F), white).IsOk());
@@ -10178,11 +10538,13 @@ TEST_F(ForwardRayLightmaps, IrradianceCaptureIgnoresTheMountedAtlasAndRetainedLo
     ASSERT_TRUE(AddMesh(1, Quad(.3F), white).IsOk());
     const auto lamp = scene.scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {0, 0, .5F}}).IsOk());
-    auto& light = scene.world
-                      .AddComponent<scene::PointLight>(
-                          lamp, scene::PointLight{.intensity = 3, .range = 2, .baked = true})
-                      .Unwrap()
-                      .get();
+    auto& light =
+        scene.world
+            .AddComponent<scene::PointLight>(
+                lamp,
+                scene::PointLight{.intensity = 3, .range = 2, .baked = true, .castsShadow = true})
+            .Unwrap()
+            .get();
     const auto baked = Bake();
     ASSERT_TRUE(baked.IsOk()) << FormatError(baked.GetError());
     auto atlas = scene.scene.ShareLightmaps();

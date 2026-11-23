@@ -28,6 +28,8 @@ struct CubeCaptureSchedule {
         gpuFace;
     // Consumer-defined owner-thread backpressure for scratch slot reuse.
     std::function<bool()> readyForBatch;
+    bool strictLocalShadowBudget = false;
+    std::string inputRevision;
 };
 
 // Owner-thread service. The caller owns the frozen world through Shutdown, includes NextViews in
@@ -66,6 +68,8 @@ class HdrCubeCapture final {
     [[nodiscard]] auto CompletedCubeCount() const noexcept -> std::uint32_t {
         return static_cast<std::uint32_t>(completed_ / 6);
     }
+    [[nodiscard]] auto ShadowPreparation() const noexcept
+        -> std::optional<render::ReflectionShadowCapture::Batch>;
     [[nodiscard]] auto IsRetired() const noexcept -> bool;
     // Outside an active renderer frame, before destroying the renderer/GPU runtime. Waits only
     // submitted capture frame slots; ordinary Cancel/Poll never waits.
@@ -81,6 +85,10 @@ class HdrCubeCapture final {
     std::vector<std::shared_ptr<PendingFace>> pending_;
     std::vector<std::shared_ptr<PendingFace>> planned_;
     CubeCaptureSchedule schedule_;
+    std::shared_ptr<render::ReflectionShadowCapture> reflectionShadows_;
+    std::optional<rhi::GpuRetirementToken> lastAtlasUse_;
+    std::uint32_t retiredShadowFaces_ = 0;
+    std::uint32_t plannedShadowFaces_ = 0;
     [[nodiscard]] auto MakeView(std::size_t index) const -> Result<CubeCaptureView>;
     [[nodiscard]] auto AppendViewCommands(frame_graph::Graph& graph,
                                           rhi::FrameResourceContext frame,

@@ -110,6 +110,7 @@ struct FrameDiagnostics {
     std::vector<render::ReflectionProbeViewDiagnostics> reflectionProbes;
     // Only set after the complete-preview upload failed and its rollback succeeded.
     bool lightingPreviewUploadFailed = false;
+    bool reflectionShadowBudgetExceeded = false;
     std::size_t allowedNoEnvironmentUseCount = 0;
     std::size_t preparedGeometryCount = 0;
     render::ObjectMaskFrameDiagnostics objectMask{};

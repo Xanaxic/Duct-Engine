@@ -530,8 +530,10 @@ validated grids. Preview starts with zero E; Final reads the complete second Pre
 Reflection starts only after the requested GI and surface stages finish. The clone shares the atlas
 and receiver leases of the selected current mount. A stored atlas contributes its artifact and
 input revision to reflection freshness; a session atlas contributes its revision and bake quality.
-The current capture views still omit local direct lights and the surface atlas; the capture shader
-and shared shadow-atlas scheduling are unchanged.
+Reflection consumes the mounted surface atlas and local lights; Irradiance consumes neither.
+Preview can proceed with reduced shadow coverage if a budget is exhausted. A final capture that
+still has rejected lights after allocation fails before publishing and keeps the previously
+published reflection asset.
 Capture reuses GPU residency. Reflection filtering runs each probe × face as one shared JobSystem
 job; the entire stage finishes before exposure.
 The frame driver appends capture views/readbacks, checks CanSubmitPreview, and calls FinishFrame

@@ -612,6 +612,8 @@ struct LightingBake::Impl {
             return Result<void>::Ok();
         };
         schedule.readyForBatch = [work] { return work->processor->ReadyForBatch(); };
+        schedule.strictLocalShadowBudget = request->mode != LightingBakeMode::Preview;
+        schedule.inputRevision = requestInputs.reflections;
         DUCT_TRY_ASSIGN(
             capture, render_runtime::HdrCubeCapture::Create(
                          gpu, renderer, frozen->RenderWorld(), positions, request->quality.cubeSize,
@@ -2514,6 +2516,11 @@ auto LightingBake::StatusText() const -> std::string {
     if (impl_->pendingLightmapPublication || impl_->PublishingLightmap())
         return "Saving";
     if (baking) {
+        if (impl_->status.stage == LightingBakeStage::Reflections && impl_->capture) {
+            if (const auto shadow = impl_->capture->ShadowPreparation())
+                return "Preparing reflection shadows " + FormatLightingCount(shadow->faces) + "/" +
+                       FormatLightingCount(shadow->totalFaces);
+        }
         const auto progress = FormatLightingCount(impl_->status.completedProbes) + "/" +
                               FormatLightingCount(impl_->status.totalProbes);
         if (impl_->status.stage == LightingBakeStage::Lightmaps && impl_->lightmapWork)

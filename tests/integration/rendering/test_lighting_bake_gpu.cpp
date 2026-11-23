@@ -1,6 +1,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/packing.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/render_assets/environment/cube_prefilter.h"
 #include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/render_runtime/irradiance_bake_gpu_volume.h"
 #include "engine/rendering/render_runtime/lighting_bake_gpu_processor.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <charconv>
 #include <chrono>
@@ -944,6 +946,136 @@ INSTANTIATE_TEST_SUITE_P(SameInput, LightingBakeReflections,
                          ::testing::Values(std::pair{32U, 256U}, std::pair{128U, 16U},
                                            std::pair{128U, 64U}, std::pair{128U, 256U},
                                            std::pair{1U, 256U}));
+
+class ReflectionHdrConstants : public LightingBakeGpu,
+                               public ::testing::WithParamInterface<float> {};
+TEST_P(ReflectionHdrConstants, EveryRoughnessMipPreservesRadianceThroughBc6h) {
+    constexpr auto size = 16U;
+    const float level = GetParam();
+    auto cube = Input(size, 0);
+    for (auto& face : cube.faces)
+        std::ranges::fill(face, float4{level, level, level, 1});
+    const auto filtered = Run(cube, LightingBakeGpuOperation::Reflection, 256);
+    ASSERT_TRUE(filtered.IsOk()) << FormatError(filtered.GetError());
+    float maxLinearError = 0;
+    const auto images = reflection_->Targets(0, 0);
+    const auto levels = std::bit_width(size);
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const auto extent = size >> (i % levels);
+        const auto pixels = ReadHalf(images[i], extent, extent, 4);
+        ASSERT_EQ(pixels.size(), extent * extent * 4ULL);
+        for (std::size_t p = 0; p < pixels.size(); ++p)
+            if (p % 4 != 3)
+                maxLinearError = std::max(maxLinearError,
+                                          std::abs(math::HalfBitsToFloat(pixels[p]) / level - 1));
+    }
+    EXPECT_LE(maxLinearError, .005F);
+    auto library = shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk()) << FormatError(library.GetError());
+    const auto package = library.Unwrap().FindVariantStage(
+        {.shader = {"render_runtime.reflection_cube_encode"}, .entryPoint = {"main"}},
+        shader::Stage::Compute, kResourceBackend);
+    ASSERT_TRUE(package.IsOk()) << FormatError(package.GetError());
+    auto created = render_runtime::ReflectionCubeEncoder::Create(*gpu_, package.Unwrap());
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto encoder = std::move(created).Unwrap();
+    ASSERT_TRUE(encoder->StartGpu(reflection_->Sources(0)).IsOk());
+    for (int i = 0; i < 64 && !encoder->IsRetired(); ++i) {
+        auto rollback = device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics,
+                                                               "constant BC6H rollback");
+        ASSERT_TRUE(rollback.IsOk());
+        auto* commands = BeginCommands();
+        ASSERT_NE(commands, nullptr);
+        auto frame = device_->GetFrameResourceContext();
+        ASSERT_TRUE(frame.IsOk());
+        frame_graph::Graph graph;
+        auto append = encoder->AppendCommands(graph, frame.Unwrap(), rollback.Unwrap());
+        ASSERT_TRUE(append.IsOk()) << FormatError(append.GetError());
+        ASSERT_TRUE(graph.Compile().IsOk());
+        auto executed = graph.Execute(*device_, *commands, {});
+        ASSERT_TRUE(executed.IsOk()) << FormatError(executed.GetError());
+        ASSERT_TRUE(SubmitAndWait(*commands));
+        auto token = device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics,
+                                                            "constant BC6H submitted");
+        ASSERT_TRUE(token.IsOk());
+        ASSERT_TRUE(encoder->FinishFrame(token.Unwrap()).IsOk());
+        reflection_->MarkUsed(frame.Unwrap(), token.Unwrap());
+        ASSERT_TRUE(encoder->Poll().IsOk());
+    }
+    const auto encoded = encoder->TakeResults();
+    ASSERT_EQ(encoded.size(), 1U);
+    const auto& desc = *encoded.front();
+    EXPECT_EQ(desc.format, resource::TextureFormat::BC6H_UFloat);
+    ASSERT_EQ(desc.mipLevels, levels);
+    float maxEncodedError = 0;
+    std::size_t offset = 0;
+    for (unsigned face = 0; face < 6; ++face) {
+        for (unsigned mip = 0; mip < levels; ++mip) {
+            const auto extent = size >> mip;
+            const auto blocks = (extent + 3) / 4;
+            const auto bytes = static_cast<std::size_t>(blocks) * blocks * 16;
+            const auto decoded = texture_codec::DecodeImage(
+                {extent, extent, desc.format, std::span(desc.pixels).subspan(offset, bytes)});
+            ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
+            for (const auto& pixel : decoded.Unwrap())
+                for (unsigned channel = 0; channel < 3; ++channel)
+                    maxEncodedError =
+                        std::max(maxEncodedError, std::abs(pixel[channel] / level - 1));
+            offset += bytes;
+        }
+    }
+    EXPECT_EQ(offset, desc.pixels.size());
+    EXPECT_LE(maxEncodedError, .03F);
+    std::printf("[PROBE_HDR] constant=%g linear_relative=%g bc6h_relative=%g\n", level,
+                maxLinearError, maxEncodedError);
+    ASSERT_TRUE(encoder->Shutdown().IsOk());
+}
+INSTANTIATE_TEST_SUITE_P(SceneLinear, ReflectionHdrConstants, ::testing::Values(.25F, 1.F, 16.F));
+
+TEST_F(LightingBakeGpu, IsolatedHdrSpotMatchesHighSampleCpuGgxEnergy) {
+    constexpr auto size = 8U;
+    constexpr int face = 4, mip = 1;
+    auto cube = Input(size, 0);
+    for (auto& surface : cube.faces)
+        std::ranges::fill(surface, float4{0, 0, 0, 1});
+    for (unsigned y : {3U, 4U})
+        for (unsigned x : {3U, 4U})
+            cube.faces[face][y * size + x] = {64, 64, 64, 1};
+    const auto filtered = Run(cube, LightingBakeGpuOperation::Reflection, 2048);
+    ASSERT_TRUE(filtered.IsOk()) << FormatError(filtered.GetError());
+    auto reference = render_assets::PrepareCubePrefilter(cube);
+    ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+    const std::atomic_bool cancelled{false};
+    ASSERT_TRUE(
+        render_assets::PrefilterCubeFace(cube, face, reference.Unwrap().pixels, 16384, cancelled)
+            .IsOk());
+    constexpr auto extent = size >> mip;
+    const auto filteredFace =
+        ReadHalf(reflection_->Targets(0, 0)[face * std::bit_width(size) + mip], extent, extent, 4);
+    ASSERT_EQ(filteredFace.size(), 4ULL * extent * extent);
+    const auto& cpu = reference.Unwrap().pixels;
+    const auto origin = (cpu.size() / 6) * face + size * size * 8;
+    const auto solidAngle = [](double x, double y) {
+        return std::atan2(x * y, std::sqrt(x * x + y * y + 1));
+    };
+    double gpuEnergy = 0, cpuEnergy = 0;
+    for (unsigned y = 0; y < extent; ++y) {
+        for (unsigned x = 0; x < extent; ++x) {
+            const auto u = 2.0 * x / extent - 1, v = 2.0 * y / extent - 1, s = 2.0 / extent;
+            const auto solid = solidAngle(u + s, v + s) - solidAngle(u + s, v) -
+                               solidAngle(u, v + s) + solidAngle(u, v);
+            const auto pixel = y * extent + x;
+            std::uint16_t expected;
+            std::memcpy(&expected, cpu.data() + origin + pixel * 8, sizeof(expected));
+            cpuEnergy += math::HalfBitsToFloat(expected) * solid;
+            gpuEnergy += math::HalfBitsToFloat(filteredFace[pixel * 4]) * solid;
+        }
+    }
+    ASSERT_GT(cpuEnergy, 0);
+    EXPECT_NEAR(gpuEnergy, cpuEnergy, .05 * cpuEnergy);
+    std::printf("[PROBE_HDR] spot_energy_gpu=%.8g cpu=%.8g relative=%.8g\n", gpuEnergy, cpuEnergy,
+                std::abs(gpuEnergy / cpuEnergy - 1));
+}
 TEST_F(LightingBakeGpu, ReflectionMipZeroPreservesAllFacePixelsAndRows) {
     const auto cube = Input(32, 1);
     const auto completed = Run(cube, LightingBakeGpuOperation::Reflection);

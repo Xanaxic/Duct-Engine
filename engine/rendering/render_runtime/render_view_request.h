@@ -8,6 +8,7 @@
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/vec4.h"
 #include "engine/rendering/render_core/object_mask.h"
+#include "engine/rendering/render_core/reflection_shadow_capture.h"
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/rendering/render_core/render_output_surface.h"
@@ -72,6 +73,7 @@ struct ViewRequest {
     std::string displayNamePrefix{};
     bool captureReflectionRadiance = false;
     bool captureIrradiance = false;
+    std::shared_ptr<render::ReflectionShadowCapture> reflectionShadows{};
     bool enableDepthNormalPrepass = false;
     std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume{};
     std::vector<core::SceneEntityId> reflectionProbePreviews{};

@@ -152,8 +152,8 @@ the light-prefix copy, compute mask gather and both opaque and transparent reads
 with 16 words per light and ends with one bit per light per cluster (32×32 pixels, 24 depth slices).
 Perspective slices are logarithmic; orthographic slices are linear and support signed view depth.
 The fragment paths reuse Forward's direct-light BRDF, with local-light range and cone attenuation.
-Directional shadows attenuate only the directional contribution. Capture excludes local direct
-lights rather than baking them into indirect light.
+Directional shadows attenuate only the directional contribution. Irradiance capture excludes local
+direct lights; Reflection capture uses the same clustered direct-light path as the viewport.
 
 Point, Spot and Rectangle lights persist a default-off `baked` property. Both scene
 readers accept their schema-1 records as schema-2 lights with the default value.
@@ -384,12 +384,13 @@ GPU 退休令牌回收。每个视口依据 cluster 源灯索引独立构建 14,
 （16 B 头，64×32 B 灯记录，128×96 B 面记录）。元数据随 slot 上传；
 FrameGraph 声明传输写到片元读，并为不透明、MASK 与透明队列声明 Atlas 深度写到片元读。
 CSM 或局部阴影独立启用，缺席的部分绑定共享 1×1 全亮深度与空记录。局部可见性只乘
-对应灯的贡献，不乘方向光或环境光。探针采集保持原路径。
+对应灯的贡献，不乘方向光或环境光。Reflection 在六面联合视锥中确定同一套灯和 Tile，关闭历史滞回；
+每面仍按自身 cluster 索引上传元数据。最终烘焙遇到预算拒绝时失败，不发布缺阴影的反射。
 
 Point/Spot 用 16 tap Vogel PCF；Rectangle 先用 16 tap 搜寻遮挡，再按投影导数
 生成各向异性椭圆，用 24 tap PCSS 滤波。各 tap 在目标面上校正接收平面深度，
 跨面遮挡距离转换为中心面上的线性深度后才平均。Tile 内原始 D32 采样使用最近点，
-屏幕噪声使用全分辨率 IGN，不作 64 像素平铺。
+屏幕噪声使用全分辨率 IGN，不作 64 像素平铺；Reflection 启用灯空间量化相位，使探针六面不按各自的屏幕原点重新起相位。
 
 ## 依赖
 
@@ -571,8 +572,10 @@ without borrowing the ECS world. Detaching a world invalidates pipeline inputs b
 destroy it. Shared residency and upload ownership do not change. No-active-game-camera frames contain
 no geometry; Lit may still draw an admitted environment sky, while Wireframe retains its clear color.
 
-Reflection capture views use the ordinary Forward scene/lighting and pre-tonemap HDR SceneColor,
-but skip local-probe extraction and all editor overlay passes. Normal view behavior is unchanged.
+Reflection capture views use ordinary Forward local direct lighting, shadow visibility, and valid
+Lightmap texels. Baked lights skip realtime direct only at covered front-facing texels. Capture
+exports pre-tonemap RGBA16F and skips local-probe sampling, overlays, the depth-normal prepass,
+XeGTAO and exposure. Irradiance capture uses neither local lights nor the surface Lightmap.
 An immutable product lighting preview (reflection cubes and irradiance atlases) is uploaded as
 a whole set in its own residency transaction before the normal geometry/material upload transaction.
 Ordered CPU irradiance inputs are resolved once per view for both transactions. The preview index is

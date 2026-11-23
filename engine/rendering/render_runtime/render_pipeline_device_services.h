@@ -42,6 +42,7 @@ struct PipelineViewSettings {
     std::string displayNamePrefix;
     bool captureReflectionRadiance = false;
     bool captureIrradiance = false;
+    std::shared_ptr<render::ReflectionShadowCapture> reflectionShadows{};
     bool enableDepthNormalPrepass = false;
     std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume{};
     std::vector<core::SceneEntityId> reflectionProbePreviews{};

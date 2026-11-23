@@ -1326,7 +1326,9 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                                              std::move(requestedViews), engine.renderDeltaSeconds);
     if (sceneResult.IsErr()) {
         auto error = std::move(sceneResult).TakeError();
-        if (impl_->scene->GetFrameDiagnostics().lightingPreviewUploadFailed &&
+        const auto diagnostics = impl_->scene->GetFrameDiagnostics();
+        if ((diagnostics.lightingPreviewUploadFailed ||
+             diagnostics.reflectionShadowBudgetExceeded) &&
             error.Code() != ErrorCode::DeviceLost && !engine.rhiDevice->IsDeviceLost()) {
             if (auto* bake = impl_->workbench->Domain().Lighting()) {
                 bake->Fail(error);

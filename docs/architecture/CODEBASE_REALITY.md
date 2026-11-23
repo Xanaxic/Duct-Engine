@@ -515,4 +515,5 @@ Vulkan/D3D12 均支持 depth-only、OPAQUE vertex-only、MASK discard 和固定 
 
 Forward 的不透明、MASK 与透明队列通过 Shadow set 3 的 binding 5 读取同一世界级 D32 Atlas，
 通过 binding 6 读取各视口独立上传的元数据；局部阴影与 CSM 可独立开启。Point/Spot 使用旋转
-Vogel PCF，Rectangle 使用各向异性 PCSS；局部可见性只乘对应灯的直射贡献。探针采集不消费局部灯 Atlas。
+Vogel PCF，Rectangle 使用各向异性 PCSS；局部可见性只乘对应灯的直射贡献。Reflection 探针六面共享
+按联合视锥规划的独立 Atlas，并读取新鲜 Lightmap；Irradiance 不消费局部灯或 Lightmap。

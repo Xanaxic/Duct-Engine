@@ -167,6 +167,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         IrradianceSetUniforms irradianceUniforms{};
         bool csmEnabled = false;
         bool localShadowsEnabled = false;
+        bool preparingLocalShadows = false;
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
         std::vector<ReflectionProbePreviewDraw> reflectionProbePreviews;
@@ -178,6 +179,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     };
     struct LocalShadowWorldFrame {
         LocalShadowPlan plan;
+        std::shared_ptr<render::ReflectionShadowCapture> capture;
         frame_graph::ResourceHandle atlas = frame_graph::kInvalidResourceHandle;
         ViewState* casterView = nullptr;
         rhi::BufferHandle planeBuffer{};
@@ -228,6 +230,13 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unordered_map<std::string, std::shared_ptr<ViewState>> views_;
     std::vector<ViewState*> activeViews_;
     std::map<render::WorldId, std::shared_ptr<LocalShadowWorldFrame>> localShadowWorlds_;
+    struct CaptureShadowPlan {
+        std::weak_ptr<render::ReflectionShadowCapture> capture;
+        std::size_t probeIndex;
+        std::string inputRevision;
+        LocalShadowPlan plan;
+    };
+    std::map<render::WorldId, CaptureShadowPlan> captureShadowPlans_;
     std::map<render::WorldId, LocalShadowHistory> localShadowHistory_;
     MaterialBindings::ShadowFallbacks shadowFallbacks_;
     postprocess::PostChain postChain_{};
