@@ -1,5 +1,5 @@
 # duct_asset_importer_core — static library for the backend-neutral import logic
-# Parser/decoder dependencies are private: cgltf, Assimp (non-glTF), and stb_image.
+# Import dependencies are private: cgltf, Assimp (non-glTF), stb_image, and xatlas.
 add_library(duct_asset_importer_core STATIC
     mesh_import.h
     mesh_import.cpp
@@ -28,6 +28,9 @@ add_library(duct_asset_importer_core STATIC
     project_asset_files.h
     project_asset_files.cpp
 )
+
+add_subdirectory(xatlas)
+target_link_libraries(duct_asset_importer_core PRIVATE duct_xatlas)
 
 target_include_directories(duct_asset_importer_core PUBLIC
     ${PROJECT_SOURCE_DIR}

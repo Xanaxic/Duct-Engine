@@ -76,6 +76,7 @@ struct MeshImportResult {
     std::uint32_t subMeshCount = 0;
     std::uint32_t materialSlotCount = 0;
     std::uint32_t warningCount = 0;
+    double lightmapUvSeconds = 0;
     std::vector<MaterialSlotInfo> materialSlots;
     std::vector<EmbeddedTextureSource> embeddedTextures;
     std::vector<MeshImportWarning> warnings;

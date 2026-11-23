@@ -644,4 +644,4 @@ flowchart TB
 | replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |
 | testing | L12 | Testing | v0 |  | [05-infrastructure/28-testing.md](05-infrastructure/28-testing.md) | build-system |
 | testing-gates | L12 | Testing Gates | v0 |  | [05-infrastructure/testing-gates.md](05-infrastructure/testing-gates.md) | build-system, testing |
-| tools-cli | L12 | Tools CLI | v0 | duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource, render-assets, asset-identity-database, texture-codec, job-system |
+| tools-cli | L12 | Tools CLI | v0 | duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer, duct_xatlas | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource, render-assets, asset-identity-database, texture-codec, job-system |

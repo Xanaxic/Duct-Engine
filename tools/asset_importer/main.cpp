@@ -91,6 +91,8 @@ void PrintReport(const duct::asset_importer::MeshImportResult& importData,
     std::printf("  Vertices:      %u\n", mesh.GetVertexCount());
     std::printf("  Indices:       %u\n", mesh.GetIndexCount());
     std::printf("  Triangles:     %u\n", mesh.GetIndexCount() / 3);
+    if (importData.lightmapUvSeconds > 0)
+        std::printf("  Lightmap UVs:  %.3f s (xatlas)\n", importData.lightmapUvSeconds);
     std::printf("  Source meshes: %u\n", importData.sourceMeshCount);
     std::printf("  SubMeshes:     %u\n", importData.subMeshCount);
     std::printf("  Material slots:%u\n", importData.materialSlotCount);

@@ -5,15 +5,18 @@
 
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
+#include <xatlas.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <span>
 
 namespace duct::asset_importer {
 namespace {
@@ -205,6 +208,110 @@ struct Geometry {
     std::vector<std::uint32_t> indices;
     std::vector<resource::MeshResource::SubMesh> submeshes;
 };
+
+[[nodiscard]] auto NeedsLightmapUvs(const Geometry& geometry) -> bool {
+    // Preserve authored coordinates (including tiled UVs; the lightmap baker rejects those).
+    if (std::ranges::any_of(geometry.vertices, [](const auto& v) {
+            const auto uv = v.texCoord1;
+            return uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1;
+        }))
+        return false;
+    for (std::size_t i = 0; i < geometry.indices.size(); i += 3) {
+        const auto a = geometry.vertices[geometry.indices[i]].texCoord1;
+        const auto b = geometry.vertices[geometry.indices[i + 1]].texCoord1 - a;
+        const auto c = geometry.vertices[geometry.indices[i + 2]].texCoord1 - a;
+        if (static_cast<double>(b.x) * c.y != static_cast<double>(b.y) * c.x)
+            return false;
+    }
+    return true;
+}
+
+auto GenerateLightmapUvs(Geometry& geometry, const MeshImportOptions& options) -> Result<void> {
+    const std::unique_ptr<xatlas::Atlas, decltype(&xatlas::Destroy)> atlas(xatlas::Create(),
+                                                                           &xatlas::Destroy);
+    std::vector<std::uint32_t> firstVertices;
+    firstVertices.reserve(geometry.submeshes.size());
+    std::vector<std::uint32_t> localIndices;
+    for (const auto& part : geometry.submeshes) {
+        const auto indices = std::span{geometry.indices}.subspan(part.indexOffset, part.indexCount);
+        const auto [first, last] = std::ranges::minmax(indices);
+        firstVertices.push_back(first);
+        localIndices.resize(indices.size());
+        std::ranges::transform(indices, localIndices.begin(),
+                               [first](auto index) { return index - first; });
+        const auto& v = geometry.vertices[first];
+        const xatlas::MeshDecl input{
+            .vertexPositionData = &v.position,
+            .vertexNormalData = &v.normal,
+            .vertexUvData = &v.texCoord0,
+            .indexData = localIndices.data(),
+            .vertexCount = last - first + 1,
+            .vertexPositionStride = sizeof(resource::StaticMeshVertex),
+            .vertexNormalStride = sizeof(resource::StaticMeshVertex),
+            .vertexUvStride = sizeof(resource::StaticMeshVertex),
+            .indexCount = part.indexCount,
+            .indexFormat = xatlas::IndexFormat::UInt32,
+        };
+        const auto error = xatlas::AddMesh(atlas.get(), input,
+                                           static_cast<std::uint32_t>(geometry.submeshes.size()));
+        if (error != xatlas::AddMeshError::Success)
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     std::string("xatlas could not add glTF primitive: ") +
+                                         xatlas::StringForEnum(error),
+                                     ErrorSubsystem::Tooling);
+    }
+    constexpr std::uint32_t kResolution = 1024;
+    constexpr std::uint32_t kPadding = 4;
+    xatlas::PackOptions pack{.padding = kPadding, .resolution = kResolution, .bruteForce = false};
+    xatlas::ComputeCharts(atlas.get(), {.normalDeviationWeight = 4.F, .maxIterations = 1});
+    xatlas::PackCharts(atlas.get(), pack);
+    const auto maxDim = std::max(atlas->width, atlas->height);
+    if (maxDim > kResolution) {
+        // Reserve the guard in receiver texels, not just in the larger packing image.
+        pack.padding = static_cast<std::uint32_t>(
+                           std::ceil(static_cast<double>(kPadding) * maxDim / kResolution)) +
+                       1;
+        xatlas::PackCharts(atlas.get(), pack);
+    }
+    if (atlas->atlasCount != 1 || atlas->meshCount != geometry.submeshes.size() ||
+        atlas->width == 0 || atlas->height == 0)
+        return Result<void>::Err(ErrorCode::InvalidData, "xatlas did not generate a lightmap page",
+                                 ErrorSubsystem::Tooling);
+
+    const float invWidth = 1.F / static_cast<float>(atlas->width);
+    const float invHeight = 1.F / static_cast<float>(atlas->height);
+    std::vector<bool> reused(geometry.vertices.size());
+    std::vector<std::uint32_t> remap;
+    for (std::size_t i = 0; i < geometry.submeshes.size(); ++i) {
+        const auto& packed = atlas->meshes[i];
+        const auto& part = geometry.submeshes[i];
+        remap.resize(packed.vertexCount);
+        for (std::uint32_t j = 0; j < packed.vertexCount; ++j) {
+            const auto& uv = packed.vertexArray[j];
+            const auto original = firstVertices[i] + uv.xref;
+            auto vertex = geometry.vertices[original];
+            vertex.texCoord1 = uv.atlasIndex < 0
+                                   ? math::float2{}
+                                   : math::float2{std::clamp(uv.uv[0] * invWidth, 0.F, 1.F),
+                                                  std::clamp(uv.uv[1] * invHeight, 0.F, 1.F)};
+            if (!reused[original]) {
+                reused[original] = true;
+                geometry.vertices[original] = vertex;
+                remap[j] = original;
+            } else {
+                if (geometry.vertices.size() == options.maxVertices)
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "xatlas seam vertices exceed import cap",
+                                             ErrorSubsystem::Tooling);
+                remap[j] = static_cast<std::uint32_t>(geometry.vertices.size());
+                geometry.vertices.push_back(vertex);
+            }
+        }
+        for (std::uint32_t j = 0; j < part.indexCount; ++j)
+            geometry.indices[part.indexOffset + j] = remap[packed.indexArray[j]];
+    }
+    return Result<void>::Ok();
+}
 
 auto AppendPrimitive(const cgltf_data& data, const cgltf_node& node,
                      const cgltf_primitive& primitive, Geometry& output, MeshImportResult& result,
@@ -478,6 +585,12 @@ auto ImportMeshGltf(const std::filesystem::path& path, const MeshImportOptions& 
         return Result<MeshImportResult>::Err(ErrorCode::InvalidData,
                                              "glTF scene contains no triangle geometry",
                                              ErrorSubsystem::Tooling);
+    if (NeedsLightmapUvs(geometry)) {
+        const auto start = std::chrono::steady_clock::now();
+        DUCT_TRY(GenerateLightmapUvs(geometry, options), path.string());
+        result.lightmapUvSeconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    }
     for (cgltf_size i = 0; i < data->meshes_count; ++i)
         result.sourceMeshCount += static_cast<std::uint32_t>(data->meshes[i].primitives_count);
     result.subMeshCount = static_cast<std::uint32_t>(geometry.submeshes.size());
@@ -486,6 +599,7 @@ auto ImportMeshGltf(const std::filesystem::path& path, const MeshImportOptions& 
                                                       std::move(geometry.submeshes)),
                                result.sourceMeshCount);
     completed.subMeshCount = result.subMeshCount;
+    completed.lightmapUvSeconds = result.lightmapUvSeconds;
     completed.materialSlots = std::move(result.materialSlots);
     for (const auto& submesh : completed.mesh.GetSubMeshes())
         completed.materialSlotCount =

@@ -4,6 +4,7 @@
 #include "tools/asset_importer/gltf_preflight.h"
 #include "tools/asset_importer/mesh_import.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -235,6 +236,60 @@ TEST(MeshImportCore, ImportZeroCapsInvalid) {
 void WriteTextFile(const std::filesystem::path& path, const std::string& content) {
     std::ofstream file(path, std::ios::out | std::ios::binary | std::ios::trunc);
     file.write(content.data(), static_cast<std::streamsize>(content.size()));
+}
+
+TEST(MeshImportCore, GeneratedLightmapUvsSeparateNormalSeamsAndKeepFourTexelsOfPadding) {
+    auto temp = duct::tests::TempDir::Create("lightmap_normal_seam");
+    ASSERT_TRUE(temp.IsOk());
+    const auto path = temp.Unwrap().Path() / "seam.gltf";
+    WriteTextFile(path, R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+        "nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},
+        "indices":2}]}],"buffers":[{"byteLength":306,"uri":"seam.bin"}],"bufferViews":[
+        {"buffer":0,"byteOffset":0,"byteLength":144},{"buffer":0,"byteOffset":144,"byteLength":144},
+        {"buffer":0,"byteOffset":288,"byteLength":18}],"accessors":[
+        {"bufferView":0,"componentType":5126,"count":12,"type":"VEC3"},
+        {"bufferView":1,"componentType":5126,"count":12,"type":"VEC3"},
+        {"bufferView":2,"componentType":5121,"count":18,"type":"SCALAR"}]})");
+    // Coplanar panels with an authored hard normal seam, plus a perpendicular return.
+    constexpr float positions[] = {-1, 0, 0, 0, 0, 0, 0, 1, 0, -1, 1, 0,  0, 0, 0,  1, 0, 0,
+                                   1,  1, 0, 0, 1, 0, 1, 0, 0, 1,  0, -1, 1, 1, -1, 1, 1, 0};
+    constexpr float normals[] = {0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0,
+                                 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0};
+    constexpr std::uint8_t faces[] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11};
+    {
+        std::ofstream bin(temp.Unwrap().Path() / "seam.bin", std::ios::binary);
+        bin.write(reinterpret_cast<const char*>(positions), sizeof(positions));
+        bin.write(reinterpret_cast<const char*>(normals), sizeof(normals));
+        bin.write(reinterpret_cast<const char*>(faces), sizeof(faces));
+        ASSERT_TRUE(bin.good());
+    }
+    auto imported = duct::asset_importer::ImportMesh(path);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto& mesh = imported.Unwrap().mesh;
+    ASSERT_EQ(mesh.GetIndices().size(), 18U);
+    using duct::math::float2;
+    struct Bounds {
+        float2 min{1, 1};
+        float2 max{};
+    };
+    std::array<Bounds, 3> panels;
+    for (std::size_t i = 0; i < mesh.GetIndices().size(); ++i) {
+        const auto uv = mesh.GetVertices()[mesh.GetIndices()[i]].texCoord1;
+        auto& b = panels[i / 6];
+        b.min = {std::min(b.min.x, uv.x), std::min(b.min.y, uv.y)};
+        b.max = {std::max(b.max.x, uv.x), std::max(b.max.y, uv.y)};
+    }
+    for (std::size_t i = 0; i < panels.size(); ++i) {
+        const auto& a = panels[i];
+        EXPECT_GT(a.max.x, a.min.x);
+        EXPECT_GT(a.max.y, a.min.y);
+        for (std::size_t j = 0; j < i; ++j) {
+            const auto& b = panels[j];
+            const float gap = std::max(
+                {a.min.x - b.max.x, b.min.x - a.max.x, a.min.y - b.max.y, b.min.y - a.max.y});
+            EXPECT_GE(gap * 1019.F, 4.F) << "Panels " << i << " and " << j;
+        }
+    }
 }
 
 // Test: Draco in extensionsRequired is rejected before cgltf (preflight).

@@ -243,7 +243,8 @@ const std::array kTextureRoles{
 
 auto BuildImporterProfile(std::string_view profile) -> std::string {
     return std::string(profile) +
-           "+source-package-v1+cgltf-1.15+ductmesh.v3+ductmat.v5+ducttex.v3+normal-unit-xyz+" +
+           "+source-package-v1+cgltf-1.15+lightmap-xatlas-f700c77.v2+ductmesh.v3+ductmat.v5+"
+           "ducttex.v3+normal-unit-xyz+" +
            std::string(texture_codec::kEncoderProfile);
 }
 

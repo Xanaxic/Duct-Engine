@@ -1774,7 +1774,8 @@
       "cmake_targets": [
         "duct_asset_manifest_io",
         "duct_asset_importer_core",
-        "duct_asset_importer"
+        "duct_asset_importer",
+        "duct_xatlas"
       ],
       "doc": "05-infrastructure/29-tools-cli.md",
       "depends_on": [

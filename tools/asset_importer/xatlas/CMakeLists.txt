@@ -1,0 +1,15 @@
+# jpcy/xatlas f700c7790aaa030e794b52ba7791a05c085faf0c (MIT).
+# Keep optimization and warning options confined to the vendored translation unit.
+set(xatlas_root "${PROJECT_SOURCE_DIR}/extern/xatlas")
+if(MSVC)
+    string(REGEX REPLACE "[-/]RTC[1su]+" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+endif()
+add_library(duct_xatlas OBJECT "${xatlas_root}/xatlas.cpp")
+target_include_directories(duct_xatlas SYSTEM PUBLIC "${xatlas_root}")
+target_compile_features(duct_xatlas PRIVATE cxx_std_20)
+target_compile_definitions(duct_xatlas PRIVATE $<$<CONFIG:Debug>:NDEBUG>)
+if(MSVC)
+    target_compile_options(duct_xatlas PRIVATE /W0 $<$<CONFIG:Debug>:/O2>)
+else()
+    target_compile_options(duct_xatlas PRIVATE -w $<$<CONFIG:Debug>:-O2>)
+endif()
