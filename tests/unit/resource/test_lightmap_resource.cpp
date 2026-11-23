@@ -26,6 +26,32 @@ auto MakeLightmap() -> LightmapResourceDesc {
             .pixels = std::vector<std::byte>(32, std::byte{0x3C})};
 }
 
+TEST(LightmapResource, RejectsNonFiniteHalfChannelsOnValidationWriteAndLoad) {
+    const auto valid = MakeLightmap();
+    const auto encoded = WriteLightmapToBytes(valid);
+    ASSERT_TRUE(encoded.IsOk()) << FormatError(encoded.GetError());
+    const auto replaceLastChannel = [](auto& bytes, std::uint16_t bits) {
+        bytes[bytes.size() - 2] = static_cast<std::byte>(bits & 0xffU);
+        bytes.back() = static_cast<std::byte>(bits >> 8);
+    };
+    for (const auto bits : std::array<std::uint16_t, 3>{0x7e00U, 0x7c00U, 0xfc00U}) {
+        SCOPED_TRACE(bits);
+        auto invalid = valid;
+        replaceLastChannel(invalid.pixels, bits);
+        const auto validated = ValidateLightmap(invalid);
+        const auto written = WriteLightmapToBytes(invalid);
+        auto bytes = encoded.Unwrap();
+        replaceLastChannel(bytes, bits);
+        const auto loaded = Traits<LightmapResource>::LoadFromBytes(bytes);
+        ASSERT_TRUE(validated.IsErr());
+        ASSERT_TRUE(written.IsErr());
+        ASSERT_TRUE(loaded.IsErr());
+        EXPECT_EQ(validated.GetError().Code(), ErrorCode::InvalidData);
+        EXPECT_EQ(written.GetError().Code(), ErrorCode::InvalidData);
+        EXPECT_EQ(loaded.GetError().Code(), ErrorCode::InvalidData);
+    }
+}
+
 TEST(LightmapResource, LittleEndianLayoutAndTypedLoadQueueRoundTrip) {
     const auto desc = MakeLightmap();
     auto encoded = WriteLightmapToBytes(desc);

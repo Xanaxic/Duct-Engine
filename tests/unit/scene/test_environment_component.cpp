@@ -117,3 +117,14 @@ TEST(EnvironmentComponent, ExposureRejectsValuesOutsideTheAuthoredDomain) {
     EXPECT_EQ(ValidateExposureFields({.speedDown = std::numeric_limits<float>::infinity()}),
               Issue::Speed);
 }
+
+TEST(EnvironmentComponent, ExposurePercentilesMustEncloseAtLeastOneBasisPoint) {
+    using duct::scene::ExposurePercentToBasisPoints;
+    using Issue = duct::scene::ExposureFieldIssue;
+    using duct::scene::ValidateExposureFields;
+    EXPECT_EQ(ValidateExposureFields({.lowPercent = 49.999F, .highPercent = 50.001F}),
+              Issue::Percentiles);
+    EXPECT_EQ(ValidateExposureFields({.lowPercent = 49.99F, .highPercent = 50.00F}), Issue::None);
+    EXPECT_EQ(ExposurePercentToBasisPoints(49.99F), 4999U);
+    EXPECT_EQ(ExposurePercentToBasisPoints(50.00F), 5000U);
+}

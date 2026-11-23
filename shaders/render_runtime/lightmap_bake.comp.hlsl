@@ -487,10 +487,10 @@ uint Donor(uint2 pixel) {
 }
 uint2 HalfPixel(uint4 bits) {
     // Classify IEEE exponent bits before any fast-math float operation.
-    float4 v;
+    uint4 h;
     [unroll] for (uint c = 0; c < 4; ++c)
-        v[c] = (bits[c] & 0x7f800000u) == 0x7f800000u ? 0 : clamp(asfloat(bits[c]),-65504,65504);
-    uint4 h = f32tof16(v);
+        h[c] = (bits[c] & 0x7f800000u) == 0x7f800000u
+            ? 0x7e00u : f32tof16(clamp(asfloat(bits[c]),-65504,65504));
     return h.xz | (h.yw << 16);
 }
 void ReadPacked(uint2 pixel, out uint2 upper, out uint2 lower) {

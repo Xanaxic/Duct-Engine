@@ -19,6 +19,10 @@ auto EnvironmentComponent::Exposure() const noexcept -> ExposureSettings {
             .speedDown = speedDown};
 }
 
+auto ExposurePercentToBasisPoints(float percent) noexcept -> std::uint32_t {
+    return static_cast<std::uint32_t>(std::lround(static_cast<double>(percent) * 100.0));
+}
+
 auto ValidateExposureFields(const ExposureSettings& settings) noexcept -> ExposureFieldIssue {
     const auto inRange = [](float value, float lower, float upper) {
         return std::isfinite(value) && value >= lower && value <= upper;
@@ -34,7 +38,9 @@ auto ValidateExposureFields(const ExposureSettings& settings) noexcept -> Exposu
         !inRange(settings.maxEV, settings.minEV, kExposureEVLimit))
         return ExposureFieldIssue::EVRange;
     if (!inRange(settings.lowPercent, 0.0F, 100.0F) ||
-        !inRange(settings.highPercent, 0.0F, 100.0F) || settings.lowPercent >= settings.highPercent)
+        !inRange(settings.highPercent, 0.0F, 100.0F) ||
+        ExposurePercentToBasisPoints(settings.lowPercent) >=
+            ExposurePercentToBasisPoints(settings.highPercent))
         return ExposureFieldIssue::Percentiles;
     if (!inRange(settings.speedUp, kExposureSpeedMin, kExposureSpeedMax) ||
         !inRange(settings.speedDown, kExposureSpeedMin, kExposureSpeedMax))
@@ -55,7 +61,7 @@ auto ExposureIssueMessage(ExposureFieldIssue issue) noexcept -> const char* {
     case ExposureFieldIssue::EVRange:
         return "Set Min EV and Max EV from -24 to 24, with Min EV at or below Max EV.";
     case ExposureFieldIssue::Percentiles:
-        return "Set Low Percent below High Percent, within 0–100%.";
+        return "Set Low Percent below High Percent after rounding to 0.01%, within 0–100%.";
     case ExposureFieldIssue::Speed:
         return "Set Speed Up and Speed Down between 0.1 and 16.";
     }

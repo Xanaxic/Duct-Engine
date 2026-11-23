@@ -37,6 +37,7 @@ class LightmapBakeGpuProcessor final {
         -> Result<void>;
     [[nodiscard]] auto FinishFrame(std::optional<rhi::GpuRetirementToken> submitted)
         -> Result<void>;
+    // Invalid readback is terminal and leaves no completed atlas. Shutdown still retires resources.
     [[nodiscard]] auto Poll() -> Result<void>;
     [[nodiscard]] auto IsComplete() const noexcept -> bool;
     [[nodiscard]] auto CompletedTiles() const noexcept -> std::uint32_t;

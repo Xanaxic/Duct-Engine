@@ -175,8 +175,10 @@ The editor bakes visible static opaque receivers even without probes. When a
 request also contains probes, their capture/filter work completes before
 surface tracing begins. The ray bake uses the frozen CPU BVH, linear material
 means, lights and sky. Receivers use up to 1024² texels in a 2048² logical
-half-page. The bake skips zero-area UV triangles but rejects out-of-range
-UVs and opaque receivers without any bakeable coverage. It streams each
+half-page. A nondegenerate opaque face with zero UV1 area, out-of-range UVs,
+or covering a texel already covered by a different chart rejects the receiver.
+Guard-only contact raises a warning. Non-finite readback from either atlas page
+fails the bake before publication. It streams each
 receiver's rows into one reused work buffer, checked against the device's
 storage binding range. Trace submissions use up to 64×64 texel tiles;
 GPU timestamps govern pair counts and group full-pair tiles within a
@@ -212,6 +214,8 @@ result after the overlay using a fragment read-only structured buffer. Its 4-byt
 only selects the display transform. The 256 weighted log-luminance buckets use fractional
 percentile boundaries and preserve actual min/max luminance in each bucket. Reduce adapts base EV
 using raw wall-clock frame delta (clamped to 0.1 s); compensation is applied after adaptation.
+Authoring validates that the two percentiles are strictly ordered after rounding to the same
+basis points sent to Reduce.
 
 Each output owns one persistent 4,108-byte buffer; descriptor inputs are per acquired frame slot.
 The graph returns the buffer to ShaderRead, and only submission commits history and consumes

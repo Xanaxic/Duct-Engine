@@ -547,9 +547,6 @@ auto PipelineInstance::EnsureGeometry(bool localReflections, bool clustered, boo
         DUCT_TRY_ASSIGN(frameLayout,
                         materialBindings_->EnsureClusteredFrameLayout(layout, lightmapped));
     }
-    if (clustered) {
-        DUCT_TRY(lightClusters_.Ensure(*device_.rhiDevice, *localShaderLibrary_));
-    }
     if (localReflections)
         DUCT_TRY(environment_->EnsureLocalLayout(layout));
     DUCT_TRY_ASSIGN(
@@ -1000,6 +997,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         view.activeLights = &view.lightSlots[frameResource.frameSlot];
         const auto token = view.lastSubmission.value_or(
             rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()});
+        DUCT_TRY(lightClusters_.Ensure(*device_.rhiDevice, *localShaderLibrary_));
         DUCT_TRY_ASSIGN(lightTable,
                         lightClusters_.Append(builder, *device_.gpuRuntime, view.lightInput,
                                               frameResource, *view.activeLights, token,
@@ -1557,21 +1555,19 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         } else if (view.camera.hasActiveCamera) {
             const bool frozen = !view.settings.reflectionProbePreviews.empty() ||
                                 !view.settings.irradianceProbePreview.IsNull();
-            const auto basisPoints = [](float percent) {
-                return static_cast<std::uint32_t>(
-                    std::lround(static_cast<double>(percent) * 100.0));
-            };
-            DUCT_TRY_ASSIGN(exposureBuffer, postChain_.AppendExposure(
-                                                context.frameGraph, *publishedSceneColor,
-                                                frameResource, frame.view.exposureContext, frozen,
-                                                {.minEV = authored.minEV,
-                                                 .maxEV = authored.maxEV,
-                                                 .compensationEV = authored.compensationEV,
-                                                 .dt = frameSettings_->deltaSeconds,
-                                                 .speedUp = authored.speedUp,
-                                                 .speedDown = authored.speedDown,
-                                                 .lowBP = basisPoints(authored.lowPercent),
-                                                 .highBP = basisPoints(authored.highPercent)}));
+            DUCT_TRY_ASSIGN(
+                exposureBuffer,
+                postChain_.AppendExposure(
+                    context.frameGraph, *publishedSceneColor, frameResource,
+                    frame.view.exposureContext, frozen,
+                    {.minEV = authored.minEV,
+                     .maxEV = authored.maxEV,
+                     .compensationEV = authored.compensationEV,
+                     .dt = frameSettings_->deltaSeconds,
+                     .speedUp = authored.speedUp,
+                     .speedDown = authored.speedDown,
+                     .lowBP = scene::ExposurePercentToBasisPoints(authored.lowPercent),
+                     .highBP = scene::ExposurePercentToBasisPoints(authored.highPercent)}));
         }
     }
 

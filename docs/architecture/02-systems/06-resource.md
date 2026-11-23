@@ -160,7 +160,8 @@ transaction; GI publication uses the same lighting package and adoption path as 
 负载依次为 inputRevision、依赖 AssetId 数组（16 B/项）、surface 数组（64 B/项：
 SceneEntityId、mesh AssetId、mesh ArtifactId 和四个 float32 UV scale/bias），最后是
 `width × 2*height` 线性 RGBA16F 像素，恰好 `16 * width * height` 字节。读写均要求尺寸
-1–4096、surface 数 1–64、每项三个身份非空且实体唯一、UV 矩形有限并落在 [0,1]；
+1–4096、surface 数 1–64、每项三个身份非空且实体唯一、UV 矩形有限并落在 [0,1]，
+且上下两页所有 FP16 通道均为有限值；
 读取拒绝截断或多余字节。
 
 发布包将 scene 级 recipe `<SceneStem>_Lighting/Surface Lightmap <SceneAssetId>.ductbake`、

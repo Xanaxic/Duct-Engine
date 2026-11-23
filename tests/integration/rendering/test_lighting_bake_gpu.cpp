@@ -4,6 +4,7 @@
 #include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/render_runtime/irradiance_bake_gpu_volume.h"
 #include "engine/rendering/render_runtime/lighting_bake_gpu_processor.h"
+#include "engine/rendering/render_runtime/lightmap_bake_gpu_processor.h"
 #include "engine/rendering/render_runtime/reflection_bake_gpu_images.h"
 #include "engine/rendering/render_runtime/reflection_cube_encoder.h"
 #include "engine/rendering/rhi/rhi_timestamp.h"
@@ -505,6 +506,68 @@ class LightingBakeGpu : public RhiResourceContract {
     std::unique_ptr<render_runtime::ReflectionBakeGpuImages> reflection_;
     std::array<TextureHandle, 3> atlases_{};
 };
+
+TEST_F(LightingBakeGpu, NonFiniteLightmapReadbackRejectsTheReceiverBeforeCompletion) {
+    constexpr std::uint32_t size = 32;
+    constexpr std::uint32_t skyTexels = 6 * 32 * 32;
+    using Uint4 = std::array<std::uint32_t, 4>;
+    std::vector<Uint4> scene(4 + skyTexels / 2);
+    scene[2] = {0, 0, 4, skyTexels};
+    // Empty BVH and a uniform half-NaN sky force a non-finite continuation result.
+    std::fill(scene.begin() + 4, scene.end(), Uint4{0x7e00, 0, 0x7e00, 0});
+    std::vector<std::array<Uint4, 4>> texels(size * size);
+    texels[0] = {Uint4{}, Uint4{0, 0, std::bit_cast<std::uint32_t>(1.F), 0},
+                 Uint4{0, 0, std::bit_cast<std::uint32_t>(1.F), 1}, Uint4{0, 1, 0, 0}};
+
+    auto runtime = gpu_runtime::Runtime::Create({.device = device_.get()});
+    ASSERT_TRUE(runtime.IsOk()) << FormatError(runtime.GetError());
+    gpu_.emplace(std::move(runtime).Unwrap());
+    const auto library = shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT);
+    ASSERT_TRUE(library.IsOk()) << FormatError(library.GetError());
+    const auto package = library.Unwrap().FindVariantStage(
+        {.shader = {"render_runtime.lightmap_bake"}, .entryPoint = {"main"}},
+        shader::Stage::Compute, kResourceBackend);
+    ASSERT_TRUE(package.IsOk()) << FormatError(package.GetError());
+    const std::array tiles{render_runtime::LightmapBakeTile{0, 0, size}};
+    auto created = render_runtime::LightmapBakeGpuProcessor::Create(
+        *gpu_, package.Unwrap(), std::as_bytes(std::span{scene}), std::as_bytes(std::span{texels}),
+        size, size, tiles, 1);
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto processor = std::move(created).Unwrap();
+    auto polled = Result<void>::Ok();
+    for (unsigned pass = 0; pass < 8 && !processor->IsComplete() && polled.IsOk(); ++pass) {
+        auto* commands = BeginCommands();
+        ASSERT_NE(commands, nullptr);
+        const auto frame = device_->GetFrameResourceContext();
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        frame_graph::Graph graph;
+        const auto appended = processor->Append(graph, frame.Unwrap());
+        ASSERT_TRUE(appended.IsOk()) << FormatError(appended.GetError());
+        ASSERT_TRUE(graph.Compile().IsOk());
+        const auto executed = graph.Execute(*device_, *commands, {});
+        ASSERT_TRUE(executed.IsOk()) << FormatError(executed.GetError());
+        ASSERT_TRUE(SubmitAndWait(*commands));
+        const GpuRetirementToken submitted{.queue = GpuQueueClass::Graphics,
+                                           .progress = device_->GetLastSubmittedGpuProgress(),
+                                           .frameSerial = frame.Unwrap().frameSerial};
+        ASSERT_TRUE(processor->FinishFrame(submitted).IsOk());
+        polled = processor->Poll();
+    }
+    ASSERT_TRUE(polled.IsErr()) << "Corrupt lightmap incorrectly completed";
+    EXPECT_EQ(polled.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(polled.GetError().Message().find("receiver 0"), std::string::npos);
+    EXPECT_NE(polled.GetError().Message().find("tile (0, 0, 32)"), std::string::npos);
+    EXPECT_NE(polled.GetError().Message().find("L0"), std::string::npos);
+    EXPECT_NE(polled.GetError().Message().find("pixel (0, 0)"), std::string::npos);
+    EXPECT_FALSE(processor->IsComplete());
+    EXPECT_EQ(processor->CompletedTiles(), 0U);
+    EXPECT_TRUE(processor->TakePixels().empty());
+    EXPECT_TRUE(processor->Poll().IsErr());
+    processor->Cancel(); // The editor uses IsComplete to retire a cancelled processor.
+    EXPECT_TRUE(processor->IsComplete());
+    EXPECT_TRUE(processor->TakePixels().empty());
+    EXPECT_TRUE(processor->Shutdown().IsOk());
+}
 
 class LightingBakeInputs : public LightingBakeGpu,
                            public ::testing::WithParamInterface<std::pair<std::uint32_t, int>> {};

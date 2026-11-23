@@ -97,10 +97,11 @@ Current behavior:
   and material-slot matching evidence; ambiguous reimport returns NeedsRemap.
 - Mesh UVs preserve glTF's top-left texture origin, matching decoded texture rows. Authored tangent
   handedness is preserved; missing tangents are generated with bitangents converted to Duct's
-  `cross(normal, tangent) * sign` convention. For missing or wholly degenerate in-range
-  `TEXCOORD_1`, the vendored MIT xatlas packs all primitives into one lightmap UV page and
+  `cross(normal, tangent) * sign` convention. If any primitive lacks complete `TEXCOORD_1`
+  coverage, the vendored MIT xatlas packs all primitives into one lightmap UV page and
   duplicates vertices at seams without changing the vertex layout or material slots.
-  Authored nondegenerate or tiled coordinates are preserved. Reimport publishes fresh artifacts
+  Complete authored coordinates are preserved. Mixed input that also contains tiled UV1
+  is rejected rather than replacing those tiled coordinates. Reimport publishes fresh artifacts
   under the same asset identities; Refresh only rescans the catalog.
 - `PurgeRebuildableProjectCache` removes unreferenced directories under `.duct/artifacts/` and
   `.duct/thumbnails/` when present. It keeps last-good index locators, optional in-use artifact

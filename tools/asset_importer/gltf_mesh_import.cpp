@@ -1,6 +1,7 @@
 #include "gltf_mesh_import.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/core/math/double3.h"
 #include "engine/core/math/mat3.h"
 
 #define CGLTF_IMPLEMENTATION
@@ -207,24 +208,9 @@ struct Geometry {
     std::vector<resource::StaticMeshVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<resource::MeshResource::SubMesh> submeshes;
+    bool needsLightmapUvs = false;
+    bool hasTiledUv1 = false;
 };
-
-[[nodiscard]] auto NeedsLightmapUvs(const Geometry& geometry) -> bool {
-    // Preserve authored coordinates (including tiled UVs; the lightmap baker rejects those).
-    if (std::ranges::any_of(geometry.vertices, [](const auto& v) {
-            const auto uv = v.texCoord1;
-            return uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1;
-        }))
-        return false;
-    for (std::size_t i = 0; i < geometry.indices.size(); i += 3) {
-        const auto a = geometry.vertices[geometry.indices[i]].texCoord1;
-        const auto b = geometry.vertices[geometry.indices[i + 1]].texCoord1 - a;
-        const auto c = geometry.vertices[geometry.indices[i + 2]].texCoord1 - a;
-        if (static_cast<double>(b.x) * c.y != static_cast<double>(b.y) * c.x)
-            return false;
-    }
-    return true;
-}
 
 auto GenerateLightmapUvs(Geometry& geometry, const MeshImportOptions& options) -> Result<void> {
     const std::unique_ptr<xatlas::Atlas, decltype(&xatlas::Destroy)> atlas(xatlas::Create(),
@@ -450,6 +436,7 @@ auto AppendPrimitive(const cgltf_data& data, const cgltf_node& node,
         Warn(result, options, "normal transform is singular; using default (0,1,0)");
     const float reflection = linear.Determinant() < 0 ? -1.0F : 1.0F;
     const auto base = static_cast<std::uint32_t>(output.vertices.size());
+    bool completeUv1 = !uv1.empty();
     for (std::size_t i = 0; i < count; ++i) {
         resource::StaticMeshVertex vertex{};
         vertex.position =
@@ -473,9 +460,12 @@ auto AppendPrimitive(const cgltf_data& data, const cgltf_node& node,
             Warn(result, options, "mesh has non-finite texture coordinates; clamping to (0,0)");
         }
         if (!std::isfinite(vertex.texCoord1.x) || !std::isfinite(vertex.texCoord1.y)) {
+            completeUv1 = false;
             vertex.texCoord1 = {};
             Warn(result, options, "mesh has non-finite TEXCOORD_1; clamping to (0,0)");
         }
+        const auto lightUv = vertex.texCoord1;
+        output.hasTiledUv1 |= lightUv.x < 0 || lightUv.x > 1 || lightUv.y < 0 || lightUv.y > 1;
         auto tangent = tangents.empty() ? generatedTangents[i]
                                         : math::float3{tangents[i * 4], tangents[i * 4 + 1],
                                                        tangents[i * 4 + 2]};
@@ -499,11 +489,26 @@ auto AppendPrimitive(const cgltf_data& data, const cgltf_node& node,
     submesh.materialSlot = static_cast<std::uint32_t>(
         primitive.material ? cgltf_material_index(&data, primitive.material)
                            : data.materials_count);
+    const auto point = [](math::float3 p) { return math::double3{p.x, p.y, p.z}; };
     for (std::size_t i = 0; i < indices.size(); i += 3) {
+        if (completeUv1) {
+            const auto& a = output.vertices[base + indices[i]];
+            const auto& b = output.vertices[base + indices[i + 1]];
+            const auto& c = output.vertices[base + indices[i + 2]];
+            const double ux = double(b.texCoord1.x) - a.texCoord1.x;
+            const double uy = double(b.texCoord1.y) - a.texCoord1.y;
+            const double vx = double(c.texCoord1.x) - a.texCoord1.x;
+            const double vy = double(c.texCoord1.y) - a.texCoord1.y;
+            if (ux * vy == uy * vx &&
+                math::Cross(point(b.position) - point(a.position),
+                            point(c.position) - point(a.position)) != math::double3{})
+                completeUv1 = false;
+        }
         output.indices.push_back(base + indices[i]);
         output.indices.push_back(base + indices[i + (reflection < 0 ? 2 : 1)]);
         output.indices.push_back(base + indices[i + (reflection < 0 ? 1 : 2)]);
     }
+    output.needsLightmapUvs |= !completeUv1;
     output.submeshes.push_back(submesh);
     return Result<void>::Ok();
 }
@@ -585,7 +590,12 @@ auto ImportMeshGltf(const std::filesystem::path& path, const MeshImportOptions& 
         return Result<MeshImportResult>::Err(ErrorCode::InvalidData,
                                              "glTF scene contains no triangle geometry",
                                              ErrorSubsystem::Tooling);
-    if (NeedsLightmapUvs(geometry)) {
+    if (geometry.needsLightmapUvs) {
+        if (geometry.hasTiledUv1)
+            return Result<MeshImportResult>::Err(
+                ErrorCode::InvalidData,
+                "glTF mixes tiled TEXCOORD_1 with missing or degenerate lightmap UVs",
+                ErrorSubsystem::Tooling);
         const auto start = std::chrono::steady_clock::now();
         DUCT_TRY(GenerateLightmapUvs(geometry, options), path.string());
         result.lightmapUvSeconds =

@@ -10,6 +10,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <limits>
 #include <numeric>
 #include <utility>
@@ -74,6 +75,7 @@ struct LightmapBakeGpuProcessor::Impl {
     std::optional<GpuRetirementToken> lastUse;
     FrameResourceContext frame{};
     gpu_runtime::ReadbackTicket ticket{};
+    std::optional<Error> readbackError;
     std::vector<LightmapBakeTile> tiles;
     std::vector<std::vector<std::uint32_t>> occupied;
     std::uint64_t completedWork = 0, totalWork = 0;
@@ -292,7 +294,7 @@ auto LightmapBakeGpuProcessor::Create(gpu_runtime::Runtime& gpu, const shader::P
 auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext frame)
     -> Result<void> {
     auto& p = *impl_;
-    if (p.cancelled || p.pending || p.recorded || p.receiver == p.tiles.size())
+    if (p.cancelled || p.readbackError || p.pending || p.recorded || p.receiver == p.tiles.size())
         return Result<void>::Ok();
     const auto tile = p.tiles[p.receiver];
     const auto n = tile.size * tile.size;
@@ -409,6 +411,8 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
     if (p.device.IsDeviceLost())
         return Result<void>::Err(ErrorCode::DeviceLost, "Lightmap bake device lost",
                                  ErrorSubsystem::Rendering);
+    if (p.readbackError && !p.cancelled)
+        return Result<void>::Err(Error{*p.readbackError});
     if (!p.pending || !p.device.IsGpuProgressRetired(p.lastUse->progress))
         return Result<void>::Ok();
     const auto tile = p.tiles[p.receiver];
@@ -417,12 +421,30 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
         std::vector<std::byte> bytes(p.cancelled ? 0 : page * 2);
         DUCT_TRY(p.gpu.FinishReadback(p.ticket, bytes));
         if (!p.cancelled) {
-            for (std::size_t half = 0; half < 2; ++half)
-                for (std::size_t row = 0; row < tile.size; ++row)
+            for (std::size_t half = 0; half < 2; ++half) {
+                for (std::size_t row = 0; row < tile.size; ++row) {
+                    const auto* src = bytes.data() + page * half + p.tileLayout.pitch * row;
+                    for (std::uint32_t channel = 0; channel < 4 * tile.size; ++channel) {
+                        std::uint16_t word;
+                        std::memcpy(&word, src + channel * sizeof(word), sizeof(word));
+                        if ((word & 0x7c00U) == 0x7c00U) {
+                            p.pending = false;
+                            p.readbackError.emplace(
+                                ErrorCode::InvalidData,
+                                std::format("Non-finite lightmap channel for receiver {} tile "
+                                            "({}, {}, {}) page {} pixel ({}, {}), channel {}",
+                                            p.receiver, tile.x, tile.y, tile.size,
+                                            half == 0 ? "L0" : "L1", tile.x + channel / 4,
+                                            tile.y + row, channel % 4),
+                                ErrorSubsystem::Rendering);
+                            return Result<void>::Err(Error{*p.readbackError});
+                        }
+                    }
                     std::memcpy(p.pixels.data() +
                                     8ULL * ((half * p.height + tile.y + row) * p.width + tile.x),
-                                bytes.data() + page * half + p.tileLayout.pitch * row,
-                                8ULL * tile.size);
+                                src, 8ULL * tile.size);
+                }
+            }
             ++p.completedWork;
             ++p.receiver;
             p.receiverUploaded = false;
@@ -466,7 +488,8 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
 
 bool LightmapBakeGpuProcessor::IsComplete() const noexcept {
     const auto& p = *impl_;
-    return !p.recorded && !p.pending && (p.cancelled || p.receiver == p.tiles.size());
+    return !p.recorded && !p.pending &&
+           (p.cancelled || (!p.readbackError && p.receiver == p.tiles.size()));
 }
 
 auto LightmapBakeGpuProcessor::CompletedTiles() const noexcept -> std::uint32_t {

@@ -238,6 +238,66 @@ void WriteTextFile(const std::filesystem::path& path, const std::string& content
     file.write(content.data(), static_cast<std::streamsize>(content.size()));
 }
 
+TEST(MeshImportCore, RegeneratesIncompleteUv1UnlessAuthoredCoordinatesAreTiled) {
+    auto temp = duct::tests::TempDir::Create("mixed_lightmap_uv");
+    ASSERT_TRUE(temp.IsOk());
+    const auto path = temp.Unwrap().Subpath("surface.gltf");
+    WriteTextFile(path, R"({
+        "asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_1":1},"indices":2},
+                                {"attributes":{"POSITION":0},"indices":3}]}],
+        "buffers":[{"uri":"surface.bin","byteLength":92}],
+        "bufferViews":[{"buffer":0,"byteLength":48},
+                       {"buffer":0,"byteOffset":48,"byteLength":32},
+                       {"buffer":0,"byteOffset":80,"byteLength":6},
+                       {"buffer":0,"byteOffset":86,"byteLength":6}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3"},
+                     {"bufferView":1,"componentType":5126,"count":4,"type":"VEC2"},
+                     {"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"},
+                     {"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}]})");
+    constexpr std::array geometry{0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 1.F,
+                                  1.F, 0.F, 0.F, 0.F, 1.F, 0.F, 0.F, 1.F, 1.F, 1.F};
+    constexpr std::array<std::uint16_t, 6> indices{0, 1, 2, 2, 1, 3};
+    {
+        std::ofstream bin(temp.Unwrap().Subpath("surface.bin"), std::ios::binary);
+        bin.write(reinterpret_cast<const char*>(geometry.data()), sizeof(geometry));
+        bin.write(reinterpret_cast<const char*>(indices.data()), sizeof(indices));
+        ASSERT_TRUE(bin.good());
+    }
+    const auto imported = duct::asset_importer::ImportMesh(path);
+    ASSERT_TRUE(imported.IsOk()) << duct::FormatError(imported.GetError());
+    const auto& mesh = imported.Unwrap().mesh;
+    ASSERT_EQ(mesh.GetSubMeshes().size(), 2U);
+    for (const auto& part : mesh.GetSubMeshes()) {
+        SCOPED_TRACE(part.indexOffset);
+        ASSERT_EQ(part.indexCount, 3U);
+        const auto uv = [&](std::size_t v) {
+            return mesh.GetVertices()[mesh.GetIndices()[part.indexOffset + v]].texCoord1;
+        };
+        for (auto p : {uv(0), uv(1), uv(2)}) {
+            EXPECT_GE(p.x, 0.F);
+            EXPECT_LE(p.x, 1.F);
+            EXPECT_GE(p.y, 0.F);
+            EXPECT_LE(p.y, 1.F);
+        }
+        const auto b = uv(1) - uv(0), c = uv(2) - uv(0);
+        EXPECT_NE(b.x * c.y, b.y * c.x);
+    }
+    {
+        // The same mixed input must not discard deliberately tiled UV1.
+        std::fstream bin(temp.Unwrap().Subpath("surface.bin"),
+                         std::ios::in | std::ios::out | std::ios::binary);
+        bin.seekp(12 * sizeof(float) + 2 * sizeof(float));
+        constexpr float tiledU = 2.F;
+        bin.write(reinterpret_cast<const char*>(&tiledU), sizeof(tiledU));
+        ASSERT_TRUE(bin.good());
+    }
+    const auto tiled = duct::asset_importer::ImportMesh(path);
+    ASSERT_TRUE(tiled.IsErr()) << "Incomplete UV1 must not overwrite tiled UV1";
+    EXPECT_EQ(tiled.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(tiled.GetError().Message().find("tiled TEXCOORD_1"), std::string::npos);
+}
+
 TEST(MeshImportCore, GeneratedLightmapUvsSeparateNormalSeamsAndKeepFourTexelsOfPadding) {
     auto temp = duct::tests::TempDir::Create("lightmap_normal_seam");
     ASSERT_TRUE(temp.IsOk());

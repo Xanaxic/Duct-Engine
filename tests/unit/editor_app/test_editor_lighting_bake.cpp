@@ -99,7 +99,61 @@ class LightmapScenePacking : public ::testing::Test {
             return Result<void>::Err(std::move(added).TakeError());
         return Result<void>::Ok();
     }
+
+    auto InstallUvPair(std::optional<float> secondChartX) -> Result<void> {
+        std::vector<resource::StaticMeshVertex> vertices;
+        for (const float x : {0.F, 1.F}) {
+            for (const auto p :
+                 {math::float2{0, 0}, math::float2{.25F, 0}, math::float2{0, .25F}}) {
+                const auto uv = x == 0         ? p
+                                : secondChartX ? p + math::float2{*secondChartX, 0}
+                                               : math::float2{};
+                vertices.push_back(
+                    {.position = {x + p.x, p.y, 0}, .normal = {0, 0, 1}, .texCoord1 = uv});
+            }
+        }
+        DUCT_TRY(Install(resource::MeshResource{
+            std::move(vertices),
+            {0, 1, 2, 3, 4, 5},
+            std::vector<resource::MeshResource::SubMesh>{{0, 3, 0}, {3, 3, 0}}}));
+        DUCT_TRY(Receiver(1, {}));
+        return scene.SetName(*scene.FindBySceneId({0x6610, 1}), "Two charts");
+    }
 };
+
+TEST_F(LightmapScenePacking, RejectsMissingUvInOneSubmeshEvenWhenAnotherSubmeshHasUv) {
+    const auto installed = InstallUvPair(std::nullopt);
+    ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
+    const auto packed = PrepareLightmapBakeScene(scene, assets, resources);
+    ASSERT_TRUE(packed.IsErr()) << "Opaque triangle without UV1 was dropped from bake geometry";
+    EXPECT_EQ(packed.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(packed.GetError().Message().find("Two charts"), std::string::npos);
+    EXPECT_NE(packed.GetError().Message().find("submesh 1"), std::string::npos);
+}
+
+TEST_F(LightmapScenePacking, RejectsActualTexelOverlapBetweenCharts) {
+    const auto installed = InstallUvPair(.125F);
+    ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
+    const auto packed = PrepareLightmapBakeScene(scene, assets, resources);
+    ASSERT_TRUE(packed.IsErr()) << "Two charts actually covered the same texel";
+    EXPECT_EQ(packed.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(packed.GetError().Message().find("Two charts"), std::string::npos);
+    EXPECT_NE(packed.GetError().Message().find("charts 0 and 1"), std::string::npos);
+}
+
+TEST_F(LightmapScenePacking, GuardOverlapWarnsWithoutRejectingDisjointChartTexels) {
+    const auto installed = InstallUvPair(.35F);
+    ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
+    const auto before = log::SnapshotRecentEntries().nextSequence;
+    const auto packed = PrepareLightmapBakeScene(scene, assets, resources);
+    ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
+    EXPECT_EQ(packed.Unwrap().header.geometry[3], 2U);
+    const auto entries = log::ReadRecentDelta(before - 1);
+    EXPECT_TRUE(std::ranges::any_of(entries.entries, [](const auto& entry) {
+        return entry.entry.level == log::Level::Warn &&
+               entry.entry.message.find("Lightmap chart guards overlap") != std::string::npos;
+    }));
+}
 
 TEST_F(LightmapScenePacking, ImportedSharedEdgeMaterialPrimitivesReceiveDisjointBakeUvs) {
     auto source = tests::TempDir::Create("lightmap_gltf");
@@ -184,7 +238,8 @@ TEST_F(LightmapScenePacking, MissingUvNamesTheReceiver) {
     result = PrepareLightmapBakeScene(scene, assets, resources);
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Message(),
-              "Lightmap receiver 'Sponza' has no bakeable UV1 triangles");
+              "Lightmap receiver 'Sponza' has a nondegenerate triangle with zero UV1 area in "
+              "submesh 0");
 }
 
 TEST_F(LightmapScenePacking, ThinClosedWallStaysWeldedInPackedBvh) {

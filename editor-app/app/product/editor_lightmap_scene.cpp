@@ -26,6 +26,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <functional>
 #include <limits>
 #include <numeric>
@@ -235,7 +236,6 @@ auto GatherTriangles(const LightmapBakeSource& source, std::vector<Triangle>& tr
     };
 
     std::vector<ReceiverTriangles> ranges;
-    std::size_t degenerateUvTriangles = 0;
     const auto validUv = [](math::float2 uv) {
         return uv.x >= 0.0F && uv.x <= 1.0F && uv.y >= 0.0F && uv.y <= 1.0F;
     };
@@ -256,7 +256,9 @@ auto GatherTriangles(const LightmapBakeSource& source, std::vector<Triangle>& tr
         const auto first = static_cast<std::uint32_t>(triangles.size());
         double worldArea = 0.0, uvArea = 0.0;
         bool hasOpaqueTriangles = false;
-        for (const auto& part : mesh.GetSubMeshes()) {
+        const auto submeshes = mesh.GetSubMeshes();
+        for (std::size_t submesh = 0; submesh < submeshes.size(); ++submesh) {
+            const auto& part = submeshes[submesh];
             if (part.indexCount == 0)
                 continue;
             if (cancelled.load(std::memory_order_relaxed))
@@ -291,10 +293,11 @@ auto GatherTriangles(const LightmapBakeSource& source, std::vector<Triangle>& tr
                 const double v = static_cast<double>(b.uv.y) - a.uv.y;
                 const double uv = .5 * std::abs(u * (static_cast<double>(c.uv.y) - a.uv.y) -
                                                 v * (static_cast<double>(c.uv.x) - a.uv.x));
-                if (uv == 0.0) {
-                    ++degenerateUvTriangles;
-                    continue;
-                }
+                if (uv == 0.0)
+                    return Result<std::vector<ReceiverTriangles>>::Err(ReceiverError(
+                        input, std::format("has a nondegenerate triangle with zero UV1 area in "
+                                           "submesh {}",
+                                           submesh)));
                 if (triangles.size() == kLeafBit - 1U)
                     return Result<std::vector<ReceiverTriangles>>::Err(
                         Invalid("Lightmap geometry exceeds the packed triangle index range"));
@@ -324,9 +327,6 @@ auto GatherTriangles(const LightmapBakeSource& source, std::vector<Triangle>& tr
         receivers.push_back({.entity = input.entity, .surface = input.surface, .size = tile});
         ranges.push_back({first, count});
     }
-    if (degenerateUvTriangles != 0)
-        DUCT_LOG_WARN(log::Category{"LightingBake"},
-                      "Skipped %zu lightmap triangles with zero UV1 area", degenerateUvTriangles);
     return Result<std::vector<ReceiverTriangles>>::Ok(std::move(ranges));
 }
 
@@ -507,17 +507,17 @@ struct Coverage {
 }
 
 auto Rasterize(std::span<const Triangle> triangles, const PackedLightmapReceiver& receiver,
-               std::uint32_t width, std::span<TexelWorkItem> texels,
-               const std::atomic_bool& cancelled) -> bool {
+               const LightmapBakeSource::Receiver& input, std::uint32_t width,
+               std::span<TexelWorkItem> texels, const std::atomic_bool& cancelled) -> Result<void> {
     const int size = static_cast<int>(receiver.size);
     const double span = size - 2 * static_cast<int>(kGuard) - 1;
     auto* const base = texels.data() + receiver.y * width + receiver.x;
     const auto at = [&](int x, int y) -> TexelWorkItem& { return base[y * width + x]; };
     std::vector<double> area(static_cast<std::size_t>(size) * size);
-    bool covered = false, conflict = false;
+    bool covered = false;
     for (const auto& tri : triangles) {
         if (cancelled.load(std::memory_order_relaxed))
-            return false;
+            return Result<void>::Err(Cancelled());
         std::array<Point2, 3> uv{};
         for (std::size_t i = 0; i < uv.size(); ++i) {
             const auto v = tri.vertices[i].uv;
@@ -543,7 +543,10 @@ auto Rasterize(std::span<const Triangle> triangles, const PackedLightmapReceiver
                     continue;
                 auto& current = at(x, y);
                 auto& best = area[static_cast<std::size_t>(y) * size + x];
-                conflict |= current.sample[1] != 0 && current.shading[3] != tri.chart;
+                if (current.sample[1] != 0 && current.shading[3] != tri.chart)
+                    return Result<void>::Err(ReceiverError(
+                        input, std::format("has overlapping UV1 charts {} and {} at texel ({}, {})",
+                                           current.shading[3], tri.chart, x, y)));
                 if (cover.area < best ||
                     (cover.area == best && current.position[3] < tri.primitive))
                     continue;
@@ -563,26 +566,29 @@ auto Rasterize(std::span<const Triangle> triangles, const PackedLightmapReceiver
             }
         }
     }
+    if (!covered)
+        return Result<void>::Err(ReceiverError(input, "has no sampleable UV1 texels"));
     // Each chart owns a two-texel guard. Detect intersections even when interiors don't overlap.
     constexpr int reach = 2 * kGuard;
-    for (int y = 0; y < size && !conflict; ++y)
-        for (int x = 0; x < size && !conflict; ++x) {
+    bool guardOverlap = false;
+    for (int y = 0; y < size && !guardOverlap; ++y)
+        for (int x = 0; x < size && !guardOverlap; ++x) {
             const auto& current = at(x, y);
             if (current.sample[1] == 0)
                 continue;
-            for (int yy = y; yy < std::min(size, y + reach + 1) && !conflict; ++yy)
+            for (int yy = y; yy < std::min(size, y + reach + 1) && !guardOverlap; ++yy)
                 for (int xx = std::max(0, x - reach); xx < std::min(size, x + reach + 1); ++xx) {
                     const auto& other = at(xx, yy);
                     if (other.sample[1] != 0 && current.shading[3] != other.shading[3]) {
-                        conflict = true;
+                        guardOverlap = true;
                         break;
                     }
                 }
         }
-    if (conflict)
+    if (guardOverlap)
         DUCT_LOG_WARN(log::Category{"LightingBake"}, "Lightmap chart guards overlap on receiver %s",
                       core::FormatGuid(receiver.entity).c_str());
-    return covered;
+    return Result<void>::Ok();
 }
 
 struct Bin {
@@ -988,14 +994,10 @@ auto PackLightmapBakeScene(const LightmapBakeSource& source, const std::atomic_b
         AssignCharts(faces);
         if (cancelled.load(std::memory_order_relaxed))
             return Result<PackedLightmapScene>::Err(Cancelled());
-        if (!Rasterize(faces, packed.receivers[i], packed.width, packed.texels, cancelled)) {
-            if (cancelled.load(std::memory_order_relaxed))
-                return Result<PackedLightmapScene>::Err(Cancelled());
-            return Result<PackedLightmapScene>::Err(
-                ReceiverError(*std::ranges::find(source.receivers, packed.receivers[i].entity,
-                                                 &LightmapBakeSource::Receiver::entity),
-                              "has no sampleable UV1 texels"));
-        }
+        const auto& receiver = packed.receivers[i];
+        const auto& input = *std::ranges::find(source.receivers, receiver.entity,
+                                               &LightmapBakeSource::Receiver::entity);
+        DUCT_TRY(Rasterize(faces, receiver, input, packed.width, packed.texels, cancelled));
     }
     const auto rasterMs = ElapsedMs(rasterStarted);
     const auto bvhStarted = platform::ReadMonotonicTimeNs();

@@ -5866,6 +5866,33 @@ TEST_F(ForwardLightmaps, BakedLocalLightSkipsOnlyValidLightmappedSurfaces) {
                 .002F);
 }
 
+TEST_F(ForwardLightmaps, FirstLocalLightInitializesClustersAfterLightmappedFrame) {
+    using namespace duct;
+    const auto setup = PrepareReceivers();
+    ASSERT_TRUE(setup.IsOk()) << FormatError(setup.GetError());
+    Receiver(0).mobility = Receiver(1).mobility = scene::MeshMobility::Static;
+    auto& point = *scene_->world.TryGetComponent<scene::PointLight>(point_);
+    point.enabled = false;
+    scene_->world.ForEachEntityWith<scene::SpotLight>(
+        [](auto, scene::SpotLight& spot) { spot.enabled = false; });
+    scene_->world.ForEachEntityWith<scene::DirectionalLight>(
+        [](auto, scene::DirectionalLight& sun) { sun.intensity = 0; });
+    auto lightmaps = std::make_shared<scene::LightmapSet>(input_);
+    lightmaps->atlas = atlases_[0];
+    ASSERT_TRUE(scene_->scene.SetLightmaps(std::move(lightmaps)).IsOk());
+
+    const auto before = CaptureLinear(0, probes_[1]);
+    ASSERT_TRUE(before.IsOk()) << FormatError(before.GetError());
+    EXPECT_NEAR(Sample(before.Unwrap(), 28, 49, 1), .96F * .25F / math::kPi, .003F);
+    point.enabled = true;
+    const auto after = CaptureLinear(1, probes_[1]);
+    ASSERT_TRUE(after.IsOk()) << FormatError(after.GetError());
+    ASSERT_GT(after.Unwrap().table.size(), 16U);
+    EXPECT_TRUE(std::ranges::any_of(std::span(after.Unwrap().table).subspan(16),
+                                    [](auto mask) { return mask == 1; }));
+    EXPECT_GT(Sample(after.Unwrap(), 28, 49, 1) - Sample(before.Unwrap(), 28, 49, 1), .03F);
+}
+
 TEST_F(ForwardLightmaps, SceneBindingsReplaceProbeAndRejectStaleMesh) {
     using namespace duct;
     log::SetCategoryLevel("D3D12", log::Level::Debug);

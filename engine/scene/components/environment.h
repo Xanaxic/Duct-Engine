@@ -46,6 +46,8 @@ enum class ExposureFieldIssue : std::uint8_t {
 
 [[nodiscard]] auto ValidateExposureFields(const ExposureSettings& settings) noexcept
     -> ExposureFieldIssue;
+// Input must be finite and in [0, 100].
+[[nodiscard]] auto ExposurePercentToBasisPoints(float percent) noexcept -> std::uint32_t;
 [[nodiscard]] auto ExposureIssueMessage(ExposureFieldIssue issue) noexcept -> const char*;
 [[nodiscard]] auto ComputeExposureMultiplier(float baseEV, float compensationEV) noexcept -> float;
 

@@ -39,6 +39,19 @@ auto ValidateSurfaces(std::span<const LightmapSurfaceDesc> surfaces) -> Result<v
     return Result<void>::Ok();
 }
 
+auto ValidatePixels(std::span<const std::byte> pixels) -> Result<void> {
+    // Pixels are little-endian half words; the exponent is in the high byte.
+    const auto* data = pixels.data();
+    for (std::size_t i = 1; i < pixels.size(); i += 2) {
+        if ((std::to_integer<unsigned>(data[i]) & 0x7cU) == 0x7cU)
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Non-finite DLM0 atlas channel at byte " +
+                                         std::to_string(i - 1),
+                                     ErrorSubsystem::Resource);
+    }
+    return Result<void>::Ok();
+}
+
 template <typename Id> auto ReadId(const std::byte* data) -> Id {
     return {detail::ReadU64LE(data), detail::ReadU64LE(data + 8)};
 }
@@ -71,7 +84,8 @@ auto ValidateLightmap(const LightmapResourceDesc& d) -> Result<void> {
         d.dependencies.size() > std::numeric_limits<std::uint32_t>::max())
         return Result<void>::Err(ErrorCode::InvalidData, "DLM0 provenance exceeds format limits",
                                  ErrorSubsystem::Resource);
-    return ValidateSurfaces(d.surfaces);
+    DUCT_TRY(ValidateSurfaces(d.surfaces));
+    return ValidatePixels(d.pixels);
 }
 
 auto WriteLightmapToBytes(const LightmapResourceDesc& d) -> Result<std::vector<std::byte>> {
@@ -137,6 +151,7 @@ auto Traits<LightmapResource>::LoadFromBytes(std::span<const std::byte> bytes)
         d.surfaces.push_back({ReadId<core::SceneEntityId>(p), ReadId<core::AssetId>(p + 16),
                               ReadId<core::ArtifactId>(p + 32), ReadFloat4LE(p + 48)});
     DUCT_TRY(ValidateSurfaces(d.surfaces));
+    DUCT_TRY(ValidatePixels({p, pixels}));
     d.pixels.assign(p, p + pixels);
     return R::Ok(LightmapResource(std::move(d)));
 }
