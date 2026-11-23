@@ -1,4 +1,5 @@
 #include "editor-app/app/product/editor_lighting_bake_inputs.h"
+#include "editor-app/app/product/editor_lightmap_bake.h"
 #include "editor-app/app/product/editor_lightmap_scene.h"
 
 #include "editor-app/app/product/composition/editor_command_menus.h"
@@ -948,6 +949,9 @@ TEST(LightingBakeInputs, PhysicalInputsSeparateReflectionEditsAndAdoptedIrradian
     probe.reflection.assetId = {41, 2};
     EXPECT_EQ(inputs().irradiance, movedProbe.irradiance);
     EXPECT_EQ(inputs().reflections, movedProbe.reflections);
+    mesh.mobility = scene::MeshMobility::Static;
+    EXPECT_EQ(movedProbe.irradiance, inputs().irradiance);
+    EXPECT_NE(movedProbe.reflections, inputs().reflections);
     const auto expectBothChanged = [&](const auto& before) {
         const auto after = inputs();
         EXPECT_NE(before.irradiance, after.irradiance);
@@ -991,7 +995,7 @@ TEST(LightingBakeInputs, PhysicalInputsSeparateReflectionEditsAndAdoptedIrradian
     EXPECT_TRUE(FrozenLightingScene::Freeze(author, assets, resources).IsOk());
 }
 
-TEST(LightingBakeInputs, LocalLightEditsAffectOnlyTheSurfaceBakeIdentity) {
+TEST(LightingBakeInputs, LocalLightEnergyAndShadowsInvalidateOnlyTheirConsumers) {
     io::VFS vfs;
     resource::Registry resources(vfs);
     resource::AssetRegistry assets;
@@ -999,18 +1003,58 @@ TEST(LightingBakeInputs, LocalLightEditsAffectOnlyTheSurfaceBakeIdentity) {
     scene::World author(world);
     const auto lamp = author.CreateEntity().Unwrap();
     auto& light = world.AddComponent<scene::RectangleLight>(lamp).Unwrap().get();
+    const auto point = author.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        world.AddComponent<scene::PointLight>(point, scene::PointLight{.intensity = 1}).IsOk());
+    const auto spot = author.CreateEntity().Unwrap();
+    auto& cone = world.AddComponent<scene::SpotLight>(spot).Unwrap().get();
+    cone.intensity = 1;
     const auto capture = [&] { return CaptureLightingBakeInputs(author, assets, resources, {}); };
-    const auto before = capture();
+    auto previous = capture();
+    const auto check = [&](bool reflected, bool surface) {
+        auto current = capture();
+        EXPECT_EQ(previous.irradiance, current.irradiance);
+        EXPECT_EQ(previous.reflections != current.reflections, reflected);
+        EXPECT_EQ(previous.lightmaps != current.lightmaps, surface);
+        previous = std::move(current);
+    };
+    light.shadowNormalOffset = 2;
+    check(false, false);
+    light.castsShadow = true;
+    check(true, false);
+    light.shadowDepthBias = 2;
+    check(true, false);
+    light.shadowNormalOffset = 3;
+    check(true, false);
+    light.shadowNormalOffset = -1;
+    check(true, false);
+    light.castsShadow = false;
+    check(false, false);
     light.baked = true;
-    const auto baked = capture();
-    EXPECT_EQ(before.irradiance, baked.irradiance);
-    EXPECT_EQ(before.reflections, baked.reflections);
-    EXPECT_NE(before.lightmaps, baked.lightmaps);
+    check(true, true);
     light.luminance *= 2;
-    const auto bright = capture();
-    EXPECT_EQ(baked.irradiance, bright.irradiance);
-    EXPECT_EQ(baked.reflections, bright.reflections);
-    EXPECT_NE(baked.lightmaps, bright.lightmaps);
+    check(true, true);
+    light.range *= 2;
+    check(true, true);
+    light.width *= 2;
+    check(true, true);
+    cone.outerHalfAngle *= 1.2F;
+    check(true, true);
+    ASSERT_TRUE(author.SetTransform(lamp, {.position = {1, 0, 0}}).IsOk());
+    check(true, true);
+    ASSERT_TRUE(author.SetTransform(lamp, {.position = {1, -0.0F, 0}}).IsOk());
+    check(false, false);
+    const auto q = math::Quat::FromAxisAngle({0, 1, 0}, .4F);
+    ASSERT_TRUE(author.SetTransform(point, {.rotation = q}).IsOk());
+    check(false, false);
+    ASSERT_TRUE(author.SetTransform(spot, {.rotation = q}).IsOk());
+    check(true, true);
+    ASSERT_TRUE(author.SetTransform(spot, {.rotation = {-q.x, -q.y, -q.z, -q.w}}).IsOk());
+    check(false, false);
+    light.enabled = false;
+    check(true, true);
+    light.luminance *= 2;
+    check(false, true); // Surface input invalidation is intentionally unchanged for inactive data.
 }
 
 TEST(LightingBakeInputs, ExposureChangesPreserveEveryPhysicalBakeIdentity) {
@@ -1125,7 +1169,7 @@ TEST_F(DirectionalLightBakeInputs, DirectionalLightAxisRotationPreservesBothStag
     }
 }
 
-TEST(FrozenLightingScene, LocalLightsAreNeitherBakeInputsNorCapturedComponents) {
+TEST(FrozenLightingScene, PreservesLocalEmittersAndSharesOnlyTheSelectedLightmapLease) {
     io::VFS vfs;
     resource::Registry resources(vfs);
     resource::AssetRegistry assets;
@@ -1141,32 +1185,70 @@ TEST(FrozenLightingScene, LocalLightsAreNeitherBakeInputsNorCapturedComponents) 
     const auto original = captureInputs();
     const auto lamp = author.CreateEntity().Unwrap();
     const auto lampId = author.GetSceneId(lamp).value();
+    const auto panel = author.CreateEntity().Unwrap();
+    const auto panelId = author.GetSceneId(panel).value();
     ASSERT_TRUE(
         world.AddComponent<scene::PointLight>(lamp, scene::PointLight{.intensity = 2.0F}).IsOk());
     // A local component does not mask a separate baked component on the same entity.
     ASSERT_TRUE(
         world.AddComponent<scene::SpotLight>(sun, scene::SpotLight{.intensity = 4.0F}).IsOk());
+    ASSERT_TRUE(world.AddComponent<scene::RectangleLight>(panel).IsOk());
+    ASSERT_TRUE(author.SetParent(lamp, sun).IsOk());
+    ASSERT_TRUE(author.SetParent(panel, lamp).IsOk());
+    ASSERT_TRUE(author.SetTransform(sun, {.position = {0, 4, 0}}).IsOk());
     const auto added = captureInputs();
     EXPECT_EQ(added.irradiance, original.irradiance);
-    EXPECT_EQ(added.reflections, original.reflections);
+    EXPECT_NE(added.reflections, original.reflections);
     ASSERT_TRUE(author.SetTransform(lamp, {.position = {1, 2, 3}}).IsOk());
     world.TryGetComponent<scene::SpotLight>(sun)->color = {0.2F, 1, 0.4F};
     const auto edited = captureInputs();
     EXPECT_EQ(edited.irradiance, original.irradiance);
-    EXPECT_EQ(edited.reflections, original.reflections);
+    EXPECT_NE(edited.reflections, added.reflections);
 
-    auto frozen = FrozenLightingScene::Freeze(author, assets, resources);
+    auto registered = RegisterLightmapAtlas(resources, 1, 1, 1, {}, std::vector<std::byte>(16),
+                                            ResourceLease{resources}, edited.lightmaps, 8);
+    ASSERT_TRUE(registered.IsOk()) << FormatError(registered.GetError());
+    auto mounted = std::move(registered).Unwrap();
+    const auto atlas = mounted->atlas;
+    ASSERT_TRUE(author.SetLightmaps(mounted).IsOk());
+    const auto withAtlas = captureInputs();
+    EXPECT_NE(withAtlas.reflections, edited.reflections);
+    EXPECT_EQ(withAtlas.lightmaps, edited.lightmaps);
+    EXPECT_EQ(withAtlas.reflectionLightmap.samplePairs, 8U);
+    const auto differentQuality =
+        CaptureLightingBakeInputs(author, assets, resources, "published GI", {},
+                                  ReflectionLightmapInput{{}, edited.lightmaps, 16});
+    EXPECT_NE(differentQuality.reflections, withAtlas.reflections);
+    auto frozen = FrozenLightingScene::Freeze(author, assets, resources, {}, edited.lightmaps);
     ASSERT_TRUE(frozen.IsOk()) << frozen.GetError().Message();
     const auto& copy = frozen.Unwrap()->Scene();
+    EXPECT_EQ(copy.GetLightmaps(), mounted.get());
+    const auto stale = FrozenLightingScene::Freeze(author, assets, resources, {}, "old revision");
+    ASSERT_TRUE(stale.IsOk()) << FormatError(stale.GetError());
+    EXPECT_EQ(stale.Unwrap()->Scene().GetLightmaps(), nullptr);
     const auto frozenSun = copy.FindBySceneId(sunId);
     const auto frozenLamp = copy.FindBySceneId(lampId);
+    const auto frozenPanel = copy.FindBySceneId(panelId);
     ASSERT_TRUE(frozenSun.has_value());
     ASSERT_TRUE(frozenLamp.has_value());
+    ASSERT_TRUE(frozenPanel.has_value());
     EXPECT_NE(copy.GetWorld().TryGetComponent<scene::DirectionalLight>(*frozenSun), nullptr);
-    EXPECT_EQ(copy.GetWorld().TryGetComponent<scene::SpotLight>(*frozenSun), nullptr);
-    EXPECT_EQ(copy.GetWorld().TryGetComponent<scene::PointLight>(*frozenLamp), nullptr);
-    EXPECT_NE(world.TryGetComponent<scene::SpotLight>(sun), nullptr);
-    EXPECT_NE(world.TryGetComponent<scene::PointLight>(lamp), nullptr);
+    ASSERT_NE(copy.GetWorld().TryGetComponent<scene::SpotLight>(*frozenSun), nullptr);
+    ASSERT_NE(copy.GetWorld().TryGetComponent<scene::PointLight>(*frozenLamp), nullptr);
+    ASSERT_NE(copy.GetWorld().TryGetComponent<scene::RectangleLight>(*frozenPanel), nullptr);
+    EXPECT_EQ(
+        copy.GetWorld().TryGetComponent<scene::LocalToWorld>(*frozenLamp)->matrix.GetTranslation(),
+        (math::float3{1, 6, 3}));
+    EXPECT_EQ(
+        copy.GetWorld().TryGetComponent<scene::LocalToWorld>(*frozenPanel)->matrix.GetTranslation(),
+        (math::float3{1, 6, 3}));
+    ASSERT_TRUE(author.SetLightmaps(nullptr).IsOk());
+    EXPECT_EQ(captureInputs().reflections, edited.reflections);
+    mounted.reset();
+    EXPECT_TRUE(resources.IsValid(atlas));
+    ASSERT_TRUE(frozen.Unwrap()->SetMountedLightmap(nullptr).IsOk());
+    EXPECT_EQ(copy.GetLightmaps(), nullptr);
+    EXPECT_FALSE(resources.IsValid(atlas));
     world.TryGetComponent<scene::DirectionalLight>(sun)->intensity = 3.0F;
     const auto changed = captureInputs();
     EXPECT_NE(changed.irradiance, original.irradiance);

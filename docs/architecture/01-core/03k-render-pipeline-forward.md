@@ -257,15 +257,15 @@ retirement. HdrCubeCapture performs six real Forward HDR views/readbacks; render
 PrepareCubePrefilter + parallel face filtering. The generic filter has no probe identity;
 editor-app LightingBake attaches the real probe/source metadata and owns frozen
 inputs, whole-stage previews, cancellation and publication through ProjectAssets/WriteSession.
-`Scene → Lighting → Bake` schedules stale Irradiance, Reflection and Surface Lightmap stages
-independently; a new GI result invalidates reflection capture. A registered Scene publishes
-the probe stages that ran, then bakes and immediately attaches the surface atlas in memory.
-It publishes the atlas as `.ductlightmap` and associates its scene-level AssetId in one undoable
-edit after catalog adoption. Save persists that reference; baking does not rewrite the scene.
-Unregistered scenes keep an in-memory atlas only. A fresh
-probe result is preserved when only a local light changed. `Bake Lightmaps Only` bypasses
-both probe stages; `Rebuild All` starts all present stages from scratch. In-flight commands
-cannot replace the active request.
+`Scene → Lighting → Bake` runs stale stages in dependency order: Irradiance, Surface Lightmap,
+then Reflection. Reflection uses the selected GI and shares the final, current Lightmap mount
+with the author world. When the scene is registered, the surface atlas appears first in memory;
+reflection capture waits for the `.ductlightmap` artifact to be adopted so that the published
+reflection recipe names the same inputs after reopening. Save persists the scene-level reference;
+baking does not rewrite the scene. Unregistered scenes keep an in-memory atlas only.
+Local light energy changes invalidate Lightmap and Reflection; effective shadow settings invalidate
+only Reflection. `Bake Lightmaps Only` bypasses both probe stages; `Rebuild All` starts all present
+stages from scratch. In-flight commands cannot replace the active request.
 The editor holds immutable mesh, material, texture and sky inputs while a job packs the
 lightmap scene. The published lightmap set owns the atlas and its receiver mesh artifacts.
 An active Play world keeps its cloned set alive when the author world replaces or detaches it;

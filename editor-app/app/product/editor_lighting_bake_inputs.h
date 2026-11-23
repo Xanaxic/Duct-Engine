@@ -4,10 +4,12 @@
 #include "engine/core/error/result.h"
 #include "engine/rendering/render_assets/environment/irradiance_probe_geometry.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
+#include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "engine/scene/components/reflection_probe.h"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -22,17 +24,32 @@ class ComputeWorldTransforms;
 
 namespace duct::editor {
 
+struct ReflectionLightmapInput {
+    core::ArtifactId artifact{};
+    std::string revision;
+    std::uint32_t samplePairs = 0;
+
+    [[nodiscard]] static auto From(const scene::LightmapSet* mounted, std::string_view revision)
+        -> ReflectionLightmapInput;
+    auto operator==(const ReflectionLightmapInput&) const -> bool = default;
+};
+
 struct LightingBakeInputs {
     std::string irradiance;
     std::string reflections;
     std::string lightmaps;
+    std::string reflectionScene;
+    ReflectionLightmapInput reflectionLightmap;
+
+    void SelectReflectionInputs(std::string_view irradianceIdentity,
+                                ReflectionLightmapInput lightmap);
 };
 // Physical stage inputs, independent of names, editor state and output associations.
 [[nodiscard]] auto CaptureLightingBakeInputs(
     scene::World& author, const resource::AssetRegistry& assets, resource::Registry& resources,
     std::string_view irradianceIdentity,
-    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback = {})
-    -> LightingBakeInputs;
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback = {},
+    std::optional<ReflectionLightmapInput> selectedLightmap = {}) -> LightingBakeInputs;
 
 // Owner-thread world clone and leases of immutable resource versions. The capture owner retains
 // this object through its last GPU retirement.
@@ -46,8 +63,10 @@ class FrozenLightingScene final {
     [[nodiscard]] static auto
     Freeze(const scene::World& author, const resource::AssetRegistry& assets,
            resource::Registry& resources,
-           std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback = {})
-        -> Result<std::unique_ptr<FrozenLightingScene>>;
+           std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback = {},
+           std::string_view lightmapRevision = {}) -> Result<std::unique_ptr<FrozenLightingScene>>;
+    [[nodiscard]] auto SetMountedLightmap(scene_renderer::MountedSceneLightmap lightmap)
+        -> Result<void>;
     [[nodiscard]] auto RenderWorld() noexcept -> scene_renderer::RenderSceneWorldDesc;
     [[nodiscard]] auto Scene() const noexcept -> const scene::World&;
     [[nodiscard]] auto Probes() const noexcept

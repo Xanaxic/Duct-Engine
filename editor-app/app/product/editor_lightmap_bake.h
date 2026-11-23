@@ -16,11 +16,11 @@ struct LightmapSet;
 namespace duct::editor {
 
 [[nodiscard]] auto HasStaticLightmapReceivers(const scene::World& world) -> bool;
-[[nodiscard]] auto RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope,
-                                         std::uint32_t width, std::uint32_t height,
-                                         std::span<const PackedLightmapReceiver> receivers,
-                                         std::vector<std::byte> pixels,
-                                         ResourceLease receiverMeshes, std::string inputRevision)
+[[nodiscard]] auto
+RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope, std::uint32_t width,
+                      std::uint32_t height, std::span<const PackedLightmapReceiver> receivers,
+                      std::vector<std::byte> pixels, ResourceLease receiverMeshes,
+                      std::string inputRevision, std::uint32_t samplePairs)
     -> Result<std::shared_ptr<const scene::LightmapSet>>;
 
 } // namespace duct::editor

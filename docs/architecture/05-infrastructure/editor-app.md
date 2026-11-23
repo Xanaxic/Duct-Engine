@@ -519,14 +519,19 @@ results but are out of date until re-baked. External linked resources retain in-
 Stage selection follows separate GI and reflection freshness. Reflection-probe edits retain the GI
 checkpoint: Preview recaptures only reflections with current Preview GI; Bake recaptures only
 reflections with fresh complete Final GI (in memory or published). Otherwise Bake resumes a complete GI Preview for the
-same document generation and GI inputs, or starts Preview followed by Final. A manual Bake with
-all published stages fresh deliberately performs a complete rebake. Source-asset reload events still invalidate their dependent stages even if a
+same document generation and GI inputs, or starts Preview followed by Final. A manual Bake skips
+stages that are already fresh. Source-asset reload events still invalidate their dependent stages even if a
 published locator is reused. Only a complete accepted final tier establishes GI freshness.
 
-FrozenLightingScene clones author data on its owner thread, leases immutable mesh/material/texture/
-environment handles and removes all local-reflection and authored irradiance-volume components.
-The latter supplies validated grids. Preview starts with zero E; Final reads the complete second
-Preview round. Reflection capture reads the completed GI quality selected by the request.
+FrozenLightingScene clones author data on its owner thread and leases immutable mesh, material,
+texture and environment handles. Local emitters and their hierarchy remain in the clone; local
+reflection and irradiance-volume components are removed to avoid feedback. The latter supplies
+validated grids. Preview starts with zero E; Final reads the complete second Preview round.
+Reflection starts only after the requested GI and surface stages finish. The clone shares the atlas
+and receiver leases of the selected current mount. A stored atlas contributes its artifact and
+input revision to reflection freshness; a session atlas contributes its revision and bake quality.
+The current capture views still omit local direct lights and the surface atlas; the capture shader
+and shared shadow-atlas scheduling are unchanged.
 Capture reuses GPU residency. Reflection filtering runs each probe × face as one shared JobSystem
 job; the entire stage finishes before exposure.
 The frame driver appends capture views/readbacks, checks CanSubmitPreview, and calls FinishFrame

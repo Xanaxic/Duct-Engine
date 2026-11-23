@@ -134,7 +134,6 @@ struct LightingBake::Impl {
     std::vector<std::pair<core::AssetId, std::string>> dependencies;
     std::shared_ptr<FrozenLightingScene> frozen;
     struct CompletedPreview {
-        std::shared_ptr<FrozenLightingScene> scene;
         std::shared_ptr<Snapshot> snapshot;
         std::vector<math::float3> offsets;
         std::vector<std::uint8_t> valid;
@@ -170,12 +169,11 @@ struct LightingBake::Impl {
                (encoder && !encoder->IsRetired());
     }
     [[nodiscard]] auto Active() const noexcept -> bool {
-        return InFlight() || publishProbes || lightmapInput || pendingLightmaps ||
-               pendingLightmapPublication || status.phase == LightingBakePhase::Capturing ||
+        return InFlight() || publishProbes || lightmapInput || pendingLightmapPublication ||
+               status.phase == LightingBakePhase::Capturing ||
                status.phase == LightingBakePhase::Filtering ||
                status.phase == LightingBakePhase::Uploading || status.saving;
     }
-    std::shared_ptr<const scene::LightmapSet> pendingLightmaps;
     std::optional<resource::LightmapResourceDesc> pendingLightmapPublication;
     bool publishLightmaps = false;
     std::optional<shader::Package> lightmapShader;
@@ -324,8 +322,13 @@ struct LightingBake::Impl {
             });
         DUCT_TRY(std::move(inputStatus));
         input.irradianceIdentity = IrradianceIdentity(input.irradiance);
-        input.physical = CaptureLightingBakeInputs(
-            *next.world, assets, resources, input.irradianceIdentity, next.environmentFallback);
+        std::optional<ReflectionLightmapInput> selectedLightmap;
+        if (const auto* mounted = next.world->GetLightmaps();
+            mounted && AdoptingLightmap(mounted->artifactId))
+            selectedLightmap = requestInputs.reflectionLightmap;
+        input.physical =
+            CaptureLightingBakeInputs(*next.world, assets, resources, input.irradianceIdentity,
+                                      next.environmentFallback, std::move(selectedLightmap));
         return Result<InputSnapshot>::Ok(std::move(input));
     }
     void AdoptInputs(InputSnapshot input) {
@@ -333,6 +336,32 @@ struct LightingBake::Impl {
         adoptedIrradiance = std::move(input.irradiance);
         authoredIrradiance = input.authored;
         irradianceIdentity = std::move(input.irradianceIdentity);
+    }
+    auto PublishedLightmapArtifact() const noexcept -> core::ArtifactId {
+        if (!PublishingLightmap())
+            return {};
+        const auto* receipt = PublicationReceipt();
+        if (!receipt)
+            return {};
+        const auto found = std::ranges::find(receipt->artifacts, targets.front().assetId,
+                                             &resource::ManifestEntry::assetId);
+        return found == receipt->artifacts.end() ? core::ArtifactId{} : found->artifactId;
+    }
+    // Catalog rebinding may attach this operation's artifact before its receipt is processed.
+    auto AdoptingLightmap(core::ArtifactId artifact) const noexcept -> bool {
+        return !artifact.IsNull() && artifact == PublishedLightmapArtifact();
+    }
+    void SelectReflectionInputs(ReflectionLightmapInput selection) {
+        inputs.SelectReflectionInputs(irradianceIdentity, selection);
+        requestInputs.SelectReflectionInputs(irradianceIdentity, std::move(selection));
+    }
+    auto AdoptMountedLightmap() -> Result<void> {
+        auto mounted = request->world->ShareLightmaps();
+        auto selection = ReflectionLightmapInput::From(mounted.get(), requestInputs.lightmaps);
+        if (frozen)
+            DUCT_TRY(frozen->SetMountedLightmap(std::move(mounted)));
+        SelectReflectionInputs(std::move(selection));
+        return Result<void>::Ok();
     }
     auto Current(bool irradianceOnly = false) -> bool {
         if (!request || request->documentGeneration() != generation)
@@ -344,18 +373,27 @@ struct LightingBake::Impl {
             if (now.IsErr() || now.Unwrap() != path)
                 return false;
         }
+        const bool checkingLightmap =
+            !irradianceOnly && (bakeReflections || lightmapPreparation || lightmapInput ||
+                                lightmapWork || pendingLightmapPublication || PublishingLightmap());
+        if (checkingLightmap) {
+            const auto selection = ReflectionLightmapInput::From(request->world->GetLightmaps(),
+                                                                 requestInputs.lightmaps);
+            if (selection != requestInputs.reflectionLightmap &&
+                !AdoptingLightmap(selection.artifact))
+                return false;
+        }
         const auto edited = request->document->CommandStack().SourceEditSequence();
         if (edited != verifiedEditSequence) {
             auto currentInputs = ReadInputs(*request);
-            if (currentInputs.IsErr() ||
-                ((irradianceOnly || bakeIrradiance || bakeReflections) &&
-                 currentInputs.Unwrap().physical.irradiance != requestInputs.irradiance) ||
+            if (currentInputs.IsErr())
+                return false;
+            const auto& input = currentInputs.Unwrap();
+            if (((irradianceOnly || bakeIrradiance || bakeReflections) &&
+                 input.physical.irradiance != requestInputs.irradiance) ||
                 (!irradianceOnly && bakeReflections &&
-                 currentInputs.Unwrap().physical.reflections != requestInputs.reflections) ||
-                (!irradianceOnly &&
-                 (lightmapPreparation || lightmapInput || lightmapWork || pendingLightmaps ||
-                  pendingLightmapPublication || PublishingLightmap()) &&
-                 currentInputs.Unwrap().physical.lightmaps != requestInputs.lightmaps))
+                 input.physical.reflections != requestInputs.reflections) ||
+                (checkingLightmap && input.physical.lightmaps != requestInputs.lightmaps))
                 return false;
             if (!irradianceOnly)
                 verifiedEditSequence = edited;
@@ -444,7 +482,6 @@ struct LightingBake::Impl {
         if (lightmapWork)
             lightmapWork->Cancel();
         lightmapInput.reset();
-        pendingLightmaps.reset();
         pendingLightmapPublication.reset();
         status.phase = phase;
         status.saving = false;
@@ -534,12 +571,8 @@ struct LightingBake::Impl {
         status.stage = LightingBakeStage::Reflections;
         status.completedProbes = 0;
         status.totalProbes = static_cast<std::uint32_t>(frozen->Probes().size());
-        if (!bakeReflections || frozen->Probes().empty()) {
-            closeProcessorsRequested = true;
-            frozen.reset();
-            status.phase = LightingBakePhase::Complete;
-            return Result<void>::Ok();
-        }
+        status.activeSamples = request->quality.sampleStages.front();
+        status.targetSamples = request->quality.sampleStages.back();
         auto work = std::make_shared<ReflectionWork>();
         std::vector<resource::ReflectionProbeResourceDesc> metadata(frozen->Probes().begin(),
                                                                     frozen->Probes().end());
@@ -586,6 +619,19 @@ struct LightingBake::Impl {
                          1000, std::move(schedule)));
         reflectionWork = std::move(work);
         status.phase = LightingBakePhase::Capturing;
+        return Result<void>::Ok();
+    }
+    auto ContinueAfterIrradiance() -> Result<void> {
+        if (lightmapPreparation || lightmapInput || lightmapWork || pendingLightmapPublication ||
+            PublishingLightmap()) {
+            status.stage = LightingBakeStage::Lightmaps;
+            return Result<void>::Ok();
+        }
+        if (bakeReflections && frozen)
+            return StartReflectionCapture();
+        closeProcessorsRequested = true;
+        frozen.reset();
+        status.phase = LightingBakePhase::Complete;
         return Result<void>::Ok();
     }
     auto IrradianceMetadata() const -> std::vector<resource::IrradianceVolumeResourceDesc> {
@@ -897,9 +943,7 @@ struct LightingBake::Impl {
         }
 
         const bool hasReceivers = !preview && HasStaticLightmapReceivers(*next.world);
-        const auto* mounted = next.world->GetLightmaps();
-        const bool lightmapsFresh =
-            mounted && mounted->inputRevision == resolved.physical.lightmaps;
+        const bool lightmapsFresh = !resolved.physical.reflectionLightmap.revision.empty();
         const bool needLightmaps = hasReceivers && (!incremental || !lightmapsFresh);
 
         std::vector<resource::IrradianceVolumeData> finalGi;
@@ -927,11 +971,10 @@ struct LightingBake::Impl {
                     finalGi.clear();
             }
             if (!probes.empty()) {
-                const auto finalInputs =
-                    finalGiFresh ? CaptureLightingBakeInputs(*next.world, assets, resources,
-                                                             IrradianceIdentity(finalGi),
-                                                             next.environmentFallback)
-                                 : resolved.physical;
+                auto finalInputs = resolved.physical;
+                if (finalGiFresh)
+                    finalInputs.SelectReflectionInputs(IrradianceIdentity(finalGi),
+                                                       resolved.physical.reflectionLightmap);
                 reflectionsFresh =
                     completedReflections == finalInputs.reflections &&
                     std::ranges::all_of(probes, [&](const auto id) {
@@ -953,8 +996,8 @@ struct LightingBake::Impl {
             }
         }
         const bool needIrradiance = !volumes.empty() && (!incremental || !finalGiFresh);
-        const bool needReflections =
-            !probes.empty() && (!incremental || needIrradiance || !reflectionsFresh);
+        const bool needReflections = !probes.empty() && (!incremental || needIrradiance ||
+                                                         needLightmaps || !reflectionsFresh);
         if (!needIrradiance && !needReflections && !needLightmaps) {
             upToDateFeedback = incremental && (hasReceivers || !volumes.empty() || !probes.empty());
             status.phase = LightingBakePhase::Idle;
@@ -1000,12 +1043,13 @@ struct LightingBake::Impl {
             lightmapPreparation = std::move(preparation);
         }
         if (!bakeIrradiance && !bakeReflections) {
-            status.phase = LightingBakePhase::Complete;
-            return Result<void>::Ok();
+            status.phase = LightingBakePhase::Capturing;
+            return ContinueAfterIrradiance();
         }
 
         DUCT_TRY_ASSIGN(auto clone, FrozenLightingScene::Freeze(*request->world, assets, resources,
-                                                                request->environmentFallback));
+                                                                request->environmentFallback,
+                                                                requestInputs.lightmaps));
         if (bakeIrradiance)
             DUCT_TRY(ValidateAtlases(*clone));
         for (auto id : clone->SourceAssets()) {
@@ -1030,6 +1074,7 @@ struct LightingBake::Impl {
             probeValid = completedPreview->valid;
             previousRound = GpuSnapshot(completedPreview->snapshot->gpuVolume);
             AdoptIrradiance(completedPreview->snapshot->irradiance);
+            SelectReflectionInputs(requestInputs.reflectionLightmap);
             if (!preview)
                 return BeginFinal();
             reflectionIrradiance = completedPreview->snapshot->irradiance;
@@ -1039,9 +1084,7 @@ struct LightingBake::Impl {
             DUCT_TRY_ASSIGN(previousRound, RegisterSnapshot({}, reflectionIrradiance, 0));
             previousRound->finalIrradiance = true;
         }
-        inputs = CaptureLightingBakeInputs(*request->world, assets, resources, irradianceIdentity,
-                                           request->environmentFallback);
-        requestInputs.reflections = inputs.reflections;
+        SelectReflectionInputs(requestInputs.reflectionLightmap);
         if (bakeIrradiance && !reusePreview) {
             DUCT_TRY(TimingStage("Irradiance preview"));
             status.stage = LightingBakeStage::IrradiancePreview;
@@ -1049,7 +1092,7 @@ struct LightingBake::Impl {
             status.rounds = 2;
             return StartIrradianceTier();
         }
-        return StartReflectionCapture();
+        return ContinueAfterIrradiance();
     }
     auto StartFilter() -> Result<void> {
         if (!reflectionWork || !reflectionWork->captured || reflectionWork->exporting)
@@ -1071,8 +1114,8 @@ struct LightingBake::Impl {
                 lightmapInput->receiverMeshes = std::move(preparation->source.receiverMeshes);
             }
         }
-        if (!publishProbes && !lightmapWork && lightmapInput &&
-            status.phase == LightingBakePhase::Complete) {
+        if (!lightmapWork && lightmapInput && status.stage == LightingBakeStage::Lightmaps &&
+            status.phase == LightingBakePhase::Capturing) {
             if (!lightmapShader)
                 return Result<void>::Err(ErrorCode::NotInitialized,
                                          "Lightmap bake shader is not initialized",
@@ -1121,12 +1164,20 @@ struct LightingBake::Impl {
                                 {receiver.entity, receiver.surface.mesh, receiver.surface.artifact,
                                  receiver.surface.uvScaleBias});
                     }
-                    DUCT_TRY_ASSIGN(pendingLightmaps,
+                    DUCT_TRY_ASSIGN(auto mounted,
                                     RegisterLightmapAtlas(
                                         resources, serial, input.width, input.height,
                                         input.receivers, std::move(pixels),
-                                        std::move(input.receiverMeshes), requestInputs.lightmaps));
-                    status.phase = LightingBakePhase::Complete;
+                                        std::move(input.receiverMeshes), requestInputs.lightmaps,
+                                        request->quality.lightmapPairs));
+                    DUCT_TRY(request->world->SetLightmaps(std::move(mounted)));
+                    DUCT_TRY(AdoptMountedLightmap());
+                    if (observed)
+                        feedback = "Lightmaps baked in memory";
+                    DUCT_LOG_INFO(log::Category{"LightingBake"},
+                                  "Lightmaps baked in memory: %zu receivers",
+                                  input.receivers.size());
+                    status.phase = LightingBakePhase::Capturing;
                 }
                 DUCT_TRY(lightmapWork->Shutdown());
                 lightmapWork.reset();
@@ -1184,12 +1235,13 @@ struct LightingBake::Impl {
             reflectionWork.reset();
         DUCT_TRY(PollIrradiance());
         DUCT_TRY(PollLightmaps());
-        if (!cancelled && !capture && !irradianceWork && !uploading && frozen &&
+        if (!cancelled && !capture && !irradianceWork && !uploading &&
             status.phase == LightingBakePhase::Capturing) {
-            if (status.stage != LightingBakeStage::Reflections)
+            if (status.stage == LightingBakeStage::IrradiancePreview ||
+                status.stage == LightingBakeStage::IrradianceFinal)
                 DUCT_TRY(StartIrradianceTier());
             else if (!reflectionWork)
-                DUCT_TRY(StartReflectionCapture());
+                DUCT_TRY(ContinueAfterIrradiance());
         }
         if (!cancelled && !capture && reflectionWork && reflectionWork->captured && !uploading &&
             frozen && status.phase == LightingBakePhase::Filtering) {
@@ -1394,10 +1446,7 @@ void LightingBake::Cancel() noexcept {
             impl_->current = impl_->completedPreview->snapshot;
         }
         impl_->AdoptIrradiance(impl_->current->irradiance);
-        impl_->inputs = CaptureLightingBakeInputs(*impl_->request->world, impl_->assets,
-                                                  impl_->resources, impl_->irradianceIdentity,
-                                                  impl_->request->environmentFallback);
-        impl_->requestInputs.reflections = impl_->inputs.reflections;
+        impl_->SelectReflectionInputs(impl_->requestInputs.reflectionLightmap);
         impl_->status.preview = LightingPreviewValidity::Current;
     }
     impl_->Stop(LightingBakePhase::Cancelled);
@@ -1598,8 +1647,8 @@ auto LightingBake::FinishFrame(rhi::FrameResourceContext frame,
         if (impl_->status.stage != LightingBakeStage::Reflections) {
             if (impl_->status.stage == LightingBakeStage::IrradiancePreview) {
                 impl_->completedPreview.emplace(
-                    Impl::CompletedPreview{impl_->frozen, impl_->current, impl_->probeOffsets,
-                                           impl_->probeValid, impl_->requestInputs.irradiance});
+                    Impl::CompletedPreview{impl_->current, impl_->probeOffsets, impl_->probeValid,
+                                           impl_->requestInputs.irradiance});
                 if (!(impl_->request->mode == LightingBakeMode::Preview))
                     return impl_->BeginFinal();
             } else {
@@ -1607,11 +1656,10 @@ auto LightingBake::FinishFrame(rhi::FrameResourceContext frame,
             }
             impl_->reflectionIrradiance = impl_->current->irradiance;
             impl_->AdoptIrradiance(impl_->reflectionIrradiance);
-            impl_->inputs = CaptureLightingBakeInputs(*impl_->request->world, impl_->assets,
-                                                      impl_->resources, impl_->irradianceIdentity,
-                                                      impl_->request->environmentFallback);
-            impl_->requestInputs.reflections = impl_->inputs.reflections;
-            impl_->status.stage = LightingBakeStage::Reflections;
+            impl_->SelectReflectionInputs(impl_->requestInputs.reflectionLightmap);
+            impl_->status.stage = impl_->lightmapPreparation || impl_->lightmapInput
+                                      ? LightingBakeStage::Lightmaps
+                                      : LightingBakeStage::Reflections;
             impl_->status.phase = LightingBakePhase::Capturing;
             return Result<void>::Ok();
         }
@@ -1733,7 +1781,8 @@ auto LightingBake::Publish(ProjectAssets& assets,
     if (!fresh || impl_->status.phase != LightingBakePhase::Complete ||
         (impl_->request && (impl_->request->mode == LightingBakeMode::Preview)) ||
         (publishIrradiance && gi.empty()) ||
-        (encode && (data.empty() || !impl_->current->finalReflections)))
+        (encode && (!impl_->bakeReflections || data.empty() || !impl_->current->finalReflections ||
+                    impl_->current->reflectionInputs != impl_->requestInputs.reflections)))
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "Only a current final complete snapshot may be published",
                                  ErrorSubsystem::Editor);
@@ -1835,6 +1884,20 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
     }
     auto resolvedInputs = std::move(read).Unwrap();
     const auto& inputs = resolvedInputs.physical;
+    const bool lightmapsChanged =
+        !opening && (lightmapAssetsChanged || inputs.lightmaps != impl_->inputs.lightmaps);
+    if (const auto* mounted = next.world->GetLightmaps();
+        mounted && mounted->inputRevision != inputs.lightmaps) {
+        DUCT_TRY(next.world->SetLightmaps(nullptr));
+    } else if (lightmapsChanged && impl_->documentResources && !mounted) {
+        // Undo can restore a still-referenced atlas. Include the restored mount in this frame's
+        // reflection freshness check, before capture, preview or publication can proceed.
+        impl_->documentResources->RefreshSceneLightmap(*next.world, inputs.lightmaps,
+                                                       next.environmentFallback);
+        resolvedInputs.physical.SelectReflectionInputs(
+            resolvedInputs.irradianceIdentity,
+            ReflectionLightmapInput::From(next.world->GetLightmaps(), inputs.lightmaps));
+    }
     bool linkedReflections = false;
     std::vector<core::AssetId> associated;
     next.world->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
@@ -1856,8 +1919,6 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         !opening && (assetInputsChanged || inputs.irradiance != impl_->inputs.irradiance);
     const bool reflectionsChanged =
         !opening && (giChanged || inputs.reflections != impl_->inputs.reflections);
-    const bool lightmapsChanged =
-        !opening && (lightmapAssetsChanged || inputs.lightmaps != impl_->inputs.lightmaps);
     if (giChanged || reflectionsChanged || lightmapsChanged)
         impl_->upToDateFeedback = false;
     const bool running = impl_->Active();
@@ -1865,21 +1926,13 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         !opening && running && impl_->request && !impl_->cancelled &&
         (!impl_->Current() || (giChanged && (impl_->bakeIrradiance || impl_->bakeReflections)) ||
          (reflectionsChanged && impl_->bakeReflections) ||
-         (lightmapsChanged && (impl_->lightmapPreparation || impl_->lightmapInput ||
-                               impl_->lightmapWork || impl_->pendingLightmaps ||
-                               impl_->pendingLightmapPublication || impl_->PublishingLightmap())));
+         (lightmapsChanged &&
+          (impl_->lightmapPreparation || impl_->lightmapInput || impl_->lightmapWork ||
+           impl_->pendingLightmapPublication || impl_->PublishingLightmap())));
     impl_->observed = next;
     impl_->observedGeneration = generation;
     impl_->observedSourceScene = sourceScene;
     impl_->AdoptInputs(std::move(resolvedInputs));
-    if (const auto* mounted = next.world->GetLightmaps();
-        mounted && mounted->inputRevision != impl_->inputs.lightmaps) {
-        DUCT_TRY(next.world->SetLightmaps(nullptr));
-    } else if (lightmapsChanged && impl_->documentResources && !mounted) {
-        // Undo can restore the exact inputs of the still-referenced on-disk asset.
-        impl_->documentResources->RefreshSceneLightmap(*next.world, impl_->inputs.lightmaps,
-                                                       next.environmentFallback);
-    }
     if (opening) {
         // Linked external resources keep their original in-session contract. Project recipes
         // additionally remember the exact physical stage inputs across close/reopen.
@@ -1995,16 +2048,6 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         }
     }
     DUCT_TRY(Poll());
-    if (impl_->status.phase == LightingBakePhase::Complete && impl_->pendingLightmaps &&
-        impl_->Current() && impl_->inputs.lightmaps == impl_->requestInputs.lightmaps) {
-        DUCT_TRY(next.world->SetLightmaps(impl_->pendingLightmaps));
-        impl_->pendingLightmaps.reset();
-        impl_->feedback = "Lightmaps baked in memory";
-        DUCT_LOG_INFO(log::Category{"LightingBake"}, "Lightmaps baked in memory: %zu receivers",
-                      next.world->GetLightmaps()->surfaces.size());
-        if (!impl_->pendingLightmapPublication)
-            DUCT_TRY(impl_->CompleteTiming());
-    }
     const auto publish = [&]() -> Result<void> {
         if (impl_->PublicationReceipt()) {
             DUCT_TRY_ASSIGN(auto complete, impl_->CheckPublication());
@@ -2059,21 +2102,29 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                 }
             }
             if (surface) {
-                impl_->publishLightmaps = false;
                 const auto* mounted = next.world->GetLightmaps();
                 if (!mounted || mounted->artifactId.IsNull() ||
+                    mounted->artifactId != impl_->PublishedLightmapArtifact() ||
                     mounted->inputRevision != impl_->requestInputs.lightmaps)
                     return Result<void>::Err(ErrorCode::InvalidData,
                                              "Published surface lightmap was not mounted",
                                              ErrorSubsystem::Editor);
+                DUCT_TRY(impl_->AdoptMountedLightmap());
+                impl_->publishLightmaps = false;
             }
             impl_->AcceptPublication();
+            if (surface) {
+                DUCT_TRY(impl_->ContinueAfterIrradiance());
+                if (impl_->bakeReflections)
+                    return Result<void>::Ok();
+            }
             impl_->publishProbes = false;
             impl_->feedback = "Lighting baked";
             return Result<void>::Ok();
         }
-        if (gestureActive || impl_->status.phase != LightingBakePhase::Complete ||
-            project.IsScanning())
+        if (gestureActive || project.IsScanning() ||
+            (impl_->status.phase != LightingBakePhase::Complete &&
+             !impl_->pendingLightmapPublication))
             return Result<void>::Ok();
         if (impl_->pendingLightmapPublication) {
             const std::array sceneTarget{core::SceneEntityId{}};
@@ -2141,7 +2192,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         Fail(published.GetError());
         DUCT_TRY(impl_->Poll());
     } else if (impl_->status.phase == LightingBakePhase::Complete && !impl_->publishProbes &&
-               !impl_->lightmapPreparation && !impl_->lightmapInput && !impl_->pendingLightmaps &&
+               !impl_->lightmapPreparation && !impl_->lightmapInput &&
                !impl_->pendingLightmapPublication && !impl_->publication &&
                impl_->timing.Active()) {
         DUCT_TRY(impl_->CompleteTiming());
@@ -2458,7 +2509,7 @@ auto LightingBake::StatusText() const -> std::string {
     const bool baking = phase == LightingBakePhase::Capturing ||
                         phase == LightingBakePhase::Filtering ||
                         phase == LightingBakePhase::Uploading;
-    if (phase == LightingBakePhase::Complete && impl_->lightmapPreparation)
+    if (impl_->status.stage == LightingBakeStage::Lightmaps && impl_->lightmapPreparation)
         return "Preparing lightmaps\xE2\x80\xA6";
     if (impl_->pendingLightmapPublication || impl_->PublishingLightmap())
         return "Saving";

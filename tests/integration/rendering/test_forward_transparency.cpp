@@ -10032,6 +10032,199 @@ TEST_F(ForwardRayLightmaps, StandaloneConstantSkyPublishesAndRendersShelfReceive
         EXPECT_GT(ReadPixel(after.Unwrap(), x, 64).r, ReadPixel(before.Unwrap(), x, 64).r + 30);
 }
 
+TEST_F(ForwardRayLightmaps, ReflectionsWaitForThePublishedAtlasAndStayFreshAcrossReopen) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(.25F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.3F), white).IsOk());
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {0, 0, .5F}}).IsOk());
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::PointLight>(
+                        lamp, scene::PointLight{.intensity = 1, .range = 2, .baked = true})
+                    .IsOk());
+    const auto probe = scene.scene.CreateEntity().Unwrap();
+    const auto probeId = *scene.scene.GetSceneId(probe);
+    ASSERT_TRUE(scene.scene.SetTransform(probe, {.position = {0, 0, 1}}).IsOk());
+    ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    editorRequest.quality.lightmapPairs = 8;
+    editorRequest.quality.sampleStages = {4};
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    const auto drive = [&](bool expectCapture) {
+        bool sawCapture = false;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(45);
+        while (bake->HasWork() && std::chrono::steady_clock::now() < deadline) {
+            ASSERT_TRUE(projectAssets.Poll().IsOk()) << projectAssets.Diagnostic();
+            ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+            ASSERT_NE(bake->Status().phase, editor::LightingBakePhase::Failed)
+                << bake->Status().diagnostic;
+            if (bake->Capture()) {
+                ASSERT_TRUE(expectCapture);
+                ASSERT_EQ(bake->Status().stage, editor::LightingBakeStage::Reflections);
+                EXPECT_EQ(bake->Status().targetSamples, editorRequest.quality.sampleStages.back());
+                ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+                EXPECT_FALSE(scene.scene.GetLightmaps()->artifactId.IsNull());
+                EXPECT_FALSE(scene.scene.GetBakedLightmapAssetId().IsNull());
+                sawCapture = true;
+            }
+            const auto frame = Draw();
+            ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        }
+        EXPECT_FALSE(bake->HasWork()) << bake->Status().diagnostic;
+        EXPECT_EQ(sawCapture, expectCapture);
+    };
+    bake->Bake();
+    ASSERT_NO_FATAL_FAILURE(drive(true));
+    ASSERT_TRUE(bake->Status().published);
+    ASSERT_TRUE(document->Save().IsOk());
+    ASSERT_NO_FATAL_FAILURE(SettleAssets());
+    const auto savedPath = document->Source().absolutePath;
+    const auto expectedAtlas = scene.scene.GetLightmaps()->artifactId;
+    const auto getReflection = [&] {
+        return scene.world.TryGetComponent<scene::ReflectionProbe>(
+            *scene.scene.FindBySceneId(probeId));
+    };
+    const auto bakedReflection = getReflection()->reflection.assetId;
+    ASSERT_FALSE(bakedReflection.IsNull());
+
+    ASSERT_TRUE(bake->Shutdown().IsOk());
+    const auto catalog = projectAssets.Snapshot();
+    resourceProject.project = config::Project{.id = catalog->projectId,
+                                              .projectRoot = catalog->catalog.projectRoot,
+                                              .contentRoot = catalog->catalog.contentRoot,
+                                              .defaultScene = "Room.ductscene"};
+    const auto registered = resourceDocuments.Register(std::move(document));
+    ASSERT_TRUE(registered.IsOk()) << FormatError(registered.GetError());
+    resourceDocuments.SetActiveDocument(registered.Unwrap());
+    resourceEdits.SetActiveDocument(resourceDocuments.GetActiveDocument());
+    editor::SceneDocumentController controller({
+        .documents = &resourceDocuments,
+        .sceneWorld = &scene.scene,
+        .serializer = &serializer,
+        .commandStack = &commands,
+        .sceneEdit = &resourceEdits,
+        .binding = &resourceBinding,
+        .projectSession = &resourceProject,
+        .projectAssets = &projectAssets,
+    });
+    const auto reopen = controller.OpenScene(savedPath, editor::OpenSceneDirtyPolicy::ReplaceDirty);
+    ASSERT_TRUE(reopen.IsOk()) << FormatError(reopen.GetError());
+    editorRequest.document =
+        static_cast<editor::SceneDocument*>(resourceDocuments.GetActiveDocument());
+    documentResources.AcquireSceneResources(scene.scene);
+    ++generation;
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_EQ(scene.scene.GetLightmaps()->artifactId, expectedAtlas);
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_EQ(bake->StatusText(), "Up to date.");
+    EXPECT_FALSE(bake->HasWork());
+
+    // Unchanged receiver geometry, different energy: replace the atlas, not the probe.
+    scene.world.ForEachEntityWith<scene::PointLight>(
+        [](auto, auto& light) { light.intensity *= 2; });
+    bake->BakeLightmapsOnly();
+    ASSERT_NO_FATAL_FAILURE(drive(false));
+    EXPECT_NE(scene.scene.GetLightmaps()->artifactId, expectedAtlas);
+    EXPECT_EQ(getReflection()->reflection.assetId, bakedReflection);
+    EXPECT_EQ(bake->ProbeState(probeId).validity, editor::LightingProbeValidity::OutOfDate);
+    bake->Bake();
+    ASSERT_NO_FATAL_FAILURE(drive(true));
+    EXPECT_EQ(bake->ProbeState(probeId).validity, editor::LightingProbeValidity::Baked);
+
+    const auto reflectionArtifact = scene.assets.GetRegisteredArtifact(bakedReflection).Unwrap();
+    const auto lightmapAsset = scene.scene.GetBakedLightmapAssetId();
+    const auto lightmapArtifact = scene.assets.GetRegisteredArtifact(lightmapAsset).Unwrap();
+    const auto assertPreviousPublication = [&] {
+        EXPECT_EQ(bake->Capture(), nullptr);
+        EXPECT_EQ(getReflection()->reflection.assetId, bakedReflection);
+        EXPECT_EQ(scene.assets.GetRegisteredArtifact(bakedReflection).Unwrap(), reflectionArtifact);
+        EXPECT_EQ(scene.scene.GetBakedLightmapAssetId(), lightmapAsset);
+        EXPECT_EQ(scene.assets.GetRegisteredArtifact(lightmapAsset).Unwrap(), lightmapArtifact);
+    };
+    bake->RebuildAll();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NO_FATAL_FAILURE(assertPreviousPublication());
+    bake->Cancel();
+    ASSERT_NO_FATAL_FAILURE(drive(false));
+    ASSERT_NO_FATAL_FAILURE(assertPreviousPublication());
+
+    bake->RebuildAll();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    scene.world.ForEachEntityWith<scene::PointLight>(
+        [](auto, auto& light) { light.castsShadow = true; });
+    ASSERT_NO_FATAL_FAILURE(drive(false));
+    ASSERT_NO_FATAL_FAILURE(assertPreviousPublication());
+
+    // A static receiver with no UV1 fails during CPU preparation, before any reflection face.
+    ASSERT_TRUE(AddMesh(2, MakeQuadMesh(-.1F, .1F, -.1F, .1F), white).IsOk());
+    bake->Bake();
+    const auto failureDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    while (bake->HasWork() && std::chrono::steady_clock::now() < failureDeadline) {
+        const auto advanced = bake->Observe(editorRequest, false, projectAssets);
+        if (advanced.IsErr())
+            break;
+        ASSERT_NO_FATAL_FAILURE(assertPreviousPublication());
+    }
+    EXPECT_EQ(bake->Status().phase, editor::LightingBakePhase::Failed);
+    EXPECT_NE(bake->Status().diagnostic.find("UV"), std::string::npos);
+    ASSERT_NO_FATAL_FAILURE(assertPreviousPublication());
+}
+
+TEST_F(ForwardRayLightmaps, IrradianceCaptureIgnoresTheMountedAtlasAndRetainedLocalLights) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(.5F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.3F), white).IsOk());
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {0, 0, .5F}}).IsOk());
+    auto& light = scene.world
+                      .AddComponent<scene::PointLight>(
+                          lamp, scene::PointLight{.intensity = 3, .range = 2, .baked = true})
+                      .Unwrap()
+                      .get();
+    const auto baked = Bake();
+    ASSERT_TRUE(baked.IsOk()) << FormatError(baked.GetError());
+    auto atlas = scene.scene.ShareLightmaps();
+    ASSERT_TRUE(atlas);
+    ASSERT_GT(SampleLightmap(1).x, 1.0F);
+
+    const auto read = [&]() -> Result<render_assets::CubeRadiance> {
+        scene::ComputeWorldTransforms transforms(scene.world);
+        auto& gpu = *setup.context.gpuRuntime;
+        CapturedHdrFaces radiance(gpu, 8);
+        DUCT_TRY_ASSIGN(auto capture,
+                        render_runtime::HdrCubeCapture::Create(
+                            gpu, *scene.runtime,
+                            {.world = &scene.world,
+                             .sceneWorld = &scene.scene,
+                             .computeWorldTransforms = &transforms},
+                            std::array{float3{0, 0, 1}}, 8, {"gi-isolation"}, .05F, 20,
+                            {.viewsPerFrame = 6,
+                             .captureIrradiance = true,
+                             .gpuFace = [&](auto& graph, auto, auto, auto, auto face, auto source) {
+                                 return radiance.Append(graph, face, source);
+                             }}));
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto frame,
+                        RenderAndReadViewport(*setup.context.platform, Device(),
+                                              setup.context.primaryPresentationTarget,
+                                              *scene.runtime, *scene.lifecycle, camera, {}, Views(),
+                                              capture.get()));
+        DUCT_TRY(capture->Poll());
+        DUCT_TRY(capture->Shutdown());
+        return radiance.Read();
+    };
+    auto populated = read();
+    ASSERT_TRUE(populated.IsOk()) << FormatError(populated.GetError());
+    ASSERT_TRUE(scene.scene.SetLightmaps(nullptr).IsOk());
+    light.enabled = false;
+    auto empty = read();
+    ASSERT_TRUE(empty.IsOk()) << FormatError(empty.GetError());
+    // A covered receiver has radial alpha, not the environment's 65504 sentinel.
+    EXPECT_LT(empty.Unwrap().faces[5][4 * 8 + 4].w, 2.0F);
+    EXPECT_EQ(populated.Unwrap().faces, empty.Unwrap().faces);
+}
+
 TEST_F(ForwardRayLightmaps, LastTraceTileOf1024ReceiverRetainsConstantSky) {
     using namespace duct;
     ASSERT_TRUE(Sky(.5F).IsOk());
@@ -10328,15 +10521,16 @@ TEST_F(ForwardRayLightmaps, ReflectionAndSurfaceBakeShareSerialGpuWork) {
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     bake->Bake();
     bool captured = false, traced = false;
-    for (int frame = 0; frame < 180 && !scene.scene.GetLightmaps(); ++frame) {
+    for (int frame = 0; frame < 180 && bake->HasWork(); ++frame) {
         const auto advance = bake->Observe(editorRequest, false, projectAssets);
         ASSERT_TRUE(advance.IsOk()) << FormatError(advance.GetError());
         if (bake->Capture()) {
-            EXPECT_FALSE(traced);
+            EXPECT_TRUE(traced);
+            EXPECT_NE(scene.scene.GetLightmaps(), nullptr);
             captured = true;
         }
         if (bake->Status().stage == editor::LightingBakeStage::Lightmaps) {
-            EXPECT_TRUE(captured);
+            EXPECT_FALSE(captured);
             EXPECT_EQ(bake->Capture(), nullptr);
             traced = true;
         }
@@ -10344,6 +10538,8 @@ TEST_F(ForwardRayLightmaps, ReflectionAndSurfaceBakeShareSerialGpuWork) {
         ASSERT_TRUE(draw.IsOk()) << FormatError(draw.GetError());
     }
     EXPECT_TRUE(traced);
+    EXPECT_TRUE(captured);
+    EXPECT_FALSE(bake->HasWork());
     ASSERT_NE(scene.scene.GetLightmaps(), nullptr) << bake->Status().diagnostic;
     EXPECT_EQ(bake->ProbeState(*scene.scene.GetSceneId(probe)).validity,
               editor::LightingProbeValidity::NotSaved);
@@ -10363,7 +10559,7 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     auto& world = scene.world;
-    const auto run = [&](bool expectProbes, bool expectLightmap = true) {
+    const auto run = [&](bool expectGi, bool expectReflection, bool expectLightmap) {
         bool gi = false, reflection = false, lightmap = false;
         // This exercises stage reuse, including the extra full bake after changing probe spacing.
         const auto end = std::chrono::steady_clock::now() + std::chrono::minutes(2);
@@ -10372,36 +10568,37 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
             ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
             const auto stage = bake->Status().stage;
             if (bake->Capture()) {
-                EXPECT_FALSE(lightmap);
-                reflection |= stage == editor::LightingBakeStage::Reflections;
-                gi |= stage != editor::LightingBakeStage::Reflections;
+                if (stage == editor::LightingBakeStage::Reflections) {
+                    EXPECT_EQ(lightmap, expectLightmap);
+                    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+                    EXPECT_FALSE(scene.scene.GetLightmaps()->artifactId.IsNull());
+                    reflection = true;
+                } else {
+                    EXPECT_FALSE(lightmap);
+                    gi = true;
+                }
             }
             if (stage == editor::LightingBakeStage::Lightmaps) {
                 EXPECT_EQ(bake->Capture(), nullptr);
-                if (expectProbes) {
-                    EXPECT_FALSE(world.TryGetComponent<scene::IrradianceVolume>(volume)
-                                     ->irradiance.IsNull());
-                    EXPECT_FALSE(
-                        world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.IsNull());
-                }
+                EXPECT_EQ(gi, expectGi);
+                EXPECT_FALSE(reflection);
                 lightmap = true;
             }
             ASSERT_TRUE(Draw().IsOk()) << bake->Status().diagnostic;
         }
         ASSERT_FALSE(bake->HasWork()) << bake->StatusText() << ": " << bake->Status().diagnostic;
-        EXPECT_EQ(gi, expectProbes);
-        EXPECT_EQ(reflection, expectProbes);
+        EXPECT_EQ(gi, expectGi);
+        EXPECT_EQ(reflection, expectReflection);
         EXPECT_EQ(lightmap, expectLightmap);
         ASSERT_NE(scene.scene.GetLightmaps(), nullptr) << bake->Status().diagnostic;
     };
     bake->Bake();
-    ASSERT_NO_FATAL_FAILURE(run(true));
+    ASSERT_NO_FATAL_FAILURE(run(true, true, true));
     const auto irradiance =
         world.TryGetComponent<scene::IrradianceVolume>(volume)->irradiance.assetId;
     const auto reflection =
         world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.assetId;
     const auto* atlas = scene.scene.GetLightmaps();
-    const auto probeSnapshot = bake->IrradianceForFrame();
     bake->Bake();
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_FALSE(bake->HasWork());
@@ -10413,8 +10610,9 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(bake->StatusText(), "Lightmaps out of date. Bake again.");
     bake->Bake();
-    ASSERT_NO_FATAL_FAILURE(run(false));
-    EXPECT_EQ(bake->IrradianceForFrame(), probeSnapshot);
+    ASSERT_NO_FATAL_FAILURE(run(false, true, true));
+    EXPECT_EQ(world.TryGetComponent<scene::IrradianceVolume>(volume)->irradiance.assetId,
+              irradiance);
 
     auto& bounds = *world.TryGetComponent<scene::IrradianceVolume>(volume);
     bounds.spacing *= .5F;
@@ -10422,17 +10620,25 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
     EXPECT_EQ(bake->VolumeState(*scene.scene.GetSceneId(volume)).validity,
               editor::LightingProbeValidity::OutOfDate);
     bake->BakeLightmapsOnly();
-    ASSERT_NO_FATAL_FAILURE(run(false));
+    ASSERT_NO_FATAL_FAILURE(run(false, false, true));
     EXPECT_EQ(bounds.irradiance.assetId, irradiance);
     EXPECT_EQ(world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.assetId, reflection);
+    const auto oldTargets = projectAssets.ReadLightingBakeTargets(
+        *editorRequest.document->Source().sourceAssetId, std::array{reflection});
+    ASSERT_TRUE(oldTargets.IsOk()) << FormatError(oldTargets.GetError());
+    const auto prior = std::ranges::find(oldTargets.Unwrap(), reflection,
+                                         &asset_database::LightingBakeTarget::assetId);
+    ASSERT_NE(prior, oldTargets.Unwrap().end());
+    ASSERT_EQ(prior->kind, resource::asset_kind_ids::kReflectionProbe);
+    EXPECT_TRUE(bake->Publish(projectAssets, std::span{&*prior, 1}).IsErr());
 
     // Refreshing only the stale probes must not rebake the freshly attached surface atlas.
     const auto* currentAtlas = scene.scene.GetLightmaps();
     bake->Bake();
-    ASSERT_NO_FATAL_FAILURE(run(true, false));
+    ASSERT_NO_FATAL_FAILURE(run(true, true, false));
     EXPECT_EQ(scene.scene.GetLightmaps(), currentAtlas);
     bake->RebuildAll();
-    ASSERT_NO_FATAL_FAILURE(run(true));
+    ASSERT_NO_FATAL_FAILURE(run(true, true, true));
 }
 
 TEST_F(ForwardRayLightmaps, ClosedMillimetreWallAndPerpendicularWallBlockBakedEmitters) {

@@ -6,6 +6,7 @@
 #include "engine/core/math/vec4.h"
 #include "engine/resource/resource_handle.h"
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 
@@ -25,6 +26,8 @@ struct LightmapSurface {
 struct LightmapSet {
     core::ArtifactId artifactId{};
     std::string inputRevision;
+    // Only a session atlas needs sample quality in place of a content-derived ArtifactId.
+    std::uint32_t samplePairs = 0;
     resource::Handle<resource::TextureResource> atlas;
     std::unordered_map<core::SceneEntityId, LightmapSurface, core::SceneEntityIdHash> surfaces;
 };

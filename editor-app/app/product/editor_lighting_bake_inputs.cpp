@@ -2,8 +2,10 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/sha256.h"
+#include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/render_core/render_indirect_lighting.h"
+#include "engine/rendering/scene_renderer/render_lighting.h"
 #include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
 #include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_load_request.h"
@@ -24,6 +26,8 @@
 #include <bit>
 #include <cmath>
 #include <map>
+#include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -80,6 +84,17 @@ struct InputBytes {
             bytes.push_back(static_cast<std::byte>(value >> (i * 8)));
     }
     void Float(float value) { Number(std::bit_cast<std::uint32_t>(value)); }
+    void CanonicalFloat(float value) { Float(value == 0.0F ? 0.0F : value); }
+    void CanonicalVector(math::float3 value) {
+        CanonicalFloat(value.x);
+        CanonicalFloat(value.y);
+        CanonicalFloat(value.z);
+    }
+    void Rotation(math::Quat q) {
+        const bool negate = std::tuple{q.w, q.x, q.y, q.z} < std::tuple{0.F, 0.F, 0.F, 0.F};
+        for (const auto component : {q.x, q.y, q.z, q.w})
+            CanonicalFloat(negate ? -component : component);
+    }
     void Vector(math::float3 value) {
         Float(value.x);
         Float(value.y);
@@ -96,6 +111,12 @@ struct InputBytes {
         const auto path = assets.GetPath(id);
         Text(path.IsOk() ? path.Unwrap() : std::string_view{});
     }
+    void Artifact(core::AssetId id, const resource::AssetRegistry& assets) {
+        Asset(id, assets);
+        const auto artifact = assets.GetRegisteredArtifact(id);
+        Number(artifact.IsOk() ? artifact.Unwrap().hi : 0);
+        Number(artifact.IsOk() ? artifact.Unwrap().lo : 0);
+    }
     void Transform(const scene::LocalToWorld& transform) {
         for (const auto& row : transform.matrix.m)
             for (float value : row)
@@ -109,15 +130,45 @@ struct InputBytes {
 };
 } // namespace
 
+auto ReflectionLightmapInput::From(const scene::LightmapSet* mounted, std::string_view revision)
+    -> ReflectionLightmapInput {
+    if (!mounted || revision.empty() || mounted->inputRevision != revision)
+        return {};
+    return {mounted->artifactId, mounted->inputRevision,
+            mounted->artifactId.IsNull() ? mounted->samplePairs : 0U};
+}
+
+void LightingBakeInputs::SelectReflectionInputs(std::string_view irradianceIdentity,
+                                                ReflectionLightmapInput lightmap) {
+    reflectionLightmap = std::move(lightmap);
+    InputBytes revision;
+    revision.Text(reflectionScene);
+    revision.Text(irradianceIdentity);
+    if (reflectionLightmap.revision.empty()) {
+        revision.Text("no lightmap");
+    } else if (!reflectionLightmap.artifact.IsNull()) {
+        revision.Text("lightmap artifact");
+        revision.Number(reflectionLightmap.artifact.hi);
+        revision.Number(reflectionLightmap.artifact.lo);
+        revision.Text(reflectionLightmap.revision);
+    } else {
+        revision.Text("surface lightmaps");
+        revision.Text(reflectionLightmap.revision);
+        revision.Number(reflectionLightmap.samplePairs);
+    }
+    reflections = revision.Revision();
+}
+
 auto CaptureLightingBakeInputs(
     scene::World& author, const resource::AssetRegistry& assets, resource::Registry& resources,
     std::string_view irradianceIdentity,
-    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback)
-    -> LightingBakeInputs {
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback,
+    std::optional<ReflectionLightmapInput> selectedLightmap) -> LightingBakeInputs {
     auto& world = author.GetWorld();
     scene::ComputeWorldTransforms(world).OnUpdate();
     // Entity order in an ECS is not persistent identity. Sort physical records by SceneEntityId.
     std::map<std::pair<std::uint64_t, std::uint64_t>, InputBytes> giRecords, reflectionRecords;
+    std::map<std::tuple<std::uint64_t, std::uint64_t, unsigned>, InputBytes> localLights;
     bool activeEnvironment = false;
     world.ForEachEntityWith<const scene::SceneId, const scene::LocalToWorld>(
         [&](auto entity, const auto& identity, const auto& transform) {
@@ -128,8 +179,13 @@ auto CaptureLightingBakeInputs(
                 gi.Transform(transform);
                 gi.Asset(mesh->meshRef.assetId, assets);
                 gi.Number(mesh->materials.size());
+                reflection.Text("mesh");
+                reflection.Number(static_cast<unsigned>(mesh->mobility));
+                reflection.Artifact(mesh->meshRef.assetId, assets);
+                reflection.Number(mesh->materials.size());
                 for (const auto& ref : mesh->materials) {
                     gi.Asset(ref.assetId, assets);
+                    reflection.Artifact(ref.assetId, assets);
                     const auto path = assets.GetPath(ref.assetId);
                     if (path.IsErr())
                         continue;
@@ -139,8 +195,10 @@ auto CaptureLightingBakeInputs(
                         continue;
                     const auto material = resources.Get(handle.Unwrap());
                     if (material.IsOk()) {
-                        for (const auto& texture : material.Unwrap().get().TextureRefs())
+                        for (const auto& texture : material.Unwrap().get().TextureRefs()) {
                             gi.Asset(texture.binding->texture.assetId, assets);
+                            reflection.Artifact(texture.binding->texture.assetId, assets);
+                        }
                     }
                 }
             }
@@ -169,6 +227,8 @@ auto CaptureLightingBakeInputs(
                 activeEnvironment = true;
                 gi.Text("environment");
                 gi.Asset(sky->environment.assetId, assets);
+                reflection.Text("environment");
+                reflection.Artifact(sky->environment.assetId, assets);
             }
             if (const auto* volume = world.TryGetComponent<scene::IrradianceVolume>(entity)) {
                 gi.Text("irradiance");
@@ -188,6 +248,57 @@ auto CaptureLightingBakeInputs(
                 giRecords.emplace(key, std::move(gi));
             if (!reflection.bytes.empty())
                 reflectionRecords.emplace(key, std::move(reflection));
+            const auto local = [&]<class Light>(const Light* light, unsigned kind) {
+                constexpr bool spot = std::is_same_v<Light, scene::SpotLight>;
+                constexpr bool rect = std::is_same_v<Light, scene::RectangleLight>;
+                if (!light || !light->enabled || light->color == math::float3{} ||
+                    scene::ValidateLocalLightFields(*light) != scene::LocalLightFieldIssue::None)
+                    return;
+                float energy;
+                if constexpr (rect)
+                    energy = light->luminance;
+                else
+                    energy = light->intensity;
+                const auto position = transform.matrix.GetTranslation();
+                if (energy == 0.0F || !math::IsFinite(position))
+                    return;
+                InputBytes record;
+                record.Number(light->baked);
+                record.CanonicalVector(position);
+                if constexpr (spot || rect) {
+                    const auto q = transform.rotation;
+                    const auto lengthSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+                    if (!math::IsFinite(lengthSq) || lengthSq <= math::kEpsilon * math::kEpsilon)
+                        return;
+                    record.Rotation(q.Normalized());
+                }
+                record.CanonicalVector(light->color);
+                record.CanonicalFloat(energy);
+                record.CanonicalFloat(light->range);
+                if constexpr (spot) {
+                    record.CanonicalFloat(light->innerHalfAngle);
+                    record.CanonicalFloat(light->outerHalfAngle);
+                } else if constexpr (rect) {
+                    record.CanonicalFloat(light->width);
+                    record.CanonicalFloat(light->height);
+                }
+                const bool shadows =
+                    light->castsShadow && scene::ValidateLocalLightShadowFields(
+                                              light->shadowDepthBias, light->shadowNormalOffset);
+                record.Number(shadows);
+                if (shadows) {
+                    record.CanonicalFloat(light->shadowDepthBias);
+                    record.CanonicalFloat(light->shadowNormalOffset);
+                }
+                localLights.emplace(std::tuple{key.first, key.second, kind}, std::move(record));
+            };
+            using scene_renderer::LocalLightKind;
+            local(world.TryGetComponent<scene::PointLight>(entity),
+                  static_cast<unsigned>(LocalLightKind::Point));
+            local(world.TryGetComponent<scene::SpotLight>(entity),
+                  static_cast<unsigned>(LocalLightKind::Spot));
+            local(world.TryGetComponent<scene::RectangleLight>(entity),
+                  static_cast<unsigned>(LocalLightKind::Rectangle));
         });
     InputBytes gi;
     // Algorithm identity invalidates existing bakes without changing the DIRV storage format.
@@ -212,12 +323,30 @@ auto CaptureLightingBakeInputs(
     }
     LightingBakeInputs result{.irradiance = gi.Revision()};
     InputBytes reflections;
+    // Version the joint Forward atlas allocation and PCF/PCSS capture contract.
+    reflections.Text(
+        "forward reflection: atlas 4096/10, tiles 128/256/512/1024, PCF 16, PCSS 16/24");
+    reflections.Number(1);
     reflections.Text(result.irradiance);
-    reflections.Text(irradianceIdentity);
     append(reflections, reflectionRecords);
-    result.reflections = reflections.Revision();
+    if (!activeEnvironment && environmentFallback)
+        reflections.Artifact(environmentFallback->environmentAssetId, assets);
+    reflections.Number(localLights.size());
+    for (const auto& [id, record] : localLights) {
+        const auto [hi, lo, kind] = id;
+        reflections.Number(hi);
+        reflections.Number(lo);
+        reflections.Number(kind);
+        reflections.Number(record.bytes.size());
+        reflections.bytes.insert(reflections.bytes.end(), record.bytes.begin(), record.bytes.end());
+    }
+    result.reflectionScene = reflections.Revision();
     result.lightmaps = scene_renderer::ComputeSceneLightmapInputRevision(author, assets, resources,
                                                                          environmentFallback);
+    result.SelectReflectionInputs(
+        irradianceIdentity,
+        selectedLightmap ? std::move(*selectedLightmap)
+                         : ReflectionLightmapInput::From(author.GetLightmaps(), result.lightmaps));
     return result;
 }
 
@@ -230,25 +359,13 @@ FrozenLightingScene::~FrozenLightingScene() = default;
 auto FrozenLightingScene::Freeze(
     const scene::World& author, const resource::AssetRegistry& assets,
     resource::Registry& resources,
-    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback)
-    -> Result<std::unique_ptr<FrozenLightingScene>> {
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback,
+    std::string_view lightmapRevision) -> Result<std::unique_ptr<FrozenLightingScene>> {
     auto result = std::make_unique<FrozenLightingScene>(resources);
     DUCT_TRY(author.CloneTo(*result->scene_));
-    // Keep capture mesh resolution on the frozen inputs even when the author has an atlas.
-    DUCT_TRY(result->scene_->SetLightmaps(nullptr));
-    // Keep the cloned entities, their hierarchy and other capture inputs; only local direct
-    // lighting is excluded from both bake stages.
-    const auto removeLights = [&]<typename Light>() -> Result<void> {
-        std::vector<ecs::EntityHandle> lights;
-        result->world_->ForEachEntityWith<const Light>(
-            [&](ecs::EntityHandle entity, const Light&) { lights.push_back(entity); });
-        for (auto entity : lights)
-            DUCT_TRY(result->world_->RemoveComponent<Light>(entity));
-        return Result<void>::Ok();
-    };
-    DUCT_TRY(removeLights.template operator()<scene::PointLight>());
-    DUCT_TRY(removeLights.template operator()<scene::SpotLight>());
-    DUCT_TRY(removeLights.template operator()<scene::RectangleLight>());
+    const auto* mounted = result->scene_->GetLightmaps();
+    if (!mounted || lightmapRevision.empty() || mounted->inputRevision != lightmapRevision)
+        DUCT_TRY(result->SetMountedLightmap(nullptr));
     result->transforms_->OnUpdate();
     auto status = Result<void>::Ok();
     std::vector<ecs::EntityHandle> probes;
@@ -396,6 +513,11 @@ auto FrozenLightingScene::Freeze(
     std::ranges::sort(result->sourceAssets_,
                       [](auto a, auto b) { return a.hi != b.hi ? a.hi < b.hi : a.lo < b.lo; });
     return Result<std::unique_ptr<FrozenLightingScene>>::Ok(std::move(result));
+}
+
+auto FrozenLightingScene::SetMountedLightmap(scene_renderer::MountedSceneLightmap lightmap)
+    -> Result<void> {
+    return scene_->SetLightmaps(std::move(lightmap));
 }
 
 auto FrozenLightingScene::LocateProbe(std::uint32_t index) const noexcept -> ProbeLocation {

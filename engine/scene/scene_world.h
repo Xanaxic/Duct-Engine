@@ -79,6 +79,9 @@ class World {
     [[nodiscard]] auto GetLightmaps() const noexcept -> const LightmapSet* {
         return lightmaps_.get();
     }
+    [[nodiscard]] auto ShareLightmaps() const noexcept -> std::shared_ptr<const LightmapSet> {
+        return lightmaps_;
+    }
     // Persistent asset reference, separate from the mounted runtime snapshot.
     [[nodiscard]] auto GetBakedLightmapAssetId() const noexcept -> core::AssetId;
     void SetBakedLightmapAssetId(core::AssetId id) noexcept;

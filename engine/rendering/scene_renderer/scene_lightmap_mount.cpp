@@ -21,6 +21,7 @@
 #include <map>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -35,7 +36,7 @@ struct InputBytes {
         for (unsigned i = 0; i < 8; ++i)
             bytes.push_back(static_cast<std::byte>(value >> (i * 8)));
     }
-    void Float(float value) { Number(std::bit_cast<std::uint32_t>(value)); }
+    void Float(float value) { Number(std::bit_cast<std::uint32_t>(value == 0.0F ? 0.0F : value)); }
     void Vector(math::float3 value) {
         Float(value.x);
         Float(value.y);
@@ -242,7 +243,16 @@ auto ComputeSceneLightmapInputRevision(
                 if (!lamp)
                     return;
                 lightmap.Text(kind);
-                lightmap.Transform(transform);
+                // Local emitters use their position and orientation, not the entity's scale.
+                // An omnidirectional emitter has no orientation.
+                lightmap.Vector(transform.matrix.GetTranslation());
+                if constexpr (!std::is_same_v<Light, scene::PointLight>) {
+                    const auto q = transform.rotation;
+                    const bool negate =
+                        std::tuple{q.w, q.x, q.y, q.z} < std::tuple{0.F, 0.F, 0.F, 0.F};
+                    for (const auto component : {q.x, q.y, q.z, q.w})
+                        lightmap.Float(negate ? -component : component);
+                }
                 lightmap.Number(lamp->enabled);
                 lightmap.Number(lamp->baked);
                 lightmap.Vector(lamp->color);
