@@ -60,6 +60,8 @@
 
 namespace {
 
+constexpr float kFrameDeltaSeconds = 1.0F / 60.0F;
+
 // Exercise the same public rollback contract on the three real product implementations.
 // Concrete lifecycle corruption is a separate programming-error case, not injected here.
 void VerifyEarlyAbortContract(duct::app::IFrameLifecyclePath& path,
@@ -337,12 +339,12 @@ TEST(EditorRenderPathStartupFailureGpu,
         << duct::FormatError(createResult.GetError());
     auto app = std::move(createResult).Unwrap();
 
-    auto first = duct::app::product_render_runtime::RenderOneFrame(app);
+    auto first = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
     ASSERT_TRUE(first.IsOk()) << duct::FormatError(first.GetError());
     EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(first.Unwrap()) ||
                 std::holds_alternative<duct::app::FrameNotPresented>(first.Unwrap()));
 
-    auto second = duct::app::product_render_runtime::RenderOneFrame(app);
+    auto second = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
     ASSERT_TRUE(second.IsOk()) << duct::FormatError(second.GetError())
                                << "; a SceneWithUiComposite frame must not poison the next frame";
     EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(second.Unwrap()) ||
@@ -351,7 +353,7 @@ TEST(EditorRenderPathStartupFailureGpu,
 
 void FocusEditorViewport(duct::app::Application& app,
                          EditorRenderPathStartupFailureObservation& observation) {
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
     duct::app::EngineContext eventContext{
         .window = static_cast<duct::platform::Window*>(ImGui::GetMainViewport()->PlatformHandle),
         .primaryWindowId = observation.windowId,
@@ -374,7 +376,7 @@ void FocusEditorViewport(duct::app::Application& app,
                                       .hasLocal = true,
                                       .hasDesktop = true};
     ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, motion).IsOk());
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
     duct::platform::Event pointer;
     pointer.windowId = observation.windowId;
     pointer.type = duct::platform::EventType::MouseButtonDown;
@@ -384,10 +386,10 @@ void FocusEditorViewport(duct::app::Application& app,
                                          .hasLocal = true,
                                          .hasDesktop = true};
     ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, pointer).IsOk());
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
     pointer.type = duct::platform::EventType::MouseButtonUp;
     ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, pointer).IsOk());
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
     duct::platform::Event focus;
     focus.type = duct::platform::EventType::WindowFocus;
     focus.windowId = observation.windowId;
@@ -414,7 +416,8 @@ void CreateEmptyEntityFromInput(duct::app::Application& app,
             key.data.key.mods = SDL_KMOD_CTRL | SDL_KMOD_SHIFT;
         }
         ASSERT_TRUE(observation.renderPath->HandleEvent(context, key).IsOk());
-        ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+        ASSERT_TRUE(
+            duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
     }
 }
 
@@ -428,18 +431,18 @@ void EnableAutoPreviewFromProductMenu(duct::app::Application& app) {
     auto* root = ImGui::FindWindowByName("Duct Editor###duct.editor.product.surface");
     ASSERT_NE(root, nullptr);
     activate(*root, "editor.product.main_menu.Scene.popup.trigger");
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
     ASSERT_EQ(GImGui->OpenPopupStack.Size, 1);
     auto* sceneMenu = GImGui->OpenPopupStack.back().Window;
     ASSERT_NE(sceneMenu, nullptr);
     activate(*sceneMenu, "editor.product.main_menu.Scene.popup.item.Lighting");
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
     ASSERT_EQ(GImGui->OpenPopupStack.Size, 2);
     auto* lightingMenu = GImGui->OpenPopupStack.back().Window;
     ASSERT_NE(lightingMenu, nullptr);
     activate(*lightingMenu, "editor.product.main_menu.Scene.popup.group.Lighting.item."
                             "duct.command.scene.lighting.auto");
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app).IsOk());
+    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
     ASSERT_EQ(GImGui->OpenPopupStack.Size, 0)
         << "Auto Preview must execute through the rendered menu before changing its input";
 }
@@ -487,7 +490,7 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance =
         observation.sceneWorld->SetTransform(entity.Unwrap(), {.position = {0.25F, 0, 0}}).IsOk());
     bool recovered = false;
     for (int frame = 0; frame < 30 && !recovered; ++frame) {
-        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
         ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
         if (const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap()))
             recovered =
@@ -501,7 +504,7 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance =
     }));
     // Keep the queue full: a retry would abort again, not present five healthy frames.
     for (int frame = 0; frame < 5; ++frame) {
-        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
         ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
         EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
     }
@@ -645,7 +648,7 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     std::vector<duct::rhi::TextureHandle> completeTextures;
     const auto previewDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     while (completeTextures.empty() && std::chrono::steady_clock::now() < previewDeadline) {
-        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
         ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
         ASSERT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
         completeTextures = ReflectionPreviewTextures(device);
@@ -669,7 +672,7 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     bool recovered = false;
     const auto failureDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     while (!recovered && std::chrono::steady_clock::now() < failureDeadline) {
-        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
         ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
         if (const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap()))
             recovered =
@@ -685,7 +688,7 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     }));
     // No retry is requested. The resident complete preview must remain the real Forward input.
     for (int frame = 0; frame < 5; ++frame) {
-        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app);
+        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
         ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
         EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
     }
@@ -745,7 +748,7 @@ TEST(EditorRenderPathStartupFailureGpu,
     boxMesh.Unwrap().get().materials.push_back(
         {.assetId = duct::scene_renderer::kEditorBoxMaterialAssetId});
     const auto render = [&](bool resizing = false) {
-        auto frame = duct::app::product_render_runtime::RenderOneFrame(app);
+        auto frame = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
         EXPECT_TRUE(frame.IsOk()) << duct::FormatError(frame.GetError());
         if (frame.IsErr())
             return false;
@@ -1100,7 +1103,8 @@ TEST(ProjectManagerPathGpu, AbortRejectsInvalidBindingAndLeavesTheNextFrameUsabl
     auto created = duct::app::Application::Create(desc);
     ASSERT_TRUE(created.IsOk()) << duct::FormatError(created.GetError());
     auto application = std::move(created).Unwrap();
-    auto rendered = duct::app::product_render_runtime::RenderOneFrame(application);
+    auto rendered =
+        duct::app::product_render_runtime::RenderOneFrame(application, kFrameDeltaSeconds);
     EXPECT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
 }
 
@@ -1111,12 +1115,12 @@ TEST(SceneProductPathGpu, BuiltInSceneAdapterRendersThroughProductDriverAndConti
         << duct::FormatError(createResult.GetError());
     auto app = std::move(createResult).Unwrap();
 
-    auto first = duct::app::product_render_runtime::RenderOneFrame(app);
+    auto first = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
     ASSERT_TRUE(first.IsOk()) << duct::FormatError(first.GetError());
     EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(first.Unwrap()) ||
                 std::holds_alternative<duct::app::FrameNotPresented>(first.Unwrap()));
 
-    auto second = duct::app::product_render_runtime::RenderOneFrame(app);
+    auto second = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
     ASSERT_TRUE(second.IsOk()) << duct::FormatError(second.GetError())
                                << "; a pure-scene frame must not poison the next frame";
     EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(second.Unwrap()) ||

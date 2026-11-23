@@ -862,7 +862,8 @@ auto Run(const Options& options, const tests::rendering::GltfSample& sample) -> 
             const auto orbitFrame = frame < phase.warmupFrames ? frame : frame - phase.warmupFrames;
             if (!phase.localLightSweep)
                 DUCT_TRY(SetBenchmarkCamera(services, content, false, orbitFrame));
-            DUCT_TRY_ASSIGN(auto outcome, app::product_render_runtime::RenderOneFrame(application));
+            DUCT_TRY_ASSIGN(auto outcome,
+                            app::product_render_runtime::RenderOneFrame(application, 1.0F / 60.0F));
             if (!std::holds_alternative<app::FramePresented>(outcome)) {
                 return Result<void>::Err(ErrorCode::InvalidState,
                                          "Benchmark frame was not presented",
