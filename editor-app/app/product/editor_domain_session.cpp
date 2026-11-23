@@ -213,7 +213,6 @@ struct DomainSession::Impl {
     std::uint64_t adoptedAssetRevision = 0;
     bool navigationCaptured = false;
     std::unique_ptr<LightingBake> lighting;
-    std::optional<scene_renderer::RenderSceneEnvironmentFallback> lightingEnvironment;
 };
 
 DomainSession::DomainSession() noexcept = default;
@@ -331,6 +330,7 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
     next->documentRegistry.SetActiveDocument(documentId);
 
     next->sceneEdit.emplace(next->editContext, next->sceneInteraction, next->sceneSelection);
+    const auto fallback = ViewportController::BuildPreviewEnvironmentOverride();
     DUCT_TRY(next->documentController.Initialize(DocumentControllerDesc{
         .documents = &next->documentRegistry,
         .editContext = &next->editContext,
@@ -341,6 +341,10 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
         .projectAssets = &next->projectAssets,
         .resources = next->resources,
         .assets = next->assets,
+        .lightingEnvironmentFallback =
+            scene_renderer::RenderSceneEnvironmentFallback{.environmentAssetId =
+                                                               fallback.environmentAssetId,
+                                                           .drawSkybox = fallback.drawSkybox},
     }));
     next->documentController.AcquireSceneResources(*next->sceneWorld);
 
@@ -1024,11 +1028,11 @@ auto DomainSession::EnsureLighting(app::EngineContext& engine, render_runtime::I
                                    const shader::Library& shaders,
                                    std::optional<render_runtime::EnvironmentOverride> fallback)
     -> Result<void> {
-    impl_->lightingEnvironment = fallback
-                                     ? std::optional{scene_renderer::RenderSceneEnvironmentFallback{
-                                           .environmentAssetId = fallback->environmentAssetId,
-                                           .drawSkybox = fallback->drawSkybox}}
-                                     : std::nullopt;
+    impl_->documentController.SetLightingEnvironmentFallback(
+        fallback ? std::optional{scene_renderer::RenderSceneEnvironmentFallback{
+                       .environmentAssetId = fallback->environmentAssetId,
+                       .drawSkybox = fallback->drawSkybox}}
+                 : std::nullopt);
     if (!impl_->lighting) {
         if (!engine.jobSystem)
             return Result<void>::Err(ErrorCode::NotInitialized, "Lighting bake requires jobs",
@@ -1055,7 +1059,7 @@ void DomainSession::AdvanceLighting() {
         {.world = impl_->sceneWorld,
          .document = document,
          .documentGeneration = [this] { return impl_->sceneEdit->DocumentGeneration(); },
-         .environmentFallback = impl_->lightingEnvironment},
+         .environmentFallback = impl_->documentController.LightingEnvironmentFallback()},
         impl_->sceneEdit->HasActiveInteraction() || document->CommandStack().IsMergeGestureActive(),
         impl_->projectAssets);
     if (observed.IsErr())

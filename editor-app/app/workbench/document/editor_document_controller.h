@@ -6,14 +6,14 @@
 
 #include "engine/application/render_path.h"
 #include "engine/core/error/result.h"
-#include "engine/core/identity/artifact_id.h"
 #include "engine/platform/native_dialog.h"
+#include "engine/rendering/scene_renderer/render_scene_source.h"
 
 #include <cstdint>
 #include <filesystem>
-#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace duct::app {
 struct EngineContext;
@@ -35,7 +35,6 @@ class Registry;
 } // namespace duct::resource
 
 namespace duct::scene {
-struct LightmapSet;
 class Serializer;
 class World;
 } // namespace duct::scene
@@ -58,6 +57,7 @@ struct DocumentControllerDesc {
     ProjectAssets* projectAssets = nullptr;
     resource::Registry* resources = nullptr;
     const resource::AssetRegistry* assets = nullptr;
+    std::optional<scene_renderer::RenderSceneEnvironmentFallback> lightingEnvironmentFallback;
 };
 
 class DocumentController {
@@ -113,6 +113,13 @@ class DocumentController {
     // after the new references are held. The caller passes the scene world; registries must
     // already be bound.
     void AcquireSceneResources(scene::World& world);
+    void RefreshSceneLightmap(
+        scene::World& world, std::string_view currentRevision,
+        std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback);
+    void SetLightingEnvironmentFallback(
+        std::optional<scene_renderer::RenderSceneEnvironmentFallback> fallback) noexcept;
+    [[nodiscard]] auto LightingEnvironmentFallback() const noexcept
+        -> std::optional<scene_renderer::RenderSceneEnvironmentFallback>;
 
   private:
     enum class PendingNativeDialogKind : std::uint8_t {
@@ -163,8 +170,6 @@ class DocumentController {
     std::optional<PendingNativeDialogState> pendingNativeDialog_;
     std::optional<CloseRequestSource> closeDeferredByNativeDialog_;
     ResourceLease sceneResources_;
-    std::weak_ptr<const scene::LightmapSet> mountedLightmaps_;
-    core::ArtifactId mountedLightmapArtifact_{};
 };
 
 } // namespace duct::editor

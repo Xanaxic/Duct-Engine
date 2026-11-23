@@ -8846,6 +8846,61 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     camera = bakeCamera;
     editorRequest.quality.lightmapPairs = 8;
     const auto sourceId = *document->Source().sourceAssetId;
+    const auto catalog = projectAssets.Snapshot();
+    const config::Project project{.id = catalog->projectId,
+                                  .projectRoot = catalog->catalog.projectRoot,
+                                  .contentRoot = catalog->catalog.contentRoot,
+                                  .defaultScene = "Room.ductscene"};
+    resourceProject.project = project;
+
+    // Both products use the project artifact locator. No fixture holds an exact mesh lease.
+    resource::AssetManifest manifest;
+    const auto stage = [&]<typename T>(core::AssetId asset, core::ArtifactId artifact,
+                                       std::string name, resource::AssetKindId kind,
+                                       std::span<const std::byte> bytes) {
+        const std::string relative = ".duct/artifacts/test-room/" + name;
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(project.projectRoot / relative, bytes).IsOk());
+        ASSERT_TRUE(scene.assets.Unregister(asset).IsOk());
+        ASSERT_TRUE(
+            scene.assets
+                .RegisterAsset(asset,
+                               "/project-assets/" + core::FormatGuid(project.id) + "/" + relative,
+                               resource::Traits<T>::GetTypeHash(), artifact)
+                .IsOk());
+        manifest.assets.push_back({asset, artifact, std::string(resource::Traits<T>::GetTypeName()),
+                                   relative, kind,
+                                   static_cast<std::uint32_t>(manifest.assets.size())});
+    };
+    ASSERT_TRUE(
+        std::filesystem::create_directories(project.projectRoot / ".duct/artifacts/test-room"));
+    for (const auto index : {1U, 2U, 3U}) {
+        const auto name = std::to_string(index) + ".ductmesh";
+        const auto bytes = editor::ReadBinaryFile(fixtures->Subpath(name));
+        ASSERT_TRUE(bytes.IsOk());
+        ASSERT_NO_FATAL_FAILURE(
+            stage.operator()<MeshResource>({0x73c2, index}, {0x73c3, index}, name,
+                                           resource::asset_kind_ids::kMesh, bytes.Unwrap()));
+    }
+    for (const auto [asset, name] :
+         {std::pair{white, "white.ductmat"}, std::pair{black, "black.ductmat"}}) {
+        const auto handle =
+            scene.resources.FindLoaded<MaterialResource>(scene.assets.GetPath(asset).Unwrap())
+                .Unwrap();
+        const auto bytes =
+            resource::WriteMaterialToBytes(scene.resources.Get(handle).Unwrap().get());
+        ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+        ASSERT_NO_FATAL_FAILURE(stage.operator()<MaterialResource>(
+            asset, {asset.hi + 10, asset.lo}, name, resource::asset_kind_ids::kMaterial,
+            bytes.Unwrap()));
+    }
+    const auto sky = scene.resources.FindLoaded<resource::EnvironmentResource>("/ray/sky").Unwrap();
+    const auto skyBytes =
+        resource::WriteEnvironmentToBytes(scene.resources.Get(sky).Unwrap().get());
+    ASSERT_TRUE(skyBytes.IsOk()) << FormatError(skyBytes.GetError());
+    ASSERT_NO_FATAL_FAILURE(stage.operator()<resource::EnvironmentResource>(
+        {0x73c5, 1}, {0x73cf, 1}, "sky.ductenv", resource::asset_kind_ids::kEnvironmentMap,
+        skyBytes.Unwrap()));
+    documentResources.AcquireSceneResources(scene.scene);
     const auto initialSave = document->Save();
     ASSERT_TRUE(initialSave.IsOk()) << FormatError(initialSave.GetError());
     ASSERT_NO_FATAL_FAILURE(SettleAssets());
@@ -8894,12 +8949,6 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     ASSERT_TRUE(save.IsOk()) << FormatError(save.GetError());
     ASSERT_NO_FATAL_FAILURE(SettleAssets());
 
-    const auto catalog = projectAssets.Snapshot();
-    const config::Project project{.id = catalog->projectId,
-                                  .projectRoot = catalog->catalog.projectRoot,
-                                  .contentRoot = catalog->catalog.contentRoot,
-                                  .defaultScene = "Room.ductscene"};
-    resourceProject.project = project;
     const auto scenePath = project.contentRoot / project.defaultScene;
     const auto saved = editor::ReadBinaryFile(scenePath);
     ASSERT_TRUE(saved.IsOk());
@@ -8970,65 +9019,25 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(scene.scene.GetBakedLightmapAssetId(), id);
     ASSERT_NO_FATAL_FAILURE(assertBaked(Draw(), "undo"));
-
-    const auto editedLamp = scene.scene.FindBySceneId(lampId);
-    ASSERT_TRUE(editedLamp);
-    scene.world.TryGetComponent<scene::PointLight>(*editedLamp)->intensity *= 2;
-    const auto staleScene = serializer.Save(scene.scene);
-    ASSERT_TRUE(staleScene.IsOk());
-    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, staleScene.Unwrap()).IsOk());
-    ASSERT_NO_FATAL_FAILURE(reopen());
-    EXPECT_EQ(scene.scene.GetBakedLightmapAssetId(), id);
+    ASSERT_TRUE(commands.Redo(editorRequest.document->CommandContext()).IsOk());
+    EXPECT_TRUE(scene.scene.GetBakedLightmapAssetId().IsNull());
     EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
-    EXPECT_TRUE(bake->LightmapsNeedRebake());
-    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, saved.Unwrap()).IsOk());
+    ASSERT_TRUE(commands.Undo(editorRequest.document->CommandContext()).IsOk());
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
 
-    // Stage the exact published bytes and mesh identities in a runtime dev manifest, with a
-    // separate VFS/AssetRegistry/Registry. Neither scene preloads mesh artifacts in the fixture.
-    resource::AssetManifest manifest;
-    const auto add = [&]<typename T>(core::AssetId asset, core::ArtifactId artifact,
-                                     std::string path, resource::AssetKindId kind) {
-        manifest.assets.push_back({asset, artifact, std::string(resource::Traits<T>::GetTypeName()),
-                                   std::move(path), kind,
-                                   static_cast<std::uint32_t>(manifest.assets.size())});
-    };
-    for (const auto index : {1U, 2U, 3U}) {
-        const auto name = std::to_string(index) + ".ductmesh";
-        ASSERT_TRUE(
-            std::filesystem::copy_file(fixtures->Subpath(name), project.contentRoot / name));
-        add.operator()<MeshResource>({0x73c2, index}, {0x73c3, index}, name,
-                                     resource::asset_kind_ids::kMesh);
-    }
-    for (const auto [asset, name] :
-         {std::pair{white, "white.ductmat"}, std::pair{black, "black.ductmat"}}) {
-        const auto handle =
-            scene.resources.FindLoaded<MaterialResource>(scene.assets.GetPath(asset).Unwrap())
-                .Unwrap();
-        const auto bytes =
-            resource::WriteMaterialToBytes(scene.resources.Get(handle).Unwrap().get());
-        ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
-        ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / name, bytes.Unwrap()).IsOk());
-        add.operator()<MaterialResource>(asset, {asset.hi + 10, asset.lo}, name,
-                                         resource::asset_kind_ids::kMaterial);
-    }
-    const auto sky = scene.resources.FindLoaded<resource::EnvironmentResource>("/ray/sky").Unwrap();
-    const auto skyBytes =
-        resource::WriteEnvironmentToBytes(scene.resources.Get(sky).Unwrap().get());
-    ASSERT_TRUE(skyBytes.IsOk()) << FormatError(skyBytes.GetError());
-    ASSERT_TRUE(
-        io::WriteBinaryFileAtomic(project.contentRoot / "sky.ductenv", skyBytes.Unwrap()).IsOk());
-    add.operator()<resource::EnvironmentResource>({0x73c5, 1}, {0x73cf, 1}, "sky.ductenv",
-                                                  resource::asset_kind_ids::kEnvironmentMap);
     const auto runtimePayload = project.contentRoot / "lightmap.ductlightmap";
     ASSERT_TRUE(std::filesystem::copy_file(output.Unwrap(), runtimePayload));
-    add.operator()<resource::LightmapResource>(id, outputArtifact, "lightmap.ductlightmap",
-                                               resource::asset_kind_ids::kSurfaceLightmap);
+    manifest.assets.push_back(
+        {id, outputArtifact,
+         std::string(resource::Traits<resource::LightmapResource>::GetTypeName()),
+         "lightmap.ductlightmap", resource::asset_kind_ids::kSurfaceLightmap,
+         static_cast<std::uint32_t>(manifest.assets.size())});
     const auto manifestBytes = asset_manifest_io::WriteManifestToJson(manifest);
     ASSERT_TRUE(manifestBytes.IsOk()) << FormatError(manifestBytes.GetError());
     ASSERT_TRUE(io::WriteBinaryFileAtomic(project.contentRoot / "runtime.ductmanifest",
                                           manifestBytes.Unwrap())
                     .IsOk());
-    const auto standalone = [&](bool missing) {
+    const auto standalone = [&](bool fresh, const char* phase) {
         tests::rendering::ForwardGpuScene runtime;
         ASSERT_TRUE(runtime.vfs.Mount({"/project", project.contentRoot}).IsOk());
         ASSERT_TRUE(runtime.vfs.Mount({"/engine", DUCT_ENGINE_RESOURCE_DIR}).IsOk());
@@ -9057,31 +9066,85 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
         const auto prepared = duct::runtime::PrepareProjectScene(engine, config);
         ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
         EXPECT_EQ(runtime.scene.GetBakedLightmapAssetId(), id);
-        if (missing) {
-            EXPECT_EQ(runtime.scene.GetLightmaps(), nullptr);
-        } else {
+        if (fresh) {
             ASSERT_NE(runtime.scene.GetLightmaps(), nullptr);
-            render_runtime::CreateOptions options;
-            options.output = render_runtime::ViewportOutput::ViewportTexture;
-            options.environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment;
-            ASSERT_TRUE(
-                runtime.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner, &cameras)
-                    .IsOk());
-            ASSERT_NO_FATAL_FAILURE(
-                assertBaked(RenderAndReadViewport(*setup.context.platform, Device(),
-                                                  setup.context.primaryPresentationTarget,
-                                                  *runtime.runtime, *runtime.lifecycle, camera, {},
-                                                  {{.outputId = {"runtime.lightmap"},
-                                                    .camera = render_runtime::ViewEcsCamera{},
-                                                    .extent = {kCaptureWidth, kCaptureHeight}}}),
-                            "runtime"));
-            ASSERT_TRUE(runtime.Shutdown().IsOk());
+            EXPECT_EQ(runtime.scene.GetLightmaps()->artifactId, outputArtifact);
+        } else {
+            EXPECT_EQ(runtime.scene.GetLightmaps(), nullptr);
         }
+        render_runtime::CreateOptions options;
+        options.output = render_runtime::ViewportOutput::ViewportTexture;
+        options.environmentPolicy = render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        ASSERT_TRUE(
+            runtime.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner, &cameras).IsOk());
+        const auto drawn = RenderAndReadViewport(*setup.context.platform, Device(),
+                                                 setup.context.primaryPresentationTarget,
+                                                 *runtime.runtime, *runtime.lifecycle, camera, {},
+                                                 {{.outputId = {"runtime.lightmap"},
+                                                   .camera = render_runtime::ViewEcsCamera{},
+                                                   .extent = {kCaptureWidth, kCaptureHeight}}});
+        if (fresh) {
+            ASSERT_NO_FATAL_FAILURE(assertBaked(drawn, phase));
+        } else {
+            ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
+            const auto dark = ReadPixel(drawn.Unwrap(), 35, 64);
+            std::printf("[DLM0_GPU] phase=%s realtime_r=%u\n", phase, unsigned(dark.r));
+            EXPECT_GT(dark.r, 20);
+        }
+        ASSERT_TRUE(runtime.Shutdown().IsOk());
         ASSERT_TRUE(runtime.scene.SetLightmaps(nullptr).IsOk());
         runtime.world = ecs::World{};
         EXPECT_EQ(runtime.resources.GetHeldRefCountTotal(), 0U);
         EXPECT_EQ(runtime.resources.GetLoadedCount(), 0U);
     };
+
+    const auto saveCurrent = [&] {
+        const auto output = editorRequest.document->Save();
+        ASSERT_TRUE(output.IsOk()) << FormatError(output.GetError());
+        ASSERT_NO_FATAL_FAILURE(SettleAssets());
+    };
+    const auto expectEdited = [&](const char* phase) {
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+        EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+        EXPECT_TRUE(bake->LightmapsNeedRebake());
+        ASSERT_NO_FATAL_FAILURE(saveCurrent());
+        ASSERT_NO_FATAL_FAILURE(standalone(false, phase));
+    };
+
+    const core::SceneEntityId receiverId{0x73c4, 2};
+    const scene::Transform receiverBefore{.position = {.45F, 0, 0}};
+    auto receiverAfter = receiverBefore;
+    receiverAfter.position.y += .1F;
+    auto& commandContext = editorRequest.document->CommandContext();
+    ASSERT_TRUE(commands
+                    .Execute(std::make_unique<editor_documents::SetTransformCommand>(
+                                 receiverId, receiverBefore, receiverAfter),
+                             commandContext)
+                    .IsOk());
+    ASSERT_NO_FATAL_FAILURE(expectEdited("runtime-moved"));
+    ASSERT_TRUE(commands.Undo(commandContext).IsOk());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_FALSE(bake->LightmapsNeedRebake());
+    ASSERT_NO_FATAL_FAILURE(saveCurrent());
+    ASSERT_NO_FATAL_FAILURE(standalone(true, "runtime-transform-undo"));
+
+    auto& editedLamp =
+        *scene.world.TryGetComponent<scene::PointLight>(*scene.scene.FindBySceneId(lampId));
+    editedLamp.intensity *= 2;
+    ASSERT_NO_FATAL_FAILURE(expectEdited("runtime-light-edited"));
+    ASSERT_NO_FATAL_FAILURE(reopen());
+    EXPECT_EQ(scene.scene.GetBakedLightmapAssetId(), id);
+    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_TRUE(bake->LightmapsNeedRebake());
+
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, saved.Unwrap()).IsOk());
+    ASSERT_NO_FATAL_FAILURE(reopen());
+    auto& receiver =
+        *scene.world.TryGetComponent<scene::MeshRenderer>(*scene.scene.FindBySceneId(receiverId));
+    receiver.materials[0] = {.assetId = black};
+    ASSERT_NO_FATAL_FAILURE(expectEdited("runtime-material-edited"));
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, saved.Unwrap()).IsOk());
 
     ASSERT_TRUE(std::filesystem::remove(output.Unwrap()));
     const auto warningCursor = log::SnapshotRecentEntries().nextSequence;
@@ -9091,7 +9154,7 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     EXPECT_TRUE(bake->LightmapsNeedRebake());
     ASSERT_TRUE(bake->Shutdown().IsOk());
     ASSERT_TRUE(scene.Shutdown().IsOk());
-    ASSERT_NO_FATAL_FAILURE(standalone(false));
+    ASSERT_NO_FATAL_FAILURE(standalone(true, "runtime-clean"));
     Device().WaitIdle();
     setup.context.gpuRuntime->CollectRetired();
     const auto ledger = setup.context.gpuRuntime->CaptureLedgerSnapshot();
@@ -9105,7 +9168,7 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     EXPECT_EQ(ledger.descriptorRetiredCount, 0U);
     EXPECT_EQ(ledger.readbackTicketCount, 0U);
     ASSERT_TRUE(std::filesystem::remove(runtimePayload));
-    ASSERT_NO_FATAL_FAILURE(standalone(true));
+    ASSERT_NO_FATAL_FAILURE(standalone(false, "runtime-missing"));
     const auto warnings = log::ReadRecentDelta(warningCursor - 1);
     for (const auto category : {"EditorDocumentController", "RuntimeProjectScene"}) {
         EXPECT_TRUE(std::ranges::any_of(warnings.entries, [&](const auto& event) {
@@ -9225,7 +9288,19 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
     const auto loaded = serializer.LoadForEditing(scene.scene, bytes.Unwrap());
     ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
 
-    // Time the surface bake separately; leave the source scene and its probe assets untouched.
+    core::ArtifactId reopenedArtifact{};
+    if (!scene.scene.GetBakedLightmapAssetId().IsNull()) {
+        const scene_renderer::RenderSceneEnvironmentFallback fallback{
+            .environmentAssetId = scene_renderer::kDefaultEnvironmentAssetId};
+        editorRequest.environmentFallback = fallback;
+        documentResources.SetLightingEnvironmentFallback(fallback);
+        documentResources.AcquireSceneResources(scene.scene);
+        ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+        reopenedArtifact = scene.scene.GetLightmaps()->artifactId;
+        ASSERT_FALSE(reopenedArtifact.IsNull());
+    }
+
+    // Isolate the surface stage in memory; the copied scene and probe assets stay untouched.
     const auto remove = [&]<typename T>() {
         std::vector<ecs::EntityHandle> entities;
         scene.world.ForEachEntityWith<const T>(
@@ -9235,6 +9310,34 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
     };
     ASSERT_NO_FATAL_FAILURE(remove.operator()<scene::IrradianceVolume>());
     ASSERT_NO_FATAL_FAILURE(remove.operator()<scene::ReflectionProbe>());
+
+    if (!reopenedArtifact.IsNull()) {
+        documentResources.AcquireSceneResources(scene.scene);
+        ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+        ASSERT_EQ(scene.scene.GetLightmaps()->artifactId, reopenedArtifact);
+        auto actualDocument = editor::SceneDocument::Create(
+            editor::SceneDocumentSource::ProjectSceneFile(project.Unwrap().contentRoot /
+                                                              project.Unwrap().defaultScene,
+                                                          project.Unwrap().defaultScene),
+            scene.scene, serializer, commands, project.Unwrap().contentRoot, 0, false,
+            project.Unwrap().projectRoot, &projectAssets);
+        ASSERT_TRUE(actualDocument.IsOk()) << FormatError(actualDocument.GetError());
+        editorRequest.document = actualDocument.Unwrap().get();
+        ++generation;
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+        bake->Bake();
+        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+        EXPECT_EQ(bake->StatusText(), "Up to date.");
+        EXPECT_FALSE(bake->HasWork());
+        EXPECT_FALSE(bake->BakeStartedNs());
+        std::printf("[LIGHTMAP_PROJECT_REOPEN] artifact=%s receivers=%zu status=%s\n",
+                    core::FormatGuid(reopenedArtifact).c_str(),
+                    scene.scene.GetLightmaps()->surfaces.size(), bake->StatusText().c_str());
+        ASSERT_TRUE(bake->Shutdown().IsOk());
+        editorRequest.document = document.get();
+        ASSERT_TRUE(scene.scene.SetLightmaps(nullptr).IsOk());
+        scene.scene.SetBakedLightmapAssetId({});
+    }
     scene.world.ForEachEntityWith<scene::MeshRenderer>(
         [](auto, auto& mesh) { mesh.mobility = scene::MeshMobility::Static; });
     documentResources.AcquireSceneResources(scene.scene);

@@ -57,8 +57,21 @@ auto MountProjectManifest(app::EngineContext& engine, const std::string& path) -
                     "Reading runtime dev manifest " + virtualPath);
     DUCT_TRY_ASSIGN(auto manifest, asset_manifest_io::ParseManifestFromJson(bytes),
                     "Parsing runtime dev manifest " + virtualPath);
-    for (const auto& entry : manifest.assets) {
-        const std::string payload = "/project/" + entry.path;
+    // Published revisions include the registered VFS locator. Project artifacts must use
+    // the same locator as Author even though the dev manifest itself lives under Content.
+    const std::string artifactRoot = "project-assets/" + core::FormatGuid(engine.project->id);
+    bool projectArtifactsMounted = false;
+    for (auto& entry : manifest.assets) {
+        if (entry.path.starts_with(".duct/artifacts/")) {
+            if (!projectArtifactsMounted) {
+                DUCT_TRY(engine.vfs->Mount({"/" + artifactRoot, engine.project->projectRoot}));
+                projectArtifactsMounted = true;
+            }
+            entry.path = artifactRoot + "/" + entry.path;
+        } else {
+            entry.path = "project/" + entry.path;
+        }
+        const std::string payload = "/" + entry.path;
         if (entry.kind != resource::asset_kind_ids::kSurfaceLightmap &&
             !engine.vfs->Exists(payload)) {
             return Result<void>::Err(ErrorCode::FileNotFound,
@@ -68,7 +81,7 @@ auto MountProjectManifest(app::EngineContext& engine, const std::string& path) -
         }
     }
     DUCT_TRY_ASSIGN([[maybe_unused]] auto mounted,
-                    resource::MountAssetManifest(manifest, *engine.assetRegistry, {"/project"}),
+                    resource::MountAssetManifest(manifest, *engine.assetRegistry, {"/"}),
                     "Mounting runtime dev manifest " + virtualPath);
     return Result<void>::Ok();
 }
@@ -148,6 +161,7 @@ auto LoadSceneResources(app::EngineContext& engine) -> Result<void> {
             return Result<void>::Ok();
         };
         if (auto mounted = mount(); mounted.IsErr()) {
+            DUCT_TRY(engine.sceneWorld->SetLightmaps(nullptr));
             DUCT_LOG_WARN(log::Category{"RuntimeProjectScene"},
                           "Surface lightmap %s was not mounted: %s", core::FormatGuid(id).c_str(),
                           FormatError(mounted.GetError()).c_str());

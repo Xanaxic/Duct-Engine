@@ -4,7 +4,9 @@
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
 #include "engine/resource/resource_types/lightmap_resource.h"
+#include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/scene_world.h"
 #include "tests/shared/temp_dir.h"
@@ -15,45 +17,61 @@ namespace {
 
 using namespace duct;
 
-TEST(SceneLightmapMount, SharesAtlasAndExactMeshGenerationThroughWorldClone) {
-    auto temp = tests::TempDir::Create("scene_lightmap_mount");
-    ASSERT_TRUE(temp.IsOk());
-    const auto& path = temp.Unwrap().Path();
-    const resource::MeshResource mesh({{{0, 0, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
-                                       {{1, 0, 0}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
-                                       {{0, 1, 0}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}}},
-                                      {0, 1, 2},
-                                      std::vector<resource::MeshResource::SubMesh>{{0, 3, 0}});
-    auto meshBytes = resource::WriteMeshToBytes(mesh);
-    ASSERT_TRUE(meshBytes.IsOk()) << meshBytes.GetError().Message();
-    ASSERT_TRUE(io::WriteBinaryFileAtomic(path / "mesh.ductmesh", meshBytes.Unwrap()).IsOk());
+class SceneLightmapMount : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        auto directory = tests::TempDir::Create("scene_lightmap_mount");
+        ASSERT_TRUE(directory.IsOk());
+        temp.emplace(std::move(directory).Unwrap());
+        const auto& path = temp->Path();
+        const resource::MeshResource mesh({{{0, 0, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+                                           {{1, 0, 0}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+                                           {{0, 1, 0}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}}},
+                                          {0, 1, 2},
+                                          std::vector<resource::MeshResource::SubMesh>{{0, 3, 0}});
+        auto meshBytes = resource::WriteMeshToBytes(mesh);
+        ASSERT_TRUE(meshBytes.IsOk()) << meshBytes.GetError().Message();
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(path / "mesh.ductmesh", meshBytes.Unwrap()).IsOk());
+        ASSERT_TRUE(vfs.Mount({.virtualRoot = "/test/", .physicalRoot = path}).IsOk());
+        ASSERT_TRUE(
+            assets.RegisterAsset(meshId, "/test/mesh.ductmesh", meshType, meshArtifact).IsOk());
+        ASSERT_TRUE(world.InitializeSnapshotCodecs().IsOk());
+        for (int i = 0; i < 2; ++i) {
+            const auto entity = world.CreateEntity().Unwrap();
+            auto added = ecsWorld.AddComponent<scene::MeshRenderer>(entity);
+            ASSERT_TRUE(added.IsOk());
+            auto& renderer = added.Unwrap().get();
+            renderer.mobility = scene::MeshMobility::Static;
+            renderer.meshRef.assetId = meshId;
+            desc.surfaces.push_back(
+                {*world.GetSceneId(entity), meshId, meshArtifact, {.5F, .5F, .5F, 0}});
+        }
+        desc.inputRevision = Revision();
+    }
+
+    auto Revision() -> std::string {
+        return scene_renderer::ComputeSceneLightmapInputRevision(world, assets, resources);
+    }
+    auto Mount(const resource::LightmapResourceDesc& input)
+        -> Result<scene_renderer::MountedSceneLightmap> {
+        return scene_renderer::MountSceneLightmap(resource::LightmapResource(input), atlasArtifact,
+                                                  assets, resources, world);
+    }
+
+    std::optional<tests::TempDir> temp;
     io::VFS vfs;
-    ASSERT_TRUE(vfs.Mount({.virtualRoot = "/test/", .physicalRoot = path}).IsOk());
-    resource::Registry resources(vfs);
+    resource::Registry resources{vfs};
     resource::AssetRegistry assets;
     const core::AssetId meshId{1, 2};
     const core::ArtifactId meshArtifact{5, 6}, atlasArtifact{7, 8};
-    const auto meshType = resource::Traits<resource::MeshResource>::GetTypeHash();
-    ASSERT_TRUE(assets.RegisterAsset(meshId, "/test/mesh.ductmesh", meshType, meshArtifact).IsOk());
-
+    const std::uint64_t meshType = resource::Traits<resource::MeshResource>::GetTypeHash();
     ecs::World ecsWorld, playEcs;
-    scene::World world(ecsWorld), play(playEcs);
-    ASSERT_TRUE(world.InitializeSnapshotCodecs().IsOk());
+    scene::World world{ecsWorld}, play{playEcs};
     resource::LightmapResourceDesc desc{
         .width = 2, .height = 1, .pixels = std::vector<std::byte>(32, std::byte{0x3C})};
-    for (const bool current : {true, true, false}) {
-        const auto entity = world.CreateEntity().Unwrap();
-        auto added = ecsWorld.AddComponent<scene::MeshRenderer>(entity);
-        ASSERT_TRUE(added.IsOk());
-        auto& renderer = added.Unwrap().get();
-        renderer.mobility = scene::MeshMobility::Static;
-        renderer.meshRef.assetId = meshId;
-        desc.surfaces.push_back({*world.GetSceneId(entity),
-                                 meshId,
-                                 current ? meshArtifact : core::ArtifactId{99, 1},
-                                 {.5F, .5F, .5F, 0}});
-    }
-    const auto obsoleteEntity = desc.surfaces.back().entity;
+};
+
+TEST_F(SceneLightmapMount, SharesAtlasAndExactMeshGenerationThroughWorldClone) {
     const resource::LightmapResource lightmap(std::move(desc));
     auto mount =
         scene_renderer::MountSceneLightmap(lightmap, atlasArtifact, assets, resources, world);
@@ -62,7 +80,8 @@ TEST(SceneLightmapMount, SharesAtlasAndExactMeshGenerationThroughWorldClone) {
     ASSERT_TRUE(held);
     EXPECT_EQ(held.get(), world.GetLightmaps());
     ASSERT_EQ(held->surfaces.size(), 2U);
-    EXPECT_FALSE(held->surfaces.contains(obsoleteEntity));
+    EXPECT_EQ(held->artifactId, atlasArtifact);
+    EXPECT_EQ(held->inputRevision, Revision());
     EXPECT_EQ(resources.GetHeldRefCountTotal(), 2U);
     const auto atlas = held->atlas;
     auto texture = resources.Get(atlas);
@@ -91,8 +110,8 @@ TEST(SceneLightmapMount, SharesAtlasAndExactMeshGenerationThroughWorldClone) {
     ASSERT_TRUE(assets.RegisterAsset(meshId, "/test/mesh.ductmesh", meshType, {20, 1}).IsOk());
     auto stale =
         scene_renderer::MountSceneLightmap(lightmap, atlasArtifact, assets, resources, world);
-    ASSERT_TRUE(stale.IsOk()) << stale.GetError().Message();
-    EXPECT_FALSE(stale.Unwrap());
+    ASSERT_TRUE(stale.IsErr());
+    EXPECT_EQ(stale.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_EQ(world.GetLightmaps(), nullptr);
     EXPECT_EQ(resources.GetHeldRefCountTotal(), 2U);
     ASSERT_NE(play.GetLightmaps(), nullptr);
@@ -102,6 +121,85 @@ TEST(SceneLightmapMount, SharesAtlasAndExactMeshGenerationThroughWorldClone) {
     EXPECT_EQ(resources.GetHeldRefCountTotal(), 0U);
     EXPECT_TRUE(resources.Get(atlas).IsErr());
     EXPECT_TRUE(resources.Get(meshHandle).IsErr());
+}
+
+TEST_F(SceneLightmapMount, RejectsIncompleteOrWrongGenerationSurfacesWithoutPartialMount) {
+    ASSERT_TRUE(Mount(desc).IsOk());
+    auto bad = desc;
+    bad.surfaces.back().artifact = {99, 1};
+    auto rejected = Mount(bad);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetLightmaps(), nullptr);
+    EXPECT_EQ(resources.GetHeldRefCountTotal(), 0U);
+
+    bad.surfaces.pop_back();
+    rejected = Mount(bad);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetLightmaps(), nullptr);
+    EXPECT_EQ(resources.GetHeldRefCountTotal(), 0U);
+}
+
+TEST_F(SceneLightmapMount, RejectsEditedInputsAndRemountsWhenRestored) {
+    const auto entity = *world.FindBySceneId(desc.surfaces.front().entity);
+    auto& renderer = *ecsWorld.TryGetComponent<scene::MeshRenderer>(entity);
+    const core::AssetId materialId{1, 3};
+    constexpr std::string_view materialPath = "/test/material";
+    ASSERT_TRUE(assets
+                    .RegisterAsset(materialId, std::string(materialPath),
+                                   resource::Traits<resource::MaterialResource>::GetTypeHash(),
+                                   {5, 7})
+                    .IsOk());
+    renderer.materials = {{materialId}};
+    auto material = resources.RegisterLoaded(materialPath, resource::MaterialResource{});
+    ASSERT_TRUE(material.IsOk());
+
+    const auto lights = world.CreateEntity().Unwrap();
+    auto& directional = ecsWorld.AddComponent<scene::DirectionalLight>(lights).Unwrap().get();
+    auto& point = ecsWorld.AddComponent<scene::PointLight>(lights).Unwrap().get();
+    desc.inputRevision = Revision();
+    const auto expectStale = [&] {
+        auto result = Mount(desc);
+        ASSERT_TRUE(result.IsErr());
+        EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+        EXPECT_NE(result.GetError().Message().find("inputRevision"), std::string_view::npos);
+        EXPECT_EQ(world.GetLightmaps(), nullptr);
+    };
+    const auto expectMounted = [&] {
+        const auto result = Mount(desc);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        EXPECT_EQ(world.GetLightmaps()->inputRevision, desc.inputRevision);
+    };
+
+    ASSERT_NO_FATAL_FAILURE(expectMounted());
+    ASSERT_TRUE(world.SetTransform(entity, {.position = {1, 0, 0}}).IsOk());
+    ASSERT_NO_FATAL_FAILURE(expectStale());
+    ASSERT_TRUE(world.SetTransform(entity, {}).IsOk());
+    ASSERT_NO_FATAL_FAILURE(expectMounted());
+
+    const float originalIntensity = directional.intensity;
+    directional.intensity = originalIntensity + 1;
+    ASSERT_NO_FATAL_FAILURE(expectStale());
+    directional.intensity = originalIntensity;
+    ASSERT_NO_FATAL_FAILURE(expectMounted());
+
+    point.baked = !point.baked;
+    ASSERT_NO_FATAL_FAILURE(expectStale());
+    point.baked = !point.baked;
+    ASSERT_NO_FATAL_FAILURE(expectMounted());
+
+    // Change the material factors while retaining its AssetId, locator and ArtifactId.
+    ASSERT_TRUE(resources.Unload(material.Unwrap()).IsOk());
+    material = resources.RegisterLoaded(materialPath,
+                                        resource::MaterialResource{{.25F, .5F, 1, 1}, 0, 1, 1, {}});
+    ASSERT_TRUE(material.IsOk());
+    ASSERT_NO_FATAL_FAILURE(expectStale());
+    ASSERT_TRUE(resources.Unload(material.Unwrap()).IsOk());
+    material = resources.RegisterLoaded(materialPath, resource::MaterialResource{});
+    ASSERT_TRUE(material.IsOk());
+    ASSERT_NO_FATAL_FAILURE(expectMounted());
+    EXPECT_TRUE(resources.Unload(material.Unwrap()).IsOk());
 }
 
 } // namespace

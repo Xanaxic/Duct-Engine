@@ -20,7 +20,8 @@ auto HasStaticLightmapReceivers(const scene::World& world) -> bool {
 
 auto RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope, std::uint32_t width,
                            std::uint32_t height, std::span<const PackedLightmapReceiver> receivers,
-                           std::vector<std::byte> pixels, ResourceLease receiverMeshes)
+                           std::vector<std::byte> pixels, ResourceLease receiverMeshes,
+                           std::string inputRevision)
     -> Result<std::shared_ptr<const scene::LightmapSet>> {
     struct PublishedLightmaps {
         ResourceLease resources;
@@ -29,6 +30,7 @@ auto RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope, s
     auto owner = std::make_shared<PublishedLightmaps>();
     owner->resources = std::move(receiverMeshes);
     auto& set = owner->set;
+    set.inputRevision = std::move(inputRevision);
     for (const auto& receiver : receivers)
         set.surfaces.emplace(receiver.entity, receiver.surface);
     DUCT_TRY_ASSIGN(set.atlas,

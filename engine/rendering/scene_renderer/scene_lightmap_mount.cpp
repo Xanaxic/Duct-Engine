@@ -1,20 +1,79 @@
 #include "scene_lightmap_mount.h"
 
+#include "loaded_resource_resolver.h"
+
 #include "engine/core/error/result_macros.h"
+#include "engine/core/hash/sha256.h"
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
 #include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_types/lightmap_resource.h"
+#include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
+#include "engine/scene/components/environment.h"
+#include "engine/scene/components/light.h"
 #include "engine/scene/components/mesh_renderer.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/scene_world.h"
+#include "engine/scene/systems/compute_world_transforms.h"
 
-#include <algorithm>
+#include <bit>
+#include <map>
+#include <span>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace duct::scene_renderer {
 namespace {
+
+struct InputBytes {
+    std::vector<std::byte> bytes;
+    void Number(std::uint64_t value) {
+        for (unsigned i = 0; i < 8; ++i)
+            bytes.push_back(static_cast<std::byte>(value >> (i * 8)));
+    }
+    void Float(float value) { Number(std::bit_cast<std::uint32_t>(value)); }
+    void Vector(math::float3 value) {
+        Float(value.x);
+        Float(value.y);
+        Float(value.z);
+    }
+    void Text(std::string_view value) {
+        Number(value.size());
+        const auto data = std::as_bytes(std::span{value.data(), value.size()});
+        bytes.insert(bytes.end(), data.begin(), data.end());
+    }
+    void Asset(core::AssetId id, const resource::AssetRegistry& assets) {
+        Number(id.hi);
+        Number(id.lo);
+        const auto path = assets.GetPath(id);
+        Text(path.IsOk() ? path.Unwrap() : std::string_view{});
+    }
+    void Artifact(core::AssetId id, const resource::AssetRegistry& assets) {
+        Asset(id, assets);
+        const auto artifact = assets.GetRegisteredArtifact(id);
+        if (artifact.IsOk()) {
+            Number(artifact.Unwrap().hi);
+            Number(artifact.Unwrap().lo);
+        } else {
+            Number(0);
+            Number(0);
+        }
+    }
+    void Transform(const scene::LocalToWorld& transform) {
+        for (const auto& row : transform.matrix.m)
+            for (float value : row)
+                Float(value);
+        Float(transform.rotation.x);
+        Float(transform.rotation.y);
+        Float(transform.rotation.z);
+        Float(transform.rotation.w);
+    }
+    auto Revision() const -> std::string { return core::FormatSha256Hex(core::Sha256(bytes)); }
+};
 
 struct MountedResources {
     explicit MountedResources(resource::Registry& registry) : resources(registry) {}
@@ -35,21 +94,87 @@ struct MountedResources {
     std::vector<resource::Handle<resource::MeshResource>> meshes;
 };
 
-} // namespace
+auto InvalidMount(std::string message) -> Error {
+    return Error{ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Rendering};
+}
 
-auto MountSceneLightmap(const resource::LightmapResource& lightmap,
-                        core::ArtifactId lightmapArtifactId, const resource::AssetRegistry& assets,
-                        resource::Registry& resources, scene::World& world)
+auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId artifact,
+               const resource::AssetRegistry& assets, resource::Registry& resources,
+               scene::World& world, std::optional<RenderSceneEnvironmentFallback> fallback)
     -> Result<MountedSceneLightmap> {
     using R = Result<MountedSceneLightmap>;
-    if (lightmapArtifactId.IsNull())
-        return R::Err(ErrorCode::InvalidData, "Lightmap atlas requires an ArtifactId",
-                      ErrorSubsystem::Rendering);
+    if (artifact.IsNull())
+        return R::Err(InvalidMount("Lightmap atlas requires an ArtifactId"));
     const auto& desc = lightmap.GetDesc();
     DUCT_TRY(resource::ValidateLightmap(desc));
+    auto revision = ComputeSceneLightmapInputRevision(world, assets, resources, fallback);
+    if (desc.inputRevision != revision)
+        return R::Err(InvalidMount("Surface lightmap is out of date (inputRevision mismatch)"));
+
     auto owner = std::make_shared<MountedResources>(resources);
     auto& set = owner->set;
-    const auto key = "/@lightmap-atlas/" + core::FormatGuid(lightmapArtifactId);
+    set.artifactId = artifact;
+    set.inputRevision = std::move(revision);
+    for (const auto& surface : desc.surfaces)
+        set.surfaces.emplace(surface.entity, scene::LightmapSurface{surface.mesh, surface.artifact,
+                                                                    surface.uvScaleBias});
+
+    // Inspect the same manifest geometry as the baker, not an older ordinary path-cache mesh.
+    struct ReceiverMesh {
+        core::ArtifactId artifact;
+        resource::Handle<resource::MeshResource> handle;
+    };
+    std::unordered_map<core::AssetId, ReceiverMesh, core::AssetIdHash> meshes;
+    std::size_t covered = 0;
+    auto validation = Result<void>::Ok();
+    world.GetWorld().ForEachEntityWith<const scene::MeshRenderer>([&](auto entity,
+                                                                      const auto& renderer) {
+        if (validation.IsErr() || !renderer.visible ||
+            renderer.mobility != scene::MeshMobility::Static || renderer.meshRef.IsNull())
+            return;
+        validation = [&]() -> Result<void> {
+            const auto meshId = renderer.meshRef.assetId;
+            auto entry = meshes.find(meshId);
+            if (entry == meshes.end()) {
+                DUCT_TRY_ASSIGN(const auto meshArtifact, assets.GetRegisteredArtifact(meshId));
+                DUCT_TRY_ASSIGN(const auto handle,
+                                resource::LoadMeshArtifact(meshId, assets, resources));
+                owner->meshes.push_back(handle);
+                entry = meshes.emplace(meshId, ReceiverMesh{meshArtifact, handle}).first;
+            }
+            DUCT_TRY_ASSIGN(const auto mesh, resources.Get(entry->second.handle));
+            for (const auto& part : mesh.get().GetSubMeshes()) {
+                if (part.indexCount == 0)
+                    continue;
+                if (part.materialSlot < renderer.materials.size()) {
+                    const auto& ref = renderer.materials[part.materialSlot];
+                    if (!ref.IsNull()) {
+                        DUCT_TRY_ASSIGN(const auto handle,
+                                        FindLoadedResourceRef(
+                                            resource::Ref<resource::MaterialResource>{ref.assetId},
+                                            assets, resources));
+                        DUCT_TRY_ASSIGN(const auto material, resources.Get(handle));
+                        if (material.get().GetAlphaMode() != resource::MaterialAlphaMode::Opaque)
+                            continue;
+                    }
+                }
+                const auto id = world.GetSceneId(entity);
+                const auto surface = id ? set.surfaces.find(*id) : set.surfaces.end();
+                if (surface == set.surfaces.end() || surface->second.mesh != meshId ||
+                    surface->second.artifact != entry->second.artifact)
+                    return Result<void>::Err(
+                        InvalidMount("Lightmap surface does not match a current receiver"));
+                ++covered;
+                break;
+            }
+            return Result<void>::Ok();
+        }();
+    });
+    DUCT_TRY(std::move(validation));
+    if (covered != set.surfaces.size())
+        return R::Err(InvalidMount("Lightmap contains surfaces without current receivers"));
+
+    const auto key = "/@lightmap-atlas/" + core::FormatGuid(artifact);
     auto existing = resources.FindLoaded<resource::TextureResource>(key);
     if (existing.IsOk()) {
         DUCT_TRY_ASSIGN(set.atlas, resources.Load<resource::TextureResource>(key));
@@ -62,37 +187,118 @@ auto MountSceneLightmap(const resource::LightmapResource& lightmap,
     } else {
         return R::Err(std::move(existing).TakeError());
     }
+    return R::Ok(MountedSceneLightmap(std::move(owner), &set));
+}
+} // namespace
 
-    std::vector<std::pair<core::AssetId, core::ArtifactId>> retained;
-    owner->meshes.reserve(desc.surfaces.size());
-    for (const auto& surface : desc.surfaces) {
-        const auto entity = world.FindBySceneId(surface.entity);
-        const auto* mesh =
-            entity ? world.GetWorld().TryGetComponent<scene::MeshRenderer>(*entity) : nullptr;
-        if (!mesh || mesh->mobility != scene::MeshMobility::Static ||
-            mesh->meshRef.assetId != surface.mesh)
-            continue;
-        const auto artifact = assets.GetRegisteredArtifact(surface.mesh);
-        if (artifact.IsErr() || artifact.Unwrap() != surface.artifact)
-            continue;
-
-        const auto identity = std::pair{surface.mesh, surface.artifact};
-        if (std::ranges::find(retained, identity) == retained.end()) {
-            DUCT_TRY_ASSIGN(const auto handle,
-                            resource::LoadMeshArtifact(surface.mesh, assets, resources));
-            owner->meshes.push_back(handle);
-            retained.push_back(identity);
-        }
-        set.surfaces.emplace(surface.entity, scene::LightmapSurface{surface.mesh, surface.artifact,
-                                                                    surface.uvScaleBias});
+auto ComputeSceneLightmapInputRevision(
+    scene::World& scene, const resource::AssetRegistry& assets, resource::Registry& resources,
+    std::optional<RenderSceneEnvironmentFallback> environmentFallback) -> std::string {
+    auto& world = scene.GetWorld();
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    // Keep the DLM0 input identity stable across editor and runtime entity order.
+    std::map<std::pair<std::uint64_t, std::uint64_t>, InputBytes> records;
+    bool activeEnvironment = false;
+    world.ForEachEntityWith<const scene::SceneId, const scene::LocalToWorld>(
+        [&](auto entity, const auto& identity, const auto& transform) {
+            InputBytes lightmap;
+            if (const auto* mesh = world.TryGetComponent<scene::MeshRenderer>(entity);
+                mesh && mesh->visible && mesh->mobility == scene::MeshMobility::Static &&
+                !mesh->meshRef.IsNull()) {
+                lightmap.Text("static mesh");
+                lightmap.Transform(transform);
+                lightmap.Artifact(mesh->meshRef.assetId, assets);
+                lightmap.Number(mesh->materials.size());
+                for (const auto& ref : mesh->materials) {
+                    lightmap.Artifact(ref.assetId, assets);
+                    const auto path = assets.GetPath(ref.assetId);
+                    if (path.IsErr())
+                        continue;
+                    const auto handle =
+                        resources.FindLoaded<resource::MaterialResource>(path.Unwrap());
+                    if (handle.IsErr())
+                        continue;
+                    const auto material = resources.Get(handle.Unwrap());
+                    if (material.IsErr())
+                        continue;
+                    const auto& m = material.Unwrap().get();
+                    const auto base = m.GetBaseColorFactor();
+                    lightmap.Vector({base.x, base.y, base.z});
+                    lightmap.Vector(m.GetEmissiveFactor());
+                    lightmap.Float(m.GetMetallicFactor());
+                    lightmap.Number(static_cast<std::uint32_t>(m.GetAlphaMode()));
+                    lightmap.Number(m.IsDoubleSided());
+                    for (const auto& texture : m.TextureRefs())
+                        lightmap.Artifact(texture.binding->texture.assetId, assets);
+                }
+            }
+            if (const auto* light = world.TryGetComponent<scene::DirectionalLight>(entity)) {
+                lightmap.Text("directional");
+                lightmap.Vector(math::Normalize(transform.rotation.RotateVector({0, 0, -1})));
+                lightmap.Vector(light->color);
+                lightmap.Float(light->intensity);
+            }
+            const auto local = [&]<typename Light>(const Light* lamp, std::string_view kind) {
+                if (!lamp)
+                    return;
+                lightmap.Text(kind);
+                lightmap.Transform(transform);
+                lightmap.Number(lamp->enabled);
+                lightmap.Number(lamp->baked);
+                lightmap.Vector(lamp->color);
+                lightmap.Float(lamp->range);
+                if constexpr (std::is_same_v<Light, scene::RectangleLight>) {
+                    lightmap.Float(lamp->luminance);
+                    lightmap.Float(lamp->width);
+                    lightmap.Float(lamp->height);
+                } else {
+                    lightmap.Float(lamp->intensity);
+                    if constexpr (std::is_same_v<Light, scene::SpotLight>) {
+                        lightmap.Float(lamp->innerHalfAngle);
+                        lightmap.Float(lamp->outerHalfAngle);
+                    }
+                }
+            };
+            local(world.TryGetComponent<scene::PointLight>(entity), "point");
+            local(world.TryGetComponent<scene::SpotLight>(entity), "spot");
+            local(world.TryGetComponent<scene::RectangleLight>(entity), "rectangle");
+            if (const auto* sky = world.TryGetComponent<scene::EnvironmentComponent>(entity);
+                sky && sky->isActive) {
+                activeEnvironment = true;
+                lightmap.Text("environment");
+                lightmap.Artifact(sky->environment.assetId, assets);
+            }
+            if (!lightmap.bytes.empty())
+                records.emplace(std::pair{identity.value.hi, identity.value.lo},
+                                std::move(lightmap));
+        });
+    InputBytes lightmaps;
+    lightmaps.Text("surface lightmaps");
+    for (const auto& [id, record] : records) {
+        lightmaps.Number(id.first);
+        lightmaps.Number(id.second);
+        lightmaps.Number(record.bytes.size());
+        lightmaps.bytes.insert(lightmaps.bytes.end(), record.bytes.begin(), record.bytes.end());
     }
-    if (set.surfaces.empty()) {
+    if (!activeEnvironment && environmentFallback)
+        lightmaps.Artifact(environmentFallback->environmentAssetId, assets);
+    return lightmaps.Revision();
+}
+
+auto MountSceneLightmap(const resource::LightmapResource& lightmap,
+                        core::ArtifactId lightmapArtifactId, const resource::AssetRegistry& assets,
+                        resource::Registry& resources, scene::World& world,
+                        std::optional<RenderSceneEnvironmentFallback> environmentFallback)
+    -> Result<MountedSceneLightmap> {
+    // Retain the old owner until the replacement holds its resources.
+    auto mounted =
+        LoadMount(lightmap, lightmapArtifactId, assets, resources, world, environmentFallback);
+    if (mounted.IsErr()) {
         DUCT_TRY(world.SetLightmaps(nullptr));
-        return R::Ok({});
+        return Result<MountedSceneLightmap>::Err(std::move(mounted).TakeError());
     }
-    MountedSceneLightmap mounted(std::move(owner), &set);
-    DUCT_TRY(world.SetLightmaps(mounted));
-    return R::Ok(std::move(mounted));
+    DUCT_TRY(world.SetLightmaps(mounted.Unwrap()));
+    return mounted;
 }
 
 } // namespace duct::scene_renderer
