@@ -854,6 +854,17 @@ struct TextureCopyRegion {
             "BC textures require aligned top-level dimensions, one sample and sampled/copy usage",
             ErrorSubsystem::Rendering);
     }
+    if (HasAnyFlag(desc.usage, TextureUsage::Storage) &&
+        (desc.dimension != TextureDimension::Texture2D || desc.samples != 1 ||
+         desc.arrayLayers != 1 || IsDepthFormat(desc.format) ||
+         desc.format == Format::R8G8B8A8_SRGB || desc.format == Format::B8G8R8A8_SRGB ||
+         HasAnyFlag(desc.usage, TextureUsage::DepthStencilAttachment))) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string("Storage texture format ") + FormatName(desc.format) +
+                " requires a single-layer, single-sample linear color Texture2D",
+            ErrorSubsystem::Rendering);
+    }
     // Dimension-specific constraints
     if (desc.dimension == TextureDimension::Texture1D) {
         if (desc.height > 1) {

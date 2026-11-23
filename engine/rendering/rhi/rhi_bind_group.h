@@ -16,6 +16,7 @@ enum class BindingType : std::uint8_t {
     CombinedImageSampler,
     StorageBuffer,
     ReadOnlyStorageBuffer,
+    StorageTexture,
 };
 
 enum class ShaderStageMask : std::uint32_t {
@@ -81,6 +82,28 @@ struct CombinedImageSamplerBinding {
     SamplerHandle sampler;
 };
 
+enum class StorageTextureAccess : std::uint8_t { Write = 0, ReadWrite = 1 };
+
+struct StorageTextureBinding {
+    TextureHandle texture;
+    std::uint32_t baseMipLevel = 0;
+    StorageTextureAccess access = StorageTextureAccess::Write;
+};
+
+[[nodiscard]] inline auto ValidateStorageTextureBinding(const StorageTextureBinding& binding,
+                                                        const TextureInfo& info) -> Result<void> {
+    if (!HasAnyFlag(info.usage, TextureUsage::Storage) || binding.baseMipLevel >= info.mipLevels ||
+        (binding.access != StorageTextureAccess::Write &&
+         binding.access != StorageTextureAccess::ReadWrite)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::string("StorageTexture binding for ") + FormatName(info.format) +
+                " requires Storage usage, a valid access mode and an in-range mip",
+            ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
 struct BindGroupWrite {
     BindGroupHandle bindGroup;
     std::uint32_t binding = 0;
@@ -90,6 +113,7 @@ struct BindGroupWrite {
     BindingType type = BindingType::UniformBuffer;
     BufferBinding buffer{};
     CombinedImageSamplerBinding image{};
+    StorageTextureBinding storageTexture{};
 };
 
 // Validation
@@ -99,6 +123,7 @@ struct BindGroupWrite {
     case BindingType::CombinedImageSampler:
     case BindingType::StorageBuffer:
     case BindingType::ReadOnlyStorageBuffer:
+    case BindingType::StorageTexture:
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -108,6 +133,11 @@ struct BindGroupWrite {
     if (desc.type == BindingType::StorageBuffer && desc.stages != ShaderStageMask::Compute) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "StorageBuffer: only the Compute stage is supported",
+                                 ErrorSubsystem::Rendering);
+    }
+    if (desc.type == BindingType::StorageTexture && desc.stages != ShaderStageMask::Compute) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "StorageTexture: only the Compute stage is supported",
                                  ErrorSubsystem::Rendering);
     }
     if (desc.type == BindingType::ReadOnlyStorageBuffer &&
@@ -155,7 +185,11 @@ struct BindGroupWrite {
                                          duct::ErrorSubsystem::Rendering);
             }
             // Structured SRVs share the t namespace with the texture half of a sampler binding.
+            const auto isUav = [](BindingType type) {
+                return type == BindingType::StorageBuffer || type == BindingType::StorageTexture;
+            };
             const bool sameNamespace = first.type == second.type ||
+                                       (isUav(first.type) && isUav(second.type)) ||
                                        (first.type == BindingType::CombinedImageSampler &&
                                         second.type == BindingType::ReadOnlyStorageBuffer) ||
                                        (first.type == BindingType::ReadOnlyStorageBuffer &&

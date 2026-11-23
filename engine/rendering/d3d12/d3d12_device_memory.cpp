@@ -316,6 +316,11 @@ auto Device::GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDoma
             duct::ErrorSubsystem::Rendering);
     }
 
+    if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
+        DUCT_TRY_ASSIGN(auto support,
+                        QueryNativeTextureFormatSupport(*impl_->device_.Get(), desc.format));
+        DUCT_TRY(ValidateTextureFormatSupport(desc, support));
+    }
     auto resourceDesc = MakeTextureResourceDesc(desc);
     if (resourceDesc.IsErr()) {
         return Result<PlacedResourceRequirements>::Err(std::move(resourceDesc).TakeError());
@@ -1214,7 +1219,11 @@ auto Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
                                           duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
-    if (FormatBlockLayout(desc.format).compressed) {
+    if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
+        DUCT_TRY_ASSIGN(auto support,
+                        QueryNativeTextureFormatSupport(*impl_->device_.Get(), desc.format));
+        DUCT_TRY(ValidateTextureFormatSupport(desc, support));
+    } else if (FormatBlockLayout(desc.format).compressed) {
         DUCT_TRY(ValidateTextureFormatSupport(desc, QueryTextureFormatSupport(desc.format)));
     }
 

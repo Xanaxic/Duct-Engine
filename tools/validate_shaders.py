@@ -50,7 +50,7 @@ PACKAGE_STAGES = {
 }
 PACKAGE_FORMATS = {"spirv", "dxil"}
 PACKAGE_FIELDS = 11
-RESOURCE_TYPES = {"uniform", "combined_image_sampler", "storage_buffer", "read_only_storage_buffer"}
+RESOURCE_TYPES = {"uniform", "combined_image_sampler", "storage_buffer", "read_only_storage_buffer", "storage_texture"}
 STAGE_MASKS = {"vertex", "fragment", "compute"}
 SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
@@ -154,7 +154,7 @@ def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
     text = re.sub(r"^\s*#.*$", "", text, flags=re.MULTILINE)
     declared: dict[tuple[int, int], set[str]] = {}
     pattern = (r"\[\[vk::binding\((\d+),\s*(\d+)\).*?\]\]\s*"
-               r"(?:RWStructuredBuffer|Texture\w*|SamplerState|ConstantBuffer)(?:<[^>]+>)?\s+(\w+)")
+               r"(?:RWStructuredBuffer|RWTexture\w*|Texture\w*|SamplerState|ConstantBuffer)(?:<[^>]+>)?\s+(\w+)")
     for match in re.finditer(pattern, text, flags=re.DOTALL):
         declared.setdefault((int(match[2]), int(match[1])), set()).add(match[3])
     push = set(re.findall(r"\[\[vk::push_constant\]\]\s*ConstantBuffer<\w+>\s+(\w+)", text))
@@ -594,9 +594,10 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
                         issues.append(f"{manifest}:{line_number}: {problem}")
             if bytecode_format == "spirv":
                 glsl_source = artifact_path.with_suffix(".glsl")
+                hlsl_source = artifact_path.with_suffix(".hlsl")
                 glsl_sources[(package_id, variant, stage)] = (
-                    artifact_path.with_suffix(".hlsl")
-                    if stage == "compute" and not glsl_source.is_file() else glsl_source
+                    hlsl_source if not glsl_source.is_file() and hlsl_source.is_file()
+                    else glsl_source
                 )
             packages.add((package_id, variant, stage))
             continue
@@ -618,6 +619,9 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
             if resource_type not in RESOURCE_TYPES:
                 issues.append(
                     f"{manifest}:{line_number}: unsupported resource type: {resource_type}")
+            if resource_type == "storage_texture" and ((stage, stages) != ("compute", "compute")):
+                issues.append(
+                    f"{manifest}:{line_number}: storage_texture requires a compute shader and visibility")
             if (resource_type == "read_only_storage_buffer" and
                     (stage, stages) != ("fragment", "fragment")):
                 issues.append(

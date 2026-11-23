@@ -2,8 +2,10 @@
 #include "d3d12_device_internal.h"
 #include "d3d12_device_resource_util_internal.h"
 #include "d3d12_device_util.h"
+#include "d3d12_format.h"
 #include "d3d12_pipeline.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
@@ -69,14 +71,16 @@ void Device::Impl::ReleaseRetiredDescriptors() noexcept {
             }
             descriptor.hasView = false;
         }
-        descriptorStorage_.ReleaseSamplerTable(
-            descriptor.samplerTable,
-            record.lastUseProgress.IsValid() ? record.lastUseProgress.value : 0);
         descriptor.hasSampler = false;
         descriptor.bufferHandle.Reset();
         descriptor.textureHandle.Reset();
         descriptor.samplerHandle.Reset();
     }
+    for (auto& table : record.samplerTables) {
+        descriptorStorage_.ReleaseSamplerTable(
+            table, record.lastUseProgress.IsValid() ? record.lastUseProgress.value : 0);
+    }
+    record.samplerTables.clear();
     record.descriptors.clear();
     return Result<void>::Ok();
 }
@@ -146,6 +150,8 @@ auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<Pipe
     layoutBindingCopies.reserve(desc.bindGroupLayouts.size());
     std::vector<BindGroupLayoutDesc> bindGroupLayoutDescs;
     bindGroupLayoutDescs.reserve(desc.bindGroupLayouts.size());
+    std::vector<std::shared_ptr<const BindGroupTablePlan>> groupTables;
+    groupTables.reserve(desc.bindGroupLayouts.size());
 
     for (BindGroupLayoutHandle layout : desc.bindGroupLayouts) {
         auto layoutRecord =
@@ -155,6 +161,7 @@ auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<Pipe
         }
         const BindGroupLayoutRecord& layoutData = layoutRecord.Unwrap().get();
         bindGroupLayoutHandles.push_back(layout);
+        groupTables.push_back(layoutData.tables);
         std::vector<BindGroupLayoutEntry>& bindingCopy =
             layoutBindingCopies.emplace_back(layoutData.bindings);
         bindGroupLayoutDescs.push_back(BindGroupLayoutDesc{
@@ -171,6 +178,7 @@ auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<Pipe
     rootSignatureDesc.pushConstantRanges = std::span<const PushConstantRange>(pushConstantRanges);
     rootSignatureDesc.debugName = desc.debugName;
     rootSignatureDesc.enableDebugLabels = impl_->enableDebugLabels_;
+    rootSignatureDesc.groupTables = groupTables;
 
     auto rootSignatureResult = RootSignature::Create(*impl_->device_.Get(), rootSignatureDesc);
     if (rootSignatureResult.IsErr()) {
@@ -479,6 +487,7 @@ auto Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
     }
     DUCT_TRY(Validate(desc));
 
+    DUCT_TRY_ASSIGN(auto tables, BuildBindGroupTablePlan(desc));
     const BindGroupLayoutHandle handle =
         impl_->registries_.bindGroupLayouts.Allocate(desc.debugName);
     auto recordResult = impl_->registries_.bindGroupLayouts.Lookup(handle, "CreateBindGroupLayout");
@@ -489,6 +498,7 @@ auto Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
 
     BindGroupLayoutRecord& record = recordResult.Unwrap().get();
     record.bindings.assign(desc.bindings.begin(), desc.bindings.end());
+    record.tables = std::move(tables);
     return Result<BindGroupLayoutHandle>::Ok(handle);
 }
 
@@ -536,43 +546,26 @@ auto Device::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result<BindGroup
         return Result<BindGroupHandle>::Err(std::move(error));
     };
 
-    const auto appendSlots = [&](const BindGroupLayoutEntry& binding,
-                                 std::span<const DescriptorAllocation> views) {
-        for (std::uint32_t element = 0; element < binding.count; ++element) {
-            BindGroupRecord::DescriptorSlot slot;
-            slot.binding = binding.binding;
-            slot.arrayElement = element;
-            slot.type = binding.type;
-            slot.view = views[element];
-            slot.hasView = true;
-            record.descriptors.push_back(slot);
-        }
-    };
-    const auto frameSrvs = FramePixelSrvCount(layoutData.bindings);
-    if (frameSrvs != 0) {
-        auto views = impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::View, frameSrvs);
-        if (views.IsErr()) {
-            return failAllocation(std::move(views).TakeError().WithContext(
-                "AllocateBindGroup Frame pixel SRV range"));
-        }
-        for (const auto& binding : layoutData.bindings) {
-            if (binding.binding >= kFirstFramePixelSrvBinding) {
-                appendSlots(binding, std::span{views.Unwrap()}.subspan(
-                                         binding.binding - kFirstFramePixelSrvBinding, 1));
+    record.samplerTables.resize(layoutData.tables->size());
+    for (const auto& table : *layoutData.tables) {
+        if (table.sampler)
+            continue;
+        auto views = impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::View,
+                                                             table.descriptorCount);
+        if (views.IsErr())
+            return failAllocation(std::move(views).TakeError());
+        std::size_t offset = 0;
+        for (const auto& binding : table.bindings) {
+            for (std::uint32_t element = 0; element < binding.count; ++element) {
+                record.descriptors.push_back({
+                    .binding = binding.binding,
+                    .arrayElement = element,
+                    .type = binding.type,
+                    .view = views.Unwrap()[offset++],
+                    .hasView = true,
+                });
             }
         }
-    }
-    for (const BindGroupLayoutEntry& binding : layoutData.bindings) {
-        if (frameSrvs != 0 && binding.binding >= kFirstFramePixelSrvBinding) {
-            continue;
-        }
-        auto views =
-            impl_->descriptorStorage_.AllocateRange(DescriptorHeapKind::View, binding.count);
-        if (views.IsErr()) {
-            return failAllocation(std::move(views).TakeError().WithContext(
-                "AllocateBindGroup view binding=" + std::to_string(binding.binding)));
-        }
-        appendSlots(binding, views.Unwrap());
     }
 
     return Result<BindGroupHandle>::Ok(handle);
@@ -640,6 +633,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         ID3D12Resource* resource;
         D3D12_UNORDERED_ACCESS_VIEW_DESC view;
         BufferHandle buffer;
+        TextureHandle texture{};
     };
     struct StructuredSrvWrite {
         BindGroupRecord::DescriptorSlot* slot;
@@ -650,6 +644,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
     struct ImageWrite {
         BindGroupRecord::DescriptorSlot* slot;
         BindGroupRecord* group;
+        const BindGroupTablePlan* tables;
         ID3D12Resource* resource;
         D3D12_SHADER_RESOURCE_VIEW_DESC view;
         D3D12_SAMPLER_DESC sampler;
@@ -724,6 +719,31 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         }
 
         switch (binding->type) {
+        case BindingType::StorageTexture: {
+            const auto& image = write.storageTexture;
+            DUCT_TRY_ASSIGN(auto texture, impl_->registries_.textures.Lookup(
+                                              image.texture, "UpdateBindGroup StorageTexture"));
+            const auto& record = texture.get();
+            DUCT_TRY(ValidateStorageTextureBinding(image, record.info));
+            if (image.access == StorageTextureAccess::ReadWrite) {
+                DUCT_TRY_ASSIGN(auto support, QueryNativeTextureFormatSupport(*impl_->device_.Get(),
+                                                                              record.info.format));
+                if (!support.storageReadWrite) {
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        std::string("D3D12 StorageTexture typed load unavailable for ") +
+                            FormatName(record.info.format),
+                        ErrorSubsystem::Rendering);
+                }
+            }
+            D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
+            uav.Format = ToDxgiFormat(record.info.format);
+            uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+            uav.Texture2D.MipSlice = image.baseMipLevel;
+            prepared.emplace_back(
+                StorageWrite{descriptor, record.resource.Get(), uav, {}, image.texture});
+            break;
+        }
         case BindingType::ReadOnlyStorageBuffer: {
             DUCT_TRY_ASSIGN(auto buffer,
                             impl_->registries_.buffers.Lookup(
@@ -877,6 +897,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
 
             prepared.emplace_back(ImageWrite{.slot = descriptor,
                                              .group = &bindGroup,
+                                             .tables = layout.tables.get(),
                                              .resource = texture.resource.Get(),
                                              .view = srv,
                                              .sampler = samplerDesc.Unwrap(),
@@ -889,46 +910,55 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
 
     struct SamplerTableWrite {
         BindGroupRecord* group;
-        std::uint32_t binding;
+        std::size_t index;
+        std::vector<BindGroupRecord::DescriptorSlot*> slots;
         std::shared_ptr<SamplerDescriptorTable> table;
     };
     std::vector<SamplerTableWrite> samplerTables;
     for (const auto& write : prepared) {
         const auto* image = std::get_if<ImageWrite>(&write);
-        if (!image || std::ranges::any_of(samplerTables, [&](const auto& table) {
-                return table.group == image->group && table.binding == image->slot->binding;
+        if (!image)
+            continue;
+        const auto& plan = *image->tables;
+        const auto definition = std::ranges::find_if(plan, [&](const auto& table) {
+            return table.sampler && FindBindingEntry(table.bindings, image->slot->binding);
+        });
+        DUCT_ASSERT(definition != plan.end(), "Combined image binding has no sampler table");
+        const auto index = static_cast<std::size_t>(definition - plan.begin());
+        if (std::ranges::any_of(samplerTables, [&](const auto& table) {
+                return table.group == image->group && table.index == index;
             }))
             continue;
         std::vector<D3D12_SAMPLER_DESC> states;
-        bool complete = true;
-        for (const auto& slot : image->group->descriptors) {
-            if (slot.binding != image->slot->binding)
-                continue;
-            const ImageWrite* latest = nullptr;
-            for (auto it = prepared.rbegin(); it != prepared.rend(); ++it) {
-                const auto* candidate = std::get_if<ImageWrite>(&*it);
-                if (candidate && candidate->slot == &slot) {
-                    latest = candidate;
-                    break;
-                }
+        std::vector<BindGroupRecord::DescriptorSlot*> slots;
+        for (const auto& binding : definition->bindings) {
+            for (std::uint32_t element = 0; element < binding.count; ++element) {
+                auto* slot =
+                    FindDescriptorSlot(image->group->descriptors, binding.binding, element);
+                DUCT_ASSERT(slot != nullptr, "Sampler table has no descriptor slot");
+                slots.push_back(slot);
+                const auto latest =
+                    std::find_if(prepared.rbegin(), prepared.rend(), [slot](const auto& candidate) {
+                        const auto* imageWrite = std::get_if<ImageWrite>(&candidate);
+                        return imageWrite && imageWrite->slot == slot;
+                    });
+                if (latest != prepared.rend())
+                    states.push_back(std::get<ImageWrite>(*latest).sampler);
+                else if (slot->samplerHandle.IsValid())
+                    states.push_back(slot->samplerState);
             }
-            if (!latest && !slot.samplerHandle.IsValid()) {
-                complete = false;
-                break;
-            }
-            states.push_back(latest ? latest->sampler : slot.samplerState);
         }
-        // Partial array writes retain their states until every element can form a native table.
-        if (!complete)
+        // A partly initialized group keeps its logical sampler states until the whole table exists.
+        if (states.size() != slots.size())
             continue;
         auto table = impl_->descriptorStorage_.AcquireSamplerTable(*impl_->device_.Get(), states);
         if (table.IsErr()) {
             for (auto& pending : samplerTables)
                 impl_->descriptorStorage_.ReleaseSamplerTable(pending.table, 0);
-            return Result<void>::Err(std::move(table).TakeError().WithContext(
-                "UpdateBindGroup sampler binding=" + std::to_string(image->slot->binding)));
+            return duct::PropagateError(std::move(table).TakeError(),
+                                        "UpdateBindGroup sampler table");
         }
-        samplerTables.push_back({image->group, image->slot->binding, std::move(table).Unwrap()});
+        samplerTables.push_back({image->group, index, std::move(slots), std::move(table).Unwrap()});
     }
 
     for (const auto& write : prepared) {
@@ -945,7 +975,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                     impl_->device_->CreateUnorderedAccessView(native.resource, nullptr,
                                                               &native.view, slot.view.cpu);
                     slot.bufferHandle = native.buffer;
-                    slot.textureHandle.Reset();
+                    slot.textureHandle = native.texture;
                     slot.samplerHandle.Reset();
                 } else if constexpr (std::is_same_v<Write, StructuredSrvWrite>) {
                     impl_->device_->CreateShaderResourceView(native.resource, &native.view,
@@ -965,17 +995,15 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             write);
     }
     for (auto& pending : samplerTables) {
-        auto* first = FindDescriptorSlot(pending.group->descriptors, pending.binding, 0);
+        auto& previous = pending.group->samplerTables[pending.index];
         impl_->descriptorStorage_.ReleaseSamplerTable(
-            first->samplerTable,
+            previous,
             pending.group->lastUseProgress.IsValid() ? pending.group->lastUseProgress.value : 0);
-        for (auto& slot : pending.group->descriptors) {
-            if (slot.binding == pending.binding) {
-                slot.sampler = pending.table->descriptors[slot.arrayElement];
-                slot.hasSampler = true;
-            }
+        for (std::size_t i = 0; i < pending.slots.size(); ++i) {
+            pending.slots[i]->sampler = pending.table->descriptors[i];
+            pending.slots[i]->hasSampler = true;
         }
-        first->samplerTable = std::move(pending.table);
+        previous = std::move(pending.table);
     }
     return Result<void>::Ok();
 }

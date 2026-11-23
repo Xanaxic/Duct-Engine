@@ -16,6 +16,7 @@ struct DescriptorPoolBudget {
     std::uint32_t combinedImageSamplersPerPool = 64;
     std::uint32_t maxPools = 8;
     std::uint32_t storageBuffersPerPool = 64;
+    std::uint32_t storageImagesPerPool = 64;
 };
 
 struct DescriptorSetAllocation {

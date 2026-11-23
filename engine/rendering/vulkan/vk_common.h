@@ -116,6 +116,16 @@ inline void SetDebugObjectName(VkDevice device, VkObjectType objectType, std::ui
         return VK_FORMAT_R16G16B16A16_SFLOAT;
     case Format::R16G16_SFloat:
         return VK_FORMAT_R16G16_SFLOAT;
+    case Format::R16_SFloat:
+        return VK_FORMAT_R16_SFLOAT;
+    case Format::R32_SFloat:
+        return VK_FORMAT_R32_SFLOAT;
+    case Format::R8_UNorm:
+        return VK_FORMAT_R8_UNORM;
+    case Format::R8_UInt:
+        return VK_FORMAT_R8_UINT;
+    case Format::R32_UInt:
+        return VK_FORMAT_R32_UINT;
     case Format::D32_SFloat:
         return VK_FORMAT_D32_SFLOAT;
     case Format::D16_UNorm:

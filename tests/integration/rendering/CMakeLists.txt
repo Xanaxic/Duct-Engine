@@ -28,7 +28,7 @@ if(DUCT_RHI_ENABLE_D3D12)
             test_bc_texture_sampling.cpp test_lighting_bake_gpu.cpp
             ${PROJECT_SOURCE_DIR}/tests/shared/rendering/bc_texture_fixture.cpp
         LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system
-            duct_frame_graph duct_gpu_runtime duct_texture_codec duct_render_assets duct_jobs duct_render_runtime
+            duct_frame_graph duct_gpu_runtime duct_texture_codec duct_render_assets duct_jobs duct_render_runtime duct_render_transient_runtime
         LABELS "integration;d3d12;gpu;window"
         PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}
     )
@@ -170,7 +170,7 @@ duct_add_gtest(duct_test_vulkan_resource_contract
             test_bc_texture_sampling.cpp test_lighting_bake_gpu.cpp
             ${PROJECT_SOURCE_DIR}/tests/shared/rendering/bc_texture_fixture.cpp
     LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system
-            duct_frame_graph duct_gpu_runtime duct_texture_codec duct_render_assets duct_jobs duct_render_runtime
+            duct_frame_graph duct_gpu_runtime duct_texture_codec duct_render_assets duct_jobs duct_render_runtime duct_render_transient_runtime
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}
 )

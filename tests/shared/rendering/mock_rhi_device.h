@@ -515,7 +515,14 @@ class MockDevice final : public duct::rhi::Device {
         const bool supported = duct::rhi::FormatBlockLayout(format).bytesPerBlock != 0 &&
                                (!duct::rhi::FormatBlockLayout(format).compressed ||
                                 featureProfile_.supportsTextureCompression);
-        return {supported, supported, supported};
+        const bool storageWrite = format == duct::rhi::Format::R32_SFloat ||
+                                  format == duct::rhi::Format::R8_UNorm ||
+                                  format == duct::rhi::Format::R32_UInt;
+        return {.sampled = supported,
+                .linearFilter = supported,
+                .cube = supported,
+                .storageWrite = storageWrite,
+                .storageReadWrite = format == duct::rhi::Format::R32_UInt};
     }
     [[nodiscard]] auto IsDepthFormatSupported(duct::rhi::Format format) const noexcept
         -> bool override {

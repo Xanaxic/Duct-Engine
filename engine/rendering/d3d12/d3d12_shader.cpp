@@ -173,10 +173,20 @@ class DxcLibrary {
     return ShaderStageMask::None;
 }
 
-[[nodiscard]] auto ResourceKind(D3D_SHADER_INPUT_TYPE type) -> Result<ShaderResourceKind> {
+[[nodiscard]] auto ResourceKind(D3D_SHADER_INPUT_TYPE type, D3D_SRV_DIMENSION dimension)
+    -> Result<ShaderResourceKind> {
     switch (type) {
     case D3D_SIT_CBUFFER:
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::ConstantBuffer);
+    case D3D_SIT_UAV_RWTYPED:
+        if (dimension == D3D_SRV_DIMENSION_TEXTURE2D)
+            return Result<ShaderResourceKind>::Ok(ShaderResourceKind::StorageTexture);
+        [[fallthrough]];
+    default:
+        return Result<ShaderResourceKind>::Err(
+            ErrorCode::ShaderCompilationFailed,
+            "D3D12ShaderModule: DXIL reflection contains an unsupported resource type",
+            ErrorSubsystem::Rendering);
     case D3D_SIT_UAV_RWSTRUCTURED:
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::StorageBuffer);
     case D3D_SIT_STRUCTURED:
@@ -185,11 +195,6 @@ class DxcLibrary {
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::TextureSrv);
     case D3D_SIT_SAMPLER:
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::Sampler);
-    default:
-        return Result<ShaderResourceKind>::Err(
-            ErrorCode::ShaderCompilationFailed,
-            "D3D12ShaderModule: DXIL reflection contains an unsupported resource type",
-            duct::ErrorSubsystem::Rendering);
     }
 }
 
@@ -262,7 +267,7 @@ class DxcLibrary {
                           ErrorCode::ShaderCompilationFailed));
         }
 
-        auto kindResult = ResourceKind(bindingDesc.Type);
+        auto kindResult = ResourceKind(bindingDesc.Type, bindingDesc.Dimension);
         if (kindResult.IsErr()) {
             return Result<ShaderReflection>::Err(std::move(kindResult).TakeError());
         }

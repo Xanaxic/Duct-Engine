@@ -115,6 +115,17 @@ struct Device::Impl {
       private:
         auto BindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
                        BindGroupHandle bindGroup, bool compute) -> Result<void>;
+        template <typename Handle> struct RecordedResourceState {
+            Handle handle{};
+            ResourceState state = ResourceState::Common;
+            D3D12_RESOURCE_STATES native = D3D12_RESOURCE_STATE_COMMON;
+        };
+
+        template <typename Handle, typename Record>
+        static void SetRecordedState(std::vector<RecordedResourceState<Handle>>& initial,
+                                     Handle handle, Record& record, ResourceState state,
+                                     D3D12_RESOURCE_STATES native);
+
         enum class State : std::uint8_t {
             Initial,
             Recording,
@@ -162,6 +173,8 @@ struct Device::Impl {
         std::vector<PipelineHandle> usedGraphicsPipelines_;
         std::vector<PipelineHandle> usedComputePipelines_;
         std::vector<BufferHandle> copyScratch_;
+        std::vector<RecordedResourceState<TextureHandle>> initialTextureStates_;
+        std::vector<RecordedResourceState<BufferHandle>> initialBufferStates_;
     };
 
     ~Impl();

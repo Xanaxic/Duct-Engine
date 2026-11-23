@@ -86,6 +86,12 @@ auto ValidateDescriptorPoolBudget(const DescriptorPoolBudget& budget) -> Result<
             "VulkanDescriptorPoolBudget.combinedImageSamplersPerPool must be greater than 0",
             duct::ErrorSubsystem::Rendering);
     }
+    if (budget.storageImagesPerPool == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "VulkanDescriptorPoolBudget.storageImagesPerPool must be greater than 0",
+            ErrorSubsystem::Rendering);
+    }
     if (budget.storageBuffersPerPool == 0) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
@@ -277,13 +283,14 @@ void DescriptorPoolManager::Destroy() noexcept {
 }
 
 auto DescriptorPoolManager::CreatePool() -> Result<void> {
-    std::array<VkDescriptorPoolSize, 3> poolSizes{};
+    std::array<VkDescriptorPoolSize, 4> poolSizes{};
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     poolSizes[0].descriptorCount = budget_.uniformBuffersPerPool;
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     poolSizes[1].descriptorCount = budget_.combinedImageSamplersPerPool;
     poolSizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     poolSizes[2].descriptorCount = budget_.storageBuffersPerPool;
+    poolSizes[3] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, budget_.storageImagesPerPool};
 
     VkDescriptorPoolCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;

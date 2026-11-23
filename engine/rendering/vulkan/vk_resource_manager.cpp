@@ -17,38 +17,12 @@ namespace {
 constexpr std::size_t kPlacedRequirementCacheLimit = 256;
 
 [[nodiscard]] auto ApproxTextureBytes(const TextureDesc& desc) noexcept -> std::uint64_t {
-    std::uint64_t bytesPerTexel = 0;
-    switch (desc.format) {
-    case Format::B8G8R8A8_UNorm:
-    case Format::R8G8B8A8_UNorm:
-    case Format::B8G8R8A8_SRGB:
-    case Format::R8G8B8A8_SRGB:
-    case Format::R16G16_SFloat:
-    case Format::D32_SFloat:
-        bytesPerTexel = 4;
-        break;
-    case Format::D16_UNorm:
-        bytesPerTexel = 2;
-        break;
-    case Format::R16G16B16A16_SFloat:
-        bytesPerTexel = 8;
-        break;
-    case Format::Undefined:
-        bytesPerTexel = 0;
-        break;
-    }
-
+    const auto block = FormatBlockLayout(desc.format);
     std::uint64_t total = 0;
-    std::uint32_t width = desc.width;
-    std::uint32_t height = desc.height;
-    std::uint32_t depth = desc.depth;
     for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
-        total += static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) *
-                 static_cast<std::uint64_t>(depth) * static_cast<std::uint64_t>(desc.arrayLayers) *
-                 bytesPerTexel;
-        width = std::max(1u, width >> 1u);
-        height = std::max(1u, height >> 1u);
-        depth = std::max(1u, depth >> 1u);
+        total += block.RowBytes(std::max(1u, desc.width >> mip)) *
+                 block.Rows(std::max(1u, desc.height >> mip)) * std::max(1u, desc.depth >> mip) *
+                 desc.arrayLayers;
     }
     return total * static_cast<std::uint64_t>(desc.samples);
 }

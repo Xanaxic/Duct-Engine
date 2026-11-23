@@ -582,14 +582,26 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
 
         auto& texture = textureResult.Unwrap().get();
         const VkImageAspectFlags aspect = detail::DepthAspectForFormat(textureInfo.Unwrap().format);
-        prepared.emplace_back(
-            MakeImageBarrier2(texture.GetVkImage(), oldLayout, newLayout,
-                              PipelineStageForLayout2(oldLayout, barrier.shaderReadSrcStages),
-                              AccessMaskForLayout2(oldLayout),
-                              PipelineStageForLayout2(newLayout, barrier.shaderReadDstStages),
-                              AccessMaskForLayout2(newLayout),
-                              ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
-                                                    VK_REMAINING_ARRAY_LAYERS)));
+        const bool srcStorage = barrier.before == ResourceState::ShaderWrite;
+        const bool dstStorage = barrier.after == ResourceState::ShaderWrite;
+        const bool storageTexture = HasAnyFlag(textureInfo.Unwrap().usage, TextureUsage::Storage);
+        const auto readAccess = [storageTexture](VkImageLayout layout) {
+            return storageTexture && layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                       ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+                       : AccessMaskForLayout2(layout);
+        };
+        prepared.emplace_back(MakeImageBarrier2(
+            texture.GetVkImage(), oldLayout, newLayout,
+            srcStorage ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                       : PipelineStageForLayout2(oldLayout, barrier.shaderReadSrcStages),
+            srcStorage ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT : readAccess(oldLayout),
+            dstStorage ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                       : PipelineStageForLayout2(newLayout, barrier.shaderReadDstStages),
+            dstStorage
+                ? (VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)
+                : readAccess(newLayout),
+            ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
+                                  VK_REMAINING_ARRAY_LAYERS)));
         textureLayouts.push_back({textureHandle, newLayout});
     }
     // Allocate before recording: publication must not fail after native commands were appended.

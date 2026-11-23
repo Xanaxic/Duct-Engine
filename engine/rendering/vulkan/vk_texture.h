@@ -7,6 +7,8 @@
 
 #include <vulkan/vulkan.h>
 
+#include <vector>
+
 #include <cstdint>
 
 namespace duct::rhi::vulkan {
@@ -37,6 +39,9 @@ class Texture {
     // Accessors
     [[nodiscard]] VkImage GetVkImage() const noexcept { return image_; }
     [[nodiscard]] VkImageView GetVkImageView() const noexcept { return imageView_; }
+    [[nodiscard]] auto GetStorageView(std::uint32_t mip) const noexcept -> VkImageView {
+        return storageViews_[mip];
+    }
     [[nodiscard]] VkFormat GetVkFormat() const noexcept { return format_; }
     [[nodiscard]] std::uint32_t GetWidth() const noexcept { return width_; }
     [[nodiscard]] std::uint32_t GetHeight() const noexcept { return height_; }
@@ -46,6 +51,8 @@ class Texture {
     [[nodiscard]] bool IsValid() const noexcept { return image_ != VK_NULL_HANDLE; }
 
   private:
+    [[nodiscard]] auto CreateStorageViews() -> Result<void>;
+
     Texture(VkDevice device, GpuAllocator* allocator, VkImage image, GpuAllocation allocation,
             VkImageView imageView, VkFormat format, std::uint32_t width, std::uint32_t height,
             std::uint32_t mipLevels, std::uint32_t arrayLayers, TextureDimension dimension);
@@ -56,6 +63,7 @@ class Texture {
     GpuAllocator* allocator_ = nullptr;
     VkImage image_ = VK_NULL_HANDLE;
     GpuAllocation allocation_;
+    std::vector<VkImageView> storageViews_;
     VkImageView imageView_ = VK_NULL_HANDLE;
     VkFormat format_ = VK_FORMAT_UNDEFINED;
     std::uint32_t width_ = 0;

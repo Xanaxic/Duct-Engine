@@ -96,6 +96,9 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
 
 [[nodiscard]] auto TextureFlags(TextureUsage usage) noexcept -> D3D12_RESOURCE_FLAGS {
     D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE;
+    if (HasAnyFlag(usage, TextureUsage::Storage)) {
+        flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    }
     if (HasAnyFlag(usage, TextureUsage::ColorAttachment)) {
         flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
     }
@@ -153,11 +156,6 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
 
 [[nodiscard]] auto ValidateTextureDesc(const TextureDesc& desc) -> Result<void> {
     DUCT_TRY(Validate(desc));
-    if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "D3D12 texture Storage usage is unsupported",
-                                 duct::ErrorSubsystem::Rendering);
-    }
     if (desc.samples != 1) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "D3D12 texture samples must be 1 until MSAA support is wired",

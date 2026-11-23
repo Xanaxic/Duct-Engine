@@ -61,10 +61,9 @@ using duct::rhi::d3d12::DescriptorAllocation;
 using duct::rhi::d3d12::DescriptorHeapKind;
 using duct::rhi::d3d12::DescriptorStorage;
 using duct::rhi::d3d12::DescriptorStorageBudget;
+using duct::rhi::d3d12::DescriptorTablePlan;
 using duct::rhi::d3d12::GraphicsPipeline;
 using duct::rhi::d3d12::GraphicsPipelineDesc;
-using duct::rhi::d3d12::RootDescriptorTable;
-using duct::rhi::d3d12::RootDescriptorTableKind;
 using duct::rhi::d3d12::RootSignature;
 using duct::rhi::d3d12::RootSignatureDesc;
 using duct::rhi::d3d12::RootSignaturePlan;
@@ -169,12 +168,16 @@ using duct::rhi::d3d12::ValidateRootSignatureCompatibility;
     };
 }
 
-[[nodiscard]] auto FindTable(const RootSignaturePlan& plan, RootDescriptorTableKind kind,
-                             std::uint32_t binding) -> const RootDescriptorTable* {
-    const auto it = std::find_if(plan.tables.begin(), plan.tables.end(), [&](const auto& table) {
-        return table.kind == kind && table.binding == binding;
-    });
-    return it == plan.tables.end() ? nullptr : &(*it);
+[[nodiscard]] auto FindTable(const RootSignaturePlan& plan, bool sampler, std::uint32_t binding)
+    -> const DescriptorTablePlan* {
+    for (const auto& root : plan.tables) {
+        const auto& table = (*root.group)[root.groupTableIndex];
+        if (table.sampler == sampler && std::ranges::any_of(table.bindings, [=](const auto& entry) {
+                return entry.binding == binding;
+            }))
+            return &table;
+    }
+    return nullptr;
 }
 
 [[nodiscard]] auto BuildFixtureRootSignatureDesc(const BindGroupLayoutDesc& layout,
@@ -584,28 +587,21 @@ TEST(D3D12RootSignature, PlansCbvSrvAndSamplerTablesFromRhiLayout) {
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const RootSignaturePlan plan = std::move(planResult).Unwrap();
 
-    EXPECT_EQ(plan.tables.size(), 3u);
-    EXPECT_EQ(plan.rootDwordCost, 3u);
+    EXPECT_EQ(plan.tables.size(), 2u);
+    EXPECT_EQ(plan.rootDwordCost, 2u);
     EXPECT_EQ(plan.maxBindGroups, 1u);
     EXPECT_EQ(plan.maxPushConstantBytes, 0u);
 
-    const RootDescriptorTable* cbv = FindTable(plan, RootDescriptorTableKind::Cbv, 0);
-    ASSERT_NE(cbv, nullptr);
-    EXPECT_EQ(cbv->shaderRegister, 0u);
-    EXPECT_EQ(cbv->registerSpace, 0u);
-
-    const RootDescriptorTable* srv = FindTable(plan, RootDescriptorTableKind::Srv, 1);
-    ASSERT_NE(srv, nullptr);
-    EXPECT_EQ(srv->shaderRegister, 1u);
-    EXPECT_EQ(srv->registerSpace, 0u);
-
-    const RootDescriptorTable* sampler = FindTable(plan, RootDescriptorTableKind::Sampler, 1);
+    const auto* view = FindTable(plan, false, 0);
+    ASSERT_NE(view, nullptr);
+    EXPECT_EQ(view, FindTable(plan, false, 1));
+    EXPECT_EQ(view->descriptorCount, 2U);
+    const auto* sampler = FindTable(plan, true, 1);
     ASSERT_NE(sampler, nullptr);
-    EXPECT_EQ(sampler->shaderRegister, 1u);
-    EXPECT_EQ(sampler->registerSpace, 0u);
+    EXPECT_EQ(sampler->descriptorCount, 1U);
 }
 
-TEST(D3D12RootSignature, CoalescesOnlyTheFramePixelSrvRun) {
+TEST(D3D12RootSignature, PacksSamplerRegistersWithoutFillingStructuredSrvGap) {
     constexpr auto pixel = ShaderStageMask::Fragment;
     constexpr auto both = ShaderStageMask::Vertex | pixel;
     using Type = BindingType;
@@ -621,16 +617,34 @@ TEST(D3D12RootSignature, CoalescesOnlyTheFramePixelSrvRun) {
     const BindGroupLayoutDesc frame{.bindings = entries};
     auto plan = BuildRootSignaturePlan({.bindGroupLayouts = std::span{&frame, 1}});
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
-    EXPECT_EQ(plan.Unwrap().rootDwordCost, 7U);
-    const auto* srv = FindTable(plan.Unwrap(), RootDescriptorTableKind::Srv, 2);
-    ASSERT_NE(srv, nullptr);
-    EXPECT_EQ(srv->descriptorCount, 5U);
-    EXPECT_NE(FindTable(plan.Unwrap(), RootDescriptorTableKind::Sampler, 6), nullptr);
+    EXPECT_EQ(plan.Unwrap().rootDwordCost, 3U);
+    const auto* view = FindTable(plan.Unwrap(), false, 2);
+    ASSERT_NE(view, nullptr);
+    EXPECT_EQ(view->descriptorCount, 6U);
+    const auto* sampler = FindTable(plan.Unwrap(), true, 2);
+    ASSERT_NE(sampler, nullptr);
+    EXPECT_EQ(sampler->descriptorCount, 4U);
+    EXPECT_EQ(sampler, FindTable(plan.Unwrap(), true, 6));
+    EXPECT_EQ(FindTable(plan.Unwrap(), true, 5), nullptr);
 
     entries[3].stages = both;
     auto separate = BuildRootSignaturePlan({.bindGroupLayouts = std::span{&frame, 1}});
     ASSERT_TRUE(separate.IsOk()) << separate.GetError().Message();
-    EXPECT_EQ(separate.Unwrap().rootDwordCost, 11U);
+    EXPECT_EQ(separate.Unwrap().rootDwordCost, 4U);
+}
+
+TEST(D3D12RootSignature, GroupsMixedComputeViewsAndKeepsSamplerSeparate) {
+    using Type = BindingType;
+    constexpr auto cs = ShaderStageMask::Compute;
+    const std::array entries{
+        BindGroupLayoutEntry{.binding = 0, .type = Type::UniformBuffer, .stages = cs},
+        BindGroupLayoutEntry{.binding = 2, .type = Type::StorageBuffer, .stages = cs, .count = 2},
+        BindGroupLayoutEntry{.binding = 6, .type = Type::CombinedImageSampler, .stages = cs},
+    };
+    const BindGroupLayoutDesc layout{.bindings = entries};
+    auto plan = BuildRootSignaturePlan({.bindGroupLayouts = std::span{&layout, 1}});
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+    EXPECT_EQ(plan.Unwrap().rootDwordCost, 2U);
 }
 
 TEST(D3D12RootSignature, PlansEmptyRootSignature) {

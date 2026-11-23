@@ -37,6 +37,7 @@ inline constexpr std::uint32_t kApiVersion = 12;
 // upload/readback alignment policy in higher layers.
 struct DeviceLimits {
     std::uint32_t maxTexture2DDimension = 0;
+    std::uint64_t maxStorageBufferRange = 0; // Bytes in a single storage-buffer binding.
     std::uint64_t nonCoherentAtomSize = 1;
     std::uint64_t dynamicUniformBufferOffsetAlignment = 1;
     std::uint64_t dynamicStorageBufferOffsetAlignment = 1;
@@ -94,6 +95,8 @@ struct TextureFormatSupport {
     bool sampled = false;
     bool linearFilter = false;
     bool cube = false;
+    bool storageWrite = false;
+    bool storageReadWrite = false;
 };
 
 [[nodiscard]] inline auto ValidateTextureFormatSupport(const TextureDesc& desc,
@@ -102,6 +105,8 @@ struct TextureFormatSupport {
     const char* missing = nullptr;
     if (HasAnyFlag(desc.usage, TextureUsage::Sampled) && !support.sampled)
         missing = "sampled";
+    else if (HasAnyFlag(desc.usage, TextureUsage::Storage) && !support.storageWrite)
+        missing = "storage write";
     else if (linearFilter && !support.linearFilter)
         missing = "linear filter";
     else if (desc.dimension == TextureDimension::TextureCube && !support.cube)

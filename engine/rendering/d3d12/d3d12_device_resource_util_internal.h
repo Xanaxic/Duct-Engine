@@ -28,6 +28,9 @@ using Microsoft::WRL::ComPtr;
     }
 }
 
+[[nodiscard]] auto QueryNativeTextureFormatSupport(ID3D12Device& device, Format format)
+    -> Result<TextureFormatSupport>;
+
 [[nodiscard]] inline auto ValidateResourceAllocationInfo(const D3D12_RESOURCE_ALLOCATION_INFO& info,
                                                          const char* operation) -> Result<void> {
     if (info.SizeInBytes == 0 || info.Alignment == 0 ||

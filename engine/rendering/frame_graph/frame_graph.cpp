@@ -735,11 +735,17 @@ auto Builder::ReadWriteStorage(ResourceHandle resource) -> Result<void> {
     DUCT_TRY(ValidateAccess(resource, state, "ReadWriteStorage", stage, queue));
     auto& pass = declarations_.back();
     const auto& declared = *FindResourceDeclaration(resource);
-    if (pass.type != PassType::Compute || !IsBufferBarrierResource(declared.kind) ||
-        !rhi::HasAnyFlag(declared.bufferDesc.usage, rhi::BufferUsage::Storage)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ReadWriteStorage requires a compute pass and a Storage buffer",
-                                 ErrorSubsystem::Rendering);
+    const bool storageBuffer =
+        IsBufferBarrierResource(declared.kind) &&
+        rhi::HasAnyFlag(declared.bufferDesc.usage, rhi::BufferUsage::Storage);
+    const bool storageTexture = IsTextureBarrierResource(declared.kind) &&
+                                declared.kind != ResourceKind::ImportedPresentationTarget &&
+                                rhi::HasAnyFlag(declared.desc.usage, rhi::TextureUsage::Storage);
+    if (pass.type != PassType::Compute || (!storageBuffer && !storageTexture)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ReadWriteStorage requires a compute pass and a Storage buffer or texture",
+            ErrorSubsystem::Rendering);
     }
     pass.uses.push_back({.resource = resource,
                          .state = state,
@@ -1084,6 +1090,16 @@ auto Builder::ValidateAccess(ResourceHandle resource, rhi::ResourceState state,
     auto handleValidation = ValidateResourceHandle(resource, accessKind);
     if (handleValidation.IsErr()) {
         return handleValidation;
+    }
+    const auto& declaration = *FindResourceDeclaration(resource);
+    if (state == rhi::ResourceState::ShaderWrite && IsTextureBarrierResource(declaration.kind) &&
+        (!rhi::HasAnyFlag(declaration.desc.usage, rhi::TextureUsage::Storage) ||
+         declarations_.back().type != PassType::Compute ||
+         stage != FrameAccessStage::ComputeShader || queue != FrameQueueIntent::Graphics)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "ShaderWrite texture access requires Storage usage and a compute pass on Graphics",
+            ErrorSubsystem::Rendering);
     }
     return ValidateNoPassConflict(declarations_.back(), resource, accessKind);
 }

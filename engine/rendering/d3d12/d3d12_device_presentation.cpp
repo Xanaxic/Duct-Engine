@@ -207,6 +207,7 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
     if (executeResult.IsErr()) {
         return failBeforeSubmission(std::move(executeResult).TakeError());
     }
+    d3d12CommandList->MarkSubmitted();
 
     const auto activeTargets = impl_->presentationOwner_->ActiveTargets();
     const std::vector<PresentationTargetHandle> acquiredTargets(activeTargets.begin(),
@@ -323,8 +324,6 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
                                      .TakeError()
                                      .WithContext("tracking the submitted D3D12 frame slot"));
     }
-    d3d12CommandList->MarkSubmitted();
-
     impl_->CompleteSubmittedFrame();
     auto submitted = SubmittedPresentationBatch::Create(submittedProgress, acquiredTargets,
                                                         std::move(targetOutcomes));

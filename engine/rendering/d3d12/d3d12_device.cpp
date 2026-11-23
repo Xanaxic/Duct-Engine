@@ -415,19 +415,42 @@ auto Device::GetPreferredDepthFormat() const noexcept -> Format {
     return Format::D32_SFloat;
 }
 
+auto device_detail::QueryNativeTextureFormatSupport(ID3D12Device& device, Format format)
+    -> Result<TextureFormatSupport> {
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{};
+    support.Format = ToD3D12ShaderResourceFormat(format);
+    if (support.Format == DXGI_FORMAT_UNKNOWN)
+        return Result<TextureFormatSupport>::Ok({});
+    const auto result =
+        device.CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support));
+    if (FAILED(result)) {
+        return Result<TextureFormatSupport>::Err(
+            MakeError("CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT)", result)
+                .WithContext(FormatName(format)));
+    }
+    const auto flags = support.Support1;
+    const bool texture = (flags & D3D12_FORMAT_SUPPORT1_TEXTURE2D) != 0;
+    const bool integer = format == Format::R8_UInt || format == Format::R32_UInt;
+    const bool sampled = texture && (flags & (integer ? D3D12_FORMAT_SUPPORT1_SHADER_LOAD
+                                                      : D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE)) != 0;
+    const bool storageWrite = texture &&
+                              (flags & D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW) != 0 &&
+                              (support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) != 0;
+    return Result<TextureFormatSupport>::Ok({
+        .sampled = sampled,
+        .linearFilter = sampled && !integer,
+        .cube = sampled && (flags & D3D12_FORMAT_SUPPORT1_TEXTURECUBE) != 0,
+        .storageWrite = storageWrite,
+        .storageReadWrite =
+            storageWrite && (support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) != 0,
+    });
+}
+
 auto Device::QueryTextureFormatSupport(Format format) const noexcept -> TextureFormatSupport {
     if (!impl_)
         return {};
-    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{};
-    support.Format = device_detail::ToD3D12ShaderResourceFormat(format);
-    if (support.Format == DXGI_FORMAT_UNKNOWN ||
-        FAILED(impl_->device_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support,
-                                                   sizeof(support))))
-        return {};
-    const auto flags = support.Support1;
-    const bool sampled = (flags & D3D12_FORMAT_SUPPORT1_TEXTURE2D) != 0 &&
-                         (flags & D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE) != 0;
-    return {sampled, sampled, sampled && (flags & D3D12_FORMAT_SUPPORT1_TEXTURECUBE) != 0};
+    auto result = device_detail::QueryNativeTextureFormatSupport(*impl_->device_.Get(), format);
+    return result.IsOk() ? result.Unwrap() : TextureFormatSupport{};
 }
 
 auto Device::IsDepthFormatSupported(Format format) const noexcept -> bool {

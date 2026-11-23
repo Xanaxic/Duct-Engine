@@ -158,6 +158,7 @@ struct BindGroupLayoutRecord {
     GpuProgressValue retireProgress{};
     std::string debugName;
     std::vector<BindGroupLayoutEntry> bindings;
+    std::shared_ptr<const BindGroupTablePlan> tables;
 };
 
 struct BindGroupRecord {
@@ -177,12 +178,12 @@ struct BindGroupRecord {
         DescriptorAllocation view{};
         DescriptorAllocation sampler{};
         D3D12_SAMPLER_DESC samplerState{};
-        // The first array element owns the shared immutable table for this binding.
-        std::shared_ptr<SamplerDescriptorTable> samplerTable;
+
         bool hasView = false;
         bool hasSampler = false;
     };
     std::vector<DescriptorSlot> descriptors;
+    std::vector<std::shared_ptr<SamplerDescriptorTable>> samplerTables;
 };
 
 struct PipelineLayoutRecord {

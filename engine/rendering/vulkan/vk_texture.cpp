@@ -31,6 +31,8 @@ namespace duct::rhi::vulkan {
         flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (HasAnyFlag(usage, TextureUsage::DepthStencilAttachment))
         flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    if (HasAnyFlag(usage, TextureUsage::Storage))
+        flags |= VK_IMAGE_USAGE_STORAGE_BIT;
     return flags;
 }
 
@@ -57,7 +59,7 @@ auto MakeImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo> {
 
     const auto supportedUsage = TextureUsage::Sampled | TextureUsage::TransferDst |
                                 TextureUsage::TransferSrc | TextureUsage::ColorAttachment |
-                                TextureUsage::DepthStencilAttachment;
+                                TextureUsage::DepthStencilAttachment | TextureUsage::Storage;
     if ((desc.usage & ~supportedUsage) != TextureUsage::None) {
         return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
                                               "VulkanTexture: unsupported texture usage",
@@ -135,9 +137,10 @@ Texture::~Texture() {
 
 Texture::Texture(Texture&& other) noexcept
     : device_(other.device_), allocator_(other.allocator_), image_(other.image_),
-      allocation_(std::move(other.allocation_)), imageView_(other.imageView_),
-      format_(other.format_), width_(other.width_), height_(other.height_),
-      mipLevels_(other.mipLevels_), arrayLayers_(other.arrayLayers_), dimension_(other.dimension_) {
+      allocation_(std::move(other.allocation_)), storageViews_(std::move(other.storageViews_)),
+      imageView_(other.imageView_), format_(other.format_), width_(other.width_),
+      height_(other.height_), mipLevels_(other.mipLevels_), arrayLayers_(other.arrayLayers_),
+      dimension_(other.dimension_) {
     other.device_ = VK_NULL_HANDLE;
     other.allocator_ = nullptr;
     other.image_ = VK_NULL_HANDLE;
@@ -157,6 +160,7 @@ auto Texture::operator=(Texture&& other) noexcept -> Texture& {
         allocator_ = other.allocator_;
         image_ = other.image_;
         allocation_ = std::move(other.allocation_);
+        storageViews_ = std::move(other.storageViews_);
         imageView_ = other.imageView_;
         format_ = other.format_;
         width_ = other.width_;
@@ -197,6 +201,25 @@ static auto CreateTextureView(VkDevice device, VkImage image, const TextureDesc&
 }
 
 // ── Create ───────────────────────────────────────────────────────
+
+auto Texture::CreateStorageViews() -> Result<void> {
+    storageViews_.reserve(mipLevels_);
+    VkImageViewUsageCreateInfo usage{VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO};
+    usage.usage = VK_IMAGE_USAGE_STORAGE_BIT;
+    VkImageViewCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    info.pNext = &usage;
+    info.image = image_;
+    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    info.format = format_;
+    info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    for (std::uint32_t mip = 0; mip < mipLevels_; ++mip) {
+        info.subresourceRange.baseMipLevel = mip;
+        VkImageView view = VK_NULL_HANDLE;
+        DUCT_VK_CHECK_RET(vkCreateImageView(device_, &info, nullptr, &view), void);
+        storageViews_.push_back(view);
+    }
+    return Result<void>::Ok();
+}
 
 auto Texture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc& desc)
     -> Result<Texture> {
@@ -254,9 +277,11 @@ auto Texture::Create(GpuAllocator& allocator, VkDevice device, const TextureDesc
                    desc.width, desc.height, static_cast<std::uint32_t>(desc.format),
                    desc.debugName ? desc.debugName : "(unnamed)");
 
-    return Result<Texture>::Ok(Texture(device, &allocator, image, std::move(allocation), imageView,
-                                       vkFormat, desc.width, desc.height, desc.mipLevels,
-                                       desc.arrayLayers, desc.dimension));
+    Texture texture(device, &allocator, image, std::move(allocation), imageView, vkFormat,
+                    desc.width, desc.height, desc.mipLevels, desc.arrayLayers, desc.dimension);
+    if (HasAnyFlag(desc.usage, TextureUsage::Storage))
+        DUCT_TRY(texture.CreateStorageViews());
+    return Result<Texture>::Ok(std::move(texture));
 }
 
 auto Texture::CreatePlaced(GpuAllocator& allocator, VkDevice device,
@@ -291,14 +316,19 @@ auto Texture::CreatePlaced(GpuAllocator& allocator, VkDevice device,
         }
     }
 
-    return Result<Texture>::Ok(Texture(device, &allocator, image, GpuAllocation{}, imageView,
-                                       vkFormat, desc.width, desc.height, desc.mipLevels,
-                                       desc.arrayLayers, desc.dimension));
+    Texture texture(device, &allocator, image, GpuAllocation{}, imageView, vkFormat, desc.width,
+                    desc.height, desc.mipLevels, desc.arrayLayers, desc.dimension);
+    if (HasAnyFlag(desc.usage, TextureUsage::Storage))
+        DUCT_TRY(texture.CreateStorageViews());
+    return Result<Texture>::Ok(std::move(texture));
 }
 
 // ── Destroy ──────────────────────────────────────────────────────
 
 void Texture::Destroy() noexcept {
+    for (auto view : storageViews_)
+        vkDestroyImageView(device_, view, nullptr);
+    storageViews_.clear();
     if (imageView_ != VK_NULL_HANDLE && device_ != VK_NULL_HANDLE) {
         vkDestroyImageView(device_, imageView_, nullptr);
     }

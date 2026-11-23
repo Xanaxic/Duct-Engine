@@ -21,6 +21,8 @@ namespace {
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     case BindingType::UniformBuffer:
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+    case BindingType::StorageTexture:
+        return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
     case BindingType::CombinedImageSampler:
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     }
@@ -263,6 +265,19 @@ auto DescriptorBinder::ValidateBindGroupBinding(
     return Result<VkDescriptorSet>::Ok(bindGroupEntry.vkSet);
 }
 
+auto DescriptorBinder::CountStorageImages(std::span<const BindGroupLayoutHandle> layouts)
+    -> Result<std::uint64_t> {
+    std::uint64_t total = 0;
+    for (auto layout : layouts) {
+        DUCT_TRY_ASSIGN(auto entry, GetDescriptorLayoutEntry(layout, "CreatePipelineLayout"));
+        for (const auto& binding : entry.get().bindings) {
+            if (binding.type == BindingType::StorageTexture)
+                total += binding.count;
+        }
+    }
+    return Result<std::uint64_t>::Ok(total);
+}
+
 auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void> {
     if (device_ == VK_NULL_HANDLE) {
         return Result<void>::Err(ErrorCode::NotInitialized, "Device not initialized",
@@ -394,6 +409,16 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
 
             bufferInfos.push_back(bufferInfo);
             vkWrite.pBufferInfo = &bufferInfos.back();
+            break;
+        }
+        case BindingType::StorageTexture: {
+            const auto& binding = write.storageTexture;
+            DUCT_TRY_ASSIGN(auto info, callbacks_.getTextureInfo(binding.texture));
+            DUCT_TRY(ValidateStorageTextureBinding(binding, info));
+            DUCT_TRY_ASSIGN(auto texture, callbacks_.getTexture(binding.texture));
+            imageInfos.push_back({.imageView = texture.get().GetStorageView(binding.baseMipLevel),
+                                  .imageLayout = VK_IMAGE_LAYOUT_GENERAL});
+            vkWrite.pImageInfo = &imageInfos.back();
             break;
         }
         case BindingType::CombinedImageSampler: {

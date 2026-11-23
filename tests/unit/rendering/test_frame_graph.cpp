@@ -1524,16 +1524,19 @@ TEST(FrameGraph, ShaderReadExitUnionsStagesUsedWhileTheStateStays) {
     const auto planResult = graph.GetCompilePlan();
     ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
     const auto& plan = planResult.Unwrap().get();
-    const duct::frame_graph::Barrier* fragmentRead = nullptr;
+    const duct::frame_graph::Barrier* firstRead = nullptr;
     for (const auto& barrier : plan.barriers) {
-        if (barrier.resource == texture && barrier.beforePassIndex == 2U)
-            fragmentRead = &barrier;
+        if (barrier.resource != texture)
+            continue;
+        EXPECT_NE(barrier.beforePassIndex, 2U);
+        if (barrier.beforePassIndex == 1U)
+            firstRead = &barrier;
     }
-    ASSERT_NE(fragmentRead, nullptr);
-    EXPECT_EQ(fragmentRead->srcState, duct::rhi::ResourceState::ShaderRead);
-    EXPECT_EQ(fragmentRead->dstState, duct::rhi::ResourceState::ShaderRead);
-    EXPECT_EQ(fragmentRead->srcShaderReadStages, duct::rhi::ShaderStageMask::Vertex);
-    EXPECT_EQ(fragmentRead->dstShaderReadStages, duct::rhi::ShaderStageMask::Fragment);
+    ASSERT_NE(firstRead, nullptr);
+    EXPECT_EQ(firstRead->srcState, duct::rhi::ResourceState::ColorAttachment);
+    EXPECT_EQ(firstRead->dstState, duct::rhi::ResourceState::ShaderRead);
+    EXPECT_EQ(firstRead->dstShaderReadStages,
+              duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment);
     const duct::frame_graph::Barrier* left = nullptr;
     for (const auto& barrier : plan.barriers) {
         if (barrier.resource == texture &&
@@ -1590,6 +1593,50 @@ TEST(FrameGraph, ImportedShaderReadCarriesTheProducerScopeIntoTheNextGraph) {
         EXPECT_EQ(commands.events[0].shaderReadSrcStages, ShaderStageMask::Compute);
         EXPECT_EQ(commands.events[0].shaderReadDstStages, fg::ShaderReadStagesFor(reader));
     }
+}
+
+TEST(FrameGraph, ColorAttachmentWriteIsVisibleToComputeAndFragmentReaders) {
+    namespace fg = duct::frame_graph;
+    using duct::rhi::ResourceState;
+    using duct::rhi::ShaderStageMask;
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto texture = builder.CreateTexture(MakeTextureDesc());
+    ASSERT_TRUE(texture.IsOk());
+    const auto normal = texture.Unwrap();
+    ASSERT_TRUE(builder.BeginPass("prepass", fg::PassType::Graphics, OkCallback()).IsOk());
+    ASSERT_TRUE(
+        builder.SetColorAttachment(normal, duct::rhi::LoadOp::Clear, duct::rhi::StoreOp::Store)
+            .IsOk());
+    for (const auto stage :
+         {fg::FrameAccessStage::ComputeShader, fg::FrameAccessStage::FragmentShader}) {
+        const bool compute = stage == fg::FrameAccessStage::ComputeShader;
+        ASSERT_TRUE(builder
+                        .BeginPass(compute ? "compute" : "fragment",
+                                   compute ? fg::PassType::Compute : fg::PassType::Graphics,
+                                   OkCallback(), {.hasSideEffects = true})
+                        .IsOk());
+        ASSERT_TRUE(
+            builder.Read(normal, ResourceState::ShaderRead, stage, fg::FrameQueueIntent::Graphics)
+                .IsOk());
+    }
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto plan = graph.GetCompilePlan();
+    ASSERT_TRUE(plan.IsOk());
+    const auto& barriers = plan.Unwrap().get().barriers;
+    EXPECT_EQ(std::ranges::count_if(barriers,
+                                    [&](const auto& barrier) {
+                                        return barrier.resource == normal &&
+                                               barrier.dstState == ResourceState::ShaderRead;
+                                    }),
+              1);
+    const auto transition = std::ranges::find_if(barriers, [&](const auto& barrier) {
+        return barrier.resource == normal && barrier.srcState == ResourceState::ColorAttachment &&
+               barrier.dstState == ResourceState::ShaderRead;
+    });
+    ASSERT_NE(transition, barriers.end());
+    EXPECT_EQ(transition->dstShaderReadStages,
+              ShaderStageMask::Compute | ShaderStageMask::Fragment);
 }
 
 TEST(FrameGraph, ExportedShaderReadIncludesTheNextReadersEvenIfTheLayoutAlreadyMatches) {
@@ -2568,8 +2615,11 @@ TEST(Physicalization, GenericWriteDoesNotProveFullOverwrite) {
     // fully overwrites the backing range. The planner must reject aliasing for such resources.
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
-    const auto first = builder.CreateTexture(MakeTextureDesc()).Unwrap();
-    const auto second = builder.CreateTexture(MakeTextureDesc()).Unwrap();
+    auto desc = MakeTextureDesc();
+    desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
+    desc.usage = desc.usage | duct::rhi::TextureUsage::Storage;
+    const auto first = builder.CreateTexture(desc).Unwrap();
+    const auto second = builder.CreateTexture(desc).Unwrap();
     // Pass 0: clear first (safe init).
     ASSERT_TRUE(builder
                     .BeginPass("clear_first", duct::frame_graph::PassType::Graphics, OkCallback(),
@@ -2580,12 +2630,12 @@ TEST(Physicalization, GenericWriteDoesNotProveFullOverwrite) {
             .IsOk());
     // Pass 1: generic Write to second (no full-overwrite proof).
     ASSERT_TRUE(builder
-                    .BeginPass("write_second", duct::frame_graph::PassType::Graphics, OkCallback(),
+                    .BeginPass("write_second", duct::frame_graph::PassType::Compute, OkCallback(),
                                {.hasSideEffects = true})
                     .IsOk());
     ASSERT_TRUE(builder
                     .Write(second, duct::rhi::ResourceState::ShaderWrite,
-                           duct::frame_graph::FrameAccessStage::ColorAttachment,
+                           duct::frame_graph::FrameAccessStage::ComputeShader,
                            duct::frame_graph::FrameQueueIntent::Graphics)
                     .IsOk());
 

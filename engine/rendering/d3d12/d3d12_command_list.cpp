@@ -205,41 +205,38 @@ namespace {
         duct::ErrorSubsystem::Rendering);
 }
 
-[[nodiscard]] auto ValidateDescriptorTableSlot(RootDescriptorTableKind tableKind,
-                                               BindingType slotType) -> Result<void> {
-    switch (tableKind) {
-    case RootDescriptorTableKind::Uav:
-        if (slotType == BindingType::StorageBuffer) {
-            return Result<void>::Ok();
-        }
-        break;
-    case RootDescriptorTableKind::Cbv:
-        if (slotType == BindingType::UniformBuffer) {
-            return Result<void>::Ok();
-        }
-        break;
-    case RootDescriptorTableKind::Srv:
-        if (slotType == BindingType::ReadOnlyStorageBuffer ||
-            slotType == BindingType::CombinedImageSampler) {
-            return Result<void>::Ok();
-        }
-        break;
-    case RootDescriptorTableKind::Sampler:
-        if (slotType == BindingType::CombinedImageSampler) {
-            return Result<void>::Ok();
-        }
-        break;
-    }
-    return Result<void>::Err(ErrorCode::InvalidData,
-                             "SetBindGroup: descriptor type does not match root table kind",
-                             duct::ErrorSubsystem::Rendering);
-}
-
 } // namespace
 
 using namespace device_detail;
 
+template <typename Handle, typename Record>
+void Device::Impl::CommandList::SetRecordedState(
+    std::vector<RecordedResourceState<Handle>>& initial, Handle handle, Record& record,
+    ResourceState state, D3D12_RESOURCE_STATES native) {
+    if (record.currentState == state && record.nativeState == native)
+        return;
+    if (std::ranges::find(initial, handle, &RecordedResourceState<Handle>::handle) == initial.end())
+        initial.push_back({handle, record.currentState, record.nativeState});
+    record.currentState = state;
+    record.nativeState = native;
+}
+
 Device::Impl::CommandList::~CommandList() {
+    if (state_ != State::Submitted) {
+        // Recording uses the registry for subsequent barriers. Only submitted commands may
+        // change its state across frames; destroyed handles have nothing left to restore.
+        const auto restore = [](auto& registry, const auto& initial) {
+            for (const auto& state : initial) {
+                auto record = registry.Lookup(state.handle, "Discard recorded D3D12 state");
+                if (record.IsOk()) {
+                    record.Unwrap().get().currentState = state.state;
+                    record.Unwrap().get().nativeState = state.native;
+                }
+            }
+        };
+        restore(owner_.registries_.textures, initialTextureStates_);
+        restore(owner_.registries_.buffers, initialBufferStates_);
+    }
     // Submit has already assigned each used buffer its real progress. Aborted command lists
     // have no last use and release immediately; submitted scratch uses the normal registry retire.
     for (auto buffer : copyScratch_)
@@ -533,12 +530,14 @@ auto Device::Impl::CommandList::BeginRendering(const RenderingInfo& info) -> Res
 
     if (info.transitionPolicy == RenderingTransitionPolicy::Automatic) {
         if (colorTextureRecord != nullptr) {
-            colorTextureRecord->currentState = ResourceState::ColorAttachment;
-            colorTextureRecord->nativeState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+            SetRecordedState(initialTextureStates_, info.colorAttachment.target.texture,
+                             *colorTextureRecord, ResourceState::ColorAttachment,
+                             D3D12_RESOURCE_STATE_RENDER_TARGET);
         }
         if (depthTextureRecord != nullptr) {
-            depthTextureRecord->currentState = info.depthAttachment.finalState;
-            depthTextureRecord->nativeState = depthRenderingNative;
+            SetRecordedState(initialTextureStates_, info.depthAttachment.target.texture,
+                             *depthTextureRecord, info.depthAttachment.finalState,
+                             depthRenderingNative);
         }
     }
 
@@ -606,8 +605,8 @@ auto Device::Impl::CommandList::EndRendering() -> Result<void> {
                 }
                 AddTransitionBarrier(barriers, colorRecord.resource.Get(), colorRecord.nativeState,
                                      finalNative.Unwrap());
-                colorRecord.currentState = activeColorFinalState_;
-                colorRecord.nativeState = finalNative.Unwrap();
+                SetRecordedState(initialTextureStates_, activeColorTarget_.texture, colorRecord,
+                                 activeColorFinalState_, finalNative.Unwrap());
             }
         }
         if (activeHasDepth_) {
@@ -624,8 +623,8 @@ auto Device::Impl::CommandList::EndRendering() -> Result<void> {
             }
             AddTransitionBarrier(barriers, depthRecord.resource.Get(), depthRecord.nativeState,
                                  finalNative.Unwrap());
-            depthRecord.currentState = activeDepthFinalState_;
-            depthRecord.nativeState = finalNative.Unwrap();
+            SetRecordedState(initialTextureStates_, activeDepthTarget_.texture, depthRecord,
+                             activeDepthFinalState_, finalNative.Unwrap());
         }
     }
     if (!barriers.empty()) {
@@ -914,12 +913,12 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
         }
     }
     for (const TextureUpdate& update : textureUpdates) {
-        update.record->currentState = update.state;
-        update.record->nativeState = update.nativeState;
+        SetRecordedState(initialTextureStates_, update.handle, *update.record, update.state,
+                         update.nativeState);
     }
     for (const BufferUpdate& update : bufferUpdates) {
-        update.record->currentState = update.state;
-        update.record->nativeState = update.nativeState;
+        SetRecordedState(initialBufferStates_, update.handle, *update.record, update.state,
+                         update.nativeState);
     }
     return Result<void>::Ok();
 }
@@ -1538,62 +1537,47 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
     }
     TrackPipelineLayoutUse(pipelineLayout);
 
-    for (const RootDescriptorTable& table : layout.rootSignaturePlan.tables) {
-        if (table.groupIndex != groupIndex) {
+    for (const auto& rootTable : layout.rootSignaturePlan.tables) {
+        if (rootTable.groupIndex != groupIndex)
             continue;
-        }
-        const auto* slot = FindDescriptorSlot(group.descriptors, table.binding, 0);
-        if (slot == nullptr) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "SetBindGroup: bind group descriptor slot is missing for root table",
-                duct::ErrorSubsystem::Rendering);
-        }
-        // A root table owns a contiguous heap range, whether it covers an array or distinct
-        // Frame SRVs. Track every resource independently: a Frame table mixes buffers and images.
-        for (std::uint32_t element = 0; element < table.descriptorCount; ++element) {
-            const auto* entry =
-                element == 0
-                    ? slot
-                    : FindDescriptorSlot(group.descriptors,
-                                         table.binding + (table.consecutiveBindings ? element : 0),
-                                         table.consecutiveBindings ? 0 : element);
-            if (entry == nullptr) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "SetBindGroup: root table descriptor is missing",
-                                         ErrorSubsystem::Rendering);
+        const auto& table = (*rootTable.group)[rootTable.groupTableIndex];
+        const auto* first =
+            FindDescriptorSlot(group.descriptors, table.bindings.front().binding, 0);
+        for (const auto& binding : table.bindings) {
+            for (std::uint32_t element = 0; element < binding.count; ++element) {
+                const auto* slot = FindDescriptorSlot(group.descriptors, binding.binding, element);
+                if (!slot) {
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "SetBindGroup: root table descriptor is missing",
+                                             ErrorSubsystem::Rendering);
+                }
+                if (table.sampler) {
+                    if (!slot->hasSampler || !slot->samplerHandle.IsValid())
+                        return Result<void>::Err(
+                            ErrorCode::InvalidData,
+                            "SetBindGroup: sampler element has not been written",
+                            ErrorSubsystem::Rendering);
+                    continue;
+                }
+                const bool texture = binding.type == BindingType::CombinedImageSampler ||
+                                     binding.type == BindingType::StorageTexture;
+                if (texture ? !slot->textureHandle.IsValid() : !slot->bufferHandle.IsValid()) {
+                    return Result<void>::Err(
+                        ErrorCode::InvalidData,
+                        "SetBindGroup: descriptor element has not been written",
+                        ErrorSubsystem::Rendering);
+                }
+                if (texture)
+                    TrackTextureUse(slot->textureHandle);
+                else
+                    TrackBufferUse(slot->bufferHandle);
             }
-            DUCT_TRY(ValidateDescriptorTableSlot(table.kind, entry->type));
-            const bool bufferTable = table.kind == RootDescriptorTableKind::Cbv ||
-                                     table.kind == RootDescriptorTableKind::Uav ||
-                                     entry->type == BindingType::ReadOnlyStorageBuffer;
-            if ((bufferTable && !entry->bufferHandle.IsValid()) ||
-                (table.kind == RootDescriptorTableKind::Srv && !bufferTable &&
-                 !entry->textureHandle.IsValid()) ||
-                (table.kind == RootDescriptorTableKind::Sampler &&
-                 !entry->samplerHandle.IsValid())) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "SetBindGroup: descriptor array element has not been written",
-                    ErrorSubsystem::Rendering);
-            }
-            if (bufferTable)
-                TrackBufferUse(entry->bufferHandle);
-            else if (table.kind == RootDescriptorTableKind::Srv)
-                TrackTextureUse(entry->textureHandle);
         }
-        const bool samplerTable = table.kind == RootDescriptorTableKind::Sampler;
-        if (samplerTable ? !slot->hasSampler : !slot->hasView) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "SetBindGroup: root table requires a live descriptor",
-                                     ErrorSubsystem::Rendering);
-        }
-        const auto gpu = samplerTable ? slot->sampler.gpu : slot->view.gpu;
-        if (compute) {
-            commandList_.SetComputeRootDescriptorTable(table.rootParameterIndex, gpu);
-        } else {
-            commandList_.SetGraphicsRootDescriptorTable(table.rootParameterIndex, gpu);
-        }
+        const auto gpu = table.sampler ? first->sampler.gpu : first->view.gpu;
+        if (compute)
+            commandList_.SetComputeRootDescriptorTable(rootTable.rootParameterIndex, gpu);
+        else
+            commandList_.SetGraphicsRootDescriptorTable(rootTable.rootParameterIndex, gpu);
     }
     TrackBindGroupUse(bindGroup);
     return Result<void>::Ok();

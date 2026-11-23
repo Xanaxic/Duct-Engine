@@ -149,11 +149,16 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
   D3D12 注册表记录 command-list 使用并按提交 progress 退休。调用方不得提前释放仍在使用的布局或资源。
 - `SetComputePipeline`、`SetComputeBindGroup`、`Dispatch` 在 rendering scope 外录制，使用现有 graphics queue。
   group count 每轴为 1–65535；compute push constants 使用 `ShaderStageMask::Compute`。
-  不新增独立队列、storage image 或纹理格式能力。
+  不新增独立队列。
 - `BindingType::StorageBuffer` 只支持 compute 阶段的读写 structured buffer，对应
   `RWStructuredBuffer<T>`；`BufferBinding::stride` 是元素字节数，必须为 4 的倍数且不超过 2048。
   offset/range 必须覆盖完整元素；资源必须是 `GpuOnly` 且有 `BufferUsage::Storage`。
   Vulkan 另检查真实 storage offset/range 限制；D3D12 映射 structured UAV。
+- `BindingType::StorageTexture` 只支持 Compute。绑定选择一个 mip（一个 layer）；
+  `TextureUsage::Storage` 限单层、单采样、非压缩非 sRGB 的 2D 色彩图。原有
+  CombinedImageSampler 在同时声明 Sampled 时仍读整条 mip 链。创建检查设备 typed store；
+  ReadWrite 额外检查 D3D12 typed load。Vulkan 校验实际用途组合及 compute storage image
+  限额，不把五个并列输出作为设备初始化条件。
 - `BindingType::ReadOnlyStorageBuffer` 只支持 fragment 阶段的只读 structured buffer，沿用上述
   元素、范围与内存约束。D3D12 映射 `StructuredBuffer<T>` SRV，不分配 sampler；Vulkan 使用
   storage descriptor，shader 声明只读，屏障的目的阶段为 fragment、访问为 storage read。
@@ -173,9 +178,13 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 - FrameGraph 声明 ComputeShader / ShaderWrite、Transfer / CopySrc / CopyDst，生成 buffer 屏障；
   连续 ShaderWrite 使用保留 UAV 内存依赖，同布局的 ShaderRead 跨 compute / graphics 新增 reader scope 时也生成屏障，既有 graphics read/read 合并规则不变。
   compute pass 的 queue intent 仍填 Graphics，不能声明尚无执行 owner 的独立 compute queue。
-  `Builder::ReadWriteStorage` 声明同一 compute pass 读取既有内容并写回同一 Storage buffer；
+  `Builder::ReadWriteStorage` 声明同一 compute pass 读取既有内容并写回同一 Storage buffer
+  或 Storage texture；
   两种访问合为一条依赖。逐帧上传可将帧槽的 CpuToGpu staging 导入为 CopySrc，由 Copy pass
   录制 `CopyBufferRegion`，再经 compute UAV 写入与 fragment SRV 读取；不经过同步上传 API。
+  单 mip UAV 只改变绑定范围；多 mip 写共用一个图资源，按整纹理状态转换。Vulkan
+  ShaderWrite 使用 Compute / storage 访问域，后续连续的 Compute / Fragment sampled 读者
+  都纳入生产者转换的目标阶段；D3D12 对同态 ShaderWrite 保留 UAV barrier。
   上层不手工补屏障。Vulkan buffer scope 保守覆盖 shader 读写，D3D12 使用现有状态转换/UAV 屏障。
 - 新 compute 只有一份 HLSL，DXC 生成两种 backend artifact；工具来源、参数和验证见
   [shader 合同](../../../shaders/README.md#compute)。运行时不编译 shader。
@@ -251,6 +260,8 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 - `DeviceLimits::maxTexture2DDimension` 公开当前逻辑设备的二维纹理尺寸上限：Vulkan 使用
   physical-device `maxImageDimension2D`，D3D12 使用必需的 16384。需要在资源创建前计算布局的
   产品/驻留消费者通过 `Device::GetFeatureProfile()` 读取它，不从其他 adapter 推断当前设备能力。
+- `DeviceLimits::maxStorageBufferRange` 是单个 storage-buffer 绑定的字节上限：
+  Vulkan 取物理设备 `maxStorageBufferRange`，D3D12 按 16 B structured element 公开 2 GiB。
 - Buffer 的未知 usage/memory enum、Sampler 的未知 enum 和非有限参数由 RHI `Validate` 拒绝；后端保留实际
   feature、alignment、range 和 allocator 限制。Vulkan sampler 使用已启用的
   `samplerAnisotropy`，并在 native 创建前检查设备的 anisotropy/LOD bias 上限。
@@ -300,6 +311,11 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - 在 async queue/backend buffer hazard model 落地前，不得把自动 barrier 描述为完整跨资源/跨队列 GPU sync 能力。
 
 #### 1.5 描述符管理 (Descriptor Management)
+
+D3D12 按 set、heap class 和精确 RHI 阶段掩码合并根表，view 表内可混合 CBV/SRV/UAV。
+寄存器间隙以分段 range 表达，堆内紧排；采样器独立成表并保留各槽原来的状态。
+布局分配与 Root Signature/命令绑定共用同一后端计划。反射仍按原 binding 验证，
+Vulkan 布局和 Shader ABI 不变。完整 Forward 布局为 9 张表加 16 DWORD model push。
 - **当前 v0**：
     - 显式创建 bind group layout/group，当前类型范围较小，layout 由调用方传入。
     - `BindGroupLayoutEntry::count` 为非零固定数组长度，标量为 1；`BindGroupWrite::arrayElement` 逐元素写入，越界拒绝。`UpdateBindGroup` 必须按 bind group 的

@@ -6,7 +6,8 @@
 #include "engine/core/error/result_macros.h"
 
 #include <algorithm>
-#include <array>
+#include <iterator>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -23,19 +24,21 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     return std::string(static_cast<const char*>(blob->GetBufferPointer()), blob->GetBufferSize());
 }
 
-[[nodiscard]] auto ToDescriptorRangeType(RootDescriptorTableKind kind) noexcept
+[[nodiscard]] auto ToDescriptorRangeType(BindingType type, bool sampler) noexcept
     -> D3D12_DESCRIPTOR_RANGE_TYPE {
-    switch (kind) {
-    case RootDescriptorTableKind::Cbv:
-        return D3D12_DESCRIPTOR_RANGE_TYPE_CBV;
-    case RootDescriptorTableKind::Uav:
-        return D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
-    case RootDescriptorTableKind::Srv:
-        return D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    case RootDescriptorTableKind::Sampler:
+    if (sampler)
         return D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
+    switch (type) {
+    case BindingType::UniformBuffer:
+        return D3D12_DESCRIPTOR_RANGE_TYPE_CBV;
+    case BindingType::StorageBuffer:
+    case BindingType::StorageTexture:
+        return D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+    case BindingType::ReadOnlyStorageBuffer:
+    case BindingType::CombinedImageSampler:
+        return D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     }
-    ::duct::Fatal("RootSignature", "unknown descriptor table kind");
+    ::duct::Fatal("RootSignature", "unknown descriptor binding type");
 }
 
 [[nodiscard]] auto ToShaderVisibility(ShaderStageMask stages) noexcept -> D3D12_SHADER_VISIBILITY {
@@ -50,6 +53,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
 
 [[nodiscard]] auto ExpectedBindingType(ShaderResourceKind kind) -> Result<BindingType> {
     switch (kind) {
+    case ShaderResourceKind::StorageTexture:
+        return Result<BindingType>::Ok(BindingType::StorageTexture);
     case ShaderResourceKind::StorageBuffer:
         return Result<BindingType>::Ok(BindingType::StorageBuffer);
     case ShaderResourceKind::ReadOnlyStorageBuffer:
@@ -67,6 +72,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
 
 [[nodiscard]] auto ShaderResourceKindName(ShaderResourceKind kind) noexcept -> std::string_view {
     switch (kind) {
+    case ShaderResourceKind::StorageTexture:
+        return "storage-texture";
     case ShaderResourceKind::StorageBuffer:
         return "storage-buffer";
     case ShaderResourceKind::ReadOnlyStorageBuffer:
@@ -89,18 +96,6 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     return it == layout.bindings.end() ? nullptr : &(*it);
 }
 
-[[nodiscard]] auto FindTable(const RootSignaturePlan& plan, RootDescriptorTableKind kind,
-                             std::uint32_t space, std::uint32_t shaderRegister)
-    -> const RootDescriptorTable* {
-    const auto it = std::find_if(plan.tables.begin(), plan.tables.end(), [&](const auto& table) {
-        return table.kind == kind && table.registerSpace == space &&
-               shaderRegister >= table.shaderRegister &&
-               shaderRegister - table.shaderRegister <
-                   (table.consecutiveBindings ? table.descriptorCount : 1U);
-    });
-    return it == plan.tables.end() ? nullptr : &(*it);
-}
-
 [[nodiscard]] auto FindRootConstant(const RootSignaturePlan& plan, std::uint32_t space,
                                     std::uint32_t shaderRegister) -> const RootConstantRange* {
     const auto it =
@@ -108,24 +103,6 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
             return range.registerSpace == space && range.shaderRegister == shaderRegister;
         });
     return it == plan.rootConstants.end() ? nullptr : &(*it);
-}
-
-[[nodiscard]] auto TableKindForResource(ShaderResourceKind kind)
-    -> Result<RootDescriptorTableKind> {
-    switch (kind) {
-    case ShaderResourceKind::StorageBuffer:
-        return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Uav);
-    case ShaderResourceKind::ConstantBuffer:
-        return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Cbv);
-    case ShaderResourceKind::TextureSrv:
-    case ShaderResourceKind::ReadOnlyStorageBuffer:
-        return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Srv);
-    case ShaderResourceKind::Sampler:
-        return Result<RootDescriptorTableKind>::Ok(RootDescriptorTableKind::Sampler);
-    }
-    return Result<RootDescriptorTableKind>::Err(
-        ErrorCode::InvalidData, "D3D12 reflection contains an unknown resource kind",
-        duct::ErrorSubsystem::Rendering);
 }
 
 [[nodiscard]] auto
@@ -187,21 +164,6 @@ ValidateReflectionAgainstLayouts(std::span<const BindGroupLayoutDesc> layouts,
     return Result<void>::Ok();
 }
 
-void AppendTable(RootSignaturePlan& plan, RootDescriptorTableKind kind, std::uint32_t groupIndex,
-                 const BindGroupLayoutEntry& entry) {
-    RootDescriptorTable table;
-    table.kind = kind;
-    table.rootParameterIndex =
-        static_cast<std::uint32_t>(plan.tables.size() + plan.rootConstants.size());
-    table.groupIndex = groupIndex;
-    table.binding = entry.binding;
-    table.registerSpace = groupIndex;
-    table.shaderRegister = entry.binding;
-    table.descriptorCount = entry.count;
-    table.stages = entry.stages;
-    plan.tables.push_back(table);
-}
-
 void AppendRootConstant(RootSignaturePlan& plan, std::uint32_t registerSpace,
                         const PushConstantRange& range) {
     RootConstantRange rootConstant;
@@ -218,26 +180,40 @@ void AppendRootConstant(RootSignaturePlan& plan, std::uint32_t registerSpace,
 
 [[nodiscard]] auto SerializeRootSignature(const RootSignaturePlan& plan)
     -> Result<Microsoft::WRL::ComPtr<ID3DBlob>> {
-    std::vector<D3D12_DESCRIPTOR_RANGE1> ranges(plan.tables.size());
+    std::vector<std::vector<D3D12_DESCRIPTOR_RANGE1>> ranges(plan.tables.size());
     std::vector<D3D12_ROOT_PARAMETER1> parameters(plan.tables.size() + plan.rootConstants.size());
 
     for (std::size_t i = 0; i < plan.tables.size(); ++i) {
-        const RootDescriptorTable& table = plan.tables[i];
-        D3D12_ROOT_PARAMETER1& parameter = parameters[table.rootParameterIndex];
-
-        ranges[i].RangeType = ToDescriptorRangeType(table.kind);
-        ranges[i].NumDescriptors = table.descriptorCount;
-        ranges[i].BaseShaderRegister = table.shaderRegister;
-        ranges[i].RegisterSpace = table.registerSpace;
-        ranges[i].Flags = table.kind == RootDescriptorTableKind::Sampler
-                              ? D3D12_DESCRIPTOR_RANGE_FLAG_NONE
-                              : D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE;
-        ranges[i].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-
+        const auto& rootTable = plan.tables[i];
+        const auto& table = (*rootTable.group)[rootTable.groupTableIndex];
+        auto& native = ranges[i];
+        std::uint32_t offset = 0;
+        for (const auto& entry : table.bindings) {
+            const auto kind = ToDescriptorRangeType(entry.type, table.sampler);
+            if (!native.empty() && native.back().RangeType == kind &&
+                entry.binding - native.back().BaseShaderRegister == native.back().NumDescriptors) {
+                native.back().NumDescriptors += entry.count;
+            } else {
+                native.push_back({
+                    .RangeType = kind,
+                    .NumDescriptors = entry.count,
+                    .BaseShaderRegister = entry.binding,
+                    .RegisterSpace = rootTable.groupIndex,
+                    .Flags = kind == D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER
+                                 ? D3D12_DESCRIPTOR_RANGE_FLAG_NONE
+                             : kind == D3D12_DESCRIPTOR_RANGE_TYPE_UAV
+                                 ? D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE
+                                 : D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE,
+                    .OffsetInDescriptorsFromTableStart = offset,
+                });
+            }
+            offset += entry.count;
+        }
+        auto& parameter = parameters[rootTable.rootParameterIndex];
         parameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         parameter.ShaderVisibility = ToShaderVisibility(table.stages);
-        parameter.DescriptorTable.NumDescriptorRanges = 1;
-        parameter.DescriptorTable.pDescriptorRanges = &ranges[i];
+        parameter.DescriptorTable.NumDescriptorRanges = static_cast<UINT>(native.size());
+        parameter.DescriptorTable.pDescriptorRanges = native.data();
     }
 
     for (const RootConstantRange& rootConstant : plan.rootConstants) {
@@ -277,25 +253,33 @@ void AppendRootConstant(RootSignaturePlan& plan, std::uint32_t registerSpace,
 
 } // namespace
 
-auto FramePixelSrvCount(std::span<const BindGroupLayoutEntry> bindings) noexcept -> std::uint32_t {
-    using Type = BindingType;
-    constexpr auto pixel = ShaderStageMask::Fragment;
-    constexpr std::array types{Type::UniformBuffer,        Type::UniformBuffer,
-                               Type::CombinedImageSampler, Type::CombinedImageSampler,
-                               Type::CombinedImageSampler, Type::ReadOnlyStorageBuffer,
-                               Type::CombinedImageSampler};
-    // The clustered scene Frame layout has t2–t5; a scalar atlas at t6 extends the same run.
-    if (bindings.size() != types.size() - 1 && bindings.size() != types.size()) {
-        return 0;
-    }
-    for (const auto& entry : bindings) {
-        if (entry.binding >= bindings.size() || entry.count != 1 ||
-            entry.type != types[entry.binding] ||
-            entry.stages != (entry.binding == 0 ? ShaderStageMask::Vertex | pixel : pixel)) {
-            return 0;
+auto BuildBindGroupTablePlan(const BindGroupLayoutDesc& desc)
+    -> Result<std::shared_ptr<const BindGroupTablePlan>> {
+    auto plan = std::make_shared<BindGroupTablePlan>();
+    std::vector<BindGroupLayoutEntry> ordered(desc.bindings.begin(), desc.bindings.end());
+    std::ranges::sort(ordered, {}, &BindGroupLayoutEntry::binding);
+    for (const auto& entry : ordered) {
+        for (bool sampler : {false, true}) {
+            if (sampler && entry.type != BindingType::CombinedImageSampler)
+                continue;
+            auto table = std::ranges::find_if(*plan, [&](const auto& candidate) {
+                return candidate.stages == entry.stages && candidate.sampler == sampler;
+            });
+            if (table == plan->end()) {
+                plan->push_back({.stages = entry.stages, .sampler = sampler});
+                table = std::prev(plan->end());
+            }
+            if (entry.count >
+                (std::numeric_limits<std::uint32_t>::max)() - table->descriptorCount) {
+                return Result<std::shared_ptr<const BindGroupTablePlan>>::Err(
+                    ErrorCode::InvalidData, "D3D12 table descriptor count overflows",
+                    ErrorSubsystem::Rendering);
+            }
+            table->bindings.push_back(entry);
+            table->descriptorCount += entry.count;
         }
     }
-    return static_cast<std::uint32_t>(bindings.size()) - kFirstFramePixelSrvBinding;
+    return Result<std::shared_ptr<const BindGroupTablePlan>>::Ok(std::move(plan));
 }
 
 auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignaturePlan> {
@@ -322,35 +306,18 @@ auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignatu
     plan.maxPushConstantBytes = 0;
 
     for (std::uint32_t groupIndex = 0; groupIndex < desc.bindGroupLayouts.size(); ++groupIndex) {
-        const auto bindings = desc.bindGroupLayouts[groupIndex].bindings;
-        const auto frameSrvs = groupIndex == 0 ? FramePixelSrvCount(bindings) : 0U;
-        for (const BindGroupLayoutEntry& entry : bindings) {
-            if (frameSrvs != 0 && entry.binding >= kFirstFramePixelSrvBinding) {
-                if (entry.binding == kFirstFramePixelSrvBinding) {
-                    AppendTable(plan, RootDescriptorTableKind::Srv, groupIndex, entry);
-                    plan.tables.back().descriptorCount = frameSrvs;
-                    plan.tables.back().consecutiveBindings = true;
-                }
-                if (entry.type == BindingType::CombinedImageSampler) {
-                    AppendTable(plan, RootDescriptorTableKind::Sampler, groupIndex, entry);
-                }
-                continue;
-            }
-            switch (entry.type) {
-            case BindingType::StorageBuffer:
-                AppendTable(plan, RootDescriptorTableKind::Uav, groupIndex, entry);
-                break;
-            case BindingType::ReadOnlyStorageBuffer:
-                AppendTable(plan, RootDescriptorTableKind::Srv, groupIndex, entry);
-                break;
-            case BindingType::UniformBuffer:
-                AppendTable(plan, RootDescriptorTableKind::Cbv, groupIndex, entry);
-                break;
-            case BindingType::CombinedImageSampler:
-                AppendTable(plan, RootDescriptorTableKind::Srv, groupIndex, entry);
-                AppendTable(plan, RootDescriptorTableKind::Sampler, groupIndex, entry);
-                break;
-            }
+        std::shared_ptr<const BindGroupTablePlan> group;
+        if (desc.groupTables.empty()) {
+            DUCT_TRY_ASSIGN(group, BuildBindGroupTablePlan(desc.bindGroupLayouts[groupIndex]));
+        } else {
+            group = desc.groupTables[groupIndex];
+        }
+        for (std::uint32_t i = 0; i < group->size(); ++i) {
+            plan.tables.push_back(
+                {.groupIndex = groupIndex,
+                 .groupTableIndex = i,
+                 .rootParameterIndex = static_cast<std::uint32_t>(plan.tables.size()),
+                 .group = group});
         }
     }
 
@@ -382,14 +349,20 @@ auto BuildRootSignaturePlan(const RootSignatureDesc& desc) -> Result<RootSignatu
 auto ValidateRootSignatureCompatibility(const RootSignaturePlan& plan,
                                         const ShaderReflection& reflection) -> Result<void> {
     for (const ShaderResourceBinding& resource : reflection.resources) {
-        auto tableKind = TableKindForResource(resource.kind);
-        if (tableKind.IsErr()) {
-            return Result<void>::Err(std::move(tableKind).TakeError());
+        DUCT_TRY_ASSIGN(auto type, ExpectedBindingType(resource.kind));
+        const BindGroupLayoutEntry* entry = nullptr;
+        const bool sampler = resource.kind == ShaderResourceKind::Sampler;
+        for (const auto& rootTable : plan.tables) {
+            if (rootTable.groupIndex != resource.space)
+                continue;
+            const auto& table = (*rootTable.group)[rootTable.groupTableIndex];
+            if (table.sampler != sampler)
+                continue;
+            entry = FindBinding({.bindings = table.bindings}, resource.bindPoint);
+            if (entry)
+                break;
         }
-
-        const RootDescriptorTable* table =
-            FindTable(plan, tableKind.Unwrap(), resource.space, resource.bindPoint);
-        if (table == nullptr) {
+        if (entry == nullptr) {
             const RootConstantRange* rootConstant =
                 FindRootConstant(plan, resource.space, resource.bindPoint);
             if (rootConstant == nullptr) {
@@ -423,12 +396,12 @@ auto ValidateRootSignatureCompatibility(const RootSignaturePlan& plan,
             }
             continue;
         }
-        if ((table->consecutiveBindings ? 1U : table->descriptorCount) != resource.count) {
+        if (entry->count != resource.count || entry->type != type) {
             return Result<void>::Err(ErrorCode::InvalidData,
-                                     "D3D12 root signature descriptor count mismatch",
+                                     "D3D12 root signature descriptor type or count mismatch",
                                      duct::ErrorSubsystem::Rendering);
         }
-        if (!HasAllFlags(table->stages, resource.stages)) {
+        if (!HasAllFlags(entry->stages, resource.stages)) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "D3D12 root signature shader visibility mismatch",
                                      duct::ErrorSubsystem::Rendering);

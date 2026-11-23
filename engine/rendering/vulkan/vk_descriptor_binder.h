@@ -94,6 +94,8 @@ class DescriptorBinder {
                              std::span<const BindGroupLayoutHandle> pipelineLayoutSlots,
                              BindGroupHandle bindGroup) -> Result<VkDescriptorSet>;
 
+    [[nodiscard]] auto CountStorageImages(std::span<const BindGroupLayoutHandle> layouts)
+        -> Result<std::uint64_t>;
     [[nodiscard]] auto UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<void>;
 
   private:

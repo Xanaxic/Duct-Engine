@@ -33,6 +33,34 @@ namespace duct::rhi::vulkan {
 
 using namespace device_detail;
 
+namespace {
+
+auto ValidateStorageImage(VkPhysicalDevice physical, const TextureDesc& desc,
+                          TextureFormatSupport support) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto image, MakeImageCreateInfo(desc));
+    DUCT_TRY(ValidateTextureFormatSupport(desc, support));
+    VkImageFormatProperties limits{};
+    const auto result = vkGetPhysicalDeviceImageFormatProperties(
+        physical, image.format, image.imageType, image.tiling, image.usage, image.flags, &limits);
+    if (result != VK_SUCCESS) {
+        return Result<void>::Err(
+            MakeVkError("vkGetPhysicalDeviceImageFormatProperties(Storage)", result,
+                        result == VK_ERROR_FORMAT_NOT_SUPPORTED ? ErrorCode::InvalidData
+                                                                : ErrorCode::BackendFailure)
+                .WithContext(FormatName(desc.format)));
+    }
+    if (desc.width > limits.maxExtent.width || desc.height > limits.maxExtent.height ||
+        desc.mipLevels > limits.maxMipLevels || desc.arrayLayers > limits.maxArrayLayers) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string("Vulkan Storage image ") + FormatName(desc.format) +
+                                     " exceeds extent, layer or mip limits for its usage",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
+
+} // namespace
+
 Device::Impl::~Impl() {
     Destroy();
 }
@@ -180,9 +208,10 @@ auto Device::QueryTextureFormatSupport(Format format) const noexcept -> TextureF
     const auto result = vkGetPhysicalDeviceImageFormatProperties(
         impl_->physicalDevice_, ToVkFormat(format), VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
         VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT, &cube);
+    const bool storage = (flags & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
     return {(flags & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0,
             (flags & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0,
-            result == VK_SUCCESS && cube.maxArrayLayers >= 6};
+            result == VK_SUCCESS && cube.maxArrayLayers >= 6, storage, storage};
 }
 
 auto Device::IsDepthFormatSupported(Format format) const noexcept -> bool {
@@ -316,6 +345,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         .limits =
             DeviceLimits{
                 .maxTexture2DDimension = physicalInfo.properties.limits.maxImageDimension2D,
+                .maxStorageBufferRange = physicalInfo.properties.limits.maxStorageBufferRange,
                 .nonCoherentAtomSize = physicalInfo.properties.limits.nonCoherentAtomSize,
                 .dynamicUniformBufferOffsetAlignment =
                     physicalInfo.properties.limits.minUniformBufferOffsetAlignment,
@@ -803,6 +833,10 @@ auto Device::GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDoma
         return Result<PlacedResourceRequirements>::Err(
             ErrorCode::NotInitialized, "Device not initialized", duct::ErrorSubsystem::Rendering);
     }
+    if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
+        DUCT_TRY(ValidateStorageImage(impl_->physicalDevice_, desc,
+                                      QueryTextureFormatSupport(desc.format)));
+    }
     return impl_->resourceManager_.GetPlacedTextureRequirements(desc, domain);
 }
 
@@ -845,6 +879,10 @@ auto Device::CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<Textur
     if (FormatBlockLayout(desc.texture.format).compressed) {
         DUCT_TRY(ValidateTextureFormatSupport(desc.texture,
                                               QueryTextureFormatSupport(desc.texture.format)));
+    }
+    if (HasAnyFlag(desc.texture.usage, TextureUsage::Storage)) {
+        DUCT_TRY(ValidateStorageImage(impl_->physicalDevice_, desc.texture,
+                                      QueryTextureFormatSupport(desc.texture.format)));
     }
     return impl_->resourceManager_.CreatePlacedTexture(desc);
 }
@@ -893,6 +931,21 @@ auto Device::CreatePipelineLayout(const PipelineLayoutDesc& desc) -> Result<Pipe
     if (!impl_) {
         return Result<PipelineHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                            duct::ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto images,
+                    impl_->descriptorBinder_.CountStorageImages(desc.bindGroupLayouts));
+    if (images > 0) {
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(impl_->physicalDevice_, &properties);
+        const auto limit = std::min(properties.limits.maxPerStageDescriptorStorageImages,
+                                    properties.limits.maxDescriptorSetStorageImages);
+        if (images > limit) {
+            return Result<PipelineHandle>::Err(
+                ErrorCode::InvalidData,
+                "Vulkan pipeline requests " + std::to_string(images) +
+                    " Compute storage images; device limit is " + std::to_string(limit),
+                ErrorSubsystem::Rendering);
+        }
     }
     return impl_->pipelineManager_.CreatePipelineLayout(desc);
 }
@@ -1057,6 +1110,10 @@ auto Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
     }
     if (FormatBlockLayout(desc.format).compressed) {
         DUCT_TRY(ValidateTextureFormatSupport(desc, QueryTextureFormatSupport(desc.format)));
+    }
+    if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
+        DUCT_TRY(ValidateStorageImage(impl_->physicalDevice_, desc,
+                                      QueryTextureFormatSupport(desc.format)));
     }
     return impl_->resourceManager_.CreateTexture(desc);
 }

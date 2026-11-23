@@ -50,9 +50,13 @@ auto FakeCreatePool(void* context, VkDevice device, const VkDescriptorPoolCreate
     EXPECT_EQ(createInfo.flags & VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
               VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT);
     EXPECT_EQ(createInfo.maxSets, state.maxSetsPerPool);
-    EXPECT_EQ(createInfo.poolSizeCount, 3U);
+    EXPECT_EQ(createInfo.poolSizeCount, 4U);
     EXPECT_EQ(createInfo.pPoolSizes[2].type, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
     EXPECT_GT(createInfo.pPoolSizes[2].descriptorCount, 0U);
+    if (createInfo.poolSizeCount >= 4) {
+        EXPECT_EQ(createInfo.pPoolSizes[3].type, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+        EXPECT_GT(createInfo.pPoolSizes[3].descriptorCount, 0U);
+    }
 
     const VkDescriptorPool handle = MakePoolHandle(state.createCount);
     ++state.createCount;

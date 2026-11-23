@@ -148,7 +148,8 @@ class Builder {
     [[nodiscard]] auto Write(ResourceHandle resource, rhi::ResourceState state,
                              FrameAccessStage stage, FrameQueueIntent queue) -> Result<void>;
 
-    // Read the existing contents and write the same structured buffer in one compute pass.
+    // Read the existing contents and write the same Storage buffer or whole texture in one compute
+    // pass.
     [[nodiscard]] auto ReadWriteStorage(ResourceHandle resource) -> Result<void>;
 
     [[nodiscard]] auto BuildAccelerationStructure(ResourceHandle accelerationStructure,

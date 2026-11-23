@@ -19,29 +19,26 @@
 #endif
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
 namespace duct::rhi::d3d12 {
 
-enum class RootDescriptorTableKind : std::uint8_t {
-    Cbv,
-    Srv,
-    Uav,
-    Sampler,
+struct DescriptorTablePlan {
+    ShaderStageMask stages = ShaderStageMask::None;
+    bool sampler = false;
+    std::vector<BindGroupLayoutEntry> bindings;
+    std::uint32_t descriptorCount = 0;
 };
 
+using BindGroupTablePlan = std::vector<DescriptorTablePlan>;
+
 struct RootDescriptorTable {
-    RootDescriptorTableKind kind = RootDescriptorTableKind::Cbv;
-    std::uint32_t rootParameterIndex = 0;
     std::uint32_t groupIndex = 0;
-    std::uint32_t binding = 0;
-    std::uint32_t registerSpace = 0;
-    std::uint32_t shaderRegister = 0;
-    std::uint32_t descriptorCount = 1;
-    // Ordinary tables expose one binding (possibly an array); Frame SRVs span scalar bindings.
-    bool consecutiveBindings = false;
-    ShaderStageMask stages = ShaderStageMask::None;
+    std::uint32_t groupTableIndex = 0;
+    std::uint32_t rootParameterIndex = 0;
+    std::shared_ptr<const BindGroupTablePlan> group;
 };
 
 struct RootConstantRange {
@@ -68,12 +65,11 @@ struct RootSignatureDesc {
     std::span<const ShaderReflection> shaderReflections;
     const char* debugName = nullptr;
     bool enableDebugLabels = true;
+    std::span<const std::shared_ptr<const BindGroupTablePlan>> groupTables;
 };
 
-inline constexpr std::uint32_t kFirstFramePixelSrvBinding = 2;
-
-[[nodiscard]] auto FramePixelSrvCount(std::span<const BindGroupLayoutEntry> bindings) noexcept
-    -> std::uint32_t;
+[[nodiscard]] auto BuildBindGroupTablePlan(const BindGroupLayoutDesc& desc)
+    -> Result<std::shared_ptr<const BindGroupTablePlan>>;
 
 [[nodiscard]] auto BuildRootSignaturePlan(const RootSignatureDesc& desc)
     -> Result<RootSignaturePlan>;

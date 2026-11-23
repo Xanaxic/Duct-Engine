@@ -207,11 +207,17 @@ TEST(D3D12ResourceDraw, TextureDescriptionsFailExplicitlyBeforeNativeCreate) {
     auto validDesc = MakeTextureResourceDesc(MakeTexture2DDesc());
     ASSERT_TRUE(validDesc.IsOk()) << validDesc.GetError().Message();
 
-    TextureDesc invalidUsage = MakeTexture2DDesc();
-    invalidUsage.usage = TextureUsage::Storage;
-    auto storageResourceDesc = MakeTextureResourceDesc(invalidUsage);
-    ASSERT_TRUE(storageResourceDesc.IsErr());
-    EXPECT_NE(std::string(storageResourceDesc.GetError().Message()).find("Storage"),
+    TextureDesc storage = MakeTexture2DDesc();
+    storage.usage = TextureUsage::Storage;
+    auto storageResourceDesc = MakeTextureResourceDesc(storage);
+    ASSERT_TRUE(storageResourceDesc.IsOk()) << storageResourceDesc.GetError().Message();
+    EXPECT_EQ(storageResourceDesc.Unwrap().Flags, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+
+    TextureDesc invalidUsage = storage;
+    invalidUsage.format = Format::R8G8B8A8_SRGB;
+    auto srgbStorageResourceDesc = MakeTextureResourceDesc(invalidUsage);
+    ASSERT_TRUE(srgbStorageResourceDesc.IsErr());
+    EXPECT_NE(std::string(srgbStorageResourceDesc.GetError().Message()).find("Storage"),
               std::string::npos);
 
     TextureDesc invalidSamples = MakeTexture2DDesc();

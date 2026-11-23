@@ -736,6 +736,7 @@ void AnalyzeBarriers(CompilePlan& plan) {
     std::unordered_map<ResourceHandle, rhi::ResourceState> currentState;
     std::unordered_map<ResourceHandle, FrameQueueIntent> currentQueue;
     std::unordered_map<ResourceHandle, rhi::ShaderStageMask> shaderReads;
+    std::unordered_map<ResourceHandle, std::size_t> textureWriteToReadBarriers;
     for (const auto& resource : plan.resources) {
         currentState[resource.handle] = resource.initialState;
         currentQueue[resource.handle] = FrameQueueIntent::Unknown;
@@ -754,8 +755,26 @@ void AnalyzeBarriers(CompilePlan& plan) {
         const bool newReadScope =
             state == rhi::ResourceState::ShaderRead &&
             !rhi::HasAllFlags(shaderReads[resource], ShaderReadStagesFor(stage));
-        if (srcState != state || queueTransfer || newReadScope ||
-            state == rhi::ResourceState::ShaderWrite || state == rhi::ResourceState::CopyDst) {
+        auto firstRead = textureWriteToReadBarriers.find(resource);
+        if (state != rhi::ResourceState::ShaderRead || queueTransfer) {
+            if (firstRead != textureWriteToReadBarriers.end())
+                textureWriteToReadBarriers.erase(firstRead);
+        } else if (srcState == rhi::ResourceState::ColorAttachment) {
+            textureWriteToReadBarriers.emplace(resource, plan.barriers.size());
+        } else if (srcState == rhi::ResourceState::ShaderWrite) {
+            const auto* record = FindResourceRecord(plan, resource);
+            if (record && IsTextureKind(record->kind) &&
+                rhi::HasAnyFlag(record->textureUsage, rhi::TextureUsage::Storage))
+                textureWriteToReadBarriers.emplace(resource, plan.barriers.size());
+        }
+        if (!queueTransfer && newReadScope && srcState == rhi::ResourceState::ShaderRead &&
+            state == rhi::ResourceState::ShaderRead &&
+            firstRead != textureWriteToReadBarriers.end()) {
+            plan.barriers[firstRead->second].dstShaderReadStages =
+                plan.barriers[firstRead->second].dstShaderReadStages | ShaderReadStagesFor(stage);
+        } else if (srcState != state || queueTransfer || newReadScope ||
+                   state == rhi::ResourceState::ShaderWrite ||
+                   state == rhi::ResourceState::CopyDst) {
             const auto srcShaderReads = srcState == rhi::ResourceState::ShaderRead
                                             ? shaderReads[resource]
                                             : rhi::ShaderStageMask::Fragment;
@@ -1043,6 +1062,16 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
                                                     std::to_string(resource.handle) +
                                                     " has invalid RHI texture handle",
                                                 duct::ErrorSubsystem::Rendering);
+            }
+            if (resource.kind == ResourceKind::ImportedTexture &&
+                rhi::HasAnyFlag(resource.desc.usage, rhi::TextureUsage::Storage) &&
+                std::ranges::any_of(resources, [&](const auto& other) {
+                    return other.handle != resource.handle && other.texture == resource.texture;
+                })) {
+                return Result<CompilePlan>::Err(ErrorCode::InvalidData,
+                                                "FrameGraph::Compile: import a Storage texture "
+                                                "only once (all mips share one state)",
+                                                ErrorSubsystem::Rendering);
             }
             if (resource.kind == ResourceKind::ImportedPresentationTarget &&
                 !resource.presentationTarget.IsValid()) {

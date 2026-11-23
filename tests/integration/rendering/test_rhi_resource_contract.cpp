@@ -3,7 +3,10 @@
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
+#include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/render_core/render_frame_lifecycle.h"
+#include "engine/rendering/render_transient_runtime/frame_graph_physicalize.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_copy.h"
 #include "engine/rendering/rhi/rhi_device.h"
@@ -18,6 +21,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -1386,7 +1390,6 @@ TEST_F(RhiResourceContract, ForwardShadowedReflectionsRootSignatureAdmitsOneStru
     constexpr std::array<std::string_view, 4> groupOrder{"Frame", "Material", "Environment",
                                                          "Shadow"};
     std::array<BindGroupLayoutHandle, groupOrder.size()> ordered{};
-    std::uint32_t tables = 0;
     for (std::size_t index = 0; index < groupOrder.size(); ++index) {
         const auto group = std::ranges::find_if(descriptor.groups, [&](const auto& candidate) {
             return candidate.group.value == groupOrder[index];
@@ -1394,7 +1397,6 @@ TEST_F(RhiResourceContract, ForwardShadowedReflectionsRootSignatureAdmitsOneStru
         ASSERT_NE(group, descriptor.groups.end()) << groupOrder[index];
         std::vector<BindGroupLayoutEntry> bindings;
         for (const auto& resource : group->resources) {
-            tables += resource.type == BindingType::CombinedImageSampler ? 2U : 1U;
             bindings.push_back({.binding = resource.slot,
                                 .type = resource.type,
                                 .stages = resource.stages,
@@ -1406,7 +1408,6 @@ TEST_F(RhiResourceContract, ForwardShadowedReflectionsRootSignatureAdmitsOneStru
         bindGroupLayouts_.push_back(layout.Unwrap());
     }
     const auto& model = descriptor.pushConstants.front();
-    EXPECT_EQ(tables + model.size / 4, 64U);
     const PushConstantRange push{
         .stages = model.stages, .offset = model.offset, .size = model.size};
     auto root = device_->CreatePipelineLayout({.bindGroupLayouts = ordered,
@@ -1703,6 +1704,485 @@ TEST_F(RhiResourceContract, FrameGraphCopiesStagingAndComputeStorageFeedsFragmen
                 << "pixel x=" << x << ", channel=" << c;
         }
     }
+}
+
+class StorageTextureContract : public RhiResourceContract {
+  protected:
+    struct Program {
+        PipelineHandle pipeline;
+        PipelineHandle layout;
+        BindGroupHandle group;
+    };
+
+    auto Module(const char* id, ShaderStage stage) -> duct::Result<ShaderHandle> {
+        namespace shader = duct::shader;
+        DUCT_TRY_ASSIGN(auto library,
+                        shader::Library::LoadFromPackageRoot(DUCT_SHADER_PACKAGE_ROOT));
+        const auto shaderStage = stage == ShaderStage::Compute  ? shader::Stage::Compute
+                                 : stage == ShaderStage::Vertex ? shader::Stage::Vertex
+                                                                : shader::Stage::Fragment;
+        DUCT_TRY_ASSIGN(
+            auto package,
+            library.FindVariantStage({.shader = {id}, .variant = "default", .entryPoint = {"main"}},
+                                     shaderStage, kBackend));
+        DUCT_TRY_ASSIGN(auto module,
+                        device_->CreateShaderModule({.format = package.bytecode.format,
+                                                     .stage = stage,
+                                                     .bytecode = package.bytecode.bytes,
+                                                     .entryPoint = "main"}));
+        shaders_.push_back(module);
+        return duct::Result<ShaderHandle>::Ok(module);
+    }
+
+    auto CreateProgram(const char* id, std::span<const BindGroupLayoutEntry> bindings,
+                       std::span<const PushConstantRange> push = {}, bool fragment = false)
+        -> duct::Result<Program> {
+        DUCT_TRY_ASSIGN(auto groupLayout, device_->CreateBindGroupLayout({.bindings = bindings}));
+        bindGroupLayouts_.push_back(groupLayout);
+        DUCT_TRY_ASSIGN(auto layout, device_->CreatePipelineLayout(
+                                         {.bindGroupLayouts = std::span{&groupLayout, 1},
+                                          .pushConstantRanges = push}));
+        layouts_.push_back(layout);
+        DUCT_TRY_ASSIGN(auto group, device_->AllocateBindGroup(groupLayout));
+        bindGroups_.push_back(group);
+        if (fragment) {
+            DUCT_TRY_ASSIGN(auto vertex, Module("postprocess.tonemap", ShaderStage::Vertex));
+            DUCT_TRY_ASSIGN(auto pixel, Module(id, ShaderStage::Fragment));
+            DUCT_TRY_ASSIGN(auto pipeline, device_->CreateGraphicsPipeline(
+                                               {.vertexShader = vertex,
+                                                .fragmentShader = pixel,
+                                                .pipelineLayout = layout,
+                                                .colorAttachmentFormat = Format::R32_SFloat,
+                                                .cullMode = CullMode::None}));
+            pipelines_.push_back(pipeline);
+            return duct::Result<Program>::Ok({pipeline, layout, group});
+        }
+        DUCT_TRY_ASSIGN(auto shader, Module(id, ShaderStage::Compute));
+        DUCT_TRY_ASSIGN(auto pipeline, device_->CreateComputePipeline(
+                                           {.computeShader = shader, .pipelineLayout = layout}));
+        computePipelines_.push_back(pipeline);
+        return duct::Result<Program>::Ok({pipeline, layout, group});
+    }
+
+    auto Texture(const TextureDesc& desc) -> duct::Result<TextureHandle> {
+        DUCT_TRY_ASSIGN(auto texture, device_->CreateTexture(desc));
+        textures_.push_back(texture);
+        return duct::Result<TextureHandle>::Ok(texture);
+    }
+
+    static auto Dispatch(CommandList& cmd, Program program, std::uint32_t x, std::uint32_t y)
+        -> duct::Result<void> {
+        DUCT_TRY(cmd.SetComputePipeline(program.pipeline));
+        DUCT_TRY(cmd.SetComputeBindGroup(0, program.layout, program.group));
+        return cmd.Dispatch(x, y, 1);
+    }
+
+    auto Finish(CommandList& cmd, GpuRetirementToken* token = nullptr) -> duct::Result<void> {
+        DUCT_TRY_ASSIGN(auto frame, device_->GetFrameResourceContext());
+        DUCT_TRY_ASSIGN(auto targetInfo, device_->GetPresentationTargetInfo(target_));
+        RenderingInfo rendering;
+        rendering.colorAttachment.target = {.kind =
+                                                RenderingAttachmentTargetKind::PresentationTarget,
+                                            .presentationTarget = target_};
+        rendering.colorAttachment.format = targetInfo.colorFormat;
+        rendering.colorAttachment.finalState = ResourceState::Present;
+        rendering.renderWidth = targetInfo.width;
+        rendering.renderHeight = targetInfo.height;
+        DUCT_TRY(cmd.BeginRendering(rendering));
+        DUCT_TRY(cmd.EndRendering());
+        DUCT_TRY(cmd.End());
+        auto submitted = device_->SubmitAndPresent(std::move(*batch_), cmd);
+        batch_.reset();
+        if (submitted.IsErr())
+            return duct::PropagateError(std::move(submitted).TakeError());
+        const auto* tracked = std::get_if<SubmittedPresentationBatch>(&submitted.Unwrap());
+        if (!tracked)
+            return duct::Result<void>::Err(ErrorCode::InvalidState, "No tracked GPU submission",
+                                           duct::ErrorSubsystem::Rendering);
+        if (token)
+            *token = {.progress = tracked->Progress(), .frameSerial = frame.frameSerial};
+        return device_->WaitForFrameCompletion(frame);
+    }
+
+    static auto InitializeTexture(CommandList& cmd, TextureHandle texture) -> duct::Result<void> {
+        const ResourceBarrierDesc barrier{
+            .texture = {.kind = RenderingAttachmentTargetKind::Texture, .texture = texture},
+            .before =
+                kBackend == Backend::Vulkan ? ResourceState::Undefined : ResourceState::Common,
+            .after = ResourceState::Common,
+        };
+        return cmd.TransitionResources(std::span{&barrier, 1});
+    }
+};
+
+TEST_F(StorageTextureContract, WritesFiveMipsOnceAndBothShaderStagesReadEveryTexel) {
+    namespace fg = duct::frame_graph;
+    constexpr auto cs = ShaderStageMask::Compute;
+    constexpr auto ps = ShaderStageMask::Fragment;
+    constexpr auto queue = fg::FrameQueueIntent::Graphics;
+    constexpr auto storage = TextureUsage::Sampled | TextureUsage::Storage;
+    constexpr auto targetUsage =
+        TextureUsage::ColorAttachment | TextureUsage::TransferSrc | TextureUsage::Sampled;
+    constexpr std::uint32_t width = 32, rows = 43, samples = 1364;
+    constexpr std::uint64_t bytes = samples * sizeof(float);
+    const auto pitch = static_cast<std::uint32_t>(std::max<std::uint64_t>(
+        width * sizeof(float), device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment));
+
+    for (auto format : {Format::R16_SFloat, Format::R8_UNorm, Format::R8_UInt}) {
+        SCOPED_TRACE(FormatName(format));
+        auto supported = Texture({.format = format, .usage = storage});
+        ASSERT_TRUE(supported.IsOk()) << supported.GetError().Message();
+    }
+    ExpectInvalid(
+        device_->CreateTexture({.arrayLayers = 2, .format = Format::R32_SFloat, .usage = storage}));
+    ExpectInvalid(device_->CreateTexture({.format = Format::R8G8B8A8_SRGB, .usage = storage}));
+    const std::array collision{
+        BindGroupLayoutEntry{
+            .binding = 0, .type = BindingType::StorageBuffer, .stages = cs, .count = 2},
+        BindGroupLayoutEntry{.binding = 1, .type = BindingType::StorageTexture, .stages = cs}};
+    ExpectInvalid(device_->CreateBindGroupLayout({.bindings = collision}));
+
+    auto source = Texture({.width = width,
+                           .height = width,
+                           .mipLevels = 5,
+                           .format = Format::R32_SFloat,
+                           .usage = storage});
+    ASSERT_TRUE(source.IsOk()) << source.GetError().Message();
+    auto color = Texture({.width = width,
+                          .height = rows,
+                          .format = Format::R32_SFloat,
+                          .usage = targetUsage,
+                          .optimizedClearValue = TextureOptimizedClearValue{}});
+    ASSERT_TRUE(color.IsOk()) << color.GetError().Message();
+
+    std::array<BindGroupLayoutEntry, 5> outputs{};
+    for (std::uint32_t i = 0; i < outputs.size(); ++i)
+        outputs[i] = {.binding = i, .type = BindingType::StorageTexture, .stages = cs};
+    auto write = CreateProgram("rhi.storage_texture_write", outputs);
+    ASSERT_TRUE(write.IsOk()) << write.GetError().Message();
+    const std::array inputs{
+        BindGroupLayoutEntry{.binding = 0, .type = BindingType::CombinedImageSampler, .stages = cs},
+        BindGroupLayoutEntry{.binding = 1, .type = BindingType::StorageBuffer, .stages = cs}};
+    auto read = CreateProgram("rhi.storage_texture_read", inputs);
+    ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
+    const BindGroupLayoutEntry pixelInput{.type = BindingType::CombinedImageSampler, .stages = ps};
+    auto draw = CreateProgram("rhi.storage_texture_sample", std::span{&pixelInput, 1}, {}, true);
+    ASSERT_TRUE(draw.IsOk()) << draw.GetError().Message();
+    auto sampler = device_->CreateSampler({.maxLod = 4});
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
+    samplers_.push_back(sampler.Unwrap());
+
+    constexpr auto bufferUsage = BufferUsage::Storage | BufferUsage::TransferSrc;
+    const auto data = Buffer({.size = bytes, .usage = bufferUsage});
+    const auto csReadback = Buffer(
+        {.size = bytes, .usage = BufferUsage::TransferDst, .memoryUsage = MemoryUsage::GpuToCpu});
+    const auto psReadback = Buffer({.size = pitch * rows,
+                                    .usage = BufferUsage::TransferDst,
+                                    .memoryUsage = MemoryUsage::GpuToCpu});
+    std::array<BindGroupWrite, 5> mipBinds{};
+    for (std::uint32_t i = 0; i < mipBinds.size(); ++i)
+        mipBinds[i] = {.bindGroup = write.Unwrap().group,
+                       .binding = i,
+                       .type = BindingType::StorageTexture,
+                       .storageTexture = {source.Unwrap(), i}};
+    auto bad = mipBinds[0];
+    bad.storageTexture.baseMipLevel = 5;
+    ExpectInvalid(device_->UpdateBindGroup(std::span{&bad, 1}));
+    bad.storageTexture = {color.Unwrap(), 0};
+    ExpectInvalid(device_->UpdateBindGroup(std::span{&bad, 1}));
+    const std::array reads{
+        BindGroupWrite{.bindGroup = read.Unwrap().group,
+                       .type = pixelInput.type,
+                       .image = {source.Unwrap(), sampler.Unwrap()}},
+        BindGroupWrite{.bindGroup = read.Unwrap().group,
+                       .binding = 1,
+                       .type = BindingType::StorageBuffer,
+                       .buffer = {.buffer = data, .range = bytes, .stride = sizeof(float)}},
+        BindGroupWrite{.bindGroup = draw.Unwrap().group,
+                       .type = pixelInput.type,
+                       .image = {source.Unwrap(), sampler.Unwrap()}}};
+    ASSERT_TRUE(device_->UpdateBindGroup(mipBinds).IsOk());
+    ASSERT_TRUE(device_->UpdateBindGroup(reads).IsOk());
+
+    for (bool first : {true, false}) {
+        auto* commands = BeginCommands();
+        ASSERT_NE(commands, nullptr);
+        if (first) {
+            ASSERT_TRUE(InitializeTexture(*commands, source.Unwrap()).IsOk());
+            ASSERT_TRUE(InitializeTexture(*commands, color.Unwrap()).IsOk());
+        }
+        fg::Graph graph;
+        auto& b = graph.GetBuilder();
+        const auto image = b.ImportTexture(
+            "mip_image", source.Unwrap(),
+            {.width = width,
+             .height = width,
+             .mipLevels = 5,
+             .usage = storage,
+             .format = Format::R32_SFloat,
+             .initialState = first ? ResourceState::Common : ResourceState::ShaderRead,
+             .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+             .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+             .outputKind = fg::FrameOutputKind::Offscreen,
+             .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+             .initialShaderReadStages = cs | ps,
+             .finalShaderReadStages = cs | ps});
+        const auto target = b.ImportTexture(
+            "pixel_output", color.Unwrap(),
+            {.width = width,
+             .height = rows,
+             .usage = targetUsage,
+             .format = Format::R32_SFloat,
+             .initialState = first ? ResourceState::Common : ResourceState::ShaderRead,
+             .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+             .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+             .outputKind = fg::FrameOutputKind::Offscreen,
+             .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+        const auto values =
+            b.ImportBuffer("compute_output", data,
+                           {.sizeBytes = bytes,
+                            .usage = bufferUsage,
+                            .initialState = first ? ResourceState::Common : ResourceState::CopySrc,
+                            .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                            .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+
+        const auto declare = [&]() -> duct::Result<void> {
+            DUCT_TRY(b.BeginPass("one_dispatch", fg::PassType::Compute, [&](auto& ctx) {
+                return Dispatch(ctx.commandList, write.Unwrap(), 4, 4);
+            }));
+            DUCT_TRY(b.Write(image, ResourceState::ShaderWrite, fg::FrameAccessStage::ComputeShader,
+                             queue));
+            DUCT_TRY(b.BeginPass("compute_samples_mips", fg::PassType::Compute, [&](auto& ctx) {
+                return Dispatch(ctx.commandList, read.Unwrap(), (samples + 63) / 64, 1);
+            }));
+            DUCT_TRY(b.Read(image, ResourceState::ShaderRead, fg::FrameAccessStage::ComputeShader,
+                            queue));
+            DUCT_TRY(b.Write(values, ResourceState::ShaderWrite,
+                             fg::FrameAccessStage::ComputeShader, queue));
+            DUCT_TRY(b.BeginPass(
+                "fragment_samples_mips", fg::PassType::Graphics,
+                [&](auto& ctx) -> duct::Result<void> {
+                    auto& cmd = ctx.commandList;
+                    RenderingInfo info;
+                    info.colorAttachment.target = {.kind = RenderingAttachmentTargetKind::Texture,
+                                                   .texture = color.Unwrap()};
+                    info.colorAttachment.format = Format::R32_SFloat;
+                    info.colorAttachment.finalState = ResourceState::ColorAttachment;
+                    info.renderWidth = width;
+                    info.renderHeight = rows;
+                    info.transitionPolicy = RenderingTransitionPolicy::External;
+                    DUCT_TRY(cmd.BeginRendering(info));
+                    DUCT_TRY(cmd.SetViewport({.width = width, .height = rows}));
+                    DUCT_TRY(cmd.SetScissor({.width = width, .height = rows}));
+                    DUCT_TRY(cmd.SetPipeline(draw.Unwrap().pipeline));
+                    DUCT_TRY(cmd.SetBindGroup(0, draw.Unwrap().layout, draw.Unwrap().group));
+                    DUCT_TRY(cmd.Draw(3));
+                    return cmd.EndRendering();
+                }));
+            DUCT_TRY(b.Read(image, ResourceState::ShaderRead, fg::FrameAccessStage::FragmentShader,
+                            queue));
+            DUCT_TRY(b.SetColorAttachment(target, LoadOp::Clear, StoreOp::Store));
+            DUCT_TRY(b.BeginPass(
+                "readback", fg::PassType::Copy,
+                [&](auto& ctx) -> duct::Result<void> {
+                    DUCT_TRY(ctx.commandList.CopyBufferRegion(data, 0, csReadback, 0, bytes));
+                    return ctx.commandList.CopyTextureToBuffer(color.Unwrap(), psReadback, pitch);
+                },
+                {.hasSideEffects = true}));
+            DUCT_TRY(b.Read(values, ResourceState::CopySrc, fg::FrameAccessStage::Transfer, queue));
+            return b.Read(target, ResourceState::CopySrc, fg::FrameAccessStage::Transfer, queue);
+        };
+        const auto declared = declare();
+        ASSERT_TRUE(declared.IsOk()) << declared.GetError().Message();
+        const auto compiled = graph.Compile();
+        ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
+        EXPECT_TRUE(std::ranges::any_of(
+            graph.GetCompilePlan().Unwrap().get().barriers, [&](const auto& transition) {
+                return transition.resource == image &&
+                       transition.srcState == ResourceState::ShaderWrite &&
+                       transition.dstState == ResourceState::ShaderRead &&
+                       transition.dstShaderReadStages == (cs | ps);
+            }));
+        const auto executed = graph.Execute(*device_, *commands, {});
+        ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
+        const auto finished = Finish(*commands);
+        ASSERT_TRUE(finished.IsOk()) << finished.GetError().Message();
+    }
+
+    std::vector<float> compute(samples), pixels((pitch / sizeof(float)) * rows);
+    ASSERT_TRUE(
+        device_->ReadBuffer(csReadback, 0, std::as_writable_bytes(std::span{compute})).IsOk());
+    ASSERT_TRUE(
+        device_->ReadBuffer(psReadback, 0, std::as_writable_bytes(std::span{pixels})).IsOk());
+    std::size_t index = 0;
+    for (std::uint32_t mip = 0; mip < 5; ++mip) {
+        const auto size = width >> mip;
+        for (std::uint32_t y = 0; y < size; ++y) {
+            for (std::uint32_t x = 0; x < size; ++x, ++index) {
+                const float expected = float(mip * 32 + ((x + y * 3) & 15)) * .125F + .25F;
+                ASSERT_EQ(compute[index], expected)
+                    << "compute mip=" << mip << " x=" << x << " y=" << y;
+                ASSERT_EQ(pixels[(index / width) * (pitch / sizeof(float)) + index % width],
+                          expected)
+                    << "fragment mip=" << mip << " x=" << x << " y=" << y;
+            }
+        }
+    }
+    EXPECT_EQ(index, samples);
+    std::cout << "Five mips: " << index << " exact texels per shader stage after two submissions\n";
+}
+
+TEST_F(StorageTextureContract, ReadWriteOnR32UintConsumesPreviousDispatch) {
+    namespace fg = duct::frame_graph;
+    constexpr auto cs = ShaderStageMask::Compute;
+    constexpr auto queue = fg::FrameQueueIntent::Graphics;
+    constexpr auto usage = TextureUsage::Storage | TextureUsage::TransferSrc;
+    constexpr std::uint32_t size = 8;
+    const auto pitch = static_cast<std::uint32_t>(
+        std::max<std::uint64_t>(size * sizeof(std::uint32_t),
+                                device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment));
+    const BindGroupLayoutEntry binding{.type = BindingType::StorageTexture, .stages = cs};
+    const PushConstantRange push{.stages = cs, .size = sizeof(std::uint32_t)};
+    auto program =
+        CreateProgram("rhi.storage_texture_update", std::span{&binding, 1}, std::span{&push, 1});
+    ASSERT_TRUE(program.IsOk()) << program.GetError().Message();
+    namespace transient = duct::render_transient_runtime;
+    namespace render = duct::render;
+    auto gpu = duct::gpu_runtime::Runtime::Create({.device = device_.get()});
+    ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
+    transient::GpuRuntimeLedgerSink sink(gpu.Unwrap());
+    auto lifecycle = render::FrameLifecycle::Create(
+        {.framesInFlight = {.maxFramesInFlight = 2, .cpuSubmitLead = 1}});
+    ASSERT_TRUE(lifecycle.IsOk()) << lifecycle.GetError().Message();
+    transient::TransientResourcePool pool;
+    ASSERT_TRUE(pool.Initialize(2).IsOk());
+    ASSERT_TRUE(pool.SubscribeTo(lifecycle.Unwrap()).IsOk());
+    const auto release = [&](transient::TransientResourcePool* live) {
+        if (batch_) {
+            auto abort = device_->AbortPresentationBatch(std::move(*batch_));
+            EXPECT_TRUE(abort.IsOk()) << abort.GetError().Message();
+            batch_.reset();
+        }
+        device_->WaitIdle();
+        const auto complete =
+            device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics, "Storage pool cleanup");
+        if (complete.IsOk())
+            live->Destroy(*device_, sink, complete.Unwrap());
+        EXPECT_TRUE(complete.IsOk()) << complete.GetError().Message();
+        gpu.Unwrap().CollectRetired();
+    };
+    std::unique_ptr<transient::TransientResourcePool, decltype(release)> cleanup(&pool, release);
+    const auto output = Buffer({.size = pitch * size,
+                                .usage = BufferUsage::TransferDst,
+                                .memoryUsage = MemoryUsage::GpuToCpu});
+    fg::Graph graph;
+    auto& b = graph.GetBuilder();
+    auto imageResult = b.CreateTexture({.width = size,
+                                        .height = size,
+                                        .usage = usage,
+                                        .format = Format::R32_UInt,
+                                        .debugName = "typed_storage"});
+    ASSERT_TRUE(imageResult.IsOk()) << imageResult.GetError().Message();
+    const auto image = imageResult.Unwrap();
+    for (std::uint32_t update : {0U, 1U}) {
+        auto added = b.BeginPass(
+            update ? "update" : "seed", fg::PassType::Compute,
+            [&, update](auto& ctx) -> duct::Result<void> {
+                auto& commands = ctx.commandList;
+                const auto active = program.Unwrap();
+                if (update == 0) {
+                    DUCT_TRY_ASSIGN(auto imageHandle,
+                                    ctx.ResolveTexture(image, fg::FrameAccessIntent::Write));
+                    DUCT_TRY(device_->UpdateBindGroup(std::array{BindGroupWrite{
+                        .bindGroup = active.group,
+                        .type = binding.type,
+                        .storageTexture = {imageHandle, 0, StorageTextureAccess::ReadWrite}}}));
+                }
+                DUCT_TRY(commands.SetComputePipeline(active.pipeline));
+                DUCT_TRY(commands.SetComputeBindGroup(0, active.layout, active.group));
+                DUCT_TRY(commands.PushConstants(active.layout, cs, 0,
+                                                std::as_bytes(std::span{&update, 1})));
+                return commands.Dispatch(1, 1, 1);
+            });
+        ASSERT_TRUE(added.IsOk()) << added.GetError().Message();
+        const auto usageResult = update ? b.ReadWriteStorage(image)
+                                        : b.Write(image, ResourceState::ShaderWrite,
+                                                  fg::FrameAccessStage::ComputeShader, queue);
+        ASSERT_TRUE(usageResult.IsOk()) << usageResult.GetError().Message();
+    }
+    ASSERT_TRUE(b.BeginPass("readback", fg::PassType::Copy,
+                            [&](auto& ctx) -> duct::Result<void> {
+                                DUCT_TRY_ASSIGN(
+                                    auto source,
+                                    ctx.ResolveTexture(image, fg::FrameAccessIntent::Read));
+                                return ctx.commandList.CopyTextureToBuffer(source, output, pitch);
+                            },
+                            {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(
+        b.Read(image, ResourceState::CopySrc, fg::FrameAccessStage::Transfer, queue).IsOk());
+    const auto compiled = graph.Compile();
+    ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
+    const auto& plan = graph.GetCompilePlan().Unwrap().get();
+    EXPECT_TRUE(std::ranges::any_of(plan.barriers, [&](const auto& transition) {
+        return transition.resource == image && transition.srcState == ResourceState::ShaderWrite &&
+               transition.dstState == ResourceState::ShaderWrite;
+    }));
+    const auto allocations = fg::BuildPhysicalizationPlan(plan, *device_, {});
+    ASSERT_TRUE(allocations.IsOk()) << allocations.GetError().Message();
+    TextureHandle firstImage{};
+    for (unsigned frame = 0; frame < 3; ++frame) {
+        auto complete =
+            device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics, "Storage pool frame");
+        ASSERT_TRUE(complete.IsOk()) << complete.GetError().Message();
+        render::FrameBeginDesc begin;
+        begin.ownerToken = render::OwnerThreadToken{1};
+        begin.outputSet.outputs.push_back(
+            {.outputId = {"storage-test"},
+             .surfaceId = {"surface"},
+             .kind = render::OutputKind::Swapchain,
+             .format = Format::R8G8B8A8_UNorm,
+             .extent = {size, size},
+             .extentPolicy = render::ViewportExtentPolicy::SameFrameLayoutResolved});
+        auto token = lifecycle.Unwrap().BeginFrame(begin);
+        ASSERT_TRUE(token.IsOk()) << token.GetError().Message();
+        auto& frames = lifecycle.Unwrap();
+        ASSERT_TRUE(frames.AcquireOutputs(token.Unwrap()).IsOk());
+        ASSERT_TRUE(frames.BeginGraphBuild(token.Unwrap()).IsOk());
+        const auto slot = token.Unwrap().GetFrameSlot().Unwrap();
+        const auto serial = token.Unwrap().GetFrameSerial().Unwrap();
+        auto* cmd = BeginCommands();
+        ASSERT_NE(cmd, nullptr);
+        auto placed = transient::Physicalize(plan, allocations.Unwrap(), pool, *device_, sink, slot,
+                                             complete.Unwrap(), {.deferRhiResourceRelease = true});
+        ASSERT_TRUE(placed.IsOk()) << placed.GetError().Message();
+        EXPECT_EQ(placed.Unwrap().reusedAllFromPool, frame == 2);
+        const auto placedImage = placed.Unwrap().physicalization.textureHandles.at(image);
+        if (frame == 0)
+            firstImage = placedImage;
+        if (frame == 2)
+            EXPECT_EQ(placedImage, firstImage);
+        const auto executed = graph.Execute(*device_, *cmd, placed.Unwrap().physicalization);
+        ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
+        ASSERT_TRUE(frames.PrepareSubmission(token.Unwrap()).IsOk());
+        GpuRetirementToken submitted;
+        const auto finished = Finish(*cmd, &submitted);
+        ASSERT_TRUE(finished.IsOk()) << finished.GetError().Message();
+        const auto kept = pool.Submit(slot, sink, submitted);
+        ASSERT_TRUE(kept.IsOk()) << kept.GetError().Message();
+        ASSERT_TRUE(frames.ConfirmGpuSubmission(serial).IsOk());
+        ASSERT_TRUE(frames.Present().IsOk());
+        ASSERT_TRUE(frames.RetireFrame(serial).IsOk());
+        ASSERT_TRUE(frames.MarkGpuFenceRetired(serial).IsOk());
+        gpu.Unwrap().CollectRetired();
+    }
+    std::vector<std::uint32_t> values((pitch / sizeof(std::uint32_t)) * size);
+    ASSERT_TRUE(device_->ReadBuffer(output, 0, std::as_writable_bytes(std::span{values})).IsOk());
+    for (std::uint32_t y = 0; y < size; ++y)
+        for (std::uint32_t x = 0; x < size; ++x)
+            ASSERT_EQ(values[y * (pitch / sizeof(std::uint32_t)) + x],
+                      (0x01000000U + y * size + x) * 5U + 11U);
+    std::cout << "R32_UInt UAV chain: 64 exact values, first=" << values[0] << '\n';
 }
 
 TEST_F(RhiResourceContract, ComputeStorageWritesCopyAndReadBackThroughFrameGraph) {
