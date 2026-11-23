@@ -1181,9 +1181,10 @@ frame/pass timestamp。一次进程中的多个 Application 顺序追加同一�
 
 ## In-frame HDR readback
 
-CommandList::CopyTextureToBuffer records a whole single-mip/layer 2D color copy into a GpuToCpu
-buffer with the backend's readback row-pitch alignment. Callers declare CopySrc/CopyDst access in
-the frame graph; D3D12 readback buffers start in COPY_DEST in both abstract and native tracking.
+CommandList::CopyTextureToBuffer records a whole single-mip/layer 2D color or D32_SFloat copy
+into a GpuToCpu buffer with the backend's readback row-pitch alignment. D32 readback copies the
+depth aspect as raw FP32 bytes; the source depth attachment must include TransferSrc. Callers
+declare CopySrc/CopyDst access in the frame graph; D3D12 readback buffers start in COPY_DEST in both abstract and native tracking.
 ReadCompletedBuffer requires an already retired writer token and performs no GPU/Present wait.
 Vulkan invalidates mapped allocator memory before reading non-coherent allocations; D3D12 maps
 the completed read range. The older blocking ReadBuffer contract is unchanged.

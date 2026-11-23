@@ -104,11 +104,11 @@ namespace {
                                  "BeginRendering: depth attachment format must be a depth format",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (!IsAllowedDepthTextureUsage(depthTextureInfo.usage)) {
+    if (!IsAllowedDepthTextureUsage(depthTextureInfo.format, depthTextureInfo.usage)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth texture usage must be DepthStencilAttachment, optionally "
-            "combined with Sampled",
+            "BeginRendering: depth texture requires DepthStencilAttachment; only Sampled and "
+            "D32_SFloat TransferSrc may be added",
             duct::ErrorSubsystem::Rendering);
     }
     if (depthTextureInfo.format != info.depthAttachment.format) {
@@ -993,8 +993,18 @@ auto Device::Impl::CommandList::CopyTextureToBuffer(TextureHandle src, BufferHan
     D3D12_TEXTURE_COPY_LOCATION to{};
     to.pResource = destination.get().resource.Get();
     to.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    to.PlacedFootprint.Footprint = {source.get().resource->GetDesc().Format,
-                                    source.get().info.width, source.get().info.height, 1, rowPitch};
+    auto nativeDesc = source.get().resource->GetDesc();
+    if (source.get().info.format == Format::D32_SFloat) {
+        // The placed resource reports its actual alignment. The footprint query takes a
+        // creation descriptor, which requires zero alignment with USE_TIGHT_ALIGNMENT.
+        nativeDesc.Alignment = 0;
+        owner_.device_->GetCopyableFootprints(&nativeDesc, 0, 1, 0, &to.PlacedFootprint, nullptr,
+                                              nullptr, nullptr);
+        to.PlacedFootprint.Footprint.RowPitch = rowPitch;
+    } else {
+        to.PlacedFootprint.Footprint = {nativeDesc.Format, source.get().info.width,
+                                        source.get().info.height, 1, rowPitch};
+    }
     commandList_.CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
     TrackTextureUse(src);
     TrackBufferUse(dst);

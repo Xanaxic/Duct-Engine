@@ -13,6 +13,8 @@ add_library(duct_render_pipeline_forward STATIC
     forward_gtao_pass.h
     forward_light_clusters.cpp
     forward_light_clusters.h
+    local_shadow_atlas.cpp
+    local_shadow_atlas.h
     forward_material_bindings.cpp
     forward_material_bindings.h
     forward_material_support.cpp
@@ -78,6 +80,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     forward_gtao_pass.h
     forward_light_clusters.cpp
     forward_light_clusters.h
+    local_shadow_atlas.cpp
+    local_shadow_atlas.h
     forward_material_bindings.cpp
     forward_material_bindings.h
     forward_material_support.cpp

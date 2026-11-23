@@ -749,7 +749,10 @@ auto CommandList::CopyTextureToBuffer(TextureHandle src, BufferHandle dst, std::
     VkBufferImageCopy region{};
     region.bufferRowLength =
         rowPitch / texelBytes * FormatBlockLayout(sourceInfo.format).blockWidth;
-    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    const VkImageAspectFlags aspect = sourceInfo.format == Format::D32_SFloat
+                                          ? VK_IMAGE_ASPECT_DEPTH_BIT
+                                          : VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource = {aspect, 0, 0, 1};
     region.imageExtent = {sourceInfo.width, sourceInfo.height, 1};
     vkCmdCopyImageToBuffer(commandBuffer_, source.get().GetVkImage(), *layout,
                            destination.get().GetVkBuffer(), 1, &region);

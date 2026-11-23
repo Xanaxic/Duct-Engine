@@ -1,0 +1,29 @@
+layout(location = 0) in vec3 aPosition;
+#if defined(CLIPPED_SHADOW_MASK)
+layout(location = 1) in vec2 aUV;
+layout(location = 2) in vec2 aUV1;
+layout(location = 3) in vec4 aColor;
+#endif
+layout(push_constant) uniform ShadowDepthPush {
+    mat4 model;
+    mat4 shadowMatrix;
+} pushData;
+layout(set = 0, binding = 0) uniform ClipPlane {
+    vec4 emitterPlane;
+};
+#if defined(CLIPPED_SHADOW_MASK)
+layout(location = 0) out vec2 vUV;
+layout(location = 1) out vec2 vUV1;
+layout(location = 2) out float vAlpha;
+#endif
+layout(location = 3) out float vPlaneDist;
+void main() {
+    vec4 worldPos = pushData.model * vec4(aPosition, 1.0);
+    gl_Position = pushData.shadowMatrix * worldPos;
+    vPlaneDist = dot(worldPos.xyz, emitterPlane.xyz) + emitterPlane.w;
+#if defined(CLIPPED_SHADOW_MASK)
+    vUV = aUV;
+    vUV1 = aUV1;
+    vAlpha = aColor.a;
+#endif
+}

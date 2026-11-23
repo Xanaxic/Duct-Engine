@@ -37,7 +37,8 @@ auto BuildLightClusterInput(std::span<const scene_renderer::RenderLocalLight> li
     if (!camera.hasActiveCamera || lights.empty())
         return Result<LightClusterInput>::Ok(std::move(result));
     const auto frustum = math::BuildFrustumFromViewProjection(camera.viewProjectionMatrix);
-    for (const auto& light : lights) {
+    for (std::size_t sourceIndex = 0; sourceIndex < lights.size(); ++sourceIndex) {
+        const auto& light = lights[sourceIndex];
         if (!light.enabled || light.intensity == 0 || light.color == math::float3{})
             continue;
         const auto packed = scene_renderer::PackLocalLight(light, light.position);
@@ -49,6 +50,7 @@ auto BuildLightClusterInput(std::span<const scene_renderer::RenderLocalLight> li
             }))
             continue;
         result.prefix.push_back(packed);
+        result.sourceLightIndices.push_back(sourceIndex);
     }
     if (result.prefix.empty())
         return Result<LightClusterInput>::Ok(std::move(result));

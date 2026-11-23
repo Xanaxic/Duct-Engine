@@ -21,6 +21,7 @@
 #include "reflection_probe_preview_pass.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -154,6 +155,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         std::vector<GtaoBindGroups> gtaoSlots;
         FrameUniforms frameUniforms{};
         LightClusterInput lightInput;
+        std::unique_ptr<LocalShadowMetadata> localShadowMetadata;
         std::vector<LightClusterSlot> lightSlots;
         LightClusterSlot* activeLights = nullptr;
         rhi::CombinedImageSamplerBinding irradianceEnergy{}, irradianceGeometry{}, irradianceData{};
@@ -169,6 +171,25 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         std::optional<rhi::GpuRetirementToken> lastSubmission;
         std::optional<render::OutputContent> content;
     };
+    struct LocalShadowWorldFrame {
+        LocalShadowPlan plan;
+        ViewState* casterView = nullptr;
+        rhi::BufferHandle planeBuffer{};
+        std::vector<rhi::BindGroupHandle> planes;
+    };
+    struct LocalShadowHistory {
+        std::vector<LocalShadowGrant> grants;
+        std::vector<RejectedLocalShadow> rejected;
+    };
+    [[nodiscard]] auto PlanFrameLocalShadows(std::span<const PreparedViewLighting> prepared)
+        -> Result<void>;
+    [[nodiscard]] auto AppendLocalShadowAtlas(frame_graph::Graph& graph, render::WorldId id,
+                                              const std::shared_ptr<LocalShadowWorldFrame>& world)
+        -> Result<void>;
+    [[nodiscard]] auto PrepareLocalShadowPlanes() -> Result<void>;
+    [[nodiscard]] auto RetireLocalShadowPlanes(rhi::GpuRetirementToken token) -> Result<void>;
+    void CommitLocalShadowHistory();
+
     [[nodiscard]] auto AssembleFrameGraph(FrameGraphContext& context, ViewState& view,
                                           const scene_renderer::RenderSceneFrame& frame)
         -> Result<void>;
@@ -200,6 +221,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     FrameTargetsConfig targetConfig_{};
     std::unordered_map<std::string, std::shared_ptr<ViewState>> views_;
     std::vector<ViewState*> activeViews_;
+    std::map<render::WorldId, std::shared_ptr<LocalShadowWorldFrame>> localShadowWorlds_;
+    std::map<render::WorldId, LocalShadowHistory> localShadowHistory_;
     postprocess::PostChain postChain_{};
     std::unique_ptr<render_residency::Manager> residency_;
     std::uint64_t residencyFrameIndex_ = 0;

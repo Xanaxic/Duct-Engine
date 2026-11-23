@@ -49,6 +49,7 @@
 #include "engine/rendering/overlays/world_line_overlay.h"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward/local_shadow_atlas.h"
 #include "engine/rendering/pipelines/forward/scene_view_normal.h"
 #include "engine/rendering/pipelines/forward_runtime_provider/forward_runtime_provider.h"
 #include "engine/rendering/postprocess/exposure_pass.h"
@@ -120,6 +121,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -2680,6 +2682,328 @@ class ForwardIndirectLighting : public ForwardMeshAttributes {
     }
     std::unique_ptr<duct::tests::rendering::ForwardGpuScene> scene_;
 };
+
+class ForwardLocalShadowDepth : public ForwardIndirectLighting {
+  protected:
+    static constexpr auto kAtlas = duct::render_pipeline_forward::kLocalShadowAtlasSize;
+    static constexpr std::uint32_t kTile = 128;
+    static constexpr std::uint32_t kPitch = kAtlas * 4;
+
+    auto BeginScene() -> duct::Result<void> {
+        DUCT_TRY(Prepare(255));
+        scene_->world.ForEachEntityWith<duct::scene::MeshRenderer>(
+            [](auto, auto& renderer) { renderer.visible = false; });
+        RegisterMaterial(scene_->resources, scene_->assets, kOpaque, "/shadow/opaque.mat",
+                         {1, 1, 1, 1}, MaterialAlphaMode::Opaque, true);
+        RegisterMaterial(scene_->resources, scene_->assets, kMask, "/shadow/mask.mat", {1, 1, 1, 1},
+                         MaterialAlphaMode::Mask, true);
+        return duct::Result<void>::Ok();
+    }
+
+    auto Quad(float z, const float3& direction, float extent, bool mask = false,
+              bool mirror = false, float3 offset = {}) -> duct::Result<duct::ecs::EntityHandle> {
+        using namespace duct;
+        const auto mesh = AssetId{0x8500, ++meshSerial_};
+        auto geometry = [&] {
+            auto quad = MakeQuadMesh(-extent, extent, -extent, extent);
+            if (!mask)
+                return quad;
+            const auto original = quad.GetVertices();
+            std::vector<StaticMeshVertex> vertices(original.begin(), original.end());
+            for (auto& v : vertices)
+                v.color.w = v.position.x < 0 ? 0.F : 1.F;
+            return MeshResource(std::move(vertices), {0, 1, 2, 0, 2, 3},
+                                std::vector<MeshResource::SubMesh>{{0, 6, 0}});
+        }();
+        RegisterMesh(scene_->resources, scene_->assets, mesh,
+                     ("/shadow/" + std::to_string(meshSerial_) + ".mesh").c_str(),
+                     std::move(geometry));
+        DUCT_TRY_ASSIGN(auto entity, scene_->scene.CreateEntity());
+        scene::Transform pose;
+        pose.rotation = math::TryFromToRotation({0, 0, 1}, direction).Unwrap();
+        pose.position = direction * z + offset;
+        if (mirror)
+            pose.scale.x = -1;
+        DUCT_TRY(scene_->scene.SetTransform(entity, pose));
+        DUCT_TRY_ASSIGN(auto renderer, scene_->world.AddComponent<scene::MeshRenderer>(entity));
+        renderer.get().meshRef.assetId = mesh;
+        renderer.get().materials = {{mask ? kMask : kOpaque}};
+        return Result<ecs::EntityHandle>::Ok(entity);
+    }
+
+    auto ReadAtlas(bool twoViews = false, bool abort = false, bool expected = true)
+        -> duct::Result<std::vector<float>> {
+        using namespace duct;
+        namespace fg = frame_graph;
+        auto& context = setup_->context;
+        auto& device = *context.device;
+        constexpr auto bytes = static_cast<std::uint64_t>(kPitch) * kAtlas;
+        DUCT_TRY_ASSIGN(auto staging,
+                        device.CreateBuffer({.size = expected ? bytes : 4,
+                                             .usage = rhi::BufferUsage::TransferDst,
+                                             .memoryUsage = rhi::MemoryUsage::GpuToCpu}));
+        auto operation = [&]() -> Result<std::vector<float>> {
+            DUCT_TRY_ASSIGN(auto camera, MakeExternalCameraView());
+            std::vector<render_runtime::ViewRequest> views{
+                {.outputId = {"forward_transparency.viewport"},
+                 .camera = render_runtime::ViewExternalCamera{camera},
+                 .extent = {96, 96}}};
+            if (twoViews) {
+                auto second = views.front();
+                second.outputId.value = "local_shadow.second";
+                views.push_back(second);
+            }
+            auto append = [&](fg::Graph& graph) -> Result<void> {
+                auto& builder = graph.GetBuilder();
+                const auto& passes = builder.GetDeclarations();
+                const auto count = std::ranges::count_if(passes, [](const auto& pass) {
+                    return pass.name.starts_with("local_shadow_atlas/");
+                });
+                EXPECT_EQ(count, expected ? 1 : 0);
+                const auto& resources = builder.GetResourceDeclarations();
+                const auto texture = std::ranges::find(resources, "local_shadow_atlas",
+                                                       &fg::Builder::ResourceDeclaration::name);
+                if (!expected) {
+                    EXPECT_EQ(texture, resources.end());
+                    return Result<void>::Ok();
+                }
+                if (texture == resources.end())
+                    return Result<void>::Err(ErrorCode::InvalidState, "Missing local shadow atlas",
+                                             ErrorSubsystem::Rendering);
+                EXPECT_EQ(texture->desc.width, kAtlas);
+                EXPECT_EQ(texture->desc.height, kAtlas);
+                EXPECT_EQ(texture->desc.mipLevels, 1U);
+                EXPECT_EQ(texture->desc.format, rhi::Format::D32_SFloat);
+                const auto source = texture->handle;
+                const auto destination = builder.ImportBuffer(
+                    "Raw D32 atlas readback", staging,
+                    {.sizeBytes = bytes,
+                     .usage = rhi::BufferUsage::TransferDst,
+                     .memoryUsage = rhi::MemoryUsage::GpuToCpu,
+                     .initialState = rhi::ResourceState::CopyDst,
+                     .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                     .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
+                DUCT_TRY(builder.BeginPass(
+                    "Copy raw D32 atlas", fg::PassType::Copy,
+                    [source, destination, abort](fg::ExecuteContext& ctx) -> Result<void> {
+                        DUCT_TRY_ASSIGN(auto from,
+                                        ctx.ResolveTexture(source, fg::FrameAccessIntent::Read));
+                        DUCT_TRY_ASSIGN(
+                            auto to, ctx.ResolveBuffer(destination, fg::FrameAccessIntent::Write));
+                        if (abort)
+                            return Result<void>::Err(ErrorCode::OperationCancelled,
+                                                     "Discard recorded local shadow atlas frame",
+                                                     ErrorSubsystem::Rendering);
+                        return ctx.commandList.CopyTextureToBuffer(from, to, kPitch);
+                    },
+                    {.hasSideEffects = true}));
+                DUCT_TRY(builder.Read(source, rhi::ResourceState::CopySrc,
+                                      fg::FrameAccessStage::Transfer,
+                                      fg::FrameQueueIntent::Graphics));
+                return builder.Write(destination, rhi::ResourceState::CopyDst,
+                                     fg::FrameAccessStage::Transfer,
+                                     fg::FrameQueueIntent::Graphics);
+            };
+            DUCT_TRY(RenderAndReadViewport(*context.platform, device,
+                                           context.primaryPresentationTarget, *scene_->runtime,
+                                           *scene_->lifecycle, camera, {}, std::move(views),
+                                           nullptr, {}, nullptr, {}, append)
+                         .Map([](auto) {}));
+            std::vector<float> depth;
+            if (expected) {
+                depth.resize(static_cast<std::size_t>(kAtlas) * kAtlas);
+                DUCT_TRY(device.ReadBuffer(staging, 0, std::as_writable_bytes(std::span{depth})));
+            }
+            return Result<std::vector<float>>::Ok(std::move(depth));
+        }();
+        device.DestroyBuffer(staging);
+        return operation;
+    }
+
+    static auto Pixel(std::span<const float> pixels, unsigned face, unsigned x = 64,
+                      unsigned y = 64) -> float {
+        const auto tx = kTile * ((face & 1) + ((face & 4) >> 1));
+        const auto ty = kTile * ((face & 2) >> 1);
+        return pixels[(ty + y) * kAtlas + tx + x];
+    }
+    static void RecordDepth(std::string_view name, std::span<const float> pixels, unsigned count) {
+        const auto directory = duct::tests::rendering::detail::CurrentGpuGateEvidenceRoot();
+        ASSERT_TRUE(directory.IsOk()) << FormatError(directory.GetError());
+        if (!directory.Unwrap())
+            return;
+        const auto path = *directory.Unwrap() / (std::string(name) + ".f32");
+        std::ofstream output(path, std::ios::binary);
+        for (unsigned tile = 0; tile < count; ++tile) {
+            const auto tx = kTile * ((tile & 1) + ((tile & 4) >> 1));
+            const auto ty = kTile * ((tile & 2) >> 1);
+            for (unsigned y = 0; y < kTile; ++y)
+                output.write(reinterpret_cast<const char*>(pixels.data() + (ty + y) * kAtlas + tx),
+                             kTile * sizeof(float));
+        }
+        EXPECT_TRUE(output.good()) << path;
+    }
+
+    static auto ExpectedDepth(float z, float farDepth) -> float {
+        const float nearDepth =
+            (std::min)(.01F * farDepth, std::clamp(farDepth / 2048.F, .00025F, .02F));
+        return farDepth * (z - nearDepth) / (z * (farDepth - nearDepth));
+    }
+
+  private:
+    static constexpr AssetId kOpaque{0x8501, 0};
+    static constexpr AssetId kMask{0x8502, 0};
+    std::uint64_t meshSerial_ = 0;
+};
+
+TEST_F(ForwardLocalShadowDepth, PointAndSpotProduceRawDepthWithOneWorldPass) {
+    using namespace duct;
+    const auto prepared = BeginScene();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    const auto lamp = scene_->scene.CreateEntity().Unwrap();
+    auto& point = scene_->world
+                      .AddComponent<scene::PointLight>(
+                          lamp, scene::PointLight{.intensity = 1, .range = 4, .castsShadow = true})
+                      .Unwrap()
+                      .get();
+    for (std::size_t i = 0; i < render_assets::kCubeForward.size(); ++i) {
+        const float distance = .7F + static_cast<float>(i) * .12F;
+        auto surface = Quad(distance, render_assets::kCubeForward[i], i == 5 ? distance : .25F,
+                            false, false, render_assets::kCubeUp[i] * .1F);
+        ASSERT_TRUE(surface.IsOk()) << FormatError(surface.GetError());
+    }
+    {
+        auto image = ReadAtlas(true);
+        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+        const auto& pixels = image.Unwrap();
+        for (unsigned face = 0; face < 6; ++face) {
+            const float distance = .7F + static_cast<float>(face) * .12F;
+            EXPECT_NEAR(Pixel(pixels, face), ExpectedDepth(distance, 4), 2e-6F);
+        }
+        EXPECT_LT(Pixel(pixels, 0, 64, 40), 1.F);
+        EXPECT_EQ(Pixel(pixels, 0, 64, 88), 1.F);
+        const float edgeDepth = ExpectedDepth(1.30F, 4);
+        EXPECT_EQ(Pixel(pixels, 5, 9), 1.F);
+        EXPECT_NEAR(Pixel(pixels, 5, 10), edgeDepth, 2e-6F);
+        EXPECT_NEAR(Pixel(pixels, 5, 117), edgeDepth, 2e-6F);
+        EXPECT_EQ(Pixel(pixels, 5, 118), 1.F);
+        RecordDepth("point", pixels, 7);
+        // -Z is the farthest plane; adjoining tiles cannot write into this unallocated tile.
+        EXPECT_EQ(Pixel(pixels, 6), 1.F);
+        std::printf("[Local shadow D32] point=%g,%g,%g,%g,%g,%g clear=%g\n", Pixel(pixels, 0),
+                    Pixel(pixels, 1), Pixel(pixels, 2), Pixel(pixels, 3), Pixel(pixels, 4),
+                    Pixel(pixels, 5), Pixel(pixels, 6));
+    }
+    point.enabled = false;
+    auto& spot = scene_->world
+                     .AddComponent<scene::SpotLight>(
+                         lamp, scene::SpotLight{.intensity = 1, .range = 4, .castsShadow = true})
+                     .Unwrap()
+                     .get();
+    for (float degrees : {30.F, 89.99F, 90.F}) {
+        spot.outerHalfAngle = degrees * math::kPi / 180.F;
+        auto image = ReadAtlas();
+        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+        const auto& pixels = image.Unwrap();
+        if (degrees == 30) {
+            EXPECT_NEAR(Pixel(pixels, 0), ExpectedDepth(1.18F, 4), 2e-6F);
+            EXPECT_EQ(Pixel(pixels, 1), 1.F);
+        } else {
+            for (unsigned face = 0; face < 5; ++face)
+                EXPECT_NEAR(Pixel(pixels, face),
+                            ExpectedDepth(.7F + .12F * static_cast<float>(face), 4), 2e-6F);
+            EXPECT_EQ(Pixel(pixels, 5), 1.F);
+        }
+        RecordDepth(degrees == 30 ? "spot_30" : (degrees == 90 ? "spot_90" : "spot_8999"), pixels,
+                    degrees == 30 ? 2 : 6);
+        std::printf("[Local shadow D32] spot %g degrees center=%g\n", degrees,
+                    Pixel(pixels, degrees == 30 ? 0 : 4));
+    }
+    spot.castsShadow = false;
+    auto absent = ReadAtlas(false, false, false);
+    EXPECT_TRUE(absent.IsOk()) << FormatError(absent.GetError());
+}
+
+TEST_F(ForwardLocalShadowDepth, RectangleClipsAtEmitterAndRetainsMirroredAlphaMaskAfterAbort) {
+    using namespace duct;
+    const auto prepared = BeginScene();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    const auto lamp = scene_->scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        scene_->world
+            .AddComponent<scene::RectangleLight>(
+                lamp,
+                scene::RectangleLight{.width = 1, .height = 1, .range = 4, .castsShadow = true})
+            .IsOk());
+    const float farDepth = 4 + std::hypot(.5F, .5F);
+    ASSERT_TRUE(Quad(-.3F, {0, 0, 1}, .2F).IsOk());
+    ASSERT_TRUE(Quad(0.F, {0, 0, 1}, .2F).IsOk());
+    {
+        auto cleared = ReadAtlas();
+        ASSERT_TRUE(cleared.IsOk()) << FormatError(cleared.GetError());
+        EXPECT_TRUE(
+            std::ranges::all_of(cleared.Unwrap(), [](float depth) { return depth == 1.F; }));
+    }
+    ASSERT_TRUE(Quad(1.0F, {1, 0, 0}, .7F).IsOk());
+    ASSERT_TRUE(Quad(1.2F, {0, 0, 1}, .6F, true, true).IsOk());
+    auto aborted = ReadAtlas(false, true);
+    ASSERT_TRUE(aborted.IsErr());
+    EXPECT_EQ(aborted.GetError().Code(), ErrorCode::OperationCancelled);
+    auto image = ReadAtlas();
+    ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+    const auto& pixels = image.Unwrap();
+    const std::array sides{Pixel(pixels, 0, 48), Pixel(pixels, 0, 80)};
+    EXPECT_EQ(sides[0], 1.F);
+    EXPECT_NEAR(sides[1], ExpectedDepth(1, farDepth), 2e-6F);
+    EXPECT_EQ(Pixel(pixels, 4, 48), 1.F);
+    EXPECT_NEAR(Pixel(pixels, 4, 80), ExpectedDepth(1.2F, farDepth), 2e-6F);
+    RecordDepth("rectangle", pixels, 6);
+    std::printf("[Local shadow D32] rectangle side=%g,%g masked/mirror=%g,%g\n", sides[0], sides[1],
+                Pixel(pixels, 4, 48), Pixel(pixels, 4, 80));
+    const auto stopped = scene_->Shutdown();
+    ASSERT_TRUE(stopped.IsOk()) << FormatError(stopped.GetError());
+    auto& gpu = *setup_->context.gpuRuntime;
+    gpu.CollectRetired();
+    const auto live = gpu.CaptureLeakReport();
+    const auto local = [](const auto& entry) {
+        return entry.debugName.starts_with("local_shadow");
+    };
+    EXPECT_TRUE(std::ranges::none_of(live.poolAllocations, local));
+    EXPECT_TRUE(std::ranges::none_of(live.descriptorAllocations, local));
+    EXPECT_EQ(std::ranges::count(live.transientSuballocations, "forward_transient",
+                                 &gpu_runtime::LiveRecord::debugName),
+              0);
+}
+
+TEST_F(ForwardLocalShadowDepth, RejectedLightSetWarnsOnceAcrossSubmittedFrames) {
+    using namespace duct;
+    const auto logged = log::Init({.enableFileSink = false});
+    ASSERT_TRUE(logged.IsOk());
+    LogScope logScope{.active = true};
+    const auto prepared = BeginScene();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    for (std::uint32_t i = 0; i < 65; ++i) {
+        const auto entity = scene_->scene.CreateEntity().Unwrap();
+        ASSERT_TRUE(
+            scene_->world
+                .AddComponent<scene::SpotLight>(
+                    entity, scene::SpotLight{.intensity = 1, .range = 4, .castsShadow = true})
+                .IsOk());
+    }
+    for (int i = 0; i < 2; ++i) {
+        auto rendered = ReadAtlas();
+        ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
+    }
+    const auto logs = log::SnapshotRecentEntries();
+    EXPECT_EQ(std::ranges::count_if(logs.entries,
+                                    [](const auto& item) {
+                                        return item.entry.level == log::Level::Warn &&
+                                               item.entry.message.find("rejected local shadows:") !=
+                                                   std::string::npos &&
+                                               item.entry.message.find("(light budget)") !=
+                                                   std::string::npos;
+                                    }),
+              1);
+}
 
 class ForwardDepthNormal : public ForwardIndirectLighting {
   protected:

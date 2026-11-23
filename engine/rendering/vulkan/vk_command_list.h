@@ -97,11 +97,11 @@ FindLatestPendingTextureLayout(std::span<const std::pair<TextureHandle, VkImageL
                                  "BeginRendering: depth attachment format must be a depth format",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (!IsAllowedDepthTextureUsage(depthTextureInfo.usage)) {
+    if (!IsAllowedDepthTextureUsage(depthTextureInfo.format, depthTextureInfo.usage)) {
         return Result<void>::Err(
             ErrorCode::InvalidData,
-            "BeginRendering: depth texture usage must be DepthStencilAttachment, optionally "
-            "combined with Sampled",
+            "BeginRendering: depth texture requires DepthStencilAttachment; only Sampled and "
+            "D32_SFloat TransferSrc may be added",
             duct::ErrorSubsystem::Rendering);
     }
     // depthTextureInfo.format must equal depthAttachment.format.

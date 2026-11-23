@@ -485,17 +485,14 @@ auto GeometryPass::GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
 }
 
 auto GeometryPass::EnsureShadows(rhi::BindGroupLayoutHandle shadowLayout) -> Result<void> {
-    if (shadowDepthLayout_.IsValid())
+    if (shadowedLayout_.IsValid())
         return Result<void>::Ok();
+    DUCT_TRY(EnsureShadowDepth());
     shadowBindGroupLayout_ = shadowLayout;
     DUCT_TRY_ASSIGN(shadowedVertexShader_,
                     LoadShaderModule(*device_, shadowedVertexPackage_, "scene_shadowed_vert"));
     DUCT_TRY_ASSIGN(shadowedFragmentShader_,
                     LoadShaderModule(*device_, shadowedFragmentPackage_, "scene_shadowed_frag"));
-    DUCT_TRY_ASSIGN(shadowDepthVertexShader_,
-                    LoadShaderModule(*device_, shadowDepthVertexPackage_, "shadow_depth_vert"));
-    DUCT_TRY_ASSIGN(shadowDepthMaskShader_,
-                    LoadShaderModule(*device_, shadowDepthMaskPackage_, "shadow_depth_mask"));
     const std::array layouts{baseLayouts_[0], baseLayouts_[1], baseLayouts_[2], shadowLayout};
     const rhi::PushConstantRange model{
         .stages = rhi::ShaderStageMask::Vertex, .offset = 0, .size = 64};
@@ -505,6 +502,16 @@ auto GeometryPass::EnsureShadows(rhi::BindGroupLayoutHandle shadowLayout) -> Res
                          .pushConstantRanges = std::span{&model, 1},
                          .debugName = lightmapped_ ? "lightmapped_scene_shadowed_layout"
                                                    : "scene_shadowed_layout"}));
+    return Result<void>::Ok();
+}
+
+auto GeometryPass::EnsureShadowDepth() -> Result<void> {
+    if (shadowDepthLayout_.IsValid())
+        return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(shadowDepthVertexShader_,
+                    LoadShaderModule(*device_, shadowDepthVertexPackage_, "shadow_depth_vert"));
+    DUCT_TRY_ASSIGN(shadowDepthMaskShader_,
+                    LoadShaderModule(*device_, shadowDepthMaskPackage_, "shadow_depth_mask"));
     const rhi::PushConstantRange depth{
         .stages = rhi::ShaderStageMask::Vertex, .offset = 0, .size = 128};
     DUCT_TRY_ASSIGN(shadowDepthLayout_, device_->CreatePipelineLayout(
@@ -514,24 +521,68 @@ auto GeometryPass::EnsureShadows(rhi::BindGroupLayoutHandle shadowLayout) -> Res
     return Result<void>::Ok();
 }
 
+auto GeometryPass::EnsureClippedShadowDepth() -> Result<void> {
+    if (clippedShadowLayout_.IsValid())
+        return Result<void>::Ok();
+    const auto load = [&](const char* variant, shader::Stage stage) -> Result<rhi::ShaderHandle> {
+        DUCT_TRY_ASSIGN(auto package, shaderLibrary_->FindVariantStage(
+                                          {.shader = {"scene_renderer.shadow_depth_clipped"},
+                                           .variant = variant,
+                                           .entryPoint = {"main"}},
+                                          stage, device_->GetBackend()));
+        return LoadShaderModule(*device_, package, variant);
+    };
+    constexpr std::array variants{"opaque", "masked"};
+    for (std::size_t i = 0; i < variants.size(); ++i) {
+        if (!clippedShadowVertices_[i].IsValid()) {
+            DUCT_TRY_ASSIGN(clippedShadowVertices_[i], load(variants[i], shader::Stage::Vertex));
+        }
+        if (!clippedShadowFragments_[i].IsValid()) {
+            DUCT_TRY_ASSIGN(clippedShadowFragments_[i], load(variants[i], shader::Stage::Fragment));
+        }
+    }
+    const rhi::BindGroupLayoutEntry binding{.binding = 0,
+                                            .type = rhi::BindingType::UniformBuffer,
+                                            .stages = rhi::ShaderStageMask::Vertex};
+    if (!clipPlaneLayout_.IsValid()) {
+        DUCT_TRY_ASSIGN(clipPlaneLayout_,
+                        device_->CreateBindGroupLayout({.bindings = std::span{&binding, 1},
+                                                        .debugName = "local_shadow_clip_plane"}));
+    }
+    const std::array layouts{clipPlaneLayout_, baseLayouts_[1]};
+    const rhi::PushConstantRange push{
+        .stages = rhi::ShaderStageMask::Vertex, .offset = 0, .size = 128};
+    DUCT_TRY_ASSIGN(clippedShadowLayout_,
+                    device_->CreatePipelineLayout({.bindGroupLayouts = layouts,
+                                                   .pushConstantRanges = std::span{&push, 1},
+                                                   .debugName = "shadow_depth_clipped_layout"}));
+    return Result<void>::Ok();
+}
+
 auto GeometryPass::GetOrCreateShadowPipeline(bool masked, bool doubleSided,
-                                             const math::float4x4& model)
+                                             const math::float4x4& model, bool clipped)
     -> Result<rhi::PipelineHandle> {
     const bool reflected = IsReflectedTransform(model);
     const std::size_t index = (masked ? 4U : 0U) | (doubleSided ? 2U : 0U) | (reflected ? 1U : 0U);
-    if (shadowDepthPipelines_[index].IsValid())
-        return Result<rhi::PipelineHandle>::Ok(shadowDepthPipelines_[index]);
+    auto& pipelines = clipped ? clippedShadowPipelines_ : shadowDepthPipelines_;
+    if (pipelines[index].IsValid())
+        return Result<rhi::PipelineHandle>::Ok(pipelines[index]);
     std::array attributes{kStaticVertexAttributes[0], kStaticVertexAttributes[2],
                           kStaticVertexAttributes[4], kStaticVertexAttributes[5]};
     for (std::uint32_t i = 0; i < attributes.size(); ++i)
         attributes[i].location = i;
     const rhi::VertexBufferLayoutDesc vertices{
-        .binding = 0, .stride = sizeof(resource::StaticMeshVertex), .attributes = attributes};
+        .binding = 0,
+        .stride = sizeof(resource::StaticMeshVertex),
+        .attributes = std::span{attributes}.first(clipped && !masked ? 1 : attributes.size())};
     rhi::GraphicsPipelineDesc desc;
-    desc.vertexShader = shadowDepthVertexShader_;
-    if (masked)
+    const std::size_t variant = masked ? 1 : 0;
+    desc.vertexShader = clipped ? clippedShadowVertices_[variant] : shadowDepthVertexShader_;
+    if (clipped)
+        desc.fragmentShader = clippedShadowFragments_[variant];
+    else if (masked)
         desc.fragmentShader = shadowDepthMaskShader_;
-    desc.pipelineLayout = shadowDepthLayout_;
+    desc.pipelineLayout = clipped ? clippedShadowLayout_ : shadowDepthLayout_;
     desc.vertexBuffers = std::span{&vertices, 1};
     desc.depthStencil.depthAttachmentFormat = rhi::Format::D32_SFloat;
     desc.depthStencil.depthTestEnable = true;
@@ -539,16 +590,36 @@ auto GeometryPass::GetOrCreateShadowPipeline(bool masked, bool doubleSided,
     desc.depthStencil.depthCompareOp = rhi::CompareOp::Less;
     desc.cullMode = doubleSided ? rhi::CullMode::None : rhi::CullMode::Back;
     desc.frontFace = reflected ? rhi::FrontFace::Clockwise : rhi::FrontFace::CounterClockwise;
-    desc.debugName = masked ? "shadow_depth_mask" : "shadow_depth_opaque";
-    DUCT_TRY_ASSIGN(shadowDepthPipelines_[index], device_->CreateGraphicsPipeline(desc));
-    return Result<rhi::PipelineHandle>::Ok(shadowDepthPipelines_[index]);
+    desc.debugName =
+        clipped ? "shadow_depth_clipped" : (masked ? "shadow_depth_mask" : "shadow_depth_opaque");
+    DUCT_TRY_ASSIGN(pipelines[index], device_->CreateGraphicsPipeline(desc));
+    return Result<rhi::PipelineHandle>::Ok(pipelines[index]);
 }
 
 void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBounds,
-                       const std::array<CascadeData, kShadowCascadeCount>& cascades) {
+                       std::span<const CascadeData> cascades, const LocalShadowPlan* local) {
     draws.visibleShadowCasterIndices.clear();
     for (auto& visible : draws.cascadeCasters) {
         visible.clear();
+    }
+    draws.localShadowFaceCasters.clear();
+    draws.clippedShadowCasters.clear();
+    std::vector<math::Frustum> localFrustums;
+    std::vector<const math::float4*> clipPlanes;
+    if (local) {
+        draws.localShadowFaceCasters.resize(local->faces.size());
+        localFrustums.reserve(local->faces.size());
+        clipPlanes.reserve(local->faces.size());
+        for (const auto& grant : local->grants) {
+            const auto* plane = grant.key.kind == scene_renderer::LocalLightKind::Rectangle
+                                    ? &grant.emitterPlane
+                                    : nullptr;
+            for (std::uint32_t i = 0; i < grant.faceCount; ++i) {
+                localFrustums.push_back(math::BuildFrustumFromViewProjection(
+                    local->faces[grant.firstFace + i].logicalWorldToClip));
+                clipPlanes.push_back(plane);
+            }
+        }
     }
     for (std::size_t caster = 0; caster < worldBounds.size(); ++caster) {
         const auto preparedIndex = draws.visibleShadowCasterIndices.size();
@@ -563,8 +634,18 @@ void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBo
             draws.cascadeCasters[cascade].push_back(preparedIndex);
             visible = true;
         }
+        bool clipped = false;
+        for (std::size_t face = 0; face < localFrustums.size(); ++face) {
+            if (!LocalShadowCasterIntersects(localFrustums[face], worldBounds[caster],
+                                             clipPlanes[face]))
+                continue;
+            draws.localShadowFaceCasters[face].push_back(preparedIndex);
+            clipped |= clipPlanes[face] != nullptr;
+            visible = true;
+        }
         if (visible) {
             draws.visibleShadowCasterIndices.push_back(caster);
+            draws.clippedShadowCasters.push_back(clipped);
         }
     }
 }
@@ -572,14 +653,24 @@ void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBo
 auto GeometryPass::RecordShadow(rhi::CommandList& commandList, const GeometryDraws& draws,
                                 const math::float4x4& shadowMatrix, std::size_t cascade)
     -> Result<void> {
-    const std::array<math::float4x4, 2> push{math::float4x4::Identity(), shadowMatrix};
-    auto constants = push;
-    for (const auto index : draws.cascadeCasters[cascade]) {
+    return RecordShadowFace(commandList, draws, shadowMatrix, draws.cascadeCasters[cascade]);
+}
+
+auto GeometryPass::RecordShadowFace(rhi::CommandList& commandList, const GeometryDraws& draws,
+                                    const math::float4x4& shadowMatrix,
+                                    std::span<const std::size_t> casters,
+                                    rhi::BindGroupHandle clipPlane) -> Result<void> {
+    std::array<math::float4x4, 2> constants{math::float4x4::Identity(), shadowMatrix};
+    const auto layout = clipPlane.IsValid() ? clippedShadowLayout_ : shadowDepthLayout_;
+    for (const auto index : casters) {
         const auto& draw = draws.shadowCasters[index];
         constants[0] = draw.model;
-        DUCT_TRY(commandList.SetPipeline(draw.pipeline));
-        DUCT_TRY(commandList.SetBindGroup(1, shadowDepthLayout_, draw.materialBindGroup));
-        DUCT_TRY(commandList.PushConstants(shadowDepthLayout_, rhi::ShaderStageMask::Vertex, 0,
+        DUCT_TRY(commandList.SetPipeline(clipPlane.IsValid() ? draw.clippedShadowPipeline
+                                                             : draw.pipeline));
+        if (clipPlane.IsValid())
+            DUCT_TRY(commandList.SetBindGroup(0, layout, clipPlane));
+        DUCT_TRY(commandList.SetBindGroup(1, layout, draw.materialBindGroup));
+        DUCT_TRY(commandList.PushConstants(layout, rhi::ShaderStageMask::Vertex, 0,
                                            std::as_bytes(std::span{constants})));
         DUCT_TRY(commandList.SetVertexBuffer(draw.vertexBuffer));
         DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
@@ -660,6 +751,14 @@ void GeometryPass::Destroy() noexcept {
         device_->DestroyGraphicsPipeline(pipeline);
     for (auto& pipeline : shadowDepthPipelines_)
         device_->DestroyGraphicsPipeline(pipeline);
+    for (auto pipeline : clippedShadowPipelines_)
+        device_->DestroyGraphicsPipeline(pipeline);
+    device_->DestroyPipelineLayout(clippedShadowLayout_);
+    device_->DestroyBindGroupLayout(clipPlaneLayout_);
+    for (auto fragment : clippedShadowFragments_)
+        device_->DestroyShaderModule(fragment);
+    for (auto vertex : clippedShadowVertices_)
+        device_->DestroyShaderModule(vertex);
     device_->DestroyPipelineLayout(shadowedLayout_);
     device_->DestroyPipelineLayout(shadowDepthLayout_);
     device_->DestroyShaderModule(shadowedVertexShader_);
@@ -711,7 +810,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
     transparentItems.reserve(items.size());
 
     auto appendItem = [&](const scene_renderer::RenderItem& item,
-                          std::vector<DrawCommand>& outCommands) -> Result<void> {
+                          std::vector<DrawCommand>& outCommands,
+                          bool clipped = false) -> Result<void> {
         if (item.kind != scene_renderer::RenderItemKind::StaticMesh) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "Forward geometry pass only supports static mesh RenderItems",
@@ -775,6 +875,13 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                                 item.queue == scene_renderer::RenderQueue::AlphaTest,
                                 material->doubleSided, item.worldFromLocal, shadowed));
         }
+        rhi::PipelineHandle clippedShadowPipeline;
+        if (clipped) {
+            DUCT_TRY_ASSIGN(
+                clippedShadowPipeline,
+                GetOrCreateShadowPipeline(material->alphaMode == resource::MaterialAlphaMode::Mask,
+                                          material->doubleSided, item.worldFromLocal, true));
+        }
         outCommands.push_back(DrawCommand{
             .vertexBuffer = meshGpu.vertexBuffer,
             .indexBuffer = meshGpu.indexBuffer,
@@ -786,6 +893,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .materialBindGroup = material->bindGroup,
             .pipeline = pipeline,
             .depthNormalPipeline = depthNormalPipeline,
+            .clippedShadowPipeline = clippedShadowPipeline,
             .reflectionProbeMask =
                 reflectionProbes && reflectionProbes->count > 0 && !caster
                     ? scene_renderer::ReflectionProbeDrawMask(
@@ -842,9 +950,11 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         }
     }
 
-    for (const auto index : draws.visibleShadowCasterIndices) {
+    for (std::size_t i = 0; i < draws.visibleShadowCasterIndices.size(); ++i) {
+        const auto index = draws.visibleShadowCasterIndices[i];
         DUCT_ASSERT(index < shadowCasters.size(), "Shadow visibility must match extraction");
-        DUCT_TRY(appendItem(shadowCasters[index], draws.shadowCasters));
+        DUCT_TRY(
+            appendItem(shadowCasters[index], draws.shadowCasters, draws.clippedShadowCasters[i]));
     }
 
     if (!transparentItems.empty()) {

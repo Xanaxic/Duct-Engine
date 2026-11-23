@@ -5,6 +5,7 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
 #include "engine/rendering/pipelines/forward/forward_runtime_controls.h"
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
+#include "engine/rendering/pipelines/forward/local_shadow_atlas.h"
 #include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "tests/shared/irradiance_volume_fixture.h"
@@ -44,7 +45,9 @@
 #include "tests/shared/rendering/preview_sample_scene.h"
 #include "tests/shared/temp_dir.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <gtest/gtest.h>
 
@@ -2231,3 +2234,182 @@ TEST(ForwardReflectionProbePreview, PreparationAcrossProbeAndViewCounts) {
         }
     }
 }
+
+namespace {
+namespace shadows = duct::render_pipeline_forward;
+using duct::scene_renderer::LocalLightKind;
+using duct::scene_renderer::RenderLocalLight;
+
+auto ShadowView(std::uint32_t pixels) -> shadows::LocalShadowView {
+    auto camera = duct::scene_renderer::RenderViewData{};
+    camera.hasActiveCamera = true;
+    camera.cameraPosition = {0, 0, 4};
+    camera.viewMatrix = duct::math::float4x4::TryLookAt({0, 0, 4}, {0, 0, 0}, {0, 1, 0}).Unwrap();
+    camera.projectionMatrix = duct::math::float4x4::Ortho(-2, 2, -2, 2, 0.01F, 20);
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    return {camera, {pixels, pixels}};
+}
+
+auto ShadowLight(std::uint64_t id, LocalLightKind kind, float degrees = 30.F) -> RenderLocalLight {
+    return {.id = {0, id},
+            .axis = {0, 0, 1},
+            .color = {1, 1, 1},
+            .intensity = 1,
+            .range = 5,
+            .cosOuter = std::cos(degrees * duct::math::kPi / 180.F),
+            .kind = kind,
+            .enabled = true,
+            .width = 2,
+            .height = 1,
+            .castsShadow = true};
+}
+
+TEST(ForwardLocalShadowAtlas, BudgetRecoversWholeAtomicGroupsAndUsesMortonOrder) {
+    const std::array views{ShadowView(4096)};
+    std::vector<RenderLocalLight> lights;
+    for (std::uint64_t id = 22; id != 0; --id)
+        lights.push_back(ShadowLight(id, LocalLightKind::Point));
+    auto planResult = shadows::PlanLocalShadows(lights, views);
+    ASSERT_TRUE(planResult.IsOk()) << planResult.GetError().Message();
+    const auto& plan = planResult.Unwrap();
+    EXPECT_EQ(plan.stats.requested, 22U);
+    // Six tiles per light: each tier grants two lights, leaving four tiles to split or reject.
+    EXPECT_EQ(plan.stats.granted, 8U);
+    EXPECT_EQ(plan.stats.allocatedFaces, 48U);
+    EXPECT_EQ(plan.stats.downgraded, 6U);
+    ASSERT_EQ(plan.rejected.size(), 14U);
+    EXPECT_EQ(plan.rejected[0].key.id.lo, 9U);
+    EXPECT_EQ(plan.rejected[0].reason, shadows::LocalShadowRejection::AtlasFull);
+    EXPECT_EQ(plan.faces[0].tile, (std::array{0U, 0U, 1024U, 10U}));
+    EXPECT_EQ(plan.faces[1].tile, (std::array{1024U, 0U, 1024U, 10U}));
+    EXPECT_EQ(plan.faces[2].tile, (std::array{0U, 1024U, 1024U, 10U}));
+    EXPECT_EQ(plan.faces[3].tile, (std::array{1024U, 1024U, 1024U, 10U}));
+    for (std::size_t i = 0; i < plan.grants.size(); ++i) {
+        const auto& grant = plan.grants[i];
+        EXPECT_EQ(grant.key.id.lo, i + 1);
+        EXPECT_EQ(grant.firstFace, 6U * i);
+        for (const auto& face : std::span{plan.faces}.subspan(grant.firstFace, 6))
+            EXPECT_EQ(face.tile[2], grant.tileSize);
+    }
+    for (std::size_t i = 0; i < plan.faces.size(); ++i) {
+        const auto [x, y, s, g] = plan.faces[i].tile;
+        for (std::size_t j = i + 1; j < plan.faces.size(); ++j) {
+            const auto [u, v, t, gutter] = plan.faces[j].tile;
+            EXPECT_TRUE(x + s <= u || u + t <= x || y + s <= v || v + t <= y);
+        }
+    }
+
+    auto faceBudget = shadows::PlanLocalShadows(lights, std::array{ShadowView(96)});
+    ASSERT_TRUE(faceBudget.IsOk()) << faceBudget.GetError().Message();
+    EXPECT_EQ(faceBudget.Unwrap().stats.allocatedFaces, 126U);
+    ASSERT_EQ(faceBudget.Unwrap().rejected.size(), 1U);
+    EXPECT_EQ(faceBudget.Unwrap().rejected[0].key.id.lo, 22U);
+    EXPECT_EQ(faceBudget.Unwrap().rejected[0].reason, shadows::LocalShadowRejection::FaceBudget);
+
+    lights.clear();
+    for (std::uint64_t id = 65; id != 0; --id)
+        lights.push_back(ShadowLight(id, LocalLightKind::Spot));
+    auto small = shadows::PlanLocalShadows(lights, std::array{ShadowView(96)});
+    ASSERT_TRUE(small.IsOk()) << small.GetError().Message();
+    EXPECT_EQ(small.Unwrap().stats.granted, 64U);
+    ASSERT_EQ(small.Unwrap().rejected.size(), 1U);
+    EXPECT_EQ(small.Unwrap().rejected[0].key.id.lo, 65U);
+    EXPECT_EQ(small.Unwrap().rejected[0].reason, shadows::LocalShadowRejection::LightBudget);
+}
+
+TEST(ForwardLocalShadowAtlas, ProjectionCoverageAndClusterRecordsFollowTheirOwnOrders) {
+    using namespace duct;
+    const std::array lights{
+        ShadowLight(7, LocalLightKind::Point),        ShadowLight(6, LocalLightKind::Spot, 30),
+        ShadowLight(5, LocalLightKind::Spot, 75),     ShadowLight(4, LocalLightKind::Spot, 76),
+        ShadowLight(3, LocalLightKind::Spot, 89.99F), ShadowLight(2, LocalLightKind::Spot, 90),
+        ShadowLight(1, LocalLightKind::Rectangle)};
+    const std::array angles{45.F, 30.F, 75.F, 45.F, 45.F, 45.F, 45.F};
+    const std::array masks{0x3fU, 1U, 1U, 0x1fU, 0x1fU, 0x1fU, 0x1fU};
+    const auto result = shadows::PlanLocalShadows(lights, std::array{ShadowView(128)});
+    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    const auto& plan = result.Unwrap();
+    ASSERT_EQ(plan.grants.size(), lights.size());
+
+    auto clusterResult =
+        shadows::BuildLightClusterInput(lights, ShadowView(128).camera, {128, 128});
+    ASSERT_TRUE(clusterResult.IsOk()) << clusterResult.GetError().Message();
+    const auto& cluster = clusterResult.Unwrap();
+    EXPECT_EQ(cluster.sourceLightIndices, (std::vector<std::size_t>{0, 1, 2, 3, 4, 5, 6}));
+    ASSERT_FALSE(plan.grants.empty());
+    EXPECT_EQ(plan.grants.front().sourceIndex, 6U); // Rectangle radiant weight wins world order.
+    const auto metadata = shadows::BuildLocalShadowMetadata(plan, cluster);
+    EXPECT_EQ(metadata.header, (std::array{7U, 28U, 4096U, 0U}));
+    for (std::size_t i = 0; i < cluster.sourceLightIndices.size(); ++i) {
+        const auto source = cluster.sourceLightIndices[i];
+        const auto& record = metadata.lights[i];
+        EXPECT_EQ(record.indices[0], i);
+        EXPECT_EQ(record.indices[2], masks[source]);
+        EXPECT_EQ(record.settings.z, source == 6 ? 1.F : 0.F);
+        EXPECT_EQ(record.settings.w, source == 6 ? 0.5F : 0.F);
+        const auto& face = metadata.faces[record.indices[1]];
+        if (source != 1 && source != 2)
+            continue;
+        for (const float sign : {-1.F, 1.F}) {
+            const auto tangent = std::tan(angles[source] * math::kPi / 180.F);
+            const auto edge = face.logicalWorldToClip * math::float4{sign * tangent, 0, 1, 1};
+            const float pixel = (edge.x / edge.w * 0.5F + 0.5F) * float(face.tile[2]);
+            EXPECT_NEAR(std::min(pixel, float(face.tile[2]) - pixel), 10.F, 2e-4F);
+        }
+    }
+    for (const auto& face : plan.faces) {
+        const auto& m = face.logicalWorldToClip.m;
+        for (const auto& column : m)
+            for (float component : column)
+                EXPECT_TRUE(std::isfinite(component));
+        const auto right = math::Normalize(math::float3{m[0][0], m[1][0], m[2][0]});
+        const auto down = math::Normalize(math::float3{m[0][1], m[1][1], m[2][1]});
+        const auto depth = math::Normalize(math::float3{m[0][3], m[1][3], m[2][3]});
+        EXPECT_NEAR(math::Dot(right, down), 0.F, 2e-6F);
+        EXPECT_NEAR(math::Dot(right, depth), 0.F, 2e-6F);
+        EXPECT_NEAR(math::Dot(down, depth), 0.F, 2e-6F);
+    }
+}
+
+TEST(ForwardLocalShadowAtlas, MultipleViewsUseMaximumAndStableExtentRetainsTier) {
+    const std::array lights{ShadowLight(1, LocalLightKind::Spot)};
+    const auto small = ShadowView(180);
+    auto first = shadows::PlanLocalShadows(lights, std::array{small});
+    ASSERT_TRUE(first.IsOk());
+    ASSERT_EQ(first.Unwrap().grants.size(), 1U);
+    EXPECT_EQ(first.Unwrap().grants[0].tileSize, 128U);
+    for (int frame = 0; frame < 120; ++frame) {
+        const auto width = frame % 2 ? 175U : 195U;
+        auto next = shadows::PlanLocalShadows(lights, std::array{ShadowView(width), small},
+                                              first.Unwrap().grants);
+        ASSERT_TRUE(next.IsOk());
+        ASSERT_EQ(next.Unwrap().grants.size(), 1U);
+        EXPECT_EQ(next.Unwrap().grants[0].tileSize, 128U);
+        first = std::move(next);
+    }
+    auto multiple = shadows::PlanLocalShadows(lights, std::array{small, small, small, small});
+    ASSERT_TRUE(multiple.IsOk());
+    ASSERT_EQ(multiple.Unwrap().grants.size(), 1U);
+    EXPECT_EQ(multiple.Unwrap().grants[0].tileSize, 128U);
+}
+
+TEST(ForwardLocalShadowAtlas, PerspectiveRetainsNearCrossingAndClipsRectangleRearBounds) {
+    using namespace duct;
+    const std::array lights{ShadowLight(1, LocalLightKind::Rectangle)};
+    const auto result = shadows::PlanLocalShadows(lights, std::array{ShadowView(256)});
+    ASSERT_TRUE(result.IsOk());
+    const auto& plan = result.Unwrap();
+    ASSERT_EQ(plan.faces.size(), 5U);
+    const std::array bounds{math::AABB{{0.25F, -0.1F, -0.05F}, {0.5F, 0.1F, 0.F}},
+                            math::AABB{{0.25F, -0.1F, -0.05F}, {0.5F, 0.1F, 0.05F}},
+                            math::AABB{{-0.001F, -0.001F, 0.0001F}, {0.001F, 0.001F, 0.2F}}};
+    shadows::GeometryDraws draws;
+    shadows::CullShadowCasters(draws, bounds, {}, &plan);
+    EXPECT_EQ(draws.visibleShadowCasterIndices, (std::vector<std::size_t>{1, 2}));
+    ASSERT_EQ(draws.localShadowFaceCasters.size(), 5U);
+    EXPECT_TRUE(std::ranges::find(draws.localShadowFaceCasters[0], 0U) !=
+                draws.localShadowFaceCasters[0].end());
+    EXPECT_TRUE(std::ranges::find(draws.localShadowFaceCasters[4], 1U) !=
+                draws.localShadowFaceCasters[4].end());
+}
+} // namespace

@@ -324,7 +324,8 @@ existing semantics. No by-source diagnostic menu is added.
 光源 Transform 的 local +Z 表示光线传播方向，平移和缩放不影响光照。
 `RenderSceneSource` 仍拥有 CPU 提取；光源开启时额外收集未被作者隐藏的 OPAQUE/MASK caster，
 包含相机视锥外对象，独立于原 scene color 可见项。有效的局部阴影灯也会请求同一批 CPU caster；
-本阶段局部灯的 GPU 阴影尚未接入，方向光 CSM 的调度条件不变。`MaterialResource::IsShadowCaster()` 排除 BLEND。
+方向光 CSM 的调度条件不变。局部灯深度由独立的世界级 Atlas Pass 生产；主着色目前不读取它。`MaterialResource::IsShadowCaster()` 排除 BLEND。
+
 `PipelineInstance::PrepareGpuFrame` 计算四级 CSM；缺相机、无有效单方向光或 Wireframe 时不注册阴影。
 
 - 固定四张 1024×1024 D32_SFloat transient texture：`shadow_map_cascade_0/1/2/3`。
@@ -366,6 +367,20 @@ existing semantics. No by-source diagnostic menu is added.
   提示范围不作为静默 clamp。
 - 非有限/负偏移、无效 caster 包围盒、不可逆相机、非法裁剪区间、shader/descriptor/资源分配及录制失败沿 Result
   返回原根因并结束本帧，不静默关闭阴影或降低级数/分辨率；构图/物理化失败仍遵守原帧事务回滚。
+
+## 局部灯 Shadow Atlas
+
+非探针采集的实时视口按世界联合选灯，评分取可见视口最大值。世界内按稳定灯键打破平局；
+实时历史提供分档滞回和上帧授予优先级。每灯原子申请同档伙伴 Tile（128–1024，
+每边 10 像素保护带），每世界上限 64 灯、128 面。无授予时不创建 Atlas。
+同一世界仅一个 4096×4096 D32 Pass：清图一次，按面设 viewport/scissor，
+用扩角透视视锥筛选 caster。方向光与局部面共用 caster 驻留准备。矩形灯
+额外剔除位于发射面背后的 AABB，并在深度片元中裁切穿越发射面的几何。
+
+Atlas 由 FrameGraph 的瞬态槽管理；矩形裁切 UBO 与绑定组由相应提交或中止的
+GPU 退休令牌回收。每个视口依据 cluster 源灯索引独立构建 14,352 B 元数据
+（16 B 头，64×32 B 灯记录，128×96 B 面记录）；本片不新增主着色绑定，
+不更改探针采集。
 
 ## 依赖
 

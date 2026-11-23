@@ -11,6 +11,7 @@
 #include "engine/rendering/scene_renderer/render_lighting.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -43,6 +44,7 @@ struct alignas(16) LightClusterUniforms {
 struct LightClusterInput {
     LightClusterUniforms uniforms;
     std::vector<std::array<std::uint32_t, 16>> prefix;
+    std::vector<std::size_t> sourceLightIndices;
     std::uint64_t byteSize = 0;
 };
 #if defined(_MSC_VER)

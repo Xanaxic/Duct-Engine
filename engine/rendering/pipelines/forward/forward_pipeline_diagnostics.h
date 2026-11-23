@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/rendering/pipelines/forward/local_shadow_atlas.h"
 #include "engine/rendering/render_core/residency_metrics.h"
 
 #include "engine/rendering/render_core/object_mask.h"
@@ -13,7 +14,13 @@
 
 namespace duct::render_pipeline_forward {
 
+struct LocalShadowWorldDiagnostics {
+    render::WorldId world{};
+    LocalShadowStatistics stats;
+};
+
 struct PipelineFrameDiagnostics {
+    std::vector<LocalShadowWorldDiagnostics> localShadows;
     std::vector<render::ReflectionProbeViewDiagnostics> reflectionProbes;
     // Only set after the complete-preview upload failed and its rollback succeeded.
     bool lightingPreviewUploadFailed = false;

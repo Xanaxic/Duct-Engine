@@ -401,11 +401,14 @@ enum class TextureUsage : std::uint32_t {
     return (value & flag) != TextureUsage::None;
 }
 
-/// Depth textures may be attachment-only or attachment+sampled. Other usage bits are rejected.
-[[nodiscard]] constexpr auto IsAllowedDepthTextureUsage(TextureUsage usage) noexcept -> bool {
-    constexpr TextureUsage kAllowed = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled;
+/// D32 attachments can also be copied out as raw FP32 depth.
+[[nodiscard]] constexpr auto IsAllowedDepthTextureUsage(Format format, TextureUsage usage) noexcept
+    -> bool {
+    const auto allowed =
+        TextureUsage::DepthStencilAttachment | TextureUsage::Sampled |
+        (format == Format::D32_SFloat ? TextureUsage::TransferSrc : TextureUsage::None);
     return HasAnyFlag(usage, TextureUsage::DepthStencilAttachment) &&
-           (usage & ~kAllowed) == TextureUsage::None;
+           (usage & ~allowed) == TextureUsage::None;
 }
 
 // ---------------------------------------------------------------------------
@@ -912,11 +915,11 @@ struct TextureCopyRegion {
     }
     // Depth format usage constraints.
     if (IsDepthFormat(desc.format)) {
-        if (!IsAllowedDepthTextureUsage(desc.usage)) {
+        if (!IsAllowedDepthTextureUsage(desc.format, desc.usage)) {
             return Result<void>::Err(
                 ErrorCode::InvalidData,
-                "TextureDesc: depth format requires DepthStencilAttachment with optional Sampled "
-                "usage",
+                "TextureDesc: depth format requires DepthStencilAttachment; only Sampled and "
+                "D32_SFloat TransferSrc may be added",
                 duct::ErrorSubsystem::Rendering);
         }
     } else {

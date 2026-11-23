@@ -6,6 +6,7 @@
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/indexed_object_mask_pass.h"
+#include "engine/rendering/pipelines/forward/local_shadow_atlas.h"
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_types.h"
@@ -71,6 +72,7 @@ struct DrawCommand {
     rhi::BindGroupHandle materialBindGroup{};
     rhi::PipelineHandle pipeline{};
     rhi::PipelineHandle depthNormalPipeline{};
+    rhi::PipelineHandle clippedShadowPipeline{};
     std::uint32_t reflectionProbeMask = 0;
     rhi::BindGroupHandle environmentBindGroup{};
 };
@@ -85,13 +87,16 @@ struct GeometryDraws {
     std::vector<DrawCommand> shadowCasters;
     std::vector<std::size_t> visibleShadowCasterIndices;
     std::array<std::vector<std::size_t>, kShadowCascadeCount> cascadeCasters;
+    std::vector<std::vector<std::size_t>> localShadowFaceCasters;
+    std::vector<bool> clippedShadowCasters;
     std::vector<IndexedGeometryRecord> geometry;
 };
 
 // Cull extracted bounds before Prepare: only the union of visible casters may touch residency.
 // Cascade lists index prepared shadowCasters; visibleShadowCasterIndices indexes extraction.
 void CullShadowCasters(GeometryDraws& draws, std::span<const math::AABB> worldBounds,
-                       const std::array<CascadeData, kShadowCascadeCount>& cascades);
+                       std::span<const CascadeData> cascades,
+                       const LocalShadowPlan* local = nullptr);
 
 class GeometryPass final {
   public:
@@ -115,8 +120,13 @@ class GeometryPass final {
         return pipelineLayout_;
     }
     [[nodiscard]] auto EnsureShadows(rhi::BindGroupLayoutHandle shadowLayout) -> Result<void>;
+    [[nodiscard]] auto EnsureShadowDepth() -> Result<void>;
+    [[nodiscard]] auto EnsureClippedShadowDepth() -> Result<void>;
+    [[nodiscard]] auto ClipPlaneLayout() const noexcept -> rhi::BindGroupLayoutHandle {
+        return clipPlaneLayout_;
+    }
     [[nodiscard]] auto HasShadowPipelines() const noexcept -> bool {
-        return shadowDepthLayout_.IsValid();
+        return shadowedLayout_.IsValid();
     }
     [[nodiscard]] auto ShadowReflection() const noexcept -> const shader::Reflection& {
         return shadowedFragmentPackage_.reflection;
@@ -124,6 +134,10 @@ class GeometryPass final {
     [[nodiscard]] auto RecordShadow(rhi::CommandList& commandList, const GeometryDraws& draws,
                                     const math::float4x4& shadowMatrix, std::size_t cascade)
         -> Result<void>;
+    [[nodiscard]] auto RecordShadowFace(rhi::CommandList& commandList, const GeometryDraws& draws,
+                                        const math::float4x4& shadowMatrix,
+                                        std::span<const std::size_t> casters,
+                                        rhi::BindGroupHandle clipPlane = {}) -> Result<void>;
     [[nodiscard]] auto
     Prepare(GeometryDraws& draws, std::span<const scene_renderer::RenderItem> items,
             const math::float4x4& viewMatrix, resource::AssetRegistry& assets,
@@ -163,7 +177,7 @@ class GeometryPass final {
                                                       const math::float4x4& model, bool shadowed)
         -> Result<rhi::PipelineHandle>;
     [[nodiscard]] auto GetOrCreateShadowPipeline(bool masked, bool doubleSided,
-                                                 const math::float4x4& model)
+                                                 const math::float4x4& model, bool clipped = false)
         -> Result<rhi::PipelineHandle>;
 
     [[nodiscard]] auto CreateWireframe(const shader::Library& shaderLibrary,
@@ -198,6 +212,11 @@ class GeometryPass final {
     rhi::ShaderHandle shadowedFragmentShader_{};
     rhi::ShaderHandle shadowDepthVertexShader_{};
     rhi::ShaderHandle shadowDepthMaskShader_{};
+    std::array<rhi::ShaderHandle, 2> clippedShadowVertices_{};
+    std::array<rhi::ShaderHandle, 2> clippedShadowFragments_{};
+    rhi::BindGroupLayoutHandle clipPlaneLayout_{};
+    rhi::PipelineHandle clippedShadowLayout_{};
+    std::array<rhi::PipelineHandle, 8> clippedShadowPipelines_{};
     rhi::PipelineHandle shadowedLayout_{};
     rhi::PipelineHandle shadowDepthLayout_{};
     std::array<rhi::PipelineHandle, 64> shadowedPipelines_{};

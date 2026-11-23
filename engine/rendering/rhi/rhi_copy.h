@@ -35,10 +35,11 @@ ValidateTextureReadback(const TextureInfo& source, const BufferInfo& destination
     -> Result<std::uint32_t> {
     const auto block = FormatBlockLayout(source.format);
     const auto texelBytes = block.bytesPerBlock;
-    if (texelBytes == 0 || IsDepthFormat(source.format)) {
-        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
-                                          "Texture copy requires a supported color format",
-                                          ErrorSubsystem::Rendering);
+    if (texelBytes == 0 || (IsDepthFormat(source.format) && source.format != Format::D32_SFloat)) {
+        return Result<std::uint32_t>::Err(
+            ErrorCode::InvalidData,
+            "Texture readback requires a supported color format or D32_SFloat",
+            ErrorSubsystem::Rendering);
     }
 
     if (source.dimension != TextureDimension::Texture2D || source.samples != 1 ||
