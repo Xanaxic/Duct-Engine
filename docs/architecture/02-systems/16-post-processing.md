@@ -65,8 +65,8 @@ prepare/build/retire：
 - 输出 `Image` 描述目标尺寸与格式；tonemap pass 通过 graphics pipeline
   采样 HDR SceneColor，并以 fullscreen triangle 写出 LDR 结果。
 - `CreateTonemapPassResources()` / `BindTonemapPassInput()` 接收 `gpu_runtime::Runtime&`。tonemap 的
-  bind group、descriptor slot 和 sampler cache lifetime 全部由 GPU Runtime 管理；postprocess
-  只保留 shader/pipeline handles 和 FrameGraph pass 描述。
+  bind group、descriptor slot 和 sampler cache lifetime 由 GPU Runtime 管理。独立调用者
+  通过 `StandaloneTonemapPass` 持有一套程序和输入绑定。
 - tonemap pass 支持两种输出目标（`AddTonemapPass`）：
   - **swapchain 直出**：调用方必须先用 FrameGraph 导入当前帧 backbuffer，并把 handle 写入
     `desc.ldrOutput.resource`；`AddTonemapPass` 不隐式导入 swapchain，因为 current-frame
@@ -79,11 +79,10 @@ prepare/build/retire：
     editor render path 走此路径，把 tonemap 写到 LDR `ViewportColor`(`R8G8B8A8_UNorm`,
     `ColorAttachment | Sampled`) 中间纹理，供后续唯一的 swapchain pass 在面板内采样合成。
     UI 永远不直接采样未 tonemap 的 HDR `SceneColor`。
-- `TonemapPassResources` 持有 shader modules、bind group layout/group、sampler、pipeline layout
-  和 pipeline；其 `outputFormat` 必须与 `ldrOutput.format` 匹配（swapchain format 或
-  `ViewportColor` format）。销毁通过 completed `GpuRetirementToken` 释放 runtime-owned
-  descriptor/sampler，再销毁 layout/shader/pipeline handles；输入 texture descriptor 必须在 pass
-  注册/执行前绑定，pass 执行时只录制 rendering、push exposure、set bind group 和 draw。
+- `PostChain` 独占手动、自动曝光两套 `TonemapPassResources`（shader、layout、sampler、PSO）。
+  `TonemapInputBinding` 只持有输入 bind group 和绑定记录，按 OutputId、已退休的帧槽和曝光模式复用。
+  输出格式改变时先退休旧绑定再重建程序，不清除曝光历史。输入纹理在执行前绑定；程序销毁使用已完成的
+  GPU retirement token。`outputFormat` 必须与 `ldrOutput.format` 一致。
 - v0 不提供 bloom/TAA/SSR/DOF、post-process volume、Frame Graph transient allocation 或
   自动资源别名化；这些仍是后续目标能力。
 

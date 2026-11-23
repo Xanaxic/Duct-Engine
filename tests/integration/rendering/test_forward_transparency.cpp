@@ -1376,13 +1376,14 @@ void VerifyReadOnlyDepthPreservation() {
     auto initialRetired =
         device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "depth_sampler_setup");
     ASSERT_TRUE(initialRetired.IsOk());
-    ASSERT_TRUE(gpu.ReleaseSampler(resources.sceneColorSampler, initialRetired.Unwrap()).IsOk());
-    resources.sceneColorSampler = nearest.Unwrap();
+    ASSERT_TRUE(
+        gpu.ReleaseSampler(resources.program.sceneColorSampler, initialRetired.Unwrap()).IsOk());
+    resources.program.sceneColorSampler = nearest.Unwrap();
     ASSERT_TRUE(pp::BindTonemapPassInput(gpu, resources, depth.Unwrap()).IsOk());
     auto writingPipeline = device.CreateGraphicsPipeline({
-        .vertexShader = resources.vertexShader,
-        .fragmentShader = resources.fragmentShader,
-        .pipelineLayout = resources.pipelineLayout,
+        .vertexShader = resources.program.vertexShader,
+        .fragmentShader = resources.program.fragmentShader,
+        .pipelineLayout = resources.program.pipelineLayout,
         .colorAttachmentFormat = rhi::Format::R8G8B8A8_UNorm,
         .depthStencil = {.depthTestEnable = true,
                          .depthWriteEnable = true,
@@ -5866,7 +5867,7 @@ TEST_F(ForwardLightmaps, BakedLocalLightSkipsOnlyValidLightmappedSurfaces) {
                 .002F);
 }
 
-TEST_F(ForwardLightmaps, FirstLocalLightInitializesClustersAfterLightmappedFrame) {
+TEST_F(ForwardLightmaps, LocalLightToggleRebindsClusteredAndLightmappedInputs) {
     using namespace duct;
     const auto setup = PrepareReceivers();
     ASSERT_TRUE(setup.IsOk()) << FormatError(setup.GetError());
@@ -5891,6 +5892,18 @@ TEST_F(ForwardLightmaps, FirstLocalLightInitializesClustersAfterLightmappedFrame
     EXPECT_TRUE(std::ranges::any_of(std::span(after.Unwrap().table).subspan(16),
                                     [](auto mask) { return mask == 1; }));
     EXPECT_GT(Sample(after.Unwrap(), 28, 49, 1) - Sample(before.Unwrap(), 28, 49, 1), .03F);
+
+    point.enabled = false;
+    const auto disabled = CaptureLinear(0, probes_[1]);
+    ASSERT_TRUE(disabled.IsOk()) << FormatError(disabled.GetError());
+    EXPECT_TRUE(disabled.Unwrap().table.empty());
+    EXPECT_EQ(disabled.Unwrap().display.pixels, before.Unwrap().display.pixels);
+
+    point.enabled = true;
+    const auto enabledAgain = CaptureLinear(1, probes_[1]);
+    ASSERT_TRUE(enabledAgain.IsOk()) << FormatError(enabledAgain.GetError());
+    EXPECT_EQ(enabledAgain.Unwrap().table, after.Unwrap().table);
+    EXPECT_EQ(enabledAgain.Unwrap().display.pixels, after.Unwrap().display.pixels);
 }
 
 TEST_F(ForwardLightmaps, SceneBindingsReplaceProbeAndRejectStaleMesh) {

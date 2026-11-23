@@ -171,14 +171,13 @@ constexpr log::Category kLogCategory{"Tonemap"};
 
 [[nodiscard]] auto HasTonemapResources(const TonemapPassResources& resources) noexcept -> bool {
     return resources.vertexShader.IsValid() || resources.fragmentShader.IsValid() ||
-           resources.bindGroupLayout.IsValid() || resources.bindGroup.IsValid() ||
-           resources.sceneColorSampler.IsValid() || resources.pipelineLayout.IsValid() ||
-           resources.pipeline.IsValid();
+           resources.bindGroupLayout.IsValid() || resources.sceneColorSampler.IsValid() ||
+           resources.pipelineLayout.IsValid() || resources.pipeline.IsValid();
 }
 
 } // namespace
 
-auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPassCreateDesc& desc)
+auto CreateTonemapProgram(gpu_runtime::Runtime& runtime, const TonemapPassCreateDesc& desc)
     -> Result<TonemapPassResources> {
     if (desc.outputFormat == rhi::Format::Undefined) {
         return Result<TonemapPassResources>::Err(
@@ -214,7 +213,6 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
                 static_cast<std::uint32_t>(resources.vertexShader.IsValid()) +
                 static_cast<std::uint32_t>(resources.fragmentShader.IsValid()) +
                 static_cast<std::uint32_t>(resources.bindGroupLayout.IsValid()) +
-                static_cast<std::uint32_t>(resources.bindGroup.IsValid()) +
                 static_cast<std::uint32_t>(resources.sceneColorSampler.IsValid()) +
                 static_cast<std::uint32_t>(resources.pipelineLayout.IsValid()) +
                 static_cast<std::uint32_t>(resources.pipeline.IsValid());
@@ -262,17 +260,6 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
     }
     resources.bindGroupLayout = bindGroupLayout.Unwrap();
 
-    auto bindGroup = runtime.AllocateBindGroup(gpu_runtime::BindGroupDesc{
-        .layout = resources.bindGroupLayout,
-        .scope = gpu_runtime::DescriptorScope::Global,
-        .kind = gpu_runtime::DescriptorKind::SampledTexture,
-        .debugName = "tonemap_bind_group",
-    });
-    if (bindGroup.IsErr()) {
-        return fail(std::move(bindGroup).TakeError());
-    }
-    resources.bindGroup = bindGroup.Unwrap();
-
     rhi::SamplerDesc samplerDesc;
     samplerDesc.minFilter = rhi::FilterMode::Linear;
     samplerDesc.magFilter = rhi::FilterMode::Linear;
@@ -319,15 +306,49 @@ auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPass
     return Result<TonemapPassResources>::Ok(resources);
 }
 
-auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, TonemapPassResources& resources,
-                          rhi::TextureHandle sceneColor, rhi::BufferHandle exposure)
-    -> Result<void> {
+auto CreateTonemapInputBinding(gpu_runtime::Runtime& runtime, const TonemapPassResources& program,
+                               const char* debugName) -> Result<TonemapInputBinding> {
+    DUCT_TRY_ASSIGN(auto group,
+                    runtime.AllocateBindGroup({.layout = program.bindGroupLayout,
+                                               .scope = gpu_runtime::DescriptorScope::Global,
+                                               .kind = gpu_runtime::DescriptorKind::SampledTexture,
+                                               .debugName = debugName}));
+    return Result<TonemapInputBinding>::Ok(
+        {.bindGroup = group, .autoExposure = program.autoExposure});
+}
+
+auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPassCreateDesc& desc)
+    -> Result<StandaloneTonemapPass> {
+    DUCT_TRY_ASSIGN(auto program, CreateTonemapProgram(runtime, desc));
+    auto input = CreateTonemapInputBinding(runtime, program, "tonemap_bind_group");
+    if (input.IsOk())
+        return Result<StandaloneTonemapPass>::Ok({program, input.Unwrap()});
+
+    auto error = std::move(input).TakeError();
+    if (!runtime.GetDevice().IsDeviceLost()) {
+        auto cleanup = runtime.GetDevice()
+                           .IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                          "tonemap_input_create_failure")
+                           .AndThen([&](auto token) {
+                               return DestroyTonemapPassResources(runtime, program, token);
+                           });
+        if (cleanup.IsErr())
+            error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+    } else {
+        DUCT_LOG_ERROR(kLogCategory, "device lost: abandoning tonemap program");
+    }
+    return Result<StandaloneTonemapPass>::Err(std::move(error));
+}
+
+auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, const TonemapPassResources& resources,
+                          TonemapInputBinding& input, rhi::TextureHandle sceneColor,
+                          rhi::BufferHandle exposure) -> Result<void> {
     if (!sceneColor.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BindTonemapPassInput: sceneColor texture is invalid",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (!resources.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
+    if (!input.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BindTonemapPassInput: tonemap resources are invalid",
                                  duct::ErrorSubsystem::Rendering);
@@ -336,13 +357,13 @@ auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, TonemapPassResources& r
         return Result<void>::Err(ErrorCode::InvalidData, "Tonemap exposure binding mismatch",
                                  ErrorSubsystem::Rendering);
     }
-    if (resources.boundSceneColor == sceneColor && resources.boundExposure == exposure) {
+    if (input.boundSceneColor == sceneColor && input.boundExposure == exposure) {
         return Result<void>::Ok();
     }
 
     const std::array<rhi::BindGroupWrite, 2> writes{{
         rhi::BindGroupWrite{
-            .bindGroup = resources.bindGroup,
+            .bindGroup = input.bindGroup,
             .binding = 0,
             .type = rhi::BindingType::CombinedImageSampler,
             .image =
@@ -351,7 +372,7 @@ auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, TonemapPassResources& r
                     .sampler = resources.sceneColorSampler,
                 },
         },
-        {.bindGroup = resources.bindGroup,
+        {.bindGroup = input.bindGroup,
          .binding = 1,
          .type = rhi::BindingType::ReadOnlyStorageBuffer,
          .buffer = {.buffer = exposure, .range = kExposureBufferBytes, .stride = 4}},
@@ -361,8 +382,8 @@ auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, TonemapPassResources& r
     if (updateResult.IsErr()) {
         return updateResult;
     }
-    resources.boundSceneColor = sceneColor;
-    resources.boundExposure = exposure;
+    input.boundSceneColor = sceneColor;
+    input.boundExposure = exposure;
     return Result<void>::Ok();
 }
 
@@ -395,14 +416,6 @@ auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime, TonemapPassResou
         device.DestroyPipelineLayout(resources.pipelineLayout);
         resources.pipelineLayout.Reset();
     }
-    resources.boundSceneColor.Reset();
-    if (resources.bindGroup.IsValid()) {
-        auto retired = runtime.RetireBindGroup(resources.bindGroup, completedToken);
-        if (retired.IsErr()) {
-            return retired;
-        }
-        resources.bindGroup.Reset();
-    }
     if (resources.sceneColorSampler.IsValid()) {
         auto released = runtime.ReleaseSampler(resources.sceneColorSampler, completedToken);
         if (released.IsErr()) {
@@ -427,20 +440,36 @@ auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime, TonemapPassResou
     return Result<void>::Ok();
 }
 
-auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
-                    const TonemapPassDesc& desc) -> Result<Image> {
+auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime, StandaloneTonemapPass& pass,
+                                 rhi::GpuRetirementToken completedToken) -> Result<void> {
+    auto& input = pass.input;
+    if (input.bindGroup.IsValid()) {
+        if (!completedToken.IsValid() ||
+            !runtime.GetDevice().IsGpuProgressRetired(completedToken.progress)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Tonemap input retirement token must already be completed",
+                                     ErrorSubsystem::Rendering);
+        }
+        DUCT_TRY(runtime.RetireBindGroup(input.bindGroup, completedToken));
+        input = {};
+    }
+    return DestroyTonemapPassResources(runtime, pass.program, completedToken);
+}
+
+auto AddTonemapPass(frame_graph::Graph& graph, const TonemapPassResources& resources,
+                    TonemapInputBinding& input, const TonemapPassDesc& desc) -> Result<Image> {
     auto validation = ValidateTonemapInput(desc);
     if (validation.IsErr()) {
         return Result<Image>::Err(std::move(validation).TakeError());
     }
     if (!resources.pipeline.IsValid() || !resources.pipelineLayout.IsValid() ||
-        !resources.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
+        !input.bindGroup.IsValid() || !resources.sceneColorSampler.IsValid()) {
         return Result<Image>::Err(ErrorCode::InvalidData,
                                   "AddTonemapPass: tonemap resources are invalid",
                                   duct::ErrorSubsystem::Rendering);
     }
     if (desc.hdrInput.resource == frame_graph::kInvalidResourceHandle &&
-        resources.boundSceneColor != desc.hdrInput.texture) {
+        input.boundSceneColor != desc.hdrInput.texture) {
         return Result<Image>::Err(ErrorCode::InvalidData,
                                   "AddTonemapPass: hdrInput texture is not bound",
                                   duct::ErrorSubsystem::Rendering);
@@ -472,14 +501,15 @@ auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
 
     auto passResult = builder.BeginPass(
         desc.passName, frame_graph::PassType::Graphics,
-        [&resources, desc, hdrResource,
+        [&input, pipeline = resources.pipeline, layout = resources.pipelineLayout,
+         automatic = resources.autoExposure, desc, hdrResource,
          ldrResource](frame_graph::ExecuteContext& ctx) -> Result<void> {
             auto hdrTexture = ctx.ResolveTexture(hdrResource, frame_graph::FrameAccessIntent::Read);
             if (hdrTexture.IsErr()) {
                 return duct::PropagateError(std::move(hdrTexture).TakeError(),
                                             "Tonemap pass HDR input resolve failed");
             }
-            if (resources.boundSceneColor != hdrTexture.Unwrap()) {
+            if (input.boundSceneColor != hdrTexture.Unwrap()) {
                 return Result<void>::Err(
                     ErrorCode::InvalidState,
                     "Tonemap pass resolved HDR input is not bound to the tonemap bind group",
@@ -537,9 +567,9 @@ auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
                 return r;
             };
 
-            auto pipeline = ctx.commandList.SetPipeline(resources.pipeline);
-            if (pipeline.IsErr()) {
-                return failInPass(pipeline);
+            auto selected = ctx.commandList.SetPipeline(pipeline);
+            if (selected.IsErr()) {
+                return failInPass(selected);
             }
             rhi::Viewport viewport{0.0F,
                                    0.0F,
@@ -562,16 +592,15 @@ auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
                 std::uint32_t applyDisplayTransform;
             } params{desc.exposure, displayTransform};
             const std::span<const std::byte> exposureBytes =
-                resources.autoExposure
+                automatic
                     ? std::span<const std::byte>{std::as_bytes(std::span{&displayTransform, 1})}
                     : std::as_bytes(std::span{&params, 1});
-            auto pushResult = ctx.commandList.PushConstants(
-                resources.pipelineLayout, rhi::ShaderStageMask::Fragment, 0, exposureBytes);
+            auto pushResult = ctx.commandList.PushConstants(layout, rhi::ShaderStageMask::Fragment,
+                                                            0, exposureBytes);
             if (pushResult.IsErr()) {
                 return failInPass(pushResult);
             }
-            auto bindResult =
-                ctx.commandList.SetBindGroup(0, resources.pipelineLayout, resources.bindGroup);
+            auto bindResult = ctx.commandList.SetBindGroup(0, layout, input.bindGroup);
             if (bindResult.IsErr()) {
                 return failInPass(bindResult);
             }

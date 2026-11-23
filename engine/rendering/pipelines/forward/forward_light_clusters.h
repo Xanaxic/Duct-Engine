@@ -59,7 +59,6 @@ struct LightClusterSlot {
     rhi::BufferHandle storage;
     rhi::BufferHandle uniforms;
     rhi::BindGroupHandle computeBindings;
-    rhi::BindGroupHandle sceneBindings;
     std::uint64_t stagingBytes = 0;
     std::uint64_t storageBytes = 0;
     std::uint64_t allocatedFrame = 0;

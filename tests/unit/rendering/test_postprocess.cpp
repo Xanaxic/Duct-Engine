@@ -26,9 +26,9 @@ using duct::postprocess::BindTonemapPassInput;
 using duct::postprocess::CreateTonemapPassResources;
 using duct::postprocess::DestroyTonemapPassResources;
 using duct::postprocess::Image;
+using duct::postprocess::StandaloneTonemapPass;
 using duct::postprocess::TonemapPassCreateDesc;
 using duct::postprocess::TonemapPassDesc;
-using duct::postprocess::TonemapPassResources;
 using duct::rhi::Backend;
 using duct::rhi::BindGroupHandle;
 using duct::rhi::CommandList;
@@ -213,17 +213,17 @@ class PostprocessCommandList final : public CommandList {
 
 [[nodiscard]] auto MakeResources(Format outputFormat = Format::B8G8R8A8_SRGB,
                                  TextureHandle boundSceneColor = TextureHandle{1, 1})
-    -> TonemapPassResources {
-    TonemapPassResources resources;
-    resources.vertexShader = duct::rhi::ShaderHandle{1, 1};
-    resources.fragmentShader = duct::rhi::ShaderHandle{2, 1};
-    resources.bindGroupLayout = duct::rhi::BindGroupLayoutHandle{3, 1};
-    resources.bindGroup = BindGroupHandle{4, 1};
-    resources.sceneColorSampler = SamplerHandle{5, 1};
-    resources.boundSceneColor = boundSceneColor;
-    resources.pipelineLayout = PipelineHandle{6, 1};
-    resources.pipeline = PipelineHandle{7, 1};
-    resources.outputFormat = outputFormat;
+    -> StandaloneTonemapPass {
+    StandaloneTonemapPass resources;
+    resources.program.vertexShader = duct::rhi::ShaderHandle{1, 1};
+    resources.program.fragmentShader = duct::rhi::ShaderHandle{2, 1};
+    resources.program.bindGroupLayout = duct::rhi::BindGroupLayoutHandle{3, 1};
+    resources.input.bindGroup = BindGroupHandle{4, 1};
+    resources.program.sceneColorSampler = SamplerHandle{5, 1};
+    resources.input.boundSceneColor = boundSceneColor;
+    resources.program.pipelineLayout = PipelineHandle{6, 1};
+    resources.program.pipeline = PipelineHandle{7, 1};
+    resources.program.outputFormat = outputFormat;
     return resources;
 }
 
@@ -294,7 +294,8 @@ void DeclarePresentationOutput(Graph& graph, TonemapPassDesc& desc) {
     });
 }
 
-void DestroyResourcesForTest(duct::gpu_runtime::Runtime& runtime, TonemapPassResources& resources) {
+void DestroyResourcesForTest(duct::gpu_runtime::Runtime& runtime,
+                             StandaloneTonemapPass& resources) {
     auto token = runtime.GetDevice().IssueCompletedRetirementToken(
         duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
     ASSERT_TRUE(token.IsOk()) << token.GetError().Message();
@@ -435,10 +436,10 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     EXPECT_TRUE(executeResult.IsOk());
 
     EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
-    const auto& writes = device.GetBindGroupWrites(resources.bindGroup);
+    const auto& writes = device.GetBindGroupWrites(resources.input.bindGroup);
     EXPECT_TRUE(writes.size() == 1);
     EXPECT_TRUE(writes[0].image.texture == desc.hdrInput.texture);
-    EXPECT_TRUE(writes[0].image.sampler == resources.sceneColorSampler);
+    EXPECT_TRUE(writes[0].image.sampler == resources.program.sceneColorSampler);
     EXPECT_TRUE(commandList.beginRenderingCount == 1);
     EXPECT_TRUE(commandList.endRenderingCount == 1);
     EXPECT_TRUE(commandList.lastRenderingInfo.colorAttachment.format == desc.ldrOutput.format);
@@ -446,12 +447,12 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
                 duct::rhi::RenderingTransitionPolicy::External);
     EXPECT_TRUE(commandList.lastRenderingInfo.renderWidth == desc.ldrOutput.width);
     EXPECT_TRUE(commandList.lastRenderingInfo.renderHeight == desc.ldrOutput.height);
-    EXPECT_TRUE(commandList.lastPipeline == resources.pipeline);
+    EXPECT_TRUE(commandList.lastPipeline == resources.program.pipeline);
     EXPECT_TRUE(commandList.viewportCount == 1);
     EXPECT_TRUE(commandList.scissorCount == 1);
-    EXPECT_TRUE(commandList.lastBindGroup == resources.bindGroup);
+    EXPECT_TRUE(commandList.lastBindGroup == resources.input.bindGroup);
     EXPECT_TRUE(commandList.lastBindGroupIndex == 0);
-    EXPECT_TRUE(commandList.lastPushPipelineLayout == resources.pipelineLayout);
+    EXPECT_TRUE(commandList.lastPushPipelineLayout == resources.program.pipelineLayout);
     EXPECT_TRUE(commandList.lastPushStages == ShaderStageMask::Fragment);
     EXPECT_TRUE(commandList.lastPushOffset == 0);
     EXPECT_EQ(commandList.lastPushSize, sizeof(float) + sizeof(std::uint32_t));
@@ -473,7 +474,7 @@ TEST(Postprocess, InvalidHdrTextureFails) {
 
 TEST(Postprocess, InvalidResourcesFail) {
     Graph graph;
-    TonemapPassResources resources;
+    StandaloneTonemapPass resources;
     auto desc = MakeDesc();
     DeclarePresentationOutput(graph, desc);
 
@@ -627,24 +628,24 @@ TEST(Postprocess, CreateAndDestroyResources) {
     auto createResult = CreateTonemapPassResources(runtime, createDesc);
     ASSERT_TRUE(createResult.IsOk());
     auto resources = createResult.Unwrap();
-    EXPECT_TRUE(resources.pipeline.IsValid());
-    EXPECT_TRUE(resources.pipelineLayout.IsValid());
-    EXPECT_TRUE(resources.bindGroup.IsValid());
-    EXPECT_TRUE(resources.sceneColorSampler.IsValid());
-    EXPECT_TRUE(!resources.boundSceneColor.IsValid());
-    EXPECT_TRUE(resources.outputFormat == Format::B8G8R8A8_SRGB);
+    EXPECT_TRUE(resources.program.pipeline.IsValid());
+    EXPECT_TRUE(resources.program.pipelineLayout.IsValid());
+    EXPECT_TRUE(resources.input.bindGroup.IsValid());
+    EXPECT_TRUE(resources.program.sceneColorSampler.IsValid());
+    EXPECT_TRUE(!resources.input.boundSceneColor.IsValid());
+    EXPECT_TRUE(resources.program.outputFormat == Format::B8G8R8A8_SRGB);
     EXPECT_TRUE(device.GetAllocateBindGroupCount() == 1);
     EXPECT_TRUE(device.GetSamplerCreateCount() == 1);
 
-    const auto bindGroupIndex = resources.bindGroup.index;
-    const auto samplerIndex = resources.sceneColorSampler.index;
+    const auto bindGroupIndex = resources.input.bindGroup.index;
+    const auto samplerIndex = resources.program.sceneColorSampler.index;
     DestroyResourcesForTest(runtime, resources);
-    EXPECT_TRUE(!resources.pipeline.IsValid());
-    EXPECT_TRUE(!resources.pipelineLayout.IsValid());
-    EXPECT_TRUE(!resources.bindGroup.IsValid());
-    EXPECT_TRUE(!resources.sceneColorSampler.IsValid());
-    EXPECT_TRUE(!resources.boundSceneColor.IsValid());
-    EXPECT_TRUE(resources.outputFormat == Format::Undefined);
+    EXPECT_TRUE(!resources.program.pipeline.IsValid());
+    EXPECT_TRUE(!resources.program.pipelineLayout.IsValid());
+    EXPECT_TRUE(!resources.input.bindGroup.IsValid());
+    EXPECT_TRUE(!resources.program.sceneColorSampler.IsValid());
+    EXPECT_TRUE(!resources.input.boundSceneColor.IsValid());
+    EXPECT_TRUE(resources.program.outputFormat == Format::Undefined);
     EXPECT_TRUE(device.GetBindGroupFreed(bindGroupIndex));
     EXPECT_TRUE(device.GetSamplerDestroyed(samplerIndex));
 }
@@ -743,7 +744,7 @@ TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
 
     auto firstBind = BindTonemapPassInput(runtime, resources, texture);
     EXPECT_TRUE(firstBind.IsOk());
-    EXPECT_TRUE(resources.boundSceneColor == texture);
+    EXPECT_TRUE(resources.input.boundSceneColor == texture);
     EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
 
     auto secondBind = BindTonemapPassInput(runtime, resources, texture);
@@ -1094,6 +1095,9 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
     auto prepared = chain.Prepare(Format::R8G8B8A8_UNorm);
     ASSERT_TRUE(prepared.IsOk()) << prepared.GetError().Message();
 
+    EXPECT_EQ(device.GetAllocateBindGroupCount(), 0U)
+        << "Preparing the program must not create a view input.";
+
     Graph wrongDomainGraph;
     auto& wrongBuilder = wrongDomainGraph.GetBuilder();
     auto wrongScene = wrongBuilder.CreateTexture(duct::frame_graph::TextureDesc{
@@ -1172,6 +1176,8 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
                     MakeDisplayBinding(graph.GetBuilder(), display, 64, 64, Format::R8G8B8A8_UNorm,
                                        duct::render::ColorDomain::DisplayAcesUnorm));
     ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
+    EXPECT_EQ(device.GetAllocateBindGroupCount(), 1U)
+        << "The recorded view owns exactly its input binding.";
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
     ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();

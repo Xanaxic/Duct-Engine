@@ -137,11 +137,9 @@ void LightClusterProgram::Destroy(rhi::Device& device) noexcept {
 
 auto LightClusterProgram::Retire(gpu_runtime::Runtime& gpu, LightClusterSlot& slot,
                                  rhi::GpuRetirementToken token) -> Result<void> {
-    for (auto* group : {&slot.computeBindings, &slot.sceneBindings}) {
-        if (group->IsValid()) {
-            DUCT_TRY(gpu.RetireBindGroup(*group, token));
-            group->Reset();
-        }
+    if (slot.computeBindings.IsValid()) {
+        DUCT_TRY(gpu.RetireBindGroup(slot.computeBindings, token));
+        slot.computeBindings.Reset();
     }
     for (auto* buffer : {&slot.staging, &slot.storage, &slot.uniforms}) {
         if (buffer->IsValid()) {

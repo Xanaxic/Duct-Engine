@@ -19,9 +19,8 @@ constexpr log::Category kLogCategory{"PostChain"};
 
 [[nodiscard]] auto HasTonemapResources(const TonemapPassResources& resources) noexcept -> bool {
     return resources.vertexShader.IsValid() || resources.fragmentShader.IsValid() ||
-           resources.bindGroupLayout.IsValid() || resources.bindGroup.IsValid() ||
-           resources.sceneColorSampler.IsValid() || resources.pipelineLayout.IsValid() ||
-           resources.pipeline.IsValid();
+           resources.bindGroupLayout.IsValid() || resources.sceneColorSampler.IsValid() ||
+           resources.pipelineLayout.IsValid() || resources.pipeline.IsValid();
 }
 
 [[nodiscard]] auto IssueCompletedRetirementToken(gpu_runtime::Runtime* gpuRuntime,
@@ -48,7 +47,6 @@ constexpr log::Category kLogCategory{"PostChain"};
             static_cast<std::uint32_t>(resources.vertexShader.IsValid()) +
             static_cast<std::uint32_t>(resources.fragmentShader.IsValid()) +
             static_cast<std::uint32_t>(resources.bindGroupLayout.IsValid()) +
-            static_cast<std::uint32_t>(resources.bindGroup.IsValid()) +
             static_cast<std::uint32_t>(resources.sceneColorSampler.IsValid()) +
             static_cast<std::uint32_t>(resources.pipelineLayout.IsValid()) +
             static_cast<std::uint32_t>(resources.pipeline.IsValid());
@@ -165,7 +163,7 @@ auto PostChain::RecreateTonemapResources(rhi::Format outputFormat) -> Result<voi
     desc.fragmentShader.debugName = tonemapFragmentDebugName_.c_str();
     desc.outputFormat = outputFormat;
 
-    auto resources = CreateTonemapPassResources(*gpuRuntime_, desc);
+    auto resources = CreateTonemapProgram(*gpuRuntime_, desc);
     if (resources.IsErr()) {
         return duct::PropagateError(std::move(resources).TakeError(),
                                     "PostChain tonemap resources");
@@ -207,7 +205,9 @@ auto PostChain::BindSceneColor(const render::OutputId& outputId,
             histogram->sceneColor = physicalizedSceneColor;
         }
     }
-    auto bindResult = BindTonemapPassInput(*gpuRuntime_, input, physicalizedSceneColor, exposure);
+    const auto& program = input.autoExposure ? autoTonemapResources_ : tonemapResources_;
+    auto bindResult =
+        BindTonemapPassInput(*gpuRuntime_, program, input, physicalizedSceneColor, exposure);
     if (bindResult.IsErr()) {
         return duct::PropagateError(std::move(bindResult).TakeError(), "PostChain SceneColor bind");
     }
@@ -286,7 +286,8 @@ auto PostChain::Build(frame_graph::Graph& frameGraph, const render::ColorGraphBi
     DUCT_TRY(frameGraph.RetainExecutionOwner(input));
     tonemapDesc.exposureBuffer = exposureBuffer;
     tonemapDesc.passName = "tonemap/" + outputId.value;
-    return AddTonemapPass(frameGraph, *input, tonemapDesc);
+    const auto& program = automatic ? autoTonemapResources_ : tonemapResources_;
+    return AddTonemapPass(frameGraph, program, *input, tonemapDesc);
 }
 
 auto PostChain::EnsureAutoTonemap() -> Result<void> {
@@ -299,16 +300,16 @@ auto PostChain::EnsureAutoTonemap() -> Result<void> {
             shader::Stage::Fragment, gpuRuntime_->GetDevice().GetBackend()));
     DUCT_TRY_ASSIGN(
         autoTonemapResources_,
-        CreateTonemapPassResources(*gpuRuntime_,
-                                   {.vertexShader = {.format = tonemapVertexShaderFormat_,
-                                                     .bytecode = tonemapVertexShaderBytecode_,
-                                                     .entryPoint = tonemapVertexEntryPoint_.c_str(),
-                                                     .debugName = tonemapVertexDebugName_.c_str()},
-                                    .fragmentShader = {.format = fragment.bytecode.format,
-                                                       .bytecode = fragment.bytecode.bytes,
-                                                       .debugName = "tonemap_auto_frag"},
-                                    .outputFormat = tonemapResources_.outputFormat,
-                                    .autoExposure = true}));
+        CreateTonemapProgram(*gpuRuntime_,
+                             {.vertexShader = {.format = tonemapVertexShaderFormat_,
+                                               .bytecode = tonemapVertexShaderBytecode_,
+                                               .entryPoint = tonemapVertexEntryPoint_.c_str(),
+                                               .debugName = tonemapVertexDebugName_.c_str()},
+                              .fragmentShader = {.format = fragment.bytecode.format,
+                                                 .bytecode = fragment.bytecode.bytes,
+                                                 .debugName = "tonemap_auto_frag"},
+                              .outputFormat = tonemapResources_.outputFormat,
+                              .autoExposure = true}));
     return Result<void>::Ok();
 }
 
@@ -401,28 +402,19 @@ void PostChain::EndFrame(bool submitted, rhi::GpuRetirementToken token) noexcept
 
 auto PostChain::GetOrCreateViewInput(const render::OutputId& outputId, std::uint32_t slot,
                                      bool automatic)
-    -> Result<std::shared_ptr<TonemapPassResources>> {
+    -> Result<std::shared_ptr<TonemapInputBinding>> {
     auto& view = viewInputs_[outputId.value];
     if (view.slots.size() <= slot)
         view.slots.resize(slot + 1);
     auto& input = view.slots[slot][automatic ? 1 : 0];
     if (!input) {
-        auto& program = automatic ? autoTonemapResources_ : tonemapResources_;
-        auto created = std::make_shared<TonemapPassResources>(program);
-        if (program.bindGroup.IsValid()) {
-            program.bindGroup.Reset();
-        } else {
-            DUCT_TRY_ASSIGN(
-                created->bindGroup,
-                gpuRuntime_->AllocateBindGroup({.layout = program.bindGroupLayout,
-                                                .scope = gpu_runtime::DescriptorScope::Global,
-                                                .kind = gpu_runtime::DescriptorKind::SampledTexture,
-                                                .debugName = "tonemap_view_input"}));
-        }
-        input = std::move(created);
+        const auto& program = automatic ? autoTonemapResources_ : tonemapResources_;
+        DUCT_TRY_ASSIGN(auto binding,
+                        CreateTonemapInputBinding(*gpuRuntime_, program, "tonemap_view_input"));
+        input = std::make_shared<TonemapInputBinding>(binding);
     }
     view.active = input.get();
-    return Result<std::shared_ptr<TonemapPassResources>>::Ok(input);
+    return Result<std::shared_ptr<TonemapInputBinding>>::Ok(input);
 }
 
 auto PostChain::RetireTonemapInputs(ViewInputs& inputs, rhi::GpuRetirementToken token)

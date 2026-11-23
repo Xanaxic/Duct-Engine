@@ -261,9 +261,6 @@ auto SortTransparentRenderItems(std::span<const scene_renderer::RenderItem> item
     return Result<std::vector<std::size_t>>::Ok(std::move(order));
 }
 
-GeometryPass::GeometryPass(std::array<Result<shader::Package>, 2> indirectPackages) noexcept
-    : indirectFragmentPackages_(std::move(indirectPackages)) {}
-
 auto GeometryPass::Create(
     rhi::Device& device, const shader::Package& vertexPackage,
     const shader::Package& fragmentPackage, rhi::BindGroupLayoutHandle frameLayout,
@@ -278,32 +275,31 @@ auto GeometryPass::Create(
         const shader::VariantKey key{.shader = {id}, .variant = variant, .entryPoint = {"main"}};
         return shaderLibrary.FindVariantStage(key, stage, device.GetBackend());
     };
-    auto pass = std::unique_ptr<GeometryPass>(new GeometryPass(
-        {find("scene_renderer.forward",
-              localReflections ? "local_reflections_indirect_debug" : "indirect_debug",
-              shader::Stage::Fragment),
-         find("scene_renderer.forward",
-              localReflections ? "shadowed_local_reflections_indirect_debug"
-                               : "shadowed_indirect_debug",
-              shader::Stage::Fragment)}));
+    auto pass = std::unique_ptr<GeometryPass>(new GeometryPass());
     pass->device_ = &device;
     pass->shaderLibrary_ = &shaderLibrary;
     pass->geometryFrameLayout_ = wireframeFrameLayout;
     pass->clustered_ = clustered || lightmapped;
     pass->lightmapped_ = lightmapped;
     pass->baseLayouts_ = {frameLayout, materialLayout, environmentLayout};
+    if (!pass->clustered_) {
+        pass->indirectFragmentPackages_.emplace(std::array{
+            find("scene_renderer.forward",
+                 localReflections ? "local_reflections_indirect_debug" : "indirect_debug",
+                 shader::Stage::Fragment),
+            find("scene_renderer.forward",
+                 localReflections ? "shadowed_local_reflections_indirect_debug"
+                                  : "shadowed_indirect_debug",
+                 shader::Stage::Fragment),
+        });
+    }
+    const auto shadowVariants =
+        SelectForwardShaderVariants(localReflections, clustered, lightmapped, true);
     DUCT_TRY_ASSIGN(pass->shadowedVertexPackage_,
-                    find("scene_renderer.forward",
-                         lightmapped ? "shadowed_lightmapped" : "shadowed", shader::Stage::Vertex));
-    DUCT_TRY_ASSIGN(pass->shadowedFragmentPackage_,
-                    find("scene_renderer.forward",
-                         lightmapped ? (localReflections ? "shadowed_local_reflections_lightmapped"
-                                                         : "shadowed_lightmapped")
-                         : clustered
-                             ? (localReflections ? "shadowed_local_reflections_clustered"
-                                                 : "shadowed_clustered")
-                             : (localReflections ? "shadowed_local_reflections" : "shadowed"),
-                         shader::Stage::Fragment));
+                    find("scene_renderer.forward", shadowVariants.vertex, shader::Stage::Vertex));
+    DUCT_TRY_ASSIGN(
+        pass->shadowedFragmentPackage_,
+        find("scene_renderer.forward", shadowVariants.fragment, shader::Stage::Fragment));
     DUCT_TRY_ASSIGN(pass->shadowDepthVertexPackage_,
                     find("scene_renderer.shadow_depth", "default", shader::Stage::Vertex));
     DUCT_TRY_ASSIGN(pass->shadowDepthMaskPackage_,
@@ -388,8 +384,10 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
                                        bool depthPrepassed) -> Result<rhi::PipelineHandle> {
     const bool reflected = IsReflectedTransform(model);
     const bool transparent = queue == scene_renderer::RenderQueue::Transparent;
-    const std::size_t index = (depthPrepassed ? 32U : 0U) | (captureIrradiance ? 16U : 0U) |
-                              (indirectDebug ? 8U : 0U) | (transparent ? 4U : 0U) |
+    const bool useIndirectDebugShader = indirectDebug && !clustered_;
+    const bool usePrepassDepth = depthPrepassed && !transparent;
+    const std::size_t index = (usePrepassDepth ? 32U : 0U) | (captureIrradiance ? 16U : 0U) |
+                              (useIndirectDebugShader ? 8U : 0U) | (transparent ? 4U : 0U) |
                               (doubleSided ? 2U : 0U) | (reflected ? 1U : 0U);
     auto& pipelines = shadowed ? shadowedPipelines_ : pipelines_;
     if (pipelines[index].IsValid()) {
@@ -400,17 +398,17 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
                                                .attributes = kStaticVertexAttributes};
     DUCT_TRY_ASSIGN(auto state, MakeDrawQueuePipelineState(queue, depthFormat_, captureIrradiance));
     rhi::GraphicsPipelineDesc desc;
-    if (depthPrepassed) {
+    if (usePrepassDepth) {
         state.depthStencil.depthCompareOp = rhi::CompareOp::Equal;
         state.depthStencil.depthWriteEnable = false;
     }
     desc.vertexShader = shadowed ? shadowedVertexShader_ : vertexShader_;
     desc.fragmentShader = shadowed ? shadowedFragmentShader_ : fragmentShader_;
-    if (indirectDebug && !clustered_) {
+    if (useIndirectDebugShader) {
         const std::size_t shaderIndex = shadowed ? 1U : 0U;
         auto& shader = indirectFragmentShaders_[shaderIndex];
         if (!shader.IsValid()) {
-            const auto& package = indirectFragmentPackages_[shaderIndex];
+            const auto& package = (*indirectFragmentPackages_)[shaderIndex];
             if (package.IsErr()) {
                 Error error = package.GetError();
                 return duct::PropagateError(std::move(error),

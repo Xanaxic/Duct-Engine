@@ -38,8 +38,6 @@ class Device;
 
 namespace duct::render_pipeline_forward {
 
-struct LightClusterSlot;
-
 struct MaterialTextureFallbacks {
     std::reference_wrapper<const render_residency::TextureRecord> albedo;
     std::reference_wrapper<const render_residency::TextureRecord> normal;
@@ -88,8 +86,8 @@ class MaterialBindings final {
               const FrameUniforms& uniforms, const IrradianceSetUniforms& irradianceUniforms,
               rhi::CombinedImageSamplerBinding irradiance,
               rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData,
-              LightClusterSlot* clusters, rhi::CombinedImageSamplerBinding lightmap,
-              rhi::BindGroupHandle& lightmapGroup, rhi::TextureHandle sceneViewNormal,
+              rhi::BufferBinding localLights, rhi::CombinedImageSamplerBinding lightmap,
+              rhi::BindGroupHandle* auxiliaryFrameGroup, rhi::TextureHandle sceneViewNormal,
               rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao)
         -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout,
@@ -128,7 +126,8 @@ class MaterialBindings final {
     };
     struct SceneFrameBinding {
         rhi::BufferHandle frameUbo{}, irradianceUbo{};
-        rhi::BindGroupHandle bindGroup{}, wireframeBindGroup{}, lightmapBindGroup{};
+        rhi::BindGroupHandle bindGroup{}, clusteredBindGroup{}, lightmappedBindGroup{},
+            wireframeBindGroup{};
     };
     std::unordered_map<std::string, std::vector<SceneFrameBinding>> frameBindings_;
     rhi::BindGroupLayoutHandle shadowLayout_{};

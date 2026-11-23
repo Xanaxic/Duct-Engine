@@ -4,6 +4,7 @@
 #include "engine/rendering/rhi/rhi_handles.h"
 #include "engine/rendering/shader_system/shader_types.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -12,6 +13,30 @@ class Device;
 }
 
 namespace duct::render_pipeline_forward {
+
+struct ForwardShaderVariants {
+    const char* vertex;
+    const char* fragment;
+};
+
+[[nodiscard]] constexpr auto SelectForwardShaderVariants(bool localReflections, bool clustered,
+                                                         bool lightmapped, bool shadowed) noexcept
+    -> ForwardShaderVariants {
+    constexpr const char* fragments[2][3][2] = {
+        {{"standard_pbr", "local_reflections"},
+         {"clustered", "local_reflections_clustered"},
+         {"lightmapped", "local_reflections_lightmapped"}},
+        {{"shadowed", "shadowed_local_reflections"},
+         {"shadowed_clustered", "shadowed_local_reflections_clustered"},
+         {"shadowed_lightmapped", "shadowed_local_reflections_lightmapped"}},
+    };
+    const std::size_t layout = lightmapped ? 2U : clustered ? 1U : 0U;
+    return {
+        .vertex = lightmapped ? (shadowed ? "shadowed_lightmapped" : "lightmapped")
+                              : (shadowed ? "shadowed" : "standard_pbr"),
+        .fragment = fragments[shadowed][layout][localReflections],
+    };
+}
 
 [[nodiscard]] auto LoadShaderModule(rhi::Device& device, const shader::Package& package,
                                     const char* debugName) -> Result<rhi::ShaderHandle>;

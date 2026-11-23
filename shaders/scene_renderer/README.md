@@ -106,6 +106,12 @@ These commands must be run from this directory (`shaders/scene_renderer/`). The 
 - IBL remains enabled at grazing angles with clamped `N dot V = 0`; switching the entire environment contribution off at that boundary creates a dark seam on interpolated normals.
 - The irradiance cubemap stores the hemispherical integral `E = integral(L cos(theta) domega)`. The fragment shader applies the Lambert `albedo / pi` term so direct and IBL diffuse use the same energy convention.
 
+## Directional Lightmap
+
+The fragment shaders sample the L0 and L1 pages at mip 0, with UVs clamped inside each page.
+`../common/indirect_lighting.inc` supplies the L0 coverage test and L1 direction gain for both
+HLSL and GLSL; the L0 diffuse term retains the same Lambert and material factors.
+
 ## XeGTAO
 
 After the depth/normal prepass, `gtao_prefilter.comp.hlsl` builds five R32F depth mips in one

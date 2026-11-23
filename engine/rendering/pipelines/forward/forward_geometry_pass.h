@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -152,7 +153,7 @@ class GeometryPass final {
                                        const math::float4& color) -> Result<void>;
 
   private:
-    explicit GeometryPass(std::array<Result<shader::Package>, 2> indirectPackages) noexcept;
+    GeometryPass() noexcept = default;
     void Destroy() noexcept;
     [[nodiscard]] auto GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
                                            const math::float4x4& model, bool shadowed,
@@ -205,7 +206,7 @@ class GeometryPass final {
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};
     std::array<rhi::PipelineHandle, 64> pipelines_{};
-    std::array<Result<shader::Package>, 2> indirectFragmentPackages_;
+    std::optional<std::array<Result<shader::Package>, 2>> indirectFragmentPackages_;
     std::array<rhi::ShaderHandle, 2> indirectFragmentShaders_{};
     rhi::Format colorFormat_ = rhi::Format::Undefined;
     rhi::Format depthFormat_ = rhi::Format::Undefined;

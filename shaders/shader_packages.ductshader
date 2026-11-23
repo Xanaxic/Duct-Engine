@@ -512,7 +512,7 @@ vertex|scene_renderer.forward|lightmapped|vertex|TEXCOORD0|2|float2|24|72
 vertex|scene_renderer.forward|lightmapped|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|lightmapped|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|lightmapped|vertex|COLOR0|5|float4|56|72
-package|scene_renderer.forward|lightmapped|1|11|fragment|main|spirv|scene_renderer/scene_lightmapped.frag.spv|glslang-15.2.0|fb26db54ad63e1f1d116854b105844d360da8110e989684f0db9ba01ee1607b7
+package|scene_renderer.forward|lightmapped|1|11|fragment|main|spirv|scene_renderer/scene_lightmapped.frag.spv|glslang-15.2.0|d3d30f618ab77e93119def9a0693e5775287f9d208be5b0104c640dc631d62ca
 package|scene_renderer.forward|lightmapped|1|11|fragment|main|dxil|scene_renderer/scene_lightmapped.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|74e44a11b1b71d15112876433670faab7a52e8ddd1818306b613a40f4539c0b0
 resource|scene_renderer.forward|lightmapped|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|lightmapped|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
@@ -544,7 +544,7 @@ vertex|scene_renderer.forward|local_reflections_lightmapped|vertex|TEXCOORD0|2|f
 vertex|scene_renderer.forward|local_reflections_lightmapped|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|local_reflections_lightmapped|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|local_reflections_lightmapped|vertex|COLOR0|5|float4|56|72
-package|scene_renderer.forward|local_reflections_lightmapped|1|11|fragment|main|spirv|scene_renderer/scene_local_reflections_lightmapped.frag.spv|glslang-15.2.0|1ff2a871f6519a8f3ed39391089d130627f6b7c459525d9c5d4e283faeaffa01
+package|scene_renderer.forward|local_reflections_lightmapped|1|11|fragment|main|spirv|scene_renderer/scene_local_reflections_lightmapped.frag.spv|glslang-15.2.0|203e753d2b6c31847d01087fc978b3486a41fd7cc8a73af0d07e17b8c5ef6210
 package|scene_renderer.forward|local_reflections_lightmapped|1|11|fragment|main|dxil|scene_renderer/scene_local_reflections_lightmapped.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|e625ed65dc37f667858d4c8393bbd4f6efcd099d9c9bedb8cb2fc983ad97207a
 resource|scene_renderer.forward|local_reflections_lightmapped|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|local_reflections_lightmapped|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
@@ -584,7 +584,7 @@ vertex|scene_renderer.forward|shadowed_lightmapped|vertex|TEXCOORD0|2|float2|24|
 vertex|scene_renderer.forward|shadowed_lightmapped|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|shadowed_lightmapped|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|shadowed_lightmapped|vertex|COLOR0|5|float4|56|72
-package|scene_renderer.forward|shadowed_lightmapped|1|11|fragment|main|spirv|scene_renderer/scene_shadowed_lightmapped.frag.spv|glslang-15.2.0|eab095e7c2ac5bf11869ae0a62a630d8b58a3f23f54915de15883ec1e696f99b
+package|scene_renderer.forward|shadowed_lightmapped|1|11|fragment|main|spirv|scene_renderer/scene_shadowed_lightmapped.frag.spv|glslang-15.2.0|3b4cbd475cdf38da5c61dbcbd3207dea63932333ea0996007cf4d6358f59fdfc
 package|scene_renderer.forward|shadowed_lightmapped|1|11|fragment|main|dxil|scene_renderer/scene_shadowed_lightmapped.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|916a61fb2d3fe0d8a2189d9e7918e532ed4a86631485177ac58f9786cadc03ed
 resource|scene_renderer.forward|shadowed_lightmapped|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|shadowed_lightmapped|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment
@@ -618,7 +618,7 @@ vertex|scene_renderer.forward|shadowed_local_reflections_lightmapped|vertex|TEXC
 vertex|scene_renderer.forward|shadowed_local_reflections_lightmapped|vertex|TANGENT|3|float4|32|72
 vertex|scene_renderer.forward|shadowed_local_reflections_lightmapped|vertex|TEXCOORD1|4|float2|48|72
 vertex|scene_renderer.forward|shadowed_local_reflections_lightmapped|vertex|COLOR0|5|float4|56|72
-package|scene_renderer.forward|shadowed_local_reflections_lightmapped|1|11|fragment|main|spirv|scene_renderer/scene_shadowed_local_reflections_lightmapped.frag.spv|glslang-15.2.0|6e89878c251921236a916dac8e163a843d4db373759fade64c1b039d07ddb0d5
+package|scene_renderer.forward|shadowed_local_reflections_lightmapped|1|11|fragment|main|spirv|scene_renderer/scene_shadowed_local_reflections_lightmapped.frag.spv|glslang-15.2.0|6ee655da4d1e8f0f37fed8e9695200f636255976ca48cc64537df3a3021d7658
 package|scene_renderer.forward|shadowed_local_reflections_lightmapped|1|11|fragment|main|dxil|scene_renderer/scene_shadowed_local_reflections_lightmapped.ps.dxil|dxc-1.9.2602.24-5191-d355aa83|773cf51ebadce4a197aef9bc5fe3e54ab61fa8998e8aeb6588aa6e84188d3761
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Frame|SceneFrameUniforms|0|uniform|vertex+fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Frame|IrradianceVolumeUniforms|1|uniform|fragment

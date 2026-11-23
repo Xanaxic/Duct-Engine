@@ -512,8 +512,12 @@ ViewShading variant explicitly and visits it once per draw queue, sharing one in
 
 One PipelineInstance owns shared residency, shader/PSO/layouts, overlay pipelines and the frame upload
 transactions. ViewState is keyed by OutputId and owns camera, extent, clear, prepared geometry and
-environment, object-mask request and FrameTargets. Material frame UBO/bind groups and tonemap input
-bindings are also keyed by OutputId. All view passes enter the same FrameGraph with distinct names and
+environment, object-mask request and FrameTargets. `MaterialBindings` owns frame UBOs and all main
+geometry bind groups (base, clustered and lightmapped) by OutputId and retired frame slot.
+`LightClusterSlot` owns the compute inputs, output and compute binding only. Sky and probe previews
+still use the base frame layout; depth/normal and wireframe use the uniform-only layout.
+`PostChain` owns the manual/auto tonemap programs separately from each view's frame-slot bindings.
+All view passes enter the same FrameGraph with distinct names and
 GraphBindingIdentity values; SceneColor/SceneDepth remain transient and use the existing pool.
 Sky and geometry recording select their graphics pipeline before binding their view's frame and
 environment groups, so a previous view's postprocess pipeline cannot govern those bindings.
@@ -545,8 +549,9 @@ no geometry; Lit may still draw an admitted environment sky, while Wireframe ret
 Reflection capture views use the ordinary Forward scene/lighting and pre-tonemap HDR SceneColor,
 but skip local-probe extraction and all editor overlay passes. Normal view behavior is unchanged.
 An immutable product lighting preview (reflection cubes and irradiance atlases) is uploaded as
-a whole set in its own residency transaction
-before the normal geometry/material upload transaction. Failure rolls back the whole offered set while
+a whole set in its own residency transaction before the normal geometry/material upload transaction.
+Ordered CPU irradiance inputs are resolved once per view for both transactions. The preview index is
+selected from the same atlas-region order used by the shaders. Failure rolls back the whole offered set while
 the previous accepted generation remains available. This-frame diagnostics identify a preview upload
 failure only after successful rollback, allowing the editor to abort the unsubmitted frame and fail the
 bake without relabelling unrelated scene or device/cleanup errors. Capture/readback scheduling belongs to render runtime; progressive

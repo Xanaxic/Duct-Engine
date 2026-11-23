@@ -35,14 +35,23 @@ struct TonemapPassResources {
     rhi::ShaderHandle vertexShader{};
     rhi::ShaderHandle fragmentShader{};
     rhi::BindGroupLayoutHandle bindGroupLayout{};
-    rhi::BindGroupHandle bindGroup{};
     rhi::SamplerHandle sceneColorSampler{};
-    rhi::TextureHandle boundSceneColor{};
     rhi::PipelineHandle pipelineLayout{};
     rhi::PipelineHandle pipeline{};
     rhi::Format outputFormat = rhi::Format::Undefined;
     bool autoExposure = false;
+};
+
+struct TonemapInputBinding {
+    rhi::BindGroupHandle bindGroup{};
+    rhi::TextureHandle boundSceneColor{};
     rhi::BufferHandle boundExposure{};
+    bool autoExposure = false;
+};
+
+struct StandaloneTonemapPass {
+    TonemapPassResources program;
+    TonemapInputBinding input;
 };
 
 struct TonemapPassDesc {
@@ -54,21 +63,47 @@ struct TonemapPassDesc {
     frame_graph::ResourceHandle exposureBuffer = frame_graph::kInvalidResourceHandle;
 };
 
-[[nodiscard]] auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime,
-                                              const TonemapPassCreateDesc& desc)
+[[nodiscard]] auto CreateTonemapProgram(gpu_runtime::Runtime& runtime,
+                                        const TonemapPassCreateDesc& desc)
     -> Result<TonemapPassResources>;
 
+[[nodiscard]] auto CreateTonemapInputBinding(gpu_runtime::Runtime& runtime,
+                                             const TonemapPassResources& program,
+                                             const char* debugName) -> Result<TonemapInputBinding>;
+
+[[nodiscard]] auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime,
+                                              const TonemapPassCreateDesc& desc)
+    -> Result<StandaloneTonemapPass>;
+
 [[nodiscard]] auto BindTonemapPassInput(gpu_runtime::Runtime& runtime,
-                                        TonemapPassResources& resources,
-                                        rhi::TextureHandle sceneColor,
+                                        const TonemapPassResources& program,
+                                        TonemapInputBinding& input, rhi::TextureHandle sceneColor,
                                         rhi::BufferHandle exposure = {}) -> Result<void>;
 
+[[nodiscard]] inline auto BindTonemapPassInput(gpu_runtime::Runtime& runtime,
+                                               StandaloneTonemapPass& pass,
+                                               rhi::TextureHandle sceneColor,
+                                               rhi::BufferHandle exposure = {}) -> Result<void> {
+    return BindTonemapPassInput(runtime, pass.program, pass.input, sceneColor, exposure);
+}
+
 [[nodiscard]] auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime,
-                                               TonemapPassResources& resources,
+                                               TonemapPassResources& program,
                                                rhi::GpuRetirementToken completedToken)
     -> Result<void>;
 
-[[nodiscard]] auto AddTonemapPass(frame_graph::Graph& graph, TonemapPassResources& resources,
-                                  const TonemapPassDesc& desc) -> Result<Image>;
+[[nodiscard]] auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime,
+                                               StandaloneTonemapPass& pass,
+                                               rhi::GpuRetirementToken completedToken)
+    -> Result<void>;
+
+[[nodiscard]] auto AddTonemapPass(frame_graph::Graph& graph, const TonemapPassResources& program,
+                                  TonemapInputBinding& input, const TonemapPassDesc& desc)
+    -> Result<Image>;
+
+[[nodiscard]] inline auto AddTonemapPass(frame_graph::Graph& graph, StandaloneTonemapPass& pass,
+                                         const TonemapPassDesc& desc) -> Result<Image> {
+    return AddTonemapPass(graph, pass.program, pass.input, desc);
+}
 
 } // namespace duct::postprocess

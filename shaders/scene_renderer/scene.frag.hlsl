@@ -243,7 +243,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
         const float inset = 0.5 / float(height);
         uvL0.y = clamp(uvL0.y, inset, 0.5 - inset);
         L0 = lightmapAtlas.SampleLevel(lightmapSampler, uvL0, 0.0);
-        hasBakedSurface = L0.a > 0.5;
+        hasBakedSurface = HasBakedLightmapSurface(L0.a);
     }
     if (environmentFlags.x != 0u || volumeDiffuse || hasBakedSurface) {
 #else
@@ -262,16 +262,9 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
 #ifdef DUCT_LIGHTMAP
         if (hasBakedSurface) {
             const float2 uvL1 = uvL0 + float2(0.0, 0.5);
-            const float3 v = lightmapAtlas.SampleLevel(lightmapSampler, uvL1, 0.0).rgb;
-            const float s = min(length(v), 1.0);
-            float gain = 1.0;
-            if (s > 0.0) {
-                const float3 D = normalize(v);
-                const float c0 = max(dot(geometricNormal, D), 0.0);
-                const float c1 = max(dot(normal, D), 0.0);
-                gain = clamp(1.0 + s * (c1 - c0) / max(c0, 0.25), 0.0, 4.0);
-            }
-            indirectDiffuse = kD * L0.rgb * gain * albedo / kPi;
+            const float3 L1 = lightmapAtlas.SampleLevel(lightmapSampler, uvL1, 0.0).rgb;
+            indirectDiffuse = EvaluateBakedLightmapDiffuse(
+                L0.rgb, L1, geometricNormal, normal, kD, albedo, kPi);
         }
 #endif
     }

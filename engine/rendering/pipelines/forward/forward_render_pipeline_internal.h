@@ -130,7 +130,10 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> Result<void>;
     [[nodiscard]] auto ReleaseQueuedTransientResources() -> Result<void>;
     [[nodiscard]] auto PrepareGpuFrame(render::FrameSerial serial) -> Result<void>;
-    [[nodiscard]] auto UploadLightingPreviews(render::FrameSerial serial) -> Result<void>;
+    struct PreparedViewLighting;
+    [[nodiscard]] auto UploadLightingPreviews(render::FrameSerial serial,
+                                              std::span<PreparedViewLighting> lighting)
+        -> Result<void>;
     [[nodiscard]] auto EnsureGeometry(bool localReflections, bool clustered, bool lightmapped)
         -> Result<GeometryPass*>;
     struct ViewState {
@@ -144,11 +147,11 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::BindGroupHandle shadowBindGroup{};
         rhi::BindGroupHandle frameBindGroup{};
         rhi::BindGroupHandle geometryFrameBindGroup{};
+        rhi::BindGroupHandle auxiliaryFrameBindGroup{};
         rhi::TextureHandle sceneViewNormalFallback{};
         rhi::TextureHandle gtaoFallback{};
         GtaoFrame gtaoFrame;
         std::vector<GtaoBindGroups> gtaoSlots;
-        rhi::BindGroupHandle lightmapBindGroup{};
         FrameUniforms frameUniforms{};
         LightClusterInput lightInput;
         std::vector<LightClusterSlot> lightSlots;

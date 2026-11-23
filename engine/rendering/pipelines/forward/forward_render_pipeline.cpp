@@ -525,20 +525,18 @@ auto PipelineInstance::EnsureGeometry(bool localReflections, bool clustered, boo
     if (geometry)
         return Result<GeometryPass*>::Ok(geometry.get());
     const auto backend = device_.rhiDevice->GetBackend();
-    DUCT_TRY_ASSIGN(auto vertex, localShaderLibrary_->FindVariantStage(
-                                     {.shader = {"scene_renderer.forward"},
-                                      .variant = lightmapped ? "lightmapped" : "standard_pbr",
-                                      .entryPoint = {"main"}},
-                                     shader::Stage::Vertex, backend));
-    const char* variant =
-        lightmapped ? (localReflections ? "local_reflections_lightmapped" : "lightmapped")
-        : clustered ? (localReflections ? "local_reflections_clustered" : "clustered")
-                    : "local_reflections";
-    DUCT_TRY_ASSIGN(
-        auto fragment,
-        localShaderLibrary_->FindVariantStage(
-            {.shader = {"scene_renderer.forward"}, .variant = variant, .entryPoint = {"main"}},
-            shader::Stage::Fragment, backend));
+    const auto variants =
+        SelectForwardShaderVariants(localReflections, clustered, lightmapped, false);
+    DUCT_TRY_ASSIGN(auto vertex,
+                    localShaderLibrary_->FindVariantStage({.shader = {"scene_renderer.forward"},
+                                                           .variant = variants.vertex,
+                                                           .entryPoint = {"main"}},
+                                                          shader::Stage::Vertex, backend));
+    DUCT_TRY_ASSIGN(auto fragment,
+                    localShaderLibrary_->FindVariantStage({.shader = {"scene_renderer.forward"},
+                                                           .variant = variants.fragment,
+                                                           .entryPoint = {"main"}},
+                                                          shader::Stage::Fragment, backend));
     auto reflection = vertex.reflection;
     MergeShaderReflection(reflection, fragment.reflection);
     const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
@@ -560,16 +558,28 @@ auto PipelineInstance::EnsureGeometry(bool localReflections, bool clustered, boo
     return Result<GeometryPass*>::Ok(geometry.get());
 }
 
-auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial) -> Result<void> {
+struct PipelineInstance::PreparedViewLighting {
+    const scene_renderer::RenderSceneFrame* frame = nullptr;
+    const scene_renderer::RenderIrradianceVolume* volume = nullptr;
+    std::vector<render_residency::IrradianceVolumeInput> cpu;
+};
+
+auto PipelineInstance::UploadLightingPreviews(render::FrameSerial serial,
+                                              std::span<PreparedViewLighting> lighting)
+    -> Result<void> {
     std::optional<render_residency::UploadTransaction> transaction;
-    for (const auto& settings : frameSettings_->views) {
+    for (std::size_t i = 0; i < lighting.size(); ++i) {
+        const auto& settings = frameSettings_->views[i];
+        auto& prepared = lighting[i];
         DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
-        const auto& scene = published.get().scene;
-        const auto* irradiance =
-            settings.captureReflectionRadiance && settings.irradianceVolume
-                ? settings.irradianceVolume.get()
-                : (scene.irradianceVolume ? &*scene.irradianceVolume : nullptr);
-        DUCT_TRY_ASSIGN(auto cpu, CpuIrradianceVolumes(irradiance, *device_.resourceRegistry));
+        prepared.frame = &published.get();
+        const auto& scene = prepared.frame->scene;
+        prepared.volume = settings.captureReflectionRadiance && settings.irradianceVolume
+                              ? settings.irradianceVolume.get()
+                              : (scene.irradianceVolume ? &*scene.irradianceVolume : nullptr);
+        DUCT_TRY_ASSIGN(prepared.cpu,
+                        CpuIrradianceVolumes(prepared.volume, *device_.resourceRegistry));
+        const auto& cpu = prepared.cpu;
         const bool uploadReflections = scene.reflectionPreview && !scene.reflectionProbes.empty();
         if (!uploadReflections && cpu.empty())
             continue;
@@ -635,12 +645,14 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     // Capture batches replace their view IDs. Retire the completed batch before allocating
     // its replacement, not after both batches have consumed the descriptor budget.
     DUCT_TRY(RetireUnusedViews());
-    DUCT_TRY(UploadLightingPreviews(serial));
+    std::vector<PreparedViewLighting> preparedViews(frameSettings_->views.size());
+    DUCT_TRY(UploadLightingPreviews(serial, preparedViews));
     DUCT_TRY_ASSIGN(auto upload, residency_->BeginUploadTransaction());
     rhi::TextureHandle whiteTexture;
-    for (auto& settings : frameSettings_->views) {
-        DUCT_TRY_ASSIGN(auto published, sceneSource_->ReadFrame(serial, settings.outputId));
-        const auto& frame = published.get();
+    for (std::size_t viewIndex = 0; viewIndex < preparedViews.size(); ++viewIndex) {
+        auto& settings = frameSettings_->views[viewIndex];
+        const auto& prepared = preparedViews[viewIndex];
+        const auto& frame = *prepared.frame;
         auto& owner = views_[settings.outputId.value];
         if (!owner) {
             owner = std::make_shared<ViewState>();
@@ -677,10 +689,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.irradianceProbePreviewCount = 0;
         view.irradianceUniforms = {};
         view.frameBindGroup.Reset();
-        const auto* volume =
-            settings.captureReflectionRadiance && settings.irradianceVolume
-                ? settings.irradianceVolume.get()
-                : (frame.scene.irradianceVolume ? &*frame.scene.irradianceVolume : nullptr);
+        const auto* volume = prepared.volume;
         const bool shaded = std::holds_alternative<ViewLitShading>(settings.shading);
         if (shaded && !whiteTexture.IsValid()) {
             DUCT_TRY_ASSIGN(const auto white, GetStandardPBRWhiteTexture(*residency_, &upload));
@@ -700,6 +709,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 view.sceneViewNormalFallback = inertEnergy;
         }
         if (shaded && volume) {
+            const render_assets::IrradianceSetLayout* layout = nullptr;
             if (const auto* gpu =
                     std::get_if<std::shared_ptr<const scene_renderer::GpuIrradianceVolume>>(
                         volume)) {
@@ -718,12 +728,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 view.irradianceGeometry = source.images[1];
                 view.irradianceData = source.images[2];
                 view.irradianceUniforms = BuildIrradianceSetUniforms(source);
-
+                layout = &source.layout;
             } else {
-                DUCT_TRY_ASSIGN(auto sources,
-                                CpuIrradianceVolumes(volume, *device_.resourceRegistry));
                 DUCT_TRY_ASSIGN(auto resident,
-                                residency_->GetOrUploadIrradianceVolumes(sources, &upload));
+                                residency_->GetOrUploadIrradianceVolumes(prepared.cpu, &upload));
                 const auto& record = resident.get();
                 view.irradianceEnergy = {.texture = record.irradiance.texture,
                                          .sampler = record.irradiance.sampler};
@@ -734,26 +742,16 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 scene_renderer::GpuIrradianceVolume atlas;
                 atlas.layout = record.layout;
                 view.irradianceUniforms = BuildIrradianceSetUniforms(atlas);
+                layout = &record.layout;
             }
             if (showPreviews && !settings.captureIrradiance) {
-                // The source identity is outside the shader ABI; compare CPU metadata once.
-                std::vector<core::SceneEntityId> ids;
-                if (view.gpuIrradiance)
-                    for (const auto& region : view.gpuIrradiance->layout.regions)
-                        ids.push_back(region.volumeId);
-                else {
-                    DUCT_TRY_ASSIGN(auto sources,
-                                    CpuIrradianceVolumes(volume, *device_.resourceRegistry));
-                    for (const auto& input : sources)
-                        ids.push_back(input.volume.get().GetDesc().volumeId);
+                for (std::size_t i = 0; i < layout->regions.size(); ++i) {
+                    if (layout->regions[i].volumeId != settings.irradianceProbePreview)
+                        continue;
+                    view.irradianceUniforms.countPreview[1] = static_cast<std::uint32_t>(i);
+                    const auto& counts = view.irradianceUniforms.regions[i].volume.countsColumns;
+                    view.irradianceProbePreviewCount = counts[0] * counts[1] * counts[2];
                 }
-                for (std::size_t i = 0; i < ids.size(); ++i)
-                    if (ids[i] == settings.irradianceProbePreview) {
-                        view.irradianceUniforms.countPreview[1] = static_cast<std::uint32_t>(i);
-                        const auto& counts =
-                            view.irradianceUniforms.regions[i].volume.countsColumns;
-                        view.irradianceProbePreviewCount = counts[0] * counts[1] * counts[2];
-                    }
             }
 
         } else if (shaded) {
@@ -765,7 +763,6 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.lightInput = {};
         view.activeLights = nullptr;
         view.lightmap = {};
-        view.lightmapBindGroup.Reset();
         if (shaded && !settings.captureIrradiance && !settings.captureReflectionRadiance &&
             !frame.scene.lightmapAtlas.IsNull()) {
             DUCT_TRY_ASSIGN(auto atlas, device_.resourceRegistry->Get<resource::TextureResource>(
@@ -1284,7 +1281,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             }
 
             if (preparedEnvironment.drawSkybox) {
-                auto skyDraw = sky_->Record(ctx.commandList, view.frameBindGroup,
+                auto skyDraw = sky_->Record(ctx.commandList, view.auxiliaryFrameBindGroup,
                                             preparedEnvironment.bindGroup);
                 if (skyDraw.IsErr()) {
                     return EndRendering(ctx.commandList, skyDraw);
@@ -1292,11 +1289,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             }
 
             auto geometryDraw = view.geometry->RecordOpaqueAndAlphaTest(
-                ctx.commandList, view.draws,
-                view.lightmapBindGroup.IsValid() ? view.lightmapBindGroup
-                : view.activeLights              ? view.activeLights->sceneBindings
-                                                 : view.frameBindGroup,
-                preparedEnvironment.bindGroup, view.shadowBindGroup);
+                ctx.commandList, view.draws, view.frameBindGroup, preparedEnvironment.bindGroup,
+                view.shadowBindGroup);
             if (geometryDraw.IsErr()) {
                 return EndRendering(ctx.commandList, geometryDraw);
             }
@@ -1386,14 +1380,14 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(appendProbePreviews("reflection_probe_previews", "Reflection probe previews",
                                      [this, &view](rhi::CommandList& commands) {
                                          return reflectionProbePreviews_->Record(
-                                             commands, view.frameBindGroup,
+                                             commands, view.auxiliaryFrameBindGroup,
                                              view.reflectionProbePreviews);
                                      }));
     if (view.irradianceProbePreviewCount != 0)
         DUCT_TRY(appendProbePreviews(
             "irradiance_probe_previews", "Irradiance probe previews",
             [this, &view](rhi::CommandList& commands) {
-                return irradianceProbePreviews_->Record(commands, view.frameBindGroup,
+                return irradianceProbePreviews_->Record(commands, view.auxiliaryFrameBindGroup,
                                                         view.irradianceProbePreviewCount);
             },
             true));
@@ -1473,11 +1467,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 }
 
                 auto transparentDraw = view.geometry->RecordTransparent(
-                    ctx.commandList, view.draws,
-                    view.lightmapBindGroup.IsValid() ? view.lightmapBindGroup
-                    : view.activeLights              ? view.activeLights->sceneBindings
-                                                     : view.frameBindGroup,
-                    preparedEnvironment.bindGroup, view.shadowBindGroup);
+                    ctx.commandList, view.draws, view.frameBindGroup, preparedEnvironment.bindGroup,
+                    view.shadowBindGroup);
                 if (transparentDraw.IsErr()) {
                     return EndRendering(ctx.commandList, transparentDraw);
                 }
@@ -2071,13 +2062,21 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                                             view->gtaoSlots[frameResource.frameSlot]));
         }
         view->geometryFrameBindGroup.Reset();
-        DUCT_TRY_ASSIGN(view->frameBindGroup,
-                        materialBindings_->BindFrame(
-                            view->settings.outputId, frameResource, view->frameUniforms,
-                            view->irradianceUniforms, view->irradianceEnergy,
-                            view->irradianceGeometry, view->irradianceData, view->activeLights,
-                            view->lightmap, view->lightmapBindGroup, sceneViewNormal,
-                            normal ? &view->geometryFrameBindGroup : nullptr, gtaoTexture));
+        view->auxiliaryFrameBindGroup.Reset();
+        const bool needsAuxiliaryFrame = view->environment.drawSkybox ||
+                                         !view->reflectionProbePreviews.empty() ||
+                                         view->irradianceProbePreviewCount != 0;
+        rhi::BufferBinding localLights;
+        if (const auto* slot = view->activeLights)
+            localLights = {.buffer = slot->storage, .range = slot->storageBytes, .stride = 4};
+        DUCT_TRY_ASSIGN(
+            view->frameBindGroup,
+            materialBindings_->BindFrame(
+                view->settings.outputId, frameResource, view->frameUniforms,
+                view->irradianceUniforms, view->irradianceEnergy, view->irradianceGeometry,
+                view->irradianceData, localLights, view->lightmap,
+                needsAuxiliaryFrame ? &view->auxiliaryFrameBindGroup : nullptr, sceneViewNormal,
+                normal ? &view->geometryFrameBindGroup : nullptr, gtaoTexture));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

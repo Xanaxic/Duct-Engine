@@ -4,6 +4,7 @@
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline_internal.h"
 #include "engine/rendering/pipelines/forward/forward_runtime_controls.h"
+#include "engine/rendering/pipelines/forward/forward_shader_layout.h"
 #include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "tests/shared/irradiance_volume_fixture.h"
@@ -652,12 +653,14 @@ class ForwardProductTest : public ::testing::Test {
         EXPECT_TRUE(jobs.Shutdown().IsOk());
     }
 
-    void Prepare() {
+    void Prepare(duct::render::IndirectLightingView indirectView =
+                     duct::render::IndirectLightingView::Normal) {
         ASSERT_TRUE(CaptureForwardTestFrame(*source).IsOk());
         ASSERT_TRUE(pipeline->BeginFrame({.snapshot = snapshot, .frameToken = token}).IsOk());
         ASSERT_TRUE(pipeline
                         ->SetFrameSettings({.serial = kForwardTestSerial,
-                                            .views = {{.outputId = {"test.swapchain"}}}})
+                                            .views = {{.outputId = {"test.swapchain"},
+                                                       .indirectLightingView = indirectView}}})
                         .IsOk());
         const auto extracted =
             pipeline->Extract({.snapshot = snapshot, .frameContext = frameContext});
@@ -685,6 +688,39 @@ class ForwardProductTest : public ::testing::Test {
     duct::render::FrameToken token;
     duct::render::FrameContext frameContext;
 };
+
+TEST(ForwardShaderLayout, GeometryVariantsMatchPackagedShaderFamilies) {
+    using duct::render_pipeline_forward::SelectForwardShaderVariants;
+    constexpr auto base = SelectForwardShaderVariants(false, false, false, false);
+    EXPECT_STREQ(base.vertex, "standard_pbr");
+    EXPECT_STREQ(base.fragment, "standard_pbr");
+    constexpr auto clustered = SelectForwardShaderVariants(true, true, false, true);
+    EXPECT_STREQ(clustered.vertex, "shadowed");
+    EXPECT_STREQ(clustered.fragment, "shadowed_local_reflections_clustered");
+    for (const bool lights : {false, true}) {
+        const auto lightmapped = SelectForwardShaderVariants(true, lights, true, true);
+        EXPECT_STREQ(lightmapped.vertex, "shadowed_lightmapped") << lights;
+        EXPECT_STREQ(lightmapped.fragment, "shadowed_local_reflections_lightmapped") << lights;
+    }
+}
+
+TEST_F(ForwardProductTest, ClusteredIndirectViewChangeReusesTheSameGeometryPipeline) {
+    using namespace duct;
+    auto lamp = scene.CreateEntity();
+    ASSERT_TRUE(lamp.IsOk());
+    ASSERT_TRUE(
+        world.AddComponent<scene::PointLight>(lamp.Unwrap(), scene::PointLight{.intensity = 2})
+            .IsOk());
+
+    ASSERT_NO_FATAL_FAILURE(Prepare());
+    ASSERT_NO_FATAL_FAILURE(End());
+    const auto created = device.GetPipelineCount();
+
+    // Both views keep clustered direct lighting and select the same fragment package.
+    ASSERT_NO_FATAL_FAILURE(Prepare(render::IndirectLightingView::IndirectOff));
+    EXPECT_EQ(device.GetPipelineCount(), created);
+    ASSERT_NO_FATAL_FAILURE(End());
+}
 
 TEST_F(ForwardProductTest, UnavailablePrimaryOnlyBlocksDirectPresentationNotViewportTextures) {
     using namespace duct;
@@ -1832,11 +1868,10 @@ TEST(ForwardMaterialBindings, DeviceLostDestroyAbandonsFrameRecordsWithoutDevice
         duct::render_pipeline_forward::MaterialBindings::Create(device, gpuRuntime, sceneLayout);
     ASSERT_TRUE(bindingsResult.IsOk()) << bindingsResult.GetError().Message();
     auto bindings = std::move(bindingsResult).Unwrap();
-    duct::rhi::BindGroupHandle lightmapGroup;
     auto bound = bindings->BindFrame({"test.swapchain"}, {.frameSlot = 0, .framesInFlight = 2}, {},
                                      {}, {.texture = atlas.Unwrap()}, {.texture = atlas.Unwrap()},
-                                     {.texture = atlas.Unwrap()}, nullptr, {}, lightmapGroup,
-                                     atlas.Unwrap(), nullptr, atlas.Unwrap());
+                                     {.texture = atlas.Unwrap()}, {}, {}, nullptr, atlas.Unwrap(),
+                                     nullptr, atlas.Unwrap());
     ASSERT_TRUE(bound.IsOk()) << bound.GetError().Message();
     const auto frameBindGroup = bound.Unwrap();
     const auto frameLayout = bindings->FrameLayout();

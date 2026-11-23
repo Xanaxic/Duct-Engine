@@ -67,8 +67,8 @@ class PostChain final {
 
   private:
     struct ViewInputs {
-        std::vector<std::array<std::shared_ptr<TonemapPassResources>, 2>> slots;
-        TonemapPassResources* active = nullptr;
+        std::vector<std::array<std::shared_ptr<TonemapInputBinding>, 2>> slots;
+        TonemapInputBinding* active = nullptr;
     };
     struct ExposureHistory {
         rhi::BufferHandle buffer{};
@@ -84,7 +84,7 @@ class PostChain final {
     };
     [[nodiscard]] auto GetOrCreateViewInput(const render::OutputId& outputId, std::uint32_t slot,
                                             bool autoExposure)
-        -> Result<std::shared_ptr<TonemapPassResources>>;
+        -> Result<std::shared_ptr<TonemapInputBinding>>;
     [[nodiscard]] auto RecreateTonemapResources(rhi::Format outputFormat) -> Result<void>;
     [[nodiscard]] auto EnsureAutoTonemap() -> Result<void>;
     [[nodiscard]] auto RetireTonemapInputs(ViewInputs& inputs, rhi::GpuRetirementToken token)
