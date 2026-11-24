@@ -41,6 +41,24 @@ TEST(EnvironmentComponent, EnabledAmbientOcclusionValidatesFiniteAuthoredValues)
         Issue::None);
 }
 
+TEST(EnvironmentComponent, EnabledBloomValidatesAuthoredEndpointsAndRejectsNonFiniteValues) {
+    using namespace duct::scene;
+    using Issue = BloomFieldIssue;
+    EXPECT_EQ(EnvironmentComponent{}.Bloom(), (BloomSettings{false, 0.08F, 1.0F, 0.5F, 1.0F}));
+    EXPECT_EQ(ValidateBloomFields({true, 0.0F, 0.0F, 0.0F, 0.25F}), Issue::None);
+    EXPECT_EQ(ValidateBloomFields({true, 4.0F, 16.0F, 1.0F, 2.0F}), Issue::None);
+    EXPECT_EQ(ValidateBloomFields({.enabled = true, .intensity = -0.001F}), Issue::Intensity);
+    EXPECT_EQ(ValidateBloomFields({.enabled = true, .threshold = 16.001F}), Issue::Threshold);
+    EXPECT_EQ(ValidateBloomFields({.enabled = true, .softKnee = 1.001F}), Issue::SoftKnee);
+    EXPECT_EQ(ValidateBloomFields({.enabled = true, .filterRadius = 0.249F}), Issue::FilterRadius);
+    EXPECT_EQ(
+        ValidateBloomFields({.enabled = true, .threshold = std::numeric_limits<float>::infinity()}),
+        Issue::Threshold);
+    EXPECT_EQ(ValidateBloomFields(
+                  {.enabled = true, .filterRadius = std::numeric_limits<float>::quiet_NaN()}),
+              Issue::FilterRadius);
+}
+
 TEST(EnvironmentComponent, ReflectionExposesEnvironmentRefAsAssetId) {
     duct::core::TypeRegistry typeRegistry;
     duct::serial::ReflectionRegistry refReg(typeRegistry);

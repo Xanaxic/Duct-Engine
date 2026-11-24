@@ -141,9 +141,9 @@ struct BindGroupWrite {
                                  ErrorSubsystem::Rendering);
     }
     if (desc.type == BindingType::ReadOnlyStorageBuffer &&
-        desc.stages != ShaderStageMask::Fragment) {
+        desc.stages != ShaderStageMask::Fragment && desc.stages != ShaderStageMask::Compute) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ReadOnlyStorageBuffer: only the Fragment stage is supported",
+                                 "ReadOnlyStorageBuffer: expected Fragment or Compute visibility",
                                  ErrorSubsystem::Rendering);
     }
     if (desc.count == 0) {

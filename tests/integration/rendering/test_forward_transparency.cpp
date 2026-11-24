@@ -546,7 +546,9 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     const std::function<void()>& afterCaptureSubmit = {},
     duct::editor::LightingBake* bake = nullptr, const std::function<void()>& beforeSubmission = {},
     const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& appendReadback = {},
-    float deltaSeconds = 0.0F, duct::app::GpuFrameTimer* timer = nullptr)
+    float deltaSeconds = 0.0F, duct::app::GpuFrameTimer* timer = nullptr,
+    const std::function<void(const duct::frame_graph::Physicalization&,
+                             duct::rhi::FrameResourceContext)>& inspectPhysicalization = {})
     -> duct::Result<ViewportReadback> {
     (void)platform.PollEvents();
 
@@ -821,6 +823,9 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
             ErrorCode::InvalidState,
             "Forward transparency product graph returned an empty transient physicalization");
     }
+
+    if (inspectPhysicalization)
+        inspectPhysicalization(*physicalization, active.frame);
 
     std::optional<duct::frame_graph::PassTimestamps> timestamps;
     if (timer) {
@@ -4452,6 +4457,522 @@ class ForwardAutoExposure : public ForwardIndirectLighting {
     duct::scene::EnvironmentComponent* exposure_ = nullptr;
     std::uint64_t environmentCount_ = 0;
 };
+
+class ForwardBloom : public ForwardAutoExposure {
+  protected:
+    void SetUp() override {
+        ForwardAutoExposure::SetUp();
+        if (HasFatalFailure() || IsSkipped())
+            return;
+        ASSERT_TRUE(setup_->context.adapter.has_value());
+        ASSERT_NE(setup_->context.adapter->type, duct::rhi::AdapterType::Software);
+        std::printf("[Bloom adapter] %s\n", setup_->context.adapter->name.c_str());
+        exposure_->exposureMode = duct::scene::ExposureMode::Manual;
+        exposure_->aoEnabled = false;
+    }
+
+    // Write a known HDR pattern after metering, through the same overlay phase as the editor.
+    class Pattern final : public duct::render::OverlayPass {
+      public:
+        duct::postprocess::StandaloneTonemapPass copy;
+        duct::rhi::TextureHandle source;
+        duct::render::Extent2D extent;
+
+        auto Build(duct::render::OverlayFrameContext& overlay, duct::render::OverlayPhase)
+            -> duct::Result<void> override {
+            using namespace duct;
+            auto& graph = overlay.frameGraph.GetBuilder();
+            const auto input = graph.ImportTexture(
+                "bloom test pattern", source,
+                {.width = extent.width,
+                 .height = extent.height,
+                 .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst,
+                 .format = rhi::Format::R16G16B16A16_SFloat,
+                 .initialState = rhi::ResourceState::ShaderRead,
+                 .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+                 .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
+                 .outputKind = frame_graph::FrameOutputKind::Offscreen,
+                 .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame});
+            const auto output = overlay.sceneColor->texture.resource;
+            DUCT_TRY(graph.BeginPass(
+                "bloom test HDR pattern", frame_graph::PassType::Graphics,
+                [this, output](frame_graph::ExecuteContext& ctx) -> Result<void> {
+                    DUCT_TRY_ASSIGN(
+                        auto texture,
+                        ctx.ResolveTexture(output, frame_graph::FrameAccessIntent::Write));
+                    DUCT_TRY_ASSIGN(auto finalState, ctx.ResolveAttachmentFinalState(output));
+                    rhi::RenderingInfo rendering;
+                    rendering.colorAttachment = {
+                        .target = {.kind = rhi::RenderingAttachmentTargetKind::Texture,
+                                   .texture = texture},
+                        .format = rhi::Format::R16G16B16A16_SFloat,
+                        .loadOp = rhi::LoadOp::DontCare,
+                        .storeOp = rhi::StoreOp::Store,
+                        .finalState = finalState};
+                    rendering.renderWidth = extent.width;
+                    rendering.renderHeight = extent.height;
+                    rendering.transitionPolicy = rhi::RenderingTransitionPolicy::External;
+                    auto& cmd = ctx.commandList;
+                    DUCT_TRY(cmd.BeginRendering(rendering));
+                    auto draw = [&]() -> Result<void> {
+                        const auto layout = copy.program.pipelineLayout;
+                        DUCT_TRY(cmd.SetPipeline(copy.program.pipeline));
+                        DUCT_TRY(cmd.SetViewport(
+                            {0, 0, float(extent.width), float(extent.height), 0, 1}));
+                        DUCT_TRY(cmd.SetScissor({0, 0, extent.width, extent.height}));
+                        const std::array params{std::bit_cast<std::uint32_t>(1.0F), 0U};
+                        DUCT_TRY(cmd.PushConstants(layout, rhi::ShaderStageMask::Fragment, 0,
+                                                   std::as_bytes(std::span{params})));
+                        DUCT_TRY(cmd.SetBindGroup(0, layout, copy.input.bindGroup));
+                        return cmd.Draw(3);
+                    }();
+                    auto ended = cmd.EndRendering();
+                    return draw.IsErr() ? std::move(draw) : std::move(ended);
+                }));
+            DUCT_TRY(graph.Read(input, rhi::ResourceState::ShaderRead,
+                                frame_graph::FrameAccessStage::FragmentShader,
+                                frame_graph::FrameQueueIntent::Graphics));
+            return graph.SetColorAttachment(output, rhi::LoadOp::DontCare, rhi::StoreOp::Store);
+        }
+    };
+
+    auto SetPattern(duct::render::Extent2D extent, std::span<const std::uint16_t> pixels)
+        -> duct::Result<void> {
+        using namespace duct;
+        auto& gpu = *setup_->context.gpuRuntime;
+        if (!pattern_) {
+            pattern_ = std::make_shared<Pattern>();
+            auto& shaders = *scene_->shaderLibrary;
+            const shader::VariantKey key{
+                .shader = {"postprocess.tonemap"}, .variant = "default", .entryPoint = {"main"}};
+            DUCT_TRY_ASSIGN(auto vs,
+                            shaders.FindVariantStage(key, shader::Stage::Vertex, kBackend));
+            DUCT_TRY_ASSIGN(auto ps,
+                            shaders.FindVariantStage(key, shader::Stage::Fragment, kBackend));
+            DUCT_TRY_ASSIGN(pattern_->copy,
+                            postprocess::CreateTonemapPassResources(
+                                gpu, {.vertexShader = {.format = vs.bytecode.format,
+                                                       .bytecode = vs.bytecode.bytes},
+                                      .fragmentShader = {.format = ps.bytecode.format,
+                                                         .bytecode = ps.bytecode.bytes},
+                                      .outputFormat = rhi::Format::R16G16B16A16_SFloat}));
+            DUCT_TRY(scene_->runtime->ConfigureOverlayPasses(
+                {.passes = {{.id = "bloom-pattern", .readsSceneDepth = false, .pass = pattern_}}}));
+        }
+        if (pattern_->source.IsValid()) {
+            DUCT_TRY_ASSIGN(auto token, gpu.GetDevice().IssueCompletedRetirementToken(
+                                            rhi::GpuQueueClass::Graphics, "bloom test pattern"));
+            DUCT_TRY(gpu.RetireTexture(pattern_->source, token));
+            pattern_->source.Reset();
+        }
+        pattern_->extent = extent;
+        constexpr auto format = rhi::Format::R16G16B16A16_SFloat;
+        DUCT_TRY_ASSIGN(pattern_->source,
+                        gpu.CreateTexture({.width = extent.width,
+                                           .height = extent.height,
+                                           .format = format,
+                                           .usage = rhi::TextureUsage::Sampled |
+                                                    rhi::TextureUsage::TransferDst}));
+        DUCT_TRY_ASSIGN(auto upload, gpu.UploadTexture2D({.dst = pattern_->source,
+                                                          .width = extent.width,
+                                                          .height = extent.height,
+                                                          .format = format,
+                                                          .data = std::as_bytes(pixels)}));
+        DUCT_TRY(gpu.ConsumeUpload(upload));
+        return postprocess::BindTonemapPassInput(gpu, pattern_->copy, pattern_->source);
+    }
+
+    void TearDown() override {
+        ForwardAutoExposure::TearDown();
+        if (!pattern_)
+            return;
+        auto& gpu = *setup_->context.gpuRuntime;
+        auto token = gpu.GetDevice().IssueCompletedRetirementToken(
+            duct::rhi::GpuQueueClass::Graphics, "bloom test pattern");
+        ASSERT_TRUE(token.IsOk()) << FormatError(token.GetError());
+        const auto released =
+            duct::postprocess::DestroyTonemapPassResources(gpu, pattern_->copy, token.Unwrap());
+        EXPECT_TRUE(released.IsOk()) << FormatError(released.GetError());
+        if (pattern_->source.IsValid())
+            EXPECT_TRUE(gpu.RetireTexture(pattern_->source, token.Unwrap()).IsOk());
+        gpu.CollectRetired();
+    }
+
+    using PyramidHandles = std::vector<duct::rhi::TextureHandle>;
+    using InspectPyramids = std::function<void(duct::rhi::FrameResourceContext, PyramidHandles)>;
+
+    auto Draw(std::vector<duct::render_runtime::ViewRequest> views, std::size_t bloomPasses,
+              duct::app::GpuFrameTimer* timer = nullptr, const InspectPyramids& inspect = {})
+        -> duct::Result<ViewportReadback> {
+        using namespace duct;
+        auto& context = setup_->context;
+        std::vector<frame_graph::ResourceHandle> pyramids;
+        return RenderAndReadViewport(
+            *context.platform, *context.device, context.primaryPresentationTarget, *scene_->runtime,
+            *scene_->lifecycle, MakeExternalCameraView().Unwrap(), {}, std::move(views), nullptr,
+            {}, nullptr, {},
+            [&](frame_graph::Graph& graph) -> Result<void> {
+                const auto& builder = graph.GetBuilder();
+                const auto passes =
+                    std::ranges::count_if(builder.GetDeclarations(), [](const auto& pass) {
+                        return pass.name.starts_with("bloom_");
+                    });
+                EXPECT_EQ(passes, bloomPasses);
+                const auto resources = std::ranges::count_if(
+                    builder.GetResourceDeclarations(), [](const auto& resource) {
+                        return resource.name == "BloomDown" || resource.name == "BloomUp";
+                    });
+                EXPECT_EQ(resources, bloomPasses);
+                if (inspect) {
+                    for (const auto& resource : builder.GetResourceDeclarations())
+                        if (resource.name == "BloomDown" || resource.name == "BloomUp")
+                            pyramids.push_back(resource.handle);
+                }
+                return Result<void>::Ok();
+            },
+            1.0F / 60.0F, timer,
+            [&](const frame_graph::Physicalization& physical, rhi::FrameResourceContext frame) {
+                if (!inspect)
+                    return;
+                PyramidHandles handles;
+                for (const auto id : pyramids) {
+                    const auto handle = physical.textureHandles.find(id);
+                    ASSERT_NE(handle, physical.textureHandles.end());
+                    handles.push_back(handle->second);
+                }
+                inspect(frame, std::move(handles));
+            });
+    }
+
+    static auto PatternPixels(duct::render::Extent2D extent, float gray)
+        -> std::vector<std::uint16_t> {
+        auto pixels = std::vector<std::uint16_t>(extent.width * extent.height * 4,
+                                                 duct::math::FloatToHalfBits(gray));
+        for (std::size_t index = 3; index < pixels.size(); index += 4)
+            pixels[index] = 0x3c00;
+        return pixels;
+    }
+
+    std::shared_ptr<Pattern> pattern_;
+};
+
+TEST_F(ForwardBloom, DisabledAndDebugOrCaptureViewsDeclareNoBloomResources) {
+    using namespace duct;
+    ASSERT_TRUE(SetGray(1.2F, *exposure_).IsOk());
+    auto view = View();
+    const auto baseline = Draw({view}, 0);
+    ASSERT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
+    exposure_->bloomEnabled = true;
+    exposure_->bloomIntensity = 0;
+    const auto zero = Draw({view}, 0);
+    ASSERT_TRUE(zero.IsOk()) << FormatError(zero.GetError());
+    EXPECT_EQ(zero.Unwrap().pixels, baseline.Unwrap().pixels);
+
+    exposure_->bloomIntensity = 1.0F;
+    for (const auto mode :
+         {render::IndirectLightingView::IndirectOff, render::IndirectLightingView::IndirectOnly,
+          render::IndirectLightingView::AOOnly}) {
+        view.indirectLightingView = mode;
+        const auto draw = Draw({view}, 0);
+        ASSERT_TRUE(draw.IsOk()) << FormatError(draw.GetError());
+    }
+    view = View();
+    view.shading = render_runtime::ViewWireframeShading{};
+    const auto wire = Draw({view}, 0);
+    ASSERT_TRUE(wire.IsOk()) << FormatError(wire.GetError());
+    view = View();
+    view.captureIrradiance = true;
+    const auto irradiance = Draw({view}, 0);
+    ASSERT_TRUE(irradiance.IsOk()) << FormatError(irradiance.GetError());
+    view.captureIrradiance = false;
+    view.captureReflectionRadiance = true;
+    const auto reflection = Draw({view}, 0);
+    ASSERT_TRUE(reflection.IsOk()) << FormatError(reflection.GetError());
+    view = View({1, 64});
+    const auto tiny = Draw({view}, 0);
+    ASSERT_TRUE(tiny.IsOk()) << FormatError(tiny.GetError());
+}
+
+TEST_F(ForwardBloom, SymmetricPulseWidensWithRadiusAndKeepsEnergyAcrossPixelMotion) {
+    using namespace duct;
+    // Keep the odd sampling phase without clipping the wide halo at the viewport perimeter.
+    constexpr render::Extent2D extent{257, 257};
+    constexpr std::uint32_t center = extent.width / 2;
+    auto pixels = PatternPixels(extent, 0.05F);
+    const auto setPulse = [&](std::uint32_t x, float value) {
+        std::fill_n(pixels.begin() + (center * extent.width + x) * 4U, 3,
+                    math::FloatToHalfBits(value));
+    };
+    setPulse(center, 120.0F);
+    ASSERT_TRUE(SetPattern(extent, pixels).IsOk());
+    const auto view = View(extent);
+    auto baseline = Draw({view}, 0);
+    ASSERT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
+    exposure_->bloomEnabled = true;
+    exposure_->bloomIntensity = 4.0F;
+    exposure_->bloomFilterRadius = 0.25F;
+    auto narrow = Draw({view}, 11);
+    ASSERT_TRUE(narrow.IsOk()) << FormatError(narrow.GetError());
+    exposure_->bloomFilterRadius = 2.0F;
+    auto wide = Draw({view}, 11);
+    ASSERT_TRUE(wide.IsOk()) << FormatError(wide.GetError());
+    const auto metrics = [&](const ViewportReadback& image) {
+        double sum = 0, secondMoment = 0;
+        for (std::uint32_t y = 0; y < extent.height; ++y) {
+            for (std::uint32_t x = 0; x < extent.width; ++x) {
+                const double dx = double(x) - center, dy = double(y) - center;
+                const auto signal =
+                    int(ReadPixel(image, x, y).r) - ReadPixel(baseline.Unwrap(), x, y).r;
+                sum += signal;
+                secondMoment += signal * (dx * dx + dy * dy);
+            }
+        }
+        return std::pair{sum, std::sqrt(secondMoment / sum)};
+    };
+    int symmetry = 0;
+    for (std::uint32_t y = 0; y < extent.height; ++y) {
+        for (std::uint32_t x = 0; x < extent.width; ++x) {
+            const auto& image = wide.Unwrap();
+            const int r = ReadPixel(image, x, y).r;
+            symmetry = (std::max)({symmetry, std::abs(r - ReadPixel(image, 2 * center - x, y).r),
+                                   std::abs(r - ReadPixel(image, x, 2 * center - y).r),
+                                   std::abs(r - ReadPixel(image, y, x).r)});
+        }
+    }
+    EXPECT_LE(symmetry, 1);
+    const auto [narrowEnergy, narrowRadius] = metrics(narrow.Unwrap());
+    const auto [wideEnergy, wideRadius] = metrics(wide.Unwrap());
+    EXPECT_GT(wideEnergy, 0.0);
+    EXPECT_GT(wideRadius, narrowRadius * 1.10);
+    std::filesystem::path evidence;
+#ifdef _MSC_VER
+    char* output = nullptr;
+    std::size_t length = 0;
+    ASSERT_EQ(_dupenv_s(&output, &length, "DUCT_BLOOM_EVIDENCE_DIR"), 0);
+    if (output)
+        evidence = output;
+    std::free(output);
+#else
+    if (const char* output = std::getenv("DUCT_BLOOM_EVIDENCE_DIR"))
+        evidence = output;
+#endif
+    if (!evidence.empty()) {
+        const auto name = kBackend == rhi::Backend::D3D12 ? "d3d12.rgba" : "vulkan.rgba";
+        std::ofstream file(evidence / name, std::ios::binary);
+        const auto& bytes = wide.Unwrap().pixels;
+        file.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        ASSERT_TRUE(file.good());
+    }
+
+    std::printf("[Bloom pulse] symmetry=%d/255 radius %.2f -> %.2f px; centered energy %.0f\n",
+                symmetry, narrowRadius, wideRadius, wideEnergy);
+    for (float shift : {0.5F, 1.0F}) {
+        SCOPED_TRACE(shift);
+        // A fractional translation splits the same subpixel source energy across its two texels.
+        setPulse(center, 0.05F + (120.0F - 0.05F) * (1.0F - shift));
+        setPulse(center + 1, 0.05F + (120.0F - 0.05F) * shift);
+        ASSERT_TRUE(SetPattern(extent, pixels).IsOk());
+        exposure_->bloomEnabled = false;
+        baseline = Draw({view}, 0);
+        ASSERT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
+        exposure_->bloomEnabled = true;
+        const auto shifted = Draw({view}, 11);
+        ASSERT_TRUE(shifted.IsOk()) << FormatError(shifted.GetError());
+        const auto [shiftedEnergy, shiftedRadius] = metrics(shifted.Unwrap());
+        EXPECT_GT(shiftedEnergy, wideEnergy * 0.65);
+        EXPECT_LT(shiftedEnergy, wideEnergy * 1.35);
+        std::printf("[Bloom pulse] shift=%.1f px energy %.0f (radius %.2f px)\n",
+                    static_cast<double>(shift), shiftedEnergy, shiftedRadius);
+    }
+}
+
+TEST_F(ForwardBloom, ThresholdKneeAndMipNormalizationComposeInExposedLinearSpace) {
+    using namespace duct;
+    exposure_->bloomEnabled = true;
+    exposure_->bloomIntensity = 1.5F;
+    exposure_->bloomThreshold = 1.0F;
+    exposure_->bloomSoftKnee = 0.5F;
+    const auto aces = [](double v) {
+        return std::clamp(v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14), 0.0, 1.0);
+    };
+    unsigned last = 0;
+    for (float gray : {0.40F, 0.50F, 0.75F, 1.00F, 1.25F, 1.50F, 1.75F}) {
+        SCOPED_TRACE(gray);
+        ASSERT_TRUE(SetGray(gray, *exposure_).IsOk());
+        const auto image = Draw({View({129, 129})}, 11);
+        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+        const double measured = math::HalfBitsToFloat(math::FloatToHalfBits(gray));
+        const double soft = std::clamp(measured - 0.5, 0.0, 1.0);
+        const double radiance = measured + 1.5 * (std::max)(soft * soft / 2, measured - 1);
+        const auto encoded = ReadPixel(image.Unwrap(), 64, 64).r;
+        EXPECT_NEAR(encoded, 255 * aces(radiance), 1.0);
+        EXPECT_GE(encoded, last);
+        last = encoded;
+    }
+    exposure_->bloomThreshold = 0.0F;
+    ASSERT_TRUE(SetGray(0.3F, *exposure_).IsOk());
+    auto one = Draw({View({3, 3})}, 1);
+    auto six = Draw({View({128, 128})}, 11);
+    ASSERT_TRUE(one.IsOk()) << FormatError(one.GetError());
+    ASSERT_TRUE(six.IsOk()) << FormatError(six.GetError());
+    const auto expected = 255 * aces(2.5 * math::HalfBitsToFloat(math::FloatToHalfBits(.3F)));
+    EXPECT_NEAR(ReadPixel(one.Unwrap(), 1, 1).r, expected, 1.0);
+    EXPECT_NEAR(ReadPixel(six.Unwrap(), 64, 64).r, expected, 1.0);
+    EXPECT_NEAR(ReadPixel(one.Unwrap(), 1, 1).r, ReadPixel(six.Unwrap(), 64, 64).r, 1.0);
+}
+
+TEST_F(ForwardBloom, LocalNonFiniteInputDoesNotPoisonTheHdrPyramid) {
+    using namespace duct;
+    constexpr render::Extent2D extent{128, 128};
+    auto pixels = PatternPixels(extent, 0.25F);
+    const auto view = View(extent);
+    exposure_->bloomEnabled = true;
+    exposure_->bloomThreshold = 0.5F;
+    exposure_->bloomSoftKnee = 0.0F;
+    exposure_->bloomIntensity = 4.0F;
+    ASSERT_TRUE(SetPattern(extent, pixels).IsOk());
+    auto reference = Draw({view}, 11);
+    ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+
+    for (std::size_t x : {42U, 86U})
+        std::fill_n(pixels.begin() + (64U * extent.width + x) * 4U, 3,
+                    static_cast<std::uint16_t>(x == 42 ? 0x7c00 : 0x7e00));
+    ASSERT_TRUE(SetPattern(extent, pixels).IsOk());
+    auto image = Draw({view}, 11);
+    ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+    std::size_t damagedPixels = 0;
+    for (std::uint32_t y = 0; y < extent.height; ++y)
+        for (std::uint32_t x = 0; x < extent.width; ++x)
+            if (std::abs(int(ReadPixel(image.Unwrap(), x, y).r) -
+                         ReadPixel(reference.Unwrap(), x, y).r) > 1)
+                ++damagedPixels;
+    EXPECT_LE(damagedPixels, 2U);
+}
+
+TEST_F(ForwardBloom, AutoExposureMeterAndBloomSeeTheSameFrameExposureAtHundredfoldRadiance) {
+    using namespace duct;
+    exposure_->exposureMode = scene::ExposureMode::Auto;
+    exposure_->bloomEnabled = true;
+    exposure_->bloomIntensity = 2.0F;
+    exposure_->bloomThreshold = 0.1F;
+    auto view = View();
+    view.exposureContext.cameraCut = true;
+    ASSERT_TRUE(SetGray(.3F, *exposure_).IsOk());
+    auto low = Meter({view});
+    ASSERT_TRUE(low.IsOk()) << FormatError(low.GetError());
+    ASSERT_TRUE(SetGray(30.0F, *exposure_).IsOk());
+    auto high = Meter({view});
+    ASSERT_TRUE(high.IsOk()) << FormatError(high.GetError());
+    EXPECT_EQ(low.Unwrap().reductions, 1U);
+    EXPECT_EQ(high.Unwrap().reductions, 1U);
+    EXPECT_NEAR(low.Unwrap().Exposure() / high.Unwrap().Exposure(), 100.0F, 0.1F);
+    const int a = ReadPixel(low.Unwrap().display, 64, 64).r;
+    const int b = ReadPixel(high.Unwrap().display, 64, 64).r;
+    EXPECT_NEAR(a, b, .05 * a);
+    EXPECT_GT(a, 95); // Neutral gray after the exposure meter alone is about 68/255.
+    std::printf("[Bloom Auto Exposure] radiance .3 vs 30: %d vs %d /255\n", a, b);
+}
+
+TEST_F(ForwardBloom, FrameSlotBindingsAreReusedAndDetachedOutputRetires) {
+    using namespace duct;
+    exposure_->bloomEnabled = true;
+    ASSERT_TRUE(SetGray(1.3F, *exposure_).IsOk());
+    auto main = View();
+    auto second = View({96, 96});
+    second.outputId.value = "bloom.aux";
+    auto& gpu = *setup_->context.gpuRuntime;
+    std::vector<PyramidHandles> texturesBySlot;
+    const auto inspect = [&](rhi::FrameResourceContext frame, PyramidHandles textures) {
+        if (texturesBySlot.empty())
+            texturesBySlot.resize(frame.framesInFlight);
+        ASSERT_LT(frame.frameSlot, texturesBySlot.size());
+        ASSERT_EQ(textures.size(), 20U);
+        auto& cached = texturesBySlot[frame.frameSlot];
+        if (cached.empty())
+            cached = std::move(textures);
+        else
+            EXPECT_EQ(textures, cached);
+    };
+    const auto records = [&] {
+        const auto report = gpu.CaptureLeakReport();
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> live;
+        for (const auto& record : report.descriptorAllocations)
+            if (record.debugName == "bloom_compute")
+                live.emplace_back(record.handleIndex, record.handleGeneration);
+        std::ranges::sort(live);
+        return live;
+    };
+    auto first = Draw({main, second}, 20, nullptr, inspect);
+    ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+    const auto slots = texturesBySlot.size();
+    ASSERT_GT(slots, 0U);
+    for (std::size_t i = 1; i < slots; ++i) {
+        auto frame = Draw({main, second}, 20, nullptr, inspect);
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    }
+    const auto warm = records();
+    ASSERT_EQ(warm.size(), 20U * slots);
+    for (std::size_t i = 0; i < 3 * slots; ++i) {
+        auto frame = Draw({main, second}, 20, nullptr, inspect);
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        EXPECT_EQ(records(), warm);
+    }
+    main.extent = {49, 65};
+    const auto resized = Draw({main}, 7);
+    ASSERT_TRUE(resized.IsOk()) << FormatError(resized.GetError());
+    const auto remaining = records();
+    EXPECT_LT(remaining.size(), warm.size());
+    exposure_->bloomEnabled = false;
+    auto off = Draw({main}, 0);
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    exposure_->bloomEnabled = true;
+    auto back = Draw({main}, 7);
+    ASSERT_TRUE(back.IsOk()) << FormatError(back.GetError());
+    EXPECT_EQ(back.Unwrap().pixels, resized.Unwrap().pixels);
+    auto stopped = scene_->Shutdown();
+    ASSERT_TRUE(stopped.IsOk()) << FormatError(stopped.GetError());
+    scene_.reset();
+    gpu.CollectRetired();
+    EXPECT_TRUE(records().empty());
+    std::printf("[Bloom slots] warmed=%zu retired output leaves=%zu; shutdown=%zu\n", warm.size(),
+                remaining.size(), records().size());
+}
+
+class ForwardBloomTiming : public ForwardBloom {
+  protected:
+    auto GpuBasedValidation() const noexcept -> bool override { return false; }
+};
+
+TEST_F(ForwardBloomTiming, ReportsGpuTimestampCostAt1080p) {
+    using namespace duct;
+    ASSERT_TRUE(SetGray(2.0F, *exposure_).IsOk());
+    exposure_->bloomEnabled = true;
+    auto timer = app::GpuFrameTimer::Create(*setup_->context.device, 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    std::vector<double> milliseconds;
+    for (int i = 0; i < 28; ++i) {
+        const auto frame = Draw({View({1920, 1080})}, 11, timer.Unwrap().get());
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        if (i < 4)
+            continue;
+        const auto& latest = timer.Unwrap()->Latest();
+        ASSERT_EQ(latest.status, app::GpuTimingStatus::Ready);
+        double ns = 0;
+        std::size_t passes = 0;
+        for (const auto& pass : latest.passes) {
+            if (pass.name.starts_with("bloom_")) {
+                ns += pass.gpuNs;
+                ++passes;
+            }
+        }
+        ASSERT_EQ(passes, 11U);
+        milliseconds.push_back(ns / 1.0e6);
+    }
+    std::ranges::sort(milliseconds);
+    std::printf("[Bloom timing] 1920x1080 n=%zu P50=%.3f ms P95=%.3f ms\n", milliseconds.size(),
+                (milliseconds[11] + milliseconds[12]) * .5, milliseconds[22]);
+}
 
 TEST_F(ForwardAutoExposure, ConstantGrayUsesActualHalfFloatAndSameFrameTonemap) {
     using namespace duct;

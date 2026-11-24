@@ -808,6 +808,24 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                      scene::AmbientOcclusionIssueMessage(aoIssue),
                                      ErrorSubsystem::Rendering);
         }
+        view.bloom = {};
+        const auto& authoredBloom = frame.scene.environment.scene.bloom;
+        const bool bloomAllowed =
+            !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+            std::holds_alternative<ViewLitShading>(settings.shading) &&
+            settings.indirectLightingView == render::IndirectLightingView::Normal &&
+            frame.view.extent.width >= 2 && frame.view.extent.height >= 2;
+        if (bloomAllowed && authoredBloom.enabled) {
+            const auto issue = frame.scene.environment.scene.bloomIssue;
+            if (issue != scene::BloomFieldIssue::None)
+                return Result<void>::Err(ErrorCode::InvalidData, scene::BloomIssueMessage(issue),
+                                         ErrorSubsystem::Rendering);
+            view.bloom = {.enabled = true,
+                          .intensity = authoredBloom.intensity,
+                          .threshold = authoredBloom.threshold,
+                          .softKnee = authoredBloom.softKnee,
+                          .filterRadius = authoredBloom.filterRadius};
+        }
         view.camera = frame.view.camera;
         view.environment = {};
         const bool showPreviews =
@@ -1824,7 +1842,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto displayColor = displayColorResult.Unwrap();
     auto tonemapResult =
         postChain_.Build(context.frameGraph, *publishedSceneColor, displayColor, displayTransform,
-                         exposure, frameResource.frameSlot, exposureBuffer);
+                         exposure, frameResource.frameSlot, exposureBuffer, view.bloom);
     if (tonemapResult.IsErr()) {
         view.targets.ClearPublishedGraphBindings();
         return Result<void>::Err(std::move(tonemapResult).TakeError());
@@ -2498,7 +2516,8 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 "Forward physicalized frame did not produce a valid SceneColor texture",
                 duct::ErrorSubsystem::Rendering);
         }
-        DUCT_TRY(postChain_.BindSceneColor(view->settings.outputId, physicalSceneColor->second));
+        DUCT_TRY(postChain_.BindPhysicalized(view->settings.outputId, physicalSceneColor->second,
+                                             physicalization));
         const auto normal = view->targets.PublishedSceneViewNormal();
         auto sceneViewNormal = view->sceneViewNormalFallback;
         if (normal) {

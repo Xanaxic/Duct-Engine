@@ -142,6 +142,8 @@ auto PostChain::RecreateTonemapResources(rhi::Format outputFormat) -> Result<voi
         for (auto& [id, inputs] : viewInputs_)
             DUCT_TRY(RetireTonemapInputs(inputs, token));
         viewInputs_.clear();
+        for (auto& resources : bloomTonemapResources_)
+            DUCT_TRY(RetireTonemapResources(gpuRuntime_, resources, "bloom_tonemap_recreate"));
         DUCT_TRY(RetireTonemapResources(gpuRuntime_, autoTonemapResources_,
                                         "post_chain_auto_tonemap_recreate"));
     }
@@ -178,6 +180,17 @@ auto PostChain::Prepare(rhi::Format outputFormat) -> Result<void> {
 
 auto PostChain::BindSceneColor(const render::OutputId& outputId,
                                rhi::TextureHandle physicalizedSceneColor) -> Result<void> {
+    return BindInputs(outputId, physicalizedSceneColor, nullptr);
+}
+
+auto PostChain::BindPhysicalized(const render::OutputId& outputId, rhi::TextureHandle sceneColor,
+                                 const frame_graph::Physicalization& physical) -> Result<void> {
+    return BindInputs(outputId, sceneColor, &physical);
+}
+
+auto PostChain::BindInputs(const render::OutputId& outputId,
+                           rhi::TextureHandle physicalizedSceneColor,
+                           const frame_graph::Physicalization* physical) -> Result<void> {
     if (gpuRuntime_ == nullptr || !tonemapResources_.pipeline.IsValid()) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "PostChain::BindSceneColor requires a prepared tonemap pipeline",
@@ -205,9 +218,23 @@ auto PostChain::BindSceneColor(const render::OutputId& outputId,
             histogram->sceneColor = physicalizedSceneColor;
         }
     }
-    const auto& program = input.autoExposure ? autoTonemapResources_ : tonemapResources_;
+    auto& view = inputs->second;
+    rhi::TextureHandle bloom;
+    if (view.activeBloom) {
+        if (!physical)
+            return Result<void>::Err(ErrorCode::InvalidState, "Bloom requires physicalization",
+                                     ErrorSubsystem::Rendering);
+        const auto result = physical->textureHandles.find(view.bloomOutput.texture);
+        if (result == physical->textureHandles.end() || !result->second.IsValid())
+            return Result<void>::Err(ErrorCode::InvalidState,
+                                     "Physicalization omitted the Bloom output",
+                                     ErrorSubsystem::Rendering);
+        bloom = result->second;
+        DUCT_TRY(bloomPass_.Bind(*gpuRuntime_, *physical, *view.activeBloom, exposure));
+    }
+    const auto& program = TonemapProgram(input.autoExposure, bloom.IsValid());
     auto bindResult =
-        BindTonemapPassInput(*gpuRuntime_, program, input, physicalizedSceneColor, exposure);
+        BindTonemapPassInput(*gpuRuntime_, program, input, physicalizedSceneColor, exposure, bloom);
     if (bindResult.IsErr()) {
         return duct::PropagateError(std::move(bindResult).TakeError(), "PostChain SceneColor bind");
     }
@@ -217,7 +244,8 @@ auto PostChain::BindSceneColor(const render::OutputId& outputId,
 auto PostChain::Build(frame_graph::Graph& frameGraph, const render::ColorGraphBinding& sceneColor,
                       const render::ColorGraphBinding& displayColor, bool applyDisplayTransform,
                       float exposure, std::uint32_t frameSlot,
-                      frame_graph::ResourceHandle exposureBuffer) -> Result<Image> {
+                      frame_graph::ResourceHandle exposureBuffer, const BloomSettings& bloom)
+    -> Result<Image> {
     auto scene =
         render::RequireColorBinding(sceneColor, sceneColor.texture.identity,
                                     render::ColorDomain::SceneLinearHdr, "PostChain SceneColor");
@@ -280,36 +308,72 @@ auto PostChain::Build(frame_graph::Graph& frameGraph, const render::ColorGraphBi
 
     const auto& outputId = sceneColor.texture.identity.outputId;
     const bool automatic = exposureBuffer != frame_graph::kInvalidResourceHandle;
-    if (automatic)
-        DUCT_TRY(EnsureAutoTonemap());
-    DUCT_TRY_ASSIGN(auto input, GetOrCreateViewInput(outputId, frameSlot, automatic));
+    auto& view = viewInputs_[outputId.value];
+    view.activeBloom = nullptr;
+    view.bloomOutput = {};
+    if (applyDisplayTransform && bloom.enabled) {
+        const render::Extent2D extent{tonemapDesc.hdrInput.width, tonemapDesc.hdrInput.height};
+        DUCT_TRY_ASSIGN(const auto pyramid, PlanBloomPyramid(extent, bloom));
+        if (pyramid.count != 0) {
+            if (!shaders_)
+                return Result<Image>::Err(ErrorCode::NotInitialized,
+                                          "Bloom requires the postprocess shader library",
+                                          ErrorSubsystem::Rendering);
+            DUCT_TRY(bloomPass_.Prepare(*gpuRuntime_, *shaders_));
+            if (view.bloomSlots.size() <= frameSlot)
+                view.bloomSlots.resize(frameSlot + 1);
+            auto& slot = view.bloomSlots[frameSlot];
+            if (!slot)
+                slot = std::make_shared<BloomFrameSlot>();
+            DUCT_TRY(frameGraph.RetainExecutionOwner(slot));
+            DUCT_TRY_ASSIGN(view.bloomOutput,
+                            bloomPass_.Append(frameGraph.GetBuilder(), outputId.value,
+                                              sceneColor.texture.resource, extent, exposureBuffer,
+                                              exposure, bloom, pyramid, *slot));
+            view.activeBloom = slot.get();
+            tonemapDesc.bloomTexture = view.bloomOutput.texture;
+            tonemapDesc.bloomScale = view.bloomOutput.scale;
+        }
+    }
+    const bool hasBloom = view.activeBloom != nullptr;
+    if (automatic || hasBloom)
+        DUCT_TRY(EnsureTonemapVariant(automatic, hasBloom));
+    DUCT_TRY_ASSIGN(auto input, GetOrCreateViewInput(outputId, frameSlot, automatic, hasBloom));
     DUCT_TRY(frameGraph.RetainExecutionOwner(input));
     tonemapDesc.exposureBuffer = exposureBuffer;
     tonemapDesc.passName = "tonemap/" + outputId.value;
-    const auto& program = automatic ? autoTonemapResources_ : tonemapResources_;
+    const auto& program = TonemapProgram(automatic, hasBloom);
     return AddTonemapPass(frameGraph, program, *input, tonemapDesc);
 }
 
-auto PostChain::EnsureAutoTonemap() -> Result<void> {
-    if (autoTonemapResources_.pipeline.IsValid())
+auto PostChain::TonemapProgram(bool automatic, bool bloom) -> TonemapPassResources& {
+    if (bloom)
+        return bloomTonemapResources_[automatic ? 1 : 0];
+    return automatic ? autoTonemapResources_ : tonemapResources_;
+}
+
+auto PostChain::EnsureTonemapVariant(bool automatic, bool bloom) -> Result<void> {
+    auto& program = TonemapProgram(automatic, bloom);
+    if (program.pipeline.IsValid())
         return Result<void>::Ok();
+    const auto* variant = bloom ? (automatic ? "auto_exposure_bloom" : "bloom") : "auto_exposure";
     DUCT_TRY_ASSIGN(
         auto fragment,
         shaders_->FindVariantStage(
-            {.shader = {"postprocess.tonemap"}, .variant = "auto_exposure", .entryPoint = {"main"}},
+            {.shader = {"postprocess.tonemap"}, .variant = variant, .entryPoint = {"main"}},
             shader::Stage::Fragment, gpuRuntime_->GetDevice().GetBackend()));
     DUCT_TRY_ASSIGN(
-        autoTonemapResources_,
-        CreateTonemapProgram(*gpuRuntime_,
-                             {.vertexShader = {.format = tonemapVertexShaderFormat_,
-                                               .bytecode = tonemapVertexShaderBytecode_,
-                                               .entryPoint = tonemapVertexEntryPoint_.c_str(),
-                                               .debugName = tonemapVertexDebugName_.c_str()},
-                              .fragmentShader = {.format = fragment.bytecode.format,
-                                                 .bytecode = fragment.bytecode.bytes,
-                                                 .debugName = "tonemap_auto_frag"},
-                              .outputFormat = tonemapResources_.outputFormat,
-                              .autoExposure = true}));
+        program, CreateTonemapProgram(
+                     *gpuRuntime_, {.vertexShader = {.format = tonemapVertexShaderFormat_,
+                                                     .bytecode = tonemapVertexShaderBytecode_,
+                                                     .entryPoint = tonemapVertexEntryPoint_.c_str(),
+                                                     .debugName = tonemapVertexDebugName_.c_str()},
+                                    .fragmentShader = {.format = fragment.bytecode.format,
+                                                       .bytecode = fragment.bytecode.bytes,
+                                                       .debugName = variant},
+                                    .outputFormat = tonemapResources_.outputFormat,
+                                    .autoExposure = automatic,
+                                    .hasBloom = bloom}));
     return Result<void>::Ok();
 }
 
@@ -380,8 +444,12 @@ void PostChain::ObserveManual(const render::OutputId& outputId) {
 }
 
 void PostChain::EndFrame(bool submitted, rhi::GpuRetirementToken token) noexcept {
-    for (auto& [id, input] : viewInputs_)
+    for (auto& [id, input] : viewInputs_) {
+        if (submitted && input.active)
+            input.lastSubmission = token;
         input.active = nullptr;
+        input.activeBloom = nullptr;
+    }
     for (auto& [id, history] : exposures_) {
         if (submitted) {
             if (history.pendingManual)
@@ -401,14 +469,15 @@ void PostChain::EndFrame(bool submitted, rhi::GpuRetirementToken token) noexcept
 }
 
 auto PostChain::GetOrCreateViewInput(const render::OutputId& outputId, std::uint32_t slot,
-                                     bool automatic)
+                                     bool automatic, bool bloom)
     -> Result<std::shared_ptr<TonemapInputBinding>> {
     auto& view = viewInputs_[outputId.value];
     if (view.slots.size() <= slot)
         view.slots.resize(slot + 1);
-    auto& input = view.slots[slot][automatic ? 1 : 0];
+    auto& input =
+        view.slots[slot][2 * static_cast<unsigned>(bloom) + static_cast<unsigned>(automatic)];
     if (!input) {
-        const auto& program = automatic ? autoTonemapResources_ : tonemapResources_;
+        const auto& program = TonemapProgram(automatic, bloom);
         DUCT_TRY_ASSIGN(auto binding,
                         CreateTonemapInputBinding(*gpuRuntime_, program, "tonemap_view_input"));
         input = std::make_shared<TonemapInputBinding>(binding);
@@ -428,6 +497,10 @@ auto PostChain::RetireTonemapInputs(ViewInputs& inputs, rhi::GpuRetirementToken 
                 }
             }
         }
+    }
+    for (auto& slot : inputs.bloomSlots) {
+        if (slot)
+            DUCT_TRY(bloomPass_.Retire(*gpuRuntime_, *slot, token));
     }
     inputs = {};
     return Result<void>::Ok();
@@ -456,7 +529,8 @@ auto PostChain::RetireExposure(ExposureHistory& history, rhi::GpuRetirementToken
 auto PostChain::RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
     -> Result<void> {
     if (auto it = viewInputs_.find(outputId.value); it != viewInputs_.end()) {
-        DUCT_TRY(RetireTonemapInputs(it->second, token));
+        DUCT_TRY(
+            RetireTonemapInputs(it->second, token.IsValid() ? token : it->second.lastSubmission));
         viewInputs_.erase(it);
     }
     if (auto it = exposures_.find(outputId.value); it != exposures_.end()) {
@@ -485,6 +559,9 @@ void PostChain::DestroyResourcesOrFatal() noexcept {
         DUCT_TRY(
             RetireTonemapResources(gpuRuntime_, autoTonemapResources_, "auto_tonemap_destroy"));
         DUCT_TRY(RetireTonemapResources(gpuRuntime_, tonemapResources_, "tonemap_destroy"));
+        for (auto& resources : bloomTonemapResources_)
+            DUCT_TRY(RetireTonemapResources(gpuRuntime_, resources, "bloom_tonemap_destroy"));
+        DUCT_TRY(bloomPass_.Destroy(*gpuRuntime_, token));
         return exposurePasses_.Destroy(*gpuRuntime_, token);
     };
     auto result = destroy();

@@ -69,6 +69,28 @@ enum class AmbientOcclusionFieldIssue : std::uint8_t { None, Radius, Intensity }
 [[nodiscard]] auto AmbientOcclusionIssueMessage(AmbientOcclusionFieldIssue issue) noexcept -> const
     char*;
 
+inline constexpr float kBloomIntensityMax = 4.0F;
+inline constexpr float kBloomThresholdMax = 16.0F;
+inline constexpr float kBloomRadiusMin = 0.25F;
+inline constexpr float kBloomRadiusMax = 2.0F;
+
+struct BloomSettings {
+    bool enabled = false;
+    float intensity = 0.08F;
+    float threshold = 1.0F;
+    float softKnee = 0.5F;
+    float filterRadius = 1.0F;
+
+    auto operator==(const BloomSettings&) const -> bool = default;
+};
+
+inline constexpr BloomSettings kDefaultBloomSettings{};
+
+enum class BloomFieldIssue : std::uint8_t { None, Intensity, Threshold, SoftKnee, FilterRadius };
+
+[[nodiscard]] auto ValidateBloomFields(const BloomSettings& settings) noexcept -> BloomFieldIssue;
+[[nodiscard]] auto BloomIssueMessage(BloomFieldIssue issue) noexcept -> const char*;
+
 struct EnvironmentComponent {
     duct::resource::Ref<duct::resource::EnvironmentResource> environment;
     bool isActive = true;
@@ -85,6 +107,13 @@ struct EnvironmentComponent {
     float aoRadius = kDefaultAmbientOcclusionSettings.radius;
     float aoIntensity = kDefaultAmbientOcclusionSettings.intensity;
 
+    bool bloomEnabled = kDefaultBloomSettings.enabled;
+    float bloomIntensity = kDefaultBloomSettings.intensity;
+    float bloomThreshold = kDefaultBloomSettings.threshold;
+    float bloomSoftKnee = kDefaultBloomSettings.softKnee;
+    float bloomFilterRadius = kDefaultBloomSettings.filterRadius;
+
+    [[nodiscard]] auto Bloom() const noexcept -> BloomSettings;
     [[nodiscard]] auto Exposure() const noexcept -> ExposureSettings;
     [[nodiscard]] auto AmbientOcclusion() const noexcept -> AmbientOcclusionSettings;
 

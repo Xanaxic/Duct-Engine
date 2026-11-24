@@ -357,7 +357,11 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                       property.name == "highPercent" ||
                                       property.name == "speedUp" || property.name == "speedDown";
                 const bool aoOnly = property.name == "aoRadius" || property.name == "aoIntensity";
+                const bool bloomOnly =
+                    property.name == "bloomIntensity" || property.name == "bloomThreshold" ||
+                    property.name == "bloomSoftKnee" || property.name == "bloomFilterRadius";
                 if ((aoOnly && !environment->aoEnabled) ||
+                    (bloomOnly && !environment->bloomEnabled) ||
                     (manualOnly && environment->exposureMode != scene::ExposureMode::Manual) ||
                     (autoOnly && environment->exposureMode != scene::ExposureMode::Auto)) {
                     ++nextKey; // Keep visible property identities stable across mode changes.
@@ -391,6 +395,28 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 if (radius) {
                     stored.unit = editor_widgets::NumberUnit::Metres;
                     stored.hint = "m";
+                }
+            } else if (environment && property.name == "bloomEnabled") {
+                stored.label = "Bloom";
+            } else if (environment && property.name.starts_with("bloom")) {
+                stored.step = 0.05F;
+                stored.precision = 2;
+                stored.minimum = 0.0F;
+                if (property.name == "bloomIntensity") {
+                    stored.label = "Intensity";
+                    stored.maximum = scene::kBloomIntensityMax;
+                    stored.step = 0.01F;
+                } else if (property.name == "bloomThreshold") {
+                    stored.label = "Threshold";
+                    stored.maximum = scene::kBloomThresholdMax;
+                    stored.step = 0.1F;
+                } else if (property.name == "bloomSoftKnee") {
+                    stored.label = "Soft Knee";
+                    stored.maximum = 1.0F;
+                } else {
+                    stored.label = "Filter Radius";
+                    stored.minimum = scene::kBloomRadiusMin;
+                    stored.maximum = scene::kBloomRadiusMax;
                 }
             } else if (environment && property.type == core::PropertyType::Float32) {
                 const auto inDomain = [](float value, float minimum, float maximum) {
@@ -619,6 +645,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
         if (environment) {
             const UiKey warningKey{nextKey++};
             const UiKey aoWarningKey{nextKey++};
+            const UiKey bloomWarningKey{nextKey++};
             const auto issue = scene::ValidateExposureFields(environment->Exposure());
             if (issue != scene::ExposureFieldIssue::None) {
                 section.properties.push_back({.key = warningKey,
@@ -640,6 +667,16 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                      .warning = true,
                      .fullWidth = true,
                      .advance = 40.0F});
+            }
+            const auto bloomIssue = scene::ValidateBloomFields(environment->Bloom());
+            if (bloomIssue != scene::BloomFieldIssue::None) {
+                section.properties.push_back({.key = bloomWarningKey,
+                                              .address = {.entity = selectedId},
+                                              .kind = StoredRowKind::Text,
+                                              .textValue = scene::BloomIssueMessage(bloomIssue),
+                                              .warning = true,
+                                              .fullWidth = true,
+                                              .advance = 40.0F});
             }
         }
         if (localLight) {

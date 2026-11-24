@@ -24,6 +24,8 @@ struct RenderEnvironmentData {
     scene::AmbientOcclusionSettings ambientOcclusion{};
     scene::AmbientOcclusionFieldIssue ambientOcclusionIssue =
         scene::AmbientOcclusionFieldIssue::None;
+    scene::BloomSettings bloom{};
+    scene::BloomFieldIssue bloomIssue = scene::BloomFieldIssue::None;
 };
 
 } // namespace duct::scene_renderer

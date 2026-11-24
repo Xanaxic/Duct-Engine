@@ -93,6 +93,8 @@ void RenderEnvironmentSystem::OnUpdate() {
     data.exposureIssue = scene::ValidateExposureFields(data.exposure);
     data.ambientOcclusion = selectedEnvironment->AmbientOcclusion();
     data.ambientOcclusionIssue = scene::ValidateAmbientOcclusionFields(data.ambientOcclusion);
+    data.bloom = selectedEnvironment->Bloom();
+    data.bloomIssue = scene::ValidateBloomFields(data.bloom);
     world_.SetSingleton<RenderEnvironmentData>(data);
 }
 

@@ -48,14 +48,13 @@ standards:
 
 ### PostChain
 
-`duct_postprocess` 当前落地了 texture-backed tonemap pass，并由内部 `PostChain` 拥有
-prepare/build/retire：
+`duct_postprocess` 的 `PostChain` 拥有自动曝光、Bloom 与 Tonemap 的 prepare/build/retire。
 
 `PostChain` 是不可复制、不可移动的独占 GPU owner。显式 Destroy 前必须满足既有 GPU retirement 前置；析构不隐式 WaitIdle。Build 校验输入和输出 binding 的 graph scope/reset epoch，正常追加 pass 不使已有 binding 失效。
 
 - `PostChain` 接收显式 SceneColor（scene-linear HDR）与 display 输出（ViewportTexture ACES
-  UNORM 或 swapchain sRGB），以及固定顺序；当前唯一成员是 Tonemap。资源访问仍通过
-  FrameGraph。它不提供 Bloom API、后处理 registry 或任意 callback。
+  UNORM 或 swapchain sRGB）。Forward 的顺序为：自动曝光测光与适应 → HDR 叠加 →
+  Bloom → Tonemap → LDR 叠加。资源访问和同步均由 FrameGraph 声明。
 - Forward `BuildGraph` 调用 `PostChain::Build`；`render_pipeline_forward::FrameTargets` 不再接收 Tonemap
   bytecode，也不再拥有 Tonemap 状态。`duct_postprocess` 不 include Forward pipeline headers.
 
@@ -79,12 +78,15 @@ prepare/build/retire：
     editor render path 走此路径，把 tonemap 写到 LDR `ViewportColor`(`R8G8B8A8_UNorm`,
     `ColorAttachment | Sampled`) 中间纹理，供后续唯一的 swapchain pass 在面板内采样合成。
     UI 永远不直接采样未 tonemap 的 HDR `SceneColor`。
-- `PostChain` 独占手动、自动曝光两套 `TonemapPassResources`（shader、layout、sampler、PSO）。
-  `TonemapInputBinding` 只持有输入 bind group 和绑定记录，按 OutputId、已退休的帧槽和曝光模式复用。
+- `PostChain` 独占手动/自动曝光及其 Bloom 变体的 `TonemapPassResources`；
+  Bloom 变体按需创建。输入绑定按 OutputId、帧槽及变体复用。
   输出格式改变时先退休旧绑定再重建程序，不清除曝光历史。输入纹理在执行前绑定；程序销毁使用已完成的
   GPU retirement token。`outputFormat` 必须与 `ldrOutput.format` 一致。
-- v0 不提供 bloom/TAA/SSR/DOF、post-process volume、Frame Graph transient allocation 或
-  自动资源别名化；这些仍是后续目标能力。
+- Bloom 默认关闭，只在正常 Lit 显示视图且强度非零、源尺寸至少 2×2 时录制；
+  探针采集、线框与照明调试视图保留原 Tonemap 路径。Compute 直接读取当帧曝光缓冲，
+  不改变测光范围。计算与合成见 [Bloom](#7-bloom)。
+- 金字塔纹理由 FrameGraph transient pool 回收；每个输出的帧槽保留描述符，
+  物理输入不变时不重写，输出退休时按 GPU token 回收。独立 Tonemap 调用者不需要提供 Bloom。
 
 ### 1. Motion Vector Pass
 
@@ -499,35 +501,18 @@ CoC = abs(linearDepth - focusDistance) / linearDepth * apertureDiameter / fStop
 
 ### 7. Bloom
 
-```
-输入: DOFColor
-输出: BloomComposite
+Forward 在 HDR 叠加后、Tonemap 前执行
+[Jimenez 2014 渐进双滤波](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/)。
 
-步骤:
-  1. Bright Pass: 提取亮度 > threshold 的像素
-  2. Downsample 链: 依次缩小至 1/2, 1/4, 1/8, 1/16, 1/32
-  3. Blur 链: 每个 mip 做 separable Gaussian (可重载 Tent/Kawase)
-  4. Upsample 链: 从最小 mip 逐级放大并与下一级混合
-  5. Composite: bloomResult + original → toneMapped scene
-```
-
-#### Bloom 核可选择
-
-| 核类型 | 视觉特征 | 开销 | 用途 |
-|--------|---------|------|------|
-| Gaussian (默认) | 平滑柔和光晕 | 基准 | 写实风格 |
-| Tent (Bartlett) | 稍紧致的光晕 | 同 Gaussian | 写实备选 |
-| Kawase | 宽扩散、多光晕层叠 | 略高 | 赛博朋克/幻想风格 |
-| Dual Filtering | 减少 firefly 伪影 | 较高 | HDR 内容丰富的场景 |
-
-#### 分级质量
-
-| 参数 | Ultra | High | Medium | Low |
-|------|-------|------|--------|-----|
-| Mip 等级数 | 6 (1/64) | 5 (1/32) | 4 (1/16) | 禁用 |
-| Blur 半径 (每 mip) | 7-tap | 5-tap | 3-tap | N/A |
-| 核类型 | Kawase | Gaussian | Gaussian | N/A |
-| Bright Pass 阈值 | CVar `bloom.threshold` (默认 1.0) | | | |
+1. 从半分辨率起逐级减半，下一层任一边不足 2 texel 时停止，最多 6 级。每级是独立的单 mip
+   RGBA16F transient 纹理；降采样与上采样不原地读写。
+2. 降采样以目标像素中心为基准，按源 texel 尺寸偏移：外圈 ±1、内圈 ±0.5。13 次双线性采样
+   组成五个 2×2 组，四角各重 0.125，中心重 0.5。首级先对每个 tap 应用当帧曝光、有限值保护和
+   软阈值，再按组用 `1 / (1 + Rec.709 luminance)` 做归一化 Karis 加权；后续各级只做降采样。
+3. 粗级经 3×3 Tent 上采样后与同级降采样结果相加。偏移步长为
+   `filterRadius * coarseTexelSize`。单级时直接使用降采样结果。
+4. Tonemap 在 ACES 之前加回 `max(bloom, 0) * intensity / mipCount`。除以 mip 数使均匀输入
+   不因链长变化而改变增益；无显示变换时不合成。
 
 ---
 
@@ -1196,16 +1181,18 @@ PostProcessDebug:
 
 ## 后处理 Pass 顺序
 
+规划中的完整效果链如下；现行 Forward 调度见 [PostChain](#postchain)。
+
 ```
 SceneColor (HDR) ─────────────────────────────────────┐
                                                        │
   [1] Motion Blur        ← MotionVector, Depth         │
   [2] Temporal AA (TAA)  ← MotionVector, Depth, History │
   [3] Depth of Field     ← Depth, CoC Calculation      │
-  [4] Bloom              ← Threshold → Downsample → Blur → Upsample → Composite
-  [5] SSAO / RTAO        ← Depth, Normal               │
-  [6] SSR                ← SceneColor, Depth, Normal   │
-  [7] Auto Exposure      ← Luminance Histogram         │
+  [4] SSAO / RTAO        ← Depth, Normal               │
+  [5] SSR                ← SceneColor, Depth, Normal   │
+  [6] Auto Exposure      ← Luminance Histogram         │
+  [7] Bloom              ← Prefilter → Downsample → Upsample
   [8] Tonemapping        ← ACES Filmic                  │
   [9] Color Grading      ← LUT 3D                       │
   [10] Vignette           ← Screen UV                   │
@@ -1237,13 +1224,12 @@ FinalColor (LDR) ─────────────────────
 每个后处理 Pass 在 Frame Graph 中声明输入/输出：
 
 ```
-Pass "Bloom":
-  Input: SceneColor
-  Output: BloomTemp[1/2, 1/4, 1/8, 1/16, 1/32]
-  Output: BloomComposite → feeds Tonemapping Pass
+Bloom prefilter: SceneColor, Exposure → BloomDown[0]
+Bloom downsample: BloomDown[i-1] → BloomDown[i]
+Bloom upsample: coarse result, BloomDown[i] → BloomUp[i]
 
 Pass "Tonemapping":
-  Input: SceneColor, BloomComposite, Exposure
+  Input: SceneColor, Exposure, BloomUp[0] (or BloomDown[0] for one level)
   Output: LDRColor
 
 Pass "ColorGrading":
@@ -1260,7 +1246,7 @@ Pass "ColorGrading":
 ```
 资源生命周期分析:
   BloomDownsample[1/2]:  [Bloom Start ............ Bloom End]
-  BloomBlur[1/2]:                [Blur Start ... Blur End]
+  BloomUpsample[1/2]:            [Upsample Start ... Upsample End]
   SSRRaw:                                      [SSR Start ........... SSR End]
   SSRBlur:                                            [SSR Blur ..... End]
 
@@ -1306,7 +1292,7 @@ VkImageMemoryBarrier:
 | Motion Blur | 0.15ms | 6% | 32 samples |
 | TAA + TAAU | 0.40ms | 16% | Variance Clip, Blue Noise Jitter |
 | DOF | 0.25ms | 10% | Bokeh, Full Res |
-| Bloom | 0.30ms | 12% | 6 mips, Kawase |
+| Bloom | 0.30ms | 12% | 6 mips, 13-tap downsample + Tent |
 | SSAO | 0.35ms | 14% | 32 dirs, Cross-Bilateral 4px |
 | SSR | 0.50ms | 20% | 64 steps, Full Res |
 | Auto Exposure | 0.05ms | 2% | 256-bin histogram |

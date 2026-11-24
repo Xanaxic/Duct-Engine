@@ -788,6 +788,11 @@ TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
     environment.aoEnabled = false;
     environment.aoRadius = 0.80F;
     environment.aoIntensity = 0.35F;
+    environment.bloomEnabled = true;
+    environment.bloomIntensity = 0.37F;
+    environment.bloomThreshold = 2.4F;
+    environment.bloomSoftKnee = 0.23F;
+    environment.bloomFilterRadius = 1.5F;
 
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
@@ -796,7 +801,7 @@ TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
     const auto record = std::ranges::find(records, scene::EnvironmentComponent::StaticTypeHash(),
                                           &SceneRecordView::typeHash);
     ASSERT_NE(record, records.end());
-    EXPECT_EQ(record->schemaVersion, 3U);
+    EXPECT_EQ(record->schemaVersion, 4U);
 
     ecs::World world2;
     scene::World sceneWorld2(world2);
@@ -820,6 +825,7 @@ TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
         EXPECT_EQ(loaded->aoEnabled, environment.aoEnabled);
         EXPECT_FLOAT_EQ(loaded->aoRadius, environment.aoRadius);
         EXPECT_FLOAT_EQ(loaded->aoIntensity, environment.aoIntensity);
+        EXPECT_EQ(loaded->Bloom(), environment.Bloom());
     }
 }
 
@@ -865,10 +871,11 @@ TEST(SceneSerializer, EnvironmentSchema1LoadsTypedWithNeutralExposureInBothReade
         EXPECT_TRUE(sky->aoEnabled);
         EXPECT_FLOAT_EQ(sky->aoRadius, 0.45F);
         EXPECT_FLOAT_EQ(sky->aoIntensity, 1.0F);
+        EXPECT_EQ(sky->Bloom(), scene::kDefaultBloomSettings);
     }
 }
 
-TEST(SceneSerializer, EnvironmentSchema2RetainsExposureAndDefaultsAmbientOcclusion) {
+void ExpectPreviousEnvironmentDefaultsBloom(std::uint32_t version) {
     core::TypeRegistry sceneTypes;
     serial::ReflectionRegistry reflection(sceneTypes);
     ASSERT_TRUE(scene::EnvironmentComponent::RegisterReflection(reflection).IsOk());
@@ -876,8 +883,8 @@ TEST(SceneSerializer, EnvironmentSchema2RetainsExposureAndDefaultsAmbientOcclusi
     const auto current = sceneTypes.GetComponentType(hash);
     ASSERT_TRUE(current.IsOk());
     auto schema = current.Unwrap().get();
-    schema.schemaVersion = 2;
-    // Freeze the v2 wire order independently of the current reflection order.
+    schema.schemaVersion = version;
+    // Freeze the v2/v3 wire order independently of the current reflection order.
     schema.properties.clear();
     const auto& currentFields = current.Unwrap().get().properties;
     for (const auto* name :
@@ -886,6 +893,13 @@ TEST(SceneSerializer, EnvironmentSchema2RetainsExposureAndDefaultsAmbientOcclusi
         const auto field = std::ranges::find(currentFields, name, &core::PropertyInfo::name);
         ASSERT_NE(field, currentFields.end()) << name;
         schema.properties.push_back(*field);
+    }
+    if (version == 3) {
+        for (const auto* name : {"aoEnabled", "aoRadius", "aoIntensity"}) {
+            const auto field = std::ranges::find(currentFields, name, &core::PropertyInfo::name);
+            ASSERT_NE(field, currentFields.end()) << name;
+            schema.properties.push_back(*field);
+        }
     }
     core::TypeRegistry payloadTypes;
     const auto exposureMode = sceneTypes.GetEnumType("duct::scene::ExposureMode");
@@ -902,7 +916,10 @@ TEST(SceneSerializer, EnvironmentSchema2RetainsExposureAndDefaultsAmbientOcclusi
                                                .lowPercent = 10.0F,
                                                .highPercent = 80.0F,
                                                .speedUp = 4.0F,
-                                               .speedDown = 2.0F};
+                                               .speedDown = 2.0F,
+                                               .aoEnabled = false,
+                                               .aoRadius = 0.7F,
+                                               .aoIntensity = 0.3F};
     serial::BinaryWriter writer(payloadTypes);
     writer.BeginDocument();
     const auto written = writer.WriteObject(&authored, hash);
@@ -918,7 +935,7 @@ TEST(SceneSerializer, EnvironmentSchema2RetainsExposureAndDefaultsAmbientOcclusi
     auto seed = serializer.Save(source);
     ASSERT_TRUE(seed.IsOk());
     const auto data =
-        AppendRecord(std::move(seed).Unwrap(), id, hash, 2, std::move(payload).Unwrap());
+        AppendRecord(std::move(seed).Unwrap(), id, hash, version, std::move(payload).Unwrap());
     for (const bool editing : {false, true}) {
         SCOPED_TRACE(editing);
         ecs::World world;
@@ -934,10 +951,19 @@ TEST(SceneSerializer, EnvironmentSchema2RetainsExposureAndDefaultsAmbientOcclusi
         EXPECT_EQ(sky->environment.assetId, authored.environment.assetId);
         EXPECT_EQ(sky->isActive, authored.isActive);
         EXPECT_EQ(sky->Exposure(), authored.Exposure());
-        EXPECT_TRUE(sky->aoEnabled);
-        EXPECT_FLOAT_EQ(sky->aoRadius, 0.45F);
-        EXPECT_FLOAT_EQ(sky->aoIntensity, 1.0F);
+        EXPECT_EQ(sky->aoEnabled, version == 2);
+        EXPECT_FLOAT_EQ(sky->aoRadius, version == 2 ? 0.45F : authored.aoRadius);
+        EXPECT_FLOAT_EQ(sky->aoIntensity, version == 2 ? 1.0F : authored.aoIntensity);
+        EXPECT_EQ(sky->Bloom(), scene::kDefaultBloomSettings);
     }
+}
+
+TEST(SceneSerializer, EnvironmentSchema2RetainsExposureAndDefaultsAmbientOcclusion) {
+    ExpectPreviousEnvironmentDefaultsBloom(2);
+}
+
+TEST(SceneSerializer, EnvironmentSchema3RetainsAmbientOcclusionAndDefaultsBloom) {
+    ExpectPreviousEnvironmentDefaultsBloom(3);
 }
 
 TEST(SceneSerializer, BadMagicReturnsError) {

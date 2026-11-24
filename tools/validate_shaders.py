@@ -118,16 +118,17 @@ GLSL_DECLARATION_QUALIFIERS = {
 GLSL_DECLARATION_TYPES_RE = re.compile(r"^(?:sampler|texture|image|subpassInput)")
 
 
+def ReadSource(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    return re.sub(r'^\s*#include\s+"([^"\n]+)"\s*$',
+                  lambda match: ReadSource(path.parent / match.group(1)),
+                  text, flags=re.MULTILINE)
+
+
 def ParseGlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]], set[str]]:
     """Return (declared sampler/uniform names per (descriptor set, binding), push constant names)."""
     declared: dict[tuple[int, int], set[str]] = {}
     push_blocks: set[str] = set()
-    def ReadSource(path: Path) -> str:
-        text = path.read_text(encoding="utf-8")
-        return re.sub(r'^\s*#include\s+"([^"\n]+)"\s*$',
-                      lambda match: ReadSource(path.parent / match.group(1)),
-                      text, flags=re.MULTILINE)
-
     text = ReadSource(source)
     for match in GLSL_LAYOUT_BINDING_RE.finditer(text):
         descriptor_set = int(match.group(1))
@@ -149,21 +150,22 @@ def ParseGlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
 
 
 def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]], set[str]]:
-    text = source.read_text(encoding="utf-8")
+    text = ReadSource(source)
     # Preprocessor guards retain vk attributes for SPIR-V and register() for DXIL.
     text = re.sub(r"^\s*#.*$", "", text, flags=re.MULTILINE)
     declared: dict[tuple[int, int], set[str]] = {}
     pattern = (r"\[\[vk::binding\((\d+),\s*(\d+)\).*?\]\]\s*"
-               r"(?:RWStructuredBuffer|RWTexture\w*|Texture\w*|SamplerState|ConstantBuffer)(?:<[^>]+>)?\s+(\w+)")
+               r"(?:(?:RW)?StructuredBuffer|RWTexture\w*|Texture\w*|SamplerState|ConstantBuffer)(?:<[^>]+>)?\s+(\w+)")
     for match in re.finditer(pattern, text, flags=re.DOTALL):
         declared.setdefault((int(match[2]), int(match[1])), set()).add(match[3])
     push = set(re.findall(r"\[\[vk::push_constant\]\]\s*ConstantBuffer<\w+>\s+(\w+)", text))
     return declared, push
 
 
-def CompileCompute(source: Path, output: Path, dxc: str, spirv: bool, issues: list[str]) -> bool:
+def CompileHlsl(source: Path, output: Path, dxc: str, spirv: bool, issues: list[str]) -> bool:
     output.parent.mkdir(parents=True, exist_ok=True)
-    command = [dxc, "-T", "cs_6_0", "-E", "main", "-HV", "2021", "-O3", "-WX"]
+    profile = "ps_6_0" if source.name.endswith(".frag.hlsl") else "cs_6_0"
+    command = [dxc, "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-WX"]
     if spirv:
         command += ["-spirv", "-fspv-target-env=vulkan1.3"]
     command += [str(source), "-Fo", str(output)]
@@ -195,17 +197,17 @@ def DisassembleDxil(artifact: Path, dxc: str, issues: list[str]) -> str | None:
     return NormalizeDxilDisassembly(result.stdout)
 
 
-def ValidateCompute(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val: str,
-                    spirv_dis: str, issues: list[str]) -> None:
+def ValidateHlsl(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val: str,
+                 spirv_dis: str, issues: list[str]) -> None:
     # A companion GLSL source owns SPIR-V when the shader has separate backend entrypoints.
     extensions = (".dxil",) if source.with_suffix(".glsl").is_file() else (".spv", ".dxil")
     for extension in extensions:
         committed = source.with_suffix(extension)
         compiled = (build_dir / source.relative_to(root)).with_suffix(extension)
         if not committed.is_file():
-            issues.append(f"Missing committed compute artifact: {committed}")
+            issues.append(f"Missing committed HLSL artifact: {committed}")
             continue
-        if not CompileCompute(source, compiled, dxc, extension == ".spv", issues):
+        if not CompileHlsl(source, compiled, dxc, extension == ".spv", issues):
             continue
         if extension == ".spv":
             if not (ValidateSpirv(committed, spirv_val, issues) and ValidateSpirv(compiled, spirv_val, issues)):
@@ -218,7 +220,7 @@ def ValidateCompute(source: Path, root: Path, build_dir: Path, dxc: str, spirv_v
             before = DisassembleDxil(committed, dxc, issues)
             after = DisassembleDxil(compiled, dxc, issues)
             if before is not None and after is not None and before != after:
-                issues.append(f"Committed compute DXIL is out of date for {source}")
+                issues.append(f"Committed HLSL DXIL is out of date for {source}")
 
 
 def ValidateDxilContainer(artifact: Path, data: bytes) -> list[str]:
@@ -623,9 +625,9 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
                 issues.append(
                     f"{manifest}:{line_number}: storage_texture requires a compute shader and visibility")
             if (resource_type == "read_only_storage_buffer" and
-                    (stage, stages) != ("fragment", "fragment")):
+                    (stage, stages) not in (("fragment", "fragment"), ("compute", "compute"))):
                 issues.append(
-                    f"{manifest}:{line_number}: read_only_storage_buffer requires fragment visibility")
+                    f"{manifest}:{line_number}: read_only_storage_buffer requires fragment or compute visibility")
             for stage_mask in stages.split("+"):
                 if stage_mask not in STAGE_MASKS:
                     issues.append(
@@ -711,7 +713,9 @@ def main() -> int:
         return 2
 
     compute_sources = sorted(shader_root.rglob("*.comp.hlsl"))
-    print(f"Validating {len(sources)} GLSL source(s) and {len(compute_sources)} HLSL compute source(s)")
+    bloom_fragments = sorted((shader_root / "postprocess").glob("tonemap_*bloom.frag.hlsl"))
+    print(f"Validating {len(sources)} GLSL source(s), {len(compute_sources)} HLSL compute source(s), "
+          f"and {len(bloom_fragments)} Bloom fragment source(s)")
     print(f"glslangValidator: {glslang}")
     print(f"spirv-val: {spirv_val}")
     print(f"spirv-dis: {spirv_dis}")
@@ -724,8 +728,8 @@ def main() -> int:
     issues: list[str] = []
     for source in sources:
         ValidateShader(source, root, build_dir, glslang, spirv_val, spirv_dis, issues)
-    for source in compute_sources:
-        ValidateCompute(source, root, build_dir, dxc, spirv_val, spirv_dis, issues)
+    for source in compute_sources + bloom_fragments:
+        ValidateHlsl(source, root, build_dir, dxc, spirv_val, spirv_dis, issues)
     ValidateShaderPackageManifest(shader_root, issues)
 
     if issues:

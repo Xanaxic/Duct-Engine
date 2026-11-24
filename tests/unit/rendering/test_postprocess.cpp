@@ -1193,6 +1193,76 @@ TEST(Postprocess, PostChainAddsTonemapOnceAndRejectsSceneLinearDisplay) {
 
 } // namespace
 
+TEST(Postprocess, BloomPyramidHalvesOddExtentsUntilEitherAxisWouldDropBelowTwo) {
+    const duct::postprocess::BloomSettings settings{.enabled = true};
+    const auto narrow = duct::postprocess::PlanBloomPyramid({123, 7}, settings);
+    ASSERT_TRUE(narrow.IsOk());
+    ASSERT_EQ(narrow.Unwrap().count, 1U);
+    EXPECT_EQ(narrow.Unwrap().extents[0].width, 61U);
+    EXPECT_EQ(narrow.Unwrap().extents[0].height, 3U);
+    const auto hd = duct::postprocess::PlanBloomPyramid({1921, 1081}, settings);
+    ASSERT_TRUE(hd.IsOk());
+    ASSERT_EQ(hd.Unwrap().count, 6U);
+    const std::array expected{duct::render::Extent2D{960, 540}, duct::render::Extent2D{480, 270},
+                              duct::render::Extent2D{240, 135}, duct::render::Extent2D{120, 67},
+                              duct::render::Extent2D{60, 33},   duct::render::Extent2D{30, 16}};
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(hd.Unwrap().extents[i].width, expected[i].width);
+        EXPECT_EQ(hd.Unwrap().extents[i].height, expected[i].height);
+    }
+}
+
+TEST(Postprocess, BloomPyramidBypassesDisabledZeroIntensityAndSmallSource) {
+    using duct::postprocess::PlanBloomPyramid;
+    for (const auto& result :
+         {PlanBloomPyramid({1920, 1080}, {}), PlanBloomPyramid({1, 1920}, {.enabled = true}),
+          PlanBloomPyramid({1920, 1}, {.enabled = true}),
+          PlanBloomPyramid({1920, 1080}, {.enabled = true, .intensity = 0.0F})}) {
+        ASSERT_TRUE(result.IsOk());
+        EXPECT_EQ(result.Unwrap().count, 0U);
+    }
+}
+
+TEST(Postprocess, BloomPyramidRejectsInvalidEnabledSettings) {
+    const auto result =
+        duct::postprocess::PlanBloomPyramid({1920, 1080}, {.enabled = true, .softKnee = 1.2F});
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST(Postprocess, BloomSlotKeepsBindingsWhenRetirementIsRejected) {
+    using namespace duct;
+    MockDevice device;
+    auto created = CreateTestGpuRuntime(device);
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto runtime = std::move(created).Unwrap();
+    const rhi::BindGroupLayoutEntry output{1, rhi::BindingType::StorageTexture,
+                                           rhi::ShaderStageMask::Compute};
+    const auto layout = device.CreateBindGroupLayout({.bindings = {&output, 1}});
+    ASSERT_TRUE(layout.IsOk()) << FormatError(layout.GetError());
+    const auto group = runtime.AllocateBindGroup(
+        {.layout = layout.Unwrap(), .kind = gpu_runtime::DescriptorKind::StorageTexture});
+    ASSERT_TRUE(group.IsOk()) << FormatError(group.GetError());
+    postprocess::BloomFrameSlot slot;
+    slot.bindings.front().group = group.Unwrap();
+    postprocess::BloomPass bloom;
+
+    const auto rejected = bloom.Retire(runtime, slot, {});
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(slot.bindings.front().group, group.Unwrap());
+    const auto completed =
+        device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "Bloom retire test");
+    ASSERT_TRUE(completed.IsOk()) << FormatError(completed.GetError());
+    const auto retired = bloom.Retire(runtime, slot, completed.Unwrap());
+    ASSERT_TRUE(retired.IsOk()) << FormatError(retired.GetError());
+    EXPECT_FALSE(slot.bindings.front().group.IsValid());
+    runtime.CollectRetired();
+    EXPECT_TRUE(device.GetBindGroupFreed(group.Unwrap().index));
+    device.DestroyBindGroupLayout(layout.Unwrap());
+}
+
 static_assert(!std::is_copy_constructible_v<duct::postprocess::PostChain>);
 static_assert(!std::is_copy_assignable_v<duct::postprocess::PostChain>);
 static_assert(!std::is_move_constructible_v<duct::postprocess::PostChain>);

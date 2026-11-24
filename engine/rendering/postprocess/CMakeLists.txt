@@ -1,5 +1,7 @@
 add_library(duct_postprocess STATIC
     postprocess_types.h
+    bloom_pass.h
+    bloom_pass.cpp
     exposure_pass.h
     exposure_pass.cpp
     tonemap_pass.h
@@ -40,6 +42,8 @@ duct_target_precompiled_headers(duct_postprocess)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     postprocess_types.h
+    bloom_pass.h
+    bloom_pass.cpp
     exposure_pass.h
     exposure_pass.cpp
     tonemap_pass.h

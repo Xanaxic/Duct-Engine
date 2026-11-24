@@ -1180,7 +1180,7 @@ TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKee
     ASSERT_TRUE(Reproject().IsOk());
     auto environment = section();
     ASSERT_NE(environment, projection_->Model().sections.end());
-    ASSERT_EQ(environment->rows.size(), 8U);
+    ASSERT_EQ(environment->rows.size(), 9U); // Includes the collapsed Bloom checkbox.
     const inspector::EnumRowModel* mode = nullptr;
     for (const auto& row : environment->rows) {
         if (const auto* choice = std::get_if<inspector::EnumRowModel>(&row))
@@ -1221,7 +1221,7 @@ TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKee
     };
     ASSERT_TRUE(select(scene::ExposureMode::Auto).IsOk());
     ASSERT_TRUE(Reproject().IsOk());
-    ASSERT_EQ(section()->rows.size(), 13U);
+    ASSERT_EQ(section()->rows.size(), 14U);
     checkRange("Min EV", -24.0F, 5.0F, "EV");
     checkRange("Max EV", -4.0F, 24.0F, "EV");
     checkRange("Low Percent", 0.0F, 79.99F, "%");
@@ -1325,6 +1325,81 @@ TEST_F(InspectorInteractionFixture, InvalidAmbientOcclusionProjectsAReadOnlyWarn
     EXPECT_TRUE(warning->warning);
     EXPECT_NE(warning->access, inspector::PropertyAccess::Editable);
     EXPECT_NE(warning->value.find("Ambient Occlusion Radius"), std::string_view::npos);
+}
+
+TEST_F(InspectorInteractionFixture, BloomVisibilityPreservesFieldKeysAndAuthoredValues) {
+    auto added = world_->AddComponent<scene::EnvironmentComponent>(
+        entity_, scene::EnvironmentComponent{.aoEnabled = false, .bloomFilterRadius = 1.25F});
+    ASSERT_TRUE(added.IsOk());
+    auto& settings = added.Unwrap().get();
+    const auto section = [&]() -> const inspector::SectionModel& {
+        const auto sections = projection_->Model().sections;
+        return *std::ranges::find(sections, "Environment Component",
+                                  &inspector::SectionModel::title);
+    };
+    const auto radius = [&]() -> const inspector::FloatRowModel* {
+        for (const auto& row : section().rows)
+            if (const auto* value = std::get_if<inspector::FloatRowModel>(&row);
+                value && value->label == "Filter Radius")
+                return value;
+        return nullptr;
+    };
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto hiddenRows = section().rows.size();
+    EXPECT_EQ(radius(), nullptr);
+    const auto bloom = std::ranges::find_if(section().rows, [](const auto& row) {
+        const auto* value = std::get_if<inspector::BoolRowModel>(&row);
+        return value && value->label == "Bloom";
+    });
+    ASSERT_NE(bloom, section().rows.end());
+    const auto toggleKey = std::get<inspector::BoolRowModel>(*bloom).key;
+    const auto toggle = [&](bool enabled) {
+        const std::array<inspector::Intent, 3> intents{
+            inspector::EditPropertyIntent{.key = toggleKey,
+                                          .phase = inspector::PropertyEditPhase::Begin},
+            inspector::EditPropertyIntent{
+                .key = toggleKey, .phase = inspector::PropertyEditPhase::Update, .value = enabled},
+            inspector::EditPropertyIntent{.key = toggleKey,
+                                          .phase = inspector::PropertyEditPhase::Commit},
+        };
+        return Dispatch(intents, Owner(toggleKey));
+    };
+    ASSERT_TRUE(toggle(true).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    ASSERT_EQ(section().rows.size(), hiddenRows + 4);
+    ASSERT_NE(radius(), nullptr);
+    const auto radiusKey = radius()->key;
+    EXPECT_EQ(radius()->minimum, 0.25F);
+    EXPECT_EQ(radius()->maximum, 2.0F);
+    EXPECT_FLOAT_EQ(radius()->value, 1.25F);
+    ASSERT_TRUE(toggle(false).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(section().rows.size(), hiddenRows);
+    EXPECT_EQ(radius(), nullptr);
+    EXPECT_FLOAT_EQ(settings.bloomFilterRadius, 1.25F);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    ASSERT_NE(radius(), nullptr);
+    EXPECT_EQ(radius()->key, radiusKey);
+    EXPECT_TRUE(projection_->QuickProperties().empty());
+}
+
+TEST_F(InspectorInteractionFixture, InvalidBloomProjectsAReadOnlyWarning) {
+    ASSERT_TRUE(
+        world_
+            ->AddComponent<scene::EnvironmentComponent>(
+                entity_, scene::EnvironmentComponent{.bloomEnabled = true, .bloomSoftKnee = 1.25F})
+            .IsOk());
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto sections = projection_->Model().sections;
+    const auto section =
+        std::ranges::find(sections, "Environment Component", &inspector::SectionModel::title);
+    ASSERT_NE(section, sections.end());
+    const auto* warning = std::get_if<inspector::TextRowModel>(&section->rows.back());
+    ASSERT_NE(warning, nullptr);
+    EXPECT_TRUE(warning->warning);
+    EXPECT_NE(warning->access, inspector::PropertyAccess::Editable);
+    EXPECT_NE(warning->value.find("Bloom Soft Knee"), std::string_view::npos);
 }
 
 TEST_F(InspectorInteractionFixture, QuickGroupDoesNotGuessAndPreservesTheSingleLightGroup) {

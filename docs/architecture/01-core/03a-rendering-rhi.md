@@ -159,9 +159,9 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
   CombinedImageSampler 在同时声明 Sampled 时仍读整条 mip 链。创建检查设备 typed store；
   ReadWrite 额外检查 D3D12 typed load。Vulkan 校验实际用途组合及 compute storage image
   限额，不把五个并列输出作为设备初始化条件。
-- `BindingType::ReadOnlyStorageBuffer` 只支持 fragment 阶段的只读 structured buffer，沿用上述
+- `BindingType::ReadOnlyStorageBuffer` 支持 Fragment 或 Compute 阶段的只读 structured buffer，沿用上述
   元素、范围与内存约束。D3D12 映射 `StructuredBuffer<T>` SRV，不分配 sampler；Vulkan 使用
-  storage descriptor，shader 声明只读，屏障的目的阶段为 fragment、访问为 storage read。
+  storage descriptor，shader 声明只读，屏障的目的阶段与实际读者一致、访问为 storage read。
   D3D12 按 DXIL 反射区分 structured SRV、纹理 SRV 与 structured UAV。
 - `CommandList::CopyBufferRegion(src, srcOffset, dst, dstOffset, size)` 只录制、不提交或等待。
   两端要求 TransferSrc / TransferDst，范围合法且 4 字节对齐，同 buffer 的区域不能重叠。

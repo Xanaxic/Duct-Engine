@@ -153,6 +153,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::TextureHandle sceneViewNormalFallback{};
         rhi::TextureHandle gtaoFallback{};
         GtaoFrame gtaoFrame;
+        postprocess::BloomSettings bloom;
         std::vector<GtaoBindGroups> gtaoSlots;
         FrameUniforms frameUniforms{};
         LightClusterInput lightInput;

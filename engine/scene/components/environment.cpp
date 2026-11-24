@@ -101,6 +101,47 @@ auto AmbientOcclusionIssueMessage(AmbientOcclusionFieldIssue issue) noexcept -> 
     return "Invalid Ambient Occlusion settings.";
 }
 
+auto EnvironmentComponent::Bloom() const noexcept -> BloomSettings {
+    return {.enabled = bloomEnabled,
+            .intensity = bloomIntensity,
+            .threshold = bloomThreshold,
+            .softKnee = bloomSoftKnee,
+            .filterRadius = bloomFilterRadius};
+}
+
+auto ValidateBloomFields(const BloomSettings& settings) noexcept -> BloomFieldIssue {
+    if (!settings.enabled)
+        return BloomFieldIssue::None;
+    const auto inRange = [](float value, float min, float max) {
+        return std::isfinite(value) && value >= min && value <= max;
+    };
+    if (!inRange(settings.intensity, 0.0F, kBloomIntensityMax))
+        return BloomFieldIssue::Intensity;
+    if (!inRange(settings.threshold, 0.0F, kBloomThresholdMax))
+        return BloomFieldIssue::Threshold;
+    if (!inRange(settings.softKnee, 0.0F, 1.0F))
+        return BloomFieldIssue::SoftKnee;
+    if (!inRange(settings.filterRadius, kBloomRadiusMin, kBloomRadiusMax))
+        return BloomFieldIssue::FilterRadius;
+    return BloomFieldIssue::None;
+}
+
+auto BloomIssueMessage(BloomFieldIssue issue) noexcept -> const char* {
+    switch (issue) {
+    case BloomFieldIssue::None:
+        return "";
+    case BloomFieldIssue::Intensity:
+        return "Set Bloom Intensity between 0 and 4.";
+    case BloomFieldIssue::Threshold:
+        return "Set Bloom Threshold between 0 and 16.";
+    case BloomFieldIssue::SoftKnee:
+        return "Set Bloom Soft Knee between 0 and 1.";
+    case BloomFieldIssue::FilterRadius:
+        return "Set Bloom Filter Radius between 0.25 and 2.";
+    }
+    return "Invalid Bloom settings.";
+}
+
 } // namespace duct::scene
 
 DUCT_ASSET_REF_REFLECT(duct::resource::EnvironmentResource)
@@ -126,4 +167,10 @@ DUCT_VERSION(3)
 DUCT_PROPERTY(aoEnabled, "Ambient Occlusion")
 DUCT_PROPERTY(aoRadius, "Radius")
 DUCT_PROPERTY(aoIntensity, "Intensity")
+DUCT_VERSION(4)
+DUCT_PROPERTY(bloomEnabled, "Bloom")
+DUCT_PROPERTY(bloomIntensity, "Intensity")
+DUCT_PROPERTY(bloomThreshold, "Threshold")
+DUCT_PROPERTY(bloomSoftKnee, "Soft Knee")
+DUCT_PROPERTY(bloomFilterRadius, "Filter Radius")
 DUCT_REFLECT_END()

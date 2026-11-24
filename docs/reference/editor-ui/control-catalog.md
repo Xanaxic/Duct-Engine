@@ -163,6 +163,10 @@ Environment 的 **Ambient Occlusion** 留在 Inspector，以标准 Checkbox 控�
 `0.05` 步进、显示两位小数。关闭只隐藏字段，不丢失作者值；非法值在组件内用只读文本提示。
 这组参数用于场景配置，不进入快调栏。
 
+Environment 的 **Bloom** 留在 Inspector，复用标准 Checkbox。开启后显示 NumberField：
+`Intensity`（0–4）、`Threshold`（0–16）、`Soft Knee`（0–1）、`Filter Radius`（0.25–2）。
+关闭保留作者值并隐藏子项；非法值使用组件内只读警告。Bloom 是场景级配置，不进入快调栏。
+
 ## 标准 Checkbox
 
 ### 语义

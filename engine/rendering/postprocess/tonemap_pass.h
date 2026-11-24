@@ -29,6 +29,7 @@ struct TonemapPassCreateDesc {
     ShaderBytecodeView fragmentShader{};
     rhi::Format outputFormat = rhi::Format::Undefined;
     bool autoExposure = false;
+    bool hasBloom = false;
 };
 
 struct TonemapPassResources {
@@ -40,6 +41,7 @@ struct TonemapPassResources {
     rhi::PipelineHandle pipeline{};
     rhi::Format outputFormat = rhi::Format::Undefined;
     bool autoExposure = false;
+    bool hasBloom = false;
 };
 
 struct TonemapInputBinding {
@@ -47,6 +49,7 @@ struct TonemapInputBinding {
     rhi::TextureHandle boundSceneColor{};
     rhi::BufferHandle boundExposure{};
     bool autoExposure = false;
+    rhi::TextureHandle boundBloom{};
 };
 
 struct StandaloneTonemapPass {
@@ -61,6 +64,8 @@ struct TonemapPassDesc {
     bool applyDisplayTransform = true;
     std::string passName = "tonemap";
     frame_graph::ResourceHandle exposureBuffer = frame_graph::kInvalidResourceHandle;
+    frame_graph::ResourceHandle bloomTexture = frame_graph::kInvalidResourceHandle;
+    float bloomScale = 0.0F;
 };
 
 [[nodiscard]] auto CreateTonemapProgram(gpu_runtime::Runtime& runtime,
@@ -78,7 +83,8 @@ struct TonemapPassDesc {
 [[nodiscard]] auto BindTonemapPassInput(gpu_runtime::Runtime& runtime,
                                         const TonemapPassResources& program,
                                         TonemapInputBinding& input, rhi::TextureHandle sceneColor,
-                                        rhi::BufferHandle exposure = {}) -> Result<void>;
+                                        rhi::BufferHandle exposure = {},
+                                        rhi::TextureHandle bloom = {}) -> Result<void>;
 
 [[nodiscard]] inline auto BindTonemapPassInput(gpu_runtime::Runtime& runtime,
                                                StandaloneTonemapPass& pass,
