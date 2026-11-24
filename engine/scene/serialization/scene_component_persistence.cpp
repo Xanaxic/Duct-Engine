@@ -109,6 +109,36 @@ template <typename T> auto MakeEntry() -> ComponentPersistenceEntry {
 
 } // namespace
 
+auto ReadEnvironmentSchema5(duct::ecs::World& world, duct::ecs::EntityHandle entity,
+                            duct::core::TypeRegistry& registry, std::span<const std::byte> payload)
+    -> Result<void> {
+    DUCT_TRY_ASSIGN(auto current,
+                    registry.GetComponentType(EnvironmentComponent::StaticTypeHash()));
+    DUCT_TRY_ASSIGN(auto exposure, registry.GetEnumType("duct::scene::ExposureMode"));
+    auto descriptor = current.get();
+    descriptor.schemaVersion = 5;
+    // A v5 Environment ends with one enum byte. Consume it without publishing a scene property.
+    descriptor.properties.push_back({
+        .name = "antiAliasing",
+        .size = sizeof(std::uint8_t),
+        .type = core::PropertyType::Uint8,
+        .version = 5,
+        .access = {
+            .kind = core::PropertyAccessKind::Callback,
+            .getter =
+                [](const void*, void* value) {
+                    *static_cast<std::uint8_t*>(value) = 0;
+                    return Result<void>::Ok();
+                },
+            .setter = [](void*, const void*) { return Result<void>::Ok(); },
+        },
+    });
+    core::TypeRegistry wireTypes;
+    DUCT_TRY(wireTypes.RegisterEnum(exposure.get()));
+    DUCT_TRY(wireTypes.RegisterComponent(std::move(descriptor)));
+    return ReadPayloadImpl<EnvironmentComponent>(world, entity, wireTypes, payload);
+}
+
 auto ReadIrradianceVolumeSchema1(duct::ecs::World& world, duct::ecs::EntityHandle entity,
                                  duct::core::TypeRegistry& registry,
                                  std::span<const std::byte> payload) -> duct::Result<void> {

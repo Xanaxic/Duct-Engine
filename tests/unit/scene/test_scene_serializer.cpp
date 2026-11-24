@@ -793,7 +793,6 @@ TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
     environment.bloomThreshold = 2.4F;
     environment.bloomSoftKnee = 0.23F;
     environment.bloomFilterRadius = 1.5F;
-    environment.antiAliasing = scene::AntiAliasingMode::TAA;
 
     auto saveResult = serializer.Save(sceneWorld);
     ASSERT_TRUE(saveResult.IsOk());
@@ -802,7 +801,7 @@ TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
     const auto record = std::ranges::find(records, scene::EnvironmentComponent::StaticTypeHash(),
                                           &SceneRecordView::typeHash);
     ASSERT_NE(record, records.end());
-    EXPECT_EQ(record->schemaVersion, 5U);
+    EXPECT_EQ(record->schemaVersion, 6U);
 
     ecs::World world2;
     scene::World sceneWorld2(world2);
@@ -827,7 +826,6 @@ TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
         EXPECT_FLOAT_EQ(loaded->aoRadius, environment.aoRadius);
         EXPECT_FLOAT_EQ(loaded->aoIntensity, environment.aoIntensity);
         EXPECT_EQ(loaded->Bloom(), environment.Bloom());
-        EXPECT_EQ(loaded->antiAliasing, scene::AntiAliasingMode::TAA);
     }
 }
 
@@ -874,11 +872,10 @@ TEST(SceneSerializer, EnvironmentSchema1LoadsTypedWithNeutralExposureInBothReade
         EXPECT_FLOAT_EQ(sky->aoRadius, 0.45F);
         EXPECT_FLOAT_EQ(sky->aoIntensity, 1.0F);
         EXPECT_EQ(sky->Bloom(), scene::kDefaultBloomSettings);
-        EXPECT_EQ(sky->antiAliasing, scene::AntiAliasingMode::Off);
     }
 }
 
-void ExpectPreviousEnvironmentDefaultsAntiAliasing(std::uint32_t version) {
+void ExpectHistoricalEnvironmentFields(std::uint32_t version) {
     core::TypeRegistry sceneTypes;
     serial::ReflectionRegistry reflection(sceneTypes);
     ASSERT_TRUE(scene::EnvironmentComponent::RegisterReflection(reflection).IsOk());
@@ -912,6 +909,24 @@ void ExpectPreviousEnvironmentDefaultsAntiAliasing(std::uint32_t version) {
             schema.properties.push_back(*field);
         }
     }
+    if (version == 5) {
+        // The old enum's underlying byte carried TAA = 1 after all v4 properties.
+        schema.properties.push_back({
+            .name = "antiAliasing",
+            .size = 1,
+            .type = core::PropertyType::Uint8,
+            .version = 5,
+            .access = {
+                .kind = core::PropertyAccessKind::Callback,
+                .getter =
+                    [](const void*, void* value) {
+                        *static_cast<std::uint8_t*>(value) = 1;
+                        return Result<void>::Ok();
+                    },
+                .setter = [](void*, const void*) { return Result<void>::Ok(); },
+            },
+        });
+    }
     core::TypeRegistry payloadTypes;
     const auto exposureMode = sceneTypes.GetEnumType("duct::scene::ExposureMode");
     ASSERT_TRUE(exposureMode.IsOk());
@@ -932,8 +947,7 @@ void ExpectPreviousEnvironmentDefaultsAntiAliasing(std::uint32_t version) {
                                                .aoRadius = 0.7F,
                                                .aoIntensity = 0.3F,
                                                .bloomEnabled = true,
-                                               .bloomIntensity = 0.25F,
-                                               .antiAliasing = scene::AntiAliasingMode::TAA};
+                                               .bloomIntensity = 0.25F};
     serial::BinaryWriter writer(payloadTypes);
     writer.BeginDocument();
     const auto written = writer.WriteObject(&authored, hash);
@@ -969,20 +983,23 @@ void ExpectPreviousEnvironmentDefaultsAntiAliasing(std::uint32_t version) {
         EXPECT_FLOAT_EQ(sky->aoRadius, version == 2 ? 0.45F : authored.aoRadius);
         EXPECT_FLOAT_EQ(sky->aoIntensity, version == 2 ? 1.0F : authored.aoIntensity);
         EXPECT_EQ(sky->Bloom(), version >= 4 ? authored.Bloom() : scene::kDefaultBloomSettings);
-        EXPECT_EQ(sky->antiAliasing, scene::AntiAliasingMode::Off);
     }
 }
 
 TEST(SceneSerializer, EnvironmentSchema2RetainsExposureAndDefaultsAmbientOcclusion) {
-    ExpectPreviousEnvironmentDefaultsAntiAliasing(2);
+    ExpectHistoricalEnvironmentFields(2);
 }
 
 TEST(SceneSerializer, EnvironmentSchema3RetainsAmbientOcclusionAndDefaultsBloom) {
-    ExpectPreviousEnvironmentDefaultsAntiAliasing(3);
+    ExpectHistoricalEnvironmentFields(3);
 }
 
-TEST(SceneSerializer, EnvironmentSchema4RetainsBloomAndDefaultsAntiAliasing) {
-    ExpectPreviousEnvironmentDefaultsAntiAliasing(4);
+TEST(SceneSerializer, EnvironmentSchema4RetainsBloom) {
+    ExpectHistoricalEnvironmentFields(4);
+}
+
+TEST(SceneSerializer, EnvironmentSchema5IgnoresRetiredAntiAliasingAndRetainsAuthoredFields) {
+    ExpectHistoricalEnvironmentFields(5);
 }
 
 TEST(SceneSerializer, BadMagicReturnsError) {

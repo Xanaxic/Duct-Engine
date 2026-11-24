@@ -230,6 +230,15 @@ auto Runtime::CaptureLeakReport() const -> LeakReport {
     std::lock_guard lock(state_->mutex);
     LeakReport report;
 
+    for (const auto& record : state_->samplers) {
+        report.poolAllocations.push_back(LiveRecord{
+            .owner = "GpuRuntime",
+            .handleKind = "Sampler",
+            .debugName = record.debugName,
+            .handleIndex = record.handle.index,
+            .handleGeneration = record.handle.generation,
+        });
+    }
     for (const auto& record : state_->buffers) {
         report.poolAllocations.push_back(LiveRecord{
             .owner = "GpuRuntime",

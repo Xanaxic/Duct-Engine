@@ -171,6 +171,7 @@ auto MakeFeatureProfile(const BackendCapabilitySnapshot& capabilities) noexcept 
                 .backingBlockAlignment = capabilities.backingBlockAlignment,
                 // D3D12 requires feature level >= 11_0; every supported level guarantees 16x.
                 .maxSamplerAnisotropy = static_cast<float>(D3D12_REQ_MAXANISOTROPY),
+                .maxSamplerLodBias = D3D12_MIP_LOD_BIAS_MAX,
                 .maxFragmentSamplers = capabilities.resourceBindingTier >= 2 ? 2048U : 16U,
                 .maxFragmentSampledImages = capabilities.resourceBindingTier >= 2 ? 1000000U : 128U,
             },

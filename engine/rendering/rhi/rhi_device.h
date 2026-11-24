@@ -51,6 +51,7 @@ struct DeviceLimits {
     std::uint64_t backingBlockAlignment = 1;
     double timestampPeriodNs = 0.0;
     float maxSamplerAnisotropy = 1.0F;
+    float maxSamplerLodBias = 0.0F;
     std::uint32_t maxFragmentSamplers = 0;
     std::uint32_t maxFragmentSampledImages = 0;
     std::uint32_t timestampValidBits = 0;

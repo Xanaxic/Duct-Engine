@@ -361,8 +361,13 @@ UploadCube(gpu_runtime::Runtime& gpuRuntime, rhi::Device& device, std::uint32_t 
     return gpuRuntime.AcquireSampler(sampler);
 }
 
+auto UsesMaterialMips(resource::TextureMinFilter filter) noexcept -> bool {
+    return filter != resource::TextureMinFilter::Nearest &&
+           filter != resource::TextureMinFilter::Linear;
+}
+
 auto MaterialSampler(const resource::TextureSampler& settings, std::uint32_t mipLevels,
-                     float maxAnisotropy) -> rhi::SamplerDesc {
+                     float maxAnisotropy, float mipLodBias) -> rhi::SamplerDesc {
     const auto wrap = [](resource::TextureWrap mode) {
         switch (mode) {
         case resource::TextureWrap::Repeat:
@@ -375,8 +380,7 @@ auto MaterialSampler(const resource::TextureSampler& settings, std::uint32_t mip
         Fatal("RenderResidency", "Unknown material texture wrap mode");
     };
     const auto minFilter = settings.minFilter;
-    const bool useMip = minFilter != resource::TextureMinFilter::Nearest &&
-                        minFilter != resource::TextureMinFilter::Linear;
+    const bool useMip = UsesMaterialMips(minFilter);
     const bool linearMip = minFilter == resource::TextureMinFilter::NearestMipmapLinear ||
                            minFilter == resource::TextureMinFilter::LinearMipmapLinear;
     const bool nearest = minFilter == resource::TextureMinFilter::Nearest ||
@@ -391,6 +395,7 @@ auto MaterialSampler(const resource::TextureSampler& settings, std::uint32_t mip
     desc.addressU = wrap(settings.wrapU);
     desc.addressV = wrap(settings.wrapV);
     desc.maxLod = useMip ? static_cast<float>(mipLevels) : 0.0F;
+    desc.mipLodBias = useMip && mipLevels > 1 ? mipLodBias : 0.F;
     desc.maxAnisotropy = linearMip && desc.minFilter == rhi::FilterMode::Linear &&
                                  desc.magFilter == rhi::FilterMode::Linear
                              ? (std::min)(16.0F, maxAnisotropy)
@@ -618,7 +623,7 @@ auto Manager::MaterialKeyHash::operator()(const MaterialKey& key) const noexcept
                                  key.emissiveTexture.index);
     hash = CombineHash(hash, (static_cast<std::size_t>(key.occlusionTexture.generation) << 32U) |
                                  key.occlusionTexture.index);
-    return hash;
+    return CombineHash(hash, std::hash<float>{}(key.mipLodBias));
 }
 
 auto Manager::TextureKeyHash::operator()(const TextureKey& key) const noexcept -> std::size_t {
@@ -1025,7 +1030,7 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
                                    const TextureRecord& normalTexture,
                                    const TextureRecord& metallicRoughnessTexture,
                                    const TextureRecord& emissiveTexture,
-                                   const TextureRecord& occlusionTexture)
+                                   const TextureRecord& occlusionTexture, float mipLodBias)
     -> Result<MaterialRecord> {
     MaterialRecord record;
     record.state = State::Resident;
@@ -1143,7 +1148,7 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
         const auto slot = static_cast<std::size_t>(entry.slot);
         const auto desc = MaterialSampler(
             entry.binding->sampling.sampler, textures[slot]->mipLevels,
-            gpuRuntime_->GetDevice().GetFeatureProfile().limits.maxSamplerAnisotropy);
+            gpuRuntime_->GetDevice().GetFeatureProfile().limits.maxSamplerAnisotropy, mipLodBias);
         auto sampler = gpuRuntime_->AcquireSampler(desc);
         if (sampler.IsErr()) {
             return fail(std::move(sampler).TakeError());
@@ -1206,11 +1211,41 @@ auto Manager::CreateMaterialRecord(const resource::MaterialResource& material,
     return Result<MaterialRecord>::Ok(std::move(record));
 }
 
+auto Manager::SetMaterialTextureMipLodBias(float bias) -> Result<void> {
+    if (!DeviceAvailable())
+        return Result<void>::Err(ErrorCode::DeviceLost, "Material residency has no active device",
+                                 ErrorSubsystem::Rendering);
+    auto& device = gpuRuntime_->GetDevice();
+    const float limit = device.GetFeatureProfile().limits.maxSamplerLodBias;
+    const float next = std::clamp(bias, -limit, limit);
+    if (std::abs(next - materialMipLodBias_) <= 1e-4F)
+        return Result<void>::Ok();
+    rhi::GpuRetirementToken token{.progress = device.GetLastSubmittedGpuProgress()};
+    bool released = false;
+    for (auto it = materials_.begin(); it != materials_.end();) {
+        if (it->first.mipLodBias == 0.F) {
+            ++it;
+            continue;
+        }
+        if (!token.IsValid()) {
+            DUCT_TRY_ASSIGN(token, device.IssueCompletedRetirementToken(
+                                       rhi::GpuQueueClass::Graphics, "material_mip_bias"));
+        }
+        DUCT_TRY(RetireMaterialRecord(it->second, token));
+        it = materials_.erase(it);
+        released = true;
+    }
+    materialMipLodBias_ = next;
+    if (released)
+        RecomputeMetrics();
+    return Result<void>::Ok();
+}
+
 auto Manager::GetOrUploadMaterial(
     resource::Handle<resource::MaterialResource> handle, const resource::MaterialResource& material,
     const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
     const TextureRecord& metallicRoughnessTexture, const TextureRecord& emissiveTexture,
-    const TextureRecord& occlusionTexture, UploadTransaction* transaction)
+    const TextureRecord& occlusionTexture, UploadTransaction* transaction, bool useMipBias)
     -> Result<std::reference_wrapper<const MaterialRecord>> {
     if (!DeviceAvailable()) {
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
@@ -1232,19 +1267,32 @@ auto Manager::GetOrUploadMaterial(
             std::move(layoutValidation).TakeError());
     }
 
+    float bias = 0.F;
+    if (useMipBias && materialMipLodBias_ != 0.F) {
+        const std::array textures{&albedoTexture, &normalTexture, &metallicRoughnessTexture,
+                                  &emissiveTexture, &occlusionTexture};
+        if (std::ranges::any_of(material.TextureRefs(), [&](const auto& entry) {
+                return textures[static_cast<std::size_t>(entry.slot)]->mipLevels > 1 &&
+                       UsesMaterialMips(entry.binding->sampling.sampler.minFilter);
+            })) {
+            bias = materialMipLodBias_;
+        }
+    }
     MaterialKey key{.material = handle,
                     .albedoTexture = albedoTexture.handle,
                     .normalTexture = normalTexture.handle,
                     .metallicRoughnessTexture = metallicRoughnessTexture.handle,
                     .emissiveTexture = emissiveTexture.handle,
-                    .occlusionTexture = occlusionTexture.handle};
+                    .occlusionTexture = occlusionTexture.handle,
+                    .mipLodBias = bias};
     auto it = materials_.find(key);
     if (it != materials_.end()) {
         it->second.lastUseFrame = frameIndex_;
         return Result<std::reference_wrapper<const MaterialRecord>>::Ok(std::cref(it->second));
     }
-    auto record = CreateMaterialRecord(material, albedoTexture, normalTexture,
-                                       metallicRoughnessTexture, emissiveTexture, occlusionTexture);
+    auto record =
+        CreateMaterialRecord(material, albedoTexture, normalTexture, metallicRoughnessTexture,
+                             emissiveTexture, occlusionTexture, key.mipLodBias);
     if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const MaterialRecord>>::Err(
@@ -1896,6 +1944,25 @@ void Manager::DestroyTextureRecord(TextureRecord& record) noexcept {
         }
     }
     record = {};
+}
+
+auto Manager::RetireMaterialRecord(MaterialRecord& record, rhi::GpuRetirementToken token)
+    -> Result<void> {
+    if (record.bindGroup.IsValid()) {
+        DUCT_TRY(gpuRuntime_->RetireBindGroup(record.bindGroup, token));
+        record.bindGroup.Reset();
+    }
+    if (record.materialUBO.IsValid()) {
+        DUCT_TRY(gpuRuntime_->RetireBuffer(record.materialUBO, token));
+        record.materialUBO.Reset();
+    }
+    for (auto& sampler : record.samplers) {
+        if (sampler.IsValid()) {
+            DUCT_TRY(gpuRuntime_->ReleaseSampler(sampler, token));
+            sampler.Reset();
+        }
+    }
+    return Result<void>::Ok();
 }
 
 void Manager::DestroyMaterialRecord(MaterialRecord& record) noexcept {

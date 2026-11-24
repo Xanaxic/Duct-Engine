@@ -75,10 +75,15 @@ namespace {
 
 Instance::Instance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
                    std::unique_ptr<render::PipelineInstance> instance,
-                   std::unique_ptr<PipelineControls> controls,
-                   render::PipelineId pipelineId) noexcept
+                   std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId,
+                   config::TemporalAntiAliasingConfig temporalAntiAliasing) noexcept
     : sceneSource_(std::move(sceneSource)), instance_(std::move(instance)),
-      controls_(std::move(controls)), pipelineId_(std::move(pipelineId)) {}
+      controls_(std::move(controls)), pipelineId_(std::move(pipelineId)),
+      temporalAntiAliasing_(temporalAntiAliasing) {}
+
+void Instance::SetTemporalAntiAliasing(config::TemporalAntiAliasingConfig settings) noexcept {
+    temporalAntiAliasing_ = settings;
+}
 
 auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
     if (desc.pipelineRegistry == nullptr) {
@@ -142,7 +147,8 @@ auto Instance::Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>> {
     auto pipelineCreation = std::move(creation).Unwrap();
     return Result<std::unique_ptr<Instance>>::Ok(std::unique_ptr<Instance>(
         new Instance(std::move(sceneSource), std::move(pipelineCreation.instance),
-                     std::move(pipelineCreation.controls), std::move(desc.pipelineId))));
+                     std::move(pipelineCreation.controls), std::move(desc.pipelineId),
+                     desc.temporalAntiAliasing)));
 }
 
 Instance::~Instance() {
@@ -242,6 +248,7 @@ auto Instance::BeginFrame(const render::FrameSnapshot& snapshot,
         return begin;
     }
     transactionSerial_ = snapshot.serial;
+    frameTemporalAntiAliasing_ = temporalAntiAliasing_;
     requestedOutputs_.clear();
     frameFailure_.reset();
     graphBuildAttempted_ = false;
@@ -287,7 +294,9 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
     }
     std::unordered_set<std::string> outputIds;
     std::vector<scene_renderer::RenderSceneCaptureRequest> captures;
-    PipelineFrameSettings frameSettings{.serial = snapshot.serial, .deltaSeconds = deltaSeconds};
+    PipelineFrameSettings frameSettings{.serial = snapshot.serial,
+                                        .deltaSeconds = deltaSeconds,
+                                        .temporalAntiAliasing = frameTemporalAntiAliasing_};
     for (auto& request : requests) {
         if (request.frameKind != activeFrameKind_ ||
             !outputIds.insert(request.outputId.value).second) {

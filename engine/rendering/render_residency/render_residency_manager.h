@@ -356,8 +356,10 @@ class Manager {
                         const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
                         const TextureRecord& metallicRoughnessTexture,
                         const TextureRecord& emissiveTexture, const TextureRecord& occlusionTexture,
-                        UploadTransaction* transaction = nullptr)
+                        UploadTransaction* transaction = nullptr, bool useMipBias = false)
         -> Result<std::reference_wrapper<const MaterialRecord>>;
+    // Call before preparing frame materials. Non-TAA views still use the zero-bias records.
+    [[nodiscard]] auto SetMaterialTextureMipLodBias(float bias) -> Result<void>;
     [[nodiscard]] auto CreateExplicitMaterialEntry(
         std::string_view policyKey, const resource::MaterialResource& material,
         const TextureRecord& albedoTexture, const TextureRecord& normalTexture,
@@ -445,6 +447,7 @@ class Manager {
         TextureHandle metallicRoughnessTexture{};
         TextureHandle emissiveTexture{};
         TextureHandle occlusionTexture{};
+        float mipLodBias = 0.F;
         bool operator==(const MaterialKey&) const = default;
     };
 
@@ -461,8 +464,8 @@ class Manager {
                                             const TextureRecord& normalTexture,
                                             const TextureRecord& metallicRoughnessTexture,
                                             const TextureRecord& emissiveTexture,
-                                            const TextureRecord& occlusionTexture)
-        -> Result<MaterialRecord>;
+                                            const TextureRecord& occlusionTexture,
+                                            float mipLodBias = 0.F) -> Result<MaterialRecord>;
     [[nodiscard]] auto CreateEnvironmentRecord(const resource::EnvironmentResource& environment,
                                                const TextureRecord& brdfLut, EnvironmentKey handle,
                                                UploadTransaction* transaction)
@@ -478,6 +481,8 @@ class Manager {
     void DestroyMeshRecord(MeshRecord& record) noexcept;
     void DestroyTextureRecord(TextureRecord& record) noexcept;
     void DestroyMaterialRecord(MaterialRecord& record) noexcept;
+    [[nodiscard]] auto RetireMaterialRecord(MaterialRecord& record, rhi::GpuRetirementToken token)
+        -> Result<void>;
     void DestroyEnvironmentRecord(EnvironmentRecord& record) noexcept;
     void DestroyReflectionProbeRecord(ReflectionProbeRecord& record) noexcept;
     void DestroyIrradianceVolumeRecord(IrradianceVolumeRecord& record) noexcept;
@@ -494,6 +499,7 @@ class Manager {
     rhi::BindGroupLayoutHandle environmentBindGroupLayout_{};
     std::uint32_t nextTextureHandleIndex_ = 1;
     std::uint64_t frameIndex_ = 0;
+    float materialMipLodBias_ = 0.F;
     std::uint64_t observedUnloadedCount_ = 0;
     bool deviceLost_ = false;
     bool shutdown_ = false;

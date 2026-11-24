@@ -21,10 +21,12 @@ auto Runtime::AcquireSampler(const rhi::SamplerDesc& desc) -> Result<rhi::Sample
     }
     State::SamplerCacheRecord record;
     record.desc = desc;
+    record.desc.debugName = nullptr;
+    record.debugName = DebugNameOrEmpty(desc.debugName);
     record.handle = createResult.Unwrap();
     record.refCount = 1;
-    state_->samplers.push_back(record);
-    return Result<rhi::SamplerHandle>::Ok(record.handle);
+    state_->samplers.push_back(std::move(record));
+    return createResult;
 }
 
 auto Runtime::ReleaseSampler(rhi::SamplerHandle handle, rhi::GpuRetirementToken token)

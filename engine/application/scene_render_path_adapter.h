@@ -19,14 +19,16 @@ class SceneRenderPathAdapter final : public IRenderPath,
                                      public IFrameLifecyclePath,
                                      public IFramePhysicalizationPath {
   public:
-    [[nodiscard]] static auto Create(EngineContext& context, const std::string& shaderDir)
+    [[nodiscard]] static auto Create(EngineContext& context, const std::string& shaderDir,
+                                     config::TemporalAntiAliasingConfig temporalAntiAliasing = {})
         -> Result<std::unique_ptr<SceneRenderPathAdapter>>;
     // Either a window swapchain or fixed viewport textures sharing the active scene camera.
     // The default product factory delegates to this same setup boundary.
     [[nodiscard]] static auto
     Create(EngineContext& context, const std::string& shaderDir, render::SetupDesc setupDesc,
            render_runtime::EnvironmentPolicy environmentPolicy =
-               render_runtime::EnvironmentPolicy::RequireActiveEnvironment)
+               render_runtime::EnvironmentPolicy::RequireActiveEnvironment,
+           config::TemporalAntiAliasingConfig temporalAntiAliasing = {})
         -> Result<std::unique_ptr<SceneRenderPathAdapter>>;
 
     SceneRenderPathAdapter() noexcept;

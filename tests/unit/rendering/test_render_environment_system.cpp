@@ -83,23 +83,6 @@ TEST(RenderEnvironmentSystem, NoEnvironmentWritesNoEnvironmentData) {
     EXPECT_TRUE(data.ambientOcclusion.enabled);
     EXPECT_FLOAT_EQ(data.ambientOcclusion.radius, 0.45F);
     EXPECT_FLOAT_EQ(data.ambientOcclusion.intensity, 1.0F);
-    EXPECT_EQ(data.antiAliasing.mode, scene::AntiAliasingMode::Off);
-}
-
-TEST(RenderEnvironmentSystem, ExtractsAuthoredAntiAliasingAndReportsAnUnknownMode) {
-    ecs::World world;
-    auto& environment =
-        world.AddComponent<scene::EnvironmentComponent>(world.CreateEntity()).Unwrap().get();
-    environment.environment.assetId = {1, 2};
-    environment.antiAliasing = scene::AntiAliasingMode::TAA;
-    scene_renderer::RenderEnvironmentSystem system(world);
-    system.OnUpdate();
-    const auto data = GetEnvironmentData(world);
-    EXPECT_EQ(data.antiAliasing.mode, scene::AntiAliasingMode::TAA);
-    EXPECT_EQ(data.antiAliasingIssue, scene::AntiAliasingFieldIssue::None);
-    environment.antiAliasing = static_cast<scene::AntiAliasingMode>(255);
-    system.OnUpdate();
-    EXPECT_EQ(GetEnvironmentData(world).antiAliasingIssue, scene::AntiAliasingFieldIssue::Mode);
 }
 
 TEST(RenderEnvironmentSystem, OneActiveEnvironmentWritesValidData) {

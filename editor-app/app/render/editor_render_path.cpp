@@ -21,6 +21,7 @@
 #include "engine/application/render_frame_resource_binding.h"
 #include "engine/application/rhi_frame_retirement_waiter.h"
 #include "engine/camera/camera_system.h"
+#include "engine/core/config/project_config.h"
 #include "engine/core/error/error.h"
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
@@ -311,6 +312,7 @@ struct EditorRenderPath::Impl {
     std::optional<render::FrameLifecycle> lifecycle;
 
     std::unique_ptr<render_runtime::Instance> scene;
+    std::filesystem::path engineConfigPath;
     std::unique_ptr<ProductUiHost> uiHost;
     AssetThumbnails thumbnails;
     std::optional<shader::Library> thumbnailShaders;
@@ -754,6 +756,19 @@ struct EditorRenderPath::Impl {
 EditorRenderPath::EditorRenderPath() noexcept = default;
 EditorRenderPath::~EditorRenderPath() = default;
 
+auto EditorRenderPath::UpdateProjectRendering(const config::RenderingConfig& rendering)
+    -> Result<void> {
+    if (!impl_ || !impl_->scene)
+        return Result<void>::Err(ErrorCode::NotInitialized, "Editor render path is not active",
+                                 ErrorSubsystem::Editor);
+    if (impl_->engineConfigPath.empty())
+        return Result<void>::Err(ErrorCode::InvalidState, "No project engine configuration",
+                                 ErrorSubsystem::Editor);
+    DUCT_TRY(config::UpdateEngineConfigRenderingAtomic(impl_->engineConfigPath, rendering));
+    impl_->scene->SetTemporalAntiAliasing(rendering.TemporalAntiAliasing());
+    return Result<void>::Ok();
+}
+
 // ── Factory ──────────────────────────────────────────────────────────────────
 
 auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
@@ -829,6 +844,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
         .pipelineId = render_pipeline_forward::kRenderPipelineId,
         .pipelineRegistry = &pipelineRegistry,
         .capabilities = setupReport.capabilities,
+        .temporalAntiAliasing = createContext.temporalAntiAliasing,
     });
     if (sceneResult.IsErr()) {
         return duct::PropagateError(std::move(sceneResult).TakeError(), "EditorRenderPath scene");
@@ -946,6 +962,8 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
     path->impl_->shaderDir = shaderDir;
     path->impl_->thumbnailShaders = std::move(shaderService);
     path->impl_->scene = std::move(scene);
+    if (context.project)
+        path->impl_->engineConfigPath = context.project->engineConfigPath;
     path->impl_->gridOverlay = std::move(gridOverlayPass);
     path->impl_->worldLines = std::move(worldLinesPass);
     path->impl_->selectionOutline = std::move(selectionOutlinePass);

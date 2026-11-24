@@ -71,6 +71,10 @@ struct ComponentPersistenceEntry {
 
 // Explicit editor migration of the scalar-only and pre-versioned axis-spacing writers.
 // Both used schema 1; their complete, checksummed object layouts are validated separately.
+[[nodiscard]] auto ReadEnvironmentSchema5(duct::ecs::World& world, duct::ecs::EntityHandle entity,
+                                          duct::core::TypeRegistry& registry,
+                                          std::span<const std::byte> payload) -> Result<void>;
+
 [[nodiscard]] auto
 ReadIrradianceVolumeSchema1(duct::ecs::World& world, duct::ecs::EntityHandle entity,
                             duct::core::TypeRegistry& registry, std::span<const std::byte> payload)

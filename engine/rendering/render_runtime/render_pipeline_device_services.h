@@ -2,6 +2,7 @@
 
 #include "engine/rendering/scene_renderer/render_irradiance_volume.h"
 
+#include "engine/core/config/engine_config.h"
 #include "engine/core/profiler/profile_owner.h"
 
 #include "engine/rendering/render_core/object_mask.h"
@@ -53,6 +54,7 @@ struct PipelineFrameSettings {
     render::FrameSerial serial{};
     std::vector<PipelineViewSettings> views{};
     float deltaSeconds = 0.0F;
+    config::TemporalAntiAliasingConfig temporalAntiAliasing{};
 };
 
 } // namespace duct::render_runtime

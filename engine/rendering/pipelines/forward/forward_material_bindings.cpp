@@ -178,7 +178,7 @@ auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& re
                          PipelineFrameDiagnostics& diagnostics,
                          const scene_renderer::RenderItem& item,
                          const MaterialTextureFallbacks& fallbacks,
-                         render_residency::UploadTransaction* upload)
+                         render_residency::UploadTransaction* upload, bool useMipBias)
     -> Result<const render_residency::MaterialRecord*> {
     if (item.resolvedMaterial.IsNull()) {
         return Result<const render_residency::MaterialRecord*>::Err(
@@ -236,7 +236,7 @@ auto ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& re
 
     auto uploadResult = residency.GetOrUploadMaterial(
         item.resolvedMaterial, material, *albedo.Unwrap(), *normal.Unwrap(),
-        *metallicRoughness.Unwrap(), *emissive.Unwrap(), *occlusion.Unwrap(), upload);
+        *metallicRoughness.Unwrap(), *emissive.Unwrap(), *occlusion.Unwrap(), upload, useMipBias);
     if (uploadResult.IsErr()) {
         return duct::PropagateError(std::move(uploadResult).TakeError(),
                                     "Forward material upload failed");

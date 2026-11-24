@@ -147,7 +147,8 @@ class GeometryPass final {
             std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false,
             render::IndirectLightingView indirectView = render::IndirectLightingView::Normal,
             const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr,
-            bool captureIrradiance = false, bool depthPrepassed = false) -> Result<void>;
+            bool captureIrradiance = false, bool depthPrepassed = false, bool useMipBias = false)
+        -> Result<void>;
 
     [[nodiscard]] auto RecordDepthNormal(rhi::CommandList& commandList, const GeometryDraws& draws,
                                          rhi::BindGroupHandle frameBindGroup,

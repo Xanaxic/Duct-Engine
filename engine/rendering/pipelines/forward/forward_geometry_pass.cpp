@@ -803,7 +803,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            std::span<const scene_renderer::RenderItem> shadowCasters, bool shadowed,
                            render::IndirectLightingView indirectView,
                            const scene_renderer::ViewReflectionProbes* reflectionProbes,
-                           bool captureIrradiance, bool depthPrepassed) -> Result<void> {
+                           bool captureIrradiance, bool depthPrepassed, bool useMipBias)
+    -> Result<void> {
     draws.opaque.clear();
     draws.alphaTest.clear();
     draws.transparent.clear();
@@ -865,14 +866,14 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
         }
         const auto& meshGpu = meshGpuResult.Unwrap().get();
 
-        auto materialResult =
-            ResolveItemMaterial(assets, resources, residency, diagnostics, item, fallbacks, upload);
+        const bool caster = item.queue == scene_renderer::RenderQueue::ShadowCaster;
+        auto materialResult = ResolveItemMaterial(assets, resources, residency, diagnostics, item,
+                                                  fallbacks, upload, useMipBias && !caster);
         if (materialResult.IsErr()) {
             return Result<void>::Err(std::move(materialResult).TakeError());
         }
         const auto* material = materialResult.Unwrap();
 
-        const bool caster = item.queue == scene_renderer::RenderQueue::ShadowCaster;
         const bool depthNormal =
             depthPrepassed && (item.queue == scene_renderer::RenderQueue::Opaque ||
                                item.queue == scene_renderer::RenderQueue::AlphaTest);

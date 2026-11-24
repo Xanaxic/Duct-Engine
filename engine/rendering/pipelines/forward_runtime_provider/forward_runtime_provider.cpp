@@ -109,7 +109,9 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
     [[nodiscard]] auto SetFrameSettings(render_runtime::PipelineFrameSettings settings)
         -> Result<void> override {
         render_pipeline_forward::PipelineFrameSettings forward{
-            .serial = settings.serial, .deltaSeconds = settings.deltaSeconds};
+            .serial = settings.serial,
+            .deltaSeconds = settings.deltaSeconds,
+            .temporalAntiAliasing = settings.temporalAntiAliasing};
         for (auto& view : settings.views) {
             render_pipeline_forward::ViewShading shading;
             if (const auto* wireframe =

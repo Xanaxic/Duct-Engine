@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <iterator>
 #include <string>
 
 using namespace duct::config;
@@ -158,6 +159,105 @@ TEST(EngineConfig, UnknownRenderingBackendFailsClosed) {
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted);
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, RejectsInvalidProjectAntiAliasingSettings) {
+    const auto path = MakeTempPath("duct_engine_config_invalid_anti_aliasing.toml");
+    for (const auto* line :
+         {"anti_aliasing = \"fxaa\"", "taa_sharpness = -0.01", "taa_sharpness = 1.01",
+          "taa_sharpness = nan", "texture_mip_bias = -1.01", "texture_mip_bias = 0.01",
+          "texture_mip_bias = inf"}) {
+        WriteFile(path, std::string{"[rendering]\n"} + line + "\n");
+        const auto result = LoadEngineConfig(path);
+        EXPECT_TRUE(result.IsErr()) << line;
+        if (result.IsErr())
+            EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::FileCorrupted) << line;
+    }
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, ProjectAntiAliasingHasAdditiveDefaultsAndAcceptsEndpoints) {
+    const auto path = MakeTempPath("duct_engine_config_anti_aliasing.toml");
+    WriteFile(path, "[rendering]\nmode = \"scene\"\n");
+    const auto defaults = LoadEngineConfig(path);
+    ASSERT_TRUE(defaults.IsOk());
+    EXPECT_EQ(defaults.Unwrap().rendering.antiAliasing, AntiAliasingMode::Off);
+    EXPECT_FLOAT_EQ(defaults.Unwrap().rendering.taaSharpness, .30F);
+    EXPECT_FLOAT_EQ(defaults.Unwrap().rendering.textureMipBias, -.50F);
+    for (bool maximum : {false, true}) {
+        WriteFile(path, maximum ? "[rendering]\nanti_aliasing = \"TaA\"\n"
+                                  "taa_sharpness = 1\ntexture_mip_bias = 0\n"
+                                : "[rendering]\nanti_aliasing = \"OfF\"\n"
+                                  "taa_sharpness = 0\ntexture_mip_bias = -1\n");
+        const auto config = LoadEngineConfig(path);
+        ASSERT_TRUE(config.IsOk());
+        EXPECT_EQ(config.Unwrap().rendering.antiAliasing,
+                  maximum ? AntiAliasingMode::TAA : AntiAliasingMode::Off);
+        EXPECT_FLOAT_EQ(config.Unwrap().rendering.taaSharpness, maximum ? 1.F : 0.F);
+        EXPECT_FLOAT_EQ(config.Unwrap().rendering.textureMipBias, maximum ? 0.F : -1.F);
+    }
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, RenderingUpdatePreservesCommentsAndUnmanagedBytes) {
+    const auto path = MakeTempPath("duct_engine_config_rendering_update.toml");
+    const std::string prefix = "# Project configuration\r\n[window]\r\nwidth = 800\r\n"
+                               "[extension]\r\nnote = \"\"\"\r\n[rendering]\r\n"
+                               "backend = example\r\n\"\"\"\r\n"
+                               "[rendering] # renderer\r\n";
+    const std::string tail = "[simulation]\r\ntick_rate = 120\r\n"
+                             "[resources]\r\nengine_resource_dir = \"assets\"\r\n"
+                             "[runtime]\r\nasset_manifest = \"game.ductmanifest\"\r\n"
+                             "[extension.ui]\r\nbackend = 'not # a comment'";
+    const std::string initial = prefix +
+                                "  backend = \"vulkan\"  # selected device\r\n"
+                                "extra = [\r\n  [1, 2],\r\n  [3, 4],\r\n]\r\n" +
+                                tail;
+    std::ofstream(path, std::ios::binary) << initial;
+    const auto bytes = [&] {
+        std::ifstream file(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>{file}, {});
+    };
+
+    RenderingConfig settings;
+    settings.backend = RenderingBackend::D3D12;
+    settings.vsync = "ON";
+    settings.antiAliasing = AntiAliasingMode::TAA;
+    settings.taaSharpness = .625F;
+    settings.textureMipBias = -.75F;
+    const auto updated = UpdateEngineConfigRenderingAtomic(path, settings);
+    ASSERT_TRUE(updated.IsOk()) << updated.GetError().Message();
+    const auto expected = prefix +
+                          "  backend = \"d3d12\"  # selected device\r\n"
+                          "extra = [\r\n  [1, 2],\r\n  [3, 4],\r\n]\r\n"
+                          "vsync = \"on\"\r\nanti_aliasing = \"taa\"\r\n"
+                          "taa_sharpness = 0.625\r\ntexture_mip_bias = -0.75\r\n" +
+                          tail;
+    EXPECT_EQ(bytes(), expected);
+    const auto reloaded = LoadEngineConfig(path);
+    ASSERT_TRUE(reloaded.IsOk()) << reloaded.GetError().Message();
+    EXPECT_EQ(reloaded.Unwrap().rendering.antiAliasing, settings.antiAliasing);
+    EXPECT_FLOAT_EQ(reloaded.Unwrap().rendering.taaSharpness, settings.taaSharpness);
+    EXPECT_FLOAT_EQ(reloaded.Unwrap().rendering.textureMipBias, settings.textureMipBias);
+    settings.textureMipBias = 1.F;
+    const auto rejected = UpdateEngineConfigRenderingAtomic(path, settings);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_EQ(rejected.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_EQ(bytes(), expected);
+    std::filesystem::remove(path);
+}
+
+TEST(EngineConfig, RenderingUpdateCreatesMinimalConfigWhenMissing) {
+    const auto path = MakeTempPath("duct_engine_config_new_rendering_update.toml");
+    std::filesystem::remove(path);
+    auto written = UpdateEngineConfigRenderingAtomic(path, {});
+    ASSERT_TRUE(written.IsOk()) << written.GetError().Message();
+    const auto loaded = LoadEngineConfig(path);
+    ASSERT_TRUE(loaded.IsOk());
+    EXPECT_EQ(loaded.Unwrap().rendering.antiAliasing, AntiAliasingMode::Off);
+    EXPECT_FLOAT_EQ(loaded.Unwrap().rendering.taaSharpness, .30F);
+    EXPECT_FLOAT_EQ(loaded.Unwrap().rendering.textureMipBias, -.50F);
     std::filesystem::remove(path);
 }
 

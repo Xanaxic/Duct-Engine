@@ -156,9 +156,15 @@ Lit views without GTAO bind the shared 1×1 PBR white texture and clear bit 1.
 
 ### Temporal anti-aliasing
 
-`EnvironmentComponent` v5 adds **Anti-Aliasing: Off / TAA**. Off is the default for new and
-older scenes. TAA runs only on normal lit views with a camera, depth/normal prepass and a render
-extent of at least 2×2; wireframe, diagnostic and probe capture views never jitter or resolve TAA.
+Editor and standalone Runtime load anti-aliasing from the project's `engine.toml`:
+`[rendering].anti_aliasing` is `"off"` (default) or `"taa"`, `taa_sharpness` is 0–1 (default 0.30),
+and `texture_mip_bias` is −1–0 (default −0.50). Editor commits the managed keys atomically before
+publishing the AA settings at the next frame boundary. Backend and VSync selection apply at
+startup. Environment v6 does not store AA; the v5 reader consumes and discards its historical AA
+byte without modifying the project config. IBL, Exposure, AO and Bloom remain scene-authored.
+
+TAA runs only on normal lit views with a camera, depth/normal prepass and a render extent of at
+least 2×2. Wireframe, diagnostic and probe capture views never enable jitter, CAS or mip bias.
 
 An eight-phase Halton(2,3) subpixel offset shifts the logical projection used to rasterize the
 scene. Prepass, sky, geometry, transparency and probe previews share it. GTAO and motion reconstruct
@@ -166,17 +172,28 @@ depth with the shifted projection; motion subtracts the current pixel offset and
 unjittered UV. CSM, cluster construction, object masks, grid, outlines and world lines keep the
 unshifted camera. The backend vertex clip adapter remains the only D3D12 Y flip.
 
-PostChain resolves the fully drawn HDR scene after transparency. Exposure, analytic grid, Bloom
-and tonemap all consume the resolved HDR color; the history stores the result before any editor
-overlay. The resolve dilates motion from the closest depth, samples history with five Catmull–Rom
-taps, and clips it against the current 3×3 color variance in luminance-compressed YCoCg.
+PostChain resolves the fully drawn HDR scene after transparency. A positive `taa_sharpness` adds
+a five-tap [contrast-adaptive pass](https://gpuopen.com/fidelityfx-cas/) in Karis-compressed HDR
+with neighborhood clipping. CAS writes
+only the transient `SharpenedSceneColor`; it never feeds `TaaHistory`. Exposure, analytic grid,
+Bloom and tonemap consume that sharpened result, the unsharpened resolve at sharpness 0, or raw
+`SceneColor` when TAA is off. The resolve dilates motion from the closest depth, samples history
+with five Catmull–Rom taps, and clips it against the current 3×3 color variance in
+luminance-compressed YCoCg.
 Non-finite HDR components are cleared and the range is bounded for FP16. Each view advances its
 phase and ping-pong history only after submission; camera cuts, key changes, resize and enabling
 TAA restart accumulation. Views without TAA use SceneColor directly.
 
+Material residency selects a biased sampler variant only for eligible views. The bias is clamped
+to the device limit and affects only mipmapped 2D material textures. A normal TAA view can share
+a frame with an unbiased capture or diagnostic view; shadow caster draws and non-material
+samplers remain unbiased. The zero-bias binding stays reusable, and obsolete biased bindings
+and samplers retire after the last GPU submission. CAS reuses a uniform buffer and bind group
+per output and frame slot; disabling it or removing the output retires those slots.
+
 A sudden disocclusion can soften briefly. Fast camera motion can leave mild lag on translucent
-surfaces that do not write depth or velocity. Neither effect uses a reactive mask or a sharpening
-pass.
+surfaces that do not write depth or velocity. CAS increases local contrast without correcting
+those reprojection cases.
 
 The full Forward variant uses 27 fragment sampled images and 27 samplers; the shared D3D12 root
 tables keep it at 25 DWORD. Local reflection admission checks the descriptor counts of the selected

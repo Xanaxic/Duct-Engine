@@ -4,6 +4,8 @@ add_library(duct_postprocess STATIC
     bloom_pass.cpp
     taa_pass.h
     taa_pass.cpp
+    cas_pass.h
+    cas_pass.cpp
     exposure_pass.h
     exposure_pass.cpp
     tonemap_pass.h
@@ -48,6 +50,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     bloom_pass.cpp
     taa_pass.h
     taa_pass.cpp
+    cas_pass.h
+    cas_pass.cpp
     exposure_pass.h
     exposure_pass.cpp
     tonemap_pass.h

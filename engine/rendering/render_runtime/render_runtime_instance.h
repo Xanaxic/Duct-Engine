@@ -50,6 +50,7 @@ struct CreateDesc {
     render::PipelineId pipelineId{};
     const PipelineRegistry* pipelineRegistry = nullptr;
     render::CapabilityReport capabilities{};
+    config::TemporalAntiAliasingConfig temporalAntiAliasing{};
 };
 
 struct FrameGraphContext {
@@ -63,6 +64,9 @@ struct FrameGraphContext {
 class Instance final {
   public:
     static auto Create(CreateDesc desc) -> Result<std::unique_ptr<Instance>>;
+
+    // Owner-thread update. The current frame uses the settings captured in BeginFrame.
+    void SetTemporalAntiAliasing(config::TemporalAntiAliasingConfig settings) noexcept;
 
     ~Instance();
 
@@ -123,7 +127,8 @@ class Instance final {
   private:
     Instance(std::unique_ptr<scene_renderer::RenderSceneSource> sceneSource,
              std::unique_ptr<render::PipelineInstance> instance,
-             std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId) noexcept;
+             std::unique_ptr<PipelineControls> controls, render::PipelineId pipelineId,
+             config::TemporalAntiAliasingConfig temporalAntiAliasing) noexcept;
 
     void ClearInputSlot() noexcept;
 
@@ -131,6 +136,8 @@ class Instance final {
     std::unique_ptr<render::PipelineInstance> instance_;
     std::unique_ptr<PipelineControls> controls_;
     render::PipelineId pipelineId_;
+    config::TemporalAntiAliasingConfig temporalAntiAliasing_{};
+    config::TemporalAntiAliasingConfig frameTemporalAntiAliasing_{};
     render::FrameLifecycle* lifecycle_ = nullptr;
     FrameInputState inputState_ = FrameInputState::NoActiveInputs;
     std::optional<render::FrameSerial> transactionSerial_;

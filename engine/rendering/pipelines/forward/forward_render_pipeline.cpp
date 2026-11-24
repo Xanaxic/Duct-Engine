@@ -35,6 +35,16 @@
 namespace duct::render_pipeline_forward {
 
 namespace {
+auto AllowsTaa(const PipelineViewSettings& view, const scene_renderer::RenderSceneFrame& frame)
+    -> bool {
+    return view.enableDepthNormalPrepass && !view.captureIrradiance &&
+           !view.captureReflectionRadiance &&
+           std::holds_alternative<ViewLitShading>(view.shading) &&
+           view.indirectLightingView == render::IndirectLightingView::Normal &&
+           frame.view.extent.width >= 2 && frame.view.extent.height >= 2 &&
+           frame.view.camera.hasActiveCamera;
+}
+
 constexpr auto Halton(std::uint32_t index, std::uint32_t base) noexcept -> float {
     const float reciprocal = 1.0F / static_cast<float>(base);
     float place = reciprocal;
@@ -796,6 +806,15 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     std::vector<PreparedViewLighting> preparedViews(frameSettings_->views.size());
     DUCT_TRY(UploadLightingPreviews(serial, preparedViews));
     DUCT_TRY(PlanFrameLocalShadows(preparedViews));
+    const auto& aa = frameSettings_->temporalAntiAliasing;
+    const bool projectTaa = aa.antiAliasing == config::AntiAliasingMode::TAA;
+    const auto taaForView = [&](std::size_t index) {
+        return projectTaa && AllowsTaa(frameSettings_->views[index], *preparedViews[index].frame);
+    };
+    bool anyTaa = false;
+    for (std::size_t i = 0; i < preparedViews.size() && !anyTaa; ++i)
+        anyTaa = taaForView(i);
+    DUCT_TRY(residency_->SetMaterialTextureMipLodBias(anyTaa ? aa.textureMipBias : 0.F));
     DUCT_TRY_ASSIGN(auto upload, residency_->BeginUploadTransaction());
     rhi::TextureHandle whiteTexture;
     for (std::size_t viewIndex = 0; viewIndex < preparedViews.size(); ++viewIndex) {
@@ -811,6 +830,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         auto& view = *owner;
         view.settings = settings;
+        view.taa = taaForView(viewIndex);
         const auto localWorld = localShadowWorlds_.find(frame.view.worldId);
         view.preparingLocalShadows = reflectionOnly && localWorld != localShadowWorlds_.end() &&
                                      localWorld->second->capture &&
@@ -1091,7 +1111,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             prepareCasters ? frame.visibility.items.GetShadowCasterItems()
                            : std::span<const scene_renderer::RenderItem>{},
             view.shadowsEnabled, settings.indirectLightingView, &probes, settings.captureIrradiance,
-            view.settings.enableDepthNormalPrepass);
+            view.settings.enableDepthNormalPrepass, view.taa);
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -1289,19 +1309,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto renderHeight = publishedSceneColor->texture.extent.height;
     const auto extent = publishedSceneColor->texture.extent;
     const auto& historyContext = frame.view.exposureContext;
-    const auto& environment = frame.scene.environment.scene;
-    const bool allowsTaa =
-        view.settings.enableDepthNormalPrepass && !view.settings.captureIrradiance &&
-        !view.settings.captureReflectionRadiance &&
-        std::holds_alternative<ViewLitShading>(view.settings.shading) &&
-        view.settings.indirectLightingView == render::IndirectLightingView::Normal &&
-        renderWidth >= 2 && renderHeight >= 2 && view.camera.hasActiveCamera;
-    if (allowsTaa && environment.antiAliasingIssue != scene::AntiAliasingFieldIssue::None) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 scene::AntiAliasingIssueMessage(environment.antiAliasingIssue),
-                                 ErrorSubsystem::Rendering);
-    }
-    const bool taa = allowsTaa && environment.antiAliasing.mode == scene::AntiAliasingMode::TAA;
+    const bool taa = view.taa;
     auto renderProjection = view.camera.projectionMatrix;
     math::float2 jitterUv{};
     if (taa) {
@@ -1802,7 +1810,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY_ASSIGN(effectiveSceneColor,
                         postChain_.AppendTaa(context.frameGraph, *publishedSceneColor,
                                              *publishedSceneDepth, view.temporal.frame.motion,
-                                             frameResource, historyContext));
+                                             frameResource, historyContext,
+                                             frameSettings_->temporalAntiAliasing.taaSharpness));
     }
     view.postColor = effectiveSceneColor.texture.resource;
 
@@ -2436,6 +2445,7 @@ auto PipelineInstance::SetFrameSettings(PipelineFrameSettings settings) -> Resul
                                  "ForwardRenderPipelineInstance is shut down",
                                  duct::ErrorSubsystem::Rendering);
     }
+    DUCT_TRY(config::ValidateTemporalAntiAliasing(settings.temporalAntiAliasing));
     frameSettings_ = std::move(settings);
     return Result<void>::Ok();
 }

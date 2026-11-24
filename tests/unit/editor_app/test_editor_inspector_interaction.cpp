@@ -1180,7 +1180,7 @@ TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKee
     ASSERT_TRUE(Reproject().IsOk());
     auto environment = section();
     ASSERT_NE(environment, projection_->Model().sections.end());
-    ASSERT_EQ(environment->rows.size(), 10U); // Includes Bloom and Anti-Aliasing.
+    ASSERT_EQ(environment->rows.size(), 9U); // Includes Bloom.
     const inspector::EnumRowModel* mode = nullptr;
     for (const auto& row : environment->rows) {
         if (const auto* choice = std::get_if<inspector::EnumRowModel>(&row);
@@ -1222,7 +1222,7 @@ TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKee
     };
     ASSERT_TRUE(select(scene::ExposureMode::Auto).IsOk());
     ASSERT_TRUE(Reproject().IsOk());
-    ASSERT_EQ(section()->rows.size(), 15U);
+    ASSERT_EQ(section()->rows.size(), 14U);
     checkRange("Min EV", -24.0F, 5.0F, "EV");
     checkRange("Max EV", -4.0F, 24.0F, "EV");
     checkRange("Low Percent", 0.0F, 79.99F, "%");
@@ -1385,41 +1385,22 @@ TEST_F(InspectorInteractionFixture, BloomVisibilityPreservesFieldKeysAndAuthored
     EXPECT_TRUE(projection_->QuickProperties().empty());
 }
 
-TEST_F(InspectorInteractionFixture, AntiAliasingSelectFollowsBloomAndSupportsUndo) {
-    auto added = world_->AddComponent<scene::EnvironmentComponent>(entity_);
-    ASSERT_TRUE(added.IsOk());
-    auto& settings = added.Unwrap().get();
+TEST_F(InspectorInteractionFixture, EnvironmentEndsWithBloomAndHasNoProjectAntiAliasingRow) {
+    ASSERT_TRUE(world_->AddComponent<scene::EnvironmentComponent>(entity_).IsOk());
     ASSERT_TRUE(Reproject().IsOk());
     const auto sections = projection_->Model().sections;
     const auto section =
         std::ranges::find(sections, "Environment Component", &inspector::SectionModel::title);
     ASSERT_NE(section, sections.end());
-    ASSERT_GE(section->rows.size(), 2U);
-    const auto* bloom =
-        std::get_if<inspector::BoolRowModel>(&section->rows[section->rows.size() - 2]);
+    ASSERT_FALSE(section->rows.empty());
+    const auto* bloom = std::get_if<inspector::BoolRowModel>(&section->rows.back());
     ASSERT_NE(bloom, nullptr);
     EXPECT_EQ(bloom->label, "Bloom");
-    const auto* taa = std::get_if<inspector::EnumRowModel>(&section->rows.back());
-    ASSERT_NE(taa, nullptr);
-    EXPECT_EQ(taa->label, "Anti-Aliasing");
-    EXPECT_EQ(taa->presentation, inspector::EnumPresentation::Select);
-    EXPECT_EQ(taa->rawValue, core::MakeEnumRawValue(scene::AntiAliasingMode::Off));
-    ASSERT_EQ(taa->options.size(), 2U);
-    EXPECT_EQ(taa->options[0].label, "Off");
-    EXPECT_EQ(taa->options[1].label, "TAA");
+    for (const auto& row : section->rows) {
+        if (const auto* enumeration = std::get_if<inspector::EnumRowModel>(&row))
+            EXPECT_NE(enumeration->label, "Anti-Aliasing");
+    }
     EXPECT_TRUE(projection_->QuickProperties().empty());
-    const auto key = taa->key;
-    const std::array<inspector::Intent, 3> intents{
-        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Begin},
-        inspector::EditPropertyIntent{.key = key,
-                                      .phase = inspector::PropertyEditPhase::Update,
-                                      .value =
-                                          core::MakeEnumRawValue(scene::AntiAliasingMode::TAA)},
-        inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Commit}};
-    ASSERT_TRUE(Dispatch(intents, Owner(key)).IsOk());
-    EXPECT_EQ(settings.antiAliasing, scene::AntiAliasingMode::TAA);
-    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
-    EXPECT_EQ(settings.antiAliasing, scene::AntiAliasingMode::Off);
 }
 
 TEST_F(InspectorInteractionFixture, InvalidBloomProjectsAReadOnlyWarning) {

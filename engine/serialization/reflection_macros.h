@@ -234,9 +234,9 @@
 
 #define DUCT_REFLECT_END()                                                                         \
     (void)currentPropertyVersion;                                                                  \
-    /* Set schemaVersion to max property version */                                                \
+    /* Preserve an explicit schema bump for changes that add no properties. */                     \
     {                                                                                              \
-        std::uint32_t maxVer = 1;                                                                  \
+        std::uint32_t maxVer = desc.schemaVersion;                                                 \
         for (const auto& p : desc.properties) {                                                    \
             if (p.version > maxVer)                                                                \
                 maxVer = p.version;                                                                \

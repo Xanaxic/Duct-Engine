@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/postprocess/bloom_pass.h"
+#include "engine/rendering/postprocess/cas_pass.h"
 #include "engine/rendering/postprocess/exposure_pass.h"
 #include "engine/rendering/postprocess/postprocess_types.h"
 #include "engine/rendering/postprocess/taa_pass.h"
@@ -66,11 +67,12 @@ class PostChain final {
     [[nodiscard]] auto TaaFrameIndex(const render::OutputId& output, render::Extent2D extent,
                                      const render::ExposureHistoryContext& context) const noexcept
         -> std::uint32_t;
-    [[nodiscard]] auto
-    AppendTaa(frame_graph::Graph& graph, const render::ColorGraphBinding& color,
-              const render::DepthGraphBinding& depth, frame_graph::ResourceHandle motion,
-              rhi::FrameResourceContext frame, const render::ExposureHistoryContext& context)
-        -> Result<render::ColorGraphBinding>;
+    [[nodiscard]] auto AppendTaa(frame_graph::Graph& graph, const render::ColorGraphBinding& color,
+                                 const render::DepthGraphBinding& depth,
+                                 frame_graph::ResourceHandle motion,
+                                 rhi::FrameResourceContext frame,
+                                 const render::ExposureHistoryContext& context,
+                                 float sharpness = 0.F) -> Result<render::ColorGraphBinding>;
     void ObserveTaaOff(const render::OutputId& output) noexcept;
     void ObserveManual(const render::OutputId& outputId);
     void EndFrame(bool submitted, rhi::GpuRetirementToken token) noexcept;
@@ -122,6 +124,7 @@ class PostChain final {
     std::array<TonemapPassResources, 2> bloomTonemapResources_;
     BloomPass bloomPass_;
     TaaPass taaPass_;
+    CasPass casPass_;
     ExposurePasses exposurePasses_;
     std::unordered_map<std::string, ViewInputs> viewInputs_;
     std::unordered_map<std::string, ExposureHistory> exposures_;

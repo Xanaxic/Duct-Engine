@@ -135,7 +135,8 @@ auto ValidateSceneRenderSetup(EngineContext& context) -> Result<render::SetupVal
 SceneRenderPathAdapter::SceneRenderPathAdapter() noexcept = default;
 SceneRenderPathAdapter::~SceneRenderPathAdapter() = default;
 
-auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& shaderDir)
+auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& shaderDir,
+                                    config::TemporalAntiAliasingConfig temporalAntiAliasing)
     -> Result<std::unique_ptr<SceneRenderPathAdapter>> {
     auto setupDescResult = BuildSceneRenderSetupDesc(context);
     if (setupDescResult.IsErr()) {
@@ -143,12 +144,15 @@ auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& s
             std::move(setupDescResult).TakeError());
     }
 
-    return Create(context, shaderDir, std::move(setupDescResult).Unwrap());
+    return Create(context, shaderDir, std::move(setupDescResult).Unwrap(),
+                  render_runtime::EnvironmentPolicy::RequireActiveEnvironment,
+                  temporalAntiAliasing);
 }
 
 auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& shaderDir,
                                     render::SetupDesc setupDesc,
-                                    render_runtime::EnvironmentPolicy environmentPolicy)
+                                    render_runtime::EnvironmentPolicy environmentPolicy,
+                                    config::TemporalAntiAliasingConfig temporalAntiAliasing)
     -> Result<std::unique_ptr<SceneRenderPathAdapter>> {
     const auto& outputs = setupDesc.outputSet.outputs;
     const bool window =
@@ -196,6 +200,7 @@ auto SceneRenderPathAdapter::Create(EngineContext& context, const std::string& s
         .pipelineId = setupDesc.pipelineId,
         .pipelineRegistry = &pipelineRegistry,
         .capabilities = setupReport.capabilities,
+        .temporalAntiAliasing = temporalAntiAliasing,
     });
     if (sceneResult.IsErr()) {
         return duct::PropagateError(std::move(sceneResult).TakeError(),

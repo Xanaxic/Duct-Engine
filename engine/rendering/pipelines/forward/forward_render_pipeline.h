@@ -2,6 +2,7 @@
 
 #include "engine/rendering/scene_renderer/render_irradiance_volume.h"
 
+#include "engine/core/config/engine_config.h"
 #include "engine/core/profiler/profile_owner.h"
 
 #include "engine/core/math/vec4.h"
@@ -85,6 +86,7 @@ struct PipelineFrameSettings {
     render::FrameSerial serial{};
     std::vector<PipelineViewSettings> views{};
     float deltaSeconds = 0.0F;
+    config::TemporalAntiAliasingConfig temporalAntiAliasing{};
 };
 
 class Pipeline final : public render::IPipeline {

@@ -2,10 +2,16 @@
 
 #include "engine/core/config/config_parse.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/core/io/atomic_file.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/core/log/log.h"
 
+#include <array>
+#include <cmath>
 #include <fstream>
+#include <limits>
+#include <locale>
+#include <sstream>
 #include <string_view>
 
 namespace duct::config {
@@ -13,6 +19,71 @@ namespace duct::config {
 namespace {
 
 static const log::Category kLogCat{"EngineConfig", log::Level::Info};
+
+auto AntiAliasingName(AntiAliasingMode mode) -> std::string_view {
+    switch (mode) {
+    case AntiAliasingMode::Off:
+        return "off";
+    case AntiAliasingMode::TAA:
+        return "taa";
+    }
+    return {};
+}
+
+auto ParseAntiAliasing(std::string_view value) -> Result<AntiAliasingMode> {
+    DUCT_TRY_ASSIGN(auto name, parse::ParseQuotedString(value));
+    name = parse::ToLowerAscii(std::move(name));
+    for (const auto mode : {AntiAliasingMode::Off, AntiAliasingMode::TAA}) {
+        if (name == AntiAliasingName(mode))
+            return Result<AntiAliasingMode>::Ok(mode);
+    }
+    return Result<AntiAliasingMode>::Err(
+        ErrorCode::FileCorrupted, "Unsupported anti_aliasing mode: " + name, ErrorSubsystem::Core);
+}
+
+// Unknown arrays and multiline strings may span physical lines. Their contents cannot
+// introduce a section or a managed key, even if they look like configuration.
+struct ConfigLines {
+    char multilineQuote = '\0';
+    unsigned arrays = 0;
+
+    auto Read(std::string_view line) -> std::string_view {
+        const bool continuation = multilineQuote != '\0' || arrays != 0;
+        char quote = multilineQuote;
+        const bool assignment = continuation || line.find('=') != std::string_view::npos;
+        for (std::size_t i = 0; i < line.size(); ++i) {
+            const char c = line[i];
+            if (quote == '"' && c == '\\') {
+                ++i;
+            } else if (quote != '\0') {
+                if (c != quote)
+                    continue;
+                if (multilineQuote != '\0') {
+                    if (i + 2 >= line.size() || line[i + 1] != c || line[i + 2] != c)
+                        continue;
+                    i += 2;
+                    while (i + 1 < line.size() && line[i + 1] == c)
+                        ++i;
+                    multilineQuote = '\0';
+                }
+                quote = '\0';
+            } else if (c == '#') {
+                return continuation ? std::string_view{} : parse::Trim(line.substr(0, i));
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+                if (i + 2 < line.size() && line[i + 1] == c && line[i + 2] == c) {
+                    multilineQuote = c;
+                    i += 2;
+                }
+            } else if (assignment && c == '[') {
+                ++arrays;
+            } else if (assignment && c == ']' && arrays != 0) {
+                --arrays;
+            }
+        }
+        return continuation ? std::string_view{} : parse::Trim(line);
+    }
+};
 
 auto ParseVsync(std::string_view value) -> Result<std::string> {
     auto stringResult = parse::ParseQuotedString(value);
@@ -106,6 +177,21 @@ auto ReadRuntimeSetting(RuntimeProjectConfig& config, std::string_view key, std:
 
 } // anonymous namespace
 
+auto ValidateTemporalAntiAliasing(TemporalAntiAliasingConfig config) -> Result<void> {
+    const char* error = nullptr;
+    if (AntiAliasingName(config.antiAliasing).empty())
+        error = "rendering.anti_aliasing must be off or taa";
+    else if (!std::isfinite(config.taaSharpness) || config.taaSharpness < 0.F ||
+             config.taaSharpness > 1.F)
+        error = "rendering.taa_sharpness must be finite and in [0, 1]";
+    else if (!std::isfinite(config.textureMipBias) || config.textureMipBias < -1.F ||
+             config.textureMipBias > 0.F)
+        error = "rendering.texture_mip_bias must be finite and in [-1, 0]";
+    if (error != nullptr)
+        return Result<void>::Err(ErrorCode::InvalidData, error, ErrorSubsystem::Core);
+    return Result<void>::Ok();
+}
+
 auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineConfig> {
     if (filePath.empty()) {
         return Result<EngineConfig>::Err(ErrorCode::InvalidPath, "Config path must not be empty",
@@ -128,10 +214,14 @@ auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineCon
     std::string line;
     std::string currentSection;
     std::size_t lineNumber = 0;
+    ConfigLines lines;
 
     while (std::getline(file, line)) {
         ++lineNumber;
-        line = std::string(parse::Trim(parse::StripComment(line)));
+        std::string_view raw = line;
+        if (lineNumber == 1 && raw.starts_with("\xef\xbb\xbf"))
+            raw.remove_prefix(3);
+        line = std::string(lines.Read(raw));
 
         if (line.empty())
             continue;
@@ -249,6 +339,22 @@ auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineCon
                                                      duct::ErrorSubsystem::Core);
                 }
                 config.rendering.vsync = std::move(parsed).Unwrap();
+            } else if (key == "anti_aliasing" || key == "taa_sharpness" ||
+                       key == "texture_mip_bias") {
+                const auto context = parse::MakeParseError(lineNumber, key, value);
+                if (key == "anti_aliasing") {
+                    DUCT_TRY_ASSIGN(config.rendering.antiAliasing, ParseAntiAliasing(value),
+                                    context);
+                } else {
+                    auto& target = key == "taa_sharpness" ? config.rendering.taaSharpness
+                                                          : config.rendering.textureMipBias;
+                    DUCT_TRY_ASSIGN(target, parse::ParseFloat(value), context);
+                }
+                auto validation =
+                    ValidateTemporalAntiAliasing(config.rendering.TemporalAntiAliasing());
+                if (validation.IsErr())
+                    return Result<EngineConfig>::Err(ErrorCode::FileCorrupted, context,
+                                                     ErrorSubsystem::Core);
             } else if (key == "mode") {
                 auto parsed = parse::ParseQuotedString(value);
                 if (parsed.IsErr()) {
@@ -329,6 +435,138 @@ auto LoadEngineConfig(const std::filesystem::path& filePath) -> Result<EngineCon
     }
 
     return Result<EngineConfig>::Ok(std::move(config));
+}
+
+auto UpdateEngineConfigRenderingAtomic(const std::filesystem::path& filePath,
+                                       const RenderingConfig& rendering) -> Result<void> {
+    DUCT_TRY(ValidateTemporalAntiAliasing(rendering.TemporalAntiAliasing()));
+    if (filePath.empty()) {
+        return Result<void>::Err(ErrorCode::InvalidPath, "Config path must not be empty",
+                                 ErrorSubsystem::Core);
+    }
+    std::string_view backend;
+    switch (rendering.backend) {
+    case RenderingBackend::Vulkan:
+        backend = "vulkan";
+        break;
+    case RenderingBackend::D3D12:
+        backend = "d3d12";
+        break;
+    default:
+        return Result<void>::Err(ErrorCode::InvalidData, "Unsupported rendering backend",
+                                 ErrorSubsystem::Core);
+    }
+    const auto vsync = parse::ToLowerAscii(rendering.vsync);
+    if (vsync != "off" && vsync != "on" && vsync != "mailbox" && vsync != "adaptive") {
+        return Result<void>::Err(ErrorCode::InvalidData, "Unsupported vsync mode",
+                                 ErrorSubsystem::Core);
+    }
+    const auto quoted = [](std::string_view value) { return "\"" + std::string(value) + "\""; };
+    const auto decimal = [](float value) {
+        std::ostringstream stream;
+        stream.imbue(std::locale::classic());
+        stream.precision(std::numeric_limits<float>::max_digits10);
+        stream << value;
+        return std::move(stream).str();
+    };
+    struct Entry {
+        std::string_view key;
+        std::string value;
+        bool found = false;
+    };
+    std::array entries{Entry{"backend", quoted(backend)}, Entry{"vsync", quoted(vsync)},
+                       Entry{"anti_aliasing", quoted(AntiAliasingName(rendering.antiAliasing))},
+                       Entry{"taa_sharpness", decimal(rendering.taaSharpness)},
+                       Entry{"texture_mip_bias", decimal(rendering.textureMipBias)}};
+
+    std::error_code filesystemError;
+    const bool exists = std::filesystem::exists(filePath, filesystemError);
+    if (filesystemError)
+        return Result<void>::Err(ErrorCode::PlatformFailure, "Cannot inspect engine config",
+                                 ErrorSubsystem::Core);
+    std::string source;
+    if (exists) {
+        std::ifstream file(filePath, std::ios::binary);
+        if (!file.is_open())
+            return Result<void>::Err(ErrorCode::PlatformFailure,
+                                     "Cannot open engine config for update", ErrorSubsystem::Core);
+        // Read through the stream so that an I/O error cannot be mistaken for EOF.
+        for (std::array<char, 4096> chunk;
+             file.read(chunk.data(), chunk.size()) || file.gcount();) {
+            source.append(chunk.data(), static_cast<std::size_t>(file.gcount()));
+        }
+        if (file.bad() || !file.eof())
+            return Result<void>::Err(ErrorCode::PlatformFailure,
+                                     "Cannot read engine config for update", ErrorSubsystem::Core);
+    }
+    const auto eol = source.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+    std::string updated;
+    updated.reserve(source.size() + 128);
+    bool inRendering = false;
+    bool sawRendering = false;
+    const auto appendEntries = [&] {
+        for (auto& entry : entries) {
+            if (entry.found)
+                continue;
+            if (!updated.empty() && updated.back() != '\n')
+                updated += eol;
+            updated += entry.key;
+            updated += " = ";
+            updated += entry.value;
+            updated += eol;
+            entry.found = true;
+        }
+    };
+    ConfigLines lines;
+    std::string_view body = source;
+    for (; !body.empty();) {
+        const auto next = body.find('\n');
+        const auto size = next == std::string_view::npos ? body.size() : next + 1;
+        auto raw = body.substr(0, size);
+        body.remove_prefix(size);
+        if (updated.empty() && raw.starts_with("\xef\xbb\xbf")) {
+            updated.append(raw.substr(0, 3));
+            raw.remove_prefix(3);
+        }
+        const auto line = lines.Read(raw);
+        if (line.starts_with('[') && line.ends_with(']')) {
+            if (inRendering)
+                appendEntries();
+            inRendering = parse::Trim(line.substr(1, line.size() - 2)) == "rendering";
+            sawRendering |= inRendering;
+        } else if (inRendering && !line.empty()) {
+            const auto equal = line.find('=');
+            if (equal != std::string_view::npos) {
+                const auto key = parse::Trim(line.substr(0, equal));
+                for (auto& entry : entries) {
+                    if (key != entry.key)
+                        continue;
+                    const auto value = parse::Trim(line.substr(equal + 1));
+                    if (lines.multilineQuote != '\0' || lines.arrays != 0)
+                        return Result<void>::Err(ErrorCode::FileCorrupted,
+                                                 "Managed rendering key spans multiple lines",
+                                                 ErrorSubsystem::Core);
+                    const auto first = value.empty() ? line.data() + equal + 1 : value.data();
+                    const auto offset = static_cast<std::size_t>(first - raw.data());
+                    updated.append(raw.substr(0, offset));
+                    updated += entry.value;
+                    raw.remove_prefix(offset + value.size());
+                    entry.found = true;
+                    break;
+                }
+            }
+        }
+        updated.append(raw);
+    }
+    if (!sawRendering) {
+        if (!updated.empty() && updated.back() != '\n')
+            updated += eol;
+        updated += "[rendering]";
+        updated += eol;
+    }
+    if (inRendering || !sawRendering)
+        appendEntries();
+    return io::WriteTextFileAtomic(filePath, updated, "UpdateEngineConfigRenderingAtomic");
 }
 
 } // namespace duct::config

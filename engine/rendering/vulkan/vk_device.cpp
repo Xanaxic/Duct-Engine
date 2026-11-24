@@ -362,6 +362,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                 .maxSamplerAnisotropy = physicalInfo.features.samplerAnisotropy
                                             ? physicalInfo.properties.limits.maxSamplerAnisotropy
                                             : 1.0F,
+                .maxSamplerLodBias = physicalInfo.properties.limits.maxSamplerLodBias,
                 .maxFragmentSamplers =
                     std::min(physicalInfo.properties.limits.maxPerStageDescriptorSamplers,
                              physicalInfo.properties.limits.maxDescriptorSetSamplers),

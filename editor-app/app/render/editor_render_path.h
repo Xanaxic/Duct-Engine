@@ -24,6 +24,10 @@ struct RenderPathCreateContext;
 class StartupTransaction;
 } // namespace duct::app
 
+namespace duct::config {
+struct RenderingConfig;
+}
+
 namespace duct::editor {
 
 enum class WorkbenchShutdownPolicy : std::uint8_t;
@@ -58,6 +62,10 @@ class EditorRenderPath final : public duct::app::IRenderPath,
 
     EditorRenderPath(const EditorRenderPath&) = delete;
     auto operator=(const EditorRenderPath&) -> EditorRenderPath& = delete;
+
+    // Persist before publishing the live AA controls. Backend and VSync apply at startup.
+    [[nodiscard]] auto UpdateProjectRendering(const config::RenderingConfig& rendering)
+        -> Result<void>;
 
     // IRenderPath overrides
     [[nodiscard]] auto Name() const noexcept -> std::string_view override;

@@ -58,11 +58,13 @@ struct MaterialTextureFallbacks {
                                                      render_residency::UploadTransaction* upload)
     -> Result<MaterialTextureFallbacks>;
 
-[[nodiscard]] auto ResolveItemMaterial(
-    resource::AssetRegistry& assets, resource::Registry& resources,
-    render_residency::Manager& residency, PipelineFrameDiagnostics& diagnostics,
-    const scene_renderer::RenderItem& item, const MaterialTextureFallbacks& fallbacks,
-    render_residency::UploadTransaction* upload) -> Result<const render_residency::MaterialRecord*>;
+[[nodiscard]] auto
+ResolveItemMaterial(resource::AssetRegistry& assets, resource::Registry& resources,
+                    render_residency::Manager& residency, PipelineFrameDiagnostics& diagnostics,
+                    const scene_renderer::RenderItem& item,
+                    const MaterialTextureFallbacks& fallbacks,
+                    render_residency::UploadTransaction* upload, bool useMipBias = false)
+    -> Result<const render_residency::MaterialRecord*>;
 
 class MaterialBindings final {
   public:

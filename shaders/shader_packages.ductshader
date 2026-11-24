@@ -839,8 +839,8 @@ package|scene_renderer.depth_normal|shadowed_masked|1|1|fragment|main|dxil|scene
 resource|scene_renderer.depth_normal|shadowed_masked|fragment|Material|MaterialUniforms|0|uniform|fragment
 resource|scene_renderer.depth_normal|shadowed_masked|fragment|Material|albedoTexture|1|combined_image_sampler|fragment
 push|scene_renderer.depth_normal|shadowed_masked|fragment|ViewNormalTransform|fragment|64|48
-package|postprocess.taa_resolve|default|1|0|compute|main|spirv|postprocess/taa_resolve.comp.spv|dxc.1.9.2602.24.d355aa836|7f198ad44375bbf252fa1d6f3fcf89af6b294fce53828cb24870aebc0198e0aa
-package|postprocess.taa_resolve|default|1|0|compute|main|dxil|postprocess/taa_resolve.comp.dxil|dxc.1.9.2602.24.d355aa836|d8f7550bf55ff56bcaf7da669e3140b0beae45e6c62b39106a4bad566222ba89
+package|postprocess.taa_resolve|default|1|0|compute|main|spirv|postprocess/taa_resolve.comp.spv|dxc.1.9.2602.24.d355aa836|777db5bf5f418623db0bb71d5e3082a08cb7eb47ec4723dabd699ac712a3be74
+package|postprocess.taa_resolve|default|1|0|compute|main|dxil|postprocess/taa_resolve.comp.dxil|dxc.1.9.2602.24.d355aa836|ac931d36ee2526814dbf63236d6d291d19e89f61e44f18d3dc063d32353c0cfe
 resource|postprocess.taa_resolve|default|compute|PostprocessInput|taa|0|uniform|compute
 resource|postprocess.taa_resolve|default|compute|PostprocessInput|sceneColor|1|combined_image_sampler|compute
 resource|postprocess.taa_resolve|default|compute|PostprocessInput|sceneDepth|2|combined_image_sampler|compute
@@ -848,3 +848,8 @@ resource|postprocess.taa_resolve|default|compute|PostprocessInput|sceneMotion|3|
 resource|postprocess.taa_resolve|default|compute|PostprocessInput|prevTaaHistory|4|combined_image_sampler|compute
 resource|postprocess.taa_resolve|default|compute|PostprocessInput|resolvedSceneColor|5|storage_texture|compute
 resource|postprocess.taa_resolve|default|compute|PostprocessInput|currTaaHistory|6|storage_texture|compute
+package|postprocess.cas_sharpen|default|1|0|compute|main|spirv|postprocess/cas_sharpen.comp.spv|dxc.1.9.2602.24.d355aa836|23aff1f6ac463d23475fa9e846216fcfe7bbd196720d058f4f573d2e9882092c
+package|postprocess.cas_sharpen|default|1|0|compute|main|dxil|postprocess/cas_sharpen.comp.dxil|dxc.1.9.2602.24.d355aa836|8b56f8f2ad52779b1454900afa86a6dca6197ada28301339aba4e314a973398c
+resource|postprocess.cas_sharpen|default|compute|PostprocessInput|cas|0|uniform|compute
+resource|postprocess.cas_sharpen|default|compute|PostprocessInput|resolvedSceneColor|1|combined_image_sampler|compute
+resource|postprocess.cas_sharpen|default|compute|PostprocessInput|sharpenedSceneColor|2|storage_texture|compute

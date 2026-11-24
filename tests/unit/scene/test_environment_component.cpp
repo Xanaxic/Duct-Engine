@@ -59,15 +59,6 @@ TEST(EnvironmentComponent, EnabledBloomValidatesAuthoredEndpointsAndRejectsNonFi
               Issue::FilterRadius);
 }
 
-TEST(EnvironmentComponent, AntiAliasingDefaultsOffAndRejectsUnknownModes) {
-    using namespace duct::scene;
-    EXPECT_EQ(EnvironmentComponent{}.AntiAliasing().mode, AntiAliasingMode::Off);
-    EXPECT_EQ(ValidateAntiAliasingFields({AntiAliasingMode::Off}), AntiAliasingFieldIssue::None);
-    EXPECT_EQ(ValidateAntiAliasingFields({AntiAliasingMode::TAA}), AntiAliasingFieldIssue::None);
-    EXPECT_EQ(ValidateAntiAliasingFields({static_cast<AntiAliasingMode>(255)}),
-              AntiAliasingFieldIssue::Mode);
-}
-
 TEST(EnvironmentComponent, ReflectionExposesEnvironmentRefAsAssetId) {
     duct::core::TypeRegistry typeRegistry;
     duct::serial::ReflectionRegistry refReg(typeRegistry);

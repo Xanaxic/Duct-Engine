@@ -408,6 +408,7 @@ struct Runtime::State {
 
     struct SamplerCacheRecord {
         rhi::SamplerDesc desc{};
+        std::string debugName{};
         rhi::SamplerHandle handle{};
         SamplerCacheRecordState state = SamplerCacheRecordState::Live;
         std::uint32_t refCount = 0;

@@ -324,7 +324,8 @@ auto RenderPathRequiresEngineResources(std::string_view mode) -> Result<bool> {
 auto CreateRenderPath(std::string_view mode, RenderPathCreateContext context)
     -> Result<RenderPathRuntimeContract> {
     if (mode == "scene") {
-        return SceneRenderPathAdapter::Create(context.engine, std::string(context.shaderDirectory))
+        return SceneRenderPathAdapter::Create(context.engine, std::string(context.shaderDirectory),
+                                              context.temporalAntiAliasing)
             .AndThen([&](auto renderPath) {
                 return RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(renderPath));
             });
@@ -717,11 +718,13 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             renderPathStartupGates.emplace(std::move(writer).Unwrap());
         }
 
-        auto pathResult = ResolveRenderPath(
-            desc.renderPathFactory, config.rendering.mode,
-            RenderPathCreateContext{.engine = context,
-                                    .shaderDirectory = shaderDir,
-                                    .startupGates = std::move(renderPathStartupGates)});
+        auto pathResult =
+            ResolveRenderPath(desc.renderPathFactory, config.rendering.mode,
+                              RenderPathCreateContext{
+                                  .engine = context,
+                                  .shaderDirectory = shaderDir,
+                                  .startupGates = std::move(renderPathStartupGates),
+                                  .temporalAntiAliasing = config.rendering.TemporalAntiAliasing()});
         if (pathResult.IsErr()) {
             DUCT_LOG_ERROR(kLogCategory, "Render path creation failed: %s",
                            std::string(pathResult.GetError().Message()).c_str());

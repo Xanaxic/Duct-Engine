@@ -418,8 +418,6 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                     stored.minimum = scene::kBloomRadiusMin;
                     stored.maximum = scene::kBloomRadiusMax;
                 }
-            } else if (environment && property.name == "antiAliasing") {
-                stored.label = "Anti-Aliasing";
             } else if (environment && property.type == core::PropertyType::Float32) {
                 const auto inDomain = [](float value, float minimum, float maximum) {
                     return std::isfinite(value) && value >= minimum && value <= maximum;
@@ -651,9 +649,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 scene::ExposureIssueMessage(scene::ValidateExposureFields(environment->Exposure())),
                 scene::AmbientOcclusionIssueMessage(
                     scene::ValidateAmbientOcclusionFields(environment->AmbientOcclusion())),
-                scene::BloomIssueMessage(scene::ValidateBloomFields(environment->Bloom())),
-                scene::AntiAliasingIssueMessage(
-                    scene::ValidateAntiAliasingFields(environment->AntiAliasing()))};
+                scene::BloomIssueMessage(scene::ValidateBloomFields(environment->Bloom()))};
             for (const auto* message : messages) {
                 const UiKey warningKey{nextKey++};
                 if (*message == '\0')

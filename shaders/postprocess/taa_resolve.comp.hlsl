@@ -57,9 +57,11 @@ float Luminance(float3 rgb) {
 }
 
 float3 ToYCoCg(float3 rgb) {
-    return float3(dot(rgb, float3(0.25, 0.5, 0.25)),
-                  0.5 * (rgb.r - rgb.b),
-                  0.5 * rgb.g - 0.25 * (rgb.r + rgb.b));
+    // A neutral neighborhood has a zero-width chroma box. Compute differences first
+    // so roundoff cannot turn a neutral sample into a ray that hits that box at t = 0.
+    precise float co = 0.5 * (rgb.r - rgb.b);
+    precise float cg = 0.25 * ((rgb.g - rgb.r) + (rgb.g - rgb.b));
+    return float3(dot(rgb, float3(0.25, 0.5, 0.25)), co, cg);
 }
 
 float3 ToRgb(float3 c) {
@@ -68,7 +70,7 @@ float3 ToRgb(float3 c) {
 }
 
 float3 Compress(float3 rgb) {
-    return ToYCoCg(rgb / (1.0 + Luminance(rgb)));
+    return ToYCoCg(rgb) / (1.0 + Luminance(rgb));
 }
 
 float3 ClipToAabb(float3 history, float3 mean, float3 low, float3 high) {

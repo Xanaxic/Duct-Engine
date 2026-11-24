@@ -157,6 +157,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         TemporalView temporal;
         frame_graph::ResourceHandle postColor = frame_graph::kInvalidResourceHandle;
         postprocess::BloomSettings bloom;
+        bool taa = false;
         std::vector<GtaoBindGroups> gtaoSlots;
         FrameUniforms frameUniforms{};
         LightClusterInput lightInput;

@@ -91,18 +91,6 @@ enum class BloomFieldIssue : std::uint8_t { None, Intensity, Threshold, SoftKnee
 [[nodiscard]] auto ValidateBloomFields(const BloomSettings& settings) noexcept -> BloomFieldIssue;
 [[nodiscard]] auto BloomIssueMessage(BloomFieldIssue issue) noexcept -> const char*;
 
-enum class AntiAliasingMode : std::uint8_t { Off = 0, TAA = 1 };
-
-struct AntiAliasingSettings {
-    AntiAliasingMode mode = AntiAliasingMode::Off;
-};
-
-enum class AntiAliasingFieldIssue : std::uint8_t { None, Mode };
-
-[[nodiscard]] auto ValidateAntiAliasingFields(AntiAliasingSettings settings) noexcept
-    -> AntiAliasingFieldIssue;
-[[nodiscard]] auto AntiAliasingIssueMessage(AntiAliasingFieldIssue issue) noexcept -> const char*;
-
 struct EnvironmentComponent {
     duct::resource::Ref<duct::resource::EnvironmentResource> environment;
     bool isActive = true;
@@ -124,9 +112,7 @@ struct EnvironmentComponent {
     float bloomThreshold = kDefaultBloomSettings.threshold;
     float bloomSoftKnee = kDefaultBloomSettings.softKnee;
     float bloomFilterRadius = kDefaultBloomSettings.filterRadius;
-    AntiAliasingMode antiAliasing = AntiAliasingMode::Off;
 
-    [[nodiscard]] auto AntiAliasing() const noexcept -> AntiAliasingSettings;
     [[nodiscard]] auto Bloom() const noexcept -> BloomSettings;
     [[nodiscard]] auto Exposure() const noexcept -> ExposureSettings;
     [[nodiscard]] auto AmbientOcclusion() const noexcept -> AmbientOcclusionSettings;

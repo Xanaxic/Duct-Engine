@@ -856,14 +856,19 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
                                 record.typeHash == RectangleLight::StaticTypeHash();
         const bool meshRenderer = record.typeHash == MeshRenderer::StaticTypeHash();
         const bool environment = record.typeHash == EnvironmentComponent::StaticTypeHash();
-        if (entry.has_value() && (*entry)->persistence == ComponentPersistence::Persistable &&
-            (record.schemaVersion == (*entry)->schemaVersion ||
-             (localLight && (record.schemaVersion == 1 || record.schemaVersion == 2) &&
-              (*entry)->schemaVersion == 3) ||
-             (environment && record.schemaVersion >= 1 && record.schemaVersion <= 4 &&
-              (*entry)->schemaVersion == 5) ||
-             (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&
-              (*entry)->schemaVersion == 3))) {
+        if (environment && record.schemaVersion == 5) {
+            auto read = ReadEnvironmentSchema5(world, entity, *registry_, record.payload);
+            if (read.IsErr())
+                return failAfterMutation(read.GetError());
+        } else if (entry.has_value() &&
+                   (*entry)->persistence == ComponentPersistence::Persistable &&
+                   (record.schemaVersion == (*entry)->schemaVersion ||
+                    (localLight && (record.schemaVersion == 1 || record.schemaVersion == 2) &&
+                     (*entry)->schemaVersion == 3) ||
+                    (environment && record.schemaVersion >= 1 && record.schemaVersion <= 4 &&
+                     (*entry)->schemaVersion == 6) ||
+                    (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&
+                     (*entry)->schemaVersion == 3))) {
             auto readRes = (*entry)->readPayload(world, entity, *registry_, record.payload);
             if (readRes.IsErr()) {
                 return failAfterMutation(readRes.GetError());

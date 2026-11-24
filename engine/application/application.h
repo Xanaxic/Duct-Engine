@@ -7,6 +7,7 @@
 #include "engine/application/render_path_runtime_contract.h"
 #include "engine/application/startup_handoff.h"
 #include "engine/application/startup_transaction.h"
+#include "engine/core/config/engine_config.h"
 #include "engine/core/error/result.h"
 #include "engine/core/identity/project_id.h"
 #include "engine/platform/platform.h"
@@ -23,10 +24,6 @@ namespace duct::rhi {
 class Device;
 }
 
-namespace duct::config {
-struct EngineConfig;
-}
-
 namespace duct::app {
 
 struct EngineContext;
@@ -39,6 +36,7 @@ struct RenderPathCreateContext {
     EngineContext& engine;
     std::string_view shaderDirectory;
     std::optional<StartupGateWriter> startupGates;
+    config::TemporalAntiAliasingConfig temporalAntiAliasing{};
 };
 
 /// Optional factory for injecting a custom render path from outside
