@@ -37,7 +37,9 @@ static_assert(offsetof(GtaoParameters, projection) == 48);
 
 [[nodiscard]] auto BuildGtaoParameters(const math::float4x4& projection, render::Extent2D extent,
                                        const scene::AmbientOcclusionSettings& ao,
-                                       std::string_view outputId) -> Result<GtaoParameters>;
+                                       std::string_view outputId,
+                                       std::uint32_t temporalFrameIndex = 0)
+    -> Result<GtaoParameters>;
 
 using GtaoBindGroups = std::array<rhi::BindGroupHandle, 3>;
 

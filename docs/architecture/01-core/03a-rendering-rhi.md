@@ -159,10 +159,13 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
   CombinedImageSampler 在同时声明 Sampled 时仍读整条 mip 链。创建检查设备 typed store；
   ReadWrite 额外检查 D3D12 typed load。Vulkan 校验实际用途组合及 compute storage image
   限额，不把五个并列输出作为设备初始化条件。
-- `BindingType::ReadOnlyStorageBuffer` 支持 Fragment 或 Compute 阶段的只读 structured buffer，沿用上述
+- `BindingType::ReadOnlyStorageBuffer` 支持单个 Vertex、Fragment 或 Compute 阶段的只读 structured buffer，沿用上述
   元素、范围与内存约束。D3D12 映射 `StructuredBuffer<T>` SRV，不分配 sampler；Vulkan 使用
   storage descriptor，shader 声明只读，屏障的目的阶段与实际读者一致、访问为 storage read。
   D3D12 按 DXIL 反射区分 structured SRV、纹理 SRV 与 structured UAV。
+- D3D12 placed 颜色附件从 `Undefined` 首次进入 `ShaderWrite` 时，后端先以
+  `DiscardResource` 初始化附件元数据，再转到 UAV。Forward 可直接 Compute 首写
+  SceneMotion，无需额外绘制 pass。
 - `CommandList::CopyBufferRegion(src, srcOffset, dst, dstOffset, size)` 只录制、不提交或等待。
   两端要求 TransferSrc / TransferDst，范围合法且 4 字节对齐，同 buffer 的区域不能重叠。
   不同 buffer 保持 CopySrc / CopyDst；同 buffer 可处于 CopySrc 或 CopyDst，调用后状态不变，
@@ -631,7 +634,7 @@ struct ColorBlendState {
     - `builder.CreateAccelerationStructure(desc)` / `builder.CreateScratchBuffer(desc)`：声明 AS/scratch virtual resource，返回 `Result<ResourceHandle>`，声明期拒绝 zero size 或非法 lifetime/ownership。
     - `builder.ImportTexture(name, textureHandle, desc)`：显式导入调用方持有的 persistent RHI texture。
     - `builder.ImportBuffer(name, bufferHandle, desc)`：显式导入调用方持有的 persistent RHI buffer。
-    - `builder.ImportHistoryTexture()` / `builder.ImportHistoryBuffer()`：显式导入 owner-managed history resource；读取已初始化 history 必须声明 concrete initial state、producer frame serial 和 texture extent serial（如适用），未初始化 history 首次被读会编译失败。
+    - `builder.ImportHistoryTexture()` / `builder.ImportHistoryBuffer()`：显式导入 owner-managed history resource。首写屏障从声明的初始状态开始（例如 Vulkan `Undefined`、D3D12 `Common`）；资源状态不代表内容可读。无生产记录的历史须先写后读；已有内容时声明 concrete initial state、producer frame serial 和 texture extent serial（如适用）。
     - `builder.ImportPresentationTarget(name, target, desc)`：显式导入有效 presentation target；desc 必须声明 imported current-frame lifetime、extent、format、output kind/policy、`Present` initial state 和 current-frame identity。
     - 无 active pass、空 pass 名、空 callback、无效 resource/target handle、`Undefined` state、缺失 stage/queue、invalid imported ownership、zero extent/zero size、missing buffer usage、missing imported initial state、presentation target 不是 current-frame lifetime、initial state 不是 `Present`、invalid viewport one-frame-latency policy 或同 pass 冲突访问都会返回显式错误，不再静默忽略。
 2. **Compile plan 构建（RF-09 foundation 已实现）**：

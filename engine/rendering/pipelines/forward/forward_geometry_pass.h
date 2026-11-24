@@ -75,6 +75,9 @@ struct DrawCommand {
     rhi::PipelineHandle clippedShadowPipeline{};
     std::uint32_t reflectionProbeMask = 0;
     rhi::BindGroupHandle environmentBindGroup{};
+    ecs::EntityHandle entity{};
+    bool doubleSided = false;
+    bool reflected = false;
 };
 #if defined(_MSC_VER)
 #pragma warning(pop)

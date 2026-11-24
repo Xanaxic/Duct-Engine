@@ -3151,6 +3151,7 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
     struct Capture {
         ViewportReadback viewport;
         std::vector<Pixel> pixels;
+        duct::rhi::TextureHandle sampledTexture;
     };
 
     auto SetupReadback() -> duct::Result<void> {
@@ -3204,7 +3205,8 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
 
     auto Read(std::vector<duct::render_runtime::ViewRequest> views, bool abort = false,
               std::string_view texture = {}, std::uint32_t mip = 0,
-              std::optional<std::size_t> activeGtaoViews = std::nullopt) -> duct::Result<Capture> {
+              std::optional<std::size_t> activeGtaoViews = std::nullopt,
+              std::optional<bool> dynamicMotion = std::nullopt) -> duct::Result<Capture> {
         using namespace duct;
         namespace fg = frame_graph;
         auto& context = setup_->context;
@@ -3224,6 +3226,7 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                                              .usage = rhi::BufferUsage::TransferDst,
                                              .memoryUsage = rhi::MemoryUsage::GpuToCpu}));
         rhi::BindGroupHandle bindGroup;
+        rhi::TextureHandle sampledTexture;
         auto result = [&]() -> Result<Capture> {
             DUCT_TRY_ASSIGN(bindGroup, device.AllocateBindGroup(readBindings_));
             auto append = [&](fg::Graph& graph) -> Result<void> {
@@ -3242,6 +3245,12 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                                             [&](const auto& pass) { return pass.name == name; });
                     EXPECT_EQ(present, expected) << view.outputId.value;
                     EXPECT_EQ(scheduled, expected) << name;
+                    EXPECT_EQ(std::ranges::any_of(builder.GetDeclarations(),
+                                                  [&](const auto& pass) {
+                                                      return pass.name ==
+                                                             "motion_camera/" + view.outputId.value;
+                                                  }),
+                              expected);
                     passes += expected ? 1 : 0;
                 }
                 EXPECT_EQ(std::ranges::count_if(builder.GetResourceDeclarations(),
@@ -3257,10 +3266,19 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                     const auto aoTextures = std::ranges::count_if(
                         builder.GetResourceDeclarations(), [](const auto& entry) {
                             return entry.name == "WorkingDepth" || entry.name == "WorkingAOTerm" ||
-                                   entry.name == "WorkingEdges" || entry.name == "SceneGTAO";
+                                   entry.name == "WorkingEdges" || entry.name == "SceneGTAO" ||
+                                   entry.name == "SpatialGTAO";
                         });
-                    EXPECT_EQ(gtaoPasses, 3U * *activeGtaoViews);
-                    EXPECT_EQ(aoTextures, 4U * *activeGtaoViews);
+                    EXPECT_EQ(gtaoPasses, 4U * *activeGtaoViews);
+                    EXPECT_EQ(aoTextures, 5U * *activeGtaoViews);
+                }
+                if (dynamicMotion) {
+                    EXPECT_EQ(std::ranges::any_of(builder.GetDeclarations(),
+                                                  [&](const auto& pass) {
+                                                      return pass.name ==
+                                                             "motion_dynamic/" + output.value;
+                                                  }),
+                              *dynamicMotion);
                 }
                 const auto depth = runtime.GetPublishedSceneDepth(output);
                 if (!depth)
@@ -3273,7 +3291,9 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                     if (texture == "WorkingDepth")
                         normal.reset(); // The padded/mip extent differs from SceneViewNormal.
                     const auto passName =
-                        std::string(texture == "SceneGTAO"       ? "gtao_denoise/"
+                        std::string(texture == "SceneGTAO"       ? "gtao_temporal/"
+                                    : texture == "SpatialGTAO"   ? "gtao_denoise/"
+                                    : texture == "SceneMotion"   ? "motion_camera/"
                                     : texture == "WorkingDepth"  ? "gtao_prefilter/"
                                     : texture == "WorkingAOTerm" ? "gtao_main/"
                                                                  : "scene_color/") +
@@ -3326,6 +3346,7 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                     [&, input, normal, unpacked](fg::ExecuteContext& ctx) -> Result<void> {
                         DUCT_TRY_ASSIGN(auto d,
                                         ctx.ResolveTexture(input, fg::FrameAccessIntent::Read));
+                        sampledTexture = d;
                         auto n = d;
                         if (normal) {
                             DUCT_TRY_ASSIGN(n, ctx.ResolveTexture(normal->resource,
@@ -3394,7 +3415,8 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                                                   *scene_->lifecycle, camera, {}, std::move(views),
                                                   nullptr, {}, nullptr, {}, append));
             Capture capture{.viewport = std::move(viewport),
-                            .pixels = std::vector<Pixel>(width * height)};
+                            .pixels = std::vector<Pixel>(width * height),
+                            .sampledTexture = sampledTexture};
             DUCT_TRY(
                 device.ReadBuffer(staging, 0, std::as_writable_bytes(std::span{capture.pixels})));
             return Result<Capture>::Ok(std::move(capture));
@@ -3709,6 +3731,395 @@ class ForwardGtao : public ForwardDepthNormal {
     }
 };
 
+auto TemporalResources(const duct::gpu_runtime::Runtime& gpu) {
+    const auto report = gpu.CaptureLeakReport();
+    std::vector<std::tuple<std::string, std::uint32_t, std::uint32_t>> ids;
+    for (const auto* category : {&report.poolAllocations, &report.descriptorAllocations})
+        for (const auto& record : *category)
+            if (record.debugName.starts_with("motion_") || record.debugName.starts_with("gtao_") ||
+                record.debugName == "dynamic_motion")
+                ids.emplace_back(record.debugName, record.handleIndex, record.handleGeneration);
+    std::ranges::sort(ids);
+    return ids;
+}
+
+void WriteTemporalEvidence(const char* name, std::span<const std::byte> data) {
+    using namespace duct;
+    const auto root = tests::rendering::detail::CurrentGpuGateEvidenceRoot();
+    ASSERT_TRUE(root.IsOk()) << FormatError(root.GetError());
+    if (root.Unwrap()) {
+        const auto written =
+            tests::rendering::detail::WriteEvidenceBytes(*root.Unwrap(), name, data);
+        ASSERT_TRUE(written.IsOk()) << FormatError(written.GetError());
+    }
+}
+
+template <class Pixels> void WriteMotionEvidence(const char* name, const Pixels& pixels) {
+    std::vector<std::array<float, 2>> velocities;
+    velocities.reserve(pixels.size());
+    for (const auto& pixel : pixels)
+        velocities.push_back({std::bit_cast<float>(pixel.depth), pixel.green});
+    ASSERT_NO_FATAL_FAILURE(WriteTemporalEvidence(name, std::as_bytes(std::span{velocities})));
+}
+
+TEST_F(ForwardGtao, CameraMotionProjectsGeometryAndSkyInLogicalUv) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, true, {}, 0, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    HideSeedMesh();
+    Surface({0xa22c, 1}, "/motion/plane.mesh", MakeQuadMesh(-.7F, .7F, -.55F, .65F),
+            {.position = {.08F, .19F, 0}});
+    constexpr render::Extent2D extent{113, 87};
+    const auto previous = Camera(true, extent);
+    auto view = View(previous, extent);
+    const auto zero = [&](const auto& request) {
+        const auto captured = Read({request}, false, "SceneMotion", 0, std::nullopt, false);
+        ASSERT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
+        for (const auto value : captured.Unwrap().pixels) {
+            EXPECT_NEAR(std::bit_cast<float>(value.depth), 0.0F, 1e-4F);
+            EXPECT_NEAR(value.green, 0.0F, 1e-4F);
+        }
+    };
+    ASSERT_NO_FATAL_FAILURE(zero(view)); // First frame.
+    ASSERT_NO_FATAL_FAILURE(zero(view)); // Stationary camera.
+
+    const auto next = Camera(true, extent, {.14F, -.21F, 3.17F}, {.28F, .32F, 0.0F});
+    view.camera = render_runtime::ViewExternalCamera{next};
+    const auto aborted = Read({view}, true, "SceneMotion", 0, std::nullopt, false);
+    ASSERT_TRUE(aborted.IsErr());
+    ASSERT_EQ(aborted.GetError().Code(), ErrorCode::OperationCancelled);
+    const auto captured = Read({view}, false, "SceneMotion", 0, std::nullopt, false);
+    ASSERT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
+    const auto inverse = next.viewProjectionMatrix.TryInverse().Unwrap();
+    std::array<std::size_t, 2> counts{};
+    float maxError = 0;
+    for (std::uint32_t y = 3; y + 3 < extent.height; ++y) {
+        for (std::uint32_t x = 3; x + 3 < extent.width; ++x) {
+            const auto value = captured.Unwrap().pixels[y * extent.width + x];
+            const bool covered = (value.normal >> 24U) != 0;
+            const math::float2 uv{(float(x) + .5F) / float(extent.width),
+                                  (float(y) + .5F) / float(extent.height)};
+            const auto farPoint = inverse * float4{uv.x * 2 - 1, uv.y * 2 - 1, 1, 1};
+            auto world = farPoint / farPoint.w;
+            if (covered) {
+                const auto eye = next.cameraPosition;
+                const auto offset = world - float4{eye.x, eye.y, eye.z, 1};
+                world -= offset * (world.z / offset.z);
+            }
+            const auto clip = previous.viewProjectionMatrix * world;
+            const math::float2 expected{uv.x - (.5F + .5F * clip.x / clip.w),
+                                        uv.y - (.5F + .5F * clip.y / clip.w)};
+            const float vx = std::bit_cast<float>(value.depth);
+            ASSERT_TRUE(std::isfinite(vx) && std::isfinite(value.green));
+            maxError = (std::max)({maxError, std::abs(vx - expected.x),
+                                   std::abs(value.green - expected.y)});
+            ++counts[covered];
+        }
+    }
+    EXPECT_GT(counts[0], 100U);
+    EXPECT_GT(counts[1], 100U);
+    EXPECT_LE(maxError, 2e-3F);
+    ASSERT_NO_FATAL_FAILURE(WriteMotionEvidence("motion_camera.f32", captured.Unwrap().pixels));
+    std::printf("[Motion camera] geometry=%zu sky=%zu maxError=%g UV\n", counts[1], counts[0],
+                maxError);
+    view.exposureContext.cameraCut = true;
+    ASSERT_NO_FATAL_FAILURE(zero(view));
+    view.exposureContext.cameraCut = false;
+    view.extent = {117, 91};
+    ASSERT_NO_FATAL_FAILURE(zero(view));
+}
+
+TEST_F(ForwardGtao, MovingOpaqueAndMaskedDrawsOverwriteCameraVelocityAtEqualDepth) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, true, {}, 0, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    HideSeedMesh();
+    constexpr AssetId mask{0xa22c, 4};
+    ASSERT_TRUE(scene_->assets
+                    .RegisterAsset(mask, "/motion/mask.mat",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    ASSERT_TRUE(scene_->resources
+                    .RegisterLoaded(
+                        "/motion/mask.mat",
+                        MaterialResource{
+                            {1, 1, 1, 1}, 0, .7F, 1, {}, {}, MaterialAlphaMode::Mask, .5F, true})
+                    .IsOk());
+    const auto quad = [] { return MakeQuadMesh(-.29F, .29F, -.35F, .35F); };
+    const auto opaque =
+        Surface({0xa22c, 2}, "/motion/opaque.mesh", quad(), {.position = {-.6F, 0, 0}});
+    const auto maskQuad = quad();
+    const auto source = maskQuad.GetVertices();
+    std::vector<StaticMeshVertex> vertices(source.begin(), source.end());
+    for (auto& vertex : vertices)
+        vertex.color.w = vertex.position.x > 0.0F ? 1.0F : 0.0F;
+    const auto masked = Surface({0xa22c, 3}, "/motion/masked.mesh",
+                                MeshResource(std::move(vertices), {0, 1, 2, 0, 2, 3},
+                                             std::vector<MeshResource::SubMesh>{{0, 6, 0}}),
+                                {.position = {.6F, 0, 0}});
+    scene_->world.TryGetComponent<scene::MeshRenderer>(masked)->materials = {{mask}};
+    constexpr render::Extent2D extent{128, 96};
+    const auto camera = Camera(false, extent);
+    const auto view = View(camera, extent);
+    auto baseline = Read({view}, false, "SceneMotion", 0, std::nullopt, false);
+    ASSERT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
+    const auto rotation = math::Quat::FromEuler(0, 0, .2F);
+    ASSERT_TRUE(
+        scene_->scene.SetTransform(opaque, {.position = {-.47F, .17F, 0}, .rotation = rotation})
+            .IsOk());
+    ASSERT_TRUE(
+        scene_->scene.SetTransform(masked, {.position = {.49F, -.16F, 0}, .rotation = rotation})
+            .IsOk());
+    const auto result = Read({view}, false, "SceneMotion", 0, std::nullopt, true);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto inverse = camera.viewProjectionMatrix.TryInverse().Unwrap();
+    std::array<std::size_t, 2> counts{};
+    std::size_t cutoutPixels = 0;
+    float maxError = 0;
+    for (std::uint32_t y = 0; y < extent.height; ++y) {
+        for (std::uint32_t x = 0; x < extent.width; ++x) {
+            const auto p = result.Unwrap().pixels[y * extent.width + x];
+            const auto vx = std::bit_cast<float>(p.depth);
+            const math::float2 uv{(float(x) + .5F) / float(extent.width),
+                                  (float(y) + .5F) / float(extent.height)};
+            const auto world = inverse * float4{uv.x * 2 - 1, uv.y * 2 - 1, 0, 1};
+            const bool right = world.x > 0;
+            const float3 translation = right ? float3{.49F, -.16F, 0} : float3{-.47F, .17F, 0};
+            const float3 local =
+                rotation.Conjugate().RotateVector(float3{world.x, world.y, 0} - translation);
+            if (right && local.x > -.27F && local.x < -.02F && std::abs(local.y) < .33F) {
+                EXPECT_EQ(p.normal >> 24U, 0U);
+                ++cutoutPixels;
+            }
+            if ((p.normal >> 24U) == 0U) {
+                EXPECT_NEAR(vx, 0.0F, 1e-4F);
+                EXPECT_NEAR(p.green, 0.0F, 1e-4F);
+                continue;
+            }
+            const auto clip =
+                camera.viewProjectionMatrix * float4{local.x + (right ? .6F : -.6F), local.y, 0, 1};
+            const math::float2 expected{uv.x - (.5F + .5F * clip.x), uv.y - (.5F + .5F * clip.y)};
+            ASSERT_TRUE(std::isfinite(vx) && std::isfinite(p.green));
+            maxError =
+                (std::max)({maxError, std::abs(vx - expected.x), std::abs(p.green - expected.y)});
+            ++counts[right];
+        }
+    }
+    EXPECT_GT(counts[0], 100U);
+    EXPECT_GT(counts[1], 100U);
+    EXPECT_GT(cutoutPixels, 100U);
+    EXPECT_LE(maxError, 2e-3F);
+    ASSERT_NO_FATAL_FAILURE(WriteMotionEvidence("motion_dynamic.f32", result.Unwrap().pixels));
+    std::printf("[Motion dynamic] opaque=%zu mask=%zu maxError=%g UV\n", counts[0], counts[1],
+                maxError);
+    auto& gpu = *setup_->context.gpuRuntime;
+    auto warmed = TemporalResources(gpu);
+    std::array<rhi::TextureHandle, 2> motionTextures{};
+    for (int i = 0; i < 6; ++i) {
+        const float x = i % 2 == 0 ? -.55F : -.47F;
+        ASSERT_TRUE(
+            scene_->scene.SetTransform(opaque, {.position = {x, .17F, 0}, .rotation = rotation})
+                .IsOk());
+        const auto moved = Read({view}, false, "SceneMotion", 0, 1, true);
+        ASSERT_TRUE(moved.IsOk()) << FormatError(moved.GetError());
+        gpu.CollectRetired();
+        if (i == 1)
+            warmed = TemporalResources(gpu);
+        if (i < 2)
+            motionTextures[i] = moved.Unwrap().sampledTexture;
+        if (i > 1)
+            EXPECT_EQ(TemporalResources(gpu), warmed);
+        EXPECT_EQ(moved.Unwrap().sampledTexture, motionTextures[i % 2]);
+    }
+}
+
+TEST_F(ForwardGtao, TemporalHistoryStabilizesContactAndReleasesViewSlots) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, true, {}, 0, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    HideSeedMesh();
+    Surface({0xa22c, 5}, "/temporal/receiver.mesh", MakeQuadMesh(0, 3, -3, 3));
+    const auto wall = Surface({0xa22c, 6}, "/temporal/wall.mesh", MakeQuadMesh(-.9F, 0, -3, 3),
+                              {.rotation = math::TryFromToRotation({0, 0, 1}, {1, 0, 0}).Unwrap()});
+    constexpr render::Extent2D extent{203, 159};
+    const auto camera = Camera(false, extent, {1.2F, 0, 3}, {.35F, 0, 0});
+    auto view = View(camera, extent);
+    view.exposureContext.cameraCut = true;
+    const auto spatial = Read({view}, false, "SpatialGTAO", 0, 1);
+    ASSERT_TRUE(spatial.IsOk()) << FormatError(spatial.GetError());
+    const auto first = Read({view}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+    EXPECT_EQ(first.Unwrap().pixels, spatial.Unwrap().pixels);
+    view.exposureContext.cameraCut = false;
+    auto& gpu = *setup_->context.gpuRuntime;
+    const auto& baseline = first.Unwrap();
+    const auto noise = [&](const Capture& image) {
+        std::size_t count = 0;
+        double sum = 0, sumSquares = 0;
+        for (std::uint32_t y = 12; y + 12 < extent.height; ++y) {
+            for (std::uint32_t x = 4; x + 4 < extent.width; ++x) {
+                const auto i = y * extent.width + x;
+                const auto a = Byte(baseline.pixels[i]);
+                if (a < 12 || a >= 245 || (baseline.pixels[i].normal >> 24U) == 0)
+                    continue;
+                const double next = Byte(image.pixels[i + extent.width]);
+                const double prev = Byte(image.pixels[i - extent.width]);
+                const double hp = double(Byte(image.pixels[i])) - (prev + next) * .5;
+                sum += hp;
+                sumSquares += hp * hp;
+                ++count;
+            }
+        }
+        EXPECT_GT(count, 100U);
+        const auto n = double((std::max)(count, std::size_t{1}));
+        return std::sqrt((std::max)(0., sumSquares / n - (sum / n) * (sum / n)));
+    };
+    std::optional<gpu_runtime::LedgerSnapshot> warmed;
+    const auto temporalHandles = [&] { return TemporalResources(gpu); };
+    auto handles = temporalHandles();
+    auto last = first.Unwrap();
+    std::array<rhi::TextureHandle, 2> aoTextures{};
+    for (int i = 0; i < 12; ++i) {
+        auto result = Read({view}, false, "SceneGTAO", 0, 1);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        last = std::move(result).Unwrap();
+        gpu.CollectRetired();
+        const auto ledger = gpu.CaptureLedgerSnapshot();
+        if (i == 2 || i == 3)
+            aoTextures[i % 2] = last.sampledTexture;
+        if (i == 3) {
+            warmed = ledger;
+            handles = temporalHandles();
+            EXPECT_FALSE(handles.empty());
+        }
+        if (i > 3) {
+            EXPECT_EQ(ledger.runtimeAllocationLiveCount, warmed->runtimeAllocationLiveCount);
+            EXPECT_EQ(ledger.descriptorLiveCount, warmed->descriptorLiveCount);
+            EXPECT_EQ(temporalHandles(), handles);
+            EXPECT_EQ(last.sampledTexture, aoTextures[i % 2]);
+        }
+    }
+    const auto singleNoise = noise(first.Unwrap());
+    const auto stableNoise = noise(last);
+    std::printf("[GTAO temporal] contact high-pass sigma=%g -> %g levels\n", singleNoise,
+                stableNoise);
+    EXPECT_GT(singleNoise, 0.0);
+    EXPECT_LE(stableNoise, .65 * singleNoise);
+    std::vector<std::uint8_t> aoPixels;
+    aoPixels.reserve(last.pixels.size());
+    for (const auto& p : last.pixels)
+        aoPixels.push_back(static_cast<std::uint8_t>(Byte(p)));
+    ASSERT_NO_FATAL_FAILURE(
+        WriteTemporalEvidence("gtao_temporal.r8", std::as_bytes(std::span{aoPixels})));
+
+    // More than 5% along view Z: comparing current and previous linear Z directly rejects
+    // the whole receiver. A correctly reprojected view still differs from its space-only result.
+    const auto axis = math::Normalize(camera.cameraPosition - float3{.35F, 0, 0});
+    view.camera = render_runtime::ViewExternalCamera{
+        Camera(false, extent, camera.cameraPosition + axis * .4F, {.35F, 0, 0})};
+    const auto moved = Read({view}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(moved.IsOk()) << FormatError(moved.GetError());
+    view.exposureContext.cameraCut = true;
+    const auto reset = Read({view}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(reset.IsOk()) << FormatError(reset.GetError());
+    EXPECT_NE(moved.Unwrap().pixels, reset.Unwrap().pixels);
+
+    view.exposureContext.cameraCut = false;
+    scene_->world.TryGetComponent<scene::MeshRenderer>(wall)->visible = false;
+    const auto exposed = Read({view}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(exposed.IsOk()) << FormatError(exposed.GetError());
+    const auto darkest = (std::ranges::min)(exposed.Unwrap().pixels | std::views::transform(Byte));
+    EXPECT_GE(darkest, 253U);
+    const auto activeHistories = [&] {
+        return std::ranges::count_if(temporalHandles(), [](const auto& key) {
+            return std::get<0>(key).ends_with("_history");
+        });
+    };
+    EXPECT_EQ(activeHistories(), 4);
+    auto second = view;
+    second.outputId.value = "gtao.aux";
+    second.extent = {67, 59};
+    const auto twoViews = Read({view, second}, false, "SceneGTAO", 0, 2);
+    ASSERT_TRUE(twoViews.IsOk()) << FormatError(twoViews.GetError());
+    EXPECT_EQ(activeHistories(), 8);
+    const auto abortedDetach = Read({view}, true, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(abortedDetach.IsErr());
+    EXPECT_EQ(abortedDetach.GetError().Code(), ErrorCode::OperationCancelled);
+    gpu.CollectRetired();
+    EXPECT_EQ(activeHistories(), 8);
+    view.extent = {131, 109};
+    const auto resized = Read({view}, false, "SceneGTAO", 0, 1);
+    ASSERT_TRUE(resized.IsOk()) << FormatError(resized.GetError());
+    gpu.CollectRetired();
+    EXPECT_EQ(activeHistories(), 4);
+    Environment().aoIntensity = 0;
+    const auto disabled = Read({view}, false, "SceneMotion", 0, 0, false);
+    ASSERT_TRUE(disabled.IsOk()) << FormatError(disabled.GetError());
+    gpu.CollectRetired();
+    EXPECT_EQ(activeHistories(), 0);
+    ASSERT_TRUE(scene_->Shutdown().IsOk());
+    gpu.CollectRetired();
+    EXPECT_TRUE(temporalHandles().empty());
+}
+
+class ForwardTemporalPerformance : public ForwardGtao {
+  protected:
+    auto GpuBasedValidation() const noexcept -> bool override { return false; }
+};
+
+TEST_F(ForwardTemporalPerformance, MotionAndTemporalAoAt1080p) {
+    using namespace duct;
+#if defined(_MSC_VER) && defined(_WIN32)
+    char* value = nullptr;
+    std::size_t length = 0;
+    ASSERT_EQ(_dupenv_s(&value, &length, "DUCT_TEMPORAL_GPU_TIMING"), 0);
+    const std::unique_ptr<char, decltype(&std::free)> enabled(value, &std::free);
+    if (!enabled)
+#else
+    if (!std::getenv("DUCT_TEMPORAL_GPU_TIMING"))
+#endif
+        GTEST_SKIP() << "Set DUCT_TEMPORAL_GPU_TIMING for the 1080p timestamp fixture";
+    ASSERT_TRUE(Prepare(255, true, {}, 0, true).IsOk());
+    HideSeedMesh();
+    Surface({0xa22c, 7}, "/timing/receiver.mesh", MakeQuadMesh(-3, 3, -3, 3));
+    auto& context = setup_->context;
+    ASSERT_TRUE(context.adapter.has_value());
+    std::printf("[Temporal timing adapter] %s\n", context.adapter->name.c_str());
+    const auto timer = app::GpuFrameTimer::Create(*context.device, 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    constexpr render::Extent2D extent{1920, 1080};
+    const auto camera = Camera(true, extent);
+    const auto view = View(camera, extent);
+    std::array<std::vector<double>, 2> samples;
+    for (int i = 0; i < 24; ++i) {
+        const auto result = RenderAndReadViewport(
+            *context.platform, *context.device, context.primaryPresentationTarget, *scene_->runtime,
+            *scene_->lifecycle, camera, {}, {view}, nullptr, {}, nullptr, {}, {}, 0.F,
+            timer.Unwrap().get());
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        if (i < 4)
+            continue;
+        const auto& latest = timer.Unwrap()->Latest();
+        ASSERT_EQ(latest.status, app::GpuTimingStatus::Ready);
+        for (std::uint32_t passIndex = 0; passIndex < samples.size(); ++passIndex) {
+            const auto pass = std::ranges::find(
+                latest.passes,
+                std::string(passIndex == 0 ? "motion_camera/" : "gtao_temporal/") +
+                    view.outputId.value,
+                &app::GpuPassTiming::name);
+            ASSERT_NE(pass, latest.passes.end());
+            samples[passIndex].push_back(pass->gpuNs / 1.0e6);
+        }
+    }
+    for (auto& values : samples)
+        std::ranges::sort(values);
+    std::printf("[Temporal timing 1080p] MotionCamera P50=%.3f ms P95=%.3f ms; "
+                "GtaoTemporal P50=%.3f ms P95=%.3f ms\n",
+                .5 * (samples[0][9] + samples[0][10]), samples[0][18],
+                .5 * (samples[1][9] + samples[1][10]), samples[1][18]);
+}
+
 TEST_F(ForwardGtao, FiveDepthMipsAndTiltedPlanesMatchTheirContracts) {
     using namespace duct;
     ASSERT_TRUE(Prepare(255, false, {}, 0, true).IsOk());
@@ -3840,7 +4251,9 @@ TEST_F(ForwardGtao, PerpendicularCornersKeepFourWayContactOcclusionAndRecoverAtR
     for (std::size_t roll = 0; roll < ups.size(); ++roll) {
         SCOPED_TRACE(roll);
         const auto camera = Camera(false, extent, eye, {}, ups[roll]);
-        const auto view = View(camera, extent);
+        auto view = View(camera, extent);
+        // Hold sampling phase and history fixed while comparing exposure and camera roll.
+        view.exposureContext.cameraCut = true;
         const auto result = Read({view}, false, "SceneGTAO", 0, 1);
         ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
         const auto worldFromView = camera.viewMatrix.TryInverse().Unwrap();
@@ -4089,6 +4502,8 @@ TEST_F(ForwardGtao, LinearSceneColorAppliesOcclusionToIndirectLightOnly) {
     const float3 eye{1.2F, 0, 3};
     const auto camera = Camera(false, extent, eye);
     auto view = View(camera, extent);
+    // The analytic response and pixel readback must use the same AO sample.
+    view.exposureContext.cameraCut = true;
     const auto ao = Read({view}, false, "SceneGTAO", 0, 1);
     ASSERT_TRUE(ao.IsOk()) << FormatError(ao.GetError());
     view.indirectLightingView = render::IndirectLightingView::IndirectOnly;

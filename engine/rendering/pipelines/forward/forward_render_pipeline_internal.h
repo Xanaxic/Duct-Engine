@@ -10,6 +10,7 @@
 #include "engine/rendering/pipelines/forward/forward_pipeline_frame_state.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
 #include "engine/rendering/pipelines/forward/forward_runtime_controls.h"
+#include "engine/rendering/pipelines/forward/forward_temporal_pass.h"
 #include "engine/rendering/pipelines/forward/hdri_sky_pass.h"
 #include "engine/rendering/pipelines/forward/indexed_object_mask_pass.h"
 #include "engine/rendering/postprocess/post_chain.h"
@@ -153,6 +154,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::TextureHandle sceneViewNormalFallback{};
         rhi::TextureHandle gtaoFallback{};
         GtaoFrame gtaoFrame;
+        TemporalView temporal;
         postprocess::BloomSettings bloom;
         std::vector<GtaoBindGroups> gtaoSlots;
         FrameUniforms frameUniforms{};
@@ -209,9 +211,10 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
                                           const scene_renderer::RenderSceneFrame& frame)
         -> Result<void>;
     [[nodiscard]] auto PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
+                                                const frame_graph::CompilePlan& plan,
                                                 rhi::FrameResourceContext frameResource)
         -> Result<void>;
-    [[nodiscard]] auto RetireUnusedViews() -> Result<void>;
+    [[nodiscard]] auto RetireUnusedViews(bool submitted) -> Result<void>;
     void ClearFramePublication() noexcept;
     void DestroyOwners() noexcept;
 
@@ -227,6 +230,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::array<std::unique_ptr<GeometryPass>, 2> lightmappedGeometry_;
     LightClusterProgram lightClusters_;
     GtaoPass gtao_;
+    TemporalPass temporal_;
     // Lit variants are loaded lazily after the creation-time Library may have gone away.
     std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;

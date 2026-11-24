@@ -155,7 +155,7 @@ def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
     text = re.sub(r"^\s*#.*$", "", text, flags=re.MULTILINE)
     declared: dict[tuple[int, int], set[str]] = {}
     pattern = (r"\[\[vk::binding\((\d+),\s*(\d+)\).*?\]\]\s*"
-               r"(?:(?:RW)?StructuredBuffer|RWTexture\w*|Texture\w*|SamplerState|ConstantBuffer)(?:<[^>]+>)?\s+(\w+)")
+               r"(?:(?:RW)?StructuredBuffer|RWTexture\w*|Texture\w*|SamplerState|ConstantBuffer|cbuffer)(?:<[^>]+>)?\s+(\w+)")
     for match in re.finditer(pattern, text, flags=re.DOTALL):
         declared.setdefault((int(match[2]), int(match[1])), set()).add(match[3])
     push = set(re.findall(r"\[\[vk::push_constant\]\]\s*ConstantBuffer<\w+>\s+(\w+)", text))
@@ -164,10 +164,12 @@ def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
 
 def CompileHlsl(source: Path, output: Path, dxc: str, spirv: bool, issues: list[str]) -> bool:
     output.parent.mkdir(parents=True, exist_ok=True)
-    profile = "ps_6_0" if source.name.endswith(".frag.hlsl") else "cs_6_0"
+    profile = {"vert": "vs_6_0", "frag": "ps_6_0", "comp": "cs_6_0"}[source.name.split(".")[-2]]
     command = [dxc, "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-WX"]
     if spirv:
-        command += ["-spirv", "-fspv-target-env=vulkan1.3"]
+        # The masked pass uses OpKill; the renderer does not enable helper demotion.
+        target = "vulkan1.2" if source.name == "scene_motion_dynamic_masked.frag.hlsl" else "vulkan1.3"
+        command += ["-spirv", f"-fspv-target-env={target}"]
     command += [str(source), "-Fo", str(output)]
     result = RunCommand(command)
     if result.returncode != 0:
@@ -625,9 +627,10 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
                 issues.append(
                     f"{manifest}:{line_number}: storage_texture requires a compute shader and visibility")
             if (resource_type == "read_only_storage_buffer" and
-                    (stage, stages) not in (("fragment", "fragment"), ("compute", "compute"))):
+                    (stage, stages) not in (("vertex", "vertex"), ("fragment", "fragment"),
+                                            ("compute", "compute"))):
                 issues.append(
-                    f"{manifest}:{line_number}: read_only_storage_buffer requires fragment or compute visibility")
+                    f"{manifest}:{line_number}: read_only_storage_buffer requires single-stage visibility")
             for stage_mask in stages.split("+"):
                 if stage_mask not in STAGE_MASKS:
                     issues.append(
@@ -713,9 +716,10 @@ def main() -> int:
         return 2
 
     compute_sources = sorted(shader_root.rglob("*.comp.hlsl"))
-    bloom_fragments = sorted((shader_root / "postprocess").glob("tonemap_*bloom.frag.hlsl"))
+    graphics_hlsl = sorted((shader_root / "postprocess").glob("tonemap_*bloom.frag.hlsl"))
+    graphics_hlsl += sorted((shader_root / "scene_renderer").glob("scene_motion_dynamic*.hlsl"))
     print(f"Validating {len(sources)} GLSL source(s), {len(compute_sources)} HLSL compute source(s), "
-          f"and {len(bloom_fragments)} Bloom fragment source(s)")
+          f"and {len(graphics_hlsl)} HLSL graphics source(s)")
     print(f"glslangValidator: {glslang}")
     print(f"spirv-val: {spirv_val}")
     print(f"spirv-dis: {spirv_dis}")
@@ -728,7 +732,7 @@ def main() -> int:
     issues: list[str] = []
     for source in sources:
         ValidateShader(source, root, build_dir, glslang, spirv_val, spirv_dis, issues)
-    for source in compute_sources + bloom_fragments:
+    for source in compute_sources + graphics_hlsl:
         ValidateHlsl(source, root, build_dir, dxc, spirv_val, spirv_dis, issues)
     ValidateShaderPackageManifest(shader_root, issues)
 

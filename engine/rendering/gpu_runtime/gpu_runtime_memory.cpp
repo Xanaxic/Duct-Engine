@@ -15,7 +15,8 @@ auto Runtime::CreateBuffer(const rhi::BufferDesc& desc) -> Result<rhi::BufferHan
         std::lock_guard lock(state_->mutex);
         state_->buffers.push_back(State::BufferRecord{
             .handle = handle,
-            .desc = desc,
+            .bytes = desc.size,
+            .debugName = DebugNameOrEmpty(desc.debugName),
             .state = RhiRecordState::Live,
         });
     }
@@ -59,7 +60,8 @@ auto Runtime::CreateTexture(const rhi::TextureDesc& desc) -> Result<rhi::Texture
         std::lock_guard lock(state_->mutex);
         state_->textures.push_back(State::TextureRecord{
             .handle = handle,
-            .desc = desc,
+            .bytes = TextureDescEstimatedBytes(desc),
+            .debugName = DebugNameOrEmpty(desc.debugName),
             .state = RhiRecordState::Live,
         });
     }

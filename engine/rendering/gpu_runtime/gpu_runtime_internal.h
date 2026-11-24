@@ -361,14 +361,16 @@ inline void SetBindlessHighWater(BindlessTableCapacities& highWater, BindlessRes
 struct Runtime::State {
     struct BufferRecord {
         rhi::BufferHandle handle{};
-        rhi::BufferDesc desc{};
+        std::uint64_t bytes = 0;
+        std::string debugName;
         RhiRecordState state = RhiRecordState::Live;
         rhi::GpuRetirementToken retireToken{};
     };
 
     struct TextureRecord {
         rhi::TextureHandle handle{};
-        rhi::TextureDesc desc{};
+        std::uint64_t bytes = 0;
+        std::string debugName;
         RhiRecordState state = RhiRecordState::Live;
         rhi::GpuRetirementToken retireToken{};
     };

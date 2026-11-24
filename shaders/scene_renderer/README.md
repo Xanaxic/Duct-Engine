@@ -129,15 +129,25 @@ After the depth/normal prepass, `gtao_prefilter.comp.hlsl` builds five R32F dept
 dispatch. `gtao_main.comp.hlsl` reconstructs Duct view-space positions and integrates three
 two-sided slices in an orthonormal basis perpendicular to the view direction. Slice rotation
 and step jitter use separate, fixed-point interleaved gradient phases with per-pixel PCG
-jitter, without a repeated noise tile or temporal history. Horizon samples outside the viewport
+jitter, without a repeated noise tile. Submitted views add an R2 phase offset after frame zero.
+Horizon samples outside the viewport
 are skipped; four-neighbor edge packing still
 clamps its depth lookups at the viewport boundary. The pass packs the result and four edges into two
-full-resolution R8_UNorm images. `gtao_denoise.comp.hlsl` writes the final R8_UNorm SceneGTAO
-using one cross-edge-weighted pass, depth/coverage gates, and the authored intensity.
+full-resolution R8_UNorm images. `gtao_denoise.comp.hlsl` writes SpatialGTAO using one
+cross-edge-weighted pass, depth/coverage gates, and the authored intensity.
 
-All three use `cs_6_0` and the same 64-byte push layout. Generate DXIL with
+`scene_motion_camera.comp.hlsl` writes unjittered camera motion to RG16F; the
+`scene_motion_dynamic` graphics shaders overwrite only moved opaque/masked geometry at equal
+prepass depth. `gtao_temporal.comp.hlsl` reprojects history with current UV minus motion, uses
+previous-view linear Z for depth rejection, and clamps history to the current 3×3 neighborhood.
+It outputs SceneGTAO and the next AO/depth history pair. First frame, cut, resize and re-enabled
+AO use the spatial result directly.
+
+The three spatial passes use `cs_6_0` and the same 64-byte push layout. Generate DXIL with
 `dxc -T cs_6_0 -E main -HV 2021 -O3 -WX` and SPIR-V with the same options plus
-`-spirv -fspv-target-env=vulkan1.3`; update their manifest entries together.
+`-spirv -fspv-target-env=vulkan1.3`; update their manifest entries together. Motion graphics use
+`vs_6_0` and `ps_6_0`. The Vulkan masked motion fragment targets 1.2 so its discard compiles to
+`OpKill`, without requiring helper demotion at device creation.
 Frame binding 7 points to SceneGTAO for enabled lit scene views and the shared white texture
 otherwise. See the [Forward contract](../../docs/architecture/01-core/03k-render-pipeline-forward.md#ambient-occlusion-inputs-and-shading)
 for pass order and ownership.

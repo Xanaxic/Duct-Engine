@@ -674,6 +674,7 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
 
     std::vector<D3D12_RESOURCE_BARRIER> nativeBarriers;
     nativeBarriers.reserve(barriers.size());
+    std::vector<std::pair<std::size_t, ID3D12Resource*>> colorDiscards;
     std::vector<BarrierBatchKey> batchKeys;
     batchKeys.reserve(barriers.size());
     auto noteBarrier = [&](BarrierBatchKind kind, ID3D12Resource* resource) {
@@ -726,6 +727,7 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                                             "TransitionResources");
             }
             ID3D12Resource* resource = nullptr;
+            auto sourceState = beforeNative.Unwrap();
             if (barrier.texture.kind == RenderingAttachmentTargetKind::PresentationTarget) {
                 if (barrier.textureRange.baseMipLevel != 0 ||
                     barrier.textureRange.mipLevelCount != 0 ||
@@ -771,6 +773,15 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                         duct::ErrorSubsystem::Rendering);
                 }
                 resource = texture.resource.Get();
+                if (texture.backingBlock.IsValid() && barrier.before == ResourceState::Undefined &&
+                    barrier.after == ResourceState::ShaderWrite &&
+                    HasAnyFlag(texture.desc.usage, TextureUsage::ColorAttachment)) {
+                    // A placed RTV needs metadata initialization even when its first write is UAV.
+                    appendTransition(resource, BarrierBatchKind::Image, sourceState,
+                                     D3D12_RESOURCE_STATE_RENDER_TARGET);
+                    colorDiscards.emplace_back(nativeBarriers.size(), resource);
+                    sourceState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+                }
                 TrackTextureUse(barrier.texture.texture);
                 textureUpdates.push_back(TextureUpdate{
                     .record = &texture,
@@ -786,7 +797,7 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                 nativeBarriers.push_back(uav);
                 noteBarrier(BarrierBatchKind::Image, resource);
             } else {
-                appendTransition(resource, BarrierBatchKind::Image, beforeNative.Unwrap(),
+                appendTransition(resource, BarrierBatchKind::Image, sourceState,
                                  afterNative.Unwrap());
             }
             break;
@@ -906,12 +917,20 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
 
     DUCT_ASSERT(batchKeys.size() == nativeBarriers.size(),
                 "D3D12 barrier batch keys must match native barriers");
-    if (!nativeBarriers.empty()) {
-        for (const auto segment : BarrierBatchSegments(batchKeys)) {
+    const auto emit = [&](std::size_t first, std::size_t end) {
+        for (const auto segment :
+             BarrierBatchSegments(std::span{batchKeys}.subspan(first, end - first))) {
             const auto count = static_cast<UINT>(segment.second - segment.first);
-            commandList_.ResourceBarrier(count, nativeBarriers.data() + segment.first);
+            commandList_.ResourceBarrier(count, nativeBarriers.data() + first + segment.first);
         }
+    };
+    std::size_t first = 0;
+    for (const auto& [index, resource] : colorDiscards) {
+        emit(first, index);
+        commandList_.DiscardResource(resource, nullptr);
+        first = index;
     }
+    emit(first, nativeBarriers.size());
     for (const TextureUpdate& update : textureUpdates) {
         SetRecordedState(initialTextureStates_, update.handle, *update.record, update.state,
                          update.nativeState);

@@ -1,6 +1,12 @@
 #include "material_uniforms.hlsli"
 
+#ifdef __spirv__
+[[vk::binding(1, 1), vk::combinedImageSampler]]
+#endif
 Texture2D albedoTexture : register(t1, space1);
+#ifdef __spirv__
+[[vk::binding(1, 1), vk::combinedImageSampler]]
+#endif
 SamplerState albedoSampler : register(s1, space1);
 
 float2 MaterialUv(float2 uv0, float2 uv1, uint slot) {

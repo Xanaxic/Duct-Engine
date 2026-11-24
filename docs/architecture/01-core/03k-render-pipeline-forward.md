@@ -108,14 +108,22 @@ indirect specular. Neither affects direct lighting or emissive. AOOnly displays 
 without exposure or tone mapping. Blended materials and views with bit 1 clear retain the previous
 material-only AO behavior.
 
-When a lit scene view requests the prepass and authored AO is enabled with intensity above zero,
-Forward runs three compute passes on the graphics queue between the prepass and scene color:
+Lit views that request the depth/normal prepass produce an `R16G16_SFloat` SceneMotion on the
+graphics queue. A compute pass reconstructs world position from Standard-Z depth, including sky,
+and writes current minus previous logical UV using unjittered camera transforms. A depth-equal,
+read-only draw overwrites those velocities for moved opaque and masked geometry only. It uses
+the same material coverage and face winding as the prepass; no moving draws means no draw pass.
+SceneMotion needs one color attachment, not MRT. Consumers reproject with
+`previousUv = currentUv - velocity` in logical Y-down space.
+
+With authored AO enabled and intensity above zero, Forward runs four compute passes:
 
 | Pass | Reads | Transient writes |
 | --- | --- | --- |
 | GTAO depth prefilter | SceneDepth | WorkingDepth, five R32F mips; extent padded to a multiple of 16 and extended by edge replication |
 | GTAO horizons | WorkingDepth, SceneViewNormal | WorkingAOTerm and WorkingEdges, full-resolution R8_UNorm |
-| GTAO denoise | WorkingAOTerm, WorkingEdges, SceneViewNormal, WorkingDepth mip 0 | SceneGTAO, full-resolution R8_UNorm |
+| GTAO denoise | WorkingAOTerm, WorkingEdges, SceneViewNormal, WorkingDepth mip 0 | SpatialGTAO, full-resolution R8_UNorm |
+| GTAO temporal | SpatialGTAO, SceneMotion, SceneDepth, SceneViewNormal, WorkingDepth mip 0, previous AO and depth history | SceneGTAO, full-resolution R8_UNorm; also writes the next persistent history pair |
 
 The 64-byte push block stores logical and padded extents, near/far planes, radius and intensity,
 signed inverse XY projection coefficients with their offsets, and the perspective flag. Positive
@@ -123,18 +131,27 @@ depth is reconstructed from Standard-Z using the logical projection. Integration
 view-space normals and positions (−Z forward, +Y up); only the screen sampling step negates Y.
 The horizon pass uses three slices, three steps on each side, and thin-occluder falloff. A
 two-channel interleaved gradient noise with per-pixel PCG phase jitter drives slice rotation and
-step placement. It uses full pixel coordinates and a fixed-point phase, with no tiled pattern
-or temporal state. Slice angles are uniform in the plane perpendicular to the view direction.
+step placement. It uses full pixel coordinates and a fixed-point phase without a tiled pattern.
+Submitted frames add a 64-phase R2 offset. Frame zero keeps the original spatial phase.
+Slice angles are uniform in the plane perpendicular to the view direction.
 Horizon lookups skip off-screen samples; the four depth lookups for edge packing
 still clamp to the viewport. One edge-aware denoise pass applies the output power and intensity.
 Uncovered texels are white, including alpha-tested holes without other geometry behind them.
 
-FrameGraph owns all four textures and their barriers, including depth attachment → compute SRV →
-read-only depth attachment and color writes to view normals becoming visible to both consumers.
-Physicalization updates the three compute bind groups in the acquired view/frame slot; scene color
-reads SceneGTAO at Frame binding 7. The original transparent, exposure, overlay and tonemap order
-is unchanged. Disabled views, wireframe, previews and probe captures allocate no AO textures and
-record no AO compute. Lit views without GTAO bind the shared 1×1 PBR white texture and clear bit 1.
+The temporal pass projects current world position into previous view-space Z before depth
+rejection, clips the reprojected history to the covered 3×3 spatial neighborhood, and decreases
+its weight with pixel velocity. Newly revealed pixels can show one frame of spatial noise; small
+subpixel differences can soften slightly. A cut or resize starts with the spatial result.
+
+Each output owns its submitted camera, entity transforms and two R8/R32F history pairs. History
+flips only on a submitted frame; an aborted frame cannot remove a previously submitted temporal
+view. A changed camera/world key or AO re-enable starts a new accumulation. Motion and temporal
+bind groups and buffers reuse the acquired frame slot. Forward retires replaced histories at
+resize, AO disable, view removal or shutdown.
+FrameGraph synchronizes imported history images and the transient working textures. Scene color
+reads SceneGTAO at Frame binding 7; transparent, exposure, overlay, and tonemap order is unchanged.
+Wireframe, previews and probe captures without a prepass produce neither motion nor temporal AO.
+Lit views without GTAO bind the shared 1×1 PBR white texture and clear bit 1.
 
 The full Forward variant uses 27 fragment sampled images and 27 samplers; the shared D3D12 root
 tables keep it at 25 DWORD. Local reflection admission checks the descriptor counts of the selected
@@ -294,9 +311,9 @@ bounds/mask computation. Geometry computes each draw's intersecting slot mask fr
 Without a GI volume, its uniform counts are zero and the query skips atlas sampling.
 No-probe and NotBaked views preserve the global-lighting and constant-ambient semantics.
 
-The pipeline owns a creation-time Library value snapshot for the deferred local-reflection
-profile; the Application creation Library need not outlive Create. Once local geometry has copied
-its packages, the snapshot is released; Shutdown also releases unused creation input.
+The pipeline owns a Library snapshot until shutdown. Every geometry profile uses it for deferred
+shader lookup, including the default profile's depth-normal and clipped local-shadow shaders.
+The caller's Library is only borrowed during Create.
 Lit views with Ready probes lazily use the `local_reflections` shader/layout profile (plus
 shadowed/indirect_debug combinations). The original Environment group gains eight individually
 named cube bindings 5–12; binding 0 extends the existing UBO to 400 bytes. Frame is 256 bytes,
@@ -346,8 +363,8 @@ existing semantics. No by-source diagnostic menu is added.
   本级列表，保留盒边界相交项，下一帧重建列表，不复用旧视图的可见性。
 - OPAQUE 深度 PSO 无 fragment；MASK 保留 albedo UV0/1、变换、base factor、vertex alpha 和 cutoff。
   cull/front-face 延续材质双面与镜像世界矩阵规则。阴影只调制直接光，IBL/ambient/emissive 不变。
-- GeometryPass 在创建期持有所需四份 shader package 的值，创建期 ShaderLibrary 可立即销毁；
-  开启阴影时才创建相应 RHI shader/layout/PSO，不保留创建参数的借用指针。
+- GeometryPass 在创建期复制普通阴影所需的 shader package；矩形灯裁剪阴影按需从
+  Forward 持有的 Shader Library 查找。开启阴影时才创建对应 RHI shader/layout/PSO。
   关闭时仍使用原 `standard_pbr` shader/layout。
   FrameUniforms 的原 192 B 字段偏移不变。ShadowUniforms 为 352 B：4×matrix（0）、splits（256）、
   texelWorld（272）、depthRange（288）、view-forward/near（304）、depth/normal/blend/distance-fade（320）、

@@ -163,11 +163,13 @@ TEST(GpuRuntimeContracts, LedgerSeparatesLiveAllocationBytesFromCommittedRhiMirr
         .debugName = "ledger split allocation",
     });
     ASSERT_TRUE(allocation.IsOk()) << allocation.GetError().Message();
+    char bufferName[] = "ledger split committed buffer";
+    char textureName[] = "ledger split committed texture";
     auto buffer = runtime.CreateBuffer(duct::rhi::BufferDesc{
         .size = 256,
         .usage = duct::rhi::BufferUsage::TransferDst,
         .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
-        .debugName = "ledger split committed buffer",
+        .debugName = bufferName,
     });
     ASSERT_TRUE(buffer.IsOk()) << buffer.GetError().Message();
     auto texture = runtime.CreateTexture(duct::rhi::TextureDesc{
@@ -175,9 +177,18 @@ TEST(GpuRuntimeContracts, LedgerSeparatesLiveAllocationBytesFromCommittedRhiMirr
         .height = 4,
         .format = duct::rhi::Format::R8G8B8A8_UNorm,
         .usage = duct::rhi::TextureUsage::Sampled | duct::rhi::TextureUsage::TransferDst,
-        .debugName = "ledger split committed texture",
+        .debugName = textureName,
     });
     ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    bufferName[0] = 'X';
+    textureName[0] = 'X';
+    const auto report = runtime.CaptureLeakReport();
+    EXPECT_TRUE(std::ranges::any_of(report.poolAllocations, [](const auto& r) {
+        return r.handleKind == "Buffer" && r.debugName == "ledger split committed buffer";
+    }));
+    EXPECT_TRUE(std::ranges::any_of(report.poolAllocations, [](const auto& r) {
+        return r.handleKind == "Texture" && r.debugName == "ledger split committed texture";
+    }));
 
     auto snapshot = runtime.CaptureLedgerSnapshot();
     EXPECT_EQ(snapshot.runtimeAllocationCount, 1u);

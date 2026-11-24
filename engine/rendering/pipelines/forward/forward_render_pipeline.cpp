@@ -383,13 +383,14 @@ auto PipelineInstance::Create(PipelineCreateDesc desc)
         return failError(std::move(postChainConfig).TakeError());
     }
 
+    // Default geometry also loads prepass and clipped-shadow shaders after Create returns.
     auto geometry = GeometryPass::Create(
         rhiDevice, sceneVertPackage.Unwrap(), sceneFragPackage.Unwrap(),
         instance->materialBindings_->FrameLayout(),
         instance->materialBindings_->WireframeFrameLayout(),
         instance->materialBindings_->MaterialLayout(), instance->environment_->Layout(),
         instance->targetConfig_.sceneColorFormat, instance->targetConfig_.sceneDepthFormat,
-        sceneLayout.pushConstants, desc.shaderLibrary);
+        sceneLayout.pushConstants, *instance->localShaderLibrary_);
     if (geometry.IsErr()) {
         return failError(std::move(geometry).TakeError());
     }
@@ -464,17 +465,22 @@ void PipelineInstance::DestroyOwners() noexcept {
             for (auto& slot : entry.second)
                 if (auto retired = RetireLocalShadowPlaneSlot(slot); retired.IsErr())
                     Fatal("ForwardRenderPipeline", retired.GetError());
-        if (gtao_.IsPrepared()) {
+        if (temporal_.HasResources() || gtao_.IsPrepared()) {
             auto retired =
                 device_.rhiDevice
-                    ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "gtao_shutdown")
+                    ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                    "forward_screen_space_shutdown")
                     .AndThen([&](auto token) -> Result<void> {
-                        for (auto& [id, view] : views_)
+                        for (auto& [id, view] : views_) {
+                            DUCT_TRY(
+                                TemporalPass::Retire(*device_.gpuRuntime, view->temporal, token));
                             DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view->gtaoSlots, token));
+                        }
+                        DUCT_TRY(temporal_.Destroy(*device_.gpuRuntime, token));
                         return gtao_.Destroy(*device_.gpuRuntime, token);
                     });
             if (retired.IsErr())
-                Fatal("ForwardRenderPipeline", retired.GetError().Message());
+                Fatal("ForwardRenderPipeline", retired.GetError());
         }
         for (auto& [id, view] : views_) {
             if (view->lightSlots.empty())
@@ -774,7 +780,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                          device_.primaryPresentationTarget));
     // Capture batches replace their view IDs. Retire the completed batch before allocating
     // its replacement, not after both batches have consumed the descriptor budget.
-    DUCT_TRY(RetireUnusedViews());
+    DUCT_TRY(RetireUnusedViews(false));
     std::vector<PreparedViewLighting> preparedViews(frameSettings_->views.size());
     DUCT_TRY(UploadLightingPreviews(serial, preparedViews));
     DUCT_TRY(PlanFrameLocalShadows(preparedViews));
@@ -1403,14 +1409,34 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Clear,
                                             rhi::StoreOp::Store));
     }
+    const bool enableMotion = sceneViewNormal && renderWidth && renderHeight;
+    auto& gpu = *device_.gpuRuntime;
+    const auto& shaders = *localShaderLibrary_;
+    const auto& historyContext = frame.view.exposureContext;
+    DUCT_TRY(temporal_.PrepareMotion(gpu, shaders, view.temporal,
+                                     {.key = historyContext.key,
+                                      .extent = {renderWidth, renderHeight},
+                                      .unjitteredViewProjection = view.camera.viewProjectionMatrix,
+                                      .view = view.camera.viewMatrix,
+                                      .valid = enableMotion},
+                                     historyContext.cameraCut, view.draws));
+    DUCT_TRY(temporal_.AppendMotion(
+        gpu, shaders, builder, view.temporal, frameResource, sceneDepthResource, sceneDepthFormat,
+        materialBindings_->MaterialLayout(), view.lightmap.texture.IsValid(),
+        view.settings.outputId.value, view.lastSubmission));
     const auto& ao = frame.scene.environment.scene.ambientOcclusion;
     if (sceneViewNormal && ao.enabled && ao.intensity > 0.0F && renderWidth && renderHeight) {
+        if (view.temporal.frame.aoHistory)
+            view.temporal.pending.index = view.temporal.committed.index;
         DUCT_TRY_ASSIGN(const auto parameters, BuildGtaoParameters(view.camera.projectionMatrix,
                                                                    {renderWidth, renderHeight}, ao,
-                                                                   view.settings.outputId.value));
-        DUCT_TRY(gtao_.Ensure(*device_.gpuRuntime, *localShaderLibrary_));
+                                                                   view.settings.outputId.value,
+                                                                   view.temporal.pending.index));
+        DUCT_TRY(gtao_.Ensure(gpu, shaders));
         DUCT_TRY(gtao_.Append(builder, parameters, sceneDepthResource, sceneViewNormal->resource,
                               view.settings.outputId.value, view.gtaoFrame));
+        DUCT_TRY(temporal_.AppendAo(gpu, shaders, builder, view.temporal, view.gtaoFrame,
+                                    view.settings.outputId.value, view.lastSubmission));
         view.frameUniforms.environmentFlags[3] |= kHasScreenSpaceAO;
     } else if (!view.gtaoSlots.empty()) {
         auto token = view.lastSubmission;
@@ -1424,7 +1450,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto readGtao = [&]() -> Result<void> {
         if (!view.gtaoFrame.IsActive())
             return Result<void>::Ok();
-        return builder.Read(view.gtaoFrame.output, rhi::ResourceState::ShaderRead,
+        return builder.Read(view.temporal.frame.ao, rhi::ResourceState::ShaderRead,
                             frame_graph::FrameAccessStage::FragmentShader,
                             frame_graph::FrameQueueIntent::Graphics);
     };
@@ -2103,13 +2129,16 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
         return endFrame;
     }
     activeFrameSerial_.reset();
-    postChain_.EndFrame(
-        context.submitted,
+    const auto temporalToken =
         context.submitted
             ? rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()}
-            : rhi::GpuRetirementToken{});
+            : rhi::GpuRetirementToken{};
+    postChain_.EndFrame(context.submitted, temporalToken);
     for (auto& [id, view] : views_) {
         view->targets.EndFrame(context.submitted);
+        DUCT_TRY(TemporalPass::Finish(*device_.gpuRuntime, view->temporal,
+                                      context.submitted ? context.serial : render::FrameSerial{},
+                                      temporalToken));
         if (!context.submitted && view->activeLights && view->activeLights->allocatedFrame != 0 &&
             !device_.rhiDevice->IsDeviceLost()) {
             // This slot was allocated for an unsubmitted frame; it has no commands on the GPU.
@@ -2120,7 +2149,7 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
                     LightClusterProgram::Retire(*device_.gpuRuntime, *view->activeLights, token));
         }
     }
-    auto retire = RetireUnusedViews();
+    auto retire = RetireUnusedViews(context.submitted);
     ClearFramePublication();
     auto release = ReleaseQueuedTransientResources();
     if (retire.IsErr()) {
@@ -2270,7 +2299,7 @@ void PipelineInstance::InvalidateFrameInputs() noexcept {
     frameDiagnostics_.objectMask = {};
 }
 
-auto PipelineInstance::RetireUnusedViews() -> Result<void> {
+auto PipelineInstance::RetireUnusedViews(bool submitted) -> Result<void> {
     if (!frameSettings_) {
         return Result<void>::Ok();
     }
@@ -2279,6 +2308,11 @@ auto PipelineInstance::RetireUnusedViews() -> Result<void> {
         const bool active =
             std::any_of(frameSettings_->views.begin(), frameSettings_->views.end(),
                         [&](const auto& settings) { return settings.outputId.value == it->first; });
+        if (!active && !submitted && view.temporal.committed.valid) {
+            // An aborted view list cannot drop the last submitted temporal state.
+            ++it;
+            continue;
+        }
         const bool retireLights =
             !view.lightSlots.empty() && (!active || view.lightInput.prefix.empty());
         if (active && !view.targets.HasReplacedTextures() && !retireLights) {
@@ -2306,6 +2340,7 @@ auto PipelineInstance::RetireUnusedViews() -> Result<void> {
         }
         if (!active) {
             DUCT_TRY(view.targets.RetireResources(*token));
+            DUCT_TRY(TemporalPass::Retire(*device_.gpuRuntime, view.temporal, *token));
             DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view.gtaoSlots, *token));
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(environment_->RetireView(view.settings.outputId, *token));
@@ -2494,6 +2529,7 @@ auto PipelineInstance::RetireDetachedShadowPlanes() -> Result<void> {
 }
 
 auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
+                                                const frame_graph::CompilePlan& plan,
                                                 rhi::FrameResourceContext frameResource)
     -> Result<void> {
     DUCT_TRY(PrepareLocalShadowPlanes(frameResource));
@@ -2536,6 +2572,15 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
             DUCT_TRY_ASSIGN(gtaoTexture,
                             gtao_.BindFrame(*device_.gpuRuntime, physicalization, view->gtaoFrame,
                                             view->gtaoSlots[frameResource.frameSlot]));
+        }
+        if (view->temporal.frame.motion != frame_graph::kInvalidResourceHandle) {
+            DUCT_TRY_ASSIGN(
+                auto output,
+                temporal_.BindFrame(*device_.gpuRuntime, physicalization, plan, view->temporal,
+                                    view->targets.PublishedSceneDepth()->texture.resource,
+                                    view->gtaoFrame));
+            if (output.IsValid())
+                gtaoTexture = output;
         }
         view->geometryFrameBindGroup.Reset();
         view->auxiliaryFrameBindGroup.Reset();
@@ -2760,7 +2805,7 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
         queuedReleaseToken_ = rollbackToken;
     }
     auto physicalization = std::move(result).Unwrap().physicalization;
-    auto prepare = PreparePhysicalizedFrame(physicalization, frameResource);
+    auto prepare = PreparePhysicalizedFrame(physicalization, compilePlan, frameResource);
     if (prepare.IsErr()) {
         auto error = std::move(prepare).TakeError().WithContext(
             "ForwardRenderPipeline physicalized frame preparation failed");

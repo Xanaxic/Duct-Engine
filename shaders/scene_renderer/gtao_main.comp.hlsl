@@ -52,7 +52,12 @@ float2 GtaoNoise(uint2 pixel) {
     const uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     const uint bits = (word >> 22u) ^ word;
     const float2 jitter = float2(bits & 0xffffu, bits >> 16u) / 65536.0;
-    return frac(gradient + 0.75 * jitter);
+    const float2 spatial = frac(gradient + 0.75 * jitter);
+    if (parameters.projection.y == 0u)
+        return spatial;
+    const float t = float(parameters.projection.y & 63u);
+    const float2 phase = frac(t * float2(0.75487766624669276, 0.56984029099805327));
+    return frac(spatial + phase);
 }
 
 float3 ViewPosition(int2 pixel, float z) {

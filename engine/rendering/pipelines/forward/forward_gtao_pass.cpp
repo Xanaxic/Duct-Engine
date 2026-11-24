@@ -27,8 +27,8 @@ constexpr auto DivideUp(std::uint32_t value, std::uint32_t divisor) noexcept -> 
 } // namespace
 
 auto BuildGtaoParameters(const math::float4x4& projection, render::Extent2D extent,
-                         const scene::AmbientOcclusionSettings& ao, std::string_view outputId)
-    -> Result<GtaoParameters> {
+                         const scene::AmbientOcclusionSettings& ao, std::string_view outputId,
+                         std::uint32_t temporalFrameIndex) -> Result<GtaoParameters> {
     const auto invalid = [&](std::string_view why) {
         return Result<GtaoParameters>::Err(ErrorCode::InvalidData,
                                            "XeGTAO view '" + std::string(outputId) +
@@ -76,7 +76,7 @@ auto BuildGtaoParameters(const math::float4x4& projection, render::Extent2D exte
          .inverseProjectionXY = {static_cast<float>(inverseX), static_cast<float>(inverseY),
                                  perspective ? p[2][0] : -p[3][0],
                                  perspective ? p[2][1] : -p[3][1]},
-         .projection = {perspective ? 1U : 0U, 0U, 0U, 0U}});
+         .projection = {perspective ? 1U : 0U, temporalFrameIndex, 0U, 0U}});
 }
 
 auto GtaoPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& library) -> Result<void> {
@@ -151,7 +151,7 @@ auto GtaoPass::Append(frame_graph::Builder& graph, const GtaoParameters& constan
                                                              .debugName = "WorkingDepth"}));
     DUCT_TRY_ASSIGN(frame.term, createTerm("WorkingAOTerm"));
     DUCT_TRY_ASSIGN(frame.edges, createTerm("WorkingEdges"));
-    DUCT_TRY_ASSIGN(frame.output, createTerm("SceneGTAO"));
+    DUCT_TRY_ASSIGN(frame.output, createTerm("SpatialGTAO"));
     const auto dispatch = [&](std::uint32_t i, const char* name, const char* label, std::uint32_t x,
                               std::uint32_t y) {
         const auto program = programs_[i];

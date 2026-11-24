@@ -203,7 +203,8 @@ enum class UseKind : std::uint8_t {
 
 struct HistoryResourceDesc {
     bool initialized = false;
-    rhi::ResourceState initialState = rhi::ResourceState::Common;
+    // A resource without readable contents can still have a concrete state, e.g. D3D12 Common.
+    rhi::ResourceState initialState = rhi::ResourceState::Undefined;
     std::uint64_t lastProducedFrameSerial = 0;
     std::uint64_t lastProducedExtentSerial = 0;
 };

@@ -2022,6 +2022,34 @@ TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
               std::string::npos);
 }
 
+TEST(FrameGraph, HistoryFirstWriteUsesDeclaredStateWithoutAProducer) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    fg::Graph graph;
+    auto desc = MakeTextureDesc();
+    desc.usage = rhi::TextureUsage::Storage | rhi::TextureUsage::Sampled;
+    desc.importedOwnership = fg::ImportedResourceOwnership::ExternalOwner;
+    auto& builder = graph.GetBuilder();
+    const auto history = builder.ImportHistoryTexture(
+        "AO history", rhi::TextureHandle{21, 1}, desc,
+        {.initialized = false, .initialState = rhi::ResourceState::Common});
+    ASSERT_TRUE(builder
+                    .BeginPass("seed_history", fg::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(history, rhi::ResourceState::ShaderWrite,
+                           fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(graph.Compile().IsOk());
+    const auto plan = graph.GetCompilePlan();
+    ASSERT_TRUE(plan.IsOk());
+    const auto* resource = fg::FindResourceRecord(plan.Unwrap().get(), history);
+    ASSERT_NE(resource, nullptr);
+    EXPECT_FALSE(resource->historyInitialized);
+    EXPECT_EQ(resource->initialState, rhi::ResourceState::Common);
+}
+
 TEST(FrameGraph, UnusedOutputPassIsCulledButSideEffectAndPresentPassesRemainExecutable) {
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();

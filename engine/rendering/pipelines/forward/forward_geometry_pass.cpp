@@ -921,6 +921,9 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                               item.worldFromLocal,
                               mesh.GetAsset().submeshes[item.submeshIndex].bounds.aabb))
                     : 0,
+            .entity = item.sourceRuntimeEntity,
+            .doubleSided = material->doubleSided,
+            .reflected = IsReflectedTransform(item.worldFromLocal),
         });
         if (caster)
             return Result<void>::Ok();

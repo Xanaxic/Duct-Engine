@@ -140,10 +140,10 @@ struct BindGroupWrite {
                                  "StorageTexture: only the Compute stage is supported",
                                  ErrorSubsystem::Rendering);
     }
-    if (desc.type == BindingType::ReadOnlyStorageBuffer &&
+    if (desc.type == BindingType::ReadOnlyStorageBuffer && desc.stages != ShaderStageMask::Vertex &&
         desc.stages != ShaderStageMask::Fragment && desc.stages != ShaderStageMask::Compute) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "ReadOnlyStorageBuffer: expected Fragment or Compute visibility",
+                                 "ReadOnlyStorageBuffer: expected one shader stage",
                                  ErrorSubsystem::Rendering);
     }
     if (desc.count == 0) {

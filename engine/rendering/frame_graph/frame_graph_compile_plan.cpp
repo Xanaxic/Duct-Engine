@@ -1160,7 +1160,7 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             initialState = resource.desc.initialState;
         } else if (resource.kind == ResourceKind::ImportedBuffer) {
             initialState = resource.bufferDesc.initialState;
-        } else if (IsHistoryKind(resource.kind) && resource.historyDesc.initialized) {
+        } else if (IsHistoryKind(resource.kind)) {
             initialState = resource.historyDesc.initialState;
         }
 

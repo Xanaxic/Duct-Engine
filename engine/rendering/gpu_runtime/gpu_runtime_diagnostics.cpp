@@ -21,10 +21,10 @@ auto Runtime::CaptureLedgerSnapshot() const -> LedgerSnapshot {
     snapshot.committedRhiResourceMirrorCount = static_cast<std::uint32_t>(
         state_->buffers.size() + state_->textures.size() + state_->bindGroups.size());
     for (const auto& record : state_->buffers) {
-        snapshot.committedRhiMirrorBytes += record.desc.size;
+        snapshot.committedRhiMirrorBytes += record.bytes;
     }
     for (const auto& record : state_->textures) {
-        snapshot.committedRhiMirrorBytes += TextureDescEstimatedBytes(record.desc);
+        snapshot.committedRhiMirrorBytes += record.bytes;
     }
 
     for (const auto& record : state_->allocations) {
@@ -234,8 +234,8 @@ auto Runtime::CaptureLeakReport() const -> LeakReport {
         report.poolAllocations.push_back(LiveRecord{
             .owner = "GpuRuntime",
             .handleKind = "Buffer",
-            .debugName = DebugNameOrEmpty(record.desc.debugName),
-            .bytes = record.desc.size,
+            .debugName = record.debugName,
+            .bytes = record.bytes,
             .handleIndex = record.handle.index,
             .handleGeneration = record.handle.generation,
         });
@@ -244,8 +244,8 @@ auto Runtime::CaptureLeakReport() const -> LeakReport {
         report.poolAllocations.push_back(LiveRecord{
             .owner = "GpuRuntime",
             .handleKind = "Texture",
-            .debugName = DebugNameOrEmpty(record.desc.debugName),
-            .bytes = TextureDescEstimatedBytes(record.desc),
+            .debugName = record.debugName,
+            .bytes = record.bytes,
             .handleIndex = record.handle.index,
             .handleGeneration = record.handle.generation,
         });
