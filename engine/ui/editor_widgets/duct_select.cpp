@@ -6,6 +6,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_runtime/ui_icon_registry.h"
 #include "engine/ui/ui_theme/ui_theme.h"
@@ -139,11 +140,17 @@ auto DrawSelectTrigger(const dgui::Context& context, dgui::Canvas& canvas,
     const auto& interaction = desc.interaction;
     const bool highlighted =
         !desc.disabled && (interaction.hovered || interaction.active || desc.open);
-    const auto fill = highlighted ? style.surfaceHover : style.surface;
-    const auto stroke = interaction.focused || desc.open ? style.borderStrong : style.border;
     const float radius = context.Style().metrics.radiusSm;
-    DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, radius));
-    DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, stroke, radius, 1.0F));
+    if (desc.inset) {
+        DUCT_TRY(DrawFormFieldSurface(context, canvas, desc.rect, radius,
+                                      highlighted || interaction.focused,
+                                      ui_theme::ColorRole::SurfaceInset));
+    } else {
+        const auto fill = highlighted ? style.surfaceHover : style.surface;
+        const auto stroke = interaction.focused || desc.open ? style.borderStrong : style.border;
+        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, radius));
+        DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, stroke, radius, 1.0F));
+    }
 
     const float padding = context.Style().metrics.padSm;
     const float iconEdge =
@@ -189,7 +196,8 @@ auto Select(const dgui::Context& context, dgui::Canvas& canvas, const SelectDesc
                                 .fontRole = desc.fontRole,
                                 .interaction = trigger,
                                 .open = wasOpen,
-                                .disabled = desc.disabled}));
+                                .disabled = desc.disabled,
+                                .inset = desc.inset}));
     DUCT_TRY_ASSIGN(auto popup,
                     SelectPopup(context, canvas,
                                 {.id = {.value = popupId},

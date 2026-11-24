@@ -561,8 +561,8 @@ Preferences…（Ctrl+,）打开 General，Global Toolbar 的齿轮打开本进�
 - `Row(Navigation)`：PROJECT / EDITOR 下的分类使用圆角选中底，左侧 Accent 条上下各内缩 4 px。
   每页分类显示功能图标，选中图标用 Accent。仅 Settings 正文使用 `DrawFormGroupHeading` 的常规大小写标题；仅相邻组之间绘制单像素分隔线，滚动条预留 11 logical px。
 - `Select`、`NumberField`、`SegmentedControl`：跨页搜索只显示可见项，结果标注来源页。
-  AA、Exposure Mode 和 Mobility 共用等宽文字分段 recipe。
-- `Button(Dialog)`：左 Reset Page，右 Close，均 Secondary + Normal。复位槽紧邻值控件（有 Restart 时位于标签右侧），
+  AA、Exposure Mode 和 Mobility 共用等宽文字分段 recipe。仅 Settings 的下拉和分段采用 SurfaceInset，选项保持橙色描边。只读路径使用 TextOnReadout 黑字。
+- `Button(Dialog)`：左 Reset Page，右 Close，均 Secondary + Normal，采用中性浅浮雕；按下时反转明暗边，禁用时平面显示。复位槽紧邻值控件（有 Restart 时位于标签右侧），
   只对偏离默认的可复位值出现 Utility 图标。不在表单中铺说明文字；Restart 标签和失败短状态
   的原因通过 `DrawStandardTooltip` 获得。
 

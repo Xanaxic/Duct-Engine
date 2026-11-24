@@ -29,6 +29,7 @@ struct SelectDesc {
     dgui::Id selectedOption{};
     ui_theme::FontRole fontRole = ui_theme::FontRole::Ui;
     bool disabled = false;
+    bool inset = false;
 };
 
 struct SelectResult {
@@ -44,6 +45,7 @@ struct SelectTriggerDesc {
     dgui::InteractionResult interaction{};
     bool open = false;
     bool disabled = false;
+    bool inset = false;
 };
 
 enum class SelectPopupRegion {

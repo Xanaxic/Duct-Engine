@@ -140,6 +140,8 @@ auto MakeEditorGraphiteSource() -> SourceTokens {
     SourceColor(tokens, C::TextPrimary, 0xD0, 0xD0, 0xD0);
     SourceColor(tokens, C::TextSecondary, 0xA8, 0xA8, 0xA8);
     SourceColor(tokens, C::TextDisabled, 0x78, 0x78, 0x78);
+    SourceColor(tokens, C::SurfaceReadout, 0x91, 0x91, 0x91);
+    SourceColor(tokens, C::TextOnReadout, 0x00, 0x00, 0x00);
     SourceColor(tokens, C::TextOnAccent, 0xFF, 0xFF, 0xFF);
     SourceColor(tokens, C::Accent, 0xF5, 0x80, 0x20);
     SourceColor(tokens, C::AccentHovered, 0xFF, 0x9A, 0x3D);

@@ -7,8 +7,8 @@ namespace duct::editor_widgets {
 
 auto SegmentedControl(const dgui::Context& context, dgui::Canvas& canvas, dgui::Id id,
                       dgui::Rect rect, ui_theme::FontBinding font,
-                      std::span<const SegmentOption> options, bool disabled)
-    -> Result<SegmentedControlResult> {
+                      std::span<const SegmentOption> options, bool disabled,
+                      ui_theme::ColorRole surface) -> Result<SegmentedControlResult> {
     using Color = ui_theme::ColorRole;
     DUCT_TRY_ASSIGN(const auto scale, context.LayoutScale());
     const float inset = 2.0F * scale.Value();
@@ -17,11 +17,14 @@ auto SegmentedControl(const dgui::Context& context, dgui::Canvas& canvas, dgui::
         rect.max.y - rect.min.y <= 2.0F * inset)
         return Result<SegmentedControlResult>::Ok({});
     const float segmentWidth = width / static_cast<float>(options.size());
-    DUCT_TRY(DrawFormFieldSurface(context, canvas, rect, 4 * scale.Value(), false,
-                                  Color::SurfaceControl));
+    DUCT_TRY(DrawFormFieldSurface(context, canvas, rect, 4 * scale.Value(), false, surface));
     const float segmentRadius = 3 * scale.Value();
-    DUCT_TRY_ASSIGN(const auto selected, context.ResolveColor(Color::SurfaceSelected));
-    DUCT_TRY_ASSIGN(const auto hover, context.ResolveColor(Color::SurfaceRaisedHover));
+    DUCT_TRY_ASSIGN(const auto selected,
+                    context.ResolveColor(surface == Color::SurfaceInset ? Color::SurfaceInset
+                                                                        : Color::SurfaceSelected));
+    DUCT_TRY_ASSIGN(const auto hover, context.ResolveColor(surface == Color::SurfaceInset
+                                                               ? Color::SurfaceChrome
+                                                               : Color::SurfaceRaisedHover));
     DUCT_TRY_ASSIGN(const auto active, context.ResolveColor(Color::SurfaceActive));
     DUCT_TRY_ASSIGN(const auto accent, context.ResolveColor(Color::Accent));
     DUCT_TRY_ASSIGN(const auto text, context.ResolveColor(Color::TextPrimary));

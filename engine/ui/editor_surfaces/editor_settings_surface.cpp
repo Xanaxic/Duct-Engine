@@ -133,9 +133,9 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                                .label = choice->options[i].label,
                                .selected = i == choice->selected};
             DUCT_TRY_ASSIGN(const auto font, ctx.ResolveFont(Font::Small));
-            DUCT_TRY_ASSIGN(const auto picked,
-                            editor_widgets::SegmentedControl(ctx, canvas, {id}, value, font,
-                                                             segments, disabled));
+            DUCT_TRY_ASSIGN(const auto picked, editor_widgets::SegmentedControl(
+                                                   ctx, canvas, {id}, value, font, segments,
+                                                   disabled, Color::SurfaceInset));
             if (picked.pressed)
                 result.change = Edit{field.field, *picked.pressed};
         } else {
@@ -147,7 +147,8 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                                         .options = choice->options,
                                         .selectedOption = choice->options[choice->selected].id,
                                         .fontRole = Font::Small,
-                                        .disabled = disabled}));
+                                        .disabled = disabled,
+                                        .inset = true}));
             if (picked.committedOption) {
                 const auto option = std::ranges::find_if(choice->options, [&](const auto& item) {
                     return item.id.value == picked.committedOption->value;
@@ -202,8 +203,19 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
             } else if (!edit.active) {
                 result.view.nameDraft.reset();
             }
-        } else {
-            DUCT_TRY(TextLine(ctx, canvas, value, text.value, Font::Small, Color::TextSecondary));
+        } else if (!text.value.empty()) {
+            DUCT_TRY_ASSIGN(const auto font, ctx.ResolveFont(Font::Small));
+            DUCT_TRY_ASSIGN(const auto size, canvas.MeasureText(font, text.value));
+            DUCT_TRY_ASSIGN(const auto paper, ctx.ResolveColor(Color::SurfaceReadout));
+            const float pad = 5 * s;
+            const auto strip =
+                Box(value.min.x, value.min.y + 3 * s, std::min(value.Width(), size.x + 2 * pad),
+                    value.Height() - 6 * s);
+            DUCT_TRY(canvas.AddRectFilled(strip.min, strip.max, paper, 2 * s));
+            DUCT_TRY(
+                TextLine(ctx, canvas,
+                         Box(strip.min.x + pad, strip.min.y, strip.Width() - pad, strip.Height()),
+                         text.value, Font::Small, Color::TextOnReadout));
         }
     }
 
@@ -492,6 +504,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
                                 .iconRole = ui_theme::EditorIconRole::EditorUndo,
                                 .fontRole = Font::Small,
                                 .disabled = !model.canResetPage || result.selectedPage.has_value(),
+                                .raised = true,
                                 .scale = scale}));
     DUCT_TRY_ASSIGN(const auto close, editor_widgets::Button(ctx, canvas,
                                                              {.id = {"editor.settings.close"},
@@ -499,6 +512,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
                                                                           buttonY, 84 * s, 30 * s),
                                                               .label = "Close",
                                                               .fontRole = Font::Small,
+                                                              .raised = true,
                                                               .scale = scale}));
     if (reset.clicked)
         result.change = ResetPage{};

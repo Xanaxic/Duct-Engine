@@ -5,6 +5,7 @@
 #include "engine/ui/dgui/dgui_color.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
@@ -642,9 +643,33 @@ auto Button(const dgui::Context& context, dgui::Canvas& canvas, const ButtonDesc
     const auto interactionState =
         dgui::ResolveButtonInteractionState(hit, desc.disabled, desc.selected);
     const ChromeColors chrome = ResolveChrome(desc, hit, style);
-    DUCT_TRY(DrawChrome(canvas, desc, chrome));
+    const bool raised = desc.raised && !desc.disabled;
+    if (raised) {
+        const float px = desc.scale.Value();
+        const auto state = hit.active    ? RaisedSurfaceState::Pressed
+                           : hit.hovered ? RaisedSurfaceState::Hovered
+                                         : RaisedSurfaceState::Rest;
+        const auto face = hit.active    ? style.raised
+                          : hit.hovered ? style.borderStrong
+                                        : style.border;
+        const dgui::Rect inner{{desc.rect.min.x + px, desc.rect.min.y + px},
+                               {desc.rect.max.x - px, desc.rect.max.y - px}};
+        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.chrome,
+                                      Scale(desc, chrome.rounding)));
+        DUCT_TRY(DrawRaisedSurface(canvas, {.rect = inner,
+                                            .baseColor = face,
+                                            .rounding = Scale(desc, chrome.rounding) - px,
+                                            .state = state}));
+    } else {
+        DUCT_TRY(DrawChrome(canvas, desc, chrome));
+    }
     DUCT_TRY_ASSIGN(const auto labelSize, MeasureLabel(canvas, desc, style));
-    const auto placed = PlaceContent(desc, labelSize, style.font.sizePx);
+    auto placed = PlaceContent(desc, labelSize, style.font.sizePx);
+    if (raised && hit.active) {
+        placed.text.y += desc.scale.Value();
+        placed.icon.min.y += desc.scale.Value();
+        placed.icon.max.y += desc.scale.Value();
+    }
     if (HasIcon(desc)) {
         DUCT_TRY(canvas.AddIcon(desc.iconRole, placed.icon.min, placed.icon.max, chrome.icon));
     }

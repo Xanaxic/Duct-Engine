@@ -61,6 +61,7 @@ struct ButtonDesc {
     bool selected = false;
     bool disabled = false;
     bool persistentSurface = false;
+    bool raised = false;
     ui_runtime::LayoutScale scale;
 };
 
