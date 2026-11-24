@@ -2,10 +2,10 @@
 
 本文档是 Duct Engine 所有 UI 视觉与交互语言裁定的唯一裁决源。
 
-当前仅完成“下拉选择框”、Editor 命令菜单、Editor Global Toolbar 的临时 Settings 入口、Asset Browser
+当前仅完成“下拉选择框”、Editor 命令菜单、Editor Settings 模态、Asset Browser
 Filter 入口、动作角色/操作后果与既有视觉族的映射、Scrollbar 既有区域视觉族，以及 Project Manager
 operation feedback 模态关闭行为、项目 Row 与模板 Card 家族归属，Dock Target 的交互几何与状态归属，
-Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、Inspector 的 Mobility 文字分段选择，以及 Tooltip。
+Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、公共文字分段选择，以及 Tooltip。
 其余控件类别仍未裁定，禁止从这些条目推导其他控件的视觉、区域映射或交互契约。
 
 现有代码事实见[控件语义盘点报告](control-inventory.md)。
@@ -153,23 +153,23 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
    不复制领域计算或另造控件。验收沿正式 Scene 入口核对上栏与 Inspector 同步、一条 Undo，
    以及预览中切选或缩窄导致整组消失时能恢复原值。
 
-Environment 的曝光留在 Inspector：Exposure Mode 复用文字分段选择，Manual 显示
+Environment Inspector 顶部保留资产引用与 Active；下方以 Exposure、Ambient Occlusion、Bloom 的大写标题和水平细线分区，不加折叠箭头。
+Exposure 先显示 Mode（文字分段选择）与 Compensation；Manual 显示
 Manual EV，Auto 显示 EV 范围、亮度分位与适应速度；两档共用 Compensation，
 切换不清空隐藏值。Auto 用当前视口的场景亮度测光，网格等视口叠加不参与测光；
 开启探针可视化时暂停适应，关闭后恢复。
 
-Environment 的 **Ambient Occlusion** 留在 Inspector，以标准 Checkbox 控制。开启后显示
+**Ambient Occlusion** 的 Enabled 使用标准 Checkbox。开启后显示
 `Radius`（`0.05–1.00 m`，米制 NumberField）和 `Intensity`（`0.00–1.00`）；两者均以
 `0.05` 步进、显示两位小数。关闭只隐藏字段，不丢失作者值；非法值在组件内用只读文本提示。
 这组参数用于场景配置，不进入快调栏。
 
-Environment 的 **Bloom** 留在 Inspector，复用标准 Checkbox。开启后显示 NumberField：
+**Bloom** 的 Enabled 使用标准 Checkbox。开启后显示 NumberField：
 `Intensity`（0–4）、`Threshold`（0–16）、`Soft Knee`（0–1）、`Filter Radius`（0.25–2）。
 关闭保留作者值并隐藏子项；非法值使用组件内只读警告。Bloom 是场景级配置，不进入快调栏。
 
 **Anti-Aliasing**、**TAA Sharpness** 和 **Texture Mip Bias** 归项目 `engine.toml [rendering]`。
-Environment Inspector 和 Scene Context Bar 不提供这三个控件。P1 只接项目配置：
-TAA 开启才使用材质 Mip Bias，且锐度大于 0 才运行 CAS；Settings 窗口与入口留给 P2。
+只在 Settings 的 Project / Rendering 编辑。TAA 开启才使用材质 Mip Bias，且锐度大于 0 才运行 CAS。
 
 ## 标准 Checkbox
 
@@ -550,18 +550,21 @@ Bottom Strip Span Grip 保留 Main、LeftAndMain、MainAndRight、Full 四个固
 Left/Right 的 Prepared Proposal 必须按产品合同原子更新 coverage，不能把 Side 几何与 coverage 拆成
 两个先后提交。
 
-## Editor Global Toolbar 临时 Settings 入口
+## Editor Settings 模态
 
-Editor Global Toolbar 的 UI Scale 不是普通下拉选择框。当前 Settings 窗口尚未实现，因此使用
-Settings 齿轮图标作为临时入口：
+[已批准布局和控件映射](settings.md)。File 的 Project Settings… 打开 Rendering，Edit 的
+Preferences…（Ctrl+,）打开 General，Global Toolbar 的齿轮打开本进程最后访问页，首次打开 General。
+齿轮在模态打开时保持选中，不显示第二套缩放菜单。
 
-- toolbar 只显示 Settings 齿轮图标，不常驻显示 `UI Scale` 文本 trigger；
-- 点击齿轮打开临时 UI Scale popup，候选项固定为 100%、125%、150%；不提供 Auto 或其他比例；
-- Project Manager Settings 的 Display Scale 与该临时入口编辑同一个全局用户偏好，不得各自保存、
-  投影或解释第二份 scale 状态；Manager 与 Workspace 在同一进程切换时必须延续当前选择；
-- 该 popup 只是在 Settings 窗口缺席期间承载现有 UI Scale 设置的占位方案，不定义未来 Settings
-  窗口的视觉或信息架构；
-- Settings 窗口接入后，UI Scale 应迁入该窗口；不得把当前临时 popup 扩展为第二套 Settings 系统。
+- `StructuredModal`：732 × 398 logical px（按可用面积夹紧、按 UI Scale 缩放一次），头脚各
+  44 px、侧栏 156 px。Header 的 SearchField 复用紧凑搜索外观，使用 Utility 图标清空；点分类也清空。
+- `Row`：PROJECT / EDITOR 分区下的扁平分类。正文用大写短标题加水平细线；与 Environment
+  Inspector 共用 `DrawFormGroupHeading`，不再嵌套折叠。正文滚动条预留 11 logical px。
+- `Select`、`NumberField`、`SegmentedControl`：跨页搜索只显示可见项，结果标注来源页。
+  AA、Exposure Mode 和 Mobility 共用等宽文字分段 recipe。
+- `Button(Dialog)`：左 Reset Page，右 Close，均 Secondary + Normal。行尾保留固定槽，
+  只对偏离默认的可复位值出现 Utility 图标。不在表单中铺说明文字；Restart 标签和失败短状态
+  的原因通过 `DrawStandardTooltip` 获得。
 
 ## Asset Browser 操作与状态
 
@@ -1156,7 +1159,7 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
   列间在 label 列末端使用现有 CompactDivider 四带凹槽线，跟随列宽变化。
 - 单值 float/int 和颜色色条的宽度等于向量单格宽度，左侧与 X 格对齐；Checkbox 从 X 格起点放置。
   文字输入、Select、资产引用组仍占满值列，不缩成单格。
-- 网格实体在 Transform 段末用 `Mobility` 文字分段选择：`Static` 在左、`Movable` 在右，两档在同一行内常显，点击直切，
+- `editor_widgets::SegmentedControl` 用于网格实体 Transform 段末的 `Mobility` 文字分段选择：`Static` 在左、`Movable` 在右，两档在同一行内常显，点击直切，
   不打开浮层。两个等宽段共用一个 InsetSurface；选中段为 SurfaceSelected、Accent 细描边和正文主色，
   未选中段用次要文字，悬停与按压分别使用 SurfaceRaisedHover 和 SurfaceActive。只读仍显示当前档，不提交编辑。
   默认与属性值列对齐；窄到标题和选项不能同时显示时，优先保留两档。提示挂在各档，标签不重复提示：

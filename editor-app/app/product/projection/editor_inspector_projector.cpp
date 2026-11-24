@@ -382,8 +382,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 .typeLabel = std::string(PropertyTypeLabel(property.type)),
                 .editing = input.editingProperty == UiKey{nextKey - 1},
             };
-            if (environment && property.name == "aoEnabled") {
-                stored.label = "Ambient Occlusion";
+            if (environment && property.name == "isActive") {
+                stored.label = "Active";
+            } else if (environment && property.name == "aoEnabled") {
+                stored.label = "Enabled";
             } else if (environment &&
                        (property.name == "aoRadius" || property.name == "aoIntensity")) {
                 const bool radius = property.name == "aoRadius";
@@ -397,7 +399,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                     stored.hint = "m";
                 }
             } else if (environment && property.name == "bloomEnabled") {
-                stored.label = "Bloom";
+                stored.label = "Enabled";
             } else if (environment && property.name.starts_with("bloom")) {
                 stored.step = 0.05F;
                 stored.precision = 2;
@@ -625,8 +627,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.access = inspector::PropertyAccess::ReadOnly;
                 break;
             }
-            if (environment && property.name == "exposureMode")
+            if (environment && property.name == "exposureMode") {
+                stored.label = "Mode";
                 stored.enumPresentation = inspector::EnumPresentation::Segments;
+            }
             if (componentType->typeHash == scene::MeshRenderer::StaticTypeHash() &&
                 property.name == "mobility") {
                 stored.enumPresentation = inspector::EnumPresentation::Segments;
@@ -645,6 +649,15 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             }
         }
         if (environment) {
+            const auto propertyName = [](const PropertyStorage& row) {
+                return row.address.propertyName;
+            };
+            const auto manual = std::ranges::find(section.properties, "manualEV", propertyName);
+            const auto compensation =
+                std::ranges::find(section.properties, "compensationEV", propertyName);
+            // Reflection order defines keys, not the presentation order.
+            if (manual != section.properties.end() && compensation != section.properties.end())
+                std::rotate(manual, compensation, compensation + 1);
             const std::array messages{
                 scene::ExposureIssueMessage(scene::ValidateExposureFields(environment->Exposure())),
                 scene::AmbientOcclusionIssueMessage(
@@ -879,7 +892,20 @@ void InspectorProjection::RebuildViews() {
     for (SectionStorage& section : sections_) {
         section.rowViews.clear();
         section.rowViews.reserve(section.properties.size());
+        float groupHeight = 0;
         for (PropertyStorage& property : section.properties) {
+            if (property.address.componentTypeHash ==
+                scene::EnvironmentComponent::StaticTypeHash()) {
+                const auto name = property.address.propertyName;
+                const auto group = name == "exposureMode"   ? "Exposure"
+                                   : name == "aoEnabled"    ? "Ambient Occlusion"
+                                   : name == "bloomEnabled" ? "Bloom"
+                                                            : "";
+                if (*group != '\0') {
+                    section.rowViews.emplace_back(inspector::GroupHeadingRowModel{group});
+                    groupHeight += inspector::kGroupHeadingHeight;
+                }
+            }
             property.enumOptionViews.clear();
             property.enumOptionViews.reserve(property.enumOptions.size());
             for (const EnumOptionStorage& option : property.enumOptions) {
@@ -1018,7 +1044,7 @@ void InspectorProjection::RebuildViews() {
                 quickProperties_.push_back({.row = readout});
             }
         }
-        float bodySurfaceHeight = 0;
+        float bodySurfaceHeight = groupHeight;
         for (const auto& property : section.properties)
             if (!property.fullWidth)
                 bodySurfaceHeight += property.advance;

@@ -1,4 +1,5 @@
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
+#include "editor-app/app/product/editor_product_settings.h"
 #include "engine/ui/editor_framework/editor_builtin_actions.h"
 
 #include <algorithm>
@@ -16,6 +17,8 @@ auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler {
     if (action == kReleaseGameInputAction || action == kStartPlaySessionAction ||
         action == kStartSimulateSessionAction)
         return ActionHandler::PlayInput;
+    if (action == kOpenPreferencesAction)
+        return ActionHandler::Preferences;
     if (action == editor_framework::kImportAssetAction)
         return ActionHandler::AssetBrowser;
     if (action == editor_framework::kCancelInteractionAction)

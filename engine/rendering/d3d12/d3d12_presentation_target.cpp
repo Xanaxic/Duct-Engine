@@ -49,8 +49,9 @@ auto ResolvePresentationMode(PresentMode preferred) -> Result<PresentMode> {
         return Result<PresentMode>::Ok(PresentMode::Immediate);
     case PresentMode::Fifo:
     case PresentMode::Mailbox:
-        // DXGI flip-model presentation has no mailbox contract in the current backend. FIFO is
-        // the explicit supported fallback; the resolved target mode remains publicly queryable.
+    case PresentMode::Adaptive:
+        // The current DXGI backend provides neither mailbox nor adaptive presentation.
+        // Report the actual FIFO mode, not the requested preference.
         return Result<PresentMode>::Ok(PresentMode::Fifo);
     }
     return Result<PresentMode>::Err(

@@ -42,7 +42,7 @@
 | Import Asset… | Ctrl+Shift+I | ✓ | `ImportAsset` 菜单 slot；`duct.action.file.import_asset` 经 ProductSurface / AssetBrowserSession 进入当前 Content 目录的导入 intent，与工具栏共用 Apply 路径 |
 | Export Selection… | | ○ | |
 | — | | | |
-| Project Settings… | | ○ | |
+| Project Settings… | | ✓ | 打开统一 Settings 的 Project / Rendering |
 | Close Project | | ○ | 回 Project Manager |
 | Exit | Alt+F4 | ○ | |
 
@@ -70,7 +70,7 @@
 | Find… | Ctrl+F | ○ | 聚焦 Hierarchy 搜索 |
 | Command Palette… | Ctrl+Shift+P | ○ | |
 | — | | | |
-| Preferences… | Ctrl+, | ○ | `EditorSettingsSession` 已持有偏好，缺界面 |
+| Preferences… | Ctrl+, | ✓ | 打开统一 Settings 的 Editor / General |
 | Keyboard Shortcuts… | | ○ | |
 
 副本命名只改根，子级名称不变，无名根保持无名。根原名在场景现有名称及本批已分配名称中

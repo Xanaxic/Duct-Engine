@@ -23,7 +23,7 @@ constexpr Description kFileItems[]{
     {.label = "Import Asset…", .slot = CommandMenuSlot::ImportAsset},
     {"Export Selection…", "duct.command.file.export_selection", true},
     kSeparator,
-    {"Project Settings…", "duct.command.file.project_settings", true},
+    {.label = "Project Settings…", .slot = CommandMenuSlot::ProjectSettings},
     {"Close Project", "duct.command.file.close_project", true},
     {"Exit", "duct.command.file.exit", true},
 };
@@ -68,7 +68,7 @@ constexpr Description kEditItems[]{
     {"Find…", "duct.command.edit.find", true},
     {"Command Palette…", "duct.command.edit.command_palette", true},
     kSeparator,
-    {"Preferences…", "duct.command.edit.preferences", true},
+    {.label = "Preferences…", .slot = CommandMenuSlot::Preferences},
     {"Keyboard Shortcuts…", "duct.command.edit.keyboard_shortcuts", true},
 };
 constexpr Description kMeshes[]{
@@ -382,8 +382,11 @@ auto AppendMenuEntries(std::span<const Description> source,
         }
         if (slot != CommandMenuSlot::None) {
             // The product surface fills availability and children for its slots.
-            item.disabled = true;
-            if (slot == CommandMenuSlot::ImportAsset) {
+            item.disabled =
+                slot != CommandMenuSlot::ProjectSettings && slot != CommandMenuSlot::Preferences;
+            if (slot == CommandMenuSlot::Preferences) {
+                DUCT_TRY(SetMenuShortcut(item, tree, bindings, kOpenPreferencesAction));
+            } else if (slot == CommandMenuSlot::ImportAsset) {
                 item.disabledReason = "Open a Content folder in the Asset Browser";
                 DUCT_TRY(
                     SetMenuShortcut(item, tree, bindings, editor_framework::kImportAssetAction));

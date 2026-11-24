@@ -142,6 +142,8 @@ namespace {
         return rhi::PresentMode::Immediate;
     if (value == "on")
         return rhi::PresentMode::Fifo;
+    if (value == "adaptive")
+        return rhi::PresentMode::Adaptive;
     return rhi::PresentMode::Mailbox;
 }
 
@@ -325,7 +327,7 @@ auto CreateRenderPath(std::string_view mode, RenderPathCreateContext context)
     -> Result<RenderPathRuntimeContract> {
     if (mode == "scene") {
         return SceneRenderPathAdapter::Create(context.engine, std::string(context.shaderDirectory),
-                                              context.temporalAntiAliasing)
+                                              context.rendering.TemporalAntiAliasing())
             .AndThen([&](auto renderPath) {
                 return RenderPathRuntimeContract::CreateManagedPhysicalized(std::move(renderPath));
             });
@@ -718,13 +720,12 @@ auto Application::Create(const ApplicationDesc& desc) -> Result<Application> {
             renderPathStartupGates.emplace(std::move(writer).Unwrap());
         }
 
-        auto pathResult =
-            ResolveRenderPath(desc.renderPathFactory, config.rendering.mode,
-                              RenderPathCreateContext{
-                                  .engine = context,
-                                  .shaderDirectory = shaderDir,
-                                  .startupGates = std::move(renderPathStartupGates),
-                                  .temporalAntiAliasing = config.rendering.TemporalAntiAliasing()});
+        auto pathResult = ResolveRenderPath(
+            desc.renderPathFactory, config.rendering.mode,
+            RenderPathCreateContext{.engine = context,
+                                    .shaderDirectory = shaderDir,
+                                    .startupGates = std::move(renderPathStartupGates),
+                                    .rendering = config.rendering});
         if (pathResult.IsErr()) {
             DUCT_LOG_ERROR(kLogCategory, "Render path creation failed: %s",
                            std::string(pathResult.GetError().Message()).c_str());

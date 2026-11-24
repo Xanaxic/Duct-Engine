@@ -1,4 +1,6 @@
 #include "editor_domain_session.h"
+
+#include "editor-app/app/product/editor_product_settings.h"
 #include "editor_lighting_bake.h"
 #include "editor_lightmap_bake.h"
 #include "editor_project_assets.h"
@@ -376,6 +378,14 @@ auto DomainSession::Initialize(app::EngineContext& engine, app::StartupGateWrite
                                      .context = editor_framework::InputContext::Global,
                                      .chord = {.key = platform::KeyCode::G,
                                                .modifiers = editor_framework::ModifierFlag::Alt}}));
+    DUCT_TRY_ASSIGN([[maybe_unused]] const auto preferencesAction,
+                    next->actionRegistry.Register(
+                        {.stableName = kOpenPreferencesAction, .displayName = "Preferences"}));
+    DUCT_TRY(next->bindingRegistry->Bind(
+        {.actionName = kOpenPreferencesAction,
+         .context = editor_framework::InputContext::Global,
+         .chord = {.key = platform::KeyCode::Comma,
+                   .modifiers = editor_framework::ModifierFlag::Ctrl}}));
     next->inputSystem.emplace(next->actionRegistry, *next->bindingRegistry);
     DUCT_TRY_ASSIGN(next->navIds, editor_framework::ResolveViewportNavIds(next->actionRegistry));
     DUCT_TRY(RegisterDefaultTools(next->toolManager));

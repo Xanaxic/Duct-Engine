@@ -1,5 +1,10 @@
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 
+#include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_context.h"
+
+#include <cctype>
+
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
@@ -72,6 +77,25 @@ auto DrawCompactDivider(dgui::Canvas& canvas, const CompactDividerDesc& desc) ->
             return drawn;
         }
     }
+    return Result<void>::Ok();
+}
+
+auto DrawFormGroupHeading(const dgui::Context& context, dgui::Canvas& canvas, dgui::Rect rect,
+                          std::string_view label) -> Result<void> {
+    DUCT_TRY_ASSIGN(const auto scale, context.LayoutScale());
+    DUCT_TRY_ASSIGN(const auto font, context.ResolveFont(ui_theme::FontRole::Annotation));
+    DUCT_TRY_ASSIGN(const auto text, context.ResolveColor(ui_theme::ColorRole::TextSecondary));
+    DUCT_TRY_ASSIGN(const auto line, context.ResolveColor(ui_theme::ColorRole::Divider));
+    std::string upper(label);
+    for (auto& c : upper)
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    DUCT_TRY_ASSIGN(const auto size, canvas.MeasureText(font, upper));
+    const float y = (rect.min.y + rect.max.y) * 0.5F;
+    DUCT_TRY(canvas.AddText(font, {rect.min.x, y - size.y * 0.5F}, text, upper));
+    const float start = rect.min.x + size.x + 8.0F * scale.Value();
+    if (rect.max.x - start >= 1.0F)
+        DUCT_TRY(DrawCompactDivider(
+            canvas, {.position = y, .start = start, .end = rect.max.x, .baseColor = line}));
     return Result<void>::Ok();
 }
 

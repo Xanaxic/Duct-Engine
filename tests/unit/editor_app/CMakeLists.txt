@@ -186,6 +186,7 @@ endif()
 duct_add_gtest(duct_test_editor_product_projection
     SOURCES
         test_editor_product_projection.cpp
+        test_editor_product_settings.cpp
         test_editor_product_floating_tool_windows.cpp
         test_editor_workspace_intent_accumulator.cpp
     LIBS

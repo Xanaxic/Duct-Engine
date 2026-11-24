@@ -7,6 +7,7 @@
 #include "engine/ui/dgui/dgui_frame.h"
 #include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/dgui/dgui_layout.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_compact_divider.h"
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_toolbar.h"
@@ -103,20 +104,6 @@ constexpr float kCommandButtonRounding = 1.5F;
                  .baseColor = baseColor});
 }
 
-[[nodiscard]] auto DrawCommandButtonSurface(dgui::Canvas& canvas, const Rect& button, bool hovered,
-                                            bool pressed, const GlobalToolbarStyle& style,
-                                            float uiScale) -> Result<void> {
-    if (pressed) {
-        return canvas.AddRectFilled(ToMin(button), ToMax(button), style.inset,
-                                    kCommandButtonRounding * uiScale);
-    }
-    if (hovered) {
-        return canvas.AddRectFilled(ToMin(button), ToMax(button), style.raisedHover,
-                                    kCommandButtonRounding * uiScale);
-    }
-    return Result<void>::Ok();
-}
-
 [[nodiscard]] auto ValidateDesc(const GlobalToolbarDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.uiScale.Value()) ||
         desc.uiScale.Value() <= 0.0F || !desc.fonts.label.handle.IsValid() ||
@@ -125,8 +112,6 @@ constexpr float kCommandButtonRounding = 1.5F;
         desc.fonts.body.sizePx <= 0.0F ||
         static_cast<std::uint8_t>(desc.model.activePage) >
             static_cast<std::uint8_t>(WorkspacePage::Profiler) ||
-        static_cast<std::uint8_t>(desc.model.uiScale) >
-            static_cast<std::uint8_t>(ui_runtime::UserScale::Percent150) ||
         (desc.model.runningMode && *desc.model.runningMode != global_toolbar::PlayMode::Play &&
          *desc.model.runningMode != global_toolbar::PlayMode::Simulate) ||
         !std::isfinite(desc.shellAnchors.primaryDividerX) ||
@@ -422,122 +407,25 @@ auto DrawGlobalToolbar(dgui::Frame& frame, dgui::Canvas& canvas, const GlobalToo
         groupX += buttonSize + scaled(4.0F);
     }
 
-    auto settingsInteraction = canvas.HitTarget({.id = {.value = "editor.global_toolbar.settings"},
-                                                 .rect = ToDguiRect(settingsButton),
-                                                 .disabled = !desc.interactionEnabled});
-    if (settingsInteraction.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(settingsInteraction).TakeError());
-    }
-    const bool settingsHovered = settingsInteraction.Unwrap().hovered;
-    const bool settingsPressed = settingsInteraction.Unwrap().active;
-    const float settingsPressedOffset = settingsPressed ? scaled(1.0F) : 0.0F;
-    auto settingsSurface = DrawCommandButtonSurface(canvas, settingsButton, settingsHovered,
-                                                    settingsPressed, desc.style, scale);
-    if (settingsSurface.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(settingsSurface).TakeError());
-    }
-    if (settingsInteraction.Unwrap().pressed) {
-        DUCT_TRY(dgui::OpenPopup(context, "editor-global-toolbar-scale-popup"));
-    }
-    DUCT_TRY(DrawToolbarTooltip(frame, desc, settingsButton, {"editor.global_toolbar.settings"},
-                                settingsInteraction.Unwrap(), "UI Scale"));
-    auto settingsIcon = DrawAtlasIcon(canvas, context, ui_theme::EditorIconRole::EditorSettings,
-                                      {settingsButton.x + scaled(4.0F),
-                                       settingsButton.y + scaled(4.0F) + settingsPressedOffset,
-                                       scaled(20.0F), scaled(20.0F)},
-                                      settingsHovered ? desc.style.text : desc.style.secondary);
-    if (settingsIcon.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(settingsIcon).TakeError());
-    }
-    constexpr std::array<std::string_view, 3> kScaleLabels{"UI Scale  100%", "UI Scale  125%",
-                                                           "UI Scale  150%"};
-    constexpr float kScalePopupWidth = 196.0F;
-    constexpr float kScalePopupPadding = 5.0F;
-    constexpr float kScaleRowPitch = 28.0F;
-    constexpr float kScaleRowHeight = 27.0F;
-    constexpr float kScalePopupHeight =
-        kScalePopupPadding * 2.0F + kScaleRowPitch * static_cast<float>(kScaleLabels.size());
-    auto scalePopupPosition = dgui::SetNextWindowPosition(
-        context, {settingsButton.x + settingsButton.width - scaled(kScalePopupWidth),
-                  settingsButton.y + settingsButton.height + scaled(4.0F)});
-    if (scalePopupPosition.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(scalePopupPosition).TakeError());
-    }
-    auto scalePopupSize =
-        dgui::SetNextWindowSize(context, {scaled(kScalePopupWidth), scaled(kScalePopupHeight)});
-    if (scalePopupSize.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(scalePopupSize).TakeError());
-    }
-    auto scalePopupStyle = dgui::StyleScope::Begin(
-        context, {.preset = dgui::StylePreset::Popup,
-                  .padding = {scaled(kScalePopupPadding), scaled(kScalePopupPadding)},
-                  .firstColor = desc.style.inset,
-                  .secondColor = desc.style.border,
-                  .popupRounding = scaled(2.0F)});
-    if (scalePopupStyle.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(scalePopupStyle).TakeError());
-    }
-    auto activeScalePopupStyle = std::move(scalePopupStyle).Unwrap();
-    auto scalePopup = dgui::PopupScope::Begin(
-        context, {.stableId = "editor-global-toolbar-scale-popup", .noMove = true});
-    if (scalePopup.IsErr()) {
-        return Result<GlobalToolbarResult>::Err(std::move(scalePopup).TakeError());
-    }
-    auto activeScalePopup = std::move(scalePopup).Unwrap();
-    if (activeScalePopup.IsVisible()) {
-        DUCT_TRY_ASSIGN(auto popupCanvas, dgui::Canvas::Create(frame));
-        const auto popupOrigin = popupCanvas.CursorScreenPosition();
-        constexpr std::array<std::string_view, 3> kScaleRowIds{"editor.global_toolbar.scale.100",
-                                                               "editor.global_toolbar.scale.125",
-                                                               "editor.global_toolbar.scale.150"};
-        for (std::size_t index = 0; index < kScaleLabels.size(); ++index) {
-            const Rect row{popupOrigin.x,
-                           popupOrigin.y + static_cast<float>(index) * scaled(kScaleRowPitch),
-                           scaled(184.0F), scaled(kScaleRowHeight)};
-            const auto candidate = static_cast<ui_runtime::UserScale>(index);
-            const bool selected = model.uiScale == candidate;
-            auto interaction = popupCanvas.HitTarget({.id = {.value = kScaleRowIds[index]},
-                                                      .rect = ToDguiRect(row),
-                                                      .disabled = !desc.interactionEnabled});
-            if (interaction.IsErr()) {
-                return Result<GlobalToolbarResult>::Err(std::move(interaction).TakeError());
-            }
-            const bool hovered = interaction.Unwrap().hovered;
-            if (selected) {
-                auto fill = popupCanvas.AddRectFilled(ToMin(row), ToMax(row),
-                                                      desc.style.surfaceSelected, scaled(1.5F));
-                if (fill.IsErr()) {
-                    return Result<GlobalToolbarResult>::Err(std::move(fill).TakeError());
-                }
-                auto accent = popupCanvas.AddRectFilled(ToMin(row),
-                                                        {row.x + scaled(2.0F), row.y + row.height},
-                                                        desc.style.accent, scaled(2.0F));
-                if (accent.IsErr()) {
-                    return Result<GlobalToolbarResult>::Err(std::move(accent).TakeError());
-                }
-            } else if (hovered) {
-                auto fill = popupCanvas.AddRectFilled(ToMin(row), ToMax(row),
-                                                      desc.style.raisedHover, scaled(1.5F));
-                if (fill.IsErr()) {
-                    return Result<GlobalToolbarResult>::Err(std::move(fill).TakeError());
-                }
-            }
-            if (interaction.Unwrap().pressed) {
-                model.uiScale = candidate;
-                result.intents.emplace_back(SelectUiScaleIntent{candidate});
-                DUCT_TRY(dgui::CloseCurrentPopup(context));
-            }
-            auto label = DrawLabel(popupCanvas, desc.fonts.body, row, kScaleLabels[index],
-                                   selected ? desc.style.accent
-                                            : (hovered ? desc.style.text : desc.style.secondary),
-                                   scale, 12.0F);
-            if (label.IsErr()) {
-                return Result<GlobalToolbarResult>::Err(std::move(label).TakeError());
-            }
-        }
-        DUCT_TRY(activeScalePopup.End());
-    }
-    DUCT_TRY(activeScalePopupStyle.End());
+    constexpr dgui::Id settingsId{"editor.global_toolbar.settings"};
+    DUCT_TRY_ASSIGN(
+        const auto settings,
+        editor_widgets::Button(context, canvas,
+                               {.id = settingsId,
+                                .rect = ToDguiRect(settingsButton),
+                                .kind = editor_widgets::ButtonKind::AssetToolbar,
+                                .semantics = {.role = editor_widgets::ActionRole::Utility},
+                                .presentation = editor_widgets::ButtonPresentation::Icon,
+                                .assetTreatment = editor_widgets::ButtonAssetTreatment::Toggle,
+                                .iconRole = ui_theme::EditorIconRole::EditorSettings,
+                                .marker = desc.style.accent,
+                                .selected = desc.model.settingsOpen,
+                                .disabled = !desc.interactionEnabled,
+                                .scale = desc.uiScale}));
+    if (settings.clicked)
+        result.intents.emplace_back(OpenSettingsIntent{});
+    DUCT_TRY(DrawToolbarTooltip(frame, desc, settingsButton, settingsId, settings.interaction,
+                                "Settings"));
     return Result<GlobalToolbarResult>::Ok(std::move(result));
 }
 

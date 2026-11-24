@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor-app/app/product/editor_product_settings.h"
+
 #include "editor-app/app/workbench/document/editor_dirty_document_state.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_camera.h"
 #include "editor-app/app/workbench/viewport/editor_viewport_state.h"
@@ -71,6 +73,7 @@ struct WorkbenchDesc {
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
     SettingsSession* settings = nullptr;
+    ProjectRenderingSettings projectRendering{};
     std::shared_ptr<const app::StartupTransaction> startupTransaction{};
 };
 

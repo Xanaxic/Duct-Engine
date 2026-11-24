@@ -173,6 +173,8 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
                                              ErrorSubsystem::Editor);
                 availability = &*model.placeLocalLight;
                 break;
+            case CommandMenuSlot::ProjectSettings:
+            case CommandMenuSlot::Preferences:
             case CommandMenuSlot::Profiler:
             case CommandMenuSlot::StatsOverlay:
                 item.disabled = !interactionEnabled;

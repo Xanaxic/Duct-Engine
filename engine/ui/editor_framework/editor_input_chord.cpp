@@ -76,6 +76,8 @@ namespace {
         return "Delete";
     case platform::KeyCode::Home:
         return "Home";
+    case platform::KeyCode::Comma:
+        return ",";
     case platform::KeyCode::Slash:
         return "/";
     case platform::KeyCode::LShift:
@@ -157,6 +159,8 @@ namespace {
         return platform::KeyCode::Delete;
     if (lower == "home")
         return platform::KeyCode::Home;
+    if (lower == ",")
+        return platform::KeyCode::Comma;
     if (lower == "/")
         return platform::KeyCode::Slash;
     if (lower == "lshift")

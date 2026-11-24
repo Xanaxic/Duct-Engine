@@ -32,6 +32,7 @@ add_library(duct_editor_widgets STATIC
     duct_workspace_tab_strip.h
     duct_workspace_tab_strip.cpp
     duct_compact_divider.h
+    duct_segmented_control.cpp
     duct_compact_divider.cpp
     duct_splitter_feedback.h
     duct_splitter_feedback.cpp

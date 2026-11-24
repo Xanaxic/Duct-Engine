@@ -11,11 +11,11 @@
 
 namespace duct::editor::test {
 
-TEST(EditorGlobalToolbarContract, DefaultsToTheScenePlayAndHundredPercentScaleModel) {
+TEST(EditorGlobalToolbarContract, DefaultsToSceneAndClosedSettings) {
     const GlobalToolbarModel model{};
 
     EXPECT_EQ(model.activePage, WorkspacePage::Scene);
-    EXPECT_EQ(model.uiScale, ui_runtime::UserScale::Percent100);
+    EXPECT_FALSE(model.settingsOpen);
     EXPECT_FALSE(model.runningMode);
     EXPECT_FALSE(model.startSessionAvailable);
     EXPECT_FALSE(model.stopSessionAvailable);
@@ -68,7 +68,7 @@ TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
                 SelectWorkspacePageIntent{WorkspacePage::Materials},
                 GlobalCommandIntent{GlobalCommand::Play},
                 GlobalCommandIntent{GlobalCommand::Simulate},
-                SelectUiScaleIntent{ui_runtime::UserScale::Percent125},
+                OpenSettingsIntent{},
             },
     };
 
@@ -79,7 +79,7 @@ TEST(EditorGlobalToolbarContract, StoresEveryTypedIntentWithoutPreviewTypes) {
     EXPECT_EQ(std::get<GlobalCommandIntent>(result.intents[2]).command, GlobalCommand::Play);
     ASSERT_TRUE(std::holds_alternative<GlobalCommandIntent>(result.intents[3]));
     EXPECT_EQ(std::get<GlobalCommandIntent>(result.intents[3]).command, GlobalCommand::Simulate);
-    EXPECT_TRUE(std::holds_alternative<SelectUiScaleIntent>(result.intents[4]));
+    EXPECT_TRUE(std::holds_alternative<OpenSettingsIntent>(result.intents[4]));
 }
 
 TEST(EditorGlobalToolbarContract, SessionTogglesFollowWorkspaceTabsAtBothScales) {
@@ -123,6 +123,40 @@ TEST(EditorGlobalToolbarContract, SessionTogglesFollowWorkspaceTabsAtBothScales)
         EXPECT_FLOAT_EQ(rects[2].Width(), 28 * scale.Value());
         EXPECT_FLOAT_EQ(rects[2].min.x - rects[1].max.x, 4 * scale.Value());
         EXPECT_FLOAT_EQ(rects[1].min.x - rects[0].max.x, 25 * scale.Value());
+    }
+}
+
+TEST(EditorGlobalToolbarContract, GearShowsSelectionOnlyWhileSettingsIsOpen) {
+    dgui::test::ImGuiContextGuard native{1500, 300};
+    tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    for (const bool open : {false, true, false}) {
+        dgui::test::ImGuiWindowScope window{"settings gear", 1500, 300,
+                                            ImGuiWindowFlags_NoTitleBar};
+        auto frame = dgui::test::BeginFrame(runtime, fixture.ui).Unwrap();
+        ASSERT_TRUE(frame.ObserveSemanticTarget("editor.global_toolbar.settings").IsOk());
+        auto canvas = dgui::Canvas::Create(frame).Unwrap();
+        const auto font = frame.Context().ResolveFont(ui_theme::FontRole::Body).Unwrap();
+        const auto accent = frame.Context().ResolveColor(ui_theme::ColorRole::Accent).Unwrap();
+        auto result = DrawGlobalToolbar(frame, canvas,
+                                        {.rect = {{0, 0}, {1500, 36}},
+                                         .model = {.settingsOpen = open},
+                                         .fonts = {.label = font, .body = font},
+                                         .style = {.accent = accent},
+                                         .uiScale = duct::test::MakeLayoutScale(),
+                                         .interactionEnabled = !open});
+        ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+        EXPECT_TRUE(result.Unwrap().intents.empty());
+        const auto target = frame.ObservedSemanticTarget().Unwrap().logicalRect;
+        bool accentInsideGear = false;
+        for (const auto& v : ImGui::GetWindowDrawList()->VtxBuffer) {
+            if (v.col == accent && v.pos.x >= target.min.x && v.pos.x <= target.max.x &&
+                v.pos.y >= target.min.y && v.pos.y <= target.max.y)
+                accentInsideGear = true;
+        }
+        EXPECT_EQ(accentInsideGear, open);
+        ASSERT_TRUE(frame.End().IsOk());
     }
 }
 

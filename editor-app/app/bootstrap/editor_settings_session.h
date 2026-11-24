@@ -26,6 +26,8 @@ class SettingsSession final {
   public:
     [[nodiscard]] auto Load() -> SettingsLoadReport;
     [[nodiscard]] auto Persist() const -> Result<void>;
+    [[nodiscard]] auto PersistPreferences(ui_runtime::UserScale scale, ViewportCameraTuning camera)
+        -> Result<void>;
 
     [[nodiscard]] auto Settings() const noexcept -> const editor_framework::Settings&;
     void SetUserScale(ui_runtime::UserScale scale) noexcept;

@@ -134,6 +134,7 @@ enum class PresentMode : std::uint8_t {
     Immediate,
     Fifo,
     Mailbox,
+    Adaptive,
 };
 
 // Vertex attribute format — kept separate from Format (texture/render-target format)

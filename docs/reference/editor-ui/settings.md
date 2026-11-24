@@ -1,0 +1,63 @@
+# Settings 窗口与 Environment Inspector
+
+> 状态：已批准，已接入正式 Editor。[交互原型](settings.html)保留用于布局与交互对照。
+
+Settings 收纳项目画质与编辑器个人偏好。Environment Inspector 只编辑场景数据：环境资产、曝光、AO 和 Bloom。
+
+## 1. 一个窗口，三个入口
+
+| 入口 | 打开到 |
+|---|---|
+| `File → Project Settings…` | `Project / Rendering` |
+| `Edit → Preferences…` / `Ctrl+,` | `Editor / General` |
+| Global Toolbar 齿轮 | 本次会话最后停留页；未访问过则 `General`。打开同一模态 |
+
+- **尺寸（100%）**：732 × 398 logical px，头和脚各 44 px，侧栏 156 px。窗口受可用面积约束，长表单在正文区滚动；不改变 Dock 拓扑。对话框盖在真实工作台布局上，背景不接受操作。
+- **导航**：`PROJECT` 与 `EDITOR` 是分区文字，不可折叠。每区一层：`Rendering / Project` 和 `General / Viewport`。正文以扁平小节分区，不用手风琴。
+- **搜索**：跨四页按标签、分区、页名、分组和选项值过滤，同一输入的词全部匹配。结果带来源（如 `Project / Rendering`），直接可编辑；仍执行依赖条件。清空恢复所在页；点侧栏切页即清空。
+- **修改**：选项、数字和复位均直接提交；数字横拖超过 3 logical px 调值，松开提交；单击进入精确输入，Enter 提交，Esc 还原。项目名去首尾空白后必须非空，Enter 保存。写盘失败保留上次成功值，页脚显示 `Save Failed`，悬停看根因。
+- **恢复**：每行预留固定复位槽，仅偏离默认且可复位时显示图标。TAA 子项即使隐藏，仍计入 `Reset Page` 可用状态；只复位导航选中页，不受搜索范围影响。项目名和只读路径不复位。
+- **关闭**：`Close`、标题栏 `×` 和 Esc 关闭同一模态；Esc 先取消数字或文本编辑，或退出搜索焦点。后台恢复输入，齿轮回中性。
+- **重启**：VSync 与 Graphics Backend 写入待下次启动值。与实际交换链模式或设备后端不一致时显示 `Restart`，切回实际值立即消失。若设备不支持所选模式并回退，重启后仍会显示差异。
+
+原型初次打开直接展示 Rendering（示例项目已启用 TAA），可关闭查看 Inspector。原型用浏览器本地存储模拟持久化并记住分类，不写任何引擎配置；画面由本地 Canvas 绘制，视口亮度、色调和 AO/Bloom 有轻量示意。TAA 及 VSync 浏览器交互不测真实渲染或显示后端。
+
+## 2. 字段归属
+
+| 层与位置 | 字段（源码名） | 读写与持久化 |
+|---|---|---|
+| Project · Project | [`project_config.h`](../../../engine/core/config/project_config.h)：`config::Project::name` | 可编辑；使用项目 Manifest 原子写入 `.ductproj` |
+| Project · Project | 同上：`defaultScene`、`contentRoot`、`engineConfigPath` | 只读，展示项目相对路径；此页不迁移目录、启动场景或配置指针 |
+| Project · Rendering / Anti-Aliasing | [`RenderingConfig::antiAliasing`](../../../engine/core/config/engine_config.h) | `Off / TAA`，默认 Off；写入项目 `engine.toml`，Editor 下一帧热生效，独立 Runtime 启动读取同一配置 |
+| Project · Rendering / Anti-Aliasing | `RenderingConfig::taaSharpness`、`textureMipBias` | 仅 TAA 可见，Off 保留作者值。步进 0.05；锐度 0.00–1.00，默认 0.30；Mip Bias −1.00–0.00，默认 −0.50 |
+| Project · Rendering / Display | `RenderingConfig::vsync`、`backend` | `Off / On / Mailbox / Adaptive`（默认 Mailbox），`Vulkan / D3D12`（默认 Vulkan，D3D12 仅 Windows）；原子更新 `engine.toml [rendering]`，均在启动时应用 |
+| Editor · General | [`editor_framework::Settings::uiScale`](../../../engine/ui/editor_framework/editor_settings.h) | `SettingsSession` 保存至用户 `editor_settings.toml [ui]`，100% / 125% / 150%，默认 100%；与 Project Manager 共享，保存后立即生效 |
+| Editor · Viewport / Navigation | [`editor_viewport_camera_tuning.h`](../../../engine/ui/editor_framework/editor_viewport_camera_tuning.h) 的 `Settings::viewportCamera`：`moveSpeed` 5 m/s、`boostMultiplier` 4×、`mouseSensitivity` 0.0025 rad/px、`speedAdjustFactor` 1.15×/格 | 既有 `[viewport_camera]`；按原入口实时更新。Wheel Multiplier 是右键＋滚轮飞行速度倍率，不是另造的相机缩放灵敏度 |
+| Editor · Viewport / Speed Limits | 同上：`minMoveSpeed` 0.05 m/s、`maxMoveSpeed` 500 m/s | 既有 `[viewport_camera]`。下限正且小于上限；编辑边界后按既有合同夹住当前速度 |
+| Scene · Environment | [`environment.h`](../../../engine/scene/components/environment.h)：`environment`、`isActive` | 场景序列化；资产引用沿用 Inspector 资产控件与选择流程 |
+| Scene · Exposure | 同上：`exposureMode`、`manualEV`、`compensationEV`、`minEV`、`maxEV`、`lowPercent`、`highPercent`、`speedUp`、`speedDown` | 场景序列化；Compensation 一直可见，Manual 仅显示 Manual EV，Auto 切到 EV、百分位和适应速度六项。切换不丢原值 |
+| Scene · Ambient Occlusion / Bloom | 同上：`aoEnabled`、`aoRadius`、`aoIntensity`；`bloomEnabled`、`bloomIntensity`、`bloomThreshold`、`bloomSoftKnee`、`bloomFilterRadius` | 场景序列化；各自 Enabled 行始终可见，关掉只隐藏参数不改值。沿用真实字段单位、验证和撤销；原型的资产选项是本地示例名 |
+| Scene · 原型示意 | `Sky Atmosphere` / `Height Fog` | 仅在 HTML 排版示意中出现；正式 Inspector 不显示这些组件或占位 |
+
+`window`、各视口相机位置和投影不列入当前设置页：前者是窗口状态，后者是 Workspace 状态，不是导航偏好。 `validationPolicy`、`gpuBasedValidation`、`mode`、`shaderDir` 是诊断或启动选路；`clearColor` 是渲染清屏配置，不是用户在场景里调的环境背景。这些项不入当前原型。
+
+[Application 初始化](../../../engine/application/application.cpp)仅在启动时选择交换链模式。Vulkan 支持 Adaptive 时使用 FIFO Relaxed，否则按现有策略回退 FIFO；D3D12 的 Mailbox / Adaptive 回退 FIFO。Settings 比较实际模式，而非上次读取的偏好。
+
+## 3. 控件与 token
+
+主题唯一来源：[MakeEditorGraphiteSource](../../../engine/ui/ui_theme/ui_theme.cpp)。参照 [Profiler](profiler.html) 的 11 px Body / 12 px PanelTitle、1 px 边和 4 px 控件圆角，以及 [Scene Tool Panels](scene-tool-panels.html) 的槽位和分组。HTML 内嵌仓库 Inter Regular（附 OFL），窄屏和缺字体时有系统回落。
+
+| 原型部位 | 生产 recipe / owner | Token 与状态 |
+|---|---|---|
+| Modal header、侧栏、正文、footer | `StructuredModal`（`headerRect` / `bodyRect` / `footerRect` / `sidebarRect` / `sidebarInsetRect`）；Surface 决定分栏与焦点 | `SurfaceModal`、`SurfaceModalHeader/Footer/Sidebar/SidebarInset`、`Divider`、`OverlayDim`；标题 `PanelTitleStrong` |
+| Header 搜索 | `SearchField`（`duct_search_field.h`）+ 现有安静清空图标 | `SurfaceSearch`、`Border`、`TextSecondary`、`Accent` 焦点 |
+| 左导航 / 普通属性行 / 分组 | `Row` 现有属性与导航样式；Surface 排版。Inspector 列间 `DrawCompactDivider`；标题 + 水平细线沿用 `.group-label` | `SurfaceModalAccent` / `SurfaceModalAccentHovered`，选中左边 `Accent`；`Annotation`、`TextSecondary`、`Divider`；Inspector 24 px 行高，列宽 `clamp(38%, 96, 160)` |
+| 下拉、数字、复选框 | `Select`、`NumberField`（内部 `dgui::NumberEdit`）、`DrawCheckbox` | `SurfaceInset` / `SurfaceControl`、`Border` / `BorderStrong`、`Accent` 焦点、`ToggleOnFill`；数字等宽，checkbox 18 px |
+| AA / Exposure 分段 | 复用 Inspector Mobility 现有两段式视觉和交互，及 `.seg` 的等宽结构；三处共用 `editor_widgets::SegmentedControl` | `SurfaceInset`、`SurfaceSelected`、`Accent` 描边；`SurfaceRaisedHover` / `SurfaceActive` |
+| Environment 资产 / Inspector 标题 | 复用 Inspector 的资产引用行和面板头；原型默认浏览器 Select 只演示选中值 | 资产引用占满值列；单值数值只占一格，不因另起分区变成通栏 |
+| 页脚 / 关闭 / 单行复位 | `Button(Dialog)`：`Reset Page`、`Close` 为 Secondary + Normal；`Button(ModalClose)` 为 Utility；复位为安静 Utility 图标 | `SurfaceRaised`、`Border`、`TextPrimary`；行复位出现不挤列 |
+| 滚动、Tag、Tooltip | `Scrollbar` 固定 11 px Inspector gutter；Tag 复用既有语义；`DrawStandardTooltip` | `ScrollbarBackground` / `ScrollbarGrab` / `ScrollbarGrabHovered`；`TagWarning*`、`TagNeutral*`；`SurfacePopup` + `BorderStrong` |
+
+## 4. 会话边界
+
+找回上次分类只需要当前 ProductSurface 的会话状态，不写入用户文件。没有项目时两个 Project 分类仍可查看，但控件禁用，悬停解释原因。项目变更与用户偏好分别由各自的原子写入路径处理；写盘成功前不会替换当前值。

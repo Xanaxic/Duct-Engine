@@ -74,6 +74,8 @@ ToPublicPacingRole(::duct::rhi::detail::PresentationTargetPacingRole role) noexc
         return PresentMode::Mailbox;
     case VK_PRESENT_MODE_IMMEDIATE_KHR:
         return PresentMode::Immediate;
+    case VK_PRESENT_MODE_FIFO_RELAXED_KHR:
+        return PresentMode::Adaptive;
     case VK_PRESENT_MODE_FIFO_KHR:
     default:
         return PresentMode::Fifo;

@@ -40,6 +40,20 @@ auto SettingsSession::Persist() const -> Result<void> {
     return editor_framework::SaveSettingsAtomic(settings_, settingsPath_);
 }
 
+auto SettingsSession::PersistPreferences(ui_runtime::UserScale scale, ViewportCameraTuning camera)
+    -> Result<void> {
+    if (!settingsPathValid_)
+        return Result<void>::Err(ErrorCode::InvalidPath, "Editor settings path is unavailable.",
+                                 ErrorSubsystem::Editor);
+    const auto previous = settings_;
+    SetUserScale(scale);
+    SetViewportCamera(camera);
+    auto saved = Persist();
+    if (saved.IsErr())
+        settings_ = previous;
+    return saved;
+}
+
 auto SettingsSession::Settings() const noexcept -> const editor_framework::Settings& {
     return settings_;
 }

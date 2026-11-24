@@ -24,6 +24,7 @@
 #include "editor-app/app/product/editor_asset_browser_path_form.h"
 #include "editor-app/app/product/editor_domain_session.h"
 #include "editor-app/app/product/editor_product_floating_tool_windows.h"
+#include "editor-app/app/product/editor_product_settings.h"
 #include "editor-app/app/product/projection/editor_asset_browser_projector.h"
 #include "editor-app/app/product/projection/editor_hierarchy_projector.h"
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
@@ -139,7 +140,6 @@ struct ProductChromeInteractions {
 struct ProductUiState {
     WorkspacePage activePage = WorkspacePage::Scene;
     bool statsOverlay = false;
-    ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
     SceneControlsUiState sceneControls{};
     std::optional<math::float3> viewportPastePosition{};
     std::optional<ViewportLightPlacement> viewportLightPlacement{};
@@ -190,6 +190,8 @@ struct PendingProductFrame {
     bool assetPathSubmitted = false;
     bool assetPathCancelled = false;
     bool dismissPlayError = false;
+    bool openPreferences = false;
+    std::optional<settings::DrawResult> settings;
 };
 
 [[nodiscard]] auto SceneViewportDeviceCapabilities(const app::EngineContext& engine)
@@ -1046,6 +1048,7 @@ struct ProductSurface::Impl {
     std::optional<PendingProductFrame> pending{};
     std::uint64_t geometryGeneration = 0;
     bool resetConfirmationOpen = false;
+    ProductSettings settings{};
 
     Impl(const FrozenPaneRegistry& paneRegistryValue, workspace::Session& workspaceSessionValue,
          ScenePaneFrameContext& paneFrameContextValue, SceneWorkspacePaneKeys paneKeysValue)
@@ -1208,7 +1211,7 @@ ProductSurface::~ProductSurface() = default;
 ProductSurface::ProductSurface(ProductSurface&&) noexcept = default;
 auto ProductSurface::operator=(ProductSurface&&) noexcept -> ProductSurface& = default;
 
-auto ProductSurface::Create(const ProductSurfaceCreateDesc& desc) -> Result<ProductSurface> {
+auto ProductSurface::Create(ProductSurfaceCreateDesc desc) -> Result<ProductSurface> {
     if (desc.paneRegistry == nullptr || desc.workspaceSession == nullptr ||
         desc.paneFrameContext == nullptr) {
         return Result<ProductSurface>::Err(
@@ -1216,14 +1219,11 @@ auto ProductSurface::Create(const ProductSurfaceCreateDesc& desc) -> Result<Prod
             "Editor product surface requires the frozen Pane Registry and Workspace Session",
             ErrorSubsystem::Editor);
     }
-    DUCT_TRY_ASSIGN(const float initialScale,
-                    ui_runtime::ResolveUserScaleMultiplier(desc.initialUiScale));
-    static_cast<void>(initialScale);
     DUCT_TRY(workspace::ValidateAcceptedState(desc.workspaceSession->AcceptedState(),
                                               *desc.paneRegistry));
     auto impl = std::make_unique<Impl>(*desc.paneRegistry, *desc.workspaceSession,
                                        *desc.paneFrameContext, desc.paneKeys);
-    impl->state.uiScale = desc.initialUiScale;
+    impl->settings = std::move(desc.settings);
     if (desc.consoleVisualReview) {
         DUCT_TRY_ASSIGN(auto review, ConsoleVisualReview::Create());
         impl->state.consoleVisualReview.emplace(std::move(review));
@@ -1340,7 +1340,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     if (desc.engine == nullptr || desc.engine->window == nullptr ||
         desc.engine->sceneWorld == nullptr || desc.domain == nullptr || desc.services == nullptr ||
         desc.chrome == nullptr || desc.dguiFrame == nullptr || desc.style == nullptr ||
-        desc.frame.frameSerial == 0) {
+        desc.settings == nullptr || desc.frame.frameSerial == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Editor product surface requires live frame dependencies",
                                  ErrorSubsystem::Editor);
@@ -1362,9 +1362,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     const float uiScale = layoutScale.Value();
     DUCT_TRY(
         impl_->assetBrowserSession.Poll(impl_->state.assetBrowser, desc.domain->ProjectAssets()));
-    const bool productInteractionEnabled = desc.interactionEnabled &&
-                                           !impl_->resetConfirmationOpen &&
-                                           !impl_->assetBrowserSession.PathForm();
+    const bool productInteractionEnabled = desc.interactionEnabled && !HasModal();
     DUCT_TRY_ASSIGN(auto clientLayout, ResolveProductLayout(width, height, layoutScale));
     DUCT_TRY_ASSIGN(auto palette, BuildProductPalette(*desc.style));
     const auto mode = desc.domain->CurrentPlayMode();
@@ -1434,10 +1432,11 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     if (desc.frame.activeDocumentDirty) {
         documentLabel += "  *";
     }
-    const std::string_view projectLabel =
-        desc.engine->project != nullptr && !desc.engine->project->name.empty()
-            ? std::string_view{desc.engine->project->name}
-            : std::string_view{"No Project"};
+    const auto name = impl_->settings.ProjectName();
+    const std::string_view projectLabel = !name.empty() ? name
+                                          : desc.engine->project
+                                              ? std::string_view{desc.engine->project->name}
+                                              : "No Project";
     DUCT_TRY_ASSIGN(auto chromeInteractions,
                     ResolveChromeInteractions(desc.dguiFrame->Context(), canvas, chromeGeometry,
                                               desc.style->typography, layoutScale,
@@ -1516,7 +1515,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                   .primaryContentX = chromeGeometry.primaryContentX},
                  .model =
                      {.activePage = impl_->state.activePage,
-                      .uiScale = impl_->state.uiScale,
+                      .settingsOpen = impl_->settings.IsOpen(),
                       .runningMode = playMode == PlayMode::Edit
                                          ? std::nullopt
                                          : std::optional{playMode == PlayMode::Play
@@ -1956,6 +1955,17 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
         next.resetConfirmed = confirmation.confirmed;
         next.resetCancelled = confirmation.cancelled;
     }
+    if (impl_->settings.IsOpen() && desc.interactionEnabled && !desc.domain->PlaySessionError()) {
+        const auto& camera = desc.domain->CameraTuning();
+        const auto fields = impl_->settings.ProjectFields(*desc.settings, camera);
+        DUCT_TRY_ASSIGN(auto settingsResult,
+                        settings::Draw(*desc.dguiFrame,
+                                       {{rootOrigin.x, rootOrigin.y},
+                                        {rootOrigin.x + width, rootOrigin.y + height}},
+                                       impl_->settings.Model(fields, *desc.settings, camera),
+                                       impl_->settings.View()));
+        next.settings = std::move(settingsResult);
+    }
     if (desc.domain->PlaySessionError()) {
         DUCT_TRY_ASSIGN(next.dismissPlayError,
                         DrawPlaySessionFailure(*desc.dguiFrame, *desc.domain, layoutScale));
@@ -2033,14 +2043,15 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         } else if (const auto* command = std::get_if<GlobalCommandIntent>(&intent)) {
             DUCT_TRY(ExecuteGlobalCommand(command->command, *desc.domain, *desc.services,
                                           desc.requestPlayMode));
-        } else if (const auto* scale = std::get_if<SelectUiScaleIntent>(&intent)) {
-            DUCT_TRY_ASSIGN(const float selectedScale,
-                            ui_runtime::ResolveUserScaleMultiplier(scale->scale));
-            static_cast<void>(selectedScale);
-            desc.settings->SetUserScale(scale->scale);
-            next.uiScale = scale->scale;
+        } else if (std::holds_alternative<OpenSettingsIntent>(intent)) {
+            impl_->settings.Open();
         }
     }
+    if (pending.openPreferences)
+        impl_->settings.Open(settings::Page::General);
+    if (pending.settings)
+        impl_->settings.Commit(std::move(*pending.settings), *desc.settings,
+                               desc.domain->CameraTuning());
     const bool sceneEditing = desc.domain->CommandRouter().CanExecute().executable;
     if (pending.dismissPlayError) {
         desc.domain->DismissPlaySessionError();
@@ -2266,7 +2277,9 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
         } else if (std::holds_alternative<ResetWorkspaceIntent>(intent)) {
             impl_->resetConfirmationOpen = true;
         } else if (const auto* command = std::get_if<ExecuteMenuCommandIntent>(&intent)) {
-            if (command->stableName == "duct.command.debug.profiler")
+            if (const auto page = SettingsPageForCommand(command->stableName))
+                impl_->settings.Open(page);
+            else if (command->stableName == "duct.command.debug.profiler")
                 next.activePage = WorkspacePage::Profiler;
             else if (command->stableName == "duct.command.debug.stats")
                 next.statsOverlay = !next.statsOverlay;
@@ -2423,8 +2436,14 @@ auto ProductSurface::HasPendingInputActivation() const -> bool {
             impl_->assetBrowserSession.NameEdit()->focusRequested);
 }
 
+void ProductSurface::QueuePreferences() {
+    if (impl_->pending)
+        impl_->pending->openPreferences = true;
+}
+
 auto ProductSurface::HasModal() const -> bool {
-    return impl_->resetConfirmationOpen || impl_->assetBrowserSession.PathForm().has_value();
+    return impl_->settings.IsOpen() || (impl_->pending && impl_->pending->openPreferences) ||
+           impl_->resetConfirmationOpen || impl_->assetBrowserSession.PathForm().has_value();
 }
 
 } // namespace duct::editor

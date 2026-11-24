@@ -2,7 +2,7 @@
 
 > 本文是代码现状审计，不是视觉规范。视觉与交互裁决只来自
 > [控件目录](control-catalog.md)；目录当前只裁定了普通下拉选择、Debug Configuration
-> 特例、临时 Settings 入口、Asset Browser Filter 入口、动作角色/操作后果与按区域登记的视觉族，
+> 特例、Settings 模态入口、Asset Browser Filter 入口、动作角色/操作后果与按区域登记的视觉族，
 > 以及 Project Manager operation feedback 关闭行为，其余视觉仍未裁定。
 
 > 本表保留 2026-08-10 审计基线的符号和行号；当前 C++ 名称以源码及[控件目录](control-catalog.md)为准。UI/Editor 命名已于 2026-09-08 同步，本文不作为当前符号索引。
@@ -41,7 +41,7 @@ Project Manager palette 映射见
 | 适配 | Project Manager | [DrawProjectManagerSelect](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L384) | PM 尺寸与布局适配到 DuctSelect | token | 将稳定 identity 映射回 PM index | 不再拥有独立 popup/option 绘制路径 |
 | 调用 | Project Manager | [项目排序](../../../engine/ui/editor_surfaces/project_manager_surface_controls_projects.cpp#L212) / [Settings 选择项](../../../engine/ui/editor_surfaces/project_manager_surface_shared.cpp#L376) | 消费 PM 的 DuctSelect 适配层 | token | 打开浮层并提交选择 | 两处共享普通 select 语言 |
 | 调用 | Editor global toolbar | [Debug 配置 trigger](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L441) / [popup](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L506) | 137×26 级别 toolbar trigger；popup 内手绘 row、选中底色与左侧 rail | token + 内联 | 打开浮层；选择 Debug / Development / Release | 局部手绘，不调用 SelectOption |
-| 调用 | Editor global toolbar | [Settings trigger](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L587) / [临时 UI Scale popup](../../../engine/ui/editor_surfaces/editor_global_toolbar_surface.cpp#L617) | Settings 齿轮 trigger；popup 内显示 Auto / 100% / 125% / 150% | token + 内联透明度 | 打开临时 Settings 浮层并切换 scale choice | catalog 登记的临时特例，不是普通 select |
+| 调用 | Editor global toolbar | [Settings](settings.md) | 齿轮图标打开统一模态，打开时保持选中 | Button · Utility + Normal | UI Scale 在 Editor / General 与 Project Manager 共享 | 见控件目录的 Editor Settings 模态 |
 | 调用 | Editor Asset Browser | [Filter trigger](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) / [Filter menu](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_menus.cpp#L289) | filter 图标表达 active；canvas 菜单绘制选中/hover 行 | token + 内联透明度 | 选择过滤项；All assets 清除过滤 | catalog 登记的命令型特例，不是普通 select |
 | 调用 | Editor Asset Browser | [Sort](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) | DuctSelect 普通 trigger 与 popup | token | 按稳定 identity 提交 Name / Type | 已从 Asset Browser 内联菜单体系移出 |
 | 调用 | Editor Console | [Context](../../../engine/ui/editor_surfaces/editor_console_surface.cpp#L290) | 126×26 DuctSelect | token | 打开 popup 后按稳定 context id 提交 | 不再点击循环 |

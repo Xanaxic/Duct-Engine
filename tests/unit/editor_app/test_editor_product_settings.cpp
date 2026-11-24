@@ -1,0 +1,188 @@
+#include "editor-app/app/bootstrap/editor_project_paths.h"
+#include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "editor-app/app/product/editor_product_settings.h"
+#include "tests/shared/scoped_env_var.h"
+#include "tests/shared/temp_dir.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <string_view>
+
+namespace duct::editor {
+namespace {
+
+using namespace settings;
+
+class ProductSettingsTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        auto temporary = tests::TempDir::Create("product_settings");
+        ASSERT_TRUE(temporary.IsOk());
+        directory.emplace(std::move(temporary).Unwrap());
+        project = {.id = core::GenerateProjectIdV4(),
+                   .name = "Project",
+                   .projectPath = directory->Subpath("Project.ductproj"),
+                   .projectRoot = directory->Path(),
+                   .contentRoot = directory->Subpath("Content"),
+                   .defaultScene = "Content/Main.ductscene",
+                   .engineConfigPath = directory->Subpath("engine.toml")};
+        ASSERT_TRUE(std::filesystem::create_directory(project.contentRoot));
+        ASSERT_TRUE(config::UpdateEngineConfigRenderingAtomic(project.engineConfigPath, {}).IsOk());
+        ASSERT_TRUE(config::WriteProjectManifestAtomic(project, project.projectPath).IsOk());
+    }
+
+    void Open(Page page) { settings.Open(page); }
+    void Select(Page page) { settings.Commit({.selectedPage = page}, preferences, camera); }
+    void ChangeSetting(Change change) {
+        settings.Commit({.view = settings.View(), .change = std::move(change)}, preferences,
+                        camera);
+    }
+    auto Fields() const { return settings.ProjectFields(preferences, camera); }
+    auto State() const { return settings.Model({}, preferences, camera); }
+    static auto Find(std::span<const FieldModel> fields, Field field) -> const FieldModel& {
+        return *std::ranges::find(fields, field, &FieldModel::field);
+    }
+
+    std::optional<tests::TempDir> directory;
+    config::Project project;
+    ProductSettings settings;
+    SettingsSession preferences;
+    ViewportCameraTuning camera;
+};
+
+TEST_F(ProductSettingsTest, SearchMatchesEveryWordAndDoesNotRevealHiddenTaaFields) {
+    config::RenderingConfig rendering;
+    rendering.textureMipBias = -0.85F;
+    settings = ProductSettings(&project, {.current = rendering, .update = [&](const auto& value) {
+                                              return config::UpdateEngineConfigRenderingAtomic(
+                                                  project.engineConfigPath, value);
+                                          }});
+    Open(Page::Rendering);
+    auto fields = Fields();
+    EXPECT_EQ(std::ranges::count_if(
+                  fields, [](const auto& row) { return Matches(row, "rENdering D3D12"); }),
+              1);
+    EXPECT_TRUE(Matches(Find(fields, Field::VSync), "dISplay aDaptive"));
+    EXPECT_FALSE(Matches(Find(fields, Field::VSync), "display never"));
+    EXPECT_TRUE(Matches(Find(fields, Field::MoveSpeed), "VIEWport move navigation"));
+    EXPECT_EQ(std::ranges::find(fields, Field::TextureMipBias, &FieldModel::field), fields.end());
+    EXPECT_TRUE(State().canResetPage);
+    settings.Commit({.view = {.query = "Editor Navigation", .scroll = 12}}, preferences, camera);
+    ChangeSetting(ResetPage{});
+    EXPECT_FALSE(State().canResetPage);
+    EXPECT_EQ(settings.View().query, "Editor Navigation");
+    Select(Page::Viewport);
+    EXPECT_TRUE(settings.View().query.empty());
+    EXPECT_EQ(settings.View().scroll, 0);
+    auto saved = config::LoadEngineConfig(project.engineConfigPath);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    EXPECT_FLOAT_EQ(saved.Unwrap().rendering.textureMipBias, -0.5F);
+}
+
+TEST_F(ProductSettingsTest, RenderingPersistsRestartsAndRetainsAcceptedValueOnFailure) {
+    settings = ProductSettings(&project, {.update = [&](const auto& value) {
+        return config::UpdateEngineConfigRenderingAtomic(project.engineConfigPath, value);
+    }});
+    Open(Page::Rendering);
+    ChangeSetting(Edit{Field::VSync, std::size_t{1}});
+    EXPECT_TRUE(Find(Fields(), Field::VSync).restart);
+    ChangeSetting(ResetField{Field::VSync});
+    EXPECT_FALSE(Find(Fields(), Field::VSync).restart);
+#if defined(_WIN32)
+    ChangeSetting(Edit{Field::Backend, std::size_t{1}});
+    EXPECT_TRUE(Find(Fields(), Field::Backend).restart);
+    ChangeSetting(ResetField{Field::Backend});
+    EXPECT_FALSE(Find(Fields(), Field::Backend).restart);
+#endif
+    ChangeSetting(Edit{Field::AntiAliasing, std::size_t{1}});
+    ChangeSetting(Edit{Field::TaaSharpness, 0.55F});
+    auto saved = config::LoadEngineConfig(project.engineConfigPath);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    EXPECT_FLOAT_EQ(saved.Unwrap().rendering.taaSharpness, 0.55F);
+    ASSERT_TRUE(std::filesystem::remove(project.engineConfigPath));
+    ASSERT_TRUE(std::filesystem::create_directory(project.engineConfigPath));
+    ChangeSetting(ResetPage{});
+    EXPECT_FALSE(State().error.empty());
+    EXPECT_FLOAT_EQ(std::get<Number>(Find(Fields(), Field::TaaSharpness).control).value, 0.55F);
+    EXPECT_TRUE(State().canResetPage);
+}
+
+TEST_F(ProductSettingsTest, RenameTrimsAndPersistsWithoutInventingADefault) {
+    settings = ProductSettings(&project, {});
+    Open(Page::Project);
+    ChangeSetting(Edit{Field::ProjectName, std::string{"  Foundry  "}});
+    ASSERT_TRUE(State().error.empty()) << State().error;
+    EXPECT_EQ(settings.ProjectName(), "Foundry");
+    EXPECT_FALSE(Find(Fields(), Field::ProjectName).canReset);
+    EXPECT_FALSE(State().canResetPage);
+    ChangeSetting(ResetPage{});
+    ChangeSetting(Edit{Field::ProjectName, std::string{"   "}});
+    EXPECT_FALSE(State().error.empty());
+    EXPECT_EQ(settings.ProjectName(), "Foundry");
+    auto saved = config::LoadProject(project.projectPath);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    EXPECT_EQ(saved.Unwrap().name, "Foundry");
+    EXPECT_EQ(saved.Unwrap().id, project.id);
+    EXPECT_EQ(saved.Unwrap().defaultScene, project.defaultScene);
+    ASSERT_TRUE(std::filesystem::remove(project.projectPath));
+    ASSERT_TRUE(std::filesystem::create_directory(project.projectPath));
+    ChangeSetting(Edit{Field::ProjectName, std::string{"Lost"}});
+    EXPECT_FALSE(State().error.empty());
+    EXPECT_EQ(settings.ProjectName(), "Foundry");
+}
+
+TEST_F(ProductSettingsTest, ViewportAndScalePublishOnlyAfterPreferencesPersist) {
+#if defined(_WIN32)
+    tests::ScopedEnvVar configHome("APPDATA");
+#else
+    tests::ScopedEnvVar configHome("XDG_CONFIG_HOME");
+#endif
+    configHome.Set(directory->Path().string());
+    ASSERT_NE(preferences.Load().status, SettingsLoadStatus::DefaultsNoPath);
+    Open(Page::General);
+    ChangeSetting(Edit{Field::UiScale, std::size_t{2}});
+    EXPECT_EQ(preferences.Settings().uiScale, ui_runtime::UserScale::Percent150);
+    Select(Page::Viewport);
+    for (const auto& [field, value] : std::array{
+             std::pair{Field::MoveSpeed, 9.0F}, std::pair{Field::BoostMultiplier, 2.0F},
+             std::pair{Field::MouseSensitivity, 0.003F}, std::pair{Field::WheelMultiplier, 1.5F},
+             std::pair{Field::MinMoveSpeed, 7.0F}, std::pair{Field::MaxMoveSpeed, 8.0F}}) {
+        ChangeSetting(Edit{field, value});
+        ASSERT_TRUE(State().error.empty()) << State().error;
+    }
+    EXPECT_FLOAT_EQ(camera.moveSpeed, 8);
+    EXPECT_FLOAT_EQ(camera.boostMultiplier, 2);
+    EXPECT_FLOAT_EQ(camera.mouseSensitivity, 0.003F);
+    EXPECT_FLOAT_EQ(camera.speedAdjustFactor, 1.5F);
+    EXPECT_FLOAT_EQ(camera.minMoveSpeed, 7);
+    EXPECT_FLOAT_EQ(camera.maxMoveSpeed, 8);
+    ChangeSetting(Edit{Field::MaxMoveSpeed, 2.0F});
+    EXPECT_GT(camera.maxMoveSpeed, camera.minMoveSpeed);
+    EXPECT_EQ(camera.moveSpeed, camera.maxMoveSpeed);
+    auto path = ResolveSettingsPath().Unwrap();
+    auto saved = editor_framework::LoadSettings(path);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    EXPECT_EQ(saved.Unwrap().uiScale, ui_runtime::UserScale::Percent150);
+    EXPECT_EQ(saved.Unwrap().viewportCamera.maxMoveSpeed, camera.maxMoveSpeed);
+    EXPECT_EQ(saved.Unwrap().viewportCamera.minMoveSpeed, camera.minMoveSpeed);
+    EXPECT_EQ(saved.Unwrap().viewportCamera.moveSpeed, camera.moveSpeed);
+    ChangeSetting(ResetPage{});
+    EXPECT_FALSE(State().canResetPage);
+    EXPECT_FLOAT_EQ(camera.moveSpeed, 5);
+    ASSERT_TRUE(std::filesystem::remove(path));
+    ASSERT_TRUE(std::filesystem::create_directory(path));
+    ChangeSetting(Edit{Field::MoveSpeed, 10.0F});
+    EXPECT_FALSE(State().error.empty());
+    EXPECT_FLOAT_EQ(camera.moveSpeed, 5);
+    EXPECT_FLOAT_EQ(preferences.Settings().viewportCamera.moveSpeed, 5);
+    Select(Page::General);
+    ChangeSetting(ResetPage{});
+    EXPECT_FALSE(State().error.empty());
+    EXPECT_EQ(preferences.Settings().uiScale, ui_runtime::UserScale::Percent150);
+}
+
+} // namespace
+} // namespace duct::editor

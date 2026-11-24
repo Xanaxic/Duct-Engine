@@ -45,6 +45,11 @@ enum class PropertyEditPhase : std::uint8_t {
 using PropertyValue = std::variant<std::monostate, bool, std::int32_t, float, math::float3,
                                    math::Quat, std::uint64_t>;
 
+inline constexpr float kGroupHeadingHeight = 23.0F;
+struct GroupHeadingRowModel {
+    std::string_view label{};
+};
+
 struct AxisRowModel {
     std::string_view label{};
     std::array<std::string_view, 3> values{};
@@ -172,9 +177,9 @@ struct TagsRowModel {
 };
 
 using RowModel =
-    std::variant<AxisRowModel, AssetRowModel, BoolRowModel, TextRowModel, ActionRowModel,
-                 IntegerRowModel, FloatRowModel, Float3RowModel, ColorRowModel, RotationRowModel,
-                 EnumRowModel, UnsupportedRowModel, TagsRowModel>;
+    std::variant<GroupHeadingRowModel, AxisRowModel, AssetRowModel, BoolRowModel, TextRowModel,
+                 ActionRowModel, IntegerRowModel, FloatRowModel, Float3RowModel, ColorRowModel,
+                 RotationRowModel, EnumRowModel, UnsupportedRowModel, TagsRowModel>;
 
 struct SectionModel {
     UiKey key{};

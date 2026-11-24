@@ -442,6 +442,12 @@ kind/policy, and frame serial/slot where relevant before a pass can access them.
 adapter may bind real RHI frame resources after an Active batch is established, but it must not grow into a renderer
 abstraction or expose long-lived owner state to pass callbacks.
 
+`RenderPathCreateContext::rendering` carries the resolved startup `RenderingConfig` by value.
+The built-in scene path consumes its temporal AA settings. The Editor also uses the snapshot to
+initialize project Settings, comparing restart-only preferences with the actual presentation mode
+and device backend. Project edits remain owned by the Editor render path; this handoff adds no
+mutable settings service to `EngineContext`.
+
 The built-in factory is also accessible for testing via `engine/application/create_render_path.h` (`CreateRenderPath(std::string_view, RenderPathCreateContext)`).
 
 RF-11.2 transient physicalization uses `IFramePhysicalizationPath` as a neutral adapter seam

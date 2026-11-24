@@ -17,6 +17,7 @@
 #include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_row.h"
 #include "engine/ui/editor_widgets/duct_scrollbar.h"
+#include "engine/ui/editor_widgets/duct_segmented_control.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 #include "engine/ui/editor_widgets/duct_tooltip.h"
 
@@ -438,7 +439,6 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
 [[nodiscard]] auto DrawSegmentedRow(DrawContext& context, const Rect& section, float y,
                                     const EnumRowModel& row) -> Result<void> {
     const auto& font = context.desc.fonts.body;
-    const auto& style = context.desc.style;
     const float padding = Scaled(context, 12.0F);
     const float inset = Scaled(context, 2.0F);
     float maxLabelWidth = 0.0F;
@@ -463,49 +463,34 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
                      .height = Scaled(context, 22.0F)};
     if (group.width <= 2.0F * inset)
         return Result<void>::Ok();
-    const float segmentWidth =
-        (group.width - 2.0F * inset) / static_cast<float>(row.options.size());
-    DUCT_TRY(editor_widgets::DrawInsetSurface(context.dguiContext, context.canvas,
-                                              ToInsetSurfaceDesc(context, group, 3.0F)));
     const bool editable = context.desc.interactionEnabled && row.access == PropertyAccess::Editable;
-    using Color = ui_theme::ColorRole;
-    DUCT_TRY_ASSIGN(const auto selectedFill,
-                    context.dguiContext.ResolveColor(Color::SurfaceSelected));
-    DUCT_TRY_ASSIGN(const auto hoveredFill,
-                    context.dguiContext.ResolveColor(Color::SurfaceRaisedHover));
-    DUCT_TRY_ASSIGN(const auto activeFill, context.dguiContext.ResolveColor(Color::SurfaceActive));
+    std::vector<editor_widgets::SegmentOption> segments;
+    std::vector<std::string> ids;
+    segments.reserve(row.options.size());
+    ids.reserve(row.options.size());
     for (std::size_t index = 0; index < row.options.size(); ++index) {
+        ids.push_back(PropertyId("editor.inspector.segment.", row.key, index));
         const auto& option = row.options[index];
-        const Rect segment{.x = left + inset + static_cast<float>(index) * segmentWidth,
-                           .y = group.y + inset,
-                           .width = segmentWidth,
-                           .height = group.height - 2.0F * inset};
-        const bool selected = option.rawValue == row.rawValue;
-        const std::string id = PropertyId("editor.inspector.segment.", row.key, index);
-        DUCT_TRY_ASSIGN(const auto hit, context.canvas.HitTarget({.id = {.value = id},
-                                                                  .rect = ToDguiRect(segment),
-                                                                  .disabled = !editable}));
-        if (selected || hit.hovered || hit.active) {
-            const auto fill = hit.active ? activeFill : hit.hovered ? hoveredFill : selectedFill;
-            DUCT_TRY(Fill(context, segment, fill, inset));
-        }
-        if (selected)
-            DUCT_TRY(Stroke(context, segment, style.accent, 2.0F));
-        DUCT_TRY_ASSIGN(auto clip,
-                        context.canvas.BeginClipScope(
-                            {.min = Min(segment), .max = Max(segment), .intersect = true}));
-        DUCT_TRY(TextCentered(context, font, segment, option.label,
-                              selected || hit.hovered ? style.text : style.textSecondary));
-        DUCT_TRY(clip.End());
-        if (editable && hit.pressed && !selected)
-            AppendDiscretePropertyEdit(context, row.key, option.rawValue);
-        if (context.desc.interactionEnabled && !option.hint.empty()) {
-            DUCT_TRY_ASSIGN(
-                const bool ready,
-                editor_widgets::TooltipReady(context.dguiContext, {id}, hit.hovered, hit.focused));
+        segments.push_back({.id = {ids.back()},
+                            .label = option.label,
+                            .selected = option.rawValue == row.rawValue});
+    }
+    DUCT_TRY_ASSIGN(const auto result,
+                    editor_widgets::SegmentedControl(context.dguiContext, context.canvas,
+                                                     {.value = "editor.inspector.segment"},
+                                                     ToDguiRect(group), font, segments, !editable));
+    if (result.pressed)
+        AppendDiscretePropertyEdit(context, row.key, row.options[*result.pressed].rawValue);
+    if (result.hovered && context.desc.interactionEnabled) {
+        const auto index = *result.hovered;
+        const auto& option = row.options[index];
+        if (!option.hint.empty()) {
+            DUCT_TRY_ASSIGN(const bool ready,
+                            editor_widgets::TooltipReady(context.dguiContext, segments[index].id,
+                                                         true, result.focused));
             if (ready)
                 context.tooltip = {
-                    .rect = ToDguiRect(segment), .title = option.label, .hint = option.hint};
+                    .rect = result.hoveredRect, .title = option.label, .hint = option.hint};
         }
     }
     return Result<void>::Ok();
@@ -994,6 +979,8 @@ template <typename Row>
 }
 
 [[nodiscard]] auto RowAdvance(const RowModel& row) noexcept -> float {
+    if (std::holds_alternative<GroupHeadingRowModel>(row))
+        return kGroupHeadingHeight;
     if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         return axis->advance;
     }
@@ -1016,6 +1003,16 @@ template <typename Row>
 
 [[nodiscard]] auto DrawRow(DrawContext& context, const Rect& section, float y, const RowModel& row)
     -> Result<void> {
+    if (const auto* heading = std::get_if<GroupHeadingRowModel>(&row)) {
+        const float padding = Scaled(context, 12.0F);
+        return editor_widgets::DrawFormGroupHeading(
+            context.dguiContext, context.canvas,
+            ToDguiRect({.x = section.x + padding,
+                        .y = y,
+                        .width = section.width - 2.0F * padding,
+                        .height = Scaled(context, kGroupHeadingHeight)}),
+            heading->label);
+    }
     if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         return DrawAxisRow(context, section, y, *axis);
     }
@@ -1142,6 +1139,8 @@ template <typename Row>
 }
 
 [[nodiscard]] auto ValidateRow(const RowModel& row) -> Result<void> {
+    if (std::holds_alternative<GroupHeadingRowModel>(row))
+        return Result<void>::Ok();
     if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         if (axis->label.empty() || !std::isfinite(axis->advance) || axis->advance <= 0.0F ||
             std::ranges::any_of(axis->values,

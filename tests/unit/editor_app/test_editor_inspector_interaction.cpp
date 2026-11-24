@@ -1180,15 +1180,22 @@ TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKee
     ASSERT_TRUE(Reproject().IsOk());
     auto environment = section();
     ASSERT_NE(environment, projection_->Model().sections.end());
-    ASSERT_EQ(environment->rows.size(), 9U); // Includes Bloom.
+    ASSERT_EQ(environment->rows.size(), 12U);
+    const auto rows = environment->rows;
+    EXPECT_EQ(std::get<inspector::BoolRowModel>(rows[1]).label, "Active");
+    EXPECT_EQ(std::get<inspector::GroupHeadingRowModel>(rows[2]).label, "Exposure");
+    EXPECT_EQ(std::get<inspector::FloatRowModel>(rows[4]).label, "Compensation");
+    EXPECT_EQ(std::get<inspector::FloatRowModel>(rows[5]).label, "Manual EV");
+    EXPECT_EQ(std::get<inspector::GroupHeadingRowModel>(rows[6]).label, "Ambient Occlusion");
+    EXPECT_EQ(std::get<inspector::GroupHeadingRowModel>(rows[10]).label, "Bloom");
     const inspector::EnumRowModel* mode = nullptr;
     for (const auto& row : environment->rows) {
         if (const auto* choice = std::get_if<inspector::EnumRowModel>(&row);
-            choice && choice->label == "Exposure Mode")
+            choice && choice->label == "Mode")
             mode = choice;
     }
     ASSERT_NE(mode, nullptr);
-    EXPECT_EQ(mode->label, "Exposure Mode");
+    EXPECT_EQ(mode->label, "Mode");
     EXPECT_EQ(mode->presentation, inspector::EnumPresentation::Segments);
     ASSERT_EQ(mode->options.size(), 2U);
     EXPECT_EQ(mode->options[0].label, "Manual");
@@ -1222,7 +1229,8 @@ TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKee
     };
     ASSERT_TRUE(select(scene::ExposureMode::Auto).IsOk());
     ASSERT_TRUE(Reproject().IsOk());
-    ASSERT_EQ(section()->rows.size(), 14U);
+    ASSERT_EQ(section()->rows.size(), 17U);
+    EXPECT_EQ(std::get<inspector::EnumRowModel>(section()->rows[3]).key, key);
     checkRange("Min EV", -24.0F, 5.0F, "EV");
     checkRange("Max EV", -4.0F, 24.0F, "EV");
     checkRange("Low Percent", 0.0F, 79.99F, "%");
@@ -1269,7 +1277,7 @@ TEST_F(InspectorInteractionFixture, AmbientOcclusionToggleHidesFieldsWithoutLosi
         return find.template operator()<inspector::FloatRowModel>("Intensity");
     };
     ASSERT_TRUE(Reproject().IsOk());
-    const auto* enabled = find.template operator()<inspector::BoolRowModel>("Ambient Occlusion");
+    const auto* enabled = find.template operator()<inspector::BoolRowModel>("Enabled");
     ASSERT_NE(enabled, nullptr);
     EXPECT_TRUE(enabled->checked);
     ASSERT_NE(radius(), nullptr);
@@ -1285,6 +1293,7 @@ TEST_F(InspectorInteractionFixture, AmbientOcclusionToggleHidesFieldsWithoutLosi
     EXPECT_FLOAT_EQ(intensity()->step, 0.05F);
     EXPECT_EQ(intensity()->precision, 2);
     const auto key = enabled->key;
+    const auto radiusKey = radius()->key;
     const std::array<inspector::Intent, 3> intents{
         inspector::EditPropertyIntent{.key = key, .phase = inspector::PropertyEditPhase::Begin},
         inspector::EditPropertyIntent{
@@ -1302,6 +1311,7 @@ TEST_F(InspectorInteractionFixture, AmbientOcclusionToggleHidesFieldsWithoutLosi
     ASSERT_TRUE(Reproject().IsOk());
     ASSERT_NE(radius(), nullptr);
     ASSERT_NE(intensity(), nullptr);
+    EXPECT_EQ(radius()->key, radiusKey);
     EXPECT_FLOAT_EQ(radius()->value, 0.7F);
     EXPECT_FLOAT_EQ(intensity()->value, 0.35F);
     ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
@@ -1348,12 +1358,13 @@ TEST_F(InspectorInteractionFixture, BloomVisibilityPreservesFieldKeysAndAuthored
     ASSERT_TRUE(Reproject().IsOk());
     const auto hiddenRows = section().rows.size();
     EXPECT_EQ(radius(), nullptr);
-    const auto bloom = std::ranges::find_if(section().rows, [](const auto& row) {
-        const auto* value = std::get_if<inspector::BoolRowModel>(&row);
+    const auto heading = std::ranges::find_if(section().rows, [](const auto& row) {
+        const auto* value = std::get_if<inspector::GroupHeadingRowModel>(&row);
         return value && value->label == "Bloom";
     });
-    ASSERT_NE(bloom, section().rows.end());
-    const auto toggleKey = std::get<inspector::BoolRowModel>(*bloom).key;
+    ASSERT_NE(heading, section().rows.end());
+    ASSERT_NE(heading + 1, section().rows.end());
+    const auto toggleKey = std::get<inspector::BoolRowModel>(*(heading + 1)).key;
     const auto toggle = [&](bool enabled) {
         const std::array<inspector::Intent, 3> intents{
             inspector::EditPropertyIntent{.key = toggleKey,
@@ -1395,7 +1406,10 @@ TEST_F(InspectorInteractionFixture, EnvironmentEndsWithBloomAndHasNoProjectAntiA
     ASSERT_FALSE(section->rows.empty());
     const auto* bloom = std::get_if<inspector::BoolRowModel>(&section->rows.back());
     ASSERT_NE(bloom, nullptr);
-    EXPECT_EQ(bloom->label, "Bloom");
+    EXPECT_EQ(bloom->label, "Enabled");
+    EXPECT_EQ(
+        std::get<inspector::GroupHeadingRowModel>(section->rows[section->rows.size() - 2]).label,
+        "Bloom");
     for (const auto& row : section->rows) {
         if (const auto* enumeration = std::get_if<inspector::EnumRowModel>(&row))
             EXPECT_NE(enumeration->label, "Anti-Aliasing");

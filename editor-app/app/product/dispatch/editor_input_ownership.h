@@ -16,7 +16,7 @@ inline constexpr std::string_view kReleaseGameInputAction = "duct.action.play.re
 inline constexpr std::string_view kStartPlaySessionAction = "duct.action.play.start";
 inline constexpr std::string_view kStartSimulateSessionAction = "duct.action.play.simulate";
 
-enum class ActionHandler { Command, Cancel, Panel, AssetBrowser, PlayInput };
+enum class ActionHandler { Command, Cancel, Panel, AssetBrowser, PlayInput, Preferences };
 [[nodiscard]] auto ResolveActionHandler(std::string_view action) noexcept -> ActionHandler;
 [[nodiscard]] auto IsSceneSelectionAction(std::string_view action) noexcept -> bool;
 

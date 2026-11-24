@@ -9,6 +9,7 @@
 # No application/platform/controller deps.
 
 add_library(duct_editor_surfaces STATIC
+    editor_settings_surface.cpp
     editor_profiler_surface.h
     editor_profiler_surface.cpp
     editor_ui_key.h

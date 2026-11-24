@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor-app/app/product/editor_product_settings.h"
+
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
 #include "editor-app/app/product/editor_product_frame_snapshot.h"
 #include "editor-app/app/product/editor_product_style_sheet.h"
@@ -50,7 +52,7 @@ struct ProductSurfaceCreateDesc {
     bool consoleVisualReview = false;
     bool sceneVisualReview = false;
     bool assetBrowserVisualReview = false;
-    ui_runtime::UserScale initialUiScale = ui_runtime::UserScale::Percent100;
+    ProductSettings settings{};
     const FrozenPaneRegistry* paneRegistry = nullptr;
     workspace::Session* workspaceSession = nullptr;
     ScenePaneFrameContext* paneFrameContext = nullptr;
@@ -66,6 +68,7 @@ struct ProductSurfaceDrawDesc {
     class AssetThumbnails* assetThumbnails = nullptr;
     app::EngineContext* engine = nullptr;
     DomainSession* domain = nullptr;
+    const SettingsSession* settings = nullptr;
     editor_framework::Services* services = nullptr;
     ChromeController* chrome = nullptr;
     IManagedWindowPlatform* managedWindows = nullptr;
@@ -93,8 +96,7 @@ struct ProductSurfaceCommitDesc {
 // state after the UI backend has finalized the frame.
 class ProductSurface final {
   public:
-    [[nodiscard]] static auto Create(const ProductSurfaceCreateDesc& desc)
-        -> Result<ProductSurface>;
+    [[nodiscard]] static auto Create(ProductSurfaceCreateDesc desc) -> Result<ProductSurface>;
 
     ProductSurface(const ProductSurface&) = delete;
     auto operator=(const ProductSurface&) -> ProductSurface& = delete;
@@ -113,6 +115,7 @@ class ProductSurface final {
                                          platform::WindowId primaryWindow) const -> Result<void>;
     [[nodiscard]] auto QueuePaneAction(const PaneStableKey& pane, std::string_view action,
                                        const DomainSession& domain) -> Result<void>;
+    void QueuePreferences();
     [[nodiscard]] auto HasModal() const -> bool;
     [[nodiscard]] auto HasPendingInputActivation() const -> bool;
 

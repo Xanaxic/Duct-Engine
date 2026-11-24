@@ -36,7 +36,7 @@ struct RenderPathCreateContext {
     EngineContext& engine;
     std::string_view shaderDirectory;
     std::optional<StartupGateWriter> startupGates;
-    config::TemporalAntiAliasingConfig temporalAntiAliasing{};
+    config::RenderingConfig rendering{};
 };
 
 /// Optional factory for injecting a custom render path from outside

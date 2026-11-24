@@ -38,6 +38,8 @@ namespace duct::rhi::vulkan::detail {
         return VK_PRESENT_MODE_IMMEDIATE_KHR;
     case PresentMode::Mailbox:
         return VK_PRESENT_MODE_MAILBOX_KHR;
+    case PresentMode::Adaptive:
+        return VK_PRESENT_MODE_FIFO_RELAXED_KHR;
     case PresentMode::Fifo:
     default:
         return VK_PRESENT_MODE_FIFO_KHR;

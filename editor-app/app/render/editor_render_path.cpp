@@ -844,7 +844,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
         .pipelineId = render_pipeline_forward::kRenderPipelineId,
         .pipelineRegistry = &pipelineRegistry,
         .capabilities = setupReport.capabilities,
-        .temporalAntiAliasing = createContext.temporalAntiAliasing,
+        .temporalAntiAliasing = createContext.rendering.TemporalAntiAliasing(),
     });
     if (sceneResult.IsErr()) {
         return duct::PropagateError(std::move(sceneResult).TakeError(), "EditorRenderPath scene");
@@ -984,12 +984,37 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                     "EditorRenderPath render-runtime startup completion");
     }
 
+    DUCT_TRY_ASSIGN(const auto presentation, context.rhiDevice->GetPresentationTargetInfo(
+                                                 context.primaryPresentationTarget));
+    const auto runningVSync = [](rhi::PresentMode mode) -> const char* {
+        switch (mode) {
+        case rhi::PresentMode::Immediate:
+            return "off";
+        case rhi::PresentMode::Fifo:
+            return "on";
+        case rhi::PresentMode::Mailbox:
+            return "mailbox";
+        case rhi::PresentMode::Adaptive:
+            return "adaptive";
+        }
+        return "on";
+    }(presentation.actualPresentMode);
     auto workbenchResult = path->impl_->workbench->Initialize(
         context,
         {.consoleVisualReview = desc.consoleVisualReview,
          .sceneVisualReview = desc.sceneVisualReview,
          .assetBrowserVisualReview = desc.assetBrowserVisualReview,
          .settings = desc.settings,
+         .projectRendering = {.current = std::move(createContext.rendering),
+                              .runningBackend =
+                                  context.rhiDevice->GetBackend() == rhi::Backend::D3D12
+                                      ? config::RenderingBackend::D3D12
+                                      : config::RenderingBackend::Vulkan,
+                              .runningVSync = runningVSync,
+                              .update =
+                                  [owner = path.get()](const config::RenderingConfig& rendering) {
+                                      return owner->UpdateProjectRendering(rendering);
+                                  }},
          .startupTransaction = desc.startupTransaction},
         startupGates);
     if (workbenchResult.IsErr()) {

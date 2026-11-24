@@ -128,6 +128,7 @@ struct Workbench::Impl {
     SceneWorkspacePaneKeys paneKeys{};
     std::optional<workspace::Session> workspaceSession{};
     std::optional<ProductSurface> productSurface{};
+    ProductSettings productSettings{};
 
     InputCaptureState inputCapture{};
     InputSession inputSession{};
@@ -492,6 +493,10 @@ struct Workbench::Impl {
         DUCT_TRY_ASSIGN(const auto action, domainSession.Actions().Get(routed.action));
         const auto* pane = routed.target ? std::get_if<PaneStableKey>(&*routed.target) : nullptr;
         const auto handler = ResolveActionHandler(action.stableName);
+        if (handler == ActionHandler::Preferences) {
+            productSurface->QueuePreferences();
+            return Result<void>::Ok();
+        }
         if (handler == ActionHandler::PlayInput) {
             // Session controls are resolved in HandleEvent before the native/UI boundary.
             return Result<void>::Ok();
@@ -562,6 +567,7 @@ auto Workbench::Initialize(app::EngineContext& engine, const WorkbenchDesc& desc
     auto next = std::make_unique<Impl>();
     next->desc = desc;
     next->settings = desc.settings;
+    next->productSettings = ProductSettings(engine.project, std::move(next->desc.projectRendering));
 
     auto domain = next->domainSession.Initialize(engine, startupGates);
     if (domain.IsErr()) {
@@ -670,7 +676,7 @@ auto Workbench::LoadWorkspaceIfNeeded(platform::Window& window, float paneTabHei
         ProductSurface::Create({.consoleVisualReview = impl_->desc.consoleVisualReview,
                                 .sceneVisualReview = impl_->desc.sceneVisualReview,
                                 .assetBrowserVisualReview = impl_->desc.assetBrowserVisualReview,
-                                .initialUiScale = impl_->settings->Settings().uiScale,
+                                .settings = std::move(impl_->productSettings),
                                 .paneRegistry = &*impl_->paneRegistry,
                                 .workspaceSession = &*impl_->workspaceSession,
                                 .paneFrameContext = &impl_->paneFrameContext,
@@ -989,6 +995,7 @@ auto Workbench::Draw(app::EngineContext& engine, WorkbenchDrawContext& drawConte
         {.assetThumbnails = drawContext.assetThumbnails,
          .engine = &engine,
          .domain = &impl_->domainSession,
+         .settings = impl_->settings,
          .services = &servicesValue,
          .chrome = &impl_->chromeController,
          .managedWindows = drawContext.managedWindows,
@@ -1120,7 +1127,8 @@ auto Workbench::EndFrame(app::EngineContext& engine,
          !viewport.Pane(impl_->viewportInputRouter.CaptureSlot()) ||
          viewport.Pane(impl_->viewportInputRouter.CaptureSlot())->window !=
              impl_->viewportInputRouter.CaptureWindow());
-    if (!viewport.ActivePane().has_value() || capturePaneGone) {
+    if (!viewport.ActivePane().has_value() || capturePaneGone ||
+        impl_->productSurface->HasModal()) {
         if (impl_->viewportInputRouter.IsGameCaptured()) {
             impl_->EndGameInput(engine);
         }

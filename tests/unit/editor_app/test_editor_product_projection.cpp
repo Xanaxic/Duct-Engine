@@ -493,6 +493,25 @@ class EditorWorkbenchProductPathTest : public EditorProductPathTest {
 
 enum class GameInputReleaseTrigger { Shortcut, FocusLoss, Stop };
 
+TEST_F(EditorWorkbenchProductPathTest, PreferencesChordOpensGeneralAndEscapeClosesSettings) {
+    RunFrame(true);
+    platform::Event chord{};
+    chord.type = platform::EventType::KeyDown;
+    chord.data.key.key = static_cast<int>(platform::KeyCode::Comma);
+    chord.data.key.modifiers = platform::KeyModifierFlags{} | platform::KeyModifier::Ctrl;
+    Queue(chord);
+    RunFrame(true);
+    chord.type = platform::EventType::KeyUp;
+    Queue(chord);
+    RunFrame(true, "editor.settings.field.9");
+    ASSERT_TRUE(observedTarget);
+    Key(platform::KeyCode::Escape, true);
+    RunFrame(true);
+    Key(platform::KeyCode::Escape, false);
+    RunFrame(true, "editor.settings.field.9", false);
+    EXPECT_FALSE(observedTarget);
+}
+
 class EditorPlayInputHarness : public EditorWorkbenchProductPathTest {
   protected:
     class Control final : public app::IApplicationControl {
@@ -3357,6 +3376,7 @@ class EditorCommandMenusTest : public EditorProductPathTest {
         auto drawn =
             surface->Draw({.engine = &engine,
                            .domain = &domain,
+                           .settings = &settings,
                            .services = &services,
                            .chrome = &chrome,
                            .managedWindows = &managedWindow,
@@ -4247,6 +4267,54 @@ TEST_F(EditorCommandMenusTest, ReservedCommandsAreExactlyTheUnregisteredEntries)
     check(kMainCommandMenus);
     for (const auto* menu : kContextCommandMenus)
         check(std::span{menu, 1});
+}
+
+TEST_F(EditorCommandMenusTest, SettingsCommandsOpenTheirPageAndModalBlocksTheToolbar) {
+    auto file = Build("File");
+    auto edit = Build("Edit");
+    ASSERT_TRUE(file.IsOk());
+    ASSERT_TRUE(edit.IsOk());
+    const auto* projectSettings = Find(file.Unwrap(), kProjectSettingsCommand);
+    const auto* preferences = Find(edit.Unwrap(), kPreferencesCommand);
+    ASSERT_NE(projectSettings, nullptr);
+    ASSERT_NE(preferences, nullptr);
+    EXPECT_FALSE(projectSettings->disabled);
+    EXPECT_FALSE(preferences->disabled);
+    EXPECT_EQ(preferences->shortcut, "Ctrl+,");
+
+    ClickProductTarget("editor.product.main_menu.File.popup.trigger");
+    ClickProductTarget(
+        "editor.product.main_menu.File.popup.item.duct.command.file.project_settings");
+    ASSERT_TRUE(surface->HasModal());
+    RunProductFrame("settings.aa.taa");
+    ClickProductTarget("editor.global_toolbar.workspace.profiler");
+    EXPECT_EQ(surface->ActivePage(), WorkspacePage::Scene);
+    ClickProductTarget("editor.settings.close");
+    ASSERT_FALSE(surface->HasModal());
+
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.preferences");
+    ASSERT_TRUE(surface->HasModal());
+    RunProductFrame("editor.settings.field.9");
+    RunProductFrame("editor.settings.shell");
+    ASSERT_TRUE(observedTarget);
+    auto& mouse = ImGui::GetIO();
+    mouse.AddMousePosEvent(observedTarget->min.x - 100.0F,
+                           (observedTarget->min.y + observedTarget->max.y) * 0.5F);
+    RunProductFrame();
+    mouse.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    RunProductFrame();
+    mouse.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    RunProductFrame();
+    mouse.AddInputCharactersUTF8("display adaptive");
+    RunProductFrame("editor.settings.field.3");
+    ClickProductTarget("editor.settings.nav.3");
+    RunProductFrame("editor.settings.field.10");
+    ClickProductTarget("editor.settings.close");
+
+    ClickProductTarget("editor.global_toolbar.settings");
+    ASSERT_TRUE(surface->HasModal());
+    RunProductFrame("editor.settings.field.10");
 }
 
 TEST_F(EditorCommandMenusTest, LightingOrderAndAutoPreviewCheckUseExistingCommandProjection) {

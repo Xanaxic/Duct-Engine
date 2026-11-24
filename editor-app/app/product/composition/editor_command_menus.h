@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor-app/app/product/editor_product_settings.h"
+
 #include "engine/ui/editor_framework/editor_binding_registry.h"
 #include "engine/ui/editor_framework/editor_command_registry.h"
 #include "engine/ui/editor_widgets/duct_command_menu.h"
@@ -17,6 +19,8 @@ enum class CommandMenuSlot {
     Panels,
     Utilities,
     ResetWorkspace,
+    ProjectSettings,
+    Preferences,
     Profiler,
     StatsOverlay,
     ImportAsset,
@@ -46,6 +50,10 @@ enum class CommandMenuSlot {
         return "window.panels";
     case CommandMenuSlot::Utilities:
         return "window.utilities";
+    case CommandMenuSlot::ProjectSettings:
+        return kProjectSettingsCommand;
+    case CommandMenuSlot::Preferences:
+        return kPreferencesCommand;
     case CommandMenuSlot::ResetWorkspace:
         return "window.reset_workspace_layout";
     case CommandMenuSlot::Profiler:

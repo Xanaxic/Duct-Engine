@@ -19,6 +19,7 @@ enum class KeyCode : std::int32_t {
     Backspace = 0x00000008,
     Tab = 0x00000009,
     Space = 0x00000020,
+    Comma = 0x0000002C,
     Slash = 0x0000002F,
     Delete = 0x0000007F,
 

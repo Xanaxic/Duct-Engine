@@ -34,7 +34,7 @@ enum class PlayMode : std::uint8_t { Play, Simulate };
 
 struct GlobalToolbarModel {
     WorkspacePage activePage = WorkspacePage::Scene;
-    ui_runtime::UserScale uiScale = ui_runtime::UserScale::Percent100;
+    bool settingsOpen = false;
     std::optional<global_toolbar::PlayMode> runningMode;
     bool startSessionAvailable = false;
     bool stopSessionAvailable = false;
@@ -90,11 +90,9 @@ struct SelectWorkspacePageIntent {
     WorkspacePage page = WorkspacePage::Scene;
 };
 
-struct SelectUiScaleIntent {
-    ui_runtime::UserScale scale = ui_runtime::UserScale::Percent100;
-};
+struct OpenSettingsIntent {};
 using GlobalToolbarIntent =
-    std::variant<GlobalCommandIntent, SelectWorkspacePageIntent, SelectUiScaleIntent>;
+    std::variant<GlobalCommandIntent, SelectWorkspacePageIntent, OpenSettingsIntent>;
 
 struct GlobalToolbarResult {
     std::vector<GlobalToolbarIntent> intents;
