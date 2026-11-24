@@ -36,8 +36,8 @@ struct InsetSurfaceDesc {
 
 // Flat field surface shared by form text, numbers and direct choices.
 [[nodiscard]] auto DrawFormFieldSurface(const dgui::Context& context, dgui::Canvas& canvas,
-                                        dgui::Rect rect, float rounding, bool hovered)
-    -> Result<void>;
+                                        dgui::Rect rect, float rounding, bool hovered,
+                                        ui_theme::ColorRole fillRole) -> Result<void>;
 [[nodiscard]] auto DrawFormFieldFocus(const dgui::Context& context, dgui::Canvas& canvas,
                                       dgui::Rect rect, float rounding) -> Result<void>;
 

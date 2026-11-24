@@ -16,7 +16,7 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 - **导航**：`PROJECT` 与 `EDITOR` 是分区文字，不可折叠。每区一层：`Rendering / Project` 和 `General / Viewport`。正文以扁平小节分区，不用手风琴。
 - **搜索**：跨四页按标签、分区、页名、分组和选项值过滤，同一输入的词全部匹配。结果带来源（如 `Project / Rendering`），直接可编辑；仍执行依赖条件。清空恢复所在页；点侧栏切页即清空。
 - **修改**：选项、数字和复位均直接提交；数字横拖超过 3 logical px 调值，松开提交；单击进入精确输入，Enter 提交，Esc 还原。项目名去首尾空白后必须非空，Enter 保存。写盘失败保留上次成功值，页脚显示 `Save Failed`，悬停看根因。
-- **恢复**：每行预留固定复位槽，仅偏离默认且可复位时显示图标。TAA 子项即使隐藏，仍计入 `Reset Page` 可用状态；只复位导航选中页，不受搜索范围影响。项目名和只读路径不复位。
+- **恢复**：可复位控件旁预留复位槽，仅偏离默认且可复位时显示图标。TAA 子项即使隐藏，仍计入 `Reset Page` 可用状态；只复位导航选中页，不受搜索范围影响。项目名和只读路径不复位。
 - **关闭**：`Close`、标题栏 `×` 和 Esc 关闭同一模态；Esc 先取消数字或文本编辑，或退出搜索焦点。后台恢复输入，齿轮回中性。
 - **重启**：VSync 与 Graphics Backend 写入待下次启动值。与实际交换链模式或设备后端不一致时显示 `Restart`，切回实际值立即消失。若设备不支持所选模式并回退，重启后仍会显示差异。
 
@@ -45,20 +45,20 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 
 ## 3. 控件与 token
 
-主题唯一来源：[MakeEditorGraphiteSource](../../../engine/ui/ui_theme/ui_theme.cpp)。参照 [Profiler](profiler.html) 的 11 px Body / 12 px PanelTitle、1 px 边和 4 px 控件圆角，以及 [Scene Tool Panels](scene-tool-panels.html) 的槽位和分组。HTML 内嵌仓库 Inter Regular（附 OFL），窄屏和缺字体时有系统回落。
+主题唯一来源：[MakeEditorGraphiteSource](../../../engine/ui/ui_theme/ui_theme.cpp)。正式 Settings 标题使用 Ui；导航、标签、字段与页脚动作使用 Small（14 logical px）。正文按 35 px 行距排版，分组之间留 10 px，由一条横线分隔。Anti-Aliasing 分组内的开关标作 Method，搜索时保留完整字段名。数值框与项目名使用内凹底色，与二选一和下拉控件区分。HTML 内嵌仓库 Inter Regular（附 OFL），窄屏和缺字体时有系统回落。
 
 | 原型部位 | 生产 recipe / owner | Token 与状态 |
 |---|---|---|
-| Modal header、侧栏、正文、footer | `StructuredModal`（`headerRect` / `bodyRect` / `footerRect` / `sidebarRect` / `sidebarInsetRect`）；Surface 决定分栏与焦点 | `SurfaceModal`、`SurfaceModalHeader/Footer/Sidebar/SidebarInset`、1 px `Divider`、6 logical px 圆角外框、主题 `modalDimOpacity`；标题 `PanelTitleStrong` |
+| Modal header、侧栏、正文、footer | `StructuredModal`（`headerRect` / `bodyRect` / `footerRect` / `sidebarRect` / `sidebarInsetRect`）；Surface 决定分栏与焦点 | `SurfaceModal`、`SurfaceModalHeader/Footer/Sidebar/SidebarInset`、1 px `Divider`、6 logical px 圆角外框、主题 `modalDimOpacity`；标题 `Ui` |
 | Header 搜索 | `SearchField(ModalHeader)`+ 现有安静清空图标 | `SurfaceSearch`、`Border`、`TextSecondary`、四边 `Accent` 焦点框 |
-| 左导航 / 分组 | `Row(Navigation)` 负责圆角选择底及上下各内缩 4 px 的橙条；Settings 的小节使用标题和 1 px 水平线 | `SurfaceSelected` / `SurfaceRaisedHover`、`Accent`、`Divider` |
+| 左导航 / 分组 | `Row(Navigation)` 负责圆角选择底及上下各内缩 4 px 的橙条；分类前置 16 px 功能图标，Settings 的小节用自然大小写标题和 1 px 水平线 | `SurfaceSelected` / `SurfaceRaisedHover`、`Accent`、`Divider` |
 | 下拉、数字、复选框 | `Select`、`NumberField`（内部 `dgui::NumberEdit`）、`DrawCheckbox` | `SurfaceInset` / `SurfaceControl`、`Border` / `BorderStrong`、`Accent` 焦点、`ToggleOnFill`；数字等宽，checkbox 18 px |
 | AA / Exposure 分段 | 复用 Inspector Mobility 现有两段式视觉和交互，及 `.seg` 的等宽结构；三处共用 `editor_widgets::SegmentedControl` | `SurfaceControl`、`SurfaceSelected`、`Accent` 描边；`SurfaceRaisedHover` / `SurfaceActive` |
 | Environment 资产 / Inspector 标题 | 复用 Inspector 的资产引用行和面板头；原型默认浏览器 Select 只演示选中值 | 四个标题均使用标准 Inspector 段头；单值数值保持单格宽度 |
 | 页脚 / 关闭 / 单行复位 | `Button(Dialog)`：`Reset Page`、`Close` 为 Secondary + Normal；`Button(ModalClose)` 为 Utility；复位为安静 Utility 图标 | `SurfaceRaised`、`Border`、`TextPrimary`；行复位出现不挤列 |
 | 滚动、Tag、Tooltip | `Scrollbar` 固定 11 px Inspector gutter；Tag 复用既有语义；`DrawStandardTooltip` | `ScrollbarBackground` / `ScrollbarGrab` / `ScrollbarGrabHovered`；`TagWarning*`、`TagNeutral*`；`SurfacePopup` + `BorderStrong` |
 
-表单值列左对齐：数字、分段、下拉、项目名分别宽 112 / 168 / 180 / 210 logical px，不足时截短。Restart 紧跟下拉框，间距 8 px；行尾保留复位槽。输入框外圆角 4 px，数值和单位之间留一空格。
+表单值列左对齐：数字、分段、下拉、项目名分别宽 112 / 168 / 180 / 210 logical px，不足时截短。Restart 紧跟下拉框，间距 8 px；复位图标距控件 6 px；需要 Restart 时排在标签之后。输入框外圆角 4 px，数值和单位之间留一空格。
 
 ## 4. 会话边界
 

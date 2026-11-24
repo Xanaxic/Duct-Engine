@@ -142,9 +142,10 @@ auto DrawInsetSurface(const dgui::Context& context, dgui::Canvas& canvas,
 }
 
 auto DrawFormFieldSurface(const dgui::Context& context, dgui::Canvas& canvas, dgui::Rect rect,
-                          float rounding, bool hovered) -> Result<void> {
+                          float rounding, bool hovered, ui_theme::ColorRole fillRole)
+    -> Result<void> {
     using Color = ui_theme::ColorRole;
-    DUCT_TRY_ASSIGN(const auto fill, context.ResolveColor(Color::SurfaceControl));
+    DUCT_TRY_ASSIGN(const auto fill, context.ResolveColor(fillRole));
     DUCT_TRY_ASSIGN(const auto border,
                     context.ResolveColor(hovered ? Color::BorderStrong : Color::Border));
     DUCT_TRY(canvas.AddRectFilled(rect.min, rect.max, fill, rounding));

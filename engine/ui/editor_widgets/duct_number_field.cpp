@@ -38,8 +38,9 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
                                          std::get<ui_theme::FontBinding>(desc.font)));
     DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(context, desc.rect));
     if (desc.formChrome) {
-        DUCT_TRY(
-            DrawFormFieldSurface(context, canvas, desc.rect, 4 * unit, hovered && !desc.disabled));
+        DUCT_TRY(DrawFormFieldSurface(context, canvas, desc.rect, 4 * unit,
+                                      hovered && !desc.disabled,
+                                      ui_theme::ColorRole::SurfaceInset));
     } else {
         DUCT_TRY(DrawInsetSurface(context, canvas,
                                   {.rect = desc.rect, .rounding = 2 * unit, .scale = scale}));

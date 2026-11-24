@@ -3,8 +3,6 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_context.h"
 
-#include <cctype>
-
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ui/dgui/dgui_color.h"
@@ -81,23 +79,16 @@ auto DrawCompactDivider(dgui::Canvas& canvas, const CompactDividerDesc& desc) ->
 }
 
 auto DrawFormGroupHeading(const dgui::Context& context, dgui::Canvas& canvas, dgui::Rect rect,
-                          std::string_view label) -> Result<void> {
-    DUCT_TRY_ASSIGN(const auto scale, context.LayoutScale());
-    DUCT_TRY_ASSIGN(const auto font, context.ResolveFont(ui_theme::FontRole::Annotation));
-    DUCT_TRY_ASSIGN(const auto text, context.ResolveColor(ui_theme::ColorRole::TextSecondary));
-    DUCT_TRY_ASSIGN(const auto line, context.ResolveColor(ui_theme::ColorRole::Divider));
-    std::string upper(label);
-    for (auto& c : upper)
-        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    DUCT_TRY_ASSIGN(const auto size, canvas.MeasureText(font, upper));
-    const float y = (rect.min.y + rect.max.y) * 0.5F;
-    DUCT_TRY(canvas.AddText(font, {rect.min.x, y - size.y * 0.5F}, text, upper));
-    const float start = rect.min.x + size.x + 8.0F * scale.Value();
-    if (rect.max.x - start >= 1.0F) {
-        const float lineY = std::floor(y) + 0.5F;
-        DUCT_TRY(canvas.AddLine({start, lineY}, {rect.max.x, lineY}, line, 1.0F));
+                          std::string_view label, bool separate) -> Result<void> {
+    if (separate) {
+        DUCT_TRY_ASSIGN(const auto line, context.ResolveColor(ui_theme::ColorRole::Divider));
+        DUCT_TRY(canvas.AddLine(rect.min, {rect.max.x, rect.min.y}, line, 1.0F));
     }
-    return Result<void>::Ok();
+    DUCT_TRY_ASSIGN(const auto font, context.ResolveFont(ui_theme::FontRole::Small));
+    DUCT_TRY_ASSIGN(const auto text, context.ResolveColor(ui_theme::ColorRole::TextPrimary));
+    DUCT_TRY_ASSIGN(const auto size, canvas.MeasureText(font, label));
+    return canvas.AddText(font, {rect.min.x, rect.min.y + (rect.Height() - size.y) * 0.5F}, text,
+                          label);
 }
 
 } // namespace duct::editor_widgets

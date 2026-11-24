@@ -340,6 +340,7 @@ struct ChromeColors {
         .rounding = kDialogRounding,
     };
     if (desc.disabled) {
+        chrome.icon = chrome.foreground;
         return chrome;
     }
     if (desc.selected) {

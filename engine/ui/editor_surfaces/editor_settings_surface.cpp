@@ -28,9 +28,14 @@ using Font = ui_theme::FontRole;
 constexpr std::array kPages{Page::Rendering, Page::Project, Page::General, Page::Viewport};
 constexpr std::array<std::string_view, kPages.size()> kNavLabels{"Rendering", "Project", "General",
                                                                  "Viewport"};
-constexpr float kRowHeight = 32;
-constexpr float kSearchRowHeight = 38;
-constexpr float kHeadingHeight = 22;
+constexpr std::array kNavIcons{
+    ui_theme::EditorIconRole::EditorShading, ui_theme::EditorIconRole::EditorProject,
+    ui_theme::EditorIconRole::EditorSettings, ui_theme::EditorIconRole::EditorViewportLayout};
+constexpr float kRowHeight = 35;
+constexpr float kSearchRowHeight = 42;
+constexpr float kHeadingHeight = 27;
+constexpr float kSectionGap = 10;
+constexpr float kControlHeight = 28;
 
 auto Box(float x, float y, float w, float h) -> dgui::Rect {
     return {{x, y}, {x + w, y + h}};
@@ -46,7 +51,7 @@ auto Contains(dgui::Rect rect, dgui::Vec2 point) -> bool {
 }
 
 auto TextLine(const dgui::Context& ctx, dgui::Canvas& canvas, dgui::Rect rect,
-              std::string_view text, Font role = Font::Body, Color tone = Color::TextPrimary,
+              std::string_view text, Font role = Font::Small, Color tone = Color::TextPrimary,
               bool centered = false) -> Result<void> {
     if (text.empty())
         return Result<void>::Ok();
@@ -93,26 +98,29 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
     const float s = scale.Value();
     const bool disabled = IsProject(field.page) && !projectOpen;
     const auto id = "editor.settings.field." + std::to_string(static_cast<int>(field.field));
-    const float controlX = row.min.x + std::min(206 * s, row.Width() * 0.39F);
-    const float resetX = row.max.x - 24 * s;
+    const float controlX = row.min.x + std::min(184 * s, row.Width() * 0.37F);
+    const float railRight = row.max.x - 24 * s;
     const bool canShowRestart = field.field == Field::VSync || field.field == Field::Backend;
     const auto* choiceModel = std::get_if<Choice>(&field.control);
     const auto* textModel = std::get_if<Text>(&field.control);
-    const float available = resetX - controlX - (canShowRestart ? 60 : 7) * s;
+    const float available = railRight - controlX - (canShowRestart ? 60 : 7) * s;
     const float width = choiceModel           ? (choiceModel->segmented ? 168 : 180) * s
                         : !textModel          ? 112 * s
                         : textModel->editable ? 210 * s
                                               : available;
     const float valueRight = controlX + std::min(width, available);
+    const float resetX = valueRight + (field.restart ? 60.0F : 6.0F) * s;
     const auto label =
-        Box(row.min.x, row.min.y, controlX - row.min.x - 10 * s, searching ? 22 * s : row.Height());
-    const auto value =
-        Box(controlX, row.min.y + (row.Height() - 25 * s) * 0.5F, valueRight - controlX, 25 * s);
-    DUCT_TRY(TextLine(ctx, canvas, label, field.label, Font::Body,
-                      disabled ? Color::TextDisabled : Color::TextPrimary));
+        Box(row.min.x, row.min.y, controlX - row.min.x - 10 * s, searching ? 24 * s : row.Height());
+    const auto value = Box(controlX, row.min.y + (row.Height() - kControlHeight * s) * 0.5F,
+                           valueRight - controlX, kControlHeight * s);
+    // The group already names anti-aliasing; search results need the standalone field name.
+    const auto caption = !searching && field.field == Field::AntiAliasing ? "Method" : field.label;
+    DUCT_TRY(TextLine(ctx, canvas, label, caption, Font::Small,
+                      disabled ? Color::TextDisabled : Color::TextSecondary));
     if (searching)
         DUCT_TRY(TextLine(ctx, canvas, Box(label.min.x, label.max.y - 1 * s, label.Width(), 13 * s),
-                          PageLabel(field.page), Font::Annotation, Color::TextSecondary));
+                          PageLabel(field.page), Font::Body, Color::TextSecondary));
     if (value.Width() <= 8 * s)
         return Result<void>::Ok();
 
@@ -124,7 +132,7 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                 segments[i] = {.id = choice->options[i].id,
                                .label = choice->options[i].label,
                                .selected = i == choice->selected};
-            DUCT_TRY_ASSIGN(const auto font, ctx.ResolveFont(Font::Body));
+            DUCT_TRY_ASSIGN(const auto font, ctx.ResolveFont(Font::Small));
             DUCT_TRY_ASSIGN(const auto picked,
                             editor_widgets::SegmentedControl(ctx, canvas, {id}, value, font,
                                                              segments, disabled));
@@ -138,7 +146,7 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                                         .rect = value,
                                         .options = choice->options,
                                         .selectedOption = choice->options[choice->selected].id,
-                                        .fontRole = Font::Body,
+                                        .fontRole = Font::Small,
                                         .disabled = disabled}));
             if (picked.committedOption) {
                 const auto option = std::ranges::find_if(choice->options, [&](const auto& item) {
@@ -159,6 +167,7 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                                                      .step = number->step,
                                                      .minimum = number->minimum,
                                                      .maximum = number->maximum,
+                                                     .font = Font::Small,
                                                      .disabled = disabled,
                                                      .displaySuffix = number->suffix,
                                                      .formChrome = true}));
@@ -169,7 +178,8 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
         const auto& text = std::get<Text>(field.control);
         if (text.editable && !disabled) {
             DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(ctx, value));
-            DUCT_TRY(editor_widgets::DrawFormFieldSurface(ctx, canvas, value, 4 * s, hovered));
+            DUCT_TRY(editor_widgets::DrawFormFieldSurface(ctx, canvas, value, 4 * s, hovered,
+                                                          Color::SurfaceInset));
             if (!result.view.nameDraft)
                 result.view.nameDraft = text.value;
             DUCT_TRY(dgui::SetCursorScreenPosition(ctx, value.min));
@@ -178,7 +188,7 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                                                   .padding = {6 * s, 6 * s}}));
             DUCT_TRY_ASSIGN(const auto edit, dgui::TextInput(ctx, {.id = {id},
                                                                    .value = &*result.view.nameDraft,
-                                                                   .font = Font::Body,
+                                                                   .font = Font::Small,
                                                                    .width = value.Width()}));
             DUCT_TRY(style.End());
             if (edit.active)
@@ -193,13 +203,13 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                 result.view.nameDraft.reset();
             }
         } else {
-            DUCT_TRY(TextLine(ctx, canvas, value, text.value, Font::Body, Color::TextSecondary));
+            DUCT_TRY(TextLine(ctx, canvas, value, text.value, Font::Small, Color::TextSecondary));
         }
     }
 
     if (field.canReset && !disabled) {
         const auto resetId = id + ".reset";
-        const auto resetRect = Box(resetX, value.min.y, 24 * s, 25 * s);
+        const auto resetRect = Box(resetX, value.min.y, 24 * s, value.Height());
         DUCT_TRY_ASSIGN(
             const auto reset,
             editor_widgets::Button(ctx, canvas,
@@ -216,7 +226,9 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                       hint));
     }
     if (field.restart)
-        DUCT_TRY(Tag(ctx, canvas, Box(value.max.x + 8 * s, value.min.y + 4 * s, 46 * s, 17 * s),
+        DUCT_TRY(Tag(ctx, canvas,
+                     Box(value.max.x + 8 * s, value.min.y + (value.Height() - 18 * s) * 0.5F,
+                         46 * s, 18 * s),
                      "Restart", Color::TagWarningFill, Color::TagWarningBorder,
                      Color::TagWarningText, s));
     const std::string_view reason =
@@ -319,7 +331,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
                     editor_widgets::StructuredModal(ctx, canvas,
                                                     {.id = {"editor.settings.shell"},
                                                      .title = "Settings",
-                                                     .titleFontRole = Font::PanelTitleStrong,
+                                                     .titleFontRole = Font::Ui,
                                                      .modalRect = modal,
                                                      .headerRect = regions.headerRect,
                                                      .bodyRect = body,
@@ -329,9 +341,9 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
     DUCT_TRY_ASSIGN(const auto escape, dgui::KeyPressed(ctx, dgui::Key::Escape, false));
     DUCT_TRY_ASSIGN(const auto enter, dgui::KeyPressed(ctx, dgui::Key::Enter, false));
 
-    const float searchWidth = std::min(242 * s, width * 0.47F);
+    const float searchWidth = std::min(214 * s, width * 0.47F);
     const auto searchRect = Box(shell.geometry.closeButtonRect.min.x - searchWidth - 8 * s,
-                                origin.y + 10 * s, searchWidth, 24 * s);
+                                origin.y + 8 * s, searchWidth, 28 * s);
     DUCT_TRY_ASSIGN(const auto search, editor_widgets::SearchField(
                                            ctx, canvas,
                                            {.id = {"editor.settings.search"},
@@ -339,7 +351,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
                                             .kind = editor_widgets::SearchFieldKind::ModalHeader,
                                             .placeholder = "Search Settings",
                                             .value = &result.view.query,
-                                            .font = Font::Body,
+                                            .font = Font::Small,
                                             .scale = scale,
                                             .trailingWidth = 22 * s}));
     if (!result.view.query.empty()) {
@@ -348,7 +360,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
             editor_widgets::Button(
                 ctx, canvas,
                 {.id = {"editor.settings.search.clear"},
-                 .rect = Box(searchRect.max.x - 25 * s, searchRect.min.y, 25 * s, 24 * s),
+                 .rect = Box(searchRect.max.x - 25 * s, searchRect.min.y, 25 * s, 28 * s),
                  .kind = editor_widgets::ButtonKind::AssetToolbar,
                  .semantics = {.role = editor_widgets::ActionRole::Utility},
                  .presentation = editor_widgets::ButtonPresentation::Icon,
@@ -367,13 +379,13 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
     for (std::size_t i = 0; i < kPages.size(); ++i) {
         if (i == 0 || i == 2) {
             if (i != 0)
-                navY += 9 * s;
-            DUCT_TRY(
-                TextLine(ctx, canvas, Box(sidebar.min.x + 14 * s, navY, sideWidth - 24 * s, 20 * s),
-                         i == 0 ? "PROJECT" : "EDITOR", Font::Annotation, Color::TextSecondary));
-            navY += 20 * s;
+                navY += 15 * s;
+            DUCT_TRY(TextLine(
+                ctx, canvas, Box(sidebar.min.x + 14 * s, navY, sideWidth - 24 * s, 20 * s),
+                i == 0 ? "PROJECT" : "EDITOR", Font::PanelTitleStrong, Color::TextSecondary));
+            navY += 23 * s;
         }
-        const auto rect = Box(sidebar.min.x + 7 * s, navY, sideWidth - 14 * s, 27 * s);
+        const auto rect = Box(sidebar.min.x + 7 * s, navY, sideWidth - 14 * s, 32 * s);
         const auto navId = "editor.settings.nav." + std::to_string(i);
         DUCT_TRY_ASSIGN(const auto item,
                         editor_widgets::Row(ctx, canvas,
@@ -387,10 +399,15 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
             result.selectedPage = kPages[i];
             result.view = {};
         }
-        DUCT_TRY(TextLine(ctx, canvas,
-                          Box(rect.min.x + 9 * s, rect.min.y, rect.Width() - 14 * s, rect.Height()),
-                          kNavLabels[i]));
-        navY += 29 * s;
+        const bool selected = kPages[i] == model.page;
+        DUCT_TRY_ASSIGN(const auto tint,
+                        ctx.ResolveColor(selected ? Color::Accent : Color::TextSecondary));
+        const auto icon = Box(rect.min.x + 10 * s, rect.min.y + 8 * s, 16 * s, 16 * s);
+        DUCT_TRY(canvas.AddIcon(kNavIcons[i], icon.min, icon.max, tint));
+        DUCT_TRY(TextLine(
+            ctx, canvas, Box(rect.min.x + 34 * s, rect.min.y, rect.Width() - 38 * s, rect.Height()),
+            kNavLabels[i], Font::Small, selected ? Color::TextPrimary : Color::TextSecondary));
+        navY += 34 * s;
     }
     DUCT_TRY(navClip.End());
 
@@ -408,7 +425,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
     std::string_view group;
     for (const auto& field : fields) {
         if (!searching && group != field.group)
-            contentHeight += kHeadingHeight * s;
+            contentHeight += (kHeadingHeight + (group.empty() ? 0 : kSectionGap)) * s;
         group = field.group;
         contentHeight += rowHeight;
     }
@@ -427,9 +444,11 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
         float y = content.min.y - offset;
         for (const auto& field : fields) {
             if (!searching && group != field.group) {
+                if (!group.empty())
+                    y += kSectionGap * s;
                 DUCT_TRY(editor_widgets::DrawFormGroupHeading(
                     ctx, canvas, Box(content.min.x, y, content.Width(), kHeadingHeight * s),
-                    field.group));
+                    field.group, !group.empty()));
                 y += kHeadingHeight * s;
             }
             group = field.group;
@@ -462,27 +481,29 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
     }
     result.view.scroll = offset / s;
 
-    const float buttonY = footer.min.y + 8 * s;
+    const float buttonY = footer.min.y + 7 * s;
     DUCT_TRY_ASSIGN(
         const auto reset,
         editor_widgets::Button(ctx, canvas,
                                {.id = {"editor.settings.reset_page"},
-                                .rect = Box(footer.min.x + 13 * s, buttonY, 84 * s, 28 * s),
+                                .rect = Box(footer.min.x + 14 * s, buttonY, 104 * s, 30 * s),
+                                .presentation = editor_widgets::ButtonPresentation::IconAndText,
                                 .label = "Reset Page",
-                                .fontRole = Font::Body,
+                                .iconRole = ui_theme::EditorIconRole::EditorUndo,
+                                .fontRole = Font::Small,
                                 .disabled = !model.canResetPage || result.selectedPage.has_value(),
                                 .scale = scale}));
     DUCT_TRY_ASSIGN(const auto close, editor_widgets::Button(ctx, canvas,
                                                              {.id = {"editor.settings.close"},
-                                                              .rect = Box(footer.max.x - 81 * s,
-                                                                          buttonY, 68 * s, 28 * s),
+                                                              .rect = Box(footer.max.x - 98 * s,
+                                                                          buttonY, 84 * s, 30 * s),
                                                               .label = "Close",
-                                                              .fontRole = Font::Body,
+                                                              .fontRole = Font::Small,
                                                               .scale = scale}));
     if (reset.clicked)
         result.change = ResetPage{};
     if (!model.error.empty()) {
-        const auto error = Box(footer.min.x + 119 * s, buttonY + 4 * s, 83 * s, 20 * s);
+        const auto error = Box(footer.min.x + 130 * s, buttonY + 4 * s, 83 * s, 20 * s);
         DUCT_TRY(Tag(ctx, canvas, error, "Save Failed", Color::TagErrorFill, Color::TagErrorBorder,
                      Color::TagErrorText, s));
         DUCT_TRY(Hint(ctx, input, error, {"editor.settings.error"}, {}, model.error, hint));

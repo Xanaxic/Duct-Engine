@@ -17,7 +17,8 @@ auto SegmentedControl(const dgui::Context& context, dgui::Canvas& canvas, dgui::
         rect.max.y - rect.min.y <= 2.0F * inset)
         return Result<SegmentedControlResult>::Ok({});
     const float segmentWidth = width / static_cast<float>(options.size());
-    DUCT_TRY(DrawFormFieldSurface(context, canvas, rect, 4 * scale.Value(), false));
+    DUCT_TRY(DrawFormFieldSurface(context, canvas, rect, 4 * scale.Value(), false,
+                                  Color::SurfaceControl));
     const float segmentRadius = 3 * scale.Value();
     DUCT_TRY_ASSIGN(const auto selected, context.ResolveColor(Color::SurfaceSelected));
     DUCT_TRY_ASSIGN(const auto hover, context.ResolveColor(Color::SurfaceRaisedHover));
