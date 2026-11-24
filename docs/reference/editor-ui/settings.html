@@ -172,13 +172,13 @@ dialog[open] { display:grid; grid-template-rows:44px minmax(0,1fr) 44px; animati
 .results .srow { min-height:calc(38px * var(--scale)); padding:3px 0; box-shadow:inset 0 -1px var(--divider); }
 .results .srow:focus-within,.results .srow:hover { background:#ffffff04; }
 .results mark { background:none; color:var(--orange-hover); }
-.modal-foot { display:flex; gap:10px; align-items:center; justify-content:space-between; padding:0 12px;
+.modal-foot { display:flex; align-items:center; justify-content:flex-end; padding:0 14px;
   background:var(--toolbar); border-top:1px solid var(--divider); border-radius:0 0 5px 5px; }
-.action { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:65px; height:27px; padding:0 9px;
-  background:var(--raised); border:1px solid var(--border); border-radius:var(--radius); box-shadow:inset 0 1px #ffffff0a; }
-.action:not(:disabled):hover { background:var(--hover); border-color:var(--strong); }
-.action:not(:disabled):active { background:var(--active); }
-.action:disabled { opacity:.65; }
+.action { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:104px; height:30px; padding:0 9px;
+  background:var(--orange); color:var(--chrome); border:0; border-radius:2px; box-shadow:inset 0 1px #ffffff24,inset 0 -1px #0002,0 1px #0003; }
+.action:not(:disabled):hover { filter:brightness(1.03); }
+.action:not(:disabled):active { box-shadow:inset 0 1px #0003,inset 0 -1px #ffffff24; }
+.action:disabled { background:color-mix(in srgb,var(--orange) 27%,var(--toolbar)); color:var(--secondary); box-shadow:none; }
 .field,.seg { --field-height:calc(25px * var(--scale)); height:var(--field-height); background:var(--field);
   border:1px solid var(--border); border-radius:var(--radius); box-shadow:inset 0 1px #ffffff07; }
 .field:not(.readout):hover { border-color:var(--strong); }
@@ -450,7 +450,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   </div>
   <footer class="modal-foot">
     <button class="action" id="reset-page" data-icon-leading="reset">Reset Page</button>
-    <button class="action" id="close">Close</button>
   </footer>
   <div class="tip" id="settings-tip" role="tooltip" hidden></div>
 </dialog>
@@ -836,14 +835,13 @@ for(const item of document.querySelectorAll('[data-open]')) item.addEventListene
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.menu')) menusClose();});
 gear.addEventListener('click',()=>showSettings(null,gear));
 $('title-close').addEventListener('click',closeSettings);
-$('close').addEventListener('click',closeSettings);
 modal.addEventListener('cancel',e=>{e.preventDefault();closeSettings();});
 search.addEventListener('input',()=>renderSettings());
 $('clear-search').addEventListener('click',()=>{search.value='';renderSettings();search.focus();});
 $('reset-page').addEventListener('click',()=>{
   for(const f of allFields(pages[page].groups)) if(f.kind!=='read') settings[f.id]=f.value;
   applyWorkbenchSettings(); refreshSettings(); persist();
-  $('close').focus({preventScroll:true});
+  $('title-close').focus({preventScroll:true});
 });
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key===','){e.preventDefault();showSettings('general',gear);}

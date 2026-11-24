@@ -68,7 +68,6 @@ struct Model {
     std::span<const FieldModel> fields;
     bool canResetPage = false;
     bool projectOpen = false;
-    std::string_view error{};
 };
 
 struct ViewState {

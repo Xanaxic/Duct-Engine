@@ -485,35 +485,22 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
     result.view.scroll = offset / s;
 
     const float buttonY = footer.min.y + 7 * s;
+    const float resetWidth = 104 * s;
     DUCT_TRY_ASSIGN(
         const auto reset,
-        editor_widgets::Button(ctx, canvas,
-                               {.id = {"editor.settings.reset_page"},
-                                .rect = Box(footer.min.x + 14 * s, buttonY, 104 * s, 30 * s),
-                                .presentation = editor_widgets::ButtonPresentation::IconAndText,
-                                .label = "Reset Page",
-                                .iconRole = ui_theme::EditorIconRole::EditorUndo,
-                                .fontRole = Font::Small,
-                                .disabled = !model.canResetPage || result.selectedPage.has_value(),
-                                .surface = editor_widgets::ButtonSurface::RaisedAccent,
-                                .scale = scale}));
-    DUCT_TRY_ASSIGN(
-        const auto close,
-        editor_widgets::Button(ctx, canvas,
-                               {.id = {"editor.settings.close"},
-                                .rect = Box(footer.max.x - 98 * s, buttonY, 84 * s, 30 * s),
-                                .label = "Close",
-                                .fontRole = Font::Small,
-                                .surface = editor_widgets::ButtonSurface::Raised,
-                                .scale = scale}));
+        editor_widgets::Button(
+            ctx, canvas,
+            {.id = {"editor.settings.reset_page"},
+             .rect = Box(footer.max.x - 14 * s - resetWidth, buttonY, resetWidth, 30 * s),
+             .presentation = editor_widgets::ButtonPresentation::IconAndText,
+             .label = "Reset Page",
+             .iconRole = ui_theme::EditorIconRole::EditorUndo,
+             .fontRole = Font::Small,
+             .disabled = !model.canResetPage || result.selectedPage.has_value(),
+             .surface = editor_widgets::ButtonSurface::RaisedAccent,
+             .scale = scale}));
     if (reset.clicked)
         result.change = ResetPage{};
-    if (!model.error.empty()) {
-        const auto error = Box(footer.min.x + 130 * s, buttonY + 4 * s, 83 * s, 20 * s);
-        DUCT_TRY(Tag(ctx, canvas, error, "Save Failed", Color::TagErrorFill, Color::TagErrorBorder,
-                     Color::TagErrorText, s));
-        DUCT_TRY(Hint(ctx, input, error, {"editor.settings.error"}, {}, model.error, hint));
-    }
     if (!hint.message.empty()) {
         const auto tooltip =
             hint.label.empty()
@@ -522,7 +509,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
         DUCT_TRY(
             editor_widgets::DrawStandardTooltip(ctx, canvas, tooltip, hint.rect, modal, scale));
     }
-    result.close = shell.closeClicked || close.clicked || (escape.pressed && !cancelledEdit);
+    result.close = shell.closeClicked || (escape.pressed && !cancelledEdit);
     if (result.close)
         DUCT_TRY(dgui::CloseCurrentPopup(ctx));
     DUCT_TRY(popup.End());

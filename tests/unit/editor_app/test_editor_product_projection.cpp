@@ -4321,7 +4321,12 @@ TEST_F(EditorCommandMenusTest, SettingsCommandsOpenTheirPageAndModalBlocksTheToo
     RunProductFrame("settings.aa.taa");
     ClickProductTarget("editor.global_toolbar.workspace.profiler");
     EXPECT_EQ(surface->ActivePage(), WorkspacePage::Scene);
-    ClickProductTarget("editor.settings.close");
+    RunProductFrame("editor.settings.reset_page");
+    ASSERT_TRUE(observedTarget);
+    const auto modal = dgui::test::OpenPopupRect();
+    ASSERT_TRUE(modal);
+    EXPECT_FLOAT_EQ(modal->max.x - observedTarget->max.x, 14);
+    ClickProductTarget("editor.settings.shell");
     ASSERT_FALSE(surface->HasModal());
 
     ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
@@ -4348,7 +4353,7 @@ TEST_F(EditorCommandMenusTest, SettingsCommandsOpenTheirPageAndModalBlocksTheToo
     ASSERT_TRUE(observedTarget);
     EXPECT_FLOAT_EQ(observedTarget->Width(), 112.0F);
     EXPECT_FLOAT_EQ(observedTarget->min.x, controlX);
-    ClickProductTarget("editor.settings.close");
+    ClickProductTarget("editor.settings.shell");
 
     ClickProductTarget("editor.global_toolbar.settings");
     ASSERT_TRUE(surface->HasModal());

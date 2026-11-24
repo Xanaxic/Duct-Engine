@@ -2049,9 +2049,12 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     }
     if (pending.openPreferences)
         impl_->settings.Open(settings::Page::General);
-    if (pending.settings)
-        impl_->settings.Commit(std::move(*pending.settings), *desc.settings,
-                               desc.domain->CameraTuning());
+    if (pending.settings) {
+        auto applied = impl_->settings.Commit(std::move(*pending.settings), *desc.settings,
+                                              desc.domain->CameraTuning());
+        if (applied.IsErr())
+            DUCT_LOG_ERROR_OBJECT(kLogCategory, applied.GetError());
+    }
     const bool sceneEditing = desc.domain->CommandRouter().CanExecute().executable;
     if (pending.dismissPlayError) {
         desc.domain->DismissPlaySessionError();

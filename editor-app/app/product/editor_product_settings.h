@@ -32,8 +32,8 @@ class ProductSettings {
     ProductSettings(const config::Project* project, ProjectRenderingSettings rendering);
 
     void Open(std::optional<settings::Page> page = {});
-    void Commit(settings::DrawResult result, SettingsSession& preferences,
-                ViewportCameraTuning& camera);
+    [[nodiscard]] auto Commit(settings::DrawResult result, SettingsSession& preferences,
+                              ViewportCameraTuning& camera) -> Result<void>;
     [[nodiscard]] auto ProjectFields(const SettingsSession& preferences,
                                      const ViewportCameraTuning& camera) const
         -> std::vector<settings::FieldModel>;
@@ -51,7 +51,6 @@ class ProductSettings {
     ProjectRenderingSettings rendering_;
     settings::Page page_ = settings::Page::General;
     settings::ViewState view_;
-    std::string error_;
     bool open_ = false;
 };
 

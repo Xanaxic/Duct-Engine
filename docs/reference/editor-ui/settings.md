@@ -15,9 +15,9 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 - **尺寸（100%）**：732 × 488 logical px，头和脚各 44 px，侧栏 156 px。打开时居中，拖动标题栏可移动；窗口受可用面积约束，长表单在正文区滚动；不改变 Dock 拓扑。对话框盖在真实工作台布局上，背景不接受操作。
 - **导航**：`PROJECT` 与 `EDITOR` 是分区文字，不可折叠。每区一层：`Rendering / Project` 和 `General / Viewport`。正文以扁平小节分区，不用手风琴。
 - **搜索**：跨四页按标签、分区、页名、分组和选项值过滤，同一输入的词全部匹配。结果带来源（如 `Project / Rendering`），直接可编辑；仍执行依赖条件。清空恢复所在页；点侧栏切页即清空。
-- **修改**：选项、数字和复位均直接提交；数字横拖超过 3 logical px 调值，松开提交；单击进入精确输入，Enter 提交，Esc 还原。项目名去首尾空白后必须非空，Enter 保存。写盘失败保留上次成功值，页脚显示 `Save Failed`，悬停看根因。
+- **修改**：选项、数字和复位均直接提交；数字横拖超过 3 logical px 调值，松开提交；单击进入精确输入，Enter 提交，Esc 还原。项目名去首尾空白后必须非空，Enter 保存。
 - **恢复**：可复位控件旁预留复位槽，仅偏离默认且可复位时显示图标。TAA 子项即使隐藏，仍计入 `Reset Page` 可用状态；只复位导航选中页，不受搜索范围影响。项目名和只读路径不复位。
-- **关闭**：`Close`、标题栏 `×` 和 Esc 关闭同一模态；Esc 先取消数字或文本编辑，或退出搜索焦点。后台恢复输入，齿轮回中性。
+- **关闭**：标题栏 `×` 和 Esc 关闭同一模态；Esc 先取消数字或文本编辑，或退出搜索焦点。后台恢复输入，齿轮回中性。
 - **重启**：VSync 与 Graphics Backend 写入待下次启动值。与实际交换链模式或设备后端不一致时显示 `Restart`，切回实际值立即消失。若设备不支持所选模式并回退，重启后仍会显示差异。
 
 原型初次打开直接展示 Rendering（示例项目已启用 TAA），可关闭查看 Inspector。原型用浏览器本地存储模拟持久化并记住分类，不写任何引擎配置；画面由本地 Canvas 绘制，视口亮度、色调和 AO/Bloom 有轻量示意。TAA 及 VSync 浏览器交互不测真实渲染或显示后端。
@@ -55,7 +55,7 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 | 下拉、数字、复选框 | `Select`、`NumberField`（内部 `dgui::NumberEdit`）、`DrawCheckbox` | `SurfaceInset` / `SurfaceControl`、`Border` / `BorderStrong`、`Accent` 焦点、`ToggleOnFill`；数字等宽，checkbox 18 px |
 | AA / Exposure 分段 | 复用 Inspector Mobility 现有两段式视觉和交互，及 `.seg` 的等宽结构；三处共用 `editor_widgets::SegmentedControl` | `SurfaceInset` 黑底、`Accent` 选中描边；`SurfaceChrome` / `SurfaceActive` |
 | Environment 资产 / Inspector 标题 | 复用 Inspector 的资产引用行和面板头；原型默认浏览器 Select 只演示选中值 | 四个标题均使用标准 Inspector 段头；单值数值保持单格宽度 |
-| 页脚 / 关闭 / 单行复位 | `Button(Dialog)`：`Reset Page`、`Close` 为 Secondary + Normal；`Button(ModalClose)` 默认灰色 ×，悬停时红底白叉；复位为安静 Utility 图标 | Reset Page 使用 Duct 橙（Accent）底、深色图文，Close 保持深灰底。两者共用 DrawRaisedSurface；禁用复位时降低底色亮度并去掉浮雕 |
+| 页脚 / 关闭 / 单行复位 | `Button(Dialog)`：右侧仅 `Reset Page`（Secondary + Normal）；`Button(ModalClose)` 默认灰色 ×，悬停时红底白叉；复位为安静 Utility 图标 | Reset Page 使用 Duct 橙（Accent）底、深色图文与 DrawRaisedSurface；禁用复位时降低底色亮度并去掉浮雕 |
 | 滚动、Tag、Tooltip | `Scrollbar` 固定 11 px Inspector gutter；Tag 复用既有语义；`DrawStandardTooltip` | `ScrollbarBackground` / `ScrollbarGrab` / `ScrollbarGrabHovered`；`TagWarning*`、`TagNeutral*`；`SurfacePopup` + `BorderStrong` |
 
 表单值列左对齐：数字、分段、下拉、项目名分别宽 112 / 168 / 180 / 210 logical px，不足时截短。Restart 紧跟下拉框，间距 8 px；复位图标距控件 6 px；需要 Restart 时排在标签之后。输入框外圆角 4 px，数值和单位之间留一空格。

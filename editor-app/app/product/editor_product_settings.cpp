@@ -132,7 +132,6 @@ void ProductSettings::Open(std::optional<Page> page) {
     open_ = true;
     page_ = page.value_or(page_);
     view_ = {};
-    error_.clear();
 }
 
 auto ProductSettings::ProjectName() const -> std::string_view {
@@ -214,23 +213,19 @@ auto ProductSettings::Model(std::span<const FieldModel> fields, const SettingsSe
     return {.page = page_,
             .fields = fields,
             .canResetPage = reset,
-            .projectOpen = project_.has_value(),
-            .error = error_};
+            .projectOpen = project_.has_value()};
 }
 
-void ProductSettings::Commit(DrawResult result, SettingsSession& preferences,
-                             ViewportCameraTuning& camera) {
+auto ProductSettings::Commit(DrawResult result, SettingsSession& preferences,
+                             ViewportCameraTuning& camera) -> Result<void> {
     view_ = std::move(result.view);
     if (result.selectedPage) {
         page_ = *result.selectedPage;
         view_ = {};
     }
-    if (result.change) {
-        auto applied = Apply(*result.change, preferences, camera);
-        error_ = applied.IsErr() ? std::string(applied.GetError().Message()) : std::string{};
-    }
     if (result.close)
         open_ = false;
+    return result.change ? Apply(*result.change, preferences, camera) : Result<void>::Ok();
 }
 
 auto ProductSettings::Apply(const Change& change, SettingsSession& preferences,

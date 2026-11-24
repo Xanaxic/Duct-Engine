@@ -35,10 +35,12 @@ class ProductSettingsTest : public ::testing::Test {
     }
 
     void Open(Page page) { settings.Open(page); }
-    void Select(Page page) { settings.Commit({.selectedPage = page}, preferences, camera); }
-    void ChangeSetting(Change change) {
-        settings.Commit({.view = settings.View(), .change = std::move(change)}, preferences,
-                        camera);
+    void Select(Page page) {
+        ASSERT_TRUE(settings.Commit({.selectedPage = page}, preferences, camera).IsOk());
+    }
+    auto ChangeSetting(Change change) -> Result<void> {
+        return settings.Commit({.view = settings.View(), .change = std::move(change)}, preferences,
+                               camera);
     }
     auto Fields() const { return settings.ProjectFields(preferences, camera); }
     auto State() const { return settings.Model({}, preferences, camera); }
@@ -80,8 +82,10 @@ TEST_F(ProductSettingsTest, SearchMatchesEveryWordAndDoesNotRevealHiddenTaaField
     EXPECT_TRUE(Matches(Find(fields, Field::MoveSpeed), "VIEWport move navigation"));
     EXPECT_EQ(std::ranges::find(fields, Field::TextureMipBias, &FieldModel::field), fields.end());
     EXPECT_TRUE(State().canResetPage);
-    settings.Commit({.view = {.query = "Editor Navigation", .scroll = 12}}, preferences, camera);
-    ChangeSetting(ResetPage{});
+    ASSERT_TRUE(
+        settings.Commit({.view = {.query = "Editor Navigation", .scroll = 12}}, preferences, camera)
+            .IsOk());
+    ASSERT_TRUE(ChangeSetting(ResetPage{}).IsOk());
     EXPECT_FALSE(State().canResetPage);
     EXPECT_EQ(settings.View().query, "Editor Navigation");
     Select(Page::Viewport);
@@ -97,25 +101,24 @@ TEST_F(ProductSettingsTest, RenderingPersistsRestartsAndRetainsAcceptedValueOnFa
         return config::UpdateEngineConfigRenderingAtomic(project.engineConfigPath, value);
     }});
     Open(Page::Rendering);
-    ChangeSetting(Edit{Field::VSync, std::size_t{1}});
+    ASSERT_TRUE(ChangeSetting(Edit{Field::VSync, std::size_t{1}}).IsOk());
     EXPECT_TRUE(Find(Fields(), Field::VSync).restart);
-    ChangeSetting(ResetField{Field::VSync});
+    ASSERT_TRUE(ChangeSetting(ResetField{Field::VSync}).IsOk());
     EXPECT_FALSE(Find(Fields(), Field::VSync).restart);
 #if defined(_WIN32)
-    ChangeSetting(Edit{Field::Backend, std::size_t{1}});
+    ASSERT_TRUE(ChangeSetting(Edit{Field::Backend, std::size_t{1}}).IsOk());
     EXPECT_TRUE(Find(Fields(), Field::Backend).restart);
-    ChangeSetting(ResetField{Field::Backend});
+    ASSERT_TRUE(ChangeSetting(ResetField{Field::Backend}).IsOk());
     EXPECT_FALSE(Find(Fields(), Field::Backend).restart);
 #endif
-    ChangeSetting(Edit{Field::AntiAliasing, std::size_t{1}});
-    ChangeSetting(Edit{Field::TaaSharpness, 0.55F});
+    ASSERT_TRUE(ChangeSetting(Edit{Field::AntiAliasing, std::size_t{1}}).IsOk());
+    ASSERT_TRUE(ChangeSetting(Edit{Field::TaaSharpness, 0.55F}).IsOk());
     auto saved = config::LoadEngineConfig(project.engineConfigPath);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
     EXPECT_FLOAT_EQ(saved.Unwrap().rendering.taaSharpness, 0.55F);
     ASSERT_TRUE(std::filesystem::remove(project.engineConfigPath));
     ASSERT_TRUE(std::filesystem::create_directory(project.engineConfigPath));
-    ChangeSetting(ResetPage{});
-    EXPECT_FALSE(State().error.empty());
+    EXPECT_TRUE(ChangeSetting(ResetPage{}).IsErr());
     EXPECT_FLOAT_EQ(std::get<Number>(Find(Fields(), Field::TaaSharpness).control).value, 0.55F);
     EXPECT_TRUE(State().canResetPage);
 }
@@ -123,14 +126,12 @@ TEST_F(ProductSettingsTest, RenderingPersistsRestartsAndRetainsAcceptedValueOnFa
 TEST_F(ProductSettingsTest, RenameTrimsAndPersistsWithoutInventingADefault) {
     settings = ProductSettings(&project, {});
     Open(Page::Project);
-    ChangeSetting(Edit{Field::ProjectName, std::string{"  Foundry  "}});
-    ASSERT_TRUE(State().error.empty()) << State().error;
+    ASSERT_TRUE(ChangeSetting(Edit{Field::ProjectName, std::string{"  Foundry  "}}).IsOk());
     EXPECT_EQ(settings.ProjectName(), "Foundry");
     EXPECT_FALSE(Find(Fields(), Field::ProjectName).canReset);
     EXPECT_FALSE(State().canResetPage);
-    ChangeSetting(ResetPage{});
-    ChangeSetting(Edit{Field::ProjectName, std::string{"   "}});
-    EXPECT_FALSE(State().error.empty());
+    ASSERT_TRUE(ChangeSetting(ResetPage{}).IsOk());
+    EXPECT_TRUE(ChangeSetting(Edit{Field::ProjectName, std::string{"   "}}).IsErr());
     EXPECT_EQ(settings.ProjectName(), "Foundry");
     auto saved = config::LoadProject(project.projectPath);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
@@ -139,8 +140,7 @@ TEST_F(ProductSettingsTest, RenameTrimsAndPersistsWithoutInventingADefault) {
     EXPECT_EQ(saved.Unwrap().defaultScene, project.defaultScene);
     ASSERT_TRUE(std::filesystem::remove(project.projectPath));
     ASSERT_TRUE(std::filesystem::create_directory(project.projectPath));
-    ChangeSetting(Edit{Field::ProjectName, std::string{"Lost"}});
-    EXPECT_FALSE(State().error.empty());
+    EXPECT_TRUE(ChangeSetting(Edit{Field::ProjectName, std::string{"Lost"}}).IsErr());
     EXPECT_EQ(settings.ProjectName(), "Foundry");
 }
 
@@ -153,15 +153,14 @@ TEST_F(ProductSettingsTest, ViewportAndScalePublishOnlyAfterPreferencesPersist) 
     configHome.Set(directory->Path().string());
     ASSERT_NE(preferences.Load().status, SettingsLoadStatus::DefaultsNoPath);
     Open(Page::General);
-    ChangeSetting(Edit{Field::UiScale, std::size_t{2}});
+    ASSERT_TRUE(ChangeSetting(Edit{Field::UiScale, std::size_t{2}}).IsOk());
     EXPECT_EQ(preferences.Settings().uiScale, ui_runtime::UserScale::Percent150);
     Select(Page::Viewport);
     for (const auto& [field, value] : std::array{
              std::pair{Field::MoveSpeed, 9.0F}, std::pair{Field::BoostMultiplier, 2.0F},
              std::pair{Field::MouseSensitivity, 0.003F}, std::pair{Field::WheelMultiplier, 1.5F},
              std::pair{Field::MinMoveSpeed, 7.0F}, std::pair{Field::MaxMoveSpeed, 8.0F}}) {
-        ChangeSetting(Edit{field, value});
-        ASSERT_TRUE(State().error.empty()) << State().error;
+        ASSERT_TRUE(ChangeSetting(Edit{field, value}).IsOk());
     }
     EXPECT_FLOAT_EQ(camera.moveSpeed, 8);
     EXPECT_FLOAT_EQ(camera.boostMultiplier, 2);
@@ -169,7 +168,7 @@ TEST_F(ProductSettingsTest, ViewportAndScalePublishOnlyAfterPreferencesPersist) 
     EXPECT_FLOAT_EQ(camera.speedAdjustFactor, 1.5F);
     EXPECT_FLOAT_EQ(camera.minMoveSpeed, 7);
     EXPECT_FLOAT_EQ(camera.maxMoveSpeed, 8);
-    ChangeSetting(Edit{Field::MaxMoveSpeed, 2.0F});
+    ASSERT_TRUE(ChangeSetting(Edit{Field::MaxMoveSpeed, 2.0F}).IsOk());
     EXPECT_GT(camera.maxMoveSpeed, camera.minMoveSpeed);
     EXPECT_EQ(camera.moveSpeed, camera.maxMoveSpeed);
     auto path = ResolveSettingsPath().Unwrap();
@@ -179,18 +178,16 @@ TEST_F(ProductSettingsTest, ViewportAndScalePublishOnlyAfterPreferencesPersist) 
     EXPECT_EQ(saved.Unwrap().viewportCamera.maxMoveSpeed, camera.maxMoveSpeed);
     EXPECT_EQ(saved.Unwrap().viewportCamera.minMoveSpeed, camera.minMoveSpeed);
     EXPECT_EQ(saved.Unwrap().viewportCamera.moveSpeed, camera.moveSpeed);
-    ChangeSetting(ResetPage{});
+    ASSERT_TRUE(ChangeSetting(ResetPage{}).IsOk());
     EXPECT_FALSE(State().canResetPage);
     EXPECT_FLOAT_EQ(camera.moveSpeed, 5);
     ASSERT_TRUE(std::filesystem::remove(path));
     ASSERT_TRUE(std::filesystem::create_directory(path));
-    ChangeSetting(Edit{Field::MoveSpeed, 10.0F});
-    EXPECT_FALSE(State().error.empty());
+    EXPECT_TRUE(ChangeSetting(Edit{Field::MoveSpeed, 10.0F}).IsErr());
     EXPECT_FLOAT_EQ(camera.moveSpeed, 5);
     EXPECT_FLOAT_EQ(preferences.Settings().viewportCamera.moveSpeed, 5);
     Select(Page::General);
-    ChangeSetting(ResetPage{});
-    EXPECT_FALSE(State().error.empty());
+    EXPECT_TRUE(ChangeSetting(ResetPage{}).IsErr());
     EXPECT_EQ(preferences.Settings().uiScale, ui_runtime::UserScale::Percent150);
 }
 
