@@ -17,8 +17,8 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 - **搜索**：跨四页按标签、分区、页名、分组和选项值过滤，同一输入的词全部匹配。结果带来源（如 `Project / Rendering`），直接可编辑；仍执行依赖条件。清空恢复所在页；点侧栏切页即清空。
 - **修改**：选项、数字和复位均直接提交；数字横拖超过 3 logical px 调值，松开提交；单击进入精确输入，Enter 提交，Esc 还原。项目名去首尾空白后必须非空，Enter 保存。
 - **恢复**：可复位控件旁预留复位槽，仅偏离默认且可复位时显示图标。TAA 子项即使隐藏，仍计入 `Reset Page` 可用状态；只复位导航选中页，不受搜索范围影响。项目名和只读路径不复位。
-- **关闭**：标题栏 `×` 和 Esc 关闭同一模态；Esc 先取消数字或文本编辑，或退出搜索焦点。后台恢复输入，齿轮回中性。
-- **重启**：VSync 与 Graphics Backend 写入待下次启动值。与实际交换链模式或设备后端不一致时显示 `Restart`，切回实际值立即消失。若设备不支持所选模式并回退，重启后仍会显示差异。
+- **关闭**：标题栏 `×` 和 Esc 关闭同一模态；下拉展开时，第一次 Esc 仅关闭下拉。Esc 也优先取消数字或文本编辑，或退出搜索焦点。关闭窗口后，后台恢复输入，齿轮回中性。
+- **重启**：VSync 与 Graphics Backend 写入待下次启动值。VSync 与本次启动时的请求值不同才显示 `Restart`；后端回退不触发重启提示。悬停 VSync 可查看交换链实际采用的模式。Graphics Backend 与当前设备后端比对。
 
 原型初次打开直接展示 Rendering（示例项目已启用 TAA），可关闭查看 Inspector。原型用浏览器本地存储模拟持久化并记住分类，不写任何引擎配置；画面由本地 Canvas 绘制，视口亮度、色调和 AO/Bloom 有轻量示意。TAA 及 VSync 浏览器交互不测真实渲染或显示后端。
 
@@ -41,7 +41,7 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 
 `window`、各视口相机位置和投影不列入当前设置页：前者是窗口状态，后者是 Workspace 状态，不是导航偏好。 `validationPolicy`、`gpuBasedValidation`、`mode`、`shaderDir` 是诊断或启动选路；`clearColor` 是渲染清屏配置，不是用户在场景里调的环境背景。这些项不入当前原型。
 
-[Application 初始化](../../../engine/application/application.cpp)仅在启动时选择交换链模式。Vulkan 支持 Adaptive 时使用 FIFO Relaxed，否则按现有策略回退 FIFO；D3D12 的 Mailbox / Adaptive 回退 FIFO。Settings 比较实际模式，而非上次读取的偏好。
+[Application 初始化](../../../engine/application/application.cpp)仅在启动时选择交换链模式。Vulkan 支持 Adaptive 时使用 FIFO Relaxed，否则按现有策略回退 FIFO；D3D12 的 Mailbox / Adaptive 回退 FIFO。例如，D3D12 启动时请求 Mailbox、实际用了 FIFO，仍显示已保存的 Mailbox，悬停提示 FIFO；改成 Off 后才会显示 `Restart`。
 
 ## 3. 控件与 token
 

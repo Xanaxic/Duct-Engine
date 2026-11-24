@@ -4301,6 +4301,26 @@ TEST_F(EditorCommandMenusTest, SettingsTitleDragMovesTheModalAndReopeningCenters
     EXPECT_FLOAT_EQ(reopened->min.y, initial->min.y);
 }
 
+TEST_F(EditorCommandMenusTest, SettingsEscapeClosesTheSelectBeforeTheModal) {
+    ClickProductTarget("editor.global_toolbar.settings");
+    ASSERT_TRUE(surface->HasModal());
+    ClickProductTarget("editor.settings.field.9");
+    RunProductFrame("editor.settings.field.9.popup.option.125");
+    ASSERT_TRUE(observedTarget);
+    ASSERT_EQ(GImGui->OpenPopupStack.Size, 2);
+    auto& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiKey_Escape, true);
+    RunProductFrame();
+    EXPECT_TRUE(surface->HasModal());
+    EXPECT_EQ(GImGui->OpenPopupStack.Size, 1);
+    io.AddKeyEvent(ImGuiKey_Escape, false);
+    RunProductFrame("editor.settings.field.9");
+    io.AddKeyEvent(ImGuiKey_Escape, true);
+    RunProductFrame();
+    EXPECT_FALSE(surface->HasModal());
+    EXPECT_EQ(GImGui->OpenPopupStack.Size, 0);
+}
+
 TEST_F(EditorCommandMenusTest, SettingsCommandsOpenTheirPageAndModalBlocksTheToolbar) {
     auto file = Build("File");
     auto edit = Build("Edit");

@@ -999,6 +999,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
         }
         return "on";
     }(presentation.actualPresentMode);
+    const auto startupVSyncRequest = createContext.rendering.vsync;
     auto workbenchResult = path->impl_->workbench->Initialize(
         context,
         {.consoleVisualReview = desc.consoleVisualReview,
@@ -1010,6 +1011,7 @@ auto EditorRenderPath::Create(app::RenderPathCreateContext createContext,
                                   context.rhiDevice->GetBackend() == rhi::Backend::D3D12
                                       ? config::RenderingBackend::D3D12
                                       : config::RenderingBackend::Vulkan,
+                              .startupVSyncRequest = startupVSyncRequest,
                               .runningVSync = runningVSync,
                               .update =
                                   [owner = path.get()](const config::RenderingConfig& rendering) {

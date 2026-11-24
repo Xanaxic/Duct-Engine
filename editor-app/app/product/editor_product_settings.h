@@ -22,6 +22,7 @@ inline constexpr std::string_view kOpenPreferencesAction = "duct.action.open_pre
 struct ProjectRenderingSettings {
     config::RenderingConfig current{};
     config::RenderingBackend runningBackend = config::RenderingBackend::Vulkan;
+    std::string startupVSyncRequest = "mailbox";
     std::string runningVSync = "mailbox";
     std::function<Result<void>(const config::RenderingConfig&)> update;
 };

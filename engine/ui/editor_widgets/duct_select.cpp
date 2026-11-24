@@ -326,9 +326,11 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                                                   .noScrollWithMouse = true}));
     SelectPopupResult result{.visible = popup.IsVisible()};
     if (popup.IsVisible()) {
-        if (desc.closeRequested) {
+        const bool escaped = popup.Interaction().escapePressed;
+        if (desc.closeRequested || escaped) {
             result.visible = false;
-            DUCT_TRY(dgui::CloseCurrentPopup(context));
+            if (!escaped)
+                DUCT_TRY(dgui::CloseCurrentPopup(context));
         } else {
             DUCT_TRY_ASSIGN(auto canvas, hostCanvas.CreateForActiveWindow());
             const auto origin = canvas.WindowPosition();

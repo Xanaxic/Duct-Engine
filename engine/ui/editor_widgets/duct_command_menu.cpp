@@ -307,7 +307,8 @@ auto DrawMenuLevel(const dgui::Context& context, dgui::Canvas& hostCanvas,
                                                                   .noMove = true,
                                                                   .noScrollbar = true,
                                                                   .noScrollWithMouse = true,
-                                                                  .autoResize = false}));
+                                                                  .autoResize = false,
+                                                                  .closeOnEscape = false}));
     LevelDrawResult result{.visible = popup.IsVisible()};
     if (!popup.IsVisible()) {
         DUCT_TRY(popupStyle.End());

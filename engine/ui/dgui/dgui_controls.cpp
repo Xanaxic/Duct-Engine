@@ -330,6 +330,27 @@ class ScopedControlFont final {
     return Result<void>::Ok();
 }
 
+void ApplyPopupDefaultKeys(const PopupDesc& desc, PopupInteraction& interaction) {
+    // Only the innermost popup may accept its default keys. An active native text field
+    // owns its edit/submit/cancel keys and must finish before the popup can handle them.
+    const bool innermost = GImGui->BeginPopupStack.Size == GImGui->OpenPopupStack.Size;
+    const bool textEditing = GImGui->ActiveId != 0 && GImGui->InputTextState.ID == GImGui->ActiveId;
+    const auto consume = [&](ImGuiKey key) {
+        if (!innermost || textEditing ||
+            !ImGui::IsKeyPressed(key, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner))
+            return false;
+        ImGui::SetKeyOwner(key, ImGui::GetCurrentWindow()->ID,
+                           static_cast<ImGuiInputFlags>(ImGuiInputFlags_LockUntilRelease));
+        return true;
+    };
+    interaction.escapePressed = desc.closeOnEscape && consume(ImGuiKey_Escape);
+    interaction.enterPressed = desc.activateDefaultActionOnEnter &&
+                               (consume(ImGuiKey_Enter) || consume(ImGuiKey_KeypadEnter));
+    if (interaction.escapePressed) {
+        ImGui::CloseCurrentPopup();
+    }
+}
+
 void ApplyPopupPlacement(const PopupDesc& desc) {
     if (desc.anchor) {
         const auto* owner = ImGui::GetWindowViewport();
@@ -913,6 +934,7 @@ auto PopupScope::Begin(const Context& context, const PopupDesc& desc) -> Result<
         }
         scope.scopeId_ = scopeId.Unwrap();
         scope.active_ = true;
+        ApplyPopupDefaultKeys(desc, scope.interaction_);
     }
     return Result<PopupScope>::Ok(std::move(scope));
 }
@@ -977,26 +999,7 @@ auto PopupScope::BeginModal(const Context& context, const PopupDesc& desc) -> Re
         }
         scope.scopeId_ = scopeId.Unwrap();
         scope.active_ = true;
-        // Only the innermost popup may accept its default keys. An active native text field
-        // owns its edit/submit/cancel keys and must finish before the popup can handle them.
-        const bool innermost = GImGui->BeginPopupStack.Size == GImGui->OpenPopupStack.Size;
-        const bool textEditing =
-            GImGui->ActiveId != 0 && GImGui->InputTextState.ID == GImGui->ActiveId;
-        const auto consume = [&](ImGuiKey key) {
-            if (!innermost || textEditing ||
-                !ImGui::IsKeyPressed(key, ImGuiInputFlags_None, ImGuiKeyOwner_NoOwner))
-                return false;
-            ImGui::SetKeyOwner(key, ImGui::GetCurrentWindow()->ID,
-                               static_cast<ImGuiInputFlags>(ImGuiInputFlags_LockUntilRelease));
-            return true;
-        };
-        scope.interaction_.escapePressed = desc.closeOnEscape && consume(ImGuiKey_Escape);
-        scope.interaction_.enterPressed =
-            desc.activateDefaultActionOnEnter &&
-            (consume(ImGuiKey_Enter) || consume(ImGuiKey_KeypadEnter));
-        if (scope.interaction_.escapePressed) {
-            ImGui::CloseCurrentPopup();
-        }
+        ApplyPopupDefaultKeys(desc, scope.interaction_);
     } else {
         detail::PopNativeStyle(nativeStyleToken);
     }

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <limits>
 #include <string_view>
 
 namespace duct::editor {
@@ -123,6 +124,46 @@ TEST_F(ProductSettingsTest, RenderingPersistsRestartsAndRetainsAcceptedValueOnFa
     EXPECT_TRUE(State().canResetPage);
 }
 
+TEST_F(ProductSettingsTest, PresentFallbackDoesNotMarkUnchangedRequestForRestart) {
+    settings = ProductSettings(&project, {.runningBackend = config::RenderingBackend::D3D12,
+                                          .startupVSyncRequest = "mailbox",
+                                          .runningVSync = "on",
+                                          .update = [&](const auto& value) {
+                                              return config::UpdateEngineConfigRenderingAtomic(
+                                                  project.engineConfigPath, value);
+                                          }});
+    Open(Page::Rendering);
+    const auto fields = Fields();
+    EXPECT_FALSE(Find(fields, Field::VSync).restart);
+    EXPECT_NE(Find(fields, Field::VSync).tooltip.find("FIFO"), std::string_view::npos);
+    ASSERT_TRUE(ChangeSetting(Edit{Field::VSync, std::size_t{0}}).IsOk());
+    EXPECT_TRUE(Find(Fields(), Field::VSync).restart);
+    ASSERT_TRUE(ChangeSetting(ResetField{Field::VSync}).IsOk());
+    EXPECT_FALSE(Find(Fields(), Field::VSync).restart);
+}
+
+TEST_F(ProductSettingsTest, InvalidEditCannotResetTheLastAcceptedValue) {
+    config::RenderingConfig rendering;
+    rendering.antiAliasing = config::AntiAliasingMode::TAA;
+    settings = ProductSettings(&project, {.current = rendering, .update = [&](const auto& value) {
+                                              return config::UpdateEngineConfigRenderingAtomic(
+                                                  project.engineConfigPath, value);
+                                          }});
+    Open(Page::Rendering);
+    ASSERT_TRUE(ChangeSetting(Edit{Field::TaaSharpness, .55F}).IsOk());
+    auto invalid = ChangeSetting(Edit{Field::TaaSharpness, 1.01F});
+    ASSERT_TRUE(invalid.IsErr());
+    EXPECT_EQ(invalid.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_THROW((void)ChangeSetting(Edit{Field::TaaSharpness, std::size_t{0}}),
+                 std::bad_variant_access);
+    const auto saved = config::LoadEngineConfig(project.engineConfigPath);
+    ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
+    EXPECT_FLOAT_EQ(saved.Unwrap().rendering.taaSharpness, .55F);
+    EXPECT_FLOAT_EQ(std::get<Number>(Find(Fields(), Field::TaaSharpness).control).value, .55F);
+    ASSERT_TRUE(ChangeSetting(ResetField{Field::TaaSharpness}).IsOk());
+    EXPECT_FLOAT_EQ(std::get<Number>(Find(Fields(), Field::TaaSharpness).control).value, .30F);
+}
+
 TEST_F(ProductSettingsTest, RenameTrimsAndPersistsWithoutInventingADefault) {
     settings = ProductSettings(&project, {});
     Open(Page::Project);
@@ -162,6 +203,9 @@ TEST_F(ProductSettingsTest, ViewportAndScalePublishOnlyAfterPreferencesPersist) 
              std::pair{Field::MinMoveSpeed, 7.0F}, std::pair{Field::MaxMoveSpeed, 8.0F}}) {
         ASSERT_TRUE(ChangeSetting(Edit{field, value}).IsOk());
     }
+    auto nonFinite = ChangeSetting(Edit{Field::MoveSpeed, std::numeric_limits<float>::infinity()});
+    ASSERT_TRUE(nonFinite.IsErr());
+    EXPECT_EQ(nonFinite.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_FLOAT_EQ(camera.moveSpeed, 8);
     EXPECT_FLOAT_EQ(camera.boostMultiplier, 2);
     EXPECT_FLOAT_EQ(camera.mouseSensitivity, 0.003F);

@@ -94,7 +94,7 @@ auto Hint(const dgui::Context& ctx, const dgui::InputState& input, dgui::Rect re
 auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel& field,
                dgui::Rect row, const dgui::InputState& input, bool searching, bool projectOpen,
                bool escape, bool enter, ui_runtime::LayoutScale scale, DrawResult& result,
-               bool& cancelledEdit, HoverHint& hint) -> Result<void> {
+               HoverHint& hint) -> Result<void> {
     const float s = scale.Value();
     const bool disabled = IsProject(field.page) && !projectOpen;
     const auto id = "editor.settings.field." + std::to_string(static_cast<int>(field.field));
@@ -172,7 +172,6 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                                                      .disabled = disabled,
                                                      .displaySuffix = number->suffix,
                                                      .formChrome = true}));
-        cancelledEdit |= edit.cancelled || (escape && edit.textEditing);
         if (edit.committed)
             result.change = Edit{field.field, static_cast<float>(edit.value)};
     } else {
@@ -196,7 +195,6 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                 DUCT_TRY(editor_widgets::DrawFormFieldFocus(ctx, canvas, value, 4 * s));
             if (escape && (edit.active || edit.deactivated)) {
                 result.view.nameDraft.reset();
-                cancelledEdit = true;
             } else if (enter && edit.deactivated && *result.view.nameDraft != text.value) {
                 result.change = Edit{field.field, std::move(*result.view.nameDraft)};
                 result.view.nameDraft.reset();
@@ -316,7 +314,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
                                                        .noResize = true,
                                                        .noScrollbar = true,
                                                        .noScrollWithMouse = true,
-                                                       .closeOnEscape = false,
+                                                       .closeOnEscape = true,
                                                        .applyDefaultModalStyle = false}));
     if (!popup.IsVisible())
         return Result<DrawResult>::Ok(std::move(result));
@@ -437,7 +435,6 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
     if (input.pointerPositionValid && Contains(body, input.pointerPosition))
         offset -= input.scrollDelta.y * rowHeight;
     offset = std::clamp(offset, 0.0F, maxOffset);
-    bool cancelledEdit = search.input.active || search.input.deactivated;
     HoverHint hint;
     if (content.Width() > 0 && content.Height() > 0) {
         DUCT_TRY_ASSIGN(
@@ -459,7 +456,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
                 DUCT_TRY(DrawField(ctx, canvas, field,
                                    Box(content.min.x, y, content.Width(), rowHeight), input,
                                    searching, model.projectOpen, escape.pressed, enter.pressed,
-                                   scale, result, cancelledEdit, hint));
+                                   scale, result, hint));
             y += rowHeight;
         }
         if (searching && contentHeight == 0)
@@ -509,8 +506,8 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
         DUCT_TRY(
             editor_widgets::DrawStandardTooltip(ctx, canvas, tooltip, hint.rect, modal, scale));
     }
-    result.close = shell.closeClicked || (escape.pressed && !cancelledEdit);
-    if (result.close)
+    result.close = shell.closeClicked || popup.Interaction().escapePressed;
+    if (shell.closeClicked && !popup.Interaction().escapePressed)
         DUCT_TRY(dgui::CloseCurrentPopup(ctx));
     DUCT_TRY(popup.End());
     DUCT_TRY(modalStyle.End());

@@ -1,6 +1,7 @@
 #include "editor_product_settings.h"
 
 #include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 
@@ -155,11 +156,17 @@ auto ProductSettings::ProjectFields(const SettingsSession& preferences,
                         Number{rendering.textureMipBias, 0.05F, -1.0F, 0.0F},
                         rendering.textureMipBias != kRenderingDefaults.textureMipBias});
     }
+    constexpr std::array<std::string_view, kVsyncOptions.size()> kVsyncTooltips{
+        "Running: Off (Immediate). Changes apply at startup.",
+        "Running: On (FIFO). Changes apply at startup.",
+        "Running: Mailbox. Changes apply at startup.",
+        "Running: Adaptive. Changes apply at startup.",
+    };
     rows.push_back({Field::VSync, Page::Rendering, "VSync", "Display",
                     Choice{kVsyncOptions, VSyncIndex(rendering.vsync)},
                     rendering.vsync != kRenderingDefaults.vsync,
-                    project_.has_value() && rendering.vsync != rendering_.runningVSync,
-                    "Applied when the editor starts. Available modes depend on the swapchain."});
+                    project_.has_value() && rendering.vsync != rendering_.startupVSyncRequest,
+                    kVsyncTooltips[VSyncIndex(rendering_.runningVSync)]});
     rows.push_back({Field::Backend, Page::Rendering, "Graphics Backend", "Display",
                     Choice{kBackendOptions, static_cast<std::size_t>(rendering.backend)},
                     rendering.backend != kRenderingDefaults.backend,
@@ -230,21 +237,32 @@ auto ProductSettings::Commit(DrawResult result, SettingsSession& preferences,
 
 auto ProductSettings::Apply(const Change& change, SettingsSession& preferences,
                             ViewportCameraTuning& camera) -> Result<void> {
-    const auto* edit = std::get_if<Edit>(&change);
-    const auto* reset = std::get_if<ResetField>(&change);
-    const auto field = edit    ? std::optional{edit->field}
-                       : reset ? std::optional{reset->field}
-                               : std::nullopt;
-    const auto page = field ? PageFor(*field) : page_;
-    const auto* index = edit ? std::get_if<std::size_t>(&edit->value) : nullptr;
-    const auto* number = edit ? std::get_if<float>(&edit->value) : nullptr;
-
-    if (page == Page::Project) {
-        if (!edit || edit->field != Field::ProjectName)
-            return Result<void>::Ok();
+    const auto applyRendering = [&](config::RenderingConfig candidate) -> Result<void> {
+        if (!project_ || !rendering_.update)
+            return InvalidSetting("No project engine configuration is available.");
+        DUCT_TRY(rendering_.update(candidate));
+        rendering_.current = std::move(candidate);
+        return Result<void>::Ok();
+    };
+    const auto applyCamera = [&](ViewportCameraTuning candidate) -> Result<void> {
+        DUCT_TRY(preferences.PersistPreferences(preferences.Settings().uiScale, candidate));
+        camera = candidate;
+        return Result<void>::Ok();
+    };
+    const auto applyCameraField = [&](const CameraField& field, float value) -> Result<void> {
+        if (!std::isfinite(value))
+            return InvalidSetting("Camera preference must be finite.");
+        auto candidate = camera;
+        const auto [minimum, maximum] = CameraBounds(field.field, candidate);
+        candidate.*field.member =
+            std::clamp(value, minimum, maximum.value_or(std::numeric_limits<float>::max()));
+        ClampCameraTuning(candidate);
+        return applyCamera(candidate);
+    };
+    const auto renameProject = [&](const Edit& edit) -> Result<void> {
         if (!project_)
             return InvalidSetting("No project is open.");
-        const auto& name = std::get<std::string>(edit->value);
+        const auto& name = std::get<std::string>(edit.value);
         const auto first = name.find_first_not_of(" \t\r\n\f\v");
         if (first == std::string::npos)
             return InvalidSetting("Project Name cannot be empty.");
@@ -255,46 +273,77 @@ auto ProductSettings::Apply(const Change& change, SettingsSession& preferences,
         DUCT_TRY(config::WriteProjectManifestAtomic(candidate, candidate.projectPath));
         project_->name = std::move(candidate.name);
         return Result<void>::Ok();
+    };
+
+    if (const auto* edit = std::get_if<Edit>(&change)) {
+        switch (PageFor(edit->field)) {
+        case Page::Project:
+            return edit->field == Field::ProjectName ? renameProject(*edit) : Result<void>::Ok();
+        case Page::Rendering: {
+            auto candidate = rendering_.current;
+            switch (edit->field) {
+            case Field::AntiAliasing:
+                candidate.antiAliasing = static_cast<Aa>(std::get<std::size_t>(edit->value));
+                break;
+            case Field::TaaSharpness:
+                candidate.taaSharpness = std::get<float>(edit->value);
+                break;
+            case Field::TextureMipBias:
+                candidate.textureMipBias = std::get<float>(edit->value);
+                break;
+            case Field::VSync:
+                candidate.vsync = kVsyncOptions.at(std::get<std::size_t>(edit->value)).id.value;
+                break;
+            case Field::Backend:
+                candidate.backend = static_cast<Backend>(std::get<std::size_t>(edit->value));
+                break;
+            default:
+                Fatal("Editor", "Unexpected Rendering settings field");
+            }
+            return applyRendering(std::move(candidate));
+        }
+        case Page::General:
+            return preferences.PersistPreferences(
+                static_cast<Scale>(std::get<std::size_t>(edit->value)), camera);
+        case Page::Viewport: {
+            const auto item = std::ranges::find(kCameraFields, edit->field, &CameraField::field);
+            if (item == kCameraFields.end())
+                return InvalidSetting("Unknown viewport preference.");
+            return applyCameraField(*item, std::get<float>(edit->value));
+        }
+        }
     }
-    if (page == Page::Rendering) {
-        if (!project_ || !rendering_.update)
-            return InvalidSetting("No project engine configuration is available.");
-        auto candidate = rendering_.current;
-        if (!field || *field == Field::AntiAliasing)
-            candidate.antiAliasing =
-                index ? static_cast<Aa>(*index) : kRenderingDefaults.antiAliasing;
-        if (!field || *field == Field::TaaSharpness)
-            candidate.taaSharpness = number ? *number : kRenderingDefaults.taaSharpness;
-        if (!field || *field == Field::TextureMipBias)
-            candidate.textureMipBias = number ? *number : kRenderingDefaults.textureMipBias;
-        if (!field || *field == Field::VSync)
-            candidate.vsync = index ? kVsyncOptions[*index].id.value : kRenderingDefaults.vsync;
-        if (!field || *field == Field::Backend)
-            candidate.backend = index ? static_cast<Backend>(*index) : kRenderingDefaults.backend;
-        DUCT_TRY(rendering_.update(candidate));
-        rendering_.current = std::move(candidate);
+
+    const auto* reset = std::get_if<ResetField>(&change);
+    switch (reset ? PageFor(reset->field) : page_) {
+    case Page::Project:
         return Result<void>::Ok();
+    case Page::Rendering: {
+        auto candidate = rendering_.current;
+        if (!reset || reset->field == Field::AntiAliasing)
+            candidate.antiAliasing = kRenderingDefaults.antiAliasing;
+        if (!reset || reset->field == Field::TaaSharpness)
+            candidate.taaSharpness = kRenderingDefaults.taaSharpness;
+        if (!reset || reset->field == Field::TextureMipBias)
+            candidate.textureMipBias = kRenderingDefaults.textureMipBias;
+        if (!reset || reset->field == Field::VSync)
+            candidate.vsync = kRenderingDefaults.vsync;
+        if (!reset || reset->field == Field::Backend)
+            candidate.backend = kRenderingDefaults.backend;
+        return applyRendering(std::move(candidate));
     }
-    if (page == Page::General) {
-        const auto scale = index ? static_cast<Scale>(*index) : kScaleDefault;
-        return preferences.PersistPreferences(scale, camera);
-    }
-    auto candidate = camera;
-    if (!field) {
-        candidate = kCameraDefaults;
-    } else {
-        const auto item = std::ranges::find(kCameraFields, *field, &CameraField::field);
+    case Page::General:
+        return preferences.PersistPreferences(kScaleDefault, camera);
+    case Page::Viewport: {
+        if (!reset)
+            return applyCamera(kCameraDefaults);
+        const auto item = std::ranges::find(kCameraFields, reset->field, &CameraField::field);
         if (item == kCameraFields.end())
             return InvalidSetting("Unknown viewport preference.");
-        const auto [minimum, maximum] = CameraBounds(*field, candidate);
-        const float value = number ? *number : kCameraDefaults.*item->member;
-        candidate.*item->member =
-            std::clamp(value, minimum, maximum.value_or(std::numeric_limits<float>::max()));
-        ClampCameraTuning(candidate);
+        return applyCameraField(*item, kCameraDefaults.*item->member);
     }
-    DUCT_TRY(preferences.PersistPreferences(preferences.Settings().uiScale, candidate));
-    camera = candidate;
-    return Result<void>::Ok();
+    }
+    Fatal("Editor", "Unexpected settings page");
 }
 
 } // namespace duct::editor
