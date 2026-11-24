@@ -180,9 +180,9 @@ constexpr log::Category kLogCategory{"Tonemap"};
 auto CreateTonemapProgram(gpu_runtime::Runtime& runtime, const TonemapPassCreateDesc& desc)
     -> Result<TonemapPassResources> {
     if (desc.outputFormat == rhi::Format::Undefined) {
-        return Result<TonemapPassResources>::Err(
-            ErrorCode::InvalidData, "CreateTonemapPassResources: output format is undefined",
-            duct::ErrorSubsystem::Rendering);
+        return Result<TonemapPassResources>::Err(ErrorCode::InvalidData,
+                                                 "CreateTonemapProgram: output format is undefined",
+                                                 duct::ErrorSubsystem::Rendering);
     }
 
     auto& device = runtime.GetDevice();
@@ -324,29 +324,6 @@ auto CreateTonemapInputBinding(gpu_runtime::Runtime& runtime, const TonemapPassR
         {.bindGroup = group, .autoExposure = program.autoExposure});
 }
 
-auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime, const TonemapPassCreateDesc& desc)
-    -> Result<StandaloneTonemapPass> {
-    DUCT_TRY_ASSIGN(auto program, CreateTonemapProgram(runtime, desc));
-    auto input = CreateTonemapInputBinding(runtime, program, "tonemap_bind_group");
-    if (input.IsOk())
-        return Result<StandaloneTonemapPass>::Ok({program, input.Unwrap()});
-
-    auto error = std::move(input).TakeError();
-    if (!runtime.GetDevice().IsDeviceLost()) {
-        auto cleanup = runtime.GetDevice()
-                           .IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
-                                                          "tonemap_input_create_failure")
-                           .AndThen([&](auto token) {
-                               return DestroyTonemapPassResources(runtime, program, token);
-                           });
-        if (cleanup.IsErr())
-            error = std::move(error).WithRelated(std::move(cleanup).TakeError());
-    } else {
-        DUCT_LOG_ERROR(kLogCategory, "device lost: abandoning tonemap program");
-    }
-    return Result<StandaloneTonemapPass>::Err(std::move(error));
-}
-
 auto BindTonemapPassInput(gpu_runtime::Runtime& runtime, const TonemapPassResources& resources,
                           TonemapInputBinding& input, rhi::TextureHandle sceneColor,
                           rhi::BufferHandle exposure, rhi::TextureHandle bloom) -> Result<void> {
@@ -456,22 +433,6 @@ auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime, TonemapPassResou
     }
     resources.outputFormat = rhi::Format::Undefined;
     return Result<void>::Ok();
-}
-
-auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime, StandaloneTonemapPass& pass,
-                                 rhi::GpuRetirementToken completedToken) -> Result<void> {
-    auto& input = pass.input;
-    if (input.bindGroup.IsValid()) {
-        if (!completedToken.IsValid() ||
-            !runtime.GetDevice().IsGpuProgressRetired(completedToken.progress)) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Tonemap input retirement token must already be completed",
-                                     ErrorSubsystem::Rendering);
-        }
-        DUCT_TRY(runtime.RetireBindGroup(input.bindGroup, completedToken));
-        input = {};
-    }
-    return DestroyTonemapPassResources(runtime, pass.program, completedToken);
 }
 
 auto AddTonemapPass(frame_graph::Graph& graph, const TonemapPassResources& resources,

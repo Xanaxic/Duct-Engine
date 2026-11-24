@@ -130,6 +130,7 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
                 .captureIrradiance = view.captureIrradiance,
                 .reflectionShadows = std::move(view.reflectionShadows),
                 .enableDepthNormalPrepass = view.enableDepthNormalPrepass,
+                .requestSceneMotionReadback = view.requestSceneMotionReadback,
                 .irradianceVolume = view.irradianceVolume,
                 .reflectionProbePreviews = std::move(view.reflectionProbePreviews),
                 .irradianceProbePreview = view.irradianceProbePreview,

@@ -67,8 +67,7 @@ class GtaoPass final {
                               std::string_view outputId, GtaoFrame& frame) const -> Result<void>;
     [[nodiscard]] auto BindFrame(gpu_runtime::Runtime& gpu,
                                  const frame_graph::Physicalization& physicalization,
-                                 GtaoFrame& frame, GtaoBindGroups& groups) const
-        -> Result<rhi::TextureHandle>;
+                                 GtaoFrame& frame, GtaoBindGroups& groups) const -> Result<void>;
     [[nodiscard]] static auto Retire(gpu_runtime::Runtime& gpu, std::span<GtaoBindGroups> slots,
                                      rhi::GpuRetirementToken token) -> Result<void>;
     [[nodiscard]] auto Destroy(gpu_runtime::Runtime& gpu, rhi::GpuRetirementToken token)

@@ -108,13 +108,15 @@ indirect specular. Neither affects direct lighting or emissive. AOOnly displays 
 without exposure or tone mapping. Blended materials and views with bit 1 clear retain the previous
 material-only AO behavior.
 
-Lit views that request the depth/normal prepass produce an `R16G16_SFloat` SceneMotion on the
-graphics queue. A compute pass reconstructs world position from Standard-Z depth, including sky,
-and writes current minus previous logical UV using unjittered camera transforms. A depth-equal,
-read-only draw overwrites those velocities for moved opaque and masked geometry only. It uses
-the same material coverage and face winding as the prepass; no moving draws means no draw pass.
-SceneMotion needs one color attachment, not MRT. Consumers reproject with
-`previousUv = currentUv - velocity` in logical Y-down space.
+A lit view with a depth/normal prepass produces `R16G16_SFloat` SceneMotion only for TAA,
+active GTAO, or an explicit graph readback. A compute pass reconstructs world position from
+Standard-Z depth and writes current minus previous logical UV using unjittered camera transforms.
+For sky pixels (depth 1), prior projection uses the same sky ray without camera translation.
+A depth-equal, read-only draw overwrites velocities for moved opaque and masked geometry only,
+using the same material coverage and face winding as the prepass. FrameGraph retains the passes
+through their consumers, including an explicitly declared readback. SceneMotion needs one color
+attachment, not MRT. Consumers reproject with `previousUv = currentUv - velocity` in logical
+Y-down space.
 
 With authored AO enabled and intensity above zero, Forward runs four compute passes:
 
@@ -144,9 +146,11 @@ its weight with pixel velocity. Newly revealed pixels can show one frame of spat
 subpixel differences can soften slightly. A cut or resize starts with the spatial result.
 
 Each output owns its submitted camera, entity transforms and two R8/R32F history pairs. History
-flips only on a submitted frame; an aborted frame cannot remove a previously submitted temporal
-view. A changed camera/world key or AO re-enable starts a new accumulation. Motion and temporal
-bind groups and buffers reuse the acquired frame slot. Forward retires replaced histories at
+flips only on a submitted frame. A camera cut invalidates old samples immediately, even if the
+cut frame aborts; allocation and GPU retirement still use submission tracking. A changed
+camera/world key or AO re-enable starts a new accumulation. Motion and temporal bind groups and
+buffers reuse the acquired frame slot. Their dispatches resolve the graph's physical textures
+and rewrite the group only if the texture handles changed. Forward retires replaced histories at
 resize, AO disable, view removal or shutdown.
 FrameGraph synchronizes imported history images and the transient working textures. Scene color
 reads SceneGTAO at Frame binding 7. AO history follows raster samples: with camera jitter it
@@ -170,7 +174,11 @@ An eight-phase Halton(2,3) subpixel offset shifts the logical projection used to
 scene. Prepass, sky, geometry, transparency and probe previews share it. GTAO and motion reconstruct
 depth with the shifted projection; motion subtracts the current pixel offset and stays in
 unjittered UV. CSM, cluster construction, object masks, grid, outlines and world lines keep the
-unshifted camera. The backend vertex clip adapter remains the only D3D12 Y flip.
+unshifted camera. The outline samples selection depth at the unshifted UV and scene depth at
+that UV plus the raster offset. This aligns sampling coordinates, not raster coverage:
+a blocker exactly on a pixel boundary can still toggle coverage between phases. Grid and world
+lines keep their hardware depth test against the original scene depth. The backend vertex clip
+adapter remains the only D3D12 Y flip.
 
 PostChain resolves the fully drawn HDR scene after transparency. A positive `taa_sharpness` adds
 a five-tap [contrast-adaptive pass](https://gpuopen.com/fidelityfx-cas/) in Karis-compressed HDR
@@ -182,7 +190,8 @@ with five Catmull–Rom taps, and clips it against the current 3×3 color varian
 luminance-compressed YCoCg.
 Non-finite HDR components are cleared and the range is bounded for FP16. Each view advances its
 phase and ping-pong history only after submission; camera cuts, key changes, resize and enabling
-TAA restart at phase 0. Committed views then cycle 1–64. Halton uses `phase % 8 + 1` so it retains
+TAA restart at phase 0. A cut keeps phase 0 pending until the next successful submission.
+Committed views then cycle 1–64. Halton uses `phase % 8 + 1` so it retains
 the original eight offsets; the full phase rotates both CSM and local shadow kernels. Views without TAA use SceneColor directly.
 
 Material residency selects a biased sampler variant only for eligible views. The bias is clamped

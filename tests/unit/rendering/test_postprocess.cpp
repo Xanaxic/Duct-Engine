@@ -23,12 +23,14 @@ using duct::frame_graph::Graph;
 using duct::frame_graph::kInvalidResourceHandle;
 using duct::postprocess::AddTonemapPass;
 using duct::postprocess::BindTonemapPassInput;
-using duct::postprocess::CreateTonemapPassResources;
+using duct::postprocess::CreateTonemapInputBinding;
+using duct::postprocess::CreateTonemapProgram;
 using duct::postprocess::DestroyTonemapPassResources;
 using duct::postprocess::Image;
-using duct::postprocess::StandaloneTonemapPass;
+using duct::postprocess::TonemapInputBinding;
 using duct::postprocess::TonemapPassCreateDesc;
 using duct::postprocess::TonemapPassDesc;
+using duct::postprocess::TonemapPassResources;
 using duct::rhi::Backend;
 using duct::rhi::BindGroupHandle;
 using duct::rhi::CommandList;
@@ -211,10 +213,15 @@ class PostprocessCommandList final : public CommandList {
     return desc;
 }
 
+struct TonemapTestResources {
+    TonemapPassResources program;
+    TonemapInputBinding input;
+};
+
 [[nodiscard]] auto MakeResources(Format outputFormat = Format::B8G8R8A8_SRGB,
                                  TextureHandle boundSceneColor = TextureHandle{1, 1})
-    -> StandaloneTonemapPass {
-    StandaloneTonemapPass resources;
+    -> TonemapTestResources {
+    TonemapTestResources resources;
     resources.program.vertexShader = duct::rhi::ShaderHandle{1, 1};
     resources.program.fragmentShader = duct::rhi::ShaderHandle{2, 1};
     resources.program.bindGroupLayout = duct::rhi::BindGroupLayoutHandle{3, 1};
@@ -294,12 +301,14 @@ void DeclarePresentationOutput(Graph& graph, TonemapPassDesc& desc) {
     });
 }
 
-void DestroyResourcesForTest(duct::gpu_runtime::Runtime& runtime,
-                             StandaloneTonemapPass& resources) {
+void DestroyResourcesForTest(duct::gpu_runtime::Runtime& runtime, TonemapTestResources& resources) {
     auto token = runtime.GetDevice().IssueCompletedRetirementToken(
         duct::rhi::GpuQueueClass::Graphics, "postprocess_test_destroy");
     ASSERT_TRUE(token.IsOk()) << token.GetError().Message();
-    auto destroy = DestroyTonemapPassResources(runtime, resources, token.Unwrap());
+    auto retireInput = runtime.RetireBindGroup(resources.input.bindGroup, token.Unwrap());
+    ASSERT_TRUE(retireInput.IsOk()) << retireInput.GetError().Message();
+    resources.input = {};
+    auto destroy = DestroyTonemapPassResources(runtime, resources.program, token.Unwrap());
     EXPECT_TRUE(destroy.IsOk()) << destroy.GetError().Message();
 }
 
@@ -309,7 +318,7 @@ TEST(Postprocess, ValidDescAddsPass) {
     auto desc = MakeDesc();
     DeclarePresentationOutput(graph, desc);
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsOk());
     auto output = result.Unwrap();
     EXPECT_TRUE(output.resource != kInvalidResourceHandle);
@@ -335,7 +344,7 @@ TEST(Postprocess, TonemapPassDeclaresFrameGraphReadAndOutputAttachment) {
     desc.hdrInput.resource = hdrResource;
     desc.ldrOutput.resource = ldrResource;
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
     ASSERT_TRUE(graph.Compile().IsOk());
     auto plan = graph.GetCompilePlan();
@@ -362,9 +371,12 @@ TEST(Postprocess, DeclaredHdrInputBindsAfterGraphBuildAndBeforeExecution) {
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     const auto shaderBytes = MakeTestSpirvBytes();
-    auto resourceResult = CreateTonemapPassResources(runtime, MakeTonemapCreateDesc(shaderBytes));
+    auto resourceResult = CreateTonemapProgram(runtime, MakeTonemapCreateDesc(shaderBytes));
     ASSERT_TRUE(resourceResult.IsOk()) << resourceResult.GetError().Message();
-    auto resources = resourceResult.Unwrap();
+    auto program = resourceResult.Unwrap();
+    auto input = CreateTonemapInputBinding(runtime, program, "test_tonemap_input");
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    TonemapTestResources resources{program, input.Unwrap()};
 
     Graph graph;
     auto& builder = graph.GetBuilder();
@@ -388,7 +400,7 @@ TEST(Postprocess, DeclaredHdrInputBindsAfterGraphBuildAndBeforeExecution) {
     ASSERT_TRUE(producerAttachment.IsOk()) << producerAttachment.GetError().Message();
     DeclarePresentationOutput(graph, desc);
 
-    auto addResult = AddTonemapPass(graph, resources, desc);
+    auto addResult = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(addResult.IsOk()) << addResult.GetError().Message();
     auto compileResult = graph.Compile();
     ASSERT_TRUE(compileResult.IsOk()) << compileResult.GetError().Message();
@@ -402,7 +414,8 @@ TEST(Postprocess, DeclaredHdrInputBindsAfterGraphBuildAndBeforeExecution) {
         << "Tonemap execution accepted a declared HDR input without a physical binding";
     EXPECT_EQ(unboundExecute.GetError().Code(), ErrorCode::InvalidState);
 
-    auto bindResult = BindTonemapPassInput(runtime, resources, physicalHdr);
+    auto bindResult =
+        BindTonemapPassInput(runtime, resources.program, resources.input, physicalHdr);
     ASSERT_TRUE(bindResult.IsOk()) << bindResult.GetError().Message();
     auto boundExecute = graph.Execute(device, commandList, physicalization);
     ASSERT_TRUE(boundExecute.IsOk()) << boundExecute.GetError().Message();
@@ -420,16 +433,20 @@ TEST(Postprocess, TonemapPassExecutesGraphicsCommands) {
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
-    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
+    auto resourceResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
-    auto resources = resourceResult.Unwrap();
+    auto program = resourceResult.Unwrap();
+    auto input = CreateTonemapInputBinding(runtime, program, "test_tonemap_input");
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    TonemapTestResources resources{program, input.Unwrap()};
     auto desc = MakeDesc(CreateMockSampledTexture(device));
     desc.exposure = 0.5F;
     DeclarePresentationOutput(graph, desc);
-    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
+    auto bindResult =
+        BindTonemapPassInput(runtime, resources.program, resources.input, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
-    auto addResult = AddTonemapPass(graph, resources, desc);
+    auto addResult = AddTonemapPass(graph, resources.program, resources.input, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
     auto executeResult = graph.Execute(device, commandList, {});
@@ -467,18 +484,18 @@ TEST(Postprocess, InvalidHdrTextureFails) {
     auto resources = MakeResources();
     auto desc = MakeDesc(TextureHandle{});
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
 
 TEST(Postprocess, InvalidResourcesFail) {
     Graph graph;
-    StandaloneTonemapPass resources;
+    TonemapTestResources resources;
     auto desc = MakeDesc();
     DeclarePresentationOutput(graph, desc);
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -489,7 +506,7 @@ TEST(Postprocess, UnboundInputFails) {
     auto desc = MakeDesc();
     DeclarePresentationOutput(graph, desc);
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -500,7 +517,7 @@ TEST(Postprocess, OutputFormatMismatchFails) {
     auto desc = MakeDesc(TextureHandle{1, 1}, Format::B8G8R8A8_SRGB);
     DeclarePresentationOutput(graph, desc);
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -511,7 +528,7 @@ TEST(Postprocess, ZeroHdrInputWidthFails) {
     auto desc = MakeDesc();
     desc.hdrInput.width = 0;
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -522,7 +539,7 @@ TEST(Postprocess, ZeroHdrInputHeightFails) {
     auto desc = MakeDesc();
     desc.hdrInput.height = 0;
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -533,7 +550,7 @@ TEST(Postprocess, ZeroLdrOutputWidthFails) {
     auto desc = MakeDesc();
     desc.ldrOutput.width = 0;
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -544,7 +561,7 @@ TEST(Postprocess, ZeroLdrOutputHeightFails) {
     auto desc = MakeDesc();
     desc.ldrOutput.height = 0;
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -555,7 +572,7 @@ TEST(Postprocess, MismatchedDimensionsFail) {
     auto desc = MakeDesc();
     desc.ldrOutput.width = 1280;
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -566,7 +583,7 @@ TEST(Postprocess, UndefinedHdrInputFormatFails) {
     auto desc = MakeDesc();
     desc.hdrInput.format = Format::Undefined;
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -577,7 +594,7 @@ TEST(Postprocess, UndefinedLdrOutputFormatFails) {
     auto desc = MakeDesc();
     desc.ldrOutput.format = Format::Undefined;
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
     ASSERT_TRUE(result.IsErr());
     EXPECT_TRUE(result.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -625,9 +642,12 @@ TEST(Postprocess, CreateAndDestroyResources) {
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
 
-    auto createResult = CreateTonemapPassResources(runtime, createDesc);
+    auto createResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(createResult.IsOk());
-    auto resources = createResult.Unwrap();
+    auto program = createResult.Unwrap();
+    auto input = CreateTonemapInputBinding(runtime, program, "test_tonemap_input");
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    TonemapTestResources resources{program, input.Unwrap()};
     EXPECT_TRUE(resources.program.pipeline.IsValid());
     EXPECT_TRUE(resources.program.pipelineLayout.IsValid());
     EXPECT_TRUE(resources.input.bindGroup.IsValid());
@@ -716,7 +736,7 @@ TEST(Postprocess, DeviceLostCreateFailureDropsPartialTonemapRecordsWithoutToken)
     const auto bindGroupCountBefore = device.GetAllocateBindGroupCount();
 
     device.NotifyDeviceLost();
-    auto created = CreateTonemapPassResources(runtime, createDesc);
+    auto created = CreateTonemapProgram(runtime, createDesc);
 
     // The failure cleanup abandons the partially created records: no completed token, no Destroy*.
     ASSERT_TRUE(created.IsErr());
@@ -737,17 +757,20 @@ TEST(Postprocess, BindTonemapPassInputSkipsStableTextureUpdate) {
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
 
-    auto createResult = CreateTonemapPassResources(runtime, createDesc);
+    auto createResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(createResult.IsOk());
-    auto resources = createResult.Unwrap();
+    auto program = createResult.Unwrap();
+    auto input = CreateTonemapInputBinding(runtime, program, "test_tonemap_input");
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    TonemapTestResources resources{program, input.Unwrap()};
     const TextureHandle texture = CreateMockSampledTexture(device);
 
-    auto firstBind = BindTonemapPassInput(runtime, resources, texture);
+    auto firstBind = BindTonemapPassInput(runtime, resources.program, resources.input, texture);
     EXPECT_TRUE(firstBind.IsOk());
     EXPECT_TRUE(resources.input.boundSceneColor == texture);
     EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
 
-    auto secondBind = BindTonemapPassInput(runtime, resources, texture);
+    auto secondBind = BindTonemapPassInput(runtime, resources.program, resources.input, texture);
     EXPECT_TRUE(secondBind.IsOk());
     EXPECT_TRUE(device.GetUpdateBindGroupCount() == 1);
 
@@ -760,7 +783,7 @@ TEST(Postprocess, CreateResourcesRejectsUndefinedOutputFormat) {
     ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
     auto runtime = std::move(runtimeResult).Unwrap();
     TonemapPassCreateDesc createDesc;
-    auto createResult = CreateTonemapPassResources(runtime, createDesc);
+    auto createResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
     EXPECT_TRUE(createResult.GetError().Code() == ErrorCode::InvalidData);
 }
@@ -776,7 +799,7 @@ TEST(Postprocess, CreateResourcesRejectsMissingShaderBytecodeFormat) {
     createDesc.fragmentShader.bytecode = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
 
-    auto createResult = CreateTonemapPassResources(runtime, createDesc);
+    auto createResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
     EXPECT_TRUE(createResult.GetError().Code() == ErrorCode::InvalidData);
     EXPECT_NE(std::string(createResult.GetError().Message()).find("bytecode format"),
@@ -796,7 +819,7 @@ TEST(Postprocess, CreateResourcesRejectsDxilForVulkanBackend) {
     createDesc.fragmentShader.bytecode = shaderBytes;
     createDesc.outputFormat = Format::B8G8R8A8_SRGB;
 
-    auto createResult = CreateTonemapPassResources(runtime, createDesc);
+    auto createResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
     EXPECT_TRUE(createResult.GetError().Code() == ErrorCode::InvalidData);
     EXPECT_NE(std::string(createResult.GetError().Message()).find("does not match RHI backend"),
@@ -812,7 +835,7 @@ TEST(Postprocess, CreateResourcesRejectsSpirvForD3D12Backend) {
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
 
-    auto createResult = CreateTonemapPassResources(runtime, createDesc);
+    auto createResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(createResult.IsErr());
     EXPECT_TRUE(createResult.GetError().Code() == ErrorCode::InvalidData);
     EXPECT_NE(std::string(createResult.GetError().Message()).find("does not match RHI backend"),
@@ -828,16 +851,20 @@ TEST(Postprocess, TonemapPassRendersToTextureTarget) {
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
-    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
+    auto resourceResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
-    auto resources = resourceResult.Unwrap();
+    auto program = resourceResult.Unwrap();
+    auto input = CreateTonemapInputBinding(runtime, program, "test_tonemap_input");
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    TonemapTestResources resources{program, input.Unwrap()};
     auto desc = MakeDesc(CreateMockSampledTexture(device));
     desc.ldrOutput.texture = TextureHandle{77, 1};
     desc.ldrOutput.initialState = duct::rhi::ResourceState::Common;
-    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
+    auto bindResult =
+        BindTonemapPassInput(runtime, resources.program, resources.input, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
-    auto addResult = AddTonemapPass(graph, resources, desc);
+    auto addResult = AddTonemapPass(graph, resources.program, resources.input, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
     auto executeResult = graph.Execute(device, commandList, {});
@@ -862,15 +889,19 @@ TEST(Postprocess, TonemapPassPresentationPathUnchanged) {
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
-    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
+    auto resourceResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
-    auto resources = resourceResult.Unwrap();
+    auto program = resourceResult.Unwrap();
+    auto input = CreateTonemapInputBinding(runtime, program, "test_tonemap_input");
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    TonemapTestResources resources{program, input.Unwrap()};
     auto desc = MakeDesc(CreateMockSampledTexture(device));
     DeclarePresentationOutput(graph, desc);
-    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
+    auto bindResult =
+        BindTonemapPassInput(runtime, resources.program, resources.input, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
-    auto addResult = AddTonemapPass(graph, resources, desc);
+    auto addResult = AddTonemapPass(graph, resources.program, resources.input, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
     auto executeResult = graph.Execute(device, commandList, {});
@@ -888,7 +919,7 @@ TEST(Postprocess, TonemapPassRejectsImplicitPresentationImport) {
     auto resources = MakeResources();
     auto desc = MakeDesc();
 
-    auto result = AddTonemapPass(graph, resources, desc);
+    auto result = AddTonemapPass(graph, resources.program, resources.input, desc);
 
     ASSERT_TRUE(result.IsErr());
     EXPECT_NE(
@@ -912,17 +943,21 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenSetPipelineFails) {
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
-    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
+    auto resourceResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
-    auto resources = resourceResult.Unwrap();
+    auto program = resourceResult.Unwrap();
+    auto input = CreateTonemapInputBinding(runtime, program, "test_tonemap_input");
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    TonemapTestResources resources{program, input.Unwrap()};
     auto desc = MakeDesc(CreateMockSampledTexture(device));
     DeclarePresentationOutput(graph, desc);
-    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
+    auto bindResult =
+        BindTonemapPassInput(runtime, resources.program, resources.input, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
     commandList.failSetPipeline = true;
 
-    auto addResult = AddTonemapPass(graph, resources, desc);
+    auto addResult = AddTonemapPass(graph, resources.program, resources.input, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
     auto executeResult = graph.Execute(device, commandList, {});
@@ -945,19 +980,23 @@ TEST(Postprocess, TonemapPassClosesRenderingScopeWhenDrawFails) {
     Graph graph;
     const auto shaderBytes = MakeTestSpirvBytes();
     const auto createDesc = MakeTonemapCreateDesc(shaderBytes);
-    auto resourceResult = CreateTonemapPassResources(runtime, createDesc);
+    auto resourceResult = CreateTonemapProgram(runtime, createDesc);
     ASSERT_TRUE(resourceResult.IsOk());
-    auto resources = resourceResult.Unwrap();
+    auto program = resourceResult.Unwrap();
+    auto input = CreateTonemapInputBinding(runtime, program, "test_tonemap_input");
+    ASSERT_TRUE(input.IsOk()) << input.GetError().Message();
+    TonemapTestResources resources{program, input.Unwrap()};
     auto desc = MakeDesc(CreateMockSampledTexture(device));
     DeclarePresentationOutput(graph, desc);
-    auto bindResult = BindTonemapPassInput(runtime, resources, desc.hdrInput.texture);
+    auto bindResult =
+        BindTonemapPassInput(runtime, resources.program, resources.input, desc.hdrInput.texture);
     EXPECT_TRUE(bindResult.IsOk());
 
     // Fail at the last recorded command in the pass: every prior command
     // succeeded, so this proves the scope is closed even on a late failure.
     commandList.failDraw = true;
 
-    auto addResult = AddTonemapPass(graph, resources, desc);
+    auto addResult = AddTonemapPass(graph, resources.program, resources.input, desc);
     EXPECT_TRUE(addResult.IsOk());
     EXPECT_TRUE(graph.Compile().IsOk());
     auto executeResult = graph.Execute(device, commandList, {});

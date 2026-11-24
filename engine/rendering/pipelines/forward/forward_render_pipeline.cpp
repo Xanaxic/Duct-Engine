@@ -1316,9 +1316,12 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const bool taa = view.taa;
     auto renderProjection = view.camera.projectionMatrix;
     math::float2 jitterUv{};
+    // A cut survives even when this frame does not schedule a resolve and is later aborted.
+    const auto taaIndex =
+        taa || historyContext.cameraCut
+            ? postChain_.TaaFrameIndex(view.settings.outputId, extent, historyContext)
+            : 0U;
     if (taa) {
-        const auto taaIndex =
-            postChain_.TaaFrameIndex(view.settings.outputId, extent, historyContext);
         view.shadowUniforms.flags[3] = taaIndex;
         const auto tap = taaIndex % 8 + 1;
         jitterUv = {(Halton(tap, 2) - 0.5F) / static_cast<float>(renderWidth),
@@ -1467,7 +1470,11 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Clear,
                                             rhi::StoreOp::Store));
     }
-    const bool enableMotion = sceneViewNormal && renderWidth && renderHeight;
+    const auto& ao = frame.scene.environment.scene.ambientOcclusion;
+    const bool activeAo =
+        sceneViewNormal && ao.enabled && ao.intensity > 0.0F && renderWidth && renderHeight;
+    const bool enableMotion = sceneViewNormal && renderWidth && renderHeight &&
+                              (taa || activeAo || view.settings.requestSceneMotionReadback);
     auto& gpu = *device_.gpuRuntime;
     const auto& shaders = *localShaderLibrary_;
     DUCT_TRY(temporal_.PrepareMotion(gpu, shaders, view.temporal,
@@ -1475,6 +1482,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                       .extent = {renderWidth, renderHeight},
                                       .unjitteredViewProjection = view.camera.viewProjectionMatrix,
                                       .view = view.camera.viewMatrix,
+                                      .cameraPosition = view.camera.cameraPosition,
                                       .jitterUv = jitterUv,
                                       .valid = enableMotion},
                                      view.frameUniforms.viewProjection,
@@ -1484,8 +1492,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         gpu, shaders, builder, view.temporal, frameResource, sceneDepthResource, sceneDepthFormat,
         materialBindings_->MaterialLayout(), view.lightmap.texture.IsValid(),
         view.settings.outputId.value, view.lastSubmission));
-    const auto& ao = frame.scene.environment.scene.ambientOcclusion;
-    if (sceneViewNormal && ao.enabled && ao.intensity > 0.0F && renderWidth && renderHeight) {
+    if (activeAo) {
         if (view.temporal.frame.aoHistory)
             view.temporal.pending.index = view.temporal.committed.index;
         DUCT_TRY_ASSIGN(const auto parameters,
@@ -1909,6 +1916,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             .projectionMatrix = view.camera.projectionMatrix,
             .viewProjectionMatrix = view.camera.viewProjectionMatrix,
             .cameraPosition = view.camera.cameraPosition,
+            .sceneDepthJitterUv = jitterUv,
         });
         for (const auto& overlayDesc : overlayPasses_) {
             auto retained = context.frameGraph.RetainExecutionOwner(overlayDesc.pass);
@@ -2600,7 +2608,6 @@ auto PipelineInstance::RetireDetachedShadowPlanes() -> Result<void> {
 }
 
 auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
-                                                const frame_graph::CompilePlan& plan,
                                                 rhi::FrameResourceContext frameResource)
     -> Result<void> {
     DUCT_TRY(PrepareLocalShadowPlanes(frameResource));
@@ -2632,18 +2639,15 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
         if (view->gtaoFrame.IsActive()) {
             if (view->gtaoSlots.size() < frameResource.framesInFlight)
                 view->gtaoSlots.resize(frameResource.framesInFlight);
-            DUCT_TRY_ASSIGN(gtaoTexture,
-                            gtao_.BindFrame(*device_.gpuRuntime, physicalization, view->gtaoFrame,
-                                            view->gtaoSlots[frameResource.frameSlot]));
-        }
-        if (view->temporal.frame.motion != frame_graph::kInvalidResourceHandle) {
-            DUCT_TRY_ASSIGN(
-                auto output,
-                temporal_.BindFrame(*device_.gpuRuntime, physicalization, plan, view->temporal,
-                                    view->targets.PublishedSceneDepth()->texture.resource,
-                                    view->gtaoFrame));
-            if (output.IsValid())
-                gtaoTexture = output;
+            DUCT_TRY(gtao_.BindFrame(*device_.gpuRuntime, physicalization, view->gtaoFrame,
+                                     view->gtaoSlots[frameResource.frameSlot]));
+            const auto result = physicalization.textureHandles.find(view->temporal.frame.ao);
+            if (result == physicalization.textureHandles.end() || !result->second.IsValid()) {
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "Physicalization omitted the temporal GTAO output",
+                                         ErrorSubsystem::Rendering);
+            }
+            gtaoTexture = result->second;
         }
         view->geometryFrameBindGroup.Reset();
         view->auxiliaryFrameBindGroup.Reset();
@@ -2868,7 +2872,7 @@ auto PipelineInstance::PhysicalizeFrameGraph(frame_graph::Graph& graph,
         queuedReleaseToken_ = rollbackToken;
     }
     auto physicalization = std::move(result).Unwrap().physicalization;
-    auto prepare = PreparePhysicalizedFrame(physicalization, compilePlan, frameResource);
+    auto prepare = PreparePhysicalizedFrame(physicalization, frameResource);
     if (prepare.IsErr()) {
         auto error = std::move(prepare).TakeError().WithContext(
             "ForwardRenderPipeline physicalized frame preparation failed");

@@ -1368,7 +1368,7 @@ void VerifyReadOnlyDepthPreservation() {
         library.Unwrap().FindVariantStage(key, duct::shader::Stage::Fragment, device.GetBackend());
     ASSERT_TRUE(vertex.IsOk());
     ASSERT_TRUE(fragment.IsOk());
-    auto resourcesResult = pp::CreateTonemapPassResources(
+    auto resourcesResult = pp::CreateTonemapProgram(
         gpu, {
                  .vertexShader = {.format = vertex.Unwrap().bytecode.format,
                                   .bytecode = vertex.Unwrap().bytecode.bytes,
@@ -1380,6 +1380,9 @@ void VerifyReadOnlyDepthPreservation() {
              });
     ASSERT_TRUE(resourcesResult.IsOk()) << resourcesResult.GetError().Message();
     auto resources = std::move(resourcesResult).Unwrap();
+    auto inputResult = pp::CreateTonemapInputBinding(gpu, resources, "depth_probe_input");
+    ASSERT_TRUE(inputResult.IsOk()) << inputResult.GetError().Message();
+    auto inputBinding = inputResult.Unwrap();
     auto color =
         device.CreateTexture({.width = 64,
                               .height = 64,
@@ -1400,14 +1403,13 @@ void VerifyReadOnlyDepthPreservation() {
     auto initialRetired =
         device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "depth_sampler_setup");
     ASSERT_TRUE(initialRetired.IsOk());
-    ASSERT_TRUE(
-        gpu.ReleaseSampler(resources.program.sceneColorSampler, initialRetired.Unwrap()).IsOk());
-    resources.program.sceneColorSampler = nearest.Unwrap();
-    ASSERT_TRUE(pp::BindTonemapPassInput(gpu, resources, depth.Unwrap()).IsOk());
+    ASSERT_TRUE(gpu.ReleaseSampler(resources.sceneColorSampler, initialRetired.Unwrap()).IsOk());
+    resources.sceneColorSampler = nearest.Unwrap();
+    ASSERT_TRUE(pp::BindTonemapPassInput(gpu, resources, inputBinding, depth.Unwrap()).IsOk());
     auto writingPipeline = device.CreateGraphicsPipeline({
-        .vertexShader = resources.program.vertexShader,
-        .fragmentShader = resources.program.fragmentShader,
-        .pipelineLayout = resources.program.pipelineLayout,
+        .vertexShader = resources.vertexShader,
+        .fragmentShader = resources.fragmentShader,
+        .pipelineLayout = resources.pipelineLayout,
         .colorAttachmentFormat = rhi::Format::R8G8B8A8_UNorm,
         .depthStencil = {.depthTestEnable = true,
                          .depthWriteEnable = true,
@@ -1499,7 +1501,7 @@ void VerifyReadOnlyDepthPreservation() {
             });
         // The existing sample/tonemap shader supplies a deterministic color encoding of depth.
         // This checks sampled values on both backends without adding a depth-copy RHI capability.
-        auto probe = pp::AddTonemapPass(graph, resources,
+        auto probe = pp::AddTonemapPass(graph, resources, inputBinding,
                                         {
                                             .hdrInput = {.texture = depth.Unwrap(),
                                                          .resource = input,
@@ -1564,6 +1566,7 @@ void VerifyReadOnlyDepthPreservation() {
     auto retired = device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
                                                         "depth_probe_retirement");
     ASSERT_TRUE(retired.IsOk());
+    EXPECT_TRUE(gpu.RetireBindGroup(inputBinding.bindGroup, retired.Unwrap()).IsOk());
     EXPECT_TRUE(pp::DestroyTonemapPassResources(gpu, resources, retired.Unwrap()).IsOk());
     device.DestroyBuffer(buffer.Unwrap());
     device.DestroyTexture(depth.Unwrap());
@@ -3223,7 +3226,9 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
         }
         const auto bytes = static_cast<std::uint64_t>(width) * height * sizeof(Pixel);
         const auto camera = std::get<render_runtime::ViewExternalCamera>(views.front().camera).view;
-        auto describe = views;
+        if (texture == "SceneMotion")
+            views.front().requestSceneMotionReadback = true;
+        const auto describe = views;
         DUCT_TRY_ASSIGN(auto staging,
                         device.CreateBuffer({.size = bytes,
                                              .usage = rhi::BufferUsage::TransferDst,
@@ -3252,12 +3257,15 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                                             [&](const auto& pass) { return pass.name == name; });
                     EXPECT_EQ(present, expected) << view.outputId.value;
                     EXPECT_EQ(scheduled, expected) << name;
-                    EXPECT_EQ(std::ranges::any_of(builder.GetDeclarations(),
-                                                  [&](const auto& pass) {
-                                                      return pass.name ==
-                                                             "motion_camera/" + view.outputId.value;
-                                                  }),
-                              expected);
+                    const auto declares = [&](std::string_view prefix) {
+                        const auto name = std::string(prefix) + view.outputId.value;
+                        return std::ranges::any_of(
+                            builder.GetDeclarations(),
+                            [&](const auto& pass) { return pass.name == name; });
+                    };
+                    EXPECT_EQ(declares("motion_camera/"),
+                              expected && (view.requestSceneMotionReadback ||
+                                           declares("taa_resolve/") || declares("gtao_temporal/")));
                     passes += expected ? 1 : 0;
                 }
                 EXPECT_EQ(std::ranges::count_if(builder.GetResourceDeclarations(),
@@ -3780,8 +3788,8 @@ TEST_F(ForwardGtao, CameraMotionProjectsGeometryAndSkyInLogicalUv) {
     Surface({0xa22c, 1}, "/motion/plane.mesh", MakeQuadMesh(-.7F, .7F, -.55F, .65F),
             {.position = {.08F, .19F, 0}});
     constexpr render::Extent2D extent{113, 87};
-    const auto previous = Camera(true, extent);
-    auto view = View(previous, extent);
+    const auto initial = Camera(true, extent);
+    auto view = View(initial, extent);
     const auto zero = [&](const auto& request) {
         const auto captured = Read({request}, false, "SceneMotion", 0, std::nullopt, false);
         ASSERT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
@@ -3792,6 +3800,26 @@ TEST_F(ForwardGtao, CameraMotionProjectsGeometryAndSkyInLogicalUv) {
     };
     ASSERT_NO_FATAL_FAILURE(zero(view)); // First frame.
     ASSERT_NO_FATAL_FAILURE(zero(view)); // Stationary camera.
+
+    constexpr float3 translation{.17F, -.24F, .36F};
+    const auto previous = Camera(true, extent, initial.cameraPosition + translation, translation);
+    view.camera = render_runtime::ViewExternalCamera{previous};
+    const auto translated = Read({view}, false, "SceneMotion", 0, std::nullopt, false);
+    ASSERT_TRUE(translated.IsOk()) << FormatError(translated.GetError());
+    std::size_t skyPixels = 0;
+    bool geometryMoved = false;
+    for (const auto& value : translated.Unwrap().pixels) {
+        const auto x = std::bit_cast<float>(value.depth);
+        if ((value.normal >> 24U) == 0) {
+            ++skyPixels;
+            EXPECT_EQ(x, 0.0F);
+            EXPECT_EQ(value.green, 0.0F);
+        } else {
+            geometryMoved |= std::abs(x) > .01F || std::abs(value.green) > .01F;
+        }
+    }
+    EXPECT_GT(skyPixels, 100U);
+    EXPECT_TRUE(geometryMoved);
 
     const auto next = Camera(true, extent, {.14F, -.21F, 3.17F}, {.28F, .32F, 0.0F});
     view.camera = render_runtime::ViewExternalCamera{next};
@@ -3811,12 +3839,24 @@ TEST_F(ForwardGtao, CameraMotionProjectsGeometryAndSkyInLogicalUv) {
                                   (float(y) + .5F) / float(extent.height)};
             const auto farPoint = inverse * float4{uv.x * 2 - 1, uv.y * 2 - 1, 1, 1};
             auto world = farPoint / farPoint.w;
+            float4 clip;
             if (covered) {
                 const auto eye = next.cameraPosition;
                 const auto offset = world - float4{eye.x, eye.y, eye.z, 1};
                 world -= offset * (world.z / offset.z);
+                clip = previous.viewProjectionMatrix * world;
+            } else {
+                // A pinhole ray has w=0; its previous projection cannot see camera translation.
+                const float tanHalfFov = std::tan(0.785398163F * .5F);
+                const float aspect = float(extent.width) / float(extent.height);
+                const float3 ray{(uv.x * 2 - 1) * tanHalfFov * aspect, (1 - uv.y * 2) * tanHalfFov,
+                                 -1};
+                const auto& r = next.viewMatrix.m;
+                const float4 direction{r[0][0] * ray.x + r[0][1] * ray.y + r[0][2] * ray.z,
+                                       r[1][0] * ray.x + r[1][1] * ray.y + r[1][2] * ray.z,
+                                       r[2][0] * ray.x + r[2][1] * ray.y + r[2][2] * ray.z, 0};
+                clip = previous.viewProjectionMatrix * direction;
             }
-            const auto clip = previous.viewProjectionMatrix * world;
             const math::float2 expected{uv.x - (.5F + .5F * clip.x / clip.w),
                                         uv.y - (.5F + .5F * clip.y / clip.w)};
             const float vx = std::bit_cast<float>(value.depth);
@@ -4062,9 +4102,19 @@ TEST_F(ForwardGtao, TemporalHistoryStabilizesContactAndReleasesViewSlots) {
     ASSERT_TRUE(resized.IsOk()) << FormatError(resized.GetError());
     gpu.CollectRetired();
     EXPECT_EQ(activeHistories(), 4);
-    Environment().aoIntensity = 0;
-    const auto disabled = Read({view}, false, "SceneMotion", 0, 0, false);
+    const auto expectNoMotion = [](const frame_graph::Builder& builder) {
+        EXPECT_EQ(std::ranges::count_if(
+                      builder.GetDeclarations(),
+                      [](const auto& pass) { return pass.name.starts_with("motion_"); }),
+                  0);
+    };
+    Environment().aoEnabled = false;
+    const auto disabled = Read({view}, false, {}, 0, 0, false, expectNoMotion);
     ASSERT_TRUE(disabled.IsOk()) << FormatError(disabled.GetError());
+    Environment().aoEnabled = true;
+    Environment().aoIntensity = 0;
+    const auto zeroIntensity = Read({view}, false, {}, 0, 0, false, expectNoMotion);
+    ASSERT_TRUE(zeroIntensity.IsOk()) << FormatError(zeroIntensity.GetError());
     gpu.CollectRetired();
     EXPECT_EQ(activeHistories(), 0);
     ASSERT_TRUE(scene_->Shutdown().IsOk());
@@ -4958,6 +5008,59 @@ TEST_F(ForwardTaa, HistoryAndFrameSlotsSurviveAbortResizeAndViewRemoval) {
     EXPECT_TRUE(TaaResources().empty());
 }
 
+TEST_F(ForwardTaa, AbortedCameraCutDoesNotResurrectTaaOrGtaoHistory) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    ASSERT_TRUE(Prepare(255, false, {1, 1, 1}, 0, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    constexpr render::Extent2D extent{119, 101};
+    auto view = LitView(Camera(true, extent), extent);
+    scene_->runtime->SetTemporalAntiAliasing({.antiAliasing = config::AntiAliasingMode::TAA});
+    const auto draw = [&](bool abort, bool warm) {
+        return Read(
+            {view}, abort, "ResolvedSceneColor", 0, 1, false, [&](const fg::Builder& builder) {
+                for (const auto* name : {"taa_resolve/taa.fixture", "gtao_temporal/taa.fixture"}) {
+                    const auto& passes = builder.GetDeclarations();
+                    const auto pass =
+                        std::ranges::find(passes, name, &fg::Builder::PassDeclaration::name);
+                    ASSERT_NE(pass, passes.end());
+                    const auto reads = std::ranges::count_if(pass->uses, [&](const auto& use) {
+                        return use.intent == fg::FrameAccessIntent::Read &&
+                               builder.FindResourceDeclarationFor(use.resource)->kind ==
+                                   fg::ResourceKind::HistoryTexture;
+                    });
+                    EXPECT_EQ(reads, warm ? (name[0] == 't' ? 1 : 2) : 0) << name;
+                }
+            });
+    };
+    auto seed = draw(false, false);
+    ASSERT_TRUE(seed.IsOk()) << FormatError(seed.GetError());
+    auto warm = draw(false, true);
+    ASSERT_TRUE(warm.IsOk()) << FormatError(warm.GetError());
+    view.exposureContext.cameraCut = true;
+    auto cut = draw(true, false);
+    ASSERT_TRUE(cut.IsErr());
+    EXPECT_EQ(cut.GetError().Code(), ErrorCode::OperationCancelled);
+    view.exposureContext.cameraCut = false;
+    auto cold = draw(false, false);
+    ASSERT_TRUE(cold.IsOk()) << FormatError(cold.GetError());
+    EXPECT_EQ(cold.Unwrap().pixels, seed.Unwrap().pixels);
+    auto recovered = draw(false, true);
+    ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+
+    // Cut with TAA briefly disabled: no resolve runs to observe the cut in this frame.
+    scene_->runtime->SetTemporalAntiAliasing({});
+    view.exposureContext.cameraCut = true;
+    auto cutWhileOff = Read({view}, true, "SceneColor", 0, 1, false);
+    ASSERT_TRUE(cutWhileOff.IsErr());
+    EXPECT_EQ(cutWhileOff.GetError().Code(), ErrorCode::OperationCancelled);
+    scene_->runtime->SetTemporalAntiAliasing({.antiAliasing = config::AntiAliasingMode::TAA});
+    view.exposureContext.cameraCut = false;
+    auto reenabled = draw(false, false);
+    ASSERT_TRUE(reenabled.IsOk()) << FormatError(reenabled.GetError());
+    EXPECT_EQ(reenabled.Unwrap().pixels, seed.Unwrap().pixels);
+}
+
 TEST_F(ForwardTaa, CasReusesFrameResourcesAndRetiresOnSharpnessChanges) {
     using namespace duct;
     ASSERT_TRUE(Prepare(255, false, {.4F, .4F, .4F}, 0, true).IsOk());
@@ -5018,6 +5121,7 @@ TEST_F(ForwardTaa, ResolveSanitizesNonFiniteAndOverRangeHdrBeforeFeedback) {
     constexpr auto usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
     constexpr auto format = rhi::Format::R16G16B16A16_SFloat;
     auto view = LitView(Camera(false, extent), extent);
+    view.requestSceneMotionReadback = true; // The TAA pass is appended by the fixture.
     auto& gpu = *setup_->context.gpuRuntime;
     auto& device = gpu.GetDevice();
     auto source = gpu.CreateTexture(
@@ -5122,10 +5226,16 @@ TEST_F(ForwardTaa, EditorOverlaysAndProbeViewsStayOnTheUnjitteredGrid) {
     const auto selected =
         Surface({0xa22d, 2}, "/taa/selected.mesh", MakeQuadMesh(-.37F, .37F, -.31F, .31F),
                 {.position = {-.22F, .27F, 0}, .rotation = math::Quat::FromEuler(0, 0, .26F)});
+    const auto hidden =
+        Surface({0xa22d, 3}, "/taa/hidden.mesh", MakeQuadMesh(-.16F, .16F, -.17F, .17F),
+                {.position = {.59F, .53F, 0}});
+    Surface({0xa22d, 4}, "/taa/occluder.mesh", MakeQuadMesh(-.23F, .25F, -.22F, .29F),
+            {.position = {.54F, .49F, .6F}});
     constexpr render::Extent2D extent{133, 101};
     const auto camera = Camera(true, extent, {.28F, .34F, 3.0F}, {.03F, -.11F, 0});
     auto view = LitView(camera, extent);
-    view.objectMask.selectedSceneEntityIds.push_back(scene_->scene.GetSceneId(selected).value());
+    view.objectMask.selectedSceneEntityIds = {scene_->scene.GetSceneId(selected).value(),
+                                              scene_->scene.GetSceneId(hidden).value()};
     auto* device = setup_->context.device.get();
     const auto* shaders = &*scene_->shaderLibrary;
     auto grid =
@@ -5148,7 +5258,7 @@ TEST_F(ForwardTaa, EditorOverlaysAndProbeViewsStayOnTheUnjitteredGrid) {
                                                  .axisVColor = green}}};
     ASSERT_TRUE(grid.Unwrap()->SetConfigs(gridConfigs).IsOk());
     ASSERT_TRUE(outline.Unwrap()
-                    ->SetConfig({.visibleColor = {1, 0, 0, 1}, .occludedColor = {1, 0, 0, 1}})
+                    ->SetConfig({.visibleColor = {1, 0, 0, 1}, .occludedColor = {1, 0, 1, 1}})
                     .IsOk());
     const std::array lineConfigs{render_overlays::WorldLineViewConfig{
         .outputId = view.outputId,
@@ -5172,13 +5282,15 @@ TEST_F(ForwardTaa, EditorOverlaysAndProbeViewsStayOnTheUnjitteredGrid) {
                      .pass = lines.Unwrap()}}});
     ASSERT_TRUE(configured.IsOk()) << FormatError(configured.GetError());
     const auto marks = [](const ViewportReadback& image) {
-        std::array<std::vector<std::size_t>, 3> result;
+        std::array<std::vector<std::size_t>, 4> result;
         for (std::uint32_t y = 0; y < extent.height; ++y) {
             for (std::uint32_t x = 0; x < extent.width; ++x) {
                 const auto c = ReadPixel(image, x, y);
                 const auto pixel = y * extent.width + x;
                 if (c.r > 248 && c.g < 6 && c.b < 6)
                     result[0].push_back(pixel);
+                if (c.r > 248 && c.g < 6 && c.b > 248)
+                    result[3].push_back(pixel);
                 if (c.b > 248 && c.r < 6 && c.g < 6)
                     result[1].push_back(pixel);
                 // Probe the unobstructed grid away from the selected mesh and world line.
@@ -5197,7 +5309,7 @@ TEST_F(ForwardTaa, EditorOverlaysAndProbeViewsStayOnTheUnjitteredGrid) {
     scene_->runtime->SetTemporalAntiAliasing({.antiAliasing = config::AntiAliasingMode::TAA,
                                               .taaSharpness = 0.F,
                                               .textureMipBias = 0.F});
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 8; ++i) {
         const auto shifted = Read({view}, false, "IndexedObjectMaskClass");
         ASSERT_TRUE(shifted.IsOk()) << FormatError(shifted.GetError());
         EXPECT_EQ(shifted.Unwrap().pixels, baseline.Unwrap().pixels);
@@ -6077,7 +6189,8 @@ class ForwardBloom : public ForwardAutoExposure {
     // Write a known HDR pattern after metering, through the same overlay phase as the editor.
     class Pattern final : public duct::render::OverlayPass {
       public:
-        duct::postprocess::StandaloneTonemapPass copy;
+        duct::postprocess::TonemapPassResources program;
+        duct::postprocess::TonemapInputBinding binding;
         duct::rhi::TextureHandle source;
         duct::render::Extent2D extent;
 
@@ -6118,15 +6231,15 @@ class ForwardBloom : public ForwardAutoExposure {
                     auto& cmd = ctx.commandList;
                     DUCT_TRY(cmd.BeginRendering(rendering));
                     auto draw = [&]() -> Result<void> {
-                        const auto layout = copy.program.pipelineLayout;
-                        DUCT_TRY(cmd.SetPipeline(copy.program.pipeline));
+                        const auto layout = program.pipelineLayout;
+                        DUCT_TRY(cmd.SetPipeline(program.pipeline));
                         DUCT_TRY(cmd.SetViewport(
                             {0, 0, float(extent.width), float(extent.height), 0, 1}));
                         DUCT_TRY(cmd.SetScissor({0, 0, extent.width, extent.height}));
                         const std::array params{std::bit_cast<std::uint32_t>(1.0F), 0U};
                         DUCT_TRY(cmd.PushConstants(layout, rhi::ShaderStageMask::Fragment, 0,
                                                    std::as_bytes(std::span{params})));
-                        DUCT_TRY(cmd.SetBindGroup(0, layout, copy.input.bindGroup));
+                        DUCT_TRY(cmd.SetBindGroup(0, layout, binding.bindGroup));
                         return cmd.Draw(3);
                     }();
                     auto ended = cmd.EndRendering();
@@ -6152,13 +6265,15 @@ class ForwardBloom : public ForwardAutoExposure {
                             shaders.FindVariantStage(key, shader::Stage::Vertex, kBackend));
             DUCT_TRY_ASSIGN(auto ps,
                             shaders.FindVariantStage(key, shader::Stage::Fragment, kBackend));
-            DUCT_TRY_ASSIGN(pattern_->copy,
-                            postprocess::CreateTonemapPassResources(
+            DUCT_TRY_ASSIGN(pattern_->program,
+                            postprocess::CreateTonemapProgram(
                                 gpu, {.vertexShader = {.format = vs.bytecode.format,
                                                        .bytecode = vs.bytecode.bytes},
                                       .fragmentShader = {.format = ps.bytecode.format,
                                                          .bytecode = ps.bytecode.bytes},
                                       .outputFormat = rhi::Format::R16G16B16A16_SFloat}));
+            DUCT_TRY_ASSIGN(pattern_->binding, postprocess::CreateTonemapInputBinding(
+                                                   gpu, pattern_->program, "bloom_test_input"));
             DUCT_TRY(scene_->runtime->ConfigureOverlayPasses(
                 {.passes = {{.id = "bloom-pattern", .readsSceneDepth = false, .pass = pattern_}}}));
         }
@@ -6182,7 +6297,8 @@ class ForwardBloom : public ForwardAutoExposure {
                                                           .format = format,
                                                           .data = std::as_bytes(pixels)}));
         DUCT_TRY(gpu.ConsumeUpload(upload));
-        return postprocess::BindTonemapPassInput(gpu, pattern_->copy, pattern_->source);
+        return postprocess::BindTonemapPassInput(gpu, pattern_->program, pattern_->binding,
+                                                 pattern_->source);
     }
 
     void TearDown() override {
@@ -6193,8 +6309,10 @@ class ForwardBloom : public ForwardAutoExposure {
         auto token = gpu.GetDevice().IssueCompletedRetirementToken(
             duct::rhi::GpuQueueClass::Graphics, "bloom test pattern");
         ASSERT_TRUE(token.IsOk()) << FormatError(token.GetError());
+        if (pattern_->binding.bindGroup.IsValid())
+            EXPECT_TRUE(gpu.RetireBindGroup(pattern_->binding.bindGroup, token.Unwrap()).IsOk());
         const auto released =
-            duct::postprocess::DestroyTonemapPassResources(gpu, pattern_->copy, token.Unwrap());
+            duct::postprocess::DestroyTonemapPassResources(gpu, pattern_->program, token.Unwrap());
         EXPECT_TRUE(released.IsOk()) << FormatError(released.GetError());
         if (pattern_->source.IsValid())
             EXPECT_TRUE(gpu.RetireTexture(pattern_->source, token.Unwrap()).IsOk());
@@ -6956,7 +7074,7 @@ TEST_F(ForwardAutoExposure, RecreatingTonemapFormatPreservesCommittedExposure) {
                                                                        3.0F, 1.0F, 500, 9000}));
                     DUCT_TRY_ASSIGN([[maybe_unused]] auto image,
                                     chain.Build(graph, hdr, ldr, true, 1.0F, 0, buffer));
-                    return chain.BindSceneColor(key, source);
+                    return chain.BindPhysicalized(key, source, {});
                 },
                 key.value);
             chain.EndFrame(frame.IsOk(), {.progress = device.GetLastSubmittedGpuProgress()});

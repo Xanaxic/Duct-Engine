@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
+#include "engine/core/math/vec2.h"
 #include "engine/core/math/vec3.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/render_core/object_mask.h"
@@ -39,6 +40,8 @@ struct OverlayFrameContext {
     math::float4x4 projectionMatrix = math::float4x4::Identity();
     math::float4x4 viewProjectionMatrix = math::float4x4::Identity();
     math::float3 cameraPosition{};
+    math::float2
+        sceneDepthJitterUv{}; // Raster offset in logical Y-down UV; overlays use the stable grid.
 };
 
 #if defined(_MSC_VER)

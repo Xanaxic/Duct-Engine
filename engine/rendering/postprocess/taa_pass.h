@@ -27,7 +27,7 @@ namespace duct::postprocess {
 class TaaPass final {
   public:
     [[nodiscard]] auto FrameIndex(const render::OutputId& output, render::Extent2D extent,
-                                  const render::ExposureHistoryContext& context) const noexcept
+                                  const render::ExposureHistoryContext& context) noexcept
         -> std::uint32_t;
     [[nodiscard]] auto Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
                               frame_graph::Graph& graph, const render::ColorGraphBinding& color,

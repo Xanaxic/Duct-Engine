@@ -191,8 +191,7 @@ auto GtaoPass::Append(frame_graph::Builder& graph, const GtaoParameters& constan
 }
 
 auto GtaoPass::BindFrame(gpu_runtime::Runtime& gpu, const frame_graph::Physicalization& physical,
-                         GtaoFrame& frame, GtaoBindGroups& groups) const
-    -> Result<rhi::TextureHandle> {
+                         GtaoFrame& frame, GtaoBindGroups& groups) const -> Result<void> {
     const auto resolve = [&](frame_graph::ResourceHandle id) -> Result<rhi::TextureHandle> {
         const auto tex = physical.textureHandles.find(id);
         if (tex == physical.textureHandles.end() || !tex->second.IsValid())
@@ -245,7 +244,7 @@ auto GtaoPass::BindFrame(gpu_runtime::Runtime& gpu, const frame_graph::Physicali
                             uav(kDenoise, 4, output)};
     DUCT_TRY(gpu.UpdateBindGroup(writes));
     frame.activeGroups = groups;
-    return Result<rhi::TextureHandle>::Ok(output);
+    return Result<void>::Ok();
 }
 
 auto GtaoPass::Retire(gpu_runtime::Runtime& gpu, std::span<GtaoBindGroups> slots,

@@ -1,15 +1,20 @@
 #include "engine/core/error/error_code.h"
+#include "engine/core/error/result_macros.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/frame_graph/frame_graph_physicalization_planner.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
+#include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
+#include "engine/rendering/pipelines/forward/forward_gtao_pass.h"
 #include "engine/rendering/pipelines/forward/forward_render_pipeline.h"
+#include "engine/rendering/pipelines/forward/forward_temporal_pass.h"
 #include "engine/rendering/postprocess/post_chain.h"
 #include "engine/rendering/render_core/render_graph_semantics.h"
 #include "engine/rendering/render_transient_runtime/frame_graph_physicalize.h"
 #include "engine/rendering/render_transient_runtime/gpu_runtime_ledger_sink.h"
 #include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
 #include "engine/rendering/rhi/rhi_presentation.h"
+#include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/rendering/mock_rhi_device.h"
 
 #include <gtest/gtest.h>
@@ -386,6 +391,110 @@ TEST(ForwardFrameTargets, DeviceLostDestroyResourcesAbandonsViewportColorWithout
     EXPECT_FALSE(targets.PersistentOutput().has_value());
 }
 
+TEST(ForwardFrameTargets, TemporalBindingsOnlyUpdateWhenPhysicalTexturesChange) {
+    using namespace duct;
+    using namespace duct::render_pipeline_forward;
+    namespace fg = frame_graph;
+    constexpr auto graphics = fg::FrameQueueIntent::Graphics;
+    constexpr auto compute = fg::FrameAccessStage::ComputeShader;
+    MockDevice device;
+    auto gpu = gpu_runtime::Runtime::Create({.device = &device});
+    ASSERT_TRUE(gpu.IsOk()) << FormatError(gpu.GetError());
+    auto library = shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR);
+    ASSERT_TRUE(library.IsOk()) << FormatError(library.GetError());
+    TemporalPass temporal;
+    TemporalView view;
+    auto retirement =
+        device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "temporal binding test");
+    ASSERT_TRUE(retirement.IsOk()) << FormatError(retirement.GetError());
+    std::array<rhi::TextureHandle, 6> physical{};
+    const auto resize = [&](std::uint32_t size) -> Result<void> {
+        constexpr std::array formats{rhi::Format::D32_SFloat,    rhi::Format::R8G8B8A8_UNorm,
+                                     rhi::Format::R32_SFloat,    rhi::Format::R8_UNorm,
+                                     rhi::Format::R16G16_SFloat, rhi::Format::R8_UNorm};
+        for (std::size_t i = 0; i < physical.size(); ++i) {
+            if (physical[i].IsValid())
+                device.DestroyTexture(physical[i]);
+            DUCT_TRY_ASSIGN(physical[i],
+                            device.CreateTexture({.width = size,
+                                                  .height = size,
+                                                  .format = formats[i],
+                                                  .usage = rhi::TextureUsage::Sampled |
+                                                           (i < 4 ? rhi::TextureUsage::None
+                                                                  : rhi::TextureUsage::Storage)}));
+        }
+        return Result<void>::Ok();
+    };
+    render::FrameSerial serial{};
+    const auto frame = [&](std::uint32_t slot, std::uint32_t size) -> Result<std::size_t> {
+        fg::Graph graph;
+        auto& builder = graph.GetBuilder();
+        const auto import = [&](std::size_t i, const char* name, rhi::Format format) {
+            return builder.ImportTexture(
+                name, physical[i],
+                {.width = size,
+                 .height = size,
+                 .usage = rhi::TextureUsage::Sampled,
+                 .format = format,
+                 .initialState = rhi::ResourceState::ShaderRead,
+                 .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                 .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                 .outputKind = fg::FrameOutputKind::Offscreen,
+                 .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+                 .initialShaderReadStages = rhi::ShaderStageMask::Compute});
+        };
+        const GtaoFrame spatial{.depth = import(0, "depth", rhi::Format::D32_SFloat),
+                                .normal = import(1, "normal", rhi::Format::R8G8B8A8_UNorm),
+                                .workingDepth = import(2, "working", rhi::Format::R32_SFloat),
+                                .output = import(3, "spatial", rhi::Format::R8_UNorm)};
+        constexpr auto identity = math::float4x4::Identity();
+        DUCT_TRY(temporal.PrepareMotion(gpu.Unwrap(), library.Unwrap(), view,
+                                        {.extent = {size, size},
+                                         .unjitteredViewProjection = identity,
+                                         .view = identity,
+                                         .valid = true},
+                                        identity, identity, false, {}));
+        DUCT_TRY(temporal.AppendMotion(
+            gpu.Unwrap(), library.Unwrap(), builder, view, {.frameSlot = slot, .framesInFlight = 2},
+            spatial.depth, rhi::Format::D32_SFloat, {}, false, "test", retirement.Unwrap()));
+        DUCT_TRY(temporal.AppendAo(gpu.Unwrap(), library.Unwrap(), builder, view, spatial, "test",
+                                   retirement.Unwrap()));
+        DUCT_TRY(builder.BeginPass("read temporal output", fg::PassType::Compute,
+                                   [](fg::ExecuteContext&) { return Result<void>::Ok(); },
+                                   {.hasSideEffects = true}));
+        DUCT_TRY(builder.Read(view.frame.ao, rhi::ResourceState::ShaderRead, compute, graphics));
+        DUCT_TRY(graph.Compile());
+        const fg::Physicalization textures{
+            .textureHandles = {{view.frame.motion, physical[4]}, {view.frame.ao, physical[5]}}};
+        duct::tests::rendering::MockCommandList commands;
+        const auto before = device.GetUpdateBindGroupCount();
+        DUCT_TRY(graph.Execute(device, commands, textures));
+        EXPECT_EQ(commands.recordedDispatches.size(), 2U);
+        DUCT_TRY(TemporalPass::Finish(gpu.Unwrap(), view, {++serial.value}, retirement.Unwrap()));
+        return Result<std::size_t>::Ok(device.GetUpdateBindGroupCount() - before);
+    };
+    const auto check = [&](std::uint32_t slot, std::uint32_t size, std::size_t updates) {
+        auto recorded = frame(slot, size);
+        ASSERT_TRUE(recorded.IsOk()) << FormatError(recorded.GetError());
+        EXPECT_EQ(recorded.Unwrap(), updates);
+    };
+    ASSERT_TRUE(resize(32).IsOk());
+    ASSERT_NO_FATAL_FAILURE(check(0, 32, 2)); // First bindings.
+    ASSERT_NO_FATAL_FAILURE(check(1, 32, 2));
+    ASSERT_NO_FATAL_FAILURE(check(0, 32, 1)); // Spatial fallback replaced by AO history.
+    ASSERT_NO_FATAL_FAILURE(check(1, 32, 0));
+    ASSERT_NO_FATAL_FAILURE(check(0, 32, 0));
+    ASSERT_NO_FATAL_FAILURE(check(1, 32, 0));
+    ASSERT_NO_FATAL_FAILURE(
+        check(1, 32, 1)); // Same slot, different history page, same motion input/output.
+    ASSERT_TRUE(resize(48).IsOk());
+    ASSERT_NO_FATAL_FAILURE(check(1, 48, 2));
+    EXPECT_TRUE(TemporalPass::Retire(gpu.Unwrap(), view, retirement.Unwrap()).IsOk());
+    EXPECT_TRUE(temporal.Destroy(gpu.Unwrap(), retirement.Unwrap()).IsOk());
+    for (auto texture : physical)
+        device.DestroyTexture(texture);
+}
+
 TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
     MockDevice device;
     auto runtimeResult =
@@ -466,7 +575,8 @@ TEST(ForwardFrameTargets, PostChainBindsPhysicalizedSceneColor) {
             publishedColor->texture.resource);
         ASSERT_NE(sceneColor, physicalized.Unwrap().physicalization.textureHandles.end())
             << "frame slot " << frameSlot << " did not physicalize SceneColor";
-        auto bound = postChain.BindSceneColor({"editor.viewport"}, sceneColor->second);
+        auto bound = postChain.BindPhysicalized({"editor.viewport"}, sceneColor->second,
+                                                physicalized.Unwrap().physicalization);
         ASSERT_TRUE(bound.IsOk()) << "frame slot " << frameSlot << ": "
                                   << bound.GetError().Message();
         EXPECT_EQ(device.GetUpdateBindGroupCount(), static_cast<std::size_t>(frameSlot + 1))

@@ -3,6 +3,7 @@
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec2.h"
+#include "engine/core/math/vec3.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_core/render_output_surface.h"
@@ -40,6 +41,7 @@ struct TemporalViewSample {
     render::Extent2D extent;
     math::float4x4 unjitteredViewProjection;
     math::float4x4 view;
+    math::float3 cameraPosition;
     math::float2 jitterUv;
     std::uint32_t index = 0;
     bool valid = false;
@@ -57,6 +59,8 @@ struct TemporalBinding {
 
 struct TemporalSlot {
     TemporalBinding camera, dynamic, ao;
+    std::array<rhi::TextureHandle, 2> cameraTextures{};
+    std::array<rhi::TextureHandle, 10> aoTextures{};
     rhi::BufferHandle staging, transforms, boundTransforms;
     std::size_t capacity = 0;
     bool transformsRead = false;
@@ -123,11 +127,6 @@ class TemporalPass final {
                                 frame_graph::Builder& graph, TemporalView& view,
                                 const GtaoFrame& spatial, std::string_view output,
                                 std::optional<rhi::GpuRetirementToken> lastUse) -> Result<void>;
-    [[nodiscard]] auto BindFrame(gpu_runtime::Runtime& gpu,
-                                 const frame_graph::Physicalization& physical,
-                                 const frame_graph::CompilePlan& plan, const TemporalView& view,
-                                 frame_graph::ResourceHandle depth, const GtaoFrame& spatial) const
-        -> Result<rhi::TextureHandle>;
     [[nodiscard]] static auto Finish(gpu_runtime::Runtime& gpu, TemporalView& view,
                                      render::FrameSerial submitted, rhi::GpuRetirementToken token)
         -> Result<void>;

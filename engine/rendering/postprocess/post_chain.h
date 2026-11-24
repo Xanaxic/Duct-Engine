@@ -48,8 +48,6 @@ class PostChain final {
 
     [[nodiscard]] auto Configure(const PostChainConfig& config) -> Result<void>;
     [[nodiscard]] auto Prepare(rhi::Format outputFormat) -> Result<void>;
-    [[nodiscard]] auto BindSceneColor(const render::OutputId& outputId,
-                                      rhi::TextureHandle physicalizedSceneColor) -> Result<void>;
     [[nodiscard]] auto BindPhysicalized(const render::OutputId& outputId,
                                         rhi::TextureHandle sceneColor,
                                         const frame_graph::Physicalization& physical)
@@ -65,7 +63,7 @@ class PostChain final {
                    rhi::FrameResourceContext frame, render::ExposureHistoryContext context,
                    bool frozen, ExposureReduction reduction) -> Result<frame_graph::ResourceHandle>;
     [[nodiscard]] auto TaaFrameIndex(const render::OutputId& output, render::Extent2D extent,
-                                     const render::ExposureHistoryContext& context) const noexcept
+                                     const render::ExposureHistoryContext& context) noexcept
         -> std::uint32_t;
     [[nodiscard]] auto AppendTaa(frame_graph::Graph& graph, const render::ColorGraphBinding& color,
                                  const render::DepthGraphBinding& depth,
@@ -110,8 +108,6 @@ class PostChain final {
     [[nodiscard]] auto RecreateTonemapResources(rhi::Format outputFormat) -> Result<void>;
     [[nodiscard]] auto EnsureTonemapVariant(bool automatic, bool bloom) -> Result<void>;
     [[nodiscard]] auto TonemapProgram(bool automatic, bool bloom) -> TonemapPassResources&;
-    [[nodiscard]] auto BindInputs(const render::OutputId& outputId, rhi::TextureHandle sceneColor,
-                                  const frame_graph::Physicalization* physical) -> Result<void>;
     [[nodiscard]] auto RetireTonemapInputs(ViewInputs& inputs, rhi::GpuRetirementToken token)
         -> Result<void>;
     [[nodiscard]] auto RetireExposure(ExposureHistory& history, rhi::GpuRetirementToken token)

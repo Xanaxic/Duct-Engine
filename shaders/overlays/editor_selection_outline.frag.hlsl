@@ -9,6 +9,7 @@ cbuffer SelectionOutlinePushConstants : register(b0, space1) {
     float4 visibleColor;
     float4 occludedColor;
     float4 viewportAndDepth;
+    float4 sceneDepthJitter;
 };
 
 struct PixelInput {
@@ -34,7 +35,7 @@ float4 main(PixelInput input) : SV_Target0 {
         const float2 sampleUv = input.uv + offsets[index] * visibleTexel;
         if (selectionClassTexture.Sample(selectionClassSampler, sampleUv).r >= 0.5 &&
             selectionDepthTexture.Sample(selectionDepthSampler, sampleUv).r <=
-                sceneDepthTexture.Sample(sceneDepthSampler, sampleUv).r + viewportAndDepth.w) {
+                sceneDepthTexture.Sample(sceneDepthSampler, saturate(sampleUv + sceneDepthJitter.xy)).r + viewportAndDepth.w) {
             return visibleColor;
         }
     }
@@ -45,7 +46,7 @@ float4 main(PixelInput input) : SV_Target0 {
         const float2 sampleUv = input.uv + offsets[index] * occludedTexel;
         if (selectionClassTexture.Sample(selectionClassSampler, sampleUv).r >= 0.5 &&
             selectionDepthTexture.Sample(selectionDepthSampler, sampleUv).r >
-                sceneDepthTexture.Sample(sceneDepthSampler, sampleUv).r + viewportAndDepth.w) {
+                sceneDepthTexture.Sample(sceneDepthSampler, saturate(sampleUv + sceneDepthJitter.xy)).r + viewportAndDepth.w) {
             return occludedColor;
         }
     }

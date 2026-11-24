@@ -9,6 +9,7 @@
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 
+#include <algorithm>
 #include <bit>
 #include <string>
 #include <utility>
@@ -27,6 +28,7 @@ struct CameraUniforms {
     math::float4x4 currentInverse, previous;
     std::array<std::uint32_t, 4> extentFlags;
     math::float4 jitterUv;
+    math::float4 cameraDelta;
 };
 struct DynamicUniforms {
     math::float4x4 render, current, previous;
@@ -37,7 +39,7 @@ struct AoUniforms {
     std::array<std::uint32_t, 4> extentFlags;
     math::float4 jitterDeltaUv;
 };
-static_assert(sizeof(CameraUniforms) == 160 && sizeof(DynamicUniforms) == 192 &&
+static_assert(sizeof(CameraUniforms) == 176 && sizeof(DynamicUniforms) == 192 &&
               sizeof(AoUniforms) == 112);
 
 auto Workgroups(std::uint32_t extent) -> std::uint32_t {
@@ -86,6 +88,39 @@ auto UniformWrite(rhi::Device& device, const TemporalBinding& binding, std::size
         .binding = 0,
         .type = rhi::BindingType::UniformBuffer,
         .buffer = {.buffer = binding.uniforms, .range = AlignUniformBindingRange(device, bytes)}};
+}
+
+template <std::size_t N, std::size_t Reads>
+auto BindImages(gpu_runtime::Runtime& gpu, fg::ExecuteContext& ctx, const TemporalBinding& binding,
+                std::size_t uniformBytes, const std::array<fg::ResourceHandle, N>& resources,
+                const std::array<rhi::SamplerHandle, Reads>& samplers,
+                std::array<rhi::TextureHandle, N>& bound) -> Result<void> {
+    std::array<rhi::TextureHandle, N> textures{};
+    for (std::size_t i = 0; i < N; ++i) {
+        DUCT_TRY_ASSIGN(textures[i],
+                        ctx.ResolveTexture(resources[i], i < Reads ? fg::FrameAccessIntent::Read
+                                                                   : fg::FrameAccessIntent::Write));
+    }
+    if (textures == bound)
+        return Result<void>::Ok();
+
+    std::array<rhi::BindGroupWrite, N + 1> writes{};
+    writes[0] = UniformWrite(gpu.GetDevice(), binding, uniformBytes);
+    for (std::uint32_t i = 0; i < N; ++i) {
+        auto& write = writes[i + 1];
+        write.bindGroup = binding.group;
+        write.binding = i + 1;
+        if (i < Reads) {
+            write.type = rhi::BindingType::CombinedImageSampler;
+            write.image = {textures[i], samplers[i]};
+        } else {
+            write.type = rhi::BindingType::StorageTexture;
+            write.storageTexture.texture = textures[i];
+        }
+    }
+    DUCT_TRY(gpu.UpdateBindGroup(writes));
+    bound = textures;
+    return Result<void>::Ok();
 }
 
 auto RetireBinding(gpu_runtime::Runtime& gpu, TemporalBinding& binding,
@@ -174,6 +209,10 @@ auto TemporalPass::PrepareMotion(gpu_runtime::Runtime& gpu, const shader::Librar
                                  const math::float4x4& inverseRenderViewProjection, bool cameraCut,
                                  const GeometryDraws& geometry) -> Result<void> {
     view.frame = {.prepared = true};
+    if (cameraCut) {
+        view.committed.valid = false;
+        view.prevEntityTransforms.clear();
+    }
     view.pending = sample;
     view.draws.clear();
     view.transforms.clear();
@@ -192,8 +231,8 @@ auto TemporalPass::PrepareMotion(gpu_runtime::Runtime& gpu, const shader::Librar
     view.frame.renderViewProjection = renderViewProjection;
     view.frame.inverseRenderViewProjection = inverseRenderViewProjection;
     const auto& last = view.committed;
-    view.frame.motionHistory = last.valid && !cameraCut && last.key == sample.key &&
-                               SameTemporalExtent(last.extent, sample.extent);
+    view.frame.motionHistory =
+        last.valid && last.key == sample.key && SameTemporalExtent(last.extent, sample.extent);
     const auto& history = view.history;
     view.frame.aoHistory = view.frame.motionHistory &&
                            SameTemporalExtent(history.extent, sample.extent) &&
@@ -390,10 +429,19 @@ auto TemporalPass::AppendMotion(gpu_runtime::Runtime& gpu, const shader::Library
         view.slots.resize(frameSlot.framesInFlight);
     view.frame.slot = &view.slots[frameSlot.frameSlot];
     auto& slot = *view.frame.slot;
-    const CameraUniforms uniforms{view.frame.inverseRenderViewProjection,
-                                  view.committed.unjitteredViewProjection,
-                                  {width, height, view.frame.motionHistory ? 1U : 0U, 0U},
-                                  {view.pending.jitterUv.x, view.pending.jitterUv.y, 0, 0}};
+    const auto& current = view.pending.unjitteredViewProjection;
+    const auto& previous = view.committed.unjitteredViewProjection;
+    // The first three columns project directions (w=0): translation changes only column 3.
+    const bool stationarySky = std::equal(&current.m[0][0], &current.m[0][0] + 4, previous.m[0]) &&
+                               std::equal(&current.m[1][0], &current.m[1][0] + 4, previous.m[1]) &&
+                               std::equal(&current.m[2][0], &current.m[2][0] + 4, previous.m[2]);
+    const auto cameraDelta = view.pending.cameraPosition - view.committed.cameraPosition;
+    const CameraUniforms uniforms{
+        view.frame.inverseRenderViewProjection,
+        previous,
+        {width, height, view.frame.motionHistory ? 1U : 0U, stationarySky ? 1U : 0U},
+        {view.pending.jitterUv.x, view.pending.jitterUv.y, 0, 0},
+        {cameraDelta.x, cameraDelta.y, cameraDelta.z, 0}};
     DUCT_TRY(PrepareBinding(gpu, slot.camera, camera_.bindings,
                             std::as_bytes(std::span{&uniforms, 1}),
                             gpu_runtime::DescriptorKind::StorageTexture, "motion_camera"));
@@ -402,16 +450,18 @@ auto TemporalPass::AppendMotion(gpu_runtime::Runtime& gpu, const shader::Library
                                                             .usage = kMotionUsage,
                                                             .format = kMotionFormat,
                                                             .debugName = "SceneMotion"}));
-    DUCT_TRY(graph.BeginPass("motion_camera" + suffix, fg::PassType::Compute,
-                             [this, &slot, width, height](fg::ExecuteContext& ctx) -> Result<void> {
-                                 auto& commands = ctx.commandList;
-                                 DUCT_TRY(commands.SetComputePipeline(camera_.pipeline));
-                                 DUCT_TRY(commands.SetComputeBindGroup(0, camera_.layout,
-                                                                       slot.camera.group));
-                                 return commands.Dispatch(Workgroups(width), Workgroups(height), 1);
-                             },
-                             // SceneMotion is a view output even when this frame does not run GTAO.
-                             {.hasSideEffects = true, .displayName = "Motion camera"}));
+    const std::array cameraImages{depth, view.frame.motion};
+    DUCT_TRY(graph.BeginPass(
+        "motion_camera" + suffix, fg::PassType::Compute,
+        [this, &gpu, &slot, cameraImages, width, height](fg::ExecuteContext& ctx) -> Result<void> {
+            DUCT_TRY(BindImages(gpu, ctx, slot.camera, sizeof(CameraUniforms), cameraImages,
+                                std::array{point_}, slot.cameraTextures));
+            auto& commands = ctx.commandList;
+            DUCT_TRY(commands.SetComputePipeline(camera_.pipeline));
+            DUCT_TRY(commands.SetComputeBindGroup(0, camera_.layout, slot.camera.group));
+            return commands.Dispatch(Workgroups(width), Workgroups(height), 1);
+        },
+        {.displayName = "Motion camera"}));
     DUCT_TRY(graph.Read(depth, rhi::ResourceState::ShaderRead, kCompute, kQueue));
     DUCT_TRY(graph.Write(view.frame.motion, rhi::ResourceState::ShaderWrite, kCompute, kQueue));
     if (view.draws.empty())
@@ -482,7 +532,7 @@ auto TemporalPass::AppendMotion(gpu_runtime::Runtime& gpu, const shader::Library
                     std::move(draw).TakeError().WithRelated(std::move(end).TakeError()));
             return draw.IsErr() ? std::move(draw) : std::move(end);
         },
-        {.hasSideEffects = true, .displayName = "Motion dynamic"}));
+        {.displayName = "Motion dynamic"}));
     DUCT_TRY(graph.Read(transforms, rhi::ResourceState::ShaderRead,
                         fg::FrameAccessStage::VertexShader, kQueue));
     DUCT_TRY(graph.SetColorAttachment(view.frame.motion, rhi::LoadOp::Load, rhi::StoreOp::Store));
@@ -557,23 +607,29 @@ auto TemporalPass::AppendAo(gpu_runtime::Runtime& gpu, const shader::Library& sh
                               {-m[0][2], -m[1][2], -m[2][2], -m[3][2]},
                               {width, height, frame.aoHistory ? 1U : 0U, 0U},
                               {jitterDelta.x, jitterDelta.y, 0, 0}};
-    auto& binding = frame.slot->ao;
-    DUCT_TRY(PrepareBinding(gpu, binding, ao_.bindings, std::as_bytes(std::span{&uniforms, 1}),
+    auto& slot = *frame.slot;
+    DUCT_TRY(PrepareBinding(gpu, slot.ao, ao_.bindings, std::as_bytes(std::span{&uniforms, 1}),
                             gpu_runtime::DescriptorKind::StorageTexture, "gtao_temporal"));
     DUCT_TRY_ASSIGN(frame.ao, graph.CreateTexture({.width = width,
                                                    .height = height,
                                                    .usage = kStorageImage,
                                                    .format = rhi::Format::R8_UNorm,
                                                    .debugName = "SceneGTAO"}));
-    DUCT_TRY(
-        graph.BeginPass("gtao_temporal/" + std::string(output), fg::PassType::Compute,
-                        [this, &binding, width, height](fg::ExecuteContext& ctx) -> Result<void> {
-                            auto& commands = ctx.commandList;
-                            DUCT_TRY(commands.SetComputePipeline(ao_.pipeline));
-                            DUCT_TRY(commands.SetComputeBindGroup(0, ao_.layout, binding.group));
-                            return commands.Dispatch(Workgroups(width), Workgroups(height), 1);
-                        },
-                        {.displayName = "GTAO temporal"}));
+    const std::array aoImages{
+        spatial.output,    frame.motion,      spatial.normal, spatial.depth, spatial.workingDepth,
+        frame.previous[0], frame.previous[1], frame.ao,       frame.next[0], frame.next[1]};
+    DUCT_TRY(graph.BeginPass(
+        "gtao_temporal/" + std::string(output), fg::PassType::Compute,
+        [this, &gpu, &slot, aoImages, width, height](fg::ExecuteContext& ctx) -> Result<void> {
+            const std::array samplers{point_, point_, point_, point_, point_, linear_, point_};
+            DUCT_TRY(BindImages(gpu, ctx, slot.ao, sizeof(AoUniforms), aoImages, samplers,
+                                slot.aoTextures));
+            auto& commands = ctx.commandList;
+            DUCT_TRY(commands.SetComputePipeline(ao_.pipeline));
+            DUCT_TRY(commands.SetComputeBindGroup(0, ao_.layout, slot.ao.group));
+            return commands.Dispatch(Workgroups(width), Workgroups(height), 1);
+        },
+        {.displayName = "GTAO temporal"}));
     for (const auto read :
          {spatial.output, frame.motion, spatial.normal, spatial.depth, spatial.workingDepth})
         DUCT_TRY(graph.Read(read, rhi::ResourceState::ShaderRead, kCompute, kQueue));
@@ -583,59 +639,6 @@ auto TemporalPass::AppendAo(gpu_runtime::Runtime& gpu, const shader::Library& sh
     for (const auto write : {frame.ao, frame.next[0], frame.next[1]})
         DUCT_TRY(graph.Write(write, rhi::ResourceState::ShaderWrite, kCompute, kQueue));
     return Result<void>::Ok();
-}
-
-auto TemporalPass::BindFrame(gpu_runtime::Runtime& gpu, const fg::Physicalization& physical,
-                             const fg::CompilePlan& plan, const TemporalView& view,
-                             fg::ResourceHandle depth, const GtaoFrame& spatial) const
-    -> Result<rhi::TextureHandle> {
-    const auto& frame = view.frame;
-    auto& device = gpu.GetDevice();
-    const auto resolve = [&](fg::ResourceHandle resource) -> Result<rhi::TextureHandle> {
-        const auto found = physical.textureHandles.find(resource);
-        if (found != physical.textureHandles.end() && found->second.IsValid())
-            return Result<rhi::TextureHandle>::Ok(found->second);
-        if (const auto* entry = fg::FindResourceRecord(plan, resource);
-            entry && entry->kind == fg::ResourceKind::HistoryTexture && entry->texture.IsValid())
-            return Result<rhi::TextureHandle>::Ok(entry->texture);
-        return Result<rhi::TextureHandle>::Err(ErrorCode::InvalidState,
-                                               "No texture for temporal graph resource " +
-                                                   std::to_string(resource),
-                                               ErrorSubsystem::Rendering);
-    };
-    const auto image = [&](rhi::BindGroupHandle group, std::uint32_t bind, fg::ResourceHandle id,
-                           bool write, rhi::SamplerHandle sampler) -> Result<rhi::BindGroupWrite> {
-        DUCT_TRY_ASSIGN(const auto texture, resolve(id));
-        return Result<rhi::BindGroupWrite>::Ok(
-            write ? rhi::BindGroupWrite{.bindGroup = group,
-                                        .binding = bind,
-                                        .type = rhi::BindingType::StorageTexture,
-                                        .storageTexture = {.texture = texture}}
-                  : rhi::BindGroupWrite{.bindGroup = group,
-                                        .binding = bind,
-                                        .type = rhi::BindingType::CombinedImageSampler,
-                                        .image = {texture, sampler}});
-    };
-    const auto& camera = frame.slot->camera;
-    DUCT_TRY_ASSIGN(const auto depthInput, image(camera.group, 1, depth, false, point_));
-    DUCT_TRY_ASSIGN(const auto motionOutput, image(camera.group, 2, frame.motion, true, {}));
-    const std::array cameraWrites{UniformWrite(device, camera, sizeof(CameraUniforms)), depthInput,
-                                  motionOutput};
-    DUCT_TRY(gpu.UpdateBindGroup(cameraWrites));
-    if (frame.ao == fg::kInvalidResourceHandle)
-        return Result<rhi::TextureHandle>::Ok({});
-    const auto& binding = frame.slot->ao;
-    const std::array ids{spatial.output,       frame.motion,      spatial.normal,    depth,
-                         spatial.workingDepth, frame.previous[0], frame.previous[1], frame.ao,
-                         frame.next[0],        frame.next[1]};
-    std::array<rhi::BindGroupWrite, 11> writes{};
-    writes[0] = UniformWrite(device, binding, sizeof(AoUniforms));
-    for (std::uint32_t i = 0; i < ids.size(); ++i) {
-        DUCT_TRY_ASSIGN(writes[i + 1],
-                        image(binding.group, i + 1, ids[i], i >= 7, i == 5 ? linear_ : point_));
-    }
-    DUCT_TRY(gpu.UpdateBindGroup(writes));
-    return resolve(frame.ao);
 }
 
 auto TemporalPass::Finish(gpu_runtime::Runtime& gpu, TemporalView& view,
@@ -664,8 +667,10 @@ auto TemporalPass::Finish(gpu_runtime::Runtime& gpu, TemporalView& view,
     } else {
         DUCT_TRY(RetireHistory(gpu, view.history, token));
         DUCT_TRY(RetireHistory(gpu, view.replacement, token));
-        for (auto& slot : view.slots)
+        for (auto& slot : view.slots) {
             DUCT_TRY(RetireBinding(gpu, slot.ao, token));
+            slot.aoTextures = {};
+        }
     }
     return Result<void>::Ok();
 }

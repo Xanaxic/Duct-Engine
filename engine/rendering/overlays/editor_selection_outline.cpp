@@ -30,9 +30,10 @@ struct alignas(16) SelectionOutlinePushConstants {
     math::float4 visibleColor{};
     math::float4 occludedColor{};
     math::float4 viewportAndDepth{};
+    math::float4 sceneDepthJitter{};
 };
 
-static_assert(sizeof(SelectionOutlinePushConstants) == 48);
+static_assert(sizeof(SelectionOutlinePushConstants) == 64);
 
 [[nodiscard]] auto IsFiniteColor(math::float4 color) noexcept -> bool {
     return std::isfinite(color.x) && std::isfinite(color.y) && std::isfinite(color.z) &&
@@ -390,6 +391,7 @@ auto EditorSelectionOutlinePass::BuildOutlineComposite(render::OverlayFrameConte
         .occludedColor = config_.occludedColor,
         .viewportAndDepth = {1.0F / static_cast<float>(width), 1.0F / static_cast<float>(height),
                              config_.thicknessPixels, config_.depthBias},
+        .sceneDepthJitter = {context.sceneDepthJitterUv.x, context.sceneDepthJitterUv.y, 0, 0},
     };
     const auto bindGroup =
         frameBindGroups_[context.frameSlot * context.viewCount + context.viewIndex];

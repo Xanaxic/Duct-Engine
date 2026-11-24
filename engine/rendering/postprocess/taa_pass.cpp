@@ -30,11 +30,13 @@ auto Workgroups(std::uint32_t size) noexcept -> std::uint32_t {
 } // namespace
 
 auto TaaPass::FrameIndex(const render::OutputId& output, render::Extent2D extent,
-                         const render::ExposureHistoryContext& context) const noexcept
-    -> std::uint32_t {
+                         const render::ExposureHistoryContext& context) noexcept -> std::uint32_t {
     const auto it = views_.find(output.value);
-    if (it == views_.end() || context.cameraCut || it->second.key != context.key ||
-        !EqualExtent(it->second.history.extent, extent))
+    if (it == views_.end())
+        return 0;
+    if (context.cameraCut)
+        it->second.nextIndex = 0;
+    if (it->second.key != context.key || !EqualExtent(it->second.history.extent, extent))
         return 0;
     return it->second.nextIndex;
 }
@@ -99,10 +101,10 @@ auto TaaPass::Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders, 
                      fg::ResourceHandle motion, rhi::FrameResourceContext frame,
                      const render::ExposureHistoryContext& context)
     -> Result<render::ColorGraphBinding> {
-    DUCT_TRY(Prepare(gpu, shaders));
     const auto& output = color.texture.identity.outputId;
     const auto extent = color.texture.extent;
     const auto index = FrameIndex(output, extent, context);
+    DUCT_TRY(Prepare(gpu, shaders));
     auto& view = views_[output.value];
     const bool replace = !EqualExtent(view.history.extent, extent);
     auto& images = replace ? view.replacement : view.history;

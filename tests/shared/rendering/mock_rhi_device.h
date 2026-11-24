@@ -515,9 +515,9 @@ class MockDevice final : public duct::rhi::Device {
         const bool supported = duct::rhi::FormatBlockLayout(format).bytesPerBlock != 0 &&
                                (!duct::rhi::FormatBlockLayout(format).compressed ||
                                 featureProfile_.supportsTextureCompression);
-        const bool storageWrite = format == duct::rhi::Format::R32_SFloat ||
-                                  format == duct::rhi::Format::R8_UNorm ||
-                                  format == duct::rhi::Format::R32_UInt;
+        const bool storageWrite =
+            format == duct::rhi::Format::R32_SFloat || format == duct::rhi::Format::R8_UNorm ||
+            format == duct::rhi::Format::R16G16_SFloat || format == duct::rhi::Format::R32_UInt;
         return {.sampled = supported,
                 .linearFilter = supported,
                 .cube = supported,

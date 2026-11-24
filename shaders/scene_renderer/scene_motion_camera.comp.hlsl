@@ -5,6 +5,7 @@ struct MotionCameraUniforms {
     float4x4 prevUnjitteredViewProjection;
     uint4 extentFlags;
     float4 currJitterUv;
+    float4 cameraDelta;
 };
 #ifdef __spirv__
 [[vk::binding(0, 0)]]
@@ -31,11 +32,19 @@ void main(uint2 pixel : SV_DispatchThreadID) {
     if (motionCamera.extentFlags.z != 0u) {
         const float2 currUv = (float2(pixel) + 0.5) / float2(motionCamera.extentFlags.xy);
         const float depth = sceneDepth.Load(int3(pixel, 0));
+        const bool sky = depth >= 1.0;
+        if (sky && motionCamera.extentFlags.w != 0u) {
+            // No change in orientation or projection: avoid round-trip error on a stationary ray.
+            sceneMotion[pixel] = 0.0;
+            return;
+        }
         const float4 worldH = mul(motionCamera.currInvRenderViewProjection,
                                   float4(currUv * 2.0 - 1.0, depth, 1.0));
         if (all(isfinite(worldH)) && abs(worldH.w) > 1e-6) {
-            const float4 prevClip = mul(motionCamera.prevUnjitteredViewProjection,
-                                        float4(worldH.xyz / worldH.w, 1.0));
+            const float3 worldPos = worldH.xyz / worldH.w;
+            const float3 prevWorldPos = sky ? worldPos - motionCamera.cameraDelta.xyz : worldPos;
+            const float4 prevClip =
+                mul(motionCamera.prevUnjitteredViewProjection, float4(prevWorldPos, 1.0));
             velocity = SceneVelocity(currUv - motionCamera.currJitterUv.xy, prevClip);
         }
     }

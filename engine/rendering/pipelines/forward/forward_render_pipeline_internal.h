@@ -213,7 +213,6 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
                                           const scene_renderer::RenderSceneFrame& frame)
         -> Result<void>;
     [[nodiscard]] auto PreparePhysicalizedFrame(const frame_graph::Physicalization& physicalization,
-                                                const frame_graph::CompilePlan& plan,
                                                 rhi::FrameResourceContext frameResource)
         -> Result<void>;
     [[nodiscard]] auto RetireUnusedViews(bool submitted) -> Result<void>;

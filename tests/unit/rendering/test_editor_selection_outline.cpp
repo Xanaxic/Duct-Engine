@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -375,6 +376,7 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
             MakeObjectMaskBindings(graph.GetBuilder(), producedMask.first, producedMask.second),
         .frameSlot = 0,
         .framesInFlight = 2,
+        .sceneDepthJitterUv = {-.25F / 64.F, .375F / 64.F},
     };
 
     ASSERT_TRUE(
@@ -395,6 +397,16 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
     EXPECT_FALSE(HasNamedPass(builder, "editor_selection_mask"));
     EXPECT_FALSE(HasNamedPass(builder, "indexed_object_mask"));
     EXPECT_TRUE(pass.Unwrap()->FrameDiagnostics().consumedObjectMask);
+    namespace fg = duct::frame_graph;
+    ASSERT_TRUE(builder
+                    .BeginPass("read viewport color", fg::PassType::Compute,
+                               [](fg::ExecuteContext&) { return duct::Result<void>::Ok(); },
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Read(viewportColor.Unwrap(), duct::rhi::ResourceState::ShaderRead,
+                          fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics)
+                    .IsOk());
     ASSERT_TRUE(graph.Compile().IsOk());
 
     auto physicalization = PhysicalizeTransientTextures(device, builder);
@@ -402,6 +414,12 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
     duct::tests::rendering::MockCommandList commandList;
     auto executed = graph.Execute(device, commandList, physicalization.Unwrap());
     ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
+    ASSERT_EQ(commandList.recordedPushConstants.size(), 1U);
+    const auto& bytes = commandList.recordedPushConstants.front();
+    ASSERT_EQ(bytes.size(), 64U);
+    std::array<float, 4> jitter{};
+    std::memcpy(jitter.data(), bytes.data() + 48, sizeof(jitter));
+    EXPECT_EQ(jitter, (std::array{-.25F / 64.F, .375F / 64.F, 0.F, 0.F}));
     pass.Unwrap()->Shutdown();
 
     for (std::uint32_t index = 1; index <= static_cast<std::uint32_t>(device.GetShaderCount());

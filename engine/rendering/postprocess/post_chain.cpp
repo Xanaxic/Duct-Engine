@@ -178,22 +178,12 @@ auto PostChain::Prepare(rhi::Format outputFormat) -> Result<void> {
     return RecreateTonemapResources(outputFormat);
 }
 
-auto PostChain::BindSceneColor(const render::OutputId& outputId,
-                               rhi::TextureHandle physicalizedSceneColor) -> Result<void> {
-    return BindInputs(outputId, physicalizedSceneColor, nullptr);
-}
-
-auto PostChain::BindPhysicalized(const render::OutputId& outputId, rhi::TextureHandle sceneColor,
+auto PostChain::BindPhysicalized(const render::OutputId& outputId,
+                                 rhi::TextureHandle physicalizedSceneColor,
                                  const frame_graph::Physicalization& physical) -> Result<void> {
-    return BindInputs(outputId, sceneColor, &physical);
-}
-
-auto PostChain::BindInputs(const render::OutputId& outputId,
-                           rhi::TextureHandle physicalizedSceneColor,
-                           const frame_graph::Physicalization* physical) -> Result<void> {
     if (gpuRuntime_ == nullptr || !tonemapResources_.pipeline.IsValid()) {
         return Result<void>::Err(ErrorCode::NotInitialized,
-                                 "PostChain::BindSceneColor requires a prepared tonemap pipeline",
+                                 "PostChain::BindPhysicalized requires a prepared tonemap pipeline",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (!physicalizedSceneColor.IsValid()) {
@@ -221,16 +211,13 @@ auto PostChain::BindInputs(const render::OutputId& outputId,
     auto& view = inputs->second;
     rhi::TextureHandle bloom;
     if (view.activeBloom) {
-        if (!physical)
-            return Result<void>::Err(ErrorCode::InvalidState, "Bloom requires physicalization",
-                                     ErrorSubsystem::Rendering);
-        const auto result = physical->textureHandles.find(view.bloomOutput.texture);
-        if (result == physical->textureHandles.end() || !result->second.IsValid())
+        const auto result = physical.textureHandles.find(view.bloomOutput.texture);
+        if (result == physical.textureHandles.end() || !result->second.IsValid())
             return Result<void>::Err(ErrorCode::InvalidState,
                                      "Physicalization omitted the Bloom output",
                                      ErrorSubsystem::Rendering);
         bloom = result->second;
-        DUCT_TRY(bloomPass_.Bind(*gpuRuntime_, *physical, *view.activeBloom, exposure));
+        DUCT_TRY(bloomPass_.Bind(*gpuRuntime_, physical, *view.activeBloom, exposure));
     }
     const auto& program = TonemapProgram(input.autoExposure, bloom.IsValid());
     auto bindResult =
@@ -378,7 +365,7 @@ auto PostChain::EnsureTonemapVariant(bool automatic, bool bloom) -> Result<void>
 }
 
 auto PostChain::TaaFrameIndex(const render::OutputId& output, render::Extent2D extent,
-                              const render::ExposureHistoryContext& context) const noexcept
+                              const render::ExposureHistoryContext& context) noexcept
     -> std::uint32_t {
     return taaPass_.FrameIndex(output, extent, context);
 }

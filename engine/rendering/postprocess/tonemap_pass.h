@@ -52,11 +52,6 @@ struct TonemapInputBinding {
     rhi::TextureHandle boundBloom{};
 };
 
-struct StandaloneTonemapPass {
-    TonemapPassResources program;
-    TonemapInputBinding input;
-};
-
 struct TonemapPassDesc {
     Image hdrInput;
     Image ldrOutput;
@@ -76,40 +71,19 @@ struct TonemapPassDesc {
                                              const TonemapPassResources& program,
                                              const char* debugName) -> Result<TonemapInputBinding>;
 
-[[nodiscard]] auto CreateTonemapPassResources(gpu_runtime::Runtime& runtime,
-                                              const TonemapPassCreateDesc& desc)
-    -> Result<StandaloneTonemapPass>;
-
 [[nodiscard]] auto BindTonemapPassInput(gpu_runtime::Runtime& runtime,
                                         const TonemapPassResources& program,
                                         TonemapInputBinding& input, rhi::TextureHandle sceneColor,
                                         rhi::BufferHandle exposure = {},
                                         rhi::TextureHandle bloom = {}) -> Result<void>;
 
-[[nodiscard]] inline auto BindTonemapPassInput(gpu_runtime::Runtime& runtime,
-                                               StandaloneTonemapPass& pass,
-                                               rhi::TextureHandle sceneColor,
-                                               rhi::BufferHandle exposure = {}) -> Result<void> {
-    return BindTonemapPassInput(runtime, pass.program, pass.input, sceneColor, exposure);
-}
-
 [[nodiscard]] auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime,
                                                TonemapPassResources& program,
-                                               rhi::GpuRetirementToken completedToken)
-    -> Result<void>;
-
-[[nodiscard]] auto DestroyTonemapPassResources(gpu_runtime::Runtime& runtime,
-                                               StandaloneTonemapPass& pass,
                                                rhi::GpuRetirementToken completedToken)
     -> Result<void>;
 
 [[nodiscard]] auto AddTonemapPass(frame_graph::Graph& graph, const TonemapPassResources& program,
                                   TonemapInputBinding& input, const TonemapPassDesc& desc)
     -> Result<Image>;
-
-[[nodiscard]] inline auto AddTonemapPass(frame_graph::Graph& graph, StandaloneTonemapPass& pass,
-                                         const TonemapPassDesc& desc) -> Result<Image> {
-    return AddTonemapPass(graph, pass.program, pass.input, desc);
-}
 
 } // namespace duct::postprocess

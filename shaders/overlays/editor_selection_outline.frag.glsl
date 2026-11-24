@@ -8,6 +8,7 @@ layout(push_constant) uniform SelectionOutlinePushConstants {
     vec4 visibleColor;
     vec4 occludedColor;
     vec4 viewportAndDepth;
+    vec4 sceneDepthJitter;
 } pc;
 
 layout(location = 0) in vec2 vUv;
@@ -30,7 +31,7 @@ void main() {
         const vec2 sampleUv = vUv + offsets[index] * visibleTexel;
         if (texture(uSelectionClass, sampleUv).r >= 0.5 &&
             texture(uSelectionDepth, sampleUv).r <=
-                texture(uSceneDepth, sampleUv).r + pc.viewportAndDepth.w) {
+                texture(uSceneDepth, clamp(sampleUv + pc.sceneDepthJitter.xy, 0.0, 1.0)).r + pc.viewportAndDepth.w) {
             outColor = pc.visibleColor;
             return;
         }
@@ -42,7 +43,7 @@ void main() {
         const vec2 sampleUv = vUv + offsets[index] * occludedTexel;
         if (texture(uSelectionClass, sampleUv).r >= 0.5 &&
             texture(uSelectionDepth, sampleUv).r >
-                texture(uSceneDepth, sampleUv).r + pc.viewportAndDepth.w) {
+                texture(uSceneDepth, clamp(sampleUv + pc.sceneDepthJitter.xy, 0.0, 1.0)).r + pc.viewportAndDepth.w) {
             outColor = pc.occludedColor;
             return;
         }
