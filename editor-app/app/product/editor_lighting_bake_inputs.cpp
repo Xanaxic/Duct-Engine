@@ -323,10 +323,10 @@ auto CaptureLightingBakeInputs(
     }
     LightingBakeInputs result{.irradiance = gi.Revision()};
     InputBytes reflections;
-    // Version the joint Forward atlas allocation and PCF/PCSS capture contract.
+    // Reflection captures share Forward direct lighting and its shadow atlas.
     reflections.Text(
         "forward reflection: atlas 4096/10, tiles 128/256/512/1024, PCF 16, PCSS 16/24");
-    reflections.Number(2);
+    reflections.Number(3);
     reflections.Text(result.irradiance);
     append(reflections, reflectionRecords);
     if (!activeEnvironment && environmentFallback)

@@ -41,6 +41,20 @@ layout(set = 2, binding = 2) uniform samplerCube irradianceCubemap;
 layout(set = 2, binding = 3) uniform samplerCube prefilterCubemap;
 layout(set = 2, binding = 4) uniform sampler2D brdfLutTexture;
 
+vec2 EnvironmentLutSize() {
+    return vec2(textureSize(brdfLutTexture, 0));
+}
+
+vec4 SampleEnvironmentLut(vec2 uv) {
+    return textureLod(brdfLutTexture, uv, 0.0);
+}
+
+vec2 SampleBrdfLut(vec2 uv) {
+    vec2 atlas = EnvironmentLutSize();
+    vec2 size = atlas - vec2(128.0, 64.0);
+    return SampleEnvironmentLut(clamp(uv * size, vec2(0.5), size - 0.5) / atlas).rg;
+}
+
 layout(location = 0) in vec3 vWorldPosition;
 layout(location = 1) in vec3 vWorldNormal;
 layout(location = 2) in vec2 vUV;
@@ -67,7 +81,7 @@ float DistributionGGX(vec3 normal, vec3 halfVector, float roughness) {
     float nDotH = max(dot(normal, halfVector), 0.0);
     float nDotH2 = nDotH * nDotH;
     float denom = (nDotH2 * (a2 - 1.0) + 1.0);
-    return a2 / max(kPi * denom * denom, kEpsilon);
+    return a2 / max(kPi * denom * denom, 1e-12);
 }
 
 float GeometrySchlickGGX(float nDotV, float roughness) {
@@ -252,7 +266,7 @@ void main() {
             vWorldPosition, geometricNormal, normal, reflect(-viewDir, normal), viewDir, roughness,
             environmentData.params.x, frame.environmentFlags.x != 0u,
             frame.environmentFlags.z != 0u);
-        vec2 brdf = texture(brdfLutTexture, vec2(nDotV, roughness)).rg;
+        vec2 brdf = SampleBrdfLut(vec2(nDotV, roughness));
         indirectSpecular = indirect.specularRadiance * (f * brdf.x + brdf.y);
         indirectDiffuse = indirect.coverage > 0.0
                     ? kD * indirect.irradiance * albedo / kPi

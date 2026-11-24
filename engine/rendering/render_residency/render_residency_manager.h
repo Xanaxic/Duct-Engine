@@ -92,6 +92,7 @@ struct TextureSubresourceReadiness {
 
 struct TexturePolicy {
     resource::MaterialColorSpace colorSpace = resource::MaterialColorSpace::SRGB;
+    bool packEnvironmentLut = false;
     bool operator==(const TexturePolicy&) const = default;
 };
 

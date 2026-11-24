@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <span>
@@ -35,9 +36,55 @@ namespace {
 
 constexpr std::size_t kMaterialUniformBytes = 224;
 constexpr std::size_t kRgba16fBytesPerTexel = 8;
+constexpr std::uint32_t kLtcLutSize = 64;
+#include "engine/rendering/render_residency/ltc_lut.inc"
 constexpr std::uint32_t kWarningEvictionBatchLimit = 1;
 constexpr std::uint32_t kCriticalEvictionBatchLimit = 4;
 constexpr log::Category kLogCategory{"RenderResidency"};
+
+auto PackEnvironmentLut(const resource::TextureResource* brdf, std::uint32_t maxDimension)
+    -> Result<resource::TextureResource> {
+    using Return = Result<resource::TextureResource>;
+    constexpr auto format = resource::TextureFormat::R16G16B16A16_SFloat;
+    const auto w = brdf ? brdf->GetWidth() : 1U;
+    const auto h = brdf ? brdf->GetHeight() : 1U;
+    const std::uint64_t width = std::uint64_t{w} + 2 * kLtcLutSize;
+    const std::uint64_t height = std::uint64_t{h} + kLtcLutSize;
+    const auto limit = maxDimension == 0 ? std::numeric_limits<std::uint32_t>::max() : maxDimension;
+    if (w == 0 || h == 0 || width > limit || height > limit ||
+        width > (std::numeric_limits<std::size_t>::max() / kRgba16fBytesPerTexel) / height)
+        return Return::Err(ErrorCode::InvalidData, "Environment LUT extent exceeds texture limits",
+                           ErrorSubsystem::Rendering);
+    if (brdf && brdf->GetFormat() != format &&
+        brdf->GetFormat() != resource::TextureFormat::R16G16_SFloat)
+        return Return::Err(ErrorCode::InvalidData, "Environment BRDF LUT must use RG16F or RGBA16F",
+                           ErrorSubsystem::Rendering);
+
+    const auto pitch = static_cast<std::size_t>(width) * kRgba16fBytesPerTexel;
+    std::vector<std::byte> data(pitch * static_cast<std::size_t>(height));
+    if (brdf) {
+        const auto base = brdf->GetMipData(0);
+        const auto stride = static_cast<std::size_t>(brdf->GetBytesPerPixel());
+        if (base.size() != std::size_t{w} * h * stride)
+            return Return::Err(ErrorCode::InvalidData, "Environment BRDF LUT mip 0 size is invalid",
+                               ErrorSubsystem::Rendering);
+        for (std::size_t y = 0; y < h; ++y)
+            for (std::size_t x = 0; x < w; ++x)
+                std::memcpy(data.data() + y * pitch + x * kRgba16fBytesPerTexel,
+                            base.data() + (y * w + x) * stride, 4);
+    }
+    static_assert(sizeof(kEnvironmentLtcMatrix) == 64 * 64 * kRgba16fBytesPerTexel);
+    static_assert(sizeof(kEnvironmentLtcEnergy) == sizeof(kEnvironmentLtcMatrix));
+    for (std::size_t y = 0; y < kLtcLutSize; ++y) {
+        auto* dst = data.data() + (h + y) * pitch + std::size_t{w} * kRgba16fBytesPerTexel;
+        constexpr auto rowBytes = kLtcLutSize * kRgba16fBytesPerTexel;
+        std::memcpy(dst, kEnvironmentLtcMatrix + y * kLtcLutSize * 4, rowBytes);
+        std::memcpy(dst + rowBytes, kEnvironmentLtcEnergy + y * kLtcLutSize * 4, rowBytes);
+    }
+    return Return::Ok(resource::TextureResource(static_cast<std::uint32_t>(width),
+                                                static_cast<std::uint32_t>(height), format,
+                                                std::move(data)));
+}
 
 struct MaterialUniforms {
     math::float4 baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
@@ -577,7 +624,7 @@ auto Manager::MaterialKeyHash::operator()(const MaterialKey& key) const noexcept
 auto Manager::TextureKeyHash::operator()(const TextureKey& key) const noexcept -> std::size_t {
     std::size_t hash = resource::Handle<resource::TextureResource>::Hash{}(key.resource);
     hash = CombineHash(hash, static_cast<std::size_t>(key.policy.colorSpace));
-    return hash;
+    return CombineHash(hash, key.policy.packEnvironmentLut);
 }
 
 Manager::Manager(rhi::Device& device, gpu_runtime::Runtime& gpuRuntime,
@@ -899,8 +946,16 @@ auto Manager::GetOrUploadTexture(resource::Handle<resource::TextureResource> han
         return Result<std::reference_wrapper<const TextureRecord>>::Ok(std::cref(it->second));
     }
 
-    auto record =
-        CreateTextureRecord(handle, texture, "render_residency_texture", policy, transaction);
+    auto record = [&]() -> Result<TextureRecord> {
+        if (!policy.packEnvironmentLut)
+            return CreateTextureRecord(handle, texture, "render_residency_texture", policy,
+                                       transaction);
+        DUCT_TRY_ASSIGN(auto atlas,
+                        PackEnvironmentLut(
+                            &texture, device_->GetFeatureProfile().limits.maxTexture2DDimension));
+        return CreateTextureRecord(handle, atlas, "render_residency_environment_lut", policy,
+                                   transaction);
+    }();
     if (record.IsErr()) {
         ++metrics_.cumulative.failedRequests;
         return Result<std::reference_wrapper<const TextureRecord>>::Err(
@@ -1417,7 +1472,9 @@ auto Manager::CreateInertEnvironmentRecord(UploadTransaction* transaction)
     record.inert = true;
 
     std::vector<std::byte> blackCube(6U * kRgba16fBytesPerTexel, std::byte{0});
-    std::vector<std::byte> blackBrdf(4U, std::byte{0});
+    DUCT_TRY_ASSIGN(
+        auto inertLut,
+        PackEnvironmentLut(nullptr, device_->GetFeatureProfile().limits.maxTexture2DDimension));
 
     auto env = UploadCube(*gpuRuntime_, *device_, 1, 1, blackCube, "render_residency_inert_env",
                           transaction == nullptr ? nullptr : &transaction->impl_->batch);
@@ -1443,9 +1500,9 @@ auto Manager::CreateInertEnvironmentRecord(UploadTransaction* transaction)
     record.prefilterCubemap = std::move(prefilter).Unwrap();
 
     rhi::TextureDesc brdfDesc{};
-    brdfDesc.width = 1;
-    brdfDesc.height = 1;
-    brdfDesc.format = rhi::Format::R16G16_SFloat;
+    brdfDesc.width = inertLut.GetWidth();
+    brdfDesc.height = inertLut.GetHeight();
+    brdfDesc.format = rhi::Format::R16G16B16A16_SFloat;
     brdfDesc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
     brdfDesc.debugName = "render_residency_inert_brdf";
     auto brdfTexture = gpuRuntime_->CreateTexture(brdfDesc);
@@ -1458,10 +1515,10 @@ auto Manager::CreateInertEnvironmentRecord(UploadTransaction* transaction)
 
     gpu_runtime::TextureUploadRequest brdfUpload;
     brdfUpload.dst = record.ownedBrdfLut;
-    brdfUpload.width = 1;
-    brdfUpload.height = 1;
-    brdfUpload.format = rhi::Format::R16G16_SFloat;
-    brdfUpload.data = blackBrdf;
+    brdfUpload.width = brdfDesc.width;
+    brdfUpload.height = brdfDesc.height;
+    brdfUpload.format = brdfDesc.format;
+    brdfUpload.data = inertLut.GetMipData(0);
     auto brdfUploadResult = transaction != nullptr
                                 ? gpuRuntime_->QueueUpload(transaction->impl_->batch, brdfUpload)
                                 : gpuRuntime_->UploadTexture2D(brdfUpload).AndThen([&](auto token) {
@@ -1515,7 +1572,7 @@ auto Manager::CreateInertEnvironmentRecord(UploadTransaction* transaction)
         DestroyEnvironmentRecord(record);
         return Result<EnvironmentRecord>::Err(std::move(bind).TakeError());
     }
-    record.residentByteSize = blackCube.size() * 3U + blackBrdf.size() +
+    record.residentByteSize = blackCube.size() * 3U + inertLut.GetByteSize() +
                               static_cast<std::size_t>(AlignUniformBindingRange(
                                   *gpuRuntime_, sizeof(EnvironmentUniforms)));
     return Result<EnvironmentRecord>::Ok(std::move(record));

@@ -6,6 +6,9 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
 
 - `scene.vert.glsl` -- Vertex shader: reads `SceneFrameUniforms` (set=0), reads push constant `model` matrix, computes world position, transforms normals/tangents for normal mapping, and forwards PBR inputs to the fragment shader.
 - `scene.frag.glsl` -- Fragment shader: reads the full material UBO, material samplers, and environment set=2 data; evaluates Cook-Torrance GGX direct lighting plus active-environment irradiance/prefilter/BRDF LUT contribution.
+- `rect_light.inc` -- One-sided rectangular emitter using Heitz et al. (2016) LTC. It clips
+  the solid angle to the surface horizon, then clips the transformed polygon to the LTC horizon.
+  The two 64×64 tables share Environment binding 4 with the split-sum BRDF LUT, sampled at LOD 0.
 - `scene_shadowed.frag.glsl` / `scene_shadowed.frag.hlsl` -- Shadow-enabled scene variants; shared CSM sampling applies per-cascade texel offsets, cascade blending and distance fade to direct light.
 - `shadow_depth_clipped` -- Rectangle-light depth writers. Set 0 carries the emitter plane; the
   vertex shader interpolates signed world-space distance and the fragment shader discards the

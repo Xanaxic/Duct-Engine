@@ -2149,6 +2149,8 @@ void RunMaterialSamplingCapture() {
 
 class ForwardMeshAttributes : public ::testing::Test {
   protected:
+    virtual auto GpuBasedValidation() const noexcept -> bool { return true; }
+
     void SetUp() override {
         setup_.emplace(duct::tests::rendering::CreateGpuWindowTestContext(
             {.windowTitle = "Forward mesh attributes",
@@ -2156,7 +2158,8 @@ class ForwardMeshAttributes : public ::testing::Test {
              .height = 128,
              .validationPolicy = duct::rhi::ValidationPolicy::Required,
              .preferredBackend = kBackend,
-             .surfaceIntent = kSurfaceIntent}));
+             .surfaceIntent = kSurfaceIntent,
+             .enableGpuBasedValidation = GpuBasedValidation()}));
         if (setup_->status == duct::tests::rendering::GpuWindowSetupStatus::Skip)
             GTEST_SKIP() << setup_->message;
         ASSERT_EQ(setup_->status, duct::tests::rendering::GpuWindowSetupStatus::Ready)
@@ -5513,6 +5516,177 @@ TEST_F(ForwardClusteredLights, GrazingNormalMapKeepsDirectionalAndPointLight) {
     EXPECT_GT(Sample(capture.Unwrap(), 64, 48, 0), .1F); // Directional only.
     EXPECT_GT(Sample(capture.Unwrap(), 64, 48, 1), .1F); // Clustered point only.
     EXPECT_FLOAT_EQ(Sample(capture.Unwrap(), 64, 48, 2), 0.F);
+}
+
+TEST_F(ForwardClusteredLights, SmoothDielectricKeepsTheAlignedGgxPeak) {
+    constexpr float roughness = .05F;
+    // A black dielectric isolates the Fresnel specular term from diffuse and ambient.
+    auto prepared = Prepare(255, true, {}, std::nullopt, false, {0, 0, 0}, roughness);
+    ASSERT_TRUE(prepared.IsOk()) << duct::FormatError(prepared.GetError());
+    auto captured = CaptureLinear(0);
+    ASSERT_TRUE(captured.IsOk()) << duct::FormatError(captured.GetError());
+
+    // At the center of the odd-sized view, L = V = H = +Z. Account for the flat
+    // normal texture's UNORM8 encoding of (0.5, 0.5, 1).
+    const double nz = 1.0 / std::sqrt(1.0 + 2.0 / (255.0 * 255.0));
+    const double alphaSquared = std::pow(static_cast<double>(roughness), 4.0);
+    const double ggxDenominator = (1.0 - nz * nz) + alphaSquared * nz * nz;
+    const double distribution = alphaSquared / (std::acos(-1.0) * ggxDenominator * ggxDenominator);
+    const double k = std::pow(1.0 + roughness, 2.0) / 8.0;
+    const double smith = nz / (nz * (1.0 - k) + k);
+    const double reference = 2.0 * .04 * distribution * smith * smith / (4.0 * nz);
+    EXPECT_NEAR(Sample(captured.Unwrap(), kExtent.width / 2, kExtent.height / 2, 0), reference,
+                reference * .02);
+}
+
+TEST_F(ForwardClusteredLights, InertEnvironmentLightsGlossySurfaceFromARectangle) {
+    using namespace duct;
+    constexpr float roughness = .5F;
+    constexpr float halfSize = .35F;
+    auto prepared = Prepare(255, false, {}, std::nullopt, false, {0, 0, 0}, roughness);
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    const auto lamp = scene_->scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene_->scene
+                    .SetTransform(lamp, {.position = {0, 0, 1}, .rotation = math::Quat{1, 0, 0, 0}})
+                    .IsOk());
+    ASSERT_TRUE(
+        scene_->world
+            .AddComponent<scene::RectangleLight>(lamp, scene::RectangleLight{.luminance = 1,
+                                                                             .width = 2 * halfSize,
+                                                                             .height = 2 * halfSize,
+                                                                             .range = 10})
+            .IsOk());
+    const auto rendered = CaptureLinear(1);
+    ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
+    const double nz = 1.0 / std::sqrt(1.0 + 2.0 / (255.0 * 255.0));
+    constexpr int count = 128;
+    constexpr double step = 2.0 * halfSize / count;
+    constexpr double k = (1 + roughness) * (1 + roughness) / 8;
+    constexpr double alphaSquared = roughness * roughness * roughness * roughness;
+    const double gv = nz / (k + (1 - k) * nz);
+    double reference = 0;
+    for (int j = 0; j < count; ++j) {
+        for (int i = 0; i < count; ++i) {
+            const double x = (i + .5) * step - halfSize, y = (j + .5) * step - halfSize;
+            const double distance = std::sqrt(1 + x * x + y * y);
+            const double lz = 1 / distance;
+            const double nl = nz * (1 + (x + y) / 255.0) * lz;
+            const double vh = std::sqrt(.5 * (1 + lz));
+            const double nh = (nz + nl) / (2 * vh);
+            const double denominator = 1 + nh * nh * (alphaSquared - 1);
+            const double d = alphaSquared / (std::acos(-1.0) * denominator * denominator);
+            const double gl = nl / (k + (1 - k) * nl);
+            const double f = .04 + .96 * std::pow(1 - vh, 5);
+            reference += (d * gv * gl * f / (4 * nz)) * step * step / std::pow(distance, 3);
+        }
+    }
+    reference *= (1.0 - .0001) * (1.0 - .0001);
+    const float measured = Sample(rendered.Unwrap(), kExtent.width / 2, kExtent.height / 2, 0);
+    std::printf("[Rectangle LTC] inert center measured=%g reference=%g\n", measured, reference);
+    EXPECT_NEAR(measured, reference, reference * .08);
+    const auto evidence = tests::rendering::detail::CurrentGpuGateEvidenceRoot();
+    ASSERT_TRUE(evidence.IsOk()) << FormatError(evidence.GetError());
+    if (evidence.Unwrap()) {
+        std::vector<float> luminance;
+        luminance.reserve(kExtent.width * kExtent.height);
+        for (std::uint32_t y = 0; y < kExtent.height; ++y)
+            for (std::uint32_t x = 0; x < kExtent.width; ++x)
+                luminance.push_back(.2126F * Sample(rendered.Unwrap(), x, y, 0) +
+                                    .7152F * Sample(rendered.Unwrap(), x, y, 1) +
+                                    .0722F * Sample(rendered.Unwrap(), x, y, 2));
+        const auto written = io::WriteBinaryFileAtomic(*evidence.Unwrap() / "rectangle_inert.f32",
+                                                       std::as_bytes(std::span{luminance}));
+        ASSERT_TRUE(written.IsOk()) << FormatError(written.GetError());
+    }
+}
+
+class ForwardRectanglePerformance : public ForwardClusteredLights {
+  protected:
+    // Keep the debug layer, but do not time GPU-based validation's instrumented shaders.
+    auto GpuBasedValidation() const noexcept -> bool override { return false; }
+};
+
+TEST_F(ForwardRectanglePerformance, FullViewportRectangleGpuTiming) {
+    using namespace duct;
+#if defined(_MSC_VER) && defined(_WIN32)
+    char* value = nullptr;
+    std::size_t length = 0;
+    ASSERT_EQ(_dupenv_s(&value, &length, "DUCT_RECTANGLE_GPU_TIMING"), 0);
+    const std::unique_ptr<char, decltype(&std::free)> enabled(value, &std::free);
+    if (!enabled)
+#else
+    if (!std::getenv("DUCT_RECTANGLE_GPU_TIMING"))
+#endif
+        GTEST_SKIP() << "Set DUCT_RECTANGLE_GPU_TIMING for the 1080p timestamp fixture";
+
+    auto prepared = Prepare(255, false, {}, std::nullopt, false, {.5F, .5F, .5F}, .5F);
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    auto& scene = *scene_;
+    const auto area = scene.scene.CreateEntity().Unwrap();
+    const auto point = scene.scene.CreateEntity().Unwrap();
+    const auto spot = scene.scene.CreateEntity().Unwrap();
+    const scene::Transform emitter{.position = {0, 0, .25F}, .rotation = math::Quat{1, 0, 0, 0}};
+    ASSERT_TRUE(scene.scene.SetTransform(area, emitter).IsOk());
+    ASSERT_TRUE(scene.scene.SetTransform(point, emitter).IsOk());
+    ASSERT_TRUE(scene.scene.SetTransform(spot, {.position = emitter.position}).IsOk());
+    auto& areaLight =
+        scene.world
+            .AddComponent<scene::RectangleLight>(
+                area,
+                scene::RectangleLight{
+                    .luminance = 3, .width = 1.2F, .height = .8F, .range = 4, .enabled = false})
+            .Unwrap()
+            .get();
+    auto& pointLight =
+        scene.world
+            .AddComponent<scene::PointLight>(
+                point, scene::PointLight{.intensity = .3F, .range = 4, .enabled = false})
+            .Unwrap()
+            .get();
+    auto& spotLight =
+        scene.world
+            .AddComponent<scene::SpotLight>(
+                spot, scene::SpotLight{.intensity = .3F, .range = 4, .enabled = false})
+            .Unwrap()
+            .get();
+    auto camera = MakeExternalCameraView().Unwrap();
+    camera.projectionMatrix = float4x4::Ortho(-.7F, .7F, -.394F, .394F, .1F, 20.F);
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    auto& context = setup_->context;
+    auto timer = app::GpuFrameTimer::Create(*context.device, 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    constexpr render::Extent2D extent{1920, 1080};
+    const render::OutputId output{"rectangle-timing"};
+    for (std::string_view phase : {"off", "rectangle", "off-return", "point-spot"}) {
+        SCOPED_TRACE(phase);
+        areaLight.enabled = phase == "rectangle";
+        pointLight.enabled = spotLight.enabled = phase == "point-spot";
+        std::vector<double> samples;
+        for (int frame = 0; frame < 28; ++frame) {
+            const auto result = RenderAndReadViewport(
+                *context.platform, *context.device, context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera, {},
+                {{.outputId = output,
+                  .camera = render_runtime::ViewExternalCamera{camera},
+                  .extent = extent,
+                  .enableDepthNormalPrepass = true}},
+                nullptr, {}, nullptr, {}, {}, 0.F, timer.Unwrap().get());
+            ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+            if (frame < 4)
+                continue;
+            const auto& latest = timer.Unwrap()->Latest();
+            ASSERT_EQ(latest.status, app::GpuTimingStatus::Ready);
+            const auto pass = std::ranges::find(latest.passes, "scene_color/rectangle-timing",
+                                                &app::GpuPassTiming::name);
+            ASSERT_NE(pass, latest.passes.end());
+            samples.push_back(pass->gpuNs / 1.0e6);
+        }
+        std::ranges::sort(samples);
+        std::printf("[Rectangle timing] %.*s n=%zu P50=%.3f ms P95=%.3f ms\n",
+                    static_cast<int>(phase.size()), phase.data(), samples.size(),
+                    .5 * (samples[11] + samples[12]), samples[22]);
+    }
 }
 
 TEST_F(ForwardClusteredLights, AuthoredRectangleKeepsTheNearestEdgeAndUsesOneSidedEmission) {
@@ -9670,7 +9844,7 @@ TEST_F(ForwardRayLightmaps, ProbeCapturesLocalShadowAndLightmapInLinearRadiance)
             .RegisterLoaded(
                 "/ray/polished",
                 MaterialResource{
-                    {1, 1, 1, 1}, .5F, .12F, 1, {}, {}, MaterialAlphaMode::Opaque, .5F, true})
+                    {1, 1, 1, 1}, .5F, .12F, 0, {}, {}, MaterialAlphaMode::Opaque, .5F, true})
             .IsOk());
     const auto receiver = AddMesh(1, Quad(.7F), polished);
     ASSERT_TRUE(receiver.IsOk()) << FormatError(receiver.GetError());
@@ -9691,12 +9865,10 @@ TEST_F(ForwardRayLightmaps, ProbeCapturesLocalShadowAndLightmapInLinearRadiance)
     EXPECT_EQ(off.Unwrap().clears, 0U);
     EXPECT_EQ(lit.Unwrap().clears, 1U);
     EXPECT_LE(lit.Unwrap().shadowFaces, 6U);
-    const auto& face = lit.Unwrap().hdr.faces[5];
-    const auto brightest = static_cast<std::size_t>(
-        std::max_element(face.begin(), face.end(),
-                         [](const auto& a, const auto& b) { return a.x < b.x; }) -
-        face.begin());
-    const auto energy = [&](const ProbeReadback& probe) { return probe.hdr.faces[5][brightest].x; };
+    // Texel (7,16) on -Z sees the receiver at x=.53125. The camera ray crosses the
+    // shield plane at x=.3984375, while the lamp ray crosses at x=.540625.
+    constexpr std::size_t rayTexel = 16 * 32 + 7;
+    const auto energy = [&](const ProbeReadback& probe) { return probe.hdr.faces[5][rayTexel].x; };
     const auto delta = energy(lit.Unwrap()) - energy(off.Unwrap());
     ASSERT_GT(delta, .1F);
     // The lamp ray intersects x=.54 at z=.25 while the camera ray is near x=.40.
@@ -9707,7 +9879,7 @@ TEST_F(ForwardRayLightmaps, ProbeCapturesLocalShadowAndLightmapInLinearRadiance)
     ASSERT_TRUE(shadowed.IsOk()) << FormatError(shadowed.GetError());
     const auto shadowDelta = energy(shadowed.Unwrap()) - energy(off.Unwrap());
     std::printf("[PROBE_SHADOW] x=%zu y=%zu open=%g blocked=%g draw_faces=%u clears=%u loads=%u\n",
-                brightest % 32, brightest / 32, delta, shadowDelta, shadowed.Unwrap().shadowFaces,
+                rayTexel % 32, rayTexel / 32, delta, shadowDelta, shadowed.Unwrap().shadowFaces,
                 shadowed.Unwrap().clears, shadowed.Unwrap().loads);
     EXPECT_LE(shadowDelta, .02F * delta);
     ASSERT_TRUE(scene.scene.DestroyEntity(blocker.Unwrap()).IsOk());
@@ -9782,6 +9954,44 @@ TEST_F(ForwardRayLightmaps, ProbeCapturesLocalShadowAndLightmapInLinearRadiance)
     }
     ASSERT_TRUE(scene.scene.SetLightmaps(nullptr).IsOk());
     ASSERT_TRUE(scene.resources.Unload(invalidAtlas.Unwrap()).IsOk());
+}
+
+TEST_F(ForwardRayLightmaps, ProbeCapturesAOneSidedRectangleWithItsShadowAtlas) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(0).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.7F), white).IsOk());
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    const scene::Transform front{.position = {.55F, 0, .5F}, .rotation = math::Quat{1, 0, 0, 0}};
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, front).IsOk());
+    auto& light =
+        scene.world
+            .AddComponent<scene::RectangleLight>(lamp, scene::RectangleLight{.luminance = 18,
+                                                                             .width = .12F,
+                                                                             .height = .08F,
+                                                                             .range = 2,
+                                                                             .castsShadow = true})
+            .Unwrap()
+            .get();
+    const auto lit = ReadProbe();
+    ASSERT_TRUE(lit.IsOk()) << FormatError(lit.GetError());
+    EXPECT_EQ(lit.Unwrap().clears, 1U);
+    EXPECT_GT(lit.Unwrap().shadowFaces, 0U);
+    EXPECT_LE(lit.Unwrap().shadowFaces, 5U);
+    const auto& face = lit.Unwrap().hdr.faces[5];
+    const auto brightest =
+        std::ranges::max_element(face, {}, [](const auto& rgb) { return rgb.x; }) - face.begin();
+    ASSERT_GT(face[brightest].x, .025F);
+
+    auto back = front;
+    back.rotation = {};
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, back).IsOk());
+    const auto away = ReadProbe();
+    ASSERT_TRUE(away.IsOk()) << FormatError(away.GetError());
+    light.enabled = false;
+    const auto off = ReadProbe();
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    EXPECT_FLOAT_EQ(away.Unwrap().hdr.faces[5][brightest].x,
+                    off.Unwrap().hdr.faces[5][brightest].x);
 }
 
 TEST_F(ForwardRayLightmaps, ProbeAtlasBatchesLoadAndRetireAtAllCancellationBoundaries) {
@@ -13939,6 +14149,202 @@ TEST_F(ForwardLocalReflections, ClusteredShadowedProfileKeepsProbeAndLightsTrans
     auto indirect = Capture(duct::render::IndirectLightingView::IndirectOnly);
     ASSERT_TRUE(indirect.IsOk()) << duct::FormatError(indirect.GetError());
     EXPECT_EQ(indirect.Unwrap().pixels, off.Unwrap().pixels);
+}
+
+TEST_F(ForwardLocalReflections, RectangleMatchesDiffuseAndUnitFresnelSpecularReference) {
+    using namespace duct;
+    constexpr float roughness = .5F;
+    constexpr double halfSize = .35;
+    const auto prepared = PrepareLocal(roughness);
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    auto& scene = *scene_;
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(
+        scene.scene.SetTransform(lamp, {.position = {0, 0, 1}, .rotation = math::Quat{1, 0, 0, 0}})
+            .IsOk());
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::RectangleLight>(
+                        lamp, scene::RectangleLight{.luminance = 1,
+                                                    .width = 2 * float(halfSize),
+                                                    .height = 2 * float(halfSize),
+                                                    .range = 10})
+                    .IsOk());
+    // PrepareLocal's global IBL is blue. Red isolates the local light in all three runs.
+    const auto specular = CaptureLinear(1);
+    ASSERT_TRUE(specular.IsOk()) << FormatError(specular.GetError());
+    const auto setDielectric = [&](float albedo, AssetId id, const char* path) {
+        const auto material = scene.resources.RegisterLoaded<MaterialResource>(
+            path, MaterialResource({albedo, albedo, albedo, 1}, 0, roughness));
+        ASSERT_TRUE(material.IsOk()) << FormatError(material.GetError());
+        ASSERT_TRUE(
+            scene.assets.RegisterAsset(id, path, resource::Traits<MaterialResource>::GetTypeHash())
+                .IsOk());
+        scene.world.ForEachEntityWith<scene::MeshRenderer>(
+            [&](auto, auto& mesh) { mesh.materials = {{.assetId = id}}; });
+    };
+    ASSERT_NO_FATAL_FAILURE(setDielectric(1, {0x9130, 1}, "/reflection/white_dielectric"));
+    const auto white = CaptureLinear(1);
+    ASSERT_TRUE(white.IsOk()) << FormatError(white.GetError());
+    ASSERT_NO_FATAL_FAILURE(setDielectric(0, {0x9130, 2}, "/reflection/black_dielectric"));
+    const auto black = CaptureLinear(1);
+    ASSERT_TRUE(black.IsOk()) << FormatError(black.GetError());
+
+    using Vec = std::array<double, 3>;
+    const auto dot = [](Vec a, Vec b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto unit = [&](Vec a) {
+        const double scale = 1 / std::sqrt(dot(a, a));
+        return Vec{a[0] * scale, a[1] * scale, a[2] * scale};
+    };
+    const Vec normal = unit({1.0 / 255.0, 1.0 / 255.0, 1.0});
+    constexpr double smithK = (1 + roughness) * (1 + roughness) / 8;
+    constexpr double a2 = roughness * roughness * roughness * roughness;
+    const double pi = std::acos(-1.0);
+    constexpr int slices = 96;
+    constexpr double step = 2 * halfSize / slices;
+    std::vector<std::pair<double, double>> response;
+    double sumMeasured = 0, sumReference = 0;
+    double peakMeasured = 0, peakReference = 0, maxDiffuseError = 0;
+    for (std::uint32_t y = 21; y < 78; y += 7) {
+        for (std::uint32_t x = 29; x < 101; x += 9) {
+            const double px = 2 * (x + .5) / kExtent.width - 1;
+            const double py = 1 - 2 * (y + .5) / kExtent.height;
+            const auto view = unit({-px, -py, 5});
+            const double nv = dot(normal, view);
+            const double gv = nv / (smithK + (1 - smithK) * nv);
+            double specRef = 0, diffRef = 0;
+            for (int j = 0; j < slices; ++j) {
+                for (int i = 0; i < slices; ++i) {
+                    const Vec ray{(i + .5) * step - halfSize - px, (j + .5) * step - halfSize - py,
+                                  1};
+                    const double distanceSq = dot(ray, ray);
+                    const auto light = unit(ray);
+                    const auto h =
+                        unit({view[0] + light[0], view[1] + light[1], view[2] + light[2]});
+                    const double nl = dot(normal, light);
+                    const double nh = std::clamp(dot(normal, h), 0.0, 1.0);
+                    const double denom = (1 - nh * nh) + a2 * nh * nh;
+                    const double d = a2 / (pi * denom * denom);
+                    const double gl = nl / (smithK + (1 - smithK) * nl);
+                    const double vh = std::clamp(dot(view, h), 0.0, 1.0);
+                    const double solid = step * step / (distanceSq * std::sqrt(distanceSq));
+                    specRef += (d * gv * gl / (4 * nv)) * solid;
+                    diffRef += .96 * (1 - std::pow(1 - vh, 5)) * nl / pi * solid;
+                }
+            }
+            const double dx = (std::max)(std::abs(px) - halfSize, 0.0);
+            const double dy = (std::max)(std::abs(py) - halfSize, 0.0);
+            const double rr = (1 + dx * dx + dy * dy) / 100;
+            const double window = (1 - rr * rr) * (1 - rr * rr);
+            specRef *= window;
+            diffRef *= window;
+            const float spec = Sample(specular.Unwrap(), x, y, 0);
+            const float diff = Sample(white.Unwrap(), x, y, 0) - Sample(black.Unwrap(), x, y, 0);
+            ASSERT_TRUE(std::isfinite(spec) && std::isfinite(diff)) << x << ',' << y;
+            EXPECT_GE(spec, 0.F);
+            EXPECT_GE(diff, 0.F);
+            maxDiffuseError = (std::max)(maxDiffuseError, std::abs(diff / diffRef - 1));
+            response.emplace_back(spec, specRef);
+            sumMeasured += spec;
+            sumReference += specRef;
+            peakMeasured = (std::max)(peakMeasured, double(spec));
+            peakReference = (std::max)(peakReference, specRef);
+        }
+    }
+    std::vector<double> localError;
+    for (const auto [measured, reference] : response)
+        if (reference >= .05 * peakReference)
+            localError.push_back(std::abs(measured / reference - 1));
+    ASSERT_FALSE(localError.empty());
+    std::ranges::sort(localError);
+    const auto p95 = localError[static_cast<std::size_t>(std::ceil(.95 * localError.size())) - 1];
+    std::printf("[Rectangle LTC] unit-Fresnel integrated=%.3f%% peak=%.3f%% P95=%.3f%%; "
+                "diffuse max=%.3f%%\n",
+                100 * (sumMeasured / sumReference - 1), 100 * (peakMeasured / peakReference - 1),
+                100 * p95, 100 * maxDiffuseError);
+    EXPECT_NEAR(sumMeasured, sumReference, .08 * sumReference);
+    EXPECT_NEAR(peakMeasured, peakReference, .12 * peakReference);
+    EXPECT_LE(p95, .10);
+    EXPECT_LE(maxDiffuseError, .03);
+}
+
+TEST_F(ForwardLocalReflections, ColoredRectangleResponseIsContinuousAcrossTheShadingHorizon) {
+    using namespace duct;
+    const auto prepared = PrepareLocal(.9F, DUCT_SHADER_DIR, 1, false, true);
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    auto& scene = *scene_;
+    // Measure dim local radiance directly instead of subtracting two large FP16 IBL values.
+    scene.world.ForEachEntityWith<scene::EnvironmentComponent>(
+        [](auto, auto& environment) { environment.isActive = false; });
+    const auto sun = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::DirectionalLight>(
+                        sun, scene::DirectionalLight{.intensity = 0, .ambientStrength = 0})
+                    .IsOk());
+    const AssetId normalId{0x9131, 0}, materialId{0x9131, 1};
+    const float peak = std::sqrt(1.F - .35F * .35F);
+    const std::array normal{math::FloatToHalfBits(.325F), math::FloatToHalfBits(.5F),
+                            math::FloatToHalfBits(.5F + .5F * peak), math::FloatToHalfBits(1)};
+    const auto bytes = std::as_bytes(std::span{normal});
+    const auto loaded = scene.resources.RegisterLoaded<resource::TextureResource>(
+        "/reflection/horizon_normal",
+        resource::TextureResource(1, 1, resource::TextureFormat::R16G16B16A16_SFloat,
+                                  {bytes.begin(), bytes.end()}));
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(normalId, "/reflection/horizon_normal",
+                                   resource::Traits<resource::TextureResource>::GetTypeHash())
+                    .IsOk());
+    resource::MaterialTextureSlots slots;
+    slots.metallicRoughnessMap.texture.assetId = {0x9104, 0};
+    slots.normalMap.texture.assetId = normalId;
+    ASSERT_TRUE(scene.resources
+                    .RegisterLoaded<MaterialResource>(
+                        "/reflection/horizon_metal",
+                        MaterialResource({.9F, .04F, .04F, 1}, 1, .9F, 1, {}, slots))
+                    .IsOk());
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(materialId, "/reflection/horizon_metal",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    scene.world.ForEachEntityWith<scene::MeshRenderer>(
+        [&](auto, auto& mesh) { mesh.materials = {{.assetId = materialId}}; });
+
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    const float3 center{-.99F, 0, .14F};
+    const auto rotation = math::TryFromToRotation({0, 0, 1}, math::Normalize(-center)).Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = center, .rotation = rotation}).IsOk());
+    auto& light = scene.world
+                      .AddComponent<scene::RectangleLight>(
+                          lamp, scene::RectangleLight{.luminance = 1, .width = .1F, .height = .1F})
+                      .Unwrap()
+                      .get();
+    std::array<float, 3> previous{};
+    for (const auto vz : {.348F, .350F, .352F}) {
+        SCOPED_TRACE(vz);
+        auto camera = MakeExternalCameraView().Unwrap();
+        camera.cameraPosition = 5 * float3{std::sqrt(1 - vz * vz), 0, vz};
+        camera.viewMatrix = float4x4::TryLookAt(camera.cameraPosition, {}, {0, 1, 0}).Unwrap();
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        light.enabled = false;
+        const auto off = CaptureLinear(0, {}, camera);
+        ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+        light.enabled = true;
+        const auto on = CaptureLinear(1, {}, camera);
+        ASSERT_TRUE(on.IsOk()) << FormatError(on.GetError());
+        for (unsigned channel = 0; channel < previous.size(); ++channel) {
+            SCOPED_TRACE(channel);
+            const float radiance = Sample(on.Unwrap(), 64, 48, channel);
+            const float dark = Sample(off.Unwrap(), 64, 48, channel);
+            ASSERT_TRUE(std::isfinite(radiance));
+            EXPECT_FLOAT_EQ(dark, 0.F);
+            EXPECT_GE(radiance, dark);
+            EXPECT_LE(radiance - dark, 1.01F); // Unit source luminance and metallic surface.
+            if (vz != .348F)
+                EXPECT_NEAR(radiance - dark, previous[channel], .2F * previous[channel] + .00001F);
+            previous[channel] = radiance - dark;
+        }
+        EXPECT_GT(previous[0], .00001F);
+    }
 }
 
 TEST_F(ForwardLocalReflections, AuthoredRectangleContributesWithShadowsReflectionsAndIrradiance) {

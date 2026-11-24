@@ -50,6 +50,22 @@ SamplerState prefilterSampler : register(s3, space2);
 Texture2D brdfLutTexture : register(t4, space2);
 SamplerState brdfLutSampler : register(s4, space2);
 
+float2 EnvironmentLutSize() {
+    uint width, height;
+    brdfLutTexture.GetDimensions(width, height);
+    return float2(width, height);
+}
+
+float4 SampleEnvironmentLut(float2 uv) {
+    return brdfLutTexture.SampleLevel(brdfLutSampler, uv, 0.0);
+}
+
+float2 SampleBrdfLut(float2 uv) {
+    float2 atlas = EnvironmentLutSize();
+    float2 size = atlas - float2(128.0, 64.0);
+    return SampleEnvironmentLut(clamp(uv * size, 0.5, size - 0.5) / atlas).rg;
+}
+
 static const float kPi = 3.14159265359;
 static const float kEpsilon = 0.0001;
 static const float kVectorEpsilon = 0.000001;
@@ -61,7 +77,7 @@ float DistributionGGX(float3 normal, float3 halfVector, float roughness) {
     const float nDotH = max(dot(normal, halfVector), 0.0);
     const float nDotH2 = nDotH * nDotH;
     const float denom = nDotH2 * (a2 - 1.0) + 1.0;
-    return a2 / max(kPi * denom * denom, kEpsilon);
+    return a2 / max(kPi * denom * denom, 1e-12);
 }
 
 float GeometrySchlickGGX(float nDotV, float roughness) {
@@ -254,7 +270,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
         const IndirectLightingSample indirect = QueryIndirectLighting(
             input.worldPosition, geometricNormal, normal, reflect(-viewDir, normal), viewDir, roughness,
             environmentParams.x, environmentFlags.x != 0u, environmentFlags.z != 0u);
-        const float2 brdf = brdfLutTexture.Sample(brdfLutSampler, float2(nDotV, roughness)).rg;
+        const float2 brdf = SampleBrdfLut(float2(nDotV, roughness));
         indirectSpecular = indirect.specularRadiance * (f * brdf.x + brdf.y);
         indirectDiffuse = indirect.coverage > 0.0
                     ? kD * indirect.irradiance * albedo / kPi

@@ -85,8 +85,8 @@ auto ResolveEnvironmentBindGroup(resource::AssetRegistry& assets, resource::Regi
     auto brdfTextureResult =
         residency.GetOrUploadTexture(brdfHandleResult.Unwrap(), brdfResourceResult.Unwrap(),
                                      render_residency::TexturePolicy{
-
                                          .colorSpace = resource::MaterialColorSpace::Linear,
+                                         .packEnvironmentLut = true,
                                      },
                                      upload);
     if (brdfTextureResult.IsErr()) {
@@ -246,10 +246,11 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
     if (global->inert) {
         DUCT_TRY_ASSIGN(auto handle, EnsureBrdfLutLoaded(assets, resources, brdfLutHandle_));
         DUCT_TRY_ASSIGN(auto lut, resources.Get(handle));
-        DUCT_TRY_ASSIGN(
-            auto gpu,
-            residency.GetOrUploadTexture(
-                handle, lut.get(), {.colorSpace = resource::MaterialColorSpace::Linear}, upload));
+        DUCT_TRY_ASSIGN(auto gpu, residency.GetOrUploadTexture(
+                                      handle, lut.get(),
+                                      {.colorSpace = resource::MaterialColorSpace::Linear,
+                                       .packEnvironmentLut = true},
+                                      upload));
         local.globalTextures[3].texture = gpu.get().texture;
     }
     for (std::uint32_t i = 0; i < render::kReflectionProbeSlots; ++i) {
