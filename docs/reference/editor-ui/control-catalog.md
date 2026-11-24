@@ -1161,7 +1161,10 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
   原已挂载的 Lightmap 失效时，状态放在烘焙入口常显，不放在 Transform 或 Tooltip；不改变烘焙行为。
 - Directional Light 顺序：Color、Intensity、Ambient Strength、Casts Shadow、Shadow Depth Bias、
   Shadow Normal Offset、Shadow Distance；后三项仍只在 Casts Shadow 开启时显示。
-- Point、Spot、Rectangle 在 Baked 后常显 Casts Shadow，开启后显示 Shadow Depth Bias 与
+- Point、Spot、Rectangle 的 **Bake Direct Light** 只控制是否将直射及其阴影烘进 Lightmap。
+  关闭时，这些灯仍贡献烘焙间接光，直射、阴影和高光走实时路径。有对应 Lightmap 的表面
+  使用烘焙直射时，不再计算该灯的实时直射和镜面高光。
+- Point、Spot、Rectangle 在 Bake Direct Light 后常显 Casts Shadow，开启后显示 Shadow Depth Bias 与
   Shadow Normal Offset。两项是无量纲倍率，范围 [0, 4]，文字输入超界时取消本次编辑。
   三项均不上 Scene Context Bar：投影开关不能表达 Atlas 预算是否分配，倍率是低频校准项。
 - Point Light / Spot Light 是 Transform 前的可折叠段，编辑主选实体。Point 行序：Enabled、Color、

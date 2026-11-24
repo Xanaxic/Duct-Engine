@@ -455,6 +455,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                         stored.label = "Compensation";
                 }
             }
+            if (localLight && property.name == "baked")
+                stored.label = "Bake Direct Light";
             if (localShadowBias) {
                 stored.rejectOutOfRangeText = true;
                 stored.minimum = scene::kLocalLightShadowBiasMin;

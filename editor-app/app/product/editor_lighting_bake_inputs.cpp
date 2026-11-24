@@ -186,20 +186,14 @@ auto CaptureLightingBakeInputs(
                 for (const auto& ref : mesh->materials) {
                     gi.Asset(ref.assetId, assets);
                     reflection.Artifact(ref.assetId, assets);
-                    const auto path = assets.GetPath(ref.assetId);
-                    if (path.IsErr())
-                        continue;
-                    const auto handle =
-                        resources.FindLoaded<resource::MaterialResource>(path.Unwrap());
-                    if (handle.IsErr())
-                        continue;
-                    const auto material = resources.Get(handle.Unwrap());
-                    if (material.IsOk()) {
-                        for (const auto& texture : material.Unwrap().get().TextureRefs()) {
-                            gi.Asset(texture.binding->texture.assetId, assets);
-                            reflection.Artifact(texture.binding->texture.assetId, assets);
-                        }
-                    }
+                    if (!ref.IsNull())
+                        (void)scene_renderer::VisitLightingMaterial(
+                            ref.assetId, assets, resources, [&](const auto& material) {
+                                for (const auto& texture : material.TextureRefs()) {
+                                    gi.Asset(texture.binding->texture.assetId, assets);
+                                    reflection.Artifact(texture.binding->texture.assetId, assets);
+                                }
+                            });
                 }
             }
             if (const auto* light = world.TryGetComponent<scene::DirectionalLight>(entity)) {

@@ -4263,16 +4263,15 @@ TEST_F(EditorCommandMenusTest, LightingOrderAndAutoPreviewCheckUseExistingComman
     for (std::size_t i = 0; i < labels.size(); ++i)
         EXPECT_EQ(lighting->children[i].label, labels[i]) << i;
     for (const bool checked : {false, true}) {
-        auto tree = BuildProductMenuCommands(
-            *scene, {.autoPreview = checked, .lightmapsNeedRebake = checked}, domain.Commands(),
-            domain.Bindings(), {.services = &services}, true);
+        auto tree = BuildProductMenuCommands(*scene, {.autoPreview = checked}, domain.Commands(),
+                                             domain.Bindings(), {.services = &services}, true);
         ASSERT_TRUE(tree.IsOk());
         const auto* group = Find(tree.Unwrap(), "Lighting");
         ASSERT_NE(group, nullptr);
         ASSERT_EQ(group->children.size(), labels.size());
         const auto& bake = group->children[0];
         EXPECT_EQ(bake.id, "duct.command.scene.lighting.bake");
-        EXPECT_EQ(bake.label, checked ? "Bake (lightmaps out of date)" : "Bake");
+        EXPECT_EQ(bake.label, "Bake");
         EXPECT_EQ(group->children[1].id, "duct.command.scene.lighting.bake_lightmaps");
         EXPECT_EQ(group->children[2].id, "duct.command.scene.lighting.rebuild_all");
         EXPECT_EQ(group->children[7].id, "duct.command.scene.lighting.cancel");

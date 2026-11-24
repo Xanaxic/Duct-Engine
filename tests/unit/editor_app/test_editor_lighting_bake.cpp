@@ -1000,6 +1000,79 @@ TEST(LightingBakeInputs, PhysicalInputsSeparateReflectionEditsAndAdoptedIrradian
     EXPECT_TRUE(FrozenLightingScene::Freeze(author, assets, resources).IsOk());
 }
 
+TEST(LightingBakeInputs, UnloadedMaterialHasTheSamePhysicalInputsAsFrozenMaterial) {
+    auto directory = tests::TempDir::Create("bake_input_material");
+    ASSERT_TRUE(directory.IsOk());
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    resource::AssetRegistry assets;
+    ASSERT_TRUE(
+        vfs.Mount({.virtualRoot = "/bake/", .physicalRoot = directory.Unwrap().Path()}).IsOk());
+    constexpr core::AssetId meshId{32, 1}, materialId{32, 2}, textureId{32, 3};
+    ASSERT_TRUE(assets
+                    .RegisterAsset(meshId, "/bake/receiver.ductmesh",
+                                   resource::Traits<resource::MeshResource>::GetTypeHash(),
+                                   {32, 11})
+                    .IsOk());
+    ASSERT_TRUE(assets
+                    .RegisterAsset(materialId, "/bake/material.ductmat",
+                                   resource::Traits<resource::MaterialResource>::GetTypeHash(),
+                                   {32, 12})
+                    .IsOk());
+    ASSERT_TRUE(assets
+                    .RegisterAsset(textureId, "/bake/albedo.ducttex",
+                                   resource::Traits<resource::TextureResource>::GetTypeHash(),
+                                   {32, 13})
+                    .IsOk());
+    const auto mesh = resources.RegisterLoaded(
+        "/bake/receiver.ductmesh",
+        resource::MeshResource({{{0, 0, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
+                                {{1, 0, 0}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+                                {{0, 1, 0}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}}},
+                               {0, 1, 2}, std::vector<resource::MeshResource::SubMesh>{{0, 3, 0}}));
+    ASSERT_TRUE(mesh.IsOk());
+    const auto texture = resources.RegisterLoaded(
+        "/bake/albedo.ducttex",
+        resource::TextureResource{1, 1, resource::TextureFormat::R8G8B8A8_UNorm,
+                                  std::vector<std::byte>(4, std::byte{0xff})});
+    ASSERT_TRUE(texture.IsOk());
+    resource::MaterialTextureSlots slots;
+    slots.baseColorMap.texture.assetId = textureId;
+    const auto material = resource::WriteMaterialToBytes(
+        resource::MaterialResource{{0.5F, 0.25F, 0.75F, 1.0F}, 0.2F, 0.5F, 1.0F, {}, slots});
+    ASSERT_TRUE(material.IsOk()) << FormatError(material.GetError());
+    ASSERT_TRUE(
+        io::WriteBinaryFileAtomic(directory.Unwrap().Path() / "material.ductmat", material.Unwrap())
+            .IsOk());
+    ecs::World world;
+    scene::World author(world);
+    ASSERT_TRUE(author.InitializeSnapshotCodecs().IsOk());
+    const auto entity = author.CreateEntity().Unwrap();
+    auto& renderer = world.AddComponent<scene::MeshRenderer>(entity).Unwrap().get();
+    renderer.mobility = scene::MeshMobility::Static;
+    renderer.meshRef.assetId = meshId;
+    renderer.materials = {{materialId}};
+    const auto probe = author.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
+    ASSERT_TRUE(resources.FindLoaded<resource::MaterialResource>("/bake/material.ductmat").IsErr());
+    const auto before = CaptureLightingBakeInputs(author, assets, resources, {});
+    EXPECT_TRUE(resources.FindLoaded<resource::MaterialResource>("/bake/material.ductmat").IsErr());
+    {
+        const auto frozen = FrozenLightingScene::Freeze(author, assets, resources);
+        ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+        ASSERT_TRUE(
+            resources.FindLoaded<resource::MaterialResource>("/bake/material.ductmat").IsOk());
+        const auto during = CaptureLightingBakeInputs(author, assets, resources, {});
+        EXPECT_EQ(before.irradiance, during.irradiance);
+        EXPECT_EQ(before.lightmaps, during.lightmaps);
+        EXPECT_EQ(before.reflections, during.reflections);
+    }
+    const auto after = CaptureLightingBakeInputs(author, assets, resources, {});
+    EXPECT_EQ(before.irradiance, after.irradiance);
+    EXPECT_EQ(before.lightmaps, after.lightmaps);
+    EXPECT_EQ(before.reflections, after.reflections);
+}
+
 TEST(LightingBakeInputs, LocalLightEnergyAndShadowsInvalidateOnlyTheirConsumers) {
     io::VFS vfs;
     resource::Registry resources(vfs);
@@ -1495,7 +1568,7 @@ class LightingClear : public testing::Test {
     std::optional<tests::TempDir> directory;
 };
 
-TEST_F(LightingClear, TrackedFramesReuseInputsAndUndoRemountsWithoutStaleWarnings) {
+TEST_F(LightingClear, TrackedFramesKeepStaleLightingAndDetachIncompatibleGeometry) {
     const core::AssetId meshId{0x6712, 1}, lightmapId{0x6712, 2};
     const core::ArtifactId meshArtifact{0x6712, 3}, atlasArtifact{0x6712, 4};
     const resource::MeshResource mesh({{{0, 0, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}},
@@ -1562,6 +1635,8 @@ TEST_F(LightingClear, TrackedFramesReuseInputsAndUndoRemountsWithoutStaleWarning
                    : -1;
     };
     EXPECT_EQ(observeReads(6), 0);
+    domain.Lighting()->NotifyAssetsChanged(std::array{lightmapId});
+    EXPECT_EQ(observeReads(), 0) << "A notification for the mounted generation is not an edit";
     auto* document = static_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
     auto& stack = document->CommandStack();
     const scene::Transform moved{.position = {1, 0, 0}};
@@ -1571,14 +1646,21 @@ TEST_F(LightingClear, TrackedFramesReuseInputsAndUndoRemountsWithoutStaleWarning
                              document->CommandContext())
                     .IsOk());
     EXPECT_EQ(observeReads(), 1);
-    EXPECT_EQ(scene.GetLightmaps(), nullptr);
+    ASSERT_NE(scene.GetLightmaps(), nullptr);
+    EXPECT_EQ(scene.GetLightmaps()->artifactId, atlasArtifact);
+    EXPECT_TRUE(domain.Lighting()->LightmapsNeedRebake());
+    const auto current =
+        CaptureLightingBakeInputs(scene, resources.assets, resources.resources, {});
+    EXPECT_TRUE(
+        ReflectionLightmapInput::From(scene.GetLightmaps(), current.lightmaps).revision.empty());
 
     constexpr editor_framework::CommandMergeKey gesture{61};
     ASSERT_TRUE(stack.BeginMergeGesture(gesture).IsOk());
     for (int i = 2; i <= 6; ++i) {
         ASSERT_TRUE(scene.SetTransform(lamp, {.position = {static_cast<float>(i), 0, 0}}).IsOk());
         EXPECT_EQ(observeReads(), 1);
-        EXPECT_EQ(scene.GetLightmaps(), nullptr);
+        ASSERT_NE(scene.GetLightmaps(), nullptr);
+        EXPECT_EQ(scene.GetLightmaps()->artifactId, atlasArtifact);
     }
     ASSERT_TRUE(scene.SetTransform(lamp, moved).IsOk());
     ASSERT_TRUE(stack.CommitMergeGesture(gesture).IsOk());
@@ -1587,6 +1669,7 @@ TEST_F(LightingClear, TrackedFramesReuseInputsAndUndoRemountsWithoutStaleWarning
     EXPECT_EQ(observeReads(), 1);
     ASSERT_NE(scene.GetLightmaps(), nullptr);
     EXPECT_EQ(scene.GetLightmaps()->artifactId, atlasArtifact);
+    EXPECT_FALSE(domain.Lighting()->LightmapsNeedRebake());
     EXPECT_FALSE(domain.Lighting()->HasWork());
 
     ASSERT_TRUE(resources.assets.Unregister(meshId).IsOk());
@@ -1616,9 +1699,9 @@ TEST_F(LightingClear, TypedValidityAndInvalidReasonsDriveAggregationAndInspector
               scene::ReflectionProbeInvalidReason::BoxSize);
     EXPECT_EQ(bake.ProbeState(*scene.GetSceneId(badCapture)).invalid,
               scene::ReflectionProbeInvalidReason::CaptureOutside);
-    EXPECT_EQ(bake.StatusText(), "Not baked");
+    EXPECT_EQ(bake.StatusText(), "Reflections not baked");
     bake.Fail(Error{ErrorCode::OutOfMemory, "Fixture phase failure", ErrorSubsystem::Rendering});
-    EXPECT_EQ(bake.StatusText(), "Not baked");
+    EXPECT_EQ(bake.StatusText(), "Reflections not baked");
     EXPECT_EQ(bake.ActivityText(), "Failed");
     InspectorUiState ui;
     const auto id = *scene.GetSceneId(badBox);
@@ -1646,6 +1729,31 @@ TEST_F(LightingClear, TypedValidityAndInvalidReasonsDriveAggregationAndInspector
     EXPECT_EQ(FormatLightingProbeState({LightingProbeValidity::OutOfDate}), "Out of date");
     EXPECT_EQ(FormatLightingProbeState({LightingProbeValidity::Baked}), "Baked");
     EXPECT_EQ(FormatLightingProbeState({LightingProbeValidity::Preview}), "Preview");
+}
+
+TEST_F(LightingClear, RebindingBakedOutputOnlyInvalidatesAChangedArtifact) {
+    constexpr core::AssetId asset{0x6720, 1};
+    constexpr core::ArtifactId published{0x6720, 2}, replacement{0x6720, 3};
+    constexpr auto* path = "/lighting/probe.ductbake";
+    const auto type = resource::Traits<resource::ReflectionProbeResource>::GetTypeHash();
+    const auto probe = AddProbe(asset);
+    const auto id = *scene.GetSceneId(probe);
+    ASSERT_TRUE(resources.assets.RegisterAsset(asset, path, type, published).IsOk());
+    auto& bake = *domain.Lighting();
+    domain.AdvanceLighting();
+    ASSERT_EQ(bake.ProbeState(id).validity, LightingProbeValidity::Baked);
+    bake.NotifyAssetsChanged(std::array{asset});
+    domain.AdvanceLighting();
+    EXPECT_EQ(bake.ProbeState(id).validity, LightingProbeValidity::Baked);
+    EXPECT_TRUE(bake.StatusText().empty());
+
+    ASSERT_TRUE(resources.assets.Unregister(asset).IsOk());
+    ASSERT_TRUE(resources.assets.RegisterAsset(asset, path, type, replacement).IsOk());
+    bake.NotifyAssetsChanged(std::array{asset});
+    domain.AdvanceLighting();
+    EXPECT_EQ(bake.ProbeState(id).validity, LightingProbeValidity::OutOfDate);
+    EXPECT_EQ(bake.StatusText(), "Reflections out of date");
+    EXPECT_FALSE(bake.HasWork());
 }
 
 TEST_F(LightingClear, ClearsAllReferencesInOneUndoStepAndRestoresOriginalRenderResources) {
@@ -1720,7 +1828,7 @@ TEST_F(LightingClear, ClearsAllReferencesInOneUndoStepAndRestoresOriginalRenderR
             EXPECT_EQ(file.peek(), std::char_traits<char>::eof());
         }
         EXPECT_EQ(bake.ProbeText(*scene.GetSceneId(unbaked)), "Not baked");
-        EXPECT_EQ(bake.StatusText(), "Not baked");
+        EXPECT_EQ(bake.StatusText(), "Reflections not baked");
         EXPECT_EQ(stack.SourceEditSequence(), sequence);
         EXPECT_FALSE(bake.HasWork());
         EXPECT_EQ(bake.Capture(), nullptr);
@@ -2125,7 +2233,7 @@ TEST_F(LightingClear, IrradianceInspectorCountsInvalidProbeDataAndClearRestoresN
     volume.spacing = 3;
     domain.AdvanceLighting();
     EXPECT_EQ(bake.VolumeText(id), "Out of date");
-    EXPECT_EQ(bake.StatusText(), "Out of date");
+    EXPECT_EQ(bake.StatusText(), "GI out of date");
     ASSERT_TRUE(Execute("duct.command.scene.lighting.clear").IsOk());
     domain.AdvanceLighting();
     EXPECT_EQ(bake.VolumeText(id), "Not baked");
@@ -2145,7 +2253,7 @@ TEST_F(LightingClear, IrradianceVolumesAdmitTogetherAndClearBothKindsInOneUndo) 
     ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(volumeEntity).IsOk());
     domain.AdvanceLighting();
     EXPECT_EQ(domain.BakeAvailability().reason, "Save the scene first");
-    EXPECT_EQ(domain.Lighting()->StatusText(), "Not baked");
+    EXPECT_EQ(domain.Lighting()->StatusText(), "GI not baked");
     const auto second = scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.SetName(second, "Side volume").IsOk());
     ASSERT_TRUE(world.AddComponent<scene::IrradianceVolume>(second).IsOk());

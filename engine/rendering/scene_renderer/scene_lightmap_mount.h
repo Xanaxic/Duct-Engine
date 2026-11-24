@@ -4,6 +4,7 @@
 #include "engine/core/identity/artifact_id.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -12,6 +13,7 @@
 namespace duct::resource {
 class AssetRegistry;
 class LightmapResource;
+class MaterialResource;
 class Registry;
 } // namespace duct::resource
 namespace duct::scene {
@@ -30,20 +32,32 @@ using MountedSceneLightmap = std::shared_ptr<const scene::LightmapSet>;
     std::optional<RenderSceneEnvironmentFallback> environmentFallback = std::nullopt)
     -> std::string;
 
-// Requires resident scene material inputs. A failed mount detaches the previous snapshot.
-[[nodiscard]] auto
-MountSceneLightmap(const resource::LightmapResource& lightmap, core::ArtifactId lightmapArtifactId,
-                   const resource::AssetRegistry& assets, resource::Registry& resources,
-                   scene::World& world,
-                   std::optional<RenderSceneEnvironmentFallback> environmentFallback = std::nullopt)
-    -> Result<MountedSceneLightmap>;
+// Read actual material inputs regardless of cache residency. The visitor borrows the resource
+// only for the call. Never use this owner-thread IO path during render extraction.
+[[nodiscard]] auto VisitLightingMaterial(
+    core::AssetId id, const resource::AssetRegistry& assets, resource::Registry& resources,
+    const std::function<void(const resource::MaterialResource&)>& visit) -> Result<void>;
 
-// Use the current revision already computed from this world's resident inputs on the owner thread.
-[[nodiscard]] auto MountSceneLightmapAtRevision(const resource::LightmapResource& lightmap,
-                                                core::ArtifactId lightmapArtifactId,
-                                                const resource::AssetRegistry& assets,
-                                                resource::Registry& resources, scene::World& world,
-                                                std::string_view currentRevision)
+enum class LightmapMountPolicy { Exact, AllowStaleLighting };
+
+// The mounted atlas has already been validated. Recheck only the current receiver set.
+[[nodiscard]] auto SceneLightmapReceiversMatch(const scene::LightmapSet& set,
+                                               const resource::AssetRegistry& assets,
+                                               resource::Registry& resources,
+                                               const scene::World& world) -> Result<bool>;
+
+// A failed mount detaches the previous snapshot. Both policies require exact receiver geometry.
+[[nodiscard]] auto MountSceneLightmap(
+    const resource::LightmapResource& lightmap, core::ArtifactId lightmapArtifactId,
+    const resource::AssetRegistry& assets, resource::Registry& resources, scene::World& world,
+    std::optional<RenderSceneEnvironmentFallback> environmentFallback = std::nullopt,
+    LightmapMountPolicy policy = LightmapMountPolicy::Exact) -> Result<MountedSceneLightmap>;
+
+// Use the revision already computed for this world on the registry owner thread.
+[[nodiscard]] auto MountSceneLightmapAtRevision(
+    const resource::LightmapResource& lightmap, core::ArtifactId lightmapArtifactId,
+    const resource::AssetRegistry& assets, resource::Registry& resources, scene::World& world,
+    std::string_view currentRevision, LightmapMountPolicy policy = LightmapMountPolicy::Exact)
     -> Result<MountedSceneLightmap>;
 
 } // namespace duct::scene_renderer

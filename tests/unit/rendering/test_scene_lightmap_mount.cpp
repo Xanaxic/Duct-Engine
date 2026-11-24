@@ -202,4 +202,36 @@ TEST_F(SceneLightmapMount, RejectsEditedInputsAndRemountsWhenRestored) {
     EXPECT_TRUE(resources.Unload(material.Unwrap()).IsOk());
 }
 
+TEST_F(SceneLightmapMount, EditorPolicyKeepsStaleLightingButRequiresExactReceivers) {
+    using scene_renderer::LightmapMountPolicy;
+    const auto light = world.CreateEntity().Unwrap();
+    ecsWorld.AddComponent<scene::PointLight>(light).Unwrap().get().intensity = 3.0F;
+    const auto mount = [&] {
+        return scene_renderer::MountSceneLightmap(resource::LightmapResource(desc), atlasArtifact,
+                                                  assets, resources, world, std::nullopt,
+                                                  LightmapMountPolicy::AllowStaleLighting);
+    };
+    ASSERT_NE(Revision(), desc.inputRevision);
+    const auto stale = mount();
+    ASSERT_TRUE(stale.IsOk()) << FormatError(stale.GetError());
+    EXPECT_EQ(world.GetLightmaps(), stale.Unwrap().get());
+    EXPECT_EQ(world.GetLightmaps()->inputRevision, desc.inputRevision);
+
+    const auto entity = *world.FindBySceneId(desc.surfaces.back().entity);
+    auto& receiver = *ecsWorld.TryGetComponent<scene::MeshRenderer>(entity);
+    receiver.mobility = scene::MeshMobility::Movable;
+    const auto missing = mount();
+    ASSERT_TRUE(missing.IsErr());
+    EXPECT_EQ(missing.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetLightmaps(), nullptr);
+    receiver.mobility = scene::MeshMobility::Static;
+    ASSERT_TRUE(mount().IsOk());
+    ASSERT_TRUE(assets.Unregister(meshId).IsOk());
+    ASSERT_TRUE(assets.RegisterAsset(meshId, "/test/mesh.ductmesh", meshType, {20, 1}).IsOk());
+    const auto replaced = mount();
+    ASSERT_TRUE(replaced.IsErr());
+    EXPECT_EQ(replaced.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_EQ(world.GetLightmaps(), nullptr);
+}
+
 } // namespace

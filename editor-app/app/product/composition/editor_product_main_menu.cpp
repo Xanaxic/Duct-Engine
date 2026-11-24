@@ -124,8 +124,6 @@ auto BuildProductMenuCommands(const CommandMenuDescription& menu, const ProductM
                 item.checked = model.irradianceVolumes;
             if (item.id == "duct.command.scene.lighting.auto")
                 item.checked = model.autoPreview;
-            if (item.id == "duct.command.scene.lighting.bake" && model.lightmapsNeedRebake)
-                item.label = "Bake (lightmaps out of date)";
         }
     }
     tree.childLevels.emplace_back();

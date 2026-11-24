@@ -2276,7 +2276,7 @@ TEST_P(SpotAngleRepairTest, DiskValuesStayInvalidUntilBothFieldsAreRepairedAndUn
         EXPECT_EQ(spot->rows.size(), valid ? 8U : 9U);
         const auto* baked = std::get_if<inspector::BoolRowModel>(&spot->rows[6]);
         ASSERT_NE(baked, nullptr);
-        EXPECT_EQ(baked->label, "Baked");
+        EXPECT_EQ(baked->label, "Bake Direct Light");
         EXPECT_FALSE(baked->checked);
         if (!valid) {
             const auto* warning = std::get_if<inspector::TextRowModel>(&spot->rows.back());

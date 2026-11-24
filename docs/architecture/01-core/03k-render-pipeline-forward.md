@@ -271,10 +271,11 @@ lightmap scene. The published lightmap set owns the atlas and its receiver mesh 
 An active Play world keeps its cloned set alive when the author world replaces or detaches it;
 the resources are released when the last owner drops that set. A mesh artifact replacement
 invalidates the author bake. GPU progress counts retired nonempty tile/sample batches and the
-five postprocessing steps per receiver. Opening a scene mounts its published atlas without GPU
-baking when the recipe revision and receiver mesh artifacts match. A stale or unavailable atlas
-leaves the scene unbound. The standalone runtime mounts the same format from its configured
-dev manifest without running the baker.
+five postprocessing steps per receiver. The editor keeps or reopens a stale lighting atlas as a
+preview only while the static opaque receiver set and every receiver mesh artifact still match.
+The status bar names the stale layer; incremental Bake replaces it. An incompatible receiver
+set detaches the atlas. Reflection capture and standalone runtime still require the exact current
+input revision; neither consumes stale preview lighting.
 The independent recipe is `.ductbake`; its Asset Browser type is **Baked Reflection**, grouped
 under its source Scene and labeled with the probe name. The component remains **Reflection Probe**.
 Display grouping does not change resource identity or DRFL storage. `.ductenv` remains the global

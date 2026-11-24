@@ -10142,7 +10142,7 @@ TEST_F(ForwardReflectionBake, UnsupportedIrradianceResultIsNotBakedWithoutBreaki
     EXPECT_TRUE(volume.irradiance.GetCachedHandle().IsNull());
     EXPECT_EQ(volume.irradiance.assetId, id);
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    EXPECT_EQ(bake->StatusText(), "Not baked");
+    EXPECT_EQ(bake->StatusText(), "GI not baked");
     const auto image = Draw();
     ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
     EXPECT_EQ(volume.irradiance.assetId, id);
@@ -11072,7 +11072,8 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     };
     const auto expectEdited = [&](const char* phase) {
         ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-        EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+        ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+        EXPECT_EQ(scene.scene.GetLightmaps()->artifactId, outputArtifact);
         EXPECT_TRUE(bake->LightmapsNeedRebake());
         ASSERT_NO_FATAL_FAILURE(saveCurrent());
         ASSERT_NO_FATAL_FAILURE(standalone(false, phase));
@@ -11102,8 +11103,10 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     ASSERT_NO_FATAL_FAILURE(expectEdited("runtime-light-edited"));
     ASSERT_NO_FATAL_FAILURE(reopen());
     EXPECT_EQ(scene.scene.GetBakedLightmapAssetId(), id);
-    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_EQ(scene.scene.GetLightmaps()->artifactId, outputArtifact);
     EXPECT_TRUE(bake->LightmapsNeedRebake());
+    ASSERT_NO_FATAL_FAILURE(assertBaked(Draw(), "reopen-stale-preview"));
 
     ASSERT_TRUE(io::WriteBinaryFileAtomic(scenePath, saved.Unwrap()).IsOk());
     ASSERT_NO_FATAL_FAILURE(reopen());
@@ -11747,12 +11750,21 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     auto& world = scene.world;
+    std::uint64_t catalogRevision = 0;
     const auto run = [&](bool expectGi, bool expectReflection, bool expectLightmap) {
         bool gi = false, reflection = false, lightmap = false;
         // This exercises stage reuse, including the extra full bake after changing probe spacing.
         const auto end = std::chrono::steady_clock::now() + std::chrono::minutes(2);
         while (bake->HasWork() && std::chrono::steady_clock::now() < end) {
             ASSERT_TRUE(projectAssets.Poll().IsOk());
+            if (const auto snapshot = projectAssets.Snapshot();
+                snapshot && snapshot->revision != catalogRevision) {
+                catalogRevision = snapshot->revision;
+                if (!snapshot->reboundAssets.empty()) {
+                    documentResources.AcquireSceneResources(scene.scene);
+                    bake->NotifyAssetsChanged(snapshot->reboundAssets);
+                }
+            }
             ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
             const auto stage = bake->Status().stage;
             if (bake->Capture()) {
@@ -11787,6 +11799,11 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
     const auto reflection =
         world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.assetId;
     const auto* atlas = scene.scene.GetLightmaps();
+    bake->NotifyAssetsChanged(
+        std::array{irradiance, reflection, scene.scene.GetBakedLightmapAssetId()});
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_TRUE(bake->StatusText().empty());
+    EXPECT_EQ(bake->TakeFeedback(), "Lighting baked");
     bake->Bake();
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_FALSE(bake->HasWork());
@@ -11796,9 +11813,18 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
 
     light.intensity = 3;
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    EXPECT_EQ(bake->StatusText(), "Lightmaps out of date. Bake again.");
+    EXPECT_EQ(bake->StatusText(), "Lightmaps, Reflections out of date");
+    EXPECT_EQ(scene.scene.GetLightmaps(), atlas);
+    bake->BakeLightmapsOnly();
+    ASSERT_NO_FATAL_FAILURE(run(false, false, true));
+    bake->NotifyAssetsChanged(std::array{scene.scene.GetBakedLightmapAssetId()});
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(bake->StatusText(), "Reflections out of date");
+    EXPECT_EQ(bake->TakeFeedback(), "Lightmaps baked");
     bake->Bake();
-    ASSERT_NO_FATAL_FAILURE(run(false, true, true));
+    ASSERT_NO_FATAL_FAILURE(run(false, true, false));
+    EXPECT_TRUE(bake->StatusText().empty());
     EXPECT_EQ(world.TryGetComponent<scene::IrradianceVolume>(volume)->irradiance.assetId,
               irradiance);
 
@@ -11809,6 +11835,8 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
               editor::LightingProbeValidity::OutOfDate);
     bake->BakeLightmapsOnly();
     ASSERT_NO_FATAL_FAILURE(run(false, false, true));
+    EXPECT_EQ(bake->StatusText(), "GI, Reflections out of date");
+    EXPECT_EQ(bake->TakeFeedback(), "Lightmaps baked");
     EXPECT_EQ(bounds.irradiance.assetId, irradiance);
     EXPECT_EQ(world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.assetId, reflection);
     const auto oldTargets = projectAssets.ReadLightingBakeTargets(
@@ -11957,7 +11985,7 @@ TEST_F(ForwardRayLightmaps, AdjacentUvChartsDoNotMixRedAndGreen) {
     EXPECT_EQ(r.r, 0);
 }
 
-TEST_F(ForwardRayLightmaps, LampEditUnbindsImmediatelyAndCancelDrainsSubmittedWork) {
+TEST_F(ForwardRayLightmaps, LampEditKeepsStaleAtlasAndCancelDrainsSubmittedWork) {
     using namespace duct;
     ASSERT_TRUE(Sky(0).IsOk());
     ASSERT_TRUE(AddMesh(1, Quad(.2F), white, {-.35F, 0, 0}).IsOk());
@@ -11981,17 +12009,23 @@ TEST_F(ForwardRayLightmaps, LampEditUnbindsImmediatelyAndCancelDrainsSubmittedWo
     EXPECT_GT(dynamicColor.r, 15);
     EXPECT_NEAR(staticColor.r, dynamicColor.r, 8);
 
+    const auto* retained = scene.scene.GetLightmaps();
+    ASSERT_NE(retained, nullptr);
     light.baked = false;
     ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
-    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_EQ(scene.scene.GetLightmaps(), retained);
+    EXPECT_TRUE(bake->LightmapsNeedRebake());
     const auto realtime = Draw();
     ASSERT_TRUE(realtime.IsOk()) << FormatError(realtime.GetError());
-    EXPECT_NEAR(ReadPixel(realtime.Unwrap(), 42, 64).r, ReadPixel(realtime.Unwrap(), 86, 64).r, 4);
+    EXPECT_EQ(ReadPixel(realtime.Unwrap(), 86, 64).r, dynamicColor.r);
+    EXPECT_GT(ReadPixel(realtime.Unwrap(), 42, 64).r, 15);
     const auto fresh = Bake();
     ASSERT_TRUE(fresh.IsOk()) << FormatError(fresh.GetError());
+    retained = scene.scene.GetLightmaps();
+    ASSERT_NE(retained, nullptr);
     light.intensity *= 2;
     ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
-    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_EQ(scene.scene.GetLightmaps(), retained);
     ASSERT_TRUE(Draw().IsOk());
     auto& gpu = *setup.context.gpuRuntime;
     gpu.CollectRetired();
@@ -12010,7 +12044,7 @@ TEST_F(ForwardRayLightmaps, LampEditUnbindsImmediatelyAndCancelDrainsSubmittedWo
     bake->Cancel();
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Cancelled);
-    EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_EQ(scene.scene.GetLightmaps(), retained);
     EXPECT_FALSE(bake->HasWork());
     ASSERT_TRUE(bake->Shutdown().IsOk());
     gpu.CollectRetired();
@@ -12842,7 +12876,7 @@ TEST_F(ForwardReflectionBake, ReflectionEditsReuseGiAndGeometryEditsRestartCaptu
                     .IsOk());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_FALSE(bake->HasWork());
-    EXPECT_EQ(bake->StatusText(), "Out of date");
+    EXPECT_EQ(bake->StatusText(), "Reflections out of date");
     ASSERT_TRUE(bake->IrradianceForFrame());
     EXPECT_EQ(scene.resources
                   .Get(std::get<duct::resource::Handle<duct::resource::IrradianceVolumeResource>>(
@@ -12930,7 +12964,7 @@ TEST_F(ForwardReflectionBake, StageFreshnessSurvivesReopenWithoutChangingSceneOr
                              document->CommandContext())
                     .IsOk());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    EXPECT_EQ(bake->StatusText(), "Out of date");
+    EXPECT_EQ(bake->StatusText(), "Reflections out of date");
     Request();
     EXPECT_EQ(bake->Status().stage, duct::editor::LightingBakeStage::Reflections);
     const auto views = bake->Capture()->NextViews();
@@ -13162,14 +13196,14 @@ TEST_F(ForwardReflectionBake, StatusUsesExactInvalidFailureQueuedAndCancelledTex
                    .WithContext("Publishing fixture"));
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(bake->ProbeText(firstId), "Not baked · Failed");
-    EXPECT_EQ(bake->StatusText(), "Not baked");
+    EXPECT_EQ(bake->StatusText(), "Reflections not baked");
     EXPECT_EQ(bake->ActivityText(), "Failed");
     EXPECT_EQ(bake->TakeFeedback(), "Lighting bake failed: Fixture allocation failure");
     const auto logs = duct::log::SnapshotRecentEntries();
     EXPECT_TRUE(std::ranges::any_of(logs.entries, [](const auto& entry) {
         return entry.entry.level == duct::log::Level::Warn &&
                entry.entry.message.find("Fixture allocation failure") != std::string::npos &&
-               entry.entry.message.find("Publishing fixture") != std::string::npos;
+               entry.entry.detail.find("Publishing fixture") != std::string::npos;
     }));
     // A derived reflection output is never a source asset, even after failure.
     bake->NotifyAssetsChanged(std::array{AssetId{0x3344, 99}});
@@ -13182,11 +13216,11 @@ TEST_F(ForwardReflectionBake, StatusUsesExactInvalidFailureQueuedAndCancelledTex
     ASSERT_EQ(bake->Status().phase, duct::editor::LightingBakePhase::Queued);
     EXPECT_EQ(bake->Capture(), nullptr);
     EXPECT_EQ(bake->ProbeText(firstId), "Not baked · Queued");
-    EXPECT_EQ(bake->StatusText(), "Not baked");
+    EXPECT_EQ(bake->StatusText(), "Reflections not baked");
     EXPECT_EQ(bake->ActivityText(), "Queued");
     bake->Cancel();
     EXPECT_EQ(bake->ProbeText(firstId), "Not baked · Cancelled");
-    EXPECT_EQ(bake->StatusText(), "Not baked");
+    EXPECT_EQ(bake->StatusText(), "Reflections not baked");
     EXPECT_EQ(bake->ActivityText(), "Cancelled");
 }
 
@@ -13196,7 +13230,7 @@ TEST_F(ForwardReflectionBake, AutoPolicyWaitsForGestureAndManualIntentSurvivesEd
     EXPECT_FALSE(bake->AutoPreview());
     EXPECT_FALSE(bake->HasWork());
     EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Not baked");
-    EXPECT_EQ(bake->StatusText(), "Not baked");
+    EXPECT_EQ(bake->StatusText(), "Reflections not baked");
     const auto editSource = [&](const char*) {
         const auto before = *scene.world.TryGetComponent<duct::scene::Transform>(room);
         auto after = before;
@@ -13694,7 +13728,7 @@ TEST_F(ForwardReflectionBake, ManualBakePublishesAndAssociatesOneUndoWithoutReca
     EXPECT_EQ(commands.SourceEditSequence(), sourceSequence);
     EXPECT_EQ(bake->Capture(), nullptr);
     EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Not saved");
-    EXPECT_EQ(bake->StatusText(), "Not saved");
+    EXPECT_EQ(bake->StatusText(), "Reflections not saved");
     EXPECT_TRUE(
         duct::scene_renderer::ExtractReflectionProbes(scene.world, scene.assets, scene.resources)
             .Unwrap()
@@ -13738,7 +13772,7 @@ TEST_F(ForwardReflectionBake, ManualBakePublishesAndAssociatesOneUndoWithoutReca
     EXPECT_EQ(bake->TakeFeedback(), "Baked lighting cleared");
     for (auto entity : probeEntities)
         EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(entity)), "Not baked");
-    EXPECT_EQ(bake->StatusText(), "Not baked");
+    EXPECT_EQ(bake->StatusText(), "Reflections not baked");
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_FALSE(bake->HasWork());
     EXPECT_EQ(commands.SourceEditSequence(), sourceSequence);
@@ -13776,12 +13810,12 @@ TEST_F(ForwardReflectionBake, ManualBakePublishesAndAssociatesOneUndoWithoutReca
     EditSource();
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Out of date");
-    EXPECT_EQ(bake->StatusText(), "Out of date");
+    EXPECT_EQ(bake->StatusText(), "Reflections out of date");
     bake->Bake();
     bake->Bake();
     ASSERT_TRUE(bake->Observe(editorRequest, true, projectAssets).IsOk());
     EXPECT_EQ(bake->ProbeText(*scene.scene.GetSceneId(probeEntities[0])), "Out of date · Queued");
-    EXPECT_EQ(bake->StatusText(), "Out of date");
+    EXPECT_EQ(bake->StatusText(), "Reflections out of date");
     EXPECT_EQ(bake->ActivityText(), "Queued");
 }
 

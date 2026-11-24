@@ -7,6 +7,7 @@
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
 #include "engine/resource/mesh_artifact.h"
+#include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
@@ -99,15 +100,76 @@ auto InvalidMount(std::string message) -> Error {
     return Error{ErrorCode::InvalidData, std::move(message), ErrorSubsystem::Rendering};
 }
 
+auto MatchReceivers(const scene::LightmapSet& set, const resource::AssetRegistry& assets,
+                    resource::Registry& resources, const scene::World& world,
+                    std::vector<resource::Handle<resource::MeshResource>>& heldMeshes)
+    -> Result<bool> {
+    // Inspect the same manifest geometry as the baker, not an older ordinary path-cache mesh.
+    struct ReceiverMesh {
+        core::ArtifactId artifact;
+        resource::Handle<resource::MeshResource> handle;
+    };
+    std::unordered_map<core::AssetId, ReceiverMesh, core::AssetIdHash> meshes;
+    std::size_t covered = 0;
+    bool matches = true;
+    auto validation = Result<void>::Ok();
+    world.GetWorld().ForEachEntityWith<const scene::MeshRenderer>([&](auto entity,
+                                                                      const auto& renderer) {
+        if (validation.IsErr() || !matches || !renderer.visible ||
+            renderer.mobility != scene::MeshMobility::Static || renderer.meshRef.IsNull())
+            return;
+        validation = [&]() -> Result<void> {
+            const auto meshId = renderer.meshRef.assetId;
+            auto entry = meshes.find(meshId);
+            if (entry == meshes.end()) {
+                DUCT_TRY_ASSIGN(const auto meshArtifact, assets.GetRegisteredArtifact(meshId));
+                DUCT_TRY_ASSIGN(const auto handle,
+                                resource::LoadMeshArtifact(meshId, assets, resources));
+                heldMeshes.push_back(handle);
+                entry = meshes.emplace(meshId, ReceiverMesh{meshArtifact, handle}).first;
+            }
+            DUCT_TRY_ASSIGN(const auto mesh, resources.Get(entry->second.handle));
+            for (const auto& part : mesh.get().GetSubMeshes()) {
+                if (part.indexCount == 0)
+                    continue;
+                if (part.materialSlot < renderer.materials.size()) {
+                    const auto& ref = renderer.materials[part.materialSlot];
+                    if (!ref.IsNull()) {
+                        bool opaque = false;
+                        DUCT_TRY(VisitLightingMaterial(
+                            ref.assetId, assets, resources, [&](const auto& material) {
+                                opaque =
+                                    material.GetAlphaMode() == resource::MaterialAlphaMode::Opaque;
+                            }));
+                        if (!opaque)
+                            continue;
+                    }
+                }
+                const auto id = world.GetSceneId(entity);
+                const auto surface = id ? set.surfaces.find(*id) : set.surfaces.end();
+                if (surface == set.surfaces.end() || surface->second.mesh != meshId ||
+                    surface->second.artifact != entry->second.artifact)
+                    matches = false;
+                ++covered;
+                break;
+            }
+            return Result<void>::Ok();
+        }();
+    });
+    DUCT_TRY(std::move(validation));
+    return Result<bool>::Ok(matches && covered == set.surfaces.size());
+}
+
 auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId artifact,
                const resource::AssetRegistry& assets, resource::Registry& resources,
-               scene::World& world, std::string_view revision) -> Result<MountedSceneLightmap> {
+               scene::World& world, std::string_view revision, LightmapMountPolicy policy)
+    -> Result<MountedSceneLightmap> {
     using R = Result<MountedSceneLightmap>;
     if (artifact.IsNull())
         return R::Err(InvalidMount("Lightmap atlas requires an ArtifactId"));
     const auto& desc = lightmap.GetDesc();
     DUCT_TRY(resource::ValidateLightmap(desc));
-    if (desc.inputRevision != revision)
+    if (policy == LightmapMountPolicy::Exact && desc.inputRevision != revision)
         return R::Err(InvalidMount("Surface lightmap is out of date (inputRevision mismatch)"));
 
     auto owner = std::make_shared<MountedResources>(resources);
@@ -118,60 +180,10 @@ auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId arti
         set.surfaces.emplace(surface.entity, scene::LightmapSurface{surface.mesh, surface.artifact,
                                                                     surface.uvScaleBias});
 
-    // Inspect the same manifest geometry as the baker, not an older ordinary path-cache mesh.
-    struct ReceiverMesh {
-        core::ArtifactId artifact;
-        resource::Handle<resource::MeshResource> handle;
-    };
-    std::unordered_map<core::AssetId, ReceiverMesh, core::AssetIdHash> meshes;
-    std::size_t covered = 0;
-    auto validation = Result<void>::Ok();
-    world.GetWorld().ForEachEntityWith<const scene::MeshRenderer>([&](auto entity,
-                                                                      const auto& renderer) {
-        if (validation.IsErr() || !renderer.visible ||
-            renderer.mobility != scene::MeshMobility::Static || renderer.meshRef.IsNull())
-            return;
-        validation = [&]() -> Result<void> {
-            const auto meshId = renderer.meshRef.assetId;
-            auto entry = meshes.find(meshId);
-            if (entry == meshes.end()) {
-                DUCT_TRY_ASSIGN(const auto meshArtifact, assets.GetRegisteredArtifact(meshId));
-                DUCT_TRY_ASSIGN(const auto handle,
-                                resource::LoadMeshArtifact(meshId, assets, resources));
-                owner->meshes.push_back(handle);
-                entry = meshes.emplace(meshId, ReceiverMesh{meshArtifact, handle}).first;
-            }
-            DUCT_TRY_ASSIGN(const auto mesh, resources.Get(entry->second.handle));
-            for (const auto& part : mesh.get().GetSubMeshes()) {
-                if (part.indexCount == 0)
-                    continue;
-                if (part.materialSlot < renderer.materials.size()) {
-                    const auto& ref = renderer.materials[part.materialSlot];
-                    if (!ref.IsNull()) {
-                        DUCT_TRY_ASSIGN(const auto handle,
-                                        FindLoadedResourceRef(
-                                            resource::Ref<resource::MaterialResource>{ref.assetId},
-                                            assets, resources));
-                        DUCT_TRY_ASSIGN(const auto material, resources.Get(handle));
-                        if (material.get().GetAlphaMode() != resource::MaterialAlphaMode::Opaque)
-                            continue;
-                    }
-                }
-                const auto id = world.GetSceneId(entity);
-                const auto surface = id ? set.surfaces.find(*id) : set.surfaces.end();
-                if (surface == set.surfaces.end() || surface->second.mesh != meshId ||
-                    surface->second.artifact != entry->second.artifact)
-                    return Result<void>::Err(
-                        InvalidMount("Lightmap surface does not match a current receiver"));
-                ++covered;
-                break;
-            }
-            return Result<void>::Ok();
-        }();
-    });
-    DUCT_TRY(std::move(validation));
-    if (covered != set.surfaces.size())
-        return R::Err(InvalidMount("Lightmap contains surfaces without current receivers"));
+    DUCT_TRY_ASSIGN(const bool compatible,
+                    MatchReceivers(set, assets, resources, world, owner->meshes));
+    if (!compatible)
+        return R::Err(InvalidMount("Lightmap surfaces do not match the current receivers"));
 
     const auto key = "/@lightmap-atlas/" + core::FormatGuid(artifact);
     auto existing = resources.FindLoaded<resource::TextureResource>(key);
@@ -189,6 +201,44 @@ auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId arti
     return R::Ok(MountedSceneLightmap(std::move(owner), &set));
 }
 } // namespace
+
+auto VisitLightingMaterial(core::AssetId id, const resource::AssetRegistry& assets,
+                           resource::Registry& resources,
+                           const std::function<void(const resource::MaterialResource&)>& visit)
+    -> Result<void> {
+    auto loaded =
+        FindLoadedResourceRef(resource::Ref<resource::MaterialResource>{id}, assets, resources);
+    const auto read = [&](resource::Handle<resource::MaterialResource> handle) -> Result<void> {
+        DUCT_TRY_ASSIGN(const auto material, resources.Get(handle));
+        visit(material.get());
+        return Result<void>::Ok();
+    };
+    if (loaded.IsOk())
+        return read(loaded.Unwrap());
+    if (!IsOptionalResourceMissing(loaded.GetError().Code()))
+        return Result<void>::Err(std::move(loaded).TakeError());
+    DUCT_TRY_ASSIGN(
+        const auto lease,
+        resource::LoadResourceNow<resource::MaterialResource>(
+            resources, assets, resource::LoadRequest::For<resource::MaterialResource>(id)));
+    auto result = read(lease);
+    auto released = resources.Unload(lease);
+    if (released.IsErr()) {
+        if (result.IsErr())
+            return Result<void>::Err(
+                std::move(result).TakeError().WithRelated(std::move(released).TakeError()));
+        return released;
+    }
+    return result;
+}
+
+auto SceneLightmapReceiversMatch(const scene::LightmapSet& set,
+                                 const resource::AssetRegistry& assets,
+                                 resource::Registry& resources, const scene::World& world)
+    -> Result<bool> {
+    MountedResources temporary(resources);
+    return MatchReceivers(set, assets, resources, world, temporary.meshes);
+}
 
 auto ComputeSceneLightmapInputRevision(
     scene::World& scene, const resource::AssetRegistry& assets, resource::Registry& resources,
@@ -210,25 +260,21 @@ auto ComputeSceneLightmapInputRevision(
                 lightmap.Number(mesh->materials.size());
                 for (const auto& ref : mesh->materials) {
                     lightmap.Artifact(ref.assetId, assets);
-                    const auto path = assets.GetPath(ref.assetId);
-                    if (path.IsErr())
-                        continue;
-                    const auto handle =
-                        resources.FindLoaded<resource::MaterialResource>(path.Unwrap());
-                    if (handle.IsErr())
-                        continue;
-                    const auto material = resources.Get(handle.Unwrap());
-                    if (material.IsErr())
-                        continue;
-                    const auto& m = material.Unwrap().get();
-                    const auto base = m.GetBaseColorFactor();
-                    lightmap.Vector({base.x, base.y, base.z});
-                    lightmap.Vector(m.GetEmissiveFactor());
-                    lightmap.Float(m.GetMetallicFactor());
-                    lightmap.Number(static_cast<std::uint32_t>(m.GetAlphaMode()));
-                    lightmap.Number(m.IsDoubleSided());
-                    for (const auto& texture : m.TextureRefs())
-                        lightmap.Artifact(texture.binding->texture.assetId, assets);
+                    // Material fields and referenced texture generations retain their existing
+                    // identity. A genuinely missing/unreadable asset contributes its identity only;
+                    // the baker itself reports the load failure when freezing required inputs.
+                    if (!ref.IsNull())
+                        (void)VisitLightingMaterial(
+                            ref.assetId, assets, resources, [&](const auto& m) {
+                                const auto base = m.GetBaseColorFactor();
+                                lightmap.Vector({base.x, base.y, base.z});
+                                lightmap.Vector(m.GetEmissiveFactor());
+                                lightmap.Float(m.GetMetallicFactor());
+                                lightmap.Number(static_cast<std::uint32_t>(m.GetAlphaMode()));
+                                lightmap.Number(m.IsDoubleSided());
+                                for (const auto& texture : m.TextureRefs())
+                                    lightmap.Artifact(texture.binding->texture.assetId, assets);
+                            });
                 }
             }
             if (const auto* light = world.TryGetComponent<scene::DirectionalLight>(entity)) {
@@ -296,22 +342,22 @@ auto ComputeSceneLightmapInputRevision(
 auto MountSceneLightmap(const resource::LightmapResource& lightmap,
                         core::ArtifactId lightmapArtifactId, const resource::AssetRegistry& assets,
                         resource::Registry& resources, scene::World& world,
-                        std::optional<RenderSceneEnvironmentFallback> environmentFallback)
-    -> Result<MountedSceneLightmap> {
+                        std::optional<RenderSceneEnvironmentFallback> environmentFallback,
+                        LightmapMountPolicy policy) -> Result<MountedSceneLightmap> {
     return MountSceneLightmapAtRevision(
         lightmap, lightmapArtifactId, assets, resources, world,
-        ComputeSceneLightmapInputRevision(world, assets, resources, environmentFallback));
+        ComputeSceneLightmapInputRevision(world, assets, resources, environmentFallback), policy);
 }
 
 auto MountSceneLightmapAtRevision(const resource::LightmapResource& lightmap,
                                   core::ArtifactId lightmapArtifactId,
                                   const resource::AssetRegistry& assets,
                                   resource::Registry& resources, scene::World& world,
-                                  std::string_view currentRevision)
+                                  std::string_view currentRevision, LightmapMountPolicy policy)
     -> Result<MountedSceneLightmap> {
     // Retain the old owner until the replacement holds its resources.
     auto mounted =
-        LoadMount(lightmap, lightmapArtifactId, assets, resources, world, currentRevision);
+        LoadMount(lightmap, lightmapArtifactId, assets, resources, world, currentRevision, policy);
     if (mounted.IsErr()) {
         DUCT_TRY(world.SetLightmaps(nullptr));
         return Result<MountedSceneLightmap>::Err(std::move(mounted).TakeError());

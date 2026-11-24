@@ -218,16 +218,18 @@
   一次事务发布全部有效探针，等 ProjectAssets 采用/AssetId 可解析、且手势结束后，以一步 `Bake Lighting` 关联。
   发布期间新开始的 Inspector 编辑会推迟关联，保持 `Saving`；手势结束重新核对输入，过期结果不关联。
   无新增关联不加撤销步；关联及其 Undo/Redo 不是烘焙输入。Undo 保留文件，最新预览显示 Not saved。
-  已登记项目场景先发布本次执行的探针阶段，再串行烘表面。Lightmap 先显示，再独立落盘并以
-  `Bake Lighting` 关联；保存场景才写入引用。重开时新鲜结果直接显示；旧图或网格换代时不挂载，
-  菜单显示 `Bake (lightmaps out of date)`。
+  已登记项目场景按 GI、Lightmap、Reflection 的依赖顺序运行所需阶段。Lightmap 先显示，
+  再独立落盘并以 `Bake Lighting` 关联；保存场景才写入引用。已过期的 Lightmap 在静态不透明
+  接收者集合与网格版本一致时继续作为预览；不一致时解除挂载。状态栏按 GI、Lightmaps、
+  Reflections 的顺序点名过期层，菜单始终显示 `Bake`。只发布表面结果时显示 `Lightmaps baked`，
+  不把仍需重烘的探针报告为完成。
   未登记场景若有可见 Static 接收者，Bake 可走内存路径；仅烘探针的正式 Bake 须有已登记的项目场景。
 - 菜单顺序见 [Scene → Lighting](main-menu.md#scene--lighting)，无快捷键或上栏 Bake 按钮。
   在途时仅 Cancel Bake 和 Auto Preview 可用；其他命令返回 `Cancel the bake first`，不会覆盖在途工作。
   预览无需保存，须有探针；Bake Lightmaps Only 须有可见 Static 非空网格。
   Play/Simulate 时不可发起烘焙；Cancel Bake 空闲时为 `No bake running`。
 - Clear Baked 以一次可撤销场景编辑 `Clear Baked Lighting` 清空当前场景的反射探针、辐照度体积和表面 Lightmap 引用，
-  同时撤掉内存预览，状态为 `Not baked`；不删除或重写任何 `.ductbake` 资产文件，不自动保存场景。
+  同时撤掉内存预览，状态栏列出未烘焙的层；不删除或重写任何 `.ductbake` 资产文件，不自动保存场景。
   Undo 恢复引用并重新使用原已发布结果，Redo 再次清空；清除及其 Undo/Redo 与 Bake 关联一样不算烘焙输入，
   Auto Preview 开启也不因此排队。Play/Simulate 中禁用原因为 `Stop Play first`，烘焙进行中为 `Cancel the bake first`，
   无已发布引用或内存完整结果时为 `No baked lighting in this scene`。仅有内存预览时直接清除，不增加空撤销步。

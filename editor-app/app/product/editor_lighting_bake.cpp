@@ -27,6 +27,7 @@
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/render_assets/environment/irradiance_probe_relocation.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
+#include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/scene/components/irradiance_volume.h"
@@ -39,6 +40,7 @@
 #include <cstring>
 #include <map>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -224,6 +226,8 @@ struct LightingBake::Impl {
     }
     bool failureReported = false, assetInputsChanged = false;
     bool lightmapAssetsChanged = false;
+    bool volumeAssetsChanged = false, reflectionAssetsChanged = false;
+    std::unordered_map<core::AssetId, core::ArtifactId, core::AssetIdHash> observedBakeArtifacts;
     std::optional<LightingBakeRequest> observed;
     std::uint64_t observedGeneration = 0;
     core::AssetId observedSourceScene{};
@@ -355,15 +359,21 @@ struct LightingBake::Impl {
         authoredIrradiance = input.authored;
         irradianceIdentity = std::move(input.irradianceIdentity);
     }
-    auto PublishedLightmapArtifact() const noexcept -> core::ArtifactId {
-        if (!PublishingLightmap())
-            return {};
+    auto PublishedArtifact(core::AssetId id) const noexcept -> core::ArtifactId {
         const auto* receipt = PublicationReceipt();
         if (!receipt)
             return {};
-        const auto found = std::ranges::find(receipt->artifacts, targets.front().assetId,
-                                             &resource::ManifestEntry::assetId);
+        const auto found =
+            std::ranges::find(receipt->artifacts, id, &resource::ManifestEntry::assetId);
         return found == receipt->artifacts.end() ? core::ArtifactId{} : found->artifactId;
+    }
+    auto PublishedLightmapArtifact() const noexcept -> core::ArtifactId {
+        return PublishingLightmap() ? PublishedArtifact(targets.front().assetId)
+                                    : core::ArtifactId{};
+    }
+    auto RegisteredArtifact(core::AssetId id) const -> core::ArtifactId {
+        const auto artifact = assets.GetRegisteredArtifact(id);
+        return artifact.IsOk() ? artifact.Unwrap() : core::ArtifactId{};
     }
     // Catalog rebinding may attach this operation's artifact before its receipt is processed.
     auto AdoptingLightmap(core::ArtifactId artifact) const noexcept -> bool {
@@ -453,6 +463,7 @@ struct LightingBake::Impl {
     }
     void AcceptPublication() {
         for (const auto& target : targets) {
+            observedBakeArtifacts[target.assetId] = PublishedArtifact(target.assetId);
             if (target.kind == resource::asset_kind_ids::kIrradianceVolume)
                 publishedVolumes.insert(target.entity);
             else if (target.kind == resource::asset_kind_ids::kReflectionProbe)
@@ -1894,6 +1905,9 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         impl_->AdoptIrradiance({});
         impl_->assetInputsChanged = false;
         impl_->lightmapAssetsChanged = false;
+        impl_->volumeAssetsChanged = false;
+        impl_->reflectionAssetsChanged = false;
+        impl_->observedBakeArtifacts.clear();
     }
     const auto inputKey = [&]() -> std::optional<Impl::ObservedInputsKey> {
         if (!authorEditSequence)
@@ -1913,34 +1927,61 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
     const auto key = inputKey();
     const bool refresh = opening || !key || key != impl_->observedInputsKey || gestureActive ||
                          impl_->observedGestureActive || impl_->assetInputsChanged ||
-                         impl_->lightmapAssetsChanged;
+                         impl_->lightmapAssetsChanged || impl_->volumeAssetsChanged ||
+                         impl_->reflectionAssetsChanged;
     if (refresh) {
+        const auto validateMount = [&]() -> Result<void> {
+            const auto* mounted = next.world->GetLightmaps();
+            if (!mounted)
+                return Result<void>::Ok();
+            auto compatible = scene_renderer::SceneLightmapReceiversMatch(
+                *mounted, impl_->assets, impl_->resources, *next.world);
+            if (compatible.IsOk() && compatible.Unwrap())
+                return Result<void>::Ok();
+            DUCT_TRY(next.world->SetLightmaps(nullptr));
+            if (compatible.IsErr())
+                return Result<void>::Err(std::move(compatible).TakeError());
+            return Result<void>::Ok();
+        };
         auto read = impl_->ReadInputs(next);
         if (read.IsErr()) {
-            // An unresolved source cannot prove the attached atlas still matches the live lights.
             impl_->upToDateFeedback = false;
             impl_->observedInputsKey.reset();
-            DUCT_TRY(next.world->SetLightmaps(nullptr));
-            return Result<void>::Err(std::move(read).TakeError());
+            auto error = std::move(read).TakeError();
+            auto valid = validateMount();
+            if (valid.IsErr())
+                error = std::move(error).WithRelated(std::move(valid).TakeError());
+            return Result<void>::Err(std::move(error));
         }
         const bool assetInputsChanged = std::exchange(impl_->assetInputsChanged, false);
         const bool lightmapAssetsChanged = std::exchange(impl_->lightmapAssetsChanged, false);
+        const bool volumeAssetsChanged = std::exchange(impl_->volumeAssetsChanged, false);
+        const bool reflectionAssetsChanged = std::exchange(impl_->reflectionAssetsChanged, false);
         auto resolvedInputs = std::move(read).Unwrap();
         const auto& inputs = resolvedInputs.physical;
         const bool lightmapsChanged =
             !opening && (lightmapAssetsChanged || inputs.lightmaps != impl_->inputs.lightmaps);
-        if (const auto* mounted = next.world->GetLightmaps();
-            mounted && mounted->inputRevision != inputs.lightmaps) {
-            DUCT_TRY(next.world->SetLightmaps(nullptr));
-        }
+        const auto* mounted = next.world->GetLightmaps();
+        const bool hadMounted = mounted != nullptr;
+        if (mounted &&
+            (lightmapsChanged || (opening && mounted->inputRevision != inputs.lightmaps)))
+            DUCT_TRY(validateMount());
         const bool lightmapLinkChanged =
             key && impl_->observedInputsKey &&
             key->bakedLightmap != impl_->observedInputsKey->bakedLightmap;
-        if ((lightmapsChanged || lightmapLinkChanged) && impl_->documentResources &&
-            !next.world->GetLightmaps()) {
-            // Undo can restore a still-referenced atlas. Include the restored mount in this frame's
-            // reflection freshness check, before capture, preview or publication can proceed.
-            impl_->documentResources->RefreshSceneLightmap(*next.world, inputs.lightmaps);
+        bool remounted = false;
+        if (impl_->documentResources) {
+            const auto id = next.world->GetBakedLightmapAssetId();
+            const auto* live = next.world->GetLightmaps();
+            const bool replacedArtifact = lightmapAssetsChanged && live &&
+                                          !live->artifactId.IsNull() &&
+                                          live->artifactId != impl_->RegisteredArtifact(id);
+            if (lightmapLinkChanged || replacedArtifact || (lightmapsChanged && !hadMounted)) {
+                impl_->documentResources->RefreshSceneLightmap(*next.world, inputs.lightmaps);
+                remounted = true;
+            }
+        }
+        if (remounted || (hadMounted && !next.world->GetLightmaps())) {
             resolvedInputs.physical.SelectReflectionInputs(
                 resolvedInputs.irradianceIdentity,
                 ReflectionLightmapInput::From(next.world->GetLightmaps(), inputs.lightmaps));
@@ -1964,10 +2005,16 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                                       !impl_->request &&
                                       !project.FindLightingBakeScene(sourceScene);
         impl_->hadLinkedReflections = linkedReflections;
-        const bool giChanged =
-            !opening && (assetInputsChanged || inputs.irradiance != impl_->inputs.irradiance);
+        impl_->observedBakeArtifacts.clear();
+        for (const auto id : associated)
+            impl_->observedBakeArtifacts[id] = impl_->RegisteredArtifact(id);
+        if (const auto id = next.world->GetBakedLightmapAssetId(); !id.IsNull())
+            impl_->observedBakeArtifacts[id] = impl_->RegisteredArtifact(id);
+        const bool giChanged = !opening && (assetInputsChanged || volumeAssetsChanged ||
+                                            inputs.irradiance != impl_->inputs.irradiance);
         const bool reflectionsChanged =
-            !opening && (giChanged || inputs.reflections != impl_->inputs.reflections);
+            !opening && (giChanged || reflectionAssetsChanged ||
+                         inputs.reflections != impl_->inputs.reflections);
         if (giChanged || reflectionsChanged || lightmapsChanged)
             impl_->upToDateFeedback = false;
         const bool running = impl_->Active();
@@ -2016,10 +2063,10 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                     });
             }
         }
-        if (assetInputsChanged) {
+        if (assetInputsChanged || volumeAssetsChanged)
             impl_->completedIrradiance.clear();
+        if (assetInputsChanged || volumeAssetsChanged || reflectionAssetsChanged)
             impl_->completedReflections.clear();
-        }
         if (giChanged) {
             impl_->completedPreview.reset();
             impl_->publishedVolumes.clear();
@@ -2177,11 +2224,14 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             impl_->AcceptPublication();
             if (surface) {
                 DUCT_TRY(impl_->ContinueAfterIrradiance());
-                if (impl_->bakeReflections)
+                if (impl_->publishProbes)
                     return Result<void>::Ok();
             }
             impl_->publishProbes = false;
-            impl_->feedback = "Lighting baked";
+            impl_->feedback = surface && (impl_->request->mode == LightingBakeMode::LightmapsOnly ||
+                                          !StatusText().empty())
+                                  ? "Lightmaps baked"
+                                  : "Lighting baked";
             return Result<void>::Ok();
         }
         if (gestureActive || project.IsScanning() ||
@@ -2333,9 +2383,25 @@ void LightingBake::NotifyAssetsChanged(std::span<const core::AssetId> changed) {
         (void)path;
         impl_->assetInputsChanged |= matches(id);
     }
+    const auto changedOutput = [&](core::AssetId id) {
+        if (!matches(id))
+            return false;
+        const auto registered = impl_->RegisteredArtifact(id);
+        if (!registered.IsNull() && registered == impl_->PublishedArtifact(id))
+            return false;
+        const auto observed = impl_->observedBakeArtifacts.find(id);
+        return observed != impl_->observedBakeArtifacts.end() && registered != observed->second;
+    };
+    const auto& scene = *impl_->observed->world;
+    impl_->lightmapAssetsChanged |= changedOutput(scene.GetBakedLightmapAssetId());
+    const auto& world = scene.GetWorld();
+    world.ForEachEntityWith<const scene::ReflectionProbe>([&](auto, const auto& probe) {
+        impl_->reflectionAssetsChanged |= changedOutput(probe.reflection.assetId);
+    });
+    world.ForEachEntityWith<const scene::IrradianceVolume>([&](auto, const auto& volume) {
+        impl_->volumeAssetsChanged |= changedOutput(volume.irradiance.assetId);
+    });
     // Also cover recovery from a failed freeze, which may not yet have a dependency list.
-    impl_->lightmapAssetsChanged |= matches(impl_->observed->world->GetBakedLightmapAssetId());
-    auto& world = impl_->observed->world->GetWorld();
     world.ForEachEntityWith<const scene::MeshRenderer>([&](auto, const auto& mesh) {
         if (!mesh.visible)
             return;
@@ -2606,28 +2672,61 @@ auto LightingBake::StatusText() const -> std::string {
     }
     if (!impl_->observed)
         return {};
-    if (LightmapsNeedRebake())
-        return "Lightmaps out of date. Bake again.";
-    std::size_t validCount = 0;
-    auto worst = LightingProbeValidity::Baked;
-    impl_->observed->world->GetWorld().ForEachEntityWith<const scene::ReflectionProbe>(
-        [&](auto entity, const auto&) {
-            const auto state = ProbeState(*impl_->observed->world->GetSceneId(entity));
-            if (state.invalid != scene::ReflectionProbeInvalidReason::None)
-                return;
-            ++validCount;
-            worst = std::min(worst, state.validity);
-        });
-    impl_->observed->world->GetWorld().ForEachEntityWith<const scene::IrradianceVolume>(
-        [&](auto entity, const auto&) {
-            ++validCount;
-            const auto id = *impl_->observed->world->GetSceneId(entity);
-            worst = std::min(worst, VolumeState(id).validity);
-        });
-    if (validCount == 0)
-        return {};
-    return worst == LightingProbeValidity::Baked ? std::string{}
-                                                 : FormatLightingProbeState({worst});
+    using Validity = LightingProbeValidity;
+    struct Layer {
+        std::string_view name;
+        Validity validity = Validity::Baked;
+    };
+    std::array layers{Layer{"GI"}, Layer{"Lightmaps"}, Layer{"Reflections"}};
+    const auto add = [](Layer& layer, Validity state) {
+        if (state == Validity::OutOfDate || layer.validity == Validity::OutOfDate)
+            layer.validity = Validity::OutOfDate;
+        else
+            layer.validity = std::min(layer.validity, state);
+    };
+    const auto& scene = *impl_->observed->world;
+    const auto& world = scene.GetWorld();
+    world.ForEachEntityWith<const scene::IrradianceVolume>([&](auto entity, const auto&) {
+        add(layers[0], VolumeState(*scene.GetSceneId(entity)).validity);
+    });
+    if (impl_->hasLightmapReceivers) {
+        if (LightmapsNeedRebake())
+            layers[1].validity = Validity::OutOfDate;
+        else if (!scene.GetLightmaps())
+            layers[1].validity = Validity::NotBaked;
+    }
+    world.ForEachEntityWith<const scene::ReflectionProbe>([&](auto entity, const auto&) {
+        const auto state = ProbeState(*scene.GetSceneId(entity));
+        if (state.invalid == scene::ReflectionProbeInvalidReason::None)
+            add(layers[2], state.validity);
+    });
+    const auto describe = [&](Validity validity, std::string_view suffix) {
+        std::string names;
+        for (const auto& layer : layers) {
+            if (layer.validity != validity)
+                continue;
+            if (!names.empty())
+                names += ", ";
+            names += layer.name;
+        }
+        if (!names.empty())
+            names += suffix;
+        return names;
+    };
+    if (auto stale = describe(Validity::OutOfDate, " out of date"); !stale.empty())
+        return stale;
+    std::string remaining;
+    for (const auto& [validity, suffix] : {std::pair{Validity::NotBaked, " not baked"},
+                                           {Validity::Preview, " preview"},
+                                           {Validity::NotSaved, " not saved"}}) {
+        auto text = describe(validity, suffix);
+        if (text.empty())
+            continue;
+        if (!remaining.empty())
+            remaining += " · ";
+        remaining += text;
+    }
+    return remaining;
 }
 
 auto LightingBake::TakeFeedback() -> std::string {
