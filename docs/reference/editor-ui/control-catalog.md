@@ -555,14 +555,14 @@ Left/Right 的 Prepared Proposal 必须按产品合同原子更新 coverage，�
 Preferences…（Ctrl+,）打开 General，Global Toolbar 的齿轮打开本进程最后访问页，首次打开 General。
 齿轮在模态打开时保持选中，不显示第二套缩放菜单。
 
-- `StructuredModal`：732 × 398 logical px（按可用面积夹紧、按 UI Scale 缩放一次），头脚各
+- `StructuredModal`：732 × 488 logical px（按可用面积夹紧、按 UI Scale 缩放一次），头脚各
   44 px、侧栏 156 px。模态外框 6 logical px 圆角；头脚与侧栏边界用单像素分隔线。
-  Header 使用 `SearchField(ModalHeader)`：输入聚焦后整圈 Accent，Utility 图标清空；点分类也清空。
+  标题栏可拖动，关闭 × 为红色，悬停为红底白字。Header 使用 `SearchField(ModalHeader)`：输入聚焦后整圈 Accent，Utility 图标清空；点分类也清空。
 - `Row(Navigation)`：PROJECT / EDITOR 下的分类使用圆角选中底，左侧 Accent 条上下各内缩 4 px。
   每页分类显示功能图标，选中图标用 Accent。仅 Settings 正文使用 `DrawFormGroupHeading` 的常规大小写标题；仅相邻组之间绘制单像素分隔线，滚动条预留 11 logical px。
 - `Select`、`NumberField`、`SegmentedControl`：跨页搜索只显示可见项，结果标注来源页。
-  AA、Exposure Mode 和 Mobility 共用等宽文字分段 recipe。仅 Settings 的下拉和分段采用 SurfaceInset，选项保持橙色描边。只读路径使用 TextOnReadout 黑字。
-- `Button(Dialog)`：左 Reset Page，右 Close，均 Secondary + Normal，采用中性浅浮雕；按下时反转明暗边，禁用时平面显示。复位槽紧邻值控件（有 Restart 时位于标签右侧），
+  AA、Exposure Mode 和 Mobility 共用等宽文字分段 recipe。Settings 与 Inspector 的下拉框、分段选择统一采用 SurfaceInset，选项保持橙色描边。只读路径使用 TextSecondary，与标签同色，不画底条。
+- `Button(Dialog)`：左 Reset Page，右 Close，均 Secondary + Normal，共用工作区页签的凸面 recipe。Reset Page 用浅灰底和深色图文，Close 用深灰底；禁用的 Reset Page 降低底色亮度、去掉浮雕。复位槽紧邻值控件（有 Restart 时位于标签右侧），
   只对偏离默认的可复位值出现 Utility 图标。不在表单中铺说明文字；Restart 标签和失败短状态
   的原因通过 `DrawStandardTooltip` 获得。
 
@@ -1160,8 +1160,8 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
 - 单值 float/int 和颜色色条的宽度等于向量单格宽度，左侧与 X 格对齐；Checkbox 从 X 格起点放置。
   文字输入、Select、资产引用组仍占满值列，不缩成单格。
 - `editor_widgets::SegmentedControl` 用于网格实体 Transform 段末的 `Mobility` 文字分段选择：`Static` 在左、`Movable` 在右，两档在同一行内常显，点击直切，
-  不打开浮层。两个等宽段共用 4 px 圆角 SurfaceControl 和 1 px Border，内段圆角 3 px；选中段为 SurfaceSelected、Accent 细描边和正文主色，
-  未选中段用次要文字，悬停与按压分别使用 SurfaceRaisedHover 和 SurfaceActive。只读仍显示当前档，不提交编辑。
+  不打开浮层。两个等宽段共用 4 px 圆角近黑 SurfaceInset 和 1 px Border，内段圆角 3 px；选中保留底色，用 Accent 细描边和正文主色，
+  未选中段用次要文字，悬停与按压分别使用 SurfaceChrome 和 SurfaceActive。只读仍显示当前档，不提交编辑。
   默认与属性值列对齐；窄到标题和选项不能同时显示时，优先保留两档。提示挂在各档，标签不重复提示：
   `Static` 参与 Lightmap 烘焙，但仍可在编辑器里移动；`Movable` 不使用表面 Lightmap。
   这行写回 Mesh Renderer 的原属性，一次切换只产生一条 Undo，不进入组件快调栏，不锁定 Transform。

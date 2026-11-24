@@ -408,7 +408,8 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
                              .height = Scaled(context, 23.0F)}),
          .label = row.value,
          .fontRole = ui_theme::FontRole::Body,
-         .disabled = true});
+         .disabled = true,
+         .inset = true});
     if (field.IsErr()) {
         return field;
     }
@@ -908,7 +909,8 @@ template <typename Row>
          .options = options,
          .selectedOption = options[selectedIndex].id,
          .fontRole = ui_theme::FontRole::Body,
-         .disabled = !context.desc.interactionEnabled || row.access != PropertyAccess::Editable});
+         .disabled = !context.desc.interactionEnabled || row.access != PropertyAccess::Editable,
+         .inset = true});
     if (selection.IsErr()) {
         return Result<void>::Err(std::move(selection).TakeError());
     }

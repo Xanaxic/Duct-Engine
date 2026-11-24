@@ -12,7 +12,7 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 | `Edit → Preferences…` / `Ctrl+,` | `Editor / General` |
 | Global Toolbar 齿轮 | 本次会话最后停留页；未访问过则 `General`。打开同一模态 |
 
-- **尺寸（100%）**：732 × 398 logical px，头和脚各 44 px，侧栏 156 px。窗口受可用面积约束，长表单在正文区滚动；不改变 Dock 拓扑。对话框盖在真实工作台布局上，背景不接受操作。
+- **尺寸（100%）**：732 × 488 logical px，头和脚各 44 px，侧栏 156 px。打开时居中，拖动标题栏可移动；窗口受可用面积约束，长表单在正文区滚动；不改变 Dock 拓扑。对话框盖在真实工作台布局上，背景不接受操作。
 - **导航**：`PROJECT` 与 `EDITOR` 是分区文字，不可折叠。每区一层：`Rendering / Project` 和 `General / Viewport`。正文以扁平小节分区，不用手风琴。
 - **搜索**：跨四页按标签、分区、页名、分组和选项值过滤，同一输入的词全部匹配。结果带来源（如 `Project / Rendering`），直接可编辑；仍执行依赖条件。清空恢复所在页；点侧栏切页即清空。
 - **修改**：选项、数字和复位均直接提交；数字横拖超过 3 logical px 调值，松开提交；单击进入精确输入，Enter 提交，Esc 还原。项目名去首尾空白后必须非空，Enter 保存。写盘失败保留上次成功值，页脚显示 `Save Failed`，悬停看根因。
@@ -45,7 +45,7 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 
 ## 3. 控件与 token
 
-主题唯一来源：[MakeEditorGraphiteSource](../../../engine/ui/ui_theme/ui_theme.cpp)。正式 Settings 标题使用 Ui；导航、标签、字段与页脚动作使用 Small（14 logical px）。正文按 35 px 行距排版，分组之间留 10 px，由一条横线分隔。Anti-Aliasing 分组内的开关标作 Method，搜索时保留完整字段名。下拉框、抗锯齿分段、数值和项目名统一使用与项目名相同的近黑底。分段用橙框标记当前选项，不使用亮灰色块。只读路径值用黑字和贴合文字宽度的中灰底条，不模拟可编辑框。HTML 内嵌仓库 Inter Regular（附 OFL），窄屏和缺字体时有系统回落。
+主题唯一来源：[MakeEditorGraphiteSource](../../../engine/ui/ui_theme/ui_theme.cpp)。正式 Settings 标题使用 Ui；导航、标签、字段与页脚动作使用 Small（14 logical px）。正文按 41 px 行距排版，分组之间留 16 px，由一条横线分隔。Anti-Aliasing 分组内的开关标作 Method，搜索时保留完整字段名。下拉框、抗锯齿分段、数值和项目名统一使用与项目名相同的近黑底。分段用橙框标记当前选项，不使用亮灰色块。只读路径使用与字段标签相同的次级灰字，不绘制底色或边框。HTML 内嵌仓库 Inter Regular（附 OFL），窄屏和缺字体时有系统回落。
 
 | 原型部位 | 生产 recipe / owner | Token 与状态 |
 |---|---|---|
@@ -53,9 +53,9 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 | Header 搜索 | `SearchField(ModalHeader)`+ 现有安静清空图标 | `SurfaceSearch`、`Border`、`TextSecondary`、四边 `Accent` 焦点框 |
 | 左导航 / 分组 | `Row(Navigation)` 负责圆角选择底及上下各内缩 4 px 的橙条；分类前置 16 px 功能图标，Settings 的小节用自然大小写标题和 1 px 水平线 | `SurfaceSelected` / `SurfaceRaisedHover`、`Accent`、`Divider` |
 | 下拉、数字、复选框 | `Select`、`NumberField`（内部 `dgui::NumberEdit`）、`DrawCheckbox` | `SurfaceInset` / `SurfaceControl`、`Border` / `BorderStrong`、`Accent` 焦点、`ToggleOnFill`；数字等宽，checkbox 18 px |
-| AA / Exposure 分段 | 复用 Inspector Mobility 现有两段式视觉和交互，及 `.seg` 的等宽结构；三处共用 `editor_widgets::SegmentedControl` | `SurfaceControl`、`SurfaceSelected`、`Accent` 描边；`SurfaceRaisedHover` / `SurfaceActive` |
+| AA / Exposure 分段 | 复用 Inspector Mobility 现有两段式视觉和交互，及 `.seg` 的等宽结构；三处共用 `editor_widgets::SegmentedControl` | `SurfaceInset` 黑底、`Accent` 选中描边；`SurfaceChrome` / `SurfaceActive` |
 | Environment 资产 / Inspector 标题 | 复用 Inspector 的资产引用行和面板头；原型默认浏览器 Select 只演示选中值 | 四个标题均使用标准 Inspector 段头；单值数值保持单格宽度 |
-| 页脚 / 关闭 / 单行复位 | `Button(Dialog)`：`Reset Page`、`Close` 为 Secondary + Normal；`Button(ModalClose)` 为 Utility；复位为安静 Utility 图标 | 两个页脚按钮采用中性浅浮雕，按压时反转明暗边并下移内容；禁用时去掉浮雕 |
+| 页脚 / 关闭 / 单行复位 | `Button(Dialog)`：`Reset Page`、`Close` 为 Secondary + Normal；`Button(ModalClose)` 为红色 ×，悬停红底白字；复位为安静 Utility 图标 | Reset Page 使用浅灰底、深色图文，Close 保持深灰底。两者共用 DrawRaisedSurface；禁用复位时降低底色亮度并去掉浮雕 |
 | 滚动、Tag、Tooltip | `Scrollbar` 固定 11 px Inspector gutter；Tag 复用既有语义；`DrawStandardTooltip` | `ScrollbarBackground` / `ScrollbarGrab` / `ScrollbarGrabHovered`；`TagWarning*`、`TagNeutral*`；`SurfacePopup` + `BorderStrong` |
 
 表单值列左对齐：数字、分段、下拉、项目名分别宽 112 / 168 / 180 / 210 logical px，不足时截短。Restart 紧跟下拉框，间距 8 px；复位图标距控件 6 px；需要 Restart 时排在标签之后。输入框外圆角 4 px，数值和单位之间留一空格。

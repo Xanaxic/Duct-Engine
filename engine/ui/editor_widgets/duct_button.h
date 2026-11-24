@@ -45,6 +45,12 @@ enum class ButtonIconTone : std::uint8_t {
     Accent,
 };
 
+enum class ButtonSurface : std::uint8_t {
+    Flat,
+    Raised,
+    RaisedLight,
+};
+
 struct ButtonDesc {
     dgui::Id id{};
     dgui::Rect rect{};
@@ -61,7 +67,7 @@ struct ButtonDesc {
     bool selected = false;
     bool disabled = false;
     bool persistentSurface = false;
-    bool raised = false;
+    ButtonSurface surface = ButtonSurface::Flat;
     ui_runtime::LayoutScale scale;
 };
 

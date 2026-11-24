@@ -39,6 +39,7 @@ constexpr float kWorkspaceEmptyRounding = 2.0F;
 constexpr float kModalCloseRounding = 4.0F;
 constexpr float kModalCloseIconInset = 8.0F;
 constexpr std::uint8_t kMutedIconAlpha = 96;
+constexpr std::uint8_t kDisabledLightFaceAlpha = 68;
 constexpr std::uint8_t kConsoleExecuteBorderAlpha = 84;
 
 struct ResolvedButtonStyle {
@@ -449,12 +450,13 @@ struct ChromeColors {
 
 [[nodiscard]] auto ModalCloseChrome(const ButtonDesc& desc, const dgui::InteractionResult& hit,
                                     const ResolvedButtonStyle& style) noexcept -> ChromeColors {
-    const dgui::Color foreground = hit.hovered ? style.text : style.textSecondary;
+    const bool hot = hit.hovered || hit.active;
+    const auto foreground = hot ? style.textOnAccent : style.error;
     return {
-        .fill = style.controlHover,
+        .fill = hit.active ? style.danger : style.dangerHover,
         .foreground = foreground,
         .icon = foreground,
-        .drawFill = hit.hovered,
+        .drawFill = hot,
         .rounding = kModalCloseRounding / desc.scale.Value(),
     };
 }
@@ -642,24 +644,27 @@ auto Button(const dgui::Context& context, dgui::Canvas& canvas, const ButtonDesc
         auto hit, canvas.HitTarget({.id = desc.id, .rect = desc.rect, .disabled = desc.disabled}));
     const auto interactionState =
         dgui::ResolveButtonInteractionState(hit, desc.disabled, desc.selected);
-    const ChromeColors chrome = ResolveChrome(desc, hit, style);
-    const bool raised = desc.raised && !desc.disabled;
+    ChromeColors chrome = ResolveChrome(desc, hit, style);
+    auto face = style.raised;
+    if (desc.surface == ButtonSurface::RaisedLight) {
+        DUCT_TRY_ASSIGN(face, context.ResolveColor(ui_theme::ColorRole::SurfaceRaisedLight));
+        DUCT_TRY_ASSIGN(const auto ink, context.ResolveColor(ui_theme::ColorRole::TextOnLight));
+        chrome.foreground = desc.disabled ? style.textSecondary : ink;
+        chrome.icon = chrome.foreground;
+        if (desc.disabled) {
+            chrome.fill = dgui::WithAlpha(face, kDisabledLightFaceAlpha);
+            chrome.drawBorder = false;
+            chrome.rounding = 1.5F;
+        }
+    }
+    const bool raised = desc.surface != ButtonSurface::Flat && !desc.disabled;
     if (raised) {
         const float px = desc.scale.Value();
         const auto state = hit.active    ? RaisedSurfaceState::Pressed
                            : hit.hovered ? RaisedSurfaceState::Hovered
                                          : RaisedSurfaceState::Rest;
-        const auto face = hit.active    ? style.raised
-                          : hit.hovered ? style.borderStrong
-                                        : style.border;
-        const dgui::Rect inner{{desc.rect.min.x + px, desc.rect.min.y + px},
-                               {desc.rect.max.x - px, desc.rect.max.y - px}};
-        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, style.chrome,
-                                      Scale(desc, chrome.rounding)));
-        DUCT_TRY(DrawRaisedSurface(canvas, {.rect = inner,
-                                            .baseColor = face,
-                                            .rounding = Scale(desc, chrome.rounding) - px,
-                                            .state = state}));
+        DUCT_TRY(DrawRaisedSurface(
+            canvas, {.rect = desc.rect, .baseColor = face, .rounding = 1.5F * px, .state = state}));
     } else {
         DUCT_TRY(DrawChrome(canvas, desc, chrome));
     }

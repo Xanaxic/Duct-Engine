@@ -4269,6 +4269,38 @@ TEST_F(EditorCommandMenusTest, ReservedCommandsAreExactlyTheUnregisteredEntries)
         check(std::span{menu, 1});
 }
 
+TEST_F(EditorCommandMenusTest, SettingsTitleDragMovesTheModalAndReopeningCentersIt) {
+    ClickProductTarget("editor.global_toolbar.settings");
+    RunProductFrame("editor.settings.shell");
+    const auto initial = dgui::test::OpenPopupRect();
+    ASSERT_TRUE(initial);
+    EXPECT_FLOAT_EQ(initial->Width(), 732);
+    EXPECT_FLOAT_EQ(initial->Height(), 488);
+    auto& io = ImGui::GetIO();
+    const float x = initial->min.x + 100, y = initial->min.y + 20;
+    io.AddMousePosEvent(x, y);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    RunProductFrame();
+    io.AddMousePosEvent(x + 70, y + 40);
+    RunProductFrame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    RunProductFrame();
+    RunProductFrame();
+    const auto moved = dgui::test::OpenPopupRect();
+    ASSERT_TRUE(moved);
+    EXPECT_NEAR(moved->min.x - initial->min.x, 70, 1);
+    EXPECT_NEAR(moved->min.y - initial->min.y, 40, 1);
+    ClickProductTarget("editor.settings.shell");
+    ASSERT_FALSE(surface->HasModal());
+    ClickProductTarget("editor.global_toolbar.settings");
+    RunProductFrame();
+    const auto reopened = dgui::test::OpenPopupRect();
+    ASSERT_TRUE(reopened);
+    EXPECT_FLOAT_EQ(reopened->min.x, initial->min.x);
+    EXPECT_FLOAT_EQ(reopened->min.y, initial->min.y);
+}
+
 TEST_F(EditorCommandMenusTest, SettingsCommandsOpenTheirPageAndModalBlocksTheToolbar) {
     auto file = Build("File");
     auto edit = Build("Edit");

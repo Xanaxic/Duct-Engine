@@ -31,10 +31,10 @@ constexpr std::array<std::string_view, kPages.size()> kNavLabels{"Rendering", "P
 constexpr std::array kNavIcons{
     ui_theme::EditorIconRole::EditorShading, ui_theme::EditorIconRole::EditorProject,
     ui_theme::EditorIconRole::EditorSettings, ui_theme::EditorIconRole::EditorViewportLayout};
-constexpr float kRowHeight = 35;
+constexpr float kRowHeight = 41;
 constexpr float kSearchRowHeight = 42;
 constexpr float kHeadingHeight = 27;
-constexpr float kSectionGap = 10;
+constexpr float kSectionGap = 16;
 constexpr float kControlHeight = 28;
 
 auto Box(float x, float y, float w, float h) -> dgui::Rect {
@@ -133,9 +133,9 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                                .label = choice->options[i].label,
                                .selected = i == choice->selected};
             DUCT_TRY_ASSIGN(const auto font, ctx.ResolveFont(Font::Small));
-            DUCT_TRY_ASSIGN(const auto picked, editor_widgets::SegmentedControl(
-                                                   ctx, canvas, {id}, value, font, segments,
-                                                   disabled, Color::SurfaceInset));
+            DUCT_TRY_ASSIGN(const auto picked,
+                            editor_widgets::SegmentedControl(ctx, canvas, {id}, value, font,
+                                                             segments, disabled));
             if (picked.pressed)
                 result.change = Edit{field.field, *picked.pressed};
         } else {
@@ -204,18 +204,7 @@ auto DrawField(const dgui::Context& ctx, dgui::Canvas& canvas, const FieldModel&
                 result.view.nameDraft.reset();
             }
         } else if (!text.value.empty()) {
-            DUCT_TRY_ASSIGN(const auto font, ctx.ResolveFont(Font::Small));
-            DUCT_TRY_ASSIGN(const auto size, canvas.MeasureText(font, text.value));
-            DUCT_TRY_ASSIGN(const auto paper, ctx.ResolveColor(Color::SurfaceReadout));
-            const float pad = 5 * s;
-            const auto strip =
-                Box(value.min.x, value.min.y + 3 * s, std::min(value.Width(), size.x + 2 * pad),
-                    value.Height() - 6 * s);
-            DUCT_TRY(canvas.AddRectFilled(strip.min, strip.max, paper, 2 * s));
-            DUCT_TRY(
-                TextLine(ctx, canvas,
-                         Box(strip.min.x + pad, strip.min.y, strip.Width() - pad, strip.Height()),
-                         text.value, Font::Small, Color::TextOnReadout));
+            DUCT_TRY(TextLine(ctx, canvas, value, text.value, Font::Small, Color::TextSecondary));
         }
     }
 
@@ -301,15 +290,18 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
     DUCT_TRY_ASSIGN(const auto scale, ctx.LayoutScale());
     const float s = scale.Value();
     const float width = std::min(732 * s, host.Width() - 16 * s);
-    const float height = std::min(398 * s, host.Height() - 16 * s);
+    const float height = std::min(488 * s, host.Height() - 16 * s);
     DrawResult result{.view = view};
     if (width < 240 * s || height < 120 * s)
         return Result<DrawResult>::Ok(std::move(result));
 
-    DUCT_TRY(dgui::SetNextWindowPosition(
-        ctx, {host.min.x + (host.Width() - width) / 2, host.min.y + (host.Height() - height) / 2}));
+    DUCT_TRY_ASSIGN(const bool alreadyOpen, dgui::IsPopupOpen(ctx, kPopupId));
+    if (!alreadyOpen) {
+        DUCT_TRY(dgui::SetNextWindowPosition(ctx, {host.min.x + (host.Width() - width) / 2,
+                                                   host.min.y + (host.Height() - height) / 2}));
+        DUCT_TRY(dgui::OpenPopup(ctx, kPopupId));
+    }
     DUCT_TRY(dgui::SetNextWindowSize(ctx, {width, height}));
-    DUCT_TRY(dgui::OpenPopup(ctx, kPopupId));
     DUCT_TRY_ASSIGN(const auto transparent, ctx.ResolveColor(Color::OverlayTransparent));
     DUCT_TRY_ASSIGN(auto modalStyle,
                     dgui::StyleScope::Begin(ctx, {.preset = dgui::StylePreset::ModalPopup,
@@ -322,7 +314,6 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
                     dgui::PopupScope::BeginModal(ctx, {.stableId = kPopupId,
                                                        .title = "Settings",
                                                        .noResize = true,
-                                                       .noMove = true,
                                                        .noScrollbar = true,
                                                        .noScrollWithMouse = true,
                                                        .closeOnEscape = false,
@@ -504,16 +495,17 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
                                 .iconRole = ui_theme::EditorIconRole::EditorUndo,
                                 .fontRole = Font::Small,
                                 .disabled = !model.canResetPage || result.selectedPage.has_value(),
-                                .raised = true,
+                                .surface = editor_widgets::ButtonSurface::RaisedLight,
                                 .scale = scale}));
-    DUCT_TRY_ASSIGN(const auto close, editor_widgets::Button(ctx, canvas,
-                                                             {.id = {"editor.settings.close"},
-                                                              .rect = Box(footer.max.x - 98 * s,
-                                                                          buttonY, 84 * s, 30 * s),
-                                                              .label = "Close",
-                                                              .fontRole = Font::Small,
-                                                              .raised = true,
-                                                              .scale = scale}));
+    DUCT_TRY_ASSIGN(
+        const auto close,
+        editor_widgets::Button(ctx, canvas,
+                               {.id = {"editor.settings.close"},
+                                .rect = Box(footer.max.x - 98 * s, buttonY, 84 * s, 30 * s),
+                                .label = "Close",
+                                .fontRole = Font::Small,
+                                .surface = editor_widgets::ButtonSurface::Raised,
+                                .scale = scale}));
     if (reset.clicked)
         result.change = ResetPage{};
     if (!model.error.empty()) {

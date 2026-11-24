@@ -22,10 +22,9 @@ struct SegmentedControlResult {
     bool focused = false;
 };
 
-[[nodiscard]] auto
-SegmentedControl(const dgui::Context& context, dgui::Canvas& canvas, dgui::Id id, dgui::Rect rect,
-                 ui_theme::FontBinding font, std::span<const SegmentOption> options, bool disabled,
-                 ui_theme::ColorRole surface = ui_theme::ColorRole::SurfaceControl)
+[[nodiscard]] auto SegmentedControl(const dgui::Context& context, dgui::Canvas& canvas, dgui::Id id,
+                                    dgui::Rect rect, ui_theme::FontBinding font,
+                                    std::span<const SegmentOption> options, bool disabled)
     -> Result<SegmentedControlResult>;
 
 } // namespace duct::editor_widgets

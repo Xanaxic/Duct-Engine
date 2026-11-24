@@ -255,7 +255,7 @@ TEST(EditorInspectorContract, DisabledResourceAndEditableEnumShareTriggerChromeA
     const auto records =
         dgui::test::RecordWindowLabelDrawCommands("VALUE", fixture.fonts.body.sizePx);
     const auto background =
-        frame.Context().ResolveColor(ui_theme::ColorRole::SurfaceControl).Unwrap();
+        frame.Context().ResolveColor(ui_theme::ColorRole::SurfaceInset).Unwrap();
     const auto border = frame.Context().ResolveColor(ui_theme::ColorRole::Border).Unwrap();
     const auto text = frame.Context().ResolveColor(ui_theme::ColorRole::TextPrimary).Unwrap();
     const auto icon = frame.Context().ResolveColor(ui_theme::ColorRole::TextSecondary).Unwrap();
