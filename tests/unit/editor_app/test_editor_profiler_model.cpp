@@ -53,33 +53,60 @@ TEST(EditorProfilerModel, DiscardsFirstIntervalAfterInitialization) {
     EXPECT_TRUE(model.Frames().empty());
     Add(model, 2);
     ASSERT_EQ(model.Frames().size(), 1U);
-    EXPECT_EQ(model.Frames().front().serial, 2U);
-    EXPECT_DOUBLE_EQ(*model.Frames().front().workMs, 17);
-    EXPECT_DOUBLE_EQ(model.Frames().front().waits[1].startMs, 18);
+    EXPECT_EQ(model.Frames().front()->serial, 2U);
+    EXPECT_DOUBLE_EQ(*model.Frames().front()->workMs, 17);
+    EXPECT_DOUBLE_EQ(model.Frames().front()->waits[1].startMs, 18);
 }
 TEST(EditorProfilerModel, KeepsExactlyOneThousandFramesAndDoesNotResurrectEvictedGpuData) {
     ProfilerModel model;
     for (std::uint64_t serial = 1; serial <= 1002; ++serial)
         model.Observe(Cpu(serial), {}, "Edit");
     ASSERT_EQ(model.Frames().size(), 1000U);
-    EXPECT_EQ(model.Frames().front().serial, 3U);
-    EXPECT_EQ(model.Frames().back().serial, 1002U);
+    EXPECT_EQ(model.Frames().front()->serial, 3U);
+    EXPECT_EQ(model.Frames().back()->serial, 1002U);
     model.Observe(Cpu(1002), Gpu(2), "Edit");
     EXPECT_EQ(model.Frames().size(), 1000U);
-    EXPECT_FALSE(model.Frames().front().gpu);
+    EXPECT_FALSE(model.Frames().front()->gpu);
 }
 TEST(EditorProfilerModel, MergesLateGpuOnlyIntoItsMatchingSerial) {
     ProfilerModel model;
     model.Observe(Cpu(1), {}, "Edit");
     model.Observe(Cpu(2), {}, "Edit");
     model.Observe(Cpu(3), {}, "Edit");
-    ASSERT_FALSE(model.Frames()[0].gpu);
+    ASSERT_FALSE(model.Frames()[0]->gpu);
     model.Observe(Cpu(3), Gpu(2), "Edit");
     ASSERT_EQ(model.Frames().size(), 2U);
-    ASSERT_TRUE(model.Frames()[0].gpu);
-    EXPECT_FALSE(model.Frames()[1].gpu);
-    EXPECT_DOUBLE_EQ(model.Frames()[0].gpu->startMs, .5);
-    EXPECT_EQ(model.Frames()[0].gpu->passes[1].owner, Owner::Editor);
+    ASSERT_TRUE(model.Frames()[0]->gpu);
+    EXPECT_FALSE(model.Frames()[1]->gpu);
+    EXPECT_DOUBLE_EQ(model.Frames()[0]->gpu->startMs, .5);
+    EXPECT_EQ(model.Frames()[0]->gpu->passes[1].owner, Owner::Editor);
+}
+TEST(EditorProfilerModel, RefreshSharesFramesAndLateTimingReplacesOnlyItsNode) {
+    ProfilerModel model;
+    const editor::profiler::State state{.cpuTab = true};
+    model.Observe(Cpu(1), {}, "Edit");
+    model.Observe(Cpu(2), {}, "Edit");
+    model.Observe(Cpu(3), {}, "Edit");
+    model.RefreshView(.25, state);
+    const auto& initial = model.Project(state, "Vulkan");
+    const auto* pending = initial.displayFrames[0];
+    const auto* unchanged = initial.displayFrames[1];
+    EXPECT_EQ(pending, model.Frames()[0].get());
+    EXPECT_EQ(unchanged, model.Frames()[1].get());
+    std::array records{profiler::ScopeRecord{40'000'000, 41'000'000, 0, "Late", 0, Owner::Editor}};
+    const std::array threads{profiler::ThreadScopes{0, records, 0}};
+    model.Observe(std::nullopt, Gpu(2), "Edit", app::CpuScopeFrameTiming{2, threads});
+    EXPECT_FALSE(pending->gpu);
+    EXPECT_TRUE(pending->scopes.empty());
+    EXPECT_NE(model.Frames()[0].get(), pending);
+    EXPECT_EQ(model.Frames()[1].get(), unchanged);
+    model.RefreshView(.25, state);
+    const auto& updated = model.Project(state, "Vulkan");
+    EXPECT_EQ(updated.displayFrames[0], model.Frames()[0].get());
+    EXPECT_EQ(updated.displayFrames[1], unchanged);
+    EXPECT_TRUE(updated.displayFrames[0]->gpu.has_value());
+    ASSERT_EQ(updated.cpuRows.size(), 1U);
+    EXPECT_EQ(updated.cpuRows[0].instances[0].serial, 2U);
 }
 TEST(EditorProfilerModel, ModeChangeRejectsThePreviousModesLastFrameAndFirstNewInterval) {
     ProfilerModel model;
@@ -91,7 +118,7 @@ TEST(EditorProfilerModel, ModeChangeRejectsThePreviousModesLastFrameAndFirstNewI
     EXPECT_TRUE(model.Frames().empty());
     model.Observe(Cpu(5), Gpu(5), "Play");
     ASSERT_EQ(model.Frames().size(), 1U);
-    EXPECT_EQ(model.Frames().front().serial, 5U);
+    EXPECT_EQ(model.Frames().front()->serial, 5U);
     EXPECT_EQ(View(model).mode, "Play");
 }
 TEST(EditorProfilerModel, PauseSnapshotSurvivesModeChangesUntilResume) {
@@ -105,13 +132,13 @@ TEST(EditorProfilerModel, PauseSnapshotSurvivesModeChangesUntilResume) {
     model.RefreshView(1, {});
     ASSERT_TRUE(model.Paused());
     ASSERT_EQ(model.Frames().size(), 1U);
-    EXPECT_EQ(model.Frames().front().serial, 2U);
-    ASSERT_TRUE(model.Frames().front().gpu);
-    EXPECT_EQ(model.Frames().front().gpu->passes.size(), 3U);
+    EXPECT_EQ(model.Frames().front()->serial, 2U);
+    ASSERT_TRUE(model.Frames().front()->gpu);
+    EXPECT_EQ(model.Frames().front()->gpu->passes.size(), 3U);
     EXPECT_EQ(View(model).mode, "Edit");
     model.TogglePause();
     EXPECT_FALSE(model.Paused());
-    EXPECT_EQ(model.Frames().front().serial, 5U);
+    EXPECT_EQ(model.Frames().front()->serial, 5U);
     EXPECT_EQ(View(model).mode, "Simulate");
 }
 TEST(EditorProfilerModel, ProjectingHistoryDoesNotDiscardRecords) {
@@ -396,7 +423,7 @@ TEST(EditorProfilerModel, FrameAndWaitEventsShareOneLaneButFrameDisplaysWork) {
     ProfilerModel model;
     Add(model, 1);
     Add(model, 2);
-    const auto events = editor::profiler::Events(model.Frames().front());
+    const auto events = editor::profiler::Events(*model.Frames().front());
     ASSERT_GE(events.size(), 3U);
     EXPECT_DOUBLE_EQ(events[0].durationMs, 20);
     EXPECT_DOUBLE_EQ(events[0].displayMs, 17);
@@ -446,11 +473,11 @@ TEST(EditorProfilerModel, CpuFlatGroupsNamesAndThreadsAndSubtractsDirectChildren
     EXPECT_DOUBLE_EQ(view.cpuOwners[0], 0);
     EXPECT_DOUBLE_EQ(view.cpuOwners[1], 0);
     EXPECT_TRUE(view.cpuTruncated);
-    const auto events = editor::profiler::Events(model.Frames().front());
+    const auto events = editor::profiler::Events(*model.Frames().front());
     const auto crossFrame =
         std::ranges::find(events, other->instances.front(), &editor::profiler::Event::id);
     ASSERT_NE(crossFrame, events.end());
-    EXPECT_DOUBLE_EQ(crossFrame->startMs - model.Frames().front().startMs, -1);
+    EXPECT_DOUBLE_EQ(crossFrame->startMs - model.Frames().front()->startMs, -1);
     EXPECT_DOUBLE_EQ(crossFrame->selfMs, 3);
 }
 
@@ -462,7 +489,7 @@ TEST(EditorProfilerModel, CpuCaptureCopiesBorrowedRecordsAndFreezesUntilResumeAc
     const std::array threads{profiler::ThreadScopes{0, records, 0}};
     model.Observe(Cpu(2), {}, "Edit");
     model.Observe(Cpu(3), {}, "Edit", app::CpuScopeFrameTiming{2, threads});
-    ASSERT_EQ(model.Frames().front().scopes.size(), 1U);
+    ASSERT_EQ(model.Frames().front()->scopes.size(), 1U);
     records[0].name = "Reused buffer";
     records[0].endNs += 100'000'000;
     model.TogglePause();
@@ -476,7 +503,7 @@ TEST(EditorProfilerModel, CpuCaptureCopiesBorrowedRecordsAndFreezesUntilResumeAc
     EXPECT_EQ(frozen.mode, "Edit");
     model.TogglePause();
     ASSERT_EQ(model.Frames().size(), 1U);
-    EXPECT_EQ(model.Frames().front().serial, 6U);
+    EXPECT_EQ(model.Frames().front()->serial, 6U);
     const auto resumed = View(model);
     ASSERT_EQ(resumed.cpuRows.size(), 1U);
     EXPECT_EQ(resumed.cpuRows.front().name, "Reused buffer");
@@ -632,6 +659,49 @@ TEST(EditorProfilerModel, FrozenThousandFrameProjectionReusesStatisticsAndInstan
     EXPECT_EQ(subset.rangeFrameCount, 1U);
     const auto& restored = model.Project(state, "Vulkan");
     EXPECT_EQ(restored.cpuRows.front().instances.size(), 256000U);
+}
+
+TEST(EditorProfilerModel, FollowingFullHistoryPreservesInstanceOrderAcrossRefreshes) {
+    ProfilerModel model;
+    editor::profiler::State state{.cpuTab = true};
+    auto gpu = Gpu(1);
+    std::array<std::string, 24> names;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        names[i] = "CPU scope with a stable name " + std::to_string(i);
+        const auto pass = "GPU pass with a stable name " + std::to_string(i);
+        gpu.passes.push_back({pass, 100'000, 200'000.0 * i, Owner::Scene, pass});
+    }
+    std::array<profiler::ScopeRecord, 48> scopes;
+    const std::array threads{profiler::ThreadScopes{0, scopes, 0}};
+    for (std::uint64_t serial = 1; serial <= 1003; ++serial) {
+        gpu.frameSerial = serial;
+        for (std::size_t i = 0; i < scopes.size(); ++i) {
+            const auto start = serial * 20'000'000 + (i < names.size() ? 100'000 : 10'000);
+            scopes[i] = {start, start + 2'000'000,
+                         0,     names[(i + serial % 2) % names.size()].c_str(),
+                         0,     Owner::Editor};
+        }
+        model.Observe(Cpu(serial), gpu, "Edit", app::CpuScopeFrameTiming{serial, threads});
+        if (serial < 1001)
+            continue;
+        model.RefreshView(.25, state);
+        const auto& view = model.Project(state, "Vulkan");
+        EXPECT_EQ(view.rangeFrameCount, 1000U);
+        EXPECT_EQ(view.passRows.size(), gpu.passes.size());
+        ASSERT_EQ(view.cpuRows.size(), names.size());
+        const auto& row = view.cpuRows.front();
+        EXPECT_EQ(row.name, names.front());
+        EXPECT_DOUBLE_EQ(row.avg, 2);
+        ASSERT_EQ(row.instances.size(), 2000U);
+        for (std::size_t i = 0; i < row.instances.size(); i += 2) {
+            const auto frame = serial - 999 + i / 2;
+            const auto firstIndex = frame % 2 ? 23U : 0U;
+            EXPECT_EQ(row.instances[i].serial, frame);
+            EXPECT_EQ(row.instances[i].index, firstIndex + 24U);
+            EXPECT_EQ(row.instances[i + 1].serial, frame);
+            EXPECT_EQ(row.instances[i + 1].index, firstIndex);
+        }
+    }
 }
 
 TEST(EditorProfilerModel, GpuViewDefersCpuStatisticsUntilTabOrScopeSelectionNeedsThem) {

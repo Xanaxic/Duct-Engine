@@ -1376,8 +1376,8 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                      desc.engine->applicationControl->GetGpuFrameTiming(), modeName,
                                      desc.engine->applicationControl->GetCpuScopeTiming());
     }
-    const auto& profilerState = impl_->profilerState;
-    impl_->profilerModel.RefreshView(desc.frameDeltaSeconds, profilerState);
+    if (impl_->state.activePage == WorkspacePage::Profiler)
+        impl_->profilerModel.RefreshView(desc.frameDeltaSeconds, impl_->profilerState);
     impl_->overlaySeconds += desc.frameDeltaSeconds;
     if (impl_->state.statsOverlay && impl_->overlaySeconds >= .25F) {
         impl_->overlay = impl_->profilerModel.RecentStats();

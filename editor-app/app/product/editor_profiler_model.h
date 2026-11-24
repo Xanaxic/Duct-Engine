@@ -6,14 +6,16 @@
 #include "engine/ui/editor_surfaces/editor_profiler_surface.h"
 
 #include <deque>
+#include <memory>
 #include <optional>
 #include <string>
 
 namespace duct::editor {
 
-// Product-owned rolling history. Frozen records own their GPU payloads independently of live data.
+// Product-owned rolling history. Snapshots keep frame nodes immutable across late publications.
 class ProfilerModel {
   public:
+    using FrameHistory = std::deque<std::shared_ptr<const profiler::Frame>>;
     static constexpr std::size_t kCapacity = 1000;
     void Observe(std::optional<app::FrameTiming> cpu, const app::GpuFrameTiming& gpu,
                  std::string_view mode,
@@ -21,15 +23,16 @@ class ProfilerModel {
     void TogglePause();
     void RefreshView(double deltaSeconds, const profiler::State& state);
     [[nodiscard]] auto Paused() const noexcept -> bool { return paused_; }
-    [[nodiscard]] auto Frames() const noexcept -> const std::deque<profiler::Frame>&;
+    [[nodiscard]] auto Frames() const noexcept -> const FrameHistory&;
     // Borrowed projection; use before the next Project/Observe/RefreshView/TogglePause call.
     [[nodiscard]] auto Project(const profiler::State& state, std::string_view backend) const
         -> const profiler::Model&;
     [[nodiscard]] auto RecentStats() const -> profiler::Overlay;
 
   private:
+    void CaptureView();
     struct Snapshot {
-        std::deque<profiler::Frame> frames;
+        FrameHistory frames;
         std::string mode;
         profiler::GpuStatus gpuStatus;
         std::uint64_t version = 0;
@@ -40,7 +43,7 @@ class ProfilerModel {
         bool cpuStatistics;
         friend auto operator==(const ProjectionKey&, const ProjectionKey&) -> bool = default;
     };
-    std::deque<profiler::Frame> live_;
+    FrameHistory live_;
     std::optional<Snapshot> view_;
     double refreshSeconds_ = 0;
     double axisCeilingMs_ = 16.67, lowerAxisSeconds_ = 0;

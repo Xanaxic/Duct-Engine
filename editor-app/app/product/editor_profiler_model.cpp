@@ -5,10 +5,22 @@
 #include <map>
 #include <numeric>
 #include <tuple>
+#include <unordered_map>
 
 namespace duct::editor {
 namespace {
 constexpr double kNsPerMs = 1'000'000.0;
+
+auto Serial(const ProfilerModel::FrameHistory::value_type& frame) -> std::uint64_t {
+    return frame->serial;
+}
+
+auto WriteFrame(ProfilerModel::FrameHistory::value_type& frame) -> profiler::Frame& {
+    // The nodes originate as mutable Frames; only the live owner can modify an unshared node.
+    if (frame.use_count() != 1)
+        frame = std::make_shared<profiler::Frame>(*frame);
+    return *std::const_pointer_cast<profiler::Frame>(frame);
+}
 
 // Samples are sorted once by the projection that owns them.
 auto Percentile(std::span<const double> values, double quantile) -> double {
@@ -20,34 +32,77 @@ auto Percentile(std::span<const double> values, double quantile) -> double {
 auto Average(const std::vector<double>& values) -> double {
     return values.empty() ? 0 : std::accumulate(values.begin(), values.end(), 0.0) / values.size();
 }
-auto Summarize(std::span<const profiler::Frame* const> frames,
-               std::vector<profiler::Row>* rows = nullptr) -> profiler::Stats {
+template <class Groups>
+auto SampleGroup(Groups& groups, typename Groups::value_type*& hint, typename Groups::key_type key)
+    -> typename Groups::mapped_type& {
+    // Consecutive frames usually record the same rows in the same order. The key still decides
+    // identity, and unordered_map nodes remain valid if a new row triggers a rehash.
+    if (!hint || hint->first != key)
+        hint = &*groups.try_emplace(key).first;
+    return hint->second;
+}
+
+auto SummarizeGpu(profiler::Model& model, profiler::Range selected) -> profiler::Stats {
     profiler::Stats stats;
+    const auto& frames = model.displayFrames;
     std::vector<double> intervals, work, gpu, missing;
-    std::map<std::string, profiler::Row> groups;
-    std::map<std::string, std::vector<double>> durations;
+    struct GpuSamples {
+        std::string_view displayName;
+        double startSum = 0;
+        std::size_t startCount = 0;
+        profiler::Row row;
+        std::vector<double> durations;
+    };
+    std::unordered_map<std::string_view, GpuSamples> groups;
+    groups.reserve(64);
+    std::vector<decltype(groups)::value_type*> hints;
+    intervals.reserve(frames.size());
+    work.reserve(frames.size());
+    gpu.reserve(frames.size());
+    missing.reserve(frames.size());
     std::array<std::vector<double>, 2> ownerFrames;
+    for (auto& samples : ownerFrames)
+        samples.reserve(frames.size());
     double gpuTotal = 0, ownerGpuTotal = 0;
     for (const auto* frame : frames) {
-        intervals.push_back(frame->intervalMs);
-        if (frame->workMs)
-            work.push_back(*frame->workMs);
+        const bool included = frame->serial >= selected.first && frame->serial <= selected.last;
+        if (included) {
+            intervals.push_back(frame->intervalMs);
+            if (frame->workMs)
+                work.push_back(*frame->workMs);
+        }
         if (!frame->gpu)
             continue;
-        gpu.push_back(frame->gpu->durationMs);
-        gpuTotal += frame->gpu->durationMs;
-        missing.push_back(frame->gpu->unattributedMs);
-        stats.truncated |= frame->gpu->truncated;
-        if (frame->gpu->truncated && frame->gpu->passLimit) {
-            const auto limit = frame->gpu->passLimit;
-            stats.minPassLimit = stats.minPassLimit ? std::min(stats.minPassLimit, limit) : limit;
-            stats.maxPassLimit = std::max(stats.maxPassLimit, limit);
+        if (included) {
+            gpu.push_back(frame->gpu->durationMs);
+            gpuTotal += frame->gpu->durationMs;
+            missing.push_back(frame->gpu->unattributedMs);
+            stats.truncated |= frame->gpu->truncated;
+            if (frame->gpu->truncated && frame->gpu->passLimit) {
+                const auto limit = frame->gpu->passLimit;
+                stats.minPassLimit =
+                    stats.minPassLimit ? std::min(stats.minPassLimit, limit) : limit;
+                stats.maxPassLimit = std::max(stats.maxPassLimit, limit);
+            }
         }
         std::array<double, 2> ownerTimes{};
+        if (hints.size() < frame->gpu->passes.size())
+            hints.resize(frame->gpu->passes.size());
         for (std::size_t index = 0; index < frame->gpu->passes.size(); ++index) {
             const auto& pass = frame->gpu->passes[index];
-            auto& row = groups[pass.name];
-            row.name = pass.name;
+            auto& group = SampleGroup(groups, hints[index], pass.name);
+            if (group.startCount == 0)
+                group.displayName = pass.displayName;
+            group.startSum += pass.startMs;
+            ++group.startCount;
+            if (!included)
+                continue;
+            auto& row = group.row;
+            if (row.instances.empty()) {
+                row.name = pass.name;
+                row.instances.reserve(model.rangeFrameCount);
+                group.durations.reserve(model.rangeFrameCount);
+            }
             row.owner = pass.owner;
             const profiler::EventId id{frame->serial, profiler::EventKind::Pass, index};
             if (row.instances.empty() || row.instances.back().serial != frame->serial)
@@ -57,11 +112,11 @@ auto Summarize(std::span<const profiler::Frame* const> frames,
                 row.maximum = id;
             }
             row.instances.push_back(id);
-            durations[pass.name].push_back(pass.durationMs);
+            group.durations.push_back(pass.durationMs);
             row.share += pass.durationMs;
             ownerTimes[pass.owner == duct::profiler::Owner::Editor ? 1 : 0] += pass.durationMs;
         }
-        if (!frame->gpu->truncated) {
+        if (included && !frame->gpu->truncated) {
             for (std::size_t i = 0; i < ownerTimes.size(); ++i)
                 ownerFrames[i].push_back(ownerTimes[i]);
             ownerGpuTotal += frame->gpu->durationMs;
@@ -96,16 +151,36 @@ auto Summarize(std::span<const profiler::Frame* const> frames,
                                           ownerGpuTotal * 100
                                     : 0;
     }
-    for (auto& [name, row] : groups) {
-        auto& samples = durations.at(name);
+    std::unordered_map<std::string_view, std::size_t> displayNameCounts;
+    displayNameCounts.reserve(groups.size());
+    for (const auto& [name, group] : groups)
+        ++displayNameCounts[group.displayName];
+    std::vector<std::pair<double, std::string_view>> passOrder;
+    passOrder.reserve(groups.size());
+    model.rows.reserve(groups.size());
+    for (auto& [name, group] : groups) {
+        std::string display(group.displayName);
+        if (displayNameCounts.at(group.displayName) > 1) {
+            display += " · ";
+            display += name;
+        }
+        model.passDisplayNames.try_emplace(std::string(name), std::move(display));
+        passOrder.emplace_back(group.startSum / group.startCount, name);
+        auto& row = group.row;
+        auto& samples = group.durations;
+        if (samples.empty())
+            continue;
         std::ranges::sort(samples);
         row.avg = Average(samples);
         row.p50 = Percentile(samples, .5);
         row.p99 = Percentile(samples, .99);
         row.share = gpuTotal ? row.share / gpuTotal * 100 : 0;
-        if (rows)
-            rows->push_back(std::move(row));
+        model.rows.push_back(std::move(row));
     }
+    std::ranges::sort(model.rows, {}, &profiler::Row::name);
+    std::ranges::sort(passOrder);
+    for (const auto& [start, name] : passOrder)
+        model.passRows.emplace_back(name);
     return stats;
 }
 } // namespace
@@ -138,7 +213,7 @@ void ProfilerModel::Observe(std::optional<app::FrameTiming> cpu, const app::GpuF
                 }
                 if (live_.size() == kCapacity)
                     live_.pop_front();
-                live_.push_back(std::move(frame));
+                live_.push_back(std::make_shared<profiler::Frame>(std::move(frame)));
                 liveVersion_ = ++version_;
             }
         }
@@ -146,26 +221,30 @@ void ProfilerModel::Observe(std::optional<app::FrameTiming> cpu, const app::GpuF
     previousMode_ = mode;
     if (scopes && scopes->frameSerial > lastScopeSerial_) {
         lastScopeSerial_ = scopes->frameSerial;
-        const auto frame = std::ranges::find(live_, scopes->frameSerial, &profiler::Frame::serial);
-        if (frame != live_.end()) {
-            frame->cpuReady = true;
-            frame->cpuScopeLimit = scopes->scopeLimit;
+        const auto found = std::ranges::lower_bound(live_, scopes->frameSerial, {}, Serial);
+        if (found != live_.end() && (*found)->serial == scopes->frameSerial) {
+            auto& frame = WriteFrame(*found);
+            frame.cpuReady = true;
+            frame.cpuScopeLimit = scopes->scopeLimit;
             liveVersion_ = ++version_;
+            std::size_t count = 0;
+            for (const auto& thread : scopes->threads)
+                count += thread.scopes.size();
+            frame.scopes.reserve(count);
             for (const auto& thread : scopes->threads) {
-                frame->cpuTruncated |= thread.dropped != 0;
+                frame.cpuTruncated |= thread.dropped != 0;
                 for (const auto& scope : thread.scopes)
-                    frame->scopes.push_back({scope.name, thread.thread, scope.depth,
-                                             static_cast<double>(scope.beginNs) / kNsPerMs,
-                                             (scope.endNs - scope.beginNs) / kNsPerMs,
-                                             scope.SelfNs() / kNsPerMs, scope.owner});
+                    frame.scopes.push_back({scope.name, thread.thread, scope.depth,
+                                            static_cast<double>(scope.beginNs) / kNsPerMs,
+                                            (scope.endNs - scope.beginNs) / kNsPerMs,
+                                            scope.SelfNs() / kNsPerMs, scope.owner});
             }
-            if (!frame->scopes.empty()) {
-                frame->scopeStartMs = frame->scopes.front().startMs;
-                frame->scopeEndMs = frame->scopeStartMs;
-                for (const auto& scope : frame->scopes) {
-                    frame->scopeStartMs = std::min(frame->scopeStartMs, scope.startMs);
-                    frame->scopeEndMs =
-                        std::max(frame->scopeEndMs, scope.startMs + scope.durationMs);
+            if (!frame.scopes.empty()) {
+                frame.scopeStartMs = frame.scopes.front().startMs;
+                frame.scopeEndMs = frame.scopeStartMs;
+                for (const auto& scope : frame.scopes) {
+                    frame.scopeStartMs = std::min(frame.scopeStartMs, scope.startMs);
+                    frame.scopeEndMs = std::max(frame.scopeEndMs, scope.startMs + scope.durationMs);
                 }
             }
         }
@@ -181,21 +260,31 @@ void ProfilerModel::Observe(std::optional<app::FrameTiming> cpu, const app::GpuF
     if (gpu.status != app::GpuTimingStatus::Ready || gpu.frameSerial <= lastGpuSerial_)
         return;
     lastGpuSerial_ = gpu.frameSerial;
-    const auto found = std::ranges::find(live_, gpu.frameSerial, &profiler::Frame::serial);
-    if (found == live_.end())
+    const auto found = std::ranges::lower_bound(live_, gpu.frameSerial, {}, Serial);
+    if (found == live_.end() || (*found)->serial != gpu.frameSerial)
         return;
     profiler::GpuFrame resolved{
-        .startMs = gpu.gpuStartCpuNs ? *gpu.gpuStartCpuNs / kNsPerMs - found->startMs : 0,
+        .startMs = gpu.gpuStartCpuNs ? *gpu.gpuStartCpuNs / kNsPerMs - (*found)->startMs : 0,
         .durationMs = gpu.frameGpuNs / kNsPerMs,
         .unattributedMs = gpu.unattributedGpuNs / kNsPerMs,
         .calibrated = gpu.gpuStartCpuNs.has_value(),
         .truncated = gpu.truncated,
         .passLimit = gpu.passLimit};
+    resolved.passes.reserve(gpu.passes.size());
     for (const auto& pass : gpu.passes)
         resolved.passes.push_back({pass.name, pass.owner, pass.startNs / kNsPerMs,
                                    pass.gpuNs / kNsPerMs, pass.displayName});
-    found->gpu = std::move(resolved);
+    WriteFrame(*found).gpu = std::move(resolved);
     liveVersion_ = ++version_;
+}
+
+void ProfilerModel::CaptureView() {
+    auto& snapshot = view_ ? *view_ : view_.emplace();
+    snapshot.frames = live_;
+    snapshot.mode = mode_;
+    snapshot.gpuStatus = gpuStatus_;
+    snapshot.version = ++version_;
+    refreshSeconds_ = 0;
 }
 
 void ProfilerModel::TogglePause() {
@@ -204,8 +293,7 @@ void ProfilerModel::TogglePause() {
         axisCeilingMs_ = 16.67;
         lowerAxisSeconds_ = 0;
     }
-    view_.emplace(Snapshot{live_, mode_, gpuStatus_, ++version_});
-    refreshSeconds_ = 0;
+    CaptureView();
 }
 void ProfilerModel::RefreshView(double deltaSeconds, const profiler::State& state) {
     if (paused_)
@@ -216,11 +304,11 @@ void ProfilerModel::RefreshView(double deltaSeconds, const profiler::State& stat
         lowerAxisSeconds_ = 0;
     }
     double maximum = 0;
-    const double end = state.frameEnd ? state.frameEnd : live_.empty() ? 0 : live_.back().serial;
+    const double end = state.frameEnd ? state.frameEnd : live_.empty() ? 0 : live_.back()->serial;
     for (const auto& frame : live_)
-        if (frame.serial > end - state.visibleFrames && frame.serial <= end)
-            maximum = std::max({maximum, frame.workMs.value_or(frame.intervalMs),
-                                frame.gpu ? frame.gpu->durationMs : 0});
+        if (frame->serial > end - state.visibleFrames && frame->serial <= end)
+            maximum = std::max({maximum, frame->workMs.value_or(frame->intervalMs),
+                                frame->gpu ? frame->gpu->durationMs : 0});
     double ceiling = 133.33;
     for (const auto level : {16.67, 33.33, 66.67, 133.33})
         if (maximum <= level) {
@@ -243,19 +331,18 @@ void ProfilerModel::RefreshView(double deltaSeconds, const profiler::State& stat
         state.selection ? std::optional{state.selection->first} : state.timelineSerial;
     const bool choiceOutsideSnapshot =
         chosen && view_ &&
-        (view_->frames.empty() || *chosen < view_->frames.front().serial ||
-         *chosen > view_->frames.back().serial);
+        (view_->frames.empty() || *chosen < view_->frames.front()->serial ||
+         *chosen > view_->frames.back()->serial);
     const bool choiceEvicted =
         chosen &&
-        (live_.empty() || *chosen < live_.front().serial || *chosen > live_.back().serial ||
-         (state.selection && state.selection->last < live_.front().serial));
+        (live_.empty() || *chosen < live_.front()->serial || *chosen > live_.back()->serial ||
+         (state.selection && state.selection->last < live_.front()->serial));
     if (!view_ || modeChanged || choiceOutsideSnapshot || choiceEvicted ||
         (!state.HasSelection() && refreshSeconds_ >= .25)) {
-        view_.emplace(Snapshot{live_, mode_, gpuStatus_, ++version_});
-        refreshSeconds_ = 0;
+        CaptureView();
     }
 }
-auto ProfilerModel::Frames() const noexcept -> const std::deque<profiler::Frame>& {
+auto ProfilerModel::Frames() const noexcept -> const FrameHistory& {
     return paused_ ? view_->frames : live_;
 }
 auto ProfilerModel::Project(const profiler::State& state, std::string_view backend) const
@@ -267,7 +354,7 @@ auto ProfilerModel::Project(const profiler::State& state, std::string_view backe
     model.paused = Paused();
     model.axisCeilingMs = axisCeilingMs_;
     const auto& history = view_ ? view_->frames : live_;
-    const auto end = state.frameEnd == 0 ? (history.empty() ? 0 : history.back().serial)
+    const auto end = state.frameEnd == 0 ? (history.empty() ? 0 : history.back()->serial)
                                          : static_cast<std::uint64_t>(state.frameEnd);
     const auto visible = static_cast<std::uint64_t>(state.visibleFrames);
     const auto selected =
@@ -291,35 +378,48 @@ auto ProfilerModel::Project(const profiler::State& state, std::string_view backe
         for (auto& instances : model.frameInstances)
             instances.clear();
         std::vector<const profiler::Frame*> range;
-        std::map<std::string, std::pair<double, std::size_t>> starts;
+        range.reserve(history.size());
+        model.displayFrames.reserve(history.size());
+        std::map<std::uint32_t, std::uint32_t> depths;
         for (const auto& frame : history) {
-            model.displayFrames.push_back(&frame);
-            if (frame.serial >= selected.first && frame.serial <= selected.last)
-                range.push_back(&frame);
-            if (frame.gpu)
-                for (const auto& pass : frame.gpu->passes) {
-                    auto& sum = starts[pass.name];
-                    sum.first += pass.startMs;
-                    ++sum.second;
-                    model.passDisplayNames.try_emplace(pass.name, pass.displayName);
+            model.displayFrames.push_back(frame.get());
+            if (frame->serial >= selected.first && frame->serial <= selected.last)
+                range.push_back(frame.get());
+            // Observe stores each thread's scopes contiguously.
+            std::uint32_t thread = 0;
+            std::uint32_t* depth = nullptr;
+            for (const auto& scope : frame->scopes) {
+                if (!depth || thread != scope.thread) {
+                    thread = scope.thread;
+                    depth = &depths[thread];
                 }
+                *depth = std::max(*depth, scope.depth);
+            }
         }
-        std::map<std::string, std::size_t> displayNameCounts;
-        for (const auto& [name, displayName] : model.passDisplayNames)
-            ++displayNameCounts[displayName];
-        for (auto& [name, displayName] : model.passDisplayNames)
-            if (displayNameCounts.at(displayName) > 1)
-                displayName += " · " + name;
         if (!range.empty())
             model.range = {range.front()->serial, range.back()->serial};
-        model.stats = Summarize(range, &model.rows);
         model.rangeFrameCount = range.size();
+        model.stats = SummarizeGpu(model, selected);
+        struct TimedScope {
+            double startMs;
+            profiler::EventId id;
+        };
         struct CpuSamples {
             profiler::Row row;
             std::vector<double> durations;
+            std::vector<TimedScope> instances;
             double selfSum = 0;
         };
-        std::map<std::pair<std::string, std::uint32_t>, CpuSamples> cpuGroups;
+        using ScopeKey = std::pair<std::string_view, std::uint32_t>;
+        struct ScopeHash {
+            auto operator()(ScopeKey key) const noexcept -> std::size_t {
+                return std::hash<std::string_view>{}(key.first) ^ key.second;
+            }
+        };
+        std::unordered_map<ScopeKey, CpuSamples, ScopeHash> cpuGroups;
+        if (cpuStatistics)
+            cpuGroups.reserve(128);
+        std::vector<decltype(cpuGroups)::value_type*> hints;
         for (const auto* frame : range) {
             model.cpuTruncated |= frame->cpuTruncated;
             if (frame->cpuTruncated)
@@ -333,21 +433,28 @@ auto ProfilerModel::Project(const profiler::State& state, std::string_view backe
                 model.frameInstances[2].push_back(
                     {frame->serial, profiler::EventKind::GpuFrame, 0});
             std::array<double, 2> ownerTimes{};
+            if (cpuStatistics && hints.size() < frame->scopes.size())
+                hints.resize(frame->scopes.size());
             for (std::size_t index = 0; cpuStatistics && index < frame->scopes.size(); ++index) {
                 const auto& scope = frame->scopes[index];
-                auto& group = cpuGroups[{scope.name, scope.thread}];
+                auto& group =
+                    SampleGroup(cpuGroups, hints[index], ScopeKey{scope.name, scope.thread});
                 auto& row = group.row;
-                row.name = scope.name;
-                row.thread = scope.thread;
+                if (group.instances.empty()) {
+                    row.name = scope.name;
+                    row.thread = scope.thread;
+                    group.durations.reserve(range.size());
+                    group.instances.reserve(range.size());
+                }
                 row.owner = scope.owner;
                 const profiler::EventId id{frame->serial, profiler::EventKind::Scope, index};
-                if (row.instances.empty() || row.instances.back().serial != frame->serial)
+                if (group.instances.empty() || group.instances.back().id.serial != frame->serial)
                     ++row.frameCount;
-                if (row.instances.empty() || scope.durationMs > row.max) {
+                if (group.instances.empty() || scope.durationMs > row.max) {
                     row.max = scope.durationMs;
                     row.maximum = id;
                 }
-                row.instances.push_back(id);
+                group.instances.push_back({scope.startMs, id});
                 group.durations.push_back(scope.durationMs);
                 group.selfSum += scope.selfMs;
                 ownerTimes[scope.owner == duct::profiler::Owner::Editor ? 1 : 0] += scope.selfMs;
@@ -370,46 +477,41 @@ auto ProfilerModel::Project(const profiler::State& state, std::string_view backe
             row.exclAvg = group.selfSum / group.durations.size();
             row.p50 = Percentile(group.durations, .5);
             row.p99 = Percentile(group.durations, .99);
-            const auto start = [&](const profiler::EventId& id) {
-                const auto frame =
-                    std::ranges::lower_bound(model.displayFrames, id.serial, {},
-                                             [](const auto* value) { return value->serial; });
-                return (*frame)->scopes[id.index].startMs;
+            const auto earlier = [](const TimedScope& a, const TimedScope& b) {
+                if (a.startMs != b.startMs)
+                    return a.startMs < b.startMs;
+                if (a.id.serial != b.id.serial)
+                    return a.id.serial < b.id.serial;
+                return a.id.index < b.id.index;
             };
-            std::ranges::sort(row.instances, [&](const auto& a, const auto& b) {
-                return std::tuple{start(a), a.serial, a.index} <
-                       std::tuple{start(b), b.serial, b.index};
-            });
+            auto* first = group.instances.data();
+            auto* last = first + group.instances.size();
+            if (!std::is_sorted(first, last, earlier))
+                std::sort(first, last, earlier);
+            row.instances.reserve(group.instances.size());
+            for (const auto& instance : group.instances)
+                row.instances.push_back(instance.id);
             model.cpuRows.push_back(std::move(row));
         }
-        std::map<std::uint32_t, std::uint32_t> depths;
-        for (const auto& frame : history)
-            for (const auto& scope : frame.scopes)
-                depths[scope.thread] = std::max(depths[scope.thread], scope.depth);
+        std::ranges::sort(model.cpuRows, [](const auto& a, const auto& b) {
+            return std::tie(a.name, a.thread) < std::tie(b.name, b.thread);
+        });
         for (const auto [thread, depth] : depths)
             model.cpuTracks.push_back({thread, depth});
-        for (const auto& [name, value] : starts)
-            model.passRows.push_back(name);
-        std::ranges::sort(model.passRows, [&](const auto& a, const auto& b) {
-            const auto av = starts.at(a), bv = starts.at(b);
-            return av.first / av.second != bv.first / bv.second
-                       ? av.first / av.second < bv.first / bv.second
-                       : a < b;
-        });
         projectionKey_ = key;
     }
     model.frames.clear();
     model.frames.reserve(kCapacity);
-    for (const auto& frame : Frames()) {
+    for (const auto& node : Frames()) {
+        const auto& frame = *node;
         const profiler::Frame* overview = &frame;
         const bool pinned = state.selection ? frame.serial >= state.selection->first &&
                                                   frame.serial <= state.selection->last
                                             : state.event && frame.serial == state.event->serial;
         if (pinned) {
-            const auto saved =
-                std::ranges::lower_bound(history, frame.serial, {}, &profiler::Frame::serial);
-            if (saved != history.end() && saved->serial == frame.serial)
-                overview = &*saved;
+            const auto saved = std::ranges::lower_bound(history, frame.serial, {}, Serial);
+            if (saved != history.end() && (*saved)->serial == frame.serial)
+                overview = saved->get();
         }
         model.frames.push_back(overview);
     }
@@ -420,7 +522,7 @@ auto ProfilerModel::RecentStats() const -> profiler::Overlay {
     std::size_t count = 0, workCount = 0, gpuCount = 0;
     double work = 0, gpu = 0;
     for (std::size_t i = live_.size() > 60 ? live_.size() - 60 : 0; i < live_.size(); ++i) {
-        const auto& frame = live_[i];
+        const auto& frame = *live_[i];
         result.stats.intervalMs += frame.intervalMs;
         ++count;
         if (frame.workMs) {
