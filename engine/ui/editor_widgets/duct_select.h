@@ -50,6 +50,7 @@ struct SelectTriggerDesc {
 
 enum class SelectPopupRegion {
     Ordinary,
+    Inset,
     ViewportText,
     ViewportLayout,
 };

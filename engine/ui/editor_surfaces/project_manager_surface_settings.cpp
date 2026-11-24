@@ -3,6 +3,7 @@
 #include "engine/ui/editor_surfaces/project_manager_surface_actions_internal.h"
 
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/editor_widgets/duct_button.h"
 
 #include <algorithm>
 #include <array>
@@ -179,11 +180,14 @@ namespace duct::editor::project_manager {
                                             max.y - Scaled(context, 11.0F)};
             const dgui::Vec2 closeButtonMin{closeButtonMax.x - Scaled(context, 116.0F),
                                             closeButtonMax.y - Scaled(context, 42.0F)};
-            DUCT_TRY_ASSIGN(const bool closeClicked,
-                            ActionButton(modalContext, "pm_settings_close_footer", "Close",
-                                         ui_theme::EditorIconRole::ChromeClose, closeButtonMin,
-                                         closeButtonMax, {}, ButtonContentLayout::Centered, false));
-            if (closeClicked) {
+            DUCT_TRY_ASSIGN(const auto close, editor_widgets::Button(
+                                                  *modalContext.dgui, modalContext.canvas,
+                                                  {.id = {"pm_settings_close_footer"},
+                                                   .rect = {closeButtonMin, closeButtonMax},
+                                                   .label = "Close",
+                                                   .surface = editor_widgets::ButtonSurface::Raised,
+                                                   .scale = modalContext.uiScale}));
+            if (close.clicked) {
                 state.settingsOpen = false;
                 DUCT_TRY(CloseCurrentPopup(context));
             }

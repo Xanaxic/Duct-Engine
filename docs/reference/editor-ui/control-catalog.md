@@ -68,7 +68,7 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、公共文�
 - trigger 显示当前值，右侧显示向下 chevron；
 - 使用普通控件的背景、边框、文字、hover、pressed、open、focus、disabled 与 selection 主题语义，不使用功能专属颜色；
 - popup 外壳与 option row 由 `editor_widgets::SelectPopup` 统一绘制，普通 Select 与候选项入口共用；
-- 外壳使用 SurfacePopup 底色、SurfacePopupBorder 的 1 logical px 边框、圆角 2、内边距 4；
+- 普通外壳使用 SurfacePopup 底色；采用近黑表单样式的 Select（Settings、Project Manager、Inspector）收起和展开均用 SurfaceInset。两种外壳共用 SurfacePopupBorder 的 1 logical px 边框、圆角 2、内边距 4；
 - popup 宽度取 trigger（或锚点）宽度与最长标签宽度加两侧各 8 的行边距、两侧各 4 的外壳内边距中的较大值；
 - option row 高 24，文字左右边距 8，字体沿用调用方的 fontRole，文字使用 TextPrimary；
 - 候选项可单独 disabled：行命中禁用，不产生提交，文字和图标使用 TextDisabled；整个
@@ -80,7 +80,7 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、公共文�
 
 普通下拉选择框适用于：
 
-- Project Manager Settings 选择与 Project Sort；
+- Project Manager Settings 选择与 Project Sort；目录输入、浏览按钮以及开关行复用 Settings 的近黑表单外观。Manager Settings 页脚保留中性浮雕 Close（ButtonSurface::Raised）；
 - Asset Browser Sort；
 - Output Log Channel；
 - Inspector Enum；

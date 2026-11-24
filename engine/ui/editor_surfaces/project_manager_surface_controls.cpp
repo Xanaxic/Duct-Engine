@@ -4,9 +4,11 @@
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
+#include "engine/ui/dgui/dgui_input.h"
 #include "engine/ui/editor_surfaces/project_manager_surface_layout.h"
 #include "engine/ui/editor_widgets/duct_button.h"
 #include "engine/ui/editor_widgets/duct_checkbox.h"
+#include "engine/ui/editor_widgets/duct_raised_surface.h"
 #include "engine/ui/editor_widgets/duct_search_field.h"
 #include "engine/ui/editor_widgets/duct_select.h"
 
@@ -24,19 +26,15 @@ namespace duct::editor::detail::controls {
 
 namespace {
 
-struct InputOutline {
-    dgui::Color color = 0;
-    float thickness = 0.0F;
-};
-
-[[nodiscard]] auto ResolveInputOutlineColor(const project_manager::CanvasContext& context,
-                                            const dgui::InteractionResult& interaction) noexcept
-    -> InputOutline {
-    if (interaction.active) {
-        return {context.colors.accent, Scaled(context, 1.5F)};
-    }
-    return interaction.hovered ? InputOutline{context.colors.borderStrong, Scaled(context, 1.0F)}
-                               : InputOutline{context.colors.border, Scaled(context, 1.0F)};
+auto DrawControlFrame(const project_manager::CanvasContext& context, const dgui::Vec2& min,
+                      const dgui::Vec2& max, bool hovered, bool active) -> Result<void> {
+    const dgui::Rect rect{min, max};
+    const float radius = context.dgui->Style().metrics.radiusSm;
+    DUCT_TRY(editor_widgets::DrawFormFieldSurface(*context.dgui, context.canvas, rect, radius,
+                                                  hovered, ui_theme::ColorRole::SurfaceInset));
+    if (active)
+        DUCT_TRY(editor_widgets::DrawFormFieldFocus(*context.dgui, context.canvas, rect, radius));
+    return Result<void>::Ok();
 }
 
 template <typename Desc>
@@ -44,7 +42,11 @@ template <typename Desc>
                                        const dgui::Vec2& min, const dgui::Vec2& max,
                                        const dgui::Vec2& padding, const Desc& desc)
     -> Result<void> {
-    DUCT_TRY(context.canvas.AddRectFilled(min, max, context.colors.control, Scaled(context, 4.0F)));
+    const dgui::Rect rect{min, max};
+    const float radius = context.dgui->Style().metrics.radiusSm;
+    DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(*context.dgui, rect));
+    DUCT_TRY(editor_widgets::DrawFormFieldSurface(*context.dgui, context.canvas, rect, radius,
+                                                  hovered, ui_theme::ColorRole::SurfaceInset));
     DUCT_TRY(dgui::SetCursorScreenPosition(*context.dgui, min));
     DUCT_TRY(dgui::SetNextItemWidth(*context.dgui, max.x - min.x));
     auto inputStyleResult =
@@ -63,9 +65,8 @@ template <typename Desc>
     }
     const dgui::InteractionResult interaction = input.Unwrap();
     DUCT_TRY(inputStyle.End());
-    const InputOutline outline = ResolveInputOutlineColor(context, interaction);
-    DUCT_TRY(
-        context.canvas.AddRect(min, max, outline.color, Scaled(context, 4.0F), outline.thickness));
+    if (interaction.active)
+        DUCT_TRY(editor_widgets::DrawFormFieldFocus(*context.dgui, context.canvas, rect, radius));
     return Result<void>::Ok();
 }
 
@@ -113,19 +114,6 @@ auto DrawClippedText(dgui::Canvas& canvas, const ui_theme::FontBinding& font, co
                             ui_theme::EditorIconRole role, const dgui::Vec2& min,
                             const dgui::Vec2& max, dgui::Color tint) -> Result<void> {
     return context.canvas.AddIcon(role, min, max, tint);
-}
-
-auto DrawControlFrame(const project_manager::CanvasContext& context, const dgui::Vec2& min,
-                      const dgui::Vec2& max, bool hovered, bool active) -> Result<void> {
-    const dgui::Color fill = active
-                                 ? context.colors.surfaceActive
-                                 : (hovered ? context.colors.controlHover : context.colors.control);
-    const dgui::InteractionResult interaction{.hovered = hovered, .active = active};
-    const InputOutline outline = ResolveInputOutlineColor(context, interaction);
-    DUCT_TRY(context.canvas.AddRectFilled(min, max, fill, Scaled(context, 4.0F)));
-    DUCT_TRY(
-        context.canvas.AddRect(min, max, outline.color, Scaled(context, 4.0F), outline.thickness));
-    return Result<void>::Ok();
 }
 
 } // namespace duct::editor::detail::controls
@@ -293,7 +281,8 @@ auto DrawSelect(const CanvasContext& context, const char* stableId,
          .rect = {.min = min, .max = max},
          .options = options,
          .selectedOption = options[static_cast<std::size_t>(selectedIndex)].id,
-         .fontRole = ui_theme::FontRole::Body});
+         .fontRole = ui_theme::FontRole::Body,
+         .inset = true});
     if (selection.IsErr()) {
         return Result<void>::Err(std::move(selection).TakeError());
     }

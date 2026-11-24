@@ -126,7 +126,8 @@ TEST(DuctSelect, OptionCommitsBorrowedIdentityExactlyOnce) {
     auto fixtureInitialized = fixture.Initialize();
     ASSERT_TRUE(fixtureInitialized.IsOk()) << fixtureInitialized.GetError().Message();
     duct::dgui::Runtime runtime;
-    const auto desc = MakeDesc();
+    auto desc = MakeDesc();
+    desc.inset = true;
 
     ASSERT_TRUE(DrawSelect(runtime, fixture, desc).IsOk());
     duct::dgui::test::QueueMousePosition(80.0F, 46.0F);
@@ -143,6 +144,11 @@ TEST(DuctSelect, OptionCommitsBorrowedIdentityExactlyOnce) {
 
     const ImGuiWindow* popup = FindOpenPopup();
     ASSERT_NE(popup, nullptr);
+    const auto colors = duct::dgui::test::WindowDrawListColors(popup->Name);
+    const auto inset = duct::dgui::PackColor(
+        fixture.theme.Current()
+            ->colors[static_cast<std::size_t>(duct::ui_theme::ColorRole::SurfaceInset)]);
+    EXPECT_NE(std::ranges::find(colors, inset), colors.end());
     ASSERT_TRUE(popup->DC.CursorMaxPos.y > popup->DC.CursorStartPos.y);
     const float secondOptionX = (popup->WorkRect.Min.x + popup->WorkRect.Max.x) * 0.5F;
     const float secondOptionY = popup->DC.CursorStartPos.y +

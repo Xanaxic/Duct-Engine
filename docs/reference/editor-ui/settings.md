@@ -45,7 +45,7 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 
 ## 3. 控件与 token
 
-主题唯一来源：[MakeEditorGraphiteSource](../../../engine/ui/ui_theme/ui_theme.cpp)。正式 Settings 标题使用 Ui；导航、标签、字段与页脚动作使用 Small（14 logical px）。正文按 41 px 行距排版，分组之间留 16 px，由一条横线分隔。Anti-Aliasing 分组内的开关标作 Method，搜索时保留完整字段名。下拉框、抗锯齿分段、数值和项目名统一使用与项目名相同的近黑底。分段用橙框标记当前选项，不使用亮灰色块。只读路径使用与字段标签相同的次级灰字，不绘制底色或边框。HTML 内嵌仓库 Inter Regular（附 OFL），窄屏和缺字体时有系统回落。
+主题唯一来源：[MakeEditorGraphiteSource](../../../engine/ui/ui_theme/ui_theme.cpp)。正式 Settings 标题使用 Ui；导航、标签、字段与页脚动作使用 Small（14 logical px）。正文按 41 px 行距排版，分组之间留 16 px，由一条横线分隔。Anti-Aliasing 分组内的开关标作 Method，搜索时保留完整字段名。下拉框、抗锯齿分段、数值和项目名统一使用与项目名相同的近黑底；下拉展开时，候选列表也保持近黑底。分段用橙框标记当前选项，不使用亮灰色块。只读路径使用与字段标签相同的次级灰字，不绘制底色或边框。HTML 内嵌仓库 Inter Regular（附 OFL），窄屏和缺字体时有系统回落。
 
 | 原型部位 | 生产 recipe / owner | Token 与状态 |
 |---|---|---|

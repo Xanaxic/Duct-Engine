@@ -187,8 +187,9 @@ dialog[open] { display:grid; grid-template-rows:44px minmax(0,1fr) 44px; animati
 .select select,.numeric input,.text-field input { padding:0 7px; height:100%; width:100%; border:0; border-radius:3px;
   outline:none; appearance:none; background:none; }
 .numeric input:focus-visible,.text-field input:focus-visible,.select select:focus-visible { outline:none; }
+.select { background:var(--inset); }
 .select select { padding-right:22px; color:var(--text); text-overflow:ellipsis; }
-.select option { background:var(--popup); color:var(--text); }
+.select option { background:var(--inset); color:var(--text); }
 .select .ico { position:absolute; right:5px; pointer-events:none; color:var(--secondary); }
 .numeric input { font-variant-numeric:tabular-nums; padding-right:22px; touch-action:none; }
 .numeric input[readonly] { cursor:ew-resize; }

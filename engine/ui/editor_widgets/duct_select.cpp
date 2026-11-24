@@ -198,16 +198,18 @@ auto Select(const dgui::Context& context, dgui::Canvas& canvas, const SelectDesc
                                 .open = wasOpen,
                                 .disabled = desc.disabled,
                                 .inset = desc.inset}));
-    DUCT_TRY_ASSIGN(auto popup,
-                    SelectPopup(context, canvas,
-                                {.id = {.value = popupId},
-                                 .anchor = desc.rect,
-                                 .options = desc.options,
-                                 .selectedOption = desc.selectedOption,
-                                 .fontRole = desc.fontRole,
-                                 .openRequested = !desc.disabled && !wasOpen && trigger.pressed,
-                                 .closeRequested = desc.disabled || (wasOpen && trigger.pressed),
-                                 .interactionEnabled = !desc.disabled}));
+    DUCT_TRY_ASSIGN(
+        auto popup,
+        SelectPopup(context, canvas,
+                    {.id = {.value = popupId},
+                     .anchor = desc.rect,
+                     .options = desc.options,
+                     .selectedOption = desc.selectedOption,
+                     .fontRole = desc.fontRole,
+                     .region = desc.inset ? SelectPopupRegion::Inset : SelectPopupRegion::Ordinary,
+                     .openRequested = !desc.disabled && !wasOpen && trigger.pressed,
+                     .closeRequested = desc.disabled || (wasOpen && trigger.pressed),
+                     .interactionEnabled = !desc.disabled}));
     return Result<SelectResult>::Ok({.trigger = trigger,
                                      .committedOption = popup.committedOption,
                                      .popupVisible = popup.visible});
@@ -223,7 +225,8 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
             ErrorSubsystem::Editor);
     }
     DUCT_TRY(ValidateOptions(desc.options, desc.selectedOption, desc.fontRole));
-    const bool viewport = desc.region != SelectPopupRegion::Ordinary;
+    const bool inset = desc.region == SelectPopupRegion::Inset;
+    const bool viewport = !inset && desc.region != SelectPopupRegion::Ordinary;
     const bool layout = desc.region == SelectPopupRegion::ViewportLayout;
     if (viewport && desc.region != SelectPopupRegion::ViewportText && !layout) {
         return Result<SelectPopupResult>::Err(
@@ -237,7 +240,8 @@ auto SelectPopup(const dgui::Context& context, dgui::Canvas& hostCanvas,
     }
 
     DUCT_TRY_ASSIGN(auto font, context.ResolveFont(desc.fontRole));
-    DUCT_TRY_ASSIGN(auto surface, context.ResolveColor(ui_theme::ColorRole::SurfacePopup));
+    DUCT_TRY_ASSIGN(auto surface, context.ResolveColor(inset ? ui_theme::ColorRole::SurfaceInset
+                                                             : ui_theme::ColorRole::SurfacePopup));
     DUCT_TRY_ASSIGN(auto border, context.ResolveColor(ui_theme::ColorRole::SurfacePopupBorder));
     DUCT_TRY_ASSIGN(auto text, context.ResolveColor(ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto disabledText, context.ResolveColor(ui_theme::ColorRole::TextDisabled));

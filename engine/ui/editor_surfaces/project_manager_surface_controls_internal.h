@@ -34,8 +34,5 @@ inline constexpr float kToolbarActionHorizontalPadding = 12.0F;
 [[nodiscard]] auto DrawIcon(const project_manager::CanvasContext& context,
                             ui_theme::EditorIconRole role, const dgui::Vec2& min,
                             const dgui::Vec2& max, dgui::Color tint) -> Result<void>;
-[[nodiscard]] auto DrawControlFrame(const project_manager::CanvasContext& context,
-                                    const dgui::Vec2& min, const dgui::Vec2& max, bool hovered,
-                                    bool active) -> Result<void>;
 
 } // namespace duct::editor::detail::controls
