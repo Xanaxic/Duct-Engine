@@ -155,6 +155,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::TextureHandle gtaoFallback{};
         GtaoFrame gtaoFrame;
         TemporalView temporal;
+        frame_graph::ResourceHandle postColor = frame_graph::kInvalidResourceHandle;
         postprocess::BloomSettings bloom;
         std::vector<GtaoBindGroups> gtaoSlots;
         FrameUniforms frameUniforms{};

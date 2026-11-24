@@ -1,9 +1,10 @@
 #include "scene_motion.hlsli"
 
 struct MotionCameraUniforms {
-    float4x4 currInvUnjitteredViewProjection;
+    float4x4 currInvRenderViewProjection;
     float4x4 prevUnjitteredViewProjection;
     uint4 extentFlags;
+    float4 currJitterUv;
 };
 #ifdef __spirv__
 [[vk::binding(0, 0)]]
@@ -30,12 +31,12 @@ void main(uint2 pixel : SV_DispatchThreadID) {
     if (motionCamera.extentFlags.z != 0u) {
         const float2 currUv = (float2(pixel) + 0.5) / float2(motionCamera.extentFlags.xy);
         const float depth = sceneDepth.Load(int3(pixel, 0));
-        const float4 worldH = mul(motionCamera.currInvUnjitteredViewProjection,
+        const float4 worldH = mul(motionCamera.currInvRenderViewProjection,
                                   float4(currUv * 2.0 - 1.0, depth, 1.0));
         if (all(isfinite(worldH)) && abs(worldH.w) > 1e-6) {
             const float4 prevClip = mul(motionCamera.prevUnjitteredViewProjection,
                                         float4(worldH.xyz / worldH.w, 1.0));
-            velocity = SceneVelocity(currUv, prevClip);
+            velocity = SceneVelocity(currUv - motionCamera.currJitterUv.xy, prevClip);
         }
     }
     sceneMotion[pixel] = velocity;

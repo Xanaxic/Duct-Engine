@@ -2,6 +2,7 @@
 
 #include "engine/core/identity/entity_handle.h"
 #include "engine/core/math/mat4.h"
+#include "engine/core/math/vec2.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_core/render_ids.h"
 #include "engine/rendering/render_core/render_output_surface.h"
@@ -39,6 +40,7 @@ struct TemporalViewSample {
     render::Extent2D extent;
     math::float4x4 unjitteredViewProjection;
     math::float4x4 view;
+    math::float2 jitterUv;
     std::uint32_t index = 0;
     bool valid = false;
 };
@@ -89,7 +91,8 @@ struct TemporalView {
         bool aoHistory = false;
         bool replacement = false;
         std::uint32_t write = 0;
-        math::float4x4 inverseViewProjection{};
+        math::float4x4 renderViewProjection{};
+        math::float4x4 inverseRenderViewProjection{};
         TemporalSlot* slot = nullptr;
         frame_graph::ResourceHandle motion = frame_graph::kInvalidResourceHandle;
         frame_graph::ResourceHandle ao = frame_graph::kInvalidResourceHandle;
@@ -106,6 +109,8 @@ class TemporalPass final {
 
     [[nodiscard]] auto PrepareMotion(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
                                      TemporalView& view, const TemporalViewSample& sample,
+                                     const math::float4x4& renderViewProjection,
+                                     const math::float4x4& inverseRenderViewProjection,
                                      bool cameraCut, const GeometryDraws& geometry) -> Result<void>;
     [[nodiscard]] auto AppendMotion(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
                                     frame_graph::Builder& graph, TemporalView& view,

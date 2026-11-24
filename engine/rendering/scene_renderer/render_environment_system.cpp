@@ -95,6 +95,8 @@ void RenderEnvironmentSystem::OnUpdate() {
     data.ambientOcclusionIssue = scene::ValidateAmbientOcclusionFields(data.ambientOcclusion);
     data.bloom = selectedEnvironment->Bloom();
     data.bloomIssue = scene::ValidateBloomFields(data.bloom);
+    data.antiAliasing = selectedEnvironment->AntiAliasing();
+    data.antiAliasingIssue = scene::ValidateAntiAliasingFields(data.antiAliasing);
     world_.SetSingleton<RenderEnvironmentData>(data);
 }
 

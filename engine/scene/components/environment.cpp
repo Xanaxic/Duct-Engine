@@ -142,6 +142,20 @@ auto BloomIssueMessage(BloomFieldIssue issue) noexcept -> const char* {
     return "Invalid Bloom settings.";
 }
 
+auto EnvironmentComponent::AntiAliasing() const noexcept -> AntiAliasingSettings {
+    return {.mode = antiAliasing};
+}
+
+auto ValidateAntiAliasingFields(AntiAliasingSettings settings) noexcept -> AntiAliasingFieldIssue {
+    return settings.mode == AntiAliasingMode::Off || settings.mode == AntiAliasingMode::TAA
+               ? AntiAliasingFieldIssue::None
+               : AntiAliasingFieldIssue::Mode;
+}
+
+auto AntiAliasingIssueMessage(AntiAliasingFieldIssue issue) noexcept -> const char* {
+    return issue == AntiAliasingFieldIssue::None ? "" : "Choose Off or TAA for Anti-Aliasing.";
+}
+
 } // namespace duct::scene
 
 DUCT_ASSET_REF_REFLECT(duct::resource::EnvironmentResource)
@@ -150,6 +164,10 @@ DUCT_REFLECT_BEGIN_STABLE(duct::scene::EnvironmentComponent, "duct::scene::Envir
 DUCT_REGISTER_ENUM_BEGIN(duct::scene::ExposureMode, "duct::scene::ExposureMode")
 DUCT_ENUM_VALUE(duct::scene::ExposureMode, Manual)
 DUCT_ENUM_VALUE(duct::scene::ExposureMode, Auto)
+DUCT_REGISTER_ENUM_END(registry);
+DUCT_REGISTER_ENUM_BEGIN(duct::scene::AntiAliasingMode, "duct::scene::AntiAliasingMode")
+DUCT_ENUM_VALUE(duct::scene::AntiAliasingMode, Off)
+DUCT_ENUM_VALUE(duct::scene::AntiAliasingMode, TAA)
 DUCT_REGISTER_ENUM_END(registry);
 DUCT_PROPERTY(environment, "Environment")
 DUCT_PROPERTY(isActive, "Active")
@@ -173,4 +191,6 @@ DUCT_PROPERTY(bloomIntensity, "Intensity")
 DUCT_PROPERTY(bloomThreshold, "Threshold")
 DUCT_PROPERTY(bloomSoftKnee, "Soft Knee")
 DUCT_PROPERTY(bloomFilterRadius, "Filter Radius")
+DUCT_VERSION(5)
+DUCT_ENUM_PROPERTY(antiAliasing, "Anti-Aliasing", "duct::scene::AntiAliasingMode")
 DUCT_REFLECT_END()

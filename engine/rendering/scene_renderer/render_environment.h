@@ -26,6 +26,8 @@ struct RenderEnvironmentData {
         scene::AmbientOcclusionFieldIssue::None;
     scene::BloomSettings bloom{};
     scene::BloomFieldIssue bloomIssue = scene::BloomFieldIssue::None;
+    scene::AntiAliasingSettings antiAliasing{};
+    scene::AntiAliasingFieldIssue antiAliasingIssue = scene::AntiAliasingFieldIssue::None;
 };
 
 } // namespace duct::scene_renderer

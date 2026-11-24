@@ -377,6 +377,28 @@ auto PostChain::EnsureTonemapVariant(bool automatic, bool bloom) -> Result<void>
     return Result<void>::Ok();
 }
 
+auto PostChain::TaaFrameIndex(const render::OutputId& output, render::Extent2D extent,
+                              const render::ExposureHistoryContext& context) const noexcept
+    -> std::uint32_t {
+    return taaPass_.FrameIndex(output, extent, context);
+}
+
+auto PostChain::AppendTaa(frame_graph::Graph& graph, const render::ColorGraphBinding& color,
+                          const render::DepthGraphBinding& depth,
+                          frame_graph::ResourceHandle motion, rhi::FrameResourceContext frame,
+                          const render::ExposureHistoryContext& context)
+    -> Result<render::ColorGraphBinding> {
+    if (!shaders_)
+        return Result<render::ColorGraphBinding>::Err(ErrorCode::NotInitialized,
+                                                      "TAA requires the postprocess shader library",
+                                                      ErrorSubsystem::Rendering);
+    return taaPass_.Append(*gpuRuntime_, *shaders_, graph, color, depth, motion, frame, context);
+}
+
+void PostChain::ObserveTaaOff(const render::OutputId& output) noexcept {
+    taaPass_.ObserveOff(output);
+}
+
 auto PostChain::AppendExposure(frame_graph::Graph& graph,
                                const render::ColorGraphBinding& sceneColor,
                                rhi::FrameResourceContext frame,
@@ -444,6 +466,11 @@ void PostChain::ObserveManual(const render::OutputId& outputId) {
 }
 
 void PostChain::EndFrame(bool submitted, rhi::GpuRetirementToken token) noexcept {
+    if (taaPass_.HasResources()) {
+        auto result = taaPass_.EndFrame(*gpuRuntime_, submitted, token);
+        if (result.IsErr())
+            Fatal("PostChain", result.GetError());
+    }
     for (auto& [id, input] : viewInputs_) {
         if (submitted && input.active)
             input.lastSubmission = token;
@@ -528,6 +555,8 @@ auto PostChain::RetireExposure(ExposureHistory& history, rhi::GpuRetirementToken
 
 auto PostChain::RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
     -> Result<void> {
+    if (taaPass_.HasResources())
+        DUCT_TRY(taaPass_.RetireView(*gpuRuntime_, outputId, token));
     if (auto it = viewInputs_.find(outputId.value); it != viewInputs_.end()) {
         DUCT_TRY(
             RetireTonemapInputs(it->second, token.IsValid() ? token : it->second.lastSubmission));
@@ -546,7 +575,7 @@ void PostChain::DestroyResourcesOrFatal() noexcept {
             return Result<void>::Ok();
         const bool lost = gpuRuntime_->GetDevice().IsDeviceLost();
         rhi::GpuRetirementToken token{};
-        if (!lost && (!viewInputs_.empty() || !exposures_.empty())) {
+        if (!lost && (!viewInputs_.empty() || !exposures_.empty() || taaPass_.HasResources())) {
             DUCT_TRY_ASSIGN(token,
                             IssueCompletedRetirementToken(gpuRuntime_, "post_chain_destroy"));
         }
@@ -556,6 +585,7 @@ void PostChain::DestroyResourcesOrFatal() noexcept {
         for (auto& [id, history] : exposures_)
             DUCT_TRY(RetireExposure(history, token));
         exposures_.clear();
+        DUCT_TRY(taaPass_.Destroy(*gpuRuntime_, token));
         DUCT_TRY(
             RetireTonemapResources(gpuRuntime_, autoTonemapResources_, "auto_tonemap_destroy"));
         DUCT_TRY(RetireTonemapResources(gpuRuntime_, tonemapResources_, "tonemap_destroy"));

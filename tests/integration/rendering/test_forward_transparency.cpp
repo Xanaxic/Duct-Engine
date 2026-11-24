@@ -3206,7 +3206,10 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
     auto Read(std::vector<duct::render_runtime::ViewRequest> views, bool abort = false,
               std::string_view texture = {}, std::uint32_t mip = 0,
               std::optional<std::size_t> activeGtaoViews = std::nullopt,
-              std::optional<bool> dynamicMotion = std::nullopt) -> duct::Result<Capture> {
+              std::optional<bool> dynamicMotion = std::nullopt,
+              const std::function<void(const duct::frame_graph::Builder&)>& inspect = {},
+              const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& seed = {})
+        -> duct::Result<Capture> {
         using namespace duct;
         namespace fg = frame_graph;
         auto& context = setup_->context;
@@ -3231,6 +3234,10 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
             DUCT_TRY_ASSIGN(bindGroup, device.AllocateBindGroup(readBindings_));
             auto append = [&](fg::Graph& graph) -> Result<void> {
                 auto& builder = graph.GetBuilder();
+                if (seed)
+                    DUCT_TRY(seed(graph));
+                if (inspect)
+                    inspect(builder);
                 auto passes = 0;
                 for (const auto& view : describe) {
                     const bool expected =
@@ -3288,15 +3295,17 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                 auto input = depth->texture.resource;
                 auto normal = runtime.GetPublishedSceneViewNormal(output);
                 if (!texture.empty()) {
-                    if (texture == "WorkingDepth")
+                    if (texture == "WorkingDepth" || texture == "IndexedObjectMaskClass")
                         normal.reset(); // The padded/mip extent differs from SceneViewNormal.
                     const auto passName =
-                        std::string(texture == "SceneGTAO"       ? "gtao_temporal/"
-                                    : texture == "SpatialGTAO"   ? "gtao_denoise/"
-                                    : texture == "SceneMotion"   ? "motion_camera/"
-                                    : texture == "WorkingDepth"  ? "gtao_prefilter/"
-                                    : texture == "WorkingAOTerm" ? "gtao_main/"
-                                                                 : "scene_color/") +
+                        std::string(texture == "ResolvedSceneColor"       ? "taa_resolve/"
+                                    : texture == "IndexedObjectMaskClass" ? "indexed_object_mask/"
+                                    : texture == "SceneGTAO"              ? "gtao_temporal/"
+                                    : texture == "SpatialGTAO"            ? "gtao_denoise/"
+                                    : texture == "SceneMotion"            ? "motion_camera/"
+                                    : texture == "WorkingDepth"           ? "gtao_prefilter/"
+                                    : texture == "WorkingAOTerm"          ? "gtao_main/"
+                                                                          : "scene_color/") +
                         output.value;
                     const auto& declarations = builder.GetDeclarations();
                     const auto producer = std::ranges::find(declarations, passName,
@@ -4118,6 +4127,491 @@ TEST_F(ForwardTemporalPerformance, MotionAndTemporalAoAt1080p) {
                 "GtaoTemporal P50=%.3f ms P95=%.3f ms\n",
                 .5 * (samples[0][9] + samples[0][10]), samples[0][18],
                 .5 * (samples[1][9] + samples[1][10]), samples[1][18]);
+}
+
+class ForwardTaa : public ForwardGtao {
+  protected:
+    auto LitView(duct::scene::CameraView camera, duct::render::Extent2D extent)
+        -> duct::render_runtime::ViewRequest {
+        auto view = View(camera, extent);
+        view.outputId.value = "taa.fixture";
+        view.indirectLightingView = duct::render::IndirectLightingView::Normal;
+        return view;
+    }
+
+    auto TaaResources() const {
+        const auto report = setup_->context.gpuRuntime->CaptureLeakReport();
+        std::vector<std::tuple<std::string, std::string, std::uint32_t, std::uint32_t>> ids;
+        for (const auto* category : {&report.poolAllocations, &report.descriptorAllocations})
+            for (const auto& record : *category)
+                if (record.debugName.starts_with("taa_"))
+                    ids.emplace_back(record.handleKind, record.debugName, record.handleIndex,
+                                     record.handleGeneration);
+        std::ranges::sort(ids);
+        return ids;
+    }
+};
+
+TEST_F(ForwardTaa, ResolvesJitteredSilhouetteAndKeepsMotionUnjittered) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    ASSERT_TRUE(Prepare(255, false, {2, 2, 2}, 0, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    HideSeedMesh();
+    const auto rotation = math::Quat::FromEuler(0, 0, .37F);
+    const auto mesh =
+        Surface({0xa22d, 1}, "/taa/diagonal.mesh", MakeQuadMesh(-.48F, .48F, -.63F, .63F),
+                {.position = {.13F, .09F, 0}, .rotation = rotation});
+    constexpr render::Extent2D extent{173, 127};
+    auto view = LitView(Camera(false, extent), extent);
+    const auto off = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    const auto edgeEnergy = [](const ViewportReadback& image) {
+        double sum = 0;
+        for (std::uint32_t y = 2; y + 2 < extent.height; ++y)
+            for (std::uint32_t x = 2; x + 2 < extent.width; ++x) {
+                const double c = ReadPixel(image, x, y).r;
+                const double dx =
+                    ReadPixel(image, x - 1, y).r + ReadPixel(image, x + 1, y).r - 2 * c;
+                const double dy =
+                    ReadPixel(image, x, y - 1).r + ReadPixel(image, x, y + 1).r - 2 * c;
+                sum += dx * dx + dy * dy;
+            }
+        return sum;
+    };
+    Environment().antiAliasing = scene::AntiAliasingMode::TAA;
+    Environment().bloomEnabled = true;
+    Environment().bloomIntensity = 0.001F;
+    Environment().exposureMode = scene::ExposureMode::Auto;
+    const auto checkOrder = [&](const fg::Builder& builder) {
+        const auto& passes = builder.GetDeclarations();
+        const auto find = [&](std::string_view prefix) {
+            return std::ranges::find_if(passes, [&](const auto& pass) {
+                return pass.name.starts_with(prefix) && pass.name.ends_with(view.outputId.value);
+            });
+        };
+        const auto scene = find("scene_color/");
+        const auto resolve = find("taa_resolve/");
+        const auto exposure = find("exposure_histogram/");
+        const auto bloom =
+            std::ranges::find(passes, "bloom_prefilter/" + view.outputId.value + "/0",
+                              &fg::Builder::PassDeclaration::name);
+        const auto tonemap = find("tonemap/");
+        ASSERT_NE(resolve, passes.end());
+        ASSERT_NE(exposure, passes.end());
+        ASSERT_NE(bloom, passes.end());
+        ASSERT_NE(tonemap, passes.end());
+        EXPECT_LT(scene, resolve);
+        EXPECT_LT(resolve, exposure);
+        EXPECT_LT(resolve, bloom);
+        EXPECT_LT(resolve, tonemap);
+        const auto& resources = builder.GetResourceDeclarations();
+        const auto resolved = std::ranges::find(resources, "ResolvedSceneColor",
+                                                &fg::Builder::ResourceDeclaration::name);
+        ASSERT_NE(resolved, resources.end());
+        for (const auto consumer : {exposure, bloom, tonemap})
+            EXPECT_TRUE(std::ranges::any_of(
+                consumer->uses, [&](const auto& use) { return use.resource == resolved->handle; }));
+    };
+    const auto combined = Read({view}, false, "SceneMotion", 0, 1, false, checkOrder);
+    ASSERT_TRUE(combined.IsOk()) << FormatError(combined.GetError());
+    Environment().bloomEnabled = false;
+    Environment().exposureMode = scene::ExposureMode::Manual;
+    view.exposureContext.cameraCut = true;
+    const auto start = Read({view}, false, "SceneMotion");
+    ASSERT_TRUE(start.IsOk()) << FormatError(start.GetError());
+    view.exposureContext.cameraCut = false;
+    auto image = start.Unwrap().viewport;
+    float maxMotion = 0.0F;
+    for (int i = 0; i < 12; ++i) {
+        const auto frame = Read({view}, false, "SceneMotion", 0, 1, false);
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        for (const auto& pixel : frame.Unwrap().pixels) {
+            const auto vx = std::bit_cast<float>(pixel.depth);
+            ASSERT_TRUE(std::isfinite(vx) && std::isfinite(pixel.green));
+            maxMotion = (std::max)({maxMotion, std::abs(vx), std::abs(pixel.green)});
+        }
+        image = frame.Unwrap().viewport;
+    }
+    const double baseline = edgeEnergy(off.Unwrap().viewport);
+    const double stable = edgeEnergy(image);
+    EXPECT_GT(baseline, 0.0);
+    EXPECT_LT(stable, .85 * baseline);
+    EXPECT_LE(maxMotion, 2e-3F);
+    std::printf("[TAA edge] off=%.9g stable=%.9g max stationary velocity=%.9g UV\n", baseline,
+                stable, maxMotion);
+    ASSERT_NO_FATAL_FAILURE(
+        WriteTemporalEvidence("taa_tonemap.rgba8", std::as_bytes(std::span{image.pixels})));
+
+    ASSERT_TRUE(
+        scene_->scene.SetTransform(mesh, {.position = {-.61F, -.24F, 0}, .rotation = rotation})
+            .IsOk());
+    view.camera = render_runtime::ViewExternalCamera{
+        Camera(false, extent, {.15F, -.16F, 3}, {-.07F, .04F, 0})};
+    const auto motion = Read({view}, false, "ResolvedSceneColor", 0, 1, true);
+    ASSERT_TRUE(motion.IsOk()) << FormatError(motion.GetError());
+    view.exposureContext.cameraCut = true;
+    const auto raw = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(raw.IsOk()) << FormatError(raw.GetError());
+    const auto cut = Read({view}, false, "ResolvedSceneColor");
+    ASSERT_TRUE(cut.IsOk()) << FormatError(cut.GetError());
+    EXPECT_EQ(cut.Unwrap().pixels, raw.Unwrap().pixels);
+    std::size_t disoccluded = 0;
+    for (std::uint32_t y = 2; y + 2 < extent.height; ++y) {
+        for (std::uint32_t x = 2; x + 2 < extent.width; ++x) {
+            const auto i = y * extent.width + x;
+            if (ReadPixel(image, x, y).r < 220)
+                continue;
+            bool background = true;
+            for (int dy = -2; dy <= 2; ++dy)
+                for (int dx = -2; dx <= 2; ++dx)
+                    background &=
+                        (cut.Unwrap().pixels[i + dy * extent.width + dx].normal >> 24U) == 0;
+            if (background) {
+                ++disoccluded;
+                EXPECT_NEAR(motion.Unwrap().pixels[i].Color()[0], 0.0F, 0.002F);
+            }
+        }
+    }
+    EXPECT_GT(disoccluded, 500U);
+}
+
+TEST_F(ForwardTaa, HistoryAndFrameSlotsSurviveAbortResizeAndViewRemoval) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    ASSERT_TRUE(Prepare(255, false, {1, 1, 1}, 0, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    Environment().antiAliasing = scene::AntiAliasingMode::TAA;
+    constexpr render::Extent2D extent{119, 101};
+    auto view = LitView(Camera(true, extent), extent);
+    auto second = view;
+    second.outputId.value = "taa.other";
+    second.extent = {79, 59};
+    auto& gpu = *setup_->context.gpuRuntime;
+    auto read = [&](bool abort = false) {
+        return Read({view, second}, abort, "ResolvedSceneColor");
+    };
+    std::array<rhi::TextureHandle, 2> textures{};
+    decltype(TaaResources()) warmed;
+    for (std::uint32_t i = 0; i < 10; ++i) {
+        auto frame = read();
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        if (i == 2 || i == 3)
+            textures[i % 2] = frame.Unwrap().sampledTexture;
+        if (i == 3)
+            warmed = TaaResources();
+        if (i > 3) {
+            EXPECT_EQ(warmed, TaaResources());
+            EXPECT_EQ(textures[i % 2], frame.Unwrap().sampledTexture);
+        }
+    }
+    EXPECT_EQ(warmed.size(), 12U); // Per view: two image pages, two uniform/group pairs.
+    const auto previous = [&](const fg::Builder& builder) -> rhi::TextureHandle {
+        const auto& passes = builder.GetDeclarations();
+        const auto resolve = std::ranges::find(passes, "taa_resolve/taa.fixture",
+                                               &fg::Builder::PassDeclaration::name);
+        if (resolve == passes.end())
+            return {};
+        for (const auto& access : resolve->uses) {
+            const auto* entry = builder.FindResourceDeclarationFor(access.resource);
+            if (entry && entry->kind == fg::ResourceKind::HistoryTexture &&
+                access.intent == fg::FrameAccessIntent::Read)
+                return entry->texture;
+        }
+        return {};
+    };
+    rhi::TextureHandle before;
+    const auto aborted = Read({view, second}, true, "ResolvedSceneColor", 0, {}, {},
+                              [&](const fg::Builder& b) { before = previous(b); });
+    ASSERT_TRUE(aborted.IsErr());
+    EXPECT_EQ(aborted.GetError().Code(), ErrorCode::OperationCancelled);
+    ASSERT_TRUE(before.IsValid());
+    auto resized = view;
+    resized.extent = {137, 103};
+    const auto checkSeed = [&](const fg::Builder& builder) {
+        EXPECT_FALSE(previous(builder).IsValid());
+    };
+    const auto abortedResize = Read({resized}, true, "ResolvedSceneColor", 0, {}, {}, checkSeed);
+    ASSERT_TRUE(abortedResize.IsErr());
+    EXPECT_EQ(abortedResize.GetError().Code(), ErrorCode::OperationCancelled);
+    const auto recovered = Read({view, second}, false, "ResolvedSceneColor", 0, {}, {},
+                                [&](const fg::Builder& b) { EXPECT_EQ(previous(b), before); });
+    ASSERT_TRUE(recovered.IsOk()) << FormatError(recovered.GetError());
+    gpu.CollectRetired();
+    EXPECT_EQ(TaaResources(), warmed);
+
+    const auto sizeChange = Read({resized}, false, "ResolvedSceneColor", 0, {}, {}, checkSeed);
+    ASSERT_TRUE(sizeChange.IsOk()) << FormatError(sizeChange.GetError());
+    gpu.CollectRetired();
+    EXPECT_EQ(TaaResources().size(), 6U);
+    Environment().antiAliasing = scene::AntiAliasingMode::Off;
+    const auto off = Read({resized}, false, "SceneColor");
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    gpu.CollectRetired();
+    EXPECT_TRUE(TaaResources().empty());
+    Environment().antiAliasing = scene::AntiAliasingMode::TAA;
+    const auto enabled = Read({resized}, false, "ResolvedSceneColor", 0, {}, {}, checkSeed);
+    ASSERT_TRUE(enabled.IsOk()) << FormatError(enabled.GetError());
+    ASSERT_TRUE(scene_->Shutdown().IsOk());
+    gpu.CollectRetired();
+    EXPECT_TRUE(TaaResources().empty());
+}
+
+TEST_F(ForwardTaa, ResolveSanitizesNonFiniteAndOverRangeHdrBeforeFeedback) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    ASSERT_TRUE(Prepare(255, false, {}, 0, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    HideSeedMesh();
+    constexpr render::Extent2D extent{31, 23};
+    constexpr auto usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst;
+    constexpr auto format = rhi::Format::R16G16B16A16_SFloat;
+    auto view = LitView(Camera(false, extent), extent);
+    auto& gpu = *setup_->context.gpuRuntime;
+    auto& device = gpu.GetDevice();
+    auto source = gpu.CreateTexture(
+        {.width = extent.width, .height = extent.height, .format = format, .usage = usage});
+    ASSERT_TRUE(source.IsOk()) << FormatError(source.GetError());
+    postprocess::TaaPass pass;
+    constexpr std::size_t center = (extent.height / 2) * extent.width + extent.width / 2;
+    const std::array<std::uint16_t, 4> grey{0x3400U, 0x3400U, 0x3400U, 0x3c00U};
+    std::vector<std::array<std::uint16_t, 4>> pixels(extent.width * extent.height, grey);
+    pixels[center] = {0x7e00U, 0x7c00U, 0x7bffU, 0x3c00U}; // qNaN, +Inf, 65504, 1.
+    const auto result = [&]() -> Result<void> {
+        const auto upload = [&]() -> Result<void> {
+            DUCT_TRY_ASSIGN(auto uploaded,
+                            gpu.UploadTexture2D({.dst = source.Unwrap(),
+                                                 .width = extent.width,
+                                                 .height = extent.height,
+                                                 .format = format,
+                                                 .data = std::as_bytes(std::span{pixels})}));
+            return gpu.ConsumeUpload(uploaded);
+        };
+        DUCT_TRY(upload());
+        const auto append = [&](fg::Graph& graph) -> Result<void> {
+            auto& builder = graph.GetBuilder();
+            const auto input = builder.ImportTexture(
+                "TaaHdrFixture", source.Unwrap(),
+                {.width = extent.width,
+                 .height = extent.height,
+                 .usage = usage,
+                 .format = format,
+                 .initialState = rhi::ResourceState::ShaderRead,
+                 .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                 .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                 .outputKind = fg::FrameOutputKind::Offscreen,
+                 .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+            auto color = *scene_->runtime->GetPublishedSceneColor(view.outputId);
+            color.texture.resource = input;
+            const auto depth = scene_->runtime->GetPublishedSceneDepth(view.outputId);
+            const auto& resources = builder.GetResourceDeclarations();
+            const auto motion = std::ranges::find(resources, "SceneMotion",
+                                                  &fg::Builder::ResourceDeclaration::name);
+            if (motion == resources.end())
+                return Result<void>::Err(ErrorCode::InvalidState, "Missing TAA fixture motion",
+                                         ErrorSubsystem::Rendering);
+            DUCT_TRY_ASSIGN(const auto frame, device.GetFrameResourceContext());
+            DUCT_TRY_ASSIGN([[maybe_unused]] const auto resolved,
+                            pass.Append(gpu, *scene_->shaderLibrary, graph, color, *depth,
+                                        motion->handle, frame, view.exposureContext));
+            return Result<void>::Ok();
+        };
+        const auto capture = [&]() -> Result<Capture> {
+            DUCT_TRY_ASSIGN(auto frame,
+                            Read({view}, false, "ResolvedSceneColor", 0, {}, {}, {}, append));
+            DUCT_TRY(pass.EndFrame(gpu, true, {.progress = device.GetLastSubmittedGpuProgress()}));
+            return Result<Capture>::Ok(std::move(frame));
+        };
+        for (int i = 0; i < 3; ++i) {
+            DUCT_TRY_ASSIGN(const auto frame, capture());
+            for (const auto& pixel : frame.pixels)
+                for (const auto channel : pixel.Color()) {
+                    EXPECT_TRUE(std::isfinite(channel));
+                    EXPECT_GE(channel, 0.0F);
+                    EXPECT_LE(channel, 65000.0F);
+                }
+            EXPECT_EQ(frame.pixels[0].Color(), (std::array{0.25F, 0.25F, 0.25F}));
+            if (i == 0)
+                EXPECT_EQ(frame.pixels[center].Color(), (std::array{0.0F, 0.0F, 64992.0F}));
+        }
+        // Alternate a one-texel specular peak over the same HDR envelope.
+        constexpr std::array<std::uint16_t, 4> dim{0x4800U, 0x4800U, 0x4800U, 0x3c00U};
+        constexpr std::array<std::uint16_t, 4> bright{0x5400U, 0x5400U, 0x5400U, 0x3c00U};
+        std::ranges::fill(pixels, dim);
+        float low = 64.0F, high = 0.0F;
+        for (int i = 0; i < 8; ++i) {
+            view.exposureContext.cameraCut = i == 0;
+            pixels[center] = i % 2 != 0 ? bright : dim;
+            DUCT_TRY(upload());
+            DUCT_TRY_ASSIGN(const auto frame, capture());
+            const auto value = frame.pixels[center].Color()[0];
+            low = (std::min)(low, value);
+            high = (std::max)(high, value);
+        }
+        std::printf("[TAA HDR] 8..64 fixture peak resolves to %.5g..%.5g\n", low, high);
+        EXPECT_GE(low, 7.99F);
+        EXPECT_LE(high - low, (64.0F - 8.0F) * .5F);
+        return Result<void>::Ok();
+    }();
+    device.WaitIdle();
+    const auto token =
+        device.IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics, "taa_fixture_shutdown");
+    ASSERT_TRUE(token.IsOk()) << FormatError(token.GetError());
+    EXPECT_TRUE(pass.Destroy(gpu, token.Unwrap()).IsOk());
+    EXPECT_TRUE(gpu.RetireTexture(source.Unwrap(), token.Unwrap()).IsOk());
+    gpu.CollectRetired();
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+}
+
+TEST_F(ForwardTaa, EditorOverlaysAndProbeViewsStayOnTheUnjitteredGrid) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, false, {.1F, .1F, .1F}, 0, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    HideSeedMesh();
+    const auto selected =
+        Surface({0xa22d, 2}, "/taa/selected.mesh", MakeQuadMesh(-.37F, .37F, -.31F, .31F),
+                {.position = {-.22F, .27F, 0}, .rotation = math::Quat::FromEuler(0, 0, .26F)});
+    constexpr render::Extent2D extent{133, 101};
+    const auto camera = Camera(true, extent, {.28F, .34F, 3.0F}, {.03F, -.11F, 0});
+    auto view = LitView(camera, extent);
+    view.objectMask.selectedSceneEntityIds.push_back(scene_->scene.GetSceneId(selected).value());
+    auto* device = setup_->context.device.get();
+    const auto* shaders = &*scene_->shaderLibrary;
+    auto grid =
+        render_overlays::AnalyticGridPass::Create({.device = device, .shaderLibrary = shaders});
+    auto outline = render_overlays::EditorSelectionOutlinePass::Create(
+        {.device = device, .shaderLibrary = shaders});
+    auto lines = render_overlays::WorldLinePass::Create(*device, *shaders);
+    ASSERT_TRUE(grid.IsOk()) << FormatError(grid.GetError());
+    ASSERT_TRUE(outline.IsOk()) << FormatError(outline.GetError());
+    ASSERT_TRUE(lines.IsOk()) << FormatError(lines.GetError());
+    const render_overlays::AnalyticGridColor green{0, .5F, 0, 1};
+    const std::array gridConfigs{
+        render_overlays::AnalyticGridViewConfig{view.outputId,
+                                                {.minorSpacing = .19F,
+                                                 .plane = render_overlays::GridPlane::XY,
+                                                 .planeOffset = -.5F,
+                                                 .minorColor = green,
+                                                 .majorColor = green,
+                                                 .axisUColor = green,
+                                                 .axisVColor = green}}};
+    ASSERT_TRUE(grid.Unwrap()->SetConfigs(gridConfigs).IsOk());
+    ASSERT_TRUE(outline.Unwrap()
+                    ->SetConfig({.visibleColor = {1, 0, 0, 1}, .occludedColor = {1, 0, 0, 1}})
+                    .IsOk());
+    const std::array lineConfigs{render_overlays::WorldLineViewConfig{
+        .outputId = view.outputId,
+        .segments = {{{0, 0, 1, 1}, {0, 0, 1, 1}, {.34F, -.19F, .38F}, {.64F, .16F, .40F}, 2.F}}}};
+    ASSERT_TRUE(lines.Unwrap()->SetConfigs(lineConfigs).IsOk());
+    const auto configured = scene_->runtime->ConfigureOverlayPasses(
+        {.passes = {{.id = "grid",
+                     .phases = {render::OverlayPhase::SceneColorBeforeTonemap},
+                     .pass = grid.Unwrap()},
+                    {.id = "outline",
+                     .phases = {render::OverlayPhase::ViewportColorAfterTonemap},
+                     .writesSceneColor = false,
+                     .readsViewportColor = true,
+                     .writesViewportColor = true,
+                     .pass = outline.Unwrap()},
+                    {.id = "lines",
+                     .phases = {render::OverlayPhase::ViewportColorAfterTonemap},
+                     .writesSceneColor = false,
+                     .readsViewportColor = true,
+                     .writesViewportColor = true,
+                     .pass = lines.Unwrap()}}});
+    ASSERT_TRUE(configured.IsOk()) << FormatError(configured.GetError());
+    const auto marks = [](const ViewportReadback& image) {
+        std::array<std::vector<std::size_t>, 3> result;
+        for (std::uint32_t y = 0; y < extent.height; ++y) {
+            for (std::uint32_t x = 0; x < extent.width; ++x) {
+                const auto c = ReadPixel(image, x, y);
+                const auto pixel = y * extent.width + x;
+                if (c.r > 248 && c.g < 6 && c.b < 6)
+                    result[0].push_back(pixel);
+                if (c.b > 248 && c.r < 6 && c.g < 6)
+                    result[1].push_back(pixel);
+                // Probe the unobstructed grid away from the selected mesh and world line.
+                if (x < 26 && c.g > 20 && c.r < 6 && c.b < 6)
+                    result[2].push_back(pixel);
+            }
+        }
+        return result;
+    };
+    const auto baseline = Read({view}, false, "IndexedObjectMaskClass");
+    ASSERT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
+    ASSERT_TRUE(outline.Unwrap()->FrameDiagnostics().consumedObjectMask);
+    const auto expectedMarks = marks(baseline.Unwrap().viewport);
+    for (const auto& pixels : expectedMarks)
+        EXPECT_GT(pixels.size(), 20U);
+    Environment().antiAliasing = scene::AntiAliasingMode::TAA;
+    for (int i = 0; i < 6; ++i) {
+        const auto shifted = Read({view}, false, "IndexedObjectMaskClass");
+        ASSERT_TRUE(shifted.IsOk()) << FormatError(shifted.GetError());
+        EXPECT_EQ(shifted.Unwrap().pixels, baseline.Unwrap().pixels);
+        EXPECT_EQ(marks(shifted.Unwrap().viewport), expectedMarks);
+    }
+    ASSERT_TRUE(scene_->runtime->ConfigureOverlayPasses({}).IsOk());
+    view.objectMask = {};
+    const auto noTemporal = [](const frame_graph::Builder& builder) {
+        EXPECT_FALSE(std::ranges::any_of(builder.GetDeclarations(), [](const auto& pass) {
+            return pass.name.starts_with("taa_resolve/") || pass.name.starts_with("motion_camera/");
+        }));
+    };
+    for (bool irradiance : {true, false}) {
+        auto probe = view;
+        probe.captureIrradiance = irradiance;
+        probe.captureReflectionRadiance = !irradiance;
+        probe.outputId.value = irradiance ? "taa.probe.irradiance" : "taa.probe.reflection";
+        Environment().antiAliasing = scene::AntiAliasingMode::Off;
+        const auto off = Read({probe}, false, "SceneColor", 0, 0, false, noTemporal);
+        ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+        Environment().antiAliasing = scene::AntiAliasingMode::TAA;
+        const auto on = Read({probe}, false, "SceneColor", 0, 0, false, noTemporal);
+        ASSERT_TRUE(on.IsOk()) << FormatError(on.GetError());
+        EXPECT_EQ(off.Unwrap().pixels, on.Unwrap().pixels);
+    }
+}
+
+class ForwardTaaPerformance : public ForwardTaa {
+  protected:
+    auto GpuBasedValidation() const noexcept -> bool override { return false; }
+};
+
+TEST_F(ForwardTaaPerformance, ResolveAt1080p) {
+    using namespace duct;
+    const auto enabled = tests::rendering::detail::ReadEnvironmentVariable("DUCT_TAA_GPU_TIMING");
+    ASSERT_TRUE(enabled.IsOk());
+    if (!enabled.Unwrap())
+        GTEST_SKIP() << "Set DUCT_TAA_GPU_TIMING for the 1080p timestamp fixture";
+    ASSERT_TRUE(Prepare(255, false, {}, 0, true).IsOk());
+    auto& context = setup_->context;
+    ASSERT_TRUE(context.adapter.has_value());
+    Environment().antiAliasing = scene::AntiAliasingMode::TAA;
+    const auto timer = app::GpuFrameTimer::Create(*context.device, 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    constexpr render::Extent2D extent{1920, 1080};
+    const auto camera = Camera(true, extent);
+    const auto view = LitView(camera, extent);
+    std::vector<double> samples;
+    for (int i = 0; i < 24; ++i) {
+        const auto result = RenderAndReadViewport(
+            *context.platform, *context.device, context.primaryPresentationTarget, *scene_->runtime,
+            *scene_->lifecycle, camera, {}, {view}, nullptr, {}, nullptr, {}, {}, 0.F,
+            timer.Unwrap().get());
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        if (i < 4)
+            continue;
+        const auto& latest = timer.Unwrap()->Latest();
+        ASSERT_EQ(latest.status, app::GpuTimingStatus::Ready);
+        const auto pass =
+            std::ranges::find(latest.passes, "taa_resolve/taa.fixture", &app::GpuPassTiming::name);
+        ASSERT_NE(pass, latest.passes.end());
+        samples.push_back(pass->gpuNs / 1.0e6);
+    }
+    std::ranges::sort(samples);
+    std::printf("[TAA timing 1080p] %s: P50=%.3f ms P95=%.3f ms\n", context.adapter->name.c_str(),
+                .5 * (samples[9] + samples[10]), samples[18]);
 }
 
 TEST_F(ForwardGtao, FiveDepthMipsAndTiltedPlanesMatchTheirContracts) {

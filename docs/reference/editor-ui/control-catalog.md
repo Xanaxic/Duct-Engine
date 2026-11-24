@@ -167,6 +167,9 @@ Environment 的 **Bloom** 留在 Inspector，复用标准 Checkbox。开启后�
 `Intensity`（0–4）、`Threshold`（0–16）、`Soft Knee`（0–1）、`Filter Radius`（0.25–2）。
 关闭保留作者值并隐藏子项；非法值使用组件内只读警告。Bloom 是场景级配置，不进入快调栏。
 
+Environment 的 **Anti-Aliasing** 位于 Bloom 之后，复用标准 Select（**Off** / **TAA**）。
+它是场景级渲染选项，通常在配置场景时选择一次，不需要看着视口反复微调，因此不上 Scene Context Bar。
+
 ## 标准 Checkbox
 
 ### 语义

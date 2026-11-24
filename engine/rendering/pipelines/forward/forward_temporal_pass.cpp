@@ -26,6 +26,7 @@ constexpr auto kTransformUsage = rhi::BufferUsage::Storage | rhi::BufferUsage::T
 struct CameraUniforms {
     math::float4x4 currentInverse, previous;
     std::array<std::uint32_t, 4> extentFlags;
+    math::float4 jitterUv;
 };
 struct DynamicUniforms {
     math::float4x4 render, current, previous;
@@ -34,9 +35,10 @@ struct AoUniforms {
     math::float4x4 currentInverse;
     math::float4 previousViewZ;
     std::array<std::uint32_t, 4> extentFlags;
+    math::float4 jitterDeltaUv;
 };
-static_assert(sizeof(CameraUniforms) == 144 && sizeof(DynamicUniforms) == 192 &&
-              sizeof(AoUniforms) == 96);
+static_assert(sizeof(CameraUniforms) == 160 && sizeof(DynamicUniforms) == 192 &&
+              sizeof(AoUniforms) == 112);
 
 auto Workgroups(std::uint32_t extent) -> std::uint32_t {
     return extent / 8 + (extent % 8 != 0);
@@ -168,7 +170,9 @@ auto TemporalPass::EnsureSamplers(gpu_runtime::Runtime& gpu, bool linear) -> Res
 
 auto TemporalPass::PrepareMotion(gpu_runtime::Runtime& gpu, const shader::Library& shaders,
                                  TemporalView& view, const TemporalViewSample& sample,
-                                 bool cameraCut, const GeometryDraws& geometry) -> Result<void> {
+                                 const math::float4x4& renderViewProjection,
+                                 const math::float4x4& inverseRenderViewProjection, bool cameraCut,
+                                 const GeometryDraws& geometry) -> Result<void> {
     view.frame = {.prepared = true};
     view.pending = sample;
     view.draws.clear();
@@ -185,7 +189,8 @@ auto TemporalPass::PrepareMotion(gpu_runtime::Runtime& gpu, const shader::Librar
         DUCT_TRY(camera_.Ensure(device, shaders, "scene_renderer.motion_camera"));
     }
     DUCT_TRY(EnsureSamplers(gpu, false));
-    DUCT_TRY_ASSIGN(view.frame.inverseViewProjection, sample.unjitteredViewProjection.TryInverse());
+    view.frame.renderViewProjection = renderViewProjection;
+    view.frame.inverseRenderViewProjection = inverseRenderViewProjection;
     const auto& last = view.committed;
     view.frame.motionHistory = last.valid && !cameraCut && last.key == sample.key &&
                                SameTemporalExtent(last.extent, sample.extent);
@@ -327,7 +332,7 @@ auto TemporalPass::PrepareDraws(gpu_runtime::Runtime& gpu, const shader::Library
                                                            .debugName = "motion_transforms"}));
     }
     DUCT_TRY(device.WriteBuffer(slot.staging, 0, std::as_bytes(std::span{view.transforms})));
-    const DynamicUniforms uniforms{view.pending.unjitteredViewProjection,
+    const DynamicUniforms uniforms{view.frame.renderViewProjection,
                                    view.pending.unjitteredViewProjection,
                                    view.committed.unjitteredViewProjection};
     DUCT_TRY(PrepareBinding(gpu, slot.dynamic, motionBindings_,
@@ -385,9 +390,10 @@ auto TemporalPass::AppendMotion(gpu_runtime::Runtime& gpu, const shader::Library
         view.slots.resize(frameSlot.framesInFlight);
     view.frame.slot = &view.slots[frameSlot.frameSlot];
     auto& slot = *view.frame.slot;
-    const CameraUniforms uniforms{view.frame.inverseViewProjection,
+    const CameraUniforms uniforms{view.frame.inverseRenderViewProjection,
                                   view.committed.unjitteredViewProjection,
-                                  {width, height, view.frame.motionHistory ? 1U : 0U, 0U}};
+                                  {width, height, view.frame.motionHistory ? 1U : 0U, 0U},
+                                  {view.pending.jitterUv.x, view.pending.jitterUv.y, 0, 0}};
     DUCT_TRY(PrepareBinding(gpu, slot.camera, camera_.bindings,
                             std::as_bytes(std::span{&uniforms, 1}),
                             gpu_runtime::DescriptorKind::StorageTexture, "motion_camera"));
@@ -546,9 +552,11 @@ auto TemporalPass::AppendAo(gpu_runtime::Runtime& gpu, const shader::Library& sh
         frame.aoHistory ? import(history.read) : std::array{spatial.output, spatial.workingDepth};
     frame.next = import(frame.write);
     const auto& m = view.committed.view.m;
-    const AoUniforms uniforms{frame.inverseViewProjection,
+    const auto jitterDelta = view.committed.jitterUv - view.pending.jitterUv;
+    const AoUniforms uniforms{frame.inverseRenderViewProjection,
                               {-m[0][2], -m[1][2], -m[2][2], -m[3][2]},
-                              {width, height, frame.aoHistory ? 1U : 0U, 0U}};
+                              {width, height, frame.aoHistory ? 1U : 0U, 0U},
+                              {jitterDelta.x, jitterDelta.y, 0, 0}};
     auto& binding = frame.slot->ao;
     DUCT_TRY(PrepareBinding(gpu, binding, ao_.bindings, std::as_bytes(std::span{&uniforms, 1}),
                             gpu_runtime::DescriptorKind::StorageTexture, "gtao_temporal"));

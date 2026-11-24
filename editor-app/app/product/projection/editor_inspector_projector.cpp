@@ -418,6 +418,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                     stored.minimum = scene::kBloomRadiusMin;
                     stored.maximum = scene::kBloomRadiusMax;
                 }
+            } else if (environment && property.name == "antiAliasing") {
+                stored.label = "Anti-Aliasing";
             } else if (environment && property.type == core::PropertyType::Float32) {
                 const auto inDomain = [](float value, float minimum, float maximum) {
                     return std::isfinite(value) && value >= minimum && value <= maximum;
@@ -645,37 +647,21 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             }
         }
         if (environment) {
-            const UiKey warningKey{nextKey++};
-            const UiKey aoWarningKey{nextKey++};
-            const UiKey bloomWarningKey{nextKey++};
-            const auto issue = scene::ValidateExposureFields(environment->Exposure());
-            if (issue != scene::ExposureFieldIssue::None) {
+            const std::array messages{
+                scene::ExposureIssueMessage(scene::ValidateExposureFields(environment->Exposure())),
+                scene::AmbientOcclusionIssueMessage(
+                    scene::ValidateAmbientOcclusionFields(environment->AmbientOcclusion())),
+                scene::BloomIssueMessage(scene::ValidateBloomFields(environment->Bloom())),
+                scene::AntiAliasingIssueMessage(
+                    scene::ValidateAntiAliasingFields(environment->AntiAliasing()))};
+            for (const auto* message : messages) {
+                const UiKey warningKey{nextKey++};
+                if (*message == '\0')
+                    continue;
                 section.properties.push_back({.key = warningKey,
                                               .address = {.entity = selectedId},
                                               .kind = StoredRowKind::Text,
-                                              .textValue = scene::ExposureIssueMessage(issue),
-                                              .warning = true,
-                                              .fullWidth = true,
-                                              .advance = 40.0F});
-            }
-            const auto aoIssue =
-                scene::ValidateAmbientOcclusionFields(environment->AmbientOcclusion());
-            if (aoIssue != scene::AmbientOcclusionFieldIssue::None) {
-                section.properties.push_back(
-                    {.key = aoWarningKey,
-                     .address = {.entity = selectedId},
-                     .kind = StoredRowKind::Text,
-                     .textValue = scene::AmbientOcclusionIssueMessage(aoIssue),
-                     .warning = true,
-                     .fullWidth = true,
-                     .advance = 40.0F});
-            }
-            const auto bloomIssue = scene::ValidateBloomFields(environment->Bloom());
-            if (bloomIssue != scene::BloomFieldIssue::None) {
-                section.properties.push_back({.key = bloomWarningKey,
-                                              .address = {.entity = selectedId},
-                                              .kind = StoredRowKind::Text,
-                                              .textValue = scene::BloomIssueMessage(bloomIssue),
+                                              .textValue = message,
                                               .warning = true,
                                               .fullWidth = true,
                                               .advance = 40.0F});

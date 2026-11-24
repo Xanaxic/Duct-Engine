@@ -149,9 +149,34 @@ view. A changed camera/world key or AO re-enable starts a new accumulation. Moti
 bind groups and buffers reuse the acquired frame slot. Forward retires replaced histories at
 resize, AO disable, view removal or shutdown.
 FrameGraph synchronizes imported history images and the transient working textures. Scene color
-reads SceneGTAO at Frame binding 7; transparent, exposure, overlay, and tonemap order is unchanged.
+reads SceneGTAO at Frame binding 7. AO history follows raster samples: with camera jitter it
+reprojects using the previous minus current jitter offset in addition to unjittered motion.
 Wireframe, previews and probe captures without a prepass produce neither motion nor temporal AO.
 Lit views without GTAO bind the shared 1×1 PBR white texture and clear bit 1.
+
+### Temporal anti-aliasing
+
+`EnvironmentComponent` v5 adds **Anti-Aliasing: Off / TAA**. Off is the default for new and
+older scenes. TAA runs only on normal lit views with a camera, depth/normal prepass and a render
+extent of at least 2×2; wireframe, diagnostic and probe capture views never jitter or resolve TAA.
+
+An eight-phase Halton(2,3) subpixel offset shifts the logical projection used to rasterize the
+scene. Prepass, sky, geometry, transparency and probe previews share it. GTAO and motion reconstruct
+depth with the shifted projection; motion subtracts the current pixel offset and stays in
+unjittered UV. CSM, cluster construction, object masks, grid, outlines and world lines keep the
+unshifted camera. The backend vertex clip adapter remains the only D3D12 Y flip.
+
+PostChain resolves the fully drawn HDR scene after transparency. Exposure, analytic grid, Bloom
+and tonemap all consume the resolved HDR color; the history stores the result before any editor
+overlay. The resolve dilates motion from the closest depth, samples history with five Catmull–Rom
+taps, and clips it against the current 3×3 color variance in luminance-compressed YCoCg.
+Non-finite HDR components are cleared and the range is bounded for FP16. Each view advances its
+phase and ping-pong history only after submission; camera cuts, key changes, resize and enabling
+TAA restart accumulation. Views without TAA use SceneColor directly.
+
+A sudden disocclusion can soften briefly. Fast camera motion can leave mild lag on translucent
+surfaces that do not write depth or velocity. Neither effect uses a reactive mask or a sharpening
+pass.
 
 The full Forward variant uses 27 fragment sampled images and 27 samplers; the shared D3D12 root
 tables keep it at 25 DWORD. Local reflection admission checks the descriptor counts of the selected
@@ -293,6 +318,10 @@ preview only while the static opaque receiver set and every receiver mesh artifa
 The status bar names the stale layer; incremental Bake replaces it. An incompatible receiver
 set detaches the atlas. Reflection capture and standalone runtime still require the exact current
 input revision; neither consumes stale preview lighting.
+If a stale lightmap includes direct light from a local light with **Bake Direct Light** checked,
+editing that light's switch or parameters, or unchecking **Bake Direct Light**, can leave the old
+direct contribution or add it twice until rebake. Stage 2 will resolve this with multi-page
+lightmaps and revised light modes.
 The independent recipe is `.ductbake`; its Asset Browser type is **Baked Reflection**, grouped
 under its source Scene and labeled with the probe name. The component remains **Reflection Probe**.
 Display grouping does not change resource identity or DRFL storage. `.ductenv` remains the global

@@ -35,6 +35,18 @@
 namespace duct::render_pipeline_forward {
 
 namespace {
+constexpr auto Halton(std::uint32_t index, std::uint32_t base) noexcept -> float {
+    const float reciprocal = 1.0F / static_cast<float>(base);
+    float place = reciprocal;
+    float value = 0.0F;
+    while (index != 0) {
+        value += static_cast<float>(index % base) * place;
+        index /= base;
+        place *= reciprocal;
+    }
+    return value;
+}
+
 auto CpuIrradianceVolumes(const scene_renderer::RenderIrradianceVolume* source,
                           const resource::Registry& resources)
     -> Result<std::vector<render_residency::IrradianceVolumeInput>> {
@@ -1275,6 +1287,38 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto sceneDepthFormat = publishedSceneDepth->texture.format;
     const auto renderWidth = publishedSceneColor->texture.extent.width;
     const auto renderHeight = publishedSceneColor->texture.extent.height;
+    const auto extent = publishedSceneColor->texture.extent;
+    const auto& historyContext = frame.view.exposureContext;
+    const auto& environment = frame.scene.environment.scene;
+    const bool allowsTaa =
+        view.settings.enableDepthNormalPrepass && !view.settings.captureIrradiance &&
+        !view.settings.captureReflectionRadiance &&
+        std::holds_alternative<ViewLitShading>(view.settings.shading) &&
+        view.settings.indirectLightingView == render::IndirectLightingView::Normal &&
+        renderWidth >= 2 && renderHeight >= 2 && view.camera.hasActiveCamera;
+    if (allowsTaa && environment.antiAliasingIssue != scene::AntiAliasingFieldIssue::None) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 scene::AntiAliasingIssueMessage(environment.antiAliasingIssue),
+                                 ErrorSubsystem::Rendering);
+    }
+    const bool taa = allowsTaa && environment.antiAliasing.mode == scene::AntiAliasingMode::TAA;
+    auto renderProjection = view.camera.projectionMatrix;
+    math::float2 jitterUv{};
+    if (taa) {
+        const auto tap =
+            postChain_.TaaFrameIndex(view.settings.outputId, extent, historyContext) % 8 + 1;
+        jitterUv = {(Halton(tap, 2) - 0.5F) / static_cast<float>(renderWidth),
+                    (Halton(tap, 3) - 0.5F) / static_cast<float>(renderHeight)};
+        auto shift = math::float4x4::Identity();
+        shift.m[3][0] = 2.0F * jitterUv.x;
+        shift.m[3][1] = 2.0F * jitterUv.y;
+        renderProjection = shift * view.camera.projectionMatrix;
+        view.frameUniforms.viewProjection = renderProjection * view.camera.viewMatrix;
+        DUCT_TRY_ASSIGN(view.frameUniforms.inverseViewProjection,
+                        view.frameUniforms.viewProjection.TryInverse());
+    } else {
+        postChain_.ObserveTaaOff(view.settings.outputId);
+    }
     const bool hasTransparentPass = std::holds_alternative<ViewLitShading>(view.settings.shading) &&
                                     !view.draws.transparent.empty();
     const bool hasProbePreviews =
@@ -1412,13 +1456,15 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const bool enableMotion = sceneViewNormal && renderWidth && renderHeight;
     auto& gpu = *device_.gpuRuntime;
     const auto& shaders = *localShaderLibrary_;
-    const auto& historyContext = frame.view.exposureContext;
     DUCT_TRY(temporal_.PrepareMotion(gpu, shaders, view.temporal,
                                      {.key = historyContext.key,
                                       .extent = {renderWidth, renderHeight},
                                       .unjitteredViewProjection = view.camera.viewProjectionMatrix,
                                       .view = view.camera.viewMatrix,
+                                      .jitterUv = jitterUv,
                                       .valid = enableMotion},
+                                     view.frameUniforms.viewProjection,
+                                     view.frameUniforms.inverseViewProjection,
                                      historyContext.cameraCut, view.draws));
     DUCT_TRY(temporal_.AppendMotion(
         gpu, shaders, builder, view.temporal, frameResource, sceneDepthResource, sceneDepthFormat,
@@ -1428,10 +1474,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     if (sceneViewNormal && ao.enabled && ao.intensity > 0.0F && renderWidth && renderHeight) {
         if (view.temporal.frame.aoHistory)
             view.temporal.pending.index = view.temporal.committed.index;
-        DUCT_TRY_ASSIGN(const auto parameters, BuildGtaoParameters(view.camera.projectionMatrix,
-                                                                   {renderWidth, renderHeight}, ao,
-                                                                   view.settings.outputId.value,
-                                                                   view.temporal.pending.index));
+        DUCT_TRY_ASSIGN(const auto parameters,
+                        BuildGtaoParameters(renderProjection, {renderWidth, renderHeight}, ao,
+                                            view.settings.outputId.value,
+                                            view.temporal.pending.index));
         DUCT_TRY(gtao_.Ensure(gpu, shaders));
         DUCT_TRY(gtao_.Append(builder, parameters, sceneDepthResource, sceneViewNormal->resource,
                               view.settings.outputId.value, view.gtaoFrame));
@@ -1751,6 +1797,15 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(readGtao());
     }
 
+    auto effectiveSceneColor = *publishedSceneColor;
+    if (taa) {
+        DUCT_TRY_ASSIGN(effectiveSceneColor,
+                        postChain_.AppendTaa(context.frameGraph, *publishedSceneColor,
+                                             *publishedSceneDepth, view.temporal.frame.motion,
+                                             frameResource, historyContext));
+    }
+    view.postColor = effectiveSceneColor.texture.resource;
+
     std::optional<render::ObjectMaskBindings> producedObjectMask;
     if (objectMaskPass_ == nullptr) {
         return Result<void>::Err(ErrorCode::NotInitialized,
@@ -1800,7 +1855,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             DUCT_TRY_ASSIGN(
                 exposureBuffer,
                 postChain_.AppendExposure(
-                    context.frameGraph, *publishedSceneColor, frameResource,
+                    context.frameGraph, effectiveSceneColor, frameResource,
                     frame.view.exposureContext, frozen,
                     {.minEV = authored.minEV,
                      .maxEV = authored.maxEV,
@@ -1826,7 +1881,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         overlayContext.emplace(render::OverlayFrameContext{
             .frameGraph = context.frameGraph,
             .expectedIdentity = graphIdentity,
-            .sceneColor = publishedSceneColor,
+            .sceneColor = effectiveSceneColor,
             .sceneDepth = publishedSceneDepth,
             .displayColor = std::nullopt,
             .objectMask = producedObjectMask,
@@ -1867,7 +1922,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     }
     const auto displayColor = displayColorResult.Unwrap();
     auto tonemapResult =
-        postChain_.Build(context.frameGraph, *publishedSceneColor, displayColor, displayTransform,
+        postChain_.Build(context.frameGraph, effectiveSceneColor, displayColor, displayTransform,
                          exposure, frameResource.frameSlot, exposureBuffer, view.bloom);
     if (tonemapResult.IsErr()) {
         view.targets.ClearPublishedGraphBindings();
@@ -2536,15 +2591,7 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
     for (auto* view : activeViews_) {
         if (view->preparingLocalShadows)
             continue;
-        const auto publishedSceneColor = view->targets.PublishedSceneColor();
-        if (!publishedSceneColor.has_value()) {
-            return Result<void>::Err(
-                ErrorCode::InvalidState,
-                "Forward physicalized frame has no published SceneColor binding",
-                duct::ErrorSubsystem::Rendering);
-        }
-        const auto sceneColorResource = publishedSceneColor->texture.resource;
-        const auto physicalSceneColor = physicalization.textureHandles.find(sceneColorResource);
+        const auto physicalSceneColor = physicalization.textureHandles.find(view->postColor);
         if (physicalSceneColor == physicalization.textureHandles.end() ||
             !physicalSceneColor->second.IsValid()) {
             return Result<void>::Err(

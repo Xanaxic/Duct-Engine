@@ -4,6 +4,7 @@
 #include "engine/rendering/postprocess/bloom_pass.h"
 #include "engine/rendering/postprocess/exposure_pass.h"
 #include "engine/rendering/postprocess/postprocess_types.h"
+#include "engine/rendering/postprocess/taa_pass.h"
 #include "engine/rendering/postprocess/tonemap_pass.h"
 #include "engine/rendering/render_core/render_graph_semantics.h"
 #include "engine/rendering/rhi/rhi_shader.h"
@@ -62,6 +63,15 @@ class PostChain final {
     AppendExposure(frame_graph::Graph& graph, const render::ColorGraphBinding& sceneColor,
                    rhi::FrameResourceContext frame, render::ExposureHistoryContext context,
                    bool frozen, ExposureReduction reduction) -> Result<frame_graph::ResourceHandle>;
+    [[nodiscard]] auto TaaFrameIndex(const render::OutputId& output, render::Extent2D extent,
+                                     const render::ExposureHistoryContext& context) const noexcept
+        -> std::uint32_t;
+    [[nodiscard]] auto
+    AppendTaa(frame_graph::Graph& graph, const render::ColorGraphBinding& color,
+              const render::DepthGraphBinding& depth, frame_graph::ResourceHandle motion,
+              rhi::FrameResourceContext frame, const render::ExposureHistoryContext& context)
+        -> Result<render::ColorGraphBinding>;
+    void ObserveTaaOff(const render::OutputId& output) noexcept;
     void ObserveManual(const render::OutputId& outputId);
     void EndFrame(bool submitted, rhi::GpuRetirementToken token) noexcept;
     [[nodiscard]] auto RetireView(const render::OutputId& outputId, rhi::GpuRetirementToken token)
@@ -111,6 +121,7 @@ class PostChain final {
     TonemapPassResources autoTonemapResources_{};
     std::array<TonemapPassResources, 2> bloomTonemapResources_;
     BloomPass bloomPass_;
+    TaaPass taaPass_;
     ExposurePasses exposurePasses_;
     std::unordered_map<std::string, ViewInputs> viewInputs_;
     std::unordered_map<std::string, ExposureHistory> exposures_;

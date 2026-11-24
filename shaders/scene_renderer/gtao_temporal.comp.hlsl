@@ -1,9 +1,10 @@
 #include "gtao_parameters.hlsli"
 
 struct GtaoTemporalUniforms {
-    float4x4 currInvUnjitteredViewProjection;
+    float4x4 currInvRenderViewProjection;
     float4 prevViewZRow;
     uint4 extentFlags;
+    float4 jitterDeltaUv;
 };
 #ifdef __spirv__
 [[vk::binding(0, 0)]]
@@ -103,10 +104,11 @@ float Accumulate(int2 p, float current) {
     const float2 extent = float2(temporal.extentFlags.xy);
     const float2 currUv = (float2(p) + 0.5) / extent;
     const float2 velocity = sceneMotion.Load(int3(p, 0));
-    const float2 prevUv = currUv - velocity;
+    // Unlike resolved HDR color, depth/AO history is on the previous raster's sample grid.
+    const float2 prevUv = currUv - velocity + temporal.jitterDeltaUv.xy;
     if (!all(isfinite(prevUv)) || any(prevUv < 0.0) || any(prevUv >= 1.0))
         return current;
-    const float4 worldH = mul(temporal.currInvUnjitteredViewProjection,
+    const float4 worldH = mul(temporal.currInvRenderViewProjection,
                               float4(currUv * 2.0 - 1.0, sceneDepth.Load(int3(p, 0)), 1.0));
     if (!all(isfinite(worldH)) || abs(worldH.w) <= 1e-6)
         return current;
