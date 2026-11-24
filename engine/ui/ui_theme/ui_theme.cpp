@@ -128,7 +128,6 @@ auto MakeEditorGraphiteSource() -> SourceTokens {
     SourceColor(tokens, C::SurfacePanel, 0x20, 0x20, 0x20);
     SourceColor(tokens, C::SurfaceToolbar, 0x1C, 0x1C, 0x1C);
     SourceColor(tokens, C::SurfaceRaised, 0x26, 0x26, 0x26);
-    SourceColor(tokens, C::SurfaceRaisedLight, 0xB0, 0xB4, 0xB8);
     SourceColor(tokens, C::SurfaceRaisedHover, 0x34, 0x34, 0x34);
     SourceColor(tokens, C::SurfaceControl, 0x20, 0x20, 0x20);
     SourceColor(tokens, C::SurfaceControlHover, 0x2A, 0x2A, 0x2A);
@@ -141,7 +140,6 @@ auto MakeEditorGraphiteSource() -> SourceTokens {
     SourceColor(tokens, C::TextPrimary, 0xD0, 0xD0, 0xD0);
     SourceColor(tokens, C::TextSecondary, 0xA8, 0xA8, 0xA8);
     SourceColor(tokens, C::TextDisabled, 0x78, 0x78, 0x78);
-    SourceColor(tokens, C::TextOnLight, 0x24, 0x27, 0x2A);
     SourceColor(tokens, C::TextOnAccent, 0xFF, 0xFF, 0xFF);
     SourceColor(tokens, C::Accent, 0xF5, 0x80, 0x20);
     SourceColor(tokens, C::AccentHovered, 0xFF, 0x9A, 0x3D);

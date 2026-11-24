@@ -48,7 +48,7 @@ enum class ButtonIconTone : std::uint8_t {
 enum class ButtonSurface : std::uint8_t {
     Flat,
     Raised,
-    RaisedLight,
+    RaisedAccent,
 };
 
 struct ButtonDesc {

@@ -55,7 +55,7 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 | 下拉、数字、复选框 | `Select`、`NumberField`（内部 `dgui::NumberEdit`）、`DrawCheckbox` | `SurfaceInset` / `SurfaceControl`、`Border` / `BorderStrong`、`Accent` 焦点、`ToggleOnFill`；数字等宽，checkbox 18 px |
 | AA / Exposure 分段 | 复用 Inspector Mobility 现有两段式视觉和交互，及 `.seg` 的等宽结构；三处共用 `editor_widgets::SegmentedControl` | `SurfaceInset` 黑底、`Accent` 选中描边；`SurfaceChrome` / `SurfaceActive` |
 | Environment 资产 / Inspector 标题 | 复用 Inspector 的资产引用行和面板头；原型默认浏览器 Select 只演示选中值 | 四个标题均使用标准 Inspector 段头；单值数值保持单格宽度 |
-| 页脚 / 关闭 / 单行复位 | `Button(Dialog)`：`Reset Page`、`Close` 为 Secondary + Normal；`Button(ModalClose)` 为红色 ×，悬停红底白字；复位为安静 Utility 图标 | Reset Page 使用浅灰底、深色图文，Close 保持深灰底。两者共用 DrawRaisedSurface；禁用复位时降低底色亮度并去掉浮雕 |
+| 页脚 / 关闭 / 单行复位 | `Button(Dialog)`：`Reset Page`、`Close` 为 Secondary + Normal；`Button(ModalClose)` 默认灰色 ×，悬停时红底白叉；复位为安静 Utility 图标 | Reset Page 使用 Duct 橙（Accent）底、深色图文，Close 保持深灰底。两者共用 DrawRaisedSurface；禁用复位时降低底色亮度并去掉浮雕 |
 | 滚动、Tag、Tooltip | `Scrollbar` 固定 11 px Inspector gutter；Tag 复用既有语义；`DrawStandardTooltip` | `ScrollbarBackground` / `ScrollbarGrab` / `ScrollbarGrabHovered`；`TagWarning*`、`TagNeutral*`；`SurfacePopup` + `BorderStrong` |
 
 表单值列左对齐：数字、分段、下拉、项目名分别宽 112 / 168 / 180 / 210 logical px，不足时截短。Restart 紧跟下拉框，间距 8 px；复位图标距控件 6 px；需要 Restart 时排在标签之后。输入框外圆角 4 px，数值和单位之间留一空格。

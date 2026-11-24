@@ -39,7 +39,7 @@ constexpr float kWorkspaceEmptyRounding = 2.0F;
 constexpr float kModalCloseRounding = 4.0F;
 constexpr float kModalCloseIconInset = 8.0F;
 constexpr std::uint8_t kMutedIconAlpha = 96;
-constexpr std::uint8_t kDisabledLightFaceAlpha = 68;
+constexpr std::uint8_t kDisabledAccentFaceAlpha = 68;
 constexpr std::uint8_t kConsoleExecuteBorderAlpha = 84;
 
 struct ResolvedButtonStyle {
@@ -450,13 +450,12 @@ struct ChromeColors {
 
 [[nodiscard]] auto ModalCloseChrome(const ButtonDesc& desc, const dgui::InteractionResult& hit,
                                     const ResolvedButtonStyle& style) noexcept -> ChromeColors {
-    const bool hot = hit.hovered || hit.active;
-    const auto foreground = hot ? style.textOnAccent : style.error;
+    const auto foreground = hit.hovered ? style.textOnAccent : style.textSecondary;
     return {
         .fill = hit.active ? style.danger : style.dangerHover,
         .foreground = foreground,
         .icon = foreground,
-        .drawFill = hot,
+        .drawFill = hit.hovered,
         .rounding = kModalCloseRounding / desc.scale.Value(),
     };
 }
@@ -646,13 +645,12 @@ auto Button(const dgui::Context& context, dgui::Canvas& canvas, const ButtonDesc
         dgui::ResolveButtonInteractionState(hit, desc.disabled, desc.selected);
     ChromeColors chrome = ResolveChrome(desc, hit, style);
     auto face = style.raised;
-    if (desc.surface == ButtonSurface::RaisedLight) {
-        DUCT_TRY_ASSIGN(face, context.ResolveColor(ui_theme::ColorRole::SurfaceRaisedLight));
-        DUCT_TRY_ASSIGN(const auto ink, context.ResolveColor(ui_theme::ColorRole::TextOnLight));
-        chrome.foreground = desc.disabled ? style.textSecondary : ink;
+    if (desc.surface == ButtonSurface::RaisedAccent) {
+        face = style.accent;
+        chrome.foreground = desc.disabled ? style.textSecondary : style.chrome;
         chrome.icon = chrome.foreground;
         if (desc.disabled) {
-            chrome.fill = dgui::WithAlpha(face, kDisabledLightFaceAlpha);
+            chrome.fill = dgui::WithAlpha(face, kDisabledAccentFaceAlpha);
             chrome.drawBorder = false;
             chrome.rounding = 1.5F;
         }

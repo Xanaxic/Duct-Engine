@@ -20,6 +20,7 @@ namespace {
 
 constexpr std::uint8_t kInsetBorderAlpha = 96;
 constexpr float kInsetBorderThickness = 1.0F;
+constexpr auto kCastShadow = dgui::WithAlpha(0, 56);
 
 [[nodiscard]] auto ValidateDesc(const RaisedSurfaceDesc& desc) -> Result<void> {
     if (!dgui::IsFiniteNonEmptyRect(desc.rect) || !std::isfinite(desc.rounding) ||
@@ -100,6 +101,10 @@ auto DrawRaisedSurface(dgui::Canvas& canvas, const RaisedSurfaceDesc& desc) -> R
         std::pair{dgui::Vec2{right, top + cornerInset}, dgui::Vec2{right, bottom - cornerInset}},
     };
     const std::array deltas{topDelta, leftDelta, bottomDelta, rightDelta};
+    // The bevel belongs to the face; its antialiased edge must not tint the host behind it.
+    DUCT_TRY_ASSIGN(
+        auto faceClip,
+        canvas.BeginClipScope({.min = desc.rect.min, .max = desc.rect.max, .intersect = true}));
     for (std::size_t index = 0; index < edges.size(); ++index) {
         auto edge = canvas.AddLine(edges[index].first, edges[index].second,
                                    dgui::MakeSrgbDeltaOverlay(desc.baseColor, deltas[index]), 1.0F);
@@ -107,11 +112,12 @@ auto DrawRaisedSurface(dgui::Canvas& canvas, const RaisedSurfaceDesc& desc) -> R
             return edge;
         }
     }
+    DUCT_TRY(faceClip.End());
 
     if (desc.state != RaisedSurfaceState::Pressed) {
         const float shadowY = std::ceil(desc.rect.max.y) + 0.5F;
         auto shadow = canvas.AddLine({left + cornerInset, shadowY}, {right - cornerInset, shadowY},
-                                     dgui::MakeSrgbDeltaOverlay(desc.baseColor, -4), 1.0F);
+                                     kCastShadow, 1.0F);
         if (shadow.IsErr()) {
             return shadow;
         }

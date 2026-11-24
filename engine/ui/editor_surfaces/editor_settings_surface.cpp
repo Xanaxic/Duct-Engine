@@ -495,7 +495,7 @@ auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model, const ViewSta
                                 .iconRole = ui_theme::EditorIconRole::EditorUndo,
                                 .fontRole = Font::Small,
                                 .disabled = !model.canResetPage || result.selectedPage.has_value(),
-                                .surface = editor_widgets::ButtonSurface::RaisedLight,
+                                .surface = editor_widgets::ButtonSurface::RaisedAccent,
                                 .scale = scale}));
     DUCT_TRY_ASSIGN(
         const auto close,
