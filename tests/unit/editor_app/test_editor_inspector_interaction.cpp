@@ -1174,26 +1174,15 @@ TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKee
     auto& settings = added.Unwrap().get();
     const auto section = [&] {
         const auto sections = projection_->Model().sections;
-        return std::ranges::find(sections, "Environment Component",
-                                 &inspector::SectionModel::title);
+        return std::ranges::find(sections, "Exposure", &inspector::SectionModel::title);
     };
     ASSERT_TRUE(Reproject().IsOk());
-    auto environment = section();
-    ASSERT_NE(environment, projection_->Model().sections.end());
-    ASSERT_EQ(environment->rows.size(), 12U);
-    const auto rows = environment->rows;
-    EXPECT_EQ(std::get<inspector::BoolRowModel>(rows[1]).label, "Active");
-    EXPECT_EQ(std::get<inspector::GroupHeadingRowModel>(rows[2]).label, "Exposure");
-    EXPECT_EQ(std::get<inspector::FloatRowModel>(rows[4]).label, "Compensation");
-    EXPECT_EQ(std::get<inspector::FloatRowModel>(rows[5]).label, "Manual EV");
-    EXPECT_EQ(std::get<inspector::GroupHeadingRowModel>(rows[6]).label, "Ambient Occlusion");
-    EXPECT_EQ(std::get<inspector::GroupHeadingRowModel>(rows[10]).label, "Bloom");
-    const inspector::EnumRowModel* mode = nullptr;
-    for (const auto& row : environment->rows) {
-        if (const auto* choice = std::get_if<inspector::EnumRowModel>(&row);
-            choice && choice->label == "Mode")
-            mode = choice;
-    }
+    const auto exposure = section();
+    ASSERT_NE(exposure, projection_->Model().sections.end());
+    ASSERT_EQ(exposure->rows.size(), 3U);
+    EXPECT_EQ(std::get<inspector::FloatRowModel>(exposure->rows[1]).label, "Compensation");
+    EXPECT_EQ(std::get<inspector::FloatRowModel>(exposure->rows[2]).label, "Manual EV");
+    const auto* mode = std::get_if<inspector::EnumRowModel>(&exposure->rows[0]);
     ASSERT_NE(mode, nullptr);
     EXPECT_EQ(mode->label, "Mode");
     EXPECT_EQ(mode->presentation, inspector::EnumPresentation::Segments);
@@ -1229,8 +1218,8 @@ TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKee
     };
     ASSERT_TRUE(select(scene::ExposureMode::Auto).IsOk());
     ASSERT_TRUE(Reproject().IsOk());
-    ASSERT_EQ(section()->rows.size(), 17U);
-    EXPECT_EQ(std::get<inspector::EnumRowModel>(section()->rows[3]).key, key);
+    ASSERT_EQ(section()->rows.size(), 8U);
+    EXPECT_EQ(std::get<inspector::EnumRowModel>(section()->rows[0]).key, key);
     checkRange("Min EV", -24.0F, 5.0F, "EV");
     checkRange("Max EV", -4.0F, 24.0F, "EV");
     checkRange("Low Percent", 0.0F, 79.99F, "%");
@@ -1261,7 +1250,7 @@ TEST_F(InspectorInteractionFixture, AmbientOcclusionToggleHidesFieldsWithoutLosi
     const auto find = [&]<typename Row>(std::string_view label) -> const Row* {
         const auto sections = projection_->Model().sections;
         const auto section =
-            std::ranges::find(sections, "Environment Component", &inspector::SectionModel::title);
+            std::ranges::find(sections, "Ambient Occlusion", &inspector::SectionModel::title);
         if (section != sections.end()) {
             for (const auto& row : section->rows) {
                 if (const auto* value = std::get_if<Row>(&row); value && value->label == label)
@@ -1329,7 +1318,7 @@ TEST_F(InspectorInteractionFixture, InvalidAmbientOcclusionProjectsAReadOnlyWarn
     ASSERT_TRUE(Reproject().IsOk());
     const auto sections = projection_->Model().sections;
     const auto section =
-        std::ranges::find(sections, "Environment Component", &inspector::SectionModel::title);
+        std::ranges::find(sections, "Ambient Occlusion", &inspector::SectionModel::title);
     ASSERT_NE(section, sections.end());
     const auto* warning = std::get_if<inspector::TextRowModel>(&section->rows.back());
     ASSERT_NE(warning, nullptr);
@@ -1345,8 +1334,7 @@ TEST_F(InspectorInteractionFixture, BloomVisibilityPreservesFieldKeysAndAuthored
     auto& settings = added.Unwrap().get();
     const auto section = [&]() -> const inspector::SectionModel& {
         const auto sections = projection_->Model().sections;
-        return *std::ranges::find(sections, "Environment Component",
-                                  &inspector::SectionModel::title);
+        return *std::ranges::find(sections, "Bloom", &inspector::SectionModel::title);
     };
     const auto radius = [&]() -> const inspector::FloatRowModel* {
         for (const auto& row : section().rows)
@@ -1358,13 +1346,10 @@ TEST_F(InspectorInteractionFixture, BloomVisibilityPreservesFieldKeysAndAuthored
     ASSERT_TRUE(Reproject().IsOk());
     const auto hiddenRows = section().rows.size();
     EXPECT_EQ(radius(), nullptr);
-    const auto heading = std::ranges::find_if(section().rows, [](const auto& row) {
-        const auto* value = std::get_if<inspector::GroupHeadingRowModel>(&row);
-        return value && value->label == "Bloom";
-    });
-    ASSERT_NE(heading, section().rows.end());
-    ASSERT_NE(heading + 1, section().rows.end());
-    const auto toggleKey = std::get<inspector::BoolRowModel>(*(heading + 1)).key;
+    ASSERT_EQ(hiddenRows, 1U);
+    const auto& enabledRow = std::get<inspector::BoolRowModel>(section().rows.front());
+    EXPECT_EQ(enabledRow.label, "Enabled");
+    const auto toggleKey = enabledRow.key;
     const auto toggle = [&](bool enabled) {
         const std::array<inspector::Intent, 3> intents{
             inspector::EditPropertyIntent{.key = toggleKey,
@@ -1396,23 +1381,38 @@ TEST_F(InspectorInteractionFixture, BloomVisibilityPreservesFieldKeysAndAuthored
     EXPECT_TRUE(projection_->QuickProperties().empty());
 }
 
-TEST_F(InspectorInteractionFixture, EnvironmentEndsWithBloomAndHasNoProjectAntiAliasingRow) {
+TEST_F(InspectorInteractionFixture, EnvironmentSectionsCollapseIndependentlyAndHaveNoProjectAaRow) {
     ASSERT_TRUE(world_->AddComponent<scene::EnvironmentComponent>(entity_).IsOk());
     ASSERT_TRUE(Reproject().IsOk());
-    const auto sections = projection_->Model().sections;
-    const auto section =
-        std::ranges::find(sections, "Environment Component", &inspector::SectionModel::title);
-    ASSERT_NE(section, sections.end());
-    ASSERT_FALSE(section->rows.empty());
-    const auto* bloom = std::get_if<inspector::BoolRowModel>(&section->rows.back());
-    ASSERT_NE(bloom, nullptr);
-    EXPECT_EQ(bloom->label, "Enabled");
-    EXPECT_EQ(
-        std::get<inspector::GroupHeadingRowModel>(section->rows[section->rows.size() - 2]).label,
-        "Bloom");
-    for (const auto& row : section->rows) {
-        if (const auto* enumeration = std::get_if<inspector::EnumRowModel>(&row))
-            EXPECT_NE(enumeration->label, "Anti-Aliasing");
+    constexpr std::array names{"Environment", "Exposure", "Ambient Occlusion", "Bloom"};
+    const auto cards = [&] {
+        const auto sections = projection_->Model().sections;
+        const auto first =
+            std::ranges::find(sections, "Environment", &inspector::SectionModel::title);
+        return sections.subspan(static_cast<std::size_t>(first - sections.begin()));
+    };
+    ASSERT_GE(cards().size(), names.size());
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        EXPECT_EQ(cards()[i].title, names[i]);
+        EXPECT_TRUE(cards()[i].expanded);
+        for (const auto& row : cards()[i].rows)
+            if (const auto* e = std::get_if<inspector::EnumRowModel>(&row))
+                EXPECT_NE(e->label, "Anti-Aliasing");
+    }
+    ASSERT_EQ(cards()[0].rows.size(), 2U);
+    EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[0].rows[1]).label, "Active");
+    ASSERT_EQ(cards()[3].rows.size(), 1U);
+    EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[3].rows.front()).label, "Enabled");
+    InspectorIntentDispatcher dispatcher;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        for (const bool expanded : {false, true}) {
+            const std::array<inspector::Intent, 1> intents{
+                inspector::SetSectionExpandedIntent{cards()[i].key, expanded}};
+            ASSERT_TRUE(dispatcher.Dispatch(uiState_, *projection_, intents).IsOk());
+            ASSERT_TRUE(Reproject().IsOk());
+            for (std::size_t j = 0; j < names.size(); ++j)
+                EXPECT_EQ(cards()[j].expanded, j != i || expanded) << names[j];
+        }
     }
     EXPECT_TRUE(projection_->QuickProperties().empty());
 }
@@ -1425,8 +1425,7 @@ TEST_F(InspectorInteractionFixture, InvalidBloomProjectsAReadOnlyWarning) {
             .IsOk());
     ASSERT_TRUE(Reproject().IsOk());
     const auto sections = projection_->Model().sections;
-    const auto section =
-        std::ranges::find(sections, "Environment Component", &inspector::SectionModel::title);
+    const auto section = std::ranges::find(sections, "Bloom", &inspector::SectionModel::title);
     ASSERT_NE(section, sections.end());
     const auto* warning = std::get_if<inspector::TextRowModel>(&section->rows.back());
     ASSERT_NE(warning, nullptr);

@@ -64,8 +64,7 @@ Bottom Strip Span Grip、收起入口与恢复条、标准 Checkbox、公共文�
 
 普通下拉选择框的视觉语言固定为：
 
-- 紧凑的小矩形 trigger，轮廓接近直角矩形，只保留极轻微圆角；不得使用卡片式、胶囊式
-  或明显可见的大圆角；
+- 紧凑的小矩形 trigger，使用 4 logical px 圆角和 1 px 描边，不使用卡片式或胶囊式外形；
 - trigger 显示当前值，右侧显示向下 chevron；
 - 使用普通控件的背景、边框、文字、hover、pressed、open、focus、disabled 与 selection 主题语义，不使用功能专属颜色；
 - popup 外壳与 option row 由 `editor_widgets::SelectPopup` 统一绘制，普通 Select 与候选项入口共用；
@@ -153,7 +152,7 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
    不复制领域计算或另造控件。验收沿正式 Scene 入口核对上栏与 Inspector 同步、一条 Undo，
    以及预览中切选或缩窄导致整组消失时能恢复原值。
 
-Environment Inspector 顶部保留资产引用与 Active；下方以 Exposure、Ambient Occlusion、Bloom 的大写标题和水平细线分区，不加折叠箭头。
+Environment、Exposure、Ambient Occlusion、Bloom 是同一 EnvironmentComponent 的四个同级可折叠段，均沿用 Transform 的 Inspector 段头，各自记住折叠状态。第一段只显示环境资产和 Active。
 Exposure 先显示 Mode（文字分段选择）与 Compensation；Manual 显示
 Manual EV，Auto 显示 EV 范围、亮度分位与适应速度；两档共用 Compensation，
 切换不清空隐藏值。Auto 用当前视口的场景亮度测光，网格等视口叠加不参与测光；
@@ -557,9 +556,10 @@ Preferences…（Ctrl+,）打开 General，Global Toolbar 的齿轮打开本进�
 齿轮在模态打开时保持选中，不显示第二套缩放菜单。
 
 - `StructuredModal`：732 × 398 logical px（按可用面积夹紧、按 UI Scale 缩放一次），头脚各
-  44 px、侧栏 156 px。Header 的 SearchField 复用紧凑搜索外观，使用 Utility 图标清空；点分类也清空。
-- `Row`：PROJECT / EDITOR 分区下的扁平分类。正文用大写短标题加水平细线；与 Environment
-  Inspector 共用 `DrawFormGroupHeading`，不再嵌套折叠。正文滚动条预留 11 logical px。
+  44 px、侧栏 156 px。模态外框 6 logical px 圆角；头脚与侧栏边界用单像素分隔线。
+  Header 使用 `SearchField(ModalHeader)`：输入聚焦后整圈 Accent，Utility 图标清空；点分类也清空。
+- `Row(Navigation)`：PROJECT / EDITOR 下的分类使用圆角选中底，左侧 Accent 条上下各内缩 4 px。
+  仅 Settings 正文使用 `DrawFormGroupHeading` 的标题和单像素细线，滚动条预留 11 logical px。
 - `Select`、`NumberField`、`SegmentedControl`：跨页搜索只显示可见项，结果标注来源页。
   AA、Exposure Mode 和 Mobility 共用等宽文字分段 recipe。
 - `Button(Dialog)`：左 Reset Page，右 Close，均 Secondary + Normal。行尾保留固定槽，
@@ -1160,7 +1160,7 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
 - 单值 float/int 和颜色色条的宽度等于向量单格宽度，左侧与 X 格对齐；Checkbox 从 X 格起点放置。
   文字输入、Select、资产引用组仍占满值列，不缩成单格。
 - `editor_widgets::SegmentedControl` 用于网格实体 Transform 段末的 `Mobility` 文字分段选择：`Static` 在左、`Movable` 在右，两档在同一行内常显，点击直切，
-  不打开浮层。两个等宽段共用一个 InsetSurface；选中段为 SurfaceSelected、Accent 细描边和正文主色，
+  不打开浮层。两个等宽段共用 4 px 圆角 SurfaceControl 和 1 px Border，内段圆角 3 px；选中段为 SurfaceSelected、Accent 细描边和正文主色，
   未选中段用次要文字，悬停与按压分别使用 SurfaceRaisedHover 和 SurfaceActive。只读仍显示当前档，不提交编辑。
   默认与属性值列对齐；窄到标题和选项不能同时显示时，优先保留两档。提示挂在各档，标签不重复提示：
   `Static` 参与 Lightmap 烘焙，但仍可在编辑器里移动；`Movable` 不使用表面 Lightmap。

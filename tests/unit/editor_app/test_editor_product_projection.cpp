@@ -4296,6 +4296,9 @@ TEST_F(EditorCommandMenusTest, SettingsCommandsOpenTheirPageAndModalBlocksTheToo
     ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.preferences");
     ASSERT_TRUE(surface->HasModal());
     RunProductFrame("editor.settings.field.9");
+    ASSERT_TRUE(observedTarget);
+    EXPECT_FLOAT_EQ(observedTarget->Width(), 180.0F);
+    const float controlX = observedTarget->min.x;
     RunProductFrame("editor.settings.shell");
     ASSERT_TRUE(observedTarget);
     auto& mouse = ImGui::GetIO();
@@ -4310,6 +4313,9 @@ TEST_F(EditorCommandMenusTest, SettingsCommandsOpenTheirPageAndModalBlocksTheToo
     RunProductFrame("editor.settings.field.3");
     ClickProductTarget("editor.settings.nav.3");
     RunProductFrame("editor.settings.field.10");
+    ASSERT_TRUE(observedTarget);
+    EXPECT_FLOAT_EQ(observedTarget->Width(), 112.0F);
+    EXPECT_FLOAT_EQ(observedTarget->min.x, controlX);
     ClickProductTarget("editor.settings.close");
 
     ClickProductTarget("editor.global_toolbar.settings");

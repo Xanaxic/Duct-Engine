@@ -35,7 +35,7 @@ using CompactDividerBands = std::array<CompactDividerBand, 4>;
 [[nodiscard]] auto DrawCompactDivider(dgui::Canvas& canvas, const CompactDividerDesc& desc)
     -> Result<void>;
 
-// Flat, non-interactive heading shared by forms and Inspector property groups.
+// Flat, non-interactive form heading with a single trailing divider.
 [[nodiscard]] auto DrawFormGroupHeading(const dgui::Context& context, dgui::Canvas& canvas,
                                         dgui::Rect rect, std::string_view label) -> Result<void>;
 

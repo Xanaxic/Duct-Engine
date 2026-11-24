@@ -47,17 +47,17 @@ struct CameraField {
     std::string_view suffix;
 };
 constexpr std::array kCameraFields{
-    CameraField{Field::MoveSpeed, "Move Speed", &ViewportCameraTuning::moveSpeed, 0.1F, 2, "m/s"},
+    CameraField{Field::MoveSpeed, "Move Speed", &ViewportCameraTuning::moveSpeed, 0.1F, 2, " m/s"},
     CameraField{Field::BoostMultiplier, "Boost Multiplier", &ViewportCameraTuning::boostMultiplier,
-                0.1F, 2, "×"},
+                0.1F, 2, " ×"},
     CameraField{Field::MouseSensitivity, "Mouse Sensitivity",
-                &ViewportCameraTuning::mouseSensitivity, 0.0001F, 4, "rad/px"},
+                &ViewportCameraTuning::mouseSensitivity, 0.0001F, 4, " rad/px"},
     CameraField{Field::WheelMultiplier, "Wheel Multiplier",
-                &ViewportCameraTuning::speedAdjustFactor, 0.01F, 2, "×"},
+                &ViewportCameraTuning::speedAdjustFactor, 0.01F, 2, " ×"},
     CameraField{Field::MinMoveSpeed, "Min Move Speed", &ViewportCameraTuning::minMoveSpeed, 0.01F,
-                2, "m/s"},
+                2, " m/s"},
     CameraField{Field::MaxMoveSpeed, "Max Move Speed", &ViewportCameraTuning::maxMoveSpeed, 1.0F, 2,
-                "m/s"},
+                " m/s"},
 };
 
 auto ToPathLabel(const std::filesystem::path& path) -> std::string {

@@ -42,6 +42,7 @@ namespace {
 
     const auto& tokens = *desc.theme->Current();
     ProductResolvedStyle style{
+        .modalDim = dgui::PackColor({0.0F, 0.0F, 0.0F, tokens.modalDimOpacity}),
         .scale = desc.scale,
         .styleGeneration = styleGeneration,
     };

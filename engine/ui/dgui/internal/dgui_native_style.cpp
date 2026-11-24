@@ -108,11 +108,12 @@ auto PushNativeStylePreset(const Context& context, const StyleScopeDesc& desc)
         return Result<NativeStyleToken>::Ok(EncodeStyleDepth(2, 2));
     case StylePreset::ModalPopup:
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(desc.padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, desc.popupRounding);
         ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, desc.popupRounding);
         ImGui::PushStyleColor(ImGuiCol_PopupBg, ToImVec4(desc.firstColor));
         ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(desc.secondColor));
         ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ToImVec4(desc.thirdColor));
-        return Result<NativeStyleToken>::Ok(EncodeStyleDepth(3, 2));
+        return Result<NativeStyleToken>::Ok(EncodeStyleDepth(3, 3));
     case StylePreset::ChildList:
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ToImVec2(desc.padding));
         ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, desc.scrollbarSize);
@@ -142,6 +143,7 @@ auto PushNativeModalPopupStyle(const Context& context) -> Result<NativeStyleToke
     const math::float4 dim{0.0F, 0.0F, 0.0F, theme.modalDimOpacity};
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
                         ImVec2{style.metrics.padLg, style.metrics.padLg});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, style.metrics.radiusMd);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, style.metrics.radiusMd);
     ImGui::PushStyleColor(
         ImGuiCol_PopupBg,
@@ -149,7 +151,7 @@ auto PushNativeModalPopupStyle(const Context& context) -> Result<NativeStyleToke
     ImGui::PushStyleColor(ImGuiCol_Border,
                           ToImVec4(style.strokes[static_cast<std::size_t>(StrokeRole::Strong)]));
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ToImVec4(dim));
-    return Result<NativeStyleToken>::Ok(EncodeStyleDepth(3, 2));
+    return Result<NativeStyleToken>::Ok(EncodeStyleDepth(3, 3));
 }
 
 auto PushNativeDockHostStyle(const Context& context,

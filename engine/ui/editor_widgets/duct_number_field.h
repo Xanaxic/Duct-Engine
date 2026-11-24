@@ -26,6 +26,7 @@ struct NumberFieldDesc {
     // A presentation suffix when the source unit has no inline suffix of its own.
     std::string_view displaySuffix{};
     bool rejectOutOfRangeText = false;
+    bool formChrome = false;
 };
 
 [[nodiscard]] auto NumberField(const dgui::Context& context, dgui::Canvas& canvas,

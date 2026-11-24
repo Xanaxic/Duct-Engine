@@ -146,3 +146,34 @@ TEST(DuctSearchField, WorkTrayAndProjectManagerKindsDraw) {
     auto managerResult = DrawSearch(runtime, fixture, manager);
     ASSERT_TRUE(managerResult.IsOk()) << managerResult.GetError().Message();
 }
+
+TEST(DuctSearchField, ModalHeaderFocusOutlinesTheEntireField) {
+    using namespace duct;
+    dgui::test::ImGuiContextGuard guard(320, 180);
+    tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    std::string value = "speed";
+    auto desc = MakeHierarchyDesc(&value);
+    desc.kind = editor_widgets::SearchFieldKind::ModalHeader;
+    desc.focus = true;
+    ASSERT_TRUE(DrawSearch(runtime, fixture, desc).IsOk());
+    // Native keyboard focus is assigned at the next NewFrame.
+    auto focused = DrawSearch(runtime, fixture, desc);
+    ASSERT_TRUE(focused.IsOk());
+    ASSERT_TRUE(focused.Unwrap().input.focused);
+    EXPECT_EQ(value, "speed");
+    const auto accent = dgui::PackColor(
+        fixture.theme.Current()->colors[static_cast<std::size_t>(ui_theme::ColorRole::Accent)]);
+    const auto* window = ImGui::FindWindowByName("ordinary search");
+    ASSERT_NE(window, nullptr);
+    bool top = false, bottom = false;
+    for (const auto& v : window->DrawList->VtxBuffer) {
+        if ((v.col & 0x00ffffffU) != (accent & 0x00ffffffU) || (v.col >> 24) == 0)
+            continue;
+        top |= v.pos.y <= desc.rect.min.y + 2;
+        bottom |= v.pos.y >= desc.rect.max.y - 2;
+    }
+    EXPECT_TRUE(top);
+    EXPECT_TRUE(bottom);
+}

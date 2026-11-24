@@ -18,9 +18,9 @@ auto InspectorIntentDispatcher::Dispatch(InspectorUiState& state,
             DUCT_TRY_ASSIGN(const InspectorSectionAddress address,
                             projection.ResolveSection(expanded->key));
             if (expanded->expanded) {
-                next.collapsedComponents.erase(address.componentTypeHash);
+                next.collapsedSections.erase(address);
             } else {
-                next.collapsedComponents.insert(address.componentTypeHash);
+                next.collapsedSections.insert(address);
             }
             continue;
         }

@@ -80,6 +80,11 @@ struct ResolvedSearchStyle {
             .nativePlaceholder = true,
             .inputPadX = 4.0F,
         };
+    case SearchFieldKind::ModalHeader:
+        return {.filledChrome = true,
+                .nativePlaceholder = true,
+                .iconVerticallyCentered = true,
+                .rounding = 4.0F};
     case SearchFieldKind::ProjectManager:
         return {
             .filledChrome = true,
@@ -109,7 +114,8 @@ struct ResolvedSearchStyle {
                                  ErrorSubsystem::Editor);
     }
     if (desc.kind != SearchFieldKind::Hierarchy && desc.kind != SearchFieldKind::AssetBrowser &&
-        desc.kind != SearchFieldKind::WorkTray && desc.kind != SearchFieldKind::ProjectManager) {
+        desc.kind != SearchFieldKind::WorkTray && desc.kind != SearchFieldKind::ProjectManager &&
+        desc.kind != SearchFieldKind::ModalHeader) {
         return Result<void>::Err(ErrorCode::InvalidData, "SearchField kind is out of range",
                                  ErrorSubsystem::Editor);
     }
@@ -178,7 +184,8 @@ struct ResolvedSearchStyle {
     DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, rounding));
     const auto stroke =
         recipe.filledChrome ? style.border : dgui::WithAlpha(style.border, kBorderAlpha);
-    return canvas.AddRect(desc.rect.min, desc.rect.max, stroke, rounding, desc.scale.Value());
+    return canvas.AddRect(desc.rect.min, desc.rect.max, stroke, rounding,
+                          desc.kind == SearchFieldKind::ModalHeader ? 1.0F : desc.scale.Value());
 }
 
 [[nodiscard]] auto IconRect(const SearchFieldDesc& desc, const SearchRecipe& recipe) noexcept
@@ -202,7 +209,10 @@ struct ResolvedSearchStyle {
                         .y = desc.rect.max.y - Scale(desc, 2.0F)}};
     }
     if (recipe.filledChrome) {
-        return {.min = {.x = desc.rect.min.x + Scale(desc, 42.0F), .y = desc.rect.min.y},
+        return {.min = {.x = desc.rect.min.x + Scale(desc, desc.kind == SearchFieldKind::ModalHeader
+                                                               ? kHintInset
+                                                               : 42.0F),
+                        .y = desc.rect.min.y},
                 .max = desc.rect.max};
     }
     return desc.rect;
@@ -276,8 +286,9 @@ auto SearchField(const dgui::Context& context, dgui::Canvas& canvas, const Searc
                                           .firstColor = recipe.filledChrome ? style.overlay : 0,
                                           .secondColor = recipe.insetInput ? style.text : 0,
                                           .thirdColor = recipe.insetInput ? style.muted : 0}));
-    const float width =
-        recipe.filledChrome ? desc.rect.Width() - Scale(desc, 50.0F) : input.Width();
+    const float width = desc.kind == SearchFieldKind::ProjectManager
+                            ? desc.rect.Width() - Scale(desc, 50.0F)
+                            : input.Width();
     const std::string_view nativePlaceholder =
         recipe.nativePlaceholder ? desc.placeholder : std::string_view{};
     Result<dgui::TextInputResult> drawn =
@@ -304,6 +315,9 @@ auto SearchField(const dgui::Context& context, dgui::Canvas& canvas, const Searc
     if (!recipe.filledChrome) {
         DUCT_TRY(canvas.AddIcon(recipe.icon, icon.min, icon.max, style.muted));
     }
+    if (desc.kind == SearchFieldKind::ModalHeader && interaction.focused)
+        DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, style.accent,
+                                Scale(desc, recipe.rounding), 1.0F));
     if (recipe.focusLine && interaction.focused) {
         DUCT_TRY(DrawFocusLine(canvas, desc, style.accent));
     }

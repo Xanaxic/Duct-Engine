@@ -182,7 +182,8 @@ struct QuickGroup {
 
 auto ValidateInspectorUiState(const InspectorUiState& state) -> Result<void> {
     if (!std::isfinite(state.scrollOffset) || state.scrollOffset < 0.0F ||
-        state.collapsedComponents.contains(0)) {
+        (!state.collapsedSections.empty() &&
+         state.collapsedSections.begin()->componentTypeHash == 0)) {
         return Result<void>::Err(ErrorCode::InvalidData, "Product Inspector UI state is invalid",
                                  ErrorSubsystem::Editor);
     }
@@ -269,7 +270,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             .key = UiKey{nextKey++},
             .address = {.componentTypeHash = componentType->typeHash},
             .title = HumanizeIdentifier(componentType->typeName),
-            .expanded = !input.uiState->collapsedComponents.contains(componentType->typeHash),
+            .expanded = !input.uiState->collapsedSections.contains({componentType->typeHash}),
         };
         const bool point = componentType->typeHash == scene::PointLight::StaticTypeHash();
         const bool spot = componentType->typeHash == scene::SpotLight::StaticTypeHash();
@@ -658,23 +659,45 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             // Reflection order defines keys, not the presentation order.
             if (manual != section.properties.end() && compensation != section.properties.end())
                 std::rotate(manual, compensation, compensation + 1);
-            const std::array messages{
-                scene::ExposureIssueMessage(scene::ValidateExposureFields(environment->Exposure())),
-                scene::AmbientOcclusionIssueMessage(
-                    scene::ValidateAmbientOcclusionFields(environment->AmbientOcclusion())),
-                scene::BloomIssueMessage(scene::ValidateBloomFields(environment->Bloom()))};
-            for (const auto* message : messages) {
-                const UiKey warningKey{nextKey++};
-                if (*message == '\0')
-                    continue;
-                section.properties.push_back({.key = warningKey,
-                                              .address = {.entity = selectedId},
-                                              .kind = StoredRowKind::Text,
-                                              .textValue = message,
-                                              .warning = true,
-                                              .fullWidth = true,
-                                              .advance = 40.0F});
+            section.title = "Environment";
+            const auto peer = [&](InspectorSectionPart part, const char* title) {
+                InspectorSectionAddress address{componentType->typeHash, part};
+                return SectionStorage{.address = address,
+                                      .title = title,
+                                      .expanded =
+                                          !input.uiState->collapsedSections.contains(address)};
+            };
+            auto exposure = peer(InspectorSectionPart::Exposure, "Exposure");
+            auto ao = peer(InspectorSectionPart::AmbientOcclusion, "Ambient Occlusion");
+            auto bloom = peer(InspectorSectionPart::Bloom, "Bloom");
+            auto properties = std::exchange(section.properties, {});
+            for (auto& row : properties) {
+                const auto& name = row.address.propertyName;
+                auto& owner = name == "environment" || name == "isActive" ? section
+                              : name.starts_with("ao")                    ? ao
+                              : name.starts_with("bloom")                 ? bloom
+                                                                          : exposure;
+                owner.properties.push_back(std::move(row));
             }
+            const auto warn = [&](SectionStorage& owner, const char* message) {
+                const UiKey key{nextKey++};
+                if (*message != '\0')
+                    owner.properties.push_back({.key = key,
+                                                .address = {.entity = selectedId},
+                                                .kind = StoredRowKind::Text,
+                                                .textValue = message,
+                                                .warning = true,
+                                                .fullWidth = true,
+                                                .advance = 40.0F});
+            };
+            warn(exposure, scene::ExposureIssueMessage(
+                               scene::ValidateExposureFields(environment->Exposure())));
+            warn(ao, scene::AmbientOcclusionIssueMessage(
+                         scene::ValidateAmbientOcclusionFields(environment->AmbientOcclusion())));
+            warn(bloom, scene::BloomIssueMessage(scene::ValidateBloomFields(environment->Bloom())));
+            for (auto* card : {&section, &exposure, &ao, &bloom})
+                projection.sections_.push_back(std::move(*card));
+            continue;
         }
         if (localLight) {
             const auto enabled = std::ranges::find(
@@ -854,6 +877,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             }
         }
     }
+    // Allocate presentation-only header keys after all reflected property keys.
+    for (auto& card : projection.sections_)
+        if (!card.key.IsValid())
+            card.key = UiKey{nextKey++};
     projection.RebuildViews();
     DUCT_TRY(inspector::ValidateModel(projection.model_));
     return Result<InspectorProjection>::Ok(std::move(projection));
@@ -892,20 +919,7 @@ void InspectorProjection::RebuildViews() {
     for (SectionStorage& section : sections_) {
         section.rowViews.clear();
         section.rowViews.reserve(section.properties.size());
-        float groupHeight = 0;
         for (PropertyStorage& property : section.properties) {
-            if (property.address.componentTypeHash ==
-                scene::EnvironmentComponent::StaticTypeHash()) {
-                const auto name = property.address.propertyName;
-                const auto group = name == "exposureMode"   ? "Exposure"
-                                   : name == "aoEnabled"    ? "Ambient Occlusion"
-                                   : name == "bloomEnabled" ? "Bloom"
-                                                            : "";
-                if (*group != '\0') {
-                    section.rowViews.emplace_back(inspector::GroupHeadingRowModel{group});
-                    groupHeight += inspector::kGroupHeadingHeight;
-                }
-            }
             property.enumOptionViews.clear();
             property.enumOptionViews.reserve(property.enumOptions.size());
             for (const EnumOptionStorage& option : property.enumOptions) {
@@ -1044,7 +1058,7 @@ void InspectorProjection::RebuildViews() {
                 quickProperties_.push_back({.row = readout});
             }
         }
-        float bodySurfaceHeight = groupHeight;
+        float bodySurfaceHeight = 0;
         for (const auto& property : section.properties)
             if (!property.fullWidth)
                 bodySurfaceHeight += property.advance;

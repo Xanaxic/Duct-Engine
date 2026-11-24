@@ -60,6 +60,7 @@ struct ProductResolvedStyle {
     std::array<dgui::Color, ui_theme::kColorRoleCount> colors{};
     std::array<float, ui_theme::kMetricRoleCount> metrics{};
     ProductTypography typography{};
+    dgui::Color modalDim = 0;
     ui_runtime::ScaleEnvironment scale{};
     std::uint64_t styleGeneration = 0;
 

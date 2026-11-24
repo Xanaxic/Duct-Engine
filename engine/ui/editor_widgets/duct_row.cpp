@@ -38,7 +38,8 @@ constexpr std::uint8_t kDimmedAccentAlpha = 128;
                                  "Row requires finite primary action geometry within its row",
                                  ErrorSubsystem::Editor);
     }
-    if (desc.kind != RowKind::Tree && desc.kind != RowKind::Property && desc.kind != RowKind::Log &&
+    if (desc.kind != RowKind::Navigation && desc.kind != RowKind::Tree &&
+        desc.kind != RowKind::Property && desc.kind != RowKind::Log &&
         desc.kind != RowKind::ProjectManagerProject) {
         return Result<void>::Err(ErrorCode::InvalidData, "Row kind is out of range",
                                  ErrorSubsystem::Editor);
@@ -115,18 +116,23 @@ auto Row(const dgui::Context& context, dgui::Canvas& canvas, const RowDesc& desc
     DUCT_TRY_ASSIGN(const auto hoverFill,
                     ResolveColor(context, ui_theme::ColorRole::SurfaceRaisedHover));
     DUCT_TRY_ASSIGN(const auto accent, ResolveColor(context, ui_theme::ColorRole::Accent));
+    const bool navigation = desc.kind == RowKind::Navigation;
     if (desc.selected || interactionState == dgui::ButtonInteractionState::Hovered ||
         interactionState == dgui::ButtonInteractionState::Pressed) {
         const auto fill = desc.selected ? selectedFill : hoverFill;
-        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max,
-                                      desc.dimmed ? dgui::WithAlpha(fill, kDimmedBackgroundAlpha)
-                                                  : fill));
+        DUCT_TRY(
+            canvas.AddRectFilled(desc.rect.min, desc.rect.max,
+                                 desc.dimmed ? dgui::WithAlpha(fill, kDimmedBackgroundAlpha) : fill,
+                                 navigation ? Scale(desc, 4.0F) : 0.0F));
     }
     if (desc.selected) {
+        const float inset = navigation ? Scale(desc, 4.0F) : 0.0F;
         const float accentWidth = Scale(desc, kSelectedAccentWidth);
-        DUCT_TRY(canvas.AddRectFilled(
-            desc.rect.min, {.x = desc.rect.min.x + accentWidth, .y = desc.rect.max.y},
-            desc.dimmed ? dgui::WithAlpha(accent, kDimmedAccentAlpha) : accent));
+        DUCT_TRY(
+            canvas.AddRectFilled({desc.rect.min.x, desc.rect.min.y + inset},
+                                 {.x = desc.rect.min.x + accentWidth, .y = desc.rect.max.y - inset},
+                                 desc.dimmed ? dgui::WithAlpha(accent, kDimmedAccentAlpha) : accent,
+                                 navigation ? Scale(desc, 1.0F) : 0.0F));
     }
     return Result<RowResult>::Ok({
         .interaction = interaction,

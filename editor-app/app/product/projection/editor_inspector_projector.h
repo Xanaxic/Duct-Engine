@@ -6,12 +6,13 @@
 #include "engine/core/reflection/type_registry.h"
 #include "engine/ui/editor_surfaces/editor_inspector_surface.h"
 
+#include <compare>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <vector>
 
 namespace duct::editor_framework {
@@ -37,15 +38,18 @@ struct InspectorPropertyAddress {
     bool operator==(const InspectorPropertyAddress&) const = default;
 };
 
+enum class InspectorSectionPart { Component, Exposure, AmbientOcclusion, Bloom };
+
 struct InspectorSectionAddress {
     std::uint64_t componentTypeHash = 0;
 
-    bool operator==(const InspectorSectionAddress&) const = default;
+    InspectorSectionPart part = InspectorSectionPart::Component;
+    auto operator<=>(const InspectorSectionAddress&) const = default;
 };
 
 struct InspectorUiState {
     float scrollOffset = 0.0F;
-    std::unordered_set<std::uint64_t> collapsedComponents{};
+    std::set<InspectorSectionAddress> collapsedSections{};
     editor_widgets::ColorPickerState colorPicker{};
     inspector::RotationEditState rotationEdit{};
 };

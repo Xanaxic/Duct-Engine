@@ -12,6 +12,7 @@ namespace duct::editor_widgets {
 
 enum class RowKind : std::uint8_t {
     Tree,
+    Navigation,
     Property,
     Log,
     ProjectManagerProject,
@@ -37,7 +38,7 @@ struct RowResult {
     dgui::ButtonInteractionState interactionState = dgui::ButtonInteractionState::Idle;
 };
 
-/// Draws ordinary TreeRow, PropertyRow, LogRow, or Project Manager project-row chrome. The caller
+/// Draws navigation, tree, property, log, or Project Manager project-row chrome. The caller
 /// retains its domain content and actions; primaryActionRect excludes trailing actions from the
 /// primary row interaction.
 /// Property rows preserve the Inspector's existing business chrome while owning the editable

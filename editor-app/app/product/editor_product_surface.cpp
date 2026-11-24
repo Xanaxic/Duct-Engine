@@ -1963,7 +1963,7 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
                                        {{rootOrigin.x, rootOrigin.y},
                                         {rootOrigin.x + width, rootOrigin.y + height}},
                                        impl_->settings.Model(fields, *desc.settings, camera),
-                                       impl_->settings.View()));
+                                       impl_->settings.View(), desc.style->modalDim));
         next.settings = std::move(settingsResult);
     }
     if (desc.domain->PlaySessionError()) {

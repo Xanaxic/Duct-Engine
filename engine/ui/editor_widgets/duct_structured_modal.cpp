@@ -9,6 +9,7 @@
 #include "engine/ui/editor_widgets/duct_widget_internal.h"
 #include "engine/ui/ui_theme/ui_theme.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -175,29 +176,39 @@ auto StructuredModal(const dgui::Context& context, dgui::Canvas& canvas,
     DUCT_TRY_ASSIGN(auto text, ResolveColor(context, ui_theme::ColorRole::TextPrimary));
     DUCT_TRY_ASSIGN(auto heading, context.ResolveFont(desc.titleFontRole));
 
-    DUCT_TRY(canvas.AddRectFilled(desc.modalRect.min, desc.modalRect.max, modal, kModalRounding));
-    DUCT_TRY(
-        canvas.AddRectFilled(desc.headerRect.min, desc.headerRect.max, header, kModalRounding));
+    DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
+    DUCT_TRY_ASSIGN(auto border, ResolveColor(context, ui_theme::ColorRole::Border));
+    const float r = kModalRounding * layoutScale.Value();
+    DUCT_TRY(canvas.AddRectFilled(desc.modalRect.min, desc.modalRect.max, modal, r));
+    DUCT_TRY(canvas.AddRectFilled(desc.headerRect.min, desc.headerRect.max, header, r));
+    DUCT_TRY(canvas.AddRectFilled({desc.headerRect.min.x, desc.headerRect.max.y - r},
+                                  desc.headerRect.max, header));
     DUCT_TRY(canvas.AddRectFilled(desc.bodyRect.min, desc.bodyRect.max, modal));
-    if (desc.sidebarRect.has_value()) {
+    if (desc.sidebarRect) {
         DUCT_TRY_ASSIGN(auto sidebar,
                         ResolveColor(context, ui_theme::ColorRole::SurfaceModalSidebar));
         DUCT_TRY(canvas.AddRectFilled(desc.sidebarRect->min, desc.sidebarRect->max, sidebar));
     }
-    if (desc.sidebarInsetRect.has_value()) {
+    if (desc.sidebarInsetRect) {
         DUCT_TRY_ASSIGN(auto inset,
                         ResolveColor(context, ui_theme::ColorRole::SurfaceModalSidebarInset));
-        DUCT_TRY(canvas.AddRectFilled(desc.sidebarInsetRect->min, desc.sidebarInsetRect->max, inset,
-                                      kModalRounding));
+        DUCT_TRY(
+            canvas.AddRectFilled(desc.sidebarInsetRect->min, desc.sidebarInsetRect->max, inset, r));
     }
-    DUCT_TRY(
-        canvas.AddRectFilled(desc.footerRect.min, desc.footerRect.max, footer, kModalRounding));
-
-    const float headerDividerY = desc.headerRect.max.y + desc.headerDividerOffsetY;
-    DUCT_TRY(canvas.AddLine({.x = desc.headerRect.min.x, .y = headerDividerY},
-                            {.x = desc.headerRect.max.x, .y = headerDividerY}, divider));
-    DUCT_TRY(canvas.AddLine(desc.footerRect.min,
-                            {.x = desc.footerRect.max.x, .y = desc.footerRect.min.y}, divider));
+    DUCT_TRY(canvas.AddRectFilled(desc.footerRect.min, desc.footerRect.max, footer, r));
+    DUCT_TRY(canvas.AddRectFilled(
+        desc.footerRect.min,
+        {desc.footerRect.max.x, std::min(desc.footerRect.max.y, desc.footerRect.min.y + r)},
+        footer));
+    const float headerY = desc.headerRect.max.y + desc.headerDividerOffsetY;
+    DUCT_TRY(canvas.AddLine({desc.headerRect.min.x, headerY}, {desc.headerRect.max.x, headerY},
+                            divider, 1.0F));
+    DUCT_TRY(canvas.AddLine(desc.footerRect.min, {desc.footerRect.max.x, desc.footerRect.min.y},
+                            divider, 1.0F));
+    if (desc.sidebarRect)
+        DUCT_TRY(canvas.AddLine({desc.sidebarRect->max.x, desc.sidebarRect->min.y},
+                                desc.sidebarRect->max, divider, 1.0F));
+    DUCT_TRY(canvas.AddRect(desc.modalRect.min, desc.modalRect.max, border, r, 1.0F));
 
     DUCT_TRY_ASSIGN(auto titleSize, canvas.MeasureText(heading, desc.title));
     const dgui::Vec2 titlePosition{
@@ -209,7 +220,6 @@ auto StructuredModal(const dgui::Context& context, dgui::Canvas& canvas,
 
     constexpr ActionSemantics kCloseSemantics{.role = ActionRole::Utility};
     static_assert(IsValid(kCloseSemantics));
-    DUCT_TRY_ASSIGN(auto layoutScale, context.LayoutScale());
     DUCT_TRY_ASSIGN(auto close, Button(context, canvas,
                                        {
                                            .id = desc.id,

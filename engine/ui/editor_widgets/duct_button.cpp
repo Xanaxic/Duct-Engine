@@ -362,6 +362,11 @@ struct ChromeColors {
         chrome.fill = hit.active ? style.accent : (hit.hovered ? style.accentHover : style.accent);
         chrome.border = chrome.fill;
         chrome.foreground = style.textOnAccent;
+    } else if (desc.semantics.role == ActionRole::Secondary) {
+        chrome.fill = hit.active    ? style.controlActive
+                      : hit.hovered ? style.raisedHover
+                                    : style.raised;
+        chrome.border = hit.active || hit.hovered ? style.borderStrong : style.border;
     }
     chrome.icon = chrome.foreground;
     return chrome;

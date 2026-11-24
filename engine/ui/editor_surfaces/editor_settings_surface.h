@@ -99,6 +99,6 @@ struct DrawResult {
 [[nodiscard]] auto PageLabel(Page page) -> std::string_view;
 [[nodiscard]] auto Matches(const FieldModel& field, std::string_view query) -> bool;
 [[nodiscard]] auto Draw(dgui::Frame& frame, dgui::Rect host, const Model& model,
-                        const ViewState& view) -> Result<DrawResult>;
+                        const ViewState& view, dgui::Color modalDim) -> Result<DrawResult>;
 
 } // namespace duct::editor::settings

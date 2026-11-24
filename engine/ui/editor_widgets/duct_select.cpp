@@ -21,8 +21,6 @@ namespace duct::editor_widgets {
 
 namespace {
 
-constexpr float kOrdinarySelectRoundingRatio = 0.375F;
-
 struct ResolvedSelectStyle {
     ui_theme::FontBinding font{};
     dgui::Color surface = 0;
@@ -143,10 +141,9 @@ auto DrawSelectTrigger(const dgui::Context& context, dgui::Canvas& canvas,
         !desc.disabled && (interaction.hovered || interaction.active || desc.open);
     const auto fill = highlighted ? style.surfaceHover : style.surface;
     const auto stroke = interaction.focused || desc.open ? style.borderStrong : style.border;
-    const float radius = context.Style().metrics.radiusSm * kOrdinarySelectRoundingRatio;
+    const float radius = context.Style().metrics.radiusSm;
     DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, fill, radius));
-    DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, stroke, radius,
-                            context.Style().metrics.border));
+    DUCT_TRY(canvas.AddRect(desc.rect.min, desc.rect.max, stroke, radius, 1.0F));
 
     const float padding = context.Style().metrics.padSm;
     const float iconEdge =

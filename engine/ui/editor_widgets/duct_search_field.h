@@ -18,6 +18,7 @@ enum class SearchFieldKind : std::uint8_t {
     AssetBrowser,
     WorkTray,
     ProjectManager,
+    ModalHeader,
 };
 
 struct SearchFieldDesc {
@@ -40,8 +41,8 @@ struct SearchFieldResult {
 
 /// Draws one ordinary search field. Catalog Search is pending, so regional pixels stay as they
 /// are: Hierarchy and Asset Browser keep inset + canvas hint; Work Tray keeps inset + TextInput
-/// placeholder; Project Manager keeps filled rounded chrome. Console command input is not this
-/// family.
+/// placeholder; Project Manager and modal headers have filled rounded chrome. Console input is not
+/// this family.
 [[nodiscard]] auto SearchField(const dgui::Context& context, dgui::Canvas& canvas,
                                const SearchFieldDesc& desc) -> Result<SearchFieldResult>;
 

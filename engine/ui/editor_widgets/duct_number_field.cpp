@@ -37,10 +37,15 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
                                    : Result<ui_theme::FontBinding>::Ok(
                                          std::get<ui_theme::FontBinding>(desc.font)));
     DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(context, desc.rect));
-    DUCT_TRY(DrawInsetSurface(context, canvas,
-                              {.rect = desc.rect, .rounding = 2 * unit, .scale = scale}));
-    if (hovered && !desc.disabled)
-        DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hover, 2 * unit));
+    if (desc.formChrome) {
+        DUCT_TRY(
+            DrawFormFieldSurface(context, canvas, desc.rect, 4 * unit, hovered && !desc.disabled));
+    } else {
+        DUCT_TRY(DrawInsetSurface(context, canvas,
+                                  {.rect = desc.rect, .rounding = 2 * unit, .scale = scale}));
+        if (hovered && !desc.disabled)
+            DUCT_TRY(canvas.AddRectFilled(desc.rect.min, desc.rect.max, hover, 2 * unit));
+    }
     float x = desc.rect.min.x + 6 * unit;
     const float y = desc.rect.min.y + (desc.rect.Height() - font.sizePx) * 0.5F;
     if (!desc.axis.empty()) {
@@ -90,6 +95,8 @@ auto NumberField(const dgui::Context& context, dgui::Canvas& canvas, const Numbe
              .inputGeneration = desc.inputGeneration,
              .rejectOutOfRangeText = desc.rejectOutOfRangeText}));
     DUCT_TRY(style.End());
+    if (desc.formChrome && result.textEditing)
+        DUCT_TRY(DrawFormFieldFocus(context, canvas, desc.rect, 4 * unit));
     if (!result.textEditing) {
         char buffer[128]{};
         const auto formatted =

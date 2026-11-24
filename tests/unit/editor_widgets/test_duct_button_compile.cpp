@@ -301,6 +301,28 @@ TEST(DuctButton, DialogKindDrawsWithoutOwningProductState) {
     EXPECT_FALSE(result.Unwrap().clicked);
 }
 
+TEST(DuctButton, SecondaryDialogButtonUsesRaisedFillAndBorder) {
+    using namespace duct;
+    dgui::test::ImGuiContextGuard guard;
+    dgui::test::ImGuiWindowScope window{"dialog contrast", 240, 120};
+    tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    auto frame = BeginFrame(runtime, fixture).Unwrap();
+    auto canvas = dgui::Canvas::Create(frame).Unwrap();
+    auto desc = MakeDialogButtonDesc();
+    desc.semantics.role = editor_widgets::ActionRole::Secondary;
+    const auto* list = ImGui::GetWindowDrawList();
+    const int first = list->VtxBuffer.Size;
+    ASSERT_TRUE(editor_widgets::Button(frame.Context(), canvas, desc).IsOk());
+    for (const auto role : {ui_theme::ColorRole::SurfaceRaised, ui_theme::ColorRole::Border}) {
+        const auto color = frame.Context().ResolveColor(role).Unwrap();
+        EXPECT_TRUE(std::any_of(list->VtxBuffer.begin() + first, list->VtxBuffer.end(),
+                                [color](const auto& v) { return v.col == color; }));
+    }
+    ASSERT_TRUE(frame.End().IsOk());
+}
+
 TEST(DuctButton, AssetToolbarIconRejectsInvalidIconRoleBeforeLiveContext) {
     duct::dgui::test::ImGuiContextGuard guard;
     duct::dgui::test::ImGuiWindowScope window{"invalid asset button", 240.0F, 120.0F};

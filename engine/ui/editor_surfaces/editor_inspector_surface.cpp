@@ -979,8 +979,6 @@ template <typename Row>
 }
 
 [[nodiscard]] auto RowAdvance(const RowModel& row) noexcept -> float {
-    if (std::holds_alternative<GroupHeadingRowModel>(row))
-        return kGroupHeadingHeight;
     if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         return axis->advance;
     }
@@ -1003,16 +1001,6 @@ template <typename Row>
 
 [[nodiscard]] auto DrawRow(DrawContext& context, const Rect& section, float y, const RowModel& row)
     -> Result<void> {
-    if (const auto* heading = std::get_if<GroupHeadingRowModel>(&row)) {
-        const float padding = Scaled(context, 12.0F);
-        return editor_widgets::DrawFormGroupHeading(
-            context.dguiContext, context.canvas,
-            ToDguiRect({.x = section.x + padding,
-                        .y = y,
-                        .width = section.width - 2.0F * padding,
-                        .height = Scaled(context, kGroupHeadingHeight)}),
-            heading->label);
-    }
     if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         return DrawAxisRow(context, section, y, *axis);
     }
@@ -1139,8 +1127,6 @@ template <typename Row>
 }
 
 [[nodiscard]] auto ValidateRow(const RowModel& row) -> Result<void> {
-    if (std::holds_alternative<GroupHeadingRowModel>(row))
-        return Result<void>::Ok();
     if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         if (axis->label.empty() || !std::isfinite(axis->advance) || axis->advance <= 0.0F ||
             std::ranges::any_of(axis->values,

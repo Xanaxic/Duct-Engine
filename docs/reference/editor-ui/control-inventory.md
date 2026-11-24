@@ -151,7 +151,7 @@ Project Manager palette 映射见
 | 调用 | Project Manager | [CheckboxRow](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp) | DuctCheckbox + label/required | token | 整行点击切换 | Save Template 调用；Surface 保留命中 |
 | 定义 | Project Manager | [Toggle](../../../engine/ui/editor_surfaces/project_manager_surface_controls.cpp#L704) | pill track + thumb | token | 点击切换 | Settings 调用 |
 | 调用 | Inspector | [bool row](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp) | DuctCheckbox | token | 切换 bool property | Surface 保留 property row intent |
-| 调用 | Inspector | [Mobility 分段行](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L438) | 同一 InsetSurface 内两档常显；选中段有填色与 Accent 细描边 | token | 切档时提交原始枚举值；不弹菜单 | 位于 Transform 段末，写回 Mesh Renderer 属性 |
+| 调用 | Inspector | [Mobility 分段行](../../../engine/ui/editor_surfaces/editor_inspector_surface.cpp#L438) | 同一圆角 SurfaceControl 内两档常显；选中段有填色与 Accent 细描边 | token | 切档时提交原始枚举值；不弹菜单 | 位于 Transform 段末，写回 Mesh Renderer 属性 |
 | 调用 | Context Deck | [switch](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L464) / [toggle row](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L493) / [segment](../../../engine/ui/editor_surfaces/editor_scene_context_deck_surface.cpp#L607) | switch、checkbox-like row、segment 三种画法 | token + 内联透明度 | 发出 deck option/choice intent | 产品 dispatcher 当前拒绝大部分控制 intent |
 | 调用 | Asset Browser / Output | [view toggles](../../../engine/ui/editor_surfaces/editor_asset_browser_surface_toolbar.cpp#L161) / [severity toggles](../../../engine/ui/editor_surfaces/editor_output_log_surface.cpp#L422) | icon toggle 与带计数文本 toggle | token + 内联透明度 | 选择 grid/list；过滤 severity | surface 局部画法 |
 

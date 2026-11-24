@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <utility>
@@ -126,3 +127,33 @@ TEST(DuctRow, PropertyHitReportsPressedWithoutOwningPropertyState) {
 }
 
 } // namespace
+
+TEST(DuctRow, NavigationAccentIsInsetFromBothEnds) {
+    using namespace duct;
+    dgui::test::ImGuiContextGuard guard(320, 180);
+    tests::ui_draw::Context fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    const dgui::Rect rect{{20, 40}, {180, 70}};
+    ASSERT_TRUE(DrawRow(runtime, fixture,
+                        {.id = {"navigation.test"},
+                         .rect = rect,
+                         .primaryActionRect = rect,
+                         .kind = editor_widgets::RowKind::Navigation,
+                         .selected = true,
+                         .scale = test::MakeLayoutScale()})
+                    .IsOk());
+    const auto accent = dgui::PackColor(
+        fixture.theme.Current()->colors[static_cast<std::size_t>(ui_theme::ColorRole::Accent)]);
+    const auto* window = ImGui::FindWindowByName("ordinary row");
+    ASSERT_NE(window, nullptr);
+    float top = rect.max.y, bottom = rect.min.y;
+    for (const auto& v : window->DrawList->VtxBuffer) {
+        if ((v.col & 0x00ffffffU) != (accent & 0x00ffffffU) || (v.col >> 24) == 0)
+            continue;
+        top = std::min(top, v.pos.y);
+        bottom = std::max(bottom, v.pos.y);
+    }
+    EXPECT_NEAR(top, rect.min.y + 4, 1);
+    EXPECT_NEAR(bottom, rect.max.y - 4, 1);
+}

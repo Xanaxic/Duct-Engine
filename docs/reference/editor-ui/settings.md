@@ -2,7 +2,7 @@
 
 > 状态：已批准，已接入正式 Editor。[交互原型](settings.html)保留用于布局与交互对照。
 
-Settings 收纳项目画质与编辑器个人偏好。Environment Inspector 只编辑场景数据：环境资产、曝光、AO 和 Bloom。
+Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 EnvironmentComponent 投影为与 Transform 同级、独立折叠的四段：Environment、Exposure、Ambient Occlusion、Bloom。折叠只改变显示，不改场景字段、序列化或 Undo。
 
 ## 1. 一个窗口，三个入口
 
@@ -49,14 +49,16 @@ Settings 收纳项目画质与编辑器个人偏好。Environment Inspector 只�
 
 | 原型部位 | 生产 recipe / owner | Token 与状态 |
 |---|---|---|
-| Modal header、侧栏、正文、footer | `StructuredModal`（`headerRect` / `bodyRect` / `footerRect` / `sidebarRect` / `sidebarInsetRect`）；Surface 决定分栏与焦点 | `SurfaceModal`、`SurfaceModalHeader/Footer/Sidebar/SidebarInset`、`Divider`、`OverlayDim`；标题 `PanelTitleStrong` |
-| Header 搜索 | `SearchField`（`duct_search_field.h`）+ 现有安静清空图标 | `SurfaceSearch`、`Border`、`TextSecondary`、`Accent` 焦点 |
-| 左导航 / 普通属性行 / 分组 | `Row` 现有属性与导航样式；Surface 排版。Inspector 列间 `DrawCompactDivider`；标题 + 水平细线沿用 `.group-label` | `SurfaceModalAccent` / `SurfaceModalAccentHovered`，选中左边 `Accent`；`Annotation`、`TextSecondary`、`Divider`；Inspector 24 px 行高，列宽 `clamp(38%, 96, 160)` |
+| Modal header、侧栏、正文、footer | `StructuredModal`（`headerRect` / `bodyRect` / `footerRect` / `sidebarRect` / `sidebarInsetRect`）；Surface 决定分栏与焦点 | `SurfaceModal`、`SurfaceModalHeader/Footer/Sidebar/SidebarInset`、1 px `Divider`、6 logical px 圆角外框、主题 `modalDimOpacity`；标题 `PanelTitleStrong` |
+| Header 搜索 | `SearchField(ModalHeader)`+ 现有安静清空图标 | `SurfaceSearch`、`Border`、`TextSecondary`、四边 `Accent` 焦点框 |
+| 左导航 / 分组 | `Row(Navigation)` 负责圆角选择底及上下各内缩 4 px 的橙条；Settings 的小节使用标题和 1 px 水平线 | `SurfaceSelected` / `SurfaceRaisedHover`、`Accent`、`Divider` |
 | 下拉、数字、复选框 | `Select`、`NumberField`（内部 `dgui::NumberEdit`）、`DrawCheckbox` | `SurfaceInset` / `SurfaceControl`、`Border` / `BorderStrong`、`Accent` 焦点、`ToggleOnFill`；数字等宽，checkbox 18 px |
-| AA / Exposure 分段 | 复用 Inspector Mobility 现有两段式视觉和交互，及 `.seg` 的等宽结构；三处共用 `editor_widgets::SegmentedControl` | `SurfaceInset`、`SurfaceSelected`、`Accent` 描边；`SurfaceRaisedHover` / `SurfaceActive` |
-| Environment 资产 / Inspector 标题 | 复用 Inspector 的资产引用行和面板头；原型默认浏览器 Select 只演示选中值 | 资产引用占满值列；单值数值只占一格，不因另起分区变成通栏 |
+| AA / Exposure 分段 | 复用 Inspector Mobility 现有两段式视觉和交互，及 `.seg` 的等宽结构；三处共用 `editor_widgets::SegmentedControl` | `SurfaceControl`、`SurfaceSelected`、`Accent` 描边；`SurfaceRaisedHover` / `SurfaceActive` |
+| Environment 资产 / Inspector 标题 | 复用 Inspector 的资产引用行和面板头；原型默认浏览器 Select 只演示选中值 | 四个标题均使用标准 Inspector 段头；单值数值保持单格宽度 |
 | 页脚 / 关闭 / 单行复位 | `Button(Dialog)`：`Reset Page`、`Close` 为 Secondary + Normal；`Button(ModalClose)` 为 Utility；复位为安静 Utility 图标 | `SurfaceRaised`、`Border`、`TextPrimary`；行复位出现不挤列 |
 | 滚动、Tag、Tooltip | `Scrollbar` 固定 11 px Inspector gutter；Tag 复用既有语义；`DrawStandardTooltip` | `ScrollbarBackground` / `ScrollbarGrab` / `ScrollbarGrabHovered`；`TagWarning*`、`TagNeutral*`；`SurfacePopup` + `BorderStrong` |
+
+表单值列左对齐：数字、分段、下拉、项目名分别宽 112 / 168 / 180 / 210 logical px，不足时截短。Restart 紧跟下拉框，间距 8 px；行尾保留复位槽。输入框外圆角 4 px，数值和单位之间留一空格。
 
 ## 4. 会话边界
 

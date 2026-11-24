@@ -1645,6 +1645,7 @@ TEST(DguiDrawContracts, ModalPopupHonorsWindowBehaviorDescriptor) {
     auto frameResult = duct::dgui::test::BeginFrame(runtime, support.ui);
     ASSERT_TRUE(frameResult.IsOk()) << frameResult.GetError().Message();
     auto frame = std::move(frameResult).Unwrap();
+    const float initialRadius = ImGui::GetStyle().WindowRounding;
     ASSERT_TRUE(duct::dgui::OpenPopup(frame.Context(), "duct.test.modal.behavior").IsOk());
     auto modalResult = duct::dgui::PopupScope::BeginModal(
         frame.Context(), duct::dgui::PopupDesc{.stableId = "duct.test.modal.behavior",
@@ -1661,6 +1662,7 @@ TEST(DguiDrawContracts, ModalPopupHonorsWindowBehaviorDescriptor) {
     ASSERT_TRUE(modal.IsVisible());
     ImGuiWindow* nativeWindow = ImGui::GetCurrentWindowRead();
     ASSERT_NE(nativeWindow, nullptr);
+    EXPECT_FLOAT_EQ(nativeWindow->WindowRounding, frame.Context().Style().metrics.radiusMd);
     constexpr ImGuiWindowFlags kRequiredFlags =
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
@@ -1668,6 +1670,17 @@ TEST(DguiDrawContracts, ModalPopupHonorsWindowBehaviorDescriptor) {
 
     EXPECT_TRUE(duct::dgui::CloseCurrentPopup(frame.Context()).IsOk());
     EXPECT_TRUE(modal.End().IsOk());
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowRounding, initialRadius);
+    {
+        auto custom = duct::dgui::StyleScope::Begin(
+            frame.Context(),
+            {.preset = duct::dgui::StylePreset::ModalPopup, .popupRounding = 9.0F});
+        ASSERT_TRUE(custom.IsOk());
+        EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowRounding, 9.0F);
+        EXPECT_FLOAT_EQ(ImGui::GetStyle().PopupRounding, 9.0F);
+        ASSERT_TRUE(custom.Unwrap().End().IsOk());
+    }
+    EXPECT_FLOAT_EQ(ImGui::GetStyle().WindowRounding, initialRadius);
     EXPECT_TRUE(frame.End().IsOk());
     EndTestWindow();
 }

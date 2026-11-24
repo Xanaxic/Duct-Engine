@@ -53,6 +53,16 @@ class ProductSettingsTest : public ::testing::Test {
     ViewportCameraTuning camera;
 };
 
+TEST_F(ProductSettingsTest, CameraValuesSeparateUnitsFromNumbers) {
+    const auto fields = Fields();
+    for (const auto& [field, suffix] :
+         std::array{std::pair{Field::MoveSpeed, " m/s"}, std::pair{Field::MinMoveSpeed, " m/s"},
+                    std::pair{Field::MaxMoveSpeed, " m/s"}, std::pair{Field::WheelMultiplier, " ×"},
+                    std::pair{Field::BoostMultiplier, " ×"},
+                    std::pair{Field::MouseSensitivity, " rad/px"}})
+        EXPECT_EQ(std::get<Number>(Find(fields, field).control).suffix, suffix);
+}
+
 TEST_F(ProductSettingsTest, SearchMatchesEveryWordAndDoesNotRevealHiddenTaaFields) {
     config::RenderingConfig rendering;
     rendering.textureMipBias = -0.85F;

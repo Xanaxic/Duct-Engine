@@ -93,9 +93,10 @@ auto DrawFormGroupHeading(const dgui::Context& context, dgui::Canvas& canvas, dg
     const float y = (rect.min.y + rect.max.y) * 0.5F;
     DUCT_TRY(canvas.AddText(font, {rect.min.x, y - size.y * 0.5F}, text, upper));
     const float start = rect.min.x + size.x + 8.0F * scale.Value();
-    if (rect.max.x - start >= 1.0F)
-        DUCT_TRY(DrawCompactDivider(
-            canvas, {.position = y, .start = start, .end = rect.max.x, .baseColor = line}));
+    if (rect.max.x - start >= 1.0F) {
+        const float lineY = std::floor(y) + 0.5F;
+        DUCT_TRY(canvas.AddLine({start, lineY}, {rect.max.x, lineY}, line, 1.0F));
+    }
     return Result<void>::Ok();
 }
 

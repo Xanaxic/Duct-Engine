@@ -141,4 +141,20 @@ auto DrawInsetSurface(const dgui::Context& context, dgui::Canvas& canvas,
                           kInsetBorderThickness * desc.scale.Value());
 }
 
+auto DrawFormFieldSurface(const dgui::Context& context, dgui::Canvas& canvas, dgui::Rect rect,
+                          float rounding, bool hovered) -> Result<void> {
+    using Color = ui_theme::ColorRole;
+    DUCT_TRY_ASSIGN(const auto fill, context.ResolveColor(Color::SurfaceControl));
+    DUCT_TRY_ASSIGN(const auto border,
+                    context.ResolveColor(hovered ? Color::BorderStrong : Color::Border));
+    DUCT_TRY(canvas.AddRectFilled(rect.min, rect.max, fill, rounding));
+    return canvas.AddRect(rect.min, rect.max, border, rounding, 1.0F);
+}
+
+auto DrawFormFieldFocus(const dgui::Context& context, dgui::Canvas& canvas, dgui::Rect rect,
+                        float rounding) -> Result<void> {
+    DUCT_TRY_ASSIGN(const auto accent, context.ResolveColor(ui_theme::ColorRole::Accent));
+    return canvas.AddRect(rect.min, rect.max, accent, rounding, 1.0F);
+}
+
 } // namespace duct::editor_widgets
