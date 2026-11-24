@@ -5,7 +5,7 @@
 Texture2DArray FrameAtlas : register(t6, space0);
 SamplerState FrameAtlasSampler : register(s6, space0);
 
-float4 main(PixelInput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
+float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 {
     // Retain the full Forward shader contract in the PSO. The test writes mode zero
     // to read the individual descriptor values without lighting or material math.
     if (environmentFlags.y != 0)

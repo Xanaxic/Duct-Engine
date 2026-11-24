@@ -21,6 +21,13 @@ TEST(ForwardFrameUniforms, ForwardFrameUniformLayout) {
     static_assert(offsetof(render_pipeline_forward::FrameUniforms, lightViewDepth) == 240);
 }
 
+TEST(ForwardFrameUniforms, ShadowUniformLayoutMatchesTheShaderBlocks) {
+    using S = render_pipeline_forward::ShadowUniforms;
+    static_assert(sizeof(S) == 368);
+    static_assert(offsetof(S, flags) == 336);
+    static_assert(offsetof(S, pcssParams) == 352);
+}
+
 TEST(ForwardFrameUniforms, BuildFrameUniformsDisablesDirectionalLight) {
     scene_renderer::RenderViewData view;
     view.viewProjectionMatrix.m[0][0] = 2.0F;

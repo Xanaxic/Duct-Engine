@@ -462,8 +462,13 @@ TEST_F(InspectorInteractionFixture,
 
 TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDependentRows) {
     ASSERT_TRUE(world_->AddComponent<scene::DirectionalLight>(entity_).IsOk());
-    world_->GetComponent<scene::DirectionalLight>(entity_).Unwrap().get().castsShadow = true;
+    auto& directional = world_->GetComponent<scene::DirectionalLight>(entity_).Unwrap().get();
     ASSERT_TRUE(Reproject().IsOk());
+    const auto toggle = FindInspectorKey(projection_->Model(), "Casts Shadow");
+    EXPECT_FALSE(FindInspectorKey(projection_->Model(), "Angular Diameter").IsValid());
+    directional.castsShadow = true;
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(FindInspectorKey(projection_->Model(), "Casts Shadow"), toggle);
     const auto& sections = projection_->Model().sections;
     const auto light =
         std::ranges::find(sections, "Directional Light", &inspector::SectionModel::title);
@@ -472,10 +477,22 @@ TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDepen
     for (const auto& row : light->rows)
         labels.push_back(std::visit([](const auto& typed) { return typed.label; }, row));
     const std::vector<std::string_view> expected{
-        "Color",          "Intensity",         "Ambient Strength",
-        "Casts Shadow",   "Shadow Depth Bias", "Shadow Normal Offset",
-        "Shadow Distance"};
+        "Color",           "Intensity",         "Ambient Strength",
+        "Casts Shadow",    "Shadow Depth Bias", "Shadow Normal Offset",
+        "Shadow Distance", "Angular Diameter"};
     EXPECT_EQ(labels, expected);
+    const auto* angle = std::get_if<inspector::FloatRowModel>(&light->rows.back());
+    ASSERT_NE(angle, nullptr);
+    EXPECT_EQ(angle->unit, editor_widgets::NumberUnit::Radians);
+    EXPECT_EQ(angle->precision, 2);
+    EXPECT_EQ(angle->minimum, 0.0F);
+    EXPECT_EQ(angle->maximum, scene::kDirectionalLightAngularDiameterMax);
+    EXPECT_TRUE(angle->rejectOutOfRangeText);
+    EXPECT_TRUE(angle->hint.empty());
+    const auto quick = projection_->QuickProperties();
+    ASSERT_EQ(quick.size(), 2U);
+    EXPECT_EQ(quick[0].name, "color");
+    EXPECT_EQ(quick[1].name, "intensity");
 }
 
 TEST_F(InspectorInteractionFixture, LocalShadowControlsAreUndoableAndRejectInvalidBias) {

@@ -1167,7 +1167,9 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
   这行写回 Mesh Renderer 的原属性，一次切换只产生一条 Undo，不进入组件快调栏，不锁定 Transform。
   原已挂载的 Lightmap 失效时，状态放在烘焙入口常显，不放在 Transform 或 Tooltip；不改变烘焙行为。
 - Directional Light 顺序：Color、Intensity、Ambient Strength、Casts Shadow、Shadow Depth Bias、
-  Shadow Normal Offset、Shadow Distance；后三项仍只在 Casts Shadow 开启时显示。
+  Shadow Normal Offset、Shadow Distance、Angular Diameter；最后四项只在 Casts Shadow 开启时显示。
+  Angular Diameter 复用 Spot Light 角度的 NumberField（弧度存储、以度显示，0–10°，两位小数，
+  非法文字不提交）。这是阴影设置，不加入 Scene Context Bar；Directional 快调仍只有 Color、Intensity。
 - Point、Spot、Rectangle 的 **Bake Direct Light** 只控制是否将直射及其阴影烘进 Lightmap。
   关闭时，这些灯仍贡献烘焙间接光，直射、阴影和高光走实时路径。有对应 Lightmap 的表面
   使用烘焙直射时，不再计算该灯的实时直射和镜面高光。

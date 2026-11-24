@@ -7,6 +7,10 @@
 
 namespace duct::scene {
 
+inline constexpr float kDirectionalLightAngularDiameterMin = 0.0F;
+inline constexpr float kDirectionalLightAngularDiameterMax = 10.0F * (math::kPi / 180.0F);
+inline constexpr float kDirectionalLightDefaultAngularDiameter = 0.53F * (math::kPi / 180.0F);
+
 struct DirectionalLight {
     duct::math::float3 color{1.0F, 1.0F, 1.0F};
     float intensity = 1.0F;
@@ -15,6 +19,7 @@ struct DirectionalLight {
     float shadowNormalOffset = 1.0F;
     float shadowDistance = 100.0F;
     bool castsShadow = false;
+    float angularDiameter = kDirectionalLightDefaultAngularDiameter; // rad
 
     DUCT_REFLECT()
 };

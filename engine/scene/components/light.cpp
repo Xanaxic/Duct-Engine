@@ -11,6 +11,8 @@ DUCT_PROPERTY(castsShadow, "Casts Shadow")
 DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
 DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_PROPERTY(shadowDistance, "Shadow Distance")
+DUCT_VERSION(4)
+DUCT_PROPERTY(angularDiameter, "Angular Diameter")
 DUCT_REFLECT_END()
 
 DUCT_REFLECT_BEGIN_STABLE(duct::scene::PointLight, "duct::scene::PointLight")

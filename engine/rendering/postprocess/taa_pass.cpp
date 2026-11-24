@@ -196,7 +196,7 @@ auto TaaPass::Append(gpu_runtime::Runtime& gpu, const shader::Library& shaders, 
     for (const auto texture : {resolved.texture.resource, next})
         DUCT_TRY(builder.Write(texture, rhi::ResourceState::ShaderWrite, kCompute, kQueue));
     view.pending = Pending{context.key, color.texture.identity.frameSerial, write,
-                           index == 8U ? 1U : index + 1U, replace};
+                           index == 64U ? 1U : index + 1U, replace};
     return Result<render::ColorGraphBinding>::Ok(std::move(resolved));
 }
 

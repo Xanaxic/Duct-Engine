@@ -856,6 +856,7 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
                                 record.typeHash == RectangleLight::StaticTypeHash();
         const bool meshRenderer = record.typeHash == MeshRenderer::StaticTypeHash();
         const bool environment = record.typeHash == EnvironmentComponent::StaticTypeHash();
+        const bool directionalLight = record.typeHash == DirectionalLight::StaticTypeHash();
         if (environment && record.schemaVersion == 5) {
             auto read = ReadEnvironmentSchema5(world, entity, *registry_, record.payload);
             if (read.IsErr())
@@ -865,6 +866,8 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
                    (record.schemaVersion == (*entry)->schemaVersion ||
                     (localLight && (record.schemaVersion == 1 || record.schemaVersion == 2) &&
                      (*entry)->schemaVersion == 3) ||
+                    (directionalLight && record.schemaVersion == 3 &&
+                     (*entry)->schemaVersion == 4) ||
                     (environment && record.schemaVersion >= 1 && record.schemaVersion <= 4 &&
                      (*entry)->schemaVersion == 6) ||
                     (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&

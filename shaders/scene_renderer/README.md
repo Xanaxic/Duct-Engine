@@ -9,7 +9,11 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
 - `rect_light.inc` -- One-sided rectangular emitter using Heitz et al. (2016) LTC. It clips
   the solid angle to the surface horizon, then clips the transformed polygon to the LTC horizon.
   The two 64×64 tables share Environment binding 4 with the split-sum BRDF LUT, sampled at LOD 0.
-- `scene_shadowed.frag.glsl` / `scene_shadowed.frag.hlsl` -- Shadow-enabled scene variants; shared CSM sampling applies per-cascade texel offsets, cascade blending and distance fade to direct light.
+- `scene_shadowed.frag.glsl` / `scene_shadowed.frag.hlsl` -- Shadow-enabled scene variants.
+  `../common/csm_shadows.inc` reads raw point-sampled cascade depth. Zero diameter uses four
+  bilinearly weighted comparisons. A positive diameter uses a 16-tap Vogel blocker search and
+  16-tap receiver-plane-corrected PCSS filter; the penumbra grows with light-space blocker
+  separation and `tan(angularDiameter / 2)`. Cascades keep the 15% blend and 10% distance fade.
 - `shadow_depth_clipped` -- Rectangle-light depth writers. Set 0 carries the emitter plane; the
   vertex shader interpolates signed world-space distance and the fragment shader discards the
   back half-space, including the plane itself. The masked variant also applies the existing
@@ -18,6 +22,9 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
   Set 3 is the same for every shadowed variant. Face matrices are read as four column vectors;
   tap coordinates stay in logical Y-down space, including across cube faces. CSM scales only
   directional direct light, and local visibility scales only the matching cluster record.
+  `../common/shadow_rotation.inc` shares viewport IGN/PCG rotation with CSM. TAA cycles through
+  64 committed phases while projection jitter keeps its eight Halton offsets. Phase zero is
+  static. Captures ignore temporal phase and hash quantized world (CSM) or light space (local).
 - `shadow_depth.vert.glsl` / `shadow_depth.vert.hlsl`, `shadow_depth_mask.frag.glsl` / `shadow_depth_mask.frag.hlsl` -- Depth-only opaque and alpha-mask caster shaders.
 - `material_uniforms.glsli` / `material_uniforms.hlsli` -- Shared 224-byte material declaration for scene shading and MASK depth; pass-specific texture declarations remain at each entry.
 - `skybox.vert.glsl` -- Fullscreen triangle vertex shader: reconstructs world-space view directions from `inverseViewProjection`.
@@ -34,8 +41,13 @@ Poly Haven's CC0 Kiara 1 Dawn HDRI. Resource provenance and regeneration command
 | 0 | Vertex, Fragment | `SceneFrameUniforms { mat4 viewProjection; mat4 inverseViewProjection; vec4 cameraPosition; vec4 lightDirectionIntensity; vec4 lightColorAmbient; uvec4 environmentFlags; }` | - | - | - | - | - | Per-frame camera, light, and environment flags |
 | 1 | Fragment | `MaterialUniforms { vec4 baseColorFactor; vec4 emissiveAndNormalScale; vec4 metallicRoughnessPadding; vec4 alphaParams; vec4 textureUvRows[10]; }` | `sampler2D albedoTexture` | `sampler2D normalTexture` | `sampler2D metallicRoughnessTexture` | `sampler2D emissiveTexture` | `sampler2D occlusionTexture` | Per-material PBR data |
 | 2 | Fragment | `EnvironmentUniforms { vec4 params; }` | `samplerCube environmentCubemap` | `samplerCube irradianceCubemap` | `samplerCube prefilterCubemap` | `sampler2D brdfLutTexture` | - | Per-active-environment skybox and IBL data |
-| 3 | Fragment (shadowed variants) | `ShadowUniforms` (352 bytes) | `sampler2DShadow uShadowMaps[4]` | - | - | - | - | Four cascades, offsets, blend, distance fade and domain flags; slots 5/6 bind the local D32 atlas and read-only face records |
+| 3 | Fragment (shadowed variants) | `ShadowUniforms` (368 bytes) | `sampler2D uShadowMaps[4]` | - | - | - | `uLocalShadowAtlas` | Nearest ClampToEdge, no comparison on either depth binding. Slot 6 binds read-only local face records. |
 | - | Vertex | push constant `ModelPushConstant { mat4 model; }` | - | - | - | - | - | Per-draw transform |
+
+`ShadowUniforms.flags` at byte 336 holds CSM enable, local enable, capture noise domain and
+TAA phase. The float4 at byte 352 stores the tangent of the half diameter, reciprocal cascade
+size, size and zero. Scene `DirectionalLight` schema 4 stores `angularDiameter` in radians;
+schema 3 defaults to 0.53°.
 
 ## Depth and view-normal variants
 

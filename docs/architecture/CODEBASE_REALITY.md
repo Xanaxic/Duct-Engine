@@ -485,19 +485,21 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 ### Directional shadow implementation
 
 Forward 支持显式开启的单方向光 4×1024 CSM；四个 Scene-owned shadow_depth_N pass 写独立 D32
-transient texture，scene_color/transparent 通过固定四元素 comparison sampler array 采样，默认关闭。
+transient texture，scene_color/transparent 通过固定四元素非比较最近点深度数组采样，默认关闭。
 透视使用 λ=.8 实用混合分割，正交均匀四级（允许负 near），覆盖上限为 min(cameraFar, shadowDistance)。
 shadowDistance 默认 100 m，按 view depth 淡出：有效 far>0 保持 90%～100% far，far≤0 用实际
 覆盖区间末尾 10%；这是跨零不连续的分段规则。每级包围球含前一级
 blend 段，半径按固定 1/16 世界单位向上取整；光源旋转仅由光方向决定、网格原点固定在世界原点，
 球心按 2r/1024 对齐。上游 z 边界来自本帧全部投影者的真实世界 AABB 与接收球，下游来自接收球。
-ShadowUniforms 为 352 B，包含各级 texelWorld/depthRange，末尾 16 B 存方向光、局部灯与噪声空间标志。法线偏移沿插值几何法线，深度偏移按
-texelWorld/depthRange 换算，相邻级分别处理；GPU Prepare 前按四级盒剔除，只准备可见并集的资源，
+ShadowUniforms 为 368 B，包含各级 texelWorld/depthRange；336 B 处是阴影启用、采集噪声域和 TAA 相位，
+352 B 处为半角正切、贴图尺寸倒数、尺寸和保留位。零直径使用手写 2×2 双线性比较；正直径用
+16 点遮挡搜索、接收平面校正与 16 点 PCSS 滤波。TAA 时，视口 CSM 与局部阴影共用 64 步旋转，
+相机抖动仍为八步；探针空间哈希不随帧改变。GPU Prepare 前按四级盒剔除，只准备可见并集的资源，
 RecordShadow 只提交与本级正交盒相交的 caster，四级外的驻留项继续老化。
 Scene shading 的 IBL 按环境是否启用执行，掠射角 N·V 夹紧为零也保留环境光，不再出现由该分支
 突然关闭 IBL 引起的内拱黑带；Sponza 固定拱门机位在双后端、阴影开关两态有真实图像回归。
-DirectionalLight schema 3 偏移字段为 shadowDepthBias /
-shadowNormalOffset，texel 单位、默认 1 / 1，Inspector 提示 0–4 texels。GeometryPass 保留
+DirectionalLight schema 4 持久化光源视直径（以弧度存储、默认 0.53°）。v3 补默认值，v2
+保持 opaque。shadowDepthBias / shadowNormalOffset 仍为 texel 单位、默认 1 / 1。GeometryPass 保留
 创建期 shader package 值，首次开启阴影不依赖创建期 ShaderLibrary 的生命周期。
 Editor 的 `Create → Light → Directional` 创建并选中带默认 DirectionalLight 的场景实体，
 支持撤销/重做与持久身份回读；锚点固定为世界原点，有有效 Scene 视图时自动 Frame Selected，

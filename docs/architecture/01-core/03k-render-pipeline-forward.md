@@ -182,7 +182,8 @@ with five Catmull–Rom taps, and clips it against the current 3×3 color varian
 luminance-compressed YCoCg.
 Non-finite HDR components are cleared and the range is bounded for FP16. Each view advances its
 phase and ping-pong history only after submission; camera cuts, key changes, resize and enabling
-TAA restart accumulation. Views without TAA use SceneColor directly.
+TAA restart at phase 0. Committed views then cycle 1–64. Halton uses `phase % 8 + 1` so it retains
+the original eight offsets; the full phase rotates both CSM and local shadow kernels. Views without TAA use SceneColor directly.
 
 Material residency selects a biased sampler variant only for eligible views. The bias is clamped
 to the device limit and affects only mipmapped 2D material textures. A normal TAA view can share
@@ -412,14 +413,15 @@ existing semantics. No by-source diagnostic menu is added.
 - GeometryPass 在创建期复制普通阴影所需的 shader package；矩形灯裁剪阴影按需从
   Forward 持有的 Shader Library 查找。开启阴影时才创建对应 RHI shader/layout/PSO。
   关闭时仍使用原 `standard_pbr` shader/layout。
-  FrameUniforms 的原 192 B 字段偏移不变。ShadowUniforms 为 352 B：4×matrix（0）、splits（256）、
+  FrameUniforms 的原 192 B 字段偏移不变。ShadowUniforms 为 368 B：4×matrix（0）、splits（256）、
   texelWorld（272）、depthRange（288）、view-forward/near（304）、depth/normal/blend/distance-fade（320）、
-  CSM/局部阴影/噪声空间标志（336）。
+  flags（336：CSM、局部阴影、采集空间噪声、时域相位）、PCSS 参数（352：半角正切、贴图尺寸倒数、
+  贴图尺寸、0）。
   有效 far>0 时在 90%～100% far 线性淡出（100 m 时 90–100 m）；far≤0 时用实际覆盖
   `[near, far]` 的末尾 10%，宽度 `0.1*(far-near)`，起点 `far-width`。例如 [-100,-1]
   在 -10.9～-1 淡出，far=0 不零除。保留正 far 外观的分段规则跨零不连续；范围外按受光处理。
   Shadow group 位于 set/space 3：UBO 0、
-  comparison sampler array 1/count 4、Atlas 非比较最近点采样 5、14,352 B 只读元数据 6；
+  非比较最近点深度数组 1/count 4，与 Atlas 5 共用 ClampToEdge sampler；14,352 B 只读元数据 6。
   scene model push 在 D3D12 space 4。统一表后最重 Forward 根签名仍为 25 DWORD。
 - MaterialBindings 按 OutputId × 实际 RHI frameSlot 持有 shadow UBO/bind group，在该 slot 退休并
   physicalize 后更新；四个数组元素均初始化再绑定。移除 view 后随最后提交 token 退休；sampler 经
@@ -428,11 +430,16 @@ existing semantics. No by-source diagnostic menu is added.
   连续运动与接触质量仍需用户人工验收。
   采样位置沿插值顶点几何法线（背面翻转，不使用法线贴图结果）移动
   `normalOffset * texelWorld[c] * (1-saturate(N·L))`；比较深度再减去
-  `depthBias * texelWorld[c] / depthRange[c]`。blend 时相邻两级各自换算，使用 linear comparison
-  的四邻 texel 硬件 PCF。Inspector 只在开启后显示两项数值，提示 0–4 texels；步长 .05、两位小数，
-  提示范围不作为静默 clamp。
-- 非有限/负偏移、无效 caster 包围盒、不可逆相机、非法裁剪区间、shader/descriptor/资源分配及录制失败沿 Result
-  返回原根因并结束本帧，不静默关闭阴影或降低级数/分辨率；构图/物理化失败仍遵守原帧事务回滚。
+  `depthBias * texelWorld[c] / depthRange[c]`。方向光 schema v4 增加弧度字段 `angularDiameter`
+  （默认 0.53°、范围 0–10°）；v3 补默认值，v2 仍为 opaque。非有限值禁用方向光，有限越界值只夹紧
+  渲染提取值并告警。Inspector 在 Casts Shadow 开启时用以度显示的 NumberField；不进入 Scene 快调栏。
+- 直径为 0 时在四个钳位整数 texel 中心手写双线性比较。正直径先以 `20 m * tan(半角) / texelWorld`
+  确定（1–10 texel）16 点遮挡搜索半径，再由平均遮挡距离估算半影，用 16 点滤波（0.75–10 texel）。
+  每次采样在实际 texel 中心用接收平面梯度修正参考深度。级联融合共用同一旋转角，淡出公式不变。
+  两类阴影视口使用相同 Q0.32 IGN + PCG，相位 1–64 加黄金比例偏移；相位 0 完全静态。
+  诊断视图不推进旋转；探针采集使用量化世界位置（CSM）或光空间位置（局部阴影），不依赖屏幕像素或时间。
+- 无效 caster 包围盒、不可逆相机、非法裁剪区间、shader/descriptor/资源分配及录制失败沿 Result
+  返回原根因并结束本帧，不静默降低级数/分辨率；构图/物理化失败仍遵守原帧事务回滚。
 
 ## 局部灯 Shadow Atlas
 

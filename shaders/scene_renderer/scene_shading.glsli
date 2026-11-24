@@ -293,7 +293,7 @@ void main() {
         indirectOcclusion = 1.0;
     }
     #ifdef DUCT_CSM
-    direct *= SampleShadowCSM(vWorldPosition, geometricNormal, lightDir);
+    direct *= SampleShadowCSM(vWorldPosition, geometricNormal, lightDir, gl_FragCoord.xy);
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
     if (viewLengthSq > kVectorEpsilon && frame.lightGrid.w != 0u) {

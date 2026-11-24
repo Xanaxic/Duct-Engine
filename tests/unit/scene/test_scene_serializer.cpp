@@ -79,6 +79,28 @@ DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
 DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_REFLECT_END()
 
+struct DirectionalLightSchema3 {
+    math::float3 color{1, 1, 1};
+    float intensity = 1.0F;
+    float ambientStrength = 0.03F;
+    float shadowDepthBias = 0.75F;
+    float shadowNormalOffset = 1.5F;
+    float shadowDistance = 73.0F;
+    bool castsShadow = true;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(DirectionalLightSchema3, "duct::scene::DirectionalLight")
+DUCT_PROPERTY(color, "Color")
+DUCT_PROPERTY(intensity, "Intensity")
+DUCT_PROPERTY(ambientStrength, "Ambient Strength")
+DUCT_VERSION(3)
+DUCT_PROPERTY(castsShadow, "Casts Shadow")
+DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
+DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
+DUCT_PROPERTY(shadowDistance, "Shadow Distance")
+DUCT_REFLECT_END()
+
 // Reflection sorts the version-1 wire fields by member offset, not macro order.
 struct AuthoredPointLightRecord {
     math::float3 color{0.25F, std::bit_cast<float>(0x7fc00053U), 2.0F};
@@ -1513,6 +1535,58 @@ TEST(SceneSerializer, DirectionalLightSchema2LoadsAsOpaqueRecord) {
     ASSERT_NE(stored, written.end());
     EXPECT_EQ(stored->schemaVersion, 2U);
     EXPECT_EQ(stored->payload, payload.Unwrap());
+}
+
+TEST(SceneSerializer, DirectionalLightSchema3DefaultsAngularDiameterAndWritesSchema4) {
+    core::TypeRegistry payloadRegistry;
+    serial::ReflectionRegistry reflection(payloadRegistry);
+    ASSERT_TRUE(DirectionalLightSchema3::RegisterReflection(reflection).IsOk());
+    const DirectionalLightSchema3 historical;
+    serial::BinaryWriter writer(payloadRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&historical, DirectionalLightSchema3::StaticTypeHash()).IsOk());
+    auto payload = writer.EndDocument();
+    ASSERT_TRUE(payload.IsOk());
+    core::TypeRegistry registry;
+    scene::Serializer serializer(registry);
+    ecs::World world;
+    scene::World sceneWorld(world);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity).value();
+    auto seed = serializer.Save(sceneWorld);
+    ASSERT_TRUE(seed.IsOk());
+    const auto bytes =
+        AppendRecord(std::move(seed).Unwrap(), id, scene::DirectionalLight::StaticTypeHash(), 3U,
+                     payload.Unwrap());
+
+    ecs::World reopenedWorld;
+    scene::World reopened(reopenedWorld);
+    auto report = serializer.Load(reopened, bytes);
+    ASSERT_TRUE(report.IsOk()) << FormatError(report.GetError());
+    EXPECT_FALSE(report.Unwrap().HasUnknownComponents());
+    ASSERT_TRUE(reopened.FindBySceneId(id).has_value());
+    auto* light =
+        reopenedWorld.TryGetComponent<scene::DirectionalLight>(*reopened.FindBySceneId(id));
+    ASSERT_NE(light, nullptr);
+    EXPECT_FLOAT_EQ(light->angularDiameter, scene::kDirectionalLightDefaultAngularDiameter);
+    EXPECT_FLOAT_EQ(light->shadowDistance, historical.shadowDistance);
+    EXPECT_TRUE(light->castsShadow);
+    light->angularDiameter = 0.05F;
+    const auto saved = serializer.Save(reopened);
+    ASSERT_TRUE(saved.IsOk());
+    const auto records = ParseRecords(saved.Unwrap());
+    const auto record = std::ranges::find(records, scene::DirectionalLight::StaticTypeHash(),
+                                          &SceneRecordView::typeHash);
+    ASSERT_NE(record, records.end());
+    EXPECT_EQ(record->schemaVersion, 4U);
+    ecs::World roundTripWorld;
+    scene::World roundTrip(roundTripWorld);
+    ASSERT_TRUE(serializer.Load(roundTrip, saved.Unwrap()).IsOk());
+    ASSERT_TRUE(roundTrip.FindBySceneId(id).has_value());
+    const auto* restored =
+        roundTripWorld.TryGetComponent<scene::DirectionalLight>(*roundTrip.FindBySceneId(id));
+    ASSERT_NE(restored, nullptr);
+    EXPECT_FLOAT_EQ(restored->angularDiameter, 0.05F);
 }
 
 TEST(SceneSerializer, SameTypeHashDifferentSchemaIsLoadError) {

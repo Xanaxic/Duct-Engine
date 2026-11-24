@@ -26,8 +26,9 @@ TEST(DirectionalLightComponent, DirectionalLightReflection) {
     ASSERT_TRUE(typeRes.IsOk());
     const auto& desc = typeRes.Unwrap().get();
 
-    EXPECT_EQ(desc.schemaVersion, 3U);
-    ASSERT_EQ(desc.properties.size(), 7U);
+    EXPECT_EQ(desc.schemaVersion, 4U);
+    ASSERT_EQ(desc.properties.size(), 8U);
+    EXPECT_EQ(desc.properties.back().name, "angularDiameter");
     ASSERT_TRUE(desc.properties[0].name == "color");
     ASSERT_TRUE(desc.properties[0].type == core::PropertyType::Float3);
     ASSERT_TRUE(desc.properties[1].name == "intensity");
@@ -49,6 +50,7 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     original.shadowDepthBias = 0.75F;
     original.shadowNormalOffset = 1.75F;
     original.shadowDistance = 75.0F;
+    original.angularDiameter = 0.035F;
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
@@ -69,6 +71,7 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     EXPECT_FLOAT_EQ(restored.shadowDepthBias, original.shadowDepthBias);
     EXPECT_FLOAT_EQ(restored.shadowNormalOffset, original.shadowNormalOffset);
     EXPECT_FLOAT_EQ(restored.shadowDistance, original.shadowDistance);
+    EXPECT_FLOAT_EQ(restored.angularDiameter, original.angularDiameter);
 }
 
 TEST(DirectionalLightComponent, ShadowsRequireExplicitEnablement) {
@@ -77,4 +80,5 @@ TEST(DirectionalLightComponent, ShadowsRequireExplicitEnablement) {
     EXPECT_FLOAT_EQ(light.shadowDepthBias, 1.0F);
     EXPECT_FLOAT_EQ(light.shadowNormalOffset, 1.0F);
     EXPECT_FLOAT_EQ(light.shadowDistance, 100.0F);
+    EXPECT_FLOAT_EQ(light.angularDiameter * (180.0F / math::kPi), 0.53F);
 }

@@ -346,8 +346,6 @@ void MaterialBindings::Destroy() noexcept {
     atlasSampler_.Reset();
     RetireOrFatal(gpuRuntime_, viewNormalSampler_, "scene_view_normal_sampler_destroy");
     viewNormalSampler_.Reset();
-    RetireOrFatal(gpuRuntime_, shadowSampler_, "shadow_sampler_destroy");
-    shadowSampler_.Reset();
     if (!deviceLost)
         device_->DestroyBindGroupLayout(shadowLayout_);
     shadowLayout_.Reset();
@@ -424,14 +422,6 @@ auto MaterialBindings::EnsureShadowLayout(const shader::PipelineLayoutDescriptor
     if (shadowLayout_.IsValid())
         return Result<void>::Ok();
     DUCT_TRY_ASSIGN(auto group, FindLayoutGroup(layout, "Shadow"));
-    rhi::SamplerDesc sampler;
-    sampler.minFilter = rhi::FilterMode::Linear;
-    sampler.magFilter = rhi::FilterMode::Linear;
-    sampler.addressU = sampler.addressV = sampler.addressW = rhi::AddressMode::ClampToEdge;
-    sampler.enableCompare = true;
-    sampler.compareOp = rhi::CompareOp::LessOrEqual;
-    sampler.debugName = "shadow_compare";
-    DUCT_TRY_ASSIGN(shadowSampler_, gpuRuntime_->AcquireSampler(sampler));
     DUCT_TRY_ASSIGN(shadowLayout_, CreateBindGroupLayout(*device_, *group, "shadow_layout"));
     return Result<void>::Ok();
 }
@@ -477,7 +467,7 @@ auto MaterialBindings::UploadShadowUniforms(const render::OutputId& outputId,
             .arrayElement = i,
             .type = rhi::BindingType::CombinedImageSampler,
             .image = {.texture = uniforms.flags[0] != 0 ? textures[i] : shadowFallbackDepth_,
-                      .sampler = shadowSampler_}};
+                      .sampler = viewNormalSampler_}};
     }
     writes[5] = {.bindGroup = binding.bindGroup,
                  .binding = 5,

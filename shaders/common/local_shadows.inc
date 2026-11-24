@@ -128,29 +128,20 @@ float2 LocalShadowDisk(uint i, float count, float angle) {
     return sqrt((float(i) + 0.5) / count) * float2(cos(phi), sin(phi));
 }
 
-uint LocalShadowNoiseBits(uint state) {
-    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
-}
+#include "shadow_rotation.inc"
 
 float LocalShadowRotation(float2 pixel, float3 p, float3 origin, float t,
                           LocalShadowFace lightSpace, uint kind) {
-    if (DUCT_LOCAL_FLAGS.z == 0u) {
-        // Same full-coordinate Q0.32 IGN and PCG phase as the viewport AO.
-        uint2 id = uint2(max(pixel, float2(0.0, 0.0)));
-        uint phase = id.x * 288237660u + id.y * 25070368u;
-        uint bits = LocalShadowNoiseBits((id.x ^ (id.y << 16u)) * 747796405u + 2891336453u);
-        return 6.28318530718 * DUCT_LOCAL_FRAC(float(phase >> 8u) * (52.9829189 / 16777216.0) +
-                                             0.75 * float(bits & 0xffffu) / 65536.0);
-    }
+    if (DUCT_LOCAL_FLAGS.z == 0u)
+        return ViewportShadowRotation(pixel, DUCT_LOCAL_FLAGS.w);
     float3 v = p - origin;
     if (kind != 1u)
         v = float3(dot(lightSpace.right, v), dot(lightSpace.down, v), dot(lightSpace.forward, v));
     uint3 q = DUCT_LOCAL_UINT(int3(floor(v / max(t, 0.001))));
     // Cluster indices can change between capture faces. Hash physical light parameters instead.
     uint3 light = DUCT_LOCAL_FLOAT_BITS(origin);
-    uint key = light.x ^ LocalShadowNoiseBits(light.y) ^ LocalShadowNoiseBits(light.z ^ kind);
-    uint bits = LocalShadowNoiseBits(q.x * 747796405u ^ q.y * 2891336453u ^
+    uint key = light.x ^ ShadowNoiseBits(light.y) ^ ShadowNoiseBits(light.z ^ kind);
+    uint bits = ShadowNoiseBits(q.x * 747796405u ^ q.y * 2891336453u ^
                                      q.z * 277803737u ^ key);
     return 6.28318530718 * (float(bits >> 8u) / 16777216.0);
 }

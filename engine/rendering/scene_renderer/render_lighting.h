@@ -3,6 +3,7 @@
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/quat.h"
 #include "engine/core/math/vec3.h"
+#include "engine/scene/components/light.h"
 
 #include <array>
 #include <cstdint>
@@ -56,6 +57,7 @@ struct RenderLightingData {
     float shadowDepthBias = 1.0F;
     float shadowNormalOffset = 1.0F;
     float shadowDistance = 100.0F;
+    float angularDiameter = scene::kDirectionalLightDefaultAngularDiameter;
     // Shared by the immutable frames extracted from this world in the current capture.
     std::shared_ptr<const std::vector<RenderLocalLight>> localLights;
     bool hasLocalShadowLights = false;

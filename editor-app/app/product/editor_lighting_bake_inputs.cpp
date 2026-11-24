@@ -214,6 +214,7 @@ auto CaptureLightingBakeInputs(
                 gi.Float(light->shadowDepthBias);
                 gi.Float(light->shadowNormalOffset);
                 gi.Float(light->shadowDistance);
+                gi.Float(light->angularDiameter);
                 gi.Number(light->castsShadow);
             }
             if (const auto* sky = world.TryGetComponent<scene::EnvironmentComponent>(entity);

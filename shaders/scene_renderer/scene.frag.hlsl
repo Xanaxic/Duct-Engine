@@ -297,7 +297,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
         indirectOcclusion = 1.0;
     }
     #ifdef DUCT_CSM
-    direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir);
+    direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir, input.position.xy);
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
     if (viewLengthSq > kVectorEpsilon && lightGrid.w != 0u) {

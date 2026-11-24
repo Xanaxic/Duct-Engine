@@ -151,7 +151,6 @@ class MaterialBindings final {
     };
     std::unordered_map<std::string, std::vector<SceneFrameBinding>> frameBindings_;
     rhi::BindGroupLayoutHandle shadowLayout_{};
-    rhi::SamplerHandle shadowSampler_{};
     rhi::TextureHandle shadowFallbackDepth_{};
     rhi::BufferHandle shadowFallbackMetadata_{};
     rhi::BufferHandle shadowFallbackStaging_{};

@@ -1208,6 +1208,14 @@ TEST_F(DirectionalLightBakeInputs, DirectionalTranslationAndScalePreserveBothSta
     EXPECT_EQ(before.reflections, scaled.reflections);
 }
 
+TEST_F(DirectionalLightBakeInputs, AngularDiameterInvalidatesProbeRevisions) {
+    const auto before = Inputs();
+    world.TryGetComponent<scene::DirectionalLight>(light)->angularDiameter = 0.035F;
+    const auto after = Inputs();
+    EXPECT_NE(before.irradiance, after.irradiance);
+    EXPECT_NE(before.reflections, after.reflections);
+}
+
 TEST_F(DirectionalLightBakeInputs, DirectionalWorldDirectionChangesInvalidateBothStages) {
     const auto before = Inputs();
     ASSERT_TRUE(

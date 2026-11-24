@@ -341,16 +341,19 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             const bool shadowBias = directionalLight && property.name == "shadowDepthBias";
             const bool shadowNormal = directionalLight && property.name == "shadowNormalOffset";
             const bool shadowDistance = directionalLight && property.name == "shadowDistance";
+            const bool angularDiameter = directionalLight && property.name == "angularDiameter";
             const bool localShadowBias = localLight && (property.name == "shadowDepthBias" ||
                                                         property.name == "shadowNormalOffset");
             if (localShadowBias && !localShadowsEnabled) {
                 ++nextKey; // Keep other property keys stable when toggling shadows.
                 continue;
             }
-            if ((shadowBias || shadowNormal || shadowDistance) &&
+            if ((shadowBias || shadowNormal || shadowDistance || angularDiameter) &&
                 !static_cast<const scene::DirectionalLight*>(instance.Unwrap().instance)
-                     ->castsShadow)
+                     ->castsShadow) {
+                ++nextKey; // Hidden shadow settings keep their property identities.
                 continue;
+            }
             if (environment) {
                 const bool manualOnly = property.name == "manualEV";
                 const bool autoOnly = property.name == "minEV" || property.name == "maxEV" ||
@@ -513,6 +516,14 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             if (directionalLight && (shadowBias || shadowNormal || property.name == "intensity" ||
                                      property.name == "ambientStrength"))
                 stored.minimum = 0.0F;
+            if (angularDiameter) {
+                stored.label = "Angular Diameter";
+                stored.unit = editor_widgets::NumberUnit::Radians;
+                stored.precision = 2;
+                stored.minimum = scene::kDirectionalLightAngularDiameterMin;
+                stored.maximum = scene::kDirectionalLightAngularDiameterMax;
+                stored.rejectOutOfRangeText = true;
+            }
             if (shadowDistance) {
                 stored.step = 1.0F;
                 stored.precision = 2;
@@ -731,7 +742,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 std::ranges::find_if(section.properties, [](const PropertyStorage& property) {
                     const auto& name = property.address.propertyName;
                     return name == "shadowDepthBias" || name == "shadowNormalOffset" ||
-                           name == "shadowDistance";
+                           name == "shadowDistance" || name == "angularDiameter";
                 });
             // Reflection follows memory offsets for persistence. Inspector groups the enable
             // control before its dependent fields without changing component layout or row keys.

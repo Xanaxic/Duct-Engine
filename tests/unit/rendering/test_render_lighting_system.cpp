@@ -293,7 +293,7 @@ TEST(RenderLightingSystem, NonFiniteShadowOffsetsDisableLightingAndRecoverWhenCo
     scene_renderer::RenderLightingSystem system(world);
     for (auto member :
          {&scene::DirectionalLight::shadowDepthBias, &scene::DirectionalLight::shadowNormalOffset,
-          &scene::DirectionalLight::shadowDistance}) {
+          &scene::DirectionalLight::shadowDistance, &scene::DirectionalLight::angularDiameter}) {
         for (const auto invalid :
              {std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
             light.*member = invalid;
@@ -302,11 +302,42 @@ TEST(RenderLightingSystem, NonFiniteShadowOffsetsDisableLightingAndRecoverWhenCo
             EXPECT_EQ(data.status, scene_renderer::RenderLightingStatus::InvalidLightData);
             EXPECT_FALSE(data.hasDirectionalLight);
             EXPECT_FALSE(data.castsShadow);
-            light.*member = 1;
+            light.*member = member == &scene::DirectionalLight::angularDiameter
+                                ? scene::kDirectionalLightDefaultAngularDiameter
+                                : 1.0F;
             system.OnUpdate();
             EXPECT_EQ(GetLightingData(world).status, scene_renderer::RenderLightingStatus::Valid);
             EXPECT_TRUE(GetLightingData(world).castsShadow);
         }
+    }
+}
+
+TEST(RenderLightingSystem, FiniteAngularDiameterClampsWithoutDisablingShadows) {
+    ecs::World world;
+    const auto entity = world.CreateEntity();
+    ASSERT_TRUE(world.AddComponent<scene::LocalToWorld>(entity).IsOk());
+    auto& light = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
+    light.castsShadow = true;
+    scene_renderer::RenderLightingSystem system(world);
+    struct Case {
+        float authored;
+        float expected;
+        scene_renderer::RenderLightingStatus status;
+    };
+    using Status = scene_renderer::RenderLightingStatus;
+    for (const auto& test :
+         {Case{0.F, 0.F, Status::Valid}, Case{0.035F, 0.035F, Status::Valid},
+          Case{-0.035F, 0.F, Status::InvalidLightData},
+          Case{1.F, scene::kDirectionalLightAngularDiameterMax, Status::InvalidLightData}}) {
+        SCOPED_TRACE(test.authored);
+        light.angularDiameter = test.authored;
+        system.OnUpdate();
+        const auto data = GetLightingData(world);
+        EXPECT_EQ(data.status, test.status);
+        EXPECT_TRUE(data.hasDirectionalLight);
+        EXPECT_TRUE(data.castsShadow);
+        EXPECT_FLOAT_EQ(data.angularDiameter, test.expected);
+        EXPECT_FLOAT_EQ(light.angularDiameter, test.authored);
     }
 }
 

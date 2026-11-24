@@ -1033,7 +1033,11 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         view.shadowsEnabled = view.csmEnabled || view.localShadowsEnabled;
         view.shadowUniforms.flags = {view.csmEnabled ? 1U : 0U, view.localShadowsEnabled ? 1U : 0U,
-                                     reflectionOnly ? 1U : 0U, 0U};
+                                     (reflectionOnly || settings.captureIrradiance) ? 1U : 0U, 0U};
+        constexpr auto mapSize = static_cast<float>(kShadowMapSize);
+        const auto diameter = frame.scene.lighting.angularDiameter;
+        view.shadowUniforms.pcssParams = {diameter > 0.0F ? std::tan(0.5F * diameter) : 0.0F,
+                                          1.0F / mapSize, mapSize, 0.0F};
         if (view.shadowsEnabled) {
             if (!view.geometry->HasShadowPipelines()) {
                 const auto layout =
@@ -1313,8 +1317,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     auto renderProjection = view.camera.projectionMatrix;
     math::float2 jitterUv{};
     if (taa) {
-        const auto tap =
-            postChain_.TaaFrameIndex(view.settings.outputId, extent, historyContext) % 8 + 1;
+        const auto taaIndex =
+            postChain_.TaaFrameIndex(view.settings.outputId, extent, historyContext);
+        view.shadowUniforms.flags[3] = taaIndex;
+        const auto tap = taaIndex % 8 + 1;
         jitterUv = {(Halton(tap, 2) - 0.5F) / static_cast<float>(renderWidth),
                     (Halton(tap, 3) - 0.5F) / static_cast<float>(renderHeight)};
         auto shift = math::float4x4::Identity();

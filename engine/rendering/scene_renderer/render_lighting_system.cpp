@@ -270,7 +270,8 @@ void RenderLightingSystem::OnUpdate() {
         !duct::math::IsFinite(light.ambientStrength) ||
         !duct::math::IsFinite(light.shadowDepthBias) ||
         !duct::math::IsFinite(light.shadowNormalOffset) ||
-        !duct::math::IsFinite(light.shadowDistance)) {
+        !duct::math::IsFinite(light.shadowDistance) ||
+        !duct::math::IsFinite(light.angularDiameter)) {
         data.status = RenderLightingStatus::InvalidLightData;
         if (ShouldLogIssue(LoggedIssue::NonFiniteData, lightCount)) {
             duct::log::Write(duct::log::Level::Warn, kLogCategory,
@@ -282,23 +283,23 @@ void RenderLightingSystem::OnUpdate() {
         return;
     }
 
-    bool clampedNegative = false;
+    bool clampedValues = false;
     data.color = light.color;
     if (HasNegativeFiniteChannel(data.color)) {
         data.color = ClampNonNegative(data.color);
-        clampedNegative = true;
+        clampedValues = true;
     }
 
     data.intensity = light.intensity;
     if (data.intensity < 0.0F) {
         data.intensity = 0.0F;
-        clampedNegative = true;
+        clampedValues = true;
     }
 
     data.ambientStrength = light.ambientStrength;
     if (data.ambientStrength < 0.0F) {
         data.ambientStrength = 0.0F;
-        clampedNegative = true;
+        clampedValues = true;
     }
 
     data.hasDirectionalLight = true;
@@ -306,23 +307,28 @@ void RenderLightingSystem::OnUpdate() {
     // A nonpositive author distance has no shadow coverage; keep direct lighting alive.
     data.shadowDistance = std::max(light.shadowDistance, 0.0F);
     data.castsShadow &= data.shadowDistance > 0.0F;
-    clampedNegative |= light.shadowDistance <= 0.0F;
+    clampedValues |= light.shadowDistance <= 0.0F;
     data.shadowDepthBias = light.shadowDepthBias;
     data.shadowNormalOffset = light.shadowNormalOffset;
     if (data.shadowDepthBias < 0.0F || data.shadowNormalOffset < 0.0F) {
         data.shadowDepthBias = std::max(data.shadowDepthBias, 0.0F);
         data.shadowNormalOffset = std::max(data.shadowNormalOffset, 0.0F);
-        clampedNegative = true;
+        clampedValues = true;
     }
+    data.angularDiameter =
+        std::clamp(light.angularDiameter, scene::kDirectionalLightAngularDiameterMin,
+                   scene::kDirectionalLightAngularDiameterMax);
+    clampedValues |= data.angularDiameter != light.angularDiameter;
     data.status =
-        clampedNegative ? RenderLightingStatus::InvalidLightData : RenderLightingStatus::Valid;
+        clampedValues ? RenderLightingStatus::InvalidLightData : RenderLightingStatus::Valid;
     data.directionTowardLight = normalizedDirection.Unwrap();
 
-    if (clampedNegative) {
-        if (ShouldLogIssue(LoggedIssue::NegativeValuesClamped, lightCount)) {
-            duct::log::Write(duct::log::Level::Warn, kLogCategory,
-                             "DirectionalLight values are outside supported ranges; negative "
-                             "values are clamped, nonpositive shadow distance disables shadows");
+    if (clampedValues) {
+        if (ShouldLogIssue(LoggedIssue::ValuesClamped, lightCount)) {
+            duct::log::Write(
+                duct::log::Level::Warn, kLogCategory,
+                "DirectionalLight values are outside supported ranges; values are clamped, "
+                "nonpositive shadow distance disables shadows");
         }
     } else {
         ClearLoggedIssue();

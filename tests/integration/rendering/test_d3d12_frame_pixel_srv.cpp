@@ -237,10 +237,6 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
         DUCT_TRY(device_->WriteBuffer(mesh_, 0, std::as_bytes(std::span{vertices})));
         DUCT_TRY_ASSIGN(sampler_, device_->CreateSampler({}));
         samplers_.push_back(sampler_);
-        DUCT_TRY_ASSIGN(
-            auto shadowSampler,
-            device_->CreateSampler({.compareOp = CompareOp::LessOrEqual, .enableCompare = true}));
-        samplers_.push_back(shadowSampler);
         DUCT_TRY_ASSIGN(auto sampled, Sampled(std::array{0U}));
         DUCT_TRY_ASSIGN(auto cube, Texture({.width = 1,
                                             .height = 1,
@@ -277,8 +273,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                     } else if (i == 3 && binding.type == BindingType::ReadOnlyStorageBuffer) {
                         write.buffer = {.buffer = emptyShadowMetadata, .range = 16, .stride = 4};
                     } else if (i == 3) {
-                        write.image = {.texture = shadowDepth_,
-                                       .sampler = binding.binding == 1 ? shadowSampler : sampler_};
+                        write.image = {.texture = shadowDepth_, .sampler = sampler_};
                     } else {
                         const bool isCube = i == 2 && binding.binding != 4;
                         write.image = {.texture = isCube ? cube : sampled, .sampler = sampler_};

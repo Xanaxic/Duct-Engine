@@ -23,7 +23,7 @@ class RenderLightingSystem final : public duct::ecs::System {
         MultipleDirectionalLights,
         DegenerateDirection,
         NonFiniteData,
-        NegativeValuesClamped,
+        ValuesClamped,
     };
 
     [[nodiscard]] auto ShouldLogIssue(LoggedIssue issue, std::uint32_t lightCount) noexcept -> bool;

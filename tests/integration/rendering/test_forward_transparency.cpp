@@ -4153,6 +4153,372 @@ class ForwardTaa : public ForwardGtao {
     }
 };
 
+class ForwardPcss : public ForwardTaa {
+  protected:
+    static constexpr duct::render::Extent2D kExtent{384, 192};
+
+    auto SetupShadows(bool local) -> duct::Result<void> {
+        using namespace duct;
+        DUCT_TRY(Prepare(255, !local, {}, std::nullopt, true));
+        DUCT_TRY(SetupReadback());
+        HideSeedMesh();
+        receiver_ = Surface({0xc552, 1}, "/pcss/receiver.mesh", MakeQuadMesh(-5, 5, -3, 3));
+        caster_ = Surface({0xc552, 2}, "/pcss/caster.mesh", MakeQuadMesh(0, .5F, -1, 1));
+        scene_->world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& light) {
+            sunEntity_ = entity;
+            sun_ = &light;
+        });
+        sun_->ambientStrength = 0.F;
+        sun_->castsShadow = !local;
+        sun_->angularDiameter = math::kPi / 90.F;
+        scene_->shaderLibrary.reset();
+        DUCT_TRY(scene_->scene.SetTransform(
+            sunEntity_, {.rotation = math::TryFromToRotation({0, 0, -1}, {.8F, 0, 1}).Unwrap()}));
+        if (local) {
+            DUCT_TRY_ASSIGN(const auto lamp, scene_->scene.CreateEntity());
+            DUCT_TRY(scene_->scene.SetTransform(lamp, {.position = {1.4F, 0, 2.F}}));
+            DUCT_TRY_ASSIGN(
+                auto point,
+                scene_->world.AddComponent<scene::PointLight>(
+                    lamp, scene::PointLight{.intensity = 12, .range = 5, .castsShadow = true}));
+            point_ = &point.get();
+        }
+        return PositionCaster(local ? .45F : 4.F);
+    }
+
+    auto PositionCaster(float distance) -> duct::Result<void> {
+        // Keep the left shadow edge at receiver x=0, clear of the projected caster.
+        return scene_->scene.SetTransform(
+            caster_, {.position = {(point_ ? .7F : .8F) * distance, 0, distance}});
+    }
+
+    auto ShadowView(duct::render::Extent2D extent = kExtent) -> duct::render_runtime::ViewRequest {
+        auto camera = Camera(false, extent, {0, 0, 5}, {});
+        camera.projectionMatrix = float4x4::Ortho(-.45F, .45F, -.25F, .25F, .1F, 8.F);
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        return LitView(camera, extent);
+    }
+
+    auto SetTaa(bool on) -> void {
+        scene_->runtime->SetTemporalAntiAliasing(
+            {.antiAliasing =
+                 on ? duct::config::AntiAliasingMode::TAA : duct::config::AntiAliasingMode::Off,
+             .taaSharpness = 0,
+             .textureMipBias = 0});
+    }
+
+    void EnableShadow(bool enable) {
+        if (point_)
+            point_->castsShadow = enable;
+        else
+            sun_->castsShadow = enable;
+    }
+
+    using Pixels = std::vector<Pixel>;
+    static auto Visibility(const Pixels& image, const Pixels& unshadowed, std::size_t index)
+        -> double {
+        return static_cast<double>(image[index].Color()[0]) / unshadowed[index].Color()[0];
+    }
+
+    static auto Profile(const Pixels& image, const Pixels& reference) -> std::vector<double> {
+        constexpr unsigned firstY = kExtent.height / 4, lastY = 3 * kExtent.height / 4;
+        std::vector<double> p(kExtent.width);
+        for (unsigned x = 0; x < kExtent.width; ++x) {
+            for (unsigned y = firstY; y < lastY; ++y)
+                p[x] += Visibility(image, reference, y * kExtent.width + x);
+            p[x] /= lastY - firstY;
+        }
+        return p;
+    }
+
+    static auto PenumbraWidth(std::span<const double> profile, double bright, double dark)
+        -> double {
+        const auto crossing = [&](double level) {
+            for (unsigned x = kExtent.width / 2 - 20; x < kExtent.width / 2 + 20; ++x) {
+                if (profile[x] >= level && profile[x + 1] < level)
+                    return x + (profile[x] - level) / (profile[x] - profile[x + 1]);
+            }
+            return -1.0;
+        };
+        const auto x90 = crossing(dark + .9 * (bright - dark));
+        const auto x10 = crossing(dark + .1 * (bright - dark));
+        EXPECT_GE(x90, 0.);
+        EXPECT_GE(x10, x90);
+        return x10 - x90;
+    }
+
+    // Remove the mean visibility per x; a smooth edge, however wide, has zero residual.
+    static auto BandNoise(const Pixels& image, const Pixels& reference,
+                          std::span<const double> phaseZero) -> double {
+        double squares = 0;
+        unsigned count = 0;
+        constexpr unsigned firstY = kExtent.height / 4, lastY = 3 * kExtent.height / 4;
+        for (unsigned x = kExtent.width / 2 - 20; x < kExtent.width / 2 + 20; ++x) {
+            if (phaseZero[x] < .10 || phaseZero[x] > .90)
+                continue;
+            double sum = 0, sumSquared = 0;
+            for (unsigned y = firstY; y < lastY; ++y) {
+                const auto z = Visibility(image, reference, y * kExtent.width + x);
+                sum += z;
+                sumSquared += z * z;
+            }
+            squares += sumSquared - sum * sum / (lastY - firstY);
+            count += lastY - firstY;
+        }
+        EXPECT_GT(count, 0U);
+        return std::sqrt((std::max)(squares, 0.0) / (std::max)(count, 1U));
+    }
+
+    void MeasureTaaNoise(bool local) {
+        auto setup = SetupShadows(local);
+        ASSERT_TRUE(setup.IsOk()) << FormatError(setup.GetError());
+        const auto view = ShadowView();
+        EnableShadow(false);
+        auto reference = Read({view}, false, "SceneColor");
+        ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+        EnableShadow(true);
+        auto off = Read({view}, false, "SceneColor");
+        ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+        auto next = Read({view}, false, "SceneColor");
+        ASSERT_TRUE(next.IsOk()) << FormatError(next.GetError());
+        EXPECT_EQ(off.Unwrap().viewport.pixels, next.Unwrap().viewport.pixels);
+        EXPECT_EQ(off.Unwrap().pixels, next.Unwrap().pixels);
+
+        SetTaa(true);
+        auto first = Read({view}, false, "ResolvedSceneColor");
+        ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+        for (int frame = 1; frame < 16; ++frame) {
+            next = Read({view}, false, "ResolvedSceneColor");
+            ASSERT_TRUE(next.IsOk()) << FormatError(next.GetError());
+        }
+        const auto& denominator = reference.Unwrap().pixels;
+        const auto profile = Profile(first.Unwrap().pixels, denominator);
+        const double raw = BandNoise(first.Unwrap().pixels, denominator, profile);
+        const double final = BandNoise(next.Unwrap().pixels, denominator, profile);
+        ASSERT_GT(raw, .001);
+        EXPECT_LE(final, .55 * raw);
+        std::printf("[Shadow TAA] %s noise=%.8f -> %.8f, reduction=%.2f%%, maxDiffOff=0\n",
+                    local ? "local point" : "directional", raw, final, 100 * (1 - final / raw));
+        WriteTemporalEvidence(local ? "taa_local16.rgba8" : "taa_csm16.rgba8",
+                              next.Unwrap().viewport.pixels);
+    }
+
+    duct::scene::DirectionalLight* sun_ = nullptr;
+    duct::scene::PointLight* point_ = nullptr;
+    duct::ecs::EntityHandle receiver_, caster_, sunEntity_;
+};
+
+TEST_F(ForwardPcss, DirectionalPenumbraGrowsWithSeparationAndDiameter) {
+    auto setup = SetupShadows(false);
+    ASSERT_TRUE(setup.IsOk()) << FormatError(setup.GetError());
+    const auto view = ShadowView();
+    EnableShadow(false);
+    const auto reference = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+    EnableShadow(true);
+    ASSERT_TRUE(PositionCaster(.2F).IsOk());
+    const auto nearShadow = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(nearShadow.IsOk()) << FormatError(nearShadow.GetError());
+    ASSERT_TRUE(PositionCaster(4.F).IsOk());
+    const auto farShadow = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(farShadow.IsOk()) << FormatError(farShadow.GetError());
+    sun_->angularDiameter = 0;
+    const auto hard = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(hard.IsOk()) << FormatError(hard.GetError());
+    const auto hardRepeat = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(hardRepeat.IsOk()) << FormatError(hardRepeat.GetError());
+    EXPECT_EQ(hard.Unwrap().viewport.pixels, hardRepeat.Unwrap().viewport.pixels);
+    const auto width = [&](const Capture& image) {
+        const auto profile = Profile(image.pixels, reference.Unwrap().pixels);
+        EXPECT_GE(profile[kExtent.width / 2 - 20], .98);
+        EXPECT_LE(profile[kExtent.width / 2 + 20], .02);
+        return PenumbraWidth(profile, 1., 0.);
+    };
+    const double wNear = width(nearShadow.Unwrap());
+    const double wFar = width(farShadow.Unwrap());
+    const double wHard = width(hard.Unwrap());
+    EXPECT_GT(wFar, wNear + 1);
+    EXPECT_GT(wFar, wHard + 1);
+    std::printf("[PCSS] 10-90 px: near=%.4f far=%.4f zero-angle=%.4f\n", wNear, wFar, wHard);
+    WriteTemporalEvidence("penumbra_near.rgba8", nearShadow.Unwrap().viewport.pixels);
+    WriteTemporalEvidence("penumbra_far.rgba8", farShadow.Unwrap().viewport.pixels);
+    WriteTemporalEvidence("penumbra_zero.rgba8", hard.Unwrap().viewport.pixels);
+}
+
+TEST_F(ForwardPcss, SlopedReceiverDoesNotShadowItself) {
+    using namespace duct;
+    ASSERT_TRUE(SetupShadows(false).IsOk());
+    ASSERT_TRUE(scene_->scene.SetTransform(caster_, {.position = {6, 0, 4}}).IsOk());
+    ASSERT_TRUE(
+        scene_->scene
+            .SetTransform(sunEntity_,
+                          {.rotation = math::TryFromToRotation({0, 0, -1}, {0, 0, 1}).Unwrap()})
+            .IsOk());
+    ASSERT_TRUE(scene_->scene
+                    .SetTransform(receiver_, {.rotation = math::Quat::FromAxisAngle(
+                                                  {0, 1, 0}, -math::kPi / 4)})
+                    .IsOk());
+    const auto view = ShadowView();
+    EnableShadow(false);
+    const auto reference = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+    EnableShadow(true);
+    const auto shaded = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(shaded.IsOk()) << FormatError(shaded.GetError());
+    double minimum = 1;
+    for (unsigned y = 32; y < kExtent.height - 32; ++y)
+        for (unsigned x = 32; x < kExtent.width - 32; ++x)
+            minimum =
+                (std::min)(minimum, Visibility(shaded.Unwrap().pixels, reference.Unwrap().pixels,
+                                               y * kExtent.width + x));
+    EXPECT_GE(minimum, .98);
+    std::printf("[PCSS] 45 degree unoccluded minimum=%.8f\n", minimum);
+    WriteTemporalEvidence("slope.rgba8", shaded.Unwrap().viewport.pixels);
+}
+
+TEST_F(ForwardPcss, TaaConvergesDirectionalAndStaticPhaseDoesNotFlicker) {
+    MeasureTaaNoise(false);
+}
+
+TEST_F(ForwardPcss, TaaConvergesLocalAndStaticPhaseDoesNotFlicker) {
+    MeasureTaaNoise(true);
+}
+
+TEST_F(ForwardPcss, ProbeShadowAtCubeFaceBoundaryIgnoresTaaPhase) {
+    using namespace duct;
+    const auto started = SetupShadows(false);
+    ASSERT_TRUE(started.IsOk()) << FormatError(started.GetError());
+    constexpr render::Extent2D extent{128, 128};
+    // The shared ray hits inside a noise cell, not exactly at the floor() discontinuity.
+    // At a cell boundary, independent rasterizers can land one ULP on opposite sides.
+    constexpr math::float3 eye{-4.9883F, .003F, 5.F};
+    // Both outermost pixel centers lie on the same cube-edge ray. A half-pixel
+    // overscan on each end avoids comparing two distinct physical samples.
+    const auto fov = 2.F * std::atan(static_cast<float>(extent.width) / (extent.width - 1.F));
+    const auto views = [&](bool irradiance, unsigned face) {
+        const auto direction = face == 0 ? math::float3{1, 0, 0} : math::float3{0, 0, -1};
+        auto camera = Camera(true, extent, eye, eye + direction);
+        camera.projectionMatrix = math::float4x4::TryPerspective(fov, 1.F, .1F, 8.F).Unwrap();
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        auto view = LitView(camera, extent);
+        view.outputId.value += face == 0 ? ".faceX" : ".faceZ";
+        view.captureIrradiance = irradiance;
+        view.captureReflectionRadiance = !irradiance;
+        return view;
+    };
+    for (bool irradiance : {true, false}) {
+        SCOPED_TRACE(irradiance);
+        std::array<std::vector<double>, 2> edge;
+        for (unsigned face = 0; face != 2; ++face) {
+            const auto view = views(irradiance, face);
+            SetTaa(false);
+            EnableShadow(false);
+            const auto reference = Read({view}, false, "SceneColor");
+            ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+            EnableShadow(true);
+            const auto off = Read({view}, false, "SceneColor");
+            ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+            SetTaa(true);
+            const auto after = Read({view}, false, "SceneColor");
+            ASSERT_TRUE(after.IsOk()) << FormatError(after.GetError());
+            EXPECT_EQ(off.Unwrap().pixels, after.Unwrap().pixels);
+            const auto x = face == 0 ? 0U : extent.width - 1;
+            for (unsigned y = extent.height / 2 - 12; y < extent.height / 2 + 12; ++y)
+                edge[face].push_back(Visibility(off.Unwrap().pixels, reference.Unwrap().pixels,
+                                                y * extent.width + x));
+        }
+        EXPECT_GT(std::ranges::count_if(edge[0], [](double v) { return v > .1 && v < .9; }), 0);
+        double maxJump = 0, totalJump = 0;
+        unsigned changed = 0;
+        for (std::size_t i = 0; i < edge[0].size(); ++i) {
+            const double delta = std::abs(edge[0][i] - edge[1][i]);
+            maxJump = (std::max)(maxJump, delta);
+            totalJump += delta;
+            changed += delta > .01;
+        }
+        const double meanJump = totalJump / static_cast<double>(edge[0].size());
+        // The two cameras rasterize independently and can disagree on one point comparison.
+        // Reject a systematic edge mismatch as well as any jump larger than one filter tap.
+        EXPECT_LE(maxJump, 1.0 / 16.0 + .001);
+        EXPECT_LE(meanJump, .01);
+        std::printf("[PCSS probe] %s shared cube edge max=%.8f mean=%.8f changed=%u/%zu\n",
+                    irradiance ? "irradiance" : "reflection", maxJump, meanJump, changed,
+                    edge[0].size());
+    }
+}
+
+TEST_F(ForwardPcss, CommittedShadowPhaseWrapsAfter64AndAbortDoesNotAdvanceIt) {
+    using namespace duct;
+    const auto started = SetupShadows(false);
+    ASSERT_TRUE(started.IsOk()) << FormatError(started.GetError());
+    auto view = ShadowView({128, 64});
+    SetTaa(true);
+    auto initial = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(initial.IsOk()) << FormatError(initial.GetError());
+    const auto aborted = Read({view}, true, "SceneColor");
+    ASSERT_TRUE(aborted.IsErr());
+    EXPECT_EQ(aborted.GetError().Code(), ErrorCode::OperationCancelled);
+    auto phaseOne = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(phaseOne.IsOk()) << FormatError(phaseOne.GetError());
+    for (unsigned index = 2; index <= 65; ++index) {
+        const auto raw = Read({view}, false, "SceneColor");
+        ASSERT_TRUE(raw.IsOk()) << FormatError(raw.GetError()) << index;
+        if (index == 9)
+            EXPECT_NE(raw.Unwrap().pixels, phaseOne.Unwrap().pixels);
+        if (index == 65)
+            EXPECT_EQ(raw.Unwrap().pixels, phaseOne.Unwrap().pixels);
+    }
+    view.exposureContext.cameraCut = true;
+    const auto cut = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(cut.IsOk()) << FormatError(cut.GetError());
+    EXPECT_EQ(cut.Unwrap().pixels, initial.Unwrap().pixels);
+}
+
+class ForwardPcssPerformance : public ForwardPcss {
+  protected:
+    auto GpuBasedValidation() const noexcept -> bool override { return false; }
+};
+
+TEST_F(ForwardPcssPerformance, SceneColorAt1080p) {
+    using namespace duct;
+    const auto enabled = tests::rendering::detail::ReadEnvironmentVariable("DUCT_PCSS_GPU_TIMING");
+    ASSERT_TRUE(enabled.IsOk());
+    if (!enabled.Unwrap())
+        GTEST_SKIP() << "Set DUCT_PCSS_GPU_TIMING for the 1080p timestamp fixture";
+    ASSERT_TRUE(SetupShadows(false).IsOk());
+    auto& context = setup_->context;
+    ASSERT_TRUE(context.adapter.has_value());
+    auto timer = app::GpuFrameTimer::Create(*context.device, 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    const auto view = ShadowView({1920, 1080});
+    SetTaa(true);
+    for (const float diameter : {0.F, scene::kDirectionalLightDefaultAngularDiameter}) {
+        sun_->angularDiameter = diameter;
+        std::vector<double> samples;
+        for (int i = 0; i < 26; ++i) {
+            const auto frame = RenderAndReadViewport(
+                *context.platform, *context.device, context.primaryPresentationTarget,
+                *scene_->runtime, *scene_->lifecycle,
+                std::get<render_runtime::ViewExternalCamera>(view.camera).view, {}, {view}, nullptr,
+                {}, nullptr, {}, {}, 0.F, timer.Unwrap().get());
+            ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+            if (i >= 6) {
+                const auto& timing = timer.Unwrap()->Latest();
+                ASSERT_EQ(timing.status, app::GpuTimingStatus::Ready);
+                const auto pass = std::ranges::find(timing.passes, "scene_color/taa.fixture",
+                                                    &app::GpuPassTiming::name);
+                ASSERT_NE(pass, timing.passes.end());
+                samples.push_back(pass->gpuNs / 1.e6);
+            }
+        }
+        std::ranges::sort(samples);
+        std::printf("[PCSS timing] %s diameter=%.2f deg P50=%.4f ms P95=%.4f ms\n",
+                    context.adapter->name.c_str(), diameter * 180.0 / math::kPi,
+                    .5 * (samples[9] + samples[10]), samples[18]);
+    }
+}
+
 TEST_F(ForwardTaa, CasConsumesResolvedColorWithoutFeedingItBack) {
     using namespace duct;
     namespace fg = frame_graph;
