@@ -1551,6 +1551,8 @@ TEST(SceneSerializer, LocalLightSchema2RetainsBakedAndDefaultsShadows) {
             EXPECT_FLOAT_EQ(light->shadowDepthBias, 1.0F);
             EXPECT_FLOAT_EQ(light->shadowNormalOffset, 0.5F);
             EXPECT_FLOAT_EQ(light->volumetricScattering, 1.F);
+            if constexpr (requires { light->sourceRadius; })
+                EXPECT_FLOAT_EQ(light->sourceRadius, 0.F);
         };
         check.operator()<scene::PointLight>();
         check.operator()<scene::SpotLight>();
@@ -1558,28 +1560,30 @@ TEST(SceneSerializer, LocalLightSchema2RetainsBakedAndDefaultsShadows) {
     }
 }
 
-TEST(SceneSerializer, LocalLightSchema4RoundTripsBakedShadowAndScatteringFields) {
+TEST(SceneSerializer, LocalLightsRoundTripBakedShadowScatteringAndSourceRadius) {
     core::TypeRegistry registry;
     scene::Serializer serializer(registry);
     ecs::World originalWorld;
     scene::World original(originalWorld);
     const auto entity = original.CreateEntity().Unwrap();
     const auto id = original.GetSceneId(entity).value();
-    ASSERT_TRUE(originalWorld
-                    .AddComponent<scene::PointLight>(
-                        entity, scene::PointLight{.baked = true,
-                                                  .castsShadow = true,
-                                                  .shadowDepthBias = 3.5F,
-                                                  .shadowNormalOffset = 0.25F,
-                                                  .volumetricScattering = 2.5F})
-                    .IsOk());
+    ASSERT_TRUE(
+        originalWorld
+            .AddComponent<scene::PointLight>(entity, scene::PointLight{.baked = true,
+                                                                       .castsShadow = true,
+                                                                       .shadowDepthBias = 3.5F,
+                                                                       .shadowNormalOffset = 0.25F,
+                                                                       .volumetricScattering = 2.5F,
+                                                                       .sourceRadius = 0.37F})
+            .IsOk());
     ASSERT_TRUE(
         originalWorld
             .AddComponent<scene::SpotLight>(entity, scene::SpotLight{.baked = true,
                                                                      .castsShadow = true,
                                                                      .shadowDepthBias = 3.5F,
                                                                      .shadowNormalOffset = 0.25F,
-                                                                     .volumetricScattering = 2.5F})
+                                                                     .volumetricScattering = 2.5F,
+                                                                     .sourceRadius = 0.37F})
             .IsOk());
     ASSERT_TRUE(originalWorld
                     .AddComponent<scene::RectangleLight>(
@@ -1605,7 +1609,12 @@ TEST(SceneSerializer, LocalLightSchema4RoundTripsBakedShadowAndScatteringFields)
         const auto record =
             std::ranges::find(records, T::StaticTypeHash(), &SceneRecordView::typeHash);
         ASSERT_NE(record, records.end());
-        EXPECT_EQ(record->schemaVersion, 4U);
+        if constexpr (requires { light->sourceRadius; }) {
+            EXPECT_EQ(record->schemaVersion, 5U);
+            EXPECT_FLOAT_EQ(light->sourceRadius, 0.37F);
+        } else {
+            EXPECT_EQ(record->schemaVersion, 4U);
+        }
         EXPECT_TRUE(light->castsShadow);
         EXPECT_FLOAT_EQ(light->shadowDepthBias, 3.5F);
         EXPECT_FLOAT_EQ(light->shadowNormalOffset, normalOffset);
@@ -1666,7 +1675,7 @@ TEST(SceneSerializer, DirectionalLightSchema2LoadsAsOpaqueRecord) {
     EXPECT_EQ(stored->payload, payload.Unwrap());
 }
 
-TEST(SceneSerializer, DirectionalLightSchema3DefaultsAngularDiameterAndScatteringAndWritesSchema5) {
+TEST(SceneSerializer, DirectionalLightSchema3DefaultsAddedFieldsAndWritesSchema6) {
     core::TypeRegistry payloadRegistry;
     serial::ReflectionRegistry reflection(payloadRegistry);
     ASSERT_TRUE(DirectionalLightSchema3::RegisterReflection(reflection).IsOk());
@@ -1699,17 +1708,19 @@ TEST(SceneSerializer, DirectionalLightSchema3DefaultsAngularDiameterAndScatterin
     ASSERT_NE(light, nullptr);
     EXPECT_FLOAT_EQ(light->angularDiameter, scene::kDirectionalLightDefaultAngularDiameter);
     EXPECT_FLOAT_EQ(light->volumetricScattering, 1.F);
+    EXPECT_FLOAT_EQ(light->contactShadowLength, 0.F);
     EXPECT_FLOAT_EQ(light->shadowDistance, historical.shadowDistance);
     EXPECT_TRUE(light->castsShadow);
     light->angularDiameter = 0.05F;
     light->volumetricScattering = 3.F;
+    light->contactShadowLength = 0.8F; // Invalid author input survives persistence.
     const auto saved = serializer.Save(reopened);
     ASSERT_TRUE(saved.IsOk());
     const auto records = ParseRecords(saved.Unwrap());
     const auto record = std::ranges::find(records, scene::DirectionalLight::StaticTypeHash(),
                                           &SceneRecordView::typeHash);
     ASSERT_NE(record, records.end());
-    EXPECT_EQ(record->schemaVersion, 5U);
+    EXPECT_EQ(record->schemaVersion, 6U);
     ecs::World roundTripWorld;
     scene::World roundTrip(roundTripWorld);
     ASSERT_TRUE(serializer.Load(roundTrip, saved.Unwrap()).IsOk());
@@ -1719,6 +1730,7 @@ TEST(SceneSerializer, DirectionalLightSchema3DefaultsAngularDiameterAndScatterin
     ASSERT_NE(restored, nullptr);
     EXPECT_FLOAT_EQ(restored->angularDiameter, 0.05F);
     EXPECT_FLOAT_EQ(restored->volumetricScattering, 3.F);
+    EXPECT_FLOAT_EQ(restored->contactShadowLength, 0.8F);
 }
 
 TEST(SceneSerializer, SameTypeHashDifferentSchemaIsLoadError) {

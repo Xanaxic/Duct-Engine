@@ -324,8 +324,11 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
         indirectOcclusion = 1.0;
     }
 #endif
-    #ifdef DUCT_CSM
-    direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir, input.position.xy);
+#ifdef DUCT_CSM
+    float csm = SampleShadowCSM(input.worldPosition, geometricNormal, lightDir, input.position.xy);
+    if ((environmentFlags.w & 4u) != 0u && alphaParams.y < 1.5)
+        csm = min(csm, gtaoTexture.Load(int3(int2(input.position.xy), 0)).g);
+    direct *= csm;
 #endif
 #ifdef DUCT_CLUSTERED_LIGHTS
     if (viewLengthSq > kVectorEpsilon && lightGrid.w != 0u) {

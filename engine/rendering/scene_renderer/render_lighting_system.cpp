@@ -181,6 +181,14 @@ void RenderLightingSystem::CollectLocalLights(RenderLightingData& data) {
                 issue = "shadow bias multipliers must be finite and in [0, 4]";
                 consequence = "shadows disabled";
             }
+            if constexpr (!isRectangle) {
+                if (scene::IsLocalLightSourceRadiusValid(light.sourceRadius)) {
+                    record.sourceRadius = light.sourceRadius;
+                } else if (!issue) {
+                    issue = "source radius must be finite and in [0, 2] m";
+                    consequence = "source radius disabled";
+                }
+            }
             data.hasLocalShadowLights |= record.enabled && record.castsShadow &&
                                          record.intensity > 0.0F && record.color != math::float3{};
             lights.push_back(record);
@@ -323,6 +331,10 @@ void RenderLightingSystem::OnUpdate() {
         std::clamp(light.angularDiameter, scene::kDirectionalLightAngularDiameterMin,
                    scene::kDirectionalLightAngularDiameterMax);
     clampedValues |= data.angularDiameter != light.angularDiameter;
+    if (scene::IsContactShadowLengthValid(light.contactShadowLength))
+        data.contactShadowLength = light.contactShadowLength;
+    else
+        clampedValues = true;
     data.status =
         clampedValues ? RenderLightingStatus::InvalidLightData : RenderLightingStatus::Valid;
     data.directionTowardLight = normalizedDirection.Unwrap();
@@ -332,7 +344,8 @@ void RenderLightingSystem::OnUpdate() {
             duct::log::Write(
                 duct::log::Level::Warn, kLogCategory,
                 "DirectionalLight values are outside supported ranges; values are clamped, "
-                "nonpositive shadow distance disables shadows");
+                "nonpositive shadow distance disables shadows and invalid contact length disables "
+                "contact shadows");
         }
     } else {
         ClearLoggedIssue();

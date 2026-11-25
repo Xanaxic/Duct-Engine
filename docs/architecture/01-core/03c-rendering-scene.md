@@ -89,6 +89,9 @@ Scene-owned 数据；产品路径不再把可见性写回 World 组件。`Render
 - `RenderLightingSystem` 读取 ECS `DirectionalLight` 和派生的 `LocalToWorld.rotation`，旋转 local −Z 得到 toward-light 方向，写入 renderer-owned singleton `RenderLightingData`；不读取矩阵中的 scale/shear。多 directional light、非有限输入、缺失世界变换和退化旋转必须显式标记无效，不隐式选第一个。
   `shadowDepthBias` / `shadowNormalOffset` 与 color/intensity/ambient 一起遵守已有输入策略：非有限值标记 InvalidLightData 并停用该光；负的有限值只在 renderer 输出中钳到 0 并标记 InvalidLightData，不改写 authored component。RenderLightingSystem 建立有限非负偏移保证，Forward 不重复校验。
   `shadowDistance` 默认100 m，非有限值同样标记无效；非正有限距离只关闭阴影，保留直接光，修正后自动恢复。
+  Directional v6 追加 `contactShadowLength`（0–0.5 m），Point/Spot v5 追加
+  `sourceRadius`（0–2 m），Rectangle 仍为 v4。旧组件默认读为 0；存档保留越界原值，
+  渲染提取只停用越界的效果并记录告警，保留光源和原有阴影。
   同一次提取按 (SceneEntityId, kind) 发布不可变 Point/Spot/Rectangle 记录，可由同一世界的多个视图共享。
   位置取 LocalToWorld 的平移，Spot 保留 local +Z 光轴和归一化世界旋转；范围和锥角不受缩放。
   方向光缺失或失效不影响局部灯收集。局部阴影偏移倍率必须有限且在 [0, 4]；异常时按灯键告警，

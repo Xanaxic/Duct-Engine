@@ -1118,6 +1118,16 @@ TEST(LightingBakeInputs, LocalLightEnergyAndShadowsInvalidateOnlyTheirConsumers)
     check(true, true);
     cone.outerHalfAngle *= 1.2F;
     check(true, true);
+    cone.sourceRadius = 0.25F;
+    check(false, false);
+    cone.castsShadow = true;
+    check(true, false);
+    cone.sourceRadius = 0.75F;
+    check(true, false);
+    cone.sourceRadius = 3.F;
+    check(true, false);
+    cone.sourceRadius = 0.F;
+    check(false, false);
     ASSERT_TRUE(author.SetTransform(lamp, {.position = {1, 0, 0}}).IsOk());
     check(true, true);
     ASSERT_TRUE(author.SetTransform(lamp, {.position = {1, -0.0F, 0}}).IsOk());

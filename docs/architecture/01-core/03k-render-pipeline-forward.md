@@ -152,11 +152,27 @@ camera/world key or AO re-enable starts a new accumulation. Motion and temporal 
 buffers reuse the acquired frame slot. Their dispatches resolve the graph's physical textures
 and rewrite the group only if the texture handles changed. Forward retires replaced histories at
 resize, AO disable, view removal or shutdown.
-FrameGraph synchronizes imported history images and the transient working textures. Scene color
-reads SceneGTAO at Frame binding 7. AO history follows raster samples: with camera jitter it
+FrameGraph synchronizes imported history images and the transient working textures. AO history
+follows raster samples: with camera jitter it
 reprojects using the previous minus current jitter offset in addition to unjittered motion.
 Wireframe, previews and probe captures without a prepass produce neither motion nor temporal AO.
-Lit views without GTAO bind the shared 1×1 PBR white texture and clear bit 1.
+
+### Directional contact shadows
+
+Contact Length is an opt-in supplement to CSM for opaque and masked Lit surfaces in Normal and
+IndirectOff views. It requires an active sun and SceneViewNormal; it does not schedule a prepass,
+motion vectors, GTAO or history on its own. Probe captures and AOOnly/IndirectOnly exclude it.
+The full-resolution compute pass reconstructs view-space rays using the actual jittered
+projection and SceneDepth mip 0. Eight samples test short blockers; angle, edge and distance fades
+keep the result neutral away from valid hits. The phase is the output's TAA index, or zero with TAA
+off. The forward shader applies the minimum of CSM and contact visibility to the directional term
+only, including under Froxel; transparent surfaces do not consume background contact shadows.
+
+Forward's existing Frame binding 7 is white when neither effect is active, R8 SceneGTAO when
+only AO is active, or transient RGBA8 `(AO, contact, 0, 1)` when contact is active. The contact pass
+copies final AO, or writes one when AO is off. Contact visibility never enters AO history.
+Bits 1 and 2 of `environmentFlags.w` independently gate AO and contact. Compute bindings are
+owned by the output's acquired frame slot and retired on disable, view removal or shutdown.
 
 ### Temporal anti-aliasing
 
@@ -552,6 +568,12 @@ FrameGraph 声明传输写到片元读，并为不透明、MASK 与透明队列�
 CSM 或局部阴影独立启用，缺席的部分绑定共享 1×1 全亮深度与空记录。局部可见性只乘
 对应灯的贡献，不乘方向光或环境光。Reflection 在六面联合视锥中确定同一套灯和 Tile，关闭历史滞回；
 每面仍按自身 cluster 索引上传元数据。最终烘焙遇到预算拒绝时失败，不发布缺阴影的反射。
+
+Point 和 Spot（含五面宽角 Spot）用 Source Radius 控制球源 PCSS。灯记录保持 32 B；
+`settings.zw` 是球源的 `(radius, 0)` 或矩形的两个半尺寸。零半径仍走 16-tap、1.75 texel
+PCF，不搜索遮挡物。球源在接收射线的垂直平面构建采样椭圆；16 次遮挡搜索将跨面样本投到
+接收面的深度轴，随后以 24 次 PCF 过滤，主轴最多 8 texel。有效正半径参与反射烘焙 freshness；
+零半径不改变既有指纹。
 
 实时 Rectangle 着色使用 [Heitz 等人（2016）](https://doi.org/10.1145/2897824.2925895) 的单波瓣 LTC：接收面和 LTC 空间分别裁地平线，
 按边积分求镜面项，漫反射的 Fresnel 余项用球面三角形求积。离线

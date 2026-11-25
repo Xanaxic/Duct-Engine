@@ -480,7 +480,7 @@ void PipelineInstance::DestroyOwners() noexcept {
             for (auto& slot : entry.second)
                 if (auto retired = RetireLocalShadowPlaneSlot(slot); retired.IsErr())
                     Fatal("ForwardRenderPipeline", retired.GetError());
-        if (temporal_.HasResources() || gtao_.IsPrepared()) {
+        if (temporal_.HasResources() || gtao_.IsPrepared() || contactShadows_.IsPrepared()) {
             auto retired =
                 device_.rhiDevice
                     ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
@@ -490,9 +490,12 @@ void PipelineInstance::DestroyOwners() noexcept {
                             DUCT_TRY(
                                 TemporalPass::Retire(*device_.gpuRuntime, view->temporal, token));
                             DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view->gtaoSlots, token));
+                            DUCT_TRY(ContactShadowPass::Retire(*device_.gpuRuntime,
+                                                               view->contactSlots, token));
                         }
                         DUCT_TRY(temporal_.Destroy(*device_.gpuRuntime, token));
-                        return gtao_.Destroy(*device_.gpuRuntime, token);
+                        DUCT_TRY(gtao_.Destroy(*device_.gpuRuntime, token));
+                        return contactShadows_.Destroy(*device_.gpuRuntime, token);
                     });
             if (retired.IsErr())
                 Fatal("ForwardRenderPipeline", retired.GetError());
@@ -1718,6 +1721,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(temporal_.AppendAo(gpu, shaders, builder, view.temporal, view.gtaoFrame,
                                     view.settings.outputId.value, view.lastSubmission));
         view.frameUniforms.environmentFlags[3] |= kHasScreenSpaceAO;
+        view.screenVisibility = view.temporal.frame.ao;
     } else if (!view.gtaoSlots.empty()) {
         auto token = view.lastSubmission;
         if (!token) {
@@ -1727,10 +1731,42 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view.gtaoSlots, *token));
         view.gtaoSlots.clear();
     }
-    const auto readGtao = [&]() -> Result<void> {
-        if (!view.gtaoFrame.IsActive())
+    const auto& sun = frame.scene.lighting;
+    const float fadeDistance = std::min(30.0F, sun.shadowDistance);
+    const auto indirect = view.settings.indirectLightingView;
+    const auto& solar = view.frameUniforms.lightDirectionIntensity;
+    const auto& solarColor = view.frameUniforms.lightColorAmbient;
+    const bool contact = sceneViewNormal && view.csmEnabled && sun.contactShadowLength > 0.0F &&
+                         fadeDistance > 0.0F && solar.w > 0.0F &&
+                         (solarColor.x > 0.0F || solarColor.y > 0.0F || solarColor.z > 0.0F) &&
+                         renderWidth && renderHeight &&
+                         (indirect == render::IndirectLightingView::Normal ||
+                          indirect == render::IndirectLightingView::IndirectOff);
+    if (contact) {
+        const auto light = view.camera.viewMatrix * math::float4{solar.x, solar.y, solar.z, 0.0F};
+        view.contactFrame.depth = sceneDepthResource;
+        view.contactFrame.normal = sceneViewNormal->resource;
+        view.contactFrame.ao = view.screenVisibility;
+        DUCT_TRY(contactShadows_.Ensure(gpu, shaders));
+        DUCT_TRY(contactShadows_.Append(
+            builder, view.contactFrame, renderProjection, {renderWidth, renderHeight},
+            math::Normalize(math::float3{light.x, light.y, light.z}), sun.contactShadowLength,
+            fadeDistance, taa ? taaIndex : 0U, view.settings.outputId.value));
+        view.screenVisibility = view.contactFrame.output;
+        view.frameUniforms.environmentFlags[3] |= kHasContactShadows;
+    } else if (!view.contactSlots.empty()) {
+        auto token = view.lastSubmission;
+        if (!token) {
+            DUCT_TRY_ASSIGN(token, device_.rhiDevice->IssueCompletedRetirementToken(
+                                       rhi::GpuQueueClass::Graphics, "contact_shadows_disable"));
+        }
+        DUCT_TRY(ContactShadowPass::Retire(gpu, view.contactSlots, *token));
+        view.contactSlots.clear();
+    }
+    const auto readScreenVisibility = [&]() -> Result<void> {
+        if (view.screenVisibility == frame_graph::kInvalidResourceHandle)
             return Result<void>::Ok();
-        return builder.Read(view.temporal.frame.ao, rhi::ResourceState::ShaderRead,
+        return builder.Read(view.screenVisibility, rhi::ResourceState::ShaderRead,
                             frame_graph::FrameAccessStage::FragmentShader,
                             frame_graph::FrameQueueIntent::Graphics);
     };
@@ -1855,7 +1891,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     if (sceneColorAttachment.IsErr()) {
         return sceneColorAttachment;
     }
-    DUCT_TRY(readGtao());
+    DUCT_TRY(readScreenVisibility());
     if (sceneViewNormal) {
         DUCT_TRY(builder.Read(sceneViewNormal->resource, rhi::ResourceState::ShaderRead,
                               frame_graph::FrameAccessStage::FragmentShader,
@@ -2047,7 +2083,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(
             view.medium.frame.ReadAerial(builder, frame_graph::FrameAccessStage::FragmentShader));
         if (!view.medium.frame.Active())
-            DUCT_TRY(readGtao());
+            DUCT_TRY(readScreenVisibility());
     }
 
     if (taa) {
@@ -2608,6 +2644,7 @@ auto PipelineInstance::RetireUnusedViews(bool submitted) -> Result<void> {
             DUCT_TRY(view.targets.RetireResources(*token));
             DUCT_TRY(TemporalPass::Retire(*device_.gpuRuntime, view.temporal, *token));
             DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view.gtaoSlots, *token));
+            DUCT_TRY(ContactShadowPass::Retire(*device_.gpuRuntime, view.contactSlots, *token));
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(environment_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(cameraMedium_.RetireView(view.medium, *token));
@@ -2628,6 +2665,8 @@ void PipelineInstance::ClearFramePublication() noexcept {
     for (auto& [id, view] : views_) {
         view->targets.ClearPublishedGraphBindings();
         view->gtaoFrame = {};
+        view->contactFrame = {};
+        view->screenVisibility = frame_graph::kInvalidResourceHandle;
         view->draws.opaque.clear();
         view->draws.alphaTest.clear();
         view->draws.transparent.clear();
@@ -2831,19 +2870,29 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
             }
             sceneViewNormal = found->second;
         }
-        auto gtaoTexture = view->gtaoFallback;
+        auto screenVisibility = view->gtaoFallback;
         if (view->gtaoFrame.IsActive()) {
             if (view->gtaoSlots.size() < frameResource.framesInFlight)
                 view->gtaoSlots.resize(frameResource.framesInFlight);
             DUCT_TRY(gtao_.BindFrame(*device_.gpuRuntime, physicalization, view->gtaoFrame,
                                      view->gtaoSlots[frameResource.frameSlot]));
-            const auto result = physicalization.textureHandles.find(view->temporal.frame.ao);
+        }
+        if (view->contactFrame.IsActive()) {
+            if (view->contactSlots.size() < frameResource.framesInFlight)
+                view->contactSlots.resize(frameResource.framesInFlight);
+            DUCT_TRY(contactShadows_.BindFrame(*device_.gpuRuntime, physicalization,
+                                               view->contactFrame,
+                                               view->contactSlots[frameResource.frameSlot]));
+        }
+        if (view->screenVisibility != frame_graph::kInvalidResourceHandle) {
+            const auto result = physicalization.textureHandles.find(view->screenVisibility);
             if (result == physicalization.textureHandles.end() || !result->second.IsValid()) {
-                return Result<void>::Err(ErrorCode::InvalidState,
-                                         "Physicalization omitted the temporal GTAO output",
-                                         ErrorSubsystem::Rendering);
+                return Result<void>::Err(
+                    ErrorCode::InvalidState,
+                    "Physicalization omitted the screen-space visibility output",
+                    ErrorSubsystem::Rendering);
             }
-            gtaoTexture = result->second;
+            screenVisibility = result->second;
         }
         view->geometryFrameBindGroup.Reset();
         view->auxiliaryFrameBindGroup.Reset();
@@ -2867,7 +2916,7 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 view->irradianceUniforms, view->irradianceEnergy, view->irradianceGeometry,
                 view->irradianceData, localLights, view->lightmap,
                 needsAuxiliaryFrame ? &view->auxiliaryFrameBindGroup : nullptr, sceneViewNormal,
-                normal ? &view->geometryFrameBindGroup : nullptr, gtaoTexture,
+                normal ? &view->geometryFrameBindGroup : nullptr, screenVisibility,
                 cameraMedium ? &mediumUniforms : nullptr,
                 cameraMedium && !view->draws.transparent.empty() ? &view->transparentFrameBindGroup
                                                                  : nullptr,

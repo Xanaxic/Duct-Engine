@@ -21,6 +21,7 @@ namespace duct::render_pipeline_forward {
 
 inline constexpr std::uint32_t kHasPrepassCoverage = 1U << 0;
 inline constexpr std::uint32_t kHasScreenSpaceAO = 1U << 1;
+inline constexpr std::uint32_t kHasContactShadows = 1U << 2;
 
 #if defined(_MSC_VER)
 #pragma warning(push)

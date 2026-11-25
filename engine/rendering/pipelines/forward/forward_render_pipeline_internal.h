@@ -2,6 +2,7 @@
 
 #include "engine/rendering/pipelines/forward/camera_medium_pass.h"
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
+#include "engine/rendering/pipelines/forward/forward_contact_shadow_pass.h"
 #include "engine/rendering/pipelines/forward/forward_environment.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
 #include "engine/rendering/pipelines/forward/forward_geometry_pass.h"
@@ -157,6 +158,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::TextureHandle sceneViewNormalFallback{};
         rhi::TextureHandle gtaoFallback{};
         GtaoFrame gtaoFrame;
+        ContactShadowFrame contactFrame;
+        frame_graph::ResourceHandle screenVisibility = frame_graph::kInvalidResourceHandle;
+        std::vector<rhi::BindGroupHandle> contactSlots;
         TemporalView temporal;
         frame_graph::ResourceHandle postColor = frame_graph::kInvalidResourceHandle;
         postprocess::BloomSettings bloom;
@@ -249,6 +253,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::array<std::unique_ptr<GeometryPass>, 2> lightmappedGeometry_;
     LightClusterProgram lightClusters_;
     GtaoPass gtao_;
+    ContactShadowPass contactShadows_;
     TemporalPass temporal_;
     // Lit variants are loaded lazily after the creation-time Library may have gone away.
     std::unique_ptr<shader::Library> localShaderLibrary_;

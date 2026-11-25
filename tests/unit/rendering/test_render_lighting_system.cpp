@@ -226,6 +226,34 @@ TEST(RenderLightingSystem, InvalidLocalShadowBiasKeepsDirectLightingAndWarnsOnce
     EXPECT_FLOAT_EQ(recovered.rotation.w, 1.0F);
 }
 
+TEST(RenderLightingSystem, InvalidShadowLengthsLeaveSunAndLocalShadowProjectionEnabled) {
+    ecs::World world;
+    scene::World scene(world);
+    const auto sunlight = scene.CreateEntity().Unwrap();
+    const auto lamp = scene.CreateEntity().Unwrap();
+    auto& sun = world.AddComponent<scene::DirectionalLight>(sunlight).Unwrap().get();
+    auto& point = world.AddComponent<scene::PointLight>(lamp).Unwrap().get();
+    sun.castsShadow = point.castsShadow = true;
+    point.intensity = 2.F;
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    scene_renderer::RenderLightingSystem system(world);
+    for (float value : {-0.1F, 3.0F, std::numeric_limits<float>::quiet_NaN(), 0.42F}) {
+        sun.contactShadowLength = point.sourceRadius = value;
+        system.OnUpdate();
+        const auto data = GetLightingData(world);
+        EXPECT_TRUE(data.hasDirectionalLight);
+        EXPECT_TRUE(data.castsShadow);
+        EXPECT_FLOAT_EQ(data.intensity, 1.F);
+        ASSERT_NE(data.localLights, nullptr);
+        ASSERT_EQ(data.localLights->size(), 1U);
+        EXPECT_TRUE(data.localLights->front().castsShadow);
+        EXPECT_FLOAT_EQ(data.localLights->front().intensity, 2.F);
+        const float expected = value == 0.42F ? value : 0.F;
+        EXPECT_FLOAT_EQ(data.contactShadowLength, expected);
+        EXPECT_FLOAT_EQ(data.localLights->front().sourceRadius, expected);
+    }
+}
+
 TEST(RenderLightingSystem, OneValidLightNormalizesData) {
     ecs::World world;
     auto entity = world.CreateEntity();

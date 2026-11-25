@@ -240,17 +240,17 @@ auto PlanLocalShadows(std::span<const RenderLocalLight> lights,
         const auto& light = lights[candidate.sourceIndex];
         const bool rectangle = light.kind == LocalLightKind::Rectangle;
         const auto forward = light.rotation.RotateVector({0, 0, 1});
-        result.grants.push_back(
-            {.key = candidate.key,
-             .sourceIndex = candidate.sourceIndex,
-             .firstFace = static_cast<std::uint32_t>(result.faces.size()),
-             .faceCount = candidate.faces,
-             .projectionKind = candidate.projection,
-             .tileSize = kSizes[tier],
-             .settings = {light.shadowDepthBias, light.shadowNormalOffset,
-                          rectangle ? light.width * .5F : 0, rectangle ? light.height * .5F : 0},
-             .emitterPlane = {forward.x, forward.y, forward.z,
-                              -math::Dot(light.position, forward)}});
+        result.grants.push_back({.key = candidate.key,
+                                 .sourceIndex = candidate.sourceIndex,
+                                 .firstFace = static_cast<std::uint32_t>(result.faces.size()),
+                                 .faceCount = candidate.faces,
+                                 .projectionKind = candidate.projection,
+                                 .tileSize = kSizes[tier],
+                                 .settings = {light.shadowDepthBias, light.shadowNormalOffset,
+                                              rectangle ? light.width * .5F : light.sourceRadius,
+                                              rectangle ? light.height * .5F : 0.0F},
+                                 .emitterPlane = {forward.x, forward.y, forward.z,
+                                                  -math::Dot(light.position, forward)}});
         for (std::uint32_t face = 0; face < candidate.faces; ++face) {
             DUCT_TRY_ASSIGN(auto record, MakeFace(light, candidate, face, tiles[face]));
             result.faces.push_back(record);

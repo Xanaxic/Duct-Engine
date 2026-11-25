@@ -383,11 +383,14 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             const bool angularDiameter = directionalLight && property.name == "angularDiameter";
             const bool localShadowBias = localLight && (property.name == "shadowDepthBias" ||
                                                         property.name == "shadowNormalOffset");
-            if (localShadowBias && !localShadowsEnabled) {
+            const bool contactLength = directionalLight && property.name == "contactShadowLength";
+            const bool sourceRadius = (pointLight || spotLight) && property.name == "sourceRadius";
+            if ((localShadowBias || sourceRadius) && !localShadowsEnabled) {
                 ++nextKey; // Keep other property keys stable when toggling shadows.
                 continue;
             }
-            if ((shadowBias || shadowNormal || shadowDistance || angularDiameter) &&
+            if ((shadowBias || shadowNormal || shadowDistance || angularDiameter ||
+                 contactLength) &&
                 !static_cast<const scene::DirectionalLight*>(instance.Unwrap().instance)
                      ->castsShadow) {
                 ++nextKey; // Hidden shadow settings keep their property identities.
@@ -578,6 +581,16 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.maximum = scene::kLocalLightShadowBiasMax;
                 stored.step = 0.05F;
                 stored.precision = 2;
+            }
+            if (contactLength || sourceRadius) {
+                stored.label = contactLength ? "Contact Length" : "Source Radius";
+                stored.rejectOutOfRangeText = true;
+                stored.minimum = 0.0F;
+                stored.maximum = contactLength ? scene::kContactShadowLengthMax
+                                               : scene::kLocalLightSourceRadiusMax;
+                stored.step = 0.01F;
+                stored.precision = 2;
+                stored.unit = editor_widgets::NumberUnit::Metres;
             }
             if (shadowBias || shadowNormal) {
                 stored.step = 0.05F;
@@ -915,13 +928,26 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 std::ranges::find_if(section.properties, [](const PropertyStorage& property) {
                     const auto& name = property.address.propertyName;
                     return name == "shadowDepthBias" || name == "shadowNormalOffset" ||
-                           name == "shadowDistance" || name == "angularDiameter";
+                           name == "shadowDistance" || name == "angularDiameter" ||
+                           name == "contactShadowLength";
                 });
             // Reflection follows memory offsets for persistence. Inspector groups the enable
             // control before its dependent fields without changing component layout or row keys.
             if (shadow != section.properties.end() && castsShadow != section.properties.end() &&
                 shadow < castsShadow)
                 std::rotate(shadow, castsShadow, castsShadow + 1);
+        }
+        if (componentType->typeHash == scene::DirectionalLight::StaticTypeHash() || pointLight ||
+            spotLight) {
+            const auto name = [](const PropertyStorage& property) {
+                return property.address.propertyName;
+            };
+            const auto length = std::ranges::find(
+                section.properties, localLight ? "sourceRadius" : "contactShadowLength", name);
+            const auto scattering =
+                std::ranges::find(section.properties, "volumetricScattering", name);
+            if (length != section.properties.end() && scattering < length)
+                std::rotate(scattering, length, length + 1);
         }
         if (componentType->typeHash == scene::IrradianceVolume::StaticTypeHash()) {
             const auto& volume =

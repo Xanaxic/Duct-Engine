@@ -22,9 +22,15 @@ struct DirectionalLight {
     float angularDiameter = kDirectionalLightDefaultAngularDiameter; // rad
 
     float volumetricScattering = 1.0F;
+    float contactShadowLength = 0.0F; // m
 
     DUCT_REFLECT()
 };
+
+inline constexpr float kContactShadowLengthMax = 0.5F;
+inline constexpr float kLocalLightSourceRadiusMax = 2.0F;
+[[nodiscard]] auto IsContactShadowLengthValid(float value) noexcept -> bool;
+[[nodiscard]] auto IsLocalLightSourceRadiusValid(float value) noexcept -> bool;
 
 inline constexpr float kVolumetricScatteringMax = 16.0F;
 [[nodiscard]] auto IsVolumetricScatteringValid(float value) noexcept -> bool;
@@ -42,6 +48,7 @@ struct PointLight {
     float shadowNormalOffset = 0.5F;
 
     float volumetricScattering = 1.0F;
+    float sourceRadius = 0.0F; // m
 
     DUCT_REFLECT()
 };
@@ -59,6 +66,7 @@ struct SpotLight {
     float shadowNormalOffset = 0.5F;
 
     float volumetricScattering = 1.0F;
+    float sourceRadius = 0.0F; // m
 
     DUCT_REFLECT()
 };

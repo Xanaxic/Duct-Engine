@@ -851,9 +851,9 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
     for (const auto& record : parsedRecords) {
         auto entity = createdEntities[static_cast<std::size_t>(record.entityIndex)];
         auto entry = FindComponentPersistence(record.typeHash);
-        const bool localLight = record.typeHash == PointLight::StaticTypeHash() ||
-                                record.typeHash == SpotLight::StaticTypeHash() ||
-                                record.typeHash == RectangleLight::StaticTypeHash();
+        const bool sphereLight = record.typeHash == PointLight::StaticTypeHash() ||
+                                 record.typeHash == SpotLight::StaticTypeHash();
+        const bool rectangleLight = record.typeHash == RectangleLight::StaticTypeHash();
         const bool meshRenderer = record.typeHash == MeshRenderer::StaticTypeHash();
         const bool environment = record.typeHash == EnvironmentComponent::StaticTypeHash();
         const bool directionalLight = record.typeHash == DirectionalLight::StaticTypeHash();
@@ -864,10 +864,12 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
         } else if (entry.has_value() &&
                    (*entry)->persistence == ComponentPersistence::Persistable &&
                    (record.schemaVersion == (*entry)->schemaVersion ||
-                    (localLight && record.schemaVersion >= 1 && record.schemaVersion <= 3 &&
-                     (*entry)->schemaVersion == 4) ||
-                    (directionalLight && record.schemaVersion >= 3 && record.schemaVersion <= 4 &&
+                    (sphereLight && record.schemaVersion >= 1 && record.schemaVersion <= 4 &&
                      (*entry)->schemaVersion == 5) ||
+                    (rectangleLight && record.schemaVersion >= 1 && record.schemaVersion <= 3 &&
+                     (*entry)->schemaVersion == 4) ||
+                    (directionalLight && record.schemaVersion >= 3 && record.schemaVersion <= 5 &&
+                     (*entry)->schemaVersion == 6) ||
                     (environment && record.schemaVersion >= 1 && record.schemaVersion <= 7 &&
                      (*entry)->schemaVersion == 8) ||
                     (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&

@@ -466,6 +466,7 @@ TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDepen
     ASSERT_TRUE(Reproject().IsOk());
     const auto toggle = FindInspectorKey(projection_->Model(), "Casts Shadow");
     EXPECT_FALSE(FindInspectorKey(projection_->Model(), "Angular Diameter").IsValid());
+    EXPECT_FALSE(FindInspectorKey(projection_->Model(), "Contact Length").IsValid());
     directional.castsShadow = true;
     ASSERT_TRUE(Reproject().IsOk());
     EXPECT_EQ(FindInspectorKey(projection_->Model(), "Casts Shadow"), toggle);
@@ -476,10 +477,16 @@ TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDepen
     std::vector<std::string_view> labels;
     for (const auto& row : light->rows)
         labels.push_back(std::visit([](const auto& typed) { return typed.label; }, row));
-    const std::vector<std::string_view> expected{
-        "Color",           "Intensity",         "Ambient Strength",
-        "Casts Shadow",    "Shadow Depth Bias", "Shadow Normal Offset",
-        "Shadow Distance", "Angular Diameter",  "Volumetric Scattering"};
+    const std::vector<std::string_view> expected{"Color",
+                                                 "Intensity",
+                                                 "Ambient Strength",
+                                                 "Casts Shadow",
+                                                 "Shadow Depth Bias",
+                                                 "Shadow Normal Offset",
+                                                 "Shadow Distance",
+                                                 "Angular Diameter",
+                                                 "Contact Length",
+                                                 "Volumetric Scattering"};
     EXPECT_EQ(labels, expected);
     const auto* angle = std::get_if<inspector::FloatRowModel>(&light->rows[7]);
     ASSERT_NE(angle, nullptr);
@@ -489,6 +496,12 @@ TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDepen
     EXPECT_EQ(angle->maximum, scene::kDirectionalLightAngularDiameterMax);
     EXPECT_TRUE(angle->rejectOutOfRangeText);
     EXPECT_TRUE(angle->hint.empty());
+    const auto* contact = std::get_if<inspector::FloatRowModel>(&light->rows[8]);
+    ASSERT_NE(contact, nullptr);
+    EXPECT_EQ(contact->unit, editor_widgets::NumberUnit::Metres);
+    EXPECT_FLOAT_EQ(contact->step, 0.01F);
+    ASSERT_TRUE(contact->maximum.has_value());
+    EXPECT_FLOAT_EQ(*contact->maximum, 0.5F);
     const auto quick = projection_->QuickProperties();
     ASSERT_EQ(quick.size(), 2U);
     EXPECT_EQ(quick[0].name, "color");
@@ -539,6 +552,16 @@ TEST_F(InspectorInteractionFixture, LocalShadowControlsAreUndoableAndRejectInval
         EXPECT_FLOAT_EQ(light->shadowDepthBias, 1.0F);
         ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
         EXPECT_FLOAT_EQ(light->shadowDepthBias, 3.75F);
+        if constexpr (requires { light->sourceRadius; }) {
+            const auto radius = key("Source Radius");
+            ASSERT_TRUE(radius.IsValid());
+            ASSERT_TRUE(change(radius, 0.55F).IsOk());
+            EXPECT_FLOAT_EQ(light->sourceRadius, 0.55F);
+            ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+            EXPECT_FLOAT_EQ(light->sourceRadius, 0.F);
+        } else {
+            EXPECT_FALSE(key("Source Radius").IsValid());
+        }
         EXPECT_TRUE(change(normal, 4.01F).IsErr());
         EXPECT_TRUE(change(normal, std::numeric_limits<float>::infinity()).IsErr());
         EXPECT_FLOAT_EQ(light->shadowNormalOffset, 0.5F);

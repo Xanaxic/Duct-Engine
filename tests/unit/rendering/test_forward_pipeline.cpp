@@ -2387,11 +2387,14 @@ TEST(ForwardLocalShadowAtlas, BudgetRecoversWholeAtomicGroupsAndUsesMortonOrder)
 
 TEST(ForwardLocalShadowAtlas, ProjectionCoverageAndClusterRecordsFollowTheirOwnOrders) {
     using namespace duct;
-    const std::array lights{
+    std::array lights{
         ShadowLight(7, LocalLightKind::Point),        ShadowLight(6, LocalLightKind::Spot, 30),
         ShadowLight(5, LocalLightKind::Spot, 75),     ShadowLight(4, LocalLightKind::Spot, 76),
         ShadowLight(3, LocalLightKind::Spot, 89.99F), ShadowLight(2, LocalLightKind::Spot, 90),
         ShadowLight(1, LocalLightKind::Rectangle)};
+    lights[0].sourceRadius = 3.2F * 2.F / 54.F;
+    lights[1].sourceRadius = 0.2F;
+    lights[3].sourceRadius = 0.5F;
     const std::array angles{45.F, 30.F, 75.F, 45.F, 45.F, 45.F, 45.F};
     const std::array masks{0x3fU, 1U, 1U, 0x1fU, 0x1fU, 0x1fU, 0x1fU};
     const auto result = shadows::PlanLocalShadows(lights, std::array{ShadowView(128)});
@@ -2413,9 +2416,15 @@ TEST(ForwardLocalShadowAtlas, ProjectionCoverageAndClusterRecordsFollowTheirOwnO
         const auto& record = metadata.lights[i];
         EXPECT_EQ(record.indices[0], i);
         EXPECT_EQ(record.indices[2], masks[source]);
-        EXPECT_EQ(record.settings.z, source == 6 ? 1.F : 0.F);
+        EXPECT_FLOAT_EQ(record.settings.z, source == 6 ? 1.F : lights[source].sourceRadius);
         EXPECT_EQ(record.settings.w, source == 6 ? 0.5F : 0.F);
         const auto& face = metadata.faces[record.indices[1]];
+        if (source == 0) {
+            // Axial receiver and a blocker at half its depth (PCSS scale = 1).
+            const float radiusTexels =
+                0.5F * float(face.tile[2]) * record.settings.z / (2.F * face.projection.z);
+            EXPECT_NEAR(radiusTexels, 3.2F, 1e-5F);
+        }
         if (source != 1 && source != 2)
             continue;
         for (const float sign : {-1.F, 1.F}) {

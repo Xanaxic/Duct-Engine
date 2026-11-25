@@ -9,6 +9,8 @@ add_library(duct_render_pipeline_forward STATIC
     forward_frame_uniforms.h
     forward_geometry_pass.cpp
     forward_geometry_pass.h
+    forward_contact_shadow_pass.cpp
+    forward_contact_shadow_pass.h
     forward_gtao_pass.cpp
     forward_gtao_pass.h
     forward_temporal_pass.cpp
@@ -85,6 +87,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     forward_frame_uniforms.h
     forward_geometry_pass.cpp
     forward_geometry_pass.h
+    forward_contact_shadow_pass.cpp
+    forward_contact_shadow_pass.h
     forward_gtao_pass.cpp
     forward_gtao_pass.h
     forward_temporal_pass.cpp

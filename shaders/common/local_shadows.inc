@@ -75,34 +75,36 @@ struct LocalShadowTap {
 LocalShadowTap ReadLocalShadowTap(LocalShadowFace center, float3 p, float3 normal, float3 origin,
                                  float2 pixel, float2 offset, float t, float bias,
                                  uint kind, uint first, uint mask, uint canonical,
-                                 LocalShadowFace hemisphere, float atlasSize) {
+                                 LocalShadowFace hemisphere, float atlasSize, bool centerOnly) {
     LocalShadowTap tap;
     tap.valid = false;
     tap.stored = tap.reference = 1.0;
     tap.ray = center.forward;
     tap.clip = center.projection.xy;
 
-    float3 ray = LocalShadowRay(center, (pixel + offset) * (2.0 / center.tile.z) - 1.0);
-    uint target = canonical;
-    if (kind == 1u) target = CanonicalLocalShadowFace(ray);
-    if (kind == 2u) {
-        float3 local = float3(-dot(hemisphere.right, ray), -dot(hemisphere.down, ray),
-                               dot(hemisphere.forward, ray));
-        if (local.z <= 0.0) return tap;
-        target = CanonicalLocalShadowFace(local);
-    }
-
     LocalShadowFace face = center;
-    if (target != canonical) {
-        face = ReadLocalShadowFace(LocalShadowSlot(target, first, mask));
+    float2 tapPixel = pixel + offset;
+    if (!centerOnly) {
+        float3 candidate = LocalShadowRay(center, tapPixel * (2.0 / center.tile.z) - 1.0);
+        uint target = canonical;
+        if (kind == 1u) target = CanonicalLocalShadowFace(candidate);
+        if (kind == 2u) {
+            float3 local = float3(-dot(hemisphere.right, candidate), -dot(hemisphere.down, candidate),
+                                   dot(hemisphere.forward, candidate));
+            if (local.z <= 0.0) return tap;
+            target = CanonicalLocalShadowFace(local);
+        }
+        if (target != canonical)
+            face = ReadLocalShadowFace(LocalShadowSlot(target, first, mask));
+        float axial = dot(face.forward, candidate);
+        float2 rayNdc = float2(dot(face.right, candidate), dot(face.down, candidate)) /
+                        (axial * face.projection.zw);
+        tapPixel = (rayNdc * 0.5 + 0.5) * face.tile.z;
     }
-    float axial = dot(face.forward, ray);
-    float2 rayNdc = float2(dot(face.right, ray), dot(face.down, ray)) /
-                    (axial * face.projection.zw);
     // Point-sampled depth represents the ray through the texel center, including at a clamp.
-    float2 texel = clamp(floor((rayNdc * 0.5 + 0.5) * face.tile.z) + 0.5,
+    float2 texel = clamp(floor(tapPixel) + 0.5,
                          float2(0.5, 0.5), face.tile.zz - 0.5);
-    ray = LocalShadowRay(face, texel * (2.0 / face.tile.z) - 1.0);
+    float3 ray = LocalShadowRay(face, texel * (2.0 / face.tile.z) - 1.0);
     float centerZ = dot(face.forward, p - origin);
     // Past a seam, measure the center point and intersection along the target face's axis.
     float denom = dot(normal, normalize(ray));
@@ -171,6 +173,14 @@ LocalShadowEllipse ClampLocalShadowEllipse(float2 a, float2 b, float minRadius) 
     return ellipse;
 }
 
+bool PointKernelStaysOnFace(LocalShadowFace face, float2 pixel, LocalShadowEllipse kernel) {
+    // The atlas tile includes a gutter; the actual cube face ends where |ndc*tangent| = 1.
+    // A conservative box enclosing the ellipse is sufficient to prove all taps stay inside.
+    float halfTile = 0.5 * face.tile.z;
+    float2 bound = (abs(pixel - halfTile) + abs(kernel.x) + abs(kernel.y)) * face.projection.zw;
+    return max(bound.x, bound.y) < halfTile;
+}
+
 float SampleLocalShadow(uint clusterIndex, float3 p, float3 normal, float3 origin,
                         float3 lightDirection, float2 pixel, float3 rectX, float3 rectY) {
     if (DUCT_LOCAL_FLAGS.y == 0u) return 1.0;
@@ -216,22 +226,36 @@ float SampleLocalShadow(uint clusterIndex, float3 p, float3 normal, float3 origi
     float2 ndc = clip.xy / clip.w;
     float2 target = (ndc * 0.5 + 0.5) * center.tile.z;
 
-    bool rectangle = settings.z > 0.0;
+    bool isRect = kind == 2u && settings.w > 0.0;
+    bool usePcss = isRect || settings.z > 0.0;
     LocalShadowEllipse kernel;
-    kernel.x = float2(1.75, 0.0);
-    kernel.y = float2(0.0, 1.75);
-    if (rectangle) {
-        float2 x = LocalShadowDerivative(center, ndc, clip.w, rectX * settings.z);
-        float2 y = LocalShadowDerivative(center, ndc, clip.w, rectY * settings.w);
+    if (!usePcss) {
+        kernel.x = float2(1.75, 0.0);
+        kernel.y = float2(0.0, 1.75);
+    } else {
+        float3 axisX = rectX * settings.z;
+        float3 axisY = rectY * settings.w;
+        if (!isRect) {
+            float3 d = normalize(p - origin);
+            float3 a = abs(d);
+            float3 axis = a.x <= min(a.y, a.z) ? float3(1, 0, 0)
+                        : a.y <= a.z ? float3(0, 1, 0) : float3(0, 0, 1);
+            float3 u = normalize(cross(d, axis));
+            axisX = u * settings.z;
+            axisY = cross(d, u) * settings.z;
+        }
+        float2 x = LocalShadowDerivative(center, ndc, clip.w, axisX);
+        float2 y = LocalShadowDerivative(center, ndc, clip.w, axisY);
         float searchScale = max(clip.w / center.projection.x - 1.0, 0.0);
         LocalShadowEllipse search = ClampLocalShadowEllipse(x * searchScale, y * searchScale, 0.0);
         float blockerDepth = 0.0;
         uint blockers = 0u;
+        bool centerOnly = kind == 1u && PointKernelStaysOnFace(center, target, search);
         for (uint i = 0u; i < 16u; ++i) {
             float2 disk = LocalShadowDisk(i, 16.0, rotation);
             LocalShadowTap tap = ReadLocalShadowTap(
                 center, p, normal, origin, target, search.x * disk.x + search.y * disk.y,
-                t, bias, kind, first, mask, adjusted, basis, atlasSize);
+                t, bias, kind, first, mask, adjusted, basis, atlasSize, centerOnly);
             if (tap.valid && tap.stored < tap.reference) {
                 // The world sample is origin + ray * zTap. Reproject its distance on the
                 // center axis before averaging blockers from different cube faces.
@@ -244,14 +268,15 @@ float SampleLocalShadow(uint clusterIndex, float3 p, float3 normal, float3 origi
         float scale = max(clip.w / (blockerDepth / float(blockers)) - 1.0, 0.0);
         kernel = ClampLocalShadowEllipse(x * scale, y * scale, 0.75);
     }
-    uint taps = rectangle ? 24u : 16u;
+    uint taps = usePcss ? 24u : 16u;
     float visible = 0.0;
     uint valid = 0u;
+    bool centerOnly = usePcss && kind == 1u && PointKernelStaysOnFace(center, target, kernel);
     for (uint i = 0u; i < taps; ++i) {
         float2 disk = LocalShadowDisk(i, float(taps), rotation);
         LocalShadowTap tap = ReadLocalShadowTap(
             center, p, normal, origin, target, kernel.x * disk.x + kernel.y * disk.y,
-            t, bias, kind, first, mask, adjusted, basis, atlasSize);
+            t, bias, kind, first, mask, adjusted, basis, atlasSize, centerOnly);
         if (tap.valid) {
             visible += tap.reference <= tap.stored ? 1.0 : 0.0;
             ++valid;
@@ -260,6 +285,6 @@ float SampleLocalShadow(uint clusterIndex, float3 p, float3 normal, float3 origi
     if (valid > 0u) return visible / float(valid);
     LocalShadowTap tap = ReadLocalShadowTap(
         center, p, normal, origin, target, float2(0.0, 0.0), t, bias,
-        kind, first, mask, adjusted, basis, atlasSize);
+        kind, first, mask, adjusted, basis, atlasSize, false);
     return tap.reference <= tap.stored ? 1.0 : 0.0;
 }

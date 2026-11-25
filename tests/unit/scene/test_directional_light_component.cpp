@@ -4,7 +4,10 @@
 #include "engine/serialization/binary_reader.h"
 #include "engine/serialization/binary_writer.h"
 
+#include <array>
 #include <gtest/gtest.h>
+#include <ranges>
+#include <string_view>
 
 using namespace duct;
 
@@ -26,15 +29,27 @@ TEST(DirectionalLightComponent, DirectionalLightReflection) {
     ASSERT_TRUE(typeRes.IsOk());
     const auto& desc = typeRes.Unwrap().get();
 
-    EXPECT_EQ(desc.schemaVersion, 4U);
-    ASSERT_EQ(desc.properties.size(), 8U);
-    EXPECT_EQ(desc.properties.back().name, "angularDiameter");
-    ASSERT_TRUE(desc.properties[0].name == "color");
-    ASSERT_TRUE(desc.properties[0].type == core::PropertyType::Float3);
-    ASSERT_TRUE(desc.properties[1].name == "intensity");
-    ASSERT_TRUE(desc.properties[1].type == core::PropertyType::Float32);
-    ASSERT_TRUE(desc.properties[2].name == "ambientStrength");
-    ASSERT_TRUE(desc.properties[2].type == core::PropertyType::Float32);
+    EXPECT_EQ(desc.schemaVersion, 6U);
+    constexpr std::array<std::string_view, 10> names{"color",
+                                                     "intensity",
+                                                     "ambientStrength",
+                                                     "shadowDepthBias",
+                                                     "shadowNormalOffset",
+                                                     "shadowDistance",
+                                                     "castsShadow",
+                                                     "angularDiameter",
+                                                     "volumetricScattering",
+                                                     "contactShadowLength"};
+    ASSERT_EQ(desc.properties.size(), names.size());
+    for (const auto name : names) {
+        const auto property = std::ranges::find(desc.properties, name, &core::PropertyInfo::name);
+        ASSERT_NE(property, desc.properties.end()) << name;
+        EXPECT_EQ(property->type, name == "color"         ? core::PropertyType::Float3
+                                  : name == "castsShadow" ? core::PropertyType::Bool
+                                                          : core::PropertyType::Float32)
+            << name;
+    }
+    EXPECT_EQ(desc.properties.back().name, "contactShadowLength");
 }
 
 TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
@@ -51,6 +66,7 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     original.shadowNormalOffset = 1.75F;
     original.shadowDistance = 75.0F;
     original.angularDiameter = 0.035F;
+    original.contactShadowLength = 0.27F;
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
@@ -72,6 +88,7 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     EXPECT_FLOAT_EQ(restored.shadowNormalOffset, original.shadowNormalOffset);
     EXPECT_FLOAT_EQ(restored.shadowDistance, original.shadowDistance);
     EXPECT_FLOAT_EQ(restored.angularDiameter, original.angularDiameter);
+    EXPECT_FLOAT_EQ(restored.contactShadowLength, original.contactShadowLength);
 }
 
 TEST(DirectionalLightComponent, ShadowsRequireExplicitEnablement) {

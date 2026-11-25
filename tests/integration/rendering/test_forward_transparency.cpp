@@ -3564,6 +3564,7 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                                     : texture == "ResolvedSceneColor"     ? "taa_resolve/"
                                     : texture == "IndexedObjectMaskClass" ? "indexed_object_mask/"
                                     : texture == "SceneGTAO"              ? "gtao_temporal/"
+                                    : texture == "SceneAOContact"         ? "contact_shadows/"
                                     : texture == "SpatialGTAO"            ? "gtao_denoise/"
                                     : texture == "SceneMotion"            ? "motion_camera/"
                                     : texture == "WorkingDepth"           ? "gtao_prefilter/"
@@ -4003,6 +4004,128 @@ class ForwardGtao : public ForwardDepthNormal {
         return -(m[3][2] - d * m[3][3]) / (d * m[2][3] - m[2][2]);
     }
 };
+
+TEST_F(ForwardGtao, ContactVisibilityReusesTheFrameSlotWithoutStartingGtaoOrMotion) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, true, {}, 0x3800, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    HideSeedMesh();
+    Surface({0xa23b, 1}, "/contact/receiver.mesh", MakeQuadMesh(-1.F, 1.F, -1.F, 1.F));
+    Surface({0xa23b, 2}, "/contact/blocker.mesh", MakeQuadMesh(-.35F, 0.F, -.55F, .55F),
+            {.position = {0, 0, .026F}});
+    scene::DirectionalLight* sun = nullptr;
+    scene_->world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& light) {
+        sun = &light;
+        EXPECT_TRUE(
+            scene_->scene
+                .SetTransform(
+                    entity,
+                    {.rotation = math::TryFromToRotation({0, 0, -1}, {-.95F, 0, .31F}).Unwrap()})
+                .IsOk());
+    });
+    ASSERT_NE(sun, nullptr);
+    sun->castsShadow = true;
+    auto& ao = Environment();
+    const auto extent = render::Extent2D{192, 192};
+    auto view = View(Camera(true, extent), extent);
+    using Mode = render::IndirectLightingView;
+    view.indirectLightingView = Mode::Normal;
+    const auto readCombination = [&](bool contact, bool gtao, auto settings, bool abort = false) {
+        sun->contactShadowLength = contact ? .45F : 0.F;
+        ao.aoEnabled = gtao;
+        return Read({settings}, abort,
+                    contact ? "SceneAOContact"
+                    : gtao  ? "SceneGTAO"
+                            : "",
+                    0, gtao ? 1 : 0, false, [&](const auto& graph) {
+                        auto resource =
+                            std::ranges::find(graph.GetResourceDeclarations(), "SceneAOContact",
+                                              [](const auto& entry) { return entry.name; });
+                        const bool allocated = resource != graph.GetResourceDeclarations().end();
+                        EXPECT_EQ(allocated, contact);
+                        if (allocated)
+                            EXPECT_EQ(resource->desc.format, rhi::Format::R8G8B8A8_UNorm);
+                    });
+    };
+    const auto neither = readCombination(false, false, view);
+    ASSERT_TRUE(neither.IsOk()) << FormatError(neither.GetError());
+    const auto aoOnly = readCombination(false, true, view);
+    ASSERT_TRUE(aoOnly.IsOk()) << FormatError(aoOnly.GetError());
+    const auto contact = readCombination(true, false, view);
+    ASSERT_TRUE(contact.IsOk()) << FormatError(contact.GetError());
+    const auto both = readCombination(true, true, view);
+    ASSERT_TRUE(both.IsOk()) << FormatError(both.GetError());
+    const auto& contactPixels = contact.Unwrap().pixels;
+    const auto& bothPixels = both.Unwrap().pixels;
+    ASSERT_EQ(contactPixels.size(), bothPixels.size());
+    float darkest = 1.F;
+    float difference = 0.F;
+    unsigned minRed = 255;
+    for (std::size_t i = 0; i < contactPixels.size(); ++i) {
+        darkest = (std::min)(darkest, contactPixels[i].green);
+        difference = (std::max)(difference, std::abs(contactPixels[i].green - bothPixels[i].green));
+        minRed = (std::min)(minRed, Byte(contactPixels[i]));
+    }
+    EXPECT_EQ(minRed, 255U);
+    EXPECT_LE(difference, 1.F / 255.F);
+    EXPECT_LT(darkest, 0.75F);
+    EXPECT_FLOAT_EQ(contactPixels[20 * extent.width + 150].green, 1.F);
+    EXPECT_FLOAT_EQ(contactPixels.front().green, 1.F);
+    std::vector<float> planeVisibilityDelta;
+    for (unsigned y = 45; y < 85; ++y)
+        for (unsigned x = 145; x < 165; ++x)
+            planeVisibilityDelta.push_back(1.F - contactPixels[y * extent.width + x].green);
+    std::ranges::sort(planeVisibilityDelta);
+    EXPECT_LE(planeVisibilityDelta[791], 2.F / 255.F);
+
+    ao.fogEnabled = true;
+    ao.fogVolumetric = true;
+    ao.fogDensity = 0.02F;
+    const auto froxel = readCombination(true, false, view);
+    ASSERT_TRUE(froxel.IsOk()) << FormatError(froxel.GetError());
+    EXPECT_EQ(froxel.Unwrap().pixels, contactPixels);
+    ao.fogEnabled = false;
+
+    auto other = view;
+    other.indirectLightingView = Mode::IndirectOff;
+    const auto indirectOff = readCombination(true, false, other);
+    ASSERT_TRUE(indirectOff.IsOk()) << FormatError(indirectOff.GetError());
+    other.extent = {129, 161};
+    other.camera = render_runtime::ViewExternalCamera{Camera(false, other.extent)};
+    const auto abortedResize = readCombination(true, false, other, true);
+    ASSERT_TRUE(abortedResize.IsErr());
+    EXPECT_EQ(abortedResize.GetError().Code(), ErrorCode::OperationCancelled);
+    const auto resized = readCombination(true, false, other);
+    ASSERT_TRUE(resized.IsOk()) << FormatError(resized.GetError());
+    EXPECT_EQ(resized.Unwrap().pixels.size(), other.extent.width * other.extent.height);
+
+    const auto excluded = [&](render_runtime::ViewRequest settings) {
+        const auto result = Read({settings}, false, {}, 0, 0, false, [](const auto& graph) {
+            EXPECT_EQ(std::ranges::count_if(graph.GetDeclarations(),
+                                            [](const auto& pass) {
+                                                return pass.name.starts_with("contact_shadows/");
+                                            }),
+                      0);
+        });
+        EXPECT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    };
+    other = view;
+    other.indirectLightingView = Mode::AOOnly;
+    excluded(other);
+    other.indirectLightingView = Mode::IndirectOnly;
+    excluded(other);
+    other = view;
+    other.enableDepthNormalPrepass = false;
+    excluded(other);
+    other = view;
+    other.captureIrradiance = true;
+    excluded(other);
+    other = view;
+    other.captureReflectionRadiance = true;
+    excluded(other);
+    sun->castsShadow = false;
+    excluded(view);
+}
 
 auto TemporalResources(const duct::gpu_runtime::Runtime& gpu) {
     const auto report = gpu.CaptureLeakReport();
@@ -8800,6 +8923,13 @@ TEST_F(ForwardLocalShadowVisibility, PointFacesAndTransparentReceiverUseTheirOwn
         std::printf("[Local shadow] point %g,%g,%g: core=%g lit=%g\n", direction.x, direction.y,
                     direction.z, visibility.At(64, 48), visibility.At(12, 48));
     }
+    light.sourceRadius = .05F;
+    const auto transparent = Measure(light, Camera(render_assets::kCubeForward.back(), .95F));
+    ASSERT_TRUE(transparent.IsOk()) << FormatError(transparent.GetError());
+    EXPECT_GE(transparent.Unwrap().At(64, 48), 0.F);
+    EXPECT_LE(transparent.Unwrap().At(64, 48), .02F);
+    EXPECT_GE(transparent.Unwrap().At(12, 48), .98F);
+    light.sourceRadius = 0.F;
     EnableSun(true); // A pure clustered local shadow initialized Set 3 first.
     const auto combined = CaptureLinear(1, {}, Camera({0, 0, 1}, .95F), [](const auto& builder) {
         EXPECT_EQ(std::ranges::count_if(
@@ -8855,8 +8985,68 @@ TEST_F(ForwardLocalShadowVisibility, SpotConeEndpointsAndMaskedReceiverShadow) {
             EXPECT_EQ(result.Unwrap().At(108, 48), -1.F) << degrees << ' ' << perspective;
             std::printf("[Local shadow] spot %g perspective=%d: core=%g hole=%g\n", degrees,
                         perspective ? 1 : 0, solid, result.Unwrap().At(64, 48));
+            if (degrees > 75.F) {
+                spot.sourceRadius = 0.025F;
+                const auto soft = Measure(spot, camera);
+                ASSERT_TRUE(soft.IsOk()) << FormatError(soft.GetError());
+                EXPECT_GE(soft.Unwrap().At(44, 48), 0.F);
+                EXPECT_LE(soft.Unwrap().At(44, 48), .10F);
+                EXPECT_GE(soft.Unwrap().At(64, 48), .85F);
+                spot.sourceRadius = 0.F;
+            }
         }
     }
+}
+
+TEST_F(ForwardLocalShadowVisibility, SpherePenumbraGrowsWithSeparationAndStopsAtTheAtlasCap) {
+    using namespace duct;
+    ASSERT_TRUE(Scene().IsOk());
+    ASSERT_TRUE(Plane({0, 0, 2}, {0, 0, -1}, -1.1F, 1.1F, 1.1F).IsOk());
+    const auto blocker = Plane({0, 0, 1.3F}, {0, 0, 1}, 0.F, .85F, .95F).Unwrap();
+    const auto lamp = scene_->scene.CreateEntity().Unwrap();
+    const auto camera = Camera({0, 0, 1}, 1.55F);
+    const auto measure = [&](auto& light, std::string_view kind) {
+        for (const float radius : {0.F, .19F}) {
+            light.sourceRadius = radius;
+            std::array<unsigned, 3> widths{};
+            const std::array depths{1.7F, .40F, .18F};
+            for (std::size_t i = 0; i < depths.size(); ++i) {
+                ASSERT_TRUE(
+                    scene_->scene.SetTransform(blocker, {.position = {0, 0, depths[i]}}).IsOk());
+                const auto artifact =
+                    std::string(kind) + (radius > 0.F ? "_pcss_" : "_pcf_") + std::to_string(i);
+                const auto result = Measure(light, camera, artifact);
+                ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+                for (unsigned x = 40; x < 88; ++x) {
+                    float mean = 0.F;
+                    for (unsigned y = 30; y < 67; ++y)
+                        mean += result.Unwrap().At(x, y) / 37.F;
+                    if (mean > .1F && mean < .9F)
+                        ++widths[i];
+                }
+            }
+            std::printf("[Sphere PCSS] %.*s radius=%.2f 10-90 widths=%u/%u/%u px\n",
+                        static_cast<int>(kind.size()), kind.data(), radius, widths[0], widths[1],
+                        widths[2]);
+            if (radius > 0.F) {
+                EXPECT_GT(widths[1], widths[0]) << kind;
+                EXPECT_NEAR(widths[2], widths[1], 1.F) << kind;
+            }
+        }
+    };
+    auto& point =
+        scene_->world
+            .AddComponent<scene::PointLight>(lamp, scene::PointLight{.intensity = 8, .range = 4})
+            .Unwrap()
+            .get();
+    measure(point, "Point");
+    point.enabled = false;
+    auto& spot =
+        scene_->world
+            .AddComponent<scene::SpotLight>(lamp, scene::SpotLight{.intensity = 8, .range = 4})
+            .Unwrap()
+            .get();
+    measure(spot, "Spot");
 }
 
 TEST_F(ForwardLocalShadowVisibility, RectanglePenumbraGrowsWithBlockerSeparation) {
@@ -8981,26 +9171,31 @@ TEST_F(ForwardLocalShadowVisibility, TwelveCubeSeamsAndClosedMillimeterWall) {
                         camera.viewMatrix * float4{separator.x, separator.y, separator.z, 0};
                     const bool horizontal = std::abs(screen.x) >= std::abs(screen.y);
                     const auto x = horizontal ? 8U : 0U, y = horizontal ? 0U : 8U;
-                    for (const bool blocked : {false, true}) {
-                        scene_->world.TryGetComponent<scene::MeshRenderer>(wall)->visible = blocked;
-                        const auto m =
-                            Measure(light, camera,
-                                    "seam" + std::to_string(id) + (blocked ? "_dark" : "_lit"));
-                        ASSERT_TRUE(m.IsOk()) << FormatError(m.GetError());
-                        const float first = m.Unwrap().At(64 - x, 48 - y);
-                        const float second = m.Unwrap().At(64 + x, 48 + y);
-                        EXPECT_GE(first, 0.F);
-                        EXPECT_GE(second, 0.F);
-                        maxJump = (std::max)(maxJump, std::abs(first - second));
-                        if (blocked) {
-                            EXPECT_LE(first, .02F);
-                            EXPECT_LE(second, .02F);
-                        } else {
-                            unsigned lit = 0;
-                            for (unsigned j = 32; j < 65; ++j)
-                                for (unsigned i = 48; i < 81; ++i)
-                                    lit += m.Unwrap().At(i, j) >= .98F ? 1U : 0U;
-                            minLitFraction = (std::min)(minLitFraction, float(lit) / (33 * 33));
+                    for (const float radius : {0.F, .06F}) {
+                        light.sourceRadius = radius;
+                        for (const bool blocked : {false, true}) {
+                            scene_->world.TryGetComponent<scene::MeshRenderer>(wall)->visible =
+                                blocked;
+                            const auto m = Measure(light, camera,
+                                                   "seam" + std::to_string(id) +
+                                                       (radius == 0.F ? "_pcf" : "_pcss") +
+                                                       (blocked ? "_dark" : "_lit"));
+                            ASSERT_TRUE(m.IsOk()) << FormatError(m.GetError());
+                            const float first = m.Unwrap().At(64 - x, 48 - y);
+                            const float second = m.Unwrap().At(64 + x, 48 + y);
+                            EXPECT_GE(first, 0.F);
+                            EXPECT_GE(second, 0.F);
+                            maxJump = (std::max)(maxJump, std::abs(first - second));
+                            if (blocked) {
+                                EXPECT_LE(first, .02F);
+                                EXPECT_LE(second, .02F);
+                            } else {
+                                unsigned lit = 0;
+                                for (unsigned j = 32; j < 65; ++j)
+                                    for (unsigned i = 48; i < 81; ++i)
+                                        lit += m.Unwrap().At(i, j) >= .98F ? 1U : 0U;
+                                minLitFraction = (std::min)(minLitFraction, float(lit) / (33 * 33));
+                            }
                         }
                     }
                     ++id;
@@ -9012,6 +9207,7 @@ TEST_F(ForwardLocalShadowVisibility, TwelveCubeSeamsAndClosedMillimeterWall) {
     EXPECT_GE(minLitFraction, .99F);
     std::printf("[Local shadow] max seam jump=%g, worst unoccluded sloped coverage=%g\n", maxJump,
                 minLitFraction);
+    light.sourceRadius = 0.F;
     auto wallRotation = math::TryFromToRotation({0, 0, 1}, {1, 0, 0}).Unwrap();
     ASSERT_TRUE(
         scene_->scene.SetTransform(wall, {.position = {0, 0, 1.55F}, .rotation = wallRotation})
@@ -9063,6 +9259,12 @@ TEST_F(ForwardLocalShadowVisibility, LitTileEdgeIgnoresItsOppositeDepthNeighbor)
     }
     EXPECT_GE(worst, .98F);
     std::printf("[Local shadow] lit tile edges with opposite-depth neighbor min=%g\n", worst);
+    light.sourceRadius = .05F;
+    const auto sphere = Measure(light, Camera({-1, 0, 0}, .95F, false, 1.6F));
+    ASSERT_TRUE(sphere.IsOk()) << FormatError(sphere.GetError());
+    for (unsigned y = 34; y < 63; ++y)
+        for (const unsigned x : {0U, 1U, 2U, 126U, 127U, 128U})
+            EXPECT_GE(sphere.Unwrap().At(x, y), .98F) << x << ',' << y;
 }
 
 TEST_F(ForwardLocalShadowVisibility, PixelNoiseDoesNotRepeatAt64Pixels) {
@@ -10791,6 +10993,7 @@ class CapturedHdrFaces {
 class ForwardReflectionCapture : public ::testing::Test {
   protected:
     virtual auto GpuBasedValidation() const noexcept -> bool { return true; }
+    virtual auto ShaderRoot() const -> std::filesystem::path { return DUCT_SHADER_DIR; }
     virtual auto ViewportFormat() const noexcept -> duct::rhi::Format {
         return duct::rhi::Format::R8G8B8A8_UNorm;
     }
@@ -10895,7 +11098,7 @@ class ForwardReflectionCapture : public ::testing::Test {
         options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
         options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
         options.viewportColorFormat = ViewportFormat();
-        ASSERT_TRUE(scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner).IsOk());
+        ASSERT_TRUE(scene.Start(setup.context, ShaderRoot(), options, kRenderOwner).IsOk());
     }
     void TearDown() override {
         EXPECT_TRUE(scene.Shutdown().IsOk());
@@ -13567,6 +13770,11 @@ TEST_F(ForwardRayLightmaps, ProbeCapturesLocalShadowAndLightmapInLinearRadiance)
                 rayTexel % 32, rayTexel / 32, delta, shadowDelta, shadowed.Unwrap().shadowFaces,
                 shadowed.Unwrap().clears, shadowed.Unwrap().loads);
     EXPECT_LE(shadowDelta, .02F * delta);
+    light.sourceRadius = .015F;
+    const auto sphereShadow = ReadProbe();
+    ASSERT_TRUE(sphereShadow.IsOk()) << FormatError(sphereShadow.GetError());
+    EXPECT_LE(energy(sphereShadow.Unwrap()) - energy(off.Unwrap()), .02F * delta);
+    light.sourceRadius = 0.F;
     ASSERT_TRUE(scene.scene.DestroyEntity(blocker.Unwrap()).IsOk());
 
     light.baked = true;
@@ -14620,6 +14828,122 @@ class ForwardSponzaVisual : public ForwardRayLightmaps {
     }
 };
 
+class ForwardSponzaShadowTiming : public ForwardSponzaVisual {
+  protected:
+    auto GpuBasedValidation() const noexcept -> bool override { return false; }
+    auto ShaderRoot() const -> std::filesystem::path override {
+        using namespace duct;
+        const auto baseline =
+            tests::rendering::detail::ReadEnvironmentVariable("DUCT_SHADOW_BASELINE_SHADER_ROOT");
+        EXPECT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
+        if (baseline.IsOk() && baseline.Unwrap())
+            return *baseline.Unwrap();
+        return ForwardSponzaVisual::ShaderRoot();
+    }
+};
+
+TEST_F(ForwardSponzaShadowTiming, SponzaDirectionalContactAt1080p) {
+    using namespace duct;
+    const auto path =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_CONTACT_SPONZA_PROJECT");
+    ASSERT_TRUE(path.IsOk()) << FormatError(path.GetError());
+    if (!path.Unwrap())
+        GTEST_SKIP() << "Set DUCT_CONTACT_SPONZA_PROJECT to the read-only Sponza project";
+    const auto loaded = config::LoadProject(*path.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    const auto& project = loaded.Unwrap();
+    ASSERT_TRUE(projectAssets.Open(project, scene.Jobs(), &scene.assets, &scene.vfs).IsOk());
+    ASSERT_TRUE(projectAssets.CompleteInitialQuery().IsOk());
+    ASSERT_TRUE(scene.vfs.Mount({"/engine", DUCT_ENGINE_RESOURCE_DIR}).IsOk());
+    const auto bytes = editor::ReadBinaryFile(project.contentRoot / project.defaultScene);
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    ASSERT_TRUE(serializer.LoadForEditing(scene.scene, bytes.Unwrap()).IsOk());
+    auto& world = scene.world;
+    world.ForEachEntityWith<scene::IrradianceVolume>(
+        [](auto, auto& volume) { volume.irradiance = {}; });
+    world.ForEachEntityWith<scene::ReflectionProbe>(
+        [](auto, auto& probe) { probe.reflection = {}; });
+    scene::EnvironmentComponent* env = nullptr;
+    world.ForEachEntityWith<scene::EnvironmentComponent>([&](auto, auto& component) {
+        env = &component;
+        env->skyMode = scene::SkyMode::Physical;
+        env->environment = {};
+        env->skyAerialPerspective = false;
+        env->fogEnabled = false;
+    });
+    ASSERT_NE(env, nullptr);
+    scene::DirectionalLight* sun = nullptr;
+    world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& light) {
+        sun = &light;
+        sun->castsShadow = true;
+        sun->intensity = 3.0F;
+        sun->shadowNormalOffset = 2.F;
+        sun->shadowDistance = 40.F;
+        EXPECT_TRUE(
+            scene.scene
+                .SetTransform(
+                    entity,
+                    {.rotation = math::TryFromToRotation({0, 0, -1}, {-.65F, .75F, .3F}).Unwrap()})
+                .IsOk());
+    });
+    ASSERT_NE(sun, nullptr);
+    documentResources.AcquireSceneResources(scene.scene);
+    constexpr render::Extent2D extent{1920, 1080};
+    const float3 eye{4.3F, 1.10F, 0.2F};
+    camera.cameraPosition = eye;
+    camera.viewMatrix = float4x4::TryLookAt(eye, {-2.F, .5F, 1.8F}, {0, 1, 0}).Unwrap();
+    camera.projectionMatrix = float4x4::TryPerspective(1.F, 16.F / 9.F, .1F, 80.F).Unwrap();
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    const std::vector<render_runtime::ViewRequest> views{
+        {.outputId = {"sponza.contact"},
+         .camera = render_runtime::ViewExternalCamera{camera},
+         .extent = extent,
+         .enableDepthNormalPrepass = true}};
+    const auto timer = app::GpuFrameTimer::Create(Device(), 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    const auto draw = [&] {
+        return RenderAndReadViewport(
+            *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, camera, {}, views, nullptr, {}, nullptr, {},
+            [&](frame_graph::Graph&) -> Result<void> {
+                EXPECT_GT(scene.runtime->GetFrameDiagnostics().preparedGeometryCount, 0U);
+                return Result<void>::Ok();
+            },
+            1.F / 60.F, timer.Unwrap().get(), {}, ViewportFormat());
+    };
+    env->aoEnabled = false;
+    const auto baseline = draw();
+    ASSERT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
+    WriteTemporalEvidence("sponza_csm_only.rgba16f", baseline.Unwrap().pixels);
+    sun->contactShadowLength = 0.5F;
+    for (const bool ao : {false, true}) {
+        env->aoEnabled = ao;
+        constexpr int warmup = 120, samples = 300;
+        std::vector<double> elapsed;
+        for (int i = 0; i < warmup + samples; ++i) {
+            const auto image = draw();
+            ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+            if (i < warmup)
+                continue;
+            if (i == warmup)
+                WriteTemporalEvidence(ao ? "sponza_contact_ao.rgba16f" : "sponza_contact.rgba16f",
+                                      image.Unwrap().pixels);
+            const auto& timing = timer.Unwrap()->Latest();
+            ASSERT_EQ(timing.status, app::GpuTimingStatus::Ready);
+            const auto pass = std::ranges::find(timing.passes, "contact_shadows/sponza.contact",
+                                                &app::GpuPassTiming::name);
+            ASSERT_NE(pass, timing.passes.end());
+            elapsed.push_back(pass->gpuNs / 1e6);
+        }
+        std::ranges::sort(elapsed);
+        const double p50 = 0.5 * (elapsed[149] + elapsed[150]);
+        const double p95 = elapsed[284];
+        std::printf("[Sponza contact] AO=%d 1080p warmup=%d samples=%zu P50=%.4f ms P95=%.4f ms\n",
+                    ao, warmup, elapsed.size(), p50, p95);
+    }
+}
+
 TEST_F(ForwardSponzaVisual, SponzaFroxelCorridorReadback) {
     using namespace duct;
     const auto path =
@@ -14764,7 +15088,7 @@ TEST_F(ForwardSponzaVisual, SponzaFroxelCorridorReadback) {
     WriteTemporalEvidence("sponza_physical_sky.rgba16f", sky.Unwrap().pixels);
 }
 
-TEST_F(ForwardRayLightmaps, SponzaLocalShadowTimingAt1080p) {
+TEST_F(ForwardSponzaShadowTiming, SponzaLocalShadowTimingAt1080p) {
     using namespace duct;
     const auto path =
         tests::rendering::detail::ReadEnvironmentVariable("DUCT_SHADOW_PROFILE_PROJECT");
@@ -14837,32 +15161,38 @@ TEST_F(ForwardRayLightmaps, SponzaLocalShadowTimingAt1080p) {
     using Samples = std::map<std::string, std::vector<double>>;
     std::array<Samples, 2> samples;
     const auto atlasPass = "local_shadow_atlas/";
+    const auto draw = [&] {
+        return RenderAndReadViewport(
+            *setup.context.platform, device, setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, view, {},
+            {{.outputId = {"sponza.shadows"},
+              .camera = render_runtime::ViewExternalCamera{view},
+              .extent = extent,
+              .environmentFallback =
+                  render_runtime::EnvironmentOverride{environment.environmentAssetId},
+              .enableDepthNormalPrepass = true}},
+            nullptr, {}, nullptr, {},
+            [&](frame_graph::Graph&) -> Result<void> {
+                if (scene.runtime->GetFrameDiagnostics().preparedGeometryCount == 0)
+                    return Result<void>::Err(ErrorCode::InvalidData,
+                                             "Sponza camera has no prepared geometry",
+                                             ErrorSubsystem::Rendering);
+                return Result<void>::Ok();
+            },
+            0.F, timer.Unwrap().get());
+    };
+    auto& pointLight = *world.TryGetComponent<scene::PointLight>(point);
+    auto& spotLight = *world.TryGetComponent<scene::SpotLight>(spot);
+    auto& areaLight = *world.TryGetComponent<scene::RectangleLight>(rectangle);
     for (const bool active : {false, true}) {
-        world.TryGetComponent<scene::PointLight>(point)->castsShadow = active;
-        world.TryGetComponent<scene::SpotLight>(spot)->castsShadow = active;
-        world.TryGetComponent<scene::RectangleLight>(rectangle)->castsShadow = active;
+        pointLight.castsShadow = spotLight.castsShadow = areaLight.castsShadow = active;
         for (int i = 0; i < 30; ++i) {
-            const auto drawn = RenderAndReadViewport(
-                *setup.context.platform, device, setup.context.primaryPresentationTarget,
-                *scene.runtime, *scene.lifecycle, view, {},
-                {{.outputId = {"sponza.shadows"},
-                  .camera = render_runtime::ViewExternalCamera{view},
-                  .extent = extent,
-                  .environmentFallback =
-                      render_runtime::EnvironmentOverride{environment.environmentAssetId},
-                  .enableDepthNormalPrepass = true}},
-                nullptr, {}, nullptr, {},
-                [&](frame_graph::Graph&) -> Result<void> {
-                    if (scene.runtime->GetFrameDiagnostics().preparedGeometryCount == 0)
-                        return Result<void>::Err(ErrorCode::InvalidData,
-                                                 "Sponza camera has no prepared geometry",
-                                                 ErrorSubsystem::Rendering);
-                    return Result<void>::Ok();
-                },
-                0.F, timer.Unwrap().get());
+            const auto drawn = draw();
             ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
             if (i < 6)
                 continue;
+            if (i == 6 && active)
+                WriteTemporalEvidence("sponza_point_spot_pcf_rectangle.raw", drawn.Unwrap().pixels);
             const auto& timing = timer.Unwrap()->Latest();
             ASSERT_EQ(timing.status, app::GpuTimingStatus::Ready);
             ASSERT_FALSE(timing.truncated);
@@ -14905,6 +15235,42 @@ TEST_F(ForwardRayLightmaps, SponzaLocalShadowTimingAt1080p) {
     const double increment = samples[1].at("total")[22] - samples[0].at("total")[22];
     std::printf("[Sponza shadows] P95 increment=%.3f ms\n", increment);
     EXPECT_LE(increment, 4.0);
+    const auto baselineShaderRoot =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_SHADOW_BASELINE_SHADER_ROOT");
+    ASSERT_TRUE(baselineShaderRoot.IsOk()) << FormatError(baselineShaderRoot.GetError());
+    if (baselineShaderRoot.Unwrap())
+        return;
+
+    areaLight.enabled = false;
+    for (const bool pointOnly : {true, false}) {
+        pointLight.enabled = pointOnly;
+        spotLight.enabled = !pointOnly;
+        auto& radius = pointOnly ? pointLight.sourceRadius : spotLight.sourceRadius;
+        std::array<double, 2> p95{};
+        for (const int mode : {0, 1}) {
+            radius = mode == 0 ? 0.F : 0.2F;
+            std::vector<double> elapsed;
+            for (int i = 0; i < 80; ++i) {
+                const auto rendered = draw();
+                ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
+                if (i < 20)
+                    continue;
+                const auto& timing = timer.Unwrap()->Latest();
+                ASSERT_EQ(timing.status, app::GpuTimingStatus::Ready);
+                const auto pass = std::ranges::find(timing.passes, "scene_color/sponza.shadows",
+                                                    &app::GpuPassTiming::name);
+                ASSERT_NE(pass, timing.passes.end());
+                elapsed.push_back(pass->gpuNs / 1e6);
+            }
+            std::ranges::sort(elapsed);
+            p95[mode] = elapsed[56];
+            std::printf("[Sponza shadows] %s radius=%.2f N=%zu P50=%.4f ms P95=%.4f ms\n",
+                        pointOnly ? "Point" : "Spot", radius, elapsed.size(),
+                        0.5 * (elapsed[29] + elapsed[30]), p95[mode]);
+        }
+        std::printf("[Sponza shadows] %s PCSS forward P95 increment=%.4f ms\n",
+                    pointOnly ? "Point" : "Spot", p95[1] - p95[0]);
+    }
 }
 
 TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {

@@ -15,6 +15,8 @@ DUCT_VERSION(4)
 DUCT_PROPERTY(angularDiameter, "Angular Diameter")
 DUCT_VERSION(5)
 DUCT_PROPERTY(volumetricScattering, "Volumetric Scattering")
+DUCT_VERSION(6)
+DUCT_PROPERTY(contactShadowLength, "Contact Length")
 DUCT_REFLECT_END()
 
 DUCT_REFLECT_BEGIN_STABLE(duct::scene::PointLight, "duct::scene::PointLight")
@@ -30,6 +32,8 @@ DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
 DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_VERSION(4)
 DUCT_PROPERTY(volumetricScattering, "Volumetric Scattering")
+DUCT_VERSION(5)
+DUCT_PROPERTY(sourceRadius, "Source Radius")
 DUCT_REFLECT_END()
 
 DUCT_REFLECT_BEGIN_STABLE(duct::scene::SpotLight, "duct::scene::SpotLight")
@@ -47,6 +51,8 @@ DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
 DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_VERSION(4)
 DUCT_PROPERTY(volumetricScattering, "Volumetric Scattering")
+DUCT_VERSION(5)
+DUCT_PROPERTY(sourceRadius, "Source Radius")
 DUCT_REFLECT_END()
 
 DUCT_REFLECT_BEGIN_STABLE(duct::scene::RectangleLight, "duct::scene::RectangleLight")
@@ -67,6 +73,14 @@ DUCT_PROPERTY(volumetricScattering, "Volumetric Scattering")
 DUCT_REFLECT_END()
 
 namespace duct::scene {
+
+auto IsContactShadowLengthValid(float value) noexcept -> bool {
+    return math::IsFinite(value) && value >= 0.0F && value <= kContactShadowLengthMax;
+}
+
+auto IsLocalLightSourceRadiusValid(float value) noexcept -> bool {
+    return math::IsFinite(value) && value >= 0.0F && value <= kLocalLightSourceRadiusMax;
+}
 
 auto IsVolumetricScatteringValid(float value) noexcept -> bool {
     return math::IsFinite(value) && value >= 0.0F && value <= kVolumetricScatteringMax;

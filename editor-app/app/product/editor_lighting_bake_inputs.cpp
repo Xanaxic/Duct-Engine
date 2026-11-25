@@ -300,6 +300,11 @@ auto CaptureLightingBakeInputs(
                 if (shadows) {
                     record.CanonicalFloat(light->shadowDepthBias);
                     record.CanonicalFloat(light->shadowNormalOffset);
+                    if constexpr (!rect) {
+                        if (light->color != math::float3{} && light->sourceRadius > 0.0F &&
+                            scene::IsLocalLightSourceRadiusValid(light->sourceRadius))
+                            record.CanonicalFloat(light->sourceRadius);
+                    }
                 }
                 localLights.emplace(std::tuple{key.first, key.second, kind}, std::move(record));
             };
