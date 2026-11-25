@@ -228,7 +228,7 @@ light or shadow. The disk is visible in ordinary lit views only and is excluded 
 all IBL and lighting captures. Irradiance captures retain the sky alpha sentinel
 (+65504); surface lightmap baking integrates the same atmosphere in FP32 on the CPU.
 
-Camera media use the existing Environment v7 fields. In a normal lit view, Forward writes
+Camera media use Environment component v8 fields. In a normal lit view, Forward writes
 sky and opaque/masked surfaces first, then computes camera media into a separate scene-linear
 color target. Probe previews and transparent draws follow; TAA receives the composited HDR
 color. Attachment depth is unchanged. With fog and aerial perspective off, these passes and
@@ -249,8 +249,24 @@ own distance and keep the authored alpha and sorting. They reuse Frame[7–8] vi
 frame-slot bind group; opaque draws retain GTAO and view-normal bindings. The 368-byte Frame
 uniform keeps the first 256 bytes and existing descriptor layouts unchanged.
 
-Diagnostic shading modes, wireframe, and lighting captures bypass camera media. Fog and
-aerial perspective do not participate in any lighting bake revision.
+A normal lit perspective view can opt into volumetric fog in the Fog card. Froxel injection
+samples the existing directional and local shadow maps, the clustered light table (including
+baked emitters), and the global irradiance cube. Reprojection filters source radiance and
+extinction; front-to-back integration writes one cumulative radiance/transmittance value at
+each far slice boundary. Its 64 slices represent radial metres, not axial view depth. The XY
+spacing starts at 12 screen pixels and coarsens beyond 160×90 cells in landscape.
+
+Each output owns its source, two ping-pong histories, and integrated RGBA16F 3D image. History
+is published only after submission and invalidated on aborts, cuts, grid/projection/world
+changes, or lighting changes. Composite and transparent shaders apply the same near integral
+and analytic far segment, and cap opacity once. In this mode the AP compute pass writes one
+256×256 atlas (radiance over optical depth); transparent variants sample it in Frame[7] and the
+3D fog image in Frame[8]. Orthographic views keep analytic fog. The maximum Forward layout
+remains 28 sampled-image/sampler pairs and 25 D3D12 root DWORDs.
+
+Diagnostic shading modes, wireframe, and lighting captures bypass camera media. Fog,
+aerial perspective and per-light volumetric scattering do not participate in any offline
+lighting bake revision.
 
 ## Local direct lights
 

@@ -435,3 +435,27 @@ TEST(RenderLightingSystem, PublishesExplicitShadowSettingsAndClearsWhenLightRemo
     system.OnUpdate();
     EXPECT_FALSE(GetLightingData(world).castsShadow);
 }
+
+TEST(RenderLightingSystem, PackedRectangleScatteringPreservesKindBakedAndDimensions) {
+    scene_renderer::RenderLocalLight light;
+    light.kind = scene_renderer::LocalLightKind::Rectangle;
+    light.baked = true;
+    light.width = 2.F;
+    light.height = 3.F;
+    light.range = 8.F;
+    const auto ordinary = scene_renderer::PackLocalLight(light, {});
+    EXPECT_EQ(ordinary[13], 0x80000002U);
+    EXPECT_EQ(std::bit_cast<float>(ordinary[12]), 2.F);
+    EXPECT_EQ(std::bit_cast<float>(ordinary[14]), 3.F);
+    EXPECT_EQ(std::bit_cast<float>(ordinary[15]), 8.F);
+    for (const auto [scattering, half] :
+         {std::pair{0.F, 0x0000U}, std::pair{2.F, 0x4000U}, std::pair{4.F, 0x4400U}}) {
+        light.volumetricScattering = scattering;
+        const auto packed = scene_renderer::PackLocalLight(light, {});
+        EXPECT_EQ(packed[13] & 0x80000003U, ordinary[13]);
+        EXPECT_EQ(((packed[13] >> 2U) & 0xffffU) ^ 0x3c00U, half);
+        for (unsigned i = 0; i < packed.size(); ++i)
+            if (i != 13)
+                EXPECT_EQ(packed[i], ordinary[i]);
+    }
+}

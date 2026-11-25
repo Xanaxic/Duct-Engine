@@ -24,10 +24,12 @@ ConstantBuffer<AerialParameters> parameters : register(b0, space1);
 [[vk::binding(2, 0), vk::image_format("rgba16f")]]
 #endif
 RWTexture2D<float4> aerialRadiance : register(u2, space0);
+#ifndef DUCT_FROXEL_MEDIUM
 #ifdef __spirv__
 [[vk::binding(3, 0), vk::image_format("rgba16f")]]
 #endif
 RWTexture2D<float4> aerialOpticalDepth : register(u3, space0);
+#endif
 
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
@@ -71,6 +73,10 @@ void main(uint3 id : SV_DispatchThreadID) {
         const float3 radiance = light * parameters.irradiance.rgb;
         const float scale = 65000.0 / max(65000.0, max(radiance.r, max(radiance.g, radiance.b)));
         aerialRadiance[dst] = float4(radiance * scale, 0.0);
+#ifdef DUCT_FROXEL_MEDIUM
+        aerialRadiance[dst + uint2(0, 128)] = float4(tau, 0.0);
+#else
         aerialOpticalDepth[dst] = float4(tau, 0.0);
+#endif
     }
 }

@@ -664,7 +664,7 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
         PushConstantRange{.stages = ShaderStageMask::Fragment, .offset = 64, .size = 48},
     };
     std::size_t checked = 0;
-    bool foundWorst = false;
+    std::size_t froxelVariants = 0, worstVariants = 0;
     for (const auto& pkg : library.Unwrap().Packages()) {
         if (pkg.id.value != "scene_renderer.forward" || pkg.stage != shader::Stage::Fragment ||
             pkg.bytecode.format != ShaderBytecodeFormat::Dxil)
@@ -716,9 +716,15 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
                 EXPECT_EQ(found->count, slot.count) << pkg.variant;
             }
         }
-        if (pkg.variant != "shadowed_local_reflections_lightmapped")
+        const bool froxel = pkg.variant.ends_with("_froxel");
+        froxelVariants += froxel ? 1 : 0;
+        if (froxel)
+            EXPECT_EQ(std::ranges::find(entries[0], 9U, &BindGroupLayoutEntry::binding),
+                      entries[0].end());
+        if (pkg.variant != "shadowed_local_reflections_lightmapped" &&
+            pkg.variant != "shadowed_local_reflections_lightmapped_froxel")
             continue;
-        foundWorst = true;
+        ++worstVariants;
         EXPECT_EQ(plan.Unwrap().rootDwordCost, 25U);
         std::array<std::size_t, 4> costs{};
         for (const auto& table : plan.Unwrap().tables)
@@ -737,6 +743,8 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
                     HasAnyFlag(entry.stages, ShaderStageMask::Fragment))
                     combined += entry.count;
         EXPECT_EQ(combined, 28U);
+        if (froxel)
+            continue;
         const auto frameUbo = std::ranges::find(entries[0], 0U, &BindGroupLayoutEntry::binding);
         ASSERT_NE(frameUbo, entries[0].end());
         groups[0].bindings = std::span{&*frameUbo, 1};
@@ -768,7 +776,8 @@ TEST(D3D12RootSignature, ForwardPackageFitsWithAoAndOneMoreShadowAtlas) {
         }
     }
     EXPECT_GT(checked, 1U);
-    EXPECT_TRUE(foundWorst);
+    EXPECT_EQ(worstVariants, 2U);
+    EXPECT_EQ(froxelVariants, 12U);
 }
 
 TEST(D3D12RootSignature, PlansEmptyRootSignature) {

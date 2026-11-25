@@ -59,7 +59,7 @@ bool IntersectsCell(uint light) {
         }
     }
     const float cosOuter = asfloat(lightTable[address + 7u]);
-    const uint kind = lightTable[address + 13u] & 0x7fffffffu;
+    const uint kind = lightTable[address + 13u] & 3u;
     if (kind != 1u || cosOuter <= 0.017452407) {
         return true;
     }

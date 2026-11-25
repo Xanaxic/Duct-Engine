@@ -47,6 +47,16 @@ Texture2D<float4> aerialRadiance : register(t4, space0);
 [[vk::binding(4, 0), vk::combinedImageSampler]]
 #endif
 SamplerState aerialRadianceSampler : register(s4, space0);
+#ifdef DUCT_FROXEL_MEDIUM
+#ifdef __spirv__
+[[vk::binding(5, 0), vk::combinedImageSampler]]
+#endif
+Texture3D<float4> integratedFog : register(t5, space0);
+#ifdef __spirv__
+[[vk::binding(5, 0), vk::combinedImageSampler]]
+#endif
+SamplerState integratedFogSampler : register(s5, space0);
+#else
 #ifdef __spirv__
 [[vk::binding(5, 0), vk::combinedImageSampler]]
 #endif
@@ -55,6 +65,7 @@ Texture2D<float4> aerialOpticalDepth : register(t5, space0);
 [[vk::binding(5, 0), vk::combinedImageSampler]]
 #endif
 SamplerState aerialOpticalDepthSampler : register(s5, space0);
+#endif
 #ifdef __spirv__
 [[vk::binding(6, 0), vk::image_format("rgba16f")]]
 #endif
@@ -67,7 +78,11 @@ RWTexture2D<float4> composedColor : register(u6, space0);
 #define MEDIUM_UNPROJECT(v) mul(inverseViewProjection, v)
 #define MEDIUM_LERP lerp
 #define MEDIUM_SAMPLE_L(uv) aerialRadiance.SampleLevel(aerialRadianceSampler, uv, 0).rgb
+#ifdef DUCT_FROXEL_MEDIUM
+#define MEDIUM_SAMPLE_FOG(uvw) integratedFog.SampleLevel(integratedFogSampler, uvw, 0)
+#else
 #define MEDIUM_SAMPLE_TAU(uv) aerialOpticalDepth.SampleLevel(aerialOpticalDepthSampler, uv, 0).rgb
+#endif
 #include "camera_medium.inc"
 
 [numthreads(8, 8, 1)]

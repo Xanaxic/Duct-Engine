@@ -26,7 +26,11 @@ StructuredBuffer<uint> lightTable : register(t5, space0);
 
 Texture2D gtaoTexture : register(t7, space0);
 SamplerState gtaoSampler : register(s7, space0);
+#ifdef DUCT_FROXEL_MEDIUM
+Texture3D<float4> integratedFog : register(t8, space0);
+#else
 Texture2D<float4> sceneViewNormal : register(t8, space0);
+#endif
 SamplerState sceneViewNormalSampler : register(s8, space0);
 
 #define MEDIUM_F2 float2
@@ -36,7 +40,11 @@ SamplerState sceneViewNormalSampler : register(s8, space0);
 #define MEDIUM_UNPROJECT(v) mul(inverseViewProjection, v)
 #define MEDIUM_LERP lerp
 #define MEDIUM_SAMPLE_L(uv) gtaoTexture.SampleLevel(gtaoSampler, uv, 0).rgb
+#ifdef DUCT_FROXEL_MEDIUM
+#define MEDIUM_SAMPLE_FOG(uvw) integratedFog.SampleLevel(sceneViewNormalSampler, uvw, 0)
+#else
 #define MEDIUM_SAMPLE_TAU(uv) sceneViewNormal.SampleLevel(sceneViewNormalSampler, uv, 0).rgb
+#endif
 #include "camera_medium.inc"
 
 Texture2D normalTexture : register(t2, space1);
@@ -210,11 +218,13 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
     if (MaterialAlphaRejected(alpha)) {
         discard;
     }
+#ifndef DUCT_FROXEL_MEDIUM
     if ((environmentFlags.w & 1u) != 0u && alphaParams.y < 1.5 &&
         input.position.z >= 65534.0 / 65535.0) {
         if (sceneViewNormal.Load(int3(int2(input.position.xy), 0)).a < 0.5)
             discard;
     }
+#endif
 
     float3 normalSample = normalTexture.Sample(normalSampler, TransformUv(input, 1)).xyz * 2.0 - 1.0;
     if (metallicRoughnessPadding.w > 0.5) {
@@ -305,6 +315,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
     float aoOnly = materialAO;
     float indirectOcclusion = materialAO;
     float3 ambient = indirectDiffuse + indirectSpecular;
+#ifndef DUCT_FROXEL_MEDIUM
     if ((environmentFlags.w & 2u) != 0u && alphaParams.y < 1.5) {
         const float gtao = gtaoTexture.Load(int3(int2(input.position.xy), 0)).r;
         aoOnly = min(materialAO, gtao);
@@ -312,6 +323,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
                                             nDotV, roughness);
         indirectOcclusion = 1.0;
     }
+#endif
     #ifdef DUCT_CSM
     direct *= SampleShadowCSM(input.worldPosition, geometricNormal, lightDir, input.position.xy);
 #endif

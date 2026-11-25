@@ -39,6 +39,7 @@ struct RenderLocalLight {
     bool castsShadow = false;
     float shadowDepthBias = 1.0F;
     float shadowNormalOffset = 0.5F;
+    float volumetricScattering = 1.0F;
 };
 
 // The same 16-word emitter record is consumed by clustered shading and lightmap baking.
@@ -61,6 +62,7 @@ struct RenderLightingData {
     // Shared by the immutable frames extracted from this world in the current capture.
     std::shared_ptr<const std::vector<RenderLocalLight>> localLights;
     bool hasLocalShadowLights = false;
+    float volumetricScattering = 1.0F;
 };
 
 } // namespace duct::scene_renderer

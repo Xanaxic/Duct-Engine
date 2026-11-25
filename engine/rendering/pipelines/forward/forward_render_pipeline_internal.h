@@ -15,6 +15,7 @@
 #include "engine/rendering/pipelines/forward/hdri_sky_pass.h"
 #include "engine/rendering/pipelines/forward/indexed_object_mask_pass.h"
 #include "engine/rendering/pipelines/forward/physical_sky_pass.h"
+#include "engine/rendering/pipelines/forward/volumetric_fog_pass.h"
 #include "engine/rendering/postprocess/post_chain.h"
 #include "engine/rendering/render_transient_runtime/gpu_runtime_ledger_sink.h"
 #include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
@@ -179,6 +180,9 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         PreparedEnvironment environment;
         PhysicalSkyView physicalSky;
         MediumView medium;
+        VolumetricFogView volumetricFog;
+        std::optional<FroxelGrid> fogGrid;
+        FroxelHistory fogSample;
         std::optional<AerialParameters> aerialParameters;
         bool allowsScreenSpaceAo = false;
         rhi::BindGroupHandle transparentFrameBindGroup{};
@@ -251,6 +255,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<HdriSkyPass> sky_;
     PhysicalSkyPass physicalSky_;
     CameraMediumPass cameraMedium_;
+    VolumetricFogPass fogPass_;
     std::unique_ptr<ReflectionProbePreviewPass> reflectionProbePreviews_;
     std::unique_ptr<IrradianceProbePreviewPass> irradianceProbePreviews_;
     std::unique_ptr<IndexedObjectMaskPass> objectMaskPass_;

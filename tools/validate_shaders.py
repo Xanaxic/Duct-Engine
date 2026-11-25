@@ -201,37 +201,50 @@ def DisassembleDxil(artifact: Path, dxc: str, issues: list[str]) -> str | None:
 
 def ValidateVolumeImageInterface(source: Path, extension: str, text: str,
                                  issues: list[str]) -> None:
-    fixture = {
-        "volume_texture_write.comp.hlsl": ("volumeMip", "UAV", "u0", "2", "Rgba16f"),
-        "volume_texture_read.comp.hlsl": ("volumeSource", "texture", "t0", "1", "Unknown"),
-    }.get(source.name)
-    if fixture is None:
+    fixtures = {
+        "volume_texture_write.comp.hlsl": (("volumeMip", "u0"),),
+        "volume_texture_read.comp.hlsl": (("volumeSource", "t0"),),
+        "volumetric_fog_inject.comp.hlsl": (("currentSource", "u11"),),
+        "volumetric_fog_temporal.comp.hlsl": (
+            ("currentSource", "t1"), ("previousSource", "t2"), ("temporalSource", "u3")),
+        "volumetric_fog_integrate.comp.hlsl": (("temporalSource", "t1"), ("integratedFog", "u2")),
+        "atmosphere_composite_froxel.comp.hlsl": (("integratedFog", "t5"),),
+    }.get(source.name, ())
+    if source.name.startswith("scene") and "_froxel.frag." in source.name:
+        fixtures = (("integratedFog", "t8"),)
+    if not fixtures:
         return
-    name, dx_kind, register, sampled, fmt = fixture
     if extension == ".spv":
-        names = re.search(r'OpName\s+(%\S+)\s+"' + name + '"', text)
         definitions = dict(re.findall(r"(%\S+)\s*=\s*(Op\w+[^\r\n]*)", text))
-        image = []
-        decorated = False
-        if names:
-            variable = names[1]
-            decorated = all(re.search(r"OpDecorate\s+" + re.escape(variable) +
-                                      r"\s+" + token + r"\s+0\b", text)
-                            for token in ("DescriptorSet", "Binding"))
-            operands = definitions.get(variable, "").split()
-            for op, index in (("OpVariable", 1), ("OpTypePointer", 2),
-                              ("OpTypeSampledImage", 1)):
-                if operands and operands[0] == op and len(operands) > index:
-                    operands = definitions.get(operands[index], "").split()
-            image = operands
-        valid = (decorated and len(image) == 8 and image[0] == "OpTypeImage" and
-                 image[2] == "3D" and image[4:6] == ["0", "0"] and
-                 image[6:] == [sampled, fmt])
-    else:
-        valid = re.search(r"(?m)^;\s+" + name + r"\s+" + dx_kind +
-                          r"\s+\S+\s+3d\s+\S+\s+" + register + r"\s+1\s*$", text)
-    if not valid:
-        issues.append(f"{source}: {extension} {name} must be a 3D {dx_kind} at set/space 0 slot 0")
+    for name, register in fixtures:
+        binding = register[1:]
+        storage = register.startswith("u")
+        dx_kind = "UAV" if storage else "texture"
+        if extension == ".spv":
+            names = re.search(r'OpName\s+(%\S+)\s+"' + name + '"', text)
+            image = []
+            decorated = False
+            if names:
+                variable = names[1]
+                decorated = all(re.search(r"OpDecorate\s+" + re.escape(variable) +
+                                          r"\s+" + key + r"\s+" + value + r"\b", text)
+                                for key, value in (("DescriptorSet", "0"), ("Binding", binding)))
+                operands = definitions.get(variable, "").split()
+                for op, index in (("OpVariable", 1), ("OpTypePointer", 2),
+                                  ("OpTypeSampledImage", 1)):
+                    if operands and operands[0] == op and len(operands) > index:
+                        operands = definitions.get(operands[index], "").split()
+                image = operands
+            sampled, fmt = ("2", "Rgba16f") if storage else ("1", "Unknown")
+            valid = (decorated and len(image) == 8 and image[0] == "OpTypeImage" and
+                     image[2] == "3D" and image[4:6] == ["0", "0"] and
+                     image[6:] == [sampled, fmt])
+        else:
+            valid = re.search(r"(?m)^;\s+" + name + r"\s+" + dx_kind +
+                              r"\s+\S+\s+3d\s+\S+\s+" + register + r"\s+1\s*$", text)
+        if not valid:
+            issues.append(f"{source}: {extension} {name} must be a 3D {dx_kind} at "
+                          f"set/space 0 slot {binding}")
 
 
 def ValidateHlsl(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val: str,
@@ -458,6 +471,7 @@ def ValidateShader(source: Path, root: Path, build_dir: Path, glslang: str, spir
     if committed_disasm is None or compiled_disasm is None:
         return
 
+    ValidateVolumeImageInterface(source, ".spv", committed_disasm, issues)
     if committed_disasm != compiled_disasm:
         AppendDisassemblyDiff(issues, source, committed_spv, compiled_spv, committed_disasm,
                               compiled_disasm)
@@ -758,6 +772,7 @@ def main() -> int:
     graphics_hlsl = sorted((shader_root / "postprocess").glob("tonemap_*bloom.frag.hlsl"))
     graphics_hlsl += sorted((shader_root / "scene_renderer").glob("scene_motion_dynamic*.hlsl"))
     graphics_hlsl += sorted((shader_root / "scene_renderer").glob("physical_sky.*.hlsl"))
+    graphics_hlsl += sorted((shader_root / "scene_renderer").glob("scene*_froxel.frag.hlsl"))
     print(f"Validating {len(sources)} GLSL source(s), {len(compute_sources)} HLSL compute source(s), "
           f"and {len(graphics_hlsl)} HLSL graphics source(s)")
     print(f"glslangValidator: {glslang}")

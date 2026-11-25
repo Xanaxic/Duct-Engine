@@ -115,6 +115,10 @@ struct PhysicalSkySettings {
     float fogMaxOpacity = 1.0F;
     math::float3 fogColor{0.5F, 0.6F, 0.7F};
     float fogSunInscattering = 0.5F;
+    bool fogVolumetric = false;
+    float fogVolumetricDistance = 64.0F;
+    float fogVolumetricAnisotropy = 0.6F;
+    float fogVolumetricExtinctionScale = 1.0F;
     auto operator==(const PhysicalSkySettings&) const -> bool = default;
 };
 
@@ -137,7 +141,10 @@ enum class FogFieldIssue : std::uint8_t {
     StartDistance,
     MaxOpacity,
     Color,
-    SunInscattering
+    SunInscattering,
+    VolumetricDistance,
+    VolumetricAnisotropy,
+    VolumetricExtinctionScale
 };
 
 [[nodiscard]] auto ValidatePhysicalSkyFields(const PhysicalSkySettings& settings) noexcept
@@ -183,6 +190,10 @@ struct EnvironmentComponent {
     float fogMaxOpacity = kDefaultPhysicalSkySettings.fogMaxOpacity;
     math::float3 fogColor = kDefaultPhysicalSkySettings.fogColor;
     float fogSunInscattering = kDefaultPhysicalSkySettings.fogSunInscattering;
+    bool fogVolumetric = kDefaultPhysicalSkySettings.fogVolumetric;
+    float fogVolumetricDistance = kDefaultPhysicalSkySettings.fogVolumetricDistance;
+    float fogVolumetricAnisotropy = kDefaultPhysicalSkySettings.fogVolumetricAnisotropy;
+    float fogVolumetricExtinctionScale = kDefaultPhysicalSkySettings.fogVolumetricExtinctionScale;
 
     [[nodiscard]] auto PhysicalSky() const noexcept -> PhysicalSkySettings;
     [[nodiscard]] auto Bloom() const noexcept -> BloomSettings;

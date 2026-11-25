@@ -157,7 +157,11 @@ auto EnvironmentComponent::PhysicalSky() const noexcept -> PhysicalSkySettings {
             .fogStartDistance = fogStartDistance,
             .fogMaxOpacity = fogMaxOpacity,
             .fogColor = fogColor,
-            .fogSunInscattering = fogSunInscattering};
+            .fogSunInscattering = fogSunInscattering,
+            .fogVolumetric = fogVolumetric,
+            .fogVolumetricDistance = fogVolumetricDistance,
+            .fogVolumetricAnisotropy = fogVolumetricAnisotropy,
+            .fogVolumetricExtinctionScale = fogVolumetricExtinctionScale};
 }
 
 auto ValidatePhysicalSkyFields(const PhysicalSkySettings& settings) noexcept
@@ -224,6 +228,13 @@ auto ValidateFogFields(const PhysicalSkySettings& settings) noexcept -> FogField
         return Issue::Color;
     if (!bounded(settings.fogSunInscattering, 4.0F))
         return Issue::SunInscattering;
+    if (!bounded(settings.fogVolumetricDistance, 256.0F) || settings.fogVolumetricDistance < 8.0F)
+        return Issue::VolumetricDistance;
+    if (!std::isfinite(settings.fogVolumetricAnisotropy) ||
+        std::abs(settings.fogVolumetricAnisotropy) > 0.9F)
+        return Issue::VolumetricAnisotropy;
+    if (!bounded(settings.fogVolumetricExtinctionScale, 8.0F))
+        return Issue::VolumetricExtinctionScale;
     return Issue::None;
 }
 
@@ -245,6 +256,12 @@ auto FogIssueMessage(FogFieldIssue issue) noexcept -> const char* {
         return "Set each Fog Color channel between 0 and 1.";
     case FogFieldIssue::SunInscattering:
         return "Set Fog Sun Inscattering between 0 and 4.";
+    case FogFieldIssue::VolumetricDistance:
+        return "Set View Distance between 8 and 256 m.";
+    case FogFieldIssue::VolumetricAnisotropy:
+        return "Set Anisotropy between -0.9 and 0.9.";
+    case FogFieldIssue::VolumetricExtinctionScale:
+        return "Set Extinction Scale between 0 and 8.";
     }
     return "Invalid fog settings.";
 }
@@ -301,4 +318,9 @@ DUCT_PROPERTY(fogStartDistance, "Fog Start Distance")
 DUCT_PROPERTY(fogMaxOpacity, "Fog Max Opacity")
 DUCT_PROPERTY(fogColor, "Fog Color")
 DUCT_PROPERTY(fogSunInscattering, "Fog Sun Inscattering")
+DUCT_VERSION(8)
+DUCT_PROPERTY(fogVolumetric, "Volumetric")
+DUCT_PROPERTY(fogVolumetricDistance, "View Distance")
+DUCT_PROPERTY(fogVolumetricAnisotropy, "Anisotropy")
+DUCT_PROPERTY(fogVolumetricExtinctionScale, "Extinction Scale")
 DUCT_REFLECT_END()

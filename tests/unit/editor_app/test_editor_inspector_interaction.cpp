@@ -479,9 +479,9 @@ TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDepen
     const std::vector<std::string_view> expected{
         "Color",           "Intensity",         "Ambient Strength",
         "Casts Shadow",    "Shadow Depth Bias", "Shadow Normal Offset",
-        "Shadow Distance", "Angular Diameter"};
+        "Shadow Distance", "Angular Diameter",  "Volumetric Scattering"};
     EXPECT_EQ(labels, expected);
-    const auto* angle = std::get_if<inspector::FloatRowModel>(&light->rows.back());
+    const auto* angle = std::get_if<inspector::FloatRowModel>(&light->rows[7]);
     ASSERT_NE(angle, nullptr);
     EXPECT_EQ(angle->unit, editor_widgets::NumberUnit::Radians);
     EXPECT_EQ(angle->precision, 2);
@@ -1232,7 +1232,7 @@ TEST_F(InspectorInteractionFixture, FogCardKeepsIndependentValidationAndStableCo
     EXPECT_EQ(sun.value, "Default (60° · add Directional Light)");
     env.fogEnabled = true;
     ASSERT_TRUE(Reproject().IsOk());
-    ASSERT_EQ(card("Fog").rows.size(), 8U);
+    ASSERT_EQ(card("Fog").rows.size(), 9U);
     EXPECT_EQ(std::get<inspector::BoolRowModel>(card("Fog").rows[0]).key, toggle);
     EXPECT_EQ(std::get<inspector::EnumRowModel>(card("Exposure").rows[0]).key, exposure);
     EXPECT_EQ(std::get<inspector::FloatRowModel>(card("Fog").rows[1]).label, "Density");
@@ -1244,8 +1244,15 @@ TEST_F(InspectorInteractionFixture, FogCardKeepsIndependentValidationAndStableCo
     env.fogDensity = .005F;
     env.skyHaze = 10.F;
     ASSERT_TRUE(Reproject().IsOk());
-    EXPECT_EQ(card("Fog").rows.size(), 8U);
+    EXPECT_EQ(card("Fog").rows.size(), 9U);
     EXPECT_TRUE(std::get<inspector::TextRowModel>(card("Environment").rows.back()).warning);
+    EXPECT_EQ(std::get<inspector::BoolRowModel>(card("Fog").rows.back()).label, "Volumetric");
+    env.fogVolumetric = true;
+    ASSERT_TRUE(Reproject().IsOk());
+    ASSERT_EQ(card("Fog").rows.size(), 12U);
+    constexpr std::array labels{"View Distance", "Anisotropy", "Extinction Scale"};
+    for (std::size_t i = 0; i < labels.size(); ++i)
+        EXPECT_EQ(std::get<inspector::FloatRowModel>(card("Fog").rows[9 + i]).label, labels[i]);
 }
 
 TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKeepsHiddenValues) {
@@ -2390,7 +2397,7 @@ TEST_P(SpotAngleRepairTest, DiskValuesStayInvalidUntilBothFieldsAreRepairedAndUn
         const auto spot =
             std::ranges::find(sections, "Spot Light", &inspector::SectionModel::title);
         ASSERT_NE(spot, sections.end());
-        EXPECT_EQ(spot->rows.size(), valid ? 8U : 9U);
+        EXPECT_EQ(spot->rows.size(), valid ? 9U : 10U);
         const auto* baked = std::get_if<inspector::BoolRowModel>(&spot->rows[6]);
         ASSERT_NE(baked, nullptr);
         EXPECT_EQ(baked->label, "Bake Direct Light");

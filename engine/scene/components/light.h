@@ -21,8 +21,13 @@ struct DirectionalLight {
     bool castsShadow = false;
     float angularDiameter = kDirectionalLightDefaultAngularDiameter; // rad
 
+    float volumetricScattering = 1.0F;
+
     DUCT_REFLECT()
 };
+
+inline constexpr float kVolumetricScatteringMax = 16.0F;
+[[nodiscard]] auto IsVolumetricScatteringValid(float value) noexcept -> bool;
 
 [[nodiscard]] bool HasFiniteDirectionalLightFields(const DirectionalLight& light) noexcept;
 
@@ -35,6 +40,8 @@ struct PointLight {
     bool castsShadow = false;
     float shadowDepthBias = 1.0F;
     float shadowNormalOffset = 0.5F;
+
+    float volumetricScattering = 1.0F;
 
     DUCT_REFLECT()
 };
@@ -51,6 +58,8 @@ struct SpotLight {
     float shadowDepthBias = 1.0F;
     float shadowNormalOffset = 0.5F;
 
+    float volumetricScattering = 1.0F;
+
     DUCT_REFLECT()
 };
 
@@ -65,6 +74,8 @@ struct RectangleLight {
     bool castsShadow = false;
     float shadowDepthBias = 1.0F;
     float shadowNormalOffset = 0.5F;
+
+    float volumetricScattering = 1.0F;
 
     DUCT_REFLECT()
 };

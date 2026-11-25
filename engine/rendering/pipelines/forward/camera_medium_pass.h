@@ -49,6 +49,10 @@ struct MediumFrame {
     frame_graph::ResourceHandle composed = frame_graph::kInvalidResourceHandle;
     std::array<frame_graph::ResourceHandle, 2> aerial{frame_graph::kInvalidResourceHandle,
                                                       frame_graph::kInvalidResourceHandle};
+    frame_graph::ResourceHandle froxel = frame_graph::kInvalidResourceHandle;
+    [[nodiscard]] bool Volumetric() const noexcept {
+        return froxel != frame_graph::kInvalidResourceHandle;
+    }
     [[nodiscard]] bool Active() const noexcept {
         return composed != frame_graph::kInvalidResourceHandle;
     }
@@ -58,12 +62,15 @@ struct MediumFrame {
 
 struct MediumView {
     struct Slot {
-        rhi::BindGroupHandle compute{}, composite{};
+        rhi::BindGroupHandle compute[2]{}, composite[2]{};
+        std::array<rhi::TextureHandle, 2> packedOptics{};
+        std::array<rhi::TextureHandle, 6> compositeFroxelTextures{};
+        rhi::BufferBinding compositeFroxelUniforms{};
     };
     std::vector<Slot> slots;
     std::array<rhi::TextureHandle, 2> aerial{};
-    std::optional<AerialParameters> submitted;
-    std::optional<AerialParameters> recorded;
+    rhi::TextureHandle packedAerial{};
+    std::optional<AerialParameters> submitted[2], recorded[2];
     rhi::TextureHandle zero{};
     MediumFrame frame;
 
@@ -77,17 +84,18 @@ struct MediumView {
 
 class CameraMediumPass {
   public:
-    auto Ensure(gpu_runtime::Runtime& gpu, const shader::Library& library, bool aerial)
-        -> Result<void>;
+    auto Ensure(gpu_runtime::Runtime& gpu, const shader::Library& library, bool aerial,
+                bool volumetric) -> Result<void>;
     auto AppendAerial(frame_graph::Builder& graph, MediumView& view,
                       rhi::FrameResourceContext frame, const render::OutputId& output,
-                      const AerialParameters& parameters, const PhysicalSkyReads& sky)
+                      const AerialParameters& parameters, const PhysicalSkyReads& sky, bool packed)
         -> Result<void>;
     auto AppendComposite(frame_graph::Builder& graph, MediumView& view,
                          rhi::FrameResourceContext frame, const render::OutputId& output,
                          render::Extent2D extent) -> Result<void>;
     auto BindComposite(const frame_graph::Physicalization& graph, MediumView& view,
-                       rhi::FrameResourceContext frame, rhi::BufferBinding uniforms)
+                       rhi::FrameResourceContext frame, rhi::BufferBinding uniforms,
+                       const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial)
         -> Result<void>;
     [[nodiscard]] auto AerialBindings(const MediumView& view) const
         -> std::array<rhi::CombinedImageSamplerBinding, 2>;
@@ -107,7 +115,7 @@ class CameraMediumPass {
         -> Result<void>;
 
     gpu_runtime::Runtime* gpu_{};
-    Program aerial_, composite_;
+    std::array<Program, 2> aerial_, composite_;
     rhi::SamplerHandle linear_{}, nearest_{};
 };
 

@@ -147,8 +147,8 @@ class GeometryPass final {
             std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false,
             render::IndirectLightingView indirectView = render::IndirectLightingView::Normal,
             const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr,
-            bool captureIrradiance = false, bool depthPrepassed = false, bool useMipBias = false)
-        -> Result<void>;
+            bool captureIrradiance = false, bool depthPrepassed = false, bool useMipBias = false,
+            bool volumetric = false) -> Result<void>;
 
     [[nodiscard]] auto RecordDepthNormal(rhi::CommandList& commandList, const GeometryDraws& draws,
                                          rhi::BindGroupHandle frameBindGroup,
@@ -174,7 +174,8 @@ class GeometryPass final {
     [[nodiscard]] auto GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
                                            const math::float4x4& model, bool shadowed,
                                            bool indirectDebug, bool captureIrradiance,
-                                           bool depthPrepassed) -> Result<rhi::PipelineHandle>;
+                                           bool depthPrepassed, bool volumetric)
+        -> Result<rhi::PipelineHandle>;
     [[nodiscard]] auto GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
                                                       const math::float4x4& model, bool shadowed)
         -> Result<rhi::PipelineHandle>;
@@ -226,6 +227,9 @@ class GeometryPass final {
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};
     std::array<rhi::PipelineHandle, 64> pipelines_{};
+    std::array<std::array<rhi::PipelineHandle, 4>, 2> froxelPipelines_{};
+    std::array<rhi::ShaderHandle, 2> froxelShaders_{};
+    std::array<const char*, 2> mediumBaseVariants_{};
     std::optional<std::array<Result<shader::Package>, 2>> indirectFragmentPackages_;
     std::array<rhi::ShaderHandle, 2> indirectFragmentShaders_{};
     rhi::Format colorFormat_ = rhi::Format::Undefined;

@@ -57,6 +57,8 @@ struct PreparedEnvironment {
     rhi::BindGroupHandle bindGroup{};
     bool useImageBasedLighting = false;
     bool drawSkybox = false;
+    bool hasGlobalIrradiance = false;
+    rhi::CombinedImageSamplerBinding globalIrradiance{};
     std::unique_ptr<PreparedLocalReflections> local;
 };
 

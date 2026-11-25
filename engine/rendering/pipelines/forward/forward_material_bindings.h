@@ -14,6 +14,7 @@
 #include "engine/rendering/rhi/rhi_presentation.h"
 #include <functional>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -152,6 +153,11 @@ class MaterialBindings final {
         rhi::BindGroupHandle bindGroup{}, clusteredBindGroup{}, lightmappedBindGroup{},
             wireframeBindGroup{};
         std::array<rhi::BindGroupHandle, 3> transparentGroups{};
+        struct FroxelBindings {
+            std::array<rhi::CombinedImageSamplerBinding, 6> images;
+            rhi::BufferBinding lightTable;
+        };
+        std::array<std::optional<FroxelBindings>, 3> froxelBindings;
     };
     std::unordered_map<std::string, std::vector<SceneFrameBinding>> frameBindings_;
     rhi::BindGroupLayoutHandle shadowLayout_{};

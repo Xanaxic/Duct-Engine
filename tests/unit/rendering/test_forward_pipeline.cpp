@@ -7,6 +7,7 @@
 #include "engine/rendering/pipelines/forward/forward_shader_layout.h"
 #include "engine/rendering/pipelines/forward/local_shadow_atlas.h"
 #include "engine/rendering/pipelines/forward/reflection_probe_preview_pass.h"
+#include "engine/rendering/pipelines/forward/volumetric_fog_pass.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 
@@ -2436,3 +2437,55 @@ TEST(ForwardLocalShadowAtlas, PerspectiveRetainsNearCrossingAndClipsRectangleRea
                 draws.localShadowFaceCasters[4].end());
 }
 } // namespace
+
+TEST(ForwardFroxel, GridIsBoundedAndRadialMapRoundTripsAtEveryBoundary) {
+    using namespace duct;
+    using namespace render_pipeline_forward;
+    const auto projection = math::float4x4::TryPerspective(.8F, 16.F / 9.F, .1F, 1000.F).Unwrap();
+    struct Example {
+        render::Extent2D extent;
+        unsigned width, height;
+    };
+    const std::array examples{Example{{1280, 720}, 107, 60}, Example{{1920, 1080}, 160, 90},
+                              Example{{3840, 2160}, 160, 90}, Example{{1080, 1920}, 90, 160}};
+    for (const auto& example : examples) {
+        const auto grid = BuildFroxelGrid(example.extent, projection, 64.F);
+        ASSERT_TRUE(grid.has_value());
+        EXPECT_EQ(grid->width, example.width);
+        EXPECT_EQ(grid->height, example.height);
+        EXPECT_NEAR(grid->nearDistance, .1F, 1e-6F);
+        EXPECT_FLOAT_EQ(FroxelBoundary(0, *grid), 0.F);
+        EXPECT_FLOAT_EQ(FroxelBoundary(64, *grid), 64.F);
+        for (unsigned i = 0; i <= kFroxelDepth; ++i)
+            EXPECT_NEAR(FroxelCoordinate(FroxelBoundary(i, *grid), *grid), float(i), 1e-4F);
+    }
+    EXPECT_FALSE(BuildFroxelGrid({0, 720}, projection, 64.F));
+    EXPECT_FALSE(BuildFroxelGrid({1280, 720}, projection, .05F));
+    EXPECT_FALSE(BuildFroxelGrid({1280, 720}, math::float4x4::Identity(), 64.F));
+}
+
+TEST(ForwardFroxel, AbortedOrInactiveFramesDoNotPublishOrAdvanceHistory) {
+    using namespace duct::render_pipeline_forward;
+    VolumetricFogView view;
+    view.pending = FroxelHistory{.serial = 1};
+    view.EndFrame(true);
+    ASSERT_TRUE(view.history.has_value());
+    EXPECT_EQ(view.history->serial, 1U);
+    EXPECT_EQ(view.readIndex, 1U);
+    EXPECT_EQ(view.phase, 1U);
+    view.pending = FroxelHistory{.serial = 2};
+    view.EndFrame(false);
+    EXPECT_FALSE(view.history);
+    EXPECT_FALSE(view.pending);
+    EXPECT_EQ(view.readIndex, 1U);
+    EXPECT_EQ(view.phase, 1U);
+    view.pending = FroxelHistory{.serial = 3};
+    view.EndFrame(true);
+    EXPECT_EQ(view.readIndex, 0U);
+    EXPECT_EQ(view.phase, 2U);
+    ASSERT_TRUE(view.history);
+    EXPECT_EQ(view.history->serial, 3U);
+    view.EndFrame(true);
+    EXPECT_FALSE(view.history);
+    EXPECT_EQ(view.phase, 2U);
+}

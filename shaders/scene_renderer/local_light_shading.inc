@@ -43,7 +43,7 @@ float3 SumLocalLights(float2 pixel, float3 worldPosition, float3 normal,
             const uint word13 = lightTable[light + 13u];
             if (hasBakedSurface && (word13 & 0x80000000u) != 0u)
                 continue;
-            const uint kind = word13 & 0x7fffffffu;
+            const uint kind = word13 & 3u;
             if (kind == 2u) {
 #ifdef DUCT_CSM
                 float3 area =

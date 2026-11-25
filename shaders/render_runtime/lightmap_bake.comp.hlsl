@@ -245,7 +245,7 @@ LightSample SampleLocal(uint a, Surface surf, uint key, uint bounce) {
     float4 pos = asfloat(sceneData[a]), axis = asfloat(sceneData[a+1]);
     float4 power = asfloat(sceneData[a+2]);
     uint4 extra = sceneData[a+3];
-    uint kind = extra.y & 0x7fffffffu;
+    uint kind = extra.y & 3u;
     float3 delta = pos.xyz-surf.p;
     if (kind == 2) {
         float3 lx = Rotate(axis,float3(1,0,0)), ly = Rotate(axis,float3(0,1,0));

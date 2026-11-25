@@ -26,7 +26,11 @@ layout(set = 0, binding = 5) readonly buffer LightTable { uint lightTable[]; };
 #include "scene_material_coverage.glsli"
 
 layout(set = 0, binding = 7) uniform sampler2D gtaoTexture;
+#ifdef DUCT_FROXEL_MEDIUM
+layout(set = 0, binding = 8) uniform sampler3D integratedFog;
+#else
 layout(set = 0, binding = 8) uniform sampler2D sceneViewNormal;
+#endif
 
 #define MEDIUM_F2 vec2
 #define MEDIUM_F3 vec3
@@ -35,7 +39,11 @@ layout(set = 0, binding = 8) uniform sampler2D sceneViewNormal;
 #define MEDIUM_UNPROJECT(v) (frame.inverseViewProjection * (v))
 #define MEDIUM_LERP mix
 #define MEDIUM_SAMPLE_L(uv) textureLod(gtaoTexture, uv, 0.0).rgb
+#ifdef DUCT_FROXEL_MEDIUM
+#define MEDIUM_SAMPLE_FOG(uvw) textureLod(integratedFog, uvw, 0.0)
+#else
 #define MEDIUM_SAMPLE_TAU(uv) textureLod(sceneViewNormal, uv, 0.0).rgb
+#endif
 #include "camera_medium.inc"
 
 layout(set = 1, binding = 2) uniform sampler2D normalTexture;
@@ -209,11 +217,13 @@ void main() {
     if (MaterialAlphaRejected(alpha)) {
         discard;
     }
+#ifndef DUCT_FROXEL_MEDIUM
     if ((frame.environmentFlags.w & 1u) != 0u && material.alphaParams.y < 1.5 &&
         gl_FragCoord.z >= 65534.0 / 65535.0) {
         if (texelFetch(sceneViewNormal, ivec2(gl_FragCoord.xy), 0).a < 0.5)
             discard;
     }
+#endif
 
     vec3 normalSample = texture(normalTexture, TransformUv(1)).xyz * 2.0 - 1.0;
     if (material.metallicRoughnessPadding.w > 0.5) {
@@ -301,6 +311,7 @@ void main() {
     float aoOnly = materialAO;
     float indirectOcclusion = materialAO;
     vec3 ambient = indirectDiffuse + indirectSpecular;
+#ifndef DUCT_FROXEL_MEDIUM
     if ((frame.environmentFlags.w & 2u) != 0u && material.alphaParams.y < 1.5) {
         float gtao = texelFetch(gtaoTexture, ivec2(gl_FragCoord.xy), 0).r;
         aoOnly = min(materialAO, gtao);
@@ -308,6 +319,7 @@ void main() {
                                             nDotV, roughness);
         indirectOcclusion = 1.0;
     }
+#endif
     #ifdef DUCT_CSM
     direct *= SampleShadowCSM(vWorldPosition, geometricNormal, lightDir, gl_FragCoord.xy);
 #endif

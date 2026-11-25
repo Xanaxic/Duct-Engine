@@ -5891,10 +5891,301 @@ TEST_F(ForwardCameraMedium, OrthographicAtlasUsesPixelOriginsAndIgnoresTemporalJ
     EXPECT_LT(TaaResources("camera_medium_").size(), live.size());
 }
 
+TEST_F(ForwardCameraMedium, FroxelRadialExtinctionFallbackAndHistory) {
+    using namespace duct;
+    const auto prepared = PrepareMedium({.5F, .5F, .5F});
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    auto& environment = Environment();
+    environment.fogEnabled = true;
+    environment.fogVolumetric = true;
+    environment.fogDensity = .01F;
+    environment.fogColor = {};
+    environment.fogHeightFalloff = 0.F;
+    environment.fogSunInscattering = 0.F;
+    const auto frame = [&](bool perspective, float distance, bool expectVolume,
+                           bool expectHistory) {
+        return Read({LitView(LookAtWall(perspective, distance), kMediumExtent)}, false,
+                    "AtmosphereColor", 0, 0, false, [&](const frame_graph::Builder& graph) {
+                        const auto count = [&](std::string_view prefix) {
+                            return std::ranges::count_if(
+                                graph.GetDeclarations(),
+                                [&](const auto& pass) { return pass.name.starts_with(prefix); });
+                        };
+                        EXPECT_EQ(count("volumetric_fog_"), expectVolume ? 3 : 0);
+                        EXPECT_EQ(std::ranges::count_if(graph.GetResourceDeclarations(),
+                                                        [](const auto& r) {
+                                                            return r.name == "Froxel history read";
+                                                        }),
+                                  expectHistory ? 1 : 0);
+                    });
+    };
+    const auto on = frame(true, 64.F, true, false);
+    ASSERT_TRUE(on.IsOk()) << FormatError(on.GetError());
+    EXPECT_NEAR(on.Unwrap().pixels[kCenter].Color()[0], .5F * std::exp(-.64F), .001F);
+    const auto steady = frame(true, 64.F, true, true);
+    ASSERT_TRUE(steady.IsOk()) << FormatError(steady.GetError());
+    const auto warmedImages = TaaResources("froxel");
+    const auto warmedBindings = TaaResources("volumetric_fog_");
+    EXPECT_EQ(warmedImages.size(), 4U);
+    EXPECT_FALSE(warmedBindings.empty());
+    const auto across = frame(true, 64.25F, true, true);
+    ASSERT_TRUE(across.IsOk()) << FormatError(across.GetError());
+    EXPECT_EQ(TaaResources("froxel"), warmedImages);
+    EXPECT_EQ(TaaResources("volumetric_fog_"), warmedBindings);
+    EXPECT_NEAR(across.Unwrap().pixels[kCenter].Color()[0], .5F * std::exp(-.6425F), .001F);
+
+    const auto ortho = frame(false, 64.25F, false, false);
+    ASSERT_TRUE(ortho.IsOk()) << FormatError(ortho.GetError());
+    environment.fogVolumetric = false;
+    const auto analytic = frame(false, 64.25F, false, false);
+    ASSERT_TRUE(analytic.IsOk()) << FormatError(analytic.GetError());
+    EXPECT_EQ(ortho.Unwrap().pixels, analytic.Unwrap().pixels);
+
+    environment.fogVolumetric = true;
+    environment.fogDensity = 0.F;
+    const auto zero = frame(true, 64.F, true, false);
+    ASSERT_TRUE(zero.IsOk()) << FormatError(zero.GetError());
+    EXPECT_NEAR(zero.Unwrap().pixels[kCenter].Color()[0], .5F, .001F);
+}
+
+TEST_F(ForwardCameraMedium, FroxelPackedAerialMatchesUnpackedAtZeroFogDensity) {
+    using namespace duct;
+    const auto prepared = PrepareMedium({.5F, .5F, .5F});
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    auto& environment = Environment();
+    environment.skyMode = scene::SkyMode::Physical;
+    environment.environment = {};
+    environment.skyAerialPerspective = true;
+    environment.skyShowSunDisk = false;
+    environment.fogEnabled = true;
+    environment.fogDensity = 0.F;
+    const auto view = LitView(LookAtWall(true, 1000.F, 2000.F), kMediumExtent);
+    const auto analytic = Read({view}, false, "AtmosphereColor");
+    ASSERT_TRUE(analytic.IsOk()) << FormatError(analytic.GetError());
+    environment.fogVolumetric = true;
+    const auto packed = Read({view}, false, "AtmosphereColor");
+    ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
+    for (const auto i :
+         {kCenter, kCenter - 1, kCenter + 1, std::size_t{0}, std::size_t{65 * 65 - 1}}) {
+        const auto a = analytic.Unwrap().pixels[i].Color();
+        const auto b = packed.Unwrap().pixels[i].Color();
+        for (unsigned channel = 0; channel < 3; ++channel)
+            EXPECT_NEAR(a[channel], b[channel], .002F);
+    }
+}
+
+TEST_F(ForwardCameraMedium, FroxelGlassSamplesItsOwnRadialDepth) {
+    using namespace duct;
+    const auto prepared = PrepareMedium({.4F, .4F, .4F});
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    const AssetId glassId{0xca34, 1}, meshId{0xca34, 2};
+    ASSERT_TRUE(scene_->resources
+                    .RegisterLoaded("/froxel/half.mat",
+                                    MaterialResource({0, 0, 0, .5F}, 0.F, 1.F, 1.F, {.2F, .2F, .2F},
+                                                     {}, MaterialAlphaMode::Blend))
+                    .IsOk());
+    ASSERT_TRUE(scene_->assets
+                    .RegisterAsset(glassId, "/froxel/half.mat",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    RegisterMesh(scene_->resources, scene_->assets, meshId, "/froxel/layer.mesh",
+                 MakeQuadMesh(-10.F, 10.F, -10.F, 10.F));
+    auto& environment = Environment();
+    environment.fogEnabled = environment.fogVolumetric = true;
+    environment.fogColor = {1, 1, 1};
+    environment.fogHeightFalloff = 0.F;
+    environment.fogSunInscattering = 0.F;
+    const auto view = LitView(LookAtWall(true, 75.F), kMediumExtent);
+    const auto draw = [&] { return Read({view}, false, "AtmosphereColor"); };
+    const auto wall = draw();
+    ASSERT_TRUE(wall.IsOk()) << FormatError(wall.GetError());
+    const auto place = [&](float z) {
+        const auto entity = scene_->scene.CreateEntity().Unwrap();
+        EXPECT_TRUE(scene_->scene.SetTransform(entity, {.position = {0, 0, z}}).IsOk());
+        auto& mesh = scene_->world.AddComponent<scene::MeshRenderer>(entity).Unwrap().get();
+        mesh.meshRef.assetId = meshId;
+        mesh.materials = {{.assetId = glassId}};
+    };
+    place(60.F);
+    const auto one = draw();
+    ASSERT_TRUE(one.IsOk()) << FormatError(one.GetError());
+    place(30.F);
+    const auto two = draw();
+    ASSERT_TRUE(two.IsOk()) << FormatError(two.GetError());
+    const float front = .2F * std::exp(-.005F * 15.F);
+    const float rear = .2F * std::exp(-.005F * 45.F);
+    const float background = wall.Unwrap().pixels[kCenter].Color()[0];
+    EXPECT_NEAR(one.Unwrap().pixels[kCenter].Color()[0], .5F * front + .5F * background, .002F);
+    EXPECT_NEAR(two.Unwrap().pixels[kCenter].Color()[0],
+                .5F * front + .25F * rear + .25F * background, .002F);
+}
+
+TEST_F(ForwardCameraMedium, FroxelBakedPointSpotAndSingleSidedRectangle) {
+    using namespace duct;
+    const auto prepared = PrepareMedium();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    auto& env = Environment();
+    env.fogEnabled = env.fogVolumetric = true;
+    env.fogColor = {1, 1, 1};
+    env.fogDensity = .05F;
+    env.fogHeightFalloff = 0.F;
+    env.fogSunInscattering = 0.F;
+    env.fogVolumetricAnisotropy = 0.F;
+    const auto view = LitView(LookAtWall(true, 10.F), kMediumExtent);
+    const auto light = [&](float3 position) {
+        auto entity = scene_->scene.CreateEntity().Unwrap();
+        EXPECT_TRUE(scene_->scene.SetTransform(entity, {.position = position}).IsOk());
+        return entity;
+    };
+    const auto pointEntity = light({.8F, 0, 6});
+    auto& point = scene_->world
+                      .AddComponent<scene::PointLight>(
+                          pointEntity,
+                          scene::PointLight{
+                              .color = {1, 0, 0}, .intensity = 40.F, .range = 8.F, .baked = true})
+                      .Unwrap()
+                      .get();
+    const auto spotEntity = light({.2F, 0, 5});
+    auto& spot = scene_->world
+                     .AddComponent<scene::SpotLight>(
+                         spotEntity,
+                         scene::SpotLight{
+                             .color = {0, 1, 0}, .intensity = 40.F, .range = 8.F, .baked = true})
+                     .Unwrap()
+                     .get();
+    const auto rectangleEntity = light({0, 0, 0});
+    auto& rectangle = scene_->world
+                          .AddComponent<scene::RectangleLight>(
+                              rectangleEntity, scene::RectangleLight{.color = {0, 0, 1},
+                                                                     .luminance = 100.F,
+                                                                     .width = 2.F,
+                                                                     .height = 2.F,
+                                                                     .range = 5.F,
+                                                                     .baked = true})
+                          .Unwrap()
+                          .get();
+    const auto draw = [&] { return Read({view}, false, "AtmosphereColor"); };
+    const auto lit = draw();
+    ASSERT_TRUE(lit.IsOk()) << FormatError(lit.GetError());
+    const auto fwd = lit.Unwrap().pixels[kCenter].Color();
+    point.volumetricScattering = spot.volumetricScattering = 0.F;
+    ASSERT_TRUE(
+        scene_->scene
+            .SetTransform(rectangleEntity,
+                          {.rotation = math::TryFromToRotation({0, 0, 1}, {0, 0, -1}).Unwrap()})
+            .IsOk());
+    const auto unlit = draw();
+    ASSERT_TRUE(unlit.IsOk()) << FormatError(unlit.GetError());
+    const auto back = unlit.Unwrap().pixels[kCenter].Color();
+    for (unsigned c = 0; c < 3; ++c)
+        EXPECT_GT(fwd[c], back[c] + .01F);
+    rectangle.volumetricScattering = 0.F;
+    const auto disabled = draw();
+    ASSERT_TRUE(disabled.IsOk()) << FormatError(disabled.GetError());
+    EXPECT_NEAR(disabled.Unwrap().pixels[kCenter].Color()[2], back[2], .001F);
+}
+
 class ForwardCameraMediumTiming : public ForwardCameraMedium {
   protected:
     auto GpuBasedValidation() const noexcept -> bool override { return false; }
 };
+
+TEST_F(ForwardCameraMediumTiming, FroxelCostAt1080p) {
+    using namespace duct;
+    const auto enabled =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_FROXEL_GPU_TIMING");
+    ASSERT_TRUE(enabled.IsOk());
+    if (!enabled.Unwrap())
+        GTEST_SKIP() << "Set DUCT_FROXEL_GPU_TIMING to measure 20 samples per mode";
+    const auto prepared = PrepareMedium();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    HideSeedMesh();
+    auto& environment = Environment();
+    environment.fogEnabled = true;
+    Surface({0xca35, 1}, "/froxel/timing-wall.mesh", MakeQuadMesh(-24, 24, -15, 15),
+            {.position = {0, 0, -25}});
+    Surface({0xca35, 2}, "/froxel/timing-caster.mesh", MakeQuadMesh(-2, 2, -3, 3),
+            {.position = {1, 0, -10}});
+    scene_->world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& sun) {
+        sun.intensity = 2.F;
+        sun.castsShadow = true;
+        EXPECT_TRUE(
+            scene_->scene
+                .SetTransform(
+                    entity,
+                    {.rotation = math::TryFromToRotation({0, 0, -1}, {-.6F, -.4F, 1.F}).Unwrap()})
+                .IsOk());
+    });
+    for (const float x : {-3.F, 3.F}) {
+        const auto entity = scene_->scene.CreateEntity().Unwrap();
+        ASSERT_TRUE(scene_->scene.SetTransform(entity, {.position = {x, 2, -11}}).IsOk());
+        ASSERT_TRUE(
+            scene_->world
+                .AddComponent<scene::PointLight>(
+                    entity,
+                    scene::PointLight{.intensity = 50.F, .range = 12.F, .castsShadow = true})
+                .IsOk());
+    }
+    auto& ctx = setup_->context;
+    auto timer = app::GpuFrameTimer::Create(*ctx.device, 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    constexpr render::Extent2D extent{1920, 1080};
+    const auto camera = Camera(true, extent, {0, 0, 3}, {0, 0, -20});
+    const auto view = LitView(camera, extent);
+    constexpr std::array<std::string_view, 5> labels{
+        "volumetric_fog_inject", "volumetric_fog_temporal", "volumetric_fog_integrate",
+        "atmosphere_composite", "total"};
+    std::array<std::array<std::array<double, 20>, labels.size()>, 2> samples{};
+    for (std::size_t mode = 0; mode < samples.size(); ++mode) {
+        environment.fogVolumetric = mode == 1;
+        for (unsigned i = 0; i < 24; ++i) {
+            const auto frame =
+                RenderAndReadViewport(*ctx.platform, *ctx.device, ctx.primaryPresentationTarget,
+                                      *scene_->runtime, *scene_->lifecycle, camera, {}, {view},
+                                      nullptr, {}, nullptr, {}, {}, 0.F, timer.Unwrap().get());
+            ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+            if (i < 4)
+                continue;
+            const auto& timing = timer.Unwrap()->Latest();
+            ASSERT_EQ(timing.status, app::GpuTimingStatus::Ready);
+            ASSERT_FALSE(timing.truncated);
+            for (const auto& pass : timing.passes)
+                for (unsigned k = 0; k < labels.size() - 1; ++k)
+                    if (pass.name.starts_with(labels[k]))
+                        samples[mode][k][i - 4] = pass.gpuNs / 1.0e6;
+            EXPECT_EQ(samples[mode][0][i - 4] > 0.0, mode == 1);
+            samples[mode].back()[i - 4] = timing.frameGpuNs / 1.0e6;
+        }
+    }
+    const auto& lighting =
+        scene_->world.GetSingleton<scene_renderer::RenderLightingData>().Unwrap().get();
+    ASSERT_TRUE(lighting.localLights);
+    const scene_renderer::RenderViewData renderView{.hasActiveCamera = true,
+                                                    .viewMatrix = camera.viewMatrix,
+                                                    .projectionMatrix = camera.projectionMatrix,
+                                                    .viewProjectionMatrix =
+                                                        camera.viewProjectionMatrix,
+                                                    .cameraPosition = camera.cameraPosition};
+    using namespace render_pipeline_forward;
+    const auto shadows =
+        PlanLocalShadows(*lighting.localLights, std::array{LocalShadowView{renderView, extent}});
+    ASSERT_TRUE(shadows.IsOk()) << FormatError(shadows.GetError());
+    std::printf("[Froxel 1080p] lights=%zu shadowGrants=%zu samples=20 per mode\n",
+                lighting.localLights->size(), shadows.Unwrap().grants.size());
+    EXPECT_EQ(shadows.Unwrap().grants.size(), 2U);
+    for (std::size_t k = 0; k < labels.size(); ++k) {
+        std::array<double, 20> increments{};
+        for (std::size_t i = 0; i < increments.size(); ++i)
+            increments[i] = samples[1][k][i] - samples[0][k][i];
+        std::ranges::sort(increments);
+        const auto p50 = .5 * (increments[9] + increments[10]);
+        std::printf("[Froxel 1080p] %s delta P50=%.3f ms P95=%.3f ms\n", labels[k].data(), p50,
+                    increments[18]);
+        if (k == labels.size() - 1)
+            EXPECT_LE(p50, 1.75);
+    }
+}
 
 TEST_F(ForwardCameraMediumTiming, TimestampClassesAt1080p) {
     using namespace duct;
@@ -14113,6 +14404,7 @@ TEST_F(ForwardRayLightmaps, PhysicalSkyPublishesAndRebindsAllThreeLightingStages
     scene.world.ForEachEntityWith<scene::EnvironmentComponent>([](auto, auto& value) {
         value.skyMode = scene::SkyMode::Physical;
         value.environment = {};
+        value.fogEnabled = value.fogVolumetric = true;
     });
     ASSERT_TRUE(AddMesh(1, Quad(.2F), white).IsOk());
     const auto volume = scene.scene.CreateEntity().Unwrap();
@@ -14125,6 +14417,8 @@ TEST_F(ForwardRayLightmaps, PhysicalSkyPublishesAndRebindsAllThreeLightingStages
     ASSERT_TRUE(scene.scene.SetTransform(probe, {.position = {0, 0, .6F}}).IsOk());
     ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    camera.projectionMatrix = float4x4::TryPerspective(.8F, 1.F, .05F, 10.F).Unwrap();
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     auto& gpu = *setup.context.gpuRuntime;
     const auto count = [&](std::string_view name) {
@@ -14138,6 +14432,8 @@ TEST_F(ForwardRayLightmaps, PhysicalSkyPublishesAndRebindsAllThreeLightingStages
     const auto frameBindings = count("scene_frame_binding");
     const auto references = count("physical_sky_reference_draw");
     ASSERT_GT(frameBindings, 0);
+    ASSERT_EQ(count("froxel"), 4);
+    const auto viewportSuffix = "/" + Views().front().outputId.value;
     ASSERT_EQ(references, 1);
 
     bake->RebuildAll();
@@ -14180,13 +14476,20 @@ TEST_F(ForwardRayLightmaps, PhysicalSkyPublishesAndRebindsAllThreeLightingStages
             *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
             *scene.runtime, *scene.lifecycle, camera, {}, Views(), nullptr, {}, bake.get(), {},
             [&](frame_graph::Graph& graph) -> Result<void> {
+                unsigned froxelPasses = 0;
                 for (const auto& declaration : graph.GetBuilder().GetDeclarations()) {
+                    if (declaration.name.starts_with("volumetric_fog_")) {
+                        EXPECT_TRUE(declaration.name.ends_with(viewportSuffix));
+                        ++froxelPasses;
+                    }
                     EXPECT_FALSE(declaration.name.starts_with("physical_sky/viewport/"));
                     EXPECT_FALSE(declaration.name.starts_with("physical_sky/capture_height/"));
                 }
+                EXPECT_EQ(froxelPasses, 3U);
                 return Result<void>::Ok();
             });
         ASSERT_TRUE(draw.IsOk()) << FormatError(draw.GetError());
+        EXPECT_EQ(count("froxel"), 4);
         EXPECT_EQ(count("Viewport sky view"), 0);
         EXPECT_EQ(count("physical_sky_view_compute"), 0);
         EXPECT_EQ(count("physical_sky_view_draw"), 0);
@@ -14425,6 +14728,22 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
     EXPECT_EQ(bake->Capture(), nullptr);
     EXPECT_EQ(bake->StatusText(), "Up to date.");
     EXPECT_EQ(scene.scene.GetLightmaps(), atlas);
+
+    world.ForEachEntityWith<scene::EnvironmentComponent>([](auto, auto& environment) {
+        environment.fogEnabled = environment.fogVolumetric = true;
+        environment.fogVolumetricDistance = 100.F;
+        environment.fogVolumetricAnisotropy = -.25F;
+        environment.fogVolumetricExtinctionScale = 2.F;
+    });
+    light.volumetricScattering = 0.F;
+    bake->Bake();
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    EXPECT_FALSE(bake->HasWork());
+    EXPECT_EQ(bake->StatusText(), "Up to date.");
+    EXPECT_EQ(scene.scene.GetLightmaps(), atlas);
+    EXPECT_EQ(world.TryGetComponent<scene::IrradianceVolume>(volume)->irradiance.assetId,
+              irradiance);
+    EXPECT_EQ(world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.assetId, reflection);
 
     light.intensity = 3;
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());

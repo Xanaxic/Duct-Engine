@@ -4,6 +4,7 @@
 
 #include "engine/core/log/log.h"
 #include "engine/core/math/epsilon.h"
+#include "engine/core/math/packing.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/scene_id.h"
@@ -53,8 +54,12 @@ constexpr duct::log::Category kLogCategory{"RenderLightingSystem"};
 auto PackLocalLight(const RenderLocalLight& light, math::float3 position) noexcept
     -> std::array<std::uint32_t, 16> {
     const auto bits = [](float value) { return std::bit_cast<std::uint32_t>(value); };
-    const auto kind =
-        (static_cast<std::uint32_t>(light.kind) & 0x7fffffffU) | (light.baked ? 0x80000000U : 0U);
+    const auto scattering = scene::IsVolumetricScatteringValid(light.volumetricScattering)
+                                ? light.volumetricScattering
+                                : 0.0F;
+    const std::uint32_t half = math::FloatToHalfBits(scattering) ^ 0x3c00U;
+    const auto kind = (static_cast<std::uint32_t>(light.kind) & 3U) | (half << 2U) |
+                      (light.baked ? 0x80000000U : 0U);
     if (light.kind == LocalLightKind::Rectangle) {
         const auto& q = light.rotation;
         const auto radius = light.range + std::hypot(light.width * .5F, light.height * .5F);
@@ -132,6 +137,7 @@ void RenderLightingSystem::CollectLocalLights(RenderLightingData& data) {
                                 .kind = kind,
                                 .enabled = light.enabled,
                                 .baked = light.baked};
+        record.volumetricScattering = light.volumetricScattering;
         if constexpr (isRectangle) {
             record.intensity = light.luminance;
             record.width = light.width;
@@ -286,6 +292,9 @@ void RenderLightingSystem::OnUpdate() {
     }
 
     data.intensity = light.intensity;
+    data.volumetricScattering = scene::IsVolumetricScatteringValid(light.volumetricScattering)
+                                    ? light.volumetricScattering
+                                    : 0.0F;
     if (data.intensity < 0.0F) {
         data.intensity = 0.0F;
         clampedValues = true;

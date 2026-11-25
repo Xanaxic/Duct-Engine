@@ -393,7 +393,10 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             if (environment) {
                 const auto name = property.name;
                 const bool physical = environment->skyMode == scene::SkyMode::Physical;
+                const bool volumetricSettings =
+                    name.starts_with("fogVolumetric") && name != "fogVolumetric";
                 if ((name.starts_with("fog") && name != "fogEnabled" && !environment->fogEnabled) ||
+                    (volumetricSettings && !environment->fogVolumetric) ||
                     (name == "environment" && physical) ||
                     (name.starts_with("sky") && name != "skyMode" && !physical)) {
                     ++nextKey;
@@ -471,6 +474,19 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                     stored.step = 0.1F;
                 } else if (name == "fogSunInscattering") {
                     stored.maximum = 4.0F;
+                } else if (name == "fogVolumetricDistance") {
+                    stored.label = "View Distance";
+                    stored.minimum = 8.0F;
+                    stored.maximum = 256.0F;
+                    stored.unit = editor_widgets::NumberUnit::Metres;
+                    stored.step = 1.0F;
+                } else if (name == "fogVolumetricAnisotropy") {
+                    stored.label = "Anisotropy";
+                    stored.minimum = -0.9F;
+                    stored.maximum = 0.9F;
+                } else if (name == "fogVolumetricExtinctionScale") {
+                    stored.label = "Extinction Scale";
+                    stored.maximum = 8.0F;
                 }
             } else if (environment && property.name == "aoEnabled") {
                 stored.label = "Enabled";
@@ -544,6 +560,12 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                     if (name == "compensationEV")
                         stored.label = "Compensation";
                 }
+            }
+            if ((directionalLight || localLight) && property.name == "volumetricScattering") {
+                stored.minimum = 0.0F;
+                stored.maximum = scene::kVolumetricScatteringMax;
+                stored.step = 0.05F;
+                stored.precision = 2;
             }
             if (localLight && property.name == "baked")
                 stored.label = "Bake Direct Light";

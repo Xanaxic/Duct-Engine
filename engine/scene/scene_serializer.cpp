@@ -864,12 +864,12 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
         } else if (entry.has_value() &&
                    (*entry)->persistence == ComponentPersistence::Persistable &&
                    (record.schemaVersion == (*entry)->schemaVersion ||
-                    (localLight && (record.schemaVersion == 1 || record.schemaVersion == 2) &&
-                     (*entry)->schemaVersion == 3) ||
-                    (directionalLight && record.schemaVersion == 3 &&
+                    (localLight && record.schemaVersion >= 1 && record.schemaVersion <= 3 &&
                      (*entry)->schemaVersion == 4) ||
-                    (environment && record.schemaVersion >= 1 && record.schemaVersion <= 6 &&
-                     (*entry)->schemaVersion == 7) ||
+                    (directionalLight && record.schemaVersion >= 3 && record.schemaVersion <= 4 &&
+                     (*entry)->schemaVersion == 5) ||
+                    (environment && record.schemaVersion >= 1 && record.schemaVersion <= 7 &&
+                     (*entry)->schemaVersion == 8) ||
                     (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&
                      (*entry)->schemaVersion == 3))) {
             auto readRes = (*entry)->readPayload(world, entity, *registry_, record.payload);

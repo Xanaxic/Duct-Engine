@@ -305,6 +305,9 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
     }
     PreparedEnvironment result;
     result.bindGroup = global->bindGroup;
+    result.hasGlobalIrradiance = !global->inert;
+    result.globalIrradiance = {global->irradianceCubemap.texture,
+                               global->irradianceCubemap.sampler};
     result.useImageBasedLighting = !global->inert || probes.count > 0;
     result.drawSkybox = environment.drawSkybox;
     if (probes.count == 0)

@@ -295,6 +295,9 @@ auto GeometryPass::Create(
     }
     const auto shadowVariants =
         SelectForwardShaderVariants(localReflections, clustered, lightmapped, true);
+    pass->mediumBaseVariants_ = {
+        SelectForwardShaderVariants(localReflections, clustered, lightmapped, false).fragment,
+        shadowVariants.fragment};
     DUCT_TRY_ASSIGN(pass->shadowedVertexPackage_,
                     find("scene_renderer.forward", shadowVariants.vertex, shader::Stage::Vertex));
     DUCT_TRY_ASSIGN(
@@ -381,7 +384,8 @@ auto GeometryPass::Create(
 auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
                                        const math::float4x4& model, bool shadowed,
                                        bool indirectDebug, bool captureIrradiance,
-                                       bool depthPrepassed) -> Result<rhi::PipelineHandle> {
+                                       bool depthPrepassed, bool volumetric)
+    -> Result<rhi::PipelineHandle> {
     const bool reflected = IsReflectedTransform(model);
     const bool transparent = queue == scene_renderer::RenderQueue::Transparent;
     const bool useIndirectDebugShader = indirectDebug && !clustered_;
@@ -389,10 +393,11 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     const std::size_t index = (usePrepassDepth ? 32U : 0U) | (captureIrradiance ? 16U : 0U) |
                               (useIndirectDebugShader ? 8U : 0U) | (transparent ? 4U : 0U) |
                               (doubleSided ? 2U : 0U) | (reflected ? 1U : 0U);
-    auto& pipelines = shadowed ? shadowedPipelines_ : pipelines_;
-    if (pipelines[index].IsValid()) {
-        return Result<rhi::PipelineHandle>::Ok(pipelines[index]);
-    }
+    const bool froxel = volumetric && transparent && !indirectDebug && !captureIrradiance;
+    auto& pipeline = froxel ? froxelPipelines_[shadowed][index & 3U]
+                            : (shadowed ? shadowedPipelines_ : pipelines_)[index];
+    if (pipeline.IsValid())
+        return Result<rhi::PipelineHandle>::Ok(pipeline);
     const rhi::VertexBufferLayoutDesc vertices{.binding = 0,
                                                .stride = sizeof(resource::StaticMeshVertex),
                                                .attributes = kStaticVertexAttributes};
@@ -404,7 +409,19 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     }
     desc.vertexShader = shadowed ? shadowedVertexShader_ : vertexShader_;
     desc.fragmentShader = shadowed ? shadowedFragmentShader_ : fragmentShader_;
-    if (useIndirectDebugShader) {
+    if (froxel) {
+        auto& shader = froxelShaders_[shadowed];
+        if (!shader.IsValid()) {
+            const auto variant = std::string(mediumBaseVariants_[shadowed]) + "_froxel";
+            DUCT_TRY_ASSIGN(auto package, shaderLibrary_->FindVariantStage(
+                                              {.shader = {"scene_renderer.forward"},
+                                               .variant = variant,
+                                               .entryPoint = {"main"}},
+                                              shader::Stage::Fragment, device_->GetBackend()));
+            DUCT_TRY_ASSIGN(shader, LoadShaderModule(*device_, package, "scene_froxel_frag"));
+        }
+        desc.fragmentShader = shader;
+    } else if (useIndirectDebugShader) {
         const std::size_t shaderIndex = shadowed ? 1U : 0U;
         auto& shader = indirectFragmentShaders_[shaderIndex];
         if (!shader.IsValid()) {
@@ -427,8 +444,8 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     desc.cullMode = (doubleSided || captureIrradiance) ? rhi::CullMode::None : rhi::CullMode::Back;
     desc.frontFace = reflected ? rhi::FrontFace::Clockwise : rhi::FrontFace::CounterClockwise;
     desc.debugName = "forward_material_pipeline";
-    DUCT_TRY_ASSIGN(pipelines[index], device_->CreateGraphicsPipeline(desc));
-    return Result<rhi::PipelineHandle>::Ok(pipelines[index]);
+    DUCT_TRY_ASSIGN(pipeline, device_->CreateGraphicsPipeline(desc));
+    return Result<rhi::PipelineHandle>::Ok(pipeline);
 }
 
 auto GeometryPass::GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
@@ -765,6 +782,11 @@ void GeometryPass::Destroy() noexcept {
         device_->DestroyGraphicsPipeline(pipeline);
         pipeline.Reset();
     }
+    for (const auto& variants : froxelPipelines_)
+        for (auto pipeline : variants)
+            device_->DestroyGraphicsPipeline(pipeline);
+    for (auto shader : froxelShaders_)
+        device_->DestroyShaderModule(shader);
     for (auto& pipeline : shadowedPipelines_)
         device_->DestroyGraphicsPipeline(pipeline);
     for (auto& pipeline : shadowDepthPipelines_)
@@ -803,8 +825,8 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            std::span<const scene_renderer::RenderItem> shadowCasters, bool shadowed,
                            render::IndirectLightingView indirectView,
                            const scene_renderer::ViewReflectionProbes* reflectionProbes,
-                           bool captureIrradiance, bool depthPrepassed, bool useMipBias)
-    -> Result<void> {
+                           bool captureIrradiance, bool depthPrepassed, bool useMipBias,
+                           bool volumetric) -> Result<void> {
     draws.opaque.clear();
     draws.alphaTest.clear();
     draws.transparent.clear();
@@ -884,7 +906,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                    : GetOrCreatePipeline(item.queue, material->doubleSided, item.worldFromLocal,
                                          shadowed,
                                          indirectView != render::IndirectLightingView::Normal,
-                                         captureIrradiance, depthNormal);
+                                         captureIrradiance, depthNormal, volumetric);
         DUCT_TRY_ASSIGN(auto pipeline, std::move(pipelineResult));
         rhi::PipelineHandle depthNormalPipeline;
         if (depthNormal) {

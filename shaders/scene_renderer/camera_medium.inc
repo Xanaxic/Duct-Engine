@@ -1,4 +1,7 @@
 #include "../../engine/rendering/pipelines/forward/analytic_height_fog.inl"
+#ifdef DUCT_FROXEL_MEDIUM
+#include "froxel_depth.inc"
+#endif
 
 MEDIUM_F3 MediumUnproject(MEDIUM_F2 screen, float depth) {
     const MEDIUM_F4 world = MEDIUM_UNPROJECT(MEDIUM_F4(2.0 * screen - 1.0, depth, 1.0));
@@ -37,19 +40,52 @@ MEDIUM_F3 ApplyCameraMedium(MEDIUM_F3 color, MEDIUM_F2 pixel, MediumRay ray, flo
         const float t = z - float(lo);
         const MEDIUM_F2 q = pixel - MEDIUM_FIELD(jitterUvAndProjection).xy;
         const MEDIUM_F2 a = AerialTileUv(lo, q), b = AerialTileUv(hi, q);
+#ifdef DUCT_FROXEL_MEDIUM
+        const MEDIUM_F2 aPacked = a * MEDIUM_F2(1.0, 0.5);
+        const MEDIUM_F2 bPacked = b * MEDIUM_F2(1.0, 0.5);
+        const MEDIUM_F2 lower = MEDIUM_F2(0.0, 0.5);
+        const MEDIUM_F3 air = MEDIUM_LERP(MEDIUM_SAMPLE_L(aPacked), MEDIUM_SAMPLE_L(bPacked), t);
+        const MEDIUM_F3 tau = MEDIUM_LERP(MEDIUM_SAMPLE_L(aPacked + lower),
+                                          MEDIUM_SAMPLE_L(bPacked + lower), t);
+#else
         const MEDIUM_F3 air = MEDIUM_LERP(MEDIUM_SAMPLE_L(a), MEDIUM_SAMPLE_L(b), t);
         const MEDIUM_F3 tau = MEDIUM_LERP(MEDIUM_SAMPLE_TAU(a), MEDIUM_SAMPLE_TAU(b), t);
+#endif
         color = air + exp(-tau) * color;
     }
     if (MEDIUM_FIELD(mediumFlags).x != 0u) {
         const MEDIUM_F4 fog = MEDIUM_FIELD(fogDensityHeightFalloffStart);
         const MEDIUM_F4 tint = MEDIUM_FIELD(fogColorMaxOpacity);
+#ifdef DUCT_FROXEL_MEDIUM
+        const MEDIUM_F4 mapping = MEDIUM_FIELD(jitterUvAndProjection);
+        const float k = clamp(FroxelCoordinate(min(distance, mapping.w), mapping.z, mapping.w),
+                              0.0, 64.0);
+        const MEDIUM_F2 q = pixel - mapping.xy;
+        MEDIUM_F4 nearFog = MEDIUM_SAMPLE_FOG(MEDIUM_F3(q, (max(k, 1.0) - 0.5) / 64.0));
+        nearFog = MEDIUM_LERP(MEDIUM_F4(0.0, 0.0, 0.0, 1.0), nearFog, min(k, 1.0));
+        MEDIUM_F3 radiance = nearFog.rgb;
+        float transmittance = nearFog.a;
+        if (distance > mapping.w) {
+            float tau = HeightFogOpticalDepth(fog.x * MEDIUM_FIELD(apDistanceMap).w, fog.y,
+                              fog.z, max(fog.w, mapping.w), ray.origin.y, ray.direction.y, distance);
+            float farOpacity = HeightFogOpacity(tau, 1.0);
+            float forward = max(dot(ray.direction, MEDIUM_FIELD(lightDirectionIntensity).xyz), 0.0);
+            MEDIUM_F3 scatter = tint.xyz + MEDIUM_FIELD(fogSunRgbStrength).xyz * pow(forward, 8.0);
+            radiance += transmittance * farOpacity * scatter;
+            transmittance *= 1.0 - farOpacity;
+        }
+        float opacity = max(1.0 - transmittance, 0.0);
+        float capped = min(opacity, tint.w);
+        // Half can quantize T to 1 while the integrated source is still representable.
+        color = opacity > 0.0 ? (capped / opacity) * radiance + (1.0 - capped) * color : color;
+#else
         const float tau = HeightFogOpticalDepth(fog.x, fog.y, fog.z, fog.w, ray.origin.y,
                                                  ray.direction.y, distance);
         const float opacity = HeightFogOpacity(tau, tint.w);
         const float forward = max(dot(ray.direction, MEDIUM_FIELD(lightDirectionIntensity).xyz), 0.0);
         const MEDIUM_F3 scatter = tint.xyz + MEDIUM_FIELD(fogSunRgbStrength).xyz * pow(forward, 8.0);
         color = opacity * scatter + (1.0 - opacity) * color;
+#endif
     }
     return color;
 }

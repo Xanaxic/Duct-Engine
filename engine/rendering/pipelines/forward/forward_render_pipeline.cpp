@@ -446,6 +446,18 @@ void PipelineInstance::DestroyOwners() noexcept {
         if (retired.IsErr())
             Fatal("ForwardRenderPipeline", retired.GetError());
     }
+    if (fogPass_.IsPrepared() && !device_.rhiDevice->IsDeviceLost()) {
+        auto retired = device_.rhiDevice
+                           ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                           "volumetric_fog_shutdown")
+                           .AndThen([&](auto token) -> Result<void> {
+                               for (auto& [id, view] : views_)
+                                   DUCT_TRY(fogPass_.RetireView(view->volumetricFog, token));
+                               return fogPass_.Destroy(token);
+                           });
+        if (retired.IsErr())
+            Fatal("ForwardRenderPipeline", retired.GetError());
+    }
     if (physicalSky_.IsPrepared() && !device_.rhiDevice->IsDeviceLost()) {
         auto result = device_.rhiDevice
                           ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
@@ -849,6 +861,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 return Result<void>::Err(ErrorCode::InvalidData, scene::FogIssueMessage(issue),
                                          ErrorSubsystem::Rendering);
         }
+        view.fogGrid = fog && medium.fogVolumetric
+                           ? BuildFroxelGrid(frame.view.extent, frame.view.camera.projectionMatrix,
+                                             medium.fogVolumetricDistance)
+                           : std::nullopt;
         if (fog || aerial)
             view.settings.enableDepthNormalPrepass = true;
         const auto aoIssue = frame.scene.environment.scene.ambientOcclusionIssue;
@@ -1126,7 +1142,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             prepareCasters ? frame.visibility.items.GetShadowCasterItems()
                            : std::span<const scene_renderer::RenderItem>{},
             view.shadowsEnabled, settings.indirectLightingView, &probes, settings.captureIrradiance,
-            view.settings.enableDepthNormalPrepass, view.taa);
+            view.settings.enableDepthNormalPrepass, view.taa, view.fogGrid.has_value());
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
             return duct::PropagateError(std::move(geometry).TakeError(),
@@ -1189,7 +1205,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                        -viewMatrix.m[2][2], -viewMatrix.m[3][2]};
         }
         if (fog || aerial) {
-            DUCT_TRY(cameraMedium_.Ensure(*device_.gpuRuntime, *localShaderLibrary_, aerial));
+            DUCT_TRY(cameraMedium_.Ensure(*device_.gpuRuntime, *localShaderLibrary_, aerial,
+                                          view.fogGrid.has_value()));
             uniforms.mediumFlags = {fog, aerial, view.camera.projectionMatrix.m[2][3] == 0.0F, 0U};
             if (fog) {
                 uniforms.fogDensityHeightFalloffStart = {medium.fogDensity, medium.fogHeight,
@@ -1214,6 +1231,48 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                 residency_->GetIrradianceFallbackTexture(false, &upload));
                 view.medium.zero = zero.get().texture;
             }
+        }
+        if (view.fogGrid) {
+            DUCT_TRY(fogPass_.Ensure(*device_.gpuRuntime, *localShaderLibrary_));
+            const auto& grid = *view.fogGrid;
+            const auto eye = view.camera.cameraPosition;
+            const auto lightDirection = lighting.directionTowardLight;
+            const auto lightRgb =
+                lighting.hasDirectionalLight ? lighting.color * lighting.intensity : math::float3{};
+            const auto ambient = view.environment.globalIrradiance;
+            auto& u = view.volumetricFog.uniforms;
+            u.inverseViewProjection = uniforms.inverseViewProjection;
+            u.eyeNear = {eye.x, eye.y, eye.z, grid.nearDistance};
+            u.distanceAnisotropyExtinction = {grid.distance, grid.distance,
+                                              medium.fogVolumetricAnisotropy,
+                                              medium.fogVolumetricExtinctionScale};
+            u.sunDirectionScattering = {lightDirection.x, lightDirection.y, lightDirection.z,
+                                        lighting.hasDirectionalLight ? lighting.volumetricScattering
+                                                                     : 0.0F};
+            u.sunIrradianceInscattering = {lightRgb.x, lightRgb.y, lightRgb.z,
+                                           medium.fogSunInscattering / math::kPi};
+            u.ambientScale = {view.environment.hasGlobalIrradiance ? 1.0F / (6.0F * math::kPi)
+                                                                   : 0.0F,
+                              medium.fogStartDistance, 0.0F, 0.0F};
+            // Hash the packed world-space emitter values, not cluster indices or camera bounds.
+            std::uint64_t lights = 14695981039346656037ULL;
+            for (const auto& record : view.lightInput.prefix)
+                for (const auto word : record)
+                    lights = (lights ^ word) * 1099511628211ULL;
+            view.fogSample = {.viewProjection = view.camera.viewProjectionMatrix,
+                              .projection = view.camera.projectionMatrix,
+                              .eyeNear = u.eyeNear,
+                              .sunDirectionScattering = u.sunDirectionScattering,
+                              .sunIrradianceInscattering = u.sunIrradianceInscattering,
+                              .medium = uniforms.fogDensityHeightFalloffStart,
+                              .tint = uniforms.fogColorMaxOpacity,
+                              .irradiance = ambient.texture,
+                              .anisotropy = medium.fogVolumetricAnisotropy,
+                              .extinction = medium.fogVolumetricExtinctionScale,
+                              .world = frame.view.worldId,
+                              .localLights = lights};
+            uniforms.mediumFlags[3] = 1U;
+            uniforms.apDistanceMap.w = medium.fogVolumetricExtinctionScale;
         }
         view.frameUniforms = uniforms;
         frameDiagnostics_.extraction = frame.scene.extraction;
@@ -1421,11 +1480,13 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         view.frameUniforms.viewportOriginInvExtent = {0.0F, 0.0F,
                                                       1.0F / static_cast<float>(renderWidth),
                                                       1.0F / static_cast<float>(renderHeight)};
-        view.frameUniforms.jitterUvAndProjection = {jitterUv.x, jitterUv.y, 0.0F, 0.0F};
+        view.frameUniforms.jitterUvAndProjection = {
+            jitterUv.x, jitterUv.y, view.fogGrid ? view.fogGrid->nearDistance : 0.0F,
+            view.fogGrid ? view.fogGrid->distance : 0.0F};
         if (view.aerialParameters)
             DUCT_TRY(cameraMedium_.AppendAerial(builder, view.medium, frameResource,
                                                 view.settings.outputId, *view.aerialParameters,
-                                                skyReads));
+                                                skyReads, view.fogGrid.has_value()));
     }
     const bool hasTransparentPass = std::holds_alternative<ViewLitShading>(view.settings.shading) &&
                                     !view.draws.transparent.empty();
@@ -1494,6 +1555,55 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY_ASSIGN(view.shadowMetadataBuffer, materialBindings_->AppendShadowMetadata(
                                                        builder, view.settings.outputId,
                                                        frameResource, *view.localShadowMetadata));
+    }
+    if (view.fogGrid) {
+        namespace fg = frame_graph;
+        constexpr auto readers = rhi::ShaderStageMask::Compute | rhi::ShaderStageMask::Fragment;
+        auto& inputs = view.volumetricFog.inputs;
+        inputs.cascades.fill(shadowFallbacks_.depth);
+        if (view.csmEnabled)
+            inputs.cascades = view.shadowMaps;
+        inputs.atlas =
+            view.localShadowsEnabled ? view.localShadowWorld->atlas : shadowFallbacks_.depth;
+        inputs.shadowMetadata =
+            view.localShadowsEnabled ? view.shadowMetadataBuffer : shadowFallbacks_.metadata;
+        inputs.lightTable =
+            lightTable != fg::kInvalidResourceHandle ? lightTable : shadowFallbacks_.metadata;
+        inputs.ambient = view.environment.globalIrradiance;
+        if (view.skyThisFrame.physical) {
+            inputs.irradiance = skyReads.cubes[1];
+        } else {
+            DUCT_TRY_ASSIGN(const auto cube,
+                            device_.rhiDevice->GetTextureInfo(inputs.ambient.texture));
+            inputs.irradiance = builder.ImportTexture(
+                "Fog environment irradiance", inputs.ambient.texture,
+                {.width = cube.width,
+                 .height = cube.height,
+                 .mipLevels = cube.mipLevels,
+                 .arrayLayers = cube.arrayLayers,
+                 .dimension = cube.dimension,
+                 .usage = cube.usage,
+                 .format = cube.format,
+                 .initialState = rhi::ResourceState::ShaderRead,
+                 .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                 .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                 .outputKind = fg::FrameOutputKind::Offscreen,
+                 .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+                 .initialShaderReadStages = readers,
+                 .finalShaderReadStages = readers});
+        }
+        view.fogSample.serial = frameResource.frameSerial;
+        auto token = view.lastSubmission.value_or(
+            rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()});
+        if (view.volumetricFog.allocated && *view.volumetricFog.allocated != *view.fogGrid &&
+            !token.IsValid()) {
+            DUCT_TRY_ASSIGN(token, device_.rhiDevice->IssueCompletedRetirementToken(
+                                       rhi::GpuQueueClass::Graphics, "froxel_resize"));
+        }
+        DUCT_TRY_ASSIGN(view.medium.frame.froxel,
+                        fogPass_.Append(builder, view.volumetricFog, *view.fogGrid, view.fogSample,
+                                        historyContext.cameraCut, view.settings.outputId,
+                                        frameResource, token));
     }
     const auto readShadows = [&]() -> Result<void> {
         if (!view.shadowsEnabled)
@@ -2190,7 +2300,8 @@ auto PipelineInstance::BuildGraph(const render::GraphBuildContext& context) -> R
             DUCT_TRY(AppendLocalShadowAtlas(context.frameGraph, id, world));
     shadowFallbacks_ = {};
     if (std::ranges::any_of(activeViews_, [](const auto* view) {
-            return view->shadowsEnabled && (!view->csmEnabled || !view->localShadowsEnabled);
+            return view->fogGrid.has_value() ||
+                   (view->shadowsEnabled && (!view->csmEnabled || !view->localShadowsEnabled));
         })) {
         DUCT_TRY_ASSIGN(shadowFallbacks_,
                         materialBindings_->AppendShadowFallbacks(context.frameGraph.GetBuilder()));
@@ -2270,6 +2381,7 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
         view->targets.EndFrame(context.submitted);
         physicalSky_.EndView(view->physicalSky, context.submitted);
         view->medium.EndFrame(context.submitted);
+        view->volumetricFog.EndFrame(context.submitted);
         if (context.submitted)
             view->submittedSky = view->skyThisFrame;
         DUCT_TRY(TemporalPass::Finish(*device_.gpuRuntime, view->temporal,
@@ -2487,6 +2599,7 @@ auto PipelineInstance::RetireUnusedViews(bool submitted) -> Result<void> {
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(environment_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(cameraMedium_.RetireView(view.medium, *token));
+            DUCT_TRY(fogPass_.RetireView(view.volumetricFog, *token));
             DUCT_TRY(physicalSky_.RetireView(view.physicalSky, *token));
             DUCT_TRY(reflectionProbePreviews_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(postChain_.RetireView(view.settings.outputId, *token));
@@ -2725,8 +2838,10 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
         view->transparentFrameBindGroup.Reset();
         const bool cameraMedium = view->medium.frame.Active();
         rhi::BufferBinding mediumUniforms;
-        const auto aerial = cameraMedium ? cameraMedium_.AerialBindings(view->medium)
-                                         : std::array<rhi::CombinedImageSamplerBinding, 2>{};
+        auto aerial = cameraMedium ? cameraMedium_.AerialBindings(view->medium)
+                                   : std::array<rhi::CombinedImageSamplerBinding, 2>{};
+        if (view->medium.frame.Volumetric())
+            aerial[1] = fogPass_.Sampled(view->volumetricFog);
         const bool needsAuxiliaryFrame = view->environment.drawSkybox ||
                                          !view->reflectionProbePreviews.empty() ||
                                          view->irradianceProbePreviewCount != 0;
@@ -2747,7 +2862,10 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 aerial));
         if (cameraMedium)
             DUCT_TRY(cameraMedium_.BindComposite(physicalization, view->medium, frameResource,
-                                                 mediumUniforms));
+                                                 mediumUniforms, aerial));
+        if (view->medium.frame.Volumetric())
+            DUCT_TRY(fogPass_.Bind(physicalization, view->volumetricFog, frameResource,
+                                   mediumUniforms, view->shadowUniforms));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

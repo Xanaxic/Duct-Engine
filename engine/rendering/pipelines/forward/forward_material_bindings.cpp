@@ -787,8 +787,28 @@ auto MaterialBindings::BindFrame(
         const auto layout = lightmapped ? lightmappedFrameLayout_
                             : clustered ? clusteredFrameLayout_
                                         : frameBindGroupLayout_;
-        DUCT_TRY(update(binding.transparentGroups[index], layout, kBaseWriteCount + index,
-                        "camera_medium_transparent_frame"));
+        auto& previous = binding.froxelBindings[index];
+        if (uniforms.mediumFlags[3] != 0U) {
+            const SceneFrameBinding::FroxelBindings next{
+                {irradiance, geometry, probeData, aerial[0], aerial[1], writes[8].image},
+                localLights};
+            const auto sameImage = [](const auto& a, const auto& b) {
+                return a.texture == b.texture && a.sampler == b.sampler;
+            };
+            if (!previous || previous->lightTable.buffer != localLights.buffer ||
+                previous->lightTable.offset != localLights.offset ||
+                previous->lightTable.range != localLights.range ||
+                previous->lightTable.stride != localLights.stride ||
+                !std::ranges::equal(previous->images, next.images, sameImage)) {
+                DUCT_TRY(update(binding.transparentGroups[index], layout, kBaseWriteCount + index,
+                                "camera_medium_transparent_frame"));
+                previous = next;
+            }
+        } else {
+            DUCT_TRY(update(binding.transparentGroups[index], layout, kBaseWriteCount + index,
+                            "camera_medium_transparent_frame"));
+            previous.reset();
+        }
         *transparentGroup = binding.transparentGroups[index];
     }
     DUCT_TRY_ASSIGN(

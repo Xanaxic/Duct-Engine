@@ -80,16 +80,18 @@ auto BuildAerialParameters(const scene_renderer::RenderViewData& camera,
 }
 
 auto MediumFrame::ReadAerial(fg::Builder& graph, fg::FrameAccessStage stage) const -> Result<void> {
-    for (const auto atlas : aerial)
-        if (atlas != fg::kInvalidResourceHandle)
-            DUCT_TRY(graph.Read(atlas, ResourceState::ShaderRead, stage, kGraphics));
+    for (const auto texture : {aerial[0], aerial[1], froxel})
+        if (texture != fg::kInvalidResourceHandle)
+            DUCT_TRY(graph.Read(texture, ResourceState::ShaderRead, stage, kGraphics));
     return Result<void>::Ok();
 }
 
 void MediumView::EndFrame(bool submittedFrame) noexcept {
-    if (submittedFrame && recorded)
-        submitted = recorded;
-    recorded.reset();
+    for (unsigned i = 0; i < 2; ++i) {
+        if (submittedFrame && recorded[i])
+            submitted[i] = recorded[i];
+        recorded[i].reset();
+    }
 }
 
 auto CameraMediumPass::EnsureProgram(Program& p, const shader::Library& shaders, const char* name,
@@ -123,11 +125,16 @@ auto CameraMediumPass::EnsureProgram(Program& p, const shader::Library& shaders,
 }
 
 auto CameraMediumPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& library,
-                              bool aerial) -> Result<void> {
+                              bool aerial, bool volumetric) -> Result<void> {
     gpu_ = &gpu;
-    DUCT_TRY(EnsureProgram(composite_, library, "scene_renderer.atmosphere_composite", 0));
+    DUCT_TRY(EnsureProgram(composite_[volumetric], library,
+                           volumetric ? "scene_renderer.atmosphere_composite_froxel"
+                                      : "scene_renderer.atmosphere_composite",
+                           0));
     if (aerial)
-        DUCT_TRY(EnsureProgram(aerial_, library, "scene_renderer.atmosphere_aerial",
+        DUCT_TRY(EnsureProgram(aerial_[volumetric], library,
+                               volumetric ? "scene_renderer.atmosphere_aerial_packed"
+                                          : "scene_renderer.atmosphere_aerial",
                                sizeof(AerialParameters)));
     const SamplerDesc clamp{.addressU = AddressMode::ClampToEdge,
                             .addressV = AddressMode::ClampToEdge,
@@ -156,9 +163,9 @@ auto CameraMediumPass::Group(BindGroupHandle& group, const Program& p, const cha
 
 auto CameraMediumPass::AppendAerial(fg::Builder& graph, MediumView& view,
                                     FrameResourceContext frame, const render::OutputId& output,
-                                    const AerialParameters& parameters, const PhysicalSkyReads& sky)
-    -> Result<void> {
-    const bool initialized = view.submitted.has_value();
+                                    const AerialParameters& parameters, const PhysicalSkyReads& sky,
+                                    bool packed) -> Result<void> {
+    const bool initialized = view.submitted[packed].has_value();
     const auto backend = gpu_->GetDevice().GetBackend();
     const auto state = initialized                 ? ResourceState::ShaderRead
                        : backend == Backend::D3D12 ? ResourceState::Common
@@ -166,18 +173,20 @@ auto CameraMediumPass::AppendAerial(fg::Builder& graph, MediumView& view,
     constexpr const char* kNames[]{"Aerial Radiance", "Aerial Optical Depth"};
     constexpr const char* kDebugNames[]{"camera_medium_aerial_radiance",
                                         "camera_medium_aerial_optical_depth"};
-    for (unsigned i = 0; i < 2; ++i) {
-        if (!view.aerial[i].IsValid()) {
-            DUCT_TRY_ASSIGN(view.aerial[i], gpu_->CreateTexture({.width = kWidth,
-                                                                 .height = kHeight,
-                                                                 .format = kHdr,
-                                                                 .usage = kAerialUsage,
-                                                                 .debugName = kDebugNames[i]}));
+    const auto height = packed ? 2 * kHeight : kHeight;
+    for (unsigned i = 0; i < (packed ? 1U : 2U); ++i) {
+        auto& texture = packed ? view.packedAerial : view.aerial[i];
+        if (!texture.IsValid()) {
+            DUCT_TRY_ASSIGN(texture, gpu_->CreateTexture({.width = kWidth,
+                                                          .height = height,
+                                                          .format = kHdr,
+                                                          .usage = kAerialUsage,
+                                                          .debugName = kDebugNames[i]}));
         }
         view.frame.aerial[i] = graph.ImportTexture(
-            kNames[i], view.aerial[i],
+            packed ? "Packed aerial perspective" : kNames[i], texture,
             {.width = kWidth,
-             .height = kHeight,
+             .height = height,
              .usage = kAerialUsage,
              .format = kHdr,
              .initialState = state,
@@ -189,32 +198,40 @@ auto CameraMediumPass::AppendAerial(fg::Builder& graph, MediumView& view,
              .initialShaderReadStages = kAerialReaders,
              .finalShaderReadStages = kAerialReaders});
     }
-    if (view.submitted == parameters)
+    if (view.submitted[packed] == parameters)
         return Result<void>::Ok();
     if (view.slots.size() < frame.framesInFlight)
         view.slots.resize(frame.framesInFlight);
-    auto& group = view.slots[frame.frameSlot].compute;
-    DUCT_TRY(Group(group, aerial_, "camera_medium_aerial"));
-    const std::array writes{Sample(group, 0, sky.opticsTextures[0], linear_),
-                            Sample(group, 1, sky.opticsTextures[1], linear_),
-                            Store(group, 2, view.aerial[0]), Store(group, 3, view.aerial[1])};
-    DUCT_TRY(gpu_->UpdateBindGroup(writes));
-    DUCT_TRY(graph.BeginPass(
-        "atmosphere_aerial/" + output.value, fg::PassType::Compute,
-        [this, group, parameters](fg::ExecuteContext& context) -> Result<void> {
-            auto& commands = context.commandList;
-            DUCT_TRY(commands.SetComputePipeline(aerial_.pipeline));
-            DUCT_TRY(commands.SetComputeBindGroup(0, aerial_.layout, group));
-            DUCT_TRY(commands.PushConstants(aerial_.layout, ShaderStageMask::Compute, 0,
-                                            std::as_bytes(std::span{&parameters, 1})));
-            return commands.Dispatch(4, 4, 1);
-        },
-        {.displayName = "Aerial perspective atlas"}));
+    auto& slot = view.slots[frame.frameSlot];
+    auto& group = slot.compute[packed];
+    DUCT_TRY(Group(group, aerial_[packed], "camera_medium_aerial"));
+    if (!packed || slot.packedOptics != sky.opticsTextures) {
+        const std::array writes{Sample(group, 0, sky.opticsTextures[0], linear_),
+                                Sample(group, 1, sky.opticsTextures[1], linear_),
+                                Store(group, 2, packed ? view.packedAerial : view.aerial[0]),
+                                Store(group, 3, view.aerial[1])};
+        DUCT_TRY(gpu_->UpdateBindGroup(std::span{writes.data(), packed ? 3U : 4U}));
+        if (packed)
+            slot.packedOptics = sky.opticsTextures;
+    }
+    DUCT_TRY(graph.BeginPass("atmosphere_aerial/" + output.value, fg::PassType::Compute,
+                             [program = aerial_[packed], group,
+                              parameters](fg::ExecuteContext& context) -> Result<void> {
+                                 auto& commands = context.commandList;
+                                 DUCT_TRY(commands.SetComputePipeline(program.pipeline));
+                                 DUCT_TRY(commands.SetComputeBindGroup(0, program.layout, group));
+                                 DUCT_TRY(commands.PushConstants(
+                                     program.layout, ShaderStageMask::Compute, 0,
+                                     std::as_bytes(std::span{&parameters, 1})));
+                                 return commands.Dispatch(4, 4, 1);
+                             },
+                             {.displayName = "Aerial perspective atlas"}));
     for (const auto lut : sky.opticsResources)
         DUCT_TRY(graph.Read(lut, ResourceState::ShaderRead, kCompute, kGraphics));
     for (const auto atlas : view.frame.aerial)
-        DUCT_TRY(graph.Write(atlas, ResourceState::ShaderWrite, kCompute, kGraphics));
-    view.recorded = parameters;
+        if (atlas != fg::kInvalidResourceHandle)
+            DUCT_TRY(graph.Write(atlas, ResourceState::ShaderWrite, kCompute, kGraphics));
+    view.recorded[packed] = parameters;
     return Result<void>::Ok();
 }
 
@@ -234,9 +251,10 @@ auto CameraMediumPass::AppendComposite(fg::Builder& graph, MediumView& view,
         "atmosphere_composite/" + output.value, fg::PassType::Compute,
         [this, &view, slot = frame.frameSlot, extent](fg::ExecuteContext& context) -> Result<void> {
             auto& commands = context.commandList;
-            DUCT_TRY(commands.SetComputePipeline(composite_.pipeline));
+            DUCT_TRY(commands.SetComputePipeline(composite_[view.frame.Volumetric()].pipeline));
             DUCT_TRY(
-                commands.SetComputeBindGroup(0, composite_.layout, view.slots[slot].composite));
+                commands.SetComputeBindGroup(0, composite_[view.frame.Volumetric()].layout,
+                                             view.slots[slot].composite[view.frame.Volumetric()]));
             return commands.Dispatch((extent.width + 7) / 8, (extent.height + 7) / 8, 1);
         },
         {.displayName = "Atmosphere composite"}));
@@ -250,19 +268,28 @@ auto CameraMediumPass::AerialBindings(const MediumView& view) const
     -> std::array<CombinedImageSamplerBinding, 2> {
     if (view.frame.aerial[0] == fg::kInvalidResourceHandle)
         return {{{view.zero, linear_}, {view.zero, linear_}}};
-    return {{{view.aerial[0], linear_}, {view.aerial[1], linear_}}};
+    return {{{view.frame.Volumetric() ? view.packedAerial : view.aerial[0], linear_},
+             {view.aerial[1], linear_}}};
 }
 
 auto CameraMediumPass::BindComposite(const fg::Physicalization& graph, MediumView& view,
-                                     FrameResourceContext frame, BufferBinding uniforms)
+                                     FrameResourceContext frame, BufferBinding uniforms,
+                                     const std::array<CombinedImageSamplerBinding, 2>& aerial)
     -> Result<void> {
     if (view.slots.size() < frame.framesInFlight)
         view.slots.resize(frame.framesInFlight);
-    auto& group = view.slots[frame.frameSlot].composite;
-    DUCT_TRY(Group(group, composite_, "camera_medium_composite"));
+    auto& slot = view.slots[frame.frameSlot];
     const auto& r = view.frame;
-    const auto aerial = AerialBindings(view);
+    const bool volumetric = r.Volumetric();
+    auto& group = slot.composite[volumetric];
+    DUCT_TRY(Group(group, composite_[volumetric], "camera_medium_composite"));
     const auto& textures = graph.textureHandles;
+    const std::array images{textures.at(r.color), textures.at(r.depth), textures.at(r.normal),
+                            aerial[0].texture,    aerial[1].texture,    textures.at(r.composed)};
+    const auto& last = slot.compositeFroxelUniforms;
+    if (volumetric && slot.compositeFroxelTextures == images && last.buffer == uniforms.buffer &&
+        last.offset == uniforms.offset && last.range == uniforms.range)
+        return Result<void>::Ok();
     const std::array writes{
         BindGroupWrite{.bindGroup = group,
                        .binding = 0,
@@ -275,12 +302,18 @@ auto CameraMediumPass::BindComposite(const fg::Physicalization& graph, MediumVie
         Sample(group, 5, aerial[1].texture, aerial[1].sampler),
         Store(group, 6, textures.at(r.composed)),
     };
-    return gpu_->UpdateBindGroup(writes);
+    DUCT_TRY(gpu_->UpdateBindGroup(writes));
+    if (volumetric) {
+        slot.compositeFroxelTextures = images;
+        slot.compositeFroxelUniforms = uniforms;
+    }
+    return Result<void>::Ok();
 }
 
 auto CameraMediumPass::RetireView(MediumView& view, GpuRetirementToken token) -> Result<void> {
     for (auto& slot : view.slots) {
-        for (auto* group : {&slot.compute, &slot.composite}) {
+        for (auto* group :
+             {&slot.compute[0], &slot.compute[1], &slot.composite[0], &slot.composite[1]}) {
             if (group->IsValid())
                 DUCT_TRY(gpu_->RetireBindGroup(*group, token));
             group->Reset();
@@ -291,6 +324,8 @@ auto CameraMediumPass::RetireView(MediumView& view, GpuRetirementToken token) ->
             DUCT_TRY(gpu_->RetireTexture(atlas, token));
         atlas.Reset();
     }
+    if (view.packedAerial.IsValid())
+        DUCT_TRY(gpu_->RetireTexture(view.packedAerial, token));
     view = {};
     return Result<void>::Ok();
 }
@@ -302,7 +337,7 @@ auto CameraMediumPass::Destroy(GpuRetirementToken token) -> Result<void> {
             DUCT_TRY(gpu_->ReleaseSampler(*sampler, token));
         sampler->Reset();
     }
-    for (auto* pass : {&composite_, &aerial_}) {
+    for (auto* pass : {&composite_[0], &composite_[1], &aerial_[0], &aerial_[1]}) {
         if (pass->pipeline.IsValid())
             device.DestroyComputePipeline(pass->pipeline);
         if (pass->layout.IsValid())
