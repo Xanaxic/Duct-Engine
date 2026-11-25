@@ -548,7 +548,8 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
     const std::function<duct::Result<void>(duct::frame_graph::Graph&)>& appendReadback = {},
     float deltaSeconds = 0.0F, duct::app::GpuFrameTimer* timer = nullptr,
     const std::function<void(const duct::frame_graph::Physicalization&,
-                             duct::rhi::FrameResourceContext)>& inspectPhysicalization = {})
+                             duct::rhi::FrameResourceContext)>& inspectPhysicalization = {},
+    duct::rhi::Format viewportFormat = duct::rhi::Format::R8G8B8A8_UNorm)
     -> duct::Result<ViewportReadback> {
     (void)platform.PollEvents();
 
@@ -585,6 +586,7 @@ ReadViewportColor(duct::rhi::Device& device, duct::render_runtime::Instance& run
         auto output = prototype;
         output.outputId = view.outputId;
         output.extent = view.extent;
+        output.format = viewportFormat;
         if (view.captureReflectionRadiance) {
             output.kind = duct::render::OutputKind::Capture;
             output.format = duct::rhi::Format::B8G8R8A8_UNorm;
@@ -10789,6 +10791,9 @@ class CapturedHdrFaces {
 class ForwardReflectionCapture : public ::testing::Test {
   protected:
     virtual auto GpuBasedValidation() const noexcept -> bool { return true; }
+    virtual auto ViewportFormat() const noexcept -> duct::rhi::Format {
+        return duct::rhi::Format::R8G8B8A8_UNorm;
+    }
     void SetUp() override {
         setup = duct::tests::rendering::CreateGpuWindowTestContext(
             {.windowTitle = "HDR reflection capture",
@@ -10889,6 +10894,7 @@ class ForwardReflectionCapture : public ::testing::Test {
         duct::render_runtime::CreateOptions options;
         options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
         options.environmentPolicy = duct::render_runtime::EnvironmentPolicy::AllowNoEnvironment;
+        options.viewportColorFormat = ViewportFormat();
         ASSERT_TRUE(scene.Start(setup.context, DUCT_SHADER_DIR, options, kRenderOwner).IsOk());
     }
     void TearDown() override {
@@ -14607,7 +14613,14 @@ TEST_F(ForwardRayLightmaps, LastTraceTileOf1024ReceiverRetainsConstantSky) {
     EXPECT_FLOAT_EQ(direction.z, 0.F);
 }
 
-TEST_F(ForwardRayLightmaps, SponzaFroxelCorridorReadback) {
+class ForwardSponzaVisual : public ForwardRayLightmaps {
+  protected:
+    auto ViewportFormat() const noexcept -> duct::rhi::Format override {
+        return duct::rhi::Format::R16G16B16A16_SFloat;
+    }
+};
+
+TEST_F(ForwardSponzaVisual, SponzaFroxelCorridorReadback) {
     using namespace duct;
     const auto path =
         tests::rendering::detail::ReadEnvironmentVariable("DUCT_FROXEL_SPONZA_PROJECT");
@@ -14653,6 +14666,14 @@ TEST_F(ForwardRayLightmaps, SponzaFroxelCorridorReadback) {
                     {.rotation = math::TryFromToRotation({0, 0, -1}, {-.1F, .8F, -.6F}).Unwrap()})
                 .IsOk());
     });
+    const auto lamp = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(lamp, {.position = {4.F, 2.25F, 1.45F}}).IsOk());
+    ASSERT_TRUE(
+        scene.world
+            .AddComponent<scene::PointLight>(
+                lamp,
+                scene::PointLight{.color = {1.F, .55F, .24F}, .intensity = 6.F, .range = 1.7F})
+            .IsOk());
     documentResources.AcquireSceneResources(scene.scene);
     constexpr render::Extent2D extent{960, 540};
     const float3 eye{8.F, 1.75F, 2.2F};
@@ -14665,14 +14686,18 @@ TEST_F(ForwardRayLightmaps, SponzaFroxelCorridorReadback) {
          .camera = render_runtime::ViewExternalCamera{camera},
          .extent = extent,
          .enableDepthNormalPrepass = true}};
-    const auto draw = [&] {
+    auto timer = app::GpuFrameTimer::Create(Device(), 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    const auto draw = [&](bool expectGeometry = true) {
         return RenderAndReadViewport(
             *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
             *scene.runtime, *scene.lifecycle, camera, {}, view, nullptr, {}, nullptr, {},
             [&](frame_graph::Graph&) -> Result<void> {
-                EXPECT_GT(scene.runtime->GetFrameDiagnostics().preparedGeometryCount, 0U);
+                if (expectGeometry)
+                    EXPECT_GT(scene.runtime->GetFrameDiagnostics().preparedGeometryCount, 0U);
                 return Result<void>::Ok();
-            });
+            },
+            1.F / 60.F, timer.Unwrap().get(), {}, ViewportFormat());
     };
     auto frame = draw();
     ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
@@ -14682,18 +14707,22 @@ TEST_F(ForwardRayLightmaps, SponzaFroxelCorridorReadback) {
         ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
     }
     EXPECT_NE(frame.Unwrap().pixels, first);
-    WriteTemporalEvidence("sponza_froxel_steady.rgba8", frame.Unwrap().pixels);
+    WriteTemporalEvidence("sponza_froxel_steady.rgba16f", frame.Unwrap().pixels);
+    const auto next = draw();
+    ASSERT_TRUE(next.IsOk()) << FormatError(next.GetError());
+    WriteTemporalEvidence("sponza_froxel_steady_next.rgba16f", next.Unwrap().pixels);
     environment->fogVolumetric = false;
     const auto analytic = draw();
     ASSERT_TRUE(analytic.IsOk()) << FormatError(analytic.GetError());
     EXPECT_NE(analytic.Unwrap().pixels, frame.Unwrap().pixels);
-    WriteTemporalEvidence("sponza_fog_analytic.rgba8", analytic.Unwrap().pixels);
+    WriteTemporalEvidence("sponza_fog_analytic.rgba16f", analytic.Unwrap().pixels);
 
     // Exercise the Editor's TAA/packed-atlas combination while crossing the reference
     // sky-view height, so camera motion must regenerate the aerial atlas and reproject fog.
     environment->fogVolumetric = true;
     environment->skyAerialPerspective = true;
     scene.runtime->SetTemporalAntiAliasing({.antiAliasing = config::AntiAliasingMode::TAA});
+    std::vector<double> movingTemporalMs;
     for (unsigned i = 0; i < 8; ++i) {
         const float step = static_cast<float>(i);
         camera.cameraPosition = eye + float3{-.25F * step, .10F * step, -.12F * step};
@@ -14703,7 +14732,36 @@ TEST_F(ForwardRayLightmaps, SponzaFroxelCorridorReadback) {
         view.front().camera = render_runtime::ViewExternalCamera{camera};
         const auto moving = draw();
         ASSERT_TRUE(moving.IsOk()) << "Camera step " << i << ": " << FormatError(moving.GetError());
+        if (i == 7)
+            WriteTemporalEvidence("sponza_froxel_moving.rgba16f", moving.Unwrap().pixels);
+        if (timer.Unwrap() && i >= 2) {
+            const auto& timing = timer.Unwrap()->Latest();
+            const auto pass = std::ranges::find_if(timing.passes, [](const auto& row) {
+                return row.name.starts_with("volumetric_fog_temporal/");
+            });
+            if (pass != timing.passes.end())
+                movingTemporalMs.push_back(pass->gpuNs / 1.0e6);
+        }
     }
+    if (!movingTemporalMs.empty()) {
+        std::ranges::sort(movingTemporalMs);
+        std::printf("[Sponza moving fog] temporal median=%.4f ms samples=%zu\n",
+                    movingTemporalMs[movingTemporalMs.size() / 2], movingTemporalMs.size());
+    }
+
+    environment->fogEnabled = false;
+    environment->skyAerialPerspective = false;
+    camera.cameraPosition = {8.F, 22.F, 2.2F};
+    camera.viewMatrix =
+        float4x4::TryLookAt(camera.cameraPosition,
+                            camera.cameraPosition + float3{-.08F, .75F, -.65F}, {0, 1, 0})
+            .Unwrap();
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    view.front().camera = render_runtime::ViewExternalCamera{camera};
+    view.front().exposureContext.cameraCut = true;
+    const auto sky = draw(false);
+    ASSERT_TRUE(sky.IsOk()) << FormatError(sky.GetError());
+    WriteTemporalEvidence("sponza_physical_sky.rgba16f", sky.Unwrap().pixels);
 }
 
 TEST_F(ForwardRayLightmaps, SponzaLocalShadowTimingAt1080p) {

@@ -1,3 +1,5 @@
+#include "tonemap_dither.hlsli"
+
 Texture2D sceneColor : register(t0, space0);
 SamplerState sceneColorSampler : register(s0, space0);
 
@@ -24,7 +26,8 @@ float3 AcesFitted(float3 color) {
 float4 main(PixelInput input) : SV_Target0 {
     const float3 inputColor = sceneColor.Sample(sceneColorSampler, input.uv).rgb;
     const float3 ldr = applyDisplayTransform != 0
-        ? AcesFitted(max(inputColor * asfloat(exposureData[1025]), 0.0.xxx))
+        ? TonemapDither(AcesFitted(max(inputColor * asfloat(exposureData[1025]), 0.0.xxx)),
+                        input.position.xy)
         : inputColor;
     return float4(ldr, 1.0);
 }

@@ -274,9 +274,10 @@ final-state policy.
 
 Each output owns its source, two ping-pong histories, and integrated RGBA16F 3D image. History
 is published only after submission and invalidated on aborts, cuts, grid/projection/world
-changes, or lighting changes, including probe-atlas replacement. Static or slowly moving views
-accumulate jittered samples without neighborhood clipping; faster motion progressively enables
-clipping. Composite and transparent shaders sample the near integral with a deterministic
+changes, or lighting changes, including probe-atlas replacement. A stationary view blends the
+exact same history texel at 0.92. A moving view reprojects, clips against the variance and extrema
+of the current texel and its six axial neighbors, and lowers history weight from 0.80 toward 0.56
+with displacement or history disagreement. Composite and transparent shaders sample the near integral with a deterministic
 depth bias of at most half a slice toward the camera, then apply the analytic far segment and
 cap opacity once. Representable in-scattering survives half-precision rounding of transmittance
 to 1 unless the opacity cap is zero. In this mode the AP compute pass writes one
@@ -355,6 +356,9 @@ then bypasses exposure and ACES in the per-view PostChain display pass: AO=1 is 
 IndirectOff and IndirectOnly retain the normal display transform. Tonemap parameters contain
 float exposure and uint applyDisplayTransform (8 bytes) for Manual. The active scene Environment
 supplies exp2(Compensation EV − Manual EV); without an active Environment the multiplier is 1.
+All four display variants dither non-endpoint ACES output with a fixed pixel-space TPDF in sRGB
+code units. They return linear light for the sRGB presentation path. Exact black, white, and the
+AOOnly passthrough are unchanged.
 
 Auto meters the linear HDR scene after transparent draws and any TAA/CAS.
 Clear, Histogram, and Reduce run on the graphics queue; Bloom and Auto Tonemap consume the

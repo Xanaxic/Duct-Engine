@@ -50,17 +50,29 @@ void main(uint3 id : SV_DispatchThreadID) {
     }
     float4 history = previousSource.SampleLevel(previousSampler, uvw, 0.0);
     float motion = length((uvw - currentUvw) * float3(gridHistory.xyz));
-    if (motion > 0.35) {
-        float4 lo = current, hi = current;
-        [unroll] for (int axis = 0; axis < 3; ++axis) {
-            int3 delta = int3(0, 0, 0);
-            delta[axis] = 1;
-            float4 a = currentSource.Load(int4(max(int3(id) - delta, 0), 0));
-            float4 b = currentSource.Load(int4(min(int3(id) + delta, int3(gridHistory.xyz) - 1), 0));
-            lo = min(lo, min(a, b));
-            hi = max(hi, max(a, b));
-        }
-        history = lerp(history, clamp(history, lo, hi), smoothstep(0.35, 1.5, motion));
+    float4 minN = current, maxN = current;
+    // Take moments around the center to avoid losing variance in near-uniform bright fog.
+    float4 sumDelta = 0.0, sumDeltaSq = 0.0;
+    [unroll] for (int axis = 0; axis < 3; ++axis) {
+        int3 delta = int3(0, 0, 0);
+        delta[axis] = 1;
+        float4 a = currentSource.Load(int4(max(int3(id) - delta, 0), 0));
+        float4 b = currentSource.Load(int4(min(int3(id) + delta, int3(gridHistory.xyz) - 1), 0));
+        minN = min(minN, min(a, b));
+        maxN = max(maxN, max(a, b));
+        a -= current;
+        b -= current;
+        sumDelta += a + b;
+        sumDeltaSq += a * a + b * b;
     }
-    temporalSource[id] = lerp(current, history, jitterHistoryWeight.w);
+    const float4 meanDelta = sumDelta / 7.0;
+    const float4 m1 = current + meanDelta;
+    const float4 sigma = sqrt(max(sumDeltaSq / 7.0 - meanDelta * meanDelta, 0.0));
+    const float4 lo = max(0.0, max(minN, m1 - 1.25 * sigma));
+    const float4 hi = max(lo, min(maxN, m1 + 1.25 * sigma));
+    const float4 clipped = clamp(history, lo, hi);
+    const float4 rejection = saturate(abs(history - clipped) / max(maxN - minN, 1.0e-4));
+    const float disagreement = max(max(rejection.x, rejection.y), max(rejection.z, rejection.w));
+    const float blend = lerp(0.80, 0.56, max(smoothstep(0.0, 2.0, motion), disagreement));
+    temporalSource[id] = lerp(current, clipped, blend);
 }

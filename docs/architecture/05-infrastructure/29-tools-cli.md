@@ -157,7 +157,8 @@ cosine-weighted irradiance (including pi), and GGX prefilter. It reuses the prob
 probe identities. The CLI fixes env=1024/11 mips, irradiance=32/128 samples, prefilter=256/9 mips/64
 samples. Full-range finite radiance participates in convolution; all three outputs saturate RGB
 to the signed finite FP16 range only at storage. Non-finite intermediate RGB fails the operation.
-`duct_texture_codec` encodes env/prefilter as BC6H UF16; irradiance stays FP16. A complete validated
+`duct_texture_codec` encodes env/prefilter as BC6H UF16 using parallel block-row stripes, assembled
+in face/mip order with unchanged block bytes. Irradiance stays FP16. A complete validated
 DENV2 and its metadata publish in one `WriteSession` rooted at the output directory. The CLI
 explicitly admits large files instead of imposing the project writer's default 512 MiB limit.
 Recovery finishes before metadata is read; a failed second replacement restores the previous pair,

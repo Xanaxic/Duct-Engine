@@ -1,6 +1,7 @@
 #include "engine/core/hash/sha256.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/packing.h"
+#include "engine/jobs/job_system.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
@@ -10,6 +11,7 @@
 #include "tests/shared/temp_dir.h"
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_database/project_asset_write_session.h"
+#include "tools/asset_importer/environment_compression.h"
 #include "tools/asset_importer/environment_import.h"
 #include "tools/asset_importer/mesh_import.h"
 #include "tools/asset_importer/texture_decode.h"
@@ -19,6 +21,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 
 #include <cstdio>
@@ -225,6 +229,55 @@ class AssetImporterCli : public ::testing::Test {
         ASSERT_TRUE(std::filesystem::exists(gImporterExe)) << gImporterExe.string();
     }
 };
+
+TEST(EnvironmentCompression, MatchesWholeFaceBc6hAcrossStripeAndPartialBlockBoundaries) {
+    using namespace duct;
+    using resource::TextureFormat;
+    constexpr std::uint32_t extent = 67;
+    constexpr auto fp16 = TextureFormat::R16G16B16A16_SFloat;
+    constexpr auto bc6 = TextureFormat::BC6H_UFloat;
+    constexpr auto faceBytes = std::size_t(extent) * extent * 8;
+    resource::EnvironmentResourceDesc desc;
+    desc.envCubemapSize = extent;
+    desc.envCubemapMipLevels = 1;
+    desc.irradianceSize = desc.prefilterSize = desc.prefilterMipLevels = 1;
+    desc.irradiancePixels.resize(6 * 8);
+    desc.prefilterPixels.resize(6 * 8);
+    desc.envCubemapPixels.resize(6 * faceBytes);
+    for (std::uint32_t face = 0; face < 6; ++face)
+        for (std::uint32_t y = 0; y < extent; ++y)
+            for (std::uint32_t x = 0; x < extent; ++x) {
+                const std::array rgba{math::FloatToHalfBits(0.125F * float(face + 1)),
+                                      math::FloatToHalfBits(0.0625F * float(x + 1)),
+                                      math::FloatToHalfBits(0.03125F * float(y + 1)),
+                                      math::FloatToHalfBits(1.F)};
+                std::memcpy(desc.envCubemapPixels.data() + face * faceBytes +
+                                (std::size_t(y) * extent + x) * 8,
+                            rgba.data(), 8);
+            }
+    auto source = resource::CreateEnvironmentResource(std::move(desc));
+    ASSERT_TRUE(source.IsOk()) << FormatError(source.GetError());
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 4}).IsOk());
+    auto compressed =
+        asset_importer::CompressEnvironment(source.Unwrap(), jobs, std::atomic_bool{});
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+    ASSERT_TRUE(compressed.IsOk()) << FormatError(compressed.GetError());
+    const auto encoded = compressed.Unwrap().GetEnvCubemapData();
+    const auto encodedFaceBytes = encoded.size() / 6;
+    for (std::uint32_t face = 0; face < 6; ++face) {
+        SCOPED_TRACE(face);
+        auto reference = texture_codec::EncodeImage(
+            {extent, extent, fp16,
+             source.Unwrap().GetEnvCubemapData().subspan(face * faceBytes, faceBytes)},
+            bc6);
+        ASSERT_TRUE(reference.IsOk()) << FormatError(reference.GetError());
+        ASSERT_EQ(reference.Unwrap().size(), encodedFaceBytes);
+        const auto assembled = encoded.subspan(face * encodedFaceBytes, encodedFaceBytes);
+        const auto mismatch = std::ranges::mismatch(assembled, reference.Unwrap());
+        EXPECT_EQ(mismatch.in1 - assembled.begin(), static_cast<std::ptrdiff_t>(encodedFaceBytes));
+    }
+}
 
 TEST_F(AssetImporterCli, HdrImportConvolvesAndPublishesCompleteRepeatBytes) {
     auto directory = duct::tests::TempDir::Create("environment_import");
