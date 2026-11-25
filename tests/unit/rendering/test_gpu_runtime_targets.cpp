@@ -1912,33 +1912,228 @@ TEST(GpuRuntimeUploadBatch, MoveInvalidatesSourceAndPreservesOpenBatch) {
     EXPECT_TRUE(runtime.AbortUploadBatch(destination).IsOk());
 }
 
-TEST(GpuRuntimeUploadBatch, OversizedSingleUploadFailsWithoutSilentBatchSplitting) {
+TEST(GpuRuntimeUploadBatch, StreamsThreeAndAHalfChunksThroughBothEntrypoints) {
+    using namespace duct;
+    constexpr std::size_t cap = 1U << 20;
+    constexpr std::size_t size = cap * 7 / 2;
+    constexpr std::size_t offset = 64;
+    for (const bool batched : {false, true}) {
+        SCOPED_TRACE(batched);
+        MockDevice device;
+        std::vector<std::uint64_t> allocations;
+        auto runtimeResult =
+            Runtime::Create(CreateDesc{.device = &device,
+                                       .stagingRingCapacityBytes = cap,
+                                       .uploadStagingAllocationProbe = [&](const auto& desc) {
+                                           allocations.push_back(desc.size);
+                                           EXPECT_LE(desc.size, cap);
+                                           return Result<void>::Ok();
+                                       }});
+        ASSERT_TRUE(runtimeResult.IsOk()) << FormatError(runtimeResult.GetError());
+        auto& runtime = runtimeResult.Unwrap();
+        const auto destination = device
+                                     .CreateBuffer({.size = size + offset,
+                                                    .usage = rhi::BufferUsage::TransferSrc |
+                                                             rhi::BufferUsage::TransferDst,
+                                                    .memoryUsage = rhi::MemoryUsage::GpuOnly})
+                                     .Unwrap();
+        std::vector<std::byte> source(size);
+        for (std::size_t i = 0; i < source.size(); ++i)
+            source[i] = static_cast<std::byte>((i ^ (i >> 11U) ^ (i >> 20U)) & 255U);
+        const BufferUploadRequest request{.dst = destination, .dstOffset = offset, .data = source};
+        if (batched) {
+            auto batch = runtime.BeginUploadBatch("large buffer").Unwrap();
+            ASSERT_TRUE(runtime.QueueUpload(batch, request).IsOk());
+            const auto submitted = runtime.SubmitUploadBatch(batch);
+            ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+            EXPECT_EQ(submitted.Unwrap().copyOperationCount, 4U);
+            EXPECT_EQ(submitted.Unwrap().uploadedBytes, size);
+            ASSERT_EQ(submitted.Unwrap().tickets.size(), 1U);
+            ASSERT_TRUE(runtime.ConsumeUploadBatch(batch).IsOk());
+        } else {
+            const auto ticket = runtime.UploadBuffer(request);
+            ASSERT_TRUE(ticket.IsOk()) << FormatError(ticket.GetError());
+            EXPECT_EQ(runtime.GetUploadInfo(ticket.Unwrap()).Unwrap().size, size);
+            ASSERT_TRUE(runtime.ConsumeUpload(ticket.Unwrap()).IsOk());
+        }
+        EXPECT_EQ(allocations, (std::vector<std::uint64_t>{cap}));
+        const auto diagnostics = runtime.CaptureUploadSubmissionDiagnostics();
+        EXPECT_EQ(diagnostics.blockingSubmissionCount, 4U);
+        EXPECT_EQ(diagnostics.stagingCopyOperationCount, 4U);
+        EXPECT_EQ(diagnostics.maxCopyOperationsPerSubmission, 1U);
+        EXPECT_EQ(diagnostics.stagingCopyBytes, size);
+        const auto readback = device
+                                  .CreateBuffer({.size = size,
+                                                 .usage = rhi::BufferUsage::TransferDst,
+                                                 .memoryUsage = rhi::MemoryUsage::GpuToCpu})
+                                  .Unwrap();
+        ASSERT_TRUE(device.CopyBuffer(destination, readback, offset, 0, size).IsOk());
+        std::vector<std::byte> actual(size);
+        ASSERT_TRUE(device.ReadBuffer(readback, 0, actual).IsOk());
+        EXPECT_TRUE(actual == source);
+    }
+}
+
+TEST(GpuRuntimeUploadBatch, PreservesCompressedRowsAndVolumeSlicesAcrossMixedChunks) {
+    using namespace duct;
+    constexpr std::size_t cap = 1U << 20;
+    constexpr std::uint32_t width = 1024, bcHeight = 1044, volumeHeight = 300;
+    constexpr std::uint32_t depth = 2;
+    constexpr auto bc = rhi::Format::BC7_UNorm;
+    constexpr auto rgba = rhi::Format::R8G8B8A8_UNorm;
+    const auto block = rhi::FormatBlockLayout(bc);
+    const auto bcBytes = block.RowBytes(width) * block.Rows(bcHeight);
+    constexpr std::size_t volumeBytes = width * volumeHeight * depth * 4U;
+    constexpr std::size_t bufferBytes = cap * 5 / 4;
+    const auto pattern = [](std::size_t bytes, unsigned seed) {
+        std::vector<std::byte> data(bytes);
+        for (std::size_t i = 0; i < bytes; ++i)
+            data[i] = static_cast<std::byte>((i ^ (i >> 10U) ^ (i >> 18U) ^ seed) & 255U);
+        return data;
+    };
     MockDevice device;
-    auto runtimeResult = Runtime::Create(CreateDesc{
-        .device = &device,
-        .stagingRingCapacityBytes = 64,
-        .stagingRingAlignment = 16,
-    });
-    ASSERT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
-    auto& runtime = runtimeResult.Unwrap();
-    auto bufferResult = device.CreateBuffer(duct::rhi::BufferDesc{
-        .size = 65,
-        .usage = duct::rhi::BufferUsage::TransferDst,
-        .memoryUsage = duct::rhi::MemoryUsage::GpuOnly,
-    });
-    ASSERT_TRUE(bufferResult.IsOk()) << bufferResult.GetError().Message();
-    auto batchResult = runtime.BeginUploadBatch("oversized");
-    ASSERT_TRUE(batchResult.IsOk()) << batchResult.GetError().Message();
-    auto batch = std::move(batchResult).Unwrap();
-    const std::array<std::byte, 65> bytes{};
+    unsigned stagingAllocations = 0;
+    auto runtime = Runtime::Create(CreateDesc{.device = &device,
+                                              .stagingRingCapacityBytes = cap,
+                                              .uploadStagingAllocationProbe =
+                                                  [&](const auto& desc) {
+                                                      ++stagingAllocations;
+                                                      EXPECT_EQ(desc.size, cap);
+                                                      return Result<void>::Ok();
+                                                  }})
+                       .Unwrap();
+    auto batch = runtime.BeginUploadBatch("mixed large copies").Unwrap();
+    const auto first =
+        device.CreateBuffer({.size = bufferBytes, .usage = rhi::BufferUsage::TransferDst}).Unwrap();
+    const auto second =
+        device.CreateBuffer({.size = bufferBytes, .usage = rhi::BufferUsage::TransferDst}).Unwrap();
+    const auto bcTexture = device
+                               .CreateTexture({.width = width,
+                                               .height = bcHeight,
+                                               .format = bc,
+                                               .usage = rhi::TextureUsage::TransferDst})
+                               .Unwrap();
+    const auto volume = device
+                            .CreateTexture({.width = width,
+                                            .height = volumeHeight,
+                                            .depth = depth + 1,
+                                            .format = rgba,
+                                            .dimension = rhi::TextureDimension::Texture3D,
+                                            .usage = rhi::TextureUsage::TransferDst})
+                            .Unwrap();
+    const auto a = pattern(bufferBytes, 0xa1), b = pattern(bufferBytes, 0xb2);
+    const auto compressed = pattern(bcBytes, 0xc3), voxels = pattern(volumeBytes, 0xd4);
+    ASSERT_TRUE(runtime.QueueUpload(batch, BufferUploadRequest{.dst = first, .data = a}).IsOk());
+    ASSERT_TRUE(runtime
+                    .QueueUpload(batch, TextureUploadRequest{.dst = bcTexture,
+                                                             .width = width,
+                                                             .height = bcHeight,
+                                                             .format = bc,
+                                                             .data = compressed})
+                    .IsOk());
+    ASSERT_TRUE(runtime.QueueUpload(batch, BufferUploadRequest{.dst = second, .data = b}).IsOk());
+    ASSERT_TRUE(runtime
+                    .QueueUpload(batch, TextureUploadRequest{.dst = volume,
+                                                             .destinationOffsetZ = 1,
+                                                             .width = width,
+                                                             .height = volumeHeight,
+                                                             .depth = depth,
+                                                             .format = rgba,
+                                                             .data = voxels})
+                    .IsOk());
+    const auto submitted = runtime.SubmitUploadBatch(batch);
+    ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+    EXPECT_EQ(stagingAllocations, 1U);
+    EXPECT_EQ(submitted.Unwrap().uploadedBytes, 2U * bufferBytes + bcBytes + volumeBytes);
+    EXPECT_EQ(submitted.Unwrap().tickets.size(), 4U);
+    const auto stats = runtime.CaptureUploadSubmissionDiagnostics();
+    EXPECT_EQ(stats.stagingCopyBytes, submitted.Unwrap().uploadedBytes);
+    EXPECT_EQ(stats.stagingCopyOperationCount, submitted.Unwrap().copyOperationCount);
+    EXPECT_EQ(stats.blockingSubmissionCount, device.GetCopyBatchSubmissionCount());
+    EXPECT_GT(stats.blockingSubmissionCount, 3U);
+    EXPECT_GT(stats.maxCopyOperationsPerSubmission, 1U);
+    EXPECT_TRUE(device.GetTextureStorage(bcTexture) == compressed);
+    const auto& storage = device.GetTextureStorage(volume);
+    ASSERT_EQ(storage.size(), volumeBytes + volumeBytes / depth);
+    EXPECT_TRUE(std::ranges::equal(voxels, std::span(storage).last(volumeBytes)));
+    ASSERT_TRUE(runtime.ConsumeUploadBatch(batch).IsOk());
+}
 
-    auto queue = runtime.QueueUpload(
-        batch, BufferUploadRequest{.dst = bufferResult.Unwrap(), .data = bytes});
+TEST(GpuRuntimeUploadBatch, SecondChunkFailureNeverPublishesAnyTicket) {
+    using namespace duct;
+    constexpr std::size_t cap = 1U << 20;
+    MockDevice device;
+    auto runtime = Runtime::Create({.device = &device, .stagingRingCapacityBytes = cap}).Unwrap();
+    auto batch = runtime.BeginUploadBatch("second chunk failure").Unwrap();
+    const auto first =
+        device.CreateBuffer({.size = cap, .usage = rhi::BufferUsage::TransferDst}).Unwrap();
+    const auto second =
+        device.CreateBuffer({.size = 2 * cap, .usage = rhi::BufferUsage::TransferDst}).Unwrap();
+    const std::vector<std::byte> data(2 * cap, std::byte{0xa5});
+    ASSERT_TRUE(runtime
+                    .QueueUpload(batch, BufferUploadRequest{.dst = first,
+                                                            .data = std::span(data).first(cap)})
+                    .IsOk());
+    ASSERT_TRUE(
+        runtime.QueueUpload(batch, BufferUploadRequest{.dst = second, .data = data}).IsOk());
+    device.SetFailCopyBatchNumber(2U);
+    const auto result = runtime.SubmitUploadBatch(batch);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), ErrorCode::BackendFailure);
+    EXPECT_NE(FormatError(result.GetError()).find("chunk 2"), std::string::npos);
+    EXPECT_EQ(batch.GetState(), UploadBatchState::Failed);
+    ASSERT_EQ(batch.GetTickets().size(), 2U);
+    for (auto ticket : batch.GetTickets()) {
+        const auto info = runtime.GetUploadInfo(ticket).Unwrap();
+        EXPECT_EQ(info.state, TicketState::Failed);
+        EXPECT_FALSE(info.targetResidencyPublished);
+    }
+    EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 2U);
+    const auto diagnostics = runtime.CaptureUploadSubmissionDiagnostics();
+    EXPECT_EQ(diagnostics.blockingSubmissionCount, 1U);
+    EXPECT_EQ(diagnostics.stagingCopyOperationCount, 1U);
+    EXPECT_EQ(diagnostics.stagingCopyBytes, cap);
+    EXPECT_EQ(runtime.CaptureLedgerSnapshot().uploadTicketCount, 0U);
+}
 
-    ASSERT_TRUE(queue.IsErr());
-    EXPECT_EQ(queue.GetError().Code(), duct::ErrorCode::OutOfMemory);
+TEST(GpuRuntimeUploadBatch, RejectsInvalidRangesAndAStagingBudgetSmallerThanOneTextureRow) {
+    using namespace duct;
+    MockDevice device;
+    auto runtime = Runtime::Create({.device = &device, .stagingRingCapacityBytes = 64}).Unwrap();
+    auto batch = runtime.BeginUploadBatch("invalid input").Unwrap();
+    const auto dst =
+        device.CreateBuffer({.size = 128, .usage = rhi::BufferUsage::TransferDst}).Unwrap();
+    const std::array<std::byte, 128> data{};
+    for (const auto& request :
+         {BufferUploadRequest{.dst = dst, .data = std::span(data).first(65)},
+          BufferUploadRequest{.dst = dst, .dstOffset = 2, .data = std::span(data).first(64)},
+          BufferUploadRequest{.dst = dst, .dstOffset = 4, .data = data},
+          BufferUploadRequest{.dst = dst,
+                              .dstOffset = (std::numeric_limits<std::uint64_t>::max)() - 3,
+                              .data = data}}) {
+        ASSERT_TRUE(runtime.QueueUpload(batch, request).IsErr());
+        EXPECT_EQ(runtime.QueueUpload(batch, request).GetError().Code(), ErrorCode::InvalidData);
+        const auto direct = runtime.UploadBuffer(request);
+        ASSERT_TRUE(direct.IsErr());
+        EXPECT_EQ(direct.GetError().Code(), ErrorCode::InvalidData);
+    }
+    constexpr auto rgba = rhi::Format::R8G8B8A8_UNorm;
+    const auto image =
+        device
+            .CreateTexture(
+                {.width = 32, .height = 1, .format = rgba, .usage = rhi::TextureUsage::TransferDst})
+            .Unwrap();
+    const TextureUploadRequest request{
+        .dst = image, .width = 32, .height = 1, .format = rgba, .data = data};
+    const auto queued = runtime.QueueUpload(batch, request);
+    ASSERT_TRUE(queued.IsErr());
+    EXPECT_EQ(queued.GetError().Code(), ErrorCode::OutOfMemory);
+    EXPECT_NE(FormatError(queued.GetError()).find("block row"), std::string::npos);
+    const auto direct = runtime.UploadTexture2D(request);
+    ASSERT_TRUE(direct.IsErr());
+    EXPECT_EQ(direct.GetError().Code(), ErrorCode::OutOfMemory);
     EXPECT_EQ(batch.GetState(), UploadBatchState::Open);
-    EXPECT_TRUE(runtime.AbortUploadBatch(batch).IsOk());
+    ASSERT_TRUE(runtime.AbortUploadBatch(batch).IsOk());
     EXPECT_EQ(device.GetCopyBatchSubmissionCount(), 0U);
 }
 

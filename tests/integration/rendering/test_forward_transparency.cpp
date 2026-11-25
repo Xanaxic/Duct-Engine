@@ -2237,6 +2237,268 @@ class ForwardMeshAttributes : public ::testing::Test {
     std::optional<duct::tests::rendering::GpuWindowSetupResult> setup_;
 };
 
+class ForwardChunkedUploads : public ForwardMeshAttributes {
+  protected:
+    auto ConfigureUploadRuntime(std::uint64_t capacity) -> duct::Result<void> {
+        using namespace duct;
+        auto& context = setup_->context;
+        DUCT_TRY_ASSIGN(
+            auto runtime,
+            gpu_runtime::Runtime::Create(
+                {.device = context.device.get(),
+                 .stagingRingCapacityBytes = capacity,
+                 .uploadStagingAllocationProbe = [this, capacity](const rhi::BufferDesc& desc) {
+                     peak_ = (std::max)(peak_, desc.size);
+                     ++allocations_;
+                     if (desc.size > capacity)
+                         return Result<void>::Err(ErrorCode::InvalidState,
+                                                  "staging exceeded test budget",
+                                                  ErrorSubsystem::Rendering);
+                     return Result<void>::Ok();
+                 }}));
+        context.gpuRuntime = std::make_unique<gpu_runtime::Runtime>(std::move(runtime));
+        return Result<void>::Ok();
+    }
+
+    std::uint64_t peak_ = 0, allocations_ = 0;
+};
+
+TEST_F(ForwardChunkedUploads, OneMiBStagingReadsBackLargeBufferAndTextureByteForByte) {
+    using namespace duct;
+    constexpr std::uint64_t cap = 1U << 20;
+    ASSERT_TRUE(ConfigureUploadRuntime(cap).IsOk());
+    auto& ctx = setup_->context;
+    auto& gpu = *ctx.gpuRuntime;
+    auto& device = *ctx.device;
+    constexpr std::size_t size = 7 * cap / 2, destination = 768;
+    constexpr std::uint32_t width = 769, height = 1025;
+    constexpr auto format = rhi::Format::R8G8B8A8_UNorm;
+    auto buffer =
+        gpu.CreateBuffer({.size = size + destination,
+                          .usage = rhi::BufferUsage::TransferSrc | rhi::BufferUsage::TransferDst});
+    ASSERT_TRUE(buffer.IsOk()) << FormatError(buffer.GetError());
+    auto texture =
+        gpu.CreateTexture({.width = width,
+                           .height = height,
+                           .format = format,
+                           .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferSrc |
+                                    rhi::TextureUsage::TransferDst});
+    ASSERT_TRUE(texture.IsOk()) << FormatError(texture.GetError());
+    constexpr std::uint32_t tight = width * 4;
+    const auto alignment =
+        (std::max)(std::uint64_t{1}, device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
+    const auto pitch = static_cast<std::uint32_t>((tight + alignment - 1) / alignment * alignment);
+    const auto readBytes =
+        (std::max)(static_cast<std::uint64_t>(pitch) * height, std::uint64_t{size});
+    const auto readback = gpu.CreateBuffer({.size = readBytes,
+                                            .usage = rhi::BufferUsage::TransferDst,
+                                            .memoryUsage = rhi::MemoryUsage::GpuToCpu});
+    ASSERT_TRUE(readback.IsOk()) << FormatError(readback.GetError());
+    std::vector<std::byte> source(size), pixels(static_cast<std::size_t>(tight) * height);
+    const auto fillPattern = [](std::span<std::byte> data, unsigned seed) {
+        for (std::size_t i = 0; i < data.size(); ++i)
+            data[i] = static_cast<std::byte>((i ^ (i >> 9U) ^ 37U * (i >> 20U) ^ seed) & 255U);
+    };
+    std::vector<std::byte> received(readBytes);
+    for (const bool batched : {false, true}) {
+        SCOPED_TRACE(batched);
+        fillPattern(source, batched ? 0x46 : 0x9a);
+        fillPattern(pixels, batched ? 0xa1 : 0x17);
+        const gpu_runtime::BufferUploadRequest bufferRequest{
+            .dst = buffer.Unwrap(), .dstOffset = destination, .data = source};
+        const gpu_runtime::TextureUploadRequest textureRequest{.dst = texture.Unwrap(),
+                                                               .width = width,
+                                                               .height = height,
+                                                               .format = format,
+                                                               .data = pixels};
+        const auto before = gpu.CaptureUploadSubmissionDiagnostics();
+        if (batched) {
+            auto batch = gpu.BeginUploadBatch("byte exact mixed staging").Unwrap();
+            ASSERT_TRUE(gpu.QueueUpload(batch, bufferRequest).IsOk());
+            ASSERT_TRUE(gpu.QueueUpload(batch, textureRequest).IsOk());
+            const auto submitted = gpu.SubmitUploadBatch(batch);
+            ASSERT_TRUE(submitted.IsOk()) << FormatError(submitted.GetError());
+            ASSERT_TRUE(gpu.ConsumeUploadBatch(batch).IsOk());
+        } else {
+            const auto bufferTicket = gpu.UploadBuffer(bufferRequest);
+            ASSERT_TRUE(bufferTicket.IsOk()) << FormatError(bufferTicket.GetError());
+            ASSERT_TRUE(gpu.ConsumeUpload(bufferTicket.Unwrap()).IsOk());
+            const auto textureTicket = gpu.UploadTexture2D(textureRequest);
+            ASSERT_TRUE(textureTicket.IsOk()) << FormatError(textureTicket.GetError());
+            ASSERT_TRUE(gpu.ConsumeUpload(textureTicket.Unwrap()).IsOk());
+        }
+        const auto after = gpu.CaptureUploadSubmissionDiagnostics();
+        EXPECT_GE(after.blockingSubmissionCount - before.blockingSubmissionCount, 7U);
+        EXPECT_EQ(after.stagingCopyBytes - before.stagingCopyBytes,
+                  size + static_cast<std::uint64_t>(pitch) * height);
+        auto bufferCopy =
+            device.CopyBuffer(buffer.Unwrap(), readback.Unwrap(), destination, 0, size);
+        ASSERT_TRUE(bufferCopy.IsOk()) << FormatError(bufferCopy.GetError());
+        ASSERT_TRUE(
+            device.ReadBuffer(readback.Unwrap(), 0, std::span(received).first(size)).IsOk());
+        EXPECT_TRUE(std::ranges::equal(source, std::span(received).first(size)));
+        const auto textureCopy = device.CopyTextureToBuffer(
+            texture.Unwrap(), readback.Unwrap(),
+            {.bufferRowLength = pitch == tight ? 0U : pitch / 4, .width = width, .height = height});
+        ASSERT_TRUE(textureCopy.IsOk()) << FormatError(textureCopy.GetError());
+        ASSERT_TRUE(
+            device
+                .ReadBuffer(readback.Unwrap(), 0,
+                            std::span(received).first(static_cast<std::size_t>(pitch) * height))
+                .IsOk());
+        for (std::size_t row = 0; row < height; ++row)
+            ASSERT_TRUE(std::ranges::equal(std::span(pixels).subspan(row * tight, tight),
+                                           std::span(received).subspan(row * pitch, tight)))
+                << row;
+    }
+    EXPECT_EQ(peak_, cap);
+    EXPECT_EQ(allocations_, 3U);
+    ASSERT_TRUE(
+        gpu_runtime::RetireAfterCompletedWork(gpu, readback.Unwrap(), "chunk readback").IsOk());
+    ASSERT_TRUE(gpu_runtime::RetireAfterCompletedWork(gpu, buffer.Unwrap(), "chunk buffer").IsOk());
+    ASSERT_TRUE(
+        gpu_runtime::RetireAfterCompletedWork(gpu, texture.Unwrap(), "chunk texture").IsOk());
+}
+
+TEST_F(ForwardChunkedUploads, PublishedSponzaAndBistroRenderWithDefaultStagingBudget) {
+    using namespace duct;
+    const auto root =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_CHUNKED_UPLOAD_PROJECTS");
+    ASSERT_TRUE(root.IsOk()) << FormatError(root.GetError());
+    if (!root.Unwrap())
+        GTEST_SKIP() << "Set DUCT_CHUNKED_UPLOAD_PROJECTS to the verification folder containing "
+                        "the published projects";
+    const auto cap = gpu_runtime::CreateDesc{}.stagingRingCapacityBytes;
+    ASSERT_EQ(cap, 64U * 1024U * 1024U);
+    ASSERT_TRUE(ConfigureUploadRuntime(cap).IsOk());
+    auto& ctx = setup_->context;
+    auto& gpu = *ctx.gpuRuntime;
+    struct Package {
+        const char* directory;
+        const char* name;
+    };
+    constexpr char sponza[] = "NewSponza2022/Content/Sponza2022";
+    constexpr char bistro[] = "Bistro/Content/Bistro";
+    const std::array packages{Package{sponza, "Base"},
+                              Package{sponza, "Curtains"},
+                              Package{sponza, "Ivy"},
+                              Package{sponza, "Trees"},
+                              Package{bistro, "BistroInterior"},
+                              Package{bistro, "BistroExterior_Part1"},
+                              Package{bistro, "BistroExterior_Part2"},
+                              Package{bistro, "BistroExterior_Part3"},
+                              Package{bistro, "BistroExterior_Part4"}};
+    for (const auto& package : packages) {
+        SCOPED_TRACE(package.name);
+        const auto loaded = [&]() -> Result<void> {
+            tests::rendering::ForwardGpuScene scene;
+            DUCT_TRY(scene.vfs.Mount(
+                {.virtualRoot = "/published",
+                 .physicalRoot = std::filesystem::path{*root.Unwrap()} / package.directory}));
+            DUCT_TRY_ASSIGN(const auto manifest,
+                            asset_manifest_io::LoadAndMountManifest(
+                                scene.vfs, scene.assets,
+                                std::string("/published/") + package.name + ".ductmanifest"));
+            DUCT_TRY_ASSIGN(const auto path, scene.assets.GetPath(manifest.rootMeshAssetId));
+            DUCT_TRY_ASSIGN(const auto handle, scene.resources.Load<MeshResource>(path));
+            DUCT_TRY_ASSIGN(const auto loadedMesh, scene.resources.Get<MeshResource>(handle));
+            const auto& mesh = loadedMesh.get();
+            const auto vb = mesh.GetStaticVertexBytes().size();
+            const auto ib = mesh.GetIndices().size_bytes();
+            std::uint64_t textureCount = 0;
+            std::vector<resource::Ref<MaterialResource>> materials;
+            for (const auto& asset : manifest.assets) {
+                if (asset.typeHash == resource::Traits<MaterialResource>::GetTypeHash()) {
+                    DUCT_TRY(
+                        scene.resources.Load<MaterialResource>(asset.vfsPath).Map([](auto) {}));
+                    if (materials.size() <= asset.slot)
+                        materials.resize(static_cast<std::size_t>(asset.slot) + 1U);
+                    materials[asset.slot].assetId = asset.assetId;
+                } else if (asset.typeHash ==
+                           resource::Traits<resource::TextureResource>::GetTypeHash()) {
+                    DUCT_TRY(scene.resources.Load<resource::TextureResource>(asset.vfsPath)
+                                 .Map([](auto) {}));
+                    ++textureCount;
+                }
+            }
+            DUCT_TRY_ASSIGN(const auto entity, scene.scene.CreateEntity());
+            DUCT_TRY_ASSIGN(auto renderer, scene.world.AddComponent<scene::MeshRenderer>(entity));
+            renderer.get().meshRef.assetId = manifest.rootMeshAssetId;
+            renderer.get().materials = std::move(materials);
+            AddAmbientOnlyLight(scene.scene, scene.world);
+            const auto options = editor::ViewportController::BuildScenePreviewCreateOptions();
+            DUCT_TRY(scene.Start(ctx, DUCT_SHADER_DIR, options, kRenderOwner));
+            const auto& bounds = mesh.GetBoundingBox();
+            const auto center = (bounds.min + bounds.max) * .5F;
+            const auto span = bounds.max - bounds.min;
+            const auto scale = (std::max)({span.x, span.y, span.z, 1.F});
+            scene::CameraView camera;
+            camera.hasActiveCamera = true;
+            camera.cameraPosition = center + float3{.22F, .15F, .25F} * scale;
+            DUCT_TRY_ASSIGN(camera.viewMatrix,
+                            float4x4::TryLookAt(camera.cameraPosition, center, {0, 1, 0}));
+            DUCT_TRY_ASSIGN(camera.projectionMatrix,
+                            float4x4::TryPerspective(1.0F, 1.F, .01F, scale * 5.F));
+            camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+            peak_ = allocations_ = 0;
+            const auto before = gpu.CaptureUploadSubmissionDiagnostics();
+            const auto validationBefore = ctx.device->GetValidationDiagnostics()->CaptureReport();
+            render_runtime::FrameDiagnostics stats;
+            DUCT_TRY_ASSIGN(
+                const auto frame,
+                RenderAndReadViewport(
+                    *ctx.platform, *ctx.device, ctx.primaryPresentationTarget, *scene.runtime,
+                    *scene.lifecycle, camera, {},
+                    {{.outputId = {"published.scene"},
+                      .camera = render_runtime::ViewExternalCamera{camera},
+                      .extent = {128, 128},
+                      .clearColor = editor::ViewportController::BuildPreviewClearColor()}},
+                    nullptr, {}, nullptr, {}, [&](frame_graph::Graph&) -> Result<void> {
+                        stats = scene.runtime->GetFrameDiagnostics();
+                        return Result<void>::Ok();
+                    }));
+            const auto after = gpu.CaptureUploadSubmissionDiagnostics();
+            const auto errors = ctx.device->GetValidationDiagnostics()->CaptureReport().errorCount -
+                                validationBefore.errorCount;
+            EXPECT_EQ(errors, 0U);
+            EXPECT_GT(stats.preparedGeometryCount, 0U);
+            EXPECT_GE(after.stagingCopyBytes - before.stagingCopyBytes, vb + ib);
+            EXPECT_GE(after.blockingSubmissionCount - before.blockingSubmissionCount, 2U);
+            EXPECT_EQ(peak_, cap);
+            EXPECT_EQ(allocations_, 1U);
+            EXPECT_GT(textureCount, 0U);
+            EXPECT_GE(stats.residency.current.textureCount, textureCount);
+            if (std::string_view(package.name) == "Base") {
+                const auto stride = frame.pixels.size() / (frame.width * frame.height);
+                const auto pixels = std::span(frame.pixels);
+                const auto front = pixels.first(stride);
+                bool varies = false;
+                for (std::size_t byte = stride; byte < pixels.size(); byte += stride)
+                    if (!std::ranges::equal(front, pixels.subspan(byte, stride))) {
+                        varies = true;
+                        break;
+                    }
+                EXPECT_TRUE(varies) << "Base editor viewport returned a flat clear";
+            }
+            std::printf(
+                "[Chunked scene] %s VB=%zu IB=%zu staging=%llu submissions=%llu "
+                "submit_ms=%.3f bytes=%llu loaded_textures=%llu resident_textures=%u errors=%llu\n",
+                package.name, vb, ib, static_cast<unsigned long long>(peak_),
+                static_cast<unsigned long long>(after.blockingSubmissionCount -
+                                                before.blockingSubmissionCount),
+                static_cast<double>(after.blockingSubmissionNanoseconds -
+                                    before.blockingSubmissionNanoseconds) /
+                    1e6,
+                static_cast<unsigned long long>(after.stagingCopyBytes - before.stagingCopyBytes),
+                static_cast<unsigned long long>(textureCount), stats.residency.current.textureCount,
+                static_cast<unsigned long long>(errors));
+            std::fflush(stdout);
+            return scene.Shutdown();
+        }();
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    }
+}
+
 namespace ao_contract {
 using namespace duct;
 using namespace duct::rhi;

@@ -287,7 +287,7 @@ class MockCommandList final : public duct::rhi::CommandList {
                                           duct::rhi::TextureBlockLayout block) noexcept
     -> std::size_t {
     return block.RowBytes(MockMipExtent(desc.width, mipLevel)) *
-           block.Rows(MockMipExtent(desc.height, mipLevel));
+           block.Rows(MockMipExtent(desc.height, mipLevel)) * MockMipExtent(desc.depth, mipLevel);
 }
 
 [[nodiscard]] inline auto MockTextureAllocationBytes(const duct::rhi::TextureDesc& desc)
@@ -348,6 +348,12 @@ class MockCommandList final : public duct::rhi::CommandList {
                                               duct::ErrorSubsystem::Rendering);
     }
 
+    const auto mipDepth = MockMipExtent(desc.depth, region.subresource.mipLevel);
+    if (region.offsetZ >= mipDepth || region.depth > mipDepth - region.offsetZ) {
+        return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
+                                              "mock: copy region depth exceeds texture bounds",
+                                              duct::ErrorSubsystem::Rendering);
+    }
     if (!block.IsRegionAligned(region.offsetX, region.offsetY, region.width, region.height,
                                mipWidth, mipHeight)) {
         return duct::Result<std::size_t>::Err(duct::ErrorCode::InvalidData,
@@ -362,6 +368,7 @@ class MockCommandList final : public duct::rhi::CommandList {
     const std::size_t currentMipBytes = MockMipByteSize(desc, region.subresource.mipLevel, block);
     const std::size_t rowStride = block.RowBytes(mipWidth);
     offset += currentMipBytes * static_cast<std::size_t>(region.subresource.arrayLayer);
+    offset += static_cast<std::size_t>(region.offsetZ) * block.Rows(mipHeight) * rowStride;
     offset += (region.offsetY / block.blockHeight) * rowStride;
     offset += (region.offsetX / block.blockWidth) * block.bytesPerBlock;
     return duct::Result<std::size_t>::Ok(offset);
@@ -379,7 +386,18 @@ MockBufferTextureRequiredSize(const duct::rhi::BufferTextureCopyRegion& region,
                                                 "mock: buffer texture copy byte size overflow",
                                                 duct::ErrorSubsystem::Rendering);
     }
-    return duct::Result<std::uint64_t>::Ok((rows - 1) * rowBytes + lastRowBytes);
+    const auto tail = (rows - 1) * rowBytes + lastRowBytes;
+    const auto sliceRows =
+        block.Rows(region.bufferImageHeight == 0 ? region.height : region.bufferImageHeight);
+    const auto max = (std::numeric_limits<std::uint64_t>::max)();
+    if (region.depth > 1 &&
+        (sliceRows > max / rowBytes || region.depth - 1 > (max - tail) / (sliceRows * rowBytes))) {
+        return duct::Result<std::uint64_t>::Err(duct::ErrorCode::InvalidData,
+                                                "mock: buffer texture copy depth size overflow",
+                                                duct::ErrorSubsystem::Rendering);
+    }
+    return duct::Result<std::uint64_t>::Ok(
+        region.depth == 1 ? tail : (region.depth - 1) * sliceRows * rowBytes + tail);
 }
 
 struct MockBindGroupLayout {
@@ -1432,17 +1450,25 @@ class MockDevice final : public duct::rhi::Device {
         const auto dstRowStride =
             block.RowBytes(MockMipExtent(texture.desc.width, region.subresource.mipLevel));
         const auto rowCopyBytes = block.RowBytes(region.width);
-        const auto dstCopyBytes = (block.Rows(region.height) - 1U) * dstRowStride + rowCopyBytes;
-        if (texture.storage.size() < dstOffset + dstCopyBytes) {
-            texture.storage.resize(dstOffset + dstCopyBytes);
-        }
+        const auto rows = block.Rows(region.height);
+        const auto dstSlice = dstRowStride * block.Rows(MockMipExtent(texture.desc.height,
+                                                                      region.subresource.mipLevel));
+        const auto dstEnd =
+            dstOffset + (region.depth - 1) * dstSlice + (rows - 1) * dstRowStride + rowCopyBytes;
+        if (texture.storage.size() < dstEnd)
+            texture.storage.resize(dstEnd);
         const auto srcRowStride =
             block.RowBytes(region.bufferRowLength == 0 ? region.width : region.bufferRowLength);
-        for (std::uint32_t row = 0; row < block.Rows(region.height); ++row) {
-            std::memcpy(texture.storage.data() + dstOffset + row * dstRowStride,
-                        srcStorage.data() + static_cast<std::size_t>(region.bufferOffset) +
-                            row * srcRowStride,
-                        rowCopyBytes);
+        const auto srcSlice =
+            srcRowStride *
+            block.Rows(region.bufferImageHeight == 0 ? region.height : region.bufferImageHeight);
+        for (std::uint32_t z = 0; z < region.depth; ++z) {
+            for (std::uint64_t row = 0; row < rows; ++row) {
+                std::memcpy(texture.storage.data() + dstOffset + z * dstSlice + row * dstRowStride,
+                            srcStorage.data() + region.bufferOffset + z * srcSlice +
+                                row * srcRowStride,
+                            rowCopyBytes);
+            }
         }
         return duct::Result<void>::Ok();
     }
@@ -1455,8 +1481,8 @@ class MockDevice final : public duct::rhi::Device {
         }
 
         ++copyBatchSubmissionCount_;
-        if (failNextCopyBatch_) {
-            failNextCopyBatch_ = false;
+        if (copyBatchSubmissionCount_ == failingCopyBatch_) {
+            failingCopyBatch_ = 0;
             return duct::Result<duct::rhi::BlockingCopyBatchCompletion>::Err(
                 duct::ErrorCode::BackendFailure, "mock: blocking copy batch submission failure",
                 duct::ErrorSubsystem::Rendering);
@@ -2280,7 +2306,10 @@ class MockDevice final : public duct::rhi::Device {
     void SetFailNextCreateTexture(bool value) { failNextCreateTexture_ = value; }
     void SetFailNextCreateSampler(bool value) { failNextCreateSampler_ = value; }
     void SetFailNextCopyBufferToTexture(bool value) { failNextCopyBufferToTexture_ = value; }
-    void SetFailNextCopyBatch(bool value) noexcept { failNextCopyBatch_ = value; }
+    void SetFailNextCopyBatch(bool value) noexcept {
+        failingCopyBatch_ = value ? copyBatchSubmissionCount_ + 1 : 0;
+    }
+    void SetFailCopyBatchNumber(std::size_t number) noexcept { failingCopyBatch_ = number; }
     void SetFailNextReadBuffer(bool value) { failNextReadBuffer_ = value; }
     void SetFailNextCopyTextureToBuffer(bool value) { failNextCopyTextureToBuffer_ = value; }
     void SetFailNextWaitForFrameCompletion(bool value) { failNextWaitForFrameCompletion_ = value; }
@@ -2513,7 +2542,7 @@ class MockDevice final : public duct::rhi::Device {
     bool failNextCreateTexture_ = false;
     bool failNextCreateSampler_ = false;
     bool failNextCopyBufferToTexture_ = false;
-    bool failNextCopyBatch_ = false;
+    std::size_t failingCopyBatch_ = 0;
     bool failNextReadBuffer_ = false;
     bool failNextCopyTextureToBuffer_ = false;
     bool failNextWaitForFrameCompletion_ = false;

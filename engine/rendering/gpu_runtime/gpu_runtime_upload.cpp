@@ -6,139 +6,224 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <string>
-#include <type_traits>
-#include <variant>
 #include <vector>
 
 namespace duct::gpu_runtime {
 
 namespace {
 
-[[nodiscard]] auto BuildTextureUploadStagingData(const TextureUploadLayoutInfo& layout,
-                                                 std::uint64_t rowCopyBytes, std::uint32_t height,
-                                                 std::uint32_t depth,
-                                                 std::span<const std::byte> source)
-    -> Result<std::vector<std::byte>> {
-    if (!layout.requiresStagingRepack) {
-        return Result<std::vector<std::byte>>::Ok({});
+[[nodiscard]] auto ValidateBufferUpload(const BufferUploadRequest& request,
+                                        const rhi::BufferInfo& info) -> Result<void> {
+    if (!request.dst.IsValid() || request.data.empty())
+        return MakeInvalidData("GPU upload requires a buffer and non-empty data");
+    if (request.dstOffset > info.size || request.data.size() > info.size - request.dstOffset)
+        return MakeInvalidData("GPU upload exceeds destination buffer size");
+    if (info.memoryUsage == rhi::MemoryUsage::GpuOnly) {
+        if (!rhi::HasAnyFlag(info.usage, rhi::BufferUsage::TransferDst))
+            return MakeInvalidData("GPU buffer upload requires TransferDst");
+        if (request.dstOffset % 4 != 0 || request.data.size() % 4 != 0)
+            return MakeInvalidData("GPU buffer upload offset and size must be 4-byte aligned");
     }
-    if (layout.copyRequiredBytes >
-        static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)())) {
-        return Result<std::vector<std::byte>>::Err(
-            ErrorCode::InvalidData,
-            "GpuRuntime::UploadTexture2D: staging repack size exceeds addressable memory",
-            duct::ErrorSubsystem::Rendering);
-    }
-
-    std::vector<std::byte> staging(static_cast<std::size_t>(layout.copyRequiredBytes),
-                                   std::byte{0});
-    const auto rowBytes = static_cast<std::size_t>(rowCopyBytes);
-    for (std::uint32_t slice = 0; slice < depth; ++slice) {
-        for (std::uint32_t row = 0; row < height; ++row) {
-            const std::uint64_t sourceOffset =
-                static_cast<std::uint64_t>(slice) * layout.slicePitch +
-                static_cast<std::uint64_t>(row) * layout.rowPitch;
-            const std::uint64_t stagingOffset =
-                static_cast<std::uint64_t>(slice) * layout.copySlicePitch +
-                static_cast<std::uint64_t>(row) * layout.copyRowPitch;
-            std::copy_n(source.data() + static_cast<std::size_t>(sourceOffset), rowBytes,
-                        staging.data() + static_cast<std::size_t>(stagingOffset));
-        }
-    }
-    return Result<std::vector<std::byte>>::Ok(std::move(staging));
+    return Result<void>::Ok();
 }
 
-// Cleanup set for a staging submission that owns exactly one ticket.
-[[nodiscard]] auto SingleTicketSpan(const UploadTicket& ticket) noexcept
-    -> std::span<const UploadTicket> {
-    return std::span<const UploadTicket>(&ticket, 1);
+[[nodiscard]] auto BufferTarget(const BufferUploadRequest& request) -> ResourceSubrange {
+    return {.kind = UploadResourceKind::Buffer,
+            .buffer = request.dst,
+            .byteOffset = request.dstOffset,
+            .byteSize = request.data.size()};
+}
+
+// Align an offset without overflowing at the capacity boundary.
+[[nodiscard]] auto AlignWithin(std::uint64_t offset, std::uint64_t alignment,
+                               std::uint64_t capacity) noexcept -> std::uint64_t {
+    const auto padding = (alignment - offset % alignment) % alignment;
+    return padding <= capacity - offset ? offset + padding : capacity;
 }
 
 } // namespace
 
-// Shared staging submission for the staging-copy call sites: creates the staging buffer, writes
-// the caller-prepared bytes, runs `issueCopy`, and destroys the buffer. On any failure the staged
-// tickets are failed and their cleanup error is attached to the primary error. `issueCopy` returns
-// the copy operation count reported by the device.
-template <typename CopyFn>
-auto Runtime::SubmitStagingCopy(const StagingCopyRequest& request,
-                                std::span<const UploadTicket> cleanupTickets, CopyFn&& issueCopy)
-    -> Result<std::uint64_t> {
-    const auto failSubmission = [&](Error&& primary, std::string primaryContext) {
-        return Result<std::uint64_t>::Err(
-            WithFailedStagedUploads(std::move(primary).WithContext(std::move(primaryContext)),
-                                    FailStagedUploads(cleanupTickets)));
-    };
+struct Runtime::StagingUpload {
+    ResourceSubrange target{};
+    std::span<const std::byte> source{};
+    rhi::BufferTextureCopyRegion region{};
+    TextureUploadLayoutInfo layout{};
+    std::vector<std::byte> ownedBytes{};
 
-    const rhi::BufferDesc stagingDesc{
-        .size = request.stagingSize,
-        .usage = rhi::BufferUsage::TransferSrc,
-        .memoryUsage = rhi::MemoryUsage::CpuToGpu,
-        .debugName = request.stagingDebugName,
-    };
-    auto stagingResult = [&]() -> Result<rhi::BufferHandle> {
-        if (state_->uploadStagingAllocationProbe)
-            DUCT_TRY(state_->uploadStagingAllocationProbe(stagingDesc));
-        return state_->device->CreateBuffer(stagingDesc);
-    }();
-    if (stagingResult.IsErr()) {
-        return failSubmission(std::move(stagingResult).TakeError(), request.stagingCreateContext);
-    }
-    const auto staging = stagingResult.Unwrap();
-
-    auto writeResult = state_->device->WriteBuffer(staging, 0, request.stagingBytes);
-    if (writeResult.IsErr()) {
-        state_->device->DestroyBuffer(staging);
-        return failSubmission(std::move(writeResult).TakeError(),
-                              std::string(request.operation) + ": staging write failed");
+    void OwnSource() {
+        ownedBytes.assign(source.begin(), source.end());
+        source = ownedBytes;
     }
 
-    const auto copyStart = std::chrono::steady_clock::now();
-    auto copyResult = issueCopy(staging);
-    const auto copyEnd = std::chrono::steady_clock::now();
-    state_->device->DestroyBuffer(staging);
-    if (copyResult.IsErr()) {
-        return failSubmission(std::move(copyResult).TakeError(),
-                              std::string(request.operation) + ": copy failed");
+    [[nodiscard]] auto Alignment(std::uint64_t deviceAlignment) const noexcept -> std::uint64_t {
+        const auto blockBytes =
+            target.kind == UploadResourceKind::Texture
+                ? rhi::FormatBlockLayout(target.textureDesc.format).bytesPerBlock
+                : 4U;
+        return std::lcm(deviceAlignment, static_cast<std::uint64_t>(blockBytes));
     }
-    const auto copyOperationCount = copyResult.Unwrap();
-    {
-        std::lock_guard lock(state_->mutex);
-        state_->uploadSubmissionDiagnostics.stagingCopyOperationCount += copyOperationCount;
-        state_->uploadSubmissionDiagnostics.stagingCopyBytes += request.stagingCopyBytes;
-        ++state_->uploadSubmissionDiagnostics.blockingSubmissionCount;
-        state_->uploadSubmissionDiagnostics.blockingSubmissionNanoseconds +=
-            static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(copyEnd - copyStart).count());
-        state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission =
-            (std::max)(state_->uploadSubmissionDiagnostics.maxCopyOperationsPerSubmission,
-                       copyOperationCount);
+};
+
+struct Runtime::StagingChunk {
+    rhi::Device& device;
+    rhi::BufferHandle buffer;
+    const std::uint64_t capacity;
+    const char* operation;
+    std::uint64_t cursor = 0;
+    std::vector<rhi::BlockingCopyCommand> commands{};
+    UploadSubmissionDiagnostics diagnostics{};
+
+    auto Flush() -> Result<void> {
+        if (commands.empty())
+            return Result<void>::Ok();
+        const auto start = std::chrono::steady_clock::now();
+        auto copied = device.ExecuteBlockingCopyBatch(commands);
+        if (copied.IsErr())
+            return duct::PropagateError(
+                std::move(copied).TakeError(),
+                std::string(operation) + ": copy failed at chunk " +
+                    std::to_string(diagnostics.blockingSubmissionCount + 1));
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        const auto count = copied.Unwrap().copyOperationCount;
+        diagnostics.stagingCopyOperationCount += count;
+        diagnostics.stagingCopyBytes += pendingBytes;
+        ++diagnostics.blockingSubmissionCount;
+        diagnostics.blockingSubmissionNanoseconds += static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+        diagnostics.maxCopyOperationsPerSubmission =
+            (std::max)(diagnostics.maxCopyOperationsPerSubmission, count);
+        commands.clear();
+        pendingBytes = cursor = 0;
+        return Result<void>::Ok();
     }
-    return Result<std::uint64_t>::Ok(copyOperationCount);
-}
+
+    auto Place(std::uint64_t alignment, std::uint64_t minimum) -> Result<std::uint64_t> {
+        const auto offset = AlignWithin(cursor, alignment, capacity);
+        if (capacity - offset >= minimum)
+            return Result<std::uint64_t>::Ok(offset);
+        DUCT_TRY(Flush());
+        return Result<std::uint64_t>::Ok(0);
+    }
+
+    auto Write(std::uint64_t offset, std::span<const std::byte> bytes) -> Result<void> {
+        auto written = device.WriteBuffer(buffer, offset, bytes);
+        if (written.IsErr())
+            return duct::PropagateError(std::move(written).TakeError(),
+                                        std::string(operation) + ": staging write failed");
+        return Result<void>::Ok();
+    }
+
+    auto AddBuffer(const StagingUpload& upload, std::uint64_t alignment) -> Result<void> {
+        auto remaining = upload.source;
+        auto destination = upload.target.byteOffset;
+        while (!remaining.empty()) {
+            DUCT_TRY_ASSIGN(const auto offset, Place(alignment, 4));
+            const auto size = (std::min)(static_cast<std::uint64_t>(remaining.size()),
+                                         (capacity - offset) / 4 * 4);
+            DUCT_TRY(Write(offset, remaining.first(static_cast<std::size_t>(size))));
+            commands.emplace_back(rhi::BlockingBufferCopy{.src = buffer,
+                                                          .dst = upload.target.buffer,
+                                                          .srcOffset = offset,
+                                                          .dstOffset = destination,
+                                                          .size = size});
+            destination += size;
+            remaining = remaining.subspan(static_cast<std::size_t>(size));
+            cursor = offset + size;
+            pendingBytes += size;
+        }
+        return Result<void>::Ok();
+    }
+
+    auto WriteTexture(const StagingUpload& upload, std::uint64_t offset, std::uint64_t srcOffset,
+                      std::uint64_t rows, std::uint64_t depth, std::uint64_t rowBytes)
+        -> Result<void> {
+        const auto& layout = upload.layout;
+        const auto tail = (rows - 1) * layout.rowPitch + rowBytes;
+        const auto targetSlice = rows * layout.copyRowPitch;
+        if (layout.rowPitch == layout.copyRowPitch &&
+            (depth == 1 || layout.slicePitch == targetSlice)) {
+            const auto size = (depth - 1) * layout.slicePitch + tail;
+            return Write(offset, upload.source.subspan(static_cast<std::size_t>(srcOffset),
+                                                       static_cast<std::size_t>(size)));
+        }
+        for (std::uint64_t z = 0; z < depth; ++z) {
+            auto source = srcOffset + z * layout.slicePitch;
+            auto destination = offset + z * targetSlice;
+            if (layout.rowPitch == layout.copyRowPitch) {
+                DUCT_TRY(Write(destination, upload.source.subspan(static_cast<std::size_t>(source),
+                                                                  static_cast<std::size_t>(tail))));
+                continue;
+            }
+            for (std::uint64_t row = 0; row < rows; ++row) {
+                DUCT_TRY(
+                    Write(destination, upload.source.subspan(static_cast<std::size_t>(source),
+                                                             static_cast<std::size_t>(rowBytes))));
+                source += layout.rowPitch;
+                destination += layout.copyRowPitch;
+            }
+        }
+        return Result<void>::Ok();
+    }
+
+    auto AddTexture(const StagingUpload& upload, std::uint64_t alignment) -> Result<void> {
+        const auto block = rhi::FormatBlockLayout(upload.target.textureDesc.format);
+        const auto& layout = upload.layout;
+        const auto rows = block.Rows(upload.region.height);
+        const auto rowBytes = block.RowBytes(upload.region.width);
+        std::uint64_t row = 0;
+        std::uint32_t slice = 0;
+        while (slice < upload.region.depth) {
+            DUCT_TRY_ASSIGN(const auto offset, Place(alignment, layout.copyRowPitch));
+            const auto available = capacity - offset;
+            // Keep consecutive complete slices together. If even one slice cannot fit,
+            // stream its block rows, including a partial block only at the original mip edge.
+            const auto depth = row == 0 && available >= layout.copySlicePitch
+                                   ? static_cast<std::uint32_t>(
+                                         (std::min)(std::uint64_t{upload.region.depth - slice},
+                                                    available / layout.copySlicePitch))
+                                   : 1U;
+            const auto bandRows =
+                depth > 1 ? rows : (std::min)(rows - row, available / layout.copyRowPitch);
+            const auto y = row * block.blockHeight;
+            auto region = upload.region;
+            region.bufferOffset = offset;
+            region.offsetY += static_cast<std::uint32_t>(y);
+            region.offsetZ += slice;
+            region.height = static_cast<std::uint32_t>(
+                (std::min)(std::uint64_t{upload.region.height} - y, bandRows * block.blockHeight));
+            region.depth = depth;
+            const auto size = bandRows * layout.copyRowPitch * depth;
+            DUCT_TRY(WriteTexture(upload, offset, slice * layout.slicePitch + row * layout.rowPitch,
+                                  bandRows, depth, rowBytes));
+            commands.emplace_back(rhi::BlockingBufferToTextureCopy{
+                .src = buffer, .dst = upload.target.texture, .region = region});
+            cursor = offset + size;
+            pendingBytes += size;
+            row += bandRows;
+            if (row == rows) {
+                row = 0;
+                slice += depth;
+            }
+        }
+        return Result<void>::Ok();
+    }
+
+  private:
+    std::uint64_t pendingBytes = 0;
+
+  public:
+    StagingChunk(rhi::Device& deviceIn, rhi::BufferHandle bufferIn, std::uint64_t capacityIn,
+                 const char* operationIn)
+        : device(deviceIn), buffer(bufferIn), capacity(capacityIn), operation(operationIn) {}
+};
 
 struct UploadBatch::Impl {
-    struct PendingBuffer {
-        rhi::BufferHandle dst{};
-        std::uint64_t dstOffset = 0;
-        std::vector<std::byte> bytes{};
-        ResourceSubrange target{};
-    };
-
-    struct PendingTexture {
-        rhi::TextureHandle dst{};
-        rhi::BufferTextureCopyRegion region{};
-        std::vector<std::byte> bytes{};
-        ResourceSubrange target{};
-    };
-
-    using PendingCopy = std::variant<PendingBuffer, PendingTexture>;
-
     UploadBatchState state = UploadBatchState::Open;
     const void* ownerIdentity = nullptr;
     std::string debugName{};
-    std::vector<PendingCopy> copies{};
+    std::vector<Runtime::StagingUpload> copies{};
     std::vector<UploadTicket> tickets{};
 };
 
@@ -183,211 +268,125 @@ auto Runtime::BeginUploadBatch(const char* debugName) -> Result<UploadBatch> {
     return Result<UploadBatch>::Ok(UploadBatch(std::move(impl)));
 }
 
+auto Runtime::ValidateOpenUploadBatch(const UploadBatch& batch, const char* operation) const
+    -> Result<void> {
+    DUCT_TRY(ValidateRuntimeState(state_, operation));
+    if (!batch.impl_ || batch.impl_->ownerIdentity != state_.get())
+        return MakeInvalidData("Upload batch belongs to another runtime");
+    if (batch.impl_->state != UploadBatchState::Open)
+        return MakeInvalidData("Upload batch is not open");
+    return Result<void>::Ok();
+}
+
 auto Runtime::QueueUpload(UploadBatch& batch, const BufferUploadRequest& request) -> Result<void> {
-    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::QueueUpload(buffer)");
-    if (stateValidation.IsErr()) {
-        return stateValidation;
-    }
-    if (!batch.impl_ || batch.impl_->ownerIdentity != state_.get()) {
-        return MakeInvalidData("GpuRuntime::QueueUpload: batch belongs to another runtime");
-    }
-    if (batch.impl_->state != UploadBatchState::Open) {
-        return MakeInvalidData("GpuRuntime::QueueUpload: batch is not open");
-    }
-    if (!request.dst.IsValid() || request.data.empty()) {
-        return MakeInvalidData(
-            "GpuRuntime::QueueUpload: buffer handle and non-empty data are required");
-    }
-    if (request.data.size() > state_->stagingRingCapacityBytes) {
-        return Result<void>::Err(
-            ErrorCode::OutOfMemory,
-            "GpuRuntime::QueueUpload: one buffer upload exceeds staging capacity; batch splitting "
-            "is unsupported",
-            duct::ErrorSubsystem::Rendering);
-    }
-    if (request.dstOffset > (std::numeric_limits<std::uint64_t>::max)() - request.data.size()) {
-        return MakeInvalidData("GpuRuntime::QueueUpload: buffer range overflows");
-    }
-    auto infoResult = state_->device->GetBufferInfo(request.dst);
-    if (infoResult.IsErr()) {
-        return duct::PropagateError(std::move(infoResult).TakeError(),
-                                    "GpuRuntime::QueueUpload: buffer info query failed");
-    }
-    const auto info = infoResult.Unwrap();
-    if (info.memoryUsage != rhi::MemoryUsage::GpuOnly) {
+    DUCT_TRY(ValidateOpenUploadBatch(batch, "GpuRuntime::QueueUpload(buffer)"));
+    if (!request.dst.IsValid() || request.data.empty())
+        return MakeInvalidData("GpuRuntime::QueueUpload: buffer and non-empty data are required");
+    DUCT_TRY_ASSIGN(const auto info, state_->device->GetBufferInfo(request.dst),
+                    "GpuRuntime::QueueUpload: buffer info query failed");
+    if (info.memoryUsage != rhi::MemoryUsage::GpuOnly)
         return MakeInvalidData(
             "GpuRuntime::QueueUpload: upload batches require GpuOnly destinations");
-    }
-    if (!rhi::HasAnyFlag(info.usage, rhi::BufferUsage::TransferDst)) {
-        return MakeInvalidData(
-            "GpuRuntime::QueueUpload: buffer destination must include TransferDst");
-    }
-    if (request.dstOffset + request.data.size() > info.size) {
-        return MakeInvalidData("GpuRuntime::QueueUpload: upload exceeds buffer size");
-    }
-
-    UploadBatch::Impl::PendingBuffer pending{
-        .dst = request.dst,
-        .dstOffset = request.dstOffset,
-        .bytes = std::vector<std::byte>(request.data.begin(), request.data.end()),
-        .target =
-            ResourceSubrange{
-                .kind = UploadResourceKind::Buffer,
-                .buffer = request.dst,
-                .byteOffset = request.dstOffset,
-                .byteSize = static_cast<std::uint64_t>(request.data.size()),
-            },
-    };
-    batch.impl_->copies.emplace_back(std::move(pending));
+    DUCT_TRY(ValidateBufferUpload(request, info));
+    StagingUpload upload{.target = BufferTarget(request), .source = request.data};
+    upload.OwnSource();
+    batch.impl_->copies.emplace_back(std::move(upload));
     return Result<void>::Ok();
 }
 
 auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& request) -> Result<void> {
-    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::QueueUpload(texture)");
-    if (stateValidation.IsErr()) {
-        return stateValidation;
-    }
-    if (!batch.impl_ || batch.impl_->ownerIdentity != state_.get()) {
-        return MakeInvalidData("GpuRuntime::QueueUpload: batch belongs to another runtime");
-    }
-    if (batch.impl_->state != UploadBatchState::Open) {
-        return MakeInvalidData("GpuRuntime::QueueUpload: batch is not open");
-    }
-    if (!request.dst.IsValid() || request.data.empty()) {
-        return MakeInvalidData(
-            "GpuRuntime::QueueUpload: texture handle and non-empty data are required");
-    }
+    DUCT_TRY(ValidateOpenUploadBatch(batch, "GpuRuntime::QueueUpload(texture)"));
+    DUCT_TRY_ASSIGN(auto upload, PrepareTextureUpload(request, true));
+    upload.OwnSource();
+    batch.impl_->copies.emplace_back(std::move(upload));
+    return Result<void>::Ok();
+}
 
-    auto textureInfoResult = state_->device->GetTextureInfo(request.dst);
-    if (textureInfoResult.IsErr()) {
-        return duct::PropagateError(std::move(textureInfoResult).TakeError(),
-                                    "GpuRuntime::QueueUpload: texture info query failed");
-    }
-    const auto textureInfo = textureInfoResult.Unwrap();
-    if (!rhi::HasAnyFlag(textureInfo.usage, rhi::TextureUsage::TransferDst)) {
-        return MakeInvalidData(
-            "GpuRuntime::QueueUpload: texture destination must include TransferDst");
-    }
-    const bool volume = textureInfo.dimension == rhi::TextureDimension::Texture3D;
-    if (request.format != textureInfo.format || request.width == 0 || request.height == 0 ||
+auto Runtime::PrepareTextureUpload(const TextureUploadRequest& request, bool allowVolume) const
+    -> Result<StagingUpload> {
+    const auto invalid = [](const char* detail) {
+        return Result<StagingUpload>::Err(ErrorCode::InvalidData, detail,
+                                          ErrorSubsystem::Rendering);
+    };
+    if (!request.dst.IsValid() || request.data.empty())
+        return invalid("Texture upload requires a texture and non-empty data");
+    DUCT_TRY_ASSIGN(const auto info, state_->device->GetTextureInfo(request.dst),
+                    "Texture upload destination info query failed");
+    const auto block = rhi::FormatBlockLayout(request.format);
+    const bool volume = info.dimension == rhi::TextureDimension::Texture3D;
+    if (volume && !allowVolume)
+        return invalid("GpuRuntime::UploadTexture2D: use a batch for Texture3D");
+    if (!rhi::HasAnyFlag(info.usage, rhi::TextureUsage::TransferDst) || info.samples != 1 ||
+        request.format != info.format || request.width == 0 || request.height == 0 ||
         request.depth == 0 ||
         (!volume && (request.destinationOffsetZ != 0 || request.depth != 1)) ||
-        (volume && request.arrayLayer != 0) || request.mipLevel >= textureInfo.mipLevels ||
-        request.arrayLayer >= textureInfo.arrayLayers) {
-        return MakeInvalidData("GpuRuntime::QueueUpload: texture upload region is invalid");
-    }
-
-    const auto block = rhi::FormatBlockLayout(request.format);
-    const auto mipWidth = (std::max)(1U, textureInfo.width >> request.mipLevel);
-    const auto mipHeight = (std::max)(1U, textureInfo.height >> request.mipLevel);
-    const auto mipDepth = (std::max)(1U, textureInfo.depth >> request.mipLevel);
+        (volume && (block.compressed || request.arrayLayer != 0)) ||
+        request.mipLevel >= info.mipLevels || request.arrayLayer >= info.arrayLayers)
+        return invalid("Texture upload destination usage, format or region is invalid");
+    const auto mipWidth = (std::max)(1U, info.width >> request.mipLevel);
+    const auto mipHeight = (std::max)(1U, info.height >> request.mipLevel);
+    const auto mipDepth = (std::max)(1U, info.depth >> request.mipLevel);
     if (request.offsetX > mipWidth || request.width > mipWidth - request.offsetX ||
         request.offsetY > mipHeight || request.height > mipHeight - request.offsetY ||
         request.destinationOffsetZ > mipDepth ||
         request.depth > mipDepth - request.destinationOffsetZ ||
         !block.IsRegionAligned(request.offsetX, request.offsetY, request.width, request.height,
-                               mipWidth, mipHeight)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "Texture upload region exceeds the mip or is not block aligned",
-                                 duct::ErrorSubsystem::Rendering);
-    }
+                               mipWidth, mipHeight))
+        return invalid("Texture upload region exceeds the mip or is not block aligned");
 
-    auto layoutResult = ValidateTextureUploadLayout(TextureUploadLayoutDesc{
-        .format = request.format,
-        .width = request.width,
-        .height = request.height,
-        .depth = request.depth,
-        .rowPitch = request.rowPitch,
-        .slicePitch = request.slicePitch,
-    });
-    if (layoutResult.IsErr()) {
-        return Result<void>::Err(std::move(layoutResult).TakeError());
-    }
-    auto layout = layoutResult.Unwrap();
+    DUCT_TRY_ASSIGN(const auto layout,
+                    ValidateTextureUploadLayout({.format = request.format,
+                                                 .width = request.width,
+                                                 .height = request.height,
+                                                 .depth = request.depth,
+                                                 .rowPitch = request.rowPitch,
+                                                 .slicePitch = request.slicePitch}));
+    const auto rowBytes = block.RowBytes(request.width);
     const auto rows = block.Rows(request.height);
-    const auto rowCopyBytes = block.RowBytes(request.width);
-    const auto readBytes = volume ? (request.depth - 1) * layout.slicePitch +
-                                        (rows - 1) * layout.rowPitch + rowCopyBytes
-                                  : layout.requiredBytes;
-    if (request.data.size() < readBytes) {
-        return MakeInvalidData("GpuRuntime::QueueUpload: texture data span is too small");
-    }
-    if (layout.copyRequiredBytes > state_->stagingRingCapacityBytes) {
-        return Result<void>::Err(
-            ErrorCode::OutOfMemory,
-            "GpuRuntime::QueueUpload: one texture upload exceeds staging capacity; batch splitting "
-            "is unsupported",
-            duct::ErrorSubsystem::Rendering);
-    }
-    auto bppResult = UploadBytesPerBlock(request.format);
-    if (bppResult.IsErr()) {
-        return Result<void>::Err(std::move(bppResult).TakeError());
-    }
-    layout.requiresStagingRepack |= request.data.size() < layout.copyRequiredBytes;
-    auto repacked = BuildTextureUploadStagingData(
-        layout, rowCopyBytes, static_cast<std::uint32_t>(rows), request.depth, request.data);
-    if (repacked.IsErr()) {
-        return Result<void>::Err(std::move(repacked).TakeError());
-    }
-    auto repackedBytes = std::move(repacked).Unwrap();
-    std::vector<std::byte> bytes;
-    if (layout.requiresStagingRepack) {
-        bytes = std::move(repackedBytes);
-    } else {
-        bytes.assign(request.data.begin(),
-                     request.data.begin() + static_cast<std::size_t>(layout.copyRequiredBytes));
-    }
-
-    rhi::BufferTextureCopyRegion region{};
-    region.bufferRowLength = layout.copyRowPitch == rowCopyBytes
-                                 ? 0
-                                 : static_cast<std::uint32_t>(
-                                       layout.copyRowPitch / bppResult.Unwrap() * block.blockWidth);
-    region.bufferImageHeight =
-        layout.copySlicePitch == layout.copyRowPitch * block.Rows(request.height)
-            ? 0
-            : static_cast<std::uint32_t>(layout.copySlicePitch / layout.copyRowPitch *
-                                         block.blockHeight);
-    region.subresource =
-        rhi::TextureSubresource{.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer};
-    region.offsetX = request.offsetX;
-    region.offsetY = request.offsetY;
-    region.offsetZ = request.destinationOffsetZ;
-    region.width = request.width;
-    region.height = request.height;
-    region.depth = request.depth;
-    batch.impl_->copies.emplace_back(UploadBatch::Impl::PendingTexture{
-        .dst = request.dst,
-        .region = region,
-        .bytes = std::move(bytes),
-        .target =
-            ResourceSubrange{
-                .kind = UploadResourceKind::Texture,
-                .texture = request.dst,
-                .textureDesc =
-                    rhi::TextureDesc{
-                        .width = textureInfo.width,
-                        .height = textureInfo.height,
-                        .depth = textureInfo.depth,
-                        .mipLevels = textureInfo.mipLevels,
-                        .arrayLayers = textureInfo.arrayLayers,
-                        .format = textureInfo.format,
-                        .dimension = textureInfo.dimension,
-                        .usage = textureInfo.usage,
-                        .samples = textureInfo.samples,
-                    },
-                .subresource =
-                    rhi::TextureSubresource{
-                        .mipLevel = request.mipLevel,
-                        .arrayLayer = request.arrayLayer,
-                    },
-                .byteSize = layout.copyRequiredBytes,
-            },
-    });
-    return Result<void>::Ok();
+    const auto readBytes =
+        volume ? (request.depth - 1) * layout.slicePitch + (rows - 1) * layout.rowPitch + rowBytes
+               : layout.requiredBytes;
+    if (request.data.size() < readBytes)
+        return invalid("Texture upload data span is too small");
+    if (layout.copyRowPitch > state_->stagingRingCapacityBytes)
+        return Result<StagingUpload>::Err(
+            ErrorCode::OutOfMemory, "One aligned texture block row exceeds upload staging capacity",
+            ErrorSubsystem::Rendering);
+    if (layout.copyRowPitch >
+        static_cast<std::uint64_t>((std::numeric_limits<std::int32_t>::max)()))
+        return invalid("Texture upload aligned row pitch exceeds the RHI copy range");
+    const auto rowLength = layout.copyRowPitch / block.bytesPerBlock * block.blockWidth;
+    if (rowLength > (std::numeric_limits<std::uint32_t>::max)())
+        return invalid("Texture upload buffer row length exceeds the RHI copy range");
+    return Result<StagingUpload>::Ok(
+        {.target = {.kind = UploadResourceKind::Texture,
+                    .texture = request.dst,
+                    .textureDesc = {.width = info.width,
+                                    .height = info.height,
+                                    .depth = info.depth,
+                                    .mipLevels = info.mipLevels,
+                                    .arrayLayers = info.arrayLayers,
+                                    .format = info.format,
+                                    .dimension = info.dimension,
+                                    .usage = info.usage,
+                                    .samples = info.samples},
+                    .subresource = {.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer},
+                    .byteSize = layout.copyRequiredBytes},
+         .source = request.data.first(static_cast<std::size_t>(readBytes)),
+         .region = {.bufferRowLength = layout.copyRowPitch == rowBytes
+                                           ? 0U
+                                           : static_cast<std::uint32_t>(rowLength),
+                    .subresource = {.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer},
+                    .offsetX = request.offsetX,
+                    .offsetY = request.offsetY,
+                    .offsetZ = request.destinationOffsetZ,
+                    .width = request.width,
+                    .height = request.height,
+                    .depth = request.depth},
+         .layout = layout});
 }
 
-auto Runtime::StageBatchUpload(const UploadDesc& desc) -> Result<UploadTicket> {
+auto Runtime::StageBlockingUpload(const UploadDesc& desc) -> Result<UploadTicket> {
     DUCT_TRY(ValidateUploadTarget(desc));
 
     std::lock_guard lock(state_->mutex);
@@ -415,10 +414,10 @@ auto Runtime::StageBatchUpload(const UploadDesc& desc) -> Result<UploadTicket> {
     return Result<UploadTicket>::Ok(state_->uploads[index].ticket);
 }
 
-auto Runtime::MarkBatchUploadsResident(std::span<const UploadTicket> tickets) -> Result<void> {
+auto Runtime::PublishBlockingUploads(std::span<const UploadTicket> tickets) -> Result<void> {
     std::lock_guard lock(state_->mutex);
     return ValidateAndApplyUploadTicketsLocked(
-        *state_, tickets, "GpuRuntime::MarkBatchUploadsResident: ticket is not batch-staged",
+        *state_, tickets, "GpuRuntime::PublishBlockingUploads: ticket is not batch-staged",
         [](const auto& record) {
             return record.path == UploadPath::StagingCopy && record.state == TicketState::Staged &&
                    !record.targetResidencyPublished;
@@ -439,168 +438,117 @@ auto Runtime::FailStagedUploads(std::span<const UploadTicket> tickets) -> Result
         [](auto& state, auto& record) { FailUploadRecordLocked(state, record); });
 }
 
+auto Runtime::SubmitStagingUploads(std::span<const StagingUpload> uploads,
+                                   std::span<const UploadTicket> tickets, const char* operation,
+                                   const char* stagingName) -> Result<UploadBatchCompletion> {
+    const auto fail = [&](Error error, std::string context) {
+        return Result<UploadBatchCompletion>::Err(WithFailedStagedUploads(
+            std::move(error).WithContext(std::move(context)), FailStagedUploads(tickets)));
+    };
+    const auto limit = state_->stagingRingCapacityBytes;
+    const auto alignment =
+        (std::max)(std::uint64_t{4},
+                   state_->device->GetFeatureProfile().limits.bufferCopyOffsetAlignment);
+    std::uint64_t capacity = 0;
+    std::uint64_t bytes = 0;
+    for (const auto& upload : uploads) {
+        const auto size = upload.target.byteSize;
+        if (size > (std::numeric_limits<std::uint64_t>::max)() - bytes)
+            return fail(Error{ErrorCode::InvalidData, "Upload byte count overflows",
+                              ErrorSubsystem::Rendering},
+                        operation);
+        bytes += size;
+        const auto minimum =
+            upload.target.kind == UploadResourceKind::Buffer ? 4U : upload.layout.copyRowPitch;
+        if (minimum > limit)
+            return fail(Error{ErrorCode::OutOfMemory,
+                              "Upload staging capacity cannot hold one aligned copy unit",
+                              ErrorSubsystem::Rendering},
+                        operation);
+        const auto offset = AlignWithin(capacity, upload.Alignment(alignment), limit);
+        capacity = offset + (std::min)(size, limit - offset);
+    }
+    const rhi::BufferDesc desc{.size = capacity,
+                               .usage = rhi::BufferUsage::TransferSrc,
+                               .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                               .debugName = stagingName};
+    auto allocated = [&]() -> Result<rhi::BufferHandle> {
+        if (state_->uploadStagingAllocationProbe)
+            DUCT_TRY(state_->uploadStagingAllocationProbe(desc));
+        return state_->device->CreateBuffer(desc);
+    }();
+    if (allocated.IsErr())
+        return fail(std::move(allocated).TakeError(),
+                    std::string(operation) + ": staging creation failed");
+
+    const auto staging = allocated.Unwrap();
+    StagingChunk chunk{*state_->device, staging, capacity, operation};
+    auto submitted = [&]() -> Result<void> {
+        for (const auto& upload : uploads) {
+            const auto aligned = upload.Alignment(alignment);
+            if (upload.target.kind == UploadResourceKind::Buffer) {
+                DUCT_TRY(chunk.AddBuffer(upload, aligned));
+            } else {
+                DUCT_TRY(chunk.AddTexture(upload, aligned));
+            }
+        }
+        return chunk.Flush();
+    }();
+    state_->device->DestroyBuffer(staging);
+    const auto& completed = chunk.diagnostics;
+    {
+        std::lock_guard lock(state_->mutex);
+        auto& diagnostics = state_->uploadSubmissionDiagnostics;
+        diagnostics.stagingCopyOperationCount += completed.stagingCopyOperationCount;
+        diagnostics.stagingCopyBytes += completed.stagingCopyBytes;
+        diagnostics.blockingSubmissionCount += completed.blockingSubmissionCount;
+        diagnostics.blockingSubmissionNanoseconds += completed.blockingSubmissionNanoseconds;
+        diagnostics.maxCopyOperationsPerSubmission =
+            (std::max)(diagnostics.maxCopyOperationsPerSubmission,
+                       completed.maxCopyOperationsPerSubmission);
+    }
+    if (submitted.IsErr())
+        return Result<UploadBatchCompletion>::Err(
+            WithFailedStagedUploads(std::move(submitted).TakeError(), FailStagedUploads(tickets)));
+    auto resident = PublishBlockingUploads(tickets);
+    if (resident.IsErr())
+        return fail(std::move(resident).TakeError(), operation);
+    return Result<UploadBatchCompletion>::Ok(
+        {.copyOperationCount = completed.stagingCopyOperationCount, .uploadedBytes = bytes});
+}
+
 auto Runtime::SubmitUploadBatch(UploadBatch& batch) -> Result<UploadBatchCompletion> {
-    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::SubmitUploadBatch");
-    if (stateValidation.IsErr()) {
-        return StateError<UploadBatchCompletion>(std::move(stateValidation));
-    }
-    if (!batch.impl_ || batch.impl_->ownerIdentity != state_.get()) {
-        return Result<UploadBatchCompletion>::Err(
-            ErrorCode::InvalidData,
-            "GpuRuntime::SubmitUploadBatch: batch belongs to another runtime",
-            duct::ErrorSubsystem::Rendering);
-    }
-    if (batch.impl_->state != UploadBatchState::Open) {
-        return Result<UploadBatchCompletion>::Err(
-            ErrorCode::InvalidData, "GpuRuntime::SubmitUploadBatch: batch is not open",
-            duct::ErrorSubsystem::Rendering);
-    }
-    if (batch.impl_->copies.empty()) {
-        batch.impl_->state = UploadBatchState::Submitted;
+    DUCT_TRY(ValidateOpenUploadBatch(batch, "GpuRuntime::SubmitUploadBatch"));
+    auto& pending = *batch.impl_;
+    if (pending.copies.empty()) {
+        pending.state = UploadBatchState::Submitted;
         return Result<UploadBatchCompletion>::Ok({});
     }
 
-    const auto bufferAlignment =
-        (std::max)(std::uint64_t{1},
-                   state_->device->GetFeatureProfile().limits.bufferCopyOffsetAlignment);
-    std::vector<std::uint64_t> offsets;
-    offsets.reserve(batch.impl_->copies.size());
-    std::uint64_t stagingSize = 0;
-    std::uint64_t uploadedBytes = 0;
-    for (const auto& pending : batch.impl_->copies) {
-        auto alignment = bufferAlignment;
-        if (const auto* texture = std::get_if<UploadBatch::Impl::PendingTexture>(&pending)) {
-            // QueueUpload validated the format; a texture offset must also align to its storage
-            // block size.
-            const auto texelBytes =
-                UploadBytesPerBlock(texture->target.textureDesc.format).Unwrap();
-            alignment = (std::max)(alignment, static_cast<std::uint64_t>(texelBytes));
-        }
-        const auto byteCount = std::visit(
-            [](const auto& typed) { return static_cast<std::uint64_t>(typed.bytes.size()); },
-            pending);
-        if (stagingSize > (std::numeric_limits<std::uint64_t>::max)() - (alignment - 1U)) {
-            batch.impl_->state = UploadBatchState::Failed;
+    pending.tickets.reserve(pending.copies.size());
+    for (const auto& upload : pending.copies) {
+        auto ticket = StageBlockingUpload({.path = UploadPath::StagingCopy,
+                                           .target = upload.target,
+                                           .size = upload.target.byteSize,
+                                           .debugName = "gpu_runtime_upload_batch"});
+        if (ticket.IsErr()) {
+            auto cleanup = FailStagedUploads(pending.tickets);
+            pending.copies.clear();
+            pending.state = UploadBatchState::Failed;
             return Result<UploadBatchCompletion>::Err(
-                ErrorCode::InvalidData, "GpuRuntime::SubmitUploadBatch: staging offset overflows",
-                duct::ErrorSubsystem::Rendering);
+                WithFailedStagedUploads(std::move(ticket).TakeError(), std::move(cleanup)));
         }
-        const auto offset = AlignUp(stagingSize, alignment);
-        if (offset > (std::numeric_limits<std::uint64_t>::max)() - byteCount ||
-            uploadedBytes > (std::numeric_limits<std::uint64_t>::max)() - byteCount) {
-            batch.impl_->state = UploadBatchState::Failed;
-            return Result<UploadBatchCompletion>::Err(
-                ErrorCode::InvalidData, "GpuRuntime::SubmitUploadBatch: staging size overflows",
-                duct::ErrorSubsystem::Rendering);
-        }
-        offsets.push_back(offset);
-        stagingSize = offset + byteCount;
-        uploadedBytes += byteCount;
-    }
-    if (stagingSize > static_cast<std::uint64_t>((std::numeric_limits<std::size_t>::max)())) {
-        batch.impl_->state = UploadBatchState::Failed;
-        return Result<UploadBatchCompletion>::Err(
-            ErrorCode::InvalidData,
-            "GpuRuntime::SubmitUploadBatch: staging data exceeds addressable memory",
-            duct::ErrorSubsystem::Rendering);
+        pending.tickets.push_back(ticket.Unwrap());
     }
 
-    std::vector<std::byte> stagingBytes(static_cast<std::size_t>(stagingSize), std::byte{0});
-    for (std::size_t index = 0; index < batch.impl_->copies.size(); ++index) {
-        const auto offset = offsets[index];
-        std::visit(
-            [&](const auto& typed) {
-                std::copy(typed.bytes.begin(), typed.bytes.end(),
-                          stagingBytes.begin() + static_cast<std::size_t>(offset));
-            },
-            batch.impl_->copies[index]);
-    }
-
-    batch.impl_->tickets.reserve(batch.impl_->copies.size());
-    for (const auto& pending : batch.impl_->copies) {
-        auto ticketResult = std::visit(
-            [&](const auto& typed) {
-                return StageBatchUpload(UploadDesc{
-                    .path = UploadPath::StagingCopy,
-                    .target = typed.target,
-                    .size = static_cast<std::uint64_t>(typed.bytes.size()),
-                    .debugName = "gpu_runtime_upload_batch",
-                });
-            },
-            pending);
-        if (ticketResult.IsErr()) {
-            auto cleanup = FailStagedUploads(batch.impl_->tickets);
-            batch.impl_->state = UploadBatchState::Failed;
-            return Result<UploadBatchCompletion>::Err(
-                WithFailedStagedUploads(std::move(ticketResult).TakeError(), std::move(cleanup)));
-        }
-        batch.impl_->tickets.push_back(ticketResult.Unwrap());
-    }
-
-    auto copyResult = SubmitStagingCopy(
-        StagingCopyRequest{
-            .operation = "GpuRuntime::SubmitUploadBatch",
-            .stagingCreateContext = "GpuRuntime::SubmitUploadBatch: staging creation failed",
-            .stagingDebugName = batch.impl_->debugName.empty() ? "gpu_runtime_upload_batch_staging"
-                                                               : batch.impl_->debugName.c_str(),
-            .stagingSize = stagingSize,
-            .stagingCopyBytes = uploadedBytes,
-            .stagingBytes = stagingBytes,
-        },
-        batch.impl_->tickets,
-        [this, &batch, &offsets](rhi::BufferHandle staging) -> Result<std::uint64_t> {
-            std::vector<rhi::BlockingCopyCommand> commands;
-            commands.reserve(batch.impl_->copies.size());
-            for (std::size_t index = 0; index < batch.impl_->copies.size(); ++index) {
-                const auto offset = offsets[index];
-                std::visit(
-                    [&](const auto& typed) {
-                        using T = std::decay_t<decltype(typed)>;
-                        if constexpr (std::is_same_v<T, UploadBatch::Impl::PendingBuffer>) {
-                            commands.emplace_back(rhi::BlockingBufferCopy{
-                                .src = staging,
-                                .dst = typed.dst,
-                                .srcOffset = offset,
-                                .dstOffset = typed.dstOffset,
-                                .size = static_cast<std::uint64_t>(typed.bytes.size()),
-                            });
-                        } else {
-                            auto region = typed.region;
-                            region.bufferOffset = offset;
-                            commands.emplace_back(rhi::BlockingBufferToTextureCopy{
-                                .src = staging,
-                                .dst = typed.dst,
-                                .region = region,
-                            });
-                        }
-                    },
-                    batch.impl_->copies[index]);
-            }
-            auto result = state_->device->ExecuteBlockingCopyBatch(commands);
-            if (result.IsErr()) {
-                return Result<std::uint64_t>::Err(std::move(result).TakeError());
-            }
-            return Result<std::uint64_t>::Ok(result.Unwrap().copyOperationCount);
-        });
-    if (copyResult.IsErr()) {
-        batch.impl_->state = UploadBatchState::Failed;
-        return Result<UploadBatchCompletion>::Err(std::move(copyResult).TakeError());
-    }
-
-    auto residentResult = MarkBatchUploadsResident(batch.impl_->tickets);
-    if (residentResult.IsErr()) {
-        auto cleanup = FailStagedUploads(batch.impl_->tickets);
-        batch.impl_->state = UploadBatchState::Failed;
-        return Result<UploadBatchCompletion>::Err(
-            WithFailedStagedUploads(std::move(residentResult).TakeError(), std::move(cleanup)));
-    }
-    batch.impl_->state = UploadBatchState::Submitted;
-    batch.impl_->copies.clear();
-    return Result<UploadBatchCompletion>::Ok({
-        .copyOperationCount = copyResult.Unwrap(),
-        .uploadedBytes = uploadedBytes,
-        .tickets = batch.impl_->tickets,
-    });
+    auto result = SubmitStagingUploads(
+        pending.copies, pending.tickets, "GpuRuntime::SubmitUploadBatch",
+        pending.debugName.empty() ? "gpu_runtime_upload_batch_staging" : pending.debugName.c_str());
+    pending.state = result.IsOk() ? UploadBatchState::Submitted : UploadBatchState::Failed;
+    pending.copies.clear();
+    if (result.IsOk())
+        result.Unwrap().tickets = pending.tickets;
+    return result;
 }
 
 auto Runtime::AbortUploadBatch(UploadBatch& batch) -> Result<void> {
@@ -753,31 +701,11 @@ auto Runtime::UploadBuffer(const BufferUploadRequest& request) -> Result<UploadT
                                          "GpuRuntime::UploadBuffer: data must not be empty",
                                          duct::ErrorSubsystem::Rendering);
     }
-    if (request.dstOffset + request.data.size() < request.dstOffset) {
-        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
-                                         "GpuRuntime::UploadBuffer: offset + size overflow",
-                                         duct::ErrorSubsystem::Rendering);
-    }
-
-    auto infoResult = state_->device->GetBufferInfo(request.dst);
-    if (infoResult.IsErr()) {
-        return duct::PropagateError(std::move(infoResult).TakeError(),
-                                    "GpuRuntime::UploadBuffer: buffer info query failed");
-    }
-    const auto info = infoResult.Unwrap();
-    if (request.dstOffset + request.data.size() > info.size) {
-        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
-                                         "GpuRuntime::UploadBuffer: upload exceeds buffer size",
-                                         duct::ErrorSubsystem::Rendering);
-    }
-
-    const auto uploadSize = static_cast<std::uint64_t>(request.data.size());
-    const ResourceSubrange target{
-        .kind = UploadResourceKind::Buffer,
-        .buffer = request.dst,
-        .byteOffset = request.dstOffset,
-        .byteSize = uploadSize,
-    };
+    DUCT_TRY_ASSIGN(const auto info, state_->device->GetBufferInfo(request.dst),
+                    "GpuRuntime::UploadBuffer: buffer info query failed");
+    DUCT_TRY(ValidateBufferUpload(request, info));
+    const auto target = BufferTarget(request);
+    const auto uploadSize = target.byteSize;
 
     if (info.memoryUsage == rhi::MemoryUsage::CpuToGpu) {
         auto ticketResult = StageUpload(UploadDesc{
@@ -793,7 +721,7 @@ auto Runtime::UploadBuffer(const BufferUploadRequest& request) -> Result<UploadT
         auto writeResult =
             state_->device->WriteBuffer(request.dst, request.dstOffset, request.data);
         if (writeResult.IsErr()) {
-            auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
+            auto cleanup = FailStagedUploads(std::span{&ticket, 1});
             return Result<UploadTicket>::Err(WithFailedStagedUploads(
                 std::move(writeResult)
                     .TakeError()
@@ -803,7 +731,7 @@ auto Runtime::UploadBuffer(const BufferUploadRequest& request) -> Result<UploadT
         auto residentResult =
             MarkUploadResident(ticket, UploadVisibilityProof{.directWriteVisible = true});
         if (residentResult.IsErr()) {
-            auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
+            auto cleanup = FailStagedUploads(std::span{&ticket, 1});
             return Result<UploadTicket>::Err(
                 WithFailedStagedUploads(std::move(residentResult).TakeError(), std::move(cleanup)));
         }
@@ -822,223 +750,27 @@ auto Runtime::UploadBuffer(const BufferUploadRequest& request) -> Result<UploadT
             duct::ErrorSubsystem::Rendering);
     }
 
-    auto ticketResult = StageUpload(UploadDesc{
-        .path = UploadPath::StagingCopy,
-        .target = target,
-        .size = uploadSize,
-        .debugName = request.debugName,
-    });
-    if (ticketResult.IsErr()) {
-        return ticketResult;
-    }
-    const auto ticket = ticketResult.Unwrap();
-
-    auto copyResult = SubmitStagingCopy(
-        StagingCopyRequest{
-            .operation = "GpuRuntime::UploadBuffer",
-            .stagingCreateContext = "GpuRuntime::UploadBuffer: staging buffer creation failed",
-            .stagingDebugName = "gpu_runtime_buffer_upload_staging",
-            .stagingSize = uploadSize,
-            .stagingCopyBytes = uploadSize,
-            .stagingBytes = request.data,
-        },
-        SingleTicketSpan(ticket),
-        [this, dst = request.dst, dstOffset = request.dstOffset,
-         uploadSize](rhi::BufferHandle staging) -> Result<std::uint64_t> {
-            auto result = state_->device->CopyBuffer(staging, dst, 0, dstOffset, uploadSize);
-            if (result.IsErr()) {
-                return Result<std::uint64_t>::Err(std::move(result).TakeError());
-            }
-            return Result<std::uint64_t>::Ok(1);
-        });
-    if (copyResult.IsErr()) {
-        return Result<UploadTicket>::Err(std::move(copyResult).TakeError());
-    }
-
-    auto residentResult =
-        MarkUploadResident(ticket, UploadVisibilityProof{.synchronousCopyComplete = true});
-    if (residentResult.IsErr()) {
-        auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
-        return Result<UploadTicket>::Err(
-            WithFailedStagedUploads(std::move(residentResult).TakeError(), std::move(cleanup)));
-    }
-    return Result<UploadTicket>::Ok(ticket);
+    const StagingUpload upload{.target = target, .source = request.data};
+    return UploadStaged(upload, request.debugName, "GpuRuntime::UploadBuffer",
+                        "gpu_runtime_buffer_upload_staging");
 }
 
 auto Runtime::UploadTexture2D(const TextureUploadRequest& request) -> Result<UploadTicket> {
-    auto stateValidation = ValidateRuntimeState(state_, "GpuRuntime::UploadTexture2D");
-    if (stateValidation.IsErr()) {
-        return StateError<UploadTicket>(std::move(stateValidation));
-    }
-    if (!request.dst.IsValid()) {
-        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
-                                         "GpuRuntime::UploadTexture2D: invalid texture handle",
-                                         duct::ErrorSubsystem::Rendering);
-    }
-    if (request.data.empty()) {
-        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
-                                         "GpuRuntime::UploadTexture2D: data must not be empty",
-                                         duct::ErrorSubsystem::Rendering);
-    }
+    DUCT_TRY(ValidateRuntimeState(state_, "GpuRuntime::UploadTexture2D"));
+    DUCT_TRY_ASSIGN(const auto upload, PrepareTextureUpload(request, false));
+    return UploadStaged(upload, request.debugName, "GpuRuntime::UploadTexture2D",
+                        "gpu_runtime_texture_upload_staging");
+}
 
-    auto textureInfoResult = state_->device->GetTextureInfo(request.dst);
-    if (textureInfoResult.IsErr()) {
-        return duct::PropagateError(std::move(textureInfoResult).TakeError(),
-                                    "GpuRuntime::UploadTexture2D: texture info query failed");
-    }
-    const auto textureInfo = textureInfoResult.Unwrap();
-    if (textureInfo.dimension == rhi::TextureDimension::Texture3D ||
-        request.destinationOffsetZ != 0 || request.depth != 1) {
-        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
-                                         "GpuRuntime::UploadTexture2D: use a batch for Texture3D",
-                                         ErrorSubsystem::Rendering);
-    }
-    if (request.format != textureInfo.format) {
-        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
-                                         "GpuRuntime::UploadTexture2D: source format mismatch",
-                                         duct::ErrorSubsystem::Rendering);
-    }
-    if (request.width == 0 || request.height == 0 || request.mipLevel >= textureInfo.mipLevels ||
-        request.arrayLayer >= textureInfo.arrayLayers) {
-        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
-                                         "GpuRuntime::UploadTexture2D: upload region is invalid",
-                                         duct::ErrorSubsystem::Rendering);
-    }
-
-    const auto block = rhi::FormatBlockLayout(request.format);
-    const auto mipWidth = (std::max)(1U, textureInfo.width >> request.mipLevel);
-    const auto mipHeight = (std::max)(1U, textureInfo.height >> request.mipLevel);
-    if (request.offsetX > mipWidth || request.width > mipWidth - request.offsetX ||
-        request.offsetY > mipHeight || request.height > mipHeight - request.offsetY ||
-        !block.IsRegionAligned(request.offsetX, request.offsetY, request.width, request.height,
-                               mipWidth, mipHeight)) {
-        return Result<UploadTicket>::Err(
-            ErrorCode::InvalidData, "Texture upload region exceeds the mip or is not block aligned",
-            duct::ErrorSubsystem::Rendering);
-    }
-
-    auto layoutResult = ValidateTextureUploadLayout(TextureUploadLayoutDesc{
-        .format = request.format,
-        .width = request.width,
-        .height = request.height,
-        .rowPitch = request.rowPitch,
-        .slicePitch = request.slicePitch,
-    });
-    if (layoutResult.IsErr()) {
-        return Result<UploadTicket>::Err(std::move(layoutResult).TakeError());
-    }
-    const auto layout = layoutResult.Unwrap();
-    if (request.data.size() < layout.requiredBytes) {
-        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
-                                         "GpuRuntime::UploadTexture2D: data span is too small",
-                                         duct::ErrorSubsystem::Rendering);
-    }
-
-    const ResourceSubrange target{
-        .kind = UploadResourceKind::Texture,
-        .texture = request.dst,
-        .textureDesc =
-            rhi::TextureDesc{
-                .width = textureInfo.width,
-                .height = textureInfo.height,
-                .depth = textureInfo.depth,
-                .mipLevels = textureInfo.mipLevels,
-                .arrayLayers = textureInfo.arrayLayers,
-                .format = textureInfo.format,
-                .dimension = textureInfo.dimension,
-                .usage = textureInfo.usage,
-                .samples = textureInfo.samples,
-            },
-        .subresource =
-            rhi::TextureSubresource{.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer},
-        .byteSize = layout.copyRequiredBytes,
-    };
-
-    auto ticketResult = StageUpload(UploadDesc{
-        .path = UploadPath::StagingCopy,
-        .target = target,
-        .size = layout.copyRequiredBytes,
-        .debugName = request.debugName,
-    });
-    if (ticketResult.IsErr()) {
-        return ticketResult;
-    }
-    const auto ticket = ticketResult.Unwrap();
-
-    auto bppResult = UploadBytesPerBlock(request.format);
-    if (bppResult.IsErr()) {
-        auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
-        return Result<UploadTicket>::Err(
-            WithFailedStagedUploads(std::move(bppResult).TakeError(), std::move(cleanup)));
-    }
-    const std::uint32_t bytesPerBlock = bppResult.Unwrap();
-    const std::uint64_t rowCopyBytes = block.RowBytes(request.width);
-    auto repacked = BuildTextureUploadStagingData(
-        layout, rowCopyBytes, static_cast<std::uint32_t>(block.Rows(request.height)), 1,
-        request.data);
-    if (repacked.IsErr()) {
-        auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
-        return Result<UploadTicket>::Err(
-            WithFailedStagedUploads(std::move(repacked).TakeError(), std::move(cleanup)));
-    }
-    auto repackedBytes = std::move(repacked).Unwrap();
-    std::vector<std::byte> repackedStorage;
-    std::span<const std::byte> stagingBytes;
-    if (layout.requiresStagingRepack) {
-        repackedStorage = std::move(repackedBytes);
-        stagingBytes = repackedStorage;
-    } else {
-        stagingBytes = request.data.first(static_cast<std::size_t>(layout.copyRequiredBytes));
-    }
-
-    rhi::BufferTextureCopyRegion region{};
-    region.bufferOffset = 0;
-    region.bufferRowLength =
-        layout.copyRowPitch == rowCopyBytes
-            ? 0
-            : static_cast<std::uint32_t>(layout.copyRowPitch / bytesPerBlock * block.blockWidth);
-    region.bufferImageHeight =
-        layout.copySlicePitch == layout.copyRowPitch * block.Rows(request.height)
-            ? 0
-            : static_cast<std::uint32_t>(layout.copySlicePitch / layout.copyRowPitch *
-                                         block.blockHeight);
-    region.subresource =
-        rhi::TextureSubresource{.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer};
-    region.offsetX = request.offsetX;
-    region.offsetY = request.offsetY;
-    region.offsetZ = 0;
-    region.width = request.width;
-    region.height = request.height;
-    region.depth = 1;
-
-    auto copyResult = SubmitStagingCopy(
-        StagingCopyRequest{
-            .operation = "GpuRuntime::UploadTexture2D",
-            .stagingCreateContext = "GpuRuntime::UploadTexture2D: staging buffer creation failed",
-            .stagingDebugName = "gpu_runtime_texture_upload_staging",
-            .stagingSize = layout.copyRequiredBytes,
-            .stagingCopyBytes = layout.copyRequiredBytes,
-            .stagingBytes = stagingBytes,
-        },
-        SingleTicketSpan(ticket),
-        [this, dst = request.dst, region](rhi::BufferHandle staging) -> Result<std::uint64_t> {
-            auto result = state_->device->CopyBufferToTexture(staging, dst, region);
-            if (result.IsErr()) {
-                return Result<std::uint64_t>::Err(std::move(result).TakeError());
-            }
-            return Result<std::uint64_t>::Ok(1);
-        });
-    if (copyResult.IsErr()) {
-        return Result<UploadTicket>::Err(std::move(copyResult).TakeError());
-    }
-
-    auto residentResult =
-        MarkUploadResident(ticket, UploadVisibilityProof{.synchronousCopyComplete = true});
-    if (residentResult.IsErr()) {
-        auto cleanup = FailStagedUploads(SingleTicketSpan(ticket));
-        return Result<UploadTicket>::Err(
-            WithFailedStagedUploads(std::move(residentResult).TakeError(), std::move(cleanup)));
-    }
+auto Runtime::UploadStaged(const StagingUpload& upload, const char* debugName,
+                           const char* operation, const char* stagingName) -> Result<UploadTicket> {
+    DUCT_TRY_ASSIGN(const auto ticket, StageBlockingUpload({.path = UploadPath::StagingCopy,
+                                                            .target = upload.target,
+                                                            .size = upload.target.byteSize,
+                                                            .debugName = debugName}));
+    DUCT_TRY(
+        SubmitStagingUploads(std::span{&upload, 1}, std::span{&ticket, 1}, operation, stagingName)
+            .Map([](auto) {}));
     return Result<UploadTicket>::Ok(ticket);
 }
 

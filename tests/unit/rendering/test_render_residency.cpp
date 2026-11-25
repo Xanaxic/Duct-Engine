@@ -105,10 +105,11 @@ struct ResidencyHarness {
     std::unique_ptr<duct::gpu_runtime::Runtime> gpuRuntime;
     std::unique_ptr<Manager> manager;
 
-    ResidencyHarness() {
+    explicit ResidencyHarness(
+        std::uint64_t stagingCapacity = duct::gpu_runtime::CreateDesc{}.stagingRingCapacityBytes) {
         device.SetPrimaryPresentationTarget(64, 64, duct::rhi::Format::R8G8B8A8_UNorm);
-        auto runtimeResult =
-            duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{.device = &device});
+        auto runtimeResult = duct::gpu_runtime::Runtime::Create(duct::gpu_runtime::CreateDesc{
+            .device = &device, .stagingRingCapacityBytes = stagingCapacity});
         EXPECT_TRUE(runtimeResult.IsOk()) << runtimeResult.GetError().Message();
         gpuRuntime =
             std::make_unique<duct::gpu_runtime::Runtime>(std::move(runtimeResult).Unwrap());
@@ -341,9 +342,10 @@ TEST(RenderResidencyUploadTransaction, PublishesMultipleTexturesWithOneBlockingS
     EXPECT_TRUE(harness.manager->SubmitUploadTransaction(transaction).IsErr());
 }
 
-TEST(RenderResidencyUploadTransaction, SubmissionFailureRollsBackAllPublishedRecords) {
-    ResidencyHarness harness;
-    auto texture = MakeTexture(2, 2);
+TEST(RenderResidencyUploadTransaction, SecondChunkFailureRollsBackAllPendingRecords) {
+    constexpr std::uint64_t cap = 1U << 20;
+    ResidencyHarness harness(cap);
+    auto texture = MakeTexture(1024, 512);
     const auto handle = Handle<TextureResource>{32, 1};
     const duct::render_residency::TexturePolicy policy{
 
@@ -355,7 +357,7 @@ TEST(RenderResidencyUploadTransaction, SubmissionFailureRollsBackAllPublishedRec
     auto pending = harness.manager->GetOrUploadTexture(handle, texture, policy, &transaction);
     ASSERT_TRUE(pending.IsOk()) << pending.GetError().Message();
     ASSERT_NE(harness.manager->GetTexture(handle, policy), nullptr);
-    harness.device.SetFailNextCopyBatch(true);
+    harness.device.SetFailCopyBatchNumber(2U);
 
     auto submit = harness.manager->SubmitUploadTransaction(transaction);
 
@@ -363,7 +365,8 @@ TEST(RenderResidencyUploadTransaction, SubmissionFailureRollsBackAllPublishedRec
     EXPECT_EQ(transaction.GetState(), UploadTransactionState::Failed);
     EXPECT_EQ(harness.manager->GetTexture(handle, policy), nullptr);
     EXPECT_EQ(harness.manager->Metrics().current.textureCount, 0U);
-    EXPECT_EQ(harness.device.GetCopyBatchSubmissionCount(), 1U);
+    EXPECT_EQ(harness.device.GetCopyBatchSubmissionCount(), 2U);
+    EXPECT_EQ(harness.gpuRuntime->CaptureUploadSubmissionDiagnostics().stagingCopyBytes, cap);
     auto next = harness.manager->BeginUploadTransaction();
     ASSERT_TRUE(next.IsOk()) << next.GetError().Message();
     EXPECT_TRUE(harness.manager->AbortUploadTransaction(next.Unwrap()).IsOk());

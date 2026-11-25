@@ -609,29 +609,28 @@ class Runtime {
   private:
     struct State;
 
-    // Staging-copy facts that differ between SubmitUploadBatch/UploadBuffer/UploadTexture2D.
-    // `operation` builds the write/copy failure contexts, `stagingCreateContext` keeps each call
-    // site's staging-creation context, and `stagingCopyBytes` is the logical copied byte count.
-    struct StagingCopyRequest {
-        const char* operation = nullptr;
-        const char* stagingCreateContext = nullptr;
-        const char* stagingDebugName = nullptr;
-        std::uint64_t stagingSize = 0;
-        std::uint64_t stagingCopyBytes = 0;
-        std::span<const std::byte> stagingBytes{};
-    };
+    friend class UploadBatch;
+    struct StagingUpload;
+    struct StagingChunk;
 
     explicit Runtime(const CreateDesc& desc);
     [[nodiscard]] auto ReadReadbackImpl(ReadbackTicket ticket, std::span<std::byte> bytes,
                                         bool& consumed) -> Result<void>;
-    [[nodiscard]] auto StageBatchUpload(const UploadDesc& desc) -> Result<UploadTicket>;
-    [[nodiscard]] auto MarkBatchUploadsResident(std::span<const UploadTicket> tickets)
+    [[nodiscard]] auto StageBlockingUpload(const UploadDesc& desc) -> Result<UploadTicket>;
+    [[nodiscard]] auto PublishBlockingUploads(std::span<const UploadTicket> tickets)
         -> Result<void>;
     [[nodiscard]] auto FailStagedUploads(std::span<const UploadTicket> tickets) -> Result<void>;
-    template <typename CopyFn>
-    [[nodiscard]] auto SubmitStagingCopy(const StagingCopyRequest& request,
-                                         std::span<const UploadTicket> cleanupTickets,
-                                         CopyFn&& issueCopy) -> Result<std::uint64_t>;
+    [[nodiscard]] auto ValidateOpenUploadBatch(const UploadBatch& batch,
+                                               const char* operation) const -> Result<void>;
+    [[nodiscard]] auto PrepareTextureUpload(const TextureUploadRequest& request,
+                                            bool allowVolume) const -> Result<StagingUpload>;
+    [[nodiscard]] auto UploadStaged(const StagingUpload& upload, const char* debugName,
+                                    const char* operation, const char* stagingName)
+        -> Result<UploadTicket>;
+    [[nodiscard]] auto SubmitStagingUploads(std::span<const StagingUpload> uploads,
+                                            std::span<const UploadTicket> tickets,
+                                            const char* operation, const char* stagingName)
+        -> Result<UploadBatchCompletion>;
 
     std::shared_ptr<State> state_;
 };
