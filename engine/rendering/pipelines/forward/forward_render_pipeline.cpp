@@ -786,7 +786,8 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     DUCT_TRY(RetireUnusedViews(false));
     if (physicalSky_.IsPrepared()) {
         for (auto& [id, view] : views_) {
-            if (view->physicalSky.lut.IsValid() && !sceneSource_->HasWorld(view->physicalSky.world))
+            if (view->physicalSky.owned.lut.IsValid() &&
+                !sceneSource_->HasWorld(view->physicalSky.world))
                 DUCT_TRY(physicalSky_.RetireView(
                     view->physicalSky, view->lastSubmission.value_or(rhi::GpuRetirementToken{})));
         }
@@ -1153,13 +1154,14 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 DUCT_TRY(physicalSky_.Ensure(
                     *device_.gpuRuntime, *localShaderLibrary_, materialBindings_->FrameLayout(),
                     targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat));
-                DUCT_TRY_ASSIGN(physical,
-                                physicalSky_.Prepare(frame.view.worldId, view.physicalSky,
-                                                     view.camera.cameraPosition.y, sky, sun,
-                                                     !settings.captureReflectionRadiance &&
-                                                         !settings.captureIrradiance &&
-                                                         settings.indirectLightingView !=
-                                                             render::IndirectLightingView::AOOnly));
+                const bool capture =
+                    settings.captureReflectionRadiance || settings.captureIrradiance;
+                DUCT_TRY_ASSIGN(
+                    physical,
+                    physicalSky_.Prepare(frame.view.worldId, view.physicalSky,
+                                         view.camera.cameraPosition.y, sky, sun, capture,
+                                         !capture && settings.indirectLightingView !=
+                                                         render::IndirectLightingView::AOOnly));
                 view.skyThisFrame = {sun.direction, true,
                                      sky.skyShowSunDisk && sun.diameter > 0.0F};
             }

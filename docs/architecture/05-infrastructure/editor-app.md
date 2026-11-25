@@ -595,12 +595,12 @@ Irradiance work shares this same LightingBake owner, Snapshot/ResourceLease, For
 transaction and ProjectAssets/WriteSession publication/adoption receipt. A volume runs preview
 32²/2 rounds followed by one final 64² round, seeded with the complete Preview GPU atlas.
 Preview alone performs two 16² core relocation captures and two outer relocation captures
-(72 faces/frame), classifies the actual quantized positions and captures outer Sky once at 64².
+(24 faces/frame), classifies the actual quantized positions and captures outer Sky once at 64².
 Final reuses offsets, validity and outer Sky; it performs no relocation or solid classification.
 Transport skips invalid core probes; their tiles stay at canonical zero RGB/geometry, E alpha=1,
 metadata retains the offset and valid=0. Runtime queries reject validity before reading their
 lighting. The first round of each tier generates geometry; Preview's second round reuses it.
-The capture budget remains 36 faces/frame for Preview and 12 for Final, with three in-flight
+The capture budget is 18 faces/frame for Preview and 12 for Final, with three in-flight
 batches, 32-byte per-probe statistics and no per-probe waits. Only complete rounds replace input.
 LightingBake retains a complete Preview's frozen scene, offsets/validity and GPU snapshot as the
 resumable checkpoint. Cancel Final restores it while current. GI input changes, document or

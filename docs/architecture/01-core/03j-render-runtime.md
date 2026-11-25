@@ -267,7 +267,7 @@ set; only after all members finish does the owner replace the round. Forward own
 residency; the service does not bypass that owner. Color alpha carries signed radial meters,
 with sky/clear +65504. No RHI depth readback is involved. The schedule/consumer borrows the frozen world and GPU runtime/device; its scratch resources
 remain owned by the processing service. Distance-only relocation uses the same streaming service at 16² and
-72 faces/frame; the bake owner recaptures at moved positions and owns both iterations. Callers
+24 faces/frame; the bake owner recaptures at moved positions and owns both iterations. Callers
 retain the frozen world and previous-round resources through submission/retirement, then call
 Shutdown. LightingBakeGpuProcessor performs the existing light, distance, sky, relocation-statistics
 and reflection math through the packaged lighting_bake compute shader. Each batch copies its

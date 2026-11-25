@@ -11,12 +11,12 @@
 namespace duct::rhi::vulkan {
 
 struct DescriptorPoolBudget {
-    std::uint32_t setsPerPool = 64;
-    std::uint32_t uniformBuffersPerPool = 64;
-    std::uint32_t combinedImageSamplersPerPool = 64;
-    std::uint32_t maxPools = 8;
-    std::uint32_t storageBuffersPerPool = 64;
-    std::uint32_t storageImagesPerPool = 64;
+    std::uint32_t setsPerPool = 128;
+    std::uint32_t uniformBuffersPerPool = 128;
+    std::uint32_t combinedImageSamplersPerPool = 512;
+    std::uint32_t maxPools = 16;
+    std::uint32_t storageBuffersPerPool = 128;
+    std::uint32_t storageImagesPerPool = 128;
 };
 
 struct DescriptorSetAllocation {

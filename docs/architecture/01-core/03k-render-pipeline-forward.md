@@ -211,9 +211,12 @@ tables keep it at 25 DWORD. Local reflection admission checks the descriptor cou
 fragment layout, including arrays and shadow bindings.
 
 Physical mode does not resolve or fall back to an HDRI asset. A world owns optical depth
-(256×64), multiple scattering (32×32), and the 2 m reference sky view (192×108). A view
-uses an observer-height sky view; rotation, resolution, jitter and exposure do not
-invalidate it. The graph packs disk-free sky radiance, diffuse irradiance and all seven
+(256×64), multiple scattering (32×32), and the 2 m reference sky view (192×108) and its
+draw binding. A viewport at the reference height and lighting captures within 50 m of it
+share those resources without dispatching another sky-view pass. Higher captures share
+one sky view per metre of observer height within their frozen world. Other viewport
+heights have private sky views; rotation, resolution, jitter and exposure do not
+invalidate them. The graph packs disk-free sky radiance, diffuse irradiance and all seven
 GGX mips into aligned GPU scratch ranges and copies them into cubes before shading.
 The current frame reads the cubes through the existing Set 2; neither Forward
 descriptor counts nor its root signature change. Cache keys advance only on submission.

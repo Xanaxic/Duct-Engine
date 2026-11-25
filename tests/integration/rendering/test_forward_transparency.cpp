@@ -5541,7 +5541,7 @@ TEST_F(ForwardPhysicalSky, DiskToggleAndTwoViewSteadyStateDoNotRegenerateIbl) {
             const auto passes = std::ranges::count_if(graph.GetDeclarations(), [](const auto& p) {
                 return p.name.starts_with("physical_sky/");
             });
-            EXPECT_EQ(passes, dirty ? 9 : 0);
+            EXPECT_EQ(passes, dirty ? 8 : 0);
         });
     };
     const auto visible = draw(true, {main, second});
@@ -14116,15 +14116,34 @@ TEST_F(ForwardRayLightmaps, PhysicalSkyPublishesAndRebindsAllThreeLightingStages
     });
     ASSERT_TRUE(AddMesh(1, Quad(.2F), white).IsOk());
     const auto volume = scene.scene.CreateEntity().Unwrap();
-    ASSERT_TRUE(scene.world.AddComponent<scene::IrradianceVolume>(volume).IsOk());
+    ASSERT_TRUE(scene.scene.SetTransform(volume, {.scale = {3, 2, 2}}).IsOk());
+    ASSERT_TRUE(
+        scene.world
+            .AddComponent<scene::IrradianceVolume>(volume, scene::IrradianceVolume{.spacing = 1.F})
+            .IsOk());
     const auto probe = scene.scene.CreateEntity().Unwrap();
     ASSERT_TRUE(scene.scene.SetTransform(probe, {.position = {0, 0, .6F}}).IsOk());
     ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
     ASSERT_NO_FATAL_FAILURE(UseProjectSource());
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-    bake->Bake();
+    auto& gpu = *setup.context.gpuRuntime;
+    const auto count = [&](std::string_view name) {
+        const auto live = gpu.CaptureLeakReport();
+        const auto matches = [&](const auto& record) { return record.debugName == name; };
+        return std::ranges::count_if(live.poolAllocations, matches) +
+               std::ranges::count_if(live.descriptorAllocations, matches);
+    };
+    for (int i = 0; i < 3; ++i)
+        ASSERT_TRUE(Draw().IsOk());
+    const auto frameBindings = count("scene_frame_binding");
+    const auto references = count("physical_sky_reference_draw");
+    ASSERT_GT(frameBindings, 0);
+    ASSERT_EQ(references, 1);
+
+    bake->RebuildAll();
     std::uint64_t catalogRevision = 0;
-    const auto end = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    unsigned relocatingBatches = 0, previewBatches = 0, peakRelocation = 0, peakPreview = 0;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::minutes(5);
     while (bake->HasWork() && std::chrono::steady_clock::now() < end) {
         ASSERT_TRUE(projectAssets.Poll().IsOk());
         if (const auto snapshot = projectAssets.Snapshot();
@@ -14137,8 +14156,40 @@ TEST_F(ForwardRayLightmaps, PhysicalSkyPublishesAndRebindsAllThreeLightingStages
         }
         const auto advanced = bake->Observe(editorRequest, false, projectAssets);
         ASSERT_TRUE(advanced.IsOk()) << FormatError(advanced.GetError());
-        const auto draw = Draw();
+        if (auto* capture = bake->Capture()) {
+            const auto offered = capture->NextViews();
+            ASSERT_TRUE(offered.IsOk()) << FormatError(offered.GetError());
+            if (!offered.Unwrap().empty() && offered.Unwrap().front().request.captureIrradiance) {
+                const auto& views = offered.Unwrap();
+                const auto faces = static_cast<unsigned>(views.size());
+                const auto size = views.front().request.extent.width;
+                if (size == 16) {
+                    ++relocatingBatches;
+                    peakRelocation = (std::max)(peakRelocation, faces);
+                    EXPECT_LE(faces, 24U);
+                } else if (size == 32) {
+                    ++previewBatches;
+                    peakPreview = (std::max)(peakPreview, faces);
+                    EXPECT_LE(faces, 18U);
+                } else {
+                    EXPECT_LE(faces, 12U);
+                }
+            }
+        }
+        const auto draw = RenderAndReadViewport(
+            *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, camera, {}, Views(), nullptr, {}, bake.get(), {},
+            [&](frame_graph::Graph& graph) -> Result<void> {
+                for (const auto& declaration : graph.GetBuilder().GetDeclarations()) {
+                    EXPECT_FALSE(declaration.name.starts_with("physical_sky/viewport/"));
+                    EXPECT_FALSE(declaration.name.starts_with("physical_sky/capture_height/"));
+                }
+                return Result<void>::Ok();
+            });
         ASSERT_TRUE(draw.IsOk()) << FormatError(draw.GetError());
+        EXPECT_EQ(count("Viewport sky view"), 0);
+        EXPECT_EQ(count("physical_sky_view_compute"), 0);
+        EXPECT_EQ(count("physical_sky_view_draw"), 0);
     }
     ASSERT_FALSE(bake->HasWork()) << bake->Status().diagnostic;
     ASSERT_NE(scene.scene.GetLightmaps(), nullptr) << bake->Status().diagnostic;
@@ -14146,7 +14197,159 @@ TEST_F(ForwardRayLightmaps, PhysicalSkyPublishesAndRebindsAllThreeLightingStages
     EXPECT_FALSE(scene.world.TryGetComponent<scene::IrradianceVolume>(volume)->irradiance.IsNull());
     EXPECT_FALSE(scene.world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.IsNull());
     EXPECT_GT(SampleLightmap(1).z, .001F);
-    ASSERT_TRUE(Draw().IsOk());
+    EXPECT_GE(relocatingBatches, 2U);
+    EXPECT_GE(previewBatches, 2U);
+    EXPECT_EQ(peakRelocation, 24U);
+    EXPECT_EQ(peakPreview, 18U);
+    for (int i = 0; i < 3; ++i)
+        ASSERT_TRUE(Draw().IsOk());
+    gpu.CollectRetired();
+    EXPECT_EQ(count("scene_frame_binding"), frameBindings);
+    EXPECT_EQ(count("physical_sky_reference_draw"), references);
+    std::printf("[Sky capture budget] relocation=%u batches peak=%u; preview=%u batches peak=%u; "
+                "private sky LUTs/groups=0; capture Frame bindings retired\n",
+                relocatingBatches, peakRelocation, previewBatches, peakPreview);
+}
+
+TEST_F(ForwardRayLightmaps, SponzaPhysicalSkyRebuildAll) {
+    using namespace duct;
+    const auto path = tests::rendering::detail::ReadEnvironmentVariable("DUCT_SPONZA_BAKE_PROJECT");
+    ASSERT_TRUE(path.IsOk()) << FormatError(path.GetError());
+    if (!path.Unwrap())
+        GTEST_SKIP() << "Set DUCT_SPONZA_BAKE_PROJECT to a disposable imported Sponza .ductproj; "
+                        "Rebuild All writes lighting assets.";
+    const auto loadedProject = config::LoadProject(*path.Unwrap());
+    ASSERT_TRUE(loadedProject.IsOk()) << FormatError(loadedProject.GetError());
+    const auto& project = loadedProject.Unwrap();
+    const auto opened = projectAssets.Open(project, scene.Jobs(), &scene.assets, &scene.vfs);
+    ASSERT_TRUE(opened.IsOk()) << FormatError(opened.GetError());
+    const auto adopted = projectAssets.CompleteInitialQuery();
+    ASSERT_TRUE(adopted.IsOk()) << FormatError(adopted.GetError());
+    ASSERT_TRUE(scene.vfs.Mount({"/engine", DUCT_ENGINE_RESOURCE_DIR}).IsOk());
+
+    const auto scenePath = project.contentRoot / project.defaultScene;
+    const auto bytes = editor::ReadBinaryFile(scenePath);
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    const auto loaded = serializer.LoadForEditing(scene.scene, bytes.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    bool physicalSky = false;
+    scene.world.ForEachEntityWith<scene::EnvironmentComponent>([&](auto, auto& sky) {
+        sky.skyMode = scene::SkyMode::Physical;
+        sky.environment = {};
+        physicalSky = true;
+    });
+    ASSERT_TRUE(physicalSky);
+    scene.world.ForEachEntityWith<scene::MeshRenderer>(
+        [](auto, auto& mesh) { mesh.mobility = scene::MeshMobility::Static; });
+    std::vector<ecs::EntityHandle> volumes, probes;
+    scene.world.ForEachEntityWith<scene::IrradianceVolume>([&](auto entity, auto& volume) {
+        // Imported Sponza copies can contain irradiance from an older resource schema.
+        volume.irradiance = {};
+        // Keep the authored volume bounds and the 24-face peak without repeating hundreds
+        // of equivalent batches in an opt-in validation-layer run.
+        volume.spacing = (std::max)(volume.spacing, 8.F);
+        volumes.push_back(entity);
+    });
+    scene.world.ForEachEntityWith<const scene::ReflectionProbe>(
+        [&](auto entity, const auto&) { probes.push_back(entity); });
+    ASSERT_FALSE(volumes.empty());
+    ASSERT_FALSE(probes.empty());
+
+    auto documentSource =
+        editor::SceneDocumentSource::ProjectSceneFile(scenePath, project.defaultScene);
+    const auto metadata = asset_database::LoadSourceMeta(scenePath);
+    ASSERT_TRUE(metadata.IsOk()) << FormatError(metadata.GetError());
+    documentSource.sourceAssetId = metadata.Unwrap().assetId;
+    auto actualDocument = editor::SceneDocument::Create(documentSource, scene.scene, serializer,
+                                                        commands, project.contentRoot, 0, false,
+                                                        project.projectRoot, &projectAssets);
+    ASSERT_TRUE(actualDocument.IsOk()) << FormatError(actualDocument.GetError());
+    document = std::move(actualDocument).Unwrap();
+    editorRequest.document = document.get();
+    editorRequest.quality = {};
+    documentResources.AcquireSceneResources(scene.scene);
+
+    camera.cameraPosition = {10.F, 1.75F, .2F};
+    camera.viewMatrix =
+        float4x4::TryLookAt(camera.cameraPosition, {-8, 1.5F, 0}, {0, 1, 0}).Unwrap();
+    camera.projectionMatrix = float4x4::TryPerspective(math::kPi / 3.F, 1.F, .1F, 80.F).Unwrap();
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    std::size_t preparedGeometry = 0;
+    const auto warm = RenderAndReadViewport(
+        *setup.context.platform, Device(), setup.context.primaryPresentationTarget, *scene.runtime,
+        *scene.lifecycle, camera, {}, Views(), nullptr, {}, nullptr, {},
+        [&](frame_graph::Graph&) -> Result<void> {
+            preparedGeometry = scene.runtime->GetFrameDiagnostics().preparedGeometryCount;
+            return Result<void>::Ok();
+        });
+    ASSERT_TRUE(warm.IsOk()) << FormatError(warm.GetError());
+    ASSERT_GT(preparedGeometry, 0U);
+    const auto observe = [&] {
+        return bake->Observe(editorRequest, false, projectAssets,
+                             document->CommandStack().EditSequence());
+    };
+    const auto observed = observe();
+    ASSERT_TRUE(observed.IsOk()) << FormatError(observed.GetError());
+    std::printf("[Sponza Rebuild All] geometry draws=%zu; irradiance volumes=%zu; "
+                "reflection probes=%zu\n",
+                preparedGeometry, volumes.size(), probes.size());
+    std::fflush(stdout);
+    bake->RebuildAll();
+    std::uint64_t catalogRevision = 0;
+    bool capturedGi = false, capturedReflection = false, bakedLightmaps = false;
+    unsigned fullRelocationBatches = 0;
+    std::optional<editor::LightingBakeStage> lastStage;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::minutes(18);
+    while (bake->HasWork() && std::chrono::steady_clock::now() < end) {
+        ASSERT_TRUE(projectAssets.Poll().IsOk()) << projectAssets.Diagnostic();
+        if (const auto snapshot = projectAssets.Snapshot();
+            snapshot && snapshot->revision != catalogRevision) {
+            catalogRevision = snapshot->revision;
+            if (!snapshot->reboundAssets.empty()) {
+                documentResources.AcquireSceneResources(scene.scene);
+                bake->NotifyAssetsChanged(snapshot->reboundAssets);
+            }
+        }
+        const auto advanced = observe();
+        ASSERT_TRUE(advanced.IsOk()) << FormatError(advanced.GetError());
+        const auto status = bake->Status();
+        if (lastStage != status.stage) {
+            std::printf("[Sponza Rebuild All] %s\n", bake->StatusText().c_str());
+            std::fflush(stdout);
+            lastStage = status.stage;
+        }
+        if (auto* capture = bake->Capture()) {
+            capturedGi |= status.stage == editor::LightingBakeStage::IrradiancePreview;
+            capturedReflection |= status.stage == editor::LightingBakeStage::Reflections;
+            if (status.stage == editor::LightingBakeStage::IrradiancePreview) {
+                const auto offered = capture->NextViews();
+                ASSERT_TRUE(offered.IsOk()) << FormatError(offered.GetError());
+                const auto& views = offered.Unwrap();
+                if (views.size() == 24 && views.front().request.extent.width == 16)
+                    ++fullRelocationBatches;
+            }
+        }
+        bakedLightmaps |= status.stage == editor::LightingBakeStage::Lightmaps;
+        const auto frame = Draw();
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    }
+    ASSERT_FALSE(bake->HasWork()) << bake->StatusText();
+    ASSERT_TRUE(bake->Status().published) << bake->StatusText();
+    EXPECT_TRUE(capturedGi);
+    EXPECT_GE(fullRelocationBatches, 2U);
+    EXPECT_TRUE(capturedReflection);
+    EXPECT_TRUE(bakedLightmaps);
+    for (const auto volume : volumes)
+        EXPECT_FALSE(
+            scene.world.TryGetComponent<scene::IrradianceVolume>(volume)->irradiance.IsNull());
+    EXPECT_TRUE(std::ranges::any_of(probes, [&](const auto probe) {
+        return !scene.world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.IsNull();
+    }));
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+    EXPECT_FALSE(scene.scene.GetLightmaps()->artifactId.IsNull());
+    std::printf("[Sponza Rebuild All] irradiance volumes=%zu; reflection probes=%zu; "
+                "lightmap receivers=%zu\n",
+                volumes.size(), probes.size(), scene.scene.GetLightmaps()->surfaces.size());
 }
 
 TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOnRequest) {

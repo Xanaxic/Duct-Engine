@@ -23,8 +23,7 @@ class Library;
 
 namespace duct::render_pipeline_forward {
 
-struct PhysicalSkyView {
-    render::WorldId world{};
+struct PhysicalSkyHeightLut {
     rhi::TextureHandle lut{};
     rhi::BindGroupHandle compute{}, draw{};
     float submittedHeight = 0.0F;
@@ -32,6 +31,14 @@ struct PhysicalSkyView {
     std::array<float, 5> submittedMedium{};
     bool initialized = false;
     bool recorded = false;
+    frame_graph::ResourceHandle resource = frame_graph::kInvalidResourceHandle;
+};
+
+struct PhysicalSkyView {
+    enum class Source { Reference, CaptureHeight, ViewHeight };
+    render::WorldId world{};
+    Source source = Source::Reference;
+    PhysicalSkyHeightLut owned;
     float height = 0.0F;
     bool disk = false;
 };
@@ -58,7 +65,7 @@ class PhysicalSkyPass {
         -> Result<void>;
     auto Prepare(render::WorldId world, PhysicalSkyView& view, float cameraY,
                  const scene::PhysicalSkySettings& sky, const scene_renderer::PhysicalSun& sun,
-                 bool drawDisk) -> Result<render_residency::EnvironmentRecord*>;
+                 bool capture, bool drawDisk) -> Result<render_residency::EnvironmentRecord*>;
     auto Append(frame_graph::Builder& graph, PhysicalSkyView& view, std::string_view output)
         -> Result<PhysicalSkyReads>;
     auto Record(rhi::CommandList& commands, PhysicalSkyView& view, rhi::BindGroupHandle frame)

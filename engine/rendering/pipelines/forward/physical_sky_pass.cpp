@@ -9,6 +9,7 @@
 #include "engine/rendering/shader_system/shader_library.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <numeric>
 #include <string>
@@ -83,6 +84,8 @@ struct CubeCopy {
 
 struct WorldSky {
     TextureHandle tau{}, multiple{}, reference{};
+    BindGroupHandle referenceDraw{};
+    std::map<float, PhysicalSkyHeightLut> captureHeights;
     BufferHandle scratch{};
     std::array<BindGroupHandle, Count> groups{};
     render_residency::EnvironmentRecord environment{};
@@ -91,7 +94,7 @@ struct WorldSky {
     bool ready = false;
     bool initialized = false;
     std::array<fg::ResourceHandle, 3> cubes{};
-    fg::ResourceHandle tauResource{}, multipleResource{};
+    fg::ResourceHandle tauResource{}, multipleResource{}, referenceResource{};
     bool recorded = false;
 };
 
@@ -197,6 +200,58 @@ struct PhysicalSkyPass::State {
         return gpu->AllocateBindGroup({.layout = layout, .kind = kind, .debugName = name});
     }
 
+    auto RetireHeight(PhysicalSkyHeightLut& entry, GpuRetirementToken token) -> Result<void> {
+        if (!entry.lut.IsValid())
+            return Result<void>::Ok();
+        if (!token.IsValid()) {
+            DUCT_TRY_ASSIGN(token, RetireAfterGraphics(gpu->GetDevice()));
+        }
+        for (auto* group : {&entry.compute, &entry.draw}) {
+            if (group->IsValid())
+                DUCT_TRY(gpu->RetireBindGroup(*group, token));
+            group->Reset();
+        }
+        DUCT_TRY(gpu->RetireTexture(entry.lut, token));
+        entry = {};
+        return Result<void>::Ok();
+    }
+
+    auto EnsureHeight(WorldSky& w, PhysicalSkyHeightLut& entry) -> Result<void> {
+        using enum gpu_runtime::DescriptorKind;
+        if (entry.draw.IsValid())
+            return Result<void>::Ok();
+        const auto create = [&]() -> Result<void> {
+            DUCT_TRY_ASSIGN(entry.lut, Texture(kSkyWidth, kSkyHeight, "Viewport sky view"));
+            DUCT_TRY_ASSIGN(entry.compute, Group(programs[ViewLut].groupLayout, StorageTexture,
+                                                 "physical_sky_view_compute"));
+            DUCT_TRY_ASSIGN(entry.draw, Group(skyGroup, SampledTexture, "physical_sky_view_draw"));
+            const std::array writes{Sample(entry.compute, 0, w.tau, sampler),
+                                    Sample(entry.compute, 1, w.multiple, sampler),
+                                    Storage(entry.compute, 2, entry.lut),
+                                    Sample(entry.draw, 0, entry.lut, sampler)};
+            return gpu->UpdateBindGroup(writes);
+        };
+        auto result = create();
+        if (result.IsOk() || gpu->GetDevice().IsDeviceLost())
+            return result;
+        auto error = std::move(result).TakeError();
+        auto cleanup = RetireHeight(entry, {});
+        if (cleanup.IsErr())
+            error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+        return Result<void>::Err(std::move(error));
+    }
+
+    static void EndHeight(const WorldSky& world, PhysicalSkyHeightLut& entry, float height,
+                          bool submitted) noexcept {
+        if (entry.recorded && submitted) {
+            entry.submittedHeight = height;
+            entry.submittedSunElevation = world.current.direction.y;
+            entry.submittedMedium = world.current.medium;
+            entry.initialized = true;
+        }
+        entry.recorded = false;
+    }
+
     auto RetireWorld(WorldSky& world, GpuRetirementToken token) -> Result<void> {
         if (!token.IsValid()) {
             DUCT_TRY_ASSIGN(token, RetireAfterGraphics(gpu->GetDevice()));
@@ -205,6 +260,13 @@ struct PhysicalSkyPass::State {
             if (group.IsValid())
                 DUCT_TRY(gpu->RetireBindGroup(group, token));
             group.Reset();
+        }
+        for (auto& [height, entry] : world.captureHeights)
+            DUCT_TRY(RetireHeight(entry, token));
+        world.captureHeights.clear();
+        if (world.referenceDraw.IsValid()) {
+            DUCT_TRY(gpu->RetireBindGroup(world.referenceDraw, token));
+            world.referenceDraw.Reset();
         }
         auto& env = world.environment;
         if (env.bindGroup.IsValid()) {
@@ -252,6 +314,8 @@ struct PhysicalSkyPass::State {
                             Group(programs[i].groupLayout, i < Raw ? StorageTexture : StorageBuffer,
                                   "physical_sky_compute"));
         }
+        DUCT_TRY_ASSIGN(w.referenceDraw,
+                        Group(skyGroup, SampledTexture, "physical_sky_reference_draw"));
         auto storage = [&](ProgramId program) {
             return BindGroupWrite{
                 .bindGroup = w.groups[program],
@@ -266,6 +330,7 @@ struct PhysicalSkyPass::State {
             Sample(w.groups[ViewLut], 0, w.tau, sampler),
             Sample(w.groups[ViewLut], 1, w.multiple, sampler),
             Storage(w.groups[ViewLut], 2, w.reference),
+            Sample(w.referenceDraw, 0, w.reference, sampler),
             Sample(w.groups[Raw], 0, w.reference, sampler),
             storage(Raw),
             Sample(w.groups[Filter], 0, env.envCubemap.texture, sampler),
@@ -331,13 +396,13 @@ auto PhysicalSkyPass::State::AppendWorld(fg::Builder& graph, WorldSky& w, render
     if (multiple)
         DUCT_TRY(AppendLut(graph, w, Multiple, w.groups[Multiple], w.multipleResource, 0.0F,
                            prefix + "/multiple", "Atmosphere multiple scattering"));
+    w.referenceResource = Import(gpu->GetDevice(), graph, w.reference, kSkyWidth, kSkyHeight,
+                                 kLutUse, w.initialized, "ReferenceSkyView");
+    if (referenceDirty)
+        DUCT_TRY(AppendLut(graph, w, ViewLut, w.groups[ViewLut], w.referenceResource,
+                           kReferenceHeightKm, prefix + "/reference", "Reference sky view"));
     if (!cubeDirty)
         return Result<void>::Ok();
-    const auto reference = Import(gpu->GetDevice(), graph, w.reference, kSkyWidth, kSkyHeight,
-                                  kLutUse, w.initialized, "ReferenceSkyView");
-    if (referenceDirty)
-        DUCT_TRY(AppendLut(graph, w, ViewLut, w.groups[ViewLut], reference, kReferenceHeightKm,
-                           prefix + "/reference", "Reference sky view"));
 
     const auto scratch = graph.ImportBuffer(
         "AtmosphereCubePixels", w.scratch,
@@ -360,7 +425,7 @@ auto PhysicalSkyPass::State::AppendWorld(fg::Builder& graph, WorldSky& w, render
                             kCubeSide / 8, kCubeSide / 8, kFaces);
         },
         {.displayName = "Pack sky radiance cube"}));
-    DUCT_TRY(Read(graph, reference));
+    DUCT_TRY(Read(graph, w.referenceResource));
     DUCT_TRY(graph.Write(scratch, ResourceState::ShaderWrite, kCompute, kGraphics));
     DUCT_TRY(graph.BeginPass(prefix + "/copy_raw", fg::PassType::Copy,
                              [buffer = w.scratch, copy = specular[0],
@@ -510,9 +575,9 @@ auto PhysicalSkyPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& s
 
 auto PhysicalSkyPass::Prepare(render::WorldId id, PhysicalSkyView& view, float cameraY,
                               const scene::PhysicalSkySettings& sky, const PhysicalSun& sun,
-                              bool drawDisk) -> Result<render_residency::EnvironmentRecord*> {
+                              bool capture, bool drawDisk)
+    -> Result<render_residency::EnvironmentRecord*> {
     auto& s = *state_;
-    using enum gpu_runtime::DescriptorKind;
     auto& w = s.worlds[id];
     auto make = s.MakeWorld(w);
     if (make.IsErr()) {
@@ -529,34 +594,25 @@ auto PhysicalSkyPass::Prepare(render::WorldId id, PhysicalSkyView& view, float c
                  sun.direction,
                  sun.irradiance * sky.skyIntensity};
     w.sun = sun;
-    if (view.lut.IsValid() && view.world != id)
+    if (view.owned.lut.IsValid() && view.world != id)
         DUCT_TRY(RetireView(view, {.progress = s.gpu->GetDevice().GetLastSubmittedGpuProgress()}));
     view.world = id;
     view.height = std::max(cameraY * 0.001F, kReferenceHeightKm);
     view.disk = drawDisk && sky.skyShowSunDisk;
-    if (!view.draw.IsValid()) {
-        if (!view.lut.IsValid()) {
-            DUCT_TRY_ASSIGN(view.lut, s.Texture(kSkyWidth, kSkyHeight, "Viewport sky view"));
-        }
-        if (!view.compute.IsValid()) {
-            DUCT_TRY_ASSIGN(view.compute, s.Group(s.programs[ViewLut].groupLayout, StorageTexture,
-                                                  "physical_sky_view_compute"));
-        }
-        DUCT_TRY_ASSIGN(view.draw, s.Group(s.skyGroup, SampledTexture, "physical_sky_view_draw"));
-        const std::array writes{Sample(view.compute, 0, w.tau, s.sampler),
-                                Sample(view.compute, 1, w.multiple, s.sampler),
-                                Storage(view.compute, 2, view.lut),
-                                Sample(view.draw, 0, view.lut, s.sampler)};
-        auto updated = s.gpu->UpdateBindGroup(writes);
-        if (updated.IsErr()) {
-            auto error = std::move(updated).TakeError();
-            if (!s.gpu->GetDevice().IsDeviceLost()) {
-                auto cleanup = RetireView(view, {});
-                if (cleanup.IsErr())
-                    error = std::move(error).WithRelated(std::move(cleanup).TakeError());
-            }
-            return Result<render_residency::EnvironmentRecord*>::Err(std::move(error));
-        }
+    constexpr float kCaptureReferenceToleranceKm = 0.05F;
+    if (view.height == kReferenceHeightKm ||
+        (capture && view.height <= kReferenceHeightKm + kCaptureReferenceToleranceKm)) {
+        view.source = PhysicalSkyView::Source::Reference;
+        view.height = kReferenceHeightKm;
+    } else if (capture) {
+        // Capture orientation does not affect the LUT. Above the reference band,
+        // neighboring probes use 1 m altitude buckets within their frozen world.
+        view.source = PhysicalSkyView::Source::CaptureHeight;
+        view.height = std::round(view.height * 1000.0F) * 0.001F;
+        DUCT_TRY(s.EnsureHeight(w, w.captureHeights[view.height]));
+    } else {
+        view.source = PhysicalSkyView::Source::ViewHeight;
+        DUCT_TRY(s.EnsureHeight(w, view.owned));
     }
     return Result<render_residency::EnvironmentRecord*>::Ok(&w.environment);
 }
@@ -567,14 +623,28 @@ auto PhysicalSkyPass::Append(fg::Builder& graph, PhysicalSkyView& view, std::str
     auto& w = s.worlds.at(view.world);
     if (!w.recorded)
         DUCT_TRY(s.AppendWorld(graph, w, view.world));
-    const auto resource = Import(s.gpu->GetDevice(), graph, view.lut, kSkyWidth, kSkyHeight,
-                                 kLutUse, view.initialized, "ViewportSkyView");
-    if (!view.initialized || view.height != view.submittedHeight ||
-        w.current.direction.y != view.submittedSunElevation ||
-        w.current.medium != view.submittedMedium)
-        DUCT_TRY(s.AppendLut(graph, w, ViewLut, view.compute, resource, view.height,
-                             "physical_sky/viewport/" + std::string(output), "Viewport sky view"));
-    view.recorded = true;
+    auto resource = w.referenceResource;
+    if (view.source != PhysicalSkyView::Source::Reference) {
+        const bool capture = view.source == PhysicalSkyView::Source::CaptureHeight;
+        auto& entry = capture ? w.captureHeights.at(view.height) : view.owned;
+        if (!entry.recorded) {
+            entry.resource = Import(s.gpu->GetDevice(), graph, entry.lut, kSkyWidth, kSkyHeight,
+                                    kLutUse, entry.initialized, "ViewportSkyView");
+            if (!entry.initialized || view.height != entry.submittedHeight ||
+                w.current.direction.y != entry.submittedSunElevation ||
+                w.current.medium != entry.submittedMedium) {
+                const auto suffix =
+                    capture ? std::to_string(view.world.value) + "/" + std::to_string(view.height)
+                            : std::string(output);
+                DUCT_TRY(s.AppendLut(
+                    graph, w, ViewLut, entry.compute, entry.resource, view.height,
+                    (capture ? "physical_sky/capture_height/" : "physical_sky/viewport/") + suffix,
+                    "Observer sky view"));
+            }
+            entry.recorded = true;
+        }
+        resource = entry.resource;
+    }
     return Result<PhysicalSkyReads>::Ok(
         {w.cubes, resource, {w.tauResource, w.multipleResource}, {w.tau, w.multiple}});
 }
@@ -601,7 +671,11 @@ auto PhysicalSkyPass::Record(CommandList& cmd, PhysicalSkyView& view, BindGroupH
                          {t.x, t.y, t.z, 0.0F}};
     DUCT_TRY(cmd.SetPipeline(s.skyPipeline));
     DUCT_TRY(cmd.SetBindGroup(0, s.skyLayout, frame));
-    DUCT_TRY(cmd.SetBindGroup(1, s.skyLayout, view.draw));
+    const auto draw = view.source == PhysicalSkyView::Source::Reference ? w.referenceDraw
+                      : view.source == PhysicalSkyView::Source::CaptureHeight
+                          ? w.captureHeights.at(view.height).draw
+                          : view.owned.draw;
+    DUCT_TRY(cmd.SetBindGroup(1, s.skyLayout, draw));
     DUCT_TRY(cmd.PushConstants(s.skyLayout, ShaderStageMask::Fragment, 0,
                                std::as_bytes(std::span{&p, 1})));
     return cmd.Draw(3);
@@ -614,33 +688,18 @@ void PhysicalSkyPass::EndFrame(bool submitted) noexcept {
             w.initialized = true;
         }
         w.recorded = false;
+        for (auto& [height, entry] : w.captureHeights)
+            State::EndHeight(w, entry, height, submitted);
     }
 }
 
 void PhysicalSkyPass::EndView(PhysicalSkyView& view, bool submitted) noexcept {
-    if (view.recorded && submitted) {
-        const auto& w = state_->worlds.at(view.world);
-        view.submittedHeight = view.height;
-        view.submittedSunElevation = w.current.direction.y;
-        view.submittedMedium = w.current.medium;
-        view.initialized = true;
-    }
-    view.recorded = false;
+    if (view.owned.recorded)
+        State::EndHeight(state_->worlds.at(view.world), view.owned, view.height, submitted);
 }
 
 auto PhysicalSkyPass::RetireView(PhysicalSkyView& view, GpuRetirementToken token) -> Result<void> {
-    if (!view.lut.IsValid())
-        return Result<void>::Ok();
-    auto& gpu = *state_->gpu;
-    if (!token.IsValid()) {
-        DUCT_TRY_ASSIGN(token, RetireAfterGraphics(gpu.GetDevice()));
-    }
-    for (auto* g : {&view.draw, &view.compute}) {
-        if (g->IsValid())
-            DUCT_TRY(gpu.RetireBindGroup(*g, token));
-        g->Reset();
-    }
-    DUCT_TRY(gpu.RetireTexture(view.lut, token));
+    DUCT_TRY(state_->RetireHeight(view.owned, token));
     view = {};
     return Result<void>::Ok();
 }

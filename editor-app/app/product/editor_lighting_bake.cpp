@@ -724,7 +724,7 @@ struct LightingBake::Impl {
             step == IrradianceStep::SkyRelocation || step == IrradianceStep::SkyCapture;
         const bool preview = status.stage == LightingBakeStage::IrradiancePreview &&
                              step != IrradianceStep::SkyCapture;
-        const auto faces = relocating ? 72U : (preview ? 36U : 12U);
+        const auto faces = relocating ? 24U : (preview ? 18U : 12U);
         const auto size = relocating ? 16U : (preview ? 32U : 64U);
         auto work = std::make_shared<IrradianceWork>();
         if (step == IrradianceStep::SkyCapture) {

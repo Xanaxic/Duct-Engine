@@ -400,6 +400,12 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     dynamicRenderingFeature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES;
     dynamicRenderingFeature.dynamicRendering = VK_TRUE;
 
+    // Depth/normal passes reuse the shading vertex shader and discard its lightmap outputs.
+    VkPhysicalDeviceMaintenance4Features maintenance4Feature{};
+    maintenance4Feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES;
+    maintenance4Feature.maintenance4 = physicalInfo.features13.maintenance4;
+    dynamicRenderingFeature.pNext = &maintenance4Feature;
+
     // Enable synchronization2 (Vulkan 1.3 core, needed for dynamic rendering).
     VkPhysicalDeviceSynchronization2Features synchronization2Feature{};
     synchronization2Feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES;

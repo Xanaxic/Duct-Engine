@@ -140,11 +140,12 @@ auto MakeBudget(std::uint32_t maxPools, std::uint32_t setsPerPool) -> Descriptor
 
 TEST(VulkanDescriptorPoolManager, DefaultBudgetPreservesPerPoolCapacity) {
     const DescriptorPoolBudget budget{};
-    EXPECT_EQ(budget.setsPerPool, 64U);
-    EXPECT_EQ(budget.uniformBuffersPerPool, 64U);
-    EXPECT_EQ(budget.combinedImageSamplersPerPool, 64U);
-    EXPECT_EQ(budget.storageBuffersPerPool, 64U);
-    EXPECT_EQ(budget.maxPools, 8U);
+    EXPECT_EQ(budget.setsPerPool, 128U);
+    EXPECT_EQ(budget.uniformBuffersPerPool, 128U);
+    EXPECT_EQ(budget.combinedImageSamplersPerPool, 512U);
+    EXPECT_EQ(budget.storageBuffersPerPool, 128U);
+    EXPECT_EQ(budget.storageImagesPerPool, 128U);
+    EXPECT_EQ(budget.maxPools, 16U);
 }
 
 TEST(VulkanDescriptorPoolManager, RejectsZeroMaxPools) {
