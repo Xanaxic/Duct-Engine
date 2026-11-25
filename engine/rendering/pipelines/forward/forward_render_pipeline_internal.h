@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/rendering/pipelines/forward/camera_medium_pass.h"
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
 #include "engine/rendering/pipelines/forward/forward_environment.h"
 #include "engine/rendering/pipelines/forward/forward_frame_target_manager.h"
@@ -177,6 +178,10 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
         PhysicalSkyView physicalSky;
+        MediumView medium;
+        std::optional<AerialParameters> aerialParameters;
+        bool allowsScreenSpaceAo = false;
+        rhi::BindGroupHandle transparentFrameBindGroup{};
         struct SkyHistory {
             math::float3 direction{};
             bool physical = false;
@@ -245,6 +250,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;
     PhysicalSkyPass physicalSky_;
+    CameraMediumPass cameraMedium_;
     std::unique_ptr<ReflectionProbePreviewPass> reflectionProbePreviews_;
     std::unique_ptr<IrradianceProbePreviewPass> irradianceProbePreviews_;
     std::unique_ptr<IndexedObjectMaskPass> objectMaskPass_;

@@ -38,6 +38,9 @@ add_library(duct_render_pipeline_forward STATIC
     hdri_sky_pass.h
     physical_sky_pass.cpp
     physical_sky_pass.h
+    camera_medium_pass.cpp
+    camera_medium_pass.h
+    analytic_height_fog.inl
     indexed_object_mask_pass.cpp
     indexed_object_mask_pass.h
 )
@@ -109,6 +112,9 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     hdri_sky_pass.h
     physical_sky_pass.cpp
     physical_sky_pass.h
+    camera_medium_pass.cpp
+    camera_medium_pass.h
+    analytic_height_fog.inl
     indexed_object_mask_pass.cpp
     indexed_object_mask_pass.h
 )

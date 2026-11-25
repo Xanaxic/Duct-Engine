@@ -3303,6 +3303,7 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                                     : texture == "SpatialGTAO"            ? "gtao_denoise/"
                                     : texture == "SceneMotion"            ? "motion_camera/"
                                     : texture == "WorkingDepth"           ? "gtao_prefilter/"
+                                    : texture == "AtmosphereColor"        ? "atmosphere_composite/"
                                     : texture == "WorkingAOTerm"          ? "gtao_main/"
                                                                           : "scene_color/") +
                         output.value;
@@ -5441,6 +5442,7 @@ class ForwardPhysicalSky : public ForwardTaa {
         sky.skyMode = scene::SkyMode::Physical;
         sky.environment = {};
         sky.aoEnabled = false;
+        sky.skyAerialPerspective = false; // Isolate the disk, sky and IBL behavior.
         sky.bloomEnabled = false;
         return Result<void>::Ok();
     }
@@ -5617,6 +5619,357 @@ TEST_F(ForwardPhysicalSky, SkyIntensityScalesIblButNotDirectSun) {
     EXPECT_NEAR(measure(render::IndirectLightingView::IndirectOnly), 4 * indirect, .004F);
     ASSERT_TRUE(aimSun(-3).IsOk());
     EXPECT_LE(measure(render::IndirectLightingView::IndirectOff), .001F);
+}
+
+class ForwardCameraMedium : public ForwardTaa {
+  protected:
+    static constexpr duct::render::Extent2D kMediumExtent{65, 65};
+    static constexpr std::size_t kCenter = 32 * 65 + 32;
+
+    auto PrepareMedium(float3 emissive = {}) -> duct::Result<void> {
+        DUCT_TRY(Prepare(255, false, emissive, 0, true));
+        DUCT_TRY(SetupReadback());
+        auto& environment = Environment();
+        environment.aoEnabled = false;
+        environment.bloomEnabled = false;
+        environment.skyAerialPerspective = false;
+        environment.fogColor = {1.F, .6F, .2F};
+        return duct::Result<void>::Ok();
+    }
+
+    auto LookAtWall(bool perspective, float nearDistance = 100.1F, float farPlane = 150.F,
+                    float height = 0.F) -> duct::scene::CameraView {
+        auto camera = Camera(perspective, kMediumExtent, {0, height, nearDistance}, {0, height, 0});
+        camera.projectionMatrix =
+            perspective ? float4x4::TryPerspective(.78539816F, 1.F, .1F, farPlane).Unwrap()
+                        : float4x4::Ortho(-1.2F, 1.2F, -1.2F, 1.2F, .1F, farPlane);
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        return camera;
+    }
+};
+
+TEST_F(ForwardCameraMedium, HdriFogMatchesAnalyticOpacityAndDisabledPathIsExact) {
+    using namespace duct;
+    const auto prepared = PrepareMedium();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    auto view = LitView(LookAtWall(false), kMediumExtent);
+    const auto observe = [&](bool fog) {
+        return [fog](const frame_graph::Builder& graph) {
+            const auto find = [&](std::string_view prefix) {
+                return std::ranges::count_if(graph.GetDeclarations(), [&](const auto& pass) {
+                    return pass.name.starts_with(prefix);
+                });
+            };
+            EXPECT_EQ(find("atmosphere_composite/"), fog ? 1 : 0);
+            EXPECT_EQ(find("atmosphere_aerial/"), 0);
+        };
+    };
+    const auto off = Read({view}, false, "SceneColor", 0, 0, false, observe(false));
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    EXPECT_EQ(off.Unwrap().pixels[kCenter].Color(), (std::array<float, 3>{}));
+    EXPECT_TRUE(TaaResources("camera_medium_").empty());
+    Environment().fogEnabled = true;
+    const auto on = Read({view}, false, "AtmosphereColor", 0, 0, false, observe(true));
+    ASSERT_TRUE(on.IsOk()) << FormatError(on.GetError());
+    const auto rgb = on.Unwrap().pixels[kCenter].Color();
+    EXPECT_NEAR(rgb[0], .39346934F, .0005F);
+    EXPECT_NEAR(rgb[1], .6F * .39346934F, .0005F);
+    EXPECT_NEAR(rgb[2], .2F * .39346934F, .0005F);
+    // Top-left ray starts above the reference plane; the center ray starts at y = 0.
+    const float topHeight = 1.2F * (1.F - 1.F / 65.F);
+    const float skyTau = .005F * 149.9F * std::exp(-.01F * topHeight);
+    EXPECT_NEAR(on.Unwrap().pixels[0].Color()[0], 1.F - std::exp(-skyTau), .001F);
+    Environment().fogEnabled = false;
+    const auto disabled = Read({view}, false, "SceneColor", 0, 0, false, observe(false));
+    ASSERT_TRUE(disabled.IsOk()) << FormatError(disabled.GetError());
+    EXPECT_EQ(disabled.Unwrap().viewport.pixels, off.Unwrap().viewport.pixels);
+}
+
+TEST_F(ForwardCameraMedium, BlendedSurfacesFogAtTheirOwnDepthWithoutChangingAlpha) {
+    using namespace duct;
+    const auto prepared = PrepareMedium();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    const AssetId meshId{0xca31, 1}, glassId{0xca31, 2}, leavesId{0xca31, 3};
+    const AssetId maskTexture{0xca31, 4}, clearGlass{0xca31, 5}, solidGlass{0xca31, 6};
+    RegisterMesh(scene_->resources, scene_->assets, meshId, "/fog/quad.mesh",
+                 MakeQuadMesh(-.65F, .65F, -.65F, .65F));
+    RegisterMaterial(scene_->resources, scene_->assets, glassId, "/fog/glass.mat", {0, 0, 0, .5F},
+                     MaterialAlphaMode::Blend);
+    RegisterMaterial(scene_->resources, scene_->assets, clearGlass, "/fog/clear.mat", {0, 0, 0, 0},
+                     MaterialAlphaMode::Blend);
+    RegisterMaterial(scene_->resources, scene_->assets, solidGlass, "/fog/solid.mat", {0, 0, 0, 1},
+                     MaterialAlphaMode::Blend);
+    using B = std::byte;
+    ASSERT_TRUE(
+        scene_->resources
+            .RegisterLoaded("/fog/leaf-alpha.texture",
+                            resource::TextureResource(
+                                2, 1, resource::TextureFormat::R8G8B8A8_UNorm,
+                                {B{255}, B{255}, B{255}, B{0}, B{255}, B{255}, B{255}, B{255}}, 1))
+            .IsOk());
+    ASSERT_TRUE(scene_->assets
+                    .RegisterAsset(maskTexture, "/fog/leaf-alpha.texture",
+                                   resource::Traits<resource::TextureResource>::GetTypeHash())
+                    .IsOk());
+    resource::MaterialTextureSlots leafTextures;
+    leafTextures.baseColorMap.texture.assetId = maskTexture;
+    leafTextures.baseColorMap.sampling.sampler.minFilter = resource::TextureMinFilter::Nearest;
+    leafTextures.baseColorMap.sampling.sampler.magFilter = resource::TextureFilter::Nearest;
+    ASSERT_TRUE(scene_->resources
+                    .RegisterLoaded("/fog/leaves.mat",
+                                    MaterialResource({0, 0, 0, 1}, 0, 1, 1, {}, leafTextures,
+                                                     MaterialAlphaMode::Mask, .5F))
+                    .IsOk());
+    ASSERT_TRUE(scene_->assets
+                    .RegisterAsset(leavesId, "/fog/leaves.mat",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    const auto place = [&](AssetId mat, float depth) {
+        const auto entity = scene_->scene.CreateEntity().Unwrap();
+        EXPECT_TRUE(scene_->scene.SetTransform(entity, {.position = {0, 0, depth}}).IsOk());
+        auto& mesh = scene_->world.AddComponent<scene::MeshRenderer>(entity).Unwrap().get();
+        mesh.meshRef.assetId = meshId;
+        mesh.materials = {{.assetId = mat}};
+        return entity;
+    };
+    const auto front = place(glassId, 75.F);
+    place(glassId, 40.F);
+    place(leavesId, 60.F);
+    Environment().fogEnabled = true;
+    Environment().fogHeightFalloff = 0;
+    const auto camera = LookAtWall(false);
+    const auto draw = [&] {
+        return Read({LitView(camera, kMediumExtent)}, false, "AtmosphereColor");
+    };
+    const auto result = draw();
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto opacity = [](float d) { return 1.F - std::exp(-.005F * d); };
+    constexpr auto throughHole = 32 * 65 + 29;
+    constexpr auto throughLeaf = 32 * 65 + 36;
+    const auto behind = .5F * opacity(60) + .5F * opacity(100);
+    EXPECT_NEAR(result.Unwrap().pixels[throughHole].Color()[0], .5F * (opacity(25) + behind),
+                .0015F);
+    EXPECT_NEAR(result.Unwrap().pixels[throughLeaf].Color()[0], .5F * (opacity(25) + opacity(40)),
+                .0015F);
+    auto& material = scene_->world.TryGetComponent<scene::MeshRenderer>(front)->materials[0];
+    material = {.assetId = clearGlass};
+    const auto clear = draw();
+    ASSERT_TRUE(clear.IsOk()) << FormatError(clear.GetError());
+    EXPECT_NEAR(clear.Unwrap().pixels[throughHole].Color()[0], behind, .0015F);
+    material = {.assetId = solidGlass};
+    const auto solid = draw();
+    ASSERT_TRUE(solid.IsOk()) << FormatError(solid.GetError());
+    EXPECT_NEAR(solid.Unwrap().pixels[throughHole].Color()[0], opacity(25), .0015F);
+
+    auto evidence = tests::rendering::GpuFailureEvidence::Create("camera-medium-layers");
+    ASSERT_TRUE(evidence.IsOk());
+    ASSERT_TRUE(evidence.Unwrap().MarkCaptureStarted().IsOk());
+    const auto& screenshot = result.Unwrap().viewport;
+    ASSERT_TRUE(evidence.Unwrap()
+                    .WriteRgba8Ppm("fog-glass-mask.ppm", screenshot.width, screenshot.height,
+                                   screenshot.pixels)
+                    .IsOk());
+    ASSERT_TRUE(evidence.Unwrap().MarkEvidenceReady().IsOk());
+    ASSERT_TRUE(evidence.Unwrap().MarkCompleted().IsOk());
+}
+
+TEST_F(ForwardCameraMedium, AerialExtinctionIsChromaticAndReusesAtlasWithoutCameraMotion) {
+    using namespace duct;
+    const auto prepared = PrepareMedium({.5F, .5F, .5F});
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    auto& environment = Environment();
+    environment.skyMode = scene::SkyMode::Physical;
+    environment.environment = {};
+    environment.skyIntensity = 0; // Isolate chromatic transmittance from air light and IBL.
+    environment.skyShowSunDisk = false;
+    const auto view = LitView(LookAtWall(true, 1000.F, 2000.F), kMediumExtent);
+    const auto off = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    environment.skyAerialPerspective = true;
+    const auto draw = [&](bool dirty) {
+        return Read(
+            {view}, false, "AtmosphereColor", 0, 0, false, [&](const frame_graph::Builder& graph) {
+                EXPECT_EQ(std::ranges::count_if(graph.GetDeclarations(),
+                                                [](const auto& p) {
+                                                    return p.name.starts_with("atmosphere_aerial/");
+                                                }),
+                          dirty ? 1 : 0);
+            });
+    };
+    const auto on = draw(true);
+    ASSERT_TRUE(on.IsOk()) << FormatError(on.GetError());
+    const auto rgb = on.Unwrap().pixels[kCenter].Color();
+    EXPECT_LT(rgb[0], off.Unwrap().pixels[kCenter].Color()[0]);
+    EXPECT_GT(rgb[0], rgb[1]);
+    EXPECT_GT(rgb[1], rgb[2]);
+    EXPECT_GE(rgb[2], .45F);
+    const auto still = draw(false);
+    ASSERT_TRUE(still.IsOk()) << FormatError(still.GetError());
+    EXPECT_EQ(on.Unwrap().pixels, still.Unwrap().pixels);
+    environment.fogEnabled = true;
+    environment.fogHeightFalloff = 0.F;
+    environment.fogDensity = .00025F;
+    const auto both = draw(false);
+    ASSERT_TRUE(both.IsOk()) << FormatError(both.GetError());
+    const float fog = 1.F - std::exp(-.25F);
+    EXPECT_NEAR(both.Unwrap().pixels[kCenter].Color()[0], fog + (1.F - fog) * rgb[0], .001F);
+    const auto noMediumPasses = [](const frame_graph::Builder& graph) {
+        EXPECT_EQ(std::ranges::count_if(
+                      graph.GetDeclarations(),
+                      [](const auto& pass) { return pass.name.starts_with("atmosphere_"); }),
+                  0);
+    };
+    auto debug = view;
+    for (const auto mode :
+         {render::IndirectLightingView::IndirectOff, render::IndirectLightingView::IndirectOnly,
+          render::IndirectLightingView::AOOnly}) {
+        SCOPED_TRACE(static_cast<unsigned>(mode));
+        debug.indirectLightingView = mode;
+        const auto bypass = Read({debug}, false, "SceneColor", 0, 0, false, noMediumPasses);
+        ASSERT_TRUE(bypass.IsOk()) << FormatError(bypass.GetError());
+        if (mode == render::IndirectLightingView::IndirectOff)
+            EXPECT_EQ(bypass.Unwrap().pixels, off.Unwrap().pixels);
+    }
+    debug.shading = render_runtime::ViewWireframeShading{{1, 1, 1, 1}};
+    const auto wire = Read({debug}, false, "SceneColor", 0, 0, false, noMediumPasses);
+    ASSERT_TRUE(wire.IsOk()) << FormatError(wire.GetError());
+    const auto back = draw(false);
+    ASSERT_TRUE(back.IsOk()) << FormatError(back.GetError());
+    EXPECT_EQ(back.Unwrap().pixels, both.Unwrap().pixels);
+}
+
+TEST_F(ForwardCameraMedium, OrthographicAtlasUsesPixelOriginsAndIgnoresTemporalJitter) {
+    using namespace duct;
+    const auto prepared = PrepareMedium({.5F, .5F, .5F});
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    HideSeedMesh();
+    Surface({0xca32, 1}, "/aerial/wall.mesh", MakeQuadMesh(-1000, 1000, -200, 2400));
+    auto& sky = Environment();
+    sky.skyMode = scene::SkyMode::Physical;
+    sky.environment = {};
+    sky.skyIntensity = 0;
+    sky.skyAerialPerspective = true;
+    auto camera = Camera(false, kMediumExtent, {0, 1000, 1000}, {0, 1000, 0});
+    camera.projectionMatrix = float4x4::Ortho(-300, 300, -960, 960, .1F, 2000.F);
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    auto view = LitView(camera, kMediumExtent);
+    const auto draw = [&](std::vector<render_runtime::ViewRequest> views, int regenerations) {
+        return Read(std::move(views), false, "AtmosphereColor", 0, 0, std::nullopt,
+                    [&](const frame_graph::Builder& graph) {
+                        EXPECT_EQ(std::ranges::count_if(graph.GetDeclarations(),
+                                                        [](const auto& pass) {
+                                                            return pass.name.starts_with(
+                                                                "atmosphere_aerial/");
+                                                        }),
+                                  regenerations);
+                    });
+    };
+    const auto first = draw({view}, 1);
+    ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+    constexpr auto top = 7 * 65 + 21, bottom = 58 * 65 + 21;
+    const auto upper = first.Unwrap().pixels[top].Color()[2];
+    const auto lower = first.Unwrap().pixels[bottom].Color()[2];
+    EXPECT_GT(upper, lower + .002F);
+
+    scene_->runtime->SetTemporalAntiAliasing({.antiAliasing = config::AntiAliasingMode::TAA});
+    auto subsoilCamera = LookAtWall(true, 1000.F, 20000.F, -15.F);
+    auto second = LitView(subsoilCamera, kMediumExtent);
+    second.outputId.value = "medium.second_view";
+    const auto pair = draw({view, second}, 1);
+    ASSERT_TRUE(pair.IsOk()) << FormatError(pair.GetError());
+    EXPECT_NEAR(pair.Unwrap().pixels[top].Color()[2], upper, .001F);
+    EXPECT_NEAR(pair.Unwrap().pixels[bottom].Color()[2], lower, .001F);
+    ASSERT_TRUE(draw({view, second}, 0).IsOk());
+    ASSERT_TRUE(draw({view, second}, 0).IsOk());
+    const auto live = TaaResources("camera_medium_");
+    ASSERT_TRUE(draw({view, second}, 0).IsOk());
+    EXPECT_EQ(TaaResources("camera_medium_"), live);
+    constexpr render::Extent2D resized{81, 81}; // Same projection and AP sampling grid.
+    view.extent = resized;
+    auto resizeAndRetire = draw({view}, 0);
+    ASSERT_TRUE(resizeAndRetire.IsOk()) << FormatError(resizeAndRetire.GetError());
+    EXPECT_LT(TaaResources("camera_medium_").size(), live.size());
+}
+
+class ForwardCameraMediumTiming : public ForwardCameraMedium {
+  protected:
+    auto GpuBasedValidation() const noexcept -> bool override { return false; }
+};
+
+TEST_F(ForwardCameraMediumTiming, TimestampClassesAt1080p) {
+    using namespace duct;
+    const auto enabled =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_MEDIUM_GPU_TIMING");
+    ASSERT_TRUE(enabled.IsOk());
+    if (!enabled.Unwrap())
+        GTEST_SKIP() << "Set DUCT_MEDIUM_GPU_TIMING for the 1080p timestamp fixture";
+    const auto prepared = PrepareMedium();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    HideSeedMesh();
+    Surface({0xca33, 1}, "/aerial/timing-wall.mesh", MakeQuadMesh(-25, 25, -20, 20),
+            {.position = {0, 2, -25}});
+    auto& environment = Environment();
+    environment.skyMode = scene::SkyMode::Physical;
+    environment.environment = {};
+    environment.skyAerialPerspective = true;
+    environment.fogEnabled = true;
+    ecs::EntityHandle sunlight;
+    scene_->world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& sun) {
+        sunlight = entity;
+        sun.intensity = 1.F;
+        sun.castsShadow = false;
+    });
+    const auto rotateSun = [&](float degrees) {
+        const auto a = degrees * math::kPi / 180.F;
+        return scene_->scene.SetTransform(
+            sunlight,
+            {.rotation =
+                 math::TryFromToRotation({0, 0, -1}, {0, std::sin(a), -std::cos(a)}).Unwrap()});
+    };
+    ASSERT_TRUE(rotateSun(30.F).IsOk());
+    auto& ctx = setup_->context;
+    ASSERT_TRUE(ctx.adapter.has_value());
+    auto timer = app::GpuFrameTimer::Create(*ctx.device, 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    constexpr render::Extent2D extent{1920, 1080};
+    constexpr std::array labels{"static", "move and turn incl. AP", "drag sun incl. AP and IBL"};
+    for (std::size_t type = 0; type < labels.size(); ++type) {
+        std::vector<double> times;
+        for (int i = 0; i < 24; ++i) {
+            const auto x = .1F * static_cast<float>(type == 1 ? i : 0);
+            if (type == 2)
+                ASSERT_TRUE(rotateSun(15.F + static_cast<float>(i)).IsOk());
+            auto camera = Camera(true, extent, {x, 2.F, 3.F}, {0.F, 1.75F, -10.F});
+            auto view = LitView(camera, extent);
+            const auto frame =
+                RenderAndReadViewport(*ctx.platform, *ctx.device, ctx.primaryPresentationTarget,
+                                      *scene_->runtime, *scene_->lifecycle, camera, {}, {view},
+                                      nullptr, {}, nullptr, {}, {}, 0.F, timer.Unwrap().get());
+            ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+            if (i < 4)
+                continue;
+            const auto& latest = timer.Unwrap()->Latest();
+            ASSERT_EQ(latest.status, app::GpuTimingStatus::Ready);
+            double total = 0.0;
+            bool integrated = false;
+            for (const auto& pass : latest.passes) {
+                integrated |= pass.name.starts_with("atmosphere_aerial/");
+                if (pass.name.starts_with("atmosphere_") ||
+                    pass.name.starts_with("physical_sky/") ||
+                    pass.name == "scene_color/taa.fixture" ||
+                    pass.name == "scene_depth_normal/taa.fixture")
+                    total += pass.gpuNs / 1.0e6;
+            }
+            EXPECT_EQ(integrated, type != 0);
+            ASSERT_GT(total, 0.0);
+            times.push_back(total);
+        }
+        std::ranges::sort(times);
+        std::printf("[Camera medium 1080p] %s %s: P50=%.3f ms P95=%.3f ms\n",
+                    ctx.adapter->name.c_str(), labels[type], .5 * (times[9] + times[10]),
+                    times[18]);
+    }
 }
 
 class ForwardPhysicalSkyTiming : public ForwardPhysicalSky {
@@ -10075,6 +10428,8 @@ TEST_F(ForwardIrradianceCapture, PhysicalSkyCapturesKeepTheDiskOutAndPreserveGiA
     scene.world.ForEachEntityWith<scene::EnvironmentComponent>([](auto, auto& sky) {
         sky.skyMode = scene::SkyMode::Physical;
         sky.environment = {};
+        sky.skyAerialPerspective = true;
+        sky.fogEnabled = true;
     });
     ecs::EntityHandle sunlight;
     scene.world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& sun) {

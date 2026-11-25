@@ -434,6 +434,18 @@ PipelineInstance::~PipelineInstance() {
 }
 
 void PipelineInstance::DestroyOwners() noexcept {
+    if (cameraMedium_.IsPrepared() && !device_.rhiDevice->IsDeviceLost()) {
+        auto retired = device_.rhiDevice
+                           ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                           "camera_medium_shutdown")
+                           .AndThen([&](auto token) -> Result<void> {
+                               for (auto& [id, view] : views_)
+                                   DUCT_TRY(cameraMedium_.RetireView(view->medium, token));
+                               return cameraMedium_.Destroy(token);
+                           });
+        if (retired.IsErr())
+            Fatal("ForwardRenderPipeline", retired.GetError());
+    }
     if (physicalSky_.IsPrepared() && !device_.rhiDevice->IsDeviceLost()) {
         auto result = device_.rhiDevice
                           ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
@@ -816,9 +828,30 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.settings.enableDepthNormalPrepass &=
             !settings.captureIrradiance && !settings.captureReflectionRadiance &&
             std::holds_alternative<ViewLitShading>(settings.shading);
+        view.allowsScreenSpaceAo = view.settings.enableDepthNormalPrepass;
+        view.medium.frame = {};
+        view.medium.zero.Reset();
+        view.aerialParameters.reset();
+        const auto& authored = frame.scene.environment.scene;
+        const auto& medium = authored.physicalSky;
+        const bool mediumAllowed =
+            authored.hasEnvironment && frame.view.camera.hasActiveCamera &&
+            !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+            std::holds_alternative<ViewLitShading>(settings.shading) &&
+            settings.indirectLightingView == render::IndirectLightingView::Normal;
+        const bool aerial = mediumAllowed && medium.skyMode == scene::SkyMode::Physical &&
+                            medium.skyAerialPerspective;
+        const bool fog = mediumAllowed && medium.fogEnabled;
+        if (mediumAllowed) {
+            const auto issue = scene::ValidateFogFields(medium);
+            if (issue != scene::FogFieldIssue::None)
+                return Result<void>::Err(ErrorCode::InvalidData, scene::FogIssueMessage(issue),
+                                         ErrorSubsystem::Rendering);
+        }
+        if (fog || aerial)
+            view.settings.enableDepthNormalPrepass = true;
         const auto aoIssue = frame.scene.environment.scene.ambientOcclusionIssue;
-        if (view.settings.enableDepthNormalPrepass &&
-            aoIssue != scene::AmbientOcclusionFieldIssue::None) {
+        if (view.allowsScreenSpaceAo && aoIssue != scene::AmbientOcclusionFieldIssue::None) {
             return Result<void>::Err(ErrorCode::InvalidData,
                                      scene::AmbientOcclusionIssueMessage(aoIssue),
                                      ErrorSubsystem::Rendering);
@@ -1112,6 +1145,10 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 scene_renderer::RenderEnvironmentSource::PhysicalParameters) {
                 const auto& sky = frame.scene.environment.scene.physicalSky;
                 const auto sun = scene_renderer::ResolvePhysicalSun(sky, lighting);
+                if (aerial) {
+                    DUCT_TRY_ASSIGN(view.aerialParameters,
+                                    BuildAerialParameters(view.camera, sky, sun));
+                }
                 scene_renderer::ApplyAtmosphericSun(lighting, sun);
                 DUCT_TRY(physicalSky_.Ensure(
                     *device_.gpuRuntime, *localShaderLibrary_, materialBindings_->FrameLayout(),
@@ -1148,6 +1185,33 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             const auto& viewMatrix = view.camera.viewMatrix;
             uniforms.lightViewDepth = {-viewMatrix.m[0][2], -viewMatrix.m[1][2],
                                        -viewMatrix.m[2][2], -viewMatrix.m[3][2]};
+        }
+        if (fog || aerial) {
+            DUCT_TRY(cameraMedium_.Ensure(*device_.gpuRuntime, *localShaderLibrary_, aerial));
+            uniforms.mediumFlags = {fog, aerial, view.camera.projectionMatrix.m[2][3] == 0.0F, 0U};
+            if (fog) {
+                uniforms.fogDensityHeightFalloffStart = {medium.fogDensity, medium.fogHeight,
+                                                         medium.fogHeightFalloff,
+                                                         medium.fogStartDistance};
+                const auto color = medium.fogColor;
+                uniforms.fogColorMaxOpacity = {color.x, color.y, color.z, medium.fogMaxOpacity};
+                if (lighting.hasDirectionalLight) {
+                    const auto rgb = lighting.color *
+                                     (lighting.intensity * medium.fogSunInscattering / math::kPi);
+                    uniforms.fogSunRgbStrength = {rgb.x, rgb.y, rgb.z, 0.0F};
+                }
+            }
+            if (aerial) {
+                constexpr float kAerialDistanceScaleMetres = 100.0F;
+                const auto distance = view.aerialParameters->farOriginDistance.w;
+                uniforms.apDistanceMap = {
+                    kAerialDistanceScaleMetres, distance,
+                    1.0F / std::log(1.0F + distance / kAerialDistanceScaleMetres), 0.0F};
+            } else {
+                DUCT_TRY_ASSIGN(auto zero,
+                                residency_->GetIrradianceFallbackTexture(false, &upload));
+                view.medium.zero = zero.get().texture;
+            }
         }
         view.frameUniforms = uniforms;
         frameDiagnostics_.extraction = frame.scene.extraction;
@@ -1349,6 +1413,18 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     } else {
         postChain_.ObserveTaaOff(view.settings.outputId);
     }
+    const bool cameraMedium =
+        (view.frameUniforms.mediumFlags[0] | view.frameUniforms.mediumFlags[1]) != 0;
+    if (cameraMedium) {
+        view.frameUniforms.viewportOriginInvExtent = {0.0F, 0.0F,
+                                                      1.0F / static_cast<float>(renderWidth),
+                                                      1.0F / static_cast<float>(renderHeight)};
+        view.frameUniforms.jitterUvAndProjection = {jitterUv.x, jitterUv.y, 0.0F, 0.0F};
+        if (view.aerialParameters)
+            DUCT_TRY(cameraMedium_.AppendAerial(builder, view.medium, frameResource,
+                                                view.settings.outputId, *view.aerialParameters,
+                                                skyReads));
+    }
     const bool hasTransparentPass = std::holds_alternative<ViewLitShading>(view.settings.shading) &&
                                     !view.draws.transparent.empty();
     const bool hasProbePreviews =
@@ -1356,7 +1432,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const bool hasFollowingScenePass = hasTransparentPass || hasProbePreviews;
     const bool hasOverlayPasses =
         !view.settings.captureReflectionRadiance && !overlayPasses_.empty();
-    const bool sceneDepthMustStore = hasFollowingScenePass || preserveSceneDepth_;
+    const bool sceneDepthMustStore = hasFollowingScenePass || preserveSceneDepth_ || cameraMedium;
 
     constexpr std::array kShadowMapNames{"shadow_map_cascade_0", "shadow_map_cascade_1",
                                          "shadow_map_cascade_2", "shadow_map_cascade_3"};
@@ -1484,8 +1560,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                             rhi::StoreOp::Store));
     }
     const auto& ao = frame.scene.environment.scene.ambientOcclusion;
-    const bool activeAo =
-        sceneViewNormal && ao.enabled && ao.intensity > 0.0F && renderWidth && renderHeight;
+    const bool activeAo = view.allowsScreenSpaceAo && sceneViewNormal && ao.enabled &&
+                          ao.intensity > 0.0F && renderWidth && renderHeight;
     const bool enableMotion = sceneViewNormal && renderWidth && renderHeight &&
                               (taa || activeAo || view.settings.requestSceneMotionReadback);
     auto& gpu = *device_.gpuRuntime;
@@ -1668,20 +1744,30 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                                                 : rhi::StoreOp::DontCare));
     }
 
+    auto effectiveSceneColor = *publishedSceneColor;
+    if (cameraMedium) {
+        view.medium.frame.color = sceneColorResource;
+        view.medium.frame.depth = sceneDepthResource;
+        view.medium.frame.normal = sceneViewNormal->resource;
+        DUCT_TRY(cameraMedium_.AppendComposite(builder, view.medium, frameResource,
+                                               view.settings.outputId, extent));
+        effectiveSceneColor.texture.resource = view.medium.frame.composed;
+    }
+    const auto composedResource = effectiveSceneColor.texture.resource;
+
     const auto appendProbePreviews = [&](std::string_view name, std::string_view label, auto record,
                                          bool irradiance = false) -> Result<void> {
         DUCT_TRY(builder.BeginPass(
             std::string(name) + "/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
-            [record, sceneColorResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat,
+            [record, composedResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat,
              renderWidth, renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
                 DUCT_TRY_ASSIGN(
                     auto color,
-                    ctx.ResolveTexture(sceneColorResource, frame_graph::FrameAccessIntent::Write));
+                    ctx.ResolveTexture(composedResource, frame_graph::FrameAccessIntent::Write));
                 DUCT_TRY_ASSIGN(
                     auto depth,
                     ctx.ResolveTexture(sceneDepthResource, frame_graph::FrameAccessIntent::Write));
-                DUCT_TRY_ASSIGN(auto colorFinal,
-                                ctx.ResolveAttachmentFinalState(sceneColorResource));
+                DUCT_TRY_ASSIGN(auto colorFinal, ctx.ResolveAttachmentFinalState(composedResource));
                 rhi::RenderingInfo info;
                 info.colorAttachment.target.kind = rhi::RenderingAttachmentTargetKind::Texture;
                 info.colorAttachment.target.texture = color;
@@ -1712,7 +1798,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         if (irradiance)
             DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::VertexShader));
         DUCT_TRY(
-            builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
+            builder.SetColorAttachment(composedResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
         DUCT_TRY(
             builder.SetDepthAttachment(sceneDepthResource, rhi::LoadOp::Load, rhi::StoreOp::Store));
         return Result<void>::Ok();
@@ -1736,11 +1822,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     if (hasTransparentPass) {
         auto transparentPassResult = builder.BeginPass(
             "scene_transparent/" + view.settings.outputId.value, frame_graph::PassType::Graphics,
-            [this, &view, sceneColorResource, sceneDepthResource, sceneColorFormat,
-             sceneDepthFormat, renderWidth,
-             renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
+            [this, &view, composedResource, sceneDepthResource, sceneColorFormat, sceneDepthFormat,
+             renderWidth, renderHeight](frame_graph::ExecuteContext& ctx) -> Result<void> {
                 auto sceneColor =
-                    ctx.ResolveTexture(sceneColorResource, frame_graph::FrameAccessIntent::Write);
+                    ctx.ResolveTexture(composedResource, frame_graph::FrameAccessIntent::Write);
                 if (sceneColor.IsErr()) {
                     return duct::PropagateError(std::move(sceneColor).TakeError(),
                                                 "Forward transparent SceneColor resolve failed");
@@ -1759,7 +1844,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 renderingInfo.colorAttachment.format = sceneColorFormat;
                 renderingInfo.colorAttachment.loadOp = rhi::LoadOp::Load;
                 renderingInfo.colorAttachment.storeOp = rhi::StoreOp::Store;
-                auto sceneColorFinalState = ctx.ResolveAttachmentFinalState(sceneColorResource);
+                auto sceneColorFinalState = ctx.ResolveAttachmentFinalState(composedResource);
                 if (sceneColorFinalState.IsErr()) {
                     return duct::PropagateError(
                         std::move(sceneColorFinalState).TakeError(),
@@ -1808,8 +1893,10 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                 }
 
                 auto transparentDraw = view.geometry->RecordTransparent(
-                    ctx.commandList, view.draws, view.frameBindGroup, preparedEnvironment.bindGroup,
-                    view.shadowBindGroup);
+                    ctx.commandList, view.draws,
+                    view.transparentFrameBindGroup.IsValid() ? view.transparentFrameBindGroup
+                                                             : view.frameBindGroup,
+                    preparedEnvironment.bindGroup, view.shadowBindGroup);
                 if (transparentDraw.IsErr()) {
                     return EndRendering(ctx.commandList, transparentDraw);
                 }
@@ -1824,7 +1911,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         DUCT_TRY(skyReads.Declare(builder, false));
         DUCT_TRY(readShadows());
         auto transparentColorAttachment =
-            builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store);
+            builder.SetColorAttachment(composedResource, rhi::LoadOp::Load, rhi::StoreOp::Store);
         if (transparentColorAttachment.IsErr()) {
             return transparentColorAttachment;
         }
@@ -1833,13 +1920,15 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         if (transparentDepthAttachment.IsErr()) {
             return transparentDepthAttachment;
         }
-        DUCT_TRY(readGtao());
+        DUCT_TRY(
+            view.medium.frame.ReadAerial(builder, frame_graph::FrameAccessStage::FragmentShader));
+        if (!view.medium.frame.Active())
+            DUCT_TRY(readGtao());
     }
 
-    auto effectiveSceneColor = *publishedSceneColor;
     if (taa) {
         DUCT_TRY_ASSIGN(effectiveSceneColor,
-                        postChain_.AppendTaa(context.frameGraph, *publishedSceneColor,
+                        postChain_.AppendTaa(context.frameGraph, effectiveSceneColor,
                                              *publishedSceneDepth, view.temporal.frame.motion,
                                              frameResource, historyContext,
                                              frameSettings_->temporalAntiAliasing.taaSharpness));
@@ -2178,6 +2267,7 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
     for (auto& [id, view] : views_) {
         view->targets.EndFrame(context.submitted);
         physicalSky_.EndView(view->physicalSky, context.submitted);
+        view->medium.EndFrame(context.submitted);
         if (context.submitted)
             view->submittedSky = view->skyThisFrame;
         DUCT_TRY(TemporalPass::Finish(*device_.gpuRuntime, view->temporal,
@@ -2297,7 +2387,13 @@ auto PipelineInstance::GetPersistentOutput(const render::OutputId& outputId) con
 auto PipelineInstance::GetPublishedSceneColor(const render::OutputId& outputId) const noexcept
     -> std::optional<render::ColorGraphBinding> {
     const auto it = views_.find(outputId.value);
-    return it != views_.end() ? it->second->targets.PublishedSceneColor() : std::nullopt;
+    if (it == views_.end())
+        return std::nullopt;
+    const auto& view = *it->second;
+    auto color = view.targets.PublishedSceneColor();
+    if (color && view.medium.frame.Active())
+        color->texture.resource = view.medium.frame.composed;
+    return color;
 }
 
 auto PipelineInstance::GetPublishedSceneDepth(const render::OutputId& outputId) const noexcept
@@ -2388,6 +2484,7 @@ auto PipelineInstance::RetireUnusedViews(bool submitted) -> Result<void> {
             DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view.gtaoSlots, *token));
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(environment_->RetireView(view.settings.outputId, *token));
+            DUCT_TRY(cameraMedium_.RetireView(view.medium, *token));
             DUCT_TRY(physicalSky_.RetireView(view.physicalSky, *token));
             DUCT_TRY(reflectionProbePreviews_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(postChain_.RetireView(view.settings.outputId, *token));
@@ -2623,6 +2720,11 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
         }
         view->geometryFrameBindGroup.Reset();
         view->auxiliaryFrameBindGroup.Reset();
+        view->transparentFrameBindGroup.Reset();
+        const bool cameraMedium = view->medium.frame.Active();
+        rhi::BufferBinding mediumUniforms;
+        const auto aerial = cameraMedium ? cameraMedium_.AerialBindings(view->medium)
+                                         : std::array<rhi::CombinedImageSamplerBinding, 2>{};
         const bool needsAuxiliaryFrame = view->environment.drawSkybox ||
                                          !view->reflectionProbePreviews.empty() ||
                                          view->irradianceProbePreviewCount != 0;
@@ -2636,7 +2738,14 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 view->irradianceUniforms, view->irradianceEnergy, view->irradianceGeometry,
                 view->irradianceData, localLights, view->lightmap,
                 needsAuxiliaryFrame ? &view->auxiliaryFrameBindGroup : nullptr, sceneViewNormal,
-                normal ? &view->geometryFrameBindGroup : nullptr, gtaoTexture));
+                normal ? &view->geometryFrameBindGroup : nullptr, gtaoTexture,
+                cameraMedium ? &mediumUniforms : nullptr,
+                cameraMedium && !view->draws.transparent.empty() ? &view->transparentFrameBindGroup
+                                                                 : nullptr,
+                aerial));
+        if (cameraMedium)
+            DUCT_TRY(cameraMedium_.BindComposite(physicalization, view->medium, frameResource,
+                                                 mediumUniforms));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

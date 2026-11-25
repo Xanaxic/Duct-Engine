@@ -1,4 +1,5 @@
 #include "engine/core/math/epsilon.h"
+#include "engine/rendering/pipelines/forward/analytic_height_fog.inl"
 #include "engine/rendering/pipelines/forward/forward_frame_uniforms.h"
 #include "engine/rendering/scene_renderer/render_camera.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
@@ -9,7 +10,7 @@
 using namespace duct;
 
 TEST(ForwardFrameUniforms, ForwardFrameUniformLayout) {
-    static_assert(sizeof(render_pipeline_forward::FrameUniforms) == 256);
+    static_assert(sizeof(render_pipeline_forward::FrameUniforms) == 368);
     static_assert(alignof(render_pipeline_forward::FrameUniforms) == 16);
     static_assert(offsetof(render_pipeline_forward::FrameUniforms, viewProjection) == 0);
     static_assert(offsetof(render_pipeline_forward::FrameUniforms, inverseViewProjection) == 64);
@@ -126,4 +127,22 @@ TEST(ForwardFrameUniforms, DebugViewKeepsEnvironmentCoverageAndLightingIndepende
         EXPECT_FLOAT_EQ(uniforms.lightDirectionIntensity.w, 4);
         EXPECT_FLOAT_EQ(uniforms.lightColorAmbient.w, .25F);
     }
+}
+
+TEST(HeightFog, MatchesReferenceColumnAndNearHorizontalLimit) {
+    using namespace duct::render_pipeline_forward;
+    EXPECT_NEAR(HeightFogOpticalDepth(.005F, 0, .01F, 0, 0, 0, 100), .5F, 1.e-6F);
+    EXPECT_NEAR(HeightFogOpacity(.5F, 1.F), .39346934F, 1.e-6F);
+    // x = 0.0001; series should approach the horizontal analytic column smoothly.
+    EXPECT_NEAR(HeightFogOpticalDepth(.005F, 0, .01F, 0, 0, .0001F, 100), .499975F, 1.e-6F);
+    EXPECT_NEAR(HeightFogOpticalDepth(.005F, 0, 0, 20, -50, -1, 100), .4F, 1.e-6F);
+    EXPECT_FLOAT_EQ(HeightFogOpticalDepth(.005F, 0, .01F, 100, 0, 0, 100), 0.F);
+    EXPECT_FLOAT_EQ(HeightFogOpticalDepth(.005F, 0, .01F, 0, 0, 0, 0), 0.F);
+}
+
+TEST(HeightFog, DescendingRaySaturatesWithoutOverflowUsingTheLowerEndpoint) {
+    using namespace duct::render_pipeline_forward;
+    EXPECT_NEAR(HeightFogOpticalDepth(.005F, 0, .01F, 0, -100, 0, 100), .5F * 2.71828183F, 1.e-6F);
+    EXPECT_FLOAT_EQ(HeightFogOpticalDepth(.005F, 0, 1, 0, 3000, -1, 9000), 80.F);
+    EXPECT_FLOAT_EQ(HeightFogOpacity(80.F, .7F), .7F);
 }

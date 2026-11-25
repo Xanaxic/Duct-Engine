@@ -24,6 +24,8 @@ struct DirectionalLight {
     DUCT_REFLECT()
 };
 
+[[nodiscard]] bool HasFiniteDirectionalLightFields(const DirectionalLight& light) noexcept;
+
 struct PointLight {
     math::float3 color{1.0F, 1.0F, 1.0F};
     float intensity = 0.0F; // cd

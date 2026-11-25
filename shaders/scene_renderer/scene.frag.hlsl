@@ -11,6 +11,11 @@ cbuffer SceneFrameUniforms : register(b0, space0) {
     float4 lightDepth;
     float4 lightViewDepth;
 #endif
+#define MEDIUM_F4 float4
+#define MEDIUM_U4 uint4
+#include "camera_medium_frame.inc"
+#undef MEDIUM_F4
+#undef MEDIUM_U4
 };
 
 #ifdef DUCT_CLUSTERED_LIGHTS
@@ -23,6 +28,17 @@ Texture2D gtaoTexture : register(t7, space0);
 SamplerState gtaoSampler : register(s7, space0);
 Texture2D<float4> sceneViewNormal : register(t8, space0);
 SamplerState sceneViewNormalSampler : register(s8, space0);
+
+#define MEDIUM_F2 float2
+#define MEDIUM_F3 float3
+#define MEDIUM_F4 float4
+#define MEDIUM_FIELD(name) name
+#define MEDIUM_UNPROJECT(v) mul(inverseViewProjection, v)
+#define MEDIUM_LERP lerp
+#define MEDIUM_SAMPLE_L(uv) gtaoTexture.SampleLevel(gtaoSampler, uv, 0).rgb
+#define MEDIUM_SAMPLE_TAU(uv) sceneViewNormal.SampleLevel(sceneViewNormalSampler, uv, 0).rgb
+#include "camera_medium.inc"
+
 Texture2D normalTexture : register(t2, space1);
 SamplerState normalSampler : register(s2, space1);
 Texture2D metallicRoughnessTexture : register(t3, space1);
@@ -314,11 +330,13 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
 #endif
     }
 #endif
-    const float3 color = ComposeIndirectLighting(ambient, indirectOcclusion, aoOnly, direct, emissive,
+    float3 color = ComposeIndirectLighting(ambient, indirectOcclusion, aoOnly, direct, emissive,
                                                  environmentFlags.y);
     if (environmentFlags.z != 0u && alphaParams.y < 1.5) {
         const float sign = isFrontFace ? 1.0 : -1.0;
         return float4(max(color, 0.0.xxx), sign * length(input.worldPosition - cameraPosition.xyz));
     }
+    if (alphaParams.y >= 1.5 && (mediumFlags.x | mediumFlags.y) != 0u)
+        color = ApplyTransparentMedium(color, input.position.xy, input.worldPosition);
     return float4(max(color, 0.0.xxx), alpha);
 }

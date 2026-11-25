@@ -38,6 +38,13 @@ struct alignas(16) FrameUniforms {
     std::array<std::uint32_t, 4> lightExtent{}; // output pixel width, height and viewport origin
     math::float4 lightDepth{};                  // near, far, perspective flag, log(far / near)
     math::float4 lightViewDepth{};              // negative view-matrix Z row
+    std::array<std::uint32_t, 4> mediumFlags{};
+    math::float4 fogDensityHeightFalloffStart{};
+    math::float4 fogColorMaxOpacity{};
+    math::float4 fogSunRgbStrength{};
+    math::float4 apDistanceMap{};
+    math::float4 viewportOriginInvExtent{};
+    math::float4 jitterUvAndProjection{};
 };
 
 struct alignas(16) IrradianceVolumeUniforms {
@@ -153,7 +160,7 @@ static_assert(offsetof(ShadowUniforms, pcssParams) == 352);
 #pragma warning(pop)
 #endif
 
-static_assert(sizeof(FrameUniforms) == 256);
+static_assert(sizeof(FrameUniforms) == 368);
 static_assert(alignof(FrameUniforms) == 16);
 static_assert(offsetof(FrameUniforms, viewProjection) == 0);
 static_assert(offsetof(FrameUniforms, inverseViewProjection) == 64);
@@ -163,6 +170,13 @@ static_assert(offsetof(FrameUniforms, lightColorAmbient) == 160);
 static_assert(offsetof(FrameUniforms, environmentFlags) == 176);
 static_assert(offsetof(FrameUniforms, lightGrid) == 192);
 static_assert(offsetof(FrameUniforms, lightViewDepth) == 240);
+static_assert(offsetof(FrameUniforms, mediumFlags) == 256);
+static_assert(offsetof(FrameUniforms, fogDensityHeightFalloffStart) == 272);
+static_assert(offsetof(FrameUniforms, fogColorMaxOpacity) == 288);
+static_assert(offsetof(FrameUniforms, fogSunRgbStrength) == 304);
+static_assert(offsetof(FrameUniforms, apDistanceMap) == 320);
+static_assert(offsetof(FrameUniforms, viewportOriginInvExtent) == 336);
+static_assert(offsetof(FrameUniforms, jitterUvAndProjection) == 352);
 
 [[nodiscard]] auto BuildFrameUniforms(
     const scene_renderer::RenderViewData& view, const scene_renderer::RenderLightingData& lighting,

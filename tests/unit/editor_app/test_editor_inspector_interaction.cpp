@@ -1208,12 +1208,44 @@ TEST_F(InspectorInteractionFixture, SkyModeReplacesOnlyEnvironmentSourceRows) {
     ASSERT_TRUE(Reproject().IsOk());
     EXPECT_EQ(labels(find("Environment")),
               (std::vector<std::string>{"Active", "Sky Mode", "Intensity", "Haze", "Ozone",
-                                        "Ground Albedo", "Sun Disk"}));
+                                        "Ground Albedo", "Sun Disk", "Aerial Perspective", "Sun"}));
     EXPECT_EQ(std::get<inspector::EnumRowModel>(find("Environment").rows[1]).key, mode);
     EXPECT_EQ(std::get<inspector::EnumRowModel>(find("Exposure").rows[0]).key, exposure);
     sky.skyHaze = 5.0F;
     ASSERT_TRUE(Reproject().IsOk());
-    EXPECT_GT(find("Environment").rows.size(), 7U);
+    EXPECT_EQ(find("Environment").rows.size(), 10U);
+}
+
+TEST_F(InspectorInteractionFixture, FogCardKeepsIndependentValidationAndStableControls) {
+    auto& env = world_->AddComponent<scene::EnvironmentComponent>(entity_).Unwrap().get();
+    env.skyMode = scene::SkyMode::Physical;
+    const auto card = [&](std::string_view name) -> const inspector::SectionModel& {
+        const auto& sections = projection_->Model().sections;
+        return *std::ranges::find(sections, name, &inspector::SectionModel::title);
+    };
+    ASSERT_TRUE(Reproject().IsOk());
+    ASSERT_EQ(card("Fog").rows.size(), 1U);
+    const auto toggle = std::get<inspector::BoolRowModel>(card("Fog").rows[0]).key;
+    const auto exposure = std::get<inspector::EnumRowModel>(card("Exposure").rows[0]).key;
+    const auto& sun = std::get<inspector::TextRowModel>(card("Environment").rows.back());
+    EXPECT_EQ(sun.label, "Sun");
+    EXPECT_EQ(sun.value, "Default (60° · add Directional Light)");
+    env.fogEnabled = true;
+    ASSERT_TRUE(Reproject().IsOk());
+    ASSERT_EQ(card("Fog").rows.size(), 8U);
+    EXPECT_EQ(std::get<inspector::BoolRowModel>(card("Fog").rows[0]).key, toggle);
+    EXPECT_EQ(std::get<inspector::EnumRowModel>(card("Exposure").rows[0]).key, exposure);
+    EXPECT_EQ(std::get<inspector::FloatRowModel>(card("Fog").rows[1]).label, "Density");
+    EXPECT_EQ(std::get<inspector::ColorRowModel>(card("Fog").rows[6]).label, "Color");
+    env.fogDensity = 2.F;
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(card("Environment").rows.size(), 9U);
+    EXPECT_TRUE(std::get<inspector::TextRowModel>(card("Fog").rows.back()).warning);
+    env.fogDensity = .005F;
+    env.skyHaze = 10.F;
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(card("Fog").rows.size(), 8U);
+    EXPECT_TRUE(std::get<inspector::TextRowModel>(card("Environment").rows.back()).warning);
 }
 
 TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKeepsHiddenValues) {
@@ -1437,7 +1469,7 @@ TEST_F(InspectorInteractionFixture, BloomVisibilityPreservesFieldKeysAndAuthored
 TEST_F(InspectorInteractionFixture, EnvironmentSectionsCollapseIndependentlyAndHaveNoProjectAaRow) {
     ASSERT_TRUE(world_->AddComponent<scene::EnvironmentComponent>(entity_).IsOk());
     ASSERT_TRUE(Reproject().IsOk());
-    constexpr std::array names{"Environment", "Exposure", "Ambient Occlusion", "Bloom"};
+    constexpr std::array names{"Environment", "Fog", "Exposure", "Ambient Occlusion", "Bloom"};
     const auto cards = [&] {
         const auto sections = projection_->Model().sections;
         const auto first =
@@ -1454,8 +1486,8 @@ TEST_F(InspectorInteractionFixture, EnvironmentSectionsCollapseIndependentlyAndH
     }
     ASSERT_EQ(cards()[0].rows.size(), 3U);
     EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[0].rows[0]).label, "Active");
-    ASSERT_EQ(cards()[3].rows.size(), 1U);
-    EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[3].rows.front()).label, "Enabled");
+    ASSERT_EQ(cards()[4].rows.size(), 1U);
+    EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[4].rows.front()).label, "Enabled");
     InspectorIntentDispatcher dispatcher;
     for (std::size_t i = 0; i < names.size(); ++i) {
         for (const bool expanded : {false, true}) {

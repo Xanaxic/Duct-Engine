@@ -17,6 +17,17 @@ ATM_FN AtmosVec AtmosTransmittance(AtmosLookup lookup, float h, float mu) {
     return AtmosExpNegative(AtmosReadTau(lookup, AtmosTauX(h, mu), AtmosTauY(h)));
 }
 
+ATM_FN AtmosVec AtmosIncidentSource(AtmosLookup lookup, AtmosCoefficients m, float height,
+                                    float sunMu, float phaseR, float phaseM, bool includeMultiple) {
+    AtmosVec source = AtmosProduct(AtmosTransmittance(lookup, height, sunMu),
+                                   m.rayleigh * phaseR + m.mie * phaseM);
+    if (includeMultiple)
+        source += AtmosProduct(m.rayleigh + m.mie,
+                               AtmosReadMultiple(lookup, clamp(sunMu * 0.5F + 0.5F, 0.0F, 1.0F),
+                                                 clamp(height / kAtmosphereKm, 0.0F, 1.0F)));
+    return source;
+}
+
 struct AtmosIntegral {
     AtmosVec light;
     AtmosVec feedback;
@@ -50,15 +61,10 @@ ATM_FN AtmosIntegral AtmosIntegrate(AtmosMedium medium, AtmosLookup lookup, floa
         const AtmosCoefficients scatter = AtmosDensity(medium, height);
         const AtmosVec scatterSum = scatter.rayleigh + scatter.mie;
         const AtmosVec weight = AtmosSegmentWeight(transmission, scatter.extinction, right - left);
-        AtmosVec source = AtmosProduct(AtmosTransmittance(lookup, height, sunMu),
-                                       scatter.rayleigh * rayleighPhase + scatter.mie * miePhase);
-        if (estimateMultiple) {
+        const AtmosVec source = AtmosIncidentSource(lookup, scatter, height, sunMu, rayleighPhase,
+                                                    miePhase, !estimateMultiple);
+        if (estimateMultiple)
             result.feedback += AtmosProduct(scatterSum, weight);
-        } else {
-            source += AtmosProduct(scatterSum,
-                                   AtmosReadMultiple(lookup, clamp(sunMu * 0.5F + 0.5F, 0.0F, 1.0F),
-                                                     clamp(height / kAtmosphereKm, 0.0F, 1.0F)));
-        }
         result.light += AtmosProduct(source, weight);
         transmission =
             AtmosProduct(transmission, AtmosExpNegative(scatter.extinction * (right - left)));

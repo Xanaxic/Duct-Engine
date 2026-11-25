@@ -38,7 +38,7 @@ struct InspectorPropertyAddress {
     bool operator==(const InspectorPropertyAddress&) const = default;
 };
 
-enum class InspectorSectionPart { Component, Exposure, AmbientOcclusion, Bloom };
+enum class InspectorSectionPart { Component, Exposure, AmbientOcclusion, Bloom, Fog };
 
 struct InspectorSectionAddress {
     std::uint64_t componentTypeHash = 0;

@@ -126,19 +126,25 @@ enum class PhysicalSkyFieldIssue : std::uint8_t {
     Intensity,
     Haze,
     Ozone,
-    GroundAlbedo,
-    FogDensity,
-    FogHeight,
-    FogHeightFalloff,
-    FogStartDistance,
-    FogMaxOpacity,
-    FogColor,
-    FogSunInscattering
+    GroundAlbedo
+};
+
+enum class FogFieldIssue : std::uint8_t {
+    None,
+    Density,
+    Height,
+    HeightFalloff,
+    StartDistance,
+    MaxOpacity,
+    Color,
+    SunInscattering
 };
 
 [[nodiscard]] auto ValidatePhysicalSkyFields(const PhysicalSkySettings& settings) noexcept
     -> PhysicalSkyFieldIssue;
 [[nodiscard]] auto PhysicalSkyIssueMessage(PhysicalSkyFieldIssue issue) noexcept -> const char*;
+[[nodiscard]] auto ValidateFogFields(const PhysicalSkySettings& settings) noexcept -> FogFieldIssue;
+[[nodiscard]] auto FogIssueMessage(FogFieldIssue issue) noexcept -> const char*;
 
 struct EnvironmentComponent {
     duct::resource::Ref<duct::resource::EnvironmentResource> environment;

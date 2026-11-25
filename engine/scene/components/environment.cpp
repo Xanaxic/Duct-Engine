@@ -181,20 +181,7 @@ auto ValidatePhysicalSkyFields(const PhysicalSkySettings& settings) noexcept
         return Issue::Ozone;
     if (!color(settings.skyGroundAlbedo, kSkyGroundAlbedoMax))
         return Issue::GroundAlbedo;
-    if (!bounded(settings.fogDensity, 1.0F))
-        return Issue::FogDensity;
-    if (!std::isfinite(settings.fogHeight))
-        return Issue::FogHeight;
-    if (!bounded(settings.fogHeightFalloff, 1.0F))
-        return Issue::FogHeightFalloff;
-    if (!std::isfinite(settings.fogStartDistance) || settings.fogStartDistance < 0.0F)
-        return Issue::FogStartDistance;
-    if (!bounded(settings.fogMaxOpacity, 1.0F))
-        return Issue::FogMaxOpacity;
-    if (!color(settings.fogColor, 1.0F))
-        return Issue::FogColor;
-    if (!bounded(settings.fogSunInscattering, 4.0F))
-        return Issue::FogSunInscattering;
+
     return Issue::None;
 }
 
@@ -213,16 +200,53 @@ auto PhysicalSkyIssueMessage(PhysicalSkyFieldIssue issue) noexcept -> const char
         return "Set Ozone between 0 and 2.";
     case Issue::GroundAlbedo:
         return "Set each Ground Albedo channel between 0 and 0.90.";
-    case Issue::FogDensity:
-    case Issue::FogHeight:
-    case Issue::FogHeightFalloff:
-    case Issue::FogStartDistance:
-    case Issue::FogMaxOpacity:
-    case Issue::FogColor:
-    case Issue::FogSunInscattering:
-        return "This scene contains invalid reserved fog settings.";
     }
     return "Invalid physical sky settings.";
+}
+
+auto ValidateFogFields(const PhysicalSkySettings& settings) noexcept -> FogFieldIssue {
+    using Issue = FogFieldIssue;
+    const auto bounded = [](float value, float maximum) {
+        return std::isfinite(value) && value >= 0.0F && value <= maximum;
+    };
+    if (!bounded(settings.fogDensity, 1.0F))
+        return Issue::Density;
+    if (!std::isfinite(settings.fogHeight))
+        return Issue::Height;
+    if (!bounded(settings.fogHeightFalloff, 1.0F))
+        return Issue::HeightFalloff;
+    if (!std::isfinite(settings.fogStartDistance) || settings.fogStartDistance < 0.0F)
+        return Issue::StartDistance;
+    if (!bounded(settings.fogMaxOpacity, 1.0F))
+        return Issue::MaxOpacity;
+    if (!bounded(settings.fogColor.x, 1.0F) || !bounded(settings.fogColor.y, 1.0F) ||
+        !bounded(settings.fogColor.z, 1.0F))
+        return Issue::Color;
+    if (!bounded(settings.fogSunInscattering, 4.0F))
+        return Issue::SunInscattering;
+    return Issue::None;
+}
+
+auto FogIssueMessage(FogFieldIssue issue) noexcept -> const char* {
+    switch (issue) {
+    case FogFieldIssue::None:
+        return "";
+    case FogFieldIssue::Density:
+        return "Set Fog Density between 0 and 1.";
+    case FogFieldIssue::Height:
+        return "Set a finite Fog Height.";
+    case FogFieldIssue::HeightFalloff:
+        return "Set Fog Height Falloff between 0 and 1.";
+    case FogFieldIssue::StartDistance:
+        return "Set a finite, nonnegative Fog Start Distance.";
+    case FogFieldIssue::MaxOpacity:
+        return "Set Fog Max Opacity between 0 and 1.";
+    case FogFieldIssue::Color:
+        return "Set each Fog Color channel between 0 and 1.";
+    case FogFieldIssue::SunInscattering:
+        return "Set Fog Sun Inscattering between 0 and 4.";
+    }
+    return "Invalid fog settings.";
 }
 
 } // namespace duct::scene

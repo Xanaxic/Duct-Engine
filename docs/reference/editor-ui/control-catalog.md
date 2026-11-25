@@ -152,7 +152,18 @@ Editor 主 chrome 的 Project 入口尚未完成项目切换工作流裁定，�
    不复制领域计算或另造控件。验收沿正式 Scene 入口核对上栏与 Inspector 同步、一条 Undo，
    以及预览中切选或缩窄导致整组消失时能恢复原值。
 
-Environment、Exposure、Ambient Occlusion、Bloom 是同一 EnvironmentComponent 的四个同级可折叠段，均沿用 Transform 的 Inspector 段头，各自记住折叠状态。第一段只显示环境资产和 Active。
+Environment、Fog、Exposure、Ambient Occlusion、Bloom 按此顺序组成同一 EnvironmentComponent 的五个
+Inspector 段。它们沿用 Transform 的 Inspector 段头并各自记住折叠状态。
+
+**Environment** 的 Sky Mode 决定显示资产槽（HDRI），还是物理天空参数、标准 Checkbox
+`Aerial Perspective` 和只读 `Sun` 来源（Physical）。Sky Mode 切换保留隐藏值。
+
+**Fog** 使用标准 Checkbox `Enabled`。开启后显示 `Density`（0–1，四位小数）、
+`Height`（米）、`Height Falloff`（0–1，三位小数）、`Start Distance`（非负米数）、
+`Max Opacity`（0–1）、`Color`（现有 ColorPicker）、`Sun Inscattering`（0–4）。
+关闭隐藏子字段但保留值。Fog 警告只出现在 Fog 段，天空警告只出现在 Environment 段。
+这两组设置需要同时查看介质参数和太阳来源，按组件快调准入规则留在 Inspector，不进入 Scene Context Bar。
+
 Exposure 先显示 Mode（文字分段选择）与 Compensation；Manual 显示
 Manual EV，Auto 显示 EV 范围、亮度分位与适应速度；两档共用 Compensation，
 切换不清空隐藏值。Auto 用当前视口的场景亮度测光，网格等视口叠加不参与测光；

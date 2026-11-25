@@ -95,7 +95,10 @@ class MaterialBindings final {
               rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData,
               rhi::BufferBinding localLights, rhi::CombinedImageSamplerBinding lightmap,
               rhi::BindGroupHandle* auxiliaryFrameGroup, rhi::TextureHandle sceneViewNormal,
-              rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao)
+              rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao,
+              rhi::BufferBinding* mediumUniforms = nullptr,
+              rhi::BindGroupHandle* transparentGroup = nullptr,
+              const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial = {})
         -> Result<rhi::BindGroupHandle>;
     [[nodiscard]] auto EnsureClusteredFrameLayout(const shader::PipelineLayoutDescriptor& layout,
                                                   bool lightmapped = false)
@@ -148,6 +151,7 @@ class MaterialBindings final {
         rhi::BufferHandle frameUbo{}, irradianceUbo{};
         rhi::BindGroupHandle bindGroup{}, clusteredBindGroup{}, lightmappedBindGroup{},
             wireframeBindGroup{};
+        std::array<rhi::BindGroupHandle, 3> transparentGroups{};
     };
     std::unordered_map<std::string, std::vector<SceneFrameBinding>> frameBindings_;
     rhi::BindGroupLayoutHandle shadowLayout_{};

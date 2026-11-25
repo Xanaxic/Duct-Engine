@@ -575,7 +575,8 @@ auto PhysicalSkyPass::Append(fg::Builder& graph, PhysicalSkyView& view, std::str
         DUCT_TRY(s.AppendLut(graph, w, ViewLut, view.compute, resource, view.height,
                              "physical_sky/viewport/" + std::string(output), "Viewport sky view"));
     view.recorded = true;
-    return Result<PhysicalSkyReads>::Ok({w.cubes, resource});
+    return Result<PhysicalSkyReads>::Ok(
+        {w.cubes, resource, {w.tauResource, w.multipleResource}, {w.tau, w.multiple}});
 }
 
 auto PhysicalSkyReads::Declare(fg::Builder& graph, bool drawSky) const -> Result<void> {

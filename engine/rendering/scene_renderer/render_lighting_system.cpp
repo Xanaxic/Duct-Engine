@@ -266,12 +266,7 @@ void RenderLightingSystem::OnUpdate() {
         return;
     }
 
-    if (!duct::math::IsFinite(light.color) || !duct::math::IsFinite(light.intensity) ||
-        !duct::math::IsFinite(light.ambientStrength) ||
-        !duct::math::IsFinite(light.shadowDepthBias) ||
-        !duct::math::IsFinite(light.shadowNormalOffset) ||
-        !duct::math::IsFinite(light.shadowDistance) ||
-        !duct::math::IsFinite(light.angularDiameter)) {
+    if (!scene::HasFiniteDirectionalLightFields(light)) {
         data.status = RenderLightingStatus::InvalidLightData;
         if (ShouldLogIssue(LoggedIssue::NonFiniteData, lightCount)) {
             duct::log::Write(duct::log::Level::Warn, kLogCategory,

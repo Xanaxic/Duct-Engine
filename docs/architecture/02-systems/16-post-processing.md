@@ -46,6 +46,13 @@ standards:
 
 ## 模块划分
 
+### Forward 相机介质输入
+
+Forward 在进入 PostChain 前，以场景线性 HDR 合成空中透视与高度雾。不透明表面按 SceneDepth
+合成；透明表面按各片元自己的深度合成，再按材质 alpha 混合。相机介质不写深度，
+Motion 与 SceneDepth 仍描述原始几何。TAA 和 CAS 处理合成后的 HDR，之后才测光、Bloom 和
+Tonemap。显示叠加仍在 Tonemap 之后；照明调试与烘焙捕获绕过相机介质。
+
 ### PostChain
 
 `duct_postprocess` 的 `PostChain` 拥有 TAA、CAS、曝光、Bloom 与 Tonemap 的 prepare/build/retire。

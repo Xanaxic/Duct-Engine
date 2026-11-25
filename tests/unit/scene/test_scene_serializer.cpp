@@ -1058,10 +1058,28 @@ TEST(SceneSerializer, PhysicalSkyValidationKeepsHdriOpaqueAndRejectsNonfinitePhy
     EXPECT_NE(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), None);
     env.skyGroundAlbedo.z = .9F;
     env.fogHeight = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_NE(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), None);
-    env.fogHeight = -25.F;
-    env.fogStartDistance = -1.F;
-    EXPECT_NE(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), None);
+    EXPECT_EQ(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), None);
+    EXPECT_EQ(scene::ValidateFogFields(env.PhysicalSky()), scene::FogFieldIssue::Height);
+}
+
+TEST(SceneSerializer, FogValidationWorksInHdriAndPhysical) {
+    using enum scene::FogFieldIssue;
+    scene::EnvironmentComponent env;
+    for (const auto mode : {scene::SkyMode::Hdri, scene::SkyMode::Physical}) {
+        env.skyMode = mode;
+        env.fogEnabled = true;
+        env.fogDensity = 1.0F;
+        env.fogHeight = -25.F;
+        env.fogStartDistance = 0.F;
+        EXPECT_EQ(scene::ValidateFogFields(env.PhysicalSky()), None);
+        env.fogStartDistance = -1.F;
+        EXPECT_EQ(scene::ValidateFogFields(env.PhysicalSky()), StartDistance);
+        env.fogStartDistance = 0.F;
+        env.fogDensity = std::numeric_limits<float>::infinity();
+        EXPECT_EQ(scene::ValidateFogFields(env.PhysicalSky()), Density);
+        env.fogDensity = std::numeric_limits<float>::quiet_NaN();
+        EXPECT_EQ(scene::ValidateFogFields(env.PhysicalSky()), Density);
+    }
 }
 
 TEST(SceneSerializer, EnvironmentSchema7RoundTripsPhysicalAndReservedFields) {

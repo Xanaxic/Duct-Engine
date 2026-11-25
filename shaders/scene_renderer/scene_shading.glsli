@@ -12,6 +12,11 @@ layout(set = 0, binding = 0) uniform SceneFrameUniforms {
     vec4 lightDepth;
     vec4 lightViewDepth;
 #endif
+#define MEDIUM_F4 vec4
+#define MEDIUM_U4 uvec4
+#include "camera_medium_frame.inc"
+#undef MEDIUM_F4
+#undef MEDIUM_U4
 } frame;
 
 #ifdef DUCT_CLUSTERED_LIGHTS
@@ -22,6 +27,17 @@ layout(set = 0, binding = 5) readonly buffer LightTable { uint lightTable[]; };
 
 layout(set = 0, binding = 7) uniform sampler2D gtaoTexture;
 layout(set = 0, binding = 8) uniform sampler2D sceneViewNormal;
+
+#define MEDIUM_F2 vec2
+#define MEDIUM_F3 vec3
+#define MEDIUM_F4 vec4
+#define MEDIUM_FIELD(name) frame.name
+#define MEDIUM_UNPROJECT(v) (frame.inverseViewProjection * (v))
+#define MEDIUM_LERP mix
+#define MEDIUM_SAMPLE_L(uv) textureLod(gtaoTexture, uv, 0.0).rgb
+#define MEDIUM_SAMPLE_TAU(uv) textureLod(sceneViewNormal, uv, 0.0).rgb
+#include "camera_medium.inc"
+
 layout(set = 1, binding = 2) uniform sampler2D normalTexture;
 layout(set = 1, binding = 3) uniform sampler2D metallicRoughnessTexture;
 layout(set = 1, binding = 4) uniform sampler2D emissiveTexture;
@@ -316,5 +332,7 @@ void main() {
         float sign = gl_FrontFacing ? 1.0 : -1.0;
         alpha = sign * length(vWorldPosition - frame.cameraPosition.xyz);
     }
+    if (material.alphaParams.y >= 1.5 && (frame.mediumFlags.x | frame.mediumFlags.y) != 0u)
+        color = ApplyTransparentMedium(color, gl_FragCoord.xy, vWorldPosition);
     outColor = vec4(max(color, vec3(0.0)), alpha);
 }

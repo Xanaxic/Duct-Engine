@@ -59,6 +59,14 @@ DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_REFLECT_END()
 
 namespace duct::scene {
+
+bool HasFiniteDirectionalLightFields(const DirectionalLight& light) noexcept {
+    return math::IsFinite(light.color) && math::IsFinite(light.intensity) &&
+           math::IsFinite(light.ambientStrength) && math::IsFinite(light.shadowDepthBias) &&
+           math::IsFinite(light.shadowNormalOffset) && math::IsFinite(light.shadowDistance) &&
+           math::IsFinite(light.angularDiameter);
+}
+
 namespace {
 
 auto ValidateLocalPhotometry(math::float3 color, float intensity, float range) noexcept

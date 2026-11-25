@@ -40,6 +40,9 @@ struct PhysicalSkyReads {
     std::array<frame_graph::ResourceHandle, 3> cubes{};
     frame_graph::ResourceHandle view = frame_graph::kInvalidResourceHandle;
 
+    std::array<frame_graph::ResourceHandle, 2> opticsResources{};
+    std::array<rhi::TextureHandle, 2> opticsTextures{};
+
     auto Declare(frame_graph::Builder& graph, bool drawSky) const -> Result<void>;
 };
 

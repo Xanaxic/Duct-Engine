@@ -224,7 +224,30 @@ scales only the sky and IBL. No authored light means a white 60° sky source, no
 light or shadow. The disk is visible in ordinary lit views only and is excluded from
 all IBL and lighting captures. Irradiance captures retain the sky alpha sentinel
 (+65504); surface lightmap baking integrates the same atmosphere in FP32 on the CPU.
-Aerial perspective and height fog fields are stored but do not affect this pipeline.
+
+Camera media use the existing Environment v7 fields. In a normal lit view, Forward writes
+sky and opaque/masked surfaces first, then computes camera media into a separate scene-linear
+color target. Probe previews and transparent draws follow; TAA receives the composited HDR
+color. Attachment depth is unchanged. With fog and aerial perspective off, these passes and
+targets are absent.
+
+Physical mode can add two 256×128 RGBA16F atlases per output. Each atlas packs 32 depth
+slices as 8×4 tiles of 32×32 texels. One thread integrates each unjittered ray once, stores
+radiance and RGB optical depth at logarithmic distances, and reuses a submitted atlas until
+the camera, optics or solar source changes. Consumers interpolate inside each tile and
+between its two neighboring slices before computing RGB transmittance. Perspective rays
+start at the eye; orthographic rays start at the corresponding point on the near plane.
+
+Height fog works in both modes. It integrates the exponential density along each camera ray,
+using the lower endpoint and a logarithmic optical-depth calculation. Sky pixels are
+identified by prepass coverage and receive only height fog, evaluated at the ray's far plane.
+Geometry is clamped to the same far plane. BLEND draws evaluate both effects at the fragment's
+own distance and keep the authored alpha and sorting. They reuse Frame[7–8] via a separate
+frame-slot bind group; opaque draws retain GTAO and view-normal bindings. The 368-byte Frame
+uniform keeps the first 256 bytes and existing descriptor layouts unchanged.
+
+Diagnostic shading modes, wireframe, and lighting captures bypass camera media. Fog and
+aerial perspective do not participate in any lighting bake revision.
 
 ## Local direct lights
 

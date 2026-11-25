@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -55,6 +56,41 @@ namespace {
         }
     }
     return result;
+}
+
+[[nodiscard]] auto SunStatus(const scene::World& scene) -> std::string {
+    const auto& world = scene.GetWorld();
+    ecs::EntityHandle entity{};
+    const scene::DirectionalLight* sun = nullptr;
+    std::uint32_t count = 0;
+    world.ForEachEntityWith<const scene::DirectionalLight>([&](auto e, const auto& light) {
+        entity = e;
+        sun = &light;
+        ++count;
+    });
+    if (count > 1)
+        return "Multiple Directional Lights · keep one";
+    if (count == 0)
+        return "Default (60° · add Directional Light)";
+    const auto* local = world.TryGetComponent<scene::Transform>(entity);
+    if (!local || !scene::HasFiniteDirectionalLightFields(*sun))
+        return "Default (60° · check Directional Light)";
+    auto rotation = local->rotation;
+    // Read authored transforms, including an edit not yet flushed to LocalToWorld.
+    for (auto parent = scene.GetParent(entity); parent; parent = scene.GetParent(*parent)) {
+        if (const auto* transform = world.TryGetComponent<scene::Transform>(*parent))
+            rotation = transform->rotation * rotation;
+    }
+    auto direction = math::TryNormalize(rotation.RotateVector({0.0F, 0.0F, -1.0F}));
+    if (direction.IsErr())
+        return "Default (60° · check Directional Light)";
+    const float degrees =
+        std::asin(std::clamp(direction.Unwrap().y, -1.0F, 1.0F)) * (180.0F / math::kPi);
+    std::array<char, 16> number{};
+    const auto end = std::to_chars(number.data(), number.data() + number.size(), degrees,
+                                   std::chars_format::fixed, 1)
+                         .ptr;
+    return "Directional Light (" + std::string(number.data(), end) + "°)";
 }
 
 [[nodiscard]] auto PropertyTypeLabel(core::PropertyType type) noexcept -> std::string_view {
@@ -357,7 +393,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             if (environment) {
                 const auto name = property.name;
                 const bool physical = environment->skyMode == scene::SkyMode::Physical;
-                if (name == "skyAerialPerspective" || name.starts_with("fog") ||
+                if ((name.starts_with("fog") && name != "fogEnabled" && !environment->fogEnabled) ||
                     (name == "environment" && physical) ||
                     (name.starts_with("sky") && name != "skyMode" && !physical)) {
                     ++nextKey;
@@ -405,6 +441,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                     stored.maximum = scene::kSkyGroundAlbedoMax;
                 } else if (property.name == "skyShowSunDisk") {
                     stored.label = "Sun Disk";
+                } else if (property.name == "skyAerialPerspective") {
+                    stored.label = "Aerial Perspective";
                 } else {
                     stored.label = HumanizeIdentifier(property.name.substr(3));
                     stored.minimum = 0.0F;
@@ -413,6 +451,26 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                                                      : scene::kSkyOzoneMax;
                     stored.step = 0.05F;
                     stored.precision = 2;
+                }
+            } else if (environment && property.name.starts_with("fog")) {
+                const auto name = property.name;
+                stored.label = HumanizeIdentifier(name.substr(3));
+                stored.minimum = 0.0F;
+                stored.maximum = 1.0F;
+                stored.step = 0.05F;
+                stored.precision = 2;
+                if (name == "fogDensity" || name == "fogHeightFalloff") {
+                    stored.step = 0.001F;
+                    stored.precision = name == "fogDensity" ? 4 : 3;
+                } else if (name == "fogHeight" || name == "fogStartDistance") {
+                    stored.minimum =
+                        name == "fogHeight" ? -std::numeric_limits<float>::max() : 0.0F;
+                    stored.maximum = std::numeric_limits<float>::max();
+                    stored.unit = editor_widgets::NumberUnit::Metres;
+                    stored.hint = "m";
+                    stored.step = 0.1F;
+                } else if (name == "fogSunInscattering") {
+                    stored.maximum = 4.0F;
                 }
             } else if (environment && property.name == "aoEnabled") {
                 stored.label = "Enabled";
@@ -618,7 +676,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             case core::PropertyType::Float3: {
                 DUCT_TRY_ASSIGN(const math::float3 value,
                                 ReadProperty<math::float3>(property, instance.Unwrap().instance));
-                stored.kind = (directionalLight || localLight) && property.name == "color"
+                stored.kind = ((directionalLight || localLight) && property.name == "color") ||
+                                      (environment && property.name == "fogColor")
                                   ? StoredRowKind::Color
                                   : StoredRowKind::Float3;
                 stored.value = value;
@@ -709,6 +768,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                       .expanded =
                                           !input.uiState->collapsedSections.contains(address)};
             };
+            auto fog = peer(InspectorSectionPart::Fog, "Fog");
             auto exposure = peer(InspectorSectionPart::Exposure, "Exposure");
             auto ao = peer(InspectorSectionPart::AmbientOcclusion, "Ambient Occlusion");
             auto bloom = peer(InspectorSectionPart::Bloom, "Bloom");
@@ -717,6 +777,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 const auto& name = row.address.propertyName;
                 auto& owner = name == "environment" || name == "isActive" || name.starts_with("sky")
                                   ? section
+                              : name.starts_with("fog")   ? fog
                               : name.starts_with("ao")    ? ao
                               : name.starts_with("bloom") ? bloom
                                                           : exposure;
@@ -726,6 +787,13 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             if (environment->skyMode != scene::SkyMode::Physical && section.properties.size() == 3)
                 std::rotate(section.properties.begin(), section.properties.begin() + 1,
                             section.properties.end());
+            const UiKey sunKey{nextKey++};
+            if (environment->skyMode == scene::SkyMode::Physical)
+                section.properties.push_back({.key = sunKey,
+                                              .address = {.entity = selectedId},
+                                              .label = "Sun",
+                                              .kind = StoredRowKind::Text,
+                                              .textValue = SunStatus(*input.sceneWorld)});
             const auto warn = [&](SectionStorage& owner, const char* message) {
                 const UiKey key{nextKey++};
                 if (*message != '\0')
@@ -739,12 +807,13 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             };
             warn(section, scene::PhysicalSkyIssueMessage(
                               scene::ValidatePhysicalSkyFields(environment->PhysicalSky())));
+            warn(fog, scene::FogIssueMessage(scene::ValidateFogFields(environment->PhysicalSky())));
             warn(exposure, scene::ExposureIssueMessage(
                                scene::ValidateExposureFields(environment->Exposure())));
             warn(ao, scene::AmbientOcclusionIssueMessage(
                          scene::ValidateAmbientOcclusionFields(environment->AmbientOcclusion())));
             warn(bloom, scene::BloomIssueMessage(scene::ValidateBloomFields(environment->Bloom())));
-            for (auto* card : {&section, &exposure, &ao, &bloom})
+            for (auto* card : {&section, &fog, &exposure, &ao, &bloom})
                 projection.sections_.push_back(std::move(*card));
             continue;
         }

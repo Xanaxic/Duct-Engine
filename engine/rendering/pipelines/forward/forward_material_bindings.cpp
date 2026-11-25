@@ -325,6 +325,8 @@ void MaterialBindings::Destroy() noexcept {
                           "scene_lightmap_binding_destroy");
             RetireOrFatal(gpuRuntime_, binding.wireframeBindGroup,
                           "wireframe_frame_binding_destroy");
+            for (auto group : binding.transparentGroups)
+                RetireOrFatal(gpuRuntime_, group, "camera_medium_transparent_frame_destroy");
             RetireOrFatal(gpuRuntime_, binding.frameUbo, "scene_frame_uniforms_destroy");
             RetireOrFatal(gpuRuntime_, binding.irradianceUbo, "irradiance_uniforms_destroy");
         }
@@ -404,6 +406,11 @@ auto MaterialBindings::RetireView(const render::OutputId& outputId, rhi::GpuReti
                     DUCT_TRY(gpuRuntime_->RetireBindGroup(*group, token));
                     group->Reset();
                 }
+            }
+            for (auto& group : binding.transparentGroups) {
+                if (group.IsValid())
+                    DUCT_TRY(gpuRuntime_->RetireBindGroup(group, token));
+                group.Reset();
             }
             for (auto* buffer : {&binding.frameUbo, &binding.irradianceUbo}) {
                 if (buffer->IsValid()) {
@@ -645,8 +652,9 @@ auto MaterialBindings::BindFrame(
     rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData,
     rhi::BufferBinding localLights, rhi::CombinedImageSamplerBinding lightmap,
     rhi::BindGroupHandle* auxiliaryFrameGroup, rhi::TextureHandle sceneViewNormal,
-    rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao)
-    -> Result<rhi::BindGroupHandle> {
+    rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao,
+    rhi::BufferBinding* mediumUniforms, rhi::BindGroupHandle* transparentGroup,
+    const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial) -> Result<rhi::BindGroupHandle> {
     DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
     auto& slots = frameBindings_[output.value];
     if (slots.size() < frame.framesInFlight)
@@ -666,6 +674,8 @@ auto MaterialBindings::BindFrame(
                                                .data = std::as_bytes(std::span{&uniforms, 1}),
                                                .debugName = "scene_frame_uniforms"}));
     DUCT_TRY(gpuRuntime_->ConsumeUpload(uploadedFrame));
+    if (mediumUniforms)
+        *mediumUniforms = {.buffer = binding.frameUbo, .range = frameRange};
     // Wireframe and the prepass read only Frame[0]. The prepass must not bind its output as SRV.
     if (!irradiance.texture.IsValid() || geometryFrameGroup != nullptr) {
         if (!binding.wireframeBindGroup.IsValid()) {
@@ -769,6 +779,17 @@ auto MaterialBindings::BindFrame(
         DUCT_TRY(update(binding.clusteredBindGroup, clusteredFrameLayout_, kBaseWriteCount + 1,
                         "clustered_scene_frame_binding"));
         main = binding.clusteredBindGroup;
+    }
+    if (transparentGroup) {
+        writes[5].image = aerial[0]; // Frame[7] and Frame[8] are not sampled by BLEND for AO.
+        writes[6].image = aerial[1];
+        const auto index = lightmapped ? 2U : clustered ? 1U : 0U;
+        const auto layout = lightmapped ? lightmappedFrameLayout_
+                            : clustered ? clusteredFrameLayout_
+                                        : frameBindGroupLayout_;
+        DUCT_TRY(update(binding.transparentGroups[index], layout, kBaseWriteCount + index,
+                        "camera_medium_transparent_frame"));
+        *transparentGroup = binding.transparentGroups[index];
     }
     DUCT_TRY_ASSIGN(
         auto uploadedVolume,
