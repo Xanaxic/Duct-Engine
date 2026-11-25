@@ -5,7 +5,9 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/render_core/render_indirect_lighting.h"
+#include "engine/rendering/scene_renderer/physical_sky.h"
 #include "engine/rendering/scene_renderer/render_lighting.h"
+#include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/rendering/scene_renderer/scene_lightmap_mount.h"
 #include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_load_request.h"
@@ -170,6 +172,15 @@ auto CaptureLightingBakeInputs(
     std::map<std::pair<std::uint64_t, std::uint64_t>, InputBytes> giRecords, reflectionRecords;
     std::map<std::tuple<std::uint64_t, std::uint64_t, unsigned>, InputBytes> localLights;
     bool activeEnvironment = false;
+    bool hasPhysicalSky = false;
+    world.ForEachEntityWith<const scene::EnvironmentComponent>([&](auto, const auto& sky) {
+        hasPhysicalSky |= sky.isActive && sky.skyMode == scene::SkyMode::Physical;
+    });
+    scene_renderer::RenderLightingData physicalLighting;
+    if (hasPhysicalSky) {
+        scene_renderer::RenderLightingSystem(world).OnUpdate();
+        physicalLighting = world.GetSingleton<scene_renderer::RenderLightingData>().Unwrap().get();
+    }
     world.ForEachEntityWith<const scene::SceneId, const scene::LocalToWorld>(
         [&](auto entity, const auto& identity, const auto& transform) {
             InputBytes gi, reflection;
@@ -220,10 +231,15 @@ auto CaptureLightingBakeInputs(
             if (const auto* sky = world.TryGetComponent<scene::EnvironmentComponent>(entity);
                 sky && sky->isActive) {
                 activeEnvironment = true;
-                gi.Text("environment");
-                gi.Asset(sky->environment.assetId, assets);
-                reflection.Text("environment");
-                reflection.Artifact(sky->environment.assetId, assets);
+                if (sky->skyMode == scene::SkyMode::Physical) {
+                    const auto settings = sky->PhysicalSky();
+                    scene_renderer::AppendPhysicalSkyBakeInputs(gi, settings, physicalLighting);
+                } else {
+                    gi.Text("environment");
+                    gi.Asset(sky->environment.assetId, assets);
+                    reflection.Text("environment");
+                    reflection.Artifact(sky->environment.assetId, assets);
+                }
             }
             if (const auto* volume = world.TryGetComponent<scene::IrradianceVolume>(entity)) {
                 gi.Text("irradiance");
@@ -494,7 +510,15 @@ auto FrozenLightingScene::Freeze(
             if (status.IsErr() || !environment.isActive)
                 return;
             ++activeEnvironments;
-            status = held.Hold(environment.environment, held.environments);
+            if (environment.skyMode == scene::SkyMode::Physical) {
+                const auto issue = scene::ValidatePhysicalSkyFields(environment.PhysicalSky());
+                if (issue != scene::PhysicalSkyFieldIssue::None)
+                    status = Result<void>::Err(ErrorCode::InvalidData,
+                                               scene::PhysicalSkyIssueMessage(issue),
+                                               ErrorSubsystem::Editor);
+            } else {
+                status = held.Hold(environment.environment, held.environments);
+            }
         });
     DUCT_TRY(std::move(status));
     if (activeEnvironments == 0 && environmentFallback &&

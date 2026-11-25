@@ -760,6 +760,18 @@ struct Bvh {
     return corner(x1, y1) - corner(x0, y1) - corner(x1, y0) + corner(x0, y0);
 }
 
+void PackSkyTexel(std::span<BakeUint4> sky, std::size_t index, double r, double g, double b,
+                  double a) {
+    const auto half = [](double value) {
+        return std::uint32_t{
+            math::FloatToHalfBits(static_cast<float>(std::clamp(value, -65504.0, 65504.0)))};
+    };
+    auto& texelPair = sky[index / 2];
+    const auto lane = index % 2 * 2;
+    texelPair[lane] = half(r) | (half(g) << 16);
+    texelPair[lane + 1] = half(b) | (half(a) << 16);
+}
+
 auto Sky(const resource::EnvironmentResource* environment) -> Result<std::vector<BakeUint4>> {
     constexpr auto texelsPerFace = kSkySize * kSkySize;
     std::vector<BakeUint4> sky(6 * texelsPerFace / 2);
@@ -792,13 +804,6 @@ auto Sky(const resource::EnvironmentResource* environment) -> Result<std::vector
     // A source texel represents constant radiance over its spherical footprint. Face order and
     // image row direction are preserved; weight exact rectangle overlap on the same cube face.
     const auto uv = [n](double pixel) { return 2.0 * pixel / n - 1.0; };
-    const auto halfPair = [](double a, double b) {
-        const auto half = [](double v) {
-            return std::uint32_t{
-                math::FloatToHalfBits(static_cast<float>(std::clamp(v, -65504.0, 65504.0)))};
-        };
-        return half(a) | (half(b) << 16);
-    };
     for (std::size_t face = 0; face < 6; ++face) {
         DUCT_TRY_ASSIGN(
             auto pixels,
@@ -824,8 +829,8 @@ auto Sky(const resource::EnvironmentResource* environment) -> Result<std::vector
                     return Result<std::vector<BakeUint4>>::Err(
                         Invalid("Non-finite lightmap environment sample"));
                 const auto i = face * texelsPerFace + y * kSkySize + x;
-                sky[i / 2][i % 2 * 2] = halfPair(sum[0] / omega, sum[1] / omega);
-                sky[i / 2][i % 2 * 2 + 1] = halfPair(sum[2] / omega, sum[3] / omega);
+                PackSkyTexel(sky, i, sum[0] / omega, sum[1] / omega, sum[2] / omega,
+                             sum[3] / omega);
             }
         }
     }
@@ -921,11 +926,23 @@ auto FreezeLightmapBakeScene(const scene::World& author, const resource::AssetRe
     ecs.ForEachEntityWith<const scene::EnvironmentComponent>([&](auto, const auto& sky) {
         if (sky.isActive) {
             ++active;
-            environment = sky.environment.assetId;
+            if (sky.skyMode == scene::SkyMode::Physical) {
+                const auto settings = sky.PhysicalSky();
+                source.physical = LightmapBakeSource::PhysicalEnvironment{
+                    settings, scene_renderer::ResolvePhysicalSun(settings, source.lighting)};
+            } else {
+                environment = sky.environment.assetId;
+            }
         }
     });
-    if (active > 1 || (active == 1 && environment.IsNull()))
+    if (active > 1 || (active == 1 && !source.physical && environment.IsNull()))
         return Result<LightmapBakeSource>::Err(Invalid("Invalid active lightmap environment"));
+    if (source.physical) {
+        const auto issue = scene::ValidatePhysicalSkyFields(source.physical->sky);
+        if (issue != scene::PhysicalSkyFieldIssue::None)
+            return Result<LightmapBakeSource>::Err(Invalid(scene::PhysicalSkyIssueMessage(issue)));
+        scene_renderer::ApplyAtmosphericSun(source.lighting, source.physical->sun);
+    }
     if (active == 0)
         environment = fallbackEnvironment;
     if (!environment.IsNull()) {
@@ -1018,7 +1035,21 @@ auto PackLightmapBakeScene(const LightmapBakeSource& source, const std::atomic_b
                     light, Float(Double(light.position) - packed.worldOrigin)));
 
     const auto skyStarted = platform::ReadMonotonicTimeNs();
-    DUCT_TRY_ASSIGN(const auto sky, Sky(source.environment));
+    DUCT_TRY_ASSIGN(const auto sky, [&]() -> Result<std::vector<BakeUint4>> {
+        if (!source.physical)
+            return Sky(source.environment);
+        const auto pixels = scene_renderer::BuildPhysicalSkyCube(source.physical->sky,
+                                                                 source.physical->sun, kSkySize);
+        std::vector<BakeUint4> data(pixels.size() / 2);
+        for (std::size_t i = 0; i < pixels.size(); ++i) {
+            const auto pixel = pixels[i];
+            if (!math::IsFinite(pixel))
+                return Result<std::vector<BakeUint4>>::Err(
+                    Invalid("Non-finite physical sky sample for lightmap"));
+            PackSkyTexel(data, i, pixel.x, pixel.y, pixel.z, 1.0);
+        }
+        return Result<std::vector<BakeUint4>>::Ok(std::move(data));
+    }());
     const auto skyMs = ElapsedMs(skyStarted);
 
     constexpr auto headerWords = sizeof(SceneHeader) / sizeof(BakeUint4);

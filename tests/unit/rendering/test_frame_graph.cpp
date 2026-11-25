@@ -781,7 +781,28 @@ TEST(FrameGraph, NewlyCreatedImportedSnapshotAllowsExplicitDiscardBeforeCopyWrit
     EXPECT_TRUE(graph.Compile().IsOk());
 }
 
-TEST(FrameGraph, DiscardBeforeFirstWriteRejectsReadOrNonCopyInitialization) {
+TEST(FrameGraph, NewlyCreatedImportedLutAllowsExplicitDiscardBeforeStorageWrite) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    fg::Graph graph;
+    auto& builder = graph.GetBuilder();
+    auto desc = MakeImportedTextureDesc();
+    desc.initialState = rhi::ResourceState::Undefined;
+    desc.discardContentsBeforeFirstWrite = true;
+    desc.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::Storage;
+    const auto lut = builder.ImportTexture("new_lut", {91, 1}, desc);
+    ASSERT_TRUE(builder
+                    .BeginPass("initialize_lut", fg::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .Write(lut, rhi::ResourceState::ShaderWrite,
+                           fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    EXPECT_TRUE(graph.Compile().IsOk());
+}
+
+TEST(FrameGraph, DiscardBeforeFirstWriteRejectsRead) {
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
     auto snapshotDesc = MakeImportedTextureDesc();

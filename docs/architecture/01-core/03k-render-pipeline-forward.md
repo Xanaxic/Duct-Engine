@@ -33,7 +33,7 @@ RF-11.2 transient physicalization ownership also lives here: `render_pipeline_fo
 physicalization controls through render runtime. Application/editor code never owns or directly
 mutates the transient pool.
 
-The module composes indexed geometry, material/frame bindings, HDRI environment, and output
+The module composes indexed geometry, material/frame bindings, HDRI or physical environment, and output
 targets under `render_pipeline_forward::PipelineInstance`. Shader bytecode and pipeline layout come through
 the RF-08 ShaderLibrary / ShaderPackage / reflection-owned layout contract. Indexed draw
 submission is owned by `render_pipeline_forward::GeometryPass`; it is not a public pipeline contract.
@@ -206,9 +206,25 @@ A sudden disocclusion can soften briefly. Fast camera motion can leave mild lag 
 surfaces that do not write depth or velocity. CAS increases local contrast without correcting
 those reprojection cases.
 
-The full Forward variant uses 27 fragment sampled images and 27 samplers; the shared D3D12 root
+The full Forward variant uses 28 fragment sampled images and 28 samplers; the shared D3D12 root
 tables keep it at 25 DWORD. Local reflection admission checks the descriptor counts of the selected
 fragment layout, including arrays and shadow bindings.
+
+Physical mode does not resolve or fall back to an HDRI asset. A world owns optical depth
+(256×64), multiple scattering (32×32), and the 2 m reference sky view (192×108). A view
+uses an observer-height sky view; rotation, resolution, jitter and exposure do not
+invalidate it. The graph packs disk-free sky radiance, diffuse irradiance and all seven
+GGX mips into aligned GPU scratch ranges and copies them into cubes before shading.
+The current frame reads the cubes through the existing Set 2; neither Forward
+descriptor counts nor its root signature change. Cache keys advance only on submission.
+
+The authored directional light supplies the unattenuated solar source. Direct lighting
+uses atmospheric transmittance and the visible disk fraction, while Sky Intensity
+scales only the sky and IBL. No authored light means a white 60° sky source, no direct
+light or shadow. The disk is visible in ordinary lit views only and is excluded from
+all IBL and lighting captures. Irradiance captures retain the sky alpha sentinel
+(+65504); surface lightmap baking integrates the same atmosphere in FP32 on the CPU.
+Aerial perspective and height fog fields are stored but do not affect this pipeline.
 
 ## Local direct lights
 
@@ -375,7 +391,7 @@ Lit views with Ready probes lazily use the `local_reflections` shader/layout pro
 shadowed/indirect_debug combinations). The original Environment group gains eight individually
 named cube bindings 5–12; binding 0 extends the existing UBO to 400 bytes. Frame is 256 bytes,
 including the 64-byte clustered suffix; model push remains 64 bytes, and no bind group is added.
-The shadowed local profile requires 26 fragment samplers/images, or 27 with a Lightmap.
+The shadowed local profile requires 27 fragment samplers/images, or 28 with a Lightmap.
 Root-signature admission retains the RHI's 64-DWORD limit. Actual Vulkan limits and D3D12 binding tier populate the
 RHI limits; profile admission runs only when local reflections are enabled. No-probe/NotBaked Lit
 views use the global-lighting variants. Wireframe uses a Frame[0]-only layout and bind group and
@@ -522,6 +538,7 @@ Point/Spot 用 16 tap Vogel PCF；Rectangle 先用 16 tap 搜寻遮挡，再按�
 | `indexed_object_mask_pass.h/.cpp` | Geometry-owned ObjectMask: draws selected Opaque StaticMesh into this-graph D32 selection depth and UNORM class. Empty request or no supported objects declare no GPU work. Overlay composite consumes the typed bindings. |
 | `forward_environment.h/.cpp` | Shared scene-environment admission and layout; Lit-only IBL/BRDF/inert GPU preparation returns per-view facts to ViewState. |
 | `hdri_sky_pass.h/.cpp` | HDRI sky shaders and PSO. Records the fullscreen sky draw; borrows the geometry pipeline layout. |
+| `physical_sky_pass.h/.cpp` | Physical atmosphere LUTs, world IBL cubes, and per-view fullscreen sky. Owns generated GPU resources and publishes them through the existing environment layout. |
 | `forward_frame_target_manager.h/.cpp` | Scene/viewport target declaration, persistent ViewportColor (`OutputTexture`), and this-graph SceneColor/SceneDepth/display bindings. Does not own Tonemap bytecode or Tonemap GPU state. |
 | `../forward_runtime_provider/forward_runtime_provider.h/.cpp` | Runtime provider adapter target. It exposes `CreateForwardRuntimeProvider()`, validates the Forward pipeline id/registry descriptor match, creates the concrete Forward pipeline, and adapts `render_pipeline_forward::RuntimeControls` / frame diagnostics to the neutral render-runtime surface. |
 

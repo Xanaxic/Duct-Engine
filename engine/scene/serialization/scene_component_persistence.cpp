@@ -17,6 +17,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include <vector>
+
 namespace duct::scene {
 
 namespace {
@@ -117,6 +119,8 @@ auto ReadEnvironmentSchema5(duct::ecs::World& world, duct::ecs::EntityHandle ent
     DUCT_TRY_ASSIGN(auto exposure, registry.GetEnumType("duct::scene::ExposureMode"));
     auto descriptor = current.get();
     descriptor.schemaVersion = 5;
+    std::erase_if(descriptor.properties,
+                  [](const auto& property) { return property.version >= 7; });
     // A v5 Environment ends with one enum byte. Consume it without publishing a scene property.
     descriptor.properties.push_back({
         .name = "antiAliasing",

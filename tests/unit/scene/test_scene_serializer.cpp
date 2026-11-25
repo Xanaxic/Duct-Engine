@@ -823,7 +823,7 @@ TEST(SceneSerializer, SaveLoadEnvironmentRoundtrip) {
     const auto record = std::ranges::find(records, scene::EnvironmentComponent::StaticTypeHash(),
                                           &SceneRecordView::typeHash);
     ASSERT_NE(record, records.end());
-    EXPECT_EQ(record->schemaVersion, 6U);
+    EXPECT_EQ(record->schemaVersion, 7U);
 
     ecs::World world2;
     scene::World sceneWorld2(world2);
@@ -894,6 +894,7 @@ TEST(SceneSerializer, EnvironmentSchema1LoadsTypedWithNeutralExposureInBothReade
         EXPECT_FLOAT_EQ(sky->aoRadius, 0.45F);
         EXPECT_FLOAT_EQ(sky->aoIntensity, 1.0F);
         EXPECT_EQ(sky->Bloom(), scene::kDefaultBloomSettings);
+        EXPECT_EQ(sky->PhysicalSky(), scene::kDefaultPhysicalSkySettings);
     }
 }
 
@@ -1005,6 +1006,19 @@ void ExpectHistoricalEnvironmentFields(std::uint32_t version) {
         EXPECT_FLOAT_EQ(sky->aoRadius, version == 2 ? 0.45F : authored.aoRadius);
         EXPECT_FLOAT_EQ(sky->aoIntensity, version == 2 ? 1.0F : authored.aoIntensity);
         EXPECT_EQ(sky->Bloom(), version >= 4 ? authored.Bloom() : scene::kDefaultBloomSettings);
+        EXPECT_EQ(sky->PhysicalSky(), scene::kDefaultPhysicalSkySettings);
+        auto saved = serializer.Save(reopened);
+        ASSERT_TRUE(saved.IsOk()) << FormatError(saved.GetError());
+        ecs::World roundTripEcs;
+        scene::World roundTrip(roundTripEcs);
+        auto roundTripLoad = serializer.Load(roundTrip, saved.Unwrap());
+        ASSERT_TRUE(roundTripLoad.IsOk()) << FormatError(roundTripLoad.GetError());
+        const auto* reloaded = roundTripEcs.TryGetComponent<scene::EnvironmentComponent>(
+            roundTrip.FindBySceneId(id).value());
+        ASSERT_NE(reloaded, nullptr);
+        EXPECT_EQ(reloaded->PhysicalSky(), sky->PhysicalSky());
+        EXPECT_EQ(reloaded->Exposure(), sky->Exposure());
+        EXPECT_EQ(reloaded->Bloom(), sky->Bloom());
     }
 }
 
@@ -1022,6 +1036,69 @@ TEST(SceneSerializer, EnvironmentSchema4RetainsBloom) {
 
 TEST(SceneSerializer, EnvironmentSchema5IgnoresRetiredAntiAliasingAndRetainsAuthoredFields) {
     ExpectHistoricalEnvironmentFields(5);
+}
+
+TEST(SceneSerializer, EnvironmentSchema6KeepsHdriWithDefaultPhysicalFields) {
+    ExpectHistoricalEnvironmentFields(6);
+}
+
+TEST(SceneSerializer, PhysicalSkyValidationKeepsHdriOpaqueAndRejectsNonfinitePhysicalFields) {
+    using enum scene::PhysicalSkyFieldIssue;
+    scene::EnvironmentComponent env;
+    env.skyIntensity = std::numeric_limits<float>::infinity();
+    EXPECT_EQ(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), None);
+    env.skyMode = scene::SkyMode::Physical;
+    EXPECT_EQ(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), Intensity);
+    env.skyIntensity = 8.F;
+    env.skyHaze = 0.F;
+    env.skyOzone = 2.F;
+    env.skyGroundAlbedo = {0.F, .45F, .9F};
+    EXPECT_EQ(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), None);
+    env.skyGroundAlbedo.z = .901F;
+    EXPECT_NE(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), None);
+    env.skyGroundAlbedo.z = .9F;
+    env.fogHeight = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_NE(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), None);
+    env.fogHeight = -25.F;
+    env.fogStartDistance = -1.F;
+    EXPECT_NE(scene::ValidatePhysicalSkyFields(env.PhysicalSky()), None);
+}
+
+TEST(SceneSerializer, EnvironmentSchema7RoundTripsPhysicalAndReservedFields) {
+    core::TypeRegistry types;
+    scene::Serializer serializer(types);
+    ecs::World world;
+    scene::World authored(world);
+    const auto entity = authored.CreateEntity().Unwrap();
+    const auto id = authored.GetSceneId(entity).value();
+    const scene::EnvironmentComponent settings{.skyMode = scene::SkyMode::Physical,
+                                               .skyIntensity = 3.F,
+                                               .skyHaze = 0.F,
+                                               .skyOzone = 0.F,
+                                               .skyGroundAlbedo = {.1F, .9F, 0.F},
+                                               .skyShowSunDisk = false,
+                                               .skyAerialPerspective = false,
+                                               .fogEnabled = true,
+                                               .fogDensity = .3F,
+                                               .fogHeight = -20.F,
+                                               .fogHeightFalloff = .2F,
+                                               .fogStartDistance = 400.F,
+                                               .fogMaxOpacity = .77F,
+                                               .fogColor = {.9F, .1F, .3F},
+                                               .fogSunInscattering = 2.F};
+    ASSERT_TRUE(world.AddComponent<scene::EnvironmentComponent>(entity, settings).IsOk());
+    auto saved = serializer.Save(authored);
+    ASSERT_TRUE(saved.IsOk()) << FormatError(saved.GetError());
+    ecs::World reopenedEcs;
+    scene::World reopened(reopenedEcs);
+    auto loaded = serializer.Load(reopened, saved.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    EXPECT_TRUE(loaded.Unwrap().unknownComponents.empty());
+    const auto* environment = reopenedEcs.TryGetComponent<scene::EnvironmentComponent>(
+        reopened.FindBySceneId(id).value());
+    ASSERT_NE(environment, nullptr);
+    EXPECT_TRUE(environment->environment.IsNull());
+    EXPECT_EQ(environment->PhysicalSky(), settings.PhysicalSky());
 }
 
 TEST(SceneSerializer, BadMagicReturnsError) {

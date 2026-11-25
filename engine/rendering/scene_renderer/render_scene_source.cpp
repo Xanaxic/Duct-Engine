@@ -242,6 +242,9 @@ struct RenderSceneSource::Impl::WorldState {
                 duct::ErrorSubsystem::Rendering);
         }
         if (state.scene.hasEnvironment && state.scene.status == RenderEnvironmentStatus::Valid) {
+            state.drawSkybox = true;
+            if (state.Source() == RenderEnvironmentSource::PhysicalParameters)
+                return Result<RenderSceneEnvironmentState>::Ok(std::move(state));
             auto handleResult = FindLoadedResourceRef<resource::EnvironmentResource>(
                 state.scene.environment, *services.assetRegistry, *services.resourceRegistry);
             if (handleResult.IsErr()) {
@@ -250,7 +253,6 @@ struct RenderSceneSource::Impl::WorldState {
             }
             state.resolvedEnvironment = state.scene.environment;
             state.resolvedHandle = std::move(handleResult).Unwrap();
-            state.drawSkybox = true;
             return Result<RenderSceneEnvironmentState>::Ok(std::move(state));
         }
         if (state.scene.status != RenderEnvironmentStatus::NoEnvironment) {

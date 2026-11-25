@@ -74,7 +74,8 @@ void RenderEnvironmentSystem::OnUpdate() {
         return;
     }
 
-    if (selectedEnvironment == nullptr || selectedEnvironment->environment.IsNull()) {
+    if (selectedEnvironment->skyMode != scene::SkyMode::Physical &&
+        selectedEnvironment->environment.IsNull()) {
         data.status = RenderEnvironmentStatus::NullEnvironmentRef;
         if (ShouldLogIssue(LoggedIssue::NullEnvironmentRef, activeCount)) {
             duct::log::Write(duct::log::Level::Warn, kLogCategory,
@@ -89,6 +90,7 @@ void RenderEnvironmentSystem::OnUpdate() {
     data.hasEnvironment = true;
     data.status = RenderEnvironmentStatus::Valid;
     data.environment = selectedEnvironment->environment;
+    data.physicalSky = selectedEnvironment->PhysicalSky();
     data.exposure = selectedEnvironment->Exposure();
     data.exposureIssue = scene::ValidateExposureFields(data.exposure);
     data.ambientOcclusion = selectedEnvironment->AmbientOcclusion();

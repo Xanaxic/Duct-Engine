@@ -51,6 +51,8 @@ struct RenderSceneCandidate {
 #pragma warning(pop)
 #endif
 
+enum class RenderEnvironmentSource : std::uint8_t { None, HdriAsset, PhysicalParameters };
+
 struct RenderSceneEnvironmentState {
     RenderEnvironmentData scene{};
     RenderEnvironmentStatus resolvedStatus = RenderEnvironmentStatus::NoEnvironment;
@@ -58,6 +60,13 @@ struct RenderSceneEnvironmentState {
     duct::resource::Handle<duct::resource::EnvironmentResource> resolvedHandle{};
     bool drawSkybox = false;
     bool usedFallback = false;
+
+    [[nodiscard]] auto Source() const noexcept -> RenderEnvironmentSource {
+        if (scene.hasEnvironment && scene.physicalSky.skyMode == scene::SkyMode::Physical)
+            return RenderEnvironmentSource::PhysicalParameters;
+        return resolvedHandle.IsNull() ? RenderEnvironmentSource::None
+                                       : RenderEnvironmentSource::HdriAsset;
+    }
 };
 
 struct RenderSceneData {

@@ -13,6 +13,7 @@
 #include "engine/rendering/pipelines/forward/forward_temporal_pass.h"
 #include "engine/rendering/pipelines/forward/hdri_sky_pass.h"
 #include "engine/rendering/pipelines/forward/indexed_object_mask_pass.h"
+#include "engine/rendering/pipelines/forward/physical_sky_pass.h"
 #include "engine/rendering/postprocess/post_chain.h"
 #include "engine/rendering/render_transient_runtime/gpu_runtime_ledger_sink.h"
 #include "engine/rendering/render_transient_runtime/transient_resource_pool.h"
@@ -175,6 +176,14 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         bool preparingLocalShadows = false;
         bool shadowsEnabled = false;
         PreparedEnvironment environment;
+        PhysicalSkyView physicalSky;
+        struct SkyHistory {
+            math::float3 direction{};
+            bool physical = false;
+            bool disk = false;
+        };
+        std::optional<SkyHistory> submittedSky;
+        SkyHistory skyThisFrame;
         std::vector<ReflectionProbePreviewDraw> reflectionProbePreviews;
         std::uint32_t irradianceProbePreviewCount = 0;
         scene_renderer::RenderViewData camera;
@@ -235,6 +244,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     // Lit variants are loaded lazily after the creation-time Library may have gone away.
     std::unique_ptr<shader::Library> localShaderLibrary_;
     std::unique_ptr<HdriSkyPass> sky_;
+    PhysicalSkyPass physicalSky_;
     std::unique_ptr<ReflectionProbePreviewPass> reflectionProbePreviews_;
     std::unique_ptr<IrradianceProbePreviewPass> irradianceProbePreviews_;
     std::unique_ptr<IndexedObjectMaskPass> objectMaskPass_;

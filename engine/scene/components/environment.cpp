@@ -142,6 +142,89 @@ auto BloomIssueMessage(BloomFieldIssue issue) noexcept -> const char* {
     return "Invalid Bloom settings.";
 }
 
+auto EnvironmentComponent::PhysicalSky() const noexcept -> PhysicalSkySettings {
+    return {.skyMode = skyMode,
+            .skyIntensity = skyIntensity,
+            .skyHaze = skyHaze,
+            .skyOzone = skyOzone,
+            .skyGroundAlbedo = skyGroundAlbedo,
+            .skyShowSunDisk = skyShowSunDisk,
+            .skyAerialPerspective = skyAerialPerspective,
+            .fogEnabled = fogEnabled,
+            .fogDensity = fogDensity,
+            .fogHeight = fogHeight,
+            .fogHeightFalloff = fogHeightFalloff,
+            .fogStartDistance = fogStartDistance,
+            .fogMaxOpacity = fogMaxOpacity,
+            .fogColor = fogColor,
+            .fogSunInscattering = fogSunInscattering};
+}
+
+auto ValidatePhysicalSkyFields(const PhysicalSkySettings& settings) noexcept
+    -> PhysicalSkyFieldIssue {
+    using Issue = PhysicalSkyFieldIssue;
+    if (settings.skyMode == SkyMode::Hdri)
+        return Issue::None;
+    if (settings.skyMode != SkyMode::Physical)
+        return Issue::Mode;
+    const auto bounded = [](float value, float max) {
+        return std::isfinite(value) && value >= 0.0F && value <= max;
+    };
+    const auto color = [&](math::float3 value, float max) {
+        return bounded(value.x, max) && bounded(value.y, max) && bounded(value.z, max);
+    };
+    if (!bounded(settings.skyIntensity, kSkyIntensityMax))
+        return Issue::Intensity;
+    if (!bounded(settings.skyHaze, kSkyHazeMax))
+        return Issue::Haze;
+    if (!bounded(settings.skyOzone, kSkyOzoneMax))
+        return Issue::Ozone;
+    if (!color(settings.skyGroundAlbedo, kSkyGroundAlbedoMax))
+        return Issue::GroundAlbedo;
+    if (!bounded(settings.fogDensity, 1.0F))
+        return Issue::FogDensity;
+    if (!std::isfinite(settings.fogHeight))
+        return Issue::FogHeight;
+    if (!bounded(settings.fogHeightFalloff, 1.0F))
+        return Issue::FogHeightFalloff;
+    if (!std::isfinite(settings.fogStartDistance) || settings.fogStartDistance < 0.0F)
+        return Issue::FogStartDistance;
+    if (!bounded(settings.fogMaxOpacity, 1.0F))
+        return Issue::FogMaxOpacity;
+    if (!color(settings.fogColor, 1.0F))
+        return Issue::FogColor;
+    if (!bounded(settings.fogSunInscattering, 4.0F))
+        return Issue::FogSunInscattering;
+    return Issue::None;
+}
+
+auto PhysicalSkyIssueMessage(PhysicalSkyFieldIssue issue) noexcept -> const char* {
+    using Issue = PhysicalSkyFieldIssue;
+    switch (issue) {
+    case Issue::None:
+        return "";
+    case Issue::Mode:
+        return "Choose HDRI or Physical sky.";
+    case Issue::Intensity:
+        return "Set Sky Intensity between 0 and 8.";
+    case Issue::Haze:
+        return "Set Haze between 0 and 4.";
+    case Issue::Ozone:
+        return "Set Ozone between 0 and 2.";
+    case Issue::GroundAlbedo:
+        return "Set each Ground Albedo channel between 0 and 0.90.";
+    case Issue::FogDensity:
+    case Issue::FogHeight:
+    case Issue::FogHeightFalloff:
+    case Issue::FogStartDistance:
+    case Issue::FogMaxOpacity:
+    case Issue::FogColor:
+    case Issue::FogSunInscattering:
+        return "This scene contains invalid reserved fog settings.";
+    }
+    return "Invalid physical sky settings.";
+}
+
 } // namespace duct::scene
 
 DUCT_ASSET_REF_REFLECT(duct::resource::EnvironmentResource)
@@ -150,6 +233,10 @@ DUCT_REFLECT_BEGIN_STABLE(duct::scene::EnvironmentComponent, "duct::scene::Envir
 DUCT_REGISTER_ENUM_BEGIN(duct::scene::ExposureMode, "duct::scene::ExposureMode")
 DUCT_ENUM_VALUE(duct::scene::ExposureMode, Manual)
 DUCT_ENUM_VALUE(duct::scene::ExposureMode, Auto)
+DUCT_REGISTER_ENUM_END(registry);
+DUCT_REGISTER_ENUM_BEGIN(duct::scene::SkyMode, "duct::scene::SkyMode")
+DUCT_ENUM_VALUE(duct::scene::SkyMode, Hdri)
+DUCT_ENUM_VALUE(duct::scene::SkyMode, Physical)
 DUCT_REGISTER_ENUM_END(registry);
 DUCT_PROPERTY(environment, "Environment")
 DUCT_PROPERTY(isActive, "Active")
@@ -173,5 +260,21 @@ DUCT_PROPERTY(bloomIntensity, "Intensity")
 DUCT_PROPERTY(bloomThreshold, "Threshold")
 DUCT_PROPERTY(bloomSoftKnee, "Soft Knee")
 DUCT_PROPERTY(bloomFilterRadius, "Filter Radius")
-desc.schemaVersion = 6; // Schema 5's trailing AA mode moved to project configuration.
+// Schema 5's trailing AA mode moved to project configuration in schema 6.
+DUCT_VERSION(7)
+DUCT_ENUM_PROPERTY(skyMode, "Sky Mode", "duct::scene::SkyMode")
+DUCT_PROPERTY(skyIntensity, "Intensity")
+DUCT_PROPERTY(skyHaze, "Haze")
+DUCT_PROPERTY(skyOzone, "Ozone")
+DUCT_PROPERTY(skyGroundAlbedo, "Ground Albedo")
+DUCT_PROPERTY(skyShowSunDisk, "Sun Disk")
+DUCT_PROPERTY(skyAerialPerspective, "Aerial Perspective")
+DUCT_PROPERTY(fogEnabled, "Fog Enabled")
+DUCT_PROPERTY(fogDensity, "Fog Density")
+DUCT_PROPERTY(fogHeight, "Fog Height")
+DUCT_PROPERTY(fogHeightFalloff, "Fog Height Falloff")
+DUCT_PROPERTY(fogStartDistance, "Fog Start Distance")
+DUCT_PROPERTY(fogMaxOpacity, "Fog Max Opacity")
+DUCT_PROPERTY(fogColor, "Fog Color")
+DUCT_PROPERTY(fogSunInscattering, "Fog Sun Inscattering")
 DUCT_REFLECT_END()

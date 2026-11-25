@@ -5426,6 +5426,261 @@ TEST_F(ForwardTaa, EditorOverlaysAndProbeViewsStayOnTheUnjitteredGrid) {
     }
 }
 
+class ForwardPhysicalSky : public ForwardTaa {
+  protected:
+    auto SetupSky() -> duct::Result<void> {
+        using namespace duct;
+        DUCT_TRY(Prepare(255, false, {}, 0, true));
+        DUCT_TRY(SetupReadback());
+        HideSeedMesh();
+        ecs::EntityHandle seedLight;
+        scene_->world.ForEachEntityWith<const scene::DirectionalLight>(
+            [&](auto entity, const auto&) { seedLight = entity; });
+        DUCT_TRY(scene_->world.RemoveComponent<scene::DirectionalLight>(seedLight));
+        auto& sky = Environment();
+        sky.skyMode = scene::SkyMode::Physical;
+        sky.environment = {};
+        sky.aoEnabled = false;
+        sky.bloomEnabled = false;
+        return Result<void>::Ok();
+    }
+
+    auto Direction(float degrees) const -> float3 {
+        const auto rad = degrees * duct::math::kPi / 180.0F;
+        return {0, std::sin(rad), -std::cos(rad)};
+    }
+
+    auto Aim(float degrees, duct::render::Extent2D extent, float height = 2.F)
+        -> duct::scene::CameraView {
+        const float3 pos{0.F, height, 3.F};
+        return Camera(true, extent, pos, pos + Direction(degrees),
+                      degrees == 90.F ? float3{0, 0, 1} : float3{0, 1, 0});
+    }
+};
+
+TEST_F(ForwardPhysicalSky, FiniteSkyAtDayTwilightAndAboveTheAtmosphere) {
+    using namespace duct;
+    const auto prepared = SetupSky();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    constexpr render::Extent2D extent{65, 65};
+    auto& sky = Environment();
+    sky.skyShowSunDisk = false;
+    const auto capture = [&](float aim, float height = 2.F) {
+        return Read({LitView(Aim(aim, extent, height), extent)}, false, "SceneColor");
+    };
+    const auto finite = [&](const auto& img) {
+        for (const auto& pixel : img.pixels)
+            for (float value : pixel.Color())
+                if (!std::isfinite(value) || value < 0.0F) {
+                    ADD_FAILURE() << "Invalid scene-linear sky channel " << value;
+                    return;
+                }
+    };
+    const auto fallback = capture(90.F, -10.F);
+    ASSERT_TRUE(fallback.IsOk()) << FormatError(fallback.GetError());
+    finite(fallback.Unwrap());
+    auto fallbackZenith = fallback.Unwrap().pixels[32 * 65 + 32].Color();
+    EXPECT_GT(fallbackZenith[2], fallbackZenith[0]);
+    EXPECT_GT(fallbackZenith[2], .01F);
+    const auto above = capture(90.F, 110000.F);
+    ASSERT_TRUE(above.IsOk()) << FormatError(above.GetError());
+    finite(above.Unwrap());
+    EXPECT_EQ(above.Unwrap().pixels[32 * 65 + 32].Color(), (std::array<float, 3>{}));
+    const auto entity = scene_->scene.CreateEntity().Unwrap();
+    auto& light = scene_->world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
+    light.castsShadow = false;
+    auto artifacts = tests::rendering::GpuFailureEvidence::Create("physical-sky-elevations");
+    ASSERT_TRUE(artifacts.IsOk());
+    ASSERT_TRUE(artifacts.Unwrap().MarkCaptureStarted().IsOk());
+    for (const auto degrees : {60.F, 10.F, 0.F, -3.F, -12.F}) {
+        SCOPED_TRACE(degrees);
+        ASSERT_TRUE(
+            scene_->scene
+                .SetTransform(
+                    entity,
+                    {.rotation = math::TryFromToRotation({0, 0, -1}, Direction(degrees)).Unwrap()})
+                .IsOk());
+        const auto frame = capture(20);
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        finite(frame.Unwrap());
+        const auto& preview = frame.Unwrap().viewport;
+        ASSERT_TRUE(artifacts.Unwrap()
+                        .WriteRgba8Ppm("sky-" + std::to_string(static_cast<int>(degrees)) + ".ppm",
+                                       preview.width, preview.height, preview.pixels)
+                        .IsOk());
+        const auto rgb = frame.Unwrap().pixels[32 * 65 + 32].Color();
+        std::printf("[Physical Sky] elevation=%g scene-linear RGB=%g %g %g\n", degrees, rgb[0],
+                    rgb[1], rgb[2]);
+        if (degrees == -12.F)
+            EXPECT_LT((std::ranges::max)(rgb), .01F);
+    }
+    sky.skyHaze = 0.F;
+    sky.skyOzone = 0.F;
+    const auto clean = capture(20);
+    ASSERT_TRUE(clean.IsOk()) << FormatError(clean.GetError());
+    finite(clean.Unwrap());
+    ASSERT_TRUE(artifacts.Unwrap().MarkEvidenceReady().IsOk());
+    ASSERT_TRUE(artifacts.Unwrap().MarkCompleted().IsOk());
+}
+
+TEST_F(ForwardPhysicalSky, DiskToggleAndTwoViewSteadyStateDoNotRegenerateIbl) {
+    using namespace duct;
+    const auto prepared = SetupSky();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    constexpr render::Extent2D extent{129, 129};
+    constexpr std::size_t center = 64 * 129 + 64;
+    const auto eye = float3{0, 2, 3};
+    const auto direction = float3{.5F, .866025404F, 0.F};
+    auto main = LitView(Camera(true, extent, eye, eye + direction), extent);
+    auto second = LitView(Aim(20, extent, 1200), extent);
+    second.outputId.value = "sky.second";
+    const auto draw = [&](bool dirty, std::vector<render_runtime::ViewRequest> views) {
+        return Read(std::move(views), false, "SceneColor", 0, 0, false, [&](const auto& graph) {
+            const auto passes = std::ranges::count_if(graph.GetDeclarations(), [](const auto& p) {
+                return p.name.starts_with("physical_sky/");
+            });
+            EXPECT_EQ(passes, dirty ? 9 : 0);
+        });
+    };
+    const auto visible = draw(true, {main, second});
+    ASSERT_TRUE(visible.IsOk()) << FormatError(visible.GetError());
+    const auto disk = visible.Unwrap().pixels[center].Color()[0];
+    EXPECT_TRUE(std::isfinite(disk));
+    EXPECT_GT(disk, 1000.F);
+    EXPECT_LE(disk, 65024.F);
+    const auto live = TaaResources("physical_sky_");
+    Environment().skyShowSunDisk = false;
+    const auto hidden = draw(false, {main, second});
+    ASSERT_TRUE(hidden.IsOk()) << FormatError(hidden.GetError());
+    EXPECT_LT(hidden.Unwrap().pixels[center].Color()[0], 10.F);
+    EXPECT_EQ(live, TaaResources("physical_sky_"));
+    const auto one = draw(false, {main});
+    ASSERT_TRUE(one.IsOk()) << FormatError(one.GetError());
+    EXPECT_LT(TaaResources("physical_sky_").size(), live.size());
+
+    constexpr render::Extent2D resizedExtent{131, 97};
+    main.extent = resizedExtent;
+    main.camera =
+        render_runtime::ViewExternalCamera{Camera(true, resizedExtent, eye, eye + direction)};
+    const auto resized = draw(false, {main});
+    ASSERT_TRUE(resized.IsOk()) << FormatError(resized.GetError());
+    const auto index = (resizedExtent.height / 2) * resizedExtent.width + resizedExtent.width / 2;
+    const auto rotatedSky = resized.Unwrap().pixels[index].Color();
+    EXPECT_GT(rotatedSky[2], .01F);
+    auto& settings = Environment();
+    settings.skyMode = scene::SkyMode::Hdri;
+    settings.environment.assetId = scene_renderer::kDefaultEnvironmentAssetId;
+    const auto hdri = draw(false, {main});
+    ASSERT_TRUE(hdri.IsOk()) << FormatError(hdri.GetError());
+    EXPECT_EQ(hdri.Unwrap().pixels[index].Color(), (std::array<float, 3>{}));
+    settings.skyMode = scene::SkyMode::Physical;
+    settings.environment = {};
+    const auto back = draw(false, {main});
+    ASSERT_TRUE(back.IsOk()) << FormatError(back.GetError());
+    EXPECT_EQ(back.Unwrap().pixels[index].Color(), rotatedSky);
+}
+
+TEST_F(ForwardPhysicalSky, SkyIntensityScalesIblButNotDirectSun) {
+    using namespace duct;
+    const auto prepared = SetupSky();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    scene_->world.ForEachEntityWith<scene::MeshRenderer>(
+        [](auto, auto& seed) { seed.visible = true; });
+    const auto entity = scene_->scene.CreateEntity().Unwrap();
+    auto& light = scene_->world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
+    light.castsShadow = false;
+    const auto aimSun = [&](float elevation) {
+        const auto rad = elevation * math::kPi / 180.F;
+        return scene_->scene.SetTransform(
+            entity,
+            {.rotation =
+                 math::TryFromToRotation({0, 0, -1}, {0, std::sin(rad), std::cos(rad)}).Unwrap()});
+    };
+    ASSERT_TRUE(aimSun(60).IsOk());
+    constexpr render::Extent2D extent{65, 65};
+    auto view = LitView(Camera(true, extent), extent);
+    const auto measure = [&](render::IndirectLightingView indirect) -> float {
+        view.indirectLightingView = indirect;
+        const auto frame = Read({view}, false, "SceneColor");
+        EXPECT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+        return frame.IsOk() ? frame.Unwrap().pixels[32 * 65 + 32].Color()[0] : 0;
+    };
+    const auto direct = measure(render::IndirectLightingView::IndirectOff);
+    const auto indirect = measure(render::IndirectLightingView::IndirectOnly);
+    ASSERT_GT(direct, .01F);
+    ASSERT_GT(indirect, .001F);
+    Environment().skyIntensity = 2;
+    EXPECT_NEAR(measure(render::IndirectLightingView::IndirectOff), direct, .001F);
+    EXPECT_NEAR(measure(render::IndirectLightingView::IndirectOnly), 2 * indirect, .002F);
+    light.intensity *= 2;
+    EXPECT_NEAR(measure(render::IndirectLightingView::IndirectOff), 2 * direct, .002F);
+    EXPECT_NEAR(measure(render::IndirectLightingView::IndirectOnly), 4 * indirect, .004F);
+    ASSERT_TRUE(aimSun(-3).IsOk());
+    EXPECT_LE(measure(render::IndirectLightingView::IndirectOff), .001F);
+}
+
+class ForwardPhysicalSkyTiming : public ForwardPhysicalSky {
+  protected:
+    auto GpuBasedValidation() const noexcept -> bool override { return false; }
+};
+
+TEST_F(ForwardPhysicalSkyTiming, TimestampClassesAt1080p) {
+    using namespace duct;
+    const auto enabled = tests::rendering::detail::ReadEnvironmentVariable("DUCT_SKY_GPU_TIMING");
+    ASSERT_TRUE(enabled.IsOk());
+    if (!enabled.Unwrap())
+        GTEST_SKIP() << "Set DUCT_SKY_GPU_TIMING to measure GPU timestamp distributions";
+    const auto prepared = SetupSky();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    auto& context = setup_->context;
+    const auto timer = app::GpuFrameTimer::Create(*context.device, 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    const auto entity = scene_->scene.CreateEntity().Unwrap();
+    auto& sunlight = scene_->world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
+    sunlight.castsShadow = false;
+    constexpr render::Extent2D extent{1920, 1080};
+    constexpr std::array names{"static", "turn camera", "drag sun incl. IBL", "change haze"};
+    for (std::size_t series = 0; series < names.size(); ++series) {
+        std::vector<double> samples;
+        for (int i = 0; i < 24; ++i) {
+            const auto step = static_cast<float>(i);
+            if (series == 2)
+                ASSERT_TRUE(
+                    scene_->scene
+                        .SetTransform(entity, {.rotation = math::TryFromToRotation(
+                                                               {0, 0, -1}, Direction(20.F + step))
+                                                               .Unwrap()})
+                        .IsOk());
+            if (series == 3)
+                Environment().skyHaze = .5F + step * .02F;
+            const auto camera = Aim(series == 1 ? 20.F + .25F * step : 20.F, extent);
+            auto view = LitView(camera, extent);
+            view.enableDepthNormalPrepass = false;
+            const auto result = RenderAndReadViewport(
+                *context.platform, *context.device, context.primaryPresentationTarget,
+                *scene_->runtime, *scene_->lifecycle, camera, {}, {view}, nullptr, {}, nullptr, {},
+                {}, 0.F, timer.Unwrap().get());
+            ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+            if (i < 4)
+                continue;
+            const auto& latest = timer.Unwrap()->Latest();
+            ASSERT_EQ(latest.status, app::GpuTimingStatus::Ready);
+            double total = 0.0;
+            for (const auto& pass : latest.passes)
+                if (pass.name.starts_with("physical_sky/") ||
+                    pass.name == "scene_color/taa.fixture")
+                    total += pass.gpuNs / 1.0e6;
+            ASSERT_GT(total, 0.0);
+            samples.push_back(total);
+        }
+        std::ranges::sort(samples);
+        std::printf("[Physical Sky 1080p] %s %s: P50=%.3f ms P95=%.3f ms\n",
+                    context.adapter->name.c_str(), names[series], .5 * (samples[9] + samples[10]),
+                    samples[18]);
+    }
+}
+
 class ForwardTaaPerformance : public ForwardTaa {
   protected:
     auto GpuBasedValidation() const noexcept -> bool override { return false; }
@@ -9813,6 +10068,46 @@ class ForwardIrradianceCapture : public ForwardReflectionCapture {
     std::uint64_t sequence = 0;
 };
 
+TEST_F(ForwardIrradianceCapture, PhysicalSkyCapturesKeepTheDiskOutAndPreserveGiAlpha) {
+    using namespace duct;
+    ASSERT_NO_FATAL_FAILURE(SetGlobalIrradiance());
+    scene.world.TryGetComponent<scene::MeshRenderer>(room)->visible = false;
+    scene.world.ForEachEntityWith<scene::EnvironmentComponent>([](auto, auto& sky) {
+        sky.skyMode = scene::SkyMode::Physical;
+        sky.environment = {};
+    });
+    ecs::EntityHandle sunlight;
+    scene.world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& sun) {
+        sunlight = entity;
+        sun.intensity = 1.0F;
+        sun.castsShadow = false;
+        sun.angularDiameter = scene::kDirectionalLightAngularDiameterMax;
+    });
+    ASSERT_TRUE(
+        scene.scene
+            .SetTransform(sunlight,
+                          {.rotation = math::TryFromToRotation({0, 0, -1}, {0, 1, 0}).Unwrap()})
+            .IsOk());
+    const auto gi = CaptureGi();
+    ASSERT_TRUE(gi.IsOk()) << FormatError(gi.GetError());
+    const auto reflection = CaptureGi({}, 0, 4, false);
+    ASSERT_TRUE(reflection.IsOk()) << FormatError(reflection.GetError());
+    for (std::size_t f = 0; f < 6; ++f) {
+        for (std::size_t i = 0; i < gi.Unwrap().faces[f].size(); ++i) {
+            const auto& g = gi.Unwrap().faces[f][i];
+            const auto& r = reflection.Unwrap().faces[f][i];
+            ASSERT_EQ(g.w, 65504.0F);
+            ASSERT_EQ(r.w, 1.0F);
+            ASSERT_EQ(g.x, r.x);
+            ASSERT_EQ(g.y, r.y);
+            ASSERT_EQ(g.z, r.z);
+            ASSERT_LT(g.z, 1.0F)
+                << "A disk texel would exceed the sky radiance by orders of magnitude";
+        }
+    }
+    EXPECT_GT(gi.Unwrap().faces[2][16 * 32 + 16].z, .01F);
+}
+
 TEST_F(ForwardIrradianceCapture, SceneExposureDoesNotAffectProbeRgbOrAlpha) {
     using namespace duct;
     SetGlobalIrradiance();
@@ -13454,6 +13749,49 @@ TEST_F(ForwardRayLightmaps, ReflectionAndSurfaceBakeShareSerialGpuWork) {
     EXPECT_EQ(bake->ProbeState(*scene.scene.GetSceneId(probe)).validity,
               editor::LightingProbeValidity::NotSaved);
     EXPECT_NEAR(SampleLightmap(1).x, .25F * math::kPi, .001F);
+}
+
+TEST_F(ForwardRayLightmaps, PhysicalSkyPublishesAndRebindsAllThreeLightingStages) {
+    using namespace duct;
+    // Register the fixture BRDF LUT, then remove the HDRI input from the scene contract.
+    ASSERT_TRUE(Sky(.25F).IsOk());
+    scene.world.ForEachEntityWith<scene::EnvironmentComponent>([](auto, auto& value) {
+        value.skyMode = scene::SkyMode::Physical;
+        value.environment = {};
+    });
+    ASSERT_TRUE(AddMesh(1, Quad(.2F), white).IsOk());
+    const auto volume = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.world.AddComponent<scene::IrradianceVolume>(volume).IsOk());
+    const auto probe = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(probe, {.position = {0, 0, .6F}}).IsOk());
+    ASSERT_TRUE(scene.world.AddComponent<scene::ReflectionProbe>(probe).IsOk());
+    ASSERT_NO_FATAL_FAILURE(UseProjectSource());
+    ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+    bake->Bake();
+    std::uint64_t catalogRevision = 0;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    while (bake->HasWork() && std::chrono::steady_clock::now() < end) {
+        ASSERT_TRUE(projectAssets.Poll().IsOk());
+        if (const auto snapshot = projectAssets.Snapshot();
+            snapshot && snapshot->revision != catalogRevision) {
+            catalogRevision = snapshot->revision;
+            if (!snapshot->reboundAssets.empty()) {
+                documentResources.AcquireSceneResources(scene.scene);
+                bake->NotifyAssetsChanged(snapshot->reboundAssets);
+            }
+        }
+        const auto advanced = bake->Observe(editorRequest, false, projectAssets);
+        ASSERT_TRUE(advanced.IsOk()) << FormatError(advanced.GetError());
+        const auto draw = Draw();
+        ASSERT_TRUE(draw.IsOk()) << FormatError(draw.GetError());
+    }
+    ASSERT_FALSE(bake->HasWork()) << bake->Status().diagnostic;
+    ASSERT_NE(scene.scene.GetLightmaps(), nullptr) << bake->Status().diagnostic;
+    EXPECT_FALSE(scene.scene.GetLightmaps()->artifactId.IsNull());
+    EXPECT_FALSE(scene.world.TryGetComponent<scene::IrradianceVolume>(volume)->irradiance.IsNull());
+    EXPECT_FALSE(scene.world.TryGetComponent<scene::ReflectionProbe>(probe)->reflection.IsNull());
+    EXPECT_GT(SampleLightmap(1).z, .001F);
+    ASSERT_TRUE(Draw().IsOk());
 }
 
 TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOnRequest) {

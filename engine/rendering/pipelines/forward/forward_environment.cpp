@@ -186,7 +186,13 @@ auto Environment::ValidateAdmission(const scene_renderer::RenderSceneEnvironment
                                  duct::ErrorSubsystem::Rendering);
     }
 
-    if (!environment.resolvedHandle.IsNull()) {
+    if (environment.scene.hasEnvironment) {
+        const auto issue = scene::ValidatePhysicalSkyFields(environment.scene.physicalSky);
+        if (issue != scene::PhysicalSkyFieldIssue::None)
+            return Result<void>::Err(ErrorCode::InvalidData, scene::PhysicalSkyIssueMessage(issue),
+                                     ErrorSubsystem::Rendering);
+    }
+    if (environment.Source() != scene_renderer::RenderEnvironmentSource::None) {
         return Result<void>::Ok();
     }
 
@@ -211,11 +217,80 @@ auto Environment::Prepare(const scene_renderer::RenderSceneEnvironmentState& env
                           resource::AssetRegistry& assets, resource::Registry& resources,
                           render_residency::Manager& residency,
                           render_residency::UploadTransaction* upload,
-                          const scene_renderer::ViewReflectionProbes& probes)
+                          const scene_renderer::ViewReflectionProbes& probes,
+                          render_residency::EnvironmentRecord* physical)
     -> Result<PreparedEnvironment> {
     resourceRegistry_ = &resources;
     const render_residency::EnvironmentRecord* global = nullptr;
-    if (!environment.resolvedHandle.IsNull()) {
+    if (physical) {
+        DUCT_TRY_ASSIGN(auto handle, EnsureBrdfLutLoaded(assets, resources, brdfLutHandle_));
+        DUCT_TRY_ASSIGN(auto lut, resources.Get(handle));
+        DUCT_TRY_ASSIGN(auto gpu, residency.GetOrUploadTexture(
+                                      handle, lut.get(),
+                                      {.colorSpace = resource::MaterialColorSpace::Linear,
+                                       .packEnvironmentLut = true},
+                                      upload));
+        if (physical->bindGroup.IsValid() && physical->brdfLut.texture != gpu.get().texture) {
+            DUCT_TRY(gpuRuntime_->RetireBindGroup(
+                physical->bindGroup, {.progress = device_->GetLastSubmittedGpuProgress()}));
+            physical->bindGroup.Reset();
+        }
+        if (!physical->bindGroup.IsValid()) {
+            physical->brdfLut.texture = gpu.get().texture;
+            physical->brdfLut.sampler = physical->envCubemap.sampler;
+            const auto bytes = AlignUniformBindingRange(*device_, sizeof(math::float4));
+            if (!physical->paramsUBO.IsValid()) {
+                DUCT_TRY_ASSIGN(auto buffer, gpuRuntime_->CreateBuffer(
+                                                 {.size = bytes,
+                                                  .usage = rhi::BufferUsage::Uniform,
+                                                  .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                                  .debugName = "physical_sky_environment_params"}));
+                const math::float4 params{physical->maxPrefilterLod, 0.0F, 0.0F, 0.0F};
+                auto write = device_->WriteBuffer(buffer, 0, std::as_bytes(std::span{&params, 1}));
+                if (write.IsErr()) {
+                    auto error = std::move(write).TakeError();
+                    if (!device_->IsDeviceLost()) {
+                        auto cleanup = gpu_runtime::RetireAfterCompletedWork(
+                            *gpuRuntime_, buffer, "physical_sky_environment_params");
+                        if (cleanup.IsErr())
+                            error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+                    }
+                    return Result<PreparedEnvironment>::Err(std::move(error));
+                }
+                physical->paramsUBO = buffer;
+            }
+            DUCT_TRY_ASSIGN(auto group, gpuRuntime_->AllocateBindGroup(
+                                            {.layout = environmentBindGroupLayout_,
+                                             .kind = gpu_runtime::DescriptorKind::SampledTexture,
+                                             .debugName = "physical_sky_environment"}));
+            std::array<rhi::BindGroupWrite, 5> writes{};
+            writes[0] = {.bindGroup = group,
+                         .binding = 0,
+                         .type = rhi::BindingType::UniformBuffer,
+                         .buffer = {.buffer = physical->paramsUBO, .range = bytes}};
+            const render_residency::EnvironmentTexture* images[]{
+                &physical->envCubemap, &physical->irradianceCubemap, &physical->prefilterCubemap,
+                &physical->brdfLut};
+            for (unsigned i = 0; i < 4; ++i)
+                writes[i + 1] = {.bindGroup = group,
+                                 .binding = i + 1,
+                                 .type = rhi::BindingType::CombinedImageSampler,
+                                 .image = {images[i]->texture, images[i]->sampler}};
+            auto update = gpuRuntime_->UpdateBindGroup(writes);
+            if (update.IsErr()) {
+                auto error = std::move(update).TakeError();
+                if (!device_->IsDeviceLost()) {
+                    auto cleanup = gpu_runtime::RetireAfterCompletedWork(
+                        *gpuRuntime_, group, "physical_sky_environment");
+                    if (cleanup.IsErr())
+                        error = std::move(error).WithRelated(std::move(cleanup).TakeError());
+                }
+                return Result<PreparedEnvironment>::Err(std::move(error));
+            }
+            physical->bindGroup = group;
+        }
+        global = physical;
+    } else if (!environment.resolvedHandle.IsNull()) {
         DUCT_TRY_ASSIGN(global, ResolveEnvironmentBindGroup(
                                     assets, resources, residency, brdfLutHandle_,
                                     environment.resolvedHandle,

@@ -434,6 +434,18 @@ PipelineInstance::~PipelineInstance() {
 }
 
 void PipelineInstance::DestroyOwners() noexcept {
+    if (physicalSky_.IsPrepared() && !device_.rhiDevice->IsDeviceLost()) {
+        auto result = device_.rhiDevice
+                          ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
+                                                          "physical_sky_shutdown")
+                          .AndThen([&](auto token) -> Result<void> {
+                              for (auto& [id, view] : views_)
+                                  DUCT_TRY(physicalSky_.RetireView(view->physicalSky, token));
+                              return physicalSky_.Destroy(token);
+                          });
+        if (result.IsErr())
+            Fatal("ForwardRenderPipeline", result.GetError());
+    }
     residency_.reset();
     objectMaskPass_.reset();
     reflectionProbePreviews_.reset();
@@ -760,6 +772,14 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
     // Capture batches replace their view IDs. Retire the completed batch before allocating
     // its replacement, not after both batches have consumed the descriptor budget.
     DUCT_TRY(RetireUnusedViews(false));
+    if (physicalSky_.IsPrepared()) {
+        for (auto& [id, view] : views_) {
+            if (view->physicalSky.lut.IsValid() && !sceneSource_->HasWorld(view->physicalSky.world))
+                DUCT_TRY(physicalSky_.RetireView(
+                    view->physicalSky, view->lastSubmission.value_or(rhi::GpuRetirementToken{})));
+        }
+        DUCT_TRY(physicalSky_.RetireWorlds(*sceneSource_));
+    }
     std::vector<PreparedViewLighting> preparedViews(frameSettings_->views.size());
     DUCT_TRY(UploadLightingPreviews(serial, preparedViews));
     DUCT_TRY(PlanFrameLocalShadows(preparedViews));
@@ -966,7 +986,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             frameDiagnostics_.reflectionProbes.push_back(
                 {settings.outputId, probes.candidateCount, probes.count,
                  static_cast<std::uint32_t>(render::kReflectionProbeSlots),
-                 frame.scene.environment.resolvedHandle.IsNull()
+                 frame.scene.environment.Source() == scene_renderer::RenderEnvironmentSource::None
                      ? render::IndirectLightingSource::LocalReflection
                      : render::IndirectLightingSource::GlobalAndLocalReflection});
         }
@@ -1084,17 +1104,38 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             ++frameDiagnostics_.hardGpuErrorCount;
             return admission;
         }
+        auto lighting = frame.scene.lighting;
+        view.skyThisFrame = {};
         if (std::holds_alternative<ViewLitShading>(settings.shading)) {
-            auto environment =
-                environment_->Prepare(frame.scene.environment, *device_.assetRegistry,
-                                      *device_.resourceRegistry, *residency_, &upload, probes);
+            render_residency::EnvironmentRecord* physical = nullptr;
+            if (frame.scene.environment.Source() ==
+                scene_renderer::RenderEnvironmentSource::PhysicalParameters) {
+                const auto& sky = frame.scene.environment.scene.physicalSky;
+                const auto sun = scene_renderer::ResolvePhysicalSun(sky, lighting);
+                scene_renderer::ApplyAtmosphericSun(lighting, sun);
+                DUCT_TRY(physicalSky_.Ensure(
+                    *device_.gpuRuntime, *localShaderLibrary_, materialBindings_->FrameLayout(),
+                    targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat));
+                DUCT_TRY_ASSIGN(physical,
+                                physicalSky_.Prepare(frame.view.worldId, view.physicalSky,
+                                                     view.camera.cameraPosition.y, sky, sun,
+                                                     !settings.captureReflectionRadiance &&
+                                                         !settings.captureIrradiance &&
+                                                         settings.indirectLightingView !=
+                                                             render::IndirectLightingView::AOOnly));
+                view.skyThisFrame = {sun.direction, true,
+                                     sky.skyShowSunDisk && sun.diameter > 0.0F};
+            }
+            auto environment = environment_->Prepare(
+                frame.scene.environment, *device_.assetRegistry, *device_.resourceRegistry,
+                *residency_, &upload, probes, physical);
             if (environment.IsErr()) {
                 ++frameDiagnostics_.hardGpuErrorCount;
                 return Result<void>::Err(std::move(environment).TakeError());
             }
             view.environment = std::move(environment).Unwrap();
         }
-        DUCT_TRY_ASSIGN(auto uniforms, BuildFrameUniforms(view.camera, frame.scene.lighting,
+        DUCT_TRY_ASSIGN(auto uniforms, BuildFrameUniforms(view.camera, lighting,
                                                           view.environment.useImageBasedLighting,
                                                           settings.indirectLightingView));
         uniforms.environmentFlags[2] = settings.captureIrradiance ? 1U : 0U;
@@ -1269,7 +1310,22 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     const auto renderWidth = publishedSceneColor->texture.extent.width;
     const auto renderHeight = publishedSceneColor->texture.extent.height;
     const auto extent = publishedSceneColor->texture.extent;
-    const auto& historyContext = frame.view.exposureContext;
+    auto historyContext = frame.view.exposureContext;
+    if (const auto& previous = view.submittedSky) {
+        const auto& current = view.skyThisFrame;
+        // Adjacent small sun rotations retain temporal history; cuts do not drag the disk.
+        constexpr float kSunCutCosine = 0.996194698F; // 5 degrees
+        historyContext.cameraCut |=
+            previous->physical != current.physical ||
+            (current.physical &&
+             (previous->disk != current.disk ||
+              math::Dot(previous->direction, current.direction) < kSunCutCosine));
+    }
+    PhysicalSkyReads skyReads;
+    if (view.skyThisFrame.physical) {
+        DUCT_TRY_ASSIGN(
+            skyReads, physicalSky_.Append(builder, view.physicalSky, view.settings.outputId.value));
+    }
     const bool taa = view.taa;
     auto renderProjection = view.camera.projectionMatrix;
     math::float2 jitterUv{};
@@ -1568,8 +1624,11 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
             }
 
             if (preparedEnvironment.drawSkybox) {
-                auto skyDraw = sky_->Record(ctx.commandList, view.auxiliaryFrameBindGroup,
-                                            preparedEnvironment.bindGroup);
+                auto skyDraw = view.skyThisFrame.physical
+                                   ? physicalSky_.Record(ctx.commandList, view.physicalSky,
+                                                         view.auxiliaryFrameBindGroup)
+                                   : sky_->Record(ctx.commandList, view.auxiliaryFrameBindGroup,
+                                                  preparedEnvironment.bindGroup);
                 if (skyDraw.IsErr()) {
                     return EndRendering(ctx.commandList, skyDraw);
                 }
@@ -1590,6 +1649,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
     DUCT_TRY(readLightTable());
     DUCT_TRY(readShadows());
+    DUCT_TRY(skyReads.Declare(builder, view.environment.drawSkybox));
     auto sceneColorAttachment =
         builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Clear, rhi::StoreOp::Store);
     if (sceneColorAttachment.IsErr()) {
@@ -1761,6 +1821,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         }
         DUCT_TRY(readIrradiance(frame_graph::FrameAccessStage::FragmentShader));
         DUCT_TRY(readLightTable());
+        DUCT_TRY(skyReads.Declare(builder, false));
         DUCT_TRY(readShadows());
         auto transparentColorAttachment =
             builder.SetColorAttachment(sceneColorResource, rhi::LoadOp::Load, rhi::StoreOp::Store);
@@ -2113,8 +2174,12 @@ auto PipelineInstance::EndFrame(const render::FrameEndContext& context) -> Resul
             ? rhi::GpuRetirementToken{.progress = device_.rhiDevice->GetLastSubmittedGpuProgress()}
             : rhi::GpuRetirementToken{};
     postChain_.EndFrame(context.submitted, temporalToken);
+    physicalSky_.EndFrame(context.submitted);
     for (auto& [id, view] : views_) {
         view->targets.EndFrame(context.submitted);
+        physicalSky_.EndView(view->physicalSky, context.submitted);
+        if (context.submitted)
+            view->submittedSky = view->skyThisFrame;
         DUCT_TRY(TemporalPass::Finish(*device_.gpuRuntime, view->temporal,
                                       context.submitted ? context.serial : render::FrameSerial{},
                                       temporalToken));
@@ -2323,6 +2388,7 @@ auto PipelineInstance::RetireUnusedViews(bool submitted) -> Result<void> {
             DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view.gtaoSlots, *token));
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(environment_->RetireView(view.settings.outputId, *token));
+            DUCT_TRY(physicalSky_.RetireView(view.physicalSky, *token));
             DUCT_TRY(reflectionProbePreviews_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(postChain_.RetireView(view.settings.outputId, *token));
             it = views_.erase(it);

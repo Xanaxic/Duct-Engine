@@ -355,6 +355,14 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 continue;
             }
             if (environment) {
+                const auto name = property.name;
+                const bool physical = environment->skyMode == scene::SkyMode::Physical;
+                if (name == "skyAerialPerspective" || name.starts_with("fog") ||
+                    (name == "environment" && physical) ||
+                    (name.starts_with("sky") && name != "skyMode" && !physical)) {
+                    ++nextKey;
+                    continue;
+                }
                 const bool manualOnly = property.name == "manualEV";
                 const bool autoOnly = property.name == "minEV" || property.name == "maxEV" ||
                                       property.name == "lowPercent" ||
@@ -388,6 +396,24 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             };
             if (environment && property.name == "isActive") {
                 stored.label = "Active";
+            } else if (environment && property.name.starts_with("sky")) {
+                if (property.name == "skyMode") {
+                    stored.label = "Sky Mode";
+                } else if (property.name == "skyGroundAlbedo") {
+                    stored.label = "Ground Albedo";
+                    stored.minimum = 0.0F;
+                    stored.maximum = scene::kSkyGroundAlbedoMax;
+                } else if (property.name == "skyShowSunDisk") {
+                    stored.label = "Sun Disk";
+                } else {
+                    stored.label = HumanizeIdentifier(property.name.substr(3));
+                    stored.minimum = 0.0F;
+                    stored.maximum = property.name == "skyIntensity" ? scene::kSkyIntensityMax
+                                     : property.name == "skyHaze"    ? scene::kSkyHazeMax
+                                                                     : scene::kSkyOzoneMax;
+                    stored.step = 0.05F;
+                    stored.precision = 2;
+                }
             } else if (environment && property.name == "aoEnabled") {
                 stored.label = "Enabled";
             } else if (environment &&
@@ -622,7 +648,12 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                          : inspector::PropertyAccess::ReadOnly;
                 for (const core::EnumValueInfo& option : enumType.Unwrap().get().values) {
                     stored.enumOptions.push_back(
-                        {.label = HumanizeIdentifier(option.name), .rawValue = option.rawValue});
+                        {.label =
+                             property.name == "skyMode" &&
+                                     option.rawValue == core::MakeEnumRawValue(scene::SkyMode::Hdri)
+                                 ? "HDRI"
+                                 : HumanizeIdentifier(option.name),
+                         .rawValue = option.rawValue});
                 }
                 break;
             }
@@ -684,12 +715,17 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
             auto properties = std::exchange(section.properties, {});
             for (auto& row : properties) {
                 const auto& name = row.address.propertyName;
-                auto& owner = name == "environment" || name == "isActive" ? section
-                              : name.starts_with("ao")                    ? ao
-                              : name.starts_with("bloom")                 ? bloom
-                                                                          : exposure;
+                auto& owner = name == "environment" || name == "isActive" || name.starts_with("sky")
+                                  ? section
+                              : name.starts_with("ao")    ? ao
+                              : name.starts_with("bloom") ? bloom
+                                                          : exposure;
                 owner.properties.push_back(std::move(row));
             }
+            // Keep the source selector ahead of the HDRI asset without reassigning row keys.
+            if (environment->skyMode != scene::SkyMode::Physical && section.properties.size() == 3)
+                std::rotate(section.properties.begin(), section.properties.begin() + 1,
+                            section.properties.end());
             const auto warn = [&](SectionStorage& owner, const char* message) {
                 const UiKey key{nextKey++};
                 if (*message != '\0')
@@ -701,6 +737,8 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                                 .fullWidth = true,
                                                 .advance = 40.0F});
             };
+            warn(section, scene::PhysicalSkyIssueMessage(
+                              scene::ValidatePhysicalSkyFields(environment->PhysicalSky())));
             warn(exposure, scene::ExposureIssueMessage(
                                scene::ValidateExposureFields(environment->Exposure())));
             warn(ao, scene::AmbientOcclusionIssueMessage(

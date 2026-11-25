@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/math/vec3.h"
 #include "engine/resource/resource_ref.h"
 #include "engine/serialization/reflection_macros.h"
 
@@ -91,6 +92,54 @@ enum class BloomFieldIssue : std::uint8_t { None, Intensity, Threshold, SoftKnee
 [[nodiscard]] auto ValidateBloomFields(const BloomSettings& settings) noexcept -> BloomFieldIssue;
 [[nodiscard]] auto BloomIssueMessage(BloomFieldIssue issue) noexcept -> const char*;
 
+enum class SkyMode : std::uint8_t { Hdri = 0, Physical = 1 };
+
+inline constexpr float kSkyIntensityMax = 8.0F;
+inline constexpr float kSkyHazeMax = 4.0F;
+inline constexpr float kSkyOzoneMax = 2.0F;
+inline constexpr float kSkyGroundAlbedoMax = 0.90F;
+
+struct PhysicalSkySettings {
+    SkyMode skyMode = SkyMode::Hdri;
+    float skyIntensity = 1.0F;
+    float skyHaze = 1.0F;
+    float skyOzone = 1.0F;
+    math::float3 skyGroundAlbedo{0.20F, 0.20F, 0.20F};
+    bool skyShowSunDisk = true;
+    bool skyAerialPerspective = true;
+    bool fogEnabled = false;
+    float fogDensity = 0.005F;
+    float fogHeight = 0.0F;
+    float fogHeightFalloff = 0.01F;
+    float fogStartDistance = 0.0F;
+    float fogMaxOpacity = 1.0F;
+    math::float3 fogColor{0.5F, 0.6F, 0.7F};
+    float fogSunInscattering = 0.5F;
+    auto operator==(const PhysicalSkySettings&) const -> bool = default;
+};
+
+inline constexpr PhysicalSkySettings kDefaultPhysicalSkySettings{};
+
+enum class PhysicalSkyFieldIssue : std::uint8_t {
+    None,
+    Mode,
+    Intensity,
+    Haze,
+    Ozone,
+    GroundAlbedo,
+    FogDensity,
+    FogHeight,
+    FogHeightFalloff,
+    FogStartDistance,
+    FogMaxOpacity,
+    FogColor,
+    FogSunInscattering
+};
+
+[[nodiscard]] auto ValidatePhysicalSkyFields(const PhysicalSkySettings& settings) noexcept
+    -> PhysicalSkyFieldIssue;
+[[nodiscard]] auto PhysicalSkyIssueMessage(PhysicalSkyFieldIssue issue) noexcept -> const char*;
+
 struct EnvironmentComponent {
     duct::resource::Ref<duct::resource::EnvironmentResource> environment;
     bool isActive = true;
@@ -113,6 +162,23 @@ struct EnvironmentComponent {
     float bloomSoftKnee = kDefaultBloomSettings.softKnee;
     float bloomFilterRadius = kDefaultBloomSettings.filterRadius;
 
+    SkyMode skyMode = kDefaultPhysicalSkySettings.skyMode;
+    float skyIntensity = kDefaultPhysicalSkySettings.skyIntensity;
+    float skyHaze = kDefaultPhysicalSkySettings.skyHaze;
+    float skyOzone = kDefaultPhysicalSkySettings.skyOzone;
+    math::float3 skyGroundAlbedo = kDefaultPhysicalSkySettings.skyGroundAlbedo;
+    bool skyShowSunDisk = kDefaultPhysicalSkySettings.skyShowSunDisk;
+    bool skyAerialPerspective = kDefaultPhysicalSkySettings.skyAerialPerspective;
+    bool fogEnabled = kDefaultPhysicalSkySettings.fogEnabled;
+    float fogDensity = kDefaultPhysicalSkySettings.fogDensity;
+    float fogHeight = kDefaultPhysicalSkySettings.fogHeight;
+    float fogHeightFalloff = kDefaultPhysicalSkySettings.fogHeightFalloff;
+    float fogStartDistance = kDefaultPhysicalSkySettings.fogStartDistance;
+    float fogMaxOpacity = kDefaultPhysicalSkySettings.fogMaxOpacity;
+    math::float3 fogColor = kDefaultPhysicalSkySettings.fogColor;
+    float fogSunInscattering = kDefaultPhysicalSkySettings.fogSunInscattering;
+
+    [[nodiscard]] auto PhysicalSky() const noexcept -> PhysicalSkySettings;
     [[nodiscard]] auto Bloom() const noexcept -> BloomSettings;
     [[nodiscard]] auto Exposure() const noexcept -> ExposureSettings;
     [[nodiscard]] auto AmbientOcclusion() const noexcept -> AmbientOcclusionSettings;

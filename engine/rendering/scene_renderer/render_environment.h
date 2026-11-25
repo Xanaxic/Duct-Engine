@@ -24,6 +24,7 @@ struct RenderEnvironmentData {
     scene::AmbientOcclusionSettings ambientOcclusion{};
     scene::AmbientOcclusionFieldIssue ambientOcclusionIssue =
         scene::AmbientOcclusionFieldIssue::None;
+    scene::PhysicalSkySettings physicalSky{};
     scene::BloomSettings bloom{};
     scene::BloomFieldIssue bloomIssue = scene::BloomFieldIssue::None;
 };

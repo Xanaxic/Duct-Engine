@@ -718,6 +718,7 @@ def main() -> int:
     compute_sources = sorted(shader_root.rglob("*.comp.hlsl"))
     graphics_hlsl = sorted((shader_root / "postprocess").glob("tonemap_*bloom.frag.hlsl"))
     graphics_hlsl += sorted((shader_root / "scene_renderer").glob("scene_motion_dynamic*.hlsl"))
+    graphics_hlsl += sorted((shader_root / "scene_renderer").glob("physical_sky.*.hlsl"))
     print(f"Validating {len(sources)} GLSL source(s), {len(compute_sources)} HLSL compute source(s), "
           f"and {len(graphics_hlsl)} HLSL graphics source(s)")
     print(f"glslangValidator: {glslang}")

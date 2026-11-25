@@ -6,6 +6,8 @@
 #include "engine/core/hash/sha256.h"
 #include "engine/core/log/log.h"
 #include "engine/ecs/world.h"
+#include "engine/rendering/scene_renderer/physical_sky.h"
+#include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_types/lightmap_resource.h"
@@ -248,6 +250,15 @@ auto ComputeSceneLightmapInputRevision(
     // Keep the DLM0 input identity stable across editor and runtime entity order.
     std::map<std::pair<std::uint64_t, std::uint64_t>, InputBytes> records;
     bool activeEnvironment = false;
+    bool hasPhysicalSky = false;
+    world.ForEachEntityWith<const scene::EnvironmentComponent>([&](auto, const auto& sky) {
+        hasPhysicalSky |= sky.isActive && sky.skyMode == scene::SkyMode::Physical;
+    });
+    scene_renderer::RenderLightingData physicalLighting;
+    if (hasPhysicalSky) {
+        scene_renderer::RenderLightingSystem(world).OnUpdate();
+        physicalLighting = world.GetSingleton<scene_renderer::RenderLightingData>().Unwrap().get();
+    }
     world.ForEachEntityWith<const scene::SceneId, const scene::LocalToWorld>(
         [&](auto entity, const auto& identity, const auto& transform) {
             InputBytes lightmap;
@@ -319,8 +330,14 @@ auto ComputeSceneLightmapInputRevision(
             if (const auto* sky = world.TryGetComponent<scene::EnvironmentComponent>(entity);
                 sky && sky->isActive) {
                 activeEnvironment = true;
-                lightmap.Text("environment");
-                lightmap.Artifact(sky->environment.assetId, assets);
+                if (sky->skyMode == scene::SkyMode::Physical) {
+                    const auto settings = sky->PhysicalSky();
+                    scene_renderer::AppendPhysicalSkyBakeInputs(lightmap, settings,
+                                                                physicalLighting);
+                } else {
+                    lightmap.Text("environment");
+                    lightmap.Artifact(sky->environment.assetId, assets);
+                }
             }
             if (!lightmap.bytes.empty())
                 records.emplace(std::pair{identity.value.hi, identity.value.lo},

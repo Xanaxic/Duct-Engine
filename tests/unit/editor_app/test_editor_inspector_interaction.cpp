@@ -1180,6 +1180,42 @@ TEST_F(InspectorInteractionFixture, MobilitySelectionIsAnUndoableSceneEdit) {
     EXPECT_EQ(mesh.mobility, scene::MeshMobility::Movable);
 }
 
+TEST_F(InspectorInteractionFixture, SkyModeReplacesOnlyEnvironmentSourceRows) {
+    auto added = world_->AddComponent<scene::EnvironmentComponent>(entity_);
+    ASSERT_TRUE(added.IsOk());
+    auto& sky = added.Unwrap().get();
+    const auto find = [&](std::string_view name) -> const inspector::SectionModel& {
+        const auto& sections = projection_->Model().sections;
+        return *std::ranges::find(sections, name, &inspector::SectionModel::title);
+    };
+    const auto labels = [](const inspector::SectionModel& section) {
+        std::vector<std::string> result;
+        for (const auto& row : section.rows)
+            std::visit(
+                [&](const auto& r) {
+                    if constexpr (requires { r.label; })
+                        result.emplace_back(r.label);
+                },
+                row);
+        return result;
+    };
+    ASSERT_TRUE(Reproject().IsOk());
+    ASSERT_EQ(labels(find("Environment")),
+              (std::vector<std::string>{"Active", "Sky Mode", "Environment"}));
+    const auto mode = std::get<inspector::EnumRowModel>(find("Environment").rows[1]).key;
+    const auto exposure = std::get<inspector::EnumRowModel>(find("Exposure").rows[0]).key;
+    sky.skyMode = scene::SkyMode::Physical;
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_EQ(labels(find("Environment")),
+              (std::vector<std::string>{"Active", "Sky Mode", "Intensity", "Haze", "Ozone",
+                                        "Ground Albedo", "Sun Disk"}));
+    EXPECT_EQ(std::get<inspector::EnumRowModel>(find("Environment").rows[1]).key, mode);
+    EXPECT_EQ(std::get<inspector::EnumRowModel>(find("Exposure").rows[0]).key, exposure);
+    sky.skyHaze = 5.0F;
+    ASSERT_TRUE(Reproject().IsOk());
+    EXPECT_GT(find("Environment").rows.size(), 7U);
+}
+
 TEST_F(InspectorInteractionFixture, ExposureModeProjectsOnlyRelevantFieldsAndKeepsHiddenValues) {
     auto added = world_->AddComponent<scene::EnvironmentComponent>(
         entity_, scene::EnvironmentComponent{.manualEV = 2.0F,
@@ -1416,8 +1452,8 @@ TEST_F(InspectorInteractionFixture, EnvironmentSectionsCollapseIndependentlyAndH
             if (const auto* e = std::get_if<inspector::EnumRowModel>(&row))
                 EXPECT_NE(e->label, "Anti-Aliasing");
     }
-    ASSERT_EQ(cards()[0].rows.size(), 2U);
-    EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[0].rows[1]).label, "Active");
+    ASSERT_EQ(cards()[0].rows.size(), 3U);
+    EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[0].rows[0]).label, "Active");
     ASSERT_EQ(cards()[3].rows.size(), 1U);
     EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[3].rows.front()).label, "Enabled");
     InspectorIntentDispatcher dispatcher;

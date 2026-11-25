@@ -1171,6 +1171,51 @@ TEST(LightingBakeInputs, ExposureChangesPreserveEveryPhysicalBakeIdentity) {
     EXPECT_NE(before.lightmaps, changedSky.lightmaps);
 }
 
+TEST(LightingBakeInputs, PhysicalSkyIgnoresPresentationFieldsAndOwnsItsBakeRevision) {
+    io::VFS vfs;
+    resource::Registry resources(vfs);
+    resource::AssetRegistry assets;
+    ecs::World world;
+    scene::World author(world);
+    ASSERT_TRUE(author.InitializeSnapshotCodecs().IsOk());
+    const auto entity = author.CreateEntity().Unwrap();
+    auto& sky = world.AddComponent<scene::EnvironmentComponent>(entity).Unwrap().get();
+    sky.environment.assetId = {22, 1};
+    const scene_renderer::RenderSceneEnvironmentFallback fallback{.environmentAssetId = {11, 42}};
+    const auto capture = [&] {
+        return CaptureLightingBakeInputs(author, assets, resources, {}, fallback);
+    };
+    const auto revisions = [](const auto& inputs) {
+        return std::array{inputs.irradiance, inputs.lightmaps, inputs.reflections};
+    };
+    const auto hdri = revisions(capture());
+    sky.skyHaze = 2;
+    sky.skyIntensity = 3;
+    EXPECT_EQ(revisions(capture()), hdri);
+
+    sky.skyMode = scene::SkyMode::Physical;
+    const auto physical = revisions(capture());
+    for (std::size_t i = 0; i < physical.size(); ++i)
+        EXPECT_NE(physical[i], hdri[i]);
+    sky.environment.assetId = {88, 1}; // This nonexistent hidden asset must not be leased.
+    sky.skyShowSunDisk = false;
+    sky.skyAerialPerspective = false;
+    sky.fogEnabled = true;
+    sky.fogDensity = .02F;
+    sky.bloomEnabled = true;
+    sky.manualEV = 5;
+    sky.aoEnabled = false;
+    EXPECT_EQ(revisions(capture()), physical);
+    const auto frozen = FrozenLightingScene::Freeze(author, assets, resources, fallback);
+    ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+    EXPECT_TRUE(frozen.Unwrap()->SourceAssets().empty());
+    EXPECT_EQ(frozen.Unwrap()->Scene().EntityCount(), 1U);
+    sky.skyGroundAlbedo = {.1F, .2F, .3F};
+    const auto ground = revisions(capture());
+    for (std::size_t i = 0; i < ground.size(); ++i)
+        EXPECT_NE(ground[i], physical[i]);
+}
+
 class DirectionalLightBakeInputs : public testing::Test {
   protected:
     void SetUp() override {

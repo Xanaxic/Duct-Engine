@@ -36,6 +36,8 @@ add_library(duct_render_pipeline_forward STATIC
     irradiance_probe_preview_pass.h
     hdri_sky_pass.cpp
     hdri_sky_pass.h
+    physical_sky_pass.cpp
+    physical_sky_pass.h
     indexed_object_mask_pass.cpp
     indexed_object_mask_pass.h
 )
@@ -105,6 +107,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     irradiance_probe_preview_pass.h
     hdri_sky_pass.cpp
     hdri_sky_pass.h
+    physical_sky_pass.cpp
+    physical_sky_pass.h
     indexed_object_mask_pass.cpp
     indexed_object_mask_pass.h
 )

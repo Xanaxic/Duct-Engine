@@ -4,7 +4,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/double3.h"
 #include "engine/core/math/mat4.h"
-#include "engine/rendering/scene_renderer/render_lighting.h"
+#include "engine/rendering/scene_renderer/physical_sky.h"
 #include "engine/scene/scene_lightmaps.h"
 
 #include <array>
@@ -105,6 +105,11 @@ struct LightmapBakeSource {
         materials;
     std::unordered_map<core::AssetId, const resource::TextureResource*, core::AssetIdHash> textures;
     scene_renderer::RenderLightingData lighting;
+    struct PhysicalEnvironment {
+        scene::PhysicalSkySettings sky;
+        scene_renderer::PhysicalSun sun;
+    };
+    std::optional<PhysicalEnvironment> physical;
     const resource::EnvironmentResource* environment = nullptr;
     core::AssetId environmentAsset{};
     double freezeMs = 0.0;

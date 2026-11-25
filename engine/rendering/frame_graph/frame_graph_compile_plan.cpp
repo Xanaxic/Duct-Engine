@@ -1275,13 +1275,14 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
                 break;
             }
         }
-        if (firstUse == nullptr || !IsWriteUse(firstUse->kind) ||
-            firstUse->state != rhi::ResourceState::CopyDst) {
+        if (firstUse == nullptr || firstUse->kind != UseKind::Write ||
+            (firstUse->state != rhi::ResourceState::CopyDst &&
+             firstUse->state != rhi::ResourceState::ShaderWrite)) {
             return Result<CompilePlan>::Err(
                 ErrorCode::InvalidData,
                 "FrameGraph::Compile: discard-before-first-write texture " +
                     std::to_string(declaration.handle) +
-                    " must first be fully initialized by a CopyDst write",
+                    " must first be fully initialized by a copy or storage write",
                 duct::ErrorSubsystem::Rendering);
         }
     }

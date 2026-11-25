@@ -18,6 +18,7 @@
 #include <unordered_map>
 
 namespace duct::render_residency {
+struct EnvironmentRecord;
 class Manager;
 class UploadTransaction;
 } // namespace duct::render_residency
@@ -96,7 +97,8 @@ class Environment final {
                                resource::AssetRegistry& assets, resource::Registry& resources,
                                render_residency::Manager& residency,
                                render_residency::UploadTransaction* upload,
-                               const scene_renderer::ViewReflectionProbes& probes = {})
+                               const scene_renderer::ViewReflectionProbes& probes = {},
+                               render_residency::EnvironmentRecord* physical = nullptr)
         -> Result<PreparedEnvironment>;
 
   private:
