@@ -21,6 +21,7 @@ struct ProjectAssetImportRequest {
     /// When set, copy the captured package into this project-relative source location.
     std::filesystem::path destinationSourcePath{};
     std::optional<core::AssetId> expectedSourceId{};
+    bool generateLightmapUvs = true;
 
     ProjectAssetImportRequest() = default;
     ProjectAssetImportRequest(std::filesystem::path projectRoot, std::filesystem::path inputPath,
@@ -28,12 +29,22 @@ struct ProjectAssetImportRequest {
                               std::string importerProfile = std::string(kDefaultImporterProfile),
                               bool useArtifactCache = false,
                               std::filesystem::path destinationSourcePath = {},
-                              std::optional<core::AssetId> expectedSourceId = {})
+                              std::optional<core::AssetId> expectedSourceId = {},
+                              bool generateLightmapUvs = true)
         : projectRoot(std::move(projectRoot)), inputPath(std::move(inputPath)),
           outputPath(std::move(outputPath)), importerProfile(std::move(importerProfile)),
           useArtifactCache(useArtifactCache),
           destinationSourcePath(std::move(destinationSourcePath)),
-          expectedSourceId(std::move(expectedSourceId)) {}
+          expectedSourceId(std::move(expectedSourceId)), generateLightmapUvs(generateLightmapUvs) {}
+};
+
+struct ProjectAssetImportTimings {
+    double sourceCaptureSeconds = 0;
+    double sourceValidationSeconds = 0;
+    double geometrySeconds = 0;
+    TexturePipelineTimings textures;
+    double writeSeconds = 0;
+    double totalSeconds = 0;
 };
 
 struct ProjectAssetImportOutcome {
@@ -43,6 +54,7 @@ struct ProjectAssetImportOutcome {
     std::vector<ProducedAssetInfo> assets;
     std::vector<std::string> warnings;
     std::string cleanupDiagnostic;
+    ProjectAssetImportTimings timings;
 };
 
 /// Captures the source package, prepares identity and artifacts, then publishes one project

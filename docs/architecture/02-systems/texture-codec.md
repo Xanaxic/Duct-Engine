@@ -5,7 +5,7 @@ title: Texture Codec
 status: v0
 path: tools/texture_codec/
 group: tooling
-cmake_targets: [duct_texture_codec]
+cmake_targets: [duct_texture_codec, duct_material_bc7]
 depends_on: [core, resource]
 standards:
   layer-discipline: implements
@@ -30,5 +30,7 @@ engine 不依赖本模块。
 
 DirectXTex 固定为 2026-05-07，仅本模块 `.cpp` 包含和调用 SDK；公共头仅用 Duct/标准库类型。
 profile 为 BC7 QUICK（UNorm / sRGB），其余格式 CPU DEFAULT quality、alpha threshold 0.5、串行 SDK 调用，不启用
-`TEX_COMPRESS_PARALLEL`。`kEncoderProfile` 由 importer 加入 artifact profile；修改编码参数必须
-改变该身份。块布局使用 resource 的格式定义，不维护第二份块尺寸表。
+`TEX_COMPRESS_PARALLEL`。材质的 RGBA8→BC7 改用固定版本的 bc7enc，采用 mode 5/6、
+线性通道权重与独立 alpha 权重；BC5、BC6H 和统一解码保持 DirectXTex 路径。材质产物
+profile 记录两个编码路径的版本及设置。BC7 内核在 Debug 下也启用优化，保留 Debug CRT
+和迭代器设置；调度仍由调用者负责。

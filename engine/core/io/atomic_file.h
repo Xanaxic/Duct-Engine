@@ -27,6 +27,7 @@ namespace duct::io {
 [[nodiscard]] auto
 WriteBinaryStreamAtomic(const std::filesystem::path& path,
                         const std::function<Result<std::size_t>(std::span<std::byte>)>& read,
-                        std::string_view context = "WriteBinaryStreamAtomic") -> Result<void>;
+                        std::string_view context = "WriteBinaryStreamAtomic",
+                        std::span<std::byte> scratch = {}) -> Result<void>;
 
 } // namespace duct::io

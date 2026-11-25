@@ -10,9 +10,7 @@ add_library(duct_asset_importer_core STATIC
     gltf_preflight.h
     gltf_preflight.cpp
     texture_decode.h
-    texture_decode.cpp
     texture_mips.h
-    texture_mips.cpp
     environment_import.h
     environment_import.cpp
     environment_compression.h
@@ -30,15 +28,13 @@ add_library(duct_asset_importer_core STATIC
 )
 
 add_subdirectory(xatlas)
-target_link_libraries(duct_asset_importer_core PRIVATE duct_xatlas)
+add_subdirectory(texture_kernels)
+target_link_libraries(duct_asset_importer_core PRIVATE duct_xatlas duct_import_texture_kernels)
 
 target_include_directories(duct_asset_importer_core PUBLIC
     ${PROJECT_SOURCE_DIR}
 )
 
-# stb_image — importer-private, never link or expose to runtime targets
-find_package(Stb REQUIRED)
-target_include_directories(duct_asset_importer_core PRIVATE ${Stb_INCLUDE_DIR})
 find_path(CGLTF_INCLUDE_DIR NAMES cgltf.h REQUIRED)
 target_include_directories(duct_asset_importer_core SYSTEM PRIVATE ${CGLTF_INCLUDE_DIR})
 

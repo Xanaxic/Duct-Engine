@@ -64,13 +64,13 @@ TEST_F(MaterialTextureEncoding, SlotFormatsFullMipChainAndRepeatBytes) {
                              resource::TextureFormat::BC7_UNorm};
     for (std::size_t i = 0; i < formats.size(); ++i) {
         auto loaded = resource::Traits<resource::TextureResource>::LoadFromBytes(
-            first.Unwrap().plans[i].bytes);
+            first.Unwrap().plans[i].Bytes());
         ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
         const auto& texture = loaded.Unwrap();
         EXPECT_EQ(texture.GetFormat(), formats[i]);
         EXPECT_EQ(texture.GetMipLevels(), 3U);
         EXPECT_EQ(texture.GetByteSize(), 48U);
-        EXPECT_EQ(first.Unwrap().plans[i].bytes, repeated.Unwrap().plans[i].bytes);
+        EXPECT_EQ(*first.Unwrap().plans[i].bytes, *repeated.Unwrap().plans[i].bytes);
         for (std::uint32_t mip = 0; mip < 3; ++mip) {
             const auto size = 4U >> mip;
             auto decoded =
@@ -83,6 +83,45 @@ TEST_F(MaterialTextureEncoding, SlotFormatsFullMipChainAndRepeatBytes) {
     }
     const auto profile = asset_importer::BuildImporterProfile("custom");
     EXPECT_NE(profile.find(texture_codec::kEncoderProfile), std::string::npos);
+    EXPECT_NE(profile.find(texture_codec::kMaterialBc7Profile), std::string::npos);
+}
+
+TEST_F(MaterialTextureEncoding, ParallelJobsRetainOrderedWarningsAndArtifactBytes) {
+    AddImage(32, 32, {std::byte{255}, std::byte{255}, std::byte{0}, std::byte{255}});
+    auto secondImage = imported.embeddedTextures.front();
+    secondImage.uri = "*1";
+    secondImage.width = 31;
+    secondImage.bytes.resize(31 * 32 * 4);
+    imported.embeddedTextures.push_back(std::move(secondImage));
+    auto& slot = imported.materialSlots.front();
+    slot.albedoTextureUri = "*1";
+    slot.normalTextureUri = "*0";
+    slot.hasTransmission = true;
+    auto next = slot;
+    next.materialSlot = 1;
+    next.albedoTextureUri = "*0";
+    imported.materialSlots.push_back(next);
+
+    const auto serial = Cook();
+    ASSERT_TRUE(serial.IsOk()) << FormatError(serial.GetError());
+    ASSERT_GE(serial.Unwrap().warnings.size(), 5U);
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 4}).IsOk());
+    for (int trial = 0; trial < 3; ++trial) {
+        const auto parallel = Cook(&jobs);
+        ASSERT_TRUE(parallel.IsOk()) << FormatError(parallel.GetError());
+        EXPECT_EQ(parallel.Unwrap().warnings, serial.Unwrap().warnings);
+        ASSERT_EQ(parallel.Unwrap().plans.size(), serial.Unwrap().plans.size());
+        ASSERT_EQ(parallel.Unwrap().assetInfos.size(), serial.Unwrap().assetInfos.size());
+        for (std::size_t i = 0; i < serial.Unwrap().plans.size(); ++i) {
+            EXPECT_EQ(*parallel.Unwrap().plans[i].bytes, *serial.Unwrap().plans[i].bytes);
+            EXPECT_EQ(parallel.Unwrap().assetInfos[i].assetId,
+                      serial.Unwrap().assetInfos[i].assetId);
+            EXPECT_EQ(parallel.Unwrap().assetInfos[i].artifactId,
+                      serial.Unwrap().assetInfos[i].artifactId);
+        }
+    }
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
 TEST_F(MaterialTextureEncoding, NonAlignedTopRemainsRgbaWithOneWarning) {
@@ -92,8 +131,8 @@ TEST_F(MaterialTextureEncoding, NonAlignedTopRemainsRgbaWithOneWarning) {
     ASSERT_TRUE(cooked.IsOk()) << FormatError(cooked.GetError());
     ASSERT_EQ(cooked.Unwrap().warnings.size(), 1U);
     EXPECT_NE(cooked.Unwrap().warnings[0].find("3x4"), std::string::npos);
-    auto texture =
-        resource::Traits<resource::TextureResource>::LoadFromBytes(cooked.Unwrap().plans[0].bytes);
+    auto texture = resource::Traits<resource::TextureResource>::LoadFromBytes(
+        cooked.Unwrap().plans[0].Bytes());
     ASSERT_TRUE(texture.IsOk()) << FormatError(texture.GetError());
     EXPECT_EQ(texture.Unwrap().GetFormat(), resource::TextureFormat::R8G8B8A8_SRGB);
     EXPECT_EQ(texture.Unwrap().GetMipLevels(), 3U);
@@ -109,8 +148,8 @@ TEST_F(MaterialTextureEncoding, NegativeNormalsAreNormalizedAndWarnedNotRejected
     EXPECT_NE(cooked.Unwrap().warnings[0].find("negative Z texels=16"), std::string::npos);
     EXPECT_NE(cooked.Unwrap().warnings[0].find("XY outside unit disk texels=16"),
               std::string::npos);
-    auto texture =
-        resource::Traits<resource::TextureResource>::LoadFromBytes(cooked.Unwrap().plans[0].bytes);
+    auto texture = resource::Traits<resource::TextureResource>::LoadFromBytes(
+        cooked.Unwrap().plans[0].Bytes());
     ASSERT_TRUE(texture.IsOk()) << FormatError(texture.GetError());
     auto decoded = texture_codec::DecodeImage(
         {4, 4, texture.Unwrap().GetFormat(), texture.Unwrap().GetMipData(0)});
@@ -129,8 +168,8 @@ TEST_F(MaterialTextureEncoding, SrgbMipFilteringPrecedesBlockEncoding) {
     imported.materialSlots.front().albedoTextureUri = "*0";
     auto cooked = Cook();
     ASSERT_TRUE(cooked.IsOk()) << FormatError(cooked.GetError());
-    auto texture =
-        resource::Traits<resource::TextureResource>::LoadFromBytes(cooked.Unwrap().plans[0].bytes);
+    auto texture = resource::Traits<resource::TextureResource>::LoadFromBytes(
+        cooked.Unwrap().plans[0].Bytes());
     ASSERT_TRUE(texture.IsOk()) << FormatError(texture.GetError());
     auto decoded = texture_codec::DecodeImage(
         {1, 1, texture.Unwrap().GetFormat(), texture.Unwrap().GetMipData(2)});

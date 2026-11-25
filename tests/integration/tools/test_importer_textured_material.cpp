@@ -988,12 +988,12 @@ static void TestEmbeddedTexturePayloadsProduceRoleSidecars() {
     EXPECT_TRUE(!normalId.IsNull());
 
     auto albedoLoad =
-        duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(albedoPlan->bytes);
+        duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(albedoPlan->Bytes());
     ASSERT_TRUE(albedoLoad.IsOk());
     EXPECT_TRUE(albedoLoad.Unwrap().GetFormat() == duct::resource::TextureFormat::R8G8B8A8_SRGB);
 
     auto normalLoad =
-        duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(normalPlan->bytes);
+        duct::resource::Traits<duct::resource::TextureResource>::LoadFromBytes(normalPlan->Bytes());
     ASSERT_TRUE(normalLoad.IsOk());
     auto normalTexture = std::move(normalLoad).Unwrap();
     EXPECT_TRUE(normalTexture.GetFormat() == duct::resource::TextureFormat::R8G8B8A8_UNorm);
@@ -1002,7 +1002,7 @@ static void TestEmbeddedTexturePayloadsProduceRoleSidecars() {
     EXPECT_TRUE(normalTexture.GetData()[2] == std::byte{0x10});
 
     auto materialLoad = duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
-        materialPlan->bytes);
+        materialPlan->Bytes());
     ASSERT_TRUE(materialLoad.IsOk());
     auto material = std::move(materialLoad).Unwrap();
     EXPECT_TRUE(material.GetBaseColorMap().assetId == albedoId);
@@ -1264,7 +1264,7 @@ TEST(ImporterTexturedMaterialIntegration, SourceMaterialStatesAndExtensionsReach
                 sawMaterial = true;
                 auto loaded =
                     duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
-                        plan.bytes);
+                        plan.Bytes());
                 ASSERT_TRUE(loaded.IsOk());
                 const auto& value = loaded.Unwrap();
                 EXPECT_EQ(value.GetAlphaMode(),
@@ -1374,8 +1374,8 @@ TEST(ImporterTexturedMaterialIntegration, SamplingMetadataSurvivesGltfAndSidecar
                                          imported.Unwrap().mesh.GetSubMeshes()[0].materialSlot,
                                          "material"))
                 continue;
-            auto material =
-                duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(plan.bytes);
+            auto material = duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
+                plan.Bytes());
             ASSERT_TRUE(material.IsOk());
             const auto& sampling = material.Unwrap().TextureRefs()[0].binding->sampling;
             EXPECT_EQ(sampling.sampler.wrapU, test.u);
@@ -1458,8 +1458,8 @@ TEST(ImporterTexturedMaterialIntegration,
         for (const auto& plan : outputs.Unwrap().plans) {
             if (plan.finalPath != path)
                 continue;
-            auto material =
-                duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(plan.bytes);
+            auto material = duct::resource::Traits<duct::resource::MaterialResource>::LoadFromBytes(
+                plan.Bytes());
             ASSERT_TRUE(material.IsOk());
             const auto& sampling = material.Unwrap().TextureRefs()[0].binding->sampling;
             EXPECT_EQ(sampling.texCoord, test.present && test.texCoord < 2 ? test.texCoord : 0U);

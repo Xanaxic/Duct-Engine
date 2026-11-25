@@ -1,0 +1,17 @@
+# Apply /O2 only to the decoder/filter translation units in Debug. /MDd and debug
+# iterators stay exactly as configured by the parent.
+if(MSVC)
+    string(REGEX REPLACE "[-/]RTC[1su]+" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+endif()
+find_package(Stb REQUIRED)
+add_library(duct_import_texture_kernels OBJECT ../texture_decode.cpp ../texture_mips.cpp)
+target_include_directories(duct_import_texture_kernels PRIVATE "${PROJECT_SOURCE_DIR}")
+target_include_directories(duct_import_texture_kernels SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
+target_link_libraries(duct_import_texture_kernels PRIVATE duct_core duct_resource duct_render_assets)
+target_compile_features(duct_import_texture_kernels PRIVATE cxx_std_20)
+duct_set_target_warnings(duct_import_texture_kernels)
+if(MSVC)
+    target_compile_options(duct_import_texture_kernels PRIVATE $<$<CONFIG:Debug>:/O2>)
+else()
+    target_compile_options(duct_import_texture_kernels PRIVATE $<$<CONFIG:Debug>:-O2>)
+endif()

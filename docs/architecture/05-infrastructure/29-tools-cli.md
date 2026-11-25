@@ -4,7 +4,7 @@ layer: 12
 title: Tools CLI
 status: v0
 group: infrastructure
-cmake_targets: [duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer, duct_xatlas]
+cmake_targets: [duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer, duct_xatlas, duct_import_texture_kernels]
 depends_on: [core, resource, render-assets, asset-identity-database, texture-codec, job-system]
 depends_on_planned: [import-graph, runtime-resource-resolution, serialization, cook-pack-pipeline, gpu-runtime]
 standards:
@@ -67,6 +67,7 @@ The repository includes a focused offline mesh importer executable, separate fro
 ```powershell
 duct_asset_importer --input model.gltf --output model.ductmesh --project Game.ductproj
 duct_asset_importer -i model.glb -o model.ductmesh --project Game.ductproj --force
+duct_asset_importer -i foliage.gltf -o foliage.ductmesh --project Game.ductproj --no-lightmap-uv
 ```
 
 Current behavior:
@@ -80,7 +81,7 @@ Current behavior:
 - Importer profile: optional `--importer-profile <name>`, default `gltf-default-v1`. Current platform
   identity input is fixed to `"pc"` for this PC-only asset contract, so Windows/Linux importer runs
   do not fork IDs for the same PC asset.
-- Output: `.ductmesh` v0 plus material sidecars next to the mesh output:
+- Output: `.ductmesh` v3 plus material sidecars next to the mesh output:
   `model_0.ductmat` and role-specific texture sidecars when present:
   `model_0_albedo.ducttex`, `model_0_normal.ducttex`,
   `model_0_metallic_roughness.ducttex`, and `model_0_emissive.ducttex`.
@@ -90,18 +91,27 @@ Current behavior:
   dependencies.
 - Existing outputs are never overwritten. `--force` / `-f` publishes to a fresh project artifact
   directory and reports the resulting output and manifest paths. The previous files remain available.
-- `ImportProjectAsset` is the shared Editor/CLI operation. It captures the glTF root plus declared
-  external buffers/images into operation staging, imports the snapshot, and validates the source
-  package before committing through `WriteSession`. The importer profile includes the source
-  package and mesh-processing recipes. Source metadata format 2 retains input fingerprints
-  and material-slot matching evidence; ambiguous reimport returns NeedsRemap.
+- `ImportProjectAsset` is the shared Editor/CLI operation. It streams the glTF root plus declared
+  external buffers/images into operation staging and hashes each input during the copy. It compares
+  the staged and live inputs before committing through `WriteSession`. The 8 GiB package disk
+  budget is separate from the 512 MiB per-file and 16 MiB glTF JSON limits. The
+  `duct.gltf-source-package.v1` fingerprint and Source metadata format 2 are unchanged.
+  Ambiguous reimport returns NeedsRemap.
+- Up to eight shared-job lanes cook unique texture variants end to end. Each lane releases
+  uncompressed pixels once it serializes its texture; slots share the immutable encoded bytes.
+  Console timings list capture, geometry, xatlas, texture preparation and encoding activity,
+  texture wall time and write time. The two activity timers can overlap.
 - Mesh UVs preserve glTF's top-left texture origin, matching decoded texture rows. Authored tangent
   handedness is preserved; missing tangents are generated with bitangents converted to Duct's
   `cross(normal, tangent) * sign` convention. If any primitive lacks complete `TEXCOORD_1`
   coverage, the vendored MIT xatlas packs all primitives into one lightmap UV page and
   duplicates vertices at seams without changing the vertex layout or material slots.
   Complete authored coordinates are preserved. Mixed input that also contains tiled UV1
-  is rejected rather than replacing those tiled coordinates. Reimport publishes fresh artifacts
+  is rejected rather than replacing those tiled coordinates. A first pack over 8192 texels
+  or 250,000 charts is not repacked; import warns and retains the source UVs. Use
+  `--no-lightmap-uv` for foliage and meshes that will not receive lightmaps; it bypasses xatlas,
+  retains authored UVs (zero if absent), and selects a distinct artifact profile.
+  Reimport publishes fresh artifacts
   under the same asset identities; Refresh only rescans the catalog.
 - `PurgeRebuildableProjectCache` removes unreferenced directories under `.duct/artifacts/` and
   `.duct/thumbnails/` when present. It keeps last-good index locators, optional in-use artifact

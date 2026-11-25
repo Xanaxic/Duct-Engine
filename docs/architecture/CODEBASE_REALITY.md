@@ -291,7 +291,7 @@ L0 平台
   engine 侧 application/core/RHI/frame-graph 装配。当前提供 Clear Screen、PBR Material
   Spheres、Grid Line Pipeline 三个 screen 描述；实际渲染路径仍只是 swapchain clear/present
   foundation，PBR spheres 与 grid line pipeline 尚未毕业为真实 GPU 管线或产品路径能力。
-- `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB 只走私有 cgltf 1.15（MIT）；材质 slot 保留源数组索引，primitive 直接绑定，扩展 texCoord 优先。Assimp 仅保留非 glTF 实现；sidecar、manifest/meta 输出。
+- `duct_asset_importer_core` / `duct_asset_importer`：glTF/GLB 走私有 cgltf 1.15（MIT）；材质 slot 保留源索引，扩展 texCoord 优先。源包以 2 MiB 缓冲流式暂存并单次 SHA-256，保留 v1 指纹。唯一贴图按任务并行解码、生成 Mip、压缩与序列化，槽位共享编码字节。CLI 可跳过 xatlas；超出单页细化预算时保留源 UV 并告警。
 - `duct_asset_database`、`duct_asset_manifest_io`：离线工具链支撑库。
 - 反射探针渐进预览保持 FP16；最终结果由 `render_runtime::ReflectionCubeEncoder` 在现有 FrameGraph/GPU Runtime
   路径执行 GPURealTimeBC6H Quality，输出 BC6H UF16 / DRFL2，再走既有 ProjectAssets 写盘与采用。

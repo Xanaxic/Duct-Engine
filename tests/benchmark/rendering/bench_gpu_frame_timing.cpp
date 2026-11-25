@@ -300,7 +300,7 @@ auto ImportContent(const tests::rendering::GltfSample& sample,
         std::cout << "Sidecar warning: " << warning << '\n';
     }
     for (const auto& plan : sidecars.plans) {
-        DUCT_TRY(WriteBytes(plan.finalPath, plan.bytes));
+        DUCT_TRY(WriteBytes(plan.finalPath, plan.Bytes()));
     }
     DUCT_TRY_ASSIGN(
         auto artifact,

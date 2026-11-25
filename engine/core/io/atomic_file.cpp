@@ -243,18 +243,25 @@ auto WriteBinaryFileAtomic(const std::filesystem::path& path, std::span<const st
 
 auto WriteBinaryStreamAtomic(const std::filesystem::path& path,
                              const std::function<Result<std::size_t>(std::span<std::byte>)>& read,
-                             std::string_view context) -> Result<void> {
-    return WriteAtomic(path, context, [&](FileHandle file, const auto& tempPath) -> Result<void> {
-        std::array<std::byte, 64 * 1024> buffer;
-        for (;;) {
-            DUCT_TRY_ASSIGN(auto count, read(buffer));
-            DUCT_ASSERT(count <= buffer.size(),
-                        "Atomic stream reader exceeded its borrowed buffer");
-            if (count == 0)
-                return Result<void>::Ok();
-            DUCT_TRY(WriteBytes(file, std::span{buffer}.first(count), tempPath, context));
-        }
-    });
+                             std::string_view context, std::span<std::byte> scratch)
+    -> Result<void> {
+    const auto write = [&](std::span<std::byte> buffer) {
+        return WriteAtomic(
+            path, context, [&](FileHandle file, const auto& tempPath) -> Result<void> {
+                for (;;) {
+                    DUCT_TRY_ASSIGN(auto count, read(buffer));
+                    DUCT_ASSERT(count <= buffer.size(),
+                                "Atomic stream reader exceeded its borrowed buffer");
+                    if (count == 0)
+                        return Result<void>::Ok();
+                    DUCT_TRY(WriteBytes(file, buffer.first(count), tempPath, context));
+                }
+            });
+    };
+    if (!scratch.empty())
+        return write(scratch);
+    std::array<std::byte, 64 * 1024> buffer;
+    return write(buffer);
 }
 
 auto WriteTextFileAtomic(const std::filesystem::path& path, std::string_view text,

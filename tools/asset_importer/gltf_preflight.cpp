@@ -665,29 +665,25 @@ auto ReadGlbJsonChunk(const std::filesystem::path& path) -> duct::Result<std::st
 
 } // namespace
 
-auto RunGltfPreflight(const std::filesystem::path& path) -> duct::Result<GltfPreflightReport> {
-    auto ext = detail::LowerExtension(path);
+auto detail::ReadGltfJson(const std::filesystem::path& path) -> Result<std::string> {
+    const auto ext = LowerExtension(path);
+    if (ext == ".gltf")
+        return ReadGltfFile(path);
+    if (ext == ".glb")
+        return ReadGlbJsonChunk(path);
+    return Result<std::string>::Err(ErrorCode::InvalidPath, "Source is not glTF: " + path.string(),
+                                    ErrorSubsystem::Tooling);
+}
 
-    std::string jsonContent;
-    if (ext == ".gltf") {
-        auto result = ReadGltfFile(path);
-        if (result.IsErr()) {
-            return duct::Result<GltfPreflightReport>::Err(std::move(result).TakeError());
-        }
-        jsonContent = std::move(result).Unwrap();
-    } else if (ext == ".glb") {
-        auto result = ReadGlbJsonChunk(path);
-        if (result.IsErr()) {
-            return duct::Result<GltfPreflightReport>::Err(std::move(result).TakeError());
-        }
-        jsonContent = std::move(result).Unwrap();
-    } else {
-        // Non-gltf/glb files skip preflight.
+auto RunGltfPreflight(const std::filesystem::path& path) -> duct::Result<GltfPreflightReport> {
+    const auto ext = detail::LowerExtension(path);
+    if (ext != ".gltf" && ext != ".glb") {
         GltfPreflightReport report;
         report.message = "not a glTF file; skipping preflight";
         return duct::Result<GltfPreflightReport>::Ok(report);
     }
 
+    DUCT_TRY_ASSIGN(auto jsonContent, detail::ReadGltfJson(path));
     auto report = ScanGltfJsonForDraco(jsonContent);
     if (!report.malformedContainer) {
         DUCT_TRY_ASSIGN(auto nodeDepth, asset_manifest_io::MeasureGltfNodeDepth(jsonContent));

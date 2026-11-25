@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cmath>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -241,11 +241,13 @@ const std::array kTextureRoles{
 
 } // namespace
 
-auto BuildImporterProfile(std::string_view profile) -> std::string {
+auto BuildImporterProfile(std::string_view profile, bool generateLightmapUvs) -> std::string {
     return std::string(profile) +
-           "+source-package-v1+cgltf-1.15+lightmap-xatlas-f700c77.v3+ductmesh.v3+ductmat.v5+"
+           "+source-package-v1+cgltf-1.15+lightmap-xatlas-f700c77.v4+ductmesh.v3+ductmat.v5+"
            "ducttex.v3+normal-unit-xyz+" +
-           std::string(texture_codec::kEncoderProfile);
+           std::string(texture_codec::kEncoderProfile) + "+" +
+           std::string(texture_codec::kMaterialBc7Profile) +
+           (generateLightmapUvs ? "" : "+no-lightmap-uv");
 }
 
 auto ResolveTextureUriToFile(const std::filesystem::path& inputFile, const std::string& uri)
@@ -367,23 +369,144 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                          const duct::core::Sha256Digest& sourceContentHash,
                          std::string_view importerProfile,
                          duct::asset_database::AssetDatabase& assetDatabase,
-                         const std::filesystem::path& sourceIdentityPath, jobs::JobSystem* jobs)
-    -> Result<SidecarOutputResult> {
-
-    struct TextureEncoding {
-        resource::TextureResource source;
-        resource::TextureFormat format;
-        std::vector<std::size_t> plans;
-        std::size_t negativeZ = 0;
-        std::size_t outsideUnitDisk = 0;
+                         const std::filesystem::path& sourceIdentityPath, jobs::JobSystem* jobs,
+                         const std::atomic_bool* cancelled) -> Result<SidecarOutputResult> {
+    using Clock = std::chrono::steady_clock;
+    using Interval = std::array<Clock::time_point, 2>;
+    using Format = resource::TextureFormat;
+    struct CookedTexture {
+        std::shared_ptr<const std::vector<std::byte>> bytes;
+        Format format;
+        std::uint32_t width, height;
+        NormalMapWarnings normals;
     };
-    std::vector<TextureEncoding> pending;
-    // Source glTF identity and profile are constant for this invocation. The remaining key
-    // records image identity, actual output format and the normal-map pixel/mip processing.
-    using TextureKey = std::tuple<std::string, resource::TextureFormat, bool>;
-    std::map<TextureKey, std::size_t> encodedTextures;
-    std::map<std::string, std::pair<std::uint32_t, std::uint32_t>> imageDimensions;
+    struct TextureTask {
+        const std::string* uri;
+        Format colorSpace;
+        bool normalMap;
+        std::optional<Result<CookedTexture>> result;
+        Interval prepare{}, encode{};
+    };
+
+    using TextureKey = std::tuple<std::string_view, Format, bool>;
+    const auto keyFor = [](const auto& material, const auto& role) -> TextureKey {
+        return {material.*role.sourceUriField, role.colorSpace, role.role == TextureRole::Normal};
+    };
+    std::map<TextureKey, std::size_t> unique;
+    std::vector<TextureTask> tasks;
+    for (const auto& material : importResult.materialSlots) {
+        for (const auto& role : kTextureRoles) {
+            const auto& uri = material.*role.sourceUriField;
+            if (uri.empty() || (role.role == TextureRole::Occlusion &&
+                                uri == material.metallicRoughnessTextureUri))
+                continue;
+            if (unique.try_emplace(keyFor(material, role), tasks.size()).second)
+                tasks.push_back({&uri, role.colorSpace, role.role == TextureRole::Normal, {}});
+        }
+    }
+    const auto cook = [&](TextureTask& task) -> Result<CookedTexture> {
+        if (cancelled && cancelled->load(std::memory_order_relaxed))
+            return Result<CookedTexture>::Err(ErrorCode::OperationCancelled,
+                                              "Asset import cancelled", ErrorSubsystem::Tooling);
+        task.prepare[0] = Clock::now();
+        DUCT_TRY_ASSIGN(auto decoded,
+                        ResolveTextureSourceToRgba8(importResult, inputPath, *task.uri));
+        const auto w = decoded.width, h = decoded.height;
+        const bool compressed = w % 4 == 0 && h % 4 == 0;
+        const auto format = !compressed                                ? task.colorSpace
+                            : task.normalMap                           ? Format::BC5_UNorm
+                            : task.colorSpace == Format::R8G8B8A8_SRGB ? Format::BC7_SRGB
+                                                                       : Format::BC7_UNorm;
+        NormalMapWarnings warnings;
+        if (compressed && task.normalMap)
+            warnings = NormalizeNormalMap(decoded.pixels);
+        auto source =
+            BuildTextureMipChain(w, h, task.colorSpace, std::move(decoded.pixels), task.normalMap);
+        task.prepare[1] = Clock::now();
+        const auto serialize = [&]() -> Result<std::vector<std::byte>> {
+            if (!compressed)
+                return resource::WriteTextureToBytes(source);
+            task.encode[0] = task.prepare[1];
+            const auto layout = resource::TextureFormatBlockLayout(format);
+            std::size_t total = 0;
+            for (std::uint32_t level = 0; level < source.GetMipLevels(); ++level)
+                total += layout.RowBytes(std::max(1U, w >> level)) *
+                         layout.Rows(std::max(1U, h >> level));
+            std::vector<std::byte> pixels;
+            pixels.reserve(total);
+            for (std::uint32_t level = 0; level < source.GetMipLevels(); ++level) {
+                if (cancelled && cancelled->load(std::memory_order_relaxed))
+                    return Result<std::vector<std::byte>>::Err(ErrorCode::OperationCancelled,
+                                                               "Asset import cancelled",
+                                                               ErrorSubsystem::Tooling);
+                const texture_codec::ImageView mip{std::max(1U, w >> level),
+                                                   std::max(1U, h >> level), source.GetFormat(),
+                                                   source.GetMipData(level)};
+                auto encoded = task.normalMap ? texture_codec::EncodeImage(mip, format)
+                                              : texture_codec::EncodeMaterialBc7(mip);
+                if (encoded.IsErr())
+                    return PropagateError(std::move(encoded).TakeError(),
+                                          "Encoding " + *task.uri + " mip " +
+                                              std::to_string(level));
+                const auto& bytes = encoded.Unwrap();
+                pixels.insert(pixels.end(), bytes.begin(), bytes.end());
+            }
+            task.encode[1] = Clock::now();
+            return resource::WriteTextureToBytes(
+                resource::TextureResource{w, h, format, std::move(pixels), source.GetMipLevels()});
+        };
+        DUCT_TRY_ASSIGN(auto bytes, serialize());
+        return Result<CookedTexture>::Ok(
+            {std::make_shared<const std::vector<std::byte>>(std::move(bytes)), format, w, h,
+             warnings});
+    };
+
+    const auto started = Clock::now();
+    if (jobs && tasks.size() > 1) {
+        // Bound the number of full uncompressed images/mip chains in flight.
+        constexpr std::uint32_t kTextureWorkers = 8;
+        std::atomic_size_t next{};
+        DUCT_TRY_ASSIGN(
+            auto counter,
+            jobs->ParallelFor(
+                {.count = std::min(kTextureWorkers, static_cast<std::uint32_t>(tasks.size())),
+                 .body =
+                     [&](jobs::JobContext&, std::uint32_t begin, std::uint32_t end) {
+                         for (auto lane = begin; lane < end; ++lane) {
+                             for (auto i = next.fetch_add(1, std::memory_order_relaxed);
+                                  i < tasks.size();
+                                  i = next.fetch_add(1, std::memory_order_relaxed))
+                                 tasks[i].result.emplace(cook(tasks[i]));
+                         }
+                     },
+                 .grainSize = 1,
+                 .debugName = "Material texture pipeline"}));
+        DUCT_TRY(jobs->Wait(counter));
+    } else {
+        for (auto& task : tasks)
+            task.result.emplace(cook(task));
+    }
     SidecarOutputResult result;
+    result.timings.wallSeconds = std::chrono::duration<double>(Clock::now() - started).count();
+    const auto activeSeconds = [&](Interval TextureTask::* field) {
+        std::vector<Interval> intervals;
+        for (const auto& task : tasks) {
+            if ((task.*field)[1] > (task.*field)[0])
+                intervals.push_back(task.*field);
+        }
+        std::ranges::sort(intervals);
+        Clock::duration active{};
+        Clock::time_point previous{};
+        for (const auto& interval : intervals) {
+            if (interval[1] > previous) {
+                active += interval[1] - std::max(previous, interval[0]);
+                previous = interval[1];
+            }
+        }
+        return std::chrono::duration<double>(active).count();
+    };
+    result.timings.prepareActiveSeconds = activeSeconds(&TextureTask::prepare);
+    result.timings.encodeActiveSeconds = activeSeconds(&TextureTask::encode);
     const auto& identityPath = sourceIdentityPath.empty() ? inputPath : sourceIdentityPath;
 
     for (const auto& matSlot : importResult.materialSlots) {
@@ -425,72 +548,22 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
                 continue;
             }
 
-            const bool normalMap = role.role == TextureRole::Normal;
-            const auto outputFormat = [&](std::uint32_t width, std::uint32_t height) {
-                if (width % 4 != 0 || height % 4 != 0)
-                    return role.colorSpace;
-                return normalMap ? resource::TextureFormat::BC5_UNorm
-                       : role.colorSpace == resource::TextureFormat::R8G8B8A8_SRGB
-                           ? resource::TextureFormat::BC7_SRGB
-                           : resource::TextureFormat::BC7_UNorm;
-            };
-            auto textureIndex = pending.size();
-            if (const auto dimensions = imageDimensions.find(uri);
-                dimensions != imageDimensions.end()) {
-                const TextureKey key{
-                    uri, outputFormat(dimensions->second.first, dimensions->second.second),
-                    normalMap};
-                if (const auto found = encodedTextures.find(key); found != encodedTextures.end())
-                    textureIndex = found->second;
-            }
-            if (textureIndex == pending.size()) {
-                DUCT_TRY_ASSIGN(auto decoded,
-                                ResolveTextureSourceToRgba8(importResult, inputPath, uri));
-                const auto format = outputFormat(decoded.width, decoded.height);
-                imageDimensions.insert_or_assign(uri, std::pair{decoded.width, decoded.height});
-                std::size_t negativeZ = 0, outsideUnitDisk = 0;
-                if (role.role == TextureRole::Normal && decoded.width % 4 == 0 &&
-                    decoded.height % 4 == 0) {
-                    for (std::size_t pixel = 0; pixel < decoded.pixels.size(); pixel += 4) {
-                        const auto component = [&](std::size_t axis) {
-                            return float(std::to_integer<unsigned>(decoded.pixels[pixel + axis])) /
-                                       127.5F -
-                                   1.0F;
-                        };
-                        const std::array normal{component(0), component(1), component(2)};
-                        negativeZ += normal[2] < 0;
-                        outsideUnitDisk += normal[0] * normal[0] + normal[1] * normal[1] > 1;
-                        const float length = std::sqrt(
-                            normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
-                        for (std::size_t axis = 0; axis < normal.size(); ++axis) {
-                            const float value =
-                                length > 1e-6F ? normal[axis] / length : (axis == 2 ? 1.F : 0.F);
-                            decoded.pixels[pixel + axis] =
-                                std::byte(std::lround((value * .5F + .5F) * 255.F));
-                        }
-                    }
-                }
-
-                auto source = BuildTextureMipChain(
-                    resource::TextureResource(decoded.width, decoded.height, role.colorSpace,
-                                              std::move(decoded.pixels)),
-                    normalMap);
-                pending.push_back({std::move(source), format, {}, negativeZ, outsideUnitDisk});
-                encodedTextures.emplace(TextureKey{uri, format, normalMap}, textureIndex);
-            }
-            auto& texture = pending[textureIndex];
-            if (texture.negativeZ != 0 || texture.outsideUnitDisk != 0)
+            auto& task = tasks[unique.at(keyFor(matSlot, role))];
+            auto& cooked = *task.result;
+            if (cooked.IsErr())
+                return Result<SidecarOutputResult>::Err(std::move(cooked).TakeError());
+            const auto& texture = cooked.Unwrap();
+            if (texture.normals.negativeZ != 0 || texture.normals.outsideUnitDisk != 0)
                 result.warnings.push_back(
-                    "Material slot " + std::to_string(slot) +
-                    " normal: negative Z texels=" + std::to_string(texture.negativeZ) +
-                    ", XY outside unit disk texels=" + std::to_string(texture.outsideUnitDisk));
+                    "Material slot " + std::to_string(slot) + " normal: negative Z texels=" +
+                    std::to_string(texture.normals.negativeZ) + ", XY outside unit disk texels=" +
+                    std::to_string(texture.normals.outsideUnitDisk));
             if (!resource::TextureFormatBlockLayout(texture.format).compressed)
-                result.warnings.push_back("Material slot " + std::to_string(slot) + " " +
-                                          std::string(role.filenameSuffix) +
-                                          ": top-level dimensions " +
-                                          std::to_string(texture.source.GetWidth()) + "x" +
-                                          std::to_string(texture.source.GetHeight()) +
-                                          " are not multiples of 4; keeping RGBA8");
+                result.warnings.push_back(
+                    "Material slot " + std::to_string(slot) + " " +
+                    std::string(role.filenameSuffix) + ": top-level dimensions " +
+                    std::to_string(texture.width) + "x" + std::to_string(texture.height) +
+                    " are not multiples of 4; keeping RGBA8");
             auto texOutputPathResult =
                 MakeSidecarOutputPath(outputMeshPath, slot, role.manifestKind.value);
             if (texOutputPathResult.IsErr()) {
@@ -524,7 +597,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
             SidecarWritePlan texPlan;
             texPlan.finalPath = texOutputPath;
-            texture.plans.push_back(result.plans.size());
+            texPlan.bytes = texture.bytes;
             result.plans.push_back(std::move(texPlan));
 
             result.assetInfos.push_back(ProducedAssetInfo{role.manifestKind, slot, texOutputPath,
@@ -575,7 +648,7 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
 
         SidecarWritePlan matPlan;
         matPlan.finalPath = matOutputPath;
-        matPlan.bytes = std::move(matBytes);
+        matPlan.bytes = std::make_shared<const std::vector<std::byte>>(std::move(matBytes));
         result.plans.push_back(std::move(matPlan));
 
         result.assetInfos.push_back(ProducedAssetInfo{duct::resource::asset_kind_ids::kMaterial,
@@ -593,76 +666,6 @@ auto BuildSidecarOutputs(const MeshImportResult& importResult,
         }
     }
 
-    struct MipEncoding {
-        texture_codec::ImageView source;
-        resource::TextureFormat format;
-        std::vector<std::byte> bytes;
-        std::optional<Error> error;
-    };
-    std::vector<MipEncoding> mips;
-    for (const auto& texture : pending) {
-        if (!resource::TextureFormatBlockLayout(texture.format).compressed)
-            continue;
-        for (std::uint32_t level = 0; level < texture.source.GetMipLevels(); ++level) {
-            mips.push_back({.source = {.width = std::max(1U, texture.source.GetWidth() >> level),
-                                       .height = std::max(1U, texture.source.GetHeight() >> level),
-                                       .format = texture.source.GetFormat(),
-                                       .pixels = texture.source.GetMipData(level)},
-                            .format = texture.format,
-                            .bytes = {},
-                            .error = {}});
-        }
-    }
-    const auto encode = [&](std::size_t index) {
-        auto& mip = mips[index];
-        auto encoded = texture_codec::EncodeImage(mip.source, mip.format);
-        if (encoded.IsErr())
-            mip.error = std::move(encoded).TakeError();
-        else
-            mip.bytes = std::move(encoded).Unwrap();
-    };
-    if (jobs != nullptr && !mips.empty()) {
-        DUCT_TRY_ASSIGN(
-            auto counter,
-            jobs->ParallelFor({.count = static_cast<std::uint32_t>(mips.size()),
-                               .body =
-                                   [&](jobs::JobContext&, std::uint32_t begin, std::uint32_t end) {
-                                       for (auto index = begin; index < end; ++index)
-                                           encode(index);
-                                   },
-                               .grainSize = 1,
-                               .debugName = "Material texture encoding"}));
-        DUCT_TRY(jobs->Wait(counter));
-    } else {
-        for (std::size_t index = 0; index < mips.size(); ++index)
-            encode(index);
-    }
-    std::size_t nextMip = 0;
-    for (auto& texture : pending) {
-        auto& plan = result.plans[texture.plans.front()];
-        if (!resource::TextureFormatBlockLayout(texture.format).compressed) {
-            DUCT_TRY_ASSIGN(plan.bytes, resource::WriteTextureToBytes(texture.source));
-            for (std::size_t index = 1; index < texture.plans.size(); ++index)
-                result.plans[texture.plans[index]].bytes = plan.bytes;
-            continue;
-        }
-        std::vector<std::byte> pixels;
-        for (std::uint32_t level = 0; level < texture.source.GetMipLevels(); ++level) {
-            auto& mip = mips[nextMip++];
-            if (mip.error)
-                return Result<SidecarOutputResult>::Err(
-                    std::move(*mip.error)
-                        .WithContext("Encoding " + plan.finalPath.string() + " mip " +
-                                     std::to_string(level)));
-            pixels.insert(pixels.end(), mip.bytes.begin(), mip.bytes.end());
-        }
-        DUCT_TRY_ASSIGN(plan.bytes,
-                        resource::WriteTextureToBytes(resource::TextureResource{
-                            texture.source.GetWidth(), texture.source.GetHeight(), texture.format,
-                            std::move(pixels), texture.source.GetMipLevels()}));
-        for (std::size_t index = 1; index < texture.plans.size(); ++index)
-            result.plans[texture.plans[index]].bytes = plan.bytes;
-    }
     return Result<SidecarOutputResult>::Ok(std::move(result));
 }
 

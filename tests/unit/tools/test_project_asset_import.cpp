@@ -7,6 +7,7 @@
 #include "tools/asset_database/project_asset_catalog.h"
 #include "tools/asset_database/project_asset_trash.h"
 #include "tools/asset_database/project_asset_write_session.h"
+#include "tools/asset_importer/gltf_mesh_import.h"
 #include "tools/asset_importer/project_asset_files.h"
 #include "tools/asset_importer/project_asset_import.h"
 #include "tools/asset_importer/source_package.h"
@@ -182,6 +183,87 @@ TEST_F(ProjectAssetImportTest, ExternalBufferMutationInvalidatesCapturedPackage)
                                               directory->Subpath("staging-again"), cancelled);
     ASSERT_TRUE(capturedAgain.IsOk());
     EXPECT_NE(hash, capturedAgain.Unwrap().contentHash);
+}
+
+TEST_F(ProjectAssetImportTest, StreamedPackageRetainsEveryLegacyFingerprint) {
+    const std::string root =
+        R"({"asset":{"version":"2.0"},"buffers":[{"uri":"z.bin"},{"uri":"a.bin"}]})";
+    const std::string a(3 * 1024 * 1024 + 5, 'a');
+    const std::string z(2 * 1024 * 1024 + 7, 'z');
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/source.gltf"), root).IsOk());
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/a.bin"), a).IsOk());
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("Content/z.bin"), z).IsOk());
+    const auto hash = [](const std::string& bytes) {
+        return core::Sha256(std::as_bytes(std::span{bytes.data(), bytes.size()}));
+    };
+    const auto named = [&](std::string_view locator, const std::string& bytes) {
+        return std::to_string(locator.size()) + ":" + std::string(locator) + ":" +
+               core::FormatSha256Hex(hash(bytes)) + "\n";
+    };
+    const auto captured = CaptureSourcePackage(directory->Subpath("Content/source.gltf"),
+                                               directory->Subpath("captured"), cancelled);
+    ASSERT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
+    const auto& package = captured.Unwrap();
+    ASSERT_EQ(package.files.size(), 3U);
+    EXPECT_EQ(package.contentHash, hash("duct.gltf-source-package.v1\n" + named("", root) +
+                                        named("a.bin", a) + named("z.bin", z)));
+    EXPECT_EQ(package.files[1].relativePath, "a.bin");
+    EXPECT_EQ(package.files[1].size, a.size());
+    EXPECT_EQ(package.files[1].digest, hash(a));
+    EXPECT_EQ(ReadBytes(package.StagedPath(package.files[2])), z);
+    ASSERT_TRUE(ValidateSourcePackage(package, cancelled).IsOk());
+    const auto aPath = directory->Subpath("Content/a.bin");
+    const auto timestamp = std::filesystem::last_write_time(aPath);
+    auto mutated = a;
+    mutated.back() = 'b';
+    ASSERT_TRUE(io::WriteTextFileAtomic(aPath, mutated).IsOk());
+    std::filesystem::last_write_time(aPath, timestamp);
+    const auto validation = ValidateSourcePackage(package, cancelled);
+    ASSERT_TRUE(validation.IsErr());
+    EXPECT_EQ(validation.GetError().Code(), ErrorCode::InvalidData);
+}
+
+TEST_F(ProjectAssetImportTest, CaptureRejectsEscapingUriAndCancelledWork) {
+    const auto input = directory->Subpath("Content/source.gltf");
+    ASSERT_TRUE(io::WriteTextFileAtomic(directory->Subpath("escaped.bin"), "outside").IsOk());
+    ASSERT_TRUE(io::WriteTextFileAtomic(
+                    input, R"({"asset":{"version":"2.0"},"buffers":[{"uri":"../escaped.bin"}]})")
+                    .IsOk());
+    const auto invalid = CaptureSourcePackage(input, directory->Subpath("captured"), cancelled);
+    ASSERT_TRUE(invalid.IsErr());
+    EXPECT_EQ(invalid.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(invalid.GetError().Message().find("Path traversal"), std::string::npos);
+    ASSERT_FALSE(std::filesystem::exists(directory->Subpath("captured/escaped.bin")));
+    const std::atomic_bool stopped = true;
+    const auto cancelledCapture =
+        CaptureSourcePackage(input, directory->Subpath("cancelled"), stopped);
+    ASSERT_TRUE(cancelledCapture.IsErr());
+    EXPECT_EQ(cancelledCapture.GetError().Code(), ErrorCode::OperationCancelled);
+    EXPECT_FALSE(std::filesystem::exists(directory->Subpath("cancelled")));
+}
+
+TEST_F(ProjectAssetImportTest, NoLightmapUvKeepsAssetIdentityButSelectsDifferentArtifact) {
+    const auto first = ImportProjectAsset(CachedRequest(), cancelled);
+    ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+    EXPECT_GT(first.Unwrap().imported.lightmapUvSeconds, 0);
+    auto request = CachedRequest();
+    request.generateLightmapUvs = false;
+    const auto skipped = ImportProjectAsset(request, cancelled);
+    ASSERT_TRUE(skipped.IsOk()) << FormatError(skipped.GetError());
+    const auto& after = skipped.Unwrap();
+    EXPECT_EQ(after.imported.lightmapUvSeconds, 0);
+    for (const auto& vertex : after.imported.mesh.GetVertices())
+        EXPECT_EQ(vertex.texCoord1, math::float2{});
+    EXPECT_EQ(after.assets.front().assetId, first.Unwrap().assets.front().assetId);
+    EXPECT_NE(after.assets.front().artifactId, first.Unwrap().assets.front().artifactId);
+    EXPECT_NE(after.outputPath, first.Unwrap().outputPath);
+    EXPECT_NE(BuildImporterProfile("gltf"), BuildImporterProfile("gltf", false));
+}
+
+TEST(LightmapAtlasRefinement, BoundedByEdgeAndChartCountIndependently) {
+    EXPECT_TRUE(duct::asset_importer::detail::CanRefineLightmapAtlas(8192, 250'000));
+    EXPECT_FALSE(duct::asset_importer::detail::CanRefineLightmapAtlas(8193, 1));
+    EXPECT_FALSE(duct::asset_importer::detail::CanRefineLightmapAtlas(4096, 250'001));
 }
 
 TEST_F(ProjectAssetImportTest, MissingDependencyDoesNotPublishIdentityOrIndex) {

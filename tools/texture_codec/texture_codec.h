@@ -16,6 +16,8 @@ namespace duct::texture_codec {
 // threads.
 inline constexpr std::string_view kEncoderProfile =
     "directxtex.2026-05-07.cpu.bc7quick.threshold0.5.serial";
+inline constexpr std::string_view kMaterialBc7Profile =
+    "bc7enc.b9438627.material.modes5-6.uber1.linear.a2";
 
 struct ImageView {
     std::uint32_t width = 0;
@@ -23,6 +25,8 @@ struct ImageView {
     resource::TextureFormat format = resource::TextureFormat::Unknown;
     std::span<const std::byte> pixels;
 };
+
+[[nodiscard]] auto EncodeMaterialBc7(ImageView rgba8) -> Result<std::vector<std::byte>>;
 
 // One face/mip per call; callers retain scheduling and cancellation ownership.
 [[nodiscard]] auto EncodeImage(ImageView source, resource::TextureFormat format)

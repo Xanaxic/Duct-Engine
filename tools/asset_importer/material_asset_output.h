@@ -8,9 +8,11 @@
 #include "tools/asset_database/asset_database.h"
 #include "tools/asset_importer/mesh_import.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,7 +26,8 @@ namespace duct::asset_importer {
 inline constexpr std::string_view kDefaultImporterProfile = "gltf-default-v1";
 inline constexpr std::string_view kImporterPlatform = "pc";
 
-[[nodiscard]] auto BuildImporterProfile(std::string_view profile) -> std::string;
+[[nodiscard]] auto BuildImporterProfile(std::string_view profile, bool generateLightmapUvs = true)
+    -> std::string;
 
 struct ProducedAssetInfo {
     duct::resource::AssetKindId kind{};
@@ -37,13 +40,21 @@ struct ProducedAssetInfo {
 
 struct SidecarWritePlan {
     std::filesystem::path finalPath;
-    std::vector<std::byte> bytes;
+    std::shared_ptr<const std::vector<std::byte>> bytes;
+    [[nodiscard]] auto Bytes() const -> std::span<const std::byte> { return *bytes; }
+};
+
+struct TexturePipelineTimings {
+    double prepareActiveSeconds = 0;
+    double encodeActiveSeconds = 0;
+    double wallSeconds = 0;
 };
 
 struct SidecarOutputResult {
     std::vector<SidecarWritePlan> plans;
     std::vector<ProducedAssetInfo> assetInfos;
     std::vector<std::string> warnings;
+    TexturePipelineTimings timings;
 };
 
 /// Build texture and material sidecar bytes from MeshImportResult.
@@ -55,8 +66,8 @@ struct SidecarOutputResult {
     const MeshImportResult& importResult, const std::filesystem::path& inputPath,
     const std::filesystem::path& outputMeshPath, const duct::core::Sha256Digest& sourceContentHash,
     std::string_view importerProfile, duct::asset_database::AssetDatabase& assetDatabase,
-    const std::filesystem::path& sourceIdentityPath = {}, jobs::JobSystem* jobs = nullptr)
-    -> Result<SidecarOutputResult>;
+    const std::filesystem::path& sourceIdentityPath = {}, jobs::JobSystem* jobs = nullptr,
+    const std::atomic_bool* cancelled = nullptr) -> Result<SidecarOutputResult>;
 
 /// Resolve a glTF external texture URI to an absolute file path.
 /// Embedded textures are resolved from MeshImportResult payloads, not through filesystem paths.

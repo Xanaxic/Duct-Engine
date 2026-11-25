@@ -25,4 +25,9 @@ struct GltfPreflightReport {
 [[nodiscard]] auto RunGltfPreflight(const std::filesystem::path& path)
     -> duct::Result<GltfPreflightReport>;
 
+namespace detail {
+// Container-only read; GLB binary and external files are not read here.
+[[nodiscard]] auto ReadGltfJson(const std::filesystem::path& path) -> Result<std::string>;
+} // namespace detail
+
 } // namespace duct::asset_importer

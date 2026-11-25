@@ -599,7 +599,7 @@ flowchart TB
 | post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi, gpu-runtime, render-core, pipeline-cache |
 | resource | L4 | Resource | v0 | duct_resource | [02-systems/06-resource.md](02-systems/06-resource.md) | core |
 | runtime-resource-resolution | L4 | Runtime Resource Resolution | v0 |  | [02-systems/06d-runtime-resource-resolution.md](02-systems/06d-runtime-resource-resolution.md) | core, resource |
-| texture-codec | L4 | Texture Codec | v0 | duct_texture_codec | [02-systems/texture-codec.md](02-systems/texture-codec.md) | core, resource |
+| texture-codec | L4 | Texture Codec | v0 | duct_texture_codec, duct_material_bc7 | [02-systems/texture-codec.md](02-systems/texture-codec.md) | core, resource |
 | render-assets | L5 | Render Assets | v0 | duct_render_assets, duct_render_residency | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource, job-system, rendering-rhi, gpu-runtime, gpu-upload, render-core |
 | scene | L5 | Scene World | v0 | duct_scene | [02-systems/05-scene-world.md](02-systems/05-scene-world.md) | ecs, serialization, resource |
 | scene-identity-prefab | L5 | Scene Identity And Prefab Boundary | v0 |  | [02-systems/scene-identity-prefab.md](02-systems/scene-identity-prefab.md) | scene, ecs, serialization, resource |
@@ -644,4 +644,4 @@ flowchart TB
 | replication | L12 | Replication | v0 | duct_replication | [05-infrastructure/27-replication.md](05-infrastructure/27-replication.md) | core, ecs, scene, networking |
 | testing | L12 | Testing | v0 |  | [05-infrastructure/28-testing.md](05-infrastructure/28-testing.md) | build-system |
 | testing-gates | L12 | Testing Gates | v0 |  | [05-infrastructure/testing-gates.md](05-infrastructure/testing-gates.md) | build-system, testing |
-| tools-cli | L12 | Tools CLI | v0 | duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer, duct_xatlas | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource, render-assets, asset-identity-database, texture-codec, job-system |
+| tools-cli | L12 | Tools CLI | v0 | duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer, duct_xatlas, duct_import_texture_kernels | [05-infrastructure/29-tools-cli.md](05-infrastructure/29-tools-cli.md) | core, resource, render-assets, asset-identity-database, texture-codec, job-system |

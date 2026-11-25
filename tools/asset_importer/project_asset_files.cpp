@@ -343,17 +343,18 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
     record.metadataHash = core::FormatSha256Hex(core::Sha256(metadataBytes));
     for (const auto& file : package.files) {
         DUCT_TRY_ASSIGN(auto locator, io::PathToGenericUtf8(file.relativePath));
-        record.inputHashes.emplace(locator, core::FormatSha256Hex(core::Sha256(file.bytes)));
+        record.inputHashes.emplace(locator, core::FormatSha256Hex(file.digest));
         DUCT_TRY(budget.ConsumeCount());
-        prepared.updates.push_back(
-            {(archive / "package" / file.relativePath).lexically_relative(root), file.bytes});
+        prepared.updates.push_back(FileUpdate::FromStaging(
+            (archive / "package" / file.relativePath).lexically_relative(root),
+            {package.StagedPath(file), file.size, file.digest}));
         prepared.packageContentFiles.push_back(file.sourcePath);
         if (std::ranges::find(metadata.attachedFiles, locator) != metadata.attachedFiles.end()) {
             DUCT_TRY(budget.ConsumeCount());
             prepared.updates.push_back({file.sourcePath.lexically_relative(root),
                                         std::nullopt,
                                         {},
-                                        core::FormatSha256Hex(core::Sha256(file.bytes))});
+                                        core::FormatSha256Hex(file.digest)});
         }
     }
     DUCT_TRY(budget.ConsumeCount());
@@ -365,10 +366,8 @@ auto PrepareTrashArchive(const std::filesystem::path& root, const std::filesyste
     prepared.updates.push_back(
         {(archive / "record.json").lexically_relative(root), std::move(recordBytes)});
     DUCT_TRY(budget.ConsumeCount());
-    prepared.updates.push_back({relativeSource,
-                                std::nullopt,
-                                {},
-                                core::FormatSha256Hex(core::Sha256(package.files.front().bytes))});
+    prepared.updates.push_back(
+        {relativeSource, std::nullopt, {}, core::FormatSha256Hex(package.files.front().digest)});
     DUCT_TRY(budget.ConsumeCount());
     prepared.updates.push_back({SourceMetaPathFor(relativeSource), std::nullopt, {}, metadataHash});
     prepared.package = std::move(package);
@@ -469,11 +468,10 @@ auto MoveProjectAsset(
                           "Asset dependency destination already exists: " + target.string(),
                           ErrorSubsystem::Tooling));
         }
-        updates.push_back(
-            {target.lexically_relative(root), file.bytes,
-             caseOnly && sourceFile ? std::optional{request.sourcePath} : std::nullopt,
-             caseOnly && sourceFile ? core::FormatSha256Hex(core::Sha256(file.bytes))
-                                    : std::string{}});
+        updates.push_back(FileUpdate::FromStaging(
+            target.lexically_relative(root), {package.StagedPath(file), file.size, file.digest},
+            caseOnly && sourceFile ? std::optional{request.sourcePath} : std::nullopt,
+            caseOnly && sourceFile ? core::FormatSha256Hex(file.digest) : std::string{}));
         if (!sourceFile) {
             DUCT_TRY_ASSIGN(auto locator, io::PathToGenericUtf8(file.relativePath));
             if (std::ranges::find(metadata.attachedFiles, locator) !=
@@ -481,7 +479,7 @@ auto MoveProjectAsset(
                 updates.push_back({file.sourcePath.lexically_relative(root),
                                    std::nullopt,
                                    {},
-                                   core::FormatSha256Hex(core::Sha256(file.bytes))});
+                                   core::FormatSha256Hex(file.digest)});
             }
         }
     }
@@ -489,7 +487,7 @@ auto MoveProjectAsset(
         updates.push_back({request.sourcePath,
                            std::nullopt,
                            {},
-                           core::FormatSha256Hex(core::Sha256(package.files.front().bytes))});
+                           core::FormatSha256Hex(package.files.front().digest)});
         updates.push_back({SourceMetaPathFor(request.sourcePath), std::nullopt, {}, metadataHash});
     }
     if (metadata.imported) {
@@ -548,7 +546,7 @@ auto MoveProjectAsset(
         source.parent_path() != destination.parent_path()) {
         std::vector<std::filesystem::path> deletion;
         for (const auto& update : updates) {
-            if (!update.bytes)
+            if (!update.WritesFile())
                 deletion.push_back(root / update.relativePath);
         }
         DUCT_TRY(validateReferences(deletion));
@@ -1148,7 +1146,7 @@ auto TrashProjectFolder(
     };
     std::map<std::filesystem::path, std::string, decltype(pathLess)> deleteTargets(pathLess);
     const auto appendUpdate = [&](FileUpdate update) -> Result<bool> {
-        if (!update.bytes) {
+        if (!update.WritesFile()) {
             const auto [found, inserted] =
                 deleteTargets.emplace(update.relativePath, update.expectedBeforeHash);
             if (!inserted) {
@@ -1191,11 +1189,10 @@ auto TrashProjectFolder(
                 return Result<CommitOutcome>::Err(Error(ErrorCode::FileNotFound,
                                                         "Missing captured dependency",
                                                         ErrorSubsystem::Tooling));
-            DUCT_TRY_ASSIGN(auto inserted,
-                            appendUpdate({relative,
-                                          std::nullopt,
-                                          {},
-                                          core::FormatSha256Hex(core::Sha256(captured->bytes))}));
+            DUCT_TRY_ASSIGN(
+                auto inserted,
+                appendUpdate(
+                    {relative, std::nullopt, {}, core::FormatSha256Hex(captured->digest)}));
             if (inserted)
                 DUCT_TRY(budget.ConsumeCount());
         }
@@ -1256,7 +1253,7 @@ auto TrashProjectAsset(
                                         writer->StagingRoot() / "inputs", cancelled, budget));
     std::vector<std::filesystem::path> deletion;
     for (const auto& update : prepared.updates) {
-        if (!update.bytes)
+        if (!update.WritesFile())
             deletion.push_back(root / update.relativePath);
     }
     DUCT_TRY(validateReferences(prepared.identities, deletion));

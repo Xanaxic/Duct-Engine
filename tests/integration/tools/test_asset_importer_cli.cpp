@@ -182,11 +182,11 @@ auto RunImporter(const std::filesystem::path& input, const std::filesystem::path
         "--input", input.string(), "--output", output.string(), "--project", projectPath.string()});
 }
 
-auto ReadImporterExeEnv() -> std::string {
+auto ReadImportEnvironment(const char* name) -> std::string {
 #ifdef _WIN32
     char* value = nullptr;
     std::size_t length = 0;
-    if (_dupenv_s(&value, &length, "DUCT_TEST_IMPORTER_EXE") != 0 || value == nullptr) {
+    if (_dupenv_s(&value, &length, name) != 0 || value == nullptr) {
         return {};
     }
 
@@ -194,7 +194,7 @@ auto ReadImporterExeEnv() -> std::string {
     std::free(value);
     return result;
 #else
-    const char* value = std::getenv("DUCT_TEST_IMPORTER_EXE");
+    const char* value = std::getenv(name);
     return value != nullptr ? std::string(value) : std::string{};
 #endif
 }
@@ -217,7 +217,7 @@ constexpr duct::render_assets::EnvironmentConvolutionParameters kSmallEnvironmen
 class AssetImporterCli : public ::testing::Test {
   protected:
     void SetUp() override {
-        const std::string importerExe = ReadImporterExeEnv();
+        const std::string importerExe = ReadImportEnvironment("DUCT_TEST_IMPORTER_EXE");
         ASSERT_FALSE(importerExe.empty())
             << "DUCT_TEST_IMPORTER_EXE must point to duct_asset_importer";
 
@@ -503,6 +503,69 @@ TEST_F(AssetImporterCli, CliImportThenWriteLoadRoundtrip) {
     auto bytes = ReadBinaryFile(outputPath);
     auto loadResult = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(bytes);
     ASSERT_TRUE(loadResult.IsOk());
+}
+
+TEST_F(AssetImporterCli, NoLightmapUvProducesStaticGeometryWithoutAtlas) {
+    const auto directory = duct::tests::TempDir::Create("importer_no_uv").Unwrap();
+    const auto glb = directory.Subpath("triangle.glb");
+    const auto meshPath = directory.Subpath("triangle.ductmesh");
+    WriteMinimalGlb(glb);
+    const auto project = duct::tests::CreateImporterProject(directory.Path());
+    ASSERT_EQ(
+        RunImporter(std::vector<std::string>{"--input", glb.string(), "--output", meshPath.string(),
+                                             "--project", project.string(), "--no-lightmap-uv"}),
+        0);
+    const auto mesh = duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
+        ReadBinaryFile(meshPath));
+    ASSERT_TRUE(mesh.IsOk()) << duct::FormatError(mesh.GetError());
+    for (const auto& vertex : mesh.Unwrap().GetVertices())
+        EXPECT_EQ(vertex.texCoord1, duct::math::float2{});
+}
+
+TEST_F(AssetImporterCli, BenchmarkArtifactsLoadAndDecodeEveryTextureMip) {
+    using namespace duct;
+    const auto root = ReadImportEnvironment("DUCT_TEST_IMPORT_BENCH_ROOT");
+    if (root.empty())
+        GTEST_SKIP() << "Set DUCT_TEST_IMPORT_BENCH_ROOT to the isolated import benchmark";
+    for (const auto* name : {"part2", "base", "trees", "raw"}) {
+        SCOPED_TRACE(name);
+        const auto path = std::filesystem::path{root} / ("after-" + std::string(name)) / "Content";
+        const auto meshPath = path / (std::string(name) + ".ductmesh");
+        ASSERT_TRUE(std::filesystem::is_regular_file(meshPath));
+        {
+            const auto mesh =
+                resource::Traits<resource::MeshResource>::LoadFromBytes(ReadBinaryFile(meshPath));
+            ASSERT_TRUE(mesh.IsOk()) << FormatError(mesh.GetError());
+            const auto validated = resource::ValidateMeshAsset(mesh.Unwrap());
+            ASSERT_TRUE(validated.IsOk()) << FormatError(validated.GetError());
+        }
+        std::size_t textures = 0, blocks = 0;
+        for (const auto& file : std::filesystem::directory_iterator(path)) {
+            if (file.path().extension() != ".ducttex")
+                continue;
+            SCOPED_TRACE(file.path().filename().string());
+            ++textures;
+            const auto decoded = resource::Traits<resource::TextureResource>::LoadFromBytes(
+                ReadBinaryFile(file.path()));
+            ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
+            const auto& texture = decoded.Unwrap();
+            if (!resource::TextureFormatBlockLayout(texture.GetFormat()).compressed)
+                continue;
+            for (std::uint32_t level = 0; level < texture.GetMipLevels(); ++level) {
+                const auto width = std::max(1U, texture.GetWidth() >> level);
+                const auto height = std::max(1U, texture.GetHeight() >> level);
+                const auto pixels = texture_codec::DecodeImage(
+                    {width, height, texture.GetFormat(), texture.GetMipData(level)});
+                ASSERT_TRUE(pixels.IsOk()) << FormatError(pixels.GetError());
+                EXPECT_EQ(pixels.Unwrap().size(), std::size_t(width) * height);
+                ++blocks;
+            }
+        }
+        EXPECT_GT(textures, 0U);
+        EXPECT_GT(blocks, 0U);
+        std::printf("[import validation] %s: %zu textures, %zu decoded BC mip levels\n", name,
+                    textures, blocks);
+    }
 }
 
 // Test: output overwrite refusal through the real CLI.

@@ -212,7 +212,8 @@ struct Geometry {
     bool hasTiledUv1 = false;
 };
 
-auto GenerateLightmapUvs(Geometry& geometry, const MeshImportOptions& options) -> Result<void> {
+auto GenerateLightmapUvs(Geometry& geometry, const MeshImportOptions& options,
+                         MeshImportResult& result) -> Result<void> {
     const std::unique_ptr<xatlas::Atlas, decltype(&xatlas::Destroy)> atlas(xatlas::Create(),
                                                                            &xatlas::Destroy);
     std::vector<std::uint32_t> firstVertices;
@@ -252,6 +253,14 @@ auto GenerateLightmapUvs(Geometry& geometry, const MeshImportOptions& options) -
     xatlas::ComputeCharts(atlas.get(), {.normalDeviationWeight = 4.F, .maxIterations = 1});
     xatlas::PackCharts(atlas.get(), pack);
     const auto maxDim = std::max(atlas->width, atlas->height);
+    if (!detail::CanRefineLightmapAtlas(maxDim, atlas->chartCount)) {
+        Warn(result, options,
+             "xatlas first pack: " + std::to_string(atlas->width) + "x" +
+                 std::to_string(atlas->height) + ", " + std::to_string(atlas->chartCount) +
+                 " charts exceed the single-page refinement budget. Lightmap UVs not generated; "
+                 "split fragmented geometry or import with --no-lightmap-uv.");
+        return Result<void>::Ok();
+    }
     if (maxDim > kResolution) {
         // Reserve the guard in receiver texels, not just in the larger packing image.
         pack.padding = static_cast<std::uint32_t>(
@@ -590,16 +599,20 @@ auto ImportMeshGltf(const std::filesystem::path& path, const MeshImportOptions& 
         return Result<MeshImportResult>::Err(ErrorCode::InvalidData,
                                              "glTF scene contains no triangle geometry",
                                              ErrorSubsystem::Tooling);
-    if (geometry.needsLightmapUvs) {
+    if (options.generateLightmapUvs && geometry.needsLightmapUvs) {
         if (geometry.hasTiledUv1)
             return Result<MeshImportResult>::Err(
                 ErrorCode::InvalidData,
                 "glTF mixes tiled TEXCOORD_1 with missing or degenerate lightmap UVs",
                 ErrorSubsystem::Tooling);
         const auto start = std::chrono::steady_clock::now();
-        DUCT_TRY(GenerateLightmapUvs(geometry, options), path.string());
+        DUCT_TRY(GenerateLightmapUvs(geometry, options, result), path.string());
         result.lightmapUvSeconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    } else if (!options.generateLightmapUvs &&
+               (geometry.needsLightmapUvs || geometry.hasTiledUv1)) {
+        Warn(result, options,
+             "Lightmap UV generation disabled; source TEXCOORD_1 is not bakeable.");
     }
     for (cgltf_size i = 0; i < data->meshes_count; ++i)
         result.sourceMeshCount += static_cast<std::uint32_t>(data->meshes[i].primitives_count);

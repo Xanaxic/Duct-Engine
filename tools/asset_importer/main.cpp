@@ -42,7 +42,7 @@ namespace {
 
 void PrintUsage() {
     std::printf("Usage: duct_asset_importer --input <path> --output <path> --project <path> "
-                "[--force] [--importer-profile <name>]\n");
+                "[--force] [--no-lightmap-uv] [--importer-profile <name>]\n");
     std::printf("       duct_asset_importer -i <path> -o <path> --project <path> [-f] "
                 "[--importer-profile <name>]\n");
     std::printf("       duct_asset_importer --import-environment <input.hdr> --output "
@@ -65,6 +65,7 @@ void PrintUsage() {
     std::printf("  --project      Project .ductproj file path\n");
     std::printf("  --importer-profile Importer profile name (default: gltf-default-v1)\n");
     std::printf("  --force, -f    Publish another artifact generation in the project cache\n");
+    std::printf("  --no-lightmap-uv Skip xatlas; retain source TEXCOORD_1 if present\n");
     std::printf("  --help, -h     Print this help\n");
 }
 
@@ -177,6 +178,7 @@ auto main(int argc, char* argv[]) -> int {
     std::filesystem::path projectPath;
     std::string importerProfile(duct::asset_importer::kDefaultImporterProfile);
     bool force = false;
+    bool generateLightmapUvs = true;
 
     // Parse arguments
     for (int i = 1; i < argc; ++i) {
@@ -220,6 +222,8 @@ auto main(int argc, char* argv[]) -> int {
             }
         } else if (std::strcmp(argv[i], "--force") == 0 || std::strcmp(argv[i], "-f") == 0) {
             force = true;
+        } else if (std::strcmp(argv[i], "--no-lightmap-uv") == 0) {
+            generateLightmapUvs = false;
         } else if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
             PrintUsage();
             return 0;
@@ -232,6 +236,7 @@ auto main(int argc, char* argv[]) -> int {
 
     if (!environmentPath.empty()) {
         if (outputPath.empty() || !inputPath.empty() || !projectPath.empty() || force ||
+            !generateLightmapUvs ||
             importerProfile != duct::asset_importer::kDefaultImporterProfile) {
             std::fprintf(stderr, "Error: environment mode requires only input and output paths\n");
             return 1;
@@ -282,10 +287,11 @@ auto main(int argc, char* argv[]) -> int {
         return 1;
     }
     const std::atomic_bool cancelled = false;
-    auto imported = duct::asset_importer::ImportProjectAsset(
-        {project.projectRoot, std::filesystem::absolute(inputPath),
-         std::filesystem::absolute(outputPath), importerProfile, force},
-        cancelled, &jobs);
+    duct::asset_importer::ProjectAssetImportRequest request{
+        project.projectRoot, std::filesystem::absolute(inputPath),
+        std::filesystem::absolute(outputPath), importerProfile, force};
+    request.generateLightmapUvs = generateLightmapUvs;
+    auto imported = duct::asset_importer::ImportProjectAsset(request, cancelled, &jobs);
     auto stopped = jobs.Shutdown();
     if (imported.IsErr()) {
         auto error = std::move(imported).TakeError();
@@ -307,5 +313,13 @@ auto main(int argc, char* argv[]) -> int {
     }
     PrintReport(outcome.imported, inputPath, outcome.outputPath, assetDatabasePath,
                 outcome.manifestPath, outcome.assets, outcome.warnings);
+    const auto& t = outcome.timings;
+    std::printf("[import timings] capture=%.3f validate_source=%.3f geometry=%.3f xatlas=%.3f "
+                "texture_prepare_active=%.3f texture_encode_active=%.3f texture_wall=%.3f "
+                "write=%.3f total=%.3f seconds\n",
+                t.sourceCaptureSeconds, t.sourceValidationSeconds, t.geometrySeconds,
+                outcome.imported.lightmapUvSeconds, t.textures.prepareActiveSeconds,
+                t.textures.encodeActiveSeconds, t.textures.wallSeconds, t.writeSeconds,
+                t.totalSeconds);
     return 0;
 }

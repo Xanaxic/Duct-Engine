@@ -3266,7 +3266,7 @@ auto RenderImportedModelImage(duct::platform::Platform& platform, duct::platform
             std::printf("[INFO] Sidecar warning: %s\n", warning.c_str());
         }
         for (const auto& plan : sidecarData.plans) {
-            WriteBinaryFile(plan.finalPath, plan.bytes);
+            WriteBinaryFile(plan.finalPath, *plan.bytes);
         }
 
         auto meshArtifactResult = assetDatabase.RecordArtifact(
@@ -3834,7 +3834,7 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
         std::printf("[INFO] Sidecar warning: %s\n", warning.c_str());
     }
     for (const auto& plan : sidecarData.plans) {
-        WriteBinaryFile(plan.finalPath, plan.bytes);
+        WriteBinaryFile(plan.finalPath, *plan.bytes);
     }
 
     auto meshArtifactResult = assetDatabase.RecordArtifact(

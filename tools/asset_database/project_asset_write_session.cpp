@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <string>
@@ -141,10 +142,6 @@ auto ReadOptional(const std::filesystem::path& path, std::size_t limit)
                   ErrorSubsystem::Tooling));
     }
     return Result<std::optional<std::vector<std::byte>>>::Ok(std::move(bytes));
-}
-
-auto Digest(const std::optional<std::vector<std::byte>>& bytes) -> std::string {
-    return bytes ? core::FormatSha256Hex(core::Sha256(*bytes)) : std::string{};
 }
 
 struct FileState {
@@ -295,8 +292,8 @@ auto FindDirectoryWithIdentity(const std::filesystem::path& parent, const std::s
         Error(ErrorCode::FileNotFound, "Relocation directory is missing", ErrorSubsystem::Tooling));
 }
 
-auto ApplyFile(const std::filesystem::path& path,
-               const std::optional<std::vector<std::byte>>& bytes) -> Result<void> {
+auto ApplyFile(const std::filesystem::path& path, const std::vector<std::byte>* bytes)
+    -> Result<void> {
     if (bytes) {
         return io::WriteBinaryFileAtomic(path, *bytes, "Asset transaction");
     }
@@ -466,6 +463,7 @@ struct WriteSession::Impl {
 #endif
     bool committed = false;
     std::uint64_t maxFileBytes = kMaxFileBytes;
+    std::uint64_t maxTransactionBytes = 0;
 
     ~Impl() {
         if (!staging.empty()) {
@@ -716,7 +714,7 @@ struct WriteSession::Impl {
                     if (!it->restore)
                         continue;
                     if (it->before.hash.empty())
-                        DUCT_TRY(ApplyFile(it->target, std::nullopt));
+                        DUCT_TRY(ApplyFile(it->target, nullptr));
                     else
                         DUCT_TRY(CopyVerifiedFile(it->backup, it->target, it->before));
                 }
@@ -779,10 +777,12 @@ auto WriteSession::CaptureBeforeHash(const std::filesystem::path& relativePath) 
     return Result<std::string>::Ok(std::move(state.hash));
 }
 
-auto WriteSession::Begin(const std::filesystem::path& projectRoot, std::uint64_t maxFileBytes)
+auto WriteSession::Begin(const std::filesystem::path& projectRoot, std::uint64_t maxFileBytes,
+                         std::uint64_t maxTransactionBytes)
     -> Result<std::unique_ptr<WriteSession>> {
     auto impl = std::make_unique<Impl>();
     impl->maxFileBytes = maxFileBytes;
+    impl->maxTransactionBytes = maxTransactionBytes;
     std::error_code ec;
     impl->root = std::filesystem::canonical(projectRoot, ec);
     if (ec)
@@ -937,7 +937,11 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
     std::vector<std::filesystem::path> targets;
     std::uint64_t totalBytes = 0;
     const auto maximum = std::numeric_limits<std::uint64_t>::max();
-    const auto totalLimit = impl_->maxFileBytes > maximum / 4 ? maximum : 4 * impl_->maxFileBytes;
+    const auto totalLimit =
+        impl_->maxTransactionBytes != 0
+            ? impl_->maxTransactionBytes
+            : (impl_->maxFileBytes > maximum / 4 ? maximum : 4 * impl_->maxFileBytes);
+    std::map<const std::vector<std::byte>*, std::string> payloadHashes;
     for (const auto& relative : newDirectories) {
         for (const auto& component : relative) {
             DUCT_TRY_ASSIGN(auto name, io::PathToUtf8(component));
@@ -984,12 +988,14 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
         if (!unique.insert(target).second)
             return Result<CommitOutcome>::Err(Error(
                 ErrorCode::InvalidData, "Duplicate asset write target", ErrorSubsystem::Tooling));
-        if (update.bytes && update.bytes->size() > impl_->maxFileBytes)
+        const auto afterSize = update.staged  ? update.staged->size
+                               : update.bytes ? update.bytes->size()
+                                              : 0;
+        if (afterSize > impl_->maxFileBytes)
             return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
                                                     "Asset update exceeds file byte limit",
                                                     ErrorSubsystem::Tooling));
         const auto remaining = totalLimit - totalBytes;
-        const auto afterSize = update.bytes ? update.bytes->size() : 0;
         if (afterSize > remaining)
             return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
                                                     "Asset preparation byte budget exceeded",
@@ -1001,10 +1007,30 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
             return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidState,
                                                     "Asset write precondition conflicts",
                                                     ErrorSubsystem::Tooling));
+        std::string afterHash;
+        if (update.staged) {
+            DUCT_TRY_ASSIGN(auto stage,
+                            ContainedPath(impl_->staging,
+                                          update.staged->path.lexically_relative(impl_->staging)));
+            std::error_code ec;
+            const bool valid =
+                std::filesystem::is_regular_file(std::filesystem::symlink_status(stage, ec));
+            if (update.bytes || !valid || ec || stage != update.staged->path ||
+                std::filesystem::file_size(stage, ec) != afterSize || ec)
+                return Result<CommitOutcome>::Err(ErrorCode::InvalidData,
+                                                  "Asset write references invalid staged content",
+                                                  ErrorSubsystem::Tooling);
+            afterHash = core::FormatSha256Hex(update.staged->digest);
+        } else if (update.bytes) {
+            auto [found, inserted] = payloadHashes.try_emplace(update.bytes.get());
+            if (inserted)
+                found->second = core::FormatSha256Hex(core::Sha256(*update.bytes));
+            afterHash = found->second;
+        }
         if (update.previousPathSpelling) {
             DUCT_TRY_ASSIGN(auto previous,
                             ValidateTarget(impl_->root, *update.previousPathSpelling));
-            if (before.hash.empty() || !update.bytes ||
+            if (before.hash.empty() || !update.WritesFile() ||
                 previous.parent_path() != target.parent_path() ||
                 ProjectPathLess{}(previous, target) || ProjectPathLess{}(target, previous))
                 return Result<CommitOutcome>::Err(Error(ErrorCode::InvalidData,
@@ -1018,14 +1044,14 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
         DUCT_TRY_ASSIGN(auto relative, io::PathToGenericUtf8(update.relativePath));
         journal["files"].push_back({{"path", relative},
                                     {"beforeHash", before.hash},
-                                    {"afterHash", Digest(update.bytes)},
+                                    {"afterHash", afterHash},
                                     {"beforeSize", before.size},
                                     {"afterSize", afterSize}});
         if (update.previousPathSpelling) {
             DUCT_TRY_ASSIGN(auto previous, io::PathToGenericUtf8(*update.previousPathSpelling));
             journal["files"].back()["previousPathSpelling"] = previous;
         }
-        if (update.bytes) {
+        if (update.WritesFile()) {
             auto parent = update.relativePath.parent_path();
             while (!parent.empty()) {
                 std::error_code ec;
@@ -1117,7 +1143,25 @@ auto WriteSession::Commit(std::span<const FileUpdate> updates, const std::atomic
             return Result<CommitOutcome>::Err(Error(
                 ErrorCode::InvalidState, "Asset changed during publication; recovery required",
                 ErrorSubsystem::Tooling));
-        auto applied = ApplyFile(targets[index], updates[index].bytes);
+        const auto& update = updates[index];
+        auto applied = [&]() -> Result<void> {
+            if (!update.staged)
+                return ApplyFile(targets[index], update.bytes.get());
+            if (!current.hash.empty())
+                return CopyVerifiedFile(
+                    update.staged->path, targets[index],
+                    {update.staged->size, core::FormatSha256Hex(update.staged->digest)});
+            // The flushed snapshot stays in this operation's staging tree until cleanup.
+            // Publish its inode without re-reading the payload or replacing a new arrival.
+            std::error_code ec;
+            std::filesystem::create_hard_link(update.staged->path, targets[index], ec);
+            if (ec)
+                return Result<void>::Err(ErrorCode::PlatformFailure,
+                                         "Cannot publish staged asset: " + targets[index].string() +
+                                             ": " + ec.message(),
+                                         ErrorSubsystem::Tooling);
+            return Result<void>::Ok();
+        }();
         if (applied.IsErr()) {
             auto failure = std::move(applied).TakeError();
             auto restored = impl_->Recover();

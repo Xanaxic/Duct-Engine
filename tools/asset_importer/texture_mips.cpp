@@ -24,11 +24,33 @@ auto LinearToSrgb(float value) -> float {
 
 } // namespace
 
-auto BuildTextureMipChain(resource::TextureResource source, bool normalMap)
-    -> resource::TextureResource {
-    const auto format = source.GetFormat();
-    DUCT_ASSERT(source.GetMipLevels() == 1 && (format == resource::TextureFormat::R8G8B8A8_UNorm ||
-                                               format == resource::TextureFormat::R8G8B8A8_SRGB),
+auto NormalizeNormalMap(std::span<std::byte> rgba) -> NormalMapWarnings {
+    NormalMapWarnings warnings;
+    auto* const bytes = rgba.data();
+    for (std::size_t pixel = 0; pixel < rgba.size(); pixel += 4) {
+        const auto component = [&](std::size_t axis) {
+            return float(std::to_integer<unsigned>(bytes[pixel + axis])) / 127.5F - 1.0F;
+        };
+        const std::array normal{component(0), component(1), component(2)};
+        warnings.negativeZ += normal[2] < 0;
+        warnings.outsideUnitDisk += normal[0] * normal[0] + normal[1] * normal[1] > 1;
+        const float length =
+            std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+        for (std::size_t axis = 0; axis < normal.size(); ++axis) {
+            const float value = length > 1e-6F ? normal[axis] / length : (axis == 2 ? 1.F : 0.F);
+            bytes[pixel + axis] = std::byte(std::lround((value * .5F + .5F) * 255.F));
+        }
+    }
+    return warnings;
+}
+
+auto BuildTextureMipChain(std::uint32_t baseWidth, std::uint32_t baseHeight,
+                          resource::TextureFormat format, std::vector<std::byte> pixels,
+                          bool normalMap) -> resource::TextureResource {
+    DUCT_ASSERT(baseWidth > 0 && baseHeight > 0 &&
+                    pixels.size() == std::size_t(baseWidth) * baseHeight * 4 &&
+                    (format == resource::TextureFormat::R8G8B8A8_UNorm ||
+                     format == resource::TextureFormat::R8G8B8A8_SRGB),
                 "Mip generation requires one RGBA8 level");
     const bool srgb = format == resource::TextureFormat::R8G8B8A8_SRGB && !normalMap;
     static const auto linearValues = [] {
@@ -38,11 +60,15 @@ auto BuildTextureMipChain(resource::TextureResource source, bool normalMap)
         }
         return values;
     }();
-    const auto levels = static_cast<std::uint32_t>(
-        std::bit_width((std::max)(source.GetWidth(), source.GetHeight())));
-    std::vector<std::byte> pixels(source.GetData().begin(), source.GetData().end());
-    auto width = source.GetWidth();
-    auto height = source.GetHeight();
+    const auto levels =
+        static_cast<std::uint32_t>(std::bit_width((std::max)(baseWidth, baseHeight)));
+    std::size_t total = 0;
+    for (std::uint32_t level = 0; level < levels; ++level)
+        total +=
+            std::size_t(std::max(1U, baseWidth >> level)) * std::max(1U, baseHeight >> level) * 4;
+    pixels.reserve(total);
+    auto width = baseWidth;
+    auto height = baseHeight;
     std::size_t sourceOffset = 0;
     for (std::uint32_t level = 1; level < levels; ++level) {
         const auto nextWidth = (std::max)(width / 2, 1U);
@@ -113,7 +139,14 @@ auto BuildTextureMipChain(resource::TextureResource source, bool normalMap)
         width = nextWidth;
         height = nextHeight;
     }
-    return {source.GetWidth(), source.GetHeight(), format, std::move(pixels), levels};
+    return {baseWidth, baseHeight, format, std::move(pixels), levels};
+}
+
+auto BuildTextureMipChain(resource::TextureResource source, bool normalMap)
+    -> resource::TextureResource {
+    DUCT_ASSERT(source.GetMipLevels() == 1, "Mip generation requires a single input level");
+    return BuildTextureMipChain(source.GetWidth(), source.GetHeight(), source.GetFormat(),
+                                {source.GetData().begin(), source.GetData().end()}, normalMap);
 }
 
 } // namespace duct::asset_importer

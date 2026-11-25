@@ -63,6 +63,7 @@ struct MeshImportOptions {
     std::uint32_t maxVertices = 10'000'000;
     std::uint32_t maxIndices = 30'000'000;
     std::uint32_t maxWarnings = 256;
+    bool generateLightmapUvs = true;
 };
 
 struct MeshImportResult {

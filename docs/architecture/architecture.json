@@ -640,7 +640,8 @@
       "title": "Texture Codec",
       "status": "v0",
       "cmake_targets": [
-        "duct_texture_codec"
+        "duct_texture_codec",
+        "duct_material_bc7"
       ],
       "doc": "02-systems/texture-codec.md",
       "depends_on": [
@@ -1775,7 +1776,8 @@
         "duct_asset_manifest_io",
         "duct_asset_importer_core",
         "duct_asset_importer",
-        "duct_xatlas"
+        "duct_xatlas",
+        "duct_import_texture_kernels"
       ],
       "doc": "05-infrastructure/29-tools-cli.md",
       "depends_on": [

@@ -9,12 +9,20 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <set>
 
 namespace duct::asset_importer {
 auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::atomic_bool& cancelled,
                         jobs::JobSystem* jobs) -> Result<ProjectAssetImportOutcome> {
     using namespace asset_database;
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    const auto since = [](Clock::time_point point) {
+        return std::chrono::duration<double>(Clock::now() - point).count();
+    };
+    ProjectAssetImportTimings timings;
+
     if (request.inputPath.empty() || request.outputPath.empty() || request.importerProfile.empty())
         return Result<ProjectAssetImportOutcome>::Err(
             ErrorCode::InvalidData, "Asset import requires input, output, and importer profile",
@@ -57,9 +65,12 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
         return Result<ProjectAssetImportOutcome>::Err(ErrorCode::InvalidPath,
                                                       "Asset output must belong to the project",
                                                       ErrorSubsystem::Tooling);
-    DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root));
+    DUCT_TRY_ASSIGN(auto writer, WriteSession::Begin(root, kMaxSourceFileBytes,
+                                                     kMaxSourcePackageBytes + kMaxStagingBytes));
+    const auto captureStarted = Clock::now();
     DUCT_TRY_ASSIGN(auto package,
                     CaptureSourcePackage(input, writer->StagingRoot() / "inputs", cancelled));
+    timings.sourceCaptureSeconds = since(captureStarted);
     std::vector<std::filesystem::path> sourceDirectories;
     if (copyPackage) {
         if (package.files.size() > 1) {
@@ -83,14 +94,18 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                 "Asset destination identity already exists or cannot be inspected",
                 ErrorSubsystem::Tooling);
     }
-    DUCT_TRY_ASSIGN(auto imported, ImportMesh(package.stagedInput));
-    const auto profile = BuildImporterProfile(request.importerProfile);
+    const auto meshStarted = Clock::now();
+    DUCT_TRY_ASSIGN(
+        auto imported,
+        ImportMesh(package.stagedInput, {.generateLightmapUvs = request.generateLightmapUvs}));
+    timings.geometrySeconds = since(meshStarted) - imported.lightmapUvSeconds;
+    const auto profile = BuildImporterProfile(request.importerProfile, request.generateLightmapUvs);
     SourceImportRecord importRecord;
     importRecord.importerProfile = profile;
     for (const auto& file : package.files) {
         DUCT_TRY_ASSIGN(auto locator, io::PathToGenericUtf8(file.relativePath));
         importRecord.inputFingerprints.emplace(std::move(locator),
-                                               core::FormatSha256Hex(core::Sha256(file.bytes)));
+                                               core::FormatSha256Hex(file.digest));
     }
     std::set<std::string> materialNames;
     bool unambiguousMaterials = true;
@@ -170,7 +185,9 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     }
     DUCT_TRY_ASSIGN(auto sidecars,
                     BuildSidecarOutputs(imported, package.stagedInput, output, package.contentHash,
-                                        profile, database, identityPath, jobs));
+                                        profile, database, identityPath, jobs, &cancelled));
+    timings.textures = sidecars.timings;
+    const auto writeStarted = Clock::now();
     DUCT_TRY_ASSIGN(auto meshBytes, resource::WriteMeshToBytes(imported.mesh));
     DUCT_TRY_ASSIGN(auto meshArtifact,
                     database.RecordArtifact(meshId, package.contentHash, profile,
@@ -196,8 +213,9 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                                          std::move(attachedFiles)));
     DUCT_TRY_ASSIGN(auto databaseBytes, WriteDatabaseToJson(database));
     std::vector<FileUpdate> updates;
-    const auto appendArtifact = [&](const std::filesystem::path& target,
-                                    std::vector<std::byte> bytes) -> Result<void> {
+    const auto appendArtifact =
+        [&](const std::filesystem::path& target,
+            std::shared_ptr<const std::vector<std::byte>> bytes) -> Result<void> {
         std::error_code inspectError;
         const bool exists = std::filesystem::exists(target, inspectError);
         if (inspectError)
@@ -211,19 +229,21 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                                      "Asset output already exists: " + target.string(),
                                      ErrorSubsystem::Tooling);
         DUCT_TRY_ASSIGN(auto before, writer->CaptureBeforeHash(target.lexically_relative(root)));
-        const auto rebuilt = core::FormatSha256Hex(core::Sha256(bytes));
+        const bool unchanged =
+            !before.empty() && before == core::FormatSha256Hex(core::Sha256(*bytes));
         // Cached outputs are reused only when the live digest matches the rebuilt artifact.
         // A path that exists is not a cache hit: missing or corrupt bytes are rewritten in
         // place. The manifest is included in this digest check with the mesh and sidecars.
-        if (before == rebuilt) {
+        if (unchanged) {
             if (cacheOutput && target == manifestPath) {
-                DUCT_TRY_ASSIGN(auto parsed, asset_manifest_io::ParseManifestFromJson(bytes));
+                DUCT_TRY_ASSIGN(auto parsed, asset_manifest_io::ParseManifestFromJson(*bytes));
                 (void)parsed;
             }
             return Result<void>::Ok();
         }
-        updates.push_back(
-            {target.lexically_relative(root), std::move(bytes), {}, std::move(before)});
+        auto update = FileUpdate::FromBytes(target.lexically_relative(root), std::move(bytes));
+        update.expectedBeforeHash = std::move(before);
+        updates.push_back(std::move(update));
         return Result<void>::Ok();
     };
     if (copyPackage) {
@@ -231,13 +251,17 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
             const auto target = &file == &package.files.front()
                                     ? identityPath
                                     : identityPath.parent_path() / file.relativePath;
-            DUCT_TRY(appendArtifact(target, file.bytes));
+            updates.push_back(
+                FileUpdate::FromStaging(target.lexically_relative(root),
+                                        {package.StagedPath(file), file.size, file.digest}));
         }
     }
-    DUCT_TRY(appendArtifact(output, std::move(meshBytes)));
+    DUCT_TRY(appendArtifact(output,
+                            std::make_shared<const std::vector<std::byte>>(std::move(meshBytes))));
     for (auto& plan : sidecars.plans)
         DUCT_TRY(appendArtifact(plan.finalPath, std::move(plan.bytes)));
-    DUCT_TRY(appendArtifact(manifestPath, std::move(manifestBytes)));
+    DUCT_TRY(appendArtifact(
+        manifestPath, std::make_shared<const std::vector<std::byte>>(std::move(manifestBytes))));
     for (const auto& metadata : database.SourceMetadataUpdates()) {
         DUCT_TRY_ASSIGN(auto bytes, SerializeSourceMeta(metadata.metadata));
         if (identityBefore == core::FormatSha256Hex(core::Sha256(bytes)))
@@ -252,7 +276,9 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
                            std::move(databaseBytes),
                            {},
                            databaseBefore});
+    const auto validationStarted = Clock::now();
     DUCT_TRY(ValidateSourcePackage(package, cancelled));
+    timings.sourceValidationSeconds = since(validationStarted);
     const bool metadataStillExists = std::filesystem::exists(SourceMetaPathFor(input), ec);
     if (ec || metadataStillExists != metadataExists)
         return Result<ProjectAssetImportOutcome>::Err(ErrorCode::InvalidState,
@@ -270,7 +296,9 @@ auto ImportProjectAsset(const ProjectAssetImportRequest& request, const std::ato
     if (!updates.empty()) {
         DUCT_TRY_ASSIGN(committed, writer->Commit(updates, cancelled, sourceDirectories));
     }
-    ProjectAssetImportOutcome outcome{std::move(imported), {}, {}, {}, {}, {}};
+    timings.writeSeconds = since(writeStarted) - timings.sourceValidationSeconds;
+    timings.totalSeconds = since(start);
+    ProjectAssetImportOutcome outcome{std::move(imported), {}, {}, {}, {}, {}, timings};
     outcome.outputPath = output;
     outcome.manifestPath = manifestPath;
     outcome.assets = std::move(sidecars.assetInfos);
