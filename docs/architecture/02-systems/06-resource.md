@@ -5,7 +5,7 @@ title: Resource
 status: v0
 path: engine/resource/
 group: runtime
-cmake_targets: [duct_resource]
+cmake_targets: [duct_resource, duct_mesh_resource_kernel]
 depends_on: [core]
 depends_on_planned: [ecs, gpu-runtime, serialization]
 standards:
@@ -101,6 +101,9 @@ industrialization-gap IG-026 的已知缺口，不接进产品、不删除。
 `Unload` 多余引用。放置引用由 `DomainSession::Impl::placementLease` 持有，随会话/工作台关闭
 （`Impl` 析构，与 editorBox 释放并列）和进程退出成对释放；`PrepareMeshPlacement` 早退与
 `PlaceMesh` 失败会释放本次已 AddRef 的引用。
+放置从已发布的目录快照定位目标，在共享读会话内只复核目标源包指纹、清单依赖和对应的数据库记录。
+工作线程读取并解析唯一贴图路径，主线程按槽位首次出现顺序注册资源与取得引用；任何依赖错误
+均在提交场景命令前返回。
 场景引用合同：`DocumentController` 另持一份 `ResourceLease`。调用方把场景世界传给
 `AcquireSceneResources`：启动时传会话持有的 world，打开场景时传与 `OpenScene` 相同的
 `engine.sceneWorld`。它加载该场景 `MeshRenderer` 引用的 mesh、material 和材质贴图。单个资源加载失败记诊断并继续，不让打开场景失败。新引用先持有，再替换上一份场景
@@ -179,7 +182,9 @@ sidecar、`.duct/artifacts/<ArtifactId>/lightmap.ductlightmap` 和 `.duct/assets
 triangle-list index layout、submesh metadata、LOD group、bounds、optional cluster/meshlet metadata，
 以及 skinned/morph/deformer readiness metadata（skeleton id、joint/weight stream descriptor、
 bind pose reference、morph/deformer stream metadata、previous/current pose ownership）。Runtime
-loader 只接受 v3；旧 DMSH v1/v2 明确拒绝并要求重新导入，无迁移或 runtime 双读入口。GPU residency key、resident bytes、descriptor slots、allocator handles
+loader 只接受 v3；旧 DMSH v1/v2 明确拒绝并要求重新导入，无迁移或 runtime 双读入口。
+小端主机整块读取 StaticPBR 顶点和索引；流 0 的字节视图与类型化顶点共用存储。解码和 Cooked
+构造入口验证完成的不可变网格，放置、写出和上传复用该保证；手动构造仍须验证。GPU residency key、resident bytes、descriptor slots、allocator handles
 和 retirement policy 不属于 `.ductmesh` 持久合同。
 StaticPBR 使用统一 72 字节顶点：position/normal/UV0/tangent/UV1/linear RGBA COLOR_0，
 offset 依次为 0/12/24/32/48/56。切线和颜色以四个连续 float 存储，避免 math::float4 的 SIMD 对齐填充。

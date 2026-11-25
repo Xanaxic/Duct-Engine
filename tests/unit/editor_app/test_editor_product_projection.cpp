@@ -4685,6 +4685,54 @@ TEST_F(EditorCommandMenusTest, SceneActionGroupsAreAccessibleInMainAndContextMen
     }
 }
 
+TEST_F(EditorCommandMenusTest, EnvironmentMenusCreateOrSelectWithOneUndoableEdit) {
+    RunProductFrame();
+    ClickProductTarget("editor.product.main_menu.Scene.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Scene.popup.item.duct.command.scene.environment");
+    ASSERT_EQ(sceneWorld.EntityCount(), 1U);
+    const auto first = domain.EditContext().selection.primary;
+    ASSERT_TRUE(first);
+    const auto id = sceneWorld.GetSceneId(*first);
+    ASSERT_TRUE(id);
+    const auto* firstSky = world.TryGetComponent<scene::EnvironmentComponent>(*first);
+    ASSERT_NE(firstSky, nullptr);
+    EXPECT_EQ(firstSky->skyMode, scene::SkyMode::Physical);
+    EXPECT_TRUE(firstSky->isActive);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 1U);
+
+    ClickProductTarget("editor.product.main_menu.Create.popup.trigger");
+    HoverProductTarget("editor.product.main_menu.Create.popup.item.Environment");
+    ClickProductTarget("editor.product.main_menu.Create.popup.group.Environment.item."
+                       "duct.command.create.environment.environment");
+    ASSERT_EQ(sceneWorld.EntityCount(), 2U);
+    const auto alternate = domain.EditContext().selection.primary;
+    ASSERT_TRUE(alternate);
+    EXPECT_NE(alternate, first);
+    const auto* nextSky = world.TryGetComponent<scene::EnvironmentComponent>(*alternate);
+    ASSERT_NE(nextSky, nullptr);
+    EXPECT_FALSE(nextSky->isActive);
+    EXPECT_EQ(nextSky->skyMode, scene::SkyMode::Physical);
+
+    ClickProductTarget("editor.product.main_menu.Scene.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Scene.popup.item.duct.command.scene.environment");
+    EXPECT_EQ(domain.EditContext().selection.primary, first);
+    EXPECT_EQ(domain.EditContext().commandStack.GetUndoCursor(), 2U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    EXPECT_EQ(sceneWorld.EntityCount(), 1U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.undo");
+    EXPECT_EQ(sceneWorld.EntityCount(), 0U);
+    ClickProductTarget("editor.product.main_menu.Edit.popup.trigger");
+    ClickProductTarget("editor.product.main_menu.Edit.popup.item.duct.command.edit.redo");
+    const auto restored = sceneWorld.FindBySceneId(*id);
+    ASSERT_TRUE(restored);
+    const auto* restoredSky = world.TryGetComponent<scene::EnvironmentComponent>(*restored);
+    ASSERT_NE(restoredSky, nullptr);
+    EXPECT_EQ(restoredSky->skyMode, scene::SkyMode::Physical);
+    EXPECT_TRUE(restoredSky->isActive);
+}
+
 TEST_F(EditorCommandMenusTest, IrradianceVolumeCreateSelectsDefaultBoxAndSupportsUndo) {
     RunProductFrame();
     ClickProductTarget("editor.product.main_menu.Create.popup.trigger");

@@ -192,6 +192,91 @@ void InspectSource(CatalogRecord& record, const std::filesystem::path& path) {
     }
 }
 
+constexpr std::string_view kFingerprintBudgetDiagnostic =
+    "verification deferred / exceeds query byte budget";
+
+auto InspectPackageInputs(const std::filesystem::path& root, const std::filesystem::path& source,
+                          const SourceImportRecord& imported, std::uintmax_t limit,
+                          std::uintmax_t& fingerprintBytes, bool& budgetExhausted,
+                          const std::atomic_bool& cancelled, CatalogRecord& record)
+    -> Result<void> {
+    if (budgetExhausted) {
+        record.inputState = AssetInputState::Unknown;
+        record.diagnostic = kFingerprintBudgetDiagnostic;
+        return Result<void>::Ok();
+    }
+    record.inputState = AssetInputState::Current;
+    std::vector<std::byte> buffer(512 * 1024);
+    for (const auto& [locator, expected] : imported.inputFingerprints) {
+        DUCT_TRY(CheckCancelled(cancelled));
+        DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(locator));
+        const auto dependency = source.parent_path() / relative;
+        auto contained = ValidateContainedPath(root, dependency);
+        if (contained.IsErr()) {
+            record.inputState = AssetInputState::Unreadable;
+            record.diagnostic = contained.GetError().Message();
+            break;
+        }
+        std::error_code ec;
+        const bool exists = std::filesystem::exists(dependency, ec);
+        if (ec || !exists) {
+            record.inputState = ec ? AssetInputState::Unreadable : AssetInputState::Missing;
+            record.diagnostic = "Import input is unavailable: " + locator;
+            break;
+        }
+        std::ifstream stream(dependency, std::ios::binary | std::ios::ate);
+        const auto count = stream.tellg();
+        if (!stream || count < 0 || static_cast<std::uintmax_t>(count) > kMaxFileBytes) {
+            record.inputState = AssetInputState::Unreadable;
+            record.diagnostic = "Import input exceeds the read limit or is unreadable: " + locator;
+            break;
+        }
+        const auto inputBytes = static_cast<std::uintmax_t>(count);
+        if (inputBytes > limit - fingerprintBytes) {
+            budgetExhausted = true;
+            record.inputState = AssetInputState::Unknown;
+            record.diagnostic = kFingerprintBudgetDiagnostic;
+            break;
+        }
+        fingerprintBytes += inputBytes;
+        auto remaining = inputBytes;
+        core::Sha256Hasher digest;
+        stream.seekg(0);
+        while (remaining != 0) {
+            DUCT_TRY(CheckCancelled(cancelled));
+            const auto length =
+                static_cast<std::size_t>(std::min<std::uintmax_t>(remaining, buffer.size()));
+            if (!stream.read(reinterpret_cast<char*>(buffer.data()), length))
+                break;
+            digest.Update(std::span(buffer).first(length));
+            remaining -= length;
+        }
+        if (!stream || remaining != 0 || stream.peek() != std::char_traits<char>::eof() ||
+            stream.bad()) {
+            record.inputState = AssetInputState::Unreadable;
+            record.diagnostic = "Import input could not be read consistently: " + locator;
+            break;
+        }
+        if (core::FormatSha256Hex(digest.Digest()) != expected) {
+            record.inputState = AssetInputState::Changed;
+            record.diagnostic = "Import input changed: " + locator;
+            break;
+        }
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto MatchesPackage(const AssetDatabaseEntry& entry,
+                                  const std::optional<core::Sha256Digest>& digest) -> bool {
+    return digest && *digest == entry.sourceContentHash &&
+           core::DeriveArtifactId({.assetId = entry.assetId,
+                                   .sourceContentHash = *digest,
+                                   .importerProfile = entry.importerProfile,
+                                   .subassetKey = entry.subassetKey,
+                                   .platform = entry.platform,
+                                   .format = entry.format}) == entry.artifactId;
+}
+
 } // namespace
 
 auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -> Result<Catalog> {
@@ -359,8 +444,6 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
     std::unordered_map<std::string, std::optional<core::Sha256Digest>> currentPackageDigests;
     std::uintmax_t fingerprintBytes = 0;
     bool fingerprintBudgetExhausted = false;
-    constexpr std::string_view kFingerprintBudgetDiagnostic =
-        "verification deferred / exceeds query byte budget";
     for (const auto& observation : observations) {
         const auto& source = observation.source;
         DUCT_TRY(CheckCancelled(cancelled));
@@ -443,82 +526,25 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
                     }
                 }
                 if (meta.Unwrap().imported && !trashed) {
-                    if (fingerprintBudgetExhausted) {
-                        record.inputState = AssetInputState::Unknown;
-                        record.diagnostic = std::string(kFingerprintBudgetDiagnostic);
-                    } else {
-                        record.inputState = AssetInputState::Current;
-                        for (const auto& [locator, expected] :
-                             meta.Unwrap().imported->inputFingerprints) {
-                            DUCT_TRY(CheckCancelled(cancelled));
-                            DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(locator));
-                            const auto dependency = source.parent_path() / relative;
-                            auto contained = ValidateContainedPath(catalog.projectRoot, dependency);
-                            if (contained.IsErr()) {
-                                record.inputState = AssetInputState::Unreadable;
-                                record.diagnostic = std::string(contained.GetError().Message());
-                                break;
+                    DUCT_TRY(InspectPackageInputs(catalog.projectRoot, source,
+                                                  *meta.Unwrap().imported,
+                                                  query.maxFingerprintBytes, fingerprintBytes,
+                                                  fingerprintBudgetExhausted, cancelled, record));
+                    if (record.inputState == AssetInputState::Current) {
+                        DUCT_TRY_ASSIGN(auto sourceName,
+                                        io::PathToGenericUtf8(identitySource.filename()));
+                        const auto& inputs = *meta.Unwrap().imported;
+                        if (inputs.importerProfile == kReflectionBakeProfile ||
+                            inputs.importerProfile == kIrradianceBakeProfile ||
+                            inputs.importerProfile == kSurfaceLightmapBakeProfile) {
+                            const auto root = inputs.inputFingerprints.find(sourceName);
+                            if (root != inputs.inputFingerprints.end()) {
+                                DUCT_TRY_ASSIGN(auto digest, core::ParseSha256Hex(root->second));
+                                currentPackageDigests[record.sourcePath] = digest;
                             }
-                            const bool exists = std::filesystem::exists(dependency, ec);
-                            if (ec || !exists) {
-                                record.inputState =
-                                    ec ? AssetInputState::Unreadable : AssetInputState::Missing;
-                                record.diagnostic = "Import input is unavailable: " + locator;
-                                break;
-                            }
-                            std::ifstream stream(dependency, std::ios::binary | std::ios::ate);
-                            const auto count = stream.tellg();
-                            if (!stream || count < 0 ||
-                                static_cast<std::uintmax_t>(count) > 512ULL * 1024 * 1024) {
-                                record.inputState = AssetInputState::Unreadable;
-                                record.diagnostic =
-                                    "Import input exceeds the read limit or is unreadable: " +
-                                    locator;
-                                break;
-                            }
-                            const auto inputBytes = static_cast<std::uintmax_t>(count);
-                            if (fingerprintBytes > query.maxFingerprintBytes ||
-                                inputBytes > query.maxFingerprintBytes - fingerprintBytes) {
-                                fingerprintBudgetExhausted = true;
-                                record.inputState = AssetInputState::Unknown;
-                                record.diagnostic = std::string(kFingerprintBudgetDiagnostic);
-                                break;
-                            }
-                            fingerprintBytes += inputBytes;
-                            std::vector<std::byte> bytes(static_cast<std::size_t>(count));
-                            stream.seekg(0);
-                            stream.read(reinterpret_cast<char*>(bytes.data()),
-                                        static_cast<std::streamsize>(bytes.size()));
-                            if (!stream || stream.peek() != std::char_traits<char>::eof()) {
-                                record.inputState = AssetInputState::Unreadable;
-                                record.diagnostic =
-                                    "Import input could not be read consistently: " + locator;
-                                break;
-                            }
-                            if (core::FormatSha256Hex(core::Sha256(bytes)) != expected) {
-                                record.inputState = AssetInputState::Changed;
-                                record.diagnostic = "Import input changed: " + locator;
-                                break;
-                            }
-                        }
-                        if (record.inputState == AssetInputState::Current) {
-                            DUCT_TRY_ASSIGN(auto sourceName,
-                                            io::PathToGenericUtf8(identitySource.filename()));
-                            const auto& inputs = *meta.Unwrap().imported;
-                            if (inputs.importerProfile == kReflectionBakeProfile ||
-                                inputs.importerProfile == kIrradianceBakeProfile ||
-                                inputs.importerProfile == kSurfaceLightmapBakeProfile) {
-                                const auto root = inputs.inputFingerprints.find(sourceName);
-                                if (root != inputs.inputFingerprints.end()) {
-                                    DUCT_TRY_ASSIGN(auto digest,
-                                                    core::ParseSha256Hex(root->second));
-                                    currentPackageDigests[record.sourcePath] = digest;
-                                }
-                            } else {
-                                currentPackageDigests[record.sourcePath] =
-                                    CurrentSourcePackageDigest(sourceName,
-                                                               inputs.inputFingerprints);
-                            }
+                        } else {
+                            currentPackageDigests[record.sourcePath] =
+                                CurrentSourcePackageDigest(sourceName, inputs.inputFingerprints);
                         }
                     }
                 }
@@ -604,18 +630,7 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
             continue;
         }
         const auto digest = currentPackageDigests.find(record.sourcePath);
-        const bool packageMatches = digest != currentPackageDigests.end() &&
-                                    digest->second.has_value() &&
-                                    *digest->second == entry.sourceContentHash;
-        const bool artifactMatches = packageMatches && core::DeriveArtifactId({
-                                                           .assetId = entry.assetId,
-                                                           .sourceContentHash = *digest->second,
-                                                           .importerProfile = entry.importerProfile,
-                                                           .subassetKey = entry.subassetKey,
-                                                           .platform = entry.platform,
-                                                           .format = entry.format,
-                                                       }) == entry.artifactId;
-        if (!artifactMatches) {
+        if (digest == currentPackageDigests.end() || !MatchesPackage(entry, digest->second)) {
             record.inputState = AssetInputState::Changed;
             record.diagnostic = "Recorded artifact does not match the current source package";
         }
@@ -627,6 +642,73 @@ auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled) -
     DUCT_TRY(CheckCancelled(cancelled));
     DUCT_TRY(readSession->ValidatePublication());
     return Result<Catalog>::Ok(std::move(catalog));
+}
+
+auto ValidatePlacementAssetGroup(const Catalog& catalog, const CatalogRecord& source,
+                                 std::span<const CatalogRecord* const> records) -> Result<void> {
+    const auto fail = [](std::string message) {
+        return Result<void>::Err(ErrorCode::InvalidState, std::move(message),
+                                 ErrorSubsystem::Tooling);
+    };
+    DUCT_TRY_ASSIGN(auto relative, io::PathFromUtf8(source.sourcePath));
+    const auto sourcePath = catalog.projectRoot / relative;
+    const auto metaPath = SourceMetaPathFor(sourcePath);
+    DUCT_TRY(ValidateContainedPath(catalog.projectRoot, sourcePath));
+    DUCT_TRY(ValidateContainedPath(catalog.projectRoot, metaPath));
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(sourcePath, ec) || ec)
+        return fail("Placed asset source is unavailable");
+    if (std::filesystem::file_size(metaPath, ec) > 1024 * 1024 || ec)
+        return fail("Placed asset metadata is unavailable or exceeds its byte limit");
+    DUCT_TRY_ASSIGN(const auto meta, LoadSourceMeta(sourcePath));
+    if (source.sourceAssetId != meta.assetId)
+        return fail("Placed asset source identity changed; refresh the asset catalog");
+
+    std::optional<core::Sha256Digest> digest;
+    if (meta.imported) {
+        std::uintmax_t bytes = 0;
+        bool budgetExhausted = false;
+        const std::atomic_bool cancelled = false;
+        CatalogRecord observation;
+        constexpr std::uintmax_t kMaxPlacementInputBytes = 8ULL * 1024 * 1024 * 1024;
+        DUCT_TRY(InspectPackageInputs(catalog.projectRoot, sourcePath, *meta.imported,
+                                      kMaxPlacementInputBytes, bytes, budgetExhausted, cancelled,
+                                      observation));
+        if (observation.inputState != AssetInputState::Current)
+            return fail(std::move(observation.diagnostic));
+        DUCT_TRY_ASSIGN(const auto sourceName, io::PathToGenericUtf8(sourcePath.filename()));
+        digest = CurrentSourcePackageDigest(sourceName, meta.imported->inputFingerprints);
+        if (!digest)
+            return fail("Placed asset source fingerprint is missing");
+    }
+
+    DUCT_TRY_ASSIGN(const auto database, ReadIndex(catalog.projectRoot));
+    std::unordered_map<core::AssetId, const AssetDatabaseEntry*, core::AssetIdHash> entries;
+    for (const auto& entry : database.GetEntries())
+        if (entry.sourcePath == source.sourcePath)
+            entries.emplace(entry.assetId, &entry);
+    for (const auto* row : records) {
+        const auto& expected = *row->artifact;
+        const auto entry = entries.find(expected.assetId);
+        const auto child = meta.subassets.find(row->subassetKey);
+        const bool validOwner = row->subassetKey.empty() ? expected.assetId == meta.assetId
+                                                         : child != meta.subassets.end() &&
+                                                               child->second == expected.assetId;
+        if (!validOwner || entry == entries.end())
+            return fail("Placed asset dependency identity changed; refresh the asset catalog");
+        const auto& live = *entry->second;
+        if (live.subassetKey != expected.subassetKey || live.artifactId != expected.artifactId ||
+            live.latestOutputPath != expected.latestOutputPath || live.kind != expected.kind ||
+            live.slot != expected.slot || live.typeName != expected.typeName ||
+            (meta.imported && !MatchesPackage(live, digest)))
+            return fail("Placed asset dependency publication does not match the catalog");
+        DUCT_TRY_ASSIGN(auto locator, io::PathFromUtf8(live.latestOutputPath));
+        const auto artifact = catalog.projectRoot / locator;
+        DUCT_TRY(ValidateContainedPath(catalog.projectRoot, artifact));
+        if (!std::filesystem::is_regular_file(artifact, ec) || ec)
+            return fail("Placed asset artifact is unavailable: " + live.latestOutputPath);
+    }
+    return Result<void>::Ok();
 }
 
 } // namespace duct::asset_database

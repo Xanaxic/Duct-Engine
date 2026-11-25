@@ -572,7 +572,7 @@ flowchart TB
 
 | id | layer | title | status | targets | doc | depends_on |
 | --- | --- | --- | --- | --- | --- | --- |
-| core | L0 | Core Foundation | v0 | duct_core | [01-core/02-core-foundation.md](01-core/02-core-foundation.md) |  |
+| core | L0 | Core Foundation | v0 | duct_core, duct_sha256_kernel | [01-core/02-core-foundation.md](01-core/02-core-foundation.md) |  |
 | error-policy | L0 | Error Policy | v0 |  | [01-core/error-policy.md](01-core/error-policy.md) | core |
 | foundation-lifetime | L0 | Foundation Lifetime | v0 |  | [01-core/foundation-lifetime.md](01-core/foundation-lifetime.md) | core |
 | identity-handles | L0 | Identity And Handles | v0 |  | [01-core/identity-handles.md](01-core/identity-handles.md) | core, foundation-lifetime |
@@ -597,7 +597,7 @@ flowchart TB
 | gpu-upload | L4 | GPU Upload | v0 | duct_gpu_upload | [01-core/03d-gpu-upload.md](01-core/03d-gpu-upload.md) | core, rendering-rhi, gpu-runtime, resource |
 | import-graph | L4 | Import Graph | v0 |  | [02-systems/06b-import-graph.md](02-systems/06b-import-graph.md) | core, resource, asset-identity-database, texture-codec, job-system |
 | post-processing | L4 | Post-Processing | v0 | duct_postprocess | [02-systems/16-post-processing.md](02-systems/16-post-processing.md) | core, rendering-rhi, gpu-runtime, render-core, pipeline-cache |
-| resource | L4 | Resource | v0 | duct_resource | [02-systems/06-resource.md](02-systems/06-resource.md) | core |
+| resource | L4 | Resource | v0 | duct_resource, duct_mesh_resource_kernel | [02-systems/06-resource.md](02-systems/06-resource.md) | core |
 | runtime-resource-resolution | L4 | Runtime Resource Resolution | v0 |  | [02-systems/06d-runtime-resource-resolution.md](02-systems/06d-runtime-resource-resolution.md) | core, resource |
 | texture-codec | L4 | Texture Codec | v0 | duct_texture_codec, duct_material_bc7 | [02-systems/texture-codec.md](02-systems/texture-codec.md) | core, resource |
 | render-assets | L5 | Render Assets | v0 | duct_render_assets, duct_render_residency | [01-core/03l-render-assets.md](01-core/03l-render-assets.md) | core, resource, job-system, rendering-rhi, gpu-runtime, gpu-upload, render-core |
@@ -635,7 +635,7 @@ flowchart TB
 | application | L12 | Application | v0 | duct_application | [05-infrastructure/12-application.md](05-infrastructure/12-application.md) | core, platform, rendering-rhi, render-core, render-runtime, render-pipeline-forward, scene-renderer, pipeline-cache, gpu-runtime, job-system, resource, ecs, scene, camera |
 | build-system | L12 | Build System | v0 |  | [05-infrastructure/15-build-system.md](05-infrastructure/15-build-system.md) |  |
 | debugging | L12 | Debugging | planned |  | [05-infrastructure/30-debugging.md](05-infrastructure/30-debugging.md) | core, rendering-rhi, runtime-ui, platform |
-| editor-app | L12 | Editor App | v1 | duct_editor_app | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-assets, gpu-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli, texture-codec |
+| editor-app | L12 | Editor App | v1 | duct_editor_app, duct_viewport_pick_kernel | [05-infrastructure/editor-app.md](05-infrastructure/editor-app.md) | core, job-system, platform, application, render-runtime, render-assets, gpu-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli, texture-codec |
 | editor-project | L12 | Editor Project | v0 | duct_editor_project | [05-infrastructure/editor-project.md](05-infrastructure/editor-project.md) | core, serialization, scene, ecs |
 | editor-window-hosts | L12 | Editor Window Hosts | v0 |  | [04-editor/editor-window-hosts.md](04-editor/editor-window-hosts.md) | core, platform, application, imgui-backend, dgui, ui-runtime |
 | editor-workspace-runtime | L12 | Editor Workspace Runtime | v0 |  | [04-editor/editor-workspace-runtime.md](04-editor/editor-workspace-runtime.md) | core, platform, editor-framework, editor-widgets, dgui, ui-runtime |

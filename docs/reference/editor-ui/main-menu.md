@@ -96,7 +96,8 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | Light ▸ Rectangle | | 已接通 | `duct.command.create.light.rectangle`；顶栏和 Hierarchy 空白创建朝 −Y 的原点根实体，选中后按现有 Frame Scene 条件取景。 |
 | Camera | | ○ | |
 | — | | | |
-| Environment ▸ Sky / Reflection Probe | | ✓ | |
+| Environment ▸ Environment | | ✓ | `duct.command.create.environment.environment`；创建并选中 Physical Sky 环境，可撤销／重做。已有活动环境时，新建项不激活。 |
+| Environment ▸ Reflection Probe / Irradiance Volume | | ✓ | |
 | Audio Source | | ○ | |
 | Prefab Instance… | | ○ | |
 
@@ -156,7 +157,7 @@ Asset Browser 焦点下不触发，文本编辑时沿用原生文本输入拦截
 | 项 | 键 | 状 | 备注 |
 |---|---|---|---|
 | Scene Settings… | | ○ | |
-| Environment… | | ○ | 天空、IBL、雾 |
+| Environment… | | ✓ | `duct.command.scene.environment`；选中现有环境（优先活动项），没有则创建。通过 Inspector 编辑天空、雾、曝光、AO 与 Bloom。 |
 | Lighting ▸ Bake / Clear Baked | | ○ | |
 | — | | | |
 | Add Scene… | | ○ | 多场景 |

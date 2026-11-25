@@ -7,6 +7,7 @@
 #include "engine/core/math/epsilon.h"
 #include "engine/core/reflection/type_registry.h"
 #include "engine/rendering/scene_renderer/builtin_assets.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/reflection_probe.h"
 #include "engine/scene/components/scene_id.h"
@@ -755,6 +756,32 @@ auto SceneEditCoordinator::CreateReflectionProbe() -> Result<void> {
     auto command = std::make_unique<editor_documents::CreateReflectionProbeCommand>();
     const auto id = command->EntityId();
     return Instantiate({.command = std::move(command), .selection = {id}});
+}
+
+auto SceneEditCoordinator::CreateEnvironment() -> Result<void> {
+    if (!CanEditScene())
+        return Result<void>::Ok();
+    auto command = std::make_unique<editor_documents::CreateEnvironmentCommand>();
+    const auto id = command->EntityId();
+    return Instantiate({.command = std::move(command), .selection = {id}});
+}
+
+auto SceneEditCoordinator::SelectOrCreateEnvironment() -> Result<void> {
+    if (!CanEditScene())
+        return Result<void>::Ok();
+    std::optional<core::SceneEntityId> active;
+    std::optional<core::SceneEntityId> inactive;
+    editContext_->sceneWorld->GetWorld()
+        .ForEachEntityWith<const scene::EnvironmentComponent, const scene::SceneId>(
+            [&](auto, const scene::EnvironmentComponent& environment, const scene::SceneId& id) {
+                auto& chosen = environment.isActive ? active : inactive;
+                if (!chosen ||
+                    std::pair{id.value.hi, id.value.lo} < std::pair{chosen->hi, chosen->lo})
+                    chosen = id.value;
+            });
+    const auto target = active ? active : inactive;
+    return target ? RequestSelection({.source = SelectionSource::Command, .targets = {*target}})
+                  : CreateEnvironment();
 }
 
 auto SceneEditCoordinator::CreateIrradianceVolume() -> Result<void> {

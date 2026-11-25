@@ -6,7 +6,7 @@
 
 | order | id | layer | status | targets | direct dependencies |
 | --- | --- | --- | --- | --- | --- |
-| 1 | core | L0 | v0 | duct_core |  |
+| 1 | core | L0 | v0 | duct_core, duct_sha256_kernel |  |
 | 2 | error-policy | L0 | v0 |  | core |
 | 3 | foundation-lifetime | L0 | v0 |  | core |
 | 4 | identity-handles | L0 | v0 |  | core, foundation-lifetime |
@@ -26,7 +26,7 @@
 | 18 | ecs-command-buffer | L3 | v0 |  | ecs |
 | 19 | ecs-scheduler | L3 | v0 |  | ecs, ecs-command-buffer |
 | 20 | serialization | L3 | v0 | duct_serialization | core |
-| 21 | resource | L4 | v0 | duct_resource | core |
+| 21 | resource | L4 | v0 | duct_resource, duct_mesh_resource_kernel | core |
 | 22 | asset-identity-database | L4 | v0 | duct_asset_database | core, resource |
 | 23 | texture-codec | L4 | v0 | duct_texture_codec, duct_material_bc7 | core, resource |
 | 24 | import-graph | L4 | v0 |  | core, resource, asset-identity-database, texture-codec, job-system |
@@ -71,7 +71,7 @@
 | 63 | debugging | L12 | planned |  | core, rendering-rhi, runtime-ui, platform |
 | 64 | editor-project | L12 | v0 | duct_editor_project | core, serialization, scene, ecs |
 | 65 | tools-cli | L12 | v0 | duct_asset_manifest_io, duct_asset_importer_core, duct_asset_importer, duct_xatlas, duct_import_texture_kernels | core, resource, render-assets, asset-identity-database, texture-codec, job-system |
-| 66 | editor-app | L12 | v1 | duct_editor_app | core, job-system, platform, application, render-runtime, render-assets, gpu-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli, texture-codec |
+| 66 | editor-app | L12 | v1 | duct_editor_app, duct_viewport_pick_kernel | core, job-system, platform, application, render-runtime, render-assets, gpu-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli, texture-codec |
 | 67 | editor-window-hosts | L12 | v0 |  | core, platform, application, imgui-backend, dgui, ui-runtime |
 | 68 | editor-workspace-runtime | L12 | v0 |  | core, platform, editor-framework, editor-widgets, dgui, ui-runtime |
 | 69 | localization | L12 | planned |  | resource, runtime-ui |
@@ -235,49 +235,52 @@
 ## Target Link Tree
 
 - `duct_core` -> (none)
-- `duct_jobs` -> `duct_core`
-- `duct_platform` -> `duct_core`
-- `duct_startup_presentation` -> `duct_core`
-- `duct_gpu_runtime` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`
-- `duct_shader_system` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`
-- `duct_render_core` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`
-- `duct_rhi` -> `duct_core`, `duct_platform`
-- `duct_rhi_vulkan` -> `duct_core`, `duct_platform`
-- `duct_rhi_d3d12` -> `duct_core`, `duct_platform`
-- `duct_rhi_dispatch` -> `duct_core`, `duct_platform`
-- `duct_frame_graph` -> `duct_core`, `duct_platform`
-- `duct_ecs` -> `duct_core`
-- `duct_serialization` -> `duct_core`
-- `duct_asset_database` -> `duct_core`, `duct_resource`
-- `duct_gpu_upload` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_resource`
-- `duct_postprocess` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_render_core`, `duct_shader_system`
-- `duct_resource` -> `duct_core`
-- `duct_texture_codec` -> `duct_core`, `duct_resource`
-- `duct_material_bc7` -> `duct_core`, `duct_resource`
-- `duct_render_assets` -> `duct_core`, `duct_resource`, `duct_jobs`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_gpu_upload`, `duct_render_core`
-- `duct_render_residency` -> `duct_core`, `duct_resource`, `duct_jobs`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_gpu_upload`, `duct_render_core`
-- `duct_scene` -> `duct_ecs`, `duct_serialization`, `duct_resource`
-- `duct_scene_renderer` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_ecs`, `duct_jobs`, `duct_resource`, `duct_render_assets`, `duct_render_residency`, `duct_scene`
-- `duct_camera` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_serialization`
-- `duct_render_pipeline_forward` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_transient_runtime`, `duct_scene_renderer`, `duct_render_assets`, `duct_render_residency`, `duct_postprocess`, `duct_gpu_runtime`, `duct_resource`, `duct_shader_system`
-- `duct_render_pipeline_forward_runtime_provider` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_transient_runtime`, `duct_scene_renderer`, `duct_render_assets`, `duct_render_residency`, `duct_postprocess`, `duct_gpu_runtime`, `duct_resource`, `duct_shader_system`
-- `duct_render_runtime` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_scene`, `duct_scene_renderer`, `duct_gpu_runtime`, `duct_render_assets`, `duct_render_residency`, `duct_shader_system`
-- `duct_render_transient_runtime` -> `duct_core`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_gpu_runtime`
-- `duct_imgui_backend` -> `duct_core`, `duct_ui_theme`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_shader_system`, `duct_platform`
-- `duct_ui_runtime` -> `duct_core`, `duct_ui_theme`
-- `duct_ui_theme` -> `duct_core`
-- `duct_dgui` -> `duct_core`, `duct_ui_theme`, `duct_ui_runtime`
-- `duct_editor_widgets` -> `duct_core`, `duct_ui_theme`, `duct_ui_runtime`, `duct_dgui`
-- `duct_editor_documents` -> `duct_core`, `duct_editor_framework`, `duct_ecs`, `duct_scene`
-- `duct_editor_framework` -> `duct_core`, `duct_editor_widgets`, `duct_dgui`, `duct_ui_runtime`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_camera`, `duct_serialization`, `duct_platform`
-- `duct_editor_tools` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_editor_framework`, `duct_editor_widgets`
-- `duct_application` -> `duct_core`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_pipeline_forward`, `duct_render_pipeline_forward_runtime_provider`, `duct_scene_renderer`, `duct_shader_system`, `duct_gpu_runtime`, `duct_jobs`, `duct_resource`, `duct_ecs`, `duct_scene`, `duct_camera`
-- `duct_editor_app` -> `duct_core`, `duct_jobs`, `duct_platform`, `duct_application`, `duct_render_runtime`, `duct_render_assets`, `duct_render_residency`, `duct_gpu_runtime`, `duct_render_pipeline_forward`, `duct_render_pipeline_forward_runtime_provider`, `duct_shader_system`, `duct_editor_framework`, `duct_editor_tools`, `duct_editor_documents`, `duct_editor_project`, `duct_editor_widgets`, `duct_dgui`, `duct_imgui_backend`, `duct_ui_theme`, `duct_ui_runtime`, `duct_startup_presentation`, `duct_camera`, `duct_resource`, `duct_scene`, `duct_asset_database`, `duct_asset_manifest_io`, `duct_asset_importer_core`, `duct_asset_importer`, `duct_xatlas`, `duct_import_texture_kernels`, `duct_texture_codec`, `duct_material_bc7`
-- `duct_editor_project` -> `duct_core`, `duct_serialization`, `duct_scene`, `duct_ecs`
-- `duct_networking` -> `duct_core`
-- `duct_replication` -> `duct_core`, `duct_ecs`, `duct_scene`, `duct_networking`
-- `duct_asset_manifest_io` -> `duct_core`, `duct_resource`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`
-- `duct_asset_importer_core` -> `duct_core`, `duct_resource`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`
-- `duct_asset_importer` -> `duct_core`, `duct_resource`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`
-- `duct_xatlas` -> `duct_core`, `duct_resource`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`
-- `duct_import_texture_kernels` -> `duct_core`, `duct_resource`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`
+- `duct_sha256_kernel` -> (none)
+- `duct_jobs` -> `duct_core`, `duct_sha256_kernel`
+- `duct_platform` -> `duct_core`, `duct_sha256_kernel`
+- `duct_startup_presentation` -> `duct_core`, `duct_sha256_kernel`
+- `duct_gpu_runtime` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`
+- `duct_shader_system` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`
+- `duct_render_core` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`
+- `duct_rhi` -> `duct_core`, `duct_sha256_kernel`, `duct_platform`
+- `duct_rhi_vulkan` -> `duct_core`, `duct_sha256_kernel`, `duct_platform`
+- `duct_rhi_d3d12` -> `duct_core`, `duct_sha256_kernel`, `duct_platform`
+- `duct_rhi_dispatch` -> `duct_core`, `duct_sha256_kernel`, `duct_platform`
+- `duct_frame_graph` -> `duct_core`, `duct_sha256_kernel`, `duct_platform`
+- `duct_ecs` -> `duct_core`, `duct_sha256_kernel`
+- `duct_serialization` -> `duct_core`, `duct_sha256_kernel`
+- `duct_asset_database` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`
+- `duct_gpu_upload` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_resource`, `duct_mesh_resource_kernel`
+- `duct_postprocess` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_render_core`, `duct_shader_system`
+- `duct_resource` -> `duct_core`, `duct_sha256_kernel`
+- `duct_mesh_resource_kernel` -> `duct_core`, `duct_sha256_kernel`
+- `duct_texture_codec` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`
+- `duct_material_bc7` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`
+- `duct_render_assets` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_jobs`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_gpu_upload`, `duct_render_core`
+- `duct_render_residency` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_jobs`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_gpu_runtime`, `duct_gpu_upload`, `duct_render_core`
+- `duct_scene` -> `duct_ecs`, `duct_serialization`, `duct_resource`, `duct_mesh_resource_kernel`
+- `duct_scene_renderer` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_ecs`, `duct_jobs`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_render_assets`, `duct_render_residency`, `duct_scene`
+- `duct_camera` -> `duct_core`, `duct_sha256_kernel`, `duct_ecs`, `duct_scene`, `duct_serialization`
+- `duct_render_pipeline_forward` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_transient_runtime`, `duct_scene_renderer`, `duct_render_assets`, `duct_render_residency`, `duct_postprocess`, `duct_gpu_runtime`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_shader_system`
+- `duct_render_pipeline_forward_runtime_provider` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_transient_runtime`, `duct_scene_renderer`, `duct_render_assets`, `duct_render_residency`, `duct_postprocess`, `duct_gpu_runtime`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_shader_system`
+- `duct_render_runtime` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_scene`, `duct_scene_renderer`, `duct_gpu_runtime`, `duct_render_assets`, `duct_render_residency`, `duct_shader_system`
+- `duct_render_transient_runtime` -> `duct_core`, `duct_sha256_kernel`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_gpu_runtime`
+- `duct_imgui_backend` -> `duct_core`, `duct_sha256_kernel`, `duct_ui_theme`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_shader_system`, `duct_platform`
+- `duct_ui_runtime` -> `duct_core`, `duct_sha256_kernel`, `duct_ui_theme`
+- `duct_ui_theme` -> `duct_core`, `duct_sha256_kernel`
+- `duct_dgui` -> `duct_core`, `duct_sha256_kernel`, `duct_ui_theme`, `duct_ui_runtime`
+- `duct_editor_widgets` -> `duct_core`, `duct_sha256_kernel`, `duct_ui_theme`, `duct_ui_runtime`, `duct_dgui`
+- `duct_editor_documents` -> `duct_core`, `duct_sha256_kernel`, `duct_editor_framework`, `duct_ecs`, `duct_scene`
+- `duct_editor_framework` -> `duct_core`, `duct_sha256_kernel`, `duct_editor_widgets`, `duct_dgui`, `duct_ui_runtime`, `duct_ecs`, `duct_scene`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_camera`, `duct_serialization`, `duct_platform`
+- `duct_editor_tools` -> `duct_core`, `duct_sha256_kernel`, `duct_ecs`, `duct_scene`, `duct_editor_framework`, `duct_editor_widgets`
+- `duct_application` -> `duct_core`, `duct_sha256_kernel`, `duct_platform`, `duct_rhi`, `duct_rhi_vulkan`, `duct_rhi_d3d12`, `duct_rhi_dispatch`, `duct_frame_graph`, `duct_render_core`, `duct_render_runtime`, `duct_render_pipeline_forward`, `duct_render_pipeline_forward_runtime_provider`, `duct_scene_renderer`, `duct_shader_system`, `duct_gpu_runtime`, `duct_jobs`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_ecs`, `duct_scene`, `duct_camera`
+- `duct_editor_app` -> `duct_core`, `duct_sha256_kernel`, `duct_jobs`, `duct_platform`, `duct_application`, `duct_render_runtime`, `duct_render_assets`, `duct_render_residency`, `duct_gpu_runtime`, `duct_render_pipeline_forward`, `duct_render_pipeline_forward_runtime_provider`, `duct_shader_system`, `duct_editor_framework`, `duct_editor_tools`, `duct_editor_documents`, `duct_editor_project`, `duct_editor_widgets`, `duct_dgui`, `duct_imgui_backend`, `duct_ui_theme`, `duct_ui_runtime`, `duct_startup_presentation`, `duct_camera`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_scene`, `duct_asset_database`, `duct_asset_manifest_io`, `duct_asset_importer_core`, `duct_asset_importer`, `duct_xatlas`, `duct_import_texture_kernels`, `duct_texture_codec`, `duct_material_bc7`
+- `duct_viewport_pick_kernel` -> `duct_core`, `duct_sha256_kernel`, `duct_jobs`, `duct_platform`, `duct_application`, `duct_render_runtime`, `duct_render_assets`, `duct_render_residency`, `duct_gpu_runtime`, `duct_render_pipeline_forward`, `duct_render_pipeline_forward_runtime_provider`, `duct_shader_system`, `duct_editor_framework`, `duct_editor_tools`, `duct_editor_documents`, `duct_editor_project`, `duct_editor_widgets`, `duct_dgui`, `duct_imgui_backend`, `duct_ui_theme`, `duct_ui_runtime`, `duct_startup_presentation`, `duct_camera`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_scene`, `duct_asset_database`, `duct_asset_manifest_io`, `duct_asset_importer_core`, `duct_asset_importer`, `duct_xatlas`, `duct_import_texture_kernels`, `duct_texture_codec`, `duct_material_bc7`
+- `duct_editor_project` -> `duct_core`, `duct_sha256_kernel`, `duct_serialization`, `duct_scene`, `duct_ecs`
+- `duct_networking` -> `duct_core`, `duct_sha256_kernel`
+- `duct_replication` -> `duct_core`, `duct_sha256_kernel`, `duct_ecs`, `duct_scene`, `duct_networking`
+- `duct_asset_manifest_io` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`
+- `duct_asset_importer_core` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`
+- `duct_asset_importer` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`
+- `duct_xatlas` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`
+- `duct_import_texture_kernels` -> `duct_core`, `duct_sha256_kernel`, `duct_resource`, `duct_mesh_resource_kernel`, `duct_render_assets`, `duct_render_residency`, `duct_asset_database`, `duct_texture_codec`, `duct_material_bc7`, `duct_jobs`

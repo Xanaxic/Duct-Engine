@@ -537,6 +537,7 @@ auto DomainSession::EndFrame() -> Result<void> {
                                  ErrorSubsystem::Editor);
     }
     auto ended = impl_->sceneEdit->EndFrame();
+    impl_->viewportPicker.PruneUnloadedMeshes(*impl_->resources);
     impl_->frameWorld = nullptr;
     impl_->editContext.sceneWorld = nullptr;
     impl_->frameActive = false;

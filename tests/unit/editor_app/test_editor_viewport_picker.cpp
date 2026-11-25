@@ -13,6 +13,8 @@
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/angle.h"
+#include "engine/core/math/intersections.h"
+#include "engine/core/math/picking.h"
 #include "engine/core/math/projection.h"
 #include "engine/core/math/quat.h"
 #include "engine/ecs/world.h"
@@ -47,8 +49,13 @@
 #include "tests/shared/ui_draw_test_support.h"
 #include "tests/unit/dgui/dgui_test_frame.h"
 
+#include "tests/shared/scoped_env_var.h"
+
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -178,6 +185,111 @@ struct PickerScene {
         };
     }
 };
+
+TEST(EditorViewportPicker, BvhMatchesTriangleReferenceForTransformedAndCoplanarMeshes) {
+    PickerScene scene;
+    const auto rotation = math::Quat::FromEuler(0.24F, -0.28F, 0.12F);
+    const std::array placements{
+        scene::Transform{
+            .position = {0.2F, 0.04F, 0.6F}, .rotation = rotation, .scale = {1.4F, 0.8F, 0.45F}},
+        scene::Transform{
+            .position = {0.2F, 0.04F, 0.6F}, .rotation = rotation, .scale = {1.4F, 0.8F, 0.45F}},
+        scene::Transform{.position = {-0.4F, 0, -0.9F}, .scale = {0.9F, 1.0F, 1.0F}},
+    };
+    const std::array<core::SceneEntityId, 3> ids{{{4, 3}, {4, 2}, {4, 1}}};
+    std::array<math::float4x4, 3> transforms;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        scene.SpawnCube(placements[i], ids[i]);
+        transforms[i] = math::float4x4::TRS(placements[i].position, placements[i].rotation,
+                                            placements[i].scale);
+    }
+    scene.camera.yawRadians = 0.045F;
+    scene.camera.pitchRadians = 0.015F;
+    const auto referenceMesh = MakeUnitCubeMesh();
+    const auto vertices = referenceMesh.GetVertices();
+    const auto indices = referenceMesh.GetIndices();
+    const auto transform = [](const math::float4x4& model, math::float3 p) {
+        const auto d = model * math::float4{p.x, p.y, p.z, 1};
+        return math::float3{d.x, d.y, d.z};
+    };
+    std::size_t hits = 0;
+    for (const auto x : {181.0F, 268.0F, 301.0F, 331.0F, 357.0F, 420.0F}) {
+        for (const auto y : {215.0F, 240.0F, 263.0F}) {
+            const auto request = scene.MakeRequest({x, y});
+            const auto ray =
+                math::TryBuildPickingRay(x, y, request.inverseViewProjection, 640, 480).Unwrap();
+            std::optional<ViewportPickHit> expected;
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                for (std::size_t j = 0; j < indices.size(); j += 3) {
+                    const math::Triangle tri{
+                        transform(transforms[i], vertices[indices[j]].position),
+                        transform(transforms[i], vertices[indices[j + 1]].position),
+                        transform(transforms[i], vertices[indices[j + 2]].position)};
+                    float t, u, v;
+                    if (!math::IntersectRayTriangle(ray, tri, t, u, v))
+                        continue;
+                    if (expected &&
+                        (t > expected->worldDistance ||
+                         (t == expected->worldDistance && ids[i].lo >= expected->entityId.lo)))
+                        continue;
+                    auto normal = math::Cross(tri.v1 - tri.v0, tri.v2 - tri.v0);
+                    normal /= math::Length(normal);
+                    expected = ViewportPickHit{
+                        .entityId = ids[i],
+                        .worldPosition = ray.origin + t * ray.direction,
+                        .worldDistance = t,
+                        .worldNormal = math::Dot(normal, ray.direction) > 0 ? -normal : normal};
+                }
+            }
+            const auto picked =
+                scene.picker.Pick(request, scene.sceneWorld, scene.assets, scene.resources);
+            ASSERT_TRUE(picked.IsOk());
+            EXPECT_EQ(picked.Unwrap().hit.has_value(), expected.has_value());
+            if (!picked.Unwrap().hit || !expected)
+                continue;
+            ++hits;
+            const auto& hit = *picked.Unwrap().hit;
+            EXPECT_EQ(hit.entityId, expected->entityId);
+            EXPECT_NEAR(hit.worldDistance, expected->worldDistance, 1e-4F);
+            EXPECT_LT(math::Length(hit.worldPosition - expected->worldPosition), 1e-4F);
+            ASSERT_TRUE(hit.worldNormal);
+            EXPECT_LT(math::Length(*hit.worldNormal - *expected->worldNormal), 1e-4F);
+        }
+    }
+    EXPECT_GT(hits, 2U);
+}
+
+TEST(EditorViewportPicker, UnloadAndSlotReuseNeverUseThePreviousMeshBounds) {
+    PickerScene scene;
+    scene.SpawnCube({});
+    const auto pick = [&](dgui::Vec2 point) {
+        return scene.picker.Pick(scene.MakeRequest(point), scene.sceneWorld, scene.assets,
+                                 scene.resources);
+    };
+    ASSERT_TRUE(pick({320, 240}).Unwrap().hit);
+    const auto initial = scene.resources.FindLoaded<MeshResource>("/meshes/cube").Unwrap();
+    ASSERT_TRUE(scene.resources.Unload(initial).IsOk());
+    scene.picker.PruneUnloadedMeshes(scene.resources);
+    const auto empty = scene.resources.RegisterLoaded("/meshes/cube", MeshResource{}).Unwrap();
+    EXPECT_EQ(initial.index, empty.index);
+    EXPECT_NE(initial.generation, empty.generation);
+    EXPECT_FALSE(pick({320, 240}).Unwrap().hit);
+    ASSERT_TRUE(scene.resources.Unload(empty).IsOk());
+
+    const auto cube = MakeUnitCubeMesh();
+    std::vector<StaticMeshVertex> vertices(cube.GetVertices().begin(), cube.GetVertices().end());
+    for (auto& vertex : vertices)
+        vertex.position.x += 2.0F;
+    std::vector<std::uint32_t> indices(cube.GetIndices().begin(), cube.GetIndices().end());
+    ASSERT_TRUE(
+        scene.resources
+            .RegisterLoaded("/meshes/cube", MeshResource(std::move(vertices), std::move(indices)))
+            .IsOk());
+    EXPECT_FALSE(pick({320, 240}).Unwrap().hit);
+    const auto hit = pick(scene.PointerForWorld({2, 0, 0.5F})).Unwrap().hit;
+    ASSERT_TRUE(hit);
+    EXPECT_NEAR(hit->worldPosition.x, 2.0F, 1e-4F);
+}
 
 TEST(EditorViewportIcons, ScreenSizeClipDepthAndDeterministicOverlap) {
     PickerScene scene;
@@ -2177,6 +2289,63 @@ TEST(EditorViewportEntityMarkers, PreviewProjectionStaysInWorldSpaceForTurnedAnd
         EXPECT_FALSE(render::ReflectionProbePreviewBounds(
             camera.position, view.viewProjectionMatrix, camera.position));
     }
+}
+
+TEST(EditorLargeScene, MeasureSponzaPicking) {
+    const auto root = tests::ScopedEnvVar::GetEnv("DUCT_EDITOR_SCENE_BENCH_ROOT");
+    if (!root)
+        GTEST_SKIP() << "Set DUCT_EDITOR_SCENE_BENCH_ROOT to the isolated fixture root";
+    PickerScene scene;
+    ASSERT_TRUE(scene.vfs
+                    .Mount({"/sponza",
+                            std::filesystem::path(*root) / "NewSponza2022/Content/Sponza2022", 100})
+                    .IsOk());
+    std::size_t triangles = 0;
+    for (const auto* name : {"Base", "Curtains", "Ivy", "Trees"}) {
+        const std::string path = "/sponza/" + std::string{name} + ".ductmesh";
+        const auto loaded = scene.resources.Load<MeshResource>(path);
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        const auto& mesh = scene.resources.Get(loaded.Unwrap()).Unwrap().get();
+        triangles += mesh.GetIndices().size() / 3;
+        if (std::string_view(name) == "Base") {
+            const auto& bounds = mesh.GetBoundingBox();
+            const auto middle = math::Center(bounds);
+            scene.camera.position = {middle.x, bounds.min.y + 5.0F, bounds.max.z + 2.0F};
+            scene.camera.horizontalFovRadians = math::DegreesToRadians(45.0F);
+        }
+        const auto id = core::GenerateAssetIdV4();
+        ASSERT_TRUE(
+            scene.assets.RegisterAsset(id, path, Traits<MeshResource>::GetTypeHash()).IsOk());
+        const auto entity = scene.SpawnCube({});
+        scene.world.TryGetComponent<scene::MeshRenderer>(entity)->meshRef.assetId = id;
+    }
+    auto pick = [&](int index, bool requireHit) {
+        const auto request =
+            scene.MakeRequest({270.0F + (index % 10) * 10.0F, 215.0F + (index / 10) * 12.0F});
+        const auto start = std::chrono::steady_clock::now();
+        const auto result =
+            scene.picker.Pick(request, scene.sceneWorld, scene.assets, scene.resources);
+        const double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                .count();
+        EXPECT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        if (requireHit && result.IsOk())
+            EXPECT_TRUE(result.Unwrap().hit);
+        return ms;
+    };
+    const auto first = pick(25, true);
+    const auto phase = duct::tests::ScopedEnvVar::GetEnv("DUCT_EDITOR_SCENE_BENCH_PHASE");
+    if (phase == "after")
+        for (int i = 0; i < 50; ++i)
+            (void)pick(i, false);
+    std::array<double, 50> samples{};
+    for (int i = 0; i < 50; ++i)
+        samples[i] = pick(i, false);
+    std::ranges::sort(samples);
+    std::printf("pick triangles=%zu first_ms=%.6f p50_ms=%.6f p95_ms=%.6f\n", triangles, first,
+                (samples[24] + samples[25]) * .5, samples[47]);
+    if (phase == "after")
+        EXPECT_LT((samples[24] + samples[25]) * .5, 1);
 }
 } // namespace duct::editor
 

@@ -3,6 +3,7 @@
 
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/name_tag.h"
 #include "engine/scene/components/reflection_probe.h"
@@ -25,6 +26,31 @@ using duct::editor_documents::CreateEntityCommand;
 using duct::editor_documents::SceneCommandContext;
 using duct::editor_documents::SetTransformCommand;
 using duct::editor_framework::CommandStack;
+
+TEST(CreateEnvironmentCommand, RedoPreservesIdentityAndCreatesAnActivePhysicalSky) {
+    using namespace duct;
+    ecs::World world;
+    scene::World scene(world);
+    SceneCommandContext context(scene);
+    CommandStack stack;
+    auto command = std::make_unique<editor_documents::CreateEnvironmentCommand>();
+    const auto id = command->EntityId();
+    ASSERT_TRUE(stack.Execute(std::move(command), context).IsOk());
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const auto entity = scene.FindBySceneId(id);
+        ASSERT_TRUE(entity);
+        EXPECT_EQ(scene.GetName(*entity), "Environment");
+        EXPECT_TRUE(world.HasComponent<scene::Transform>(*entity));
+        const auto* environment = world.TryGetComponent<scene::EnvironmentComponent>(*entity);
+        ASSERT_NE(environment, nullptr);
+        EXPECT_EQ(environment->skyMode, scene::SkyMode::Physical);
+        EXPECT_TRUE(environment->isActive);
+        ASSERT_TRUE(stack.Undo(context).IsOk());
+        EXPECT_FALSE(scene.FindBySceneId(id));
+        ASSERT_TRUE(stack.Redo(context).IsOk());
+    }
+    EXPECT_EQ(scene::EnvironmentComponent{}.skyMode, scene::SkyMode::Hdri);
+}
 
 TEST(CreateDirectionalLightCommand, RedoRetainsAnchorOrientationAndIdentity) {
     duct::ecs::World world;

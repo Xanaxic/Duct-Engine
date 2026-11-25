@@ -1,11 +1,13 @@
 #pragma once
 
+#include "editor-app/app/workbench/viewport/picking/mesh_pick_bvh.h"
 #include "engine/core/error/error.h"
 #include "engine/core/error/result.h"
 #include "engine/core/identity/scene_entity_id.h"
 #include "engine/core/math/geometry.h"
 #include "engine/core/math/mat4.h"
 #include "engine/core/math/vec3.h"
+#include "engine/resource/resource_handle.h"
 #include "engine/ui/dgui/dgui_controls.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_pane_surface.h"
 #include "engine/ui/ui_theme/generated/editor_icon_roles.generated.h"
@@ -14,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -164,6 +167,13 @@ class ViewportPicker final {
     [[nodiscard]] auto Pick(const ViewportPickRequest& request, scene::World& world,
                             resource::AssetRegistry& assets, resource::Registry& resources)
         -> Result<ViewportPickResult>;
+    void PruneUnloadedMeshes(const resource::Registry& resources);
+
+  private:
+    using MeshHandle = resource::Handle<resource::MeshResource>;
+    std::unordered_map<MeshHandle, MeshPickBvh, MeshHandle::Hash> meshTrees_;
+    const resource::Registry* cacheRegistry_ = nullptr;
+    std::uint64_t unloadedMeshesAtPrune_ = 0;
 };
 
 enum class ViewportFrameScope : std::uint8_t {

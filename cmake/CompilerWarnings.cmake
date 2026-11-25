@@ -11,3 +11,20 @@ function(duct_set_target_warnings target_name)
         endif()
     endif()
 endfunction()
+
+# Use only in a leaf directory dedicated to CPU hot kernels. Do not change the
+# runtime library, iterator debug level, or preprocessor definitions.
+macro(duct_optimize_debug_objects target_name)
+    if(MSVC)
+        string(REGEX REPLACE "[-/](RTC[1su]+|Od|Ob0)( |$)" " "
+            CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+    endif()
+    target_include_directories(${target_name} PRIVATE ${PROJECT_SOURCE_DIR})
+    target_compile_features(${target_name} PRIVATE cxx_std_20)
+    duct_set_target_warnings(${target_name})
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE $<$<CONFIG:Debug>:/O2>)
+    else()
+        target_compile_options(${target_name} PRIVATE $<$<CONFIG:Debug>:-O2>)
+    endif()
+endmacro()

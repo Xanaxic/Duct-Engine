@@ -1,7 +1,12 @@
 #include "engine/core/hash/sha256.h"
 
+#include "tests/shared/scoped_env_var.h"
+
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <gtest/gtest.h>
 #include <span>
@@ -79,4 +84,22 @@ TEST(Sha256, DigestDoesNotConsumeTheIncrementalState) {
     hasher.Update(std::as_bytes(std::span{text}).subspan(1));
     EXPECT_EQ(duct::core::FormatSha256Hex(hasher.Digest()),
               "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+}
+
+TEST(Sha256, MeasureLargeBufferThroughput) {
+    const auto phase = duct::tests::ScopedEnvVar::GetEnv("DUCT_EDITOR_SCENE_BENCH_PHASE");
+    if (!phase)
+        GTEST_SKIP() << "Set DUCT_EDITOR_SCENE_BENCH_PHASE to before or after";
+    const std::vector<std::byte> bytes(256U * 1024U * 1024U);
+    const auto start = std::chrono::steady_clock::now();
+    const auto digest = duct::core::Sha256(bytes);
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    const double megabytesPerSecond = static_cast<double>(bytes.size()) / 1.0e6 / seconds;
+    EXPECT_EQ(duct::core::FormatSha256Hex(digest),
+              "a6d72ac7690f53be6ae46ba88506bd97302a093f7108472bd9efc3cefda06484");
+    std::printf("sha256 phase=%s bytes=%zu seconds=%.6f MB/s=%.3f\n", phase->c_str(), bytes.size(),
+                seconds, megabytesPerSecond);
+    if (std::string_view(*phase) == "after")
+        EXPECT_GE(megabytesPerSecond, 300);
 }

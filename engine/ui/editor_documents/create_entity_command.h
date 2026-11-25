@@ -96,4 +96,16 @@ class CreateIrradianceVolumeCommand final : public editor_framework::ICommand {
     std::string initialName_;
 };
 
+class CreateEnvironmentCommand final : public editor_framework::ICommand {
+  public:
+    CreateEnvironmentCommand();
+    [[nodiscard]] auto EntityId() const noexcept -> core::SceneEntityId { return entityId_; }
+    auto Apply(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    auto Revert(editor_framework::ICommandContext& ctx) -> Result<void> override;
+    [[nodiscard]] auto Label() const -> std::string_view override;
+
+  private:
+    core::SceneEntityId entityId_;
+};
+
 } // namespace duct::editor_documents

@@ -29,6 +29,7 @@ class ScopedEnvVar {
 #endif
     }
 
+  public:
     [[nodiscard]] static auto GetEnv(const char* name) -> std::optional<std::string> {
 #if defined(_MSC_VER) && defined(_WIN32)
         char* buffer = nullptr;
@@ -51,6 +52,7 @@ class ScopedEnvVar {
 #endif
     }
 
+  private:
     std::string name_;
     std::optional<std::string> previous_;
 };

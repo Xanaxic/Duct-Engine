@@ -220,9 +220,13 @@ set(DUCT_EDITOR_APP_SOURCES
     workbench/viewport/editor_viewport_picker.cpp
 )
 
+add_subdirectory(workbench/viewport/picking)
+
 add_library(duct_editor_app STATIC
     ${DUCT_EDITOR_APP_SOURCES}
 )
+
+target_sources(duct_editor_app PRIVATE $<TARGET_OBJECTS:duct_viewport_pick_kernel>)
 
 target_include_directories(duct_editor_app PUBLIC
     ${PROJECT_SOURCE_DIR}

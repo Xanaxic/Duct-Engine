@@ -5,7 +5,7 @@ title: Editor App
 status: v1
 path: editor-app/app/
 group: infrastructure
-cmake_targets: [duct_editor_app]
+cmake_targets: [duct_editor_app, duct_viewport_pick_kernel]
 depends_on: [core, job-system, platform, application, render-runtime, render-assets, gpu-runtime, render-pipeline-forward, pipeline-cache, editor-framework, editor-tools, editor-documents, editor-project, editor-widgets, dgui, imgui-backend, ui-theme, ui-runtime, startup-presentation, camera, resource, scene, asset-identity-database, tools-cli, texture-codec]
 standards:
   layer-discipline: implements
@@ -212,7 +212,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
 - `EditorRenderPath` 在真实 scene preview 前开启 backend frame，Workbench 在其中创建 DGUI
   frame；viewport texture 使用 `UiTextureHandle`，由 DGUI canvas 绘制。Workspace Viewport 点选由
   editor-app `ViewportPicker` 拥有：pane overlay 先 tick Gizmo，pane 返回 chrome / preview
-  事实后才 `RequestSelection`。`SelectTool` 仍只负责激活。
+  事实后才 `RequestSelection`。`SelectTool` 仍只负责激活。网格拾取按世界 AABB 近端排序，
+  用按资源代际持有的局部空间 BVH 求三角形交点；帧边界清除已卸载网格的缓存。相同距离仍以
+  SceneEntityId 决胜，返回真实三角面法线。
 - Workbench 在 Domain BeginFrame 和 UI 快照之前消费已完成的原生场景对话框。打开操作替换
   SceneDocument/World、清空选择后，Lighting 观察和 Hierarchy/Inspector 投影才借用新文档；
   不允许同一帧拿旧选择或旧文档指针查询已经替换的场景。取消和失败不替换活动文档。

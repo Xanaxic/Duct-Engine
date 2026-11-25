@@ -8,7 +8,8 @@
       "title": "Core Foundation",
       "status": "v0",
       "cmake_targets": [
-        "duct_core"
+        "duct_core",
+        "duct_sha256_kernel"
       ],
       "doc": "01-core/02-core-foundation.md",
       "depends_on": [],
@@ -590,7 +591,8 @@
       "title": "Resource",
       "status": "v0",
       "cmake_targets": [
-        "duct_resource"
+        "duct_resource",
+        "duct_mesh_resource_kernel"
       ],
       "doc": "02-systems/06-resource.md",
       "depends_on": [
@@ -1538,7 +1540,8 @@
       "title": "Editor App",
       "status": "v1",
       "cmake_targets": [
-        "duct_editor_app"
+        "duct_editor_app",
+        "duct_viewport_pick_kernel"
       ],
       "doc": "05-infrastructure/editor-app.md",
       "depends_on": [

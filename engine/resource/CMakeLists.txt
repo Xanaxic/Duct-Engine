@@ -1,3 +1,5 @@
+add_subdirectory(resource_types)
+
 add_library(duct_resource STATIC
     asset_manifest.h
     asset_manifest.cpp
@@ -36,12 +38,13 @@ add_library(duct_resource STATIC
     resource_types/lightmap_resource.h
     resource_types/lightmap_resource.cpp
     resource_types/mesh_resource.h
-    resource_types/mesh_resource.cpp
     resource_types/raw_data.h
     resource_types/raw_data.cpp
     resource_types/texture_resource.h
     resource_types/texture_resource.cpp
 )
+
+target_sources(duct_resource PRIVATE $<TARGET_OBJECTS:duct_mesh_resource_kernel>)
 
 target_include_directories(duct_resource PUBLIC
     ${PROJECT_SOURCE_DIR}

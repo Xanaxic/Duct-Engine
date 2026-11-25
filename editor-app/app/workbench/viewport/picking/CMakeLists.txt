@@ -1,0 +1,3 @@
+add_library(duct_viewport_pick_kernel OBJECT mesh_pick_bvh.cpp)
+duct_optimize_debug_objects(duct_viewport_pick_kernel)
+target_link_libraries(duct_viewport_pick_kernel PRIVATE duct_core duct_resource)

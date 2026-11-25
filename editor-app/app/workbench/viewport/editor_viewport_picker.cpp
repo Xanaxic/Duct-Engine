@@ -76,10 +76,15 @@ void RecordUnresolved(std::optional<Error>& unresolvedMesh, Error error) {
     }
 }
 
+struct LoadedMesh {
+    resource::Handle<resource::MeshResource> handle;
+    const resource::MeshResource* mesh;
+};
+
 [[nodiscard]] auto ResolveLoadedMesh(const scene::MeshRenderer& meshRenderer,
                                      resource::AssetRegistry& assets, resource::Registry& resources,
                                      std::optional<Error>& unresolvedMesh)
-    -> std::optional<std::reference_wrapper<const resource::MeshResource>> {
+    -> std::optional<LoadedMesh> {
     if (meshRenderer.meshRef.IsNull()) {
         return std::nullopt;
     }
@@ -103,7 +108,7 @@ void RecordUnresolved(std::optional<Error>& unresolvedMesh, Error error) {
         recordMissingOrError(std::move(mesh).TakeError());
         return std::nullopt;
     }
-    return std::cref(mesh.Unwrap().get());
+    return LoadedMesh{handle.Unwrap(), &mesh.Unwrap().get()};
 }
 
 } // namespace
@@ -162,7 +167,7 @@ auto FrameViewportScene(ViewportController& viewport, const scene::World& world,
                 return Result<void>::Err(std::move(*unresolvedMesh));
             }
             if (mesh.has_value()) {
-                entityBounds = math::TransformAABB(transform->matrix, mesh->get().GetBoundingBox());
+                entityBounds = math::TransformAABB(transform->matrix, mesh->mesh->GetBoundingBox());
             }
         }
         if (const auto* probe = world.GetWorld().TryGetComponent<scene::ReflectionProbe>(entity)) {
@@ -438,9 +443,23 @@ auto ProjectViewportEdge(math::float3 start, math::float3 end, const math::float
     return std::pair{screen(a), screen(b)};
 }
 
+void ViewportPicker::PruneUnloadedMeshes(const resource::Registry& resources) {
+    if (cacheRegistry_ != &resources) {
+        meshTrees_.clear();
+        cacheRegistry_ = &resources;
+    }
+    const auto unloaded = resources.GetUnloadedCount();
+    if (unloadedMeshesAtPrune_ != unloaded) {
+        std::erase_if(meshTrees_,
+                      [&](const auto& entry) { return !resources.IsValid(entry.first); });
+        unloadedMeshesAtPrune_ = unloaded;
+    }
+}
+
 auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& world,
                           resource::AssetRegistry& assets, resource::Registry& resources)
     -> Result<ViewportPickResult> {
+    PruneUnloadedMeshes(resources);
     const float width = request.imageRect.Width();
     const float height = request.imageRect.Height();
     if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0F || height <= 0.0F ||
@@ -479,108 +498,71 @@ auto ViewportPicker::Pick(const ViewportPickRequest& request, scene::World& worl
     }
 
     ViewportPickResult result{};
-    float bestDistance = std::numeric_limits<float>::infinity();
-    std::optional<ViewportPickHit> best{};
-
+    struct Candidate {
+        LoadedMesh loaded;
+        core::SceneEntityId id;
+        const math::float4x4* model;
+        float entry;
+    };
+    std::vector<Candidate> candidates;
     world.GetWorld().ForEachEntityWith<scene::MeshRenderer, scene::LocalToWorld>(
-        [&](ecs::EntityHandle entity, const scene::MeshRenderer& meshRenderer,
-            const scene::LocalToWorld& localToWorld) {
+        [&](ecs::EntityHandle entity, const scene::MeshRenderer& renderer,
+            const scene::LocalToWorld& transform) {
             const auto sceneId = world.GetSceneId(entity);
-            if (!sceneId.has_value() || sceneId->IsNull()) {
+            if (!sceneId || sceneId->IsNull() ||
+                !scene::IsMeshVisible(renderer, *sceneId, request.hidden) ||
+                (request.locked && request.locked->contains(*sceneId)) ||
+                !math::IsFinite(transform.matrix))
                 return;
-            }
-            if (!scene::IsMeshVisible(meshRenderer, *sceneId, request.hidden) ||
-                (request.locked != nullptr && request.locked->contains(*sceneId))) {
+            const auto mesh = ResolveLoadedMesh(renderer, assets, resources, result.unresolvedMesh);
+            if (!mesh || mesh->mesh->GetVertices().empty() || mesh->mesh->GetIndices().size() < 3)
                 return;
-            }
-            if (!math::IsFinite(localToWorld.matrix)) {
-                return;
-            }
-
-            const auto mesh =
-                ResolveLoadedMesh(meshRenderer, assets, resources, result.unresolvedMesh);
-            if (!mesh.has_value()) {
-                return;
-            }
-
-            const math::AABB worldBounds =
-                math::TransformAABB(localToWorld.matrix, mesh->get().GetBoundingBox());
-            float aabbTMin = 0.0F;
-            float aabbTMax = 0.0F;
-            if (!math::IntersectRayAABB(ray, worldBounds, aabbTMin, aabbTMax)) {
-                return;
-            }
-
-            auto inverseWorld = localToWorld.matrix.TryInverse();
-            if (inverseWorld.IsErr()) {
-                return;
-            }
-            const math::float4x4 localFromWorld = std::move(inverseWorld).Unwrap();
-            const math::Ray localRay{
-                .origin = TransformPoint(localFromWorld, ray.origin),
-                .direction = TransformVector(localFromWorld, ray.direction),
-            };
-
-            const auto vertices = mesh->get().GetVertices();
-            const auto indices = mesh->get().GetIndices();
-            if (vertices.empty() || indices.size() < 3) {
-                return;
-            }
-
-            for (std::size_t index = 0; index + 2 < indices.size(); index += 3) {
-                const std::uint32_t i0 = indices[index];
-                const std::uint32_t i1 = indices[index + 1];
-                const std::uint32_t i2 = indices[index + 2];
-                if (i0 >= vertices.size() || i1 >= vertices.size() || i2 >= vertices.size()) {
-                    continue;
-                }
-
-                const math::Triangle triangle{
-                    .v0 = vertices[i0].position,
-                    .v1 = vertices[i1].position,
-                    .v2 = vertices[i2].position,
-                };
-                float t = 0.0F;
-                float u = 0.0F;
-                float v = 0.0F;
-                if (!math::IntersectRayTriangle(localRay, triangle, t, u, v)) {
-                    continue;
-                }
-
-                const math::float3 localHit = localRay.origin + localRay.direction * t;
-                const math::float3 worldHit = TransformPoint(localToWorld.matrix, localHit);
-                const math::float3 offset = worldHit - ray.origin;
-                const float alongRay = math::Dot(offset, ray.direction);
-                if (alongRay < 0.0F || !std::isfinite(alongRay)) {
-                    continue;
-                }
-                const float worldDistance = math::Length(offset);
-                if (!std::isfinite(worldDistance)) {
-                    continue;
-                }
-
-                if (!best.has_value() ||
-                    IsCloserWinner(worldDistance, *sceneId, bestDistance, best->entityId)) {
-                    const auto a = TransformPoint(localToWorld.matrix, triangle.v0);
-                    const auto b = TransformPoint(localToWorld.matrix, triangle.v1);
-                    const auto c = TransformPoint(localToWorld.matrix, triangle.v2);
-                    auto normal = math::Cross(b - a, c - a);
-                    const float length = math::Length(normal);
-                    std::optional<math::float3> unitNormal;
-                    if (std::isfinite(length) && length > 0.0F) {
-                        normal /= length;
-                        unitNormal = math::Dot(normal, ray.direction) > 0.0F ? -normal : normal;
-                    }
-                    bestDistance = worldDistance;
-                    best = ViewportPickHit{
-                        .entityId = *sceneId,
-                        .worldPosition = worldHit,
-                        .worldDistance = worldDistance,
-                        .worldNormal = unitNormal,
-                    };
-                }
-            }
+            const auto bounds = math::TransformAABB(transform.matrix, mesh->mesh->GetBoundingBox());
+            float first, last;
+            if (math::IntersectRayAABB(ray, bounds, first, last))
+                candidates.push_back({*mesh, *sceneId, &transform.matrix, first});
         });
+    std::ranges::sort(candidates, [](const Candidate& a, const Candidate& b) {
+        return a.entry < b.entry || (a.entry == b.entry && SceneEntityIdLess(a.id, b.id));
+    });
+
+    float bestDistance = std::numeric_limits<float>::infinity();
+    std::optional<ViewportPickHit> best;
+    for (const auto& candidate : candidates) {
+        if (candidate.entry > bestDistance + 16 * std::numeric_limits<float>::epsilon() *
+                                                 std::max(1.0F, bestDistance))
+            break;
+        const auto& model = *candidate.model;
+        auto inverseWorld = model.TryInverse();
+        if (inverseWorld.IsErr())
+            continue;
+        const auto& inverse = inverseWorld.Unwrap();
+        const math::Ray localRay{TransformPoint(inverse, ray.origin),
+                                 TransformVector(inverse, ray.direction)};
+        const auto& mesh = *candidate.loaded.mesh;
+        const auto& bvh = meshTrees_.try_emplace(candidate.loaded.handle, mesh).first->second;
+        const auto hit = bvh.Pick(mesh, localRay, ray, model, bestDistance);
+        if (!hit ||
+            (best && !IsCloserWinner(hit->distance, candidate.id, bestDistance, best->entityId)))
+            continue;
+        const auto indices = mesh.GetIndices().subspan(3 * std::size_t(hit->triangle), 3);
+        const auto vertices = mesh.GetVertices();
+        const auto a = TransformPoint(model, vertices[indices[0]].position);
+        const auto b = TransformPoint(model, vertices[indices[1]].position);
+        const auto c = TransformPoint(model, vertices[indices[2]].position);
+        auto normal = math::Cross(b - a, c - a);
+        const float length = math::Length(normal);
+        std::optional<math::float3> unitNormal;
+        if (std::isfinite(length) && length > 0) {
+            normal /= length;
+            unitNormal = math::Dot(normal, ray.direction) > 0 ? -normal : normal;
+        }
+        bestDistance = hit->distance;
+        best = ViewportPickHit{.entityId = candidate.id,
+                               .worldPosition = hit->position,
+                               .worldDistance = bestDistance,
+                               .worldNormal = unitNormal};
+    }
 
     result.hit = std::move(best);
     return Result<ViewportPickResult>::Ok(std::move(result));

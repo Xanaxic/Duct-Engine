@@ -1,3 +1,5 @@
+add_subdirectory(hash)
+
 add_library(duct_core STATIC
     identity/asset_id.h
     identity/artifact_id.h
@@ -19,7 +21,6 @@ add_library(duct_core STATIC
     identity/guid.h
     hash/fnv1a.h
     hash/crc32.h
-    hash/sha256.cpp
     hash/sha256.h
     hash/stable_type_hash.h
     hash/string_id.h
@@ -111,6 +112,8 @@ add_library(duct_core STATIC
     time/simulation_step.h
     time/time_types.h
 )
+
+target_sources(duct_core PRIVATE $<TARGET_OBJECTS:duct_sha256_kernel>)
 
 target_include_directories(duct_core PUBLIC
     ${PROJECT_SOURCE_DIR}

@@ -5,7 +5,7 @@ title: Core Foundation
 status: v0
 path: engine/core/
 group: core
-cmake_targets: [duct_core]
+cmake_targets: [duct_core, duct_sha256_kernel]
 depends_on: []
 standards:
   layer-discipline: implements
@@ -101,6 +101,8 @@ users must either honor that alignment or reject unsupported storage at their ow
 
 `Sha256Hasher::Update` accepts successive byte spans; `Digest() const` reads the current digest
 without consuming the state. `Sha256(span)` uses the same algorithm for one-shot callers.
+Its byte-processing translation unit is optimized in Debug without changing the runtime
+library or iterator ABI. The digest and incremental API are identical across configurations.
 
 `io::WriteBinaryStreamAtomic` lends its reader a bounded byte buffer until the reader returns zero
 at EOF. A reader error, including final source-integrity verification, closes and removes the temp

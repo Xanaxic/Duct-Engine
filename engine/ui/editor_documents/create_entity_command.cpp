@@ -3,6 +3,7 @@
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/light.h"
 #include "engine/scene/components/name_tag.h"
@@ -219,6 +220,39 @@ auto CreateIrradianceVolumeCommand::Revert(editor_framework::ICommandContext& ct
 
 auto CreateIrradianceVolumeCommand::Label() const -> std::string_view {
     return "Create Irradiance Volume";
+}
+
+CreateEnvironmentCommand::CreateEnvironmentCommand() : entityId_(core::GenerateSceneEntityIdV4()) {}
+
+auto CreateEnvironmentCommand::Apply(editor_framework::ICommandContext& ctx) -> Result<void> {
+    DUCT_TRY_ASSIGN(auto world, detail::ResolveSceneWorld(ctx, "CreateEnvironmentCommand"));
+    scene::EnvironmentComponent environment;
+    environment.skyMode = scene::SkyMode::Physical;
+    // The renderer accepts exactly one active environment. Creating another must not disable
+    // the sky already in use.
+    world->GetWorld().ForEachEntityWith<const scene::EnvironmentComponent>(
+        [&](auto, const auto& existing) { environment.isActive &= !existing.isActive; });
+    DUCT_TRY_ASSIGN(auto entity, world->CreateEntityWithId(entityId_));
+    const auto initialize = [&]() -> Result<void> {
+        DUCT_TRY(world->SetName(entity, "Environment"));
+        DUCT_TRY(world->SetTransform(entity, {}));
+        DUCT_TRY_ASSIGN(
+            [[maybe_unused]] auto added,
+            world->GetWorld().AddComponent<scene::EnvironmentComponent>(entity, environment));
+        return Result<void>::Ok();
+    };
+    auto initialized = initialize();
+    if (initialized.IsErr())
+        return detail::RollbackCreatedEntity(*world, entity, std::move(initialized).TakeError());
+    return Result<void>::Ok();
+}
+
+auto CreateEnvironmentCommand::Revert(editor_framework::ICommandContext& ctx) -> Result<void> {
+    return detail::RevertCreatedEntity(ctx, entityId_, "CreateEnvironmentCommand");
+}
+
+auto CreateEnvironmentCommand::Label() const -> std::string_view {
+    return "Create Environment";
 }
 
 } // namespace duct::editor_documents

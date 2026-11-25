@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace duct::asset_database {
 
@@ -63,5 +64,12 @@ struct CatalogQuery {
 // Unknown with a diagnostic instead of failing the catalog.
 [[nodiscard]] auto QueryAssets(const CatalogQuery& query, const std::atomic_bool& cancelled)
     -> Result<Catalog>;
+
+// Validate the selected mesh and its manifest rows against their live source and publication.
+// The caller holds a ReadSession across this check and payload loading. Rows must be identified,
+// recorded members of the supplied snapshot and source group.
+[[nodiscard]] auto ValidatePlacementAssetGroup(const Catalog& catalog, const CatalogRecord& source,
+                                               std::span<const CatalogRecord* const> records)
+    -> Result<void>;
 
 } // namespace duct::asset_database

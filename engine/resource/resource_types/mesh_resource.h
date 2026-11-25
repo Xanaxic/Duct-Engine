@@ -278,6 +278,7 @@ class MeshResource : public Resource {
     [[nodiscard]] auto GetIndexCount() const noexcept -> std::uint32_t;
     [[nodiscard]] auto GetSubMeshes() const noexcept -> std::span<const SubMesh>;
     [[nodiscard]] auto HasIndices() const noexcept -> bool;
+    [[nodiscard]] auto HasValidatedPayload() const noexcept -> bool { return validated_; }
 
   private:
     void RebuildStaticSchema();
@@ -285,10 +286,12 @@ class MeshResource : public Resource {
     MeshVertexFormat format_ = MeshVertexFormat::StaticPbr;
     MeshAsset asset_{};
     std::vector<StaticMeshVertex> vertices_;
-    std::vector<std::vector<std::byte>> vertexStreamPayloads_;
+    // StaticPBR stream zero is backed by vertices_. This owns only higher streams.
+    std::vector<std::vector<std::byte>> extraVertexStreams_;
     std::vector<std::uint32_t> indices_;
     duct::math::AABB boundingBox_;
     std::vector<SubMesh> subMeshes_;
+    bool validated_ = false;
 };
 
 [[nodiscard]] auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void>;

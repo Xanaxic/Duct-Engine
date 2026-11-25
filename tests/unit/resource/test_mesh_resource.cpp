@@ -291,6 +291,33 @@ TEST(MeshResource, MeshResourceTraits) {
     EXPECT_TRUE(name == "duct.resource.MeshResource");
 }
 
+TEST(MeshResource, StaticVertexStreamAliasesImmutableDecodedVertices) {
+    using namespace duct::resource;
+    const auto original = MakeSimpleMesh();
+    EXPECT_FALSE(original.HasValidatedPayload());
+    EXPECT_EQ(original.GetStaticVertexBytes().data(), std::as_bytes(original.GetVertices()).data());
+    const auto serialized = WriteMeshToBytes(original);
+    ASSERT_TRUE(serialized.IsOk());
+    auto decoded = Traits<MeshResource>::LoadFromBytes(serialized.Unwrap());
+    ASSERT_TRUE(decoded.IsOk()) << duct::FormatError(decoded.GetError());
+    auto moved = std::move(decoded).Unwrap();
+    EXPECT_TRUE(moved.HasValidatedPayload());
+    EXPECT_FALSE(decoded.Unwrap().HasValidatedPayload());
+    EXPECT_EQ(moved.GetVertexStreamBytes(0).data(), std::as_bytes(moved.GetVertices()).data());
+    EXPECT_EQ(moved.GetStaticVertexBytes().data(), moved.GetVertexStreamBytes(0).data());
+    EXPECT_EQ(moved.GetIndices().size(), original.GetIndices().size());
+    EXPECT_EQ(WriteMeshToBytes(moved).Unwrap(), serialized.Unwrap());
+    EXPECT_TRUE(ValidateMeshAsset(moved).IsOk());
+
+    auto vertices =
+        std::vector<StaticMeshVertex>(moved.GetVertices().begin(), moved.GetVertices().end());
+    const MeshResource malformed(std::move(vertices), {0, 1, 900});
+    EXPECT_FALSE(malformed.HasValidatedPayload());
+    const auto invalid = ValidateMeshAsset(malformed);
+    ASSERT_TRUE(invalid.IsErr());
+    EXPECT_EQ(invalid.GetError().Code(), duct::ErrorCode::InvalidData);
+}
+
 // --- WriteMeshToBytes tests ---
 
 TEST(MeshResource, WriteMeshToBytesValidHeader) {

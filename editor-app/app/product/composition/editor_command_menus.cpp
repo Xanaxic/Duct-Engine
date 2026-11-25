@@ -91,7 +91,7 @@ constexpr Description kLights[]{
      .viewportSlot = CommandMenuSlot::PlaceRectangleLight},
 };
 constexpr Description kEnvironment[]{
-    {"Sky", "duct.command.create.environment.sky", true},
+    {"Environment", "duct.command.create.environment.environment"},
     {"Reflection Probe", "duct.command.create.environment.reflection_probe"},
     {"Irradiance Volume", "duct.command.create.environment.irradiance_volume"},
 };
@@ -248,7 +248,7 @@ constexpr Description kLightingItems[]{
 };
 constexpr Description kSceneItems[]{
     {"Scene Settings…", "duct.command.scene.settings", true},
-    {"Environment…", "duct.command.scene.environment", true},
+    {"Environment…", "duct.command.scene.environment"},
     {"Lighting", {}, false, kLightingItems},
     kSeparator,
     {"Add Scene…", "duct.command.scene.add", true},

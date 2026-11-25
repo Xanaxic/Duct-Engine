@@ -1,0 +1,3 @@
+add_library(duct_mesh_resource_kernel OBJECT mesh_resource.cpp)
+duct_optimize_debug_objects(duct_mesh_resource_kernel)
+target_link_libraries(duct_mesh_resource_kernel PRIVATE duct_core)

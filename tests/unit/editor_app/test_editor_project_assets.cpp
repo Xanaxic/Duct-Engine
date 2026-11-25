@@ -42,9 +42,14 @@
 #include "tools/asset_importer/project_asset_import.h"
 #include "tools/asset_manifest_io/asset_manifest_json.h"
 
+#include "tests/shared/scoped_env_var.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <future>
@@ -1904,6 +1909,85 @@ TEST_F(EditorProjectAssetsTest, PlacementAcceptsRepeatedMaterialSlotAndRejectsMi
     EXPECT_EQ(resources.GetLoadedCount(), emptyCount);
 }
 
+TEST_F(EditorProjectAssetsTest, PlacementIgnoresUnrelatedTrashButRejectsChangedSelectedInput) {
+    WriteMeshSource();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    const auto source = project.contentRoot / "mesh.gltf";
+    ASSERT_TRUE(assets.ImportSource(source, {}).IsOk());
+    Complete();
+    const auto id = asset_database::LoadSourceMeta(source).Unwrap().assetId;
+    const AssetDragPayload payload{project.id, assets.Snapshot()->sessionEpoch, id};
+    const auto unrelated =
+        project.projectRoot / ".duct/trash" / core::FormatGuid(core::GenerateAssetIdV4());
+    ASSERT_TRUE(std::filesystem::create_directories(unrelated));
+    ASSERT_TRUE(
+        io::WriteTextFileAtomic(unrelated / "record.json", "corrupt unrelated archive").IsOk());
+    const std::atomic_bool cancelled = false;
+    EXPECT_TRUE(
+        asset_database::QueryAssets({project.projectRoot, project.contentRoot}, cancelled).IsErr());
+    resource::Registry resources(vfs);
+    {
+        auto placed = assets.PrepareMeshPlacement(payload, resources);
+        ASSERT_TRUE(placed.IsOk()) << FormatError(placed.GetError());
+        EXPECT_TRUE(resources.GetLoadedCount() > 0);
+    }
+    EXPECT_EQ(resources.GetLoadedCount(), 0U);
+
+    const auto buffer = project.contentRoot / "mesh.bin";
+    const auto time = std::filesystem::last_write_time(buffer);
+    {
+        std::fstream changed(buffer, std::ios::binary | std::ios::in | std::ios::out);
+        ASSERT_TRUE(changed.put('\x40').good());
+    }
+    std::filesystem::last_write_time(buffer, time);
+    const auto rejected = assets.PrepareMeshPlacement(payload, resources);
+    ASSERT_TRUE(rejected.IsErr());
+    EXPECT_NE(rejected.GetError().Message().find("mesh.bin"), std::string_view::npos);
+    EXPECT_EQ(resources.GetLoadedCount(), 0U);
+}
+
+TEST_F(EditorProjectAssetsTest, PlacementTextureDecodeFailureRollsBackOnlyItsOwnReferences) {
+    WriteMeshSource();
+    const auto source = project.contentRoot / "mesh.gltf";
+    std::ifstream file(source);
+    std::string json{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    file.close();
+    const std::string suffix = R"("materials":[{"name":"Surface"}])";
+    const auto offset = json.find(suffix);
+    ASSERT_NE(offset, std::string::npos);
+    json.replace(
+        offset, suffix.size(),
+        R"("images":[{"uri":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFUlEQVR4nGNsaPj/nwEJMCFziBMAAMRTAwYbI5ydAAAAAElFTkSuQmCC"}],)"
+        R"("textures":[{"source":0}],"materials":[{"name":"Surface","pbrMetallicRoughness":)"
+        R"({"baseColorTexture":{"index":0},"metallicRoughnessTexture":{"index":0}}}])");
+    ASSERT_TRUE(io::WriteTextFileAtomic(source, json).IsOk());
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    Complete();
+    ASSERT_TRUE(assets.ImportSource(source, {}).IsOk());
+    Complete();
+    const auto id = asset_database::LoadSourceMeta(source).Unwrap().assetId;
+    const auto& snapshot = *assets.Snapshot();
+    const auto corrupt = std::ranges::find_if(snapshot.catalog.assets, [](const auto& row) {
+        return row.artifact &&
+               row.artifact->kind == resource::asset_kind_ids::kMetallicRoughnessTexture;
+    });
+    ASSERT_NE(corrupt, snapshot.catalog.assets.end());
+    const auto path = project.projectRoot / corrupt->artifact->latestOutputPath;
+    ASSERT_TRUE(io::WriteTextFileAtomic(path, "corrupt texture payload").IsOk());
+    resource::Registry resources(vfs);
+    const auto preloaded =
+        resources.Load<resource::MeshResource>(registry.GetPath(id).Unwrap()).Unwrap();
+    const auto before = resources.GetHeldRefCountTotal();
+    const auto dropped =
+        assets.PrepareMeshPlacement({project.id, snapshot.sessionEpoch, id}, resources);
+    ASSERT_TRUE(dropped.IsErr());
+    EXPECT_EQ(resources.GetHeldRefCountTotal(), before);
+    EXPECT_EQ(resources.GetLoadedCount(), 1U);
+    EXPECT_TRUE(resources.IsValid(preloaded));
+    EXPECT_TRUE(resources.Unload(preloaded).IsOk());
+}
+
 TEST_F(EditorProjectAssetsTest, MissingSourceKeepsPublishedRuntimeArtifactAvailableOnReopen) {
     WriteMeshSource();
     ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
@@ -3176,6 +3260,45 @@ TEST_F(EditorProjectAssetsTest, MoveRejectsAnExternalGltfReferenceToAnOwnedAttac
     EXPECT_EQ(retained.Unwrap().assetId, metadata.Unwrap().assetId);
 }
 
+TEST(EditorLargeScene, MeasureMeshPlacement) {
+    const auto root = tests::ScopedEnvVar::GetEnv("DUCT_EDITOR_SCENE_BENCH_ROOT");
+    const auto name = tests::ScopedEnvVar::GetEnv("DUCT_EDITOR_SCENE_BENCH_PROJECT");
+    if (!root || !name)
+        GTEST_SKIP() << "Set the isolated benchmark fixture root and project name";
+    const auto path = std::filesystem::path(*root) / *name;
+    const auto project = config::LoadProject(path / (*name + ".ductproj"));
+    ASSERT_TRUE(project.IsOk()) << FormatError(project.GetError());
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.workerCount = 8}).IsOk());
+    io::VFS vfs;
+    resource::AssetRegistry registry;
+    resource::Registry resources{vfs};
+    ProjectAssets assets;
+    ASSERT_TRUE(assets.Open(project.Unwrap(), jobs, &registry, &vfs).IsOk());
+    while (assets.IsScanning()) {
+        const auto polled = assets.Poll();
+        ASSERT_TRUE(polled.IsOk()) << FormatError(polled.GetError());
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ASSERT_TRUE(assets.Snapshot());
+    const auto& snapshot = *assets.Snapshot();
+    const std::string_view mesh =
+        std::string_view(*name) == "Bistro" ? "/BistroInterior.ductmesh" : "/Base.ductmesh";
+    const auto row = std::ranges::find_if(snapshot.catalog.assets, [&](const auto& record) {
+        return record.artifact && record.artifact->latestOutputPath.ends_with(mesh);
+    });
+    ASSERT_NE(row, snapshot.catalog.assets.end());
+    ASSERT_TRUE(row->assetId);
+    const auto start = std::chrono::steady_clock::now();
+    const auto prepared = assets.PrepareMeshPlacement(
+        {snapshot.projectId, snapshot.sessionEpoch, *row->assetId}, resources);
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    std::printf("placement project=%s seconds=%.6f resources=%zu\n", name->c_str(), seconds,
+                resources.GetLoadedCount());
+    assets.Close();
+}
 } // namespace duct::editor
 
 namespace duct::editor {

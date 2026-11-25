@@ -5,6 +5,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
 
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -37,32 +38,6 @@ bool AABBValid(const duct::math::AABB& bb) {
     return std::isfinite(bb.min.x) && std::isfinite(bb.min.y) && std::isfinite(bb.min.z) &&
            std::isfinite(bb.max.x) && std::isfinite(bb.max.y) && std::isfinite(bb.max.z) &&
            bb.min.x <= bb.max.x && bb.min.y <= bb.max.y && bb.min.z <= bb.max.z;
-}
-
-bool AABBContainsAllPositions(const duct::math::AABB& bb,
-                              std::span<const duct::resource::StaticMeshVertex> vertices) {
-    for (const auto& v : vertices) {
-        if (!duct::math::Contains(bb, v.position)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-auto CopyStaticVertexBytes(std::span<const duct::resource::StaticMeshVertex> vertices)
-    -> std::vector<std::byte> {
-    const auto bytes = std::as_bytes(vertices);
-    return {bytes.begin(), bytes.end()};
-}
-
-bool BytesEqual(std::span<const std::byte> lhs, std::span<const std::byte> rhs) {
-    if (lhs.size() != rhs.size()) {
-        return false;
-    }
-    if (lhs.empty()) {
-        return true;
-    }
-    return std::memcmp(lhs.data(), rhs.data(), lhs.size()) == 0;
 }
 
 bool IsKnown(duct::resource::MeshVertexAttributeSemantic semantic) {
@@ -292,7 +267,8 @@ MeshResource::MeshResource(MeshResource&& other) noexcept : Resource(std::move(o
     boundingBox_ = other.boundingBox_;
     asset_ = std::move(other.asset_);
     vertices_ = std::move(other.vertices_);
-    vertexStreamPayloads_ = std::move(other.vertexStreamPayloads_);
+    extraVertexStreams_ = std::move(other.extraVertexStreams_);
+    validated_ = std::exchange(other.validated_, false);
     indices_ = std::move(other.indices_);
     subMeshes_ = std::move(other.subMeshes_);
 }
@@ -324,12 +300,29 @@ auto MeshResource::CreateFromCookedAsset(std::vector<StaticMeshVertex> vertices,
             SubMesh{submesh.indexOffset, submesh.indexCount, submesh.materialSlot});
     }
     mesh.asset_ = std::move(asset);
-    mesh.vertexStreamPayloads_ = std::move(vertexStreamPayloads);
-    if (mesh.vertexStreamPayloads_.empty() && !mesh.vertices_.empty()) {
-        mesh.vertexStreamPayloads_.push_back(CopyStaticVertexBytes(mesh.vertices_));
+    if (!vertexStreamPayloads.empty()) {
+        // This API accepts an independently supplied stream zero. Reject a disagreement at
+        // ingestion, before discarding the redundant representation.
+        const auto verticesBytes = mesh.GetStaticVertexBytes();
+        const auto& supplied = vertexStreamPayloads.front();
+        if (supplied.size() != verticesBytes.size()) {
+            return Result<MeshResource>::Err(ErrorCode::InvalidData,
+                                             "MeshAsset: vertex stream payload size mismatch",
+                                             ErrorSubsystem::Resource);
+        }
+        if (!supplied.empty() &&
+            std::memcmp(supplied.data(), verticesBytes.data(), supplied.size()) != 0) {
+            return Result<MeshResource>::Err(
+                ErrorCode::InvalidData,
+                "MeshAsset: StaticPBR stream payload does not match vertex view",
+                ErrorSubsystem::Resource);
+        }
+        vertexStreamPayloads.erase(vertexStreamPayloads.begin());
+        mesh.extraVertexStreams_ = std::move(vertexStreamPayloads);
     }
 
     DUCT_TRY(ValidateMeshAsset(mesh));
+    mesh.validated_ = true;
     return Result<MeshResource>::Ok(std::move(mesh));
 }
 
@@ -347,7 +340,7 @@ MeshResource::MeshResource(std::vector<StaticMeshVertex> vertices,
 
 void MeshResource::RebuildStaticSchema() {
     asset_ = {};
-    vertexStreamPayloads_.clear();
+    extraVertexStreams_.clear();
     asset_.schemaVersion = MeshSchemaVersion::Current;
     asset_.cookProfile = GeometryCookProfile::StaticPbrUncompressed;
     asset_.compatibility = GeometryBackendCompatibility::ForwardTraditionalStaticPbr;
@@ -367,7 +360,6 @@ void MeshResource::RebuildStaticSchema() {
             vertexByteSize,
             static_cast<std::uint32_t>(sizeof(StaticMeshVertex)),
         });
-        vertexStreamPayloads_.push_back(CopyStaticVertexBytes(vertices_));
         asset_.vertexAttributes = {
             {MeshVertexAttributeSemantic::Position, MeshVertexAttributeFormat::Float32x3, 0, 0},
             {MeshVertexAttributeSemantic::Normal, MeshVertexAttributeFormat::Float32x3, 0, 12},
@@ -421,10 +413,12 @@ auto MeshResource::GetVertexStreams() const noexcept -> std::span<const MeshVert
 
 auto MeshResource::GetVertexStreamBytes(std::uint32_t streamIndex) const noexcept
     -> std::span<const std::byte> {
-    if (streamIndex >= vertexStreamPayloads_.size()) {
-        return {};
-    }
-    return vertexStreamPayloads_[streamIndex];
+    if (streamIndex == 0)
+        return GetStaticVertexBytes();
+    const auto extra = streamIndex - 1;
+    return extra < extraVertexStreams_.size()
+               ? std::span<const std::byte>(extraVertexStreams_[extra])
+               : std::span<const std::byte>{};
 }
 
 auto MeshResource::GetVertexAttributes() const noexcept
@@ -468,10 +462,6 @@ auto MeshResource::GetStaticVertexStride() const noexcept -> std::uint32_t {
 }
 
 auto MeshResource::GetStaticVertexBytes() const noexcept -> std::span<const std::byte> {
-    const auto payload = GetVertexStreamBytes(0);
-    if (!payload.empty() || vertices_.empty()) {
-        return payload;
-    }
     return std::as_bytes(std::span<const StaticMeshVertex>(vertices_));
 }
 
@@ -510,6 +500,8 @@ auto MeshResource::HasIndices() const noexcept -> bool {
 }
 
 auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
+    if (mesh.HasValidatedPayload())
+        return Result<void>::Ok();
     if (mesh.GetSchemaVersion() != MeshSchemaVersion::Current) {
         return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: unsupported schema version",
                                  duct::ErrorSubsystem::Resource);
@@ -522,6 +514,12 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
     if (!IsKnown(asset.compatibility)) {
         return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: unknown backend compatibility",
                                  duct::ErrorSubsystem::Resource);
+    }
+    if (mesh.GetVertices().size() > std::numeric_limits<std::uint32_t>::max() ||
+        mesh.GetIndices().size() > std::numeric_limits<std::uint32_t>::max()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "MeshAsset: geometry exceeds UInt32 counts",
+                                 ErrorSubsystem::Resource);
     }
     if (mesh.GetVertexCount() == 0) {
         return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: zero vertices",
@@ -582,12 +580,6 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
                                  "MeshAsset: invalid StaticPBR vertex stream layout",
                                  duct::ErrorSubsystem::Resource);
     }
-    const auto staticVertexBytes = std::as_bytes(mesh.GetVertices());
-    if (!BytesEqual(mesh.GetStaticVertexBytes(), staticVertexBytes)) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: StaticPBR stream payload does not match vertex view",
-                                 duct::ErrorSubsystem::Resource);
-    }
     const auto attributes = mesh.GetVertexAttributes();
     if (!HasAttribute(attributes, MeshVertexAttributeSemantic::Position,
                       MeshVertexAttributeFormat::Float32x3, 0, 0) ||
@@ -631,49 +623,53 @@ auto ValidateMeshAsset(const MeshResource& mesh) -> Result<void> {
                                  "MeshAsset: index count is not divisible by 3",
                                  duct::ErrorSubsystem::Resource);
     }
-    const auto vertexCount = static_cast<std::uint64_t>(mesh.GetVertexCount());
-    for (const auto index : mesh.GetIndices()) {
-        if (static_cast<std::uint64_t>(index) >= vertexCount) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "MeshAsset: index exceeds vertex buffer bounds",
-                                     duct::ErrorSubsystem::Resource);
-        }
+    const auto vertices = mesh.GetVertices();
+    const auto indices = mesh.GetIndices();
+    const auto& bounds = mesh.GetBoundingBox();
+    if (!AABBValid(bounds)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: invalid bounds",
+                                 ErrorSubsystem::Resource);
     }
-    for (std::size_t i = 0; i < mesh.GetVertices().size(); ++i) {
-        if (!VertexFieldsFinite(mesh.GetVertices()[i])) {
+    for (const auto& vertex : vertices) {
+        if (!VertexFieldsFinite(vertex))
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "MeshAsset: vertex contains non-finite values",
-                                     duct::ErrorSubsystem::Resource);
-        }
-    }
-    if (!AABBValid(mesh.GetBoundingBox())) {
-        return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: invalid bounds",
-                                 duct::ErrorSubsystem::Resource);
-    }
-    if (!AABBContainsAllPositions(mesh.GetBoundingBox(), mesh.GetVertices())) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "MeshAsset: bounds do not contain all positions",
-                                 duct::ErrorSubsystem::Resource);
+                                     ErrorSubsystem::Resource);
+        if (!duct::math::Contains(bounds, vertex.position))
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "MeshAsset: bounds do not contain all positions",
+                                     ErrorSubsystem::Resource);
     }
     const auto subErr = ValidateSubMeshesRuntime(mesh.GetSubMeshes(), mesh.GetIndexCount());
-    if (!subErr.empty()) {
-        return Result<void>::Err(ErrorCode::InvalidData, subErr, duct::ErrorSubsystem::Resource);
-    }
+    if (!subErr.empty())
+        return Result<void>::Err(ErrorCode::InvalidData, subErr, ErrorSubsystem::Resource);
+    // The index ranges form one partition. Test both index validity and submesh bounds as
+    // each index is visited; meshes with implicit submeshes use the same path.
+    std::size_t covered = 0;
     for (const auto& submesh : asset.submeshes) {
-        if (!AABBValid(submesh.bounds.aabb) || submesh.indexOffset > mesh.GetIndexCount() ||
-            submesh.indexCount > mesh.GetIndexCount() - submesh.indexOffset)
+        if (!AABBValid(submesh.bounds.aabb) || submesh.indexOffset != covered ||
+            submesh.indexCount == 0 || submesh.indexCount % 3 != 0 ||
+            submesh.indexCount > indices.size() - covered)
             return Result<void>::Err(ErrorCode::InvalidData,
                                      "MeshAsset: invalid submesh bounds or range",
-                                     duct::ErrorSubsystem::Resource);
-        for (std::uint32_t i = 0; i < submesh.indexCount; ++i) {
-            const auto index = mesh.GetIndices()[submesh.indexOffset + i];
-            if (!duct::math::Contains(submesh.bounds.aabb, mesh.GetVertices()[index].position))
+                                     ErrorSubsystem::Resource);
+        for (const auto index : indices.subspan(covered, submesh.indexCount)) {
+            if (index >= vertices.size())
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "MeshAsset: index exceeds vertex buffer bounds",
+                                         ErrorSubsystem::Resource);
+            if (!duct::math::Contains(submesh.bounds.aabb, vertices[index].position))
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
                     "MeshAsset: submesh bounds do not contain its indexed positions",
-                    duct::ErrorSubsystem::Resource);
+                    ErrorSubsystem::Resource);
         }
+        covered += submesh.indexCount;
     }
+    if (covered != indices.size())
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "MeshAsset: submeshes do not cover the index buffer",
+                                 ErrorSubsystem::Resource);
     if (mesh.GetLodGroups().empty()) {
         return Result<void>::Err(ErrorCode::InvalidData, "MeshAsset: missing LOD group",
                                  duct::ErrorSubsystem::Resource);
@@ -1224,42 +1220,52 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
             duct::ErrorCode::InvalidData, "DMSH v3 size mismatch", duct::ErrorSubsystem::Resource);
     }
 
-    std::vector<std::vector<std::byte>> vertexStreamPayloads;
-    vertexStreamPayloads.reserve(vertexStreamCount);
-    for (const auto& stream : streams) {
-        std::vector<std::byte> payload;
-        payload.reserve(stream.byteSize);
-        payload.insert(payload.end(), ptr, ptr + stream.byteSize);
-        ptr += stream.byteSize;
-        vertexStreamPayloads.push_back(std::move(payload));
-    }
-    if (vertexStreamPayloads.empty()) {
-        return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
-                                               "DMSH v3 has no vertex stream payload",
-                                               duct::ErrorSubsystem::Resource);
-    }
-    if (vertexStreamPayloads.front().size() !=
-        static_cast<std::size_t>(vertexCount) * sizeof(StaticMeshVertex)) {
+    if (streams.empty() || streams.front().byteSize !=
+                               static_cast<std::size_t>(vertexCount) * sizeof(StaticMeshVertex)) {
         return duct::Result<MeshResource>::Err(duct::ErrorCode::InvalidData,
                                                "DMSH v3 StaticPBR payload size mismatch",
                                                duct::ErrorSubsystem::Resource);
     }
 
-    std::vector<StaticMeshVertex> vertices;
-    vertices.reserve(vertexCount);
-    for (std::uint32_t i = 0; i < vertexCount; ++i) {
-        StaticMeshVertex v;
-        std::memcpy(&v, vertexStreamPayloads.front().data() + i * sizeof(v), sizeof(v));
-        vertices.push_back(v);
+    MeshResource mesh;
+    mesh.vertices_.resize(vertexCount);
+    if constexpr (std::endian::native == std::endian::little) {
+        if (vertexCount != 0)
+            std::memcpy(mesh.vertices_.data(), ptr, streams.front().byteSize);
+    } else {
+        for (std::uint32_t i = 0; i < vertexCount; ++i) {
+            const auto* v = ptr + i * sizeof(StaticMeshVertex);
+            mesh.vertices_[i] = {ReadFloat3LE(v),
+                                 ReadFloat3LE(v + 12),
+                                 {ReadFloatLE(v + 24), ReadFloatLE(v + 28)},
+                                 {ReadFloatLE(v + 32), ReadFloatLE(v + 36), ReadFloatLE(v + 40),
+                                  ReadFloatLE(v + 44)},
+                                 {ReadFloatLE(v + 48), ReadFloatLE(v + 52)},
+                                 {ReadFloatLE(v + 56), ReadFloatLE(v + 60), ReadFloatLE(v + 64),
+                                  ReadFloatLE(v + 68)}};
+        }
     }
-    std::vector<std::uint32_t> indices;
-    indices.reserve(indexCount);
-    for (std::uint32_t i = 0; i < indexCount; ++i) {
-        indices.push_back(ReadU32LE(ptr));
-        ptr += 4;
+    ptr += streams.front().byteSize;
+    mesh.extraVertexStreams_.reserve(streams.size() - 1);
+    for (std::size_t i = 1; i < streams.size(); ++i) {
+        const auto size = streams[i].byteSize;
+        mesh.extraVertexStreams_.emplace_back(ptr, ptr + size);
+        ptr += size;
+    }
+    mesh.indices_.resize(indexCount);
+    if constexpr (std::endian::native == std::endian::little) {
+        if (indexCount != 0)
+            std::memcpy(mesh.indices_.data(), ptr, std::size_t(indexCount) * sizeof(std::uint32_t));
+    } else {
+        for (auto& index : mesh.indices_) {
+            index = ReadU32LE(ptr);
+            ptr += sizeof(std::uint32_t);
+        }
     }
 
-    MeshResource mesh(std::move(vertices), std::move(indices), bounds, std::move(subMeshes));
+    mesh.subMeshes_ = std::move(subMeshes);
+    mesh.boundingBox_ = bounds;
+    mesh.asset_.bounds = {bounds};
     mesh.asset_.vertexStreams = std::move(streams);
     mesh.asset_.vertexAttributes = std::move(attributes);
     mesh.asset_.indexDesc = indexDesc;
@@ -1276,8 +1282,8 @@ auto duct::resource::Traits<duct::resource::MeshResource>::LoadFromBytes(
     mesh.asset_.poseBinding = poseBinding;
     mesh.asset_.cookProfile = cookProfile;
     mesh.asset_.compatibility = compatibility;
-    mesh.vertexStreamPayloads_ = std::move(vertexStreamPayloads);
 
     DUCT_TRY(ValidateMeshAsset(mesh));
+    mesh.validated_ = true;
     return duct::Result<MeshResource>::Ok(std::move(mesh));
 }
