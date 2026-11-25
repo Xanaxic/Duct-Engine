@@ -238,8 +238,10 @@ struct TextureUploadRequest {
     std::uint32_t arrayLayer = 0;
     std::uint32_t offsetX = 0;
     std::uint32_t offsetY = 0;
+    std::uint32_t destinationOffsetZ = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
+    std::uint32_t depth = 1;
     std::uint64_t rowPitch = 0;
     std::uint64_t slicePitch = 0;
     rhi::Format format = rhi::Format::Undefined;

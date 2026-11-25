@@ -1,5 +1,6 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/math/mat4.h"
+#include "engine/core/math/packing.h"
 #include "engine/platform/platform.h"
 #include "engine/platform/window.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
@@ -19,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -1814,6 +1816,267 @@ class StorageTextureContract : public RhiResourceContract {
         return cmd.TransitionResources(std::span{&barrier, 1});
     }
 };
+
+TEST_F(StorageTextureContract, VolumeUploadAndMipStorageSurviveHistoryAndPlacedAbort) {
+    namespace fg = duct::frame_graph;
+    namespace transient = duct::render_transient_runtime;
+    using duct::Result;
+    constexpr auto cs = ShaderStageMask::Compute;
+    constexpr auto queue = fg::FrameQueueIntent::Graphics;
+    constexpr auto transfer = fg::FrameAccessStage::Transfer;
+    constexpr auto compute = fg::FrameAccessStage::ComputeShader;
+    constexpr auto usage = TextureUsage::TransferDst | TextureUsage::TransferSrc |
+                           TextureUsage::Storage | TextureUsage::Sampled;
+    constexpr auto format = Format::R16G16B16A16_SFloat;
+    constexpr TextureDesc volume{.width = 17,
+                                 .height = 9,
+                                 .depth = 5,
+                                 .mipLevels = 3,
+                                 .format = format,
+                                 .dimension = TextureDimension::Texture3D,
+                                 .usage = usage};
+    auto history = Texture(volume);
+    ASSERT_TRUE(history.IsOk()) << history.GetError().Message();
+    auto bad = volume;
+    const auto limit = device_->GetFeatureProfile().limits.maxTexture3DDimension;
+    ASSERT_GT(limit, 0U);
+    bad.depth = limit + 1U;
+    EXPECT_TRUE(device_->CreateTexture(bad).IsErr());
+    EXPECT_TRUE(device_->GetPlacedTextureRequirements(bad, GpuMemoryDomain::DeviceLocal).IsErr());
+
+    constexpr std::uint32_t pitch = 256, sliceRows = 4, slicePitch = pitch * sliceRows;
+    const auto source = [&](float first, float second) {
+        std::vector<std::byte> bytes(slicePitch * 2, std::byte{0xcd});
+        for (unsigned z : {0U, 1U}) {
+            const std::array texel{duct::math::FloatToHalfBits(z == 0 ? first : second),
+                                   std::uint16_t{0}, std::uint16_t{0}, std::uint16_t{0}};
+            for (unsigned y : {0U, 1U})
+                for (unsigned x : {0U, 1U})
+                    std::memcpy(bytes.data() + z * slicePitch + y * pitch + x * 8, texel.data(),
+                                sizeof(texel));
+        }
+        auto buffer = Buffer({.size = bytes.size(),
+                              .usage = BufferUsage::TransferSrc,
+                              .memoryUsage = MemoryUsage::CpuToGpu});
+        EXPECT_TRUE(device_->WriteBuffer(buffer, 0, bytes).IsOk());
+        return buffer;
+    };
+    const auto lower = source(2, 6);
+    const auto upper = source(10, 14);
+    const auto uploaded = device_->CopyBufferToTexture(lower, history.Unwrap(),
+                                                       {.bufferRowLength = pitch / 8,
+                                                        .bufferImageHeight = sliceRows,
+                                                        .offsetX = 2,
+                                                        .offsetY = 1,
+                                                        .offsetZ = 1,
+                                                        .width = 2,
+                                                        .height = 2,
+                                                        .depth = 2});
+    ASSERT_TRUE(uploaded.IsOk()) << uploaded.GetError().Message();
+
+    constexpr BindGroupLayoutEntry writeBinding{.type = BindingType::StorageTexture, .stages = cs};
+    constexpr std::array readBindings{
+        BindGroupLayoutEntry{.type = BindingType::CombinedImageSampler, .stages = cs},
+        BindGroupLayoutEntry{.binding = 1, .type = BindingType::StorageTexture, .stages = cs}};
+    const auto write = CreateProgram("rhi.volume_texture_write", std::span{&writeBinding, 1});
+    const auto read = CreateProgram("rhi.volume_texture_read", readBindings);
+    ASSERT_TRUE(write.IsOk()) << write.GetError().Message();
+    ASSERT_TRUE(read.IsOk()) << read.GetError().Message();
+    const auto sampler =
+        device_->CreateSampler({.minFilter = FilterMode::Linear, .magFilter = FilterMode::Linear});
+    ASSERT_TRUE(sampler.IsOk()) << sampler.GetError().Message();
+    samplers_.push_back(sampler.Unwrap());
+
+    auto gpu = duct::gpu_runtime::Runtime::Create({.device = device_.get()});
+    ASSERT_TRUE(gpu.IsOk()) << gpu.GetError().Message();
+    transient::GpuRuntimeLedgerSink sink(gpu.Unwrap());
+    transient::TransientResourcePool pool;
+    ASSERT_TRUE(pool.Initialize(1).IsOk());
+    const auto cleanup = [&](transient::TransientResourcePool* owner) {
+        if (batch_) {
+            EXPECT_TRUE(device_->AbortPresentationBatch(std::move(*batch_)).IsOk());
+            batch_.reset();
+        }
+        device_->WaitIdle();
+        const auto token =
+            device_->IssueCompletedRetirementToken(GpuQueueClass::Graphics, "volume cleanup");
+        if (token.IsOk())
+            owner->Destroy(*device_, sink, token.Unwrap());
+        EXPECT_TRUE(token.IsOk()) << token.GetError().Message();
+        gpu.Unwrap().CollectRetired();
+        EXPECT_FALSE(gpu.Unwrap().CaptureLeakReport().HasLeaks());
+    };
+    const std::unique_ptr<transient::TransientResourcePool, decltype(cleanup)> guard(&pool,
+                                                                                     cleanup);
+    const auto readback = Buffer({.size = pitch * volume.height,
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    auto singleMip = volume;
+    singleMip.mipLevels = 1;
+    auto copySource = Texture(singleMip);
+    auto copyDestination = Texture(singleMip);
+    ASSERT_TRUE(copySource.IsOk()) << copySource.GetError().Message();
+    ASSERT_TRUE(copyDestination.IsOk()) << copyDestination.GetError().Message();
+    ExpectInvalid(
+        device_->CopyTextureToBuffer(copySource.Unwrap(), readback, {.width = 2, .height = 2}));
+    enum class Work { WriteHistory, ReadHistory, Placed };
+    const auto run = [&](Work work, bool abort) -> Result<void> {
+        constexpr auto pixelsUsage =
+            TextureUsage::Storage | TextureUsage::TransferSrc | TextureUsage::Sampled;
+        DUCT_TRY_ASSIGN(auto pixels,
+                        Texture({.width = 9, .format = Format::R32_SFloat, .usage = pixelsUsage}));
+        fg::Graph graph;
+        auto& b = graph.GetBuilder();
+        const bool placed = work == Work::Placed;
+        fg::TextureDesc volumeDesc{.width = volume.width,
+                                   .height = volume.height,
+                                   .depth = volume.depth,
+                                   .mipLevels = volume.mipLevels,
+                                   .dimension = volume.dimension,
+                                   .usage = volume.usage,
+                                   .format = volume.format};
+        auto image = fg::kInvalidResourceHandle;
+        if (placed) {
+            DUCT_TRY_ASSIGN(image, b.CreateTexture(volumeDesc));
+        } else {
+            volumeDesc.importedOwnership = fg::ImportedResourceOwnership::ExternalOwner;
+            volumeDesc.initialShaderReadStages = cs | ShaderStageMask::Fragment;
+            image = b.ImportHistoryTexture("volume history", history.Unwrap(), volumeDesc,
+                                           {.initialized = true,
+                                            .initialState = ResourceState::ShaderRead,
+                                            .lastProducedFrameSerial = 1});
+        }
+        const auto output =
+            b.ImportTexture("volume samples", pixels,
+                            {.width = 9,
+                             .height = 1,
+                             .usage = pixelsUsage,
+                             .format = Format::R32_SFloat,
+                             .initialState = ResourceState::Common,
+                             .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                             .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+                             .outputKind = fg::FrameOutputKind::Offscreen,
+                             .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+        if (work != Work::ReadHistory) {
+            DUCT_TRY(
+                b.BeginPass("upload volume", fg::PassType::Copy, [&](auto& ctx) -> Result<void> {
+                    DUCT_TRY_ASSIGN(auto dst,
+                                    ctx.ResolveTexture(image, fg::FrameAccessIntent::Write));
+                    TextureCopyRegion copy{.destinationOffsetX = 2,
+                                           .destinationOffsetY = 1,
+                                           .destinationOffsetZ = 1,
+                                           .width = 2,
+                                           .height = 2,
+                                           .depth = 2,
+                                           .slicePitch = slicePitch};
+                    if (placed)
+                        DUCT_TRY(ctx.commandList.CopyBufferToTexture(lower, 0, pitch, dst, copy));
+                    copy.destinationOffsetZ = 3;
+                    return ctx.commandList.CopyBufferToTexture(upper, 0, pitch, dst, copy);
+                }));
+            DUCT_TRY(b.Write(image, ResourceState::CopyDst, transfer, queue));
+            DUCT_TRY(b.BeginPass(
+                "write volume mip one", fg::PassType::Compute, [&](auto& ctx) -> Result<void> {
+                    DUCT_TRY_ASSIGN(auto dst,
+                                    ctx.ResolveTexture(image, fg::FrameAccessIntent::Write));
+                    DUCT_TRY(device_->UpdateBindGroup(
+                        std::array{BindGroupWrite{.bindGroup = write.Unwrap().group,
+                                                  .type = BindingType::StorageTexture,
+                                                  .storageTexture = {dst, 1}}}));
+                    auto& cmd = ctx.commandList;
+                    DUCT_TRY(cmd.SetComputePipeline(write.Unwrap().pipeline));
+                    DUCT_TRY(
+                        cmd.SetComputeBindGroup(0, write.Unwrap().layout, write.Unwrap().group));
+                    return cmd.Dispatch(8, 4, 2);
+                }));
+            DUCT_TRY(b.Write(image, ResourceState::ShaderWrite, compute, queue));
+        }
+        DUCT_TRY(
+            b.BeginPass("sample volume", fg::PassType::Compute, [&](auto& ctx) -> Result<void> {
+                DUCT_TRY_ASSIGN(auto src, ctx.ResolveTexture(image, fg::FrameAccessIntent::Read));
+                DUCT_TRY(device_->UpdateBindGroup(
+                    std::array{BindGroupWrite{.bindGroup = read.Unwrap().group,
+                                              .type = BindingType::CombinedImageSampler,
+                                              .image = {src, sampler.Unwrap()}},
+                               BindGroupWrite{.bindGroup = read.Unwrap().group,
+                                              .binding = 1,
+                                              .type = BindingType::StorageTexture,
+                                              .storageTexture = {pixels}}}));
+                return Dispatch(ctx.commandList, read.Unwrap(), 9, 1);
+            }));
+        DUCT_TRY(b.Read(image, ResourceState::ShaderRead, compute, queue));
+        DUCT_TRY(b.Write(output, ResourceState::ShaderWrite, compute, queue));
+        DUCT_TRY(b.BeginPass(
+            "read samples", fg::PassType::Copy,
+            [&](auto& ctx) { return ctx.commandList.CopyTextureToBuffer(pixels, readback, pitch); },
+            {.hasSideEffects = true}));
+        DUCT_TRY(b.Read(output, ResourceState::CopySrc, transfer, queue));
+        DUCT_TRY(graph.Compile());
+        DUCT_TRY_ASSIGN(auto plan, graph.GetCompilePlan());
+        DUCT_TRY_ASSIGN(auto rollback, device_->IssueCompletedRetirementToken(
+                                           GpuQueueClass::Graphics, "volume rollback"));
+        auto* cmd = BeginCommands();
+        if (!cmd)
+            return Result<void>::Err(ErrorCode::InvalidState, "No volume command list",
+                                     duct::ErrorSubsystem::Rendering);
+        if (work == Work::WriteHistory) {
+            const RenderingAttachmentTarget src{.kind = RenderingAttachmentTargetKind::Texture,
+                                                .texture = copySource.Unwrap()};
+            const RenderingAttachmentTarget dst{.kind = RenderingAttachmentTargetKind::Texture,
+                                                .texture = copyDestination.Unwrap()};
+            const auto initial =
+                kBackend == Backend::Vulkan ? ResourceState::Undefined : ResourceState::Common;
+            const std::array barriers{
+                ResourceBarrierDesc{
+                    .texture = src, .before = initial, .after = ResourceState::CopySrc},
+                ResourceBarrierDesc{
+                    .texture = dst, .before = initial, .after = ResourceState::CopyDst}};
+            DUCT_TRY(cmd->TransitionResources(barriers));
+            ExpectInvalid(
+                cmd->CopyTextureRegion(src, copyDestination.Unwrap(), {.width = 2, .height = 1}));
+            ExpectInvalid(cmd->CopyTextureToBuffer(copySource.Unwrap(), readback, pitch));
+        }
+        DUCT_TRY(InitializeTexture(*cmd, pixels));
+        const duct::render::FrameSlot slot{0};
+        fg::Physicalization physicalization;
+        if (placed) {
+            DUCT_TRY_ASSIGN(auto allocations,
+                            fg::BuildPhysicalizationPlan(plan.get(), *device_, {}));
+            DUCT_TRY_ASSIGN(auto allocation,
+                            transient::Physicalize(plan.get(), allocations, pool, *device_, sink,
+                                                   slot, rollback,
+                                                   {.deferRhiResourceRelease = true}));
+            physicalization = std::move(allocation.physicalization);
+            DUCT_TRY_ASSIGN(auto actual,
+                            device_->GetTextureInfo(physicalization.textureHandles.at(image)));
+            EXPECT_EQ(actual.depth, 5U);
+            EXPECT_EQ(actual.dimension, TextureDimension::Texture3D);
+        }
+        DUCT_TRY(graph.Execute(*device_, *cmd, physicalization));
+        if (abort) {
+            DUCT_TRY(device_->AbortPresentationBatch(std::move(*batch_)));
+            batch_.reset();
+            return pool.AbortSlotResources(slot, *device_, sink, rollback);
+        }
+        GpuRetirementToken submitted;
+        DUCT_TRY(Finish(*cmd, &submitted));
+        if (placed)
+            DUCT_TRY(pool.Submit(slot, sink, submitted));
+        std::array<float, 9> observed{};
+        DUCT_TRY(device_->ReadBuffer(readback, 0, std::as_writable_bytes(std::span{observed})));
+        constexpr std::array expected{2.F, 6.F, 10.F, 14.F, 4.F, 8.F, 12.F, 16.F, 24.F};
+        for (std::size_t i = 0; i < observed.size(); ++i)
+            EXPECT_NEAR(observed[i], expected[i], 0.002F) << "sample " << i;
+        return Result<void>::Ok();
+    };
+    for (const auto [work, abort] :
+         {std::pair{Work::WriteHistory, false}, std::pair{Work::ReadHistory, false},
+          std::pair{Work::Placed, true}, std::pair{Work::Placed, false}}) {
+        SCOPED_TRACE(static_cast<unsigned>(work));
+        const auto result = run(work, abort);
+        ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+    }
+}
 
 TEST_F(StorageTextureContract, WritesFiveMipsOnceAndBothShaderStagesReadEveryTexel) {
     namespace fg = duct::frame_graph;

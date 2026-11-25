@@ -80,7 +80,7 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
     std::uint64_t total = 0;
     for (std::uint32_t mip = 0; mip < desc.mipLevels; ++mip) {
         total += block.RowBytes(MipExtent(desc.width, mip)) *
-                 block.Rows(MipExtent(desc.height, mip)) * static_cast<std::uint64_t>(desc.depth) *
+                 block.Rows(MipExtent(desc.height, mip)) * MipExtent(desc.depth, mip) *
                  static_cast<std::uint64_t>(desc.arrayLayers);
     }
     return total * static_cast<std::uint64_t>(desc.samples);
@@ -131,10 +131,11 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
         return Result<std::uint32_t>::Ok(0);
     }
     if (resourceKind == PlacedResourceKind::Texture) {
-        if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D) {
+        if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D &&
+            resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE3D) {
             return Result<std::uint32_t>::Err(
                 ErrorCode::InvalidData,
-                "D3D12 placed compatibility mask: texture kind requires a texture2D resource desc",
+                "D3D12 placed compatibility mask: texture kind requires a 2D or 3D texture",
                 duct::ErrorSubsystem::Rendering);
         }
         constexpr D3D12_RESOURCE_FLAGS kRtDsFlags =
@@ -161,8 +162,10 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
                                  "D3D12 texture samples must be 1 until MSAA support is wired",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (desc.arrayLayers > std::numeric_limits<UINT16>::max()) {
-        return Result<void>::Err(ErrorCode::InvalidData, "D3D12 texture arrayLayers exceeds UINT16",
+    if (desc.arrayLayers > std::numeric_limits<UINT16>::max() ||
+        desc.depth > std::numeric_limits<UINT16>::max()) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 texture depth or layers exceed UINT16",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (desc.mipLevels > std::numeric_limits<UINT16>::max()) {
@@ -279,11 +282,13 @@ auto MakeTextureResourceDesc(const TextureDesc& desc) -> Result<D3D12_RESOURCE_D
     const DXGI_FORMAT format = ToD3D12TextureResourceFormat(desc.format, desc.usage);
 
     D3D12_RESOURCE_DESC resourceDesc{};
-    resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    const bool volume = desc.dimension == TextureDimension::Texture3D;
+    resourceDesc.Dimension =
+        volume ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     resourceDesc.Alignment = 0;
     resourceDesc.Width = desc.width;
     resourceDesc.Height = desc.height;
-    resourceDesc.DepthOrArraySize = static_cast<UINT16>(desc.arrayLayers);
+    resourceDesc.DepthOrArraySize = static_cast<UINT16>(volume ? desc.depth : desc.arrayLayers);
     resourceDesc.MipLevels = static_cast<UINT16>(desc.mipLevels);
     resourceDesc.Format = format;
     resourceDesc.SampleDesc.Count = desc.samples;

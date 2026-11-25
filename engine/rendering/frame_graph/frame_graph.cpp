@@ -481,6 +481,8 @@ auto ExecuteContext::ResolveAttachmentFinalState(ResourceHandle resource) const
 
 auto Builder::CreateTexture(const TextureDesc& desc) -> Result<ResourceHandle> {
     DUCT_TRY(ValidateTransientTextureDesc(desc));
+    if (desc.dimension == rhi::TextureDimension::Texture3D)
+        DUCT_TRY(detail::ValidateVolumeTextureDesc(desc));
     const auto handle = NextResourceHandle();
     resources_.push_back(ResourceDeclaration{
         .handle = handle,

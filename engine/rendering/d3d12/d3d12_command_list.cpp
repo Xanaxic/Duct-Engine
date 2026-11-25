@@ -976,13 +976,23 @@ auto Device::Impl::CommandList::CopyBufferToTexture(BufferHandle src, std::uint6
         destination.get().resource->GetDesc().Format,
         static_cast<UINT>(block.RowBytes(dstRegion.width) / block.bytesPerBlock) * block.blockWidth,
         static_cast<UINT>(block.Rows(dstRegion.height)) * block.blockHeight, 1, srcRowPitchBytes};
+    const bool volume = destination.get().info.dimension == TextureDimension::Texture3D;
+    if (volume) {
+        DUCT_TRY_ASSIGN(sourceLocation.PlacedFootprint,
+                        BuildVolumeCopyFootprint(destination.get().info.format, dstRegion.width,
+                                                 dstRegion.height, dstRegion.depth,
+                                                 srcRowPitchBytes, dstRegion.slicePitch, srcOffset,
+                                                 source.get().info.size));
+    }
     D3D12_TEXTURE_COPY_LOCATION destinationLocation{};
     destinationLocation.pResource = destination.get().resource.Get();
     destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     destinationLocation.SubresourceIndex =
         SubresourceIndex(destination.get().desc, dstRegion.destinationSubresource);
+    const D3D12_BOX box{0, 0, 0, dstRegion.width, dstRegion.height, dstRegion.depth};
     commandList_.CopyTextureRegion(&destinationLocation, dstRegion.destinationOffsetX,
-                                   dstRegion.destinationOffsetY, 0, &sourceLocation, nullptr);
+                                   dstRegion.destinationOffsetY, dstRegion.destinationOffsetZ,
+                                   &sourceLocation, volume ? &box : nullptr);
     TrackBufferUse(src);
     TrackTextureUse(dst);
     return Result<void>::Ok();

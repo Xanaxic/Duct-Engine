@@ -316,7 +316,10 @@ auto Device::GetPlacedTextureRequirements(const TextureDesc& desc, GpuMemoryDoma
             duct::ErrorSubsystem::Rendering);
     }
 
-    if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
+    if (desc.dimension == TextureDimension::Texture3D) {
+        DUCT_TRY(
+            ValidateTexture3DSupport(*impl_->device_.Get(), desc, impl_->featureProfile_.limits));
+    } else if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
         DUCT_TRY_ASSIGN(auto support,
                         QueryNativeTextureFormatSupport(*impl_->device_.Get(), desc.format));
         DUCT_TRY(ValidateTextureFormatSupport(desc, support));
@@ -866,6 +869,32 @@ auto Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> comma
                 "ExecuteBlockingCopyBatch: texture destination must include TransferDst",
                 duct::ErrorSubsystem::Rendering);
         }
+        if (dstRecord.info.dimension == TextureDimension::Texture3D) {
+            DUCT_TRY(rhi::Validate(copy.region));
+            DUCT_TRY(ValidateVolumeUpload(srcRecord.info, dstRecord.info, copy.region,
+                                          D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT,
+                                          D3D12_TEXTURE_DATA_PITCH_ALIGNMENT)
+                         .Map([](auto) {}));
+            const auto& region = copy.region;
+            const auto rowPitch = static_cast<std::uint32_t>(
+                FormatBlockLayout(dstRecord.info.format)
+                    .RowBytes(region.bufferRowLength ? region.bufferRowLength : region.width));
+            DUCT_TRY_ASSIGN(const auto footprint,
+                            BuildVolumeCopyFootprint(dstRecord.info.format, region.width,
+                                                     region.height, region.depth, rowPitch,
+                                                     static_cast<std::uint64_t>(rowPitch) *
+                                                         region.bufferImageHeight,
+                                                     region.bufferOffset, srcRecord.info.size));
+            addUniqueBuffer(sourceBuffers, copy.src, srcRecord);
+            addUniqueTexture(destinationTextures, copy.dst, dstRecord);
+            prepared.emplace_back(PreparedTextureCopy{
+                .src = &srcRecord,
+                .dst = &dstRecord,
+                .footprint = {.footprint = footprint},
+                .region = region,
+            });
+            return Result<void>::Ok();
+        }
         auto bppResult =
             ValidateTextureCopyRegion(dstRecord.desc, copy.region, "ExecuteBlockingCopyBatch");
         if (bppResult.IsErr()) {
@@ -980,9 +1009,12 @@ auto Device::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> comma
                     dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
                     dstLocation.SubresourceIndex =
                         SubresourceIndex(typed.dst->desc, typed.region.subresource);
+                    const D3D12_BOX box{
+                        0, 0, 0, typed.region.width, typed.region.height, typed.region.depth};
                     command.commandList->CopyTextureRegion(
                         &dstLocation, typed.region.offsetX, typed.region.offsetY,
-                        typed.region.offsetZ, &srcLocation, nullptr);
+                        typed.region.offsetZ, &srcLocation,
+                        typed.dst->info.dimension == TextureDimension::Texture3D ? &box : nullptr);
                 }
             },
             copy);
@@ -1219,7 +1251,10 @@ auto Device::CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> {
                                           duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
-    if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
+    if (desc.dimension == TextureDimension::Texture3D) {
+        DUCT_TRY(
+            ValidateTexture3DSupport(*impl_->device_.Get(), desc, impl_->featureProfile_.limits));
+    } else if (HasAnyFlag(desc.usage, TextureUsage::Storage)) {
         DUCT_TRY_ASSIGN(auto support,
                         QueryNativeTextureFormatSupport(*impl_->device_.Get(), desc.format));
         DUCT_TRY(ValidateTextureFormatSupport(desc, support));

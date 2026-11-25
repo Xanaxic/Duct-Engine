@@ -555,6 +555,8 @@ struct TextureCopyRegion {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::uint32_t depth = 1;
+    // Buffer-to-texture only. Zero means row pitch times the logical row count.
+    std::uint64_t slicePitch = 0;
 };
 
 // ---------------------------------------------------------------------------
@@ -858,15 +860,15 @@ struct TextureCopyRegion {
             ErrorSubsystem::Rendering);
     }
     if (HasAnyFlag(desc.usage, TextureUsage::Storage) &&
-        (desc.dimension != TextureDimension::Texture2D || desc.samples != 1 ||
-         desc.arrayLayers != 1 || IsDepthFormat(desc.format) ||
+        ((desc.dimension != TextureDimension::Texture2D &&
+          desc.dimension != TextureDimension::Texture3D) ||
+         desc.samples != 1 || desc.arrayLayers != 1 || IsDepthFormat(desc.format) ||
          desc.format == Format::R8G8B8A8_SRGB || desc.format == Format::B8G8R8A8_SRGB ||
          HasAnyFlag(desc.usage, TextureUsage::DepthStencilAttachment))) {
-        return Result<void>::Err(
-            ErrorCode::InvalidData,
-            std::string("Storage texture format ") + FormatName(desc.format) +
-                " requires a single-layer, single-sample linear color Texture2D",
-            ErrorSubsystem::Rendering);
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 std::string("Storage texture format ") + FormatName(desc.format) +
+                                     " requires a single-layer, single-sample linear color texture",
+                                 ErrorSubsystem::Rendering);
     }
     // Dimension-specific constraints
     if (desc.dimension == TextureDimension::Texture1D) {
@@ -878,9 +880,18 @@ struct TextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData, "Texture1D not yet implemented",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (desc.dimension == TextureDimension::Texture3D) {
-        return Result<void>::Err(ErrorCode::InvalidData, "Texture3D not yet implemented",
-                                 duct::ErrorSubsystem::Rendering);
+    constexpr auto volumeUsage = TextureUsage::Sampled | TextureUsage::Storage |
+                                 TextureUsage::TransferSrc | TextureUsage::TransferDst;
+    if (desc.dimension == TextureDimension::Texture3D &&
+        (desc.arrayLayers != 1 || desc.samples != 1 || desc.usage == TextureUsage::None ||
+         (desc.usage & ~volumeUsage) != TextureUsage::None || block.compressed ||
+         IsDepthFormat(desc.format) || desc.format == Format::R8G8B8A8_SRGB ||
+         desc.format == Format::B8G8R8A8_SRGB || desc.optimizedClearValue)) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "Texture3D requires one layer and sample, uncompressed linear color, and sampled, "
+            "storage or transfer usage without an optimized clear",
+            ErrorSubsystem::Rendering);
     }
     if (desc.dimension == TextureDimension::TextureCube) {
         if (desc.width != desc.height) {
@@ -1153,16 +1164,6 @@ ValidatePlacedCommon(BackingBlockHandle backingBlock, std::uint64_t offset,
     if (region.width == 0 || region.height == 0 || region.depth == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "BufferTextureCopyRegion: width/height/depth must be > 0",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (region.depth != 1) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: only depth 1 supported in v0",
-                                 duct::ErrorSubsystem::Rendering);
-    }
-    if (region.offsetZ != 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "BufferTextureCopyRegion: only offsetZ 0 supported in v0",
                                  duct::ErrorSubsystem::Rendering);
     }
     if (region.bufferRowLength != 0 && region.bufferRowLength < region.width) {

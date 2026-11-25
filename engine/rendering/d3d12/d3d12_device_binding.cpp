@@ -726,8 +726,9 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             const auto& record = texture.get();
             DUCT_TRY(ValidateStorageTextureBinding(image, record.info));
             if (image.access == StorageTextureAccess::ReadWrite) {
-                DUCT_TRY_ASSIGN(auto support, QueryNativeTextureFormatSupport(*impl_->device_.Get(),
-                                                                              record.info.format));
+                DUCT_TRY_ASSIGN(auto support, QueryNativeTextureFormatSupport(
+                                                  *impl_->device_.Get(), record.info.format,
+                                                  record.info.dimension));
                 if (!support.storageReadWrite) {
                     return Result<void>::Err(
                         ErrorCode::InvalidData,
@@ -738,8 +739,14 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             }
             D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
             uav.Format = ToDxgiFormat(record.info.format);
-            uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-            uav.Texture2D.MipSlice = image.baseMipLevel;
+            if (record.info.dimension == TextureDimension::Texture3D) {
+                uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
+                uav.Texture3D.MipSlice = image.baseMipLevel;
+                uav.Texture3D.WSize = MipExtent(record.info.depth, image.baseMipLevel);
+            } else {
+                uav.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+                uav.Texture2D.MipSlice = image.baseMipLevel;
+            }
             prepared.emplace_back(
                 StorageWrite{descriptor, record.resource.Get(), uav, {}, image.texture});
             break;
@@ -846,11 +853,11 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                     duct::ErrorSubsystem::Rendering);
             }
             if (texture.info.dimension != TextureDimension::Texture2D &&
+                texture.info.dimension != TextureDimension::Texture3D &&
                 texture.info.dimension != TextureDimension::TextureCube) {
                 return Result<void>::Err(
                     ErrorCode::InvalidData,
-                    "D3D12 UpdateBindGroup: sampled image writes require Texture2D or "
-                    "TextureCube resources",
+                    "D3D12 UpdateBindGroup: unsupported sampled texture dimension",
                     duct::ErrorSubsystem::Rendering);
             }
             const DXGI_FORMAT srvFormat = ToD3D12ShaderResourceFormat(texture.info.format);
@@ -874,7 +881,10 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
             srv.Format = srvFormat;
             srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-            if (texture.info.dimension == TextureDimension::TextureCube) {
+            if (texture.info.dimension == TextureDimension::Texture3D) {
+                srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+                srv.Texture3D.MipLevels = texture.info.mipLevels;
+            } else if (texture.info.dimension == TextureDimension::TextureCube) {
                 srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
                 srv.TextureCube.MostDetailedMip = 0;
                 srv.TextureCube.MipLevels = texture.info.mipLevels;

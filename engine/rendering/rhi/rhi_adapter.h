@@ -33,6 +33,7 @@ struct AdapterInfo {
     std::uint64_t dedicatedMemoryBytes = 0;
     std::uint32_t runtimeOrdinal = 0;
     std::uint32_t maxTexture2DDimension = 0;
+    std::uint32_t maxTexture3DDimension = 0;
     std::uint32_t vendorId = 0;
     std::uint32_t deviceId = 0;
     Backend backend = Backend::Vulkan;

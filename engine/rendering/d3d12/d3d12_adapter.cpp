@@ -101,6 +101,7 @@ using Microsoft::WRL::ComPtr;
     info.dedicatedMemoryBytes = static_cast<std::uint64_t>(desc.DedicatedVideoMemory);
     info.runtimeOrdinal = ordinal;
     info.maxTexture2DDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+    info.maxTexture3DDimension = D3D12_REQ_TEXTURE3D_U_V_OR_W_DIMENSION;
     info.vendorId = desc.VendorId;
     info.deviceId = desc.DeviceId;
     info.backend = Backend::D3D12;

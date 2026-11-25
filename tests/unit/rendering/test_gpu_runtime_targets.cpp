@@ -1642,6 +1642,44 @@ TEST(GpuRuntimeUploadBatch, EmptySubmitIsTerminalWithoutRhiSubmission) {
     EXPECT_TRUE(runtime.AbortUploadBatch(batch).IsErr());
 }
 
+TEST(GpuRuntimeUploadBatch, VolumeAcceptsLogicalTailAndRejectsOutOfBoundsZ) {
+    using namespace duct::rhi;
+    MockDevice device;
+    auto created = Runtime::Create(CreateDesc{.device = &device});
+    ASSERT_TRUE(created.IsOk()) << created.GetError().Message();
+    auto& runtime = created.Unwrap();
+    auto image = device.CreateTexture({.width = 5,
+                                       .height = 3,
+                                       .depth = 5,
+                                       .format = Format::R8G8B8A8_UNorm,
+                                       .dimension = TextureDimension::Texture3D,
+                                       .usage = TextureUsage::TransferDst});
+    ASSERT_TRUE(image.IsOk()) << image.GetError().Message();
+    auto opened = runtime.BeginUploadBatch("volume upload");
+    ASSERT_TRUE(opened.IsOk()) << opened.GetError().Message();
+    auto& batch = opened.Unwrap();
+    const std::array<std::byte, 64> bytes{};
+    TextureUploadRequest request{.dst = image.Unwrap(),
+                                 .destinationOffsetZ = 4,
+                                 .width = 2,
+                                 .height = 2,
+                                 .depth = 2,
+                                 .rowPitch = 16,
+                                 .slicePitch = 40,
+                                 .format = Format::R8G8B8A8_UNorm,
+                                 .data = bytes};
+    EXPECT_TRUE(runtime.QueueUpload(batch, request).IsErr());
+    request.destinationOffsetZ = 3;
+    request.data = std::span{bytes}.first(63);
+    EXPECT_TRUE(runtime.QueueUpload(batch, request).IsErr());
+    request.data = bytes;
+    const auto queued = runtime.QueueUpload(batch, request);
+    ASSERT_TRUE(queued.IsOk()) << queued.GetError().Message();
+    EXPECT_TRUE(runtime.UploadTexture2D(request).IsErr());
+    EXPECT_TRUE(runtime.AbortUploadBatch(batch).IsOk());
+    device.DestroyTexture(image.Unwrap());
+}
+
 TEST(GpuRuntimeUploadBatch, OwnsQueuedDataAndSubmitsMixedCopiesOnce) {
     MockDevice device;
     auto runtimeResult = Runtime::Create(CreateDesc{.device = &device});

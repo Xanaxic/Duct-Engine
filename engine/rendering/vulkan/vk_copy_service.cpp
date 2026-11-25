@@ -345,49 +345,61 @@ auto CopyService::ExecuteBlockingCopyBatch(std::span<const BlockingCopyCommand> 
                 "ExecuteBlockingCopyBatch: texture destination must include TransferDst",
                 duct::ErrorSubsystem::Rendering);
         }
-        auto bppResult = TextureCopyBytesPerBlock(dstInfo.format);
-        if (bppResult.IsErr()) {
-            return Result<void>::Err(std::move(bppResult).TakeError());
-        }
         const auto& region = copy.region;
-        if (region.subresource.mipLevel >= dstInfo.mipLevels ||
-            region.subresource.arrayLayer >= dstInfo.arrayLayers) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ExecuteBlockingCopyBatch: texture subresource out of bounds",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        const std::uint32_t mipWidth = MipExtent(dstInfo.width, region.subresource.mipLevel);
-        const std::uint32_t mipHeight = MipExtent(dstInfo.height, region.subresource.mipLevel);
-        if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX ||
-            region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ExecuteBlockingCopyBatch: texture region out of bounds",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        const auto block = FormatBlockLayout(dstInfo.format);
-        if (!block.IsRegionAligned(region.offsetX, region.offsetY, region.width, region.height,
-                                   mipWidth, mipHeight) ||
-            !block.IsBufferLayoutAligned(region.bufferRowLength, region.bufferImageHeight,
-                                         region.bufferOffset)) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ExecuteBlockingCopyBatch: copy region is not block aligned",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        const auto pitch =
-            block.RowBytes(region.bufferRowLength == 0 ? region.width : region.bufferRowLength);
-        const auto rows = block.Rows(region.height);
-        const auto rowBytes = block.RowBytes(region.width);
-        if (rows - 1 > (std::numeric_limits<std::uint64_t>::max() - rowBytes) / pitch) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ExecuteBlockingCopyBatch: source range overflows",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        const std::uint64_t requiredSize = (rows - 1) * pitch + rowBytes;
-        if (region.bufferOffset > srcInfo.size ||
-            requiredSize > srcInfo.size - region.bufferOffset) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ExecuteBlockingCopyBatch: texture source range out of bounds",
-                                     duct::ErrorSubsystem::Rendering);
+        if (dstInfo.dimension == TextureDimension::Texture3D) {
+            DUCT_TRY(ValidateVolumeUpload(srcInfo, dstInfo, region, 4, 1).Map([](auto) {}));
+        } else {
+            if (copy.region.depth != 1 || copy.region.offsetZ != 0) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "CopyBufferToTexture: 2D copies require one slice at Z 0",
+                                         ErrorSubsystem::Rendering);
+            }
+            auto bppResult = TextureCopyBytesPerBlock(dstInfo.format);
+            if (bppResult.IsErr()) {
+                return Result<void>::Err(std::move(bppResult).TakeError());
+            }
+            if (region.subresource.mipLevel >= dstInfo.mipLevels ||
+                region.subresource.arrayLayer >= dstInfo.arrayLayers) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ExecuteBlockingCopyBatch: texture subresource out of bounds",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            const std::uint32_t mipWidth = MipExtent(dstInfo.width, region.subresource.mipLevel);
+            const std::uint32_t mipHeight = MipExtent(dstInfo.height, region.subresource.mipLevel);
+            if (region.offsetX >= mipWidth || region.width > mipWidth - region.offsetX ||
+                region.offsetY >= mipHeight || region.height > mipHeight - region.offsetY) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "ExecuteBlockingCopyBatch: texture region out of bounds",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            const auto block = FormatBlockLayout(dstInfo.format);
+            if (!block.IsRegionAligned(region.offsetX, region.offsetY, region.width, region.height,
+                                       mipWidth, mipHeight) ||
+                !block.IsBufferLayoutAligned(region.bufferRowLength, region.bufferImageHeight,
+                                             region.bufferOffset)) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ExecuteBlockingCopyBatch: copy region is not block aligned",
+                    duct::ErrorSubsystem::Rendering);
+            }
+            const auto pitch =
+                block.RowBytes(region.bufferRowLength == 0 ? region.width : region.bufferRowLength);
+            const auto rows = block.Rows(region.height);
+            const auto rowBytes = block.RowBytes(region.width);
+            if (rows - 1 > (std::numeric_limits<std::uint64_t>::max() - rowBytes) / pitch) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "ExecuteBlockingCopyBatch: source range overflows",
+                                         duct::ErrorSubsystem::Rendering);
+            }
+            const std::uint64_t requiredSize = (rows - 1) * pitch + rowBytes;
+            if (region.bufferOffset > srcInfo.size ||
+                requiredSize > srcInfo.size - region.bufferOffset) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "ExecuteBlockingCopyBatch: texture source range out of bounds",
+                    duct::ErrorSubsystem::Rendering);
+            }
         }
 
         auto textureIt = std::find_if(
@@ -624,6 +636,12 @@ auto CopyService::CopyTextureToBuffer(TextureHandle src, BufferHandle dst,
         return duct::PropagateError(std::move(srcInfoResult).TakeError(), "CopyTextureToBuffer");
     }
     const auto srcInfo = srcInfoResult.Unwrap();
+    if (srcInfo.dimension == TextureDimension::Texture3D || region.depth != 1 ||
+        region.offsetZ != 0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CopyTextureToBuffer requires a 2D copy region",
+                                 ErrorSubsystem::Rendering);
+    }
     if (!HasAnyFlag(srcInfo.usage, TextureUsage::TransferSrc)) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "CopyTextureToBuffer: src texture must have TransferSrc usage",

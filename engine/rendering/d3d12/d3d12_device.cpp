@@ -415,7 +415,8 @@ auto Device::GetPreferredDepthFormat() const noexcept -> Format {
     return Format::D32_SFloat;
 }
 
-auto device_detail::QueryNativeTextureFormatSupport(ID3D12Device& device, Format format)
+auto device_detail::QueryNativeTextureFormatSupport(ID3D12Device& device, Format format,
+                                                    TextureDimension dimension)
     -> Result<TextureFormatSupport> {
     D3D12_FEATURE_DATA_FORMAT_SUPPORT support{};
     support.Format = ToD3D12ShaderResourceFormat(format);
@@ -429,7 +430,14 @@ auto device_detail::QueryNativeTextureFormatSupport(ID3D12Device& device, Format
                 .WithContext(FormatName(format)));
     }
     const auto flags = support.Support1;
-    const bool texture = (flags & D3D12_FORMAT_SUPPORT1_TEXTURE2D) != 0;
+    const bool volume = dimension == TextureDimension::Texture3D;
+    const bool texture =
+        (flags & (volume ? D3D12_FORMAT_SUPPORT1_TEXTURE3D : D3D12_FORMAT_SUPPORT1_TEXTURE2D)) != 0;
+    if (volume && !texture)
+        return Result<TextureFormatSupport>::Err(
+            ErrorCode::InvalidData,
+            std::string("D3D12 format does not support Texture3D: ") + FormatName(format),
+            ErrorSubsystem::Rendering);
     const bool integer = format == Format::R8_UInt || format == Format::R32_UInt;
     const bool sampled = texture && (flags & (integer ? D3D12_FORMAT_SUPPORT1_SHADER_LOAD
                                                       : D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE)) != 0;
@@ -444,6 +452,14 @@ auto device_detail::QueryNativeTextureFormatSupport(ID3D12Device& device, Format
         .storageReadWrite =
             storageWrite && (support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) != 0,
     });
+}
+
+auto device_detail::ValidateTexture3DSupport(ID3D12Device& device, const TextureDesc& desc,
+                                             const DeviceLimits& limits) -> Result<void> {
+    DUCT_TRY(ValidateTexture3DExtent(desc, limits.maxTexture3DDimension));
+    DUCT_TRY_ASSIGN(auto support,
+                    QueryNativeTextureFormatSupport(device, desc.format, desc.dimension));
+    return ValidateTextureFormatSupport(desc, support);
 }
 
 auto Device::QueryTextureFormatSupport(Format format) const noexcept -> TextureFormatSupport {

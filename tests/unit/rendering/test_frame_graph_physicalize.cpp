@@ -296,6 +296,25 @@ TEST(TransientResourcePool, LookupRejectsOutOfRangeSlot) {
     EXPECT_EQ(lookup.GetError().Code(), duct::ErrorCode::InvalidData);
 }
 
+TEST(TransientResourcePool, EqualFootprintsDoNotMakeVolumeShapesInterchangeable) {
+    TransientPlanKey key;
+    key.aliasGroupMembers = {0};
+    key.mergedBackingSize = 65536;
+    key.members = {{.placedSize = 65536,
+                    .width = 17,
+                    .height = 9,
+                    .dimension = duct::rhi::TextureDimension::Texture3D,
+                    .format = duct::rhi::Format::R16G16B16A16_SFloat}};
+
+    auto candidate = key;
+    candidate.members.front().dimension = duct::rhi::TextureDimension::Texture2D;
+    EXPECT_NE(candidate, key) << "A depth-one volume still needs a 3D view";
+    candidate = key;
+    candidate.members.front().depth = 5;
+    EXPECT_NE(candidate, key)
+        << "Two volumes can fit the same allocation but have different Z extents";
+}
+
 TEST(TransientResourcePool, RetirementNotificationDoesNotRecycleNeverSubmittedActiveFresh) {
     auto device = std::make_unique<MockDevice>();
     device->SetPlacedResourceCompatibilityMask(0x1);

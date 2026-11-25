@@ -1965,6 +1965,49 @@ TEST(FrameGraph, TransientReadBeforeWriteFailsWithDebugDump) {
     EXPECT_NE(graph.GetLastDebugDump().text.find("read before write"), std::string::npos);
 }
 
+TEST(FrameGraph, VolumeShapeSurvivesTransientAndHistoryCompilation) {
+    namespace fg = duct::frame_graph;
+    using namespace duct::rhi;
+    fg::Graph graph;
+    auto& b = graph.GetBuilder();
+    fg::TextureDesc desc{.width = 17,
+                         .height = 9,
+                         .depth = 5,
+                         .mipLevels = 3,
+                         .dimension = TextureDimension::Texture3D,
+                         .usage = TextureUsage::Storage | TextureUsage::Sampled,
+                         .format = Format::R16G16B16A16_SFloat};
+    desc.arrayLayers = 2;
+    EXPECT_TRUE(b.CreateTexture(desc).IsErr());
+    desc.arrayLayers = 1;
+    const auto volume = b.CreateTexture(desc);
+    ASSERT_TRUE(volume.IsOk()) << volume.GetError().Message();
+    desc.importedOwnership = fg::ImportedResourceOwnership::ExternalOwner;
+    const auto history = b.ImportHistoryTexture("volume_history", TextureHandle{21, 1}, desc,
+                                                {.initialized = true,
+                                                 .initialState = ResourceState::ShaderRead,
+                                                 .lastProducedFrameSerial = 1});
+    ASSERT_TRUE(
+        b.BeginPass("produce_volume", fg::PassType::Compute, OkCallback(), {.hasSideEffects = true})
+            .IsOk());
+    ASSERT_TRUE(b.Read(history, ResourceState::ShaderRead, fg::FrameAccessStage::ComputeShader,
+                       fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(b.Write(volume.Unwrap(), ResourceState::ShaderWrite,
+                        fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    const auto compiled = graph.Compile();
+    ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
+    const auto plan = graph.GetCompilePlan();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+    ASSERT_EQ(plan.Unwrap().get().resources.size(), 2U);
+    for (const auto& record : plan.Unwrap().get().resources) {
+        EXPECT_EQ(record.dimension, TextureDimension::Texture3D);
+        EXPECT_EQ(record.depth, 5U);
+        EXPECT_EQ(record.mipLevels, 3U);
+    }
+}
+
 TEST(FrameGraph, HistoryTextureReadRequiresInitializedProducerState) {
     duct::frame_graph::Graph graph;
     auto desc = MakeTextureDesc();

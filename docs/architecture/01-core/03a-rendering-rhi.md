@@ -263,6 +263,9 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
 - `DeviceLimits::maxTexture2DDimension` 公开当前逻辑设备的二维纹理尺寸上限：Vulkan 使用
   physical-device `maxImageDimension2D`，D3D12 使用必需的 16384。需要在资源创建前计算布局的
   产品/驻留消费者通过 `Device::GetFeatureProfile()` 读取它，不从其他 adapter 推断当前设备能力。
+- `DeviceLimits::maxTexture3DDimension` 同时约束宽、高、深三轴。普通创建、placed 内存需求查询和
+  placed 创建都按真实 3D 类型、格式和用途检查当前设备的能力。D3D12 的 typed UAV load 只在
+  `ReadWrite` storage 绑定时要求；只写绑定需要 typed UAV store。
 - `DeviceLimits::maxStorageBufferRange` 是单个 storage-buffer 绑定的字节上限：
   Vulkan 取物理设备 `maxStorageBufferRange`，D3D12 按 16 B structured element 公开 2 GiB。
 - Buffer 的未知 usage/memory enum、Sampler 的未知 enum 和非有限参数由 RHI `Validate` 拒绝；后端保留实际
@@ -284,8 +287,10 @@ DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI ret
     - 当前代码契约包含 `R16G16B16A16_SFloat` 和 `R16G16_SFloat`，分别用于 HDR
       SceneColor / environment map 数据与 BRDF LUT 等半精度纹理数据。
     - `Type`：`TYPE_1D`, `TYPE_2D`, `TYPE_3D`, `TYPE_CUBE`, `TYPE_2D_ARRAY`。
-    - Vulkan resource path 接受 `Texture2D` 与 `TextureCube`。Cube 必须
-      `width == height`、`depth == 1`、`arrayLayers == 6`，且 mip 数不能超过资源尺寸可表示范围。
+    - Cube 必须 `width == height`、`depth == 1`、`arrayLayers == 6`，且 mip 数不能超过资源尺寸可表示范围。
+    - `Texture3D` 是单层、单采样的未压缩线性颜色纹理，仅支持 Sampled、Storage、TransferSrc、
+      TransferDst；不支持附件或优化清除值。3D SRV 覆盖整个 mip 链；3D UAV 只绑定一个 mip，
+      覆盖该 mip 的全部 Z 切片。Z 不是 array layer；屏障按 mip 处理，Vulkan layerCount 为 1。
     - Vulkan 2D array image view 与 `arrayLayers` 匹配；Cube 使用 cube view，普通单层使用 2D view。
     - `Samples`：支持 MSAA (1x, 2x, 4x, 8x)。
     - `InitialData`：支持在创建时传入数据指针，RHI 内部自动处理 Staging 和 Copy。
@@ -1150,11 +1155,21 @@ TransferDst；目标 CopyDst 由调用方或 FrameGraph 声明，方法不偷偷
 CPU 写入安全由产品 owner 负责；GPU-only 源还需 CopySrc 状态。
 
 区域使用 `TextureCopyRegion` 的 destinationSubresource、destinationOffset 和 extent；source
-字段须为零。当前支持单采样 color 2D/cube 子资源（含 BC），拒绝 depth、错误 mip/layer、越界及无效
-pitch。`DeviceLimits::textureUploadOffsetAlignment` / `textureUploadRowPitchAlignment` 是
+字段须为零。支持单采样颜色 2D/Cube（含 BC）和未压缩线性颜色 3D 子区域，不支持深度格式。
+`DeviceLimits::textureUploadOffsetAlignment` / `textureUploadRowPitchAlignment` 是
 帧内上传对齐基数，调用方还须满足格式 texel-block 字节数。D3D12 为 512 / 256；Vulkan 基数
 为 1 / 1，格式字节对齐为未压缩 texel 大小或 BC 的 8/16 B block。BC 区域起点需块对齐，非整块 extent 仅允许到 mip 边缘。源 offset、row pitch 不对齐时返回 InvalidData，不在
 内部修正。D3D12 使用 PLACED_FOOTPRINT 的 CopyTextureRegion，Vulkan 使用 vkCmdCopyBufferToImage。
+
+3D 上传固定 array layer 0，可指定 mip、非零 Z 偏移及多切片深度。录制接口的 `slicePitch`
+以字节计，0 表示相邻切片间只有对应区域的图像行；非零时须覆盖完整区域并是行 pitch 的整数倍。
+阻塞接口用 `bufferRowLength`（texel）和 `bufferImageHeight`（行）表达相同的布局。两条路径均
+校验最后一个切片的最后一行的有效数据；D3D12 还校验原生 footprint 是否完整落在缓冲区内。`gpu_runtime`
+上传批次会重排 3D 请求的行和切片；`UploadTexture2D` 保持原有非 3D 合同。录制的 RHI
+`CopyTextureRegion` 及录制、阻塞的 `CopyTextureToBuffer` 均不接受 3D。
+
+FrameGraph 的 transient 和 history 声明保留维度、深度与 mip；placed 池按完整纹理形状匹配，
+跨帧历史的资源所有权和 GPU 完成同步仍由导入方负责。
 
 Editor 缩略图服务在每个 RHI frame slot 持有 CpuToGpu buffer，容量是两个按上述约束对齐的
 128×128 RGBA8 格子。只有 BeginFrame 已等待该 slot fence 后才写入；Vulkan 的依据为

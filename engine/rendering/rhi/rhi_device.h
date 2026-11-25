@@ -37,6 +37,7 @@ inline constexpr std::uint32_t kApiVersion = 12;
 // upload/readback alignment policy in higher layers.
 struct DeviceLimits {
     std::uint32_t maxTexture2DDimension = 0;
+    std::uint32_t maxTexture3DDimension = 0;
     std::uint64_t maxStorageBufferRange = 0; // Bytes in a single storage-buffer binding.
     std::uint64_t nonCoherentAtomSize = 1;
     std::uint64_t dynamicUniformBufferOffsetAlignment = 1;
@@ -57,6 +58,16 @@ struct DeviceLimits {
     std::uint32_t timestampValidBits = 0;
     bool timestampQueries = false;
 };
+
+[[nodiscard]] inline auto ValidateTexture3DExtent(const TextureDesc& desc, std::uint32_t limit)
+    -> Result<void> {
+    if (desc.width > limit || desc.height > limit || desc.depth > limit) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Texture3D extent exceeds the device dimension limit",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
 
 // Backend-neutral capability contract for features exposed through the public RHI API.
 // Values describe what this Device implementation can actually execute, not every physical

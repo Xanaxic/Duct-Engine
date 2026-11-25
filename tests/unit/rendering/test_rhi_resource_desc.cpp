@@ -1,4 +1,5 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_copy.h"
 #include "engine/rendering/rhi/rhi_gpu_allocation_internal.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -103,17 +104,44 @@ TEST(RhiResourceDesc, Texture1DNotYetImplemented) {
                 std::string_view::npos);
 }
 
-TEST(RhiResourceDesc, Texture3DNotYetImplemented) {
-    duct::rhi::TextureDesc desc{};
-    desc.width = 64;
-    desc.height = 64;
-    desc.depth = 8;
-    desc.format = duct::rhi::Format::R8G8B8A8_UNorm;
-    desc.dimension = duct::rhi::TextureDimension::Texture3D;
-    const auto result = duct::rhi::Validate(desc);
-    EXPECT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError().Message().find("Texture3D not yet implemented") !=
-                std::string_view::npos);
+TEST(RhiResourceDesc, VolumeStorageUsesDepthForMipsAndCannotBeAnAttachment) {
+    using namespace duct::rhi;
+    const TextureDesc volume{.width = 5,
+                             .height = 9,
+                             .depth = 17,
+                             .mipLevels = 5,
+                             .format = Format::R16G16B16A16_SFloat,
+                             .dimension = TextureDimension::Texture3D,
+                             .usage = TextureUsage::Sampled | TextureUsage::Storage |
+                                      TextureUsage::TransferDst};
+    ASSERT_TRUE(Validate(volume).IsOk());
+    auto invalid = volume;
+    invalid.depth = 0;
+    EXPECT_TRUE(Validate(invalid).IsErr());
+    invalid = volume;
+    invalid.mipLevels = 6;
+    EXPECT_TRUE(Validate(invalid).IsErr());
+    invalid = volume;
+    invalid.arrayLayers = 2;
+    EXPECT_TRUE(Validate(invalid).IsErr());
+    invalid = volume;
+    invalid.samples = 2;
+    EXPECT_TRUE(Validate(invalid).IsErr());
+    for (const auto usage : {TextureUsage::ColorAttachment, TextureUsage::DepthStencilAttachment}) {
+        invalid = volume;
+        invalid.usage = invalid.usage | usage;
+        EXPECT_TRUE(Validate(invalid).IsErr());
+    }
+    for (const auto format : {Format::R8G8B8A8_SRGB, Format::BC1_UNorm, Format::D32_SFloat}) {
+        invalid = volume;
+        invalid.width = invalid.height = 16;
+        invalid.format = format;
+        invalid.usage = TextureUsage::Sampled;
+        EXPECT_TRUE(Validate(invalid).IsErr()) << FormatName(format);
+    }
+    invalid = volume;
+    invalid.optimizedClearValue.emplace();
+    EXPECT_TRUE(Validate(invalid).IsErr());
 }
 
 TEST(RhiResourceDesc, TextureCubeDescIsValid) {
@@ -513,27 +541,43 @@ TEST(RhiResourceDesc, ValidBufferTextureCopyRegion) {
     EXPECT_TRUE(result.IsOk());
 }
 
-TEST(RhiResourceDesc, BufferTextureCopyRegionDepthGreaterThanOneFails) {
-    duct::rhi::BufferTextureCopyRegion region{};
-    region.width = 4;
-    region.height = 4;
-    region.depth = 2;
-
-    const auto result = duct::rhi::Validate(region);
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
-}
-
-TEST(RhiResourceDesc, BufferTextureCopyRegionOffsetZGreaterThanZeroFails) {
-    duct::rhi::BufferTextureCopyRegion region{};
-    region.width = 4;
-    region.height = 4;
-    region.depth = 1;
-    region.offsetZ = 1;
-
-    const auto result = duct::rhi::Validate(region);
-    ASSERT_TRUE(result.IsErr());
-    EXPECT_TRUE(result.GetError().Code() == duct::ErrorCode::InvalidData);
+TEST(RhiResourceDesc, VolumeUploadChecksPaddedSlicesAndRejectsTheSameRegionFor2D) {
+    using namespace duct::rhi;
+    const BufferTextureCopyRegion copy{.bufferOffset = 8,
+                                       .bufferRowLength = 4,
+                                       .bufferImageHeight = 4,
+                                       .offsetZ = 1,
+                                       .width = 2,
+                                       .height = 2,
+                                       .depth = 2};
+    ASSERT_TRUE(Validate(copy).IsOk());
+    BufferInfo bytes{.size = 184, .usage = BufferUsage::TransferSrc};
+    TextureInfo texture{.width = 17,
+                        .height = 9,
+                        .depth = 5,
+                        .mipLevels = 1,
+                        .arrayLayers = 1,
+                        .format = Format::R16G16B16A16_SFloat,
+                        .dimension = TextureDimension::Texture3D,
+                        .usage = TextureUsage::TransferDst};
+    ASSERT_TRUE(ValidateVolumeUpload(bytes, texture, copy, 4, 1).IsOk());
+    --bytes.size;
+    EXPECT_TRUE(ValidateVolumeUpload(bytes, texture, copy, 4, 1).IsErr());
+    ++bytes.size;
+    TextureCopyRegion recorded{
+        .destinationOffsetZ = 1, .width = 2, .height = 2, .depth = 2, .slicePitch = 128};
+    EXPECT_TRUE(ValidateBufferTextureUpload(bytes, 8, 32, texture, recorded, 4, 1).IsOk());
+    recorded.slicePitch = 129;
+    EXPECT_TRUE(ValidateBufferTextureUpload(bytes, 8, 32, texture, recorded, 4, 1).IsErr());
+    recorded.slicePitch = 32;
+    EXPECT_TRUE(ValidateBufferTextureUpload(bytes, 8, 32, texture, recorded, 4, 1).IsErr());
+    recorded.slicePitch = 128;
+    recorded.destinationOffsetZ = 4;
+    EXPECT_TRUE(ValidateBufferTextureUpload(bytes, 8, 32, texture, recorded, 4, 1).IsErr());
+    recorded.destinationOffsetZ = 1;
+    texture.dimension = TextureDimension::Texture2D;
+    texture.depth = 1;
+    EXPECT_TRUE(ValidateBufferTextureUpload(bytes, 8, 32, texture, recorded, 4, 1).IsErr());
 }
 
 TEST(RhiResourceDesc, BufferTextureCopyRegionUnalignedOffsetFails) {

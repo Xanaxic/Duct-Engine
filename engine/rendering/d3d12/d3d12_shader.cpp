@@ -179,7 +179,7 @@ class DxcLibrary {
     case D3D_SIT_CBUFFER:
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::ConstantBuffer);
     case D3D_SIT_UAV_RWTYPED:
-        if (dimension == D3D_SRV_DIMENSION_TEXTURE2D)
+        if (dimension == D3D_SRV_DIMENSION_TEXTURE2D || dimension == D3D_SRV_DIMENSION_TEXTURE3D)
             return Result<ShaderResourceKind>::Ok(ShaderResourceKind::StorageTexture);
         [[fallthrough]];
     default:

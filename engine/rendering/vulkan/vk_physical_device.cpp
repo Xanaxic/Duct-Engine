@@ -292,6 +292,7 @@ template <std::size_t Size>
     adapter.dedicatedMemoryBytes = GetDedicatedMemoryBytes(device);
     adapter.runtimeOrdinal = ordinal;
     adapter.maxTexture2DDimension = props.limits.maxImageDimension2D;
+    adapter.maxTexture3DDimension = props.limits.maxImageDimension3D;
     adapter.vendorId = props.vendorID;
     adapter.deviceId = props.deviceID;
     adapter.backend = Backend::Vulkan;

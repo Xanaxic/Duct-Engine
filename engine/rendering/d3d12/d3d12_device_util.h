@@ -36,6 +36,12 @@ namespace duct::rhi::d3d12::device_detail {
         return duct::PropagateError(std::move(regionValidation).TakeError(),
                                     std::string(operation));
     }
+    if (texture.dimension == TextureDimension::Texture3D || region.depth != 1 ||
+        region.offsetZ != 0) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          std::string(operation) + ": requires a 2D copy region",
+                                          ErrorSubsystem::Rendering);
+    }
     if (region.bufferOffset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
                                           std::string(operation) +

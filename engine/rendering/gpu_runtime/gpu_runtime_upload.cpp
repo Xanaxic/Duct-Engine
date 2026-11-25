@@ -268,8 +268,11 @@ auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& reques
         return MakeInvalidData(
             "GpuRuntime::QueueUpload: texture destination must include TransferDst");
     }
+    const bool volume = textureInfo.dimension == rhi::TextureDimension::Texture3D;
     if (request.format != textureInfo.format || request.width == 0 || request.height == 0 ||
-        request.mipLevel >= textureInfo.mipLevels ||
+        request.depth == 0 ||
+        (!volume && (request.destinationOffsetZ != 0 || request.depth != 1)) ||
+        (volume && request.arrayLayer != 0) || request.mipLevel >= textureInfo.mipLevels ||
         request.arrayLayer >= textureInfo.arrayLayers) {
         return MakeInvalidData("GpuRuntime::QueueUpload: texture upload region is invalid");
     }
@@ -277,8 +280,11 @@ auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& reques
     const auto block = rhi::FormatBlockLayout(request.format);
     const auto mipWidth = (std::max)(1U, textureInfo.width >> request.mipLevel);
     const auto mipHeight = (std::max)(1U, textureInfo.height >> request.mipLevel);
+    const auto mipDepth = (std::max)(1U, textureInfo.depth >> request.mipLevel);
     if (request.offsetX > mipWidth || request.width > mipWidth - request.offsetX ||
         request.offsetY > mipHeight || request.height > mipHeight - request.offsetY ||
+        request.destinationOffsetZ > mipDepth ||
+        request.depth > mipDepth - request.destinationOffsetZ ||
         !block.IsRegionAligned(request.offsetX, request.offsetY, request.width, request.height,
                                mipWidth, mipHeight)) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -290,14 +296,20 @@ auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& reques
         .format = request.format,
         .width = request.width,
         .height = request.height,
+        .depth = request.depth,
         .rowPitch = request.rowPitch,
         .slicePitch = request.slicePitch,
     });
     if (layoutResult.IsErr()) {
         return Result<void>::Err(std::move(layoutResult).TakeError());
     }
-    const auto layout = layoutResult.Unwrap();
-    if (request.data.size() < layout.requiredBytes) {
+    auto layout = layoutResult.Unwrap();
+    const auto rows = block.Rows(request.height);
+    const auto rowCopyBytes = block.RowBytes(request.width);
+    const auto readBytes = volume ? (request.depth - 1) * layout.slicePitch +
+                                        (rows - 1) * layout.rowPitch + rowCopyBytes
+                                  : layout.requiredBytes;
+    if (request.data.size() < readBytes) {
         return MakeInvalidData("GpuRuntime::QueueUpload: texture data span is too small");
     }
     if (layout.copyRequiredBytes > state_->stagingRingCapacityBytes) {
@@ -311,10 +323,9 @@ auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& reques
     if (bppResult.IsErr()) {
         return Result<void>::Err(std::move(bppResult).TakeError());
     }
-    const std::uint64_t rowCopyBytes = block.RowBytes(request.width);
+    layout.requiresStagingRepack |= request.data.size() < layout.copyRequiredBytes;
     auto repacked = BuildTextureUploadStagingData(
-        layout, rowCopyBytes, static_cast<std::uint32_t>(block.Rows(request.height)), 1,
-        request.data);
+        layout, rowCopyBytes, static_cast<std::uint32_t>(rows), request.depth, request.data);
     if (repacked.IsErr()) {
         return Result<void>::Err(std::move(repacked).TakeError());
     }
@@ -341,9 +352,10 @@ auto Runtime::QueueUpload(UploadBatch& batch, const TextureUploadRequest& reques
         rhi::TextureSubresource{.mipLevel = request.mipLevel, .arrayLayer = request.arrayLayer};
     region.offsetX = request.offsetX;
     region.offsetY = request.offsetY;
+    region.offsetZ = request.destinationOffsetZ;
     region.width = request.width;
     region.height = request.height;
-    region.depth = 1;
+    region.depth = request.depth;
     batch.impl_->copies.emplace_back(UploadBatch::Impl::PendingTexture{
         .dst = request.dst,
         .region = region,
@@ -875,6 +887,12 @@ auto Runtime::UploadTexture2D(const TextureUploadRequest& request) -> Result<Upl
                                     "GpuRuntime::UploadTexture2D: texture info query failed");
     }
     const auto textureInfo = textureInfoResult.Unwrap();
+    if (textureInfo.dimension == rhi::TextureDimension::Texture3D ||
+        request.destinationOffsetZ != 0 || request.depth != 1) {
+        return Result<UploadTicket>::Err(ErrorCode::InvalidData,
+                                         "GpuRuntime::UploadTexture2D: use a batch for Texture3D",
+                                         ErrorSubsystem::Rendering);
+    }
     if (request.format != textureInfo.format) {
         return Result<UploadTicket>::Err(ErrorCode::InvalidData,
                                          "GpuRuntime::UploadTexture2D: source format mismatch",

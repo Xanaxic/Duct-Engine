@@ -904,3 +904,11 @@ resource|scene_renderer.atmosphere_composite|default|compute|PostprocessInput|so
 resource|scene_renderer.atmosphere_composite|default|compute|PostprocessInput|aerialRadiance|4|combined_image_sampler|compute
 resource|scene_renderer.atmosphere_composite|default|compute|PostprocessInput|aerialOpticalDepth|5|combined_image_sampler|compute
 resource|scene_renderer.atmosphere_composite|default|compute|PostprocessInput|composedColor|6|storage_texture|compute
+
+package|rhi.volume_texture_write|default|1|0|compute|main|spirv|tests/volume_texture_write.comp.spv|dxc.1.9.2602.24.d355aa836|7e630aca1f741b47e7a2c9abec8832d8afdb7f60444507c11c8518fd6e14a5da
+package|rhi.volume_texture_write|default|1|0|compute|main|dxil|tests/volume_texture_write.comp.dxil|dxc.1.9.2602.24.d355aa836|ea788be7fdc1d4364c37c9b7a33507ad52c5340e54b798f7e4b9a68dc8da8cb4
+resource|rhi.volume_texture_write|default|compute|PostprocessInput|volumeMip|0|storage_texture|compute
+package|rhi.volume_texture_read|default|1|0|compute|main|spirv|tests/volume_texture_read.comp.spv|dxc.1.9.2602.24.d355aa836|48ebc3533736892727f6d2850f28ce18389e202dd007ad3494a4887ff733bb3b
+package|rhi.volume_texture_read|default|1|0|compute|main|dxil|tests/volume_texture_read.comp.dxil|dxc.1.9.2602.24.d355aa836|959b48d460e9a7491aca96bb9b9d97744f32636e65575780018fa25dec1c14e9
+resource|rhi.volume_texture_read|default|compute|PostprocessInput|volumeSource|0|combined_image_sampler|compute
+resource|rhi.volume_texture_read|default|compute|PostprocessInput|pixels|1|storage_texture|compute

@@ -39,10 +39,11 @@ namespace duct::rhi::vulkan {
 auto MakeImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo> {
     DUCT_TRY(rhi::Validate(desc));
     if (desc.dimension != TextureDimension::Texture2D &&
+        desc.dimension != TextureDimension::Texture3D &&
         desc.dimension != TextureDimension::TextureCube) {
-        return Result<VkImageCreateInfo>::Err(
-            ErrorCode::InvalidData, "VulkanTexture: only Texture2D and TextureCube are supported",
-            duct::ErrorSubsystem::Rendering);
+        return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
+                                              "VulkanTexture: unsupported texture dimension",
+                                              ErrorSubsystem::Rendering);
     }
     if (desc.samples != 1) {
         return Result<VkImageCreateInfo>::Err(ErrorCode::InvalidData,
@@ -74,11 +75,12 @@ auto MakeImageCreateInfo(const TextureDesc& desc) -> Result<VkImageCreateInfo> {
 
     VkImageCreateInfo imageInfo{};
     imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.imageType =
+        desc.dimension == TextureDimension::Texture3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     imageInfo.format = vkFormat;
     imageInfo.extent.width = desc.width;
     imageInfo.extent.height = desc.height;
-    imageInfo.extent.depth = 1;
+    imageInfo.extent.depth = desc.depth;
     imageInfo.mipLevels = desc.mipLevels;
     imageInfo.arrayLayers = desc.arrayLayers;
     imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -108,10 +110,13 @@ auto MakeImageViewCreateInfo(VkImage image, const TextureDesc& desc, VkFormat vk
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = image;
-    viewInfo.viewType =
-        desc.dimension == TextureDimension::TextureCube
-            ? VK_IMAGE_VIEW_TYPE_CUBE
-            : (desc.arrayLayers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
+    if (desc.dimension == TextureDimension::Texture3D)
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_3D;
+    else if (desc.dimension == TextureDimension::TextureCube)
+        viewInfo.viewType = VK_IMAGE_VIEW_TYPE_CUBE;
+    else
+        viewInfo.viewType =
+            desc.arrayLayers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
     viewInfo.format = vkFormat;
     viewInfo.subresourceRange.aspectMask =
         IsDepthFormat(desc.format) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
@@ -209,7 +214,8 @@ auto Texture::CreateStorageViews() -> Result<void> {
     VkImageViewCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     info.pNext = &usage;
     info.image = image_;
-    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    info.viewType =
+        dimension_ == TextureDimension::Texture3D ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
     info.format = format_;
     info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     for (std::uint32_t mip = 0; mip < mipLevels_; ++mip) {

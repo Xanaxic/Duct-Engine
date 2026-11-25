@@ -153,6 +153,21 @@ struct TextureDesc {
     rhi::ShaderStageMask finalShaderReadStages = rhi::ShaderStageMask::None;
 };
 
+namespace detail {
+[[nodiscard]] inline auto ValidateVolumeTextureDesc(const TextureDesc& desc) -> Result<void> {
+    return rhi::Validate(rhi::TextureDesc{.width = desc.width,
+                                          .height = desc.height,
+                                          .depth = desc.depth,
+                                          .mipLevels = desc.mipLevels,
+                                          .arrayLayers = desc.arrayLayers,
+                                          .format = desc.format,
+                                          .dimension = desc.dimension,
+                                          .usage = desc.usage,
+                                          .samples = desc.samples,
+                                          .optimizedClearValue = desc.optimizedClearValue});
+}
+} // namespace detail
+
 struct BufferDesc {
     std::uint64_t sizeBytes = 0;
     rhi::BufferUsage usage = rhi::BufferUsage::None;

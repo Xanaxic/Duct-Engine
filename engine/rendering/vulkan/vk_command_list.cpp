@@ -601,7 +601,9 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
                 ? (VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)
                 : readAccess(newLayout),
             ImageSubresourceRange(aspect, 0, VK_REMAINING_MIP_LEVELS, 0,
-                                  VK_REMAINING_ARRAY_LAYERS)));
+                                  textureInfo.Unwrap().dimension == TextureDimension::Texture3D
+                                      ? 1U
+                                      : VK_REMAINING_ARRAY_LAYERS)));
         textureLayouts.push_back({textureHandle, newLayout});
     }
     // Allocate before recording: publication must not fail after native commands were appended.
@@ -713,11 +715,15 @@ auto CommandList::CopyBufferToTexture(BufferHandle src, std::uint64_t srcOffset,
     copy.bufferOffset = srcOffset;
     copy.bufferRowLength =
         srcRowPitchBytes / texelBytes * FormatBlockLayout(destinationInfo.format).blockWidth;
+    if (dstRegion.slicePitch != 0)
+        copy.bufferImageHeight =
+            static_cast<std::uint32_t>(dstRegion.slicePitch / srcRowPitchBytes);
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, dstRegion.destinationSubresource.mipLevel,
                              dstRegion.destinationSubresource.arrayLayer, 1};
     copy.imageOffset = {static_cast<std::int32_t>(dstRegion.destinationOffsetX),
-                        static_cast<std::int32_t>(dstRegion.destinationOffsetY), 0};
-    copy.imageExtent = {dstRegion.width, dstRegion.height, 1};
+                        static_cast<std::int32_t>(dstRegion.destinationOffsetY),
+                        static_cast<std::int32_t>(dstRegion.destinationOffsetZ)};
+    copy.imageExtent = {dstRegion.width, dstRegion.height, dstRegion.depth};
     vkCmdCopyBufferToImage(commandBuffer_, source.get().GetVkBuffer(),
                            destination.get().GetVkImage(), *layout, 1, &copy);
     return Result<void>::Ok();

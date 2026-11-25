@@ -15,6 +15,8 @@ namespace {
 
 [[nodiscard]] auto ValidateTextureDesc(const TextureDesc& desc, ResourceHandle handle)
     -> Result<void> {
+    if (desc.dimension == rhi::TextureDimension::Texture3D)
+        return detail::ValidateVolumeTextureDesc(desc);
     if (desc.width == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "FrameGraph::Compile: texture resource " + std::to_string(handle) +

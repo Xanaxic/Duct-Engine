@@ -199,6 +199,41 @@ def DisassembleDxil(artifact: Path, dxc: str, issues: list[str]) -> str | None:
     return NormalizeDxilDisassembly(result.stdout)
 
 
+def ValidateVolumeImageInterface(source: Path, extension: str, text: str,
+                                 issues: list[str]) -> None:
+    fixture = {
+        "volume_texture_write.comp.hlsl": ("volumeMip", "UAV", "u0", "2", "Rgba16f"),
+        "volume_texture_read.comp.hlsl": ("volumeSource", "texture", "t0", "1", "Unknown"),
+    }.get(source.name)
+    if fixture is None:
+        return
+    name, dx_kind, register, sampled, fmt = fixture
+    if extension == ".spv":
+        names = re.search(r'OpName\s+(%\S+)\s+"' + name + '"', text)
+        definitions = dict(re.findall(r"(%\S+)\s*=\s*(Op\w+[^\r\n]*)", text))
+        image = []
+        decorated = False
+        if names:
+            variable = names[1]
+            decorated = all(re.search(r"OpDecorate\s+" + re.escape(variable) +
+                                      r"\s+" + token + r"\s+0\b", text)
+                            for token in ("DescriptorSet", "Binding"))
+            operands = definitions.get(variable, "").split()
+            for op, index in (("OpVariable", 1), ("OpTypePointer", 2),
+                              ("OpTypeSampledImage", 1)):
+                if operands and operands[0] == op and len(operands) > index:
+                    operands = definitions.get(operands[index], "").split()
+            image = operands
+        valid = (decorated and len(image) == 8 and image[0] == "OpTypeImage" and
+                 image[2] == "3D" and image[4:6] == ["0", "0"] and
+                 image[6:] == [sampled, fmt])
+    else:
+        valid = re.search(r"(?m)^;\s+" + name + r"\s+" + dx_kind +
+                          r"\s+\S+\s+3d\s+\S+\s+" + register + r"\s+1\s*$", text)
+    if not valid:
+        issues.append(f"{source}: {extension} {name} must be a 3D {dx_kind} at set/space 0 slot 0")
+
+
 def ValidateHlsl(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val: str,
                  spirv_dis: str, issues: list[str]) -> None:
     # A companion GLSL source owns SPIR-V when the shader has separate backend entrypoints.
@@ -216,11 +251,15 @@ def ValidateHlsl(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val:
                 continue
             before = Disassemble(committed, spirv_dis, issues)
             after = Disassemble(compiled, spirv_dis, issues)
+            if before is not None:
+                ValidateVolumeImageInterface(source, extension, before, issues)
             if before is not None and after is not None and before != after:
                 AppendDisassemblyDiff(issues, source, committed, compiled, before, after)
         else:
             before = DisassembleDxil(committed, dxc, issues)
             after = DisassembleDxil(compiled, dxc, issues)
+            if before is not None:
+                ValidateVolumeImageInterface(source, extension, before, issues)
             if before is not None and after is not None and before != after:
                 issues.append(f"Committed HLSL DXIL is out of date for {source}")
 

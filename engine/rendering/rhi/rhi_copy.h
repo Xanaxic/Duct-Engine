@@ -70,6 +70,7 @@ ValidateBufferTextureUpload(const BufferInfo& source, std::uint64_t offset, std:
     };
     const auto block = FormatBlockLayout(destination.format);
     const auto texelBytes = block.bytesPerBlock;
+    const bool volume = destination.dimension == TextureDimension::Texture3D;
     if (texelBytes == 0 || IsDepthFormat(destination.format)) {
         return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
                                           "Texture copy requires a supported color format",
@@ -82,22 +83,26 @@ ValidateBufferTextureUpload(const BufferInfo& source, std::uint64_t offset, std:
         return invalid(
             "CopyBufferToTexture: invalid source memory or TransferSrc/TransferDst usage");
     }
-    if ((destination.dimension != TextureDimension::Texture2D &&
+    if ((!volume && destination.dimension != TextureDimension::Texture2D &&
          destination.dimension != TextureDimension::TextureCube) ||
         destination.samples != 1 || region.sourceSubresource.mipLevel != 0 ||
         region.sourceSubresource.arrayLayer != 0 || region.sourceOffsetX != 0 ||
-        region.sourceOffsetY != 0 || region.sourceOffsetZ != 0 || region.destinationOffsetZ != 0 ||
-        region.depth != 1 || region.width == 0 || region.height == 0 ||
+        region.sourceOffsetY != 0 || region.sourceOffsetZ != 0 ||
+        (!volume &&
+         (region.destinationOffsetZ != 0 || region.depth != 1 || region.slicePitch != 0)) ||
+        (volume && (block.compressed || region.destinationSubresource.arrayLayer != 0)) ||
+        region.depth == 0 || region.width == 0 || region.height == 0 ||
         region.destinationSubresource.mipLevel >= destination.mipLevels ||
         region.destinationSubresource.arrayLayer >= destination.arrayLayers) {
-        return invalid(
-            "CopyBufferToTexture: invalid 2D destination region or nonzero source fields");
+        return invalid("CopyBufferToTexture: invalid destination region or nonzero source fields");
     }
     const auto mip = region.destinationSubresource.mipLevel;
     const auto width = std::max(1U, destination.width >> mip);
     const auto height = std::max(1U, destination.height >> mip);
+    const auto depth = std::max(1U, destination.depth >> mip);
     if (region.destinationOffsetX > width || region.width > width - region.destinationOffsetX ||
-        region.destinationOffsetY > height || region.height > height - region.destinationOffsetY) {
+        region.destinationOffsetY > height || region.height > height - region.destinationOffsetY ||
+        region.destinationOffsetZ > depth || region.depth > depth - region.destinationOffsetZ) {
         return invalid("CopyBufferToTexture: destination region exceeds texture bounds");
     }
     if (!block.IsRegionAligned(region.destinationOffsetX, region.destinationOffsetY, region.width,
@@ -111,12 +116,45 @@ ValidateBufferTextureUpload(const BufferInfo& source, std::uint64_t offset, std:
         rowPitch > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())) {
         return invalid("CopyBufferToTexture: source offset or row pitch is misaligned or invalid");
     }
-    const auto bytes =
+    const auto tail =
         static_cast<std::uint64_t>(rowPitch) * (block.Rows(region.height) - 1) + rowBytes;
-    if (offset > source.size || bytes > source.size - offset) {
+    const auto tightSlice = static_cast<std::uint64_t>(rowPitch) * block.Rows(region.height);
+    const auto slice = region.slicePitch != 0 ? region.slicePitch : tightSlice;
+    if (slice < tightSlice || slice % rowPitch != 0 ||
+        slice / rowPitch > (std::numeric_limits<std::uint32_t>::max)()) {
+        return invalid("CopyBufferToTexture: invalid slice pitch");
+    }
+    if (offset > source.size || tail > source.size - offset ||
+        region.depth - 1 > (source.size - offset - tail) / slice) {
         return invalid("CopyBufferToTexture: source range exceeds buffer size");
     }
     return Result<std::uint32_t>::Ok(texelBytes);
+}
+
+// Blocking upload describes pitches in texels/rows; normalize to the recorded volume contract.
+[[nodiscard]] inline auto
+ValidateVolumeUpload(const BufferInfo& source, const TextureInfo& destination,
+                     const BufferTextureCopyRegion& region, std::uint64_t offsetAlignment,
+                     std::uint64_t pitchAlignment) -> Result<std::uint32_t> {
+    const auto block = FormatBlockLayout(destination.format);
+    const auto pitch =
+        block.RowBytes(region.bufferRowLength ? region.bufferRowLength : region.width);
+    if (pitch > (std::numeric_limits<std::uint32_t>::max)()) {
+        return Result<std::uint32_t>::Err(ErrorCode::InvalidData,
+                                          "CopyBufferToTexture: row pitch is out of range",
+                                          ErrorSubsystem::Rendering);
+    }
+    return ValidateBufferTextureUpload(source, region.bufferOffset,
+                                       static_cast<std::uint32_t>(pitch), destination,
+                                       {.destinationSubresource = region.subresource,
+                                        .destinationOffsetX = region.offsetX,
+                                        .destinationOffsetY = region.offsetY,
+                                        .destinationOffsetZ = region.offsetZ,
+                                        .width = region.width,
+                                        .height = region.height,
+                                        .depth = region.depth,
+                                        .slicePitch = pitch * region.bufferImageHeight},
+                                       offsetAlignment, pitchAlignment);
 }
 
 struct BlockingBufferCopy {

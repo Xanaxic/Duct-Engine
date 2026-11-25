@@ -28,8 +28,13 @@ using Microsoft::WRL::ComPtr;
     }
 }
 
-[[nodiscard]] auto QueryNativeTextureFormatSupport(ID3D12Device& device, Format format)
+[[nodiscard]] auto
+QueryNativeTextureFormatSupport(ID3D12Device& device, Format format,
+                                TextureDimension dimension = TextureDimension::Texture2D)
     -> Result<TextureFormatSupport>;
+
+[[nodiscard]] auto ValidateTexture3DSupport(ID3D12Device& device, const TextureDesc& desc,
+                                            const DeviceLimits& limits) -> Result<void>;
 
 [[nodiscard]] inline auto ValidateResourceAllocationInfo(const D3D12_RESOURCE_ALLOCATION_INFO& info,
                                                          const char* operation) -> Result<void> {
@@ -220,6 +225,25 @@ struct CopyFootprint {
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
     std::uint64_t requiredBytes = 0;
 };
+
+// Padded volume slices advance by physical rows; only the logical box enters the texture.
+[[nodiscard]] inline auto BuildVolumeCopyFootprint(Format format, std::uint32_t width,
+                                                   std::uint32_t height, std::uint32_t depth,
+                                                   std::uint32_t rowPitch, std::uint64_t slicePitch,
+                                                   std::uint64_t offset, std::uint64_t capacity)
+    -> Result<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> {
+    const auto rows = slicePitch != 0 ? static_cast<std::uint32_t>(slicePitch / rowPitch) : height;
+    const auto slice = static_cast<std::uint64_t>(rowPitch) * rows;
+    const auto tail = static_cast<std::uint64_t>(rowPitch) * (rows - 1) +
+                      FormatBlockLayout(format).RowBytes(width);
+    if (tail > capacity - offset || depth - 1 > (capacity - offset - tail) / slice) {
+        return Result<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>::Err(
+            ErrorCode::InvalidData, "CopyBufferToTexture: D3D12 volume footprint exceeds buffer",
+            ErrorSubsystem::Rendering);
+    }
+    return Result<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>::Ok(
+        {.Offset = offset, .Footprint = {ToDxgiFormat(format), width, rows, depth, rowPitch}});
+}
 
 [[nodiscard]] inline auto BuildCopyFootprint(Format format, std::uint32_t width,
                                              std::uint32_t height, std::uint32_t bufferRowLength,
