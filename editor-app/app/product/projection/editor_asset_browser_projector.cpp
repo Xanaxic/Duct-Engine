@@ -150,9 +150,13 @@ struct ClassifiedAsset {
                 .icon = ui_theme::EditorIconRole::EditorMaterial,
                 .preview = asset_browser::PreviewKind::Material};
     }
-    if (extension == duct::resource::kTextureFileExtension ||
-        extension == duct::resource::kEnvironmentFileExtension || extension == ".png" ||
-        extension == ".jpg" || extension == ".jpeg" || extension == ".tga" || extension == ".hdr") {
+    if (extension == duct::resource::kEnvironmentFileExtension || extension == ".hdr") {
+        return {.type = "HDRI Environment",
+                .icon = ui_theme::EditorIconRole::EditorEnvironment,
+                .preview = asset_browser::PreviewKind::Texture};
+    }
+    if (extension == duct::resource::kTextureFileExtension || extension == ".png" ||
+        extension == ".jpg" || extension == ".jpeg" || extension == ".tga") {
         return {.type = "Texture",
                 .icon = ui_theme::EditorIconRole::EditorTexture,
                 .preview = asset_browser::PreviewKind::Texture};
@@ -224,7 +228,7 @@ struct ClassifiedAsset {
 }
 
 [[nodiscard]] auto IsImportableForeignSource(std::string_view extension) -> bool {
-    return extension == ".glb" || extension == ".gltf";
+    return extension == ".glb" || extension == ".gltf" || extension == ".hdr";
 }
 
 [[nodiscard]] auto FolderRelativePath(std::string_view folderRelative,
@@ -472,11 +476,16 @@ auto AssetBrowserCatalog::FromCatalog(const asset_database::Catalog& source,
                          asset.identity == AssetIdentityState::Valid &&
                          asset.presence == AssetSourcePresence::Present &&
                          asset.artifactState == AssetArtifactState::Recorded && asset.artifact &&
-                         asset.artifact->kind == duct::resource::asset_kind_ids::kMesh &&
+                         (asset.artifact->kind == resource::asset_kind_ids::kMesh ||
+                          asset.artifact->kind == resource::asset_kind_ids::kEnvironmentMap) &&
                          asset.subassetKey.empty() &&
                          (asset.inputState == AssetInputState::Current ||
                           asset.inputState == AssetInputState::Unknown)
-                     ? std::optional{AssetDragPayload{projectId, sessionEpoch, *asset.assetId}}
+                     ? std::optional{AssetDragPayload{
+                           projectId, sessionEpoch, *asset.assetId,
+                           asset.artifact->kind == resource::asset_kind_ids::kEnvironmentMap
+                               ? AssetDragKind::Environment
+                               : AssetDragKind::Mesh}}
                      : std::nullopt,
              .icon = classified.icon,
              .preview = classified.preview});

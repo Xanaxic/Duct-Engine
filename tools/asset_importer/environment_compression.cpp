@@ -11,7 +11,8 @@
 
 namespace duct::asset_importer {
 
-auto CompressEnvironment(const resource::EnvironmentResource& source, jobs::JobSystem& jobs)
+auto CompressEnvironment(const resource::EnvironmentResource& source, jobs::JobSystem& jobs,
+                         const std::atomic_bool& cancelled)
     -> Result<resource::EnvironmentResource> {
     using resource::TextureFormat;
     if (source.GetEnvCubemapFormat() != TextureFormat::R16G16B16A16_SFloat ||
@@ -53,6 +54,8 @@ auto CompressEnvironment(const resource::EnvironmentResource& source, jobs::JobS
                           .body =
                               [&](jobs::JobContext&, std::uint32_t begin, std::uint32_t end) {
                                   for (auto index = begin; index < end; ++index) {
+                                      if (cancelled.load())
+                                          return;
                                       auto& mip = mips[index];
                                       auto encoded = texture_codec::EncodeImage(
                                           mip.source, TextureFormat::BC6H_UFloat);
@@ -65,6 +68,9 @@ auto CompressEnvironment(const resource::EnvironmentResource& source, jobs::JobS
                           .grainSize = 1,
                           .debugName = "Environment BC6H encoding"}));
     DUCT_TRY(jobs.Wait(counter));
+    if (cancelled.load())
+        return Result<resource::EnvironmentResource>::Err(
+            ErrorCode::OperationCancelled, "HDRI encoding cancelled", ErrorSubsystem::Tooling);
 
     resource::EnvironmentResourceDesc desc;
     desc.envCubemapSize = source.GetEnvCubemapSize();

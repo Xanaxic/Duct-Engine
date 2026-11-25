@@ -124,12 +124,13 @@ auto ProjectAssets::BeginImportDialog(platform::Window& owner,
     platform::NativeFileDialogDesc desc;
     desc.owner = &owner;
     desc.title = "Import Asset";
-    desc.filters.push_back({"glTF model", "gltf;glb"});
+    desc.filters.push_back({"Importable assets", "gltf;glb;hdr"});
+    desc.filters.push_back({"HDRI Environment", "hdr"});
     desc.initialDirectory = project_->contentRoot / contentFolder;
     DUCT_TRY_ASSIGN(auto operation, platform::BeginOpenFileDialog(desc));
     dialog_ = std::move(operation);
     dialogFolder_ = contentFolder;
-    diagnostic_ = "Choose a glTF or GLB source...";
+    diagnostic_ = "Choose a glTF model or HDRI source...";
     return Result<void>::Ok();
 }
 
@@ -146,7 +147,15 @@ auto ProjectAssets::ImportSource(const std::filesystem::path& source,
     asset_importer::ProjectAssetImportRequest request;
     request.projectRoot = project_->projectRoot;
     request.inputPath = source;
-    request.outputPath = source.filename().replace_extension(".ductmesh");
+    auto extension = source.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
+        return static_cast<char>(std::tolower(value));
+    });
+    const bool hdri = extension == ".hdr";
+    if (!hdri && extension != ".glb" && extension != ".gltf")
+        return Result<void>::Err(ErrorCode::InvalidData, "Choose a glTF model or .hdr source",
+                                 ErrorSubsystem::Editor);
+    request.outputPath = source.filename().replace_extension(hdri ? ".ductenv" : ".ductmesh");
     request.useArtifactCache = true;
     request.expectedSourceId = expectedSourceId;
     std::error_code ec;
@@ -162,8 +171,16 @@ auto ProjectAssets::ImportSource(const std::filesystem::path& source,
             (project_->contentRoot / contentFolder / sourcePath.filename())
                 .lexically_relative(project_->projectRoot);
     }
-    return SubmitWrite([request,
+    return SubmitWrite([request, hdri,
                         jobs = jobs_](const std::atomic_bool& cancelled) -> Result<WriteResult> {
+        if (hdri) {
+            DUCT_TRY_ASSIGN(auto cleanup,
+                            asset_importer::ImportProjectEnvironment(request, cancelled, *jobs));
+            WriteResult result{.feedback = "HDRI environment imported."};
+            if (!cleanup.empty())
+                result.warnings.push_back(std::move(cleanup));
+            return Result<WriteResult>::Ok(std::move(result));
+        }
         DUCT_TRY_ASSIGN(auto imported,
                         asset_importer::ImportProjectAsset(request, cancelled, jobs));
         auto warnings = std::move(imported.warnings);
@@ -567,7 +584,7 @@ auto ProjectAssets::Reimport(core::AssetId selectedId) -> Result<void> {
     std::ranges::transform(extension, extension.begin(), [](unsigned char value) {
         return static_cast<char>(std::tolower(value));
     });
-    if (extension != ".gltf" && extension != ".glb")
+    if (extension != ".gltf" && extension != ".glb" && extension != ".hdr")
         return Result<void>::Err(ErrorCode::InvalidData, "Reimport requires an importable source",
                                  ErrorSubsystem::Editor);
     return ImportSource(project_->projectRoot / path, {}, source.assetId);

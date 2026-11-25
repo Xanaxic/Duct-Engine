@@ -121,6 +121,9 @@ class SceneEditCoordinator final {
     [[nodiscard]] auto CreateEmptyChild() -> Result<void>;
     [[nodiscard]] auto CreateBox() -> Result<void>;
     [[nodiscard]] auto CreateReflectionProbe() -> Result<void>;
+    [[nodiscard]] auto AssignEnvironmentAsset(core::SceneEntityId entity, core::AssetId asset,
+                                              const editor_framework::ReflectionContext& reflection)
+        -> Result<void>;
     [[nodiscard]] auto CreateEnvironment() -> Result<void>;
     [[nodiscard]] auto SelectOrCreateEnvironment() -> Result<void>;
     [[nodiscard]] auto CreateIrradianceVolume() -> Result<void>;

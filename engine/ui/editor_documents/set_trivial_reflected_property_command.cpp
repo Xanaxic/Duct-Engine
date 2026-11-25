@@ -52,6 +52,10 @@ struct MutableInstance {
             return Result<void>::Ok();
         }
         break;
+    case PT::AssetId:
+        if (property.size == sizeof(core::AssetId))
+            return Result<void>::Ok();
+        break;
     case PT::Enum:
         if (IsSupportedEnumSize(property.size)) {
             return Result<void>::Ok();
@@ -62,7 +66,7 @@ struct MutableInstance {
     }
     return Result<void>::Err(ErrorCode::InvalidData,
                              "SetTrivialReflectedPropertyCommand supports only trivial "
-                             "Bool/Int32/Float32/Float3/Quat/Enum properties",
+                             "Bool/Int32/Float32/Float3/Quat/AssetId/Enum properties",
                              duct::ErrorSubsystem::Editor);
 }
 
@@ -138,6 +142,10 @@ ResolveMutableInstance(scene::World& sceneWorld, const ecs::ComponentEditorRegis
         return Result<Command::PropertyValue>::Ok(
             Command::PropertyValue{.type = property.type, .value = value});
     }
+    case PT::AssetId: {
+        DUCT_TRY_ASSIGN(auto value, property.GetValue<core::AssetId>(instance));
+        return Result<Command::PropertyValue>::Ok({.type = property.type, .value = value});
+    }
     case PT::Enum: {
         std::uint64_t raw = 0;
         if (auto result = property.CopyValue(instance, &raw); result.IsErr()) {
@@ -188,6 +196,11 @@ ResolveMutableInstance(scene::World& sceneWorld, const ecs::ComponentEditorRegis
         std::memcpy(&value, input, sizeof(value));
         return Result<Command::PropertyValue>::Ok(
             Command::PropertyValue{.type = property.type, .value = value});
+    }
+    case PT::AssetId: {
+        core::AssetId value;
+        std::memcpy(&value, input, sizeof(value));
+        return Result<Command::PropertyValue>::Ok({.type = property.type, .value = value});
     }
     case PT::Enum: {
         std::uint64_t raw = 0;
@@ -259,6 +272,11 @@ template <typename T>
     }
     case PT::Quat: {
         DUCT_TRY_ASSIGN(const auto typed, GetStoredValue<math::Quat>(value));
+        return editor::WriteReflectedProperty(property, instance, &typed, sceneWorld, entity,
+                                              componentTypeHash);
+    }
+    case PT::AssetId: {
+        DUCT_TRY_ASSIGN(const auto typed, GetStoredValue<core::AssetId>(value));
         return editor::WriteReflectedProperty(property, instance, &typed, sceneWorld, entity,
                                               componentTypeHash);
     }

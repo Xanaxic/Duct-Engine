@@ -91,12 +91,12 @@ struct RenderSceneSource::Impl::WorldState {
 
     struct EnvironmentLease {
         resource::Registry& registry;
-        core::AssetId assetId;
+        std::string path;
         resource::Handle<resource::EnvironmentResource> handle;
 
-        EnvironmentLease(resource::Registry& owner, core::AssetId id,
+        EnvironmentLease(resource::Registry& owner, std::string_view path,
                          resource::Handle<resource::EnvironmentResource> resource)
-            : registry(owner), assetId(id), handle(resource) {}
+            : registry(owner), path(path), handle(resource) {}
         EnvironmentLease(const EnvironmentLease&) = delete;
         auto operator=(const EnvironmentLease&) -> EnvironmentLease& = delete;
         auto Release() -> Result<void> {
@@ -114,7 +114,7 @@ struct RenderSceneSource::Impl::WorldState {
         }
     };
 
-    std::unordered_map<std::string, std::unique_ptr<EnvironmentLease>> fallbackLeases;
+    std::unordered_map<std::string, std::unique_ptr<EnvironmentLease>> environmentLeases;
     struct ViewStorage {
         std::vector<RenderSceneCandidate> candidates;
         RenderItemBatch items;
@@ -124,7 +124,7 @@ struct RenderSceneSource::Impl::WorldState {
     std::unordered_set<core::SceneEntityId, core::SceneEntityIdHash> hiddenSceneIdScratch;
 
     [[nodiscard]] auto LoadEnvironmentAsset(core::AssetId assetId, std::string_view label,
-                                            const EnvironmentLease* fallbackLease,
+                                            const EnvironmentLease* previousLease,
                                             std::unique_ptr<EnvironmentLease>& pendingLease)
         -> Result<resource::Handle<resource::EnvironmentResource>> {
         auto typeResult = services.assetRegistry->GetRegisteredTypeHash(assetId);
@@ -143,10 +143,10 @@ struct RenderSceneSource::Impl::WorldState {
             return duct::PropagateError(std::move(pathResult).TakeError(),
                                         std::string(label) + " asset path lookup failed");
         }
-        if (fallbackLease && fallbackLease->assetId == assetId &&
-            services.resourceRegistry->IsValid(fallbackLease->handle)) {
+        if (previousLease && previousLease->path == pathResult.Unwrap() &&
+            services.resourceRegistry->IsValid(previousLease->handle)) {
             return Result<resource::Handle<resource::EnvironmentResource>>::Ok(
-                fallbackLease->handle);
+                previousLease->handle);
         }
         auto loadResult =
             services.resourceRegistry->Load<resource::EnvironmentResource>(pathResult.Unwrap());
@@ -155,8 +155,8 @@ struct RenderSceneSource::Impl::WorldState {
                                         std::string(label) + " resource load failed");
         }
         const auto handle = std::move(loadResult).Unwrap();
-        pendingLease =
-            std::make_unique<EnvironmentLease>(*services.resourceRegistry, assetId, handle);
+        pendingLease = std::make_unique<EnvironmentLease>(*services.resourceRegistry,
+                                                          pathResult.Unwrap(), handle);
         return Result<resource::Handle<resource::EnvironmentResource>>::Ok(handle);
     }
 
@@ -215,7 +215,7 @@ struct RenderSceneSource::Impl::WorldState {
     }
 
     auto ResolveEnvironment(const std::optional<RenderSceneEnvironmentFallback>& fallback,
-                            const EnvironmentLease* fallbackLease,
+                            bool allowIncompleteAuthoring, const EnvironmentLease* previousLease,
                             std::unique_ptr<EnvironmentLease>& pendingLease)
         -> Result<RenderSceneEnvironmentState> {
         auto environmentDataResult = world->GetSingleton<RenderEnvironmentData>();
@@ -228,6 +228,14 @@ struct RenderSceneSource::Impl::WorldState {
         state.scene = environmentDataResult.Unwrap().get();
         state.resolvedStatus = state.scene.status;
 
+        // Authoring may leave the slot empty or have conflicting active components. Neither
+        // case enables the preview fallback: it would silently light an explicitly authored scene.
+        if (allowIncompleteAuthoring &&
+            (state.scene.status == RenderEnvironmentStatus::NullEnvironmentRef ||
+             state.scene.status == RenderEnvironmentStatus::MultipleActiveEnvironments)) {
+            state.resolvedStatus = RenderEnvironmentStatus::NoEnvironment;
+            return Result<RenderSceneEnvironmentState>::Ok(std::move(state));
+        }
         if (state.scene.status == RenderEnvironmentStatus::MultipleActiveEnvironments) {
             return Result<RenderSceneEnvironmentState>::Err(
                 ErrorCode::InvalidData,
@@ -245,8 +253,15 @@ struct RenderSceneSource::Impl::WorldState {
             state.drawSkybox = true;
             if (state.Source() == RenderEnvironmentSource::PhysicalParameters)
                 return Result<RenderSceneEnvironmentState>::Ok(std::move(state));
-            auto handleResult = FindLoadedResourceRef<resource::EnvironmentResource>(
-                state.scene.environment, *services.assetRegistry, *services.resourceRegistry);
+            // Extraction already owns preview environment leases. In an editing view it also
+            // acquires the authored HDRI, including after undo, redo and catalog rebinding.
+            auto handleResult =
+                allowIncompleteAuthoring
+                    ? LoadEnvironmentAsset(state.scene.environment.assetId, "Authored HDRI",
+                                           previousLease, pendingLease)
+                    : FindLoadedResourceRef<resource::EnvironmentResource>(
+                          state.scene.environment, *services.assetRegistry,
+                          *services.resourceRegistry);
             if (handleResult.IsErr()) {
                 return duct::PropagateError(std::move(handleResult).TakeError(),
                                             "RenderSceneSource environment resolve failed");
@@ -273,7 +288,7 @@ struct RenderSceneSource::Impl::WorldState {
             auto handleResult = LoadEnvironmentAsset(fallback->environmentAssetId,
                                                      "RenderSceneSource fallback "
                                                      "environment",
-                                                     fallbackLease, pendingLease);
+                                                     previousLease, pendingLease);
             if (handleResult.IsErr()) {
                 return Result<RenderSceneEnvironmentState>::Err(
                     std::move(handleResult).TakeError());
@@ -356,7 +371,7 @@ auto RenderSceneSource::DetachWorld(render::WorldId id) -> Result<void> {
                                  ErrorSubsystem::Rendering);
     }
     InvalidateFrame();
-    for (auto& [outputId, lease] : found->second->fallbackLeases) {
+    for (auto& [outputId, lease] : found->second->environmentLeases) {
         DUCT_TRY(lease->Release(), "Releasing detached world environment");
     }
     impl_->worlds.erase(found);
@@ -417,9 +432,9 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
     std::vector<std::unique_ptr<Impl::WorldState::EnvironmentLease>> pendingLeases;
     for (const auto& request : requests) {
         auto& world = *impl_->worlds.at(request.worldId);
-        const auto lease = world.fallbackLeases.find(request.outputId.value);
-        const auto* fallbackLease =
-            lease != world.fallbackLeases.end() ? lease->second.get() : nullptr;
+        const auto lease = world.environmentLeases.find(request.outputId.value);
+        const auto* previousLease =
+            lease != world.environmentLeases.end() ? lease->second.get() : nullptr;
         auto& hiddenSceneIds = world.hiddenSceneIdScratch;
         hiddenSceneIds.clear();
         hiddenSceneIds.insert(request.hiddenSceneEntityIds.begin(),
@@ -484,8 +499,11 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         }
 
         std::unique_ptr<Impl::WorldState::EnvironmentLease> pendingLease;
-        auto environment =
-            world.ResolveEnvironment(request.environmentFallback, fallbackLease, pendingLease);
+        const bool allowIncompleteAuthoring =
+            request.frameKind == render::FrameKind::SceneWithUiComposite &&
+            !request.captureIrradiance && !request.captureReflectionRadiance;
+        auto environment = world.ResolveEnvironment(
+            request.environmentFallback, allowIncompleteAuthoring, previousLease, pendingLease);
         if (environment.IsErr()) {
             return Result<void>::Err(std::move(environment).TakeError());
         }
@@ -601,14 +619,16 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         const auto& id = frames[i].view.outputId.value;
         auto& world = *impl_->worlds.at(frames[i].view.worldId);
         if (pendingLeases[i]) {
-            world.fallbackLeases[id] = std::move(pendingLeases[i]);
-        } else if (!frames[i].scene.environment.usedFallback) {
-            world.fallbackLeases.erase(id);
+            world.environmentLeases[id] = std::move(pendingLeases[i]);
+        } else if (const auto previous = world.environmentLeases.find(id);
+                   previous != world.environmentLeases.end() &&
+                   previous->second->handle != frames[i].scene.environment.resolvedHandle) {
+            world.environmentLeases.erase(previous);
         }
     }
     for (auto& [id, world] : impl_->worlds) {
         const auto outputs = worldOutputs.find(id);
-        std::erase_if(world->fallbackLeases, [&](const auto& lease) {
+        std::erase_if(world->environmentLeases, [&](const auto& lease) {
             return outputs == worldOutputs.end() || !outputs->second.contains(lease.first);
         });
     }

@@ -1,11 +1,14 @@
 #include "editor_domain_session.h"
 
 #include "editor-app/app/product/editor_product_settings.h"
+#include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor_lighting_bake.h"
 #include "editor_lightmap_bake.h"
 #include "editor_project_assets.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
 #include "engine/rendering/scene_renderer/render_reflection_probes.h"
+#include "engine/resource/resource_types/environment_resource.h"
+#include "engine/scene/components/environment.h"
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/systems/compute_world_transforms.h"
@@ -988,6 +991,41 @@ auto DomainSession::PlaceLocalLight(editor_documents::LocalLightKind kind,
         position += axis * offset;
     }
     return impl_->sceneEdit->CreateLocalLight(kind, position, axis);
+}
+
+auto DomainSession::AssignEnvironmentAsset(const InspectorPropertyAddress& target,
+                                           core::AssetId asset,
+                                           const std::optional<AssetDragPayload>& drop)
+    -> Result<void> {
+    DUCT_TRY(Validate());
+    if (!impl_->commandRouter.CanExecute().executable ||
+        target.componentTypeHash != scene::EnvironmentComponent::StaticTypeHash() ||
+        target.propertyName != "environment")
+        return Result<void>::Err(ErrorCode::InvalidState, "HDRI target is no longer editable",
+                                 ErrorSubsystem::Editor);
+    const auto snapshot = impl_->projectAssets.Snapshot();
+    if (drop && (!snapshot || drop->projectId != snapshot->projectId ||
+                 drop->sessionEpoch != snapshot->sessionEpoch || drop->assetId != asset ||
+                 drop->kind != AssetDragKind::Environment || asset.IsNull()))
+        return Result<void>::Err(ErrorCode::InvalidData, "HDRI drop is from another asset session",
+                                 ErrorSubsystem::Editor);
+    if (!asset.IsNull()) {
+        using namespace asset_database;
+        if (!snapshot || !std::ranges::any_of(snapshot->catalog.assets, [&](const auto& row) {
+                return row.assetId == asset && row.identity == AssetIdentityState::Valid &&
+                       row.presence == AssetSourcePresence::Present &&
+                       row.artifactState == AssetArtifactState::Recorded && row.artifact &&
+                       row.artifact->kind == resource::asset_kind_ids::kEnvironmentMap;
+            }))
+            return Result<void>::Err(ErrorCode::AssetNotFound, "HDRI asset is no longer available",
+                                     ErrorSubsystem::Editor);
+        DUCT_TRY_ASSIGN(auto type, impl_->assets->GetRegisteredTypeHash(asset));
+        if (type != resource::Traits<resource::EnvironmentResource>::GetTypeHash())
+            return Result<void>::Err(ErrorCode::ResourceTypeMismatch,
+                                     "Inspector assignment requires an EnvironmentResource",
+                                     ErrorSubsystem::Editor);
+    }
+    return impl_->sceneEdit->AssignEnvironmentAsset(target.entity, asset, *Reflection());
 }
 
 auto DomainSession::PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)

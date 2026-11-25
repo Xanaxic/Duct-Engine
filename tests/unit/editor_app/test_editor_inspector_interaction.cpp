@@ -1193,8 +1193,10 @@ TEST_F(InspectorInteractionFixture, SkyModeReplacesOnlyEnvironmentSourceRows) {
         for (const auto& row : section.rows)
             std::visit(
                 [&](const auto& r) {
-                    if constexpr (requires { r.label; })
-                        result.emplace_back(r.label);
+                    if constexpr (requires { r.label; }) {
+                        if (!r.label.empty())
+                            result.emplace_back(r.label);
+                    }
                 },
                 row);
         return result;
@@ -1202,6 +1204,10 @@ TEST_F(InspectorInteractionFixture, SkyModeReplacesOnlyEnvironmentSourceRows) {
     ASSERT_TRUE(Reproject().IsOk());
     ASSERT_EQ(labels(find("Environment")),
               (std::vector<std::string>{"Active", "Sky Mode", "Environment"}));
+    const auto& slot = std::get<inspector::AssetChoiceRowModel>(find("Environment").rows[2]);
+    ASSERT_EQ(slot.choices.size(), 1U);
+    EXPECT_EQ(slot.choices.front().label, "None");
+    EXPECT_TRUE(std::get<inspector::TextRowModel>(find("Environment").rows.back()).warning);
     const auto mode = std::get<inspector::EnumRowModel>(find("Environment").rows[1]).key;
     const auto exposure = std::get<inspector::EnumRowModel>(find("Exposure").rows[0]).key;
     sky.skyMode = scene::SkyMode::Physical;
@@ -1214,6 +1220,22 @@ TEST_F(InspectorInteractionFixture, SkyModeReplacesOnlyEnvironmentSourceRows) {
     sky.skyHaze = 5.0F;
     ASSERT_TRUE(Reproject().IsOk());
     EXPECT_EQ(find("Environment").rows.size(), 10U);
+}
+
+TEST_F(InspectorInteractionFixture, HdrAssetSlotsPreserveSceneUndoAndRedo) {
+    auto added = world_->AddComponent<scene::EnvironmentComponent>(entity_);
+    ASSERT_TRUE(added.IsOk());
+    auto& env = added.Unwrap().get();
+    const core::AssetId hdr{1, 2};
+    auto assigned = coordinator_.AssignEnvironmentAsset(id_, hdr, *reflection_);
+    ASSERT_TRUE(assigned.IsOk()) << FormatError(assigned.GetError());
+    EXPECT_EQ(env.environment.assetId, hdr);
+    ASSERT_TRUE(coordinator_.AssignEnvironmentAsset(id_, {}, *reflection_).IsOk());
+    EXPECT_TRUE(env.environment.IsNull());
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_EQ(env.environment.assetId, hdr);
+    ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+    EXPECT_TRUE(env.environment.IsNull());
 }
 
 TEST_F(InspectorInteractionFixture, FogCardKeepsIndependentValidationAndStableControls) {
@@ -1491,7 +1513,8 @@ TEST_F(InspectorInteractionFixture, EnvironmentSectionsCollapseIndependentlyAndH
             if (const auto* e = std::get_if<inspector::EnumRowModel>(&row))
                 EXPECT_NE(e->label, "Anti-Aliasing");
     }
-    ASSERT_EQ(cards()[0].rows.size(), 3U);
+    ASSERT_EQ(cards()[0].rows.size(), 4U);
+    EXPECT_TRUE(std::get<inspector::TextRowModel>(cards()[0].rows.back()).warning);
     EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[0].rows[0]).label, "Active");
     ASSERT_EQ(cards()[4].rows.size(), 1U);
     EXPECT_EQ(std::get<inspector::BoolRowModel>(cards()[4].rows.front()).label, "Enabled");

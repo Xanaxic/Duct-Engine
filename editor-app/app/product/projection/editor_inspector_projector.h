@@ -19,6 +19,10 @@ namespace duct::editor_framework {
 class ReflectionContext;
 } // namespace duct::editor_framework
 
+namespace duct::resource {
+class AssetRegistry;
+}
+
 namespace duct::scene {
 class World;
 } // namespace duct::scene
@@ -27,6 +31,7 @@ namespace duct::editor {
 
 struct LightingProbeState;
 struct LightingVolumeState;
+struct ProjectAssetSnapshot;
 
 struct InspectorPropertyAddress {
     core::SceneEntityId entity{};
@@ -64,6 +69,8 @@ struct InspectorProjectorInput {
     std::function<LightingProbeState(core::SceneEntityId)> reflectionStatus;
     std::string lightingActivity;
     std::function<LightingVolumeState(core::SceneEntityId)> irradianceStatus;
+    const ProjectAssetSnapshot* projectAssets = nullptr;
+    const resource::AssetRegistry* assetRegistry = nullptr;
 };
 
 class InspectorProjection final {
@@ -96,6 +103,7 @@ class InspectorProjection final {
         Color,
         Rotation,
         Enum,
+        AssetChoice,
         Text,
         Action,
         Unsupported,
@@ -105,6 +113,12 @@ class InspectorProjection final {
         std::string label{};
         std::uint64_t rawValue = 0;
         std::string_view hint{};
+    };
+
+    struct AssetChoiceStorage {
+        core::AssetId asset{};
+        std::string label;
+        bool disabled = false;
     };
 
     struct PropertyStorage {
@@ -138,6 +152,9 @@ class InspectorProjection final {
         std::vector<EnumOptionStorage> enumOptions{};
         std::vector<inspector::EnumOptionModel> enumOptionViews{};
         inspector::EnumPresentation enumPresentation = inspector::EnumPresentation::Select;
+        core::AssetId selectedAsset{};
+        std::vector<AssetChoiceStorage> assetChoices;
+        std::vector<inspector::AssetChoice> assetChoiceViews;
     };
 
     struct SectionStorage {

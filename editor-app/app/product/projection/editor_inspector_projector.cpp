@@ -1,6 +1,9 @@
 #include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/projection/editor_entity_identity.h"
+#include "engine/resource/asset_registry.h"
+#include "engine/resource/resource_types/environment_resource.h"
 
 #include "engine/camera/camera_component.h"
 #include "engine/core/error/error_code.h"
@@ -738,6 +741,39 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 }
                 break;
             }
+            case core::PropertyType::AssetId: {
+                if (!environment || property.name != "environment") {
+                    stored.kind = StoredRowKind::Unsupported;
+                    break;
+                }
+                stored.kind = StoredRowKind::AssetChoice;
+                stored.access = writable && input.projectAssets && input.assetRegistry
+                                    ? inspector::PropertyAccess::Editable
+                                    : inspector::PropertyAccess::ReadOnly;
+                stored.selectedAsset = environment->environment.assetId;
+                stored.assetChoices.push_back({{}, "None"});
+                if (input.projectAssets && input.assetRegistry) {
+                    for (const auto& asset : input.projectAssets->catalog.assets) {
+                        if (!asset.assetId || !asset.artifact ||
+                            asset.artifact->kind != resource::asset_kind_ids::kEnvironmentMap ||
+                            asset.identity != asset_database::AssetIdentityState::Valid ||
+                            asset.presence != asset_database::AssetSourcePresence::Present ||
+                            asset.artifactState != asset_database::AssetArtifactState::Recorded)
+                            continue;
+                        auto type = input.assetRegistry->GetRegisteredTypeHash(*asset.assetId);
+                        if (type.IsOk() &&
+                            type.Unwrap() ==
+                                resource::Traits<resource::EnvironmentResource>::GetTypeHash()) {
+                            stored.assetChoices.push_back({*asset.assetId, asset.sourcePath});
+                        }
+                    }
+                }
+                if (std::ranges::find(stored.assetChoices, stored.selectedAsset,
+                                      &AssetChoiceStorage::asset) == stored.assetChoices.end()) {
+                    stored.assetChoices.push_back({stored.selectedAsset, "Missing HDRI", true});
+                }
+                break;
+            }
             case core::PropertyType::String: {
                 DUCT_TRY_ASSIGN(std::string value,
                                 ReadProperty<std::string>(property, instance.Unwrap().instance));
@@ -824,9 +860,18 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                                 .kind = StoredRowKind::Text,
                                                 .textValue = message,
                                                 .warning = true,
-                                                .fullWidth = true,
-                                                .advance = 40.0F});
+                                                .fullWidth = true});
             };
+            const bool unassigned =
+                environment->skyMode == scene::SkyMode::Hdri && environment->environment.IsNull();
+            warn(section,
+                 unassigned ? "Assign an HDRI (.ductenv) asset, or switch to Physical sky." : "");
+            std::size_t activeEnvironments = 0;
+            input.sceneWorld->GetWorld().ForEachEntityWith<const scene::EnvironmentComponent>(
+                [&](auto, const auto& value) { activeEnvironments += value.isActive; });
+            warn(section, activeEnvironments > 1
+                              ? "Multiple active Environments. Keep only one Active."
+                              : "");
             warn(section, scene::PhysicalSkyIssueMessage(
                               scene::ValidatePhysicalSkyFields(environment->PhysicalSky())));
             warn(fog, scene::FogIssueMessage(scene::ValidateFogFields(environment->PhysicalSky())));
@@ -859,8 +904,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                                         "and Range."
                                       : "Light not rendered. Check Intensity, Range and angles.",
                      .warning = true,
-                     .fullWidth = true,
-                     .advance = 40.0F});
+                     .fullWidth = true});
             }
         }
         if (componentType->typeHash == scene::DirectionalLight::StaticTypeHash()) {
@@ -966,8 +1010,7 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                          .kind = StoredRowKind::Text,
                          .textValue = "Rotation ignored. The volume is always axis-aligned.",
                          .warning = true,
-                         .fullWidth = true,
-                         .advance = 40.0F});
+                         .fullWidth = true});
             }
         }
         if (!section.properties.empty()) {
@@ -1136,6 +1179,16 @@ void InspectorProjection::RebuildViews() {
                     .access = property.access,
                     .presentation = property.enumPresentation,
                 });
+                break;
+            case StoredRowKind::AssetChoice:
+                property.assetChoiceViews.clear();
+                property.assetChoiceViews.reserve(property.assetChoices.size());
+                for (const auto& choice : property.assetChoices)
+                    property.assetChoiceViews.push_back(
+                        {choice.asset, choice.label, choice.disabled});
+                section.rowViews.emplace_back(inspector::AssetChoiceRowModel{
+                    property.key, property.label, property.assetChoiceViews, property.selectedAsset,
+                    property.access});
                 break;
             case StoredRowKind::Action:
                 section.rowViews.emplace_back(inspector::ActionRowModel{

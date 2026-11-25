@@ -16,7 +16,6 @@ class RenderEnvironmentSystem final : public duct::ecs::System {
     enum class LoggedIssue : std::uint8_t {
         None,
         MultipleActiveEnvironments,
-        NullEnvironmentRef,
     };
 
     [[nodiscard]] auto ShouldLogIssue(LoggedIssue issue, std::uint32_t activeCount) noexcept

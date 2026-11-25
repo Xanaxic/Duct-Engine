@@ -128,6 +128,70 @@ constexpr duct::render::FrameSerial kForwardTestSerial{1};
     }});
 }
 
+TEST(ForwardRenderPipeline, EditorCaptureAllowsIncompleteEnvironmentWithoutFallback) {
+    using namespace duct;
+    io::VFS vfs;
+    resource::AssetRegistry assets;
+    resource::Registry resources(vfs);
+    ecs::World world;
+    scene::World sceneWorld(world);
+    scene::ComputeWorldTransforms transforms(world);
+    camera::CameraSystem camera(world);
+    jobs::JobSystem jobs;
+    ASSERT_TRUE(jobs.Initialize({.singleThread = true}).IsOk());
+    auto made =
+        MakeForwardSceneSource(world, sceneWorld, transforms, camera, jobs, vfs, assets, resources);
+    ASSERT_TRUE(made.IsOk()) << FormatError(made.GetError());
+    auto source = std::move(made).Unwrap();
+    const auto first = sceneWorld.CreateEntity().Unwrap();
+    auto& environment = world.AddComponent<scene::EnvironmentComponent>(first).Unwrap().get();
+    environment.manualEV = 2.F;
+    environment.bloomEnabled = true;
+    environment.fogEnabled = true;
+    scene_renderer::RenderSceneCaptureRequest request{
+        .serial = kForwardTestSerial,
+        .worldId = source->MainWorldId(),
+        .outputId = render::OutputId{"test.authoring"},
+        .frameKind = render::FrameKind::SceneWithUiComposite,
+        .extent = {128, 128},
+        .camera = scene_renderer::EcsCameraRequest{},
+        .environmentFallback = scene_renderer::RenderSceneEnvironmentFallback{
+            scene_renderer::kDefaultEnvironmentAssetId, true}};
+    auto captured = source->Capture({request});
+    ASSERT_TRUE(captured.IsOk()) << FormatError(captured.GetError());
+    const auto& state =
+        source->ReadFrame(request.serial, request.outputId).Unwrap().get().scene.environment;
+    EXPECT_EQ(state.Source(), scene_renderer::RenderEnvironmentSource::None);
+    EXPECT_FALSE(state.drawSkybox);
+    EXPECT_FALSE(state.usedFallback);
+    EXPECT_FLOAT_EQ(state.scene.exposure.manualEV, 2.F);
+    EXPECT_TRUE(state.scene.bloom.enabled);
+    EXPECT_TRUE(state.scene.physicalSky.fogEnabled);
+
+    environment.skyMode = scene::SkyMode::Physical;
+    ASSERT_TRUE(source->Capture({request}).IsOk());
+    EXPECT_EQ(source->ReadFrame(request.serial, request.outputId)
+                  .Unwrap()
+                  .get()
+                  .scene.environment.Source(),
+              scene_renderer::RenderEnvironmentSource::PhysicalParameters);
+    environment.skyMode = scene::SkyMode::Hdri;
+    ASSERT_TRUE(source->Capture({request}).IsOk());
+
+    const auto second = sceneWorld.CreateEntity().Unwrap();
+    ASSERT_TRUE(world.AddComponent<scene::EnvironmentComponent>(second).IsOk());
+    ASSERT_TRUE(source->Capture({request}).IsOk());
+    const auto& conflict =
+        source->ReadFrame(request.serial, request.outputId).Unwrap().get().scene.environment;
+    EXPECT_EQ(conflict.scene.status,
+              scene_renderer::RenderEnvironmentStatus::MultipleActiveEnvironments);
+    EXPECT_FALSE(conflict.drawSkybox);
+    request.frameKind = render::FrameKind::Scene;
+    EXPECT_TRUE(source->Capture({request}).IsErr());
+    source.reset();
+    EXPECT_TRUE(jobs.Shutdown().IsOk());
+}
+
 [[nodiscard]] auto ExtractPublishedFrame(
     duct::render_pipeline_forward::PipelineInstance& instance,
     duct::render::ObjectMaskRequest objectMask = {},

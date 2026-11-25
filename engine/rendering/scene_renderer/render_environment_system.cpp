@@ -67,20 +67,8 @@ void RenderEnvironmentSystem::OnUpdate() {
             duct::log::Write(
                 duct::log::Level::Warn, kLogCategory,
                 "Multiple active EnvironmentComponent instances found; environment lighting "
-                "state is invalid until the scene has exactly one (%u)",
+                "is disabled in the editor until only one is active (%u)",
                 activeCount);
-        }
-        world_.SetSingleton<RenderEnvironmentData>(data);
-        return;
-    }
-
-    if (selectedEnvironment->skyMode != scene::SkyMode::Physical &&
-        selectedEnvironment->environment.IsNull()) {
-        data.status = RenderEnvironmentStatus::NullEnvironmentRef;
-        if (ShouldLogIssue(LoggedIssue::NullEnvironmentRef, activeCount)) {
-            duct::log::Write(duct::log::Level::Warn, kLogCategory,
-                             "Active EnvironmentComponent has a null environment reference; "
-                             "environment lighting state is invalid until it is assigned");
         }
         world_.SetSingleton<RenderEnvironmentData>(data);
         return;
@@ -88,7 +76,10 @@ void RenderEnvironmentSystem::OnUpdate() {
 
     ClearLoggedIssue();
     data.hasEnvironment = true;
-    data.status = RenderEnvironmentStatus::Valid;
+    data.status = selectedEnvironment->skyMode == scene::SkyMode::Hdri &&
+                          selectedEnvironment->environment.IsNull()
+                      ? RenderEnvironmentStatus::NullEnvironmentRef
+                      : RenderEnvironmentStatus::Valid;
     data.environment = selectedEnvironment->environment;
     data.physicalSky = selectedEnvironment->PhysicalSky();
     data.exposure = selectedEnvironment->Exposure();

@@ -115,7 +115,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   父卡。作者线程仅叠加当前文档的实时实体/祖先名，不在帧内读盘，也不从 Play clone 取名称。
   展示父子关系不写回 Scene sidecar 的 subassets，不改变 AssetId、文件名、写事务或 Clear Baked。
   Browser 按 AssetId 保持选择，提供 Refresh、状态、Import/Reimport 和文件管理 Actions。
-  Import 使用异步原生文件选择器、共享 `ImportProjectAsset` worker 与主线程资源注册；重导入
+  Import 使用异步原生文件选择器与项目写入 worker，模型由 `ImportProjectAsset` 导入；HDRI
+  复用离线卷积与 BC6H 编码，由同一 `WriteSession` 原子发布原始源、sidecar、`.ductenv` 和索引。
+  产品按采用后的资产目录注册资源并提供 Inspector 指派、清空和拖放；重导入
   在下一帧换绑并刷新场景与放置引用。  文件夹 New Folder / Rename 使用就地
   编辑与同一项目 writer；文件夹 Trash 通过 `TrashFolder` / `PreviewTrashFolder` 在一次 write
   session 里按源 AssetId 归档到 `.duct/trash/<AssetId>/` 并去掉空目录。资产 Rename/Move、

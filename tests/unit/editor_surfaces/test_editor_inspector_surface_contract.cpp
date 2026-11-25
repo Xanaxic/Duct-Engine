@@ -119,6 +119,85 @@ struct InspectorFixture : duct::tests::ui_draw::Context {
 
 namespace duct::editor::test {
 
+TEST(EditorInspectorInteraction, WarningIconTracksTheFirstTextLineAtBothScales) {
+    for (float scale : {1.0F, 1.25F}) {
+        SCOPED_TRACE(scale);
+        dgui::test::ImGuiContextGuard guard(360, 280);
+        InspectorFixture fixture;
+        ASSERT_TRUE(fixture.Initialize(scale).IsOk());
+        dgui::Runtime runtime;
+        const std::array rows{inspector::RowModel{
+            inspector::TextRowModel{.key = UiKey{12},
+                                    .value = "Watch the first line\nAnother line below it",
+                                    .warning = true,
+                                    .fullWidth = true}}};
+        const std::array cards{inspector::SectionModel{
+            .key = UiKey{11}, .title = "Environment", .bodySurfaceHeight = 40, .rows = rows}};
+        const inspector::Model model{
+            .identity = {.name = "Probe", .typeLabel = "Scene Entity", .status = "Editable"},
+            .sections = cards};
+        auto drawn =
+            DrawInspector(runtime, fixture, model, {{10, 10}, {330, 250}}, std::nullopt, scale);
+        ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
+        const auto icon = fixture.icons.Icon(ui_theme::EditorIconRole::EditorWarning);
+        ASSERT_TRUE(icon.IsOk());
+        const auto uv = icon.Unwrap().uv;
+        const auto glyph =
+            dgui::test::FindWindowGlyphRect("inspector", 'W', fixture.fonts.body.sizePx);
+        const auto marker =
+            dgui::test::FindWindowIconRect("inspector", {uv.u0, uv.v0, uv.u1, uv.v1});
+        ASSERT_TRUE(glyph);
+        ASSERT_TRUE(marker);
+        EXPECT_NEAR((marker->min.y + marker->max.y) * .5F, (glyph->min.y + glyph->max.y) * .5F,
+                    2.0F * scale);
+    }
+}
+
+TEST(EditorInspectorInteraction, InlineWarningOnlyReservesSpaceForItsRenderedLines) {
+    const auto check = [](float width, bool wraps) {
+        dgui::test::ImGuiContextGuard guard(360, 280);
+        InspectorFixture fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        dgui::Runtime runtime;
+        const std::array rows{
+            inspector::RowModel{inspector::TextRowModel{.label = "Source", .value = "None"}},
+            inspector::RowModel{
+                inspector::TextRowModel{.value = "K Choose the HDRI asset before continuing W",
+                                        .advance = 40.0F,
+                                        .warning = true,
+                                        .fullWidth = true}}};
+        const std::array cards{
+            inspector::SectionModel{
+                .key = UiKey{11}, .title = "Environment", .bodySurfaceHeight = 24, .rows = rows},
+            inspector::SectionModel{.key = UiKey{12},
+                                    .title = "Zone",
+                                    .bodySurfaceHeight = 24,
+                                    .rows = std::span{rows}.first(1)}};
+        const inspector::Model model{
+            .identity = {.name = "Probe", .typeLabel = "Scene Entity", .status = "Editable"},
+            .sections = cards};
+        auto drawn = DrawInspector(runtime, fixture, model, {{10, 10}, {10 + width, 258}});
+        ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
+        const auto first =
+            dgui::test::FindWindowGlyphRect("inspector", 'K', fixture.fonts.body.sizePx);
+        const auto last =
+            dgui::test::FindWindowGlyphRect("inspector", 'W', fixture.fonts.body.sizePx);
+        const auto next =
+            dgui::test::FindWindowGlyphRect("inspector", 'Z', fixture.fonts.panelTitle.sizePx);
+        ASSERT_TRUE(first);
+        ASSERT_TRUE(last);
+        ASSERT_TRUE(next);
+        if (wraps)
+            EXPECT_GT(last->min.y, first->min.y);
+        else
+            EXPECT_NEAR(last->min.y, first->min.y, 1.0F);
+        EXPECT_GT(next->min.y - last->max.y, 10.0F);
+        EXPECT_LT(next->min.y - last->max.y, 30.0F);
+    };
+    check(335, false);
+    check(142, true);
+}
+
 TEST(EditorInspectorInteraction, SegmentsCommitOneEditOnlyWhenTheChoiceChanges) {
     dgui::test::ImGuiContextGuard guard(360, 280);
     InspectorFixture fixture;

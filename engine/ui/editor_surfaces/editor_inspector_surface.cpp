@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <unordered_set>
@@ -63,6 +64,9 @@ constexpr float kIdentityHeight = 60.0F;
 constexpr float kSectionHeaderHeight = 26.0F;
 constexpr float kSectionGap = 8.0F;
 constexpr float kScrollbarGutterWidth = 11.0F;
+constexpr float kInlineTextPadding = 4.0F;
+constexpr float kInlineWarningIconSize = 16.0F;
+constexpr float kInlineWarningIconGap = 6.0F;
 
 [[nodiscard]] auto Min(const Rect& rect) noexcept -> dgui::Vec2 {
     return {.x = rect.x, .y = rect.y};
@@ -197,7 +201,7 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
     return context.canvas.AddText(font, position, color, value);
 }
 
-[[nodiscard]] auto Measure(DrawContext& context, const ui_theme::FontBinding& font,
+[[nodiscard]] auto Measure(const DrawContext& context, const ui_theme::FontBinding& font,
                            std::string_view value) -> Result<dgui::Vec2> {
     return context.canvas.MeasureText(font, value);
 }
@@ -551,8 +555,29 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
     return Result<dgui::Color>::Ok(regular);
 }
 
+struct InlineTextLayout {
+    std::string wrapped;
+    float advance = 0.0F;
+};
+
+[[nodiscard]] auto LayoutInlineText(const DrawContext& context, float width,
+                                    const TextRowModel& row) -> Result<InlineTextLayout> {
+    const auto& font = context.desc.fonts.body;
+    const float inset =
+        row.warning ? 24.0F + kInlineWarningIconSize + kInlineWarningIconGap : 24.0F;
+    DUCT_TRY_ASSIGN(
+        auto wrapped,
+        context.canvas.WrapText(font, row.value, std::max(1.0F, width - Scaled(context, inset))));
+    DUCT_TRY_ASSIGN(const auto size, Measure(context, font, wrapped));
+    const float advance =
+        2.0F * kInlineTextPadding +
+        std::max(size.y / context.scale.Value(), row.warning ? kInlineWarningIconSize : 0.0F);
+    return Result<InlineTextLayout>::Ok({std::move(wrapped), advance});
+}
+
 [[nodiscard]] auto DrawTextRow(DrawContext& context, const Rect& section, float y,
-                               const TextRowModel& row) -> Result<void> {
+                               const TextRowModel& row, const InlineTextLayout* inlineText)
+    -> Result<void> {
     DUCT_TRY_ASSIGN(const auto color, TextRowColor(context.dguiContext, row,
                                                    row.muted ? context.desc.style.textMuted
                                                              : context.desc.style.text));
@@ -560,7 +585,9 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
         DUCT_TRY(DrawPropertyLabel(context, section, y, row.label,
                                    row.error ? color : context.desc.style.textSecondary));
     if (context.desc.interactionEnabled && !row.diagnostic.empty()) {
-        const auto rect = ToDguiRect({section.x, y, section.width, Scaled(context, row.advance)});
+        const auto rect =
+            ToDguiRect({section.x, y, section.width,
+                        Scaled(context, inlineText ? inlineText->advance : row.advance)});
         DUCT_TRY_ASSIGN(const bool hovered, dgui::QueryPointerHover(context.dguiContext, rect));
         DUCT_TRY_ASSIGN(const bool ready,
                         editor_widgets::TooltipReady(
@@ -569,20 +596,21 @@ void AppendDiscretePropertyEdit(DrawContext& context, UiKey key, PropertyValue v
         if (ready)
             context.tooltip = {.rect = rect, .title = row.diagnostic};
     }
-    if (row.fullWidth) {
-        const float iconAdvance = row.warning ? Scaled(context, 22) : 0;
-        if (row.warning)
-            DUCT_TRY(context.canvas.AddIcon(
-                ui_theme::EditorIconRole::EditorWarning,
-                {section.x + Scaled(context, 12), y + Scaled(context, 4)},
-                {section.x + Scaled(context, 28), y + Scaled(context, 20)}, color));
-        DUCT_TRY_ASSIGN(auto wrapped,
-                        context.canvas.WrapText(
-                            context.desc.fonts.body, row.value,
-                            std::max(1.0F, section.width - Scaled(context, 24) - iconAdvance)));
-        return Text(context, context.desc.fonts.body,
-                    {section.x + Scaled(context, 12) + iconAdvance, y + Scaled(context, 4)},
-                    wrapped, color);
+    if (inlineText) {
+        const float left = section.x + Scaled(context, 12);
+        const float textTop = y + Scaled(context, kInlineTextPadding);
+        const float iconSize = Scaled(context, kInlineWarningIconSize);
+        const float iconAdvance =
+            row.warning ? iconSize + Scaled(context, kInlineWarningIconGap) : 0;
+        if (row.warning) {
+            // Align to the first line, not the top of the icon or the center of wrapped text.
+            const float iconTop = textTop + (context.desc.fonts.body.sizePx - iconSize) * 0.5F;
+            DUCT_TRY(context.canvas.AddIcon(ui_theme::EditorIconRole::EditorWarning,
+                                            {left, iconTop}, {left + iconSize, iconTop + iconSize},
+                                            color));
+        }
+        return Text(context, context.desc.fonts.body, {left + iconAdvance, textTop},
+                    inlineText->wrapped, color);
     }
     const Rect valueRect{section.x + LabelWidth(context) + Scaled(context, 12), y,
                          section.width - LabelWidth(context) - Scaled(context, 24),
@@ -878,52 +906,100 @@ template <typename Row>
     return Result<void>::Ok();
 }
 
+[[nodiscard]] auto PropertySelectRect(const DrawContext& context, const Rect& section, float y)
+    -> Rect {
+    const float label = LabelWidth(context);
+    return {section.x + label + Scaled(context, 12.0F), y + Scaled(context, 1.0F),
+            section.width - label - Scaled(context, 24.0F), Scaled(context, 22.0F)};
+}
+
+template <typename Option>
+[[nodiscard]] auto DrawPropertySelect(DrawContext& context, UiKey key, const Rect& field,
+                                      std::span<const Option> rows, std::size_t selected,
+                                      PropertyAccess access) -> Result<std::optional<std::size_t>> {
+    std::vector<std::string> optionIds;
+    std::vector<editor_widgets::SelectOptionDesc> options;
+    optionIds.reserve(rows.size());
+    options.reserve(rows.size());
+    for (std::size_t index = 0; index < rows.size(); ++index) {
+        if constexpr (std::is_same_v<Option, AssetChoice>) {
+            optionIds.push_back(PropertyId("editor.inspector.asset.option.", key) + ":" +
+                                core::FormatGuid(rows[index].asset));
+            options.push_back({.id = {.value = optionIds.back()},
+                               .label = rows[index].label,
+                               .disabled = rows[index].disabled});
+        } else {
+            optionIds.push_back(PropertyId("editor.inspector.enum.option.", key, index));
+            options.push_back({.id = {.value = optionIds.back()}, .label = rows[index].label});
+        }
+    }
+    const std::string controlId = PropertyId("editor.inspector.enum.", key);
+    DUCT_TRY_ASSIGN(auto selection,
+                    editor_widgets::Select(context.dguiContext, context.canvas,
+                                           {.id = {.value = controlId},
+                                            .rect = ToDguiRect(field),
+                                            .options = options,
+                                            .selectedOption = options[selected].id,
+                                            .fontRole = ui_theme::FontRole::Body,
+                                            .disabled = !context.desc.interactionEnabled ||
+                                                        access != PropertyAccess::Editable,
+                                            .inset = true}));
+    if (!selection.committedOption)
+        return Result<std::optional<std::size_t>>::Ok(std::nullopt);
+    const auto chosen = std::ranges::find(options, selection.committedOption->value,
+                                          [](const auto& option) { return option.id.value; });
+    if (chosen == options.end())
+        return Result<std::optional<std::size_t>>::Err(
+            ErrorCode::InvalidState, "Inspector Select committed an unknown option",
+            ErrorSubsystem::Editor);
+    return Result<std::optional<std::size_t>>::Ok(
+        static_cast<std::size_t>(std::distance(options.begin(), chosen)));
+}
+
 [[nodiscard]] auto DrawEnumRow(DrawContext& context, const Rect& section, float y,
                                const EnumRowModel& row) -> Result<void> {
     const auto selected = std::ranges::find(row.options, row.rawValue, &EnumOptionModel::rawValue);
-    auto propertyLabel = DrawPropertyLabel(context, section, y, row.label);
-    if (propertyLabel.IsErr()) {
-        return propertyLabel;
-    }
-    const float contentX = section.x + (LabelWidth(context) + Scaled(context, 12.0));
-    const float contentWidth = section.width - (LabelWidth(context) + Scaled(context, 24.0));
-    const Rect field{.x = contentX,
-                     .y = y + Scaled(context, 1.0F),
-                     .width = contentWidth,
-                     .height = Scaled(context, 22.0F)};
-    std::vector<std::string> optionIds;
-    std::vector<editor_widgets::SelectOptionDesc> options;
-    optionIds.reserve(row.options.size());
-    options.reserve(row.options.size());
-    for (std::size_t index = 0; index < row.options.size(); ++index) {
-        optionIds.push_back(PropertyId("editor.inspector.enum.option.", row.key, index));
-        options.push_back({.id = {.value = optionIds.back()}, .label = row.options[index].label});
-    }
-    const auto selectedIndex =
-        static_cast<std::size_t>(std::distance(row.options.begin(), selected));
-    const std::string controlId = PropertyId("editor.inspector.enum.", row.key);
-    auto selection = editor_widgets::Select(
-        context.dguiContext, context.canvas,
-        {.id = {.value = controlId},
-         .rect = ToDguiRect(field),
-         .options = options,
-         .selectedOption = options[selectedIndex].id,
-         .fontRole = ui_theme::FontRole::Body,
-         .disabled = !context.desc.interactionEnabled || row.access != PropertyAccess::Editable,
-         .inset = true});
-    if (selection.IsErr()) {
-        return Result<void>::Err(std::move(selection).TakeError());
-    }
-    if (selection.Unwrap().committedOption.has_value()) {
-        const auto chosen = std::ranges::find(options, selection.Unwrap().committedOption->value,
-                                              [](const auto& option) { return option.id.value; });
-        if (chosen == options.end()) {
-            return Result<void>::Err(ErrorCode::InvalidState,
-                                     "Inspector enum Select committed an unknown option identity",
-                                     ErrorSubsystem::Editor);
+    DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    DUCT_TRY_ASSIGN(
+        auto chosen,
+        DrawPropertySelect(context, row.key, PropertySelectRect(context, section, y), row.options,
+                           static_cast<std::size_t>(std::distance(row.options.begin(), selected)),
+                           row.access));
+    if (chosen)
+        AppendDiscretePropertyEdit(context, row.key, row.options[*chosen].rawValue);
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] auto DrawAssetChoiceRow(DrawContext& context, const Rect& section, float y,
+                                      const AssetChoiceRowModel& row) -> Result<void> {
+    const auto selected = std::ranges::find(row.choices, row.selected, &AssetChoice::asset);
+    if (selected == row.choices.end())
+        return Result<void>::Err(ErrorCode::InvalidData, "Inspector asset selection is absent",
+                                 ErrorSubsystem::Editor);
+    DUCT_TRY(DrawPropertyLabel(context, section, y, row.label));
+    const auto field = PropertySelectRect(context, section, y);
+    DUCT_TRY_ASSIGN(
+        auto chosen,
+        DrawPropertySelect(context, row.key, field, row.choices,
+                           static_cast<std::size_t>(std::distance(row.choices.begin(), selected)),
+                           row.access));
+    if (chosen)
+        context.result.intents.emplace_back(
+            AssignAssetIntent{row.key, row.choices[*chosen].asset, {}});
+    if (context.desc.interactionEnabled && row.access == PropertyAccess::Editable) {
+        const auto dropId = PropertyId("editor.inspector.asset.drop.", row.key);
+        DUCT_TRY_ASSIGN(auto dropped,
+                        context.canvas.AcceptDragDrop({.value = dropId}, ToDguiRect(field),
+                                                      kEnvironmentDragPayloadType));
+        if (dropped) {
+            if (dropped->bytes.size() != sizeof(AssetDragPayload))
+                return Result<void>::Err(ErrorCode::InvalidData, "Invalid asset drop payload",
+                                         ErrorSubsystem::Editor);
+            AssetDragPayload payload;
+            std::memcpy(&payload, dropped->bytes.data(), sizeof(payload));
+            context.result.intents.emplace_back(
+                AssignAssetIntent{row.key, payload.assetId, payload});
         }
-        const auto index = static_cast<std::size_t>(std::distance(options.begin(), chosen));
-        AppendDiscretePropertyEdit(context, row.key, row.options[index].rawValue);
     }
     return Result<void>::Ok();
 }
@@ -991,7 +1067,9 @@ template <typename Row>
         std::holds_alternative<FloatRowModel>(row) || std::holds_alternative<Float3RowModel>(row) ||
         std::holds_alternative<ColorRowModel>(row) ||
         std::holds_alternative<RotationRowModel>(row) ||
-        std::holds_alternative<EnumRowModel>(row) || std::holds_alternative<ActionRowModel>(row) ||
+        std::holds_alternative<EnumRowModel>(row) ||
+        std::holds_alternative<AssetChoiceRowModel>(row) ||
+        std::holds_alternative<ActionRowModel>(row) ||
         std::holds_alternative<UnsupportedRowModel>(row)) {
         return 24.0F;
     }
@@ -1001,21 +1079,23 @@ template <typename Row>
     return 52.0F;
 }
 
-[[nodiscard]] auto DrawRow(DrawContext& context, const Rect& section, float y, const RowModel& row)
-    -> Result<void> {
+[[nodiscard]] auto DrawRow(DrawContext& context, const Rect& section, float y, const RowModel& row,
+                           const InlineTextLayout* inlineText) -> Result<void> {
     if (const auto* axis = std::get_if<AxisRowModel>(&row)) {
         return DrawAxisRow(context, section, y, *axis);
     }
     if (const auto* asset = std::get_if<AssetRowModel>(&row)) {
         return DrawAssetRow(context, section, y, *asset);
     }
+    if (const auto* choice = std::get_if<AssetChoiceRowModel>(&row))
+        return DrawAssetChoiceRow(context, section, y, *choice);
     if (const auto* boolean = std::get_if<BoolRowModel>(&row)) {
         return DrawBoolRow(context, section, y, *boolean);
     }
     if (const auto* action = std::get_if<ActionRowModel>(&row))
         return DrawActionRow(context, section, y, *action);
     if (const auto* text = std::get_if<TextRowModel>(&row)) {
-        return DrawTextRow(context, section, y, *text);
+        return DrawTextRow(context, section, y, *text, inlineText);
     }
     if (const auto* integer = std::get_if<IntegerRowModel>(&row)) {
         return DrawScalarRow(context, section, y, *integer);
@@ -1043,15 +1123,24 @@ template <typename Row>
     return DrawTagsRow(context, section, y, std::get<TagsRowModel>(row));
 }
 
-[[nodiscard]] auto SectionAdvance(const SectionModel& section) noexcept -> float {
-    float result = kSectionHeaderHeight + kSectionGap;
-    if (!section.expanded) {
-        return result;
-    }
+struct SectionLayout {
+    std::vector<InlineTextLayout> inlineRows;
+    float rowsAdvance = 0.0F;
+};
+
+[[nodiscard]] auto LayoutSection(const DrawContext& context, float width,
+                                 const SectionModel& section) -> Result<SectionLayout> {
+    SectionLayout layout;
     for (const RowModel& row : section.rows) {
-        result += RowAdvance(row);
+        if (const auto* text = std::get_if<TextRowModel>(&row); text && text->fullWidth) {
+            DUCT_TRY_ASSIGN(auto inlineText, LayoutInlineText(context, width, *text));
+            layout.rowsAdvance += inlineText.advance;
+            layout.inlineRows.push_back(std::move(inlineText));
+        } else {
+            layout.rowsAdvance += RowAdvance(row);
+        }
     }
-    return result;
+    return Result<SectionLayout>::Ok(std::move(layout));
 }
 
 [[nodiscard]] auto DrawSectionBody(DrawContext& context, const Rect& rect) -> Result<void> {
@@ -1251,6 +1340,21 @@ template <typename Row>
         }
         return Result<void>::Ok();
     }
+    if (const auto* choice = std::get_if<AssetChoiceRowModel>(&row)) {
+        std::unordered_set<core::AssetId, core::AssetIdHash> ids;
+        if (!choice->key.IsValid() || choice->label.empty() ||
+            choice->access == PropertyAccess::PresentationOnly ||
+            std::ranges::any_of(choice->choices,
+                                [&](const auto& option) {
+                                    return option.label.empty() || !ids.insert(option.asset).second;
+                                }) ||
+            !ids.contains(choice->selected)) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Inspector asset selection requires unique labeled options",
+                                     ErrorSubsystem::Editor);
+        }
+        return Result<void>::Ok();
+    }
     if (const auto* unsupported = std::get_if<UnsupportedRowModel>(&row)) {
         if (!unsupported->key.IsValid() || unsupported->label.empty() ||
             unsupported->typeLabel.empty()) {
@@ -1400,13 +1504,36 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
                         .height = std::max(0.0F, panel.y + panel.height - y)};
     std::vector<bool> expanded;
     expanded.reserve(desc.model.sections.size());
-    float logicalContentHeight = 0.0F;
-    for (const SectionModel& section : desc.model.sections) {
+    for (const SectionModel& section : desc.model.sections)
         expanded.push_back(section.expanded);
-        logicalContentHeight += SectionAdvance(section);
+
+    std::vector<SectionLayout> layouts;
+    layouts.reserve(desc.model.sections.size());
+    const auto measureSections = [&](float width) -> Result<void> {
+        layouts.clear();
+        for (const SectionModel& section : desc.model.sections) {
+            DUCT_TRY_ASSIGN(auto layout, LayoutSection(context, width, section));
+            layouts.push_back(std::move(layout));
+        }
+        return Result<void>::Ok();
+    };
+    const auto contentHeight = [&]() {
+        float height = 0.0F;
+        for (std::size_t index = 0; index < layouts.size(); ++index)
+            height += kSectionHeaderHeight + kSectionGap +
+                      (expanded[index] ? layouts[index].rowsAdvance : 0.0F);
+        return height;
+    };
+    float sectionWidth = panel.width;
+    DUCT_TRY(measureSections(sectionWidth));
+    const float visibleHeight = viewport.height / context.scale.Value();
+    float logicalContentHeight = contentHeight();
+    if (logicalContentHeight > visibleHeight) {
+        sectionWidth -= Scaled(context, kScrollbarGutterWidth);
+        DUCT_TRY(measureSections(sectionWidth));
+        logicalContentHeight = contentHeight();
     }
-    float maxScroll =
-        std::max(0.0F, logicalContentHeight - viewport.height / context.scale.Value());
+    float maxScroll = std::max(0.0F, logicalContentHeight - visibleHeight);
     float scrollOffset = std::clamp(desc.model.scrollOffset, 0.0F, maxScroll);
     if (desc.interactionEnabled && maxScroll > 0.0F &&
         Contains(viewport, desc.input.pointerPosition) && desc.input.scrollDelta.y != 0) {
@@ -1417,9 +1544,6 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
                 std::clamp(scrollOffset - desc.input.scrollDelta.y * 34.0F, 0.0F, maxScroll);
     }
 
-    const bool scrollbarVisible = maxScroll > 0.0F;
-    const float sectionWidth =
-        panel.width - (scrollbarVisible ? Scaled(context, kScrollbarGutterWidth) : 0.0F);
     const Rect contentViewport{
         .x = viewport.x, .y = viewport.y, .width = sectionWidth, .height = viewport.height};
     if (contentViewport.width <= 0.0F || contentViewport.height <= 0.0F) {
@@ -1474,25 +1598,19 @@ auto Draw(dgui::Canvas& canvas, const dgui::Context& dguiContext, const Desc& de
                         .width = sectionWidth,
                         .height = Scaled(context, section.bodySurfaceHeight)};
         DUCT_TRY(DrawSectionBody(context, body));
+        auto inlineRow = layouts[index].inlineRows.begin();
         for (const RowModel& row : section.rows) {
-            DUCT_TRY(DrawRow(context, body, y, row));
-            y += Scaled(context, RowAdvance(row));
+            const auto* text = std::get_if<TextRowModel>(&row);
+            const auto* inlineText = text && text->fullWidth ? &*inlineRow++ : nullptr;
+            DUCT_TRY(DrawRow(context, body, y, row, inlineText));
+            y += Scaled(context, inlineText ? inlineText->advance : RowAdvance(row));
         }
         y += Scaled(context, kSectionGap);
     }
     DUCT_TRY(activeClip.End());
 
-    logicalContentHeight = 0.0F;
-    for (std::size_t index = 0; index < desc.model.sections.size(); ++index) {
-        const auto& section = desc.model.sections[index];
-        logicalContentHeight += kSectionHeaderHeight + kSectionGap;
-        if (expanded[index]) {
-            for (const RowModel& row : section.rows) {
-                logicalContentHeight += RowAdvance(row);
-            }
-        }
-    }
-    maxScroll = std::max(0.0F, logicalContentHeight - viewport.height / context.scale.Value());
+    logicalContentHeight = contentHeight();
+    maxScroll = std::max(0.0F, logicalContentHeight - visibleHeight);
     scrollOffset = std::clamp(scrollOffset, 0.0F, maxScroll);
     if (maxScroll > 0.0F) {
         auto scrollbar = editor_widgets::Scrollbar(

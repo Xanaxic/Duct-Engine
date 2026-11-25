@@ -758,6 +758,34 @@ auto SceneEditCoordinator::CreateReflectionProbe() -> Result<void> {
     return Instantiate({.command = std::move(command), .selection = {id}});
 }
 
+auto SceneEditCoordinator::AssignEnvironmentAsset(
+    core::SceneEntityId entity, core::AssetId asset,
+    const editor_framework::ReflectionContext& reflection) -> Result<void> {
+    if (!activeDocument_ || !editContext_->sceneWorld)
+        return Result<void>::Err(ErrorCode::InvalidState, "HDRI assignment requires a Scene",
+                                 ErrorSubsystem::Editor);
+    auto& sceneWorld = *editContext_->sceneWorld;
+    const auto target = sceneWorld.FindBySceneId(entity);
+    const auto* component =
+        target ? sceneWorld.GetWorld().TryGetComponent<scene::EnvironmentComponent>(*target)
+               : nullptr;
+    if (!component || component->skyMode != scene::SkyMode::Hdri)
+        return Result<void>::Err(ErrorCode::InvalidState, "HDRI slot is no longer visible",
+                                 ErrorSubsystem::Editor);
+    if (component->environment.assetId == asset)
+        return Result<void>::Ok();
+    const auto componentType = scene::EnvironmentComponent::StaticTypeHash();
+    DUCT_TRY_ASSIGN(auto property,
+                    ResolveInspectorProperty({entity, componentType, "environment",
+                                              core::PropertyType::AssetId, sizeof(core::AssetId)},
+                                             reflection));
+    DUCT_TRY_ASSIGN(auto command, editor_documents::SetTrivialReflectedPropertyCommand::Create(
+                                      sceneWorld, reflection.Editors(), entity, componentType,
+                                      std::move(property), &asset));
+    DUCT_TRY(CancelActive(InteractionCancelReason::TargetInvalidated));
+    return ExecuteSceneCommand(std::move(command));
+}
+
 auto SceneEditCoordinator::CreateEnvironment() -> Result<void> {
     if (!CanEditScene())
         return Result<void>::Ok();

@@ -89,8 +89,9 @@ auto RegisterResourceAssetKinds(AssetKindRegistry& registry) -> Result<void> {
     for (const auto& [id, prefix] : textureKinds) {
         DUCT_TRY(add.operator()<TextureResource>(id, "Texture", kTextureFileExtension, prefix));
     }
-    DUCT_TRY(add.operator()<EnvironmentResource>(asset_kind_ids::kEnvironmentMap, "Texture",
-                                                 kEnvironmentFileExtension, std::nullopt));
+    DUCT_TRY(add.operator()<EnvironmentResource>(asset_kind_ids::kEnvironmentMap,
+                                                 "HDRI Environment", kEnvironmentFileExtension,
+                                                 std::string{}));
     return Result<void>::Ok();
 }
 

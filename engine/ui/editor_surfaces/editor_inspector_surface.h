@@ -6,6 +6,7 @@
 #include "engine/core/math/vec3.h"
 #include "engine/ui/dgui/dgui_canvas.h"
 #include "engine/ui/dgui/dgui_controls.h"
+#include "engine/ui/editor_surfaces/editor_asset_drag_payload.h"
 #include "engine/ui/editor_surfaces/editor_ui_key.h"
 #include "engine/ui/editor_widgets/duct_color_picker.h"
 #include "engine/ui/editor_widgets/duct_number_field.h"
@@ -155,6 +156,20 @@ struct EnumRowModel {
     EnumPresentation presentation = EnumPresentation::Select;
 };
 
+struct AssetChoice {
+    core::AssetId asset{};
+    std::string_view label{};
+    bool disabled = false;
+};
+
+struct AssetChoiceRowModel {
+    UiKey key{};
+    std::string_view label{};
+    std::span<const AssetChoice> choices{};
+    core::AssetId selected{};
+    PropertyAccess access = PropertyAccess::ReadOnly;
+};
+
 struct UnsupportedRowModel {
     UiKey key{};
     std::string_view label{};
@@ -174,7 +189,7 @@ struct TagsRowModel {
 using RowModel =
     std::variant<AxisRowModel, AssetRowModel, BoolRowModel, TextRowModel, ActionRowModel,
                  IntegerRowModel, FloatRowModel, Float3RowModel, ColorRowModel, RotationRowModel,
-                 EnumRowModel, UnsupportedRowModel, TagsRowModel>;
+                 EnumRowModel, AssetChoiceRowModel, UnsupportedRowModel, TagsRowModel>;
 
 struct SectionModel {
     UiKey key{};
@@ -265,8 +280,14 @@ struct SetScrollIntent {
     float offset = 0.0F;
 };
 
-using Intent =
-    std::variant<SetSectionExpandedIntent, EditPropertyIntent, InvokeActionIntent, SetScrollIntent>;
+struct AssignAssetIntent {
+    UiKey key{};
+    core::AssetId asset{};
+    std::optional<AssetDragPayload> drop;
+};
+
+using Intent = std::variant<SetSectionExpandedIntent, EditPropertyIntent, InvokeActionIntent,
+                            SetScrollIntent, AssignAssetIntent>;
 
 struct OwnerObservation {
     bool paneDrawn = false;

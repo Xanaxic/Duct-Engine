@@ -228,10 +228,12 @@ void ApplyAssetEntryInput(DrawContext& context, const AssetModel& asset, bool pr
     if (!asset.dragPayload || !context.desc.interactionEnabled || popupOpen) {
         return Result<void>::Ok();
     }
-    DUCT_TRY_ASSIGN(
-        auto dragging,
-        context.canvas.PublishDragDropSource(
-            kAssetDragPayloadType, std::as_bytes(std::span(&*asset.dragPayload, 1)), asset.label));
+    DUCT_TRY_ASSIGN(auto dragging,
+                    context.canvas.PublishDragDropSource(
+                        asset.dragPayload->kind == AssetDragKind::Environment
+                            ? kEnvironmentDragPayloadType
+                            : kAssetDragPayloadType,
+                        std::as_bytes(std::span(&*asset.dragPayload, 1)), asset.label));
     (void)dragging;
     return Result<void>::Ok();
 }

@@ -36,6 +36,14 @@ auto RouteInspectorIntents(const InspectorIntentRouteDesc& desc) -> Result<void>
                                          ErrorSubsystem::Editor);
             DUCT_TRY_ASSIGN(auto id, desc.projection->ResolveAction(action->key));
             DUCT_TRY(desc.domain->FitIrradianceVolume(id));
+        } else if (const auto* assignment = std::get_if<inspector::AssignAssetIntent>(&intent)) {
+            if (!desc.domain)
+                return Result<void>::Err(ErrorCode::InvalidState,
+                                         "HDRI assignment requires an editable Scene",
+                                         ErrorSubsystem::Editor);
+            DUCT_TRY_ASSIGN(auto address, desc.projection->ResolveProperty(assignment->key));
+            DUCT_TRY(
+                desc.domain->AssignEnvironmentAsset(address, assignment->asset, assignment->drop));
         } else if (std::holds_alternative<inspector::EditPropertyIntent>(intent)) {
             propertyIntents.push_back(intent);
         } else {

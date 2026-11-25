@@ -1167,6 +1167,7 @@ struct ProductSurface::Impl {
         if (const auto* key = desc.domain->SceneEdit().ActiveInspectorKey()) {
             editingProperty = *key;
         }
+        const auto inspectorAssets = desc.domain->ProjectAssets().Snapshot();
         DUCT_TRY_ASSIGN(auto inspector,
                         InspectorProjection::Project(
                             {.sceneWorld = displayedWorld,
@@ -1187,7 +1188,9 @@ struct ProductSurface::Impl {
                                  [domain = desc.domain](auto id) {
                                      return domain->Lighting() ? domain->Lighting()->VolumeState(id)
                                                                : LightingVolumeState{};
-                                 }}));
+                                 },
+                             .projectAssets = inspectorAssets.get(),
+                             .assetRegistry = desc.engine->assetRegistry}));
         next.inspector.emplace(std::move(inspector));
         if (assetCatalog && !state.assetBrowserVisualReview) {
             DUCT_TRY_ASSIGN(auto asset, ProjectAssetBrowser(*desc.domain));

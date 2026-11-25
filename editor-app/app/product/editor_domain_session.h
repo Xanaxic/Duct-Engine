@@ -57,6 +57,8 @@ class World;
 
 namespace duct::editor {
 
+struct InspectorPropertyAddress;
+
 struct InputOwnershipFacts;
 class ProjectAssets;
 class LightingBake;
@@ -150,6 +152,10 @@ class DomainSession final {
                                        const std::optional<ViewportLightPlacement>& placement)
         -> Result<void>;
 
+    [[nodiscard]] auto AssignEnvironmentAsset(const InspectorPropertyAddress& target,
+                                              core::AssetId asset,
+                                              const std::optional<AssetDragPayload>& drop)
+        -> Result<void>;
     [[nodiscard]] auto PlaceAsset(const AssetDragPayload& payload, math::float3 worldPosition)
         -> Result<void>;
     [[nodiscard]] auto PlaceAssetAtViewport(const scene_viewport::DropAssetIntoSceneIntent& drop)

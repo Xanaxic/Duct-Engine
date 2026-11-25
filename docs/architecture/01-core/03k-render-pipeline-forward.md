@@ -210,6 +210,12 @@ The full Forward variant uses 28 fragment sampled images and 28 samplers; the sh
 tables keep it at 25 DWORD. Local reflection admission checks the descriptor counts of the selected
 fragment layout, including arrays and shadow bindings.
 
+An editor composited view with an unassigned HDRI slot draws no sky and uses no global IBL;
+it still extracts the authored exposure, AO, bloom and fog. If several Environments are active,
+editor views use no Environment until the author resolves the conflict. Runtime and bake captures
+retain strict admission. A non-null reference that cannot be resolved or loaded is a resource
+error. Scene extraction leases assigned HDRI resources by output and current registered path.
+
 Physical mode does not resolve or fall back to an HDRI asset. A world owns optical depth
 (256×64), multiple scattering (32×32), and the 2 m reference sky view (192×108) and its
 draw binding. A viewport at the reference height and lighting captures within 50 m of it

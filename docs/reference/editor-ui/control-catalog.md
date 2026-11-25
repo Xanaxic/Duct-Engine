@@ -157,11 +157,15 @@ Inspector 段。它们沿用 Transform 的 Inspector 段头并各自记住折叠
 
 **Environment** 的 Sky Mode 决定显示资产槽（HDRI），还是物理天空参数、标准 Checkbox
 `Aerial Perspective` 和只读 `Sun` 来源（Physical）。Sky Mode 切换保留隐藏值。
+HDRI 资产槽沿用 Inspector 值列内嵌 Select：列出当前项目登记的 HDRI、以及 `None` 清空项，
+也接收 Asset Browser 的 HDRI 拖放。选择、拖放与清空各是一笔 Scene Undo。未指派时提示指派
+`.ductenv` 或切换为 Physical；多个 Active 时提示只保留一个。资产指派是配置操作，不进入快调上栏。
 
 **Fog** 使用标准 Checkbox `Enabled`。开启后显示 `Density`（0–1，四位小数）、
 `Height`（米）、`Height Falloff`（0–1，三位小数）、`Start Distance`（非负米数）、
 `Max Opacity`（0–1）、`Color`（现有 ColorPicker）、`Sun Inscattering`（0–4）。
 关闭隐藏子字段但保留值。Fog 警告只出现在 Fog 段，天空警告只出现在 Environment 段。
+所有 Inspector 通栏警告的三角图标在首行文字行盒内垂直居中。行高随实际换行增减，单行不预留第二行。
 这两组设置需要同时查看介质参数和太阳来源，按组件快调准入规则留在 Inspector，不进入 Scene Context Bar。
 
 Exposure 先显示 Mode（文字分段选择）与 Compensation；Manual 显示
@@ -611,6 +615,8 @@ Preferences…（Ctrl+,）打开 General，Global Toolbar 的齿轮打开本进�
   不得复用 Asset Browser 窗口图标。Scene 资产沿用单色 `EditorSceneRoot`，不使用彩色工作区页签图标。
   网格文件夹使用相同的正方形预览区域和标题基线，但常态无底色，54 logical px 图标居中。
   悬停只高亮整卡；选中整卡使用 `surfaceSelected` 与 Accent 描边。
+- Import 支持 glTF/GLB 模型及 Radiance `.hdr`；HDRI 以 `HDRI Environment` 与
+  `EditorEnvironment` 图标显示，使用普通类型占位。它的拖放只指派 Inspector 的 HDRI 槽，不执行视口放置。
 - Import/Reimport、资产 Rename/Move、Trash/Restore 复用命令菜单、owner-window 文件选择器
   与标准对话框。文件夹 New Folder / Rename 走就地命名 recipe，不进入资产对话框。动作角色和危险操作后果继续服从本目录的 Action Semantics。
 - 右键资产先选择该资产，再打开该对象的命令菜单：活源为 Reimport / Rename / Move / Delete；Trash

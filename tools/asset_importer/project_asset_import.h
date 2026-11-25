@@ -64,6 +64,11 @@ struct ProjectAssetImportOutcome {
                                       jobs::JobSystem* jobs = nullptr)
     -> Result<ProjectAssetImportOutcome>;
 
+/// Imports one HDRI as a project-owned EnvironmentResource using the same write admission.
+[[nodiscard]] auto ImportProjectEnvironment(const ProjectAssetImportRequest& request,
+                                            const std::atomic_bool& cancelled,
+                                            jobs::JobSystem& jobs) -> Result<std::string>;
+
 /// Optional live bindings. Last-good index locators are always protected, even when this is empty.
 struct PurgeProjectCacheRequest {
     std::vector<core::ArtifactId> inUseArtifactIds{};

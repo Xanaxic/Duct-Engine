@@ -180,17 +180,23 @@ TEST(RenderEnvironmentSystem, MultipleActiveEnvironmentsReportInvalidState) {
     EXPECT_TRUE(data.environment.IsNull());
 }
 
-TEST(RenderEnvironmentSystem, ActiveNullEnvironmentRefReportsInvalidState) {
+TEST(RenderEnvironmentSystem, ActiveNullEnvironmentRefPreservesAuthoredPostProcessing) {
     ecs::World world;
     auto entity = world.CreateEntity();
-    ASSERT_TRUE(world.AddComponent<scene::EnvironmentComponent>(entity).IsOk());
+    auto added = world.AddComponent<scene::EnvironmentComponent>(entity);
+    ASSERT_TRUE(added.IsOk());
+    auto& component = added.Unwrap().get();
+    component.manualEV = 2.0F;
+    component.fogEnabled = true;
 
     scene_renderer::RenderEnvironmentSystem system(world);
     system.OnUpdate();
 
     const auto data = GetEnvironmentData(world);
-    EXPECT_TRUE(!data.hasEnvironment);
-    EXPECT_TRUE(data.status == scene_renderer::RenderEnvironmentStatus::NullEnvironmentRef);
-    EXPECT_TRUE(data.activeEnvironmentCount == 1);
+    EXPECT_TRUE(data.hasEnvironment);
+    EXPECT_EQ(data.status, scene_renderer::RenderEnvironmentStatus::NullEnvironmentRef);
+    EXPECT_EQ(data.activeEnvironmentCount, 1U);
+    EXPECT_FLOAT_EQ(data.exposure.manualEV, 2.0F);
+    EXPECT_TRUE(data.physicalSky.fogEnabled);
     EXPECT_TRUE(data.environment.IsNull());
 }

@@ -22,6 +22,7 @@
 #include "engine/ecs/world.h"
 #include "engine/rendering/render_assets/environment/cube_prefilter.h"
 #include "engine/rendering/scene_renderer/loaded_resource_resolver.h"
+#include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
@@ -201,6 +202,59 @@ TEST_F(EditorProjectAssetsTest, OpenPublishesOwnedSnapshotAtPoll) {
     ASSERT_TRUE(assets.Snapshot()) << assets.Diagnostic();
     EXPECT_EQ(assets.Snapshot()->revision, 1U);
     EXPECT_FALSE(std::filesystem::exists(directory->Subpath(".duct")));
+}
+
+TEST_F(EditorProjectAssetsTest, ImportsHdrWithStableProjectIdentityAndReopensRegistration) {
+    const auto external = directory->Subpath("Evening.hdr");
+    {
+        std::ofstream file(external, std::ios::binary);
+        file << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n";
+        const std::array<unsigned char, 4> rgbe{32, 64, 128, 131};
+        for (unsigned pixel = 0; pixel < 4; ++pixel)
+            file.write(reinterpret_cast<const char*>(rgbe.data()), rgbe.size());
+        ASSERT_TRUE(file.good());
+    }
+    // Use the same multithreaded path as Editor for full-resolution BC6H.
+    ASSERT_TRUE(jobs.Shutdown().IsOk());
+    ASSERT_TRUE(jobs.Initialize({}).IsOk());
+    const auto complete = [&](auto timeout) {
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        do {
+            auto polled = assets.Poll();
+            ASSERT_TRUE(polled.IsOk()) << FormatError(polled.GetError());
+            if (!assets.IsScanning())
+                return;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        } while (std::chrono::steady_clock::now() < deadline);
+        FAIL() << "Timed out while waiting for HDRI publication";
+    };
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    ASSERT_NO_FATAL_FAILURE(complete(std::chrono::seconds(10)));
+    ASSERT_TRUE(assets.ImportSource(external, {}).IsOk());
+    ASSERT_NO_FATAL_FAILURE(complete(std::chrono::minutes(10)));
+    const auto stored = asset_database::LoadSourceMeta(project.contentRoot / "Evening.hdr");
+    ASSERT_TRUE(stored.IsOk()) << FormatError(stored.GetError());
+    const auto id = stored.Unwrap().assetId;
+    ASSERT_TRUE(registry.IsRegistered(id));
+    const auto path = std::string(registry.GetPath(id).Unwrap());
+    ASSERT_TRUE(path.ends_with(".ductenv"));
+    ASSERT_TRUE(vfs.Exists(path));
+    auto decoded = resource::Traits<resource::EnvironmentResource>::LoadFromBytes(
+        vfs.ReadBinary(path).Unwrap());
+    ASSERT_TRUE(decoded.IsOk()) << FormatError(decoded.GetError());
+    const auto record = std::ranges::find(assets.Snapshot()->catalog.assets, std::optional{id},
+                                          &asset_database::CatalogRecord::assetId);
+    ASSERT_NE(record, assets.Snapshot()->catalog.assets.end());
+    ASSERT_TRUE(record->artifact);
+    EXPECT_EQ(record->artifact->kind, resource::asset_kind_ids::kEnvironmentMap);
+    EXPECT_EQ(record->inputState, asset_database::AssetInputState::Current);
+    EXPECT_FALSE(record->artifact->artifactId.IsNull());
+
+    assets.Close();
+    ASSERT_TRUE(assets.Open(project, jobs, &registry, &vfs).IsOk());
+    ASSERT_NO_FATAL_FAILURE(complete(std::chrono::seconds(10)));
+    ASSERT_TRUE(registry.IsRegistered(id));
+    EXPECT_EQ(registry.GetPath(id).Unwrap(), path);
 }
 
 TEST_F(EditorProjectAssetsTest, UnchangedReimportRetainsBindingsAcrossReopen) {
