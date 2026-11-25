@@ -9,13 +9,32 @@
 #include "engine/rendering/rhi/rhi_barrier_batch.h"
 
 #include <algorithm>
+#include <format>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace duct::rhi::d3d12 {
 
 namespace {
+
+[[nodiscard]] auto BarrierStateMismatch(std::string_view kind, std::string_view name,
+                                        std::uint32_t index, std::uint32_t generation,
+                                        ResourceState tracked, D3D12_RESOURCE_STATES native,
+                                        const ResourceBarrierDesc& barrier,
+                                        D3D12_RESOURCE_STATES expectedNative) -> Result<void> {
+    const std::string_view graphName = barrier.debugName ? barrier.debugName : "";
+    return Result<void>::Err(
+        ErrorCode::InvalidData,
+        std::format("TransitionResources: {} before state does not match tracked state for "
+                    "'{}' (barrier '{}', handle {}:{}, trackedState={}, trackedNative={:#x}, "
+                    "before={}, beforeNative={:#x}, after={})",
+                    kind, name, graphName, index, generation, ResourceStateName(tracked),
+                    static_cast<unsigned>(native), ResourceStateName(barrier.before),
+                    static_cast<unsigned>(expectedNative), ResourceStateName(barrier.after)),
+        ErrorSubsystem::Rendering);
+}
 
 [[nodiscard]] auto ToD3D12PrimitiveTopology(PrimitiveTopology topology) noexcept
     -> D3D_PRIMITIVE_TOPOLOGY {
@@ -767,10 +786,10 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                 const auto [trackedState, trackedNative] =
                     latestTextureState(barrier.texture.texture, texture);
                 if (trackedState != barrier.before || trackedNative != beforeNative.Unwrap()) {
-                    return Result<void>::Err(
-                        ErrorCode::InvalidData,
-                        "TransitionResources: texture before state does not match tracked state",
-                        duct::ErrorSubsystem::Rendering);
+                    const auto handle = barrier.texture.texture;
+                    return BarrierStateMismatch("texture", texture.debugName, handle.index,
+                                                handle.generation, trackedState, trackedNative,
+                                                barrier, beforeNative.Unwrap());
                 }
                 resource = texture.resource.Get();
                 if (texture.backingBlock.IsValid() && barrier.before == ResourceState::Undefined &&
@@ -823,10 +842,9 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
             TrackBufferUse(barrier.buffer);
             const auto [trackedState, trackedNative] = latestBufferState(barrier.buffer, buffer);
             if (trackedState != barrier.before || trackedNative != beforeNative.Unwrap()) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "TransitionResources: buffer before state does not match tracked state",
-                    duct::ErrorSubsystem::Rendering);
+                return BarrierStateMismatch("buffer", buffer.debugName, barrier.buffer.index,
+                                            barrier.buffer.generation, trackedState, trackedNative,
+                                            barrier, beforeNative.Unwrap());
             }
             if ((barrier.before == barrier.after && barrier.after == ResourceState::ShaderWrite) ||
                 (barrier.before == barrier.after &&

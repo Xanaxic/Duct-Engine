@@ -1693,6 +1693,41 @@ TEST(FrameGraph, ExportedShaderReadIncludesTheNextReadersEvenIfTheLayoutAlreadyM
     EXPECT_EQ(exported.shaderReadDstStages, ShaderStageMask::Vertex | ShaderStageMask::Fragment);
 }
 
+TEST(FrameGraph, OffscreenDepthExportsOnlyExplicitNextFrameReadersWithoutSameFrameReads) {
+    namespace fg = duct::frame_graph;
+    using namespace duct::rhi;
+    constexpr auto readers = ShaderStageMask::Fragment | ShaderStageMask::Compute;
+    for (const auto stages : {ShaderStageMask::None, readers}) {
+        SCOPED_TRACE(static_cast<unsigned>(stages));
+        fg::Graph graph;
+        auto& builder = graph.GetBuilder();
+        auto desc = MakeImportedTextureDesc();
+        desc.format = Format::D32_SFloat;
+        desc.usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled;
+        desc.initialState = ResourceState::Common;
+        desc.finalShaderReadStages = stages;
+        const auto depth = builder.ImportTexture("persistent depth", {54, 1}, desc);
+        ASSERT_TRUE(builder.BeginPass("clear depth", fg::PassType::Graphics, OkCallback()).IsOk());
+        ASSERT_TRUE(builder.SetDepthAttachment(depth, LoadOp::Clear, StoreOp::Store).IsOk());
+        const auto compiled = graph.Compile();
+        ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
+        const auto plan = graph.GetCompilePlan();
+        ASSERT_TRUE(plan.IsOk());
+        const auto& barriers = plan.Unwrap().get().barriers;
+        const auto final = std::ranges::find_if(barriers, [&](const auto& barrier) {
+            return barrier.resource == depth && barrier.beforePassIndex == fg::kInvalidPassIndex;
+        });
+        if (stages == ShaderStageMask::None) {
+            EXPECT_EQ(final, barriers.end());
+        } else {
+            ASSERT_NE(final, barriers.end());
+            EXPECT_EQ(final->srcState, ResourceState::DepthWrite);
+            EXPECT_EQ(final->dstState, ResourceState::ShaderRead);
+            EXPECT_EQ(final->dstShaderReadStages, readers);
+        }
+    }
+}
+
 TEST(FrameGraph, ImportedShaderReadRejectsAnEmptyProducerScope) {
     duct::frame_graph::Graph graph;
     auto desc = MakeImportedTextureDesc();

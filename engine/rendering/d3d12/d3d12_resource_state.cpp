@@ -5,9 +5,7 @@
 
 namespace duct::rhi::d3d12 {
 
-namespace {
-
-[[nodiscard]] auto ResourceStateName(ResourceState state) noexcept -> const char* {
+auto ResourceStateName(ResourceState state) noexcept -> const char* {
     switch (state) {
     case ResourceState::Undefined:
         return "Undefined";
@@ -48,6 +46,8 @@ namespace {
     }
     return "Unknown";
 }
+
+namespace {
 
 [[nodiscard]] auto InvalidState(ResourceState state, const char* resourceKind, const char* reason)
     -> Result<D3D12_RESOURCE_STATES> {

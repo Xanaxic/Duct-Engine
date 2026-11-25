@@ -558,6 +558,7 @@ auto MaterialBindings::AppendShadowFallbacks(frame_graph::Builder& graph)
     constexpr auto depthUsage =
         rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled;
     constexpr auto clear = rhi::TextureOptimizedClearValue{.depth = 1.0F};
+    constexpr auto depthReaders = rhi::ShaderStageMask::Fragment | rhi::ShaderStageMask::Compute;
     const std::array<std::uint32_t, 4> empty{};
     if (!shadowFallbackDepth_.IsValid()) {
         DUCT_TRY_ASSIGN(shadowFallbackDepth_,
@@ -595,7 +596,9 @@ auto MaterialBindings::AppendShadowFallbacks(frame_graph::Builder& graph)
                              .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
                              .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
                              .outputKind = fg::FrameOutputKind::Offscreen,
-                             .outputPolicy = fg::FrameOutputPolicy::SameFrame});
+                             .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+                             .initialShaderReadStages = depthReaders,
+                             .finalShaderReadStages = depthReaders});
     fallback.metadata =
         graph.ImportBuffer("shadow_fallback_metadata", shadowFallbackMetadata_,
                            {.sizeBytes = sizeof(empty),

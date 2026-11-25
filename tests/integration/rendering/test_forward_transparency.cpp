@@ -6210,6 +6210,67 @@ TEST_F(ForwardCameraMedium, FroxelRadialExtinctionFallbackAndHistory) {
     EXPECT_NEAR(zero.Unwrap().pixels[kCenter].Color()[0], .5F, .001F);
 }
 
+TEST_F(ForwardCameraMedium, FroxelReadsInitializedShadowFallbackAfterCameraTurnsAway) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    const auto prepared = PrepareMedium({.5F, .5F, .5F});
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    scene_->world.ForEachEntityWith<scene::DirectionalLight>(
+        [](auto, auto& sun) { sun.castsShadow = true; });
+    auto& fog = Environment();
+    fog.fogEnabled = fog.fogVolumetric = true;
+    fog.fogDensity = .02F;
+    const auto lamp = scene_->scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene_->scene.SetTransform(lamp, {.position = {.5F, 0, 2}}).IsOk());
+    ASSERT_TRUE(scene_->world
+                    .AddComponent<scene::PointLight>(
+                        lamp, scene::PointLight{.intensity = 20, .range = 3, .castsShadow = true})
+                    .IsOk());
+
+    rhi::TextureHandle fallback;
+    const auto draw = [&](float3 target, bool clear, bool readFallback) {
+        return Read(
+            {LitView(Camera(true, kMediumExtent, {0, 0, 10}, target), kMediumExtent)}, false,
+            "AtmosphereColor", 0, std::nullopt, std::nullopt, [&](const fg::Builder& graph) {
+                const auto& resources = graph.GetResourceDeclarations();
+                const auto depth = std::ranges::find(resources, "shadow_fallback_depth",
+                                                     &fg::Builder::ResourceDeclaration::name);
+                ASSERT_NE(depth, resources.end());
+                if (clear) {
+                    fallback = depth->texture;
+                    ASSERT_TRUE(fallback.IsValid());
+                } else {
+                    EXPECT_EQ(depth->texture, fallback);
+                }
+                const auto& passes = graph.GetDeclarations();
+                EXPECT_EQ(std::ranges::count(passes, "shadow_fallback_clear",
+                                             &fg::Builder::PassDeclaration::name),
+                          clear ? 1 : 0);
+                const auto inject = std::ranges::find_if(passes, [](const auto& pass) {
+                    return pass.name.starts_with("volumetric_fog_inject/");
+                });
+                ASSERT_NE(inject, passes.end());
+                EXPECT_EQ(
+                    std::ranges::count(inject->uses, depth->handle, &fg::ResourceUse::resource),
+                    readFallback ? 1 : 0);
+                if (clear) {
+                    EXPECT_FALSE(std::ranges::any_of(passes, [&](const auto& pass) {
+                        return std::ranges::any_of(pass.uses, [&](const auto& use) {
+                            return use.resource == depth->handle &&
+                                   use.intent == fg::FrameAccessIntent::Read;
+                        });
+                    }));
+                }
+            });
+    };
+    const auto first = draw({}, true, false);
+    ASSERT_TRUE(first.IsOk()) << FormatError(first.GetError());
+    const auto away = draw({0, 0, 20}, false, true);
+    ASSERT_TRUE(away.IsOk()) << FormatError(away.GetError());
+    const auto back = draw({}, false, false);
+    ASSERT_TRUE(back.IsOk()) << FormatError(back.GetError());
+}
+
 TEST_F(ForwardCameraMedium, FroxelPackedAerialMatchesUnpackedAtZeroFogDensity) {
     using namespace duct;
     const auto prepared = PrepareMedium({.5F, .5F, .5F});

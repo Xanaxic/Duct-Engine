@@ -17,6 +17,8 @@
 
 namespace duct::rhi::d3d12 {
 
+[[nodiscard]] auto ResourceStateName(ResourceState state) noexcept -> const char*;
+
 // D3D12 has one resource-state enum, but RHI states still have buffer/texture
 // context. Keep the split explicit so texture-only and buffer-only states fail
 // early instead of becoming silent COMMON-state fallbacks. Logical Undefined

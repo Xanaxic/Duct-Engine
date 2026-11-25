@@ -266,6 +266,12 @@ in sunlight. Front-to-back integration writes cumulative radiance and transmitta
 far slice boundary. The grid has 128 shifted-log radial slices with exact eye and far endpoints.
 XY spacing starts at 8 screen pixels and coarsens to stay within 240×135 cells in landscape.
 
+The cleared shadow fallback depth image is a persistent offscreen export for Fragment and
+Compute. FrameGraph transitions it to ShaderRead after the clear even when all views use real
+shadows that frame. Turning away from the last local shadow can then sample it without recording
+another clear. Offscreen depth attachments without declared export stages retain their existing
+final-state policy.
+
 Each output owns its source, two ping-pong histories, and integrated RGBA16F 3D image. History
 is published only after submission and invalidated on aborts, cuts, grid/projection/world
 changes, or lighting changes, including probe-atlas replacement. Static or slowly moving views

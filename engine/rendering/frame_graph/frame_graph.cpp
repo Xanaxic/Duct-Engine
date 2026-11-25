@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -167,7 +168,7 @@ namespace {
                 std::to_string(barrier.resource),
             duct::ErrorSubsystem::Rendering);
     }
-    const std::string resourceName = record->name.empty() ? "<unnamed>" : record->name;
+    const char* resourceName = record->name.empty() ? "<unnamed>" : record->name.c_str();
     rhi::ResourceState physicalBefore = barrier.srcState;
     if (barrier.srcState == rhi::ResourceState::Undefined) {
         const auto physicalInitial = physicalization.initialStates.find(barrier.resource);
@@ -214,7 +215,7 @@ namespace {
             .after = barrier.dstState,
             .shaderReadSrcStages = barrier.srcShaderReadStages,
             .shaderReadDstStages = barrier.dstShaderReadStages,
-            .debugName = barrier.reason.c_str(),
+            .debugName = resourceName,
         });
     }
 
@@ -245,7 +246,7 @@ namespace {
             .after = barrier.dstState,
             .shaderReadSrcStages = barrier.srcShaderReadStages,
             .shaderReadDstStages = barrier.dstShaderReadStages,
-            .debugName = barrier.reason.c_str(),
+            .debugName = resourceName,
         });
     }
 
@@ -285,8 +286,19 @@ namespace {
 
     auto transition = commandList.TransitionResources(resolved);
     if (transition.IsErr()) {
-        return duct::PropagateError(std::move(transition).TakeError(),
-                                    "FrameGraph::Execute: resource barrier batch failed");
+        const auto passIndex = barriers.front().beforePassIndex;
+        const std::string_view passName = passIndex == kInvalidPassIndex
+                                              ? std::string_view{"<final barriers>"}
+                                              : std::string_view{plan.passes[passIndex].name};
+        std::string context = "FrameGraph::Execute: resource barrier batch failed at '";
+        context.append(passName).append("' (resources: ");
+        for (std::size_t i = 0; i < resolved.size(); ++i) {
+            if (i != 0)
+                context.append(", ");
+            context.append(resolved[i].debugName);
+        }
+        context.push_back(')');
+        return duct::PropagateError(std::move(transition).TakeError(), std::move(context));
     }
     return Result<void>::Ok();
 }

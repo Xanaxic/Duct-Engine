@@ -715,7 +715,8 @@ void RecomputeLifetimesAfterCull(CompilePlan& plan) {
     if (resource.outputKind == FrameOutputKind::Viewport ||
         resource.outputKind == FrameOutputKind::Capture ||
         (resource.outputKind == FrameOutputKind::Offscreen &&
-         !rhi::IsDepthFormat(resource.format))) {
+         (!rhi::IsDepthFormat(resource.format) ||
+          resource.finalShaderReadStages != rhi::ShaderStageMask::None))) {
         return rhi::ResourceState::ShaderRead;
     }
     return rhi::ResourceState::Undefined;
