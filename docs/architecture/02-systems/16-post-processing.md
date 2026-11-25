@@ -48,13 +48,12 @@ standards:
 
 ### PostChain
 
-`duct_postprocess` 的 `PostChain` 拥有自动曝光、Bloom 与 Tonemap 的 prepare/build/retire。
+`duct_postprocess` 的 `PostChain` 拥有 TAA、CAS、曝光、Bloom 与 Tonemap 的 prepare/build/retire。
 
 `PostChain` 是不可复制、不可移动的独占 GPU owner。显式 Destroy 前必须满足既有 GPU retirement 前置；析构不隐式 WaitIdle。Build 校验输入和输出 binding 的 graph scope/reset epoch，正常追加 pass 不使已有 binding 失效。
 
 - `PostChain` 接收显式 SceneColor（scene-linear HDR）与 display 输出（ViewportTexture ACES
-  UNORM 或 swapchain sRGB）。Forward 的顺序为：自动曝光测光与适应 → HDR 叠加 →
-  Bloom → Tonemap → LDR 叠加。资源访问和同步均由 FrameGraph 声明。
+  UNORM 或 swapchain sRGB）。资源访问和同步均由 FrameGraph 声明。
 - Forward `BuildGraph` 调用 `PostChain::Build`；`render_pipeline_forward::FrameTargets` 不再接收 Tonemap
   bytecode，也不再拥有 Tonemap 状态。`duct_postprocess` 不 include Forward pipeline headers.
 
@@ -63,9 +62,8 @@ standards:
   重置调用方拥有的资源状态。
 - 输出 `Image` 描述目标尺寸与格式；tonemap pass 通过 graphics pipeline
   采样 HDR SceneColor，并以 fullscreen triangle 写出 LDR 结果。
-- `CreateTonemapPassResources()` / `BindTonemapPassInput()` 接收 `gpu_runtime::Runtime&`。tonemap 的
-  bind group、descriptor slot 和 sampler cache lifetime 由 GPU Runtime 管理。独立调用者
-  通过 `StandaloneTonemapPass` 持有一套程序和输入绑定。
+- `CreateTonemapProgram()`、`CreateTonemapInputBinding()` 和 `BindTonemapPassInput()` 接收
+  `gpu_runtime::Runtime&`。GPU Runtime 管理 bind group、descriptor slot 和 sampler cache 的寿命。
 - tonemap pass 支持两种输出目标（`AddTonemapPass`）：
   - **swapchain 直出**：调用方必须先用 FrameGraph 导入当前帧 backbuffer，并把 handle 写入
     `desc.ldrOutput.resource`；`AddTonemapPass` 不隐式导入 swapchain，因为 current-frame
@@ -78,6 +76,9 @@ standards:
     editor render path 走此路径，把 tonemap 写到 LDR `ViewportColor`(`R8G8B8A8_UNorm`,
     `ColorAttachment | Sampled`) 中间纹理，供后续唯一的 swapchain pass 在面板内采样合成。
     UI 永远不直接采样未 tonemap 的 HDR `SceneColor`。
+- Forward 按 `TAA → CAS → Exposure → Bloom → Tonemap` 处理场景色（只执行当前开启的环节）。
+  网格、选择轮廓和世界辅助线在 Tonemap 后依次混合到 `DisplayAcesUnorm` 的 `ViewportColor`；
+  网格直接使用主题显示色，不进入测光、Bloom 或 ACES。
 - `PostChain` 独占手动/自动曝光及其 Bloom 变体的 `TonemapPassResources`；
   Bloom 变体按需创建。输入绑定按 OutputId、帧槽及变体复用。
   输出格式改变时先退休旧绑定再重建程序，不清除曝光历史。输入纹理在执行前绑定；程序销毁使用已完成的
@@ -501,7 +502,7 @@ CoC = abs(linearDepth - focusDistance) / linearDepth * apertureDiameter / fStop
 
 ### 7. Bloom
 
-Forward 在 HDR 叠加后、Tonemap 前执行
+Forward 在场景 TAA/CAS 与测光后、Tonemap 前执行
 [Jimenez 2014 渐进双滤波](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/)。
 
 1. 从半分辨率起逐级减半，下一层任一边不足 2 texel 时停止，最多 6 级。每级是独立的单 mip

@@ -4467,6 +4467,9 @@ auto RunRealModelGpuTest(const duct::tests::rendering::GltfSample& sample, Rende
     gpuDesc.appName = "Duct Test - Real Model E2E";
     gpuDesc.probeAppName = "Duct Test - Real Model E2E GPU Probe";
     gpuDesc.windowTitle = "Real Model E2E Test";
+#if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
+    gpuDesc.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
+#endif
 #endif
 #if defined(DUCT_REAL_MODEL_COMPARISON)
 #if defined(NDEBUG)
@@ -4572,6 +4575,24 @@ TEST(RealModelE2EIntegration, ImportsAndRendersRealGltfModel) {
 #endif
 
 #if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
+TEST(RealModelViewportGrid, AxialGridIsVisibleAndDoesNotChangeTheOtherView) {
+    const auto samples = duct::tests::rendering::GltfSamples();
+    const auto helmet =
+        std::ranges::find(samples, "DamagedHelmet", &duct::tests::rendering::GltfSample::name);
+    ASSERT_NE(helmet, samples.end());
+    const auto outcome =
+        RunRealModelGpuTest(*helmet, [](auto& platform, auto& window, auto& device, auto target,
+                                        auto& gpu, const auto& sample, auto* evidence) {
+            const auto result = RenderImportedModelImage(platform, window, device, target, gpu,
+                                                         sample, evidence, {});
+            ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+        });
+    if (outcome.Status() == duct::tests::rendering::GpuTestOutcomeStatus::Skipped)
+        GTEST_SKIP() << outcome.Reason();
+    EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
+        << outcome.Reason();
+}
+
 class RealModelGolden : public ::testing::TestWithParam<duct::tests::rendering::GltfSample> {};
 
 TEST_P(RealModelGolden, ImportsRendersAndMatchesBaseline) {

@@ -111,15 +111,6 @@ constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
     return ended;
 }
 
-[[nodiscard]] auto ValidateOverlayPhase(render::OverlayPhase phase) noexcept -> bool {
-    switch (phase) {
-    case render::OverlayPhase::SceneColorBeforeTonemap:
-    case render::OverlayPhase::ViewportColorAfterTonemap:
-        return true;
-    }
-    return false;
-}
-
 [[nodiscard]] auto ValidateOverlaySet(const render::OverlaySetDesc& overlaySet,
                                       bool preserveSceneDepth) -> Result<void> {
     std::unordered_set<std::string> ids;
@@ -135,40 +126,6 @@ constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
                                      "ConfigureOverlayPasses duplicate overlay pass id: " +
                                          overlay.id,
                                      duct::ErrorSubsystem::Rendering);
-        }
-        if (overlay.phases.empty()) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "ConfigureOverlayPasses overlay pass '" + overlay.id +
-                                         "' must declare at least one phase",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        std::unordered_set<std::uint8_t> phases;
-        for (const auto phase : overlay.phases) {
-            if (!ValidateOverlayPhase(phase) ||
-                !phases.insert(static_cast<std::uint8_t>(phase)).second) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "ConfigureOverlayPasses overlay pass '" + overlay.id +
-                                             "' has an unsupported or duplicate phase",
-                                         duct::ErrorSubsystem::Rendering);
-            }
-        }
-        const auto hasPhase = [&overlay](render::OverlayPhase phase) {
-            return std::find(overlay.phases.begin(), overlay.phases.end(), phase) !=
-                   overlay.phases.end();
-        };
-        if (overlay.writesSceneColor && !hasPhase(render::OverlayPhase::SceneColorBeforeTonemap)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "ConfigureOverlayPasses scene-color writes require pre-tonemap participation",
-                duct::ErrorSubsystem::Rendering);
-        }
-        const bool usesViewportColor = overlay.readsViewportColor || overlay.writesViewportColor;
-        if (usesViewportColor != hasPhase(render::OverlayPhase::ViewportColorAfterTonemap)) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "ConfigureOverlayPasses viewport-color access must match post-tonemap "
-                "participation",
-                duct::ErrorSubsystem::Rendering);
         }
         if (overlay.readsSceneDepth && !preserveSceneDepth) {
             return Result<void>::Err(
@@ -1890,53 +1847,6 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         }
     }
 
-    std::optional<render::OverlayFrameContext> overlayContext;
-    if (hasOverlayPasses) {
-        const bool overlayReadsSceneDepth =
-            std::any_of(overlayPasses_.begin(), overlayPasses_.end(),
-                        [](const render::OverlayPassDesc& desc) { return desc.readsSceneDepth; });
-        if (overlayReadsSceneDepth && !preserveSceneDepth_) {
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Forward overlay passes require preserveSceneDepth",
-                                     duct::ErrorSubsystem::Rendering);
-        }
-        overlayContext.emplace(render::OverlayFrameContext{
-            .frameGraph = context.frameGraph,
-            .expectedIdentity = graphIdentity,
-            .sceneColor = effectiveSceneColor,
-            .sceneDepth = publishedSceneDepth,
-            .displayColor = std::nullopt,
-            .objectMask = producedObjectMask,
-            .frameSlot = frameResource.frameSlot,
-            .framesInFlight = frameResource.framesInFlight,
-            .viewIndex = static_cast<std::uint32_t>(
-                std::find(activeViews_.begin(), activeViews_.end(), &view) - activeViews_.begin()),
-            .viewCount = static_cast<std::uint32_t>(activeViews_.size()),
-            .viewMatrix = view.camera.viewMatrix,
-            .projectionMatrix = view.camera.projectionMatrix,
-            .viewProjectionMatrix = view.camera.viewProjectionMatrix,
-            .cameraPosition = view.camera.cameraPosition,
-            .sceneDepthJitterUv = jitterUv,
-        });
-        for (const auto& overlayDesc : overlayPasses_) {
-            auto retained = context.frameGraph.RetainExecutionOwner(overlayDesc.pass);
-            if (retained.IsErr()) {
-                return retained;
-            }
-            if (std::find(overlayDesc.phases.begin(), overlayDesc.phases.end(),
-                          render::OverlayPhase::SceneColorBeforeTonemap) ==
-                overlayDesc.phases.end()) {
-                continue;
-            }
-            auto overlayResult = overlayDesc.pass->Build(
-                *overlayContext, render::OverlayPhase::SceneColorBeforeTonemap);
-            if (overlayResult.IsErr()) {
-                return duct::PropagateError(std::move(overlayResult).TakeError(),
-                                            "Forward overlay pass '" + overlayDesc.id + "' failed");
-            }
-        }
-    }
-
     auto displayColorResult =
         view.targets.ImportDisplayOutput(builder, graphIdentity, frameResource, primaryTarget);
     if (displayColorResult.IsErr()) {
@@ -1952,37 +1862,28 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         return Result<void>::Err(std::move(tonemapResult).TakeError());
     }
     view.targets.NotePendingDisplayContent();
-    if (overlayContext.has_value()) {
-        overlayContext->displayColor = view.targets.PublishedDisplayColor();
-        for (const auto& overlayDesc : overlayPasses_) {
-            auto retained = context.frameGraph.RetainExecutionOwner(overlayDesc.pass);
-            if (retained.IsErr()) {
-                return retained;
-            }
-            if (std::find(overlayDesc.phases.begin(), overlayDesc.phases.end(),
-                          render::OverlayPhase::ViewportColorAfterTonemap) ==
-                overlayDesc.phases.end()) {
-                continue;
-            }
-            if (!overlayContext->displayColor.has_value()) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "Forward post-tonemap overlays require ViewportTexture output",
-                    duct::ErrorSubsystem::Rendering);
-            }
-            if (overlayContext->displayColor->colorDomain !=
-                render::ColorDomain::DisplayAcesUnorm) {
-                return Result<void>::Err(
-                    ErrorCode::InvalidData,
-                    "Forward post-tonemap overlays require ViewportTexture output",
-                    duct::ErrorSubsystem::Rendering);
-            }
-            auto overlayResult = overlayDesc.pass->Build(
-                *overlayContext, render::OverlayPhase::ViewportColorAfterTonemap);
-            if (overlayResult.IsErr()) {
-                return duct::PropagateError(std::move(overlayResult).TakeError(),
-                                            "Forward overlay pass '" + overlayDesc.id + "' failed");
-            }
+    if (hasOverlayPasses) {
+        render::OverlayFrameContext overlayContext{
+            .frameGraph = context.frameGraph,
+            .expectedIdentity = graphIdentity,
+            .sceneDepth = publishedSceneDepth,
+            .displayColor = displayColor,
+            .objectMask = producedObjectMask,
+            .frameSlot = frameResource.frameSlot,
+            .framesInFlight = frameResource.framesInFlight,
+            .viewIndex = static_cast<std::uint32_t>(
+                std::find(activeViews_.begin(), activeViews_.end(), &view) - activeViews_.begin()),
+            .viewCount = static_cast<std::uint32_t>(activeViews_.size()),
+            .viewMatrix = view.camera.viewMatrix,
+            .projectionMatrix = view.camera.projectionMatrix,
+            .viewProjectionMatrix = view.camera.viewProjectionMatrix,
+            .cameraPosition = view.camera.cameraPosition,
+            .sceneDepthJitterUv = jitterUv,
+        };
+        for (const auto& overlay : overlayPasses_) {
+            DUCT_TRY(context.frameGraph.RetainExecutionOwner(overlay.pass));
+            DUCT_TRY(overlay.pass->Build(overlayContext),
+                     "Forward overlay pass '" + overlay.id + "' failed");
         }
     }
     return Result<void>::Ok();
@@ -2474,6 +2375,11 @@ auto PipelineInstance::ConfigureOverlayPasses(render::OverlaySetDesc overlaySet)
         return Result<void>::Err(ErrorCode::InvalidState,
                                  "ConfigureOverlayPasses requires no active frame",
                                  duct::ErrorSubsystem::Rendering);
+    }
+    if (!overlaySet.passes.empty() && targetConfig_.output != ViewportOutput::ViewportTexture) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Forward overlays require ViewportTexture output",
+                                 ErrorSubsystem::Rendering);
     }
     auto valid = ValidateOverlaySet(overlaySet, preserveSceneDepth_);
     if (valid.IsErr()) {

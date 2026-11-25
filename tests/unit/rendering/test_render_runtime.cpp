@@ -216,56 +216,20 @@ class RecordingOverlayPass final : public duct::render::OverlayPass {
     explicit RecordingOverlayPass(std::string debugName = "test_overlay")
         : debugName_(std::move(debugName)) {}
 
-    [[nodiscard]] auto Build(duct::render::OverlayFrameContext& context,
-                             duct::render::OverlayPhase phase) -> duct::Result<void> override {
+    [[nodiscard]] auto Build(duct::render::OverlayFrameContext& context)
+        -> duct::Result<void> override {
         ++callCount;
-        if (phase == duct::render::OverlayPhase::ViewportColorAfterTonemap) {
-            if (!context.displayColor.has_value() || !context.sceneDepth.has_value()) {
-                return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                               "RecordingOverlayPass missing display color",
-                                               duct::ErrorSubsystem::Rendering);
-            }
-            seenSceneColor = context.sceneColor.has_value()
-                                 ? context.sceneColor->texture.resource
-                                 : duct::frame_graph::kInvalidResourceHandle;
-            seenSceneDepth = context.sceneDepth->texture.resource;
-            seenWidth = context.displayColor->texture.extent.width;
-            seenHeight = context.displayColor->texture.extent.height;
-            seenSceneColorFormat = context.sceneColor.has_value()
-                                       ? context.sceneColor->texture.format
-                                       : duct::rhi::Format::Undefined;
-            seenSceneDepthFormat = context.sceneDepth->texture.format;
-
-            auto& builder = context.frameGraph.GetBuilder();
-            const std::string passName = debugName_ + "_post";
-            auto pass =
-                builder.BeginPass(passName, duct::frame_graph::PassType::Graphics,
-                                  [](duct::frame_graph::ExecuteContext&) -> duct::Result<void> {
-                                      return duct::Result<void>::Ok();
-                                  });
-            if (pass.IsErr()) {
-                return pass;
-            }
-            auto depthRead = builder.Read(context.sceneDepth->texture.resource,
-                                          duct::rhi::ResourceState::ShaderRead,
-                                          duct::frame_graph::FrameAccessStage::FragmentShader,
-                                          duct::frame_graph::FrameQueueIntent::Graphics);
-            if (depthRead.IsErr()) {
-                return depthRead;
-            }
-            return builder.SetColorAttachment(context.displayColor->texture.resource,
-                                              duct::rhi::LoadOp::Load, duct::rhi::StoreOp::Store);
+        if (!context.displayColor.has_value() || !context.sceneDepth.has_value()) {
+            return duct::Result<void>::Err(
+                duct::ErrorCode::InvalidData,
+                "RecordingOverlayPass missing viewport color or scene depth",
+                duct::ErrorSubsystem::Rendering);
         }
-        if (!context.sceneColor.has_value() || !context.sceneDepth.has_value()) {
-            return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
-                                           "RecordingOverlayPass missing scene color",
-                                           duct::ErrorSubsystem::Rendering);
-        }
-        seenSceneColor = context.sceneColor->texture.resource;
+        seenViewportColor = context.displayColor->texture.resource;
         seenSceneDepth = context.sceneDepth->texture.resource;
-        seenWidth = context.sceneColor->texture.extent.width;
-        seenHeight = context.sceneColor->texture.extent.height;
-        seenSceneColorFormat = context.sceneColor->texture.format;
+        seenWidth = context.displayColor->texture.extent.width;
+        seenHeight = context.displayColor->texture.extent.height;
+        seenViewportColorFormat = context.displayColor->texture.format;
         seenSceneDepthFormat = context.sceneDepth->texture.format;
 
         auto& builder = context.frameGraph.GetBuilder();
@@ -276,7 +240,7 @@ class RecordingOverlayPass final : public duct::render::OverlayPass {
         if (pass.IsErr()) {
             return pass;
         }
-        auto color = builder.SetColorAttachment(context.sceneColor->texture.resource,
+        auto color = builder.SetColorAttachment(context.displayColor->texture.resource,
                                                 duct::rhi::LoadOp::Load, duct::rhi::StoreOp::Store);
         if (color.IsErr()) {
             return color;
@@ -286,11 +250,11 @@ class RecordingOverlayPass final : public duct::render::OverlayPass {
     }
 
     int callCount = 0;
-    duct::frame_graph::ResourceHandle seenSceneColor = duct::frame_graph::kInvalidResourceHandle;
+    duct::frame_graph::ResourceHandle seenViewportColor = duct::frame_graph::kInvalidResourceHandle;
     duct::frame_graph::ResourceHandle seenSceneDepth = duct::frame_graph::kInvalidResourceHandle;
     std::uint32_t seenWidth = 0;
     std::uint32_t seenHeight = 0;
-    duct::rhi::Format seenSceneColorFormat = duct::rhi::Format::Undefined;
+    duct::rhi::Format seenViewportColorFormat = duct::rhi::Format::Undefined;
     duct::rhi::Format seenSceneDepthFormat = duct::rhi::Format::Undefined;
 
   private:
@@ -305,9 +269,7 @@ class RecordingOverlayPass final : public duct::render::OverlayPass {
             {
                 duct::render::OverlayPassDesc{
                     .id = std::move(id),
-                    .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap},
                     .readsSceneDepth = true,
-                    .writesSceneColor = true,
                     .pass = std::move(pass),
                 },
             },
@@ -944,7 +906,7 @@ TEST(RenderRuntimeInstance, PreviewEnvironmentOverrideUsesLightingWithoutInertDi
     EXPECT_TRUE(jobs.Shutdown().IsOk());
 }
 
-TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeTonemap) {
+TEST(RenderRuntimeInstance, OverlayRequiresViewportOutputAndPreservedDepthAndRunsAfterTonemap) {
     duct::tests::rendering::MockDevice device;
     device.SetTextureCompressionSupport(true);
     device.SetPrimaryPresentationTarget(1280, 720, duct::rhi::Format::B8G8R8A8_UNorm);
@@ -997,6 +959,16 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
               std::string::npos);
     instanceWithoutDepth.Unwrap()->Shutdown();
 
+    desc.options.output = duct::render_runtime::ViewportOutput::Swapchain;
+    auto swapchain = duct::render_runtime::Instance::Create(desc);
+    ASSERT_TRUE(swapchain.IsOk()) << swapchain.GetError().Message();
+    auto unsupported = swapchain.Unwrap()->ConfigureOverlayPasses(MakeOverlaySet(overlay));
+    ASSERT_TRUE(unsupported.IsErr());
+    EXPECT_EQ(unsupported.GetError().Code(), duct::ErrorCode::InvalidData);
+    EXPECT_NE(unsupported.GetError().Message().find("ViewportTexture"), std::string::npos);
+    swapchain.Unwrap()->Shutdown();
+
+    desc.options.output = duct::render_runtime::ViewportOutput::ViewportTexture;
     desc.options.preserveSceneDepth = true;
     auto instance = duct::render_runtime::Instance::Create(std::move(desc));
     ASSERT_TRUE(instance.IsOk()) << std::string(instance.GetError().Message());
@@ -1005,16 +977,12 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     duct::render::OverlaySetDesc duplicateOverlaySet;
     duplicateOverlaySet.passes.push_back(duct::render::OverlayPassDesc{
         .id = "duct.test.overlay.duplicate",
-        .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap},
         .readsSceneDepth = true,
-        .writesSceneColor = true,
         .pass = overlay,
     });
     duplicateOverlaySet.passes.push_back(duct::render::OverlayPassDesc{
         .id = "duct.test.overlay.duplicate",
-        .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap},
         .readsSceneDepth = true,
-        .writesSceneColor = true,
         .pass = overlay,
     });
     auto duplicateOverlay = runtime->ConfigureOverlayPasses(std::move(duplicateOverlaySet));
@@ -1026,9 +994,7 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
             {
                 duct::render::OverlayPassDesc{
                     .id = "duct.test.overlay.null",
-                    .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap},
                     .readsSceneDepth = true,
-                    .writesSceneColor = true,
                     .pass = {},
                 },
             },
@@ -1036,54 +1002,9 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     ASSERT_TRUE(nullOverlay.IsErr());
     EXPECT_EQ(nullOverlay.GetError().Code(), duct::ErrorCode::InvalidData);
 
-    std::vector<duct::render::OverlayPassDesc> invalidPhaseContracts;
-    invalidPhaseContracts.push_back({
-        .id = "duct.test.overlay.empty_phases",
-        .phases = {},
-        .readsSceneDepth = false,
-        .writesSceneColor = false,
-        .pass = overlay,
-    });
-    invalidPhaseContracts.push_back({
-        .id = "duct.test.overlay.duplicate_phase",
-        .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap,
-                   duct::render::OverlayPhase::SceneColorBeforeTonemap},
-        .readsSceneDepth = false,
-        .writesSceneColor = true,
-        .pass = overlay,
-    });
-    invalidPhaseContracts.push_back({
-        .id = "duct.test.overlay.scene_write_without_pre",
-        .phases = {duct::render::OverlayPhase::ViewportColorAfterTonemap},
-        .readsSceneDepth = false,
-        .writesSceneColor = true,
-        .readsViewportColor = true,
-        .writesViewportColor = true,
-        .pass = overlay,
-    });
-    invalidPhaseContracts.push_back({
-        .id = "duct.test.overlay.viewport_access_without_post",
-        .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap},
-        .readsSceneDepth = false,
-        .writesSceneColor = true,
-        .readsViewportColor = true,
-        .pass = overlay,
-    });
-    invalidPhaseContracts.push_back({
-        .id = "duct.test.overlay.post_without_viewport_access",
-        .phases = {duct::render::OverlayPhase::ViewportColorAfterTonemap},
-        .readsSceneDepth = false,
-        .writesSceneColor = false,
-        .pass = overlay,
-    });
-    for (auto& invalidContract : invalidPhaseContracts) {
-        SCOPED_TRACE(invalidContract.id);
-        auto rejected = runtime->ConfigureOverlayPasses(duct::render::OverlaySetDesc{
-            .passes = {std::move(invalidContract)},
-        });
-        ASSERT_TRUE(rejected.IsErr());
-        EXPECT_EQ(rejected.GetError().Code(), duct::ErrorCode::InvalidData);
-    }
+    auto emptyId = runtime->ConfigureOverlayPasses(MakeOverlaySet(overlay, ""));
+    ASSERT_TRUE(emptyId.IsErr());
+    EXPECT_EQ(emptyId.GetError().Code(), duct::ErrorCode::InvalidData);
 
     auto acceptedOverlay =
         runtime->ConfigureOverlayPasses(MakeOverlaySet(overlay, "duct.test.overlay.accepted"));
@@ -1164,8 +1085,8 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     ASSERT_NE(scenePass, duct::frame_graph::kInvalidPassIndex);
     ASSERT_NE(overlayPass, duct::frame_graph::kInvalidPassIndex);
     ASSERT_NE(tonemapPass, duct::frame_graph::kInvalidPassIndex);
-    EXPECT_LT(scenePass, overlayPass);
-    EXPECT_LT(overlayPass, tonemapPass);
+    EXPECT_LT(scenePass, tonemapPass);
+    EXPECT_LT(tonemapPass, overlayPass);
     EXPECT_EQ(CountPassesByName(plan, "tonemap/test.swapchain"), 1U);
     EXPECT_EQ(CountPassesByName(plan, "indexed_object_mask"), 0U);
     EXPECT_EQ(CountPassesByName(plan, "editor_selection_outline"), 0U);
@@ -1177,13 +1098,17 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
     ASSERT_TRUE(publishedSceneColor.has_value());
     ASSERT_TRUE(publishedSceneDepth.has_value());
     ASSERT_EQ(overlay->callCount, 1);
-    EXPECT_EQ(overlay->seenSceneColor, publishedSceneColor->texture.resource);
+    const auto publishedViewport = runtime->GetPublishedDisplayColor({"test.swapchain"});
+    ASSERT_TRUE(publishedViewport.has_value());
+    EXPECT_EQ(publishedViewport->colorDomain, duct::render::ColorDomain::DisplayAcesUnorm);
+    EXPECT_EQ(overlay->seenViewportColor, publishedViewport->texture.resource);
+    EXPECT_NE(overlay->seenViewportColor, publishedSceneColor->texture.resource);
     EXPECT_EQ(overlay->seenSceneDepth, publishedSceneDepth->texture.resource);
-    EXPECT_NE(overlay->seenSceneColor, duct::frame_graph::kInvalidResourceHandle);
+    EXPECT_NE(overlay->seenViewportColor, duct::frame_graph::kInvalidResourceHandle);
     EXPECT_NE(overlay->seenSceneDepth, duct::frame_graph::kInvalidResourceHandle);
     EXPECT_EQ(overlay->seenWidth, 1280U);
     EXPECT_EQ(overlay->seenHeight, 720U);
-    EXPECT_EQ(overlay->seenSceneColorFormat, duct::rhi::Format::R16G16B16A16_SFloat);
+    EXPECT_EQ(overlay->seenViewportColorFormat, duct::rhi::Format::R8G8B8A8_UNorm);
     EXPECT_TRUE(duct::rhi::IsDepthFormat(overlay->seenSceneDepthFormat));
     EXPECT_EQ(publishedSceneColor->colorDomain, duct::render::ColorDomain::SceneLinearHdr);
 
@@ -1295,36 +1220,6 @@ TEST(RenderRuntimeInstance, OverlayPassRequiresPreservedSceneDepthAndRunsBeforeT
         EXPECT_EQ(replacementOverlay->callCount, 1);
         EXPECT_NE(FindPassIndexByName(reconfiguredPlan, "test_overlay_reconfigured"),
                   duct::frame_graph::kInvalidPassIndex);
-    });
-
-    auto phasedOverlay = std::make_shared<RecordingOverlayPass>("test_overlay_phased");
-    auto phasedInstall = runtime->ConfigureOverlayPasses({
-        .passes =
-            {
-                {
-                    .id = "duct.test.overlay.phased",
-                    .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap,
-                               duct::render::OverlayPhase::ViewportColorAfterTonemap},
-                    .readsSceneDepth = true,
-                    .writesSceneColor = true,
-                    .readsViewportColor = true,
-                    .writesViewportColor = true,
-                    .pass = phasedOverlay,
-                },
-            },
-    });
-    ASSERT_TRUE(phasedInstall.IsOk()) << phasedInstall.GetError().Message();
-    buildFrameAndCheckPlan([&](const duct::frame_graph::CompilePlan& phasedPlan) {
-        const auto pre = FindPassIndexByName(phasedPlan, "test_overlay_phased");
-        const auto tonemap = FindPassIndexByName(phasedPlan, "tonemap/test.swapchain");
-        const auto post = FindPassIndexByName(phasedPlan, "test_overlay_phased_post");
-        ASSERT_NE(pre, duct::frame_graph::kInvalidPassIndex);
-        ASSERT_NE(tonemap, duct::frame_graph::kInvalidPassIndex);
-        ASSERT_NE(post, duct::frame_graph::kInvalidPassIndex);
-        EXPECT_LT(pre, tonemap);
-        EXPECT_LT(tonemap, post);
-        EXPECT_EQ(CountPassesByName(phasedPlan, "tonemap/test.swapchain"), 1U);
-        EXPECT_EQ(phasedOverlay->callCount, 2);
     });
 
     runtime->Shutdown();
@@ -3291,7 +3186,8 @@ TEST(RenderRuntimeInstance, OverlayReplacementRetiresGpuWorkBeforeReleasingOwner
         }
     } waiter;
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(false, &waiter));
+    ASSERT_TRUE(harness.CreateRuntime(false, &waiter,
+                                      duct::render_runtime::ViewportOutput::ViewportTexture));
     auto overlay = std::make_shared<RecordingOverlayPass>();
     waiter.overlay = overlay;
     ASSERT_TRUE(harness.runtime
@@ -3325,8 +3221,7 @@ TEST(RenderRuntimeInstance, RecordedOverlaySurvivesRejectedClearAndExecutesWithU
         CallbackOverlay(int& observed, int& destroyed)
             : observed_(observed), destroyed_(destroyed) {}
         ~CallbackOverlay() override { ++destroyed_; }
-        auto Build(duct::render::OverlayFrameContext& context, duct::render::OverlayPhase)
-            -> duct::Result<void> override {
+        auto Build(duct::render::OverlayFrameContext& context) -> duct::Result<void> override {
             return context.frameGraph.GetBuilder().BeginPass(
                 "owned_callback", duct::frame_graph::PassType::Graphics,
                 [this](duct::frame_graph::ExecuteContext&) {
@@ -3344,13 +3239,13 @@ TEST(RenderRuntimeInstance, RecordedOverlaySurvivesRejectedClearAndExecutesWithU
     int observed = 0;
     int destroyed = 0;
     SceneRuntimeHarness harness;
-    ASSERT_TRUE(harness.CreateRuntime(false));
+    ASSERT_TRUE(harness.CreateRuntime(false, nullptr,
+                                      duct::render_runtime::ViewportOutput::ViewportTexture));
     auto overlay = std::make_shared<CallbackOverlay>(observed, destroyed);
     std::weak_ptr<CallbackOverlay> weak = overlay;
     ASSERT_TRUE(harness.runtime
                     ->ConfigureOverlayPasses({.passes = {{.id = "owned_callback",
                                                           .readsSceneDepth = false,
-                                                          .writesSceneColor = false,
                                                           .pass = std::move(overlay)}}})
                     .IsOk());
     auto begun = harness.BeginSceneFrame();
@@ -4147,8 +4042,7 @@ TEST(RenderRuntimeInstance, SecondViewBuildFailureAbortsWholeGraph) {
     class FailingOverlay final : public duct::render::OverlayPass {
       public:
         int calls = 0;
-        auto Build(duct::render::OverlayFrameContext& context, duct::render::OverlayPhase)
-            -> duct::Result<void> override {
+        auto Build(duct::render::OverlayFrameContext& context) -> duct::Result<void> override {
             if (++calls == 2) {
                 return duct::Result<void>::Err(duct::ErrorCode::InvalidData,
                                                "second view overlay rejected",
@@ -4167,7 +4061,6 @@ TEST(RenderRuntimeInstance, SecondViewBuildFailureAbortsWholeGraph) {
     ASSERT_TRUE(harness.runtime
                     ->ConfigureOverlayPasses({.passes = {{.id = "second-view-failure",
                                                           .readsSceneDepth = false,
-                                                          .writesSceneColor = true,
                                                           .pass = overlay}}})
                     .IsOk());
     const auto views = MakeOppositeViews();

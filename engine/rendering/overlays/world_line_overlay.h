@@ -60,8 +60,7 @@ class WorldLinePass final : public render::OverlayPass {
     auto operator=(const WorldLinePass&) -> WorldLinePass& = delete;
 
     [[nodiscard]] auto SetConfigs(std::span<const WorldLineViewConfig> configs) -> Result<void>;
-    [[nodiscard]] auto Build(render::OverlayFrameContext& context, render::OverlayPhase phase)
-        -> Result<void> override;
+    [[nodiscard]] auto Build(render::OverlayFrameContext& context) -> Result<void> override;
     void Shutdown() noexcept;
 
   private:

@@ -27,24 +27,6 @@ constexpr float kReferenceDepthBias = 0.0005F;
     };
 }
 
-[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::Builder& builder,
-                                         duct::frame_graph::ResourceHandle resource,
-                                         std::uint32_t extent = 64)
-    -> duct::render::ColorGraphBinding {
-    return duct::render::ColorGraphBinding{
-        .texture =
-            {
-                .identity = TestOverlayIdentity(),
-                .scope = builder.GetScope(),
-                .resource = resource,
-                .extent = {.width = extent, .height = extent},
-                .format = duct::rhi::Format::R16G16B16A16_SFloat,
-                .sampleCount = 1,
-            },
-        .colorDomain = duct::render::ColorDomain::SceneLinearHdr,
-    };
-}
-
 [[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource,
                                          std::uint32_t extent = 64)
@@ -267,11 +249,7 @@ TEST(EditorSelectionOutline, EmptyObjectMaskBuildsNoCompositeGpuWork) {
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
     };
-    ASSERT_TRUE(
-        pass.Unwrap()->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap).IsOk());
-    ASSERT_TRUE(pass.Unwrap()
-                    ->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap)
-                    .IsOk());
+    ASSERT_TRUE(pass.Unwrap()->Build(context).IsOk());
     EXPECT_TRUE(graph.GetBuilder().GetDeclarations().empty());
     EXPECT_FALSE(pass.Unwrap()->FrameDiagnostics().consumedObjectMask);
     pass.Unwrap()->Shutdown();
@@ -312,14 +290,6 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
 
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();
-    auto sceneColor = builder.CreateTexture({
-        .width = 64,
-        .height = 64,
-        .usage = duct::rhi::TextureUsage::ColorAttachment,
-        .format = duct::rhi::Format::R16G16B16A16_SFloat,
-        .debugName = "TestSceneColor",
-    });
-    ASSERT_TRUE(sceneColor.IsOk()) << sceneColor.GetError().Message();
     auto sceneDepth = builder.CreateTexture({
         .width = 64,
         .height = 64,
@@ -345,10 +315,6 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
                        [](duct::frame_graph::ExecuteContext&) { return duct::Result<void>::Ok(); })
             .IsOk());
     ASSERT_TRUE(builder
-                    .SetColorAttachment(sceneColor.Unwrap(), duct::rhi::LoadOp::Clear,
-                                        duct::rhi::StoreOp::Store)
-                    .IsOk());
-    ASSERT_TRUE(builder
                     .SetDepthAttachment(sceneDepth.Unwrap(), duct::rhi::LoadOp::Clear,
                                         duct::rhi::StoreOp::Store)
                     .IsOk());
@@ -369,7 +335,6 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
     duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestOverlayIdentity(),
-        .sceneColor = MakeSceneColorBinding(graph.GetBuilder(), sceneColor.Unwrap()),
         .sceneDepth = MakeSceneDepthBinding(graph.GetBuilder(), sceneDepth.Unwrap()),
         .displayColor = MakeDisplayColorBinding(graph.GetBuilder(), viewportColor.Unwrap()),
         .objectMask =
@@ -388,11 +353,7 @@ TEST(EditorSelectionOutline, CompositeConsumesTypedObjectMaskBindings) {
                     .SetColorAttachment(viewportColor.Unwrap(), duct::rhi::LoadOp::Clear,
                                         duct::rhi::StoreOp::Store)
                     .IsOk());
-    ASSERT_TRUE(
-        pass.Unwrap()->Build(context, duct::render::OverlayPhase::SceneColorBeforeTonemap).IsOk());
-    ASSERT_TRUE(pass.Unwrap()
-                    ->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap)
-                    .IsOk());
+    ASSERT_TRUE(pass.Unwrap()->Build(context).IsOk());
     EXPECT_TRUE(HasNamedPass(builder, "editor_selection_outline/editor.viewport"));
     EXPECT_FALSE(HasNamedPass(builder, "editor_selection_mask"));
     EXPECT_FALSE(HasNamedPass(builder, "indexed_object_mask"));
@@ -476,8 +437,7 @@ TEST(EditorSelectionOutline, WrongFrameSerialMaskBindingsFail) {
         .frameSlot = 0,
         .framesInFlight = 2,
     };
-    auto composite =
-        pass.Unwrap()->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap);
+    auto composite = pass.Unwrap()->Build(context);
     ASSERT_TRUE(composite.IsErr());
     EXPECT_NE(std::string(composite.GetError().Message()).find("frame serial"), std::string::npos);
     EXPECT_FALSE(HasNamedPass(builder, "editor_selection_outline/editor.viewport"));
@@ -526,8 +486,7 @@ TEST(EditorSelectionOutline, CompositeRejectsSceneLinearDisplayColor) {
         .frameSlot = 0,
         .framesInFlight = 2,
     };
-    auto composite =
-        pass.Unwrap()->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap);
+    auto composite = pass.Unwrap()->Build(context);
     ASSERT_TRUE(composite.IsErr());
     EXPECT_NE(std::string(composite.GetError().Message()).find("color domain"), std::string::npos);
     EXPECT_FALSE(HasNamedPass(builder, "editor_selection_outline/editor.viewport"));
@@ -570,8 +529,7 @@ TEST(EditorSelectionOutline, FrameGraphAccessFailureDoesNotPublishComposite) {
         .frameSlot = 0,
         .framesInFlight = 2,
     };
-    auto composite =
-        pass.Unwrap()->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap);
+    auto composite = pass.Unwrap()->Build(context);
     ASSERT_TRUE(composite.IsErr());
     EXPECT_FALSE(HasNamedPass(builder, "editor_selection_outline/editor.viewport"));
     EXPECT_FALSE(pass.Unwrap()->FrameDiagnostics().consumedObjectMask);
@@ -651,7 +609,7 @@ TEST(EditorSelectionOutline, SharedPipelineBindsEachViewMaskSeparatelyInOneGraph
                                                   .framesInFlight = 2,
                                                   .viewIndex = index,
                                                   .viewCount = 2};
-        auto built = pass->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap);
+        auto built = pass->Build(context);
         ASSERT_TRUE(built.IsOk()) << built.GetError().Message();
         ASSERT_TRUE(builder
                         .BeginPass("consume/" + id, duct::frame_graph::PassType::Graphics,

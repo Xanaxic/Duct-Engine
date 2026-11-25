@@ -163,12 +163,7 @@ void WorldLinePass::DestroyPipelines() noexcept {
     depthFormat_ = rhi::Format::Undefined;
 }
 
-auto WorldLinePass::Build(render::OverlayFrameContext& context, render::OverlayPhase phase)
-    -> Result<void> {
-    if (phase != render::OverlayPhase::ViewportColorAfterTonemap)
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "World lines require the post-tonemap phase",
-                                 ErrorSubsystem::Rendering);
+auto WorldLinePass::Build(render::OverlayFrameContext& context) -> Result<void> {
     const auto found = configs_.find(context.expectedIdentity.outputId.value);
     if (found == configs_.end() || (found->second.boxes.empty() && found->second.segments.empty()))
         return Result<void>::Ok();

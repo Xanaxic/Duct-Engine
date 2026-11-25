@@ -301,23 +301,14 @@ auto EditorSelectionOutlinePass::EnsureFrameBindGroups(std::uint32_t framesInFli
     return Result<void>::Ok();
 }
 
-auto EditorSelectionOutlinePass::Build(render::OverlayFrameContext& context,
-                                       render::OverlayPhase phase) -> Result<void> {
+auto EditorSelectionOutlinePass::Build(render::OverlayFrameContext& context) -> Result<void> {
     if (!device_) {
         return Result<void>::Err(ErrorCode::NotInitialized,
                                  "EditorSelectionOutlinePass is not initialized",
                                  duct::ErrorSubsystem::Rendering);
     }
     frameDiagnostics_ = {};
-    switch (phase) {
-    case render::OverlayPhase::SceneColorBeforeTonemap:
-        return Result<void>::Ok();
-    case render::OverlayPhase::ViewportColorAfterTonemap:
-        return BuildOutlineComposite(context);
-    }
-    return Result<void>::Err(ErrorCode::InvalidData,
-                             "EditorSelectionOutlinePass received an unsupported phase",
-                             duct::ErrorSubsystem::Rendering);
+    return BuildOutlineComposite(context);
 }
 
 #if defined(_MSC_VER)

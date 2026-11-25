@@ -174,13 +174,10 @@ before submitting a view request. A load failure makes that preview unavailable 
 its request to the shared frame; it must not downgrade the runtime's whole-frame failure policy.
 
 Overlay passes are configured through `OverlaySetDesc`, not an arbitrary callback list.
-Each `OverlayPassDesc` has a stable non-empty id, an explicit phase list, declared scene-depth /
-scene-color / viewport-color requirements, and a non-null `OverlayPass`. Forward supports
-`SceneColorBeforeTonemap` and `ViewportColorAfterTonemap`; one typed pass may participate in both
-phases when one effect needs geometry before tonemap and composition after tonemap. Runtime adapters
-can request overlays, but the selected pipeline validates phase support, duplicate phases and ids,
-null passes, resource declarations, and depth-preservation requirements before the pass is accepted
-into the frame graph. `ConfigureOverlayPasses()` replaces the full overlay set, and
+Each `OverlayPassDesc` carries a stable nonempty id, a scene-depth requirement and a non-null
+`OverlayPass`. Forward requires `ViewportTexture` output for a nonempty set and preserved
+SceneDepth for depth-reading passes. It records each pass once, in set order, onto the
+`DisplayAcesUnorm` viewport after Tonemap. `ConfigureOverlayPasses()` replaces the full overlay set, and
 `ClearOverlayPasses()` removes the set; callers do not mutate a live vector or keep implicit append
 state. Overlay configuration is a frame-boundary control, not an active-frame callback mutation
 path.
@@ -210,7 +207,7 @@ and declares the physicalized profile; a profile/compiled-graph mismatch fails b
 |---|---|
 | Runtime creates pipelines through provider registry | Product scene rendering now enters `FrameLifecycle` and `PipelineInstance` through an explicit registry/selection boundary instead of a hard-coded Forward concrete dependency. This keeps built-in Forward as current product choice without making it the runtime public contract. |
 | Keep shader/layout/fixed-vertex/residency details below the pipeline boundary | Concrete provider adapters and pipelines own shader/layout/backend/residency validation. Product code consumes `PipelineControls`; Forward typed controls stay in the Forward internal header and are adapted by the provider. |
-| Keep overlay ownership typed | Overlay installation is an explicit runtime control with stable ids, declared phase participation, declared resource requirements and whole-set replace/clear lifecycle. Overlay passes consume typed graph bindings and ObjectMask; they do not receive vertex/index buffer handles. |
+| Keep overlay ownership typed | Overlay installation is an explicit runtime control with stable ids, an explicit depth-read requirement and whole-set replace/clear lifecycle. Overlay passes consume typed graph bindings and ObjectMask; they do not receive vertex/index buffer handles. |
 | Keep application/editor adapters thin but explicit | They translate context/lifecycle and register/select the intended product provider. Rendering-domain failures propagate as `Result<T>` and are not hidden behind clear/sample fallbacks. |
 | Keep transient pool ownership out of render runtime public state | Runtime provides a neutral forwarding surface so product frame drivers can drive compile -> physicalize -> execute -> submit/abort without learning concrete pipeline types. The selected pipeline owns pool reuse, ledger binding and lifecycle subscription. |
 | Product runtime does not bootstrap sample scene by default | A missing real scene/camera/environment is a product content or policy error, not a reason to create preview mesh/light/camera behind the caller's back. |

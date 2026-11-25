@@ -1163,18 +1163,8 @@ void RunForwardDepthCapture(bool composition) {
                         ->SetConfig({.visibleColor = {1, 0, 0, 1}, .occludedColor = {0, 1, 0, 1}})
                         .IsOk());
         auto configured = testScene.runtime->ConfigureOverlayPasses(
-            {.passes = {{.id = "grid",
-                         .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap},
-                         .readsSceneDepth = true,
-                         .writesSceneColor = true,
-                         .pass = grid.Unwrap()},
-                        {.id = "outline",
-                         .phases = {duct::render::OverlayPhase::ViewportColorAfterTonemap},
-                         .readsSceneDepth = true,
-                         .writesSceneColor = false,
-                         .readsViewportColor = true,
-                         .writesViewportColor = true,
-                         .pass = outline.Unwrap()}}});
+            {.passes = {{.id = "grid", .readsSceneDepth = true, .pass = grid.Unwrap()},
+                        {.id = "outline", .readsSceneDepth = true, .pass = outline.Unwrap()}}});
         ASSERT_TRUE(configured.IsOk()) << configured.GetError().Message();
     }
     auto cameraView = MakeExternalCameraView();
@@ -5218,6 +5208,99 @@ TEST_F(ForwardTaa, ResolveSanitizesNonFiniteAndOverRangeHdrBeforeFeedback) {
     ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
 }
 
+TEST_F(ForwardTaa, DisplayGridKeepsItsColorAndNeverFeedsBloom) {
+    using namespace duct;
+    namespace fg = frame_graph;
+    ASSERT_TRUE(Prepare(255, false, {}, 0, true).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    HideSeedMesh();
+    constexpr render::Extent2D extent{129, 129};
+    const auto camera = Camera(false, extent);
+    auto view = LitView(camera, extent);
+    // Keep the HDR scene black so any neighboring glow can only come from the grid.
+    view.clearColor = {0, 0, 0, 1};
+    auto& env = Environment();
+    env.aoEnabled = false;
+    env.exposureMode = scene::ExposureMode::Manual;
+    env.manualEV = 4.F;
+    env.bloomEnabled = false;
+    auto grid = render_overlays::AnalyticGridPass::Create(
+        {.device = setup_->context.device.get(), .shaderLibrary = &*scene_->shaderLibrary});
+    ASSERT_TRUE(grid.IsOk()) << FormatError(grid.GetError());
+    constexpr render_overlays::AnalyticGridColor ink{51.F / 255.F, 179.F / 255.F, 102.F / 255.F,
+                                                     1.F};
+    std::array configs{
+        render_overlays::AnalyticGridViewConfig{view.outputId,
+                                                {.visible = false,
+                                                 .minorSpacing = .25F,
+                                                 .lineWidthPixels = 2.F,
+                                                 .plane = render_overlays::GridPlane::XY,
+                                                 .halfExtent = 7.F,
+                                                 .fadeStart = 5.F,
+                                                 .minorColor = ink,
+                                                 .majorColor = ink,
+                                                 .axisUColor = ink,
+                                                 .axisVColor = ink}}};
+    ASSERT_TRUE(grid.Unwrap()->SetConfigs(configs).IsOk());
+    ASSERT_TRUE(
+        scene_->runtime->ConfigureOverlayPasses({.passes = {{.id = "grid", .pass = grid.Unwrap()}}})
+            .IsOk());
+    const auto draw = [&](bool visible, bool bloom) {
+        configs.front().config.visible = visible;
+        EXPECT_TRUE(grid.Unwrap()->SetConfigs(configs).IsOk());
+        return Read({view}, false, {}, 0, 0, false, [&](const fg::Builder& builder) {
+            const auto& passes = builder.GetDeclarations();
+            const auto index = [&](std::string_view prefix) {
+                return std::ranges::find_if(
+                    passes, [&](const auto& pass) { return pass.name.starts_with(prefix); });
+            };
+            const auto tone = index("tonemap/");
+            const auto gridPass = index("analytic_grid_overlay/");
+            ASSERT_NE(tone, passes.end());
+            EXPECT_EQ(gridPass != passes.end(), visible);
+            if (visible)
+                EXPECT_LT(tone, gridPass);
+            const auto filter = index("bloom_prefilter/");
+            EXPECT_EQ(filter != passes.end(), bloom);
+            if (bloom)
+                EXPECT_LT(filter, tone);
+        });
+    };
+    const auto lowOff = draw(false, false);
+    const auto low = draw(true, false);
+    ASSERT_TRUE(lowOff.IsOk()) << FormatError(lowOff.GetError());
+    ASSERT_TRUE(low.IsOk()) << FormatError(low.GetError());
+
+    env.manualEV = -4.F;
+    env.bloomEnabled = true;
+    env.bloomThreshold = 0.F;
+    env.bloomIntensity = 2.F;
+    const auto highOff = draw(false, true);
+    const auto high = draw(true, true);
+    ASSERT_TRUE(highOff.IsOk()) << FormatError(highOff.GetError());
+    ASSERT_TRUE(high.IsOk()) << FormatError(high.GetError());
+    EXPECT_EQ(lowOff.Unwrap().viewport.pixels, highOff.Unwrap().viewport.pixels);
+    EXPECT_EQ(low.Unwrap().viewport.pixels, high.Unwrap().viewport.pixels);
+
+    std::size_t gridPixels = 0, darkNeighbors = 0;
+    for (std::uint32_t y = 1; y + 2 < extent.height; ++y) {
+        for (std::uint32_t x = 1; x + 2 < extent.width; ++x) {
+            const auto pixel = ReadPixel(high.Unwrap().viewport, x, y);
+            if (pixel.g != 179 || pixel.r != 51 || pixel.b != 102)
+                continue;
+            ++gridPixels;
+            const auto neighbor = ReadPixel(low.Unwrap().viewport, x + 2, y + 2);
+            if (neighbor.r != 0 || neighbor.g != 0 || neighbor.b != 0)
+                continue;
+            ++darkNeighbors;
+            const auto bright = ReadPixel(high.Unwrap().viewport, x + 2, y + 2);
+            EXPECT_EQ(bright.r | bright.g | bright.b, 0);
+        }
+    }
+    EXPECT_GT(gridPixels, 100U);
+    EXPECT_GT(darkNeighbors, 100U);
+}
+
 TEST_F(ForwardTaa, EditorOverlaysAndProbeViewsStayOnTheUnjitteredGrid) {
     using namespace duct;
     ASSERT_TRUE(Prepare(255, false, {.1F, .1F, .1F}, 0, true).IsOk());
@@ -5265,21 +5348,9 @@ TEST_F(ForwardTaa, EditorOverlaysAndProbeViewsStayOnTheUnjitteredGrid) {
         .segments = {{{0, 0, 1, 1}, {0, 0, 1, 1}, {.34F, -.19F, .38F}, {.64F, .16F, .40F}, 2.F}}}};
     ASSERT_TRUE(lines.Unwrap()->SetConfigs(lineConfigs).IsOk());
     const auto configured = scene_->runtime->ConfigureOverlayPasses(
-        {.passes = {{.id = "grid",
-                     .phases = {render::OverlayPhase::SceneColorBeforeTonemap},
-                     .pass = grid.Unwrap()},
-                    {.id = "outline",
-                     .phases = {render::OverlayPhase::ViewportColorAfterTonemap},
-                     .writesSceneColor = false,
-                     .readsViewportColor = true,
-                     .writesViewportColor = true,
-                     .pass = outline.Unwrap()},
-                    {.id = "lines",
-                     .phases = {render::OverlayPhase::ViewportColorAfterTonemap},
-                     .writesSceneColor = false,
-                     .readsViewportColor = true,
-                     .writesViewportColor = true,
-                     .pass = lines.Unwrap()}}});
+        {.passes = {{.id = "grid", .pass = grid.Unwrap()},
+                    {.id = "outline", .pass = outline.Unwrap()},
+                    {.id = "lines", .pass = lines.Unwrap()}}});
     ASSERT_TRUE(configured.IsOk()) << FormatError(configured.GetError());
     const auto marks = [](const ViewportReadback& image) {
         std::array<std::vector<std::size_t>, 4> result;
@@ -5300,7 +5371,23 @@ TEST_F(ForwardTaa, EditorOverlaysAndProbeViewsStayOnTheUnjitteredGrid) {
         }
         return result;
     };
-    const auto baseline = Read({view}, false, "IndexedObjectMaskClass");
+    const auto baseline = Read({view}, false, "IndexedObjectMaskClass", 0, {}, {},
+                               [&](const frame_graph::Builder& builder) {
+                                   const auto& passes = builder.GetDeclarations();
+                                   const auto find = [&](std::string_view prefix) {
+                                       return std::ranges::find_if(passes, [&](const auto& pass) {
+                                           return pass.name.starts_with(prefix);
+                                       });
+                                   };
+                                   const auto tone = find("tonemap/");
+                                   const auto gridPass = find("analytic_grid_overlay/");
+                                   const auto outlinePass = find("editor_selection_outline/");
+                                   const auto worldLines = find("world_line/");
+                                   ASSERT_NE(worldLines, passes.end());
+                                   EXPECT_LT(tone, gridPass);
+                                   EXPECT_LT(gridPass, outlinePass);
+                                   EXPECT_LT(outlinePass, worldLines);
+                               });
     ASSERT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
     ASSERT_TRUE(outline.Unwrap()->FrameDiagnostics().consumedObjectMask);
     const auto expectedMarks = marks(baseline.Unwrap().viewport);
@@ -6186,137 +6273,47 @@ class ForwardBloom : public ForwardAutoExposure {
         exposure_->aoEnabled = false;
     }
 
-    // Write a known HDR pattern after metering, through the same overlay phase as the editor.
-    class Pattern final : public duct::render::OverlayPass {
-      public:
-        duct::postprocess::TonemapPassResources program;
-        duct::postprocess::TonemapInputBinding binding;
-        duct::rhi::TextureHandle source;
-        duct::render::Extent2D extent;
-
-        auto Build(duct::render::OverlayFrameContext& overlay, duct::render::OverlayPhase)
-            -> duct::Result<void> override {
-            using namespace duct;
-            auto& graph = overlay.frameGraph.GetBuilder();
-            const auto input = graph.ImportTexture(
-                "bloom test pattern", source,
-                {.width = extent.width,
-                 .height = extent.height,
-                 .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst,
-                 .format = rhi::Format::R16G16B16A16_SFloat,
-                 .initialState = rhi::ResourceState::ShaderRead,
-                 .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
-                 .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
-                 .outputKind = frame_graph::FrameOutputKind::Offscreen,
-                 .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame});
-            const auto output = overlay.sceneColor->texture.resource;
-            DUCT_TRY(graph.BeginPass(
-                "bloom test HDR pattern", frame_graph::PassType::Graphics,
-                [this, output](frame_graph::ExecuteContext& ctx) -> Result<void> {
-                    DUCT_TRY_ASSIGN(
-                        auto texture,
-                        ctx.ResolveTexture(output, frame_graph::FrameAccessIntent::Write));
-                    DUCT_TRY_ASSIGN(auto finalState, ctx.ResolveAttachmentFinalState(output));
-                    rhi::RenderingInfo rendering;
-                    rendering.colorAttachment = {
-                        .target = {.kind = rhi::RenderingAttachmentTargetKind::Texture,
-                                   .texture = texture},
-                        .format = rhi::Format::R16G16B16A16_SFloat,
-                        .loadOp = rhi::LoadOp::DontCare,
-                        .storeOp = rhi::StoreOp::Store,
-                        .finalState = finalState};
-                    rendering.renderWidth = extent.width;
-                    rendering.renderHeight = extent.height;
-                    rendering.transitionPolicy = rhi::RenderingTransitionPolicy::External;
-                    auto& cmd = ctx.commandList;
-                    DUCT_TRY(cmd.BeginRendering(rendering));
-                    auto draw = [&]() -> Result<void> {
-                        const auto layout = program.pipelineLayout;
-                        DUCT_TRY(cmd.SetPipeline(program.pipeline));
-                        DUCT_TRY(cmd.SetViewport(
-                            {0, 0, float(extent.width), float(extent.height), 0, 1}));
-                        DUCT_TRY(cmd.SetScissor({0, 0, extent.width, extent.height}));
-                        const std::array params{std::bit_cast<std::uint32_t>(1.0F), 0U};
-                        DUCT_TRY(cmd.PushConstants(layout, rhi::ShaderStageMask::Fragment, 0,
-                                                   std::as_bytes(std::span{params})));
-                        DUCT_TRY(cmd.SetBindGroup(0, layout, binding.bindGroup));
-                        return cmd.Draw(3);
-                    }();
-                    auto ended = cmd.EndRendering();
-                    return draw.IsErr() ? std::move(draw) : std::move(ended);
-                }));
-            DUCT_TRY(graph.Read(input, rhi::ResourceState::ShaderRead,
-                                frame_graph::FrameAccessStage::FragmentShader,
-                                frame_graph::FrameQueueIntent::Graphics));
-            return graph.SetColorAttachment(output, rhi::LoadOp::DontCare, rhi::StoreOp::Store);
-        }
-    };
-
+    // Place texel centers at pixel centers through the fixture's [-1, 1] orthographic view.
+    // Nearest filtering keeps a pulse or a non-finite texel local until Bloom consumes SceneColor.
     auto SetPattern(duct::render::Extent2D extent, std::span<const std::uint16_t> pixels)
         -> duct::Result<void> {
         using namespace duct;
-        auto& gpu = *setup_->context.gpuRuntime;
-        if (!pattern_) {
-            pattern_ = std::make_shared<Pattern>();
-            auto& shaders = *scene_->shaderLibrary;
-            const shader::VariantKey key{
-                .shader = {"postprocess.tonemap"}, .variant = "default", .entryPoint = {"main"}};
-            DUCT_TRY_ASSIGN(auto vs,
-                            shaders.FindVariantStage(key, shader::Stage::Vertex, kBackend));
-            DUCT_TRY_ASSIGN(auto ps,
-                            shaders.FindVariantStage(key, shader::Stage::Fragment, kBackend));
-            DUCT_TRY_ASSIGN(pattern_->program,
-                            postprocess::CreateTonemapProgram(
-                                gpu, {.vertexShader = {.format = vs.bytecode.format,
-                                                       .bytecode = vs.bytecode.bytes},
-                                      .fragmentShader = {.format = ps.bytecode.format,
-                                                         .bytecode = ps.bytecode.bytes},
-                                      .outputFormat = rhi::Format::R16G16B16A16_SFloat}));
-            DUCT_TRY_ASSIGN(pattern_->binding, postprocess::CreateTonemapInputBinding(
-                                                   gpu, pattern_->program, "bloom_test_input"));
-            DUCT_TRY(scene_->runtime->ConfigureOverlayPasses(
-                {.passes = {{.id = "bloom-pattern", .readsSceneDepth = false, .pass = pattern_}}}));
+        constexpr AssetId meshId{0xb100, 1};
+        if (pattern_.IsNull()) {
+            RegisterMesh(scene_->resources, scene_->assets, meshId, "/bloom/pattern.mesh",
+                         MakeQuadMesh(-1, 1, -1, 1));
+            DUCT_TRY_ASSIGN(pattern_, scene_->scene.CreateEntity());
+            DUCT_TRY_ASSIGN(auto renderer,
+                            scene_->world.AddComponent<scene::MeshRenderer>(pattern_));
+            renderer.get().meshRef.assetId = meshId;
+            renderer.get().materials.resize(1);
         }
-        if (pattern_->source.IsValid()) {
-            DUCT_TRY_ASSIGN(auto token, gpu.GetDevice().IssueCompletedRetirementToken(
-                                            rhi::GpuQueueClass::Graphics, "bloom test pattern"));
-            DUCT_TRY(gpu.RetireTexture(pattern_->source, token));
-            pattern_->source.Reset();
-        }
-        pattern_->extent = extent;
-        constexpr auto format = rhi::Format::R16G16B16A16_SFloat;
-        DUCT_TRY_ASSIGN(pattern_->source,
-                        gpu.CreateTexture({.width = extent.width,
-                                           .height = extent.height,
-                                           .format = format,
-                                           .usage = rhi::TextureUsage::Sampled |
-                                                    rhi::TextureUsage::TransferDst}));
-        DUCT_TRY_ASSIGN(auto upload, gpu.UploadTexture2D({.dst = pattern_->source,
-                                                          .width = extent.width,
-                                                          .height = extent.height,
-                                                          .format = format,
-                                                          .data = std::as_bytes(pixels)}));
-        DUCT_TRY(gpu.ConsumeUpload(upload));
-        return postprocess::BindTonemapPassInput(gpu, pattern_->program, pattern_->binding,
-                                                 pattern_->source);
-    }
-
-    void TearDown() override {
-        ForwardAutoExposure::TearDown();
-        if (!pattern_)
-            return;
-        auto& gpu = *setup_->context.gpuRuntime;
-        auto token = gpu.GetDevice().IssueCompletedRetirementToken(
-            duct::rhi::GpuQueueClass::Graphics, "bloom test pattern");
-        ASSERT_TRUE(token.IsOk()) << FormatError(token.GetError());
-        if (pattern_->binding.bindGroup.IsValid())
-            EXPECT_TRUE(gpu.RetireBindGroup(pattern_->binding.bindGroup, token.Unwrap()).IsOk());
-        const auto released =
-            duct::postprocess::DestroyTonemapPassResources(gpu, pattern_->program, token.Unwrap());
-        EXPECT_TRUE(released.IsOk()) << FormatError(released.GetError());
-        if (pattern_->source.IsValid())
-            EXPECT_TRUE(gpu.RetireTexture(pattern_->source, token.Unwrap()).IsOk());
-        gpu.CollectRetired();
+        const auto generation = ++patternGeneration_;
+        const auto name = "/bloom/pattern" + std::to_string(generation);
+        const AssetId textureId{0xb101, generation}, materialId{0xb102, generation};
+        const auto bytes = std::as_bytes(pixels);
+        DUCT_TRY_ASSIGN([[maybe_unused]] auto texture,
+                        scene_->resources.RegisterLoaded(
+                            name + ".texture",
+                            resource::TextureResource(extent.width, extent.height,
+                                                      resource::TextureFormat::R16G16B16A16_SFloat,
+                                                      {bytes.begin(), bytes.end()}, 1)));
+        DUCT_TRY(scene_->assets.RegisterAsset(
+            textureId, name + ".texture",
+            resource::Traits<resource::TextureResource>::GetTypeHash()));
+        resource::MaterialTextureSlots slots;
+        slots.emissiveMap.texture.assetId = textureId;
+        slots.emissiveMap.sampling.sampler.magFilter = resource::TextureFilter::Nearest;
+        slots.emissiveMap.sampling.sampler.minFilter = resource::TextureMinFilter::Nearest;
+        DUCT_TRY_ASSIGN(
+            [[maybe_unused]] auto material,
+            scene_->resources.RegisterLoaded(
+                name + ".material", MaterialResource({0, 0, 0, 1}, 0, 1, 0, {1, 1, 1}, slots)));
+        DUCT_TRY(scene_->assets.RegisterAsset(materialId, name + ".material",
+                                              resource::Traits<MaterialResource>::GetTypeHash()));
+        scene_->world.TryGetComponent<scene::MeshRenderer>(pattern_)->materials.front().assetId =
+            materialId;
+        return Result<void>::Ok();
     }
 
     using PyramidHandles = std::vector<duct::rhi::TextureHandle>;
@@ -6374,7 +6371,8 @@ class ForwardBloom : public ForwardAutoExposure {
         return pixels;
     }
 
-    std::shared_ptr<Pattern> pattern_;
+    duct::ecs::EntityHandle pattern_{};
+    std::uint64_t patternGeneration_ = 0;
 };
 
 TEST_F(ForwardBloom, DisabledAndDebugOrCaptureViewsDeclareNoBloomResources) {
@@ -15813,16 +15811,11 @@ TEST_F(ForwardLocalReflections, BoxOutlinesDistinguishVisibleAndOccludedEdgesWit
     auto& device = *setup_->context.device;
     auto pass = duct::render_overlays::WorldLinePass::Create(device, *scene_->shaderLibrary);
     ASSERT_TRUE(pass.IsOk()) << pass.GetError().Message();
-    ASSERT_TRUE(
-        scene_->runtime
-            ->ConfigureOverlayPasses(
-                {.passes = {{.id = "volume_bounds",
-                             .phases = {duct::render::OverlayPhase::ViewportColorAfterTonemap},
-                             .readsSceneDepth = true,
-                             .writesSceneColor = false,
-                             .writesViewportColor = true,
-                             .pass = pass.Unwrap()}}})
-            .IsOk());
+    ASSERT_TRUE(scene_->runtime
+                    ->ConfigureOverlayPasses({.passes = {{.id = "volume_bounds",
+                                                          .readsSceneDepth = true,
+                                                          .pass = pass.Unwrap()}}})
+                    .IsOk());
     auto evidence = duct::tests::rendering::GpuFailureEvidence::Create("volume-box");
     ASSERT_TRUE(evidence.IsOk());
     ASSERT_TRUE(evidence.Unwrap().MarkCaptureStarted().IsOk());
@@ -15974,11 +15967,7 @@ TEST_F(ForwardLocalReflections, PreviewSphereSamplesItsOwnCubeAndNeverEntersRefl
     ASSERT_TRUE(
         scene_->runtime
             ->ConfigureOverlayPasses(
-                {.passes = {{.id = "grid",
-                             .phases = {duct::render::OverlayPhase::SceneColorBeforeTonemap},
-                             .readsSceneDepth = true,
-                             .writesSceneColor = true,
-                             .pass = grid.Unwrap()}}})
+                {.passes = {{.id = "grid", .readsSceneDepth = true, .pass = grid.Unwrap()}}})
             .IsOk());
     scene_->world.ForEachEntityWith<duct::scene::EnvironmentComponent>(
         [](auto, auto& environment) { environment.isActive = false; });

@@ -58,23 +58,6 @@ namespace {
     return false;
 }
 
-[[nodiscard]] auto MakeSceneColorBinding(const duct::frame_graph::Builder& builder,
-                                         duct::frame_graph::ResourceHandle resource)
-    -> duct::render::ColorGraphBinding {
-    return duct::render::ColorGraphBinding{
-        .texture =
-            {
-                .identity = TestMaskIdentity(),
-                .scope = builder.GetScope(),
-                .resource = resource,
-                .extent = {.width = 64, .height = 64},
-                .format = duct::rhi::Format::R16G16B16A16_SFloat,
-                .sampleCount = 1,
-            },
-        .colorDomain = duct::render::ColorDomain::SceneLinearHdr,
-    };
-}
-
 [[nodiscard]] auto MakeSceneDepthBinding(const duct::frame_graph::Builder& builder,
                                          duct::frame_graph::ResourceHandle resource)
     -> duct::render::DepthGraphBinding {
@@ -403,7 +386,6 @@ TEST(IndexedObjectMaskPass, OutlineCompositeConsumesProducedBindings) {
     duct::render::OverlayFrameContext context{
         .frameGraph = graph,
         .expectedIdentity = TestMaskIdentity(),
-        .sceneColor = MakeSceneColorBinding(builder, sceneColor.Unwrap()),
         .sceneDepth = MakeSceneDepthBinding(builder, sceneDepth.Unwrap()),
         .displayColor = MakeDisplayColorBinding(builder, viewportColor.Unwrap()),
         .objectMask = mask.Unwrap(),
@@ -419,9 +401,7 @@ TEST(IndexedObjectMaskPass, OutlineCompositeConsumesProducedBindings) {
                     .SetColorAttachment(viewportColor.Unwrap(), duct::rhi::LoadOp::Clear,
                                         duct::rhi::StoreOp::Store)
                     .IsOk());
-    ASSERT_TRUE(outline.Unwrap()
-                    ->Build(context, duct::render::OverlayPhase::ViewportColorAfterTonemap)
-                    .IsOk());
+    ASSERT_TRUE(outline.Unwrap()->Build(context).IsOk());
     EXPECT_TRUE(HasNamedPass(builder, "editor_selection_outline/editor.viewport"));
     EXPECT_TRUE(outline.Unwrap()->FrameDiagnostics().consumedObjectMask);
     maskPass.Unwrap()->Shutdown();

@@ -183,9 +183,10 @@ adapter remains the only D3D12 Y flip.
 PostChain resolves the fully drawn HDR scene after transparency. A positive `taa_sharpness` adds
 a five-tap [contrast-adaptive pass](https://gpuopen.com/fidelityfx-cas/) in Karis-compressed HDR
 with neighborhood clipping. CAS writes
-only the transient `SharpenedSceneColor`; it never feeds `TaaHistory`. Exposure, analytic grid,
-Bloom and tonemap consume that sharpened result, the unsharpened resolve at sharpness 0, or raw
-`SceneColor` when TAA is off. The resolve dilates motion from the closest depth, samples history
+only the transient `SharpenedSceneColor`; it never feeds `TaaHistory`. Exposure, Bloom and tonemap
+consume that sharpened result, the unsharpened resolve at sharpness 0, or raw `SceneColor` when TAA
+is off. Grid, selection outline and world lines then composite in that order onto
+`DisplayAcesUnorm` `ViewportColor`; none contributes to exposure or Bloom. The resolve dilates motion from the closest depth, samples history
 with five Catmull–Rom taps, and clips it against the current 3×3 color variance in
 luminance-compressed YCoCg.
 Non-finite HDR components are cleared and the range is bounded for FP16. Each view advances its
@@ -277,9 +278,9 @@ IndirectOff and IndirectOnly retain the normal display transform. Tonemap parame
 float exposure and uint applyDisplayTransform (8 bytes) for Manual. The active scene Environment
 supplies exp2(Compensation EV − Manual EV); without an active Environment the multiplier is 1.
 
-Auto meters the linear HDR scene after transparent draws and before any scene-color editor
-overlay. Clear, Histogram, and Reduce run on the graphics queue; Auto Tonemap reads the same-frame
-result after the overlay using a fragment read-only structured buffer. Its 4-byte push constant
+Auto meters the linear HDR scene after transparent draws and any TAA/CAS.
+Clear, Histogram, and Reduce run on the graphics queue; Bloom and Auto Tonemap consume the
+same-frame result. Tonemap reads it from a fragment read-only structured buffer. Its 4-byte push constant
 only selects the display transform. The 256 weighted log-luminance buckets use fractional
 percentile boundaries and preserve actual min/max luminance in each bucket. Reduce adapts base EV
 using raw wall-clock frame delta (clamped to 0.1 s); compensation is applied after adaptation.
@@ -537,8 +538,8 @@ Instance
        -> geometry draw conversion
   -> render_pipeline_forward::PipelineInstance::BuildGraph()
        -> scene opaque+alpha-test / optional scene_transparent / indexed object mask when the
-          request is non-empty and supported objects exist / overlay SceneColor / PostChain Tonemap /
-          overlay ViewportColor / final output slots
+          request is non-empty and supported objects exist / PostChain TAA → CAS → Exposure →
+          Bloom → Tonemap (when enabled) / overlay ViewportColor / final output slots
   -> render_pipeline_forward::PipelineInstance::PhysicalizeFrameGraph()
        -> BuildPhysicalizationPlan / TransientResourcePool / gpu_runtime::Runtime ledger sink
        -> resolve physical SceneColor / PostChain binds physical SceneColor
@@ -586,7 +587,7 @@ StaticPBR 顶点读取 UV0/UV1 和线性 COLOR_0；五个材质槽分别选择 U
 | Gate product draw backends explicitly | Forward supports the Vulkan and D3D12 product paths only when the RHI feature profile supplies the required push constants, bind-group slots, and combined-image-sampler contract. Unsupported backends or missing capabilities return visible errors; no Vulkan fallback, clear-only path, or helper-only D3D12 gate is allowed. |
 | Declare material model support explicitly | RF-06 prevents shader path strings or GPU cache defaults from becoming the material model support contract; the pipeline supports current StandardPBR only until later RF batches add more models. |
 | Keep Forward transparency as an explicit pass | Alpha-mask draws share the depth-writing scene pass; alpha-blend draws are sorted far-to-near and executed in a separate color-load pass with read-only depth. Depth read/write state is declared in frame graph rather than hidden in backend fallback behavior. |
-| Keep overlay phase explicit | Forward accepts overlays only through `OverlaySetDesc` entries whose id, phase, depth-read and color-write requirements validate against the current backend contract. E8 analytic grid runs in `SceneColorBeforeTonemap`. Editor selection outline composites in `ViewportColorAfterTonemap` from geometry-owned ObjectMask bindings. Whole-set replace/clear is allowed at frame boundaries; active-frame reconfiguration remains rejected by the pipeline instance. |
+| Keep editor overlays display-referred | Forward accepts a nonempty `OverlaySetDesc` only for `ViewportTexture` output, validates stable ids and depth preservation, then records each pass once in registration order after Tonemap. Grid and world lines use read-only SceneDepth; the outline samples SceneDepth and the geometry-owned ObjectMask. Whole-set replace/clear is allowed only at frame boundaries. |
 | Keep only cross-frame output state at the Forward owner | SceneColor and SceneDepth are per-frame transients, so FrameGraph is their only lifetime/state owner. ViewportColor crosses render/UI frames and remains imported persistent; the Forward owner records and commits only its submitted state. |
 | Own transient physicalization below the pipeline boundary | FrameGraph owns the virtual plan and RHI owns native allocation, but pool reuse and GPU Runtime ledger binding must live with the concrete pipeline lifecycle. This keeps application adapters thin and prevents a product frame driver from becoming a renderer memory owner. |
 | Replace changed transient signatures at the Forward owner | A dynamic viewport or presentation topology can change SceneColor/SceneDepth signatures between uses of one frame slot. Forward replaces only a retired/reacquired slot, transfers its old RHI ownership into the transient pool's queued-release list during physicalization, and flushes that list from `EndFrame()` after the presentation batch closes. Active/submitted slots still fail closed, and application/editor code never mutates the pool. |
@@ -605,8 +606,8 @@ Forward 的可写 uniform/descriptor 由同一实例复用。绑定生命周期�
 Each view selects `ViewShading`, a Lit/Wireframe variant with Lit as the default. Lit retains sky,
 opaque/alpha-test and sorted transparency. Wireframe records every opaque, alpha-test and transparent
 draw as lines in the scene pass, skips sky and Lit geometry, and creates no transparent pass. Its
-requested RGBA is linear, scene-referred color written to SceneColor before tonemap, alongside grid.
-Object-mask, depth storage and grid/selection overlay wiring are preserved.
+requested RGBA is linear, scene-referred color written to SceneColor before tonemap.
+Object-mask and depth storage are unchanged; grid and selection composite onto the viewport display afterward.
 
 GeometryPass creates shared Wireframe shader/PSO/layout resources only when the device enables
 wireframe fill. The layout uses only the frame set and the complete 80-byte WireframePushConstants

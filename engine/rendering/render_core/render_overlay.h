@@ -28,7 +28,6 @@ namespace duct::render {
 struct OverlayFrameContext {
     frame_graph::Graph& frameGraph;
     GraphBindingIdentity expectedIdentity{};
-    std::optional<ColorGraphBinding> sceneColor{};
     std::optional<DepthGraphBinding> sceneDepth{};
     std::optional<ColorGraphBinding> displayColor{};
     std::optional<ObjectMaskBindings> objectMask{};
@@ -48,26 +47,17 @@ struct OverlayFrameContext {
 #pragma warning(pop)
 #endif
 
-enum class OverlayPhase : std::uint8_t {
-    SceneColorBeforeTonemap,
-    ViewportColorAfterTonemap,
-};
-
 class OverlayPass {
   public:
     virtual ~OverlayPass() = default;
 
-    [[nodiscard]] virtual auto Build(OverlayFrameContext& context, OverlayPhase phase)
-        -> Result<void> = 0;
+    // Composites onto the viewport display texture after tonemap.
+    [[nodiscard]] virtual auto Build(OverlayFrameContext& context) -> Result<void> = 0;
 };
 
 struct OverlayPassDesc {
     std::string id;
-    std::vector<OverlayPhase> phases{OverlayPhase::SceneColorBeforeTonemap};
     bool readsSceneDepth = true;
-    bool writesSceneColor = true;
-    bool readsViewportColor = false;
-    bool writesViewportColor = false;
     std::shared_ptr<OverlayPass> pass{};
 };
 

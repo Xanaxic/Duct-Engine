@@ -60,8 +60,7 @@ class EditorSelectionOutlinePass final : public render::OverlayPass {
 
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto Build(render::OverlayFrameContext& context, render::OverlayPhase phase)
-        -> Result<void> override;
+    [[nodiscard]] auto Build(render::OverlayFrameContext& context) -> Result<void> override;
 
   private:
     EditorSelectionOutlinePass() = default;

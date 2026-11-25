@@ -81,14 +81,13 @@ class AnalyticGridPass final : public render::OverlayPass {
 
     void Shutdown() noexcept;
 
-    [[nodiscard]] auto Build(render::OverlayFrameContext& context, render::OverlayPhase phase)
-        -> Result<void> override;
+    [[nodiscard]] auto Build(render::OverlayFrameContext& context) -> Result<void> override;
 
   private:
     AnalyticGridPass() = default;
 
     [[nodiscard]] auto Initialize(const AnalyticGridPassCreateDesc& desc) -> Result<void>;
-    [[nodiscard]] auto EnsurePipeline(rhi::Format sceneColorFormat, rhi::Format sceneDepthFormat)
+    [[nodiscard]] auto EnsurePipeline(rhi::Format displayColorFormat, rhi::Format sceneDepthFormat)
         -> Result<void>;
     void DestroyPipeline() noexcept;
     void DestroyResources() noexcept;
@@ -98,7 +97,7 @@ class AnalyticGridPass final : public render::OverlayPass {
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};
     rhi::PipelineHandle pipeline_{};
-    rhi::Format pipelineSceneColorFormat_ = rhi::Format::Undefined;
+    rhi::Format pipelineDisplayColorFormat_ = rhi::Format::Undefined;
     rhi::Format pipelineSceneDepthFormat_ = rhi::Format::Undefined;
     std::unordered_map<std::string, AnalyticGridConfig> configs_;
 };
