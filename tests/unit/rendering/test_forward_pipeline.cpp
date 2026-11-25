@@ -2446,22 +2446,62 @@ TEST(ForwardFroxel, GridIsBoundedAndRadialMapRoundTripsAtEveryBoundary) {
         render::Extent2D extent;
         unsigned width, height;
     };
-    const std::array examples{Example{{1280, 720}, 107, 60}, Example{{1920, 1080}, 160, 90},
-                              Example{{3840, 2160}, 160, 90}, Example{{1080, 1920}, 90, 160}};
+    const std::array examples{Example{{1280, 720}, 160, 90}, Example{{1416, 782}, 177, 98},
+                              Example{{1920, 1080}, 240, 135}, Example{{3840, 2160}, 240, 135},
+                              Example{{1080, 1920}, 135, 240}};
+    EXPECT_EQ(kFroxelDepth, 128U);
     for (const auto& example : examples) {
         const auto grid = BuildFroxelGrid(example.extent, projection, 64.F);
         ASSERT_TRUE(grid.has_value());
         EXPECT_EQ(grid->width, example.width);
         EXPECT_EQ(grid->height, example.height);
-        EXPECT_NEAR(grid->nearDistance, .1F, 1e-6F);
+        EXPECT_FLOAT_EQ(grid->depthScale, 4.F);
         EXPECT_FLOAT_EQ(FroxelBoundary(0, *grid), 0.F);
-        EXPECT_FLOAT_EQ(FroxelBoundary(64, *grid), 64.F);
-        for (unsigned i = 0; i <= kFroxelDepth; ++i)
-            EXPECT_NEAR(FroxelCoordinate(FroxelBoundary(i, *grid), *grid), float(i), 1e-4F);
+        EXPECT_FLOAT_EQ(FroxelBoundary(kFroxelDepth, *grid), 64.F);
+        EXPECT_FLOAT_EQ(FroxelCoordinate(-1.F, *grid), 0.F);
+        for (unsigned i = 1; i <= kFroxelDepth; ++i) {
+            const float b = FroxelBoundary(i, *grid);
+            EXPECT_GT(b, FroxelBoundary(i - 1, *grid));
+            EXPECT_NEAR(FroxelCoordinate(b, *grid), float(i), 1e-4F);
+        }
+        const auto at10m = static_cast<unsigned>(FroxelCoordinate(10.F, *grid));
+        EXPECT_LT(FroxelBoundary(at10m + 1, *grid) - FroxelBoundary(at10m, *grid), .35F);
     }
     EXPECT_FALSE(BuildFroxelGrid({0, 720}, projection, 64.F));
     EXPECT_FALSE(BuildFroxelGrid({1280, 720}, projection, .05F));
     EXPECT_FALSE(BuildFroxelGrid({1280, 720}, math::float4x4::Identity(), 64.F));
+}
+
+namespace {
+#define FOG_MAX std::max
+#define FOG_CLAMP std::clamp
+#define FOG_SQRT std::sqrt
+#include "../../../shaders/scene_renderer/volumetric_phase.inc"
+#undef FOG_SQRT
+#undef FOG_CLAMP
+#undef FOG_MAX
+} // namespace
+
+TEST(ForwardFroxel, TwoLobePhaseConservesEnergyAndBrightensSideScatter) {
+    constexpr auto inverseFourPi = 1.F / (4.F * duct::math::kPi);
+    EXPECT_FLOAT_EQ(VolumetricPhase(0.F, -1.F), inverseFourPi);
+    EXPECT_FLOAT_EQ(VolumetricPhase(0.F, 1.F), inverseFourPi);
+    EXPECT_NEAR(VolumetricPhase(.8F, 0.F) / HenyeyGreenstein(.8F, 0.F), 2.28F, .015F);
+    EXPECT_GT(VolumetricPhase(.8F, 1.F), 0.7F * HenyeyGreenstein(.8F, 1.F));
+    constexpr unsigned steps = 32768;
+    for (float g : {-0.9F, 0.0F, 0.9F}) {
+        double integral = 0.0;
+        float previous = VolumetricPhase(g, -1.F);
+        for (unsigned i = 0; i < steps; ++i) {
+            const float c = (2.F * i + 1.F) / steps - 1.F;
+            const float phase = VolumetricPhase(g, c);
+            if (!(phase > 0.F) || (g < 0.F ? phase > previous : phase < previous))
+                FAIL() << "g=" << g << " cosine=" << c << " phase=" << phase;
+            integral += phase;
+            previous = phase;
+        }
+        EXPECT_NEAR(integral * (4.0 * duct::math::kPi / steps), 1.0, 0.0001);
+    }
 }
 
 TEST(ForwardFroxel, AbortedOrInactiveFramesDoNotPublishOrAdvanceHistory) {

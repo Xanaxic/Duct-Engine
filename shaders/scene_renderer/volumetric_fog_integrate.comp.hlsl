@@ -19,9 +19,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     float3 radiance = 0.0;
     float transmittance = 1.0;
     float end = 0.0;
-    for (uint layer = 0; layer != 64; ++layer) {
+    for (uint layer = 0; layer != gridHistory.z; ++layer) {
         float begin = end;
-        end = FroxelBoundary(layer + 1u, currentEyeNear.w, distanceAnisotropyExtinction.x);
+        end = FroxelBoundary(layer + 1u, currentEyeNear.w, distanceAnisotropyExtinction.x,
+                             ambientScale.z);
         float distance = max(0.0, end - max(begin, ambientScale.y));
         float4 source = temporalSource.Load(int4(id.xy, layer, 0));
         float x = source.a * distance;

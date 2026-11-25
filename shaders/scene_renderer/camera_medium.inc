@@ -58,11 +58,18 @@ MEDIUM_F3 ApplyCameraMedium(MEDIUM_F3 color, MEDIUM_F2 pixel, MediumRay ray, flo
         const MEDIUM_F4 tint = MEDIUM_FIELD(fogColorMaxOpacity);
 #ifdef DUCT_FROXEL_MEDIUM
         const MEDIUM_F4 mapping = MEDIUM_FIELD(jitterUvAndProjection);
-        const float k = clamp(FroxelCoordinate(min(distance, mapping.w), mapping.z, mapping.w),
-                              0.0, 64.0);
+        const float k = distance >= mapping.w ? DUCT_FROXEL_DEPTH :
+            FroxelCoordinate(distance, mapping.z, FroxelDepthLog(mapping.z, mapping.w));
+        const MEDIUM_F2 texel = floor(pixel / MEDIUM_FIELD(viewportOriginInvExtent).zw);
+        const float gradient = dot(texel, MEDIUM_F2(0.06711056, 0.00583715));
+        const float noise = 52.9829189 * (gradient - floor(gradient));
+        // Only sample toward the eye. Pin both endpoints to the eye and analytic far fog.
+        const float sampleK = k - 0.5 * (noise - floor(noise)) *
+            clamp(k, 0.0, 1.0) * clamp(DUCT_FROXEL_DEPTH - k, 0.0, 1.0);
         const MEDIUM_F2 q = pixel - mapping.xy;
-        MEDIUM_F4 nearFog = MEDIUM_SAMPLE_FOG(MEDIUM_F3(q, (max(k, 1.0) - 0.5) / 64.0));
-        nearFog = MEDIUM_LERP(MEDIUM_F4(0.0, 0.0, 0.0, 1.0), nearFog, min(k, 1.0));
+        MEDIUM_F4 nearFog = MEDIUM_SAMPLE_FOG(
+            MEDIUM_F3(q, (max(sampleK, 1.0) - 0.5) / DUCT_FROXEL_DEPTH));
+        nearFog = MEDIUM_LERP(MEDIUM_F4(0.0, 0.0, 0.0, 1.0), nearFog, min(sampleK, 1.0));
         MEDIUM_F3 radiance = nearFog.rgb;
         float transmittance = nearFog.a;
         if (distance > mapping.w) {
@@ -77,7 +84,8 @@ MEDIUM_F3 ApplyCameraMedium(MEDIUM_F3 color, MEDIUM_F2 pixel, MediumRay ray, flo
         float opacity = max(1.0 - transmittance, 0.0);
         float capped = min(opacity, tint.w);
         // Half can quantize T to 1 while the integrated source is still representable.
-        color = opacity > 0.0 ? (capped / opacity) * radiance + (1.0 - capped) * color : color;
+        float scale = opacity > 0.0 ? capped / opacity : (tint.w > 0.0 ? 1.0 : 0.0);
+        color = scale * radiance + (1.0 - capped) * color;
 #else
         const float tau = HeightFogOpticalDepth(fog.x, fog.y, fog.z, fog.w, ray.origin.y,
                                                  ray.direction.y, distance);

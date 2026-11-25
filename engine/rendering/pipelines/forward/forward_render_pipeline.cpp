@@ -1242,7 +1242,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             const auto ambient = view.environment.globalIrradiance;
             auto& u = view.volumetricFog.uniforms;
             u.inverseViewProjection = uniforms.inverseViewProjection;
-            u.eyeNear = {eye.x, eye.y, eye.z, grid.nearDistance};
+            u.eyeNear = {eye.x, eye.y, eye.z, grid.depthScale};
             u.distanceAnisotropyExtinction = {grid.distance, grid.distance,
                                               medium.fogVolumetricAnisotropy,
                                               medium.fogVolumetricExtinctionScale};
@@ -1266,11 +1266,14 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                               .sunIrradianceInscattering = u.sunIrradianceInscattering,
                               .medium = uniforms.fogDensityHeightFalloffStart,
                               .tint = uniforms.fogColorMaxOpacity,
-                              .irradiance = ambient.texture,
+                              .irradiance = {ambient.texture, view.irradianceEnergy.texture,
+                                             view.irradianceGeometry.texture,
+                                             view.irradianceData.texture},
                               .anisotropy = medium.fogVolumetricAnisotropy,
                               .extinction = medium.fogVolumetricExtinctionScale,
                               .world = frame.view.worldId,
-                              .localLights = lights};
+                              .localLights = lights,
+                              .directionalShadows = view.csmEnabled};
             uniforms.mediumFlags[3] = 1U;
             uniforms.apDistanceMap.w = medium.fogVolumetricExtinctionScale;
         }
@@ -1384,9 +1387,15 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
     };
     std::array<frame_graph::ResourceHandle, 3> irradianceAtlases;
     irradianceAtlases.fill(frame_graph::kInvalidResourceHandle);
-    if (view.gpuIrradiance) {
+    if (view.gpuIrradiance || (view.fogGrid && view.irradianceUniforms.countPreview[0] != 0)) {
+        const std::array textures{view.irradianceEnergy.texture, view.irradianceGeometry.texture,
+                                  view.irradianceData.texture};
+        const auto readers = view.gpuIrradiance
+                                 ? view.gpuIrradiance->shaderReadStages
+                                 : rhi::ShaderStageMask::Vertex | rhi::ShaderStageMask::Fragment |
+                                       rhi::ShaderStageMask::Compute;
         for (std::size_t i = 0; i < irradianceAtlases.size(); ++i) {
-            const auto texture = view.gpuIrradiance->images[i].texture;
+            const auto texture = textures[i];
             DUCT_TRY_ASSIGN(auto info, device_.rhiDevice->GetTextureInfo(texture));
             irradianceAtlases[i] = builder.ImportTexture(
                 "Forward irradiance atlas", texture,
@@ -1399,7 +1408,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                  .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent,
                  .outputKind = frame_graph::FrameOutputKind::Offscreen,
                  .outputPolicy = frame_graph::FrameOutputPolicy::SameFrame,
-                 .initialShaderReadStages = view.gpuIrradiance->shaderReadStages});
+                 .initialShaderReadStages = readers,
+                 .finalShaderReadStages = readers});
         }
     }
     const auto readIrradiance = [&](frame_graph::FrameAccessStage stage) -> Result<void> {
@@ -1480,9 +1490,9 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         view.frameUniforms.viewportOriginInvExtent = {0.0F, 0.0F,
                                                       1.0F / static_cast<float>(renderWidth),
                                                       1.0F / static_cast<float>(renderHeight)};
-        view.frameUniforms.jitterUvAndProjection = {
-            jitterUv.x, jitterUv.y, view.fogGrid ? view.fogGrid->nearDistance : 0.0F,
-            view.fogGrid ? view.fogGrid->distance : 0.0F};
+        view.frameUniforms.jitterUvAndProjection = {jitterUv.x, jitterUv.y,
+                                                    view.fogGrid ? view.fogGrid->depthScale : 0.0F,
+                                                    view.fogGrid ? view.fogGrid->distance : 0.0F};
         if (view.aerialParameters)
             DUCT_TRY(cameraMedium_.AppendAerial(builder, view.medium, frameResource,
                                                 view.settings.outputId, *view.aerialParameters,
@@ -1570,6 +1580,8 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         inputs.lightTable =
             lightTable != fg::kInvalidResourceHandle ? lightTable : shadowFallbacks_.metadata;
         inputs.ambient = view.environment.globalIrradiance;
+        inputs.irradianceAtlases = irradianceAtlases;
+        inputs.probeAtlases = {view.irradianceEnergy, view.irradianceGeometry, view.irradianceData};
         if (view.skyThisFrame.physical) {
             inputs.irradiance = skyReads.cubes[1];
         } else {
@@ -2837,7 +2849,7 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
         view->auxiliaryFrameBindGroup.Reset();
         view->transparentFrameBindGroup.Reset();
         const bool cameraMedium = view->medium.frame.Active();
-        rhi::BufferBinding mediumUniforms;
+        rhi::BufferBinding mediumUniforms, fogIrradianceUniforms;
         auto aerial = cameraMedium ? cameraMedium_.AerialBindings(view->medium)
                                    : std::array<rhi::CombinedImageSamplerBinding, 2>{};
         if (view->medium.frame.Volumetric())
@@ -2859,13 +2871,13 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
                 cameraMedium ? &mediumUniforms : nullptr,
                 cameraMedium && !view->draws.transparent.empty() ? &view->transparentFrameBindGroup
                                                                  : nullptr,
-                aerial));
+                aerial, view->medium.frame.Volumetric() ? &fogIrradianceUniforms : nullptr));
         if (cameraMedium)
             DUCT_TRY(cameraMedium_.BindComposite(physicalization, view->medium, frameResource,
                                                  mediumUniforms, aerial));
         if (view->medium.frame.Volumetric())
             DUCT_TRY(fogPass_.Bind(physicalization, view->volumetricFog, frameResource,
-                                   mediumUniforms, view->shadowUniforms));
+                                   mediumUniforms, fogIrradianceUniforms, view->shadowUniforms));
         DUCT_TRY(reflectionProbePreviews_->BindDraws(view->settings.outputId, frameResource,
                                                      view->reflectionProbePreviews,
                                                      view->lastSubmission));

@@ -42,6 +42,9 @@ scripting、audio、runtime save system、terrain、PCG、blueprint 等仍没有
 
 Forward 的相机雾默认沿用解析高度雾。普通实时透视视口可在 Environment v8 的 Fog 卡开启
 Froxel：光照注入、已提交历史重投影、径向积分三个 Compute pass，透明物和不透明合成共享近远传输。
+XY 从 8 px 起步并封顶 240×135（横屏），深度按 128 层移位对数径向分布。注入在 Compute
+复用当前 IrradianceVolume；未覆盖区域以方向光可见性衰减全局天光。方向光阴影每层两次分层采样，
+直射与局部光共用双瓣相函数，静帧历史不做邻域夹紧。
 正交视口仍用解析雾；Wireframe、间接光调试和离线捕获不调度 Froxel。每灯散射系数只影响实时雾，
 不改变离线烘焙输入。见 [Forward 相机介质](01-core/03k-render-pipeline-forward.md)。
 

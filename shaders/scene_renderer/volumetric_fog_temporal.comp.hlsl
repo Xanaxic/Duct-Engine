@@ -29,31 +29,38 @@ void main(uint3 id : SV_DispatchThreadID) {
         temporalSource[id] = current;
         return;
     }
-    float begin = FroxelBoundary(id.z, currentEyeNear.w, distanceAnisotropyExtinction.x);
-    float end = FroxelBoundary(id.z + 1u, currentEyeNear.w, distanceAnisotropyExtinction.x);
-    float2 q = (float2(id.xy) + 0.5) / float2(gridHistory.xy);
-    float3 world = currentEyeNear.xyz + FroxelRay(q) * (0.5 * (begin + end));
+    if (ambientScale.w != 0.0) {
+        temporalSource[id] = lerp(current, previousSource.Load(int4(id, 0)), jitterHistoryWeight.w);
+        return;
+    }
+    float3 currentUvw = (float3(id) + 0.5) / float3(gridHistory.xyz);
+    float radial = FroxelDistance(float(id.z) + 0.5, currentEyeNear.w, ambientScale.z);
+    float3 world = currentEyeNear.xyz + FroxelRay(currentUvw.xy) * radial;
     float4 previous = mul(previousViewProjection, float4(world, 1));
     if (previous.w <= 0.0) {
         temporalSource[id] = current;
         return;
     }
     float k = FroxelCoordinate(length(world - previousEyeNear.xyz), previousEyeNear.w,
-                               distanceAnisotropyExtinction.y);
-    float3 uvw = float3(previous.xy / previous.w * 0.5 + 0.5, k / 64.0);
+                               ambientScale.z);
+    float3 uvw = float3(previous.xy / previous.w * 0.5 + 0.5, k / DUCT_FROXEL_DEPTH);
     if (uvw.z <= 0 || any(uvw < 0) || any(uvw > 1)) {
         temporalSource[id] = current;
         return;
     }
-    float4 lo = current, hi = current;
-    [unroll] for (int axis = 0; axis < 3; ++axis) {
-        int3 delta = int3(0, 0, 0);
-        delta[axis] = 1;
-        float4 a = currentSource.Load(int4(max(int3(id) - delta, 0), 0));
-        float4 b = currentSource.Load(int4(min(int3(id) + delta, int3(gridHistory.xyz) - 1), 0));
-        lo = min(lo, min(a, b));
-        hi = max(hi, max(a, b));
-    }
     float4 history = previousSource.SampleLevel(previousSampler, uvw, 0.0);
-    temporalSource[id] = lerp(current, clamp(history, lo, hi), jitterHistoryWeight.w);
+    float motion = length((uvw - currentUvw) * float3(gridHistory.xyz));
+    if (motion > 0.35) {
+        float4 lo = current, hi = current;
+        [unroll] for (int axis = 0; axis < 3; ++axis) {
+            int3 delta = int3(0, 0, 0);
+            delta[axis] = 1;
+            float4 a = currentSource.Load(int4(max(int3(id) - delta, 0), 0));
+            float4 b = currentSource.Load(int4(min(int3(id) + delta, int3(gridHistory.xyz) - 1), 0));
+            lo = min(lo, min(a, b));
+            hi = max(hi, max(a, b));
+        }
+        history = lerp(history, clamp(history, lo, hi), smoothstep(0.35, 1.5, motion));
+    }
+    temporalSource[id] = lerp(current, history, jitterHistoryWeight.w);
 }

@@ -250,16 +250,24 @@ frame-slot bind group; opaque draws retain GTAO and view-normal bindings. The 36
 uniform keeps the first 256 bytes and existing descriptor layouts unchanged.
 
 A normal lit perspective view can opt into volumetric fog in the Fog card. Froxel injection
-samples the existing directional and local shadow maps, the clustered light table (including
-baked emitters), and the global irradiance cube. Reprojection filters source radiance and
-extinction; front-to-back integration writes one cumulative radiance/transmittance value at
-each far slice boundary. Its 64 slices represent radial metres, not axial view depth. The XY
-spacing starts at 12 screen pixels and coarsens beyond 160×90 cells in landscape.
+samples the existing directional and local shadow maps and the clustered light table (including
+baked emitters). Directional shadows average two stratified samples along each slice;
+directional and local scattering use the same normalized two-lobe phase function. A separate
+compute layout reads the current irradiance-volume constants and three atlases. Valid probes
+provide bidirectional diffuse radiance weighted by trilinear interpolation and visibility.
+Outside probe coverage, the global sky contributes 15% in full directional shadow and 100%
+in sunlight. Front-to-back integration writes cumulative radiance and transmittance at each
+far slice boundary. The grid has 128 shifted-log radial slices with exact eye and far endpoints.
+XY spacing starts at 8 screen pixels and coarsens to stay within 240×135 cells in landscape.
 
 Each output owns its source, two ping-pong histories, and integrated RGBA16F 3D image. History
 is published only after submission and invalidated on aborts, cuts, grid/projection/world
-changes, or lighting changes. Composite and transparent shaders apply the same near integral
-and analytic far segment, and cap opacity once. In this mode the AP compute pass writes one
+changes, or lighting changes, including probe-atlas replacement. Static or slowly moving views
+accumulate jittered samples without neighborhood clipping; faster motion progressively enables
+clipping. Composite and transparent shaders sample the near integral with a deterministic
+depth bias of at most half a slice toward the camera, then apply the analytic far segment and
+cap opacity once. Representable in-scattering survives half-precision rounding of transmittance
+to 1 unless the opacity cap is zero. In this mode the AP compute pass writes one
 256×256 atlas (radiance over optical depth); transparent variants sample it in Frame[7] and the
 3D fog image in Frame[8]. Orthographic views keep analytic fog. The maximum Forward layout
 remains 28 sampled-image/sampler pairs and 25 D3D12 root DWORDs.

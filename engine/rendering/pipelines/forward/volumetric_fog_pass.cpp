@@ -74,25 +74,26 @@ auto BuildFroxelGrid(render::Extent2D extent, const math::float4x4& projection, 
         return std::nullopt;
     const auto p = inverse.Unwrap() * math::float4{0, 0, 0, 1};
     const float nearDistance = -p.z / p.w;
-    const float n = std::max(0.01F, nearDistance);
-    if (!std::isfinite(nearDistance) || !std::isfinite(distance) || !(distance > n))
+    if (!std::isfinite(nearDistance) || !std::isfinite(distance) ||
+        !(distance > std::max(0.01F, nearDistance)))
         return std::nullopt;
     const auto w = static_cast<double>(extent.width), h = static_cast<double>(extent.height);
-    const auto s = std::max({12.0, std::max(w, h) / 160.0, std::min(w, h) / 90.0});
-    return FroxelGrid{extent, static_cast<std::uint32_t>(std::ceil(w / s)),
-                      static_cast<std::uint32_t>(std::ceil(h / s)), n, distance};
+    const auto pitch = std::max({8.0, std::max(w, h) / 240.0, std::min(w, h) / 135.0});
+    return FroxelGrid{extent, static_cast<std::uint32_t>(std::ceil(w / pitch)),
+                      static_cast<std::uint32_t>(std::ceil(h / pitch)),
+                      std::clamp(distance * 0.08F, 1.5F, 4.0F), distance};
 }
 
 auto FroxelBoundary(std::uint32_t boundary, const FroxelGrid& grid) noexcept -> float {
-    return boundary == 0 ? 0.0F
-                         : grid.nearDistance * std::pow(grid.distance / grid.nearDistance,
-                                                        static_cast<float>(boundary - 1) / 63.0F);
+    if (boundary == kFroxelDepth)
+        return grid.distance;
+    return grid.depthScale * std::expm1(std::log1p(grid.distance / grid.depthScale) *
+                                        (static_cast<float>(boundary) / kFroxelDepth));
 }
 
 auto FroxelCoordinate(float distance, const FroxelGrid& grid) noexcept -> float {
-    return distance < grid.nearDistance ? distance / grid.nearDistance
-                                        : 1.0F + 63.0F * std::log(distance / grid.nearDistance) /
-                                                     std::log(grid.distance / grid.nearDistance);
+    return kFroxelDepth * (std::log1p(std::max(distance, 0.0F) / grid.depthScale) /
+                           std::log1p(grid.distance / grid.depthScale));
 }
 
 void VolumetricFogView::EndFrame(bool submitted) noexcept {
@@ -199,6 +200,7 @@ auto VolumetricFogPass::Append(fg::Builder& graph, VolumetricFogView& view, cons
                         previous->projection == current.projection &&
                         previous->localLights == current.localLights &&
                         previous->medium == current.medium && previous->tint == current.tint &&
+                        previous->directionalShadows == current.directionalShadows &&
                         previous->irradiance == current.irradiance &&
                         previous->anisotropy == current.anisotropy &&
                         previous->extinction == current.extinction && sameSun();
@@ -206,6 +208,9 @@ auto VolumetricFogPass::Append(fg::Builder& graph, VolumetricFogView& view, cons
     const auto& last = view.historyValid ? *previous : current;
     u.previousViewProjection = last.viewProjection;
     u.previousEyeNear = last.eyeNear;
+    u.ambientScale.z = std::log1p(grid.distance / grid.depthScale);
+    u.ambientScale.w =
+        view.historyValid && last.viewProjection == current.viewProjection ? 1.0F : 0.0F;
     u.gridHistory = {grid.width, grid.height, kFroxelDepth, view.historyValid ? 1U : 0U};
     const auto phase = view.phase + 1;
     u.jitterHistoryWeight = {Halton(phase, 2), Halton(phase, 3), Halton(phase, 5), 0.92F};
@@ -274,6 +279,9 @@ auto VolumetricFogPass::Append(fg::Builder& graph, VolumetricFogView& view, cons
     for (auto it = objects.begin(); it != objects.end(); ++it)
         if (std::find(objects.begin(), it, *it) == it)
             DUCT_TRY(Read(graph, *it));
+    for (const auto atlas : view.inputs.irradianceAtlases)
+        if (atlas != fg::kInvalidResourceHandle)
+            DUCT_TRY(Read(graph, atlas));
     DUCT_TRY(graph.Write(source, ResourceState::ShaderWrite, kCompute, kGraphics));
     DUCT_TRY(append(1));
     DUCT_TRY(Read(graph, source));
@@ -289,7 +297,8 @@ auto VolumetricFogPass::Append(fg::Builder& graph, VolumetricFogView& view, cons
 
 auto VolumetricFogPass::Bind(const fg::Physicalization& graph, VolumetricFogView& view,
                              FrameResourceContext frame, BufferBinding uniforms,
-                             const ShadowUniforms& shadows) -> Result<void> {
+                             BufferBinding irradianceUniforms, const ShadowUniforms& shadows)
+    -> Result<void> {
     auto& device = gpu_->GetDevice();
     auto& slot = view.slots[frame.frameSlot];
     const auto fogBytes = AlignUniformBindingRange(device, sizeof(VolumetricFogUniforms));
@@ -341,8 +350,14 @@ auto VolumetricFogPass::Bind(const fg::Physicalization& graph, VolumetricFogView
                                      ErrorSubsystem::Rendering);
         buffers[i] = handle->second;
     }
-    if (!SameBinding(slot.frameBinding, uniforms) || slot.inputTextures != images ||
-        slot.inputBuffers != buffers || slot.ambientSampler != in.ambient.sampler) {
+    const auto sameImage = [](const auto& a, const auto& b) {
+        return a.texture == b.texture && a.sampler == b.sampler;
+    };
+    if (!SameBinding(slot.frameBinding, uniforms) ||
+        !SameBinding(slot.irradianceBinding, irradianceUniforms) ||
+        !std::ranges::equal(slot.probeAtlases, in.probeAtlases, sameImage) ||
+        slot.inputTextures != images || slot.inputBuffers != buffers ||
+        slot.ambientSampler != in.ambient.sampler) {
         const auto injection = slot.injection;
         const auto storage = [&](std::uint32_t binding,
                                  BufferHandle buffer) -> Result<BindGroupWrite> {
@@ -352,14 +367,22 @@ auto VolumetricFogPass::Bind(const fg::Physicalization& graph, VolumetricFogView
         };
         DUCT_TRY_ASSIGN(auto metadata, storage(8, buffers[0]));
         DUCT_TRY_ASSIGN(auto lights, storage(12, buffers[1]));
+        const auto probeAtlas = [&](std::uint32_t index) {
+            const auto& image = in.probeAtlases[index];
+            return Sample(injection, 14U + index, image.texture,
+                          image.sampler.IsValid() ? image.sampler : linear_);
+        };
         DUCT_TRY(gpu_->UpdateBindGroup(std::array{
             Buffer(injection, 0, fog), Buffer(injection, 1, uniforms), Buffer(injection, 2, shadow),
             Sample(injection, 3, images[0], nearest_), Sample(injection, 4, images[1], nearest_),
             Sample(injection, 5, images[2], nearest_), Sample(injection, 6, images[3], nearest_),
             Sample(injection, 7, images[4], nearest_), metadata, lights,
-            Sample(injection, 10, images[5], in.ambient.sampler),
-            Store(injection, 11, view.source)}));
+            Sample(injection, 10, images[5], in.ambient.sampler), Store(injection, 11, view.source),
+            Buffer(injection, 13, irradianceUniforms), probeAtlas(0), probeAtlas(1),
+            probeAtlas(2)}));
         slot.frameBinding = uniforms;
+        slot.irradianceBinding = irradianceUniforms;
+        slot.probeAtlases = in.probeAtlases;
         slot.inputTextures = images;
         slot.inputBuffers = buffers;
         slot.ambientSampler = in.ambient.sampler;

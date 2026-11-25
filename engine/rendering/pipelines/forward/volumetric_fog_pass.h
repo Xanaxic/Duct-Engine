@@ -28,16 +28,16 @@ struct ShadowUniforms;
 struct FroxelGrid {
     render::Extent2D viewExtent{};
     std::uint32_t width{}, height{};
-    float nearDistance{}, distance{};
+    float depthScale{}, distance{};
     auto operator==(const FroxelGrid& other) const noexcept -> bool {
         return width == other.width && height == other.height &&
                viewExtent.width == other.viewExtent.width &&
-               viewExtent.height == other.viewExtent.height && nearDistance == other.nearDistance &&
+               viewExtent.height == other.viewExtent.height && depthScale == other.depthScale &&
                distance == other.distance;
     }
 };
 
-inline constexpr std::uint32_t kFroxelDepth = 64;
+inline constexpr std::uint32_t kFroxelDepth = 128;
 [[nodiscard]] auto BuildFroxelGrid(render::Extent2D extent, const math::float4x4& projection,
                                    float distance) -> std::optional<FroxelGrid>;
 [[nodiscard]] auto FroxelBoundary(std::uint32_t boundary, const FroxelGrid& grid) noexcept -> float;
@@ -45,13 +45,13 @@ inline constexpr std::uint32_t kFroxelDepth = 64;
 
 struct alignas(16) VolumetricFogUniforms {
     math::float4x4 inverseViewProjection, previousViewProjection;
-    math::float4 eyeNear, previousEyeNear;
+    math::float4 eyeNear, previousEyeNear; // xyz: eye position, w: radial distribution scale
     math::float4 distanceAnisotropyExtinction;
     std::array<std::uint32_t, 4> gridHistory{};
     math::float4 jitterHistoryWeight;
     math::float4 sunDirectionScattering;
     math::float4 sunIrradianceInscattering;
-    math::float4 ambientScale;
+    math::float4 ambientScale; // sky scale, fog start, radial depth log, static-camera history
 };
 static_assert(sizeof(VolumetricFogUniforms) == 256);
 static_assert(offsetof(VolumetricFogUniforms, eyeNear) == 128);
@@ -62,17 +62,20 @@ struct FroxelHistory {
     math::float4x4 viewProjection, projection;
     math::float4 eyeNear;
     math::float4 sunDirectionScattering, sunIrradianceInscattering, medium, tint;
-    rhi::TextureHandle irradiance{};
+    std::array<rhi::TextureHandle, 4> irradiance{};
     float anisotropy{}, extinction{};
     render::WorldId world{};
     std::uint64_t localLights{};
     std::uint64_t serial{};
+    bool directionalShadows{};
 };
 
 struct VolumetricFogInputs {
     std::array<frame_graph::ResourceHandle, 4> cascades{};
     frame_graph::ResourceHandle atlas{}, shadowMetadata{}, lightTable{}, irradiance{};
     rhi::CombinedImageSamplerBinding ambient;
+    std::array<frame_graph::ResourceHandle, 3> irradianceAtlases{};
+    std::array<rhi::CombinedImageSamplerBinding, 3> probeAtlases{};
     std::array<rhi::TextureHandle, 5> importedTextures{};
     std::array<rhi::BufferHandle, 2> importedBuffers{};
 };
@@ -83,7 +86,8 @@ struct VolumetricFogView {
         rhi::BindGroupHandle injection{};
         std::array<std::array<rhi::BindGroupHandle, 2>, 4> parityGroups{};
         std::array<bool, 4> bound{};
-        rhi::BufferBinding frameBinding{};
+        rhi::BufferBinding frameBinding{}, irradianceBinding{};
+        std::array<rhi::CombinedImageSamplerBinding, 3> probeAtlases{};
         std::array<rhi::TextureHandle, 6> inputTextures{};
         std::array<rhi::BufferHandle, 2> inputBuffers{};
         rhi::SamplerHandle ambientSampler{};
@@ -119,7 +123,7 @@ class VolumetricFogPass {
         -> Result<frame_graph::ResourceHandle>;
     auto Bind(const frame_graph::Physicalization& graph, VolumetricFogView& view,
               rhi::FrameResourceContext frame, rhi::BufferBinding uniforms,
-              const ShadowUniforms& shadows) -> Result<void>;
+              rhi::BufferBinding irradianceUniforms, const ShadowUniforms& shadows) -> Result<void>;
     auto RetireView(VolumetricFogView& view, rhi::GpuRetirementToken lastUse) -> Result<void>;
     auto Destroy(rhi::GpuRetirementToken lastUse) -> Result<void>;
 

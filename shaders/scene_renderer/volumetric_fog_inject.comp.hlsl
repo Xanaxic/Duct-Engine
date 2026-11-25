@@ -1,4 +1,9 @@
 #include "volumetric_fog_uniforms.hlsli"
+#include "volumetric_fog_irradiance.hlsli"
+#define FOG_MAX max
+#define FOG_CLAMP clamp
+#define FOG_SQRT sqrt
+#include "volumetric_phase.inc"
 
 #ifdef __spirv__
 [[vk::binding(1, 0)]]
@@ -103,11 +108,6 @@ RWTexture3D<float4> currentSource : register(u11);
 #define DUCT_LOCAL_UINT asuint
 #define DUCT_LOCAL_FLOAT_BITS asuint
 #include "../common/local_shadows.inc"
-
-float HenyeyGreenstein(float g, float c) {
-    float q = max(1.0 + g * g - 2.0 * g * clamp(c, -1.0, 1.0), 1e-5);
-    return (1.0 - g * g) / (12.56637061436 * q * sqrt(q));
-}
 
 float3 CascadeCoordinate(int cascade, float3 p) {
     float4 clip = mul(shadowMatrix[cascade], float4(p, 1));
@@ -248,7 +248,7 @@ float3 FroxelLocalLight(float3 p, float3 ray, float2 q, float g) {
             float window = saturate(1.0 - ratio * ratio);
             if (window == 0.0 || incident == 0.0) continue;
             float amount = incident * window * window * scattering * asfloat(lightTable[light + 11u]);
-            sum += LightVector(light + 8u) * amount * HenyeyGreenstein(g, dot(ray, -direction)) *
+            sum += LightVector(light + 8u) * amount * VolumetricPhase(g, dot(ray, -direction)) *
                    FroxelLocalVisibility(index, p, origin);
         }
     }
@@ -273,9 +273,9 @@ void main(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex) {
     }
     GroupMemoryBarrierWithGroupSync();
     if (any(id >= gridHistory.xyz)) return;
-    float n = currentEyeNear.w, D = distanceAnisotropyExtinction.x;
-    float begin = max(ambientScale.y, FroxelBoundary(id.z, n, D));
-    float end = FroxelBoundary(id.z + 1u, n, D);
+    float s = currentEyeNear.w, D = distanceAnisotropyExtinction.x;
+    float begin = max(ambientScale.y, FroxelBoundary(id.z, s, D, ambientScale.z));
+    float end = FroxelBoundary(id.z + 1u, s, D, ambientScale.z);
     float density = fogDensityHeightFalloffStart.x * distanceAnisotropyExtinction.w;
     if (end <= begin || density <= 0.0) {
         currentSource[id] = 0;
@@ -294,15 +294,26 @@ void main(uint3 id : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex) {
     float3 albedo = saturate(fogColorMaxOpacity.rgb);
     float c = dot(ray, sunDirectionScattering.xyz);
     float g = distanceAnisotropyExtinction.z;
-    float3 sunlight = 0.0;
-    if (sunDirectionScattering.w > 0.0)
-        sunlight = sunIrradianceInscattering.rgb * sunDirectionScattering.w *
-                   HenyeyGreenstein(g, c) * FroxelDirectionalVisibility(world, phase.z);
-    float3 source = sigmaT * albedo * (ambient + sunlight + FroxelLocalLight(world, ray, q, g));
-    float3 farTint = albedo + sunIrradianceInscattering.rgb * sunIrradianceInscattering.w *
-                              pow(saturate(c), 8.0);
-    if (id.z >= 62u)
-        source = lerp(source, sigmaT * farTint, smoothstep(61.0, 63.0, float(id.z)));
+    float3 ambientLight;
+    bool hasProbes = FroxelProbeAmbient(world, ray, ambientLight);
+    float sunVis = 1.0;
+    if (shadowFlags.x != 0u &&
+        (sunDirectionScattering.w > 0.0 || (!hasProbes && ambientScale.x > 0.0))) {
+        float3 a = currentEyeNear.xyz + ray * lerp(begin, end, 0.5 * phase.z);
+        float3 b = a + ray * (0.5 * (end - begin));
+        sunVis = 0.5 * (FroxelDirectionalVisibility(a, phase.z) +
+                        FroxelDirectionalVisibility(b, frac(phase.z + 0.5)));
+    }
+    if (!hasProbes)
+        ambientLight = ambient * lerp(0.15, 1.0, sunVis);
+    float3 sunlight = sunIrradianceInscattering.rgb * sunDirectionScattering.w *
+                      VolumetricPhase(g, c) * sunVis;
+    float3 source = sigmaT * albedo * (ambientLight + sunlight + FroxelLocalLight(world, ray, q, g));
+    if (id.z >= 124u) {
+        float3 farTint = albedo + sunIrradianceInscattering.rgb * sunIrradianceInscattering.w *
+                                  pow(saturate(c), 8.0);
+        source = lerp(source, sigmaT * farTint, smoothstep(123.0, 127.0, float(id.z)));
+    }
     source = min(source, 65000.0);
     currentSource[id] = float4(all(isfinite(source)) ? source : 0.0, sigmaT);
 }

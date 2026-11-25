@@ -8,7 +8,14 @@ struct IrradianceRegionUniforms {
     float4 geometryMapping;
     uint4 offsets;
 };
+#ifdef DUCT_FROXEL_IRRADIANCE
+#ifdef __spirv__
+[[vk::binding(13, 0)]]
+#endif
+cbuffer IrradianceVolumeUniforms : register(b13, space0) {
+#else
 cbuffer IrradianceVolumeUniforms : register(b1, space0) {
+#endif
     uint4 irradianceCountPreview;
     IrradianceRegionUniforms irradianceRegions[DUCT_IRRADIANCE_VOLUME_SLOTS];
 };
@@ -29,12 +36,39 @@ bool SelectIrradianceRegion(float3 p) {
 #define irradianceCountsColumns irradianceRegions[irradianceRegion].irradianceCountsColumns
 #define irradianceGeometryColumnsRows irradianceRegions[irradianceRegion].irradianceGeometryColumnsRows
 #define DUCT_GI_SELECT(p) SelectIrradianceRegion(p)
+#ifdef DUCT_FROXEL_IRRADIANCE
+#ifdef __spirv__
+[[vk::binding(14, 0), vk::combinedImageSampler]]
+#endif
+Texture2D irradianceEnergyAtlas : register(t14, space0);
+#ifdef __spirv__
+[[vk::binding(14, 0), vk::combinedImageSampler]]
+#endif
+SamplerState irradianceEnergyAtlasSampler : register(s14, space0);
+#ifdef __spirv__
+[[vk::binding(15, 0), vk::combinedImageSampler]]
+#endif
+Texture2D irradianceGeometryAtlas : register(t15, space0);
+#ifdef __spirv__
+[[vk::binding(15, 0), vk::combinedImageSampler]]
+#endif
+SamplerState irradianceGeometryAtlasSampler : register(s15, space0);
+#ifdef __spirv__
+[[vk::binding(16, 0), vk::combinedImageSampler]]
+#endif
+Texture2D irradianceProbeData : register(t16, space0);
+#ifdef __spirv__
+[[vk::binding(16, 0), vk::combinedImageSampler]]
+#endif
+SamplerState irradianceProbeDataSampler : register(s16, space0);
+#else
 Texture2D irradianceEnergyAtlas : register(t2, space0);
 SamplerState irradianceEnergyAtlasSampler : register(s2, space0);
 Texture2D irradianceGeometryAtlas : register(t3, space0);
 SamplerState irradianceGeometryAtlasSampler : register(s3, space0);
 Texture2D irradianceProbeData : register(t4, space0);
 SamplerState irradianceProbeDataSampler : register(s4, space0);
+#endif
 #define DUCT_GI_INSIDE(p) (all(p >= irradianceBoxMinDmax.xyz) && all(p <= irradianceBoxMaxBias.xyz))
 #define DUCT_GI_FLOAT2 float2
 #define DUCT_GI_FLOAT3 float3

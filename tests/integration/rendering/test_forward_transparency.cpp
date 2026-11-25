@@ -5888,8 +5888,8 @@ class ForwardCameraMedium : public ForwardTaa {
     static constexpr duct::render::Extent2D kMediumExtent{65, 65};
     static constexpr std::size_t kCenter = 32 * 65 + 32;
 
-    auto PrepareMedium(float3 emissive = {}) -> duct::Result<void> {
-        DUCT_TRY(Prepare(255, false, emissive, 0, true));
+    auto PrepareMedium(float3 emissive = {}, std::uint16_t irradiance = 0) -> duct::Result<void> {
+        DUCT_TRY(Prepare(255, false, emissive, irradiance, true));
         DUCT_TRY(SetupReadback());
         auto& environment = Environment();
         environment.aoEnabled = false;
@@ -6315,7 +6315,9 @@ TEST_F(ForwardCameraMedium, FroxelBakedPointSpotAndSingleSidedRectangle) {
                              .color = {0, 1, 0}, .intensity = 40.F, .range = 8.F, .baked = true})
                      .Unwrap()
                      .get();
-    const auto rectangleEntity = light({0, 0, 0});
+    // Separate the emitter plane from the wall's partial terminal slice so this checks
+    // the single-sided emitter, not an integral interpolated across the coplanar edge.
+    const auto rectangleEntity = light({0, 0, -.25F});
     auto& rectangle = scene_->world
                           .AddComponent<scene::RectangleLight>(
                               rectangleEntity, scene::RectangleLight{.color = {0, 0, 1},
@@ -6334,7 +6336,8 @@ TEST_F(ForwardCameraMedium, FroxelBakedPointSpotAndSingleSidedRectangle) {
     ASSERT_TRUE(
         scene_->scene
             .SetTransform(rectangleEntity,
-                          {.rotation = math::TryFromToRotation({0, 0, 1}, {0, 0, -1}).Unwrap()})
+                          {.position = {0, 0, -.25F},
+                           .rotation = math::TryFromToRotation({0, 0, 1}, {0, 0, -1}).Unwrap()})
             .IsOk());
     const auto unlit = draw();
     ASSERT_TRUE(unlit.IsOk()) << FormatError(unlit.GetError());
@@ -6345,6 +6348,178 @@ TEST_F(ForwardCameraMedium, FroxelBakedPointSpotAndSingleSidedRectangle) {
     const auto disabled = draw();
     ASSERT_TRUE(disabled.IsOk()) << FormatError(disabled.GetError());
     EXPECT_NEAR(disabled.Unwrap().pixels[kCenter].Color()[2], back[2], .001F);
+}
+
+TEST_F(ForwardCameraMedium, FroxelUsesIndoorProbeRadianceAndRebindsOnPublication) {
+    using namespace duct;
+    const auto prepared = PrepareMedium({}, 0x3c00); // Unit sky irradiance, black sky radiance.
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    HideSeedMesh();
+    auto& fog = Environment();
+    fog.fogEnabled = fog.fogVolumetric = true;
+    fog.fogDensity = .05F;
+    fog.fogColor = {1, 1, 1};
+    fog.fogHeightFalloff = 0.F;
+    fog.fogSunInscattering = 0.F;
+    const auto view = LitView(LookAtWall(true, 10.F, 10.F), kMediumExtent);
+    const auto draw = [&](bool probes, bool history) {
+        return Read(
+            {view}, false, "AtmosphereColor", 0, 0, false, [&](const frame_graph::Builder& graph) {
+                const auto count = [&](std::string_view name) {
+                    return std::ranges::count_if(graph.GetResourceDeclarations(),
+                                                 [name](const auto& r) { return r.name == name; });
+                };
+                EXPECT_EQ(count("Forward irradiance atlas"), probes ? 3 : 0);
+                EXPECT_EQ(count("Froxel history read"), history ? 1 : 0);
+            });
+    };
+    const auto outdoor = draw(false, false);
+    ASSERT_TRUE(outdoor.IsOk()) << FormatError(outdoor.GetError());
+    const auto open = outdoor.Unwrap().pixels[kCenter].Color()[0];
+    ASSERT_GT(open, .10F);
+    auto& scene = *scene_;
+    const core::SceneEntityId regionId{0x9164, 1};
+    const auto region = scene.scene.CreateEntityWithId(regionId).Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(region, {.scale = {40, 40, 40}}).IsOk());
+    auto& volume = scene.world.AddComponent<scene::IrradianceVolume>(region).Unwrap().get();
+    const auto publish = [&](AssetId id, const char* path, float energy, bool valid = true) {
+        auto desc = tests::MakeUniformIrradianceVolume(
+            regionId, resource::MakeIrradianceGrid({{-20, -20, -20}, {20, 20, 20}}, 8).Unwrap(),
+            {energy, energy, energy});
+        if (!valid)
+            std::ranges::fill(desc.probeData, std::byte{});
+        ASSERT_TRUE(scene.resources
+                        .RegisterLoaded(path, resource::IrradianceVolumeResource(std::move(desc)))
+                        .IsOk());
+        ASSERT_TRUE(
+            scene.assets
+                .RegisterAsset(id, path,
+                               resource::Traits<resource::IrradianceVolumeResource>::GetTypeHash())
+                .IsOk());
+        volume.irradiance = {.assetId = id};
+    };
+    ASSERT_NO_FATAL_FAILURE(publish({0x9165, 1}, "/fog/indoor", .06F));
+    const auto indoor = draw(true, false);
+    ASSERT_TRUE(indoor.IsOk()) << FormatError(indoor.GetError());
+    const auto dark = indoor.Unwrap().pixels[kCenter].Color()[0];
+    EXPECT_NEAR(dark / open, .06F, .003F);
+    ASSERT_TRUE(draw(true, true).IsOk());
+    const auto images = TaaResources("froxel");
+    const auto groups = TaaResources("volumetric_fog_");
+    ASSERT_EQ(images.size(), 4U);
+    ASSERT_FALSE(groups.empty());
+    ASSERT_TRUE(draw(true, true).IsOk());
+    EXPECT_EQ(TaaResources("froxel"), images);
+    EXPECT_EQ(TaaResources("volumetric_fog_"), groups);
+    ASSERT_NO_FATAL_FAILURE(publish({0x9165, 2}, "/fog/bounced", .6F));
+    const auto bounced = draw(true, false);
+    ASSERT_TRUE(bounced.IsOk()) << FormatError(bounced.GetError());
+    EXPECT_NEAR(bounced.Unwrap().pixels[kCenter].Color()[0] / open, .6F, .01F);
+    ASSERT_NO_FATAL_FAILURE(publish({0x9165, 3}, "/fog/invalid", 0.F, false));
+    const auto invalid = draw(true, false);
+    ASSERT_TRUE(invalid.IsOk()) << FormatError(invalid.GetError());
+    EXPECT_NEAR(invalid.Unwrap().pixels[kCenter].Color()[0], open, .001F);
+    std::printf("[Froxel indoor] open=%.5f indoor=%.5f (%.1f%% of sky)\n", open, dark,
+                100.F * dark / open);
+}
+
+TEST_F(ForwardCameraMedium, FroxelPreservesThinInscatterUnlessOpacityIsZero) {
+    using namespace duct;
+    const auto prepared = PrepareMedium({}, 0x3c00);
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    HideSeedMesh();
+    auto& fog = Environment();
+    fog.fogVolumetric = true;
+    fog.fogDensity = 1.0e-5F; // exp(-1e-4) rounds to 1 in the integrated RGBA16F image.
+    fog.fogColor = {1, 1, 1};
+    fog.fogHeightFalloff = 0.F;
+    const auto view = LitView(LookAtWall(true, 10.F, 10.F), kMediumExtent);
+    const auto off = Read({view}, false, "SceneColor");
+    ASSERT_TRUE(off.IsOk()) << FormatError(off.GetError());
+    fog.fogEnabled = true;
+    fog.fogMaxOpacity = 1.F;
+    const auto thin = Read({view}, false, "AtmosphereColor");
+    ASSERT_TRUE(thin.IsOk()) << FormatError(thin.GetError());
+    const float scattering =
+        thin.Unwrap().pixels[kCenter].Color()[0] - off.Unwrap().pixels[kCenter].Color()[0];
+    EXPECT_NEAR(scattering, 1.0e-4F / math::kPi, 5.0e-6F);
+    fog.fogMaxOpacity = 0.F;
+    const auto capped = Read({view}, false, "AtmosphereColor");
+    ASSERT_TRUE(capped.IsOk()) << FormatError(capped.GetError());
+    EXPECT_EQ(capped.Unwrap().pixels, off.Unwrap().pixels);
+    std::printf("[Froxel thin] positive inscatter=%.8f\n", scattering);
+}
+
+TEST_F(ForwardCameraMedium, FroxelSideLitShadowConvergesOnAStaticCamera) {
+    using namespace duct;
+    const auto prepared = PrepareMedium({}, 0x3400);
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    HideSeedMesh();
+    Surface({0xca36, 1}, "/fog/roof.mesh", MakeQuadMesh(.13F, 6, -8, 8),
+            {.position = {0, 1, 5},
+             .rotation = math::TryFromToRotation({0, 0, 1}, {0, 1, 0}).Unwrap()});
+    scene_->world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& sun) {
+        sun.intensity = 5.F;
+        sun.castsShadow = true;
+        EXPECT_TRUE(
+            scene_->scene
+                .SetTransform(entity,
+                              {.rotation = math::TryFromToRotation({0, 0, -1}, {0, 1, 0}).Unwrap()})
+                .IsOk());
+    });
+    auto& fog = Environment();
+    fog.fogEnabled = fog.fogVolumetric = true;
+    fog.fogDensity = .05F;
+    fog.fogColor = {1, 1, 1};
+    fog.fogHeightFalloff = 0.F;
+    fog.fogSunInscattering = 0.F;
+    fog.fogVolumetricAnisotropy = .8F;
+    constexpr render::Extent2D extent{256, 160};
+    auto camera = Camera(true, extent, {0, 0, 10}, {});
+    camera.projectionMatrix = float4x4::TryPerspective(.78539816F, 1.6F, .1F, 10.F).Unwrap();
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    auto view = LitView(camera, extent);
+    view.exposureContext.cameraCut = true;
+    const auto draw = [&] { return Read({view}, false, "AtmosphereColor"); };
+    auto image = draw();
+    ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+    const auto edgeFlicker = [](const auto& before, const auto& after) {
+        double sum = 0.0;
+        for (unsigned y = 67; y < 91; ++y)
+            for (unsigned x = 117; x < 139; ++x) {
+                const auto pixel = y * extent.width + x;
+                sum += std::abs(before[pixel].Color()[0] - after[pixel].Color()[0]);
+            }
+        return sum / (24 * 22);
+    };
+    const auto first = image.Unwrap().pixels;
+    image = draw();
+    ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+    const auto initial = edgeFlicker(first, image.Unwrap().pixels);
+    view.exposureContext.cameraCut = false;
+    for (unsigned i = 2; i < 24; ++i) {
+        image = draw();
+        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+    }
+    const auto& pixels = image.Unwrap().pixels;
+    const auto mean = [&](unsigned x0) {
+        float value = 0.0F;
+        for (unsigned y = 75; y < 85; ++y)
+            for (unsigned x = x0; x < x0 + 16; ++x)
+                value += pixels[y * extent.width + x].Color()[0];
+        return value / 160.F;
+    };
+    const float lit = mean(54), shaded = mean(185);
+    const auto next = draw();
+    ASSERT_TRUE(next.IsOk()) << FormatError(next.GetError());
+    const auto steady = edgeFlicker(pixels, next.Unwrap().pixels);
+    EXPECT_GT(lit, 3.F * shaded);
+    EXPECT_GT(lit - shaded, .03F);
+    ASSERT_GT(initial, .0001);
+    EXPECT_LT(steady, .6 * initial);
+    std::printf("[Froxel side light] sun=%.5f shadow=%.5f edge flicker=%.6f -> %.6f\n", lit, shaded,
+                initial, steady);
+    WriteTemporalEvidence("froxel_side_light.rgba8", image.Unwrap().viewport.pixels);
 }
 
 class ForwardCameraMediumTiming : public ForwardCameraMedium {
@@ -6445,7 +6620,7 @@ TEST_F(ForwardCameraMediumTiming, FroxelCostAt1080p) {
         std::printf("[Froxel 1080p] %s delta P50=%.3f ms P95=%.3f ms\n", labels[k].data(), p50,
                     increments[18]);
         if (k == labels.size() - 1)
-            EXPECT_LE(p50, 1.75);
+            EXPECT_LE(p50, 1.20);
     }
 }
 
@@ -14369,6 +14544,105 @@ TEST_F(ForwardRayLightmaps, LastTraceTileOf1024ReceiverRetainsConstantSky) {
     EXPECT_FLOAT_EQ(direction.x, 0.F);
     EXPECT_FLOAT_EQ(direction.y, 0.F);
     EXPECT_FLOAT_EQ(direction.z, 0.F);
+}
+
+TEST_F(ForwardRayLightmaps, SponzaFroxelCorridorReadback) {
+    using namespace duct;
+    const auto path =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_FROXEL_SPONZA_PROJECT");
+    ASSERT_TRUE(path.IsOk()) << FormatError(path.GetError());
+    if (!path.Unwrap())
+        GTEST_SKIP() << "Set DUCT_FROXEL_SPONZA_PROJECT to a scratch Sponza project";
+    const auto loaded = config::LoadProject(*path.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    const auto& project = loaded.Unwrap();
+    const auto opened = projectAssets.Open(project, scene.Jobs(), &scene.assets, &scene.vfs);
+    ASSERT_TRUE(opened.IsOk()) << FormatError(opened.GetError());
+    ASSERT_TRUE(projectAssets.CompleteInitialQuery().IsOk());
+    ASSERT_TRUE(scene.vfs.Mount({"/engine", DUCT_ENGINE_RESOURCE_DIR}).IsOk());
+    const auto bytes = editor::ReadBinaryFile(project.contentRoot / project.defaultScene);
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    ASSERT_TRUE(serializer.LoadForEditing(scene.scene, bytes.Unwrap()).IsOk());
+    // Isolate the unbaked fallback from any existing indirect/live preview overrides.
+    scene.world.ForEachEntityWith<scene::IrradianceVolume>(
+        [](auto, auto& volume) { volume.irradiance = {}; });
+    scene.world.ForEachEntityWith<scene::ReflectionProbe>(
+        [](auto, auto& probe) { probe.reflection = {}; });
+    scene::EnvironmentComponent* environment = nullptr;
+    scene.world.ForEachEntityWith<scene::EnvironmentComponent>([&](auto, auto& env) {
+        environment = &env;
+        env.skyMode = scene::SkyMode::Physical;
+        env.environment = {};
+        env.skyAerialPerspective = false;
+        env.fogEnabled = true;
+        env.fogVolumetric = true;
+        env.fogDensity = .045F;
+        env.fogHeightFalloff = 0.F;
+        env.fogColor = {1, 1, 1};
+        env.fogVolumetricAnisotropy = .8F;
+    });
+    ASSERT_NE(environment, nullptr);
+    scene.world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& sun) {
+        sun.castsShadow = true;
+        sun.intensity = 4.F;
+        EXPECT_TRUE(
+            scene.scene
+                .SetTransform(
+                    entity,
+                    {.rotation = math::TryFromToRotation({0, 0, -1}, {-.1F, .8F, -.6F}).Unwrap()})
+                .IsOk());
+    });
+    documentResources.AcquireSceneResources(scene.scene);
+    constexpr render::Extent2D extent{960, 540};
+    const float3 eye{8.F, 1.75F, 2.2F};
+    camera.cameraPosition = eye;
+    camera.viewMatrix = float4x4::TryLookAt(eye, {-6.F, 2.F, -.5F}, {0, 1, 0}).Unwrap();
+    camera.projectionMatrix = float4x4::TryPerspective(1.F, 16.F / 9.F, .1F, 80.F).Unwrap();
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    std::vector<render_runtime::ViewRequest> view{
+        {.outputId = {"sponza.froxel"},
+         .camera = render_runtime::ViewExternalCamera{camera},
+         .extent = extent,
+         .enableDepthNormalPrepass = true}};
+    const auto draw = [&] {
+        return RenderAndReadViewport(
+            *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, camera, {}, view, nullptr, {}, nullptr, {},
+            [&](frame_graph::Graph&) -> Result<void> {
+                EXPECT_GT(scene.runtime->GetFrameDiagnostics().preparedGeometryCount, 0U);
+                return Result<void>::Ok();
+            });
+    };
+    auto frame = draw();
+    ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    const auto first = frame.Unwrap().pixels;
+    for (unsigned i = 0; i < 23; ++i) {
+        frame = draw();
+        ASSERT_TRUE(frame.IsOk()) << FormatError(frame.GetError());
+    }
+    EXPECT_NE(frame.Unwrap().pixels, first);
+    WriteTemporalEvidence("sponza_froxel_steady.rgba8", frame.Unwrap().pixels);
+    environment->fogVolumetric = false;
+    const auto analytic = draw();
+    ASSERT_TRUE(analytic.IsOk()) << FormatError(analytic.GetError());
+    EXPECT_NE(analytic.Unwrap().pixels, frame.Unwrap().pixels);
+    WriteTemporalEvidence("sponza_fog_analytic.rgba8", analytic.Unwrap().pixels);
+
+    // Exercise the Editor's TAA/packed-atlas combination while crossing the reference
+    // sky-view height, so camera motion must regenerate the aerial atlas and reproject fog.
+    environment->fogVolumetric = true;
+    environment->skyAerialPerspective = true;
+    scene.runtime->SetTemporalAntiAliasing({.antiAliasing = config::AntiAliasingMode::TAA});
+    for (unsigned i = 0; i < 8; ++i) {
+        const float step = static_cast<float>(i);
+        camera.cameraPosition = eye + float3{-.25F * step, .10F * step, -.12F * step};
+        camera.viewMatrix =
+            float4x4::TryLookAt(camera.cameraPosition, {-6.F, 2.F, -.5F}, {0, 1, 0}).Unwrap();
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        view.front().camera = render_runtime::ViewExternalCamera{camera};
+        const auto moving = draw();
+        ASSERT_TRUE(moving.IsOk()) << "Camera step " << i << ": " << FormatError(moving.GetError());
+    }
 }
 
 TEST_F(ForwardRayLightmaps, SponzaLocalShadowTimingAt1080p) {

@@ -654,7 +654,8 @@ auto MaterialBindings::BindFrame(
     rhi::BindGroupHandle* auxiliaryFrameGroup, rhi::TextureHandle sceneViewNormal,
     rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao,
     rhi::BufferBinding* mediumUniforms, rhi::BindGroupHandle* transparentGroup,
-    const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial) -> Result<rhi::BindGroupHandle> {
+    const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial,
+    rhi::BufferBinding* fogIrradianceUniforms) -> Result<rhi::BindGroupHandle> {
     DUCT_ASSERT(frame.frameSlot < frame.framesInFlight, "Invalid acquired frame slot");
     auto& slots = frameBindings_[output.value];
     if (slots.size() < frame.framesInFlight)
@@ -703,6 +704,8 @@ auto MaterialBindings::BindFrame(
                                                    .memoryUsage = rhi::MemoryUsage::CpuToGpu,
                                                    .debugName = "irradiance_volume_uniforms"}));
     }
+    if (fogIrradianceUniforms)
+        *fogIrradianceUniforms = {.buffer = binding.irradianceUbo, .range = irradianceRange};
     if (!irradiance.sampler.IsValid())
         irradiance.sampler = atlasSampler_;
     if (!geometry.sampler.IsValid())
