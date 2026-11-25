@@ -3,11 +3,17 @@
 #include "engine/core/io/vfs.h"
 #include "engine/core/math/packing.h"
 #include "engine/resource/resource_types/mesh_resource.h"
+#include "tests/shared/scoped_env_var.h"
 #include "tests/shared/temp_dir.h"
 #include "tools/texture_codec/texture_codec.h"
 
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <gtest/gtest.h>
+#include <thread>
 
 namespace duct::editor {
 namespace {
@@ -100,6 +106,56 @@ TEST(EditorTextureThumbnail, DecodesBcSrgbBeforeResizeAndCachesTheResult) {
     EXPECT_EQ(cached.Unwrap().texture.GetFormat(), resource::TextureFormat::R8G8B8A8_SRGB);
 }
 
+TEST(EditorTextureThumbnail, ReadsDeepestEligibleBc5MipAndReconstructsBlue) {
+    auto dir = tests::TempDir::Create("bc5_mip_thumbnail").Unwrap();
+    const auto path = dir.Subpath("normal.ducttex");
+    std::vector<std::byte> chain;
+    // Distinct BC5 mip colors: all indices select the first endpoint in each BC4 block.
+    for (const auto& [edge, red] :
+         std::array<std::pair<unsigned, unsigned char>, 3>{{{256, 255}, {128, 128}, {64, 0}}}) {
+        for (unsigned block = 0; block < edge * edge / 16; ++block) {
+            const auto offset = chain.size();
+            chain.resize(offset + 16);
+            chain[offset] = static_cast<std::byte>(red);
+            chain[offset + 8] = std::byte{128};
+        }
+    }
+    auto bytes = resource::WriteTextureToBytes(resource::TextureResource(
+        256, 256, resource::TextureFormat::BC5_UNorm, std::move(chain), 3));
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(path, bytes.Unwrap()).IsOk());
+    auto result = LoadTextureThumbnail(path, dir.Subpath("cache.ducttex"), false);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& image = result.Unwrap().texture;
+    EXPECT_EQ(image.GetWidth(), 128U);
+    EXPECT_EQ(image.GetHeight(), 128U);
+    const auto pixel = image.GetData().first(4);
+    EXPECT_NEAR(std::to_integer<int>(pixel[0]), 188, 1);
+    EXPECT_NEAR(std::to_integer<int>(pixel[1]), 188, 1);
+    EXPECT_EQ(pixel[2], std::byte{255});
+    EXPECT_EQ(pixel[3], std::byte{255});
+}
+
+TEST(EditorTextureThumbnail, UncompressedMipKeepsOriginalAspectWhenMipDimensionsRound) {
+    auto dir = tests::TempDir::Create("rgba_mip_thumbnail").Unwrap();
+    const auto path = dir.Subpath("panorama.ducttex");
+    // 7 x 515 halves to 3 x 257 then 1 x 128; the original aspect fits to 2 x 128.
+    std::vector<std::byte> chain(7 * 515 * 4, std::byte{20});
+    chain.resize(chain.size() + 3 * 257 * 4, std::byte{89});
+    chain.resize(chain.size() + 128 * 4, std::byte{172});
+    auto bytes = resource::WriteTextureToBytes(resource::TextureResource(
+        7, 515, resource::TextureFormat::R8G8B8A8_SRGB, std::move(chain), 3));
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    ASSERT_TRUE(io::WriteBinaryFileAtomic(path, bytes.Unwrap()).IsOk());
+    auto result = LoadTextureThumbnail(path, dir.Subpath("cache.ducttex"), false);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& image = result.Unwrap().texture;
+    EXPECT_EQ(image.GetWidth(), 2U);
+    EXPECT_EQ(image.GetHeight(), 128U);
+    EXPECT_TRUE(
+        std::ranges::all_of(image.GetData(), [](auto byte) { return byte == std::byte{172}; }));
+}
+
 TEST(EditorTextureThumbnail, FiltersSrgbBlackAndWhiteInLinearSpace) {
     std::vector<std::byte> bytes(256 * 4);
     for (std::size_t x = 0; x < 256; ++x) {
@@ -141,6 +197,11 @@ TEST(EditorTextureThumbnail, CacheKeyIncludesIdentityContentAndArtifact) {
     const core::AssetId id{1, 2};
     core::Sha256Digest content;
     const auto original = TextureThumbnailKey(id, content, {3, 4});
+    const std::string previousRecipe =
+        "duct.thumbnail.box-linear.srgb.128.recipe1:" + core::FormatGuid(id) + ":" +
+        core::FormatSha256Hex(content) + ":" + core::FormatGuid(core::ArtifactId{3, 4});
+    EXPECT_NE(original,
+              core::FormatSha256Hex(core::Sha256(std::as_bytes(std::span{previousRecipe}))));
     EXPECT_NE(original, TextureThumbnailKey({1, 3}, content, {3, 4}));
     content.bytes[0] = std::byte{1};
     EXPECT_NE(original, TextureThumbnailKey(id, content, {3, 4}));
@@ -200,6 +261,89 @@ TEST(EditorTextureThumbnail, EpochSwitchDiscardsOldResult) {
     EXPECT_FALSE(slots.Find("old").has_value());
     EXPECT_FALSE(slots.Reserve("old-result", 1).has_value());
     EXPECT_TRUE(slots.Reserve("current", 2).has_value());
+}
+
+TEST(EditorTextureThumbnail, MeasureColdSceneTextures) {
+    const auto phase = tests::ScopedEnvVar::GetEnv("DUCT_THUMBNAIL_BENCH_PHASE");
+    if (!phase)
+        GTEST_SKIP() << "Set DUCT_THUMBNAIL_BENCH_PHASE before or after";
+    const auto source = tests::ScopedEnvVar::GetEnv("DUCT_THUMBNAIL_BENCH_SOURCE");
+    const auto prefix = tests::ScopedEnvVar::GetEnv("DUCT_THUMBNAIL_BENCH_PREFIX");
+    ASSERT_TRUE(source);
+    ASSERT_TRUE(prefix);
+    const auto destination = tests::TempDir::Create("thumbnail_cold").Unwrap();
+    std::vector<std::filesystem::path> textures;
+    for (const auto& entry : std::filesystem::directory_iterator(*source))
+        if (entry.is_regular_file() && entry.path().extension() == ".ducttex" &&
+            entry.path().filename().string().starts_with(*prefix + "_"))
+            textures.push_back(entry.path());
+    std::ranges::sort(textures);
+    ASSERT_FALSE(textures.empty());
+    struct Sample {
+        double ms = 0;
+        int minBlue = 255;
+        bool bc5 = false;
+        bool generated = false;
+    };
+    std::vector<Sample> samples(textures.size());
+    std::atomic_size_t next{0};
+    const std::atomic_bool cancelled{false};
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    {
+        std::vector<std::jthread> workers;
+        for (int lane = 0; lane < 8; ++lane) {
+            workers.emplace_back([&] {
+                for (auto i = next.fetch_add(1); i < textures.size(); i = next.fetch_add(1)) {
+                    auto& sample = samples[i];
+                    {
+                        std::ifstream header(textures[i], std::ios::binary);
+                        header.seekg(20);
+                        sample.bc5 =
+                            header.get() == static_cast<int>(resource::TextureFormatStorageId(
+                                                resource::TextureFormat::BC5_UNorm));
+                    }
+                    const auto begin = Clock::now();
+                    const auto image = LoadTextureThumbnail(
+                        textures[i], destination.Path() / textures[i].filename(), cancelled);
+                    sample.ms =
+                        std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+                    if (image.IsErr()) {
+                        ADD_FAILURE() << textures[i] << ": " << FormatError(image.GetError());
+                        continue;
+                    }
+                    sample.generated = !image.Unwrap().cacheHit;
+                    if (sample.bc5) {
+                        const auto bytes = image.Unwrap().texture.GetData();
+                        for (std::size_t c = 2; c < bytes.size(); c += 4)
+                            sample.minBlue =
+                                std::min(sample.minBlue, std::to_integer<int>(bytes[c]));
+                    }
+                }
+            });
+        }
+    }
+    const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+    std::vector<double> ms;
+    std::size_t normals = 0;
+    int blue = 255;
+    for (const auto& sample : samples) {
+        EXPECT_TRUE(sample.generated);
+        ms.push_back(sample.ms);
+        if (sample.bc5) {
+            ++normals;
+            blue = std::min(blue, sample.minBlue);
+        }
+    }
+    std::ranges::sort(ms);
+    EXPECT_GT(normals, 0U);
+    if (*phase == "after")
+        EXPECT_GT(blue, 127);
+    std::printf("thumbnail phase=%s asset=%s count=%zu bc5=%zu minBlue=%d p50_ms=%.3f "
+                "p95_ms=%.3f wall_s=%.3f workers=8\n",
+                phase->c_str(), prefix->c_str(), textures.size(), normals, blue,
+                (ms[(ms.size() - 1) / 2] + ms[ms.size() / 2]) * 0.5,
+                ms[(ms.size() * 95 + 99) / 100 - 1], seconds);
 }
 
 } // namespace

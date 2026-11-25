@@ -2102,7 +2102,7 @@ TEST_P(InspectorNumberCancellationTest, RestoresOriginalWithoutAnUndoRecord) {
             dgui::test::QueueKey(ImGuiKey_Escape, true);
             draw();
         } else if (GetParam() == NumberCancellation::RightButton) {
-            ImGui::GetIO().AddMouseButtonEvent(1, true);
+            dgui::test::QueueMouseButton(ImGuiMouseButton_Right, true);
             draw();
         } else {
             dgui::test::QueueMousePosition(155, 134);
@@ -2126,7 +2126,7 @@ INSTANTIATE_TEST_SUITE_P(CancelAndNoChange, InspectorNumberCancellationTest,
 
 TEST_F(InspectorInteractionFixture, NumericTextCommitMakesOneUndoAndTabOpensTheNextAxis) {
     dgui::test::ImGuiContextGuard guard(360, 280);
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    dgui::test::EnableKeyboardNavigation();
     InspectorDrawSupport support;
     ASSERT_TRUE(support.Initialize().IsOk());
     dgui::Runtime runtime;
@@ -2195,7 +2195,7 @@ TEST_P(InspectorExternalCancelTest, WindowFocusCancellationEndsTheNativeNumberSe
     ASSERT_TRUE(draw().IsOk());
     ASSERT_NE(world_->TryGetComponent<scene::Transform>(entity_)->position, beforePosition_);
     ASSERT_TRUE(coordinator_.CancelActive(InteractionCancelReason::WindowFocusLost).IsOk());
-    ImGui::GetIO().AddFocusEvent(false);
+    dgui::test::QueueFocus(false);
     auto cancelled = draw();
     ASSERT_TRUE(cancelled.IsOk()) << FormatError(cancelled.GetError());
     EXPECT_EQ(CountPropertyPhase(cancelled.Unwrap().intents, inspector::PropertyEditPhase::Update),
@@ -2203,7 +2203,7 @@ TEST_P(InspectorExternalCancelTest, WindowFocusCancellationEndsTheNativeNumberSe
     EXPECT_EQ(CountPropertyPhase(cancelled.Unwrap().intents, inspector::PropertyEditPhase::Commit),
               0U);
     dgui::test::QueuePrimaryMouseButton(false);
-    ImGui::GetIO().AddFocusEvent(true);
+    dgui::test::QueueFocus(true);
     ASSERT_TRUE(draw().IsOk());
     dgui::test::QueueText("7");
     auto resumed = draw();
@@ -2543,11 +2543,9 @@ TEST_P(InspectorNonfiniteTest, DisplaysWarningAndTextRepairCanBeUndone) {
     };
     if (color) {
         click(155, 134);
-        const auto name = dgui::test::OpenPopupWindowName();
-        ASSERT_TRUE(name.has_value());
-        auto* popup = ImGui::FindWindowByName(name->c_str());
-        ASSERT_NE(popup, nullptr);
-        const auto origin = popup->Pos;
+        const auto popup = dgui::test::OpenPopupRect();
+        ASSERT_TRUE(popup.has_value());
+        const auto origin = popup->min;
         EXPECT_EQ(support.colorPicker.original, (math::float3{0, 0, 0}));
         ASSERT_TRUE(draw().IsOk());
         click(origin.x + 220, origin.y + 99);

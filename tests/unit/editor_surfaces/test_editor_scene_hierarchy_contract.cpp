@@ -195,19 +195,18 @@ TEST(EditorSceneHierarchyContract, IdentityTintGroupsTypesAndPreservesRowStates)
     const hierarchy::Model model{.rows = rows};
     const auto drawn = DrawHierarchy(runtime, fixture, {{10, 10}, {344, 375}}, 1.0F, &model);
     ASSERT_TRUE(drawn.IsOk()) << drawn.GetError().Message();
-    const auto* window = ImGui::FindWindowByName("hierarchy");
-    ASSERT_NE(window, nullptr);
-    const auto& vertices = window->DrawList->VtxBuffer;
+    const auto vertices = dgui::test::WindowDrawListVertices("hierarchy");
+    ASSERT_TRUE(vertices.has_value());
     for (const auto& sample : samples) {
         const auto role = sample.identityIcon.value_or(hierarchy::IconForKind(sample.kind));
         SCOPED_TRACE(static_cast<int>(role));
         const auto icon = fixture.icons.Icon(role);
         ASSERT_TRUE(icon.IsOk());
         const auto uv = icon.Unwrap().uv;
-        const auto vertex = std::ranges::find_if(vertices, [uv](const ImDrawVert& item) {
+        const auto vertex = std::ranges::find_if(*vertices, [uv](const ImDrawVert& item) {
             return item.uv.x == uv.u0 && item.uv.y == uv.v0;
         });
-        ASSERT_NE(vertex, vertices.end());
+        ASSERT_NE(vertex, vertices->end());
         EXPECT_EQ(vertex->col, sample.expected);
     }
 }

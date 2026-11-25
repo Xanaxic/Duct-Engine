@@ -174,11 +174,11 @@ TEST_F(ProfilerInteractionTest, TimelineClipsEventBeforeMinimumDrawAndHitExpansi
         const auto timeline = drawn.Unwrap().geometry.timeline;
         const float left = timeline.min.x + state.trackWidth + 4, right = timeline.max.x - 12;
         const float y = timeline.min.y + 28 + 20 + 19 + 18 + 9;
-        const auto* window = ImGui::FindWindowByName("profiler interaction");
-        ASSERT_NE(window, nullptr);
+        const auto vertices = dgui::test::WindowDrawListVertices("profiler interaction");
+        ASSERT_TRUE(vertices.has_value());
         float minX = right, maxX = left;
         bool found = false;
-        for (const auto& vertex : window->DrawList->VtxBuffer) {
+        for (const auto& vertex : *vertices) {
             if (vertex.col == selectedColor_ && std::abs(vertex.pos.y - y) < 8) {
                 found = true;
                 minX = std::min(minX, vertex.pos.x);

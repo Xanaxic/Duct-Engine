@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -215,12 +216,22 @@ inline auto RecordWindowLabelDrawCommands(std::string_view label, float fontSize
     return records;
 }
 
-inline auto WindowDrawListColors(const char* windowName) -> std::vector<std::uint32_t> {
-    std::vector<std::uint32_t> colors;
+// Borrow the native draw buffer until this window starts drawing its next frame.
+inline auto WindowDrawListVertices(const char* windowName)
+    -> std::optional<std::span<const ImDrawVert>> {
     const auto* window = ImGui::FindWindowByName(windowName);
     if (window == nullptr)
+        return std::nullopt;
+    const auto& vertices = window->DrawList->VtxBuffer;
+    return std::span<const ImDrawVert>(vertices.Data, static_cast<std::size_t>(vertices.Size));
+}
+
+inline auto WindowDrawListColors(const char* windowName) -> std::vector<std::uint32_t> {
+    std::vector<std::uint32_t> colors;
+    const auto vertices = WindowDrawListVertices(windowName);
+    if (!vertices)
         return colors;
-    for (const auto& vertex : window->DrawList->VtxBuffer)
+    for (const auto& vertex : *vertices)
         colors.push_back(vertex.col);
     return colors;
 }
@@ -375,8 +386,20 @@ inline void SetFrameDelta(float seconds) {
     ImGui::GetIO().DeltaTime = seconds;
 }
 
+inline void QueueMouseButton(ImGuiMouseButton button, bool down) {
+    ImGui::GetIO().AddMouseButtonEvent(button, down);
+}
+
 inline void QueuePrimaryMouseButton(bool down) {
-    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+    QueueMouseButton(ImGuiMouseButton_Left, down);
+}
+
+inline void QueueFocus(bool focused) {
+    ImGui::GetIO().AddFocusEvent(focused);
+}
+
+inline void EnableKeyboardNavigation() {
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 }
 
 inline void QueueMouseWheel(float vertical) {

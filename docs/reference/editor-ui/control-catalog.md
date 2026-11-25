@@ -608,8 +608,9 @@ Preferences…（Ctrl+,）打开 General，Global Toolbar 的齿轮打开本进�
 -   网格中的文件夹使用 `EditorAssetFolderPreview`（内容区尺寸）与居中名称，长名称中间省略；树与
   列表使用 20px `EditorAssetFolder` 角色（约 16–20 logical px），不得把 20px 拉到卡片预览尺寸。
   源树 Trash 节点使用 20px `EditorAssetTrash`，不得画成文件夹。贴图行使用 `EditorTexture`，
-  不得复用 Asset Browser 窗口图标。
-  常态背景融入主区，悬停时显示高亮。选中文件夹使用 `surfaceSelected` 与 Accent 描边/条。资产条目继续使用已有预览卡片。
+  不得复用 Asset Browser 窗口图标。Scene 资产沿用单色 `EditorSceneRoot`，不使用彩色工作区页签图标。
+  网格文件夹使用相同的正方形预览区域和标题基线，但常态无底色，54 logical px 图标居中。
+  悬停只高亮整卡；选中整卡使用 `surfaceSelected` 与 Accent 描边。
 - Import/Reimport、资产 Rename/Move、Trash/Restore 复用命令菜单、owner-window 文件选择器
   与标准对话框。文件夹 New Folder / Rename 走就地命名 recipe，不进入资产对话框。动作角色和危险操作后果继续服从本目录的 Action Semantics。
 - 右键资产先选择该资产，再打开该对象的命令菜单：活源为 Reimport / Rename / Move / Delete；Trash
@@ -639,8 +640,10 @@ Preferences…（Ctrl+,）打开 General，Global Toolbar 的齿轮打开本进�
   Clear Baked 仅解除引用，不从 Browser 删除结果；历史结果不按同名合并。归组是展示关系，
   不是 Scene 的持久 subasset；不改 recipe、sidecar 或文件名。无新缩略图或独立打开工具。
 - Texture 资产和贴图子卡在缩略图 Ready 时，按原图宽高比居中显示实际图像；Mesh 显示携带导入材质的
-  网格，Material（含子资产）显示内置球体上的材质。Pending / Unavailable 沿用现有占位图，不绘制
-  旋转进度动画；Prefab / Scene 保留占位图。surface 只显示产品传入的 UI 纹理句柄、UV 和状态，
+  网格，Material（含子资产）显示内置球体上的材质。1:1 图像铺满预览井，其他比例居中且不拉伸；
+  资产标题中间省略，二级说明尾部省略。Pending / Unavailable 与没有预览的 Prefab / Scene 等采用
+  同一模板：暗井、居中弱对比类型图标、井底 2 logical px 类型色条。surface 只显示产品传入的
+  UI 纹理句柄、UV 和状态，
   并回报可见卡片身份；后台读取、缓存、GPU 上传和离屏预览由产品 owner 调度。预览使用专用 world
   和输出，不进入编辑场景或四个视口槽；网格及材质缩略图只在会话内缓存，与贴图共用一张图集。
 - 资产拖放使用现有 Viewport 放置政策；表面只提交意图，合法性和 Scene 命令由业务 owner 处理。

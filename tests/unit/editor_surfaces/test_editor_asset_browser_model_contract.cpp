@@ -363,7 +363,7 @@ TEST(EditorAssetBrowserModelContract, EqualNamesUseStableIdAsDeterministicTieBre
 TEST(EditorAssetBrowserLayoutContract, GridScrollbarReservesWidthOnlyWhenNeeded) {
     const auto layoutScale = duct::test::MakeLayoutScale();
     const auto fitting =
-        asset_browser::ComputeContentLayout(1400.0F, 260.0F, 12, asset_browser::ViewMode::Grid,
+        asset_browser::ComputeContentLayout(1400.0F, 320.0F, 12, asset_browser::ViewMode::Grid,
                                             asset_browser::ThumbnailSize::Medium, layoutScale);
     const auto overflowing =
         asset_browser::ComputeContentLayout(520.0F, 120.0F, 12, asset_browser::ViewMode::Grid,
@@ -562,11 +562,11 @@ TEST(EditorAssetBrowserModelContract, GridCellsHaveUniformSizeAndWrapByColumnCou
         ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
         const auto& layout = result.Unwrap();
         EXPECT_EQ(layout.columns, 2U);
-        EXPECT_FLOAT_EQ(layout.itemWidth, 112.0F * unit);
-        EXPECT_NEAR(layout.itemHeight, 107.44F * unit, 0.001F);
+        EXPECT_FLOAT_EQ(layout.itemWidth, 108.0F * unit);
+        EXPECT_NEAR(layout.itemHeight, 144.0F * unit, 0.001F);
         ASSERT_EQ(layout.gridRowTop.size(), 3U);
-        EXPECT_NEAR(layout.gridRowTop[1] - layout.gridRowTop[0], 117.44F * unit, 0.001F);
-        EXPECT_NEAR(layout.gridRowTop[2] - layout.gridRowTop[1], 117.44F * unit, 0.001F);
+        EXPECT_NEAR(layout.gridRowTop[1] - layout.gridRowTop[0], 154.0F * unit, 0.001F);
+        EXPECT_NEAR(layout.gridRowTop[2] - layout.gridRowTop[1], 154.0F * unit, 0.001F);
     }
 }
 

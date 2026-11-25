@@ -150,7 +150,9 @@ TEST(EditorGlobalToolbarContract, GearShowsSelectionOnlyWhileSettingsIsOpen) {
         EXPECT_TRUE(result.Unwrap().intents.empty());
         const auto target = frame.ObservedSemanticTarget().Unwrap().logicalRect;
         bool accentInsideGear = false;
-        for (const auto& v : ImGui::GetWindowDrawList()->VtxBuffer) {
+        const auto vertices = dgui::test::WindowDrawListVertices("settings gear");
+        ASSERT_TRUE(vertices.has_value());
+        for (const auto& v : *vertices) {
             if (v.col == accent && v.pos.x >= target.min.x && v.pos.x <= target.max.x &&
                 v.pos.y >= target.min.y && v.pos.y <= target.max.y)
                 accentInsideGear = true;

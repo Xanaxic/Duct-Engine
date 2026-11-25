@@ -90,6 +90,20 @@ constexpr render::OwnerThreadToken kEditorRenderOwner{1};
 constexpr std::uint32_t kEditorFramesInFlight = 2;
 constexpr auto kMemorySampleInterval = std::chrono::seconds(1);
 
+// The thumbnail output traverses Forward's unit-exposure ACES fit before entering the UI atlas.
+[[nodiscard]] auto ThumbnailSceneClear(math::float4 displayColor) noexcept -> rhi::ClearColor {
+    const auto canvasColor = dgui::PackColor(displayColor);
+    const auto channel = [canvasColor](std::uint32_t shift) {
+        // Invert the quadratic rational fit in postprocess/tonemap.frag.hlsl. DGUI consumes
+        // packed linear values; match its 8-bit quantization before the display transform.
+        const float target = static_cast<float>((canvasColor >> shift) & 0xFFU) / 255.0F;
+        const float a = 2.51F - 2.43F * target;
+        const float b = 0.03F - 0.59F * target;
+        return (-b + std::sqrt(b * b + 4.F * a * 0.14F * target)) / (2.F * a);
+    };
+    return {channel(0), channel(8), channel(16), 1.0F};
+}
+
 [[nodiscard]] auto BeginStartupGate(app::StartupGateWriter* writer,
                                     const app::StartupGateSpec& gate) -> Result<void> {
     if (writer == nullptr) {
@@ -1189,10 +1203,13 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
                             engine, impl_->fallbackViewportSize->width,
                             impl_->fallbackViewportSize->height,
                             engine.rhiDevice->GetFeatureProfile().supportsWireframeFill));
-        DUCT_TRY_ASSIGN(impl_->thumbnailView,
-                        impl_->thumbnails.PreparePreview(
-                            *engine.resourceRegistry, *engine.assetRegistry,
-                            render::FrameKind::SceneWithUiComposite, impl_->previewClearColor));
+        DUCT_TRY_ASSIGN(const auto thumbnailWell,
+                        ui_theme::TryColor(impl_->uiHost->UiRuntime().ThemeStore(),
+                                           ui_theme::ColorRole::SurfaceThumbnail));
+        DUCT_TRY_ASSIGN(impl_->thumbnailView, impl_->thumbnails.PreparePreview(
+                                                  *engine.resourceRegistry, *engine.assetRegistry,
+                                                  render::FrameKind::SceneWithUiComposite,
+                                                  ThumbnailSceneClear(thumbnailWell)));
         return Result<void>::Ok();
     }();
     if (semanticResult.IsOk() && drawingErrorPresentation) {

@@ -20,6 +20,29 @@ constexpr std::size_t kReviewRootAssetCount = 64;
 constexpr std::size_t kReviewNestedAssetCount = 4;
 constexpr std::size_t kMaximumSearchLength = 1024;
 constexpr std::string_view kReviewRootFolderId = "content:/";
+constexpr std::string_view kCardGalleryId = "content:/ReviewFolder-1";
+
+struct GalleryCard {
+    std::string_view label;
+    std::string_view type;
+    std::string_view extension;
+    ui_theme::EditorIconRole icon;
+    asset_browser::PreviewKind preview;
+};
+
+using asset_browser::PreviewKind;
+using ui_theme::EditorIconRole;
+constexpr GalleryCard kGalleryCards[]{
+    {"Archway - Carved Limestone", "Static Mesh", ".ductmesh", EditorIconRole::EditorMesh,
+     PreviewKind::Mesh},
+    {"Brushed Brass", "Material", ".ductmat", EditorIconRole::EditorMaterial,
+     PreviewKind::Material},
+    {"Carved Limestone Pilaster - Normal", "Texture", ".ducttex", EditorIconRole::EditorTexture,
+     PreviewKind::Texture},
+    {"Door Assembly", "Prefab", ".ductprefab", EditorIconRole::EditorPrefab, PreviewKind::Prefab},
+    {"East Courtyard", "Scene", ".ductscene", EditorIconRole::EditorSceneRoot, PreviewKind::Scene},
+    {"Facade Survey Notes", "File", ".txt", EditorIconRole::EditorObject, PreviewKind::Generic},
+};
 
 [[nodiscard]] auto IsValidFilter(asset_browser::Filter value) noexcept -> bool {
     return static_cast<std::uint8_t>(value) <=
@@ -44,7 +67,7 @@ constexpr std::string_view kReviewRootFolderId = "content:/";
 
 auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
     AssetBrowserVisualReview review;
-    review.folderStorage_.reserve(kReviewFolderCount + 1);
+    review.folderStorage_.reserve(kReviewFolderCount + 2);
     review.folderStorage_.push_back({.stableId = std::string(kReviewRootFolderId),
                                      .label = "Review Content",
                                      .parentIndex = asset_browser::kNoFolder,
@@ -56,8 +79,14 @@ auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
                                          .label = "Review Folder " + number,
                                          .parentIndex = 0,
                                          .depth = 1,
-                                         .expandable = false});
+                                         .expandable = index == 0});
     }
+
+    review.folderStorage_.insert(review.folderStorage_.begin() + 2,
+                                 {.stableId = std::string(kCardGalleryId) + "/Details",
+                                  .label = "Details",
+                                  .parentIndex = 1,
+                                  .depth = 2});
 
     review.assetStorage_.reserve(kReviewRootAssetCount +
                                  kReviewFolderCount * kReviewNestedAssetCount);
@@ -72,6 +101,19 @@ auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
                                         .modified = "Visual Review",
                                         .icon = ui_theme::EditorIconRole::EditorMesh,
                                         .preview = asset_browser::PreviewKind::Mesh});
+    }
+    for (const auto& card : kGalleryCards) {
+        review.assetStorage_.push_back({.stableId = std::string(kCardGalleryId) + "/" +
+                                                    std::string(card.label) +
+                                                    std::string(card.extension),
+                                        .parentFolderId = std::string(kCardGalleryId),
+                                        .label = std::string(card.label),
+                                        .type = std::string(card.type),
+                                        .extension = std::string(card.extension),
+                                        .size = "256 KB",
+                                        .modified = "Visual Review",
+                                        .icon = card.icon,
+                                        .preview = card.preview});
     }
     for (std::size_t folder = 0; folder < kReviewFolderCount; ++folder) {
         const auto folderNumber = std::to_string(folder + 1);
@@ -91,10 +133,10 @@ auto AssetBrowserVisualReview::Create() -> Result<AssetBrowserVisualReview> {
         }
     }
 
-    review.state_.currentFolderId = std::string(kReviewRootFolderId);
-    review.state_.history = {review.state_.currentFolderId};
-    review.state_.historyIndex = 0;
-    review.state_.viewMode = asset_browser::ViewMode::List;
+    review.state_.currentFolderId = std::string(kCardGalleryId);
+    review.state_.history = {std::string(kReviewRootFolderId), review.state_.currentFolderId};
+    review.state_.historyIndex = 1;
+    review.state_.viewMode = asset_browser::ViewMode::Grid;
     review.state_.thumbnailSize = asset_browser::ThumbnailSize::Medium;
     review.state_.surface = {.preferredSourcesWidth = 232.0F,
                              .sourceScroll = 0.0F,

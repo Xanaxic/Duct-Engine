@@ -17,7 +17,7 @@ namespace duct::editor {
 inline constexpr std::uint32_t kThumbnailExtent = 128;
 inline constexpr std::uint32_t kThumbnailAtlasExtent = 2048;
 inline constexpr std::size_t kThumbnailCellCount = 256;
-inline constexpr std::size_t kThumbnailUploadsPerFrame = 2;
+inline constexpr std::size_t kThumbnailUploadsPerFrame = 8;
 
 [[nodiscard]] auto ResizeTextureThumbnail(const resource::TextureResource& source)
     -> resource::TextureResource;

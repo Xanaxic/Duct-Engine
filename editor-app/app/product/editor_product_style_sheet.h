@@ -47,6 +47,7 @@ struct ProductPalette {
     dgui::Color surfaceActive = 0;
     dgui::Color surfaceSelected = 0;
     dgui::Color shadow = 0;
+    dgui::Color info = 0;
     dgui::Color success = 0;
     dgui::Color warning = 0;
     dgui::Color error = 0;

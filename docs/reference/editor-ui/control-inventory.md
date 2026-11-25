@@ -568,8 +568,8 @@ section 折叠和滚动；Inspector 属性编辑明确拒绝。它不写入 `Sce
 组合均明确拒绝该参数。
 
 `--editor-asset-browser-visual-review --project <path>` 为 Asset Browser 提供独立的 app-private
-确定性目录、资产与 UI state，使 source tree 和 content 两处在正式 Workspace composition 中同时
-形成真实 overflow，供人工检查 wheel 与 thumb drag。fixture capabilities 对 Import/Create 等真实 IO
+确定性目录、资产与 UI state。默认网格展示文件夹和各种资产占位，并包含必须省略的长标题；
+根目录与左侧树仍提供 overflow，供检查 wheel 与 thumb drag。fixture capabilities 对 Import/Create 等真实 IO
 动作保持 fail-closed，所有 Asset Browser typed intents 只回到 fixture owner，不进入真实项目 dispatcher。
 无该参数时，Asset Browser 仍只消费项目 `Content` 扫描结果；Release、无项目和 Project Manager
 preview 组合均明确拒绝该参数。

@@ -143,12 +143,11 @@ namespace {
             .accentHigh = palette.accentHigh,
             .surfaceSelected = palette.surfaceSelected,
             .folder = Srgb(201, 164, 73),
-            .meshStrip = Srgb(91, 132, 172, 200),
-            .prefabStrip = Srgb(79, 163, 160, 200),
-            .materialBase = Srgb(25, 25, 23),
-            .materialMid = Srgb(58, 58, 54),
-            .materialHighlight = Srgb(112, 112, 105),
-            .textureNeutral = Srgb(66, 61, 53)};
+            .meshStrip = dgui::WithAlpha(palette.info, 140),
+            .prefabStrip = dgui::WithAlpha(palette.success, 140),
+            .materialStrip = dgui::WithAlpha(palette.accent, 140),
+            .textureStrip = dgui::WithAlpha(palette.gizmoZ, 140),
+            .sceneStrip = dgui::WithAlpha(palette.warning, 140)};
 }
 
 [[nodiscard]] auto BuildWorkTrayStyle(const ProductPalette& palette) noexcept -> WorkTrayStyle {

@@ -125,6 +125,9 @@ struct Model {
     bool canNavigateForward = false;
 };
 
+inline constexpr float kCardPreviewInset = 4.0F;
+inline constexpr float kCardFooterHeight = 36.0F;
+
 struct ContentLayout {
     bool scrollbarVisible = false;
     float contentWidth = 0.0F;

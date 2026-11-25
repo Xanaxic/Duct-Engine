@@ -484,15 +484,20 @@ auto AssetThumbnails::BuildFrameGraph(frame_graph::Builder& builder,
         entry.width = texture.GetWidth();
         entry.height = texture.GetHeight();
         std::vector<std::byte> bytes(static_cast<std::size_t>(impl_->cellBytes));
-        for (std::uint32_t y = 0; y < kThumbnailExtent; ++y) {
-            for (std::uint32_t x = 0; x < kThumbnailExtent; ++x) {
-                const auto pixel =
-                    (static_cast<std::size_t>(std::min(y, entry.height - 1)) * entry.width +
-                     std::min(x, entry.width - 1)) *
-                    4;
-                std::memcpy(bytes.data() + y * impl_->pitch + x * 4,
-                            texture.GetData().data() + pixel, 4);
+        constexpr std::size_t kPixelBytes = 4;
+        const auto rowBytes = entry.width * kPixelBytes;
+        const auto pixels = texture.GetData();
+        for (std::uint32_t y = 0; y < entry.height; ++y) {
+            auto* row = bytes.data() + y * impl_->pitch;
+            std::memcpy(row, pixels.data() + y * rowBytes, rowBytes);
+            // Extend the edge so linear sampling cannot pull in a neighboring atlas cell.
+            for (auto x = entry.width; x < kThumbnailExtent; ++x) {
+                std::memcpy(row + x * kPixelBytes, row + rowBytes - kPixelBytes, kPixelBytes);
             }
+        }
+        const auto* lastRow = bytes.data() + (entry.height - 1) * impl_->pitch;
+        for (auto y = entry.height; y < kThumbnailExtent; ++y) {
+            std::memcpy(bytes.data() + y * impl_->pitch, lastRow, kThumbnailExtent * kPixelBytes);
         }
         const auto offset = impl_->uploads.size() * impl_->cellBytes;
         auto write = impl_->device->WriteBuffer(impl_->staging.at(frame.frameSlot), offset, bytes);

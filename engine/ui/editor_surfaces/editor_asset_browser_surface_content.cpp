@@ -20,9 +20,15 @@ namespace duct::editor::asset_browser {
 
 namespace {
 
+[[nodiscard]] auto CardPreview(const DrawContext& context, const Rect& card) -> Rect {
+    const float inset = Scaled(context, kCardPreviewInset);
+    const float size = card.width - 2.0F * inset;
+    return {card.x + inset, card.y + inset, size, size};
+}
+
 [[nodiscard]] auto DrawAssetPreview(DrawContext& context, const Rect& preview,
                                     const AssetModel& asset) -> Result<void> {
-    DUCT_TRY(Fill(context, preview, context.desc.style.thumbnail, Scaled(context, 3.0F)));
+    DUCT_TRY(Fill(context, preview, context.desc.style.thumbnail));
     if (asset.thumbnail.state == ThumbnailState::Ready) {
         const float ratio = asset.thumbnail.aspectRatio;
         const float width = std::min(preview.width, preview.height * ratio);
@@ -33,54 +39,40 @@ namespace {
                                        {min.x + width, min.y + height}, asset.thumbnail.uv,
                                        0xFFFFFFFFU);
     }
-    const dgui::Vec2 center{.x = preview.x + preview.width * 0.5F,
-                            .y = preview.y + preview.height * 0.5F};
+    const auto& style = context.desc.style;
+    dgui::Color strip;
     switch (asset.preview) {
-    case PreviewKind::Material:
-        DUCT_TRY(context.canvas.AddCircleFilled(center, Scaled(context, 22.0F),
-                                                context.desc.style.materialBase, 32));
-        DUCT_TRY(context.canvas.AddCircleFilled(
-            {.x = center.x - Scaled(context, 3.0F), .y = center.y - Scaled(context, 4.0F)},
-            Scaled(context, 16.0F), context.desc.style.materialMid, 32));
-        return context.canvas.AddCircleFilled(
-            {.x = center.x - Scaled(context, 7.0F), .y = center.y - Scaled(context, 8.0F)},
-            Scaled(context, 6.0F), context.desc.style.materialHighlight, 24);
-    case PreviewKind::Texture: {
-        DUCT_TRY(Fill(
-            context,
-            {preview.x + preview.width * 0.42F, preview.y + context.scale.Value(),
-             preview.width * 0.58F - context.scale.Value(), preview.height - Scaled(context, 2.0F)},
-            dgui::WithAlpha(context.desc.style.textureNeutral, 190), Scaled(context, 2.0F)));
-        for (int line = 1; line < 4; ++line) {
-            const float lineX = preview.x + preview.width * static_cast<float>(line) / 4.0F;
-            DUCT_TRY(VerticalLine(context, lineX, preview.y + Scaled(context, 3.0F),
-                                  preview.y + preview.height - Scaled(context, 3.0F),
-                                  dgui::WithAlpha(context.desc.style.borderStrong, 80)));
-        }
-        return Result<void>::Ok();
-    }
     case PreviewKind::Mesh:
-    case PreviewKind::Prefab: {
-        const auto strip = asset.preview == PreviewKind::Mesh ? context.desc.style.meshStrip
-                                                              : context.desc.style.prefabStrip;
-        DUCT_TRY(Fill(context,
-                      {preview.x, preview.y + preview.height - Scaled(context, 3.0F), preview.width,
-                       Scaled(context, 3.0F)},
-                      strip));
-        return Icon(context, asset.icon,
-                    {center.x - Scaled(context, 16.0F), center.y - Scaled(context, 18.0F),
-                     Scaled(context, 32.0F), Scaled(context, 32.0F)},
-                    0xFFFFFFFFU);
-    }
+        strip = style.meshStrip;
+        break;
+    case PreviewKind::Prefab:
+        strip = style.prefabStrip;
+        break;
+    case PreviewKind::Material:
+        strip = style.materialStrip;
+        break;
+    case PreviewKind::Texture:
+        strip = style.textureStrip;
+        break;
     case PreviewKind::Scene:
+        strip = style.sceneStrip;
+        break;
     case PreviewKind::Generic:
-        return Icon(context, asset.icon,
-                    {center.x - Scaled(context, 16.0F), center.y - Scaled(context, 18.0F),
-                     Scaled(context, 32.0F), Scaled(context, 32.0F)},
-                    context.desc.style.textSecondary);
+        strip = dgui::WithAlpha(style.textMuted, 110);
+        break;
+    default:
+        return Result<void>::Err(ErrorCode::InvalidData, "Asset preview kind is invalid",
+                                 ErrorSubsystem::Editor);
     }
-    return Result<void>::Err(ErrorCode::InvalidData, "Asset preview kind is invalid",
-                             ErrorSubsystem::Editor);
+    const float stripHeight = Scaled(context, 2.0F);
+    DUCT_TRY(Fill(context,
+                  {preview.x, preview.y + preview.height - stripHeight, preview.width, stripHeight},
+                  strip));
+    const float size = Scaled(context, 28.0F);
+    return Icon(context, asset.icon,
+                {preview.x + (preview.width - size) * 0.5F,
+                 preview.y + (preview.height - size) * 0.5F, size, size},
+                style.textMuted);
 }
 
 struct ListColumn {
@@ -340,11 +332,12 @@ struct ContentItem {
     }
     const bool selected = FolderShowsSelectionChrome(context.desc.model, folder.stableId);
     if (grid) {
-        DUCT_TRY(Fill(context, rect,
-                      selected ? context.desc.style.surfaceSelected
-                               : (interaction.hovered ? context.desc.style.raisedHover
-                                                      : context.desc.style.canvas),
-                      Scaled(context, 4.0F)));
+        if (selected || interaction.hovered) {
+            DUCT_TRY(
+                Fill(context, rect,
+                     selected ? context.desc.style.surfaceSelected : context.desc.style.raisedHover,
+                     Scaled(context, 4.0F)));
+        }
         if (selected) {
             DUCT_TRY(Stroke(context, rect, context.desc.style.accent, Scaled(context, 4.0F),
                             Scaled(context, 1.5F)));
@@ -354,16 +347,15 @@ struct ContentItem {
     }
     DUCT_TRY_ASSIGN(auto clip, context.canvas.BeginClipScope({.min = Min(rect), .max = Max(rect)}));
     if (grid) {
-        const float previewHeight =
-            std::max(Scaled(context, 38.0F), rect.height - Scaled(context, 38.0F));
-        const float iconSize = Scaled(context, 48.0F);
+        const auto preview = CardPreview(context, rect);
+        const float iconSize = Scaled(context, 54.0F);
         DUCT_TRY(Icon(context, ui_theme::EditorIconRole::EditorAssetFolderPreview,
-                      {rect.x + (rect.width - iconSize) * 0.5F,
-                       rect.y + (previewHeight - iconSize) * 0.5F, iconSize, iconSize},
+                      {preview.x + (preview.width - iconSize) * 0.5F,
+                       preview.y + (preview.height - iconSize) * 0.5F, iconSize, iconSize},
                       context.desc.style.folder));
-        const Rect nameRect{rect.x + Scaled(context, 4.0F),
-                            rect.y + previewHeight + Scaled(context, 4.0F),
-                            rect.width - Scaled(context, 8.0F), Scaled(context, 28.0F)};
+        const float footerTop = preview.y + preview.height;
+        const Rect nameRect{rect.x + Scaled(context, 5.0F), footerTop + Scaled(context, 1.0F),
+                            rect.width - Scaled(context, 10.0F), Scaled(context, 18.0F)};
         if (editing) {
             const bool visibleInTree = SourceTreeShowsItem(context, folder.stableId);
             const bool ownsEditor = RenameEditorStartsHere(
@@ -376,11 +368,10 @@ struct ContentItem {
                                                      rect.width - Scaled(context, 10.0F),
                                                      dgui::TextElideMode::Middle));
             DUCT_TRY_ASSIGN(auto measured, Measure(context, context.desc.fonts.body, label.text));
-            DUCT_TRY(Text(context, context.desc.fonts.body,
-                          {rect.x + (rect.width - measured.x) * 0.5F,
-                           rect.y + previewHeight + Scaled(context, 7.0F)},
-                          label.text,
-                          selected ? context.desc.style.text : context.desc.style.textSecondary));
+            DUCT_TRY(Text(
+                context, context.desc.fonts.body,
+                {rect.x + (rect.width - measured.x) * 0.5F, footerTop + Scaled(context, 4.0F)},
+                label.text, selected ? context.desc.style.text : context.desc.style.textSecondary));
         }
     } else {
         DUCT_TRY(Icon(context, ui_theme::EditorIconRole::EditorAssetFolder,
@@ -516,10 +507,8 @@ struct ContentItem {
             const std::string cardId =
                 "editor.asset_browser.asset.card." + std::string(asset.stableId);
             context.result.visibleAssetIds.emplace_back(asset.stableId);
-            const float previewHeight =
-                std::max(Scaled(context, 38.0F), card.height - Scaled(context, 38.0F));
-            const Rect preview{card.x + Scaled(context, 4.0F), card.y + Scaled(context, 4.0F),
-                               card.width - Scaled(context, 8.0F), previewHeight};
+            const auto preview = CardPreview(context, card);
+            const float footerTop = preview.y + preview.height;
             const Rect expand{preview.x + Scaled(context, 3.0F), preview.y + Scaled(context, 3.0F),
                               Scaled(context, 16.0F), Scaled(context, 16.0F)};
             DUCT_TRY_ASSIGN(auto entry, DrawAssetEntry(context, asset, card, cardId, expand,
@@ -538,18 +527,20 @@ struct ContentItem {
             DUCT_TRY(DrawAssetPreview(context, preview, asset));
             DUCT_TRY_ASSIGN(auto cardClip,
                             context.canvas.BeginClipScope({.min = Min(card), .max = Max(card)}));
+            const float labelX = card.x + Scaled(context, 5.0F);
+            const float labelWidth = card.width - Scaled(context, 10.0F);
             if (editing) {
-                const Rect nameRect{card.x + Scaled(context, 5.0F),
-                                    card.y + previewHeight + Scaled(context, 4.0F),
-                                    card.width - Scaled(context, 10.0F), Scaled(context, 18.0F)};
+                const Rect nameRect{labelX, footerTop + Scaled(context, 1.0F), labelWidth,
+                                    Scaled(context, 18.0F)};
                 DUCT_TRY(DrawRenameField(context, nameRect, asset.stableId, context.desc.fonts.body,
                                          entry.ownsRenameEditor));
             } else {
+                DUCT_TRY_ASSIGN(auto label,
+                                context.canvas.ElideText(context.desc.fonts.body, asset.label,
+                                                         labelWidth, dgui::TextElideMode::Middle));
                 DUCT_TRY(
                     Text(context, context.desc.fonts.body,
-                         {.x = card.x + Scaled(context, 5.0F),
-                          .y = card.y + previewHeight + Scaled(context, 7.0F)},
-                         asset.label,
+                         {labelX, footerTop + Scaled(context, 4.0F)}, label.text,
                          selected ? context.desc.style.text : context.desc.style.textSecondary));
             }
             std::string caption = LocationCaption(asset.folderRelativePath);
@@ -559,10 +550,12 @@ struct ContentItem {
             caption += asset.status.empty()
                            ? std::string(asset.type)
                            : std::string(asset.type) + " · " + std::string(asset.status);
+            DUCT_TRY_ASSIGN(auto captionLabel,
+                            context.canvas.ElideText(context.desc.fonts.annotation, caption,
+                                                     labelWidth, dgui::TextElideMode::End));
             DUCT_TRY(Text(context, context.desc.fonts.annotation,
-                          {.x = card.x + Scaled(context, 5.0F),
-                           .y = card.y + previewHeight + Scaled(context, 22.0F)},
-                          caption, context.desc.style.textMuted));
+                          {labelX, footerTop + Scaled(context, 20.0F)}, captionLabel.text,
+                          context.desc.style.textMuted));
             DUCT_TRY(cardClip.End());
             if (asset.childCount > 0 && IsUnfiltered(context.desc.model)) {
                 DUCT_TRY(Fill(context, expand, context.desc.style.raised, Scaled(context, 3.0F)));

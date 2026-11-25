@@ -20,7 +20,7 @@ namespace {
 
 constexpr float kScrollbarWidth = 11.0F;
 constexpr float kGridGap = 10.0F;
-constexpr std::array<float, 3> kThumbnailWidths{88.0F, 112.0F, 140.0F};
+constexpr std::array<float, 3> kThumbnailWidths{88.0F, 108.0F, 136.0F};
 constexpr float kListRowHeight = 24.0F;
 constexpr float kSourceRowHeight = 29.0F;
 
@@ -100,7 +100,7 @@ constexpr float kSourceRowHeight = 29.0F;
     ContentLayout layout{};
     layout.contentWidth = width;
     layout.itemWidth = kThumbnailWidths[static_cast<std::size_t>(thumbnailSize)] * uiScale;
-    layout.itemHeight = layout.itemWidth * 0.62F + 38.0F * uiScale;
+    layout.itemHeight = layout.itemWidth + kCardFooterHeight * uiScale;
     const float gridGap = kGridGap * uiScale;
     const float usableWidth = std::max(layout.itemWidth, layout.contentWidth - 20.0F * uiScale);
     layout.columns = std::max<std::size_t>(

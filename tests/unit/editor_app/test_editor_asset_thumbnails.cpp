@@ -1,4 +1,5 @@
 #include "editor-app/app/product/editor_project_assets.h"
+#include "editor-app/app/product/editor_texture_thumbnail.h"
 #include "editor-app/app/render/editor_asset_thumbnails.h"
 #include "editor-app/app/render/editor_product_ui_host.h"
 #include "editor-app/app/render/editor_thumbnail_preview.h"
@@ -352,11 +353,21 @@ TEST_F(EditorAssetThumbnails, CurrentProjectTextureProducerReachesAtlasUpload) {
                                                .height = copy.region.height};
     ASSERT_TRUE(device_.CopyBufferToTexture(copy.src, copy.dst, region).IsOk());
     const auto& atlas = device_.GetTextureStorage(copy.dst);
-    const auto offset = (static_cast<std::size_t>(region.offsetY) * 2048 + region.offsetX) * 4;
-    EXPECT_EQ(atlas[offset], std::byte{16});
-    EXPECT_EQ(atlas[offset + 1], std::byte{32});
-    EXPECT_EQ(atlas[offset + 2], std::byte{64});
-    EXPECT_EQ(atlas[offset + 3], std::byte{255});
+    ASSERT_EQ(region.width, kThumbnailExtent);
+    ASSERT_EQ(region.height, kThumbnailExtent);
+    // The 1x1 source must fill the cell's gutters, including the last padded row.
+    for (const auto y : {0U, region.height - 1}) {
+        for (const auto x : {0U, region.width - 1}) {
+            const auto offset =
+                ((static_cast<std::size_t>(region.offsetY) + y) * kThumbnailAtlasExtent +
+                 region.offsetX + x) *
+                4;
+            EXPECT_EQ(atlas[offset], std::byte{16});
+            EXPECT_EQ(atlas[offset + 1], std::byte{32});
+            EXPECT_EQ(atlas[offset + 2], std::byte{64});
+            EXPECT_EQ(atlas[offset + 3], std::byte{255});
+        }
+    }
     thumbnails_.ConfirmSubmission();
     EXPECT_EQ(thumbnails_.Lookup(id).state, asset_browser::ThumbnailState::Ready);
 }

@@ -130,10 +130,9 @@ struct AssetBrowserFixture : duct::tests::ui_draw::Context {
                                                                .folder = 0xFF49A4C9U,
                                                                .meshStrip = 0xFFC08050U,
                                                                .prefabStrip = 0xFFA0A050U,
-                                                               .materialBase = 0xFF181818U,
-                                                               .materialMid = 0xFF383838U,
-                                                               .materialHighlight = 0xFF707070U,
-                                                               .textureNeutral = 0xFF403830U},
+                                                               .materialStrip = 0xFF704BA0U,
+                                                               .textureStrip = 0xFF904050U,
+                                                               .sceneStrip = 0xFF5080A0U},
                                                      .capabilities = capabilities,
                                                      .input = input.Unwrap()});
     if (delivery) {
@@ -234,6 +233,49 @@ TEST(EditorAssetBrowserSurfaceContract, DrawsThroughDguiWithoutOwningSessionStat
     EXPECT_TRUE(drawn.Unwrap().intents.empty());
 }
 
+TEST(EditorAssetBrowserSurfaceContract, FolderGridDrawsChromeOnlyOnHoverOrSelection) {
+    dgui::test::ImGuiContextGuard guard(1024, 420);
+    AssetBrowserFixture fixture;
+    ASSERT_TRUE(fixture.Initialize().IsOk());
+    dgui::Runtime runtime;
+    asset_browser::Model model{.folders = kFolders, .currentFolderId = "content"};
+    const auto draw = [&] {
+        return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1.0F,
+                                {.sourcesOpen = false}, {}, &model);
+    };
+    const auto hasColor = [](dgui::Color color) {
+        const auto colors = dgui::test::WindowDrawListColors("asset-browser");
+        return std::ranges::find(colors, color) != colors.end();
+    };
+    constexpr dgui::Color kWell = 0xFF080808U;
+    constexpr dgui::Color kHovered = 0xFF2A2A2AU;
+    constexpr dgui::Color kSelected = 0xFF3F3833U;
+    dgui::test::QueueMousePosition(4, 4);
+    ASSERT_TRUE(draw().IsOk());
+    const auto icon = fixture.icons.Icon(ui_theme::EditorIconRole::EditorAssetFolderPreview);
+    ASSERT_TRUE(icon.IsOk());
+    const auto uv = icon.Unwrap().uv;
+    const auto rect = dgui::test::FindWindowIconRect("asset-browser", {uv.u0, uv.v0, uv.u1, uv.v1});
+    ASSERT_TRUE(rect);
+    EXPECT_FLOAT_EQ(rect->max.x - rect->min.x, 54.0F);
+    EXPECT_FLOAT_EQ(rect->max.y - rect->min.y, 54.0F);
+    EXPECT_FALSE(hasColor(kWell));
+    EXPECT_FALSE(hasColor(kHovered));
+    EXPECT_FALSE(hasColor(kSelected));
+
+    dgui::test::QueueMousePosition((rect->min.x + rect->max.x) * .5F,
+                                   (rect->min.y + rect->max.y) * .5F);
+    ASSERT_TRUE(draw().IsOk());
+    EXPECT_TRUE(hasColor(kHovered));
+    EXPECT_FALSE(hasColor(kWell));
+
+    dgui::test::QueueMousePosition(4, 4);
+    model.selectedFolderId = "meshes";
+    ASSERT_TRUE(draw().IsOk());
+    EXPECT_TRUE(hasColor(kSelected));
+    EXPECT_FALSE(hasColor(kWell));
+}
+
 TEST(EditorAssetBrowserSurfaceContract, GridDrawsEveryPreviewKind) {
     constexpr std::array kKinds{
         std::pair{asset_browser::PreviewKind::Mesh, duct::ui_theme::EditorIconRole::EditorMesh},
@@ -242,7 +284,8 @@ TEST(EditorAssetBrowserSurfaceContract, GridDrawsEveryPreviewKind) {
                   duct::ui_theme::EditorIconRole::EditorMaterial},
         std::pair{asset_browser::PreviewKind::Texture,
                   duct::ui_theme::EditorIconRole::EditorTexture},
-        std::pair{asset_browser::PreviewKind::Scene, duct::ui_theme::EditorIconRole::EditorScene},
+        std::pair{asset_browser::PreviewKind::Scene,
+                  duct::ui_theme::EditorIconRole::EditorSceneRoot},
         std::pair{asset_browser::PreviewKind::Generic,
                   duct::ui_theme::EditorIconRole::EditorObject},
     };
@@ -337,7 +380,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, TreeRightClickSucceedsWhenSceneCardIs
             .label = "Main",
             .type = "Scene",
             .extension = ".ductscene",
-            .icon = duct::ui_theme::EditorIconRole::EditorScene,
+            .icon = duct::ui_theme::EditorIconRole::EditorSceneRoot,
             .preview = asset_browser::PreviewKind::Scene,
         },
     };
@@ -1668,40 +1711,45 @@ TEST(EditorAssetBrowserSurfaceInteraction, SourceTreeRenameUsesSourcesPresentati
 }
 
 TEST(EditorAssetBrowserSurfaceInteraction, ReadyThumbnailUsesItsUvAndAspectRatio) {
-    dgui::test::ImGuiContextGuard guard(1024, 420);
-    AssetBrowserFixture fixture;
-    ASSERT_TRUE(fixture.Initialize().IsOk());
-    dgui::Runtime runtime;
-    auto assets = kAssets;
-    const duct::ui_runtime::UiTextureHandle texture{314, 1};
-    assets[0].preview = asset_browser::PreviewKind::Texture;
-    assets[0].thumbnail = {.texture = texture,
-                           .uv = {.25F, .5F, .75F, 1.0F},
-                           .aspectRatio = 4.0F,
-                           .state = asset_browser::ThumbnailState::Ready};
-    const asset_browser::Model model{
-        .folders = kFolders, .assets = assets, .currentFolderId = "content"};
-    auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {500, 400}}, 1.0F,
-                                   {.sourcesOpen = false}, {}, &model);
-    ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-    const auto* window = ImGui::FindWindowByName("asset-browser");
-    ASSERT_NE(window, nullptr);
-    const auto& list = *window->DrawList;
-    bool found = false;
-    for (const auto& command : list.CmdBuffer) {
-        if (command.GetTexID() != static_cast<ImTextureID>(texture.Pack()))
-            continue;
-        ASSERT_EQ(command.ElemCount, 6U);
-        const auto& a = list.VtxBuffer[list.IdxBuffer[command.IdxOffset] + command.VtxOffset];
-        const auto& c = list.VtxBuffer[list.IdxBuffer[command.IdxOffset + 2] + command.VtxOffset];
-        EXPECT_NEAR((c.pos.x - a.pos.x) / (c.pos.y - a.pos.y), 4.0F, .001F);
-        EXPECT_FLOAT_EQ(a.uv.x, .25F);
-        EXPECT_FLOAT_EQ(a.uv.y, .5F);
-        EXPECT_FLOAT_EQ(c.uv.x, .75F);
-        EXPECT_FLOAT_EQ(c.uv.y, 1.0F);
-        found = true;
+    for (const float ratio : {1.0F, 4.0F}) {
+        dgui::test::ImGuiContextGuard guard(1024, 420);
+        AssetBrowserFixture fixture;
+        ASSERT_TRUE(fixture.Initialize().IsOk());
+        dgui::Runtime runtime;
+        auto assets = kAssets;
+        const duct::ui_runtime::UiTextureHandle texture{314, 1};
+        assets[0].preview = asset_browser::PreviewKind::Texture;
+        assets[0].thumbnail = {.texture = texture,
+                               .uv = {.25F, .5F, .75F, 1.0F},
+                               .aspectRatio = ratio,
+                               .state = asset_browser::ThumbnailState::Ready};
+        const asset_browser::Model model{
+            .folders = kFolders, .assets = assets, .currentFolderId = "content"};
+        auto result = DrawAssetBrowser(runtime, fixture, {{10, 10}, {500, 400}}, 1.0F,
+                                       {.sourcesOpen = false}, {}, &model);
+        ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
+        const auto* window = ImGui::FindWindowByName("asset-browser");
+        ASSERT_NE(window, nullptr);
+        const auto& list = *window->DrawList;
+        bool found = false;
+        for (const auto& command : list.CmdBuffer) {
+            if (command.GetTexID() != static_cast<ImTextureID>(texture.Pack()))
+                continue;
+            ASSERT_EQ(command.ElemCount, 6U);
+            const auto& a = list.VtxBuffer[list.IdxBuffer[command.IdxOffset] + command.VtxOffset];
+            const auto& c =
+                list.VtxBuffer[list.IdxBuffer[command.IdxOffset + 2] + command.VtxOffset];
+            // A square image fills both dimensions; a wide image keeps its ratio.
+            EXPECT_FLOAT_EQ(c.pos.x - a.pos.x, 100.0F);
+            EXPECT_FLOAT_EQ(c.pos.y - a.pos.y, 100.0F / ratio);
+            EXPECT_FLOAT_EQ(a.uv.x, .25F);
+            EXPECT_FLOAT_EQ(a.uv.y, .5F);
+            EXPECT_FLOAT_EQ(c.uv.x, .75F);
+            EXPECT_FLOAT_EQ(c.uv.y, 1.0F);
+            found = true;
+        }
+        EXPECT_TRUE(found);
     }
-    EXPECT_TRUE(found);
 }
 
 TEST(EditorAssetBrowserSurfaceInteraction, ReportsOnlyOnscreenGridCards) {
@@ -1787,10 +1835,10 @@ TEST(EditorAssetBrowserSurfaceInteraction, GridDrawsExpandedChildCardsOnIdleAll)
     ASSERT_TRUE(parent.has_value());
     ASSERT_TRUE(material.has_value());
     ASSERT_TRUE(texture.has_value());
-    EXPECT_NEAR(material->min.x - parent->min.x, 122.0F, 1.0F);
+    EXPECT_NEAR(material->min.x - parent->min.x, 118.0F, 1.0F);
     EXPECT_NEAR(material->min.y, parent->min.y, 1.0F);
     EXPECT_NEAR(texture->min.x, parent->min.x, 1.0F);
-    EXPECT_NEAR(texture->min.y - parent->min.y, 117.44F, 1.0F);
+    EXPECT_NEAR(texture->min.y - parent->min.y, 154.0F, 1.0F);
 }
 
 TEST(EditorAssetBrowserSurfaceInteraction, RightClickUnselectedAssetKeepsTargetPopupOpen) {
@@ -1957,7 +2005,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, BakedReflectionUsesLogicalLocationInB
                                   .extension = ".ductscene",
                                   .childCount = 1,
                                   .expanded = true,
-                                  .icon = ui_theme::EditorIconRole::EditorScene,
+                                  .icon = ui_theme::EditorIconRole::EditorSceneRoot,
                                   .preview = asset_browser::PreviewKind::Scene},
         asset_browser::AssetModel{.stableId = "asset.internal-id",
                                   .parentStableId = "scene.room",
@@ -1976,6 +2024,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, BakedReflectionUsesLogicalLocationInB
                                .currentFolderId = "content",
                                .selectedAssetId = "asset.internal-id"};
     for (const auto mode : {asset_browser::ViewMode::Grid, asset_browser::ViewMode::List}) {
+        SCOPED_TRACE(static_cast<int>(mode));
         model.viewMode = mode;
         auto draw = [&] {
             return DrawAssetBrowser(runtime, fixture, {{10, 10}, {1000, 400}}, 1,
@@ -1993,6 +2042,7 @@ TEST(EditorAssetBrowserSurfaceInteraction, BakedReflectionUsesLogicalLocationInB
         const auto pointerX = (name->min.x + name->max.x) * 0.5F;
         const auto pointerY = (name->min.y + name->max.y) * 0.5F;
         dgui::test::QueueMousePosition(pointerX, pointerY);
+        ASSERT_TRUE(draw().IsOk());
         dgui::test::QueuePrimaryMouseButton(true);
         auto pressed = draw();
         ASSERT_TRUE(pressed.IsOk());
@@ -2005,7 +2055,8 @@ TEST(EditorAssetBrowserSurfaceInteraction, BakedReflectionUsesLogicalLocationInB
                 return selection && selection->stableId == "asset.internal-id";
             });
         };
-        EXPECT_TRUE(selected(pressed.Unwrap()) || selected(released.Unwrap()));
+        EXPECT_TRUE(selected(pressed.Unwrap()) || selected(released.Unwrap()))
+            << "label center: (" << pointerX << ", " << pointerY << ")";
     }
 }
 

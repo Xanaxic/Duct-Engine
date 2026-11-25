@@ -85,10 +85,9 @@ struct Style {
     dgui::Color folder = 0;
     dgui::Color meshStrip = 0;
     dgui::Color prefabStrip = 0;
-    dgui::Color materialBase = 0;
-    dgui::Color materialMid = 0;
-    dgui::Color materialHighlight = 0;
-    dgui::Color textureNeutral = 0;
+    dgui::Color materialStrip = 0;
+    dgui::Color textureStrip = 0;
+    dgui::Color sceneStrip = 0;
 };
 
 struct Desc {

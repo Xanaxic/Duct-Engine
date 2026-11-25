@@ -126,7 +126,9 @@ backend 的类名保留 `imgui_backend` 只是实现事实；native type 不越�
   Browser 拖放仅传 ProjectId/sessionEpoch/AssetId；drop 在提交阶段复核源、manifest、资源绑定
   和材质槽，经现有 `SceneEditCoordinator` / `CreateMeshEntityCommand` 创建实体。
   放置按材质槽支持多子网格，每个槽必须有导入的材质身份；Undo/Redo 和保存重开使用持久身份。
-  自动化闭环已接通；人工视觉与交互验收待维护者执行，真实缩略图属于后续 Preview 工作。
+  缩略图由 `AssetThumbnails` 按可见卡片调度，后台只读 DTEX 目标 mip，
+  每帧最多上传 8 张贴图；网格与材质使用独立 Forward world，显示背景跟随主题预览井。
+  卡片的比例、占位和交互见[控件目录](../../reference/editor-ui/control-catalog.md)。
 - 正式 Editor 的 `ProductUiHost` 实现 typed managed-window platform bridge；
   `EditorWindowHostRuntime` 为每个 Workspace/Tool host 独立配置 Duct custom chrome、提交 hit-test，并把
   Workspace close 映射为 return transaction、Tool close 映射为 hide transaction。状态迁移提交前 host 不得

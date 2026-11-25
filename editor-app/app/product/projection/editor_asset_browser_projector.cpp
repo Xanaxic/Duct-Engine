@@ -164,7 +164,7 @@ struct ClassifiedAsset {
     }
     if (extension == ".ductscene") {
         return {.type = "Scene",
-                .icon = ui_theme::EditorIconRole::EditorScene,
+                .icon = ui_theme::EditorIconRole::EditorSceneRoot,
                 .preview = asset_browser::PreviewKind::Scene};
     }
     return {};

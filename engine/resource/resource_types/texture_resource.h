@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iosfwd>
 #include <span>
 #include <vector>
 
@@ -59,6 +60,17 @@ class TextureResource : public Resource {
     std::uint32_t mipLevels_ = 0;
     std::vector<std::byte> pixels_;
 };
+
+struct TextureFileMip {
+    TextureResource texture;
+    std::uint32_t sourceWidth;
+    std::uint32_t sourceHeight;
+};
+
+// Seekable full DTEX stream positioned at byte zero. Reads the header and only the deepest
+// available mip whose longest edge is at least targetEdge, or the base mip for smaller sources.
+[[nodiscard]] auto ReadTextureMipForExtent(std::istream& input, std::size_t fileSize,
+                                           std::uint32_t targetEdge) -> Result<TextureFileMip>;
 
 [[nodiscard]] auto WriteTextureToBytes(const TextureResource& texture)
     -> Result<std::vector<std::byte>>;

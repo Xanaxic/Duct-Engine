@@ -265,6 +265,7 @@ struct PendingProductFrame {
     DUCT_TRY(assign(palette.surfaceActive, ui_theme::ColorRole::SurfaceActive));
     DUCT_TRY(assign(palette.surfaceSelected, ui_theme::ColorRole::SurfaceSelected));
     DUCT_TRY(assign(palette.shadow, ui_theme::ColorRole::NavigationShadow));
+    DUCT_TRY(assign(palette.info, ui_theme::ColorRole::Info));
     DUCT_TRY(assign(palette.success, ui_theme::ColorRole::Success));
     DUCT_TRY(assign(palette.warning, ui_theme::ColorRole::Warning));
     DUCT_TRY(assign(palette.error, ui_theme::ColorRole::Error));
