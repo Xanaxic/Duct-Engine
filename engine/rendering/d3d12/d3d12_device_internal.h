@@ -83,7 +83,7 @@ struct Device::Impl {
                               std::uint64_t dstOffset, std::uint64_t size) -> Result<void> override;
         auto SetViewport(const Viewport& viewport) -> Result<void> override;
         auto SetScissor(const ScissorRect& rect) -> Result<void> override;
-        auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0)
+        auto SetVertexBufferAt(std::uint32_t slot, BufferHandle buffer, std::uint64_t offset = 0)
             -> Result<void> override;
         auto SetIndexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> override;
         auto SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
@@ -183,8 +183,8 @@ struct Device::Impl {
         PipelineHandle boundPipelineLayout_{};
         Format boundPipelineColorAttachmentFormat_ = Format::Undefined;
         Format boundPipelineDepthAttachmentFormat_ = Format::Undefined;
-        std::uint32_t boundVertexStride_ = 0;
-        bool hasBoundVertexBuffer_ = false;
+        VertexBufferStrides vertexStrides_{};
+        std::uint32_t requiredVertexSlots_ = 0, boundVertexSlots_ = 0;
         bool hasBoundIndexBuffer_ = false;
         std::vector<BindGroupHandle> usedBindGroups_;
         std::vector<BufferHandle> usedBuffers_;

@@ -368,8 +368,8 @@ auto Device::Impl::CommandList::Begin() -> Result<void> {
     boundPipelineColorAttachmentFormat_ = Format::Undefined;
     boundPipelineDepthAttachmentFormat_ = Format::Undefined;
     boundPipelineWritesDepth_ = false;
-    boundVertexStride_ = 0;
-    hasBoundVertexBuffer_ = false;
+    requiredVertexSlots_ = 0;
+    boundVertexSlots_ = 0;
     hasBoundIndexBuffer_ = false;
     usedBindGroups_.clear();
     usedBuffers_.clear();
@@ -1514,8 +1514,9 @@ auto Device::Impl::CommandList::SetPipeline(PipelineHandle pipeline) -> Result<v
     boundPipelineColorAttachmentFormat_ = pipelineRecord.colorAttachmentFormat;
     boundPipelineDepthAttachmentFormat_ = pipelineRecord.depthAttachmentFormat;
     boundPipelineWritesDepth_ = pipelineRecord.depthWriteEnable;
-    boundVertexStride_ = pipelineRecord.vertexStride;
-    hasBoundVertexBuffer_ = false;
+    vertexStrides_ = pipelineRecord.vertexStrides;
+    requiredVertexSlots_ = pipelineRecord.vertexSlots;
+    boundVertexSlots_ = 0;
     hasBoundIndexBuffer_ = false;
     return Result<void>::Ok();
 }
@@ -1559,8 +1560,8 @@ auto Device::Impl::CommandList::SetScissor(const ScissorRect& rect) -> Result<vo
     return Result<void>::Ok();
 }
 
-auto Device::Impl::CommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offset)
-    -> Result<void> {
+auto Device::Impl::CommandList::SetVertexBufferAt(std::uint32_t slot, BufferHandle buffer,
+                                                  std::uint64_t offset) -> Result<void> {
     auto recording = RequireRecording("SetVertexBuffer");
     if (recording.IsErr()) {
         return recording;
@@ -1570,10 +1571,11 @@ auto Device::Impl::CommandList::SetVertexBuffer(BufferHandle buffer, std::uint64
                                  "SetVertexBuffer requires a graphics pipeline bound",
                                  duct::ErrorSubsystem::Rendering);
     }
-    if (boundVertexStride_ == 0) {
-        return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetVertexBuffer: bound pipeline has no vertex buffer layout",
-                                 duct::ErrorSubsystem::Rendering);
+    if (slot >= kVertexBufferSlots || vertexStrides_[slot] == 0) {
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            "SetVertexBufferAt: bound pipeline has no layout for the requested slot",
+            duct::ErrorSubsystem::Rendering);
     }
     auto bufferResult = owner_.registries_.buffers.Lookup(buffer, "SetVertexBuffer");
     if (bufferResult.IsErr()) {
@@ -1596,18 +1598,18 @@ auto Device::Impl::CommandList::SetVertexBuffer(BufferHandle buffer, std::uint64
                                  duct::ErrorSubsystem::Rendering);
     }
     const std::uint64_t byteSize = record.info.size - offset;
-    if (byteSize > (std::numeric_limits<UINT>::max)()) {
+    if (byteSize < vertexStrides_[slot] || byteSize > (std::numeric_limits<UINT>::max)()) {
         return Result<void>::Err(ErrorCode::InvalidData,
-                                 "SetVertexBuffer: D3D12 view size exceeds UINT range",
+                                 "SetVertexBufferAt: view is below stride or exceeds UINT range",
                                  duct::ErrorSubsystem::Rendering);
     }
     D3D12_VERTEX_BUFFER_VIEW view{};
     view.BufferLocation = record.resource->GetGPUVirtualAddress() + offset;
     view.SizeInBytes = static_cast<UINT>(byteSize);
-    view.StrideInBytes = boundVertexStride_;
-    commandList_.IASetVertexBuffers(0, 1, &view);
+    view.StrideInBytes = vertexStrides_[slot];
+    commandList_.IASetVertexBuffers(slot, 1, &view);
     TrackBufferUse(buffer);
-    hasBoundVertexBuffer_ = true;
+    boundVertexSlots_ |= 1U << slot;
     return Result<void>::Ok();
 }
 
@@ -1796,7 +1798,7 @@ auto Device::Impl::CommandList::Draw(std::uint32_t vertexCount, std::uint32_t in
     if (pipelineValidation.IsErr()) {
         return pipelineValidation;
     }
-    if (boundVertexStride_ != 0 && !hasBoundVertexBuffer_) {
+    if ((boundVertexSlots_ & requiredVertexSlots_) != requiredVertexSlots_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "Draw: vertex buffer must be bound for this pipeline",
                                  duct::ErrorSubsystem::Rendering);
@@ -1820,7 +1822,7 @@ auto Device::Impl::CommandList::DrawIndexed(std::uint32_t indexCount, std::uint3
     if (pipelineValidation.IsErr()) {
         return pipelineValidation;
     }
-    if (boundVertexStride_ != 0 && !hasBoundVertexBuffer_) {
+    if ((boundVertexSlots_ & requiredVertexSlots_) != requiredVertexSlots_) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "DrawIndexed: vertex buffer must be bound for this pipeline",
                                  duct::ErrorSubsystem::Rendering);

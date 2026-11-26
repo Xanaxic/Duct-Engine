@@ -1,4 +1,6 @@
 add_library(duct_render_residency STATIC
+    lightmap_atlas_residency.h
+    lightmap_atlas_residency.cpp
     render_residency_manager.h
     render_residency_manager.cpp
     render_residency_state.h
@@ -21,6 +23,8 @@ duct_set_target_warnings(duct_render_residency)
 duct_target_precompiled_headers(duct_render_residency)
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
+    lightmap_atlas_residency.h
+    lightmap_atlas_residency.cpp
     render_residency_manager.h
     render_residency_manager.cpp
     render_residency_state.h

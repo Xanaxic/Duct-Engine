@@ -133,6 +133,11 @@ auto HashReflection(const Reflection& reflection) noexcept -> std::uint64_t {
         hash = core::Fnv1a64AppendU64LE(hash, attribute.location);
         hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(attribute.format));
         hash = core::Fnv1a64AppendU64LE(hash, attribute.offset);
+        if (attribute.binding != 0 || attribute.stepMode != rhi::VertexStepMode::PerVertex) {
+            hash = core::Fnv1a64AppendU64LE(hash, attribute.binding);
+            hash = core::Fnv1a64AppendU64LE(hash, attribute.stride);
+            hash = core::Fnv1a64AppendU64LE(hash, static_cast<std::uint64_t>(attribute.stepMode));
+        }
     }
     hash = core::Fnv1a64AppendU64LE(hash, reflection.vertexInput.binding);
     hash = core::Fnv1a64AppendU64LE(hash, reflection.vertexInput.stride);

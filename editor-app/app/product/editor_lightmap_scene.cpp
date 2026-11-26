@@ -45,9 +45,6 @@ constexpr std::uint32_t kLeafBit = 0x80000000U;
 constexpr std::uint32_t kMaxDepth = 48;
 constexpr std::uint32_t kMaxLeafTriangles = 8;
 constexpr int kBins = 16;
-constexpr std::uint32_t kGuard = 2;
-constexpr std::uint32_t kMaxTile = 1024;
-constexpr std::uint32_t kMaxHalfPage = 2048;
 constexpr std::uint32_t kSkySize = DUCT_RAY_BAKE_SKY_SIZE;
 constexpr log::Category kLightmapLog{"LightingBake"};
 
@@ -99,20 +96,6 @@ struct Bounds {
         const auto e = max - min;
         return 2.0 * (e.x * e.y + e.y * e.z + e.z * e.x);
     }
-};
-
-struct Vertex {
-    double3 position;
-    double3 normal;
-    math::float2 uv;
-};
-
-struct Triangle {
-    std::array<Vertex, 3> vertices;
-    double3 ng;
-    double worldArea;
-    double uvArea;
-    std::uint32_t receiver, primitive, chart;
 };
 
 auto ReceiverError(const RayBakeScene::Instance& receiver, std::string_view reason) -> Error {
@@ -609,279 +592,16 @@ auto PlanLightmapReceivers(const RayBakeScene& source, const RayGeometry& geomet
         if (range.opaqueCount == 0)
             return Result<std::vector<std::size_t>>::Err(
                 ReceiverError(input, "has no bakeable UV1 triangles"));
-        if (receivers.size() == 64)
-            return Result<std::vector<std::size_t>>::Err(
-                Invalid("Lightmap atlas supports at most 64 opaque receivers"));
-        const auto needed = std::min<double>(
-            std::ceil(16.0 * std::sqrt(worldArea / uvArea)) + 2 * kGuard + 1, kMaxTile);
-        const auto tile = std::max(32U, std::bit_ceil(static_cast<std::uint32_t>(needed)));
+        DUCT_TRY_ASSIGN(
+            auto tile,
+            LightmapReceiverEdge(worldArea, uvArea, source.lightmapSettings.texelsPerMeter),
+            "Lightmap receiver " + input.name);
         receivers.push_back({.entity = input.instanceKey,
                              .surface = {.mesh = input.meshAsset, .artifact = input.geometryKey},
                              .size = tile});
         instances.push_back(instance);
     }
     return Result<std::vector<std::size_t>>::Ok(std::move(instances));
-}
-
-auto PlaceReceivers(std::vector<PackedLightmapReceiver>& receivers)
-    -> Result<std::array<std::uint32_t, 2>> {
-    std::vector<std::size_t> order(receivers.size());
-    std::iota(order.begin(), order.end(), std::size_t{0});
-    // Input is ordered by persistent scene ID, so the stable size sort is the shelf tiebreaker.
-    std::ranges::stable_sort(order, std::greater{},
-                             [&](std::size_t i) { return receivers[i].size; });
-    std::vector<std::array<std::uint32_t, 2>> positions(order.size()), best;
-    std::uint32_t width = 0, height = 0;
-    for (auto w = receivers[order.front()].size; w <= kMaxHalfPage; w *= 2) {
-        std::uint32_t x = 0, y = 0, shelf = 0;
-        for (auto i : order) {
-            const auto t = receivers[i].size;
-            if (x + t > w) {
-                x = 0;
-                y += shelf;
-                shelf = 0;
-            }
-            positions[i] = {x, y};
-            x += t;
-            shelf = std::max(shelf, t);
-        }
-        const auto h = std::bit_ceil(y + shelf);
-        if (h > kMaxHalfPage)
-            continue;
-        if (best.empty() || std::tuple{w * h, std::max(w, h), w} <
-                                std::tuple{width * height, std::max(width, height), width}) {
-            best = positions;
-            width = w;
-            height = h;
-        }
-    }
-    if (best.empty())
-        return Result<std::array<std::uint32_t, 2>>::Err(
-            Invalid("Lightmap receivers do not fit in the 2048x2048 half-page"));
-    for (std::size_t i = 0; i < receivers.size(); ++i) {
-        auto& r = receivers[i];
-        const float side = static_cast<float>(r.size - 2 * kGuard - 1);
-        const float w = static_cast<float>(width), h = static_cast<float>(height);
-        r.x = best[i][0];
-        r.y = best[i][1];
-        r.surface.uvScaleBias = {side / w, side / h, (static_cast<float>(r.x + kGuard) + .5F) / w,
-                                 (static_cast<float>(r.y + kGuard) + .5F) / h};
-    }
-    return Result<std::array<std::uint32_t, 2>>::Ok({width, height});
-}
-
-void AssignCharts(std::span<Triangle> triangles) {
-    // Sort one contiguous edge array instead of allocating a tree node per covered edge.
-    const auto endpoint = [](const Vertex& v) {
-        return std::tie(v.position.x, v.position.y, v.position.z, v.uv.x, v.uv.y, v.normal.x,
-                        v.normal.y, v.normal.z);
-    };
-    const auto endpointHash = [&](const Vertex& v) {
-        std::size_t h = 0;
-        std::apply(
-            [&](auto... word) {
-                ((h ^= std::hash<decltype(word)>{}(word) + 0x9e3779b9U + (h << 6) + (h >> 2)), ...);
-            },
-            endpoint(v));
-        return h;
-    };
-    struct Edge {
-        std::size_t aHash, bHash;
-        const Vertex *a, *b;
-        std::size_t face;
-    };
-    std::vector<Edge> edges;
-    edges.reserve(triangles.size() * 3);
-    std::vector<std::size_t> parent(triangles.size());
-    std::iota(parent.begin(), parent.end(), std::size_t{0});
-    const auto root = [&](std::size_t i) {
-        while (parent[i] != i) {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        return i;
-    };
-    for (std::size_t i = 0; i < triangles.size(); ++i) {
-        const auto& v = triangles[i].vertices;
-        const std::size_t keys[]{endpointHash(v[0]), endpointHash(v[1]), endpointHash(v[2])};
-        for (std::size_t j = 0; j < 3; ++j) {
-            const auto k = (j + 1) % 3;
-            const bool reversed =
-                keys[j] > keys[k] || (keys[j] == keys[k] && endpoint(v[j]) > endpoint(v[k]));
-            const auto a = reversed ? k : j, b = reversed ? j : k;
-            edges.push_back({keys[a], keys[b], &v[a], &v[b], i});
-        }
-    }
-    const auto less = [&](const Edge& a, const Edge& b) {
-        if (a.aHash != b.aHash)
-            return a.aHash < b.aHash;
-        if (a.bHash != b.bHash)
-            return a.bHash < b.bHash;
-        const auto order = endpoint(*a.a) <=> endpoint(*b.a);
-        return order != 0 ? order < 0 : endpoint(*a.b) < endpoint(*b.b);
-    };
-    std::sort(edges.data(), edges.data() + edges.size(), less);
-    for (std::size_t i = 1; i < edges.size(); ++i) {
-        const auto& a = edges[i - 1];
-        const auto& b = edges[i];
-        if (a.aHash == b.aHash && a.bHash == b.bHash && endpoint(*a.a) == endpoint(*b.a) &&
-            endpoint(*a.b) == endpoint(*b.b)) {
-            const auto r = root(a.face), s = root(b.face);
-            parent[std::max(r, s)] = std::min(r, s);
-        }
-    }
-    for (std::size_t i = 0; i < triangles.size(); ++i)
-        triangles[i].chart = static_cast<std::uint32_t>(root(i));
-}
-
-struct Point2 {
-    double x, y;
-    [[nodiscard]] auto operator[](int axis) const -> double { return axis == 0 ? x : y; }
-};
-
-struct Coverage {
-    double area = 0.0;
-    Point2 center{};
-};
-
-[[nodiscard]] auto Cross(Point2 a, Point2 b) -> double {
-    return a.x * b.y - a.y * b.x;
-}
-
-[[nodiscard]] auto Difference(Point2 a, Point2 b) -> Point2 {
-    return {a.x - b.x, a.y - b.y};
-}
-
-[[nodiscard]] auto IntersectTexel(const std::array<Point2, 3>& tri, int x, int y) -> Coverage {
-    Point2 first[8], second[8];
-    auto* points = first;
-    auto* clipped = second;
-    for (std::size_t i = 0; i < tri.size(); ++i)
-        points[i] = {tri[i].x - x, tri[i].y - y};
-    std::size_t count = tri.size();
-    for (int axis = 0; axis < 2; ++axis) {
-        for (int edge = 0; edge < 2; ++edge) {
-            if (count == 0)
-                return {};
-            const auto distance = [&](Point2 p) { return edge == 0 ? p[axis] : 1 - p[axis]; };
-            std::size_t out = 0;
-            auto previous = points[count - 1];
-            auto d0 = distance(previous);
-            for (std::size_t i = 0; i < count; ++i) {
-                const auto point = points[i];
-                const auto d1 = distance(point);
-                if ((d0 < 0 && d1 > 0) || (d0 > 0 && d1 < 0)) {
-                    const auto t = d0 / (d0 - d1);
-                    clipped[out++] = {std::lerp(previous.x, point.x, t),
-                                      std::lerp(previous.y, point.y, t)};
-                }
-                if (d1 >= 0)
-                    clipped[out++] = point;
-                previous = point;
-                d0 = d1;
-            }
-            std::swap(points, clipped);
-            count = out;
-        }
-    }
-    double twiceArea = 0.0;
-    Point2 moment{};
-    for (std::size_t i = 0; i < count; ++i) {
-        const auto a = points[i], b = points[(i + 1) % count];
-        const auto cross = Cross(a, b);
-        twiceArea += cross;
-        moment.x += (a.x + b.x) * cross;
-        moment.y += (a.y + b.y) * cross;
-    }
-    if (twiceArea == 0.0)
-        return {};
-    return {.area = .5 * std::abs(twiceArea),
-            .center = {x + moment.x / (3.0 * twiceArea), y + moment.y / (3.0 * twiceArea)}};
-}
-
-auto Rasterize(std::span<const Triangle> triangles, const PackedLightmapReceiver& receiver,
-               const RayBakeScene::Instance& input, std::uint32_t width,
-               std::span<TexelWorkItem> texels, const std::atomic_bool& cancelled) -> Result<void> {
-    const int size = static_cast<int>(receiver.size);
-    const double span = size - 2 * static_cast<int>(kGuard) - 1;
-    auto* const base = texels.data() + receiver.y * width + receiver.x;
-    const auto at = [&](int x, int y) -> TexelWorkItem& { return base[y * width + x]; };
-    std::vector<double> area(static_cast<std::size_t>(size) * size);
-    bool covered = false;
-    for (const auto& tri : triangles) {
-        if (cancelled.load(std::memory_order_relaxed))
-            return Result<void>::Err(Cancelled());
-        std::array<Point2, 3> uv{};
-        for (std::size_t i = 0; i < uv.size(); ++i) {
-            const auto v = tri.vertices[i].uv;
-            uv[i] = {kGuard + .5 + v.x * span, kGuard + .5 + v.y * span};
-        }
-        const auto edgeU = Difference(uv[1], uv[0]), edgeV = Difference(uv[2], uv[0]);
-        const auto det = Cross(edgeU, edgeV);
-        const auto lower = [](double a, double b, double c) {
-            return static_cast<int>(std::floor(std::min({a, b, c})));
-        };
-        const auto upper = [](double a, double b, double c) {
-            return static_cast<int>(std::ceil(std::max({a, b, c})));
-        };
-        const double footprint = std::sqrt(tri.worldArea / tri.uvArea) / span;
-        const auto x0 = lower(uv[0].x, uv[1].x, uv[2].x);
-        const auto x1 = upper(uv[0].x, uv[1].x, uv[2].x);
-        const auto y0 = lower(uv[0].y, uv[1].y, uv[2].y);
-        const auto y1 = upper(uv[0].y, uv[1].y, uv[2].y);
-        for (int y = y0; y < y1; ++y) {
-            for (int x = x0; x < x1; ++x) {
-                const auto cover = IntersectTexel(uv, x, y);
-                if (cover.area <= 0)
-                    continue;
-                auto& current = at(x, y);
-                auto& best = area[static_cast<std::size_t>(y) * size + x];
-                if (current.sample[1] != 0 && current.shading[3] != tri.chart)
-                    return Result<void>::Err(ReceiverError(
-                        input, std::format("has overlapping UV1 charts {} and {} at texel ({}, {})",
-                                           current.shading[3], tri.chart, x, y)));
-                if (cover.area < best ||
-                    (cover.area == best && current.position[3] < tri.primitive))
-                    continue;
-                best = cover.area;
-                const auto delta = Difference(cover.center, uv[0]);
-                const auto u = Cross(delta, edgeV) / det, v = Cross(edgeU, delta) / det;
-                const auto blend = [&](auto member) {
-                    const auto& a = tri.vertices[0].*member;
-                    return a + (tri.vertices[1].*member - a) * u +
-                           (tri.vertices[2].*member - a) * v;
-                };
-                current = {.position = Pack(blend(&Vertex::position), tri.primitive),
-                           .geometric = Pack(tri.ng, tri.receiver),
-                           .shading = Pack(NormalizeExact(blend(&Vertex::normal)), tri.chart),
-                           .sample = {Word(footprint), 1, Word(u), Word(v)}};
-                covered = true;
-            }
-        }
-    }
-    if (!covered)
-        return Result<void>::Err(ReceiverError(input, "has no sampleable UV1 texels"));
-    // Each chart owns a two-texel guard. Detect intersections even when interiors don't overlap.
-    constexpr int reach = 2 * kGuard;
-    bool guardOverlap = false;
-    for (int y = 0; y < size && !guardOverlap; ++y)
-        for (int x = 0; x < size && !guardOverlap; ++x) {
-            const auto& current = at(x, y);
-            if (current.sample[1] == 0)
-                continue;
-            for (int yy = y; yy < std::min(size, y + reach + 1) && !guardOverlap; ++yy)
-                for (int xx = std::max(0, x - reach); xx < std::min(size, x + reach + 1); ++xx) {
-                    const auto& other = at(xx, yy);
-                    if (other.sample[1] != 0 && current.shading[3] != other.shading[3]) {
-                        guardOverlap = true;
-                        break;
-                    }
-                }
-        }
-    if (guardOverlap)
-        DUCT_LOG_WARN(log::Category{"LightingBake"}, "Lightmap chart guards overlap on receiver %s",
-                      core::FormatGuid(receiver.entity).c_str());
-    return Result<void>::Ok();
 }
 
 struct Bin {
@@ -1176,7 +896,8 @@ auto CollectRayBakeScene(scene::World& snapshot, const resource::AssetRegistry& 
     // Only the editor thread accesses the ECS and resource registries.
     auto& ecs = snapshot.GetWorld();
     RayBakeScene source{.meshes = ResourceLease(resources),
-                        .shadingResources = ResourceLease(resources)};
+                        .shadingResources = ResourceLease(resources),
+                        .lightmapSettings = snapshot.GetLightmapBakeSettings()};
     const auto holdMaterial = [&](core::AssetId material) -> Result<void> {
         if (material.IsNull() || source.materials.contains(material))
             return Result<void>::Ok();
@@ -1529,7 +1250,8 @@ auto PackRayBakeScene(const RayBakeScene& source, const std::atomic_bool& cancel
 }
 
 auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& cancelled,
-                           RayBakeBackend backend) -> Result<PackedLightmapScene> {
+                           RayBakeBackend backend, LightmapAtlasLimits limits)
+    -> Result<PackedLightmapScene> {
     const auto prepareStarted = platform::ReadMonotonicTimeNs();
     PackedLightmapScene packed{};
     DUCT_TRY_ASSIGN(auto geometry, GatherRayGeometry(source, cancelled, backend));
@@ -1537,13 +1259,13 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
                     PlanLightmapReceivers(source, geometry, cancelled, packed.receivers));
     if (instances.empty())
         return Result<PackedLightmapScene>::Err(Invalid("No visible static opaque UV1 receivers"));
-    DUCT_TRY_ASSIGN(const auto extent, PlaceReceivers(packed.receivers));
-    packed.width = extent[0];
-    packed.height = extent[1];
-    packed.texels.resize(static_cast<std::size_t>(packed.width) * packed.height);
+    packed.settings = source.lightmapSettings;
+    packed.width = packed.height = packed.settings.preferredPageEdge;
+    DUCT_TRY_ASSIGN(packed.pageCount, PlanLightmapAtlas(packed.receivers, packed.settings, limits));
+    packed.rasters.reserve(instances.size());
 
     const auto rasterStarted = platform::ReadMonotonicTimeNs();
-    std::vector<Triangle> faces;
+    std::vector<ReceiverRasterTriangle> faces;
     for (std::uint32_t i = 0; i < instances.size(); ++i) {
         const auto instance = instances[i];
         const auto& input = source.instances[instance];
@@ -1553,7 +1275,7 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
         faces.clear();
         faces.reserve(range.opaqueCount);
         const auto appendFace = [&](const RayTriangle& tri) -> Result<void> {
-            std::array<Vertex, 3> vertices;
+            std::array<ReceiverRasterVertex, 3> vertices;
             for (std::size_t corner = 0; corner < vertices.size(); ++corner) {
                 const auto& vertex = verts[tri.indices[corner]];
                 const auto normal = NormalizeExact(t.cx * vertex.normal.x + t.cy * vertex.normal.y +
@@ -1603,11 +1325,13 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
                     DUCT_TRY(appendFace(triangle));
             }
         }
-        AssignCharts(faces);
-        if (cancelled.load(std::memory_order_relaxed))
-            return Result<PackedLightmapScene>::Err(Cancelled());
-        DUCT_TRY(
-            Rasterize(faces, packed.receivers[i], input, packed.width, packed.texels, cancelled));
+        DUCT_TRY_ASSIGN(auto raster, LightmapReceiverRaster::Build(
+                                         std::move(faces), packed.receivers[i].size,
+                                         "Lightmap receiver " + input.name + " [" +
+                                             core::FormatGuid(input.instanceKey.ToGuid()) +
+                                             "] mesh " + core::FormatGuid(input.meshAsset.ToGuid()),
+                                         cancelled));
+        packed.rasters.push_back(std::move(raster));
     }
     const auto rasterMs = ElapsedMs(rasterStarted);
     DUCT_TRY_ASSIGN(packed.ray, PackRayGeometry(source, geometry, cancelled));

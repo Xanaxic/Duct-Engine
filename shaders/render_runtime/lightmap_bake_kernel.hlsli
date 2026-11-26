@@ -1,10 +1,13 @@
 #include "ray_bake_transport.hlsli"
 
-uint Size() { return parameters.control >> 16; }
-uint Receiver() { return parameters.pairsReceiver >> 16; }
+uint2 WorkSize() { return workData[2].xy; }
+uint Receiver() { return workData[0].x; }
 
-uint LaneKey(uint texel, uint pair, uint lane) {
-    return Mix(Mix(Mix(Receiver()) ^ texel) ^ ((pair << 2) | lane));
+uint LaneKey(uint2 pixel, uint pair, uint lane) {
+    const uint2 coord = workData[1].zw + pixel;
+    const uint2 seed = workData[0].yz;
+    return Mix(Mix(seed.x) ^ Mix(seed.y) ^ Mix(coord.x) ^ Mix(coord.y ^ 0x9e3779b9u)
+               ^ Mix(pair) ^ (lane * 0x85ebca6bu));
 }
 
 struct Item {
@@ -44,11 +47,11 @@ void StoreSignal(uint base, uint i, Signal s) {
     workData[base+2*i] = asuint(float4(s.energy,s.variance));
     workData[base+2*i+1] = asuint(float4(s.moment,0));
 }
-void TraceBatch(uint i) {
+void TraceBatch(uint2 pixel, uint i) {
     Item root = ReadItem(i);
     if (!root.valid) return;
-    uint start = parameters.pairRange & 65535u, end = start+(parameters.pairRange >> 16);
-    uint a = parameters.accum+2*i, total = parameters.pairsReceiver & 65535u;
+    uint start = parameters.pairStart, end = start + parameters.pairCount;
+    uint a = parameters.accum+2*i, total = workData[0].w;
     precise float4 sum = 0;
     precise float3 moment = 0;
     uint count = 0;
@@ -59,9 +62,9 @@ void TraceBatch(uint i) {
     }
     [loop] for (uint pair = start; pair < end; ++pair) {
         float3 directMoment, w0, w1;
-        float3 c = Direct(root.surface,root.nref,LaneKey(i,pair,2),0,DUCT_RAY_BAKE_LIGHTMAP,directMoment);
-        float3 c0 = Continuation(root.surface,root.nref,LaneKey(i,pair,0),DUCT_RAY_BAKE_LIGHTMAP,w0);
-        float3 c1 = Continuation(root.surface,root.nref,LaneKey(i,pair,1),DUCT_RAY_BAKE_LIGHTMAP,w1);
+        float3 c = Direct(root.surface,root.nref,LaneKey(pixel,pair,2),0,DUCT_RAY_BAKE_LIGHTMAP,directMoment);
+        float3 c0 = Continuation(root.surface,root.nref,LaneKey(pixel,pair,0),DUCT_RAY_BAKE_LIGHTMAP,w0);
+        float3 c1 = Continuation(root.surface,root.nref,LaneKey(pixel,pair,1),DUCT_RAY_BAKE_LIGHTMAP,w1);
         float3 e = c+.5*(c0+c1);
         float y = Luminance(e);
         sum += float4(e,y*y);
@@ -97,8 +100,8 @@ void Denoise(uint2 pixel, uint i) {
         [loop] for (int dx = -2; dx <= 2; ++dx) {
             if (dx == 0 && dy == 0) continue;
             int2 q = int2(pixel)+int(stepSize)*int2(dx,dy);
-            if (any(q < 0) || any(q >= int(Size()))) continue;
-            uint j = uint(q.y)*Size()+uint(q.x);
+            if (any(q < 0) || any(q >= int2(WorkSize()))) continue;
+            uint j = uint(q.y)*WorkSize().x+uint(q.x);
             Item other = ReadItem(j);
             if (!other.valid || other.chart != center.chart ||
                 other.receiver != center.receiver || other.footprint <= 0) continue;
@@ -140,14 +143,14 @@ bool ValidDonor(uint i) {
     return workData[a+3].y != 0 && workData[a+1].w == Receiver();
 }
 uint Donor(uint2 pixel) {
-    uint i = pixel.y*Size()+pixel.x;
+    uint i = pixel.y*WorkSize().x+pixel.x;
     if (ValidDonor(i)) return i;
     uint best = 0xffffffffu, bestSq = 9;
     [loop] for (int y = -2; y <= 2; ++y) {
         [loop] for (int x = -2; x <= 2; ++x) {
             int2 p = int2(pixel)+int2(x,y);
-            if (any(p < 0) || any(p >= int(Size()))) continue;
-            uint j = uint(p.y)*Size()+uint(p.x);
+            if (any(p < 0) || any(p >= int2(WorkSize()))) continue;
+            uint j = uint(p.y)*WorkSize().x+uint(p.x);
             uint d2 = uint(x*x+y*y);
             if ((d2 < bestSq || (d2 == bestSq && j < best)) && ValidDonor(j)) {
                 best = j; bestSq = d2;
@@ -175,8 +178,11 @@ void ReadPacked(uint2 pixel, out uint2 upper, out uint2 lower) {
 void DilateAndPack(uint2 pixel) {
     if (pixel.x & 1u) return;
     uint2 a, b, c, d;
-    ReadPacked(pixel,a,b);
-    ReadPacked(pixel+uint2(1,0),c,d);
+    const uint2 localPixel = workData[2].zw + pixel;
+    ReadPacked(localPixel,a,b);
+    c = d = 0;
+    if (pixel.x + 1u < workData[3].x)
+        ReadPacked(localPixel + uint2(1,0),c,d);
     // A single owner per uint4: no component races with neighboring invocations.
     uint word = (pixel.y*parameters.rowPitchUints+2*pixel.x)/4;
     workData[parameters.upper+word] = uint4(a,c);
@@ -187,10 +193,11 @@ void main(uint3 groupPixel : SV_DispatchThreadID) {
     uint2 extent = uint2(parameters.tileExtent & 65535u,parameters.tileExtent >> 16);
     if (any(groupPixel.xy >= extent)) return;
     uint2 pixel = groupPixel.xy+uint2(parameters.tileOrigin & 65535u,parameters.tileOrigin >> 16);
-    if (any(pixel >= Size())) return;
-    uint i = pixel.y*Size()+pixel.x;
-    switch (parameters.control & 255u) {
-        case DUCT_LM_TRACE_BATCH: TraceBatch(i); break;
+    const uint op = parameters.control & 255u;
+    if (any(pixel >= (op == DUCT_LM_DILATE_AND_PACK ? workData[3].xy : WorkSize()))) return;
+    uint i = pixel.y*WorkSize().x+pixel.x;
+    switch (op) {
+        case DUCT_LM_TRACE_BATCH: TraceBatch(pixel,i); break;
         case DUCT_LM_DENOISE_ATROUS: Denoise(pixel,i); break;
         case DUCT_LM_ENCODE_DIRECTION: Encode(i); break;
         case DUCT_LM_DILATE_AND_PACK: DilateAndPack(pixel); break;

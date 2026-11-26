@@ -95,9 +95,9 @@ class MaterialBindings final {
               rhi::CombinedImageSamplerBinding irradiance,
               rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData,
               rhi::BufferBinding localLights, rhi::CombinedImageSamplerBinding lightmap,
-              rhi::BindGroupHandle* auxiliaryFrameGroup, rhi::TextureHandle sceneViewNormal,
-              rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao,
-              rhi::BufferBinding* mediumUniforms = nullptr,
+              bool lightmapped, rhi::BindGroupHandle* auxiliaryFrameGroup,
+              rhi::TextureHandle sceneViewNormal, rhi::BindGroupHandle* geometryFrameGroup,
+              rhi::TextureHandle gtao, rhi::BufferBinding* mediumUniforms = nullptr,
               rhi::BindGroupHandle* transparentGroup = nullptr,
               const std::array<rhi::CombinedImageSamplerBinding, 2>& aerial = {},
               rhi::BufferBinding* fogIrradianceUniforms = nullptr) -> Result<rhi::BindGroupHandle>;

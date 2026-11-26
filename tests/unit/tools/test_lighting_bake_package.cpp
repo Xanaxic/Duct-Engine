@@ -39,12 +39,13 @@ TEST(LightingBakePackage, PublishesSurfaceLightmapAloneAndAtomicallyWithReflecti
     const std::atomic_bool cancelled{false};
     std::optional<resource::LightmapResourceDesc> payload{
         resource::LightmapResourceDesc{.sourceScene = scene,
-                                       .width = 1,
-                                       .height = 2,
+                                       .pageWidth = 1,
+                                       .pageHeight = 2,
                                        .inputRevision = "first-lightmap",
                                        .dependencies = {mesh},
                                        .surfaces = {{receiver, mesh, {3, 4}, {1, .5F, 0, 0}}},
-                                       .pixels = std::vector<std::byte>(32, std::byte{0x3C})}};
+                                       .planes = resource::LightmapPlaneSource::FromMemory(
+                                           std::vector<std::byte>(32, std::byte{0x3C}))}};
 
     const auto alone =
         asset_database::PublishLightingBake(root, content, std::span{&target, 1}, {}, 0, sources,
@@ -82,7 +83,9 @@ TEST(LightingBakePackage, PublishesSurfaceLightmapAloneAndAtomicallyWithReflecti
     ASSERT_TRUE(previousIndex.IsOk());
     ASSERT_TRUE(previousOutput.IsOk());
     payload->inputRevision = "second-lightmap";
-    payload->pixels.front() = std::byte{0x35};
+    std::vector<std::byte> changed(32, std::byte{0x3C});
+    changed.front() = std::byte{0x35};
+    payload->planes = resource::LightmapPlaneSource::FromMemory(changed);
     EXPECT_THROW((void)asset_database::PublishLightingBake(
                      root, content, targets, probes, 4, sources, cancelled,
                      [](asset_database::CommitStage stage, std::size_t index) {
@@ -114,7 +117,7 @@ TEST(LightingBakePackage, PublishesSurfaceLightmapAloneAndAtomicallyWithReflecti
         std::ranges::find(entries, target.assetId, &asset_database::AssetDatabaseEntry::assetId);
     ASSERT_NE(entry, entries.end());
     EXPECT_EQ(entry->kind, resource::asset_kind_ids::kSurfaceLightmap);
-    EXPECT_EQ(entry->format, "DLM0:1");
+    EXPECT_EQ(entry->format, "DLM0:2");
     EXPECT_EQ(entry->latestOutputPath,
               ".duct/artifacts/" + core::FormatGuid(entry->artifactId) + "/lightmap.ductlightmap");
     resource::Registry registry(vfs);
@@ -127,7 +130,9 @@ TEST(LightingBakePackage, PublishesSurfaceLightmapAloneAndAtomicallyWithReflecti
     EXPECT_EQ(desc.inputRevision, payload->inputRevision);
     EXPECT_EQ(desc.sourceScene, scene);
     EXPECT_EQ(desc.dependencies, payload->dependencies);
-    EXPECT_EQ(desc.pixels, payload->pixels);
+    std::vector<std::byte> readback(changed.size());
+    ASSERT_TRUE(desc.planes.Read(0, readback).IsOk());
+    EXPECT_EQ(readback, changed);
     ASSERT_EQ(desc.surfaces.size(), 1U);
     EXPECT_EQ(desc.surfaces.front().entity, receiver);
     EXPECT_EQ(desc.surfaces.front().mesh, mesh);

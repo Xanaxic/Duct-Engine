@@ -506,6 +506,15 @@ auto Instance::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> hand
     return controls_->AcquireRayBuildMesh(handle);
 }
 
+auto Instance::PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
+    -> Result<void> {
+    if (!controls_)
+        return Result<void>::Err(ErrorCode::NotInitialized,
+                                 "Render runtime has no active pipeline controls",
+                                 ErrorSubsystem::Rendering);
+    return controls_->PrepareLightmap(handle);
+}
+
 auto Instance::GetFrameDiagnostics() const noexcept -> FrameDiagnostics {
     return controls_ ? controls_->GetFrameDiagnostics() : FrameDiagnostics{};
 }

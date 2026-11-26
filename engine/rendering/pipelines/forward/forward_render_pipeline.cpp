@@ -986,19 +986,11 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         view.lightInput = {};
         view.activeLights = nullptr;
-        view.lightmap = {};
-        if (shaded && !view.preparingLocalShadows && !frame.scene.lightmapAtlas.IsNull()) {
-            DUCT_TRY_ASSIGN(auto atlas, device_.resourceRegistry->Get<resource::TextureResource>(
-                                            frame.scene.lightmapAtlas));
-            if (atlas.get().GetFormat() != resource::TextureFormat::R16G16B16A16_SFloat) {
-                return Result<void>::Err(ErrorCode::InvalidData,
-                                         "Lightmap atlas requires linear RGBA16F irradiance",
-                                         ErrorSubsystem::Rendering);
-            }
-            DUCT_TRY_ASSIGN(auto resident, residency_->GetOrUploadTexture(
-                                               frame.scene.lightmapAtlas, atlas.get(),
-                                               {resource::MaterialColorSpace::Linear}, &upload));
-            view.lightmap = {.texture = resident.get().texture};
+        view.draws.lightmap = {};
+        if (shaded && !view.preparingLocalShadows) {
+            DUCT_TRY_ASSIGN(view.draws.lightmap,
+                            PrepareLightmapBinding(*residency_, *device_.resourceRegistry,
+                                                   frame.scene.lightmapAtlas));
         }
         if (shaded &&
             (settings.indirectLightingView == render::IndirectLightingView::Normal ||
@@ -1028,10 +1020,9 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 local = &world;
             }
         }
-        DUCT_TRY_ASSIGN(
-            view.geometry,
-            EnsureGeometry(localReflections, clustered, view.lightmap.texture.IsValid()),
-            "Forward geometry for " + settings.outputId.value);
+        DUCT_TRY_ASSIGN(view.geometry,
+                        EnsureGeometry(localReflections, clustered, view.draws.lightmap.hasBake),
+                        "Forward geometry for " + settings.outputId.value);
         if (probes.count > 0) {
             frameDiagnostics_.reflectionProbes.push_back(
                 {settings.outputId, probes.candidateCount, probes.count,
@@ -1701,7 +1692,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                      historyContext.cameraCut, view.draws));
     DUCT_TRY(temporal_.AppendMotion(
         gpu, shaders, builder, view.temporal, frameResource, sceneDepthResource, sceneDepthFormat,
-        materialBindings_->MaterialLayout(), view.lightmap.texture.IsValid(),
+        materialBindings_->MaterialLayout(), view.draws.lightmap.hasBake,
         view.settings.outputId.value, view.lastSubmission));
     if (activeAo) {
         if (view.temporal.frame.aoHistory)
@@ -2600,6 +2591,11 @@ auto PipelineInstance::GetPublishedDisplayColor(const render::OutputId& outputId
     return it != views_.end() ? it->second->targets.PublishedDisplayColor() : std::nullopt;
 }
 
+auto PipelineInstance::PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
+    -> Result<void> {
+    return PrepareLightmapBinding(*residency_, *device_.resourceRegistry, handle).Map([](auto) {});
+}
+
 auto PipelineInstance::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
     -> Result<render::RayBuildMeshLease> {
     DUCT_TRY_ASSIGN(const auto mesh, device_.resourceRegistry->Get(handle));
@@ -2953,7 +2949,8 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
             materialBindings_->BindFrame(
                 view->settings.outputId, frameResource, view->frameUniforms,
                 view->irradianceUniforms, view->irradianceEnergy, view->irradianceGeometry,
-                view->irradianceData, localLights, view->lightmap,
+                view->irradianceData, localLights, view->draws.lightmap.image,
+                view->draws.lightmap.hasBake,
                 needsAuxiliaryFrame ? &view->auxiliaryFrameBindGroup : nullptr, sceneViewNormal,
                 normal ? &view->geometryFrameBindGroup : nullptr, screenVisibility,
                 cameraMedium ? &mediumUniforms : nullptr,

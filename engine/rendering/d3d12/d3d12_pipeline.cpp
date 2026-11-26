@@ -313,8 +313,10 @@ namespace {
             element.Format = format;
             element.InputSlot = static_cast<UINT>(vertexBuffer.binding);
             element.AlignedByteOffset = attribute.offset;
-            element.InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
-            element.InstanceDataStepRate = 0;
+            const bool instanced = vertexBuffer.stepMode == VertexStepMode::PerInstance;
+            element.InputSlotClass = instanced ? D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA
+                                               : D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+            element.InstanceDataStepRate = instanced ? 1 : 0;
             elements.push_back(element);
         }
     }

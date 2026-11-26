@@ -553,7 +553,11 @@ class CommandList {
     virtual auto SetScissor(const ScissorRect& rect) -> Result<void> = 0;
 
     // Bind a vertex buffer (v0: single binding, binding=0).
-    virtual auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> = 0;
+    auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> {
+        return SetVertexBufferAt(0, buffer, offset);
+    }
+    virtual auto SetVertexBufferAt(std::uint32_t slot, BufferHandle buffer,
+                                   std::uint64_t offset = 0) -> Result<void> = 0;
 
     // Bind an index buffer (v0: uint32 index type only). Valid while recording.
     virtual auto SetIndexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> = 0;

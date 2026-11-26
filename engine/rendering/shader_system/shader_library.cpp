@@ -196,7 +196,8 @@ void AddPushConstantUnique(Package& package, PushConstantRange range) {
 }
 
 void AddVertexAttributeUnique(Package& package, VertexAttribute attribute, std::uint32_t stride) {
-    package.reflection.vertexInput.stride = stride;
+    if (attribute.binding == 0)
+        package.reflection.vertexInput.stride = stride;
     const auto it = std::find_if(
         package.reflection.vertexInput.attributes.begin(),
         package.reflection.vertexInput.attributes.end(),
@@ -436,7 +437,7 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             continue;
         }
         if (parts[0] == "vertex") {
-            if (parts.size() != 9) {
+            if (parts.size() != 9 && parts.size() != 11) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "invalid vertex row at line " +
                                                 std::to_string(lineNumber),
@@ -453,11 +454,25 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
                                             "invalid shader vertex input row",
                                             duct::ErrorSubsystem::Rendering);
             }
+            std::uint32_t binding = 0;
+            auto stepMode = rhi::VertexStepMode::PerVertex;
+            if (parts.size() == 11) {
+                DUCT_TRY_ASSIGN(binding, ParseU32(parts[9], "vertex binding"));
+                if (parts[10] == "instance")
+                    stepMode = rhi::VertexStepMode::PerInstance;
+                else if (parts[10] != "vertex")
+                    return Result<Library>::Err(ErrorCode::InvalidData,
+                                                "invalid shader vertex input step mode",
+                                                ErrorSubsystem::Rendering);
+            }
             const VertexAttribute attribute{
                 .semantic = parts[4],
                 .location = location.Unwrap(),
                 .format = format.Unwrap(),
                 .offset = offset.Unwrap(),
+                .binding = binding,
+                .stride = binding == 0 ? 0U : stride.Unwrap(),
+                .stepMode = stepMode,
             };
             const std::uint32_t parsedStride = stride.Unwrap();
             bool applied = false;

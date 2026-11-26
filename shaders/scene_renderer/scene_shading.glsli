@@ -88,8 +88,15 @@ layout(location = 5) in vec2 vUV1;
 layout(location = 6) in vec4 vColor;
 #ifdef DUCT_LIGHTMAP
 layout(location = 7) in vec2 vLightmapUv;
-layout(location = 8) flat in float vLightmapValid;
-layout(set = 0, binding = 6) uniform sampler2D lightmapAtlas;
+layout(location = 8) flat in uvec4 vLightmapPageGrid;
+layout(set = 0, binding = 6) uniform sampler2DArray lightmapAtlas;
+#define DUCT_LM_F2 vec2
+#define DUCT_LM_F3 vec3
+#define DUCT_LM_U4 uvec4
+#include "../common/lightmap_address.inc"
+#undef DUCT_LM_F2
+#undef DUCT_LM_F3
+#undef DUCT_LM_U4
 #endif
 
 layout(location = 0) out vec4 outColor;
@@ -272,13 +279,10 @@ void main() {
     bool volumeDiffuse = IsInsideIrradianceVolume(vWorldPosition);
 #ifdef DUCT_LIGHTMAP
     bool hasBakedSurface = false;
-    bool validLightmap = vLightmapValid > 0.5;
-    vec2 uvL0 = vec2(vLightmapUv.x, vLightmapUv.y * 0.5);
+    vec3 uvL0 = vec3(0.0);
     vec4 L0 = vec4(0.0);
-    if (validLightmap && gl_FrontFacing) {
-        // Preserve clamp-to-edge inside each page, not across the L0/L1 seam.
-        float inset = 0.5 / float(textureSize(lightmapAtlas, 0).y);
-        uvL0.y = clamp(uvL0.y, inset, 0.5 - inset);
+    if (vLightmapPageGrid.w != 0u && gl_FrontFacing) {
+        uvL0 = LightmapPlaneAddress(vLightmapUv, vLightmapPageGrid, vec2(textureSize(lightmapAtlas, 0).xy));
         L0 = textureLod(lightmapAtlas, uvL0, 0.0);
         hasBakedSurface = HasBakedLightmapSurface(L0.a);
     }
@@ -298,7 +302,7 @@ void main() {
                     : albedo * ambientStrength;
 #ifdef DUCT_LIGHTMAP
         if (hasBakedSurface) {
-            vec2 uvL1 = uvL0 + vec2(0.0, 0.5);
+            vec3 uvL1 = uvL0 + vec3(0.0, 0.0, 1.0);
             vec3 L1 = textureLod(lightmapAtlas, uvL1, 0.0).rgb;
             indirectDiffuse = EvaluateBakedLightmapDiffuse(
                 L0.rgb, L1, geometricNormal, normal, kD, albedo, kPi);

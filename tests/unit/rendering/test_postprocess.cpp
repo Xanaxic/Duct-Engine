@@ -120,7 +120,8 @@ class PostprocessCommandList final : public CommandList {
         return duct::Result<void>::Ok();
     }
 
-    auto SetVertexBuffer(duct::rhi::BufferHandle, std::uint64_t) -> duct::Result<void> override {
+    auto SetVertexBufferAt(std::uint32_t, duct::rhi::BufferHandle, std::uint64_t)
+        -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
 

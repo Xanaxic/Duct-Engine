@@ -226,7 +226,7 @@ DUCT_REFLECT_END()
 namespace {
 
 constexpr std::uint32_t kSceneMagic = 0x304E4353U;
-constexpr std::size_t kSceneHeaderBytes = 28;
+constexpr std::size_t kSceneHeaderBytes = 36;
 
 // SHA-256 of tests/data/scene_compat/v5/empty-scene-v5.scene (see that folder's README).
 constexpr std::string_view kSyntheticV5SceneSha256 =
@@ -268,6 +268,8 @@ void AppendHeader(std::vector<std::byte>& data, std::uint32_t entityCount) {
     AppendU32Le(data, entityCount);
     AppendU64Le(data, 0);
     AppendU64Le(data, 0);
+    AppendU32Le(data, std::bit_cast<std::uint32_t>(16.F));
+    AppendU32Le(data, 2048);
 }
 
 void AppendSceneEntityIdLe(std::vector<std::byte>& data, core::SceneEntityId id) {
@@ -350,7 +352,7 @@ auto ParseIdentityTable(const std::vector<std::byte>& data) -> std::vector<core:
     return ids;
 }
 
-// Walks the v7 layout: 28-byte header, id table, metadata envelope, records.
+// Walks the v8 layout: 36-byte header, id table, metadata envelope, records.
 auto ParseRecords(const std::vector<std::byte>& data) -> std::vector<SceneRecordView> {
     const auto header = ParseHeader(data);
     std::size_t offset = kSceneHeaderBytes + static_cast<std::size_t>(header.entityCount) * 16;
@@ -482,7 +484,7 @@ TEST(SceneSerializer, SaveLoadEmptyScene) {
     EXPECT_FALSE(loadResult.Unwrap().HasUnknownComponents());
 }
 
-TEST(SceneSerializer, BakedLightmapReferenceRoundTripsAndVersionSixDefaultsToAbsent) {
+TEST(SceneSerializer, LightmapSettingsRoundTripAndEarlierScenesUseDefaults) {
     core::TypeRegistry typeRegistry;
     scene::Serializer serializer(typeRegistry);
     ecs::World sourceWorld;
@@ -492,27 +494,35 @@ TEST(SceneSerializer, BakedLightmapReferenceRoundTripsAndVersionSixDefaultsToAbs
     ASSERT_TRUE(source.SetTag(entity, "Baked receiver").IsOk());
     const core::AssetId lightmap{0x1020304050607080ULL, 0x90A0B0C0D0E0F001ULL};
     source.SetBakedLightmapAssetId(lightmap);
-    auto saved = serializer.Save(source);
+    const scene::LightmapBakeSettings authored{32.F, 4096};
+    ASSERT_TRUE(source.SetLightmapBakeSettings(authored).IsOk());
+    const auto saved = serializer.Save(source);
     ASSERT_TRUE(saved.IsOk()) << saved.GetError().Message();
-    const auto v7 = saved.Unwrap();
-    ASSERT_GE(v7.size(), kSceneHeaderBytes);
-    EXPECT_EQ(ReadU32Le(v7, 4), 7U);
-    EXPECT_EQ(ReadU64Le(v7, 12), lightmap.hi);
-    EXPECT_EQ(ReadU64Le(v7, 20), lightmap.lo);
-
-    // v6 placed the unchanged identity table immediately after entityCount.
-    std::vector<std::byte> v6(v7.begin(), v7.begin() + 12);
+    const auto& v8 = saved.Unwrap();
+    ASSERT_GE(v8.size(), kSceneHeaderBytes);
+    EXPECT_EQ(ReadU32Le(v8, 4), 8U);
+    EXPECT_EQ(ReadU64Le(v8, 12), lightmap.hi);
+    EXPECT_EQ(ReadU64Le(v8, 20), lightmap.lo);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(ReadU32Le(v8, 28)), 32.F);
+    EXPECT_EQ(ReadU32Le(v8, 32), 4096U);
+    auto v7 = v8;
+    WriteU32Le(v7, 4, 7);
+    v7.erase(v7.begin() + 28, v7.begin() + kSceneHeaderBytes);
+    auto v6 = v7;
     WriteU32Le(v6, 4, 6);
-    v6.insert(v6.end(), v7.begin() + kSceneHeaderBytes, v7.end());
+    v6.erase(v6.begin() + 12, v6.begin() + 28);
+    const std::array<const std::vector<std::byte>*, 3> versions{&v8, &v7, &v6};
     for (const bool editing : {false, true}) {
-        for (const auto* bytes : {&v7, static_cast<const std::vector<std::byte>*>(&v6)}) {
+        for (const auto* bytes : versions) {
             ecs::World loadedWorld;
             scene::World loaded(loadedWorld);
             loaded.SetBakedLightmapAssetId({1, 2});
             auto result = editing ? serializer.LoadForEditing(loaded, *bytes)
                                   : serializer.Load(loaded, *bytes);
             ASSERT_TRUE(result.IsOk()) << result.GetError().Message();
-            EXPECT_EQ(loaded.GetBakedLightmapAssetId(), bytes == &v7 ? lightmap : core::AssetId{});
+            EXPECT_EQ(loaded.GetBakedLightmapAssetId(), bytes == &v6 ? core::AssetId{} : lightmap);
+            EXPECT_EQ(loaded.GetLightmapBakeSettings(),
+                      bytes == &v8 ? authored : scene::LightmapBakeSettings{});
             EXPECT_EQ(loaded.GetLightmaps(), nullptr);
             const auto receiver = loaded.FindBySceneId(id);
             ASSERT_TRUE(receiver);
@@ -1372,12 +1382,13 @@ TEST(SceneSerializer, FailedLoadAfterMutationLeavesWorldAndStoreEmpty) {
     auto data = saveResult.Unwrap();
 
     // Overwrite the second entity's tag bytes with the first entity's tag.
-    // Layout: header(28) + 2 ids(32) + metadataSize(4) => metadata at 64.
+    // The first tag uses the metadata envelope after two IDs.
     // Entity 0: flags(1) + len(4) + "AAA"(3); entity 1: flags(1) + len(4) + "BBB"(3).
-    const std::size_t secondTagAt = 64 + 1 + 4 + 3 + 1 + 4;
+    const auto metadataAt = kSceneHeaderBytes + 2 * 16 + 4;
+    const auto secondTagAt = metadataAt + 1 + 4 + 3 + 1 + 4;
     ASSERT_TRUE(data.size() >= secondTagAt + 3);
     for (std::size_t i = 0; i < 3; ++i) {
-        data[secondTagAt + i] = data[64 + 1 + 4 + i];
+        data[secondTagAt + i] = data[metadataAt + 1 + 4 + i];
     }
 
     ecs::World loadWorld;
@@ -2404,20 +2415,20 @@ TEST(SceneSerializer, GoldenCurrentLayoutRoundtrip) {
         ASSERT_TRUE(saveResult.IsOk());
         seed = saveResult.Unwrap();
     }
-    ASSERT_TRUE(seed.size() >= 69);
+    ASSERT_TRUE(seed.size() >= 77);
     auto writeU64 = [&](std::size_t at, std::uint64_t v) {
         for (int i = 0; i < 8; ++i) {
             seed[at + static_cast<std::size_t>(i)] =
                 static_cast<std::byte>((v >> (i * 8)) & 0xFFULL);
         }
     };
-    // Patch the identity table (28..44) AND the component record's entity
-    // reference (53..69: after metadataSize at 44, one flags byte at 48,
-    // recordCount at 49, and the 36-byte record header's entity field).
-    writeU64(28, kFixedId.hi);
-    writeU64(36, kFixedId.lo);
-    writeU64(53, kFixedId.hi);
-    writeU64(61, kFixedId.lo);
+    // Patch the identity table (36..52) AND the component record's entity
+    // reference (61..77: after metadataSize at 52, one flags byte at 56,
+    // recordCount at 57, and the 36-byte record header's entity field).
+    writeU64(36, kFixedId.hi);
+    writeU64(44, kFixedId.lo);
+    writeU64(61, kFixedId.hi);
+    writeU64(69, kFixedId.lo);
 
     ecs::World world2;
     scene::World sceneWorld2(world2);
@@ -2429,7 +2440,7 @@ TEST(SceneSerializer, GoldenCurrentLayoutRoundtrip) {
     ASSERT_TRUE(reSaveResult.IsOk());
     auto golden = reSaveResult.Unwrap();
 
-    // Header layout: magic "SCN0", current version 7, entityCount 1, null baked Lightmap.
+    // Header layout: magic "SCN0", current version 8, entityCount 1, null baked Lightmap.
     EXPECT_EQ(ReadU32Le(golden, 0), kSceneMagic);
     EXPECT_EQ(ReadU32Le(golden, 4), scene::kSceneFormatVersion);
     EXPECT_EQ(ReadU32Le(golden, 8), 1u);
@@ -2437,13 +2448,13 @@ TEST(SceneSerializer, GoldenCurrentLayoutRoundtrip) {
     EXPECT_EQ(ReadU64Le(golden, 12), 0u);
     EXPECT_EQ(ReadU64Le(golden, 20), 0u);
 
-    // Id table: the fixed id, little-endian hi then lo, at offset 28.
-    EXPECT_EQ(ReadU64Le(golden, 28), kFixedId.hi);
-    EXPECT_EQ(ReadU64Le(golden, 36), kFixedId.lo);
+    // Id table: the fixed id, little-endian hi then lo, at offset 36.
+    EXPECT_EQ(ReadU64Le(golden, 36), kFixedId.hi);
+    EXPECT_EQ(ReadU64Le(golden, 44), kFixedId.lo);
 
     // Metadata envelope: entityCount 1, one zero flags byte.
-    EXPECT_EQ(ReadU32Le(golden, 44), 1u);
-    EXPECT_EQ(static_cast<unsigned char>(golden[48]), 0u);
+    EXPECT_EQ(ReadU32Le(golden, 52), 1u);
+    EXPECT_EQ(static_cast<unsigned char>(golden[56]), 0u);
 
     // Record stream: exactly one Transform record for the fixed id.
     auto records = ParseRecords(golden);
@@ -2531,7 +2542,7 @@ TEST(SceneSerializer, EntityNameDirectoryReadsMetadataWithoutLoadingComponents) 
     bytes.resize(12 + 2 * 16 + 4); // envelope length remains, body is missing
     EXPECT_TRUE(scene::ReadEntityNames(bytes).IsErr());
     bytes = saved.Unwrap();
-    std::copy_n(bytes.begin() + 12, 16, bytes.begin() + 28);
+    std::copy_n(bytes.begin() + kSceneHeaderBytes, 16, bytes.begin() + kSceneHeaderBytes + 16);
     EXPECT_TRUE(scene::ReadEntityNames(bytes).IsErr());
     EXPECT_EQ(world.EntityCount(), 2U);
 }

@@ -347,10 +347,14 @@ The clustered light record uses word 13 bit 31 for this property; the lower
 
 ## Directional surface lightmaps
 
-Lightmapped Forward profiles still bind one linear RGBA16F texture at Frame
-binding 6. The upper half stores irradiance RGB and validity A; the lower half
-stores a directional vector whose length (clamped to one) is its strength.
-Surface UV transforms address a logical half-page. A valid front-face texel
+Lightmapped Forward profiles bind one linear RGBA16F `Texture2DArray` at Frame
+binding 6: layer `2p` stores irradiance RGB and validity A; layer `2p+1`
+stores the directional vector. The draw pushes its page grid and reads its
+FP32 UV rectangle from per-instance vertex slot 1. The fragment shader
+selects the layer from continuous UVs; cross-page receivers have a one-texel
+guard copied from neighboring interiors, including corners. Single-page UVs
+sample directly. A zero-filled 1 × 1 × 2 array keeps the binding legal without
+enabling baked lighting. A valid front-face texel
 replaces indirect diffuse and suppresses realtime direct contributions from
 local lights marked baked. Invalid or unmatched texels and backfaces use the
 regular lighting path. A zero direction vector, or equal geometric and shading
@@ -406,21 +410,27 @@ MASK coverage inputs and cooked base-color artifact identity enter Lightmap fres
 Fully opaque scenes have no MASK records or planes and bind only a four-byte placeholder.
 
 Lightmap runs separate receiver admission, charting and texel rasterization.
-Receivers use up to 1024² texels in a 2048² logical half-page. A nondegenerate
+Scene density determines receiver resolution. Receivers fitting the preferred
+page size use deterministic shelf packing; larger receivers use a contiguous
+virtual page grid without reducing density. A nondegenerate
 opaque face with zero UV1 area, an out-of-range UV, or overlapping coverage
 from a different chart rejects the receiver; guard-only contact warns. The
 shared transport calls closest-hit or any-hit with the Lightmap participation
 mask, and at the root texel samples only explicitly baked local emitters for
 direct light. Secondary surfaces can also see realtime emitters and the sun.
 
-The processor streams each receiver's rows into one reused work buffer,
+The processor rasterizes each receiver against a shared chart/UV index, skips
+empty expanded blocks and streams each occupied core plus a 16-texel work halo
+through one reused work buffer,
 checked against the device's storage binding range. Trace submissions use
 up to 64×64 texel tiles; GPU timestamps govern pair counts and group full-pair
 tiles within a 30 ms estimated budget. Trace is followed by à-trous steps
 1/2/4, direction encoding and two-page packing. Non-finite readback fails the
-bake before publication. The atlas is published atomically after all receiver
-readbacks, only if the independent surface input identity still matches. An
-input edit unbinds the old atlas before view extraction.
+bake before publication. Each retired core is scattered to staged disk rows.
+After readback, page guards are copied from actual neighbor interiors without
+re-tracing; only a complete candidate is eligible for atomic publication.
+Layout edits invalidate bake reuse without changing the physical input
+revision or stripping compatible previous lighting from the Author view.
 
 ## Indirect lighting query and views
 

@@ -10,6 +10,7 @@
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/gpu_upload/mesh_upload.h"
 #include "engine/rendering/render_assets/environment/irradiance_volume_layout.h"
+#include "engine/rendering/render_residency/lightmap_atlas_residency.h"
 #include "engine/rendering/render_residency/render_residency_state.h"
 #include "engine/rendering/rhi/rhi_gpu_diagnostics.h"
 #include "engine/rendering/rhi/rhi_handles.h"
@@ -34,6 +35,7 @@ class Runtime;
 
 namespace duct::resource {
 class EnvironmentResource;
+class LightmapResource;
 class ReflectionProbeResource;
 class IrradianceVolumeResource;
 class MaterialResource;
@@ -389,6 +391,11 @@ class Manager {
     [[nodiscard]] auto GetOrUploadIrradianceVolumes(std::span<const IrradianceVolumeInput> volumes,
                                                     UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const IrradianceVolumeRecord>>;
+    [[nodiscard]] auto GetLightmapFallback()
+        -> Result<std::reference_wrapper<const LightmapAtlasRecord>>;
+    [[nodiscard]] auto GetOrUploadLightmap(resource::Handle<resource::LightmapResource> handle,
+                                           const resource::LightmapResource& lightmap)
+        -> Result<std::reference_wrapper<const LightmapAtlasRecord>>;
     [[nodiscard]] auto GetIrradianceFallbackTexture(bool distance,
                                                     UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const TextureRecord>>;
@@ -511,6 +518,10 @@ class Manager {
     const void* activeUploadTransactionIdentity_ = nullptr;
 
     std::unordered_map<MeshKey, MeshRecord, MeshKeyHash> meshes_;
+    using LightmapHandle = resource::Handle<resource::LightmapResource>;
+    std::unordered_map<LightmapHandle, LightmapAtlasRecord, LightmapHandle::Hash> lightmaps_;
+    std::optional<LightmapAtlasRecord> lightmapFallback_;
+    void DestroyLightmapRecord(LightmapAtlasRecord& record) noexcept;
     std::unordered_map<TextureKey, TextureRecord, TextureKeyHash> textures_;
     std::unordered_map<std::string, TextureRecord> explicitTextures_;
     std::unordered_map<MaterialKey, MaterialRecord, MaterialKeyHash> materials_;

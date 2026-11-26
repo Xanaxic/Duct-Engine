@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/rendering/pipelines/forward/forward_lightmap_binding.h"
+
 #include "engine/core/error/result.h"
 #include "engine/core/math/mat4.h"
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
@@ -67,7 +69,7 @@ struct DrawCommand {
     std::uint32_t indexCount = 0;
     std::int32_t vertexOffset = 0;
     math::float4x4 model = math::float4x4::Identity();
-    math::float4 lightmapUvScaleBias{};
+    std::optional<scene::LightmapSurface> lightmap;
     rhi::BindGroupHandle materialBindGroup{};
     rhi::PipelineHandle pipeline{};
     rhi::PipelineHandle depthNormalPipeline{};
@@ -83,6 +85,7 @@ struct DrawCommand {
 #endif
 
 struct GeometryDraws {
+    ForwardLightmapBinding lightmap;
     std::vector<DrawCommand> opaque;
     std::vector<DrawCommand> alphaTest;
     std::vector<DrawCommand> transparent;
@@ -189,8 +192,8 @@ class GeometryPass final {
     DrawCommands(rhi::CommandList& commandList, rhi::PipelineHandle pipelineLayout,
                  std::span<const DrawCommand> draws, const ViewShading& shading,
                  rhi::BindGroupHandle frameBindGroup, rhi::BindGroupHandle environmentBindGroup,
-                 rhi::BindGroupHandle shadowBindGroup = {}, bool lightmapped = false)
-        -> Result<void>;
+                 rhi::BindGroupHandle shadowBindGroup = {},
+                 const ForwardLightmapBinding* lightmap = nullptr) -> Result<void>;
 
     struct DepthNormalPrograms {
         rhi::PipelineHandle layout{};

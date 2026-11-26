@@ -39,6 +39,7 @@ inline constexpr std::uint32_t kApiVersion = 13;
 // upload/readback alignment policy in higher layers.
 struct DeviceLimits {
     std::uint32_t maxTexture2DDimension = 0;
+    std::uint32_t maxTexture2DArrayLayers = 0;
     std::uint32_t maxTexture3DDimension = 0;
     std::uint64_t maxStorageBufferRange = 0; // Bytes in a single storage-buffer binding.
     std::uint64_t nonCoherentAtomSize = 1;

@@ -3,6 +3,7 @@
 #include "engine/core/error/result.h"
 #include "engine/core/identity/artifact_id.h"
 #include "engine/rendering/scene_renderer/render_scene_source.h"
+#include "engine/scene/scene_lightmaps.h"
 
 #include <functional>
 #include <memory>
@@ -57,7 +58,7 @@ enum class LightmapMountPolicy { Exact, AllowStaleLighting };
 [[nodiscard]] auto MountSceneLightmapAtRevision(
     const resource::LightmapResource& lightmap, core::ArtifactId lightmapArtifactId,
     const resource::AssetRegistry& assets, resource::Registry& resources, scene::World& world,
-    std::string_view currentRevision, LightmapMountPolicy policy = LightmapMountPolicy::Exact)
-    -> Result<MountedSceneLightmap>;
+    std::string_view currentRevision, LightmapMountPolicy policy = LightmapMountPolicy::Exact,
+    std::optional<scene::LightmapBakeSettings> settings = {}) -> Result<MountedSceneLightmap>;
 
 } // namespace duct::scene_renderer

@@ -111,6 +111,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> std::optional<render::ColorGraphBinding> override;
     [[nodiscard]] auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
         -> Result<render::RayBuildMeshLease> override;
+    [[nodiscard]] auto PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
+        -> Result<void> override;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics override;
     [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> override;
@@ -179,7 +181,6 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         std::vector<LightClusterSlot> lightSlots;
         LightClusterSlot* activeLights = nullptr;
         rhi::CombinedImageSamplerBinding irradianceEnergy{}, irradianceGeometry{}, irradianceData{};
-        rhi::CombinedImageSamplerBinding lightmap{};
         std::shared_ptr<const scene_renderer::GpuIrradianceVolume> gpuIrradiance;
         IrradianceSetUniforms irradianceUniforms{};
         bool csmEnabled = false;

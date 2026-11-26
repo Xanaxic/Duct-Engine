@@ -223,7 +223,7 @@ class MockCommandList final : public duct::rhi::CommandList {
     auto SetScissor(const duct::rhi::ScissorRect&) -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
-    auto SetVertexBuffer(duct::rhi::BufferHandle, std::uint64_t = 0)
+    auto SetVertexBufferAt(std::uint32_t, duct::rhi::BufferHandle, std::uint64_t)
         -> duct::Result<void> override {
         return duct::Result<void>::Ok();
     }
@@ -474,6 +474,7 @@ class MockDevice final : public duct::rhi::Device {
     }
     MockDevice() {
         featureProfile_.limits.maxTexture2DDimension = 16384;
+        featureProfile_.limits.maxTexture2DArrayLayers = 2048;
         buffers_.emplace_back();
         textures_.emplace_back();
         accelerationStructures_.emplace_back();

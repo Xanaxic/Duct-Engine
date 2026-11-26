@@ -67,8 +67,10 @@ class SceneLightmapMount : public ::testing::Test {
     const std::uint64_t meshType = resource::Traits<resource::MeshResource>::GetTypeHash();
     ecs::World ecsWorld, playEcs;
     scene::World world{ecsWorld}, play{playEcs};
-    resource::LightmapResourceDesc desc{
-        .width = 2, .height = 1, .pixels = std::vector<std::byte>(32, std::byte{0x3C})};
+    resource::LightmapResourceDesc desc{.pageWidth = 2,
+                                        .pageHeight = 1,
+                                        .planes = resource::LightmapPlaneSource::FromMemory(
+                                            std::vector<std::byte>(32, std::byte{0x3C}))};
 };
 
 TEST_F(SceneLightmapMount, SharesAtlasAndExactMeshGenerationThroughWorldClone) {
@@ -86,9 +88,11 @@ TEST_F(SceneLightmapMount, SharesAtlasAndExactMeshGenerationThroughWorldClone) {
     const auto atlas = held->atlas;
     auto texture = resources.Get(atlas);
     ASSERT_TRUE(texture.IsOk());
-    EXPECT_EQ(texture.Unwrap().get().GetWidth(), 2U);
-    EXPECT_EQ(texture.Unwrap().get().GetHeight(), 2U);
-    EXPECT_EQ(texture.Unwrap().get().GetFormat(), resource::TextureFormat::R16G16B16A16_SFloat);
+    const auto& atlasDesc = texture.Unwrap().get().GetDesc();
+    EXPECT_EQ(atlasDesc.pageWidth, 2U);
+    EXPECT_EQ(atlasDesc.pageHeight, 1U);
+    EXPECT_EQ(atlasDesc.pageCount, 1U);
+    EXPECT_EQ(atlasDesc.planes.ByteCount(), 32U);
     const resource::Ref<resource::MeshResource> meshRef{meshId};
     auto resolved = scene_renderer::FindLoadedSceneMesh(meshRef, assets, resources, true);
     ASSERT_TRUE(resolved.IsOk()) << resolved.GetError().Message();

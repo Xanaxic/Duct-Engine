@@ -3,6 +3,7 @@
 #include "editor_lightmap_scene.h"
 #include "editor_resource_lease.h"
 #include "engine/core/error/result.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 
 #include <memory>
 #include <span>
@@ -17,10 +18,9 @@ namespace duct::editor {
 
 [[nodiscard]] auto HasStaticLightmapReceivers(const scene::World& world) -> bool;
 [[nodiscard]] auto
-RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope, std::uint32_t width,
-                      std::uint32_t height, std::span<const PackedLightmapReceiver> receivers,
-                      std::vector<std::byte> pixels, ResourceLease receiverMeshes,
-                      std::string inputRevision, std::uint32_t samplePairs)
+RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope,
+                      resource::LightmapResourceDesc atlas, ResourceLease receiverMeshes,
+                      scene::LightmapBakeSettings settings, std::uint32_t samplePairs)
     -> Result<std::shared_ptr<const scene::LightmapSet>>;
 
 } // namespace duct::editor

@@ -75,25 +75,30 @@ struct WireframePushConstants {
 };
 
 // Keep the 16 DWORD model root range. Affine rows carry the model and a separate
-// typed draw parameter carries the resolved lightmap rectangle (zero scale = no binding).
+// typed draw parameter carries the page grid; the FP32 rectangle comes from IA slot 1.
 struct LightmappedPushConstants {
     std::array<math::float4, 3> affineRows;
-    math::float4 lightmapUvScaleBias;
+    std::array<std::uint32_t, 4> pageGrid;
 };
 static_assert(sizeof(LightmappedPushConstants) == 64);
-static_assert(offsetof(LightmappedPushConstants, lightmapUvScaleBias) == 48);
+static_assert(offsetof(LightmappedPushConstants, pageGrid) == 48);
 
 static_assert(sizeof(WireframePushConstants) == 80);
 static_assert(offsetof(WireframePushConstants, color) == 64);
 
 [[nodiscard]] auto PushModel(rhi::CommandList& commands, rhi::PipelineHandle layout,
-                             const DrawCommand& draw, bool lightmapped) -> Result<void> {
-    if (lightmapped) {
+                             const DrawCommand& draw, const ForwardLightmapBinding* lightmap)
+    -> Result<void> {
+    if (lightmap) {
+        const auto* surface = draw.lightmap ? &*draw.lightmap : nullptr;
+        DUCT_TRY(BindLightmapRect(commands, *lightmap, surface));
         const auto& m = draw.model.m;
-        const LightmappedPushConstants push{{{{m[0][0], m[1][0], m[2][0], m[3][0]},
-                                              {m[0][1], m[1][1], m[2][1], m[3][1]},
-                                              {m[0][2], m[1][2], m[2][2], m[3][2]}}},
-                                            draw.lightmapUvScaleBias};
+        const LightmappedPushConstants push{
+            {{{m[0][0], m[1][0], m[2][0], m[3][0]},
+              {m[0][1], m[1][1], m[2][1], m[3][1]},
+              {m[0][2], m[1][2], m[2][2], m[3][2]}}},
+            surface ? std::array{surface->pageIndex, surface->tilesX, surface->tilesY, 1U}
+                    : std::array{0U, 1U, 1U, 0U}};
         return commands.PushConstants(layout, rhi::ShaderStageMask::Vertex, 0,
                                       std::as_bytes(std::span{&push, 1}));
     }
@@ -176,8 +181,8 @@ auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHand
                                 std::span<const DrawCommand> draws, const ViewShading& shading,
                                 rhi::BindGroupHandle frameBindGroup,
                                 rhi::BindGroupHandle environmentBindGroup,
-                                rhi::BindGroupHandle shadowBindGroup, bool lightmapped)
-    -> Result<void> {
+                                rhi::BindGroupHandle shadowBindGroup,
+                                const ForwardLightmapBinding* lightmap) -> Result<void> {
     return std::visit(
         [&](const auto& mode) -> Result<void> {
             using Shading = std::decay_t<decltype(mode)>;
@@ -208,7 +213,7 @@ auto GeometryPass::DrawCommands(rhi::CommandList& commandList, rhi::PipelineHand
                 DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
                 if constexpr (std::is_same_v<Shading, ViewLitShading>) {
                     DUCT_TRY(commandList.SetBindGroup(1, pipelineLayout, draw.materialBindGroup));
-                    DUCT_TRY(PushModel(commandList, pipelineLayout, draw, lightmapped));
+                    DUCT_TRY(PushModel(commandList, pipelineLayout, draw, lightmap));
                 } else {
                     const WireframePushConstants push{draw.model, mode.color};
                     DUCT_TRY(commandList.PushConstants(pipelineLayout,
@@ -432,7 +437,8 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
         desc.fragmentShader = shader;
     }
     desc.pipelineLayout = shadowed ? shadowedLayout_ : pipelineLayout_;
-    desc.vertexBuffers = std::span{&vertices, 1};
+    const std::array layouts{vertices, LightmapRectLayout()};
+    desc.vertexBuffers = std::span{layouts}.first(lightmapped_ ? 2 : 1);
     desc.colorAttachmentFormat = colorFormat_;
     desc.depthStencil = state.depthStencil;
     desc.colorBlend = state.colorBlend;
@@ -484,7 +490,8 @@ auto GeometryPass::GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
     desc.vertexShader = shadowed ? shadowedVertexShader_ : vertexShader_;
     desc.fragmentShader = fragment;
     desc.pipelineLayout = programs.layout;
-    desc.vertexBuffers = std::span{&vertices, 1};
+    const std::array layouts{vertices, LightmapRectLayout()};
+    desc.vertexBuffers = std::span{layouts}.first(lightmapped_ ? 2 : 1);
     desc.colorAttachmentFormat = kSceneViewNormalFormat;
     desc.depthStencil.depthTestEnable = desc.depthStencil.depthWriteEnable = true;
     desc.depthStencil.depthCompareOp = rhi::CompareOp::Less;
@@ -923,7 +930,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
             .indexCount = item.indexCount,
             .vertexOffset = 0,
             .model = item.worldFromLocal,
-            .lightmapUvScaleBias = item.lightmapUvScaleBias.value_or(math::float4{}),
+            .lightmap = item.lightmap,
             .materialBindGroup = caster && material->alphaMode != resource::MaterialAlphaMode::Mask
                                      ? rhi::BindGroupHandle{}
                                      : material->bindGroup,
@@ -1036,7 +1043,8 @@ auto GeometryPass::RecordDepthNormal(rhi::CommandList& commandList, const Geomet
                 DUCT_TRY(commandList.SetBindGroup(1, layout, draw.materialBindGroup));
             DUCT_TRY(commandList.SetVertexBuffer(draw.vertexBuffer));
             DUCT_TRY(commandList.SetIndexBuffer(draw.indexBuffer));
-            DUCT_TRY(PushModel(commandList, layout, draw, lightmapped_));
+            DUCT_TRY(
+                PushModel(commandList, layout, draw, lightmapped_ ? &draws.lightmap : nullptr));
             DUCT_TRY(
                 commandList.DrawIndexed(draw.indexCount, 1, draw.firstIndex, draw.vertexOffset));
         }
@@ -1049,12 +1057,13 @@ auto GeometryPass::RecordOpaqueAndAlphaTest(rhi::CommandList& commandList,
                                             rhi::BindGroupHandle frameBindGroup,
                                             rhi::BindGroupHandle environmentBindGroup,
                                             rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
-    DUCT_TRY(DrawCommands(
-        commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_, draws.opaque,
-        ViewLitShading{}, frameBindGroup, environmentBindGroup, shadowBindGroup, lightmapped_));
+    DUCT_TRY(DrawCommands(commandList,
+                          shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
+                          draws.opaque, ViewLitShading{}, frameBindGroup, environmentBindGroup,
+                          shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr));
     return DrawCommands(commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
                         draws.alphaTest, ViewLitShading{}, frameBindGroup, environmentBindGroup,
-                        shadowBindGroup, lightmapped_);
+                        shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr);
 }
 
 auto GeometryPass::RecordWireframe(rhi::CommandList& commandList, const GeometryDraws& draws,
@@ -1079,7 +1088,7 @@ auto GeometryPass::RecordTransparent(rhi::CommandList& commandList, const Geomet
                                      rhi::BindGroupHandle shadowBindGroup) -> Result<void> {
     return DrawCommands(commandList, shadowBindGroup.IsValid() ? shadowedLayout_ : pipelineLayout_,
                         draws.transparent, ViewLitShading{}, frameBindGroup, environmentBindGroup,
-                        shadowBindGroup, lightmapped_);
+                        shadowBindGroup, lightmapped_ ? &draws.lightmap : nullptr);
 }
 
 } // namespace duct::render_pipeline_forward

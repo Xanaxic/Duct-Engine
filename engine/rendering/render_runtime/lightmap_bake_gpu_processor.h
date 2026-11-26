@@ -16,8 +16,11 @@ namespace duct::render_runtime {
 
 class RayBakeGpuScene;
 
-struct LightmapBakeTile {
-    std::uint32_t x, y, size;
+struct LightmapBakeBlock {
+    std::uint32_t receiver = 0, seedLo = 0, seedHi = 0;
+    std::uint32_t receiverW = 0, receiverH = 0, originX = 0, originY = 0;
+    std::uint32_t width = 0, height = 0, coreX = 0, coreY = 0;
+    std::uint32_t coreW = 0, coreH = 0;
 };
 
 struct LightmapBakeGpuProgress {
@@ -25,20 +28,23 @@ struct LightmapBakeGpuProgress {
     double traceNs = 0.0, denoiseExportNs = 0.0;
 };
 
-// Each half-page texel has four uint4 records in row order. Create copies texels and borrows
-// the GPU scene, which must outlive the processor. Frame calls are owner-thread only;
-// FinishFrame must also see aborted frames.
+struct LightmapWorkspaceBytes {
+    std::uint64_t deviceLocal = 0;
+    std::uint64_t transfer = 0;
+};
+
+// The processor borrows the ray scene and reuses one bounded work allocation across blocks.
 class LightmapBakeGpuProcessor final {
   public:
     ~LightmapBakeGpuProcessor();
-    [[nodiscard]] static auto RequiredWorkBytes(const rhi::DeviceLimits& limits,
-                                                std::span<const LightmapBakeTile> tiles)
-        -> Result<std::uint64_t>;
+    [[nodiscard]] static auto RequiredWorkspace(const rhi::Device& device,
+                                                std::uint32_t maxWorkEdge)
+        -> Result<LightmapWorkspaceBytes>;
     [[nodiscard]] static auto Create(RayBakeGpuScene& scene, const shader::Package& package,
-                                     std::span<const std::byte> texels, std::uint32_t width,
-                                     std::uint32_t height, std::span<const LightmapBakeTile> tiles,
-                                     std::uint32_t totalPairs = 64)
+                                     std::uint32_t maxWorkEdge, std::uint32_t totalPairs = 64)
         -> Result<std::unique_ptr<LightmapBakeGpuProcessor>>;
+    [[nodiscard]] auto BeginBlock(LightmapBakeBlock block, std::span<const std::byte> texels)
+        -> Result<void>;
     [[nodiscard]] auto Append(frame_graph::Graph& graph, rhi::FrameResourceContext frame)
         -> Result<void>;
     [[nodiscard]] auto FinishFrame(std::optional<rhi::GpuRetirementToken> submitted)
@@ -46,9 +52,9 @@ class LightmapBakeGpuProcessor final {
     // Invalid readback is terminal and leaves no completed atlas. Shutdown still retires resources.
     [[nodiscard]] auto Poll() -> Result<void>;
     [[nodiscard]] auto IsComplete() const noexcept -> bool;
-    [[nodiscard]] auto CompletedTiles() const noexcept -> std::uint32_t;
     [[nodiscard]] auto Progress() const noexcept -> LightmapBakeGpuProgress;
-    [[nodiscard]] auto TakePixels() -> std::vector<std::byte>;
+    // Tight core rows, L0 followed by L1, valid until BeginBlock or shutdown.
+    [[nodiscard]] auto CorePixels() const noexcept -> std::span<const std::byte>;
     void Cancel() noexcept;
     void NotifyUntrackableSubmission() noexcept;
     [[nodiscard]] auto Shutdown() -> Result<void>;

@@ -122,6 +122,8 @@ struct VertexAttribute {
     std::uint32_t location = 0;
     rhi::VertexFormat format = rhi::VertexFormat::Undefined;
     std::uint32_t offset = 0;
+    std::uint32_t binding = 0, stride = 0;
+    rhi::VertexStepMode stepMode = rhi::VertexStepMode::PerVertex;
 
     [[nodiscard]] friend auto operator==(const VertexAttribute&, const VertexAttribute&) noexcept
         -> bool = default;

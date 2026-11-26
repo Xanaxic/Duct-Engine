@@ -25,6 +25,7 @@ using namespace rhi;
 
 constexpr std::uint64_t kWordBytes = 16;
 constexpr std::uint64_t kItemBytes = 64;
+constexpr std::uint64_t kHeaderBytes = DUCT_LM_HEADER_WORDS * kWordBytes;
 constexpr std::uint64_t kItemValidOffset = 3 * kWordBytes + sizeof(std::uint32_t);
 constexpr std::uint32_t kPostSteps = 5;
 constexpr std::uint32_t kTraceTile = 64;
@@ -47,21 +48,26 @@ struct TileLayout {
     std::uint64_t bytes;
 };
 
-auto Layout(std::uint32_t size, const DeviceLimits& limits) -> Result<TileLayout> {
+auto Layout(std::uint32_t width, std::uint32_t height, std::uint32_t coreWidth,
+            std::uint32_t coreHeight, const DeviceLimits& limits) -> Result<TileLayout> {
+    if (!width || !height || width > 65535 || height > 65535)
+        return Result<TileLayout>::Err(Invalid("Lightmap dispatch extent exceeds local indexing"));
     const auto pitch =
-        Align(8ULL * size, std::lcm(16ULL, std::max(limits.bufferCopyRowPitchAlignment,
-                                                    limits.textureUploadRowPitchAlignment)));
+        Align(8ULL * coreWidth, std::lcm(16ULL, std::max(limits.bufferCopyRowPitchAlignment,
+                                                         limits.textureUploadRowPitchAlignment)));
     const auto align = std::lcm(
         16ULL, std::max(limits.bufferCopyOffsetAlignment, limits.textureUploadOffsetAlignment));
-    const auto upper = Align(10ULL * size * size * kWordBytes, align);
-    const auto lower = Align(upper + pitch * size, align);
-    const auto bytes = lower + pitch * size;
-    if (bytes / kWordBytes > std::numeric_limits<std::uint32_t>::max())
+    const auto upper = Align(kHeaderBytes + 10ULL * width * height * kWordBytes, align);
+    const auto lower = Align(upper + pitch * coreHeight, align);
+    const auto bytes = lower + pitch * coreHeight;
+    if (bytes / kWordBytes > std::numeric_limits<std::uint32_t>::max() ||
+        pitch > std::numeric_limits<std::uint32_t>::max())
         return Result<TileLayout>::Err(Invalid("Lightmap work offsets exceed uint4 indexing"));
     return Result<TileLayout>::Ok({static_cast<std::uint32_t>(pitch),
                                    static_cast<std::uint32_t>(upper / kWordBytes),
                                    static_cast<std::uint32_t>(lower / kWordBytes), bytes});
 }
+
 } // namespace
 
 struct LightmapBakeGpuProcessor::Impl {
@@ -81,15 +87,17 @@ struct LightmapBakeGpuProcessor::Impl {
     FrameResourceContext frame{};
     gpu_runtime::ReadbackTicket ticket{};
     std::optional<Error> readbackError;
-    std::vector<LightmapBakeTile> tiles;
-    std::vector<std::vector<std::uint32_t>> occupied;
+    LightmapBakeBlock block{};
+    std::vector<std::uint32_t> occupied;
     std::uint64_t completedWork = 0, totalWork = 0;
     std::uint32_t skippedTraceTiles = 0, totalTraceTiles = 0, submittedFrames = 0;
     bool receiverUploaded = false;
-    std::vector<std::byte> items, rows, pixels;
+    std::vector<std::byte> pixels;
+    std::uint64_t stagingBytes = 0, copyBytes = 0;
     std::uint64_t workBytes = 0, readbackBytes = 0;
-    std::uint32_t width = 0, height = 0, pairs = 0, pairBudget = 1;
-    std::uint32_t receiver = 0, traceTile = 0, start = 0;
+    std::uint32_t maxEdge = 0, pairs = 0, pairBudget = 1;
+    std::uint32_t traceTile = 0, start = 0;
+    bool blockActive = false, blockComplete = false;
     std::uint32_t pass = 0; // 0=trace, 1..3=filter, 4=encode, 5=pack/readback
     std::uint32_t batch = 0, submittedTraceTiles = 0;
     double traceTileNs = 0.0;
@@ -101,7 +109,7 @@ struct LightmapBakeGpuProcessor::Impl {
 
     auto Initialize(const shader::Package& package, std::uint32_t maxSize) -> Result<void> {
         const auto& limits = device.GetFeatureProfile().limits;
-        DUCT_TRY_ASSIGN(const auto maximum, Layout(maxSize, limits));
+        DUCT_TRY_ASSIGN(const auto maximum, Layout(maxSize, maxSize, maxSize, maxSize, limits));
         workBytes = maximum.bytes;
         readbackBytes = 2ULL * maximum.pitch * maxSize;
         if (workBytes > limits.maxStorageBufferRange)
@@ -135,8 +143,8 @@ struct LightmapBakeGpuProcessor::Impl {
                                                .debugName = "lightmap_bake"}));
         DUCT_TRY(rayScene.BindTrace(group, work, workBytes),
                  "Lightmap storage or ray query binding rejected by device");
-        rows.resize(kItemBytes * maxSize * maxSize);
-        DUCT_TRY_ASSIGN(staging, gpu.CreateBuffer({.size = rows.size(),
+        stagingBytes = kHeaderBytes + kItemBytes * maxSize * maxSize;
+        DUCT_TRY_ASSIGN(staging, gpu.CreateBuffer({.size = stagingBytes,
                                                    .usage = BufferUsage::TransferSrc,
                                                    .memoryUsage = MemoryUsage::CpuToGpu,
                                                    .debugName = "lightmap_receiver_rows"}));
@@ -151,45 +159,35 @@ struct LightmapBakeGpuProcessor::Impl {
         return Result<void>::Ok();
     }
 
-    void PlanTraceTiles() {
-        occupied.resize(tiles.size());
-        for (std::size_t i = 0; i < tiles.size(); ++i) {
-            const auto tile = tiles[i];
-            const auto side = std::min(tile.size, kTraceTile);
-            const auto axis = tile.size / side;
-            // Scan each atlas row once. The shader's Item() reads the same uint4 sample.y.
-            std::vector<std::uint32_t> validTexels(axis * axis);
-            for (std::uint32_t y = 0; y < tile.size; ++y) {
-                const auto* row = items.data() + kItemBytes * ((tile.y + y) * width + tile.x);
-                auto* counts = validTexels.data() + (y / side) * axis;
-                for (std::uint32_t x = 0; x < tile.size; ++x) {
-                    std::uint32_t valid;
-                    std::memcpy(&valid, row + x * kItemBytes + kItemValidOffset, sizeof(valid));
-                    counts[x / side] += valid != 0;
-                }
+    void PlanTraceTiles(std::span<const std::byte> items) {
+        const auto columns = (block.width + kTraceTile - 1) / kTraceTile;
+        const auto rows = (block.height + kTraceTile - 1) / kTraceTile;
+        std::vector<bool> nonempty(std::size_t{columns} * rows);
+        for (std::uint32_t y = 0; y < block.height; ++y) {
+            for (std::uint32_t x = 0; x < block.width; ++x) {
+                std::uint32_t valid;
+                std::memcpy(&valid,
+                            items.data() + (std::uint64_t{y} * block.width + x) * kItemBytes +
+                                kItemValidOffset,
+                            sizeof(valid));
+                if (valid != 0)
+                    nonempty[(y / kTraceTile) * columns + x / kTraceTile] = true;
             }
-            auto& trace = occupied[i];
-            trace.reserve(validTexels.size());
-            for (std::uint32_t j = 0; j < validTexels.size(); ++j)
-                if (validTexels[j] != 0)
-                    trace.push_back(j);
-            totalTraceTiles += axis * axis;
-            skippedTraceTiles += axis * axis - static_cast<std::uint32_t>(trace.size());
-            totalWork += trace.size() * static_cast<std::uint64_t>(pairs) + kPostSteps;
         }
+        occupied.clear();
+        for (std::uint32_t i = 0; i < nonempty.size(); ++i)
+            if (nonempty[i])
+                occupied.push_back(i);
+        totalTraceTiles += columns * rows;
+        skippedTraceTiles += columns * rows - static_cast<std::uint32_t>(occupied.size());
+        totalWork += occupied.size() * static_cast<std::uint64_t>(pairs) + kPostSteps;
     }
 
-    auto UploadRows(fg::Builder& b, fg::ResourceHandle dst, const LightmapBakeTile& tile)
-        -> Result<void> {
-        const auto bytes = kItemBytes * tile.size;
-        for (std::uint32_t row = 0; row < tile.size; ++row)
-            std::memcpy(rows.data() + bytes * row,
-                        items.data() + kItemBytes * ((tile.y + row) * width + tile.x), bytes);
-        const auto count = bytes * tile.size;
-        DUCT_TRY(device.WriteBuffer(staging, 0, std::span{rows}.first(count)));
+    auto UploadRows(fg::Builder& b, fg::ResourceHandle dst) -> Result<void> {
+        const auto count = copyBytes;
         const auto src =
             b.ImportBuffer("Lightmap receiver upload", staging,
-                           {.sizeBytes = rows.size(),
+                           {.sizeBytes = stagingBytes,
                             .usage = BufferUsage::TransferSrc,
                             .memoryUsage = MemoryUsage::CpuToGpu,
                             .initialState = ResourceState::CopySrc,
@@ -242,67 +240,103 @@ LightmapBakeGpuProcessor::~LightmapBakeGpuProcessor() {
         Fatal("LightmapBakeGpuProcessor", result.GetError());
 }
 
-auto LightmapBakeGpuProcessor::RequiredWorkBytes(const rhi::DeviceLimits& limits,
-                                                 std::span<const LightmapBakeTile> tiles)
-    -> Result<std::uint64_t> {
-    if (tiles.empty())
-        return Result<std::uint64_t>::Err(Invalid("Lightmap receiver list is empty"));
-    const auto side = std::ranges::max(tiles, {}, &LightmapBakeTile::size).size;
-    DUCT_TRY_ASSIGN(const auto layout, Layout(side, limits));
+auto LightmapBakeGpuProcessor::RequiredWorkspace(const rhi::Device& device,
+                                                 std::uint32_t maxWorkEdge)
+    -> Result<LightmapWorkspaceBytes> {
+    const auto& limits = device.GetFeatureProfile().limits;
+    const auto side = maxWorkEdge;
+    DUCT_TRY_ASSIGN(const auto layout, Layout(side, side, side, side, limits));
     if (layout.bytes > limits.maxStorageBufferRange)
-        return Result<std::uint64_t>::Err(
-            Invalid("Lightmap receiver work exceeds storage-buffer range"));
-    return Result<std::uint64_t>::Ok(layout.bytes + kItemBytes * side * side +
-                                     2ULL * layout.pitch * side);
+        return Result<LightmapWorkspaceBytes>::Err(
+            Invalid("Lightmap work block exceeds storage-buffer range"));
+    DUCT_TRY_ASSIGN(const auto work, device.GetPlacedBufferRequirements(
+                                         {.size = layout.bytes, .usage = kStorageUsage},
+                                         GpuMemoryDomain::DeviceLocal));
+    DUCT_TRY_ASSIGN(const auto upload, device.GetPlacedBufferRequirements(
+                                           {.size = kHeaderBytes + kItemBytes * side * side,
+                                            .usage = BufferUsage::TransferSrc,
+                                            .memoryUsage = MemoryUsage::CpuToGpu},
+                                           GpuMemoryDomain::Upload));
+    DUCT_TRY_ASSIGN(const auto readback,
+                    device.GetPlacedBufferRequirements({.size = 2ULL * layout.pitch * side,
+                                                        .usage = BufferUsage::TransferDst,
+                                                        .memoryUsage = MemoryUsage::GpuToCpu},
+                                                       GpuMemoryDomain::Readback));
+    return Result<LightmapWorkspaceBytes>::Ok(
+        {work.requiredAllocationSize,
+         upload.requiredAllocationSize + readback.requiredAllocationSize});
 }
 
 auto LightmapBakeGpuProcessor::Create(RayBakeGpuScene& scene, const shader::Package& package,
-                                      std::span<const std::byte> texels, std::uint32_t width,
-                                      std::uint32_t height, std::span<const LightmapBakeTile> tiles,
-                                      std::uint32_t pairs)
+                                      std::uint32_t maxWorkEdge, std::uint32_t pairs)
     -> Result<std::unique_ptr<LightmapBakeGpuProcessor>> {
-    if (!scene.HasStorage() || tiles.empty() || tiles.size() > 64 || width == 0 || height == 0 ||
-        width > 2048 || height > 2048 || pairs == 0 || pairs > 65535 ||
-        texels.size() != kItemBytes * width * height)
+    if (!scene.HasStorage() || pairs == 0)
         return Result<std::unique_ptr<LightmapBakeGpuProcessor>>::Err(
-            Invalid("Invalid packed lightmap bake scene"));
-    auto& gpu = scene.GetRuntime();
-    const auto dimension = gpu.GetDevice().GetFeatureProfile().limits.maxTexture2DDimension;
-    if (width > dimension || 2 * height > dimension)
-        return Result<std::unique_ptr<LightmapBakeGpuProcessor>>::Err(
-            Invalid("Lightmap atlas exceeds device texture dimensions"));
-    std::uint32_t maximum = 0;
-    for (const auto& tile : tiles) {
-        if (!std::has_single_bit(tile.size) || tile.size < 32 || tile.size > 1024 ||
-            tile.size > width || tile.size > height || tile.x > width - tile.size ||
-            tile.y > height - tile.size)
-            return Result<std::unique_ptr<LightmapBakeGpuProcessor>>::Err(
-                Invalid("Invalid lightmap receiver rectangle"));
-        maximum = std::max(maximum, tile.size);
-    }
-    auto owner =
-        std::unique_ptr<LightmapBakeGpuProcessor>(new LightmapBakeGpuProcessor(gpu, scene));
+            Invalid("Invalid lightmap work or pair count"));
+    auto owner = std::unique_ptr<LightmapBakeGpuProcessor>(
+        new LightmapBakeGpuProcessor(scene.GetRuntime(), scene));
     auto& p = *owner->impl_;
-    DUCT_TRY(p.Initialize(package, maximum));
-    p.width = width;
-    p.height = height;
+    DUCT_TRY(p.Initialize(package, maxWorkEdge));
+    p.maxEdge = maxWorkEdge;
     p.pairs = pairs;
-    p.tiles.assign(tiles.begin(), tiles.end());
-    p.items.assign(texels.begin(), texels.end());
-    p.PlanTraceTiles();
-    p.pixels.resize(16ULL * width * height);
     return Result<std::unique_ptr<LightmapBakeGpuProcessor>>::Ok(std::move(owner));
+}
+
+auto LightmapBakeGpuProcessor::BeginBlock(LightmapBakeBlock block,
+                                          std::span<const std::byte> texels) -> Result<void> {
+    auto& p = *impl_;
+    if (p.pending || p.recorded || p.cancelled || p.readbackError ||
+        (p.blockActive && !p.blockComplete))
+        return Result<void>::Err(ErrorCode::InvalidState, "Lightmap GPU block is not available",
+                                 ErrorSubsystem::Rendering);
+    if (block.width > p.maxEdge || block.height > p.maxEdge || !block.coreW || !block.coreH ||
+        std::uint64_t{block.coreX} + block.coreW > block.width ||
+        std::uint64_t{block.coreY} + block.coreH > block.height ||
+        std::uint64_t{block.originX} + block.width > block.receiverW ||
+        std::uint64_t{block.originY} + block.height > block.receiverH ||
+        texels.size() != kItemBytes * block.width * block.height)
+        return Result<void>::Err(Invalid("Invalid lightmap work block geometry"));
+    DUCT_TRY_ASSIGN(p.tileLayout, Layout(block.width, block.height, block.coreW, block.coreH,
+                                         p.device.GetFeatureProfile().limits));
+    p.block = block;
+    p.PlanTraceTiles(texels);
+    const std::array<std::uint32_t, 16> header{block.receiver,
+                                               block.seedLo,
+                                               block.seedHi,
+                                               p.pairs,
+                                               block.receiverW,
+                                               block.receiverH,
+                                               block.originX,
+                                               block.originY,
+                                               block.width,
+                                               block.height,
+                                               block.coreX,
+                                               block.coreY,
+                                               block.coreW,
+                                               block.coreH,
+                                               0,
+                                               0};
+    static_assert(sizeof(header) == kHeaderBytes);
+    DUCT_TRY(p.device.WriteBuffer(p.staging, 0, std::as_bytes(std::span{header})));
+    DUCT_TRY(p.device.WriteBuffer(p.staging, kHeaderBytes, texels));
+    p.copyBytes = kHeaderBytes + texels.size();
+    p.pixels.clear();
+    p.blockActive = true;
+    p.blockComplete = false;
+    p.receiverUploaded = false;
+    p.traceTile = p.start = p.pass = 0;
+    return Result<void>::Ok();
 }
 
 auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext frame)
     -> Result<void> {
     auto& p = *impl_;
-    if (p.cancelled || p.readbackError || p.pending || p.recorded || p.receiver == p.tiles.size())
+    if (p.cancelled || p.readbackError || p.pending || p.recorded || !p.blockActive ||
+        p.blockComplete)
         return Result<void>::Ok();
     auto& b = graph.GetBuilder();
-    const auto tile = p.tiles[p.receiver];
-    const auto n = tile.size * tile.size;
-    DUCT_TRY_ASSIGN(p.tileLayout, Layout(tile.size, p.device.GetFeatureProfile().limits));
+    const auto block = p.block;
+    const auto n = block.width * block.height;
     DUCT_TRY_ASSIGN(const auto traceInputs, p.rayScene.ImportTrace(b));
     const auto work =
         b.ImportBuffer("Lightmap receiver work", p.work,
@@ -314,8 +348,8 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
     p.recorded = true;
     p.recordedAt = std::chrono::steady_clock::now();
     if (!p.receiverUploaded)
-        DUCT_TRY(p.UploadRows(b, work, tile));
-    const auto& occupied = p.occupied[p.receiver];
+        DUCT_TRY(p.UploadRows(b, work));
+    const auto& occupied = p.occupied;
     if (p.pass == 0 && occupied.empty())
         p.pass = 1;
     constexpr std::array operations{DUCT_LM_TRACE_BATCH,      DUCT_LM_DENOISE_ATROUS,
@@ -323,8 +357,9 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
                                     DUCT_LM_ENCODE_DIRECTION, DUCT_LM_DILATE_AND_PACK};
     constexpr std::array steps{0U, 1U, 2U, 4U, 0U, 0U};
     const bool trace = p.pass == 0;
-    const auto side = trace ? std::min(kTraceTile, tile.size) : tile.size;
-    const auto tilesPerRow = tile.size / side;
+    const auto tilesPerRow = (block.width + kTraceTile - 1) / kTraceTile;
+    const auto width = p.pass == 5 ? block.coreW : block.width;
+    const auto height = p.pass == 5 ? block.coreH : block.height;
     p.batch = trace ? std::min(p.pairBudget, p.pairs - p.start) : 0;
     p.submittedTraceTiles = 1;
     if (trace && p.start == 0 && p.batch == p.pairs && p.traceTileNs > 0) {
@@ -333,22 +368,22 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
             std::clamp(kTraceBudgetNs / p.traceTileNs, 1.0,
                        static_cast<double>(std::min(remaining, kMaxTraceTilesPerFrame))));
     }
-    const LightmapBakeParameters parameters{
-        .control = DUCT_LM_CONTROL(operations[p.pass], tile.size, steps[p.pass]),
-        .tileOrigin = 0,
-        .tileExtent = DUCT_LM_PACK16(side, side),
-        .pairRange = trace ? DUCT_LM_PACK16(p.start, p.batch) : 0,
-        .pairsReceiver = DUCT_LM_PACK16(p.pairs, p.receiver),
-        .items = 0,
-        .accum = 4 * n,
-        .ping = 6 * n,
-        .pong = 8 * n,
-        .rowPitchUints = p.tileLayout.pitch / 4,
-        .upper = p.tileLayout.upper,
-        .lower = p.tileLayout.lower};
+    const LightmapBakeParameters parameters{.control =
+                                                DUCT_LM_CONTROL(operations[p.pass], steps[p.pass]),
+                                            .tileOrigin = 0,
+                                            .tileExtent = DUCT_LM_PACK16(width, height),
+                                            .pairStart = trace ? p.start : 0,
+                                            .pairCount = trace ? p.batch : 0,
+                                            .items = DUCT_LM_HEADER_WORDS,
+                                            .accum = DUCT_LM_HEADER_WORDS + 4 * n,
+                                            .ping = DUCT_LM_HEADER_WORDS + 6 * n,
+                                            .pong = DUCT_LM_HEADER_WORDS + 8 * n,
+                                            .rowPitchUints = p.tileLayout.pitch / 4,
+                                            .upper = p.tileLayout.upper,
+                                            .lower = p.tileLayout.lower};
     DUCT_TRY(b.BeginPass(
         "Lightmap ray bake", fg::PassType::Compute,
-        [&p, trace, parameters, side, tilesPerRow](fg::ExecuteContext& c) -> Result<void> {
+        [&p, trace, parameters, width, height, tilesPerRow](fg::ExecuteContext& c) -> Result<void> {
             auto& cmd = c.commandList;
             if (trace && p.timer.IsValid()) {
                 DUCT_TRY(cmd.ResetTimestamps(p.timer, 0, 2));
@@ -358,13 +393,20 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
             DUCT_TRY(cmd.SetComputeBindGroup(0, p.layout, p.group));
             auto dispatch = parameters;
             for (std::uint32_t i = 0; i < p.submittedTraceTiles; ++i) {
-                const auto index = trace ? p.occupied[p.receiver][p.traceTile + i] : 0;
-                dispatch.tileOrigin =
-                    DUCT_LM_PACK16((index % tilesPerRow) * side, (index / tilesPerRow) * side);
+                std::uint32_t w = width, h = height;
+                if (trace) {
+                    const auto index = p.occupied[p.traceTile + i];
+                    const auto x = (index % tilesPerRow) * kTraceTile;
+                    const auto y = (index / tilesPerRow) * kTraceTile;
+                    dispatch.tileOrigin = DUCT_LM_PACK16(x, y);
+                    w = std::min(kTraceTile, width - x);
+                    h = std::min(kTraceTile, height - y);
+                    dispatch.tileExtent = DUCT_LM_PACK16(w, h);
+                }
                 // Trace dispatches in this pass write disjoint texel ranges.
                 DUCT_TRY(cmd.PushConstants(p.layout, ShaderStageMask::Compute, 0,
                                            std::as_bytes(std::span{&dispatch, 1})));
-                DUCT_TRY(cmd.Dispatch((side + 7) / 8, (side + 7) / 8, 1));
+                DUCT_TRY(cmd.Dispatch((w + 7) / 8, (h + 7) / 8, 1));
             }
             if (trace && p.timer.IsValid()) {
                 DUCT_TRY(cmd.WriteTimestamp(p.timer, 1));
@@ -376,7 +418,7 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
     DUCT_TRY(p.rayScene.ReadTrace(b, traceInputs));
     DUCT_TRY(b.ReadWriteStorage(work));
     if (p.pass == 5)
-        DUCT_TRY(p.Readback(b, work, tile.size));
+        DUCT_TRY(p.Readback(b, work, block.coreH));
     return Result<void>::Ok();
 }
 
@@ -416,42 +458,41 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
         p.denoiseExportNs += std::chrono::duration<double, std::nano>(
                                  std::chrono::steady_clock::now() - p.recordedAt)
                                  .count();
-    const auto tile = p.tiles[p.receiver];
+    const auto block = p.block;
     if (p.ticket.IsValid()) {
-        const auto page = p.tileLayout.pitch * static_cast<std::size_t>(tile.size);
+        const auto page = p.tileLayout.pitch * static_cast<std::size_t>(block.coreH);
         std::vector<std::byte> bytes(p.cancelled ? 0 : page * 2);
         DUCT_TRY(p.gpu.FinishReadback(p.ticket, bytes));
+        p.ticket = {};
         if (!p.cancelled) {
+            p.pixels.resize(16ULL * block.coreW * block.coreH);
             for (std::size_t half = 0; half < 2; ++half) {
-                for (std::size_t row = 0; row < tile.size; ++row) {
+                for (std::size_t row = 0; row < block.coreH; ++row) {
                     const auto* src = bytes.data() + page * half + p.tileLayout.pitch * row;
-                    for (std::uint32_t channel = 0; channel < 4 * tile.size; ++channel) {
+                    for (std::uint32_t channel = 0; channel < 4 * block.coreW; ++channel) {
                         std::uint16_t word;
                         std::memcpy(&word, src + channel * sizeof(word), sizeof(word));
                         if ((word & 0x7c00U) == 0x7c00U) {
                             p.pending = false;
+                            p.pixels.clear();
                             p.readbackError.emplace(
                                 ErrorCode::InvalidData,
-                                std::format("Non-finite lightmap channel for receiver {} tile "
-                                            "({}, {}, {}) page {} pixel ({}, {}), channel {}",
-                                            p.receiver, tile.x, tile.y, tile.size,
-                                            half == 0 ? "L0" : "L1", tile.x + channel / 4,
-                                            tile.y + row, channel % 4),
+                                std::format("Non-finite lightmap channel for receiver {} block "
+                                            "({}, {}, {} x {}) plane {} pixel ({}, {}), channel {}",
+                                            block.receiver, block.originX, block.originY,
+                                            block.coreW, block.coreH, half == 0 ? "L0" : "L1",
+                                            block.originX + block.coreX + channel / 4,
+                                            block.originY + block.coreY + row, channel % 4),
                                 ErrorSubsystem::Rendering);
                             return Result<void>::Err(Error{*p.readbackError});
                         }
                     }
-                    std::memcpy(p.pixels.data() +
-                                    8ULL * ((half * p.height + tile.y + row) * p.width + tile.x),
-                                src, 8ULL * tile.size);
+                    std::memcpy(p.pixels.data() + 8ULL * (half * block.coreH + row) * block.coreW,
+                                src, 8ULL * block.coreW);
                 }
             }
             ++p.completedWork;
-            ++p.receiver;
-            p.receiverUploaded = false;
-            p.traceTile = p.start = p.pass = 0;
-            p.pairBudget = 1;
-            p.traceTileNs = 0.0;
+            p.blockComplete = true;
         }
     } else if (!p.cancelled && p.pass == 0) {
         const auto& limits = p.device.GetFeatureProfile().limits;
@@ -477,7 +518,7 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
         if (p.start == p.pairs) {
             p.start = 0;
             p.traceTile += p.submittedTraceTiles;
-            if (p.traceTile == p.occupied[p.receiver].size())
+            if (p.traceTile == p.occupied.size())
                 ++p.pass;
         }
     } else if (!p.cancelled) {
@@ -490,17 +531,14 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
 
 bool LightmapBakeGpuProcessor::IsComplete() const noexcept {
     const auto& p = *impl_;
-    return !p.recorded && !p.pending &&
-           (p.cancelled || (!p.readbackError && p.receiver == p.tiles.size()));
-}
-
-auto LightmapBakeGpuProcessor::CompletedTiles() const noexcept -> std::uint32_t {
-    return impl_->receiver;
+    return !p.recorded && !p.pending && (p.cancelled || (!p.readbackError && p.blockComplete));
 }
 
 auto LightmapBakeGpuProcessor::Progress() const noexcept -> LightmapBakeGpuProgress {
     const auto& p = *impl_;
-    return {.percent = static_cast<std::uint32_t>(100 * p.completedWork / p.totalWork),
+    return {.percent = p.totalWork == 0
+                           ? 0U
+                           : static_cast<std::uint32_t>(100 * p.completedWork / p.totalWork),
             .skippedTraceTiles = p.skippedTraceTiles,
             .totalTraceTiles = p.totalTraceTiles,
             .submittedFrames = p.submittedFrames,
@@ -508,10 +546,10 @@ auto LightmapBakeGpuProcessor::Progress() const noexcept -> LightmapBakeGpuProgr
             .denoiseExportNs = p.denoiseExportNs};
 }
 
-auto LightmapBakeGpuProcessor::TakePixels() -> std::vector<std::byte> {
-    if (!IsComplete() || impl_->cancelled)
+auto LightmapBakeGpuProcessor::CorePixels() const noexcept -> std::span<const std::byte> {
+    if (!impl_->blockComplete || impl_->cancelled || impl_->readbackError)
         return {};
-    return std::exchange(impl_->pixels, {});
+    return impl_->pixels;
 }
 
 void LightmapBakeGpuProcessor::Cancel() noexcept {

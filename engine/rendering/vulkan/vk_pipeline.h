@@ -94,6 +94,9 @@ class GraphicsPipeline {
     [[nodiscard]] VkFormat GetDepthAttachmentFormat() const noexcept {
         return depthAttachmentFormat_;
     }
+    [[nodiscard]] auto VertexStrides() const noexcept -> const VertexBufferStrides& {
+        return vertexStrides_;
+    }
     [[nodiscard]] bool WritesDepth() const noexcept { return depthWriteEnable_; }
     [[nodiscard]] bool IsValid() const noexcept { return pipeline_ != VK_NULL_HANDLE; }
 
@@ -107,6 +110,7 @@ class GraphicsPipeline {
     VkFormat colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat depthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     bool depthWriteEnable_ = false;
+    VertexBufferStrides vertexStrides_{};
 };
 
 class ComputePipeline {

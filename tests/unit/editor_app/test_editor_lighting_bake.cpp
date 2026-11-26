@@ -70,6 +70,12 @@ namespace {
 static_assert(!std::is_move_constructible_v<DomainSession>);
 static_assert(!std::is_move_assignable_v<DomainSession>);
 
+auto RasterReceiver(const PackedLightmapScene& packed, std::size_t index = 0)
+    -> Result<LightmapRasterBlock> {
+    const auto size = packed.receivers[index].size;
+    return packed.rasters[index].Rasterize({0, 0, size, size}, std::atomic_bool{false});
+}
+
 class LightmapScenePacking : public ::testing::Test {
   protected:
     io::VFS vfs;
@@ -285,8 +291,12 @@ TEST_F(LightmapScenePacking, MovableProbeGeometryDoesNotMoveStaticOriginOrChange
     ASSERT_TRUE(both.IsOk()) << FormatError(both.GetError());
     ASSERT_EQ(both.Unwrap().receivers.size(), 1U);
     EXPECT_EQ(both.Unwrap().ray.worldOrigin, staticBake.Unwrap().ray.worldOrigin);
-    EXPECT_TRUE(std::ranges::equal(std::as_bytes(std::span{both.Unwrap().texels}),
-                                   std::as_bytes(std::span{staticBake.Unwrap().texels})));
+    const auto currentWork = RasterReceiver(both.Unwrap());
+    const auto staticWork = RasterReceiver(staticBake.Unwrap());
+    ASSERT_TRUE(currentWork.IsOk()) << FormatError(currentWork.GetError());
+    ASSERT_TRUE(staticWork.IsOk()) << FormatError(staticWork.GetError());
+    EXPECT_TRUE(std::ranges::equal(std::as_bytes(std::span{currentWork.Unwrap().texels}),
+                                   std::as_bytes(std::span{staticWork.Unwrap().texels})));
     const auto& ray = both.Unwrap().ray;
     const auto triOffset = ray.header.geometry[2], n = ray.header.geometry[3];
     ASSERT_EQ(n, 6U);
@@ -325,9 +335,15 @@ TEST_F(LightmapScenePacking, HardwareGeometrySharesObjectFacesWithoutChangingRec
     const auto& b = sw.Unwrap();
     EXPECT_DOUBLE_EQ(a.ray.bvhMs, 0.0);
     EXPECT_EQ(a.ray.worldOrigin, b.ray.worldOrigin);
-    ASSERT_EQ(a.texels.size(), b.texels.size());
-    EXPECT_EQ(
-        std::memcmp(a.texels.data(), b.texels.data(), a.texels.size() * sizeof(TexelWorkItem)), 0);
+    ASSERT_EQ(a.receivers.size(), b.receivers.size());
+    for (std::size_t i = 0; i < a.receivers.size(); ++i) {
+        const auto aa = RasterReceiver(a, i);
+        const auto bb = RasterReceiver(b, i);
+        ASSERT_TRUE(aa.IsOk()) << FormatError(aa.GetError());
+        ASSERT_TRUE(bb.IsOk()) << FormatError(bb.GetError());
+        EXPECT_TRUE(std::ranges::equal(std::as_bytes(std::span{aa.Unwrap().texels}),
+                                       std::as_bytes(std::span{bb.Unwrap().texels})));
+    }
     ASSERT_EQ(a.ray.hardware.size(), 2U);
     EXPECT_EQ(a.ray.header.geometry[2], 0U);
     EXPECT_EQ(a.ray.header.geometry[3], 0U);
@@ -425,24 +441,23 @@ TEST_F(LightmapScenePacking, RejectsActualTexelOverlapBetweenCharts) {
     const auto installed = InstallUvPair(.125F);
     ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
     const auto packed = PrepareLightmapBakeScene(scene, assets, resources);
-    ASSERT_TRUE(packed.IsErr()) << "Two charts actually covered the same texel";
-    EXPECT_EQ(packed.GetError().Code(), ErrorCode::InvalidData);
-    EXPECT_NE(packed.GetError().Message().find("Two charts"), std::string::npos);
-    EXPECT_NE(packed.GetError().Message().find("charts 0 and 1"), std::string::npos);
+    ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
+    const auto work = RasterReceiver(packed.Unwrap());
+    ASSERT_TRUE(work.IsErr()) << "Two charts actually covered the same texel";
+    EXPECT_EQ(work.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(work.GetError().Message().find("Two charts"), std::string::npos);
+    EXPECT_NE(work.GetError().Message().find("charts 0 and 1"), std::string::npos);
 }
 
 TEST_F(LightmapScenePacking, GuardOverlapWarnsWithoutRejectingDisjointChartTexels) {
     const auto installed = InstallUvPair(.35F);
     ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
-    const auto before = log::SnapshotRecentEntries().nextSequence;
     const auto packed = PrepareLightmapBakeScene(scene, assets, resources);
     ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
     EXPECT_EQ(packed.Unwrap().ray.header.geometry[3], 2U);
-    const auto entries = log::ReadRecentDelta(before - 1);
-    EXPECT_TRUE(std::ranges::any_of(entries.entries, [](const auto& entry) {
-        return entry.entry.level == log::Level::Warn &&
-               entry.entry.message.find("Lightmap chart guards overlap") != std::string::npos;
-    }));
+    const auto work = RasterReceiver(packed.Unwrap());
+    ASSERT_TRUE(work.IsOk()) << FormatError(work.GetError());
+    EXPECT_TRUE(work.Unwrap().guardOverlap);
 }
 
 TEST_F(LightmapScenePacking, ImportedSharedEdgeMaterialPrimitivesReceiveDisjointBakeUvs) {
@@ -504,12 +519,15 @@ TEST_F(LightmapScenePacking, ImportedSharedEdgeMaterialPrimitivesReceiveDisjoint
     const auto installed = Install(std::move(mesh));
     ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
     ASSERT_TRUE(Receiver(1, {}).IsOk());
+    // Imported charts are disjoint in UV; request a density that also separates their texels.
+    // Production no longer rounds author density up to a power-of-two receiver size.
+    ASSERT_TRUE(scene.SetLightmapBakeSettings({64.F, 2048}).IsOk());
     const auto packed = PrepareLightmapBakeScene(scene, assets, resources);
     ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
     EXPECT_EQ(packed.Unwrap().ray.header.geometry[3], 2U);
-    EXPECT_GT(std::ranges::count_if(packed.Unwrap().texels,
-                                    [](const auto& item) { return item.sample[1] != 0; }),
-              0);
+    const auto work = RasterReceiver(packed.Unwrap());
+    ASSERT_TRUE(work.IsOk()) << FormatError(work.GetError());
+    EXPECT_GT(work.Unwrap().covered, 0U);
 }
 
 TEST_F(LightmapScenePacking, MissingUvNamesTheReceiver) {
@@ -611,30 +629,60 @@ TEST_F(LightmapScenePacking, ShelfKeepsStableTilesAndRasterizesPositiveAreaOutsi
     ASSERT_TRUE(Receiver(3, {1, 0, 0}).IsOk());
     ASSERT_TRUE(Receiver(1, {0, 0, 0}).IsOk());
     ASSERT_TRUE(Receiver(2, {0, 1, 0}, 5).IsOk());
+    ASSERT_TRUE(scene.SetLightmapBakeSettings({27.F, 256}).IsOk());
     const auto result = PrepareLightmapBakeScene(scene, assets, resources);
     ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
     const auto& packed = result.Unwrap();
     ASSERT_EQ(packed.receivers.size(), 3U);
-    EXPECT_EQ(packed.width, 128U);
+    EXPECT_EQ(packed.width, 256U);
     EXPECT_EQ(packed.height, 256U);
+    EXPECT_EQ(packed.pageCount, 1U);
     const auto& small = packed.receivers[0];
     EXPECT_EQ(small.size, 32U);
-    EXPECT_EQ(small.x, 0U);
-    EXPECT_EQ(small.y, 128U);
-    EXPECT_FLOAT_EQ(small.surface.uvScaleBias.x, 27.F / 128);
-    EXPECT_FLOAT_EQ(small.surface.uvScaleBias.w, 130.5F / 256);
-    EXPECT_EQ(packed.receivers[1].size, 128U);
-    EXPECT_EQ(packed.receivers[1].y, 0U);
-    EXPECT_EQ(packed.receivers[2].x, 32U);
-    EXPECT_EQ(packed.receivers[2].y, 128U);
-    const auto index = (small.y + 2) * packed.width + small.x + 3;
-    const auto& work = packed.texels[index];
+    EXPECT_EQ(small.x, 140U);
+    EXPECT_EQ(small.y, 0U);
+    EXPECT_FLOAT_EQ(small.surface.uvScaleBias.x, 27.F / 256);
+    EXPECT_FLOAT_EQ(small.surface.uvScaleBias.w, 2.5F / 256);
+    EXPECT_EQ(packed.receivers[1].size, 140U);
+    EXPECT_EQ(packed.receivers[1].x, 0U);
+    EXPECT_EQ(packed.receivers[2].x, 172U);
+    const auto raster = RasterReceiver(packed, 0);
+    ASSERT_TRUE(raster.IsOk()) << FormatError(raster.GetError());
+    const auto index = 2 * small.size + 3;
+    const auto& work = raster.Unwrap().texels[index];
     EXPECT_EQ(work.sample[1], 1U);
     EXPECT_EQ(work.geometric[3], 0U);
     EXPECT_NEAR(std::bit_cast<float>(work.sample[2]), .9506173F, 1e-6F);
     EXPECT_NEAR(std::bit_cast<float>(work.sample[3]), .02469136F, 1e-6F);
     EXPECT_FLOAT_EQ(std::bit_cast<float>(work.sample[0]), 1.F / 27);
-    EXPECT_EQ(packed.texels[index + 1].sample[1], 0U);
+    EXPECT_EQ(raster.Unwrap().texels[index + 1].sample[1], 0U);
+}
+
+TEST(LightmapAtlasPlan, MoreThan64ReceiversAndLargeReceiverKeepDensityAndStablePageOrder) {
+    auto receivers = std::vector<PackedLightmapReceiver>(67);
+    for (std::uint32_t i = 0; i < receivers.size(); ++i) {
+        receivers[i].entity = {1, i + 1};
+        receivers[i].size = i == 66 ? 1221 : 33;
+    }
+    const scene::LightmapBakeSettings settings{16.F, 64};
+    auto full = PlanLightmapAtlas(receivers, settings, {16384, 2048});
+    ASSERT_TRUE(full.IsOk()) << FormatError(full.GetError());
+    EXPECT_EQ(full.Unwrap(), 466U);
+    EXPECT_EQ(receivers.back().size, 1221U);
+    EXPECT_EQ(receivers.back().surface.tilesX, 20U);
+    EXPECT_EQ(receivers.back().surface.pageIndex, 0U);
+    EXPECT_EQ(receivers.front().surface.pageIndex, 400U);
+    auto reversed = receivers;
+    std::ranges::reverse(reversed);
+    const auto again = PlanLightmapAtlas(reversed, settings, {16384, 2048});
+    ASSERT_TRUE(again.IsOk()) << FormatError(again.GetError());
+    EXPECT_EQ(again.Unwrap(), full.Unwrap());
+    for (std::size_t i = 0; i < receivers.size(); ++i)
+        EXPECT_EQ(receivers[i].surface.pageIndex,
+                  reversed[receivers.size() - 1 - i].surface.pageIndex);
+    const auto denied = PlanLightmapAtlas(reversed, settings, {16384, 799});
+    ASSERT_TRUE(denied.IsErr());
+    EXPECT_NE(denied.GetError().Message().find("400 pages / 800 layers"), std::string::npos);
 }
 
 TEST_F(LightmapScenePacking, PackedInputsUseLinearMaterialAndSkyWithUnculledLights) {
@@ -1631,8 +1679,13 @@ TEST(FrozenLightingScene, PreservesLocalEmittersAndSharesOnlyTheSelectedLightmap
     EXPECT_NE(edited.irradiance, added.irradiance);
     EXPECT_NE(edited.reflections, added.reflections);
 
-    auto registered = RegisterLightmapAtlas(resources, 1, 1, 1, {}, std::vector<std::byte>(16),
-                                            ResourceLease{resources}, edited.lightmaps, 8);
+    auto registered = RegisterLightmapAtlas(
+        resources, 1,
+        {.pageWidth = 1,
+         .pageHeight = 1,
+         .inputRevision = edited.lightmaps,
+         .planes = resource::LightmapPlaneSource::FromMemory(std::vector<std::byte>(16))},
+        ResourceLease{resources}, author.GetLightmapBakeSettings(), 8);
     ASSERT_TRUE(registered.IsOk()) << FormatError(registered.GetError());
     auto mounted = std::move(registered).Unwrap();
     const auto atlas = mounted->atlas;
@@ -1952,14 +2005,21 @@ TEST_F(LightingClear, TrackedFramesKeepStaleLightingAndDetachIncompatibleGeometr
     const auto loaded = resources.resources.RegisterLoaded(
         assetPath,
         resource::LightmapResource(resource::LightmapResourceDesc{
-            .width = 2,
-            .height = 1,
+            .pageWidth = 2,
+            .pageHeight = 1,
             .inputRevision = inputRevision,
             .surfaces = {{*scene.GetSceneId(receiver), meshId, meshArtifact, {1, 1, 0, 0}}},
-            .pixels = std::vector<std::byte>(32, std::byte{0x3C})}));
+            .planes = resource::LightmapPlaneSource::FromMemory(
+                std::vector<std::byte>(32, std::byte{0x3C}))}));
     ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
     scene.SetBakedLightmapAssetId(lightmapId);
-    domain.DocumentController().RefreshSceneLightmap(scene, inputRevision);
+    const auto bakedResource = resources.resources.Get(loaded.Unwrap());
+    ASSERT_TRUE(bakedResource.IsOk());
+    const auto mounted = scene_renderer::MountSceneLightmapAtRevision(
+        bakedResource.Unwrap().get(), atlasArtifact, resources.assets, resources.resources, scene,
+        inputRevision, scene_renderer::LightmapMountPolicy::AllowStaleLighting,
+        scene.GetLightmapBakeSettings());
+    ASSERT_TRUE(mounted.IsOk()) << FormatError(mounted.GetError());
     ASSERT_NE(scene.GetLightmaps(), nullptr);
     domain.AdvanceLighting(/*useTrackedEdits=*/true);
 

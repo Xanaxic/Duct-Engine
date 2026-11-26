@@ -109,7 +109,7 @@ GraphicsPipeline::GraphicsPipeline(GraphicsPipeline&& other) noexcept
     : device_(other.device_), pipeline_(other.pipeline_),
       colorAttachmentFormat_(other.colorAttachmentFormat_),
       depthAttachmentFormat_(other.depthAttachmentFormat_),
-      depthWriteEnable_(other.depthWriteEnable_) {
+      depthWriteEnable_(other.depthWriteEnable_), vertexStrides_(other.vertexStrides_) {
     other.device_ = VK_NULL_HANDLE;
     other.pipeline_ = VK_NULL_HANDLE;
     other.colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
@@ -124,6 +124,7 @@ auto GraphicsPipeline::operator=(GraphicsPipeline&& other) noexcept -> GraphicsP
         colorAttachmentFormat_ = other.colorAttachmentFormat_;
         depthAttachmentFormat_ = other.depthAttachmentFormat_;
         depthWriteEnable_ = other.depthWriteEnable_;
+        vertexStrides_ = other.vertexStrides_;
         other.device_ = VK_NULL_HANDLE;
         other.pipeline_ = VK_NULL_HANDLE;
         other.colorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
@@ -314,9 +315,11 @@ auto GraphicsPipeline::Create(const CreateInfo& info) -> Result<GraphicsPipeline
     DUCT_LOG_VERBOSE(log::Category{"Vulkan"}, "Graphics pipeline created: name=%s",
                      info.debugName ? info.debugName : "(unnamed)");
 
-    return Result<GraphicsPipeline>::Ok(
-        GraphicsPipeline(info.device, pipeline, info.colorAttachmentFormat,
-                         info.depthAttachmentFormat, info.depthWriteEnable));
+    GraphicsPipeline resultPipeline(info.device, pipeline, info.colorAttachmentFormat,
+                                    info.depthAttachmentFormat, info.depthWriteEnable);
+    for (const auto& binding : info.vertexBindings)
+        resultPipeline.vertexStrides_[binding.binding] = binding.stride;
+    return Result<GraphicsPipeline>::Ok(std::move(resultPipeline));
 }
 
 // ── Destroy ───────────────────────────────────────────────────────

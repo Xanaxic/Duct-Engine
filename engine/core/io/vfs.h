@@ -96,6 +96,10 @@ class VFS {
     /// Rejects ".." traversal and verifies resolved path stays within mount root.
     [[nodiscard]] auto Resolve(std::string_view virtualPath) const -> Result<std::filesystem::path>;
 
+    /// Resolve the first existing regular file using the same rules as ReadBinary.
+    [[nodiscard]] auto ResolveFile(std::string_view virtualPath) const
+        -> Result<std::filesystem::path>;
+
     /// Check whether a virtual path maps to an existing physical file.
     [[nodiscard]] auto Exists(std::string_view virtualPath) const -> bool;
 

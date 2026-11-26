@@ -521,7 +521,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                                      ErrorSubsystem::Rendering);
         }
         if (lightmaps && std::ranges::any_of(storage.items.GetItems(), [](const auto& item) {
-                return item.lightmapUvScaleBias.has_value();
+                return item.lightmap.has_value();
             })) {
             frame.scene.lightmapAtlas = lightmaps->atlas;
         }

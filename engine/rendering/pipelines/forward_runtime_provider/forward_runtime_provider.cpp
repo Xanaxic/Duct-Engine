@@ -106,6 +106,11 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
         return ToRuntimeDiagnostics(controls_->GetFrameDiagnostics());
     }
 
+    [[nodiscard]] auto PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
+        -> Result<void> override {
+        return controls_->PrepareLightmap(handle);
+    }
+
     [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> override {
         return controls_->GetOutputContent(outputId);

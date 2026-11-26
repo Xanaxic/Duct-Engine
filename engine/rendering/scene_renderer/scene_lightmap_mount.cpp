@@ -10,7 +10,7 @@
 #include "engine/rendering/scene_renderer/render_lighting_system.h"
 #include "engine/resource/mesh_artifact.h"
 #include "engine/resource/resource_load_request.h"
-#include "engine/resource/resource_types/lightmap_resource.h"
+#include "engine/resource/resource_types/lightmap_codec.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
 #include "engine/scene/components/environment.h"
@@ -195,13 +195,14 @@ auto MatchReceivers(const scene::LightmapSet& set, const resource::AssetRegistry
 
 auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId artifact,
                const resource::AssetRegistry& assets, resource::Registry& resources,
-               scene::World& world, std::string_view revision, LightmapMountPolicy policy)
+               scene::World& world, std::string_view revision, LightmapMountPolicy policy,
+               std::optional<scene::LightmapBakeSettings> settings)
     -> Result<MountedSceneLightmap> {
     using R = Result<MountedSceneLightmap>;
     if (artifact.IsNull())
         return R::Err(InvalidMount("Lightmap atlas requires an ArtifactId"));
     const auto& desc = lightmap.GetDesc();
-    DUCT_TRY(resource::ValidateLightmap(desc));
+    DUCT_TRY(resource::ValidateLightmapLayout(desc));
     if (policy == LightmapMountPolicy::Exact && desc.inputRevision != revision)
         return R::Err(InvalidMount("Surface lightmap is out of date (inputRevision mismatch)"));
 
@@ -209,9 +210,18 @@ auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId arti
     auto& set = owner->set;
     set.artifactId = artifact;
     set.inputRevision = desc.inputRevision;
-    for (const auto& surface : desc.surfaces)
-        set.surfaces.emplace(surface.entity, scene::LightmapSurface{surface.mesh, surface.artifact,
-                                                                    surface.uvScaleBias});
+    set.bakeSettings = settings;
+    for (std::uint32_t slot = 0; slot < desc.surfaces.size(); ++slot) {
+        const auto& surface = desc.surfaces[slot];
+        set.surfaces.emplace(surface.entity,
+                             scene::LightmapSurface{.mesh = surface.mesh,
+                                                    .artifact = surface.artifact,
+                                                    .uvScaleBias = surface.uvScaleBias,
+                                                    .pageIndex = surface.pageIndex,
+                                                    .tilesX = surface.tilesX,
+                                                    .tilesY = surface.tilesY,
+                                                    .surfaceSlot = slot});
+    }
 
     DUCT_TRY_ASSIGN(const bool compatible,
                     MatchReceivers(set, assets, resources, world, owner->meshes));
@@ -219,15 +229,11 @@ auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId arti
         return R::Err(InvalidMount("Lightmap surfaces do not match the current receivers"));
 
     const auto key = "/@lightmap-atlas/" + core::FormatGuid(artifact);
-    auto existing = resources.FindLoaded<resource::TextureResource>(key);
+    auto existing = resources.FindLoaded<resource::LightmapResource>(key);
     if (existing.IsOk()) {
-        DUCT_TRY_ASSIGN(set.atlas, resources.Load<resource::TextureResource>(key));
+        DUCT_TRY_ASSIGN(set.atlas, resources.Load<resource::LightmapResource>(key));
     } else if (existing.GetError().Code() == ErrorCode::ResourceNotFound) {
-        DUCT_TRY_ASSIGN(set.atlas,
-                        resources.RegisterLoaded(
-                            key, resource::TextureResource{
-                                     desc.width, desc.height * 2,
-                                     resource::TextureFormat::R16G16B16A16_SFloat, desc.pixels}));
+        DUCT_TRY_ASSIGN(set.atlas, resources.RegisterLoaded(key, resource::LightmapResource{desc}));
     } else {
         return R::Err(std::move(existing).TakeError());
     }
@@ -393,11 +399,12 @@ auto MountSceneLightmapAtRevision(const resource::LightmapResource& lightmap,
                                   core::ArtifactId lightmapArtifactId,
                                   const resource::AssetRegistry& assets,
                                   resource::Registry& resources, scene::World& world,
-                                  std::string_view currentRevision, LightmapMountPolicy policy)
+                                  std::string_view currentRevision, LightmapMountPolicy policy,
+                                  std::optional<scene::LightmapBakeSettings> settings)
     -> Result<MountedSceneLightmap> {
     // Retain the old owner until the replacement holds its resources.
-    auto mounted =
-        LoadMount(lightmap, lightmapArtifactId, assets, resources, world, currentRevision, policy);
+    auto mounted = LoadMount(lightmap, lightmapArtifactId, assets, resources, world,
+                             currentRevision, policy, settings);
     if (mounted.IsErr()) {
         DUCT_TRY(world.SetLightmaps(nullptr));
         return Result<MountedSceneLightmap>::Err(std::move(mounted).TakeError());

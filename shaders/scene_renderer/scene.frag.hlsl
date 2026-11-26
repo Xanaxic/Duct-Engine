@@ -173,8 +173,15 @@ float3 SampleReflectionProbe(int slot, float3 ray, float lod) {
 
 #include "irradiance_volume.hlsli"
 #ifdef DUCT_LIGHTMAP
-Texture2D lightmapAtlas : register(t6, space0);
+Texture2DArray<float4> lightmapAtlas : register(t6, space0);
 SamplerState lightmapSampler : register(s6, space0);
+#define DUCT_LM_F2 float2
+#define DUCT_LM_F3 float3
+#define DUCT_LM_U4 uint4
+#include "../common/lightmap_address.inc"
+#undef DUCT_LM_F2
+#undef DUCT_LM_F3
+#undef DUCT_LM_U4
 #endif
 
 #define DUCT_INDIRECT_FLOAT3 float3
@@ -275,15 +282,12 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
     const bool volumeDiffuse = IsInsideIrradianceVolume(input.worldPosition);
 #ifdef DUCT_LIGHTMAP
     bool hasBakedSurface = false;
-    const bool validLightmap = input.lightmapValid > 0.5;
-    float2 uvL0 = float2(input.lightmapUv.x, input.lightmapUv.y * 0.5);
+    float3 uvL0 = 0.0;
     float4 L0 = 0.0;
-    if (validLightmap && isFrontFace) {
-        // Preserve clamp-to-edge inside each page, not across the L0/L1 seam.
-        uint width, height;
-        lightmapAtlas.GetDimensions(width, height);
-        const float inset = 0.5 / float(height);
-        uvL0.y = clamp(uvL0.y, inset, 0.5 - inset);
+    if (input.lightmapPageGrid.w != 0u && isFrontFace) {
+        uint width, height, layers;
+        lightmapAtlas.GetDimensions(width, height, layers);
+        uvL0 = LightmapPlaneAddress(input.lightmapUv, input.lightmapPageGrid, float2(width, height));
         L0 = lightmapAtlas.SampleLevel(lightmapSampler, uvL0, 0.0);
         hasBakedSurface = HasBakedLightmapSurface(L0.a);
     }
@@ -303,7 +307,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
                     : albedo * ambientStrength;
 #ifdef DUCT_LIGHTMAP
         if (hasBakedSurface) {
-            const float2 uvL1 = uvL0 + float2(0.0, 0.5);
+            const float3 uvL1 = uvL0 + float3(0.0, 0.0, 1.0);
             const float3 L1 = lightmapAtlas.SampleLevel(lightmapSampler, uvL1, 0.0).rgb;
             indirectDiffuse = EvaluateBakedLightmapDiffuse(
                 L0.rgb, L1, geometricNormal, normal, kD, albedo, kPi);

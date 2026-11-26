@@ -18,7 +18,7 @@ cbuffer ModelPushConstant : register(b0, space3) {
     float4 affineX;
     float4 affineY;
     float4 affineZ;
-    float4 lightmapUvScaleBias;
+    uint4 lightmapPageGrid;
 #else
     float4x4 model;
 #endif
@@ -31,6 +31,9 @@ struct VertexInput {
     float4 tangent : TANGENT0;
     float2 texCoord1 : TEXCOORD1;
     float4 color : COLOR0;
+#ifdef DUCT_LIGHTMAP
+    float4 lightmapRect : TEXCOORD2;
+#endif
 };
 
 #define DUCT_SCENE_VERTEX_STAGE
@@ -106,8 +109,8 @@ VertexOutput main(VertexInput input) {
     output.uv1 = input.texCoord1;
     output.color = input.color;
 #ifdef DUCT_LIGHTMAP
-    output.lightmapUv = input.texCoord1 * lightmapUvScaleBias.xy + lightmapUvScaleBias.zw;
-    output.lightmapValid = lightmapUvScaleBias.x > 0.0 ? 1.0 : 0.0;
+    output.lightmapUv = input.texCoord1 * input.lightmapRect.xy + input.lightmapRect.zw;
+    output.lightmapPageGrid = lightmapPageGrid;
 #endif
     return output;
 }

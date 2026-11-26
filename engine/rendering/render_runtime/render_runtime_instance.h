@@ -104,6 +104,8 @@ class Instance final {
         -> std::optional<render::ColorGraphBinding>;
     [[nodiscard]] auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
         -> Result<render::RayBuildMeshLease>;
+    [[nodiscard]] auto PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
+        -> Result<void>;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics;
     // After this frame's BuildFrameGraph attempt, until EndFrame. An unrequested output is absent.
     [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const

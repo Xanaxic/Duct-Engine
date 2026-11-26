@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace duct::core {
@@ -54,6 +55,8 @@ struct ProjectAssetSnapshot {
     std::uint64_t revision = 0;
     asset_database::Catalog catalog{};
     std::vector<BakedLightingAsset> bakedLighting;
+    std::unordered_map<core::AssetId, asset_database::LightmapRecipeQuality, core::AssetIdHash>
+        lightmapQuality;
     std::vector<core::AssetId> reboundAssets;
 };
 

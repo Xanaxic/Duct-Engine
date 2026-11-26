@@ -1,0 +1,151 @@
+#include "lightmap_atlas_residency.h"
+
+#include "engine/core/error/result_macros.h"
+#include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/rhi/rhi_device.h"
+#include "engine/resource/resource_types/lightmap_codec.h"
+
+#include <algorithm>
+#include <format>
+#include <limits>
+#include <numeric>
+
+namespace duct::render_residency {
+namespace {
+
+constexpr auto kFormat = rhi::Format::R16G16B16A16_SFloat;
+constexpr auto kBandBudget = 8ULL * 1024 * 1024;
+
+auto ArrayDesc(std::uint32_t width, std::uint32_t height, std::uint32_t pages) -> rhi::TextureDesc {
+    return {.width = width,
+            .height = height,
+            .arrayLayers = 2U * pages,
+            .format = kFormat,
+            .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::TransferDst,
+            .debugName = "lightmap_atlas_array"};
+}
+
+auto RectDesc(std::size_t surfaces) -> rhi::BufferDesc {
+    return {.size = (surfaces + 1) * sizeof(math::float4),
+            .usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::TransferDst,
+            .debugName = "lightmap_surface_rectangles"};
+}
+
+auto Describe(const resource::LightmapResourceDesc& desc, std::uint64_t bytes) -> std::string {
+    return std::format("DLM0 {} x {}, {} pages / {} layers, {} bytes", desc.pageWidth,
+                       desc.pageHeight, desc.pageCount, 2ULL * desc.pageCount, bytes);
+}
+
+} // namespace
+
+auto LightmapAtlasBytes(const rhi::Device& device, std::uint32_t width, std::uint32_t height,
+                        std::uint32_t pages, std::size_t surfaceCount) -> Result<std::uint64_t> {
+    DUCT_TRY_ASSIGN(const auto image,
+                    device.GetPlacedTextureRequirements(ArrayDesc(width, height, pages),
+                                                        rhi::GpuMemoryDomain::DeviceLocal));
+    DUCT_TRY_ASSIGN(const auto rects,
+                    device.GetPlacedBufferRequirements(RectDesc(surfaceCount),
+                                                       rhi::GpuMemoryDomain::DeviceLocal));
+    if (image.requiredAllocationSize >
+        std::numeric_limits<std::uint64_t>::max() - rects.requiredAllocationSize)
+        return Result<std::uint64_t>::Err(ErrorCode::InvalidData,
+                                          "Lightmap array and rect allocation sizes overflow",
+                                          ErrorSubsystem::Rendering);
+    return Result<std::uint64_t>::Ok(image.requiredAllocationSize + rects.requiredAllocationSize);
+}
+
+auto UploadLightmapAtlas(rhi::Device& device, gpu_runtime::Runtime& gpu,
+                         const resource::LightmapResourceDesc& desc)
+    -> Result<LightmapAtlasRecord> {
+    using R = Result<LightmapAtlasRecord>;
+    if (!desc.surfaces.empty()) {
+        DUCT_TRY(resource::ValidateLightmapLayout(desc));
+    } else if (desc.pageWidth != 1 || desc.pageHeight != 1 || desc.pageCount != 1 ||
+               desc.planes.ByteCount() != 16) {
+        return R::Err(ErrorCode::InvalidData,
+                      "A lightmap atlas without surfaces must be the zero fallback",
+                      ErrorSubsystem::Rendering);
+    }
+    const auto& limits = device.GetFeatureProfile().limits;
+    const auto payloadBytes = desc.planes.ByteCount();
+    if (desc.pageWidth > limits.maxTexture2DDimension ||
+        desc.pageHeight > limits.maxTexture2DDimension ||
+        2ULL * desc.pageCount > limits.maxTexture2DArrayLayers)
+        return R::Err(ErrorCode::InvalidData,
+                      std::format("{} exceeds device dimension {} or array layer limit {}",
+                                  Describe(desc, payloadBytes), limits.maxTexture2DDimension,
+                                  limits.maxTexture2DArrayLayers),
+                      ErrorSubsystem::Rendering);
+    const auto texture = ArrayDesc(desc.pageWidth, desc.pageHeight, desc.pageCount);
+    DUCT_TRY_ASSIGN(const auto footprint,
+                    LightmapAtlasBytes(device, desc.pageWidth, desc.pageHeight, desc.pageCount,
+                                       desc.surfaces.size()));
+    const auto budget = device.CaptureMemoryBudget();
+    std::optional<std::uint64_t> available;
+    for (const auto& heap : budget.heaps) {
+        if (!heap.budgetSupported || heap.domain != rhi::GpuMemoryDomain::DeviceLocal)
+            continue;
+        const auto free = heap.budgetBytes - std::min(heap.budgetBytes, heap.usageBytes);
+        available = std::max(available.value_or(0), free);
+    }
+    const auto rectCount = desc.surfaces.size() + 1;
+    if (available && footprint > *available)
+        return R::Err(ErrorCode::OutOfGPUMemory,
+                      std::format("{} including rects requires more than {} device-local bytes",
+                                  Describe(desc, footprint), *available),
+                      ErrorSubsystem::Rendering);
+
+    LightmapAtlasRecord record{};
+    record.defaultSlot = static_cast<std::uint32_t>(desc.surfaces.size());
+    record.bytes = footprint;
+    DUCT_TRY_ASSIGN(record.atlas, gpu.CreateTexture(texture), Describe(desc, footprint));
+
+    auto upload = [&]() -> Result<void> {
+        const auto row = std::uint64_t{desc.pageWidth} * resource::kLightmapTexelBytes;
+        const auto rows = static_cast<std::uint32_t>(std::min<std::uint64_t>(
+            desc.pageHeight, std::max<std::uint64_t>(1, kBandBudget / row)));
+        std::vector<std::byte> band(row * rows);
+        for (std::uint32_t layer = 0; layer < texture.arrayLayers; ++layer) {
+            for (std::uint32_t y = 0; y < desc.pageHeight;) {
+                const auto count = std::min(rows, desc.pageHeight - y);
+                const auto data = std::span{band}.first(row * count);
+                DUCT_TRY(desc.ReadPlaneRows(layer / 2, layer % 2, y, count, data, row));
+                DUCT_TRY_ASSIGN(const auto ticket, gpu.UploadTexture2D({.dst = record.atlas,
+                                                                        .arrayLayer = layer,
+                                                                        .offsetY = y,
+                                                                        .width = texture.width,
+                                                                        .height = count,
+                                                                        .rowPitch = row,
+                                                                        .format = kFormat,
+                                                                        .data = data}));
+                DUCT_TRY(gpu.ConsumeUpload(ticket));
+                y += count;
+            }
+        }
+        std::vector<math::float4> rects;
+        rects.reserve(rectCount);
+        for (const auto& surface : desc.surfaces)
+            rects.push_back(surface.uvScaleBias);
+        rects.push_back({});
+        DUCT_TRY_ASSIGN(record.rectangles, gpu.CreateBuffer(RectDesc(desc.surfaces.size())));
+        DUCT_TRY_ASSIGN(
+            const auto ticket,
+            gpu.UploadBuffer({.dst = record.rectangles, .data = std::as_bytes(std::span{rects})}));
+        DUCT_TRY(gpu.ConsumeUpload(ticket));
+        return Result<void>::Ok();
+    }();
+    if (upload.IsErr()) {
+        auto error = std::move(upload).TakeError().WithContext(Describe(desc, payloadBytes));
+        const auto keep = [&](Result<void> cleaned) {
+            if (cleaned.IsErr())
+                error = std::move(error).WithRelated(std::move(cleaned).TakeError());
+        };
+        if (record.rectangles.IsValid())
+            keep(gpu_runtime::RetireAfterCompletedWork(gpu, record.rectangles, texture.debugName));
+        keep(gpu_runtime::RetireAfterCompletedWork(gpu, record.atlas, texture.debugName));
+        return R::Err(std::move(error));
+    }
+    return R::Ok(record);
+}
+
+} // namespace duct::render_residency

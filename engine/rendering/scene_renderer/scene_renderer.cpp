@@ -280,7 +280,7 @@ auto SceneRenderer::OnUpdate(
                 if (surface != lightmaps->surfaces.end() &&
                     surface->second.mesh == item.meshAssetId &&
                     surface->second.artifact == loadedMesh.artifact) {
-                    item.lightmapUvScaleBias = surface->second.uvScaleBias;
+                    item.lightmap = surface->second;
                 }
             }
             item.worldFromLocal = modelMatrix;

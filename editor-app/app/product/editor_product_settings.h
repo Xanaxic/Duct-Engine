@@ -9,6 +9,7 @@
 namespace duct::editor {
 
 class SettingsSession;
+class SceneDocument;
 struct ViewportCameraTuning;
 
 inline constexpr std::string_view kProjectSettingsCommand = "duct.command.file.project_settings";
@@ -34,9 +35,11 @@ class ProductSettings {
 
     void Open(std::optional<settings::Page> page = {});
     [[nodiscard]] auto Commit(settings::DrawResult result, SettingsSession& preferences,
-                              ViewportCameraTuning& camera) -> Result<void>;
+                              ViewportCameraTuning& camera, SceneDocument* sceneDocument = nullptr)
+        -> Result<void>;
     [[nodiscard]] auto ProjectFields(const SettingsSession& preferences,
-                                     const ViewportCameraTuning& camera) const
+                                     const ViewportCameraTuning& camera,
+                                     SceneDocument* sceneDocument = nullptr) const
         -> std::vector<settings::FieldModel>;
     [[nodiscard]] auto Model(std::span<const settings::FieldModel> fields,
                              const SettingsSession& preferences,
@@ -47,7 +50,8 @@ class ProductSettings {
 
   private:
     [[nodiscard]] auto Apply(const settings::Change& change, SettingsSession& preferences,
-                             ViewportCameraTuning& camera) -> Result<void>;
+                             ViewportCameraTuning& camera, SceneDocument* sceneDocument)
+        -> Result<void>;
     std::optional<config::Project> project_;
     ProjectRenderingSettings rendering_;
     settings::Page page_ = settings::Page::General;

@@ -32,6 +32,9 @@ enum class Field {
     WheelMultiplier,
     MinMoveSpeed,
     MaxMoveSpeed,
+    LightmapDensity,
+    LightmapPageEdge,
+    LightmapLayoutStatus,
 };
 
 struct Choice {

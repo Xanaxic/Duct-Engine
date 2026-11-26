@@ -250,18 +250,6 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
     }
     DUCT_TRY(Validate(desc));
     DUCT_TRY(ValidateGraphicsPipelineSupport(desc, impl_->featureProfile_));
-    if (desc.vertexBuffers.size() > 1) {
-        return Result<PipelineHandle>::Err(
-            ErrorCode::InvalidData,
-            "D3D12 CreateGraphicsPipeline currently supports one vertex buffer binding",
-            duct::ErrorSubsystem::Rendering);
-    }
-    if (!desc.vertexBuffers.empty() && desc.vertexBuffers[0].binding != 0) {
-        return Result<PipelineHandle>::Err(
-            ErrorCode::InvalidData, "D3D12 CreateGraphicsPipeline vertex buffer binding must be 0",
-            duct::ErrorSubsystem::Rendering);
-    }
-
     auto layoutRecord =
         impl_->registries_.pipelineLayouts.Lookup(desc.pipelineLayout, "CreateGraphicsPipeline");
     if (layoutRecord.IsErr()) {
@@ -335,7 +323,10 @@ auto Device::CreateGraphicsPipeline(const rhi::GraphicsPipelineDesc& desc)
     record.depthAttachmentFormat = desc.depthStencil.depthAttachmentFormat;
     record.depthWriteEnable = desc.depthStencil.depthWriteEnable;
     record.topology = desc.topology;
-    record.vertexStride = desc.vertexBuffers.empty() ? 0u : desc.vertexBuffers[0].stride;
+    for (const auto& vb : desc.vertexBuffers) {
+        record.vertexStrides[vb.binding] = vb.stride;
+        record.vertexSlots |= 1U << vb.binding;
+    }
     record.pipeline = std::move(pipelineResult).Unwrap();
 
     return Result<PipelineHandle>::Ok(handle);

@@ -1961,7 +1961,13 @@ auto ProductSurface::Draw(const ProductSurfaceDrawDesc& desc) -> Result<void> {
     }
     if (impl_->settings.IsOpen() && desc.interactionEnabled && !desc.domain->PlaySessionError()) {
         const auto& camera = desc.domain->CameraTuning();
-        const auto fields = impl_->settings.ProjectFields(*desc.settings, camera);
+        auto* document = desc.domain->Documents().GetActiveDocument();
+        auto* sceneDocument = document &&
+                                      document->Type() == editor_framework::DocumentType::Scene &&
+                                      desc.domain->CurrentPlayMode() == PlayMode::Edit
+                                  ? static_cast<SceneDocument*>(document)
+                                  : nullptr;
+        const auto fields = impl_->settings.ProjectFields(*desc.settings, camera, sceneDocument);
         DUCT_TRY_ASSIGN(auto settingsResult,
                         settings::Draw(*desc.dguiFrame,
                                        {{rootOrigin.x, rootOrigin.y},
@@ -2054,8 +2060,15 @@ auto ProductSurface::Commit(const ProductSurfaceCommitDesc& desc) -> Result<void
     if (pending.openPreferences)
         impl_->settings.Open(settings::Page::General);
     if (pending.settings) {
+        auto* document = desc.domain->Documents().GetActiveDocument();
+        auto* sceneDocument =
+            document && document->Type() == editor_framework::DocumentType::Scene &&
+                    desc.domain->CurrentPlayMode() == PlayMode::Edit &&
+                    pending.sceneDocumentGeneration == desc.domain->SceneEdit().DocumentGeneration()
+                ? static_cast<SceneDocument*>(document)
+                : nullptr;
         auto applied = impl_->settings.Commit(std::move(*pending.settings), *desc.settings,
-                                              desc.domain->CameraTuning());
+                                              desc.domain->CameraTuning(), sceneDocument);
         if (applied.IsErr())
             DUCT_LOG_ERROR_OBJECT(kLogCategory, applied.GetError());
     }

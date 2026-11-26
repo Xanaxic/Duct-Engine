@@ -1,5 +1,6 @@
 #include "editor_document_controller.h"
 
+#include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 
@@ -308,9 +309,17 @@ void DocumentController::RefreshSceneLightmap(scene::World& world,
                                                                         *desc_.resources, world));
             return compatible ? Result<void>::Ok() : world.SetLightmaps(nullptr);
         }
+        std::optional<scene::LightmapBakeSettings> settings;
+        if (const auto catalog = desc_.projectAssets ? desc_.projectAssets->Snapshot() : nullptr) {
+            const auto quality = catalog->lightmapQuality.find(id);
+            if (quality != catalog->lightmapQuality.end())
+                settings = scene::LightmapBakeSettings{quality->second.texelsPerMeter,
+                                                       quality->second.pageEdge};
+        }
         return scene_renderer::MountSceneLightmapAtRevision(
                    lightmap.get(), artifact, *desc_.assets, *desc_.resources, world,
-                   currentRevision, scene_renderer::LightmapMountPolicy::AllowStaleLighting)
+                   currentRevision, scene_renderer::LightmapMountPolicy::AllowStaleLighting,
+                   settings)
             .Map([](auto) {});
     };
     if (auto mounted = mount(); mounted.IsErr())

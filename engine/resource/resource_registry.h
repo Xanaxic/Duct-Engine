@@ -188,36 +188,30 @@ template <typename T> auto Registry::Load(std::string_view path) -> Result<Handl
         freeList_.push_back(slotIdx);
     };
 
-    // Read file via VFS.
-    auto fileResult = vfs_->ReadBinary(normalizedPath);
-    if (!fileResult) {
-        const ErrorCode code = fileResult.GetError().Code();
+    auto resourceResult = [&]() -> Result<T> {
+        if constexpr (requires { Traits<T>::LoadFromVfs(*vfs_, normalizedPath); }) {
+            return Traits<T>::LoadFromVfs(*vfs_, normalizedPath);
+        } else {
+            auto file = vfs_->ReadBinary(normalizedPath);
+            if (file.IsErr())
+                return Result<T>::Err(std::move(file).TakeError());
+            return Traits<T>::LoadFromBytes(std::span<const std::byte>{file.Unwrap()});
+        }
+    }();
+    if (!resourceResult) {
+        const ErrorCode code = resourceResult.GetError().Code();
         rollbackLoadingSlot();
         if (code == ErrorCode::FileNotFound) {
             auto error = Error(ErrorCode::ResourceNotFound,
                                std::string("Resource file not found: ") + normalizedPath,
                                ErrorSubsystem::Resource);
-            error = std::move(error).WithRelated(std::move(fileResult).TakeError());
+            error = std::move(error).WithRelated(std::move(resourceResult).TakeError());
             return Result<Handle<T>>::Err(std::move(error));
         }
         return Result<Handle<T>>::Err(
-            std::move(fileResult)
-                .TakeError()
-                .WithContext("ResourceRegistry::Load VFS read failed for '" + normalizedPath +
-                             "'"));
-    }
-
-    std::vector<std::byte> fileBytes = std::move(fileResult).Unwrap();
-
-    // Construct T from bytes.
-    auto resourceResult =
-        Traits<T>::LoadFromBytes(std::span<const std::byte>{fileBytes.data(), fileBytes.size()});
-    if (!resourceResult) {
-        rollbackLoadingSlot();
-        return Result<Handle<T>>::Err(
             std::move(resourceResult)
                 .TakeError()
-                .WithContext("Resource decoding failed for '" + normalizedPath + "'"));
+                .WithContext("ResourceRegistry::Load failed for '" + normalizedPath + "'"));
     }
 
     T resource = std::move(resourceResult).Unwrap();

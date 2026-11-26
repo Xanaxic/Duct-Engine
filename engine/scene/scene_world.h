@@ -85,6 +85,10 @@ class World {
     // Persistent asset reference, separate from the mounted runtime snapshot.
     [[nodiscard]] auto GetBakedLightmapAssetId() const noexcept -> core::AssetId;
     void SetBakedLightmapAssetId(core::AssetId id) noexcept;
+    [[nodiscard]] auto GetLightmapBakeSettings() const noexcept -> LightmapBakeSettings {
+        return lightmapBakeSettings_;
+    }
+    [[nodiscard]] auto SetLightmapBakeSettings(LightmapBakeSettings settings) -> Result<void>;
 
     // Creates an entity with a fresh persistent identity. Adds the standard
     // Transform/LocalToWorld/TransformDirty/SceneId components; on any failure
@@ -156,6 +160,7 @@ class World {
 
     duct::ecs::World* world_ = nullptr;
     std::shared_ptr<const LightmapSet> lightmaps_;
+    LightmapBakeSettings lightmapBakeSettings_{};
     core::AssetId bakedLightmapAssetId_{};
     std::unordered_map<std::string, duct::ecs::EntityHandle, std::hash<std::string>,
                        std::equal_to<std::string>>

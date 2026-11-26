@@ -735,14 +735,21 @@ TEST_F(LightingBakeGpu, NonFiniteLightmapReadbackRejectsTheReceiverBeforeComplet
         {.shader = {"render_runtime.lightmap_bake"}, .entryPoint = {"main"}},
         shader::Stage::Compute, kResourceBackend);
     ASSERT_TRUE(package.IsOk()) << FormatError(package.GetError());
-    const std::array tiles{render_runtime::LightmapBakeTile{0, 0, size}};
     auto uploaded = render_runtime::RayBakeGpuScene::Create(*gpu_, scene);
     ASSERT_TRUE(uploaded.IsOk()) << FormatError(uploaded.GetError());
     auto sceneOwner = std::move(uploaded).Unwrap();
-    auto created = render_runtime::LightmapBakeGpuProcessor::Create(
-        *sceneOwner, package.Unwrap(), std::as_bytes(std::span{texels}), size, size, tiles, 1);
+    auto created =
+        render_runtime::LightmapBakeGpuProcessor::Create(*sceneOwner, package.Unwrap(), size, 1);
     ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
     auto processor = std::move(created).Unwrap();
+    const auto begun = processor->BeginBlock({.receiverW = size,
+                                              .receiverH = size,
+                                              .width = size,
+                                              .height = size,
+                                              .coreW = size,
+                                              .coreH = size},
+                                             std::as_bytes(std::span{texels}));
+    ASSERT_TRUE(begun.IsOk()) << FormatError(begun.GetError());
     auto polled = Result<void>::Ok();
     for (unsigned pass = 0; pass < 8 && !processor->IsComplete() && polled.IsOk(); ++pass) {
         auto* commands = BeginCommands();
@@ -765,16 +772,15 @@ TEST_F(LightingBakeGpu, NonFiniteLightmapReadbackRejectsTheReceiverBeforeComplet
     ASSERT_TRUE(polled.IsErr()) << "Corrupt lightmap incorrectly completed";
     EXPECT_EQ(polled.GetError().Code(), ErrorCode::InvalidData);
     EXPECT_NE(polled.GetError().Message().find("receiver 0"), std::string::npos);
-    EXPECT_NE(polled.GetError().Message().find("tile (0, 0, 32)"), std::string::npos);
+    EXPECT_NE(polled.GetError().Message().find("block (0, 0, 32 x 32)"), std::string::npos);
     EXPECT_NE(polled.GetError().Message().find("L0"), std::string::npos);
     EXPECT_NE(polled.GetError().Message().find("pixel (0, 0)"), std::string::npos);
     EXPECT_FALSE(processor->IsComplete());
-    EXPECT_EQ(processor->CompletedTiles(), 0U);
-    EXPECT_TRUE(processor->TakePixels().empty());
+    EXPECT_TRUE(processor->CorePixels().empty());
     EXPECT_TRUE(processor->Poll().IsErr());
     processor->Cancel(); // The editor uses IsComplete to retire a cancelled processor.
     EXPECT_TRUE(processor->IsComplete());
-    EXPECT_TRUE(processor->TakePixels().empty());
+    EXPECT_TRUE(processor->CorePixels().empty());
     EXPECT_TRUE(processor->Shutdown().IsOk());
 }
 

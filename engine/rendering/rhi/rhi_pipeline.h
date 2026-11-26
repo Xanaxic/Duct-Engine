@@ -8,6 +8,7 @@
 #include "engine/core/error/result.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -48,10 +49,17 @@ struct VertexAttributeDesc {
     std::uint32_t offset = 0;
 };
 
+enum class VertexStepMode : std::uint8_t { PerVertex, PerInstance };
+
+// Guaranteed by Vulkan and D3D12; the two backends share this portable IA contract.
+inline constexpr std::uint32_t kVertexBufferSlots = 16;
+using VertexBufferStrides = std::array<std::uint32_t, kVertexBufferSlots>;
+
 struct VertexBufferLayoutDesc {
     std::uint32_t binding = 0;
     std::uint32_t stride = 0;
     std::span<const VertexAttributeDesc> attributes{};
+    VertexStepMode stepMode = VertexStepMode::PerVertex;
 };
 
 struct DepthStencilState {
@@ -151,6 +159,10 @@ struct GraphicsPipelineDesc {
 // Validate vertex buffer layout: stride > 0, attributes have valid format, offsets within stride,
 // locations not duplicated.
 [[nodiscard]] inline auto Validate(const VertexBufferLayoutDesc& desc) -> Result<void> {
+    if (desc.binding >= kVertexBufferSlots || (desc.stepMode != VertexStepMode::PerVertex &&
+                                               desc.stepMode != VertexStepMode::PerInstance))
+        return Result<void>::Err(ErrorCode::InvalidData, "Invalid vertex buffer slot or step mode",
+                                 ErrorSubsystem::Rendering);
     if (desc.stride == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "VertexBufferLayoutDesc: stride must be > 0",
@@ -228,10 +240,16 @@ struct GraphicsPipelineDesc {
                                  "GraphicsPipelineDesc: BC color attachments are unsupported",
                                  duct::ErrorSubsystem::Rendering);
     }
+    std::uint32_t slots = 0;
     for (const auto& vb : desc.vertexBuffers) {
         auto vbResult = Validate(vb);
         if (vbResult.IsErr())
             return vbResult;
+        const auto bit = 1U << vb.binding;
+        if ((slots & bit) != 0)
+            return Result<void>::Err(ErrorCode::InvalidData, "Duplicate vertex buffer slot",
+                                     ErrorSubsystem::Rendering);
+        slots |= bit;
     }
     // Depth-stencil state validation.
     if (desc.depthStencil.depthTestEnable || desc.depthStencil.depthWriteEnable) {

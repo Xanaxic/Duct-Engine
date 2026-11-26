@@ -1,6 +1,11 @@
 #include "editor-app/app/bootstrap/editor_project_paths.h"
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/product/editor_product_settings.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
+#include "engine/core/reflection/type_registry.h"
+#include "engine/ecs/world.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_world.h"
 #include "tests/shared/scoped_env_var.h"
 #include "tests/shared/temp_dir.h"
 
@@ -233,6 +238,35 @@ TEST_F(ProductSettingsTest, ViewportAndScalePublishOnlyAfterPreferencesPersist) 
     Select(Page::General);
     EXPECT_TRUE(ChangeSetting(ResetPage{}).IsErr());
     EXPECT_EQ(preferences.Settings().uiScale, ui_runtime::UserScale::Percent150);
+}
+
+TEST_F(ProductSettingsTest, LightmapControlsEditAndUndoTheAuthorSceneOnly) {
+    core::TypeRegistry types;
+    ecs::World components;
+    scene::World world{components};
+    scene::Serializer serializer{types};
+    editor_framework::CommandStack stack;
+    auto document = SceneDocument::Create(SceneDocumentSource::Unsaved("Room.ductscene"), world,
+                                          serializer, stack, project.contentRoot, 1, true);
+    ASSERT_TRUE(document.IsOk()) << FormatError(document.GetError());
+    settings = ProductSettings{&project, {}};
+    Open(Page::Project);
+    const auto withoutAuthor = Fields();
+    EXPECT_EQ(std::ranges::find(withoutAuthor, Field::LightmapDensity, &FieldModel::field),
+              withoutAuthor.end());
+    auto& author = *document.Unwrap();
+    const auto fields = settings.ProjectFields(preferences, camera, &author);
+    EXPECT_FLOAT_EQ(std::get<Number>(Find(fields, Field::LightmapDensity).control).value, 16.F);
+    const auto apply = [&](Edit edit) {
+        return settings.Commit({.change = edit}, preferences, camera, &author);
+    };
+    ASSERT_TRUE(apply({Field::LightmapDensity, 24.F}).IsOk());
+    ASSERT_TRUE(apply({Field::LightmapPageEdge, 3072.F}).IsOk());
+    EXPECT_EQ(world.GetLightmapBakeSettings(), (scene::LightmapBakeSettings{24.F, 3072}));
+    EXPECT_TRUE(apply({Field::LightmapPageEdge, 3.5F}).IsErr());
+    ASSERT_TRUE(stack.Undo(author.CommandContext()).IsOk());
+    ASSERT_TRUE(stack.Undo(author.CommandContext()).IsOk());
+    EXPECT_EQ(world.GetLightmapBakeSettings(), scene::LightmapBakeSettings{});
 }
 
 } // namespace

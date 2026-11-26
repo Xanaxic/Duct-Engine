@@ -150,22 +150,22 @@ The writer and identity use the same metadata encoding; identity streams the thr
 without a payload-sized temporary. Registration and the default LoadQueue loader are present. GPU residency uploads all three textures in one
 transaction; GI publication uses the same lighting package and adoption path as reflection data.
 
-`.ductlightmap`（`surface_lightmap`，`duct.resource.LightmapResource`）使用 DLM0 v1，
-在 `DefaultAssetKinds` 与 `LoadQueue` 注册。固定小端头为 48 B：
+`.ductlightmap`（`surface_lightmap`，`duct.resource.LightmapResource`）写 DLM0 v2，
+读取 v1 和 v2，在 `DefaultAssetKinds` 与 `LoadQueue` 注册。v2 固定小端头为 56 B：
 
 | 偏移 | 字段 |
 | --- | --- |
-| 0 / 4 | DLM0 魔数 `0x304D4C44` / 版本 `1`（各 u32） |
+| 0 / 4 | DLM0 魔数 `0x304D4C44` / 版本 `2`（各 u32） |
 | 8 | 源场景 AssetId（16 B） |
-| 24 / 28 | 逻辑半页 width / height（各 u32） |
-| 32 / 36 / 40 / 44 | surface 数 / inputRevision 字节数 / 依赖数 / 像素字节数（各 u32） |
+| 24 / 28 | 单层 width / height（各 u32） |
+| 32 / 36 / 40 / 44 | 页数 / surface 数 / inputRevision 字节数 / 依赖数（各 u32） |
+| 48 | 像素字节数（u64），严格等于 `16 × width × height × pageCount` |
 
-负载依次为 inputRevision、依赖 AssetId 数组（16 B/项）、surface 数组（64 B/项：
-SceneEntityId、mesh AssetId、mesh ArtifactId 和四个 float32 UV scale/bias），最后是
-`width × 2*height` 线性 RGBA16F 像素，恰好 `16 * width * height` 字节。读写均要求尺寸
-1–4096、surface 数 1–64、每项三个身份非空且实体唯一、UV 矩形有限并落在 [0,1]，
-且上下两页所有 FP16 通道均为有限值；
-读取拒绝截断或多余字节。
+负载依次为 inputRevision、排序后的依赖 AssetId（16 B/项）、按实体排序的 surface
+（80 B/项：三个 ID、起始页、X/Y 网格尺寸、保留零、FP32 UV 矩形），再按每页 L0、L1
+排列线性 RGBA16F。读取拒绝坏版本、错误文件长度、重复实体、重叠独占页段与非有限
+FP16；通过 VFS 文件和有界行块校验及上传，不分配整文件。v1 的上下半页原样解码为第
+0 页的 L0、L1，不重排像素、不迁移磁盘，旧格式限制只在 v1 解码器使用。
 
 发布包将 scene 级 recipe `<SceneStem>_Lighting/Surface Lightmap <SceneAssetId>.ductbake`、
 sidecar、`.duct/artifacts/<ArtifactId>/lightmap.ductlightmap` 和 `.duct/assets.json` 放入

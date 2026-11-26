@@ -14,6 +14,6 @@ struct VertexOutput {
     float4 color : COLOR0;
 #ifdef DUCT_LIGHTMAP
     float2 lightmapUv : TEXCOORD6;
-    nointerpolation float lightmapValid : TEXCOORD7;
+    nointerpolation uint4 lightmapPageGrid : TEXCOORD7;
 #endif
 };

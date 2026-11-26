@@ -260,6 +260,39 @@ def ValidateVolumeImageInterface(source: Path, extension: str, text: str,
                           f"set/space 0 slot {binding}")
 
 
+def ValidateLightmapArrayInterface(shader_root: Path, dxc: str, spirv_dis: str,
+                                  issues: list[str]) -> None:
+    for suffix in ("", "_froxel"):
+        stem = shader_root / "scene_renderer" / (
+            "scene_shadowed_local_reflections_lightmapped" + suffix)
+        spv = stem.with_suffix(".frag.spv")
+        disassembly = Disassemble(spv, spirv_dis, issues)
+        if disassembly is not None:
+            definitions = dict(re.findall(r"(%\S+)\s*=\s*(Op\w+[^\r\n]*)", disassembly))
+            variable = re.search(r'OpName\s+(%\S+)\s+"lightmapAtlas"', disassembly)
+            valid = variable is not None
+            value = variable[1] if variable else ""
+            for key, number in (("DescriptorSet", 0), ("Binding", 6)):
+                valid = valid and bool(re.search(
+                    rf"OpDecorate\s+{re.escape(value)}\s+{key}\s+{number}\b", disassembly))
+            for opcode, operand in (("OpVariable", 1), ("OpTypePointer", 2),
+                                    ("OpTypeSampledImage", 1)):
+                fields = definitions.get(value, "").split()
+                valid = valid and len(fields) > operand and fields[0] == opcode
+                value = fields[operand] if valid else ""
+            fields = definitions.get(value, "").split()
+            if not (valid and len(fields) == 8 and fields[0] == "OpTypeImage"
+                    and fields[2:] == ["2D", "0", "1", "0", "1", "Unknown"]):
+                issues.append(f"{spv}: t6 must be one combined sampled 2D array texture")
+
+        dxil = stem.with_suffix(".frag.dxil" if suffix else ".ps.dxil")
+        disassembly = DisassembleDxil(dxil, dxc, issues)
+        if disassembly is not None and not all(re.search(pattern, disassembly) for pattern in (
+                r"(?m)^;\s+lightmapAtlas\s+texture\s+\S+\s+2darray\s+\S+\s+t6\s+1\s*$",
+                r"(?m)^;\s+lightmapSampler\s+sampler\s+\S+\s+\S+\s+\S+\s+s6\s+1\s*$")):
+            issues.append(f"{dxil}: space0 t6/s6 must be one Texture2DArray and one sampler")
+
+
 def ValidateRayQueryInterface(source: Path, extension: str, text: str, issues: list[str]) -> None:
     if extension == ".spv":
         name = re.search(r'OpName\s+(%\S+)\s+"bakeTlas"', text)
@@ -767,10 +800,13 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> dict[
             push_rows.append((line_number, package_id, variant, stage, name))
             continue
         if row == "vertex":
-            if len(parts) != 9:
-                issues.append(f"{manifest}:{line_number}: vertex row must have 9 fields")
+            if len(parts) not in (9, 11):
+                issues.append(f"{manifest}:{line_number}: vertex row must have 9 or 11 fields")
                 continue
-            _, package_id, variant, stage, semantic, location, _fmt, offset, stride = parts
+            _, package_id, variant, stage, semantic, location, _fmt, offset, stride = parts[:9]
+            if len(parts) == 11 and (not parts[9].isdecimal() or
+                                     parts[10] not in ("vertex", "instance")):
+                issues.append(f"{manifest}:{line_number}: invalid vertex binding or step mode")
             if (package_id, variant, stage) not in packages:
                 issues.append(
                     f"{manifest}:{line_number}: vertex references missing package stage")
@@ -854,6 +890,7 @@ def main() -> int:
     print(f"DXC: {version.stdout.strip()}")
     issues: list[str] = []
     profiles = ValidateShaderPackageManifest(shader_root, issues)
+    ValidateLightmapArrayInterface(shader_root, dxc, spirv_dis, issues)
     for source in sources:
         ValidateShader(source, root, build_dir, glslang, spirv_val, spirv_dis, issues)
     for source in compute_sources + graphics_hlsl:

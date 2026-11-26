@@ -3,7 +3,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"
 #include "engine/resource/resource_registry.h"
-#include "engine/resource/resource_types/texture_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/scene_world.h"
 
@@ -18,10 +18,9 @@ auto HasStaticLightmapReceivers(const scene::World& world) -> bool {
     return hasReceivers;
 }
 
-auto RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope, std::uint32_t width,
-                           std::uint32_t height, std::span<const PackedLightmapReceiver> receivers,
-                           std::vector<std::byte> pixels, ResourceLease receiverMeshes,
-                           std::string inputRevision, std::uint32_t samplePairs)
+auto RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope,
+                           resource::LightmapResourceDesc atlas, ResourceLease receiverMeshes,
+                           scene::LightmapBakeSettings settings, std::uint32_t samplePairs)
     -> Result<std::shared_ptr<const scene::LightmapSet>> {
     struct PublishedLightmaps {
         ResourceLease resources;
@@ -30,16 +29,23 @@ auto RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope, s
     auto owner = std::make_shared<PublishedLightmaps>();
     owner->resources = std::move(receiverMeshes);
     auto& set = owner->set;
-    set.inputRevision = std::move(inputRevision);
+    set.inputRevision = atlas.inputRevision;
     set.samplePairs = samplePairs;
-    for (const auto& receiver : receivers)
-        set.surfaces.emplace(receiver.entity, receiver.surface);
+    set.bakeSettings = settings;
+    for (std::uint32_t slot = 0; slot < atlas.surfaces.size(); ++slot) {
+        const auto& receiver = atlas.surfaces[slot];
+        set.surfaces.emplace(receiver.entity,
+                             scene::LightmapSurface{.mesh = receiver.mesh,
+                                                    .artifact = receiver.artifact,
+                                                    .uvScaleBias = receiver.uvScaleBias,
+                                                    .pageIndex = receiver.pageIndex,
+                                                    .tilesX = receiver.tilesX,
+                                                    .tilesY = receiver.tilesY,
+                                                    .surfaceSlot = slot});
+    }
     DUCT_TRY_ASSIGN(set.atlas,
-                    resources.RegisterLoaded(
-                        "/@lighting-bake/lightmaps/" + std::to_string(scope),
-                        resource::TextureResource{width, height * 2,
-                                                  resource::TextureFormat::R16G16B16A16_SFloat,
-                                                  std::move(pixels)}));
+                    resources.RegisterLoaded("/@lighting-bake/lightmaps/" + std::to_string(scope),
+                                             resource::LightmapResource{std::move(atlas)}));
     owner->resources.Hold({}, set.atlas);
     // The Author and Play snapshots share both the immutable set and its exact resource lease.
     return Result<std::shared_ptr<const scene::LightmapSet>>::Ok({std::move(owner), &set});

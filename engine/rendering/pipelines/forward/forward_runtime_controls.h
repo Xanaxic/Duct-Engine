@@ -24,6 +24,10 @@ namespace duct::render {
 class FrameLifecycle;
 } // namespace duct::render
 
+namespace duct::resource {
+class LightmapResource;
+} // namespace duct::resource
+
 namespace duct::render_pipeline_forward {
 
 // Typed Forward controls. Product code consumes PipelineControls; this type is
@@ -54,6 +58,8 @@ class RuntimeControls {
         -> std::optional<render::ColorGraphBinding> = 0;
     [[nodiscard]] virtual auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
         -> Result<render::RayBuildMeshLease> = 0;
+    [[nodiscard]] virtual auto PrepareLightmap(resource::Handle<resource::LightmapResource> handle)
+        -> Result<void> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics = 0;
     [[nodiscard]] virtual auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> = 0;

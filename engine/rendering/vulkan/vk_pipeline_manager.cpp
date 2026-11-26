@@ -352,7 +352,9 @@ auto PipelineManager::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc)
         VkVertexInputBindingDescription binding{};
         binding.binding = vb.binding;
         binding.stride = vb.stride;
-        binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+        binding.inputRate = vb.stepMode == VertexStepMode::PerInstance
+                                ? VK_VERTEX_INPUT_RATE_INSTANCE
+                                : VK_VERTEX_INPUT_RATE_VERTEX;
         vkBindings.push_back(binding);
         for (const auto& attr : vb.attributes) {
             VkVertexInputAttributeDescription vkAttr{};

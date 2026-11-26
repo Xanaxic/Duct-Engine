@@ -81,6 +81,9 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_lightmap_bake.h
     product/editor_lightmap_bake.cpp
     product/editor_irradiance_bake_processor.cpp
+    product/lightmap_atlas_plan.cpp
+    product/lightmap_receiver_raster.cpp
+    product/lightmap_bake_stream.cpp
     product/editor_lightmap_scene.cpp
     product/editor_lightmap_scene.h
     product/editor_lighting_bake_timing.cpp

@@ -357,6 +357,9 @@ duct_add_gtest(duct_test_editor_utility_pane_integration
         duct_core
     LABELS "unit;editor_app"
 )
+target_compile_options(duct_test_editor_utility_pane_integration
+    PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>"
+)
 
 duct_add_gtest(duct_test_editor_workspace
     SOURCES

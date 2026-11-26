@@ -163,6 +163,7 @@ auto MakeFeatureProfile(const BackendCapabilitySnapshot& capabilities) noexcept 
         .limits =
             DeviceLimits{
                 .maxTexture2DDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION,
+                .maxTexture2DArrayLayers = D3D12_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION,
                 .maxTexture3DDimension = D3D12_REQ_TEXTURE3D_U_V_OR_W_DIMENSION,
                 .maxStorageBufferRange = (1ULL << 27) * 16ULL,
                 .nonCoherentAtomSize = 1,

@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_command_list.h"
+#include "engine/rendering/rhi/rhi_pipeline.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_types.h"
@@ -226,7 +227,8 @@ class CommandList final : public rhi::CommandList {
                           std::uint64_t dstOffset, std::uint64_t size) -> Result<void> override;
     auto SetViewport(const Viewport& viewport) -> Result<void> override;
     auto SetScissor(const ScissorRect& rect) -> Result<void> override;
-    auto SetVertexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> override;
+    auto SetVertexBufferAt(std::uint32_t slot, BufferHandle buffer, std::uint64_t offset = 0)
+        -> Result<void> override;
     auto SetIndexBuffer(BufferHandle buffer, std::uint64_t offset = 0) -> Result<void> override;
     auto SetBindGroup(std::uint32_t groupIndex, PipelineHandle pipelineLayout,
                       BindGroupHandle bindGroup) -> Result<void> override;
@@ -283,6 +285,8 @@ class CommandList final : public rhi::CommandList {
     VkFormat activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     bool boundPipelineWritesDepth_ = false;
     bool hasBoundGraphicsPipeline_ = false;
+    VertexBufferStrides vertexStrides_{};
+    std::array<std::uint64_t, kVertexBufferSlots> vertexBindingSizes_{};
     PipelineHandle computeLayout_{};
     VkFormat boundPipelineColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     VkFormat boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;

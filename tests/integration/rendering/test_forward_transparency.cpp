@@ -80,7 +80,7 @@
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/environment_resource.h"
-#include "engine/resource/resource_types/lightmap_resource.h"
+#include "engine/resource/resource_types/lightmap_codec.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/texture_resource.h"
@@ -10902,7 +10902,7 @@ class ForwardLightmaps : public ForwardLocalReflections {
   protected:
     using Gi = duct::scene_renderer::RenderIrradianceVolume;
     using MeshHandle = duct::resource::Handle<MeshResource>;
-    using AtlasHandle = duct::resource::Handle<duct::resource::TextureResource>;
+    using AtlasHandle = duct::resource::Handle<duct::resource::LightmapResource>;
     std::optional<duct::tests::TempDir> temp_;
     std::array<AtlasHandle, 3> atlases_{};
     std::array<duct::ecs::EntityHandle, 2> receivers_{};
@@ -10952,10 +10952,18 @@ class ForwardLightmaps : public ForwardLocalReflections {
             rgba[4 * (pixel + 32) + 2] = math::FloatToHalfBits(direction.z);
         }
         const auto data = std::as_bytes(std::span(rgba));
-        return scene_->resources.RegisterLoaded(
-            "/lightmaps/atlas" + std::to_string(i),
-            resource::TextureResource(8, 8, resource::TextureFormat::R16G16B16A16_SFloat,
-                                      std::vector<std::byte>(data.begin(), data.end()), 1));
+        resource::LightmapResourceDesc desc{.pageWidth = 8, .pageHeight = 4};
+        for (const auto& [entity, surface] : input_.surfaces)
+            desc.surfaces.push_back({.entity = entity,
+                                     .mesh = surface.mesh,
+                                     .artifact = surface.artifact,
+                                     .uvScaleBias = surface.uvScaleBias});
+        std::ranges::sort(desc.surfaces, {},
+                          [](const auto& row) { return std::pair{row.entity.hi, row.entity.lo}; });
+        desc.planes = resource::LightmapPlaneSource::FromMemory(
+            std::vector<std::byte>(data.begin(), data.end()));
+        return scene_->resources.RegisterLoaded("/lightmaps/atlas" + std::to_string(i),
+                                                resource::LightmapResource(std::move(desc)));
     }
 
     auto PrepareReceivers() -> duct::Result<void> {
@@ -10984,7 +10992,8 @@ class ForwardLightmaps : public ForwardLocalReflections {
             input_.surfaces.emplace(
                 id, scene::LightmapSurface{.mesh = mesh_,
                                            .artifact = bound_,
-                                           .uvScaleBias = {.5F, 1, .5F * float(i), 0}});
+                                           .uvScaleBias = {.5F, 1, .5F * float(i), 0},
+                                           .surfaceSlot = i});
         }
         DUCT_TRY_ASSIGN([[maybe_unused]] auto reflection,
                         AddProbe("red.ductreflection", 1, {-2, -2, -2}, {2, 2, 2}));
@@ -13509,6 +13518,7 @@ class ForwardRayLightmaps : public ForwardReflectionBake {
         camera.viewMatrix = float4x4::TryLookAt({0, 0, 2}, {0, 0, 0}, {0, 1, 0}).Unwrap();
         camera.projectionMatrix = float4x4::Ortho(-1, 1, -1, 1, .05F, 10);
         camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        ASSERT_TRUE(scene.scene.SetLightmapBakeSettings({16.F, 64}).IsOk());
         editorRequest.quality.lightmapPairs = 8;
     }
     std::optional<duct::tests::TempDir> fixtures;
@@ -13708,17 +13718,22 @@ class ForwardRayLightmaps : public ForwardReflectionBake {
                             sky, scene::EnvironmentComponent{.environment = {.assetId = asset}}));
         return Result<void>::Ok();
     }
-    auto Bake() -> duct::Result<void> {
+    auto Bake(bool surfaceOnly = false, std::chrono::minutes timeout = std::chrono::minutes(3))
+        -> duct::Result<void> {
         using namespace duct;
         DUCT_TRY(bake->Observe(editorRequest, false, projectAssets));
-        bake->Bake();
+        if (surfaceOnly)
+            bake->BakeLightmapsOnly();
+        else
+            bake->Bake();
         for (const auto start = std::chrono::steady_clock::now();
-             std::chrono::steady_clock::now() - start < std::chrono::minutes(3);) {
+             std::chrono::steady_clock::now() - start < timeout;) {
+            DUCT_TRY(projectAssets.Poll());
             DUCT_TRY(bake->Observe(editorRequest, false, projectAssets));
             if (bake->Status().phase == editor::LightingBakePhase::Failed)
                 break;
             if (bake->Status().phase == editor::LightingBakePhase::Complete &&
-                scene.scene.GetLightmaps()) {
+                scene.scene.GetLightmaps() && !bake->HasWork()) {
                 std::printf("[LIGHTMAP_BAKE] seconds=%.3f\n",
                             std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
                                 .count());
@@ -13734,13 +13749,21 @@ class ForwardRayLightmaps : public ForwardReflectionBake {
         const auto* set = scene.scene.GetLightmaps();
         const auto& surface = set->surfaces.at({0x73c4, id});
         const auto tex = scene.resources.Get(set->atlas);
-        const auto& t = tex.Unwrap().get();
+        const auto& t = tex.Unwrap().get().GetDesc();
         const auto r = surface.uvScaleBias;
-        const auto x = static_cast<std::uint32_t>((uv.x * r.x + r.z) * t.GetWidth());
-        const auto y = static_cast<std::uint32_t>((uv.y * r.y + r.w) * (t.GetHeight() / 2) +
-                                                  (l1 ? t.GetHeight() / 2 : 0));
-        std::array<std::uint16_t, 4> half;
-        std::memcpy(half.data(), t.GetData().data() + (y * t.GetWidth() + x) * 8, sizeof(half));
+        const bool tiled = surface.tilesX > 1 || surface.tilesY > 1;
+        const auto innerW = t.pageWidth - (tiled ? 2 : 0);
+        const auto innerH = t.pageHeight - (tiled ? 2 : 0);
+        const auto x = static_cast<std::uint32_t>((uv.x * r.x + r.z) * innerW * surface.tilesX);
+        const auto y = static_cast<std::uint32_t>((uv.y * r.y + r.w) * innerH * surface.tilesY);
+        const auto page = surface.pageIndex + (y / innerH) * surface.tilesX + x / innerW;
+        const auto localX = x % innerW + (tiled ? 1 : 0);
+        const auto localY = y % innerH + (tiled ? 1 : 0);
+        const auto offset =
+            8ULL * (((2ULL * page + (l1 ? 1 : 0)) * t.pageHeight + localY) * t.pageWidth + localX);
+        std::array<std::uint16_t, 4> half{};
+        const auto read = t.planes.Read(offset, std::as_writable_bytes(std::span{half}));
+        EXPECT_TRUE(read.IsOk()) << FormatError(read.GetError());
         return {duct::math::HalfBitsToFloat(half[0]), duct::math::HalfBitsToFloat(half[1]),
                 duct::math::HalfBitsToFloat(half[2]), duct::math::HalfBitsToFloat(half[3])};
     }
@@ -13833,17 +13856,19 @@ TEST_F(ForwardRayLightmaps, ProbeCapturesLocalShadowAndLightmapInLinearRadiance)
 
     const auto image = scene.resources.Get(atlas->atlas);
     ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
-    const auto& bakedImage = image.Unwrap().get();
+    auto bakedImage = image.Unwrap().get().GetDesc();
     auto invalid = std::make_shared<scene::LightmapSet>(*atlas);
-    auto zeroAlpha =
-        std::vector<std::byte>(bakedImage.GetData().begin(), bakedImage.GetData().end());
-    for (std::size_t offset = 6; offset < zeroAlpha.size() / 2; offset += 8)
-        zeroAlpha[offset] = zeroAlpha[offset + 1] = std::byte{};
+    std::vector<std::byte> zeroAlpha(static_cast<std::size_t>(bakedImage.planes.ByteCount()));
+    ASSERT_TRUE(bakedImage.planes.Read(0, zeroAlpha).IsOk());
+    const auto planeBytes = 8ULL * bakedImage.pageWidth * bakedImage.pageHeight;
+    for (std::uint32_t page = 0; page < bakedImage.pageCount; ++page) {
+        const auto start = 2 * page * planeBytes;
+        for (std::size_t offset = start + 6; offset < start + planeBytes; offset += 8)
+            zeroAlpha[offset] = zeroAlpha[offset + 1] = std::byte{};
+    }
+    bakedImage.planes = resource::LightmapPlaneSource::FromMemory(std::move(zeroAlpha));
     auto invalidAtlas = scene.resources.RegisterLoaded(
-        "/ray/uncovered-lightmap",
-        resource::TextureResource{bakedImage.GetWidth(), bakedImage.GetHeight(),
-                                  resource::TextureFormat::R16G16B16A16_SFloat,
-                                  std::move(zeroAlpha)});
+        "/ray/uncovered-lightmap", resource::LightmapResource{std::move(bakedImage)});
     ASSERT_TRUE(invalidAtlas.IsOk()) << FormatError(invalidAtlas.GetError());
     invalid->atlas = invalidAtlas.Unwrap();
     const auto shield = AddMesh(3, Quad(.065F), black, {.54F, 0, .25F}, false);
@@ -14102,8 +14127,8 @@ TEST_F(ForwardRayLightmaps, DocumentMeshArtifactBindsAtBakeAndBlocksRealtimeLigh
     const auto item = std::ranges::find(extracted, *scene.scene.GetSceneId(receiver.Unwrap()),
                                         &scene_renderer::RenderItem::sourceSceneEntity);
     ASSERT_NE(item, extracted.end());
-    ASSERT_TRUE(item->lightmapUvScaleBias);
-    EXPECT_GT(item->lightmapUvScaleBias->x, 0.0F);
+    ASSERT_TRUE(item->lightmap);
+    EXPECT_GT(item->lightmap->uvScaleBias.x, 0.0F);
 
     const auto after = Draw();
     ASSERT_TRUE(after.IsOk()) << FormatError(after.GetError());
@@ -14111,7 +14136,7 @@ TEST_F(ForwardRayLightmaps, DocumentMeshArtifactBindsAtBakeAndBlocksRealtimeLigh
     const auto lit = ReadPixel(after.Unwrap(), 93, 64);
     std::printf(
         "[LIGHTMAP_DOCUMENT] uv_scale=%.6f realtime_dark=%u baked_dark=(%u,%u,%u) lit_r=%u\n",
-        item->lightmapUvScaleBias->x, unsigned(beforeDark), unsigned(dark.r), unsigned(dark.g),
+        item->lightmap->uvScaleBias.x, unsigned(beforeDark), unsigned(dark.r), unsigned(dark.g),
         unsigned(dark.b), unsigned(lit.r));
     EXPECT_EQ(dark.r, 0);
     EXPECT_EQ(dark.g, 0);
@@ -14191,6 +14216,8 @@ TEST_F(ForwardRayLightmaps, DocumentMeshArtifactBindsAtBakeAndBlocksRealtimeLigh
 
 TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandaloneStartup) {
     using namespace duct;
+    // Preserve disjoint texels for the thin blocker without the former 32-texel minimum.
+    ASSERT_TRUE(scene.scene.SetLightmapBakeSettings({64.F, 64}).IsOk());
     ASSERT_TRUE(Sky(0).IsOk());
     ASSERT_TRUE(AddMesh(1, Quad(.16F), white, {-.45F, 0, 0}).IsOk());
     ASSERT_TRUE(AddMesh(2, Quad(.16F), white, {.45F, 0, 0}).IsOk());
@@ -14319,7 +14346,7 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     const auto saved = editor::ReadBinaryFile(scenePath);
     ASSERT_TRUE(saved.IsOk());
     ASSERT_GE(saved.Unwrap().size(), 28U);
-    EXPECT_EQ(saved.Unwrap()[4], std::byte{7});
+    EXPECT_EQ(saved.Unwrap()[4], std::byte{8});
 
     ASSERT_TRUE(bake->Shutdown().IsOk());
     const auto registered = resourceDocuments.Register(std::move(document));
@@ -14565,7 +14592,7 @@ TEST_F(ForwardRayLightmaps, StandaloneConstantSkyPublishesAndRendersShelfReceive
     ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
     const auto& set = *scene.scene.GetLightmaps();
     EXPECT_EQ(set.surfaces.size(), 3U);
-    EXPECT_EQ(scene.resources.Get(set.atlas).Unwrap().get().GetWidth(), 64U);
+    EXPECT_EQ(scene.resources.Get(set.atlas).Unwrap().get().GetDesc().pageWidth, 64U);
     for (std::uint64_t id : {1U, 2U, 3U}) {
         // Each 32-wide tile resides in a 64-wide atlas. In particular the last
         // receiver is followed by an empty tile, not by another valid row.
@@ -14771,6 +14798,7 @@ TEST_F(ForwardRayLightmaps, LastTraceTileOf1024ReceiverRetainsConstantSky) {
     for (auto& v : vertices)
         v.texCoord1 = float2{.98F, .98F} + v.texCoord0 * .01F;
     ASSERT_TRUE(AddMesh(1, MeshResource{std::move(vertices), {0, 1, 2, 0, 2, 3}}, white).IsOk());
+    ASSERT_TRUE(scene.scene.SetLightmapBakeSettings({16.F, 1024}).IsOk());
     // Cancel the CPU job before its first poll can create or submit any GPU work.
     ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
     auto preparing = editorRequest;
@@ -14784,9 +14812,11 @@ TEST_F(ForwardRayLightmaps, LastTraceTileOf1024ReceiverRetainsConstantSky) {
     EXPECT_EQ(scene.scene.GetLightmaps(), nullptr);
     const auto run = Bake();
     ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
-    const auto& atlas = scene.resources.Get(scene.scene.GetLightmaps()->atlas).Unwrap().get();
-    EXPECT_EQ(atlas.GetWidth(), 1024U);
-    EXPECT_EQ(atlas.GetHeight(), 2048U);
+    const auto& atlas =
+        scene.resources.Get(scene.scene.GetLightmaps()->atlas).Unwrap().get().GetDesc();
+    EXPECT_EQ(atlas.pageWidth, 1024U);
+    EXPECT_EQ(atlas.pageHeight, 1024U);
+    EXPECT_GT(atlas.pageCount, 1U);
     const auto energy = SampleLightmap(1, {.985F, .985F});
     EXPECT_NEAR(energy.x, .5F * math::kPi, .001F);
     EXPECT_FLOAT_EQ(energy.w, 1.F);
@@ -15644,21 +15674,22 @@ TEST_F(ForwardRayLightmaps, PublishedBistroFoliageCastsCutoutShadow) {
     ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
     const auto& set = *scene.scene.GetLightmaps();
     ASSERT_EQ(set.surfaces.size(), 1U);
-    const auto& atlas = scene.resources.Get(set.atlas).Unwrap().get();
+    const auto& atlas = scene.resources.Get(set.atlas).Unwrap().get().GetDesc();
     const auto output =
         tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_EVIDENCE");
     ASSERT_TRUE(output.IsOk());
     if (output.Unwrap()) {
         const std::filesystem::path folder{*output.Unwrap()};
-        ASSERT_TRUE(io::WriteBinaryFileAtomic(folder / "atlas.rgba16f", atlas.GetData()).IsOk());
+        const auto dumped = resource::WriteLightmapFile(folder / "atlas.ductlightmap", atlas,
+                                                        std::atomic_bool{false});
+        ASSERT_TRUE(dumped.IsOk()) << FormatError(dumped.GetError());
         // Show the baked ground rather than occluding the shadow with the live tree.
         scene.world.TryGetComponent<scene::MeshRenderer>(foliage.Unwrap())->visible = false;
         const auto image = Draw();
         ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
         ASSERT_TRUE(io::WriteBinaryFileAtomic(folder / "view.rgba8", image.Unwrap().pixels).IsOk());
         std::printf("[MASK_BISTRO] faces=%zu atlas=%ux%u view=%ux%u\n", indices.size() / 3,
-                    atlas.GetWidth(), atlas.GetHeight(), image.Unwrap().width,
-                    image.Unwrap().height);
+                    atlas.pageWidth, atlas.pageHeight, image.Unwrap().width, image.Unwrap().height);
     }
 }
 
@@ -16139,6 +16170,13 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
     const auto evidencePath =
         tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_EVIDENCE");
     ASSERT_TRUE(evidencePath.IsOk());
+    const auto baseline =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_LIGHTMAP_BASELINE_ONLY");
+    const auto density = tests::rendering::detail::ReadEnvironmentVariable("DUCT_LIGHTMAP_DENSITY");
+    const auto edge = tests::rendering::detail::ReadEnvironmentVariable("DUCT_LIGHTMAP_PAGE_EDGE");
+    const auto persist =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_LIGHTMAP_SAVE_EVIDENCE_PROJECT");
+    ASSERT_TRUE(baseline.IsOk() && density.IsOk() && edge.IsOk() && persist.IsOk());
     std::filesystem::path projectPath;
 #if defined(_MSC_VER) && defined(_WIN32)
     char* path = nullptr;
@@ -16306,14 +16344,10 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
         camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
         ASSERT_TRUE(scene.resources.Unload(handle.Unwrap()).IsOk());
     } else if (evidencePath.Unwrap()) {
-        // Paired runs must bake afresh; the copied project's persistent publication is not a
-        // benchmark input. The normal reopen regression below still checks the saved atlas.
-        ASSERT_TRUE(scene.scene.SetLightmaps(nullptr).IsOk());
-        scene.scene.SetBakedLightmapAssetId({});
         constexpr float3 eye{4.3F, 1.2F, .2F};
         camera.cameraPosition = eye;
         camera.viewMatrix = float4x4::TryLookAt(eye, {-2.F, 3.1F, 1.8F}, {0, 1, 0}).Unwrap();
-        camera.projectionMatrix = float4x4::TryPerspective(1.F, 1.6F, .1F, 80.F).Unwrap();
+        camera.projectionMatrix = float4x4::TryPerspective(1.F, 16.F / 9.F, .1F, 80.F).Unwrap();
         camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
     }
 
@@ -16329,6 +16363,40 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
         ASSERT_FALSE(reopenedArtifact.IsNull());
     }
 
+    const auto writeEvidence = [&](const std::filesystem::path& folder) {
+        const auto capture = [&](std::string_view name, float3 eye, float3 target) {
+            auto view = camera;
+            view.cameraPosition = eye;
+            view.viewMatrix = float4x4::TryLookAt(eye, target, {0, 1, 0}).Unwrap();
+            view.viewProjectionMatrix = view.projectionMatrix * view.viewMatrix;
+            auto requests = Views();
+            requests.front().extent = {1920, 1080};
+            requests.front().camera = render_runtime::ViewExternalCamera{view};
+            const auto image = RenderAndReadViewport(
+                *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, view, {}, std::move(requests));
+            ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+            ASSERT_TRUE(io::WriteBinaryFileAtomic(folder / (std::string(name) + ".rgba8"),
+                                                  image.Unwrap().pixels)
+                            .IsOk());
+            std::printf("[LIGHTMAP_VIEW] name=%.*s width=%u height=%u\n",
+                        static_cast<int>(name.size()), name.data(), image.Unwrap().width,
+                        image.Unwrap().height);
+        };
+        ASSERT_NO_FATAL_FAILURE(capture("arcade", {4.3F, 1.2F, .2F}, {-2.F, 3.1F, 1.8F}));
+        ASSERT_NO_FATAL_FAILURE(capture("column", {1.5F, -3.7F, -3.0F}, {0.F, -3.9F, 0.F}));
+        ASSERT_NO_FATAL_FAILURE(capture("gallery", {6.3F, -.1F, 1.4F}, {3.F, 0.F, -1.F}));
+    };
+
+    if (evidencePath.Unwrap() && baseline.Unwrap()) {
+        ASSERT_FALSE(reopenedArtifact.IsNull());
+        std::printf("[LIGHTMAP_V1_MOUNT] artifact=%s receivers=%zu\n",
+                    core::FormatGuid(reopenedArtifact).c_str(),
+                    scene.scene.GetLightmaps()->surfaces.size());
+        ASSERT_NO_FATAL_FAILURE(writeEvidence(*evidencePath.Unwrap()));
+        return;
+    }
+
     // Isolate the surface stage in memory; the copied scene and probe assets stay untouched.
     const auto remove = [&]<typename T>() {
         std::vector<ecs::EntityHandle> entities;
@@ -16337,10 +16405,12 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
         for (const auto entity : entities)
             ASSERT_TRUE(scene.world.RemoveComponent<T>(entity).IsOk());
     };
-    ASSERT_NO_FATAL_FAILURE(remove.operator()<scene::IrradianceVolume>());
-    ASSERT_NO_FATAL_FAILURE(remove.operator()<scene::ReflectionProbe>());
+    if (!evidencePath.Unwrap()) {
+        ASSERT_NO_FATAL_FAILURE(remove.operator()<scene::IrradianceVolume>());
+        ASSERT_NO_FATAL_FAILURE(remove.operator()<scene::ReflectionProbe>());
+    }
 
-    if (!reopenedArtifact.IsNull()) {
+    if (!reopenedArtifact.IsNull() && !evidencePath.Unwrap()) {
         documentResources.AcquireSceneResources(scene.scene);
         ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
         ASSERT_EQ(scene.scene.GetLightmaps()->artifactId, reopenedArtifact);
@@ -16354,11 +16424,16 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
         editorRequest.document = actualDocument.Unwrap().get();
         ++generation;
         ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-        bake->Bake();
-        ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
-        EXPECT_EQ(bake->StatusText(), "Up to date.");
-        EXPECT_FALSE(bake->HasWork());
-        EXPECT_FALSE(bake->BakeStartedNs());
+        if (scene.scene.GetLightmaps()->bakeSettings == scene.scene.GetLightmapBakeSettings()) {
+            bake->Bake();
+            ASSERT_TRUE(bake->Observe(editorRequest, false, projectAssets).IsOk());
+            EXPECT_EQ(bake->StatusText(), "Up to date.");
+            EXPECT_FALSE(bake->HasWork());
+            EXPECT_FALSE(bake->BakeStartedNs());
+        } else {
+            EXPECT_TRUE(bake->LightmapsNeedRebake());
+            EXPECT_EQ(scene.scene.GetLightmaps()->artifactId, reopenedArtifact);
+        }
         std::printf("[LIGHTMAP_PROJECT_REOPEN] artifact=%s receivers=%zu status=%s\n",
                     core::FormatGuid(reopenedArtifact).c_str(),
                     scene.scene.GetLightmaps()->surfaces.size(), bake->StatusText().c_str());
@@ -16374,39 +16449,73 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
     if (pairs.Unwrap())
         editorRequest.quality.lightmapPairs =
             static_cast<std::uint32_t>(std::stoul(*pairs.Unwrap()));
+    auto settings = scene.scene.GetLightmapBakeSettings();
+    if (density.Unwrap())
+        settings.texelsPerMeter = std::stof(*density.Unwrap());
+    if (edge.Unwrap())
+        settings.preferredPageEdge = static_cast<std::uint32_t>(std::stoul(*edge.Unwrap()));
+    ASSERT_TRUE(scene.scene.SetLightmapBakeSettings(settings).IsOk());
     if (admission.Unwrap()) {
         const auto frozen = editor::FreezeRayBakeScene(scene.scene, scene.assets, scene.resources);
         ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
         const auto packed = editor::PackLightmapBakeScene(frozen.Unwrap(), std::atomic_bool{false},
                                                           render_runtime::RayBakeBackend::Hardware);
-        ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
-        reportAdmission(frozen.Unwrap(), packed.Unwrap());
+        if (packed.IsErr())
+            std::printf("[RAY_SCALE_ADMISSION] instances=%zu result=rejected reason=%s\n",
+                        frozen.Unwrap().instances.size(), FormatError(packed.GetError()).c_str());
+        else
+            reportAdmission(frozen.Unwrap(), packed.Unwrap());
         return;
     }
 
-    const auto run = Bake();
+    std::unique_ptr<editor::SceneDocument> evidenceDocument;
+    if (persist.Unwrap()) {
+        auto sourceLocation = editor::SceneDocumentSource::ProjectSceneFile(
+            project.Unwrap().contentRoot / project.Unwrap().defaultScene,
+            project.Unwrap().defaultScene);
+        auto actualDocument = editor::SceneDocument::Create(
+            std::move(sourceLocation), scene.scene, serializer, commands,
+            project.Unwrap().contentRoot, 0, false, project.Unwrap().projectRoot, &projectAssets);
+        ASSERT_TRUE(actualDocument.IsOk()) << FormatError(actualDocument.GetError());
+        evidenceDocument = std::move(actualDocument).Unwrap();
+        editorRequest.document = evidenceDocument.get();
+        ++generation;
+    }
+    const auto run =
+        Bake(evidencePath.Unwrap().has_value(),
+             evidencePath.Unwrap() ? std::chrono::minutes{12} : std::chrono::minutes{3});
     ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
     const auto& set = *scene.scene.GetLightmaps();
-    const auto& atlas = scene.resources.Get(set.atlas).Unwrap().get();
-    const auto data = atlas.GetData();
-    const auto upperBytes = data.size() / 2;
-    std::size_t valid = 0;
-    for (std::size_t alpha = 6; alpha < upperBytes; alpha += 8) {
-        std::uint16_t value;
-        std::memcpy(&value, data.data() + alpha, sizeof(value));
-        valid += math::HalfBitsToFloat(value) > 0.F;
-    }
-    std::printf("[LIGHTMAP_PROJECT] %u x %u, receivers=%zu, valid texels=%zu\n", atlas.GetWidth(),
-                atlas.GetHeight(), set.surfaces.size(), valid);
+    const auto& atlas = scene.resources.Get(set.atlas).Unwrap().get().GetDesc();
+    const auto pitch = 8ULL * atlas.pageWidth;
+    std::vector<std::byte> row(pitch);
+    std::uint64_t valid = 0;
+    for (std::uint32_t page = 0; page < atlas.pageCount; ++page)
+        for (std::uint32_t y = 0; y < atlas.pageHeight; ++y) {
+            const auto read = atlas.ReadPlaneRows(page, 0, y, 1, row, pitch);
+            ASSERT_TRUE(read.IsOk()) << FormatError(read.GetError());
+            for (std::size_t alpha = 6; alpha < row.size(); alpha += 8) {
+                std::uint16_t word;
+                std::memcpy(&word, row.data() + alpha, sizeof(word));
+                valid += math::HalfBitsToFloat(word) > 0.F;
+            }
+        }
+    std::printf("[LIGHTMAP_PROJECT] %u x %u, pages=%u, receivers=%zu, valid texels=%llu\n",
+                atlas.pageWidth, atlas.pageHeight, atlas.pageCount, set.surfaces.size(),
+                static_cast<unsigned long long>(valid));
     EXPECT_GT(valid, 0U);
     if (evidencePath.Unwrap()) {
         const std::filesystem::path output{*evidencePath.Unwrap()};
-        ASSERT_TRUE(io::WriteBinaryFileAtomic(output / "atlas.rgba16f", data).IsOk());
-        const auto image = Draw();
-        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
-        ASSERT_TRUE(io::WriteBinaryFileAtomic(output / "view.rgba8", image.Unwrap().pixels).IsOk());
-        std::printf("[RAY_SCALE_VIEW] width=%u height=%u\n", image.Unwrap().width,
-                    image.Unwrap().height);
+        if (!evidenceDocument) {
+            const auto dumped = resource::WriteLightmapFile(output / "atlas.ductlightmap", atlas,
+                                                            std::atomic_bool{false});
+            ASSERT_TRUE(dumped.IsOk()) << FormatError(dumped.GetError());
+        }
+        ASSERT_NO_FATAL_FAILURE(writeEvidence(output));
+        if (evidenceDocument) {
+            const auto saved = evidenceDocument->Save();
+            ASSERT_TRUE(saved.IsOk()) << FormatError(saved.GetError());
+        }
     }
 }
 

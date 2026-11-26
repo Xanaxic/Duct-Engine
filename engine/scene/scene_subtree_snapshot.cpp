@@ -1118,6 +1118,7 @@ auto SceneSnapshotOperations::CloneTo(const World& scene, World& destination)
     // destination admits the entire forest; one transaction owns all roots and their rollback.
     DUCT_TRY(RestoreBatch(destination, snapshots, ids, nullptr));
     destination.lightmaps_ = scene.lightmaps_;
+    destination.lightmapBakeSettings_ = scene.lightmapBakeSettings_;
     destination.bakedLightmapAssetId_ = scene.bakedLightmapAssetId_;
     return duct::Result<void>::Ok();
 }

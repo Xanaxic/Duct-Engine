@@ -653,7 +653,7 @@ auto MaterialBindings::BindFrame(
     const render::OutputId& output, rhi::FrameResourceContext frame, const FrameUniforms& uniforms,
     const IrradianceSetUniforms& irradianceUniforms, rhi::CombinedImageSamplerBinding irradiance,
     rhi::CombinedImageSamplerBinding geometry, rhi::CombinedImageSamplerBinding probeData,
-    rhi::BufferBinding localLights, rhi::CombinedImageSamplerBinding lightmap,
+    rhi::BufferBinding localLights, rhi::CombinedImageSamplerBinding lightmap, bool lightmapped,
     rhi::BindGroupHandle* auxiliaryFrameGroup, rhi::TextureHandle sceneViewNormal,
     rhi::BindGroupHandle* geometryFrameGroup, rhi::TextureHandle gtao,
     rhi::BufferBinding* mediumUniforms, rhi::BindGroupHandle* transparentGroup,
@@ -717,7 +717,6 @@ auto MaterialBindings::BindFrame(
         probeData.sampler = atlasSampler_;
     // An acquired slot may be rewritten. Sky and previews keep the base layout even when
     // the main geometry uses the extended layout.
-    const bool lightmapped = lightmap.texture.IsValid();
     const bool clustered = localLights.buffer.IsValid();
     if (lightmapped && !clustered) {
         if (!emptyLocalLightTable_.IsValid()) {

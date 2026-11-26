@@ -10,8 +10,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <span>
 #include <string>
 #include <vector>
+
+namespace duct::io {
+class VFS;
+}
 
 namespace duct::resource {
 
@@ -19,25 +26,47 @@ namespace asset_kind_ids {
 inline const AssetKindId kSurfaceLightmap{"surface_lightmap"};
 }
 
-inline constexpr std::uint32_t kLightmapFormatVersion = 1;
-inline constexpr std::uint32_t kMaxLightmapDimension = 4096;
-inline constexpr std::uint32_t kMaxLightmapSurfaces = 64;
-
 struct LightmapSurfaceDesc {
     core::SceneEntityId entity;
     core::AssetId mesh;
     core::ArtifactId artifact;
     math::float4 uvScaleBias{};
+    std::uint32_t pageIndex = 0;
+    std::uint32_t tilesX = 1, tilesY = 1;
+};
+
+class LightmapPlaneSource {
+  public:
+    [[nodiscard]] static auto FromMemory(std::vector<std::byte> bytes) -> LightmapPlaneSource;
+    [[nodiscard]] static auto FromFile(std::filesystem::path path, std::uint64_t offset,
+                                       std::uint64_t size, std::shared_ptr<const void> lease = {})
+        -> LightmapPlaneSource;
+
+    [[nodiscard]] auto ByteCount() const noexcept -> std::uint64_t { return size_; }
+    [[nodiscard]] auto Read(std::uint64_t offset, std::span<std::byte> dst) const -> Result<void>;
+    [[nodiscard]] auto ReadRows(std::uint64_t offset, std::size_t rowBytes, std::uint32_t rows,
+                                std::span<std::byte> dst, std::size_t pitch) const -> Result<void>;
+
+  private:
+    std::shared_ptr<const std::vector<std::byte>> memory_;
+    std::shared_ptr<const void> lease_; // Only needed for a session-owned staged file.
+    std::filesystem::path path_;
+    std::uint64_t offset_ = 0, size_ = 0;
 };
 
 struct LightmapResourceDesc {
     core::AssetId sourceScene{};
-    // Logical half page; the linear RGBA16F atlas is width × (2 * height).
-    std::uint32_t width = 0, height = 0;
+    std::uint32_t pageWidth = 0, pageHeight = 0, pageCount = 1;
     std::string inputRevision;
     std::vector<core::AssetId> dependencies;
     std::vector<LightmapSurfaceDesc> surfaces;
-    std::vector<std::byte> pixels;
+    LightmapPlaneSource planes;
+
+    // Components 0/1 are L0/L1. Rows are tightly packed on disk; dst can be GPU-pitched.
+    [[nodiscard]] auto ReadPlaneRows(std::uint32_t page, std::uint32_t component,
+                                     std::uint32_t firstRow, std::uint32_t rowCount,
+                                     std::span<std::byte> dst, std::size_t dstPitch) const
+        -> Result<void>;
 };
 
 class LightmapResource : public Resource {
@@ -51,10 +80,16 @@ class LightmapResource : public Resource {
 
 [[nodiscard]] auto RegisterLightmapAssetKind(AssetKindRegistry& registry) -> Result<void>;
 [[nodiscard]] auto IsValidLightmapUvScaleBias(math::float4 rect) noexcept -> bool;
-[[nodiscard]] auto ValidateLightmap(const LightmapResourceDesc& desc) -> Result<void>;
-[[nodiscard]] auto WriteLightmapToBytes(const LightmapResourceDesc& desc)
-    -> Result<std::vector<std::byte>>;
+
+template <> struct Traits<LightmapResource> {
+    static constexpr auto GetTypeName() noexcept -> std::string_view {
+        return "duct.resource.LightmapResource";
+    }
+    static constexpr auto GetTypeHash() noexcept -> std::uint64_t {
+        return TypeHash(GetTypeName());
+    }
+    static auto LoadFromBytes(std::span<const std::byte> data) -> Result<LightmapResource>;
+    static auto LoadFromVfs(const io::VFS& vfs, std::string_view path) -> Result<LightmapResource>;
+};
 
 } // namespace duct::resource
-
-DUCT_RESOURCE_TRAITS(duct::resource::LightmapResource, "duct.resource.LightmapResource")

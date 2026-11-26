@@ -599,24 +599,23 @@ auto VFS::ReadText(std::string_view virtualPath) const -> Result<std::string> {
                                     duct::ErrorSubsystem::IO);
 }
 
-auto VFS::ReadBinary(std::string_view virtualPath, std::size_t maxBytes) const
-    -> Result<std::vector<std::byte>> {
+auto VFS::ResolveFile(std::string_view virtualPath) const -> Result<std::filesystem::path> {
     CheckOwnerThread();
 
     std::string normalized = NormalizeVirtualPath(virtualPath);
 
     if (ContainsTraversalSegment(normalized)) {
-        return Result<std::vector<std::byte>>::Err(
+        return Result<std::filesystem::path>::Err(
             ErrorCode::InvalidPath, "Path traversal rejected: '" + std::string(virtualPath) + "'",
             duct::ErrorSubsystem::IO);
     }
 
     auto matchingMounts = FindMatchingMounts(normalized);
     if (matchingMounts.empty()) {
-        return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                                   "No mount found for virtual path: '" +
-                                                       std::string(virtualPath) + "'",
-                                                   duct::ErrorSubsystem::IO);
+        return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
+                                                  "No mount found for virtual path: '" +
+                                                      std::string(virtualPath) + "'",
+                                                  duct::ErrorSubsystem::IO);
     }
 
     // Try each matching mount in priority order
@@ -631,29 +630,29 @@ auto VFS::ReadBinary(std::string_view virtualPath, std::size_t maxBytes) const
                 auto fallbackValidation = ValidateNotFoundCandidateFallback(
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
-                    return Result<std::vector<std::byte>>::Err(
+                    return Result<std::filesystem::path>::Err(
                         std::move(fallbackValidation).TakeError());
                 }
                 resolved = physicalPath.lexically_normal();
                 if (IsPathTraversal(resolved, mount->physicalRoot)) {
-                    return Result<std::vector<std::byte>>::Err(
+                    return Result<std::filesystem::path>::Err(
                         ErrorCode::InvalidPath,
                         "Resolved path escapes mount root: '" + resolved.string() + "'",
                         duct::ErrorSubsystem::IO);
                 }
                 continue;
             }
-            return Result<std::vector<std::byte>>::Err(
+            return Result<std::filesystem::path>::Err(
                 MetadataErrorCode(ec),
                 "Failed to resolve candidate path '" + physicalPath.string() + "': " + ec.message(),
                 duct::ErrorSubsystem::IO);
         }
 
         if (IsPathTraversal(resolved, mount->physicalRoot)) {
-            return Result<std::vector<std::byte>>::Err(ErrorCode::InvalidPath,
-                                                       "Resolved path escapes mount root: '" +
-                                                           resolved.string() + "'",
-                                                       duct::ErrorSubsystem::IO);
+            return Result<std::filesystem::path>::Err(ErrorCode::InvalidPath,
+                                                      "Resolved path escapes mount root: '" +
+                                                          resolved.string() + "'",
+                                                      duct::ErrorSubsystem::IO);
         }
 
         const auto status = std::filesystem::status(resolved, ec);
@@ -662,82 +661,91 @@ auto VFS::ReadBinary(std::string_view virtualPath, std::size_t maxBytes) const
                 auto fallbackValidation = ValidateNotFoundCandidateFallback(
                     mount->physicalRoot, relativePart, physicalPath);
                 if (fallbackValidation.IsErr()) {
-                    return Result<std::vector<std::byte>>::Err(
+                    return Result<std::filesystem::path>::Err(
                         std::move(fallbackValidation).TakeError());
                 }
                 continue;
             }
-            return Result<std::vector<std::byte>>::Err(MetadataErrorCode(ec),
-                                                       "Failed to query candidate path '" +
-                                                           resolved.string() + "': " + ec.message(),
-                                                       duct::ErrorSubsystem::IO);
+            return Result<std::filesystem::path>::Err(MetadataErrorCode(ec),
+                                                      "Failed to query candidate path '" +
+                                                          resolved.string() + "': " + ec.message(),
+                                                      duct::ErrorSubsystem::IO);
         }
         if (!std::filesystem::exists(status)) {
             auto fallbackValidation =
                 ValidateNotFoundCandidateFallback(mount->physicalRoot, relativePart, physicalPath);
             if (fallbackValidation.IsErr()) {
-                return Result<std::vector<std::byte>>::Err(
+                return Result<std::filesystem::path>::Err(
                     std::move(fallbackValidation).TakeError());
             }
             continue;
         }
         if (!std::filesystem::is_regular_file(status)) {
-            return Result<std::vector<std::byte>>::Err(
+            return Result<std::filesystem::path>::Err(
                 ErrorCode::InvalidData,
                 "VFS read candidate is not a regular file: '" + resolved.string() + "'",
                 duct::ErrorSubsystem::IO);
         }
 
-        std::ifstream stream(resolved, std::ios::in | std::ios::binary);
-        if (!stream.is_open()) {
-            return Result<std::vector<std::byte>>::Err(ErrorCode::PermissionDenied,
-                                                       "Failed to open existing VFS file: '" +
-                                                           resolved.string() + "'",
-                                                       duct::ErrorSubsystem::IO);
-        }
-
-        stream.seekg(0, std::ios::end);
-        const auto size = stream.tellg();
-        if (size < 0) {
-            return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                       "Failed to determine VFS file size: '" +
-                                                           resolved.string() + "'",
-                                                       duct::ErrorSubsystem::IO);
-        }
-        if (size > std::numeric_limits<std::streamsize>::max()) {
-            return Result<std::vector<std::byte>>::Err(
-                ErrorCode::FileCorrupted,
-                "VFS file is too large to read in one operation: '" + resolved.string() + "'",
-                duct::ErrorSubsystem::IO);
-        }
-        if (static_cast<std::uintmax_t>(size) > maxBytes) {
-            return Result<std::vector<std::byte>>::Err(
-                ErrorCode::InvalidData,
-                "VFS file exceeds byte limit: '" + std::string(virtualPath) + "', limit " +
-                    std::to_string(maxBytes) + ", actual " +
-                    std::to_string(static_cast<std::uintmax_t>(size)),
-                duct::ErrorSubsystem::IO);
-        }
-        stream.seekg(0, std::ios::beg);
-
-        std::vector<std::byte> buffer(static_cast<std::size_t>(size));
-        const auto expectedSize = static_cast<std::streamsize>(size);
-        stream.read(reinterpret_cast<char*>(buffer.data()), expectedSize);
-
-        if (stream.gcount() != expectedSize || (!stream && !stream.eof())) {
-            return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
-                                                       "Failed to read complete VFS file: '" +
-                                                           resolved.string() + "'",
-                                                       duct::ErrorSubsystem::IO);
-        }
-
-        return Result<std::vector<std::byte>>::Ok(std::move(buffer));
+        return Result<std::filesystem::path>::Ok(std::move(resolved));
     }
 
-    return Result<std::vector<std::byte>>::Err(ErrorCode::FileNotFound,
-                                               "File not found in any matching mount: '" +
-                                                   std::string(virtualPath) + "'",
-                                               duct::ErrorSubsystem::IO);
+    return Result<std::filesystem::path>::Err(ErrorCode::FileNotFound,
+                                              "File not found in any matching mount: '" +
+                                                  std::string(virtualPath) + "'",
+                                              duct::ErrorSubsystem::IO);
+}
+
+auto VFS::ReadBinary(std::string_view virtualPath, std::size_t maxBytes) const
+    -> Result<std::vector<std::byte>> {
+    auto path = ResolveFile(virtualPath);
+    if (path.IsErr())
+        return Result<std::vector<std::byte>>::Err(std::move(path).TakeError());
+    const auto& resolved = path.Unwrap();
+    std::ifstream stream(resolved, std::ios::in | std::ios::binary);
+    if (!stream.is_open()) {
+        return Result<std::vector<std::byte>>::Err(ErrorCode::PermissionDenied,
+                                                   "Failed to open existing VFS file: '" +
+                                                       resolved.string() + "'",
+                                                   duct::ErrorSubsystem::IO);
+    }
+
+    stream.seekg(0, std::ios::end);
+    const auto size = stream.tellg();
+    if (size < 0) {
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
+                                                   "Failed to determine VFS file size: '" +
+                                                       resolved.string() + "'",
+                                                   duct::ErrorSubsystem::IO);
+    }
+    if (size > std::numeric_limits<std::streamsize>::max()) {
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::FileCorrupted,
+            "VFS file is too large to read in one operation: '" + resolved.string() + "'",
+            duct::ErrorSubsystem::IO);
+    }
+    if (static_cast<std::uintmax_t>(size) > maxBytes) {
+        return Result<std::vector<std::byte>>::Err(
+            ErrorCode::InvalidData,
+            "VFS file exceeds byte limit: '" + std::string(virtualPath) + "', limit " +
+                std::to_string(maxBytes) + ", actual " +
+                std::to_string(static_cast<std::uintmax_t>(size)),
+            duct::ErrorSubsystem::IO);
+    }
+    stream.seekg(0, std::ios::beg);
+
+    std::vector<std::byte> buffer(static_cast<std::size_t>(size));
+    const auto expectedSize = static_cast<std::streamsize>(size);
+    stream.read(reinterpret_cast<char*>(buffer.data()), expectedSize);
+
+    if (stream.gcount() != expectedSize || (!stream && !stream.eof())) {
+        return Result<std::vector<std::byte>>::Err(ErrorCode::FileCorrupted,
+                                                   "Failed to read complete VFS file: '" +
+                                                       resolved.string() + "'",
+                                                   duct::ErrorSubsystem::IO);
+    }
+
+    return Result<std::vector<std::byte>>::Ok(std::move(buffer));
 }
 
 auto VFS::GetMountCount() const noexcept -> std::size_t {

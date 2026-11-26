@@ -28,6 +28,7 @@ Settings 收纳项目画质与编辑器个人偏好。Inspector 将同一个 Env
 |---|---|---|
 | Project · Project | [`project_config.h`](../../../engine/core/config/project_config.h)：`config::Project::name` | 可编辑；使用项目 Manifest 原子写入 `.ductproj` |
 | Project · Project | 同上：`defaultScene`、`contentRoot`、`engineConfigPath` | 只读，展示项目相对路径；此页不迁移目录、启动场景或配置指针 |
+| Project · Project / Lighting Bake | `LightmapBakeSettings::texelsPerMeter`、`preferredPageEdge` | 当前作者场景的烘焙参数：默认 16 texels/m、2048 px。使用标准数值控件、场景撤销和保存；不进入视口快调。改布局不会清空可用旧图，重新烘焙后生效。 |
 | Project · Rendering / Anti-Aliasing | [`RenderingConfig::antiAliasing`](../../../engine/core/config/engine_config.h) | `Off / TAA`，默认 Off；写入项目 `engine.toml`，Editor 下一帧热生效，独立 Runtime 启动读取同一配置 |
 | Project · Rendering / Anti-Aliasing | `RenderingConfig::taaSharpness`、`textureMipBias` | 仅 TAA 可见，Off 保留作者值。步进 0.05；锐度 0.00–1.00，默认 0.30；Mip Bias −1.00–0.00，默认 −0.50 |
 | Project · Rendering / Display | `RenderingConfig::vsync`、`backend` | `Off / On / Mailbox / Adaptive`（默认 Mailbox），`Vulkan / D3D12`（默认 Vulkan，D3D12 仅 Windows）；原子更新 `engine.toml [rendering]`，均在启动时应用 |

@@ -7,6 +7,8 @@
 #include "engine/rendering/render_runtime/ray_bake_scene_layout.h"
 #include "engine/rendering/scene_renderer/physical_sky.h"
 #include "engine/scene/scene_lightmaps.h"
+#include "lightmap_atlas_plan.h"
+#include "lightmap_receiver_raster.h"
 
 #include <array>
 #include <atomic>
@@ -38,21 +40,6 @@ using render_runtime::GpuBvhNode;
 using render_runtime::RayBakeBackend;
 using render_runtime::SceneHeader;
 
-struct alignas(16) TexelWorkItem {
-    BakeUint4 position;  // local P, primitive ID
-    BakeUint4 geometric; // Ng, receiver index
-    BakeUint4 shading;   // Nref, chart ID local to receiver
-    BakeUint4 sample;    // footprint in metres (FP32), valid (uint), barycentric w1/w2 (FP32)
-};
-
-static_assert(sizeof(TexelWorkItem) == 64 && alignof(TexelWorkItem) == 16);
-
-struct PackedLightmapReceiver {
-    core::SceneEntityId entity;
-    scene::LightmapSurface surface;
-    std::uint32_t x, y, size;
-};
-
 struct PackedRayBakeScene {
     SceneHeader header;
     math::double3 worldOrigin;
@@ -66,10 +53,10 @@ struct PackedRayBakeScene {
 
 struct PackedLightmapScene {
     PackedRayBakeScene ray;
-    std::uint32_t width, height; // Logic half-page; the output texture is width × (2 * height).
+    std::uint32_t width = 0, height = 0, pageCount = 0;
+    scene::LightmapBakeSettings settings;
     std::vector<PackedLightmapReceiver> receivers; // indexed by packed receiver ID
-    // u1, dense half-page row order; each texel occupies four uint4s. Uncovered texels are zero.
-    std::vector<TexelWorkItem> texels;
+    std::vector<LightmapReceiverRaster> rasters;
     ResourceLease receiverMeshes;
     std::vector<core::AssetId> dependencies;
 };
@@ -101,6 +88,7 @@ struct RayBakeScene {
     std::optional<PhysicalEnvironment> physical;
     const resource::EnvironmentResource* environment = nullptr;
     core::AssetId environmentAsset{};
+    scene::LightmapBakeSettings lightmapSettings;
     double freezeMs = 0.0;
 };
 
@@ -125,7 +113,8 @@ FreezeLightmapBakeScene(const scene::World& author, const resource::AssetRegistr
     -> Result<RayBakeScene>;
 [[nodiscard]] auto PackLightmapBakeScene(const RayBakeScene& source,
                                          const std::atomic_bool& cancelled,
-                                         RayBakeBackend backend = RayBakeBackend::Software)
+                                         RayBakeBackend backend = RayBakeBackend::Software,
+                                         LightmapAtlasLimits limits = {UINT32_MAX, UINT32_MAX})
     -> Result<PackedLightmapScene>;
 
 [[nodiscard]] auto

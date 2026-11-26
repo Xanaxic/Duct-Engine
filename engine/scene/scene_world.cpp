@@ -1,5 +1,6 @@
 #include "scene_world.h"
 
+#include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"
 #include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/scene/components/hierarchy.h"
@@ -9,6 +10,7 @@
 #include "engine/scene/transform_dirty.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <utility>
@@ -97,6 +99,22 @@ auto World::GetBakedLightmapAssetId() const noexcept -> core::AssetId {
 
 void World::SetBakedLightmapAssetId(core::AssetId id) noexcept {
     bakedLightmapAssetId_ = id;
+}
+
+auto ValidateLightmapBakeSettings(LightmapBakeSettings settings) -> Result<void> {
+    if (!std::isfinite(settings.texelsPerMeter) || settings.texelsPerMeter <= 0.0F ||
+        settings.preferredPageEdge <= 2)
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Lightmap density must be positive and finite, and page edge "
+                                 "must leave room for the two guard texels",
+                                 ErrorSubsystem::Serialization);
+    return Result<void>::Ok();
+}
+
+auto World::SetLightmapBakeSettings(LightmapBakeSettings settings) -> Result<void> {
+    DUCT_TRY(ValidateLightmapBakeSettings(settings));
+    lightmapBakeSettings_ = settings;
+    return Result<void>::Ok();
 }
 
 auto World::CreateEntity() -> duct::Result<duct::ecs::EntityHandle> {

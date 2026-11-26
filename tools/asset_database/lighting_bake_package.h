@@ -14,12 +14,19 @@
 namespace duct::asset_database {
 inline constexpr std::size_t kMaxLightingBakeRecipeBytes = 1024U * 1024U;
 
+struct LightmapRecipeQuality {
+    float texelsPerMeter = 16.0F;
+    std::uint32_t pageEdge = 2048;
+    std::uint32_t samplePairs = 64;
+};
+
 struct LightingBakeRecipeReferences {
     core::AssetId sourceScene{};
     core::SceneEntityId entity{};
     resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe;
     std::vector<core::AssetId> sourceAssets;
     std::string inputRevision;
+    std::optional<LightmapRecipeQuality> lightmapQuality;
 };
 // Validates the recipe schema before exposing its persistent source references.
 [[nodiscard]] auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
@@ -32,6 +39,7 @@ struct LightingBakeTarget {
     core::SceneEntityId entity{};
     resource::AssetKindId kind = resource::asset_kind_ids::kReflectionProbe;
     std::string inputRevision;
+    std::optional<LightmapRecipeQuality> lightmapQuality;
 };
 struct LightingBakeSourceAsset {
     core::AssetId assetId{};

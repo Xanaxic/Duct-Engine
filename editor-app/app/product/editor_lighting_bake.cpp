@@ -7,7 +7,6 @@
 #include "engine/core/log/log.h"
 #include "engine/platform/timer.h"
 #include "engine/rendering/render_runtime/lighting_bake_gpu_processor.h"
-#include "engine/rendering/render_runtime/lightmap_bake_gpu_processor.h"
 #include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/render_runtime/reflection_bake_gpu_images.h"
 #include "engine/rendering/render_runtime/reflection_cube_encoder.h"
@@ -18,6 +17,7 @@
 #include "engine/scene/components/transform.h"
 #include "engine/scene/systems/compute_world_transforms.h"
 #include "engine/ui/editor_documents/scene_command_context.h"
+#include "lightmap_bake_stream.h"
 
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
@@ -214,7 +214,13 @@ struct LightingBake::Impl {
     std::unique_ptr<render_runtime::RayBakeGpuScene> rayBakeGpu;
     math::double3 rayOrigin{};
     bool rayReady = false, rayBuildRecorded = false, rayBuildPending = false;
-    std::unique_ptr<render_runtime::LightmapBakeGpuProcessor> lightmapWork;
+    std::unique_ptr<LightmapBakeStream> lightmapWork;
+    scene::LightmapBakeSettings lightmapSettings;
+    struct ProvisionalLightmapMount {
+        std::shared_ptr<const scene::LightmapSet> previous;
+        const scene::LightmapSet* candidate = nullptr;
+    };
+    std::optional<ProvisionalLightmapMount> provisionalLightmap;
     auto ReleaseLightmapWork() -> Result<void> {
         if (lightmapWork) {
             DUCT_TRY(lightmapWork->Shutdown());
@@ -543,6 +549,14 @@ struct LightingBake::Impl {
             lightmapPreparation->cancelled.store(true, std::memory_order_relaxed);
         if (lightmapWork)
             lightmapWork->Cancel();
+        if (provisionalLightmap && request && request->documentGeneration() == generation &&
+            request->world->GetLightmaps() == provisionalLightmap->candidate) {
+            // The previous set was already mounted and validated in this same World.
+            const auto restored =
+                request->world->SetLightmaps(std::move(provisionalLightmap->previous));
+            DUCT_ASSERT(restored.IsOk(), "Previous lightmap mount became invalid");
+        }
+        provisionalLightmap.reset();
         lightmapInput.reset();
         pendingLightmapPublication.reset();
         status.phase = phase;
@@ -805,7 +819,10 @@ struct LightingBake::Impl {
 
         const bool hasReceivers =
             !preview && !onlyIrradiance && HasStaticLightmapReceivers(*next.world);
-        const bool lightmapsFresh = !resolved.physical.reflectionLightmap.revision.empty();
+        const auto* mounted = next.world->GetLightmaps();
+        const bool lightmapsFresh =
+            mounted && mounted->bakeSettings == next.world->GetLightmapBakeSettings() &&
+            !resolved.physical.reflectionLightmap.revision.empty();
         const bool needLightmaps = hasReceivers && (!incremental || !lightmapsFresh);
 
         std::vector<resource::IrradianceVolumeData> finalGi;
@@ -905,6 +922,7 @@ struct LightingBake::Impl {
             (!preview || !current || current->reflectionInputs != resolved.physical.reflections);
         AdoptInputs(std::move(resolved));
         request = std::move(next);
+        lightmapSettings = request->world->GetLightmapBakeSettings();
         generation = request->documentGeneration();
         verifiedEditSequence = request->document->CommandStack().SourceEditSequence();
         sourceScene = request->document->Source().sourceAssetId.value_or(core::AssetId{});
@@ -941,15 +959,19 @@ struct LightingBake::Impl {
                 ++status.worldClones;
             }
             auto preparation = std::make_unique<LightmapPreparation>(std::move(*rays));
+            const auto& limits = gpu.GetDevice().GetFeatureProfile().limits;
+            const LightmapAtlasLimits atlasLimits{limits.maxTexture2DDimension,
+                                                  limits.maxTexture2DArrayLayers};
             DUCT_TRY_ASSIGN(
                 preparation->job,
                 jobs.Submit(
                     {.body =
                          [work = preparation.get(), backend = lightmapBackend, needLightmaps,
+                          atlasLimits,
                           shell = needIrradiance ? frozen.get() : nullptr](jobs::JobContext&) {
                              if (needLightmaps)
-                                 work->result.emplace(
-                                     PackLightmapBakeScene(work->source, work->cancelled, backend));
+                                 work->result.emplace(PackLightmapBakeScene(
+                                     work->source, work->cancelled, backend, atlasLimits));
                              else
                                  work->rayResult.emplace(
                                      PackRayBakeScene(work->source, work->cancelled, backend));
@@ -1037,13 +1059,12 @@ struct LightingBake::Impl {
         const auto& input = probes ? *probes : lightmapInput->ray;
         std::uint64_t bytes = bakeIrradiance ? IrradianceBakeProcessor::WorkBytes() : 0;
         if (lightmapInput) {
-            std::vector<render_runtime::LightmapBakeTile> tiles;
-            for (const auto& receiver : lightmapInput->receivers)
-                tiles.push_back({receiver.x, receiver.y, receiver.size});
+            DUCT_TRY_ASSIGN(const auto core,
+                            LightmapBakeStream::ChooseCore(gpu.GetDevice(), *lightmapInput));
             DUCT_TRY_ASSIGN(const auto lightmapBytes,
-                            render_runtime::LightmapBakeGpuProcessor::RequiredWorkBytes(
-                                gpu.GetDevice().GetFeatureProfile().limits, tiles));
-            bytes = std::max(bytes, lightmapBytes);
+                            render_runtime::LightmapBakeGpuProcessor::RequiredWorkspace(
+                                gpu.GetDevice(), core + 2 * kLightmapWorkHalo));
+            bytes = std::max(bytes, lightmapBytes.deviceLocal);
         }
         rayOrigin = input.worldOrigin;
         if (lightmapBackend == RayBakeBackend::Software) {
@@ -1082,31 +1103,21 @@ struct LightingBake::Impl {
                 return Result<void>::Err(ErrorCode::NotInitialized,
                                          "Lightmap bake shader is not initialized",
                                          ErrorSubsystem::Rendering);
-            auto& input = *lightmapInput;
-            std::vector<render_runtime::LightmapBakeTile> tiles;
-            for (const auto& receiver : input.receivers)
-                tiles.push_back({receiver.x, receiver.y, receiver.size});
-            const auto covered = std::ranges::count_if(
-                input.texels, [](const auto& texel) { return texel.sample[1] != 0; });
-            const auto uploadStarted = platform::ReadMonotonicTimeNs();
+            DUCT_TRY_ASSIGN(const auto core,
+                            LightmapBakeStream::ChooseCore(gpu.GetDevice(), *lightmapInput));
             const auto& package = lightmapBackend == RayBakeBackend::Hardware
                                       ? *hardwareLightmapShader
                                       : *lightmapShader;
             DUCT_TRY_ASSIGN(lightmapWork,
-                            render_runtime::LightmapBakeGpuProcessor::Create(
-                                *rayBakeGpu, package, std::as_bytes(std::span{input.texels}),
-                                input.width, input.height, tiles, request->quality.lightmapPairs));
-            DUCT_LOG_INFO(log::Category{"LightingBake"},
-                          "Lightmap upload: mode=%s pairs=%u covered_texels=%zu ms=%.3f",
-                          lightmapBackend == RayBakeBackend::Hardware ? "hardware" : "software",
-                          request->quality.lightmapPairs, static_cast<std::size_t>(covered),
-                          (platform::ReadMonotonicTimeNs() - uploadStarted) / 1e6);
-            input.texels = std::vector<TexelWorkItem>{};
+                            LightmapBakeStream::Create(std::move(*lightmapInput), *rayBakeGpu,
+                                                       package, request->quality.lightmapPairs,
+                                                       core, sourceScene, requestInputs.lightmaps));
+            lightmapInput.reset();
             DUCT_TRY(TimingStage("Surface lightmaps"));
             status.stage = LightingBakeStage::Lightmaps;
             status.phase = LightingBakePhase::Filtering;
             status.completedProbes = 0;
-            status.totalProbes = static_cast<std::uint32_t>(tiles.size());
+            status.totalProbes = lightmapWork->TotalTiles();
             status.targetSamples = status.activeSamples = 2 * request->quality.lightmapPairs;
         }
         if (lightmapWork) {
@@ -1125,34 +1136,26 @@ struct LightingBake::Impl {
                         hardware.tlasNs / 1e6, progress.traceNs / 1e6,
                         progress.denoiseExportNs / 1e6);
                     const auto publishStarted = platform::ReadMonotonicTimeNs();
-                    auto& input = *lightmapInput;
-                    auto pixels = lightmapWork->TakePixels();
-                    if (publishLightmaps) {
-                        pendingLightmapPublication.emplace(resource::LightmapResourceDesc{
-                            .sourceScene = sourceScene,
-                            .width = input.width,
-                            .height = input.height,
-                            .inputRevision = requestInputs.lightmaps,
-                            .dependencies = std::move(input.dependencies),
-                            .pixels = pixels});
-                        for (const auto& receiver : input.receivers)
-                            pendingLightmapPublication->surfaces.push_back(
-                                {receiver.entity, receiver.surface.mesh, receiver.surface.artifact,
-                                 receiver.surface.uvScaleBias});
-                    }
+                    auto atlas = lightmapWork->TakeResult();
+                    const auto receiverCount = atlas.surfaces.size();
+                    if (publishLightmaps)
+                        pendingLightmapPublication = atlas;
                     DUCT_TRY_ASSIGN(auto mounted,
-                                    RegisterLightmapAtlas(
-                                        resources, serial, input.width, input.height,
-                                        input.receivers, std::move(pixels),
-                                        std::move(input.receiverMeshes), requestInputs.lightmaps,
-                                        request->quality.lightmapPairs));
+                                    RegisterLightmapAtlas(resources, serial, std::move(atlas),
+                                                          lightmapWork->TakeReceiverMeshes(),
+                                                          lightmapSettings,
+                                                          request->quality.lightmapPairs));
+                    DUCT_TRY(renderer.PrepareLightmap(mounted->atlas));
+                    if (publishLightmaps)
+                        provisionalLightmap = ProvisionalLightmapMount{
+                            request->world->ShareLightmaps(), mounted.get()};
                     DUCT_TRY(request->world->SetLightmaps(std::move(mounted)));
                     DUCT_TRY(AdoptMountedLightmap());
                     if (observed)
-                        feedback = "Lightmaps baked in memory";
+                        feedback = "Lightmap atlas ready";
                     DUCT_LOG_INFO(log::Category{"LightingBake"},
-                                  "Lightmaps baked in memory: %zu receivers, publish_ms=%.3f",
-                                  input.receivers.size(),
+                                  "Lightmap atlas ready: %zu receivers, mount_ms=%.3f",
+                                  receiverCount,
                                   (platform::ReadMonotonicTimeNs() - publishStarted) / 1e6);
                     status.phase = LightingBakePhase::Capturing;
                 }
@@ -1936,6 +1939,9 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
         const bool interrupted =
             !opening && running && impl_->request && !impl_->cancelled &&
             (!impl_->Current() ||
+             (impl_->lightmapSettings != next.world->GetLightmapBakeSettings() &&
+              (impl_->lightmapPreparation || impl_->lightmapInput || impl_->lightmapWork ||
+               impl_->pendingLightmapPublication || impl_->PublishingLightmap())) ||
              (giChanged && (impl_->bakeIrradiance || impl_->bakeReflections)) ||
              (reflectionsChanged && impl_->bakeReflections) ||
              (lightmapsChanged &&
@@ -2137,6 +2143,7 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                                              "Published surface lightmap was not mounted",
                                              ErrorSubsystem::Editor);
                 DUCT_TRY(impl_->AdoptMountedLightmap());
+                impl_->provisionalLightmap.reset();
                 impl_->publishLightmaps = false;
             }
             impl_->AcceptPublication();
@@ -2163,6 +2170,9 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
                                               sourceScene, sceneTarget,
                                               resource::asset_kind_ids::kSurfaceLightmap, linked));
             targets.front().inputRevision = impl_->requestInputs.lightmaps;
+            targets.front().lightmapQuality = asset_database::LightmapRecipeQuality{
+                impl_->lightmapSettings.texelsPerMeter, impl_->lightmapSettings.preferredPageEdge,
+                impl_->request->quality.lightmapPairs};
             DUCT_TRY(impl_->TimingStage("Publication"));
             DUCT_TRY_ASSIGN(auto receipt,
                             project.PublishLightingBake(
@@ -2551,7 +2561,8 @@ auto LightingBake::LightmapsNeedRebake() const noexcept -> bool {
         return false;
     const auto& world = *impl_->observed->world;
     const auto* mounted = world.GetLightmaps();
-    return mounted ? mounted->inputRevision != impl_->inputs.lightmaps
+    return mounted ? mounted->inputRevision != impl_->inputs.lightmaps ||
+                         mounted->bakeSettings != world.GetLightmapBakeSettings()
                    : !world.GetBakedLightmapAssetId().IsNull();
 }
 auto LightingBake::StatusText() const -> std::string {

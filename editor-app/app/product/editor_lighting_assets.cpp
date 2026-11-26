@@ -75,6 +75,9 @@ auto ProjectAssets::QuerySnapshot(const asset_database::CatalogQuery& query,
                 bake.kind = recipe.Unwrap().kind;
                 bake.sourceScene = recipe.Unwrap().sourceScene;
                 bake.entityId = recipe.Unwrap().entity;
+                if (recipe.Unwrap().lightmapQuality)
+                    snapshot.lightmapQuality.emplace(bake.assetId,
+                                                     *recipe.Unwrap().lightmapQuality);
             } else {
                 bake.diagnostic = std::string(recipe.GetError().Message());
             }
@@ -221,7 +224,7 @@ auto ProjectAssets::ReadLightingBakeTargets(core::AssetId sourceScene,
                 ErrorCode::InvalidData, "Bake recipe has no matching persistent identity",
                 ErrorSubsystem::Editor);
         result.push_back({path, metadata.assetId, sourceScene, recipe.entity, recipe.kind,
-                          std::move(recipe.inputRevision)});
+                          std::move(recipe.inputRevision), recipe.lightmapQuality});
     }
     return Result<std::vector<asset_database::LightingBakeTarget>>::Ok(std::move(result));
 }

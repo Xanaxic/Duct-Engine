@@ -125,6 +125,7 @@ auto CommandList::Begin() -> Result<void> {
     activeColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     activeDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     hasBoundGraphicsPipeline_ = false;
+    vertexBindingSizes_.fill(0);
     computeLayout_.Reset();
     boundPipelineColorAttachmentFormat_ = VK_FORMAT_UNDEFINED;
     boundPipelineDepthAttachmentFormat_ = VK_FORMAT_UNDEFINED;
@@ -1075,6 +1076,12 @@ auto CommandList::ValidateBoundGraphicsPipeline() const -> Result<void> {
         return Result<void>::Err(ErrorCode::InvalidData, "Draw requires a graphics pipeline bound",
                                  duct::ErrorSubsystem::Rendering);
     }
+    for (std::size_t i = 0; i < vertexStrides_.size(); ++i) {
+        if (vertexStrides_[i] > vertexBindingSizes_[i])
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "Draw vertex stream is missing or smaller than the stride",
+                                     ErrorSubsystem::Rendering);
+    }
     if (activeHasDepth_ &&
         activeDepthFinalLayout_ == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL &&
         boundPipelineWritesDepth_) {
@@ -1208,6 +1215,7 @@ auto CommandList::SetPipeline(PipelineHandle pipeline) -> Result<void> {
     boundPipelineColorAttachmentFormat_ = pipelineRef.GetColorAttachmentFormat();
     boundPipelineDepthAttachmentFormat_ = pipelineRef.GetDepthAttachmentFormat();
     boundPipelineWritesDepth_ = pipelineRef.WritesDepth();
+    vertexStrides_ = pipelineRef.VertexStrides();
     return Result<void>::Ok();
 }
 
@@ -1248,12 +1256,16 @@ auto CommandList::SetScissor(const ScissorRect& rect) -> Result<void> {
 
 // ── Vertex buffer ────────────────────────────────────────────────
 
-auto CommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offset) -> Result<void> {
+auto CommandList::SetVertexBufferAt(std::uint32_t slot, BufferHandle buffer, std::uint64_t offset)
+    -> Result<void> {
     if (!isRecording_) {
         return Result<void>::Err(ErrorCode::InvalidState, "Command list not recording",
                                  duct::ErrorSubsystem::Rendering);
     }
 
+    if (slot >= kVertexBufferSlots)
+        return Result<void>::Err(ErrorCode::InvalidData, "SetVertexBufferAt: invalid slot",
+                                 ErrorSubsystem::Rendering);
     DUCT_TRY_ASSIGN(const auto info, device_.GetBufferInfo(buffer));
     if (!HasAnyFlag(info.usage, BufferUsage::Vertex) || offset >= info.size) {
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -1267,7 +1279,8 @@ auto CommandList::SetVertexBuffer(BufferHandle buffer, std::uint64_t offset) -> 
 
     VkBuffer vkBuf = vulkanBuffer.Unwrap().get().GetVkBuffer();
     VkDeviceSize vkOffset = static_cast<VkDeviceSize>(offset);
-    vkCmdBindVertexBuffers(commandBuffer_, 0, 1, &vkBuf, &vkOffset);
+    vkCmdBindVertexBuffers(commandBuffer_, slot, 1, &vkBuf, &vkOffset);
+    vertexBindingSizes_[slot] = info.size - offset;
     return Result<void>::Ok();
 }
 

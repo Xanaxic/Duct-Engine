@@ -1,9 +1,12 @@
 #include "editor_product_settings.h"
 
 #include "editor-app/app/bootstrap/editor_settings_session.h"
+#include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/scene/scene_world.h"
+#include "engine/ui/editor_framework/editor_command.h"
 
 #include <algorithm>
 #include <array>
@@ -38,6 +41,28 @@ constexpr std::array kScaleOptions{Option{{"100"}, "100%"}, Option{{"125"}, "125
 const config::RenderingConfig kRenderingDefaults{};
 constexpr ViewportCameraTuning kCameraDefaults{};
 constexpr auto kScaleDefault = Scale::Percent100;
+constexpr scene::LightmapBakeSettings kLightmapDefaults{};
+
+auto SceneWorld(editor_framework::ICommandContext& context) -> scene::World& {
+    return static_cast<editor_documents::SceneCommandContext&>(context).World();
+}
+
+class SetLightmapBakeSettings final : public editor_framework::ICommand {
+  public:
+    SetLightmapBakeSettings(scene::LightmapBakeSettings before, scene::LightmapBakeSettings after)
+        : before_(before), after_(after) {}
+    auto Apply(editor_framework::ICommandContext& context) -> Result<void> override {
+        return SceneWorld(context).SetLightmapBakeSettings(after_);
+    }
+    auto Revert(editor_framework::ICommandContext& context) -> Result<void> override {
+        return SceneWorld(context).SetLightmapBakeSettings(before_);
+    }
+    auto Label() const -> std::string_view override { return "Lightmap Bake Settings"; }
+
+  private:
+    scene::LightmapBakeSettings before_;
+    scene::LightmapBakeSettings after_;
+};
 
 struct CameraField {
     Field field;
@@ -102,7 +127,7 @@ auto CameraBounds(Field field, const ViewportCameraTuning& tuning)
 auto PageFor(Field field) -> Page {
     if (field <= Field::Backend)
         return Page::Rendering;
-    if (field <= Field::EngineConfig)
+    if (field <= Field::EngineConfig || field >= Field::LightmapDensity)
         return Page::Project;
     if (field == Field::UiScale)
         return Page::General;
@@ -140,8 +165,8 @@ auto ProductSettings::ProjectName() const -> std::string_view {
 }
 
 auto ProductSettings::ProjectFields(const SettingsSession& preferences,
-                                    const ViewportCameraTuning& camera) const
-    -> std::vector<FieldModel> {
+                                    const ViewportCameraTuning& camera,
+                                    SceneDocument* sceneDocument) const -> std::vector<FieldModel> {
     const auto& rendering = rendering_.current;
     std::vector<FieldModel> rows{
         {Field::AntiAliasing, Page::Rendering, "Anti-Aliasing", "Anti-Aliasing",
@@ -184,6 +209,21 @@ auto ProductSettings::ProjectFields(const SettingsSession& preferences,
                     Text{project_ ? ToPathLabel(project_->engineConfigPath.lexically_relative(
                                         project_->projectRoot))
                                   : std::string{}}});
+    if (sceneDocument) {
+        const auto& world = SceneWorld(sceneDocument->CommandContext());
+        const auto bake = world.GetLightmapBakeSettings();
+        rows.push_back(
+            {Field::LightmapDensity, Page::Project, "Texel Density", "Lighting Bake",
+             Number{
+                 bake.texelsPerMeter, 1.F, std::numeric_limits<float>::min(), {}, 2, " texels/m"},
+             bake.texelsPerMeter != kLightmapDefaults.texelsPerMeter});
+        rows.push_back({Field::LightmapPageEdge, Page::Project, "Page Size", "Lighting Bake",
+                        Number{static_cast<float>(bake.preferredPageEdge), 64.F, 3.F, {}, 0, " px"},
+                        bake.preferredPageEdge != kLightmapDefaults.preferredPageEdge});
+        if (const auto* mounted = world.GetLightmaps(); mounted && mounted->bakeSettings != bake)
+            rows.push_back({Field::LightmapLayoutStatus, Page::Project, "Lightmap Layout",
+                            "Lighting Bake", Text{"Rebake to apply these settings."}});
+    }
     const auto scale = preferences.Settings().uiScale;
     rows.push_back({Field::UiScale, Page::General, "UI Scale", "Interface",
                     Choice{kScaleOptions, static_cast<std::size_t>(scale)},
@@ -207,6 +247,9 @@ auto ProductSettings::Model(std::span<const FieldModel> fields, const SettingsSe
         reset = project_ && RenderingChanged(rendering_.current);
         break;
     case Page::Project:
+        reset = project_ && std::ranges::any_of(fields, [](const FieldModel& field) {
+                    return field.page == Page::Project && field.canReset;
+                });
         break;
     case Page::General:
         reset = preferences.Settings().uiScale != kScaleDefault;
@@ -224,7 +267,8 @@ auto ProductSettings::Model(std::span<const FieldModel> fields, const SettingsSe
 }
 
 auto ProductSettings::Commit(DrawResult result, SettingsSession& preferences,
-                             ViewportCameraTuning& camera) -> Result<void> {
+                             ViewportCameraTuning& camera, SceneDocument* sceneDocument)
+    -> Result<void> {
     view_ = std::move(result.view);
     if (result.selectedPage) {
         page_ = *result.selectedPage;
@@ -232,11 +276,39 @@ auto ProductSettings::Commit(DrawResult result, SettingsSession& preferences,
     }
     if (result.close)
         open_ = false;
-    return result.change ? Apply(*result.change, preferences, camera) : Result<void>::Ok();
+    return result.change ? Apply(*result.change, preferences, camera, sceneDocument)
+                         : Result<void>::Ok();
 }
 
 auto ProductSettings::Apply(const Change& change, SettingsSession& preferences,
-                            ViewportCameraTuning& camera) -> Result<void> {
+                            ViewportCameraTuning& camera, SceneDocument* sceneDocument)
+    -> Result<void> {
+    const auto applyLightmap = [&](const Edit* edit, const ResetField* reset) -> Result<void> {
+        if (!sceneDocument)
+            return Result<void>::Ok();
+        auto& context = sceneDocument->CommandContext();
+        const auto previous = SceneWorld(context).GetLightmapBakeSettings();
+        auto candidate = previous;
+        if (edit && edit->field == Field::LightmapDensity) {
+            candidate.texelsPerMeter = std::get<float>(edit->value);
+        } else if (edit && edit->field == Field::LightmapPageEdge) {
+            const auto edge = static_cast<double>(std::get<float>(edit->value));
+            if (!std::isfinite(edge) || edge < 3 || std::floor(edge) != edge ||
+                edge > std::numeric_limits<std::uint32_t>::max())
+                return InvalidSetting("Lightmap page size must be a whole number of pixels.");
+            candidate.preferredPageEdge = static_cast<std::uint32_t>(edge);
+        } else if (!edit) {
+            if (!reset || reset->field == Field::LightmapDensity)
+                candidate.texelsPerMeter = kLightmapDefaults.texelsPerMeter;
+            if (!reset || reset->field == Field::LightmapPageEdge)
+                candidate.preferredPageEdge = kLightmapDefaults.preferredPageEdge;
+        }
+        if (candidate == previous)
+            return Result<void>::Ok();
+        DUCT_TRY(scene::ValidateLightmapBakeSettings(candidate));
+        return sceneDocument->CommandStack().Execute(
+            std::make_unique<SetLightmapBakeSettings>(previous, candidate), context);
+    };
     const auto applyRendering = [&](config::RenderingConfig candidate) -> Result<void> {
         if (!project_ || !rendering_.update)
             return InvalidSetting("No project engine configuration is available.");
@@ -278,7 +350,8 @@ auto ProductSettings::Apply(const Change& change, SettingsSession& preferences,
     if (const auto* edit = std::get_if<Edit>(&change)) {
         switch (PageFor(edit->field)) {
         case Page::Project:
-            return edit->field == Field::ProjectName ? renameProject(*edit) : Result<void>::Ok();
+            return edit->field == Field::ProjectName ? renameProject(*edit)
+                                                     : applyLightmap(edit, nullptr);
         case Page::Rendering: {
             auto candidate = rendering_.current;
             switch (edit->field) {
@@ -317,7 +390,7 @@ auto ProductSettings::Apply(const Change& change, SettingsSession& preferences,
     const auto* reset = std::get_if<ResetField>(&change);
     switch (reset ? PageFor(reset->field) : page_) {
     case Page::Project:
-        return Result<void>::Ok();
+        return applyLightmap(nullptr, reset);
     case Page::Rendering: {
         auto candidate = rendering_.current;
         if (!reset || reset->field == Field::AntiAliasing)

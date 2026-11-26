@@ -13,7 +13,7 @@ layout(push_constant) uniform ModelPushConstant {
     vec4 affineX;
     vec4 affineY;
     vec4 affineZ;
-    vec4 lightmapUvScaleBias;
+    uvec4 lightmapPageGrid;
 #else
     mat4 model;
 #endif
@@ -37,7 +37,8 @@ layout(location = 5) out vec2 vUV1;
 layout(location = 6) out vec4 vColor;
 #ifdef DUCT_LIGHTMAP
 layout(location = 7) out vec2 vLightmapUv;
-layout(location = 8) flat out float vLightmapValid;
+layout(location = 8) flat out uvec4 vLightmapPageGrid;
+layout(location = 6) in vec4 inLightmapRect;
 #endif
 
 const float kTangentEpsilon = 0.000001;
@@ -70,8 +71,8 @@ void main() {
     vec4 localPosition = vec4(inPosition, 1.0);
     vec4 worldPosition = vec4(dot(pc.affineX, localPosition), dot(pc.affineY, localPosition),
                               dot(pc.affineZ, localPosition), 1.0);
-    vLightmapUv = inTexCoord1 * pc.lightmapUvScaleBias.xy + pc.lightmapUvScaleBias.zw;
-    vLightmapValid = pc.lightmapUvScaleBias.x > 0.0 ? 1.0 : 0.0;
+    vLightmapUv = inTexCoord1 * inLightmapRect.xy + inLightmapRect.zw;
+    vLightmapPageGrid = pc.lightmapPageGrid;
 #else
     vec4 worldPosition = pc.model * vec4(inPosition, 1.0);
 #endif

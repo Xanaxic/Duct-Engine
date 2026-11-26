@@ -375,6 +375,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         .limits =
             DeviceLimits{
                 .maxTexture2DDimension = physicalInfo.properties.limits.maxImageDimension2D,
+                .maxTexture2DArrayLayers = physicalInfo.properties.limits.maxImageArrayLayers,
                 .maxTexture3DDimension = physicalInfo.properties.limits.maxImageDimension3D,
                 .maxStorageBufferRange = physicalInfo.properties.limits.maxStorageBufferRange,
                 .nonCoherentAtomSize = physicalInfo.properties.limits.nonCoherentAtomSize,

@@ -218,7 +218,8 @@ struct GraphicsPipelineRecord {
     Format depthAttachmentFormat = Format::Undefined;
     bool depthWriteEnable = false;
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
-    std::uint32_t vertexStride = 0;
+    VertexBufferStrides vertexStrides{};
+    std::uint32_t vertexSlots = 0;
     GraphicsPipeline pipeline{};
 };
 

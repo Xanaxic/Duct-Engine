@@ -17,7 +17,7 @@ namespace duct::scene {
 
 // On-disk scene format version. v6 uses self-describing component records;
 // v5 files are not readable (no migration).
-inline constexpr std::uint32_t kSceneFormatVersion = 7;
+inline constexpr std::uint32_t kSceneFormatVersion = 8;
 
 /// One unknown-component aggregate surfaced by Load, keyed by
 /// (typeHash, schemaVersion). Payload bytes stay in the scene's unknown store

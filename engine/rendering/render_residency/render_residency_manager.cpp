@@ -11,6 +11,7 @@
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/resource/resource_types/environment_resource.h"
 #include "engine/resource/resource_types/irradiance_volume_resource.h"
+#include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 #include "engine/resource/resource_types/reflection_probe_resource.h"
@@ -872,6 +873,40 @@ auto Manager::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handl
                                  .positionOffset = offsetof(resource::StaticMeshVertex, position)});
     }
     return Result<render::RayBuildMeshLease>::Ok(record.rayBuildMesh);
+}
+
+auto Manager::GetLightmapFallback() -> Result<std::reference_wrapper<const LightmapAtlasRecord>> {
+    if (!DeviceAvailable())
+        return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Err(
+            ErrorCode::DeviceLost, "Cannot prepare lightmap fallback without a live device",
+            ErrorSubsystem::Rendering);
+    if (!lightmapFallback_) {
+        DUCT_TRY_ASSIGN(lightmapFallback_,
+                        UploadLightmapAtlas(*device_, *gpuRuntime_,
+                                            {.pageWidth = 1,
+                                             .pageHeight = 1,
+                                             .planes = resource::LightmapPlaneSource::FromMemory(
+                                                 std::vector<std::byte>(16))}));
+    }
+    return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Ok(
+        std::cref(*lightmapFallback_));
+}
+
+auto Manager::GetOrUploadLightmap(LightmapHandle handle, const resource::LightmapResource& lightmap)
+    -> Result<std::reference_wrapper<const LightmapAtlasRecord>> {
+    if (!DeviceAvailable())
+        return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Err(
+            ErrorCode::DeviceLost, "Cannot prepare lightmap atlas without a live device",
+            ErrorSubsystem::Rendering);
+    const auto existing = lightmaps_.find(handle);
+    if (existing != lightmaps_.end())
+        return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Ok(
+            std::cref(existing->second));
+    DUCT_TRY_ASSIGN(auto uploaded, UploadLightmapAtlas(*device_, *gpuRuntime_, lightmap.GetDesc()));
+    const auto inserted = lightmaps_.emplace(handle, std::move(uploaded)).first;
+    RecomputeMetrics();
+    return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Ok(
+        std::cref(inserted->second));
 }
 
 auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> handle,
@@ -1957,6 +1992,26 @@ void Manager::DestroyMeshRecord(MeshRecord& record) noexcept {
     record = {};
 }
 
+void Manager::DestroyLightmapRecord(LightmapAtlasRecord& record) noexcept {
+    AbandonGenerationIfDeviceLost();
+    if (!deviceLost_ && gpuRuntime_ != nullptr) {
+        const rhi::GpuRetirementToken token{.progress = device_->GetLastSubmittedGpuProgress()};
+        if (token.IsValid()) {
+            const auto retireRectangles = gpuRuntime_->RetireBuffer(record.rectangles, token);
+            if (retireRectangles.IsErr())
+                Fatal("render_residency", retireRectangles.GetError());
+            const auto retireAtlas = gpuRuntime_->RetireTexture(record.atlas, token);
+            if (retireAtlas.IsErr())
+                Fatal("render_residency", retireAtlas.GetError());
+        } else {
+            // All uploads to an atlas are blocking. With no submitted frame it has no GPU readers.
+            RetireOrFatal(*gpuRuntime_, record.rectangles, "lightmap_surface_rectangles");
+            RetireOrFatal(*gpuRuntime_, record.atlas, "lightmap_atlas_array");
+        }
+    }
+    record = {};
+}
+
 void Manager::DestroyTextureRecord(TextureRecord& record) noexcept {
     AbandonGenerationIfDeviceLost();
     if (!deviceLost_ && gpuRuntime_ != nullptr) {
@@ -2095,6 +2150,15 @@ void Manager::Shutdown() noexcept {
     meshes_.clear();
 
     lastShutdownDestroyOrder_.push_back(DestroyKind::Texture);
+    for (auto& [key, record] : lightmaps_) {
+        (void)key;
+        DestroyLightmapRecord(record);
+    }
+    lightmaps_.clear();
+    if (lightmapFallback_) {
+        DestroyLightmapRecord(*lightmapFallback_);
+        lightmapFallback_.reset();
+    }
     for (auto& [key, record] : textures_) {
         (void)key;
         DestroyTextureRecord(record);
@@ -2120,6 +2184,11 @@ void Manager::RecomputeMetrics() noexcept {
             ++metrics_.current.meshCount;
             metrics_.current.meshBytes += record.residentByteSize;
         }
+    }
+    for (const auto& [key, record] : lightmaps_) {
+        (void)key;
+        ++metrics_.current.textureCount;
+        metrics_.current.textureBytes += record.bytes;
     }
     for (const auto& [key, record] : textures_) {
         (void)key;
@@ -2234,6 +2303,16 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
                    !resources.IsValid(record.resourceHandle);
         },
         &Manager::DestroyMeshRecord);
+    for (auto it = lightmaps_.begin(); it != lightmaps_.end();) {
+        if (resources.IsValid(it->first)) {
+            ++it;
+            continue;
+        }
+        DestroyLightmapRecord(it->second);
+        it = lightmaps_.erase(it);
+        ++metrics_.cumulative.unloadedResourceReleases;
+        ++released;
+    }
     eraseMatching(
         textures_, [&](const TextureRecord& record) { return usesUnloadedTexture(record.handle); },
         &Manager::DestroyTextureRecord);

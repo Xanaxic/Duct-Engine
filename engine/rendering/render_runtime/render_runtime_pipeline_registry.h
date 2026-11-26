@@ -49,6 +49,7 @@ class JobSystem;
 
 namespace duct::resource {
 class AssetRegistry;
+class LightmapResource;
 class Registry;
 } // namespace duct::resource
 
@@ -152,6 +153,12 @@ class PipelineControls {
                                                       ErrorSubsystem::Rendering);
     }
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics = 0;
+    [[nodiscard]] virtual auto PrepareLightmap(resource::Handle<resource::LightmapResource>)
+        -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Pipeline does not support surface lightmap residency",
+                                 ErrorSubsystem::Rendering);
+    }
     [[nodiscard]] virtual auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> = 0;
 

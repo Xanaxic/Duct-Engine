@@ -8,6 +8,8 @@
 #include "engine/resource/resource_types/material_resource.h"
 #include "engine/resource/resource_types/mesh_resource.h"
 
+#include "engine/scene/scene_lightmaps.h"
+
 #include <cstdint>
 #include <optional>
 
@@ -62,7 +64,7 @@ struct RenderItem {
     duct::core::AssetId materialAssetId{};
     duct::resource::Handle<duct::resource::MeshResource> resolvedMesh{};
     duct::resource::Handle<duct::resource::MaterialResource> resolvedMaterial{};
-    std::optional<duct::math::float4> lightmapUvScaleBias;
+    std::optional<scene::LightmapSurface> lightmap;
 
     duct::math::float4x4 worldFromLocal = duct::math::float4x4::Identity();
     duct::math::float4x4 previousWorldFromLocal = duct::math::float4x4::Identity();

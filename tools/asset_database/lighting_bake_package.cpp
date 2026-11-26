@@ -2,13 +2,16 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
+#include "engine/resource/resource_types/lightmap_codec.h"
 
 #include "tools/asset_database/asset_database.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <nlohmann/json.hpp>
 #include <set>
 #include <unordered_map>
@@ -165,11 +168,26 @@ auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
             const auto item = json.find(key);
             return item != json.end() && item->is_number_unsigned() && *item > 0 && *item <= limit;
         };
-        if (surface && (!positiveAtMost("width", resource::kMaxLightmapDimension) ||
-                        !positiveAtMost("height", resource::kMaxLightmapDimension) ||
-                        !positiveAtMost("surfaceCount", resource::kMaxLightmapSurfaces)))
+        constexpr auto maxU32 = std::numeric_limits<std::uint32_t>::max();
+        if (surface && (!positiveAtMost("width", maxU32) || !positiveAtMost("height", maxU32) ||
+                        !positiveAtMost("surfaceCount", maxU32)))
             return R::Err(ErrorCode::InvalidData, "Surface lightmap recipe layout is invalid",
                           ErrorSubsystem::Tooling);
+        if (surface && json.contains("layoutVersion")) {
+            if (json["layoutVersion"] != 2 || !positiveAtMost("pageCount", maxU32) ||
+                !positiveAtMost("preferredPageEdge", maxU32) ||
+                !positiveAtMost("samplePairs", maxU32) || !json.contains("texelsPerMeter") ||
+                !json["texelsPerMeter"].is_number())
+                return R::Err(ErrorCode::InvalidData, "Lightmap recipe quality is invalid",
+                              ErrorSubsystem::Tooling);
+            const float density = json["texelsPerMeter"].get<float>();
+            if (!std::isfinite(density) || density <= 0)
+                return R::Err(ErrorCode::InvalidData, "Lightmap recipe density is invalid",
+                              ErrorSubsystem::Tooling);
+            result.lightmapQuality =
+                LightmapRecipeQuality{density, json["preferredPageEdge"].get<std::uint32_t>(),
+                                      json["samplePairs"].get<std::uint32_t>()};
+        }
         for (const auto& dependency : json[dependencies]) {
             if (!dependency.is_object() || !dependency.contains("assetId") ||
                 !dependency["assetId"].is_string() || !dependency.contains("publishedPath") ||
@@ -260,7 +278,17 @@ auto PublishLightingBake(
             ErrorCode::InvalidData,
             "Publishing requires targets for every result in a complete stage",
             ErrorSubsystem::Tooling);
-    DUCT_TRY_ASSIGN(auto writer, asset_database::WriteSession::Begin(root));
+    std::uint64_t maxFileBytes = asset_database::kMaxFileBytes;
+    if (lightmap) {
+        DUCT_TRY_ASSIGN(const auto header, resource::EncodeLightmapHeader(*lightmap));
+        const auto payload = lightmap->planes.ByteCount();
+        if (payload > std::numeric_limits<std::uint64_t>::max() - header.size())
+            return Result<LightingBakePublication>::Err(
+                ErrorCode::InvalidData, "DLM0 staged file length is not representable",
+                ErrorSubsystem::Tooling);
+        maxFileBytes = std::max(maxFileBytes, header.size() + payload);
+    }
+    DUCT_TRY_ASSIGN(auto writer, asset_database::WriteSession::Begin(root, maxFileBytes));
     DUCT_TRY_ASSIGN(auto database, asset_database::LoadOrCreateDatabase(root));
     std::vector<asset_database::FileUpdate> updates;
     std::set<std::string> identities, probeIdentities, paths;
@@ -307,12 +335,6 @@ auto PublishLightingBake(
             return Result<LightingBakePublication>::Err(
                 ErrorCode::InvalidData, "Bake result does not belong to its source target",
                 ErrorSubsystem::Tooling);
-        DUCT_TRY_ASSIGN(
-            auto payload,
-            surface ? resource::WriteLightmapToBytes(*lightmap)
-            : gi
-                ? resource::WriteIrradianceVolumeToBytes(resource::IrradianceVolumeResource{volume})
-                : resource::WriteReflectionProbeToBytes(resource::ReflectionProbeResource{*found}));
         const auto profile = surface ? kSurfaceLightmapBakeProfile
                              : gi    ? kIrradianceBakeProfile
                                      : kReflectionBakeProfile;
@@ -354,8 +376,14 @@ auto PublishLightingBake(
                     ErrorSubsystem::Tooling);
             if (!lightmap->inputRevision.empty())
                 recipe["inputRevision"] = lightmap->inputRevision;
-            recipe["width"] = lightmap->width;
-            recipe["height"] = lightmap->height;
+            const auto quality = target.lightmapQuality.value_or(LightmapRecipeQuality{});
+            recipe["layoutVersion"] = 2;
+            recipe["width"] = lightmap->pageWidth;
+            recipe["height"] = lightmap->pageHeight;
+            recipe["pageCount"] = lightmap->pageCount;
+            recipe["texelsPerMeter"] = quality.texelsPerMeter;
+            recipe["preferredPageEdge"] = quality.pageEdge;
+            recipe["samplePairs"] = quality.samplePairs;
             recipe["surfaceCount"] = lightmap->surfaces.size();
         } else if (gi)
             recipe["gridCounts"] = volume->description.grid.counts;
@@ -397,8 +425,21 @@ auto PublishLightingBake(
             .inputFingerprints = {{sourceName, core::FormatSha256Hex(hash)}},
             .materialSlots = {}};
         DUCT_TRY_ASSIGN(auto metadataBytes, asset_database::SerializeSourceMeta(metadata));
-        DUCT_TRY_ASSIGN(auto cube, Update(*writer, output, std::move(payload)));
-        updates.push_back(std::move(cube));
+        if (surface) {
+            const auto staged = writer->StagingRoot() / "surface-lightmap.ductlightmap";
+            DUCT_TRY_ASSIGN(const auto written,
+                            resource::WriteLightmapFile(staged, *lightmap, cancelled));
+            DUCT_TRY_ASSIGN(auto before, writer->CaptureBeforeHash(output));
+            updates.push_back(FileUpdate::FromStaging(
+                output, {staged, written.size, written.digest}, {}, std::move(before)));
+        } else {
+            DUCT_TRY_ASSIGN(auto payload, gi ? resource::WriteIrradianceVolumeToBytes(
+                                                   resource::IrradianceVolumeResource{volume})
+                                             : resource::WriteReflectionProbeToBytes(
+                                                   resource::ReflectionProbeResource{*found}));
+            DUCT_TRY_ASSIGN(auto update, Update(*writer, output, std::move(payload)));
+            updates.push_back(std::move(update));
+        }
         updates.emplace_back(target.sourcePath, std::move(recipeBytes), std::nullopt,
                              std::move(recipeBefore));
         DUCT_TRY_ASSIGN(auto sidecar,
