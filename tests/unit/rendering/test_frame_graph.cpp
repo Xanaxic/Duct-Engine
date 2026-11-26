@@ -2342,6 +2342,36 @@ TEST(FrameGraph, ReimportsBuiltTlasForReadWithoutTransientStorageOrASecondBuild)
     EXPECT_TRUE(plan.Unwrap().get().aliasPlan.allocations.empty());
 }
 
+TEST(FrameGraph, ExternalAsBuildWriteIsSynchronizedAcrossGraphs) {
+    using namespace duct;
+    frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const auto tlas = builder.ImportAccelerationStructure(
+        "Built TLAS", {1, 9},
+        {.sizeBytes = 4096, .initialState = rhi::ResourceState::AccelerationStructureBuild});
+    ASSERT_TRUE(tlas.IsOk()) << FormatError(tlas.GetError());
+    ASSERT_TRUE(builder
+                    .BeginPass("Trace", frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .ReadAccelerationStructure(tlas.Unwrap(),
+                                               frame_graph::FrameAccessStage::ComputeShader,
+                                               frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    const auto compiled = graph.Compile();
+    ASSERT_TRUE(compiled.IsOk()) << FormatError(compiled.GetError());
+    const auto plan = graph.GetCompilePlan();
+    ASSERT_TRUE(plan.IsOk());
+    const auto& barriers = plan.Unwrap().get().barriers;
+    ASSERT_EQ(barriers.size(), 1U);
+    EXPECT_EQ(barriers.front().resource, tlas.Unwrap());
+    EXPECT_EQ(barriers.front().srcState, rhi::ResourceState::AccelerationStructureBuild);
+    EXPECT_EQ(barriers.front().dstState, rhi::ResourceState::AccelerationStructureRead);
+    EXPECT_EQ(barriers.front().dstShaderReadStages, rhi::ShaderStageMask::Compute);
+    EXPECT_TRUE(plan.Unwrap().get().aliasPlan.allocations.empty());
+}
+
 TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingIsAbsent) {
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();

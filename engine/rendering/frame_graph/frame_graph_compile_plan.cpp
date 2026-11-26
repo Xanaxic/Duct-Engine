@@ -396,7 +396,7 @@ void RebuildResourceIndex(CompilePlan& plan) {
            resource.kind == ResourceKind::ImportedTexture ||
            resource.kind == ResourceKind::ImportedBuffer ||
            (resource.accelerationStructure.IsValid() &&
-            resource.initialState == rhi::ResourceState::AccelerationStructureRead);
+            resource.initialState != rhi::ResourceState::Undefined);
 }
 
 [[nodiscard]] auto IsHistoryResource(const ResourceRecord& resource) noexcept -> bool {

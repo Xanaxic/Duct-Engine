@@ -13,8 +13,14 @@ namespace duct::render_runtime {
 
 class Instance;
 
+struct RayBakeHardwareBuildStats {
+    std::uint64_t blasBytes = 0, tlasBytes = 0, scratchBytes = 0;
+    std::size_t uniqueBlas = 0, instances = 0;
+    double blasNs = 0.0, tlasNs = 0.0, maxBlasNs = 0.0;
+};
+
 // Owner-thread, one runtime. Consumers must outlive their recorded work and release their
-// bindings before the scene is shut down. The scene owns only the immutable trace buffer.
+// bindings before the scene is shut down.
 class RayBakeGpuScene final {
   public:
     RayBakeGpuScene(const RayBakeGpuScene&) = delete;
@@ -26,8 +32,10 @@ class RayBakeGpuScene final {
     CreateHardware(gpu_runtime::Runtime& gpu, Instance& renderer, std::span<const BakeUint4> packed,
                    std::span<const RayBakeHardwareInstance> instances, std::uint64_t workBytes)
         -> Result<std::unique_ptr<RayBakeGpuScene>>;
-    [[nodiscard]] auto AppendHardwareBuild(frame_graph::Builder& graph)
-        -> Result<frame_graph::ResourceHandle>;
+    [[nodiscard]] auto AppendHardwareBuild(frame_graph::Builder& graph) -> Result<bool>;
+    void RecordBuildSubmission(rhi::GpuRetirementToken submitted) noexcept;
+    [[nodiscard]] auto PollHardwareBuild() -> Result<bool>;
+    [[nodiscard]] auto HardwareBuildStats() const noexcept -> RayBakeHardwareBuildStats;
     [[nodiscard]] auto Import(frame_graph::Builder& graph) const -> frame_graph::ResourceHandle;
     void RecordSubmission(rhi::GpuRetirementToken submitted) noexcept;
     void NotifyUntrackableSubmission() noexcept;
@@ -40,6 +48,8 @@ class RayBakeGpuScene final {
     struct Hardware;
     std::unique_ptr<Hardware> hardware_;
     [[nodiscard]] auto HardwareTlas() const noexcept -> rhi::AccelerationStructureHandle;
+    [[nodiscard]] auto ImportHardwareTrace(frame_graph::Builder& graph) const
+        -> Result<frame_graph::ResourceHandle>;
     [[nodiscard]] auto ReleaseBuildInputs(rhi::GpuRetirementToken token) -> Result<void>;
     [[nodiscard]] static auto CreateStorage(gpu_runtime::Runtime& gpu,
                                             std::span<const BakeUint4> packed,
@@ -50,6 +60,7 @@ class RayBakeGpuScene final {
     const std::uint64_t bytes_;
     rhi::BufferHandle buffer_{};
     std::optional<rhi::GpuRetirementToken> lastUse_;
+    bool traceUsed_ = false;
     bool untrackable_ = false;
 };
 

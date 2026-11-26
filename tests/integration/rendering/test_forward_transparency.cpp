@@ -1,5 +1,6 @@
 #include "editor-app/app/product/editor_lighting_bake.h"
 #include "editor-app/app/product/editor_lighting_bake_inputs.h"
+#include "editor-app/app/product/editor_lightmap_scene.h"
 #include "editor-app/app/render/editor_thumbnail_preview.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
 #include "editor-app/app/workbench/document/editor_scene_document_controller.h"
@@ -62,6 +63,7 @@
 #include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/render_runtime/hdr_cube_capture.h"
 #include "engine/rendering/render_runtime/irradiance_bake_gpu_volume.h"
+#include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/render_runtime/render_runtime_instance.h"
 #include "engine/rendering/render_runtime/render_view_request.h"
 #include "engine/rendering/rhi/rhi_config.h"
@@ -15738,8 +15740,229 @@ TEST_F(ForwardSponzaShadowTiming, SponzaLocalShadowTimingAt1080p) {
     }
 }
 
+TEST_F(ForwardRayLightmaps, CancelAndRetryAcrossHardwareBuildTraceAndReadback) {
+    using namespace duct;
+    if (!Device().GetFeatureProfile().supportsInlineRayQuery)
+        GTEST_SKIP() << "Inline ray query unavailable";
+    editorRequest.rayBakeBackend = editor::RayBakeBackendPreference::Hardware;
+    editorRequest.quality.lightmapPairs = 1;
+    ASSERT_TRUE(Sky(.25F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.2F), white, {-.4F, 0, 0}).IsOk());
+    ASSERT_TRUE(AddMesh(2, Quad(.3F), white, {.4F, 0, 0}).IsOk());
+    const auto initial = Bake();
+    ASSERT_TRUE(initial.IsOk()) << FormatError(initial.GetError());
+    auto request = editorRequest;
+    request.mode = editor::LightingBakeMode::LightmapsOnly;
+    for (const std::string_view cut :
+         {"prepare", "blas", "unsubmitted tlas", "trace", "readback"}) {
+        SCOPED_TRACE(cut);
+        const auto oldAtlas = scene.scene.GetLightmaps()->atlas;
+        const auto started = bake->Request(request);
+        ASSERT_TRUE(started.IsOk()) << FormatError(started.GetError());
+        bool hit = cut == "prepare";
+        unsigned submittedBlas = 0;
+        for (int frame = 0; !hit && frame < 240; ++frame) {
+            ASSERT_TRUE(bake->Observe(request, false, projectAssets).IsOk());
+            const auto drawn = RenderAndReadViewport(
+                *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+                *scene.runtime, *scene.lifecycle, camera, {}, Views(), nullptr, {}, bake.get(), {},
+                [&](frame_graph::Graph& graph) -> Result<void> {
+                    const auto& passes = graph.GetBuilder().GetDeclarations();
+                    const auto has = [&](std::string_view name) {
+                        return std::ranges::any_of(
+                            passes, [&](const auto& pass) { return pass.name == name; });
+                    };
+                    if (has("Ray bake BLAS build")) {
+                        EXPECT_FALSE(has("Ray bake TLAS build"));
+                        EXPECT_FALSE(has("Lightmap ray bake"));
+                        ++submittedBlas;
+                    }
+                    hit = (cut == "blas" && submittedBlas == 1) ||
+                          (cut == "unsubmitted tlas" && has("Ray bake TLAS build")) ||
+                          (cut == "trace" && has("Lightmap ray bake")) ||
+                          (cut == "readback" && has("Lightmap readback receiver"));
+                    if (cut != "unsubmitted tlas" || !hit)
+                        return Result<void>::Ok();
+                    EXPECT_EQ(submittedBlas, 2U);
+                    const auto& resources = graph.GetBuilder().GetResourceDeclarations();
+                    const auto tlas = std::ranges::find_if(
+                        resources, [](const auto& item) { return item.name == "Ray bake TLAS"; });
+                    EXPECT_NE(tlas, resources.end());
+                    DUCT_TRY(graph.GetBuilder().BeginPass(
+                        "Stop before TLAS submission", frame_graph::PassType::Compute,
+                        [](frame_graph::ExecuteContext&) {
+                            return Result<void>::Err(ErrorCode::OperationCancelled,
+                                                     "Test cut after recording TLAS",
+                                                     ErrorSubsystem::Rendering);
+                        },
+                        {.hasSideEffects = true}));
+                    if (tlas == resources.end())
+                        return Result<void>::Ok();
+                    return graph.GetBuilder().ReadAccelerationStructure(
+                        tlas->handle, frame_graph::FrameAccessStage::ComputeShader,
+                        frame_graph::FrameQueueIntent::Graphics);
+                });
+            if (hit && cut == "unsubmitted tlas") {
+                ASSERT_TRUE(drawn.IsErr());
+                EXPECT_NE(drawn.GetError().Message().find("Test cut after recording TLAS"),
+                          std::string::npos);
+            } else {
+                ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
+            }
+        }
+        ASSERT_TRUE(hit);
+        bake->Cancel();
+        for (int frame = 0; bake->HasWork() && frame < 240; ++frame) {
+            ASSERT_TRUE(bake->Observe(request, false, projectAssets).IsOk());
+            ASSERT_TRUE(Draw().IsOk());
+        }
+        ASSERT_FALSE(bake->HasWork());
+        ASSERT_NE(scene.scene.GetLightmaps(), nullptr);
+        EXPECT_EQ(scene.scene.GetLightmaps()->atlas, oldAtlas);
+        EXPECT_NEAR(SampleLightmap(1).x, .25F * math::kPi, .001F);
+        Device().WaitIdle();
+        auto& gpu = *setup.context.gpuRuntime;
+        gpu.CollectRetired();
+        const auto isBakeAllocation = [](const auto& record) {
+            const std::string_view name = record.debugName;
+            return name.starts_with("ray_bake_") || name.starts_with("lightmap_receiver_") ||
+                   name == "lightmap_bake" || name == "lightmap_trace_batch";
+        };
+        const auto native = Device().CaptureResourceLeakReport();
+        EXPECT_TRUE(std::ranges::none_of(native.committedResources, isBakeAllocation));
+        EXPECT_TRUE(std::ranges::none_of(native.committedResources, [](const auto& record) {
+            return record.handleKind == "AccelerationStructure";
+        }));
+        const auto runtime = gpu.CaptureLeakReport();
+        EXPECT_TRUE(std::ranges::none_of(runtime.poolAllocations, isBakeAllocation));
+        EXPECT_TRUE(std::ranges::none_of(runtime.descriptorAllocations, isBakeAllocation));
+        EXPECT_TRUE(std::ranges::none_of(runtime.uploadTickets, isBakeAllocation));
+        EXPECT_TRUE(std::ranges::none_of(runtime.readbackTickets, isBakeAllocation));
+        const auto restarted = bake->Request(request);
+        ASSERT_TRUE(restarted.IsOk()) << FormatError(restarted.GetError());
+        for (int frame = 0; bake->HasWork() && frame < 240; ++frame) {
+            ASSERT_TRUE(bake->Observe(request, false, projectAssets).IsOk());
+            ASSERT_TRUE(Draw().IsOk());
+        }
+        ASSERT_FALSE(bake->HasWork());
+        EXPECT_EQ(bake->Status().phase, editor::LightingBakePhase::Complete);
+        EXPECT_NE(scene.scene.GetLightmaps()->atlas, oldAtlas);
+    }
+}
+
+TEST_F(ForwardRayLightmaps, PublishedOpaqueBuildBudget) {
+    using namespace duct;
+    const auto root = tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_MANIFESTS");
+    ASSERT_TRUE(root.IsOk());
+    if (!root.Unwrap())
+        GTEST_SKIP() << "Set DUCT_RAY_SCALE_MANIFESTS to the copied project manifest directory";
+    ASSERT_TRUE(Device().GetFeatureProfile().supportsInlineRayQuery);
+    const std::filesystem::path path{*root.Unwrap()};
+    ASSERT_TRUE(scene.vfs.Mount({.virtualRoot = "/scale", .physicalRoot = path}).IsOk());
+    ecs::World sourceWorld;
+    scene::World geometrySource(sourceWorld);
+    ASSERT_TRUE(geometrySource.InitializeSnapshotCodecs().IsOk());
+    std::vector<std::filesystem::path> manifests;
+    for (const auto& entry : std::filesystem::directory_iterator(path))
+        if (entry.path().extension() == ".ductmanifest")
+            manifests.push_back(entry.path());
+    std::ranges::sort(manifests);
+    ASSERT_FALSE(manifests.empty());
+    for (const auto& file : manifests) {
+        const auto loaded = asset_manifest_io::LoadAndMountManifest(
+            scene.vfs, scene.assets, "/scale/" + file.filename().string());
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        scene::MeshRenderer mesh;
+        mesh.meshRef.assetId = loaded.Unwrap().rootMeshAssetId;
+        mesh.mobility = scene::MeshMobility::Static;
+        for (const auto& asset : loaded.Unwrap().assets) {
+            if (asset.typeHash != resource::Traits<MaterialResource>::GetTypeHash())
+                continue;
+            if (mesh.materials.size() <= asset.slot)
+                mesh.materials.resize(std::size_t{asset.slot} + 1);
+            mesh.materials[asset.slot].assetId = asset.assetId;
+        }
+        const auto entity = geometrySource.CreateEntity().Unwrap();
+        ASSERT_TRUE(geometrySource.SetName(entity, file.stem().string()).IsOk());
+        ASSERT_TRUE(sourceWorld.AddComponent<scene::MeshRenderer>(entity, std::move(mesh)).IsOk());
+        std::printf("[RAY_SCALE_MESH] %s\n", file.stem().string().c_str());
+    }
+    auto frozen = editor::FreezeRayBakeScene(geometrySource, scene.assets, scene.resources);
+    ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+    auto packed = editor::PackRayBakeScene(frozen.Unwrap(), std::atomic_bool{false},
+                                           render_runtime::RayBakeBackend::Hardware);
+    ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
+    auto& data = packed.Unwrap();
+    std::size_t triangles = 0, geometry = 0;
+    for (const auto& instance : data.hardware) {
+        std::size_t count = 0;
+        for (const auto& range : instance.ranges)
+            count += range.indexCount / 3;
+        EXPECT_LE(count, render_runtime::kMaxRayBakeBlasPrimitives);
+        triangles += count;
+        geometry += instance.ranges.size();
+    }
+    const auto time = [] { return std::chrono::steady_clock::now(); };
+    const auto uploadStarted = time();
+    auto& gpu = *setup.context.gpuRuntime;
+    auto owner = render_runtime::RayBakeGpuScene::CreateHardware(gpu, *scene.runtime, data.scene,
+                                                                 data.hardware, 0);
+    ASSERT_TRUE(owner.IsOk()) << FormatError(owner.GetError());
+    auto& ray = *owner.Unwrap();
+    const auto uploaded = time();
+    const auto initial = ray.HardwareBuildStats();
+    for (std::size_t i = 0; i <= initial.uniqueBlas; ++i) {
+        const auto drawn = RenderAndReadViewport(
+            *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, camera, {}, Views(), nullptr, {}, nullptr, {},
+            [&](frame_graph::Graph& graph) -> Result<void> {
+                DUCT_TRY_ASSIGN(const bool build, ray.AppendHardwareBuild(graph.GetBuilder()));
+                EXPECT_TRUE(build);
+                return Result<void>::Ok();
+            });
+        ASSERT_TRUE(drawn.IsOk()) << FormatError(drawn.GetError());
+        ray.RecordBuildSubmission({.progress = Device().GetLastSubmittedGpuProgress()});
+        const auto finished = ray.PollHardwareBuild();
+        ASSERT_TRUE(finished.IsOk()) << FormatError(finished.GetError());
+        ASSERT_TRUE(finished.Unwrap());
+    }
+    const auto stats = ray.HardwareBuildStats();
+    EXPECT_GT(stats.blasNs, 0.);
+    EXPECT_GT(stats.tlasNs, 0.);
+    std::printf("[RAY_SCALE_AS] meshes=%zu triangles=%zu geometry=%zu instances=%zu blas=%zu "
+                "blas_bytes=%llu tlas_bytes=%llu scratch_bytes=%llu metadata_bytes=%zu "
+                "freeze_ms=%.3f metadata_ms=%.3f upload_ms=%.3f build_wall_ms=%.3f "
+                "blas_ms=%.3f max_blas_ms=%.3f tlas_ms=%.3f\n",
+                manifests.size(), triangles, geometry, stats.instances, stats.uniqueBlas,
+                static_cast<unsigned long long>(stats.blasBytes),
+                static_cast<unsigned long long>(stats.tlasBytes),
+                static_cast<unsigned long long>(stats.scratchBytes),
+                data.scene.size() * sizeof(editor::BakeUint4), frozen.Unwrap().freezeMs,
+                data.metadataMs,
+                std::chrono::duration<double, std::milli>(uploaded - uploadStarted).count(),
+                std::chrono::duration<double, std::milli>(time() - uploaded).count(),
+                stats.blasNs / 1e6, stats.maxBlasNs / 1e6, stats.tlasNs / 1e6);
+    const auto shutdown = ray.Shutdown();
+    ASSERT_TRUE(shutdown.IsOk()) << FormatError(shutdown.GetError());
+    gpu.CollectRetired();
+    EXPECT_TRUE(std::ranges::none_of(
+        Device().CaptureResourceLeakReport().committedResources,
+        [](const auto& record) { return record.handleKind == "AccelerationStructure"; }));
+}
+
 TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
     using namespace duct;
+    const auto admission =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_ADMISSION");
+    ASSERT_TRUE(admission.IsOk());
+    const auto scaleMesh =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_RECEIVER");
+    ASSERT_TRUE(scaleMesh.IsOk());
+    const auto pairs = tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_PAIRS");
+    ASSERT_TRUE(pairs.IsOk());
+    const auto evidencePath =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_EVIDENCE");
+    ASSERT_TRUE(evidencePath.IsOk());
     std::filesystem::path projectPath;
 #if defined(_MSC_VER) && defined(_WIN32)
     char* path = nullptr;
@@ -15775,6 +15998,148 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
     ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
     const auto loaded = serializer.LoadForEditing(scene.scene, bytes.Unwrap());
     ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+
+    const auto reportAdmission = [](const auto& frozen, const auto& packed) {
+        std::vector<core::ArtifactId> meshes;
+        std::size_t geometries = 0;
+        for (const auto& instance : packed.ray.hardware) {
+            if (std::ranges::find(meshes, instance.geometryKey) == meshes.end())
+                meshes.push_back(instance.geometryKey);
+            geometries += instance.ranges.size();
+        }
+        std::printf("[RAY_SCALE_ADMISSION] instances=%zu result=admitted receivers=%zu "
+                    "unique_meshes=%zu geometries=%zu\n",
+                    frozen.instances.size(), packed.receivers.size(), meshes.size(), geometries);
+    };
+    if (admission.Unwrap() && !scaleMesh.Unwrap()) {
+        const auto frozen = editor::FreezeRayBakeScene(scene.scene, scene.assets, scene.resources);
+        ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+        const auto packed = editor::PackLightmapBakeScene(frozen.Unwrap(), std::atomic_bool{false},
+                                                          render_runtime::RayBakeBackend::Hardware);
+        if (packed.IsErr())
+            std::printf("[RAY_SCALE_ADMISSION] instances=%zu result=rejected reason=%s\n",
+                        frozen.Unwrap().instances.size(), FormatError(packed.GetError()).c_str());
+        else
+            reportAdmission(frozen.Unwrap(), packed.Unwrap());
+        return;
+    }
+
+    if (scaleMesh.Unwrap()) {
+        // The copied Bistro project can be empty. Add the published package as an identity
+        // placement only when the source scene has no matching authored instance.
+        const auto receiverPath = std::filesystem::path{*scaleMesh.Unwrap()};
+        const auto manifestBytes =
+            editor::ReadBinaryFile(project.Unwrap().contentRoot / receiverPath);
+        ASSERT_TRUE(manifestBytes.IsOk()) << FormatError(manifestBytes.GetError());
+        const auto manifest = asset_manifest_io::ParseManifestFromJson(manifestBytes.Unwrap());
+        ASSERT_TRUE(manifest.IsOk()) << FormatError(manifest.GetError());
+        const auto asset = manifest.Unwrap().rootMeshAssetId;
+        std::vector<ecs::EntityHandle> unwanted;
+        bool found = false;
+        scene.world.ForEachEntityWith<scene::MeshRenderer>([&](auto entity, auto& mesh) {
+            if (mesh.meshRef.assetId == asset)
+                found = true;
+            else
+                unwanted.push_back(entity);
+        });
+        for (const auto entity : unwanted)
+            ASSERT_TRUE(scene.scene.DestroyEntity(entity).IsOk());
+        if (!found) {
+            const auto entity = scene.scene.CreateEntityWithId({0x73c4, 1}).Unwrap();
+            ASSERT_TRUE(scene.scene.SetName(entity, receiverPath.stem().string()).IsOk());
+            scene::MeshRenderer renderer;
+            renderer.meshRef.assetId = asset;
+            renderer.mobility = scene::MeshMobility::Static;
+            for (const auto& entry : manifest.Unwrap().assets) {
+                if (entry.kind != resource::asset_kind_ids::kMaterial)
+                    continue;
+                if (renderer.materials.size() <= entry.slot)
+                    renderer.materials.resize(std::size_t{entry.slot} + 1);
+                renderer.materials[entry.slot].assetId = entry.assetId;
+            }
+            ASSERT_TRUE(
+                scene.world.AddComponent<scene::MeshRenderer>(entity, std::move(renderer)).IsOk());
+        }
+        if (!scene.world.HasEntitiesWith<const scene::EnvironmentComponent>()) {
+            const auto sky = scene.scene.CreateEntityWithId({0x73c4, 2}).Unwrap();
+            ASSERT_TRUE(
+                scene.world
+                    .AddComponent<scene::EnvironmentComponent>(
+                        sky, scene::EnvironmentComponent{.skyMode = scene::SkyMode::Physical})
+                    .IsOk());
+        }
+        ASSERT_TRUE(scene.scene.SetLightmaps(nullptr).IsOk());
+        scene.scene.SetBakedLightmapAssetId({});
+        std::printf("[RAY_SCALE_RECEIVER] manifest=%s placement=%s\n",
+                    receiverPath.generic_string().c_str(), found ? "authored" : "identity");
+        const auto handle = resource::LoadMeshArtifact(asset, scene.assets, scene.resources);
+        ASSERT_TRUE(handle.IsOk()) << FormatError(handle.GetError());
+        const auto& mesh = scene.resources.Get(handle.Unwrap()).Unwrap().get();
+        auto bounds = mesh.GetBoundingBox();
+        const auto sourcePart =
+            tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_SOURCE_PART");
+        ASSERT_TRUE(sourcePart.IsOk());
+        if (sourcePart.Unwrap()) {
+            const auto ordinal = std::stoul(*sourcePart.Unwrap());
+            ASSERT_LT(ordinal, mesh.GetSubMeshes().size());
+            const auto& part = mesh.GetSubMeshes()[ordinal];
+            const auto indices = mesh.GetIndices().subspan(part.indexOffset, part.indexCount);
+            std::vector<std::uint32_t> remap(mesh.GetVertices().size(), UINT32_MAX);
+            std::vector<StaticMeshVertex> vertices;
+            std::vector<std::uint32_t> reconstructed;
+            for (const auto index : indices) {
+                if (remap[index] == UINT32_MAX) {
+                    remap[index] = static_cast<std::uint32_t>(vertices.size());
+                    vertices.push_back(mesh.GetVertices()[index]);
+                }
+                reconstructed.push_back(remap[index]);
+            }
+            MeshResource subset(std::move(vertices), std::move(reconstructed));
+            bounds = subset.GetBoundingBox();
+            constexpr AssetId subsetAsset{0x73c2, 999};
+            constexpr core::ArtifactId subsetArtifact{0x73c3, 999};
+            const auto serialized = resource::WriteMeshToBytes(subset);
+            ASSERT_TRUE(serialized.IsOk()) << FormatError(serialized.GetError());
+            ASSERT_TRUE(io::WriteBinaryFileAtomic(fixtures->Subpath("source-submesh.ductmesh"),
+                                                  serialized.Unwrap())
+                            .IsOk());
+            ASSERT_TRUE(scene.assets
+                            .RegisterAsset(subsetAsset, "/ray/source-submesh.ductmesh",
+                                           resource::Traits<MeshResource>::GetTypeHash(),
+                                           subsetArtifact)
+                            .IsOk());
+            scene.world.ForEachEntityWith<scene::MeshRenderer>([&](auto, auto& renderer) {
+                if (renderer.meshRef.assetId != asset)
+                    return;
+                const auto material = part.materialSlot < renderer.materials.size()
+                                          ? renderer.materials[part.materialSlot]
+                                          : resource::Ref<MaterialResource>{};
+                renderer.meshRef = {.assetId = subsetAsset};
+                renderer.materials = {material};
+            });
+            std::printf("[RAY_SCALE_SUBMESH] ordinal=%lu triangles=%zu original_uv1=1\n", ordinal,
+                        indices.size() / 3);
+        }
+        const auto center = (bounds.min + bounds.max) * .5F;
+        const auto span = (std::max)({bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y,
+                                      bounds.max.z - bounds.min.z, 1.F});
+        const auto eye = center + float3{.22F, -.06F, .22F} * span;
+        camera.cameraPosition = eye;
+        camera.viewMatrix = float4x4::TryLookAt(eye, center, {0, 1, 0}).Unwrap();
+        camera.projectionMatrix = float4x4::TryPerspective(1.F, 1.6F, .05F, 4 * span).Unwrap();
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+        ASSERT_TRUE(scene.resources.Unload(handle.Unwrap()).IsOk());
+    } else if (evidencePath.Unwrap()) {
+        // Paired runs must bake afresh; the copied project's persistent publication is not a
+        // benchmark input. The normal reopen regression below still checks the saved atlas.
+        ASSERT_TRUE(scene.scene.SetLightmaps(nullptr).IsOk());
+        scene.scene.SetBakedLightmapAssetId({});
+        constexpr float3 eye{4.3F, 1.2F, .2F};
+        camera.cameraPosition = eye;
+        camera.viewMatrix = float4x4::TryLookAt(eye, {-2.F, 3.1F, 1.8F}, {0, 1, 0}).Unwrap();
+        camera.projectionMatrix = float4x4::TryPerspective(1.F, 1.6F, .1F, 80.F).Unwrap();
+        camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    }
 
     core::ArtifactId reopenedArtifact{};
     if (!scene.scene.GetBakedLightmapAssetId().IsNull()) {
@@ -15830,6 +16195,18 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
         [](auto, auto& mesh) { mesh.mobility = scene::MeshMobility::Static; });
     documentResources.AcquireSceneResources(scene.scene);
     editorRequest.quality.lightmapPairs = editor::LightingBakeQuality{}.lightmapPairs;
+    if (pairs.Unwrap())
+        editorRequest.quality.lightmapPairs =
+            static_cast<std::uint32_t>(std::stoul(*pairs.Unwrap()));
+    if (admission.Unwrap()) {
+        const auto frozen = editor::FreezeRayBakeScene(scene.scene, scene.assets, scene.resources);
+        ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+        const auto packed = editor::PackLightmapBakeScene(frozen.Unwrap(), std::atomic_bool{false},
+                                                          render_runtime::RayBakeBackend::Hardware);
+        ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
+        reportAdmission(frozen.Unwrap(), packed.Unwrap());
+        return;
+    }
 
     const auto run = Bake();
     ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
@@ -15846,6 +16223,15 @@ TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {
     std::printf("[LIGHTMAP_PROJECT] %u x %u, receivers=%zu, valid texels=%zu\n", atlas.GetWidth(),
                 atlas.GetHeight(), set.surfaces.size(), valid);
     EXPECT_GT(valid, 0U);
+    if (evidencePath.Unwrap()) {
+        const std::filesystem::path output{*evidencePath.Unwrap()};
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(output / "atlas.rgba16f", data).IsOk());
+        const auto image = Draw();
+        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(output / "view.rgba8", image.Unwrap().pixels).IsOk());
+        std::printf("[RAY_SCALE_VIEW] width=%u height=%u\n", image.Unwrap().width,
+                    image.Unwrap().height);
+    }
 }
 
 TEST_F(ForwardRayLightmaps, ReflectionAndSurfaceBakeShareSerialGpuWork) {

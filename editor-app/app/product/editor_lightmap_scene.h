@@ -58,7 +58,7 @@ struct PackedRayBakeScene {
     math::double3 worldOrigin;
     std::vector<BakeUint4> scene; // uint4 offsets; starts with header
     std::vector<render_runtime::RayBakeHardwareInstance> hardware;
-    double bvhMs = 0.0, skyMs = 0.0;
+    double bvhMs = 0.0, metadataMs = 0.0, skyMs = 0.0;
 };
 
 struct PackedLightmapScene {
@@ -104,7 +104,8 @@ struct RayBakeScene {
 FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistry& assets,
                    resource::Registry& resources, core::AssetId fallbackEnvironment = {})
     -> Result<RayBakeScene>;
-[[nodiscard]] auto PackRayBakeScene(const RayBakeScene& source, const std::atomic_bool& cancelled)
+[[nodiscard]] auto PackRayBakeScene(const RayBakeScene& source, const std::atomic_bool& cancelled,
+                                    RayBakeBackend backend = RayBakeBackend::Software)
     -> Result<PackedRayBakeScene>;
 
 [[nodiscard]] auto

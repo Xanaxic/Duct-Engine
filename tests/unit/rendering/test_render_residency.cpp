@@ -179,6 +179,31 @@ struct SlottedFallbackTextures {
 
 } // namespace
 
+TEST(RenderResidency, RayBuildMeshLeaseSurvivesPressureUntilReleased) {
+    ResidencyHarness harness;
+    harness.device.SetInlineRayQuerySupport(true);
+    harness.device.SetBufferDeviceAddressSupport(true);
+    const auto mesh = MakeTriangleMesh();
+    const Handle<MeshResource> pinned{104, 1}, evictable{105, 1};
+    auto leased = harness.manager->AcquireRayBuildMesh(pinned, mesh);
+    ASSERT_TRUE(leased.IsOk());
+    auto lease = std::move(leased).Unwrap();
+    const auto vertices = lease->vertices;
+    const auto indices = lease->indices;
+    ASSERT_TRUE(harness.manager->GetOrUploadMesh(evictable, mesh).IsOk());
+    const auto pressure = MakeBudgetSnapshot(GpuMemoryPressureLevel::Critical);
+    EXPECT_EQ(harness.manager->ApplyMemoryPressure(pressure, 400).evictionsPerformed, 1U);
+    EXPECT_EQ(harness.manager->GetMesh(evictable), nullptr);
+    ASSERT_NE(harness.manager->GetMesh(pinned), nullptr);
+    EXPECT_EQ(harness.manager->GetMesh(pinned)->vertexBuffer, vertices);
+    EXPECT_EQ(harness.manager->GetMesh(pinned)->indexBuffer, indices);
+    EXPECT_FALSE(harness.device.GetBufferDestroyed(vertices.index));
+    EXPECT_FALSE(harness.device.GetBufferDestroyed(indices.index));
+    lease.reset();
+    EXPECT_EQ(harness.manager->ApplyMemoryPressure(pressure, 401).evictionsPerformed, 1U);
+    EXPECT_EQ(harness.manager->GetMesh(pinned), nullptr);
+}
+
 TEST(RenderResidencyManager, MeshResidencyOwnsBuffersSubmeshesBoundsAndMetrics) {
     ResidencyHarness harness;
     auto mesh = MakeTriangleMesh();

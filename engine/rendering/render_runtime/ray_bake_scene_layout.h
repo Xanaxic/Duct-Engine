@@ -17,6 +17,9 @@ namespace duct::render_runtime {
 
 enum class RayBakeBackend { Hardware, Software };
 
+// One partition per submitted build frame, including single large authored submeshes.
+inline constexpr std::uint32_t kMaxRayBakeBlasPrimitives = 1U << 20;
+
 struct RayBakeGeometryRange {
     std::uint32_t indexOffset = 0;
     std::uint32_t indexCount = 0;

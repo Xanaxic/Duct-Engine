@@ -2249,6 +2249,18 @@ TEST_F(LightingClear, ForcedHardwareStopsAtCapabilityOrAdmissionFailureWithoutTr
               std::string::npos);
     EXPECT_FALSE(bake.HasWork());
     EXPECT_EQ(device.GetMockBufferCount(), count);
+
+    device.SetInlineRayQuerySupport(false);
+    auto automatic = request;
+    automatic.rayBakeBackend = RayBakeBackendPreference::Auto;
+    ASSERT_TRUE(bake.Request(automatic).IsOk());
+    ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+    const auto software = bake.Poll();
+    ASSERT_TRUE(software.IsOk()) << FormatError(software.GetError());
+    EXPECT_TRUE(bake.HasWork());
+    bake.Cancel();
+    ASSERT_TRUE(bake.Poll().IsOk());
+    EXPECT_FALSE(bake.HasWork());
 }
 
 TEST_F(LightingClear, MergedAtlasLimitFailsBeforeAnyCapture) {

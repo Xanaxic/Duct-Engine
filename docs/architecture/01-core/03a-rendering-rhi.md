@@ -38,6 +38,11 @@ AS 与 RayQuery，D3D12 需要 DXR Tier 1.1 与 SM 6.5。两端公开静态 BLAS
 尺寸查询与构建、实例编码和 Compute TLAS 绑定。AS 由调用方持有并在 GPU 完成后退休，
 不进入 FrameGraph 瞬态别名分配。D3D12 的 AS backing 始终处于原生 AS 状态，
 构建与读取之间用 UAV 屏障；Vulkan 使用 synchronization2 的 AS 读写 scope。
+FrameGraph 可导入上一帧以 AS Build 写状态结束的持久资源，为下一帧的 TLAS 或
+Compute 读取生成屏障。Ray bake 在前一提交退休后重用 scratch，并保留必要的
+写后写依赖；未提交的关闭或中止不推进构建进度。
+Editor Lightmap 的默认 `Auto` 使用该能力选择 Inline RayQuery 或软件遍历；
+未达到能力门槛不加载硬件 shader，硬件构建或执行失败不回退。
 
 > 公共 RHI 合同要求 `kApiVersion == 13`。`duct_rhi` 只编译
 > backend-neutral contract/helper；`duct_rhi_vulkan` 与 Windows-only `duct_rhi_d3d12` 实现同一套

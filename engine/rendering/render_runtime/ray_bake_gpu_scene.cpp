@@ -48,8 +48,11 @@ struct RayBakeGpuScene::Hardware {
     rhi::BufferHandle scratch{}, instances{};
     std::uint64_t scratchBytes = 0, instanceBytes = 0, tlasBytes = 0;
     std::uint32_t instanceCount = 0;
-    bool submitted = false;
-    std::optional<rhi::GpuRetirementToken> builtAt;
+    std::size_t submittedBlas = 0;
+    bool submittedTlas = false;
+    bool timingPending = false;
+    rhi::TimestampQueryPoolHandle timer{};
+    RayBakeHardwareBuildStats stats{};
 };
 
 RayBakeGpuScene::RayBakeGpuScene(gpu_runtime::Runtime& gpu, std::uint64_t bytes)
@@ -209,6 +212,15 @@ auto RayBakeGpuScene::CreateHardware(gpu_runtime::Runtime& gpu, Instance& render
     DUCT_TRY_ASSIGN(auto scene, CreateStorage(gpu, packed, RayBakeBackend::Hardware));
     scene->hardware_ = std::make_unique<Hardware>(std::move(prepared));
     auto& hw = *scene->hardware_;
+    hw.stats = {.blasBytes = blasBytes,
+                .tlasBytes = hw.tlasBytes,
+                .scratchBytes = hw.scratchBytes,
+                .uniqueBlas = hw.bottoms.size(),
+                .instances = hw.instanceCount};
+    if (limits.timestampQueries) {
+        DUCT_TRY_ASSIGN(hw.timer, device.CreateTimestampQueryPool(
+                                      {.count = 2, .debugName = "ray_bake_as_build"}));
+    }
     for (auto& bottom : hw.bottoms) {
         DUCT_TRY_ASSIGN(bottom.blas,
                         device.CreateAccelerationStructure({.sizeBytes = bottom.sizes.resultBytes,
@@ -242,103 +254,163 @@ auto RayBakeGpuScene::HardwareTlas() const noexcept -> rhi::AccelerationStructur
     return hardware_ ? hardware_->tlas : rhi::AccelerationStructureHandle{};
 }
 
-auto RayBakeGpuScene::AppendHardwareBuild(frame_graph::Builder& graph)
-    -> Result<frame_graph::ResourceHandle> {
+auto RayBakeGpuScene::AppendHardwareBuild(frame_graph::Builder& graph) -> Result<bool> {
     namespace fg = frame_graph;
     using State = rhi::ResourceState;
     constexpr auto queue = fg::FrameQueueIntent::Graphics;
     constexpr auto buildStage = fg::FrameAccessStage::AccelerationStructureBuild;
-    if (!hardware_)
-        return Result<fg::ResourceHandle>::Ok(fg::kInvalidResourceHandle);
-    auto& hw = *hardware_;
-    DUCT_TRY_ASSIGN(
-        const auto tlas,
-        graph.ImportAccelerationStructure(
-            "Ray bake TLAS", hw.tlas,
-            {.sizeBytes = hw.tlasBytes,
-             .initialState = hw.submitted ? State::AccelerationStructureRead : State::Undefined,
-             .initialReadStages =
-                 hw.submitted ? rhi::ShaderStageMask::Compute : rhi::ShaderStageMask::None}));
-    if (hw.submitted) {
-        if (hw.builtAt && gpu_.GetDevice().IsGpuProgressRetired(hw.builtAt->progress))
-            DUCT_TRY(ReleaseBuildInputs(*hw.builtAt));
-        return Result<fg::ResourceHandle>::Ok(tlas);
-    }
+    if (!hardware_ || hardware_->submittedTlas)
+        return Result<bool>::Ok(false);
 
-    const auto scratch =
-        graph.ImportBuffer("Ray bake scratch", hw.scratch,
-                           {.sizeBytes = hw.scratchBytes,
-                            .usage = kGpuAsScratch,
-                            .initialState = State::Common,
-                            .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner});
-    std::vector<fg::ResourceHandle> blases;
-    const auto importMesh = [&](rhi::BufferHandle handle) -> Result<fg::ResourceHandle> {
-        for (const auto& record : graph.GetResourceDeclarations())
-            if (record.buffer == handle)
-                return Result<fg::ResourceHandle>::Ok(record.handle);
-        DUCT_TRY_ASSIGN(const auto info, gpu_.GetDevice().GetBufferInfo(handle));
-        return Result<fg::ResourceHandle>::Ok(
-            graph.ImportBuffer("Ray bake resident geometry", handle,
-                               {.sizeBytes = info.size,
-                                .usage = info.usage,
-                                .initialState = State::Common,
-                                .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
-                                .finalState = State::Common}));
-    };
-    for (std::size_t i = 0; i < hw.bottoms.size(); ++i) {
-        const auto& bottom = hw.bottoms[i];
-        DUCT_TRY_ASSIGN(const auto blas,
-                        graph.ImportAccelerationStructure("Ray bake BLAS", bottom.blas,
-                                                          {.sizeBytes = bottom.sizes.resultBytes}));
-        blases.push_back(blas);
-        DUCT_TRY_ASSIGN(const auto vb, importMesh(bottom.mesh->vertices));
-        DUCT_TRY_ASSIGN(const auto ib, importMesh(bottom.mesh->indices));
-        DUCT_TRY(graph.BeginPass(
-            std::format("Ray bake BLAS build {}", i), fg::PassType::Compute,
-            [this, i, blas, scratch](fg::ExecuteContext& ctx) -> Result<void> {
-                DUCT_TRY_ASSIGN(const auto result, ctx.ResolveAccelerationStructure(
-                                                       blas, fg::FrameAccessIntent::Write));
-                DUCT_TRY_ASSIGN(const auto work,
-                                ctx.ResolveBuffer(scratch, fg::FrameAccessIntent::Write));
-                return ctx.commandList.BuildAccelerationStructure(
-                    {.inputs = {.flags = kAsFlags, .triangles = hardware_->bottoms[i].triangles},
-                     .result = result,
-                     .scratch = work});
-            },
-            {.hasSideEffects = true}));
-        DUCT_TRY(graph.Read(vb, State::AccelerationStructureBuildInputRead, buildStage, queue));
-        DUCT_TRY(graph.Read(ib, State::AccelerationStructureBuildInputRead, buildStage, queue));
-        DUCT_TRY(graph.BuildAccelerationStructure(blas, scratch, queue));
-    }
-    const auto instances =
-        graph.ImportBuffer("Ray bake instances", hw.instances,
-                           {.sizeBytes = hw.instanceBytes,
-                            .usage = kGpuAsInput,
-                            .memoryUsage = rhi::MemoryUsage::CpuToGpu,
-                            .initialState = State::Common,
-                            .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner});
+    auto& hw = *hardware_;
+    DUCT_ASSERT(!hw.timingPending, "Previous AS build must retire before recording");
+    const auto index = hw.submittedBlas;
+    const bool top = index == hw.bottoms.size();
+    const auto scratch = graph.ImportBuffer(
+        "Ray bake scratch", hw.scratch,
+        {.sizeBytes = hw.scratchBytes,
+         .usage = kGpuAsScratch,
+         .initialState = index == 0 ? State::Common : State::AccelerationStructureScratch,
+         .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner});
+    DUCT_TRY_ASSIGN(const auto as,
+                    graph.ImportAccelerationStructure(
+                        top ? "Ray bake TLAS" : "Ray bake BLAS",
+                        top ? hw.tlas : hw.bottoms[index].blas,
+                        {.sizeBytes = top ? hw.tlasBytes : hw.bottoms[index].sizes.resultBytes}));
+    const auto instanceInput =
+        top ? graph.ImportBuffer(
+                  "Ray bake instances", hw.instances,
+                  {.sizeBytes = hw.instanceBytes,
+                   .usage = kGpuAsInput,
+                   .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                   .initialState = State::Common,
+                   .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner})
+            : fg::kInvalidResourceHandle;
     DUCT_TRY(graph.BeginPass(
-        "Ray bake TLAS build", fg::PassType::Compute,
-        [this, tlas, scratch, instances](fg::ExecuteContext& ctx) -> Result<void> {
+        top ? "Ray bake TLAS build" : "Ray bake BLAS build", fg::PassType::Compute,
+        [this, index, top, as, scratch, instanceInput](fg::ExecuteContext& ctx) -> Result<void> {
+            auto& hardware = *hardware_;
             DUCT_TRY_ASSIGN(const auto result,
-                            ctx.ResolveAccelerationStructure(tlas, fg::FrameAccessIntent::Write));
+                            ctx.ResolveAccelerationStructure(as, fg::FrameAccessIntent::Write));
             DUCT_TRY_ASSIGN(const auto work,
                             ctx.ResolveBuffer(scratch, fg::FrameAccessIntent::Write));
-            DUCT_TRY_ASSIGN(const auto source,
-                            ctx.ResolveBuffer(instances, fg::FrameAccessIntent::Read));
-            return ctx.commandList.BuildAccelerationStructure(
-                {.inputs = {.kind = rhi::AccelerationStructureKind::TopLevel,
-                            .flags = kAsFlags,
-                            .instances = {.buffer = source, .count = hardware_->instanceCount}},
-                 .result = result,
-                 .scratch = work});
+            rhi::AccelerationStructureBuildInputs inputs{.flags = kAsFlags};
+            if (top) {
+                DUCT_TRY_ASSIGN(const auto source,
+                                ctx.ResolveBuffer(instanceInput, fg::FrameAccessIntent::Read));
+                inputs.kind = rhi::AccelerationStructureKind::TopLevel;
+                inputs.instances = {.buffer = source, .count = hardware.instanceCount};
+            } else {
+                inputs.triangles = hardware.bottoms[index].triangles;
+            }
+            auto& cmd = ctx.commandList;
+            if (hardware.timer.IsValid()) {
+                DUCT_TRY(cmd.ResetTimestamps(hardware.timer, 0, 2));
+                DUCT_TRY(cmd.WriteTimestamp(hardware.timer, 0));
+            }
+            DUCT_TRY(cmd.BuildAccelerationStructure(
+                {.inputs = inputs, .result = result, .scratch = work}));
+            if (hardware.timer.IsValid()) {
+                DUCT_TRY(cmd.WriteTimestamp(hardware.timer, 1));
+                DUCT_TRY(cmd.ResolveTimestamps(hardware.timer, 0, 2));
+            }
+            return Result<void>::Ok();
         },
         {.hasSideEffects = true}));
-    DUCT_TRY(graph.Read(instances, State::AccelerationStructureBuildInputRead, buildStage, queue));
-    for (auto blas : blases)
-        DUCT_TRY(graph.ReadAccelerationStructure(blas, buildStage, queue));
-    DUCT_TRY(graph.BuildAccelerationStructure(tlas, scratch, queue));
-    return Result<fg::ResourceHandle>::Ok(tlas);
+    if (top) {
+        DUCT_TRY(graph.Read(instanceInput, State::AccelerationStructureBuildInputRead, buildStage,
+                            queue));
+        for (const auto& bottom : hw.bottoms) {
+            DUCT_TRY_ASSIGN(const auto blas,
+                            graph.ImportAccelerationStructure(
+                                "Ray bake BLAS", bottom.blas,
+                                {.sizeBytes = bottom.sizes.resultBytes,
+                                 .initialState = State::AccelerationStructureBuild}));
+            DUCT_TRY(graph.ReadAccelerationStructure(blas, buildStage, queue));
+        }
+    } else {
+        const auto importMesh = [&](rhi::BufferHandle handle) -> Result<fg::ResourceHandle> {
+            for (const auto& record : graph.GetResourceDeclarations())
+                if (record.buffer == handle)
+                    return Result<fg::ResourceHandle>::Ok(record.handle);
+            DUCT_TRY_ASSIGN(const auto info, gpu_.GetDevice().GetBufferInfo(handle));
+            return Result<fg::ResourceHandle>::Ok(graph.ImportBuffer(
+                "Ray bake resident geometry", handle,
+                {.sizeBytes = info.size,
+                 .usage = info.usage,
+                 .initialState = State::Common,
+                 .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+                 .finalState = State::Common}));
+        };
+        const auto& mesh = *hw.bottoms[index].mesh;
+        DUCT_TRY_ASSIGN(const auto vb, importMesh(mesh.vertices));
+        DUCT_TRY_ASSIGN(const auto ib, importMesh(mesh.indices));
+        DUCT_TRY(graph.Read(vb, State::AccelerationStructureBuildInputRead, buildStage, queue));
+        DUCT_TRY(graph.Read(ib, State::AccelerationStructureBuildInputRead, buildStage, queue));
+    }
+    DUCT_TRY(graph.BuildAccelerationStructure(as, scratch, queue));
+    return Result<bool>::Ok(true);
+}
+
+void RayBakeGpuScene::RecordBuildSubmission(rhi::GpuRetirementToken submitted) noexcept {
+    DUCT_ASSERT(hardware_ && !hardware_->submittedTlas && !hardware_->timingPending,
+                "No AS build can be submitted in this state");
+    auto& hw = *hardware_;
+    if (hw.submittedBlas < hw.bottoms.size())
+        ++hw.submittedBlas;
+    else
+        hw.submittedTlas = true;
+    hw.timingPending = true;
+    lastUse_ = submitted;
+}
+
+auto RayBakeGpuScene::PollHardwareBuild() -> Result<bool> {
+    if (!hardware_ || !hardware_->timingPending)
+        return Result<bool>::Ok(true);
+    auto& hw = *hardware_;
+    auto& device = gpu_.GetDevice();
+    if (!device.IsGpuProgressRetired(lastUse_->progress))
+        return Result<bool>::Ok(false);
+    if (hw.timer.IsValid()) {
+        std::array<std::uint64_t, 2> ticks{};
+        DUCT_TRY_ASSIGN(const bool ready, device.ReadTimestamps(hw.timer, 0, 2, ticks));
+        const auto& limits = device.GetFeatureProfile().limits;
+        if (ready) {
+            const auto ns = rhi::TimestampDeltaNs(ticks[0], ticks[1], limits.timestampValidBits,
+                                                  limits.timestampPeriodNs);
+            if (hw.submittedTlas)
+                hw.stats.tlasNs = ns;
+            else {
+                hw.stats.blasNs += ns;
+                hw.stats.maxBlasNs = std::max(hw.stats.maxBlasNs, ns);
+            }
+        }
+    }
+    if (hw.submittedTlas)
+        DUCT_TRY(ReleaseBuildInputs(*lastUse_));
+    hw.timingPending = false;
+    return Result<bool>::Ok(true);
+}
+
+auto RayBakeGpuScene::HardwareBuildStats() const noexcept -> RayBakeHardwareBuildStats {
+    return hardware_ ? hardware_->stats : RayBakeHardwareBuildStats{};
+}
+
+auto RayBakeGpuScene::ImportHardwareTrace(frame_graph::Builder& graph) const
+    -> Result<frame_graph::ResourceHandle> {
+    namespace fg = frame_graph;
+    using State = rhi::ResourceState;
+    if (!hardware_)
+        return Result<fg::ResourceHandle>::Ok(fg::kInvalidResourceHandle);
+    DUCT_ASSERT(hardware_->submittedTlas && !hardware_->timingPending,
+                "TLAS must be ready before tracing");
+    return graph.ImportAccelerationStructure(
+        "Ray bake TLAS", hardware_->tlas,
+        {.sizeBytes = hardware_->tlasBytes,
+         .initialState =
+             traceUsed_ ? State::AccelerationStructureRead : State::AccelerationStructureBuild,
+         .initialReadStages =
+             traceUsed_ ? rhi::ShaderStageMask::Compute : rhi::ShaderStageMask::None});
 }
 
 auto RayBakeGpuScene::ReleaseBuildInputs(rhi::GpuRetirementToken token) -> Result<void> {
@@ -353,7 +425,6 @@ auto RayBakeGpuScene::ReleaseBuildInputs(rhi::GpuRetirementToken token) -> Resul
     }
     for (auto& bottom : hw.bottoms)
         bottom.mesh.reset();
-    hw.builtAt.reset();
     return Result<void>::Ok();
 }
 
@@ -366,17 +437,14 @@ auto RayBakeGpuScene::Import(frame_graph::Builder& graph) const -> frame_graph::
         "Ray bake scene", buffer_,
         {.sizeBytes = bytes_,
          .usage = kSceneUsage,
-         .initialState = lastUse_ ? rhi::ResourceState::ShaderWrite : rhi::ResourceState::Common,
+         .initialState = traceUsed_ ? rhi::ResourceState::ShaderWrite : rhi::ResourceState::Common,
          .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner});
 }
 
 void RayBakeGpuScene::RecordSubmission(rhi::GpuRetirementToken submitted) noexcept {
     if (!lastUse_ || lastUse_->progress < submitted.progress)
         lastUse_ = submitted;
-    if (hardware_ && !hardware_->submitted) {
-        hardware_->submitted = true;
-        hardware_->builtAt = submitted;
-    }
+    traceUsed_ = true;
 }
 
 void RayBakeGpuScene::NotifyUntrackableSubmission() noexcept {
@@ -399,6 +467,10 @@ auto RayBakeGpuScene::Shutdown() -> Result<void> {
             if (!device.IsGpuProgressRetired(token->progress))
                 device.WaitIdle();
             DUCT_TRY(ReleaseBuildInputs(*token));
+            // The processor retires its TLAS binding before giving the scene back.
+            gpu_.CollectRetired();
+            if (hardware_->timer.IsValid())
+                device.DestroyTimestampQueryPool(hardware_->timer);
             device.DestroyAccelerationStructure(hardware_->tlas);
             for (const auto& bottom : hardware_->bottoms)
                 device.DestroyAccelerationStructure(bottom.blas);

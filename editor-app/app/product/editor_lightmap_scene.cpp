@@ -1130,16 +1130,12 @@ auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometr
                           PackedRayBakeScene& packed, const std::atomic_bool& cancelled)
     -> Result<void> {
     constexpr auto headerWords = sizeof(SceneHeader) / sizeof(BakeUint4);
-    const auto instanceCount = std::ranges::count_if(
-        geometry.instances, [](const auto& range) { return !range.hardwareRanges.empty(); });
-    if (instanceCount > 0xffffff)
-        return Result<void>::Err(Invalid("Ray bake exceeds the 24-bit instance range"));
-    packed.scene.resize(headerWords + 3ULL * instanceCount);
+    packed.scene.resize(headerWords);
+    std::vector<BakeUint4> instanceWords;
     auto& words = packed.scene;
     std::unordered_map<core::ArtifactId, std::vector<std::optional<std::uint32_t>>,
                        core::ArtifactIdHash>
         faceTables;
-    std::size_t instanceIndex = 0;
     for (std::size_t i = 0; i < source.instances.size(); ++i) {
         const auto& range = geometry.instances[i];
         if (range.hardwareRanges.empty())
@@ -1156,11 +1152,30 @@ auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometr
                              float(t.x.z), float(t.y.z), float(t.z.z), float(translation.z)}};
         auto& tables =
             faceTables.try_emplace(instance.geometryKey, mesh.GetSubMeshes().size()).first->second;
-        const auto geometryBase = words.size();
-        if (geometryBase + range.hardwareRanges.size() > std::numeric_limits<std::uint32_t>::max())
-            return Result<void>::Err(
-                Invalid("Ray bake hardware geometry exceeds uint4 addressing"));
-        words.resize(geometryBase + range.hardwareRanges.size());
+        std::vector<BakeUint4> geometryWords;
+        std::uint32_t primitiveCount = 0;
+        const auto publishPartition = [&]() -> Result<void> {
+            if (packed.hardware.size() == 0xffffffU)
+                return Result<void>::Err(Invalid("Ray bake exceeds the 24-bit instance range"));
+            const auto geometryBase = words.size();
+            if (geometryBase + geometryWords.size() > std::numeric_limits<std::uint32_t>::max())
+                return Result<void>::Err(
+                    Invalid("Ray bake hardware geometry exceeds uint4 addressing"));
+            words.insert(words.end(), geometryWords.begin(), geometryWords.end());
+            instanceWords.push_back(
+                Pack(double3{t.cx.x, t.cy.x, t.cz.x} / t.determinant, range.primitiveBase));
+            instanceWords.push_back(Pack(double3{t.cx.y, t.cy.y, t.cz.y} / t.determinant,
+                                         static_cast<std::uint32_t>(geometryBase)));
+            instanceWords.push_back(
+                Pack(double3{t.cx.z, t.cy.z, t.cz.z} / t.determinant, t.determinant < 0));
+            packed.hardware.push_back({.mesh = gpu.mesh,
+                                       .geometryKey = gpu.geometryKey,
+                                       .objectToBake = gpu.objectToBake,
+                                       .ranges = std::exchange(gpu.ranges, {})});
+            geometryWords.clear();
+            primitiveCount = 0;
+            return Result<void>::Ok();
+        };
         for (std::size_t g = 0; g < range.hardwareRanges.size(); ++g) {
             const auto& entry = range.hardwareRanges[g];
             const auto& submesh = mesh.GetSubMeshes()[entry.submesh];
@@ -1184,17 +1199,27 @@ auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometr
                     words.push_back(Pack(a));
                 }
             }
-            words[geometryBase + g] = {*base, entry.primitive, entry.material, 0};
-            gpu.ranges.push_back({submesh.indexOffset, submesh.indexCount});
+            const auto count = submesh.indexCount / 3;
+            for (std::uint32_t first = 0; first < count;) {
+                if (primitiveCount == render_runtime::kMaxRayBakeBlasPrimitives)
+                    DUCT_TRY(publishPartition());
+                const auto take = std::min(
+                    count - first, render_runtime::kMaxRayBakeBlasPrimitives - primitiveCount);
+                geometryWords.push_back(
+                    {*base + 2 * first, entry.primitive + first, entry.material, 0});
+                gpu.ranges.push_back({submesh.indexOffset + 3 * first, 3 * take});
+                primitiveCount += take;
+                first += take;
+            }
         }
-        const auto base = headerWords + 3 * instanceIndex++;
-        words[base] = Pack(double3{t.cx.x, t.cy.x, t.cz.x} / t.determinant, range.primitiveBase);
-        words[base + 1] = Pack(double3{t.cx.y, t.cy.y, t.cz.y} / t.determinant,
-                               static_cast<std::uint32_t>(geometryBase));
-        words[base + 2] = Pack(double3{t.cx.z, t.cy.z, t.cz.z} / t.determinant, t.determinant < 0);
-        packed.hardware.push_back(std::move(gpu));
+        if (!gpu.ranges.empty())
+            DUCT_TRY(publishPartition());
     }
-    packed.header.geometry = {static_cast<std::uint32_t>(headerWords),
+    const auto instanceBase = words.size();
+    if (instanceBase + instanceWords.size() > std::numeric_limits<std::uint32_t>::max())
+        return Result<void>::Err(Invalid("Ray bake hardware instances exceed uint4 addressing"));
+    words.insert(words.end(), instanceWords.begin(), instanceWords.end());
+    packed.header.geometry = {static_cast<std::uint32_t>(instanceBase),
                               static_cast<std::uint32_t>(packed.hardware.size()), 0, 0};
     return Result<void>::Ok();
 }
@@ -1208,7 +1233,9 @@ auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
         bvh = BuildBvh(geometry.triangles, cancelled);
         packed.bvhMs = ElapsedMs(bvhStarted);
     } else {
+        const auto metadataStarted = platform::ReadMonotonicTimeNs();
         DUCT_TRY(PackHardwareGeometry(source, geometry, packed, cancelled));
+        packed.metadataMs = ElapsedMs(metadataStarted);
     }
     if (cancelled.load(std::memory_order_relaxed))
         return Result<PackedRayBakeScene>::Err(Cancelled());
@@ -1286,9 +1313,9 @@ auto FreezeLightmapBakeScene(const scene::World& author, const resource::AssetRe
     return FreezeRayBakeScene(author, assets, resources, fallbackEnvironment);
 }
 
-auto PackRayBakeScene(const RayBakeScene& source, const std::atomic_bool& cancelled)
-    -> Result<PackedRayBakeScene> {
-    DUCT_TRY_ASSIGN(const auto geometry, GatherRayGeometry(source, cancelled));
+auto PackRayBakeScene(const RayBakeScene& source, const std::atomic_bool& cancelled,
+                      RayBakeBackend backend) -> Result<PackedRayBakeScene> {
+    DUCT_TRY_ASSIGN(const auto geometry, GatherRayGeometry(source, cancelled, backend));
     return PackRayGeometry(source, geometry, cancelled);
 }
 
@@ -1385,10 +1412,10 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
     packed.dependencies.erase(std::unique(packed.dependencies.begin(), packed.dependencies.end()),
                               packed.dependencies.end());
     DUCT_LOG_INFO(kLightmapLog,
-                  "Lightmap preparation: textures_ms=%.3f sky_ms=%.3f bvh_ms=%.3f "
+                  "Lightmap preparation: textures_ms=%.3f sky_ms=%.3f bvh_ms=%.3f metadata_ms=%.3f "
                   "raster_ms=%.3f freeze_ms=%.3f total_ms=%.3f",
-                  geometry.textureMs, packed.ray.skyMs, packed.ray.bvhMs, rasterMs, source.freezeMs,
-                  source.freezeMs + ElapsedMs(prepareStarted));
+                  geometry.textureMs, packed.ray.skyMs, packed.ray.bvhMs, packed.ray.metadataMs,
+                  rasterMs, source.freezeMs, source.freezeMs + ElapsedMs(prepareStarted));
     return Result<PackedLightmapScene>::Ok(std::move(packed));
 }
 

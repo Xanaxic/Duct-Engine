@@ -296,6 +296,11 @@ L0 平台
 - 反射探针渐进预览保持 FP16；最终结果由 `render_runtime::ReflectionCubeEncoder` 在现有 FrameGraph/GPU Runtime
   路径执行 GPURealTimeBC6H Quality，输出 BC6H UF16 / DRFL2，再走既有 ProjectAssets 写盘与采用。
   尾 mip 各占至少一个块，DRFL1 明确要求重新生成；engine 不依赖 tools 的 texture_codec 或 DirectXTex。
+- Editor Lightmap 默认 `Auto`：Vulkan / D3D12 启用 `supportsInlineRayQuery` 时选硬件路径，
+  否则选软件 BVH，不加载硬件 shader；硬件执行失败不会自动重试软件。支持
+  `DUCT_LIGHTMAP_TRACE_BACKEND=auto|hardware|software` 与请求级覆盖。Opaque 光追几何用每批至多
+  1,048,576 三角形的 BLAS 跨帧构建，TLAS 独立提交并在 trace 前退休构建帧。软件路径、
+  atlas 格式和单页 receiver 准入不变。
 - `duct_texture_codec`（`tools/texture_codec/`）：唯一 DirectXTex CPU 编解码入口；当前真实消费者为材质/环境导入和 Asset Browser 后台缩略图，GPU fixture 与 CPU 质量参考复用同一实现。探针产品发布走 GPU 编码；engine 不依赖它。
 
 ---

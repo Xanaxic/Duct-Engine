@@ -22,6 +22,7 @@ struct LightmapBakeTile {
 
 struct LightmapBakeGpuProgress {
     std::uint32_t percent, skippedTraceTiles, totalTraceTiles, submittedFrames;
+    double traceNs = 0.0, denoiseExportNs = 0.0;
 };
 
 // Each half-page texel has four uint4 records in row order. Create copies texels and borrows

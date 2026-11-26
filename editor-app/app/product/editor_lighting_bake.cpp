@@ -67,7 +67,7 @@ auto StartupRayBakePreference() -> Result<RayBakeBackendPreference> {
 #else
     const auto* value = std::getenv("DUCT_LIGHTMAP_TRACE_BACKEND");
 #endif
-    const std::string_view preference = value ? value : "software";
+    const std::string_view preference = value ? value : "auto";
     if (preference == "software")
         return Result<RayBakeBackendPreference>::Ok(RayBakeBackendPreference::Software);
     if (preference == "auto")
@@ -214,7 +214,7 @@ struct LightingBake::Impl {
     std::optional<shader::Package> lightmapShader;
     std::optional<shader::Package> hardwareLightmapShader;
     const shader::Library* shaderLibrary = nullptr;
-    RayBakeBackendPreference startupRayPreference = RayBakeBackendPreference::Software;
+    RayBakeBackendPreference startupRayPreference = RayBakeBackendPreference::Auto;
     RayBakeBackend lightmapBackend = RayBakeBackend::Software;
     struct LightmapPreparation {
         explicit LightmapPreparation(RayBakeScene input) : source(std::move(input)) {}
@@ -1233,6 +1233,9 @@ struct LightingBake::Impl {
             std::vector<render_runtime::LightmapBakeTile> tiles;
             for (const auto& receiver : input.receivers)
                 tiles.push_back({receiver.x, receiver.y, receiver.size});
+            const auto covered = std::ranges::count_if(
+                input.texels, [](const auto& texel) { return texel.sample[1] != 0; });
+            const auto uploadStarted = platform::ReadMonotonicTimeNs();
             auto createScene = [&]() -> Result<std::unique_ptr<render_runtime::RayBakeGpuScene>> {
                 if (lightmapBackend == RayBakeBackend::Software)
                     return render_runtime::RayBakeGpuScene::Create(gpu, input.ray.scene);
@@ -1251,6 +1254,11 @@ struct LightingBake::Impl {
                                 *scene, package, std::as_bytes(std::span{input.texels}),
                                 input.width, input.height, tiles, request->quality.lightmapPairs));
             rayBakeGpu = std::move(scene);
+            DUCT_LOG_INFO(log::Category{"LightingBake"},
+                          "Lightmap upload: mode=%s pairs=%u covered_texels=%zu ms=%.3f",
+                          lightmapBackend == RayBakeBackend::Hardware ? "hardware" : "software",
+                          request->quality.lightmapPairs, static_cast<std::size_t>(covered),
+                          (platform::ReadMonotonicTimeNs() - uploadStarted) / 1e6);
             input.ray.scene = std::vector<BakeUint4>{};
             input.ray.hardware.clear();
             input.texels = std::vector<TexelWorkItem>{};
@@ -1267,11 +1275,16 @@ struct LightingBake::Impl {
             if (lightmapWork->IsComplete()) {
                 if (!cancelled) {
                     const auto progress = lightmapWork->Progress();
+                    const auto hardware = rayBakeGpu->HardwareBuildStats();
                     DUCT_LOG_INFO(
                         log::Category{"LightingBake"},
-                        "Lightmap GPU: skipped_tiles=%u total_tiles=%u submitted_frames=%u",
+                        "Lightmap GPU: skipped_tiles=%u total_tiles=%u submitted_frames=%u "
+                        "blas=%zu blas_ms=%.3f tlas_ms=%.3f trace_ms=%.3f denoise_export_ms=%.3f",
                         progress.skippedTraceTiles, progress.totalTraceTiles,
-                        progress.submittedFrames);
+                        progress.submittedFrames, hardware.uniqueBlas, hardware.blasNs / 1e6,
+                        hardware.tlasNs / 1e6, progress.traceNs / 1e6,
+                        progress.denoiseExportNs / 1e6);
+                    const auto publishStarted = platform::ReadMonotonicTimeNs();
                     auto& input = *lightmapInput;
                     auto pixels = lightmapWork->TakePixels();
                     if (publishLightmaps) {
@@ -1298,8 +1311,9 @@ struct LightingBake::Impl {
                     if (observed)
                         feedback = "Lightmaps baked in memory";
                     DUCT_LOG_INFO(log::Category{"LightingBake"},
-                                  "Lightmaps baked in memory: %zu receivers",
-                                  input.receivers.size());
+                                  "Lightmaps baked in memory: %zu receivers, publish_ms=%.3f",
+                                  input.receivers.size(),
+                                  (platform::ReadMonotonicTimeNs() - publishStarted) / 1e6);
                     status.phase = LightingBakePhase::Capturing;
                 }
                 DUCT_TRY(ReleaseLightmapWork());

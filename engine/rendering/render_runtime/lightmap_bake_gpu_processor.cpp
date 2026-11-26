@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -92,9 +93,12 @@ struct LightmapBakeGpuProcessor::Impl {
     std::uint32_t pass = 0; // 0=trace, 1..3=filter, 4=encode, 5=pack/readback
     std::uint32_t batch = 0, submittedTraceTiles = 0;
     double traceTileNs = 0.0;
+    double traceNs = 0.0, denoiseExportNs = 0.0;
+    std::chrono::steady_clock::time_point recordedAt;
     TileLayout tileLayout{};
     ResourceState workState = ResourceState::Common;
     bool recorded = false, pending = false, cancelled = false, untrackable = false;
+    bool building = false;
 
     auto Initialize(const shader::Package& package, std::uint32_t maxSize) -> Result<void> {
         const auto& limits = device.GetFeatureProfile().limits;
@@ -321,11 +325,17 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
     auto& p = *impl_;
     if (p.cancelled || p.readbackError || p.pending || p.recorded || p.receiver == p.tiles.size())
         return Result<void>::Ok();
+    auto& b = graph.GetBuilder();
+    DUCT_TRY_ASSIGN(p.building, p.rayScene.AppendHardwareBuild(b));
+    if (p.building) {
+        p.frame = frame;
+        p.recorded = true;
+        return Result<void>::Ok();
+    }
     const auto tile = p.tiles[p.receiver];
     const auto n = tile.size * tile.size;
     DUCT_TRY_ASSIGN(p.tileLayout, Layout(tile.size, p.device.GetFeatureProfile().limits));
-    auto& b = graph.GetBuilder();
-    DUCT_TRY_ASSIGN(const auto tlas, p.rayScene.AppendHardwareBuild(b));
+    DUCT_TRY_ASSIGN(const auto tlas, p.rayScene.ImportHardwareTrace(b));
     const auto scene = p.rayScene.Import(b);
     const auto work =
         b.ImportBuffer("Lightmap receiver work", p.work,
@@ -335,6 +345,7 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
                         .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner});
     p.frame = frame;
     p.recorded = true;
+    p.recordedAt = std::chrono::steady_clock::now();
     if (!p.receiverUploaded)
         DUCT_TRY(p.UploadRows(b, work, tile));
     const auto& occupied = p.occupied[p.receiver];
@@ -422,8 +433,12 @@ auto LightmapBakeGpuProcessor::FinishFrame(std::optional<GpuRetirementToken> sub
     }
     p.lastUse = submitted;
     p.pending = true;
-    p.receiverUploaded = true;
     ++p.submittedFrames;
+    if (p.building) {
+        p.rayScene.RecordBuildSubmission(*submitted);
+        return Result<void>::Ok();
+    }
+    p.receiverUploaded = true;
     p.rayScene.RecordSubmission(*submitted);
     p.workState = p.pass == 5 ? ResourceState::CopySrc : ResourceState::ShaderWrite;
     if (p.ticket.IsValid())
@@ -440,6 +455,15 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
         return Result<void>::Err(Error{*p.readbackError});
     if (!p.pending || !p.device.IsGpuProgressRetired(p.lastUse->progress))
         return Result<void>::Ok();
+    if (p.building) {
+        DUCT_TRY_ASSIGN(const bool ready, p.rayScene.PollHardwareBuild());
+        p.pending = !ready;
+        return Result<void>::Ok();
+    }
+    if (p.pass != 0)
+        p.denoiseExportNs += std::chrono::duration<double, std::nano>(
+                                 std::chrono::steady_clock::now() - p.recordedAt)
+                                 .count();
     const auto tile = p.tiles[p.receiver];
     if (p.ticket.IsValid()) {
         const auto page = p.tileLayout.pitch * static_cast<std::size_t>(tile.size);
@@ -486,6 +510,7 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
                                                      limits.timestampPeriodNs)
                                   : 0.0;
             const auto nsPerTile = ns / p.submittedTraceTiles;
+            p.traceNs += ns;
             p.traceTileNs = p.batch == p.pairs ? nsPerTile : 0.0;
             if (nsPerTile <= 0) {
                 p.pairBudget = 1;
@@ -526,7 +551,9 @@ auto LightmapBakeGpuProcessor::Progress() const noexcept -> LightmapBakeGpuProgr
     return {.percent = static_cast<std::uint32_t>(100 * p.completedWork / p.totalWork),
             .skippedTraceTiles = p.skippedTraceTiles,
             .totalTraceTiles = p.totalTraceTiles,
-            .submittedFrames = p.submittedFrames};
+            .submittedFrames = p.submittedFrames,
+            .traceNs = p.traceNs,
+            .denoiseExportNs = p.denoiseExportNs};
 }
 
 auto LightmapBakeGpuProcessor::TakePixels() -> std::vector<std::byte> {

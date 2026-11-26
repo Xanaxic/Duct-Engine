@@ -3,6 +3,7 @@
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/render_assets/environment/cube_prefilter.h"
 #include "engine/rendering/render_assets/environment/cube_radiance.h"
+#include "engine/rendering/render_residency/render_residency_manager.h"
 #include "engine/rendering/render_runtime/irradiance_bake_gpu_volume.h"
 #include "engine/rendering/render_runtime/lighting_bake_gpu_processor.h"
 #include "engine/rendering/render_runtime/lightmap_bake_gpu_processor.h"
@@ -11,6 +12,7 @@
 #include "engine/rendering/render_runtime/reflection_cube_encoder.h"
 #include "engine/rendering/rhi/rhi_timestamp.h"
 #include "engine/rendering/shader_system/shader_library.h"
+#include "engine/resource/resource_types/mesh_resource.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/rendering/rhi_resource_test_context.h"
 #include "tools/texture_codec/texture_codec.h"
@@ -501,7 +503,9 @@ class LightingBakeGpu : public RhiResourceContract {
     }
 
     void QueryComputeFixture(std::string_view fixture, std::span<float4> result,
-                             AccelerationStructureHandle tlas = {}) {
+                             AccelerationStructureHandle tlas = {},
+                             std::span<float4> alternate = {},
+                             AccelerationStructureHandle alternateTlas = {}) {
         const auto path = std::string(DUCT_RHI_SHADER_DIR) + "/" + std::string(fixture) +
                           (kResourceBackend == Backend::Vulkan ? ".spv" : ".dxil");
         std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -537,113 +541,141 @@ class LightingBakeGpu : public RhiResourceContract {
             {.computeShader = shader.Unwrap(), .pipelineLayout = layout.Unwrap()});
         ASSERT_TRUE(pipeline.IsOk()) << FormatError(pipeline.GetError());
         computePipelines_.push_back(pipeline.Unwrap());
-        auto group = device_->AllocateBindGroup(groupLayout.Unwrap());
-        ASSERT_TRUE(group.IsOk());
-        bindGroups_.push_back(group.Unwrap());
-        const auto size = result.size_bytes();
-        const auto buffer =
-            Buffer({.size = size, .usage = BufferUsage::Storage | BufferUsage::TransferSrc});
-        const auto readback = Buffer({.size = size,
-                                      .usage = BufferUsage::TransferDst,
-                                      .memoryUsage = MemoryUsage::GpuToCpu});
-        const std::array writes{
-            BindGroupWrite{.bindGroup = group.Unwrap(),
-                           .binding = 0,
-                           .type = BindingType::StorageBuffer,
-                           .buffer = {.buffer = buffer, .range = size, .stride = 16}},
-            BindGroupWrite{.bindGroup = group.Unwrap(),
-                           .binding = 2,
-                           .type = BindingType::AccelerationStructure,
-                           .accelerationStructure = tlas}};
-        if (tlas.IsValid()) {
-            auto wrong = writes[1];
-            wrong.accelerationStructure = rayStructures_.front();
-            EXPECT_TRUE(device_->UpdateBindGroup(std::span{&wrong, 1}).IsErr());
-            wrong.accelerationStructure = {tlas.index, tlas.generation + 1};
-            EXPECT_TRUE(device_->UpdateBindGroup(std::span{&wrong, 1}).IsErr());
-        }
-        const auto updated = device_->UpdateBindGroup(std::span{writes}.first(bindingCount));
-        ASSERT_TRUE(updated.IsOk()) << FormatError(updated.GetError());
+        auto runtime = gpu_runtime::Runtime::Create({.device = device_.get()});
+        ASSERT_TRUE(runtime.IsOk()) << FormatError(runtime.GetError());
+        gpu_.emplace(std::move(runtime).Unwrap());
         auto* commands = BeginCommands();
         ASSERT_NE(commands, nullptr);
         frame_graph::Graph graph;
         auto& builder = graph.GetBuilder();
-        auto as = frame_graph::kInvalidResourceHandle;
-        if (tlas.IsValid()) {
-            const auto info = device_->GetAccelerationStructureInfo(tlas);
-            ASSERT_TRUE(info.IsOk()) << FormatError(info.GetError());
-            const auto imported = builder.ImportAccelerationStructure(
-                "fixture TLAS", tlas,
-                {.sizeBytes = info.Unwrap().sizeBytes,
-                 .initialState = ResourceState::AccelerationStructureRead,
-                 .initialReadStages = ShaderStageMask::Compute});
-            ASSERT_TRUE(imported.IsOk()) << FormatError(imported.GetError());
-            as = imported.Unwrap();
-        }
-        const auto storage = builder.ImportBuffer(
-            "compute fixture", buffer,
-            {.sizeBytes = size,
-             .usage = BufferUsage::Storage | BufferUsage::TransferSrc,
-             .initialState = ResourceState::Common,
-             .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
-             .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
-        const auto destination = builder.ImportBuffer(
-            "compute fixture readback", readback,
-            {.sizeBytes = size,
-             .usage = BufferUsage::TransferDst,
-             .memoryUsage = MemoryUsage::GpuToCpu,
-             .initialState = ResourceState::CopyDst,
-             .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
-             .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
-        ASSERT_TRUE(
-            builder
-                .BeginPass("compute fixture", frame_graph::PassType::Compute,
-                           [&](frame_graph::ExecuteContext& context) -> Result<void> {
-                               DUCT_TRY(context.commandList.SetComputePipeline(pipeline.Unwrap()));
-                               DUCT_TRY(context.commandList.SetComputeBindGroup(0, layout.Unwrap(),
-                                                                                group.Unwrap()));
-                               return context.commandList.Dispatch(
-                                   static_cast<std::uint32_t>(result.size()), 1, 1);
-                           },
-                           {.hasSideEffects = true})
-                .IsOk());
-        if (as != frame_graph::kInvalidResourceHandle) {
+        const std::array outputs{result, alternate};
+        const std::array structures{tlas, alternateTlas};
+        std::array<BufferHandle, 2> readbacks{};
+        std::array<BindGroupHandle, 2> bindings{};
+        const auto count = alternate.empty() ? 1U : 2U;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            auto group =
+                gpu_->AllocateBindGroup({.layout = groupLayout.Unwrap(),
+                                         .kind = gpu_runtime::DescriptorKind::StorageBuffer,
+                                         .debugName = "fixture ray query"});
+            ASSERT_TRUE(group.IsOk());
+            bindings[i] = group.Unwrap();
+            const auto size = outputs[i].size_bytes();
+            const auto buffer =
+                Buffer({.size = size, .usage = BufferUsage::Storage | BufferUsage::TransferSrc});
+            const auto readback = Buffer({.size = size,
+                                          .usage = BufferUsage::TransferDst,
+                                          .memoryUsage = MemoryUsage::GpuToCpu});
+            readbacks[i] = readback;
+            const std::array writes{
+                BindGroupWrite{.bindGroup = group.Unwrap(),
+                               .binding = 0,
+                               .type = BindingType::StorageBuffer,
+                               .buffer = {.buffer = buffer, .range = size, .stride = 16}},
+                BindGroupWrite{.bindGroup = group.Unwrap(),
+                               .binding = 2,
+                               .type = BindingType::AccelerationStructure,
+                               .accelerationStructure = structures[i]}};
+            if (structures[i].IsValid()) {
+                auto wrong = writes[1];
+                wrong.accelerationStructure = rayStructures_.front();
+                EXPECT_TRUE(device_->UpdateBindGroup(std::span{&wrong, 1}).IsErr());
+                wrong.accelerationStructure = {structures[i].index, structures[i].generation + 1};
+                EXPECT_TRUE(device_->UpdateBindGroup(std::span{&wrong, 1}).IsErr());
+            }
+            const auto updated = device_->UpdateBindGroup(std::span{writes}.first(bindingCount));
+            ASSERT_TRUE(updated.IsOk()) << FormatError(updated.GetError());
+            auto as = frame_graph::kInvalidResourceHandle;
+            if (structures[i].IsValid()) {
+                const auto info = device_->GetAccelerationStructureInfo(structures[i]);
+                ASSERT_TRUE(info.IsOk()) << FormatError(info.GetError());
+                const auto imported = builder.ImportAccelerationStructure(
+                    "fixture TLAS", structures[i],
+                    {.sizeBytes = info.Unwrap().sizeBytes,
+                     .initialState = ResourceState::AccelerationStructureRead,
+                     .initialReadStages = ShaderStageMask::Compute});
+                ASSERT_TRUE(imported.IsOk()) << FormatError(imported.GetError());
+                as = imported.Unwrap();
+            }
+            const auto storage = builder.ImportBuffer(
+                "compute fixture", buffer,
+                {.sizeBytes = size,
+                 .usage = BufferUsage::Storage | BufferUsage::TransferSrc,
+                 .initialState = ResourceState::Common,
+                 .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+                 .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
+            const auto destination = builder.ImportBuffer(
+                "compute fixture readback", readback,
+                {.sizeBytes = size,
+                 .usage = BufferUsage::TransferDst,
+                 .memoryUsage = MemoryUsage::GpuToCpu,
+                 .initialState = ResourceState::CopyDst,
+                 .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+                 .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
+            ASSERT_TRUE(
+                builder
+                    .BeginPass(
+                        "compute fixture " + std::to_string(i), frame_graph::PassType::Compute,
+                        [&, binding = group.Unwrap(), threads = outputs[i].size()](
+                            frame_graph::ExecuteContext& context) -> Result<void> {
+                            DUCT_TRY(context.commandList.SetComputePipeline(pipeline.Unwrap()));
+                            DUCT_TRY(context.commandList.SetComputeBindGroup(0, layout.Unwrap(),
+                                                                             binding));
+                            return context.commandList.Dispatch(static_cast<std::uint32_t>(threads),
+                                                                1, 1);
+                        },
+                        {.hasSideEffects = true})
+                    .IsOk());
+            if (as != frame_graph::kInvalidResourceHandle)
+                ASSERT_TRUE(
+                    builder
+                        .ReadAccelerationStructure(as, frame_graph::FrameAccessStage::ComputeShader,
+                                                   frame_graph::FrameQueueIntent::Graphics)
+                        .IsOk());
             ASSERT_TRUE(builder
-                            .ReadAccelerationStructure(as,
-                                                       frame_graph::FrameAccessStage::ComputeShader,
-                                                       frame_graph::FrameQueueIntent::Graphics)
+                            .Write(storage, ResourceState::ShaderWrite,
+                                   frame_graph::FrameAccessStage::ComputeShader,
+                                   frame_graph::FrameQueueIntent::Graphics)
+                            .IsOk());
+            ASSERT_TRUE(builder
+                            .BeginPass("compute fixture readback " + std::to_string(i),
+                                       frame_graph::PassType::Copy,
+                                       [=](frame_graph::ExecuteContext& context) -> Result<void> {
+                                           return context.commandList.CopyBufferRegion(
+                                               buffer, 0, readback, 0, size);
+                                       },
+                                       {.hasSideEffects = true})
+                            .IsOk());
+            ASSERT_TRUE(builder
+                            .Read(storage, ResourceState::CopySrc,
+                                  frame_graph::FrameAccessStage::Transfer,
+                                  frame_graph::FrameQueueIntent::Graphics)
+                            .IsOk());
+            ASSERT_TRUE(builder
+                            .Write(destination, ResourceState::CopyDst,
+                                   frame_graph::FrameAccessStage::Transfer,
+                                   frame_graph::FrameQueueIntent::Graphics)
                             .IsOk());
         }
-        ASSERT_TRUE(builder
-                        .Write(storage, ResourceState::ShaderWrite,
-                               frame_graph::FrameAccessStage::ComputeShader,
-                               frame_graph::FrameQueueIntent::Graphics)
-                        .IsOk());
-        ASSERT_TRUE(builder
-                        .BeginPass("compute fixture readback", frame_graph::PassType::Copy,
-                                   [&](frame_graph::ExecuteContext& context) -> Result<void> {
-                                       return context.commandList.CopyBufferRegion(
-                                           buffer, 0, readback, 0, size);
-                                   },
-                                   {.hasSideEffects = true})
-                        .IsOk());
-        ASSERT_TRUE(builder
-                        .Read(storage, ResourceState::CopySrc,
-                              frame_graph::FrameAccessStage::Transfer,
-                              frame_graph::FrameQueueIntent::Graphics)
-                        .IsOk());
-        ASSERT_TRUE(builder
-                        .Write(destination, ResourceState::CopyDst,
-                               frame_graph::FrameAccessStage::Transfer,
-                               frame_graph::FrameQueueIntent::Graphics)
-                        .IsOk());
         const auto compiled = graph.Compile();
         ASSERT_TRUE(compiled.IsOk()) << FormatError(compiled.GetError());
         const auto executed = graph.Execute(*device_, *commands, {});
         ASSERT_TRUE(executed.IsOk()) << FormatError(executed.GetError());
-        ASSERT_TRUE(SubmitAndWait(*commands));
-        ASSERT_TRUE(
-            device_->ReadBuffer(readback, 0, std::as_writable_bytes(std::span{result})).IsOk());
+        const auto frame = device_->GetFrameResourceContext();
+        ASSERT_TRUE(frame.IsOk());
+        ASSERT_TRUE(SubmitFixtureCommands(*commands));
+        const GpuRetirementToken token{.queue = GpuQueueClass::Graphics,
+                                       .progress = device_->GetLastSubmittedGpuProgress(),
+                                       .frameSerial = frame.Unwrap().frameSerial};
+        for (const auto group : std::span{bindings}.first(count))
+            ASSERT_TRUE(gpu_->RetireBindGroup(group, token).IsOk());
+        gpu_->CollectRetired();
+        ASSERT_TRUE(device_->WaitForFrameCompletion(frame.Unwrap()).IsOk());
+        gpu_->CollectRetired();
+        EXPECT_FALSE(gpu_->CaptureLeakReport().HasLeaks());
+        for (std::uint32_t i = 0; i < count; ++i)
+            ASSERT_TRUE(
+                device_->ReadBuffer(readbacks[i], 0, std::as_writable_bytes(outputs[i])).IsOk());
     }
     void ExpectBorder(const std::vector<std::uint16_t>& pixels, std::uint32_t width,
                       std::uint32_t inner, std::uint32_t channels, std::uint32_t originX = 0,
@@ -657,7 +689,7 @@ class LightingBakeGpu : public RhiResourceContract {
                         pixels[((originY + from[1]) * width + originX + from[0]) * channels + c]);
             }
     }
-    auto SubmitAndWait(CommandList& commands) -> bool {
+    auto SubmitFixtureCommands(CommandList& commands) -> bool {
         auto info = device_->GetPresentationTargetInfo(target_);
         EXPECT_TRUE(info.IsOk());
         if (info.IsErr())
@@ -672,13 +704,17 @@ class LightingBakeGpu : public RhiResourceContract {
         rendering.renderHeight = info.Unwrap().height;
         EXPECT_TRUE(commands.BeginRendering(rendering).IsOk());
         EXPECT_TRUE(commands.EndRendering().IsOk());
-        auto frame = device_->GetFrameResourceContext();
-        EXPECT_TRUE(frame.IsOk());
         EXPECT_TRUE(commands.End().IsOk());
         auto submit = device_->SubmitAndPresent(std::move(*batch_), commands);
         batch_.reset();
         EXPECT_TRUE(submit.IsOk()) << FormatError(submit.GetError());
-        if (submit.IsErr())
+        return submit.IsOk() && !HasFailure();
+    }
+
+    auto SubmitAndWait(CommandList& commands) -> bool {
+        const auto frame = device_->GetFrameResourceContext();
+        EXPECT_TRUE(frame.IsOk());
+        if (frame.IsErr() || !SubmitFixtureCommands(commands))
             return false;
         EXPECT_TRUE(device_->WaitForFrameCompletion(frame.Unwrap()).IsOk());
         return !HasFailure();
@@ -693,14 +729,49 @@ class LightingBakeGpu : public RhiResourceContract {
     std::array<TextureHandle, 3> atlases_{};
 };
 
+TEST_F(LightingBakeGpu, RayBuildMeshLeasePinsNativeBuffersUnderResidencyPressure) {
+    if (!device_->GetFeatureProfile().supportsInlineRayQuery)
+        GTEST_SKIP() << "Device does not support Compute Inline RayQuery";
+    auto made = gpu_runtime::Runtime::Create({.device = device_.get()});
+    ASSERT_TRUE(made.IsOk()) << FormatError(made.GetError());
+    auto& gpu = made.Unwrap();
+    render_residency::Manager residency(*device_, gpu, {}, {});
+    const resource::MeshResource mesh{{{{0, 0, 0}}, {{1, 0, 0}}, {{0, 1, 0}}}, {0, 1, 2}};
+    const resource::Handle<resource::MeshResource> pinned{22, 1}, evictable{23, 1};
+    auto acquired = residency.AcquireRayBuildMesh(pinned, mesh);
+    ASSERT_TRUE(acquired.IsOk()) << FormatError(acquired.GetError());
+    auto lease = std::move(acquired).Unwrap();
+    const auto vb = lease->vertices, ib = lease->indices;
+    ASSERT_TRUE(residency.GetOrUploadMesh(evictable, mesh).IsOk());
+    const GpuMemoryBudgetSnapshot pressure{.sampleSerial = 1,
+                                           .heaps = {{.domain = GpuMemoryDomain::DeviceLocal,
+                                                      .budgetClass = GpuMemoryBudgetClass::Default,
+                                                      .usageBytes = 95,
+                                                      .budgetBytes = 100,
+                                                      .budgetSupported = true}}};
+    EXPECT_EQ(residency.ApplyMemoryPressure(pressure, 400).evictionsPerformed, 1U);
+    EXPECT_EQ(residency.GetMesh(evictable), nullptr);
+    EXPECT_NE(residency.GetMesh(pinned), nullptr);
+    EXPECT_TRUE(device_->GetBufferInfo(vb).IsOk());
+    EXPECT_TRUE(device_->GetBufferInfo(ib).IsOk());
+    lease.reset();
+    EXPECT_EQ(residency.ApplyMemoryPressure(pressure, 401).evictionsPerformed, 1U);
+    EXPECT_EQ(residency.GetMesh(pinned), nullptr);
+    device_->WaitIdle();
+    gpu.CollectRetired();
+    EXPECT_TRUE(device_->GetBufferInfo(vb).IsErr());
+    EXPECT_TRUE(device_->GetBufferInfo(ib).IsErr());
+    EXPECT_FALSE(gpu.CaptureLeakReport().HasLeaks());
+}
+
 TEST_F(LightingBakeGpu, InlineRayQueryUsesTheOriginalRayIntervalAndInstanceIdentity) {
     if (!device_->GetFeatureProfile().supportsInlineRayQuery)
         GTEST_SKIP() << "Device does not support Compute Inline RayQuery";
     const auto structures = BuildFixtureStructures();
     ASSERT_TRUE(structures.IsOk()) << FormatError(structures.GetError());
-    std::array<float4, 9> result{};
-    ASSERT_NO_FATAL_FAILURE(
-        QueryComputeFixture("ray_bake_hit_hw.comp", result, structures.Unwrap()[0]));
+    std::array<float4, 9> result{}, second{};
+    ASSERT_NO_FATAL_FAILURE(QueryComputeFixture(
+        "ray_bake_hit_hw.comp", result, structures.Unwrap()[0], second, structures.Unwrap()[1]));
     EXPECT_NEAR(result[0].x, .375F, 1e-6F);
     EXPECT_NEAR(result[0].y, .125F, 1e-6F);
     EXPECT_NEAR(result[0].z, .5F, 1e-6F);
@@ -731,10 +802,8 @@ TEST_F(LightingBakeGpu, InlineRayQueryUsesTheOriginalRayIntervalAndInstanceIdent
     }
     EXPECT_FLOAT_EQ(result[8].y, 3.F);
 
-    ASSERT_NO_FATAL_FAILURE(
-        QueryComputeFixture("ray_bake_hit_hw.comp", result, structures.Unwrap()[1]));
-    EXPECT_FLOAT_EQ(result[8].w, 0.F);
-    EXPECT_FLOAT_EQ(result[2].w, 51.F);
+    EXPECT_FLOAT_EQ(second[8].w, 0.F);
+    EXPECT_FLOAT_EQ(second[2].w, 51.F);
 }
 
 TEST_F(LightingBakeGpu, SharedTraceReturnsBarycentricsOnTriangleInteriorsAndEdges) {
