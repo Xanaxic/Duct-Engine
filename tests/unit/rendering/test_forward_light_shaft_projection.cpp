@@ -2,6 +2,7 @@
 
 #include "engine/core/math/vec3.h"
 
+#include <cmath>
 #include <gtest/gtest.h>
 #include <utility>
 
@@ -43,4 +44,35 @@ TEST(ForwardLightShaftProjection, FourEdgesFadeUsingUnclampedLogicalCoordinates)
     EXPECT_FALSE(ProjectLightShaftSun(projection, {0, 0, 1}).has_value());
     EXPECT_FALSE(ProjectLightShaftSun(math::float4x4::Ortho(-1, 1, -1, 1, .1F, 40.F), {0, 0, -1})
                      .has_value());
+}
+
+TEST(ForwardLightShaftProjection, RadialCascadeExpandsToNormalizedLogarithmicKernel) {
+    const auto [fine, coarse] = duct::render_pipeline_forward::LightShaftRadialKernels();
+    const double q = std::pow(.50, 1.0 / 144.0);
+    const double d = std::pow(.05, 1.0 / 144.0);
+    const double norm = (1.0 - d) / (1.0 - .05);
+    double total = 0.0;
+    double constantDonor = 0.0, exactDonor = 0.0;
+    for (int k = 0; k < 12; ++k) {
+        for (int j = 0; j < 12; ++j) {
+            const int m = 12 * k + j;
+            const double scale =
+                fine[1] * std::pow(double{fine[0]}, j) * coarse[1] * std::pow(double{coarse[0]}, k);
+            const double weight =
+                fine[3] * std::pow(double{fine[2]}, j) * coarse[3] * std::pow(double{coarse[2]}, k);
+            const double expectedScale = std::pow(q, m + .5);
+            const double expectedWeight = norm * std::pow(d, m);
+            EXPECT_NEAR(scale, expectedScale, 5e-7) << m;
+            EXPECT_NEAR(1.0 / scale, 1.0 / expectedScale, 2e-6) << m;
+            EXPECT_NEAR(weight, expectedWeight, 4e-8) << m;
+            EXPECT_NEAR(weight * scale * scale, expectedWeight * expectedScale * expectedScale,
+                        6e-8)
+                << m;
+            total += weight;
+            constantDonor += weight * scale * scale;
+            exactDonor += expectedWeight * expectedScale * expectedScale;
+        }
+    }
+    EXPECT_NEAR(total, 1.0, 7e-7);
+    EXPECT_NEAR(constantDonor, exactDonor, 7e-7);
 }

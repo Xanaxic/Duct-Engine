@@ -1,4 +1,14 @@
-#include "light_shaft_parameters.hlsli"
+struct RadialParameters {
+    uint4 extents;
+    float4 sunUvScale;
+    float4 kernel; // baseScale, initScale, stepDecay, weightNorm
+};
+
+#ifdef __spirv__
+[[vk::push_constant]] ConstantBuffer<RadialParameters> parameters;
+#else
+ConstantBuffer<RadialParameters> parameters : register(b0, space1);
+#endif
 
 #ifdef __spirv__
 [[vk::binding(0, 0), vk::combinedImageSampler]]
@@ -28,21 +38,24 @@ float4 SampleMask(float2 uv) {
 void main(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= parameters.extents.zw))
         return;
-    const float4 center = shaftMask.Load(int3(id.xy, 0));
     const float2 sun = parameters.sunUvScale.xy;
     const float2 delta = (float2(id.xy) + 0.5) / float2(parameters.extents.zw) - sun;
+    const float base = parameters.kernel.x;
+    const float decay = parameters.kernel.z;
+    float2 inward = delta * parameters.kernel.y;
+    float2 outward = delta / parameters.kernel.y;
+    float w = parameters.kernel.w;
+    float influx = w * parameters.kernel.y * parameters.kernel.y;
     float4 redistributed = 0.0;
-    // Zero donors and zero receivers cannot participate in the respective exchange.
-    const bool receiver = center.a > 0.0;
-    const bool donor = any(center.rgb > 0.0);
+    // Neither channel may depend on the center mask: the other dispatch can sample
+    // this intermediate value from a pixel of the opposite class.
     [loop] for (uint i = 0; i < 12; ++i) {
-        const float t = (float(i) + 0.5) / 12.0;
-        const float a = 1.0 - 0.35 * t;
-        const float w = (1.0 - 0.5 * t) / 9.0;
-        if (receiver)
-            redistributed.rgb += (w * a * a) * SampleMask(sun + a * delta).rgb;
-        if (donor)
-            redistributed.a += w * SampleMask(sun + delta / a).a;
+        redistributed.rgb += influx * SampleMask(sun + inward).rgb;
+        redistributed.a += w * SampleMask(sun + outward).a;
+        inward *= base;
+        outward *= rcp(base);
+        influx *= decay * base * base;
+        w *= decay;
     }
     shaftRadial[id.xy] = redistributed;
 }

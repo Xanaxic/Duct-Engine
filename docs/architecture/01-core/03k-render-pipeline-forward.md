@@ -183,10 +183,13 @@ with positive effective irradiance. Orthographic views, debug views, and capture
 passes. A Physical Sky fallback sun cannot activate them.
 
 Forward reads the opaque scene HDR after camera-medium composition and before previews,
-BLEND, TAA/CAS, exposure, bloom, and tonemapping. Three compute passes own transient
+BLEND, TAA/CAS, exposure, bloom, and tonemapping. Four compute passes own transient
 RGBA16F resources per output: a half-resolution donor/receiver mask, a half-resolution
-radial result, and a new full-resolution SceneColor. The radial filter uses 12 deterministic
-samples, zero outside the viewport, and the area Jacobian for the gather toward the sun.
+fine and coarse radial results, and a new full-resolution SceneColor. Two dispatches of the same
+12-tap shader multiply the scales to form 144 logarithmically spaced taps down to half the sun
+distance, with a 5% exponential tail. Both dispatches write incoming and outgoing terms,
+use zero outside the viewport and include the area Jacobian in the incoming term.
+The intermediate is bilinearly sampled in RGBA16F.
 The final pass transfers capped radiance from sky to geometry, upsamples each term using
 same-class prepass coverage and retains source alpha. It does not modify Froxel scattering or
 introduce a second solar contribution.

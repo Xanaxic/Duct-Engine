@@ -35,12 +35,36 @@ struct ShaftParameters {
     std::array<float, 4> inverseDepth;
 };
 static_assert(sizeof(ShaftParameters) == 96);
+struct RadialParameters {
+    std::array<std::uint32_t, 4> extents;
+    std::array<float, 4> sunUvScale;
+    LightShaftRadialKernel kernel;
+};
+static_assert(sizeof(RadialParameters) == 48);
+
+enum PassSlot : std::size_t { Mask, Fine, Coarse, Composite };
+constexpr std::array<std::size_t, 4> kProgramForSlot{0, 1, 1, 2};
 
 auto Smoothstep(float a, float b, float value) noexcept -> float {
     const float t = std::clamp((value - a) / (b - a), 0.0F, 1.0F);
     return t * t * (3.0F - 2.0F * t);
 }
 } // namespace
+
+auto LightShaftRadialKernels() noexcept -> std::array<LightShaftRadialKernel, 2> {
+    constexpr double samples = 144.0;
+    static const auto kernels = [] {
+        const double q = std::pow(0.50, 1.0 / samples);
+        const double d = std::pow(0.05, 1.0 / samples);
+        const auto kernel = [](double base, double start, double decay) -> LightShaftRadialKernel {
+            return {static_cast<float>(base), static_cast<float>(start), static_cast<float>(decay),
+                    static_cast<float>((1.0 - decay) / (1.0 - std::pow(decay, 12.0)))};
+        };
+        return std::array{kernel(q, std::sqrt(q), d),
+                          kernel(std::pow(q, 12.0), 1.0, std::pow(d, 12.0))};
+    }();
+    return kernels;
+}
 
 auto ProjectLightShaftSun(const math::float4x4& renderProjection,
                           math::float3 viewDirection) noexcept -> std::optional<LightShaftSun> {
@@ -71,9 +95,11 @@ auto LightShaftPass::Ensure(gpu_runtime::Runtime& gpu, const shader::Library& li
         {.format = kFormat, .usage = kOutputUsage, .debugName = "Directional light shafts"},
         device.QueryTextureFormatSupport(kFormat)));
     const auto create = [&]() -> Result<void> {
-        const rhi::PushConstantRange push{.stages = rhi::ShaderStageMask::Compute,
-                                          .size = sizeof(ShaftParameters)};
         for (std::size_t i = 0; i < programs_.size(); ++i) {
+            const rhi::PushConstantRange push{.stages = rhi::ShaderStageMask::Compute,
+                                              .size = i == kProgramForSlot[Fine]
+                                                          ? sizeof(RadialParameters)
+                                                          : sizeof(ShaftParameters)};
             const auto name = kShaderNames[i];
             DUCT_TRY_ASSIGN(const auto package,
                             library.FindVariantStage(
@@ -133,20 +159,21 @@ auto LightShaftPass::Append(fg::Builder& graph, LightShaftFrame& frame,
                                     .debugName = name});
     };
     DUCT_TRY_ASSIGN(frame.mask, create(half, kUsage, "LightShaftMask"));
+    DUCT_TRY_ASSIGN(frame.radialFine, create(half, kUsage, "LightShaftRadialFine"));
     DUCT_TRY_ASSIGN(frame.radial, create(half, kUsage, "LightShaftRadial"));
     DUCT_TRY_ASSIGN(frame.output, create(extent, kOutputUsage, "LightShaftColor"));
-    const auto pass = [&](std::size_t index, const char* name, const char* label,
+    const auto pass = [&](PassSlot slot, const auto& constants, const char* name, const char* label,
                           render::Extent2D size, std::initializer_list<fg::ResourceHandle> inputs,
                           fg::ResourceHandle output) -> Result<void> {
-        const auto p = programs_[index];
+        const auto p = programs_[kProgramForSlot[slot]];
         DUCT_TRY(graph.BeginPass(
             std::string(name) + "/" + std::string(outputId), fg::PassType::Compute,
-            [p, parameters, index, size, &frame](fg::ExecuteContext& ctx) -> Result<void> {
+            [p, constants, slot, size, &frame](fg::ExecuteContext& ctx) -> Result<void> {
                 auto& commands = ctx.commandList;
                 DUCT_TRY(commands.SetComputePipeline(p.pipeline));
-                DUCT_TRY(commands.SetComputeBindGroup(0, p.layout, frame.groups[index]));
+                DUCT_TRY(commands.SetComputeBindGroup(0, p.layout, frame.groups[slot]));
                 DUCT_TRY(commands.PushConstants(p.layout, rhi::ShaderStageMask::Compute, 0,
-                                                std::as_bytes(std::span{&parameters, 1})));
+                                                std::as_bytes(std::span{&constants, 1})));
                 return commands.Dispatch((size.width + 7U) / 8U, (size.height + 7U) / 8U, 1);
             },
             {.displayName = label}));
@@ -154,11 +181,16 @@ auto LightShaftPass::Append(fg::Builder& graph, LightShaftFrame& frame,
             DUCT_TRY(graph.Read(texture, rhi::ResourceState::ShaderRead, kCompute, kGraphics));
         return graph.Write(output, rhi::ResourceState::ShaderWrite, kCompute, kGraphics);
     };
-    DUCT_TRY(pass(0, "light_shaft_mask", "Light shafts: mask", half,
+    DUCT_TRY(pass(Mask, parameters, "light_shaft_mask", "Light shafts: mask", half,
                   {frame.input, frame.depth, frame.normal}, frame.mask));
-    DUCT_TRY(
-        pass(1, "light_shaft_radial", "Light shafts: radial", half, {frame.mask}, frame.radial));
-    return pass(2, "light_shaft_composite", "Light shafts: composite", extent,
+    const auto kernels = LightShaftRadialKernels();
+    DUCT_TRY(pass(Fine, RadialParameters{parameters.extents, parameters.sunUvScale, kernels[0]},
+                  "light_shaft_radial_fine", "Light shafts: fine radial", half, {frame.mask},
+                  frame.radialFine));
+    DUCT_TRY(pass(Coarse, RadialParameters{parameters.extents, parameters.sunUvScale, kernels[1]},
+                  "light_shaft_radial_coarse", "Light shafts: coarse radial", half,
+                  {frame.radialFine}, frame.radial));
+    return pass(Composite, parameters, "light_shaft_composite", "Light shafts: composite", extent,
                 {frame.input, frame.radial, frame.depth, frame.normal}, frame.output);
 }
 
@@ -177,11 +209,13 @@ auto LightShaftPass::BindFrame(gpu_runtime::Runtime& gpu, const fg::Physicalizat
     DUCT_TRY_ASSIGN(const auto depth, resolve(frame.depth));
     DUCT_TRY_ASSIGN(const auto normal, resolve(frame.normal));
     DUCT_TRY_ASSIGN(const auto mask, resolve(frame.mask));
+    DUCT_TRY_ASSIGN(const auto radialFine, resolve(frame.radialFine));
     DUCT_TRY_ASSIGN(const auto radial, resolve(frame.radial));
     DUCT_TRY_ASSIGN(const auto output, resolve(frame.output));
-    const auto bind = [&](std::size_t index, std::span<const rhi::TextureHandle> images,
+    const auto bind = [&](PassSlot slot, std::span<const rhi::TextureHandle> images,
                           rhi::TextureHandle target) -> Result<void> {
-        auto& group = groups[index];
+        const auto index = kProgramForSlot[slot];
+        auto& group = groups[slot];
         if (!group.IsValid()) {
             DUCT_TRY_ASSIGN(
                 group, gpu.AllocateBindGroup({.layout = programs_[index].groupLayout,
@@ -203,9 +237,10 @@ auto LightShaftPass::BindFrame(gpu_runtime::Runtime& gpu, const fg::Physicalizat
                            .storageTexture = {.texture = target}};
         return gpu.UpdateBindGroup(std::span{writes}.first(binding + 1));
     };
-    DUCT_TRY(bind(0, std::array{input, depth, normal}, mask));
-    DUCT_TRY(bind(1, std::array{mask}, radial));
-    DUCT_TRY(bind(2, std::array{input, radial, depth, normal}, output));
+    DUCT_TRY(bind(Mask, std::array{input, depth, normal}, mask));
+    DUCT_TRY(bind(Fine, std::array{mask}, radialFine));
+    DUCT_TRY(bind(Coarse, std::array{radialFine}, radial));
+    DUCT_TRY(bind(Composite, std::array{input, radial, depth, normal}, output));
     frame.groups = groups;
     return Result<void>::Ok();
 }

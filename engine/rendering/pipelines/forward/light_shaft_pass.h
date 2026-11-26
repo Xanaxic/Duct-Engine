@@ -29,13 +29,18 @@ struct LightShaftSun {
                                         math::float3 viewDirection) noexcept
     -> std::optional<LightShaftSun>;
 
-using LightShaftGroups = std::array<rhi::BindGroupHandle, 3>;
+// base scale, initial scale, geometric weight decay, normalized initial weight.
+using LightShaftRadialKernel = std::array<float, 4>;
+[[nodiscard]] auto LightShaftRadialKernels() noexcept -> std::array<LightShaftRadialKernel, 2>;
+
+using LightShaftGroups = std::array<rhi::BindGroupHandle, 4>;
 
 struct LightShaftFrame {
     frame_graph::ResourceHandle input = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle depth = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle normal = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle mask = frame_graph::kInvalidResourceHandle;
+    frame_graph::ResourceHandle radialFine = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle radial = frame_graph::kInvalidResourceHandle;
     frame_graph::ResourceHandle output = frame_graph::kInvalidResourceHandle;
     LightShaftGroups groups{};

@@ -1294,11 +1294,11 @@ resource|scene_renderer.light_shaft_mask|default|compute|PostprocessInput|sceneD
 resource|scene_renderer.light_shaft_mask|default|compute|PostprocessInput|sceneViewNormal|2|combined_image_sampler|compute
 resource|scene_renderer.light_shaft_mask|default|compute|PostprocessInput|shaftMask|3|storage_texture|compute
 push|scene_renderer.light_shaft_mask|default|compute|parameters|compute|0|96
-package|scene_renderer.light_shaft_radial|default|1|0|compute|main|spirv|scene_renderer/light_shaft_radial.comp.spv|dxc.1.9.2602.24.d355aa836|70c9f1b275370dbf8a4bbc61e08855aadfe5583c54fbbe0948ac953702099cbe
-package|scene_renderer.light_shaft_radial|default|1|0|compute|main|dxil|scene_renderer/light_shaft_radial.comp.dxil|dxc.1.9.2602.24.d355aa836|4cf2ce6eea7566c0f7945be722af34613983f2fb8e1763c3151383fada356b17
+package|scene_renderer.light_shaft_radial|default|1|0|compute|main|spirv|scene_renderer/light_shaft_radial.comp.spv|dxc.1.9.2602.24.d355aa836|3d1c607b43415748ee2d34ff6ece9da4c49fe8f8f00f8fc3630f1e3063593a2d
+package|scene_renderer.light_shaft_radial|default|1|0|compute|main|dxil|scene_renderer/light_shaft_radial.comp.dxil|dxc.1.9.2602.24.d355aa836|877bca8e8bff6190ae090ed3842734ee9bee740f042c06cf6077bc3a1deef7a9
 resource|scene_renderer.light_shaft_radial|default|compute|PostprocessInput|shaftMask|0|combined_image_sampler|compute
 resource|scene_renderer.light_shaft_radial|default|compute|PostprocessInput|shaftRadial|1|storage_texture|compute
-push|scene_renderer.light_shaft_radial|default|compute|parameters|compute|0|96
+push|scene_renderer.light_shaft_radial|default|compute|parameters|compute|0|48
 package|scene_renderer.light_shaft_composite|default|1|0|compute|main|spirv|scene_renderer/light_shaft_composite.comp.spv|dxc.1.9.2602.24.d355aa836|576ec2a45ccb236efbf0ccef2f6953cd13781fdbba615e08f75ee74de4d56b8e
 package|scene_renderer.light_shaft_composite|default|1|0|compute|main|dxil|scene_renderer/light_shaft_composite.comp.dxil|dxc.1.9.2602.24.d355aa836|b85a799399a1c0cb15762935686c98c8d1174285649e89f05873c603f387edb3
 resource|scene_renderer.light_shaft_composite|default|compute|PostprocessInput|inputHdr|0|combined_image_sampler|compute
