@@ -2,10 +2,34 @@
 
 #include "shaders/common/ray_bake_constants.inc"
 
+#include "engine/core/identity/artifact_id.h"
+#include "engine/resource/resource_handle.h"
+
 #include <array>
 #include <cstdint>
+#include <vector>
+
+namespace duct::resource {
+class MeshResource;
+}
 
 namespace duct::render_runtime {
+
+enum class RayBakeBackend { Hardware, Software };
+
+struct RayBakeGeometryRange {
+    std::uint32_t indexOffset = 0;
+    std::uint32_t indexCount = 0;
+    friend auto operator==(const RayBakeGeometryRange&, const RayBakeGeometryRange&)
+        -> bool = default;
+};
+
+struct RayBakeHardwareInstance {
+    resource::Handle<resource::MeshResource> mesh;
+    core::ArtifactId geometryKey;
+    std::array<float, 12> objectToBake{};
+    std::vector<RayBakeGeometryRange> ranges;
+};
 
 using BakeUint4 = std::array<std::uint32_t, 4>;
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/resource/resource_handle.h"
+
 #include "engine/rendering/render_core/render_indirect_lighting.h"
 #include "engine/rendering/render_core/residency_metrics.h"
 
@@ -142,6 +144,13 @@ class PipelineControls {
     [[nodiscard]] virtual auto
     GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;
+    [[nodiscard]] virtual auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
+        -> Result<render::RayBuildMeshLease> {
+        (void)handle;
+        return Result<render::RayBuildMeshLease>::Err(ErrorCode::InvalidData,
+                                                      "Pipeline does not expose ray build meshes",
+                                                      ErrorSubsystem::Rendering);
+    }
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics = 0;
     [[nodiscard]] virtual auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> = 0;

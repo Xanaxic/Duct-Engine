@@ -33,6 +33,7 @@ auto ToVkImageLayout(ResourceState state) noexcept -> VkImageLayout {
     case ResourceState::AccelerationStructureBuild:
     case ResourceState::AccelerationStructureRead:
     case ResourceState::AccelerationStructureScratch:
+    case ResourceState::AccelerationStructureBuildInputRead:
         break;
     }
     return VK_IMAGE_LAYOUT_UNDEFINED;
@@ -111,6 +112,13 @@ auto AccessMaskForLayout2(VkImageLayout layout) noexcept -> VkAccessFlags2 {
 auto BufferBarrierScope(ResourceState state, ShaderStageMask shaderReadStages) noexcept
     -> std::pair<VkPipelineStageFlags2, VkAccessFlags2> {
     switch (state) {
+    case ResourceState::AccelerationStructureBuildInputRead:
+        return {VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                VK_ACCESS_2_SHADER_READ_BIT};
+    case ResourceState::AccelerationStructureScratch:
+        return {VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+                    VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR};
     case ResourceState::Undefined:
         return {VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE};
     case ResourceState::CopySrc:

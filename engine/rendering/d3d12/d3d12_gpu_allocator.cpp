@@ -88,7 +88,7 @@ constexpr std::uint32_t kPlacedResourceFamilyCount = 4;
 
 [[nodiscard]] auto BufferFlags(BufferUsage usage) noexcept -> D3D12_RESOURCE_FLAGS {
     D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE;
-    if (HasAnyFlag(usage, BufferUsage::Storage)) {
+    if (HasAnyFlag(usage, BufferUsage::Storage | BufferUsage::AccelerationStructureScratch)) {
         flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     }
     return flags;

@@ -111,13 +111,21 @@ struct LightmapBakeGpuProcessor::Impl {
                                                            .bytecode = package.bytecode.bytes,
                                                            .entryPoint = "main",
                                                            .debugName = "lightmap_bake"}));
+        const auto tlas = rayScene.HardwareTlas();
+        if (tlas.IsValid() != package.featureSet.inlineRayQuery)
+            return Result<void>::Err(Invalid("Lightmap shader does not match the ray bake scene"));
         const std::array entries{BindGroupLayoutEntry{.binding = 0,
                                                       .type = BindingType::StorageBuffer,
                                                       .stages = ShaderStageMask::Compute},
                                  BindGroupLayoutEntry{.binding = 1,
                                                       .type = BindingType::StorageBuffer,
+                                                      .stages = ShaderStageMask::Compute},
+                                 BindGroupLayoutEntry{.binding = 2,
+                                                      .type = BindingType::AccelerationStructure,
                                                       .stages = ShaderStageMask::Compute}};
-        DUCT_TRY_ASSIGN(groupLayout, device.CreateBindGroupLayout({.bindings = entries}));
+        const std::size_t entryCount = tlas.IsValid() ? 3 : 2;
+        DUCT_TRY_ASSIGN(groupLayout, device.CreateBindGroupLayout(
+                                         {.bindings = std::span{entries}.first(entryCount)}));
         const PushConstantRange push{.stages = ShaderStageMask::Compute,
                                      .size = DUCT_LM_PUSH_BYTES};
         DUCT_TRY_ASSIGN(layout,
@@ -142,8 +150,13 @@ struct LightmapBakeGpuProcessor::Impl {
             BindGroupWrite{.bindGroup = group,
                            .binding = 1,
                            .type = BindingType::StorageBuffer,
-                           .buffer = {.buffer = work, .range = workBytes, .stride = 16}}};
-        DUCT_TRY(gpu.UpdateBindGroup(writes), "Lightmap storage range rejected by device");
+                           .buffer = {.buffer = work, .range = workBytes, .stride = 16}},
+            BindGroupWrite{.bindGroup = group,
+                           .binding = 2,
+                           .type = BindingType::AccelerationStructure,
+                           .accelerationStructure = tlas}};
+        DUCT_TRY(gpu.UpdateBindGroup(std::span{writes}.first(entryCount)),
+                 "Lightmap storage or ray query binding rejected by device");
         rows.resize(kItemBytes * maxSize * maxSize);
         DUCT_TRY_ASSIGN(staging, gpu.CreateBuffer({.size = rows.size(),
                                                    .usage = BufferUsage::TransferSrc,
@@ -251,6 +264,20 @@ LightmapBakeGpuProcessor::~LightmapBakeGpuProcessor() {
         Fatal("LightmapBakeGpuProcessor", result.GetError());
 }
 
+auto LightmapBakeGpuProcessor::RequiredWorkBytes(const rhi::DeviceLimits& limits,
+                                                 std::span<const LightmapBakeTile> tiles)
+    -> Result<std::uint64_t> {
+    if (tiles.empty())
+        return Result<std::uint64_t>::Err(Invalid("Lightmap receiver list is empty"));
+    const auto side = std::ranges::max(tiles, {}, &LightmapBakeTile::size).size;
+    DUCT_TRY_ASSIGN(const auto layout, Layout(side, limits));
+    if (layout.bytes > limits.maxStorageBufferRange)
+        return Result<std::uint64_t>::Err(
+            Invalid("Lightmap receiver work exceeds storage-buffer range"));
+    return Result<std::uint64_t>::Ok(layout.bytes + kItemBytes * side * side +
+                                     2ULL * layout.pitch * side);
+}
+
 auto LightmapBakeGpuProcessor::Create(RayBakeGpuScene& scene, const shader::Package& package,
                                       std::span<const std::byte> texels, std::uint32_t width,
                                       std::uint32_t height, std::span<const LightmapBakeTile> tiles,
@@ -298,6 +325,7 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
     const auto n = tile.size * tile.size;
     DUCT_TRY_ASSIGN(p.tileLayout, Layout(tile.size, p.device.GetFeatureProfile().limits));
     auto& b = graph.GetBuilder();
+    DUCT_TRY_ASSIGN(const auto tlas, p.rayScene.AppendHardwareBuild(b));
     const auto scene = p.rayScene.Import(b);
     const auto work =
         b.ImportBuffer("Lightmap receiver work", p.work,
@@ -370,6 +398,10 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
     // Both views are UAVs in the immutable shader ABI, even though the scene view is read-only
     // in shader code. ReadWriteStorage keeps the write-to-read dependency across submissions.
     DUCT_TRY(b.ReadWriteStorage(scene));
+    if (tlas != fg::kInvalidResourceHandle) {
+        DUCT_TRY(b.ReadAccelerationStructure(tlas, fg::FrameAccessStage::ComputeShader,
+                                             fg::FrameQueueIntent::Graphics));
+    }
     DUCT_TRY(b.ReadWriteStorage(work));
     if (p.pass == 5)
         DUCT_TRY(p.Readback(b, work, tile.size));

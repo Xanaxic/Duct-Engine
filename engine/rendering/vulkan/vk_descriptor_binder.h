@@ -56,6 +56,7 @@ struct DescriptorBinderCallbacks {
     std::function<Result<std::reference_wrapper<Texture>>(TextureHandle)> getTexture;
     std::function<Result<TextureInfo>(TextureHandle)> getTextureInfo;
     std::function<Result<std::reference_wrapper<Sampler>>(SamplerHandle)> getSampler;
+    std::function<Result<VkAccelerationStructureKHR>(AccelerationStructureHandle)> getTlas;
 };
 
 struct DescriptorBinderInitInfo {

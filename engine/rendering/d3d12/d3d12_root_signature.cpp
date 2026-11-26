@@ -35,6 +35,7 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
     case BindingType::StorageTexture:
         return D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
     case BindingType::ReadOnlyStorageBuffer:
+    case BindingType::AccelerationStructure:
     case BindingType::CombinedImageSampler:
         return D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     }
@@ -59,6 +60,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
         return Result<BindingType>::Ok(BindingType::StorageBuffer);
     case ShaderResourceKind::ReadOnlyStorageBuffer:
         return Result<BindingType>::Ok(BindingType::ReadOnlyStorageBuffer);
+    case ShaderResourceKind::AccelerationStructure:
+        return Result<BindingType>::Ok(BindingType::AccelerationStructure);
     case ShaderResourceKind::ConstantBuffer:
         return Result<BindingType>::Ok(BindingType::UniformBuffer);
     case ShaderResourceKind::TextureSrv:
@@ -78,6 +81,8 @@ constexpr std::uint32_t kRootSignatureDwordBudget = 64;
         return "storage-buffer";
     case ShaderResourceKind::ReadOnlyStorageBuffer:
         return "read-only-storage-buffer";
+    case ShaderResourceKind::AccelerationStructure:
+        return "acceleration-structure";
     case ShaderResourceKind::ConstantBuffer:
         return "constant-buffer";
     case ShaderResourceKind::TextureSrv:

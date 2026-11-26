@@ -11,6 +11,15 @@ namespace {
 
 using duct::rhi::vulkan::detail::SupportsDepthStencilAttachment;
 
+TEST(VulkanPhysicalDevice, InlineRayQueryRequiresDeviceAddressExtensionsAndBothFeatures) {
+    using duct::rhi::vulkan::detail::SupportsInlineRayQuery;
+    EXPECT_FALSE(SupportsInlineRayQuery(false, true, VK_TRUE, VK_TRUE));
+    EXPECT_FALSE(SupportsInlineRayQuery(true, false, VK_TRUE, VK_TRUE));
+    EXPECT_FALSE(SupportsInlineRayQuery(true, true, VK_FALSE, VK_TRUE));
+    EXPECT_FALSE(SupportsInlineRayQuery(true, true, VK_TRUE, VK_FALSE));
+    EXPECT_TRUE(SupportsInlineRayQuery(true, true, VK_TRUE, VK_TRUE));
+}
+
 struct DeviceExtensionEnumerationScenario {
     VkResult countResult = VK_SUCCESS;
     VkResult listResult = VK_SUCCESS;

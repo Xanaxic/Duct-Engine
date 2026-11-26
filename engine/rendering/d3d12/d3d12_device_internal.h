@@ -32,6 +32,19 @@
 
 namespace duct::rhi::d3d12 {
 
+struct DxrBuildInputs {
+    D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS input{};
+    std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometry;
+
+    [[nodiscard]] auto Native() const noexcept
+        -> D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS {
+        auto result = input;
+        if (!geometry.empty())
+            result.pGeometryDescs = geometry.data();
+        return result;
+    }
+};
+
 struct Device::Impl {
     class CommandList final : public rhi::CommandList {
       public:
@@ -50,6 +63,8 @@ struct Device::Impl {
                                std::uint32_t count) -> Result<void> override;
         auto BeginRendering(const RenderingInfo& info) -> Result<void> override;
         auto EndRendering() -> Result<void> override;
+        auto BuildAccelerationStructure(const AccelerationStructureBuildDesc& desc)
+            -> Result<void> override;
         auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
             -> Result<void> override;
         auto CopyTextureRegion(const RenderingAttachmentTarget& source, TextureHandle destination,
@@ -92,6 +107,10 @@ struct Device::Impl {
 
         [[nodiscard]] auto UsedBindGroups() const noexcept -> std::span<const BindGroupHandle> {
             return usedBindGroups_;
+        }
+        [[nodiscard]] auto UsedAccelerationStructures() const noexcept
+            -> std::span<const AccelerationStructureHandle> {
+            return usedAccelerationStructures_;
         }
         [[nodiscard]] auto UsedBuffers() const noexcept -> std::span<const BufferHandle> {
             return usedBuffers_;
@@ -140,6 +159,7 @@ struct Device::Impl {
             -> Result<void>;
         void TrackBindGroupUse(BindGroupHandle bindGroup);
         void TrackBufferUse(BufferHandle buffer);
+        void TrackAccelerationStructureUse(AccelerationStructureHandle accelerationStructure);
         void TrackTextureUse(TextureHandle texture);
         void TrackPipelineLayoutUse(PipelineHandle pipelineLayout);
         void TrackGraphicsPipelineUse(PipelineHandle pipeline);
@@ -168,6 +188,7 @@ struct Device::Impl {
         bool hasBoundIndexBuffer_ = false;
         std::vector<BindGroupHandle> usedBindGroups_;
         std::vector<BufferHandle> usedBuffers_;
+        std::vector<AccelerationStructureHandle> usedAccelerationStructures_;
         std::vector<TextureHandle> usedTextures_;
         std::vector<PipelineHandle> usedPipelineLayouts_;
         std::vector<PipelineHandle> usedGraphicsPipelines_;
@@ -175,6 +196,7 @@ struct Device::Impl {
         std::vector<BufferHandle> copyScratch_;
         std::vector<RecordedResourceState<TextureHandle>> initialTextureStates_;
         std::vector<RecordedResourceState<BufferHandle>> initialBufferStates_;
+        std::vector<RecordedResourceState<AccelerationStructureHandle>> initialAsStates_;
     };
 
     ~Impl();
@@ -202,6 +224,10 @@ struct Device::Impl {
     [[nodiscard]] auto SubmitAndWaitInternalCopy(InternalCopyCommandList& command,
                                                  const char* operation) -> Result<void>;
     [[nodiscard]] auto RefreshCompletedGpuProgress() noexcept -> GpuProgressValue;
+    [[nodiscard]] auto MakeDxrBuildInputs(const AccelerationStructureBuildInputs& inputs,
+                                          bool sizesOnly = false) const -> Result<DxrBuildInputs>;
+    [[nodiscard]] auto DxrBuildSizes(const DxrBuildInputs& inputs) const
+        -> Result<AccelerationStructureBuildSizes>;
     [[nodiscard]] auto CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle>;
     void DestroyBuffer(BufferHandle handle) noexcept;
     void ReleaseBufferResources(BufferRecord& record) noexcept;

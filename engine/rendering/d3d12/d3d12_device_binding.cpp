@@ -486,6 +486,14 @@ auto Device::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
                                                   duct::ErrorSubsystem::Rendering);
     }
     DUCT_TRY(Validate(desc));
+    if (!impl_->featureProfile_.supportsInlineRayQuery &&
+        std::ranges::any_of(desc.bindings, [](const auto& binding) {
+            return binding.type == BindingType::AccelerationStructure;
+        })) {
+        return Result<BindGroupLayoutHandle>::Err(ErrorCode::InvalidData,
+                                                  "D3D12 inline ray query is unavailable",
+                                                  ErrorSubsystem::Rendering);
+    }
 
     DUCT_TRY_ASSIGN(auto tables, BuildBindGroupTablePlan(desc));
     const BindGroupLayoutHandle handle =
@@ -640,6 +648,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
         ID3D12Resource* resource;
         D3D12_SHADER_RESOURCE_VIEW_DESC view;
         BufferHandle buffer;
+        AccelerationStructureHandle accelerationStructure{};
     };
     struct ImageWrite {
         BindGroupRecord::DescriptorSlot* slot;
@@ -749,6 +758,24 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
             }
             prepared.emplace_back(
                 StorageWrite{descriptor, record.resource.Get(), uav, {}, image.texture});
+            break;
+        }
+        case BindingType::AccelerationStructure: {
+            DUCT_TRY_ASSIGN(auto as, impl_->registries_.accelerationStructures.Lookup(
+                                         write.accelerationStructure, "UpdateBindGroup TLAS"));
+            if (as.get().info.kind != AccelerationStructureKind::TopLevel) {
+                return Result<void>::Err(ErrorCode::InvalidData,
+                                         "D3D12 shader AS binding requires a TLAS",
+                                         ErrorSubsystem::Rendering);
+            }
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+            srv.ViewDimension = D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE;
+            srv.Format = DXGI_FORMAT_UNKNOWN;
+            srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            srv.RaytracingAccelerationStructure.Location =
+                as.get().storage.resource->GetGPUVirtualAddress();
+            prepared.emplace_back(
+                StructuredSrvWrite{descriptor, nullptr, srv, {}, write.accelerationStructure});
             break;
         }
         case BindingType::ReadOnlyStorageBuffer: {
@@ -991,6 +1018,7 @@ auto Device::UpdateBindGroup(std::span<const BindGroupWrite> writes) -> Result<v
                     impl_->device_->CreateShaderResourceView(native.resource, &native.view,
                                                              slot.view.cpu);
                     slot.bufferHandle = native.buffer;
+                    slot.accelerationStructure = native.accelerationStructure;
                     slot.textureHandle.Reset();
                     slot.samplerHandle.Reset();
                 } else {

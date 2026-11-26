@@ -68,6 +68,12 @@ auto QueryBackendCapabilities(ID3D12Device& device, const GpuAllocator& gpuAlloc
     if (SUCCEEDED(device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options5,
                                              sizeof(options5)))) {
         snapshot.dxrSupported = options5.RaytracingTier != D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
+        D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_5};
+        snapshot.inlineRayQuery =
+            snapshot.dxrSupported &&
+            SUCCEEDED(
+                device.CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model))) &&
+            SupportsInlineRayQuery(options5.RaytracingTier, model.HighestShaderModel);
     }
 
     const GpuBudgetSnapshot budget = gpuAllocator.SampleBudget();

@@ -1,6 +1,7 @@
 #include "engine/rendering/d3d12/d3d12_adapter.h"
 #include "engine/rendering/d3d12/d3d12_descriptor_storage.h"
 #include "engine/rendering/d3d12/d3d12_pipeline.h"
+#include "engine/rendering/d3d12/d3d12_resource_registry.h"
 #include "engine/rendering/d3d12/d3d12_root_signature.h"
 #include "engine/rendering/d3d12/d3d12_shader.h"
 #include "engine/rendering/shader_system/shader_library.h"
@@ -37,6 +38,13 @@
 #include <vector>
 
 namespace {
+
+TEST(D3D12InlineRayQuery, RequiresDxrTierElevenAndShaderModelSixFive) {
+    using duct::rhi::d3d12::SupportsInlineRayQuery;
+    EXPECT_FALSE(SupportsInlineRayQuery(D3D12_RAYTRACING_TIER_1_0, D3D_SHADER_MODEL_6_5));
+    EXPECT_FALSE(SupportsInlineRayQuery(D3D12_RAYTRACING_TIER_1_1, D3D_SHADER_MODEL_6_4));
+    EXPECT_TRUE(SupportsInlineRayQuery(D3D12_RAYTRACING_TIER_1_1, D3D_SHADER_MODEL_6_5));
+}
 
 using Microsoft::WRL::ComPtr;
 

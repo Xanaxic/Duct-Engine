@@ -27,6 +27,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <vector>
 
 namespace {
@@ -124,6 +125,11 @@ class LightingBakeGpu : public RhiResourceContract {
             gpu_->CollectRetired();
             EXPECT_FALSE(gpu_->CaptureLeakReport().HasLeaks());
             gpu_.reset();
+        }
+        if (!rayStructures_.empty()) {
+            device_->WaitIdle();
+            for (auto structure : rayStructures_ | std::views::reverse)
+                device_->DestroyAccelerationStructure(structure);
         }
         RhiResourceContract::TearDown();
     }
@@ -359,7 +365,143 @@ class LightingBakeGpu : public RhiResourceContract {
                         width * channels * 2);
         return result;
     }
-    void QueryComputeFixture(std::string_view fixture, std::array<float4, 4>& result) {
+    auto BuildFixtureStructures() -> Result<std::array<AccelerationStructureHandle, 2>> {
+        const auto& limits = device_->GetFeatureProfile().limits;
+        constexpr auto input =
+            BufferUsage::AccelerationStructureBuildInput | BufferUsage::DeviceAddressable;
+        constexpr auto memory = MemoryUsage::CpuToGpu;
+        const std::array<float3, 3> positions{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}};
+        const std::array<std::uint32_t, 6> indices{0, 0, 0, 0, 1, 2};
+        const auto vertices =
+            Buffer({.size = sizeof(positions), .usage = input, .memoryUsage = memory});
+        const auto ib = Buffer({.size = sizeof(indices), .usage = input, .memoryUsage = memory});
+        DUCT_TRY(device_->WriteBuffer(vertices, 0, std::as_bytes(std::span{positions})));
+        DUCT_TRY(device_->WriteBuffer(ib, 0, std::as_bytes(std::span{indices})));
+        const std::array geometry{AccelerationStructureTriangles{.vertices = vertices,
+                                                                 .vertexCount = 3,
+                                                                 .vertexStride = sizeof(float3),
+                                                                 .indices = ib,
+                                                                 .indexOffset = 12,
+                                                                 .indexCount = 3}};
+        const AccelerationStructureBuildInputs bottom{.triangles = geometry};
+        DUCT_TRY_ASSIGN(const auto bs, device_->QueryAccelerationStructureBuildSizes(bottom));
+        DUCT_TRY_ASSIGN(const auto blas,
+                        device_->CreateAccelerationStructure({.sizeBytes = bs.resultBytes}));
+        rayStructures_.push_back(blas);
+        const std::array instances{
+            AccelerationStructureInstance{.objectToBake = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0},
+                                          .blas = blas},
+            AccelerationStructureInstance{.objectToBake = {-2, 0, 0, 4, 0, 3, 0, 0, 0, 0, 1, 0},
+                                          .instanceCustomIndex = 1,
+                                          .blas = blas}};
+        const auto instanceBuffer = Buffer({.size = 128, .usage = input, .memoryUsage = memory});
+        DUCT_TRY(device_->WriteAccelerationStructureInstances(instanceBuffer, 0, instances));
+        const AccelerationStructureBuildInputs all{
+            .kind = AccelerationStructureKind::TopLevel,
+            .instances = {.buffer = instanceBuffer, .count = 2}};
+        const AccelerationStructureBuildInputs mirror{
+            .kind = AccelerationStructureKind::TopLevel,
+            .instances = {.buffer = instanceBuffer, .offset = 64, .count = 1}};
+        DUCT_TRY_ASSIGN(const auto allSize, device_->QueryAccelerationStructureBuildSizes(all));
+        DUCT_TRY_ASSIGN(const auto mirrorSize,
+                        device_->QueryAccelerationStructureBuildSizes(mirror));
+        DUCT_TRY_ASSIGN(const auto top, device_->CreateAccelerationStructure(
+                                            {.kind = all.kind, .sizeBytes = allSize.resultBytes}));
+        rayStructures_.push_back(top);
+        DUCT_TRY_ASSIGN(const auto mirrorTop,
+                        device_->CreateAccelerationStructure(
+                            {.kind = mirror.kind, .sizeBytes = mirrorSize.resultBytes}));
+        rayStructures_.push_back(mirrorTop);
+        const auto scratch = Buffer(
+            {.size = std::max({bs.scratchBytes, allSize.scratchBytes, mirrorSize.scratchBytes}) +
+                     limits.minAccelerationStructureScratchOffsetAlignment - 1,
+             .usage = BufferUsage::AccelerationStructureScratch | BufferUsage::DeviceAddressable});
+        auto invalidGeometry = geometry;
+        invalidGeometry[0].indexOffset++;
+        EXPECT_TRUE(
+            device_->QueryAccelerationStructureBuildSizes({.triangles = invalidGeometry}).IsErr());
+        auto wrongInstance = instances[0];
+        wrongInstance.blas = top;
+        EXPECT_TRUE(device_
+                        ->WriteAccelerationStructureInstances(instanceBuffer, 0,
+                                                              std::span{&wrongInstance, 1})
+                        .IsErr());
+        EXPECT_TRUE(
+            device_->WriteAccelerationStructureInstances(instanceBuffer, 1, instances).IsErr());
+        const auto barrierBuffer = [](BufferHandle buffer, ResourceState to) {
+            return ResourceBarrierDesc{.kind = ResourceBarrierKind::Buffer,
+                                       .buffer = buffer,
+                                       .before = ResourceState::Common,
+                                       .after = to};
+        };
+        const auto barrierAs = [](AccelerationStructureHandle handle, ResourceState from,
+                                  ResourceState to, ShaderStageMask scope = ShaderStageMask::None) {
+            return ResourceBarrierDesc{.kind = ResourceBarrierKind::AccelerationStructure,
+                                       .accelerationStructure = handle,
+                                       .before = from,
+                                       .after = to,
+                                       .shaderReadDstStages = scope};
+        };
+        const std::array first{
+            barrierBuffer(vertices, ResourceState::AccelerationStructureBuildInputRead),
+            barrierBuffer(ib, ResourceState::AccelerationStructureBuildInputRead),
+            barrierBuffer(instanceBuffer, ResourceState::AccelerationStructureBuildInputRead),
+            barrierBuffer(scratch, ResourceState::AccelerationStructureScratch),
+            barrierAs(blas, ResourceState::Undefined, ResourceState::AccelerationStructureBuild),
+            barrierAs(top, ResourceState::Undefined, ResourceState::AccelerationStructureBuild),
+            barrierAs(mirrorTop, ResourceState::Undefined,
+                      ResourceState::AccelerationStructureBuild)};
+        const auto record = [&](CommandList& cmd) -> Result<void> {
+            DUCT_TRY(cmd.TransitionResources(first));
+            DUCT_TRY(cmd.BuildAccelerationStructure(
+                {.inputs = bottom, .result = blas, .scratch = scratch}));
+            const ResourceBarrierDesc scratchReuse{
+                .kind = ResourceBarrierKind::Buffer,
+                .buffer = scratch,
+                .before = ResourceState::AccelerationStructureScratch,
+                .after = ResourceState::AccelerationStructureScratch};
+            const std::array tlasInputs{barrierAs(blas, ResourceState::AccelerationStructureBuild,
+                                                  ResourceState::AccelerationStructureRead),
+                                        scratchReuse};
+            DUCT_TRY(cmd.TransitionResources(tlasInputs));
+            DUCT_TRY(
+                cmd.BuildAccelerationStructure({.inputs = all, .result = top, .scratch = scratch}));
+            DUCT_TRY(cmd.TransitionResources(std::span{&scratchReuse, 1}));
+            DUCT_TRY(cmd.BuildAccelerationStructure(
+                {.inputs = mirror, .result = mirrorTop, .scratch = scratch}));
+            const std::array end{
+                barrierAs(top, ResourceState::AccelerationStructureBuild,
+                          ResourceState::AccelerationStructureRead, ShaderStageMask::Compute),
+                barrierAs(mirrorTop, ResourceState::AccelerationStructureBuild,
+                          ResourceState::AccelerationStructureRead, ShaderStageMask::Compute)};
+            DUCT_TRY(cmd.TransitionResources(end));
+            return Result<void>::Ok();
+        };
+        auto* cmd = BeginCommands();
+        if (!cmd)
+            return Result<std::array<AccelerationStructureHandle, 2>>::Err(
+                ErrorCode::InvalidState, "Could not begin ray fixture", ErrorSubsystem::Rendering);
+        EXPECT_TRUE(
+            cmd->BuildAccelerationStructure(
+                   {.inputs = bottom, .result = blas, .scratch = scratch, .scratchOffset = 1})
+                .IsErr());
+        DUCT_TRY(record(*cmd));
+        DUCT_TRY(device_->AbortPresentationBatch(std::move(*batch_)));
+        batch_.reset();
+        cmd = BeginCommands();
+        if (!cmd)
+            return Result<std::array<AccelerationStructureHandle, 2>>::Err(
+                ErrorCode::InvalidState, "Could not retry ray fixture", ErrorSubsystem::Rendering);
+        DUCT_TRY(record(*cmd));
+        if (!SubmitAndWait(*cmd))
+            return Result<std::array<AccelerationStructureHandle, 2>>::Err(
+                ErrorCode::InvalidState, "Ray fixture build did not submit",
+                ErrorSubsystem::Rendering);
+        return Result<std::array<AccelerationStructureHandle, 2>>::Ok({top, mirrorTop});
+    }
+
+    void QueryComputeFixture(std::string_view fixture, std::span<float4> result,
+                             AccelerationStructureHandle tlas = {}) {
         const auto path = std::string(DUCT_RHI_SHADER_DIR) + "/" + std::string(fixture) +
                           (kResourceBackend == Backend::Vulkan ? ".spv" : ".dxil");
         std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -376,9 +518,15 @@ class LightingBakeGpu : public RhiResourceContract {
                                                    .bytecode = bytes});
         ASSERT_TRUE(shader.IsOk()) << FormatError(shader.GetError());
         shaders_.push_back(shader.Unwrap());
-        const BindGroupLayoutEntry entry{
-            .binding = 0, .type = BindingType::StorageBuffer, .stages = ShaderStageMask::Compute};
-        auto groupLayout = device_->CreateBindGroupLayout({.bindings = std::span{&entry, 1}});
+        const std::array entries{BindGroupLayoutEntry{.binding = 0,
+                                                      .type = BindingType::StorageBuffer,
+                                                      .stages = ShaderStageMask::Compute},
+                                 BindGroupLayoutEntry{.binding = 2,
+                                                      .type = BindingType::AccelerationStructure,
+                                                      .stages = ShaderStageMask::Compute}};
+        const auto bindingCount = tlas.IsValid() ? 2U : 1U;
+        auto groupLayout =
+            device_->CreateBindGroupLayout({.bindings = std::span{entries}.first(bindingCount)});
         ASSERT_TRUE(groupLayout.IsOk());
         bindGroupLayouts_.push_back(groupLayout.Unwrap());
         auto layout = device_->CreatePipelineLayout(
@@ -392,21 +540,46 @@ class LightingBakeGpu : public RhiResourceContract {
         auto group = device_->AllocateBindGroup(groupLayout.Unwrap());
         ASSERT_TRUE(group.IsOk());
         bindGroups_.push_back(group.Unwrap());
-        constexpr auto size = sizeof(result);
+        const auto size = result.size_bytes();
         const auto buffer =
             Buffer({.size = size, .usage = BufferUsage::Storage | BufferUsage::TransferSrc});
         const auto readback = Buffer({.size = size,
                                       .usage = BufferUsage::TransferDst,
                                       .memoryUsage = MemoryUsage::GpuToCpu});
-        const BindGroupWrite write{.bindGroup = group.Unwrap(),
-                                   .binding = 0,
-                                   .type = BindingType::StorageBuffer,
-                                   .buffer = {.buffer = buffer, .range = size, .stride = 16}};
-        ASSERT_TRUE(device_->UpdateBindGroup(std::span{&write, 1}).IsOk());
+        const std::array writes{
+            BindGroupWrite{.bindGroup = group.Unwrap(),
+                           .binding = 0,
+                           .type = BindingType::StorageBuffer,
+                           .buffer = {.buffer = buffer, .range = size, .stride = 16}},
+            BindGroupWrite{.bindGroup = group.Unwrap(),
+                           .binding = 2,
+                           .type = BindingType::AccelerationStructure,
+                           .accelerationStructure = tlas}};
+        if (tlas.IsValid()) {
+            auto wrong = writes[1];
+            wrong.accelerationStructure = rayStructures_.front();
+            EXPECT_TRUE(device_->UpdateBindGroup(std::span{&wrong, 1}).IsErr());
+            wrong.accelerationStructure = {tlas.index, tlas.generation + 1};
+            EXPECT_TRUE(device_->UpdateBindGroup(std::span{&wrong, 1}).IsErr());
+        }
+        const auto updated = device_->UpdateBindGroup(std::span{writes}.first(bindingCount));
+        ASSERT_TRUE(updated.IsOk()) << FormatError(updated.GetError());
         auto* commands = BeginCommands();
         ASSERT_NE(commands, nullptr);
         frame_graph::Graph graph;
         auto& builder = graph.GetBuilder();
+        auto as = frame_graph::kInvalidResourceHandle;
+        if (tlas.IsValid()) {
+            const auto info = device_->GetAccelerationStructureInfo(tlas);
+            ASSERT_TRUE(info.IsOk()) << FormatError(info.GetError());
+            const auto imported = builder.ImportAccelerationStructure(
+                "fixture TLAS", tlas,
+                {.sizeBytes = info.Unwrap().sizeBytes,
+                 .initialState = ResourceState::AccelerationStructureRead,
+                 .initialReadStages = ShaderStageMask::Compute});
+            ASSERT_TRUE(imported.IsOk()) << FormatError(imported.GetError());
+            as = imported.Unwrap();
+        }
         const auto storage = builder.ImportBuffer(
             "compute fixture", buffer,
             {.sizeBytes = size,
@@ -434,6 +607,13 @@ class LightingBakeGpu : public RhiResourceContract {
                            },
                            {.hasSideEffects = true})
                 .IsOk());
+        if (as != frame_graph::kInvalidResourceHandle) {
+            ASSERT_TRUE(builder
+                            .ReadAccelerationStructure(as,
+                                                       frame_graph::FrameAccessStage::ComputeShader,
+                                                       frame_graph::FrameQueueIntent::Graphics)
+                            .IsOk());
+        }
         ASSERT_TRUE(builder
                         .Write(storage, ResourceState::ShaderWrite,
                                frame_graph::FrameAccessStage::ComputeShader,
@@ -457,8 +637,10 @@ class LightingBakeGpu : public RhiResourceContract {
                                frame_graph::FrameAccessStage::Transfer,
                                frame_graph::FrameQueueIntent::Graphics)
                         .IsOk());
-        ASSERT_TRUE(graph.Compile().IsOk());
-        ASSERT_TRUE(graph.Execute(*device_, *commands, {}).IsOk());
+        const auto compiled = graph.Compile();
+        ASSERT_TRUE(compiled.IsOk()) << FormatError(compiled.GetError());
+        const auto executed = graph.Execute(*device_, *commands, {});
+        ASSERT_TRUE(executed.IsOk()) << FormatError(executed.GetError());
         ASSERT_TRUE(SubmitAndWait(*commands));
         ASSERT_TRUE(
             device_->ReadBuffer(readback, 0, std::as_writable_bytes(std::span{result})).IsOk());
@@ -505,10 +687,55 @@ class LightingBakeGpu : public RhiResourceContract {
     std::uint32_t size_ = 0;
     TimestampQueryPoolHandle timings_{};
     std::optional<gpu_runtime::Runtime> gpu_;
+    std::vector<AccelerationStructureHandle> rayStructures_;
     std::unique_ptr<render_runtime::LightingBakeGpuProcessor> processor_;
     std::unique_ptr<render_runtime::ReflectionBakeGpuImages> reflection_;
     std::array<TextureHandle, 3> atlases_{};
 };
+
+TEST_F(LightingBakeGpu, InlineRayQueryUsesTheOriginalRayIntervalAndInstanceIdentity) {
+    if (!device_->GetFeatureProfile().supportsInlineRayQuery)
+        GTEST_SKIP() << "Device does not support Compute Inline RayQuery";
+    const auto structures = BuildFixtureStructures();
+    ASSERT_TRUE(structures.IsOk()) << FormatError(structures.GetError());
+    std::array<float4, 9> result{};
+    ASSERT_NO_FATAL_FAILURE(
+        QueryComputeFixture("ray_bake_hit_hw.comp", result, structures.Unwrap()[0]));
+    EXPECT_NEAR(result[0].x, .375F, 1e-6F);
+    EXPECT_NEAR(result[0].y, .125F, 1e-6F);
+    EXPECT_NEAR(result[0].z, .5F, 1e-6F);
+    EXPECT_FLOAT_EQ(result[0].w, 8.F);
+    EXPECT_NEAR(result[1].x, 0.F, 1e-6F);
+    EXPECT_NEAR(result[1].y, .25F, 1e-6F);
+    EXPECT_NEAR(result[1].z, .75F, 1e-6F);
+    EXPECT_NEAR(result[2].x, .375F, 1e-6F);
+    EXPECT_NEAR(result[2].y, .5F, 1e-6F);
+    EXPECT_NEAR(result[2].z, .125F, 1e-6F);
+    EXPECT_FLOAT_EQ(result[2].w, 51.F);
+    EXPECT_FLOAT_EQ(result[3].x, 3.F);
+    EXPECT_FLOAT_EQ(result[3].y, 0.F);
+    EXPECT_FLOAT_EQ(result[3].z, 1.F);
+    EXPECT_FLOAT_EQ(result[3].w, 1.F);
+    for (std::uint32_t i : {4U, 5U}) {
+        SCOPED_TRACE(i);
+        EXPECT_FLOAT_EQ(result[i].x, 1.F);
+        EXPECT_FLOAT_EQ(result[i].y, 1.F);
+        EXPECT_LT(result[i].z, result[i].w);
+    }
+    EXPECT_NEAR(result[4].z, 1e-7F, 1e-10F);
+    EXPECT_FLOAT_EQ(result[5].z, 0.F);
+    for (std::uint32_t i : {6U, 7U}) {
+        SCOPED_TRACE(i);
+        EXPECT_FLOAT_EQ(result[i].x, 0.F);
+        EXPECT_FLOAT_EQ(result[i].y, 0.F);
+    }
+    EXPECT_FLOAT_EQ(result[8].y, 3.F);
+
+    ASSERT_NO_FATAL_FAILURE(
+        QueryComputeFixture("ray_bake_hit_hw.comp", result, structures.Unwrap()[1]));
+    EXPECT_FLOAT_EQ(result[8].w, 0.F);
+    EXPECT_FLOAT_EQ(result[2].w, 51.F);
+}
 
 TEST_F(LightingBakeGpu, SharedTraceReturnsBarycentricsOnTriangleInteriorsAndEdges) {
     std::array<float4, 4> result{};

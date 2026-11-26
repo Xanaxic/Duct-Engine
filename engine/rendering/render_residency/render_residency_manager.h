@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/rendering/render_core/render_pipeline.h"
 #include "engine/rendering/render_core/residency_metrics.h"
 
 #include "engine/core/error/result.h"
@@ -193,6 +194,7 @@ struct MeshRecord {
     std::size_t residentByteSize = 0;
     std::vector<gpu_upload::SubMeshRange> subMeshes{};
     math::AABB bounds{};
+    render::RayBuildMeshLease rayBuildMesh;
 };
 
 struct TextureRecord {
@@ -341,6 +343,9 @@ class Manager {
                                        const resource::MeshResource& mesh,
                                        UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const MeshRecord>>;
+    [[nodiscard]] auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle,
+                                           const resource::MeshResource& mesh)
+        -> Result<render::RayBuildMeshLease>;
     [[nodiscard]] auto GetOrUploadTexture(resource::Handle<resource::TextureResource> handle,
                                           const resource::TextureResource& texture,
                                           TexturePolicy policy,

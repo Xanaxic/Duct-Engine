@@ -572,6 +572,10 @@ class MockDevice final : public duct::rhi::Device {
         featureProfile_.supportsBufferDeviceAddress = value;
     }
 
+    void SetInlineRayQuerySupport(bool value) noexcept {
+        featureProfile_.supportsInlineRayQuery = value;
+    }
+
     void SetAccelerationStructureSupport(bool value) noexcept {
         featureProfile_.supportsAccelerationStructures = value;
     }

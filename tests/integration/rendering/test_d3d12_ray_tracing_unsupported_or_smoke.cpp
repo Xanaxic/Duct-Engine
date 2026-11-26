@@ -86,14 +86,13 @@ struct LiveD3D12Device {
         .sizeBytes = 4096,
         .buildFlags = duct::rhi::AccelerationStructureBuildFlags::PreferFastTrace,
         .memoryDomain = duct::rhi::GpuMemoryDomain::AccelerationStructure,
-        .debugName = "d3d12 unsupported bottom-level acceleration structure",
+        .debugName = "d3d12 static bottom-level acceleration structure",
     };
 }
 
 } // namespace
 
-TEST(D3D12RayTracingUnsupportedOrSmoke,
-     AccelerationStructureCreationReturnsActionableUnsupportedDiagnostic) {
+TEST(D3D12RayTracingUnsupportedOrSmoke, AccelerationStructureCreationMatchesInlineRayQuerySupport) {
     auto setup = CreateLiveD3D12Device();
     if (setup.IsErr()) {
         PrintResultError("CreateLiveD3D12Device", setup);
@@ -112,14 +111,19 @@ TEST(D3D12RayTracingUnsupportedOrSmoke,
                  << (profile.supportsAccelerationStructures ? "true" : "false"));
 
     auto accelerationStructure = device.CreateAccelerationStructure(desc);
-    ASSERT_TRUE(accelerationStructure.IsErr());
-    EXPECT_EQ(accelerationStructure.GetError().Code(), duct::ErrorCode::InvalidData);
-    EXPECT_NE(std::string_view(accelerationStructure.GetError().Message())
-                  .find("native acceleration-structure allocation"),
-              std::string_view::npos);
-    EXPECT_NE(
-        std::string_view(accelerationStructure.GetError().Message()).find("DXR build ownership"),
-        std::string_view::npos);
-    EXPECT_EQ(std::string_view(accelerationStructure.GetError().Message()).find("Common"),
-              std::string_view::npos);
+    if (profile.supportsInlineRayQuery) {
+        ASSERT_TRUE(accelerationStructure.IsOk()) << accelerationStructure.GetError().Message();
+        const auto handle = accelerationStructure.Unwrap();
+        const auto info = device.GetAccelerationStructureInfo(handle);
+        ASSERT_TRUE(info.IsOk()) << info.GetError().Message();
+        EXPECT_EQ(info.Unwrap().kind, desc.kind);
+        EXPECT_EQ(info.Unwrap().sizeBytes, desc.sizeBytes);
+        device.DestroyAccelerationStructure(handle);
+        EXPECT_TRUE(device.GetAccelerationStructureInfo(handle).IsErr());
+    } else {
+        ASSERT_TRUE(accelerationStructure.IsErr());
+        EXPECT_EQ(accelerationStructure.GetError().Code(), duct::ErrorCode::InvalidData);
+        EXPECT_NE(accelerationStructure.GetError().Message().find("inline ray query"),
+                  std::string_view::npos);
+    }
 }

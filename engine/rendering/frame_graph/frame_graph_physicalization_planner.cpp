@@ -199,7 +199,8 @@ auto BuildPhysicalizationPlan(const CompilePlan& plan, rhi::Device& device,
         if (resource.lifetimeInterval.firstUsePassIndex == kInvalidPassIndex) {
             continue;
         }
-        if (IsUnsupportedTransientKind(resource.kind)) {
+        if (IsUnsupportedTransientKind(resource.kind) &&
+            !resource.accelerationStructure.IsValid()) {
             return Result<PhysicalizationPlan>::Err(
                 ErrorCode::InvalidData,
                 "BuildPhysicalizationPlan: resource " + resource.name + " (" +

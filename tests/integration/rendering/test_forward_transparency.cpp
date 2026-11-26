@@ -14856,6 +14856,9 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     EXPECT_EQ(ledger.descriptorLiveCount, 0U);
     EXPECT_EQ(ledger.descriptorRetiredCount, 0U);
     EXPECT_EQ(ledger.readbackTicketCount, 0U);
+    EXPECT_TRUE(std::ranges::none_of(
+        Device().CaptureResourceLeakReport().committedResources,
+        [](const auto& record) { return record.handleKind == "AccelerationStructure"; }));
     ASSERT_TRUE(std::filesystem::remove(runtimePayload));
     ASSERT_NO_FATAL_FAILURE(standalone(false, "runtime-missing"));
     const auto warnings = log::ReadRecentDelta(warningCursor - 1);
@@ -16310,7 +16313,8 @@ TEST_F(ForwardRayLightmaps, ClosedMillimetreWallAndPerpendicularWallBlockBakedEm
     ASSERT_TRUE(AddMesh(3, Quad(.1F), white, {.55F, 0, .45F}).IsOk());
     ASSERT_TRUE(AddMesh(4, Box({-.95F, -.7F, -.0005F}, {.95F, .7F, .0005F}), black).IsOk());
     ASSERT_TRUE(AddMesh(5, Box({.2495F, -.7F, .01F}, {.2505F, .7F, .99F}), black).IsOk());
-    const auto point = scene.scene.CreateEntity().Unwrap();
+    // Local lights are sorted by persistent scene ID before deterministic light sampling.
+    const auto point = scene.scene.CreateEntityWithId({0x73c5, 1}).Unwrap();
     ASSERT_TRUE(scene.scene.SetTransform(point, {.position = {-.34F, 0, .85F}}).IsOk());
     ASSERT_TRUE(
         scene.world
@@ -16318,7 +16322,7 @@ TEST_F(ForwardRayLightmaps, ClosedMillimetreWallAndPerpendicularWallBlockBakedEm
                 point,
                 scene::PointLight{.color = {1, 0, 0}, .intensity = .2F, .range = 2, .baked = true})
             .IsOk());
-    const auto rectangle = scene.scene.CreateEntity().Unwrap();
+    const auto rectangle = scene.scene.CreateEntityWithId({0x73c5, 2}).Unwrap();
     ASSERT_TRUE(scene.scene
                     .SetTransform(rectangle, {.position = {-.43F, 0, .85F},
                                               .rotation = math::Quat{1, 0, 0, 0}})
@@ -16342,6 +16346,15 @@ TEST_F(ForwardRayLightmaps, ClosedMillimetreWallAndPerpendicularWallBlockBakedEm
                 lit.x, lit.y, thin.x, thin.y, perpendicular.x, perpendicular.y, directional.z);
     EXPECT_GT(lit.x, .5F);
     EXPECT_GT(lit.y, .05F);
+    constexpr bool d3d12 = kBackend == rhi::Backend::D3D12;
+    constexpr float expectedRed = d3d12 ? 1.1728515625F : 1.173828125F;
+    constexpr float expectedGreen = d3d12 ? .367919921875F : .3681640625F;
+    const auto halfUlps = [](float measured, float expected) {
+        return std::abs(int(math::FloatToHalfBits(measured)) -
+                        int(math::FloatToHalfBits(expected)));
+    };
+    EXPECT_LE(halfUlps(lit.x, expectedRed), 2);
+    EXPECT_LE(halfUlps(lit.y, expectedGreen), 2);
     EXPECT_GT(directional.z, .1F);
     for (const auto blocked : {thin, perpendicular}) {
         EXPECT_FLOAT_EQ(blocked.x, 0);
@@ -16354,6 +16367,8 @@ TEST_F(ForwardRayLightmaps, ClosedMillimetreWallAndPerpendicularWallBlockBakedEm
     const auto tilted = ReadPixel(rendered.Unwrap(), 41, 64);
     std::printf("[LIGHTMAP_NORMALS] flatR=%u tiltedR=%u\n", unsigned(flat.r), unsigned(tilted.r));
     EXPECT_GT(flat.r, tilted.r + 20);
+    EXPECT_EQ(flat.r, 134U);
+    EXPECT_EQ(tilted.r, 39U);
 }
 
 TEST_F(ForwardRayLightmaps, AdjacentUvChartsDoNotMixRedAndGreen) {

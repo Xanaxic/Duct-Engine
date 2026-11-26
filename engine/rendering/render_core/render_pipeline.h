@@ -9,7 +9,20 @@
 #include <memory>
 #include <span>
 
+namespace duct::resource {
+class MeshResource;
+template <typename T> struct Handle;
+} // namespace duct::resource
+
 namespace duct::render {
+
+struct RayBuildMesh {
+    rhi::BufferHandle vertices, indices;
+    std::uint32_t vertexCount = 0;
+    std::uint32_t vertexStride = 0;
+    std::uint32_t positionOffset = 0;
+};
+using RayBuildMeshLease = std::shared_ptr<const RayBuildMesh>;
 
 class FrameToken;
 

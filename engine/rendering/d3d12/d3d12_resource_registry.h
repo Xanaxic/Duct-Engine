@@ -51,6 +51,7 @@ struct BackendCapabilitySnapshot {
     std::uint32_t rootSignatureVersionMajor = 1;
     std::uint32_t rootSignatureVersionMinor = 0;
     bool dxrSupported = false;
+    bool inlineRayQuery = false;
     bool memoryBudgetSupported = false;
     std::string memoryBudgetDiagnostic;
     std::uint64_t copyOffsetAlignment = kCopyOffsetAlignment;
@@ -59,6 +60,11 @@ struct BackendCapabilitySnapshot {
     std::uint64_t placedTextureAlignment = kPlacedResourceAlignment;
     std::uint64_t backingBlockAlignment = kPlacedResourceAlignment;
 };
+
+[[nodiscard]] constexpr bool SupportsInlineRayQuery(D3D12_RAYTRACING_TIER tier,
+                                                    D3D_SHADER_MODEL model) noexcept {
+    return tier >= D3D12_RAYTRACING_TIER_1_1 && model >= D3D_SHADER_MODEL_6_5;
+}
 
 struct RequiredCapabilitySet {
     std::uint32_t minResourceBindingTier = 0;
@@ -173,6 +179,7 @@ struct BindGroupRecord {
         std::uint32_t arrayElement = 0;
         BindingType type = BindingType::UniformBuffer;
         BufferHandle bufferHandle{};
+        AccelerationStructureHandle accelerationStructure{};
         TextureHandle textureHandle{};
         SamplerHandle samplerHandle{};
         DescriptorAllocation view{};
@@ -229,9 +236,12 @@ struct AccelerationStructureRecord {
     std::uint32_t generation = 1;
     RegistryRecordState state = RegistryRecordState::Free;
     GpuProgressValue retireProgress{};
+    GpuProgressValue lastUseProgress{};
     std::string debugName;
-    AccelerationStructureDesc desc{};
     AccelerationStructureInfo info{};
+    GpuResourceAllocation storage;
+    ResourceState currentState = ResourceState::Undefined;
+    D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE;
 };
 
 template <typename Handle, typename Record> class HandleRegistry {
@@ -241,7 +251,8 @@ template <typename Handle, typename Record> class HandleRegistry {
         : handleKind_(handleKind), generationSeed_(generationSeed),
           generationStep_(generationStep) {}
 
-    [[nodiscard]] auto Allocate(const char* debugName = nullptr) -> Handle {
+    [[nodiscard]] auto Allocate(const char* debugName = nullptr,
+                                std::uint32_t generationOverride = 0) -> Handle {
         std::uint32_t index = 0;
         if (!freeIndices_.empty()) {
             index = freeIndices_.back();
@@ -257,7 +268,7 @@ template <typename Handle, typename Record> class HandleRegistry {
         const std::uint32_t generation =
             record.generation == 0 ? generationSeed_ : record.generation;
         record = Record{};
-        record.generation = generation;
+        record.generation = generationOverride != 0 ? generationOverride : generation;
         record.state = RegistryRecordState::Live;
         record.retireProgress = {};
         record.debugName = debugName != nullptr ? debugName : "";

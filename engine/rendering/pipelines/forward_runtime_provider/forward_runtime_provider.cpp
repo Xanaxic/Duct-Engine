@@ -96,6 +96,11 @@ class ForwardRuntimeControlAdapter final : public render_runtime::PipelineContro
         return controls_->GetPublishedDisplayColor(outputId);
     }
 
+    [[nodiscard]] auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
+        -> Result<render::RayBuildMeshLease> override {
+        return controls_->AcquireRayBuildMesh(handle);
+    }
+
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept
         -> render_runtime::FrameDiagnostics override {
         return ToRuntimeDiagnostics(controls_->GetFrameDiagnostics());

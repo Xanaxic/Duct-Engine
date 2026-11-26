@@ -19,6 +19,8 @@ auto ShaderReadStagesFor(FrameAccessStage stage) noexcept -> rhi::ShaderStageMas
         return rhi::ShaderStageMask::Vertex;
     case FrameAccessStage::ComputeShader:
         return rhi::ShaderStageMask::Compute;
+    case FrameAccessStage::AccelerationStructureBuild:
+        return rhi::ShaderStageMask::None;
     case FrameAccessStage::FragmentShader:
     case FrameAccessStage::Unknown:
     case FrameAccessStage::ColorAttachment:
@@ -251,6 +253,17 @@ namespace {
     }
 
     if (record->kind == ResourceKind::AccelerationStructure) {
+        if (record->accelerationStructure.IsValid()) {
+            return Result<rhi::ResourceBarrierDesc>::Ok({
+                .kind = rhi::ResourceBarrierKind::AccelerationStructure,
+                .accelerationStructure = record->accelerationStructure,
+                .before = physicalBefore,
+                .after = barrier.dstState,
+                .shaderReadSrcStages = barrier.srcShaderReadStages,
+                .shaderReadDstStages = barrier.dstShaderReadStages,
+                .debugName = resourceName,
+            });
+        }
         return Result<rhi::ResourceBarrierDesc>::Err(
             ErrorCode::InvalidData,
             "FrameGraph::Execute: barrier for acceleration-structure resource " +
@@ -392,10 +405,30 @@ auto ExecuteContext::ResolveTexture(ResourceHandle resource, FrameAccessIntent i
                                            duct::ErrorSubsystem::Rendering);
 }
 
+auto ExecuteContext::ResolveAccelerationStructure(ResourceHandle resource,
+                                                  FrameAccessIntent intent) const
+    -> Result<rhi::AccelerationStructureHandle> {
+    const auto* record = FindResourceRecord(plan, resource);
+    if (record && record->kind == ResourceKind::AccelerationStructure &&
+        record->accelerationStructure.IsValid() &&
+        std::ranges::any_of(pass.uses, [&](const auto& use) {
+            return use.resource == resource && use.intent == intent;
+        })) {
+        return Result<rhi::AccelerationStructureHandle>::Ok(record->accelerationStructure);
+    }
+    return Result<rhi::AccelerationStructureHandle>::Err(
+        ErrorCode::InvalidData, "FrameGraph: AS access is undeclared or has no physical handle",
+        ErrorSubsystem::Rendering);
+}
+
 auto ExecuteContext::ResolveBuffer(ResourceHandle resource, FrameAccessIntent intent) const
     -> Result<rhi::BufferHandle> {
     bool declaredForPass = false;
     for (const auto& use : pass.uses) {
+        if (use.scratch == resource && intent == FrameAccessIntent::Write) {
+            declaredForPass = true;
+            break;
+        }
         if (use.resource != resource) {
             continue;
         }
@@ -656,6 +689,37 @@ auto Builder::ImportTexture(const char* name, rhi::TextureHandle texture, const 
     return handle;
 }
 
+auto Builder::ImportAccelerationStructure(const char* name,
+                                          rhi::AccelerationStructureHandle structure,
+                                          const AccelerationStructureResourceDesc& desc)
+    -> Result<ResourceHandle> {
+    if (!structure.IsValid() || desc.sizeBytes == 0 ||
+        !rhi::IsAccelerationStructureBarrierState(desc.initialState, true)) {
+        return Result<ResourceHandle>::Err(ErrorCode::InvalidData, "Invalid FrameGraph AS import",
+                                           ErrorSubsystem::Rendering);
+    }
+    for (const auto& resource : resources_) {
+        if (resource.accelerationStructure != structure)
+            continue;
+        const auto& existing = resource.accelerationStructureDesc;
+        if (existing.sizeBytes != desc.sizeBytes || existing.initialState != desc.initialState ||
+            existing.initialReadStages != desc.initialReadStages) {
+            return Result<ResourceHandle>::Err(ErrorCode::InvalidData,
+                                               "Conflicting FrameGraph AS imports",
+                                               ErrorSubsystem::Rendering);
+        }
+        return Result<ResourceHandle>::Ok(resource.handle);
+    }
+    const auto handle = NextResourceHandle();
+    resources_.push_back(ResourceDeclaration{.handle = handle,
+                                             .kind = ResourceKind::AccelerationStructure,
+                                             .name = name ? name : "",
+                                             .accelerationStructureDesc = desc,
+                                             .accelerationStructure = structure});
+    Touch();
+    return Result<ResourceHandle>::Ok(handle);
+}
+
 auto Builder::ImportBuffer(const char* name, rhi::BufferHandle buffer, const BufferDesc& desc)
     -> ResourceHandle {
     const auto handle = NextResourceHandle();
@@ -772,10 +836,11 @@ auto Builder::ReadWriteStorage(ResourceHandle resource) -> Result<void> {
 }
 
 auto Builder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
-                                         ResourceHandle scratch) -> Result<void> {
+                                         ResourceHandle scratch, FrameQueueIntent queue)
+    -> Result<void> {
     auto validation = ValidateAccess(
         accelerationStructure, rhi::ResourceState::AccelerationStructureBuild,
-        "BuildAccelerationStructure", FrameAccessStage::ComputeShader, FrameQueueIntent::Compute);
+        "BuildAccelerationStructure", FrameAccessStage::AccelerationStructureBuild, queue);
     if (validation.IsErr()) {
         return validation;
     }
@@ -788,8 +853,8 @@ auto Builder::BuildAccelerationStructure(ResourceHandle accelerationStructure,
         .state = rhi::ResourceState::AccelerationStructureBuild,
         .kind = UseKind::AccelerationStructureBuild,
         .intent = FrameAccessIntent::Write,
-        .stage = FrameAccessStage::ComputeShader,
-        .queue = FrameQueueIntent::Compute,
+        .stage = FrameAccessStage::AccelerationStructureBuild,
+        .queue = queue,
         .scratch = scratch,
     });
     Touch();

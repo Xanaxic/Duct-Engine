@@ -498,6 +498,16 @@ auto Instance::GetPublishedDisplayColor(const render::OutputId& outputId) const 
     return controls_ ? controls_->GetPublishedDisplayColor(outputId) : std::nullopt;
 }
 
+auto Instance::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
+    -> Result<render::RayBuildMeshLease> {
+    if (!controls_) {
+        return Result<render::RayBuildMeshLease>::Err(
+            ErrorCode::NotInitialized, "Render runtime has no active pipeline controls",
+            ErrorSubsystem::Rendering);
+    }
+    return controls_->AcquireRayBuildMesh(handle);
+}
+
 auto Instance::GetFrameDiagnostics() const noexcept -> FrameDiagnostics {
     return controls_ ? controls_->GetFrameDiagnostics() : FrameDiagnostics{};
 }

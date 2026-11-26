@@ -1,4 +1,4 @@
-version|2
+version|3
 # package|id|variant|major|minor|stage|entry|format|artifact|compiler_version|artifact_sha256
 package|ui.imgui|default|1|1|vertex|main|spirv|imgui/imgui.vert.spv|glslang-committed-spirv-v1|14fc138399d2c3fc64bf15f98f657002a4ce1e888e97f8681bb11c0851661d05
 package|ui.imgui|default|1|1|vertex|main|dxil|imgui/imgui.vs.dxil|dxc-1.9.0.5180|95f91a6f4dd7371dd14ed221ee32347d1e0502dcdfdae2f1356157c092155b13
@@ -727,6 +727,13 @@ package|render_runtime.lightmap_bake|default|1|0|compute|main|dxil|render_runtim
 resource|render_runtime.lightmap_bake|default|compute|Frame|sceneData|0|storage_buffer|compute
 resource|render_runtime.lightmap_bake|default|compute|Frame|workData|1|storage_buffer|compute
 push|render_runtime.lightmap_bake|default|compute|parameters|compute|0|48
+package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|spirv|render_runtime/lightmap_bake_ray_query.comp.spv|dxc.1.9.2602.24.d355aa836|696a27f8f98a03ca244bda7d06890c041187879f0af2d277823415bcae9f7c95
+package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|dxil|render_runtime/lightmap_bake_ray_query.comp.dxil|dxc.1.9.2602.24.d355aa836|59b29cf88a0bee8a9c4db31de02e04c7b24cc22e0821efcf5baa5ef5263f494d
+require|render_runtime.lightmap_bake|ray_query|compute|cs_6_5|inline_ray_query
+resource|render_runtime.lightmap_bake|ray_query|compute|Frame|sceneData|0|storage_buffer|compute
+resource|render_runtime.lightmap_bake|ray_query|compute|Frame|workData|1|storage_buffer|compute
+resource|render_runtime.lightmap_bake|ray_query|compute|Frame|bakeTlas|2|acceleration_structure|compute
+push|render_runtime.lightmap_bake|ray_query|compute|parameters|compute|0|48
 
 package|scene_renderer.gtao_prefilter|default|1|0|compute|main|spirv|scene_renderer/gtao_prefilter.comp.spv|dxc.1.9.2602.24.d355aa836|69f5be3b21c56654505044a816fb6b61b83775b05b43774866ef3a487ed80916
 package|scene_renderer.gtao_prefilter|default|1|0|compute|main|dxil|scene_renderer/gtao_prefilter.comp.dxil|dxc.1.9.2602.24.d355aa836|cb0d558f86607b026fb0a1071089ec0914d7f0b6bcfc7ced52fb9ca82342a13e

@@ -28,8 +28,8 @@ class Buffer {
     auto operator=(Buffer&& other) noexcept -> Buffer&;
 
     // Create buffer from RHI descriptor.
-    static auto Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
-        -> Result<Buffer>;
+    static auto Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc,
+                       VkBufferUsageFlags nativeUsage = 0) -> Result<Buffer>;
     static auto CreatePlaced(GpuAllocator& allocator, VkDevice device,
                              GpuAllocation& backingAllocation, VkDeviceSize offset,
                              const BufferDesc& desc) -> Result<Buffer>;

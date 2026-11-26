@@ -2,6 +2,8 @@
 
 #include "engine/rendering/shader_system/shader_types.h"
 
+#include "engine/core/hash/sha256.h"
+
 #include <filesystem>
 #include <vector>
 
@@ -23,8 +25,12 @@ class Library final {
     [[nodiscard]] auto Packages() const noexcept -> std::span<const Package> { return packages_; }
 
   private:
+    [[nodiscard]] auto LoadArtifact(const Package& package, rhi::Backend backend) const
+        -> Result<Package>;
+
     std::filesystem::path packageRoot_;
     std::vector<Package> packages_;
+    std::vector<core::Sha256Digest> artifactDigests_;
 };
 
 } // namespace duct::shader

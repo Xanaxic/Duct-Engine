@@ -120,6 +120,13 @@ class Device final : public rhi::Device {
     [[nodiscard]] auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;
     void DestroyTexture(TextureHandle handle) noexcept override;
     [[nodiscard]] auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> override;
+    [[nodiscard]] auto
+    QueryAccelerationStructureBuildSizes(const AccelerationStructureBuildInputs& inputs) const
+        -> Result<AccelerationStructureBuildSizes> override;
+    [[nodiscard]] auto
+    WriteAccelerationStructureInstances(BufferHandle upload, std::uint64_t offset,
+                                        std::span<const AccelerationStructureInstance> instances)
+        -> Result<void> override;
     [[nodiscard]] auto CreateAccelerationStructure(const AccelerationStructureDesc& desc)
         -> Result<AccelerationStructureHandle> override;
     void DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept override;

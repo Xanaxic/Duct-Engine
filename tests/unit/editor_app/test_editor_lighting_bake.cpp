@@ -151,6 +151,40 @@ TEST_F(LightmapScenePacking, UvlessGeometryRemainsInTheSharedRayScene) {
     EXPECT_EQ(ray.Unwrap().header.geometry[3], 2U);
 }
 
+TEST_F(LightmapScenePacking, HardwareGeometrySharesObjectFacesWithoutChangingReceivers) {
+    ASSERT_TRUE(InstallUvPair(.5F).IsOk());
+    ASSERT_TRUE(Receiver(2, {3.F, 0, .45F}).IsOk());
+    const auto entity = *scene.FindBySceneId({0x6610, 2});
+    ASSERT_TRUE(
+        scene.SetTransform(entity, {.position = {3.F, 0, .45F}, .scale = {-2.F, 3.F, 1.F}}).IsOk());
+    const auto frozen = FreezeRayBakeScene(scene, assets, resources);
+    ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+    const std::atomic_bool cancel{false};
+    const auto sw = PackLightmapBakeScene(frozen.Unwrap(), cancel, RayBakeBackend::Software);
+    const auto hw = PackLightmapBakeScene(frozen.Unwrap(), cancel, RayBakeBackend::Hardware);
+    ASSERT_TRUE(sw.IsOk()) << FormatError(sw.GetError());
+    ASSERT_TRUE(hw.IsOk()) << FormatError(hw.GetError());
+    const auto& a = hw.Unwrap();
+    const auto& b = sw.Unwrap();
+    EXPECT_DOUBLE_EQ(a.ray.bvhMs, 0.0);
+    EXPECT_EQ(a.ray.worldOrigin, b.ray.worldOrigin);
+    ASSERT_EQ(a.texels.size(), b.texels.size());
+    EXPECT_EQ(
+        std::memcmp(a.texels.data(), b.texels.data(), a.texels.size() * sizeof(TexelWorkItem)), 0);
+    ASSERT_EQ(a.ray.hardware.size(), 2U);
+    EXPECT_EQ(a.ray.header.geometry[2], 0U);
+    EXPECT_EQ(a.ray.header.geometry[3], 0U);
+    const auto base = a.ray.header.geometry[0];
+    const auto& words = a.ray.scene;
+    EXPECT_EQ(words[base][3], 0U);
+    EXPECT_EQ(words[base + 3][3], 2U);
+    EXPECT_EQ(words[base + 5][3], 1U);
+    const auto first = words[base + 1][3], second = words[base + 4][3];
+    ASSERT_NE(first, second);
+    EXPECT_EQ(words[first][0], words[second][0]);
+    EXPECT_EQ(words[first + 1][0], words[second + 1][0]);
+}
+
 TEST_F(LightmapScenePacking, EmptyGeometryRetainsAValidSkyWithoutReceivers) {
     ASSERT_TRUE(scene.InitializeSnapshotCodecs().IsOk());
     const auto entity = scene.CreateEntity().Unwrap();
@@ -2158,6 +2192,63 @@ TEST_F(LightingClear, StaticReceiverAdmitsMemoryBakeWithoutProbeOrProject) {
     EXPECT_FALSE(Availability("duct.command.scene.lighting.preview").executable);
     mesh.visible = false;
     EXPECT_FALSE(Availability("duct.command.scene.lighting.bake").executable);
+}
+
+TEST_F(LightingClear, ForcedHardwareStopsAtCapabilityOrAdmissionFailureWithoutTryingSoftware) {
+    constexpr core::AssetId asset{0x6611, 1};
+    constexpr core::ArtifactId artifact{0x6611, 2};
+    const auto meshBytes = resource::WriteMeshToBytes(
+        resource::MeshResource{{{.position = {0, 0, 0}, .normal = {0, 0, 1}, .texCoord1 = {0, 0}},
+                                {.position = {1, 0, 0}, .normal = {0, 0, 1}, .texCoord1 = {1, 0}},
+                                {.position = {0, 1, 0}, .normal = {0, 0, 1}, .texCoord1 = {0, 1}}},
+                               {0, 1, 2}});
+    ASSERT_TRUE(meshBytes.IsOk());
+    ASSERT_TRUE(
+        io::WriteBinaryFileAtomic(directory->Subpath("receiver.ductmesh"), meshBytes.Unwrap())
+            .IsOk());
+    ASSERT_TRUE(
+        resources.vfs.Mount({.virtualRoot = "/ray-capability", .physicalRoot = directory->Path()})
+            .IsOk());
+    ASSERT_TRUE(resources.assets
+                    .RegisterAsset(asset, "/ray-capability/receiver.ductmesh",
+                                   resource::Traits<resource::MeshResource>::GetTypeHash(),
+                                   artifact)
+                    .IsOk());
+    const auto entity = scene.CreateEntity().Unwrap();
+    auto& mesh = world.AddComponent<scene::MeshRenderer>(entity).Unwrap().get();
+    mesh.meshRef.assetId = asset;
+    mesh.mobility = scene::MeshMobility::Static;
+    auto* document = dynamic_cast<SceneDocument*>(domain.Documents().GetActiveDocument());
+    ASSERT_NE(document, nullptr);
+    const LightingBakeRequest request{
+        .world = &scene,
+        .document = document,
+        .documentGeneration = [&] { return domain.SceneEdit().DocumentGeneration(); },
+        .mode = LightingBakeMode::LightmapsOnly,
+        .rayBakeBackend = RayBakeBackendPreference::Hardware};
+    auto& bake = *domain.Lighting();
+    const auto count = device.GetMockBufferCount();
+    device.SetBufferDeviceAddressSupport(true);
+    const auto unsupported = bake.Request(request);
+    ASSERT_TRUE(unsupported.IsErr());
+    EXPECT_NE(unsupported.GetError().Message().find("requires inline ray query"),
+              std::string::npos);
+    EXPECT_FALSE(bake.HasWork());
+    EXPECT_EQ(device.GetMockBufferCount(), count);
+
+    device.SetInlineRayQuerySupport(true);
+    auto limits = device.GetFeatureProfile().limits;
+    limits.maxStorageBufferRange = 64ULL * 1024 * 1024;
+    limits.maxAccelerationStructureInstanceCount = 0;
+    device.SetDeviceLimits(limits);
+    ASSERT_TRUE(bake.Request(request).IsOk());
+    ASSERT_TRUE(jobs.PumpMainThreadJobs().IsOk());
+    const auto admitted = bake.Poll();
+    ASSERT_TRUE(admitted.IsErr());
+    EXPECT_NE(admitted.GetError().Message().find("Hardware Lightmap exceeds the device instance"),
+              std::string::npos);
+    EXPECT_FALSE(bake.HasWork());
+    EXPECT_EQ(device.GetMockBufferCount(), count);
 }
 
 TEST_F(LightingClear, MergedAtlasLimitFailsBeforeAnyCapture) {

@@ -132,9 +132,15 @@ struct RayTriangle {
     std::uint32_t material, primitive, submesh;
 };
 
+struct OpaqueRange {
+    std::uint32_t submesh, primitive, material;
+};
+
 struct InstanceTriangles {
     std::uint32_t first, count;
     bool hasOpaqueTriangles;
+    std::uint32_t primitiveBase;
+    std::vector<OpaqueRange> hardwareRanges;
 };
 
 struct RayGeometry {
@@ -143,6 +149,7 @@ struct RayGeometry {
     std::vector<GpuBakeMaterial> materials;
     double3 worldOrigin{};
     double textureMs = 0.0;
+    RayBakeBackend backend = RayBakeBackend::Software;
 };
 
 struct BakeTransform {
@@ -156,6 +163,26 @@ auto TransformFor(const RayBakeScene::Instance& input) -> BakeTransform {
         z{m[2][0], m[2][1], m[2][2]}, translation{m[3][0], m[3][1], m[3][2]};
     const auto cx = math::Cross(y, z);
     return {x, y, z, translation, cx, math::Cross(z, x), math::Cross(x, y), math::Dot(x, cx)};
+}
+
+auto WorldTriangle(const resource::MeshResource& mesh, const BakeTransform& t,
+                   std::span<const std::uint32_t> indices, std::uint32_t primitive,
+                   std::uint32_t material, std::uint32_t submesh) -> RayTriangle {
+    const bool mirror = t.determinant < 0;
+    RayTriangle triangle{.indices = {indices[0], indices[mirror ? 2 : 1], indices[mirror ? 1 : 2]},
+                         .material = material,
+                         .primitive = primitive,
+                         .submesh = submesh};
+    for (std::size_t corner = 0; corner < 3; ++corner) {
+        const auto p = mesh.GetVertices()[triangle.indices[corner]].position;
+        triangle.positions[corner] = t.translation + t.x * p.x + t.y * p.y + t.z * p.z;
+    }
+    const auto& p = triangle.positions;
+    const auto cross = math::Cross(p[1] - p[0], p[2] - p[0]);
+    triangle.worldArea = .5 * math::Length(cross);
+    if (triangle.worldArea > 0)
+        triangle.ng = cross / (2.0 * triangle.worldArea);
+    return triangle;
 }
 
 auto MaterialFor(const RayBakeScene::Instance& input, std::uint32_t slot) -> core::AssetId {
@@ -231,11 +258,11 @@ auto MeanTexture(const resource::Ref<resource::TextureResource>& ref, const RayB
     return Result<double3>::Ok(mean);
 }
 
-auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cancelled)
-    -> Result<RayGeometry> {
+auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cancelled,
+                       RayBakeBackend backend = RayBakeBackend::Software) -> Result<RayGeometry> {
     if (cancelled.load(std::memory_order_relaxed))
         return Result<RayGeometry>::Err(Cancelled());
-    RayGeometry geometry;
+    RayGeometry geometry{.backend = backend};
     auto& triangles = geometry.triangles;
     auto& materials = geometry.materials;
     auto& textureMs = geometry.textureMs;
@@ -276,15 +303,12 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
 
     std::uint64_t nextPrimitive = 0;
     Bounds bounds{};
+    bool hasBounds = false;
     for (const auto& input : source.instances) {
         const auto& mesh = *input.mesh;
         const auto t = TransformFor(input);
-        const auto position = [&](std::uint32_t i) {
-            const auto v = mesh.GetVertices()[i].position;
-            return t.translation + t.x * v.x + t.y * v.y + t.z * v.z;
-        };
-        const auto first = static_cast<std::uint32_t>(triangles.size());
-        bool hasOpaqueTriangles = false;
+        InstanceTriangles range{.first = static_cast<std::uint32_t>(triangles.size()),
+                                .primitiveBase = static_cast<std::uint32_t>(nextPrimitive)};
         const auto submeshes = mesh.GetSubMeshes();
         for (std::uint32_t submesh = 0; submesh < submeshes.size(); ++submesh) {
             const auto& part = submeshes[submesh];
@@ -299,46 +323,46 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
             DUCT_TRY_ASSIGN(const auto id, getMaterial(MaterialFor(input, part.materialSlot)));
             if (!id)
                 continue;
-            hasOpaqueTriangles = true;
+            range.hasOpaqueTriangles = true;
+            if (backend == RayBakeBackend::Hardware)
+                range.hardwareRanges.push_back(
+                    {submesh, static_cast<std::uint32_t>(basePrimitive) - range.primitiveBase,
+                     *id});
+
             if (!std::isfinite(t.determinant) || t.determinant == 0.0)
                 return Result<RayGeometry>::Err(
                     Invalid("Lightmap receiver has a singular world transform"));
             const auto idx = mesh.GetIndices().subspan(part.indexOffset, part.indexCount);
-            const bool mirrored = t.determinant < 0;
             for (std::size_t i = 0; i + 2 < idx.size(); i += 3) {
                 if (IsCancelled(cancelled, i))
                     return Result<RayGeometry>::Err(Cancelled());
-                const std::array indices{idx[i], idx[i + (mirrored ? 2 : 1)],
-                                         idx[i + (mirrored ? 1 : 2)]};
-                const std::array p{position(indices[0]), position(indices[1]),
-                                   position(indices[2])};
-                const auto cross = math::Cross(p[1] - p[0], p[2] - p[0]);
-                const double area = .5 * math::Length(cross);
-                if (area == 0.0)
+                auto triangle =
+                    WorldTriangle(mesh, t, idx.subspan(i, 3),
+                                  static_cast<std::uint32_t>(basePrimitive + i / 3), *id, submesh);
+                if (triangle.worldArea == 0.0)
                     continue;
-                if (!std::isfinite(area))
+                if (!std::isfinite(triangle.worldArea))
                     return Result<RayGeometry>::Err(
                         Invalid("Lightmap receiver has a non-finite world-space triangle")
                             .WithContext(core::FormatGuid(input.instanceKey)));
-                if (triangles.size() == std::numeric_limits<std::uint32_t>::max() /
-                                            (sizeof(GpuBakeTriangle) / sizeof(BakeUint4)))
-                    return Result<RayGeometry>::Err(
-                        Invalid("Ray bake geometry exceeds uint4 addressing"));
-                if (triangles.empty())
-                    bounds = {p[0], p[0]};
-                for (const auto& v : p)
+                if (!hasBounds) {
+                    const auto first = triangle.positions[0];
+                    bounds = {first, first};
+                    hasBounds = true;
+                }
+                for (const auto& v : triangle.positions)
                     bounds.Include(v);
-                triangles.push_back({.positions = p,
-                                     .ng = cross / (2.0 * area),
-                                     .worldArea = area,
-                                     .indices = indices,
-                                     .material = *id,
-                                     .primitive = static_cast<std::uint32_t>(basePrimitive + i / 3),
-                                     .submesh = submesh});
+                ++range.count;
+                if (backend == RayBakeBackend::Software) {
+                    if (triangles.size() == std::numeric_limits<std::uint32_t>::max() /
+                                                (sizeof(GpuBakeTriangle) / sizeof(BakeUint4)))
+                        return Result<RayGeometry>::Err(
+                            Invalid("Ray bake geometry exceeds uint4 addressing"));
+                    triangles.push_back(triangle);
+                }
             }
         }
-        geometry.instances.push_back(
-            {first, static_cast<std::uint32_t>(triangles.size()) - first, hasOpaqueTriangles});
+        geometry.instances.push_back(std::move(range));
     }
     geometry.worldOrigin = (bounds.min + bounds.max) * .5;
     for (std::size_t i = 0; i < triangles.size(); ++i) {
@@ -396,21 +420,37 @@ auto PlanLightmapReceivers(const RayBakeScene& source, const RayGeometry& geomet
                     return Result<std::vector<std::size_t>>::Err(
                         ReceiverError(input, "UV1 is outside [0, 1]"));
             }
-            for (; face < range.first + range.count && geometry.triangles[face].submesh == submesh;
-                 ++face) {
-                if (IsCancelled(cancelled, face - range.first))
-                    return Result<std::vector<std::size_t>>::Err(Cancelled());
-                const auto& tri = geometry.triangles[face];
+            const auto check = [&](const RayTriangle& tri) -> Result<void> {
                 const auto& j = tri.indices;
                 const auto uv =
                     UvArea(verts[j[0]].texCoord1, verts[j[1]].texCoord1, verts[j[2]].texCoord1);
                 if (uv == 0.0)
-                    return Result<std::vector<std::size_t>>::Err(ReceiverError(
+                    return Result<void>::Err(ReceiverError(
                         input, std::format("has a nondegenerate triangle with zero UV1 area in "
                                            "submesh {}",
                                            submesh)));
                 worldArea += tri.worldArea;
                 uvArea += uv;
+                return Result<void>::Ok();
+            };
+            if (geometry.backend == RayBakeBackend::Hardware) {
+                const auto transform = TransformFor(input);
+                for (std::size_t j = 0; j + 2 < indices.size(); j += 3) {
+                    if (IsCancelled(cancelled, j))
+                        return Result<std::vector<std::size_t>>::Err(Cancelled());
+                    const auto tri =
+                        WorldTriangle(mesh, transform, indices.subspan(j, 3), 0, 0, submesh);
+                    if (tri.worldArea > 0)
+                        DUCT_TRY(check(tri));
+                }
+            } else {
+                for (; face < range.first + range.count &&
+                       geometry.triangles[face].submesh == submesh;
+                     ++face) {
+                    if (IsCancelled(cancelled, face - range.first))
+                        return Result<std::vector<std::size_t>>::Err(Cancelled());
+                    DUCT_TRY(check(geometry.triangles[face]));
+                }
             }
         }
         if (range.count == 0)
@@ -1022,6 +1062,7 @@ auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistr
                 DUCT_TRY_ASSIGN(const auto handle,
                                 resource::LoadMeshArtifact(meshId, assets, resources));
                 source.meshes.Hold(meshId, handle);
+                source.meshHandles.try_emplace(meshId, handle);
                 DUCT_TRY_ASSIGN(const auto mesh, resources.Get(handle));
                 RayBakeScene::Instance receiver{.transform = transform.matrix,
                                                 .instanceKey = id.value,
@@ -1085,14 +1126,92 @@ auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistr
 
 namespace {
 
+auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometry,
+                          PackedRayBakeScene& packed, const std::atomic_bool& cancelled)
+    -> Result<void> {
+    constexpr auto headerWords = sizeof(SceneHeader) / sizeof(BakeUint4);
+    const auto instanceCount = std::ranges::count_if(
+        geometry.instances, [](const auto& range) { return !range.hardwareRanges.empty(); });
+    if (instanceCount > 0xffffff)
+        return Result<void>::Err(Invalid("Ray bake exceeds the 24-bit instance range"));
+    packed.scene.resize(headerWords + 3ULL * instanceCount);
+    auto& words = packed.scene;
+    std::unordered_map<core::ArtifactId, std::vector<std::optional<std::uint32_t>>,
+                       core::ArtifactIdHash>
+        faceTables;
+    std::size_t instanceIndex = 0;
+    for (std::size_t i = 0; i < source.instances.size(); ++i) {
+        const auto& range = geometry.instances[i];
+        if (range.hardwareRanges.empty())
+            continue;
+        const auto& instance = source.instances[i];
+        const auto t = TransformFor(instance);
+        const auto& mesh = *instance.mesh;
+        const auto translation = t.translation - geometry.worldOrigin;
+        render_runtime::RayBakeHardwareInstance gpu{
+            .mesh = source.meshHandles.at(instance.meshAsset),
+            .geometryKey = instance.geometryKey,
+            .objectToBake = {float(t.x.x), float(t.y.x), float(t.z.x), float(translation.x),
+                             float(t.x.y), float(t.y.y), float(t.z.y), float(translation.y),
+                             float(t.x.z), float(t.y.z), float(t.z.z), float(translation.z)}};
+        auto& tables =
+            faceTables.try_emplace(instance.geometryKey, mesh.GetSubMeshes().size()).first->second;
+        const auto geometryBase = words.size();
+        if (geometryBase + range.hardwareRanges.size() > std::numeric_limits<std::uint32_t>::max())
+            return Result<void>::Err(
+                Invalid("Ray bake hardware geometry exceeds uint4 addressing"));
+        words.resize(geometryBase + range.hardwareRanges.size());
+        for (std::size_t g = 0; g < range.hardwareRanges.size(); ++g) {
+            const auto& entry = range.hardwareRanges[g];
+            const auto& submesh = mesh.GetSubMeshes()[entry.submesh];
+            auto& base = tables[entry.submesh];
+            if (!base) {
+                const auto indices =
+                    mesh.GetIndices().subspan(submesh.indexOffset, submesh.indexCount);
+                if (words.size() + 2ULL * indices.size() / 3 >
+                    std::numeric_limits<std::uint32_t>::max())
+                    return Result<void>::Err(
+                        Invalid("Ray bake hardware faces exceed uint4 addressing"));
+                base = static_cast<std::uint32_t>(words.size());
+                for (std::size_t f = 0; f + 2 < indices.size(); f += 3) {
+                    if (IsCancelled(cancelled, f))
+                        return Result<void>::Err(Cancelled());
+                    const auto verts = mesh.GetVertices();
+                    const auto a = Double(verts[indices[f]].position);
+                    const auto b = Double(verts[indices[f + 1]].position);
+                    const auto c = Double(verts[indices[f + 2]].position);
+                    words.push_back(Pack(NormalizeExact(math::Cross(b - a, c - a))));
+                    words.push_back(Pack(a));
+                }
+            }
+            words[geometryBase + g] = {*base, entry.primitive, entry.material, 0};
+            gpu.ranges.push_back({submesh.indexOffset, submesh.indexCount});
+        }
+        const auto base = headerWords + 3 * instanceIndex++;
+        words[base] = Pack(double3{t.cx.x, t.cy.x, t.cz.x} / t.determinant, range.primitiveBase);
+        words[base + 1] = Pack(double3{t.cx.y, t.cy.y, t.cz.y} / t.determinant,
+                               static_cast<std::uint32_t>(geometryBase));
+        words[base + 2] = Pack(double3{t.cx.z, t.cy.z, t.cz.z} / t.determinant, t.determinant < 0);
+        packed.hardware.push_back(std::move(gpu));
+    }
+    packed.header.geometry = {static_cast<std::uint32_t>(headerWords),
+                              static_cast<std::uint32_t>(packed.hardware.size()), 0, 0};
+    return Result<void>::Ok();
+}
+
 auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
                      const std::atomic_bool& cancelled) -> Result<PackedRayBakeScene> {
     PackedRayBakeScene packed{.worldOrigin = geometry.worldOrigin};
-    const auto bvhStarted = platform::ReadMonotonicTimeNs();
-    const auto bvh = BuildBvh(geometry.triangles, cancelled);
+    Bvh bvh;
+    if (geometry.backend == RayBakeBackend::Software) {
+        const auto bvhStarted = platform::ReadMonotonicTimeNs();
+        bvh = BuildBvh(geometry.triangles, cancelled);
+        packed.bvhMs = ElapsedMs(bvhStarted);
+    } else {
+        DUCT_TRY(PackHardwareGeometry(source, geometry, packed, cancelled));
+    }
     if (cancelled.load(std::memory_order_relaxed))
         return Result<PackedRayBakeScene>::Err(Cancelled());
-    packed.bvhMs = ElapsedMs(bvhStarted);
     const auto& materials = geometry.materials;
     const auto& lighting = source.lighting;
     const std::array direction{
@@ -1126,7 +1245,8 @@ auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
 
     constexpr std::uint64_t headerWords = sizeof(SceneHeader) / sizeof(BakeUint4);
     constexpr std::uint64_t triangleWords = sizeof(GpuBakeTriangle) / sizeof(BakeUint4);
-    const std::uint64_t words = headerWords + std::uint64_t{bvh.nodes.size()} * 2 +
+    const std::uint64_t words = std::max<std::uint64_t>(headerWords, packed.scene.size()) +
+                                std::uint64_t{bvh.nodes.size()} * 2 +
                                 bvh.triangles.size() * triangleWords +
                                 std::uint64_t{materials.size()} * 2 + direction.size() +
                                 std::uint64_t{local.size()} * 4 + sky.size();
@@ -1137,7 +1257,8 @@ auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
             bvh.triangles.size(), bvh.nodes.size(), words * sizeof(BakeUint4),
             std::uint64_t{std::numeric_limits<std::uint32_t>::max()} * sizeof(BakeUint4))));
     packed.scene.reserve(static_cast<std::size_t>(words));
-    packed.scene.resize(headerWords);
+    if (packed.scene.empty())
+        packed.scene.resize(headerWords);
     DUCT_TRY_ASSIGN(const auto nodes, Append(packed.scene, std::span{bvh.nodes}, cancelled));
     DUCT_TRY_ASSIGN(const auto triangles,
                     Append(packed.scene, std::span{bvh.triangles}, cancelled));
@@ -1145,8 +1266,10 @@ auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
     DUCT_TRY_ASSIGN(const auto sun, Append(packed.scene, std::span{direction}, cancelled));
     DUCT_TRY_ASSIGN(const auto lights, Append(packed.scene, std::span{local}, cancelled));
     DUCT_TRY_ASSIGN(const auto skyOffset, Append(packed.scene, std::span{sky}, cancelled));
-    packed.header.geometry = {nodes, static_cast<std::uint32_t>(bvh.nodes.size()), triangles,
-                              static_cast<std::uint32_t>(bvh.triangles.size())};
+    if (geometry.backend == RayBakeBackend::Software) {
+        packed.header.geometry = {nodes, static_cast<std::uint32_t>(bvh.nodes.size()), triangles,
+                                  static_cast<std::uint32_t>(bvh.triangles.size())};
+    }
     packed.header.materials = {material, static_cast<std::uint32_t>(materials.size()), sun, 1};
     packed.header.lightsAndSky = {lights, static_cast<std::uint32_t>(local.size()), skyOffset,
                                   6 * kSkySize * kSkySize};
@@ -1169,11 +1292,11 @@ auto PackRayBakeScene(const RayBakeScene& source, const std::atomic_bool& cancel
     return PackRayGeometry(source, geometry, cancelled);
 }
 
-auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& cancelled)
-    -> Result<PackedLightmapScene> {
+auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& cancelled,
+                           RayBakeBackend backend) -> Result<PackedLightmapScene> {
     const auto prepareStarted = platform::ReadMonotonicTimeNs();
     PackedLightmapScene packed{};
-    DUCT_TRY_ASSIGN(const auto geometry, GatherRayGeometry(source, cancelled));
+    DUCT_TRY_ASSIGN(const auto geometry, GatherRayGeometry(source, cancelled, backend));
     DUCT_TRY_ASSIGN(const auto instances,
                     PlanLightmapReceivers(source, geometry, cancelled, packed.receivers));
     if (instances.empty())
@@ -1193,10 +1316,7 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
         const auto verts = input.mesh->GetVertices();
         faces.clear();
         faces.reserve(range.count);
-        for (std::uint32_t j = 0; j < range.count; ++j) {
-            if (IsCancelled(cancelled, j))
-                return Result<PackedLightmapScene>::Err(Cancelled());
-            const auto& tri = geometry.triangles[range.first + j];
+        const auto appendFace = [&](const RayTriangle& tri) -> Result<void> {
             std::array<Vertex, 3> vertices;
             for (std::size_t corner = 0; corner < vertices.size(); ++corner) {
                 const auto& vertex = verts[tri.indices[corner]];
@@ -1205,7 +1325,7 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
                                     (t.determinant < 0.0 ? -1.0 : 1.0);
                 if (!std::isfinite(normal.x) || !std::isfinite(normal.y) ||
                     !std::isfinite(normal.z))
-                    return Result<PackedLightmapScene>::Err(
+                    return Result<void>::Err(
                         Invalid("Lightmap vertex is not representable in packed scene space"));
                 vertices[corner] = {tri.positions[corner], normal, vertex.texCoord1};
             }
@@ -1215,6 +1335,33 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
                              .uvArea = UvArea(vertices[0].uv, vertices[1].uv, vertices[2].uv),
                              .receiver = i,
                              .primitive = tri.primitive});
+            return Result<void>::Ok();
+        };
+        if (backend == RayBakeBackend::Hardware) {
+            const auto& mesh = *input.mesh;
+            for (const auto& entry : range.hardwareRanges) {
+                const auto& part = mesh.GetSubMeshes()[entry.submesh];
+                const auto indices = mesh.GetIndices().subspan(part.indexOffset, part.indexCount);
+                for (std::size_t j = 0; j + 2 < indices.size(); j += 3) {
+                    if (IsCancelled(cancelled, j))
+                        return Result<PackedLightmapScene>::Err(Cancelled());
+                    auto tri = WorldTriangle(mesh, t, indices.subspan(j, 3),
+                                             range.primitiveBase + entry.primitive +
+                                                 static_cast<std::uint32_t>(j / 3),
+                                             entry.material, entry.submesh);
+                    if (tri.worldArea == 0)
+                        continue;
+                    for (auto& position : tri.positions)
+                        position -= geometry.worldOrigin;
+                    DUCT_TRY(appendFace(tri));
+                }
+            }
+        } else {
+            for (std::uint32_t j = 0; j < range.count; ++j) {
+                if (IsCancelled(cancelled, j))
+                    return Result<PackedLightmapScene>::Err(Cancelled());
+                DUCT_TRY(appendFace(geometry.triangles[range.first + j]));
+            }
         }
         AssignCharts(faces);
         if (cancelled.load(std::memory_order_relaxed))

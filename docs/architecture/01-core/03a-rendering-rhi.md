@@ -31,9 +31,15 @@ Vulkan 选择受支持的预乘 Alpha（或继承 window-system 合成策略）�
 DirectComposition device/target/visual，与交换链一起按原有 GPU/WSI retirement 释放。
 透明 target 的绘制者须清为 `(0,0,0,0)`，输出预乘 Alpha 内容；普通 target 保持原有呈现模式。
 
-引擎的渲染硬件抽象层与帧图编排系统，基于 Vulkan 1.3 实现。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
+引擎的渲染硬件抽象层与帧图编排系统。提供 GPU 资源管理、命令录制、帧级渲染编排和 Shader 编译能力。**不包含**窗口创建（由 L0 负责）、场景管理（由 L5 负责）和上层渲染管线（PBR、光照、后处理等，由 L4 负责）。
 
-> 公共 RHI 合同要求 `kApiVersion == 12`。`duct_rhi` 只编译
+Compute Inline RayQuery 由 `supportsInlineRayQuery` 单独准入。Vulkan 需要 BDA、
+AS 与 RayQuery，D3D12 需要 DXR Tier 1.1 与 SM 6.5。两端公开静态 BLAS/TLAS
+尺寸查询与构建、实例编码和 Compute TLAS 绑定。AS 由调用方持有并在 GPU 完成后退休，
+不进入 FrameGraph 瞬态别名分配。D3D12 的 AS backing 始终处于原生 AS 状态，
+构建与读取之间用 UAV 屏障；Vulkan 使用 synchronization2 的 AS 读写 scope。
+
+> 公共 RHI 合同要求 `kApiVersion == 13`。`duct_rhi` 只编译
 > backend-neutral contract/helper；`duct_rhi_vulkan` 与 Windows-only `duct_rhi_d3d12` 实现同一套
 > presentation-target/batch protocol；`duct_rhi_dispatch` 唯一定义公共 device/adapter factory。
 > `CreateDevice()` 返回 move-only `DeviceCreateResult`，把 device 与具名 primary
@@ -857,7 +863,7 @@ Duct Engine 的 Vulkan production buffer/texture allocation 使用 backend-priva
 > 设备创建入口为 `CreateDevice(config, adapter, window) -> Result<DeviceCreateResult>`；
 > `CreateDevice(config, window)` 在内部枚举并选择 adapter 后委托该入口。完整签名以公共头为准。
 
-公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 11`）。
+公共合同以这些头为准：[rhi_device.h](../../../engine/rendering/rhi/rhi_device.h)、[rhi_command_list.h](../../../engine/rendering/rhi/rhi_command_list.h)、[rhi_rendering.h](../../../engine/rendering/rhi/rhi_rendering.h)、[rhi_resource_desc.h](../../../engine/rendering/rhi/rhi_resource_desc.h)、[rhi_timestamp.h](../../../engine/rendering/rhi/rhi_timestamp.h)（`kApiVersion = 13`）。
 
 `CommandList` 的纯虚方法：
 

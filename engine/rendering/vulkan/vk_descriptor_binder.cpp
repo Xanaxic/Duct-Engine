@@ -7,6 +7,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 
@@ -23,6 +24,8 @@ namespace {
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
     case BindingType::StorageTexture:
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+    case BindingType::AccelerationStructure:
+        return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
     case BindingType::CombinedImageSampler:
         return Result<VkDescriptorType>::Ok(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
     }
@@ -102,6 +105,13 @@ auto DescriptorBinder::CreateBindGroupLayout(const BindGroupLayoutDesc& desc)
                                                   duct::ErrorSubsystem::Rendering);
     }
 
+    if (!callbacks_.getTlas && std::ranges::any_of(desc.bindings, [](const auto& binding) {
+            return binding.type == BindingType::AccelerationStructure;
+        })) {
+        return Result<BindGroupLayoutHandle>::Err(ErrorCode::InvalidData,
+                                                  "Vulkan inline ray query is unavailable",
+                                                  ErrorSubsystem::Rendering);
+    }
     DUCT_TRY_ASSIGN(auto layout, DescriptorLayout::Create(device_, desc));
     std::vector<BindGroupLayoutEntry> bindings(desc.bindings.begin(), desc.bindings.end());
 
@@ -163,7 +173,10 @@ auto DescriptorBinder::AllocateBindGroup(BindGroupLayoutHandle layout) -> Result
     }
 
     if (!descriptorPoolManager_.IsValid()) {
-        auto managerResult = DescriptorPoolManager::Create(device_);
+        DescriptorPoolBudget budget{};
+        if (callbacks_.getTlas)
+            budget.accelerationStructuresPerPool = budget.setsPerPool;
+        auto managerResult = DescriptorPoolManager::Create(device_, budget);
         if (managerResult.IsErr()) {
             return Result<BindGroupHandle>::Err(std::move(managerResult).TakeError());
         }
@@ -299,6 +312,10 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
     std::vector<VkWriteDescriptorSet> vkWrites;
     vkWrites.reserve(writes.size());
 
+    std::vector<VkAccelerationStructureKHR> structures;
+    std::vector<VkWriteDescriptorSetAccelerationStructureKHR> asWrites;
+    structures.reserve(writes.size());
+    asWrites.reserve(writes.size());
     std::vector<VkDescriptorBufferInfo> bufferInfos;
     std::vector<VkDescriptorImageInfo> imageInfos;
     bufferInfos.reserve(writes.size());
@@ -347,6 +364,17 @@ auto DescriptorBinder::UpdateBindGroup(std::span<const BindGroupWrite> writes) -
         vkWrite.descriptorType = descriptorTypeResult.Unwrap();
 
         switch (bindingEntry->type) {
+        case BindingType::AccelerationStructure: {
+            DUCT_TRY_ASSIGN(const auto tlas, callbacks_.getTlas(write.accelerationStructure));
+            structures.push_back(tlas);
+            asWrites.push_back({
+                .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
+                .accelerationStructureCount = 1,
+                .pAccelerationStructures = &structures.back(),
+            });
+            vkWrite.pNext = &asWrites.back();
+            break;
+        }
         case BindingType::StorageBuffer:
         case BindingType::ReadOnlyStorageBuffer: {
             DUCT_TRY_ASSIGN(auto buffer, callbacks_.getBuffer(write.buffer.buffer));

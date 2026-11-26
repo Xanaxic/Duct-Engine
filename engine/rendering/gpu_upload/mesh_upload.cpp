@@ -118,6 +118,12 @@ void DestroyMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime, MeshBuffers& buf
     vbDesc.memoryUsage = rhi::MemoryUsage::GpuOnly;
     vbDesc.debugName = "mesh_vertex_buffer";
 
+    const auto rayUsage = gpuRuntime.GetDevice().GetFeatureProfile().supportsInlineRayQuery
+                              ? rhi::BufferUsage::AccelerationStructureBuildInput |
+                                    rhi::BufferUsage::DeviceAddressable
+                              : rhi::BufferUsage::None;
+    vbDesc.usage = vbDesc.usage | rayUsage;
+
     DUCT_TRY_ASSIGN(auto vb, gpuRuntime.CreateBuffer(vbDesc));
 
     // 5-6. Create GPU-only index buffer
@@ -125,6 +131,7 @@ void DestroyMeshBuffers(duct::gpu_runtime::Runtime& gpuRuntime, MeshBuffers& buf
     ibDesc.size = indexBytes.size();
     ibDesc.usage =
         rhi::BufferUsage::Index | rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDst;
+    ibDesc.usage = ibDesc.usage | rayUsage;
     ibDesc.memoryUsage = rhi::MemoryUsage::GpuOnly;
     ibDesc.debugName = "mesh_index_buffer";
 

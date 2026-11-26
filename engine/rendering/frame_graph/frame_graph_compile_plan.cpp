@@ -90,6 +90,7 @@ namespace {
     case rhi::ResourceState::UniformBuffer:
     case rhi::ResourceState::AccelerationStructureBuild:
     case rhi::ResourceState::AccelerationStructureRead:
+    case rhi::ResourceState::AccelerationStructureBuildInputRead:
     case rhi::ResourceState::AccelerationStructureScratch:
         return false;
     }
@@ -106,6 +107,7 @@ namespace {
     case rhi::ResourceState::UniformBuffer:
     case rhi::ResourceState::ShaderRead:
     case rhi::ResourceState::ShaderWrite:
+    case rhi::ResourceState::AccelerationStructureBuildInputRead:
     case rhi::ResourceState::AccelerationStructureScratch:
         return true;
     case rhi::ResourceState::Undefined:
@@ -392,7 +394,9 @@ void RebuildResourceIndex(CompilePlan& plan) {
 [[nodiscard]] auto IsImportedResource(const ResourceRecord& resource) noexcept -> bool {
     return resource.kind == ResourceKind::ImportedPresentationTarget ||
            resource.kind == ResourceKind::ImportedTexture ||
-           resource.kind == ResourceKind::ImportedBuffer;
+           resource.kind == ResourceKind::ImportedBuffer ||
+           (resource.accelerationStructure.IsValid() &&
+            resource.initialState == rhi::ResourceState::AccelerationStructureRead);
 }
 
 [[nodiscard]] auto IsHistoryResource(const ResourceRecord& resource) noexcept -> bool {
@@ -402,13 +406,15 @@ void RebuildResourceIndex(CompilePlan& plan) {
 
 [[nodiscard]] auto IsScratchResource(const ResourceRecord& resource) noexcept -> bool {
     return resource.kind == ResourceKind::ScratchBuffer ||
-           resource.lifetime == FrameResourceLifetime::Scratch;
+           (resource.kind == ResourceKind::ImportedBuffer &&
+            rhi::HasAnyFlag(resource.bufferUsage, rhi::BufferUsage::AccelerationStructureScratch));
 }
 
 [[nodiscard]] auto IsTransientAllocatableResource(const ResourceRecord& resource) noexcept -> bool {
     return resource.kind == ResourceKind::TransientTexture ||
            resource.kind == ResourceKind::TransientBuffer ||
-           resource.kind == ResourceKind::AccelerationStructure ||
+           (resource.kind == ResourceKind::AccelerationStructure &&
+            !resource.accelerationStructure.IsValid()) ||
            resource.kind == ResourceKind::ScratchBuffer;
 }
 
@@ -736,6 +742,14 @@ void AssignOutputFinalStates(CompilePlan& plan) {
 }
 
 void AnalyzeBarriers(CompilePlan& plan) {
+    const auto readState = [](rhi::ResourceState state) {
+        return state == rhi::ResourceState::ShaderRead ||
+               state == rhi::ResourceState::AccelerationStructureRead;
+    };
+    const auto readStages = [](FrameAccessStage stage) {
+        return stage == FrameAccessStage::AccelerationStructureBuild ? rhi::ShaderStageMask::None
+                                                                     : ShaderReadStagesFor(stage);
+    };
     std::unordered_map<ResourceHandle, rhi::ResourceState> currentState;
     std::unordered_map<ResourceHandle, FrameQueueIntent> currentQueue;
     std::unordered_map<ResourceHandle, rhi::ShaderStageMask> shaderReads;
@@ -743,7 +757,7 @@ void AnalyzeBarriers(CompilePlan& plan) {
     for (const auto& resource : plan.resources) {
         currentState[resource.handle] = resource.initialState;
         currentQueue[resource.handle] = FrameQueueIntent::Unknown;
-        shaderReads[resource.handle] = resource.initialState == rhi::ResourceState::ShaderRead
+        shaderReads[resource.handle] = readState(resource.initialState)
                                            ? resource.initialShaderReadStages
                                            : rhi::ShaderStageMask::None;
     }
@@ -756,8 +770,7 @@ void AnalyzeBarriers(CompilePlan& plan) {
         const bool queueTransfer = srcQueue != FrameQueueIntent::Unknown && srcQueue != queue;
         // A new reader needs visibility even when the image layout stays ShaderRead.
         const bool newReadScope =
-            state == rhi::ResourceState::ShaderRead &&
-            !rhi::HasAllFlags(shaderReads[resource], ShaderReadStagesFor(stage));
+            readState(state) && !rhi::HasAllFlags(shaderReads[resource], readStages(stage));
         auto firstRead = textureWriteToReadBarriers.find(resource);
         if (state != rhi::ResourceState::ShaderRead || queueTransfer) {
             if (firstRead != textureWriteToReadBarriers.end())
@@ -777,17 +790,17 @@ void AnalyzeBarriers(CompilePlan& plan) {
                 plan.barriers[firstRead->second].dstShaderReadStages | ShaderReadStagesFor(stage);
         } else if (srcState != state || queueTransfer || newReadScope ||
                    state == rhi::ResourceState::ShaderWrite ||
+                   state == rhi::ResourceState::AccelerationStructureScratch ||
                    state == rhi::ResourceState::CopyDst) {
-            const auto srcShaderReads = srcState == rhi::ResourceState::ShaderRead
-                                            ? shaderReads[resource]
-                                            : rhi::ShaderStageMask::Fragment;
+            const auto srcShaderReads =
+                readState(srcState) ? shaderReads[resource] : rhi::ShaderStageMask::Fragment;
             plan.barriers.push_back(Barrier{
                 .resource = resource,
                 .beforePassIndex = passIndex,
                 .srcState = srcState,
                 .dstState = state,
                 .srcShaderReadStages = srcShaderReads,
-                .dstShaderReadStages = ShaderReadStagesFor(stage),
+                .dstShaderReadStages = readStages(stage),
                 .srcQueue = srcQueue,
                 .dstQueue = queue,
                 .reason = reason,
@@ -803,8 +816,8 @@ void AnalyzeBarriers(CompilePlan& plan) {
         }
         currentState[resource] = state;
         currentQueue[resource] = queue;
-        if (state == rhi::ResourceState::ShaderRead) {
-            shaderReads[resource] = shaderReads[resource] | ShaderReadStagesFor(stage);
+        if (readState(state)) {
+            shaderReads[resource] = shaderReads[resource] | readStages(stage);
         } else {
             shaderReads[resource] = rhi::ShaderStageMask::None;
         }
@@ -1150,7 +1163,10 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
                                                  : "");
             sizeBytes = resource.accelerationStructureDesc.sizeBytes;
             bufferUsage = rhi::BufferUsage::Storage;
-            lifetime = FrameResourceLifetime::Transient;
+            lifetime = resource.accelerationStructure.IsValid()
+                           ? FrameResourceLifetime::ImportedPersistent
+                           : FrameResourceLifetime::Transient;
+            initialState = resource.accelerationStructureDesc.initialState;
         } else if (resource.kind == ResourceKind::ScratchBuffer) {
             name = !resource.name.empty()
                        ? resource.name
@@ -1184,11 +1200,15 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             .presentationTarget = resource.presentationTarget,
             .texture = resource.texture,
             .buffer = resource.buffer,
+            .accelerationStructure = resource.accelerationStructure,
             .sizeBytes = sizeBytes,
             .bufferUsage = bufferUsage,
             .memoryUsage = memoryUsage,
-            .importedOwnership = IsBufferKind(resource.kind) ? resource.bufferDesc.importedOwnership
-                                                             : resource.desc.importedOwnership,
+            .importedOwnership =
+                resource.accelerationStructure.IsValid()
+                    ? ImportedResourceOwnership::ExternalOwner
+                    : (IsBufferKind(resource.kind) ? resource.bufferDesc.importedOwnership
+                                                   : resource.desc.importedOwnership),
             .lifetime = lifetime,
             .outputKind = resource.desc.outputKind,
             .outputPolicy = resource.desc.outputPolicy,
@@ -1202,7 +1222,9 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
             .initialState = initialState,
             .finalState = IsBufferKind(resource.kind) ? resource.bufferDesc.finalState
                                                       : rhi::ResourceState::Undefined,
-            .initialShaderReadStages = resource.desc.initialShaderReadStages,
+            .initialShaderReadStages = resource.kind == ResourceKind::AccelerationStructure
+                                           ? resource.accelerationStructureDesc.initialReadStages
+                                           : resource.desc.initialShaderReadStages,
             .finalShaderReadStages = resource.desc.finalShaderReadStages,
             .historyInitialized = resource.historyDesc.initialized,
             .historyLastProducedFrameSerial = resource.historyDesc.lastProducedFrameSerial,

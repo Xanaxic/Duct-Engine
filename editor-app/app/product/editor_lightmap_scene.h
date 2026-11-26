@@ -35,6 +35,7 @@ using render_runtime::BakeUint4;
 using render_runtime::GpuBakeMaterial;
 using render_runtime::GpuBakeTriangle;
 using render_runtime::GpuBvhNode;
+using render_runtime::RayBakeBackend;
 using render_runtime::SceneHeader;
 
 struct alignas(16) TexelWorkItem {
@@ -56,6 +57,7 @@ struct PackedRayBakeScene {
     SceneHeader header;
     math::double3 worldOrigin;
     std::vector<BakeUint4> scene; // uint4 offsets; starts with header
+    std::vector<render_runtime::RayBakeHardwareInstance> hardware;
     double bvhMs = 0.0, skyMs = 0.0;
 };
 
@@ -82,6 +84,8 @@ struct RayBakeScene {
     };
     ResourceLease meshes, shadingResources;
     std::vector<Instance> instances;
+    std::unordered_map<core::AssetId, resource::Handle<resource::MeshResource>, core::AssetIdHash>
+        meshHandles;
     std::unordered_map<core::AssetId, const resource::MaterialResource*, core::AssetIdHash>
         materials;
     std::unordered_map<core::AssetId, const resource::TextureResource*, core::AssetIdHash> textures;
@@ -108,7 +112,8 @@ FreezeLightmapBakeScene(const scene::World& author, const resource::AssetRegistr
                         resource::Registry& resources, core::AssetId fallbackEnvironment)
     -> Result<RayBakeScene>;
 [[nodiscard]] auto PackLightmapBakeScene(const RayBakeScene& source,
-                                         const std::atomic_bool& cancelled)
+                                         const std::atomic_bool& cancelled,
+                                         RayBakeBackend backend = RayBakeBackend::Software)
     -> Result<PackedLightmapScene>;
 
 [[nodiscard]] auto

@@ -124,6 +124,11 @@ void Device::Impl::ReleaseAllRegisteredResources() noexcept {
     });
     registries_.shaderModules.ForEachRecord(
         [](std::uint32_t, ShaderModuleRecord& record) { record.module = ShaderModule{}; });
+    registries_.accelerationStructures.ForEachRecord(
+        [this](std::uint32_t, AccelerationStructureRecord& record) {
+            if (record.storage.allocation.IsValid())
+                gpuAllocator_.Release(record.storage);
+        });
     registries_.buffers.ForEachRecord([this](std::uint32_t, BufferRecord& record) {
         record.resource.Reset();
         if (record.allocation.IsValid()) {
@@ -343,6 +348,20 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     if (frameExecutorInit.IsErr()) {
         return Result<DeviceCreateResult>::Err(std::move(frameExecutorInit).TakeError());
     }
+    // Device10 and the FrameExecutor's CommandList7 include the Device5/List4 contracts.
+    if (impl->capabilities_.inlineRayQuery) {
+        impl->featureProfile_.supportsInlineRayQuery = true;
+        impl->featureProfile_.supportsBufferDeviceAddress = true;
+        auto& limits = impl->featureProfile_.limits;
+        limits.minAccelerationStructureScratchOffsetAlignment =
+            D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT;
+        limits.maxAccelerationStructurePrimitiveCount =
+            D3D12_RAYTRACING_MAX_PRIMITIVES_PER_BOTTOM_LEVEL_ACCELERATION_STRUCTURE;
+        limits.maxAccelerationStructureGeometryCount =
+            D3D12_RAYTRACING_MAX_GEOMETRIES_PER_BOTTOM_LEVEL_ACCELERATION_STRUCTURE;
+        limits.maxAccelerationStructureInstanceCount =
+            D3D12_RAYTRACING_MAX_INSTANCES_PER_TOP_LEVEL_ACCELERATION_STRUCTURE;
+    }
     auto presentationOwner = PresentationOwner::Create(PresentationOwnerCreateInfo{
         .factory = *impl->factory_.Get(),
         .device = *impl->device_.Get(),
@@ -506,6 +525,21 @@ auto Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
                 .handleIndex = index,
                 .handleGeneration = record.generation,
                 .lateDestroy = false,
+            });
+        });
+    impl_->registries_.accelerationStructures.ForEachRecord(
+        [&](std::uint32_t index, const AccelerationStructureRecord& record) {
+            if (record.state != RegistryRecordState::Live &&
+                record.state != RegistryRecordState::Retired)
+                return;
+            report.committedResources.push_back({
+                .owner = "RHI/D3D12",
+                .handleKind = "AccelerationStructure",
+                .debugName = record.debugName,
+                .bytes = record.info.sizeBytes,
+                .handleIndex = index,
+                .handleGeneration = record.generation,
+                .lateDestroy = record.state == RegistryRecordState::Retired,
             });
         });
     impl_->registries_.backingBlocks.ForEachRecord(

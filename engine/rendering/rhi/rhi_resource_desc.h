@@ -5,10 +5,12 @@
 
 #include "engine/core/error/result.h"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace duct::rhi {
@@ -27,6 +29,8 @@ enum class BufferUsage : std::uint32_t {
     TransferSrc = 1 << 5,
     TransferDst = 1 << 6,
     DeviceAddressable = 1 << 7,
+    AccelerationStructureBuildInput = 1 << 8,
+    AccelerationStructureScratch = 1 << 9,
 };
 
 [[nodiscard]] constexpr BufferUsage operator|(BufferUsage a, BufferUsage b) noexcept {
@@ -165,6 +169,7 @@ enum class ResourceState : std::uint16_t {
     AccelerationStructureBuild,
     AccelerationStructureRead,
     AccelerationStructureScratch,
+    AccelerationStructureBuildInputRead,
 };
 
 enum class AccelerationStructureKind : std::uint8_t {
@@ -214,6 +219,59 @@ struct AccelerationStructureInfo {
     AccelerationStructureBuildFlags buildFlags = AccelerationStructureBuildFlags::None;
     GpuMemoryDomain memoryDomain = GpuMemoryDomain::AccelerationStructure;
 };
+
+// Build ranges are byte offsets into the existing position and index buffers.
+struct AccelerationStructureTriangles {
+    BufferHandle vertices{};
+    std::uint64_t positionOffset = 0;
+    std::uint32_t vertexCount = 0;
+    std::uint32_t vertexStride = 0;
+    BufferHandle indices{};
+    std::uint64_t indexOffset = 0;
+    std::uint32_t indexCount = 0;
+};
+
+struct AccelerationStructureInstances {
+    BufferHandle buffer{};
+    std::uint64_t offset = 0;
+    std::uint32_t count = 0;
+};
+
+struct AccelerationStructureBuildInputs {
+    AccelerationStructureKind kind = AccelerationStructureKind::BottomLevel;
+    AccelerationStructureBuildFlags flags = AccelerationStructureBuildFlags::None;
+    std::span<const AccelerationStructureTriangles> triangles{};
+    AccelerationStructureInstances instances{};
+};
+
+struct AccelerationStructureBuildSizes {
+    std::uint64_t resultBytes = 0;
+    std::uint64_t scratchBytes = 0;
+};
+
+enum class AccelerationStructureInstanceFlags : std::uint8_t {
+    None = 0,
+    TriangleCullDisable = 1,
+    TriangleFrontCounterClockwise = 2,
+};
+
+struct AccelerationStructureInstance {
+    std::array<float, 12> objectToBake{}; // row-major 3x4
+    std::uint32_t instanceCustomIndex = 0;
+    std::uint8_t mask = 0xff;
+    AccelerationStructureInstanceFlags flags = AccelerationStructureInstanceFlags::None;
+    AccelerationStructureHandle blas{};
+};
+
+struct AccelerationStructureBuildDesc {
+    AccelerationStructureBuildInputs inputs;
+    AccelerationStructureHandle result{};
+    BufferHandle scratch{};
+    std::uint64_t scratchOffset = 0;
+};
+
+inline constexpr std::uint32_t kAccelerationStructureInstanceBytes = 64;
+inline constexpr std::uint32_t kAccelerationStructureInstanceAlignment = 16;
 
 struct BackingBlockDesc {
     std::uint64_t size = 0;
@@ -572,10 +630,11 @@ struct TextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: usage must not be None",
                                  duct::ErrorSubsystem::Rendering);
     }
-    constexpr auto kKnownUsage = BufferUsage::Vertex | BufferUsage::Index | BufferUsage::Uniform |
-                                 BufferUsage::Storage | BufferUsage::Indirect |
-                                 BufferUsage::TransferSrc | BufferUsage::TransferDst |
-                                 BufferUsage::DeviceAddressable;
+    constexpr auto kKnownUsage =
+        BufferUsage::Vertex | BufferUsage::Index | BufferUsage::Uniform | BufferUsage::Storage |
+        BufferUsage::Indirect | BufferUsage::TransferSrc | BufferUsage::TransferDst |
+        BufferUsage::DeviceAddressable | BufferUsage::AccelerationStructureBuildInput |
+        BufferUsage::AccelerationStructureScratch;
     if ((desc.usage & ~kKnownUsage) != BufferUsage::None) {
         return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: unknown usage flags",
                                  duct::ErrorSubsystem::Rendering);
@@ -585,10 +644,30 @@ struct TextureCopyRegion {
         return Result<void>::Err(ErrorCode::InvalidData, "BufferDesc: unknown memory usage",
                                  duct::ErrorSubsystem::Rendering);
     }
+    constexpr auto asUsage =
+        BufferUsage::AccelerationStructureBuildInput | BufferUsage::AccelerationStructureScratch;
+    if (HasAnyFlag(desc.usage, asUsage) &&
+        (!HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) ||
+         desc.memoryUsage == MemoryUsage::GpuToCpu ||
+         (HasAnyFlag(desc.usage, BufferUsage::AccelerationStructureScratch) &&
+          (desc.memoryUsage != MemoryUsage::GpuOnly ||
+           HasAnyFlag(desc.usage, BufferUsage::AccelerationStructureBuildInput))))) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "BufferDesc: invalid AS device address or memory usage",
+                                 ErrorSubsystem::Rendering);
+    }
     return Result<void>::Ok();
 }
 
 [[nodiscard]] inline auto Validate(const AccelerationStructureDesc& desc) -> Result<void> {
+    if ((desc.kind != AccelerationStructureKind::BottomLevel &&
+         desc.kind != AccelerationStructureKind::TopLevel) ||
+        (desc.buildFlags != AccelerationStructureBuildFlags::None &&
+         desc.buildFlags != AccelerationStructureBuildFlags::PreferFastTrace)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AccelerationStructureDesc: only static builds are supported",
+                                 ErrorSubsystem::Rendering);
+    }
     if (desc.sizeBytes == 0) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "AccelerationStructureDesc: sizeBytes must be > 0",

@@ -283,7 +283,7 @@ void DescriptorPoolManager::Destroy() noexcept {
 }
 
 auto DescriptorPoolManager::CreatePool() -> Result<void> {
-    std::array<VkDescriptorPoolSize, 4> poolSizes{};
+    std::array<VkDescriptorPoolSize, 5> poolSizes{};
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     poolSizes[0].descriptorCount = budget_.uniformBuffersPerPool;
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -291,12 +291,14 @@ auto DescriptorPoolManager::CreatePool() -> Result<void> {
     poolSizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
     poolSizes[2].descriptorCount = budget_.storageBuffersPerPool;
     poolSizes[3] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, budget_.storageImagesPerPool};
+    poolSizes[4] = {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+                    budget_.accelerationStructuresPerPool};
 
     VkDescriptorPoolCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
     createInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
     createInfo.maxSets = budget_.setsPerPool;
-    createInfo.poolSizeCount = static_cast<std::uint32_t>(poolSizes.size());
+    createInfo.poolSizeCount = budget_.accelerationStructuresPerPool == 0 ? 4U : 5U;
     createInfo.pPoolSizes = poolSizes.data();
 
     VkDescriptorPool pool = VK_NULL_HANDLE;

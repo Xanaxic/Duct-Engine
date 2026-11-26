@@ -59,6 +59,7 @@ enum class FrameAccessStage : std::uint8_t {
     ColorAttachment,
     DepthStencilAttachment,
     Transfer,
+    AccelerationStructureBuild,
 };
 
 // Attachment, transfer, and unknown stages map to fragment. Only a real shader stage selects
@@ -185,6 +186,8 @@ struct BufferDesc {
 struct AccelerationStructureResourceDesc {
     std::uint64_t sizeBytes = 0;
     const char* debugName = nullptr;
+    rhi::ResourceState initialState = rhi::ResourceState::Undefined;
+    rhi::ShaderStageMask initialReadStages = rhi::ShaderStageMask::None;
 };
 
 struct ScratchBufferLifetime {
@@ -286,6 +289,7 @@ struct ResourceRecord {
     rhi::PresentationTargetHandle presentationTarget{};
     rhi::TextureHandle texture{};
     rhi::BufferHandle buffer{};
+    rhi::AccelerationStructureHandle accelerationStructure{};
     std::uint64_t sizeBytes = 0;
     rhi::BufferUsage bufferUsage = rhi::BufferUsage::None;
     rhi::MemoryUsage memoryUsage = rhi::MemoryUsage::GpuOnly;

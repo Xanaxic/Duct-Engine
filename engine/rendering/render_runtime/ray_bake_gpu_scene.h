@@ -11,6 +11,8 @@
 
 namespace duct::render_runtime {
 
+class Instance;
+
 // Owner-thread, one runtime. Consumers must outlive their recorded work and release their
 // bindings before the scene is shut down. The scene owns only the immutable trace buffer.
 class RayBakeGpuScene final {
@@ -20,6 +22,12 @@ class RayBakeGpuScene final {
     ~RayBakeGpuScene();
     [[nodiscard]] static auto Create(gpu_runtime::Runtime& gpu, std::span<const BakeUint4> packed)
         -> Result<std::unique_ptr<RayBakeGpuScene>>;
+    [[nodiscard]] static auto
+    CreateHardware(gpu_runtime::Runtime& gpu, Instance& renderer, std::span<const BakeUint4> packed,
+                   std::span<const RayBakeHardwareInstance> instances, std::uint64_t workBytes)
+        -> Result<std::unique_ptr<RayBakeGpuScene>>;
+    [[nodiscard]] auto AppendHardwareBuild(frame_graph::Builder& graph)
+        -> Result<frame_graph::ResourceHandle>;
     [[nodiscard]] auto Import(frame_graph::Builder& graph) const -> frame_graph::ResourceHandle;
     void RecordSubmission(rhi::GpuRetirementToken submitted) noexcept;
     void NotifyUntrackableSubmission() noexcept;
@@ -27,7 +35,16 @@ class RayBakeGpuScene final {
 
   private:
     friend class LightmapBakeGpuProcessor;
-    RayBakeGpuScene(gpu_runtime::Runtime& gpu, std::uint64_t bytes) : gpu_(gpu), bytes_(bytes) {}
+    RayBakeGpuScene(gpu_runtime::Runtime& gpu, std::uint64_t bytes);
+
+    struct Hardware;
+    std::unique_ptr<Hardware> hardware_;
+    [[nodiscard]] auto HardwareTlas() const noexcept -> rhi::AccelerationStructureHandle;
+    [[nodiscard]] auto ReleaseBuildInputs(rhi::GpuRetirementToken token) -> Result<void>;
+    [[nodiscard]] static auto CreateStorage(gpu_runtime::Runtime& gpu,
+                                            std::span<const BakeUint4> packed,
+                                            RayBakeBackend backend)
+        -> Result<std::unique_ptr<RayBakeGpuScene>>;
 
     gpu_runtime::Runtime& gpu_;
     const std::uint64_t bytes_;

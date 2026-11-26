@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -53,5 +54,11 @@ DUCT_RHI_HANDLE(TimestampQueryPoolHandle)
 #undef DUCT_RHI_HANDLE
 
 // clang-format on
+
+// Build and binding APIs reject AS handles from another device or backend.
+[[nodiscard]] inline auto NextAccelerationStructureGeneration() noexcept -> std::uint32_t {
+    static std::atomic_uint32_t next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
 
 } // namespace duct::rhi

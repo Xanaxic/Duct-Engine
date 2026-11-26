@@ -41,6 +41,8 @@ auto ResourceStateName(ResourceState state) noexcept -> const char* {
         return "AccelerationStructureBuild";
     case ResourceState::AccelerationStructureRead:
         return "AccelerationStructureRead";
+    case ResourceState::AccelerationStructureBuildInputRead:
+        return "AccelerationStructureBuildInputRead";
     case ResourceState::AccelerationStructureScratch:
         return "AccelerationStructureScratch";
     }
@@ -90,6 +92,8 @@ auto ToD3D12BufferState(ResourceState state) -> Result<D3D12_RESOURCE_STATES> {
         return Result<D3D12_RESOURCE_STATES>::Ok(ShaderResourceState());
     case ResourceState::ShaderWrite:
         return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    case ResourceState::AccelerationStructureBuildInputRead:
+        return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     case ResourceState::AccelerationStructureScratch:
         return Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     case ResourceState::ColorAttachment:
@@ -146,6 +150,7 @@ auto ToD3D12TextureState(ResourceState state) -> Result<D3D12_RESOURCE_STATES> {
     case ResourceState::AccelerationStructureRead:
         return InvalidState(state, "texture",
                             "acceleration structure state requires an AS resource");
+    case ResourceState::AccelerationStructureBuildInputRead:
     case ResourceState::AccelerationStructureScratch:
         return InvalidState(state, "texture", "scratch state requires a buffer resource");
     }
@@ -158,6 +163,7 @@ auto ToD3D12AccelerationStructureState(ResourceState state) -> Result<D3D12_RESO
     case ResourceState::AccelerationStructureRead:
         return Result<D3D12_RESOURCE_STATES>::Ok(
             D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
+    case ResourceState::AccelerationStructureBuildInputRead:
     case ResourceState::AccelerationStructureScratch:
         return InvalidState(state, "acceleration structure",
                             "scratch state requires a scratch buffer resource");

@@ -43,6 +43,8 @@ struct LightingBakeQuality {
 
 enum class LightingBakeMode { Bake, LightmapsOnly, RebuildAll, Preview };
 
+enum class RayBakeBackendPreference { Auto, Hardware, Software };
+
 struct LightingBakeRequest {
     scene::World* world = nullptr;
     SceneDocument* document = nullptr;
@@ -51,6 +53,7 @@ struct LightingBakeRequest {
     LightingBakeQuality quality{};
     std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback;
     LightingBakeMode mode = LightingBakeMode::Bake;
+    std::optional<RayBakeBackendPreference> rayBakeBackend;
 };
 
 using LightingPreview = std::shared_ptr<const std::vector<scene_renderer::RenderReflectionProbe>>;
@@ -113,6 +116,7 @@ class LightingBake final {
         -> Result<void>;
     // Active request-to-publication interval, independent of intermediate capture/preview phases.
     [[nodiscard]] auto BakeStartedNs() const noexcept -> std::optional<std::uint64_t>;
+    // The active render runtime owns the library for the bake session.
     [[nodiscard]] auto InitializeShaders(const shader::Library& shaders) -> Result<void>;
     [[nodiscard]] auto AppendEncoding(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken rollback) -> Result<void>;

@@ -74,6 +74,13 @@ class ResourceManager {
     void ReleaseBackingBlock(BackingBlockHandle handle) noexcept;
     [[nodiscard]] auto CreatePlacedBuffer(const PlacedBufferDesc& desc) -> Result<BufferHandle>;
     [[nodiscard]] auto CreatePlacedTexture(const PlacedTextureDesc& desc) -> Result<TextureHandle>;
+    [[nodiscard]] auto CreateAccelerationStructureBacking(std::uint64_t bytes,
+                                                          const char* debugName) -> Result<Buffer> {
+        return Buffer::Create(
+            gpuAllocator_, device_,
+            {.size = bytes, .usage = BufferUsage::DeviceAddressable, .debugName = debugName},
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
+    }
     [[nodiscard]] auto GetBuffer(BufferHandle handle) -> Result<std::reference_wrapper<Buffer>>;
     [[nodiscard]] auto GetBufferInfo(BufferHandle handle) const -> Result<BufferInfo>;
     [[nodiscard]] auto WriteBuffer(BufferHandle handle, std::uint64_t offset,

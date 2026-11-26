@@ -16,6 +16,8 @@
 
 #include "engine/core/error/result.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -30,7 +32,7 @@ class Window;
 
 namespace duct::rhi {
 
-inline constexpr std::uint32_t kApiVersion = 12;
+inline constexpr std::uint32_t kApiVersion = 13;
 
 // Backend-neutral device limits used by upload, readback, descriptor, and placed-resource
 // contracts. Backends must fill these from the real device/API limits instead of hardcoding
@@ -50,6 +52,10 @@ struct DeviceLimits {
     std::uint64_t placedBufferAlignment = 1;
     std::uint64_t placedTextureAlignment = 1;
     std::uint64_t backingBlockAlignment = 1;
+    std::uint64_t minAccelerationStructureScratchOffsetAlignment = 1;
+    std::uint64_t maxAccelerationStructurePrimitiveCount = 0;
+    std::uint64_t maxAccelerationStructureGeometryCount = 0;
+    std::uint64_t maxAccelerationStructureInstanceCount = 0;
     double timestampPeriodNs = 0.0;
     float maxSamplerAnisotropy = 1.0F;
     float maxSamplerLodBias = 0.0F;
@@ -83,6 +89,7 @@ struct FeatureProfile {
     bool supportsDeviceLocalHostVisibleMemory = false;
     bool supportsBufferDeviceAddress = false;
     bool supportsAccelerationStructures = false;
+    bool supportsInlineRayQuery = false;
     bool supportsSparseTiledResources = false;
     bool supportsTextureCompression = false;
     bool supportsDefragRelocation = false;
@@ -370,6 +377,23 @@ class Device {
         -> Result<TextureInfo> = 0;
 
     // ── Acceleration structures ─────────────────────────────────
+    [[nodiscard]] virtual auto
+    QueryAccelerationStructureBuildSizes(const AccelerationStructureBuildInputs&) const
+        -> Result<AccelerationStructureBuildSizes> {
+        return Result<AccelerationStructureBuildSizes>::Err(
+            ErrorCode::InvalidData, "Device does not support acceleration structure builds",
+            ErrorSubsystem::Rendering);
+    }
+
+    [[nodiscard]] virtual auto
+    WriteAccelerationStructureInstances(BufferHandle, std::uint64_t,
+                                        std::span<const AccelerationStructureInstance>)
+        -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Device does not support acceleration structure instances",
+                                 ErrorSubsystem::Rendering);
+    }
+
     [[nodiscard]] virtual auto CreateAccelerationStructure(const AccelerationStructureDesc& desc)
         -> Result<AccelerationStructureHandle> = 0;
     virtual void DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept = 0;
@@ -413,6 +437,91 @@ class Device {
     [[nodiscard]] auto ConsumePresentationBatchToken(PresentationBatch&& batch,
                                                      std::uint64_t expectedSerial) -> Result<void>;
 };
+
+// Used by native size queries and by command recording. The backend's registry supplies the
+// lookup so handles are validated against the same device that records the operation.
+template <typename Lookup>
+[[nodiscard]] auto
+ValidateAccelerationStructureBuildInputs(const AccelerationStructureBuildInputs& inputs,
+                                         const DeviceLimits& limits, Lookup&& lookup,
+                                         bool sizesOnly = false) -> Result<void> {
+    using Kind = AccelerationStructureKind;
+    using Flags = AccelerationStructureBuildFlags;
+    const auto invalid = [](const char* message) {
+        return Result<void>::Err(ErrorCode::InvalidData, message, ErrorSubsystem::Rendering);
+    };
+    if (inputs.flags != Flags::None && inputs.flags != Flags::PreferFastTrace)
+        return invalid("Acceleration structure build requires static build flags");
+    if (inputs.kind == Kind::TopLevel) {
+        const auto& instances = inputs.instances;
+        if (!inputs.triangles.empty() ||
+            instances.count > limits.maxAccelerationStructureInstanceCount ||
+            instances.offset % kAccelerationStructureInstanceAlignment != 0)
+            return invalid("Invalid TLAS instance range or device instance limit exceeded");
+        if ((sizesOnly || instances.count == 0) && !instances.buffer.IsValid() &&
+            instances.offset == 0)
+            return Result<void>::Ok();
+        auto result = lookup(instances.buffer);
+        if (result.IsErr())
+            return Result<void>::Err(std::move(result).TakeError());
+        const auto& info = result.Unwrap();
+        if (!HasAnyFlag(info.usage, BufferUsage::AccelerationStructureBuildInput) ||
+            instances.offset > info.size ||
+            (info.size - instances.offset) / kAccelerationStructureInstanceBytes < instances.count)
+            return invalid("TLAS instance buffer lacks BuildInput usage or is out of bounds");
+        return Result<void>::Ok();
+    }
+    if (inputs.kind != Kind::BottomLevel || inputs.triangles.empty() ||
+        inputs.instances.count != 0 ||
+        inputs.triangles.size() > limits.maxAccelerationStructureGeometryCount)
+        return invalid("Invalid BLAS geometry count or device geometry limit exceeded");
+
+    std::uint64_t primitives = 0;
+    for (const auto& triangles : inputs.triangles) {
+        constexpr std::uint64_t positionBytes = 3 * sizeof(float);
+        if (triangles.vertexCount == 0 || triangles.indexCount == 0 ||
+            triangles.indexCount % 3 != 0 || triangles.vertexStride < positionBytes ||
+            (triangles.vertexStride | triangles.positionOffset | triangles.indexOffset) % 4 != 0)
+            return invalid(
+                "BLAS needs aligned float3 positions and complete uint32 index triangles");
+        const auto count = triangles.indexCount / 3;
+        if (count > limits.maxAccelerationStructurePrimitiveCount - primitives)
+            return invalid("BLAS exceeds the device primitive limit");
+        primitives += count;
+
+        auto vertices = lookup(triangles.vertices);
+        if (vertices.IsErr())
+            return Result<void>::Err(std::move(vertices).TakeError());
+        auto indices = lookup(triangles.indices);
+        if (indices.IsErr())
+            return Result<void>::Err(std::move(indices).TakeError());
+        const auto& vb = vertices.Unwrap();
+        const auto& ib = indices.Unwrap();
+        if (!HasAnyFlag(vb.usage, BufferUsage::AccelerationStructureBuildInput) ||
+            !HasAnyFlag(ib.usage, BufferUsage::AccelerationStructureBuildInput) ||
+            triangles.positionOffset > vb.size ||
+            vb.size - triangles.positionOffset < positionBytes ||
+            (vb.size - triangles.positionOffset - positionBytes) / triangles.vertexStride <
+                triangles.vertexCount - 1 ||
+            triangles.indexOffset > ib.size ||
+            (ib.size - triangles.indexOffset) / sizeof(std::uint32_t) < triangles.indexCount)
+            return invalid(
+                "BLAS vertex or index buffer lacks BuildInput usage or is out of bounds");
+    }
+    return Result<void>::Ok();
+}
+
+[[nodiscard]] inline auto Validate(const AccelerationStructureInstance& instance) -> Result<void> {
+    if (instance.instanceCustomIndex > 0xffffffU || !instance.blas.IsValid() ||
+        (static_cast<std::uint8_t>(instance.flags) & ~3U) != 0 ||
+        !std::ranges::all_of(instance.objectToBake,
+                             [](float value) { return std::isfinite(value); })) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Invalid AS instance transform, 24-bit index, flags, or BLAS",
+                                 ErrorSubsystem::Rendering);
+    }
+    return Result<void>::Ok();
+}
 
 // Canonical present-capable factory. Adapter enumeration is window-independent;
 // presentation support is queried separately for the adapter/window pair.

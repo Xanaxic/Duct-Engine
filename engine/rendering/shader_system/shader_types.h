@@ -78,6 +78,7 @@ struct FeatureSet {
     bool vertexInput = true;
     bool rayTracing = false;
     bool meshShading = false;
+    bool inlineRayQuery = false;
 
     [[nodiscard]] friend auto operator==(const FeatureSet&, const FeatureSet&) noexcept
         -> bool = default;
@@ -177,6 +178,7 @@ struct Package {
     Reflection reflection;
     std::string sourcePath;
     std::string compilerVersion;
+    std::string targetProfile;
 };
 
 enum class RayTracingStageKind : std::uint8_t {

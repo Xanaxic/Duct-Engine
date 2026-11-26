@@ -243,6 +243,18 @@ auto Device::SubmitAndPresent(PresentationBatch&& batch, CommandList& cmdList)
         }
     }
 
+    for (AccelerationStructureHandle structure : d3d12CommandList->UsedAccelerationStructures()) {
+        auto recordResult = impl_->registries_.accelerationStructures.Lookup(
+            structure, "SubmitAndPresent acceleration structure");
+        if (recordResult.IsErr()) {
+            return finishUntrackable(
+                "D3D12 submitted command list acceleration structure lifetime tracking failed",
+                std::move(recordResult)
+                    .TakeError()
+                    .WithContext("tracking submitted D3D12 acceleration structure lifetime"));
+        }
+        recordResult.Unwrap().get().lastUseProgress = submittedProgress;
+    }
     for (BufferHandle buffer : d3d12CommandList->UsedBuffers()) {
         auto recordResult = impl_->registries_.buffers.Lookup(buffer, "SubmitAndPresent buffer");
         if (recordResult.IsErr()) {

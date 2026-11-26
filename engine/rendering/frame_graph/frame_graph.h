@@ -40,6 +40,9 @@ struct ExecuteContext {
     [[nodiscard]] auto ResolvePresentationTarget(ResourceHandle resource,
                                                  FrameAccessIntent intent) const
         -> Result<rhi::PresentationTargetHandle>;
+    [[nodiscard]] auto ResolveAccelerationStructure(ResourceHandle resource,
+                                                    FrameAccessIntent intent) const
+        -> Result<rhi::AccelerationStructureHandle>;
     [[nodiscard]] auto ResolveBuffer(ResourceHandle resource, FrameAccessIntent intent) const
         -> Result<rhi::BufferHandle>;
     [[nodiscard]] auto ResolveAttachmentFinalState(ResourceHandle resource) const
@@ -133,6 +136,9 @@ class Builder {
     // Import an externally owned texture so the compile plan can see persistent RHI resources.
     auto ImportTexture(const char* name, rhi::TextureHandle texture, const TextureDesc& desc)
         -> ResourceHandle;
+    [[nodiscard]] auto ImportAccelerationStructure(
+        const char* name, rhi::AccelerationStructureHandle accelerationStructure,
+        const AccelerationStructureResourceDesc& desc) -> Result<ResourceHandle>;
     auto ImportBuffer(const char* name, rhi::BufferHandle buffer, const BufferDesc& desc)
         -> ResourceHandle;
     auto ImportHistoryTexture(const char* name, rhi::TextureHandle texture, const TextureDesc& desc,
@@ -152,8 +158,9 @@ class Builder {
     // pass.
     [[nodiscard]] auto ReadWriteStorage(ResourceHandle resource) -> Result<void>;
 
-    [[nodiscard]] auto BuildAccelerationStructure(ResourceHandle accelerationStructure,
-                                                  ResourceHandle scratch) -> Result<void>;
+    [[nodiscard]] auto
+    BuildAccelerationStructure(ResourceHandle accelerationStructure, ResourceHandle scratch,
+                               FrameQueueIntent queue = FrameQueueIntent::Compute) -> Result<void>;
     [[nodiscard]] auto UpdateAccelerationStructure(ResourceHandle accelerationStructure,
                                                    ResourceHandle scratch) -> Result<void>;
     [[nodiscard]] auto ReadAccelerationStructure(ResourceHandle accelerationStructure,
@@ -183,6 +190,7 @@ class Builder {
         rhi::PresentationTargetHandle presentationTarget{};
         rhi::TextureHandle texture{};
         rhi::BufferHandle buffer{};
+        rhi::AccelerationStructureHandle accelerationStructure{};
     };
 
     struct PassOptions {

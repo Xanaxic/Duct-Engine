@@ -1,7 +1,7 @@
 #include "engine/rendering/shader_system/shader_library.h"
 
 #include "engine/core/error/error_code.h"
-#include "engine/core/hash/sha256.h"
+#include "engine/core/error/result_macros.h"
 
 #include <algorithm>
 #include <fstream>
@@ -92,6 +92,9 @@ namespace {
     }
     if (text == "read_only_storage_buffer") {
         return Result<rhi::BindingType>::Ok(rhi::BindingType::ReadOnlyStorageBuffer);
+    }
+    if (text == "acceleration_structure") {
+        return Result<rhi::BindingType>::Ok(rhi::BindingType::AccelerationStructure);
     }
     if (text == "uniform") {
         return Result<rhi::BindingType>::Ok(rhi::BindingType::UniformBuffer);
@@ -228,6 +231,8 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
     library.packageRoot_ = packageRoot;
     std::string line;
     std::uint32_t lineNumber = 0;
+    bool supportsRequirements = false;
+    bool versionSeen = false;
     while (std::getline(manifest, line)) {
         ++lineNumber;
         if (!line.empty() && line.back() == '\r') {
@@ -241,12 +246,19 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             continue;
         }
         if (parts[0] == "version") {
-            if (parts.size() != 2 || parts[1] != "2") {
+            if (versionSeen || parts.size() != 2 || (parts[1] != "2" && parts[1] != "3")) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "unsupported shader package manifest version",
                                             duct::ErrorSubsystem::Rendering);
             }
+            supportsRequirements = parts[1] == "3";
+            versionSeen = true;
             continue;
+        }
+        if (!versionSeen) {
+            return Result<Library>::Err(ErrorCode::InvalidData,
+                                        "missing shader package manifest version",
+                                        duct::ErrorSubsystem::Rendering);
         }
         if (parts[0] == "package") {
             if (parts.size() != 11) {
@@ -285,17 +297,6 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             if (format.IsErr()) {
                 return Result<Library>::Err(std::move(format).TakeError());
             }
-            auto bytecode = ReadBinaryFile(packageRoot / parts[8]);
-            if (bytecode.IsErr()) {
-                return Result<Library>::Err(std::move(bytecode).TakeError());
-            }
-            if (core::Sha256(bytecode.Unwrap()) != declaredDigest.Unwrap()) {
-                return Result<Library>::Err(ErrorCode::FileCorrupted,
-                                            "shader package artifact sha256 mismatch at line " +
-                                                std::to_string(lineNumber) + ": " +
-                                                (packageRoot / parts[8]).string(),
-                                            duct::ErrorSubsystem::Rendering);
-            }
             Package package;
             package.id = Id{parts[1]};
             package.variant = parts[2];
@@ -304,13 +305,39 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
             package.stage = stage.Unwrap();
             package.entryPoint = EntryPointId{parts[6]};
             package.bytecode.format = format.Unwrap();
-            package.bytecode.bytes = std::move(bytecode).Unwrap();
-            package.bytecode.contentHash = HashBytes(package.bytecode.bytes);
             package.reflection = CopyReflectionFromExistingPackage(library.packages_, package.id,
                                                                    package.variant, package.stage);
             package.sourcePath = parts[8];
             package.compilerVersion = parts[9];
+            library.artifactDigests_.push_back(declaredDigest.Unwrap());
             library.packages_.push_back(std::move(package));
+            continue;
+        }
+        if (parts[0] == "require") {
+            if (!supportsRequirements || parts.size() != 6 || parts[3] != "compute" ||
+                parts[4] != "cs_6_5" || parts[5] != "inline_ray_query") {
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "invalid inline ray query requirement",
+                                            duct::ErrorSubsystem::Rendering);
+            }
+            bool applied = false;
+            for (auto& package : library.packages_) {
+                if (!MatchesPackageKey(package, Id{parts[1]}, parts[2], Stage::Compute))
+                    continue;
+                if (package.featureSet.inlineRayQuery) {
+                    return Result<Library>::Err(ErrorCode::InvalidData,
+                                                "duplicate inline ray query requirement",
+                                                duct::ErrorSubsystem::Rendering);
+                }
+                package.featureSet.inlineRayQuery = true;
+                package.targetProfile = parts[4];
+                applied = true;
+            }
+            if (!applied) {
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "require row references missing shader package",
+                                            duct::ErrorSubsystem::Rendering);
+            }
             continue;
         }
         if (parts[0] == "resource") {
@@ -333,6 +360,13 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
                 count.Unwrap() == 0) {
                 return Result<Library>::Err(ErrorCode::InvalidData,
                                             "invalid shader resource binding row",
+                                            duct::ErrorSubsystem::Rendering);
+            }
+            if (type.Unwrap() == rhi::BindingType::AccelerationStructure &&
+                (!supportsRequirements || stage.Unwrap() != Stage::Compute ||
+                 stages.Unwrap() != rhi::ShaderStageMask::Compute || count.Unwrap() != 1)) {
+                return Result<Library>::Err(ErrorCode::InvalidData,
+                                            "acceleration_structure requires one Compute binding",
                                             duct::ErrorSubsystem::Rendering);
             }
             const ResourceBinding binding{
@@ -455,7 +489,45 @@ auto Library::LoadFromPackageRoot(const std::filesystem::path& packageRoot) -> R
                                     "shader package manifest contains no packages",
                                     duct::ErrorSubsystem::Rendering);
     }
+    for (auto& package : library.packages_) {
+        const bool bindsTlas =
+            std::ranges::any_of(package.reflection.resources, [](const auto& binding) {
+                return binding.type == rhi::BindingType::AccelerationStructure;
+            });
+        if (package.featureSet.inlineRayQuery != bindsTlas) {
+            return Result<Library>::Err(
+                ErrorCode::InvalidData,
+                "inline_ray_query and acceleration_structure must be declared together",
+                duct::ErrorSubsystem::Rendering);
+        }
+        if (!package.featureSet.inlineRayQuery) {
+            // Keep eager artifact verification for ordinary packages, including v2 manifests.
+            DUCT_TRY_ASSIGN(auto loaded,
+                            library.LoadArtifact(package, package.bytecode.format ==
+                                                                  rhi::ShaderBytecodeFormat::Dxil
+                                                              ? rhi::Backend::D3D12
+                                                              : rhi::Backend::Vulkan));
+            package.bytecode = std::move(loaded.bytecode);
+        }
+    }
     return Result<Library>::Ok(std::move(library));
+}
+
+auto Library::LoadArtifact(const Package& package, rhi::Backend backend) const -> Result<Package> {
+    Package loaded = package;
+    if (loaded.bytecode.bytes.empty()) {
+        const auto path = packageRoot_ / package.sourcePath;
+        DUCT_TRY_ASSIGN(loaded.bytecode.bytes, ReadBinaryFile(path));
+        const auto index = static_cast<std::size_t>(&package - packages_.data());
+        if (core::Sha256(loaded.bytecode.bytes) != artifactDigests_[index]) {
+            return Result<Package>::Err(ErrorCode::FileCorrupted,
+                                        "shader package artifact sha256 mismatch: " + path.string(),
+                                        duct::ErrorSubsystem::Rendering);
+        }
+        loaded.bytecode.contentHash = HashBytes(loaded.bytecode.bytes);
+    }
+    DUCT_TRY(ValidatePackageForBackend(loaded, backend));
+    return Result<Package>::Ok(std::move(loaded));
 }
 
 auto Library::FindVariant(const VariantKey& key, rhi::Backend backend) const -> Result<Package> {
@@ -507,11 +579,7 @@ auto Library::FindVariant(const VariantKey& key, rhi::Backend backend) const -> 
                 key.shader.value + "/" + key.variant,
             duct::ErrorSubsystem::Rendering);
     }
-    auto backendValidation = ValidatePackageForBackend(*selected, backend);
-    if (backendValidation.IsErr()) {
-        return Result<Package>::Err(std::move(backendValidation).TakeError());
-    }
-    return Result<Package>::Ok(*selected);
+    return LoadArtifact(*selected, backend);
 }
 
 auto Library::FindVariantStage(const VariantKey& key, Stage stage, rhi::Backend backend) const
@@ -557,11 +625,7 @@ auto Library::FindVariantStage(const VariantKey& key, Stage stage, rhi::Backend 
                                         key.shader.value + "/" + key.variant,
                                     duct::ErrorSubsystem::Rendering);
     }
-    auto backendValidation = ValidatePackageForBackend(*selected, backend);
-    if (backendValidation.IsErr()) {
-        return Result<Package>::Err(std::move(backendValidation).TakeError());
-    }
-    return Result<Package>::Ok(*selected);
+    return LoadArtifact(*selected, backend);
 }
 
 } // namespace duct::shader

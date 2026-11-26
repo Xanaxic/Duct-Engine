@@ -372,6 +372,22 @@ reports its last submission for retirement. The buffer is admitted against
 the device's storage-binding range and reported device-local budget before
 chunked upload. No geometry is paged or silently dropped to meet a limit.
 
+With `DUCT_LIGHTMAP_TRACE_BACKEND=hardware`, Lightmap uses Compute Inline
+RayQuery on a capable Vulkan or D3D12 device. `software` is the startup
+default; `auto` selects once from the device capability. Failure after selecting
+hardware ends that bake rather than retrying in software. The selected backend
+is not part of the scene or its baked-input fingerprint.
+
+Hardware preparation streams world bounds and packs shared object-space face
+metadata instead of building the software tree. The active Forward residency
+manager lends the original vertex/index buffers until their BLAS builds finish.
+BLAS reuse is scoped to this bake and keyed by mesh artifact and ordered opaque
+index ranges. One TLAS carries the instances; FrameGraph schedules build and
+compute dependencies. Both shader variants use the same transport and
+receiver filtering. The hardware query confirms only triangle candidates in
+the original ray interval, including hits on other faces closer than the self
+bias. Probe-only and reflection-only jobs do not allocate acceleration structures.
+
 Lightmap runs separate receiver admission, charting and texel rasterization.
 Receivers use up to 1024² texels in a 2048² logical half-page. A nondegenerate
 opaque face with zero UV1 area, an out-of-range UV, or overlapping coverage

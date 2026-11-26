@@ -31,6 +31,10 @@ namespace duct::rhi::vulkan {
         flags |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     if (HasAnyFlag(usage, BufferUsage::TransferDst))
         flags |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (HasAnyFlag(usage, BufferUsage::AccelerationStructureBuildInput))
+        flags |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
+    if (HasAnyFlag(usage, BufferUsage::AccelerationStructureScratch))
+        flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     if (HasAnyFlag(usage, BufferUsage::DeviceAddressable))
         flags |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     return flags;
@@ -95,8 +99,8 @@ auto Buffer::operator=(Buffer&& other) noexcept -> Buffer& {
 
 // ── Create ───────────────────────────────────────────────────────
 
-auto Buffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc)
-    -> Result<Buffer> {
+auto Buffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& desc,
+                    VkBufferUsageFlags nativeUsage) -> Result<Buffer> {
     if (HasAnyFlag(desc.usage, BufferUsage::DeviceAddressable) &&
         !allocator.SupportsBufferDeviceAddress()) {
         return Result<Buffer>::Err(
@@ -110,6 +114,7 @@ auto Buffer::Create(GpuAllocator& allocator, VkDevice device, const BufferDesc& 
         return Result<Buffer>::Err(std::move(bufferInfo).TakeError());
     }
 
+    bufferInfo.Unwrap().usage |= nativeUsage;
     VkBuffer buffer = VK_NULL_HANDLE;
     DUCT_VK_CHECK_RET(vkCreateBuffer(device, &bufferInfo.Unwrap(), nullptr, &buffer), Buffer);
 

@@ -206,6 +206,8 @@ class CommandList final : public rhi::CommandList {
         -> Result<void> override;
     auto BeginRendering(const RenderingInfo& info) -> Result<void> override;
     auto EndRendering() -> Result<void> override;
+    auto BuildAccelerationStructure(const AccelerationStructureBuildDesc& desc)
+        -> Result<void> override;
     auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
         -> Result<void> override;
     auto CopyTextureRegion(const RenderingAttachmentTarget& source, TextureHandle destination,
@@ -252,7 +254,8 @@ class CommandList final : public rhi::CommandList {
     }
 
   private:
-    using NativeBarrier = std::variant<VkImageMemoryBarrier2, VkBufferMemoryBarrier2>;
+    using NativeBarrier =
+        std::variant<VkImageMemoryBarrier2, VkBufferMemoryBarrier2, VkMemoryBarrier2>;
     [[nodiscard]] auto PrepareAliasingBarrier(const ResourceAliasingBarrierDesc& desc)
         -> Result<NativeBarrier>;
     enum class ActiveTargetKind : std::uint8_t {

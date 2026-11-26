@@ -38,6 +38,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <type_traits>
@@ -50,6 +51,36 @@ namespace duct::editor {
 namespace {
 std::atomic_uint64_t nextResourceScope{0};
 }
+namespace {
+
+auto StartupRayBakePreference() -> Result<RayBakeBackendPreference> {
+#ifdef _WIN32
+    char* raw = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&raw, &size, "DUCT_LIGHTMAP_TRACE_BACKEND") != 0) {
+        return Result<RayBakeBackendPreference>::Err(ErrorCode::PlatformFailure,
+                                                     "Could not read DUCT_LIGHTMAP_TRACE_BACKEND",
+                                                     ErrorSubsystem::Editor);
+    }
+    const std::unique_ptr<char, decltype(&std::free)> entry(raw, &std::free);
+    const auto* value = entry.get();
+#else
+    const auto* value = std::getenv("DUCT_LIGHTMAP_TRACE_BACKEND");
+#endif
+    const std::string_view preference = value ? value : "software";
+    if (preference == "software")
+        return Result<RayBakeBackendPreference>::Ok(RayBakeBackendPreference::Software);
+    if (preference == "auto")
+        return Result<RayBakeBackendPreference>::Ok(RayBakeBackendPreference::Auto);
+    if (preference == "hardware")
+        return Result<RayBakeBackendPreference>::Ok(RayBakeBackendPreference::Hardware);
+    return Result<RayBakeBackendPreference>::Err(
+        ErrorCode::InvalidData, "DUCT_LIGHTMAP_TRACE_BACKEND must be auto, hardware or software",
+        ErrorSubsystem::Editor);
+}
+
+} // namespace
+
 struct LightingBake::Impl {
     struct Snapshot {
         explicit Snapshot(resource::Registry& registry) : resources(registry) {}
@@ -181,6 +212,10 @@ struct LightingBake::Impl {
     std::optional<resource::LightmapResourceDesc> pendingLightmapPublication;
     bool publishLightmaps = false;
     std::optional<shader::Package> lightmapShader;
+    std::optional<shader::Package> hardwareLightmapShader;
+    const shader::Library* shaderLibrary = nullptr;
+    RayBakeBackendPreference startupRayPreference = RayBakeBackendPreference::Software;
+    RayBakeBackend lightmapBackend = RayBakeBackend::Software;
     struct LightmapPreparation {
         explicit LightmapPreparation(RayBakeScene input) : source(std::move(input)) {}
         RayBakeScene source;
@@ -1049,6 +1084,35 @@ struct LightingBake::Impl {
             return Result<void>::Ok();
         }
 
+        if (needLightmaps) {
+            const auto preference = next.rayBakeBackend.value_or(startupRayPreference);
+            const auto& profile = gpu.GetDevice().GetFeatureProfile();
+            if (preference == RayBakeBackendPreference::Hardware &&
+                !profile.supportsInlineRayQuery) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "Force Hardware Lightmap requires inline ray query support",
+                    ErrorSubsystem::Rendering);
+            }
+            lightmapBackend =
+                preference != RayBakeBackendPreference::Software && profile.supportsInlineRayQuery
+                    ? RayBakeBackend::Hardware
+                    : RayBakeBackend::Software;
+            if (lightmapBackend == RayBakeBackend::Hardware && !hardwareLightmapShader) {
+                if (!shaderLibrary) {
+                    return Result<void>::Err(ErrorCode::NotInitialized,
+                                             "Lightmap shader library not initialized",
+                                             ErrorSubsystem::Rendering);
+                }
+                DUCT_TRY_ASSIGN(
+                    hardwareLightmapShader,
+                    shaderLibrary->FindVariantStage({.shader = {"render_runtime.lightmap_bake"},
+                                                     .variant = "ray_query",
+                                                     .entryPoint = {"main"}},
+                                                    shader::Stage::Compute, profile.backend));
+            }
+        }
+
         DUCT_TRY(CloseProcessors());
         BeginTiming();
         const bool reusePreview =
@@ -1079,9 +1143,10 @@ struct LightingBake::Impl {
             auto preparation = std::make_unique<LightmapPreparation>(std::move(source));
             DUCT_TRY_ASSIGN(preparation->job,
                             jobs.Submit({.body =
-                                             [work = preparation.get()](jobs::JobContext&) {
+                                             [work = preparation.get(),
+                                              backend = lightmapBackend](jobs::JobContext&) {
                                                  work->result.emplace(PackLightmapBakeScene(
-                                                     work->source, work->cancelled));
+                                                     work->source, work->cancelled, backend));
                                              },
                                          .debugName = "Editor.PrepareLightmaps"}));
             lightmapPreparation = std::move(preparation);
@@ -1168,14 +1233,26 @@ struct LightingBake::Impl {
             std::vector<render_runtime::LightmapBakeTile> tiles;
             for (const auto& receiver : input.receivers)
                 tiles.push_back({receiver.x, receiver.y, receiver.size});
-            DUCT_TRY_ASSIGN(auto scene,
-                            render_runtime::RayBakeGpuScene::Create(gpu, input.ray.scene));
+            auto createScene = [&]() -> Result<std::unique_ptr<render_runtime::RayBakeGpuScene>> {
+                if (lightmapBackend == RayBakeBackend::Software)
+                    return render_runtime::RayBakeGpuScene::Create(gpu, input.ray.scene);
+                DUCT_TRY_ASSIGN(const auto workBytes,
+                                render_runtime::LightmapBakeGpuProcessor::RequiredWorkBytes(
+                                    gpu.GetDevice().GetFeatureProfile().limits, tiles));
+                return render_runtime::RayBakeGpuScene::CreateHardware(
+                    gpu, renderer, input.ray.scene, input.ray.hardware, workBytes);
+            };
+            DUCT_TRY_ASSIGN(auto scene, createScene());
+            const auto& package = lightmapBackend == RayBakeBackend::Hardware
+                                      ? *hardwareLightmapShader
+                                      : *lightmapShader;
             DUCT_TRY_ASSIGN(lightmapWork,
                             render_runtime::LightmapBakeGpuProcessor::Create(
-                                *scene, *lightmapShader, std::as_bytes(std::span{input.texels}),
+                                *scene, package, std::as_bytes(std::span{input.texels}),
                                 input.width, input.height, tiles, request->quality.lightmapPairs));
             rayBakeGpu = std::move(scene);
             input.ray.scene = std::vector<BakeUint4>{};
+            input.ray.hardware.clear();
             input.texels = std::vector<TexelWorkItem>{};
             DUCT_TRY(TimingStage("Surface lightmaps"));
             status.stage = LightingBakeStage::Lightmaps;
@@ -1437,6 +1514,8 @@ auto LightingBake::InitializeShaders(const shader::Library& shaders) -> Result<v
                         shader::Stage::Compute, backend));
     impl_->processingShader = std::move(processing);
     impl_->encoderShader = std::move(encoding);
+    DUCT_TRY_ASSIGN(impl_->startupRayPreference, StartupRayBakePreference());
+    impl_->shaderLibrary = &shaders;
     impl_->lightmapShader = std::move(lightmap);
     return Result<void>::Ok();
 }

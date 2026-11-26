@@ -148,6 +148,13 @@ class Device final : public rhi::Device {
     auto CreateTexture(const TextureDesc& desc) -> Result<TextureHandle> override;
     void DestroyTexture(TextureHandle handle) noexcept override;
     auto GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> override;
+    [[nodiscard]] auto
+    QueryAccelerationStructureBuildSizes(const AccelerationStructureBuildInputs& inputs) const
+        -> Result<AccelerationStructureBuildSizes> override;
+    [[nodiscard]] auto
+    WriteAccelerationStructureInstances(BufferHandle upload, std::uint64_t offset,
+                                        std::span<const AccelerationStructureInstance> instances)
+        -> Result<void> override;
     auto CreateAccelerationStructure(const AccelerationStructureDesc& desc)
         -> Result<AccelerationStructureHandle> override;
     void DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept override;
@@ -207,6 +214,10 @@ class Device final : public rhi::Device {
   private:
     friend class CommandList;
     friend struct DeviceTestAccess;
+    [[nodiscard]] auto RecordAccelerationStructureBuild(VkCommandBuffer commands,
+                                                        const AccelerationStructureBuildDesc& desc)
+        -> Result<void>;
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

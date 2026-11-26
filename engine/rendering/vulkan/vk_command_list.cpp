@@ -447,6 +447,16 @@ auto CommandList::EndRendering() -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto CommandList::BuildAccelerationStructure(const AccelerationStructureBuildDesc& desc)
+    -> Result<void> {
+    if (!isRecording_ || isInRendering_) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "Vulkan AS build must record outside rendering",
+                                 ErrorSubsystem::Rendering);
+    }
+    return device_.RecordAccelerationStructureBuild(commandBuffer_, desc);
+}
+
 auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barriers)
     -> Result<void> {
     if (!isRecording_) {
@@ -496,11 +506,31 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             prepared.emplace_back(native);
             continue;
         }
-        if (barrier.kind != ResourceBarrierKind::Texture) {
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "TransitionResources: acceleration-structure barriers require a native AS owner",
-                duct::ErrorSubsystem::Rendering);
+        if (barrier.kind == ResourceBarrierKind::AccelerationStructure) {
+            DUCT_TRY(
+                device_.GetAccelerationStructureInfo(barrier.accelerationStructure).Map([](auto) {
+                }));
+            const auto scope = [](ResourceState state, ShaderStageMask stages) {
+                using Scope = std::pair<VkPipelineStageFlags2, VkAccessFlags2>;
+                if (state == ResourceState::AccelerationStructureBuild)
+                    return Scope{VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                                 VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR};
+                if (state == ResourceState::AccelerationStructureRead) {
+                    return Scope{HasAnyFlag(stages, ShaderStageMask::Compute)
+                                     ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                                     : VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+                                 VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR};
+                }
+                return Scope{VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE};
+            };
+            const auto [srcStage, srcAccess] = scope(barrier.before, barrier.shaderReadSrcStages);
+            const auto [dstStage, dstAccess] = scope(barrier.after, barrier.shaderReadDstStages);
+            prepared.emplace_back(VkMemoryBarrier2{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                                                   .srcStageMask = srcStage,
+                                                   .srcAccessMask = srcAccess,
+                                                   .dstStageMask = dstStage,
+                                                   .dstAccessMask = dstAccess});
+            continue;
         }
 
         const VkImageLayout requestedOldLayout = ToVkImageLayout(barrier.before);
@@ -629,39 +659,42 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
             [&](const auto& barrier) {
                 using Barrier = std::decay_t<decltype(barrier)>;
                 if constexpr (std::is_same_v<Barrier, VkImageMemoryBarrier2>) {
-                    batchKeys.push_back(BarrierBatchKey{
-                        .kind = BarrierBatchKind::Image,
-                        .handle = NativeHandleValue(barrier.image),
-                    });
+                    batchKeys.push_back({.kind = BarrierBatchKind::Image,
+                                         .handle = NativeHandleValue(barrier.image)});
+                } else if constexpr (std::is_same_v<Barrier, VkBufferMemoryBarrier2>) {
+                    batchKeys.push_back({.kind = BarrierBatchKind::Buffer,
+                                         .handle = NativeHandleValue(barrier.buffer)});
                 } else {
-                    batchKeys.push_back(BarrierBatchKey{
-                        .kind = BarrierBatchKind::Buffer,
-                        .handle = NativeHandleValue(barrier.buffer),
-                    });
+                    batchKeys.push_back({.kind = BarrierBatchKind::Buffer, .handle = 0});
                 }
             },
             native);
     }
     std::vector<VkImageMemoryBarrier2> imageBarriers;
     std::vector<VkBufferMemoryBarrier2> bufferBarriers;
+    std::vector<VkMemoryBarrier2> memoryBarriers;
+    memoryBarriers.reserve(prepared.size());
     imageBarriers.reserve(prepared.size());
     bufferBarriers.reserve(prepared.size());
     for (const auto segment : BarrierBatchSegments(batchKeys)) {
         imageBarriers.clear();
         bufferBarriers.clear();
+        memoryBarriers.clear();
         for (std::size_t index = segment.first; index < segment.second; ++index) {
             std::visit(
                 [&](const auto& barrier) {
                     using Barrier = std::decay_t<decltype(barrier)>;
                     if constexpr (std::is_same_v<Barrier, VkImageMemoryBarrier2>) {
                         imageBarriers.push_back(barrier);
-                    } else {
+                    } else if constexpr (std::is_same_v<Barrier, VkBufferMemoryBarrier2>) {
                         bufferBarriers.push_back(barrier);
+                    } else {
+                        memoryBarriers.push_back(barrier);
                     }
                 },
                 prepared[index]);
         }
-        if (imageBarriers.empty() && bufferBarriers.empty()) {
+        if (imageBarriers.empty() && bufferBarriers.empty() && memoryBarriers.empty()) {
             continue;
         }
         VkDependencyInfo dependency{};
@@ -673,6 +706,10 @@ auto CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barri
         if (!bufferBarriers.empty()) {
             dependency.bufferMemoryBarrierCount = static_cast<std::uint32_t>(bufferBarriers.size());
             dependency.pBufferMemoryBarriers = bufferBarriers.data();
+        }
+        if (!memoryBarriers.empty()) {
+            dependency.memoryBarrierCount = static_cast<std::uint32_t>(memoryBarriers.size());
+            dependency.pMemoryBarriers = memoryBarriers.data();
         }
         vkCmdPipelineBarrier2(commandBuffer_, &dependency);
     }

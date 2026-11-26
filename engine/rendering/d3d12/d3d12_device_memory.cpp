@@ -115,6 +115,13 @@ void Device::Impl::ReleaseRetiredResources() noexcept {
             record.pipelineLayout.Reset();
         }
     });
+    registries_.accelerationStructures.ForEachRecord(
+        [this, completed](std::uint32_t, AccelerationStructureRecord& record) {
+            if (record.state == RegistryRecordState::Retired &&
+                !(record.retireProgress > completed))
+                gpuAllocator_.Release(record.storage);
+        });
+    registries_.accelerationStructures.ReleaseRetired(completed);
     registries_.buffers.ReleaseRetired(completed);
     registries_.textures.ReleaseRetired(completed);
     registries_.pipelineLayouts.ReleaseRetired(completed);
@@ -184,6 +191,13 @@ auto Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized,
                                          "D3D12 CreateBuffer requires an initialized device",
                                          duct::ErrorSubsystem::Rendering);
+    }
+    if (HasAnyFlag(desc.usage, BufferUsage::AccelerationStructureBuildInput |
+                                   BufferUsage::AccelerationStructureScratch) &&
+        !GetFeatureProfile().supportsInlineRayQuery) {
+        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
+                                         "D3D12 inline ray query is unavailable",
+                                         ErrorSubsystem::Rendering);
     }
     return impl_->CreateBuffer(desc);
 }
@@ -1348,20 +1362,176 @@ auto Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
     });
 }
 
+auto Device::Impl::MakeDxrBuildInputs(const AccelerationStructureBuildInputs& inputs,
+                                      bool sizesOnly) const -> Result<DxrBuildInputs> {
+    if (!featureProfile_.supportsInlineRayQuery) {
+        return Result<DxrBuildInputs>::Err(ErrorCode::InvalidData,
+                                           "D3D12 inline ray query is unavailable",
+                                           ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY(ValidateAccelerationStructureBuildInputs(
+        inputs, featureProfile_.limits,
+        [&](BufferHandle handle) {
+            return registries_.buffers.Lookup(handle, "DXR build input").Map([](auto entry) {
+                return entry.get().info;
+            });
+        },
+        sizesOnly));
+    DxrBuildInputs result;
+    auto& native = result.input;
+    native.Flags = inputs.flags == AccelerationStructureBuildFlags::PreferFastTrace
+                       ? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE
+                       : D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_NONE;
+    native.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+    if (inputs.kind == AccelerationStructureKind::TopLevel) {
+        native.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+        native.NumDescs = inputs.instances.count;
+        if (inputs.instances.buffer.IsValid()) {
+            DUCT_TRY_ASSIGN(const auto buffer,
+                            registries_.buffers.Lookup(inputs.instances.buffer, "DXR instances"));
+            native.InstanceDescs =
+                buffer.get().resource->GetGPUVirtualAddress() + inputs.instances.offset;
+        }
+    } else {
+        native.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+        native.NumDescs = static_cast<UINT>(inputs.triangles.size());
+        result.geometry.reserve(inputs.triangles.size());
+        for (const auto& triangles : inputs.triangles) {
+            DUCT_TRY_ASSIGN(const auto vertices,
+                            registries_.buffers.Lookup(triangles.vertices, "DXR vertices"));
+            DUCT_TRY_ASSIGN(const auto indices,
+                            registries_.buffers.Lookup(triangles.indices, "DXR indices"));
+            D3D12_RAYTRACING_GEOMETRY_DESC geometry{};
+            geometry.Type = D3D12_RAYTRACING_GEOMETRY_TYPE_TRIANGLES;
+            geometry.Flags = D3D12_RAYTRACING_GEOMETRY_FLAG_NONE;
+            geometry.Triangles.VertexBuffer = {vertices.get().resource->GetGPUVirtualAddress() +
+                                                   triangles.positionOffset,
+                                               triangles.vertexStride};
+            geometry.Triangles.VertexCount = triangles.vertexCount;
+            geometry.Triangles.VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT;
+            geometry.Triangles.IndexBuffer =
+                indices.get().resource->GetGPUVirtualAddress() + triangles.indexOffset;
+            geometry.Triangles.IndexCount = triangles.indexCount;
+            geometry.Triangles.IndexFormat = DXGI_FORMAT_R32_UINT;
+            result.geometry.push_back(geometry);
+        }
+    }
+    return Result<DxrBuildInputs>::Ok(std::move(result));
+}
+
+auto Device::Impl::DxrBuildSizes(const DxrBuildInputs& inputs) const
+    -> Result<AccelerationStructureBuildSizes> {
+    const auto native = inputs.Native();
+    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info{};
+    device_->GetRaytracingAccelerationStructurePrebuildInfo(&native, &info);
+    constexpr auto alignment = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT;
+    if (info.ResultDataMaxSizeInBytes == 0 ||
+        std::max(info.ResultDataMaxSizeInBytes, info.ScratchDataSizeInBytes) >
+            std::numeric_limits<std::uint64_t>::max() - (alignment - 1)) {
+        return Result<AccelerationStructureBuildSizes>::Err(
+            ErrorCode::InvalidData, "D3D12 rejected acceleration structure build inputs",
+            ErrorSubsystem::Rendering);
+    }
+    const auto align = [](std::uint64_t bytes) {
+        return (bytes + alignment - 1) & ~(alignment - 1ULL);
+    };
+    return Result<AccelerationStructureBuildSizes>::Ok(
+        {align(info.ResultDataMaxSizeInBytes), align(info.ScratchDataSizeInBytes)});
+}
+
+auto Device::QueryAccelerationStructureBuildSizes(const AccelerationStructureBuildInputs& inputs)
+    const -> Result<AccelerationStructureBuildSizes> {
+    if (!impl_) {
+        return Result<AccelerationStructureBuildSizes>::Err(
+            ErrorCode::NotInitialized, "D3D12 device not initialized", ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(const auto native, impl_->MakeDxrBuildInputs(inputs, true));
+    return impl_->DxrBuildSizes(native);
+}
+
+auto Device::WriteAccelerationStructureInstances(
+    BufferHandle upload, std::uint64_t offset,
+    std::span<const AccelerationStructureInstance> instances) -> Result<void> {
+    if (!impl_ || !GetFeatureProfile().supportsInlineRayQuery) {
+        return Result<void>::Err(ErrorCode::InvalidData, "D3D12 inline ray query is unavailable",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(const auto buffer, GetBufferInfo(upload));
+    if (offset % kAccelerationStructureInstanceAlignment != 0 || offset > buffer.size ||
+        instances.size() > (buffer.size - offset) / kAccelerationStructureInstanceBytes ||
+        instances.size() > GetFeatureProfile().limits.maxAccelerationStructureInstanceCount ||
+        buffer.memoryUsage != MemoryUsage::CpuToGpu ||
+        !HasAnyFlag(buffer.usage, BufferUsage::AccelerationStructureBuildInput)) {
+        return Result<void>::Err(ErrorCode::InvalidData, "Invalid D3D12 AS instance upload range",
+                                 ErrorSubsystem::Rendering);
+    }
+    if (instances.empty())
+        return Result<void>::Ok();
+    static_assert(sizeof(D3D12_RAYTRACING_INSTANCE_DESC) == kAccelerationStructureInstanceBytes);
+    std::vector<D3D12_RAYTRACING_INSTANCE_DESC> native;
+    native.reserve(instances.size());
+    for (const auto& instance : instances) {
+        DUCT_TRY(Validate(instance));
+        DUCT_TRY_ASSIGN(const auto blas, impl_->registries_.accelerationStructures.Lookup(
+                                             instance.blas, "DXR instance BLAS"));
+        if (blas.get().info.kind != AccelerationStructureKind::BottomLevel) {
+            return Result<void>::Err(ErrorCode::InvalidData, "DXR instance must reference a BLAS",
+                                     ErrorSubsystem::Rendering);
+        }
+        D3D12_RAYTRACING_INSTANCE_DESC entry{};
+        for (std::size_t row = 0; row < 3; ++row)
+            for (std::size_t col = 0; col < 4; ++col)
+                entry.Transform[row][col] = instance.objectToBake[4 * row + col];
+        entry.InstanceID = instance.instanceCustomIndex;
+        entry.InstanceMask = instance.mask;
+        entry.Flags = static_cast<UINT>(instance.flags);
+        entry.AccelerationStructure = blas.get().storage.resource->GetGPUVirtualAddress();
+        native.push_back(entry);
+    }
+    return WriteBuffer(upload, offset, std::as_bytes(std::span{native}));
+}
+
 auto Device::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
     -> Result<AccelerationStructureHandle> {
     DUCT_TRY(Validate(desc));
-    return Result<AccelerationStructureHandle>::Err(
-        ErrorCode::InvalidData,
-        "D3D12 CreateAccelerationStructure requires native acceleration-structure allocation and "
-        "DXR build ownership before storage can be created",
-        duct::ErrorSubsystem::Rendering);
+    if (!impl_ || !GetFeatureProfile().supportsInlineRayQuery ||
+        desc.sizeBytes % D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT != 0) {
+        return Result<AccelerationStructureHandle>::Err(
+            ErrorCode::InvalidData,
+            "D3D12 requires inline ray query and a 256-byte aligned AS size",
+            ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(auto native, MakeBufferResourceDesc(
+                                     {.size = desc.sizeBytes, .usage = BufferUsage::Storage}));
+    DUCT_TRY_ASSIGN(auto storage,
+                    impl_->gpuAllocator_.CreateCommittedResource(
+                        {.size = desc.sizeBytes, .debugName = desc.debugName}, native,
+                        D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, nullptr));
+    const auto handle = impl_->registries_.accelerationStructures.Allocate(
+        desc.debugName, NextAccelerationStructureGeneration());
+    auto& record =
+        impl_->registries_.accelerationStructures.Lookup(handle, "Create AS").Unwrap().get();
+    record.info = {desc.kind, desc.sizeBytes, desc.buildFlags, desc.memoryDomain};
+    record.storage = std::move(storage);
+    return Result<AccelerationStructureHandle>::Ok(handle);
 }
 
 void Device::DestroyAccelerationStructure(AccelerationStructureHandle handle) noexcept {
-    if (impl_) {
-        impl_->registries_.accelerationStructures.Destroy(handle);
+    if (!impl_)
+        return;
+    auto lookup = impl_->registries_.accelerationStructures.Lookup(handle, "Destroy AS");
+    if (lookup.IsErr())
+        return;
+    auto& record = lookup.Unwrap().get();
+    if (record.lastUseProgress.IsValid() && !IsGpuProgressRetired(record.lastUseProgress)) {
+        const auto retired = impl_->registries_.accelerationStructures.Retire(
+            handle, record.lastUseProgress, "Destroy AS");
+        if (retired.IsErr())
+            DUCT_LOG_ERROR_OBJECT(log::Category{"D3D12"}, retired.GetError());
+        return;
     }
+    impl_->gpuAllocator_.Release(record.storage);
+    impl_->registries_.accelerationStructures.Destroy(handle);
 }
 
 auto Device::GetAccelerationStructureInfo(AccelerationStructureHandle handle) const

@@ -90,6 +90,10 @@ void Device::Impl::Destroy() noexcept {
     copyService_.Shutdown();
     pipelineManager_.Shutdown();
     descriptorBinder_.Shutdown();
+    for (auto& structure : accelerationStructures_)
+        if (structure.native != VK_NULL_HANDLE)
+            destroyAs_(device_, structure.native, nullptr);
+    accelerationStructures_.clear();
     resourceManager_.Shutdown();
 
     presentationOwner_.reset();
@@ -332,6 +336,29 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                             supportedPresentMaintenance.swapchainMaintenance1 == VK_TRUE;
 #endif
     const bool supportsBufferDeviceAddress = physicalInfo.features12.bufferDeviceAddress == VK_TRUE;
+    const std::array rayQueryExtensions{VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+                                        VK_KHR_RAY_QUERY_EXTENSION_NAME,
+                                        VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
+    bool rayQueryExtensionsAvailable = true;
+    for (const auto* extension : rayQueryExtensions) {
+        if (!supportsBufferDeviceAddress || !rayQueryExtensionsAvailable)
+            break;
+        DUCT_TRY_ASSIGN(rayQueryExtensionsAvailable,
+                        detail::DeviceExtensionSupported(impl->physicalDevice_, extension));
+    }
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    VkPhysicalDeviceRayQueryFeaturesKHR rayQuery{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+    if (supportsBufferDeviceAddress && rayQueryExtensionsAvailable) {
+        acceleration.pNext = &rayQuery;
+        VkPhysicalDeviceFeatures2 candidate{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        candidate.pNext = &acceleration;
+        vkGetPhysicalDeviceFeatures2(impl->physicalDevice_, &candidate);
+    }
+    const bool inlineRayQuery =
+        detail::SupportsInlineRayQuery(supportsBufferDeviceAddress, rayQueryExtensionsAvailable,
+                                       acceleration.accelerationStructure, rayQuery.rayQuery);
     const BindlessFeatureSupport bindlessSupport = BuildBindlessFeatureSupport(physicalInfo);
     const bool supportsBindlessBaseline = SupportsBindlessBaseline(bindlessSupport);
     impl->featureProfile_ = FeatureProfile{
@@ -432,6 +459,14 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
         vulkan12Feature.shaderStorageImageArrayNonUniformIndexing = VK_TRUE;
     }
     vulkan12Feature.pNext = &synchronization2Feature;
+    if (inlineRayQuery) {
+        acceleration = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+        acceleration.accelerationStructure = VK_TRUE;
+        acceleration.pNext = &rayQuery;
+        rayQuery.pNext = &synchronization2Feature;
+        rayQuery.rayQuery = VK_TRUE;
+        vulkan12Feature.pNext = &acceleration;
+    }
 
     VkPhysicalDeviceFeatures deviceFeatures{};
     deviceFeatures.samplerAnisotropy = physicalInfo.features.samplerAnisotropy;
@@ -477,6 +512,10 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     }
 #endif
 
+    if (inlineRayQuery)
+        deviceExtensions.insert(deviceExtensions.end(), rayQueryExtensions.begin(),
+                                rayQueryExtensions.end());
+
     deviceCreateInfo.enabledExtensionCount = static_cast<std::uint32_t>(deviceExtensions.size());
     deviceCreateInfo.ppEnabledExtensionNames = deviceExtensions.data();
 
@@ -489,6 +528,40 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                                                duct::ErrorSubsystem::Rendering);
     }
     impl->device_ = logicalDevice;
+    if (inlineRayQuery) {
+        const auto proc = [&](const char* name) {
+            return vkGetDeviceProcAddr(logicalDevice, name);
+        };
+        impl->createAs_ = reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(
+            proc("vkCreateAccelerationStructureKHR"));
+        impl->destroyAs_ = reinterpret_cast<PFN_vkDestroyAccelerationStructureKHR>(
+            proc("vkDestroyAccelerationStructureKHR"));
+        impl->getAsSizes_ = reinterpret_cast<PFN_vkGetAccelerationStructureBuildSizesKHR>(
+            proc("vkGetAccelerationStructureBuildSizesKHR"));
+        impl->commandBuildAs_ = reinterpret_cast<PFN_vkCmdBuildAccelerationStructuresKHR>(
+            proc("vkCmdBuildAccelerationStructuresKHR"));
+        impl->getAsAddress_ = reinterpret_cast<PFN_vkGetAccelerationStructureDeviceAddressKHR>(
+            proc("vkGetAccelerationStructureDeviceAddressKHR"));
+        if (!impl->createAs_ || !impl->destroyAs_ || !impl->getAsSizes_ || !impl->commandBuildAs_ ||
+            !impl->getAsAddress_) {
+            return Result<DeviceCreateResult>::Err(
+                ErrorCode::NotInitialized, "Vulkan inline ray query entry points are incomplete",
+                ErrorSubsystem::Rendering);
+        }
+        VkPhysicalDeviceAccelerationStructurePropertiesKHR properties{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+        VkPhysicalDeviceProperties2 info{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+        info.pNext = &properties;
+        vkGetPhysicalDeviceProperties2(impl->physicalDevice_, &info);
+        impl->featureProfile_.supportsAccelerationStructures = true;
+        impl->featureProfile_.supportsInlineRayQuery = true;
+        auto& limits = impl->featureProfile_.limits;
+        limits.minAccelerationStructureScratchOffsetAlignment =
+            properties.minAccelerationStructureScratchOffsetAlignment;
+        limits.maxAccelerationStructureGeometryCount = properties.maxGeometryCount;
+        limits.maxAccelerationStructurePrimitiveCount = properties.maxPrimitiveCount;
+        limits.maxAccelerationStructureInstanceCount = properties.maxInstanceCount;
+    }
     DUCT_TRY(impl->InitializeTimestampClock());
     impl->featureProfile_.supportsTextureCompression =
         deviceFeatures.textureCompressionBC == VK_TRUE;
@@ -528,6 +601,19 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
     impl->featureProfile_.supportsDeviceLocalHostVisibleMemory =
         impl->resourceManager_.SupportsDeviceLocalHostVisible();
 
+    std::function<Result<VkAccelerationStructureKHR>(AccelerationStructureHandle)> getTlas;
+    if (inlineRayQuery) {
+        getTlas =
+            [implRaw](AccelerationStructureHandle handle) -> Result<VkAccelerationStructureKHR> {
+            DUCT_TRY_ASSIGN(const auto record, implRaw->GetAccelerationStructure(handle));
+            if (record.get().info.kind != AccelerationStructureKind::TopLevel) {
+                return Result<VkAccelerationStructureKHR>::Err(
+                    ErrorCode::InvalidData, "Vulkan shader AS binding requires a TLAS",
+                    ErrorSubsystem::Rendering);
+            }
+            return Result<VkAccelerationStructureKHR>::Ok(record.get().native);
+        };
+    }
     auto descriptorBinderInit = impl->descriptorBinder_.Init(DescriptorBinderInitInfo{
         .device = impl->device_,
         .uniformBufferOffsetAlignment =
@@ -560,6 +646,7 @@ auto Device::Create(const Config& config, const AdapterInfo& adapter,
                 [implRaw](SamplerHandle handle) -> Result<std::reference_wrapper<Sampler>> {
                 return implRaw->resourceManager_.GetSampler(handle);
             },
+            .getTlas = std::move(getTlas),
         },
     });
     if (descriptorBinderInit.IsErr()) {
@@ -765,7 +852,22 @@ auto Device::CaptureResourceLeakReport() const -> ResourceLeakReport {
     if (!impl_) {
         return {};
     }
-    return impl_->resourceManager_.CaptureResourceLeakReport();
+    auto report = impl_->resourceManager_.CaptureResourceLeakReport();
+    const auto& structures = impl_->accelerationStructures_;
+    for (std::uint32_t index = 0; index < structures.size(); ++index) {
+        const auto& record = structures[index];
+        if (record.native == VK_NULL_HANDLE)
+            continue;
+        report.committedResources.push_back({
+            .owner = "RHI/Vulkan",
+            .handleKind = "AccelerationStructure",
+            .debugName = record.debugName,
+            .bytes = record.info.sizeBytes,
+            .handleIndex = index,
+            .handleGeneration = record.generation,
+        });
+    }
+    return report;
 }
 
 auto Device::CaptureDescriptorHeapDiagnostics() const -> DescriptorHeapDiagnostics {
@@ -825,6 +927,13 @@ auto Device::CreateBuffer(const BufferDesc& desc) -> Result<BufferHandle> {
     if (!impl_) {
         return Result<BufferHandle>::Err(ErrorCode::NotInitialized, "Device not initialized",
                                          duct::ErrorSubsystem::Rendering);
+    }
+    if (HasAnyFlag(desc.usage, BufferUsage::AccelerationStructureBuildInput |
+                                   BufferUsage::AccelerationStructureScratch) &&
+        !GetFeatureProfile().supportsInlineRayQuery) {
+        return Result<BufferHandle>::Err(ErrorCode::InvalidData,
+                                         "Vulkan inline ray query is unavailable",
+                                         ErrorSubsystem::Rendering);
     }
     return impl_->resourceManager_.CreateBuffer(desc);
 }
@@ -1147,27 +1256,6 @@ auto Device::GetTextureInfo(TextureHandle handle) const -> Result<TextureInfo> {
                                         duct::ErrorSubsystem::Rendering);
     }
     return impl_->resourceManager_.GetTextureInfo(handle);
-}
-
-auto Device::CreateAccelerationStructure(const AccelerationStructureDesc& desc)
-    -> Result<AccelerationStructureHandle> {
-    DUCT_TRY(Validate(desc));
-    return Result<AccelerationStructureHandle>::Err(
-        ErrorCode::InvalidData,
-        "Vulkan CreateAccelerationStructure is unsupported; acceleration "
-        "structure resource ownership is not wired",
-        duct::ErrorSubsystem::Rendering);
-}
-
-void Device::DestroyAccelerationStructure(AccelerationStructureHandle /*handle*/) noexcept {}
-
-auto Device::GetAccelerationStructureInfo(AccelerationStructureHandle /*handle*/) const
-    -> Result<AccelerationStructureInfo> {
-    return Result<AccelerationStructureInfo>::Err(
-        ErrorCode::InvalidData,
-        "Vulkan GetAccelerationStructureInfo is unsupported; acceleration "
-        "structure resource ownership is not wired",
-        duct::ErrorSubsystem::Rendering);
 }
 
 auto Device::GetTexture(TextureHandle handle) -> Result<std::reference_wrapper<Texture>> {

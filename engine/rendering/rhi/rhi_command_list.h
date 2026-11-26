@@ -142,6 +142,7 @@ namespace duct::rhi {
     case ResourceState::UniformBuffer:
     case ResourceState::AccelerationStructureBuild:
     case ResourceState::AccelerationStructureRead:
+    case ResourceState::AccelerationStructureBuildInputRead:
     case ResourceState::AccelerationStructureScratch:
         return false;
     }
@@ -161,6 +162,7 @@ namespace duct::rhi {
     case ResourceState::UniformBuffer:
     case ResourceState::ShaderRead:
     case ResourceState::ShaderWrite:
+    case ResourceState::AccelerationStructureBuildInputRead:
     case ResourceState::AccelerationStructureScratch:
         return true;
     case ResourceState::Present:
@@ -199,6 +201,7 @@ namespace duct::rhi {
     case ResourceState::DepthRead:
     case ResourceState::ResolveSrc:
     case ResourceState::ResolveDst:
+    case ResourceState::AccelerationStructureBuildInputRead:
     case ResourceState::AccelerationStructureScratch:
         return false;
     }
@@ -486,6 +489,12 @@ class CommandList {
     // owned by the compiled barrier plan. Non-FrameGraph/manual rendering may keep the default
     // Automatic policy and let BeginRendering/EndRendering perform their legacy attachment
     // transitions.
+    [[nodiscard]] virtual auto BuildAccelerationStructure(const AccelerationStructureBuildDesc&)
+        -> Result<void> {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "CommandList does not support acceleration structure builds",
+                                 ErrorSubsystem::Rendering);
+    }
     virtual auto TransitionResources(std::span<const ResourceBarrierDesc> barriers)
         -> Result<void> = 0;
 

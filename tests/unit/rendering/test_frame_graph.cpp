@@ -2311,6 +2311,37 @@ TEST(FrameGraph, AccelerationStructureBuildReadBarrierAndScratchLifetimeAreValid
         std::string::npos);
 }
 
+TEST(FrameGraph, ReimportsBuiltTlasForReadWithoutTransientStorageOrASecondBuild) {
+    duct::frame_graph::Graph graph;
+    auto& builder = graph.GetBuilder();
+    const duct::rhi::AccelerationStructureHandle tlas{1, 9};
+    const duct::frame_graph::AccelerationStructureResourceDesc desc{
+        .sizeBytes = 4096,
+        .initialState = duct::rhi::ResourceState::AccelerationStructureRead,
+        .initialReadStages = duct::rhi::ShaderStageMask::Compute};
+    const auto imported = builder.ImportAccelerationStructure("TLAS", tlas, desc);
+    ASSERT_TRUE(imported.IsOk()) << imported.GetError().Message();
+    const auto alias = builder.ImportAccelerationStructure("TLAS", tlas, desc);
+    ASSERT_TRUE(alias.IsOk()) << alias.GetError().Message();
+    EXPECT_EQ(alias.Unwrap(), imported.Unwrap());
+    ASSERT_TRUE(builder
+                    .BeginPass("Trace", duct::frame_graph::PassType::Compute, OkCallback(),
+                               {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(builder
+                    .ReadAccelerationStructure(imported.Unwrap(),
+                                               duct::frame_graph::FrameAccessStage::ComputeShader,
+                                               duct::frame_graph::FrameQueueIntent::Graphics)
+                    .IsOk());
+    const auto compiled = graph.Compile();
+    ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
+    const auto plan = graph.GetCompilePlan();
+    ASSERT_TRUE(plan.IsOk()) << plan.GetError().Message();
+    EXPECT_EQ(plan.Unwrap().get().resources.size(), 1U);
+    EXPECT_TRUE(plan.Unwrap().get().barriers.empty());
+    EXPECT_TRUE(plan.Unwrap().get().aliasPlan.allocations.empty());
+}
+
 TEST(FrameGraph, AccelerationStructureBarrierFailsExplicitlyWhenPhysicalBackingIsAbsent) {
     duct::frame_graph::Graph graph;
     auto& builder = graph.GetBuilder();

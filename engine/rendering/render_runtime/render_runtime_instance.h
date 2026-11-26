@@ -102,6 +102,8 @@ class Instance final {
         -> std::optional<render::GraphTextureBinding>;
     [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding>;
+    [[nodiscard]] auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
+        -> Result<render::RayBuildMeshLease>;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> FrameDiagnostics;
     // After this frame's BuildFrameGraph attempt, until EndFrame. An unrequested output is absent.
     [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const

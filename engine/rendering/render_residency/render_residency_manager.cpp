@@ -853,6 +853,27 @@ auto Manager::GetOrUploadMesh(resource::Handle<resource::MeshResource> handle,
     return Result<std::reference_wrapper<const MeshRecord>>::Ok(std::cref(emplacedIt->second));
 }
 
+auto Manager::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle,
+                                  const resource::MeshResource& mesh)
+    -> Result<render::RayBuildMeshLease> {
+    DUCT_TRY_ASSIGN(const auto resident, GetOrUploadMesh(handle, mesh));
+    auto& record = meshes_.at(handle);
+    if (resident.get().state != State::Resident) {
+        return Result<render::RayBuildMeshLease>::Err(ErrorCode::InvalidState,
+                                                      "Ray build mesh upload has not committed",
+                                                      ErrorSubsystem::Rendering);
+    }
+    if (!record.rayBuildMesh) {
+        record.rayBuildMesh = std::make_shared<const render::RayBuildMesh>(
+            render::RayBuildMesh{.vertices = record.vertexBuffer,
+                                 .indices = record.indexBuffer,
+                                 .vertexCount = record.vertexCount,
+                                 .vertexStride = sizeof(resource::StaticMeshVertex),
+                                 .positionOffset = offsetof(resource::StaticMeshVertex, position)});
+    }
+    return Result<render::RayBuildMeshLease>::Ok(record.rayBuildMesh);
+}
+
 auto Manager::CreateTextureRecord(resource::Handle<resource::TextureResource> handle,
                                   const resource::TextureResource& texture,
                                   std::string_view debugName, TexturePolicy policy,
@@ -2208,7 +2229,10 @@ auto Manager::ReleaseUnloadedResources(const resource::Registry& resources) -> s
         &Manager::DestroyMaterialRecord);
     eraseMatching(
         meshes_,
-        [&](const MeshRecord& record) { return !resources.IsValid(record.resourceHandle); },
+        [&](const MeshRecord& record) {
+            return record.rayBuildMesh.use_count() <= 1 &&
+                   !resources.IsValid(record.resourceHandle);
+        },
         &Manager::DestroyMeshRecord);
     eraseMatching(
         textures_, [&](const TextureRecord& record) { return usesUnloadedTexture(record.handle); },
@@ -2292,7 +2316,8 @@ auto Manager::ApplyMemoryPressure(const rhi::GpuMemoryBudgetSnapshot& snapshot,
                 [](const auto&) { return true; });
     evictOldest(reflectionProbes_, &Manager::DestroyReflectionProbeRecord,
                 [](const ReflectionProbeRecord&) { return true; });
-    evictOldest(meshes_, &Manager::DestroyMeshRecord, [](const MeshRecord&) { return true; });
+    evictOldest(meshes_, &Manager::DestroyMeshRecord,
+                [](const MeshRecord& record) { return record.rayBuildMesh.use_count() <= 1; });
 
     std::vector<TextureHandle> referencedTextures;
     auto collectReferencedTextures = [&referencedTextures](const MaterialRecord& record) {

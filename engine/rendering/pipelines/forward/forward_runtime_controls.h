@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/resource/resource_handle.h"
+
 #include "engine/core/error/result.h"
 #include "engine/rendering/frame_graph/frame_graph_compile_plan.h"
 #include "engine/rendering/pipelines/forward/forward_pipeline_diagnostics.h"
@@ -50,6 +52,8 @@ class RuntimeControls {
     [[nodiscard]] virtual auto
     GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> = 0;
+    [[nodiscard]] virtual auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
+        -> Result<render::RayBuildMeshLease> = 0;
     [[nodiscard]] virtual auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics = 0;
     [[nodiscard]] virtual auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> = 0;

@@ -19,6 +19,7 @@ enum class ShaderResourceKind : std::uint8_t {
     StorageBuffer,
     Sampler,
     ReadOnlyStorageBuffer,
+    AccelerationStructure,
     StorageTexture,
 };
 

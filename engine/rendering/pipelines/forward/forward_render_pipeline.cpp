@@ -2610,6 +2610,12 @@ auto PipelineInstance::GetPublishedDisplayColor(const render::OutputId& outputId
     return it != views_.end() ? it->second->targets.PublishedDisplayColor() : std::nullopt;
 }
 
+auto PipelineInstance::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
+    -> Result<render::RayBuildMeshLease> {
+    DUCT_TRY_ASSIGN(const auto mesh, device_.resourceRegistry->Get(handle));
+    return residency_->AcquireRayBuildMesh(handle, mesh.get());
+}
+
 auto PipelineInstance::GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics {
     auto diagnostics = frameDiagnostics_;
     if (residency_ != nullptr) {

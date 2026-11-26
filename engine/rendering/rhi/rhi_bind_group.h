@@ -17,6 +17,7 @@ enum class BindingType : std::uint8_t {
     StorageBuffer,
     ReadOnlyStorageBuffer,
     StorageTexture,
+    AccelerationStructure,
 };
 
 enum class ShaderStageMask : std::uint32_t {
@@ -114,6 +115,7 @@ struct BindGroupWrite {
     BufferBinding buffer{};
     CombinedImageSamplerBinding image{};
     StorageTextureBinding storageTexture{};
+    AccelerationStructureHandle accelerationStructure{};
 };
 
 // Validation
@@ -124,6 +126,7 @@ struct BindGroupWrite {
     case BindingType::StorageBuffer:
     case BindingType::ReadOnlyStorageBuffer:
     case BindingType::StorageTexture:
+    case BindingType::AccelerationStructure:
         break;
     default:
         return Result<void>::Err(ErrorCode::InvalidData,
@@ -144,6 +147,12 @@ struct BindGroupWrite {
         desc.stages != ShaderStageMask::Fragment && desc.stages != ShaderStageMask::Compute) {
         return Result<void>::Err(ErrorCode::InvalidData,
                                  "ReadOnlyStorageBuffer: expected one shader stage",
+                                 ErrorSubsystem::Rendering);
+    }
+    if (desc.type == BindingType::AccelerationStructure &&
+        (desc.count != 1 || desc.stages != ShaderStageMask::Compute)) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "AccelerationStructure: requires one Compute binding",
                                  ErrorSubsystem::Rendering);
     }
     if (desc.count == 0) {
@@ -188,12 +197,14 @@ struct BindGroupWrite {
             const auto isUav = [](BindingType type) {
                 return type == BindingType::StorageBuffer || type == BindingType::StorageTexture;
             };
+            const auto isSrv = [](BindingType type) {
+                return type == BindingType::CombinedImageSampler ||
+                       type == BindingType::ReadOnlyStorageBuffer ||
+                       type == BindingType::AccelerationStructure;
+            };
             const bool sameNamespace = first.type == second.type ||
                                        (isUav(first.type) && isUav(second.type)) ||
-                                       (first.type == BindingType::CombinedImageSampler &&
-                                        second.type == BindingType::ReadOnlyStorageBuffer) ||
-                                       (first.type == BindingType::ReadOnlyStorageBuffer &&
-                                        second.type == BindingType::CombinedImageSampler);
+                                       (isSrv(first.type) && isSrv(second.type));
             // D3D12 maps an exact Vertex/Fragment mask to VERTEX/PIXEL; all other masks map
             // to ALL. Disjoint RHI masks (e.g. Vertex|Fragment and Compute) can still conflict.
             const bool separateVisibility = (first.stages == ShaderStageMask::Vertex &&

@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include "tests/shared/temp_dir.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -52,6 +54,68 @@ TEST(ShaderLibrary, ShadowSamplerArrayReflectionHasFourElementsOnBothBackends) {
         EXPECT_EQ(array->count, 4U);
         EXPECT_EQ(array->type, rhi::BindingType::CombinedImageSampler);
     }
+}
+
+TEST(ShaderLibrary, RayQueryModuleIsOnlyMaterializedOnExplicitLookup) {
+    auto library = Library::LoadFromPackageRoot(RepoShaderRoot());
+    ASSERT_TRUE(library.IsOk()) << FormatError(library.GetError());
+    const auto packages = library.Unwrap().Packages();
+    const auto hardware = std::ranges::find_if(packages, [](const Package& package) {
+        return package.id.value == "render_runtime.lightmap_bake" && package.variant == "ray_query";
+    });
+    ASSERT_NE(hardware, packages.end());
+    EXPECT_TRUE(hardware->bytecode.bytes.empty());
+    EXPECT_EQ(hardware->targetProfile, "cs_6_5");
+    EXPECT_TRUE(hardware->featureSet.inlineRayQuery);
+    const auto binding =
+        std::ranges::find(hardware->reflection.resources, 2U, &ResourceBinding::slot);
+    ASSERT_NE(binding, hardware->reflection.resources.end());
+    EXPECT_EQ(binding->type, rhi::BindingType::AccelerationStructure);
+    EXPECT_EQ(binding->stages, rhi::ShaderStageMask::Compute);
+    EXPECT_EQ(binding->count, 1U);
+
+    for (const auto backend : {rhi::Backend::Vulkan, rhi::Backend::D3D12}) {
+        const VariantKey key{.shader = hardware->id, .variant = hardware->variant};
+        const auto loaded = library.Unwrap().FindVariantStage(key, Stage::Compute, backend);
+        ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+        EXPECT_FALSE(loaded.Unwrap().bytecode.bytes.empty());
+    }
+}
+
+TEST(ShaderLibrary, MissingFeatureArtifactFailsLookupWithoutBlockingLibraryStartup) {
+    auto root = tests::TempDir::Create("ray_query_shader_manifest");
+    ASSERT_TRUE(root.IsOk()) << FormatError(root.GetError());
+    {
+        std::ofstream out(root.Unwrap().Subpath(kPackageManifestName));
+        out << "version|3\n"
+            << "package|bake|ray_query|1|0|compute|main|spirv|missing.spv|test|"
+            << kSpirvMagicSha256 << "\n"
+            << "require|bake|ray_query|compute|cs_6_5|inline_ray_query\n"
+            << "resource|bake|ray_query|compute|Frame|bakeTlas|2|acceleration_structure|compute\n";
+        ASSERT_TRUE(out.good());
+    }
+    auto library = Library::LoadFromPackageRoot(root.Unwrap().Path());
+    ASSERT_TRUE(library.IsOk()) << FormatError(library.GetError());
+    const auto loaded = library.Unwrap().FindVariantStage(
+        {.shader = {"bake"}, .variant = "ray_query"}, Stage::Compute, rhi::Backend::Vulkan);
+    ASSERT_TRUE(loaded.IsErr());
+    EXPECT_EQ(loaded.GetError().Code(), ErrorCode::FileNotFound);
+}
+
+TEST(ShaderLibrary, RejectsInlineRayQueryWithoutTheCompute65Profile) {
+    auto root = tests::TempDir::Create("invalid_ray_query_shader_manifest");
+    ASSERT_TRUE(root.IsOk()) << FormatError(root.GetError());
+    {
+        std::ofstream out(root.Unwrap().Subpath(kPackageManifestName));
+        out << "version|3\n"
+            << "package|bake|ray_query|1|0|compute|main|spirv|missing.spv|test|"
+            << kSpirvMagicSha256 << "\n"
+            << "require|bake|ray_query|compute|cs_6_0|inline_ray_query\n";
+        ASSERT_TRUE(out.good());
+    }
+    auto library = Library::LoadFromPackageRoot(root.Unwrap().Path());
+    ASSERT_TRUE(library.IsErr());
+    EXPECT_EQ(library.GetError().Code(), ErrorCode::InvalidData);
 }
 
 TEST(ShaderLibrary, RejectsAmbiguousVariantLookupWithoutStage) {

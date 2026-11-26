@@ -30,6 +30,9 @@ struct LightmapBakeGpuProgress {
 class LightmapBakeGpuProcessor final {
   public:
     ~LightmapBakeGpuProcessor();
+    [[nodiscard]] static auto RequiredWorkBytes(const rhi::DeviceLimits& limits,
+                                                std::span<const LightmapBakeTile> tiles)
+        -> Result<std::uint64_t>;
     [[nodiscard]] static auto Create(RayBakeGpuScene& scene, const shader::Package& package,
                                      std::span<const std::byte> texels, std::uint32_t width,
                                      std::uint32_t height, std::span<const LightmapBakeTile> tiles,

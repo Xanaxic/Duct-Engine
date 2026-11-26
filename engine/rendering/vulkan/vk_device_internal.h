@@ -98,6 +98,21 @@ namespace device_detail {
 
 } // namespace device_detail
 
+struct VulkanAsInputs {
+    VkAccelerationStructureBuildGeometryInfoKHR info{
+        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+    std::vector<VkAccelerationStructureGeometryKHR> geometries;
+    std::vector<std::uint32_t> counts;
+    std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
+
+    [[nodiscard]] auto Native() const noexcept -> VkAccelerationStructureBuildGeometryInfoKHR {
+        auto result = info;
+        result.geometryCount = static_cast<std::uint32_t>(geometries.size());
+        result.pGeometries = geometries.data();
+        return result;
+    }
+};
+
 struct Device::Impl {
     ~Impl();
 
@@ -138,6 +153,28 @@ struct Device::Impl {
     PipelineManager pipelineManager_;
     CopyService copyService_;
     std::unique_ptr<PresentationOwner> presentationOwner_;
+
+    struct AccelerationStructure {
+        VkAccelerationStructureKHR native = VK_NULL_HANDLE;
+        Buffer backing;
+        AccelerationStructureInfo info;
+        std::uint32_t generation = 0;
+        std::string debugName;
+    };
+    std::vector<AccelerationStructure> accelerationStructures_;
+    PFN_vkCreateAccelerationStructureKHR createAs_ = nullptr;
+    PFN_vkDestroyAccelerationStructureKHR destroyAs_ = nullptr;
+    PFN_vkGetAccelerationStructureBuildSizesKHR getAsSizes_ = nullptr;
+    PFN_vkCmdBuildAccelerationStructuresKHR commandBuildAs_ = nullptr;
+    PFN_vkGetAccelerationStructureDeviceAddressKHR getAsAddress_ = nullptr;
+
+    [[nodiscard]] auto GetAccelerationStructure(AccelerationStructureHandle) const
+        -> Result<std::reference_wrapper<const AccelerationStructure>>;
+    [[nodiscard]] auto MakeAsInputs(const AccelerationStructureBuildInputs&, bool sizesOnly = false)
+        -> Result<VulkanAsInputs>;
+    [[nodiscard]] auto AsBuildSizes(const VulkanAsInputs&) const
+        -> Result<AccelerationStructureBuildSizes>;
+    [[nodiscard]] auto GetBufferAddress(BufferHandle handle) -> Result<VkDeviceAddress>;
 
     void RecordTrackingFailure(std::string message);
     void RecordVkFailure(const char* operation, VkResult result);

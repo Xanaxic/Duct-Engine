@@ -189,6 +189,8 @@ class DxcLibrary {
             ErrorSubsystem::Rendering);
     case D3D_SIT_UAV_RWSTRUCTURED:
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::StorageBuffer);
+    case D3D_SIT_RTACCELERATIONSTRUCTURE:
+        return Result<ShaderResourceKind>::Ok(ShaderResourceKind::AccelerationStructure);
     case D3D_SIT_STRUCTURED:
         return Result<ShaderResourceKind>::Ok(ShaderResourceKind::ReadOnlyStorageBuffer);
     case D3D_SIT_TEXTURE:

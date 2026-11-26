@@ -27,6 +27,7 @@ namespace {
     case rhi::ResourceState::DepthWrite:
     case rhi::ResourceState::ResolveDst:
     case rhi::ResourceState::AccelerationStructureBuild:
+    case rhi::ResourceState::AccelerationStructureBuildInputRead:
     case rhi::ResourceState::AccelerationStructureScratch:
         return false;
     }
@@ -42,6 +43,7 @@ namespace {
     case rhi::ResourceState::DepthWrite:
     case rhi::ResourceState::ResolveDst:
     case rhi::ResourceState::AccelerationStructureBuild:
+    case rhi::ResourceState::AccelerationStructureBuildInputRead:
     case rhi::ResourceState::AccelerationStructureScratch:
         return true;
     case rhi::ResourceState::Undefined:

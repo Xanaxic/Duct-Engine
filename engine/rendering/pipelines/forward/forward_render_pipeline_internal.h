@@ -109,6 +109,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         -> std::optional<render::GraphTextureBinding> override;
     [[nodiscard]] auto GetPublishedDisplayColor(const render::OutputId& outputId) const noexcept
         -> std::optional<render::ColorGraphBinding> override;
+    [[nodiscard]] auto AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handle)
+        -> Result<render::RayBuildMeshLease> override;
     [[nodiscard]] auto GetFrameDiagnostics() const noexcept -> PipelineFrameDiagnostics override;
     [[nodiscard]] auto GetOutputContent(const render::OutputId& outputId) const
         -> std::optional<render::OutputContent> override;

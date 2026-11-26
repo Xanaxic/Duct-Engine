@@ -41,6 +41,12 @@ struct PhysicalDeviceInfo {
 
 namespace detail {
 
+[[nodiscard]] constexpr bool SupportsInlineRayQuery(bool deviceAddress, bool extensions,
+                                                    VkBool32 accelerationStructure,
+                                                    VkBool32 rayQuery) noexcept {
+    return deviceAddress && extensions && accelerationStructure == VK_TRUE && rayQuery == VK_TRUE;
+}
+
 using EnumerateDeviceExtensionPropertiesFunction =
     VkResult(VKAPI_PTR*)(VkPhysicalDevice physicalDevice, const char* layerName,
                          std::uint32_t* propertyCount, VkExtensionProperties* properties);

@@ -50,7 +50,7 @@ PACKAGE_STAGES = {
 }
 PACKAGE_FORMATS = {"spirv", "dxil"}
 PACKAGE_FIELDS = 11
-RESOURCE_TYPES = {"uniform", "combined_image_sampler", "storage_buffer", "read_only_storage_buffer", "storage_texture"}
+RESOURCE_TYPES = {"uniform", "combined_image_sampler", "storage_buffer", "read_only_storage_buffer", "storage_texture", "acceleration_structure"}
 STAGE_MASKS = {"vertex", "fragment", "compute"}
 SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
@@ -150,26 +150,39 @@ def ParseGlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
 
 
 def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]], set[str]]:
-    text = ReadSource(source)
+    def Collect(path: Path, seen: set[Path]) -> str:
+        path = path.resolve()
+        if path in seen or not path.is_file():
+            return ""
+        seen.add(path)
+        source = path.read_text(encoding="utf-8")
+        included = re.findall(r'^\s*#\s*include\s+"([^"]+)"', source, re.MULTILINE)
+        return source + "\n" + "\n".join(Collect(path.parent / item, seen) for item in included)
+
+    text = Collect(source, set())
     # Preprocessor guards retain vk attributes for SPIR-V and register() for DXIL.
     text = re.sub(r"^\s*#.*$", "", text, flags=re.MULTILINE)
     declared: dict[tuple[int, int], set[str]] = {}
     pattern = (r"\[\[vk::binding\((\d+),\s*(\d+)\).*?\]\]\s*"
-               r"(?:(?:RW)?StructuredBuffer|RWTexture\w*|Texture\w*|SamplerState|ConstantBuffer|cbuffer)(?:<[^>]+>)?\s+(\w+)")
+               r"(?:(?:RW)?StructuredBuffer|RWTexture\w*|Texture\w*|SamplerState|ConstantBuffer|RaytracingAccelerationStructure|cbuffer)(?:<[^>]+>)?\s+(\w+)")
     for match in re.finditer(pattern, text, flags=re.DOTALL):
         declared.setdefault((int(match[2]), int(match[1])), set()).add(match[3])
     push = set(re.findall(r"\[\[vk::push_constant\]\]\s*ConstantBuffer<\w+>\s+(\w+)", text))
     return declared, push
 
 
-def CompileHlsl(source: Path, output: Path, dxc: str, spirv: bool, issues: list[str]) -> bool:
+def CompileHlsl(source: Path, output: Path, dxc: str, spirv: bool, issues: list[str],
+                requirement: str | None = None) -> bool:
     output.parent.mkdir(parents=True, exist_ok=True)
     profile = {"vert": "vs_6_0", "frag": "ps_6_0", "comp": "cs_6_0"}[source.name.split(".")[-2]]
-    command = [dxc, "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-WX"]
+    command = [dxc, "-T", requirement or profile, "-E", "main", "-HV", "2021", "-O3", "-WX"]
     if spirv:
         # The masked pass uses OpKill; the renderer does not enable helper demotion.
-        target = "vulkan1.2" if source.name == "scene_motion_dynamic_masked.frag.hlsl" else "vulkan1.3"
+        target = ("vulkan1.2" if requirement or source.name == "scene_motion_dynamic_masked.frag.hlsl"
+                  else "vulkan1.3")
         command += ["-spirv", f"-fspv-target-env={target}"]
+        if requirement == "cs_6_5":
+            command += ["-fspv-extension=SPV_KHR_ray_query"]
     command += [str(source), "-Fo", str(output)]
     result = RunCommand(command)
     if result.returncode != 0:
@@ -247,8 +260,27 @@ def ValidateVolumeImageInterface(source: Path, extension: str, text: str,
                           f"set/space 0 slot {binding}")
 
 
+def ValidateRayQueryInterface(source: Path, extension: str, text: str, issues: list[str]) -> None:
+    if extension == ".spv":
+        name = re.search(r'OpName\s+(%\S+)\s+"bakeTlas"', text)
+        valid = bool(name and all(re.search(r"OpDecorate\s+" + re.escape(name[1]) + field, text)
+                                  for field in (r"\s+DescriptorSet\s+0\b", r"\s+Binding\s+2\b")))
+        valid = valid and all(marker in text for marker in (
+            "OpCapability RayQueryKHR", "OpTypeAccelerationStructureKHR",
+            "OpRayQueryInitializeKHR", "OpRayQueryProceedKHR", "OpRayQueryConfirmIntersectionKHR"))
+    else:
+        # DXIL disassembly's 'ras' dimension is the native RTAccelerationStructure SRV type.
+        valid = bool(re.search(r'!\{!"cs", i32 6, i32 5\}', text) and re.search(
+            r"(?m)^;\s+bakeTlas\s+texture\s+\S+\s+ras\s+\S+\s+t2\s+1\s*$", text))
+        valid = valid and all(re.search(r"\bcall\b[^\n]+@dx\.op\." + name, text)
+                              for name in ("rayQuery_TraceRayInline", "rayQuery_Proceed",
+                                           "rayQuery_CommitNonOpaqueTriangleHit"))
+    if not valid:
+        issues.append(f"{source}: {extension} lacks the required inline RayQuery or TLAS binding")
+
+
 def ValidateHlsl(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val: str,
-                 spirv_dis: str, issues: list[str]) -> None:
+                 spirv_dis: str, issues: list[str], requirement: str | None = None) -> None:
     # A companion GLSL source owns SPIR-V when the shader has separate backend entrypoints.
     extensions = (".dxil",) if source.with_suffix(".glsl").is_file() else (".spv", ".dxil")
     for extension in extensions:
@@ -257,7 +289,7 @@ def ValidateHlsl(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val:
         if not committed.is_file():
             issues.append(f"Missing committed HLSL artifact: {committed}")
             continue
-        if not CompileHlsl(source, compiled, dxc, extension == ".spv", issues):
+        if not CompileHlsl(source, compiled, dxc, extension == ".spv", issues, requirement):
             continue
         if extension == ".spv":
             if not (ValidateSpirv(committed, spirv_val, issues) and ValidateSpirv(compiled, spirv_val, issues)):
@@ -266,6 +298,8 @@ def ValidateHlsl(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val:
             after = Disassemble(compiled, spirv_dis, issues)
             if before is not None:
                 ValidateVolumeImageInterface(source, extension, before, issues)
+                if requirement == "cs_6_5":
+                    ValidateRayQueryInterface(source, extension, before, issues)
             if before is not None and after is not None and before != after:
                 AppendDisassemblyDiff(issues, source, committed, compiled, before, after)
         else:
@@ -273,6 +307,8 @@ def ValidateHlsl(source: Path, root: Path, build_dir: Path, dxc: str, spirv_val:
             after = DisassembleDxil(compiled, dxc, issues)
             if before is not None:
                 ValidateVolumeImageInterface(source, extension, before, issues)
+                if requirement == "cs_6_5":
+                    ValidateRayQueryInterface(source, extension, before, issues)
             if before is not None and after is not None and before != after:
                 issues.append(f"Committed HLSL DXIL is out of date for {source}")
 
@@ -595,17 +631,19 @@ def ValidateReflectionNames(glsl_sources: dict[tuple[str, str, str], Path],
             f"{SourceLabel(key)}")
 
 
-def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
+def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> dict[Path, str]:
     manifest = shader_root / PACKAGE_MANIFEST
     if not manifest.is_file():
         issues.append(f"missing shader package manifest: {manifest}")
-        return
+        return {}
 
     packages: set[tuple[str, str, str]] = set()
     glsl_sources: dict[tuple[str, str, str], Path] = {}
     resource_rows: list[tuple[int, str, str, str, str, str, int, str]] = []
     push_rows: list[tuple[int, str, str, str, str]] = []
-    version_seen = False
+    manifest_version = ""
+    requirements: dict[tuple[str, str, str], str] = {}
+    tlas_stages: set[tuple[str, str, str]] = set()
     for line_number, raw_line in enumerate(manifest.read_text(encoding="utf-8").splitlines(),
                                            start=1):
         line = raw_line.strip()
@@ -614,9 +652,24 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
         parts = line.split("|")
         row = parts[0]
         if row == "version":
-            if parts != ["version", "2"]:
+            if manifest_version or parts not in (["version", "2"], ["version", "3"]):
                 issues.append(f"{manifest}:{line_number}: unsupported manifest version row")
-            version_seen = True
+            else:
+                manifest_version = parts[1]
+            continue
+        if not manifest_version:
+            issues.append(f"{manifest}:{line_number}: missing version row")
+            continue
+        if row == "require":
+            if (manifest_version != "3" or len(parts) != 6 or
+                    parts[3:] != ["compute", "cs_6_5", "inline_ray_query"]):
+                issues.append(f"{manifest}:{line_number}: invalid inline ray query requirement")
+                continue
+            key = tuple(parts[1:4])
+            if key not in packages or key in requirements:
+                issues.append(f"{manifest}:{line_number}: invalid or duplicate requirement stage")
+                continue
+            requirements[key] = parts[4]
             continue
         if row == "package":
             if len(parts) != PACKAGE_FIELDS:
@@ -676,6 +729,11 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
             if resource_type not in RESOURCE_TYPES:
                 issues.append(
                     f"{manifest}:{line_number}: unsupported resource type: {resource_type}")
+            if resource_type == "acceleration_structure":
+                if (manifest_version != "3" or (stage, stages) != ("compute", "compute") or
+                        (len(parts) == 10 and parts[9] != "1")):
+                    issues.append(f"{manifest}:{line_number}: acceleration_structure requires one Compute binding")
+                tlas_stages.add((package_id, variant, stage))
             if resource_type == "storage_texture" and ((stage, stages) != ("compute", "compute")):
                 issues.append(
                     f"{manifest}:{line_number}: storage_texture requires a compute shader and visibility")
@@ -723,10 +781,20 @@ def ValidateShaderPackageManifest(shader_root: Path, issues: list[str]) -> None:
             continue
         issues.append(f"{manifest}:{line_number}: unknown manifest row type: {row}")
 
-    if not version_seen:
+    if not manifest_version:
         issues.append(f"{manifest}: missing version row")
-
+    if tlas_stages != set(requirements):
+        issues.append(f"{manifest}: inline_ray_query and acceleration_structure must be declared together")
     ValidateReflectionNames(glsl_sources, packages, resource_rows, push_rows, issues)
+
+    profiles = {}
+    for key, profile in requirements.items():
+        source = glsl_sources.get(key)
+        if source is None or source.suffix != ".hlsl":
+            issues.append(f"{manifest}: required {profile} stage must have a SPIR-V HLSL source: {key}")
+            continue
+        profiles[source] = profile
+    return profiles
 
 
 def main() -> int:
@@ -785,11 +853,11 @@ def main() -> int:
         return 2
     print(f"DXC: {version.stdout.strip()}")
     issues: list[str] = []
+    profiles = ValidateShaderPackageManifest(shader_root, issues)
     for source in sources:
         ValidateShader(source, root, build_dir, glslang, spirv_val, spirv_dis, issues)
     for source in compute_sources + graphics_hlsl:
-        ValidateHlsl(source, root, build_dir, dxc, spirv_val, spirv_dis, issues)
-    ValidateShaderPackageManifest(shader_root, issues)
+        ValidateHlsl(source, root, build_dir, dxc, spirv_val, spirv_dis, issues, profiles.get(source))
 
     if issues:
         print()

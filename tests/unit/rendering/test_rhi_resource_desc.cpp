@@ -1,5 +1,6 @@
 #include "engine/rendering/rhi/rhi_command_list.h"
 #include "engine/rendering/rhi/rhi_copy.h"
+#include "engine/rendering/rhi/rhi_device.h"
 #include "engine/rendering/rhi/rhi_gpu_allocation_internal.h"
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
@@ -803,3 +804,24 @@ TEST(RhiGpuAllocation, DomainMappingsAndNamesAreStable) {
 }
 
 } // namespace
+
+TEST(RhiAccelerationStructure, RejectsAReadbackBuildInputAndNonStaticStorage) {
+    using namespace duct::rhi;
+    const BufferDesc input{.size = 64,
+                           .usage = BufferUsage::DeviceAddressable |
+                                    BufferUsage::AccelerationStructureBuildInput,
+                           .memoryUsage = MemoryUsage::GpuToCpu};
+    EXPECT_TRUE(Validate(input).IsErr());
+    const AccelerationStructureDesc storage{
+        .sizeBytes = 512, .buildFlags = AccelerationStructureBuildFlags::AllowUpdate};
+    EXPECT_TRUE(Validate(storage).IsErr());
+}
+
+TEST(RhiAccelerationStructure, RejectsAnInstanceIdOutsideTheNative24BitField) {
+    using namespace duct::rhi;
+    const AccelerationStructureInstance instance{.instanceCustomIndex = 0x1000000U,
+                                                 .blas = AccelerationStructureHandle{1, 1}};
+    const auto result = Validate(instance);
+    ASSERT_TRUE(result.IsErr());
+    EXPECT_EQ(result.GetError().Code(), duct::ErrorCode::InvalidData);
+}

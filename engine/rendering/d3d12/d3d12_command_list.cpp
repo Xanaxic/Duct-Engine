@@ -224,6 +224,12 @@ namespace {
         duct::ErrorSubsystem::Rendering);
 }
 
+[[nodiscard]] bool IsSharedRayBuildMesh(const BufferInfo& info) {
+    return info.memoryUsage == MemoryUsage::GpuOnly &&
+           HasAnyFlag(info.usage, BufferUsage::AccelerationStructureBuildInput) &&
+           HasAnyFlag(info.usage, BufferUsage::Vertex | BufferUsage::Index);
+}
+
 } // namespace
 
 using namespace device_detail;
@@ -255,6 +261,7 @@ Device::Impl::CommandList::~CommandList() {
         };
         restore(owner_.registries_.textures, initialTextureStates_);
         restore(owner_.registries_.buffers, initialBufferStates_);
+        restore(owner_.registries_.accelerationStructures, initialAsStates_);
     }
     // Submit has already assigned each used buffer its real progress. Aborted command lists
     // have no last use and release immediately; submitted scratch uses the normal registry retire.
@@ -316,6 +323,11 @@ void Device::Impl::CommandList::TrackBufferUse(BufferHandle buffer) {
     }
 }
 
+void Device::Impl::CommandList::TrackAccelerationStructureUse(AccelerationStructureHandle handle) {
+    if (std::ranges::find(usedAccelerationStructures_, handle) == usedAccelerationStructures_.end())
+        usedAccelerationStructures_.push_back(handle);
+}
+
 void Device::Impl::CommandList::TrackTextureUse(TextureHandle texture) {
     if (std::find(usedTextures_.begin(), usedTextures_.end(), texture) == usedTextures_.end()) {
         usedTextures_.push_back(texture);
@@ -361,6 +373,7 @@ auto Device::Impl::CommandList::Begin() -> Result<void> {
     hasBoundIndexBuffer_ = false;
     usedBindGroups_.clear();
     usedBuffers_.clear();
+    usedAccelerationStructures_.clear();
     usedTextures_.clear();
     usedPipelineLayouts_.clear();
     usedGraphicsPipelines_.clear();
@@ -662,6 +675,71 @@ auto Device::Impl::CommandList::EndRendering() -> Result<void> {
     return Result<void>::Ok();
 }
 
+auto Device::Impl::CommandList::BuildAccelerationStructure(
+    const AccelerationStructureBuildDesc& desc) -> Result<void> {
+    if (state_ != State::Recording) {
+        return Result<void>::Err(ErrorCode::InvalidState,
+                                 "D3D12 AS build must record outside rendering",
+                                 ErrorSubsystem::Rendering);
+    }
+    DUCT_TRY_ASSIGN(const auto inputs, owner_.MakeDxrBuildInputs(desc.inputs));
+    DUCT_TRY_ASSIGN(const auto sizes, owner_.DxrBuildSizes(inputs));
+    DUCT_TRY_ASSIGN(const auto output,
+                    owner_.registries_.accelerationStructures.Lookup(desc.result, "DXR result"));
+    DUCT_TRY_ASSIGN(const auto scratch,
+                    owner_.registries_.buffers.Lookup(desc.scratch, "DXR scratch"));
+    const auto& result = output.get();
+    const auto& work = scratch.get();
+    const auto scratchAddress = work.resource->GetGPUVirtualAddress() + desc.scratchOffset;
+    if (result.info.kind != desc.inputs.kind || result.info.buildFlags != desc.inputs.flags ||
+        result.info.sizeBytes < sizes.resultBytes ||
+        result.currentState != ResourceState::AccelerationStructureBuild ||
+        work.currentState != ResourceState::AccelerationStructureScratch ||
+        !HasAnyFlag(work.info.usage, BufferUsage::AccelerationStructureScratch) ||
+        desc.scratchOffset > work.info.size ||
+        sizes.scratchBytes > work.info.size - desc.scratchOffset ||
+        scratchAddress %
+                owner_.featureProfile_.limits.minAccelerationStructureScratchOffsetAlignment !=
+            0) {
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "D3D12 AS result or scratch state, range, or kind is invalid",
+                                 ErrorSubsystem::Rendering);
+    }
+    const auto useInput = [&](BufferHandle handle) -> Result<void> {
+        DUCT_TRY_ASSIGN(const auto buffer, owner_.registries_.buffers.Lookup(handle, "DXR input"));
+        const auto& input = buffer.get();
+        const bool promotedMeshRead =
+            IsSharedRayBuildMesh(input.info) && input.nativeState == D3D12_RESOURCE_STATE_COMMON &&
+            input.currentState == ResourceState::AccelerationStructureBuildInputRead;
+        if (!promotedMeshRead &&
+            (input.nativeState & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) == 0) {
+            return Result<void>::Err(ErrorCode::InvalidData,
+                                     "D3D12 AS input is not shader readable",
+                                     ErrorSubsystem::Rendering);
+        }
+        TrackBufferUse(handle);
+        return Result<void>::Ok();
+    };
+    if (desc.inputs.kind == AccelerationStructureKind::TopLevel) {
+        if (desc.inputs.instances.count != 0)
+            DUCT_TRY(useInput(desc.inputs.instances.buffer));
+    } else {
+        for (const auto& geometry : desc.inputs.triangles) {
+            DUCT_TRY(useInput(geometry.vertices));
+            DUCT_TRY(useInput(geometry.indices));
+        }
+    }
+    const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC build{
+        .DestAccelerationStructureData = result.storage.resource->GetGPUVirtualAddress(),
+        .Inputs = inputs.Native(),
+        .ScratchAccelerationStructureData = scratchAddress,
+    };
+    commandList_.BuildRaytracingAccelerationStructure(&build, 0, nullptr);
+    TrackBufferUse(desc.scratch);
+    TrackAccelerationStructureUse(desc.result);
+    return Result<void>::Ok();
+}
+
 auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarrierDesc> barriers)
     -> Result<void> {
     auto recording = RequireRecording("TransitionResources");
@@ -691,6 +769,12 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
         D3D12_RESOURCE_STATES nativeState = D3D12_RESOURCE_STATE_COMMON;
     };
 
+    struct AsUpdate {
+        AccelerationStructureRecord* record;
+        AccelerationStructureHandle handle;
+        ResourceState state;
+    };
+    std::vector<AsUpdate> asUpdates;
     std::vector<D3D12_RESOURCE_BARRIER> nativeBarriers;
     nativeBarriers.reserve(barriers.size());
     std::vector<std::pair<std::size_t, ID3D12Resource*>> colorDiscards;
@@ -839,8 +923,25 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
                                             "TransitionResources");
             }
             BufferRecord& buffer = bufferResult.Unwrap().get();
+            if (buffer.info.memoryUsage == MemoryUsage::CpuToGpu &&
+                barrier.after == ResourceState::AccelerationStructureBuildInputRead) {
+                beforeNative = Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_GENERIC_READ);
+                afterNative = Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_GENERIC_READ);
+            }
             TrackBufferUse(barrier.buffer);
             const auto [trackedState, trackedNative] = latestBufferState(barrier.buffer, buffer);
+            if (IsSharedRayBuildMesh(buffer.info) && trackedNative == D3D12_RESOURCE_STATE_COMMON &&
+                (barrier.before == ResourceState::Common ||
+                 barrier.before == ResourceState::AccelerationStructureBuildInputRead) &&
+                (barrier.after == ResourceState::Common ||
+                 barrier.after == ResourceState::AccelerationStructureBuildInputRead)) {
+                // The resident mesh has no writes in this frame. IA and DXR both implicitly
+                // promote a COMMON buffer to compatible reads; the accumulated read bits decay
+                // on submission completion. A native transition from COMMON after IA has read
+                // the buffer would instead name the wrong before state.
+                beforeNative = Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_COMMON);
+                afterNative = Result<D3D12_RESOURCE_STATES>::Ok(D3D12_RESOURCE_STATE_COMMON);
+            }
             if (trackedState != barrier.before || trackedNative != beforeNative.Unwrap()) {
                 return BarrierStateMismatch("buffer", buffer.debugName, barrier.buffer.index,
                                             barrier.buffer.generation, trackedState, trackedNative,
@@ -866,12 +967,34 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
             });
             break;
         }
-        case ResourceBarrierKind::AccelerationStructure:
-            return Result<void>::Err(
-                ErrorCode::InvalidData,
-                "TransitionResources: D3D12 acceleration structure barriers require native AS "
-                "resource ownership, which is not available",
-                duct::ErrorSubsystem::Rendering);
+        case ResourceBarrierKind::AccelerationStructure: {
+            DUCT_TRY_ASSIGN(auto lookup, owner_.registries_.accelerationStructures.Lookup(
+                                             barrier.accelerationStructure, "Transition AS"));
+            auto& record = lookup.get();
+            auto tracked = record.currentState;
+            for (auto it = asUpdates.rbegin(); it != asUpdates.rend(); ++it) {
+                if (it->handle == barrier.accelerationStructure) {
+                    tracked = it->state;
+                    break;
+                }
+            }
+            if (tracked != barrier.before) {
+                return Result<void>::Err(
+                    ErrorCode::InvalidData,
+                    "D3D12 AS barrier before state does not match recorded state",
+                    ErrorSubsystem::Rendering);
+            }
+            if (barrier.before != ResourceState::Undefined) {
+                auto* resource = record.storage.resource.Get();
+                D3D12_RESOURCE_BARRIER uav{};
+                uav.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+                uav.UAV.pResource = resource;
+                nativeBarriers.push_back(uav);
+                noteBarrier(BarrierBatchKind::Buffer, resource);
+            }
+            asUpdates.push_back({&record, barrier.accelerationStructure, barrier.after});
+            break;
+        }
         case ResourceBarrierKind::Aliasing: {
             // D3D12_RESOURCE_BARRIER_TYPE_ALIASING declares a memory-reuse hazard between two
             // placed resources sharing one heap range. pResourceBefore may be nullptr when the
@@ -956,6 +1079,11 @@ auto Device::Impl::CommandList::TransitionResources(std::span<const ResourceBarr
     for (const BufferUpdate& update : bufferUpdates) {
         SetRecordedState(initialBufferStates_, update.handle, *update.record, update.state,
                          update.nativeState);
+    }
+    for (const auto& update : asUpdates) {
+        SetRecordedState(initialAsStates_, update.handle, *update.record, update.state,
+                         D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
+        TrackAccelerationStructureUse(update.handle);
     }
     return Result<void>::Ok();
 }
@@ -1614,6 +1742,18 @@ auto Device::Impl::CommandList::BindGroup(std::uint32_t groupIndex, PipelineHand
                             ErrorCode::InvalidData,
                             "SetBindGroup: sampler element has not been written",
                             ErrorSubsystem::Rendering);
+                    continue;
+                }
+                if (binding.type == BindingType::AccelerationStructure) {
+                    DUCT_TRY_ASSIGN(const auto as,
+                                    owner_.registries_.accelerationStructures.Lookup(
+                                        slot->accelerationStructure, "SetBindGroup TLAS"));
+                    if (as.get().currentState != ResourceState::AccelerationStructureRead) {
+                        return Result<void>::Err(ErrorCode::InvalidData,
+                                                 "SetBindGroup: TLAS is not readable",
+                                                 ErrorSubsystem::Rendering);
+                    }
+                    TrackAccelerationStructureUse(slot->accelerationStructure);
                     continue;
                 }
                 const bool texture = binding.type == BindingType::CombinedImageSampler ||
