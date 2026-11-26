@@ -49,8 +49,7 @@ struct DrawQueuePipelineState {
 };
 
 [[nodiscard]] auto MakeDrawQueuePipelineState(scene_renderer::RenderQueue queue,
-                                              rhi::Format depthFormat,
-                                              bool captureIrradiance = false)
+                                              rhi::Format depthFormat)
     -> Result<DrawQueuePipelineState>;
 
 [[nodiscard]] auto SortTransparentRenderItems(std::span<const scene_renderer::RenderItem> items,
@@ -147,8 +146,8 @@ class GeometryPass final {
             std::span<const scene_renderer::RenderItem> shadowCasters = {}, bool shadowed = false,
             render::IndirectLightingView indirectView = render::IndirectLightingView::Normal,
             const scene_renderer::ViewReflectionProbes* reflectionProbes = nullptr,
-            bool captureIrradiance = false, bool depthPrepassed = false, bool useMipBias = false,
-            bool volumetric = false) -> Result<void>;
+            bool depthPrepassed = false, bool useMipBias = false, bool volumetric = false)
+        -> Result<void>;
 
     [[nodiscard]] auto RecordDepthNormal(rhi::CommandList& commandList, const GeometryDraws& draws,
                                          rhi::BindGroupHandle frameBindGroup,
@@ -173,8 +172,7 @@ class GeometryPass final {
     void Destroy() noexcept;
     [[nodiscard]] auto GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
                                            const math::float4x4& model, bool shadowed,
-                                           bool indirectDebug, bool captureIrradiance,
-                                           bool depthPrepassed, bool volumetric)
+                                           bool indirectDebug, bool depthPrepassed, bool volumetric)
         -> Result<rhi::PipelineHandle>;
     [[nodiscard]] auto GetOrCreateDepthNormalPipeline(bool masked, bool doubleSided,
                                                       const math::float4x4& model, bool shadowed)
@@ -221,12 +219,12 @@ class GeometryPass final {
     std::array<rhi::PipelineHandle, 8> clippedShadowPipelines_{};
     rhi::PipelineHandle shadowedLayout_{};
     rhi::PipelineHandle shadowDepthLayout_{};
-    std::array<rhi::PipelineHandle, 64> shadowedPipelines_{};
+    std::array<rhi::PipelineHandle, 32> shadowedPipelines_{};
     std::array<rhi::PipelineHandle, 8> shadowDepthPipelines_{};
     rhi::ShaderHandle vertexShader_{};
     rhi::ShaderHandle fragmentShader_{};
     rhi::PipelineHandle pipelineLayout_{};
-    std::array<rhi::PipelineHandle, 64> pipelines_{};
+    std::array<rhi::PipelineHandle, 32> pipelines_{};
     std::array<std::array<rhi::PipelineHandle, 4>, 2> froxelPipelines_{};
     std::array<rhi::ShaderHandle, 2> froxelShaders_{};
     std::array<const char*, 2> mediumBaseVariants_{};

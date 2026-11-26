@@ -121,8 +121,7 @@ float SampleSkyVisibility(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 q, DUCT_GI_FLOAT3 nor
 IrradianceVolumeSample SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 geometricNormal,
                                               DUCT_GI_FLOAT3 normal,
                                               DUCT_GI_FLOAT3 viewDirection,
-                                              DUCT_GI_FLOAT3 reflection, float roughness,
-                                              bool sampleSkyVisibility) {
+                                              DUCT_GI_FLOAT3 reflection, float roughness) {
     DUCT_GI_INT3 counts = DUCT_GI_INT3(DUCT_GI_COUNTS.xyz);
     DUCT_GI_FLOAT3 q = p + geometricNormal * DUCT_GI_MAX.w + viewDirection * DUCT_GI_VIEW_BIAS;
     DUCT_GI_FLOAT3 spacing = (DUCT_GI_MAX.xyz - DUCT_GI_MIN.xyz) / DUCT_GI_FLOAT3(counts);
@@ -167,7 +166,6 @@ IrradianceVolumeSample SampleIrradianceVolume(DUCT_GI_FLOAT3 p, DUCT_GI_FLOAT3 g
         if (samplePosition.x == p.x && samplePosition.y == p.y && samplePosition.z == p.z) break;
         samplePosition = p;
     }
-    result.skyVisibility = sampleSkyVisibility
-        ? SampleSkyVisibility(p, q, geometricNormal, reflection, roughness, spacing) : 0.0;
+    result.skyVisibility = SampleSkyVisibility(p, q, geometricNormal, reflection, roughness, spacing);
     return result;
 }

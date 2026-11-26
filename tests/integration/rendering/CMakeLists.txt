@@ -121,7 +121,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     )
 
     duct_add_gtest(duct_test_d3d12_forward_pipeline
-        SOURCES test_forward_transparency.cpp
+        SOURCES test_forward_transparency.cpp test_irradiance_ray_bake.cpp
         LIBS
         duct_asset_importer_core
         duct_core
@@ -341,7 +341,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
 )
 
 duct_add_gtest(duct_test_forward_transparency
-    SOURCES test_forward_transparency.cpp
+    SOURCES test_forward_transparency.cpp test_irradiance_ray_bake.cpp
     LIBS
         duct_asset_importer_core
     duct_core
@@ -493,7 +493,8 @@ endforeach()
 foreach(target duct_test_forward_transparency duct_test_d3d12_forward_pipeline)
     if(TARGET ${target})
         target_compile_options(${target} PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
-        target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/runtime-app/runtime_project_scene.cpp)
+        target_sources(${target} PRIVATE test_irradiance_product.cpp
+            ${PROJECT_SOURCE_DIR}/runtime-app/runtime_project_scene.cpp)
         target_link_libraries(${target} PRIVATE duct_editor_app duct_asset_manifest_io)
         target_compile_definitions(${target} PRIVATE
             DUCT_REFLECTION_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/tests/data/reflection_probes"

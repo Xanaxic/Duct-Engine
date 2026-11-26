@@ -16,7 +16,7 @@
 
 namespace duct::tests::rendering {
 using namespace duct::rhi;
-#if defined(DUCT_RESOURCE_TEST_D3D12)
+#if defined(DUCT_RESOURCE_TEST_D3D12) || defined(DUCT_FORWARD_PIPELINE_TEST_BACKEND_D3D12)
 inline constexpr auto kResourceBackend = Backend::D3D12;
 inline constexpr auto kResourceSurface = duct::platform::WindowSurfaceIntent::NativeHandleOnly;
 #else
@@ -121,6 +121,37 @@ class RhiResourceContract : public testing::Test {
         auto begun = commands.Unwrap()->Begin();
         EXPECT_TRUE(begun.IsOk()) << begun.GetError().Message();
         return begun.IsOk() ? commands.Unwrap() : nullptr;
+    }
+
+    auto SubmitFixtureCommands(CommandList& commands) -> bool {
+        auto info = device_->GetPresentationTargetInfo(target_);
+        EXPECT_TRUE(info.IsOk());
+        if (info.IsErr())
+            return false;
+        RenderingInfo rendering;
+        rendering.colorAttachment.target = {.kind =
+                                                RenderingAttachmentTargetKind::PresentationTarget,
+                                            .presentationTarget = target_};
+        rendering.colorAttachment.format = info.Unwrap().colorFormat;
+        rendering.colorAttachment.finalState = ResourceState::Present;
+        rendering.renderWidth = info.Unwrap().width;
+        rendering.renderHeight = info.Unwrap().height;
+        EXPECT_TRUE(commands.BeginRendering(rendering).IsOk());
+        EXPECT_TRUE(commands.EndRendering().IsOk());
+        EXPECT_TRUE(commands.End().IsOk());
+        auto submit = device_->SubmitAndPresent(std::move(*batch_), commands);
+        batch_.reset();
+        EXPECT_TRUE(submit.IsOk()) << FormatError(submit.GetError());
+        return submit.IsOk() && !HasFailure();
+    }
+
+    auto SubmitAndWait(CommandList& commands) -> bool {
+        const auto frame = device_->GetFrameResourceContext();
+        EXPECT_TRUE(frame.IsOk());
+        if (frame.IsErr() || !SubmitFixtureCommands(commands))
+            return false;
+        EXPECT_TRUE(device_->WaitForFrameCompletion(frame.Unwrap()).IsOk());
+        return !HasFailure();
     }
 
     template <typename T> void ExpectInvalid(const duct::Result<T>& result) {

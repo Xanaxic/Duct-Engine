@@ -106,7 +106,7 @@ TEST(IrradianceProbeGeometry, ClosedSlabExcludesItsInteriorButNotTheAirBesideIt)
             indices.push_back(static_cast<std::uint32_t>(positions.size()));
             positions.push_back(corners[corner]);
         }
-    const auto solid = render_assets::MakeIrradianceSolid(positions, indices);
+    auto solid = render_assets::MakeIrradianceSolid(positions, indices);
     ASSERT_EQ(solid.triangles.size(), 12);
     EXPECT_TRUE(solid.Contains({0, 0, 0}));
     EXPECT_TRUE(solid.Contains({.04F, .9F, -.9F}));
@@ -123,7 +123,7 @@ TEST(IrradianceProbeGeometry, ClosedSlabExcludesItsInteriorButNotTheAirBesideIt)
         shellPositions.push_back(point * .5F);
     for (auto index : inward)
         shellIndices.push_back(index + static_cast<std::uint32_t>(positions.size()));
-    const auto shell = render_assets::MakeIrradianceSolid(shellPositions, shellIndices);
+    auto shell = render_assets::MakeIrradianceSolid(shellPositions, shellIndices);
     EXPECT_FALSE(shell.Contains({0, 0, 0}));
     EXPECT_TRUE(shell.Contains({.04F, 0, 0}));
     // Two closed boxes sharing an edge still enclose material. Exact-position welding
@@ -134,10 +134,22 @@ TEST(IrradianceProbeGeometry, ClosedSlabExcludesItsInteriorButNotTheAirBesideIt)
         touchingPositions.push_back(point + math::float3{.1F, 2, 0});
     for (auto index : indices)
         touchingIndices.push_back(index + static_cast<std::uint32_t>(positions.size()));
-    const auto touching = render_assets::MakeIrradianceSolid(touchingPositions, touchingIndices);
+    auto touching = render_assets::MakeIrradianceSolid(touchingPositions, touchingIndices);
     EXPECT_TRUE(touching.Contains({0, 0, 0}));
     EXPECT_TRUE(touching.Contains({.1F, 2, 0}));
     EXPECT_FALSE(touching.Contains({0, 2, 0}));
+    // Include the projected triangulation diagonal, exact face points and both sides of
+    // the cavity. Fast inclusion must not turn a cavity or shared edge into solid.
+    for (auto* closed : {&solid, &shell, &touching}) {
+        closed->BuildProjection();
+        for (const float x : {-.05F, -.04F, -.025F, 0.F, .025F, .04F, .05F, .10F})
+            for (const float y : {-1.F, -.71F, -.5F, 0.F, .36F, .5F, 1.F, 2.F})
+                for (const float z : {-1.F, -.5F, 0.F, .36F, .5F, 1.F}) {
+                    const math::float3 point{x, y, z};
+                    EXPECT_EQ(closed->ContainsProjected(point), closed->Contains(point))
+                        << x << ' ' << y << ' ' << z;
+                }
+    }
     // Removing one real face opens the boundary, regardless of normals or material flags.
     indices.resize(indices.size() - 6);
     EXPECT_TRUE(render_assets::MakeIrradianceSolid(positions, indices).triangles.empty());

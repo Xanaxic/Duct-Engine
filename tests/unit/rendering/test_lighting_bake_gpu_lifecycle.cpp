@@ -1,7 +1,7 @@
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/frame_graph/frame_graph.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
-#include "engine/rendering/render_runtime/irradiance_bake_gpu_volume.h"
+#include "engine/rendering/render_runtime/lighting_bake_gpu_processor.h"
 #include "engine/rendering/render_runtime/reflection_bake_gpu_images.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "tests/shared/irradiance_volume_fixture.h"
@@ -124,10 +124,6 @@ class LightingGpuCompletion : public ::testing::Test {
         ADD_FAILURE() << "No readback buffer in the actual owner graph";
         return {};
     }
-    auto Seed() -> duct::resource::IrradianceVolumeResourceDesc {
-        return duct::tests::MakeUniformIrradianceVolume(
-            {1, 2}, duct::resource::MakeIrradianceGrid({{-1, -1, -1}, {1, 1, 1}}, 2).Unwrap());
-    }
     auto ReflectionMetadata() -> duct::resource::ReflectionProbeResourceDesc {
         duct::resource::ReflectionProbeResourceDesc desc;
         desc.probeId = {3, 4};
@@ -138,14 +134,22 @@ class LightingGpuCompletion : public ::testing::Test {
     }
 };
 
-TEST_F(LightingGpuCompletion, ThreeUnretiredBatchesKeepTheirOwnStatisticsAndReuseOnlyRetiredSlot) {
+TEST_F(LightingGpuCompletion,
+       ThreeUnretiredReflectionBatchesKeepTheirOwnValidationAndReuseOnlyRetiredSlot) {
     using namespace duct;
     auto package = Package("render_runtime.lighting_bake");
     ASSERT_TRUE(package.IsOk());
-    auto created = render_runtime::LightingBakeGpuProcessor::Create(
-        *gpu, package.Unwrap(), 4, 1, render_runtime::LightingBakeGpuOperation::Relocation);
+    auto created = render_runtime::LightingBakeGpuProcessor::Create(*gpu, package.Unwrap(), 4, 1);
     ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
     auto processor = std::move(created).Unwrap();
+    const auto metadata = ReflectionMetadata();
+    std::array<std::unique_ptr<render_runtime::ReflectionBakeGpuImages>, 4> images;
+    for (auto& image : images) {
+        auto createdImages =
+            render_runtime::ReflectionBakeGpuImages::Create(*gpu, std::span{&metadata, 1}, 4, 1);
+        ASSERT_TRUE(createdImages.IsOk());
+        image = std::move(createdImages).Unwrap();
+    }
     std::array<rhi::BufferHandle, 4> buffers{};
     std::uint64_t progressBase = 0;
     const auto recordBatch = [&](std::size_t cube) -> Result<void> {
@@ -153,18 +157,15 @@ TEST_F(LightingGpuCompletion, ThreeUnretiredBatchesKeepTheirOwnStatisticsAndReus
         frame.frameSlot = static_cast<std::uint32_t>((frame.frameSerial - 1) % 3);
         frame_graph::Graph graph;
         DUCT_TRY(AppendFaces(*processor, graph, cube));
-        DUCT_TRY(processor->AppendProcess(
-            graph, frame, rollback,
-            {.operation = render_runtime::LightingBakeGpuOperation::Relocation,
-             .cube = cube,
-             .probe = static_cast<std::uint32_t>(10 + cube)}));
+        DUCT_TRY(processor->AppendProcess(graph, frame, rollback,
+                                          {.cube = cube,
+                                           .probe = static_cast<std::uint32_t>(10 + cube),
+                                           .reflection = images[cube]->Targets(0, 0)}));
         DUCT_TRY(processor->AppendReadback(graph));
         DUCT_TRY(Record(graph));
         buffers[cube] = ReadbackBuffer(graph);
-        // Deliberately distinct completed GPU statistics, supplied at the mocked RHI boundary.
-        const std::array<float, 8> statistics{
-            float(cube) / 8, float(cube + 1), float(cube + 2), 0, 0, 0, 0, 0};
-        DUCT_TRY(device.WriteBuffer(buffers[cube], 0, std::as_bytes(std::span{statistics})));
+        const std::array<std::uint32_t, 4> valid{};
+        DUCT_TRY(device.WriteBuffer(buffers[cube], 0, std::as_bytes(std::span{valid})));
         return processor->FinishFrame(Token(progressBase + cube + 1));
     };
     for (std::size_t cube = 0; cube < 3; ++cube)
@@ -177,19 +178,14 @@ TEST_F(LightingGpuCompletion, ThreeUnretiredBatchesKeepTheirOwnStatisticsAndReus
     EXPECT_TRUE(pending.Unwrap().empty());
     EXPECT_EQ(device.GetReadBufferCount(), 0U);
     frame_graph::Graph blocked;
-    auto fourth =
-        processor->AppendProcess(blocked, frame, rollback,
-                                 {.operation = render_runtime::LightingBakeGpuOperation::Relocation,
-                                  .cube = 3,
-                                  .probe = 13});
+    auto fourth = processor->AppendProcess(blocked, frame, rollback, {.cube = 3, .probe = 13});
     ASSERT_TRUE(fourth.IsErr());
     EXPECT_EQ(fourth.GetError().Code(), ErrorCode::InvalidState);
     device.MarkCompletedGpuProgressForTest(Token(1).progress);
     auto first = processor->Poll();
     ASSERT_TRUE(first.IsOk());
     ASSERT_EQ(first.Unwrap().size(), 1U);
-    EXPECT_EQ(first.Unwrap()[0].probe, 10U);
-    EXPECT_FLOAT_EQ(first.Unwrap()[0].visibility.nearestFront, 1);
+    EXPECT_EQ(first.Unwrap()[0], 10U);
     ASSERT_TRUE(recordBatch(3).IsOk());
     EXPECT_EQ(buffers[3], buffers[0]);
     EXPECT_EQ(device.GetReadBufferCount(), 1U);
@@ -197,11 +193,9 @@ TEST_F(LightingGpuCompletion, ThreeUnretiredBatchesKeepTheirOwnStatisticsAndReus
     auto rest = processor->Poll();
     ASSERT_TRUE(rest.IsOk());
     ASSERT_EQ(rest.Unwrap().size(), 3U);
-    std::sort(rest.Unwrap().begin(), rest.Unwrap().end(),
-              [](const auto& a, const auto& b) { return a.probe < b.probe; });
+    std::sort(rest.Unwrap().begin(), rest.Unwrap().end());
     for (std::size_t i = 0; i < 3; ++i) {
-        EXPECT_EQ(rest.Unwrap()[i].probe, 11U + i);
-        EXPECT_FLOAT_EQ(rest.Unwrap()[i].visibility.nearestFront, float(i + 2));
+        EXPECT_EQ(rest.Unwrap()[i], 11U + i);
     }
     EXPECT_TRUE(processor->IsComplete());
     progressBase = 4;
@@ -236,9 +230,7 @@ TEST_F(LightingGpuCompletion, ThreeUnretiredBatchesKeepTheirOwnStatisticsAndReus
     ASSERT_TRUE(
         processor
             ->AppendProcess(retry, frame, rollback,
-                            {.operation = render_runtime::LightingBakeGpuOperation::Relocation,
-                             .cube = 0,
-                             .probe = 77})
+                            {.cube = 0, .probe = 77, .reflection = images[0]->Targets(0, 0)})
             .IsOk());
     ASSERT_TRUE(processor->AppendReadback(retry).IsOk());
     ASSERT_TRUE(Record(retry).IsOk()); // Last face, processing and statistics in one graph.
@@ -250,7 +242,7 @@ TEST_F(LightingGpuCompletion, ThreeUnretiredBatchesKeepTheirOwnStatisticsAndReus
     auto retried = processor->Poll();
     ASSERT_TRUE(retried.IsOk());
     ASSERT_EQ(retried.Unwrap().size(), 1U);
-    EXPECT_EQ(retried.Unwrap()[0].probe, 77U);
+    EXPECT_EQ(retried.Unwrap()[0], 77U);
     EXPECT_TRUE(processor->IsComplete());
     ASSERT_TRUE(processor->Shutdown().IsOk());
 }
@@ -259,18 +251,19 @@ TEST_F(LightingGpuCompletion, ProcessorNativeReadFailureAllowsCancelPollRestartA
     using namespace duct;
     auto package = Package("render_runtime.lighting_bake");
     ASSERT_TRUE(package.IsOk());
-    auto created = render_runtime::LightingBakeGpuProcessor::Create(
-        *gpu, package.Unwrap(), 4, 1, render_runtime::LightingBakeGpuOperation::Relocation);
+    auto created = render_runtime::LightingBakeGpuProcessor::Create(*gpu, package.Unwrap(), 4, 1);
     ASSERT_TRUE(created.IsOk());
     auto processor = std::move(created).Unwrap();
+    const auto metadata = ReflectionMetadata();
+    auto images =
+        render_runtime::ReflectionBakeGpuImages::Create(*gpu, std::span{&metadata, 1}, 4, 1);
+    ASSERT_TRUE(images.IsOk());
     frame_graph::Graph graph;
     ASSERT_TRUE(AppendFaces(*processor, graph, 0).IsOk());
     ASSERT_TRUE(
         processor
             ->AppendProcess(graph, frame, rollback,
-                            {.operation = render_runtime::LightingBakeGpuOperation::Relocation,
-                             .cube = 0,
-                             .probe = 91})
+                            {.cube = 0, .probe = 91, .reflection = images.Unwrap()->Targets(0, 0)})
             .IsOk());
     ASSERT_TRUE(processor->AppendReadback(graph).IsOk());
     ASSERT_TRUE(Record(graph).IsOk());
@@ -288,42 +281,6 @@ TEST_F(LightingGpuCompletion, ProcessorNativeReadFailureAllowsCancelPollRestartA
     ASSERT_TRUE(processor->Restart().IsOk());
     EXPECT_TRUE(processor->ReadyForBatch());
     ASSERT_TRUE(processor->Shutdown().IsOk());
-}
-
-TEST_F(LightingGpuCompletion,
-       VolumeReadAndDataValidationFailuresConsumeAndRetireBeforePropagation) {
-    using namespace duct;
-    std::uint64_t iteration = 0;
-    for (bool nativeFailure : {true, false}) {
-        frame.frameSerial = ++iteration;
-        frame.frameSlot = static_cast<std::uint32_t>(iteration - 1);
-        auto created = render_runtime::IrradianceBakeGpuVolume::Create(*gpu, Seed());
-        ASSERT_TRUE(created.IsOk());
-        auto volume = std::move(created).Unwrap();
-        volume->RequestExport();
-        frame_graph::Graph graph;
-        ASSERT_TRUE(volume->AppendExport(graph, frame, rollback).IsOk());
-        const auto buffer = ReadbackBuffer(graph);
-        ASSERT_TRUE(Record(graph).IsOk());
-        if (!nativeFailure) {
-            // The native read succeeds but the exported E atlas contains a NaN half.
-            const std::array invalid{std::byte{0}, std::byte{0x7e}};
-            ASSERT_TRUE(device.WriteBuffer(buffer, 0, invalid).IsOk());
-        }
-        ASSERT_TRUE(volume->FinishFrame(frame, Token(iteration)).IsOk());
-        device.MarkCompletedGpuProgressForTest(Token(iteration).progress);
-        device.SetFailNextReadBuffer(nativeFailure);
-        auto failed = volume->Poll();
-        ASSERT_TRUE(failed.IsErr());
-        EXPECT_EQ(failed.GetError().Code(),
-                  nativeFailure ? ErrorCode::BackendFailure : ErrorCode::InvalidData);
-        volume->Cancel();
-        ASSERT_TRUE(volume->Poll().IsOk());
-        ASSERT_TRUE(volume->Shutdown().IsOk());
-        gpu->CollectRetired();
-        EXPECT_TRUE(device.GetBufferDestroyed(buffer.index));
-        EXPECT_TRUE(gpu->CaptureLeakReport().readbackTickets.empty());
-    }
 }
 
 TEST_F(LightingGpuCompletion, ReflectionImagesAndEncoderCloseNativeReadFailures) {
@@ -380,8 +337,7 @@ TEST_F(LightingGpuCompletion, PartialCubeAbortRetainsSubmittedFrameForShutdownWa
     using namespace duct;
     auto package = Package("render_runtime.lighting_bake");
     ASSERT_TRUE(package.IsOk());
-    auto created = render_runtime::LightingBakeGpuProcessor::Create(
-        *gpu, package.Unwrap(), 4, 1, render_runtime::LightingBakeGpuOperation::Relocation);
+    auto created = render_runtime::LightingBakeGpuProcessor::Create(*gpu, package.Unwrap(), 4, 1);
     ASSERT_TRUE(created.IsOk());
     auto processor = std::move(created).Unwrap();
     frame.frameSerial = 8;
@@ -409,86 +365,4 @@ TEST_F(LightingGpuCompletion, PartialCubeAbortRetainsSubmittedFrameForShutdownWa
     ASSERT_TRUE(processor->Shutdown().IsOk());
 }
 
-TEST_F(LightingGpuCompletion, CloneSourcesSurviveAbortAndSubmitButRetireAfterTheCopyCompletes) {
-    using namespace duct;
-    auto created = render_runtime::IrradianceBakeGpuVolume::Create(*gpu, Seed());
-    ASSERT_TRUE(created.IsOk());
-    auto current = std::move(created).Unwrap();
-    gpu->CollectRetired();
-    const auto liveResources = gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount;
-    for (std::uint64_t round = 1; round <= 3; ++round) {
-        SCOPED_TRACE(round);
-        std::weak_ptr previous = current;
-        auto cloned = render_runtime::IrradianceBakeGpuVolume::Clone(current);
-        ASSERT_TRUE(cloned.IsOk());
-        auto next = std::move(cloned).Unwrap();
-        current.reset();
-        EXPECT_FALSE(previous.expired());
-        frame.frameSerial = round;
-        frame.frameSlot = static_cast<std::uint32_t>(round - 1);
-        {
-            frame_graph::Graph aborted;
-            ASSERT_TRUE(next->AppendPrepare(aborted).IsOk());
-            ASSERT_TRUE(next->FinishFrame(frame, std::nullopt).IsOk());
-        }
-        ASSERT_TRUE(next->Poll().IsOk());
-        EXPECT_FALSE(previous.expired()); // The retry still needs the source.
-        frame_graph::Graph graph;
-        ASSERT_TRUE(next->AppendPrepare(graph).IsOk());
-        ASSERT_TRUE(Record(graph).IsOk());
-        const auto submitted = Token(round);
-        ASSERT_TRUE(next->FinishFrame(frame, submitted).IsOk());
-        if (round == 3)
-            next->Cancel(); // Submitted cancellation must not release the source too soon.
-        ASSERT_TRUE(next->Poll().IsOk());
-        EXPECT_FALSE(previous.expired());
-        device.MarkCompletedGpuProgressForTest(submitted.progress);
-        ASSERT_TRUE(next->Poll().IsOk());
-        EXPECT_TRUE(previous.expired());
-        gpu->CollectRetired();
-        EXPECT_EQ(gpu->CaptureLedgerSnapshot().committedRhiResourceMirrorCount, liveResources);
-        current = std::move(next);
-    }
-    ASSERT_TRUE(current->Shutdown().IsOk());
-}
-
-TEST_F(LightingGpuCompletion, RetainedCompletePreviewDropsCopyHistoryButKeepsBorrowedGeometry) {
-    using namespace duct;
-    auto initialized = render_runtime::IrradianceBakeGpuVolume::Create(*gpu, Seed());
-    ASSERT_TRUE(initialized.IsOk());
-    auto seed = std::move(initialized).Unwrap();
-    std::weak_ptr seedLifetime = seed;
-    const auto geometry = seed->View().images[1].texture;
-    auto cloned = render_runtime::IrradianceBakeGpuVolume::Clone(seed);
-    ASSERT_TRUE(cloned.IsOk());
-    auto preview = std::move(cloned).Unwrap();
-    frame_graph::Graph first;
-    ASSERT_TRUE(preview->AppendPrepare(first).IsOk());
-    ASSERT_TRUE(Record(first).IsOk());
-    ASSERT_TRUE(preview->FinishFrame(frame, Token(1)).IsOk());
-    seed.reset();
-    auto borrowed = render_runtime::IrradianceBakeGpuVolume::Create(*gpu, Seed(), preview);
-    ASSERT_TRUE(borrowed.IsOk());
-    auto work = std::move(borrowed).Unwrap();
-    EXPECT_NE(work->View().images[1].texture, geometry); // This borrows the preview, not its seed.
-    EXPECT_EQ(work->View().images[1].texture, preview->View().images[1].texture);
-    frame.frameSerial = 2;
-    frame.frameSlot = 1;
-    frame_graph::Graph second;
-    ASSERT_TRUE(work->AppendPrepare(second).IsOk());
-    ASSERT_TRUE(Record(second).IsOk());
-    ASSERT_TRUE(work->FinishFrame(frame, Token(2)).IsOk());
-    std::weak_ptr previewLifetime = preview;
-    device.MarkCompletedGpuProgressForTest(Token(2).progress);
-    ASSERT_TRUE(work->Poll().IsOk());
-    EXPECT_TRUE(seedLifetime.expired()); // Recursively release the completed copy ancestors.
-    preview.reset();
-    EXPECT_FALSE(previewLifetime.expired()); // Its geometry image is still borrowed.
-    frame.frameSerial = 3;
-    frame.frameSlot = 2;
-    work->MarkUsed(frame, Token(3));
-    device.MarkCompletedGpuProgressForTest(Token(3).progress);
-    ASSERT_TRUE(work->Shutdown().IsOk());
-    EXPECT_TRUE(previewLifetime.expired());
-}
 } // namespace

@@ -267,8 +267,8 @@ The authored directional light supplies the unattenuated solar source. Direct li
 uses atmospheric transmittance and the visible disk fraction, while Sky Intensity
 scales only the sky and IBL. No authored light means a white 60° sky source, no direct
 light or shadow. The disk is visible in ordinary lit views only and is excluded from
-all IBL and lighting captures. Irradiance captures retain the sky alpha sentinel
-(+65504); surface lightmap baking integrates the same atmosphere in FP32 on the CPU.
+all IBL and Reflection captures. Irradiance and surface lightmap baking use the same disk-free
+atmosphere from their shared ray scene; sky alpha no longer carries geometry.
 
 Camera media use Environment component v8 fields. In a normal lit view, Forward writes
 sky and opaque/masked surfaces first, then computes camera media into a separate scene-linear
@@ -846,7 +846,7 @@ no geometry; Lit may still draw an admitted environment sky, while Wireframe ret
 Reflection capture views use ordinary Forward local direct lighting, shadow visibility, and valid
 Lightmap texels. Baked lights skip realtime direct only at covered front-facing texels. Capture
 exports pre-tonemap RGBA16F and skips local-probe sampling, overlays, the depth-normal prepass,
-XeGTAO and exposure. Irradiance capture uses neither local lights nor the surface Lightmap.
+XeGTAO and exposure. The editor bakes irradiance separately by tracing its frozen scene; it never reads the surface Lightmap.
 An immutable product lighting preview (reflection cubes and irradiance atlases) is uploaded as
 a whole set in its own residency transaction before the normal geometry/material upload transaction.
 Ordered CPU irradiance inputs are resolved once per view for both transactions. The preview index is
@@ -856,7 +856,7 @@ failure only after successful rollback, allowing the editor to abort the unsubmi
 bake without relabelling unrelated scene or device/cleanup errors. Capture/readback scheduling belongs to render runtime; progressive
 CPU work, stale checks, preview replacement and final asset transactions belong to editor-app.
 
-### Irradiance volume consumption and capture
+### Irradiance volume consumption and bake
 
 All standard/shadowed/local-reflection/indirect-debug scene variants use the same GI source.
 Frame binding 0 is the 256-byte Frame UBO; binding 1 holds the region count and the 112-byte records
@@ -891,17 +891,22 @@ divide by the larger of the accumulated visibility weight and 0.2 times the accu
 weight, after applying trilinear factors. Only absent geometric support triggers one unbiased
 retry at `p`. Zero visibility returns zero rather than falling back to global lighting.
 
-Each placement group captures twice; the first capture proposes a quantized offset, the second
-classifies that final position without moving it. Probes inside closed solid geometry or with a
-solid-angle-weighted backface fraction of at least 9/16 are invalid. The bake skips invalid core
-probes for transport and preserves their invalid metadata in the exported atlas.
+Each placement batch first traces rays to propose an offset, rounds the offset to FP16, and
+revalidates the relocated position without moving it again. In both ray backends, a placement
+backface counts as a front hit if the ray also intersects a front face on the same represented
+plane with opposite winding. Both hits must pass material coverage. A separate nearby layer
+does not cancel the backface. Probes inside closed solid geometry or with a backface fraction of
+at least 9/16 are invalid. Invalid probes do not trace transport rays and retain their offset
+and invalid bit in DIRV v3.
 
 The sky grid extends the authored cell-centered grid by one sample on every side. Its interior
 samples share irradiance relocation and validity; boundary samples do not contribute to E or the
 editor's authored probe counts. Each RG16F geometry tile is 16x24: 16x16 distance moments above
 two 8x8 visibility tiles for roughness (0, 1/3) and (2/3, 1). Each octahedral tile has folded borders.
-Capture classifies only the original +65504 sentinel as sky before clamping distance; the shared
-GGX kernel filters this mask with 256 samples. E retains its original eight neighbors. Sky
+The bake classifies only a ray miss as sky. A hit beyond the distance-moment range saturates the
+distance but remains an occluder. The sharpest sky tier reconstructs a cube texel footprint with
+direct rays; the other three tiers use a solid-angle-weighted GGX convolution. E retains its
+original eight neighbors. Sky
 visibility interpolates eight neighbors from the extended grid with the same distance/normal
 weighting formula. This gives outer walls samples on their visible side without changing authored
 bounds or inventing a brightness-dependent fallback. The 64-byte volume uniform carries both

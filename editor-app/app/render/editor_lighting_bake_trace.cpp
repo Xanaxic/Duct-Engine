@@ -12,32 +12,38 @@ namespace {
 constexpr log::Category kCategory{"BakeProfile"};
 
 auto PassGroup(std::string_view name) -> std::string {
+    constexpr std::string_view probePrefix = "Probe bake/";
+    if (name.starts_with(probePrefix)) {
+        const auto suffix = name.substr(probePrefix.size());
+        const auto op = suffix.substr(0, suffix.find('/'));
+        if (op == "0" || op == "1" || op == "7")
+            return "probe_placement";
+        if (op == "2" || op == "3")
+            return "probe_geometry";
+        if (op == "4" || op == "5" || op == "8")
+            return "probe_transport";
+        return "probe_pack";
+    }
+    if (name == "Probe upload" || name == "Probe readback")
+        return "probe_transfer";
+
     if (name.starts_with("lighting_bake_capture_face/"))
         return "capture_copy";
     if (name.starts_with("lighting_bake/")) {
-        if (name.find("/write_") != std::string_view::npos)
-            return "bake_output_copy";
-        if (name.starts_with("lighting_bake/statistics/"))
-            return "bake_statistics_copy";
-        if (name.find("_ready") != std::string_view::npos)
-            return "bake_output_ready";
+        if (name.ends_with("/write_reflection"))
+            return "reflection_output_copy";
+        if (name.starts_with("lighting_bake/validation_readback/"))
+            return "reflection_validation_copy";
         const auto operation = name.substr(name.find_last_of('/') + 1);
-        if (operation == "0")
-            return "bake_irradiance";
-        if (operation == "1")
-            return "bake_distance";
-        if (operation == "2")
-            return "bake_sky";
-        if (operation == "3")
-            return "bake_statistics";
-        if (operation == "4")
-            return "bake_reflection";
-        if (operation == "5" || operation == "6" || operation == "7")
-            return "bake_pack";
+        if (operation == "validate")
+            return "reflection_validate";
+        if (operation == "filter")
+            return "reflection_filter";
+        if (operation == "pack")
+            return "reflection_pack";
         return "bake_other";
     }
-    const bool capture = name.find("/irradiance_capture.") != std::string_view::npos ||
-                         name.find("/reflection_capture.") != std::string_view::npos;
+    const bool capture = name.find("/reflection_capture.") != std::string_view::npos;
     return std::string(capture ? "capture/" : "viewport/") +
            std::string(name.substr(0, name.find('/')));
 }
@@ -81,7 +87,7 @@ auto LightingBakeTrace::PrepareFrame(std::optional<std::uint64_t> bakeStartedNs,
     const auto& frame = *capture;
     const auto third =
         frame.totalProbes == 0 ? 0U : (std::min)(2U, frame.completedProbes * 3 / frame.totalProbes);
-    auto& seen = seen_[{frame.stage, frame.round, frame.size, third}];
+    auto& seen = seen_[{frame.stage, frame.size, third}];
     ++seen;
     // Arm the existing recorder one frame before eight selected frames in each progress third.
     if (seen > 4 && seen <= 12)
@@ -143,11 +149,11 @@ auto LightingBakeTrace::WriteSamples() -> Result<void> {
         const auto serial = static_cast<unsigned long long>(frameSerial);
         const auto& capture = sample.capture;
         DUCT_LOG_INFO(kCategory,
-                      "submit frame=%llu bake_start_ns=%llu stage=%u round=%u size=%u faces=%u "
+                      "submit frame=%llu bake_start_ns=%llu stage=%u size=%u faces=%u "
                       "probes=%u/%u batch_wait=%u",
                       serial, static_cast<unsigned long long>(sample.bakeStartedNs), capture.stage,
-                      capture.round, capture.size, capture.faces, capture.completedProbes,
-                      capture.totalProbes, static_cast<unsigned>(capture.waitingForBatch));
+                      capture.size, capture.faces, capture.completedProbes, capture.totalProbes,
+                      static_cast<unsigned>(capture.waitingForBatch));
         if (sample.cpu) {
             const auto& cpu = *sample.cpu;
             DUCT_LOG_INFO(kCategory,

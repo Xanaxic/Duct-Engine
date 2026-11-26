@@ -1,5 +1,6 @@
 #pragma once
 
+#include "editor_lightmap_scene.h"
 #include "editor_resource_lease.h"
 #include "engine/core/error/result.h"
 #include "engine/rendering/render_assets/environment/irradiance_probe_geometry.h"
@@ -64,7 +65,10 @@ class FrozenLightingScene final {
     Freeze(const scene::World& author, const resource::AssetRegistry& assets,
            resource::Registry& resources,
            std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback = {},
-           std::string_view lightmapRevision = {}) -> Result<std::unique_ptr<FrozenLightingScene>>;
+           std::string_view lightmapRevision = {},
+           std::optional<RayBakeScene>* sharedRays = nullptr,
+           std::uint8_t participation = render_runtime::kRayBakeLightmap)
+        -> Result<std::unique_ptr<FrozenLightingScene>>;
     [[nodiscard]] auto SetMountedLightmap(scene_renderer::MountedSceneLightmap lightmap)
         -> Result<void>;
     [[nodiscard]] auto RenderWorld() noexcept -> scene_renderer::RenderSceneWorldDesc;
@@ -86,6 +90,7 @@ class FrozenLightingScene final {
     };
     [[nodiscard]] auto LocateProbe(std::uint32_t index) const noexcept -> ProbeLocation;
     [[nodiscard]] auto SkyProbeCount() const noexcept -> std::uint32_t;
+    void BuildProjectedQueries(const std::atomic_bool& cancelled);
     [[nodiscard]] auto IsInsideSolid(math::float3 position) const noexcept -> bool;
     struct InvalidProbe {
         core::SceneEntityId entity;
@@ -107,6 +112,12 @@ class FrozenLightingScene final {
     std::vector<core::AssetId> sourceAssets_;
     std::vector<InvalidProbe> invalidProbes_;
     std::vector<IrradianceVolume> irradiance_;
+    struct ShellInput {
+        math::float4x4 transform;
+        const resource::MeshResource* mesh;
+        std::vector<std::span<const std::uint32_t>> indices;
+    };
+    std::vector<ShellInput> shellInputs_;
     std::vector<render_assets::IrradianceSolid> solids_;
 };
 

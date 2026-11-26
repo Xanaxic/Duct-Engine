@@ -15,7 +15,7 @@
 namespace duct::editor {
 
 struct LightingBakeTraceFrame {
-    std::uint32_t stage = 0, round = 0, size = 0, faces = 0;
+    std::uint32_t stage = 0, size = 0, faces = 0;
     std::uint32_t completedProbes = 0, totalProbes = 0;
     bool waitingForBatch = false;
 };
@@ -55,10 +55,10 @@ class LightingBakeTrace {
     std::optional<std::uint64_t> activeBake_, finishedAtNs_;
     std::uint64_t discardedFrames_ = 0;
     std::optional<LightingBakeTraceFrame> selected_;
-    std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>, std::uint32_t>
-        seen_;
-    // One Sponza Bake selects 216 frames. Bound retained diagnostics even if Bake is restarted
-    // before export; every retained sample carries its own request start, not a shared run label.
+    std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, std::uint32_t> seen_;
+    // Each stage records a bounded sample of frames. Bound retained diagnostics even if Bake is
+    // restarted before export; every retained sample carries its own request start, not a shared
+    // run label.
     static constexpr std::size_t kFrameCapacity = 512;
     std::map<std::uint64_t, Sample> samples_;
 };

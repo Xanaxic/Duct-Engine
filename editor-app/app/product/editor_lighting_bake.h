@@ -41,7 +41,7 @@ struct LightingBakeQuality {
     std::uint32_t lightmapPairs = 64;
 };
 
-enum class LightingBakeMode { Bake, LightmapsOnly, RebuildAll, Preview };
+enum class LightingBakeMode { Bake, IrradianceOnly, LightmapsOnly, RebuildAll, Preview };
 
 enum class RayBakeBackendPreference { Auto, Hardware, Software };
 
@@ -79,7 +79,7 @@ using IrradiancePreview = std::shared_ptr<const scene_renderer::RenderIrradiance
 
 struct LightingBakeStatus {
     LightingBakeStage stage = LightingBakeStage::Reflections;
-    std::uint32_t round = 0, rounds = 0, completedProbes = 0, totalProbes = 0;
+    std::uint32_t completedProbes = 0, totalProbes = 0;
     LightingBakePhase phase = LightingBakePhase::Idle;
     LightingPreviewValidity preview = LightingPreviewValidity::NotBaked;
     std::uint32_t samples = 0;
@@ -88,6 +88,7 @@ struct LightingBakeStatus {
     bool published = false;
     bool saving = false;
     std::string diagnostic;
+    std::uint32_t worldClones = 0, raySceneBuilds = 0, maskAlphaUploads = 0;
     std::unordered_map<core::SceneEntityId, scene::ReflectionProbeInvalidReason,
                        core::SceneEntityIdHash>
         invalidProbes;
@@ -121,6 +122,7 @@ class LightingBake final {
     [[nodiscard]] auto AppendEncoding(frame_graph::Graph& graph, rhi::FrameResourceContext frame,
                                       rhi::GpuRetirementToken rollback) -> Result<void>;
     void Bake() noexcept;
+    void BakeIrradianceOnly() noexcept;
     void BakeLightmapsOnly() noexcept;
     void RebuildAll() noexcept;
     void Preview() noexcept;

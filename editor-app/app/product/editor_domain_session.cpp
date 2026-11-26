@@ -1128,10 +1128,14 @@ auto DomainSession::BakeAvailability() const -> editor_framework::CommandAvailab
 auto DomainSession::BakeLightmapsAvailability() const -> editor_framework::CommandAvailability {
     return LightingAvailability(false, true);
 }
+auto DomainSession::BakeIrradianceAvailability() const -> editor_framework::CommandAvailability {
+    return LightingAvailability(false, false, true);
+}
 auto DomainSession::PreviewAvailability() const -> editor_framework::CommandAvailability {
     return LightingAvailability(true);
 }
-auto DomainSession::LightingAvailability(bool preview, bool lightmapsOnly) const
+auto DomainSession::LightingAvailability(bool preview, bool lightmapsOnly,
+                                         bool irradianceOnly) const
     -> editor_framework::CommandAvailability {
     if (impl_->playMode != PlayMode::Edit || impl_->pendingPlayMode)
         return {.executable = false, .reason = "Stop Play first"};
@@ -1143,9 +1147,12 @@ auto DomainSession::LightingAvailability(bool preview, bool lightmapsOnly) const
                 .reason = receivers ? "" : "No static lightmap receivers in this scene"};
     }
     const auto& world = impl_->sceneWorld->GetWorld();
+    if (irradianceOnly && !world.HasEntitiesWith<const scene::IrradianceVolume>())
+        return {.executable = false, .reason = "No irradiance volumes in this scene"};
     const bool probes = world.HasEntitiesWith<const scene::IrradianceVolume>() ||
                         world.HasEntitiesWith<const scene::ReflectionProbe>();
-    const bool lightmaps = !preview && HasStaticLightmapReceivers(*impl_->sceneWorld);
+    const bool lightmaps =
+        !preview && !irradianceOnly && HasStaticLightmapReceivers(*impl_->sceneWorld);
     if (!probes && !lightmaps)
         return {.executable = false,
                 .reason = preview ? "No reflection probes in this scene"

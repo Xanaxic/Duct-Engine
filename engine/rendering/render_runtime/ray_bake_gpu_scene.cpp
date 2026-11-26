@@ -153,6 +153,7 @@ auto RayBakeGpuScene::CreateStorage(gpu_runtime::Runtime& gpu, std::span<const B
                                        .debugName = "ray_bake_mask_alpha"}));
     DUCT_TRY_ASSIGN([[maybe_unused]] const auto completed, gpu.SubmitUploadBatch(uploads));
     DUCT_TRY(gpu.ConsumeUploadBatch(uploads));
+    ++scene->maskAlphaUploads_;
     return Result<std::unique_ptr<RayBakeGpuScene>>::Ok(std::move(scene));
 }
 
@@ -275,6 +276,7 @@ auto RayBakeGpuScene::CreateHardware(gpu_runtime::Runtime& gpu, Instance& render
     for (std::uint32_t i = 0; i < hw.instanceCount; ++i) {
         nativeInstances.push_back({.objectToBake = instances[i].objectToBake,
                                    .instanceCustomIndex = i,
+                                   .mask = instances[i].participation,
                                    .blas = hw.bottoms[instanceToBlas[i]].blas});
     }
     DUCT_TRY(device.WriteAccelerationStructureInstances(hw.instances, 0, nativeInstances));
@@ -482,6 +484,59 @@ auto RayBakeGpuScene::ImportMaskAlpha(frame_graph::Builder& graph) const
          .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
          .initialShaderReadStages =
              traceUsed_ ? rhi::ShaderStageMask::Compute : rhi::ShaderStageMask::None});
+}
+
+auto RayBakeGpuScene::TraceLayout() const noexcept -> std::span<const rhi::BindGroupLayoutEntry> {
+    using enum rhi::BindingType;
+    constexpr auto stage = rhi::ShaderStageMask::Compute;
+    static constexpr std::array bindings{
+        rhi::BindGroupLayoutEntry{.binding = 0, .type = StorageBuffer, .stages = stage},
+        rhi::BindGroupLayoutEntry{.binding = 1, .type = StorageBuffer, .stages = stage},
+        rhi::BindGroupLayoutEntry{.binding = 3, .type = ReadOnlyStorageBuffer, .stages = stage},
+        rhi::BindGroupLayoutEntry{.binding = 2, .type = AccelerationStructure, .stages = stage}};
+    return std::span{bindings}.first(hardware_ ? 4 : 3);
+}
+
+auto RayBakeGpuScene::BindTrace(rhi::BindGroupHandle group, rhi::BufferHandle work,
+                                std::uint64_t workBytes) -> Result<void> {
+    using enum rhi::BindingType;
+    const std::array writes{
+        rhi::BindGroupWrite{.bindGroup = group,
+                            .binding = 0,
+                            .type = StorageBuffer,
+                            .buffer = {.buffer = buffer_, .range = bytes_, .stride = 16}},
+        rhi::BindGroupWrite{.bindGroup = group,
+                            .binding = 1,
+                            .type = StorageBuffer,
+                            .buffer = {.buffer = work, .range = workBytes, .stride = 16}},
+        rhi::BindGroupWrite{
+            .bindGroup = group,
+            .binding = 3,
+            .type = ReadOnlyStorageBuffer,
+            .buffer = {.buffer = maskAlpha_, .range = maskAlphaBytes_, .stride = 4}},
+        rhi::BindGroupWrite{.bindGroup = group,
+                            .binding = 2,
+                            .type = AccelerationStructure,
+                            .accelerationStructure = HardwareTlas()}};
+    return gpu_.UpdateBindGroup(std::span{writes}.first(TraceLayout().size()));
+}
+
+auto RayBakeGpuScene::ImportTrace(frame_graph::Builder& graph) const -> Result<TraceResources> {
+    DUCT_TRY_ASSIGN(const auto tlas, ImportHardwareTrace(graph));
+    return Result<TraceResources>::Ok({Import(graph), ImportMaskAlpha(graph), tlas});
+}
+
+auto RayBakeGpuScene::ReadTrace(frame_graph::Builder& graph, const TraceResources& trace) const
+    -> Result<void> {
+    namespace fg = frame_graph;
+    // The shader ABI keeps sceneData as a UAV; alpha is an SRV on both backends.
+    DUCT_TRY(graph.ReadWriteStorage(trace.scene));
+    DUCT_TRY(graph.Read(trace.alpha, rhi::ResourceState::ShaderRead,
+                        fg::FrameAccessStage::ComputeShader, fg::FrameQueueIntent::Compute));
+    if (trace.tlas != fg::kInvalidResourceHandle)
+        DUCT_TRY(graph.ReadAccelerationStructure(trace.tlas, fg::FrameAccessStage::ComputeShader,
+                                                 fg::FrameQueueIntent::Graphics));
+    return Result<void>::Ok();
 }
 
 void RayBakeGpuScene::RecordSubmission(rhi::GpuRetirementToken submitted) noexcept {

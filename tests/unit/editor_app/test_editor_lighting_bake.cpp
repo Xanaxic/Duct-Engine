@@ -258,6 +258,56 @@ TEST_F(LightmapScenePacking, UvlessGeometryRemainsInTheSharedRayScene) {
     EXPECT_EQ(ray.Unwrap().header.geometry[3], 2U);
 }
 
+TEST_F(LightmapScenePacking, MovableProbeGeometryDoesNotMoveStaticOriginOrChangeLightmapRoots) {
+    ASSERT_TRUE(InstallUvPair(.5F).IsOk());
+    ASSERT_TRUE(Receiver(2, {-650, 0, 0}).IsOk());
+    const auto movable = scene.FindBySceneId({0x6610, 2}).value();
+    world.TryGetComponent<scene::MeshRenderer>(movable)->mobility = scene::MeshMobility::Movable;
+    const auto staticBake = PrepareLightmapBakeScene(scene, assets, resources);
+    ASSERT_TRUE(staticBake.IsOk()) << FormatError(staticBake.GetError());
+
+    // The caller owns the frozen world. Give the movable instance a different position and a
+    // lower stable ID to check that the static primitive order still leads the shared pack.
+    ASSERT_TRUE(Receiver(0, {700, 0, 0}).IsOk());
+    world.TryGetComponent<scene::MeshRenderer>(scene.FindBySceneId({0x6610, 0}).value())->mobility =
+        scene::MeshMobility::Movable;
+    ecs::World frozenWorld;
+    scene::World frozen(frozenWorld);
+    ASSERT_TRUE(scene.CloneTo(frozen).IsOk());
+    scene::ComputeWorldTransforms(frozenWorld).OnUpdate();
+    using namespace render_runtime;
+    auto shared = CollectRayBakeScene(frozen, assets, resources, kRayBakeProbe);
+    ASSERT_TRUE(shared.IsOk()) << FormatError(shared.GetError());
+    ASSERT_EQ(shared.Unwrap().instances.size(), 3U);
+    EXPECT_EQ(shared.Unwrap().instances[0].instanceKey, (core::SceneEntityId{0x6610, 1}));
+
+    const auto both = PackLightmapBakeScene(shared.Unwrap(), std::atomic_bool{false});
+    ASSERT_TRUE(both.IsOk()) << FormatError(both.GetError());
+    ASSERT_EQ(both.Unwrap().receivers.size(), 1U);
+    EXPECT_EQ(both.Unwrap().ray.worldOrigin, staticBake.Unwrap().ray.worldOrigin);
+    EXPECT_TRUE(std::ranges::equal(std::as_bytes(std::span{both.Unwrap().texels}),
+                                   std::as_bytes(std::span{staticBake.Unwrap().texels})));
+    const auto& ray = both.Unwrap().ray;
+    const auto triOffset = ray.header.geometry[2], n = ray.header.geometry[3];
+    ASSERT_EQ(n, 6U);
+    std::array<unsigned, 4> masks{};
+    for (std::uint32_t t = 0; t < n; ++t) {
+        const auto word = triOffset + t * DUCT_RAY_BAKE_TRIANGLE_WORDS;
+        ASSERT_LT(ray.scene[word + 2][3], masks.size());
+        ++masks[ray.scene[word + 2][3]];
+        EXPECT_EQ(ray.scene[word + 1][3] < 2U, ray.scene[word + 2][3] == 3U);
+    }
+    EXPECT_EQ(masks, (std::array<unsigned, 4>{0, 0, 4, 2}));
+
+    const auto hardware =
+        PackRayBakeScene(shared.Unwrap(), std::atomic_bool{false}, RayBakeBackend::Hardware);
+    ASSERT_TRUE(hardware.IsOk()) << FormatError(hardware.GetError());
+    ASSERT_EQ(hardware.Unwrap().hardware.size(), 3U);
+    EXPECT_EQ(hardware.Unwrap().hardware[0].participation, kRayBakeLightmap | kRayBakeProbe);
+    EXPECT_EQ(hardware.Unwrap().hardware[1].participation, kRayBakeProbe);
+    EXPECT_EQ(hardware.Unwrap().hardware[0].ranges, hardware.Unwrap().hardware[1].ranges);
+}
+
 TEST_F(LightmapScenePacking, HardwareGeometrySharesObjectFacesWithoutChangingReceivers) {
     ASSERT_TRUE(InstallUvPair(.5F).IsOk());
     ASSERT_TRUE(Receiver(2, {3.F, 0, .45F}).IsOk());
@@ -812,8 +862,7 @@ TEST(LightingBakeTiming, MissingFirstFrameDoesNotProducePartialFrameAcceptanceSt
 
 TEST(LightingBakeTrace, SamplesBoundedExcerptsIncludingBatchWaitsWithoutChangingCaptureBudget) {
     LightingBakeTrace trace(true);
-    LightingBakeTraceFrame frame{
-        .stage = 1, .round = 1, .size = 32, .faces = 36, .totalProbes = 1836};
+    LightingBakeTraceFrame frame{.stage = 1, .size = 32, .faces = 36, .totalProbes = 1836};
     const auto previous = log::SnapshotRecentEntries().nextSequence;
     for (const auto completed : {0U, 612U, 1224U}) {
         frame.completedProbes = completed;
@@ -924,8 +973,8 @@ TEST(LightingBakeTrace, BufferedScopesAndGpuPassesOwnTheirDataAndMatchRecordingO
         .status = app::GpuTimingStatus::Ready,
         .frameSerial = 81317,
         .frameGpuNs = 300,
-        .passes = {{.name = "lighting_bake/1/0/0", .gpuNs = 100},
-                   {.name = "scene_color/irradiance_capture.1.0", .gpuNs = 200}}};
+        .passes = {{.name = "Probe bake/0/0", .gpuNs = 100},
+                   {.name = "scene_color/reflection_capture.1.0", .gpuNs = 200}}};
     ASSERT_TRUE(
         trace
             .Observe(app::FrameTiming{.frameSerial = 81317, .startNs = 10, .intervalNs = 60}, gpu,
@@ -948,7 +997,7 @@ TEST(LightingBakeTrace, BufferedScopesAndGpuPassesOwnTheirDataAndMatchRecordingO
         ++groups;
         const auto& text = item.entry.message;
         EXPECT_NE(text.find("cpu_available=1"), std::string::npos);
-        if (text.find("bake_irradiance") != std::string::npos) {
+        if (text.find("probe_placement") != std::string::npos) {
             EXPECT_NE(text.find("gpu_ns=100.000"), std::string::npos);
             EXPECT_NE(text.find("cpu_ns=20"), std::string::npos);
         } else {
@@ -1325,9 +1374,9 @@ TEST(LightingBakeInputs, LocalLightEnergyAndShadowsInvalidateOnlyTheirConsumers)
     cone.intensity = 1;
     const auto capture = [&] { return CaptureLightingBakeInputs(author, assets, resources, {}); };
     auto previous = capture();
-    const auto check = [&](bool reflected, bool surface) {
+    const auto check = [&](bool reflected, bool surface, bool probes = false) {
         auto current = capture();
-        EXPECT_EQ(previous.irradiance, current.irradiance);
+        EXPECT_EQ(previous.irradiance != current.irradiance, probes);
         EXPECT_EQ(previous.reflections != current.reflections, reflected);
         EXPECT_EQ(previous.lightmaps != current.lightmaps, surface);
         previous = std::move(current);
@@ -1347,13 +1396,13 @@ TEST(LightingBakeInputs, LocalLightEnergyAndShadowsInvalidateOnlyTheirConsumers)
     light.baked = true;
     check(true, true);
     light.luminance *= 2;
-    check(true, true);
+    check(true, true, true);
     light.range *= 2;
-    check(true, true);
+    check(true, true, true);
     light.width *= 2;
-    check(true, true);
+    check(true, true, true);
     cone.outerHalfAngle *= 1.2F;
-    check(true, true);
+    check(true, true, true);
     cone.sourceRadius = 0.25F;
     check(false, false);
     cone.castsShadow = true;
@@ -1365,18 +1414,18 @@ TEST(LightingBakeInputs, LocalLightEnergyAndShadowsInvalidateOnlyTheirConsumers)
     cone.sourceRadius = 0.F;
     check(false, false);
     ASSERT_TRUE(author.SetTransform(lamp, {.position = {1, 0, 0}}).IsOk());
-    check(true, true);
+    check(true, true, true);
     ASSERT_TRUE(author.SetTransform(lamp, {.position = {1, -0.0F, 0}}).IsOk());
     check(false, false);
     const auto q = math::Quat::FromAxisAngle({0, 1, 0}, .4F);
     ASSERT_TRUE(author.SetTransform(point, {.rotation = q}).IsOk());
     check(false, false);
     ASSERT_TRUE(author.SetTransform(spot, {.rotation = q}).IsOk());
-    check(true, true);
+    check(true, true, true);
     ASSERT_TRUE(author.SetTransform(spot, {.rotation = {-q.x, -q.y, -q.z, -q.w}}).IsOk());
     check(false, false);
     light.enabled = false;
-    check(true, true);
+    check(true, true, true);
     light.luminance *= 2;
     check(false, true); // Surface input invalidation is intentionally unchanged for inactive data.
 }
@@ -1574,12 +1623,12 @@ TEST(FrozenLightingScene, PreservesLocalEmittersAndSharesOnlyTheSelectedLightmap
     ASSERT_TRUE(author.SetParent(panel, lamp).IsOk());
     ASSERT_TRUE(author.SetTransform(sun, {.position = {0, 4, 0}}).IsOk());
     const auto added = captureInputs();
-    EXPECT_EQ(added.irradiance, original.irradiance);
+    EXPECT_NE(added.irradiance, original.irradiance);
     EXPECT_NE(added.reflections, original.reflections);
     ASSERT_TRUE(author.SetTransform(lamp, {.position = {1, 2, 3}}).IsOk());
     world.TryGetComponent<scene::SpotLight>(sun)->color = {0.2F, 1, 0.4F};
     const auto edited = captureInputs();
-    EXPECT_EQ(edited.irradiance, original.irradiance);
+    EXPECT_NE(edited.irradiance, added.irradiance);
     EXPECT_NE(edited.reflections, added.reflections);
 
     auto registered = RegisterLightmapAtlas(resources, 1, 1, 1, {}, std::vector<std::byte>(16),

@@ -1103,29 +1103,6 @@ TEST_F(ForwardProductTest, CompletedViewBindingsRetireBeforePreparingReplacement
     ASSERT_NO_FATAL_FAILURE(End());
 }
 
-TEST(ForwardIrradianceCapture, BlendingPreservesOpaqueDistanceAndNormalColorBlending) {
-    using namespace duct;
-    for (auto queue : {scene_renderer::RenderQueue::Opaque, scene_renderer::RenderQueue::AlphaTest,
-                       scene_renderer::RenderQueue::Transparent}) {
-        const auto capture = render_pipeline_forward::MakeDrawQueuePipelineState(
-            queue, rhi::Format::D32_SFloat, true);
-        const auto ordinary =
-            render_pipeline_forward::MakeDrawQueuePipelineState(queue, rhi::Format::D32_SFloat);
-        ASSERT_TRUE(capture.IsOk());
-        ASSERT_TRUE(ordinary.IsOk());
-        const auto& blend = capture.Unwrap().colorBlend;
-        EXPECT_EQ(blend.blendEnable, ordinary.Unwrap().colorBlend.blendEnable);
-        EXPECT_EQ(blend.srcColorBlendFactor, ordinary.Unwrap().colorBlend.srcColorBlendFactor);
-        EXPECT_EQ(blend.dstColorBlendFactor, ordinary.Unwrap().colorBlend.dstColorBlendFactor);
-        if (queue == scene_renderer::RenderQueue::Transparent) {
-            EXPECT_EQ(blend.srcAlphaBlendFactor, rhi::BlendFactor::Zero);
-            EXPECT_EQ(blend.dstAlphaBlendFactor, rhi::BlendFactor::One);
-            EXPECT_FALSE(capture.Unwrap().depthStencil.depthWriteEnable);
-        } else
-            EXPECT_FALSE(blend.blendEnable);
-    }
-}
-
 TEST_F(ForwardProductTest, FourCascadeCullingPrecedesUploadAndAllowsUnusedResourcesToAge) {
     ASSERT_NO_FATAL_FAILURE(Prepare());
     const auto baseline = pipeline->GetFrameDiagnostics().residency.current;

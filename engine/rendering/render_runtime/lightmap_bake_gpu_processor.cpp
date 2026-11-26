@@ -98,7 +98,6 @@ struct LightmapBakeGpuProcessor::Impl {
     TileLayout tileLayout{};
     ResourceState workState = ResourceState::Common;
     bool recorded = false, pending = false, cancelled = false, untrackable = false;
-    bool building = false;
 
     auto Initialize(const shader::Package& package, std::uint32_t maxSize) -> Result<void> {
         const auto& limits = device.GetFeatureProfile().limits;
@@ -115,24 +114,10 @@ struct LightmapBakeGpuProcessor::Impl {
                                                            .bytecode = package.bytecode.bytes,
                                                            .entryPoint = "main",
                                                            .debugName = "lightmap_bake"}));
-        const auto tlas = rayScene.HardwareTlas();
-        if (tlas.IsValid() != package.featureSet.inlineRayQuery)
+        const auto bindings = rayScene.TraceLayout();
+        if ((bindings.size() == 4) != package.featureSet.inlineRayQuery)
             return Result<void>::Err(Invalid("Lightmap shader does not match the ray bake scene"));
-        const std::array entries{BindGroupLayoutEntry{.binding = 0,
-                                                      .type = BindingType::StorageBuffer,
-                                                      .stages = ShaderStageMask::Compute},
-                                 BindGroupLayoutEntry{.binding = 1,
-                                                      .type = BindingType::StorageBuffer,
-                                                      .stages = ShaderStageMask::Compute},
-                                 BindGroupLayoutEntry{.binding = 3,
-                                                      .type = BindingType::ReadOnlyStorageBuffer,
-                                                      .stages = ShaderStageMask::Compute},
-                                 BindGroupLayoutEntry{.binding = 2,
-                                                      .type = BindingType::AccelerationStructure,
-                                                      .stages = ShaderStageMask::Compute}};
-        const std::size_t entryCount = tlas.IsValid() ? 4 : 3;
-        DUCT_TRY_ASSIGN(groupLayout, device.CreateBindGroupLayout(
-                                         {.bindings = std::span{entries}.first(entryCount)}));
+        DUCT_TRY_ASSIGN(groupLayout, device.CreateBindGroupLayout({.bindings = bindings}));
         const PushConstantRange push{.stages = ShaderStageMask::Compute,
                                      .size = DUCT_LM_PUSH_BYTES};
         DUCT_TRY_ASSIGN(layout,
@@ -148,27 +133,7 @@ struct LightmapBakeGpuProcessor::Impl {
                         gpu.AllocateBindGroup({.layout = groupLayout,
                                                .kind = gpu_runtime::DescriptorKind::StorageBuffer,
                                                .debugName = "lightmap_bake"}));
-        const std::array writes{
-            BindGroupWrite{
-                .bindGroup = group,
-                .binding = 0,
-                .type = BindingType::StorageBuffer,
-                .buffer = {.buffer = rayScene.buffer_, .range = rayScene.bytes_, .stride = 16}},
-            BindGroupWrite{.bindGroup = group,
-                           .binding = 1,
-                           .type = BindingType::StorageBuffer,
-                           .buffer = {.buffer = work, .range = workBytes, .stride = 16}},
-            BindGroupWrite{.bindGroup = group,
-                           .binding = 3,
-                           .type = BindingType::ReadOnlyStorageBuffer,
-                           .buffer = {.buffer = rayScene.maskAlpha_,
-                                      .range = rayScene.maskAlphaBytes_,
-                                      .stride = 4}},
-            BindGroupWrite{.bindGroup = group,
-                           .binding = 2,
-                           .type = BindingType::AccelerationStructure,
-                           .accelerationStructure = tlas}};
-        DUCT_TRY(gpu.UpdateBindGroup(std::span{writes}.first(entryCount)),
+        DUCT_TRY(rayScene.BindTrace(group, work, workBytes),
                  "Lightmap storage or ray query binding rejected by device");
         rows.resize(kItemBytes * maxSize * maxSize);
         DUCT_TRY_ASSIGN(staging, gpu.CreateBuffer({.size = rows.size(),
@@ -296,12 +261,12 @@ auto LightmapBakeGpuProcessor::Create(RayBakeGpuScene& scene, const shader::Pack
                                       std::uint32_t height, std::span<const LightmapBakeTile> tiles,
                                       std::uint32_t pairs)
     -> Result<std::unique_ptr<LightmapBakeGpuProcessor>> {
-    if (!scene.buffer_.IsValid() || tiles.empty() || tiles.size() > 64 || width == 0 ||
-        height == 0 || width > 2048 || height > 2048 || pairs == 0 || pairs > 65535 ||
+    if (!scene.HasStorage() || tiles.empty() || tiles.size() > 64 || width == 0 || height == 0 ||
+        width > 2048 || height > 2048 || pairs == 0 || pairs > 65535 ||
         texels.size() != kItemBytes * width * height)
         return Result<std::unique_ptr<LightmapBakeGpuProcessor>>::Err(
             Invalid("Invalid packed lightmap bake scene"));
-    auto& gpu = scene.gpu_;
+    auto& gpu = scene.GetRuntime();
     const auto dimension = gpu.GetDevice().GetFeatureProfile().limits.maxTexture2DDimension;
     if (width > dimension || 2 * height > dimension)
         return Result<std::unique_ptr<LightmapBakeGpuProcessor>>::Err(
@@ -335,18 +300,10 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
     if (p.cancelled || p.readbackError || p.pending || p.recorded || p.receiver == p.tiles.size())
         return Result<void>::Ok();
     auto& b = graph.GetBuilder();
-    DUCT_TRY_ASSIGN(p.building, p.rayScene.AppendHardwareBuild(b));
-    if (p.building) {
-        p.frame = frame;
-        p.recorded = true;
-        return Result<void>::Ok();
-    }
     const auto tile = p.tiles[p.receiver];
     const auto n = tile.size * tile.size;
     DUCT_TRY_ASSIGN(p.tileLayout, Layout(tile.size, p.device.GetFeatureProfile().limits));
-    DUCT_TRY_ASSIGN(const auto tlas, p.rayScene.ImportHardwareTrace(b));
-    const auto scene = p.rayScene.Import(b);
-    const auto alpha = p.rayScene.ImportMaskAlpha(b);
+    DUCT_TRY_ASSIGN(const auto traceInputs, p.rayScene.ImportTrace(b));
     const auto work =
         b.ImportBuffer("Lightmap receiver work", p.work,
                        {.sizeBytes = p.workBytes,
@@ -416,15 +373,7 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
             return Result<void>::Ok();
         },
         {.hasSideEffects = true}));
-    // Both views are UAVs in the immutable shader ABI, even though the scene view is read-only
-    // in shader code. ReadWriteStorage keeps the write-to-read dependency across submissions.
-    DUCT_TRY(b.ReadWriteStorage(scene));
-    DUCT_TRY(b.Read(alpha, ResourceState::ShaderRead, fg::FrameAccessStage::ComputeShader,
-                    fg::FrameQueueIntent::Compute));
-    if (tlas != fg::kInvalidResourceHandle) {
-        DUCT_TRY(b.ReadAccelerationStructure(tlas, fg::FrameAccessStage::ComputeShader,
-                                             fg::FrameQueueIntent::Graphics));
-    }
+    DUCT_TRY(p.rayScene.ReadTrace(b, traceInputs));
     DUCT_TRY(b.ReadWriteStorage(work));
     if (p.pass == 5)
         DUCT_TRY(p.Readback(b, work, tile.size));
@@ -446,10 +395,6 @@ auto LightmapBakeGpuProcessor::FinishFrame(std::optional<GpuRetirementToken> sub
     p.lastUse = submitted;
     p.pending = true;
     ++p.submittedFrames;
-    if (p.building) {
-        p.rayScene.RecordBuildSubmission(*submitted);
-        return Result<void>::Ok();
-    }
     p.receiverUploaded = true;
     p.rayScene.RecordSubmission(*submitted);
     p.workState = p.pass == 5 ? ResourceState::CopySrc : ResourceState::ShaderWrite;
@@ -467,11 +412,6 @@ auto LightmapBakeGpuProcessor::Poll() -> Result<void> {
         return Result<void>::Err(Error{*p.readbackError});
     if (!p.pending || !p.device.IsGpuProgressRetired(p.lastUse->progress))
         return Result<void>::Ok();
-    if (p.building) {
-        DUCT_TRY_ASSIGN(const bool ready, p.rayScene.PollHardwareBuild());
-        p.pending = !ready;
-        return Result<void>::Ok();
-    }
     if (p.pass != 0)
         p.denoiseExportNs += std::chrono::duration<double, std::nano>(
                                  std::chrono::steady_clock::now() - p.recordedAt)

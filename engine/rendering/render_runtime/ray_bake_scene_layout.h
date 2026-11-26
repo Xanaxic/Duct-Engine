@@ -17,6 +17,9 @@ namespace duct::render_runtime {
 
 enum class RayBakeBackend { Hardware, Software };
 
+inline constexpr std::uint8_t kRayBakeLightmap = DUCT_RAY_BAKE_LIGHTMAP;
+inline constexpr std::uint8_t kRayBakeProbe = DUCT_RAY_BAKE_PROBE;
+
 // One partition per submitted build frame, including single large authored submeshes.
 inline constexpr std::uint32_t kMaxRayBakeBlasPrimitives = 1U << 20;
 
@@ -32,6 +35,7 @@ struct RayBakeHardwareInstance {
     core::ArtifactId geometryKey;
     std::array<float, 12> objectToBake{};
     std::vector<RayBakeGeometryRange> ranges;
+    std::uint8_t participation = kRayBakeLightmap;
 };
 
 using BakeUint4 = std::array<std::uint32_t, 4>;
@@ -60,7 +64,6 @@ struct alignas(16) GpuBakeMaterial {
     BakeUint4 emission;    // Le.xyz, absolute MASK material record address (0 for Opaque)
 };
 
-inline constexpr std::uint32_t kRayBakeLightmap = DUCT_RAY_BAKE_LIGHTMAP;
 inline constexpr std::uint32_t kRayBakeNoAux = DUCT_RAY_BAKE_NO_AUX;
 
 static_assert(sizeof(SceneHeader) == 64 && alignof(SceneHeader) == 16);

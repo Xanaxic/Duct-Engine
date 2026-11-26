@@ -6,7 +6,6 @@
 #include "engine/core/math/packing.h"
 #include "engine/rendering/render_assets/environment/cube_radiance.h"
 #include "engine/rendering/shader_system/shader_types.h"
-#include "engine/resource/resource_types/irradiance_volume_resource.h"
 #include "shaders/common/lighting_bake_constants.inc"
 
 #include <cstddef>
@@ -27,44 +26,18 @@ struct Word {
 };
 static_assert(sizeof(Word) == 16);
 enum class Kernel : std::uint32_t {
-    Irradiance = DUCT_BAKE_KERNEL_IRRADIANCE,
-    Distance = DUCT_BAKE_KERNEL_DISTANCE,
-    Sky = DUCT_BAKE_KERNEL_SKY,
-    Statistics = DUCT_BAKE_KERNEL_STATISTICS,
+    ValidateRadiance = DUCT_BAKE_KERNEL_VALIDATE_RADIANCE,
     Reflection = DUCT_BAKE_KERNEL_REFLECTION,
-    PackIrradiance = DUCT_BAKE_KERNEL_PACK_IRRADIANCE,
-    PackReflection = DUCT_BAKE_KERNEL_PACK_REFLECTION,
-    PackProbe = DUCT_BAKE_KERNEL_PACK_PROBE,
-    ValidateRadiance = DUCT_BAKE_KERNEL_VALIDATE_RADIANCE
+    PackReflection = DUCT_BAKE_KERNEL_PACK_REFLECTION
 };
 struct KernelParameters {
     std::uint32_t size;
     Kernel operation;
-    std::uint32_t outputOffset, count, directions, jobs, coefficients, sampleCount;
-    float maxDistance;
-    std::uint32_t flipRows, statisticsOffset, validationComponents;
-    math::float3 probeOffset;
-    std::uint32_t probeFlags = 0;
+    std::uint32_t outputOffset, count, filteredBase, jobs, sampleCount, faultOffset;
 };
 static_assert(std::is_standard_layout_v<KernelParameters>);
-static_assert(sizeof(KernelParameters) == 64 && alignof(KernelParameters) == 4);
-static_assert(offsetof(KernelParameters, size) == 0);
-static_assert(offsetof(KernelParameters, operation) == 4);
-static_assert(offsetof(KernelParameters, outputOffset) == 8);
-static_assert(offsetof(KernelParameters, count) == 12);
-static_assert(offsetof(KernelParameters, directions) == 16);
-static_assert(offsetof(KernelParameters, jobs) == 20);
-static_assert(offsetof(KernelParameters, coefficients) == 24);
-static_assert(offsetof(KernelParameters, sampleCount) == 28);
-static_assert(offsetof(KernelParameters, maxDistance) == 32);
-static_assert(offsetof(KernelParameters, flipRows) == 36);
-static_assert(offsetof(KernelParameters, statisticsOffset) == 40);
-static_assert(offsetof(KernelParameters, validationComponents) == 44);
-static_assert(offsetof(KernelParameters, probeOffset) == 48);
-static_assert(offsetof(KernelParameters, probeFlags) == 60);
-static_assert(DUCT_BAKE_ENERGY_TILE == resource::kIrradianceTileSize);
-static_assert(DUCT_BAKE_DISTANCE_TILE == resource::kIrradianceDistanceTileSize);
-static_assert(DUCT_BAKE_SKY_LEVELS == resource::kIrradianceSkyRoughnessLevels);
+static_assert(sizeof(KernelParameters) == 32 && alignof(KernelParameters) == 4);
+constexpr std::uint64_t kFaultBytes = sizeof(Word);
 
 auto Bits(math::float4 v) -> Word {
     return std::bit_cast<Word>(v);
@@ -121,7 +94,11 @@ struct LightingBakeGpuProcessor::Impl {
     struct Batch {
         BufferHandle statistics{};
         gpu_runtime::ReadbackTicket ticket{};
-        std::vector<LightingBakeGpuRequest> requests;
+        struct Completion {
+            std::size_t cube;
+            std::uint32_t probe;
+        };
+        std::vector<Completion> requests;
         FrameResourceContext frame{};
         GpuRetirementToken rollback{};
         std::optional<GpuRetirementToken> submitted;
@@ -130,14 +107,11 @@ struct LightingBakeGpuProcessor::Impl {
     };
     std::array<Batch, 3> batches_;
     std::optional<std::uint32_t> recording_;
-    std::vector<LightingBakeGpuStatistics> completed_;
-    LightingBakeGpuOperation operation_ = LightingBakeGpuOperation::Irradiance;
+    std::vector<std::uint32_t> completed_;
     auto Collect(Batch& batch) -> Result<void>;
     auto CaptureSlot(std::size_t cube) -> Result<std::uint32_t>;
-    std::uint32_t size_{}, batchCount_{}, probeStride_{}, probeDataOffset_{};
-    std::uint32_t energyJobs_{}, distanceJobs_{}, coefficients_{}, skyJobs_{}, reflectionJobs_{};
-    std::uint32_t reflectionCount_{}, outputOffset_{}, packJobs_{}, packCount_{}, packedOffset_{},
-        resultPitch_{}, energyPackCount_{}, statisticsOffset_{};
+    std::uint32_t size_{}, batchCount_{}, outputStride_{};
+    std::uint32_t reflectionCount_{}, outputOffset_{}, faultOffset_{};
     struct ReflectionImage {
         std::uint32_t extent, pitch, face, mip;
         std::uint64_t offset;
@@ -148,191 +122,67 @@ struct LightingBakeGpuProcessor::Impl {
     std::vector<Word> table_;
     std::uint64_t sequence_ = 0;
 
-    void PrepareCoefficients() {
-        // Each direction is computed once; distance integration uses the original sparse splats.
-        std::array<std::vector<Word>, DUCT_BAKE_DISTANCE_COUNT> bins;
+    void PrepareReflectionLayout() {
         for (std::uint32_t face = 0; face < 6; ++face)
-            for (std::uint32_t y = 0; y < size_; ++y)
-                for (std::uint32_t x = 0; x < size_; ++x) {
-                    const auto direction = render_assets::CubeDirection(
-                        face, 2 * (x + .5F) / size_ - 1, 2 * (y + .5F) / size_ - 1);
-                    const auto area = [](double u, double v) {
-                        return std::atan2(u * v, std::sqrt(u * u + v * v + 1));
-                    };
-                    const double u0 = 2.0 * x / size_ - 1, v0 = 2.0 * y / size_ - 1;
-                    const double u1 = 2.0 * (x + 1) / size_ - 1, v1 = 2.0 * (y + 1) / size_ - 1;
-                    const double angle = area(u0, v0) - area(u0, v1) - area(u1, v0) + area(u1, v1);
-                    const auto index = static_cast<std::uint32_t>(table_.size());
-                    table_.push_back(Bits({direction.x, direction.y, direction.z, float(angle)}));
-                    if (operation_ == LightingBakeGpuOperation::Relocation ||
-                        operation_ == LightingBakeGpuOperation::Reflection)
-                        continue;
-                    const auto uv = math::PackNormalOctahedral(direction);
-                    const float px = uv.x * DUCT_BAKE_DISTANCE_INNER + .5F,
-                                py = uv.y * DUCT_BAKE_DISTANCE_INNER + .5F;
-                    const auto ix = std::uint32_t(px), iy = std::uint32_t(py);
-                    for (std::uint32_t dy = 0; dy < 2; ++dy)
-                        for (std::uint32_t dx = 0; dx < 2; ++dx) {
-                            const auto dest = resource::IrradianceBorderSource(
-                                ix + dx, iy + dy, DUCT_BAKE_DISTANCE_INNER);
-                            const float w = float(angle * (dx ? px - ix : 1 - (px - ix)) *
-                                                  (dy ? py - iy : 1 - (py - iy)));
-                            bins[(dest[1] - 1) * DUCT_BAKE_DISTANCE_INNER + dest[0] - 1].push_back(
-                                {index, std::bit_cast<std::uint32_t>(w), 0, 0});
-                        }
-                }
-        if (operation_ == LightingBakeGpuOperation::Irradiance ||
-            operation_ == LightingBakeGpuOperation::SkyVisibility) {
-            energyJobs_ = static_cast<std::uint32_t>(table_.size());
-            for (std::uint32_t y = 0; y < DUCT_BAKE_ENERGY_INNER; ++y)
-                for (std::uint32_t x = 0; x < DUCT_BAKE_ENERGY_INNER; ++x) {
-                    const auto n = math::UnpackNormalOctahedral(
-                        {(x + .5F) / DUCT_BAKE_ENERGY_INNER, (y + .5F) / DUCT_BAKE_ENERGY_INNER});
-                    table_.push_back(Bits({n.x, n.y, n.z, 0}));
-                }
-            distanceJobs_ = static_cast<std::uint32_t>(table_.size());
-            table_.resize(table_.size() + DUCT_BAKE_DISTANCE_COUNT);
-            coefficients_ = static_cast<std::uint32_t>(table_.size());
-            for (std::uint32_t i = 0; i < DUCT_BAKE_DISTANCE_COUNT; ++i) {
-                const auto begin = static_cast<std::uint32_t>(table_.size()) - coefficients_;
-                table_.insert(table_.end(), bins[i].begin(), bins[i].end());
-                table_[distanceJobs_ + i] = {
-                    begin, static_cast<std::uint32_t>(table_.size()) - coefficients_, 0, 0};
+            for (std::uint32_t mip = 0; mip < static_cast<std::uint32_t>(std::bit_width(size_));
+                 ++mip) {
+                const auto side = size_ >> mip;
+                for (std::uint32_t y = 0; y < side; ++y)
+                    for (std::uint32_t x = 0; x < side; ++x) {
+                        const auto n = render_assets::CubeDirection(face, 2 * (x + .5F) / side - 1,
+                                                                    2 * (y + .5F) / side - 1);
+                        table_.push_back(Bits(
+                            {n.x, n.y, n.z,
+                             (size_ == 1 ? 0.0F : float(mip) / float(std::bit_width(size_) - 1))}));
+                    }
             }
-            skyJobs_ = static_cast<std::uint32_t>(table_.size());
-            for (std::uint32_t y = 0; y < DUCT_BAKE_ENERGY_INNER; ++y)
-                for (std::uint32_t x = 0; x < DUCT_BAKE_ENERGY_INNER; ++x) {
-                    const auto n = math::UnpackNormalOctahedral(
-                        {(x + .5F) / DUCT_BAKE_ENERGY_INNER, (y + .5F) / DUCT_BAKE_ENERGY_INNER});
-                    for (std::uint32_t level = 0; level < DUCT_BAKE_SKY_LEVELS; ++level)
+        reflectionCount_ = static_cast<std::uint32_t>(table_.size());
+        reflectionPackJobs_ = static_cast<std::uint32_t>(table_.size());
+        std::uint32_t pixelOffset = 0;
+        for (std::uint32_t face = 0; face < 6; ++face)
+            for (std::uint32_t mip = 0; mip < static_cast<std::uint32_t>(std::bit_width(size_));
+                 ++mip) {
+                const auto extent = size_ >> mip;
+                const auto mipPitch = static_cast<std::uint32_t>(std::max<std::uint64_t>(
+                    16,
+                    Align(
+                        extent * 8,
+                        gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyRowPitchAlignment)));
+                const auto offset = Align(
+                    reflectionByteCount_,
+                    std::max<std::uint64_t>(
+                        16, gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyOffsetAlignment));
+                reflectionImages_.push_back({extent, mipPitch, face, mip, offset});
+                for (std::uint32_t y = 0; y < extent; ++y)
+                    for (std::uint32_t x = 0; x < extent; x += 2) {
+                        const auto index = pixelOffset + y * extent + x;
                         table_.push_back(
-                            Bits({n.x, n.y, n.z, float(level) / (DUCT_BAKE_SKY_LEVELS - 1)}));
-                }
-        }
-        if (operation_ == LightingBakeGpuOperation::Reflection) {
-            reflectionJobs_ = static_cast<std::uint32_t>(table_.size());
-            for (std::uint32_t face = 0; face < 6; ++face)
-                for (std::uint32_t mip = 0; mip < static_cast<std::uint32_t>(std::bit_width(size_));
-                     ++mip) {
-                    const auto side = size_ >> mip;
-                    for (std::uint32_t y = 0; y < side; ++y)
-                        for (std::uint32_t x = 0; x < side; ++x) {
-                            const auto n = render_assets::CubeDirection(
-                                face, 2 * (x + .5F) / side - 1, 2 * (y + .5F) / side - 1);
-                            table_.push_back(Bits(
-                                {n.x, n.y, n.z,
-                                 (size_ == 1 ? 0.0F
-                                             : float(mip) / float(std::bit_width(size_) - 1))}));
-                        }
-                }
-            reflectionCount_ = static_cast<std::uint32_t>(table_.size()) - reflectionJobs_;
-        }
-        if (operation_ == LightingBakeGpuOperation::Irradiance ||
-            operation_ == LightingBakeGpuOperation::SkyVisibility) {
-            packJobs_ = static_cast<std::uint32_t>(table_.size());
-            resultPitch_ = static_cast<std::uint32_t>(
-                Align(resource::kIrradianceTileSize * 8,
-                      gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyRowPitchAlignment));
-            energyPackCount_ = resultPitch_ / 2;
-            std::vector<std::uint32_t> refs(
-                resultPitch_ *
-                    (resource::kIrradianceTileSize + resource::kIrradianceGeometryTileHeight) / 2,
-                3); // Deterministic unused row padding.
-            for (std::uint32_t y = 0; y < DUCT_BAKE_ENERGY_TILE; ++y)
-                for (std::uint32_t x = 0; x < DUCT_BAKE_ENERGY_TILE; ++x) {
-                    const auto from =
-                        resource::IrradianceBorderSource(x, y, DUCT_BAKE_ENERGY_INNER);
-                    const auto i = (from[1] - 1) * DUCT_BAKE_ENERGY_INNER + from[0] - 1;
-                    for (std::uint32_t c = 0; c < 4; ++c)
-                        refs[y * resultPitch_ / 2 + x * 4 + c] = i * 4 + c;
-                }
-            for (std::uint32_t y = 0; y < DUCT_BAKE_DISTANCE_TILE; ++y)
-                for (std::uint32_t x = 0; x < DUCT_BAKE_DISTANCE_TILE; ++x) {
-                    const auto from =
-                        resource::IrradianceBorderSource(x, y, DUCT_BAKE_DISTANCE_INNER);
-                    const auto i = DUCT_BAKE_DISTANCE_OFFSET +
-                                   (from[1] - 1) * DUCT_BAKE_DISTANCE_INNER + from[0] - 1;
-                    refs[(DUCT_BAKE_ENERGY_TILE + y) * resultPitch_ / 2 + x * 2] = i * 4;
-                    refs[(DUCT_BAKE_ENERGY_TILE + y) * resultPitch_ / 2 + x * 2 + 1] = i * 4 + 1;
-                }
-            for (std::uint32_t y = 0; y < DUCT_BAKE_ENERGY_TILE; ++y)
-                for (std::uint32_t x = 0; x < DUCT_BAKE_ENERGY_TILE; ++x) {
-                    const auto from =
-                        resource::IrradianceBorderSource(x, y, DUCT_BAKE_ENERGY_INNER);
-                    const auto i = DUCT_BAKE_SKY_OFFSET +
-                                   ((from[1] - 1) * DUCT_BAKE_ENERGY_INNER + from[0] - 1) *
-                                       DUCT_BAKE_SKY_LEVELS;
-                    for (std::uint32_t level = 0; level < DUCT_BAKE_SKY_LEVELS; ++level)
-                        refs[(resource::kIrradianceTileSize +
-                              resource::kIrradianceDistanceTileSize + y) *
-                                 resultPitch_ / 2 +
-                             (level / 2) * DUCT_BAKE_DISTANCE_TILE + x * 2 + level % 2] =
-                            (i + level) * 4;
-                }
-            for (std::size_t i = 0; i < refs.size(); i += 8)
-                table_.push_back({refs[i] | (refs[i + 1] << 16), refs[i + 2] | (refs[i + 3] << 16),
-                                  refs[i + 4] | (refs[i + 5] << 16),
-                                  refs[i + 6] | (refs[i + 7] << 16)});
-            packCount_ = static_cast<std::uint32_t>(table_.size()) - packJobs_;
-        }
-        if (operation_ == LightingBakeGpuOperation::Reflection) {
-            reflectionPackJobs_ = static_cast<std::uint32_t>(table_.size());
-            std::uint32_t pixelOffset = 0;
-            for (std::uint32_t face = 0; face < 6; ++face)
-                for (std::uint32_t mip = 0; mip < static_cast<std::uint32_t>(std::bit_width(size_));
-                     ++mip) {
-                    const auto extent = size_ >> mip;
-                    const auto mipPitch = static_cast<std::uint32_t>(std::max<std::uint64_t>(
-                        16, Align(extent * 8, gpu_.GetDevice()
-                                                  .GetFeatureProfile()
-                                                  .limits.bufferCopyRowPitchAlignment)));
-                    const auto offset = Align(
-                        reflectionByteCount_,
-                        std::max<std::uint64_t>(
-                            16,
-                            gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyOffsetAlignment));
-                    reflectionImages_.push_back({extent, mipPitch, face, mip, offset});
-                    for (std::uint32_t y = 0; y < extent; ++y)
-                        for (std::uint32_t x = 0; x < extent; x += 2) {
-                            const auto index = pixelOffset + y * extent + x;
-                            table_.push_back({index, x + 1 < extent ? index + 1 : 0xffffffffU,
-                                              static_cast<std::uint32_t>(
-                                                  (offset + y * mipPitch + x * 8ULL) / 16),
-                                              0});
-                        }
-                    pixelOffset += extent * extent;
-                    reflectionByteCount_ = offset + mipPitch * extent;
-                }
-            reflectionPackCount_ = static_cast<std::uint32_t>(table_.size()) - reflectionPackJobs_;
-        }
+                            {index, x + 1 < extent ? index + 1 : 0xffffffffU,
+                             static_cast<std::uint32_t>((offset + y * mipPitch + x * 8ULL) / 16),
+                             0});
+                    }
+                pixelOffset += extent * extent;
+                reflectionByteCount_ = offset + mipPitch * extent;
+            }
+        reflectionPackCount_ = static_cast<std::uint32_t>(table_.size()) - reflectionPackJobs_;
+        const auto alignment = std::max<std::uint64_t>(
+            sizeof(Word), gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyOffsetAlignment);
         outputOffset_ = static_cast<std::uint32_t>(table_.size());
-        packedOffset_ = static_cast<std::uint32_t>(
-            Align((outputOffset_ + DUCT_BAKE_RESULT_WORDS + reflectionCount_) * 16ULL,
-                  gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyOffsetAlignment) /
-            16);
         reflectionPackedOffset_ = static_cast<std::uint32_t>(
-            Align((packedOffset_ + packCount_) * 16ULL,
-                  gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyOffsetAlignment) /
-            16);
-        probeDataOffset_ = static_cast<std::uint32_t>(
-            Align(reflectionPackedOffset_ * 16ULL + reflectionByteCount_,
-                  gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyOffsetAlignment) /
-            16);
-        probeStride_ = static_cast<std::uint32_t>(
-            Align((probeDataOffset_ - outputOffset_) * 16ULL + resultPitch_,
-                  std::max<std::uint64_t>(
-                      16, gpu_.GetDevice().GetFeatureProfile().limits.bufferCopyOffsetAlignment)) /
-            16);
-        statisticsOffset_ = outputOffset_ + probeStride_ * batchCount_ *
-                                                static_cast<std::uint32_t>(batches_.size());
-        table_.resize(statisticsOffset_ +
-                      DUCT_BAKE_STATISTICS_WORDS * batchCount_ * batches_.size());
+            Align((outputOffset_ + reflectionCount_) * sizeof(Word), alignment) / sizeof(Word));
+        outputStride_ = static_cast<std::uint32_t>(
+            Align((reflectionPackedOffset_ - outputOffset_) * sizeof(Word) + reflectionByteCount_,
+                  alignment) /
+            sizeof(Word));
+        faultOffset_ = outputOffset_ +
+                       outputStride_ * batchCount_ * static_cast<std::uint32_t>(batches_.size());
+        table_.resize(faultOffset_ + batchCount_ * batches_.size());
     }
 
     auto Initialize(const shader::Package& package) -> Result<void>;
     auto ImportImage(fg::Graph& graph, std::size_t index) -> fg::ResourceHandle;
-    auto FindImage(TextureHandle texture, std::uint32_t width, std::uint32_t height, Format format,
-                   bool initialized = true) -> std::size_t;
+    auto FindImage(TextureHandle texture, std::uint32_t width, std::uint32_t height, Format format)
+        -> std::size_t;
     auto Storage(fg::Graph& graph) -> fg::ResourceHandle;
     void EndImports(bool submitted);
 };
@@ -347,7 +197,6 @@ LightingBakeGpuProcessor::~LightingBakeGpuProcessor() {
 
 auto LightingBakeGpuProcessor::Create(gpu_runtime::Runtime& gpu, const shader::Package& package,
                                       std::uint32_t size, std::uint32_t capacity,
-                                      LightingBakeGpuOperation operation,
                                       const LightingBakeGpuProcessor* sharedProgram)
     -> Result<std::unique_ptr<LightingBakeGpuProcessor>> {
     if (!std::has_single_bit(size) || capacity == 0 || capacity > 12)
@@ -358,7 +207,6 @@ auto LightingBakeGpuProcessor::Create(gpu_runtime::Runtime& gpu, const shader::P
     auto result = std::unique_ptr<LightingBakeGpuProcessor>(new LightingBakeGpuProcessor(gpu));
     if (sharedProgram)
         result->impl_->program_ = sharedProgram->impl_->program_;
-    result->impl_->operation_ = operation;
     result->impl_->size_ = size;
     result->impl_->batchCount_ = capacity;
     DUCT_TRY(result->impl_->Initialize(package));
@@ -394,7 +242,7 @@ auto LightingBakeGpuProcessor::Impl::Initialize(const shader::Package& package) 
                                                       .debugName = "lighting_bake"}));
     }
     DUCT_TRY_ASSIGN(sampler_, gpu_.AcquireSampler({}));
-    PrepareCoefficients();
+    PrepareReflectionLayout();
     DUCT_TRY_ASSIGN(work_, gpu_.CreateBuffer({.size = table_.size() * 16,
                                               .usage = kWorkUsage,
                                               .memoryUsage = MemoryUsage::GpuOnly,
@@ -440,7 +288,7 @@ auto LightingBakeGpuProcessor::Impl::Initialize(const shader::Package& package) 
     for (auto& batch : batches_) {
         batch.requests.reserve(batchCount_);
         DUCT_TRY_ASSIGN(batch.statistics,
-                        gpu_.CreateBuffer({.size = 32ULL * batchCount_,
+                        gpu_.CreateBuffer({.size = kFaultBytes * batchCount_,
                                            .usage = BufferUsage::TransferDst,
                                            .memoryUsage = MemoryUsage::GpuToCpu,
                                            .debugName = "lighting_bake_batch_statistics"}));
@@ -476,8 +324,7 @@ auto LightingBakeGpuProcessor::Impl::ImportImage(fg::Graph& graph, std::size_t i
     return image.imported;
 }
 auto LightingBakeGpuProcessor::Impl::FindImage(TextureHandle texture, std::uint32_t width,
-                                               std::uint32_t height, Format format,
-                                               bool initialized) -> std::size_t {
+                                               std::uint32_t height, Format format) -> std::size_t {
     const auto it = std::ranges::find(images_, texture, &Image::texture);
     if (it != images_.end())
         return static_cast<std::size_t>(it - images_.begin());
@@ -487,10 +334,9 @@ auto LightingBakeGpuProcessor::Impl::FindImage(TextureHandle texture, std::uint3
                        .layers = 1,
                        .mips = 1,
                        .format = format,
-                       .state = initialized ? ResourceState::ShaderRead
-                                            : (gpu_.GetDevice().GetBackend() == Backend::D3D12
-                                                   ? ResourceState::Common
-                                                   : ResourceState::Undefined)});
+                       .state = gpu_.GetDevice().GetBackend() == Backend::D3D12
+                                    ? ResourceState::Common
+                                    : ResourceState::Undefined});
     return images_.size() - 1;
 }
 auto LightingBakeGpuProcessor::Impl::Storage(fg::Graph& graph) -> fg::ResourceHandle {
@@ -572,80 +418,39 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
     batch.rollback = rollback;
     const bool first = std::ranges::none_of(
         batch.requests, [&](const auto& value) { return value.cube == request.cube; });
-    const auto raw = p.outputOffset_ + slot * p.probeStride_;
+    const auto raw = p.outputOffset_ + slot * p.outputStride_;
     const auto prefix = "lighting_bake/" + std::to_string(++p.sequence_) + "/";
     const auto storage = p.Storage(graph);
     std::array<fg::ResourceHandle, 6> faces{};
     for (std::uint32_t f = 0; f < 6; ++f)
         faces[f] = p.ImportImage(graph, slot * 6 + f);
-    const bool reflection = request.operation == LightingBakeGpuOperation::Reflection;
-    const bool relocation = request.operation == LightingBakeGpuOperation::Relocation;
-    const auto packBegin =
-        request.operation == LightingBakeGpuOperation::SkyVisibility ? p.energyPackCount_ : 0U;
-    const auto packed = p.packedOffset_ + slot * p.probeStride_;
-    const auto reflectionPacked = p.reflectionPackedOffset_ + slot * p.probeStride_;
-    const auto probeData = p.probeDataOffset_ + slot * p.probeStride_;
-    const auto statistics = p.statisticsOffset_ + slot * DUCT_BAKE_STATISTICS_WORDS;
+    const auto reflectionPacked = p.reflectionPackedOffset_ + slot * p.outputStride_;
+    const auto fault = p.faultOffset_ + slot;
     struct Dispatch {
         Kernel kernel;
         std::uint32_t count, jobs, output;
-        bool perThread = false;
+        const char* name;
+        bool perThread = true;
     };
-    const std::array dispatches{
-        Dispatch{Kernel::Statistics, 1, 0, statistics},
-        Dispatch{Kernel::Irradiance, DUCT_BAKE_ENERGY_COUNT, p.energyJobs_, raw},
-        Dispatch{Kernel::Distance, DUCT_BAKE_DISTANCE_COUNT, p.distanceJobs_,
-                 raw + DUCT_BAKE_DISTANCE_OFFSET},
-        Dispatch{Kernel::Sky, DUCT_BAKE_SKY_COUNT, p.skyJobs_, raw + DUCT_BAKE_SKY_OFFSET, true},
-        Dispatch{Kernel::Reflection, p.reflectionCount_, p.reflectionJobs_,
-                 raw + DUCT_BAKE_RESULT_WORDS, true},
-        Dispatch{Kernel::PackIrradiance,
-                 request.includeGeometry ? p.packCount_ - packBegin : p.energyPackCount_,
-                 p.packJobs_ + packBegin, packed + packBegin, true},
-        Dispatch{Kernel::PackReflection, p.reflectionPackCount_, p.reflectionPackJobs_,
-                 reflectionPacked, true},
-        Dispatch{Kernel::PackProbe, 1, 0, probeData}};
+    const std::array dispatches{Dispatch{Kernel::ValidateRadiance, 1, 0, fault, "validate", false},
+                                Dispatch{Kernel::Reflection, p.reflectionCount_, 0, raw, "filter"},
+                                Dispatch{Kernel::PackReflection, p.reflectionPackCount_,
+                                         p.reflectionPackJobs_, reflectionPacked, "pack"}};
     auto& b = graph.GetBuilder();
     for (const auto& dispatch : dispatches) {
         const auto kernel = dispatch.kernel;
-        if (kernel == Kernel::Statistics && !first)
+        if (kernel == Kernel::ValidateRadiance && !first)
             continue;
-        if (kernel != Kernel::Statistics &&
-            (relocation ||
-             (reflection ? kernel != Kernel::Reflection && kernel != Kernel::PackReflection
-                         : kernel == Kernel::Reflection || kernel == Kernel::PackReflection)))
-            continue;
-        if (kernel == Kernel::Irradiance &&
-            request.operation == LightingBakeGpuOperation::SkyVisibility)
-            continue;
-        if ((kernel == Kernel::Distance || kernel == Kernel::Sky || kernel == Kernel::PackProbe) &&
-            !request.includeGeometry)
-            continue;
-        const KernelParameters parameters{
-            .size = p.size_,
-            .operation = kernel == Kernel::Statistics &&
-                                 request.operation == LightingBakeGpuOperation::Irradiance &&
-                                 !request.includeGeometry
-                             ? Kernel::ValidateRadiance
-                             : kernel,
-            .outputOffset = dispatch.output,
-            .count = dispatch.count,
-            .directions =
-                kernel == Kernel::PackIrradiance || kernel == Kernel::PackReflection ? raw : 0U,
-            .jobs = dispatch.jobs,
-            .coefficients = p.coefficients_,
-            .sampleCount = request.samples,
-            .maxDistance = request.maxDistance,
-            .flipRows = 1,
-            .statisticsOffset = statistics + 1,
-            .validationComponents = relocation ? 1U : (reflection ? 2U : 0U),
-            .probeOffset = request.offset,
-            .probeFlags = (relocation ? DUCT_BAKE_PROBE_COLLECT_FARTHEST : 0U) |
-                          (request.invalidProbe ? DUCT_BAKE_PROBE_INVALID : 0U)};
+        const KernelParameters parameters{.size = p.size_,
+                                          .operation = kernel,
+                                          .outputOffset = dispatch.output,
+                                          .count = dispatch.count,
+                                          .filteredBase = raw,
+                                          .jobs = dispatch.jobs,
+                                          .sampleCount = request.samples,
+                                          .faultOffset = fault};
         DUCT_TRY(b.BeginPass(
-            prefix + std::to_string(request.probe) + "/" +
-                std::to_string(static_cast<std::uint32_t>(kernel)),
-            fg::PassType::Compute,
+            prefix + std::to_string(request.probe) + "/" + dispatch.name, fg::PassType::Compute,
             [&p, parameters, slot, dispatch](fg::ExecuteContext& c) -> Result<void> {
                 DUCT_TRY(c.commandList.SetComputePipeline(p.program_->pipeline));
                 DUCT_TRY(c.commandList.SetComputeBindGroup(0, p.program_->layout, p.groups_[slot]));
@@ -667,90 +472,39 @@ auto LightingBakeGpuProcessor::AppendProcess(fg::Graph& graph, FrameResourceCont
     }
     for (std::uint32_t f = 0; f < 6; ++f)
         p.images_[slot * 6 + f].plannedState = ResourceState::ShaderRead;
-    if (!relocation && !reflection) {
-        for (std::uint32_t i = 0; i < 3; ++i) {
-            if ((i == 0 && request.operation == LightingBakeGpuOperation::SkyVisibility) ||
-                (i != 0 && !request.includeGeometry))
-                continue;
-            const auto tile = request.irradiance[i];
-            if (!tile.texture.IsValid())
-                return Result<void>::Err(ErrorCode::InvalidData, "Lighting output atlas is missing",
-                                         ErrorSubsystem::Rendering);
-            const auto imageIndex =
-                p.FindImage(tile.texture, tile.width, tile.height,
-                            i == 1 ? Format::R16G16_SFloat : Format::R16G16B16A16_SFloat);
-            const auto target = tile.image == fg::kInvalidResourceHandle
-                                    ? p.ImportImage(graph, imageIndex)
-                                    : tile.image;
-            const auto offset =
-                (i == 2 ? probeData : packed) * 16ULL + (i == 1 ? p.resultPitch_ * 8ULL : 0);
-            DUCT_TRY(b.BeginPass(
-                prefix + "write_tile/" + std::to_string(i), fg::PassType::Copy,
-                [&p, tile, i, offset](fg::ExecuteContext& c) -> Result<void> {
-                    const auto width = i == 2 ? 1U : (i == 0 ? 8U : 16U),
-                               height = i == 2 ? 1U : (i == 0 ? 8U : 24U);
-                    if (tile.mirror.IsValid()) {
-                        const auto pixelBytes = i == 1 ? 4U : 8U;
-                        for (std::uint32_t y = 0; y < height; ++y)
-                            DUCT_TRY(c.commandList.CopyBufferRegion(
-                                p.work_, offset + static_cast<std::uint64_t>(y) * p.resultPitch_,
-                                tile.mirror,
-                                tile.offset + static_cast<std::uint64_t>(y) * tile.rowPitch,
-                                width * pixelBytes));
-                    }
-                    return c.commandList.CopyBufferToTexture(p.work_, offset, p.resultPitch_,
-                                                             tile.texture,
-                                                             {.destinationOffsetX = tile.x,
-                                                              .destinationOffsetY = tile.y,
-                                                              .width = width,
-                                                              .height = height});
-                },
-                {.hasSideEffects = true}));
-            DUCT_TRY(b.Read(storage, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
-                            fg::FrameQueueIntent::Graphics));
-            DUCT_TRY(b.Write(target, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
-                             fg::FrameQueueIntent::Graphics));
-            if (tile.mirror.IsValid())
-                DUCT_TRY(b.Write(tile.storage, ResourceState::CopyDst,
-                                 fg::FrameAccessStage::Transfer, fg::FrameQueueIntent::Graphics));
-            p.images_[imageIndex].plannedState = ResourceState::ShaderRead;
-        }
+    if (request.reflection.size() != p.reflectionImages_.size())
+        return Result<void>::Err(ErrorCode::InvalidData,
+                                 "Reflection output requires six complete face/mip chains",
+                                 ErrorSubsystem::Rendering);
+    std::vector<fg::ResourceHandle> targets;
+    for (std::size_t i = 0; i < request.reflection.size(); ++i) {
+        const auto& image = p.reflectionImages_[i];
+        const auto index = p.FindImage(request.reflection[i], image.extent, image.extent,
+                                       Format::R16G16B16A16_SFloat);
+        targets.push_back(p.ImportImage(graph, index));
+        p.images_[index].plannedState = ResourceState::ShaderRead;
     }
-    if (reflection) {
-        if (request.reflection.size() != p.reflectionImages_.size())
-            return Result<void>::Err(ErrorCode::InvalidData,
-                                     "Reflection output requires six complete face/mip chains",
-                                     ErrorSubsystem::Rendering);
-        std::vector<fg::ResourceHandle> targets;
-        for (std::size_t i = 0; i < request.reflection.size(); ++i) {
-            const auto& image = p.reflectionImages_[i];
-            const auto index = p.FindImage(request.reflection[i], image.extent, image.extent,
-                                           Format::R16G16B16A16_SFloat, false);
-            targets.push_back(p.ImportImage(graph, index));
-            p.images_[index].plannedState = ResourceState::ShaderRead;
-        }
-        const std::vector<TextureHandle> textures(request.reflection.begin(),
-                                                  request.reflection.end());
-        DUCT_TRY(b.BeginPass(prefix + "write_reflection", fg::PassType::Copy,
-                             [&p, textures, offset = reflectionPacked * 16ULL](
-                                 fg::ExecuteContext& c) -> Result<void> {
-                                 for (std::size_t i = 0; i < textures.size(); ++i) {
-                                     const auto& image = p.reflectionImages_[i];
-                                     DUCT_TRY(c.commandList.CopyBufferToTexture(
-                                         p.work_, offset + image.offset, image.pitch, textures[i],
-                                         {.width = image.extent, .height = image.extent}));
-                                 }
-                                 return Result<void>::Ok();
-                             },
-                             {.hasSideEffects = true}));
-        DUCT_TRY(b.Read(storage, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
-                        fg::FrameQueueIntent::Graphics));
-        for (auto target : targets)
-            DUCT_TRY(b.Write(target, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
-                             fg::FrameQueueIntent::Graphics));
-    }
+    const std::vector<TextureHandle> textures(request.reflection.begin(), request.reflection.end());
+    DUCT_TRY(b.BeginPass(
+        prefix + "write_reflection", fg::PassType::Copy,
+        [&p, textures, offset = reflectionPacked * 16ULL](fg::ExecuteContext& c) -> Result<void> {
+            for (std::size_t i = 0; i < textures.size(); ++i) {
+                const auto& image = p.reflectionImages_[i];
+                DUCT_TRY(c.commandList.CopyBufferToTexture(
+                    p.work_, offset + image.offset, image.pitch, textures[i],
+                    {.width = image.extent, .height = image.extent}));
+            }
+            return Result<void>::Ok();
+        },
+        {.hasSideEffects = true}));
+    DUCT_TRY(b.Read(storage, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                    fg::FrameQueueIntent::Graphics));
+    for (auto target : targets)
+        DUCT_TRY(b.Write(target, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                         fg::FrameQueueIntent::Graphics));
+
     if (first)
-        batch.requests.push_back(request);
+        batch.requests.push_back({request.cube, request.probe});
     return Result<void>::Ok();
 }
 
@@ -762,7 +516,7 @@ auto LightingBakeGpuProcessor::AppendReadback(fg::Graph& graph) -> Result<void> 
     auto& batch = p.batches_[*p.recording_];
     if (batch.requests.empty() || batch.copied)
         return Result<void>::Ok();
-    const auto size = 32ULL * batch.requests.size();
+    const auto size = kFaultBytes * batch.requests.size();
     DUCT_TRY_ASSIGN(batch.ticket,
                     p.gpu_.EnqueueReadback({.size = size,
                                             .debugName = "lighting_bake_batch_statistics",
@@ -771,22 +525,22 @@ auto LightingBakeGpuProcessor::AppendReadback(fg::Graph& graph) -> Result<void> 
     const auto storage = p.Storage(graph);
     const auto target =
         b.ImportBuffer("Lighting batch statistics", batch.statistics,
-                       {.sizeBytes = 32ULL * p.batchCount_,
+                       {.sizeBytes = kFaultBytes * p.batchCount_,
                         .usage = BufferUsage::TransferDst,
                         .memoryUsage = MemoryUsage::GpuToCpu,
                         .initialState = ResourceState::CopyDst,
                         .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
                         .lifetime = fg::FrameResourceLifetime::ImportedPersistent});
     const auto batchIndex = *p.recording_;
-    DUCT_TRY(
-        b.BeginPass("lighting_bake/statistics/" + std::to_string(++p.sequence_), fg::PassType::Copy,
-                    [&p, batchIndex](fg::ExecuteContext& c) -> Result<void> {
-                        auto& batch = p.batches_[batchIndex];
-                        return c.commandList.CopyBufferRegion(
-                            p.work_, (p.statisticsOffset_ + batchIndex * p.batchCount_ * 2) * 16ULL,
-                            batch.statistics, 0, batch.requests.size() * 32ULL);
-                    },
-                    {.hasSideEffects = true}));
+    DUCT_TRY(b.BeginPass(
+        "lighting_bake/validation_readback/" + std::to_string(++p.sequence_), fg::PassType::Copy,
+        [&p, batchIndex](fg::ExecuteContext& c) -> Result<void> {
+            auto& batch = p.batches_[batchIndex];
+            return c.commandList.CopyBufferRegion(
+                p.work_, (p.faultOffset_ + batchIndex * p.batchCount_) * kFaultBytes,
+                batch.statistics, 0, batch.requests.size() * kFaultBytes);
+        },
+        {.hasSideEffects = true}));
     DUCT_TRY(b.Read(storage, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
                     fg::FrameQueueIntent::Graphics));
     DUCT_TRY(b.Write(target, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
@@ -800,7 +554,7 @@ auto LightingBakeGpuProcessor::Impl::Collect(Batch& batch) -> Result<void> {
         (batch.submitted && !gpu_.GetDevice().IsGpuProgressRetired(batch.submitted->progress)))
         return Result<void>::Ok();
     if (batch.ticket.IsValid()) {
-        std::vector<Word> words(batch.requests.size() * 2);
+        std::vector<Word> words(batch.requests.size());
         auto read = gpu_.FinishReadback(batch.ticket,
                                         cancelled_ ? std::span<std::byte>{}
                                                    : std::as_writable_bytes(std::span{words}));
@@ -813,28 +567,14 @@ auto LightingBakeGpuProcessor::Impl::Collect(Batch& batch) -> Result<void> {
         DUCT_TRY(std::move(read));
         if (!cancelled_) {
             for (std::size_t i = 0; i < requests.size(); ++i) {
-                const auto flags = words[i * 2 + 1];
-                if (flags.z != 0)
+                const auto flags = words[i].x;
+                if (flags != 0)
                     return Result<void>::Err(ErrorCode::InvalidData,
-                                             "Lighting processing rejected source/output (flags=" +
-                                                 std::to_string(flags.z) + ")",
+                                             "Reflection processing rejected radiance for probe " +
+                                                 std::to_string(requests[i].probe) +
+                                                 " (flags=" + std::to_string(flags) + ")",
                                              ErrorSubsystem::Rendering);
-                const auto statistics = std::bit_cast<math::float4>(words[i * 2]);
-                const auto direction = [&](std::uint32_t index) {
-                    if (index >= 6 * size_ * size_)
-                        return math::float3{};
-                    const auto v = std::bit_cast<math::float4>(table_[index]);
-                    return math::float3{v.x, v.y, v.z};
-                };
-                completed_.push_back(
-                    {.probe = requests[i].probe,
-                     .visibility = {.backfaceFraction = statistics.x,
-                                    .nearestFront = statistics.y,
-                                    .nearestBack = statistics.z,
-                                    .farthestFront = statistics.w,
-                                    .frontDirection = direction(flags.x),
-                                    .backDirection = direction(flags.y),
-                                    .farthestFrontDirection = direction(flags.w)}});
+                completed_.push_back(requests[i].probe);
             }
         }
     } else if (cancelled_ && !batch.touched) {
@@ -910,15 +650,15 @@ auto LightingBakeGpuProcessor::FinishFrame(std::optional<GpuRetirementToken> sub
     return Result<void>::Ok();
 }
 
-auto LightingBakeGpuProcessor::Poll() -> Result<std::vector<LightingBakeGpuStatistics>> {
+auto LightingBakeGpuProcessor::Poll() -> Result<std::vector<std::uint32_t>> {
     auto& p = *impl_;
     if (p.gpu_.GetDevice().IsDeviceLost())
-        return Result<std::vector<LightingBakeGpuStatistics>>::Err(
+        return Result<std::vector<std::uint32_t>>::Err(
             ErrorCode::DeviceLost, "Lighting processing device lost", ErrorSubsystem::Rendering);
     for (auto& batch : p.batches_)
         if (!batch.touched && batch.submitted)
             DUCT_TRY(p.Collect(batch));
-    return Result<std::vector<LightingBakeGpuStatistics>>::Ok(std::exchange(p.completed_, {}));
+    return Result<std::vector<std::uint32_t>>::Ok(std::exchange(p.completed_, {}));
 }
 
 bool LightingBakeGpuProcessor::ReadyForBatch() const noexcept {

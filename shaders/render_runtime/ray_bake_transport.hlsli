@@ -148,18 +148,13 @@ float3 Direct(Surface surf, float3 n, uint key, uint bounce, uint bakedCount,
     return ls.energy*(cosine*count);
 }
 
-// Cosine sampling at the receiver estimates pi*Li; secondary Lambertian factors
-// are rho (continuation) and rho/pi (NEE). The receiver's own material is not applied.
-float3 Continuation(Surface root, float3 nref, uint key, uint participationMask,
-                    out float3 firstWi) {
-    firstWi = CosineDirection(nref,key,0);
-    if (dot(root.ng,firstWi) <= 0) return 0;
-    Ray ray = Spawn(root,firstWi);
+// Probe roots request radiance; a cosine-sampled Lightmap root estimates pi times radiance.
+float3 TraceTransport(Ray ray, uint key, uint participationMask, float radianceScale) {
     float3 beta = 1, energy = 0;
     [loop] for (uint b = 1; b <= 4; ++b) {
         RayBakeHit candidate;
         if (!TraceClosest(ray,MakeRayBakePolicy(ray,Far,participationMask),candidate)) {
-            energy += Pi*beta*Sky(ray.d);
+            energy += radianceScale*beta*Sky(ray.d);
             break;
         }
         uint mat = sceneData[1].x+2*candidate.materialId;
@@ -172,12 +167,12 @@ float3 Continuation(Surface root, float3 nref, uint key, uint participationMask,
             if ((rhoFlags.w & 1u) == 0) break;
             hit.ng = -hit.ng;
         }
-        energy += Pi*beta*asfloat(sceneData[mat+1].xyz);
+        energy += radianceScale*beta*asfloat(sceneData[mat+1].xyz);
         if (b == 4) break; // terminal emitter or sky after three secondary scatterings
         beta *= asfloat(rhoFlags.xyz);
         if (!any(beta > 0)) break;
         float3 wi;
-        energy += beta*Direct(hit,hit.ng,key,b,0,participationMask,wi);
+        energy += beta*Direct(hit,hit.ng,key,b,0,participationMask,wi)*(radianceScale/Pi);
         if (b >= 2) {
             float p = clamp(max(beta.x,max(beta.y,beta.z)),.1,.95);
             if (Random(key,b,5) >= p) break;
@@ -186,4 +181,11 @@ float3 Continuation(Surface root, float3 nref, uint key, uint participationMask,
         ray = Spawn(hit,CosineDirection(hit.ng,key,b));
     }
     return energy;
+}
+
+float3 Continuation(Surface root, float3 nref, uint key, uint participationMask,
+                    out float3 firstWi) {
+    firstWi = CosineDirection(nref,key,0);
+    if (dot(root.ng,firstWi) <= 0) return 0;
+    return TraceTransport(Spawn(root,firstWi),key,participationMask,Pi);
 }

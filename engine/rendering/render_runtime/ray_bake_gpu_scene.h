@@ -39,12 +39,25 @@ class RayBakeGpuScene final {
     [[nodiscard]] auto PollHardwareBuild() -> Result<bool>;
     [[nodiscard]] auto HardwareBuildStats() const noexcept -> RayBakeHardwareBuildStats;
     [[nodiscard]] auto Import(frame_graph::Builder& graph) const -> frame_graph::ResourceHandle;
+    [[nodiscard]] auto GetRuntime() const noexcept -> gpu_runtime::Runtime& { return gpu_; }
+    [[nodiscard]] auto MaskAlphaUploads() const noexcept -> std::uint32_t {
+        return maskAlphaUploads_;
+    }
+    [[nodiscard]] auto HasStorage() const noexcept -> bool { return buffer_.IsValid(); }
+    [[nodiscard]] auto TraceLayout() const noexcept -> std::span<const rhi::BindGroupLayoutEntry>;
+    [[nodiscard]] auto BindTrace(rhi::BindGroupHandle group, rhi::BufferHandle work,
+                                 std::uint64_t workBytes) -> Result<void>;
+    struct TraceResources {
+        frame_graph::ResourceHandle scene, alpha, tlas;
+    };
+    [[nodiscard]] auto ImportTrace(frame_graph::Builder& graph) const -> Result<TraceResources>;
+    [[nodiscard]] auto ReadTrace(frame_graph::Builder& graph, const TraceResources& trace) const
+        -> Result<void>;
     void RecordSubmission(rhi::GpuRetirementToken submitted) noexcept;
     void NotifyUntrackableSubmission() noexcept;
     [[nodiscard]] auto Shutdown() -> Result<void>;
 
   private:
-    friend class LightmapBakeGpuProcessor;
     RayBakeGpuScene(gpu_runtime::Runtime& gpu, std::uint64_t bytes);
 
     struct Hardware;
@@ -65,6 +78,7 @@ class RayBakeGpuScene final {
     rhi::BufferHandle buffer_{};
     rhi::BufferHandle maskAlpha_{};
     std::uint64_t maskAlphaBytes_ = 0;
+    std::uint32_t maskAlphaUploads_ = 0;
     std::optional<rhi::GpuRetirementToken> lastUse_;
     bool traceUsed_ = false;
     bool untrackable_ = false;

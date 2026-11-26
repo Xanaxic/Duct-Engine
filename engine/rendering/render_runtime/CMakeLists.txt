@@ -7,8 +7,6 @@ add_library(duct_render_runtime STATIC
     render_view_request.h
     reflection_bake_gpu_images.cpp
     reflection_bake_gpu_images.h
-    irradiance_bake_gpu_volume.cpp
-    irradiance_bake_gpu_volume.h
     lighting_bake_gpu_processor.cpp
     lighting_bake_gpu_processor.h
     lightmap_bake_gpu_processor.cpp
@@ -52,8 +50,6 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     render_view_request.h
     reflection_bake_gpu_images.cpp
     reflection_bake_gpu_images.h
-    irradiance_bake_gpu_volume.cpp
-    irradiance_bake_gpu_volume.h
     lighting_bake_gpu_processor.cpp
     lighting_bake_gpu_processor.h
     lightmap_bake_gpu_processor.cpp

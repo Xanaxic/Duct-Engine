@@ -249,57 +249,33 @@ atlas. Preparation clears once, then loads the atlas between batches of at most 
 shadow faces. A measured batch above 4 ms reduces subsequent batches to one face. After preparation,
 the six capture faces read the atlas without writing it. A later probe can reuse it only after the
 preceding cube retires. Cancellation retains the frozen world and atlas through the last submitted
-token. Irradiance capture never enters this path.
-NextViews is the sole capture request API and supports a fixed per-frame view budget (reflection
-defaults to one). The product consumer copies each source into an owned three-slot batch pool
-before its graph expires. Each slot owns capture scratch and a fixed statistics buffer and is
-reusable only after its own submission retires. Processing follows the last face in the same graph;
-partial faces do not wait for CPU polling. readyForBatch admits work whenever a slot is available,
-independently of CPU statistics consumption. Complete relocation iterations, bounce rounds and
-stage transitions drain all results and handle errors before adopting output.
-Cancel stops new views but retains submitted work; Shutdown drains those frame slots before
-DetachWorld and before the frozen world, runtime or device is destroyed. Untrackable submission
-must be reported separately and follows the RHI terminal-safety independent-idle teardown contract.
+token. NextViews is the sole Reflection capture request API and supports a fixed per-frame view
+budget (one face by default). The product consumer copies each source into an owned three-slot
+batch pool before its graph expires. Each slot owns capture scratch and radiance validation
+storage, reused only after its own submission retires. The last face, GGX filtering, mip-0 copy,
+half packing and validation readback can share the same graph. Partial cubes do not wait for CPU
+polling. Cancel stops new views; Shutdown waits only for the owner's submitted tokens before
+detaching the frozen world. Untrackable submission uses the RHI terminal-safety path.
 
-GI captures specialize the same HDR request with `captureIrradiance` and an immutable
-`irradianceVolume` set from the previous complete round. Every member reads that same complete
-set; only after all members finish does the owner replace the round. Forward owns the capture pipeline state, unified shaders and atlas
-residency; the service does not bypass that owner. Color alpha carries signed radial meters,
-with sky/clear +65504. No RHI depth readback is involved. The schedule/consumer borrows the frozen world and GPU runtime/device; its scratch resources
-remain owned by the processing service. Distance-only relocation uses the same streaming service at 16² and
-24 faces/frame; the bake owner recaptures at moved positions and owns both iterations. Callers
-retain the frozen world and previous-round resources through submission/retirement, then call
-Shutdown. LightingBakeGpuProcessor performs the existing light, distance, sky, relocation-statistics
-and reflection math through the packaged lighting_bake compute shader. Each batch copies its
-contiguous 32-byte-per-probe statistics once; later irradiance bounces return only error/progress
-information. Relocation's free float/uint lanes carry farthest-front distance/index without changing
-this readback size; formal captures do not compute those unused fields. Fault bits retain their
-original lane. CPU relocation accepts an FP16-safe ellipsoidal
-candidate or retains the original position. A Bake
-reuses operation/resolution-specific scratch and coefficient tables and shares one shader/pipeline
-program across its processors. Final program destruction occurs outside an active native frame;
-submitted resources retire with their own actual submission tokens. Failures remain explicit;
-no automatic CPU processing fallback is used. LightingBake explicitly initializes and owns its
-processing and encoding packages from the product shader library; Instance does not retain a copy
-of that library or expose a generic shader lookup service. The processor's named kernel operations,
-tile counts and result offsets share `shaders/common/lighting_bake_constants.inc` with HLSL. Its
-64-byte parameter POD has size, alignment and every member offset checked at compile time.
+The reflection shader and host share the 32-byte filter/pack ABI in
+`shaders/common/lighting_bake_constants.inc`. A batch reads back one validation word
+(`uint4`) per cube; invalid RGB input or output prevents publication. The encoder consumes
+complete reflection mip chains. The render runtime does not load shader packages for the editor
+or perform CPU fallback processing.
 
-The product owner runs Preview at 32² for two transport rounds, then Final at 64² for one round
-seeded by the complete Preview GPU result. Final reuses relocation, validity and outer Sky.
-Invalid core probes are absent from transport capture lists; seeded fixed tiles and offset/validity
-metadata survive round cloning and complete export. All-invalid transport still prepares and exports
-a whole round without an empty cube capture. Capture budgets, three in-flight batches and 32-byte
-statistics remain unchanged. The owner rejects merged atlases above min(device limit, 16384)
-before capture; immutable residency checks its current device limit before first upload.
+The editor owns one ray scene for irradiance and surface lightmaps. It freezes the authoring
+world, prepares closed-shell projection indices on the worker, then records hardware builds before
+either consumer binds the scene. A batch uses at most 32 probes and a 32 MiB probe workspace
+limit. Placement extends the same 64-ray prefix to 256 or 1024 on near or ambiguous geometry.
+Unchanged quantized positions reuse their original classification. Moved points are traced at
+their selected sample count. Within a single submitted frame the graph chains completed phases
+until a CPU decision or the shared geometric/path quota is reached. Shell and invalid slots
+never enter energy transport. Valid inner probes accumulate in FP32, and complete probes are
+packed into DIRV v3. The editor polls
+native submission tokens, uses the bounded readback queue, and offers the whole result to residency
+before accepting it for publication. Reflection still captures six Forward faces, using completed
+irradiance and lightmaps. The combined atlas limit remains min(device limit, 16384).
 
-IrradianceBakeGpuVolume owns a complete-round atlas set and a padded GPU mirror buffer. A new round
-clones the mirror on GPU, avoiding a copy-source transition of images concurrently sampled by
-Forward. An independent Clone retains its copy source only until the actual initialization
-submission retires; Poll also releases completed ancestors held by a retained complete preview.
-Create's supplied geometry owner has a different lifetime: its geometry image remains borrowed
-and receives subsequent last-use tokens until the destination shuts down. Aborted initialization
-keeps the source for re-recording; submitted cancellation retains it through copy completion.
 RenderIrradianceVolume accepts a scalar resource, a set of per-volume resources, or immutable packed
 GPU bindings. Scalar resources use the same set path. At most 32 volumes share the existing three
 texture bindings; active uniform records are uploaded without the unused array tail. Residency
@@ -309,14 +285,13 @@ volume and stable SceneEntityId, not radiance
 or iteration order. The guard only stabilizes boundary comparison; it does not move p/q or change
 probe interpolation coordinates. An unbaked region has no lighting source; a ready black/unsupported region
 owns its result and never falls back to a coarser region. No cross-volume energy blend is applied.
-These sources use the same uniforms, linear sampler and sampling shader. Whole preview/final tiers export
-through the existing readback queue's capacity, remove padding and use ordinary resource adoption.
+These sources use the same uniforms, linear sampler and sampling shader. Whole preview/final tiers
+use ordinary resource adoption.
 GPU bindings carry the producer-established ShaderRead stage mask. Each atlas import declares that
 initial mask and an explicit Fragment export mask; Forward declares its actual Fragment reads and,
 for sphere previews, the energy/probe-data Vertex reads. FrameGraph expands read visibility even
 when the layout remains ShaderRead, and exports to the declared next-reader stages. Consecutive
-CopyDst writes retain a memory dependency even without a layout change. The mirror buffer
-explicitly exports CopySrc as its next owner state. Empty Compute passes are not publication barriers.
+CopyDst writes retain a memory dependency even without a layout change. Empty Compute passes are not publication barriers.
 Exports split a complete set back into per-volume DIRV v3 resources; publication and scene
 association use the existing single transaction for the entire set. Partial CPU descriptors are
 never registered. Capture near clipping is at most 0.05 m and at most one tenth of the set's

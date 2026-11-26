@@ -295,7 +295,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
         const float3 kD = (1.0.xxx - f) * (1.0 - metallic);
         const IndirectLightingSample indirect = QueryIndirectLighting(
             input.worldPosition, geometricNormal, normal, reflect(-viewDir, normal), viewDir, roughness,
-            environmentParams.x, environmentFlags.x != 0u, environmentFlags.z != 0u);
+            environmentParams.x, environmentFlags.x != 0u);
         const float2 brdf = SampleBrdfLut(float2(nDotV, roughness));
         indirectSpecular = indirect.specularRadiance * (f * brdf.x + brdf.y);
         indirectDiffuse = indirect.coverage > 0.0
@@ -347,10 +347,6 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
 #endif
     float3 color = ComposeIndirectLighting(ambient, indirectOcclusion, aoOnly, direct, emissive,
                                                  environmentFlags.y);
-    if (environmentFlags.z != 0u && alphaParams.y < 1.5) {
-        const float sign = isFrontFace ? 1.0 : -1.0;
-        return float4(max(color, 0.0.xxx), sign * length(input.worldPosition - cameraPosition.xyz));
-    }
     if (alphaParams.y >= 1.5 && (mediumFlags.x | mediumFlags.y) != 0u)
         color = ApplyTransparentMedium(color, input.position.xy, input.worldPosition);
     return float4(max(color, 0.0.xxx), alpha);

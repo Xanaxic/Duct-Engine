@@ -131,6 +131,7 @@ struct RayTriangle {
     std::array<std::uint32_t, 3> indices;
     std::uint32_t material, primitive, submesh;
     std::uint32_t maskCorners = render_runtime::kRayBakeNoAux;
+    std::uint8_t participation = render_runtime::kRayBakeLightmap;
 };
 
 struct RayRange {
@@ -424,8 +425,8 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
     };
 
     std::uint64_t nextPrimitive = 0;
-    Bounds bounds{};
-    bool hasBounds = false;
+    Bounds bounds{}, staticBounds{};
+    bool hasBounds = false, hasStaticBounds = false;
     for (const auto& input : source.instances) {
         const auto& mesh = *input.mesh;
         const auto t = TransformFor(input);
@@ -446,7 +447,8 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
             if (!id)
                 continue;
             const auto mask = materials[*id].emission[3];
-            range.hasOpaqueTriangles |= mask == 0;
+            const bool isStatic = (input.participation & render_runtime::kRayBakeLightmap) != 0;
+            range.hasOpaqueTriangles |= isStatic && mask == 0;
             if (backend == RayBakeBackend::Hardware)
                 range.hardwareRanges.push_back(
                     {submesh, static_cast<std::uint32_t>(basePrimitive) - range.primitiveBase,
@@ -473,12 +475,21 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
                     bounds = {first, first};
                     hasBounds = true;
                 }
-                for (const auto& v : triangle.positions)
+                if (isStatic && !hasStaticBounds) {
+                    const auto first = triangle.positions[0];
+                    staticBounds = {first, first};
+                    hasStaticBounds = true;
+                }
+                for (const auto& v : triangle.positions) {
                     bounds.Include(v);
+                    if (isStatic)
+                        staticBounds.Include(v);
+                }
                 ++range.count;
-                range.opaqueCount += mask == 0;
+                range.opaqueCount += isStatic && mask == 0;
                 geometry.maskTriangles += mask != 0;
                 if (backend == RayBakeBackend::Software) {
+                    triangle.participation = input.participation;
                     if (triangles.size() == std::numeric_limits<std::uint32_t>::max() /
                                                 (sizeof(GpuBakeTriangle) / sizeof(BakeUint4)))
                         return Result<RayGeometry>::Err(
@@ -497,7 +508,8 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
     }
     geometry.alphaSourcePlanes = maskPlanes.size();
     geometry.alphaUniquePlanes = uniquePlanes.size();
-    geometry.worldOrigin = (bounds.min + bounds.max) * .5;
+    const auto& originBounds = hasStaticBounds ? staticBounds : bounds;
+    geometry.worldOrigin = (originBounds.min + originBounds.max) * .5;
     for (std::size_t i = 0; i < triangles.size(); ++i) {
         if (IsCancelled(cancelled, i))
             return Result<RayGeometry>::Err(Cancelled());
@@ -1006,7 +1018,7 @@ struct Bvh {
                 const auto* t = (*p)->triangle;
                 const auto& v = t->positions;
                 out.triangles.push_back({Pack(v[0], t->material), Pack(v[1], t->primitive),
-                                         Pack(v[2], render_runtime::kRayBakeLightmap),
+                                         Pack(v[2], t->participation),
                                          Pack(t->ng, t->maskCorners)});
             }
         } else {
@@ -1152,15 +1164,12 @@ auto Append(std::vector<BakeUint4>& buffer, std::span<T, Extent> records,
 
 } // namespace
 
-auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistry& assets,
-                        resource::Registry& resources, core::AssetId fallbackEnvironment)
-    -> Result<RayBakeScene> {
+auto CollectRayBakeScene(scene::World& snapshot, const resource::AssetRegistry& assets,
+                         resource::Registry& resources, std::uint8_t participation,
+                         core::AssetId fallbackEnvironment) -> Result<RayBakeScene> {
     const auto started = platform::ReadMonotonicTimeNs();
     // Only the editor thread accesses the ECS and resource registries.
-    ecs::World ecs;
-    scene::World snapshot(ecs);
-    DUCT_TRY(author.CloneTo(snapshot));
-    scene::ComputeWorldTransforms(ecs).OnUpdate();
+    auto& ecs = snapshot.GetWorld();
     RayBakeScene source{.meshes = ResourceLease(resources),
                         .shadingResources = ResourceLease(resources)};
     const auto holdMaterial = [&](core::AssetId material) -> Result<void> {
@@ -1188,8 +1197,11 @@ auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistr
     ecs.ForEachEntityWith<const scene::SceneId, const scene::MeshRenderer,
                           const scene::LocalToWorld>(
         [&](auto entity, const auto& id, const auto& renderer, const auto& transform) {
-            if (gathered.IsErr() || !renderer.visible ||
-                renderer.mobility != scene::MeshMobility::Static || renderer.meshRef.IsNull())
+            const bool isStatic = renderer.mobility == scene::MeshMobility::Static;
+            const auto mask = static_cast<std::uint8_t>(
+                isStatic ? (participation | render_runtime::kRayBakeLightmap)
+                         : (participation & render_runtime::kRayBakeProbe));
+            if (gathered.IsErr() || !renderer.visible || mask == 0 || renderer.meshRef.IsNull())
                 return;
             gathered = [&]() -> Result<void> {
                 const auto meshId = renderer.meshRef.assetId;
@@ -1204,7 +1216,8 @@ auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistr
                                                 .name = snapshot.GetName(entity),
                                                 .meshAsset = meshId,
                                                 .geometryKey = artifact,
-                                                .mesh = &mesh.get()};
+                                                .mesh = &mesh.get(),
+                                                .participation = mask};
                 if (receiver.name.empty())
                     receiver.name = core::FormatGuid(receiver.instanceKey);
                 for (const auto& material : renderer.materials)
@@ -1218,7 +1231,8 @@ auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistr
         });
     DUCT_TRY(std::move(gathered));
     std::ranges::sort(source.instances, {}, [](const auto& input) {
-        return std::tuple{input.instanceKey.hi, input.instanceKey.lo};
+        const bool probeOnly = (input.participation & render_runtime::kRayBakeLightmap) == 0;
+        return std::tuple{probeOnly, input.instanceKey.hi, input.instanceKey.lo};
     });
 
     scene_renderer::RenderLightingSystem(ecs).OnUpdate();
@@ -1255,6 +1269,21 @@ auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistr
         source.environment = &sky.get();
         source.environmentAsset = environment;
     }
+    source.freezeMs = ElapsedMs(started);
+    return Result<RayBakeScene>::Ok(std::move(source));
+}
+
+auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistry& assets,
+                        resource::Registry& resources, core::AssetId fallbackEnvironment)
+    -> Result<RayBakeScene> {
+    const auto started = platform::ReadMonotonicTimeNs();
+    ecs::World ecs;
+    scene::World snapshot(ecs);
+    DUCT_TRY(author.CloneTo(snapshot));
+    scene::ComputeWorldTransforms(ecs).OnUpdate();
+    DUCT_TRY_ASSIGN(auto source,
+                    CollectRayBakeScene(snapshot, assets, resources,
+                                        render_runtime::kRayBakeLightmap, fallbackEnvironment));
     source.freezeMs = ElapsedMs(started);
     return Result<RayBakeScene>::Ok(std::move(source));
 }
@@ -1308,7 +1337,8 @@ auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometr
             packed.hardware.push_back({.mesh = gpu.mesh,
                                        .geometryKey = gpu.geometryKey,
                                        .objectToBake = gpu.objectToBake,
-                                       .ranges = std::exchange(gpu.ranges, {})});
+                                       .ranges = std::exchange(gpu.ranges, {}),
+                                       .participation = instance.participation});
             geometryWords.clear();
             primitiveCount = 0;
             return Result<void>::Ok();

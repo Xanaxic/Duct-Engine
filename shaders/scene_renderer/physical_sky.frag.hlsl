@@ -60,5 +60,5 @@ float4 main(PixelInput input) : SV_Target0 {
         color += irradiation * parameters.transmission.rgb *
             (limb * inverseArea * diskCoverage * horizonCoverage);
     }
-    return float4(LimitSkyRadiance(color), environmentFlags.z != 0 ? 65504.0 : 1.0);
+    return float4(LimitSkyRadiance(color), 1.0);
 }

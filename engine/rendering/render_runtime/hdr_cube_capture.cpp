@@ -50,23 +50,21 @@ auto HdrCubeCapture::Create(gpu_runtime::Runtime& gpu, Instance& renderer,
     result->positions_.assign(positions.begin(), positions.end());
     result->schedule_ = std::move(schedule);
     DUCT_TRY_ASSIGN(result->world_, renderer.AttachWorld(frozenWorld));
-    if (!result->schedule_.captureIrradiance) {
-        const auto canCast = [&]<class Light> {
-            bool enabled = false;
-            frozenWorld.world->ForEachEntityWith<const Light>(
-                [&](auto, const Light& light) { enabled |= light.enabled && light.castsShadow; });
-            return enabled;
-        };
-        if (canCast.operator()<scene::PointLight>() || canCast.operator()<scene::SpotLight>() ||
-            canCast.operator()<scene::RectangleLight>()) {
-            auto shadows = std::make_shared<render::ReflectionShadowCapture>();
-            shadows->probeIndex = positions.size();
-            shadows->projection = result->projection_;
-            shadows->extent = {size, size};
-            shadows->strictBudget = result->schedule_.strictLocalShadowBudget;
-            shadows->inputRevision = std::move(result->schedule_.inputRevision);
-            result->reflectionShadows_ = std::move(shadows);
-        }
+    const auto canCast = [&]<class Light> {
+        bool enabled = false;
+        frozenWorld.world->ForEachEntityWith<const Light>(
+            [&](auto, const Light& light) { enabled |= light.enabled && light.castsShadow; });
+        return enabled;
+    };
+    if (canCast.operator()<scene::PointLight>() || canCast.operator()<scene::SpotLight>() ||
+        canCast.operator()<scene::RectangleLight>()) {
+        auto shadows = std::make_shared<render::ReflectionShadowCapture>();
+        shadows->probeIndex = positions.size();
+        shadows->projection = result->projection_;
+        shadows->extent = {size, size};
+        shadows->strictBudget = result->schedule_.strictLocalShadowBudget;
+        shadows->inputRevision = std::move(result->schedule_.inputRevision);
+        result->reflectionShadows_ = std::move(shadows);
     }
     return Result<std::unique_ptr<HdrCubeCapture>>::Ok(std::move(result));
 }
@@ -140,13 +138,8 @@ auto HdrCubeCapture::MakeView(std::size_t index) const -> Result<CubeCaptureView
         .extent = {size_, size_},
         .displayNamePrefix = "Reflection capture",
         .captureReflectionRadiance = true,
-        .captureIrradiance = schedule_.captureIrradiance,
         .reflectionShadows = reflectionShadows_,
         .irradianceVolume = schedule_.irradianceVolume};
-    if (schedule_.captureIrradiance) {
-        result.request.clearColor.a = 65504;
-        result.request.displayNamePrefix = "Irradiance capture";
-    }
     return Result<CubeCaptureView>::Ok(std::move(result));
 }
 

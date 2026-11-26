@@ -290,8 +290,7 @@ void main() {
         vec3 kD = (vec3(1.0) - f) * (1.0 - metallic);
         IndirectLightingSample indirect = QueryIndirectLighting(
             vWorldPosition, geometricNormal, normal, reflect(-viewDir, normal), viewDir, roughness,
-            environmentData.params.x, frame.environmentFlags.x != 0u,
-            frame.environmentFlags.z != 0u);
+            environmentData.params.x, frame.environmentFlags.x != 0u);
         vec2 brdf = SampleBrdfLut(vec2(nDotV, roughness));
         indirectSpecular = indirect.specularRadiance * (f * brdf.x + brdf.y);
         indirectDiffuse = indirect.coverage > 0.0
@@ -343,10 +342,6 @@ void main() {
 #endif
     vec3 color = ComposeIndirectLighting(ambient, indirectOcclusion, aoOnly, direct, emissive,
                                         frame.environmentFlags.y);
-    if (frame.environmentFlags.z != 0u && material.alphaParams.y < 1.5) {
-        float sign = gl_FrontFacing ? 1.0 : -1.0;
-        alpha = sign * length(vWorldPosition - frame.cameraPosition.xyz);
-    }
     if (material.alphaParams.y >= 1.5 && (frame.mediumFlags.x | frame.mediumFlags.y) != 0u)
         color = ApplyTransparentMedium(color, gl_FragCoord.xy, vWorldPosition);
     outColor = vec4(max(color, vec3(0.0)), alpha);

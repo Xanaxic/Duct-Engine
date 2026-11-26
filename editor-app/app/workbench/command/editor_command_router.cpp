@@ -486,6 +486,9 @@ auto CommandRouter::RegisterBuiltinCommands() -> Result<void> {
     };
     DUCT_TRY(registerLighting("duct.command.scene.lighting.bake", "Bake",
                               &DomainSession::BakeAvailability, &LightingBake::Bake));
+    DUCT_TRY(registerLighting("duct.command.scene.lighting.bake_irradiance", "Bake Irradiance Only",
+                              &DomainSession::BakeIrradianceAvailability,
+                              &LightingBake::BakeIrradianceOnly));
     DUCT_TRY(registerLighting("duct.command.scene.lighting.bake_lightmaps", "Bake Lightmaps Only",
                               &DomainSession::BakeLightmapsAvailability,
                               &LightingBake::BakeLightmapsOnly));

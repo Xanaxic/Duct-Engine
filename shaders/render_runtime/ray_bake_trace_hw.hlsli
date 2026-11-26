@@ -2,9 +2,10 @@
 // rows with base primitive, geometry table address, and mirrored flag in their .w lanes.
 // Each geometry record carries the face table address, source ordinal and material ID.
 // The face table is shared by mesh artifact: each face stores an object-space normal and anchor.
-bool TraceHardware(Ray ray, RayBakePolicy policy, bool anyHit, out RayBakeHit hit) {
+bool TraceRay(Ray ray, RayBakePolicy policy, uint operation, float4 opposite, out RayBakeHit hit) {
     hit = (RayBakeHit)0;
-    if ((policy.participationMask & DUCT_RAY_BAKE_LIGHTMAP) == 0 || sceneData[0].y == 0)
+    const uint mask = policy.participationMask & (DUCT_RAY_BAKE_LIGHTMAP | DUCT_RAY_BAKE_PROBE);
+    if (mask == 0 || sceneData[0].y == 0)
         return false;
 
     const float magnitude = max(abs(ray.p.x), max(abs(ray.p.y), abs(ray.p.z)));
@@ -15,7 +16,7 @@ bool TraceHardware(Ray ray, RayBakePolicy policy, bool anyHit, out RayBakeHit hi
     desc.TMin = 0;
     desc.TMax = policy.tMax + backBias;
     RayQuery<RAY_FLAG_NONE> query;
-    query.TraceRayInline(bakeTlas, RAY_FLAG_FORCE_NON_OPAQUE, 255, desc);
+    query.TraceRayInline(bakeTlas, RAY_FLAG_FORCE_NON_OPAQUE, mask, desc);
 
     bool found = false;
     float bound = policy.tMax;
@@ -53,18 +54,30 @@ bool TraceHardware(Ray ray, RayBakePolicy policy, bool anyHit, out RayBakeHit hi
         if (aux != DUCT_RAY_BAKE_NO_AUX &&
             !EvaluateMaskCoverage(geometry.z, aux, float3(1 - uv.x - uv.y, uv)))
             continue;
+        const float3 ng = normalize(mul(float3x3(asfloat(nx.xyz), asfloat(ny.xyz), asfloat(nz.xyz)),
+                                       normal));
+        const bool front = dot(ng, ray.d) < 0;
+        float planeOffset = 0;
+        if (operation == RayPlacement || operation == RayCounterface) {
+            if (operation == RayCounterface && (!front || !all(ng == -opposite.xyz)))
+                continue;
+            const float3 bakeAnchor = mul(query.CandidateObjectToWorld3x4(), float4(anchor, 1));
+            planeOffset = PlacementPlaneOffset(ng, bakeAnchor);
+            if (operation == RayCounterface && planeOffset != -opposite.w)
+                continue;
+        }
         hit.t = t;
         hit.primitiveId = id;
         hit.materialId = geometry.z;
-        hit.ng = normalize(mul(float3x3(asfloat(nx.xyz), asfloat(ny.xyz), asfloat(nz.xyz)),
-                               normal));
+        hit.ng = ng;
         hit.barycentrics = float3(1 - uv.x - uv.y, nz.w != 0 ? uv.yx : uv);
-        hit.frontFace = dot(hit.ng, ray.d) < 0;
+        hit.frontFace = front;
         hit.auxIndex = aux;
+        hit.planeOffset = planeOffset;
         found = true;
         bound = t;
         query.CommitNonOpaqueTriangleHit();
-        if (anyHit) {
+        if (operation == RayShadow || operation == RayCounterface) {
             query.Abort();
             break;
         }
@@ -73,10 +86,10 @@ bool TraceHardware(Ray ray, RayBakePolicy policy, bool anyHit, out RayBakeHit hi
 }
 
 bool TraceClosest(Ray ray, RayBakePolicy policy, out RayBakeHit hit) {
-    return TraceHardware(ray, policy, false, hit);
+    return TraceRay(ray, policy, RayClosest, 0, hit);
 }
 
 bool TraceAnyHit(Ray ray, RayBakePolicy policy) {
     RayBakeHit ignored;
-    return TraceHardware(ray, policy, true, ignored);
+    return TraceRay(ray, policy, RayShadow, 0, ignored);
 }

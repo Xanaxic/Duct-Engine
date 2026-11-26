@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/sha256.h"
+#include "engine/core/log/log.h"
 #include "engine/core/math/epsilon.h"
 #include "engine/ecs/world.h"
 #include "engine/rendering/render_core/render_indirect_lighting.h"
@@ -26,6 +27,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <map>
 #include <tuple>
@@ -170,7 +172,8 @@ auto CaptureLightingBakeInputs(
     scene::ComputeWorldTransforms(world).OnUpdate();
     // Entity order in an ECS is not persistent identity. Sort physical records by SceneEntityId.
     std::map<std::pair<std::uint64_t, std::uint64_t>, InputBytes> giRecords, reflectionRecords;
-    std::map<std::tuple<std::uint64_t, std::uint64_t, unsigned>, InputBytes> localLights;
+    std::map<std::tuple<std::uint64_t, std::uint64_t, unsigned>, InputBytes> localLights,
+        giLocalLights;
     bool activeEnvironment = false;
     bool hasPhysicalSky = false;
     world.ForEachEntityWith<const scene::EnvironmentComponent>([&](auto, const auto& sky) {
@@ -221,12 +224,13 @@ auto CaptureLightingBakeInputs(
                 }
                 gi.Vector(light->color);
                 gi.Float(light->intensity);
-                gi.Float(light->ambientStrength);
-                gi.Float(light->shadowDepthBias);
-                gi.Float(light->shadowNormalOffset);
-                gi.Float(light->shadowDistance);
-                gi.Float(light->angularDiameter);
-                gi.Number(light->castsShadow);
+                reflection.Text("directional controls");
+                reflection.Float(light->ambientStrength);
+                reflection.Float(light->shadowDepthBias);
+                reflection.Float(light->shadowNormalOffset);
+                reflection.Float(light->shadowDistance);
+                reflection.Float(light->angularDiameter);
+                reflection.Number(light->castsShadow);
             }
             if (const auto* sky = world.TryGetComponent<scene::EnvironmentComponent>(entity);
                 sky && sky->isActive) {
@@ -274,7 +278,6 @@ auto CaptureLightingBakeInputs(
                 if (energy == 0.0F || !math::IsFinite(position))
                     return;
                 InputBytes record;
-                record.Number(light->baked);
                 record.CanonicalVector(position);
                 if constexpr (spot || rect) {
                     const auto q = transform.rotation;
@@ -293,6 +296,9 @@ auto CaptureLightingBakeInputs(
                     record.CanonicalFloat(light->width);
                     record.CanonicalFloat(light->height);
                 }
+                const auto identity = std::tuple{key.first, key.second, kind};
+                giLocalLights.emplace(identity, record);
+                record.Number(light->baked);
                 const bool shadows =
                     light->castsShadow && scene::ValidateLocalLightShadowFields(
                                               light->shadowDepthBias, light->shadowNormalOffset);
@@ -306,7 +312,7 @@ auto CaptureLightingBakeInputs(
                             record.CanonicalFloat(light->sourceRadius);
                     }
                 }
-                localLights.emplace(std::tuple{key.first, key.second, kind}, std::move(record));
+                localLights.emplace(identity, std::move(record));
             };
             using scene_renderer::LocalLightKind;
             local(world.TryGetComponent<scene::PointLight>(entity),
@@ -318,11 +324,8 @@ auto CaptureLightingBakeInputs(
         });
     InputBytes gi;
     // Algorithm identity invalidates existing bakes without changing the DIRV storage format.
-    gi.Text("irradiance-visibility");
-    gi.Number(3);
-    gi.Float(render::kIrradianceNormalBiasScale);
-    gi.Float(render::kIrradianceNormalBiasMaxMeters);
-    gi.Float(render::kIrradianceViewBiasMeters);
+    gi.Text("irradiance-ray-transport");
+    gi.Number(1);
     const auto append = [](InputBytes& output, const auto& records) {
         for (const auto& [id, record] : records) {
             output.Number(id.first);
@@ -332,6 +335,15 @@ auto CaptureLightingBakeInputs(
         }
     };
     append(gi, giRecords);
+    gi.Number(giLocalLights.size());
+    for (const auto& [id, record] : giLocalLights) {
+        const auto [hi, lo, kind] = id;
+        gi.Number(hi);
+        gi.Number(lo);
+        gi.Number(kind);
+        gi.Number(record.bytes.size());
+        gi.bytes.insert(gi.bytes.end(), record.bytes.begin(), record.bytes.end());
+    }
     if (!activeEnvironment && environmentFallback) {
         gi.Text("fallback");
         gi.Asset(environmentFallback->environmentAssetId, assets);
@@ -376,13 +388,26 @@ auto FrozenLightingScene::Freeze(
     const scene::World& author, const resource::AssetRegistry& assets,
     resource::Registry& resources,
     std::optional<scene_renderer::RenderSceneEnvironmentFallback> environmentFallback,
-    std::string_view lightmapRevision) -> Result<std::unique_ptr<FrozenLightingScene>> {
+    std::string_view lightmapRevision, std::optional<RayBakeScene>* sharedRays,
+    std::uint8_t participation) -> Result<std::unique_ptr<FrozenLightingScene>> {
+    const auto started = std::chrono::steady_clock::now();
     auto result = std::make_unique<FrozenLightingScene>(resources);
     DUCT_TRY(author.CloneTo(*result->scene_));
+    result->transforms_->OnUpdate();
+    // Collect from the author snapshot, not after reflection's resource substitutions.
+    std::optional<RayBakeScene> rays;
+    if (sharedRays) {
+        const auto fallback =
+            environmentFallback ? environmentFallback->environmentAssetId : core::AssetId{};
+        DUCT_TRY_ASSIGN(
+            rays, CollectRayBakeScene(*result->scene_, assets, resources, participation, fallback));
+        rays->freezeMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+                .count();
+    }
     const auto* mounted = result->scene_->GetLightmaps();
     if (!mounted || lightmapRevision.empty() || mounted->inputRevision != lightmapRevision)
         DUCT_TRY(result->SetMountedLightmap(nullptr));
-    result->transforms_->OnUpdate();
     auto status = Result<void>::Ok();
     std::vector<ecs::EntityHandle> probes;
     result->world_->ForEachEntityWith<const scene::ReflectionProbe>(
@@ -442,13 +467,16 @@ auto FrozenLightingScene::Freeze(
     std::ranges::sort(result->irradiance_, [](const auto& a, const auto& b) {
         return render_assets::IrradianceRegionPrecedes(a.grid, a.entity, b.grid, b.entity);
     });
-    // A new request never starts from previously authored GI. The capture request supplies only
-    // its own previous complete round; final-tier round one receives an independent zero atlas.
+    // The ray scene never samples authored GI. Reflection receives the explicitly selected
+    // complete irradiance snapshot in its view request instead of resolving it from this world.
     for (auto entity : volumes)
         DUCT_TRY(result->world_->RemoveComponent<scene::IrradianceVolume>(entity));
 
-    if (result->probes_.empty() && result->irradiance_.empty())
+    if (result->probes_.empty() && result->irradiance_.empty()) {
+        if (sharedRays)
+            *sharedRays = std::move(rays);
         return Result<std::unique_ptr<FrozenLightingScene>>::Ok(std::move(result));
+    }
     FrozenResources held{.assets = assets,
                          .resources = resources,
                          .lease = result->resources_,
@@ -465,50 +493,36 @@ auto FrozenLightingScene::Freeze(
             }
         });
     DUCT_TRY(std::move(status));
-    // Prepare containment once from the exact frozen opaque geometry. This does not bake
-    // lighting or read GPU faces; a probe query is bounded by each component's AABB first.
-    result->world_->ForEachEntityWith<const scene::MeshRenderer, const scene::LocalToWorld>(
-        [&](auto, const auto& renderer, const auto& transform) {
-            if (status.IsErr() || !renderer.visible || renderer.meshRef.IsNull())
-                return;
-            auto prepare = [&]() -> Result<void> {
-                DUCT_TRY_ASSIGN(auto mesh, resources.Get(renderer.meshRef.GetCachedHandle()));
-                std::vector<math::float3> positions;
-                for (const auto& vertex : mesh.get().GetVertices()) {
-                    const auto p =
-                        transform.matrix *
-                        math::float4{vertex.position.x, vertex.position.y, vertex.position.z, 1};
-                    positions.push_back({p.x, p.y, p.z});
-                }
-                std::vector<std::uint32_t> indices;
-                for (const auto& submesh : mesh.get().GetSubMeshes()) {
-                    if (submesh.materialSlot < renderer.materials.size() &&
-                        !renderer.materials[submesh.materialSlot].IsNull()) {
-                        DUCT_TRY_ASSIGN(
-                            auto material,
-                            resources.Get(
-                                renderer.materials[submesh.materialSlot].GetCachedHandle()));
-                        if (material.get().GetAlphaMode() != resource::MaterialAlphaMode::Opaque)
-                            continue;
+    // Pin mesh data on the owner thread. Welding and indexing run on the bake worker.
+    if ((participation & render_runtime::kRayBakeProbe) != 0) {
+        result->world_->ForEachEntityWith<const scene::MeshRenderer, const scene::LocalToWorld>(
+            [&](auto, const auto& renderer, const auto& transform) {
+                if (status.IsErr() || !renderer.visible || renderer.meshRef.IsNull())
+                    return;
+                status = [&]() -> Result<void> {
+                    DUCT_TRY_ASSIGN(auto mesh, resources.Get(renderer.meshRef.GetCachedHandle()));
+                    ShellInput input{.transform = transform.matrix, .mesh = &mesh.get()};
+                    for (const auto& submesh : mesh.get().GetSubMeshes()) {
+                        if (submesh.materialSlot < renderer.materials.size() &&
+                            !renderer.materials[submesh.materialSlot].IsNull()) {
+                            DUCT_TRY_ASSIGN(
+                                auto material,
+                                resources.Get(
+                                    renderer.materials[submesh.materialSlot].GetCachedHandle()));
+                            if (material.get().GetAlphaMode() !=
+                                resource::MaterialAlphaMode::Opaque)
+                                continue;
+                        }
+                        input.indices.push_back(mesh.get().GetIndices().subspan(
+                            submesh.indexOffset, submesh.indexCount));
                     }
-                    const auto part =
-                        mesh.get().GetIndices().subspan(submesh.indexOffset, submesh.indexCount);
-                    indices.insert(indices.end(), part.begin(), part.end());
-                }
-                const auto& m = transform.matrix.m;
-                const math::float3 x{m[0][0], m[0][1], m[0][2]}, y{m[1][0], m[1][1], m[1][2]},
-                    z{m[2][0], m[2][1], m[2][2]};
-                if (math::Dot(math::Cross(x, y), z) < 0)
-                    for (std::size_t i = 0; i < indices.size(); i += 3)
-                        std::swap(indices[i + 1], indices[i + 2]);
-                auto solid = render_assets::MakeIrradianceSolid(positions, indices);
-                if (!solid.triangles.empty())
-                    result->solids_.push_back(std::move(solid));
-                return Result<void>::Ok();
-            };
-            status = prepare();
-        });
-    DUCT_TRY(std::move(status));
+                    if (!input.indices.empty())
+                        result->shellInputs_.push_back(std::move(input));
+                    return Result<void>::Ok();
+                }();
+            });
+        DUCT_TRY(std::move(status));
+    }
     std::uint32_t activeEnvironments = 0;
     result->world_->ForEachEntityWith<scene::EnvironmentComponent>(
         [&](ecs::EntityHandle, scene::EnvironmentComponent& environment) {
@@ -536,6 +550,8 @@ auto FrozenLightingScene::Freeze(
     }
     std::ranges::sort(result->sourceAssets_,
                       [](auto a, auto b) { return a.hi != b.hi ? a.hi < b.hi : a.lo < b.lo; });
+    if (sharedRays)
+        *sharedRays = std::move(rays);
     return Result<std::unique_ptr<FrozenLightingScene>>::Ok(std::move(result));
 }
 
@@ -560,9 +576,44 @@ auto FrozenLightingScene::SkyProbeCount() const noexcept -> std::uint32_t {
     return count;
 }
 
+void FrozenLightingScene::BuildProjectedQueries(const std::atomic_bool& cancelled) {
+    const auto started = std::chrono::steady_clock::now();
+    for (const auto& input : shellInputs_) {
+        std::vector<math::float3> positions;
+        positions.reserve(input.mesh->GetVertices().size());
+        for (const auto& vertex : input.mesh->GetVertices()) {
+            if ((positions.size() & 4095u) == 0 && cancelled.load(std::memory_order_relaxed))
+                return;
+            const auto p = input.transform *
+                           math::float4{vertex.position.x, vertex.position.y, vertex.position.z, 1};
+            positions.push_back({p.x, p.y, p.z});
+        }
+        std::vector<std::uint32_t> indices;
+        for (const auto part : input.indices)
+            indices.insert(indices.end(), part.begin(), part.end());
+        const auto& m = input.transform.m;
+        const math::float3 x{m[0][0], m[0][1], m[0][2]}, y{m[1][0], m[1][1], m[1][2]},
+            z{m[2][0], m[2][1], m[2][2]};
+        if (math::Dot(math::Cross(x, y), z) < 0)
+            for (std::size_t i = 0; i < indices.size(); i += 3)
+                std::swap(indices[i + 1], indices[i + 2]);
+        auto solid = render_assets::MakeIrradianceSolid(positions, indices, &cancelled);
+        if (cancelled.load(std::memory_order_relaxed))
+            return;
+        if (!solid.triangles.empty()) {
+            solid.BuildProjection();
+            solids_.push_back(std::move(solid));
+        }
+    }
+    shellInputs_.clear();
+    DUCT_LOG_INFO(
+        log::Category{"LightingBake"}, "Irradiance shell build: shells=%zu ms=%.3f", solids_.size(),
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+            .count());
+}
 auto FrozenLightingScene::IsInsideSolid(math::float3 position) const noexcept -> bool {
-    return std::ranges::any_of(solids_,
-                               [&](const auto& solid) { return solid.Contains(position); });
+    return std::ranges::any_of(
+        solids_, [&](const auto& solid) { return solid.ContainsProjected(position); });
 }
 
 auto FrozenLightingScene::RenderWorld() noexcept -> scene_renderer::RenderSceneWorldDesc {

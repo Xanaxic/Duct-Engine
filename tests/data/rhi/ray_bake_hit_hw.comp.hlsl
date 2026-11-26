@@ -45,13 +45,14 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= 9) {
         const bool hole = (id.x & 1u) != 0;
         const float x = hole ? .625 : .125;
-        start.p.xy = id.x >= 11 ? float2(4 - 2 * x, .75) : float2(x, .25);
-        const Ray sample = Spawn(start, float3(0, 0, -1));
+        start.p.xy = id.x >= 11 && id.x < 13 ? float2(4 - 2 * x, .75) : float2(x, .25);
+        const Ray sample = SpawnAtProbe(start.p, float3(0, 0, -1));
+        const uint participation = id.x == 13 ? DUCT_RAY_BAKE_LIGHTMAP : DUCT_RAY_BAKE_PROBE;
         RayBakeHit visible;
         const bool closest = TraceClosest(
-            sample, MakeRayBakePolicy(sample, 3.0, DUCT_RAY_BAKE_LIGHTMAP), visible);
+            sample, MakeRayBakePolicy(sample, 3.0, participation), visible);
         const bool shadow = TraceAnyHit(
-            sample, MakeRayBakePolicy(sample, 1.5, DUCT_RAY_BAKE_LIGHTMAP));
+            sample, MakeRayBakePolicy(sample, 1.5, participation));
         output[id.x] = float4(closest, shadow, visible.t, visible.materialId == 1);
         return;
     }

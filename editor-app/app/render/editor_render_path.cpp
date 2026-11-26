@@ -1340,18 +1340,20 @@ auto EditorRenderPath::Tick(app::EngineContext& engine) -> Result<void> {
     }
     if (impl_->lightingTrace.Enabled()) {
         std::optional<LightingBakeTraceFrame> sample;
-        if (lighting)
-            if (const auto* capture = lighting->Capture()) {
-                const auto& status = lighting->Status();
+        if (lighting && lighting->HasWork()) {
+            const auto& status = lighting->Status();
+            if (status.stage == LightingBakeStage::IrradiancePreview ||
+                status.stage == LightingBakeStage::IrradianceFinal || lighting->Capture()) {
+                const auto* capture = lighting->Capture();
                 sample = LightingBakeTraceFrame{
                     .stage = static_cast<std::uint32_t>(status.stage),
-                    .round = status.round,
-                    .size = capture->FaceSize(),
+                    .size = capture ? capture->FaceSize() : 0,
                     .faces = static_cast<std::uint32_t>(impl_->lightingCaptureViews.size()),
                     .completedProbes = status.completedProbes,
                     .totalProbes = status.totalProbes,
                     .waitingForBatch = captureBatchWait};
             }
+        }
         if (impl_->lightingTrace.PrepareFrame(lighting ? lighting->BakeStartedNs() : std::nullopt,
                                               sample, platform::ReadMonotonicTimeNs()) &&
             engine.applicationControl)

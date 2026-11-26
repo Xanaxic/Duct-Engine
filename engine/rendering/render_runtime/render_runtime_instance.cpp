@@ -49,7 +49,6 @@ namespace {
     capture.frameKind = request.frameKind;
     capture.exposureContext = request.exposureContext;
     capture.captureReflectionRadiance = request.captureReflectionRadiance;
-    capture.captureIrradiance = request.captureIrradiance;
     capture.reflectionProbePreviews = request.reflectionProbePreviews;
     capture.reflectionPreview = request.reflectionPreview;
     capture.irradiancePreview = request.irradianceVolume;
@@ -343,7 +342,6 @@ auto Instance::Extract(const render::FrameSnapshot& snapshot, render::FrameConte
             .owner = request.owner,
             .displayNamePrefix = request.displayNamePrefix,
             .captureReflectionRadiance = request.captureReflectionRadiance,
-            .captureIrradiance = request.captureIrradiance,
             .reflectionShadows = std::move(request.reflectionShadows),
             .enableDepthNormalPrepass = request.enableDepthNormalPrepass,
             .requestSceneMotionReadback = request.requestSceneMotionReadback,

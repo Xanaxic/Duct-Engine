@@ -25,8 +25,8 @@
 
 namespace duct::render_pipeline_forward {
 
-auto MakeDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::Format depthFormat,
-                                bool captureIrradiance) -> Result<DrawQueuePipelineState> {
+auto MakeDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::Format depthFormat)
+    -> Result<DrawQueuePipelineState> {
     DrawQueuePipelineState state;
     state.depthStencil.depthTestEnable = true;
     state.depthStencil.depthCompareOp = rhi::CompareOp::Less;
@@ -40,10 +40,6 @@ auto MakeDrawQueuePipelineState(scene_renderer::RenderQueue queue, rhi::Format d
     case scene_renderer::RenderQueue::Transparent:
         state.depthStencil.depthWriteEnable = false;
         state.colorBlend = rhi::ColorBlendState::AlphaBlend();
-        if (captureIrradiance) {
-            state.colorBlend.srcAlphaBlendFactor = rhi::BlendFactor::Zero;
-            state.colorBlend.dstAlphaBlendFactor = rhi::BlendFactor::One;
-        }
         return Result<DrawQueuePipelineState>::Ok(state);
     case scene_renderer::RenderQueue::ShadowCaster:
         break;
@@ -383,17 +379,16 @@ auto GeometryPass::Create(
 
 auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool doubleSided,
                                        const math::float4x4& model, bool shadowed,
-                                       bool indirectDebug, bool captureIrradiance,
-                                       bool depthPrepassed, bool volumetric)
+                                       bool indirectDebug, bool depthPrepassed, bool volumetric)
     -> Result<rhi::PipelineHandle> {
     const bool reflected = IsReflectedTransform(model);
     const bool transparent = queue == scene_renderer::RenderQueue::Transparent;
     const bool useIndirectDebugShader = indirectDebug && !clustered_;
     const bool usePrepassDepth = depthPrepassed && !transparent;
-    const std::size_t index = (usePrepassDepth ? 32U : 0U) | (captureIrradiance ? 16U : 0U) |
-                              (useIndirectDebugShader ? 8U : 0U) | (transparent ? 4U : 0U) |
-                              (doubleSided ? 2U : 0U) | (reflected ? 1U : 0U);
-    const bool froxel = volumetric && transparent && !indirectDebug && !captureIrradiance;
+    const std::size_t index = (usePrepassDepth ? 16U : 0U) | (useIndirectDebugShader ? 8U : 0U) |
+                              (transparent ? 4U : 0U) | (doubleSided ? 2U : 0U) |
+                              (reflected ? 1U : 0U);
+    const bool froxel = volumetric && transparent && !indirectDebug;
     auto& pipeline = froxel ? froxelPipelines_[shadowed][index & 3U]
                             : (shadowed ? shadowedPipelines_ : pipelines_)[index];
     if (pipeline.IsValid())
@@ -401,7 +396,7 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     const rhi::VertexBufferLayoutDesc vertices{.binding = 0,
                                                .stride = sizeof(resource::StaticMeshVertex),
                                                .attributes = kStaticVertexAttributes};
-    DUCT_TRY_ASSIGN(auto state, MakeDrawQueuePipelineState(queue, depthFormat_, captureIrradiance));
+    DUCT_TRY_ASSIGN(auto state, MakeDrawQueuePipelineState(queue, depthFormat_));
     rhi::GraphicsPipelineDesc desc;
     if (usePrepassDepth) {
         state.depthStencil.depthCompareOp = rhi::CompareOp::Equal;
@@ -441,7 +436,7 @@ auto GeometryPass::GetOrCreatePipeline(scene_renderer::RenderQueue queue, bool d
     desc.colorAttachmentFormat = colorFormat_;
     desc.depthStencil = state.depthStencil;
     desc.colorBlend = state.colorBlend;
-    desc.cullMode = (doubleSided || captureIrradiance) ? rhi::CullMode::None : rhi::CullMode::Back;
+    desc.cullMode = doubleSided ? rhi::CullMode::None : rhi::CullMode::Back;
     desc.frontFace = reflected ? rhi::FrontFace::Clockwise : rhi::FrontFace::CounterClockwise;
     desc.debugName = "forward_material_pipeline";
     DUCT_TRY_ASSIGN(pipeline, device_->CreateGraphicsPipeline(desc));
@@ -825,8 +820,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                            std::span<const scene_renderer::RenderItem> shadowCasters, bool shadowed,
                            render::IndirectLightingView indirectView,
                            const scene_renderer::ViewReflectionProbes* reflectionProbes,
-                           bool captureIrradiance, bool depthPrepassed, bool useMipBias,
-                           bool volumetric) -> Result<void> {
+                           bool depthPrepassed, bool useMipBias, bool volumetric) -> Result<void> {
     draws.opaque.clear();
     draws.alphaTest.clear();
     draws.transparent.clear();
@@ -906,7 +900,7 @@ auto GeometryPass::Prepare(GeometryDraws& draws, std::span<const scene_renderer:
                    : GetOrCreatePipeline(item.queue, material->doubleSided, item.worldFromLocal,
                                          shadowed,
                                          indirectView != render::IndirectLightingView::Normal,
-                                         captureIrradiance, depthNormal, volumetric);
+                                         depthNormal, volumetric);
         DUCT_TRY_ASSIGN(auto pipeline, std::move(pipelineResult));
         rhi::PipelineHandle depthNormalPipeline;
         if (depthNormal) {

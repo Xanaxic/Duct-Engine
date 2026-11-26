@@ -37,8 +37,7 @@ namespace duct::render_pipeline_forward {
 namespace {
 auto AllowsTaa(const PipelineViewSettings& view, const scene_renderer::RenderSceneFrame& frame)
     -> bool {
-    return view.enableDepthNormalPrepass && !view.captureIrradiance &&
-           !view.captureReflectionRadiance &&
+    return view.enableDepthNormalPrepass && !view.captureReflectionRadiance &&
            std::holds_alternative<ViewLitShading>(view.shading) &&
            view.indirectLightingView == render::IndirectLightingView::Normal &&
            frame.view.extent.width >= 2 && frame.view.extent.height >= 2 &&
@@ -688,8 +687,7 @@ auto PipelineInstance::PlanFrameLocalShadows(std::span<const PreparedViewLightin
     for (std::size_t i = 0; i < prepared.size(); ++i) {
         const auto& frame = *prepared[i].frame;
         const auto& settings = frameSettings_->views[i];
-        const bool reflectionOnly =
-            settings.captureReflectionRadiance && !settings.captureIrradiance;
+        const bool reflectionOnly = settings.captureReflectionRadiance;
         if (const auto& capture = settings.reflectionShadows; reflectionOnly && capture) {
             const auto id = frame.view.worldId;
             if (localShadowWorlds_.contains(id))
@@ -734,8 +732,7 @@ auto PipelineInstance::PlanFrameLocalShadows(std::span<const PreparedViewLightin
             localShadowWorlds_.emplace(id, std::move(shadowFrame));
             continue;
         }
-        if (settings.captureIrradiance || settings.captureReflectionRadiance ||
-            !frame.scene.lighting.hasLocalShadowLights)
+        if (settings.captureReflectionRadiance || !frame.scene.lighting.hasLocalShadowLights)
             continue;
         auto& world = worlds[frame.view.worldId];
         if (frame.scene.lighting.localLights)
@@ -830,8 +827,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         auto& settings = frameSettings_->views[viewIndex];
         const auto& prepared = preparedViews[viewIndex];
         const auto& frame = *prepared.frame;
-        const bool reflectionOnly =
-            settings.captureReflectionRadiance && !settings.captureIrradiance;
+        const bool reflectionOnly = settings.captureReflectionRadiance;
         auto& owner = views_[settings.outputId.value];
         if (!owner) {
             owner = std::make_shared<ViewState>();
@@ -846,7 +842,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                                      !localWorld->second->capture->prepared &&
                                      !localWorld->second->plan.grants.empty();
         view.settings.enableDepthNormalPrepass &=
-            !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+            !settings.captureReflectionRadiance &&
             std::holds_alternative<ViewLitShading>(settings.shading);
         view.allowsScreenSpaceAo = view.settings.enableDepthNormalPrepass;
         view.medium.frame = {};
@@ -856,7 +852,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         const auto& medium = authored.physicalSky;
         const bool mediumAllowed =
             authored.hasEnvironment && frame.view.camera.hasActiveCamera &&
-            !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+            !settings.captureReflectionRadiance &&
             std::holds_alternative<ViewLitShading>(settings.shading) &&
             settings.indirectLightingView == render::IndirectLightingView::Normal;
         const bool aerial = mediumAllowed && medium.skyMode == scene::SkyMode::Physical &&
@@ -883,7 +879,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.bloom = {};
         const auto& authoredBloom = frame.scene.environment.scene.bloom;
         const bool bloomAllowed =
-            !settings.captureIrradiance && !settings.captureReflectionRadiance &&
+            !settings.captureReflectionRadiance &&
             std::holds_alternative<ViewLitShading>(settings.shading) &&
             settings.indirectLightingView == render::IndirectLightingView::Normal &&
             frame.view.extent.width >= 2 && frame.view.extent.height >= 2;
@@ -972,7 +968,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 view.irradianceUniforms = BuildIrradianceSetUniforms(atlas);
                 layout = &record.layout;
             }
-            if (showPreviews && !settings.captureIrradiance) {
+            if (showPreviews) {
                 for (std::size_t i = 0; i < layout->regions.size(); ++i) {
                     if (layout->regions[i].volumeId != settings.irradianceProbePreview)
                         continue;
@@ -991,8 +987,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.lightInput = {};
         view.activeLights = nullptr;
         view.lightmap = {};
-        if (shaded && !settings.captureIrradiance && !view.preparingLocalShadows &&
-            !frame.scene.lightmapAtlas.IsNull()) {
+        if (shaded && !view.preparingLocalShadows && !frame.scene.lightmapAtlas.IsNull()) {
             DUCT_TRY_ASSIGN(auto atlas, device_.resourceRegistry->Get<resource::TextureResource>(
                                             frame.scene.lightmapAtlas));
             if (atlas.get().GetFormat() != resource::TextureFormat::R16G16B16A16_SFloat) {
@@ -1008,8 +1003,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         if (shaded &&
             (settings.indirectLightingView == render::IndirectLightingView::Normal ||
              settings.indirectLightingView == render::IndirectLightingView::IndirectOff) &&
-            !settings.captureIrradiance && !view.preparingLocalShadows &&
-            frame.scene.lighting.localLights) {
+            !view.preparingLocalShadows && frame.scene.lighting.localLights) {
             DUCT_TRY_ASSIGN(view.lightInput,
                             BuildLightClusterInput(*frame.scene.lighting.localLights, view.camera,
                                                    frame.view.extent));
@@ -1019,8 +1013,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.localShadowWorld = nullptr;
         view.localShadowsEnabled = false;
         LocalShadowWorldFrame* local = nullptr;
-        if (!settings.captureIrradiance && view.camera.hasActiveCamera &&
-            localWorld != localShadowWorlds_.end() &&
+        if (view.camera.hasActiveCamera && localWorld != localShadowWorlds_.end() &&
             static_cast<bool>(localWorld->second->capture) == reflectionOnly &&
             !localWorld->second->plan.grants.empty()) {
             auto& world = *localWorld->second;
@@ -1067,7 +1060,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         }
         view.shadowsEnabled = view.csmEnabled || view.localShadowsEnabled;
         view.shadowUniforms.flags = {view.csmEnabled ? 1U : 0U, view.localShadowsEnabled ? 1U : 0U,
-                                     (reflectionOnly || settings.captureIrradiance) ? 1U : 0U, 0U};
+                                     reflectionOnly ? 1U : 0U, 0U};
         constexpr auto mapSize = static_cast<float>(kShadowMapSize);
         const auto diameter = frame.scene.lighting.angularDiameter;
         view.shadowUniforms.pcssParams = {diameter > 0.0F ? std::tan(0.5F * diameter) : 0.0F,
@@ -1148,7 +1141,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
             *device_.resourceRegistry, *residency_, frameDiagnostics_, &upload,
             prepareCasters ? frame.visibility.items.GetShadowCasterItems()
                            : std::span<const scene_renderer::RenderItem>{},
-            view.shadowsEnabled, settings.indirectLightingView, &probes, settings.captureIrradiance,
+            view.shadowsEnabled, settings.indirectLightingView, &probes,
             view.settings.enableDepthNormalPrepass, view.taa, view.fogGrid.has_value());
         if (geometry.IsErr()) {
             ++frameDiagnostics_.hardGpuErrorCount;
@@ -1177,8 +1170,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
                 DUCT_TRY(physicalSky_.Ensure(
                     *device_.gpuRuntime, *localShaderLibrary_, materialBindings_->FrameLayout(),
                     targetConfig_.sceneColorFormat, targetConfig_.sceneDepthFormat));
-                const bool capture =
-                    settings.captureReflectionRadiance || settings.captureIrradiance;
+                const bool capture = settings.captureReflectionRadiance;
                 DUCT_TRY_ASSIGN(
                     physical,
                     physicalSky_.Prepare(frame.view.worldId, view.physicalSky,
@@ -1200,7 +1192,6 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         DUCT_TRY_ASSIGN(auto uniforms, BuildFrameUniforms(view.camera, lighting,
                                                           view.environment.useImageBasedLighting,
                                                           settings.indirectLightingView));
-        uniforms.environmentFlags[2] = settings.captureIrradiance ? 1U : 0U;
         uniforms.environmentFlags[3] =
             view.settings.enableDepthNormalPrepass ? kHasPrepassCoverage : 0U;
         if (clustered) {
@@ -2166,8 +2157,7 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
         view.settings.indirectLightingView != render::IndirectLightingView::AOOnly;
     float exposure = 1.0F;
     auto exposureBuffer = frame_graph::kInvalidResourceHandle;
-    if (displayTransform && !view.settings.captureIrradiance &&
-        !view.settings.captureReflectionRadiance) {
+    if (displayTransform && !view.settings.captureReflectionRadiance) {
         const auto& authored = frame.scene.environment.scene.exposure;
         if (authored.exposureMode == scene::ExposureMode::Manual) {
             postChain_.ObserveManual(view.settings.outputId);

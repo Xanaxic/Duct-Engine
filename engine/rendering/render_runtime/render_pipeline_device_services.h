@@ -42,7 +42,6 @@ struct PipelineViewSettings {
     profiler::Owner owner = profiler::Owner::Scene;
     std::string displayNamePrefix;
     bool captureReflectionRadiance = false;
-    bool captureIrradiance = false;
     std::shared_ptr<render::ReflectionShadowCapture> reflectionShadows{};
     bool enableDepthNormalPrepass = false;
     bool requestSceneMotionReadback =

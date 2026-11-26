@@ -84,6 +84,7 @@ struct RayBakeScene {
         core::ArtifactId geometryKey;
         const resource::MeshResource* mesh;
         std::vector<core::AssetId> materials;
+        std::uint8_t participation = render_runtime::kRayBakeLightmap;
     };
     ResourceLease meshes, shadingResources;
     std::vector<Instance> instances;
@@ -102,6 +103,13 @@ struct RayBakeScene {
     core::AssetId environmentAsset{};
     double freezeMs = 0.0;
 };
+
+// Read a frozen world whose LocalToWorld components have already been updated.
+[[nodiscard]] auto CollectRayBakeScene(scene::World& snapshot,
+                                       const resource::AssetRegistry& assets,
+                                       resource::Registry& resources, std::uint8_t participation,
+                                       core::AssetId fallbackEnvironment = {})
+    -> Result<RayBakeScene>;
 
 [[nodiscard]] auto
 FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistry& assets,

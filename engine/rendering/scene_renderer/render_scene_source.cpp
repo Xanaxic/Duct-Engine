@@ -488,7 +488,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         const auto* lightmaps = world.sceneWorld->GetLightmaps();
         const auto& lighting = lightingResult.Unwrap().get();
         const bool wantDirectionalCasters = lighting.hasDirectionalLight && lighting.castsShadow;
-        const bool wantLocalCasters = !request.captureIrradiance && lighting.hasLocalShadowLights;
+        const bool wantLocalCasters = lighting.hasLocalShadowLights;
         auto extract =
             world.sceneRenderer->OnUpdate(viewData, visibility, &hiddenSceneIds,
                                           wantDirectionalCasters || wantLocalCasters, lightmaps);
@@ -501,7 +501,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         std::unique_ptr<Impl::WorldState::EnvironmentLease> pendingLease;
         const bool allowIncompleteAuthoring =
             request.frameKind == render::FrameKind::SceneWithUiComposite &&
-            !request.captureIrradiance && !request.captureReflectionRadiance;
+            !request.captureReflectionRadiance;
         auto environment = world.ResolveEnvironment(
             request.environmentFallback, allowIncompleteAuthoring, previousLease, pendingLease);
         if (environment.IsErr()) {
@@ -512,10 +512,6 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
         frame.serial = request.serial;
         frame.scene.candidates = std::move(candidates);
         frame.scene.lighting = lighting;
-        if (request.captureIrradiance) {
-            frame.scene.lighting.localLights.reset();
-            frame.scene.lighting.hasLocalShadowLights = false;
-        }
         frame.scene.environment = std::move(environment).Unwrap();
         const auto exposureIssue = frame.scene.environment.scene.exposureIssue;
         if (!request.captureReflectionRadiance &&
@@ -524,8 +520,7 @@ auto RenderSceneSource::Capture(const std::vector<RenderSceneCaptureRequest>& re
                                      scene::ExposureIssueMessage(exposureIssue),
                                      ErrorSubsystem::Rendering);
         }
-        if (!request.captureIrradiance && lightmaps &&
-            std::ranges::any_of(storage.items.GetItems(), [](const auto& item) {
+        if (lightmaps && std::ranges::any_of(storage.items.GetItems(), [](const auto& item) {
                 return item.lightmapUvScaleBias.has_value();
             })) {
             frame.scene.lightmapAtlas = lightmaps->atlas;

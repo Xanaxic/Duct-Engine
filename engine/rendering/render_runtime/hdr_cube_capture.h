@@ -18,7 +18,6 @@ struct CubeCaptureView {
 
 struct CubeCaptureSchedule {
     std::uint32_t viewsPerFrame = 1;
-    bool captureIrradiance = false;
     std::shared_ptr<const scene_renderer::RenderIrradianceVolume> irradianceVolume;
     // Consumer records each face's copy/processing in this graph and owns scratch images
     // through capture retirement. Create requires a consumer.

@@ -20,7 +20,6 @@
 #include "engine/rendering/render_core/render_graph_semantics.h"
 #include "engine/rendering/render_core/render_overlay.h"
 #include "engine/rendering/render_core/render_setup.h"
-#include "engine/rendering/render_runtime/irradiance_bake_gpu_volume.h"
 #include "engine/rendering/render_runtime/render_runtime_pipeline_registry.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 
@@ -3021,14 +3020,10 @@ TEST_F(SceneSourceLeaseTest, BothViewsConsumeOfferedIrradianceOrResolvePublished
     const auto handleA = registered.Unwrap();
     auto cpu = std::make_shared<scene_renderer::RenderIrradianceVolume>();
     *cpu = handleA;
-    auto runtime = gpu_runtime::Runtime::Create({.device = &harness.device});
-    ASSERT_TRUE(runtime.IsOk());
-    auto gpu = std::move(runtime).Unwrap();
-    auto created = render_runtime::IrradianceBakeGpuVolume::Create(gpu, dataA);
-    ASSERT_TRUE(created.IsOk());
-    auto owner = std::move(created).Unwrap();
+    auto gpuVolume = std::make_shared<scene_renderer::GpuIrradianceVolume>();
+    gpuVolume->layout.regions.push_back({.volumeId = idA, .grid = dataA.grid});
     auto native = std::make_shared<scene_renderer::RenderIrradianceVolume>();
-    *native = std::shared_ptr<const scene_renderer::GpuIrradianceVolume>(owner, &owner->View());
+    *native = std::shared_ptr<const scene_renderer::GpuIrradianceVolume>{std::move(gpuVolume)};
     const auto capture = [&](const std::shared_ptr<scene_renderer::RenderIrradianceVolume>& offered,
                              resource::Handle<resource::IrradianceVolumeResource> expected,
                              bool expectGpu, core::SceneEntityId publishedAuthor = {}) {
@@ -3110,8 +3105,6 @@ TEST_F(SceneSourceLeaseTest, BothViewsConsumeOfferedIrradianceOrResolvePublished
     ASSERT_NO_FATAL_FAILURE(capture(cpu, handleA, false));
     ASSERT_NO_FATAL_FAILURE(capture(native, {}, true));
     source->InvalidateFrame();
-    ASSERT_TRUE(owner->Shutdown().IsOk());
-    gpu.CollectRetired();
 }
 
 TEST(RenderRuntimeInstance, WrongEndSerialPreservesCurrentFrame) {

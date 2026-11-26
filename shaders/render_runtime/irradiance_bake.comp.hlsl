@@ -1,0 +1,6 @@
+#include "irradiance_bake_bindings.hlsli"
+#include "ray_bake_common.hlsli"
+#include "ray_bake_mask.hlsli"
+#include "ray_bake_trace_sw.hlsli"
+#include "ray_bake_transport.hlsli"
+#include "irradiance_bake_kernel.hlsli"

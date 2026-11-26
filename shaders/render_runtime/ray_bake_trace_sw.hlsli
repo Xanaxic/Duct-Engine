@@ -44,7 +44,7 @@ bool ShearedHit(float3 a, float3 b, float3 c, float3 d, bool shadow, out float t
 
 // Only the emitting triangle starts at o'. For every OTHER primitive, testing from
 // P covers both [P,o'] and the rest of the same ray without a second tree walk.
-bool IntersectTriangle(uint tri, Ray r, RayBakePolicy policy, bool shadow,
+bool IntersectTriangle(uint tri, Ray r, RayBakePolicy policy, uint operation,
                        out RayBakeHit hit) {
     hit = (RayBakeHit)0;
     uint base = sceneData[0].z + tri*DUCT_RAY_BAKE_TRIANGLE_WORDS;
@@ -68,7 +68,7 @@ bool IntersectTriangle(uint tri, Ray r, RayBakePolicy policy, bool shadow,
         if (det > 0 ? min(u,min(v,w)) < 0 : max(u,max(v,w)) > 0) return false;
         t = depth/det;
         barycentrics = float3(w,u,v)/det;
-    } else if (!ShearedHit(p0-origin,p1-origin,p2-origin,r.d,shadow,t,barycentrics)) {
+    } else if (!ShearedHit(p0-origin,p1-origin,p2-origin,r.d,operation == RayShadow,t,barycentrics)) {
         return false;
     }
     // The near interval is closed for all other geometry, including exact corner contact.
@@ -85,10 +85,12 @@ bool IntersectTriangle(uint tri, Ray r, RayBakePolicy policy, bool shadow,
     hit.barycentrics = barycentrics;
     hit.frontFace = dot(hit.ng,r.d) < 0;
     hit.auxIndex = geometric.w;
+    if (operation == RayPlacement || operation == RayCounterface)
+        hit.planeOffset = PlacementPlaneOffset(hit.ng, p0);
     return true;
 }
 
-bool TraceSoftware(Ray r, RayBakePolicy policy, bool shadow, out RayBakeHit hit) {
+bool TraceRay(Ray r, RayBakePolicy policy, uint operation, float4 opposite, out RayBakeHit hit) {
     uint4 geometry = sceneData[0];
     hit = (RayBakeHit)0;
     bool found = false;
@@ -101,9 +103,11 @@ bool TraceSoftware(Ray r, RayBakePolicy policy, bool shadow, out RayBakeHit hit)
             uint count = hi.w & 0x7fffffffu;
             for (uint i = 0; i < count; ++i) {
                 RayBakeHit candidate;
-                if (IntersectTriangle(lo.w+i,r,policy,shadow,candidate)) {
+                if (IntersectTriangle(lo.w+i,r,policy,operation,candidate)) {
+                    if (operation == RayCounterface && !IsPlacementCounterface(candidate, opposite))
+                        continue;
                     hit = candidate;
-                    if (shadow) return true;
+                    if (operation == RayShadow || operation == RayCounterface) return true;
                     policy.tMax = candidate.t;
                     found = true;
                 }
@@ -127,10 +131,10 @@ bool TraceSoftware(Ray r, RayBakePolicy policy, bool shadow, out RayBakeHit hit)
 }
 
 bool TraceClosest(Ray ray, RayBakePolicy policy, out RayBakeHit hit) {
-    return TraceSoftware(ray,policy,false,hit);
+    return TraceRay(ray, policy, RayClosest, 0, hit);
 }
 
 bool TraceAnyHit(Ray ray, RayBakePolicy policy) {
     RayBakeHit ignored;
-    return TraceSoftware(ray,policy,true,ignored);
+    return TraceRay(ray, policy, RayShadow, 0, ignored);
 }
