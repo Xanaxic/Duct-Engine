@@ -486,7 +486,8 @@ TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDepen
                                                  "Shadow Distance",
                                                  "Angular Diameter",
                                                  "Contact Length",
-                                                 "Volumetric Scattering"};
+                                                 "Volumetric Scattering",
+                                                 "Light Shafts"};
     EXPECT_EQ(labels, expected);
     const auto* angle = std::get_if<inspector::FloatRowModel>(&light->rows[7]);
     ASSERT_NE(angle, nullptr);
@@ -506,6 +507,35 @@ TEST_F(InspectorInteractionFixture, DirectionalLightShadowTogglePrecedesItsDepen
     ASSERT_EQ(quick.size(), 2U);
     EXPECT_EQ(quick[0].name, "color");
     EXPECT_EQ(quick[1].name, "intensity");
+}
+
+TEST_F(InspectorInteractionFixture, LightShaftsAreUndoableWithoutEnablingShadows) {
+    auto& light = world_->AddComponent<scene::DirectionalLight>(entity_).Unwrap().get();
+    ASSERT_TRUE(Reproject().IsOk());
+    const auto key = FindInspectorKey(projection_->Model(), "Light Shafts");
+    ASSERT_TRUE(key.IsValid());
+    const inspector::FloatRowModel* shafts = nullptr;
+    for (const auto& section : projection_->Model().sections)
+        for (const auto& row : section.rows)
+            if (const auto* field = std::get_if<inspector::FloatRowModel>(&row);
+                field && field->key == key)
+                shafts = field;
+    ASSERT_NE(shafts, nullptr);
+    EXPECT_FLOAT_EQ(shafts->step, 0.01F);
+    EXPECT_EQ(shafts->minimum, 0.F);
+    EXPECT_EQ(shafts->maximum, 1.F);
+    using Phase = inspector::PropertyEditPhase;
+    const std::array<inspector::Intent, 3> intents{
+        inspector::EditPropertyIntent{key, Phase::Begin},
+        inspector::EditPropertyIntent{key, Phase::Update, 0.44F},
+        inspector::EditPropertyIntent{key, Phase::Commit}};
+    ASSERT_TRUE(Dispatch(intents, Owner(key)).IsOk());
+    EXPECT_FALSE(light.castsShadow);
+    EXPECT_FLOAT_EQ(light.lightShaftIntensity, 0.44F);
+    ASSERT_TRUE(editContext_.commandStack.Undo(Document().CommandContext()).IsOk());
+    EXPECT_FLOAT_EQ(light.lightShaftIntensity, 0.F);
+    ASSERT_TRUE(editContext_.commandStack.Redo(Document().CommandContext()).IsOk());
+    EXPECT_FLOAT_EQ(light.lightShaftIntensity, 0.44F);
 }
 
 TEST_F(InspectorInteractionFixture, LocalShadowControlsAreUndoableAndRejectInvalidBias) {

@@ -101,6 +101,37 @@ DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
 DUCT_PROPERTY(shadowDistance, "Shadow Distance")
 DUCT_REFLECT_END()
 
+struct DirectionalLightSchema6 {
+    math::float3 color{1, 1, 1};
+    float intensity = 2.F;
+    float ambientStrength = 0.03F;
+    float shadowDepthBias = 1.F;
+    float shadowNormalOffset = 1.F;
+    float shadowDistance = 100.F;
+    bool castsShadow = true;
+    float angularDiameter = 0.03F;
+    float volumetricScattering = 2.F;
+    float contactShadowLength = 0.22F;
+    DUCT_REFLECT()
+};
+
+DUCT_REFLECT_BEGIN_STABLE(DirectionalLightSchema6, "duct::scene::DirectionalLight")
+DUCT_PROPERTY(color, "Color")
+DUCT_PROPERTY(intensity, "Intensity")
+DUCT_PROPERTY(ambientStrength, "Ambient Strength")
+DUCT_VERSION(3)
+DUCT_PROPERTY(castsShadow, "Casts Shadow")
+DUCT_PROPERTY(shadowDepthBias, "Shadow Depth Bias")
+DUCT_PROPERTY(shadowNormalOffset, "Shadow Normal Offset")
+DUCT_PROPERTY(shadowDistance, "Shadow Distance")
+DUCT_VERSION(4)
+DUCT_PROPERTY(angularDiameter, "Angular Diameter")
+DUCT_VERSION(5)
+DUCT_PROPERTY(volumetricScattering, "Volumetric Scattering")
+DUCT_VERSION(6)
+DUCT_PROPERTY(contactShadowLength, "Contact Length")
+DUCT_REFLECT_END()
+
 // Reflection sorts the version-1 wire fields by member offset, not macro order.
 struct AuthoredPointLightRecord {
     math::float3 color{0.25F, std::bit_cast<float>(0x7fc00053U), 2.0F};
@@ -1675,7 +1706,7 @@ TEST(SceneSerializer, DirectionalLightSchema2LoadsAsOpaqueRecord) {
     EXPECT_EQ(stored->payload, payload.Unwrap());
 }
 
-TEST(SceneSerializer, DirectionalLightSchema3DefaultsAddedFieldsAndWritesSchema6) {
+TEST(SceneSerializer, DirectionalLightSchema3DefaultsAddedFieldsAndWritesSchema7) {
     core::TypeRegistry payloadRegistry;
     serial::ReflectionRegistry reflection(payloadRegistry);
     ASSERT_TRUE(DirectionalLightSchema3::RegisterReflection(reflection).IsOk());
@@ -1709,10 +1740,12 @@ TEST(SceneSerializer, DirectionalLightSchema3DefaultsAddedFieldsAndWritesSchema6
     EXPECT_FLOAT_EQ(light->angularDiameter, scene::kDirectionalLightDefaultAngularDiameter);
     EXPECT_FLOAT_EQ(light->volumetricScattering, 1.F);
     EXPECT_FLOAT_EQ(light->contactShadowLength, 0.F);
+    EXPECT_FLOAT_EQ(light->lightShaftIntensity, 0.F);
     EXPECT_FLOAT_EQ(light->shadowDistance, historical.shadowDistance);
     EXPECT_TRUE(light->castsShadow);
     light->angularDiameter = 0.05F;
     light->volumetricScattering = 3.F;
+    light->lightShaftIntensity = std::bit_cast<float>(0x7fc00076U);
     light->contactShadowLength = 0.8F; // Invalid author input survives persistence.
     const auto saved = serializer.Save(reopened);
     ASSERT_TRUE(saved.IsOk());
@@ -1720,7 +1753,7 @@ TEST(SceneSerializer, DirectionalLightSchema3DefaultsAddedFieldsAndWritesSchema6
     const auto record = std::ranges::find(records, scene::DirectionalLight::StaticTypeHash(),
                                           &SceneRecordView::typeHash);
     ASSERT_NE(record, records.end());
-    EXPECT_EQ(record->schemaVersion, 6U);
+    EXPECT_EQ(record->schemaVersion, 7U);
     ecs::World roundTripWorld;
     scene::World roundTrip(roundTripWorld);
     ASSERT_TRUE(serializer.Load(roundTrip, saved.Unwrap()).IsOk());
@@ -1731,6 +1764,41 @@ TEST(SceneSerializer, DirectionalLightSchema3DefaultsAddedFieldsAndWritesSchema6
     EXPECT_FLOAT_EQ(restored->angularDiameter, 0.05F);
     EXPECT_FLOAT_EQ(restored->volumetricScattering, 3.F);
     EXPECT_FLOAT_EQ(restored->contactShadowLength, 0.8F);
+    EXPECT_EQ(std::bit_cast<std::uint32_t>(restored->lightShaftIntensity), 0x7fc00076U);
+}
+
+TEST(SceneSerializer, DirectionalLightSchema6KeepsContactLengthAndDisablesShaftsByDefault) {
+    core::TypeRegistry payloadRegistry;
+    serial::ReflectionRegistry reflection(payloadRegistry);
+    ASSERT_TRUE(DirectionalLightSchema6::RegisterReflection(reflection).IsOk());
+    const DirectionalLightSchema6 historical;
+    serial::BinaryWriter writer(payloadRegistry);
+    writer.BeginDocument();
+    ASSERT_TRUE(writer.WriteObject(&historical, DirectionalLightSchema6::StaticTypeHash()).IsOk());
+    const auto payload = writer.EndDocument();
+    ASSERT_TRUE(payload.IsOk());
+    core::TypeRegistry registry;
+    scene::Serializer serializer(registry);
+    ecs::World world;
+    scene::World sceneWorld(world);
+    const auto entity = sceneWorld.CreateEntity().Unwrap();
+    const auto id = sceneWorld.GetSceneId(entity).value();
+    const auto seed = serializer.Save(sceneWorld);
+    ASSERT_TRUE(seed.IsOk());
+    const auto bytes = AppendRecord(seed.Unwrap(), id, scene::DirectionalLight::StaticTypeHash(),
+                                    6U, payload.Unwrap());
+    ecs::World reopenedWorld;
+    scene::World reopened(reopenedWorld);
+    const auto loaded = serializer.Load(reopened, bytes);
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    EXPECT_FALSE(loaded.Unwrap().HasUnknownComponents());
+    const auto target = reopened.FindBySceneId(id);
+    ASSERT_TRUE(target.has_value());
+    const auto* light = reopenedWorld.TryGetComponent<scene::DirectionalLight>(*target);
+    ASSERT_NE(light, nullptr);
+    EXPECT_TRUE(light->castsShadow);
+    EXPECT_FLOAT_EQ(light->contactShadowLength, historical.contactShadowLength);
+    EXPECT_FLOAT_EQ(light->lightShaftIntensity, 0.F);
 }
 
 TEST(SceneSerializer, SameTypeHashDifferentSchemaIsLoadError) {

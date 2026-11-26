@@ -582,6 +582,14 @@ auto InspectorProjection::Project(const InspectorProjectorInput& input)
                 stored.step = 0.05F;
                 stored.precision = 2;
             }
+            if (directionalLight && property.name == "lightShaftIntensity") {
+                stored.label = "Light Shafts";
+                stored.minimum = 0.0F;
+                stored.maximum = 1.0F;
+                stored.step = 0.01F;
+                stored.precision = 2;
+                stored.rejectOutOfRangeText = true;
+            }
             if (contactLength || sourceRadius) {
                 stored.label = contactLength ? "Contact Length" : "Source Radius";
                 stored.rejectOutOfRangeText = true;

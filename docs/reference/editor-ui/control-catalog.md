@@ -1192,6 +1192,9 @@ runtime reset 时释放；属性预览、回滚及 Undo 仍由产品 CommandStac
   步进 0.01 m），0 关闭接触阴影。
   Angular Diameter 复用 Spot Light 角度的 NumberField（弧度存储、以度显示，0–10°，两位小数，
   非法文字不提交）。这是阴影设置，不加入 Scene Context Bar；Directional 快调仍只有 Color、Intensity。
+- Directional Light 的 Light Shafts 复用无单位 NumberField（0–1，步进 0.01，
+  0 关闭）。它独立于 Casts Shadow 常显，走标准场景 Undo；这是依赖天空和透视视口的
+  低频效果设置，不加入 Scene Context Bar。
 - Point、Spot、Rectangle 的 **Bake Direct Light** 只控制是否将直射及其阴影烘进 Lightmap。
   关闭时，这些灯仍贡献烘焙间接光，直射、阴影和高光走实时路径。有对应 Lightmap 的表面
   使用烘焙直射时，不再计算该灯的实时直射和镜面高光。

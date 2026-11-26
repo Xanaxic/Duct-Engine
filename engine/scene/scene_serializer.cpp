@@ -868,8 +868,8 @@ auto Serializer::LoadImpl(World& sceneWorld, std::span<const std::byte> data,
                      (*entry)->schemaVersion == 5) ||
                     (rectangleLight && record.schemaVersion >= 1 && record.schemaVersion <= 3 &&
                      (*entry)->schemaVersion == 4) ||
-                    (directionalLight && record.schemaVersion >= 3 && record.schemaVersion <= 5 &&
-                     (*entry)->schemaVersion == 6) ||
+                    (directionalLight && record.schemaVersion >= 3 && record.schemaVersion <= 6 &&
+                     (*entry)->schemaVersion == 7) ||
                     (environment && record.schemaVersion >= 1 && record.schemaVersion <= 7 &&
                      (*entry)->schemaVersion == 8) ||
                     (meshRenderer && record.schemaVersion >= 1 && record.schemaVersion <= 2 &&

@@ -23,6 +23,7 @@ struct DirectionalLight {
 
     float volumetricScattering = 1.0F;
     float contactShadowLength = 0.0F; // m
+    float lightShaftIntensity = 0.0F;
 
     DUCT_REFLECT()
 };

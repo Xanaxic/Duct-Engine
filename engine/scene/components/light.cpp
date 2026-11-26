@@ -17,6 +17,8 @@ DUCT_VERSION(5)
 DUCT_PROPERTY(volumetricScattering, "Volumetric Scattering")
 DUCT_VERSION(6)
 DUCT_PROPERTY(contactShadowLength, "Contact Length")
+DUCT_VERSION(7)
+DUCT_PROPERTY(lightShaftIntensity, "Light Shafts")
 DUCT_REFLECT_END()
 
 DUCT_REFLECT_BEGIN_STABLE(duct::scene::PointLight, "duct::scene::PointLight")

@@ -254,6 +254,24 @@ TEST(RenderLightingSystem, InvalidShadowLengthsLeaveSunAndLocalShadowProjectionE
     }
 }
 
+TEST(RenderLightingSystem, InvalidLightShaftIntensityDoesNotDisableTheSun) {
+    ecs::World world;
+    scene::World scene(world);
+    const auto entity = scene.CreateEntity().Unwrap();
+    auto& sun = world.AddComponent<scene::DirectionalLight>(entity).Unwrap().get();
+    sun.intensity = 3.F;
+    scene::ComputeWorldTransforms(world).OnUpdate();
+    scene_renderer::RenderLightingSystem system(world);
+    for (const float value : {-1.F, 1.5F, std::numeric_limits<float>::quiet_NaN(), 0.75F}) {
+        sun.lightShaftIntensity = value;
+        system.OnUpdate();
+        const auto result = GetLightingData(world);
+        EXPECT_TRUE(result.hasDirectionalLight);
+        EXPECT_FLOAT_EQ(result.intensity, 3.F);
+        EXPECT_FLOAT_EQ(result.lightShaftIntensity, value == 0.75F ? value : 0.F);
+    }
+}
+
 TEST(RenderLightingSystem, OneValidLightNormalizesData) {
     ecs::World world;
     auto entity = world.CreateEntity();

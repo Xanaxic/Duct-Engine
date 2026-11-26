@@ -128,6 +128,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -3477,6 +3478,9 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
         if (texture == "WorkingDepth") {
             width = ((width + 15U) / 16U * 16U) >> mip;
             height = ((height + 15U) / 16U * 16U) >> mip;
+        } else if (texture == "LightShaftMask" || texture == "LightShaftRadial") {
+            width = (width + 1U) / 2U;
+            height = (height + 1U) / 2U;
         }
         const auto bytes = static_cast<std::uint64_t>(width) * height * sizeof(Pixel);
         const auto camera = std::get<render_runtime::ViewExternalCamera>(views.front().camera).view;
@@ -3557,7 +3561,8 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                 auto input = depth->texture.resource;
                 auto normal = runtime.GetPublishedSceneViewNormal(output);
                 if (!texture.empty()) {
-                    if (texture == "WorkingDepth" || texture == "IndexedObjectMaskClass")
+                    if (texture == "WorkingDepth" || texture == "IndexedObjectMaskClass" ||
+                        texture == "LightShaftMask" || texture == "LightShaftRadial")
                         normal.reset(); // The padded/mip extent differs from SceneViewNormal.
                     const auto passName =
                         std::string(texture == "SharpenedSceneColor"      ? "cas_sharpen/"
@@ -3565,6 +3570,9 @@ class ForwardDepthNormal : public ForwardIndirectLighting {
                                     : texture == "IndexedObjectMaskClass" ? "indexed_object_mask/"
                                     : texture == "SceneGTAO"              ? "gtao_temporal/"
                                     : texture == "SceneAOContact"         ? "contact_shadows/"
+                                    : texture == "LightShaftMask"         ? "light_shaft_mask/"
+                                    : texture == "LightShaftRadial"       ? "light_shaft_radial/"
+                                    : texture == "LightShaftColor"        ? "light_shaft_composite/"
                                     : texture == "SpatialGTAO"            ? "gtao_denoise/"
                                     : texture == "SceneMotion"            ? "motion_camera/"
                                     : texture == "WorkingDepth"           ? "gtao_prefilter/"
@@ -4148,6 +4156,325 @@ void WriteTemporalEvidence(const char* name, std::span<const std::byte> data) {
             tests::rendering::detail::WriteEvidenceBytes(*root.Unwrap(), name, data);
         ASSERT_TRUE(written.IsOk()) << FormatError(written.GetError());
     }
+}
+
+TEST_F(ForwardGtao, DirectionalShaftsPublishSceneEnergyBeforeLaterPasses) {
+    using namespace duct;
+    ASSERT_TRUE(Prepare(255, true, {}, 0x3800, true, {0.04F, 0.04F, 0.04F}).IsOk());
+    ASSERT_TRUE(SetupReadback().IsOk());
+    std::puts("[Light shafts] GPU fixture prepared");
+    std::fflush(stdout);
+    HideSeedMesh();
+    constexpr render::Extent2D extent{321, 181};
+    const auto camera = Camera(true, extent, {0, 0, 5});
+    auto view = View(camera, extent);
+    view.outputId = {"shafts.fixture"};
+    view.indirectLightingView = render::IndirectLightingView::Normal;
+    auto& environment = Environment();
+    environment.skyMode = scene::SkyMode::Physical;
+    environment.environment = {};
+    environment.skyAerialPerspective = false;
+    environment.aoEnabled = false;
+    environment.bloomEnabled = false;
+    scene::DirectionalLight* sun = nullptr;
+    ecs::EntityHandle sunEntity;
+    scene_->world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& light) {
+        sun = &light;
+        sunEntity = entity;
+        light.castsShadow = false;
+        light.intensity = 3.F;
+        EXPECT_TRUE(scene_->scene
+                        .SetTransform(entity, {.rotation = math::TryFromToRotation(
+                                                               {0, 0, -1},
+                                                               math::Normalize(float3{0, .23F, -1}))
+                                                               .Unwrap()})
+                        .IsOk());
+    });
+    ASSERT_NE(sun, nullptr);
+    const auto read = [&](const render_runtime::ViewRequest& settings, std::string_view texture,
+                          unsigned count, bool medium = false) {
+        return Read({settings}, false, texture, 0, {}, {}, [&](const auto& graph) {
+            const auto& passes = graph.GetDeclarations();
+            const auto order = [&](std::string_view prefix) {
+                return std::ranges::find_if(
+                    passes, [&](const auto& pass) { return pass.name.starts_with(prefix); });
+            };
+            const auto passCount = std::ranges::count_if(
+                passes, [](const auto& pass) { return pass.name.starts_with("light_shaft_"); });
+            EXPECT_EQ(passCount, count);
+            const auto resources =
+                std::ranges::count_if(graph.GetResourceDeclarations(), [](const auto& resource) {
+                    return resource.name.starts_with("LightShaft");
+                });
+            EXPECT_EQ(resources, count);
+            if (count != 0) {
+                const auto mask = order("light_shaft_mask/");
+                const auto radial = order("light_shaft_radial/");
+                const auto composite = order("light_shaft_composite/");
+                EXPECT_LT(order("scene_color/"), mask);
+                if (medium) {
+                    ASSERT_NE(order("atmosphere_composite/"), passes.end());
+                    EXPECT_LT(order("atmosphere_composite/"), mask);
+                }
+                EXPECT_LT(mask, radial);
+                EXPECT_LT(radial, composite);
+                if (const auto blend = order("scene_transparent/"); blend != passes.end())
+                    EXPECT_LT(composite, blend);
+                if (const auto taa = order("taa_resolve/"); taa != passes.end())
+                    EXPECT_LT(composite, taa);
+            }
+        });
+    };
+    const auto compare = [&](const auto& before, const auto& after) {
+        ASSERT_EQ(before.size(), after.size());
+        if (before == after)
+            return;
+        // Count byte differences rather than dumping two large images on failure.
+        EXPECT_EQ(std::inner_product(before.begin(), before.end(), after.begin(), 0U, std::plus{},
+                                     std::not_equal_to{}),
+                  0U);
+    };
+    const auto skyOff = read(view, "SceneColor", 0);
+    ASSERT_TRUE(skyOff.IsOk()) << FormatError(skyOff.GetError());
+    std::puts("[Light shafts] sky baseline recorded");
+    std::fflush(stdout);
+    sun->lightShaftIntensity = 1.F;
+    const auto skyOn = read(view, "LightShaftColor", 3);
+    ASSERT_TRUE(skyOn.IsOk()) << FormatError(skyOn.GetError());
+    compare(skyOff.Unwrap().viewport.pixels, skyOn.Unwrap().viewport.pixels);
+    std::puts("[Light shafts] sky-only identity checked");
+    std::fflush(stdout);
+
+    const auto wall = Surface({0x2b50, 1}, "/shafts/wall.mesh", MakeQuadMesh(-10, 10, -10, 10));
+    sun->lightShaftIntensity = 0.F;
+    const auto closedOff = read(view, "SceneColor", 0);
+    ASSERT_TRUE(closedOff.IsOk()) << FormatError(closedOff.GetError());
+    sun->lightShaftIntensity = 1.F;
+    const auto closedOn = read(view, "LightShaftColor", 3);
+    ASSERT_TRUE(closedOn.IsOk()) << FormatError(closedOn.GetError());
+    compare(closedOff.Unwrap().viewport.pixels, closedOn.Unwrap().viewport.pixels);
+    constexpr AssetId emissive{0x2b54, 1};
+    ASSERT_TRUE(scene_->resources
+                    .RegisterLoaded("/shafts/emissive.mat",
+                                    MaterialResource({0, 0, 0, 1}, 0, 1, 1, {.2F, 4.F, .1F}, {}))
+                    .IsOk());
+    ASSERT_TRUE(scene_->assets
+                    .RegisterAsset(emissive, "/shafts/emissive.mat",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    scene_->world.TryGetComponent<scene::MeshRenderer>(wall)->materials = {{emissive}};
+    const auto emissiveOn = read(view, "LightShaftColor", 3);
+    ASSERT_TRUE(emissiveOn.IsOk()) << FormatError(emissiveOn.GetError());
+    sun->lightShaftIntensity = 0.F;
+    const auto emissiveOff = read(view, "SceneColor", 0);
+    ASSERT_TRUE(emissiveOff.IsOk()) << FormatError(emissiveOff.GetError());
+    compare(emissiveOff.Unwrap().viewport.pixels, emissiveOn.Unwrap().viewport.pixels);
+    std::puts("[Light shafts] closed scene and emissive identity checked");
+    std::fflush(stdout);
+    ASSERT_TRUE(scene_->scene.DestroyEntity(wall).IsOk());
+
+    Surface({0x2b50, 2}, "/shafts/receiver.mesh", MakeQuadMesh(-10, 10, -10, .18F));
+    for (unsigned i = 0; i < 4; ++i) {
+        const float x = -2.4F + 1.5F * float(i);
+        Surface({0x2b51, i + 1}, ("/shafts/frame" + std::to_string(i) + ".mesh").c_str(),
+                MakeQuadMesh(x, x + .52F, 0, 5));
+    }
+    sun->lightShaftIntensity = 1.F;
+    const auto mask = read(view, "LightShaftMask", 3);
+    ASSERT_TRUE(mask.IsOk()) << FormatError(mask.GetError());
+    EXPECT_EQ(mask.Unwrap().pixels.size(), 161 * 91U);
+    const auto radial = read(view, "LightShaftRadial", 3);
+    ASSERT_TRUE(radial.IsOk()) << FormatError(radial.GetError());
+    // Check the gather against the actual quantized donor mask. Lower window
+    // pixels are solid receivers; their taps can reach a mix of sky and bars.
+    constexpr int halfWidth = 161, halfHeight = 91;
+    const auto toward = math::Normalize(float3{0, .23F, -1});
+    const auto clip = camera.viewProjectionMatrix * float4{toward.x, toward.y, toward.z, 0};
+    const auto donor = [&](float u, float v) {
+        if (u < 0.F || u >= 1.F || v < 0.F || v >= 1.F)
+            return 0.F;
+        const float x = u * halfWidth - .5F, y = v * halfHeight - .5F;
+        const int x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
+        const auto texel = [&](int sx, int sy) {
+            return sx >= 0 && sx < halfWidth && sy >= 0 && sy < halfHeight
+                       ? mask.Unwrap().pixels[sy * halfWidth + sx].green
+                       : 0.F;
+        };
+        return std::lerp(std::lerp(texel(x0, y0), texel(x0 + 1, y0), x - x0),
+                         std::lerp(texel(x0, y0 + 1), texel(x0 + 1, y0 + 1), x - x0), y - y0);
+    };
+    const float sx = .5F * (clip.x / clip.w + 1.F), sy = .5F * (clip.y / clip.w + 1.F);
+    unsigned tested = 0;
+    for (int y = 48; y < 56; ++y) {
+        for (int x = 24; x < 136; x += 4) {
+            float expected = 0.F;
+            for (int i = 0; i < 12; ++i) {
+                const float t = (i + .5F) / 12.F;
+                const float a = 1.F - .35F * t;
+                expected += ((1.F - .5F * t) / 9.F) * a * a *
+                            donor(sx + a * ((x + .5F) / halfWidth - sx),
+                                  sy + a * ((y + .5F) / halfHeight - sy));
+            }
+            if (expected > .02F) {
+                ++tested;
+                EXPECT_NEAR(radial.Unwrap().pixels[y * halfWidth + x].green, expected, .002F)
+                    << x << ',' << y;
+            }
+        }
+    }
+    EXPECT_GT(tested, 0U);
+    const auto withShafts = read(view, "LightShaftColor", 3);
+    ASSERT_TRUE(withShafts.IsOk()) << FormatError(withShafts.GetError());
+    const auto repeated = read(view, "LightShaftColor", 3);
+    ASSERT_TRUE(repeated.IsOk()) << FormatError(repeated.GetError());
+    compare(withShafts.Unwrap().viewport.pixels, repeated.Unwrap().viewport.pixels);
+    sun->lightShaftIntensity = 0.F;
+    const auto withoutShafts = read(view, "SceneColor", 0);
+    ASSERT_TRUE(withoutShafts.IsOk()) << FormatError(withoutShafts.GetError());
+    float gain = 0.F, loss = 0.F;
+    for (std::size_t i = 0; i < withShafts.Unwrap().pixels.size(); ++i) {
+        const float delta =
+            withShafts.Unwrap().pixels[i].green - withoutShafts.Unwrap().pixels[i].green;
+        gain = (std::max)(gain, delta);
+        loss = (std::min)(loss, delta);
+    }
+    EXPECT_GT(gain, 0.005F);
+    EXPECT_LT(loss, -0.005F);
+    WriteTemporalEvidence("window_off.rgba8", withoutShafts.Unwrap().viewport.pixels);
+    WriteTemporalEvidence("window_on.rgba8", withShafts.Unwrap().viewport.pixels);
+    constexpr AssetId glassMaterial{0x2b54, 2};
+    RegisterMaterial(scene_->resources, scene_->assets, glassMaterial, "/shafts/glass.mat",
+                     {0, 0, 0, .60F}, MaterialAlphaMode::Blend, true);
+    const auto glass = Surface({0x2b50, 3}, "/shafts/glass.mesh", MakeQuadMesh(-10, 10, -10, 10),
+                               {.position = {0, 0, 2}});
+    scene_->world.TryGetComponent<scene::MeshRenderer>(glass)->materials = {{glassMaterial}};
+    const auto glassOff = read(view, "SceneColor", 0);
+    ASSERT_TRUE(glassOff.IsOk()) << FormatError(glassOff.GetError());
+    sun->lightShaftIntensity = 1.F;
+    const auto glassOn = read(view, "LightShaftColor", 3);
+    ASSERT_TRUE(glassOn.IsOk()) << FormatError(glassOn.GetError());
+    float glassGain = 0.F;
+    for (std::size_t i = 0; i < glassOn.Unwrap().pixels.size(); ++i)
+        glassGain = (std::max)(glassGain, glassOn.Unwrap().pixels[i].green -
+                                              glassOff.Unwrap().pixels[i].green);
+    EXPECT_NEAR(glassGain, .4F * gain, .002F);
+    std::printf("[Light shafts] window gain=%g loss=%g glass gain=%g\n", gain, loss, glassGain);
+    std::fflush(stdout);
+    ASSERT_TRUE(scene_->scene.DestroyEntity(glass).IsOk());
+
+    environment.fogEnabled = true;
+    environment.fogDensity = .02F;
+    sun->lightShaftIntensity = 1.F;
+    const auto analytic = read(view, "LightShaftColor", 3, true);
+    ASSERT_TRUE(analytic.IsOk()) << FormatError(analytic.GetError());
+    environment.fogVolumetric = true;
+    environment.bloomEnabled = true;
+    const auto froxel = read(view, "LightShaftColor", 3, true);
+    ASSERT_TRUE(froxel.IsOk()) << FormatError(froxel.GetError());
+    sun->lightShaftIntensity = 0.F;
+    const auto froxelOff = read(view, "AtmosphereColor", 0, true);
+    ASSERT_TRUE(froxelOff.IsOk()) << FormatError(froxelOff.GetError());
+    const auto luminance = [](const auto& pixels) {
+        double sum = 0;
+        for (const auto& pixel : pixels) {
+            const auto rgb = pixel.Color();
+            sum += .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+        }
+        return sum;
+    };
+    const auto baselineEnergy = luminance(froxelOff.Unwrap().pixels);
+    const auto shaftEnergy = luminance(froxel.Unwrap().pixels);
+    EXPECT_LE(shaftEnergy, 1.01 * baselineEnergy);
+    const auto peak = [](const auto& pixels) {
+        float value = 0.F;
+        for (const auto& pixel : pixels) {
+            const auto rgb = pixel.Color();
+            value = (std::max)(value, .2126F * rgb[0] + .7152F * rgb[1] + .0722F * rgb[2]);
+        }
+        return value;
+    };
+    EXPECT_LE(peak(froxel.Unwrap().pixels), peak(froxelOff.Unwrap().pixels));
+    std::printf("[Light shafts] scene-linear energy delta=%g%% peak=%g -> %g\n",
+                (shaftEnergy / baselineEnergy - 1.0) * 100.0, peak(froxelOff.Unwrap().pixels),
+                peak(froxel.Unwrap().pixels));
+    std::fflush(stdout);
+    environment.fogEnabled = false;
+    environment.bloomEnabled = false;
+    // Isolate shaft-induced changes from the ordinary temporal resolve of the window frame.
+    // Each timeline gets a fresh output, so both members of a pair begin at the same TAA phase.
+    std::array<int, 2> trackedShift{};
+    for (const bool taa : {false, true}) {
+        scene_->runtime->SetTemporalAntiAliasing(
+            {.antiAliasing = taa ? config::AntiAliasingMode::TAA : config::AntiAliasingMode::Off,
+             .taaSharpness = .3F});
+        std::array<std::array<ViewportReadback, 2>, 2> frames;
+        for (const bool enabled : {false, true}) {
+            sun->lightShaftIntensity = enabled ? 1.F : 0.F;
+            auto moving = view;
+            moving.outputId.value += std::to_string(taa) + std::to_string(enabled);
+            for (int i = 0; i <= 8; ++i) {
+                const auto turned = Camera(true, extent, {0, 0, 5}, {.026F * i, 0, 0});
+                moving.camera = render_runtime::ViewExternalCamera{turned};
+                auto image = read(moving, "", enabled ? 3 : 0);
+                ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+                if (i == 0 || i == 8)
+                    frames[enabled][i / 8] = std::move(image).Unwrap().viewport;
+            }
+        }
+        std::array<std::array<int, extent.width>, 2> profile{};
+        for (std::size_t endpoint = 0; endpoint < profile.size(); ++endpoint) {
+            for (unsigned x = 0; x < extent.width; ++x) {
+                for (unsigned y = 22; y <= 65; ++y) {
+                    const int pixelGain = int(ReadPixel(frames[1][endpoint], x, y).g) -
+                                          int(ReadPixel(frames[0][endpoint], x, y).g);
+                    profile[endpoint][x] += (std::max)(0, pixelGain);
+                }
+            }
+        }
+        std::int64_t best = 0;
+        for (int delta = -20; delta <= 20; ++delta) {
+            std::int64_t correlation = 0;
+            for (int x = 24; x < static_cast<int>(extent.width) - 24; ++x)
+                correlation += std::int64_t{profile[0][x]} * profile[1][x + delta];
+            if (correlation > best) {
+                best = correlation;
+                trackedShift[taa] = delta;
+            }
+        }
+        EXPECT_GT(best, 0) << "TAA " << taa;
+    }
+    EXPECT_NE(trackedShift[0], 0);
+    EXPECT_GT(trackedShift[0] * trackedShift[1], 0);
+    EXPECT_NEAR(trackedShift[1], trackedShift[0], 3);
+    std::printf("[Light shafts] window pan tracked shift: TAA off=%d px, on=%d px\n",
+                trackedShift[0], trackedShift[1]);
+    std::fflush(stdout);
+    sun->lightShaftIntensity = 1.F;
+    scene_->runtime->SetTemporalAntiAliasing({});
+    for (const auto mode :
+         {render::IndirectLightingView::AOOnly, render::IndirectLightingView::IndirectOnly,
+          render::IndirectLightingView::IndirectOff}) {
+        auto excluded = view;
+        excluded.indirectLightingView = mode;
+        const auto result = read(excluded, "", 0);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    }
+    for (int i = 0; i < 4; ++i) {
+        auto excluded = view;
+        if (i == 0)
+            excluded.enableDepthNormalPrepass = false;
+        if (i == 1)
+            excluded.captureReflectionRadiance = true;
+        if (i == 2)
+            excluded.captureIrradiance = true;
+        if (i == 3)
+            excluded.camera = render_runtime::ViewExternalCamera{Camera(false, extent)};
+        const auto result = read(excluded, "", 0);
+        ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    }
+    ASSERT_TRUE(scene_->world.RemoveComponent<scene::DirectionalLight>(sunEntity).IsOk());
+    const auto fallback = read(view, "", 0);
+    ASSERT_TRUE(fallback.IsOk()) << FormatError(fallback.GetError());
 }
 
 template <class Pixels> void WriteMotionEvidence(const char* name, const Pixels& pixels) {
@@ -14841,6 +15168,121 @@ class ForwardSponzaShadowTiming : public ForwardSponzaVisual {
         return ForwardSponzaVisual::ShaderRoot();
     }
 };
+
+TEST_F(ForwardSponzaShadowTiming, SponzaDirectionalLightShaftsAt1080p) {
+    using namespace duct;
+    const auto path =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_SHAFT_SPONZA_PROJECT");
+    ASSERT_TRUE(path.IsOk()) << FormatError(path.GetError());
+    if (!path.Unwrap())
+        GTEST_SKIP() << "Set DUCT_SHAFT_SPONZA_PROJECT to the read-only Sponza project";
+    const auto loaded = config::LoadProject(*path.Unwrap());
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    const auto& project = loaded.Unwrap();
+    ASSERT_TRUE(projectAssets.Open(project, scene.Jobs(), &scene.assets, &scene.vfs).IsOk());
+    ASSERT_TRUE(projectAssets.CompleteInitialQuery().IsOk());
+    ASSERT_TRUE(scene.vfs.Mount({"/engine", DUCT_ENGINE_RESOURCE_DIR}).IsOk());
+    const auto bytes = editor::ReadBinaryFile(project.contentRoot / project.defaultScene);
+    ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
+    ASSERT_TRUE(serializer.LoadForEditing(scene.scene, bytes.Unwrap()).IsOk());
+    scene.world.ForEachEntityWith<scene::IrradianceVolume>(
+        [](auto, auto& volume) { volume.irradiance = {}; });
+    scene.world.ForEachEntityWith<scene::ReflectionProbe>(
+        [](auto, auto& probe) { probe.reflection = {}; });
+    scene::EnvironmentComponent* env = nullptr;
+    scene.world.ForEachEntityWith<scene::EnvironmentComponent>([&](auto, auto& settings) {
+        env = &settings;
+        env->skyMode = scene::SkyMode::Physical;
+        env->environment = {};
+        env->skyAerialPerspective = false;
+        env->manualEV = 0.F;
+        env->exposureMode = scene::ExposureMode::Manual;
+        env->aoEnabled = false;
+        env->bloomEnabled = true;
+        env->fogDensity = .025F;
+    });
+    ASSERT_NE(env, nullptr);
+    scene::DirectionalLight* sun = nullptr;
+    constexpr render::Extent2D extent{1920, 1080};
+    constexpr float3 eye{4.3F, 1.20F, 0.2F};
+    camera.cameraPosition = eye;
+    camera.viewMatrix = float4x4::TryLookAt(eye, {-2.F, 3.1F, 1.8F}, {0, 1, 0}).Unwrap();
+    camera.projectionMatrix = float4x4::TryPerspective(1.F, 16.F / 9.F, .1F, 80.F).Unwrap();
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    // Place the solar disk in the roof opening instead of behind the wall.
+    const auto direction = camera.viewMatrix.TryInverse().Unwrap() *
+                           float4{.16F / camera.projectionMatrix.m[0][0],
+                                  -.68F / camera.projectionMatrix.m[1][1], -1.F, 0.F};
+    const auto towardLight = math::Normalize(float3{direction.x, direction.y, direction.z});
+    scene.world.ForEachEntityWith<scene::DirectionalLight>([&](auto entity, auto& light) {
+        sun = &light;
+        sun->castsShadow = true;
+        sun->lightShaftIntensity = 0.F;
+        sun->intensity = 3.F;
+        EXPECT_TRUE(
+            scene.scene
+                .SetTransform(
+                    entity, {.rotation = math::TryFromToRotation({0, 0, -1}, towardLight).Unwrap()})
+                .IsOk());
+    });
+    ASSERT_NE(sun, nullptr);
+    documentResources.AcquireSceneResources(scene.scene);
+    const std::vector<render_runtime::ViewRequest> views{
+        {.outputId = {"sponza.shafts"},
+         .camera = render_runtime::ViewExternalCamera{camera},
+         .extent = extent,
+         .enableDepthNormalPrepass = true}};
+    const auto timer = app::GpuFrameTimer::Create(Device(), 4);
+    ASSERT_TRUE(timer.IsOk()) << FormatError(timer.GetError());
+    ASSERT_TRUE(timer.Unwrap());
+    const auto draw = [&] {
+        return RenderAndReadViewport(
+            *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+            *scene.runtime, *scene.lifecycle, camera, {}, views, nullptr, {}, nullptr, {},
+            [&](frame_graph::Graph&) -> Result<void> {
+                EXPECT_GT(scene.runtime->GetFrameDiagnostics().preparedGeometryCount, 0U);
+                return Result<void>::Ok();
+            },
+            1.F / 60.F, timer.Unwrap().get(), {}, ViewportFormat());
+    };
+    for (const bool froxel : {false, true}) {
+        env->fogEnabled = env->fogVolumetric = froxel;
+        sun->lightShaftIntensity = 1.0F;
+        std::vector<double> elapsed;
+        for (int i = 0; i < 420; ++i) {
+            const auto image = draw();
+            ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+            if (i < 120)
+                continue;
+            if (i == 120)
+                WriteTemporalEvidence(froxel ? "sponza_froxel_on.rgba16f" : "sponza_on.rgba16f",
+                                      image.Unwrap().pixels);
+            const auto& timings = timer.Unwrap()->Latest();
+            ASSERT_EQ(timings.status, app::GpuTimingStatus::Ready);
+            double ns = 0.0;
+            unsigned count = 0;
+            for (const auto& pass : timings.passes) {
+                if (pass.name.starts_with("light_shaft_")) {
+                    ++count;
+                    ns += pass.gpuNs;
+                }
+            }
+            ASSERT_EQ(count, 3U);
+            elapsed.push_back(ns / 1e6);
+        }
+        // Match the off capture to a warm medium history instead of comparing against
+        // the first frames of a newly enabled Froxel volume.
+        sun->lightShaftIntensity = 0.F;
+        const auto baseline = draw();
+        ASSERT_TRUE(baseline.IsOk()) << FormatError(baseline.GetError());
+        WriteTemporalEvidence(froxel ? "sponza_froxel_off.rgba16f" : "sponza_off.rgba16f",
+                              baseline.Unwrap().pixels);
+        std::ranges::sort(elapsed);
+        std::printf("[Sponza light shafts] Froxel=%d warmup=120 samples=%zu "
+                    "P50=%.4f ms P95=%.4f ms\n",
+                    froxel, elapsed.size(), 0.5 * (elapsed[149] + elapsed[150]), elapsed[284]);
+    }
+}
 
 TEST_F(ForwardSponzaShadowTiming, SponzaDirectionalContactAt1080p) {
     using namespace duct;

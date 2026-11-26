@@ -65,6 +65,7 @@ struct RenderLightingData {
     bool hasLocalShadowLights = false;
     float volumetricScattering = 1.0F;
     float contactShadowLength = 0.0F;
+    float lightShaftIntensity = 0.0F;
 };
 
 } // namespace duct::scene_renderer

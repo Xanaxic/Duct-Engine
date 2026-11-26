@@ -480,7 +480,8 @@ void PipelineInstance::DestroyOwners() noexcept {
             for (auto& slot : entry.second)
                 if (auto retired = RetireLocalShadowPlaneSlot(slot); retired.IsErr())
                     Fatal("ForwardRenderPipeline", retired.GetError());
-        if (temporal_.HasResources() || gtao_.IsPrepared() || contactShadows_.IsPrepared()) {
+        if (temporal_.HasResources() || gtao_.IsPrepared() || contactShadows_.IsPrepared() ||
+            lightShafts_.IsPrepared()) {
             auto retired =
                 device_.rhiDevice
                     ->IssueCompletedRetirementToken(rhi::GpuQueueClass::Graphics,
@@ -492,10 +493,13 @@ void PipelineInstance::DestroyOwners() noexcept {
                             DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view->gtaoSlots, token));
                             DUCT_TRY(ContactShadowPass::Retire(*device_.gpuRuntime,
                                                                view->contactSlots, token));
+                            DUCT_TRY(LightShaftPass::Retire(*device_.gpuRuntime,
+                                                            view->lightShaftSlots, token));
                         }
                         DUCT_TRY(temporal_.Destroy(*device_.gpuRuntime, token));
                         DUCT_TRY(gtao_.Destroy(*device_.gpuRuntime, token));
-                        return contactShadows_.Destroy(*device_.gpuRuntime, token);
+                        DUCT_TRY(contactShadows_.Destroy(*device_.gpuRuntime, token));
+                        return lightShafts_.Destroy(*device_.gpuRuntime, token);
                     });
             if (retired.IsErr())
                 Fatal("ForwardRenderPipeline", retired.GetError());
@@ -1913,6 +1917,36 @@ auto PipelineInstance::AssembleFrameGraph(FrameGraphContext& context, ViewState&
                                                view.settings.outputId, extent));
         effectiveSceneColor.texture.resource = view.medium.frame.composed;
     }
+    std::optional<LightShaftSun> shaftSun;
+    math::float3 viewDirection{};
+    const auto energy = math::float3{solarColor.x, solarColor.y, solarColor.z} * solar.w;
+    if (sceneViewNormal && indirect == render::IndirectLightingView::Normal &&
+        view.camera.hasActiveCamera && view.environment.drawSkybox && sun.hasDirectionalLight &&
+        sun.lightShaftIntensity > 0.0F && (energy.x > 0.0F || energy.y > 0.0F || energy.z > 0.0F)) {
+        // A published normal prepass already excludes debug shading and both probe captures.
+        const auto light = view.camera.viewMatrix * math::float4{solar.x, solar.y, solar.z, 0.0F};
+        viewDirection = {light.x, light.y, light.z};
+        shaftSun = ProjectLightShaftSun(renderProjection, viewDirection);
+    }
+    if (shaftSun) {
+        auto& shafts = view.lightShaftFrame;
+        shafts.input = effectiveSceneColor.texture.resource;
+        shafts.depth = sceneDepthResource;
+        shafts.normal = sceneViewNormal->resource;
+        DUCT_TRY(lightShafts_.Ensure(gpu, shaders));
+        DUCT_TRY(lightShafts_.Append(builder, shafts, renderProjection, extent, *shaftSun,
+                                     viewDirection, energy, sun.lightShaftIntensity,
+                                     view.settings.outputId.value));
+        effectiveSceneColor.texture.resource = shafts.output;
+    } else if (!view.lightShaftSlots.empty()) {
+        auto token = view.lastSubmission;
+        if (!token) {
+            DUCT_TRY_ASSIGN(token, device_.rhiDevice->IssueCompletedRetirementToken(
+                                       rhi::GpuQueueClass::Graphics, "light_shafts_disable"));
+        }
+        DUCT_TRY(LightShaftPass::Retire(gpu, view.lightShaftSlots, *token));
+        view.lightShaftSlots.clear();
+    }
     const auto composedResource = effectiveSceneColor.texture.resource;
 
     const auto appendProbePreviews = [&](std::string_view name, std::string_view label, auto record,
@@ -2645,6 +2679,7 @@ auto PipelineInstance::RetireUnusedViews(bool submitted) -> Result<void> {
             DUCT_TRY(TemporalPass::Retire(*device_.gpuRuntime, view.temporal, *token));
             DUCT_TRY(GtaoPass::Retire(*device_.gpuRuntime, view.gtaoSlots, *token));
             DUCT_TRY(ContactShadowPass::Retire(*device_.gpuRuntime, view.contactSlots, *token));
+            DUCT_TRY(LightShaftPass::Retire(*device_.gpuRuntime, view.lightShaftSlots, *token));
             DUCT_TRY(materialBindings_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(environment_->RetireView(view.settings.outputId, *token));
             DUCT_TRY(cameraMedium_.RetireView(view.medium, *token));
@@ -2666,6 +2701,7 @@ void PipelineInstance::ClearFramePublication() noexcept {
         view->targets.ClearPublishedGraphBindings();
         view->gtaoFrame = {};
         view->contactFrame = {};
+        view->lightShaftFrame = {};
         view->screenVisibility = frame_graph::kInvalidResourceHandle;
         view->draws.opaque.clear();
         view->draws.alphaTest.clear();
@@ -2883,6 +2919,13 @@ auto PipelineInstance::PreparePhysicalizedFrame(const frame_graph::Physicalizati
             DUCT_TRY(contactShadows_.BindFrame(*device_.gpuRuntime, physicalization,
                                                view->contactFrame,
                                                view->contactSlots[frameResource.frameSlot]));
+        }
+        if (view->lightShaftFrame.IsActive()) {
+            if (view->lightShaftSlots.size() < frameResource.framesInFlight)
+                view->lightShaftSlots.resize(frameResource.framesInFlight);
+            DUCT_TRY(lightShafts_.BindFrame(*device_.gpuRuntime, physicalization,
+                                            view->lightShaftFrame,
+                                            view->lightShaftSlots[frameResource.frameSlot]));
         }
         if (view->screenVisibility != frame_graph::kInvalidResourceHandle) {
             const auto result = physicalization.textureHandles.find(view->screenVisibility);

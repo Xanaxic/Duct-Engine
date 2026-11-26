@@ -29,8 +29,8 @@ TEST(DirectionalLightComponent, DirectionalLightReflection) {
     ASSERT_TRUE(typeRes.IsOk());
     const auto& desc = typeRes.Unwrap().get();
 
-    EXPECT_EQ(desc.schemaVersion, 6U);
-    constexpr std::array<std::string_view, 10> names{"color",
+    EXPECT_EQ(desc.schemaVersion, 7U);
+    constexpr std::array<std::string_view, 11> names{"color",
                                                      "intensity",
                                                      "ambientStrength",
                                                      "shadowDepthBias",
@@ -39,7 +39,8 @@ TEST(DirectionalLightComponent, DirectionalLightReflection) {
                                                      "castsShadow",
                                                      "angularDiameter",
                                                      "volumetricScattering",
-                                                     "contactShadowLength"};
+                                                     "contactShadowLength",
+                                                     "lightShaftIntensity"};
     ASSERT_EQ(desc.properties.size(), names.size());
     for (const auto name : names) {
         const auto property = std::ranges::find(desc.properties, name, &core::PropertyInfo::name);
@@ -49,7 +50,7 @@ TEST(DirectionalLightComponent, DirectionalLightReflection) {
                                                           : core::PropertyType::Float32)
             << name;
     }
-    EXPECT_EQ(desc.properties.back().name, "contactShadowLength");
+    EXPECT_EQ(desc.properties.back().name, "lightShaftIntensity");
 }
 
 TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
@@ -67,6 +68,7 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     original.shadowDistance = 75.0F;
     original.angularDiameter = 0.035F;
     original.contactShadowLength = 0.27F;
+    original.lightShaftIntensity = 0.64F;
 
     serial::BinaryWriter writer(typeRegistry);
     writer.BeginDocument();
@@ -89,6 +91,7 @@ TEST(DirectionalLightComponent, DirectionalLightBinaryRoundTrip) {
     EXPECT_FLOAT_EQ(restored.shadowDistance, original.shadowDistance);
     EXPECT_FLOAT_EQ(restored.angularDiameter, original.angularDiameter);
     EXPECT_FLOAT_EQ(restored.contactShadowLength, original.contactShadowLength);
+    EXPECT_FLOAT_EQ(restored.lightShaftIntensity, original.lightShaftIntensity);
 }
 
 TEST(DirectionalLightComponent, ShadowsRequireExplicitEnablement) {

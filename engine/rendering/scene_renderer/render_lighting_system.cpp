@@ -335,6 +335,10 @@ void RenderLightingSystem::OnUpdate() {
         data.contactShadowLength = light.contactShadowLength;
     else
         clampedValues = true;
+    if (light.lightShaftIntensity >= 0.0F && light.lightShaftIntensity <= 1.0F)
+        data.lightShaftIntensity = light.lightShaftIntensity;
+    else
+        clampedValues = true;
     data.status =
         clampedValues ? RenderLightingStatus::InvalidLightData : RenderLightingStatus::Valid;
     data.directionTowardLight = normalizedDirection.Unwrap();
@@ -344,8 +348,8 @@ void RenderLightingSystem::OnUpdate() {
             duct::log::Write(
                 duct::log::Level::Warn, kLogCategory,
                 "DirectionalLight values are outside supported ranges; values are clamped, "
-                "nonpositive shadow distance disables shadows and invalid contact length disables "
-                "contact shadows");
+                "nonpositive shadow distance disables shadows; invalid contact length or "
+                "light shaft intensity disables only that effect");
         }
     } else {
         ClearLoggedIssue();

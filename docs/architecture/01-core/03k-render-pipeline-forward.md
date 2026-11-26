@@ -174,6 +174,23 @@ copies final AO, or writes one when AO is off. Contact visibility never enters A
 Bits 1 and 2 of `environmentFlags.w` independently gate AO and contact. Compute bindings are
 owned by the output's acquired frame slot and retired on disable, view removal or shutdown.
 
+### Directional light shafts
+
+Set a directional light's **Light Shafts** above zero to redistribute sky radiance into
+sunward screen-space streaks. The setting is independent of Casts Shadow. A Normal Lit
+perspective view must draw its sky and have SceneDepth, SceneViewNormal, and an authored sun
+with positive effective irradiance. Orthographic views, debug views, and captures omit the
+passes. A Physical Sky fallback sun cannot activate them.
+
+Forward reads the opaque scene HDR after camera-medium composition and before previews,
+BLEND, TAA/CAS, exposure, bloom, and tonemapping. Three compute passes own transient
+RGBA16F resources per output: a half-resolution donor/receiver mask, a half-resolution
+radial result, and a new full-resolution SceneColor. The radial filter uses 12 deterministic
+samples, zero outside the viewport, and the area Jacobian for the gather toward the sun.
+The final pass transfers capped radiance from sky to geometry, upsamples each term using
+same-class prepass coverage and retains source alpha. It does not modify Froxel scattering or
+introduce a second solar contribution.
+
 ### Temporal anti-aliasing
 
 Editor and standalone Runtime load anti-aliasing from the project's `engine.toml`:

@@ -92,6 +92,9 @@ Scene-owned 数据；产品路径不再把可见性写回 World 组件。`Render
   Directional v6 追加 `contactShadowLength`（0–0.5 m），Point/Spot v5 追加
   `sourceRadius`（0–2 m），Rectangle 仍为 v4。旧组件默认读为 0；存档保留越界原值，
   渲染提取只停用越界的效果并记录告警，保留光源和原有阴影。
+  Directional v7 追加 `lightShaftIntensity`（0–1）；v3–v6 缺省为 0。
+  v1/v2 与其旧独立方向字段仍原样透传，不转换成可编辑太阳灯。超范围或非有限光柱强度
+  只停用该效果，不改变原值或直接光。
   同一次提取按 (SceneEntityId, kind) 发布不可变 Point/Spot/Rectangle 记录，可由同一世界的多个视图共享。
   位置取 LocalToWorld 的平移，Spot 保留 local +Z 光轴和归一化世界旋转；范围和锥角不受缩放。
   方向光缺失或失效不影响局部灯收集。局部阴影偏移倍率必须有限且在 [0, 4]；异常时按灯键告警，

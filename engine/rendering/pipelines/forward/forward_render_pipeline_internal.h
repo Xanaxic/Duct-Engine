@@ -15,6 +15,7 @@
 #include "engine/rendering/pipelines/forward/forward_temporal_pass.h"
 #include "engine/rendering/pipelines/forward/hdri_sky_pass.h"
 #include "engine/rendering/pipelines/forward/indexed_object_mask_pass.h"
+#include "engine/rendering/pipelines/forward/light_shaft_pass.h"
 #include "engine/rendering/pipelines/forward/physical_sky_pass.h"
 #include "engine/rendering/pipelines/forward/volumetric_fog_pass.h"
 #include "engine/rendering/postprocess/post_chain.h"
@@ -159,6 +160,8 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
         rhi::TextureHandle gtaoFallback{};
         GtaoFrame gtaoFrame;
         ContactShadowFrame contactFrame;
+        LightShaftFrame lightShaftFrame;
+        std::vector<LightShaftGroups> lightShaftSlots;
         frame_graph::ResourceHandle screenVisibility = frame_graph::kInvalidResourceHandle;
         std::vector<rhi::BindGroupHandle> contactSlots;
         TemporalView temporal;
@@ -254,6 +257,7 @@ class PipelineInstance final : public render::PipelineInstance, public RuntimeCo
     LightClusterProgram lightClusters_;
     GtaoPass gtao_;
     ContactShadowPass contactShadows_;
+    LightShaftPass lightShafts_;
     TemporalPass temporal_;
     // Lit variants are loaded lazily after the creation-time Library may have gone away.
     std::unique_ptr<shader::Library> localShaderLibrary_;
