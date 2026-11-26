@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 
 namespace {
 using namespace duct::rhi;
@@ -382,5 +384,172 @@ TEST_F(RhiResourceContract, ShadowDepthClearsAndDrawsOpaqueAndMaskedGeometryWith
         EXPECT_EQ(corner, 255);
         EXPECT_NEAR(center, mode == 1 ? 255 : 64, 1);
     }
+}
+
+TEST_F(RhiResourceContract, CsmGatherFiltersLogicalYDownWithPerTexelReceiverDepth) {
+    constexpr std::uint32_t extent = 4;
+    constexpr std::array<float, extent * extent> depths{
+        .125F, .375F, .625F, .25F, .5F,   .875F, .25F, .75F,
+        .125F, .25F,  .5F,   .5F,  .375F, .5F,   .25F, 1.F,
+    };
+    const auto pitch = std::max<std::uint64_t>(
+        extent * sizeof(float), device_->GetFeatureProfile().limits.bufferCopyRowPitchAlignment);
+    const auto upload = Buffer({.size = pitch * extent,
+                                .usage = BufferUsage::TransferSrc,
+                                .memoryUsage = MemoryUsage::CpuToGpu});
+    std::vector<std::byte> bytes(pitch * extent);
+    for (std::uint32_t row = 0; row < extent; ++row)
+        std::memcpy(bytes.data() + row * pitch, depths.data() + row * extent,
+                    extent * sizeof(float));
+    ASSERT_TRUE(device_->WriteBuffer(upload, 0, bytes).IsOk());
+    const auto texture =
+        device_->CreateTexture({.width = extent,
+                                .height = extent,
+                                .format = Format::R32_SFloat,
+                                .usage = TextureUsage::Sampled | TextureUsage::TransferDst});
+    ASSERT_TRUE(texture.IsOk()) << texture.GetError().Message();
+    textures_.push_back(texture.Unwrap());
+    const auto filled = device_->CopyBufferToTexture(
+        upload, texture.Unwrap(),
+        {.bufferRowLength = static_cast<std::uint32_t>(pitch / sizeof(float)),
+         .width = extent,
+         .height = extent});
+    ASSERT_TRUE(filled.IsOk()) << filled.GetError().Message();
+    const auto sampler = device_->CreateSampler(
+        {.addressU = AddressMode::ClampToEdge, .addressV = AddressMode::ClampToEdge});
+    ASSERT_TRUE(sampler.IsOk());
+    samplers_.push_back(sampler.Unwrap());
+
+    constexpr auto backend = duct::tests::rendering::kResourceBackend;
+    const auto path = std::filesystem::path(DUCT_RHI_SHADER_DIR) /
+                      (backend == Backend::Vulkan ? "csm_filter.comp.spv" : "csm_filter.comp.dxil");
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    ASSERT_TRUE(file.is_open()) << path;
+    const auto count = file.tellg();
+    ASSERT_GT(count, 0);
+    std::vector<std::byte> shaderBytes(static_cast<std::size_t>(count));
+    file.seekg(0);
+    ASSERT_TRUE(file.read(reinterpret_cast<char*>(shaderBytes.data()), count));
+    const auto shader = device_->CreateShaderModule({.format = backend == Backend::Vulkan
+                                                                   ? ShaderBytecodeFormat::Spirv
+                                                                   : ShaderBytecodeFormat::Dxil,
+                                                     .stage = ShaderStage::Compute,
+                                                     .bytecode = shaderBytes});
+    ASSERT_TRUE(shader.IsOk()) << shader.GetError().Message();
+    shaders_.push_back(shader.Unwrap());
+    const std::array entries{
+        BindGroupLayoutEntry{0, BindingType::CombinedImageSampler, ShaderStageMask::Compute},
+        BindGroupLayoutEntry{1, BindingType::StorageBuffer, ShaderStageMask::Compute}};
+    const auto groupLayout = device_->CreateBindGroupLayout({.bindings = entries});
+    ASSERT_TRUE(groupLayout.IsOk()) << groupLayout.GetError().Message();
+    bindGroupLayouts_.push_back(groupLayout.Unwrap());
+    const auto layout = device_->CreatePipelineLayout(
+        {.bindGroupLayouts = std::span{&bindGroupLayouts_.back(), 1}});
+    ASSERT_TRUE(layout.IsOk()) << layout.GetError().Message();
+    layouts_.push_back(layout.Unwrap());
+    const auto pso = device_->CreateComputePipeline(
+        {.computeShader = shader.Unwrap(), .pipelineLayout = layout.Unwrap()});
+    ASSERT_TRUE(pso.IsOk()) << pso.GetError().Message();
+    computePipelines_.push_back(pso.Unwrap());
+
+    std::array<std::array<float, 4>, 5> actual{};
+    const auto output =
+        Buffer({.size = sizeof(actual), .usage = BufferUsage::Storage | BufferUsage::TransferSrc});
+    const auto readback = Buffer({.size = sizeof(actual),
+                                  .usage = BufferUsage::TransferDst,
+                                  .memoryUsage = MemoryUsage::GpuToCpu});
+    const auto group = device_->AllocateBindGroup(groupLayout.Unwrap());
+    ASSERT_TRUE(group.IsOk());
+    bindGroups_.push_back(group.Unwrap());
+    const std::array writes{
+        BindGroupWrite{.bindGroup = group.Unwrap(),
+                       .binding = 0,
+                       .type = BindingType::CombinedImageSampler,
+                       .image = {.texture = texture.Unwrap(), .sampler = sampler.Unwrap()}},
+        BindGroupWrite{.bindGroup = group.Unwrap(),
+                       .binding = 1,
+                       .type = BindingType::StorageBuffer,
+                       .buffer = {.buffer = output, .range = sizeof(actual), .stride = 16}},
+    };
+    ASSERT_TRUE(device_->UpdateBindGroup(writes).IsOk());
+
+    namespace fg = duct::frame_graph;
+    fg::Graph graph;
+    auto& b = graph.GetBuilder();
+    const auto image = b.ImportTexture(
+        "CSM asymmetric depth fixture", texture.Unwrap(),
+        {.width = extent,
+         .height = extent,
+         .usage = TextureUsage::Sampled | TextureUsage::TransferDst,
+         .format = Format::R32_SFloat,
+         .initialState = ResourceState::ShaderRead,
+         .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner,
+         .lifetime = fg::FrameResourceLifetime::ImportedPersistent,
+         .outputKind = fg::FrameOutputKind::Offscreen,
+         .outputPolicy = fg::FrameOutputPolicy::SameFrame,
+         .initialShaderReadStages = ShaderStageMask::Fragment | ShaderStageMask::Compute});
+    const auto values =
+        b.ImportBuffer("CSM sample results", output,
+                       {.sizeBytes = sizeof(actual),
+                        .usage = BufferUsage::Storage | BufferUsage::TransferSrc,
+                        .initialState = ResourceState::Common,
+                        .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner});
+    const auto destination =
+        b.ImportBuffer("CSM sample readback", readback,
+                       {.sizeBytes = sizeof(actual),
+                        .usage = BufferUsage::TransferDst,
+                        .memoryUsage = MemoryUsage::GpuToCpu,
+                        .initialState = ResourceState::CopyDst,
+                        .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner});
+    ASSERT_TRUE(b.BeginPass("CSM gather", fg::PassType::Compute,
+                            [&](fg::ExecuteContext& c) -> duct::Result<void> {
+                                DUCT_TRY(c.commandList.SetComputePipeline(pso.Unwrap()));
+                                DUCT_TRY(c.commandList.SetComputeBindGroup(0, layout.Unwrap(),
+                                                                           group.Unwrap()));
+                                return c.commandList.Dispatch(1, 1, 1);
+                            })
+                    .IsOk());
+    ASSERT_TRUE(b.Read(image, ResourceState::ShaderRead, fg::FrameAccessStage::ComputeShader,
+                       fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(b.Write(values, ResourceState::ShaderWrite, fg::FrameAccessStage::ComputeShader,
+                        fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(b.BeginPass("Read CSM samples", fg::PassType::Copy,
+                            [&](fg::ExecuteContext& c) {
+                                return c.commandList.CopyBufferRegion(output, 0, readback, 0,
+                                                                      sizeof(actual));
+                            },
+                            {.hasSideEffects = true})
+                    .IsOk());
+    ASSERT_TRUE(b.Read(values, ResourceState::CopySrc, fg::FrameAccessStage::Transfer,
+                       fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    ASSERT_TRUE(b.Write(destination, ResourceState::CopyDst, fg::FrameAccessStage::Transfer,
+                        fg::FrameQueueIntent::Graphics)
+                    .IsOk());
+    const auto compiled = graph.Compile();
+    ASSERT_TRUE(compiled.IsOk()) << compiled.GetError().Message();
+    auto* commands = BeginCommands();
+    ASSERT_NE(commands, nullptr);
+    const auto executed = graph.Execute(*device_, *commands, {});
+    ASSERT_TRUE(executed.IsOk()) << executed.GetError().Message();
+    ASSERT_TRUE(SubmitAndWait(*commands));
+    ASSERT_TRUE(device_->ReadBuffer(readback, 0, std::as_writable_bytes(std::span{actual})).IsOk());
+
+    // Raw native gather is bottom-left, bottom-right, top-right, top-left.
+    EXPECT_EQ(actual[0], (std::array{.875F, .25F, .625F, .375F}));
+    EXPECT_EQ(actual[1], (std::array{.625F, .3125F, 0.F, 1.F}));
+    EXPECT_FLOAT_EQ(actual[2][0], 1.F);       // The slope is exactly the stored receiver plane.
+    EXPECT_NEAR(actual[2][1], .4707F, 1e-5F); // Center-only reference self-shadows.
+    EXPECT_FLOAT_EQ(actual[2][2], 0.F);       // A strictly nearer plane is still a blocker.
+    EXPECT_FLOAT_EQ(actual[2][3], 1.F);       // Clear is lit even past the projected far depth.
+    // CSM split 10 m, last 15% blending from a blocked to an unblocked cascade.
+    EXPECT_FLOAT_EQ(actual[3][0], 0.F);
+    EXPECT_FLOAT_EQ(actual[3][1], .5F);
+    EXPECT_FLOAT_EQ(actual[3][2], 1.F);
+    EXPECT_FLOAT_EQ(actual[3][3], 1.F);
+    EXPECT_FLOAT_EQ(actual[4][0], 0.F); // A near blocker must not detach at a grazing light angle.
+    EXPECT_FLOAT_EQ(actual[4][1], 1.F); // The unbiased surface lies on the sampled depth plane.
 }
 } // namespace

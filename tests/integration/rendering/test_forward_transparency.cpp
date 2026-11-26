@@ -21,6 +21,7 @@
 // alpha blending plus read-only depth behavior. It is not a command-list-only
 // smoke test and does not inspect screenshots manually.
 
+#include "csm_quality_evidence.h"
 #include "editor-app/app/product/interaction/editor_scene_edit_coordinator.h"
 #include "editor-app/app/product/interaction/editor_scene_interaction_session.h"
 #include "editor-app/app/product/interaction/editor_selection_controller.h"
@@ -14933,8 +14934,13 @@ TEST_F(ForwardSponzaShadowTiming, SponzaDirectionalLightShaftsAt1080p) {
 
 TEST_F(ForwardSponzaShadowTiming, SponzaDirectionalContactAt1080p) {
     using namespace duct;
+    const auto csmProject =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_CSM_SPONZA_PROJECT");
+    ASSERT_TRUE(csmProject.IsOk()) << FormatError(csmProject.GetError());
     const auto path =
-        tests::rendering::detail::ReadEnvironmentVariable("DUCT_CONTACT_SPONZA_PROJECT");
+        csmProject.Unwrap()
+            ? csmProject
+            : tests::rendering::detail::ReadEnvironmentVariable("DUCT_CONTACT_SPONZA_PROJECT");
     ASSERT_TRUE(path.IsOk()) << FormatError(path.GetError());
     if (!path.Unwrap())
         GTEST_SKIP() << "Set DUCT_CONTACT_SPONZA_PROJECT to the read-only Sponza project";
@@ -14947,6 +14953,25 @@ TEST_F(ForwardSponzaShadowTiming, SponzaDirectionalContactAt1080p) {
     const auto bytes = editor::ReadBinaryFile(project.contentRoot / project.defaultScene);
     ASSERT_TRUE(bytes.IsOk()) << FormatError(bytes.GetError());
     ASSERT_TRUE(serializer.LoadForEditing(scene.scene, bytes.Unwrap()).IsOk());
+    if (csmProject.Unwrap()) {
+        const auto measured = tests::rendering::MeasureSponzaCsm(
+            scene.scene, *scene.runtime, camera,
+            [&] { documentResources.AcquireSceneResources(scene.scene); },
+            [&](const scene::CameraView& view, app::GpuFrameTimer* timer) {
+                const render_runtime::ViewRequest request{
+                    .outputId = {"sponza.csm"},
+                    .camera = render_runtime::ViewExternalCamera{view},
+                    .extent = {1920, 1080},
+                    .enableDepthNormalPrepass = true};
+                return RenderAndReadViewport(
+                    *setup.context.platform, Device(), setup.context.primaryPresentationTarget,
+                    *scene.runtime, *scene.lifecycle, view, {}, {request}, nullptr, {}, nullptr, {},
+                    {}, 1.F / 60.F, timer, {}, ViewportFormat());
+            },
+            Device());
+        ASSERT_TRUE(measured.IsOk()) << FormatError(measured.GetError());
+        return;
+    }
     auto& world = scene.world;
     world.ForEachEntityWith<scene::IrradianceVolume>(
         [](auto, auto& volume) { volume.irradiance = {}; });

@@ -10,10 +10,12 @@ Forward scene shaders with alpha-aware PBR, vertex attributes, skybox and IBL su
   the solid angle to the surface horizon, then clips the transformed polygon to the LTC horizon.
   The two 64×64 tables share Environment binding 4 with the split-sum BRDF LUT, sampled at LOD 0.
 - `scene_shadowed.frag.glsl` / `scene_shadowed.frag.hlsl` -- Shadow-enabled scene variants.
-  `../common/csm_shadows.inc` reads raw point-sampled cascade depth. Zero diameter uses four
-  bilinearly weighted comparisons. A positive diameter uses a 16-tap Vogel blocker search and
-  16-tap receiver-plane-corrected PCSS filter; the penumbra grows with light-space blocker
-  separation and `tan(angularDiameter / 2)`. Cascades keep the 15% blend and 10% distance fade.
+  `../common/csm_shadows.inc` reads raw cascade depth with one 2×2 gather per continuous tap.
+  Each texel gets its own receiver-plane reference. Zero diameter uses one bilinear compare;
+  positive diameter uses 16 weighted Vogel blocker taps and 16 PCSS filter taps. The penumbra
+  grows with light-space blocker separation and `tan(angularDiameter / 2)`. Normal bias is
+  scaled by the same grazing cosine used for extrapolation, so that extrapolation cannot
+  amplify it. Cascades keep the 15% blend and 10% distance fade, with no new bindings.
 - `shadow_depth_clipped` -- Rectangle-light depth writers. Set 0 carries the emitter plane; the
   vertex shader interpolates signed world-space distance and the fragment shader discards the
   back half-space, including the plane itself. The masked variant also applies the existing

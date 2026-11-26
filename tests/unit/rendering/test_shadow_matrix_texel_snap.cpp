@@ -122,7 +122,7 @@ TEST(CascadedShadows, DistanceLimitsCoverageAndNearCascadeResolution) {
     const auto camera = CameraWithPose(false, {0, 0, 0}, {0, 0, -1});
     CascadedShadowManager manager;
     ASSERT_TRUE(manager.Update(camera, {0, 1, 0}, 100).Unwrap());
-    EXPECT_LE(manager.Cascades()[0].splitDepth, 6.0F);
+    EXPECT_LE(manager.Cascades()[0].splitDepth, 10.0F);
     EXPECT_FLOAT_EQ(manager.Cascades().back().splitDepth, 100);
     const auto nearTexel = manager.Cascades()[0].texelWorld;
     ASSERT_TRUE(manager.Update(camera, {0, 1, 0}, 2000).Unwrap());

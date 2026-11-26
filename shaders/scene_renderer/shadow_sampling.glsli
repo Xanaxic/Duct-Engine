@@ -36,11 +36,11 @@ layout(set = 3, binding = 6) readonly buffer LocalShadowMetadataBuffer {
 #include "../common/local_shadows.inc"
 #endif
 
-float ReadCsmDepth(int cascade, vec2 uv) {
-    if (cascade == 0) return textureLod(uShadowMaps[0], uv, 0.0).r;
-    if (cascade == 1) return textureLod(uShadowMaps[1], uv, 0.0).r;
-    if (cascade == 2) return textureLod(uShadowMaps[2], uv, 0.0).r;
-    return textureLod(uShadowMaps[3], uv, 0.0).r;
+vec4 GatherCsmDepth(int cascade, vec2 uv) {
+    if (cascade == 0) return textureGather(uShadowMaps[0], uv);
+    if (cascade == 1) return textureGather(uShadowMaps[1], uv);
+    if (cascade == 2) return textureGather(uShadowMaps[2], uv);
+    return textureGather(uShadowMaps[3], uv);
 }
 
 #define DUCT_CSM_ROW(c, r) vec3(shadows.shadowMatrix[c][0][r], shadows.shadowMatrix[c][1][r], shadows.shadowMatrix[c][2][r])
@@ -48,7 +48,7 @@ float ReadCsmDepth(int cascade, vec2 uv) {
 #define DUCT_CSM_OUTSIDE(p) (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0))))
 #define DUCT_CSM_LERP mix
 #define DUCT_CSM_CAMERA frame.cameraPosition
-#define DUCT_CSM_DEPTH ReadCsmDepth
+#define DUCT_CSM_GATHER GatherCsmDepth
 #define DUCT_CSM_FLAGS shadows.flags
 #define DUCT_CSM_PARAMS shadows.pcssParams
 #define DUCT_CSM_TEXEL_WORLD shadows.texelWorld

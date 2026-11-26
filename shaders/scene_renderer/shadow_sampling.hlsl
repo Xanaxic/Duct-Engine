@@ -28,11 +28,11 @@ StructuredBuffer<uint> uLocalShadowMetadata : register(t6, space3);
 #include "../common/local_shadows.inc"
 #endif
 
-float ReadCsmDepth(int cascade, float2 uv) {
-    if (cascade == 0) return uShadowMaps[0].SampleLevel(uShadowSamplers[0], uv, 0.0);
-    if (cascade == 1) return uShadowMaps[1].SampleLevel(uShadowSamplers[1], uv, 0.0);
-    if (cascade == 2) return uShadowMaps[2].SampleLevel(uShadowSamplers[2], uv, 0.0);
-    return uShadowMaps[3].SampleLevel(uShadowSamplers[3], uv, 0.0);
+float4 GatherCsmDepth(int cascade, float2 uv) {
+    if (cascade == 0) return uShadowMaps[0].GatherRed(uShadowSamplers[0], uv);
+    if (cascade == 1) return uShadowMaps[1].GatherRed(uShadowSamplers[1], uv);
+    if (cascade == 2) return uShadowMaps[2].GatherRed(uShadowSamplers[2], uv);
+    return uShadowMaps[3].GatherRed(uShadowSamplers[3], uv);
 }
 
 #define DUCT_CSM_ROW(c, r) shadowMatrix[c][r].xyz
@@ -40,7 +40,7 @@ float ReadCsmDepth(int cascade, float2 uv) {
 #define DUCT_CSM_OUTSIDE(p) (any(p < 0.0) || any(p > 1.0))
 #define DUCT_CSM_LERP lerp
 #define DUCT_CSM_CAMERA cameraPosition
-#define DUCT_CSM_DEPTH ReadCsmDepth
+#define DUCT_CSM_GATHER GatherCsmDepth
 #define DUCT_CSM_FLAGS shadowFlags
 #define DUCT_CSM_PARAMS pcssParams
 #define DUCT_CSM_TEXEL_WORLD texelWorld

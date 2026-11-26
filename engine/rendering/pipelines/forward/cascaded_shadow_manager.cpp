@@ -38,13 +38,19 @@ auto CascadedShadowManager::CalculateSplitDepths(float nearPlane, float farPlane
             ErrorCode::InvalidData, "CSM requires finite 0 < near < far",
             ErrorSubsystem::Rendering);
     }
+    constexpr double kPracticalNearMeters = 0.5;
+    constexpr double kLogWeight = 0.65;
+    const double far = farPlane;
+    // Let the floor fade out over the first metre so short coverages stay ordered.
+    // Only the logarithmic term is floored; cascade zero still starts at the camera near plane.
+    const double effectiveNear = std::max(
+        static_cast<double>(nearPlane), std::min(kPracticalNearMeters, far - kPracticalNearMeters));
     std::array<float, kShadowCascadeCount> splits{};
     for (std::uint32_t i = 1; i <= kShadowCascadeCount; ++i) {
         const double fraction = static_cast<double>(i) / kShadowCascadeCount;
-        const double logarithmic =
-            nearPlane * std::pow(static_cast<double>(farPlane) / nearPlane, fraction);
-        const double uniform = nearPlane + fraction * (farPlane - nearPlane);
-        splits[i - 1] = static_cast<float>(0.8 * logarithmic + 0.2 * uniform);
+        const double logarithmic = effectiveNear * std::pow(far / effectiveNear, fraction);
+        const double uniform = nearPlane + fraction * (far - nearPlane);
+        splits[i - 1] = static_cast<float>(kLogWeight * logarithmic + (1 - kLogWeight) * uniform);
     }
     splits.back() = farPlane;
     return Result<std::array<float, kShadowCascadeCount>>::Ok(splits);

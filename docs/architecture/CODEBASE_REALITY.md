@@ -502,7 +502,7 @@ rg -n "^id:|^status: planned|^cmake_targets: \[\]" docs/architecture -g "*.md"
 
 ### Directional shadow implementation
 
-Forward 支持显式开启的单方向光 4×1024 CSM；四个 Scene-owned shadow_depth_N pass 写独立 D32
+Forward 支持显式开启的单方向光 4×2048 CSM；四个 Scene-owned shadow_depth_N pass 写独立 D32
 transient texture，scene_color/transparent 通过固定四元素非比较最近点深度数组采样，默认关闭。
 透视使用 λ=.8 实用混合分割，正交均匀四级（允许负 near），覆盖上限为 min(cameraFar, shadowDistance)。
 shadowDistance 默认 100 m，按 view depth 淡出：有效 far>0 保持 90%～100% far，far≤0 用实际

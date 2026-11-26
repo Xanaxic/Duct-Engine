@@ -571,15 +571,16 @@ existing semantics. No by-source diagnostic menu is added.
 
 `PipelineInstance::PrepareGpuFrame` 计算四级 CSM；缺相机、无有效单方向光或 Wireframe 时不注册阴影。
 
-- 固定四张 1024×1024 D32_SFloat transient texture：`shadow_map_cascade_0/1/2/3`。
+- 固定四张 2048×2048 D32_SFloat transient texture（合计 64 MiB 原始像素）：`shadow_map_cascade_0/1/2/3`。
 - `shadow_depth_N/<OutputId>`（Owner=Scene）先写深度；scene_color 与 scene_transparent 读取全部四张。
   附件 clear=1、store=Store；FrameGraph 独占 DepthWrite→ShaderRead 转换，回调使用 External policy。
-- `CascadedShadowManager` 对透视用算术混合 split（λ=.8），对正交用均匀四级，near 可为负。
+- `CascadedShadowManager` 对透视用实用混合 split（λ=.65；对数项的 near 下限为 0.5 m，短覆盖平滑退出），
+  对正交用均匀四级，near 可为负。
   两者覆盖 `[cameraNear, min(cameraFar, shadowDistance)]`；距离默认 100 m，区间为空时不注册阴影。
   每级包含前一级末端 15% blend 段，在相机空间取八角点包围球，半径按固定
   1/16 世界单位向上取整。为球心取最近 texel 时仍覆盖全部角点，取整前预留半 texel 余量。
   光源视图只有由光方向决定的旋转，网格原点固定在世界原点；球心 XY 取最近的
-  `texelWorld=2r/1024` 网格点，XY 比例不受相机位置和朝向影响。
+  `texelWorld=2r/kShadowMapSize` 网格点，XY 比例不受相机位置和朝向影响。
   RenderItemBatch 随本帧 caster 列表发布各 submesh 经 worldFromLocal 变换的真实世界 AABB；
   light-space 上游边界取这些包围盒与接收球的更上游者，下游边界取接收球下游端，
   不再使用固定上游距离。无 caster 时用接收球自身 z 范围。
@@ -607,13 +608,15 @@ existing semantics. No by-source diagnostic menu is added.
 - depth bias 与 normal offset 均以 texel 为单位，默认 1 / 1；三机位静态偏移对照见 R2 规格 §2.5，
   连续运动与接触质量仍需用户人工验收。
   采样位置沿插值顶点几何法线（背面翻转，不使用法线贴图结果）移动
-  `normalOffset * texelWorld[c] * (1-saturate(N·L))`；比较深度再减去
+  `normalOffset * texelWorld[c] * (1-saturate(N·L)) * max(saturate(N·L), 0.1)`，抵消接收面外推对
+  掠射角法线偏移的放大；比较深度再减去
   `depthBias * texelWorld[c] / depthRange[c]`。方向光 schema v4 增加弧度字段 `angularDiameter`
   （默认 0.53°、范围 0–10°）；v3 补默认值，v2 仍为 opaque。非有限值禁用方向光，有限越界值只夹紧
   渲染提取值并告警。Inspector 在 Casts Shadow 开启时用以度显示的 NumberField；不进入 Scene 快调栏。
-- 直径为 0 时在四个钳位整数 texel 中心手写双线性比较。正直径先以 `20 m * tan(半角) / texelWorld`
+- 直径为 0 时用一次 2×2 gather 做亚纹素双线性比较。正直径先以 `20 m * tan(半角) / texelWorld`
   确定（1–10 texel）16 点遮挡搜索半径，再由平均遮挡距离估算半影，用 16 点滤波（0.75–10 texel）。
-  每次采样在实际 texel 中心用接收平面梯度修正参考深度。级联融合共用同一旋转角，淡出公式不变。
+  遮挡搜索和滤波都按每 tap 的连续坐标给四点加权，并在各自 texel 中心用接收平面梯度修正参考深度。
+  级联融合共用同一旋转角，淡出公式不变。
   两类阴影视口使用相同 Q0.32 IGN + PCG，相位 1–64 加黄金比例偏移；相位 0 完全静态。
   诊断视图不推进旋转；探针采集使用量化世界位置（CSM）或光空间位置（局部阴影），不依赖屏幕像素或时间。
 - 无效 caster 包围盒、不可逆相机、非法裁剪区间、shader/descriptor/资源分配及录制失败沿 Result

@@ -12,7 +12,7 @@
 namespace duct::render_pipeline_forward {
 
 inline constexpr std::uint32_t kShadowCascadeCount = 4;
-inline constexpr std::uint32_t kShadowMapSize = 1024;
+inline constexpr std::uint32_t kShadowMapSize = 2048;
 inline constexpr float kShadowBlendFraction = 0.15F;
 inline constexpr float kShadowRadiusStep = 1.0F / 16.0F;
 
