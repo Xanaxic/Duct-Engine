@@ -68,6 +68,32 @@ TEST(RayBakeSceneAdmission, RejectsWhenTheSceneExceedsAvailableDeviceLocalBudget
     EXPECT_EQ(device.GetWriteBufferCount(), 0U);
 }
 
+TEST(RayBakeSceneAdmission, AlphaUsesItsOwnStorageLimitAndSharesTheDeviceBudget) {
+    tests::rendering::MockDevice device;
+    auto limits = device.GetFeatureProfile().limits;
+    limits.maxStorageBufferRange = 128;
+    device.SetDeviceLimits(limits);
+    device.SetMemoryBudgetSnapshot(
+        {.heaps = {{.usageBytes = 384, .budgetBytes = 512, .budgetSupported = true}}});
+    auto created = gpu_runtime::Runtime::Create({.device = &device});
+    ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
+    auto& gpu = created.Unwrap();
+    const auto before = device.GetMockBufferCount();
+    const std::array<BakeUint4, 4> packed{};
+    const std::array<std::uint32_t, 33> alpha{};
+    const auto storage = render_runtime::RayBakeGpuScene::Create(gpu, packed, alpha);
+    ASSERT_TRUE(storage.IsErr());
+    EXPECT_EQ(storage.GetError().Code(), ErrorCode::InvalidData);
+    EXPECT_NE(storage.GetError().Message().find("MASK alpha requires 132 bytes"),
+              std::string::npos);
+    const auto budget =
+        render_runtime::RayBakeGpuScene::Create(gpu, packed, std::span{alpha}.first(17));
+    ASSERT_TRUE(budget.IsErr());
+    EXPECT_EQ(budget.GetError().Code(), ErrorCode::OutOfGPUMemory);
+    EXPECT_EQ(device.GetMockBufferCount(), before);
+    EXPECT_EQ(device.GetWriteBufferCount(), 0U);
+}
+
 TEST(RayBakeGpuOwnership, KeepsOneImportAndRetiresOnlyAfterTheLastConsumerToken) {
     tests::rendering::MockDevice device;
     auto limits = device.GetFeatureProfile().limits;
@@ -166,6 +192,16 @@ TEST(RayBakeSceneCapacity, PublishedMeshes) {
     ASSERT_GT(nodes, 0U);
     ASSERT_GT(triangles, 0U);
     const auto bytes = std::uint64_t{sceneData.scene.size()} * sizeof(BakeUint4);
+    const auto blendMaterials =
+        std::ranges::count_if(frozen.Unwrap().materials, [](const auto& item) {
+            return item.second->GetAlphaMode() == resource::MaterialAlphaMode::Blend;
+        });
+    std::printf("[RAY_MASK_SCALE] materials=%zu triangles=%zu blend_materials=%zu "
+                "source_planes=%zu unique_planes=%zu alpha_bytes=%zu aux_bytes=%zu\n",
+                sceneData.maskMaterials, sceneData.maskTriangles,
+                static_cast<std::size_t>(blendMaterials), sceneData.alphaSourcePlanes,
+                sceneData.alphaUniquePlanes, sceneData.maskAlpha.size() * sizeof(std::uint32_t),
+                sceneData.maskAuxBytes);
     const auto delta = std::uint64_t{triangles} * (112 - sizeof(GpuBakeTriangle));
     std::printf("[RAY_BAKE_CAPACITY] triangles=%u nodes=%u bytes=%llu comparable_112B_bytes=%llu "
                 "saved_bytes=%llu bvh_ms=%.3f\n",

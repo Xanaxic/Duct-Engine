@@ -40,7 +40,7 @@ struct alignas(16) SceneHeader {
     BakeUint4 geometry;     // node offset/count, triangle offset/count
     BakeUint4 materials;    // material offset/count, directional light offset/count (one record)
     BakeUint4 lightsAndSky; // local light offset/count, sky offset/texel count
-    BakeUint4 origin;       // world-space origin.xyz as FP32 bits, zero
+    BakeUint4 origin;       // world-space origin.xyz as FP32 bits, MASK corner table offset
 };
 
 struct alignas(16) GpuBvhNode {
@@ -57,11 +57,11 @@ struct alignas(16) GpuBakeTriangle {
 
 struct alignas(16) GpuBakeMaterial {
     BakeUint4 reflectance; // rho.xyz, flags (bit 0: double sided)
-    BakeUint4 emission;    // Le.xyz, zero
+    BakeUint4 emission;    // Le.xyz, absolute MASK material record address (0 for Opaque)
 };
 
 inline constexpr std::uint32_t kRayBakeLightmap = DUCT_RAY_BAKE_LIGHTMAP;
-inline constexpr std::uint32_t kRayBakeNoAux = 0xffffffffU;
+inline constexpr std::uint32_t kRayBakeNoAux = DUCT_RAY_BAKE_NO_AUX;
 
 static_assert(sizeof(SceneHeader) == 64 && alignof(SceneHeader) == 16);
 static_assert(sizeof(GpuBvhNode) == 32 && alignof(GpuBvhNode) == 16);

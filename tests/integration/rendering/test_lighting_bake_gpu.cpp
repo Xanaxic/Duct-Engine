@@ -395,12 +395,15 @@ class LightingBakeGpu : public RhiResourceContract {
                                           .blas = blas},
             AccelerationStructureInstance{.objectToBake = {-2, 0, 0, 4, 0, 3, 0, 0, 0, 0, 1, 0},
                                           .instanceCustomIndex = 1,
+                                          .blas = blas},
+            AccelerationStructureInstance{.objectToBake = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1},
+                                          .instanceCustomIndex = 2,
                                           .blas = blas}};
-        const auto instanceBuffer = Buffer({.size = 128, .usage = input, .memoryUsage = memory});
+        const auto instanceBuffer = Buffer({.size = 192, .usage = input, .memoryUsage = memory});
         DUCT_TRY(device_->WriteAccelerationStructureInstances(instanceBuffer, 0, instances));
         const AccelerationStructureBuildInputs all{
             .kind = AccelerationStructureKind::TopLevel,
-            .instances = {.buffer = instanceBuffer, .count = 2}};
+            .instances = {.buffer = instanceBuffer, .count = 3}};
         const AccelerationStructureBuildInputs mirror{
             .kind = AccelerationStructureKind::TopLevel,
             .instances = {.buffer = instanceBuffer, .offset = 64, .count = 1}};
@@ -525,10 +528,13 @@ class LightingBakeGpu : public RhiResourceContract {
         const std::array entries{BindGroupLayoutEntry{.binding = 0,
                                                       .type = BindingType::StorageBuffer,
                                                       .stages = ShaderStageMask::Compute},
+                                 BindGroupLayoutEntry{.binding = 3,
+                                                      .type = BindingType::ReadOnlyStorageBuffer,
+                                                      .stages = ShaderStageMask::Compute},
                                  BindGroupLayoutEntry{.binding = 2,
                                                       .type = BindingType::AccelerationStructure,
                                                       .stages = ShaderStageMask::Compute}};
-        const auto bindingCount = tlas.IsValid() ? 2U : 1U;
+        const auto bindingCount = tlas.IsValid() ? 3U : 2U;
         auto groupLayout =
             device_->CreateBindGroupLayout({.bindings = std::span{entries}.first(bindingCount)});
         ASSERT_TRUE(groupLayout.IsOk());
@@ -544,10 +550,23 @@ class LightingBakeGpu : public RhiResourceContract {
         auto runtime = gpu_runtime::Runtime::Create({.device = device_.get()});
         ASSERT_TRUE(runtime.IsOk()) << FormatError(runtime.GetError());
         gpu_.emplace(std::move(runtime).Unwrap());
+        const std::array alphaBytes{0x00800080U, 0xff408000U};
+        const auto alphaBuffer = Buffer(
+            {.size = sizeof(alphaBytes), .usage = BufferUsage::Storage | BufferUsage::TransferDst});
+        const auto alphaUpload =
+            gpu_->UploadBuffer({.dst = alphaBuffer, .data = std::as_bytes(std::span{alphaBytes})});
+        ASSERT_TRUE(alphaUpload.IsOk()) << FormatError(alphaUpload.GetError());
+        ASSERT_TRUE(gpu_->ConsumeUpload(alphaUpload.Unwrap()).IsOk());
         auto* commands = BeginCommands();
         ASSERT_NE(commands, nullptr);
         frame_graph::Graph graph;
         auto& builder = graph.GetBuilder();
+        const auto coverage = builder.ImportBuffer(
+            "fixture MASK alpha", alphaBuffer,
+            {.sizeBytes = sizeof(alphaBytes),
+             .usage = BufferUsage::Storage | BufferUsage::TransferDst,
+             .initialState = ResourceState::Common,
+             .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner});
         const std::array outputs{result, alternate};
         const std::array structures{tlas, alternateTlas};
         std::array<BufferHandle, 2> readbacks{};
@@ -568,6 +587,11 @@ class LightingBakeGpu : public RhiResourceContract {
                                           .memoryUsage = MemoryUsage::GpuToCpu});
             readbacks[i] = readback;
             const std::array writes{
+                BindGroupWrite{
+                    .bindGroup = group.Unwrap(),
+                    .binding = 3,
+                    .type = BindingType::ReadOnlyStorageBuffer,
+                    .buffer = {.buffer = alphaBuffer, .range = sizeof(alphaBytes), .stride = 4}},
                 BindGroupWrite{.bindGroup = group.Unwrap(),
                                .binding = 0,
                                .type = BindingType::StorageBuffer,
@@ -577,7 +601,7 @@ class LightingBakeGpu : public RhiResourceContract {
                                .type = BindingType::AccelerationStructure,
                                .accelerationStructure = structures[i]}};
             if (structures[i].IsValid()) {
-                auto wrong = writes[1];
+                auto wrong = writes[2];
                 wrong.accelerationStructure = rayStructures_.front();
                 EXPECT_TRUE(device_->UpdateBindGroup(std::span{&wrong, 1}).IsErr());
                 wrong.accelerationStructure = {structures[i].index, structures[i].generation + 1};
@@ -632,6 +656,11 @@ class LightingBakeGpu : public RhiResourceContract {
                         .ReadAccelerationStructure(as, frame_graph::FrameAccessStage::ComputeShader,
                                                    frame_graph::FrameQueueIntent::Graphics)
                         .IsOk());
+            ASSERT_TRUE(builder
+                            .Read(coverage, ResourceState::ShaderRead,
+                                  frame_graph::FrameAccessStage::ComputeShader,
+                                  frame_graph::FrameQueueIntent::Graphics)
+                            .IsOk());
             ASSERT_TRUE(builder
                             .Write(storage, ResourceState::ShaderWrite,
                                    frame_graph::FrameAccessStage::ComputeShader,
@@ -769,7 +798,7 @@ TEST_F(LightingBakeGpu, InlineRayQueryUsesTheOriginalRayIntervalAndInstanceIdent
         GTEST_SKIP() << "Device does not support Compute Inline RayQuery";
     const auto structures = BuildFixtureStructures();
     ASSERT_TRUE(structures.IsOk()) << FormatError(structures.GetError());
-    std::array<float4, 9> result{}, second{};
+    std::array<float4, 13> result{}, second{};
     ASSERT_NO_FATAL_FAILURE(QueryComputeFixture(
         "ray_bake_hit_hw.comp", result, structures.Unwrap()[0], second, structures.Unwrap()[1]));
     EXPECT_NEAR(result[0].x, .375F, 1e-6F);
@@ -804,10 +833,13 @@ TEST_F(LightingBakeGpu, InlineRayQueryUsesTheOriginalRayIntervalAndInstanceIdent
 
     EXPECT_FLOAT_EQ(second[8].w, 0.F);
     EXPECT_FLOAT_EQ(second[2].w, 51.F);
+    const std::array<float4, 4> mask{{{1, 0, 2, 1}, {1, 1, 1, 0}, {0, 0, 0, 0}, {1, 1, 1, 0}}};
+    for (std::size_t i = 0; i < mask.size(); ++i)
+        EXPECT_EQ(result[9 + i], mask[i]) << "MASK ray " << i;
 }
 
 TEST_F(LightingBakeGpu, SharedTraceReturnsBarycentricsOnTriangleInteriorsAndEdges) {
-    std::array<float4, 4> result{};
+    std::array<float4, 8> result{};
     ASSERT_NO_FATAL_FAILURE(QueryComputeFixture("ray_bake_hit.comp", result));
     EXPECT_NEAR(result[0].x, .375F, 1.e-6F);
     EXPECT_NEAR(result[0].y, .125F, 1.e-6F);
@@ -825,6 +857,17 @@ TEST_F(LightingBakeGpu, SharedTraceReturnsBarycentricsOnTriangleInteriorsAndEdge
     EXPECT_FLOAT_EQ(result[3].y, 0.F); // tMin excludes the surface
     EXPECT_FLOAT_EQ(result[3].z, 0.F); // self-primitive at the origin
     EXPECT_FLOAT_EQ(result[3].w, 1.F); // any-hit accepts the same geometry
+    const std::array<float4, 4> mask{{{1, 0, 2, 1}, {1, 1, 1, 0}, {0, 0, 0, 0}, {1, 1, 1, 0}}};
+    for (std::size_t i = 0; i < mask.size(); ++i)
+        EXPECT_EQ(result[4 + i], mask[i]) << "MASK ray " << i;
+}
+
+TEST_F(LightingBakeGpu, MaskCoverageSamplesTexelCentersAndPreservesInclusiveThreshold) {
+    std::array<float4, 10> result{};
+    ASSERT_NO_FATAL_FAILURE(QueryComputeFixture("ray_bake_mask_sampling.comp", result));
+    constexpr std::array<float, 10> expected{1, 0, 1, 0, 1, 1, 0, 1, 1, 0};
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        EXPECT_FLOAT_EQ(result[i].x, expected[i]) << "coverage sample " << i;
 }
 
 TEST_F(LightingBakeGpu, NonFiniteLightmapReadbackRejectsTheReceiverBeforeCompletion) {

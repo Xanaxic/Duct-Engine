@@ -76,6 +76,8 @@ bool IntersectTriangle(uint tri, Ray r, RayBakePolicy policy, bool shadow,
     if (self) t += r.bias;
     if (!(t >= policy.tMin && t < policy.tMax)) return false;
     uint4 geometric = sceneData[base+3];
+    if (geometric.w != DUCT_RAY_BAKE_NO_AUX &&
+        !EvaluateMaskCoverage(first.w, geometric.w, barycentrics)) return false;
     hit.t = t;
     hit.primitiveId = second.w;
     hit.materialId = first.w;

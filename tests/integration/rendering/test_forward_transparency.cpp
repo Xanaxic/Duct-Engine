@@ -76,6 +76,7 @@
 #include "engine/resource/asset_manifest.h"
 #include "engine/resource/asset_registry.h"
 #include "engine/resource/mesh_artifact.h"
+#include "engine/resource/resource_load_request.h"
 #include "engine/resource/resource_registry.h"
 #include "engine/resource/resource_traits.h"
 #include "engine/resource/resource_types/environment_resource.h"
@@ -15850,7 +15851,172 @@ TEST_F(ForwardRayLightmaps, CancelAndRetryAcrossHardwareBuildTraceAndReadback) {
     }
 }
 
-TEST_F(ForwardRayLightmaps, PublishedOpaqueBuildBudget) {
+TEST_F(ForwardRayLightmaps, MaskHolesAndDoubleSidedEmissionReachTheReceiver) {
+    using namespace duct;
+    ASSERT_TRUE(Sky(.25F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(.4F), white).IsOk());
+    constexpr AssetId albedo{0x73c5, 2}, leaf{0x73c1, 3};
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(albedo, "/ray/mask-albedo",
+                                   resource::Traits<resource::TextureResource>::GetTypeHash())
+                    .IsOk());
+    std::vector<std::byte> pixels{std::byte{255}, std::byte{255}, std::byte{255}, {},
+                                  std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+    ASSERT_TRUE(
+        scene.resources
+            .RegisterLoaded("/ray/mask-albedo",
+                            resource::TextureResource{2, 1, resource::TextureFormat::R8G8B8A8_SRGB,
+                                                      std::move(pixels)})
+            .IsOk());
+    resource::MaterialTextureSlots slots;
+    slots.baseColorMap.texture.assetId = albedo;
+    slots.baseColorMap.sampling.texCoord = 1;
+    slots.baseColorMap.sampling.sampler.minFilter = resource::TextureMinFilter::Nearest;
+    slots.baseColorMap.sampling.sampler.magFilter = resource::TextureFilter::Nearest;
+    ASSERT_TRUE(scene.assets
+                    .RegisterAsset(leaf, "/ray/mask-leaf",
+                                   resource::Traits<MaterialResource>::GetTypeHash())
+                    .IsOk());
+    ASSERT_TRUE(scene.resources
+                    .RegisterLoaded("/ray/mask-leaf", MaterialResource{{0, 0, 0, .5F},
+                                                                       0,
+                                                                       .5F,
+                                                                       1,
+                                                                       {2, 0, 0},
+                                                                       slots,
+                                                                       MaterialAlphaMode::Mask,
+                                                                       .25F,
+                                                                       true})
+                    .IsOk());
+    const auto addLeaf = [&](unsigned id, float3 position, bool mirror) {
+        auto geometry = Quad(.4F);
+        std::vector<StaticMeshVertex> vertices(geometry.GetVertices().begin(),
+                                               geometry.GetVertices().end());
+        for (auto& vertex : vertices) {
+            vertex.color.w = .5F;
+            vertex.texCoord0 = {};
+        }
+        const auto entity =
+            AddMesh(id, MeshResource{std::move(vertices), {0, 1, 2, 0, 2, 3}}, leaf, position);
+        ASSERT_TRUE(entity.IsOk()) << FormatError(entity.GetError());
+        if (mirror) {
+            ASSERT_TRUE(
+                scene.scene
+                    .SetTransform(entity.Unwrap(), {.position = position, .scale = {-1, 1, 1}})
+                    .IsOk());
+        }
+    };
+    ASSERT_NO_FATAL_FAILURE(addLeaf(2, {0, 0, .002F}, false));
+    ASSERT_TRUE(AddMesh(3, Quad(.4F), white, {1, 0, 0}).IsOk());
+    ASSERT_NO_FATAL_FAILURE(addLeaf(4, {1, 0, .002F}, true));
+    const auto result = Bake();
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    ASSERT_EQ(scene.scene.GetLightmaps()->surfaces.size(), 2U);
+    for (const auto id : {1U, 3U}) {
+        const auto left = SampleLightmap(id, {.25F, .5F});
+        const auto right = SampleLightmap(id, {.75F, .5F});
+        const auto solid = id == 1 ? right : left;
+        const auto hole = id == 1 ? left : right;
+        EXPECT_GT(solid.x, 4.F);
+        EXPECT_LT(solid.y, .2F);
+        EXPECT_NEAR(hole.x, .25F * math::kPi, .1F);
+        EXPECT_NEAR(hole.y, .25F * math::kPi, .1F);
+        std::printf("[MASK_BAKE] receiver=%u solid=%.5f,%.5f hole=%.5f,%.5f\n", id, solid.x,
+                    solid.y, hole.x, hole.y);
+    }
+}
+
+TEST_F(ForwardRayLightmaps, PublishedBistroFoliageCastsCutoutShadow) {
+    using namespace duct;
+    const auto manifestRoot =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_BISTRO_MASK_SOURCE");
+    ASSERT_TRUE(manifestRoot.IsOk());
+    if (!manifestRoot.Unwrap())
+        GTEST_SKIP() << "Set DUCT_RAY_BISTRO_MASK_SOURCE to the copied Bistro manifest directory";
+    ASSERT_TRUE(scene.vfs.Mount({.virtualRoot = "/foliage", .physicalRoot = *manifestRoot.Unwrap()})
+                    .IsOk());
+    const auto manifest = asset_manifest_io::LoadAndMountManifest(
+        scene.vfs, scene.assets, "/foliage/BistroExterior_Part1.ductmanifest");
+    ASSERT_TRUE(manifest.IsOk()) << FormatError(manifest.GetError());
+    const auto loaded = resource::LoadMeshArtifact(manifest.Unwrap().rootMeshAssetId, scene.assets,
+                                                   scene.resources);
+    ASSERT_TRUE(loaded.IsOk()) << FormatError(loaded.GetError());
+    const auto& sourceMesh = scene.resources.Get(loaded.Unwrap()).Unwrap().get();
+    constexpr std::size_t foliageSubmesh = 1;
+    ASSERT_GT(sourceMesh.GetSubMeshes().size(), foliageSubmesh);
+    const auto part = sourceMesh.GetSubMeshes()[foliageSubmesh];
+    const auto material = std::ranges::find_if(manifest.Unwrap().assets, [&](const auto& asset) {
+        return asset.kind == resource::asset_kind_ids::kMaterial && asset.slot == part.materialSlot;
+    });
+    ASSERT_NE(material, manifest.Unwrap().assets.end());
+    const auto materialHandle = resource::LoadResourceNow<MaterialResource>(
+        scene.resources, scene.assets,
+        resource::LoadRequest::For<MaterialResource>(material->assetId));
+    ASSERT_TRUE(materialHandle.IsOk()) << FormatError(materialHandle.GetError());
+    ASSERT_EQ(scene.resources.Get(materialHandle.Unwrap()).Unwrap().get().GetAlphaMode(),
+              MaterialAlphaMode::Mask);
+    const auto indices = sourceMesh.GetIndices().subspan(part.indexOffset, part.indexCount);
+    std::vector<std::uint32_t> remap(sourceMesh.GetVertices().size(), UINT32_MAX), localIndices;
+    std::vector<StaticMeshVertex> vertices;
+    localIndices.reserve(indices.size());
+    for (const auto index : indices) {
+        if (remap[index] == UINT32_MAX) {
+            remap[index] = static_cast<std::uint32_t>(vertices.size());
+            // Translate the published tree over the reference plane and rotate Y up to +Z.
+            auto vertex = sourceMesh.GetVertices()[index];
+            vertex.position = {vertex.position.x + 9.1F, -vertex.position.z - 20.F,
+                               vertex.position.y - 1.9F};
+            vertex.normal = {vertex.normal.x, -vertex.normal.z, vertex.normal.y};
+            vertex.tangent = {vertex.tangent.x, -vertex.tangent.z, vertex.tangent.y,
+                              vertex.tangent.w};
+            vertices.push_back(vertex);
+        }
+        localIndices.push_back(remap[index]);
+    }
+    ASSERT_TRUE(Sky(.04F).IsOk());
+    ASSERT_TRUE(AddMesh(1, Quad(2.15F), white).IsOk());
+    const auto foliage =
+        AddMesh(2, MeshResource{std::move(vertices), std::move(localIndices)}, material->assetId);
+    ASSERT_TRUE(foliage.IsOk()) << FormatError(foliage.GetError());
+    const auto variant =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_BISTRO_MASK_DISABLED");
+    ASSERT_TRUE(variant.IsOk());
+    if (variant.Unwrap())
+        scene.world.TryGetComponent<scene::MeshRenderer>(foliage.Unwrap())->visible = false;
+    const auto sun = scene.scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(scene.scene.SetTransform(sun, {.position = {0, 0, 12}}).IsOk());
+    ASSERT_TRUE(scene.world
+                    .AddComponent<scene::PointLight>(
+                        sun, scene::PointLight{.intensity = 800, .range = 30, .baked = true})
+                    .IsOk());
+    camera.cameraPosition = {0, 0, 9};
+    camera.viewMatrix = float4x4::TryLookAt({0, 0, 9}, {0, 0, 0}, {0, 1, 0}).Unwrap();
+    camera.projectionMatrix = float4x4::Ortho(-2.2F, 2.2F, -2.2F, 2.2F, .05F, 20.F);
+    camera.viewProjectionMatrix = camera.projectionMatrix * camera.viewMatrix;
+    editorRequest.quality.lightmapPairs = 8;
+    const auto result = Bake();
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto& set = *scene.scene.GetLightmaps();
+    ASSERT_EQ(set.surfaces.size(), 1U);
+    const auto& atlas = scene.resources.Get(set.atlas).Unwrap().get();
+    const auto output =
+        tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_EVIDENCE");
+    ASSERT_TRUE(output.IsOk());
+    if (output.Unwrap()) {
+        const std::filesystem::path folder{*output.Unwrap()};
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(folder / "atlas.rgba16f", atlas.GetData()).IsOk());
+        // Show the baked ground rather than occluding the shadow with the live tree.
+        scene.world.TryGetComponent<scene::MeshRenderer>(foliage.Unwrap())->visible = false;
+        const auto image = Draw();
+        ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+        ASSERT_TRUE(io::WriteBinaryFileAtomic(folder / "view.rgba8", image.Unwrap().pixels).IsOk());
+        std::printf("[MASK_BISTRO] faces=%zu atlas=%ux%u view=%ux%u\n", indices.size() / 3,
+                    atlas.GetWidth(), atlas.GetHeight(), image.Unwrap().width,
+                    image.Unwrap().height);
+    }
+}
+
+TEST_F(ForwardRayLightmaps, PublishedRayGeometryBuildBudget) {
     using namespace duct;
     const auto root = tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_SCALE_MANIFESTS");
     ASSERT_TRUE(root.IsOk());
@@ -15893,6 +16059,14 @@ TEST_F(ForwardRayLightmaps, PublishedOpaqueBuildBudget) {
                                            render_runtime::RayBakeBackend::Hardware);
     ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
     auto& data = packed.Unwrap();
+    const auto blendMaterials = std::ranges::count_if(frozen.Unwrap().materials, [](const auto& m) {
+        return m.second->GetAlphaMode() == MaterialAlphaMode::Blend;
+    });
+    std::printf("[RAY_MASK_SCALE] materials=%zu triangles=%zu blend_materials=%zu "
+                "source_planes=%zu unique_planes=%zu alpha_bytes=%zu aux_bytes=%zu\n",
+                data.maskMaterials, data.maskTriangles, static_cast<std::size_t>(blendMaterials),
+                data.alphaSourcePlanes, data.alphaUniquePlanes,
+                data.maskAlpha.size() * sizeof(std::uint32_t), data.maskAuxBytes);
     std::size_t triangles = 0, geometry = 0;
     for (const auto& instance : data.hardware) {
         std::size_t count = 0;
@@ -15906,7 +16080,7 @@ TEST_F(ForwardRayLightmaps, PublishedOpaqueBuildBudget) {
     const auto uploadStarted = time();
     auto& gpu = *setup.context.gpuRuntime;
     auto owner = render_runtime::RayBakeGpuScene::CreateHardware(gpu, *scene.runtime, data.scene,
-                                                                 data.hardware, 0);
+                                                                 data.hardware, 0, data.maskAlpha);
     ASSERT_TRUE(owner.IsOk()) << FormatError(owner.GetError());
     auto& ray = *owner.Unwrap();
     const auto uploaded = time();
@@ -15945,9 +16119,11 @@ TEST_F(ForwardRayLightmaps, PublishedOpaqueBuildBudget) {
     const auto shutdown = ray.Shutdown();
     ASSERT_TRUE(shutdown.IsOk()) << FormatError(shutdown.GetError());
     gpu.CollectRetired();
-    EXPECT_TRUE(std::ranges::none_of(
-        Device().CaptureResourceLeakReport().committedResources,
-        [](const auto& record) { return record.handleKind == "AccelerationStructure"; }));
+    EXPECT_TRUE(std::ranges::none_of(Device().CaptureResourceLeakReport().committedResources,
+                                     [](const auto& record) {
+                                         return record.handleKind == "AccelerationStructure" ||
+                                                record.debugName == "ray_bake_mask_alpha";
+                                     }));
 }
 
 TEST_F(ForwardRayLightmaps, ImportedProjectMeshPublishesLightmap) {

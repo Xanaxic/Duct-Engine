@@ -1,15 +1,27 @@
-// Packed scene with one leaf and a CCW unit triangle. All traversal and hit math is production.
+// One leaf has an original MASK triangle, its mirrored copy and an Opaque wall behind it.
 #ifdef __spirv__
 [[vk::binding(0, 0)]]
 #endif
 RWStructuredBuffer<float4> output : register(u0, space0);
 static const uint One = 0x3f800000u;
-static const uint4 sceneData[10] = {
-    uint4(4, 1, 6, 1), uint4(0, 0, 0, 0), uint4(0, 0, 0, 0), uint4(0, 0, 0, 0),
-    uint4(0, 0, 0, 0), uint4(One, One, 0, 0x80000001u),
-    uint4(0, 0, 0, 3), uint4(One, 0, 0, 55), uint4(0, One, 0, 1), uint4(0, 0, One, 9)
+static const uint4 Zeros = uint4(0, 0, 0, 0);
+static const uint Cutoff = asuint(128.0 / 255.0);
+static const uint4 sceneData[44] = {
+    uint4(4, 1, 6, 3), uint4(18, 4, 0, 0), uint4(0, 0, 0, 0), uint4(0, 0, 0, 29),
+    uint4(0, 0, asuint(-1.0), 0), uint4(asuint(4.0), asuint(3.0), 0, 0x80000003u),
+    uint4(0, 0, 0, 3), uint4(One, 0, 0, 55), uint4(0, One, 0, 1), uint4(0, 0, One, 9),
+    uint4(asuint(4.0), 0, 0, 3), uint4(asuint(4.0), asuint(3.0), 0, 56),
+    uint4(asuint(2.0), 0, 0, 1), uint4(0, 0, One, 12),
+    uint4(0, 0, asuint(-1.0), 1), uint4(One, 0, asuint(-1.0), 57),
+    uint4(0, One, asuint(-1.0), 1), uint4(0, 0, One, 0xffffffffu),
+    Zeros, Zeros, Zeros, Zeros, Zeros, Zeros, Zeros, uint4(0, 0, 0, 26),
+    uint4(One, 0, 0, One), uint4(0, One, 0, Cutoff), uint4(0, 2, 2, 0),
+    Zeros, Zeros, Zeros, Zeros, Zeros, Zeros, Zeros, Zeros, Zeros,
+    uint4(0, 0, One, 0), uint4(One, 0, One, 0), uint4(0, One, One, 0),
+    uint4(0, 0, One, 0), uint4(0, One, One, 0), uint4(One, 0, One, 0)
 };
 #include "../../../shaders/render_runtime/ray_bake_common.hlsli"
+#include "../../../shaders/render_runtime/ray_bake_mask.hlsli"
 #include "../../../shaders/render_runtime/ray_bake_trace_sw.hlsli"
 
 [numthreads(1, 1, 1)]
@@ -19,6 +31,18 @@ void main(uint3 id : SV_DispatchThreadID) {
     start.p = edge ? float3(.25, .75, 1) : float3(.125, .5, 1);
     start.ng = float3(0, 0, 1);
     start.primitive = 0xffffffffu;
+    if (id.x >= 4) {
+        const float x = (id.x & 1u) == 0 ? .625 : .125;
+        start.p.xy = id.x >= 6 ? float2(4 - 2 * x, .75) : float2(x, .25);
+        const Ray sample = Spawn(start, float3(0, 0, -1));
+        RayBakeHit visible;
+        const bool closest = TraceClosest(
+            sample, MakeRayBakePolicy(sample, 3.0, DUCT_RAY_BAKE_LIGHTMAP), visible);
+        const bool shadow = TraceAnyHit(
+            sample, MakeRayBakePolicy(sample, 1.5, DUCT_RAY_BAKE_LIGHTMAP));
+        output[id.x] = float4(closest, shadow, visible.t, visible.materialId == 1);
+        return;
+    }
     const Ray ray = Spawn(start, float3(0, 0, -1));
     RayBakePolicy policy = MakeRayBakePolicy(ray, 2, DUCT_RAY_BAKE_LIGHTMAP);
     RayBakeHit hit;
@@ -39,7 +63,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         start.p.z = 0;
         start.primitive = hit.primitiveId;
         const Ray self = Spawn(start, ray.d);
-        const bool selfHit = TraceAnyHit(self, MakeRayBakePolicy(self, 2, DUCT_RAY_BAKE_LIGHTMAP));
+        const bool selfHit = TraceAnyHit(self, MakeRayBakePolicy(self, .5, DUCT_RAY_BAKE_LIGHTMAP));
         output[id.x] = float4(excluded, tooNear, selfHit, anyHit);
     }
 }

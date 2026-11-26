@@ -722,17 +722,19 @@ resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Frame|LightTable|5|read_only_storage_buffer|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Frame|lightmapAtlas|6|combined_image_sampler|fragment
-package|render_runtime.lightmap_bake|default|1|0|compute|main|spirv|render_runtime/lightmap_bake.comp.spv|dxc.1.9.2602.24.d355aa836|7675ab15a066eba696c061c9113e31aed61751a63c85f6ad78097f326bd55fb2
-package|render_runtime.lightmap_bake|default|1|0|compute|main|dxil|render_runtime/lightmap_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|1c2833b0f0f7d8ba99806a874ab2d78ceba72e45620f4786deb0296248666cb2
+package|render_runtime.lightmap_bake|default|1|0|compute|main|spirv|render_runtime/lightmap_bake.comp.spv|dxc.1.9.2602.24.d355aa836|7f47b3c982bafc68d3711e1702023c9167b214cbbac4707ebc605c0c6de0324e
+package|render_runtime.lightmap_bake|default|1|0|compute|main|dxil|render_runtime/lightmap_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|c3dbc412d40e46400ec28c76e4176e96739378196d6f2fe0af770bc8c69baf2b
 resource|render_runtime.lightmap_bake|default|compute|Frame|sceneData|0|storage_buffer|compute
 resource|render_runtime.lightmap_bake|default|compute|Frame|workData|1|storage_buffer|compute
+resource|render_runtime.lightmap_bake|default|compute|Frame|maskAlpha|3|read_only_storage_buffer|compute
 push|render_runtime.lightmap_bake|default|compute|parameters|compute|0|48
-package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|spirv|render_runtime/lightmap_bake_ray_query.comp.spv|dxc.1.9.2602.24.d355aa836|696a27f8f98a03ca244bda7d06890c041187879f0af2d277823415bcae9f7c95
-package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|dxil|render_runtime/lightmap_bake_ray_query.comp.dxil|dxc.1.9.2602.24.d355aa836|59b29cf88a0bee8a9c4db31de02e04c7b24cc22e0821efcf5baa5ef5263f494d
+package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|spirv|render_runtime/lightmap_bake_ray_query.comp.spv|dxc.1.9.2602.24.d355aa836|a68b3a43f8d30a1abd73ed7c09d063e8e68df8655a0b40b0ee110d4b3b96bc7b
+package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|dxil|render_runtime/lightmap_bake_ray_query.comp.dxil|dxc.1.9.2602.24.d355aa836|531e3a64a63a417b879777e3c0668d1620565a586e8792d3462ed315aca8c6bd
 require|render_runtime.lightmap_bake|ray_query|compute|cs_6_5|inline_ray_query
 resource|render_runtime.lightmap_bake|ray_query|compute|Frame|sceneData|0|storage_buffer|compute
 resource|render_runtime.lightmap_bake|ray_query|compute|Frame|workData|1|storage_buffer|compute
 resource|render_runtime.lightmap_bake|ray_query|compute|Frame|bakeTlas|2|acceleration_structure|compute
+resource|render_runtime.lightmap_bake|ray_query|compute|Frame|maskAlpha|3|read_only_storage_buffer|compute
 push|render_runtime.lightmap_bake|ray_query|compute|parameters|compute|0|48
 
 package|scene_renderer.gtao_prefilter|default|1|0|compute|main|spirv|scene_renderer/gtao_prefilter.comp.spv|dxc.1.9.2602.24.d355aa836|69f5be3b21c56654505044a816fb6b61b83775b05b43774866ef3a487ed80916

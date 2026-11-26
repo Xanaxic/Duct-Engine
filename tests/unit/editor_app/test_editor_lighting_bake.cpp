@@ -137,6 +137,113 @@ TEST_F(LightmapScenePacking, RejectsMissingUvInOneSubmeshEvenWhenAnotherSubmeshH
     EXPECT_NE(packed.GetError().Message().find("submesh 1"), std::string::npos);
 }
 
+TEST_F(LightmapScenePacking, MaskIsRayGeometryOnlyAndSharesLinearAlphaByContent) {
+    using namespace resource;
+    std::vector<StaticMeshVertex> vertices;
+    for (int part = 0; part < 3; ++part) {
+        const auto x = static_cast<float>(part);
+        vertices.push_back({.position = {x, 0, 0}, .normal = {0, 0, 1}});
+        vertices.push_back({.position = {x + 1, 0, 0}, .normal = {0, 0, 1}, .texCoord1 = {1, 0}});
+        vertices.push_back({.position = {x, 1, 0}, .normal = {0, 0, 1}, .texCoord1 = {0, 1}});
+    }
+    ASSERT_TRUE(Install(MeshResource{std::move(vertices),
+                                     {0, 1, 2, 3, 4, 5, 6, 7, 8},
+                                     {{0, 3, 0}, {3, 3, 1}, {6, 3, 2}}})
+                    .IsOk());
+    const core::AssetId mask1{0x7221, 1}, mask2{0x7221, 2}, blend{0x7221, 3};
+    const core::AssetId texture1{0x7222, 1}, texture2{0x7222, 2};
+    const auto publish = [&]<typename T>(core::AssetId id, const char* path, T value) {
+        EXPECT_TRUE(assets.RegisterAsset(id, path, Traits<T>::GetTypeHash()).IsOk());
+        EXPECT_TRUE(resources.RegisterLoaded(path, std::move(value)).IsOk());
+    };
+    const auto assignment = [&](std::uint64_t entity, core::AssetId mask) {
+        world.TryGetComponent<scene::MeshRenderer>(*scene.FindBySceneId({0x6610, entity}))
+            ->materials = {{.assetId = mask}, {}, {.assetId = blend}};
+    };
+    const auto maskMaterial = [](core::AssetId texture, float cutoff) {
+        MaterialTextureSlots slots;
+        slots.baseColorMap.texture.assetId = texture;
+        slots.baseColorMap.sampling = {
+            .sampler = {.wrapU = TextureWrap::Mirror,
+                        .wrapV = TextureWrap::Clamp,
+                        .minFilter = TextureMinFilter::Nearest},
+            .transform = {.offset = {.1F, .3F}, .rotation = .5F, .scale = {2, 3}},
+            .texCoord = 1};
+        return MaterialResource({1, 1, 1, .75F}, 0, .5F, 1, {}, slots, MaterialAlphaMode::Mask,
+                                cutoff, true);
+    };
+    publish(mask1, "/bake/mask1", maskMaterial(texture1, .5F));
+    publish(mask2, "/bake/mask2", maskMaterial(texture2, .5F));
+    publish(blend, "/bake/blend",
+            MaterialResource({1, 1, 1, 1}, 0, .5F, 1, {}, {}, MaterialAlphaMode::Blend));
+    publish(texture1, "/bake/srgb",
+            TextureResource{2,
+                            1,
+                            TextureFormat::R8G8B8A8_SRGB,
+                            {std::byte{1}, {}, {}, std::byte{128}, {}, {}, {}, std::byte{64}}});
+    ASSERT_TRUE(Receiver(1, {}).IsOk());
+    ASSERT_TRUE(Receiver(2, {5, 0, 0}, -1).IsOk());
+    assignment(1, mask1);
+    assignment(2, mask2);
+    const auto missing = FreezeRayBakeScene(scene, assets, resources);
+    ASSERT_TRUE(missing.IsErr()) << "Referenced but missing alpha must not become Opaque";
+    publish(texture2, "/bake/linear",
+            TextureResource{2,
+                            1,
+                            TextureFormat::R8G8B8A8_UNorm,
+                            {std::byte{9}, {}, {}, std::byte{128}, {}, {}, {}, std::byte{64}}});
+    const auto frozen = FreezeRayBakeScene(scene, assets, resources);
+    ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+    using render_runtime::RayBakeBackend;
+    const auto sw =
+        PackLightmapBakeScene(frozen.Unwrap(), std::atomic_bool{false}, RayBakeBackend::Software);
+    const auto hw =
+        PackLightmapBakeScene(frozen.Unwrap(), std::atomic_bool{false}, RayBakeBackend::Hardware);
+    ASSERT_TRUE(sw.IsOk()) << FormatError(sw.GetError());
+    ASSERT_TRUE(hw.IsOk()) << FormatError(hw.GetError());
+    for (const auto* product : {&sw.Unwrap(), &hw.Unwrap()}) {
+        const auto& ray = product->ray;
+        EXPECT_EQ(product->receivers.size(), 2U);
+        EXPECT_EQ(ray.maskMaterials, 2U);
+        EXPECT_EQ(ray.maskTriangles, 2U);
+        EXPECT_EQ(ray.alphaSourcePlanes, 2U);
+        EXPECT_EQ(ray.alphaUniquePlanes, 1U);
+        EXPECT_EQ(ray.maskAlpha, std::vector<std::uint32_t>{0x4080U});
+    }
+    EXPECT_EQ(sw.Unwrap().ray.header.geometry[3], 4U);
+    EXPECT_EQ(sw.Unwrap().ray.maskAuxBytes, 2U * 3U * 16U + 2U * 3U * 16U);
+    EXPECT_EQ(hw.Unwrap().ray.maskAuxBytes, 2U * 3U * 16U + 3U * 16U);
+    EXPECT_EQ(hw.Unwrap().ray.hardware.size(), 2U);
+    for (const auto& instance : hw.Unwrap().ray.hardware)
+        EXPECT_EQ(instance.ranges.size(), 2U);
+
+    const auto revisionWithCutoff = [&](float cutoff) {
+        Registry materialVersions{vfs};
+        EXPECT_TRUE(
+            materialVersions.RegisterLoaded("/bake/mask1", maskMaterial(texture1, cutoff)).IsOk());
+        return scene_renderer::ComputeSceneLightmapInputRevision(scene, assets, materialVersions);
+    };
+    const auto original = revisionWithCutoff(.5F);
+    EXPECT_NE(revisionWithCutoff(.25F), original);
+    EXPECT_EQ(revisionWithCutoff(.5F), original);
+    ASSERT_TRUE(assets.Unregister(texture1).IsOk());
+    ASSERT_TRUE(assets
+                    .RegisterAsset(texture1, "/bake/srgb", Traits<TextureResource>::GetTypeHash(),
+                                   {0x7222, 10})
+                    .IsOk());
+    EXPECT_NE(revisionWithCutoff(.5F), original);
+
+    const core::AssetId unreadable{0x7222, 3}, badMaterial{0x7221, 4};
+    publish(unreadable, "/bake/uninitialized-alpha", TextureResource{});
+    publish(badMaterial, "/bake/invalid-mask", maskMaterial(unreadable, .5F));
+    assignment(1, badMaterial);
+    const auto badInput = FreezeRayBakeScene(scene, assets, resources);
+    ASSERT_TRUE(badInput.IsOk()) << FormatError(badInput.GetError());
+    const auto decode = PackRayBakeScene(badInput.Unwrap(), std::atomic_bool{false});
+    ASSERT_TRUE(decode.IsErr());
+    EXPECT_NE(decode.GetError().Message().find("Invalid ray bake MASK texture"), std::string::npos);
+}
+
 TEST_F(LightmapScenePacking, UvlessGeometryRemainsInTheSharedRayScene) {
     const auto installed = InstallUvPair(std::nullopt);
     ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());

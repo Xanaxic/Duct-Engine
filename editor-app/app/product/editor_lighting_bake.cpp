@@ -1238,12 +1238,14 @@ struct LightingBake::Impl {
             const auto uploadStarted = platform::ReadMonotonicTimeNs();
             auto createScene = [&]() -> Result<std::unique_ptr<render_runtime::RayBakeGpuScene>> {
                 if (lightmapBackend == RayBakeBackend::Software)
-                    return render_runtime::RayBakeGpuScene::Create(gpu, input.ray.scene);
+                    return render_runtime::RayBakeGpuScene::Create(gpu, input.ray.scene,
+                                                                   input.ray.maskAlpha);
                 DUCT_TRY_ASSIGN(const auto workBytes,
                                 render_runtime::LightmapBakeGpuProcessor::RequiredWorkBytes(
                                     gpu.GetDevice().GetFeatureProfile().limits, tiles));
                 return render_runtime::RayBakeGpuScene::CreateHardware(
-                    gpu, renderer, input.ray.scene, input.ray.hardware, workBytes);
+                    gpu, renderer, input.ray.scene, input.ray.hardware, workBytes,
+                    input.ray.maskAlpha);
             };
             DUCT_TRY_ASSIGN(auto scene, createScene());
             const auto& package = lightmapBackend == RayBakeBackend::Hardware
@@ -1260,6 +1262,7 @@ struct LightingBake::Impl {
                           request->quality.lightmapPairs, static_cast<std::size_t>(covered),
                           (platform::ReadMonotonicTimeNs() - uploadStarted) / 1e6);
             input.ray.scene = std::vector<BakeUint4>{};
+            input.ray.maskAlpha = std::vector<std::uint32_t>{};
             input.ray.hardware.clear();
             input.texels = std::vector<TexelWorkItem>{};
             DUCT_TRY(TimingStage("Surface lightmaps"));

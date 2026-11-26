@@ -47,6 +47,12 @@ bool TraceHardware(Ray ray, RayBakePolicy policy, bool anyHit, out RayBakeHit hi
             continue;
 
         const float2 uv = query.CandidateTriangleBarycentrics();
+        const uint aux = geometry.w == DUCT_RAY_BAKE_NO_AUX
+                             ? DUCT_RAY_BAKE_NO_AUX
+                             : geometry.w + DUCT_RAY_MASK_CORNER_WORDS * index;
+        if (aux != DUCT_RAY_BAKE_NO_AUX &&
+            !EvaluateMaskCoverage(geometry.z, aux, float3(1 - uv.x - uv.y, uv)))
+            continue;
         hit.t = t;
         hit.primitiveId = id;
         hit.materialId = geometry.z;
@@ -54,7 +60,7 @@ bool TraceHardware(Ray ray, RayBakePolicy policy, bool anyHit, out RayBakeHit hi
                                normal));
         hit.barycentrics = float3(1 - uv.x - uv.y, nz.w != 0 ? uv.yx : uv);
         hit.frontFace = dot(hit.ng, ray.d) < 0;
-        hit.auxIndex = 0xffffffffu;
+        hit.auxIndex = aux;
         found = true;
         bound = t;
         query.CommitNonOpaqueTriangleHit();

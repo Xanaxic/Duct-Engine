@@ -1224,6 +1224,8 @@ auto BuildCompilePlan(const Builder& builder) -> Result<CompilePlan> {
                                                       : rhi::ResourceState::Undefined,
             .initialShaderReadStages = resource.kind == ResourceKind::AccelerationStructure
                                            ? resource.accelerationStructureDesc.initialReadStages
+                                       : IsBufferKind(resource.kind)
+                                           ? resource.bufferDesc.initialShaderReadStages
                                            : resource.desc.initialShaderReadStages,
             .finalShaderReadStages = resource.desc.finalShaderReadStages,
             .historyInitialized = resource.historyDesc.initialized,

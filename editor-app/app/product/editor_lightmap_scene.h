@@ -56,8 +56,11 @@ struct PackedLightmapReceiver {
 struct PackedRayBakeScene {
     SceneHeader header;
     math::double3 worldOrigin;
-    std::vector<BakeUint4> scene; // uint4 offsets; starts with header
+    std::vector<BakeUint4> scene;         // uint4 offsets; starts with header
+    std::vector<std::uint32_t> maskAlpha; // Four linear mip-0 alpha texels per word.
     std::vector<render_runtime::RayBakeHardwareInstance> hardware;
+    std::size_t maskMaterials = 0, maskTriangles = 0, alphaSourcePlanes = 0, alphaUniquePlanes = 0;
+    std::size_t maskAuxBytes = 0;
     double bvhMs = 0.0, metadataMs = 0.0, skyMs = 0.0;
 };
 

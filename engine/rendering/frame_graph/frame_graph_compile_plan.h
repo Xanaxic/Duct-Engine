@@ -181,6 +181,7 @@ struct BufferDesc {
     std::uint32_t frameSlot = kInvalidFrameSlot;
     // Explicit owner state after this graph; Undefined leaves the last access unchanged.
     rhi::ResourceState finalState = rhi::ResourceState::Undefined;
+    rhi::ShaderStageMask initialShaderReadStages = rhi::ShaderStageMask::Fragment;
 };
 
 struct AccelerationStructureResourceDesc {

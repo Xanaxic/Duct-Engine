@@ -79,6 +79,37 @@ struct InputBytes {
     auto Revision() const -> std::string { return core::FormatSha256Hex(core::Sha256(bytes)); }
 };
 
+void AppendSurfaceMaterial(InputBytes& lightmap, const resource::MaterialResource& m,
+                           const resource::AssetRegistry& assets) {
+    const auto base = m.GetBaseColorFactor();
+    lightmap.Vector({base.x, base.y, base.z});
+    lightmap.Vector(m.GetEmissiveFactor());
+    lightmap.Float(m.GetMetallicFactor());
+    lightmap.Number(static_cast<std::uint32_t>(m.GetAlphaMode()));
+    lightmap.Number(m.IsDoubleSided());
+    const auto textures = m.TextureRefs();
+    for (const auto& texture : textures)
+        lightmap.Artifact(texture.binding->texture.assetId, assets);
+    if (m.GetAlphaMode() == resource::MaterialAlphaMode::Mask) {
+        lightmap.Text("ray mask coverage");
+        const auto& sampling =
+            textures[static_cast<std::size_t>(resource::MaterialTextureSlot::BaseColor)]
+                .binding->sampling;
+        const auto& t = sampling.transform;
+        lightmap.Float(base.w);
+        lightmap.Float(m.GetAlphaCutoff());
+        lightmap.Number(sampling.texCoord);
+        lightmap.Float(t.offset.x);
+        lightmap.Float(t.offset.y);
+        lightmap.Float(t.rotation);
+        lightmap.Float(t.scale.x);
+        lightmap.Float(t.scale.y);
+        lightmap.Number(static_cast<std::uint32_t>(sampling.sampler.wrapU));
+        lightmap.Number(static_cast<std::uint32_t>(sampling.sampler.wrapV));
+        lightmap.Number(static_cast<std::uint32_t>(sampling.sampler.minFilter));
+    }
+}
+
 struct MountedResources {
     explicit MountedResources(resource::Registry& registry) : resources(registry) {}
     ~MountedResources() {
@@ -276,16 +307,8 @@ auto ComputeSceneLightmapInputRevision(
                     // the baker itself reports the load failure when freezing required inputs.
                     if (!ref.IsNull())
                         (void)VisitLightingMaterial(
-                            ref.assetId, assets, resources, [&](const auto& m) {
-                                const auto base = m.GetBaseColorFactor();
-                                lightmap.Vector({base.x, base.y, base.z});
-                                lightmap.Vector(m.GetEmissiveFactor());
-                                lightmap.Float(m.GetMetallicFactor());
-                                lightmap.Number(static_cast<std::uint32_t>(m.GetAlphaMode()));
-                                lightmap.Number(m.IsDoubleSided());
-                                for (const auto& texture : m.TextureRefs())
-                                    lightmap.Artifact(texture.binding->texture.assetId, assets);
-                            });
+                            ref.assetId, assets, resources,
+                            [&](const auto& m) { AppendSurfaceMaterial(lightmap, m, assets); });
                 }
             }
             if (const auto* light = world.TryGetComponent<scene::DirectionalLight>(entity)) {

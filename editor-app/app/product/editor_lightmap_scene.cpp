@@ -130,23 +130,37 @@ struct RayTriangle {
     double worldArea;
     std::array<std::uint32_t, 3> indices;
     std::uint32_t material, primitive, submesh;
+    std::uint32_t maskCorners = render_runtime::kRayBakeNoAux;
 };
 
-struct OpaqueRange {
+struct RayRange {
     std::uint32_t submesh, primitive, material;
 };
 
 struct InstanceTriangles {
-    std::uint32_t first, count;
+    std::uint32_t first, count, opaqueCount;
     bool hasOpaqueTriangles;
     std::uint32_t primitiveBase;
-    std::vector<OpaqueRange> hardwareRanges;
+    std::vector<RayRange> hardwareRanges;
+};
+
+struct MaskPlane {
+    std::uint32_t offset = 0, width = 0, height = 0;
+};
+
+struct MaskMaterial {
+    std::array<BakeUint4, 3> words;
+    std::uint32_t texCoord;
 };
 
 struct RayGeometry {
     std::vector<RayTriangle> triangles;
     std::vector<InstanceTriangles> instances;
     std::vector<GpuBakeMaterial> materials;
+    std::vector<MaskMaterial> masks;
+    std::vector<BakeUint4> maskCorners;
+    std::vector<std::uint32_t> maskAlpha;
+    std::size_t maskTriangles = 0, alphaSourcePlanes = 0, alphaUniquePlanes = 0;
     double3 worldOrigin{};
     double textureMs = 0.0;
     RayBakeBackend backend = RayBakeBackend::Software;
@@ -258,6 +272,72 @@ auto MeanTexture(const resource::Ref<resource::TextureResource>& ref, const RayB
     return Result<double3>::Ok(mean);
 }
 
+auto DecodeMaskAlpha(const resource::TextureResource& image, const std::atomic_bool& cancelled)
+    -> Result<std::vector<std::byte>> {
+    using Output = Result<std::vector<std::byte>>;
+    const std::uint64_t count = std::uint64_t{image.GetWidth()} * image.GetHeight();
+    if (count == 0 || count > std::numeric_limits<std::uint32_t>::max() ||
+        image.GetMipLevels() == 0)
+        return Output::Err(Invalid("Invalid ray bake MASK texture extent or mip 0"));
+    const auto mip = image.GetMipData(0);
+    std::vector<std::byte> alpha(static_cast<std::size_t>(count));
+    using enum resource::TextureFormat;
+    if (image.GetFormat() == R8G8B8A8_UNorm || image.GetFormat() == R8G8B8A8_SRGB) {
+        if (mip.size() != count * 4)
+            return Output::Err(Invalid("Invalid ray bake MASK RGBA8 mip 0"));
+        for (std::size_t i = 0; i < alpha.size(); ++i) {
+            if (IsCancelled(cancelled, i))
+                return Output::Err(Cancelled());
+            alpha[i] = mip[4 * i + 3];
+        }
+    } else {
+        DUCT_TRY_ASSIGN(const auto decoded, DecodeBakeImage({image.GetWidth(), image.GetHeight(),
+                                                             image.GetFormat(), mip}));
+        for (std::size_t i = 0; i < alpha.size(); ++i) {
+            if (IsCancelled(cancelled, i))
+                return Output::Err(Cancelled());
+            if (!std::isfinite(decoded[i][3]))
+                return Output::Err(Invalid("Non-finite ray bake MASK texture alpha"));
+            alpha[i] =
+                static_cast<std::byte>(std::lround(std::clamp(decoded[i][3], 0.F, 1.F) * 255.F));
+        }
+    }
+    return Output::Ok(std::move(alpha));
+}
+
+auto MakeMaskMaterial(const resource::MaterialResource& material, const MaskPlane& plane)
+    -> MaskMaterial {
+    const auto sampling = material.TextureRefs()[0].binding->sampling;
+    const auto& t = sampling.transform;
+    const auto cos = std::cos(t.rotation), sin = std::sin(t.rotation);
+    using enum resource::TextureMinFilter;
+    const auto min = sampling.sampler.minFilter;
+    const bool nearest =
+        min == Nearest || min == NearestMipmapNearest || min == NearestMipmapLinear;
+    const auto flags = static_cast<std::uint32_t>(sampling.sampler.wrapU) |
+                       (static_cast<std::uint32_t>(sampling.sampler.wrapV) << 2U) |
+                       (nearest ? 0U : DUCT_RAY_MASK_LINEAR_BIT) | (sampling.texCoord << 5U);
+    return {{Pack({cos * t.scale.x, -sin * t.scale.y, t.offset.x},
+                  Word(material.GetBaseColorFactor().w)),
+             Pack({sin * t.scale.x, cos * t.scale.y, t.offset.y}, Word(material.GetAlphaCutoff())),
+             {plane.offset, plane.width, plane.height, flags}},
+            sampling.texCoord == 1 ? 1U : 0U};
+}
+
+auto AppendMaskCorners(std::vector<BakeUint4>& corners, const resource::MeshResource& mesh,
+                       std::span<const std::uint32_t> indices, std::uint32_t texCoord)
+    -> Result<std::uint32_t> {
+    if (corners.size() + indices.size() > std::numeric_limits<std::uint32_t>::max())
+        return Result<std::uint32_t>::Err(Invalid("Ray bake MASK corners exceed uint4 addressing"));
+    const auto first = static_cast<std::uint32_t>(corners.size());
+    for (const auto index : indices) {
+        const auto& vertex = mesh.GetVertices()[index];
+        const auto uv = texCoord == 1 ? vertex.texCoord1 : vertex.texCoord0;
+        corners.push_back(Pack({uv.x, uv.y, vertex.color.w}));
+    }
+    return Result<std::uint32_t>::Ok(first);
+}
+
 auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cancelled,
                        RayBakeBackend backend = RayBakeBackend::Software) -> Result<RayGeometry> {
     if (cancelled.load(std::memory_order_relaxed))
@@ -266,9 +346,45 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
     auto& triangles = geometry.triangles;
     auto& materials = geometry.materials;
     auto& textureMs = geometry.textureMs;
-    // Non-opaque materials have a cached empty index; they are not receiver or occluder inputs.
+    // BLEND has a cached empty index. MASK participates only as ray geometry.
     std::unordered_map<core::AssetId, std::optional<std::uint32_t>, core::AssetIdHash> materialIds;
     std::unordered_map<core::AssetId, double3, core::AssetIdHash> textureMeans;
+    std::unordered_map<core::AssetId, MaskPlane, core::AssetIdHash> maskPlanes;
+    std::vector<MaskPlane> uniquePlanes;
+    const auto getPlane = [&](core::AssetId asset) -> Result<MaskPlane> {
+        if (asset.IsNull())
+            return Result<MaskPlane>::Ok({});
+        if (const auto known = maskPlanes.find(asset); known != maskPlanes.end())
+            return Result<MaskPlane>::Ok(known->second);
+        const auto image = source.textures.find(asset);
+        if (image == source.textures.end())
+            return Result<MaskPlane>::Err(Invalid("Missing ray bake MASK texture"));
+        const auto& texture = *image->second;
+        DUCT_TRY_ASSIGN(const auto alpha, DecodeMaskAlpha(texture, cancelled),
+                        "Decoding MASK base color " + core::FormatGuid(asset));
+        const auto width = texture.GetWidth(), height = texture.GetHeight();
+        MaskPlane plane{.width = width, .height = height};
+        const auto bytes = std::as_bytes(std::span{geometry.maskAlpha});
+        const auto matching = std::ranges::find_if(uniquePlanes, [&](const MaskPlane& other) {
+            return other.width == width && other.height == height &&
+                   std::ranges::equal(bytes.subspan(other.offset, alpha.size()), alpha);
+        });
+        if (matching != uniquePlanes.end()) {
+            plane = *matching;
+        } else {
+            const auto padded = (std::uint64_t{alpha.size()} + 3U) & ~std::uint64_t{3};
+            if (bytes.size() + padded > std::numeric_limits<std::uint32_t>::max())
+                return Result<MaskPlane>::Err(
+                    Invalid("Ray bake MASK alpha exceeds byte addressing"));
+            plane.offset = static_cast<std::uint32_t>(bytes.size());
+            geometry.maskAlpha.resize(geometry.maskAlpha.size() + padded / 4);
+            std::memcpy(std::as_writable_bytes(std::span{geometry.maskAlpha}).data() + plane.offset,
+                        alpha.data(), alpha.size());
+            uniquePlanes.push_back(plane);
+        }
+        maskPlanes.emplace(asset, plane);
+        return Result<MaskPlane>::Ok(plane);
+    };
     const auto getMaterial = [&](core::AssetId asset) -> Result<std::optional<std::uint32_t>> {
         if (const auto found = materialIds.find(asset); found != materialIds.end())
             return Result<std::optional<std::uint32_t>>::Ok(found->second);
@@ -276,9 +392,15 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
         const resource::MaterialResource* material = &defaultMaterial;
         if (!asset.IsNull())
             material = source.materials.at(asset);
-        if (material->GetAlphaMode() != resource::MaterialAlphaMode::Opaque) {
+        if (material->GetAlphaMode() == resource::MaterialAlphaMode::Blend) {
             materialIds.emplace(asset, std::nullopt);
             return Result<std::optional<std::uint32_t>>::Ok(std::nullopt);
+        }
+        std::uint32_t mask = 0;
+        if (material->GetAlphaMode() == resource::MaterialAlphaMode::Mask) {
+            DUCT_TRY_ASSIGN(const auto plane, getPlane(material->GetBaseColorMap().assetId));
+            geometry.masks.push_back(MakeMaskMaterial(*material, plane));
+            mask = static_cast<std::uint32_t>(geometry.masks.size());
         }
         DUCT_TRY_ASSIGN(const auto base,
                         MeanTexture(material->GetBaseColorMap(), source, textureMeans, textureMs));
@@ -296,7 +418,7 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
         const auto le =
             math::Max(double3{emissive.x * em.x, emissive.y * em.y, emissive.z * em.z}, {});
         const auto id = static_cast<std::uint32_t>(materials.size());
-        materials.push_back({Pack(rho, material->IsDoubleSided() ? 1U : 0U), Pack(le)});
+        materials.push_back({Pack(rho, material->IsDoubleSided() ? 1U : 0U), Pack(le, mask)});
         materialIds.emplace(asset, id);
         return Result<std::optional<std::uint32_t>>::Ok(id);
     };
@@ -323,7 +445,8 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
             DUCT_TRY_ASSIGN(const auto id, getMaterial(MaterialFor(input, part.materialSlot)));
             if (!id)
                 continue;
-            range.hasOpaqueTriangles = true;
+            const auto mask = materials[*id].emission[3];
+            range.hasOpaqueTriangles |= mask == 0;
             if (backend == RayBakeBackend::Hardware)
                 range.hardwareRanges.push_back(
                     {submesh, static_cast<std::uint32_t>(basePrimitive) - range.primitiveBase,
@@ -353,17 +476,27 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
                 for (const auto& v : triangle.positions)
                     bounds.Include(v);
                 ++range.count;
+                range.opaqueCount += mask == 0;
+                geometry.maskTriangles += mask != 0;
                 if (backend == RayBakeBackend::Software) {
                     if (triangles.size() == std::numeric_limits<std::uint32_t>::max() /
                                                 (sizeof(GpuBakeTriangle) / sizeof(BakeUint4)))
                         return Result<RayGeometry>::Err(
                             Invalid("Ray bake geometry exceeds uint4 addressing"));
+                    if (mask != 0) {
+                        DUCT_TRY_ASSIGN(triangle.maskCorners,
+                                        AppendMaskCorners(geometry.maskCorners, mesh,
+                                                          triangle.indices,
+                                                          geometry.masks[mask - 1].texCoord));
+                    }
                     triangles.push_back(triangle);
                 }
             }
         }
         geometry.instances.push_back(std::move(range));
     }
+    geometry.alphaSourcePlanes = maskPlanes.size();
+    geometry.alphaUniquePlanes = uniquePlanes.size();
     geometry.worldOrigin = (bounds.min + bounds.max) * .5;
     for (std::size_t i = 0; i < triangles.size(); ++i) {
         if (IsCancelled(cancelled, i))
@@ -444,6 +577,9 @@ auto PlanLightmapReceivers(const RayBakeScene& source, const RayGeometry& geomet
                         DUCT_TRY(check(tri));
                 }
             } else {
+                while (face < range.first + range.count &&
+                       geometry.triangles[face].submesh < submesh)
+                    ++face;
                 for (; face < range.first + range.count &&
                        geometry.triangles[face].submesh == submesh;
                      ++face) {
@@ -453,7 +589,7 @@ auto PlanLightmapReceivers(const RayBakeScene& source, const RayGeometry& geomet
                 }
             }
         }
-        if (range.count == 0)
+        if (range.opaqueCount == 0)
             return Result<std::vector<std::size_t>>::Err(
                 ReceiverError(input, "has no bakeable UV1 triangles"));
         if (receivers.size() == 64)
@@ -869,10 +1005,9 @@ struct Bvh {
             for (auto p = first; p != end; ++p) {
                 const auto* t = (*p)->triangle;
                 const auto& v = t->positions;
-                // Slice 1 admits the original visible static opaque Lightmap interaction set.
                 out.triangles.push_back({Pack(v[0], t->material), Pack(v[1], t->primitive),
                                          Pack(v[2], render_runtime::kRayBakeLightmap),
-                                         Pack(t->ng, render_runtime::kRayBakeNoAux)});
+                                         Pack(t->ng, t->maskCorners)});
             }
         } else {
             std::size_t mid = 0;
@@ -1036,7 +1171,7 @@ auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistr
             Load<resource::MaterialResource>(material, assets, resources, source.shadingResources));
         const auto& m = loaded.get();
         source.materials.emplace(material, &m);
-        if (m.GetAlphaMode() == resource::MaterialAlphaMode::Opaque)
+        if (m.GetAlphaMode() != resource::MaterialAlphaMode::Blend)
             for (const auto texture :
                  {m.GetBaseColorMap().assetId, m.GetMetallicRoughnessMap().assetId,
                   m.GetEmissiveMap().assetId}) {
@@ -1127,15 +1262,17 @@ auto FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistr
 namespace {
 
 auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometry,
-                          PackedRayBakeScene& packed, const std::atomic_bool& cancelled)
-    -> Result<void> {
+                          PackedRayBakeScene& packed, std::vector<BakeUint4>& maskCorners,
+                          const std::atomic_bool& cancelled) -> Result<void> {
     constexpr auto headerWords = sizeof(SceneHeader) / sizeof(BakeUint4);
     packed.scene.resize(headerWords);
     std::vector<BakeUint4> instanceWords;
     auto& words = packed.scene;
-    std::unordered_map<core::ArtifactId, std::vector<std::optional<std::uint32_t>>,
-                       core::ArtifactIdHash>
-        faceTables;
+    struct MeshTables {
+        std::vector<std::optional<std::uint32_t>> faces;
+        std::array<std::vector<std::optional<std::uint32_t>>, 2> mask;
+    };
+    std::unordered_map<core::ArtifactId, MeshTables, core::ArtifactIdHash> tables;
     for (std::size_t i = 0; i < source.instances.size(); ++i) {
         const auto& range = geometry.instances[i];
         if (range.hardwareRanges.empty())
@@ -1150,8 +1287,8 @@ auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometr
             .objectToBake = {float(t.x.x), float(t.y.x), float(t.z.x), float(translation.x),
                              float(t.x.y), float(t.y.y), float(t.z.y), float(translation.y),
                              float(t.x.z), float(t.y.z), float(t.z.z), float(translation.z)}};
-        auto& tables =
-            faceTables.try_emplace(instance.geometryKey, mesh.GetSubMeshes().size()).first->second;
+        auto& meshTables = tables[instance.geometryKey];
+        meshTables.faces.resize(mesh.GetSubMeshes().size());
         std::vector<BakeUint4> geometryWords;
         std::uint32_t primitiveCount = 0;
         const auto publishPartition = [&]() -> Result<void> {
@@ -1179,10 +1316,9 @@ auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometr
         for (std::size_t g = 0; g < range.hardwareRanges.size(); ++g) {
             const auto& entry = range.hardwareRanges[g];
             const auto& submesh = mesh.GetSubMeshes()[entry.submesh];
-            auto& base = tables[entry.submesh];
+            const auto indices = mesh.GetIndices().subspan(submesh.indexOffset, submesh.indexCount);
+            auto& base = meshTables.faces[entry.submesh];
             if (!base) {
-                const auto indices =
-                    mesh.GetIndices().subspan(submesh.indexOffset, submesh.indexCount);
                 if (words.size() + 2ULL * indices.size() / 3 >
                     std::numeric_limits<std::uint32_t>::max())
                     return Result<void>::Err(
@@ -1199,14 +1335,34 @@ auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometr
                     words.push_back(Pack(a));
                 }
             }
+            auto aux = render_runtime::kRayBakeNoAux;
+            if (const auto mask = geometry.materials[entry.material].emission[3]; mask != 0) {
+                const auto texCoord = geometry.masks[mask - 1].texCoord;
+                auto& table = meshTables.mask[texCoord];
+                table.resize(mesh.GetSubMeshes().size());
+                auto& offset = table[entry.submesh];
+                if (!offset) {
+                    offset = static_cast<std::uint32_t>(maskCorners.size());
+                    for (std::size_t f = 0; f < indices.size(); f += 3) {
+                        if (IsCancelled(cancelled, f))
+                            return Result<void>::Err(Cancelled());
+                        DUCT_TRY_ASSIGN(
+                            [[maybe_unused]] const auto triangleOffset,
+                            AppendMaskCorners(maskCorners, mesh, indices.subspan(f, 3), texCoord));
+                    }
+                }
+                aux = *offset;
+            }
             const auto count = submesh.indexCount / 3;
             for (std::uint32_t first = 0; first < count;) {
                 if (primitiveCount == render_runtime::kMaxRayBakeBlasPrimitives)
                     DUCT_TRY(publishPartition());
                 const auto take = std::min(
                     count - first, render_runtime::kMaxRayBakeBlasPrimitives - primitiveCount);
-                geometryWords.push_back(
-                    {*base + 2 * first, entry.primitive + first, entry.material, 0});
+                geometryWords.push_back({*base + 2 * first, entry.primitive + first, entry.material,
+                                         aux == render_runtime::kRayBakeNoAux
+                                             ? aux
+                                             : aux + DUCT_RAY_MASK_CORNER_WORDS * first});
                 gpu.ranges.push_back({submesh.indexOffset + 3 * first, 3 * take});
                 primitiveCount += take;
                 first += take;
@@ -1224,9 +1380,14 @@ auto PackHardwareGeometry(const RayBakeScene& source, const RayGeometry& geometr
     return Result<void>::Ok();
 }
 
-auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
+auto PackRayGeometry(const RayBakeScene& source, RayGeometry& geometry,
                      const std::atomic_bool& cancelled) -> Result<PackedRayBakeScene> {
-    PackedRayBakeScene packed{.worldOrigin = geometry.worldOrigin};
+    PackedRayBakeScene packed{.worldOrigin = geometry.worldOrigin,
+                              .maskAlpha = std::move(geometry.maskAlpha),
+                              .maskMaterials = geometry.masks.size(),
+                              .maskTriangles = geometry.maskTriangles,
+                              .alphaSourcePlanes = geometry.alphaSourcePlanes,
+                              .alphaUniquePlanes = geometry.alphaUniquePlanes};
     Bvh bvh;
     if (geometry.backend == RayBakeBackend::Software) {
         const auto bvhStarted = platform::ReadMonotonicTimeNs();
@@ -1234,12 +1395,12 @@ auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
         packed.bvhMs = ElapsedMs(bvhStarted);
     } else {
         const auto metadataStarted = platform::ReadMonotonicTimeNs();
-        DUCT_TRY(PackHardwareGeometry(source, geometry, packed, cancelled));
+        DUCT_TRY(PackHardwareGeometry(source, geometry, packed, geometry.maskCorners, cancelled));
         packed.metadataMs = ElapsedMs(metadataStarted);
     }
     if (cancelled.load(std::memory_order_relaxed))
         return Result<PackedRayBakeScene>::Err(Cancelled());
-    const auto& materials = geometry.materials;
+    auto& materials = geometry.materials;
     const auto& lighting = source.lighting;
     const std::array direction{
         Pack(Double(lighting.directionTowardLight), Word(lighting.intensity)),
@@ -1272,11 +1433,11 @@ auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
 
     constexpr std::uint64_t headerWords = sizeof(SceneHeader) / sizeof(BakeUint4);
     constexpr std::uint64_t triangleWords = sizeof(GpuBakeTriangle) / sizeof(BakeUint4);
-    const std::uint64_t words = std::max<std::uint64_t>(headerWords, packed.scene.size()) +
-                                std::uint64_t{bvh.nodes.size()} * 2 +
-                                bvh.triangles.size() * triangleWords +
-                                std::uint64_t{materials.size()} * 2 + direction.size() +
-                                std::uint64_t{local.size()} * 4 + sky.size();
+    const std::uint64_t words =
+        std::max<std::uint64_t>(headerWords, packed.scene.size()) +
+        std::uint64_t{bvh.nodes.size()} * 2 + bvh.triangles.size() * triangleWords +
+        std::uint64_t{materials.size()} * 2 + direction.size() + std::uint64_t{local.size()} * 4 +
+        sky.size() + std::uint64_t{geometry.masks.size()} * 3 + geometry.maskCorners.size();
     if (words > std::numeric_limits<std::uint32_t>::max())
         return Result<PackedRayBakeScene>::Err(Invalid(std::format(
             "Ray bake scene exceeds uint4 addressing: triangles={}, nodes={}, required={} bytes, "
@@ -1289,6 +1450,19 @@ auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
     DUCT_TRY_ASSIGN(const auto nodes, Append(packed.scene, std::span{bvh.nodes}, cancelled));
     DUCT_TRY_ASSIGN(const auto triangles,
                     Append(packed.scene, std::span{bvh.triangles}, cancelled));
+    const auto maskMaterials = static_cast<std::uint32_t>(packed.scene.size());
+    for (const auto& mask : geometry.masks)
+        packed.scene.insert(packed.scene.end(), mask.words.begin(), mask.words.end());
+    std::uint32_t corners = 0;
+    if (!geometry.maskCorners.empty()) {
+        DUCT_TRY_ASSIGN(corners, Append(packed.scene, std::span{geometry.maskCorners}, cancelled));
+    }
+    // Rasterization only tests emission.w for zero; the GPU consumes the absolute address.
+    for (auto& record : materials)
+        if (record.emission[3] != 0)
+            record.emission[3] = maskMaterials + 3 * (record.emission[3] - 1);
+    packed.maskAuxBytes =
+        (geometry.masks.size() * 3 + geometry.maskCorners.size()) * sizeof(BakeUint4);
     DUCT_TRY_ASSIGN(const auto material, Append(packed.scene, std::span{materials}, cancelled));
     DUCT_TRY_ASSIGN(const auto sun, Append(packed.scene, std::span{direction}, cancelled));
     DUCT_TRY_ASSIGN(const auto lights, Append(packed.scene, std::span{local}, cancelled));
@@ -1300,7 +1474,7 @@ auto PackRayGeometry(const RayBakeScene& source, const RayGeometry& geometry,
     packed.header.materials = {material, static_cast<std::uint32_t>(materials.size()), sun, 1};
     packed.header.lightsAndSky = {lights, static_cast<std::uint32_t>(local.size()), skyOffset,
                                   6 * kSkySize * kSkySize};
-    packed.header.origin = Pack(packed.worldOrigin);
+    packed.header.origin = Pack(packed.worldOrigin, corners);
     std::memcpy(packed.scene.data(), &packed.header, sizeof(packed.header));
     return Result<PackedRayBakeScene>::Ok(std::move(packed));
 }
@@ -1315,7 +1489,7 @@ auto FreezeLightmapBakeScene(const scene::World& author, const resource::AssetRe
 
 auto PackRayBakeScene(const RayBakeScene& source, const std::atomic_bool& cancelled,
                       RayBakeBackend backend) -> Result<PackedRayBakeScene> {
-    DUCT_TRY_ASSIGN(const auto geometry, GatherRayGeometry(source, cancelled, backend));
+    DUCT_TRY_ASSIGN(auto geometry, GatherRayGeometry(source, cancelled, backend));
     return PackRayGeometry(source, geometry, cancelled);
 }
 
@@ -1323,7 +1497,7 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
                            RayBakeBackend backend) -> Result<PackedLightmapScene> {
     const auto prepareStarted = platform::ReadMonotonicTimeNs();
     PackedLightmapScene packed{};
-    DUCT_TRY_ASSIGN(const auto geometry, GatherRayGeometry(source, cancelled, backend));
+    DUCT_TRY_ASSIGN(auto geometry, GatherRayGeometry(source, cancelled, backend));
     DUCT_TRY_ASSIGN(const auto instances,
                     PlanLightmapReceivers(source, geometry, cancelled, packed.receivers));
     if (instances.empty())
@@ -1342,7 +1516,7 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
         const auto t = TransformFor(input);
         const auto verts = input.mesh->GetVertices();
         faces.clear();
-        faces.reserve(range.count);
+        faces.reserve(range.opaqueCount);
         const auto appendFace = [&](const RayTriangle& tri) -> Result<void> {
             std::array<Vertex, 3> vertices;
             for (std::size_t corner = 0; corner < vertices.size(); ++corner) {
@@ -1367,6 +1541,8 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
         if (backend == RayBakeBackend::Hardware) {
             const auto& mesh = *input.mesh;
             for (const auto& entry : range.hardwareRanges) {
+                if (geometry.materials[entry.material].emission[3] != 0)
+                    continue;
                 const auto& part = mesh.GetSubMeshes()[entry.submesh];
                 const auto indices = mesh.GetIndices().subspan(part.indexOffset, part.indexCount);
                 for (std::size_t j = 0; j + 2 < indices.size(); j += 3) {
@@ -1387,7 +1563,9 @@ auto PackLightmapBakeScene(const RayBakeScene& source, const std::atomic_bool& c
             for (std::uint32_t j = 0; j < range.count; ++j) {
                 if (IsCancelled(cancelled, j))
                     return Result<PackedLightmapScene>::Err(Cancelled());
-                DUCT_TRY(appendFace(geometry.triangles[range.first + j]));
+                const auto& triangle = geometry.triangles[range.first + j];
+                if (triangle.maskCorners == render_runtime::kRayBakeNoAux)
+                    DUCT_TRY(appendFace(triangle));
             }
         }
         AssignCharts(faces);

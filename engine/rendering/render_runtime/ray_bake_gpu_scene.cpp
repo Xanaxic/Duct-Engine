@@ -32,6 +32,16 @@ auto RemainingDeviceLocal(const rhi::Device& device) -> std::optional<std::uint6
     return available;
 }
 
+auto CheckMaskAlphaRange(std::uint64_t bytes, std::uint64_t storageLimit) -> Result<void> {
+    if (bytes > storageLimit || bytes > std::numeric_limits<std::uint32_t>::max())
+        return Result<void>::Err(
+            ErrorCode::InvalidData,
+            std::format("Ray bake MASK alpha requires {} bytes, maxStorageBufferRange={} bytes",
+                        bytes, storageLimit),
+            ErrorSubsystem::Rendering);
+    return Result<void>::Ok();
+}
+
 } // namespace
 
 struct RayBakeGpuScene::Hardware {
@@ -64,12 +74,17 @@ RayBakeGpuScene::~RayBakeGpuScene() {
         Fatal("RayBakeGpuScene", result.GetError());
 }
 
-auto RayBakeGpuScene::Create(gpu_runtime::Runtime& gpu, std::span<const BakeUint4> packed)
+auto RayBakeGpuScene::Create(gpu_runtime::Runtime& gpu, std::span<const BakeUint4> packed,
+                             std::span<const std::uint32_t> maskAlpha)
     -> Result<std::unique_ptr<RayBakeGpuScene>> {
-    return CreateStorage(gpu, packed, RayBakeBackend::Software);
+    DUCT_TRY(
+        CheckMaskAlphaRange(std::max<std::uint64_t>(sizeof(std::uint32_t), maskAlpha.size_bytes()),
+                            gpu.GetDevice().GetFeatureProfile().limits.maxStorageBufferRange));
+    return CreateStorage(gpu, packed, maskAlpha, RayBakeBackend::Software);
 }
 
 auto RayBakeGpuScene::CreateStorage(gpu_runtime::Runtime& gpu, std::span<const BakeUint4> packed,
+                                    std::span<const std::uint32_t> maskAlpha,
                                     RayBakeBackend backend)
     -> Result<std::unique_ptr<RayBakeGpuScene>> {
     if (packed.size_bytes() < sizeof(SceneHeader))
@@ -81,6 +96,10 @@ auto RayBakeGpuScene::CreateStorage(gpu_runtime::Runtime& gpu, std::span<const B
     const std::uint64_t bytes = std::uint64_t{packed.size()} * sizeof(BakeUint4);
     const auto& device = gpu.GetDevice();
     const auto deviceLimit = device.GetFeatureProfile().limits.maxStorageBufferRange;
+    constexpr std::array<std::uint32_t, 1> placeholder{};
+    if (maskAlpha.empty())
+        maskAlpha = placeholder;
+    const auto alphaBytes = maskAlpha.size_bytes();
     constexpr auto addressLimit =
         std::uint64_t{std::numeric_limits<std::uint32_t>::max()} * sizeof(BakeUint4);
     const auto details = [&] {
@@ -107,11 +126,12 @@ auto RayBakeGpuScene::CreateStorage(gpu_runtime::Runtime& gpu, std::span<const B
             ErrorSubsystem::Rendering);
 
     const auto available = RemainingDeviceLocal(device);
-    if (available && bytes > *available)
+    if (available && bytes + alphaBytes > *available)
         return Result<std::unique_ptr<RayBakeGpuScene>>::Err(
             ErrorCode::OutOfGPUMemory,
-            std::format("Ray bake scene exceeds remaining device-local budget ({} bytes): {}",
-                        *available, details()),
+            std::format("Ray bake scene exceeds remaining device-local budget ({} bytes): {}, "
+                        "MASK alpha={} bytes",
+                        *available, details(), alphaBytes),
             ErrorSubsystem::Rendering);
 
     auto scene = std::unique_ptr<RayBakeGpuScene>(new RayBakeGpuScene(gpu, bytes));
@@ -119,19 +139,28 @@ auto RayBakeGpuScene::CreateStorage(gpu_runtime::Runtime& gpu, std::span<const B
         scene->buffer_,
         gpu.CreateBuffer({.size = bytes, .usage = kSceneUsage, .debugName = "ray_bake_scene"}),
         details());
-    DUCT_TRY_ASSIGN(
-        const auto upload,
-        gpu.UploadBuffer(
-            {.dst = scene->buffer_, .data = std::as_bytes(packed), .debugName = "ray_bake_scene"}),
-        details());
-    DUCT_TRY(gpu.ConsumeUpload(upload));
+    scene->maskAlphaBytes_ = alphaBytes;
+    DUCT_TRY_ASSIGN(scene->maskAlpha_, gpu.CreateBuffer({.size = alphaBytes,
+                                                         .usage = kSceneUsage,
+                                                         .debugName = "ray_bake_mask_alpha"}));
+    DUCT_TRY_ASSIGN(auto uploads, gpu.BeginUploadBatch("ray bake scene"));
+    DUCT_TRY(gpu.QueueUpload(uploads, {.dst = scene->buffer_,
+                                       .data = std::as_bytes(packed),
+                                       .debugName = "ray_bake_scene"}),
+             details());
+    DUCT_TRY(gpu.QueueUpload(uploads, {.dst = scene->maskAlpha_,
+                                       .data = std::as_bytes(maskAlpha),
+                                       .debugName = "ray_bake_mask_alpha"}));
+    DUCT_TRY_ASSIGN([[maybe_unused]] const auto completed, gpu.SubmitUploadBatch(uploads));
+    DUCT_TRY(gpu.ConsumeUploadBatch(uploads));
     return Result<std::unique_ptr<RayBakeGpuScene>>::Ok(std::move(scene));
 }
 
 auto RayBakeGpuScene::CreateHardware(gpu_runtime::Runtime& gpu, Instance& renderer,
                                      std::span<const BakeUint4> packed,
                                      std::span<const RayBakeHardwareInstance> instances,
-                                     std::uint64_t workBytes)
+                                     std::uint64_t workBytes,
+                                     std::span<const std::uint32_t> maskAlpha)
     -> Result<std::unique_ptr<RayBakeGpuScene>> {
     using Output = Result<std::unique_ptr<RayBakeGpuScene>>;
     auto& device = gpu.GetDevice();
@@ -140,6 +169,8 @@ auto RayBakeGpuScene::CreateHardware(gpu_runtime::Runtime& gpu, Instance& render
                            ErrorSubsystem::Rendering);
     Hardware prepared;
     const auto& limits = device.GetFeatureProfile().limits;
+    const auto alphaBytes = std::max<std::uint64_t>(sizeof(std::uint32_t), maskAlpha.size_bytes());
+    DUCT_TRY(CheckMaskAlphaRange(alphaBytes, limits.maxStorageBufferRange));
     if (instances.size() > limits.maxAccelerationStructureInstanceCount ||
         instances.size() > 0xffffffU || packed.size_bytes() > limits.maxStorageBufferRange) {
         return Output::Err(ErrorCode::InvalidData,
@@ -192,7 +223,7 @@ auto RayBakeGpuScene::CreateHardware(gpu_runtime::Runtime& gpu, Instance& render
         limits.minAccelerationStructureScratchOffsetAlignment - 1;
     std::uint64_t required = blasBytes;
     for (const auto size : {prepared.tlasBytes, prepared.scratchBytes, prepared.instanceBytes,
-                            std::uint64_t{packed.size_bytes()}, workBytes}) {
+                            std::uint64_t{packed.size_bytes()}, workBytes, alphaBytes}) {
         if (size > std::numeric_limits<std::uint64_t>::max() - required)
             return Output::Err(ErrorCode::InvalidData,
                                "Hardware Lightmap allocation sizes overflow",
@@ -209,7 +240,7 @@ auto RayBakeGpuScene::CreateHardware(gpu_runtime::Runtime& gpu, Instance& render
                            ErrorSubsystem::Rendering);
     }
 
-    DUCT_TRY_ASSIGN(auto scene, CreateStorage(gpu, packed, RayBakeBackend::Hardware));
+    DUCT_TRY_ASSIGN(auto scene, CreateStorage(gpu, packed, maskAlpha, RayBakeBackend::Hardware));
     scene->hardware_ = std::make_unique<Hardware>(std::move(prepared));
     auto& hw = *scene->hardware_;
     hw.stats = {.blasBytes = blasBytes,
@@ -441,6 +472,18 @@ auto RayBakeGpuScene::Import(frame_graph::Builder& graph) const -> frame_graph::
          .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner});
 }
 
+auto RayBakeGpuScene::ImportMaskAlpha(frame_graph::Builder& graph) const
+    -> frame_graph::ResourceHandle {
+    return graph.ImportBuffer(
+        "Ray bake MASK alpha", maskAlpha_,
+        {.sizeBytes = maskAlphaBytes_,
+         .usage = kSceneUsage,
+         .initialState = traceUsed_ ? rhi::ResourceState::ShaderRead : rhi::ResourceState::Common,
+         .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
+         .initialShaderReadStages =
+             traceUsed_ ? rhi::ShaderStageMask::Compute : rhi::ShaderStageMask::None});
+}
+
 void RayBakeGpuScene::RecordSubmission(rhi::GpuRetirementToken submitted) noexcept {
     if (!lastUse_ || lastUse_->progress < submitted.progress)
         lastUse_ = submitted;
@@ -476,6 +519,8 @@ auto RayBakeGpuScene::Shutdown() -> Result<void> {
                 device.DestroyAccelerationStructure(bottom.blas);
             hardware_.reset();
         }
+        if (maskAlpha_.IsValid())
+            DUCT_TRY(gpu_.RetireBuffer(maskAlpha_, *token));
         DUCT_TRY(gpu_.RetireBuffer(buffer_, *token));
     }
     buffer_.Reset();

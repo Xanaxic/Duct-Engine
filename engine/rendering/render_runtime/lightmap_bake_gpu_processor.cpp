@@ -124,10 +124,13 @@ struct LightmapBakeGpuProcessor::Impl {
                                  BindGroupLayoutEntry{.binding = 1,
                                                       .type = BindingType::StorageBuffer,
                                                       .stages = ShaderStageMask::Compute},
+                                 BindGroupLayoutEntry{.binding = 3,
+                                                      .type = BindingType::ReadOnlyStorageBuffer,
+                                                      .stages = ShaderStageMask::Compute},
                                  BindGroupLayoutEntry{.binding = 2,
                                                       .type = BindingType::AccelerationStructure,
                                                       .stages = ShaderStageMask::Compute}};
-        const std::size_t entryCount = tlas.IsValid() ? 3 : 2;
+        const std::size_t entryCount = tlas.IsValid() ? 4 : 3;
         DUCT_TRY_ASSIGN(groupLayout, device.CreateBindGroupLayout(
                                          {.bindings = std::span{entries}.first(entryCount)}));
         const PushConstantRange push{.stages = ShaderStageMask::Compute,
@@ -155,6 +158,12 @@ struct LightmapBakeGpuProcessor::Impl {
                            .binding = 1,
                            .type = BindingType::StorageBuffer,
                            .buffer = {.buffer = work, .range = workBytes, .stride = 16}},
+            BindGroupWrite{.bindGroup = group,
+                           .binding = 3,
+                           .type = BindingType::ReadOnlyStorageBuffer,
+                           .buffer = {.buffer = rayScene.maskAlpha_,
+                                      .range = rayScene.maskAlphaBytes_,
+                                      .stride = 4}},
             BindGroupWrite{.bindGroup = group,
                            .binding = 2,
                            .type = BindingType::AccelerationStructure,
@@ -337,6 +346,7 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
     DUCT_TRY_ASSIGN(p.tileLayout, Layout(tile.size, p.device.GetFeatureProfile().limits));
     DUCT_TRY_ASSIGN(const auto tlas, p.rayScene.ImportHardwareTrace(b));
     const auto scene = p.rayScene.Import(b);
+    const auto alpha = p.rayScene.ImportMaskAlpha(b);
     const auto work =
         b.ImportBuffer("Lightmap receiver work", p.work,
                        {.sizeBytes = p.workBytes,
@@ -409,6 +419,8 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
     // Both views are UAVs in the immutable shader ABI, even though the scene view is read-only
     // in shader code. ReadWriteStorage keeps the write-to-read dependency across submissions.
     DUCT_TRY(b.ReadWriteStorage(scene));
+    DUCT_TRY(b.Read(alpha, ResourceState::ShaderRead, fg::FrameAccessStage::ComputeShader,
+                    fg::FrameQueueIntent::Compute));
     if (tlas != fg::kInvalidResourceHandle) {
         DUCT_TRY(b.ReadAccelerationStructure(tlas, fg::FrameAccessStage::ComputeShader,
                                              fg::FrameQueueIntent::Graphics));

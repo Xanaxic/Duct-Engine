@@ -382,7 +382,7 @@ The selected backend is not part of the scene or its baked-input fingerprint.
 Hardware preparation streams world bounds and packs shared object-space face
 metadata instead of building the software tree. The active Forward residency
 manager lends the original vertex/index buffers until the build fence retires.
-BLAS reuse is scoped to this bake and keyed by mesh artifact and ordered opaque
+BLAS reuse is scoped to this bake and keyed by mesh artifact and ordered participating
 index ranges. A partition contains at most 1,048,576 triangles, including when
 one authored submesh exceeds the limit. One partition is built per submitted
 frame. TLAS builds in its own frame and the first trace waits for that frame.
@@ -392,6 +392,18 @@ last trace token. Both shader variants use the same transport and
 receiver filtering. The hardware query confirms only triangle candidates in
 the original ray interval, including hits on other faces closer than the self
 bias. Probe-only and reflection-only jobs do not allocate acceleration structures.
+
+Visible Static `MASK` geometry can block rays and supply secondary bounce material,
+but only `OPAQUE` geometry can receive a Lightmap. `BLEND` never enters either set.
+The snapshot decodes only mip-0 linear coverage for MASK: 8-bit alpha planes are
+deduplicated by asset and decoded content and uploaded in a separate read-only buffer.
+Untextured MASK uses texture alpha 1; an invalid bound texture aborts preparation.
+Per-MASK corner attributes use the selected UV set and vertex alpha. Hardware shares
+object-winding records by mesh artifact and UV set; software stores corners in BVH
+triangle winding. Both trace paths use the same transformed UV, wrap and mip-0
+base filter, and reject only alpha strictly below cutoff before accepting any hit.
+MASK coverage inputs and cooked base-color artifact identity enter Lightmap freshness.
+Fully opaque scenes have no MASK records or planes and bind only a four-byte placeholder.
 
 Lightmap runs separate receiver admission, charting and texel rasterization.
 Receivers use up to 1024² texels in a 2048² logical half-page. A nondegenerate

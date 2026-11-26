@@ -26,11 +26,13 @@ class RayBakeGpuScene final {
     RayBakeGpuScene(const RayBakeGpuScene&) = delete;
     auto operator=(const RayBakeGpuScene&) -> RayBakeGpuScene& = delete;
     ~RayBakeGpuScene();
-    [[nodiscard]] static auto Create(gpu_runtime::Runtime& gpu, std::span<const BakeUint4> packed)
+    [[nodiscard]] static auto Create(gpu_runtime::Runtime& gpu, std::span<const BakeUint4> packed,
+                                     std::span<const std::uint32_t> maskAlpha = {})
         -> Result<std::unique_ptr<RayBakeGpuScene>>;
     [[nodiscard]] static auto
     CreateHardware(gpu_runtime::Runtime& gpu, Instance& renderer, std::span<const BakeUint4> packed,
-                   std::span<const RayBakeHardwareInstance> instances, std::uint64_t workBytes)
+                   std::span<const RayBakeHardwareInstance> instances, std::uint64_t workBytes,
+                   std::span<const std::uint32_t> maskAlpha = {})
         -> Result<std::unique_ptr<RayBakeGpuScene>>;
     [[nodiscard]] auto AppendHardwareBuild(frame_graph::Builder& graph) -> Result<bool>;
     void RecordBuildSubmission(rhi::GpuRetirementToken submitted) noexcept;
@@ -50,15 +52,19 @@ class RayBakeGpuScene final {
     [[nodiscard]] auto HardwareTlas() const noexcept -> rhi::AccelerationStructureHandle;
     [[nodiscard]] auto ImportHardwareTrace(frame_graph::Builder& graph) const
         -> Result<frame_graph::ResourceHandle>;
+    [[nodiscard]] auto ImportMaskAlpha(frame_graph::Builder& graph) const
+        -> frame_graph::ResourceHandle;
     [[nodiscard]] auto ReleaseBuildInputs(rhi::GpuRetirementToken token) -> Result<void>;
-    [[nodiscard]] static auto CreateStorage(gpu_runtime::Runtime& gpu,
-                                            std::span<const BakeUint4> packed,
-                                            RayBakeBackend backend)
+    [[nodiscard]] static auto
+    CreateStorage(gpu_runtime::Runtime& gpu, std::span<const BakeUint4> packed,
+                  std::span<const std::uint32_t> maskAlpha, RayBakeBackend backend)
         -> Result<std::unique_ptr<RayBakeGpuScene>>;
 
     gpu_runtime::Runtime& gpu_;
     const std::uint64_t bytes_;
     rhi::BufferHandle buffer_{};
+    rhi::BufferHandle maskAlpha_{};
+    std::uint64_t maskAlphaBytes_ = 0;
     std::optional<rhi::GpuRetirementToken> lastUse_;
     bool traceUsed_ = false;
     bool untrackable_ = false;
