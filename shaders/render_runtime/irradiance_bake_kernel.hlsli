@@ -102,18 +102,19 @@ float3 CubeFootprint(uint index, uint size, out float weight) {
     return normalize(FaceAxis[face] + FaceRight[face]*uv.x - FaceUp[face]*uv.y);
 }
 
-bool TraceProbePlacement(Ray ray, RayBakePolicy policy, out RayBakeHit hit) {
+static const uint ProbeMiss = 0, ProbeFront = 1, ProbeBack = 2, ProbePaired = 3;
+
+uint TraceProbePlacement(Ray ray, RayBakePolicy policy, out RayBakeHit hit) {
     if (!TraceRay(ray, policy, RayPlacement, 0, hit))
-        return false;
-    if (!hit.frontFace) {
-        // An opposing front face on the same sheet is not evidence of exiting a solid.
-        // Search after the closest hit: hardware may have pruned equal-distance candidates.
-        policy.tMax = min(policy.tMax, PlacementCounterfaceLimit(ray, hit));
-        RayBakeHit front;
-        if (TraceRay(ray, policy, RayCounterface, PlacementPlane(hit), front))
-            hit = front;
-    }
-    return true;
+        return ProbeMiss;
+
+    // A coincident opposite winding is ambiguous, not a front-facing exit.
+    // Check either initial winding; native traversal can prune equal-distance candidates.
+    policy.tMax = min(policy.tMax, PlacementCounterfaceLimit(ray, hit));
+    RayBakeHit opposite;
+    if (TraceRay(ray, policy, RayCounterface, PlacementPlane(hit), opposite))
+        return ProbePaired;
+    return hit.frontFace ? ProbeFront : ProbeBack;
 }
 
 void TraceProbe(uint slot, uint index, Probe p, bool geometry) {
@@ -134,11 +135,16 @@ void TraceProbe(uint slot, uint index, Probe p, bool geometry) {
     const Ray ray = SpawnAtProbe(p.anchor, direction);
     RayBakeHit hit;
     const RayBakePolicy policy = MakeRayBakePolicy(ray, Far, DUCT_RAY_BAKE_PROBE);
-    const bool found = geometry ? TraceClosest(ray, policy, hit) : TraceProbePlacement(ray, policy, hit);
-    const float distance = geometry ? (found ? min(hit.t / p.dmax, 1.0) : 1.0)
-                                    : (found ? hit.t : Far);
+    uint face;
+    if (geometry)
+        face = TraceClosest(ray, policy, hit) ? (hit.frontFace ? ProbeFront : ProbeBack)
+                                              : ProbeMiss;
+    else
+        face = TraceProbePlacement(ray, policy, hit);
+    const float distance = face == ProbeMiss ? (geometry ? 1.0 : Far)
+                                           : (geometry ? min(hit.t / p.dmax, 1.0) : hit.t);
     workData[parameters.hitBase + parameters.sampleStride * slot + index] =
-        uint4(asuint(distance), found ? (hit.frontFace ? 1u : 2u) : 0u, asuint(weight), 0);
+        uint4(asuint(distance), face, asuint(weight), 0);
 }
 
 groupshared uint4 reduction[DUCT_PROBE_THREADS];
@@ -160,9 +166,14 @@ void RelocationStats(uint slot, uint lane, Probe p, bool revalidate) {
     uint back = 0;
     for (uint i = lane; i < parameters.sampleCount; i += DUCT_PROBE_THREADS) {
         const uint face = workData[base + i].y;
-        back += face == 2;
-        const uint4 choices = uint4(face == 1 ? i : NoIndex, face == 2 ? i : NoIndex,
-                                    face != 2 ? i : NoIndex, slot);
+        // A paired sheet alone is not solid evidence. Together with an unambiguous
+        // outward backface in the reverse direction it can bound a solid interval.
+        const bool backed = face == ProbeBack ||
+            (face == ProbePaired && workData[base + (i ^ 1u)].y == ProbeBack);
+        back += backed;
+        const uint4 choices = uint4(face == ProbeFront || face == ProbePaired ? i : NoIndex,
+                                    face == ProbeBack ? i : NoIndex,
+                                    !backed ? i : NoIndex, slot);
         indices.xyz = uint3(ChooseSample(indices,choices,0,false),
                             ChooseSample(indices,choices,1,false),
                             ChooseSample(indices,choices,2,true));
@@ -313,7 +324,7 @@ void EnergyReduce(uint slot, uint target, uint lane, Probe p) {
     }
     if (lane == 0) {
         const float3 error = sqrt(max(m2,0) / max(1,mean.w*(mean.w-1)));
-        const float a = parameters.tier == 0 ? .01 : .005, r = parameters.tier == 0 ? .15 : .05;
+        const float a = parameters.tier == 0 ? .002 : .0005, r = parameters.tier == 0 ? .15 : .05;
         const bool highVariance = any(2*error > a + r*abs(mean.xyz));
         workData[dest] = asuint(total);
         workData[dest+1] = asuint(mean);
@@ -372,17 +383,22 @@ uint PackedWord(uint slot, uint word, Probe p) {
 
 void EnergyStatus(uint slot, Probe p) {
     const uint dest = parameters.energyBase + 3*Directions*slot;
-    const uint geom = parameters.geometryBase + (Moments+Directions)*slot + Moments;
+    const uint geom = parameters.geometryBase + (Moments+Directions)*slot;
     bool uncertain = false, open = false, lit = false;
     if (p.offsetValid.w == 1 && p.interior) {
         for (uint i = 0; i < Directions; ++i) {
             uncertain = uncertain || workData[dest+3*i+2].w != 0;
             lit = lit || any(asfloat(workData[dest+3*i].xyz) > 0);
-            open = open || any(asfloat(workData[geom+i]) > 0);
+            open = open || any(asfloat(workData[geom+Moments+i]) > 0);
+        }
+        if (!open && !lit) {
+            float meanDistance = 0;
+            for (uint i = 0; i < Moments; ++i)
+                meanDistance += asfloat(workData[geom+i].x);
+            open = meanDistance > .05 * Moments;
         }
     }
-    workData[parameters.statsBase+slot] = uint4(uncertain, open && !lit && p.interior &&
-        p.offsetValid.w == 1, 0, 0);
+    workData[parameters.statsBase+slot] = uint4(uncertain, open && !lit, 0, 0);
 }
 
 [numthreads(DUCT_PROBE_THREADS,1,1)]

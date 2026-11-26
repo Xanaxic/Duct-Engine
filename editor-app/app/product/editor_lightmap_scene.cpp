@@ -419,6 +419,11 @@ auto GatherRayGeometry(const RayBakeScene& source, const std::atomic_bool& cance
         const auto le =
             math::Max(double3{emissive.x * em.x, emissive.y * em.y, emissive.z * em.z}, {});
         const auto id = static_cast<std::uint32_t>(materials.size());
+        DUCT_LOG_DEBUG(kLightmapLog,
+                       "Ray material %u %s base=(%.5f %.5f %.5f) mr.z=%.5f metallic=%.5f "
+                       "rho=(%.5f %.5f %.5f)",
+                       id, core::FormatGuid(asset).c_str(), base.x, base.y, base.z, mr.z, metallic,
+                       rho.x, rho.y, rho.z);
         materials.push_back({Pack(rho, material->IsDoubleSided() ? 1U : 0U), Pack(le, mask)});
         materialIds.emplace(asset, id);
         return Result<std::optional<std::uint32_t>>::Ok(id);

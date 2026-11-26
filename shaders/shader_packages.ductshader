@@ -721,14 +721,14 @@ resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Frame|LightTable|5|read_only_storage_buffer|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Frame|lightmapAtlas|6|combined_image_sampler|fragment
-package|render_runtime.lightmap_bake|default|1|0|compute|main|spirv|render_runtime/lightmap_bake.comp.spv|dxc.1.9.2602.24.d355aa836|c2cd09df838a5f11135146269a7afd10b882b3842383e3df103c76860ad27ff8
-package|render_runtime.lightmap_bake|default|1|0|compute|main|dxil|render_runtime/lightmap_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|ecf71525721e626769a03ca92a5ad89780fb1369ac3208c566084b6cac1a92be
+package|render_runtime.lightmap_bake|default|1|0|compute|main|spirv|render_runtime/lightmap_bake.comp.spv|dxc.1.9.2602.24.d355aa836|90848760c42cdb97a8a1913f336e5b6e34c4e53ea8fc71e838fab1c016ffdf93
+package|render_runtime.lightmap_bake|default|1|0|compute|main|dxil|render_runtime/lightmap_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|156df9622e987731b43659ad66df855313ed698e0a80ae85da58a2e0a0aa5165
 resource|render_runtime.lightmap_bake|default|compute|Frame|sceneData|0|storage_buffer|compute
 resource|render_runtime.lightmap_bake|default|compute|Frame|workData|1|storage_buffer|compute
 resource|render_runtime.lightmap_bake|default|compute|Frame|maskAlpha|3|read_only_storage_buffer|compute
 push|render_runtime.lightmap_bake|default|compute|parameters|compute|0|48
-package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|spirv|render_runtime/lightmap_bake_ray_query.comp.spv|dxc.1.9.2602.24.d355aa836|dc589db6e497b8b138f4452d23019576426f9aa1e280b826f4798479d5180edf
-package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|dxil|render_runtime/lightmap_bake_ray_query.comp.dxil|dxc.1.9.2602.24.d355aa836|14dd462ac342b8166a9d32ca3828f1b8819d2e5a39bf1605e48bc937e110bcbf
+package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|spirv|render_runtime/lightmap_bake_ray_query.comp.spv|dxc.1.9.2602.24.d355aa836|ef5c4dfc355f403b436c8d54f02f5df2f48d4322d02f33944e62384a71eda5ca
+package|render_runtime.lightmap_bake|ray_query|1|0|compute|main|dxil|render_runtime/lightmap_bake_ray_query.comp.dxil|dxc.1.9.2602.24.d355aa836|83f8e060d7a413a68fd630f4767c55d22486a0c7510a5552cf6978f70ae07451
 require|render_runtime.lightmap_bake|ray_query|compute|cs_6_5|inline_ray_query
 resource|render_runtime.lightmap_bake|ray_query|compute|Frame|sceneData|0|storage_buffer|compute
 resource|render_runtime.lightmap_bake|ray_query|compute|Frame|workData|1|storage_buffer|compute
@@ -736,14 +736,14 @@ resource|render_runtime.lightmap_bake|ray_query|compute|Frame|bakeTlas|2|acceler
 resource|render_runtime.lightmap_bake|ray_query|compute|Frame|maskAlpha|3|read_only_storage_buffer|compute
 push|render_runtime.lightmap_bake|ray_query|compute|parameters|compute|0|48
 
-package|render_runtime.irradiance_bake|default|1|0|compute|main|spirv|render_runtime/irradiance_bake.comp.spv|dxc.1.9.2602.24.d355aa836|c51a073b53b49919f7fe345fd0fd2f0e07179696acd2fe3d3ca0b548841ec44c
-package|render_runtime.irradiance_bake|default|1|0|compute|main|dxil|render_runtime/irradiance_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|1339e8b0a611330ec7f54bf12711f806a67bc481369fb74e23c8ce8b4f6b9f97
+package|render_runtime.irradiance_bake|default|1|0|compute|main|spirv|render_runtime/irradiance_bake.comp.spv|dxc.1.9.2602.24.d355aa836|a350f448749d9363ce9a72737b5b520ea627ffc119764949e1ac0300c23a8e4b
+package|render_runtime.irradiance_bake|default|1|0|compute|main|dxil|render_runtime/irradiance_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|2f5f239d5f8011141de5e5a7c91274aef51a945b84b31a9eeed0fb545461a73c
 resource|render_runtime.irradiance_bake|default|compute|Frame|sceneData|0|storage_buffer|compute
 resource|render_runtime.irradiance_bake|default|compute|Frame|workData|1|storage_buffer|compute
 resource|render_runtime.irradiance_bake|default|compute|Frame|maskAlpha|3|read_only_storage_buffer|compute
 push|render_runtime.irradiance_bake|default|compute|parameters|compute|0|64
-package|render_runtime.irradiance_bake|ray_query|1|0|compute|main|spirv|render_runtime/irradiance_bake_ray_query.comp.spv|dxc.1.9.2602.24.d355aa836|b2943c647723527f00ec16c475dfb9d3d9b5ae551beb8f3635950afb6af60137
-package|render_runtime.irradiance_bake|ray_query|1|0|compute|main|dxil|render_runtime/irradiance_bake_ray_query.comp.dxil|dxc.1.9.2602.24.d355aa836|0246a5bbe134e33b378955e3a81264878ddff87835b7adccd9bf3f473ac1ff88
+package|render_runtime.irradiance_bake|ray_query|1|0|compute|main|spirv|render_runtime/irradiance_bake_ray_query.comp.spv|dxc.1.9.2602.24.d355aa836|8d6ee1c36bc90eb156b24c6d3843f435d173bac38b0dbbf7e4826d60331e20fb
+package|render_runtime.irradiance_bake|ray_query|1|0|compute|main|dxil|render_runtime/irradiance_bake_ray_query.comp.dxil|dxc.1.9.2602.24.d355aa836|3abd6aa6c9b62446250dcd9b97486ab033a811890a6f7df30764238d997d9df5
 require|render_runtime.irradiance_bake|ray_query|compute|cs_6_5|inline_ray_query
 resource|render_runtime.irradiance_bake|ray_query|compute|Frame|sceneData|0|storage_buffer|compute
 resource|render_runtime.irradiance_bake|ray_query|compute|Frame|workData|1|storage_buffer|compute

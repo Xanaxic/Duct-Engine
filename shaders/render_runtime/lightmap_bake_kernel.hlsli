@@ -57,16 +57,15 @@ void TraceBatch(uint i) {
         uint4 m = workData[a+1];
         moment = asfloat(m.xyz); count = m.w;
     }
-    uint baked = BakedLightCount();
     [loop] for (uint pair = start; pair < end; ++pair) {
-        float3 directWi, w0, w1;
-        float3 c = Direct(root.surface,root.nref,LaneKey(i,pair,2),0,baked,DUCT_RAY_BAKE_LIGHTMAP,directWi);
+        float3 directMoment, w0, w1;
+        float3 c = Direct(root.surface,root.nref,LaneKey(i,pair,2),0,DUCT_RAY_BAKE_LIGHTMAP,directMoment);
         float3 c0 = Continuation(root.surface,root.nref,LaneKey(i,pair,0),DUCT_RAY_BAKE_LIGHTMAP,w0);
         float3 c1 = Continuation(root.surface,root.nref,LaneKey(i,pair,1),DUCT_RAY_BAKE_LIGHTMAP,w1);
         float3 e = c+.5*(c0+c1);
         float y = Luminance(e);
         sum += float4(e,y*y);
-        moment += Luminance(c)*(directWi-(2.0/3.0)*root.nref)
+        moment += directMoment - Luminance(c)*(2.0/3.0)*root.nref
                 + .5*(Luminance(c0)-Luminance(c1))*(w0-w1);
         ++count;
     }

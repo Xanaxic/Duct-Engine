@@ -267,11 +267,20 @@ The editor owns one ray scene for irradiance and surface lightmaps. It freezes t
 world, prepares closed-shell projection indices on the worker, then records hardware builds before
 either consumer binds the scene. A batch uses at most 32 probes and a 32 MiB probe workspace
 limit. Placement extends the same 64-ray prefix to 256 or 1024 on near or ambiguous geometry.
-Unchanged quantized positions reuse their original classification. Moved points are traced at
-their selected sample count. Within a single submitted frame the graph chains completed phases
-until a CPU decision or the shared geometric/path quota is reached. Shell and invalid slots
-never enter energy transport. Valid inner probes accumulate in FP32, and complete probes are
-packed into DIRV v3. The editor polls
+A hit with exactly coincident opposite windings contributes backface evidence only when the
+reverse ray in the same pair hits an unambiguous backface. Only unambiguous backfaces can
+supply an escape direction for relocation. Unchanged quantized positions reuse their original
+classification; moved points are traced at their selected sample count. The graph chains phases
+until a CPU decision or the shared per-frame geometric/path quota is reached.
+
+At secondary hits, irradiance and lightmaps test the sun separately, then evaluate up to four
+in-range local emitters individually or uniformly sample one from the eligible set. A lightmap
+root samples only in-range baked local lights and keeps the contribution-weighted first moment.
+The transport keeps all three scatterings without random path termination or survival weights.
+Only valid inner probes accumulate energy. Final runs 1,024 to 4,096 paths at a 0.0005 absolute
+error floor; Preview runs 128 to 512 at 0.002. A black probe with sky visibility or mean
+normalized distance above 0.05 receives two extra independent 128-path batches at minimum
+unless it observes radiance earlier. Completed probes are packed into DIRV v3. The editor polls
 native submission tokens, uses the bounded readback queue, and offers the whole result to residency
 before accepting it for publication. Reflection still captures six Forward faces, using completed
 irradiance and lightmaps. The combined atlas limit remains min(device limit, 16384).

@@ -66,86 +66,135 @@ struct LightSample {
     float3 wi, energy;
     float limit;
 };
-LightSample SampleLocal(uint a, Surface surf, uint key, uint bounce) {
-    LightSample ls = (LightSample)0;
-    float4 pos = asfloat(sceneData[a]), axis = asfloat(sceneData[a+1]);
-    float4 power = asfloat(sceneData[a+2]);
-    uint4 extra = sceneData[a+3];
-    uint kind = extra.y & 3u;
-    float3 delta = pos.xyz-surf.p;
+// Deterministic eligibility: a rectangle uses distance to the emitting face,
+// not the distance to its randomly chosen area position.
+float LocalLightWindow(uint a, float3 position) {
+    const float4 pos = asfloat(sceneData[a]), axis = asfloat(sceneData[a+1]);
+    const uint4 extra = sceneData[a+3];
+    const uint kind = extra.y & 3u;
+    const float3 delta = pos.xyz-position;
     if (kind == 2) {
-        float3 lx = Rotate(axis,float3(1,0,0)), ly = Rotate(axis,float3(0,1,0));
-        float h = dot(-delta,Rotate(axis,float3(0,0,1)));
-        float2 extent = asfloat(extra.xz);
-        float2 closest = max(abs(float2(dot(delta,lx),dot(delta,ly)))-.5*extent,0);
-        float range = asfloat(extra.w);
-        float rr = (dot(closest,closest)+h*h)/(range*range);
-        if (h <= 0 || rr >= 1) return ls;
-        delta += lx*((Random(key,bounce,1)-.5)*extent.x)
-               + ly*((Random(key,bounce,2)-.5)*extent.y);
-        float d2 = dot(delta,delta);
+        const float3 lx = Rotate(axis,float3(1,0,0)), ly = Rotate(axis,float3(0,1,0));
+        const float h = dot(-delta,Rotate(axis,float3(0,0,1)));
+        if (h <= 0) return 0;
+        const float2 extent = asfloat(extra.xz);
+        const float2 closest = max(abs(float2(dot(delta,lx),dot(delta,ly)))-.5*extent,0);
+        const float range = asfloat(extra.w);
+        const float rr = (dot(closest,closest)+h*h)/(range*range);
+        if (rr >= 1) return 0;
+        const float window = 1-rr*rr;
+        return window*window;
+    }
+
+    const float d2 = dot(delta,delta), range2 = pos.w*pos.w;
+    if (d2 <= 0 || d2 >= range2) return 0;
+    float angular = 1;
+    if (kind == 1) {
+        const float c = dot(-delta/sqrt(d2),axis.xyz), inner = asfloat(extra.x);
+        angular = inner <= axis.w ? (c >= axis.w ? 1 : 0) : saturate((c-axis.w)/(inner-axis.w));
+    }
+    const float rr = d2/range2, window = max(1-rr*rr,0);
+    return window*window*angular*angular;
+}
+
+LightSample SampleLocal(uint a, Surface surf, float window, uint key, uint bounce) {
+    LightSample ls;
+    const float4 pos = asfloat(sceneData[a]), axis = asfloat(sceneData[a+1]);
+    const float4 power = asfloat(sceneData[a+2]);
+    const uint4 extra = sceneData[a+3];
+    float3 delta = pos.xyz-surf.p;
+    if ((extra.y & 3u) == 2u) {
+        const float3 lx = Rotate(axis,float3(1,0,0)), ly = Rotate(axis,float3(0,1,0));
+        const float h = dot(-delta,Rotate(axis,float3(0,0,1)));
+        const float2 extent = asfloat(extra.xz);
+        // Decorrelate the area positions of co-evaluated lights.
+        const uint lightKey = Mix(key ^ Mix(a - sceneData[2].x));
+        delta += lx*((Random(lightKey,bounce,1)-.5)*extent.x)
+               + ly*((Random(lightKey,bounce,2)-.5)*extent.y);
+        const float d2 = dot(delta,delta);
         ls.limit = sqrt(d2);
         ls.wi = delta / ls.limit;
-        float window = 1-rr*rr;
-        // Uniform area PDF: A*cos(light)/d^2; cosine of the receiver is applied below.
-        ls.energy = power.rgb * (power.w*window*window * extent.x*extent.y * (h/ls.limit)/d2);
+        // Uniform area PDF: A*cos(light)/d^2; receiver cosine is applied below.
+        ls.energy = power.rgb * (power.w*window * extent.x*extent.y * (h/ls.limit)/d2);
     } else {
-        float d2 = dot(delta,delta), range2 = pos.w*pos.w;
-        if (d2 <= 0 || d2 >= range2) return ls;
+        const float d2 = dot(delta,delta);
         ls.limit = sqrt(d2);
         ls.wi = delta / ls.limit;
-        float angular = 1;
-        if (kind == 1) {
-            float c = dot(-ls.wi,axis.xyz), inner = asfloat(extra.x);
-            angular = inner <= axis.w ? (c >= axis.w ? 1 : 0) : saturate((c-axis.w)/(inner-axis.w));
-            angular *= angular;
-        }
-        float rr = d2/range2, window = max(1-rr*rr,0);
-        ls.energy = power.rgb*(power.w*window*window*angular/max(d2,.0001));
+        ls.energy = power.rgb*(power.w*window/max(d2,.0001));
     }
     return ls;
 }
 
-uint BakedLightCount() {
-    uint4 local = sceneData[2];
-    uint count = 0;
-    for (uint j = 0; j < local.y; ++j) count += sceneData[local.x+4*j+3].y >> 31;
-    return count;
+float EligibleLocalWindow(uint address, Surface surf, uint bounce) {
+    if (bounce == 0 && (sceneData[address+3].y >> 31) == 0) return 0;
+    return LocalLightWindow(address,surf.p);
 }
-// Returns incident irradiance, not outgoing diffuse radiance. Selection probability is 1/K.
-// The Lightmap receiver at bounce zero sees only explicitly baked local emitters;
-// secondary surfaces see all active local emitters and the effective directional light.
-float3 Direct(Surface surf, float3 n, uint key, uint bounce, uint bakedCount,
-               uint participationMask, out float3 wi) {
-    uint4 local = sceneData[2], materials = sceneData[1];
-    uint dirBase = materials.z;
-    bool sun = materials.w != 0 && sceneData[dirBase+1].w != 0;
-    uint count = bounce == 0 ? bakedCount : local.y + uint(sun);
-    wi = 0;
-    if (!count) return 0;
-    uint index = Choose(key,bounce,count);
-    LightSample ls;
-    if (bounce > 0 && index == local.y) {
-        float4 direction = asfloat(sceneData[dirBase]);
-        ls.wi = normalize(direction.xyz);
-        ls.energy = asfloat(sceneData[dirBase+1].xyz)*max(0,direction.w);
-        ls.limit = Far;
-    } else {
-        if (bounce == 0) {
-            for (uint j = 0; j < local.y; ++j) {
-                if ((sceneData[local.x+4*j+3].y >> 31) == 0) continue;
-                if (index == 0) { index = j; break; }
-                --index;
-            }
-        }
-        ls = SampleLocal(local.x+4*index,surf,key,bounce);
+
+float3 VisibleLight(LightSample light, Surface surf, float3 n, uint participationMask) {
+    const float cosine = max(dot(n,light.wi),0);
+    if (dot(surf.ng,light.wi) <= 0 || cosine == 0 || !any(light.energy > 0)) return 0;
+    const Ray ray = Spawn(surf,light.wi);
+    if (TraceAnyHit(ray,MakeRayBakePolicy(ray,light.limit,participationMask))) return 0;
+    return light.energy*cosine;
+}
+
+// Irradiance and its uncentered luminance-weighted direction. The receiver at
+// bounce zero sees only baked local emitters; the sun is counted at secondary surfaces.
+float3 Direct(Surface surf, float3 n, uint key, uint bounce, uint participationMask,
+              out float3 directionMoment) {
+    const uint4 local = sceneData[2], materials = sceneData[1];
+    const uint dirBase = materials.z;
+    float3 energy = 0;
+    directionMoment = 0;
+    if (bounce != 0 && materials.w != 0 && sceneData[dirBase+1].w != 0) {
+        const float4 direction = asfloat(sceneData[dirBase]);
+        LightSample sun;
+        sun.wi = normalize(direction.xyz);
+        sun.energy = asfloat(sceneData[dirBase+1].xyz)*max(0,direction.w);
+        sun.limit = Far;
+        const float3 contribution = VisibleLight(sun,surf,n,participationMask);
+        energy += contribution;
+        directionMoment += Luminance(contribution)*sun.wi;
     }
-    wi = ls.wi;
-    float cosine = max(dot(n,wi),0);
-    if (dot(surf.ng,wi) <= 0 || cosine == 0 || !any(ls.energy > 0)) return 0;
-    Ray ray = Spawn(surf,wi);
-    if (TraceAnyHit(ray,MakeRayBakePolicy(ray,ls.limit,participationMask))) return 0;
-    return ls.energy*(cosine*count);
+
+    uint count = 0;
+    uint addresses[4];
+    float windows[4];
+    [loop] for (uint j = 0; j < local.y; ++j) {
+        const uint address = local.x+4*j;
+        const float window = EligibleLocalWindow(address,surf,bounce);
+        if (window == 0) continue;
+        if (count < 4) {
+            addresses[count] = address;
+            windows[count] = window;
+        }
+        ++count;
+    }
+
+    if (count > 4) {
+        uint ordinal = Choose(key,bounce,count);
+        [loop] for (uint j = 0; j < local.y; ++j) {
+            const uint address = local.x+4*j;
+            const float window = EligibleLocalWindow(address,surf,bounce);
+            if (window == 0) continue;
+            if (ordinal == 0) {
+                const LightSample light = SampleLocal(address,surf,window,key,bounce);
+                const float3 contribution = VisibleLight(light,surf,n,participationMask)*count;
+                energy += contribution;
+                directionMoment += Luminance(contribution)*light.wi;
+                break;
+            }
+            --ordinal;
+        }
+    } else {
+        [loop] for (uint i = 0; i < count; ++i) {
+            const LightSample light = SampleLocal(addresses[i],surf,windows[i],key,bounce);
+            const float3 contribution = VisibleLight(light,surf,n,participationMask);
+            energy += contribution;
+            directionMoment += Luminance(contribution)*light.wi;
+        }
+    }
+    return energy;
 }
 
 // Probe roots request radiance; a cosine-sampled Lightmap root estimates pi times radiance.
@@ -171,13 +220,8 @@ float3 TraceTransport(Ray ray, uint key, uint participationMask, float radianceS
         if (b == 4) break; // terminal emitter or sky after three secondary scatterings
         beta *= asfloat(rhoFlags.xyz);
         if (!any(beta > 0)) break;
-        float3 wi;
-        energy += beta*Direct(hit,hit.ng,key,b,0,participationMask,wi)*(radianceScale/Pi);
-        if (b >= 2) {
-            float p = clamp(max(beta.x,max(beta.y,beta.z)),.1,.95);
-            if (Random(key,b,5) >= p) break;
-            beta /= p;
-        }
+        float3 unusedMoment;
+        energy += beta*Direct(hit,hit.ng,key,b,participationMask,unusedMoment)*(radianceScale/Pi);
         ray = Spawn(hit,CosineDirection(hit.ng,key,b));
     }
     return energy;

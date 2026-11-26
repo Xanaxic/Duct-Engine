@@ -325,7 +325,7 @@ auto CaptureLightingBakeInputs(
     InputBytes gi;
     // Algorithm identity invalidates existing bakes without changing the DIRV storage format.
     gi.Text("irradiance-ray-transport");
-    gi.Number(1);
+    gi.Number(2);
     const auto append = [](InputBytes& output, const auto& records) {
         for (const auto& [id, record] : records) {
             output.Number(id.first);

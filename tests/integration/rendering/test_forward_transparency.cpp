@@ -16746,6 +16746,10 @@ TEST_F(ForwardRayLightmaps, SponzaPhysicalSkyRebuildAll) {
         IrradianceEvidenceView{"courtyard", {10, 1.75F, .2F}, {-8, 2.2F, 0}},
         IrradianceEvidenceView{"arcade", {1, 1.75F, 3.7F}, {-6, 1.8F, 0}},
         IrradianceEvidenceView{"inside-wall", {-6, 1.7F, 4.7F}, {-4, 1.6F, 3.1F}},
+        IrradianceEvidenceView{"north-corridor", {1.5F, -3.7F, -3.F}, {-3, -2.9F, 1.5F}},
+        IrradianceEvidenceView{"up-to-upper-vault", {.1F, -4.9F, .6F}, {-1, 3.7F, -4.6F}},
+        IrradianceEvidenceView{"upper-arcade", {6.3F, -.1F, 1.4F}, {-5, 0, 3.3F}},
+        IrradianceEvidenceView{"sun-patch-corridor", {6.3F, .65F, -4.3F}, {-4, .45F, -4.F}},
     };
     const auto recorded =
         tests::rendering::detail::ReadEnvironmentVariable("DUCT_RAY_GI_CAPTURE_FROM");

@@ -1,5 +1,6 @@
 #include "editor-app/app/product/editor_irradiance_bake_processor.h"
 #include "engine/core/math/constants.h"
+#include "engine/core/math/packing.h"
 #include "engine/core/math/sampling.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
 #include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
@@ -70,19 +71,90 @@ class IrradianceRayBake : public tests::rendering::RhiResourceContract {
         return Bake(input, grid, preview, abortFirstFrame);
     }
 
-    auto BakeOppositeSheets(float frontLayerOffset) -> Result<Output> {
+    auto BakeSunlitWall(unsigned distantLights, float power, float halfWidth) -> Result<Output> {
+        constexpr float x = 1;
+        constexpr auto participant = render_runtime::kRayBakeProbe;
+        constexpr auto opaque = render_runtime::kRayBakeNoAux;
+        const auto sky = 18 + 4 * distantLights;
+        const auto e = halfWidth;
+        std::vector<Word> input = {
+            {4, 1, 6, 2},
+            {14, 1, 16, 1},
+            {18, distantLights, sky, 6 * DUCT_RAY_BAKE_SKY_SIZE * DUCT_RAY_BAKE_SKY_SIZE},
+            {},
+            WordAt(x, -e, -e, 0),
+            WordAt(x, e, e, 0x80000002u),
+            WordAt(x, -e, -e, 0),
+            WordAt(x, e, e, 0),
+            WordAt(x, e, -e, participant),
+            WordAt(-1, 0, 0, opaque),
+            WordAt(x, -e, -e, 0),
+            WordAt(x, -e, e, 1),
+            WordAt(x, e, e, participant),
+            WordAt(-1, 0, 0, opaque),
+            WordAt(.5F, .5F, .5F, 0),
+            {},
+            WordAt(-1, 0, 0, std::bit_cast<std::uint32_t>(power)),
+            WordAt(1, 1, 1, 1),
+        };
+        for (unsigned i = 0; i < distantLights; ++i) {
+            input.push_back(WordAt(-10.F - i, 0, 0, std::bit_cast<std::uint32_t>(.5F)));
+            input.push_back({});
+            input.push_back(WordAt(100, 100, 100, std::bit_cast<std::uint32_t>(1.F)));
+            input.push_back({});
+        }
+        input.resize(sky + 3 * DUCT_RAY_BAKE_SKY_SIZE * DUCT_RAY_BAKE_SKY_SIZE);
+        return Bake(input, {.bounds = {{-.5F, -.5F, -.5F}, {.5F, .5F, .5F}}, .counts = {1, 1, 1}},
+                    false, false);
+    }
+
+    auto BakeDiffuseEmittingRoom(float rho, float radiance) -> Result<Output> {
+        constexpr auto participant = render_runtime::kRayBakeProbe;
+        constexpr std::uint32_t sky = 24;
+        std::vector<Word> input = {
+            {4, 1, 6, 4},
+            {22, 1, sky, 0},
+            {sky, 0, sky, 6 * DUCT_RAY_BAKE_SKY_SIZE * DUCT_RAY_BAKE_SKY_SIZE},
+            {},
+            WordAt(-4, -4, -4, 0),
+            WordAt(4, 4, 4, 0x80000004u),
+        };
+        constexpr std::array<math::float3, 4> vertices{
+            {{4, 4, 4}, {4, -4, -4}, {-4, 4, -4}, {-4, -4, 4}}};
+        for (std::uint32_t i = 0; i < 4; ++i) {
+            const auto a = vertices[(i + 1) % 4];
+            auto b = vertices[(i + 2) % 4], c = vertices[(i + 3) % 4];
+            auto normal = math::Normalize(math::Cross(b - a, c - a));
+            if (math::Dot(normal, a) > 0) {
+                std::swap(b, c);
+                normal = -normal;
+            }
+            input.insert(input.end(),
+                         {WordAt(a.x, a.y, a.z, 0), WordAt(b.x, b.y, b.z, i),
+                          WordAt(c.x, c.y, c.z, participant),
+                          WordAt(normal.x, normal.y, normal.z, render_runtime::kRayBakeNoAux)});
+        }
+        input.push_back(WordAt(rho, rho, rho, 0));
+        input.push_back(WordAt(radiance, radiance, radiance, 0));
+        input.resize(sky + 3 * DUCT_RAY_BAKE_SKY_SIZE * DUCT_RAY_BAKE_SKY_SIZE);
+        return Bake(input, {.bounds = {{-.5F, -.5F, -.5F}, {.5F, .5F, .5F}}, .counts = {1, 1, 1}},
+                    false, false);
+    }
+
+    auto BakeOppositeSheets(float frontLayerOffset, bool pairedLeftOnly = false) -> Result<Output> {
         constexpr float edge = 1000;
         constexpr auto participant = render_runtime::kRayBakeProbe;
         constexpr auto opaque = render_runtime::kRayBakeNoAux;
-        constexpr std::uint32_t material = 6 + 4 * 8;
-        constexpr std::uint32_t sky = material + 2;
+        const std::uint32_t triangleCount = pairedLeftOnly ? 6 : 8;
+        const std::uint32_t material = 6 + 4 * triangleCount;
+        const std::uint32_t sky = material + 2;
         std::vector<Word> input = {
-            {4, 1, 6, 8},
+            {4, 1, 6, triangleCount},
             {material, 1, sky, 0},
             {sky, 0, sky, 6 * DUCT_RAY_BAKE_SKY_SIZE * DUCT_RAY_BAKE_SKY_SIZE},
             {},
             WordAt(-1 - frontLayerOffset, -edge, -edge, 0),
-            WordAt(1 + frontLayerOffset, edge, edge, 0x80000008u),
+            WordAt(1 + frontLayerOffset, edge, edge, 0x80000000u | triangleCount),
         };
         const auto sheet = [&](float x, float normal) {
             const auto a = WordAt(x, -edge, -edge, 0);
@@ -107,7 +179,8 @@ class IrradianceRayBake : public tests::rendering::RhiResourceContract {
         sheet(-1, -1);
         sheet(1, 1);
         sheet(-1 - frontLayerOffset, 1);
-        sheet(1 + frontLayerOffset, -1);
+        if (!pairedLeftOnly)
+            sheet(1 + frontLayerOffset, -1);
         input.resize(sky + 3 * DUCT_RAY_BAKE_SKY_SIZE * DUCT_RAY_BAKE_SKY_SIZE);
         return Bake(input, {.bounds = {{-.5F, -.5F, -.5F}, {.5F, .5F, .5F}}, .counts = {1, 1, 1}},
                     true, false);
@@ -129,7 +202,7 @@ class IrradianceRayBake : public tests::rendering::RhiResourceContract {
                             *ray, program, {}, {tests::MakeUniformIrradianceVolume({33, 19}, grid)},
                             [](math::float3) { return false; }, preview));
         Output out;
-        for (unsigned frameIndex = 0; frameIndex < 96 && !bake->IsComplete(); ++frameIndex) {
+        for (unsigned frameIndex = 0; frameIndex < 160 && !bake->IsComplete(); ++frameIndex) {
             auto* cmd = BeginCommands();
             if (!cmd)
                 return Result<Output>::Err(ErrorCode::BackendFailure, "GPU fixture did not begin",
@@ -173,6 +246,59 @@ class IrradianceRayBake : public tests::rendering::RhiResourceContract {
         return Result<Output>::Ok(std::move(out));
     }
 };
+
+TEST_F(IrradianceRayBake, SunBounceIsUnchangedByOutOfRangeLocalLights) {
+    const auto sun = BakeSunlitWall(0, 1, .75F);
+    ASSERT_TRUE(sun.IsOk()) << FormatError(sun.GetError());
+    const auto manyLights = BakeSunlitWall(8, 1, .75F);
+    ASSERT_TRUE(manyLights.IsOk()) << FormatError(manyLights.GetError());
+    // Black sky and a passive surface: only reflected sun can fill RGB.
+    const auto& energy = sun.Unwrap().energy;
+    bool nonzero = false;
+    for (std::size_t offset = 0; offset < energy.size(); offset += 8)
+        nonzero |= std::ranges::any_of(std::span{energy}.subspan(offset, 6),
+                                       [](std::byte b) { return b != std::byte{0}; });
+    EXPECT_TRUE(nonzero);
+    const auto& a = sun.Unwrap().energy;
+    const auto& b = manyLights.Unwrap().energy;
+    EXPECT_TRUE(a == b) << "Far local emitters changed the sun-only bounce estimate";
+}
+
+TEST_F(IrradianceRayBake, DimBounceContinuesPastInitialFinalBudget) {
+    const auto result = BakeSunlitWall(0, .4F, .4F);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    const auto pass = "Probe bake/" + std::to_string(DUCT_PROBE_ENERGY_TRACE) + "/1024";
+    EXPECT_TRUE(std::ranges::any_of(result.Unwrap().frames, [&](const auto& frame) {
+        return std::ranges::find(frame, pass) != frame.end();
+    }));
+}
+
+TEST_F(IrradianceRayBake, UniformEmittingRoomRetainsEveryShortPathBounce) {
+    constexpr float rho = .35F, radiance = .0625F;
+    const auto result = BakeDiffuseEmittingRoom(rho, radiance);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    // Every direction sees the same emitted radiance at each of four hits, with
+    // three applications of diffuse reflectance; this has no path variance.
+    const auto expected =
+        math::FloatToHalfBits(math::kPi * radiance * (1 + rho + rho * rho + rho * rho * rho));
+    const auto& bytes = result.Unwrap().energy;
+    for (std::uint32_t y = 1; y <= 6; ++y)
+        for (std::uint32_t x = 1; x <= 6; ++x) {
+            std::uint16_t r = 0;
+            std::memcpy(&r, bytes.data() + (8 * y + x) * 8, sizeof(r));
+            EXPECT_LE(std::abs(int(r) - int(expected)), 2) << x << ", " << y;
+        }
+}
+
+TEST_F(IrradianceRayBake, OppositeSheetDoesNotMaskABackedWallInterval) {
+    const auto result = BakeOppositeSheets(0, true);
+    ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
+    // The left boundary has opposite windings but each antipodal ray that hits
+    // it also exits the right boundary through an unambiguous outward backface.
+    const auto& bytes = result.Unwrap().probeData;
+    const auto center = 1U + 3U * (1U + 3U);
+    EXPECT_EQ(bytes[center * 8 + 7], std::byte{0});
+}
 
 TEST_F(IrradianceRayBake, OppositeCoplanarSheetsDoNotCountAsBackfacesForPlacement) {
     const auto result = BakeOppositeSheets(0);

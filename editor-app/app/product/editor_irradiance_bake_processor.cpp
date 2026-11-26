@@ -197,8 +197,9 @@ struct IrradianceBakeProcessor::Impl {
     auto GeometryCount() const -> std::uint32_t {
         return (preview ? 4u : 16u) * kGeometry + 4 * kDirections;
     }
+    auto InitialEnergySamples() const -> std::uint32_t { return preview ? kEnergyUnit : 1024u; }
     auto EnergyCheckpoint(std::uint32_t cursor) const -> std::uint32_t {
-        const auto first = preview ? 128u : 1024u;
+        const auto first = InitialEnergySamples();
         return cursor < first ? first : cursor / kEnergyUnit * kEnergyUnit + kEnergyUnit;
     }
 
@@ -309,7 +310,7 @@ struct IrradianceBakeProcessor::Impl {
                 if (!trace(DUCT_PROBE_ENERGY_TRACE, 2, SlotMask() & ~inactive, checkpoint, true))
                     return plan;
                 if (cursor == checkpoint) {
-                    if (cursor == (preview ? 512u : 2048u)) {
+                    if (cursor == (preview ? 512u : 4096u)) {
                         step = Step::Pack;
                         break;
                     }
@@ -534,7 +535,7 @@ struct IrradianceBakeProcessor::Impl {
         case Readback::Energy:
             for (std::uint32_t i = 0; i < slots; ++i)
                 if ((inactive & (1u << i)) == 0 && !data[i][0] &&
-                    !(data[i][1] && progress.cursor == (preview ? 128u : 1024u)))
+                    !(data[i][1] && progress.cursor < InitialEnergySamples() + 2 * kEnergyUnit))
                     inactive |= 1u << i;
             if (inactive == SlotMask())
                 progress.step = Step::Pack;

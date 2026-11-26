@@ -56,7 +56,7 @@ float PlacementPlaneOffset(float3 normal, float3 anchor) {
 bool IsPlacementCounterface(RayBakeHit candidate, float4 opposite) {
     // Compare represented planes, not the rounded distances reported by traversal.
     // Distinct parallel layers do not become one sheet just because their t values are close.
-    return candidate.frontFace && all(PlacementPlane(candidate) == -opposite);
+    return all(PlacementPlane(candidate) == -opposite);
 }
 
 float PlacementCounterfaceLimit(Ray ray, RayBakeHit back) {

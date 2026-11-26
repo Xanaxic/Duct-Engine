@@ -59,7 +59,7 @@ bool TraceRay(Ray ray, RayBakePolicy policy, uint operation, float4 opposite, ou
         const bool front = dot(ng, ray.d) < 0;
         float planeOffset = 0;
         if (operation == RayPlacement || operation == RayCounterface) {
-            if (operation == RayCounterface && (!front || !all(ng == -opposite.xyz)))
+            if (operation == RayCounterface && !all(ng == -opposite.xyz))
                 continue;
             const float3 bakeAnchor = mul(query.CandidateObjectToWorld3x4(), float4(anchor, 1));
             planeOffset = PlacementPlaneOffset(ng, bakeAnchor);
