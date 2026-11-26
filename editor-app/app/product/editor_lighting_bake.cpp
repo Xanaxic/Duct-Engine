@@ -7,6 +7,7 @@
 #include "engine/platform/timer.h"
 #include "engine/rendering/render_runtime/irradiance_bake_gpu_volume.h"
 #include "engine/rendering/render_runtime/lightmap_bake_gpu_processor.h"
+#include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/render_runtime/reflection_bake_gpu_images.h"
 #include "engine/rendering/render_runtime/reflection_cube_encoder.h"
 #include "engine/rendering/shader_system/shader_library.h"
@@ -181,15 +182,27 @@ struct LightingBake::Impl {
     bool publishLightmaps = false;
     std::optional<shader::Package> lightmapShader;
     struct LightmapPreparation {
-        explicit LightmapPreparation(LightmapBakeSource input) : source(std::move(input)) {}
-        LightmapBakeSource source;
+        explicit LightmapPreparation(RayBakeScene input) : source(std::move(input)) {}
+        RayBakeScene source;
         std::atomic_bool cancelled = false;
         jobs::JobCounter job;
         std::optional<Result<PackedLightmapScene>> result;
     };
     std::unique_ptr<LightmapPreparation> lightmapPreparation;
     std::optional<PackedLightmapScene> lightmapInput;
+    std::unique_ptr<render_runtime::RayBakeGpuScene> rayBakeGpu;
     std::unique_ptr<render_runtime::LightmapBakeGpuProcessor> lightmapWork;
+    auto ReleaseLightmapWork() -> Result<void> {
+        if (lightmapWork) {
+            DUCT_TRY(lightmapWork->Shutdown());
+            lightmapWork.reset();
+        }
+        if (rayBakeGpu) {
+            DUCT_TRY(rayBakeGpu->Shutdown());
+            rayBakeGpu.reset();
+        }
+        return Result<void>::Ok();
+    }
     auto ClearSessionLightmaps() -> Result<void> {
         if (observed && observed->documentGeneration() == observedGeneration) {
             const auto* mounted = observed->world->GetLightmaps();
@@ -1142,7 +1155,7 @@ struct LightingBake::Impl {
             DUCT_TRY(jobs.Wait(preparation->job));
             if (!cancelled) {
                 DUCT_TRY_ASSIGN(lightmapInput, std::move(*preparation->result));
-                lightmapInput->receiverMeshes = std::move(preparation->source.receiverMeshes);
+                lightmapInput->receiverMeshes = std::move(preparation->source.meshes);
             }
         }
         if (!lightmapWork && lightmapInput && status.stage == LightingBakeStage::Lightmaps &&
@@ -1155,12 +1168,14 @@ struct LightingBake::Impl {
             std::vector<render_runtime::LightmapBakeTile> tiles;
             for (const auto& receiver : input.receivers)
                 tiles.push_back({receiver.x, receiver.y, receiver.size});
+            DUCT_TRY_ASSIGN(auto scene,
+                            render_runtime::RayBakeGpuScene::Create(gpu, input.ray.scene));
             DUCT_TRY_ASSIGN(lightmapWork,
                             render_runtime::LightmapBakeGpuProcessor::Create(
-                                gpu, *lightmapShader, std::as_bytes(std::span{input.scene}),
-                                std::as_bytes(std::span{input.texels}), input.width, input.height,
-                                tiles, request->quality.lightmapPairs));
-            input.scene = std::vector<BakeUint4>{};
+                                *scene, *lightmapShader, std::as_bytes(std::span{input.texels}),
+                                input.width, input.height, tiles, request->quality.lightmapPairs));
+            rayBakeGpu = std::move(scene);
+            input.ray.scene = std::vector<BakeUint4>{};
             input.texels = std::vector<TexelWorkItem>{};
             DUCT_TRY(TimingStage("Surface lightmaps"));
             status.stage = LightingBakeStage::Lightmaps;
@@ -1210,8 +1225,7 @@ struct LightingBake::Impl {
                                   input.receivers.size());
                     status.phase = LightingBakePhase::Capturing;
                 }
-                DUCT_TRY(lightmapWork->Shutdown());
-                lightmapWork.reset();
+                DUCT_TRY(ReleaseLightmapWork());
                 lightmapInput.reset();
             }
         }
@@ -1742,10 +1756,7 @@ auto LightingBake::Shutdown() -> Result<void> {
     }
     // An exiting caller cannot supply the last completed main frame.
     impl_->timing.RecordFrame(std::nullopt);
-    if (impl_->lightmapWork) {
-        DUCT_TRY(impl_->lightmapWork->Shutdown());
-        impl_->lightmapWork.reset();
-    }
+    DUCT_TRY(impl_->ReleaseLightmapWork());
     if (impl_->encoder) {
         DUCT_TRY(impl_->encoder->Shutdown());
         impl_->encoder.reset();

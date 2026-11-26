@@ -4,12 +4,14 @@
 #include "engine/core/error/result.h"
 #include "engine/core/math/double3.h"
 #include "engine/core/math/mat4.h"
+#include "engine/rendering/render_runtime/ray_bake_scene_layout.h"
 #include "engine/rendering/scene_renderer/physical_sky.h"
 #include "engine/scene/scene_lightmaps.h"
 
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -29,34 +31,11 @@ class World;
 
 namespace duct::editor {
 
-using BakeUint4 = std::array<std::uint32_t, 4>;
-
-struct alignas(16) SceneHeader {
-    BakeUint4 geometry;     // node offset/count, triangle offset/count
-    BakeUint4 materials;    // material offset/count, directional light offset/count (one record)
-    BakeUint4 lightsAndSky; // local light offset/count, sky offset/texel count
-    BakeUint4 origin;       // world-space origin.xyz as FP32 bits, zero
-};
-
-struct alignas(16) GpuBvhNode {
-    BakeUint4 minimum; // bmin.xyz, left or first triangle
-    BakeUint4 maximum; // bmax.xyz, right or (0x80000000 | count)
-};
-
-struct alignas(16) GpuBakeTriangle {
-    BakeUint4 p0; // position.xyz, material index
-    BakeUint4 p1; // position.xyz, receiver index
-    BakeUint4 p2; // position.xyz, primitive ID (stable even when BVH changes the array order)
-    BakeUint4 n0;
-    BakeUint4 n1;
-    BakeUint4 n2;
-    BakeUint4 ng;
-};
-
-struct alignas(16) GpuBakeMaterial {
-    BakeUint4 reflectance; // rho.xyz, flags (bit 0: double sided)
-    BakeUint4 emission;    // Le.xyz, zero
-};
+using render_runtime::BakeUint4;
+using render_runtime::GpuBakeMaterial;
+using render_runtime::GpuBakeTriangle;
+using render_runtime::GpuBvhNode;
+using render_runtime::SceneHeader;
 
 struct alignas(16) TexelWorkItem {
     BakeUint4 position;  // local P, primitive ID
@@ -65,10 +44,6 @@ struct alignas(16) TexelWorkItem {
     BakeUint4 sample;    // footprint in metres (FP32), valid (uint), barycentric w1/w2 (FP32)
 };
 
-static_assert(sizeof(SceneHeader) == 64 && alignof(SceneHeader) == 16);
-static_assert(sizeof(GpuBvhNode) == 32 && alignof(GpuBvhNode) == 16);
-static_assert(sizeof(GpuBakeTriangle) == 112 && alignof(GpuBakeTriangle) == 16);
-static_assert(sizeof(GpuBakeMaterial) == 32 && alignof(GpuBakeMaterial) == 16);
 static_assert(sizeof(TexelWorkItem) == 64 && alignof(TexelWorkItem) == 16);
 
 struct PackedLightmapReceiver {
@@ -77,12 +52,17 @@ struct PackedLightmapReceiver {
     std::uint32_t x, y, size;
 };
 
-struct PackedLightmapScene {
+struct PackedRayBakeScene {
     SceneHeader header;
     math::double3 worldOrigin;
+    std::vector<BakeUint4> scene; // uint4 offsets; starts with header
+    double bvhMs = 0.0, skyMs = 0.0;
+};
+
+struct PackedLightmapScene {
+    PackedRayBakeScene ray;
     std::uint32_t width, height; // Logic half-page; the output texture is width × (2 * height).
     std::vector<PackedLightmapReceiver> receivers; // indexed by packed receiver ID
-    std::vector<BakeUint4> scene;                  // u0, starts with header; offsets in uint4 units
     // u1, dense half-page row order; each texel occupies four uint4s. Uncovered texels are zero.
     std::vector<TexelWorkItem> texels;
     ResourceLease receiverMeshes;
@@ -90,17 +70,18 @@ struct PackedLightmapScene {
 };
 
 // The editor thread holds the registry leases; only the immutable views below are read by the job.
-struct LightmapBakeSource {
-    struct Receiver {
-        core::SceneEntityId entity;
-        std::string name;
-        scene::LightmapSurface surface;
+struct RayBakeScene {
+    struct Instance {
         math::float4x4 transform;
+        core::SceneEntityId instanceKey;
+        std::string name;
+        core::AssetId meshAsset;
+        core::ArtifactId geometryKey;
         const resource::MeshResource* mesh;
         std::vector<core::AssetId> materials;
     };
-    ResourceLease receiverMeshes, shadingResources;
-    std::vector<Receiver> receivers;
+    ResourceLease meshes, shadingResources;
+    std::vector<Instance> instances;
     std::unordered_map<core::AssetId, const resource::MaterialResource*, core::AssetIdHash>
         materials;
     std::unordered_map<core::AssetId, const resource::TextureResource*, core::AssetIdHash> textures;
@@ -116,10 +97,17 @@ struct LightmapBakeSource {
 };
 
 [[nodiscard]] auto
+FreezeRayBakeScene(const scene::World& author, const resource::AssetRegistry& assets,
+                   resource::Registry& resources, core::AssetId fallbackEnvironment = {})
+    -> Result<RayBakeScene>;
+[[nodiscard]] auto PackRayBakeScene(const RayBakeScene& source, const std::atomic_bool& cancelled)
+    -> Result<PackedRayBakeScene>;
+
+[[nodiscard]] auto
 FreezeLightmapBakeScene(const scene::World& author, const resource::AssetRegistry& assets,
                         resource::Registry& resources, core::AssetId fallbackEnvironment)
-    -> Result<LightmapBakeSource>;
-[[nodiscard]] auto PackLightmapBakeScene(const LightmapBakeSource& source,
+    -> Result<RayBakeScene>;
+[[nodiscard]] auto PackLightmapBakeScene(const RayBakeScene& source,
                                          const std::atomic_bool& cancelled)
     -> Result<PackedLightmapScene>;
 

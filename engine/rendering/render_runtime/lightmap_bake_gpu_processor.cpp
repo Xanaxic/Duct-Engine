@@ -1,5 +1,7 @@
 #include "lightmap_bake_gpu_processor.h"
 
+#include "ray_bake_gpu_scene.h"
+
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/shader_system/shader_library.h"
@@ -62,11 +64,13 @@ auto Layout(std::uint32_t size, const DeviceLimits& limits) -> Result<TileLayout
 } // namespace
 
 struct LightmapBakeGpuProcessor::Impl {
-    explicit Impl(gpu_runtime::Runtime& owner) : gpu(owner), device(owner.GetDevice()) {}
+    Impl(gpu_runtime::Runtime& owner, RayBakeGpuScene& scene)
+        : gpu(owner), device(owner.GetDevice()), rayScene(scene) {}
 
     gpu_runtime::Runtime& gpu;
     Device& device;
-    BufferHandle scene{}, work{}, staging{}, readback{};
+    RayBakeGpuScene& rayScene;
+    BufferHandle work{}, staging{}, readback{};
     BindGroupLayoutHandle groupLayout{};
     BindGroupHandle group{};
     ShaderHandle shader{};
@@ -82,7 +86,7 @@ struct LightmapBakeGpuProcessor::Impl {
     std::uint32_t skippedTraceTiles = 0, totalTraceTiles = 0, submittedFrames = 0;
     bool receiverUploaded = false;
     std::vector<std::byte> items, rows, pixels;
-    std::uint64_t sceneBytes = 0, workBytes = 0, readbackBytes = 0;
+    std::uint64_t workBytes = 0, readbackBytes = 0;
     std::uint32_t width = 0, height = 0, pairs = 0, pairBudget = 1;
     std::uint32_t receiver = 0, traceTile = 0, start = 0;
     std::uint32_t pass = 0; // 0=trace, 1..3=filter, 4=encode, 5=pack/readback
@@ -90,19 +94,16 @@ struct LightmapBakeGpuProcessor::Impl {
     double traceTileNs = 0.0;
     TileLayout tileLayout{};
     ResourceState workState = ResourceState::Common;
-    ResourceState sceneState = ResourceState::Common;
     bool recorded = false, pending = false, cancelled = false, untrackable = false;
 
-    auto Initialize(const shader::Package& package, std::span<const std::byte> src,
-                    std::uint32_t maxSize) -> Result<void> {
+    auto Initialize(const shader::Package& package, std::uint32_t maxSize) -> Result<void> {
         const auto& limits = device.GetFeatureProfile().limits;
         DUCT_TRY_ASSIGN(const auto maximum, Layout(maxSize, limits));
-        sceneBytes = src.size();
         workBytes = maximum.bytes;
         readbackBytes = 2ULL * maximum.pitch * maxSize;
-        if (sceneBytes > limits.maxStorageBufferRange || workBytes > limits.maxStorageBufferRange ||
-            sceneBytes / kWordBytes > std::numeric_limits<std::uint32_t>::max())
-            return Result<void>::Err(Invalid("Lightmap scene/work exceeds storage-buffer range"));
+        if (workBytes > limits.maxStorageBufferRange)
+            return Result<void>::Err(
+                Invalid("Lightmap receiver work exceeds storage-buffer range"));
 
         DUCT_TRY(shader::ValidatePackageForBackend(package, device.GetBackend()));
         DUCT_TRY_ASSIGN(shader, device.CreateShaderModule({.format = package.bytecode.format,
@@ -125,9 +126,6 @@ struct LightmapBakeGpuProcessor::Impl {
         DUCT_TRY_ASSIGN(pipeline, device.CreateComputePipeline({.computeShader = shader,
                                                                 .pipelineLayout = layout,
                                                                 .debugName = "lightmap_bake"}));
-        DUCT_TRY_ASSIGN(scene, gpu.CreateBuffer({.size = sceneBytes,
-                                                 .usage = kStorageUsage,
-                                                 .debugName = "lightmap_scene"}));
         DUCT_TRY_ASSIGN(work, gpu.CreateBuffer({.size = workBytes,
                                                 .usage = kStorageUsage,
                                                 .debugName = "lightmap_receiver_work"}));
@@ -136,10 +134,11 @@ struct LightmapBakeGpuProcessor::Impl {
                                                .kind = gpu_runtime::DescriptorKind::StorageBuffer,
                                                .debugName = "lightmap_bake"}));
         const std::array writes{
-            BindGroupWrite{.bindGroup = group,
-                           .binding = 0,
-                           .type = BindingType::StorageBuffer,
-                           .buffer = {.buffer = scene, .range = sceneBytes, .stride = 16}},
+            BindGroupWrite{
+                .bindGroup = group,
+                .binding = 0,
+                .type = BindingType::StorageBuffer,
+                .buffer = {.buffer = rayScene.buffer_, .range = rayScene.bytes_, .stride = 16}},
             BindGroupWrite{.bindGroup = group,
                            .binding = 1,
                            .type = BindingType::StorageBuffer,
@@ -158,10 +157,7 @@ struct LightmapBakeGpuProcessor::Impl {
             DUCT_TRY_ASSIGN(timer, device.CreateTimestampQueryPool(
                                        {.count = 2, .debugName = "lightmap_trace_batch"}));
         }
-        DUCT_TRY_ASSIGN(
-            const auto upload,
-            gpu.UploadBuffer({.dst = scene, .data = src, .debugName = "lightmap_scene"}));
-        return gpu.ConsumeUpload(upload);
+        return Result<void>::Ok();
     }
 
     void PlanTraceTiles() {
@@ -245,8 +241,9 @@ struct LightmapBakeGpuProcessor::Impl {
     }
 };
 
-LightmapBakeGpuProcessor::LightmapBakeGpuProcessor(gpu_runtime::Runtime& gpu)
-    : impl_(std::make_unique<Impl>(gpu)) {}
+LightmapBakeGpuProcessor::LightmapBakeGpuProcessor(gpu_runtime::Runtime& gpu,
+                                                   RayBakeGpuScene& scene)
+    : impl_(std::make_unique<Impl>(gpu, scene)) {}
 
 LightmapBakeGpuProcessor::~LightmapBakeGpuProcessor() {
     auto result = Shutdown();
@@ -254,17 +251,17 @@ LightmapBakeGpuProcessor::~LightmapBakeGpuProcessor() {
         Fatal("LightmapBakeGpuProcessor", result.GetError());
 }
 
-auto LightmapBakeGpuProcessor::Create(gpu_runtime::Runtime& gpu, const shader::Package& package,
-                                      std::span<const std::byte> scene,
+auto LightmapBakeGpuProcessor::Create(RayBakeGpuScene& scene, const shader::Package& package,
                                       std::span<const std::byte> texels, std::uint32_t width,
                                       std::uint32_t height, std::span<const LightmapBakeTile> tiles,
                                       std::uint32_t pairs)
     -> Result<std::unique_ptr<LightmapBakeGpuProcessor>> {
-    if (scene.size() < 64 || scene.size() % kWordBytes || tiles.empty() || tiles.size() > 64 ||
-        width == 0 || height == 0 || width > 2048 || height > 2048 || pairs == 0 || pairs > 65535 ||
+    if (!scene.buffer_.IsValid() || tiles.empty() || tiles.size() > 64 || width == 0 ||
+        height == 0 || width > 2048 || height > 2048 || pairs == 0 || pairs > 65535 ||
         texels.size() != kItemBytes * width * height)
         return Result<std::unique_ptr<LightmapBakeGpuProcessor>>::Err(
             Invalid("Invalid packed lightmap bake scene"));
+    auto& gpu = scene.gpu_;
     const auto dimension = gpu.GetDevice().GetFeatureProfile().limits.maxTexture2DDimension;
     if (width > dimension || 2 * height > dimension)
         return Result<std::unique_ptr<LightmapBakeGpuProcessor>>::Err(
@@ -278,9 +275,10 @@ auto LightmapBakeGpuProcessor::Create(gpu_runtime::Runtime& gpu, const shader::P
                 Invalid("Invalid lightmap receiver rectangle"));
         maximum = std::max(maximum, tile.size);
     }
-    auto owner = std::unique_ptr<LightmapBakeGpuProcessor>(new LightmapBakeGpuProcessor(gpu));
+    auto owner =
+        std::unique_ptr<LightmapBakeGpuProcessor>(new LightmapBakeGpuProcessor(gpu, scene));
     auto& p = *owner->impl_;
-    DUCT_TRY(p.Initialize(package, scene, maximum));
+    DUCT_TRY(p.Initialize(package, maximum));
     p.width = width;
     p.height = height;
     p.pairs = pairs;
@@ -300,12 +298,7 @@ auto LightmapBakeGpuProcessor::Append(fg::Graph& graph, FrameResourceContext fra
     const auto n = tile.size * tile.size;
     DUCT_TRY_ASSIGN(p.tileLayout, Layout(tile.size, p.device.GetFeatureProfile().limits));
     auto& b = graph.GetBuilder();
-    const auto scene =
-        b.ImportBuffer("Lightmap scene", p.scene,
-                       {.sizeBytes = p.sceneBytes,
-                        .usage = kStorageUsage,
-                        .initialState = p.sceneState,
-                        .importedOwnership = fg::ImportedResourceOwnership::ExternalOwner});
+    const auto scene = p.rayScene.Import(b);
     const auto work =
         b.ImportBuffer("Lightmap receiver work", p.work,
                        {.sizeBytes = p.workBytes,
@@ -399,7 +392,7 @@ auto LightmapBakeGpuProcessor::FinishFrame(std::optional<GpuRetirementToken> sub
     p.pending = true;
     p.receiverUploaded = true;
     ++p.submittedFrames;
-    p.sceneState = ResourceState::ShaderWrite;
+    p.rayScene.RecordSubmission(*submitted);
     p.workState = p.pass == 5 ? ResourceState::CopySrc : ResourceState::ShaderWrite;
     if (p.ticket.IsValid())
         DUCT_TRY(p.gpu.SubmitReadback(p.ticket, *submitted));
@@ -516,6 +509,8 @@ void LightmapBakeGpuProcessor::Cancel() noexcept {
 
 void LightmapBakeGpuProcessor::NotifyUntrackableSubmission() noexcept {
     impl_->untrackable = true;
+    if (impl_->recorded)
+        impl_->rayScene.NotifyUntrackableSubmission();
     Cancel();
 }
 
@@ -534,8 +529,7 @@ auto LightmapBakeGpuProcessor::Shutdown() -> Result<void> {
             DUCT_TRY(p.device.WaitForFrameCompletion(p.frame));
         DUCT_TRY(FinishFrame(std::nullopt));
         DUCT_TRY(Poll());
-        if (p.group.IsValid() || p.scene.IsValid() || p.work.IsValid() || p.staging.IsValid() ||
-            p.readback.IsValid()) {
+        if (p.group.IsValid() || p.work.IsValid() || p.staging.IsValid() || p.readback.IsValid()) {
             auto token = p.lastUse;
             if (!token) {
                 DUCT_TRY_ASSIGN(token, p.device.IssueCompletedRetirementToken(
@@ -545,7 +539,7 @@ auto LightmapBakeGpuProcessor::Shutdown() -> Result<void> {
                 DUCT_TRY(p.gpu.RetireBindGroup(p.group, *token));
                 p.group.Reset();
             }
-            for (auto* buffer : {&p.scene, &p.work, &p.staging, &p.readback}) {
+            for (auto* buffer : {&p.work, &p.staging, &p.readback}) {
                 if (buffer->IsValid()) {
                     DUCT_TRY(p.gpu.RetireBuffer(*buffer, *token));
                     buffer->Reset();

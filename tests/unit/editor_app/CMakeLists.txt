@@ -347,7 +347,7 @@ duct_add_gtest(duct_test_editor_box_placement
 
 duct_add_gtest(duct_test_editor_utility_pane_integration
     SOURCES test_editor_utility_pane_integration.cpp test_editor_project_assets.cpp
-            test_editor_lighting_bake.cpp
+            test_editor_lighting_bake.cpp test_ray_bake_scene.cpp
             test_editor_asset_browser_projector.cpp
             test_editor_asset_browser_operations.cpp
             test_editor_texture_thumbnail.cpp test_editor_asset_thumbnails.cpp

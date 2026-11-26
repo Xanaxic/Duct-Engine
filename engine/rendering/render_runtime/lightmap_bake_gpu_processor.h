@@ -14,6 +14,8 @@ struct Package;
 
 namespace duct::render_runtime {
 
+class RayBakeGpuScene;
+
 struct LightmapBakeTile {
     std::uint32_t x, y, size;
 };
@@ -22,13 +24,13 @@ struct LightmapBakeGpuProgress {
     std::uint32_t percent, skippedTraceTiles, totalTraceTiles, submittedFrames;
 };
 
-// Each half-page texel has four uint4 records in row order. Create copies CPU input;
-// all later frame calls are owner-thread only. FinishFrame must also see aborted frames.
+// Each half-page texel has four uint4 records in row order. Create copies texels and borrows
+// the GPU scene, which must outlive the processor. Frame calls are owner-thread only;
+// FinishFrame must also see aborted frames.
 class LightmapBakeGpuProcessor final {
   public:
     ~LightmapBakeGpuProcessor();
-    [[nodiscard]] static auto Create(gpu_runtime::Runtime& gpu, const shader::Package& package,
-                                     std::span<const std::byte> scene,
+    [[nodiscard]] static auto Create(RayBakeGpuScene& scene, const shader::Package& package,
                                      std::span<const std::byte> texels, std::uint32_t width,
                                      std::uint32_t height, std::span<const LightmapBakeTile> tiles,
                                      std::uint32_t totalPairs = 64)
@@ -49,7 +51,7 @@ class LightmapBakeGpuProcessor final {
 
   private:
     struct Impl;
-    explicit LightmapBakeGpuProcessor(gpu_runtime::Runtime& gpu);
+    explicit LightmapBakeGpuProcessor(gpu_runtime::Runtime& gpu, RayBakeGpuScene& scene);
     std::unique_ptr<Impl> impl_;
 };
 

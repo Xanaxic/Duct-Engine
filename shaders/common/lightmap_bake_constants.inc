@@ -6,7 +6,6 @@
 #define DUCT_LM_ENCODE_DIRECTION 2u
 #define DUCT_LM_DILATE_AND_PACK 3u
 #define DUCT_LM_GROUP_SIZE 8u
-#define DUCT_LM_SKY_SIZE 32u
 #define DUCT_LM_PUSH_BYTES 48u
 #define DUCT_LM_PACK16(lo, hi) ((lo) | ((hi) * 65536u))
 #define DUCT_LM_CONTROL(op, size, step) ((op) | ((step) << 8u) | ((size) << 16u))

@@ -6,6 +6,7 @@
 #include "engine/rendering/render_runtime/irradiance_bake_gpu_volume.h"
 #include "engine/rendering/render_runtime/lighting_bake_gpu_processor.h"
 #include "engine/rendering/render_runtime/lightmap_bake_gpu_processor.h"
+#include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/render_runtime/reflection_bake_gpu_images.h"
 #include "engine/rendering/render_runtime/reflection_cube_encoder.h"
 #include "engine/rendering/rhi/rhi_timestamp.h"
@@ -358,8 +359,8 @@ class LightingBakeGpu : public RhiResourceContract {
                         width * channels * 2);
         return result;
     }
-    void QueryVisibility(std::array<float4, 4>& result) {
-        const auto path = std::string(DUCT_RHI_SHADER_DIR) + "/irradiance_visibility.comp" +
+    void QueryComputeFixture(std::string_view fixture, std::array<float4, 4>& result) {
+        const auto path = std::string(DUCT_RHI_SHADER_DIR) + "/" + std::string(fixture) +
                           (kResourceBackend == Backend::Vulkan ? ".spv" : ".dxil");
         std::ifstream file(path, std::ios::binary | std::ios::ate);
         ASSERT_TRUE(file.is_open()) << path;
@@ -407,14 +408,14 @@ class LightingBakeGpu : public RhiResourceContract {
         frame_graph::Graph graph;
         auto& builder = graph.GetBuilder();
         const auto storage = builder.ImportBuffer(
-            "visibility query", buffer,
+            "compute fixture", buffer,
             {.sizeBytes = size,
              .usage = BufferUsage::Storage | BufferUsage::TransferSrc,
              .initialState = ResourceState::Common,
              .importedOwnership = frame_graph::ImportedResourceOwnership::ExternalOwner,
              .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
         const auto destination = builder.ImportBuffer(
-            "visibility query readback", readback,
+            "compute fixture readback", readback,
             {.sizeBytes = size,
              .usage = BufferUsage::TransferDst,
              .memoryUsage = MemoryUsage::GpuToCpu,
@@ -423,7 +424,7 @@ class LightingBakeGpu : public RhiResourceContract {
              .lifetime = frame_graph::FrameResourceLifetime::ImportedPersistent});
         ASSERT_TRUE(
             builder
-                .BeginPass("visibility query", frame_graph::PassType::Compute,
+                .BeginPass("compute fixture", frame_graph::PassType::Compute,
                            [&](frame_graph::ExecuteContext& context) -> Result<void> {
                                DUCT_TRY(context.commandList.SetComputePipeline(pipeline.Unwrap()));
                                DUCT_TRY(context.commandList.SetComputeBindGroup(0, layout.Unwrap(),
@@ -439,7 +440,7 @@ class LightingBakeGpu : public RhiResourceContract {
                                frame_graph::FrameQueueIntent::Graphics)
                         .IsOk());
         ASSERT_TRUE(builder
-                        .BeginPass("visibility query readback", frame_graph::PassType::Copy,
+                        .BeginPass("compute fixture readback", frame_graph::PassType::Copy,
                                    [&](frame_graph::ExecuteContext& context) -> Result<void> {
                                        return context.commandList.CopyBufferRegion(
                                            buffer, 0, readback, 0, size);
@@ -509,6 +510,27 @@ class LightingBakeGpu : public RhiResourceContract {
     std::array<TextureHandle, 3> atlases_{};
 };
 
+TEST_F(LightingBakeGpu, SharedTraceReturnsBarycentricsOnTriangleInteriorsAndEdges) {
+    std::array<float4, 4> result{};
+    ASSERT_NO_FATAL_FAILURE(QueryComputeFixture("ray_bake_hit.comp", result));
+    EXPECT_NEAR(result[0].x, .375F, 1.e-6F);
+    EXPECT_NEAR(result[0].y, .125F, 1.e-6F);
+    EXPECT_NEAR(result[0].z, .5F, 1.e-6F);
+    EXPECT_FLOAT_EQ(result[0].w, 1.F);
+    EXPECT_NEAR(result[1].x, 0.F, 1.e-6F);
+    EXPECT_NEAR(result[1].y, .25F, 1.e-6F);
+    EXPECT_NEAR(result[1].z, .75F, 1.e-6F);
+    EXPECT_FLOAT_EQ(result[1].w, 1.F);
+    EXPECT_FLOAT_EQ(result[2].x, 55.F); // primitive ID, not the BVH array offset
+    EXPECT_FLOAT_EQ(result[2].y, 3.F);
+    EXPECT_FLOAT_EQ(result[2].z, 9.F);
+    EXPECT_FLOAT_EQ(result[2].w, 1.F);
+    EXPECT_FLOAT_EQ(result[3].x, 0.F); // excluded participation
+    EXPECT_FLOAT_EQ(result[3].y, 0.F); // tMin excludes the surface
+    EXPECT_FLOAT_EQ(result[3].z, 0.F); // self-primitive at the origin
+    EXPECT_FLOAT_EQ(result[3].w, 1.F); // any-hit accepts the same geometry
+}
+
 TEST_F(LightingBakeGpu, NonFiniteLightmapReadbackRejectsTheReceiverBeforeCompletion) {
     constexpr std::uint32_t size = 32;
     constexpr std::uint32_t skyTexels = 6 * 32 * 32;
@@ -531,9 +553,11 @@ TEST_F(LightingBakeGpu, NonFiniteLightmapReadbackRejectsTheReceiverBeforeComplet
         shader::Stage::Compute, kResourceBackend);
     ASSERT_TRUE(package.IsOk()) << FormatError(package.GetError());
     const std::array tiles{render_runtime::LightmapBakeTile{0, 0, size}};
+    auto uploaded = render_runtime::RayBakeGpuScene::Create(*gpu_, scene);
+    ASSERT_TRUE(uploaded.IsOk()) << FormatError(uploaded.GetError());
+    auto sceneOwner = std::move(uploaded).Unwrap();
     auto created = render_runtime::LightmapBakeGpuProcessor::Create(
-        *gpu_, package.Unwrap(), std::as_bytes(std::span{scene}), std::as_bytes(std::span{texels}),
-        size, size, tiles, 1);
+        *sceneOwner, package.Unwrap(), std::as_bytes(std::span{texels}), size, size, tiles, 1);
     ASSERT_TRUE(created.IsOk()) << FormatError(created.GetError());
     auto processor = std::move(created).Unwrap();
     auto polled = Result<void>::Ok();
@@ -603,7 +627,7 @@ INSTANTIATE_TEST_SUITE_P(VisibilityWorkPackages, LightingBakeCost,
 
 TEST_F(LightingBakeGpu, QueryWithZeroViewBiasDoesNotChangeWithCameraDirection) {
     std::array<float4, 4> result{};
-    ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
+    ASSERT_NO_FATAL_FAILURE(QueryComputeFixture("irradiance_visibility.comp", result));
     std::printf("[GI_VISIBILITY_QUERY] plusView=%.9g minusView=%.9g\n", result[0].x, result[0].y);
     EXPECT_NEAR(result[0].x, result[0].y, 1e-6F);
     // The bright lower plane is behind Ng; only the upper plane with E=1 contributes.
@@ -621,7 +645,7 @@ constexpr double kBiasedInterpolation = [] {
 
 TEST_F(LightingBakeGpu, QueryUsesTheBiasedPositionForInterpolation) {
     std::array<float4, 4> result{};
-    ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
+    ASSERT_NO_FATAL_FAILURE(QueryComputeFixture("irradiance_visibility.comp", result));
     std::printf("[GI_VISIBILITY_QUERY] interpolation=%.9g expected=%.9g\n", result[1].x,
                 kBiasedInterpolation);
     EXPECT_NEAR(result[1].x, kBiasedInterpolation, 1e-6);
@@ -629,12 +653,12 @@ TEST_F(LightingBakeGpu, QueryUsesTheBiasedPositionForInterpolation) {
 
 TEST_F(LightingBakeGpu, QueryOwnershipDoesNotMoveAnOutsideReceiverIntoTheVolume) {
     std::array<float4, 4> result{};
-    ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
+    ASSERT_NO_FATAL_FAILURE(QueryComputeFixture("irradiance_visibility.comp", result));
     EXPECT_FLOAT_EQ(result[2].x, 0);
 }
 TEST_F(LightingBakeGpu, ShadingNormalDoesNotChangeGeometricInterpolation) {
     std::array<float4, 4> result;
-    ASSERT_NO_FATAL_FAILURE(QueryVisibility(result));
+    ASSERT_NO_FATAL_FAILURE(QueryComputeFixture("irradiance_visibility.comp", result));
     EXPECT_NEAR(result[3].x, result[3].y, 1e-6F);
     EXPECT_NEAR(result[3].x, kBiasedInterpolation, 1e-6);
 }

@@ -137,6 +137,99 @@ TEST_F(LightmapScenePacking, RejectsMissingUvInOneSubmeshEvenWhenAnotherSubmeshH
     EXPECT_NE(packed.GetError().Message().find("submesh 1"), std::string::npos);
 }
 
+TEST_F(LightmapScenePacking, UvlessGeometryRemainsInTheSharedRayScene) {
+    const auto installed = InstallUvPair(std::nullopt);
+    ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
+    const auto frozen = FreezeRayBakeScene(scene, assets, resources);
+    ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+    ASSERT_EQ(frozen.Unwrap().instances.size(), 1U);
+    EXPECT_EQ(frozen.Unwrap().instances[0].instanceKey, (core::SceneEntityId{0x6610, 1}));
+    EXPECT_EQ(frozen.Unwrap().instances[0].geometryKey, kArtifact);
+    const auto ray = PackRayBakeScene(frozen.Unwrap(), std::atomic_bool{false});
+    ASSERT_TRUE(ray.IsOk()) << FormatError(ray.GetError());
+    EXPECT_EQ(sizeof(GpuBakeTriangle), 64U);
+    EXPECT_EQ(ray.Unwrap().header.geometry[3], 2U);
+}
+
+TEST_F(LightmapScenePacking, EmptyGeometryRetainsAValidSkyWithoutReceivers) {
+    ASSERT_TRUE(scene.InitializeSnapshotCodecs().IsOk());
+    const auto entity = scene.CreateEntity().Unwrap();
+    ASSERT_TRUE(world
+                    .AddComponent<scene::EnvironmentComponent>(
+                        entity, scene::EnvironmentComponent{.skyMode = scene::SkyMode::Physical})
+                    .IsOk());
+    const auto frozen = FreezeRayBakeScene(scene, assets, resources);
+    ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+    const auto ray = PackRayBakeScene(frozen.Unwrap(), std::atomic_bool{false});
+    ASSERT_TRUE(ray.IsOk()) << FormatError(ray.GetError());
+    EXPECT_EQ(ray.Unwrap().header.geometry[1], 0U);
+    EXPECT_EQ(ray.Unwrap().header.geometry[3], 0U);
+    const auto sky = std::span{ray.Unwrap().scene}.subspan(ray.Unwrap().header.lightsAndSky[2]);
+    EXPECT_TRUE(std::ranges::any_of(sky, [](const auto& word) {
+        return (word[0] | (word[1] & 0xffffU) | word[2] | (word[3] & 0xffffU)) != 0;
+    }));
+    const auto lightmap = PackLightmapBakeScene(frozen.Unwrap(), std::atomic_bool{false});
+    ASSERT_TRUE(lightmap.IsErr());
+    EXPECT_EQ(lightmap.GetError().Message(), "No visible static opaque UV1 receivers");
+}
+
+TEST_F(LightmapScenePacking, MirroringKeepsTheAuthoredFrontFaceAfterBvhReordering) {
+    std::vector<resource::StaticMeshVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    for (std::uint32_t primitive = 0; primitive < 16; ++primitive) {
+        const auto x = float(primitive * 2);
+        vertices.insert(vertices.end(), {{{x, 0, 0}}, {{x + 1, 0, 0}}, {{x, 1, 0}}});
+        indices.insert(indices.end(), {3 * primitive, 3 * primitive + 1, 3 * primitive + 2});
+    }
+    auto installed = Install(resource::MeshResource{std::move(vertices), std::move(indices)});
+    ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
+    ASSERT_TRUE(Receiver(1, {}).IsOk());
+    const auto entity = *scene.FindBySceneId({0x6610, 1});
+    ASSERT_TRUE(scene.SetTransform(entity, {.scale = {-1.F, 1.F, 1.F}}).IsOk());
+    const auto frozen = FreezeRayBakeScene(scene, assets, resources);
+    ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+    const auto ray = PackRayBakeScene(frozen.Unwrap(), std::atomic_bool{false});
+    ASSERT_TRUE(ray.IsOk()) << FormatError(ray.GetError());
+    const auto& packed = ray.Unwrap();
+    ASSERT_EQ(packed.header.geometry[3], 16U);
+    ASSERT_GT(packed.header.geometry[1], 1U);
+    std::array<std::uint32_t, 16> ids{};
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        const auto start = packed.header.geometry[2] + DUCT_RAY_BAKE_TRIANGLE_WORDS * i;
+        const auto p = [&](std::size_t vertex) {
+            const auto& v = packed.scene[start + vertex];
+            return math::float3{std::bit_cast<float>(v[0]), std::bit_cast<float>(v[1]),
+                                std::bit_cast<float>(v[2])};
+        };
+        const auto id = packed.scene[start + 1][3];
+        ids[i] = id;
+        EXPECT_FLOAT_EQ(p(0).x + static_cast<float>(packed.worldOrigin.x), -2.F * float(id));
+        EXPECT_FLOAT_EQ(math::Cross(p(1) - p(0), p(2) - p(0)).z, 1.F);
+        EXPECT_FLOAT_EQ(std::bit_cast<float>(packed.scene[start + 3][2]), 1.F);
+        EXPECT_EQ(packed.scene[start + 2][3], render_runtime::kRayBakeLightmap);
+        EXPECT_EQ(packed.scene[start + 3][3], render_runtime::kRayBakeNoAux);
+    }
+    EXPECT_FALSE(std::ranges::is_sorted(ids));
+    std::ranges::sort(ids);
+    for (std::uint32_t i = 0; i < ids.size(); ++i)
+        EXPECT_EQ(ids[i], i);
+}
+
+TEST_F(LightmapScenePacking, CancelledSharedGeometryDoesNotPublishAPartialScene) {
+    const auto installed = InstallUvPair(.5F);
+    ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
+    const auto before = resources.GetHeldRefCountTotal();
+    {
+        const auto frozen = FreezeRayBakeScene(scene, assets, resources);
+        ASSERT_TRUE(frozen.IsOk()) << FormatError(frozen.GetError());
+        const auto cancelled = PackRayBakeScene(frozen.Unwrap(), std::atomic_bool{true});
+        ASSERT_TRUE(cancelled.IsErr());
+        EXPECT_EQ(cancelled.GetError().Code(), ErrorCode::OperationCancelled);
+        EXPECT_TRUE(PackRayBakeScene(frozen.Unwrap(), std::atomic_bool{false}).IsOk());
+    }
+    EXPECT_EQ(resources.GetHeldRefCountTotal(), before);
+}
+
 TEST_F(LightmapScenePacking, RejectsActualTexelOverlapBetweenCharts) {
     const auto installed = InstallUvPair(.125F);
     ASSERT_TRUE(installed.IsOk()) << FormatError(installed.GetError());
@@ -153,7 +246,7 @@ TEST_F(LightmapScenePacking, GuardOverlapWarnsWithoutRejectingDisjointChartTexel
     const auto before = log::SnapshotRecentEntries().nextSequence;
     const auto packed = PrepareLightmapBakeScene(scene, assets, resources);
     ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
-    EXPECT_EQ(packed.Unwrap().header.geometry[3], 2U);
+    EXPECT_EQ(packed.Unwrap().ray.header.geometry[3], 2U);
     const auto entries = log::ReadRecentDelta(before - 1);
     EXPECT_TRUE(std::ranges::any_of(entries.entries, [](const auto& entry) {
         return entry.entry.level == log::Level::Warn &&
@@ -222,7 +315,7 @@ TEST_F(LightmapScenePacking, ImportedSharedEdgeMaterialPrimitivesReceiveDisjoint
     ASSERT_TRUE(Receiver(1, {}).IsOk());
     const auto packed = PrepareLightmapBakeScene(scene, assets, resources);
     ASSERT_TRUE(packed.IsOk()) << FormatError(packed.GetError());
-    EXPECT_EQ(packed.Unwrap().header.geometry[3], 2U);
+    EXPECT_EQ(packed.Unwrap().ray.header.geometry[3], 2U);
     EXPECT_GT(std::ranges::count_if(packed.Unwrap().texels,
                                     [](const auto& item) { return item.sample[1] != 0; }),
               0);
@@ -275,20 +368,20 @@ TEST_F(LightmapScenePacking, ThinClosedWallStaysWeldedInPackedBvh) {
     const auto result = PrepareLightmapBakeScene(scene, assets, resources);
     ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
     const auto& packed = result.Unwrap();
-    EXPECT_EQ(packed.worldOrigin, (math::double3{10000, -5000, 20000}));
-    const auto [nodeOffset, nodeCount, triangleOffset, triangleCount] = packed.header.geometry;
+    EXPECT_EQ(packed.ray.worldOrigin, (math::double3{10000, -5000, 20000}));
+    const auto [nodeOffset, nodeCount, triangleOffset, triangleCount] = packed.ray.header.geometry;
     EXPECT_EQ(triangleCount, 12U);
     ASSERT_GT(nodeCount, 1U);
-    const auto& low = packed.scene[nodeOffset];
-    const auto& high = packed.scene[nodeOffset + 1];
+    const auto& low = packed.ray.scene[nodeOffset];
+    const auto& high = packed.ray.scene[nodeOffset + 1];
     EXPECT_LT(std::bit_cast<float>(low[2]), -.0005F);
     EXPECT_GT(std::bit_cast<float>(high[2]), .0005F);
     std::uint32_t total = 0;
     const auto visit = [&](auto&& self, std::uint32_t node, std::uint32_t depth) -> void {
         ASSERT_LT(node, nodeCount);
         ASSERT_LE(depth, 48U);
-        const auto a = packed.scene[nodeOffset + 2 * node][3];
-        const auto b = packed.scene[nodeOffset + 2 * node + 1][3];
+        const auto a = packed.ray.scene[nodeOffset + 2 * node][3];
+        const auto b = packed.ray.scene[nodeOffset + 2 * node + 1][3];
         if ((b & 0x80000000U) != 0) {
             const auto count = b & 0x7fffffffU;
             EXPECT_LE(count, 8U);
@@ -306,7 +399,8 @@ TEST_F(LightmapScenePacking, ThinClosedWallStaysWeldedInPackedBvh) {
     EXPECT_EQ(total, triangleCount);
     for (std::uint32_t t = 0; t < triangleCount; ++t)
         for (std::uint32_t i = 0; i < 3; ++i) {
-            const auto& point = packed.scene[triangleOffset + 7 * t + i];
+            const auto& point =
+                packed.ray.scene[triangleOffset + DUCT_RAY_BAKE_TRIANGLE_WORDS * t + i];
             EXPECT_FLOAT_EQ(std::abs(std::bit_cast<float>(point[0])), 2.F);
             EXPECT_FLOAT_EQ(std::abs(std::bit_cast<float>(point[1])), 1.F);
             EXPECT_FLOAT_EQ(std::abs(std::bit_cast<float>(point[2])), .0005F);
@@ -429,24 +523,25 @@ TEST_F(LightmapScenePacking, PackedInputsUseLinearMaterialAndSkyWithUnculledLigh
     const auto result = PrepareLightmapBakeScene(scene, assets, resources, skyId);
     ASSERT_TRUE(result.IsOk()) << FormatError(result.GetError());
     const auto& packed = result.Unwrap();
-    const auto [material, materialCount, directional, directionalCount] = packed.header.materials;
+    const auto [material, materialCount, directional, directionalCount] =
+        packed.ray.header.materials;
     EXPECT_EQ(materialCount, 1U);
     EXPECT_EQ(directionalCount, 1U);
-    EXPECT_EQ(packed.scene[directional + 1][3], 0U);
-    EXPECT_NEAR(std::bit_cast<float>(packed.scene[material][0]), .21586F * .96F * .75F, .012F);
-    EXPECT_NEAR(std::bit_cast<float>(packed.scene[material][1]), .21586F * .96F * .75F * .5F,
+    EXPECT_EQ(packed.ray.scene[directional + 1][3], 0U);
+    EXPECT_NEAR(std::bit_cast<float>(packed.ray.scene[material][0]), .21586F * .96F * .75F, .012F);
+    EXPECT_NEAR(std::bit_cast<float>(packed.ray.scene[material][1]), .21586F * .96F * .75F * .5F,
                 .006F);
-    EXPECT_EQ(packed.scene[material][3], 1U);
-    EXPECT_NEAR(std::bit_cast<float>(packed.scene[material + 1][0]), .21586F * 2, 1e-5F);
+    EXPECT_EQ(packed.ray.scene[material][3], 1U);
+    EXPECT_NEAR(std::bit_cast<float>(packed.ray.scene[material + 1][0]), .21586F * 2, 1e-5F);
 
-    const auto [local, localCount, sky, skyTexels] = packed.header.lightsAndSky;
+    const auto [local, localCount, sky, skyTexels] = packed.ray.header.lightsAndSky;
     EXPECT_EQ(localCount, 1U);
-    EXPECT_FLOAT_EQ(std::bit_cast<float>(packed.scene[local][0]), 99.5F);
-    EXPECT_EQ(packed.scene[local + 3][1], 0x80000002U);
+    EXPECT_FLOAT_EQ(std::bit_cast<float>(packed.ray.scene[local][0]), 99.5F);
+    EXPECT_EQ(packed.ray.scene[local + 3][1], 0x80000002U);
     EXPECT_EQ(skyTexels, 6144U);
-    EXPECT_EQ((packed.scene.size() - sky) * sizeof(BakeUint4), 49152U);
+    EXPECT_EQ((packed.ray.scene.size() - sky) * sizeof(BakeUint4), 49152U);
     for (std::uint32_t face = 0; face < 6; ++face)
-        EXPECT_EQ(packed.scene[sky + face * 512][0],
+        EXPECT_EQ(packed.ray.scene[sky + face * 512][0],
                   math::FloatToHalfBits(static_cast<float>(face + 1)));
 }
 

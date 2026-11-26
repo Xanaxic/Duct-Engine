@@ -358,19 +358,36 @@ normals, gives unit directional gain.
 
 The editor bakes visible static opaque receivers even without probes. When a
 request also contains probes, their capture/filter work completes before
-surface tracing begins. The ray bake uses the frozen CPU BVH, linear material
-means, lights and sky. Receivers use up to 1024² texels in a 2048² logical
-half-page. A nondegenerate opaque face with zero UV1 area, out-of-range UVs,
-or covering a texel already covered by a different chart rejects the receiver.
-Guard-only contact raises a warning. Non-finite readback from either atlas page
-fails the bake before publication. It streams each
-receiver's rows into one reused work buffer, checked against the device's
-storage binding range. Trace submissions use up to 64×64 texel tiles;
-GPU timestamps govern pair counts and group full-pair tiles within a
-3.8 ms estimated budget. Trace is followed by à-trous steps 1/2/4,
-direction encoding and two-page packing. The atlas is published atomically
-after all receiver readbacks, only if the independent surface input identity
-still matches. An input edit unbinds the old atlas before view extraction.
+surface tracing begins.
+
+The shared ray-bake snapshot freezes static geometry, instance and mesh-artifact
+identity, linear material means, effective lights and the sky. It does not need
+UV1 and can pack a sky with no geometry. Positions and light origins are
+rebased against an FP64 scene origin; mirrored instances keep their authored
+front faces. The software backend packs a single buffer with 32-byte BVH
+nodes (16-bin SAH, depth at most 48, up to eight triangles per leaf) and 64-byte
+triangles (positions, stable source primitive ID, material, participation and
+geometric normal). The bake session owns the buffer; Lightmap borrows it and
+reports its last submission for retirement. The buffer is admitted against
+the device's storage-binding range and reported device-local budget before
+chunked upload. No geometry is paged or silently dropped to meet a limit.
+
+Lightmap runs separate receiver admission, charting and texel rasterization.
+Receivers use up to 1024² texels in a 2048² logical half-page. A nondegenerate
+opaque face with zero UV1 area, an out-of-range UV, or overlapping coverage
+from a different chart rejects the receiver; guard-only contact warns. The
+shared transport calls closest-hit or any-hit with the Lightmap participation
+mask, and at the root texel samples only explicitly baked local emitters for
+direct light. Secondary surfaces can also see realtime emitters and the sun.
+
+The processor streams each receiver's rows into one reused work buffer,
+checked against the device's storage binding range. Trace submissions use
+up to 64×64 texel tiles; GPU timestamps govern pair counts and group full-pair
+tiles within a 30 ms estimated budget. Trace is followed by à-trous steps
+1/2/4, direction encoding and two-page packing. Non-finite readback fails the
+bake before publication. The atlas is published atomically after all receiver
+readbacks, only if the independent surface input identity still matches. An
+input edit unbinds the old atlas before view extraction.
 
 ## Indirect lighting query and views
 

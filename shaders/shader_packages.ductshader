@@ -722,8 +722,8 @@ resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Environment|reflectionProbe7|12|combined_image_sampler|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Frame|LightTable|5|read_only_storage_buffer|fragment
 resource|scene_renderer.forward|shadowed_local_reflections_lightmapped|fragment|Frame|lightmapAtlas|6|combined_image_sampler|fragment
-package|render_runtime.lightmap_bake|default|1|0|compute|main|spirv|render_runtime/lightmap_bake.comp.spv|dxc.1.9.2602.24.d355aa836|e657efc83ddc78d4747c34562d2e9a09b9e62c51a336b82e90c7da3a4dbedb43
-package|render_runtime.lightmap_bake|default|1|0|compute|main|dxil|render_runtime/lightmap_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|322723beaaef388a7a3e5a4a2fdc82cee3a77d5eadf5ecdacfeed01eb3228845
+package|render_runtime.lightmap_bake|default|1|0|compute|main|spirv|render_runtime/lightmap_bake.comp.spv|dxc.1.9.2602.24.d355aa836|7675ab15a066eba696c061c9113e31aed61751a63c85f6ad78097f326bd55fb2
+package|render_runtime.lightmap_bake|default|1|0|compute|main|dxil|render_runtime/lightmap_bake.comp.dxil|dxc.1.9.2602.24.d355aa836|1c2833b0f0f7d8ba99806a874ab2d78ceba72e45620f4786deb0296248666cb2
 resource|render_runtime.lightmap_bake|default|compute|Frame|sceneData|0|storage_buffer|compute
 resource|render_runtime.lightmap_bake|default|compute|Frame|workData|1|storage_buffer|compute
 push|render_runtime.lightmap_bake|default|compute|parameters|compute|0|48
