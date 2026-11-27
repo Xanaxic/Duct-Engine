@@ -987,7 +987,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         view.lightInput = {};
         view.activeLights = nullptr;
         view.draws.lightmap = {};
-        if (shaded && !view.preparingLocalShadows) {
+        if (shaded && !view.preparingLocalShadows && !frame.scene.lightmapAtlas.IsNull()) {
             DUCT_TRY_ASSIGN(view.draws.lightmap,
                             PrepareLightmapBinding(*residency_, *device_.resourceRegistry,
                                                    frame.scene.lightmapAtlas, &upload));
