@@ -102,6 +102,9 @@ void World::SetBakedLightmapAssetId(core::AssetId id) noexcept {
 }
 
 auto ValidateLightmapBakeSettings(LightmapBakeSettings settings) -> Result<void> {
+    if (settings.quality != LightmapQuality::Preview && settings.quality != LightmapQuality::Final)
+        return Result<void>::Err(ErrorCode::InvalidData, "Unknown Lightmap quality",
+                                 ErrorSubsystem::Serialization);
     if (!std::isfinite(settings.texelsPerMeter) || settings.texelsPerMeter <= 0.0F ||
         settings.preferredPageEdge <= 2)
         return Result<void>::Err(ErrorCode::InvalidData,

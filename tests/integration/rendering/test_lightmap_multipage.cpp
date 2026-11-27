@@ -6,6 +6,7 @@
 #include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/shader_system/shader_library.h"
 #include "engine/resource/resource_types/lightmap_codec.h"
+#include "shaders/common/lightmap_bake_constants.inc"
 #include "tests/shared/rendering/rhi_resource_test_context.h"
 
 #include <algorithm>
@@ -235,7 +236,7 @@ TEST_F(LightmapMultipage, IdenticalUvsUseIndependentPlanesAndFourPageJunctionIsC
 }
 
 TEST_F(LightmapMultipage, OddCoreSplitsPreserveTraceAndFilterBytes) {
-    constexpr std::uint32_t width = 43, height = 9, split = 21, halo = 16;
+    constexpr std::uint32_t width = 149, height = 9, split = 73, halo = DUCT_LM_HALO;
     constexpr std::uint32_t skyTexels = 6 * 32 * 32;
     using Word = std::array<std::uint32_t, 4>;
     std::vector<Word> light(4 + skyTexels / 2);

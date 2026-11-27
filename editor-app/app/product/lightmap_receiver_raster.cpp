@@ -1,5 +1,6 @@
 #include "lightmap_receiver_raster.h"
 
+#include "engine/core/error/result_macros.h"
 #include "lightmap_atlas_plan.h"
 
 #include <algorithm>
@@ -101,6 +102,73 @@ void AssignCharts(std::span<ReceiverRasterTriangle> triangles) {
         triangles[i].chart = static_cast<std::uint32_t>(root(i));
 }
 
+auto AssignReverseTwins(std::span<ReceiverRasterTriangle> triangles,
+                        const std::atomic_bool& cancelled) -> Result<void> {
+    // Geometry, not vertex indices or UVs: seams and reversed faces can own
+    // different vertices. Only a unique, exactly reversed copy is a self face.
+    const auto position = [](const auto& v) {
+        return std::tie(v.position.x, v.position.y, v.position.z);
+    };
+    struct Face {
+        std::size_t key;
+        std::uint32_t index;
+        std::array<std::uint8_t, 3> corners;
+        bool odd;
+    };
+    std::vector<Face> faces;
+    faces.reserve(triangles.size());
+    for (std::uint32_t i = 0; i < triangles.size(); ++i) {
+        if ((i % 4096U) == 0 && cancelled.load(std::memory_order_relaxed))
+            return Result<void>::Err(Cancelled());
+        const auto& v = triangles[i].vertices;
+        std::array<std::uint8_t, 3> corners{0, 1, 2};
+        bool odd = false;
+        const auto compareSwap = [&](std::size_t a, std::size_t b) {
+            if (position(v[corners[b]]) < position(v[corners[a]])) {
+                std::swap(corners[a], corners[b]);
+                odd = !odd;
+            }
+        };
+        compareSwap(0, 1);
+        compareSwap(1, 2);
+        compareSwap(0, 1);
+        std::size_t key = 0;
+        for (const auto j : corners) {
+            const auto& p = v[j].position;
+            for (const auto value : {p.x, p.y, p.z})
+                key ^= std::hash<double>{}(value) + 0x9e3779b9U + (key << 6) + (key >> 2);
+        }
+        faces.push_back({key, i, corners, odd});
+    }
+    const auto vertices = [&](const Face& f) {
+        const auto& v = triangles[f.index].vertices;
+        return std::tuple{position(v[f.corners[0]]), position(v[f.corners[1]]),
+                          position(v[f.corners[2]])};
+    };
+    std::ranges::sort(faces, [&](const Face& a, const Face& b) {
+        return a.key != b.key ? a.key < b.key : vertices(a) < vertices(b);
+    });
+    for (std::size_t first = 0; first < faces.size();) {
+        if ((first % 4096U) == 0 && cancelled.load(std::memory_order_relaxed))
+            return Result<void>::Err(Cancelled());
+        auto end = first + 1;
+        while (end < faces.size() && faces[first].key == faces[end].key &&
+               vertices(faces[first]) == vertices(faces[end]))
+            ++end;
+        if (end - first == 2 && faces[first].odd != faces[first + 1].odd) {
+            auto& a = triangles[faces[first].index];
+            auto& b = triangles[faces[first + 1].index];
+            if (std::max(a.primitive, b.primitive) > UINT32_MAX - 2)
+                return Result<void>::Err(
+                    RasterError("Lightmap reverse twin ID exceeds addressing"));
+            a.coverage = b.primitive + 2;
+            b.coverage = a.primitive + 2;
+        }
+        first = end;
+    }
+    return Result<void>::Ok();
+}
+
 struct Point2 {
     double x, y;
     [[nodiscard]] auto operator[](int axis) const -> double { return axis == 0 ? x : y; }
@@ -185,6 +253,7 @@ auto LightmapReceiverRaster::Build(std::vector<ReceiverRasterTriangle> triangles
     raster.edge_ = edge;
     raster.diagnostic_ = std::move(diagnostic);
     AssignCharts(triangles);
+    DUCT_TRY(AssignReverseTwins(triangles, cancelled));
     raster.triangles_ = std::move(triangles);
     struct Bounds {
         std::uint32_t x0, y0, x1, y1;
@@ -324,7 +393,7 @@ auto LightmapReceiverRaster::Rasterize(LightmapRasterRect rect,
                         .geometric = Pack(tri.ng, tri.receiver),
                         .shading =
                             Pack(NormalizeExact(blend(&ReceiverRasterVertex::normal)), tri.chart),
-                        .sample = {Word(footprint), 1, Word(u), Word(v)}};
+                        .sample = {Word(footprint), tri.coverage, Word(u), Word(v)}};
                 }
             }
         }

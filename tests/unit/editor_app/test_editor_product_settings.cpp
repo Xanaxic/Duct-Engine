@@ -257,6 +257,10 @@ TEST_F(ProductSettingsTest, LightmapControlsEditAndUndoTheAuthorSceneOnly) {
     auto& author = *document.Unwrap();
     const auto fields = settings.ProjectFields(preferences, camera, &author);
     EXPECT_FLOAT_EQ(std::get<Number>(Find(fields, Field::LightmapDensity).control).value, 16.F);
+    const auto quality = std::get<Choice>(Find(fields, Field::LightmapQuality).control);
+    ASSERT_EQ(quality.options.size(), 2U);
+    EXPECT_EQ(quality.options[quality.selected].label, "Final");
+
     const auto apply = [&](Edit edit) {
         return settings.Commit({.change = edit}, preferences, camera, &author);
     };
@@ -264,6 +268,10 @@ TEST_F(ProductSettingsTest, LightmapControlsEditAndUndoTheAuthorSceneOnly) {
     ASSERT_TRUE(apply({Field::LightmapPageEdge, 3072.F}).IsOk());
     EXPECT_EQ(world.GetLightmapBakeSettings(), (scene::LightmapBakeSettings{24.F, 3072}));
     EXPECT_TRUE(apply({Field::LightmapPageEdge, 3.5F}).IsErr());
+    ASSERT_TRUE(apply({Field::LightmapQuality, std::size_t{0}}).IsOk());
+    EXPECT_EQ(world.GetLightmapBakeSettings().quality, scene::LightmapQuality::Preview);
+    ASSERT_TRUE(stack.Undo(author.CommandContext()).IsOk());
+    EXPECT_EQ(world.GetLightmapBakeSettings().quality, scene::LightmapQuality::Final);
     ASSERT_TRUE(stack.Undo(author.CommandContext()).IsOk());
     ASSERT_TRUE(stack.Undo(author.CommandContext()).IsOk());
     EXPECT_EQ(world.GetLightmapBakeSettings(), scene::LightmapBakeSettings{});

@@ -7,11 +7,17 @@ float Luminance(float3 v) { return dot(v, float3(.2126, .7152, .0722)); }
 struct Surface {
     float3 p, ng;
     uint primitive;
+#ifdef DUCT_LIGHTMAP_BAKE_RECEIVER
+    uint reverseTwin;
+#endif
 };
 // Scene positions, including lights and work items, are already relative to worldOrigin.
 struct Ray {
     float3 p, d, shifted;
     uint primitive;
+#ifdef DUCT_LIGHTMAP_BAKE_RECEIVER
+    uint reverseTwin;
+#endif
     float bias;
 };
 Ray SpawnAtProbe(float3 position, float3 direction) {
@@ -19,6 +25,9 @@ Ray SpawnAtProbe(float3 position, float3 direction) {
     r.p = r.shifted = position;
     r.d = direction;
     r.primitive = DUCT_RAY_BAKE_NO_AUX;
+#ifdef DUCT_LIGHTMAP_BAKE_RECEIVER
+    r.reverseTwin = DUCT_RAY_BAKE_NO_AUX;
+#endif
     r.bias = 0;
     return r;
 }
@@ -26,6 +35,9 @@ Ray SpawnAtProbe(float3 position, float3 direction) {
 Ray Spawn(Surface s, float3 d) {
     Ray r;
     r.p = s.p; r.d = d; r.primitive = s.primitive;
+#ifdef DUCT_LIGHTMAP_BAKE_RECEIVER
+    r.reverseTwin = s.reverseTwin;
+#endif
     float error = 8*Eps * dot(abs(s.ng), abs(s.p) + 1.0);
     r.bias = min(.000125, error / max(abs(dot(s.ng,d)), .0625));
     r.shifted = s.p + r.bias*d;

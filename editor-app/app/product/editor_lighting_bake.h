@@ -38,7 +38,8 @@ enum class LightingPreviewValidity { NotBaked, Current, Stale };
 struct LightingBakeQuality {
     std::uint32_t cubeSize = 128;
     std::vector<std::uint32_t> sampleStages{16, 64, 256};
-    std::uint32_t lightmapPairs = 64;
+    // Zero selects the scene-authored quality; a positive value fixes the production budget.
+    std::uint32_t lightmapPairs = 0;
 };
 
 enum class LightingBakeMode { Bake, IrradianceOnly, LightmapsOnly, RebuildAll, Preview };

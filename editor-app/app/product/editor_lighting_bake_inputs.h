@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/scene/scene_lightmaps.h"
+
 #include "editor_lightmap_scene.h"
 #include "editor_resource_lease.h"
 #include "engine/core/error/result.h"
@@ -29,6 +31,7 @@ struct ReflectionLightmapInput {
     core::ArtifactId artifact{};
     std::string revision;
     std::uint32_t samplePairs = 0;
+    std::optional<scene::LightmapBakeSettings> lightmapSettings;
 
     [[nodiscard]] static auto From(const scene::LightmapSet* mounted, std::string_view revision)
         -> ReflectionLightmapInput;

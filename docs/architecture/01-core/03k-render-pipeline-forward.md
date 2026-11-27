@@ -419,18 +419,38 @@ shared transport calls closest-hit or any-hit with the Lightmap participation
 mask, and at the root texel samples only explicitly baked local emitters for
 direct light. Secondary surfaces can also see realtime emitters and the sun.
 
-The processor rasterizes each receiver against a shared chart/UV index, skips
-empty expanded blocks and streams each occupied core plus a 16-texel work halo
-through one reused work buffer,
-checked against the device's storage binding range. Trace submissions use
-up to 64×64 texel tiles; GPU timestamps govern pair counts and group full-pair
-tiles within a 30 ms estimated budget. Trace is followed by à-trous steps
-1/2/4, direction encoding and two-page packing. Non-finite readback fails the
-bake before publication. Each retired core is scattered to staged disk rows.
-After readback, page guards are copied from actual neighbor interiors without
-re-tracing; only a complete candidate is eligible for atomic publication.
-Layout edits invalidate bake reuse without changing the physical input
-revision or stripping compatible previous lighting from the Author view.
+A worker prefetches one receiver block against the shared chart/UV index. The
+processor skips empty expanded blocks and streams each occupied core plus a
+65-texel work halo through one reused work buffer, checked against the actual
+device storage binding range. The scene's Lighting Bake quality defaults to
+Final (32 independent pilot pairs, then 128/256/512 production pairs per
+texel); Preview uses 64 production pairs. The trace work buffer includes a
+packed list of valid texels. Each submission covers a timestamp-budgeted
+range of that list and at most 32 pairs; the original virtual texel
+coordinates still seed the samples. A receiver's unique, exactly reversed triangle
+can share its self-intersection offset. Different triangles keep the closed
+near interval, including distinct walls and contacts below that offset.
+Explicit bake requests can fix the
+production count and bypass the pilot. Two independently scrambled Sobol
+sample sets preserve the paired transport estimator and feed a fixed FP32
+variance guide. The five à-trous passes (1/2/4/8/16) use geometry, chart and
+signal uncertainty to jointly filter energy and direction. Agreement between
+the two estimates protects resolved peaks and edges; a black estimate or a
+short, noisy indirect estimate still uses the spatial guide. Directional
+confidence propagates the paired residual separately through lobe amplitude
+and axis, so correlated brightness changes do not count twice. The guide, filters,
+direction encode, pack and readback are submitted together with explicit
+storage dependencies. Low-confidence directions fade to zero, including exact
+zero L1 wherever half-quantized L0 is black; coverage is unchanged.
+
+Non-finite readback fails before publication. Each retired core is scattered
+into a leased scratch-file mapping. Page guards copy the final adjacent
+interiors. Residency and the asset transaction consume the same immutable
+mapping, without a full-atlas heap copy or synchronous scratch flush. Only
+a complete candidate can enter atomic publication.
+Quality and layout changes invalidate bake reuse without changing the physical
+input revision or stripping compatible previous lighting. Preview and Final
+use the same DLM0 v2 layout and Forward bindings.
 
 ## Indirect lighting query and views
 

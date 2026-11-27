@@ -4,19 +4,35 @@
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"
+#include "engine/jobs/job_system.h"
 #include "engine/rendering/render_residency/lightmap_atlas_residency.h"
 #include "engine/rendering/render_runtime/ray_bake_gpu_scene.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/resource/resource_types/lightmap_codec.h"
 
 #include <algorithm>
-#include <array>
+#include <cerrno>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <limits>
+#include <system_error>
 #include <utility>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 namespace duct::editor {
 namespace {
@@ -24,20 +40,94 @@ namespace {
 constexpr std::uint64_t kPixelBytes = resource::kLightmapTexelBytes;
 using Clock = std::chrono::steady_clock;
 
-struct StagedAtlas {
-    std::filesystem::path path;
-    ~StagedAtlas() {
+auto IoError(std::string message) -> Error {
+    return {ErrorCode::FileCorrupted, std::move(message), ErrorSubsystem::IO};
+}
+
+// Private, write-once scratch mapping. The OS owns its file pages; no atlas-sized heap copy.
+class AtlasScratchMapping {
+  public:
+    AtlasScratchMapping() = default;
+    AtlasScratchMapping(const AtlasScratchMapping&) = delete;
+    auto operator=(const AtlasScratchMapping&) -> AtlasScratchMapping& = delete;
+    ~AtlasScratchMapping() { Close(); }
+
+    auto Create(const std::filesystem::path& path, std::uint64_t bytes) -> Result<void> {
+        if (bytes > std::numeric_limits<std::size_t>::max() ||
+            bytes > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+            return Result<void>::Err(
+                IoError("Staged Lightmap file offsets exceed platform limits"));
+        const auto size = static_cast<std::size_t>(bytes);
+#if defined(_WIN32)
+        const auto file = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                      CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return Result<void>::Err(NativeError("Cannot create Lightmap scratch", GetLastError()));
+        path_ = path;
+        const auto mapping =
+            CreateFileMappingW(file, nullptr, PAGE_READWRITE, static_cast<DWORD>(bytes >> 32),
+                               static_cast<DWORD>(bytes), nullptr);
+        const auto mapError = mapping ? ERROR_SUCCESS : GetLastError();
+        CloseHandle(file);
+        if (!mapping)
+            return Result<void>::Err(NativeError("Cannot size Lightmap scratch", mapError));
+        data_ = static_cast<std::byte*>(MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, size));
+        const auto viewError = data_ ? ERROR_SUCCESS : GetLastError();
+        CloseHandle(mapping);
+        if (!data_)
+            return Result<void>::Err(NativeError("Cannot map Lightmap scratch", viewError));
+#else
+        const int file = open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (file < 0)
+            return Result<void>::Err(NativeError("Cannot create Lightmap scratch", errno));
+        path_ = path;
+        const int allocation = posix_fallocate(file, 0, static_cast<off_t>(bytes));
+        if (allocation != 0) {
+            close(file);
+            return Result<void>::Err(NativeError("Cannot size Lightmap scratch", allocation));
+        }
+        auto* view = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
+        const int viewError = view == MAP_FAILED ? errno : 0;
+        close(file);
+        if (viewError != 0)
+            return Result<void>::Err(NativeError("Cannot map Lightmap scratch", viewError));
+        data_ = static_cast<std::byte*>(view);
+#endif
+        size_ = size;
+        return Result<void>::Ok();
+    }
+
+    auto At(std::uint64_t offset) const noexcept -> std::byte* { return data_ + offset; }
+
+    auto Pixels(std::size_t headerBytes) const noexcept -> std::span<const std::byte> {
+        return {data_ + headerBytes, size_ - headerBytes};
+    }
+
+  private:
+    static auto NativeError(const char* message, int code) -> Error {
+        return IoError(std::string{message} + ": " + std::system_category().message(code));
+    }
+    void Close() noexcept {
+        if (data_) {
+#if defined(_WIN32)
+            UnmapViewOfFile(data_);
+#else
+            munmap(data_, size_);
+#endif
+        }
+        if (path_.empty())
+            return;
         std::error_code error;
-        std::filesystem::remove(path, error);
+        std::filesystem::remove(path_, error);
         if (error)
             DUCT_LOG_WARN(log::Category{"LightingBake"}, "Cannot remove lightmap scratch: %s",
                           error.message().c_str());
     }
-};
 
-auto IoError(std::string message) -> Error {
-    return {ErrorCode::FileCorrupted, std::move(message), ErrorSubsystem::IO};
-}
+    std::filesystem::path path_;
+    std::byte* data_ = nullptr;
+    std::size_t size_ = 0;
+};
 
 auto CheckCancelled(const std::atomic_bool& cancelled) -> Result<void> {
     if (cancelled.load(std::memory_order_relaxed))
@@ -64,10 +154,19 @@ auto PhaseExtent(std::uint32_t edge, std::uint32_t origin, std::uint32_t core) -
 } // namespace
 
 struct LightmapBakeStream::Impl {
+    struct Cursor {
+        std::uint32_t receiver = 0, x = 0, y = 0;
+    };
+    struct RasterWork {
+        LightmapRasterRect rect;
+        std::optional<Result<LightmapRasterBlock>> block;
+        double ns = 0.0;
+    };
     PackedLightmapScene input;
+    jobs::JobSystem& jobs;
     const std::uint32_t core;
-    std::shared_ptr<StagedAtlas> scratch;
-    std::fstream file;
+    std::shared_ptr<AtlasScratchMapping> file;
+    resource::LightmapResourceDesc output;
     std::unique_ptr<render_runtime::LightmapBakeGpuProcessor> processor;
     std::optional<resource::LightmapResourceDesc> completed;
     std::atomic_bool cancelled = false;
@@ -75,31 +174,60 @@ struct LightmapBakeStream::Impl {
     std::uint64_t coveredTexels = 0;
     std::uint32_t receiver = 0, cx = 0, cy = 0;
     bool inFlight = false, warned = false, coveredReceiver = false;
+    jobs::JobCounter pendingRaster;
+    std::optional<RasterWork> raster;
+    double rasterNs = 0.0, writeNs = 0.0;
+    std::uint64_t haloValid = 0;
 
-    Impl(PackedLightmapScene source, std::uint32_t coreEdge)
-        : input(std::move(source)), core(coreEdge) {}
+    Impl(PackedLightmapScene source, jobs::JobSystem& jobSystem, std::uint32_t coreEdge)
+        : input(std::move(source)), jobs(jobSystem), core(coreEdge) {}
+
+    ~Impl() {
+        cancelled.store(true, std::memory_order_relaxed);
+        if (!pendingRaster.IsNull()) {
+            auto joined = jobs.Wait(pendingRaster);
+            if (joined.IsErr())
+                Fatal("LightmapRaster", joined.GetError());
+        }
+    }
+
+    auto Next() const -> Cursor {
+        const auto edge = input.receivers[receiver].size;
+        const auto x = cx + PhaseExtent(edge, cx, core);
+        if (x < edge)
+            return {receiver, x, cy};
+        const auto y = cy + PhaseExtent(edge, cy, core);
+        return y < edge ? Cursor{receiver, 0, y} : Cursor{receiver + 1, 0, 0};
+    }
+
+    auto Schedule(Cursor next) -> Result<void> {
+        if (next.receiver >= input.receivers.size())
+            return Result<void>::Ok();
+        const auto size = input.receivers[next.receiver].size;
+        const auto wx = next.x - std::min(next.x, kLightmapWorkHalo);
+        const auto wy = next.y - std::min(next.y, kLightmapWorkHalo);
+        const auto ex = next.x + PhaseExtent(size, next.x, core);
+        const auto ey = next.y + PhaseExtent(size, next.y, core);
+        raster.emplace(RasterWork{.rect = {wx, wy, ex + std::min(kLightmapWorkHalo, size - ex) - wx,
+                                           ey + std::min(kLightmapWorkHalo, size - ey) - wy}});
+        DUCT_TRY_ASSIGN(pendingRaster,
+                        jobs.Submit({.body =
+                                         [this, index = next.receiver](jobs::JobContext&) {
+                                             const auto started = Clock::now();
+                                             raster->block.emplace(input.rasters[index].Rasterize(
+                                                 raster->rect, cancelled));
+                                             raster->ns = std::chrono::duration<double, std::nano>(
+                                                              Clock::now() - started)
+                                                              .count();
+                                         },
+                                     .debugName = "Editor.RasterLightmapBlock"}));
+        return Result<void>::Ok();
+    }
 
     auto ByteOffset(std::uint32_t page, std::uint32_t plane, std::uint32_t x, std::uint32_t y) const
         -> std::uint64_t {
         return prefixBytes +
                kPixelBytes * (((2ULL * page + plane) * input.height + y) * input.width + x);
-    }
-
-    auto Write(std::uint64_t offset, std::span<const std::byte> bytes) -> Result<void> {
-        DUCT_TRY(CheckCancelled(cancelled));
-        if (!file.seekp(static_cast<std::streamoff>(offset)) ||
-            !file.write(reinterpret_cast<const char*>(bytes.data()),
-                        static_cast<std::streamsize>(bytes.size())))
-            return Result<void>::Err(IoError("Cannot write staged Lightmap block"));
-        return Result<void>::Ok();
-    }
-
-    auto Read(std::uint64_t offset, std::span<std::byte> bytes) -> Result<void> {
-        if (!file.seekg(static_cast<std::streamoff>(offset)) ||
-            !file.read(reinterpret_cast<char*>(bytes.data()),
-                       static_cast<std::streamsize>(bytes.size())))
-            return Result<void>::Err(IoError("Cannot read staged Lightmap page edge"));
-        return Result<void>::Ok();
     }
 
     auto WriteCore(std::span<const std::byte> pixels) -> Result<void> {
@@ -111,10 +239,12 @@ struct LightmapBakeStream::Impl {
         const auto interior = input.width - 2;
         for (std::uint32_t plane = 0; plane < 2; ++plane) {
             for (std::uint32_t y = 0; y < height; ++y) {
-                const auto bytes = pixels.subspan(plane * one + y * row, row);
+                DUCT_TRY(CheckCancelled(cancelled));
+                const auto* bytes = pixels.data() + plane * one + y * row;
                 if (!tiled) {
-                    DUCT_TRY(Write(ByteOffset(r.surface.pageIndex, plane, r.x + cx, r.y + cy + y),
-                                   bytes));
+                    std::memcpy(
+                        file->At(ByteOffset(r.surface.pageIndex, plane, r.x + cx, r.y + cy + y)),
+                        bytes, row);
                     continue;
                 }
                 const auto gy = cy + y;
@@ -124,8 +254,8 @@ struct LightmapBakeStream::Impl {
                         r.surface.pageIndex + (gy / interior) * r.surface.tilesX + gx / interior;
                     const auto localX = gx % interior;
                     const auto count = std::min(width - x, interior - localX);
-                    DUCT_TRY(Write(ByteOffset(page, plane, localX + 1, gy % interior + 1),
-                                   bytes.subspan(x * kPixelBytes, count * kPixelBytes)));
+                    std::memcpy(file->At(ByteOffset(page, plane, localX + 1, gy % interior + 1)),
+                                bytes + x * kPixelBytes, count * kPixelBytes);
                     x += count;
                 }
             }
@@ -139,8 +269,6 @@ struct LightmapBakeStream::Impl {
             return Result<void>::Ok();
         const auto edge = input.width, interior = edge - 2;
         const auto virtualW = grid.tilesX * interior, virtualH = grid.tilesY * interior;
-        std::vector<std::byte> row(interior * kPixelBytes);
-        std::array<std::byte, kPixelBytes> pixel{};
         const auto src = [&](std::uint32_t plane, std::uint32_t x, std::uint32_t y) {
             return ByteOffset(grid.pageIndex + (y / interior) * grid.tilesX + x / interior, plane,
                               x % interior + 1, y % interior + 1);
@@ -148,6 +276,7 @@ struct LightmapBakeStream::Impl {
         for (std::uint32_t plane = 0; plane < 2; ++plane)
             for (std::uint32_t ty = 0; ty < grid.tilesY; ++ty)
                 for (std::uint32_t tx = 0; tx < grid.tilesX; ++tx) {
+                    DUCT_TRY(CheckCancelled(cancelled));
                     const auto page = grid.pageIndex + ty * grid.tilesX + tx;
                     const auto x = tx * interior, y = ty * interior;
                     const auto above = y == 0 ? 0 : y - 1;
@@ -156,17 +285,17 @@ struct LightmapBakeStream::Impl {
                     const auto right = std::min(virtualW - 1, x + interior);
                     for (const bool last : {false, true}) {
                         const auto gy = last ? below : above;
-                        DUCT_TRY(Read(src(plane, x, gy), row));
-                        DUCT_TRY(Write(ByteOffset(page, plane, 1, last ? edge - 1 : 0), row));
+                        std::memcpy(file->At(ByteOffset(page, plane, 1, last ? edge - 1 : 0)),
+                                    file->At(src(plane, x, gy)), interior * kPixelBytes);
                     }
                     for (std::uint32_t iy = 0; iy < edge; ++iy) {
                         const auto gy = iy == 0 ? above : iy == edge - 1 ? below : y + iy - 1;
                         // Include the corners: both axes independently cross to the neighbor
                         // interior; no read ever depends on a previously written guard.
-                        DUCT_TRY(Read(src(plane, left, gy), pixel));
-                        DUCT_TRY(Write(ByteOffset(page, plane, 0, iy), pixel));
-                        DUCT_TRY(Read(src(plane, right, gy), pixel));
-                        DUCT_TRY(Write(ByteOffset(page, plane, edge - 1, iy), pixel));
+                        std::memcpy(file->At(ByteOffset(page, plane, 0, iy)),
+                                    file->At(src(plane, left, gy)), kPixelBytes);
+                        std::memcpy(file->At(ByteOffset(page, plane, edge - 1, iy)),
+                                    file->At(src(plane, right, gy)), kPixelBytes);
                     }
                 }
         return Result<void>::Ok();
@@ -175,23 +304,20 @@ struct LightmapBakeStream::Impl {
     auto Advance() -> Result<void> {
         ++completedBlocks;
         const auto& r = input.receivers[receiver];
-        cx += PhaseExtent(r.size, cx, core);
-        if (cx == r.size) {
-            cx = 0;
-            cy += PhaseExtent(r.size, cy, core);
-        }
-        if (cy == r.size) {
+        const auto next = Next();
+        if (next.receiver != receiver) {
             if (!coveredReceiver)
                 return Result<void>::Err(ErrorCode::InvalidData,
                                          "No sampleable UV1 texels in lightmap receiver " +
                                              core::FormatGuid(r.entity.ToGuid()),
                                          ErrorSubsystem::Rendering);
             DUCT_TRY(FillGuards(r));
-            ++receiver;
-            cy = 0;
             warned = false;
             coveredReceiver = false;
         }
+        receiver = next.receiver;
+        cx = next.x;
+        cy = next.y;
         return Result<void>::Ok();
     }
 };
@@ -213,10 +339,10 @@ auto LightmapBakeStream::ChooseCore(const rhi::Device& device, const PackedLight
     const bool shared = budget.heaps.size() == 1 || system == 0;
     constexpr auto uploadBandBytes = 8ULL * 1024 * 1024;
     const auto largest = std::ranges::max(input.receivers, {}, &PackedLightmapReceiver::size).size;
-    for (std::uint32_t size = std::min(480U, std::max(16U, largest)); size >= 16;
+    for (std::uint32_t size = std::min(1344U, std::max(16U, largest)); size >= 16;
          size = size == 16 ? 0 : std::max(16U, size / 2)) {
         auto work = render_runtime::LightmapBakeGpuProcessor::RequiredWorkspace(
-            device, size + 2 * kLightmapWorkHalo);
+            device, size + 2 * kLightmapWorkHalo, size);
         if (work.IsErr()) {
             if (work.GetError().Code() != ErrorCode::InvalidData)
                 return Result<std::uint32_t>::Err(std::move(work).TakeError());
@@ -242,12 +368,13 @@ auto LightmapBakeStream::ChooseCore(const rhi::Device& device, const PackedLight
         ErrorSubsystem::Rendering);
 }
 
-auto LightmapBakeStream::Create(PackedLightmapScene input, render_runtime::RayBakeGpuScene& scene,
+auto LightmapBakeStream::Create(PackedLightmapScene input, jobs::JobSystem& jobs,
+                                render_runtime::RayBakeGpuScene& scene,
                                 const shader::Package& package, std::uint32_t pairs,
                                 std::uint32_t core, core::AssetId sceneId, std::string revision)
     -> Result<std::unique_ptr<LightmapBakeStream>> {
     using R = Result<std::unique_ptr<LightmapBakeStream>>;
-    auto impl = std::make_unique<Impl>(std::move(input), core);
+    auto impl = std::make_unique<Impl>(std::move(input), jobs, core);
     auto& p = *impl;
     const auto& packed = p.input;
     resource::LightmapResourceDesc desc{.sourceScene = sceneId,
@@ -270,32 +397,22 @@ auto LightmapBakeStream::Create(PackedLightmapScene input, render_runtime::RayBa
     DUCT_TRY_ASSIGN(const auto header, resource::EncodeLightmapHeader(desc));
     DUCT_TRY_ASSIGN(const auto payload,
                     resource::LightmapPixelBytes(packed.width, packed.height, packed.pageCount));
-    if (payload > std::uint64_t{std::numeric_limits<std::streamoff>::max()} - header.size())
+    if (payload > std::numeric_limits<std::uint64_t>::max() - header.size())
         return R::Err(IoError("Staged Lightmap file offsets exceed platform limits"));
     std::error_code error;
     auto folder = std::filesystem::temp_directory_path(error);
     if (error)
         return R::Err(IoError("Cannot resolve Lightmap scratch directory: " + error.message()));
-    p.scratch = std::make_shared<StagedAtlas>();
-    p.scratch->path =
+    p.file = std::make_shared<AtlasScratchMapping>();
+    const auto path =
         folder / ("duct-lightmap-" + core::FormatGuid(core::GenerateGuidV4()) + ".ductlightmap");
-    p.file.open(p.scratch->path, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
-    if (!p.file)
-        return R::Err(IoError("Cannot open Lightmap scratch file"));
+    DUCT_TRY(p.file->Create(path, header.size() + payload));
+    p.output = std::move(desc);
     p.prefixBytes = header.size();
-    DUCT_TRY(p.Write(0, header));
-    // Extending a new regular file exposes zero-filled bytes; unwritten work blocks require no IO.
-    p.file.close();
-    if (!p.file)
-        return R::Err(IoError("Cannot flush Lightmap scratch header"));
-    std::filesystem::resize_file(p.scratch->path, header.size() + payload, error);
-    if (error)
-        return R::Err(IoError("Cannot size Lightmap scratch file: " + error.message()));
-    p.file.open(p.scratch->path, std::ios::binary | std::ios::in | std::ios::out);
-    if (!p.file)
-        return R::Err(IoError("Cannot reopen sized Lightmap scratch file"));
+    std::memcpy(p.file->At(0), header.data(), header.size());
     DUCT_TRY_ASSIGN(p.processor, render_runtime::LightmapBakeGpuProcessor::Create(
-                                     scene, package, core + 2 * kLightmapWorkHalo, pairs));
+                                     scene, package, core + 2 * kLightmapWorkHalo, pairs, core));
+    DUCT_TRY(p.Schedule({}));
     return R::Ok(std::unique_ptr<LightmapBakeStream>(new LightmapBakeStream(std::move(impl))));
 }
 
@@ -307,23 +424,26 @@ auto LightmapBakeStream::Poll() -> Result<void> {
     if (p.inFlight) {
         if (!p.processor->IsComplete())
             return Result<void>::Ok();
+        const auto started = Clock::now();
         DUCT_TRY(p.WriteCore(p.processor->CorePixels()));
         p.inFlight = false;
         DUCT_TRY(p.Advance());
+        p.writeNs += std::chrono::duration<double, std::nano>(Clock::now() - started).count();
     }
     const auto until = Clock::now() + std::chrono::milliseconds(3);
     while (p.receiver < p.input.receivers.size() && Clock::now() < until) {
         const auto& r = p.input.receivers[p.receiver];
         const auto x = p.cx, y = p.cy;
         const auto w = PhaseExtent(r.size, x, p.core), h = PhaseExtent(r.size, y, p.core);
-        const auto start = [](std::uint32_t value) {
-            return value > kLightmapWorkHalo ? value - kLightmapWorkHalo : 0;
-        };
-        const auto wx = start(x), wy = start(y);
-        const auto ww = x + w + std::min(kLightmapWorkHalo, r.size - x - w) - wx;
-        const auto wh = y + h + std::min(kLightmapWorkHalo, r.size - y - h) - wy;
-        DUCT_TRY_ASSIGN(const auto block,
-                        p.input.rasters[p.receiver].Rasterize({wx, wy, ww, wh}, p.cancelled));
+        if (!p.jobs.IsComplete(p.pendingRaster))
+            return Result<void>::Ok();
+        DUCT_TRY(p.jobs.Wait(std::exchange(p.pendingRaster, {})));
+        const auto [wx, wy, ww, wh] = p.raster->rect;
+        p.rasterNs += p.raster->ns;
+        auto result = std::move(*p.raster->block);
+        p.raster.reset();
+        DUCT_TRY_ASSIGN(const auto block, std::move(result));
+        p.haloValid += block.covered;
         if (block.guardOverlap && !p.warned) {
             DUCT_LOG_WARN(log::Category{"LightingBake"}, "Lightmap chart guards overlap on %s",
                           core::FormatGuid(r.entity.ToGuid()).c_str());
@@ -332,6 +452,7 @@ auto LightmapBakeStream::Poll() -> Result<void> {
         if (block.covered == 0) {
             ++p.emptyBlocks;
             DUCT_TRY(p.Advance());
+            DUCT_TRY(p.Schedule({p.receiver, p.cx, p.cy}));
             continue;
         }
         p.coveredReceiver = true;
@@ -358,22 +479,25 @@ auto LightmapBakeStream::Poll() -> Result<void> {
                                           .coreH = h},
                                          std::as_bytes(std::span{block.texels})));
         p.inFlight = true;
-        return Result<void>::Ok();
+        return p.Schedule(p.Next());
     }
     if (p.receiver == p.input.receivers.size()) {
         DUCT_TRY(CheckCancelled(p.cancelled));
-        p.file.close();
-        if (!p.file)
-            return Result<void>::Err(IoError("Cannot flush completed DLM0 atlas"));
-        DUCT_TRY_ASSIGN(const auto result, resource::OpenLightmapFile(p.scratch->path, p.scratch));
-        p.completed = result.GetDesc();
-        DUCT_LOG_INFO(
-            log::Category{"LightingBake"},
-            "Lightmap stream: pages=%u, extent=%ux%u, active=%llu, blocks=%llu, skipped=%llu",
-            p.input.pageCount, p.input.width, p.input.height,
-            static_cast<unsigned long long>(p.coveredTexels),
-            static_cast<unsigned long long>(p.totalBlocks),
-            static_cast<unsigned long long>(p.emptyBlocks));
+        // Freeze the mapping. Residency and publication read the same immutable bytes.
+        // The scratch file is disposable; the normal asset transaction owns durability.
+        p.output.planes =
+            resource::LightmapPlaneSource::FromView(p.file->Pixels(p.prefixBytes), p.file);
+        DUCT_TRY(resource::ValidateLightmapLayout(p.output));
+        p.completed = std::move(p.output);
+        DUCT_LOG_INFO(log::Category{"LightingBake"},
+                      "Lightmap stream: pages=%u, extent=%ux%u, active=%llu, work_valid=%llu, "
+                      "blocks=%llu, skipped=%llu, core=%u, raster_ms=%.3f, write_ms=%.3f",
+                      p.input.pageCount, p.input.width, p.input.height,
+                      static_cast<unsigned long long>(p.coveredTexels),
+                      static_cast<unsigned long long>(p.haloValid),
+                      static_cast<unsigned long long>(p.totalBlocks),
+                      static_cast<unsigned long long>(p.emptyBlocks), p.core, p.rasterNs / 1e6,
+                      p.writeNs / 1e6);
     }
     return Result<void>::Ok();
 }
@@ -387,10 +511,15 @@ auto LightmapBakeStream::FinishFrame(std::optional<rhi::GpuRetirementToken> toke
 }
 auto LightmapBakeStream::Shutdown() -> Result<void> {
     Cancel();
+    if (!impl_->pendingRaster.IsNull())
+        DUCT_TRY(impl_->jobs.Wait(std::exchange(impl_->pendingRaster, {})));
     return impl_->processor->Shutdown();
 }
 auto LightmapBakeStream::IsComplete() const noexcept -> bool {
-    return impl_->cancelled ? impl_->processor->IsComplete() : impl_->completed.has_value();
+    return impl_->cancelled
+               ? (impl_->pendingRaster.IsNull() || impl_->jobs.IsComplete(impl_->pendingRaster)) &&
+                     impl_->processor->IsComplete()
+               : impl_->completed.has_value();
 }
 auto LightmapBakeStream::CompletedTiles() const noexcept -> std::uint32_t {
     return static_cast<std::uint32_t>(

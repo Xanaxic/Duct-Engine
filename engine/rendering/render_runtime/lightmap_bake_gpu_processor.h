@@ -24,8 +24,10 @@ struct LightmapBakeBlock {
 };
 
 struct LightmapBakeGpuProgress {
-    std::uint32_t percent, skippedTraceTiles, totalTraceTiles, submittedFrames;
-    double traceNs = 0.0, denoiseExportNs = 0.0;
+    std::uint32_t percent;
+    std::uint64_t traceTexels;
+    std::uint32_t traceDispatches, submittedFrames;
+    double traceNs = 0.0, denoiseExportNs = 0.0, filterGpuNs = 0.0, readbackNs = 0.0;
 };
 
 struct LightmapWorkspaceBytes {
@@ -38,10 +40,12 @@ class LightmapBakeGpuProcessor final {
   public:
     ~LightmapBakeGpuProcessor();
     [[nodiscard]] static auto RequiredWorkspace(const rhi::Device& device,
-                                                std::uint32_t maxWorkEdge)
+                                                std::uint32_t maxWorkEdge,
+                                                std::uint32_t maxCoreEdge = 0)
         -> Result<LightmapWorkspaceBytes>;
     [[nodiscard]] static auto Create(RayBakeGpuScene& scene, const shader::Package& package,
-                                     std::uint32_t maxWorkEdge, std::uint32_t totalPairs = 64)
+                                     std::uint32_t maxWorkEdge, std::uint32_t fixedPairs = 64,
+                                     std::uint32_t maxCoreEdge = 0)
         -> Result<std::unique_ptr<LightmapBakeGpuProcessor>>;
     [[nodiscard]] auto BeginBlock(LightmapBakeBlock block, std::span<const std::byte> texels)
         -> Result<void>;

@@ -38,6 +38,7 @@ constexpr std::array kBackendOptions{
     Option{.id = {"d3d12"}, .label = "D3D12", .disabled = !kD3D12Available}};
 constexpr std::array kScaleOptions{Option{{"100"}, "100%"}, Option{{"125"}, "125%"},
                                    Option{{"150"}, "150%"}};
+constexpr std::array kLightmapQualities{Option{{"preview"}, "Preview"}, Option{{"final"}, "Final"}};
 const config::RenderingConfig kRenderingDefaults{};
 constexpr ViewportCameraTuning kCameraDefaults{};
 constexpr auto kScaleDefault = Scale::Percent100;
@@ -220,9 +221,13 @@ auto ProductSettings::ProjectFields(const SettingsSession& preferences,
         rows.push_back({Field::LightmapPageEdge, Page::Project, "Page Size", "Lighting Bake",
                         Number{static_cast<float>(bake.preferredPageEdge), 64.F, 3.F, {}, 0, " px"},
                         bake.preferredPageEdge != kLightmapDefaults.preferredPageEdge});
+        rows.push_back({Field::LightmapQuality, Page::Project, "Quality", "Lighting Bake",
+                        Choice{kLightmapQualities, static_cast<std::size_t>(bake.quality)},
+                        bake.quality != kLightmapDefaults.quality, false,
+                        "Preview uses 64 pairs. Final adapts sampling to each texel."});
         if (const auto* mounted = world.GetLightmaps(); mounted && mounted->bakeSettings != bake)
-            rows.push_back({Field::LightmapLayoutStatus, Page::Project, "Lightmap Layout",
-                            "Lighting Bake", Text{"Rebake to apply these settings."}});
+            rows.push_back({Field::LightmapLayoutStatus, Page::Project, "Lightmap", "Lighting Bake",
+                            Text{"Rebake to apply these settings."}});
     }
     const auto scale = preferences.Settings().uiScale;
     rows.push_back({Field::UiScale, Page::General, "UI Scale", "Interface",
@@ -297,11 +302,16 @@ auto ProductSettings::Apply(const Change& change, SettingsSession& preferences,
                 edge > std::numeric_limits<std::uint32_t>::max())
                 return InvalidSetting("Lightmap page size must be a whole number of pixels.");
             candidate.preferredPageEdge = static_cast<std::uint32_t>(edge);
+        } else if (edit && edit->field == Field::LightmapQuality) {
+            candidate.quality =
+                static_cast<scene::LightmapQuality>(std::get<std::size_t>(edit->value));
         } else if (!edit) {
             if (!reset || reset->field == Field::LightmapDensity)
                 candidate.texelsPerMeter = kLightmapDefaults.texelsPerMeter;
             if (!reset || reset->field == Field::LightmapPageEdge)
                 candidate.preferredPageEdge = kLightmapDefaults.preferredPageEdge;
+            if (!reset || reset->field == Field::LightmapQuality)
+                candidate.quality = kLightmapDefaults.quality;
         }
         if (candidate == previous)
             return Result<void>::Ok();

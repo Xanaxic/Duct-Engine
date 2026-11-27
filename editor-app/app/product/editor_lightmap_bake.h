@@ -16,6 +16,9 @@ struct LightmapSet;
 
 namespace duct::editor {
 
+[[nodiscard]] auto LightmapFixedPairs(scene::LightmapBakeSettings settings,
+                                      std::uint32_t overridePairs) -> std::uint32_t;
+[[nodiscard]] auto LightmapTracePairLimit(std::uint32_t fixedPairs) -> std::uint32_t;
 [[nodiscard]] auto HasStaticLightmapReceivers(const scene::World& world) -> bool;
 [[nodiscard]] auto
 RegisterLightmapAtlas(resource::Registry& resources, std::uint64_t scope,

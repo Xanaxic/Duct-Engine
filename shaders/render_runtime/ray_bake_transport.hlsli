@@ -210,6 +210,9 @@ float3 TraceTransport(Ray ray, uint key, uint participationMask, float radianceS
         uint4 rhoFlags = sceneData[mat];
         Surface hit;
         hit.primitive = candidate.primitiveId;
+#ifdef DUCT_LIGHTMAP_BAKE_RECEIVER
+        hit.reverseTwin = DUCT_RAY_BAKE_NO_AUX;
+#endif
         hit.p = ray.p+candidate.t*ray.d;
         hit.ng = candidate.ng;
         if (!candidate.frontFace) {
@@ -227,9 +230,7 @@ float3 TraceTransport(Ray ray, uint key, uint participationMask, float radianceS
     return energy;
 }
 
-float3 Continuation(Surface root, float3 nref, uint key, uint participationMask,
-                    out float3 firstWi) {
-    firstWi = CosineDirection(nref,key,0);
+float3 ContinueAlong(Surface root, float3 firstWi, uint key, uint participationMask) {
     if (dot(root.ng,firstWi) <= 0) return 0;
     return TraceTransport(Spawn(root,firstWi),key,participationMask,Pi);
 }

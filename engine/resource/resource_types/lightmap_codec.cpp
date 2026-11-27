@@ -1,5 +1,6 @@
 #include "lightmap_codec.h"
 
+#include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/resource/resource_types/resource_binary_io.h"
 
@@ -180,9 +181,18 @@ auto Decode(std::uint64_t size, Read&& read, MakeSource&& makeSource) -> Result<
 } // namespace
 
 auto LightmapPlaneSource::FromMemory(std::vector<std::byte> bytes) -> LightmapPlaneSource {
+    auto owner = std::make_shared<const std::vector<std::byte>>(std::move(bytes));
+    const std::span<const std::byte> view{*owner};
+    return FromView(view, std::move(owner));
+}
+
+auto LightmapPlaneSource::FromView(std::span<const std::byte> bytes,
+                                   std::shared_ptr<const void> lease) -> LightmapPlaneSource {
+    DUCT_ASSERT(bytes.empty() || lease, "Lightmap byte view requires a lifetime lease");
     LightmapPlaneSource source;
     source.size_ = bytes.size();
-    source.memory_ = std::make_shared<const std::vector<std::byte>>(std::move(bytes));
+    source.memory_ = bytes;
+    source.lease_ = std::move(lease);
     return source;
 }
 
@@ -205,7 +215,7 @@ auto LightmapPlaneSource::ReadRows(std::uint64_t offset, std::size_t rowBytes, s
         (rows - 1) > (dst.size() - rowBytes) / pitch || offset_ > kU64Max - size_)
         return Result<void>::Err(Invalid("Invalid DLM0 source or destination row range"));
     std::ifstream file;
-    if (!memory_) {
+    if (memory_.empty()) {
         file.open(path_, std::ios::binary);
         if (!file)
             return Result<void>::Err(ErrorCode::PermissionDenied,
@@ -219,8 +229,8 @@ auto LightmapPlaneSource::ReadRows(std::uint64_t offset, std::size_t rowBytes, s
     for (std::uint32_t y = 0; y < rows; ++y) {
         const auto start = offset + std::uint64_t{y} * rowBytes;
         auto row = dst.subspan(y * pitch, rowBytes);
-        if (memory_)
-            std::memcpy(row.data(), memory_->data() + start, row.size());
+        if (!memory_.empty())
+            std::memcpy(row.data(), memory_.data() + start, row.size());
         else
             DUCT_TRY(ReadFile(file, offset_ + start, row));
     }

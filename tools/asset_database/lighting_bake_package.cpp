@@ -1,5 +1,7 @@
 #include "lighting_bake_package.h"
 
+#include "shaders/common/lightmap_bake_constants.inc"
+
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/resource_types/lightmap_codec.h"
@@ -187,6 +189,35 @@ auto InspectLightingBakeRecipe(std::span<const std::byte> bytes)
             result.lightmapQuality =
                 LightmapRecipeQuality{density, json["preferredPageEdge"].get<std::uint32_t>(),
                                       json["samplePairs"].get<std::uint32_t>()};
+            if (json.contains("samplingProfile") || json.contains("denoiserProfile")) {
+                const auto tier = json.find("qualityTier");
+                const auto pilot = json.find("pilotPairs");
+                const auto quotas = json.find("productionQuotas");
+                if (!json.contains("samplingProfile") || !json["samplingProfile"].is_string() ||
+                    !json.contains("denoiserProfile") || !json["denoiserProfile"].is_string() ||
+                    tier == json.end() || !tier->is_number_unsigned() || *tier > 1 ||
+                    pilot == json.end() || !pilot->is_number_unsigned() || quotas == json.end() ||
+                    !quotas->is_array() || quotas->empty() ||
+                    std::ranges::any_of(
+                        *quotas, [](const auto& q) { return !q.is_number_unsigned() || q == 0; }))
+                    return R::Err(ErrorCode::InvalidData, "Lightmap recipe sampling is invalid",
+                                  ErrorSubsystem::Tooling);
+                auto& quality = *result.lightmapQuality;
+                if (json["samplingProfile"] == kLightmapSamplingProfile &&
+                    json["denoiserProfile"] == kLightmapDenoiserProfile) {
+                    const bool fixed = *pilot == 0 && *quotas == Json::array({quality.samplePairs});
+                    const bool adaptive =
+                        *tier == 1 && *pilot == DUCT_LM_PILOT_PAIRS &&
+                        quality.samplePairs == DUCT_LM_FINAL_MAX_PAIRS &&
+                        *quotas == Json::array({DUCT_LM_FINAL_MIN_PAIRS, DUCT_LM_FINAL_MID_PAIRS,
+                                                DUCT_LM_FINAL_MAX_PAIRS});
+                    if (!(fixed || adaptive))
+                        return R::Err(ErrorCode::InvalidData, "Lightmap recipe budget is invalid",
+                                      ErrorSubsystem::Tooling);
+                    quality.qualityTier = tier->get<std::uint32_t>();
+                    quality.pilotPairs = pilot->get<std::uint32_t>();
+                }
+            }
         }
         for (const auto& dependency : json[dependencies]) {
             if (!dependency.is_object() || !dependency.contains("assetId") ||
@@ -384,6 +415,17 @@ auto PublishLightingBake(
             recipe["texelsPerMeter"] = quality.texelsPerMeter;
             recipe["preferredPageEdge"] = quality.pageEdge;
             recipe["samplePairs"] = quality.samplePairs;
+            if (quality.qualityTier) {
+                recipe["samplingProfile"] = kLightmapSamplingProfile;
+                recipe["denoiserProfile"] = kLightmapDenoiserProfile;
+                recipe["qualityTier"] = *quality.qualityTier;
+                recipe["pilotPairs"] = quality.pilotPairs;
+                recipe["productionQuotas"] =
+                    quality.pilotPairs != 0
+                        ? Json::array({DUCT_LM_FINAL_MIN_PAIRS, DUCT_LM_FINAL_MID_PAIRS,
+                                       DUCT_LM_FINAL_MAX_PAIRS})
+                        : Json::array({quality.samplePairs});
+            }
             recipe["surfaceCount"] = lightmap->surfaces.size();
         } else if (gi)
             recipe["gridCounts"] = volume->description.grid.counts;

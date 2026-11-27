@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result.h"
 #include "engine/scene/scene_lightmaps.h"
+#include "shaders/common/lightmap_bake_constants.inc"
 
 #include <span>
 #include <string_view>
@@ -10,7 +11,7 @@ namespace duct::editor {
 
 inline constexpr std::uint32_t kLightmapChartGuard = 2;
 inline constexpr std::uint32_t kLightmapPageHalo = 1;
-inline constexpr std::uint32_t kLightmapWorkHalo = 16;
+inline constexpr std::uint32_t kLightmapWorkHalo = DUCT_LM_HALO;
 
 struct LightmapAtlasLimits {
     std::uint32_t dimension;

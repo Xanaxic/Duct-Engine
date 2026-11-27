@@ -14,10 +14,15 @@
 namespace duct::asset_database {
 inline constexpr std::size_t kMaxLightingBakeRecipeBytes = 1024U * 1024U;
 
+inline constexpr auto kLightmapSamplingProfile = "sobol-paired-pilot.v1";
+inline constexpr auto kLightmapDenoiserProfile = "dual-signal-atrous.v1";
+
 struct LightmapRecipeQuality {
     float texelsPerMeter = 16.0F;
     std::uint32_t pageEdge = 2048;
-    std::uint32_t samplePairs = 64;
+    std::uint32_t samplePairs = 64;           // Maximum production pairs, excluding pilot.
+    std::optional<std::uint32_t> qualityTier; // 0 Preview, 1 Final; missing for older recipes.
+    std::uint32_t pilotPairs = 0;
 };
 
 struct LightingBakeRecipeReferences {

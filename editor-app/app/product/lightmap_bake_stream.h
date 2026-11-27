@@ -4,20 +4,25 @@
 #include "engine/resource/resource_types/lightmap_resource.h"
 #include "lightmap_receiver_raster.h"
 
+namespace duct::jobs {
+class JobSystem;
+}
+
 namespace duct::editor {
 
 struct PackedLightmapScene;
 class ResourceLease;
 
-// Owns one GPU work block and one staged output file. The completed source takes a lease
-// on the file; releasing or cancelling an unpublished stream cannot affect the mounted atlas.
+// Owns one GPU work block, one prefetched CPU block and one staged output file. The completed
+// source takes a lease on the file; releasing or cancelling an unpublished stream cannot affect the
+// mounted atlas.
 class LightmapBakeStream final {
   public:
     ~LightmapBakeStream();
     [[nodiscard]] static auto ChooseCore(const rhi::Device& device,
                                          const PackedLightmapScene& input) -> Result<std::uint32_t>;
     [[nodiscard]] static auto
-    Create(PackedLightmapScene input, render_runtime::RayBakeGpuScene& scene,
+    Create(PackedLightmapScene input, jobs::JobSystem& jobs, render_runtime::RayBakeGpuScene& scene,
            const shader::Package& package, std::uint32_t pairs, std::uint32_t core,
            core::AssetId sceneId, std::string revision)
         -> Result<std::unique_ptr<LightmapBakeStream>>;

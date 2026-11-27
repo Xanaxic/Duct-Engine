@@ -310,16 +310,20 @@ void DocumentController::RefreshSceneLightmap(scene::World& world,
             return compatible ? Result<void>::Ok() : world.SetLightmaps(nullptr);
         }
         std::optional<scene::LightmapBakeSettings> settings;
+        std::uint32_t fixedPairs = 0;
         if (const auto catalog = desc_.projectAssets ? desc_.projectAssets->Snapshot() : nullptr) {
             const auto quality = catalog->lightmapQuality.find(id);
-            if (quality != catalog->lightmapQuality.end())
-                settings = scene::LightmapBakeSettings{quality->second.texelsPerMeter,
-                                                       quality->second.pageEdge};
+            if (quality != catalog->lightmapQuality.end() && quality->second.qualityTier) {
+                settings = scene::LightmapBakeSettings{
+                    quality->second.texelsPerMeter, quality->second.pageEdge,
+                    static_cast<scene::LightmapQuality>(*quality->second.qualityTier)};
+                fixedPairs = quality->second.pilotPairs == 0 ? quality->second.samplePairs : 0;
+            }
         }
         return scene_renderer::MountSceneLightmapAtRevision(
                    lightmap.get(), artifact, *desc_.assets, *desc_.resources, world,
                    currentRevision, scene_renderer::LightmapMountPolicy::AllowStaleLighting,
-                   settings)
+                   settings, fixedPairs)
             .Map([](auto) {});
     };
     if (auto mounted = mount(); mounted.IsErr())

@@ -25,7 +25,7 @@ endif()
 if(DUCT_RHI_ENABLE_D3D12)
     duct_add_gtest(duct_test_d3d12_resource_contract
         SOURCES test_rhi_resource_contract.cpp test_d3d12_frame_pixel_srv.cpp test_rhi_device_loss.cpp test_shadow_depth_pass.cpp
-            test_bc_texture_sampling.cpp test_lighting_bake_gpu.cpp test_lightmap_multipage.cpp
+            test_bc_texture_sampling.cpp test_lighting_bake_gpu.cpp test_lightmap_multipage.cpp test_lightmap_denoise.cpp
             ${PROJECT_SOURCE_DIR}/tests/shared/rendering/bc_texture_fixture.cpp
         LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system
             duct_frame_graph duct_gpu_runtime duct_texture_codec duct_render_assets duct_jobs
@@ -168,7 +168,7 @@ target_compile_definitions(duct_test_vulkan_hidden_multi_target_presentation PRI
 
 duct_add_gtest(duct_test_vulkan_resource_contract
     SOURCES test_rhi_resource_contract.cpp test_rhi_device_loss.cpp test_shadow_depth_pass.cpp
-            test_bc_texture_sampling.cpp test_lighting_bake_gpu.cpp test_lightmap_multipage.cpp
+            test_bc_texture_sampling.cpp test_lighting_bake_gpu.cpp test_lightmap_multipage.cpp test_lightmap_denoise.cpp
             ${PROJECT_SOURCE_DIR}/tests/shared/rendering/bc_texture_fixture.cpp
     LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system
             duct_frame_graph duct_gpu_runtime duct_texture_codec duct_render_assets duct_jobs
@@ -493,7 +493,7 @@ endforeach()
 foreach(target duct_test_forward_transparency duct_test_d3d12_forward_pipeline)
     if(TARGET ${target})
         target_compile_options(${target} PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
-        target_sources(${target} PRIVATE test_irradiance_product.cpp
+        target_sources(${target} PRIVATE test_irradiance_product.cpp test_lightmap_product.cpp
             ${PROJECT_SOURCE_DIR}/runtime-app/runtime_project_scene.cpp)
         target_link_libraries(${target} PRIVATE duct_editor_app duct_asset_manifest_io)
         target_compile_definitions(${target} PRIVATE

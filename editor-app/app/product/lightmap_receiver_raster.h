@@ -16,7 +16,7 @@ struct alignas(16) TexelWorkItem {
     render_runtime::BakeUint4 position;  // Scene-relative P, primitive ID.
     render_runtime::BakeUint4 geometric; // Ng, receiver ordinal.
     render_runtime::BakeUint4 shading;   // Nref, chart.
-    render_runtime::BakeUint4 sample;    // Footprint (m), validity, barycentric w1/w2.
+    render_runtime::BakeUint4 sample;    // Footprint (m), coverage/twin, barycentric w1/w2.
 };
 static_assert(sizeof(TexelWorkItem) == 64 && alignof(TexelWorkItem) == 16);
 
@@ -30,6 +30,7 @@ struct ReceiverRasterTriangle {
     math::double3 ng;
     double worldArea, uvArea;
     std::uint32_t receiver, primitive, chart = 0;
+    std::uint32_t coverage = 1;
 };
 
 struct LightmapRasterRect {

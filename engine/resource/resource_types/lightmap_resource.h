@@ -38,6 +38,9 @@ struct LightmapSurfaceDesc {
 class LightmapPlaneSource {
   public:
     [[nodiscard]] static auto FromMemory(std::vector<std::byte> bytes) -> LightmapPlaneSource;
+    // Immutable bytes owned by the lease (e.g. an editor scratch mapping).
+    [[nodiscard]] static auto FromView(std::span<const std::byte> bytes,
+                                       std::shared_ptr<const void> lease) -> LightmapPlaneSource;
     [[nodiscard]] static auto FromFile(std::filesystem::path path, std::uint64_t offset,
                                        std::uint64_t size, std::shared_ptr<const void> lease = {})
         -> LightmapPlaneSource;
@@ -48,8 +51,8 @@ class LightmapPlaneSource {
                                 std::span<std::byte> dst, std::size_t pitch) const -> Result<void>;
 
   private:
-    std::shared_ptr<const std::vector<std::byte>> memory_;
-    std::shared_ptr<const void> lease_; // Only needed for a session-owned staged file.
+    std::span<const std::byte> memory_;
+    std::shared_ptr<const void> lease_; // Keeps a mapped view, owned bytes, or a staged file alive.
     std::filesystem::path path_;
     std::uint64_t offset_ = 0, size_ = 0;
 };

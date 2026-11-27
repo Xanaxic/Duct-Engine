@@ -139,7 +139,8 @@ auto ReflectionLightmapInput::From(const scene::LightmapSet* mounted, std::strin
     if (!mounted || revision.empty() || mounted->inputRevision != revision)
         return {};
     return {mounted->artifactId, mounted->inputRevision,
-            mounted->artifactId.IsNull() ? mounted->samplePairs : 0U};
+            mounted->artifactId.IsNull() ? mounted->samplePairs : 0U,
+            mounted->artifactId.IsNull() ? mounted->bakeSettings : std::nullopt};
 }
 
 void LightingBakeInputs::SelectReflectionInputs(std::string_view irradianceIdentity,
@@ -159,6 +160,12 @@ void LightingBakeInputs::SelectReflectionInputs(std::string_view irradianceIdent
         revision.Text("surface lightmaps");
         revision.Text(reflectionLightmap.revision);
         revision.Number(reflectionLightmap.samplePairs);
+        if (const auto settings = reflectionLightmap.lightmapSettings) {
+            revision.Text("DLM0.v2/sobol-paired-pilot.v1/dual-signal-atrous.v1");
+            revision.Float(settings->texelsPerMeter);
+            revision.Number(settings->preferredPageEdge);
+            revision.Number(static_cast<std::uint32_t>(settings->quality));
+        }
     }
     reflections = revision.Revision();
 }

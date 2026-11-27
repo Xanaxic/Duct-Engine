@@ -216,6 +216,7 @@ struct LightingBake::Impl {
     bool rayReady = false, rayBuildRecorded = false, rayBuildPending = false;
     std::unique_ptr<LightmapBakeStream> lightmapWork;
     scene::LightmapBakeSettings lightmapSettings;
+    std::uint32_t lightmapFixedPairs = 0;
     struct ProvisionalLightmapMount {
         std::shared_ptr<const scene::LightmapSet> previous;
         const scene::LightmapSet* candidate = nullptr;
@@ -822,6 +823,8 @@ struct LightingBake::Impl {
         const auto* mounted = next.world->GetLightmaps();
         const bool lightmapsFresh =
             mounted && mounted->bakeSettings == next.world->GetLightmapBakeSettings() &&
+            mounted->samplePairs == LightmapFixedPairs(next.world->GetLightmapBakeSettings(),
+                                                       next.quality.lightmapPairs) &&
             !resolved.physical.reflectionLightmap.revision.empty();
         const bool needLightmaps = hasReceivers && (!incremental || !lightmapsFresh);
 
@@ -923,6 +926,7 @@ struct LightingBake::Impl {
         AdoptInputs(std::move(resolved));
         request = std::move(next);
         lightmapSettings = request->world->GetLightmapBakeSettings();
+        lightmapFixedPairs = LightmapFixedPairs(lightmapSettings, request->quality.lightmapPairs);
         generation = request->documentGeneration();
         verifiedEditSequence = request->document->CommandStack().SourceEditSequence();
         sourceScene = request->document->Source().sourceAssetId.value_or(core::AssetId{});
@@ -1063,7 +1067,7 @@ struct LightingBake::Impl {
                             LightmapBakeStream::ChooseCore(gpu.GetDevice(), *lightmapInput));
             DUCT_TRY_ASSIGN(const auto lightmapBytes,
                             render_runtime::LightmapBakeGpuProcessor::RequiredWorkspace(
-                                gpu.GetDevice(), core + 2 * kLightmapWorkHalo));
+                                gpu.GetDevice(), core + 2 * kLightmapWorkHalo, core));
             bytes = std::max(bytes, lightmapBytes.deviceLocal);
         }
         rayOrigin = input.worldOrigin;
@@ -1109,16 +1113,17 @@ struct LightingBake::Impl {
                                       ? *hardwareLightmapShader
                                       : *lightmapShader;
             DUCT_TRY_ASSIGN(lightmapWork,
-                            LightmapBakeStream::Create(std::move(*lightmapInput), *rayBakeGpu,
-                                                       package, request->quality.lightmapPairs,
-                                                       core, sourceScene, requestInputs.lightmaps));
+                            LightmapBakeStream::Create(std::move(*lightmapInput), jobs, *rayBakeGpu,
+                                                       package, lightmapFixedPairs, core,
+                                                       sourceScene, requestInputs.lightmaps));
             lightmapInput.reset();
             DUCT_TRY(TimingStage("Surface lightmaps"));
             status.stage = LightingBakeStage::Lightmaps;
             status.phase = LightingBakePhase::Filtering;
             status.completedProbes = 0;
             status.totalProbes = lightmapWork->TotalTiles();
-            status.targetSamples = status.activeSamples = 2 * request->quality.lightmapPairs;
+            status.targetSamples = status.activeSamples =
+                2 * LightmapTracePairLimit(lightmapFixedPairs);
         }
         if (lightmapWork) {
             DUCT_TRY(lightmapWork->Poll());
@@ -1129,12 +1134,14 @@ struct LightingBake::Impl {
                     const auto hardware = rayBakeGpu->HardwareBuildStats();
                     DUCT_LOG_INFO(
                         log::Category{"LightingBake"},
-                        "Lightmap GPU: skipped_tiles=%u total_tiles=%u submitted_frames=%u "
-                        "blas=%zu blas_ms=%.3f tlas_ms=%.3f trace_ms=%.3f denoise_export_ms=%.3f",
-                        progress.skippedTraceTiles, progress.totalTraceTiles,
-                        progress.submittedFrames, hardware.uniqueBlas, hardware.blasNs / 1e6,
-                        hardware.tlasNs / 1e6, progress.traceNs / 1e6,
-                        progress.denoiseExportNs / 1e6);
+                        "Lightmap GPU: work_valid=%llu trace_dispatches=%u submitted_frames=%u "
+                        "blas=%zu blas_ms=%.3f tlas_ms=%.3f trace_ms=%.3f denoise_export_ms=%.3f "
+                        "filter_gpu_ms=%.3f readback_ms=%.3f",
+                        static_cast<unsigned long long>(progress.traceTexels),
+                        progress.traceDispatches, progress.submittedFrames, hardware.uniqueBlas,
+                        hardware.blasNs / 1e6, hardware.tlasNs / 1e6, progress.traceNs / 1e6,
+                        progress.denoiseExportNs / 1e6, progress.filterGpuNs / 1e6,
+                        progress.readbackNs / 1e6);
                     const auto publishStarted = platform::ReadMonotonicTimeNs();
                     auto atlas = lightmapWork->TakeResult();
                     const auto receiverCount = atlas.surfaces.size();
@@ -1143,8 +1150,7 @@ struct LightingBake::Impl {
                     DUCT_TRY_ASSIGN(auto mounted,
                                     RegisterLightmapAtlas(resources, serial, std::move(atlas),
                                                           lightmapWork->TakeReceiverMeshes(),
-                                                          lightmapSettings,
-                                                          request->quality.lightmapPairs));
+                                                          lightmapSettings, lightmapFixedPairs));
                     DUCT_TRY(renderer.PrepareLightmap(mounted->atlas));
                     if (publishLightmaps)
                         provisionalLightmap = ProvisionalLightmapMount{
@@ -2172,7 +2178,10 @@ auto LightingBake::Observe(LightingBakeRequest next, bool gestureActive, Project
             targets.front().inputRevision = impl_->requestInputs.lightmaps;
             targets.front().lightmapQuality = asset_database::LightmapRecipeQuality{
                 impl_->lightmapSettings.texelsPerMeter, impl_->lightmapSettings.preferredPageEdge,
-                impl_->request->quality.lightmapPairs};
+                impl_->lightmapFixedPairs != 0 ? impl_->lightmapFixedPairs
+                                               : DUCT_LM_FINAL_MAX_PAIRS,
+                static_cast<std::uint32_t>(impl_->lightmapSettings.quality),
+                impl_->lightmapFixedPairs != 0 ? 0 : DUCT_LM_PILOT_PAIRS};
             DUCT_TRY(impl_->TimingStage("Publication"));
             DUCT_TRY_ASSIGN(auto receipt,
                             project.PublishLightingBake(
@@ -2562,7 +2571,10 @@ auto LightingBake::LightmapsNeedRebake() const noexcept -> bool {
     const auto& world = *impl_->observed->world;
     const auto* mounted = world.GetLightmaps();
     return mounted ? mounted->inputRevision != impl_->inputs.lightmaps ||
-                         mounted->bakeSettings != world.GetLightmapBakeSettings()
+                         mounted->bakeSettings != world.GetLightmapBakeSettings() ||
+                         mounted->samplePairs !=
+                             LightmapFixedPairs(world.GetLightmapBakeSettings(),
+                                                impl_->observed->quality.lightmapPairs)
                    : !world.GetBakedLightmapAssetId().IsNull();
 }
 auto LightingBake::StatusText() const -> std::string {

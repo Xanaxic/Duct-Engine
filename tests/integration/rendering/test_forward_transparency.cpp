@@ -14346,7 +14346,7 @@ TEST_F(ForwardRayLightmaps, PublishedLightmapSurvivesReopenClearUndoAndStandalon
     const auto saved = editor::ReadBinaryFile(scenePath);
     ASSERT_TRUE(saved.IsOk());
     ASSERT_GE(saved.Unwrap().size(), 28U);
-    EXPECT_EQ(saved.Unwrap()[4], std::byte{8});
+    EXPECT_EQ(saved.Unwrap()[4], std::byte{9});
 
     ASSERT_TRUE(bake->Shutdown().IsOk());
     const auto registered = resourceDocuments.Register(std::move(document));
@@ -17124,6 +17124,8 @@ TEST_F(ForwardRayLightmaps, RegisteredLightingReusesFreshStagesAndRebuildsOnlyOn
 
 TEST_F(ForwardRayLightmaps, ClosedMillimetreWallAndPerpendicularWallBlockBakedEmitters) {
     using namespace duct;
+    // Bring the rectangle estimator close to its area integral before checking the peak.
+    editorRequest.quality.lightmapPairs = 256;
     ASSERT_TRUE(Sky(0).IsOk());
     constexpr AssetId normals{0x73c6, 1}, bumped{0x73c6, 2};
     const std::array texels{math::FloatToHalfBits(.5F),  math::FloatToHalfBits(.5F),
@@ -17191,9 +17193,15 @@ TEST_F(ForwardRayLightmaps, ClosedMillimetreWallAndPerpendicularWallBlockBakedEm
                 lit.x, lit.y, thin.x, thin.y, perpendicular.x, perpendicular.y, directional.z);
     EXPECT_GT(lit.x, .5F);
     EXPECT_GT(lit.y, .05F);
+    // Unobstructed receiver center: inverse-square point integral and a midpoint
+    // area integral over the 0.1 m square, including the authored range windows.
+    constexpr float pointReference = 1.20492728F;
+    constexpr float rectangleReference = .36225760F;
+    EXPECT_NEAR(lit.x, pointReference, .015F * pointReference);
+    EXPECT_NEAR(lit.y, rectangleReference, .015F * rectangleReference);
     constexpr bool d3d12 = kBackend == rhi::Backend::D3D12;
-    constexpr float expectedRed = d3d12 ? 1.1728515625F : 1.173828125F;
-    constexpr float expectedGreen = d3d12 ? .367919921875F : .3681640625F;
+    constexpr float expectedRed = d3d12 ? 1.2138671875F : 1.21484375F;
+    constexpr float expectedGreen = .35791015625F;
     const auto halfUlps = [](float measured, float expected) {
         return std::abs(int(math::FloatToHalfBits(measured)) -
                         int(math::FloatToHalfBits(expected)));
@@ -17212,7 +17220,7 @@ TEST_F(ForwardRayLightmaps, ClosedMillimetreWallAndPerpendicularWallBlockBakedEm
     const auto tilted = ReadPixel(rendered.Unwrap(), 41, 64);
     std::printf("[LIGHTMAP_NORMALS] flatR=%u tiltedR=%u\n", unsigned(flat.r), unsigned(tilted.r));
     EXPECT_GT(flat.r, tilted.r + 20);
-    EXPECT_EQ(flat.r, 134U);
+    EXPECT_EQ(flat.r, 123U);
     EXPECT_EQ(tilted.r, 39U);
 }
 

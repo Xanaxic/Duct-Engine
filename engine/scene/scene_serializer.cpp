@@ -44,6 +44,8 @@ static_assert(std::endian::native == std::endian::little,
 constexpr std::uint32_t kSceneMagic = 0x304E4353; // "SCN0" little-endian
 constexpr std::uint32_t kSceneVersionWithoutLightmap = 6;
 constexpr std::uint32_t kSceneVersionWithLightmap = 7;
+constexpr std::uint32_t kSceneVersionWithLightmapSettings = 8;
+constexpr std::uint32_t kSceneVersionWithLightmapQuality = 9;
 
 // The metadata envelope carries only Hierarchy / Name / Tag; component
 // presence lives in the record stream.
@@ -207,8 +209,7 @@ auto ReadEntityTable(std::span<const std::byte> data, std::size_t& offset) -> Re
         return Result<EntityTable>::Err(std::move(versionRes).TakeError());
     }
     auto version = versionRes.Unwrap();
-    if (version != kSceneFormatVersion && version != kSceneVersionWithLightmap &&
-        version != kSceneVersionWithoutLightmap) {
+    if (version < kSceneVersionWithoutLightmap || version > kSceneFormatVersion) {
         return Result<EntityTable>::Err(duct::ErrorCode::SchemaVersionMismatch,
                                         "Scene data does not match the current schema version",
                                         duct::ErrorSubsystem::Serialization);
@@ -225,10 +226,14 @@ auto ReadEntityTable(std::span<const std::byte> data, std::size_t& offset) -> Re
         DUCT_TRY_ASSIGN(bakedLightmapAssetId.lo, ReadU64(data, offset));
     }
     LightmapBakeSettings lightmapSettings;
-    if (version == kSceneFormatVersion) {
+    if (version >= kSceneVersionWithLightmapSettings) {
         DUCT_TRY_ASSIGN(const auto density, ReadU32(data, offset));
         lightmapSettings.texelsPerMeter = std::bit_cast<float>(density);
         DUCT_TRY_ASSIGN(lightmapSettings.preferredPageEdge, ReadU32(data, offset));
+        if (version >= kSceneVersionWithLightmapQuality) {
+            DUCT_TRY_ASSIGN(const auto quality, ReadU32(data, offset));
+            lightmapSettings.quality = static_cast<LightmapQuality>(quality);
+        }
         DUCT_TRY(ValidateLightmapBakeSettings(lightmapSettings));
     }
 
@@ -641,6 +646,7 @@ auto Serializer::Save(const World& sceneWorld) const -> duct::Result<std::vector
     const auto lightmapSettings = sceneWorld.GetLightmapBakeSettings();
     AppendU32(data, std::bit_cast<std::uint32_t>(lightmapSettings.texelsPerMeter));
     AppendU32(data, lightmapSettings.preferredPageEdge);
+    AppendU32(data, static_cast<std::uint32_t>(lightmapSettings.quality));
 
     // SceneEntityId table: entityCount * 16 bytes, in record order. This is the
     // persistent identity of each entity; record order is layout only, never id.

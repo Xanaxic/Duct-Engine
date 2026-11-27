@@ -61,6 +61,7 @@ TEST(LightingBakePackage, PublishesSurfaceLightmapAloneAndAtomicallyWithReflecti
         root, content, content / "Scenes/Test_Lighting/Reflection.ductbake", scene, receiver);
     ASSERT_TRUE(probeTarget.IsOk()) << probeTarget.GetError().Message();
     const auto probeRecipe = root / probeTarget.Unwrap().sourcePath;
+    target.lightmapQuality = asset_database::LightmapRecipeQuality{16.F, 2048, 512, 1, 32};
     const std::array targets{target, std::move(probeTarget).Unwrap()};
     const std::array<resource::ReflectionProbeData, 1> probes{
         std::make_shared<resource::ReflectionProbeResourceDesc>(
@@ -80,6 +81,10 @@ TEST(LightingBakePackage, PublishesSurfaceLightmapAloneAndAtomicallyWithReflecti
     auto previousIndex = vfs.ReadBinary("/test/.duct/assets.json");
     auto previousOutput = vfs.ReadBinary(originalOutput);
     ASSERT_TRUE(previousRecipe.IsOk());
+    const auto oldRecipe = asset_database::InspectLightingBakeRecipe(previousRecipe.Unwrap());
+    ASSERT_TRUE(oldRecipe.IsOk());
+    ASSERT_TRUE(oldRecipe.Unwrap().lightmapQuality);
+    EXPECT_FALSE(oldRecipe.Unwrap().lightmapQuality->qualityTier);
     ASSERT_TRUE(previousIndex.IsOk());
     ASSERT_TRUE(previousOutput.IsOk());
     payload->inputRevision = "second-lightmap";
@@ -144,6 +149,10 @@ TEST(LightingBakePackage, PublishesSurfaceLightmapAloneAndAtomicallyWithReflecti
     EXPECT_EQ(recipe.Unwrap().sourceAssets, desc.dependencies);
     EXPECT_EQ(recipe.Unwrap().sourceScene, desc.sourceScene);
     EXPECT_EQ(recipe.Unwrap().kind, entry->kind);
+    ASSERT_TRUE(recipe.Unwrap().lightmapQuality);
+    EXPECT_EQ(recipe.Unwrap().lightmapQuality->qualityTier, 1u);
+    EXPECT_EQ(recipe.Unwrap().lightmapQuality->pilotPairs, 32u);
+    EXPECT_EQ(recipe.Unwrap().lightmapQuality->samplePairs, 512u);
 }
 
 } // namespace

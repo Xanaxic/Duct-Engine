@@ -35,6 +35,7 @@ enum class Field {
     LightmapDensity,
     LightmapPageEdge,
     LightmapLayoutStatus,
+    LightmapQuality,
 };
 
 struct Choice {

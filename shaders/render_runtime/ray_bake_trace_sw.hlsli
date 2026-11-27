@@ -42,8 +42,8 @@ bool ShearedHit(float3 a, float3 b, float3 c, float3 d, bool shadow, out float t
     return true;
 }
 
-// Only the emitting triangle starts at o'. For every OTHER primitive, testing from
-// P covers both [P,o'] and the rest of the same ray without a second tree walk.
+// The emitting triangle and its certified reversed copy start at o'. For every
+// other primitive, P covers [P,o'] and the rest without a second tree walk.
 bool IntersectTriangle(uint tri, Ray r, RayBakePolicy policy, uint operation,
                        out RayBakeHit hit) {
     hit = (RayBakeHit)0;
@@ -51,7 +51,11 @@ bool IntersectTriangle(uint tri, Ray r, RayBakePolicy policy, uint operation,
     uint4 first = sceneData[base], second = sceneData[base+1], last = sceneData[base+2];
     if ((last.w & policy.participationMask) == 0) return false;
     float3 p0 = asfloat(first.xyz), p1 = asfloat(second.xyz), p2 = asfloat(last.xyz);
-    bool self = second.w == policy.selfPrimitive;
+    bool self = second.w == policy.selfPrimitive
+#ifdef DUCT_LIGHTMAP_BAKE_RECEIVER
+                || second.w == r.reverseTwin
+#endif
+                ;
     float3 origin = self ? r.shifted : r.p;
     float3 e1 = p1-p0, e2 = p2-p0, s = origin-p0;
     float3 h = cross(r.d,e2), k = cross(s,e1);

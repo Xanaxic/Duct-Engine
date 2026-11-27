@@ -37,7 +37,11 @@ bool TraceRay(Ray ray, RayBakePolicy policy, uint operation, float4 opposite, ou
         // from the original origin for the closed near edge and open far edge.
         const float3x4 bakeToObject = query.CandidateWorldToObject3x4();
         const float3 d = mul((float3x3)bakeToObject, ray.d);
-        const bool self = id == policy.selfPrimitive;
+        const bool self = id == policy.selfPrimitive
+#ifdef DUCT_LIGHTMAP_BAKE_RECEIVER
+                          || id == ray.reverseTwin
+#endif
+                          ;
         const float3 p = mul(bakeToObject, float4(self ? ray.shifted : ray.p, 1));
         const float divisor = dot(normal, d);
         const float tLocal = dot(normal, anchor - p) / divisor;

@@ -59,6 +59,7 @@ enum class LightmapMountPolicy { Exact, AllowStaleLighting };
     const resource::LightmapResource& lightmap, core::ArtifactId lightmapArtifactId,
     const resource::AssetRegistry& assets, resource::Registry& resources, scene::World& world,
     std::string_view currentRevision, LightmapMountPolicy policy = LightmapMountPolicy::Exact,
-    std::optional<scene::LightmapBakeSettings> settings = {}) -> Result<MountedSceneLightmap>;
+    std::optional<scene::LightmapBakeSettings> settings = {}, std::uint32_t fixedPairs = 0)
+    -> Result<MountedSceneLightmap>;
 
 } // namespace duct::scene_renderer

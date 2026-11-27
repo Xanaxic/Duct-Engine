@@ -6,8 +6,20 @@
 #include "engine/resource/resource_types/lightmap_resource.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/scene_world.h"
+#include "shaders/common/lightmap_bake_constants.inc"
 
 namespace duct::editor {
+
+auto LightmapFixedPairs(scene::LightmapBakeSettings settings, std::uint32_t overridePairs)
+    -> std::uint32_t {
+    if (overridePairs != 0)
+        return overridePairs;
+    return settings.quality == scene::LightmapQuality::Preview ? DUCT_LM_PREVIEW_PAIRS : 0;
+}
+
+auto LightmapTracePairLimit(std::uint32_t fixedPairs) -> std::uint32_t {
+    return fixedPairs != 0 ? fixedPairs : DUCT_LM_PILOT_PAIRS + DUCT_LM_FINAL_MAX_PAIRS;
+}
 
 auto HasStaticLightmapReceivers(const scene::World& world) -> bool {
     bool hasReceivers = false;

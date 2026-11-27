@@ -18,9 +18,13 @@ class LightmapResource;
 
 namespace duct::scene {
 
+enum class LightmapQuality : std::uint32_t { Preview = 0, Final = 1 };
+
 struct LightmapBakeSettings {
     float texelsPerMeter = 16.0F;
     std::uint32_t preferredPageEdge = 2048;
+
+    LightmapQuality quality = LightmapQuality::Final;
 
     bool operator==(const LightmapBakeSettings&) const = default;
 };

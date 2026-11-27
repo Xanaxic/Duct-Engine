@@ -196,7 +196,7 @@ auto MatchReceivers(const scene::LightmapSet& set, const resource::AssetRegistry
 auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId artifact,
                const resource::AssetRegistry& assets, resource::Registry& resources,
                scene::World& world, std::string_view revision, LightmapMountPolicy policy,
-               std::optional<scene::LightmapBakeSettings> settings)
+               std::optional<scene::LightmapBakeSettings> settings, std::uint32_t fixedPairs)
     -> Result<MountedSceneLightmap> {
     using R = Result<MountedSceneLightmap>;
     if (artifact.IsNull())
@@ -211,6 +211,7 @@ auto LoadMount(const resource::LightmapResource& lightmap, core::ArtifactId arti
     set.artifactId = artifact;
     set.inputRevision = desc.inputRevision;
     set.bakeSettings = settings;
+    set.samplePairs = fixedPairs;
     for (std::uint32_t slot = 0; slot < desc.surfaces.size(); ++slot) {
         const auto& surface = desc.surfaces[slot];
         set.surfaces.emplace(surface.entity,
@@ -400,11 +401,11 @@ auto MountSceneLightmapAtRevision(const resource::LightmapResource& lightmap,
                                   const resource::AssetRegistry& assets,
                                   resource::Registry& resources, scene::World& world,
                                   std::string_view currentRevision, LightmapMountPolicy policy,
-                                  std::optional<scene::LightmapBakeSettings> settings)
-    -> Result<MountedSceneLightmap> {
+                                  std::optional<scene::LightmapBakeSettings> settings,
+                                  std::uint32_t fixedPairs) -> Result<MountedSceneLightmap> {
     // Retain the old owner until the replacement holds its resources.
     auto mounted = LoadMount(lightmap, lightmapArtifactId, assets, resources, world,
-                             currentRevision, policy, settings);
+                             currentRevision, policy, settings, fixedPairs);
     if (mounted.IsErr()) {
         DUCT_TRY(world.SetLightmaps(nullptr));
         return Result<MountedSceneLightmap>::Err(std::move(mounted).TakeError());
