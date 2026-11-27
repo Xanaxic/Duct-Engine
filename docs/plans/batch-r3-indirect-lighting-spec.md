@@ -107,16 +107,16 @@ Y′8均为显示编码RGB8的`.2126R+.7152G+.0722B`，经过tonemap，**不是�
 距离分别约2.623/.255/3.521/2.795m。只作双面几何求交、排除MASK，支持所测点存在几何遮挡；
 不是逐像素GPU/背面剔除的可见性证明，详见`followup/geometric-sun-rays.json`。
 
-**对照图与复核材料**（均本地、不进Git）：
+**对照图与复核材料**（本地取证路径，不随仓库检出）：
 
-- 原柱廊三图：[默认](../../build/verification/r3-indirect-lighting/captures/default/vulkan/Sponza.png)、
-  [间接光置零](../../build/verification/r3-indirect-lighting/captures/indirect-zero/vulkan/Sponza.png)、
-  [仅间接光](../../build/verification/r3-indirect-lighting/captures/indirect-only/vulkan/Sponza.png)。
-- **新天井三图**：[默认](../../build/verification/r3-indirect-lighting/followup/atrium/captures/default/vulkan/Sponza.png)、
-  [间接光置零](../../build/verification/r3-indirect-lighting/followup/atrium/captures/indirect-zero/vulkan/Sponza.png)、
-  [仅间接光](../../build/verification/r3-indirect-lighting/followup/atrium/captures/indirect-only/vulkan/Sponza.png)。
+- 原柱廊三图：默认：`build/verification/r3-indirect-lighting/captures/default/vulkan/Sponza.png`、
+  间接光置零：`build/verification/r3-indirect-lighting/captures/indirect-zero/vulkan/Sponza.png`、
+  仅间接光：`build/verification/r3-indirect-lighting/captures/indirect-only/vulkan/Sponza.png`。
+- **新天井三图**：默认：`build/verification/r3-indirect-lighting/followup/atrium/captures/default/vulkan/Sponza.png`、
+  间接光置零：`build/verification/r3-indirect-lighting/followup/atrium/captures/indirect-zero/vulkan/Sponza.png`、
+  仅间接光：`build/verification/r3-indirect-lighting/followup/atrium/captures/indirect-only/vulkan/Sponza.png`。
   这是已有天井受光上部墙面机位；没有把中庭阴影地面冒称为日照地面，也未增加新的C++相机入口。
-- [柱廊直接光、阴影关闭](../../build/verification/r3-indirect-lighting/followup/atrium/captures/interior-direct-shadow-off/vulkan/Sponza.png)。
+- 柱廊直接光、阴影关闭：`build/verification/r3-indirect-lighting/followup/atrium/captures/interior-direct-shadow-off/vulkan/Sponza.png`。
   首轮同名探索图漏编译无阴影shader，**无效、未计入统计**；`followup/interior-shadow-off-invalid.txt`标记，
   上述有效补拍同时编译`scene.frag.*`和`scene_shadowed.*`，没有用错误对照支撑结论。
 - `followup/image-statistics.json`保存各ROI、指标与公式计算的光向量；每组相机sidecar字节一致。
@@ -174,7 +174,7 @@ E/radiance 使用当前渲染线性 RGB 能量标度，不在没有物理灯光�
 2. **Specular**：盒形局部反射覆盖时替代全局 prefilter；体积边缘只作同域归一化过渡，
    总权重包含全局剩余项且和为 1。重叠规则和最多两个局部probe的归一混合见D02及§6.2。
    2026-10-23 用户批准：已烘焙体积内的全局天空镜面及其剩余项受方向性几何可见度约束；
-   局部反射 cube 不重复乘天空遮挡。数据、GGX 卷积与 DIRV v3 见 [R3b §1.8](batch-r3b-irradiance-probes-spec.md#18-方向性天空镜面遮挡2026-10-23-用户批准)。
+   局部反射 cube 不重复乘天空遮挡。数据、GGX 卷积与 DIRV v3 见 [Forward 的辐照体积消费与烘焙](../architecture/01-core/03k-render-pipeline-forward.md#irradiance-volume-consumption-and-bake)。
 3. **AO**：只衰减 indirect，不压暗 CSM direct 或 emissive。材质 AO 与屏幕 AO 有重叠尺度时，
    采用 `min` 而非直接连乘（第二AO producer实际加入时实现）；独立 specular occlusion 由 roughness/方向信息推导，不默认
    把 diffuse AO 等量乘到所有镜面。以上为第二producer加入时的目标；R3a的global基准仍保持现有
@@ -802,10 +802,10 @@ D3D12 0.003068/0.015728/0.018003 ms；后者被其他pass波动抵消，scene_co
 |---|---|---|
 | **B01 UI** | **诊断菜单已裁定**：沿ViewportText；SHADING（Lit / Wireframe）、LIGHTING（Direct Lighting / Indirect Lighting / Ambient Occlusion）。标题不可交互；按钮状态保持现状。反射体积创建/范围、渐进进度/失效/取消/错误及结果关联已于2026-10-20定稿，见§6.3与Scene反射探针编辑；正式实现/门禁进行中 | 第6片局部反射/bake UI实现；已实现的诊断菜单保持不变 |
 | **B02 静态资源profile** | **已裁定**：K=8个每view候选槽；超限按优先级→离相机距离→稳定SceneEntityId确定性选前K个，诊断实际候选数和上限；作者编辑只警告、不拒绝，其他view不受影响 | 第3–4片执行此合同，设备profile仍按下表准入；验收状态见§6.7 |
-| **B03 Embree引入** | 用户另批准版本、features/tasking、动态/静态部署及可接受体积；评估结果见§7.3 | R3b/共用CPU baker的库接入；不挡R3a的raster/CPU预滤波 |
+| **B03 Embree 评估** | §7.3 记录当时的可选依赖评估；现行共享射线场景使用引擎软件 BVH 或硬件 inline RayQuery | 不再是 R3b 或共享 baker 的开工前置 |
 | **B04 UV依赖** | 取证及离线表面小闭环已验收；xatlas 固定 f700c779，隔离夹具复用本地输出，不添加正式依赖 | 真实网格/绑定持久格式、padding、AHD 编码均待裁定；不挡预填图集双后端取证 |
 
-D10 已按 [T1 调研 §3.6](batch-t1-texture-compression-spec.md#36-d10hdri-太阳能量与解析太阳归属) 与用户裁定收口：
+D10 已由用户裁定，测量配置与光向夹角见上表：
 **方向上无重复，解析光与 HDRI 方向不一致属艺术组合**；不改 HDR、不分离太阳。候选区域积分不代表物理太阳的独立能量占比。其余质量profile数值由fixture测量，
 是正常实施工作，不代表可改已裁定混合政策、轴对齐布局或重新引入旧迁移设计。
 

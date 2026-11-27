@@ -377,10 +377,37 @@ serial 将 `IApplicationControl::GetFrameTiming()` 与迟到的 GPU 结果合并
 跟随时 Frames 逐帧展示 live 缓冲；纵轴档位立即升高，连续 2 s 可容纳于低档后才降低。
 Timeline 跨度使用该档位，内容与 Hotspots、Details、读数每 250 ms 更新一次展示快照。
 选择后保留该快照，Frames 继续移动；Mode 清空、选择新帧、Pause / Resume 不等待节流。
-当前范围统计与整个缓冲的 GPU pass 行集合分开，间歇 pass 的时间统计
-按出现实例计算，Share 的分母仍为范围内全部已返回 GPU frame。
+当前范围是选中的一帧、框选范围，或无选择时的可见窗口。GPU 行集合取整个历史内出现过的 pass，
+按平均开始时刻排序，不随选择变化；CPU 泳道取该线程在历史内的最大嵌套深度。
 
-`editor_profiler_surface` 只绘制并返回运行时状态和 Pause 意图；当前只显示 GPU Hotspots。
+**读数。** Frame interval 是相邻帧开始的单调时钟差。CPU wait 是 BeginPresentationBatch 与
+SubmitAndPresent 两段计时之和，包含这两个调用执行的重建和释放工作；CPU work = interval − wait，
+未采到两段时显示 CPU frame（interval），不把它当作 work。GPU frame 是首末 GPU timestamp 差，
+不含 CPU 等待或 Present；Unattributed 是 frame 范围内未归到 pass 的 GPU 时间。回读按 serial 合并；
+缺失为 —，不填 0、不插值。GPU 未校准时从 CPU work 起点对齐并显示 Clock not calibrated。
+仅在 work 和 GPU frame 都有效时分类：两者最大值小于 interval 的 80% 为 Present，否则显示较慢一方。
+GPU Timing 区别 unavailable、尚待回读和已完成，不为缺失结果补造事件。
+
+**GPU pass 名称。** 注册处提供 displayName；完整注册名仍是统计、行集合、选择联动和实例导航的身份，
+RHI 标记、CSV 和按名基准不改。主视口不附重复 slot 后缀，缩略图使用 Thumbnail · 前缀，由 view 用途元数据决定，
+不拆注册字符串猜用途。主场景使用 Scene color、Transparent、Tonemap、Object mask、Grid overlay、Selection outline；
+缩略图对应 Scene color、Transparent、Tonemap，上传和绘制分别为 Thumbnail upload、Thumbnail render，
+ImGui 视口为 Editor UI。其它未显式命名的 pass 使用完整注册名。历史内不同注册名同显示名时，重名组附加完整名称，
+暂停和冻结视图保留其快照；搜索同时匹配两种名称、同一事件只计一次，按名称排序时同名再比较注册名。
+Owner 由注册或 view 声明，不从名称猜测。
+
+**Hotspots。** GPU 显示 Pass / Owner / Avg / P99 / Max / Share；时间统计只计出现实例，
+Share 的分母仍为范围内全部已返回 GPU frame。CPU 范围包含 Main 和已登记的 job worker；
+按 scope 名和线程合并，只显示平铺表 Scope / Thread / Incl avg / Excl avg / Max / Calls，
+默认按 Excl avg 降序。Incl 包含子 scope，Excl 扣直接子 scope。Scope 用引擎自身记录，
+与可选 Tracy zone 共用埋点；Profiler 页或 Stats Overlay 启用采集，跨帧未结束的 scope 按结束帧归档。
+每线程每帧最多 1,024 条，超出报告截断。Scene / Editor 小计先按 Owner 在完整帧内求和，
+再对帧计算；CPU 只累计 Excl，不当成主线程墙钟。缺失或截断帧不用于小计，无完整样本显示 —。
+Details 的 GPU 实例按注册名、CPU 按 scope 名和线程在范围内导航，定位到对应帧与事件；
+未选中时显示 No selection。
+
+editor_profiler_surface 负责绘制并返回运行时交互状态和 Pause 意图，不拥有采集或历史。
+视觉与控件规格见 [Editor Profiler](../../reference/editor-ui/control-catalog.md#editor-profiler)。
 Viewport 通过 `ComposeSceneViewport` 与 Scene 页共享。Workbench 在帧边界按活动页设置
 `ViewportController::SetPrimaryOnly`：Profiler 仅提交 `editor.viewport.0`，原分屏布局、活动
 slot、相机与非活动 output 身份保留；返回 Scene 恢复原投影，不改变 pane/工作区模型，也不

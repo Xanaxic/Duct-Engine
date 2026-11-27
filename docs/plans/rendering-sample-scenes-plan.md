@@ -185,9 +185,9 @@ R0 确认后的输入（仅缺陷与证据，不包含实现设计）：
 状态：已完成（2026-10-17，用户已验收）。P1a：`74d10261`、`ed7e8fd2`、`2aebb5a5`；
 P1b 与 GPU 可读显示名：`6a68c0bc`，相关旧网格测试 fixture 修正：`7bb72007`。
 
-在 R2 前完成。产品规格、阶段与验收见 [batch-p1-editor-profiler-spec](batch-p1-editor-profiler-spec.md)：
-先 HTML 原型验收，再进引擎（P1a 帧记录 + GPU 轨，P1b CPU scope）。不得把 frame delta 冒称 CPU work；
-不新增 Tracy 或 GPU 查询设施。
+R2 前交付：先验收 HTML，再接帧记录、GPU 轨与 CPU scope。日常使用见
+[Profiler 与 Stats Overlay](../architecture/05-infrastructure/editor-app.md#profiler-与-stats-overlay)，
+画面及操作以 [Editor Profiler 控件合同](../reference/editor-ui/control-catalog.md#editor-profiler) 为准。
 
 ### R2 — 方向光阴影（RF-14C）
 
@@ -199,14 +199,18 @@ P1b 与 GPU 可读显示名：`6a68c0bc`，相关旧网格测试 fixture 修正�
 ### T1 — 纹理块压缩
 
 在完整 R3a 之后、R3b 之前完成（R3a → T1 → R3b → R3c）。RHI 两后端补 BC1 / BC3 / BC5 / BC7 / BC6H 格式与能力查询；导入按槽选择压缩格式
-（BaseColor BC7 sRGB、Normal BC5、ORM BC7、HDR 环境 BC6H）；编码器已批准 DirectXTex CPU-only，分片合同见 [T1 规格](batch-t1-texture-compression-spec.md)。
+（BaseColor BC7 sRGB、Normal BC5、ORM BC7、HDR 环境 BC6H）；材质与离线环境走 CPU 编码，参见
+[导入器合同](../architecture/05-infrastructure/29-tools-cli.md#hdr-environment-import)及
+[T1 Sponza 压缩对照](../reference/rendering/sponza-gpu-baseline.md#t1-材质纹理压缩对照2026-10-21release)。
 原动因：默认环境未压缩约 68 MiB。片 3 已按 T-D06 重新生成 DENV2：env/prefilter BC6H、
 irradiance RGBA16F，文件 8,962,432 B（约 8.55 MiB），最终文件与 meta 普通 Git 替换。
 T1 片 1–3 已交付。后续缺口收口片 4 已将卷积迁入 C++，统一命令为
 `duct_asset_importer --import-environment <in.hdr> --output <out.ductenv>`；不新增 UI。
-局部反射渐进预览为 RGBA16F，最终 GPU Quality BC6H / DRFL2 发布由已确认的缺口收口片 6 接入；
-“探针保持 RGBA16F、取消片 4”的旧收尾方案已作废。顺序为 R3a → T1 片 1–3 →
-[缺口收口](batch-gap-closure-research.md#裁定) → R3b → R3c。片 6 的质量与 Release 八探针 ≤10 s 自动验证已完成，等待用户确认，不开始 R3b。
+局部反射渐进预览为 RGBA16F，最终发布为 GPU Quality BC6H / DRFL2，见
+[最终反射编码合同](../architecture/01-core/03j-render-runtime.md#final-reflection-cube-encoding)。
+缺口收口在 R3b / R3c 之前已接入 compute、离线环境卷积和 GPU 反射编码；不再使用旧的开工阻塞。
+片 6 的 Release 双后端、八个 256² 探针 ≤10 s 为当时自动验证，口径为请求接受到写盘且资源采用，
+含捕获、滤波、编码、写盘采用四段，不将它外推到现行完整 GI 烘焙。
 
 ### R3 — 烘焙间接光（RF-14D 第一实现）
 
@@ -240,10 +244,10 @@ view-space 簇（屏幕 tile × 指数深度切片），Forward 着色按像素�
 不做 depth prepass 前置；方向光仍走全局路径。
 验收：Sponza 放数百盏点光的真实画面；簇分配 CPU 参考实现对拍；灯数增加时着色开销按簇内灯数增长。
 
-当前状态见 [R5 局部光照规格](batch-r5-local-lighting-spec.html)：Editor 标记与交互已验收；
-Release 双后端预算 B [已测量](../../build/verification/local-lighting/06/README.md)，回归门已裁定；
-4K 分簇回归上限 2.35 ms，优化目标 2.00 ms，本批不实施优化。
-独立开发 Runtime 的同工程验收独立于 benchmark，见 [产品对照](../../build/verification/local-lighting/06/runtime/README.md)。
+R5 的 Editor 标记、创建落点与属性事务已验收，见 [Scene 局部灯编辑](../reference/editor-ui/scene-tool-panels.md#scene-局部灯编辑)；
+实际灯表与着色见 [Forward 局部灯](../architecture/01-core/03k-render-pipeline-forward.md#local-direct-lights)。
+[局部光双后端基线](../reference/rendering/sponza-gpu-baseline.md#r5-局部灯回归门与产品验收)保留已裁定的分项门、
+独立开发 Runtime 的验收与原生混合 DPI 未证边界。4K 分簇的 **2.35 ms 是门，2.00 ms 是优化目标**。
 
 ### R6 — 后处理（RF-13 子集）
 

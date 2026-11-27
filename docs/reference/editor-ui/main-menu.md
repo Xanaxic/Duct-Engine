@@ -257,8 +257,10 @@ Directional、Point、Spot、Rectangle；保留 Hierarchy 行的子对象菜单�
 视口的 Point / Spot / Rectangle 通过各自的放置 slot 消费打开菜单时的快照：Spot 与 Rectangle
 网格命中朝向迎向射线的法线，构造平面命中朝世界 −Y，Point 使用单位旋转。创建后选中新灯，不移动相机。
 命中标记、无有限落点或快照失效时，这三行因放置原因禁用，提示 `No placement point`。
-目标删除或布局移除快照所用的槽后，本菜单的放置资格不会因 Undo 或槽号复用而恢复。
-其他 Create 项保留原命令与放置行为。
+目标删除、切换文档或布局移除快照所用的槽后，本菜单的放置资格不会因 Undo 或槽号复用而恢复。
+改变活动槽或随后把鼠标移开不重新拾取。无可编辑场景时复用 `Scene action is unavailable`；
+其他 Create 项保留原命令与放置行为。创建默认、撤销与视口范围辅助线见
+[Scene 局部灯编辑](scene-tool-panels.md#scene-局部灯编辑)。
 
 视口右键未选中的对象先 Replace，右键已选中的对象或空白保留选择，再按当前选择决定
 Selected / Empty 菜单。Hierarchy 右键未选中行 Replace；已选中行成为 primary，选择集不变；

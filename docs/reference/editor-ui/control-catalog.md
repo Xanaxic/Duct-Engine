@@ -1029,9 +1029,11 @@ Application 拥有克隆世界及模拟。替换未接通的 debug session toggl
 
 ## Editor Profiler
 
-本页按用户已裁定的 [Profiler 产品规格](../../plans/batch-p1-editor-profiler-spec.md) §4.1、§5–§9
-与 [HTML 原型](profiler.html) 组合。分区背景按规格 §5 的底色表，沿用 Scene 的时间画布、列表、
-属性面板及工具行分工；轨道列与时间画布分色，轨道头不另加独立底色。全局主题色板与数据色不变，选择反馈沿用原规定。
+[HTML 视觉基准](profiler.html) 展示同一套 Viewport、Hotspots、Details、Frames 与 Timeline。计时定义、数据缺失与
+所有权见 [Profiler 与 Stats Overlay](../../architecture/05-infrastructure/editor-app.md#profiler-与-stats-overlay)。
+工作区、Frames 绘图区和 Timeline 时间画布为 SurfaceCanvas；左侧轨道列与 Hotspots 列表为 SurfacePreview；
+Details 为 SurfacePanel；Frames / Timeline 标题和 Hotspots 表头为 SurfaceToolbar；
+顶部读数工具条及 Frames 读数行为 SurfaceMetadata。轨道头不另加底色，列表不画隔行底色。
 外壳对齐整个 Scene：顶部读数行用 `Toolbar::Context`；Frames / Timeline 标题用 `PanelHeader::Workspace`，
 分别保持 24 / 28 高，标题字形、内缩、圆角与 HeaderDropShadow 由该 recipe 拥有。标题内仍组合原有操作，
 不增加可停靠 Pane 或一套 Profiler 专用控件。GPU / CPU 页签直接消费 Pane Tab 主题度量（基准高 19、宽按内容），
@@ -1046,12 +1048,15 @@ Resume 为 Primary + Normal、selected，Accent 实心填充（hover 为 AccentH
 实例与帧导航使用 `Button::ConsoleToolbar`（Utility）；GPU / CPU 页签使用 Pane Tab；轨道筛选使用 Select；搜索使用
 Work Tray SearchField，尾部始终显示当前/总数（无命中为 0/0）与导航，匹配限当前显示帧并自动选中首个；Ctrl+F 请求输入焦点；表格、轨道与 Details
 滚动条使用 Inspector Scrollbar；区间分隔使用 Workspace SplitterFeedback。Tooltip 使用标准
-Tooltip 家族，内容只取规格 §7；上一帧/下一帧单行提示保留 [ / ]，按内容实际宽度求宽，
+Tooltip 家族：帧柱显示 Interval / CPU work / GPU，Timeline 事件显示 Duration / Start；
+GPU 事件、pass 名和 Details 标题提示用完整注册名，允许换行、不省略。无 GPU 数据显示 GPU —。
+标题加至多三行读数，宽 174–280 logical px，延迟 400 ms、移出消失；
+上一帧/下一帧单行提示保留 [ / ]，按内容实际宽度求宽，
 不设 174 px 最小值，其他 Tooltip 沿用默认 recipe。Timeline 标题行下方仅保留标准 HeaderDropShadow，不另画全宽 Divider。
 
-Tag、时间柱、事件条、轨道和数值表是本页领域数据绘制，尺寸与颜色语义取规格，不另建通用
-控件家族。表格排序使用已登记的 EditorChevronUp / EditorChevronDown 图标，不用字体三角字形。
-CPU 头无箭头、无命中；GPU 头行折叠，pass 行名按完整注册身份选择对应统计行（名称规则见规格 §4.1），
+Tag、时间柱、事件条、轨道和数值表是本页领域数据绘制，不另建通用控件家族。
+表格排序使用已登记的 EditorChevronUp / EditorChevronDown 图标，不用字体三角字形。
+CPU 头无箭头、无命中；GPU 头行可折叠（默认展开），pass 行名按完整注册身份选择对应统计行，
 子行悬停 SurfaceRaised、选中 SurfaceSelected，
 不加 Accent 竖条；CPU/GPU 头仍无底色。共享 Viewport 沿现有 Scene Viewport
 家族绘制；Profiler 中不显示分屏布局选择，且不保留其命中区，其余视图控制继续沿现有规则。Stats Overlay 只读，无输入区域。以上运行时状态
@@ -1061,6 +1066,28 @@ CPU Hotspots 只有 Flat，按 scope 名与登记线程合并，默认 Excl avg 
 CPU 使用同一表格绘制、22 高行区与 Inspector Scrollbar；Scene / Editor 小计只填 Excl avg。
 CPU 截断在范围摘要后显示 TagWarning truncated，Tooltip 标题为 Scope limit reached (<该捕获的每线程上限>)，当前为 1024；GPU 截断提示同样使用捕获时的 pass 上限（普通帧 64、详细 recording 1024），多帧范围含不同上限时显示最小到最大值。
 CPU 轨道按整个缓冲的最大嵌套深度保留泳道，线程头保持无命中；事件复用 2 px 绘制、6 px 命中及已有搜索、定位、实例导航。
+
+- 尺寸为 logical px。工具条高 32，上半区约 52%（最小 240），Viewport 最小宽 320；右栏宽 420（最小 320），
+  默认 Hotspots 占约 60%，Hotspots / Details 最小高 120 / 96。Frames 默认高 132、最小 96；Timeline 最小高 160，
+  轨道列宽 180，可调 140–320。复用 Workspace Splitter。数据正文用 Body 11、区标题 12、次要读数用 Annotation 10；
+  数字保留两位小数，非零且不足 0.01 显示为 `<0.01`。
+- Frames 固定 16.67 ms 预算，纵轴档位为 16.67 / 33.33 / 66.67 / 133.33 ms。CPU 柱用 TextSecondary，GPU 柱用
+  Info，超预算顶部 2 px 和预算虚线用 Warning。每桶不足绘制双柱时用 2 px 桶取最大值，交互仍映射到实际帧。
+  单击选帧、主键拖拽框选，Esc 或点空白恢复跟随；滚轮以指针为中心缩放（60–1000 帧），中键拖拽平移。
+- Timeline 在选中帧的 CPU 帧开始标 0 ms。行高 18、事件条高 16、圆角 2，短条按中心保持绘制和命中下限。
+  Scene 用 SurfaceSelected 和半透明 Info 描边，Editor 用 SurfaceRaisedHover / BorderStrong；Wait 用 Divider，
+  CPU / GPU 汇总段用 SurfaceRaised / 半透明 Info。选中只改 Accent 边框；搜索命中用 AccentHovered，
+  未命中整体降至 35% alpha。条内先省耗时、再省略名称，小于 24 px 不写字。
+  滚轮缩放时间轴（最短 0.05 ms），中键或右键拖动平移；单击事件联动 Hotspots 和 Details，双击定位并放至
+  事件宽度的 110%；F 定位选中事件或整帧。方括号或工具行箭头逐帧切换，Ctrl+F 聚焦搜索，
+  Enter / Shift+Enter 切换命中。Space 切换暂停，以上快捷键只归数据区焦点，不抢 Viewport / Play 输入。
+- Hotspots 数值右对齐，时间单元格不带单位，Share 只显示百分比；列表选中用 SurfaceSelected 与 2 px Accent 竖条。
+  固定小计及 GPU Unattributed 在行少时紧跟列表，不参与排序。Details 无选择只显示 No selection；
+  选中事件和统计行分别显示 Duration 或 Avg；20 px 主读数外不再加大字号。多实例提供定位导航，
+  单实例不显示计数组。GPU 未回读或不可用时，GPU 页分别显示 `Waiting for GPU results` /
+  `GPU timing unavailable`；Frames 只画 CPU 柱，不显示 GPU 图例或数据轨。尚无帧时保留空轴和空表。
+  Stats Overlay 在 Scene 活动视口右上角（距边 8、宽 168），SurfaceChrome α217、
+  Border 1 px、圆角 4、内缩 6/8；四行 FPS / Frame / CPU / GPU 各高 16，限制方读数使用 Accent。
 
 ## Viewport Entity Marker
 
@@ -1122,10 +1149,11 @@ Profiler 照常渲染但不显示名称/盒框、不可拾取，Reflection Probe
 ## ColorPicker / NumberField
 
 Rectangle Light 使用主选实体的可折叠段，行序 Enabled、Color、Luminance、
-Width、Height、Range。Color 复用无 Alpha HDR 色盘，Luminance 小数两位，单位 cd/m²，
-拖动 0.10/px、Ctrl 吸附 1；宽、高、范围使用米制三位小数、0.01 m/px、Ctrl 吸附 0.1 m，
-各自下限 0.010 m。沿用 R5 预览、单步提交、Esc 恢复和编辑焦点。非法值保留并在段末显示
-`Light not rendered. Check Color, Luminance, Width, Height and Range.`。
+Width、Height、Range。初始为 Enabled、白色、10.00 cd/m²、0.600 × 0.300 m、Range 5.000 m。
+Color 复用无 Alpha HDR 色盘；Luminance 有限且非负，显示两位小数，拖动 0.10 cd/m²/px、Ctrl 吸附 1 cd/m²；
+宽、高、范围使用米制三位小数、0.01 m/px、Ctrl 吸附 0.1 m，各自下限 0.010 m。
+沿用局部灯预览、单步提交、Esc 恢复和编辑焦点。非法值保留并在段末显示
+`Light not rendered. Check Color, Luminance, Width, Height and Range.`；关闭合法灯不显示警告。
 
 本轮用户批准的方向光定稿以 Color 色块作为入口；公共 recipe 位于 `editor_widgets`，DGUI 只提供绘图、环形命中、弹层和数字输入。
 

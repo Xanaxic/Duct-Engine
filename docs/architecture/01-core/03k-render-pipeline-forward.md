@@ -327,18 +327,23 @@ lighting bake revision.
 
 ## Local direct lights
 
-Forward filters each world's immutable Point and Spot records against the current view's frustum.
+Forward filters each world's immutable Point, Spot and Rectangle records against the current view's frustum.
 With no contributors, the view uses the existing pipeline, without local-light bindings or dispatch.
 Lit views with contributors use a separate Frame layout with one fragment structured SRV at binding
-5. Wireframe, capture and indirect-only views don't request the clustered layout.
+5. Wireframe and indirect-only views don't request the clustered layout; reflection capture can use it.
 
 Each output and acquired frame slot owns its upload staging and GPU table. The FrameGraph orders
 the light-prefix copy, compute mask gather and both opaque and transparent reads. The table begins
 with 16 words per light and ends with one bit per light per cluster (32×32 pixels, 24 depth slices).
 Perspective slices are logarithmic; orthographic slices are linear and support signed view depth.
-The fragment paths reuse Forward's direct-light BRDF, with local-light range and cone attenuation.
-Directional shadows attenuate only the directional contribution. Irradiance capture excludes local
-direct lights; Reflection capture uses the same clustered direct-light path as the viewport.
+Point and Spot use the shared BRDF with candela intensity, inverse-square distance attenuation
+and the squared range window `max(1 − (d / range)^4, 0)^2`. The denominator is bounded at `(0.01 m)^2`;
+zero distance contributes nothing because the direction is undefined. Spot additionally uses squared
+interpolation between the inner/outer half-angle cosines; equal encoded cosines give a hard edge.
+The spot axis is world-rotated local +Z. Directional shadows attenuate only directional light.
+Probe transport includes local lighting at a surface bounce, not as direct lighting at the probe.
+Reflection capture uses the clustered direct-light path. For measured budgets and product coverage,
+see the [R5 baseline](../../reference/rendering/sponza-gpu-baseline.md#r5-局部灯回归门与产品验收).
 
 Point, Spot and Rectangle lights persist a default-off `baked` property. Both scene
 readers accept their schema-1 records as schema-2 lights with the default value.
@@ -678,6 +683,8 @@ PCF，不搜索遮挡物。球源在接收射线的垂直平面构建采样椭�
 接收面的深度轴，随后以 24 次 PCF 过滤，主轴最多 8 texel。有效正半径参与反射烘焙 freshness；
 零半径不改变既有指纹。
 
+Rectangle 的亮度为 cd/m²；固定亮度下，改变面积不调低或补偿亮度。局部 X / Y 为宽 / 高，+Z 单面发光；
+Range 从矩形最近点起算，采用同一平滑窗，背面、范围外和禁用不贡献。按 Range 加半对角线构造保守分簇包围球。
 实时 Rectangle 着色使用 [Heitz 等人（2016）](https://doi.org/10.1145/2897824.2925895) 的单波瓣 LTC：接收面和 LTC 空间分别裁地平线，
 按边积分求镜面项，漫反射的 Fresnel 余项用球面三角形求积。离线
 `tools/generate_ltc_lut.cpp` 拟合 Forward GGX/Smith，按对数粗糙度和有符号视角行序
@@ -953,13 +960,9 @@ outside-volume queries retain the global environment contract. Separate prefilte
 and visibility is a low-frequency approximation, not per-pixel ray visibility. GI still uses three
 atlas textures.
 
-GI capture uses the standard/shadowed shaders with cull-none pipeline states. Frame flags.z alone
-controls indirect-specular suppression and signed radial alpha; neither depends on the debug
-macro. OPAQUE/MASK write signed radial distance, double-sided surfaces positive, sky/clear +65504.
-BLEND keeps opacity for RGB blending while alpha factors Zero/One preserve the underlying distance.
-The previous complete E is sampled inside; global irradiance remains outside. Reflection capture
-uses final GI diffuse and geometric sky visibility with its ordinary alpha/culling behavior. No GI-specific shader
-variant, extra bind group, depth readback or new RHI capability is required.
+Probe placement, geometry and energy use the shared ray-bake scene, not a six-face Forward capture
+or a previous irradiance atlas as feedback. Reflection still captures six Forward HDR views and consumes
+the selected complete GI result, including directional sky visibility, with ordinary alpha and culling.
 
 ### Irradiance probe visualization
 

@@ -351,3 +351,10 @@ remain FP16. Cancel retains submitted resources until retirement and discards en
 Partial allocations are retired once, successful retirement clears each handle, and Shutdown
 drains the actual encoding frame before releasing layouts/pipeline. The product owner checks
 scene/input freshness before publication through the existing ProjectAssets write/adoption receipt.
+
+Release verification for eight 256² probes measures request acceptance to write-and-adopt (≤10 s);
+report capture, filter, encode, and publication separately. Compare HDR-PSNR with DirectXTex CPU DEFAULT,
+using the same peak across the dataset: aggregate at most 1.0 dB below CPU, worst face-mip at most
+3.0 dB below the CPU worst. Report whether the backends' bytes match, without requiring byte identity.
+This acceptance covers final reflection encoding and adoption in the eight-probe fixture; it is not
+a performance bound for the combined GI and Lightmap workflow.

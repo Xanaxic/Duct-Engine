@@ -105,8 +105,8 @@ and app-private UI dispatchers.
   Materials / Animation 工作区未实现，早期 workspace surface 原型已删除；顶部 Workspace Tab
   保留既定视觉和产品入口。正式 Asset Database、Material Graph、Animation
   document/command 与 Console backend 均尚未接通。Profiler 已通过 Application CPU/GPU 查询接入
-  ProductSurface 自有的 1000 帧缓冲、GPU Hotspots、Frame/Wait Timeline 与 Stats Overlay；CPU
-  scope/Hotspots 尚未实施，真实后端页面视觉验收待完成。Profiler 与 Scene 共享 viewport，页内
+  ProductSurface 自有的 1000 帧缓冲、主线程与 worker 的 CPU scope、CPU / GPU Hotspots、
+  Timeline 与 Stats Overlay。Profiler 随场景工作区共享 viewport，页内
   只渲染主 output，切回恢复分屏，不修改工作区持久模型。Output Log 由
   `ProductSurface` 上的 `OutputLogStore` 拥有：core `GetRecentRevision` /
   `ReadRecentDelta` 提供 ring revision 与增量条目，store 持有格式化历史、channel intern 与预过滤

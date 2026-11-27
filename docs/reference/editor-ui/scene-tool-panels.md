@@ -141,6 +141,30 @@
 - Inspector 数值拖动必须由当前窗口的真实命中结果取得编辑权，弹层覆盖的底层行不能仅凭坐标开始编辑；滚轮同样遵守窗口/弹层输入所有权。Intensity、Ambient Strength、Shadow Depth Bias、Shadow Normal Offset 的拖动下限为 0。阴影的 0–4 texels 是调参提示，不把 4 当作硬上限。
 
 
+## Scene 局部灯编辑
+
+[Create 菜单](main-menu.md#create) 按 Directional、Point、Spot、Rectangle 排序。顶栏和 Hierarchy 空白从世界原点创建并选中，
+有可用视图时按既有规则取景；视口空白和选中菜单从打开菜单时的快照落位，保持相机不动。
+一次创建只提交一条 Undo；首次取唯一名称（例如 Rectangle Light、Rectangle Light.001），Redo 恢复原 ID、名称和姿态，
+不再读取鼠标。失败或取消不留下半实体或 Undo；Duplicate / Paste 分配新 ID。Paste 保留自己的原始拾取点。
+
+Point 不用方向；Spot 与 Rectangle 的 local +Z 为发光方向，用世界旋转（含父级），R 只改变 Transform，
+不改灯的 Range、角度、亮度或宽高。Rectangle 为单面发光，local X / Y 对应宽 / 高。
+[Inspector 字段](control-catalog.md#colorpicker--numberfield)沿用拖动预览、单步提交和退出还原；非法磁盘值保留以便修复，
+单个坏灯不渲染、不影响其他灯。复合实体在 Inspector 按组件分段、渲染按组件分别贡献；
+[灯型标记优先级](control-catalog.md#viewport-entity-marker)只决定画哪个图标。
+
+范围线仅在 Scene 编辑态、当前槽 Icons 开启且灯为主选时显示，不可拾取，不抢变换柄。
+关灯仍显示有效范围；非法几何参数仅停画对应范围线。Point 是 Range 半径的三个世界轴平面大圆，各 64 段。
+Spot 为一条轴、外圈 64 段及四条外母线；内圈 64 段用 TextSecondary，不画内母线。
+每圈半径 R·sinθ、圆心距灯 R·cosθ；内角为零或内外角相同省略内圈，外角 90° 时外圈位于灯心平面。
+Point / Spot 范围先画淡化遮挡段，再画可见段，复用每视图深度的 WorldLinePass。
+Rectangle 仅画发光面四边，按 Width / Height 和世界旋转定位，不继承缩放，不附加 Range 线或拖边手柄。
+
+已验收同 DPI 四格的逐格选中、受光区与标记／范围不串槽；四格仍共用一个原生窗口，
+原生混合 DPI 没有验证，不能用 Editor UI Scale 的结果替代。Rectangle 的技术回归和作者接线不代表手工签收：
+原清单中的改宽、改高、等面积换向和关灯需要在同一机位用真实 Editor 确认，保留为待人工复核。
+
 ## Scene 反射探针编辑
 
 - `Create → Environment → Reflection Probe` 在世界原点创建根实体、选中并按 Frame Selected 取景；
