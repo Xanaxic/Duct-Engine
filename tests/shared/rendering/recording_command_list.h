@@ -90,7 +90,7 @@ class RecordingCommandList final : public duct::rhi::CommandList {
         scissors.push_back(rect);
         return duct::Result<void>::Ok();
     }
-    auto SetVertexBuffer(duct::rhi::BufferHandle buffer, std::uint64_t = 0)
+    auto SetVertexBufferAt(std::uint32_t, duct::rhi::BufferHandle buffer, std::uint64_t = 0)
         -> duct::Result<void> override {
         vertexBuffers.push_back(buffer);
         return duct::Result<void>::Ok();

@@ -167,7 +167,7 @@ duct_add_gtest(duct_test_project_manager_surface_route
 
 duct_add_gtest(duct_test_editor_product_ui_host
     SOURCES test_editor_product_ui_host.cpp
-    LIBS
+    LIBS duct_test_mock_rhi
         duct_editor_app
         duct_application
         duct_resource
@@ -195,7 +195,7 @@ duct_add_gtest(duct_test_editor_product_projection
         test_editor_product_settings.cpp
         test_editor_product_floating_tool_windows.cpp
         test_editor_workspace_intent_accumulator.cpp
-    LIBS
+    LIBS duct_test_mock_rhi
         duct_editor_app
         duct_application
         duct_resource
@@ -359,7 +359,7 @@ duct_add_gtest(duct_test_editor_utility_pane_integration
             test_editor_asset_browser_projector.cpp
             test_editor_asset_browser_operations.cpp
             test_editor_texture_thumbnail.cpp test_editor_asset_thumbnails.cpp
-    LIBS
+    LIBS duct_test_mock_rhi
         duct_editor_app
         duct_asset_importer_core
         duct_core

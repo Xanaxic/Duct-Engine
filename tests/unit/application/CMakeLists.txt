@@ -35,7 +35,7 @@ duct_add_gtest(duct_test_startup_handoff
 
 duct_add_gtest(duct_test_application_render_path
     SOURCES test_application_render_path_lifecycle.cpp test_application_play_session.cpp
-    LIBS
+    LIBS duct_test_mock_rhi
         duct_application
         duct_render_core
         duct_render_runtime

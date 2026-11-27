@@ -1,6 +1,6 @@
 duct_add_gtest(duct_test_imgui_texture_registry
     SOURCES test_imgui_texture_registry.cpp
-    LIBS
+    LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
         duct_imgui_backend
@@ -9,7 +9,7 @@ duct_add_gtest(duct_test_imgui_texture_registry
 
 duct_add_gtest(duct_test_imgui_font_atlas
     SOURCES test_imgui_font_atlas.cpp
-    LIBS
+    LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
         duct_imgui_backend
@@ -31,7 +31,7 @@ duct_add_gtest(duct_test_imgui_platform_input
 find_package(SDL3 CONFIG REQUIRED)
 duct_add_gtest(duct_test_imgui_viewport_backend
     SOURCES test_imgui_viewport_backend.cpp
-    LIBS
+    LIBS duct_test_mock_rhi
         duct_core
         duct_platform
         duct_rhi
@@ -51,7 +51,7 @@ duct_add_gtest(duct_test_imgui_viewport_callbacks
 
 duct_add_gtest(duct_test_imgui_rhi_renderer
     SOURCES test_imgui_rhi_renderer.cpp
-    LIBS
+    LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
         duct_imgui_backend
