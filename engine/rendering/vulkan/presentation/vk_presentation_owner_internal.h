@@ -1,7 +1,7 @@
 #pragma once
 
-#include "vk_device.h"
-#include "vk_frame_executor.h"
+#include "engine/rendering/vulkan/execution/vk_frame_executor.h"
+#include "engine/rendering/vulkan/vk_device.h"
 
 #include "engine/rendering/rhi/presentation_target_registry_internal.h"
 #include "engine/rendering/rhi/presentation_target_retirement_internal.h"

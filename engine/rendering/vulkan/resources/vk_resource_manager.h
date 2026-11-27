@@ -1,9 +1,9 @@
 #pragma once
 
-#include "vk_buffer.h"
-#include "vk_gpu_allocator.h"
+#include "engine/rendering/vulkan/vk_buffer.h"
+#include "engine/rendering/vulkan/vk_gpu_allocator.h"
+#include "engine/rendering/vulkan/vk_texture.h"
 #include "vk_sampler.h"
-#include "vk_texture.h"
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_device.h"

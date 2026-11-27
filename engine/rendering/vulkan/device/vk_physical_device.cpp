@@ -1,5 +1,5 @@
-#include "vk_physical_device.h"
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_physical_device.h"
+#include "engine/rendering/vulkan/vk_common.h"
 
 #include "engine/core/log/log.h"
 #include "engine/rendering/rhi/rhi_depth_format.h"

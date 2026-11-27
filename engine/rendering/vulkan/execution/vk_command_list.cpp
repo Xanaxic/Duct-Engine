@@ -1,14 +1,14 @@
-#include "vk_command_list.h"
+#include "engine/rendering/vulkan/vk_command_list.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/rhi/rhi_barrier_batch.h"
 
-#include "vk_buffer.h"
-#include "vk_common.h"
-#include "vk_device.h"
-#include "vk_pipeline.h"
+#include "engine/rendering/vulkan/pipeline/vk_pipeline.h"
+#include "engine/rendering/vulkan/vk_buffer.h"
+#include "engine/rendering/vulkan/vk_common.h"
+#include "engine/rendering/vulkan/vk_device.h"
+#include "engine/rendering/vulkan/vk_texture.h"
 #include "vk_sync.h"
-#include "vk_texture.h"
 
 #include <vulkan/vulkan.h>
 

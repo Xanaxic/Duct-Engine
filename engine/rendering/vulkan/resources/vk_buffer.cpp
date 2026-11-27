@@ -1,6 +1,6 @@
-#include "vk_buffer.h"
+#include "engine/rendering/vulkan/vk_buffer.h"
 
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_common.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"

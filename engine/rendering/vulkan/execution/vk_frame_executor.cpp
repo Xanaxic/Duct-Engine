@@ -1,9 +1,9 @@
 #include "vk_frame_executor.h"
 
-#include "vk_command_list.h"
-#include "vk_common.h"
-#include "vk_device.h"
-#include "vk_frame.h"
+#include "engine/rendering/vulkan/vk_command_list.h"
+#include "engine/rendering/vulkan/vk_common.h"
+#include "engine/rendering/vulkan/vk_device.h"
+#include "engine/rendering/vulkan/vk_frame.h"
 #include "vk_sync.h"
 
 #include "engine/core/error/assert.h"

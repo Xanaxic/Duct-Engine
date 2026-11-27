@@ -529,9 +529,9 @@ factory/adapter functions 但不定义它们；不得链接 Vulkan、D3D12、SDL
 #### duct_rhi_vulkan (L2a: Vulkan RHI Backend)
 
 ```cmake
-add_library(duct_rhi_vulkan STATIC
-    vk_*.h vk_*.cpp
-)
+# DUCT_RHI_VULKAN_SOURCES lists root headers and private domain files explicitly.
+add_library(duct_rhi_vulkan STATIC ${DUCT_RHI_VULKAN_SOURCES})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${DUCT_RHI_VULKAN_SOURCES})
 
 find_package(Vulkan REQUIRED)
 target_include_directories(duct_rhi_vulkan PUBLIC ${PROJECT_SOURCE_DIR})

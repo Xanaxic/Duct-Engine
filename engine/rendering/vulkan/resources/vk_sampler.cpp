@@ -1,6 +1,6 @@
 #include "vk_sampler.h"
 
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_common.h"
 
 #include "engine/core/log/log.h"
 

@@ -1,11 +1,11 @@
-#include "vk_copy_service.h"
+#include "engine/rendering/vulkan/vk_copy_service.h"
 
 #include "engine/core/error/result_macros.h"
-#include "vk_buffer.h"
-#include "vk_common.h"
-#include "vk_resource_state.h"
+#include "engine/rendering/vulkan/vk_buffer.h"
+#include "engine/rendering/vulkan/vk_common.h"
+#include "engine/rendering/vulkan/vk_resource_state.h"
+#include "engine/rendering/vulkan/vk_texture.h"
 #include "vk_sync.h"
-#include "vk_texture.h"
 
 #include <algorithm>
 #include <cstring>

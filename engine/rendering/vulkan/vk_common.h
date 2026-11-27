@@ -9,7 +9,7 @@
 #include "engine/rendering/rhi/rhi_rendering.h"
 #include "engine/rendering/rhi/rhi_resource_desc.h"
 #include "engine/rendering/rhi/rhi_types.h"
-#include "vk_resource_state.h"
+#include "engine/rendering/vulkan/vk_resource_state.h"
 
 #include <vulkan/vulkan.h>
 

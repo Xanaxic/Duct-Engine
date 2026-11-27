@@ -1,8 +1,8 @@
-#include "vk_factory.h"
+#include "engine/rendering/vulkan/vk_factory.h"
 
-#include "vk_device.h"
+#include "engine/rendering/vulkan/vk_device.h"
+#include "engine/rendering/vulkan/vk_physical_device.h"
 #include "vk_instance.h"
-#include "vk_physical_device.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/platform/vulkan_surface.h"

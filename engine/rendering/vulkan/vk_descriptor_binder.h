@@ -1,7 +1,7 @@
 #pragma once
 
-#include "vk_descriptor.h"
-#include "vk_descriptor_pool_manager.h"
+#include "engine/rendering/vulkan/pipeline/vk_descriptor.h"
+#include "engine/rendering/vulkan/vk_descriptor_pool_manager.h"
 
 #include "engine/core/error/result.h"
 #include "engine/rendering/rhi/rhi_bind_group.h"

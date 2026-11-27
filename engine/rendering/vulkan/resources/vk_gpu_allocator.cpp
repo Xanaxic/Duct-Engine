@@ -1,10 +1,10 @@
-#include "vk_gpu_allocator.h"
+#include "engine/rendering/vulkan/vk_gpu_allocator.h"
 
 #include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"
 
 #include "engine/core/error/result_macros.h"
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_common.h"
 
 #ifdef _MSC_VER
 #pragma warning(push, 0)

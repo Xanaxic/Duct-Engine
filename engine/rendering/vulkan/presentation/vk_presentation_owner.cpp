@@ -1,8 +1,8 @@
 #include "vk_presentation_owner_internal.h"
 
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_common.h"
+#include "engine/rendering/vulkan/vk_swapchain_status.h"
 #include "vk_swapchain.h"
-#include "vk_swapchain_status.h"
 
 #include "engine/core/error/assert.h"
 #include "engine/core/log/log.h"

@@ -28,7 +28,7 @@ def test_rendering_paths_require_gpu_gate() -> None:
     module = _load_module()
 
     result = module.classify_paths([
-        "engine/rendering/vulkan/vk_device.cpp",
+        "engine/rendering/vulkan/device/vk_device.cpp",
         "shaders/forward/scene.vert",
     ])
 
@@ -36,7 +36,7 @@ def test_rendering_paths_require_gpu_gate() -> None:
     assert result.requires_cpp is True
     assert result.requires_sanitizers is True
     assert result.requires_concurrency_audit is True
-    assert "engine/rendering/vulkan/vk_device.cpp" in result.matched_paths
+    assert "engine/rendering/vulkan/device/vk_device.cpp" in result.matched_paths
     assert "shaders/forward/scene.vert" in result.matched_paths
 
 
@@ -121,7 +121,7 @@ def test_full_audit_marks_the_complete_tracked_tree() -> None:
     module = _load_module()
 
     result = module.classify_full_audit([
-        "engine/rendering/vulkan/vk_device.cpp",
+        "engine/rendering/vulkan/device/vk_device.cpp",
         "docs/README.md",
     ])
 

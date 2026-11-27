@@ -1,5 +1,5 @@
-#include "vk_frame.h"
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_frame.h"
+#include "engine/rendering/vulkan/vk_common.h"
 
 namespace duct::rhi::vulkan {
 

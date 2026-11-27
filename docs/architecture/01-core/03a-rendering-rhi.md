@@ -91,8 +91,8 @@ Editor Lightmap 的默认 `Auto` 使用该能力选择 Inline RayQuery 或软件
 > 导出旧入口的 `dxgidebug.dll` 当作 runtime owner。
 >
 > Backend 实现按私有 owner 和职责域拆分，公共 RHI、具名 factory 与 CMake target 均未改变。
-> Vulkan 的 `vk_device.cpp` 负责 device bootstrap/lifecycle/frame/resource delegation，
-> `vk_device_presentation.cpp` 只保留 Device frame/public batch token 的窄编排；
+> Vulkan 的 `device/vk_device.cpp` 负责 device bootstrap/lifecycle/frame/resource delegation，
+> `presentation/vk_device_presentation.cpp` 只保留 Device frame/public batch token 的窄编排；
 > `rhi::vulkan::PresentationOwner` 独占 surface/swapchain generations、active target facts、
 > present-fence pool、registry 和 retirement state。D3D12 的 `d3d12_device.cpp` 负责
 > bootstrap/lifecycle/frame，command recording、memory/resource/copy、binding/pipeline/descriptor
@@ -1184,7 +1184,7 @@ FrameGraph 的 transient 和 history 声明保留维度、深度与 mip；placed
 
 Editor 缩略图服务在每个 RHI frame slot 持有 CpuToGpu buffer，容量是两个按上述约束对齐的
 128×128 RGBA8 格子。只有 BeginFrame 已等待该 slot fence 后才写入；Vulkan 的依据为
-`vk_frame_executor.cpp` 的 AcquireFrameSlot fence wait，D3D12 为 BeginFrame 调用
+`execution/vk_frame_executor.cpp` 的 AcquireFrameSlot fence wait，D3D12 为 BeginFrame 调用
 WaitForFrameSlot。服务不增加每帧等待，不使用或修改 gpu_runtime staging ring / UploadTexture2D。
 setup 工具接口的 Sampled 目标终态按下述统一合同执行。
 

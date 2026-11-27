@@ -1,8 +1,8 @@
-#include "vk_descriptor_binder.h"
+#include "engine/rendering/vulkan/vk_descriptor_binder.h"
 
-#include "vk_buffer.h"
-#include "vk_sampler.h"
-#include "vk_texture.h"
+#include "engine/rendering/vulkan/resources/vk_sampler.h"
+#include "engine/rendering/vulkan/vk_buffer.h"
+#include "engine/rendering/vulkan/vk_texture.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"

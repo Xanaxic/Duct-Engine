@@ -1,7 +1,7 @@
-#include "vk_descriptor_pool_manager.h"
+#include "engine/rendering/vulkan/vk_descriptor_pool_manager.h"
 
 #include "engine/core/error/result_macros.h"
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_common.h"
 
 #include <vulkan/vulkan.h>
 

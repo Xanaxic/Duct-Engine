@@ -1,6 +1,6 @@
 #include "vk_instance.h"
-#include "vk_common.h"
-#include "vk_debug_internal.h"
+#include "engine/rendering/vulkan/vk_common.h"
+#include "engine/rendering/vulkan/vk_debug_internal.h"
 
 #include "engine/core/core.h"
 #include "engine/core/log/log.h"

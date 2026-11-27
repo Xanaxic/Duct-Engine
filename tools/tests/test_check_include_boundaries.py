@@ -302,7 +302,7 @@ def test_lifecycle_fault_seams_authorize_only_exact_test_header_pairs(tmp_path: 
     assert module.check_file(other_header, tmp_path)
     source, _ = pairs[1]
     other_header = _write_source_with_include(
-        tmp_path, source, '"engine/rendering/vulkan/vk_resource_manager.h"')
+        tmp_path, source, '"engine/rendering/vulkan/resources/vk_resource_manager.h"')
     assert module.check_file(other_header, tmp_path)
 
 

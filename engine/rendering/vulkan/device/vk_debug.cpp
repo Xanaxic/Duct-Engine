@@ -1,7 +1,7 @@
-#include "vk_debug_internal.h"
+#include "engine/rendering/vulkan/vk_debug_internal.h"
 
 #include "engine/core/log/log.h"
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_common.h"
 
 #include <cstdio>
 

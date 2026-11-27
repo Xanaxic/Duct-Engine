@@ -1,15 +1,15 @@
 #pragma once
 
-#include "vk_common.h"
-#include "vk_copy_service.h"
-#include "vk_descriptor_binder.h"
-#include "vk_device.h"
-#include "vk_frame_executor.h"
-#include "vk_instance.h"
-#include "vk_physical_device.h"
-#include "vk_pipeline_manager.h"
-#include "vk_presentation_owner_internal.h"
-#include "vk_resource_manager.h"
+#include "engine/rendering/vulkan/device/vk_instance.h"
+#include "engine/rendering/vulkan/execution/vk_frame_executor.h"
+#include "engine/rendering/vulkan/pipeline/vk_pipeline_manager.h"
+#include "engine/rendering/vulkan/presentation/vk_presentation_owner_internal.h"
+#include "engine/rendering/vulkan/resources/vk_resource_manager.h"
+#include "engine/rendering/vulkan/vk_common.h"
+#include "engine/rendering/vulkan/vk_copy_service.h"
+#include "engine/rendering/vulkan/vk_descriptor_binder.h"
+#include "engine/rendering/vulkan/vk_device.h"
+#include "engine/rendering/vulkan/vk_physical_device.h"
 
 #include <vulkan/vulkan.h>
 

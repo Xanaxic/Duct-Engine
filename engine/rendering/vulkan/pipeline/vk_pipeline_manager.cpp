@@ -2,7 +2,7 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/rhi/rhi_device.h"
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_common.h"
 
 #include <utility>
 

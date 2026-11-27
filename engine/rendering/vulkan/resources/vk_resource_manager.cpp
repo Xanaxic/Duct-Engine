@@ -1,6 +1,6 @@
 #include "vk_resource_manager.h"
 
-#include "vk_common.h"
+#include "engine/rendering/vulkan/vk_common.h"
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"

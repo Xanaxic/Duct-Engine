@@ -1,5 +1,5 @@
-#include "vk_command_list.h"
-#include "vk_device_internal.h"
+#include "engine/rendering/vulkan/vk_command_list.h"
+#include "engine/rendering/vulkan/vk_device_internal.h"
 
 #include "engine/core/error/result_macros.h"
 
