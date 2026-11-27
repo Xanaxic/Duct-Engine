@@ -78,6 +78,10 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_lighting_bake_inputs.cpp
     product/editor_lighting_bake.h
     product/editor_lighting_bake.cpp
+    product/editor_lighting_bake_gpu.cpp
+    product/editor_lighting_bake_internal.h
+    product/editor_lighting_bake_publication.cpp
+    product/editor_lighting_bake_status.cpp
     product/editor_lightmap_bake.h
     product/editor_lightmap_bake.cpp
     product/editor_irradiance_bake_processor.cpp
