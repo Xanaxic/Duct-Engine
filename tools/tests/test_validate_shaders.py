@@ -2,6 +2,9 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import struct
+import subprocess
+
+import pytest
 
 
 def load_validator_module():
@@ -290,3 +293,149 @@ def test_dxil_comparison_ignores_only_host_compiler_identity_and_container_hash(
     assert validator.NormalizeDxilDisassembly(windows) == validator.NormalizeDxilDisassembly(linux)
     assert validator.NormalizeDxilDisassembly(windows) != validator.NormalizeDxilDisassembly(linux.replace('add i32', 'sub i32'))
     assert validator.NormalizeDxilDisassembly(windows) != validator.NormalizeDxilDisassembly(linux.replace('outputValues', 'wrongBinding'))
+
+
+@pytest.mark.parametrize(("statement", "target"), [
+    ("if (alpha < cutoff) discard;", "vulkan1.2"),
+    ("clip(alpha - cutoff);", "vulkan1.2"),
+    ("// clip(alpha);\n/* discard; */ int clipCount = 0;", "vulkan1.3"),
+])
+def test_fragment_spirv_target_uses_included_discard_not_entry_name(tmp_path, monkeypatch,
+                                                                  statement, target):
+    validator = load_validator_module()
+    source = tmp_path / "unrelated_name.frag.hlsl"
+    source.write_text('#include "coverage.hlsli"\n', encoding="utf-8")
+    (tmp_path / "coverage.hlsli").write_text(statement, encoding="utf-8")
+    commands = []
+
+    def run(command):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(validator, "RunCommand", run)
+    assert validator.CompileHlsl(source, tmp_path / "dual.frag.spv", "dxc", True, [])
+    assert validator.CompileHlsl(source, tmp_path / "dual.frag.dxil", "dxc", False, [])
+    assert f"-fspv-target-env={target}" in commands[0]
+    assert "-spirv" not in commands[1]
+
+
+@pytest.mark.parametrize(("op", "rejected"), [
+    ("OpKill", False),
+    ("OpDemoteToHelperInvocation", True),
+    ("OpDemoteToHelperInvocationEXT", True),
+])
+def test_disassembly_rejects_helper_demotion(monkeypatch, op, rejected):
+    validator = load_validator_module()
+    monkeypatch.setattr(validator, "RunCommand", lambda command:
+                        subprocess.CompletedProcess(command, 0, f"               {op}\n", ""))
+    issues = []
+    validator.Disassemble(Path("depth.frag.spv"), "spirv-dis", issues)
+    assert bool(issues) == rejected
+    if rejected:
+        assert "must use OpKill" in issues[0]
+
+
+def test_clipped_graphics_abi_reads_spirv_locations_bindings_and_push_layout():
+    validator = load_validator_module()
+    source = Path("shadow_depth_clipped.vert.hlsl")
+    spirv = """\
+OpDecorate %in_var_POSITION Location 0
+OpDecorate %out_var_TEXCOORD3 Location 3
+OpDecorate %ClipPlane DescriptorSet 0
+OpDecorate %ClipPlane Binding 0
+OpMemberDecorate %push 0 Offset 0
+OpMemberDecorate %push 0 MatrixStride 16
+OpMemberDecorate %push 0 RowMajor
+OpMemberDecorate %push 1 Offset 64
+OpMemberDecorate %push 1 MatrixStride 16
+OpMemberDecorate %push 1 RowMajor
+OpDecorate %push Block
+OpMemberDecorate %plane 0 Offset 0
+%mat4v4float = OpTypeMatrix %v4float 4
+%push = OpTypeStruct %mat4v4float %mat4v4float
+%plane = OpTypeStruct %v4float
+%push_ptr = OpTypePointer PushConstant %push
+%plane_ptr = OpTypePointer Uniform %plane
+%ShadowDepthPush = OpVariable %push_ptr PushConstant
+%ClipPlane = OpVariable %plane_ptr Uniform
+"""
+    issues = []
+    validator.ValidateShadowDepthInterface(source, ".spv", spirv, issues)
+    assert issues == []
+    for original, changed, reason in (
+        ("Location 3", "Location 0", "locations"),
+        ("DescriptorSet 0", "DescriptorSet 1", "descriptor sets/bindings"),
+        ("Offset 64", "Offset 48", "128-byte push block"),
+        ("MatrixStride 16", "MatrixStride 32", "matrix strides of 16"),
+    ):
+        issues = []
+        validator.ValidateShadowDepthInterface(source, ".spv", spirv.replace(original, changed),
+                                               issues)
+        assert len(issues) == 1 and reason in issues[0]
+
+
+def test_clipped_graphics_abi_reads_dxil_signatures_registers_and_push_size():
+    validator = load_validator_module()
+    source = Path("shadow_depth_clipped.vert.hlsl")
+    dxil = """\
+; Input signature:
+;
+; Name                 Index   Mask Register SysValue  Format   Used
+; POSITION                 0   xyz         0     NONE   float   xyz
+;
+;
+; Output signature:
+;
+; SV_Position              0   xyzw        0      POS   float   xyzw
+; TEXCOORD                 3   x           1     NONE   float   x
+;
+;
+;       column_major float4x4 model;              ; Offset:    0
+;       column_major float4x4 shadowMatrix;       ; Offset:   64
+;   } ShadowDepthPush;                            ; Offset:    0 Size:   128
+;       float4 emitterPlane;                      ; Offset:    0
+;   } ClipPlane;                                  ; Offset:    0 Size:    16
+; ShadowDepthPush                    cbuffer      NA          NA     CB0     cb0,space2     1
+; ClipPlane                          cbuffer      NA          NA     CB1            cb0     1
+"""
+    issues = []
+    validator.ValidateShadowDepthInterface(source, ".dxil", dxil, issues)
+    assert issues == []
+    for original, changed, reason in (
+        ("TEXCOORD                 3", "TEXCOORD                 0", "semantics"),
+        ("x           1     NONE", "x           0     NONE", "semantics and registers"),
+        ("cb0,space2", "cb0,space1", "registers/spaces"),
+        ("Size:   128", "Size:    64", "ShadowDepthPush size/field offsets"),
+    ):
+        issues = []
+        validator.ValidateShadowDepthInterface(source, ".dxil", dxil.replace(original, changed),
+                                               issues)
+        assert len(issues) == 1 and reason in issues[0]
+
+
+def test_shadow_depth_manifest_requires_dxil_to_mirror_spirv_source(tmp_path):
+    validator = load_validator_module()
+    relative = "scene_renderer/shadows/shadow_depth_clipped.vert"
+    spirv = b"\x03\x02\x23\x07"
+    dxil = make_dxbc_container()
+    fixture_path(tmp_path, f"src/{relative}.hlsl").write_text(
+        "[[vk::push_constant]] ConstantBuffer<ShadowDepthConstants> ShadowDepthPush;\n")
+    fixture_path(tmp_path, f"compiled/{relative}.spv").write_bytes(spirv)
+    fixture_path(tmp_path, f"compiled/{relative}.dxil").write_bytes(dxil)
+    fixture_path(tmp_path, "compiled/other.vert.dxil").write_bytes(dxil)
+    package = "scene_renderer.shadow_depth_clipped"
+    write_package(tmp_path, [
+        package_row(package, "opaque", "vertex", "spirv", f"compiled/{relative}.spv",
+                    sha256_of(spirv)),
+        package_row(package, "opaque", "vertex", "dxil", f"compiled/{relative}.dxil",
+                    sha256_of(dxil)),
+    ], push_rows=[f"push|{package}|opaque|vertex|ShadowDepthPush|vertex|0|128"])
+    issues = []
+    validator.ValidateShaderPackageManifest(tmp_path, issues)
+    assert issues == []
+
+    manifest = tmp_path / "shader_packages.ductshader"
+    manifest.write_text(manifest.read_text().replace(f"compiled/{relative}.dxil",
+                                                     "compiled/other.vert.dxil"))
+    validator.ValidateShaderPackageManifest(tmp_path, issues)
+    assert len(issues) == 1 and "must mirror one HLSL source" in issues[0]

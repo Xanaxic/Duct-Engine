@@ -46,14 +46,21 @@ subtree; it does not load `src/`. The validator writes regenerated candidates to
 ## Clip-space ABI
 
 Duct logical clip space is Vulkan-style: `X` grows right, `Y` grows down, and `Z` is `[0, 1]`.
-GLSL is already native to that contract with the engine's positive-height Vulkan viewport. Every
-product HLSL vertex shader must cross the D3D12 boundary exactly once through
-`src/common/duct_d3d12_clip_space.hlsli::DuctLogicalClipToD3D12NativeClip`; D3D12's positive-height
-viewport maps native NDC Y in the opposite direction. Do not add backend-specific flips to ImGui
-push constants, UI coordinates, camera matrices, or individual draw sites.
+GLSL and HLSL compiled for Vulkan write logical clip coordinates directly. HLSL compiled for
+D3D12 crosses the boundary exactly once through
+`src/common/duct_d3d12_clip_space.hlsli::DuctLogicalClipToD3D12NativeClip`: the positive-height
+D3D12 viewport maps native NDC Y in the opposite direction. In single-source vertex shaders
+select this conversion only in the non-`__spirv__` branch. Do not add backend-specific flips to
+ImGui push constants, UI coordinates, camera matrices, or individual draw sites.
+If the clip adapter changes, rebuild the affected artifacts and update package minor revisions
+consistently across their stages and backends.
 
-When the adapter changes, rebuild the five affected `*.vs.dxil` artifacts with the manifest's DXC
-version and increment the package minor revision consistently for both stages and both backends.
+The shadow-depth packages build mirrored `.vert.spv` / `.vert.dxil` and `.frag.spv` /
+`.frag.dxil` artifacts from the same HLSL sources. The validator uses `vs_6_0` / `ps_6_0` and
+targets Vulkan 1.2 for HLSL fragment sources containing `discard` or `clip`. These fragments use
+`OpKill`; the renderer does not enable `shaderDemoteToHelperInvocation`.
+On D3D12 the fragment signature retains `SV_Position` even when unused: removing it changes the
+register packing of the interpolants and breaks vertex/fragment pipeline linkage.
 
 ## Validation
 
@@ -92,7 +99,6 @@ represents a read/write structured buffer; no storage-image or new texture-forma
 For fragment reads, declare `read_only_storage_buffer|fragment` in the resource row, using a GLSL
 `readonly buffer` or an HLSL `StructuredBuffer<T>` at a `t` register. This is one descriptor table
 on D3D12, without a sampler, and a storage descriptor with fragment read visibility on Vulkan.
-Graphics shaders retain their existing GLSL + HLSL sources.
 
 DXC comes from the manifest's fixed vcpkg baseline: `directx-dxc` 2026-05-27,
 [Microsoft release v1.9.2602.24](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2602.24),

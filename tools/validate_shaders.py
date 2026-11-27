@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Validate GLSL shader sources, committed bytecode artifacts, and the package manifest.
+"""Validate shader sources, committed bytecode artifacts, and the package manifest.
 
 Checks cover three layers:
   - GLSL sources are recompiled and compared against the committed SPIR-V disassembly.
+  - Selected HLSL sources are recompiled and compared against both backend disassemblies when
+    HLSL owns both artifacts. The shadow-depth family also checks the compiled graphics ABI.
   - Committed DXIL artifacts are structural DXBC containers and match the manifest sha256.
   - Manifest reflection names match the shader source identifiers for every declared slot, and a
     manifest group name must map to a single declared descriptor set per stage source.
@@ -149,17 +151,22 @@ def ParseGlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]]
     return declared, push_blocks
 
 
-def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]], set[str]]:
+def ReadHlslSources(source: Path) -> str:
     def Collect(path: Path, seen: set[Path]) -> str:
         path = path.resolve()
         if path in seen or not path.is_file():
             return ""
         seen.add(path)
-        source = path.read_text(encoding="utf-8")
+        source = re.sub(r"//[^\n]*|/\*.*?\*/", " ", path.read_text(encoding="utf-8"),
+                        flags=re.DOTALL)
         included = re.findall(r'^\s*#\s*include\s+"([^"]+)"', source, re.MULTILINE)
         return source + "\n" + "\n".join(Collect(path.parent / item, seen) for item in included)
 
-    text = Collect(source, set())
+    return Collect(source, set())
+
+
+def ParseHlslDeclarations(source: Path) -> tuple[dict[tuple[int, int], set[str]], set[str]]:
+    text = ReadHlslSources(source)
     # Preprocessor guards retain vk attributes for SPIR-V and register() for DXIL.
     text = re.sub(r"^\s*#.*$", "", text, flags=re.MULTILINE)
     declared: dict[tuple[int, int], set[str]] = {}
@@ -177,9 +184,10 @@ def CompileHlsl(source: Path, output: Path, dxc: str, spirv: bool, issues: list[
     profile = {"vert": "vs_6_0", "frag": "ps_6_0", "comp": "cs_6_0"}[source.name.split(".")[-2]]
     command = [dxc, "-T", requirement or profile, "-E", "main", "-HV", "2021", "-O3", "-WX"]
     if spirv:
-        # The masked pass uses OpKill; the renderer does not enable helper demotion.
-        target = ("vulkan1.2" if requirement or source.name == "scene_motion_dynamic_masked.frag.hlsl"
-                  else "vulkan1.3")
+        # DXC targets OpKill before Vulkan 1.3. The device does not enable helper demotion.
+        kills_fragments = profile == "ps_6_0" and re.search(
+            r"\b(?:discard\s*;|clip\s*\()", ReadHlslSources(source))
+        target = "vulkan1.2" if requirement or kills_fragments else "vulkan1.3"
         command += ["-spirv", f"-fspv-target-env={target}"]
         if requirement == "cs_6_5":
             command += ["-fspv-extension=SPV_KHR_ray_query"]
@@ -315,6 +323,152 @@ def ValidateRayQueryInterface(source: Path, extension: str, text: str, issues: l
         issues.append(f"{source}: {extension} lacks the required inline RayQuery or TLAS binding")
 
 
+def ValidateShadowDepthSpirv(text: str, vertex: bool, clipped: bool, masked: bool,
+                             varyings: dict[str, int]) -> list[str]:
+    lines = {tuple(line.split()) for line in text.splitlines() if line.strip()}
+    definitions = {line[0]: line[2:] for line in lines if len(line) >= 3 and line[1] == "="}
+    decorations = {(line[1], line[2]): line[3] for line in lines
+                   if len(line) == 4 and line[0] == "OpDecorate"}
+    issues: list[str] = []
+
+    def Pointee(variable: str, storage: str) -> str:
+        definition = definitions.get(variable, ())
+        if len(definition) != 3 or definition[0] != "OpVariable" or definition[2] != storage:
+            return ""
+        pointer_type = definitions.get(definition[1], ())
+        return pointer_type[2] if len(pointer_type) == 3 and pointer_type[:2] == (
+            "OpTypePointer", storage) else ""
+
+    vertex_inputs = {"POSITION": 0}
+    if masked:
+        vertex_inputs.update(TEXCOORD0=1, TEXCOORD1=2, COLOR0=3)
+    expected_locations = {f"%in_var_{name}": str(slot)
+                          for name, slot in (vertex_inputs if vertex else varyings).items()}
+    if vertex:
+        expected_locations.update({f"%out_var_{name}": str(slot) for name, slot in varyings.items()})
+    if ({var: value for (var, kind), value in decorations.items() if kind == "Location"} !=
+            expected_locations):
+        issues.append("graphics input/output locations do not match the shadow-depth ABI")
+
+    expected_bindings = {}
+    if vertex and clipped:
+        expected_bindings["%ClipPlane"] = ("0", "0")
+    if not vertex and masked:
+        expected_bindings.update({"%MaterialUniforms": ("1", "0"), "%albedoTexture": ("1", "1")})
+    bindings = {var: (decorations.get((var, "DescriptorSet")), value)
+                for (var, kind), value in decorations.items() if kind == "Binding"}
+    if bindings != expected_bindings:
+        issues.append("descriptor sets/bindings do not match the shadow-depth ABI")
+
+    if vertex:
+        block = Pointee("%ShadowDepthPush", "PushConstant")
+        members = definitions.get(block, ())
+        if (members != ("OpTypeStruct", "%mat4v4float", "%mat4v4float") or
+                definitions.get("%mat4v4float") != ("OpTypeMatrix", "%v4float", "4") or
+                ("OpDecorate", block, "Block") not in lines or
+                any(("OpMemberDecorate", block, member, prop, value) not in lines
+                    for member, offset in (("0", "0"), ("1", "64"))
+                    for prop, value in (("Offset", offset), ("MatrixStride", "16"))) or
+                any(("OpMemberDecorate", block, member, "RowMajor") not in lines
+                    for member in ("0", "1"))):
+            issues.append("ShadowDepthPush must be a 128-byte push block with two matrix strides of 16")
+        if clipped:
+            block = Pointee("%ClipPlane", "Uniform")
+            if (definitions.get(block) != ("OpTypeStruct", "%v4float") or
+                    ("OpMemberDecorate", block, "0", "Offset", "0") not in lines):
+                issues.append("ClipPlane must be a float4 uniform at offset 0")
+    else:
+        if ("OpKill",) not in lines:
+            issues.append("shadow-depth fragment discard must compile to OpKill")
+        if masked:
+            sampled = definitions.get(Pointee("%albedoTexture", "UniformConstant"), ())
+            image = (definitions.get(sampled[1], ())
+                     if len(sampled) == 2 and sampled[0] == "OpTypeSampledImage" else ())
+            if image != ("OpTypeImage", "%float", "2D", "2", "0", "0", "1", "Unknown"):
+                issues.append("albedoTexture must be a combined sampled float Texture2D")
+            block = Pointee("%MaterialUniforms", "Uniform")
+            members = definitions.get(block, ())
+            if (len(members) != 6 or members[:5] != ("OpTypeStruct",) + ("%v4float",) * 4 or
+                    definitions.get(members[-1]) != ("OpTypeArray", "%v4float", "%uint_10") or
+                    decorations.get((members[-1], "ArrayStride")) != "16" or
+                    any(("OpMemberDecorate", block, str(i), "Offset", str(16 * i)) not in lines
+                        for i in range(5))):
+                issues.append("MaterialUniforms must preserve field offsets and 16-byte UV array stride")
+    return issues
+
+
+def ValidateShadowDepthDxil(text: str, vertex: bool, clipped: bool, masked: bool) -> list[str]:
+    issues: list[str] = []
+
+    def Signature(section: str) -> dict[tuple[str, int], tuple[int, str]]:
+        table = text.split(f"; {section} signature:", 1)[-1].split(";\n;\n", 1)[0]
+        fields = re.findall(r"^;\s+(\w+)\s+(\d+)\s+([xyzw]+)\s+(\d+)\s+\w+\s+float\b",
+                            table, re.MULTILINE)
+        return {(name.upper(), int(index)): (int(register), mask)
+                for name, index, mask, register in fields}
+
+    attributes = {("POSITION", 0): (0, "xyz")}
+    if masked:
+        attributes.update({("TEXCOORD", 0): (1, "xy"), ("TEXCOORD", 1): (2, "xy"),
+                           ("COLOR", 0): (3, "xyzw")})
+    # D3D12 links both the semantics and packed hardware registers. Even when the
+    # pixel shader does not use SV_Position, removing it moves the other inputs.
+    interpolators = {("SV_POSITION", 0): (0, "xyzw")}
+    if masked:
+        interpolators.update({("TEXCOORD", 0): (1, "xy"), ("TEXCOORD", 1): (1, "zw"),
+                              ("TEXCOORD", 2): (2, "x")})
+    if clipped:
+        interpolators[("TEXCOORD", 3)] = (2, "y") if masked else (1, "x")
+    if (Signature("Input") != (attributes if vertex else interpolators) or
+            Signature("Output") != (interpolators if vertex else {})):
+        issues.append("graphics input/output semantics and registers do not match the shadow-depth ABI")
+
+    resources = {(name, kind, dimension, register, int(count))
+                 for name, kind, dimension, register, count in re.findall(
+                     r"^;\s+(\w+)\s+(\w+)\s+\w+\s+(\w+)\s+\w+\s+([cbstu]\w+(?:,space\d+)?)\s+(\d+)\s*$",
+                     text, re.MULTILINE)}
+    expected = set()
+    buffers = {}
+    if vertex:
+        expected.add(("ShadowDepthPush", "cbuffer", "NA", "cb0,space2", 1))
+        buffers["ShadowDepthPush"] = (128, {"column_major float4x4 model": 0,
+                                           "column_major float4x4 shadowMatrix": 64})
+        if clipped:
+            expected.add(("ClipPlane", "cbuffer", "NA", "cb0", 1))
+            buffers["ClipPlane"] = (16, {"float4 emitterPlane": 0})
+    elif masked:
+        expected.update({("MaterialUniforms", "cbuffer", "NA", "cb0,space1", 1),
+                         ("albedoSampler", "sampler", "NA", "s1,space1", 1),
+                         ("albedoTexture", "texture", "2d", "t1,space1", 1)})
+        buffers["MaterialUniforms"] = (224, {"float4 alphaParams": 48,
+                                             "float4 textureUvRows[10]": 64})
+    if resources != expected:
+        issues.append("registers/spaces do not match the shadow-depth ABI")
+    for name, (size, fields) in buffers.items():
+        if (not re.search(rf"}}\s+{name};\s+; Offset:\s*0 Size:\s*{size}\b", text) or
+                any(not re.search(rf"{re.escape(field)};\s+; Offset:\s*{offset}\b", text)
+                    for field, offset in fields.items())):
+            issues.append(f"{name} size/field offsets do not match the shadow-depth ABI")
+    return issues
+
+
+def ValidateShadowDepthInterface(source: Path, extension: str, text: str, issues: list[str]) -> None:
+    if not source.name.startswith("shadow_depth"):
+        return
+    vertex = source.name.endswith(".vert.hlsl")
+    clipped = "clipped" in source.name
+    masked = "_mask." in source.name or (vertex and not clipped)
+    varyings = {"TEXCOORD0": 0, "TEXCOORD1": 1, "TEXCOORD2": 2} if masked else {}
+    if clipped:
+        varyings["TEXCOORD3"] = 3
+    if extension == ".spv":
+        reflected = ValidateShadowDepthSpirv(text, vertex, clipped, masked, varyings)
+    else:
+        reflected = ValidateShadowDepthDxil(text, vertex, clipped, masked)
+    for issue in reflected:
+        issues.append(f"{source}: {extension}: {issue}")
+
+
 def ValidateHlsl(source: Path, src_root: Path, compiled_root: Path, build_dir: Path,
                  dxc: str, spirv_val: str, spirv_dis: str, issues: list[str],
                  requirement: str | None = None) -> None:
@@ -335,6 +489,7 @@ def ValidateHlsl(source: Path, src_root: Path, compiled_root: Path, build_dir: P
             before = Disassemble(committed, spirv_dis, issues)
             after = Disassemble(compiled, spirv_dis, issues)
             if before is not None:
+                ValidateShadowDepthInterface(source, extension, before, issues)
                 ValidateVolumeImageInterface(source, extension, before, issues)
                 if requirement == "cs_6_5":
                     ValidateRayQueryInterface(source, extension, before, issues)
@@ -344,6 +499,7 @@ def ValidateHlsl(source: Path, src_root: Path, compiled_root: Path, build_dir: P
             before = DisassembleDxil(committed, dxc, issues)
             after = DisassembleDxil(compiled, dxc, issues)
             if before is not None:
+                ValidateShadowDepthInterface(source, extension, before, issues)
                 ValidateVolumeImageInterface(source, extension, before, issues)
                 if requirement == "cs_6_5":
                     ValidateRayQueryInterface(source, extension, before, issues)
@@ -432,6 +588,7 @@ def DiscoverGraphicsHlslSources(src_root: Path) -> list[Path]:
         set((src_root / "postprocess").rglob("tonemap_*bloom.frag.hlsl"))
         | set((scene / "motion").rglob("scene_motion_dynamic*.hlsl"))
         | set((scene / "sky").glob("physical_sky.*.hlsl"))
+        | set((scene / "shadows").rglob("shadow_depth*.hlsl"))
         | set((scene / "forward" / "variants" / "froxel").glob("scene*_froxel.frag.hlsl"))
     )
 
@@ -492,6 +649,9 @@ def Disassemble(spv_path: Path, spirv_dis: str, issues: list[str]) -> str | None
     if result.returncode != 0:
         AppendCommandFailure(issues, f"disassemble {spv_path}", command, result)
         return None
+    if re.search(r"^\s*OpDemoteToHelperInvocation(?:EXT)?\s*$", result.stdout, re.MULTILINE):
+        issues.append(f"{spv_path}: OpDemoteToHelperInvocation requires a device feature "
+                      "the renderer does not enable; fragment discard must use OpKill")
     return NormalizeDisassembly(result.stdout)
 
 
@@ -574,7 +734,7 @@ def ValidateArtifactHash(manifest: Path, line_number: int, artifact_path: Path,
             f"manifest declares {declared_hash.lower()}, file hashes to {actual_hash}")
 
 
-def ValidateReflectionNames(glsl_sources: dict[tuple[str, str, str], Path],
+def ValidateReflectionNames(stage_sources: dict[tuple[str, str, str], Path],
                             packages: set[tuple[str, str, str]],
                             resource_rows: list[tuple[int, str, str, str, str, str, int, str]],
                             push_rows: list[tuple[int, str, str, str, str]],
@@ -585,7 +745,7 @@ def ValidateReflectionNames(glsl_sources: dict[tuple[str, str, str], Path],
     def SourceDeclarations(key: tuple[str, str, str]) -> tuple[dict[tuple[int, int], set[str]],
                                                              set[str]]:
         if key not in declarations:
-            source = glsl_sources.get(key)
+            source = stage_sources.get(key)
             if source is None or not source.is_file():
                 declarations[key] = ({}, set())
             else:
@@ -594,7 +754,7 @@ def ValidateReflectionNames(glsl_sources: dict[tuple[str, str, str], Path],
         return declarations[key]
 
     def SourceLabel(key: tuple[str, str, str]) -> str:
-        source = glsl_sources.get(key)
+        source = stage_sources.get(key)
         if source is None:
             return "no SPIR-V package row"
         return str(source)
@@ -659,8 +819,10 @@ def ValidateReflectionNames(glsl_sources: dict[tuple[str, str, str], Path],
         if (package_id, variant, stage, group, slot) in SOURCE_MATCH_EXEMPTIONS:
             continue
         if declared_names:
+            source = stage_sources[key]
+            language = "HLSL" if source.suffix == ".hlsl" else "GLSL"
             issues.append(
-                f"resource {group}|{name}|{slot} does not match the GLSL declaration at line "
+                f"resource {group}|{name}|{slot} does not match the {language} declaration at line "
                 f"{line_number} (found {sorted(declared_names)} in {SourceLabel(key)})")
         else:
             issues.append(
@@ -675,7 +837,7 @@ def ValidateReflectionNames(glsl_sources: dict[tuple[str, str, str], Path],
         if (package_id, variant, stage) in SOURCE_MATCH_PUSH_EXEMPTIONS:
             continue
         issues.append(
-            f"push constant {name} at line {line_number} has no matching GLSL block in "
+            f"push constant {name} at line {line_number} has no matching shader block in "
             f"{SourceLabel(key)}")
 
 
@@ -688,7 +850,8 @@ def ValidateShaderPackageManifest(package_root: Path, issues: list[str]) -> dict
     compiled_root = package_root / "compiled"
 
     packages: set[tuple[str, str, str]] = set()
-    glsl_sources: dict[tuple[str, str, str], Path] = {}
+    stage_sources: dict[tuple[str, str, str], Path] = {}
+    shadow_artifacts: dict[tuple[str, str, str], dict[str, Path]] = {}
     resource_rows: list[tuple[int, str, str, str, str, str, int, str]] = []
     push_rows: list[tuple[int, str, str, str, str]] = []
     manifest_version = ""
@@ -757,14 +920,20 @@ def ValidateShaderPackageManifest(package_root: Path, issues: list[str]) -> dict
                     for problem in ValidateDxilContainer(artifact_path,
                                                          artifact_path.read_bytes()):
                         issues.append(f"{manifest}:{line_number}: {problem}")
+            key = (package_id, variant, stage)
+            if package_id in ("scene_renderer.shadow_depth", "scene_renderer.shadow_depth_clipped"):
+                artifacts = shadow_artifacts.setdefault(key, {})
+                if bytecode_format in artifacts:
+                    issues.append(f"{manifest}:{line_number}: duplicate shadow-depth {bytecode_format} artifact")
+                artifacts[bytecode_format] = artifact_path
             if bytecode_format == "spirv":
                 glsl_source = (src_root / relative).with_suffix(".glsl")
                 hlsl_source = (src_root / relative).with_suffix(".hlsl")
-                glsl_sources[(package_id, variant, stage)] = (
+                stage_sources[key] = (
                     hlsl_source if not glsl_source.is_file() and hlsl_source.is_file()
                     else glsl_source
                 )
-            packages.add((package_id, variant, stage))
+            packages.add(key)
             continue
         if row == "resource":
             if len(parts) not in (9, 10):
@@ -843,11 +1012,17 @@ def ValidateShaderPackageManifest(package_root: Path, issues: list[str]) -> dict
         issues.append(f"{manifest}: missing version row")
     if tlas_stages != set(requirements):
         issues.append(f"{manifest}: inline_ray_query and acceleration_structure must be declared together")
-    ValidateReflectionNames(glsl_sources, packages, resource_rows, push_rows, issues)
+    ValidateReflectionNames(stage_sources, packages, resource_rows, push_rows, issues)
+    for key, artifacts in shadow_artifacts.items():
+        source = stage_sources.get(key)
+        expected_dxil = ((compiled_root / source.relative_to(src_root)).with_suffix(".dxil")
+                         if source is not None and source.suffix == ".hlsl" else None)
+        if expected_dxil is None or artifacts.get("dxil") != expected_dxil:
+            issues.append(f"{manifest}: {key}: shadow-depth SPIR-V and DXIL must mirror one HLSL source")
 
     profiles = {}
     for key, profile in requirements.items():
-        source = glsl_sources.get(key)
+        source = stage_sources.get(key)
         if source is None or source.suffix != ".hlsl":
             issues.append(f"{manifest}: required {profile} stage must have a SPIR-V HLSL source: {key}")
             continue
@@ -906,7 +1081,8 @@ def main() -> int:
 
     version = RunCommand([dxc, "--version"])
     if version.returncode != 0 or "d355aa83" not in version.stdout:
-        print("Compute shaders require the baseline DXC commit d355aa83 (directx-dxc 2026-05-27).", file=sys.stderr)
+        print("HLSL validation requires the baseline DXC commit d355aa83 (directx-dxc 2026-05-27).",
+              file=sys.stderr)
         return 2
     print(f"DXC: {version.stdout.strip()}")
     issues: list[str] = []

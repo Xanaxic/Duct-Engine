@@ -1,14 +1,25 @@
-#include "../shared/material_uniforms.hlsli"
-Texture2D albedoTexture : register(t1, space1);
-SamplerState albedoSampler : register(s1, space1);
+#include "../shared/scene_material_coverage.hlsli"
+
 struct PixelInput {
+#ifndef __spirv__
     float4 position : SV_Position;
+#endif
+#ifdef __spirv__
+    [[vk::location(0)]]
+#endif
     float2 uv : TEXCOORD0;
+#ifdef __spirv__
+    [[vk::location(1)]]
+#endif
     float2 uv1 : TEXCOORD1;
+#ifdef __spirv__
+    [[vk::location(2)]]
+#endif
     float alpha : TEXCOORD2;
 };
+
 void main(PixelInput input) {
-    float3 uv = float3(textureUvRows[0].w > 0.5 ? input.uv1 : input.uv, 1.0);
-    float2 transformed = float2(dot(textureUvRows[0].xyz, uv), dot(textureUvRows[1].xyz, uv));
-    clip(albedoTexture.Sample(albedoSampler, transformed).a * baseColorFactor.a * input.alpha - alphaParams.x);
+    const float2 uv = MaterialUv(input.uv, input.uv1, 0);
+    const float alpha = MaterialBaseAlpha(albedoTexture.Sample(albedoSampler, uv).a, input.alpha);
+    if (alpha < alphaParams.x) discard;
 }

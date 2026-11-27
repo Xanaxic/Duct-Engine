@@ -1,34 +1,77 @@
 #include "../../common/duct_d3d12_clip_space.hlsli"
-cbuffer ShadowDepthPush : register(b0, space2) {
+
+struct ShadowDepthConstants {
     float4x4 model;
     float4x4 shadowMatrix;
 };
+
+#ifdef __spirv__
+[[vk::push_constant]] ConstantBuffer<ShadowDepthConstants> ShadowDepthPush;
+#else
+ConstantBuffer<ShadowDepthConstants> ShadowDepthPush : register(b0, space2);
+#endif
+
+#ifdef __spirv__
+[[vk::binding(0, 0)]]
+#endif
 cbuffer ClipPlane : register(b0, space0) {
     float4 emitterPlane;
 };
+
 struct VertexInput {
+#ifdef __spirv__
+    [[vk::location(0)]]
+#endif
     float3 position : POSITION;
-#if defined(CLIPPED_SHADOW_MASK)
+#ifdef CLIPPED_SHADOW_MASK
+#ifdef __spirv__
+    [[vk::location(1)]]
+#endif
     float2 uv : TEXCOORD0;
+#ifdef __spirv__
+    [[vk::location(2)]]
+#endif
     float2 uv1 : TEXCOORD1;
+#ifdef __spirv__
+    [[vk::location(3)]]
+#endif
     float4 color : COLOR0;
 #endif
 };
+
 struct VertexOutput {
     float4 position : SV_Position;
-#if defined(CLIPPED_SHADOW_MASK)
+#ifdef CLIPPED_SHADOW_MASK
+#ifdef __spirv__
+    [[vk::location(0)]]
+#endif
     float2 uv : TEXCOORD0;
+#ifdef __spirv__
+    [[vk::location(1)]]
+#endif
     float2 uv1 : TEXCOORD1;
+#ifdef __spirv__
+    [[vk::location(2)]]
+#endif
     float alpha : TEXCOORD2;
+#endif
+#ifdef __spirv__
+    [[vk::location(3)]]
 #endif
     float planeDist : TEXCOORD3;
 };
+
 VertexOutput main(VertexInput input) {
     VertexOutput output;
-    const float4 worldPos = mul(model, float4(input.position, 1.0));
-    output.position = DuctLogicalClipToD3D12NativeClip(mul(shadowMatrix, worldPos));
+    const float4 worldPos = mul(ShadowDepthPush.model, float4(input.position, 1.0));
+    const float4 logicalClip = mul(ShadowDepthPush.shadowMatrix, worldPos);
+#ifdef __spirv__
+    output.position = logicalClip;
+#else
+    output.position = DuctLogicalClipToD3D12NativeClip(logicalClip);
+#endif
     output.planeDist = dot(worldPos.xyz, emitterPlane.xyz) + emitterPlane.w;
-#if defined(CLIPPED_SHADOW_MASK)
+#ifdef CLIPPED_SHADOW_MASK
     output.uv = input.uv;
     output.uv1 = input.uv1;
     output.alpha = input.color.a;

@@ -538,6 +538,43 @@ TEST_F(ForwardLocalShadowDepth, RectangleClipsAtEmitterAndRetainsMirroredAlphaMa
               0);
 }
 
+TEST_F(ForwardLocalShadowDepth, RotatedRectangleKeepsOffCenterMaskedDepthInLogicalRows) {
+    using namespace duct;
+    const auto prepared = BeginScene();
+    ASSERT_TRUE(prepared.IsOk()) << FormatError(prepared.GetError());
+    const auto lamp = scene_->scene.CreateEntity().Unwrap();
+    const scene::Transform emitter{.position = {.2F, -.1F, .15F},
+                                   .rotation = math::Quat::FromAxisAngle({0, 1, 0}, .36F)};
+    ASSERT_TRUE(scene_->scene.SetTransform(lamp, emitter).IsOk());
+    ASSERT_TRUE(
+        scene_->world
+            .AddComponent<scene::RectangleLight>(
+                lamp,
+                scene::RectangleLight{.width = 1, .height = 1, .range = 4, .castsShadow = true})
+            .IsOk());
+
+    const auto center = emitter.position + emitter.rotation.RotateVector({0, .5F, 1.45F});
+    ASSERT_TRUE(Quad(0, {0, 0, 1}, .28F, true, false, center).IsOk());
+
+    auto image = ReadAtlas();
+    ASSERT_TRUE(image.IsOk()) << FormatError(image.GetError());
+    const auto project = [&](float3 point) {
+        const auto local = emitter.rotation.Conjugate().RotateVector(point - emitter.position);
+        constexpr float halfCore = (kTile - 2 * render_pipeline_forward::kLocalShadowGutter) / 2.F;
+        return std::array{static_cast<unsigned>(kTile / 2.F - halfCore * local.x / local.z),
+                          static_cast<unsigned>(kTile / 2.F - halfCore * local.y / local.z)};
+    };
+    const auto [solidX, solidY] = project(center + float3{.16F, 0, 0});
+    const auto [holeX, holeY] = project(center - float3{.16F, 0, 0});
+    ASSERT_LT(solidY, kTile / 2);
+    ASSERT_LT(holeY, kTile / 2);
+    const auto& pixels = image.Unwrap();
+    constexpr unsigned kForwardFace = 4;
+    EXPECT_LT(Pixel(pixels, kForwardFace, solidX, solidY), 1.F);
+    EXPECT_EQ(Pixel(pixels, kForwardFace, holeX, holeY), 1.F);
+    EXPECT_EQ(Pixel(pixels, kForwardFace, solidX, kTile - 1 - solidY), 1.F);
+}
+
 TEST_F(ForwardLocalShadowDepth, RejectedLightSetWarnsOnceAcrossSubmittedFrames) {
     using namespace duct;
     const auto logged = log::Init({.enableFileSink = false});
