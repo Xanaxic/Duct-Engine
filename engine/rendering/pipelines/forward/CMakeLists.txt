@@ -3,6 +3,7 @@ add_library(duct_render_pipeline_forward STATIC
     cascaded_shadow_manager.h
     forward_environment.cpp
     forward_environment.h
+    forward_frame_physicalization.cpp
     forward_frame_target_manager.cpp
     forward_frame_target_manager.h
     forward_frame_uniforms.cpp
@@ -15,6 +16,8 @@ add_library(duct_render_pipeline_forward STATIC
     forward_gtao_pass.h
     forward_temporal_pass.cpp
     forward_temporal_pass.h
+    forward_view_graph.cpp
+    forward_view_preparation.cpp
     forward_lightmap_binding.cpp
     forward_lightmap_binding.h
     forward_light_clusters.cpp
@@ -85,6 +88,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     cascaded_shadow_manager.h
     forward_environment.cpp
     forward_environment.h
+    forward_frame_physicalization.cpp
     forward_frame_target_manager.cpp
     forward_frame_target_manager.h
     forward_frame_uniforms.cpp
@@ -97,6 +101,8 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
     forward_gtao_pass.h
     forward_temporal_pass.cpp
     forward_temporal_pass.h
+    forward_view_graph.cpp
+    forward_view_preparation.cpp
     forward_lightmap_binding.cpp
     forward_lightmap_binding.h
     forward_light_clusters.cpp

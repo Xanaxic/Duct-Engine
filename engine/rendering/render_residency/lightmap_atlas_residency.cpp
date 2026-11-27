@@ -2,6 +2,7 @@
 
 #include "engine/core/error/result_macros.h"
 #include "engine/rendering/gpu_runtime/gpu_runtime.h"
+#include "engine/rendering/render_residency/render_residency_internal.h"
 #include "engine/rendering/rhi/rhi_device.h"
 #include "engine/resource/resource_types/lightmap_codec.h"
 
@@ -11,6 +12,9 @@
 #include <numeric>
 
 namespace duct::render_residency {
+
+using detail::RetireOrFatal;
+
 namespace {
 
 constexpr auto kFormat = rhi::Format::R16G16B16A16_SFloat;
@@ -155,6 +159,72 @@ auto UploadLightmapAtlas(rhi::Device& device, gpu_runtime::Runtime& gpu,
         return R::Err(std::move(error));
     }
     return R::Ok(record);
+}
+
+auto Manager::GetLightmapFallback(UploadTransaction* transaction)
+    -> Result<std::reference_wrapper<const LightmapAtlasRecord>> {
+    if (!DeviceAvailable())
+        return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Err(
+            ErrorCode::DeviceLost, "Cannot prepare lightmap fallback without a live device",
+            ErrorSubsystem::Rendering);
+    DUCT_TRY(ValidateUploadTransaction(transaction));
+    if (!lightmapFallback_) {
+        DUCT_TRY_ASSIGN(lightmapFallback_,
+                        UploadLightmapAtlas(*device_, *gpuRuntime_,
+                                            {.pageWidth = 1,
+                                             .pageHeight = 1,
+                                             .planes = resource::LightmapPlaneSource::FromMemory(
+                                                 std::vector<std::byte>(16))},
+                                            transaction ? &transaction->impl_->batch : nullptr));
+        // Only the owning transaction can see the queued fallback before it commits.
+        if (transaction != nullptr) {
+            transaction->impl_->rollbackActions.emplace_back([this] {
+                if (lightmapFallback_) {
+                    DestroyLightmapRecord(*lightmapFallback_);
+                    lightmapFallback_.reset();
+                }
+            });
+        }
+    }
+    return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Ok(
+        std::cref(*lightmapFallback_));
+}
+
+auto Manager::GetOrUploadLightmap(LightmapHandle handle, const resource::LightmapResource& lightmap)
+    -> Result<std::reference_wrapper<const LightmapAtlasRecord>> {
+    if (!DeviceAvailable())
+        return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Err(
+            ErrorCode::DeviceLost, "Cannot prepare lightmap atlas without a live device",
+            ErrorSubsystem::Rendering);
+    const auto existing = lightmaps_.find(handle);
+    if (existing != lightmaps_.end())
+        return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Ok(
+            std::cref(existing->second));
+    DUCT_TRY_ASSIGN(auto uploaded, UploadLightmapAtlas(*device_, *gpuRuntime_, lightmap.GetDesc()));
+    const auto inserted = lightmaps_.emplace(handle, std::move(uploaded)).first;
+    RecomputeMetrics();
+    return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Ok(
+        std::cref(inserted->second));
+}
+
+void Manager::DestroyLightmapRecord(LightmapAtlasRecord& record) noexcept {
+    AbandonGenerationIfDeviceLost();
+    if (!deviceLost_ && gpuRuntime_ != nullptr) {
+        const rhi::GpuRetirementToken token{.progress = device_->GetLastSubmittedGpuProgress()};
+        if (token.IsValid()) {
+            const auto retireRectangles = gpuRuntime_->RetireBuffer(record.rectangles, token);
+            if (retireRectangles.IsErr())
+                Fatal("render_residency", retireRectangles.GetError());
+            const auto retireAtlas = gpuRuntime_->RetireTexture(record.atlas, token);
+            if (retireAtlas.IsErr())
+                Fatal("render_residency", retireAtlas.GetError());
+        } else {
+            // All uploads to an atlas are blocking. With no submitted frame it has no GPU readers.
+            RetireOrFatal(*gpuRuntime_, record.rectangles, "lightmap_surface_rectangles");
+            RetireOrFatal(*gpuRuntime_, record.atlas, "lightmap_atlas_array");
+        }
+    }
+    record = {};
 }
 
 } // namespace duct::render_residency

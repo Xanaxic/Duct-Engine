@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/log/log.h"
 #include "engine/rendering/pipelines/forward/camera_medium_pass.h"
 #include "engine/rendering/pipelines/forward/cascaded_shadow_manager.h"
 #include "engine/rendering/pipelines/forward/forward_contact_shadow_pass.h"
@@ -49,6 +50,12 @@ class RenderSceneSource;
 } // namespace duct::scene_renderer
 
 namespace duct::render_pipeline_forward {
+
+namespace detail {
+
+inline constexpr log::Category kLogCategory{"ForwardRenderPipeline"};
+
+} // namespace detail
 
 struct FrameGraphContext {
     rhi::PresentationTargetHandle primaryPresentationTarget{};
