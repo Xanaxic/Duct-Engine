@@ -16,6 +16,12 @@ NATIVE_UI_ALLOWED_PATHS = {
     "tests/unit/editor_app/test_editor_workspace_composition.cpp",
     # End-to-end input ownership proofs drive native input, then assert public product results.
     "tests/unit/editor_app/test_editor_product_projection.cpp",
+    "tests/unit/editor_app/test_editor_product_play_input.cpp",
+    "tests/unit/editor_app/test_editor_product_workbench_input.cpp",
+    "tests/unit/editor_app/test_editor_product_viewport_menus.cpp",
+    "tests/unit/editor_app/test_editor_product_command_menus.cpp",
+    "tests/unit/editor_app/editor_product_path_fixture.cpp",
+    "tests/unit/editor_app/editor_product_menu_fixture.cpp",
     # Host lifecycle integration verifies cancellation of native keys through the real backend.
     "tests/unit/editor_app/test_editor_product_ui_host.cpp",
     "tests/unit/editor_surfaces/test_editor_asset_browser_surface_contract.cpp",

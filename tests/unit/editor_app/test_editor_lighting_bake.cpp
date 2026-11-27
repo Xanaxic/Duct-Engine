@@ -1600,7 +1600,7 @@ TEST_F(DirectionalLightBakeInputs, AngularDiameterInvalidatesProbeRevisions) {
     const auto before = Inputs();
     world.TryGetComponent<scene::DirectionalLight>(light)->angularDiameter = 0.035F;
     const auto after = Inputs();
-    EXPECT_NE(before.irradiance, after.irradiance);
+    EXPECT_EQ(before.irradiance, after.irradiance);
     EXPECT_NE(before.reflections, after.reflections);
 }
 

@@ -186,6 +186,12 @@ endif()
 duct_add_gtest(duct_test_editor_product_projection
     SOURCES
         test_editor_product_projection.cpp
+        test_editor_product_play_input.cpp
+        test_editor_product_workbench_input.cpp
+        test_editor_product_viewport_menus.cpp
+        test_editor_product_command_menus.cpp
+        editor_product_path_fixture.cpp
+        editor_product_menu_fixture.cpp
         test_editor_product_settings.cpp
         test_editor_product_floating_tool_windows.cpp
         test_editor_workspace_intent_accumulator.cpp
@@ -196,9 +202,6 @@ duct_add_gtest(duct_test_editor_product_projection
         duct_core
     LABELS "unit;editor_app"
     PROPERTIES ${DUCT_EDITOR_PRODUCT_PROJECTION_TEST_PROPERTIES}
-)
-set_source_files_properties(test_editor_product_projection.cpp PROPERTIES
-    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>"
 )
 
 find_package(imgui CONFIG REQUIRED)
@@ -346,7 +349,12 @@ duct_add_gtest(duct_test_editor_box_placement
 )
 
 duct_add_gtest(duct_test_editor_utility_pane_integration
-    SOURCES test_editor_utility_pane_integration.cpp test_editor_project_assets.cpp
+    SOURCES
+        test_editor_utility_pane_integration.cpp
+        test_editor_project_assets.cpp
+        test_editor_project_asset_file_operations.cpp
+        test_editor_project_mesh_placement.cpp
+        test_editor_project_lighting_publication.cpp
             test_editor_lighting_bake.cpp test_ray_bake_scene.cpp
             test_editor_asset_browser_projector.cpp
             test_editor_asset_browser_operations.cpp
@@ -370,6 +378,9 @@ duct_add_gtest(duct_test_editor_workspace
         test_editor_scene_workspace_policy.cpp
         test_editor_workspace_geometry.cpp
         test_editor_workspace_session.cpp
+        test_editor_workspace_docking.cpp
+        test_editor_workspace_floating.cpp
+        editor_workspace_session_fixture.cpp
         test_editor_workspace_codec.cpp
         test_editor_workspace_composition.cpp
     LIBS
