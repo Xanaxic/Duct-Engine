@@ -8,7 +8,8 @@
 
 namespace duct::gpu_runtime {
 class Runtime;
-}
+class UploadBatch;
+} // namespace duct::gpu_runtime
 namespace duct::resource {
 struct LightmapResourceDesc;
 }
@@ -31,7 +32,8 @@ struct LightmapAtlasRecord {
                                       std::size_t surfaceCount) -> Result<std::uint64_t>;
 
 [[nodiscard]] auto UploadLightmapAtlas(rhi::Device& device, gpu_runtime::Runtime& gpu,
-                                       const resource::LightmapResourceDesc& desc)
+                                       const resource::LightmapResourceDesc& desc,
+                                       gpu_runtime::UploadBatch* fallbackBatch = nullptr)
     -> Result<LightmapAtlasRecord>;
 
 } // namespace duct::render_residency

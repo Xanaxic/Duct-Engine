@@ -391,7 +391,7 @@ class Manager {
     [[nodiscard]] auto GetOrUploadIrradianceVolumes(std::span<const IrradianceVolumeInput> volumes,
                                                     UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const IrradianceVolumeRecord>>;
-    [[nodiscard]] auto GetLightmapFallback()
+    [[nodiscard]] auto GetLightmapFallback(UploadTransaction* transaction = nullptr)
         -> Result<std::reference_wrapper<const LightmapAtlasRecord>>;
     [[nodiscard]] auto GetOrUploadLightmap(resource::Handle<resource::LightmapResource> handle,
                                            const resource::LightmapResource& lightmap)

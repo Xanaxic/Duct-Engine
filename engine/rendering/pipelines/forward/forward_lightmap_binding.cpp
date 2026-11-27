@@ -13,10 +13,11 @@
 namespace duct::render_pipeline_forward {
 
 auto PrepareLightmapBinding(render_residency::Manager& residency, resource::Registry& resources,
-                            resource::Handle<resource::LightmapResource> atlas)
+                            resource::Handle<resource::LightmapResource> atlas,
+                            render_residency::UploadTransaction* upload)
     -> Result<ForwardLightmapBinding> {
     if (atlas.IsNull()) {
-        DUCT_TRY_ASSIGN(const auto fallback, residency.GetLightmapFallback());
+        DUCT_TRY_ASSIGN(const auto fallback, residency.GetLightmapFallback(upload));
         return Result<ForwardLightmapBinding>::Ok(
             {.image = {.texture = fallback.get().atlas}, .rectangles = fallback.get().rectangles});
     }

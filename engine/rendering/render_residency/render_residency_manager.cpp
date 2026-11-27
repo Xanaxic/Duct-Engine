@@ -875,18 +875,30 @@ auto Manager::AcquireRayBuildMesh(resource::Handle<resource::MeshResource> handl
     return Result<render::RayBuildMeshLease>::Ok(record.rayBuildMesh);
 }
 
-auto Manager::GetLightmapFallback() -> Result<std::reference_wrapper<const LightmapAtlasRecord>> {
+auto Manager::GetLightmapFallback(UploadTransaction* transaction)
+    -> Result<std::reference_wrapper<const LightmapAtlasRecord>> {
     if (!DeviceAvailable())
         return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Err(
             ErrorCode::DeviceLost, "Cannot prepare lightmap fallback without a live device",
             ErrorSubsystem::Rendering);
+    DUCT_TRY(ValidateUploadTransaction(transaction));
     if (!lightmapFallback_) {
         DUCT_TRY_ASSIGN(lightmapFallback_,
                         UploadLightmapAtlas(*device_, *gpuRuntime_,
                                             {.pageWidth = 1,
                                              .pageHeight = 1,
                                              .planes = resource::LightmapPlaneSource::FromMemory(
-                                                 std::vector<std::byte>(16))}));
+                                                 std::vector<std::byte>(16))},
+                                            transaction ? &transaction->impl_->batch : nullptr));
+        // Only the owning transaction can see the queued fallback before it commits.
+        if (transaction != nullptr) {
+            transaction->impl_->rollbackActions.emplace_back([this] {
+                if (lightmapFallback_) {
+                    DestroyLightmapRecord(*lightmapFallback_);
+                    lightmapFallback_.reset();
+                }
+            });
+        }
     }
     return Result<std::reference_wrapper<const LightmapAtlasRecord>>::Ok(
         std::cref(*lightmapFallback_));

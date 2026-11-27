@@ -55,10 +55,13 @@ auto LightmapAtlasBytes(const rhi::Device& device, std::uint32_t width, std::uin
 }
 
 auto UploadLightmapAtlas(rhi::Device& device, gpu_runtime::Runtime& gpu,
-                         const resource::LightmapResourceDesc& desc)
-    -> Result<LightmapAtlasRecord> {
+                         const resource::LightmapResourceDesc& desc,
+                         gpu_runtime::UploadBatch* fallbackBatch) -> Result<LightmapAtlasRecord> {
     using R = Result<LightmapAtlasRecord>;
     if (!desc.surfaces.empty()) {
+        if (fallbackBatch != nullptr)
+            return R::Err(ErrorCode::InvalidData, "Only the zero lightmap fallback can be batched",
+                          ErrorSubsystem::Rendering);
         DUCT_TRY(resource::ValidateLightmapLayout(desc));
     } else if (desc.pageWidth != 1 || desc.pageHeight != 1 || desc.pageCount != 1 ||
                desc.planes.ByteCount() != 16) {
@@ -110,15 +113,20 @@ auto UploadLightmapAtlas(rhi::Device& device, gpu_runtime::Runtime& gpu,
                 const auto count = std::min(rows, desc.pageHeight - y);
                 const auto data = std::span{band}.first(row * count);
                 DUCT_TRY(desc.ReadPlaneRows(layer / 2, layer % 2, y, count, data, row));
-                DUCT_TRY_ASSIGN(const auto ticket, gpu.UploadTexture2D({.dst = record.atlas,
-                                                                        .arrayLayer = layer,
-                                                                        .offsetY = y,
-                                                                        .width = texture.width,
-                                                                        .height = count,
-                                                                        .rowPitch = row,
-                                                                        .format = kFormat,
-                                                                        .data = data}));
-                DUCT_TRY(gpu.ConsumeUpload(ticket));
+                const gpu_runtime::TextureUploadRequest request{.dst = record.atlas,
+                                                                .arrayLayer = layer,
+                                                                .offsetY = y,
+                                                                .width = texture.width,
+                                                                .height = count,
+                                                                .rowPitch = row,
+                                                                .format = kFormat,
+                                                                .data = data};
+                if (fallbackBatch != nullptr) {
+                    DUCT_TRY(gpu.QueueUpload(*fallbackBatch, request));
+                } else {
+                    DUCT_TRY_ASSIGN(const auto ticket, gpu.UploadTexture2D(request));
+                    DUCT_TRY(gpu.ConsumeUpload(ticket));
+                }
                 y += count;
             }
         }
@@ -128,11 +136,12 @@ auto UploadLightmapAtlas(rhi::Device& device, gpu_runtime::Runtime& gpu,
             rects.push_back(surface.uvScaleBias);
         rects.push_back({});
         DUCT_TRY_ASSIGN(record.rectangles, gpu.CreateBuffer(RectDesc(desc.surfaces.size())));
-        DUCT_TRY_ASSIGN(
-            const auto ticket,
-            gpu.UploadBuffer({.dst = record.rectangles, .data = std::as_bytes(std::span{rects})}));
-        DUCT_TRY(gpu.ConsumeUpload(ticket));
-        return Result<void>::Ok();
+        const gpu_runtime::BufferUploadRequest request{.dst = record.rectangles,
+                                                       .data = std::as_bytes(std::span{rects})};
+        if (fallbackBatch != nullptr)
+            return gpu.QueueUpload(*fallbackBatch, request);
+        DUCT_TRY_ASSIGN(const auto ticket, gpu.UploadBuffer(request));
+        return gpu.ConsumeUpload(ticket);
     }();
     if (upload.IsErr()) {
         auto error = std::move(upload).TakeError().WithContext(Describe(desc, payloadBytes));

@@ -990,7 +990,7 @@ auto PipelineInstance::PrepareGpuFrame(render::FrameSerial serial) -> Result<voi
         if (shaded && !view.preparingLocalShadows) {
             DUCT_TRY_ASSIGN(view.draws.lightmap,
                             PrepareLightmapBinding(*residency_, *device_.resourceRegistry,
-                                                   frame.scene.lightmapAtlas));
+                                                   frame.scene.lightmapAtlas, &upload));
         }
         if (shaded &&
             (settings.indirectLightingView == render::IndirectLightingView::Normal ||
