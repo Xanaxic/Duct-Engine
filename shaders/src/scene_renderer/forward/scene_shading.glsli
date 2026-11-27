@@ -305,7 +305,7 @@ void main() {
             vec3 uvL1 = uvL0 + vec3(0.0, 0.0, 1.0);
             vec3 L1 = textureLod(lightmapAtlas, uvL1, 0.0).rgb;
             indirectDiffuse = EvaluateBakedLightmapDiffuse(
-                L0.rgb, L1, geometricNormal, normal, kD, albedo, kPi);
+                L0.rgb, L1, L0.a, geometricNormal, normal, kD, albedo, kPi);
         }
 #endif
     }

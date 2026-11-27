@@ -1623,6 +1623,58 @@ TEST_F(ForwardRayLightmaps, AdjacentUvChartsDoNotMixRedAndGreen) {
     EXPECT_EQ(r.r, 0);
 }
 
+TEST_F(ForwardRayLightmaps, EqualChartsStayLitBesideAnUnownedGutter) {
+    using namespace duct;
+    constexpr float level = .25F;
+    ASSERT_TRUE(Sky(level).IsOk());
+
+    const auto quad = Quad(.25F);
+    std::vector<StaticMeshVertex> vertices;
+    for (int side = 0; side < 2; ++side) {
+        for (auto v : quad.GetVertices()) {
+            // With 16 texels/metre, each 0.5 m quad spans eight atlas texels.
+            // UV x spans [8.5, 16.5] or [17.5, 25.5] on the 32-texel lattice;
+            // column 17 has no receiver and is equidistant from both charts.
+            v.texCoord1 = (v.texCoord1 * 8.F + float2{side == 0 ? 8.5F : 17.5F, 8.5F}) / 32.F;
+            // On the 128px orthographic view, x=47 and x=80 land 1/128
+            // of an atlas texel inside the facing edges (coverage is 65/128).
+            v.position.x += side == 0 ? -.50732421875F : .50732421875F;
+            v.position.y -= .00732421875F;
+            vertices.push_back(v);
+        }
+    }
+    ASSERT_TRUE(
+        AddMesh(1, MeshResource{std::move(vertices), {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7}}, white)
+            .IsOk());
+
+    const auto run = Bake(true);
+    ASSERT_TRUE(run.IsOk()) << FormatError(run.GetError());
+    constexpr float middleY = 12.F / 32.F;
+    for (const float x : {16.F, 18.F}) {
+        const auto lit = SampleLightmap(1, {x / 32.F, middleY});
+        EXPECT_FLOAT_EQ(lit.w, 1.F);
+        EXPECT_NEAR(lit.x, level * math::kPi, .001F);
+    }
+    const auto gutter = SampleLightmap(1, {17.F / 32.F, middleY});
+    EXPECT_EQ(gutter, (float4{0, 0, 0, 0}));
+    EXPECT_EQ(SampleLightmap(1, {17.F / 32.F, middleY}, true), (float4{0, 0, 0, 0}));
+
+    const auto rendered = Draw();
+    ASSERT_TRUE(rendered.IsOk()) << FormatError(rendered.GetError());
+    const auto& image = rendered.Unwrap();
+    for (const auto [insideX, edgeX] : {std::pair{32U, 47U}, std::pair{95U, 80U}}) {
+        const auto center = ReadPixel(image, insideX, 64);
+        ASSERT_GT(center.r, 40);
+        for (const auto y : {64U, 48U}) { // Facing edge and upper corner.
+            SCOPED_TRACE(::testing::Message() << "pixel (" << edgeX << ", " << y << ')');
+            const auto edge = ReadPixel(image, edgeX, y);
+            EXPECT_NEAR(edge.r, center.r, 1);
+            EXPECT_NEAR(edge.g, center.g, 1);
+            EXPECT_NEAR(edge.b, center.b, 1);
+        }
+    }
+}
+
 TEST_F(ForwardRayLightmaps, LampEditKeepsStaleAtlasAndCancelDrainsSubmittedWork) {
     using namespace duct;
     ASSERT_TRUE(Sky(0).IsOk());

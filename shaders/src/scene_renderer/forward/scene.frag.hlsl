@@ -310,7 +310,7 @@ float4 main(VertexOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target0 
             const float3 uvL1 = uvL0 + float3(0.0, 0.0, 1.0);
             const float3 L1 = lightmapAtlas.SampleLevel(lightmapSampler, uvL1, 0.0).rgb;
             indirectDiffuse = EvaluateBakedLightmapDiffuse(
-                L0.rgb, L1, geometricNormal, normal, kD, albedo, kPi);
+                L0.rgb, L1, L0.a, geometricNormal, normal, kD, albedo, kPi);
         }
 #endif
     }

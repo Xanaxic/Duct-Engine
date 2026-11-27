@@ -62,22 +62,25 @@ IndirectLightingSample QueryIndirectLighting(
 
 #ifdef DUCT_LIGHTMAP
 bool HasBakedLightmapSurface(float coverage) {
-    return coverage > 0.5;
+    return coverage > 1e-3;
 }
 
 DUCT_INDIRECT_FLOAT3 EvaluateBakedLightmapDiffuse(
-    DUCT_INDIRECT_FLOAT3 L0, DUCT_INDIRECT_FLOAT3 L1, DUCT_INDIRECT_FLOAT3 geometricNormal,
+    DUCT_INDIRECT_FLOAT3 L0, DUCT_INDIRECT_FLOAT3 L1, float coverage, DUCT_INDIRECT_FLOAT3 geometricNormal,
     DUCT_INDIRECT_FLOAT3 normal, DUCT_INDIRECT_FLOAT3 kD, DUCT_INDIRECT_FLOAT3 albedo,
     float pi) {
-    float s = min(length(L1), 1.0);
+    // Unowned gutter taps contribute zero to both planes and to coverage.
+    float invCoverage = 1.0 / coverage;
+    DUCT_INDIRECT_FLOAT3 decodedL1 = L1 * invCoverage;
+    float s = min(length(decodedL1), 1.0);
     float gain = 1.0;
     if (s > 0.0) {
-        DUCT_INDIRECT_FLOAT3 D = normalize(L1);
+        DUCT_INDIRECT_FLOAT3 D = normalize(decodedL1);
         float c0 = max(dot(geometricNormal, D), 0.0);
         float c1 = max(dot(normal, D), 0.0);
         gain = clamp(1.0 + s * (c1 - c0) / max(c0, 0.25), 0.0, 4.0);
     }
-    return kD * L0 * gain * albedo / pi;
+    return kD * (L0 * invCoverage) * gain * albedo / pi;
 }
 #endif
 

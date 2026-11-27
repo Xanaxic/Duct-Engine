@@ -353,14 +353,17 @@ The clustered light record uses word 13 bit 31 for this property; the lower
 ## Directional surface lightmaps
 
 Lightmapped Forward profiles bind one linear RGBA16F `Texture2DArray` at Frame
-binding 6: layer `2p` stores irradiance RGB and validity A; layer `2p+1`
+binding 6: layer `2p` stores irradiance RGB and coverage A; layer `2p+1`
 stores the directional vector. The draw pushes its page grid and reads its
 FP32 UV rectangle from per-instance vertex slot 1. The fragment shader
 selects the layer from continuous UVs; cross-page receivers have a one-texel
 guard copied from neighboring interiors, including corners. Single-page UVs
 sample directly. A zero-filled 1 × 1 × 2 array keeps the binding legal without
-enabling baked lighting. A valid front-face texel
-replaces indirect diffuse and suppresses realtime direct contributions from
+enabling baked lighting. Equidistant chart gutters have zero coverage and
+write neither chart's signal. Forward accepts filtered coverage above
+`1e-3` and divides both planes by that coverage before applying directional
+gain, so a gutter tap cannot dim the neighboring chart. For covered front-face
+fragments, baked lighting replaces indirect diffuse and suppresses direct contributions from
 local lights marked baked. Invalid or unmatched texels and backfaces use the
 regular lighting path. A zero direction vector, or equal geometric and shading
 normals, gives unit directional gain.
