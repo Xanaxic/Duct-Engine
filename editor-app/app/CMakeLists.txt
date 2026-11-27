@@ -115,12 +115,18 @@ set(DUCT_EDITOR_APP_SOURCES
     product/editor_product_surface.h
     product/editor_product_settings.cpp
     product/editor_product_surface.cpp
+    product/editor_product_surface_internal.h
+    product/editor_product_surface_commit.cpp
     product/composition/editor_product_main_menu.h
     product/composition/editor_product_main_menu.cpp
     product/composition/editor_command_menus.h
     product/composition/editor_command_menus.cpp
     product/composition/editor_product_layout.h
     product/composition/editor_product_layout.cpp
+    product/composition/editor_product_chrome.h
+    product/composition/editor_product_chrome.cpp
+    product/composition/editor_product_dialogs.h
+    product/composition/editor_product_dialogs.cpp
     product/composition/editor_scene_product_units.h
     product/composition/editor_scene_product_units.cpp
     product/composition/editor_workspace_intent_accumulator.h
