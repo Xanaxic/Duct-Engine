@@ -440,7 +440,7 @@ Project Manager palette 映射见
 | [native_chrome_lab_render_path.cpp](../../../labs/native_chrome_lab/native_chrome_lab_render_path.cpp#L230) | lab 直接 ImGui modal/control | Dirty Close Guard、Button、Checkbox、window command panel | `labs/` 独立 executable |
 | [project_manager_preview_scenarios.cpp](../../../editor-app/app/manager/project_manager/preview/project_manager_preview_scenarios.cpp#L1) | preview scenario data | 枚举 projects/templates/modal/empty 等场景；没有独立绘制函数 | 复用 Project Manager 生产 surface，不是另一套视觉实现 |
 | [test_dgui_dock_runtime_lifecycle.cpp](../../../tests/unit/dgui/test_dgui_dock_runtime_lifecycle.cpp)（原 `test_dgui_dock_runtime.cpp` 已拆为 host isolation / lifecycle / native interaction / topology 四个文件） | 测试直接 ImGui | 测试 host、dock builder、测试 pane、size constraints | 仅测试 native dock 行为 |
-| [test_imgui_backend_gpu.cpp](../../../tests/integration/rendering/test_imgui_backend_gpu.cpp#L339) | 集成测试直接 ImGui | GPU smoke window、Text、Image | 仅 backend smoke |
+| [test_imgui_backend_gpu.cpp](../../../tests/integration/rendering/rhi/test_imgui_backend_gpu.cpp#L339) | 集成测试直接 ImGui | GPU smoke window、Text、Image | 仅 backend smoke |
 
 没有发现已删除的 `editor_ui_preview_theme` 或 preview screenshot/golden baseline 在生产目录中继续提供视觉 token；`project_manager/preview` 仍存在的是场景数据，不是绘制实现。
 

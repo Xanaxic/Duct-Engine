@@ -450,7 +450,7 @@ RULES: List[Rule] = [
     ),
     # Triangle integration test must NOT include Vulkan backend directly
     (
-        "tests/integration/rendering/test_triangle_frame_graph.cpp",
+        "tests/integration/rendering/rhi/test_triangle_frame_graph.cpp",
         [
             r'"engine/rendering/vulkan/',
         ],
@@ -458,7 +458,7 @@ RULES: List[Rule] = [
     ),
     # Textured quad integration test must NOT include Vulkan backend directly
     (
-        "tests/integration/rendering/test_textured_quad.cpp",
+        "tests/integration/rendering/rhi/test_textured_quad.cpp",
         [
             r'"engine/rendering/vulkan/',
         ],
@@ -968,7 +968,7 @@ EXEMPTIONS: List[Exemption] = [
         "Application transaction tests exercise move and terminalization without a public test API",
     ),
     (
-        "tests/integration/rendering/test_rhi_device_loss.cpp",
+        "tests/integration/rendering/rhi/test_rhi_device_loss.cpp",
         r'^"engine/rendering/vulkan/vk_device_internal\.h"$',
         "Controlled loss integration reaches the real backend failure boundary through a private friend",
     ),

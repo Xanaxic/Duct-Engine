@@ -288,7 +288,7 @@ def test_lifecycle_fault_seams_authorize_only_exact_test_header_pairs(tmp_path: 
     pairs = [
         ("tests/unit/application/test_application_render_path_lifecycle.cpp",
          '"engine/application/internal/render_frame_transaction.h"'),
-        ("tests/integration/rendering/test_rhi_device_loss.cpp",
+        ("tests/integration/rendering/rhi/test_rhi_device_loss.cpp",
          '"engine/rendering/vulkan/vk_device_internal.h"'),
     ]
     for source, header in pairs:

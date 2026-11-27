@@ -14,7 +14,7 @@
 #include "engine/ui/editor_framework/edit_context.h"
 #include "engine/ui/editor_framework/editor_document_registry.h"
 #include "engine/ui/editor_framework/editor_project_session.h"
-#include "forward_surface_fixture.h"
+#include "tests/integration/rendering/forward/forward_surface_fixture.h"
 #include "tests/shared/temp_dir.h"
 #include <array>
 #include <memory>

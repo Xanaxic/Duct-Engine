@@ -36,7 +36,7 @@
 | 导入器基于 assimp，把节点层级烘焙进一个网格的多个 submesh；只读 TexCoord0；拒绝 Draco | `tools/asset_importer/assimp_mesh_import.cpp`、`gltf_preflight.cpp` |
 | 材质导入五类贴图、alpha/cutoff/双面；逐槽 sampler 与 UV SRT 已读取，普通 UVWSRC 保存；UV1 和扩展 texCoord 覆盖待 R1b | `assimp_mesh_import.cpp:392-470` |
 | 项目导入的纹理依赖列表不含 occlusion（待核实是否丢失） | `tools/asset_importer/project_asset_import.cpp:99` |
-| 真实模型 golden 只有 DamagedHelmet | `tests/integration/rendering/test_gpu_real_model_e2e.cpp` |
+| 真实模型 golden 只有 DamagedHelmet | `tests/integration/rendering/real_model/test_gpu_real_model_e2e.cpp` |
 | 只有一盏方向光；`ShadowCaster` 队列被 Forward 拒绝；后处理只有固定曝光 ACES tonemap；无 AA / bloom / SSAO；无 LOD / instancing | CODEBASE_REALITY、`forward_geometry_pass.cpp` |
 | CPU profiling 已接 Tracy（vcpkg 依赖），但 `DUCT_ENABLE_PROFILING` 默认关；只有 CPU zone 与帧标记 | `engine/core/profiler/profiler.h`、`engine/core/CMakeLists.txt:130-135` |
 | RHI 无 GPU timestamp / query：`CommandList` 没有任何查询接口 | `engine/rendering/rhi/rhi_command_list.h:457` |

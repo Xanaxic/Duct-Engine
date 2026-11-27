@@ -86,11 +86,11 @@ def test_backslash_paths_are_normalized_before_matching() -> None:
     module = _load_module()
 
     result = module.classify_paths([
-        r"tests\integration\rendering\test_vulkan_clear.cpp",
+        r"tests\integration\rendering\backends\test_vulkan_clear.cpp",
     ])
 
     assert result.requires_gpu is True
-    assert "tests/integration/rendering/test_vulkan_clear.cpp" in result.matched_paths
+    assert "tests/integration/rendering/backends/test_vulkan_clear.cpp" in result.matched_paths
 
 
 def test_unknown_and_empty_changes_fail_closed_for_cpp() -> None:

@@ -14,12 +14,12 @@ set_tests_properties(duct_py_tools_tests PROPERTIES
 )
 
 set(duct_real_model_test_sources
-    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/test_gpu_real_model_e2e.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/test_real_model_golden.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/test_real_model_comparison.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/real_model_render_resources.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/real_model_frame_capture.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/real_model_golden_frames.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/real_model/test_gpu_real_model_e2e.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/real_model/test_real_model_golden.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/real_model/test_real_model_comparison.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/real_model/real_model_render_resources.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/real_model/real_model_frame_capture.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/integration/rendering/real_model/real_model_golden_frames.cpp
 )
 
 add_subdirectory(shared)

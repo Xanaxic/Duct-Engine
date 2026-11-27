@@ -1,4 +1,3 @@
-#include "csm_quality_evidence.h"
 #include "editor-app/app/product/editor_lighting_bake.h"
 #include "editor-app/app/product/editor_lighting_bake_inputs.h"
 #include "editor-app/app/product/editor_lightmap_scene.h"
@@ -91,6 +90,7 @@
 #include "irradiance_product_frame.h"
 #include "irradiance_scene_evidence.h"
 #include "runtime-app/runtime_project_scene.h"
+#include "tests/integration/rendering/forward/csm_quality_evidence.h"
 #include "tests/shared/irradiance_volume_fixture.h"
 #include "tests/shared/normal_transform_gltf.h"
 #include "tests/shared/reflection_probe_fixture.h"

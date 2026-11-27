@@ -1,25 +1,25 @@
 find_package(SDL3 CONFIG REQUIRED)
 
 set(duct_forward_test_sources
-    test_forward_transparency.cpp
-    test_forward_mesh_uploads.cpp
-    test_forward_depth_occlusion.cpp
-    test_forward_motion_taa.cpp
-    test_forward_shadow_depth_pcss.cpp
-    test_forward_sky_medium.cpp
-    test_forward_exposure_bloom.cpp
-    test_forward_local_lights.cpp
-    test_forward_indirect_lightmaps.cpp
-    test_forward_reflection_capture.cpp
-    test_forward_irradiance_isolation.cpp
-    test_forward_ray_lightmaps.cpp
-    test_forward_irradiance_publication.cpp
-    test_forward_sponza_lighting.cpp
-    test_forward_reflection_bake.cpp
-    test_forward_local_reflections.cpp
-    forward_frame_fixture.cpp
-    forward_surface_fixture.cpp
-    forward_bake_fixture.cpp
+    forward/test_forward_transparency.cpp
+    forward/test_forward_mesh_uploads.cpp
+    forward/test_forward_depth_occlusion.cpp
+    forward/test_forward_motion_taa.cpp
+    forward/test_forward_shadow_depth_pcss.cpp
+    forward/test_forward_sky_medium.cpp
+    forward/test_forward_exposure_bloom.cpp
+    forward/test_forward_local_lights.cpp
+    forward/test_forward_indirect_lightmaps.cpp
+    bake/test_forward_reflection_capture.cpp
+    bake/test_forward_irradiance_isolation.cpp
+    bake/test_forward_ray_lightmaps.cpp
+    bake/test_forward_irradiance_publication.cpp
+    bake/test_forward_sponza_lighting.cpp
+    bake/test_forward_reflection_bake.cpp
+    forward/test_forward_local_reflections.cpp
+    forward/forward_frame_fixture.cpp
+    forward/forward_surface_fixture.cpp
+    bake/forward_bake_fixture.cpp
 )
 
 if(DUCT_ENABLE_GPU_TESTS)
@@ -29,14 +29,14 @@ else()
 endif()
 
 duct_add_gtest(duct_test_vulkan_timestamps
-    SOURCES test_gpu_timestamps.cpp
+    SOURCES rhi/test_gpu_timestamps.cpp
     LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_frame_graph duct_gpu_runtime
     LABELS "integration;vulkan;gpu;window"
     PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}
 )
 if(DUCT_RHI_ENABLE_D3D12)
     duct_add_gtest(duct_test_d3d12_timestamps
-        SOURCES test_gpu_timestamps.cpp
+        SOURCES rhi/test_gpu_timestamps.cpp
         LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_frame_graph duct_gpu_runtime
         LABELS "integration;d3d12;gpu;window"
         PROPERTIES DISABLED ${DUCT_GPU_TEST_DISABLED}
@@ -46,8 +46,8 @@ endif()
 
 if(DUCT_RHI_ENABLE_D3D12)
     duct_add_gtest(duct_test_d3d12_resource_contract
-        SOURCES test_rhi_resource_contract.cpp test_d3d12_frame_pixel_srv.cpp test_rhi_device_loss.cpp test_shadow_depth_pass.cpp
-            test_bc_texture_sampling.cpp test_lighting_bake_gpu.cpp test_lightmap_multipage.cpp test_lightmap_denoise.cpp
+        SOURCES rhi/test_rhi_resource_contract.cpp backends/test_d3d12_frame_pixel_srv.cpp rhi/test_rhi_device_loss.cpp forward/test_shadow_depth_pass.cpp
+            rhi/test_bc_texture_sampling.cpp bake/test_lighting_bake_gpu.cpp bake/test_lightmap_multipage.cpp bake/test_lightmap_denoise.cpp
             ${PROJECT_SOURCE_DIR}/tests/shared/rendering/bc_texture_fixture.cpp
         LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system
             duct_frame_graph duct_gpu_runtime duct_texture_codec duct_render_assets duct_jobs
@@ -58,7 +58,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     target_compile_definitions(duct_test_d3d12_resource_contract PRIVATE DUCT_RESOURCE_TEST_D3D12=1)
 
     duct_add_gtest(duct_test_d3d12_hidden_multi_target_presentation
-        SOURCES test_rhi_hidden_multi_target_presentation.cpp
+        SOURCES rhi/test_rhi_hidden_multi_target_presentation.cpp
         LIBS
         duct_core
         duct_platform
@@ -74,7 +74,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     )
 
     duct_add_gtest(duct_test_d3d12_clear
-        SOURCES test_d3d12_clear.cpp
+        SOURCES backends/test_d3d12_clear.cpp
         LIBS
         duct_core
         duct_platform
@@ -87,7 +87,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     )
 
     duct_add_gtest(duct_test_d3d12_resource_draw
-        SOURCES test_d3d12_resource_draw_integration.cpp
+        SOURCES backends/test_d3d12_resource_draw_integration.cpp
         LIBS
         duct_core
         duct_platform
@@ -103,7 +103,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     )
 
     duct_add_gtest(duct_test_d3d12_descriptor_device_config
-        SOURCES test_d3d12_descriptor_device_config.cpp
+        SOURCES backends/test_d3d12_descriptor_device_config.cpp
         LIBS
         duct_core
         duct_platform
@@ -116,7 +116,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     )
 
     duct_add_gtest(duct_test_d3d12_frame_graph_barriers
-        SOURCES test_d3d12_frame_graph_barriers.cpp
+        SOURCES backends/test_d3d12_frame_graph_barriers.cpp
         LIBS
         duct_core
         duct_platform
@@ -130,7 +130,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     )
 
     duct_add_gtest(duct_test_d3d12_ray_tracing_unsupported_or_smoke
-        SOURCES test_d3d12_ray_tracing_unsupported_or_smoke.cpp
+        SOURCES backends/test_d3d12_ray_tracing_unsupported_or_smoke.cpp
         LIBS
         duct_core
         duct_platform
@@ -143,7 +143,7 @@ if(DUCT_RHI_ENABLE_D3D12)
     )
 
     duct_add_gtest(duct_test_d3d12_forward_pipeline
-        SOURCES ${duct_forward_test_sources} test_irradiance_ray_bake.cpp
+        SOURCES ${duct_forward_test_sources} bake/test_irradiance_ray_bake.cpp
         LIBS
         duct_asset_importer_core
         duct_core
@@ -173,7 +173,7 @@ if(DUCT_RHI_ENABLE_D3D12)
 endif()
 
 duct_add_gtest(duct_test_vulkan_hidden_multi_target_presentation
-    SOURCES test_rhi_hidden_multi_target_presentation.cpp
+    SOURCES rhi/test_rhi_hidden_multi_target_presentation.cpp
     LIBS
     duct_core
     duct_platform
@@ -189,8 +189,8 @@ target_compile_definitions(duct_test_vulkan_hidden_multi_target_presentation PRI
 )
 
 duct_add_gtest(duct_test_vulkan_resource_contract
-    SOURCES test_rhi_resource_contract.cpp test_rhi_device_loss.cpp test_shadow_depth_pass.cpp
-            test_bc_texture_sampling.cpp test_lighting_bake_gpu.cpp test_lightmap_multipage.cpp test_lightmap_denoise.cpp
+    SOURCES rhi/test_rhi_resource_contract.cpp rhi/test_rhi_device_loss.cpp forward/test_shadow_depth_pass.cpp
+            rhi/test_bc_texture_sampling.cpp bake/test_lighting_bake_gpu.cpp bake/test_lightmap_multipage.cpp bake/test_lightmap_denoise.cpp
             ${PROJECT_SOURCE_DIR}/tests/shared/rendering/bc_texture_fixture.cpp
     LIBS duct_core duct_platform SDL3::SDL3 duct_rhi duct_rhi_dispatch duct_shader_system
             duct_frame_graph duct_gpu_runtime duct_texture_codec duct_render_assets duct_jobs
@@ -200,7 +200,7 @@ duct_add_gtest(duct_test_vulkan_resource_contract
 )
 
 duct_add_gtest(duct_test_vulkan_clear
-    SOURCES test_vulkan_clear.cpp
+    SOURCES backends/test_vulkan_clear.cpp
     LIBS
     duct_core
     duct_platform
@@ -213,7 +213,7 @@ duct_add_gtest(duct_test_vulkan_clear
 )
 
 duct_add_gtest(duct_test_vulkan_cube_texture
-    SOURCES test_vulkan_cube_texture.cpp
+    SOURCES backends/test_vulkan_cube_texture.cpp
     LIBS
     duct_core
     duct_platform
@@ -227,7 +227,7 @@ duct_add_gtest(duct_test_vulkan_cube_texture
 )
 
 duct_add_gtest(duct_test_vulkan_texture_readback
-    SOURCES test_vulkan_texture_readback.cpp
+    SOURCES backends/test_vulkan_texture_readback.cpp
     LIBS
     duct_core
     duct_platform
@@ -240,7 +240,7 @@ duct_add_gtest(duct_test_vulkan_texture_readback
 )
 
 duct_add_gtest(duct_test_vulkan_rendering_golden
-    SOURCES test_vulkan_rendering_golden.cpp
+    SOURCES backends/test_vulkan_rendering_golden.cpp
     LIBS
     duct_core
     duct_platform
@@ -254,7 +254,7 @@ duct_add_gtest(duct_test_vulkan_rendering_golden
 )
 
 duct_add_gtest(duct_test_triangle_frame_graph
-    SOURCES test_triangle_frame_graph.cpp
+    SOURCES rhi/test_triangle_frame_graph.cpp
     LIBS
     duct_core
     duct_platform
@@ -268,7 +268,7 @@ duct_add_gtest(duct_test_triangle_frame_graph
 )
 
 duct_add_gtest(duct_test_imgui_backend_gpu
-    SOURCES test_imgui_backend_gpu.cpp
+    SOURCES rhi/test_imgui_backend_gpu.cpp
     LIBS
     duct_core
     duct_platform
@@ -290,7 +290,7 @@ target_compile_definitions(duct_test_imgui_backend_gpu PRIVATE
 )
 
 duct_add_gtest(duct_test_gpu_mesh_upload_integration
-    SOURCES test_gpu_mesh_upload.cpp
+    SOURCES rhi/test_gpu_mesh_upload.cpp
     LIBS
     duct_core
     duct_platform
@@ -307,7 +307,7 @@ duct_add_gtest(duct_test_gpu_mesh_upload_integration
 )
 
 duct_add_gtest(duct_test_textured_quad
-    SOURCES test_textured_quad.cpp
+    SOURCES rhi/test_textured_quad.cpp
     LIBS
     duct_core
     duct_platform
@@ -322,7 +322,7 @@ duct_add_gtest(duct_test_textured_quad
 )
 
 duct_add_gtest(duct_test_scene_renderer_integration
-    SOURCES test_scene_renderer.cpp
+    SOURCES forward/test_scene_renderer.cpp
     LIBS
     duct_core
     duct_application
@@ -344,7 +344,7 @@ duct_add_gtest(duct_test_scene_renderer_integration
 )
 
 duct_add_gtest(duct_test_scene_renderer_e2e
-    SOURCES test_scene_renderer_e2e.cpp
+    SOURCES forward/test_scene_renderer_e2e.cpp
     LIBS
     duct_core
     duct_platform
@@ -363,7 +363,7 @@ duct_add_gtest(duct_test_scene_renderer_e2e
 )
 
 duct_add_gtest(duct_test_forward_transparency
-    SOURCES ${duct_forward_test_sources} test_irradiance_ray_bake.cpp
+    SOURCES ${duct_forward_test_sources} bake/test_irradiance_ray_bake.cpp
     LIBS
         duct_asset_importer_core
     duct_core
@@ -389,7 +389,7 @@ duct_add_gtest(duct_test_forward_transparency
 )
 
 duct_add_gtest(duct_test_textured_material_draw
-    SOURCES test_textured_material_draw.cpp
+    SOURCES rhi/test_textured_material_draw.cpp
     LIBS
     duct_core
     duct_platform
@@ -513,7 +513,7 @@ endforeach()
 
 foreach(target duct_test_forward_transparency duct_test_d3d12_forward_pipeline)
     if(TARGET ${target})
-        target_sources(${target} PRIVATE test_irradiance_product.cpp test_lightmap_product.cpp
+        target_sources(${target} PRIVATE bake/test_irradiance_product.cpp bake/test_lightmap_product.cpp
             ${PROJECT_SOURCE_DIR}/runtime-app/runtime_project_scene.cpp)
         target_link_libraries(${target} PRIVATE duct_editor_app duct_asset_manifest_io)
         target_compile_definitions(${target} PRIVATE
