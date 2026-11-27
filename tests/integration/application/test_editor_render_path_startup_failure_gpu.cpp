@@ -1,5 +1,7 @@
 #include "editor-app/app/bootstrap/editor_settings_session.h"
 #include "editor-app/app/manager/project_manager_render_path.h"
+#include "editor-app/app/product/projection/editor_hierarchy_projector.h"
+#include "editor-app/app/product/projection/editor_inspector_projector.h"
 #include "editor-app/app/render/editor_render_path.h"
 #include "engine/core/io/path_codec.h"
 
@@ -14,6 +16,7 @@
 #include "engine/core/identity/project_id.h"
 #include "engine/core/log/log.h"
 #include "engine/core/log/recent_log.h"
+#include "engine/core/math/packing.h"
 #include "engine/ecs/world.h"
 #include "engine/platform/input.h"
 #include "engine/platform/window.h"
@@ -27,8 +30,10 @@
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/reflection_probe.h"
+#include "engine/scene/components/scene_id.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_world.h"
+#include "engine/ui/editor_framework/editor_reflection_context.h"
 #include "engine/ui/editor_surfaces/editor_scene_viewport_surface.h"
 #include "tests/shared/rendering/required_validation_diagnostics_guard.h"
 #include "tests/shared/scoped_env_var.h"
@@ -43,9 +48,11 @@
 #include <array>
 #include <cfloat>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -351,100 +358,372 @@ TEST(EditorRenderPathStartupFailureGpu,
                 std::holds_alternative<duct::app::FrameNotPresented>(second.Unwrap()));
 }
 
-void FocusEditorViewport(duct::app::Application& app,
-                         EditorRenderPathStartupFailureObservation& observation) {
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
-    duct::app::EngineContext eventContext{
+auto EditorImages() -> std::vector<duct::dgui::Rect> {
+    // Observe submitted image quads, excluding font and small icon geometry.
+    std::vector<duct::dgui::Rect> result;
+    const auto* drawData = ImGui::GetDrawData();
+    if (drawData == nullptr)
+        return result;
+    const auto fontTexture = ImGui::GetIO().Fonts->TexRef.GetTexID();
+    for (const auto* list : drawData->CmdLists) {
+        for (const auto& command : list->CmdBuffer) {
+            if (command.GetTexID() == fontTexture)
+                continue;
+            for (unsigned quad = 0; quad + 6 <= command.ElemCount; quad += 6) {
+                duct::dgui::Rect rect{{FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX}};
+                for (unsigned index = 0; index < 6; ++index) {
+                    const auto& point =
+                        list->VtxBuffer[command.VtxOffset +
+                                        list->IdxBuffer[command.IdxOffset + quad + index]]
+                            .pos;
+                    rect.min.x = std::min(rect.min.x, point.x);
+                    rect.min.y = std::min(rect.min.y, point.y);
+                    rect.max.x = std::max(rect.max.x, point.x);
+                    rect.max.y = std::max(rect.max.y, point.y);
+                }
+                if (rect.Width() > 100 && rect.Height() > 100)
+                    result.push_back(rect);
+            }
+        }
+    }
+    return result;
+}
+
+struct RestorePointer {
+    float x = 0, y = 0;
+
+    RestorePointer() { (void)SDL_GetGlobalMouseState(&x, &y); }
+    ~RestorePointer() { EXPECT_TRUE(SDL_WarpMouseGlobal(x, y)) << SDL_GetError(); }
+};
+
+auto MoveNativePointer(duct::dgui::Vec2 point) -> bool {
+    const bool moved = SDL_WarpMouseGlobal(point.x, point.y);
+    EXPECT_TRUE(moved) << SDL_GetError();
+    if (moved)
+        SDL_PumpEvents();
+    return moved;
+}
+
+auto InputContext(const EditorRenderPathStartupFailureObservation& observation)
+    -> duct::app::EngineContext {
+    return {
         .window = static_cast<duct::platform::Window*>(ImGui::GetMainViewport()->PlatformHandle),
         .primaryWindowId = observation.windowId,
-        .sceneWorld = observation.sceneWorld};
-    ASSERT_TRUE(eventContext.window->Activate().IsOk());
-    const auto focusDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (!eventContext.window->IsFocused().Unwrap() &&
-           std::chrono::steady_clock::now() < focusDeadline) {
+        .sceneWorld = observation.sceneWorld,
+    };
+}
+
+template <typename Render>
+auto ClickEditorPoint(EditorRenderPathStartupFailureObservation& observation,
+                      duct::app::EngineContext& context, duct::dgui::Vec2 point,
+                      ImGuiViewport& viewport, Render&& render) -> bool {
+    auto* window = static_cast<duct::platform::Window*>(viewport.PlatformHandle);
+    if (window == nullptr || !MoveNativePointer(point)) {
+        ADD_FAILURE() << "Cannot aim the native cursor at the editor viewport";
+        return false;
+    }
+
+    const duct::platform::PointerEventPositionData position{
+        .local = {point.x - viewport.Pos.x, point.y - viewport.Pos.y},
+        .desktop = {point.x, point.y},
+        .hasLocal = true,
+        .hasDesktop = true};
+    duct::platform::Event event{.type = duct::platform::EventType::MouseMove,
+                                .windowId = window->Id()};
+    event.data.mouseMove = {.position = position};
+    const auto send = [&] {
+        const auto sent = observation.renderPath->HandleEvent(context, event);
+        EXPECT_TRUE(sent.IsOk()) << duct::FormatError(sent.GetError());
+        return sent.IsOk() && render();
+    };
+    if (!send())
+        return false;
+    event.data.mouseButton = {.position = position,
+                              .button =
+                                  static_cast<std::uint8_t>(duct::platform::MouseButton::Left)};
+    event.type = duct::platform::EventType::MouseButtonDown;
+    if (!send())
+        return false;
+    event.type = duct::platform::EventType::MouseButtonUp;
+    return send();
+}
+
+void RenderInputFrame(duct::app::Application& app, bool* recovered = nullptr) {
+    auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
+    ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
+    if (std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()))
+        return;
+    const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap());
+    ASSERT_TRUE(recovered && skipped &&
+                skipped->reason == duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure)
+        << "Unexpected frame outcome: " << (skipped ? static_cast<int>(skipped->reason) : -1);
+    *recovered = true;
+}
+
+void FocusEditorViewport(duct::app::Application& app,
+                         EditorRenderPathStartupFailureObservation& observation) {
+    // The first frame registers the viewport texture, the second submits its image quad.
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    auto context = InputContext(observation);
+    ASSERT_NE(context.window, nullptr);
+    ASSERT_TRUE(context.window->SetAlwaysOnTop(true).IsOk());
+    struct RestoreWindow {
+        duct::platform::Window& window;
+        ~RestoreWindow() { EXPECT_TRUE(window.SetAlwaysOnTop(false).IsOk()); }
+    } restoreWindow{*context.window};
+    ASSERT_TRUE(context.window->Activate().IsOk());
+    const auto images = EditorImages();
+    ASSERT_EQ(images.size(), 1U);
+    const auto& image = images.front();
+    const duct::dgui::Vec2 point{image.min.x + image.Width() * 0.5F,
+                                 image.min.y + image.Height() * 0.5F};
+    ASSERT_TRUE(MoveNativePointer(point));
+    auto native = context.window->GetNativeHandle();
+    ASSERT_TRUE(native.IsOk()) << duct::FormatError(native.GetError());
+    const auto ready = [&] {
+        const auto focused = context.window->IsFocused();
+        EXPECT_TRUE(focused.IsOk()) << duct::FormatError(focused.GetError());
+        return focused.IsOk() && focused.Unwrap() && SDL_GetMouseFocus() == native.Unwrap();
+    };
+    const auto focusDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    while (!ready() && std::chrono::steady_clock::now() < focusDeadline) {
         SDL_PumpEvents();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    ASSERT_TRUE(eventContext.window->IsFocused().Unwrap())
-        << "The real editor input test requires its test window to have native keyboard focus";
-    duct::platform::Event motion;
-    motion.windowId = observation.windowId;
-    motion.type = duct::platform::EventType::MouseMove;
-    const auto origin = ImGui::GetMainViewport()->Pos;
-    motion.data.mouseMove.position = {.local = {300, 250},
-                                      .desktop = {origin.x + 300, origin.y + 250},
-                                      .hasLocal = true,
-                                      .hasDesktop = true};
-    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, motion).IsOk());
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
-    duct::platform::Event pointer;
-    pointer.windowId = observation.windowId;
-    pointer.type = duct::platform::EventType::MouseButtonDown;
-    pointer.data.mouseButton.button = static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
-    pointer.data.mouseButton.position = {.local = {300, 250},
-                                         .desktop = {origin.x + 300, origin.y + 250},
-                                         .hasLocal = true,
-                                         .hasDesktop = true};
-    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, pointer).IsOk());
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
-    pointer.type = duct::platform::EventType::MouseButtonUp;
-    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, pointer).IsOk());
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
-    duct::platform::Event focus;
-    focus.type = duct::platform::EventType::WindowFocus;
-    focus.windowId = observation.windowId;
-    focus.data.windowFocus.gained = true;
-    ASSERT_TRUE(observation.renderPath->HandleEvent(eventContext, focus).IsOk());
+    ASSERT_TRUE(ready()) << "Click the Editor Render Path Startup Failure GPU Test viewport: "
+                            "both native keyboard focus and native cursor ownership are required";
+    // RenderOneFrame doesn't dispatch SDL events. Forward the observed focus before the click.
+    duct::platform::Event focus{.type = duct::platform::EventType::WindowFocus,
+                                .windowId = observation.windowId};
+    focus.data.windowFocus = {.gained = true};
+    ASSERT_TRUE(observation.renderPath->HandleEvent(context, focus).IsOk());
+    // Focus is a native batch boundary. Process it before the pointer sequence so none of
+    // the click events are still queued when the shortcut is delivered.
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    ASSERT_TRUE(ClickEditorPoint(observation, context, point, *ImGui::GetMainViewport(), [&] {
+        RenderInputFrame(app);
+        return !::testing::Test::HasFatalFailure();
+    }));
+}
+
+void SendEditorKey(EditorRenderPathStartupFailureObservation& observation,
+                   duct::platform::KeyCode code, bool down,
+                   duct::platform::KeyModifierFlags modifiers = {},
+                   std::uint16_t nativeModifiers = 0) {
+    auto context = InputContext(observation);
+    duct::platform::Event event{.type = down ? duct::platform::EventType::KeyDown
+                                             : duct::platform::EventType::KeyUp,
+                                .windowId = observation.windowId};
+    event.data.key = {.key = static_cast<int>(code),
+                      .modifiers = modifiers,
+                      .mods = nativeModifiers,
+                      .repeat = false};
+    const auto sent = observation.renderPath->HandleEvent(context, event);
+    ASSERT_TRUE(sent.IsOk()) << duct::FormatError(sent.GetError());
 }
 
 void CreateEmptyEntityFromInput(duct::app::Application& app,
                                 EditorRenderPathStartupFailureObservation& observation) {
-    duct::app::EngineContext context{
-        .window = static_cast<duct::platform::Window*>(ImGui::GetMainViewport()->PlatformHandle),
-        .primaryWindowId = observation.windowId,
-        .sceneWorld = observation.sceneWorld};
-    duct::platform::Event key;
-    key.windowId = observation.windowId;
-    key.data.key.key = static_cast<int>(duct::platform::KeyCode::N);
-    for (const auto type : {duct::platform::EventType::KeyDown, duct::platform::EventType::KeyUp}) {
-        key.type = type;
-        key.data.key.modifiers = {};
-        key.data.key.mods = 0;
-        if (type == duct::platform::EventType::KeyDown) {
-            key.data.key.modifiers =
-                duct::platform::KeyModifier::Ctrl | duct::platform::KeyModifier::Shift;
-            key.data.key.mods = SDL_KMOD_CTRL | SDL_KMOD_SHIFT;
-        }
-        ASSERT_TRUE(observation.renderPath->HandleEvent(context, key).IsOk());
-        ASSERT_TRUE(
-            duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
-    }
+    const auto beforeCount = observation.world->GetEntityCount();
+    std::vector<duct::core::SceneEntityId> before;
+    observation.world->ForEachEntityWith<const duct::scene::SceneId>(
+        [&](duct::ecs::EntityHandle, const duct::scene::SceneId& id) {
+            before.push_back(id.value);
+        });
+    const auto modifiers = duct::platform::KeyModifier::Ctrl | duct::platform::KeyModifier::Shift;
+    ASSERT_NO_FATAL_FAILURE(SendEditorKey(observation, duct::platform::KeyCode::N, true, modifiers,
+                                          SDL_KMOD_CTRL | SDL_KMOD_SHIFT));
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    ASSERT_EQ(observation.world->GetEntityCount(), beforeCount + 1U)
+        << "Ctrl+Shift+N did not run the Workspace Create Empty command";
+    std::vector<duct::ecs::EntityHandle> added;
+    observation.world->ForEachEntityWith<const duct::scene::SceneId>(
+        [&](duct::ecs::EntityHandle entity, const duct::scene::SceneId& id) {
+            if (std::ranges::find(before, id.value) == before.end())
+                added.push_back(entity);
+        });
+    ASSERT_EQ(added.size(), 1U);
+    EXPECT_EQ(observation.sceneWorld->GetName(added.front()), "Empty");
+    ASSERT_NO_FATAL_FAILURE(SendEditorKey(observation, duct::platform::KeyCode::N, false));
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
 }
 
-void EnableAutoPreviewFromProductMenu(duct::app::Application& app) {
-    // Activate the rendered items, not the coordinator. These stable identities are the same
-    // DGUI hit targets used by pointer input; each frame still executes the real menu/router.
-    const auto activate = [](ImGuiWindow& window, const char* target) {
-        const auto scope = ImHashStr(target, 0, window.ID);
-        ImGui::ActivateItemByID(ImHashStr("##dgui.hit_target", 0, scope));
-    };
-    auto* root = ImGui::FindWindowByName("Duct Editor###duct.editor.product.surface");
+auto ProductWindow() -> ImGuiWindow* {
+    return ImGui::FindWindowByName("Duct Editor###duct.editor.product.surface");
+}
+
+auto ProductItemId(const ImGuiWindow& window, std::string_view target, const char* nativeLabel)
+    -> ImGuiID {
+    return ImHashStr(nativeLabel, 0, ImHashStr(target.data(), target.size(), window.ID));
+}
+
+void ActivateRenderedItem(duct::app::Application& app, ImGuiWindow& window, std::string_view target,
+                          bool* recovered = nullptr) {
+    ImGui::ActivateItemByID(ProductItemId(window, target, "##dgui.hit_target"));
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app, recovered));
+}
+
+void OpenLightingMenu(duct::app::Application& app) {
+    auto* root = ProductWindow();
     ASSERT_NE(root, nullptr);
-    activate(*root, "editor.product.main_menu.Scene.popup.trigger");
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
-    ASSERT_EQ(GImGui->OpenPopupStack.Size, 1);
-    auto* sceneMenu = GImGui->OpenPopupStack.back().Window;
-    ASSERT_NE(sceneMenu, nullptr);
-    activate(*sceneMenu, "editor.product.main_menu.Scene.popup.item.Lighting");
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
-    ASSERT_EQ(GImGui->OpenPopupStack.Size, 2);
-    auto* lightingMenu = GImGui->OpenPopupStack.back().Window;
-    ASSERT_NE(lightingMenu, nullptr);
-    activate(*lightingMenu, "editor.product.main_menu.Scene.popup.group.Lighting.item."
-                            "duct.command.scene.lighting.auto");
-    ASSERT_TRUE(duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds).IsOk());
-    ASSERT_EQ(GImGui->OpenPopupStack.Size, 0)
-        << "Auto Preview must execute through the rendered menu before changing its input";
+    ASSERT_NO_FATAL_FAILURE(
+        ActivateRenderedItem(app, *root, "editor.product.main_menu.Scene.popup.trigger"));
+    auto& popups = GImGui->OpenPopupStack;
+    ASSERT_EQ(popups.Size, 1);
+    ASSERT_NE(popups.back().Window, nullptr);
+    ASSERT_NO_FATAL_FAILURE(ActivateRenderedItem(
+        app, *popups.back().Window, "editor.product.main_menu.Scene.popup.item.Lighting"));
+    ASSERT_EQ(popups.Size, 2);
+    ASSERT_NE(popups.back().Window, nullptr);
+}
+
+void EnableAutoPreviewFromProductMenu(duct::app::Application& app,
+                                      EditorRenderPathStartupFailureObservation& observation) {
+    ASSERT_NO_FATAL_FAILURE(OpenLightingMenu(app));
+    auto& popups = GImGui->OpenPopupStack;
+    const auto uncheckedVertices = popups.back().Window->DrawList->VtxBuffer.Size;
+    ASSERT_NO_FATAL_FAILURE(
+        ActivateRenderedItem(app, *popups.back().Window,
+                             "editor.product.main_menu.Scene.popup.group.Lighting.item."
+                             "duct.command.scene.lighting.auto"));
+    ASSERT_EQ(popups.Size, 0);
+    ASSERT_NO_FATAL_FAILURE(OpenLightingMenu(app));
+    // No lighting input changed between draws. The checked item adds its accent dot to the
+    // actual submenu geometry; merely observing the popup close would not prove Auto is on.
+    EXPECT_GT(popups.back().Window->DrawList->VtxBuffer.Size, uncheckedVertices);
+    ASSERT_NO_FATAL_FAILURE(SendEditorKey(observation, duct::platform::KeyCode::Escape, true));
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    ASSERT_NO_FATAL_FAILURE(SendEditorKey(observation, duct::platform::KeyCode::Escape, false));
+    // Escape closes the top submenu. Close the parent through its own trigger when still open.
+    if (!popups.empty()) {
+        auto* root = ProductWindow();
+        ASSERT_NE(root, nullptr);
+        ASSERT_NO_FATAL_FAILURE(
+            ActivateRenderedItem(app, *root, "editor.product.main_menu.Scene.popup.trigger"));
+    }
+    ASSERT_EQ(popups.Size, 0);
+}
+
+void RunEditMenuCommand(duct::app::Application& app, std::string_view command,
+                        bool* recovered = nullptr) {
+    auto* root = ProductWindow();
+    ASSERT_NE(root, nullptr);
+    ASSERT_NO_FATAL_FAILURE(
+        ActivateRenderedItem(app, *root, "editor.product.main_menu.Edit.popup.trigger"));
+    auto& popups = GImGui->OpenPopupStack;
+    ASSERT_EQ(popups.Size, 1);
+    ASSERT_NE(popups.back().Window, nullptr);
+    ASSERT_NO_FATAL_FAILURE(ActivateRenderedItem(
+        app, *popups.back().Window,
+        "editor.product.main_menu.Edit.popup.item.duct.command.edit." + std::string(command),
+        recovered));
+    ASSERT_EQ(popups.Size, 0);
+}
+
+void SelectHierarchyEntity(duct::app::Application& app,
+                           const EditorRenderPathStartupFailureObservation& observation,
+                           duct::core::SceneEntityId entity) {
+    const duct::editor::HierarchyUiState state;
+    auto projected = duct::editor::HierarchyProjection::Project(
+        {.sceneWorld = observation.sceneWorld,
+         .frame = {.frameSerial = 1, .activeDocumentName = "Scene"},
+         .uiState = &state});
+    ASSERT_TRUE(projected.IsOk()) << duct::FormatError(projected.GetError());
+    auto* root = ProductWindow();
+    ASSERT_NE(root, nullptr);
+    for (const auto& row : projected.Unwrap().Model().rows) {
+        auto address = projected.Unwrap().Resolve(row.key);
+        ASSERT_TRUE(address.IsOk()) << duct::FormatError(address.GetError());
+        if (address.Unwrap().entity == entity) {
+            ASSERT_NO_FATAL_FAILURE(ActivateRenderedItem(
+                app, *root, "editor.scene.hierarchy.row." + std::to_string(row.key.Value())));
+            // The Inspector draws from the next frame's selected entity.
+            ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+            return;
+        }
+    }
+    FAIL() << "The target entity is not a rendered hierarchy row";
+}
+
+void EditInspectorPosition(duct::app::Application& app,
+                           EditorRenderPathStartupFailureObservation& observation,
+                           duct::core::SceneEntityId entity, std::size_t axis,
+                           std::string_view text, bool* recovered = nullptr) {
+    auto reflection = duct::editor_framework::ReflectionContext::Create();
+    ASSERT_TRUE(reflection.IsOk()) << duct::FormatError(reflection.GetError());
+    const duct::editor::InspectorUiState state;
+    auto projected = duct::editor::InspectorProjection::Project(
+        {.sceneWorld = observation.sceneWorld,
+         .reflection = &reflection.Unwrap(),
+         .frame = {.frameSerial = 1, .primarySelection = entity},
+         .uiState = &state});
+    ASSERT_TRUE(projected.IsOk()) << duct::FormatError(projected.GetError());
+    std::optional<duct::editor::UiKey> position;
+    for (const auto& section : projected.Unwrap().Model().sections) {
+        for (const auto& row : section.rows) {
+            if (const auto* vector = std::get_if<duct::editor::inspector::Float3RowModel>(&row);
+                vector && vector->label == "Position")
+                position = vector->key;
+        }
+    }
+    ASSERT_TRUE(position.has_value());
+    auto* root = ProductWindow();
+    ASSERT_NE(root, nullptr);
+    const auto id = ProductItemId(*root,
+                                  "editor.inspector.float3." + std::to_string(position->Value()) +
+                                      "." + std::to_string(axis),
+                                  "##number_edit");
+    ImGui::ActivateItemByID(id);
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    ASSERT_EQ(GImGui->ActiveId, id) << "Rendered Transform Position input did not activate";
+    ASSERT_EQ(GImGui->InputTextState.ID, id);
+
+    const duct::platform::KeyModifierFlags ctrl{
+        .bits = duct::platform::KeyModifierBit(duct::platform::KeyModifier::Ctrl)};
+    ASSERT_NO_FATAL_FAILURE(
+        SendEditorKey(observation, duct::platform::KeyCode::A, true, ctrl, SDL_KMOD_CTRL));
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    ASSERT_NO_FATAL_FAILURE(SendEditorKey(observation, duct::platform::KeyCode::A, false));
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    auto context = InputContext(observation);
+    duct::platform::Event chars{.type = duct::platform::EventType::TextInput,
+                                .windowId = observation.windowId};
+    ASSERT_LE(text.size(), chars.data.textInput.kMaxUtf8Bytes);
+    std::ranges::copy(text, chars.data.textInput.utf8);
+    chars.data.textInput.length = static_cast<std::uint8_t>(text.size());
+    ASSERT_TRUE(observation.renderPath->HandleEvent(context, chars).IsOk());
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    ASSERT_EQ(std::string_view{GImGui->InputTextState.GetText()}, text)
+        << "The rendered Position field must consume the replacement text before Enter";
+    ASSERT_NO_FATAL_FAILURE(SendEditorKey(observation, duct::platform::KeyCode::Return, true));
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app, recovered));
+    ASSERT_NE(GImGui->ActiveId, id) << "Position edit must commit and release the native field";
+    ASSERT_NO_FATAL_FAILURE(SendEditorKey(observation, duct::platform::KeyCode::Return, false));
+}
+
+void ExpectPosition(const EditorRenderPathStartupFailureObservation& observation,
+                    duct::core::SceneEntityId entity, duct::math::float3 expected) {
+    const auto handle = observation.sceneWorld->FindBySceneId(entity);
+    ASSERT_TRUE(handle.has_value());
+    const auto transform = observation.world->GetComponent<duct::scene::Transform>(*handle);
+    ASSERT_TRUE(transform.IsOk()) << duct::FormatError(transform.GetError());
+    EXPECT_EQ(transform.Unwrap().get().position, expected);
+}
+
+void WaitForBakeFailure(duct::app::Application& app, bool& recovered) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (!recovered && std::chrono::steady_clock::now() < deadline)
+        ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app, &recovered));
+    ASSERT_TRUE(recovered) << "Bake did not reach the real recoverable render boundary";
+}
+
+void ExpectCleanRuntime(duct::gpu_runtime::Runtime& gpu) {
+    gpu.CollectRetired();
+    const auto ledger = gpu.CaptureLedgerSnapshot();
+    EXPECT_EQ(ledger.stagingRingInFlightBytes, 0U);
+    EXPECT_EQ(ledger.uploadTicketCount, 0U);
+    EXPECT_EQ(ledger.readbackTicketCount, 0U);
 }
 
 void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance = false) {
@@ -469,47 +748,46 @@ void VerifyReadbackFailureRecovery(duct::rhi::Backend backend, bool irradiance =
         ASSERT_TRUE(
             observation.world->AddComponent<duct::scene::ReflectionProbe>(entity.Unwrap()).IsOk());
     }
+    const auto entityId = observation.sceneWorld->GetSceneId(entity.Unwrap());
+    ASSERT_TRUE(entityId.has_value());
+    RestorePointer restorePointer;
     ASSERT_NO_FATAL_FAILURE(FocusEditorViewport(app, observation));
-    const auto before = observation.world->GetEntityCount();
-    auto blocked = observation.gpuRuntime->EnqueueReadback(16U * 1024U * 1024U, "capture_capacity");
-    ASSERT_TRUE(blocked.IsOk());
+    ASSERT_NO_FATAL_FAILURE(CreateEmptyEntityFromInput(app, observation));
+    ASSERT_NO_FATAL_FAILURE(SelectHierarchyEntity(app, observation, *entityId));
+    ASSERT_NO_FATAL_FAILURE(EnableAutoPreviewFromProductMenu(app, observation));
+    auto& gpu = *observation.gpuRuntime;
+    auto blocked = gpu.EnqueueReadback(gpu.ReadbackQueueCapacityBytes(), "capture_capacity");
+    ASSERT_TRUE(blocked.IsOk()) << duct::FormatError(blocked.GetError());
     struct ReadbackReservation {
         duct::gpu_runtime::Runtime& runtime;
-        duct::gpu_runtime::ReadbackTicket ticket;
-        ~ReadbackReservation() {
-            const auto aborted = runtime.AbortReadback(ticket);
-            EXPECT_TRUE(aborted.IsOk()) << duct::FormatError(aborted.GetError());
+        std::optional<duct::gpu_runtime::ReadbackTicket> ticket;
+        ~ReadbackReservation() { Release(); }
+        void Release() {
+            if (ticket) {
+                const auto aborted = runtime.AbortReadback(*ticket);
+                EXPECT_TRUE(aborted.IsOk()) << duct::FormatError(aborted.GetError());
+                ticket.reset();
+            }
         }
-    } reservation{*observation.gpuRuntime, blocked.Unwrap()};
-    // Auto Preview is off by default, and an empty entity is not a physical lighting input.
-    // Exercise author input, then enable Auto Preview through the real product menu and change
-    // an actual lighting input. Neither the coordinator nor Fail is accessed by this test.
-    ASSERT_NO_FATAL_FAILURE(CreateEmptyEntityFromInput(app, observation));
-    ASSERT_NO_FATAL_FAILURE(EnableAutoPreviewFromProductMenu(app));
-    ASSERT_TRUE(
-        observation.sceneWorld->SetTransform(entity.Unwrap(), {.position = {0.25F, 0, 0}}).IsOk());
+    } reservation{gpu, blocked.Unwrap()};
+    const auto logStart = duct::log::SnapshotRecentEntries().nextSequence;
     bool recovered = false;
-    for (int frame = 0; frame < 30 && !recovered; ++frame) {
-        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
-        ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
-        if (const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap()))
-            recovered =
-                skipped->reason == duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure;
-    }
-    EXPECT_GT(observation.world->GetEntityCount(), before);
-    ASSERT_TRUE(recovered) << "The Bake command must reach the actual capture/readback boundary";
+    ASSERT_NO_FATAL_FAILURE(
+        EditInspectorPosition(app, observation, *entityId, 0, "0.25", &recovered));
+    ASSERT_NO_FATAL_FAILURE(ExpectPosition(observation, *entityId, {0.25F, 0, 0}));
+    ASSERT_NO_FATAL_FAILURE(WaitForBakeFailure(app, recovered));
     const auto logs = duct::log::SnapshotRecentEntries();
-    EXPECT_TRUE(std::ranges::any_of(logs.entries, [](const auto& entry) {
-        return entry.entry.message.find("readback queue full") != std::string::npos;
+    EXPECT_TRUE(std::ranges::any_of(logs.entries, [logStart](const auto& entry) {
+        return entry.sequence >= logStart &&
+               entry.entry.message.find("readback queue full") != std::string::npos;
     }));
     // Keep the queue full: a retry would abort again, not present five healthy frames.
-    for (int frame = 0; frame < 5; ++frame) {
-        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
-        ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
-        EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
-    }
-    const auto leak = observation.gpuRuntime->CaptureLeakReport();
+    for (int frame = 0; frame < 5; ++frame)
+        ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
+    const auto leak = gpu.CaptureLeakReport();
     EXPECT_EQ(leak.readbackTickets.size(), 1U); // Only the deliberately held ticket remains.
+    reservation.Release();
+    ExpectCleanRuntime(gpu);
     const auto resources = observation.gpuRuntime->GetDevice().CaptureResourceLeakReport();
     EXPECT_FALSE(std::ranges::any_of(resources.committedResources, [](const auto& record) {
         return record.debugName == "reflection_hdr_readback";
@@ -547,7 +825,12 @@ auto ReflectionPreviewTextures(duct::rhi::Device& device) -> std::vector<duct::r
     return textures;
 }
 
-void ReadEditorViewport(duct::rhi::Device& device, std::vector<std::byte>& pixels) {
+struct ViewportReadback {
+    duct::rhi::TextureInfo info{};
+    std::vector<std::byte> pixels;
+};
+
+void ReadEditorViewport(duct::rhi::Device& device, ViewportReadback& output) {
     // Observe the renderer's real output through public RHI diagnostics, not an alternate renderer
     // or a test-owned preview. The largest viewport excludes the 128x128 capture-face outputs.
     duct::rhi::TextureHandle viewport;
@@ -558,15 +841,17 @@ void ReadEditorViewport(duct::rhi::Device& device, std::vector<std::byte>& pixel
         const duct::rhi::TextureHandle handle{record.handleIndex, record.handleGeneration};
         auto queried = device.GetTextureInfo(handle);
         ASSERT_TRUE(queried.IsOk()) << duct::FormatError(queried.GetError());
-        if (queried.Unwrap().width * queried.Unwrap().height > info.width * info.height) {
+        if (std::uint64_t{queried.Unwrap().width} * queried.Unwrap().height >
+            std::uint64_t{info.width} * info.height) {
             viewport = handle;
             info = queried.Unwrap();
         }
     }
     ASSERT_TRUE(viewport.IsValid());
-    ASSERT_EQ(info.format, duct::rhi::Format::R8G8B8A8_UNorm);
+    ASSERT_EQ(info.format, duct::rhi::Format::R16G16B16A16_SFloat);
+    constexpr std::uint64_t bytesPerTexel = 8;
     const auto alignment = device.GetFeatureProfile().limits.bufferCopyRowPitchAlignment;
-    const std::uint64_t rowBytes = info.width * 4U;
+    const std::uint64_t rowBytes = std::uint64_t{info.width} * bytesPerTexel;
     const auto pitch = (rowBytes + alignment - 1) / alignment * alignment;
     auto created = device.CreateBuffer({.size = pitch * info.height,
                                         .usage = duct::rhi::BufferUsage::TransferDst,
@@ -580,18 +865,26 @@ void ReadEditorViewport(duct::rhi::Device& device, std::vector<std::byte>& pixel
     } buffer{device, created.Unwrap()};
     // This synchronous tooling read runs outside the product frame. Production Bake still uses
     // HdrCubeCapture's runtime tickets, submissions and retirement, unchanged.
-    auto copied =
-        device.CopyTextureToBuffer(viewport, buffer.handle,
-                                   {.bufferRowLength = static_cast<std::uint32_t>(pitch / 4),
-                                    .width = info.width,
-                                    .height = info.height});
+    auto copied = device.CopyTextureToBuffer(
+        viewport, buffer.handle,
+        {.bufferRowLength = static_cast<std::uint32_t>(pitch / bytesPerTexel),
+         .width = info.width,
+         .height = info.height});
     ASSERT_TRUE(copied.IsOk()) << duct::FormatError(copied.GetError());
     std::vector<std::byte> padded(pitch * info.height);
     auto read = device.ReadBuffer(buffer.handle, 0, padded);
     ASSERT_TRUE(read.IsOk()) << duct::FormatError(read.GetError());
-    pixels.resize(rowBytes * info.height);
+    output.info = info;
+    output.pixels.resize(rowBytes * info.height);
     for (std::uint32_t y = 0; y < info.height; ++y)
-        std::copy_n(padded.begin() + y * pitch, rowBytes, pixels.begin() + y * rowBytes);
+        std::copy_n(padded.begin() + y * pitch, rowBytes, output.pixels.begin() + y * rowBytes);
+}
+
+void ExpectSameViewport(const ViewportReadback& a, const ViewportReadback& b) {
+    ASSERT_EQ(a.info.width, b.info.width);
+    ASSERT_EQ(a.info.height, b.info.height);
+    ASSERT_EQ(a.info.format, b.info.format);
+    ASSERT_EQ(a.pixels.size(), b.pixels.size());
 }
 
 void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
@@ -601,7 +894,6 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     duct::tests::ScopedEnvVar userConfig{"APPDATA"};
     userConfig.Set(testDirectory.Path().string());
     duct::editor::SettingsSession settings;
-    bool failNextAllocation = false;
     bool observeRefinement = false;
     std::size_t refinementAllocations = 0;
     std::size_t injectedFailures = 0;
@@ -613,14 +905,14 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
          .uploadStagingAllocationProbe =
              [&](const duct::rhi::BufferDesc& desc) {
                  if (observeRefinement &&
-                     std::string_view{desc.debugName} == "render_residency_frame_uploads")
+                     std::string_view{desc.debugName} == "render_residency_frame_uploads") {
                      ++refinementAllocations;
-                 if (failNextAllocation) {
-                     failNextAllocation = false;
-                     ++injectedFailures;
-                     return duct::Result<void>::Err(duct::ErrorCode::OutOfMemory,
-                                                    "Preview upload staging allocation refused",
-                                                    duct::ErrorSubsystem::Rendering);
+                     if (injectedFailures == 0) {
+                         ++injectedFailures;
+                         return duct::Result<void>::Err(duct::ErrorCode::OutOfMemory,
+                                                        "Preview upload staging allocation refused",
+                                                        duct::ErrorSubsystem::Rendering);
+                     }
                  }
                  return duct::Result<void>::Ok();
              }},
@@ -634,55 +926,64 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     // Place it in front of the isolated workspace's default camera (0,2,-6), looking along -Z.
     ASSERT_TRUE(
         observation.sceneWorld->SetTransform(entity.Unwrap(), {.position = {0, 2, -10}}).IsOk());
+    const auto entityId = observation.sceneWorld->GetSceneId(entity.Unwrap());
+    ASSERT_TRUE(entityId.has_value());
+    RestorePointer restorePointer;
     ASSERT_NO_FATAL_FAILURE(FocusEditorViewport(app, observation));
+    ASSERT_NO_FATAL_FAILURE(CreateEmptyEntityFromInput(app, observation));
+    ASSERT_NO_FATAL_FAILURE(SelectHierarchyEntity(app, observation, *entityId));
     auto& gpu = *observation.gpuRuntime;
     auto& device = gpu.GetDevice();
+
+    // Capture the negative control at the final pose and selection, with Auto still off.
+    ASSERT_NO_FATAL_FAILURE(EditInspectorPosition(app, observation, *entityId, 2, "-10.25"));
+    ASSERT_NO_FATAL_FAILURE(ExpectPosition(observation, *entityId, {0, 2, -10.25F}));
+    ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
     ASSERT_TRUE(ReflectionPreviewTextures(device).empty());
-    std::vector<std::byte> notBaked;
+    ViewportReadback notBaked;
     ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, notBaked));
-    const auto before = observation.world->GetEntityCount();
-    ASSERT_NO_FATAL_FAILURE(CreateEmptyEntityFromInput(app, observation));
-    ASSERT_NO_FATAL_FAILURE(EnableAutoPreviewFromProductMenu(app));
-    ASSERT_TRUE(observation.sceneWorld->SetTransform(entity.Unwrap(), {.position = {0, 2, -10.25F}})
-                    .IsOk());
-    std::vector<duct::rhi::TextureHandle> completeTextures;
+    ASSERT_NO_FATAL_FAILURE(RunEditMenuCommand(app, "undo"));
+    ASSERT_NO_FATAL_FAILURE(ExpectPosition(observation, *entityId, {0, 2, -10}));
+    ASSERT_NO_FATAL_FAILURE(EnableAutoPreviewFromProductMenu(app, observation));
+    ASSERT_TRUE(ReflectionPreviewTextures(device).empty());
+    ASSERT_NO_FATAL_FAILURE(RunEditMenuCommand(app, "redo"));
+    ASSERT_NO_FATAL_FAILURE(ExpectPosition(observation, *entityId, {0, 2, -10.25F}));
+
+    auto completeTextures = ReflectionPreviewTextures(device);
     const auto previewDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     while (completeTextures.empty() && std::chrono::steady_clock::now() < previewDeadline) {
-        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
-        ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
-        ASSERT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
+        ASSERT_NO_FATAL_FAILURE(RenderInputFrame(app));
         completeTextures = ReflectionPreviewTextures(device);
     }
-    ASSERT_GT(observation.world->GetEntityCount(), before);
     ASSERT_EQ(completeTextures.size(), 1U) << "The real Bake must upload its first complete stage";
-    std::vector<std::byte> complete;
+    ViewportReadback complete;
     ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, complete));
-    ASSERT_EQ(complete.size(), notBaked.size());
-    std::size_t changedBytes = 0;
-    for (std::size_t i = 0; i < complete.size(); ++i)
-        changedBytes += complete[i] != notBaked[i];
-    ASSERT_GT(changedBytes, 100U)
-        << "Negative control: the complete preview must visibly differ from Not baked";
-    ::testing::Test::RecordProperty("complete_preview_changed_bytes", changedBytes);
-
-    // Fail only the next real staging allocation, after Forward accepted the first complete stage.
-    // Neither the coordinator nor its Fail method is called by this test.
-    observeRefinement = true;
-    failNextAllocation = true;
-    bool recovered = false;
-    const auto failureDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while (!recovered && std::chrono::steady_clock::now() < failureDeadline) {
-        auto rendered = duct::app::product_render_runtime::RenderOneFrame(app, kFrameDeltaSeconds);
-        ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
-        if (const auto* skipped = std::get_if<duct::app::FrameNotPresented>(&rendered.Unwrap()))
-            recovered =
-                skipped->reason == duct::app::FrameNotPresentedReason::RecoverableRenderPathFailure;
+    ASSERT_NO_FATAL_FAILURE(ExpectSameViewport(complete, notBaked));
+    std::size_t changedChannels = 0;
+    for (std::size_t offset = 0; offset < complete.pixels.size(); offset += sizeof(std::uint16_t)) {
+        std::uint16_t before = 0, after = 0;
+        std::memcpy(&before, notBaked.pixels.data() + offset, sizeof(before));
+        std::memcpy(&after, complete.pixels.data() + offset, sizeof(after));
+        const auto a = duct::math::HalfBitsToFloat(before);
+        const auto b = duct::math::HalfBitsToFloat(after);
+        ASSERT_TRUE(std::isfinite(a) && std::isfinite(b)) << "RGBA16F channel at " << offset;
+        changedChannels += std::round(255 * std::clamp(a, 0.0F, 1.0F)) !=
+                           std::round(255 * std::clamp(b, 0.0F, 1.0F));
     }
-    ASSERT_TRUE(recovered) << "The next complete stage must fail through the real upload boundary";
+    ASSERT_GT(changedChannels, 100U)
+        << "Negative control: the complete preview must visibly differ from Not baked";
+    ::testing::Test::RecordProperty("complete_preview_changed_unorm8_channels", changedChannels);
+
+    // Fail only the refinement upload, after Forward accepted the first complete stage.
+    const auto logStart = duct::log::SnapshotRecentEntries().nextSequence;
+    observeRefinement = true;
+    bool recovered = false;
+    ASSERT_NO_FATAL_FAILURE(WaitForBakeFailure(app, recovered));
     ASSERT_EQ(injectedFailures, 1U);
     const auto logs = duct::log::SnapshotRecentEntries();
-    EXPECT_TRUE(std::ranges::any_of(logs.entries, [](const auto& entry) {
-        return entry.entry.message.find("Lighting bake request") != std::string::npos &&
+    EXPECT_TRUE(std::ranges::any_of(logs.entries, [logStart](const auto& entry) {
+        return entry.sequence >= logStart &&
+               entry.entry.message.find("Lighting bake request") != std::string::npos &&
                entry.entry.message.find("Preview upload staging allocation refused") !=
                    std::string::npos;
     }));
@@ -692,12 +993,12 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
         ASSERT_TRUE(rendered.IsOk()) << duct::FormatError(rendered.GetError());
         EXPECT_TRUE(std::holds_alternative<duct::app::FramePresented>(rendered.Unwrap()));
     }
-    std::vector<std::byte> afterFailure;
+    ViewportReadback afterFailure;
     ASSERT_NO_FATAL_FAILURE(ReadEditorViewport(device, afterFailure));
-    ASSERT_EQ(afterFailure.size(), complete.size());
+    ASSERT_NO_FATAL_FAILURE(ExpectSameViewport(afterFailure, complete));
     std::size_t mismatchedBytes = 0;
-    for (std::size_t i = 0; i < complete.size(); ++i)
-        mismatchedBytes += afterFailure[i] != complete[i];
+    for (std::size_t i = 0; i < complete.pixels.size(); ++i)
+        mismatchedBytes += afterFailure.pixels[i] != complete.pixels[i];
     EXPECT_EQ(mismatchedBytes, 0U) << "Forward must keep consuming the last complete preview";
     EXPECT_EQ(ReflectionPreviewTextures(device), completeTextures);
     EXPECT_EQ(refinementAllocations, 1U) << "Failure must not restart refinement automatically";
@@ -706,11 +1007,7 @@ void VerifyPreviewUploadFailureRecovery(duct::rhi::Backend backend) {
     ASSERT_TRUE(probe.IsOk());
     EXPECT_TRUE(probe.Unwrap().get().reflection.assetId.IsNull())
         << "No published asset can mask loss of the in-memory preview";
-    gpu.CollectRetired();
-    const auto ledger = gpu.CaptureLedgerSnapshot();
-    EXPECT_EQ(ledger.stagingRingInFlightBytes, 0U);
-    EXPECT_EQ(ledger.uploadTicketCount, 0U);
-    EXPECT_EQ(ledger.readbackTicketCount, 0U);
+    ExpectCleanRuntime(gpu);
 }
 
 TEST(EditorRenderPathStartupFailureGpu,
@@ -766,89 +1063,14 @@ TEST(EditorRenderPathStartupFailureGpu,
     ASSERT_TRUE(render());
     ASSERT_NE(ImGui::GetCurrentContext(), nullptr);
 
-    // Observe the real submitted image quads, excluding font and small icon geometry.
-    const auto images = [] {
-        std::vector<duct::dgui::Rect> result;
-        const auto* drawData = ImGui::GetDrawData();
-        if (drawData == nullptr)
-            return result;
-        const auto fontTexture = ImGui::GetIO().Fonts->TexRef.GetTexID();
-        for (const auto* list : drawData->CmdLists) {
-            for (const auto& command : list->CmdBuffer) {
-                if (command.GetTexID() == fontTexture)
-                    continue;
-                for (unsigned quad = 0; quad + 6 <= command.ElemCount; quad += 6) {
-                    duct::dgui::Rect rect{{FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX}};
-                    for (unsigned index = 0; index < 6; ++index) {
-                        const auto& point =
-                            list->VtxBuffer[command.VtxOffset +
-                                            list->IdxBuffer[command.IdxOffset + quad + index]]
-                                .pos;
-                        rect.min.x = std::min(rect.min.x, point.x);
-                        rect.min.y = std::min(rect.min.y, point.y);
-                        rect.max.x = std::max(rect.max.x, point.x);
-                        rect.max.y = std::max(rect.max.y, point.y);
-                    }
-                    if (rect.Width() > 100 && rect.Height() > 100)
-                        result.push_back(rect);
-                }
-            }
-        }
-        return result;
-    };
-    ASSERT_EQ(images().size(), 1U);
-    duct::app::EngineContext eventContext{
-        .window = static_cast<duct::platform::Window*>(ImGui::GetMainViewport()->PlatformHandle),
-        .primaryWindowId = observation.windowId,
-        .sceneWorld = observation.sceneWorld,
-    };
-    struct RestorePointer {
-        float x = 0, y = 0;
-        ~RestorePointer() { EXPECT_TRUE(SDL_WarpMouseGlobal(x, y)) << SDL_GetError(); }
-    } originalPointer;
-    (void)SDL_GetGlobalMouseState(&originalPointer.x, &originalPointer.y);
-    // The product resolves the hovered HWND from the real cursor, independently of event
-    // coordinates. Keep both observations on the target, including when a popup owns it.
+    ASSERT_EQ(EditorImages().size(), 1U);
+    auto eventContext = InputContext(observation);
+    RestorePointer restorePointer;
+    // The product resolves the hovered HWND from the native cursor, including in popups.
     const auto visibleForPointer = eventContext.window->SetAlwaysOnTop(true);
     ASSERT_TRUE(visibleForPointer.IsOk()) << duct::FormatError(visibleForPointer.GetError());
-    const auto moveNativePointer = [](duct::dgui::Vec2 point) {
-        const bool moved = SDL_WarpMouseGlobal(point.x, point.y);
-        EXPECT_TRUE(moved) << SDL_GetError();
-        if (moved)
-            SDL_PumpEvents();
-        return moved;
-    };
-    const auto click = [&](duct::dgui::Vec2 point, ImGuiViewport* inputViewport) {
-        const auto* window = static_cast<duct::platform::Window*>(inputViewport->PlatformHandle);
-        EXPECT_NE(window, nullptr);
-        if (window == nullptr || !moveNativePointer(point))
-            return false;
-        const auto position = inputViewport->Pos;
-        duct::platform::Event motion;
-        motion.windowId = window->Id();
-        motion.type = duct::platform::EventType::MouseMove;
-        motion.data.mouseMove.position = {.local = {point.x - position.x, point.y - position.y},
-                                          .desktop = {point.x, point.y},
-                                          .hasLocal = true,
-                                          .hasDesktop = true};
-        EXPECT_TRUE(observation.renderPath->HandleEvent(eventContext, motion).IsOk());
-        if (!render())
-            return false;
-        duct::platform::Event event;
-        event.windowId = window->Id();
-        event.data.mouseButton.button =
-            static_cast<std::uint8_t>(duct::platform::MouseButton::Left);
-        event.data.mouseButton.position = {.local = {point.x - position.x, point.y - position.y},
-                                           .desktop = {point.x, point.y},
-                                           .hasLocal = true,
-                                           .hasDesktop = true};
-        event.type = duct::platform::EventType::MouseButtonDown;
-        EXPECT_TRUE(observation.renderPath->HandleEvent(eventContext, event).IsOk());
-        if (!render())
-            return false;
-        event.type = duct::platform::EventType::MouseButtonUp;
-        EXPECT_TRUE(observation.renderPath->HandleEvent(eventContext, event).IsOk());
-        return render();
+    const auto click = [&](duct::dgui::Vec2 point, ImGuiViewport* viewport) {
+        return ClickEditorPoint(observation, eventContext, point, *viewport, render);
     };
     const std::array modes{duct::editor::scene_viewport::LayoutMode::Single,
                            duct::editor::scene_viewport::LayoutMode::TwoColumns,
@@ -858,7 +1080,7 @@ TEST(EditorRenderPathStartupFailureGpu,
     // Increase, change orientation, then shrink through the real Select/commit path.
     for (const std::size_t option : {1U, 2U, 3U, 4U, 0U}) {
         SCOPED_TRACE(option);
-        const auto drawn = images();
+        const auto drawn = EditorImages();
         ASSERT_FALSE(drawn.empty());
         auto viewport = drawn.front();
         for (const auto& image : drawn) {
@@ -882,9 +1104,10 @@ TEST(EditorRenderPathStartupFailureGpu,
         // Intents commit after Draw: create new outputs, then display their registered textures.
         ASSERT_TRUE(render());
         ASSERT_TRUE(render());
-        ASSERT_EQ(images().size(), duct::editor::scene_viewport::VisibleCellCount(modes[option]));
+        ASSERT_EQ(EditorImages().size(),
+                  duct::editor::scene_viewport::VisibleCellCount(modes[option]));
         if (option == 4) {
-            auto fourImages = images();
+            auto fourImages = EditorImages();
             std::sort(fourImages.begin(), fourImages.end(),
                       [](const auto& first, const auto& second) {
                           return first.min.y == second.min.y ? first.min.x < second.min.x
@@ -908,25 +1131,25 @@ TEST(EditorRenderPathStartupFailureGpu,
                           projectionPopup->Viewport));
                 ASSERT_TRUE(render());
                 ASSERT_TRUE(render());
-                ASSERT_EQ(images().size(), 4U);
+                ASSERT_EQ(EditorImages().size(), 4U);
             }
         }
         if (option == 1) {
-            const auto originalImage = images().front();
+            const auto originalImage = EditorImages().front();
             ASSERT_TRUE(eventContext.window->ToggleMaximize().IsOk());
             SDL_PumpEvents();
             ASSERT_TRUE(render(true));
             ASSERT_TRUE(render());
-            ASSERT_EQ(images().size(), 2U);
-            EXPECT_GT(images().front().Height(), originalImage.Height());
+            ASSERT_EQ(EditorImages().size(), 2U);
+            EXPECT_GT(EditorImages().front().Height(), originalImage.Height());
             ASSERT_TRUE(eventContext.window->ToggleMaximize().IsOk());
             SDL_PumpEvents();
             ASSERT_TRUE(render(true));
             ASSERT_TRUE(render());
-            ASSERT_EQ(images().size(), 2U);
-            EXPECT_FLOAT_EQ(images().front().Height(), originalImage.Height());
+            ASSERT_EQ(EditorImages().size(), 2U);
+            EXPECT_FLOAT_EQ(EditorImages().front().Height(), originalImage.Height());
             ASSERT_NE(observation.gpuRuntime, nullptr);
-            const auto resizedImages = images();
+            const auto resizedImages = EditorImages();
             const auto& left = resizedImages[0].min.x < resizedImages[1].min.x ? resizedImages[0]
                                                                                : resizedImages[1];
             const auto& right = resizedImages[0].min.x < resizedImages[1].min.x ? resizedImages[1]
@@ -934,7 +1157,7 @@ TEST(EditorRenderPathStartupFailureGpu,
             const float divider = (left.max.x + right.min.x) * 0.5F;
             const float y = left.min.y + left.Height() * 0.6F;
             const auto pointer = [&](duct::platform::EventType type, float x) {
-                if (!moveNativePointer({x, y}))
+                if (!MoveNativePointer({x, y}))
                     return false;
                 duct::platform::Event event;
                 event.type = type;
@@ -956,9 +1179,9 @@ TEST(EditorRenderPathStartupFailureGpu,
                 for (int step = 0; step < 16; ++step) {
                     const float x = divider + (step < 8 ? step : 15 - step) * 6.0F;
                     ASSERT_TRUE(pointer(duct::platform::EventType::MouseMove, x));
-                    ASSERT_EQ(images().size(), 2U);
+                    ASSERT_EQ(EditorImages().size(), 2U);
                     if (step == 7)
-                        EXPECT_GT(images().front().Width(), left.Width());
+                        EXPECT_GT(EditorImages().front().Width(), left.Width());
                 }
                 cycles[cycle] = observation.gpuRuntime->CaptureLedgerSnapshot();
                 std::printf("splitter cycle=%zu mirrors=%u retiring=%u descriptors-retired=%u\n",
