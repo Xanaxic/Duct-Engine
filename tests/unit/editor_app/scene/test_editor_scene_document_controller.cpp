@@ -9,7 +9,6 @@
 
 #include "engine/application/engine_context.h"
 #include "engine/core/config/project_config.h"
-#include "engine/core/hash/crc32.h"
 #include "engine/core/identity/asset_id.h"
 #include "engine/core/io/vfs.h"
 #include "engine/core/reflection/type_registry.h"
@@ -28,6 +27,7 @@
 #include "engine/scene/components/irradiance_volume.h"
 #include "engine/scene/components/mesh_renderer.h"
 #include "engine/scene/components/scene_id.h"
+#include "engine/scene/components/scene_unknown_component_store.h"
 #include "engine/scene/components/transform.h"
 #include "engine/scene/scene_lightmaps.h"
 #include "engine/scene/scene_serializer.h"
@@ -324,61 +324,6 @@ InitializeResourceController(ControllerHarness& harness,
     return duct::editor::WriteBinaryFileAtomic(path, std::span<const std::byte>{payload});
 }
 
-void AppendU32Le(std::vector<std::byte>& data, std::uint32_t value) {
-    data.push_back(static_cast<std::byte>(value & 0xFFU));
-    data.push_back(static_cast<std::byte>((value >> 8U) & 0xFFU));
-    data.push_back(static_cast<std::byte>((value >> 16U) & 0xFFU));
-    data.push_back(static_cast<std::byte>((value >> 24U) & 0xFFU));
-}
-
-void AppendU64Le(std::vector<std::byte>& data, std::uint64_t value) {
-    for (int shift = 0; shift < 64; shift += 8) {
-        data.push_back(static_cast<std::byte>((value >> shift) & 0xFFULL));
-    }
-}
-
-void AppendSceneEntityIdLe(std::vector<std::byte>& data, duct::core::SceneEntityId id) {
-    AppendU64Le(data, id.hi);
-    AppendU64Le(data, id.lo);
-}
-
-// Appends one unknown component record to a v7 scene file, preserving every
-// existing byte and computing the payload CRC.
-void AppendUnknownRecord(std::vector<std::byte>& data, duct::core::SceneEntityId entity,
-                         std::uint64_t typeHash, std::uint32_t schemaVersion,
-                         const std::vector<std::byte>& payload) {
-    const auto entityCount =
-        static_cast<std::uint32_t>(data[8]) | (static_cast<std::uint32_t>(data[9]) << 8) |
-        (static_cast<std::uint32_t>(data[10]) << 16) | (static_cast<std::uint32_t>(data[11]) << 24);
-    constexpr std::size_t kSceneHeaderBytes = 28;
-    std::size_t offset = kSceneHeaderBytes + static_cast<std::size_t>(entityCount) * 16;
-    const auto metadataSize = static_cast<std::uint32_t>(data[offset]) |
-                              (static_cast<std::uint32_t>(data[offset + 1]) << 8) |
-                              (static_cast<std::uint32_t>(data[offset + 2]) << 16) |
-                              (static_cast<std::uint32_t>(data[offset + 3]) << 24);
-    const std::size_t recordCountPos = offset + 4 + metadataSize;
-
-    std::vector<std::byte> result;
-    result.insert(result.end(), data.begin(),
-                  data.begin() + static_cast<std::ptrdiff_t>(recordCountPos));
-    const auto recordCount = static_cast<std::uint32_t>(data[recordCountPos]) |
-                             (static_cast<std::uint32_t>(data[recordCountPos + 1]) << 8) |
-                             (static_cast<std::uint32_t>(data[recordCountPos + 2]) << 16) |
-                             (static_cast<std::uint32_t>(data[recordCountPos + 3]) << 24);
-    AppendU32Le(result, recordCount + 1U);
-    result.insert(result.end(), data.begin() + static_cast<std::ptrdiff_t>(recordCountPos + 4),
-                  data.end());
-
-    AppendSceneEntityIdLe(result, entity);
-    AppendU64Le(result, typeHash);
-    AppendU32Le(result, schemaVersion);
-    AppendU32Le(result, static_cast<std::uint32_t>(payload.size()));
-    AppendU32Le(result, duct::core::Crc32(std::span<const std::byte>{payload}));
-    result.insert(result.end(), payload.begin(), payload.end());
-    data = std::move(result);
-}
-
-// One-entity v7 scene with an appended unknown record; returns the entity id.
 auto MakeUnknownRecordSceneBytes(duct::scene::Serializer& serializer,
                                  duct::core::SceneEntityId& outEntityId) -> std::vector<std::byte> {
     duct::ecs::World world;
@@ -386,12 +331,16 @@ auto MakeUnknownRecordSceneBytes(duct::scene::Serializer& serializer,
     auto entity = sceneWorld.CreateEntity().Unwrap();
     outEntityId = sceneWorld.GetSceneId(entity).value();
 
+    auto& store = world.GetSingleton<duct::scene::UnknownComponentStore>().Unwrap().get();
+    store.byEntity[outEntityId].push_back(duct::scene::UnknownComponentRecord{
+        .typeHash = 0xDEADBEEFU,
+        .schemaVersion = 3U,
+        .payload = {std::byte{0xAB}, std::byte{0xCD}, std::byte{0xEF}},
+    });
+
     auto saved = serializer.Save(sceneWorld);
     EXPECT_TRUE(saved.IsOk()) << saved.GetError().Message();
-    auto data = saved.Unwrap();
-    const std::vector<std::byte> payload{std::byte{0xAB}, std::byte{0xCD}, std::byte{0xEF}};
-    AppendUnknownRecord(data, outEntityId, 0xDEADBEEFU, 3U, payload);
-    return data;
+    return std::move(saved).Unwrap();
 }
 
 } // namespace
