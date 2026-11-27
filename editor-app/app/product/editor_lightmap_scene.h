@@ -1,5 +1,7 @@
 #pragma once
 
+#include "editor-app/app/product/lighting/lightmap_atlas_plan.h"
+#include "editor-app/app/product/lighting/lightmap_receiver_raster.h"
 #include "editor_resource_lease.h"
 #include "engine/core/error/result.h"
 #include "engine/core/math/double3.h"
@@ -7,8 +9,6 @@
 #include "engine/rendering/render_runtime/ray_bake_scene_layout.h"
 #include "engine/rendering/scene_renderer/physical_sky.h"
 #include "engine/scene/scene_lightmaps.h"
-#include "lightmap_atlas_plan.h"
-#include "lightmap_receiver_raster.h"
 
 #include <array>
 #include <atomic>

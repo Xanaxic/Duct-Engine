@@ -1,4 +1,4 @@
-#include "editor_lighting_bake_inputs.h"
+#include "editor-app/app/product/editor_lighting_bake_inputs.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/sha256.h"

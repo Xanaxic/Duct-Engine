@@ -1,4 +1,4 @@
-#include "editor_product_floating_tool_windows.h"
+#include "editor-app/app/product/editor_product_floating_tool_windows.h"
 #include "editor-app/app/product/dispatch/editor_input_ownership.h"
 
 #include "engine/core/error/error.h"

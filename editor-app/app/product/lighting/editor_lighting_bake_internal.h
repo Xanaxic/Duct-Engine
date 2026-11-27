@@ -1,7 +1,7 @@
 #pragma once
 
-#include "editor_lighting_bake.h"
-#include "editor_lighting_bake_timing.h"
+#include "editor-app/app/product/editor_lighting_bake.h"
+#include "editor-app/app/product/editor_lighting_bake_timing.h"
 #include "engine/jobs/job_system.h"
 #include "engine/rendering/shader_system/shader_types.h"
 #include "engine/resource/resource_types/lightmap_resource.h"

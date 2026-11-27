@@ -1,9 +1,9 @@
 #include "editor_lighting_bake_internal.h"
 
+#include "editor-app/app/product/editor_irradiance_bake_processor.h"
+#include "editor-app/app/product/editor_lightmap_bake.h"
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
-#include "editor_irradiance_bake_processor.h"
-#include "editor_lightmap_bake.h"
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"

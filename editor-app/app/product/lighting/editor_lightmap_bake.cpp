@@ -1,4 +1,4 @@
-#include "editor_lightmap_bake.h"
+#include "editor-app/app/product/editor_lightmap_bake.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/ecs/world.h"

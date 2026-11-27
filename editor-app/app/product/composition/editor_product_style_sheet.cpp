@@ -1,4 +1,4 @@
-#include "editor_product_style_sheet.h"
+#include "editor-app/app/product/editor_product_style_sheet.h"
 
 #include "engine/core/error/error_code.h"
 #include "engine/core/error/result_macros.h"

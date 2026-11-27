@@ -1,6 +1,6 @@
-#include "editor_project_assets.h"
+#include "editor-app/app/product/editor_project_assets.h"
+#include "editor-app/app/product/editor_asset_references.h"
 #include "editor-app/app/workbench/document/editor_scene_document.h"
-#include "editor_asset_references.h"
 #include "engine/scene/scene_serializer.h"
 
 #include "engine/core/error/result_macros.h"

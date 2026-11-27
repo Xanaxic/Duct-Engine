@@ -1,4 +1,4 @@
-#include "editor_asset_browser_path_form.h"
+#include "editor-app/app/product/editor_asset_browser_path_form.h"
 
 #include "engine/core/io/path_codec.h"
 

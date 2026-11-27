@@ -1,4 +1,4 @@
-#include "editor_profiler_model.h"
+#include "editor-app/app/product/editor_profiler_model.h"
 
 #include <algorithm>
 #include <cmath>

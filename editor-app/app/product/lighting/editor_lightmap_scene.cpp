@@ -1,6 +1,6 @@
-#include "editor_lightmap_scene.h"
+#include "editor-app/app/product/editor_lightmap_scene.h"
 
-#include "editor_resource_lease.h"
+#include "editor-app/app/product/editor_resource_lease.h"
 
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"

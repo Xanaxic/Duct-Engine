@@ -68,36 +68,39 @@ set(DUCT_EDITOR_APP_SOURCES
     render/editor_thumbnail_preview.h
     render/editor_thumbnail_preview.cpp
     product/editor_texture_thumbnail.h
-    product/editor_texture_thumbnail.cpp
+    product/assets/editor_texture_thumbnail.cpp
     product/editor_project_assets.h
-    product/editor_project_assets.cpp
+    product/assets/editor_project_assets.cpp
     product/editor_asset_browser_path_form.h
-    product/editor_asset_browser_path_form.cpp
+    product/assets/editor_asset_browser_path_form.cpp
     product/editor_asset_references.h
-    product/editor_asset_references.cpp
+    product/assets/editor_asset_references.cpp
     product/editor_resource_lease.h
-    product/editor_resource_lease.cpp
+    product/assets/editor_resource_lease.cpp
     product/editor_lighting_bake_inputs.h
-    product/editor_lighting_bake_inputs.cpp
+    product/lighting/editor_lighting_bake_inputs.cpp
     product/editor_lighting_bake.h
-    product/editor_lighting_bake.cpp
-    product/editor_lighting_bake_gpu.cpp
-    product/editor_lighting_bake_internal.h
-    product/editor_lighting_bake_publication.cpp
-    product/editor_lighting_bake_status.cpp
+    product/lighting/editor_lighting_bake.cpp
+    product/lighting/editor_lighting_bake_gpu.cpp
+    product/lighting/editor_lighting_bake_internal.h
+    product/lighting/editor_lighting_bake_publication.cpp
+    product/lighting/editor_lighting_bake_status.cpp
     product/editor_lightmap_bake.h
-    product/editor_lightmap_bake.cpp
-    product/editor_irradiance_bake_processor.cpp
-    product/lightmap_atlas_plan.cpp
-    product/lightmap_receiver_raster.cpp
-    product/lightmap_bake_stream.cpp
-    product/editor_lightmap_scene.cpp
+    product/lighting/editor_lightmap_bake.cpp
+    product/lighting/editor_irradiance_bake_processor.cpp
+    product/lighting/lightmap_atlas_plan.h
+    product/lighting/lightmap_atlas_plan.cpp
+    product/lighting/lightmap_receiver_raster.h
+    product/lighting/lightmap_receiver_raster.cpp
+    product/lighting/lightmap_bake_stream.h
+    product/lighting/lightmap_bake_stream.cpp
+    product/lighting/editor_lightmap_scene.cpp
     product/editor_lightmap_scene.h
-    product/editor_lighting_bake_timing.cpp
-    product/editor_lighting_assets.cpp
-    product/editor_asset_placement.cpp
+    product/lighting/editor_lighting_bake_timing.cpp
+    product/assets/editor_lighting_assets.cpp
+    product/assets/editor_asset_placement.cpp
     product/editor_profiler_model.h
-    product/editor_profiler_model.cpp
+    product/diagnostics/editor_profiler_model.cpp
     product/editor_domain_session.h
     product/editor_domain_session.cpp
     product/interaction/editor_scene_interaction_session.h
@@ -107,11 +110,11 @@ set(DUCT_EDITOR_APP_SOURCES
     product/interaction/editor_scene_edit_coordinator.h
     product/interaction/editor_scene_edit_coordinator.cpp
     product/editor_product_frame_snapshot.h
-    product/editor_product_frame_snapshot.cpp
+    product/projection/editor_product_frame_snapshot.cpp
     product/editor_product_style_sheet.h
-    product/editor_product_style_sheet.cpp
+    product/composition/editor_product_style_sheet.cpp
     product/editor_product_floating_tool_windows.h
-    product/editor_product_floating_tool_windows.cpp
+    product/composition/editor_product_floating_tool_windows.cpp
     product/editor_product_surface.h
     product/editor_product_settings.cpp
     product/editor_product_surface.cpp

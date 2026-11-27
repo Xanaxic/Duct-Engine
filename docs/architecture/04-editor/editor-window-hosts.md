@@ -67,7 +67,7 @@ Application / platform / RHI
 
 当前实现位于：
 
-- `editor-app/app/product/editor_product_floating_tool_windows.*`：accepted root 对照、Chrome 登记/注销、运行态映射、placement 过滤、辅窗/标题栏/内容组合；
+- `editor-app/app/product/editor_product_floating_tool_windows.h` / `editor-app/app/product/composition/editor_product_floating_tool_windows.cpp`：accepted root 对照、Chrome 登记/注销、运行态映射、placement 过滤、辅窗/标题栏/内容组合；
 - `editor-app/app/product/editor_product_surface.cpp`：主窗组合、当帧意图累加器、调用浮窗 Compose；
 - `editor-app/app/workspace/editor_workspace_session.*`：detach、redock、close、placement 与持久化 dirty；
 - `editor-app/app/render/editor_render_path.cpp`：创建、关闭和辅助 presentation target 报告与退休；

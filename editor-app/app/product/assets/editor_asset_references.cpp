@@ -1,4 +1,4 @@
-#include "editor_asset_references.h"
+#include "editor-app/app/product/editor_asset_references.h"
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/hash/sha256.h"

@@ -1,4 +1,4 @@
-#include "editor_irradiance_bake_processor.h"
+#include "editor-app/app/product/editor_irradiance_bake_processor.h"
 
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"

@@ -1,5 +1,5 @@
+#include "editor-app/app/product/editor_project_assets.h"
 #include "editor-app/app/workbench/document/editor_scene_file_io.h"
-#include "editor_project_assets.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/io/path_codec.h"
 #include "engine/resource/asset_registry.h"

@@ -1,6 +1,6 @@
 #include "lightmap_bake_stream.h"
 
-#include "editor_lightmap_scene.h"
+#include "editor-app/app/product/editor_lightmap_scene.h"
 #include "engine/core/error/assert.h"
 #include "engine/core/error/result_macros.h"
 #include "engine/core/log/log.h"

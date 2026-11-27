@@ -1,4 +1,4 @@
-#include "editor_texture_thumbnail.h"
+#include "editor-app/app/product/editor_texture_thumbnail.h"
 #include "engine/core/profiler/profiler.h"
 
 #include "engine/core/error/result_macros.h"

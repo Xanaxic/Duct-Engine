@@ -1,6 +1,6 @@
-#include "editor_product_frame_snapshot.h"
+#include "editor-app/app/product/editor_product_frame_snapshot.h"
 
-#include "editor_domain_session.h"
+#include "editor-app/app/product/editor_domain_session.h"
 
 #include "editor-app/app/workbench/document/editor_document_controller.h"
 
