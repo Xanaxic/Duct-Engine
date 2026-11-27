@@ -26,6 +26,14 @@ constexpr std::uint32_t kExtent = 8;
 constexpr auto kFormat = Format::R8G8B8A8_UNorm;
 constexpr std::array<float, 16> kIdentity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 
+struct LightmappedModelPush {
+    std::array<float, 12> affine;
+    std::array<std::uint32_t, 4> pageGrid;
+};
+static_assert(sizeof(LightmappedModelPush) == 64);
+static_assert(offsetof(LightmappedModelPush, pageGrid) == 48);
+constexpr LightmappedModelPush kModelPush{{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, {0, 1, 1, 0}};
+
 struct QueueGate {
     Microsoft::WRL::ComPtr<ID3D12Fence> fence;
     ~QueueGate() {
@@ -103,7 +111,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                             device_->CreateBindGroupLayout({.bindings = bindings_[index]}));
             bindGroupLayouts_.push_back(groupLayouts_[index]);
         }
-        const PushConstantRange push{.stages = ShaderStageMask::Vertex, .size = sizeof(kIdentity)};
+        const PushConstantRange push{.stages = ShaderStageMask::Vertex, .size = sizeof(kModelPush)};
         DUCT_TRY_ASSIGN(layout_, device_->CreatePipelineLayout({.bindGroupLayouts = groupLayouts_,
                                                                 .pushConstantRanges = {&push, 1}}));
         layouts_.push_back(layout_);
@@ -116,13 +124,27 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
             VertexAttributeDesc{.location = 4, .format = VertexFormat::Float32x2, .offset = 48},
             VertexAttributeDesc{.location = 5, .format = VertexFormat::Float32x4, .offset = 56},
         };
-        const VertexBufferLayoutDesc vertexLayout{.stride = 72, .attributes = attributes};
+        const auto& input = vertex.reflection.vertexInput.attributes;
+        const auto rect = std::ranges::find_if(input, [](const shader::VertexAttribute& attr) {
+            return attr.binding == 1 && attr.location == 6;
+        });
+        if (rect == input.end())
+            return Result<void>::Err(ErrorCode::InvalidData, "Fixture needs the Lightmap IA stream",
+                                     ErrorSubsystem::Rendering);
+        const std::array rectAttributes{VertexAttributeDesc{
+            .location = rect->location, .format = rect->format, .offset = rect->offset}};
+        const std::array vertexLayouts{
+            VertexBufferLayoutDesc{.stride = 72, .attributes = attributes},
+            VertexBufferLayoutDesc{.binding = rect->binding,
+                                   .stride = rect->stride,
+                                   .attributes = rectAttributes,
+                                   .stepMode = rect->stepMode}};
         DUCT_TRY_ASSIGN(pipeline_,
                         device_->CreateGraphicsPipeline({.vertexShader = vertexShader,
                                                          .fragmentShader = pixelShader,
                                                          .pipelineLayout = layout_,
                                                          .colorAttachmentFormat = kFormat,
-                                                         .vertexBuffers = {&vertexLayout, 1},
+                                                         .vertexBuffers = vertexLayouts,
                                                          .cullMode = CullMode::None}));
         pipelines_.push_back(pipeline_);
 
@@ -140,7 +162,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
             .fragmentShader = forwardPixel,
             .pipelineLayout = layout_,
             .colorAttachmentFormat = Format::R16G16B16A16_SFloat,
-            .vertexBuffers = {&vertexLayout, 1},
+            .vertexBuffers = vertexLayouts,
             .depthStencil = {.depthTestEnable = true,
                              .depthCompareOp = CompareOp::Equal,
                              .depthAttachmentFormat = Format::D32_SFloat}};
@@ -236,6 +258,11 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                         .usage = BufferUsage::Vertex,
                         .memoryUsage = MemoryUsage::CpuToGpu});
         DUCT_TRY(device_->WriteBuffer(mesh_, 0, std::as_bytes(std::span{vertices})));
+        const std::array<float, 4> rect{};
+        rect_ = Buffer({.size = sizeof(rect),
+                        .usage = BufferUsage::Vertex,
+                        .memoryUsage = MemoryUsage::CpuToGpu});
+        DUCT_TRY(device_->WriteBuffer(rect_, 0, std::as_bytes(std::span{rect})));
         DUCT_TRY_ASSIGN(sampler_, device_->CreateSampler({}));
         samplers_.push_back(sampler_);
         DUCT_TRY_ASSIGN(auto sampled, Sampled(std::array{0U}));
@@ -358,6 +385,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
         DUCT_TRY(cmd.BeginRendering(rendering));
         DUCT_TRY(cmd.SetPipeline(pipeline_));
         DUCT_TRY(cmd.SetVertexBuffer(mesh_));
+        DUCT_TRY(cmd.SetVertexBufferAt(1, rect_, 0));
         for (std::uint32_t slot = 1; slot < groupLayouts_.size(); ++slot) {
             DUCT_TRY(cmd.SetBindGroup(slot, layout_, fixedGroups_[slot - 1]));
         }
@@ -369,7 +397,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
                 {.x = static_cast<std::int32_t>(x), .width = kExtent / 2, .height = kExtent}));
             DUCT_TRY(cmd.SetBindGroup(0, layout_, i == 0 ? left.group : right.group));
             DUCT_TRY(cmd.PushConstants(layout_, ShaderStageMask::Vertex, 0,
-                                       std::as_bytes(std::span{kIdentity})));
+                                       std::as_bytes(std::span{&kModelPush, 1})));
             DUCT_TRY(cmd.Draw(3));
         }
         DUCT_TRY(cmd.EndRendering());
@@ -442,7 +470,7 @@ class D3D12FramePixelSrv : public tests::rendering::RhiResourceContract {
     std::array<BindGroupHandle, 3> fixedGroups_;
     PipelineHandle layout_, pipeline_;
     PipelineHandle prepassLayout_{};
-    BufferHandle frameUniform_, mesh_, upload_;
+    BufferHandle frameUniform_, mesh_, rect_, upload_;
     SamplerHandle sampler_;
     TextureHandle shadowDepth_, targetImage_;
     std::uint32_t pitch_ = 0;

@@ -267,15 +267,15 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     };
 
     ASSERT_TRUE(
-        verifyTexture(albedoInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB, "_albedo.ducttex"));
-    ASSERT_TRUE(verifyTexture(emissiveInfo, duct::resource::TextureFormat::R8G8B8A8_SRGB,
-                              "_emissive.ducttex"));
-    ASSERT_TRUE(verifyTexture(normalInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
-                              "_normal.ducttex"));
-    ASSERT_TRUE(verifyTexture(mrInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm,
+        verifyTexture(albedoInfo, duct::resource::TextureFormat::BC7_SRGB, "_albedo.ducttex"));
+    ASSERT_TRUE(
+        verifyTexture(emissiveInfo, duct::resource::TextureFormat::BC7_SRGB, "_emissive.ducttex"));
+    ASSERT_TRUE(
+        verifyTexture(normalInfo, duct::resource::TextureFormat::BC5_UNorm, "_normal.ducttex"));
+    ASSERT_TRUE(verifyTexture(mrInfo, duct::resource::TextureFormat::BC7_UNorm,
                               "_metallic_roughness.ducttex"));
     ASSERT_TRUE(
-        verifyTexture(aoInfo, duct::resource::TextureFormat::R8G8B8A8_UNorm, "_occlusion.ducttex"));
+        verifyTexture(aoInfo, duct::resource::TextureFormat::BC7_UNorm, "_occlusion.ducttex"));
 
     auto materialLoad = LoadRegisteredAsset<duct::resource::MaterialResource>(
         assetRegistry, registry, materialInfo->assetId);
@@ -509,6 +509,8 @@ void TestRenderImportedModel(duct::platform::Platform& platform, duct::platform:
     duct::render_residency::Manager residency(device, gpuRuntime,
                                               renderResources.materialBindGroupLayout,
                                               renderResources.environmentBindGroupLayout);
+    auto frameBinding = PrepareRealModelFrameBindings(device, residency, renderResources);
+    ASSERT_TRUE(frameBinding.IsOk()) << frameBinding.GetError().Message();
     auto environmentBindingResult = ResolveRealModelEnvironmentBinding(
         environmentData, assetRegistry, registry, residency, renderResources);
     ASSERT_TRUE(environmentBindingResult.IsOk()) << environmentBindingResult.GetError().Message();
@@ -723,7 +725,6 @@ auto RunRealModelE2EIntegration(const duct::tests::rendering::GltfSample& sample
 }
 
 #if !defined(DUCT_REAL_MODEL_COMPARISON)
-#if !defined(DUCT_FORWARD_REAL_MODEL_GOLDEN) || defined(DUCT_D3D12_REAL_MODEL_E2E)
 TEST(RealModelE2EIntegration, ImportsAndRendersRealGltfModel) {
     const auto entries = duct::tests::rendering::GltfSamples();
     const auto helmet = std::find_if(entries.begin(), entries.end(), [](const auto& sample) {
@@ -737,7 +738,6 @@ TEST(RealModelE2EIntegration, ImportsAndRendersRealGltfModel) {
     EXPECT_EQ(outcome.Status(), duct::tests::rendering::GpuTestOutcomeStatus::Passed)
         << outcome.Reason();
 }
-#endif
 #endif
 
 } // namespace duct::tests::rendering::real_model_fixture

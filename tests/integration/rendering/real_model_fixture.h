@@ -263,6 +263,8 @@ struct ScenePresentationRenderResources {
     duct::rhi::PipelineHandle pipeline;
     duct::rhi::PipelineHandle capturePipeline;
     duct::rhi::BufferHandle frameUBO;
+    duct::rhi::BufferHandle irradianceUBO;
+    duct::rhi::SamplerHandle frameSampler;
     duct::rhi::BindGroupHandle frameBindGroup;
     duct::rhi::BindGroupHandle environmentBindGroup;
     bool hasEnvironmentLighting = false;
@@ -379,6 +381,9 @@ auto ValidateRealModelEnvironmentData(const duct::scene_renderer::RenderEnvironm
 CreateRealModelRenderResources(duct::rhi::Device& device,
                                duct::rhi::PresentationTargetHandle primaryTarget,
                                ScenePresentationRenderResources& resources) -> duct::Result<void>;
+
+auto PrepareRealModelFrameBindings(rhi::Device& device, render_residency::Manager& residency,
+                                   ScenePresentationRenderResources& resources) -> Result<void>;
 
 auto SyncRealModelPresentationResources(duct::rhi::Device& device,
                                         const duct::rhi::PresentationTargetInfo& targetInfo,
@@ -552,9 +557,7 @@ auto RunRealModelGpuTest(const duct::tests::rendering::GltfSample& sample, Rende
     gpuDesc.appName = "Duct Test - Real Model E2E";
     gpuDesc.probeAppName = "Duct Test - Real Model E2E GPU Probe";
     gpuDesc.windowTitle = "Real Model E2E Test";
-#if defined(DUCT_FORWARD_REAL_MODEL_GOLDEN)
     gpuDesc.validationPolicy = duct::tests::rendering::kRequiredGpuValidationPolicy;
-#endif
 #endif
 #if defined(DUCT_REAL_MODEL_COMPARISON)
 #if defined(NDEBUG)

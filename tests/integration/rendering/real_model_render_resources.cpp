@@ -1,5 +1,8 @@
 #include "real_model_fixture.h"
 
+#include "engine/rendering/pipelines/forward/forward_material_bindings.h"
+#include "engine/rendering/pipelines/forward/forward_shader_layout.h"
+
 namespace duct::tests::rendering::real_model_fixture {
 
 void ScenePresentationRenderResources::Destroy() noexcept {
@@ -15,6 +18,14 @@ void ScenePresentationRenderResources::Destroy() noexcept {
     if (frameUBO.IsValid()) {
         device->DestroyBuffer(frameUBO);
         frameUBO.Reset();
+    }
+    if (irradianceUBO.IsValid()) {
+        device->DestroyBuffer(irradianceUBO);
+        irradianceUBO.Reset();
+    }
+    if (frameSampler.IsValid()) {
+        device->DestroySampler(frameSampler);
+        frameSampler.Reset();
     }
     if (captureReadbackBuffer.IsValid()) {
         device->DestroyBuffer(captureReadbackBuffer);
@@ -404,19 +415,15 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
                                        duct::ErrorSubsystem::Rendering);
     }
 
-    auto vertResult = LoadSceneShader(device, "scene_renderer/forward/scene.vert.spv",
-                                      duct::rhi::ShaderStage::Vertex, "real_model_scene_vert");
-    if (vertResult.IsErr()) {
-        return duct::Result<void>::Err(std::move(vertResult).TakeError());
-    }
-    resources.vertShader = vertResult.Unwrap();
-
-    auto fragResult = LoadSceneShader(device, "scene_renderer/forward/scene.frag.spv",
-                                      duct::rhi::ShaderStage::Fragment, "real_model_scene_frag");
-    if (fragResult.IsErr()) {
-        return duct::Result<void>::Err(std::move(fragResult).TakeError());
-    }
-    resources.fragShader = fragResult.Unwrap();
+    DUCT_TRY_ASSIGN(auto library, shader::Library::LoadFromPackageRoot(DUCT_SHADER_DIR));
+    const shader::VariantKey key{{"scene_renderer.forward"}, "standard_pbr", {"main"}};
+    constexpr auto backend = rhi::Backend::Vulkan;
+    DUCT_TRY_ASSIGN(auto vertex, library.FindVariantStage(key, shader::Stage::Vertex, backend));
+    DUCT_TRY_ASSIGN(auto fragment, library.FindVariantStage(key, shader::Stage::Fragment, backend));
+    DUCT_TRY_ASSIGN(resources.vertShader, render_pipeline_forward::LoadShaderModule(
+                                              device, vertex, "real_model_scene_vert"));
+    DUCT_TRY_ASSIGN(resources.fragShader, render_pipeline_forward::LoadShaderModule(
+                                              device, fragment, "real_model_scene_frag"));
 
     auto skyboxVertResult =
         LoadSceneShader(device, "scene_renderer/sky/skybox.vert.spv",
@@ -434,20 +441,13 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
     }
     resources.skyboxFragShader = skyboxFragResult.Unwrap();
 
-    {
-        std::array<duct::rhi::BindGroupLayoutEntry, 1> bindings{{
-            {0, duct::rhi::BindingType::UniformBuffer,
-             duct::rhi::ShaderStageMask::Vertex | duct::rhi::ShaderStageMask::Fragment},
-        }};
-        duct::rhi::BindGroupLayoutDesc desc;
-        desc.bindings = bindings;
-        desc.debugName = "real_model_scene_frame_layout";
-        auto layoutResult = device.CreateBindGroupLayout(desc);
-        if (layoutResult.IsErr()) {
-            return duct::Result<void>::Err(std::move(layoutResult).TakeError());
-        }
-        resources.frameBindGroupLayout = layoutResult.Unwrap();
-    }
+    auto reflection = vertex.reflection;
+    render_pipeline_forward::MergeShaderReflection(reflection, fragment.reflection);
+    const auto layout = shader::BuildPipelineLayoutDescriptor(reflection);
+    DUCT_TRY_ASSIGN(const auto frame, render_pipeline_forward::FindLayoutGroup(layout, "Frame"));
+    DUCT_TRY_ASSIGN(resources.frameBindGroupLayout,
+                    render_pipeline_forward::CreateBindGroupLayout(
+                        device, *frame, "real_model_scene_frame_layout"));
 
     {
         std::array<duct::rhi::BindGroupLayoutEntry, 6> bindings{{
@@ -475,41 +475,6 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
             return duct::Result<void>::Err(std::move(layoutResult).TakeError());
         }
         resources.environmentBindGroupLayout = layoutResult.Unwrap();
-    }
-
-    duct::rhi::BufferDesc uboDesc;
-    uboDesc.size = sizeof(duct::render_pipeline_forward::FrameUniforms);
-    uboDesc.usage = duct::rhi::BufferUsage::Uniform;
-    uboDesc.memoryUsage = duct::rhi::MemoryUsage::CpuToGpu;
-    uboDesc.debugName = "real_model_scene_frame_ubo";
-    auto uboResult = device.CreateBuffer(uboDesc);
-    if (uboResult.IsErr()) {
-        return duct::Result<void>::Err(std::move(uboResult).TakeError());
-    }
-    resources.frameUBO = uboResult.Unwrap();
-
-    auto frameBindGroupResult = device.AllocateBindGroup(resources.frameBindGroupLayout);
-    if (frameBindGroupResult.IsErr()) {
-        return duct::Result<void>::Err(std::move(frameBindGroupResult).TakeError());
-    }
-    resources.frameBindGroup = frameBindGroupResult.Unwrap();
-
-    std::array<duct::rhi::BindGroupWrite, 1> writes{{
-        duct::rhi::BindGroupWrite{
-            .bindGroup = resources.frameBindGroup,
-            .binding = 0,
-            .type = duct::rhi::BindingType::UniformBuffer,
-            .buffer =
-                duct::rhi::BufferBinding{
-                    .buffer = resources.frameUBO,
-                    .offset = 0,
-                    .range = sizeof(duct::render_pipeline_forward::FrameUniforms),
-                },
-        },
-    }};
-    auto updateResult = device.UpdateBindGroup(writes);
-    if (updateResult.IsErr()) {
-        return PrefixError("UpdateBindGroup(frame)", std::move(updateResult));
     }
 
     std::array<duct::rhi::BindGroupLayoutHandle, 3> bindGroupLayouts{
@@ -609,6 +574,57 @@ CreateRealModelRenderResources(duct::rhi::Device& device,
     resources.captureSkyboxPipeline = captureSkyboxPipelineResult.Unwrap();
 
     return duct::Result<void>::Ok();
+}
+
+auto PrepareRealModelFrameBindings(rhi::Device& device, render_residency::Manager& residency,
+                                   ScenePresentationRenderResources& resources) -> Result<void> {
+    using render_pipeline_forward::FrameUniforms;
+    using render_pipeline_forward::IrradianceSetUniforms;
+    DUCT_TRY_ASSIGN(resources.frameUBO,
+                    device.CreateBuffer({.size = sizeof(FrameUniforms),
+                                         .usage = rhi::BufferUsage::Uniform,
+                                         .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                         .debugName = "real_model_scene_frame_ubo"}));
+    DUCT_TRY_ASSIGN(resources.irradianceUBO,
+                    device.CreateBuffer({.size = sizeof(IrradianceSetUniforms),
+                                         .usage = rhi::BufferUsage::Uniform,
+                                         .memoryUsage = rhi::MemoryUsage::CpuToGpu,
+                                         .debugName = "real_model_scene_irradiance_ubo"}));
+    const IrradianceSetUniforms noProbes{};
+    DUCT_TRY(
+        device.WriteBuffer(resources.irradianceUBO, 0, std::as_bytes(std::span{&noProbes, 1})));
+    DUCT_TRY_ASSIGN(resources.frameSampler, device.CreateSampler({}));
+    DUCT_TRY_ASSIGN(const auto energy, residency.GetIrradianceFallbackTexture(false));
+    DUCT_TRY_ASSIGN(const auto geometry, residency.GetIrradianceFallbackTexture(true));
+    DUCT_TRY_ASSIGN(const auto white,
+                    render_pipeline_forward::GetStandardPBRWhiteTexture(residency, nullptr));
+    DUCT_TRY_ASSIGN(resources.frameBindGroup,
+                    device.AllocateBindGroup(resources.frameBindGroupLayout));
+    const auto sampled = [&](std::uint32_t slot, rhi::TextureHandle texture) {
+        return rhi::BindGroupWrite{
+            .bindGroup = resources.frameBindGroup,
+            .binding = slot,
+            .type = rhi::BindingType::CombinedImageSampler,
+            .image = {.texture = texture, .sampler = resources.frameSampler}};
+    };
+    const std::array writes{
+        rhi::BindGroupWrite{
+            .bindGroup = resources.frameBindGroup,
+            .binding = 0,
+            .type = rhi::BindingType::UniformBuffer,
+            .buffer = {.buffer = resources.frameUBO, .range = sizeof(FrameUniforms)}},
+        rhi::BindGroupWrite{
+            .bindGroup = resources.frameBindGroup,
+            .binding = 1,
+            .type = rhi::BindingType::UniformBuffer,
+            .buffer = {.buffer = resources.irradianceUBO, .range = sizeof(IrradianceSetUniforms)}},
+        sampled(2, energy.get().texture),
+        sampled(3, geometry.get().texture),
+        sampled(4, energy.get().texture),
+        sampled(7, white.get().texture),
+        sampled(8, energy.get().texture),
+    };
+    return device.UpdateBindGroup(writes);
 }
 
 auto SyncRealModelPresentationResources(duct::rhi::Device& device,
