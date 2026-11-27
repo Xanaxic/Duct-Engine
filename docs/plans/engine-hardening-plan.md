@@ -56,7 +56,7 @@
 | ID | 现状 | 证据位置 |
 |---|---|---|
 | H1 | 临时名为 `<目标>.tmp-<PID>-<进程内计数>`，用 `std::ofstream(binary\|trunc)` 打开——同名文件已存在时会被截断复用；替换用 `MoveFileExW(REPLACE_EXISTING\|WRITE_THROUGH)` / `rename`，数据本身未刷盘。调用方：外部场景保存、项目配置/模板/索引、编辑器设置、工作区、资产数据库 meta 与写会话暂存。`test_editor_scene_file_io.cpp` 断言不残留 `scene.bin.tmp-` 兄弟文件 | `engine/core/io/atomic_file.cpp` 的 `MakeAtomicTempPath`、`ReplaceWithTempFile`、`WriteBinaryFileAtomic` |
-| H2 | 每次反射都按裸名 `LoadLibraryA("dxcompiler.dll")`，走默认 DLL 搜索顺序（含 PATH）；`ShaderModule::Create` 总会反射。`vcpkg.json` 无 DXC；`DuctRuntimeDlls.cmake` 只部署 vcpkg 运行时依赖与 Agility（Agility 已是「拷到 exe 旁固定子目录 + 已知路径加载」）。产品没有 `install()`/CPack，「部署」即构建树里 exe 旁。测试 `IsMissingDxCompiler` 按消息含 `dxcompiler.dll` 判定跳过。默认后端是 Vulkan，只影响选 D3D12 的用户 | `engine/rendering/d3d12/d3d12_shader.cpp` 的 `DxcLibrary::Load`、`ReflectDxil`；`cmake/DuctRuntimeDlls.cmake`；`tests/unit/rendering/test_d3d12_shader.cpp` |
+| H2 | 每次反射都按裸名 `LoadLibraryA("dxcompiler.dll")`，走默认 DLL 搜索顺序（含 PATH）；`ShaderModule::Create` 总会反射。`vcpkg.json` 无 DXC；`DuctRuntimeDlls.cmake` 只部署 vcpkg 运行时依赖与 Agility（Agility 已是「拷到 exe 旁固定子目录 + 已知路径加载」）。产品没有 `install()`/CPack，「部署」即构建树里 exe 旁。测试 `IsMissingDxCompiler` 按消息含 `dxcompiler.dll` 判定跳过。默认后端是 Vulkan，只影响选 D3D12 的用户 | `engine/rendering/d3d12/d3d12_shader.cpp` 的 `DxcLibrary::Load`、`ReflectDxil`；`cmake/DuctRuntimeDlls.cmake`；`tests/unit/rendering/d3d12/test_d3d12_shader.cpp` |
 | H3 | 逐段查 `symlink_status` 并比内容哈希，随后按路径名重新打开、创建、删除、替换 | `tools/asset_database/project_asset_write_session.cpp` 的 `ContainedPath`、`ReadOptional`、`ApplyFile` |
 | H4 | `IsAncestor` 每次构造 `vector` 并 `std::find`，单次 O(d²)；反序列化对每条父边调 `SetParent`，加载整体 O(n·d²)。遇环返回 false。另：`compute_world_transforms` 深度超 256 降级为单位矩阵并记日志；`scene_subtree_snapshot.cpp` 的 `VisitSubtree` 无界递归，删除实体时会走 | `engine/scene/scene_world.cpp` 的 `IsAncestor`、`SetParentInternal`；`engine/scene/scene_serializer.cpp`；`engine/scene/scene_subtree_snapshot.cpp` 的 `VisitSubtree` |
 | H5 | `VFS::ReadBinary` 按 `tellg()` 整体分配，唯一上限是 `streamsize`。场景有两条读入口：编辑器打开场景走 `editor_scene_file_io.cpp` 的 `ReadBinaryFile`；启动时项目默认场景走 `editor_scene_binding.cpp` 的 `VFS::ReadBinary`。runtime-app 不加载场景。已有先例（未具名字面量）：`editor_asset_references.cpp` 单文件 512 MiB、聚合 1 GiB、场景引用扫描 64 MiB；`editor_asset_placement.cpp` manifest 64 MiB | `engine/core/io/vfs.cpp` 的 `ReadBinary`；`editor-app/app/workbench/document/editor_scene_file_io.cpp`；`editor-app/app/workbench/document/editor_scene_binding.cpp`；`editor-app/app/product/editor_asset_references.cpp` |
@@ -82,7 +82,7 @@
 
 **不做：** 不调用进程级的 `SetDefaultDllDirectories`——它会改变其他 DLL 的加载，影响面远超本项。
 
-**允许修改：** `vcpkg.json`、`cmake/DuctRuntimeDlls.cmake`、`engine/rendering/d3d12/d3d12_shader.cpp`、`tests/unit/rendering/test_d3d12_shader.cpp`。
+**允许修改：** `vcpkg.json`、`cmake/DuctRuntimeDlls.cmake`、`engine/rendering/d3d12/d3d12_shader.cpp`、`tests/unit/rendering/d3d12/test_d3d12_shader.cpp`。
 
 **验证：** 在 `debug-msvc-vcpkg-ninja-gpu` 上构建并运行 `duct_test_d3d12_shader`，确认 DXC 1.9.2602 的反射结果与现有用例一致，反射用例不得跳过。使用任务自有临时部署目录与独立进程验证：移除该进程 PATH 中的外部 DXC 后，随包 DLL 仍能完成反射；临时目录中缺少 `dxcompiler.dll` 时，即使 PATH 有外部 DXC，也必须明确失败并报告期望路径，不回退、不跳过。各场景用新进程，避免进程内加载缓存掩盖缺失；不移动正在使用的产品 DLL。editor 以 D3D12 后端启动一次。未跑就写「未跑」。
 

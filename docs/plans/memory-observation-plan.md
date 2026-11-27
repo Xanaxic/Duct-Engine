@@ -76,7 +76,7 @@
 
 ### 4.1 M1：GPU 读数与 staging 记录回收
 
-**范围。** `engine/rendering/gpu_runtime/`、`tests/unit/rendering/test_gpu_runtime_targets.cpp`；residency 只读状态补充可同波处理，限定其现有模块与 `test_render_residency.cpp`。不改 RHI 上传算法、排队顺序、ticket 身份或设备完成语义。
+**范围。** `engine/rendering/gpu_runtime/`、`tests/unit/rendering/runtime/test_gpu_runtime_targets.cpp`；residency 只读状态补充可同波处理，限定其现有模块与 `test_render_residency.cpp`。不改 RHI 上传算法、排队顺序、ticket 身份或设备完成语义。
 
 **固定步骤。**
 

@@ -2526,7 +2526,7 @@ namespace {
 #define FOG_MAX std::max
 #define FOG_CLAMP std::clamp
 #define FOG_SQRT std::sqrt
-#include "../../../shaders/src/scene_renderer/fog/volumetric_phase.inc"
+#include "shaders/src/scene_renderer/fog/volumetric_phase.inc"
 #undef FOG_SQRT
 #undef FOG_CLAMP
 #undef FOG_MAX

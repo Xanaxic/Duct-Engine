@@ -1,5 +1,5 @@
 duct_add_gtest(duct_test_rhi_types
-    SOURCES test_rhi_types.cpp
+    SOURCES rhi/test_rhi_types.cpp
     LIBS
         duct_core
         duct_rhi
@@ -7,13 +7,13 @@ duct_add_gtest(duct_test_rhi_types
 )
 
 duct_add_gtest(duct_test_gpu_frame_timing
-    SOURCES test_gpu_frame_timing.cpp
+    SOURCES runtime/test_gpu_frame_timing.cpp
     LIBS duct_core duct_rhi
     LABELS unit
 )
 
 duct_add_gtest(duct_test_rhi_adapter
-    SOURCES test_rhi_adapter.cpp
+    SOURCES rhi/test_rhi_adapter.cpp
     LIBS
         duct_core
         duct_rhi
@@ -21,7 +21,7 @@ duct_add_gtest(duct_test_rhi_adapter
 )
 
 duct_add_gtest(duct_test_rhi_device_lost
-    SOURCES test_rhi_device_lost.cpp
+    SOURCES rhi/test_rhi_device_lost.cpp
     LIBS
         duct_core
         duct_rhi
@@ -29,7 +29,7 @@ duct_add_gtest(duct_test_rhi_device_lost
 )
 
 duct_add_gtest(duct_test_presentation_target_registry
-    SOURCES test_presentation_target_registry.cpp
+    SOURCES rhi/test_presentation_target_registry.cpp
     LIBS
         duct_core
         duct_rhi
@@ -37,7 +37,7 @@ duct_add_gtest(duct_test_presentation_target_registry
 )
 
 duct_add_gtest(duct_test_presentation_target_retirement
-    SOURCES test_presentation_target_retirement.cpp
+    SOURCES rhi/test_presentation_target_retirement.cpp
     LIBS
         duct_core
         duct_rhi
@@ -45,7 +45,7 @@ duct_add_gtest(duct_test_presentation_target_retirement
 )
 
 duct_add_gtest(duct_test_rhi_presentation
-    SOURCES test_rhi_presentation.cpp
+    SOURCES rhi/test_rhi_presentation.cpp
     LIBS
         duct_core
         duct_rhi
@@ -53,7 +53,7 @@ duct_add_gtest(duct_test_rhi_presentation
 )
 
 duct_add_gtest(duct_test_rhi_dispatch
-    SOURCES test_rhi_dispatch.cpp
+    SOURCES rhi/test_rhi_dispatch.cpp
     LIBS
         duct_core
         duct_rhi
@@ -69,7 +69,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_resource_state
-        SOURCES test_d3d12_resource_state.cpp
+        SOURCES d3d12/test_d3d12_resource_state.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -77,7 +77,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_shader
-        SOURCES test_d3d12_shader.cpp
+        SOURCES d3d12/test_d3d12_shader.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -89,7 +89,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_adapter
-        SOURCES test_d3d12_adapter.cpp
+        SOURCES d3d12/test_d3d12_adapter.cpp
         LIBS
             duct_core
             duct_rhi
@@ -100,7 +100,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_dxc_blob
-        SOURCES test_d3d12_dxc_blob.cpp
+        SOURCES d3d12/test_d3d12_dxc_blob.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -109,7 +109,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_frame_fence
-        SOURCES test_d3d12_frame_fence.cpp
+        SOURCES d3d12/test_d3d12_frame_fence.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -117,7 +117,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_present_status
-        SOURCES test_d3d12_present_status.cpp
+        SOURCES d3d12/test_d3d12_present_status.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -125,7 +125,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_descriptor_pipeline
-        SOURCES test_d3d12_descriptor_pipeline.cpp
+        SOURCES d3d12/test_d3d12_descriptor_pipeline.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -141,7 +141,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_device_lost_debug
-        SOURCES test_d3d12_device_lost_debug.cpp
+        SOURCES d3d12/test_d3d12_device_lost_debug.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -152,7 +152,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_resource_registry
-        SOURCES test_d3d12_resource_registry.cpp
+        SOURCES d3d12/test_d3d12_resource_registry.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -160,7 +160,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_gpu_allocator
-        SOURCES test_d3d12_gpu_allocator.cpp
+        SOURCES d3d12/test_d3d12_gpu_allocator.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -171,7 +171,7 @@ else()
     )
 
     duct_add_gtest(duct_test_d3d12_resource_draw_unit
-        SOURCES test_d3d12_resource_draw.cpp
+        SOURCES d3d12/test_d3d12_resource_draw.cpp
         LIBS
             duct_core
             duct_rhi_d3d12
@@ -183,7 +183,7 @@ else()
 endif()
 
 duct_add_gtest(duct_test_rhi_resource_desc
-    SOURCES test_rhi_resource_desc.cpp
+    SOURCES rhi/test_rhi_resource_desc.cpp
     LIBS
         duct_core
         duct_rhi
@@ -191,7 +191,7 @@ duct_add_gtest(duct_test_rhi_resource_desc
 )
 
 duct_add_gtest(duct_test_rhi_bind_groups
-    SOURCES test_rhi_bind_groups.cpp
+    SOURCES rhi/test_rhi_bind_groups.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -199,7 +199,7 @@ duct_add_gtest(duct_test_rhi_bind_groups
 )
 
 duct_add_gtest(duct_test_frame_graph
-    SOURCES test_frame_graph.cpp
+    SOURCES runtime/test_frame_graph.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_frame_graph
@@ -207,7 +207,7 @@ duct_add_gtest(duct_test_frame_graph
 )
 
 duct_add_gtest(duct_test_frame_graph_physicalize
-    SOURCES test_frame_graph_physicalize.cpp
+    SOURCES runtime/test_frame_graph_physicalize.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -231,12 +231,12 @@ duct_add_gtest(duct_test_render_core
 
 duct_add_gtest(duct_test_forward_pipeline
     SOURCES
-        test_csm_split_calculation.cpp
-        test_shadow_matrix_texel_snap.cpp
-        test_forward_pipeline.cpp
-        test_forward_light_shaft_projection.cpp
-        test_forward_frame_targets.cpp
-        test_indexed_object_mask.cpp
+        forward/test_csm_split_calculation.cpp
+        forward/test_shadow_matrix_texel_snap.cpp
+        forward/test_forward_pipeline.cpp
+        forward/test_forward_light_shaft_projection.cpp
+        forward/test_forward_frame_targets.cpp
+        forward/test_indexed_object_mask.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -258,7 +258,7 @@ duct_add_gtest(duct_test_forward_pipeline
 target_compile_options(duct_test_forward_pipeline PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
 
 duct_add_gtest(duct_test_material
-    SOURCES test_material_contract.cpp test_cube_prefilter.cpp test_irradiance_probe_relocation.cpp
+    SOURCES scene_assets/test_material_contract.cpp scene_assets/test_cube_prefilter.cpp scene_assets/test_irradiance_probe_relocation.cpp
     LIBS
         duct_core
         duct_resource
@@ -268,8 +268,8 @@ duct_add_gtest(duct_test_material
 
 duct_add_gtest(duct_test_shader
     SOURCES
-        test_shader_material_capability.cpp
-        test_shader_system.cpp
+        forward/test_shader_material_capability.cpp
+        forward/test_shader_system.cpp
     LIBS
         duct_core
         duct_resource
@@ -280,7 +280,7 @@ duct_add_gtest(duct_test_shader
 )
 
 duct_add_gtest(duct_test_pipeline_cache
-    SOURCES test_pipeline_cache.cpp
+    SOURCES runtime/test_pipeline_cache.cpp
     LIBS
         duct_core
         duct_rhi
@@ -289,7 +289,7 @@ duct_add_gtest(duct_test_pipeline_cache
 )
 
 duct_add_gtest(duct_test_d3d12_forward_shader_contract
-    SOURCES test_d3d12_forward_shader_contract.cpp
+    SOURCES d3d12/test_d3d12_forward_shader_contract.cpp
     LIBS
         duct_core
         duct_rhi
@@ -298,7 +298,7 @@ duct_add_gtest(duct_test_d3d12_forward_shader_contract
 )
 
 duct_add_gtest(duct_test_d3d12_overlay_shader_contract
-    SOURCES test_d3d12_overlay_shader_contract.cpp
+    SOURCES d3d12/test_d3d12_overlay_shader_contract.cpp
     LIBS
         duct_core
         duct_rhi
@@ -308,7 +308,7 @@ duct_add_gtest(duct_test_d3d12_overlay_shader_contract
 )
 
 duct_add_gtest(duct_test_analytic_grid_overlay
-    SOURCES test_analytic_grid_overlay.cpp
+    SOURCES forward/test_analytic_grid_overlay.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -320,7 +320,7 @@ duct_add_gtest(duct_test_analytic_grid_overlay
 )
 
 duct_add_gtest(duct_test_editor_selection_outline
-    SOURCES test_editor_selection_outline.cpp
+    SOURCES forward/test_editor_selection_outline.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -332,7 +332,7 @@ duct_add_gtest(duct_test_editor_selection_outline
 )
 
 duct_add_gtest(duct_test_geometry
-    SOURCES test_geometry_asset.cpp
+    SOURCES scene_assets/test_geometry_asset.cpp
     LIBS
         duct_core
         duct_resource
@@ -341,7 +341,7 @@ duct_add_gtest(duct_test_geometry
 )
 
 duct_add_gtest(duct_test_geometry_golden
-    SOURCES test_geometry_golden.cpp
+    SOURCES scene_assets/test_geometry_golden.cpp
     LIBS
         duct_core
         duct_resource
@@ -350,12 +350,12 @@ duct_add_gtest(duct_test_geometry_golden
 
 duct_add_gtest(duct_test_render_runtime
     SOURCES
-        test_render_runtime.cpp
-        test_render_runtime_scene_views.cpp
-        test_render_runtime_frame_lifecycle.cpp
-        test_render_runtime_world_outputs.cpp
-        render_runtime_fixture.cpp
-        test_lighting_bake_gpu_lifecycle.cpp
+        runtime/test_render_runtime.cpp
+        runtime/test_render_runtime_scene_views.cpp
+        runtime/test_render_runtime_frame_lifecycle.cpp
+        runtime/test_render_runtime_world_outputs.cpp
+        runtime/render_runtime_fixture.cpp
+        scene_assets/test_lighting_bake_gpu_lifecycle.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -375,7 +375,7 @@ duct_add_gtest(duct_test_render_runtime
 )
 
 duct_add_gtest(duct_test_rhi_shader_pipeline
-    SOURCES test_rhi_shader_pipeline.cpp
+    SOURCES rhi/test_rhi_shader_pipeline.cpp
     LIBS
         duct_core
         duct_rhi
@@ -383,7 +383,7 @@ duct_add_gtest(duct_test_rhi_shader_pipeline
 )
 
 duct_add_gtest(duct_test_mock_rhi_texture_copy
-    SOURCES test_mock_rhi_texture_copy.cpp
+    SOURCES rhi/test_mock_rhi_texture_copy.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -391,7 +391,7 @@ duct_add_gtest(duct_test_mock_rhi_texture_copy
 )
 
 duct_add_gtest(duct_test_gpu_mesh_upload
-    SOURCES test_gpu_mesh_upload.cpp
+    SOURCES runtime/test_gpu_mesh_upload.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_resource
@@ -405,7 +405,7 @@ add_custom_target(duct_test_gpu_upload
 )
 
 duct_add_gtest(duct_test_rhi_indexed_draw
-    SOURCES test_rhi_indexed_draw.cpp
+    SOURCES rhi/test_rhi_indexed_draw.cpp
     LIBS
         duct_core
         duct_rhi
@@ -413,7 +413,7 @@ duct_add_gtest(duct_test_rhi_indexed_draw
 )
 
 duct_add_gtest(duct_test_render_camera_system
-    SOURCES test_render_camera_system.cpp
+    SOURCES scene_assets/test_render_camera_system.cpp
     LIBS
         duct_core
         duct_ecs
@@ -423,7 +423,7 @@ duct_add_gtest(duct_test_render_camera_system
 )
 
 duct_add_gtest(duct_test_forward_frame_uniforms
-    SOURCES test_forward_frame_uniforms.cpp
+    SOURCES forward/test_forward_frame_uniforms.cpp
     LIBS
         duct_core
         duct_scene_renderer
@@ -432,7 +432,7 @@ duct_add_gtest(duct_test_forward_frame_uniforms
 )
 
 duct_add_gtest(duct_test_render_item_batch
-    SOURCES test_render_item_batch.cpp
+    SOURCES scene_assets/test_render_item_batch.cpp
     LIBS
         duct_core
         duct_resource
@@ -442,7 +442,7 @@ duct_add_gtest(duct_test_render_item_batch
 )
 
 duct_add_gtest(duct_test_render_lighting_system
-    SOURCES test_render_lighting_system.cpp
+    SOURCES scene_assets/test_render_lighting_system.cpp
     LIBS
         duct_core
         duct_ecs
@@ -453,7 +453,7 @@ duct_add_gtest(duct_test_render_lighting_system
 )
 
 duct_add_gtest(duct_test_render_environment_system
-    SOURCES test_render_environment_system.cpp test_reflection_probes.cpp
+    SOURCES scene_assets/test_render_environment_system.cpp scene_assets/test_reflection_probes.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_ecs
@@ -464,7 +464,7 @@ duct_add_gtest(duct_test_render_environment_system
 )
 
 duct_add_gtest(duct_test_postprocess
-    SOURCES test_postprocess.cpp
+    SOURCES forward/test_postprocess.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -474,7 +474,7 @@ duct_add_gtest(duct_test_postprocess
 )
 
 duct_add_gtest(duct_test_scene_renderer_unit
-    SOURCES test_scene_renderer.cpp test_scene_lightmap_mount.cpp
+    SOURCES scene_assets/test_scene_renderer.cpp scene_assets/test_scene_lightmap_mount.cpp
     LIBS
         duct_core
         duct_resource
@@ -488,7 +488,7 @@ add_custom_target(duct_test_scene_renderer
 )
 
 duct_add_gtest(duct_test_depth_format_selection
-    SOURCES test_depth_format_selection.cpp
+    SOURCES rhi/test_depth_format_selection.cpp
     LIBS
         duct_core
         duct_rhi
@@ -496,7 +496,7 @@ duct_add_gtest(duct_test_depth_format_selection
 )
 
 duct_add_gtest(duct_test_culling_system
-    SOURCES test_culling_system.cpp
+    SOURCES scene_assets/test_culling_system.cpp
     LIBS
         duct_core
         duct_ecs
@@ -508,7 +508,7 @@ duct_add_gtest(duct_test_culling_system
 )
 
 duct_add_gtest(duct_test_scene_renderer_visibility
-    SOURCES test_scene_renderer_visibility.cpp
+    SOURCES scene_assets/test_scene_renderer_visibility.cpp
     LIBS
         duct_core
         duct_resource
@@ -519,7 +519,7 @@ duct_add_gtest(duct_test_scene_renderer_visibility
 )
 
 duct_add_gtest(duct_test_rhi_frame_resource
-    SOURCES test_rhi_frame_resource.cpp
+    SOURCES rhi/test_rhi_frame_resource.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -527,7 +527,7 @@ duct_add_gtest(duct_test_rhi_frame_resource
 )
 
 duct_add_gtest(duct_test_gpu_progress
-    SOURCES test_gpu_progress.cpp
+    SOURCES runtime/test_gpu_progress.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -535,7 +535,7 @@ duct_add_gtest(duct_test_gpu_progress
 )
 
 duct_add_gtest(duct_test_rhi_backing
-    SOURCES test_rhi_backing.cpp
+    SOURCES rhi/test_rhi_backing.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -543,7 +543,7 @@ duct_add_gtest(duct_test_rhi_backing
 )
 
 duct_add_gtest(duct_test_gpu_runtime
-    SOURCES test_gpu_runtime_targets.cpp
+    SOURCES runtime/test_gpu_runtime_targets.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_rhi
@@ -553,7 +553,7 @@ duct_add_gtest(duct_test_gpu_runtime
 )
 
 duct_add_gtest(duct_test_render_residency_unit
-    SOURCES test_render_residency.cpp
+    SOURCES runtime/test_render_residency.cpp
     LIBS duct_test_mock_rhi
         duct_core
         duct_resource
@@ -566,7 +566,7 @@ duct_add_gtest(duct_test_render_residency_unit
 )
 
 duct_add_gtest(duct_test_gpu_failure_evidence
-    SOURCES test_gpu_failure_evidence.cpp
+    SOURCES runtime/test_gpu_failure_evidence.cpp
     LIBS
         duct_core
         duct_rhi

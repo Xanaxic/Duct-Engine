@@ -978,7 +978,7 @@ EXEMPTIONS: List[Exemption] = [
     # type, even though tests/unit/rendering/** otherwise forbids platform
     # headers.
     (
-        "tests/unit/rendering/test_rhi_dispatch.cpp",
+        "tests/unit/rendering/rhi/test_rhi_dispatch.cpp",
         r'"engine/platform/window\.h"',
         "rhi_dispatch public API is platform-coupled; its test needs the Window type",
     ),
